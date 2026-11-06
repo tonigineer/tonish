@@ -117,10 +117,18 @@ pub enum Cursor {
 pub enum Key {
     Escape,
     Enter,
+    /// Enter with Shift held, which the layout's state tells, so that only
+    /// with a keymap.
+    ShiftEnter,
+    /// Tab, and with Shift, which completes what is typed, forward and back.
+    Tab,
+    ShiftTab,
     Backspace,
     Delete,
     Left,
     Right,
+    Up,
+    Down,
     Home,
     End,
     Char(char),

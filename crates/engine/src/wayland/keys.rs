@@ -1,7 +1,8 @@
-//! What the keys type, by the layout the compositor sends as a keymap, with
-//! libxkbcommon loaded at run time rather than linked, as libEGL is. Without
-//! the library, or a keymap it reads, the keys that are in the same place on
-//! every layout still work, by their evdev codes, and nothing types.
+//! What the keys type, by the keymap the compositor sends. libxkbcommon is
+//! loaded at run time rather than linked, as libEGL is, so that tonish runs
+//! without it. Without it, or without a keymap it can read, the keys that
+//! are in the same place on every layout still work, by their evdev codes,
+//! and nothing types.
 
 use std::ffi::c_char;
 use std::fs::File;
@@ -10,24 +11,27 @@ use std::os::unix::fs::FileExt;
 
 use xkbcommon_dl::{
     XkbCommon, xkb_context, xkb_context_flags, xkb_keymap, xkb_keymap_compile_flags,
-    xkb_keymap_format, xkb_state, xkbcommon_option,
+    xkb_keymap_format, xkb_state, xkb_state_component, xkbcommon_option,
 };
 
 use crate::app::Key;
 
-/// Linux's input-event-codes.h, which wl_keyboard sends, for the keys whose
-/// place no layout moves.
+// From Linux's input-event-codes.h, which wl_keyboard sends, for the keys
+// whose place no layout moves.
 const ESCAPE: u32 = 1;
 const BACKSPACE: u32 = 14;
 const ENTER: u32 = 28;
+const TAB: u32 = 15;
 const KEYPAD_ENTER: u32 = 96;
 const HOME: u32 = 102;
 const LEFT: u32 = 105;
 const RIGHT: u32 = 106;
+const UP: u32 = 103;
+const DOWN: u32 = 108;
 const END: u32 = 107;
 const DELETE: u32 = 111;
 
-/// xkb numbers keys from 8 up, the evdev codes 8 on, as X did.
+/// xkb's keycodes are the evdev codes plus 8, as X's were.
 const XKB_OFFSET: u32 = 8;
 
 /// The keysyms of keys that edit rather than type, from xkbcommon-keysyms.h.
@@ -42,6 +46,13 @@ const KEYSYMS: &[(u32, Key)] = &[
     (0xff96, Key::Left),
     (0xff53, Key::Right),
     (0xff98, Key::Right),
+    (0xff09, Key::Tab),
+    (0xff89, Key::Tab),
+    (0xfe20, Key::ShiftTab),
+    (0xff52, Key::Up),
+    (0xff97, Key::Up),
+    (0xff54, Key::Down),
+    (0xff99, Key::Down),
     (0xff50, Key::Home),
     (0xff95, Key::Home),
     (0xff57, Key::End),
@@ -54,9 +65,12 @@ pub(super) fn raw(code: u32) -> Option<Key> {
         ESCAPE => Key::Escape,
         BACKSPACE => Key::Backspace,
         ENTER | KEYPAD_ENTER => Key::Enter,
+        TAB => Key::Tab,
         HOME => Key::Home,
         LEFT => Key::Left,
         RIGHT => Key::Right,
+        UP => Key::Up,
+        DOWN => Key::Down,
         END => Key::End,
         DELETE => Key::Delete,
         _ => return None,
@@ -131,13 +145,19 @@ impl Keymap {
     }
 
     /// What pressing the key with evdev code `code` does with the
-    /// modifiers as they are: a key that edits, or the characters it types,
-    /// which with Ctrl held are none.
+    /// modifiers as they are: a key that edits, or the characters it types.
+    /// Control characters, which Ctrl with a letter types, are left out.
     pub(super) fn press(&self, code: u32) -> Vec<Key> {
         let code = code + XKB_OFFSET;
         // SAFETY: the state lives as long as `self`.
         let sym = unsafe { (self.lib.xkb_state_key_get_one_sym)(self.state, code) };
         if let Some(&(_, key)) = KEYSYMS.iter().find(|(s, _)| *s == sym) {
+            if key == Key::Enter && self.shift() {
+                return vec![Key::ShiftEnter];
+            }
+            if key == Key::Tab && self.shift() {
+                return vec![Key::ShiftTab];
+            }
             return vec![key];
         }
         let mut buffer = [0u8; 64];
@@ -158,6 +178,18 @@ impl Keymap {
             .filter(|c| !c.is_control())
             .map(Key::Char)
             .collect()
+    }
+
+    fn shift(&self) -> bool {
+        // SAFETY: the name is a C string, and the state lives as long as
+        // `self`.
+        unsafe {
+            (self.lib.xkb_state_mod_name_is_active)(
+                self.state,
+                c"Shift".as_ptr(),
+                xkb_state_component::XKB_STATE_MODS_EFFECTIVE,
+            ) > 0
+        }
     }
 
     /// Whether the key with evdev code `code` repeats while held, as the
@@ -192,5 +224,20 @@ mod tests {
         assert_eq!(raw(LEFT), Some(Key::Left));
         // The A key, which types what the layout says.
         assert_eq!(raw(30), None);
+    }
+
+    #[test]
+    fn a_list_s_keys_need_no_keymap_either() {
+        assert_eq!(raw(UP), Some(Key::Up));
+        assert_eq!(raw(DOWN), Some(Key::Down));
+        assert_eq!(raw(TAB), Some(Key::Tab));
+    }
+
+    #[test]
+    fn every_keysym_s_key_has_a_keysym_of_its_own() {
+        let mut syms: Vec<u32> = KEYSYMS.iter().map(|(s, _)| *s).collect();
+        syms.sort_unstable();
+        syms.dedup();
+        assert_eq!(syms.len(), KEYSYMS.len());
     }
 }

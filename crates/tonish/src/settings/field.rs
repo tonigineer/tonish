@@ -273,12 +273,14 @@ impl Settings {
             Key::Right => edit.caret = (edit.caret + 1).min(n),
             Key::Home => edit.caret = 0,
             Key::End => edit.caret = n,
-            Key::Enter => return Some(self.commit(true)),
+            Key::Enter | Key::ShiftEnter => return Some(self.commit(true)),
             Key::Escape => {
                 self.editing = None;
                 return Some(Response::Redraw);
             }
-            Key::Backspace | Key::Delete => return Some(Response::Nothing),
+            Key::Backspace | Key::Delete | Key::Up | Key::Down | Key::Tab | Key::ShiftTab => {
+                return Some(Response::Nothing);
+            }
         }
         edit.wrong = None;
         Some(Response::Redraw)
