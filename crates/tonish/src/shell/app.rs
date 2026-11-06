@@ -13,6 +13,7 @@ use crate::ipc::{self, Message};
 use crate::liquid;
 use crate::restart::{self, Rebuild};
 use crate::settings;
+use crate::theme::schemes;
 
 fn reply(text: impl Into<String>) -> Reply {
     Reply {
@@ -53,6 +54,8 @@ impl App for Shell {
             .cloned()
             .chain(self.changes_file())
             .chain(self.rebuild.as_ref().map(|r| r.program().to_path_buf()))
+            .chain(schemes::dconf())
+            .chain(schemes::files())
             .collect()
     }
 
@@ -62,12 +65,33 @@ impl App for Shell {
             r.changed(Instant::now());
             return false;
         }
+        if schemes::dconf().as_deref() == Some(path) {
+            // Asked only while the scheme follows the desktop: asking runs
+            // gsettings, and dconf changes with every setting any app keeps
+            // there.
+            if let Some(was) = self.desktop_light {
+                let light = schemes::desktop_light();
+                if light != was {
+                    debug!(light, "the desktop's preference changed");
+                    self.desktop_light = Some(light);
+                    self.retheme(true);
+                }
+            }
+            return false;
+        }
+        if schemes::files().iter().any(|f| f == path) {
+            debug!(file = %path.display(), "colour scheme changed");
+            schemes::reread();
+            self.retheme(true);
+            return false;
+        }
         self.reload(path)
     }
 
     /// Asked after every batch of events, it is where a widget's change,
     /// such as the clock's next minute, is drawn.
     fn to_redraw(&mut self) -> Redraw {
+        self.step_theme();
         match self.tick {
             None => self.tick(false),
             Some(due) if due <= Instant::now() => self.tick(true),
@@ -96,10 +120,17 @@ impl App for Shell {
 
     fn wake(&self) -> Option<Instant> {
         let restart = self.rebuild.as_ref().and_then(Rebuild::due);
-        [self.tick, self.handing_back, self.hover_due(), restart]
-            .into_iter()
-            .flatten()
-            .min()
+        let fading = (self.theme_from.as_ref()).map(|_| Instant::now() + super::FRAME);
+        [
+            self.tick,
+            self.handing_back,
+            self.hover_due(),
+            restart,
+            fading,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     /// Any other click on a panel closes the settings, as a click outside

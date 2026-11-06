@@ -25,6 +25,9 @@ PULLED = (520 + EMPTY[0], 441 + EMPTY[1])
 HEADINGS = 100
 HEADING = 32
 FIRST_ROW = HEADING + 26 + 17
+# General's first group, the colour scheme: its title, its Mode and Scheme
+# rows, and the gap to the next group.
+SCHEME = 110
 
 
 def unfold(desktop, i, card=(520, 44)):
@@ -284,27 +287,27 @@ def test_a_press_on_a_tab_unfolds_its_section_and_scrolls_it_to_the_top(desktop)
     # Animations and Panels unfolded, which makes the page longer than the
     # card, turned to its end, and back by a press on the first tab,
     # General, which starts the strip at 160 in, whatever the font. In
-    # General at the top, the font's Size, below the Scale group's 76 and
-    # the font's own row, at the end of its track, 474 in.
+    # General at the top, the scale, below the colour scheme, at the end of
+    # its track, 482 in.
     unfold(desktop, 3)
     unfold(desktop, 1)
     desktop.scroll(520 + 300, 44 + 300, notches=40)
     wait_until_stopped(desktop)
     desktop.click(520 + 160 + 12, 44 + 64 + 14, "BTN_LEFT")
     wait_until_stopped(desktop)
-    size = HEADINGS + HEADING + 76 + 26 + 34 + 17
-    desktop.click(520 + 474 + 4, 44 + size, "BTN_LEFT")
-    wait_for_changes(desktop, "size = 24")
+    scale = HEADINGS + HEADING + SCHEME + 26 + 17
+    desktop.click(520 + 482 - 1, 44 + scale, "BTN_LEFT")
+    wait_for_changes(desktop, "scale = 2")
 
 
 def test_a_family_picked_from_the_list_of_fonts_sets_the_font(desktop):
     opened(desktop)
     wait_until_stopped(desktop)
     # General unfolded, and in it the button at the end of the font's row,
-    # below the Scale group's 76, which opens the list over the page, 86
-    # below its top at 64, the family set, sans-serif, first, and serif
-    # second, 26 each.
-    font = unfold(desktop, 0) + 76
+    # below the colour scheme and the Scale group's 76, which opens the
+    # list over the page, 86 below its top at 64, the family set,
+    # sans-serif, first, and serif second, 26 each.
+    font = unfold(desktop, 0) + SCHEME + 76
     desktop.click(520 + 546 - 14 - 100, 44 + font, "BTN_LEFT")
     desktop.click(520 + 300, 44 + 64 + 86 + 26 + 13, "BTN_LEFT")
     wait_for_changes(desktop, 'family = "serif"')

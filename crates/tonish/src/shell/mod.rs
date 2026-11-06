@@ -26,13 +26,20 @@ use crate::liquid;
 use crate::panel::{Component, Panel};
 use crate::restart::Rebuild;
 use crate::settings;
-use crate::theme::Theme;
+use crate::theme::{Theme, schemes};
 use crate::widgets::Widget;
 use hover::Resting;
 pub use screen::{Piece, Screen};
 
 pub struct Shell {
+    /// The colours drawn with now, which cross over to `theme_to` from
+    /// `theme_from` as a scheme or the mode changes.
     pub theme: Theme,
+    theme_to: Theme,
+    theme_from: Option<(Theme, Instant)>,
+    /// The desktop's light or dark preference, read the first time a mode
+    /// of Auto needs it, and again whenever dconf's database changes.
+    desktop_light: Option<bool>,
     /// The settings script, which runs again for every monitor.
     source: String,
     /// The chunk name the script's errors start with.
@@ -83,6 +90,11 @@ pub struct Shell {
     /// drawn, and then at the latest, for one that never draws.
     handing_back: Option<Instant>,
 }
+
+/// How long one scheme takes to cross over into another, as in pleama, in
+/// frames `FRAME` apart.
+const THEME_FADE: Duration = Duration::from_millis(300);
+const FRAME: Duration = Duration::from_millis(16);
 
 /// The longest a folded card waits for its bar's surface.
 const HANDING_BACK: Duration = Duration::from_millis(250);
@@ -150,6 +162,9 @@ impl Shell {
     pub fn new(source: String) -> Self {
         Self {
             theme: Theme::builtin(),
+            theme_to: Theme::builtin(),
+            theme_from: None,
+            desktop_light: None,
             source,
             chunk: "=config.luau".into(),
             file: None,
@@ -230,6 +245,53 @@ impl Shell {
     /// as long as it moves.
     fn draw_popup_again(&mut self) {
         self.redraw_also(On::Popup);
+    }
+
+    /// The theme the settings ask for, from the first monitor's: crossing
+    /// over to it with `fade`, or at once, as before the first frame.
+    fn retheme(&mut self, fade: bool) {
+        let mut ids: Vec<_> = self.monitors.keys().copied().collect();
+        ids.sort_by_key(|id| id.0);
+        let Some(m) = ids.first().map(|id| &self.monitors[id]) else {
+            return;
+        };
+        let setting = m.config.theme.clone();
+        let light = match setting.mode {
+            config::Mode::Auto => *(self.desktop_light).get_or_insert_with(schemes::desktop_light),
+            mode => {
+                // Forgotten, so that it is asked again once the scheme
+                // follows the desktop again, which may have changed since.
+                self.desktop_light = None;
+                mode == config::Mode::Light
+            }
+        };
+        let to = schemes::named(&setting.scheme).side(light).theme.clone();
+        if to == self.theme_to {
+            return;
+        }
+        info!(scheme = %setting.scheme, light, "colour scheme");
+        self.theme_from = fade.then(|| (self.theme.clone(), Instant::now()));
+        if !fade {
+            self.theme = to.clone();
+        }
+        self.theme_to = to;
+        self.redraw = Redraw::Everything;
+    }
+
+    /// Steps the crossing over from one scheme to another, every surface
+    /// drawn again in the colours between.
+    fn step_theme(&mut self) {
+        let Some((from, since)) = &self.theme_from else {
+            return;
+        };
+        let t = since.elapsed().as_secs_f32() / THEME_FADE.as_secs_f32();
+        if t >= 1.0 {
+            self.theme = self.theme_to.clone();
+            self.theme_from = None;
+        } else {
+            self.theme = from.toward(&self.theme_to, crate::motion::smoothstep(0.0, 1.0, t));
+        }
+        self.redraw = Redraw::Everything;
     }
 
     fn redraw_also(&mut self, on: On) {

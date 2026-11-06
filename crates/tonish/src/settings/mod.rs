@@ -28,6 +28,7 @@ mod metrics;
 mod pages;
 mod picker;
 mod presets;
+mod schemes;
 mod scroll;
 #[cfg(test)]
 mod tests;
@@ -146,6 +147,8 @@ pub struct Settings {
     /// and the value under the pointer.
     held: Option<(&'static Row, Slider, f32)>,
     picking: Option<Kind>,
+    /// The colour schemes are open.
+    schemes: bool,
     /// While the list of fonts is open, how far it is scrolled, and the
     /// family's row that opened it, by its path.
     font_list: Option<f32>,
@@ -209,6 +212,7 @@ impl Settings {
         // A slider held keeps its own, wherever the drag goes.
         if self.full
             && self.picking.is_none()
+            && !self.schemes
             && self.held.is_none()
             && let Some(row) = self.row_at(local, size)
             && self.focus.is_none_or(|(path, _)| path != row.path)
@@ -242,6 +246,9 @@ impl Settings {
         if let Some(kind) = self.picking {
             return self.press_picker(kind, hit);
         }
+        if self.schemes {
+            return self.press_schemes(hit);
+        }
         if let Some(Hit::Bar(bar)) = hit {
             self.bar = Some(bar);
             self.drag_bar(bar, local, size);
@@ -255,7 +262,13 @@ impl Settings {
             return self.press_fonts(hit);
         }
         match hit {
-            None | Some(Hit::Sheet) | Some(Hit::Look(_)) => Response::Nothing,
+            None | Some(Hit::Sheet) | Some(Hit::Look(_)) | Some(Hit::Scheme(_)) => {
+                Response::Nothing
+            }
+            Some(Hit::SchemeButton) => {
+                self.schemes = true;
+                Response::Redraw
+            }
             Some(Hit::Close) => Response::Close,
             Some(Hit::Unset(path)) => Response::Unset(row_of(path).map_or(vec![path], Row::paths)),
             Some(Hit::Full) => {

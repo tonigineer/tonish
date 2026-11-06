@@ -4,7 +4,7 @@ tonish logs to stderr and nowhere else. In a terminal you see it directly, in co
 
 By default, tonish logs what happens once or rarely:
 - that it is starting, and which version;
-- the settings it reads and changes;
+- the settings it reads and changes, and the colour scheme;
 - the monitors it finds;
 - the socket it listens on;
 - the GPU: on which device it draws, and how long it took to start;
@@ -39,6 +39,6 @@ If tonish can't read `TONISH_LOG`, it logs a warning that names the mistake and 
 | Level | What it means |
 |---|---|
 | `error` | Something tonish needs failed, and a panel is wrong or missing until it recovers. |
-| `warn` | Something is wrong, such as a broken settings file, a GPU that can't be used, or no `ping` for the [traffic](settings.md#the-traffic), or one that ends without an answer, and tonish works around it. |
-| `info` | Starting, settings, monitors, the socket, the GPU and the EGL vendor tonish chose for it, shutting down. |
-| `debug` | Every event: each draw with its size, its time, whether the CPU or the GPU drew it, and for the GPU how long it waited for its turn; EGL starting, and each surface that moves to the GPU; button presses and keys, the pointer and keyboard as they appear, the surface the keyboard enters, and the popup opening and closing; surfaces as they are made and reshaped, and the scale the compositor gives one as it changes; messages and their answers; file changes; the traffic's `ping` as it starts, with its host, and that `ip` is missing for the addresses of its list of interfaces. [Measuring](../developing/drawing.md#measuring) explains the draws' times. |
+| `warn` | Something is wrong, such as a broken settings file or colour scheme, a GPU that can't be used, no `ping` for the [traffic](settings.md#the-traffic), or one that ends without an answer, and tonish works around it. |
+| `info` | Starting, settings, the colour scheme, monitors, the socket, the GPU and the EGL vendor tonish chose for it, shutting down. |
+| `debug` | Every event: each draw with its size, its time, whether the CPU or the GPU drew it, and for the GPU how long it waited for its turn; EGL starting, and each surface that moves to the GPU; button presses and keys, the pointer and keyboard as they appear, the surface the keyboard enters, and the popup opening and closing; surfaces as they are made and reshaped, and the scale the compositor gives one as it changes; messages and their answers; file changes, and the desktop's light or dark as it changes; the traffic's `ping` as it starts, with its host, and that `ip` is missing for the addresses of its list of interfaces. [Measuring](../developing/drawing.md#measuring) explains the draws' times. |

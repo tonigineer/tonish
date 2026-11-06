@@ -48,6 +48,23 @@ local settings: Settings = {
         weight = 400,
     },
 
+    -- The colours of the bar, the panels and the frame.
+    theme = {
+        -- "Tonish", tonish's own, one of Noctalia's: "Ayu", "Catppuccin",
+        -- "Dracula", "Eldritch", "Gruvbox", "Kanagawa", "Noctalia", "Nord",
+        -- "Rosé Pine" or "Tokyo Night", or a palette in Noctalia's format
+        -- by its file's name, from ~/.config/noctalia/palettes or
+        -- ~/.cache/noctalia/community-palettes. The settings panel's
+        -- Appearance page shows them all. A name there is none of gives
+        -- tonish's own.
+        scheme = "Tonish",
+
+        -- Mode.Light or Mode.Dark, or Mode.Auto, as your desktop prefers
+        -- (its color-scheme, as the settings portal tells apps), following
+        -- it when it changes.
+        mode = Mode.Auto,
+    },
+
     -- The bar along an edge of every monitor.
     bar = {
         -- Orientation.Horizontal puts the bar along the top of every
@@ -170,6 +187,8 @@ local settings: Settings = {
         inverse_radius = 0,
 
         -- The frame's colour, as #rrggbb, or #rrggbbaa with its opacity.
+        -- "#111318", as shipped, takes the colour scheme's surface, the
+        -- bar's.
         color = "#111318",
     },
 

@@ -6,6 +6,7 @@ mod messages;
 mod panel;
 mod reload;
 mod scale;
+mod theme;
 
 use std::fs;
 use std::path::{Path, PathBuf};

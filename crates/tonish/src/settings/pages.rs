@@ -28,6 +28,8 @@ pub(super) enum Control {
     Presets(&'static [Preset]),
     /// A font family, picked from every one fontconfig has.
     Font,
+    /// The colour scheme, picked from every one there is.
+    Scheme,
     /// The widgets in part `usize` of the bar, left, center or right, each
     /// a chip that shows its settings at a click and, filling the monitor,
     /// can be dragged.
@@ -324,6 +326,7 @@ const SLIDER_PX: Slider = Slider {
 };
 
 const ORIENTATIONS: &[(&str, &str)] = &[("Horizontal", "horizontal"), ("Vertical", "vertical")];
+const MODES: &[(&str, &str)] = &[("Auto", "auto"), ("Light", "light"), ("Dark", "dark")];
 /// What may show outside the monitor's round corners: the black of the
 /// screen's edge, the bar's colour, which the frame has too, and a few more.
 const CORNERS: &[(&str, &str)] = &[
@@ -368,6 +371,42 @@ pub(super) const PAGES: &[Page] = &[
                 name: "General",
                 codes: &[],
                 groups: &[
+                    Group {
+                        title: "Colour Scheme",
+                        rows: &[
+                            Row {
+                                path: "theme.mode",
+                                about: "Light or dark, or Auto: as the desktop prefers, its color-scheme, which the settings portal tells apps, and following it when it changes.",
+                                set: |c, v| {
+                                    c.theme.mode = match v.text() {
+                                        "light" => config::Mode::Light,
+                                        "dark" => config::Mode::Dark,
+                                        _ => config::Mode::Auto,
+                                    }
+                                },
+                                label: "Mode",
+                                control: Control::Choice(MODES),
+                                get: |c| {
+                                    Value::Text(
+                                        match c.theme.mode {
+                                            config::Mode::Auto => "auto",
+                                            config::Mode::Light => "light",
+                                            config::Mode::Dark => "dark",
+                                        }
+                                        .into(),
+                                    )
+                                },
+                            },
+                            Row {
+                                path: "theme.scheme",
+                                about: "The colours of the bar, the panels and the frame: tonish's own, one of Noctalia's built-in schemes, or a palette on this machine in Noctalia's format, from ~/.config/noctalia/palettes, where skwd-wall writes the wallpaper's, or Noctalia's community ones as downloaded. Each in its light or its dark, as Mode says.",
+                                set: |c, v| c.theme.scheme = v.text().into(),
+                                label: "Scheme",
+                                control: Control::Scheme,
+                                get: |c| Value::Text(c.theme.scheme.clone()),
+                            },
+                        ],
+                    },
                     Group {
                         title: "Scale",
                         rows: &[Row {

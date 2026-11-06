@@ -103,7 +103,7 @@ The figures themselves don't count: they would show their own two frames a secon
 |---|---|
 | `WAYLAND_DISPLAY` | The compositor to connect to, `wayland-0` if unset. Its name is also part of the socket's name, so that a nested session gets a socket of its own. |
 | `XDG_RUNTIME_DIR` | The folder for the socket. Without it, tonish runs without a socket: no messages, and nothing stops a second tonish. `tonish msg` then fails. |
-| `XDG_CONFIG_HOME`, `HOME` | Where the [settings](settings.md) are. |
+| `XDG_CONFIG_HOME`, `HOME` | Where the [settings](settings.md) are, and the [colour schemes'](settings.md#the-colours) palettes. |
 | `TONISH_LOG` | How much tonish [logs](logging.md#more-or-less). |
 | `__EGL_VENDOR_LIBRARY_FILENAMES`, `__EGL_VENDOR_LIBRARY_DIRS` | libglvnd's, which EGL vendors it loads. Set either, and tonish leaves the [choice of vendor](#the-gpu) to you. |
 

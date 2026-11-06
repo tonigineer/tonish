@@ -43,6 +43,7 @@ impl Shell {
             screen,
         };
         self.monitors.insert(out.id, monitor);
+        self.retheme(self.monitors.len() > 1);
         // Its widgets' changes, from now on.
         self.tick = None;
         self.follow_traffic();
@@ -143,6 +144,7 @@ impl Shell {
             }
         }
         self.follow_traffic();
+        self.retheme(true);
         // An open card takes the new settings in the middle of its motion,
         // and moves with its panel, or goes with it.
         let hung = hung.and_then(|(output, i)| {

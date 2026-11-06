@@ -40,6 +40,9 @@ pub(super) enum Hit {
     Code(usize),
     /// One of the looks in the open picker.
     Look(usize),
+    /// The button that opens the colour schemes, and a scheme in them.
+    SchemeButton,
+    Scheme(usize),
     /// The open picker, between its looks.
     Sheet,
 }
@@ -242,6 +245,7 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
             .collect(),
         Control::Picker(kind) => vec![(Hit::Picker(kind), picker_rect(p))],
         Control::Font => vec![(Hit::FontButton(path), picker_rect(p))],
+        Control::Scheme => vec![(Hit::SchemeButton, picker_rect(p))],
         // What a chip is depends on the widgets the bar has, which the
         // panel, not the row, knows.
         Control::Widgets(_) => Vec::new(),
@@ -352,7 +356,7 @@ impl Settings {
                 row.control.options().len() as f32 * SEGMENT
             }
             Control::Colors(_) => row.control.options().len() as f32 * SWATCH,
-            Control::Picker(_) | Control::Font => self.m.picker().0,
+            Control::Picker(_) | Control::Font | Control::Scheme => self.m.picker().0,
             Control::Toggle => crate::looks::TOGGLE.0,
             _ => 0.0,
         };
@@ -547,6 +551,7 @@ impl Settings {
         let opener = |row: &Row| match (self.picking, row.control) {
             (Some(kind), Control::Picker(k)) => kind == k,
             (None, Control::Font) => self.font_list.is_some() && self.font_row() == row.path,
+            (None, Control::Scheme) => self.schemes,
             _ => false,
         };
         let w = self.m.column().min(x1 - x0);
@@ -648,6 +653,14 @@ impl Settings {
                 return Some(Hit::Bar(Bar::Fonts));
             }
             return Some(list.item_at(local, top).map_or(Hit::Sheet, Hit::FontItem));
+        }
+        if self.schemes {
+            let sheet = self.sheet(size);
+            if !contains(sheet, local) {
+                return None;
+            }
+            let card = super::schemes::card_at(sheet, local);
+            return Some(card.map_or(Hit::Sheet, Hit::Scheme));
         }
         if self.picking.is_some() {
             let sheet = self.sheet(size);

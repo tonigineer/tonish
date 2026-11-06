@@ -15,6 +15,7 @@
 mod clip;
 mod controls;
 mod examples;
+mod look;
 mod marks;
 mod monitor;
 mod motion;
@@ -351,6 +352,7 @@ fn plan(path: &str) -> Option<(Style, Demo)> {
             (Loops(2.4), widgets::traffic)
         }
         p if p.starts_with("net.colors.") => (Loops(2.4), widgets::traffic),
+        "theme.mode" | "theme.scheme" => (Loops(1.8), look::scheme),
         _ => return None,
     })
 }

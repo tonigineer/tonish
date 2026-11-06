@@ -9,6 +9,7 @@
 
 export type Orientation = "horizontal" | "vertical"
 export type PingStyle = "below" | "behind" | "bars"
+export type Mode = "auto" | "light" | "dark"
 export type Look =
     "soft"
     | "bold"
@@ -40,6 +41,10 @@ export type Settings = {
         family: string?,
         size: number?,
         weight: number?,
+    }?,
+    theme: {
+        scheme: string?,
+        mode: Mode?,
     }?,
     bar: {
         orientation: Orientation?,
@@ -163,6 +168,12 @@ declare Look: {
     Labels: Look,
     Glow: Look,
     Hardware: Look,
+}
+
+declare Mode: {
+    Auto: Mode,
+    Light: Mode,
+    Dark: Mode,
 }
 
 declare PingStyle: {

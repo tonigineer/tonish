@@ -443,7 +443,11 @@ pub fn draw(scene: &mut Scene, rim: &Rim, tiles: &[Tile], origin: Point, f: &Fra
     let b = f.border;
     for tile in tiles {
         let clip = tile.rect.map(shift);
-        let color = if tile.bar { t.surface } else { f.color };
+        let color = if tile.bar {
+            t.surface
+        } else {
+            t.or_surface(f.color)
+        };
         if b > 0.0 {
             scene.push(Rim {
                 inset: b / 2.0,

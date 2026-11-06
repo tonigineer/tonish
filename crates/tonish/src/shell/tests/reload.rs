@@ -63,11 +63,16 @@ fn turned_down_the_side_the_bar_keeps_its_card() {
 
 #[test]
 fn only_a_shell_read_from_a_file_watches_it() {
-    assert!(Shell::default().watched().is_empty());
+    // Every shell follows the desktop: its light or dark, and its palettes.
+    let desktop: Vec<PathBuf> = (schemes::dconf().into_iter())
+        .chain(schemes::files())
+        .collect();
+    assert_eq!(Shell::default().watched(), desktop);
     let saved = Saved::new("watched", config::DEFAULT);
     let watched = Shell::read(saved.path().to_path_buf()).unwrap().watched();
     let changes = saved.path().with_file_name(changes::FILE);
-    assert_eq!(watched, [saved.path().to_path_buf(), changes]);
+    assert_eq!(watched[..2], [saved.path().to_path_buf(), changes]);
+    assert_eq!(watched[2..], desktop);
 }
 
 /// Told the program it runs from, as `main` tells it, the shell watches it

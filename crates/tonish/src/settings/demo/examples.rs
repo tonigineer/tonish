@@ -73,6 +73,18 @@ impl Examples {
             }
             // Moved by dragging, which no animation shows.
             Control::Widgets(_) => (yours.clone(), None, vec![yours]),
+            // The user's scheme, then a few of the others: all of them would
+            // take the animation minutes to go through.
+            Control::Scheme => {
+                let mut values = vec![yours.clone()];
+                for s in crate::theme::schemes::all().iter().take(7) {
+                    let v = Value::Text(s.name.clone());
+                    if !values.contains(&v) {
+                        values.push(v);
+                    }
+                }
+                (yours, None, values)
+            }
             Control::Toggle => {
                 let on = yours == Value::Bool(true);
                 (yours, None, vec![Value::Bool(on), Value::Bool(!on)])

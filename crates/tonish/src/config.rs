@@ -37,6 +37,9 @@ const ORIENTATION: [(&str, &str); 2] = [("Horizontal", "horizontal"), ("Vertical
 /// [`PingStyle`].
 const PING_STYLE: [(&str, &str); 3] = [("Below", "below"), ("Behind", "behind"), ("Bars", "bars")];
 
+/// The global `Mode`, as [`ORIENTATION`] is `Orientation`, for [`Mode`].
+const MODE: [(&str, &str); 3] = [("Auto", "auto"), ("Light", "light"), ("Dark", "dark")];
+
 /// The global `Look`, as [`ORIENTATION`] is `Orientation`, for [`Look`]: its
 /// constants are the looks' names.
 const LOOK: [(&str, &str); 10] = [
@@ -75,6 +78,7 @@ pub struct Config {
     #[serde(deserialize_with = "border")]
     pub border: f32,
     pub font: Font,
+    pub theme: ThemeSetting,
     pub bar: Bar,
     pub panel: Panels,
     pub animation: Animation,
@@ -86,6 +90,24 @@ pub struct Config {
     pub widgets: Widgets,
     pub net: Net,
     pub controls: Controls,
+}
+
+/// The colours: a scheme by its name, in its light or its dark.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThemeSetting {
+    pub scheme: String,
+    pub mode: Mode,
+}
+
+/// Light or dark, or as the desktop prefers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    #[default]
+    Auto,
+    Light,
+    Dark,
 }
 
 /// The traffic widget: what it shows on the bar, how often it reads the
@@ -571,6 +593,7 @@ fn state(monitor: &Output) -> mlua::Result<Lua> {
     constants(&lua, "Orientation", &ORIENTATION)?;
     constants(&lua, "Look", &LOOK)?;
     constants(&lua, "PingStyle", &PING_STYLE)?;
+    constants(&lua, "Mode", &MODE)?;
     lua.sandbox(true)?;
     lua.set_memory_limit(MEMORY)?;
     let started = Instant::now();
@@ -1021,6 +1044,10 @@ mod tests {
                 },
             },
             hud: Hud { show: true },
+            theme: ThemeSetting {
+                scheme: "Tonish".into(),
+                mode: Mode::Auto,
+            },
             clock: Clock {
                 format: "{:%H:%M}".into(),
                 panel: "{:%H:%M}\n{:%A, %-d %B %Y}".into(),
@@ -1114,9 +1141,11 @@ mod tests {
                 "panel",
                 "scale",
                 "switch",
+                "theme",
                 "widgets"
             ]
         );
+        assert_eq!(keys(&shipped.get("theme").unwrap()), ["mode", "scheme"]);
         let widgets: Table = shipped.get("widgets").unwrap();
         assert_eq!(keys(&widgets), ["capsule", "center", "left", "right"]);
         let capsule = ["border", "padding", "radius", "show"];

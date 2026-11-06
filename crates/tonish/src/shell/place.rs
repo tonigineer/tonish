@@ -130,7 +130,7 @@ impl Shell {
                 let from = t - panel.frame.map_or(0.0, |f| f.width);
                 (from, panel.edges.inverse_radius)
             }),
-            curves: panel.frame.filter(|_| panel.hangs()).map(|f| f.color),
+            curves: (panel.frame.filter(|_| panel.hangs())).map(|f| self.theme.or_surface(f.color)),
         });
         let mut docks = vec![look.bar_dock(bar, size, shape)];
         docks.extend(

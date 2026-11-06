@@ -44,7 +44,8 @@ impl Shell {
                 }
                 Piece::Room(..) => {}
                 Piece::Corner(toward, c) => {
-                    frame::corner(paint.scene, *toward, paint.size.0, c.color);
+                    let color = self.theme.or_surface(c.color);
+                    frame::corner(paint.scene, *toward, paint.size.0, color);
                 }
             }
         } else if self.is_hud(On::Surface(out, surface)) {

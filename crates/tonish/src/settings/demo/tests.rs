@@ -73,6 +73,11 @@ fn extremes(row: &Row) -> [Config; 2] {
             Value::Text(Look::ALL[0].value().into()),
             Value::Text(Look::ALL[9].value().into()),
         ],
+        Control::Scheme => {
+            let all = crate::theme::schemes::all();
+            let name = |i: usize| Value::Text(all[i].name.clone());
+            [name(0), name(all.len() - 1)]
+        }
         control => {
             let c = control.options();
             [

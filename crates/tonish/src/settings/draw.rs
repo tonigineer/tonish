@@ -114,7 +114,7 @@ impl Settings {
             carets = carets.or(self.draw_control(card, &p, config, screen));
         }
         card.scene.set_window(shown);
-        let sheet = self.picking.is_some() || self.font_list.is_some();
+        let sheet = self.picking.is_some() || self.font_list.is_some() || self.schemes;
         if let Some((a, b)) = self.rows_thumb(size).filter(|_| !sheet) {
             let [_, v1] = self.view(size);
             let lit = self.lit(Hit::Bar(Bar::Rows)) || self.bar == Some(Bar::Rows);
@@ -128,6 +128,9 @@ impl Settings {
         self.draw_codes(card, size);
         if let Some(kind) = self.picking {
             self.draw_picker(card, size, kind, config);
+        }
+        if self.schemes {
+            self.draw_schemes(card, size, config);
         }
         if let Some(top) = self.font_list {
             self.draw_fonts(card, size, top, config);
@@ -279,6 +282,7 @@ impl Settings {
             }
             Control::Picker(kind) => self.draw_picker_button(card, p, kind, config),
             Control::Font => self.draw_font_button(card, p, config),
+            Control::Scheme => self.draw_scheme_button(card, p, config),
             Control::Colors(colors) => self.draw_colors(card, p, colors, &value),
             Control::Text { check, .. } => {
                 let lit = self.lit(Hit::Field(path));
