@@ -170,8 +170,19 @@ impl Settings {
         by: Wheel,
         changes: &Changes,
     ) -> bool {
-        let (_, size) = local(at, card);
-        let moved = if let Some(top) = self.font_list {
+        let (here, size) = local(at, card);
+        let moved = if let Some((i, most)) = self.memory_list_at(here, size).filter(|_| self.live())
+        {
+            // An opened memory part's list, under the pointer, rather than
+            // the page around it.
+            let before = self.mem_scroll[i];
+            let dy = match by {
+                Wheel::Steps(n) => n * 17.0 * self.m.small() / 10.5,
+                Wheel::Pixels(dy) => dy,
+            };
+            self.mem_scroll[i] = (before + dy).clamp(0.0, most);
+            self.mem_scroll[i] != before
+        } else if let Some(top) = self.font_list {
             let now = self.list(size).scrolled(top, by);
             self.font_list = Some(now);
             now != top

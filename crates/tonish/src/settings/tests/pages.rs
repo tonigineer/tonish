@@ -30,7 +30,7 @@ fn every_section_and_every_row_scrolls_into_sight() {
             }
         }
     }
-    assert!(page_rect(m(), PAGES.len() - 1)[1].y <= size().1 - m().margin());
+    assert!(page_rect(m(), PAGES.len() - 1, size().1)[1].y <= size().1 - m().margin());
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn many_tabs_slide_in_their_strip_to_keep_the_one_read_in_sight() {
 #[test]
 fn appearance_holds_the_looks_and_the_bar_its_parts_and_their_widgets() {
     let names: Vec<_> = PAGES.iter().map(|p| p.name).collect();
-    assert_eq!(names, ["Appearance", "Bar", "System"]);
+    assert_eq!(names, ["Appearance", "Bar", "System", "About"]);
     let tabs = |page: usize| PAGES[page].tabs.iter().map(|t| t.name).collect::<Vec<_>>();
     let looks = ["General", "Panels", "Frame", "Animations", "Controls"];
     assert_eq!(tabs(0), looks);
@@ -108,14 +108,14 @@ fn appearance_holds_the_looks_and_the_bar_its_parts_and_their_widgets() {
 fn a_press_on_a_page_or_a_tab_shows_it() {
     let mut s = Settings::default();
     let config = Config::default();
-    let at = middle(page_rect(m(), 2));
+    let at = middle(page_rect(m(), 2, size().1));
     assert_eq!(press(&mut s, at, &config), Response::Redraw);
     assert_eq!(PAGES[s.page].name, "System");
     assert!(
         s.tab_rects(size()).is_empty(),
         "a page of one tab shows none"
     );
-    press(&mut s, middle(page_rect(m(), 0)), &config);
+    press(&mut s, middle(page_rect(m(), 0, size().1)), &config);
     let (_, animations) = s.tab_rects(size())[3];
     assert_eq!(press(&mut s, middle(animations), &config), Response::Redraw);
     // It eases there, and is read there once it has.
@@ -129,8 +129,8 @@ fn a_press_on_a_page_or_a_tab_shows_it() {
         Response::Nothing
     );
     // Away and back, the page keeps its scroll.
-    press(&mut s, middle(page_rect(m(), 1)), &config);
-    press(&mut s, middle(page_rect(m(), 0)), &config);
+    press(&mut s, middle(page_rect(m(), 1, size().1)), &config);
+    press(&mut s, middle(page_rect(m(), 0, size().1)), &config);
     assert_eq!(s.scroll[0].at, to);
 }
 
@@ -159,4 +159,15 @@ fn close_and_full_are_in_the_header_and_no_reset_for_everything() {
         s.press(at, card(), &config, SCREEN, &some()),
         Response::Nothing
     );
+}
+
+#[test]
+fn about_sits_at_the_foot_of_the_sidebar_and_is_drawn_live() {
+    let mut s = Settings::default();
+    let config = Config::default();
+    let about = page_rect(m(), ABOUT, size().1);
+    assert!(about[0].y > page_rect(m(), ABOUT - 1, size().1)[1].y + m().item());
+    assert!(!s.live());
+    assert_eq!(press(&mut s, middle(about), &config), Response::Redraw);
+    assert!(s.live());
 }

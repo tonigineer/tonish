@@ -78,6 +78,44 @@ impl Hud {
         self.gpu = Some(device.to_owned());
     }
 
+    pub fn gpu_stopped(&mut self) {
+        self.gpu = None;
+    }
+
+    /// The figures the settings' About page shows, of every surface but
+    /// the card the page is on, which draws only to show them.
+    pub fn figures(&mut self, now: Instant) -> crate::about::Figures {
+        self.forget(now);
+        self.cpu.update(now);
+        let frames: Vec<_> = (self.frames.iter())
+            .filter(|(_, on, _)| *on != On::Popup)
+            .collect();
+        let mut counts: Vec<(On, usize)> = Vec::new();
+        for (_, on, _) in &frames {
+            match counts.iter_mut().find(|(o, _)| o == on) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((*on, 1)),
+            }
+        }
+        let mut took: Vec<Duration> = frames.iter().map(|(_, _, d)| d.took).collect();
+        took.sort_unstable();
+        let ms = |d: Option<&Duration>| d.map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+        crate::about::Figures {
+            fps: counts.iter().map(|(_, n)| *n).max().unwrap_or(0),
+            frame_ms: ms(took.get(took.len() / 2)),
+            max_ms: ms(took.last()),
+            on: match self.frames.back() {
+                Some((_, _, d)) if d.gpu => "GPU",
+                Some(_) => "CPU",
+                None => "nothing yet",
+            },
+            gpu: self.gpu.clone(),
+            cpu: self.cpu.percent,
+            monitors: Vec::new(),
+            mem: crate::about::Mem::read(),
+        }
+    }
+
     fn forget(&mut self, now: Instant) {
         while self
             .frames

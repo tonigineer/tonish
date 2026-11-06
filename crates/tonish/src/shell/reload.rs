@@ -229,7 +229,25 @@ impl Shell {
             settings::Response::Nothing => {}
             settings::Response::Redraw => self.draw_popup_again(),
             settings::Response::Close => self.close(),
-            settings::Response::Change(change) => self.set(change),
+            settings::Response::Change(change) => {
+                // The About page's switches hold while tonish runs, as the
+                // command line's do, and go to no file.
+                let (session, change): (Vec<_>, Vec<_>) = change
+                    .into_iter()
+                    .partition(|(p, _)| p.starts_with("session."));
+                for (path, value) in session {
+                    let on = value == changes::Value::Bool(true);
+                    match path {
+                        "session.draw_always" => crate::about::set_draw_always(on),
+                        "session.cpu_only" => crate::about::set_cpu_only(on),
+                        _ => {}
+                    }
+                    self.draw_popup_again();
+                }
+                if !change.is_empty() {
+                    self.set(change);
+                }
+            }
             settings::Response::Unset(paths) => self.unset(&paths),
             settings::Response::Full(_) => self.fill(),
         }

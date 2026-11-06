@@ -42,7 +42,7 @@
 |---|---|
 | `crates/renderer` | Shapes, scenes, the CPU rasteriser, the OpenGL ES backend with its shaders in `gpu/`, PNG snapshots, and the benchmarks in `benches/`. It knows nothing of Wayland. |
 | `crates/engine` | The Wayland side: the `App` trait, monitors, layer surfaces, the event loop, the socket, file watching, and EGL with the GPU's thread in `gles.rs`. |
-| `crates/tonish` | The shell: panels, the widgets in `widgets/`, such as the clock and the traffic, the colour schemes in `theme/`, settings, the settings panel in `settings/`, the command line, messages, logging. |
+| `crates/tonish` | The shell: panels, the widgets in `widgets/`, such as the clock and the traffic, the colour schemes in `theme/`, settings, the settings panel in `settings/`, the command line, messages, logging. Its `build.rs` stamps the build with its commit and time, for the settings' About page. |
 | `assets/default-config.luau` | The default settings, compiled into tonish and written on its first start. |
 | `assets/tonish.d.luau` | The settings' types for luau-lsp, compiled into tonish and written beside the settings. |
 | `tests/desktop/` | The desktop tests, for pytest. |

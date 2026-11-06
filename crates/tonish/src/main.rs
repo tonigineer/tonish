@@ -29,6 +29,7 @@ fn main() -> ExitCode {
                 info!(files = %files, "EGL from the GPUs' vendor alone");
             }
             let options = args.options();
+            tonish::about::set_options(options);
             load(args).and_then(|mut shell| {
                 if let Some(exe) = &exe {
                     shell.restart_on_rebuild(exe.clone());

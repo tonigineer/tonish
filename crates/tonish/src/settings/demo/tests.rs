@@ -15,10 +15,17 @@ const BOX: [Point; 2] = [
     },
 ];
 
-/// Every row with a demo: all but the widgets' places on the bar, whose
-/// chips show them, dragged rather than set.
+/// Whether `row` goes without a demo: the widgets' places on the bar, whose
+/// chips show them, dragged rather than set; the About page's figures,
+/// which set nothing; and how this run of tonish draws, which every
+/// surface shows at once.
+fn undemoed(row: &Row) -> bool {
+    matches!(row.control, Control::Widgets(_) | Control::Board(_))
+        || row.path.starts_with("session.")
+}
+
 fn demoed() -> impl Iterator<Item = &'static Row> {
-    rows().filter(|r| !matches!(r.control, Control::Widgets(_)))
+    rows().filter(|r| !undemoed(r))
 }
 
 /// Every tenth of a second for nine seconds, through every example.
@@ -96,9 +103,12 @@ fn extremes(row: &Row) -> [Config; 2] {
 #[test]
 fn every_setting_has_a_demo_and_says_what_it_does() {
     for row in rows() {
-        let demoed = !matches!(row.control, Control::Widgets(_));
+        let demoed = !undemoed(row);
         assert_eq!(plan(row.path).is_some(), demoed, "{}: no demo", row.path);
-        assert!(row.about.ends_with('.'), "{}: {:?}", row.path, row.about);
+        // The About page's figures are no setting, and say nothing.
+        if !matches!(row.control, Control::Board(_)) {
+            assert!(row.about.ends_with('.'), "{}: {:?}", row.path, row.about);
+        }
     }
 }
 

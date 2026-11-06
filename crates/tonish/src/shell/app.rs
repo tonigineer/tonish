@@ -8,6 +8,7 @@ use engine::{
 use tracing::{debug, info};
 
 use super::{Content, DEMO_FPS, Shell};
+use crate::about;
 use crate::hud::{self, Hud};
 use crate::ipc::{self, Message};
 use crate::liquid;
@@ -92,6 +93,7 @@ impl App for Shell {
     /// such as the clock's next minute, is drawn.
     fn to_redraw(&mut self) -> Redraw {
         self.step_theme();
+        self.refresh_about();
         match self.tick {
             None => self.tick(false),
             Some(due) if due <= Instant::now() => self.tick(true),
@@ -127,6 +129,7 @@ impl App for Shell {
             self.hover_due(),
             restart,
             fading,
+            self.live_due.filter(|_| self.live()),
         ]
         .into_iter()
         .flatten()
@@ -340,7 +343,11 @@ impl App for Shell {
                 }
                 fps
             }
-            on => self.is_hud(on).then_some(hud::FPS),
+            on if self.is_hud(on) => Some(hud::FPS),
+            // The frame limit holds for the bars too, drawing always as well.
+            On::Surface(output, _) => (self.monitors.get(&output))
+                .map(|m| m.config.animation.max_fps)
+                .filter(|fps| *fps > 0.0),
         }
     }
 
@@ -390,6 +397,18 @@ impl App for Shell {
 
     fn gpu_started(&mut self, device: &str) {
         self.hud.gpu_started(device);
+    }
+
+    fn draw_always(&self) -> Option<bool> {
+        Some(about::draw_always())
+    }
+
+    fn cpu_only(&self) -> Option<bool> {
+        Some(about::cpu_only())
+    }
+
+    fn gpu_stopped(&mut self) {
+        self.hud.gpu_stopped();
     }
 
     fn draw_popup(&mut self, paint: &mut Paint) {

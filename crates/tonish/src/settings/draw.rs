@@ -60,7 +60,7 @@ impl Settings {
             m: self.m,
         };
         self.draw_header(card, size);
-        self.draw_pages(card);
+        self.draw_pages(card, size.1);
         let laid = self.lay(size);
         self.draw_tabs(card, size, &laid.run);
         let shown = card
@@ -156,9 +156,9 @@ impl Settings {
         full_button(card.scene, middle, self.full, color);
     }
 
-    fn draw_pages(&self, card: &mut Card) {
+    fn draw_pages(&self, card: &mut Card, h: f32) {
         for (i, page) in PAGES.iter().enumerate() {
-            let r = page_rect(self.m, i);
+            let r = page_rect(self.m, i, h);
             let chosen = i == self.page;
             if chosen {
                 card.fill(r, 7.0, card.ink(0.06));
@@ -283,6 +283,7 @@ impl Settings {
             Control::Picker(kind) => self.draw_picker_button(card, p, kind, config),
             Control::Font => self.draw_font_button(card, p, config),
             Control::Scheme => self.draw_scheme_button(card, p, config),
+            Control::Board(b) => self.draw_board(card, p, b),
             Control::Colors(colors) => self.draw_colors(card, p, colors, &value),
             Control::Text { check, .. } => {
                 let lit = self.lit(Hit::Field(path));
@@ -616,7 +617,7 @@ fn draw_about(card: &mut Card, p: &Placed, label: Point, words: f32, control: f3
     let size = card.m.about_size() - 1.5;
     let long = card.pen.width_in(Family::Mono, p.row.path, size);
     let pad = 6.0;
-    if after + long + 2.0 * pad + 12.0 <= control {
+    if after + long + 2.0 * pad + 12.0 <= control && !p.row.path.starts_with("about.") {
         let (h, y) = (size * 1.7, label.y);
         let pill = [
             Point::new(after - card.p0.x, y - h / 2.0 - card.p0.y),
@@ -731,7 +732,7 @@ fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
 /// A section's fold arrow, its middle at `at`: pointing right while it is
 /// folded and down while open, drawn as strokes of small circles, as
 /// [`revert`] is, since the font may have no ▸.
-fn chevron(scene: &mut Scene, at: Point, open: bool, color: Rgba) {
+pub(super) fn chevron(scene: &mut Scene, at: Point, open: bool, color: Rgba) {
     const ARM: f32 = 3.6;
     const W: f32 = 1.5;
     const STEP: f32 = 0.3;

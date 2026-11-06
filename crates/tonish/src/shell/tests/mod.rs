@@ -1,3 +1,4 @@
+mod about;
 mod bar;
 mod card;
 mod carrying;

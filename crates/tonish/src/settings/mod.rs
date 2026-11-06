@@ -19,6 +19,7 @@
 //! them, both draws the panel, in `draw.rs`, and finds what the pointer is
 //! on, so that the two never drift apart.
 
+mod board;
 mod demo;
 mod draw;
 mod field;
@@ -149,6 +150,8 @@ pub struct Settings {
     picking: Option<Kind>,
     /// The colour schemes are open.
     schemes: bool,
+    /// How far down each memory part's list is scrolled, in pixels.
+    mem_scroll: [f32; 3],
     /// While the list of fonts is open, how far it is scrolled, and the
     /// family's row that opened it, by its path.
     font_list: Option<f32>,
@@ -167,6 +170,12 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// Whether it shows the About page, whose figures change as it is
+    /// drawn.
+    pub fn live(&self) -> bool {
+        self.page == pages::ABOUT
+    }
+
     /// Whether it fills the monitor, rather than hangs as a panel.
     pub fn full(&self) -> bool {
         self.full
@@ -289,6 +298,11 @@ impl Settings {
             Some(Hit::Tab(_)) => Response::Nothing,
             Some(Hit::Heading(i)) => {
                 self.fold(i, size);
+                Response::Redraw
+            }
+            Some(Hit::MemPart(i)) => {
+                crate::about::toggle_mem(i);
+                self.mem_scroll[i] = 0.0;
                 Response::Redraw
             }
             Some(Hit::Picker(kind)) => {

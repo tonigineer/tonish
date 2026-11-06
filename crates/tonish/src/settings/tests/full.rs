@@ -38,7 +38,7 @@ fn filling_the_monitor_keeps_the_section_read_at_the_top_but_not_on_another_page
     // Another page has a scroll of its own, which the section kept here
     // is not of.
     let [p0, _] = card();
-    let (x, y) = middle(page_rect(m(), 1));
+    let (x, y) = middle(page_rect(m(), 1, size().1));
     s.press((x - p0.x, y - p0.y), full, &config, SCREEN, &none());
     assert_eq!((s.page, s.keep), (1, None));
 }

@@ -85,6 +85,7 @@ impl Examples {
                 }
                 (yours, None, values)
             }
+            Control::Board(_) => (yours.clone(), None, vec![yours]),
             Control::Toggle => {
                 let on = yours == Value::Bool(true);
                 (yours, None, vec![Value::Bool(on), Value::Bool(!on)])

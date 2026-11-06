@@ -40,6 +40,8 @@ pub struct Shell {
     /// The desktop's light or dark preference, read the first time a mode
     /// of Auto needs it, and again whenever dconf's database changes.
     desktop_light: Option<bool>,
+    /// When the About page's figures are next taken, while it shows.
+    live_due: Option<Instant>,
     /// The settings script, which runs again for every monitor.
     source: String,
     /// The chunk name the script's errors start with.
@@ -98,6 +100,11 @@ const FRAME: Duration = Duration::from_millis(16);
 
 /// The longest a folded card waits for its bar's surface.
 const HANDING_BACK: Duration = Duration::from_millis(250);
+
+/// How often the settings' About page takes its figures again, on a timer
+/// of its own rather than by drawing the card that often, which would hold
+/// back every other frame of it.
+const LIVE_EVERY: Duration = Duration::from_millis(500);
 
 /// The most frames a second for a setting's animation on the settings
 /// filling the monitor, while nothing else on them moves.
@@ -165,6 +172,7 @@ impl Shell {
             theme_to: Theme::builtin(),
             theme_from: None,
             desktop_light: None,
+            live_due: None,
             source,
             chunk: "=config.luau".into(),
             file: None,
@@ -224,6 +232,40 @@ impl Shell {
         self.content == Content::Settings
             && self.settings.animating()
             && self.popup.as_ref().is_some_and(|p| p.covers() && !p.gone())
+    }
+
+    /// Whether the settings show the About page, whose figures change as
+    /// they are drawn.
+    fn live(&self) -> bool {
+        self.content == Content::Settings
+            && self.settings.live()
+            && self.popup.as_ref().is_some_and(|p| !p.closing())
+    }
+
+    /// The About page's figures again, and the card drawn with them, when
+    /// they are due.
+    fn refresh_about(&mut self) {
+        if !self.live() {
+            self.live_due = None;
+            return;
+        }
+        let now = Instant::now();
+        if self.live_due.is_some_and(|due| due > now) {
+            return;
+        }
+        self.live_due = Some(now + LIVE_EVERY);
+        let mut figures = self.hud.figures(now);
+        let mut ids: Vec<_> = self.monitors.keys().copied().collect();
+        ids.sort_by_key(|id| id.0);
+        figures.monitors = (ids.iter().map(|id| &self.monitors[id]))
+            .map(|m| {
+                let o = &m.output;
+                let (w, h) = o.size;
+                format!("{} {w}×{h} at {}", crate::hud::name(o), o.scale)
+            })
+            .collect();
+        crate::about::set_figures(figures);
+        self.draw_popup_again();
     }
 
     /// The figures come after all of a monitor's other surfaces.

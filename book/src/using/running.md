@@ -8,8 +8,8 @@ tonish --config ~/test.luau     # with the settings from another file
 | Option | What it does |
 |---|---|
 | `-c`, `--config FILE` | Reads the settings from FILE instead, see [Settings](settings.md#another-file). |
-| `--disable-gpu` | Draws every panel on the CPU and never starts the [GPU](#the-gpu), which saves memory. |
-| `--draw-always` | Draws every panel again and again, as fast as tonish can, without waiting for the monitor, so that the [figures in the corner](#the-figures-in-the-corner) show the most frames a second it reaches. For measuring only: it keeps a CPU core busy. |
+| `--disable-gpu` | Draws every panel on the CPU and never starts the [GPU](#the-gpu), which saves memory. The settings panel's [About page](settings.md#the-about-page) turns it on and off while tonish runs. |
+| `--draw-always` | Draws every panel again and again, as fast as tonish can, without waiting for the monitor, so that the [figures in the corner](#the-figures-in-the-corner) show the most frames a second it reaches. For measuring only: it keeps a CPU core busy, unless [`animation.max_fps`](settings.md#the-settings) caps it. The About page turns it on and off while tonish runs. |
 | `msg MESSAGE` | Sends a [message](#messages) to the tonish running in this session. |
 | `-V`, `--version` | Prints the version. |
 | `-h`, `--help`, `help` | Prints the help. `tonish msg --help` describes the messages. |
@@ -46,6 +46,8 @@ tonish draws its first frame on the CPU, so the panels appear at once, a few mil
 The GPU costs memory even while it has nothing to do. Measured on an NVIDIA RTX 4090 with the 615 driver, it adds about 100 MB to tonish, which needs about 5 MB without it, and takes about 0.1 s to start. The CPU draws a panel in a fraction of a millisecond, so while tonish shows only panels, `--disable-gpu` saves that memory at no noticeable cost. It is also the way out when the GPU misbehaves.
 
 libglvnd, the libEGL of most distributions, loads every GPU vendor's EGL it finds, each with its libraries, though only one of them draws. So on a machine whose GPUs all run NVIDIA's driver, tonish has it load NVIDIA's alone, which leaves out Mesa's, with its LLVM, about 95 MB; and on one without NVIDIA's driver, Mesa's alone. It names the vendor in `__EGL_VENDOR_LIBRARY_FILENAMES`, for itself, as it starts, unless you set that or `__EGL_VENDOR_LIBRARY_DIRS` yourself, and the programs it starts, such as the [switch's](settings.md#the-switch) command, don't inherit it. The `EGL from the GPUs' vendor alone` line in the [log](logging.md) names the files. A compositor that draws in software shares no buffers on the GPU, and on it only Mesa's EGL works: there, set `__EGL_VENDOR_LIBRARY_FILENAMES` to Mesa's file, such as `/usr/share/glvnd/egl_vendor.d/50_mesa.json`, or tonish draws on the CPU.
+
+CPU Only, on the settings panel's [About page](settings.md#the-about-page), stops the GPU while tonish runs, as if it had started with `--disable-gpu`: every panel moves back to the CPU, and the GPU's memory goes back to the system. Turned off, the GPU starts again, as at the start.
 
 If the GPU can't be used, because there is no libEGL or the driver fails, at the start or later, tonish logs a warning and draws everything on the CPU from then on. The `GPU started` line in the [log](logging.md) names the device and how long starting took. `llvmpipe` there means Mesa's software renderer, so the CPU does the work in any case, and `--disable-gpu` is the better choice.
 

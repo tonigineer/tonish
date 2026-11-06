@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use renderer::Point;
 
-use super::pages::{Control, Kind, PAGES, Row, Tab};
+use super::pages::{ABOUT, Control, Kind, PAGES, Row, Tab};
 use super::picker::look_rect;
 use super::scroll::{Run, slide};
 use super::*;
@@ -40,6 +40,9 @@ pub(super) enum Hit {
     Code(usize),
     /// One of the looks in the open picker.
     Look(usize),
+    /// A part of the memory on the About page, which a press opens and
+    /// closes.
+    MemPart(usize),
     /// The button that opens the colour schemes, and a scheme in them.
     SchemeButton,
     Scheme(usize),
@@ -111,6 +114,7 @@ fn row_height(m: Metrics, row: &Row, lines: usize, stacked: bool) -> f32 {
     match row.control {
         Control::Text { .. } if stacked => m.label_line() + m.field_h() + m.result() + 10.0,
         Control::Text { .. } => height.max(m.row() + m.result() + 4.0),
+        Control::Board(b) => b.height(m) + 4.0,
         _ => height,
     }
 }
@@ -129,8 +133,14 @@ pub(super) fn local(at: (f32, f32), [p0, p1]: [Point; 2]) -> ((f32, f32), (f32, 
     ((at.0 - p0.x, at.1 - p0.y), (p1.x - p0.x, p1.y - p0.y))
 }
 
-pub(super) fn page_rect(m: Metrics, i: usize) -> [Point; 2] {
-    let y = m.top() + i as f32 * m.item();
+/// Page `i`'s button in the sidebar of a card `h` high: About at its foot,
+/// the rest from its top.
+pub(super) fn page_rect(m: Metrics, i: usize, h: f32) -> [Point; 2] {
+    let y = if i == ABOUT {
+        h - m.margin() - m.item()
+    } else {
+        m.top() + i as f32 * m.item()
+    };
     rect(m.sidebar().0, y, m.sidebar().1, y + m.item() - 2.0)
 }
 
@@ -246,6 +256,24 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
         Control::Picker(kind) => vec![(Hit::Picker(kind), picker_rect(p))],
         Control::Font => vec![(Hit::FontButton(path), picker_rect(p))],
         Control::Scheme => vec![(Hit::SchemeButton, picker_rect(p))],
+        Control::Board(super::pages::Board::Memory) => {
+            // As `draw_board` places the block.
+            let k = p.m.small() / 10.5;
+            let (x0, x1) = (p.group[0].x + p.m.inset(), p.group[1].x - p.m.inset());
+            let boxes = super::board::part_boxes(p.top() + 2.0, k);
+            (0..3)
+                .map(|i| {
+                    let (top, h) = boxes[i];
+                    let head = if crate::about::mem_open(i) {
+                        super::board::HEAD * k
+                    } else {
+                        h
+                    };
+                    (Hit::MemPart(i), rect(x0, top, x1, top + head))
+                })
+                .collect()
+        }
+        Control::Board(_) => Vec::new(),
         // What a chip is depends on the widgets the bar has, which the
         // panel, not the row, knows.
         Control::Widgets(_) => Vec::new(),
@@ -366,7 +394,7 @@ impl Settings {
             !self.full
                 && match row.control {
                     Control::Slider(_) => x0 + self.m.lead() + before(row) > track.0 + 0.5,
-                    Control::Text { .. } => false,
+                    Control::Text { .. } | Control::Board(_) => false,
                     _ => {
                         x0 + self.m.lead() + label(row) + self.m.label_gap()
                             > x1 - self.m.inset() - control(row)
@@ -670,7 +698,7 @@ impl Settings {
             let look = (0..Look::ALL.len()).find(|&i| contains(look_rect(sheet, i), local));
             return Some(look.map_or(Hit::Sheet, Hit::Look));
         }
-        if let Some(i) = (0..PAGES.len()).find(|&i| contains(page_rect(self.m, i), local)) {
+        if let Some(i) = (0..PAGES.len()).find(|&i| contains(page_rect(self.m, i, size.1), local)) {
             return Some(Hit::Page(i));
         }
         if let Some((i, _)) = (self.tab_rects(size).into_iter()).find(|&(_, r)| contains(r, local))

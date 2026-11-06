@@ -160,6 +160,26 @@ impl Pen<'_> {
             .face(face.into())
             .map_or(0.0, |font| font.width(text, size))
     }
+
+    /// `text` in `face` at `size`, cut to `width` with an ellipsis where it
+    /// is longer.
+    pub fn fit_in<'f>(
+        &mut self,
+        face: impl Into<Face<'f>>,
+        text: &str,
+        width: f32,
+        size: f32,
+    ) -> String {
+        let face = face.into();
+        if self.width_in(face, text, size) <= width {
+            return text.into();
+        }
+        let mut cut: String = text.into();
+        while !cut.is_empty() && self.width_in(face, &format!("{cut}…"), size) > width {
+            cut.pop();
+        }
+        format!("{}…", cut.trim_end())
+    }
 }
 
 /// What a press on a widget's panel does.
