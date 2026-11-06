@@ -51,6 +51,7 @@ impl Engine {
             return;
         };
         if !spec.grab
+            || !self.app.popup_grab()
             || self.grab.is_some()
             || self.grab_failed
             || self.popup.is_none()
@@ -279,7 +280,7 @@ impl Engine {
     }
 
     /// Whether there was a popup to close.
-    fn close_popup(&mut self) -> bool {
+    pub(super) fn close_popup(&mut self) -> bool {
         self.grab = None;
         let closed = self.popup.take().is_some();
         if closed {

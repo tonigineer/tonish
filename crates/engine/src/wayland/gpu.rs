@@ -1,8 +1,8 @@
 use calloop::channel::{self, Event};
-use tracing::warn;
+use tracing::{info, warn};
 
-use super::Engine;
 use super::surface::Role;
+use super::{Engine, Gpu};
 use crate::app::{On, Redraw};
 use crate::gles;
 
@@ -10,7 +10,7 @@ pub(super) enum GlesState {
     NotStarted,
     /// While the CPU goes on drawing every surface.
     Starting(gles::Thread),
-    /// Draws every surface.
+    /// Draws every surface that wants the GPU.
     Running(gles::Thread),
     /// It failed to start or to draw, and is not tried again: a driver
     /// that failed once is likely to fail again.
@@ -40,9 +40,6 @@ impl Engine {
         self.gles = GlesState::Failed;
     }
 
-    /// Once the GPU has started, every surface is drawn at once, which
-    /// moves it, rather than at its next draw: a panel may not be drawn
-    /// again for a long time.
     fn gpu_reported(&mut self, report: gles::Report) {
         match report {
             gles::Report::Started(device) => {
@@ -51,7 +48,9 @@ impl Engine {
                     other => other,
                 };
                 self.app.gpu_started(&device);
-                // What stays on the CPU has nothing to move.
+                // A panel may not be drawn again for a long time, so every
+                // surface moves to the GPU now rather than at its next draw.
+                // Those that stay on the CPU have nothing to move.
                 for t in self.targets(Redraw::Everything) {
                     if self.find(t).is_some_and(|s| s.role.wants_gpu()) {
                         self.draw(t);
@@ -71,16 +70,66 @@ impl Engine {
         }
     }
 
-    /// Replaces every surface on the GPU with a new one, which the CPU draws
-    /// once the compositor configures it. The CPU cannot draw into the old
-    /// ones: a compositor with explicit sync rejects a shared-memory buffer
-    /// on a surface EGL has drawn into. Surfaces without a window stay as
-    /// they are.
-    fn stop_gpu(&mut self, e: &str) {
-        warn!("the GPU failed, so every surface is drawn on the CPU: {e}");
-        self.gles = GlesState::Failed;
-        // Before the layer surfaces, one of which is its parent.
-        self.lose_popup();
+    /// Follows [`App::draw_always`](crate::app::App::draw_always) and
+    /// [`App::cpu_only`](crate::app::App::cpu_only), which the app may turn
+    /// after any batch of events.
+    pub(super) fn follow_app(&mut self) {
+        if let Some(always) = self.app.draw_always()
+            && always != self.draw_always
+        {
+            info!(always, "drawing always");
+            self.draw_always = always;
+            // A surface draws again only once a draw of its own is done, so
+            // each needs one to start.
+            if always {
+                for t in self.targets(Redraw::Everything) {
+                    self.draw(t);
+                }
+            }
+        }
+        let Some(cpu) = self.app.cpu_only() else {
+            return;
+        };
+        let gpu = if cpu { Gpu::Disabled } else { Gpu::Enabled };
+        if gpu == self.gpu {
+            return;
+        }
+        self.gpu = gpu;
+        if cpu {
+            self.drop_gpu();
+        } else if matches!(self.gles, GlesState::NotStarted) {
+            info!("the GPU starts again, as asked");
+            // The GPU starts after the next frame the CPU draws, as it does
+            // at startup.
+            for t in self.targets(Redraw::Everything) {
+                self.draw(t);
+            }
+        }
+    }
+
+    /// Stops the GPU as the app asked, as [`Engine::stop_gpu`] does for one
+    /// that failed, but so that it may start again. The popup closes without
+    /// the app being told, so that its card stays open, and opens again on
+    /// the CPU after the next batch of events, as the app still asks for it.
+    fn drop_gpu(&mut self) {
+        if !matches!(self.gles, GlesState::Running(_) | GlesState::Starting(_)) {
+            return;
+        }
+        info!("the GPU stops, as asked, and the CPU draws every surface");
+        self.close_popup();
+        self.wanted = None;
+        self.replace_gpu_surfaces();
+        // The thread must still run while the old surfaces go, as it
+        // destroys each one's EGL window before its wl_surface goes.
+        self.gles = GlesState::NotStarted;
+        self.app.gpu_stopped();
+    }
+
+    /// Replaces every surface with an EGL window by a new one, which the CPU
+    /// draws once the compositor configures it: a compositor with explicit
+    /// sync ends the connection for a shared-memory buffer on a surface EGL
+    /// has drawn into.
+    fn replace_gpu_surfaces(&mut self) {
         for oi in 0..self.outs.len() {
             for si in 0..self.outs[oi].surfaces.len() {
                 let surf = &self.outs[oi].surfaces[si];
@@ -94,5 +143,14 @@ impl Engine {
                 self.outs[oi].surfaces[si] = self.layer(&wl, spec);
             }
         }
+    }
+
+    fn stop_gpu(&mut self, e: &str) {
+        warn!("the GPU failed, so every surface is drawn on the CPU: {e}");
+        self.gles = GlesState::Failed;
+        // The popup goes before the layer surfaces, as one of them is its
+        // parent.
+        self.lose_popup();
+        self.replace_gpu_surfaces();
     }
 }

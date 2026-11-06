@@ -324,6 +324,31 @@ pub trait App {
         false
     }
 
+    /// Asked after every batch of events: whether every surface is drawn
+    /// again and again from now, as `Options::draw_always` has it. `None`
+    /// keeps what the command line said.
+    fn draw_always(&self) -> Option<bool> {
+        None
+    }
+
+    /// Asked after every batch of events: whether only the CPU draws from
+    /// now. Turned on, the GPU stops, and every surface it drew is made
+    /// again for the CPU; turned off, the GPU starts again after the next
+    /// frame the CPU draws. `None` keeps what the command line said.
+    fn cpu_only(&self) -> Option<bool> {
+        None
+    }
+
+    /// The GPU stopped, as [`App::cpu_only`] asked.
+    fn gpu_stopped(&mut self) {}
+
+    /// Whether the popup takes the compositor's grab, which a click outside
+    /// ends: one opened from the keyboard, with no button press shortly
+    /// before, which the grab has to name, has the keyboard without it.
+    fn popup_grab(&self) -> bool {
+        true
+    }
+
     /// The most frames a second the surface is drawn while it animates.
     /// `None` takes every frame the compositor offers, at the monitor's
     /// refresh rate.

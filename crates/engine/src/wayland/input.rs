@@ -324,6 +324,9 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Engine {
                     engine.repeat(key, keys);
                 }
             }
+            wl_keyboard::Event::Enter { surface, .. } => {
+                debug!(on = ?engine.on(&surface), "keyboard entered");
+            }
             wl_keyboard::Event::Leave { .. } => engine.stop_repeat(),
             _ => {}
         }

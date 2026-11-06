@@ -183,6 +183,7 @@ pub fn run(app: Box<dyn App>, options: Options) -> Result<(), String> {
         if engine.app.to_reshape() {
             engine.reshape(false);
         }
+        engine.follow_app();
         engine.update_popup();
         engine.redraw();
         // Once more for what the app changed in answer to the frames the
