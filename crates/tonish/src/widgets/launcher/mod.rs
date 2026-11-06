@@ -1,15 +1,16 @@
 //! The launcher: an icon on the bar, which a click opens into a field to
-//! type into, with what matches it in the card below. It has two modes, by
-//! what is typed first: apps by their names, as their desktop files
-//! describe them, and after a `!`, a command for bash. Each has its colour,
-//! its tag in the field and the most rows it shows, and the commands run
-//! are kept.
+//! type into, with what matches it in the card below. It has three modes,
+//! by what is typed first: apps by their names, as their desktop files
+//! describe them; after a `!`, a command for bash; after a `:`, the shell's
+//! own command line. Each has its colour, its tag in the field, the most
+//! rows it shows, and the commands of the last two are kept.
 //!
 //! The field lies along a bar along the top, or, on a bar down a side or
 //! where the settings ask, in the card, which then drops from the top of
 //! the monitor or floats in its middle.
 
 mod apps;
+mod command;
 mod draw;
 mod history;
 mod run;
@@ -26,8 +27,11 @@ use super::{Fit, Pen, Pressed, Widget};
 use crate::config::{self, LauncherPosition};
 use crate::panel::{Orientation, Part};
 use crate::theme::Theme;
+pub use command::Act;
 use state::state;
-pub use state::{Typed, close, drawing_on, key, moving, open, output, placement, tucks};
+pub use state::{
+    Typed, close, drawing_on, key, moving, open, output, placement, start_command, tucks,
+};
 
 pub const NAME: &str = "launcher";
 
@@ -51,6 +55,7 @@ const ICON: f32 = 20.0;
 pub enum Mode {
     Apps,
     Run,
+    Command,
 }
 
 /// Where the card opens: hanging from the field on the bar, dropping from
@@ -107,7 +112,7 @@ pub struct Launcher {
     border: f32,
     fill: f32,
     /// Each mode's, by [`Mode`].
-    looks: [Look; 2],
+    looks: [Look; 3],
     placement: Placement,
 }
 
@@ -116,7 +121,7 @@ impl Launcher {
         let k = fit.scale(ICON);
         let vertical = fit.orientation == Orientation::Vertical;
         let placement = Placement::of(settings, vertical);
-        state().configure(settings, placement);
+        state().configure(settings, placement, vertical);
         let look = |label: &str, color: &str| Look {
             label: label.to_owned(),
             color: color.to_owned(),
@@ -137,6 +142,7 @@ impl Launcher {
             looks: [
                 look(&settings.apps.label, &settings.apps.color),
                 look(&settings.run.label, &settings.run.color),
+                look(&settings.command.label, &settings.command.color),
             ],
             placement,
         }
@@ -175,7 +181,7 @@ impl Launcher {
     /// Mode `mode`'s colour: one of the scheme's, by its role, or its own,
     /// which falls back on the mode's role where it cannot be read.
     fn color(&self, t: &Theme, mode: Mode) -> Rgba {
-        let role = [t.primary, t.alert][mode as usize];
+        let role = [t.primary, t.alert, t.secondary][mode as usize];
         match self.looks[mode as usize].color.as_str() {
             "accent" => t.primary,
             "second" => t.secondary,

@@ -193,6 +193,8 @@ pub enum Pressed {
     Change(Vec<(&'static str, crate::changes::Value)>),
     /// Closes the panel, as after the launcher started an app.
     Close,
+    /// Closes the panel and does what the launcher's command line asks.
+    Shell(launcher::Act),
 }
 
 /// A kind of widget the bar can hold: the name the settings give it, and

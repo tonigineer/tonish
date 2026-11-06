@@ -8,7 +8,8 @@ pub struct Theme {
     pub surface: Rgba,
     pub on_surface: Rgba,
     pub outline: Rgba,
-    /// A second accent, which sets one thing apart from another.
+    /// A second accent, which sets a mode apart, such as the launcher's
+    /// command line.
     pub secondary: Rgba,
     /// A warning's colour, amber in most schemes, which the launcher's run
     /// mode takes.

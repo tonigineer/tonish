@@ -25,7 +25,7 @@ fn past(command: &str, terminal: bool) -> Past {
 fn opened(apps: &[&str], history: &[Past]) -> State {
     let mut s = State::new();
     let apps: Arc<[App]> = apps.iter().map(|a| app(a)).collect();
-    s.open(OutputId(1), apps, history.to_vec());
+    s.open(OutputId(1), apps, history.to_vec(), Vec::new());
     s
 }
 
@@ -41,7 +41,10 @@ fn what_is_typed_first_sets_the_mode_where_it_is_on() {
     assert_eq!(s.mode(), Mode::Apps);
     typing(&mut s, "!");
     assert_eq!(s.mode(), Mode::Run);
-    s.run_on = false;
+    s.edit(Key::Backspace);
+    typing(&mut s, ":");
+    assert_eq!(s.mode(), Mode::Command);
+    s.command_on = false;
     assert_eq!(s.mode(), Mode::Apps);
 }
 
@@ -82,7 +85,7 @@ fn up_and_down_choose_a_row_within_the_list() {
 #[test]
 fn the_list_holds_no_more_than_the_mode_shows() {
     let mut s = opened(&["Fa", "Fb", "Fc", "Fd"], &[]);
-    s.limits = [2, 8];
+    s.limits = [2, 8, 8];
     typing(&mut s, "f");
     assert_eq!(s.rows(), 2);
 }
@@ -109,10 +112,14 @@ fn tab_completes_a_command_with_its_mark() {
     // The first row is what is typed already, so Tab goes on to the next.
     s.edit(Key::Tab);
     assert_eq!(s.typed(), "!git status");
+    let mut s = opened(&[], &[]);
+    typing(&mut s, ":hu");
+    s.edit(Key::Tab);
+    assert_eq!(s.typed(), ":hud");
 }
 
 #[test]
-fn a_row_chosen_is_an_app_or_a_command() {
+fn a_row_chosen_is_an_app_a_command_or_one_for_the_shell() {
     let mut s = opened(&["Files"], &[past("htop", true)]);
     typing(&mut s, "fil");
     assert_eq!(s.choose(0, Some(false)), Some(Choice::App(0)));
@@ -126,6 +133,12 @@ fn a_row_chosen_is_an_app_or_a_command() {
     // Enter as Shift says; a click as it ran last.
     assert_eq!(s.choose(0, Some(false)), Some(run(false)));
     assert_eq!(s.choose(0, None), Some(run(true)));
+    let mut s = opened(&[], &[]);
+    typing(&mut s, ":hud");
+    match s.choose(0, Some(false)) {
+        Some(Choice::Shell(h)) => assert_eq!(h.act, Act::Hud),
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]

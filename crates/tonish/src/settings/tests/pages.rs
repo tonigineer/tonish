@@ -170,4 +170,6 @@ fn about_sits_at_the_foot_of_the_sidebar_and_is_drawn_live() {
     assert!(!s.live());
     assert_eq!(press(&mut s, middle(about), &config), Response::Redraw);
     assert!(s.live());
+    s.show_about();
+    assert_eq!(s.page, ABOUT);
 }

@@ -170,6 +170,11 @@ pub struct Settings {
 }
 
 impl Settings {
+    pub fn show_about(&mut self) {
+        self.page = pages::ABOUT;
+        self.keep = None;
+    }
+
     /// Whether it shows the About page, whose figures change as it is
     /// drawn.
     pub fn live(&self) -> bool {

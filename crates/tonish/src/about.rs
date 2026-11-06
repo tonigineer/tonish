@@ -1,7 +1,7 @@
 //! What the settings' About page shows of tonish as it runs: how it was
 //! built, its frames, CPU and memory, and the switches for drawing always
-//! and the CPU alone. They live in statics, as the command line, the shell
-//! and the page all set or read them.
+//! and the CPU alone. They live in statics, as the command line, the shell,
+//! the launcher and the page all set or read them.
 
 use std::collections::VecDeque;
 use std::fs;

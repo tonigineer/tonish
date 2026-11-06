@@ -41,6 +41,7 @@ fn prompt(mode: Mode) -> &'static str {
     match mode {
         Mode::Apps => "",
         Mode::Run => "a command for bash",
+        Mode::Command => "a command for tonish",
     }
 }
 
@@ -48,6 +49,7 @@ fn mark(mode: Mode) -> Option<&'static str> {
     match mode {
         Mode::Apps => None,
         Mode::Run => Some("!"),
+        Mode::Command => Some(":"),
     }
 }
 
@@ -268,6 +270,17 @@ impl Launcher {
                         }
                     };
                     self.draw_row(scene, pen, r, &lit, tile, (&cmd, true), &about);
+                }
+                Mode::Command => {
+                    let h = &s.hints[k];
+                    let (tile, about) = match h.used {
+                        Some(at) => (
+                            Tile::Clock(faint),
+                            format!("{} · {}", history::ago(at, now), h.about),
+                        ),
+                        None => (Tile::Mark(":", mc), h.about.clone()),
+                    };
+                    self.draw_row(scene, pen, r, &lit, tile, (&h.text, true), &about);
                 }
             }
         }

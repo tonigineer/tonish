@@ -315,10 +315,11 @@ local settings: Settings = {
 
     -- The launcher, "launcher" in `widgets`: a click on it opens a field to
     -- type into, and what matches shows in a list under it. Enter, or a
-    -- click on one, takes it. It has two modes, by what is typed first:
-    -- apps by their names, and after a !, a command for bash, which Enter
-    -- runs on its own and Shift+Enter in a terminal. Tab completes what is
-    -- typed to the row chosen.
+    -- click on one, takes it. It has three modes, by what is typed first:
+    -- apps by their names; after a !, a command for bash, which Enter runs
+    -- on its own and Shift+Enter in a terminal; and after a :, the shell's
+    -- command line, such as :theme light, which `tonish msg vim` opens.
+    -- Tab completes what is typed to the row chosen.
     launcher = {
         -- How long the field is, and how wide the list, in pixels, 160 to
         -- 800.
@@ -347,7 +348,7 @@ local settings: Settings = {
         -- Each mode: what the field's tag says ("" for none), its colour,
         -- "accent", "second" or "alert", the scheme's, or one as #rrggbb,
         -- and the most rows its list shows, 1 to 20. A mode turned off
-        -- takes its ! as text. `history` keeps that many commands, up
+        -- takes its ! or : as text. `history` keeps that many commands, up
         -- to 1000, shown newest first; `terminal` runs what wants one, with
         -- -e and its command, "" for $TERMINAL.
         apps = { label = "APPS", color = "accent", results = 8 },
@@ -358,6 +359,13 @@ local settings: Settings = {
             results = 8,
             history = 200,
             terminal = "",
+        },
+        command = {
+            enabled = true,
+            label = "COMMAND",
+            color = "second",
+            results = 8,
+            history = 50,
         },
     },
 

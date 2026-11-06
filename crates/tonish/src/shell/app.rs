@@ -299,6 +299,7 @@ impl App for Shell {
                 launcher::Typed::Text => self.launcher_changed(true),
                 launcher::Typed::Moved => self.launcher_changed(false),
                 launcher::Typed::Launched => self.close(),
+                launcher::Typed::Shell(act) => self.shell_act(act),
                 launcher::Typed::Nothing => {}
             }
             return;
@@ -453,11 +454,7 @@ impl App for Shell {
             Some(Message::Clock { action }) => reply(self.widget_message("clock", action)),
             Some(Message::Net { action }) => reply(self.widget_message("net", action)),
             Some(Message::Hud) => {
-                // Shown on any monitor counts as shown, so that the first
-                // toggle hides them everywhere.
-                let show = !self.monitors.values().any(|m| self.hud_shown(m));
-                self.hud.toggled = Some(show);
-                self.reshape = true;
+                let show = self.toggle_hud();
                 reply(if show { "shown" } else { "hidden" })
             }
             Some(Message::Launcher { action }) => {
@@ -466,6 +463,7 @@ impl App for Shell {
                 self.from_key = true;
                 reply(self.widget_message(launcher::NAME, action))
             }
+            Some(Message::Vim) => reply(self.vim()),
             None => reply(format!("error: unknown message {text:?}")),
         }
     }

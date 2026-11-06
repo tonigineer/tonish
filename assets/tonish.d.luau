@@ -168,6 +168,13 @@ export type Settings = {
             history: number?,
             terminal: string?,
         }?,
+        command: {
+            enabled: boolean?,
+            label: string?,
+            color: string?,
+            results: number?,
+            history: number?,
+        }?,
     }?,
     controls: {
         slider: Look?,

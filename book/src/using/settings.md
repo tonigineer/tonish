@@ -233,13 +233,13 @@ With `width` and `inverse_radius` both at 0 there is no frame. With either set, 
 | `horizontal` | Where the launcher opens on a bar along the top: `Position.Bar`, its field along the bar with the list hanging from it; `Position.Top`, a card with the field in it that drops from the bar's middle; or `Position.Center`, such a card in the middle of the monitor. | `Position.Bar` |
 | `vertical` | Where it opens on a bar down a side, which has no room for the field along it: `Position.Top` or `Position.Center`. `Position.Bar` counts as `Position.Top`. | `Position.Top` |
 
-| `launcher.apps`, `.run` | Values | Default |
+| `launcher.apps`, `.run`, `.command` | Values | Default |
 |---|---|---|
-| `enabled` | `run` only: `true` makes a `!` typed first start that mode. With `false`, it is only text, and finds apps. | `true` |
-| `label` | The tag at the field's end while the mode is on. `""` shows none. | `"APPS"`, `"RUN"` |
-| `color` | The mode's colour, of the field, its tag and the row chosen: `"accent"`, `"second"` or `"alert"`, the colour scheme's, or one of its own as `"#rrggbb"`. | `"accent"`, `"alert"` |
+| `enabled` | `run` and `command` only: `true` makes a `!` or a `:` typed first start that mode. With `false`, it is only text, and finds apps. | `true` |
+| `label` | The tag at the field's end while the mode is on. `""` shows none. | `"APPS"`, `"RUN"`, `"COMMAND"` |
+| `color` | The mode's colour, of the field, its tag and the row chosen: `"accent"`, `"second"` or `"alert"`, the colour scheme's, or one of its own as `"#rrggbb"`. | `"accent"`, `"alert"`, `"second"` |
 | `results` | The most rows its list shows, from 1 to 20, rounded to a whole number. | `8` |
-| `history` | `run` only: how many of the commands run are kept, from 0 to 1000, rounded to a whole number. `0` keeps none. | `200` |
+| `history` | `run` and `command` only: how many of the commands run are kept, from 0 to 1000, rounded to a whole number. `0` keeps none. | `200`, `50` |
 | `terminal` | `run` only: what runs a command with Shift+Enter, and an app that wants a terminal, with `-e` and the command after it, such as `"kitty"`. `""` takes `$TERMINAL`, or `xterm` without it. | `""` |
 
 Pixels here are tonish's pixels: logical pixels, as your compositor counts them, times `scale`. At a `scale` of 1, on a monitor at scale 2, a thickness of 44 is 88 physical pixels, and at 1.5, 66; at a `scale` of 1.5 on a monitor at scale 2, it is 66 logical pixels and 132 physical ones.
@@ -303,11 +303,12 @@ The rates come from the counters in `/proc/net/dev`. The ping runs `ping`, from 
 
 ## The launcher
 
-The launcher, `"launcher"` in [`widgets`](#the-bars-widgets), is a magnifying glass on the bar. A click on it opens a field to type into, and what you type finds what to start, in a list under the field, which shows only while something matches. It has two modes, by what you type first:
-- **Apps**, without a `!`: the apps on your machine, by their names.
+The launcher, `"launcher"` in [`widgets`](#the-bars-widgets), is a magnifying glass on the bar. A click on it opens a field to type into, and what you type finds what to start, in a list under the field, which shows only while something matches. It has three modes, by what you type first:
+- **Apps**, without a `!` or a `:`: the apps on your machine, by their names.
 - **Run**, after a `!`: a command for bash.
+- **The command line**, after a `:`: commands for tonish itself, such as `:theme light`.
 
-Each mode has a colour and a tag at the field's end, which [`launcher.apps` and `.run`](#the-settings) set, and the `!` stays in the field in the mode's colour. On a bar along the top, the field opens along the bar from the glass, toward the bar's middle, or both ways from a widget in its middle part, and the list hangs from it below the bar. On a bar down a side, or with [`position`](#the-settings) set to `Position.Top` or `Position.Center`, a card holds the field and the list: it drops from the top of the monitor, in its middle, from the bar where the bar runs along the top, or floats in the middle of the monitor, its top three tenths of the way down, so that it grows downwards with the list. The glass takes the mode's colour while it is open.
+Each mode has a colour and a tag at the field's end, which [`launcher.apps`, `.run` and `.command`](#the-settings) set, and the `!` or the `:` stays in the field in the mode's colour. On a bar along the top, the field opens along the bar from the glass, toward the bar's middle, or both ways from a widget in its middle part, and the list hangs from it below the bar. On a bar down a side, or with [`position`](#the-settings) set to `Position.Top` or `Position.Center`, a card holds the field and the list: it drops from the top of the monitor, in its middle, from the bar where the bar runs along the top, or floats in the middle of the monitor, its top three tenths of the way down, so that it grows downwards with the list. The glass takes the mode's colour while it is open.
 
 | Key | What it does |
 |---|---|
@@ -332,16 +333,36 @@ Enter starts the app with bash, on its own: from your home folder, its output go
 
 After a `!`, the list holds the command typed, then those run before that hold it, those that start with it first, the newest first; a `!` alone lists them all. Enter runs the command with bash on its own, as an app starts. Shift+Enter runs it in [`run.terminal`](#the-settings), where a shell stays open once the command ends, to read what it said. tonish keeps the commands run in `$XDG_STATE_HOME/tonish/commands`, `~/.local/state/tonish/commands` by default, a line each with when it ran and whether in a terminal, as many as `run.history` keeps; one run again moves to the end.
 
+### The command line after a `:`
+
+After a `:`, the list holds tonish's own commands:
+
+| Command | What it does |
+|---|---|
+| `theme light`, `theme dark`, `theme auto` | Sets [`theme.mode`](#the-colours). |
+| `scheme NAME`, for each scheme | Sets `theme.scheme`. |
+| `bar top`, `bar left` | Puts the bar along the top or down the left. |
+| `launcher bar`, `launcher top`, `launcher center` | Sets where the launcher opens on the bar as it runs now: `launcher.position.horizontal` on a bar along the top, `launcher.position.vertical` on one down a side, which has no `launcher bar`. |
+| `fps N` | Sets `animation.max_fps` to N, from 0 to 1000. |
+| `scale N` | Sets `scale` to N, from 0.5 to 3. |
+| `hud` | Hides or shows the figures in the corner, as `tonish msg hud` does. |
+| `draw always`, `cpu only` | Turns drawing always, or drawing on the CPU alone, on or off, as the [About page's](#the-about-page) toggles do. |
+| `settings`, `about` | Opens the settings panel, or its About page. |
+
+A setting that a command sets is kept in `changes.luau`, as one set on the settings panel is. The commands you used come first, the newest first, with how long ago, then those that start with what you type, then those with a word that starts with each word you type, as `sch cat` finds `scheme Catppuccin`. A number after `fps` or `scale` makes a command of its own, such as `:fps 75`. tonish keeps the commands used in `~/.local/state/tonish/command-line`, as many as `command.history` keeps.
+
 ### From a key
 
-`tonish msg launcher toggle` opens the launcher, on the bar of the monitor the pointer was last on, or closes it; see [Messages](running.md#messages). Bound to a key in your compositor:
+`tonish msg launcher toggle` opens the launcher, on the bar of the monitor the pointer was last on, or closes it, and `tonish msg vim` opens it on the command line, a `:` typed, as `:` starts a command in vim; see [Messages](running.md#messages). Bound to keys in your compositor:
 
 ```text
 # sway
 bindsym $mod+space exec tonish msg launcher toggle
+bindsym $mod+Shift+semicolon exec tonish msg vim
 
 # Hyprland
 bind = SUPER, space, exec, tonish msg launcher toggle
+bind = SUPER SHIFT, semicolon, exec, tonish msg vim
 ```
 
 A compositor started outside your login shell may not have `~/.local/bin` in its `PATH`: give tonish's full path there. Opened from a key, the launcher has the keyboard but no grab, which only a click can start, so a click beside it doesn't close it; Escape does, and so does `tonish msg launcher close`.

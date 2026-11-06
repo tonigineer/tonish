@@ -115,6 +115,7 @@ pub struct LauncherSettings {
     pub position: Positions,
     pub apps: AppsMode,
     pub run: RunMode,
+    pub command: CommandMode,
 }
 
 /// Where the launcher opens on a bar along the top, and on one down a side.
@@ -164,6 +165,20 @@ pub struct RunMode {
     /// What runs a command, or an app, that wants a terminal, with -e and
     /// its command; blank for $TERMINAL.
     pub terminal: String,
+}
+
+/// The shell's command line, after a `:`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommandMode {
+    pub enabled: bool,
+    pub label: String,
+    #[serde(deserialize_with = "mode_color")]
+    pub color: String,
+    #[serde(deserialize_with = "launcher_results")]
+    pub results: f32,
+    #[serde(deserialize_with = "launcher_history")]
+    pub history: f32,
 }
 
 /// A mode's colour: one of the scheme's, by its role, or one of its own.
@@ -1179,6 +1194,13 @@ mod tests {
                     history: 200.0,
                     terminal: String::new(),
                 },
+                command: CommandMode {
+                    enabled: true,
+                    label: "COMMAND".into(),
+                    color: "second".into(),
+                    results: 8.0,
+                    history: 50.0,
+                },
             },
             clock: Clock {
                 format: "{:%H:%M}".into(),
@@ -1283,6 +1305,7 @@ mod tests {
         let looks = [
             "apps",
             "border",
+            "command",
             "descriptions",
             "fill",
             "placeholder",
@@ -1300,6 +1323,8 @@ mod tests {
             "color", "enabled", "history", "label", "results", "terminal",
         ];
         assert_eq!(keys(&launcher.get("run").unwrap()), run);
+        let command = ["color", "enabled", "history", "label", "results"];
+        assert_eq!(keys(&launcher.get("command").unwrap()), command);
         let widgets: Table = shipped.get("widgets").unwrap();
         assert_eq!(keys(&widgets), ["capsule", "center", "left", "right"]);
         let capsule = ["border", "padding", "radius", "show"];

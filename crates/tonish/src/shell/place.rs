@@ -285,6 +285,65 @@ impl Shell {
         Some((w / 2.0, h * 0.3 + size.1 / 2.0))
     }
 
+    /// The command line: the launcher, opened with a `:` from a key, or
+    /// given one while it is open.
+    pub(super) fn vim(&mut self) -> String {
+        if !self.shows(Content::Widget(launcher::NAME)) {
+            let Some(at) = self.find_widget(launcher::NAME) else {
+                return "error: there is no launcher on the bar".into();
+            };
+            self.from_key = true;
+            self.open(launcher::NAME, (0.0, 0.0), at);
+            if !self.shows(Content::Widget(launcher::NAME)) {
+                return "error: the launcher cannot open there".into();
+            }
+        }
+        if !launcher::start_command() {
+            return "error: the command line is off in the launcher's settings".into();
+        }
+        self.launcher_changed(true);
+        "ok".into()
+    }
+
+    /// Does what the command line asked, once it has closed.
+    pub(super) fn shell_act(&mut self, act: launcher::Act) {
+        self.close();
+        match act {
+            launcher::Act::Set(change) => self.set(change),
+            launcher::Act::Hud => {
+                self.toggle_hud();
+            }
+            launcher::Act::DrawAlways => {
+                crate::about::set_draw_always(!crate::about::draw_always())
+            }
+            launcher::Act::CpuOnly => crate::about::set_cpu_only(!crate::about::cpu_only()),
+            launcher::Act::Settings | launcher::Act::About => {
+                let Some(at) = self.find_widget(launcher::NAME) else {
+                    return;
+                };
+                let size = self.settings_size(at.output);
+                self.popup = self.hang(at.output, at.surface, at.middle, size);
+                self.unfilled = None;
+                self.content = Content::Settings;
+                self.settings.as_panel();
+                if act == launcher::Act::About {
+                    self.settings.show_about();
+                }
+                self.draw_popup_again();
+            }
+        }
+    }
+
+    /// Shows or hides the figures in the corner, on every monitor: shown
+    /// on any counts as shown, so that the first toggle hides them
+    /// everywhere. Returns whether they show now.
+    pub(super) fn toggle_hud(&mut self) -> bool {
+        let show = !self.monitors.values().any(|m| self.hud_shown(m));
+        self.hud.toggled = Some(show);
+        self.reshape = true;
+        show
+    }
+
     /// The launcher's field changed: the bar it is on draws again, and the
     /// card, which grows or shrinks to the apps that match where `resize`.
     pub(super) fn launcher_changed(&mut self, resize: bool) {
@@ -430,6 +489,7 @@ impl Shell {
                 }
                 Some(Pressed::Redraw) => self.draw_popup_again(),
                 Some(Pressed::Close) => self.close(),
+                Some(Pressed::Shell(act)) => self.shell_act(act),
                 _ => {}
             }
             return;

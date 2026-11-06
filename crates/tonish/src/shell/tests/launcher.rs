@@ -28,3 +28,40 @@ fn the_launcher_answers_to_a_widget_s_actions_and_opens_ready_to_type() {
     shell.key(Key::Escape);
     assert!(!shell.shows(Content::Widget(launcher::NAME)));
 }
+
+#[test]
+fn vim_opens_the_command_line_whose_command_the_shell_carries_out() {
+    let mut shell = shell_on_dp1(LAUNCHER);
+    let shown = figures(&mut shell);
+    assert_eq!(shell.message("vim").text, "ok");
+    assert_eq!(shell.message("launcher").text, ":");
+    typing(&mut shell, "hud");
+    shell.key(Key::Enter);
+    assert!(!shell.shows(Content::Widget(launcher::NAME)));
+    assert!(shell.to_reshape());
+    assert_eq!(figures(&mut shell), !shown);
+}
+
+#[test]
+fn a_command_sets_a_setting_as_the_settings_panel_does() {
+    let mut shell = shell_on_dp1(LAUNCHER);
+    shell.message("vim");
+    typing(&mut shell, "bar left");
+    shell.key(Key::Enter);
+    let bar = shell.monitors[&OutputId(1)].config.bar.orientation;
+    assert_eq!(bar, crate::panel::Orientation::Vertical);
+}
+
+#[test]
+fn vim_says_what_keeps_it_from_opening() {
+    let mut shell = shell_on_dp1(SHIPPED);
+    let reply = shell.message("vim").text;
+    assert_eq!(reply, "error: there is no launcher on the bar");
+    let off = "return { widgets = { left = { \"launcher\" } }, launcher = { command = { enabled = false } } }";
+    let mut shell = shell_on_dp1(off);
+    let reply = shell.message("vim").text;
+    assert_eq!(
+        reply,
+        "error: the command line is off in the launcher's settings"
+    );
+}

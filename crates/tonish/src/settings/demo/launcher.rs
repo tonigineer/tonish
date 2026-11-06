@@ -22,6 +22,12 @@ const RUN: [(&str, &str); 4] = [
     ("htop", "1 h ago · in a terminal"),
     ("git pull", "yesterday"),
 ];
+const COMMAND: [(&str, &str); 4] = [
+    ("theme light", "The scheme's light side"),
+    ("theme dark", "The scheme's dark side"),
+    ("theme auto", "Light or dark as the desktop prefers"),
+    ("hud", "Show or hide the figures"),
+];
 
 fn color(ctx: &Ctx, name: &str, own: Rgba) -> Rgba {
     match name {
@@ -43,8 +49,12 @@ pub(super) fn launcher(ctx: &mut Ctx) {
     // as the launcher takes it then.
     let (mode, typed, rows, results) = if path.starts_with("launcher.run") && l.run.enabled {
         (1, "!ls ~", &RUN, l.run.results)
+    } else if path.starts_with("launcher.command") && l.command.enabled {
+        (2, ":theme", &COMMAND, l.command.results)
     } else if path.starts_with("launcher.run") {
         (0, "!ls ~", &APPS, 0.0)
+    } else if path.starts_with("launcher.command") {
+        (0, ":theme", &APPS, 0.0)
     } else {
         (0, "te", &APPS, l.apps.results)
     };
@@ -53,10 +63,20 @@ pub(super) fn launcher(ctx: &mut Ctx) {
     } else {
         typed
     };
-    let (label, own) = [(&l.apps.label, &l.apps.color), (&l.run.label, &l.run.color)][mode];
-    let mc = color(ctx, own, [ctx.t.primary, ctx.t.alert][mode]).alpha(ctx.fade);
+    let (label, own) = [
+        (&l.apps.label, &l.apps.color),
+        (&l.run.label, &l.run.color),
+        (&l.command.label, &l.command.color),
+    ][mode];
+    let mc = color(
+        ctx,
+        own,
+        [ctx.t.primary, ctx.t.alert, ctx.t.secondary][mode],
+    )
+    .alpha(ctx.fade);
     let history = match path {
         "launcher.run.history" => Some(l.run.history),
+        "launcher.command.history" => Some(l.command.history),
         _ => None,
     };
     let (w, _) = ctx.size();
@@ -153,6 +173,7 @@ pub(super) fn launcher(ctx: &mut Ctx) {
         let mark = match (mode, past) {
             (_, true) => "◷",
             (1, _) => "!",
+            (2, _) => ":",
             _ => "",
         };
         let x = if l.tiles || mode > 0 {

@@ -1,9 +1,13 @@
-"""The launcher on the bar: apps found by their names, and commands after
-a !."""
+"""The launcher on the bar: apps found by their names, commands after a !,
+and the shell's command line after a :, which `tonish msg vim` opens."""
 
-from harness import wait_for
+from harness import SURFACE, wait_for
 
 LAUNCHER = 'return { widgets = { left = { "launcher", "logo" } } }'
+# The Tonish scheme's light surface, as `tonish_light` has it.
+LIGHT = (0xF1, 0xEE, 0xE8)
+# On the bar along the top of the left monitor, clear of its widgets.
+BAR = (900, 30)
 
 
 def home(desktop):
@@ -80,3 +84,33 @@ def test_shift_enter_runs_a_command_in_the_terminal_set(desktop):
     assert lines[:4] == ["-e", "bash", "-c", "echo hi"], lines
     kept = home(desktop) / ".local/state/tonish/commands"
     assert wait_for(lambda: kept.exists() and "\tt\techo hi" in kept.read_text())
+
+
+def test_vim_opens_the_command_line_whose_command_changes_the_shell(desktop):
+    desktop.configure(LAUNCHER)
+    desktop.wait_for_color(BAR, SURFACE)
+    # Ok, which `tonish msg` doesn't print.
+    assert desktop.msg("vim") == ""
+    has_keys(desktop)
+    assert typed(desktop) == ":"
+    desktop.type("theme l")
+    # Tab completes to the first match.
+    desktop.key("Tab")
+    assert wait_for(lambda: typed(desktop) == ":theme light"), typed(desktop)
+    desktop.key("Return")
+    changes = desktop.settings.with_name("changes.luau")
+    assert wait_for(
+        lambda: changes.exists() and 'mode = "light"' in changes.read_text()
+    )
+    desktop.wait_for_color(BAR, LIGHT)
+    kept = home(desktop) / ".local/state/tonish/command-line"
+    assert wait_for(
+        lambda: kept.exists() and kept.read_text().endswith("\t-\ttheme light\n")
+    )
+
+
+def test_vim_without_a_launcher_says_so(desktop):
+    desktop.wait_for_panels()
+    sent = desktop.run_tonish("msg", "vim")
+    assert sent.returncode == 1
+    assert "there is no launcher on the bar" in sent.stderr

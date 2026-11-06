@@ -1,12 +1,14 @@
-//! The commands run after `!`, kept in a file in the XDG state folder,
-//! which the launcher reads as it opens and writes as it runs one.
+//! The commands kept, run's after `!` and the command line's after `:`, a
+//! file each in the XDG state folder, which the launcher reads as it opens
+//! and writes as it runs one.
 
 use std::path::{Path, PathBuf};
 
 use tracing::warn;
 
-/// The file the commands are kept in.
+/// The files the commands are kept in, run's and the command line's.
 pub(super) const RUN: &str = "commands";
+pub(super) const USED: &str = "command-line";
 
 /// A command run: when, in seconds since 1970, and whether in a terminal.
 #[derive(Clone, Debug, PartialEq)]

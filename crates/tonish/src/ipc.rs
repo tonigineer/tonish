@@ -37,6 +37,8 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: Action,
     },
+    /// Open the launcher as the shell's command line, as : does in vim, with commands such as theme light
+    Vim,
 }
 
 /// What every widget on the bar answers to, as in `tonish msg clock toggle`
@@ -79,6 +81,7 @@ impl Message {
             Message::Clock { action } => format!("clock {}", action.name()),
             Message::Net { action } => format!("net {}", action.name()),
             Message::Launcher { action } => format!("launcher {}", action.name()),
+            Message::Vim => "vim".into(),
         }
     }
 
@@ -137,7 +140,7 @@ mod tests {
 
     #[test]
     fn every_message_reads_back_from_its_name() {
-        let mut messages = vec![Message::Quit, Message::Redraw, Message::Hud];
+        let mut messages = vec![Message::Quit, Message::Redraw, Message::Hud, Message::Vim];
         for &action in Action::value_variants() {
             messages.push(Message::Clock { action });
             messages.push(Message::Net { action });

@@ -7,8 +7,10 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use engine::{Key, OutputId};
+use tracing::debug;
 
 use super::apps::{self, App};
+use super::command::{self, Act, Hint};
 use super::history::{self, Past};
 use super::run::{self, Line};
 use super::{Mode, Placement};
@@ -27,6 +29,8 @@ pub enum Typed {
     /// The caret or the row chosen moved, or Tab completed what is typed.
     Moved,
     Launched,
+    /// A command for the shell, from its command line.
+    Shell(Act),
     Nothing,
 }
 
@@ -36,6 +40,7 @@ pub enum Typed {
 pub(super) enum Choice {
     App(usize),
     Run { command: String, terminal: bool },
+    Shell(Hint),
 }
 
 pub(super) struct State {
@@ -49,18 +54,26 @@ pub(super) struct State {
     pub apps: Arc<[App]>,
     /// The apps that match, best first, by their place in `apps`.
     pub matches: Vec<usize>,
-    /// The most rows each mode shows, apps and run.
-    pub limits: [usize; 2],
+    /// The most rows each mode shows, apps, run and command.
+    pub limits: [usize; 3],
     pub run_on: bool,
-    /// How many commands run are kept.
-    pub kept: usize,
+    pub command_on: bool,
+    /// How many commands are kept, run's and the command line's.
+    pub kept: [usize; 2],
     /// What runs what wants a terminal; blank for $TERMINAL.
     pub terminal: String,
     pub placement: Placement,
+    /// Whether the bar it is on runs down a side, whose position the
+    /// command line sets.
+    pub vertical: bool,
     /// The commands run after `!`, oldest first, and the list's rows while
     /// what is typed starts with one.
     pub history: Vec<Past>,
     pub lines: Vec<Line>,
+    /// The command line's commands used, oldest first, and those it offers
+    /// for what is typed.
+    pub used: Vec<Past>,
+    pub hints: Vec<Hint>,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::new()));
@@ -90,7 +103,8 @@ pub fn placement() -> Placement {
 pub fn open(output: OutputId) {
     let apps = apps::all();
     let history = history::read(history::RUN);
-    state().open(output, apps, history);
+    let used = history::read(history::USED);
+    state().open(output, apps, history, used);
 }
 
 pub fn close() {
@@ -127,6 +141,20 @@ pub fn moving() -> bool {
     }
 }
 
+/// The command line: the field holds a `:`, and the list the commands used
+/// before, then the rest, which typing narrows. `false` where the settings
+/// leave the command line off.
+pub fn start_command() -> bool {
+    let mut s = state();
+    if !s.command_on {
+        return false;
+    }
+    s.query = vec![':'];
+    s.caret = 1;
+    s.refresh();
+    true
+}
+
 /// A key while the field is open, or `None` for one it leaves to the
 /// shell, Escape.
 pub fn key(key: Key) -> Option<Typed> {
@@ -145,6 +173,7 @@ pub(super) fn press(row: usize) -> Pressed {
     let mut s = state();
     // A command from before runs as it ran last.
     match s.choose(row, None).map(|c| perform(&mut s, c)) {
+        Some(Typed::Shell(act)) => Pressed::Shell(act),
         Some(Typed::Launched) => Pressed::Close,
         _ => Pressed::Nothing,
     }
@@ -160,9 +189,15 @@ fn perform(s: &mut State, choice: Choice) -> Typed {
         Choice::Run { command, terminal } => {
             run::run(&command, terminal, &s.terminal);
             let now = history::now();
-            history::remember(&mut s.history, s.kept, &command, terminal, now);
+            history::remember(&mut s.history, s.kept[0], &command, terminal, now);
             history::write(history::RUN, &s.history);
             Typed::Launched
+        }
+        Choice::Shell(h) => {
+            debug!(command = %h.text, "shell command");
+            history::remember(&mut s.used, s.kept[1], &h.text, false, history::now());
+            history::write(history::USED, &s.used);
+            Typed::Shell(h.act)
         }
     }
 }
@@ -178,33 +213,55 @@ impl State {
             selected: 0,
             apps: Arc::from([]),
             matches: Vec::new(),
-            limits: [8; 2],
+            limits: [8; 3],
             run_on: true,
-            kept: 200,
+            command_on: true,
+            kept: [200, 50],
             terminal: String::new(),
             placement: Placement::Bar,
+            vertical: false,
             history: Vec::new(),
             lines: Vec::new(),
+            used: Vec::new(),
+            hints: Vec::new(),
         }
     }
 
     /// What it finds and runs follows `settings` from now, the last bar's
     /// made, which every monitor's are as long as the settings ask nothing
     /// of the monitor.
-    pub(super) fn configure(&mut self, settings: &LauncherSettings, placement: Placement) {
+    pub(super) fn configure(
+        &mut self,
+        settings: &LauncherSettings,
+        placement: Placement,
+        vertical: bool,
+    ) {
         self.limits = [
             settings.apps.results as usize,
             settings.run.results as usize,
+            settings.command.results as usize,
         ];
         self.run_on = settings.run.enabled;
-        self.kept = settings.run.history as usize;
+        self.command_on = settings.command.enabled;
+        self.kept = [
+            settings.run.history as usize,
+            settings.command.history as usize,
+        ];
         self.terminal = settings.run.terminal.trim().to_owned();
         self.placement = placement;
+        self.vertical = vertical;
     }
 
-    pub(super) fn open(&mut self, output: OutputId, apps: Arc<[App]>, history: Vec<Past>) {
+    pub(super) fn open(
+        &mut self,
+        output: OutputId,
+        apps: Arc<[App]>,
+        history: Vec<Past>,
+        used: Vec<Past>,
+    ) {
         self.apps = apps;
         self.history = history;
+        self.used = used;
         self.output = Some(output);
         self.opened = Some(Instant::now());
         self.closed = None;
@@ -218,11 +275,12 @@ impl State {
         self.output.is_some() && DRAWING_ON.with(Cell::get) == self.output
     }
 
-    /// The mode what is typed is in: a `!` first, where that mode is on, or
-    /// apps.
+    /// The mode what is typed is in: a `!` or a `:` first, where that mode is
+    /// on, or apps.
     pub(super) fn mode(&self) -> Mode {
         match self.query.first() {
             Some('!') if self.run_on => Mode::Run,
+            Some(':') if self.command_on => Mode::Command,
             _ => Mode::Apps,
         }
     }
@@ -236,6 +294,7 @@ impl State {
         let query = self.typed();
         self.matches.clear();
         self.lines.clear();
+        self.hints.clear();
         match self.mode() {
             Mode::Apps => {
                 let mut m = apps::matching(&self.apps, &query);
@@ -243,6 +302,12 @@ impl State {
                 self.matches = m;
             }
             Mode::Run => self.lines = run::lines(&self.history, query[1..].trim(), self.limits[1]),
+            Mode::Command => {
+                let schemes = crate::theme::schemes::all();
+                let names: Vec<&str> = schemes.iter().map(|s| s.name.as_str()).collect();
+                let all = command::commands(self.vertical, &names);
+                self.hints = command::hints(&query[1..], self.limits[2], &self.used, &all);
+            }
         }
         self.selected = 0;
     }
@@ -252,6 +317,7 @@ impl State {
         match self.mode() {
             Mode::Apps => self.matches.len(),
             Mode::Run => self.lines.len(),
+            Mode::Command => self.hints.len(),
         }
     }
 
@@ -262,6 +328,7 @@ impl State {
             Mode::Run => (self.lines.get(i))
                 .and_then(|l| self.line_command(l))
                 .map(|(c, _)| format!("!{c}")),
+            Mode::Command => self.hints.get(i).map(|h| format!(":{}", h.text)),
         }
     }
 
@@ -283,6 +350,7 @@ impl State {
                 let terminal = in_terminal.unwrap_or(last);
                 Some(Choice::Run { command, terminal })
             }
+            Mode::Command => self.hints.get(row).cloned().map(Choice::Shell),
         }
     }
 
