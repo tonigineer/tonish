@@ -59,7 +59,14 @@ impl Args {
 #[derive(Debug, Subcommand, PartialEq)]
 pub enum Command {
     /// Send a message to the tonish running in this session
-    Msg { message: Message },
+    #[command(
+        subcommand_value_name = "MESSAGE",
+        subcommand_help_heading = "Messages"
+    )]
+    Msg {
+        #[command(subcommand)]
+        message: Message,
+    },
 }
 
 /// Follows the XDG base directory spec, as sway and waybar do, including its
@@ -220,8 +227,12 @@ mod tests {
             })
         );
         for (args, kind) in [
-            (&["msg", "reboot"][..], ErrorKind::InvalidValue),
-            (&["msg"], ErrorKind::MissingRequiredArgument),
+            (&["msg", "reboot"][..], ErrorKind::InvalidSubcommand),
+            (&["msg", "clock", "wind"], ErrorKind::InvalidValue),
+            (
+                &["msg"],
+                ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand,
+            ),
         ] {
             assert_eq!(parse(args).unwrap_err().kind(), kind, "{args:?}");
         }

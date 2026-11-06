@@ -18,7 +18,7 @@ def drawn(desktop):
         return shots[-1] == shots[-2]
 
     assert wait_for(settled), "the screen keeps changing"
-    return shots[-1][1]
+    return shots[-1].data
 
 
 def test_disable_gpu_never_starts_the_gpu(desktops):
@@ -26,8 +26,7 @@ def test_disable_gpu_never_starts_the_gpu(desktops):
     drawn(d)
     # A second, because starting the GPU takes Mesa's software renderer a
     # quarter of that.
-    started = wait_for(lambda: "EGL started" in d.logged(), seconds=1.0)
-    assert not started, d.logged()
+    d.assert_not_logged("EGL started", seconds=1.0)
     assert "on=gpu" not in d.logged(), d.logged()
 
 
@@ -39,14 +38,21 @@ def test_the_panels_appear_before_the_gpu_has_started(desktop):
     assert first < log.index("GPU started"), log
 
 
+# The year rather than the time on the clock, which would differ between
+# the two runs whenever a minute turns between them.
+STILL = 'return { clock = { format = "{:%Y}" } }'
+
+
 def test_the_gpu_draws_the_panels_as_the_cpu_does(desktops):
     cpu = desktops("--disable-gpu")
+    cpu.configure(STILL)
     drawn(cpu)
     cpu.hide_hud()
     want = drawn(cpu)
     cpu.close()
     gpu = desktops()
     gpu.wait_for_gpu()
+    gpu.configure(STILL)
     gpu.hide_hud()
     got = drawn(gpu)
     assert len(got) == len(want), "the screenshots differ in size"
@@ -62,8 +68,7 @@ def test_new_panels_go_to_the_gpu_after_a_settings_change(desktop):
     desktop.settings.write_text(
         "return { bar = { orientation = Orientation.Vertical, thickness = 30 } }\n"
     )
-    left = [(30, 0, 1920 - 30, 1080)] * 2
-    assert wait_for(lambda: desktop.workspaces() == left), desktop.workspaces()
+    desktop.wait_for_workspaces([(30, 0, 1920 - 30, 1080)] * 2)
     assert wait_for(lambda: desktop.logged().count("on=gpu") >= before + 2), (
         desktop.logged()
     )
@@ -71,7 +76,5 @@ def test_new_panels_go_to_the_gpu_after_a_settings_change(desktop):
 
 def test_quitting_with_the_gpu_running_ends_cleanly(desktop):
     desktop.wait_for_gpu()
-    sent = desktop.run_tonish("msg", "quit")
-    assert sent.returncode == 0, sent.stderr
-    assert wait_for(lambda: desktop.tonish.poll() is not None), "tonish still runs"
-    assert desktop.tonish.returncode == 0
+    desktop.msg("quit")
+    desktop.wait_for_exit()

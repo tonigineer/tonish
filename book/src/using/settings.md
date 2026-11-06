@@ -14,7 +14,7 @@ A setting you leave out takes its default, so a file can return only what you ch
 return { bar = { thickness = 30 }, animation = { popout = { damping = 0.3 } } }
 ```
 
-A `radius` table is the one exception: it is a single setting, and a corner it leaves out is square rather than its default.
+Two kinds of table are single settings rather than sections, and replace the default whole: a `radius` table, in which a corner left out is square rather than its default, and a list, such as `widgets.right`, which holds only what you list.
 
 ## Settings for each monitor
 
@@ -23,8 +23,8 @@ The file runs once for every monitor, and what it returns applies to that monito
 | Field | Value |
 |---|---|
 | `monitor.name` | The name the compositor gives the monitor, such as `"DP-1"`, or `nil` on a compositor that names none. |
-| `monitor.width`, `monitor.height` | The monitor's size in logical pixels. |
-| `monitor.scale` | The monitor's scale, a whole number. |
+| `monitor.width`, `monitor.height` | The monitor's size in tonish's pixels, as every size in the file: logical pixels divided by [`scale`](#the-settings), so that at a scale of 2 a monitor 1920 logical pixels wide is 960 wide. In the line that sets `scale` itself, they are logical pixels. |
+| `monitor.scale` | The monitor's scale, a whole number: a monitor at 1.5 has 2. Panels are drawn at 1.5 all the same where the compositor offers fractional scaling. |
 
 A setting can follow them, such as a bar 300 pixels short of either end of every monitor, or a thinner bar on one monitor:
 
@@ -89,19 +89,26 @@ tonish itself doesn't check the types. A table without the annotation works the 
 
 ## The settings
 
-One setting stands above the sections and applies to the whole shell:
+Two settings stand above the sections and apply to the whole shell:
 
 | Setting | Values | Default |
 |---|---|---|
-| `border` | The width of the line around the bar and every panel, in pixels. `0` draws none. One width for all of them, so that the bar's line always runs on round the panels that open from it: no line runs between a panel and the bar, and the bar's line turns into the panel's where they meet, round its concave corners or at a sharp one. On a bar that curves out into its edge, the line keeps its width round the curve and runs out into the edge. | `0` |
+| `scale` | How large tonish draws everything, from 0.5 to 3, on top of the monitor's own scale: at 1.5, the bar, the panels, the frame, the figures in the corner and all their text are half as large again, and so is the room the bar keeps from windows. Every other size in the file is in tonish's pixels, which this sets, and so are `monitor.width` and `monitor.height`. | `1` |
+| `border` | The width of the line around the bar and every panel, in pixels. `0` draws none. One width for all of them, so that the bar's line always runs on round the panels that open from it: no line runs between a panel and the bar, and the bar's line turns into the panel's where they meet, round its concave corners or at a sharp one. On a bar that curves out into its edge, the line keeps its width round the curve and runs out into the edge. No line runs along the monitor's own edges: not along a bar's side against its edge without a `gap`, nor at the ends of a bar that spans the monitor. | `0` |
 
-The rest come in six sections: `bar` for the bar along the edge of the monitor, `panel` for every panel that opens from the bar, such as the [settings panel](#the-settings-panel), `animation` for how panels move, `hud` for the [figures in the corner](running.md#the-figures-in-the-corner), `frame` for a frame round the monitor, and `corners` for the monitor's own corners.
+The rest come in twelve sections: `font` for the text, `bar` for the bar along the edge of the monitor, `panel` for every panel that opens from the bar, such as the [settings panel](#the-settings-panel), `animation` for how panels move, `hud` for the [figures in the corner](running.md#the-figures-in-the-corner), `frame` for a frame round the monitor, `corners` for the monitor's own corners, `controls` for how the [settings panel's](#the-settings-panel) controls look, `clock` for [the clock](#the-clock), `switch` for [the switch](#the-switch), `widgets` for [which widgets the bar holds](#the-bars-widgets) and where, and `net` for [the traffic](#the-traffic).
+
+| `font` | Values | Default |
+|---|---|---|
+| `family` | The family of the text on the bar and on every panel, but for the traffic's figures, which [`net.font`](#the-settings) sets, by the name fontconfig knows it by, such as `"Inter"`, or `"sans-serif"`, `"serif"` or `"monospace"`, which fontconfig picks a font for. `fc-list : family` lists the families there are. A family fontconfig has no font for shows its default font. | `"sans-serif"` |
+| `size` | How large the text is, such as the clock's and the switch's, in pixels, at least 1. The clock's and the traffic's panels, the hover under a widget and the settings panel grow with it, each as a whole; the settings panel within half and twice its size at 13. | `13` |
+| `weight` | How heavy the text is, from 1 to 1000 as CSS numbers weights: 100 thin, 400 regular, 700 bold, 900 black. What describes a setting on the settings panel is set 200 lighter, but never below 100. fontconfig picks the family's nearest weight, and a variable font shows its default weight. | `400` |
 
 | `bar` | Values | Default |
 |---|---|---|
 | `orientation` | `Orientation.Horizontal` puts the bar along the top of the monitor, `Orientation.Vertical` down the left. | `Orientation.Horizontal` |
 | `thickness` | The bar's thickness in pixels, at least 1. | `44` |
-| `length` | The bar's length along its edge in pixels, `0` or at least 1. `0` spans the whole monitor; a shorter bar sits in the middle of the edge. Windows keep clear of the edge's whole length either way. | `0` |
+| `length` | The bar's length along its edge in pixels, `0` or at least 1. `0` spans the whole monitor, and so does a length as long as the monitor along the bar, or longer: its width for a bar along the top, its height for one down a side, in the logical pixels its scale gives, and inside the frame where a `gap` keeps the bar inside it. A shorter bar sits in the middle of the edge, and stretches to a panel too long for it while the panel is open, as for [the settings panel](#the-settings-panel). Windows keep clear of the edge's whole length either way. A bar is never shorter than a twentieth of the monitor's length along it, 96 pixels on a monitor 1920 wide: a shorter length makes it that long. On the settings panel, Length runs from there to the monitor's length along the bar, which shows as Full, as `0` does. | `0` |
 | `gap` | How far the bar keeps from its edge, in pixels. Windows keep clear of the gap too. | `0` |
 | `radius` | How round the bar's corners are, in pixels: a table of the corners `top_left`, `top_right`, `bottom_right` and `bottom_left`, such as `radius = { bottom_left = 12, bottom_right = 12 }`, in which a corner left out is square, or one number for every corner, such as `radius = 12`. More than half the thickness counts as half. | `0` |
 | `inverse_radius` | Only for a bar shorter than the monitor, with a `gap` of 0: its corners at the edge curve out into the edge with this radius, in pixels. It goes up to the thickness less the radius of the far corners or the border, whichever is larger, so that the curve ends before the far corner's rounding begins. `0` rounds those corners like the others. | `0` |
@@ -123,6 +130,8 @@ The rest come in six sections: `bar` for the bar along the edge of the monitor, 
 | `ripples` | The waves on the bar's edge where a panel leaves or joins it: `height`, how high they rise in pixels, and `duration`, how many seconds they run; and how the bar's edge rings when kicked, as a spring. | `{ height = 7, duration = 1.5, stiffness = 400, damping = 0.25 }` |
 
 Most motions are springs, set by two numbers. `stiffness`, at least 1, sets how fast the motion is: higher is quicker. `damping`, at least 0.05, sets how it comes to rest: `1` without overshooting, lower overshoots and wobbles for longer.
+
+The [settings panel](#changing-settings-on-the-panel) sets all of these but `max_fps` at once with its presets, Snappy, Calm, Default and Jelly, which it writes to `changes.luau` value by value.
 
 | `animation.detaching` | Values | Default |
 |---|---|---|
@@ -148,23 +157,151 @@ With `width` and `inverse_radius` both at 0 there is no frame. With either set, 
 | `radius` | How round the monitor's own corners are, in pixels, over everything on it: the frame, the bar, and fullscreen windows too. `0` leaves them square. | `0` |
 | `color` | What shows outside the curve, as `"#rrggbb"` or `"#rrggbbaa"`. | `"#000000"` |
 
-Pixels here are logical pixels, as your compositor counts them: on a monitor at scale 2, a thickness of 44 is 88 physical pixels.
+| `controls` | Values | Default |
+|---|---|---|
+| `slider` | How the settings panel's sliders look: one of ten families, `Look.Soft`, `Look.Bold`, `Look.Material`, `Look.Square`, `Look.Line`, `Look.Field`, `Look.Dots`, `Look.Labels`, `Look.Glow` or `Look.Hardware`. The same family for all three controls gives one design. | `Look.Soft` |
+| `toggle` | How its toggles look, from the same families. | `Look.Soft` |
+| `choice` | How its choices between a few values look, from the same families. | `Look.Soft` |
+
+| `clock` | Values | Default |
+|---|---|---|
+| `format` | What the clock shows on the bar: text with times in braces, each `{:` and a format as [strftime](https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html) writes one and `}`. `"{:%H:%M}"` is `14:05`, `"{:%-I:%M %p}"` is `2:05 PM`, and `"{:%H:%M %a, %d. %b}"` is `14:05 Wed, 04. Nov`. With seconds, as in `"{:%H:%M:%S}"`, the clock changes every second rather than every minute. `{{` and `}}` stand for the braces themselves. | `"{:%H:%M}"` |
+| `panel` | What [its panel](#the-clock) shows above the month, as `format`: a line after each `\n`, the first large, the others under it. | `"{:%H:%M}\n{:%A, %-d %B %Y}"` |
+| `hover` | What a small card under the clock shows while the pointer rests on it, as `format`. `""` shows none. | `"{:%A, %-d %B %Y}"` |
+
+| `switch` | Values | Default |
+|---|---|---|
+| `command` | What [the switch](#the-switch) runs, as `sh -c` runs a line, such as `"noctalia"`. `""` leaves the switch off the bar, wherever `widgets` puts it. | `""` |
+| `label` | What the switch shows on the bar, in the `font` settings' family, as the clock's time is. A blank one is an error. | `"⇄"` |
+
+| `widgets` | Values | Default |
+|---|---|---|
+| `left` | The widgets at the bar's start, its top on a bar down a side, by name, in order: any of `"logo"`, `"net"` for [the traffic](#the-traffic), `"switch"` and `"clock"`. | `{ "logo" }` |
+| `center` | The widgets round the bar's middle, as `left`. | `{}` |
+| `right` | The widgets toward the bar's end, its bottom on a bar down a side, as `left`. | `{ "switch", "clock" }` |
+| `capsule` | A rounded box round each widget: see below. | |
+
+| `widgets.capsule` | Values | Default |
+|---|---|---|
+| `show` | `true` draws a capsule round each widget on the bar: a box faintly tinted in the colour of the bar's text, 4 pixels in from the bar's sides. | `false` |
+| `border` | The width of the line round each capsule, in pixels, from 0 to 8. `0` draws none. | `1` |
+| `radius` | How round a capsule's corners are, in pixels, from 0 to 40, and no rounder than half its height. | `8` |
+| `padding` | The room between a widget and its capsule's ends, along the bar, in pixels, from 0 to 24. | `6` |
+
+| `net` | Values | Default |
+|---|---|---|
+| `histogram` | `true` shows the histogram on the bar: a column for each of the last `seconds`. | `true` |
+| `seconds` | How many seconds the histogram shows, from 4 to 30, rounded to a whole number. | `12` |
+| `rates` | `true` shows the two rates on the bar, upload above download. | `true` |
+| `graph` | How many seconds the graph on the traffic's panel shows, from 20 to 300, rounded to a whole number. | `60` |
+| `sample` | How many seconds pass between two readings of the counters, from 0.25 to 2. The rates change as often. | `0.5` |
+| `floor` | The bytes a second from which a second shows as a column, from 0 to 1048576. A rate below it is dimmed. | `512` |
+| `ping` | `true` pings `ping_host` and shows how quickly it answers, on the bar, under the traffic and on its panel. `false` pings nothing. | `true` |
+| `ping_host` | Whom to ping, by name or address. A blank one is an error. | `"1.1.1.1"` |
+| `ping_every` | How many seconds pass between two pings, from 1 to 60. | `5` |
+| `ping_style` | How the bar shows the ping: `PingStyle.Below` as a thin bar under the histogram, or on its own without one; `PingStyle.Behind` as an upright bar after the rates; `PingStyle.Bars` as a signal's four bars after them. | `PingStyle.Below` |
+| `adapters` | The interfaces counted, by name, such as `{ "enp5s0", "wlan0" }`, with `"bridges"` and `"containers"` for every bridge and every container's link, whose names come and go. `{}` counts every interface with a network card behind it, wired or wireless, which leaves out the loopback, bridges, containers' links and tunnels, such as a VPN's, whose bytes cross a card as well. The traffic's panel picks them too. | `{}` |
+| `colors` | Upload's and download's colours, and the ping's: see below. | |
+| `font` | The font of the rates on the bar and the figures on the panel, as the `font` section: `family`, `size` and `weight`, which take the same values. | `{ family = "monospace", size = 8.5, weight = 600 }` |
+
+| `net.colors` | Values | Default |
+|---|---|---|
+| `up` | Upload's colour, on the bar and on the panel, as `"#rrggbb"` or `"#rrggbbaa"`. | `"#c9a96e"` |
+| `down` | Download's colour. | `"#7fa7d9"` |
+| `good` | A quick ping's colour, which it has from about 30 ms down, the colour of no packet loss, and the dot of an interface that is up. | `"#8fbf7f"` |
+| `warn` | A middling ping's colour, around 80 ms, and packet loss under 5 %. | `"#d9b45a"` |
+| `bad` | The colour of a ping of 200 ms or slower, of one that goes unanswered, and of packet loss from 5 %. | `"#d9665a"` |
+
+Pixels here are tonish's pixels: logical pixels, as your compositor counts them, times `scale`. At a `scale` of 1, on a monitor at scale 2, a thickness of 44 is 88 physical pixels, and at 1.5, 66; at a `scale` of 1.5 on a monitor at scale 2, it is 66 logical pixels and 132 physical ones.
+
+## The bar's widgets
+
+The bar holds widgets: the logo, [the traffic](#the-traffic), [the switch](#the-switch) and [the clock](#the-clock). `widgets` puts them in its three parts: `left` from the bar's start, `center` round its middle, and `right` toward its end, each part in the order its list gives, from left to right, or from top to bottom on a bar down a side. A widget in none of the lists is not on the bar. As shipped, the logo sits at the start, and the switch and the clock at the end, the switch only once it has a `command`. The traffic is on no part, since it pings a host outside your machine every few seconds; to have it, put it in a part, and since a list replaces the shipped one whole, name the others that part keeps too:
+
+```lua
+return { widgets = { right = { "net", "switch", "clock" } } }
+```
+
+A name the lists don't know is an error, and so is one twice in the same list. The settings panel's Bar page moves widgets between the parts too; see [Changing settings on the panel](#changing-settings-on-the-panel).
+
+With `capsule.show`, each widget sits in a capsule of its own, a rounded box across most of the bar's thickness, with `padding` between the widget and its ends along the bar and a line `border` wide round it.
+
+Widgets fit the bar. On a bar too thin for one, it shrinks until it fits across the bar, inside its capsule's line where it has one, down to a fifth of its size at the least; on a thicker bar, it keeps its size. Down a side, the text of the clock and the switch stays upright, so that its line lies across the bar, and they shrink until it fits the bar's thickness. The traffic there stacks its pieces one under the other, its histogram as wide as the bar has room for, up to 36 pixels, and its rates shrink until they fit.
+
+## The clock
+
+The clock sits where [`widgets`](#the-bars-widgets) puts it, at the bar's end as shipped. Rest the pointer on it for half a second, and a small card drops out of the bar under it with its `hover`, such as the date, which takes no clicks and folds back as the pointer leaves the clock; it shows once each time the pointer comes onto the clock. A left click on the clock opens its panel, growing out of that card if it shows, which hangs from the bar below it, as the settings panel does, with its `panel`'s lines, the time large and the date under it as shipped, and the month, today marked. Another click on the clock closes it, and the panel pulls off the bar, docks and pins as the [settings panel](#the-settings-panel) does. `tonish msg clock` prints the time it shows, and `tonish msg clock toggle` opens or closes its panel; see [Messages](running.md#messages).
+
+A broken `format`, `panel` or `hover`, such as one with a brace left open or a lone `%` in its braces, is an error, as any wrong value is. So is a `format` or a `panel` without a time in braces, such as `"%H:%M"`, the form of earlier versions of tonish, which would show itself rather than the time.
+
+## The switch
+
+The switch is a button on the bar, just before the clock as shipped, for going over to another shell and back. A left click on it runs its `command` and ends tonish, so that what the command starts takes tonish's place. To switch to Noctalia, for instance:
+
+```lua
+switch = { command = "noctalia" },
+```
+
+The command runs without input, in a process group of its own, so that it lives on after tonish ends, also when tonish ran in a terminal that closes. Its output goes where tonish's goes. tonish ends once the command has run for 0.3 seconds, or has ended well before then. One that fails within that time, as a misspelt name does, leaves tonish running, with a warning in the [log](logging.md) that names the command and how it ended. A command may also stop tonish itself, as a script that switches between several shells does, with `tonish msg quit` or by ending its process.
+
+The switch has no panel and answers no messages. A right-click on it opens the settings panel, as anywhere on the bar.
+
+## The traffic
+
+The traffic, `"net"` in [`widgets`](#the-bars-widgets), shows what goes through your network cards. On the bar, with `histogram`, it has a histogram of the last `seconds`, a column for each, upload rising from its middle line and download hanging from it, which scrolls left as each second passes. A column's height is on a log scale from `floor` to the busiest second since tonish started, so that a trickle of a few kilobytes a second shows beside a download of many megabytes; a second below `floor` shows none. With `rates`, the two rates come after it, upload level with its upper half and download with its lower one, each in its colour, in four characters, such as `2.3M` or `512B`, and dimmed below `floor`. With `ping`, the bar also shows how quickly `ping_host` answers, in the `ping_style`: the fuller the bar, or the more of the signal's bars lit, the quicker the answer, in a colour from `colors.bad` through `colors.warn` to `colors.good`; while a ping goes unanswered, what is unlit turns a faint `colors.bad`. The bar is drawn ten times a second while it holds the traffic, so that its columns scroll smoothly.
+
+Rest the pointer on it for half a second, and a small card under it shows the ping's time, `Pinging` before the first answer, or `No answer` while one goes unanswered; without `ping`, none shows. A left click on it opens its panel, which hangs from the bar as the clock's does, and another click closes it. The panel has:
+- a heading with the names of the interfaces counted that are up, or `no adapter`;
+- upload and download, large, in the traffic's `font`, each with its average over the graph's seconds;
+- a graph of the last `graph` seconds, upload above its middle line and download below on the same scale, with the rates it stands for at its left and its seconds under it, marked at most six times; under it, the most upload and download reached in those seconds, or with the pointer on the graph, a line through the second under the pointer and that second's rates;
+- with `ping`, the ping's time with a rating, `excellent` under 20 ms, `good` under 50, `fair` under 100 and `poor` above, or `lost`, and the packet loss, the share of the last 60 pings that went unanswered;
+- the bytes received and sent since boot.
+
+A click on the heading's names opens a list over the panel, to pick which interfaces the traffic counts: `Every card` first, which is the default, then each card, tunnel and other interface on a line of its own, the bridges and the containers' links on a line each, and the loopback last. Each line has a box, filled while what it stands for is counted and with a dash while only some of it is, and its name; all but `Every card` have an icon of their kind before the name, and after it a dot in `colors.good` while they are up, or a ring while they are down. With the pointer on a line, a card by it shows what the line stands for: an interface's state, with its speed or a wireless card's signal, its addresses, its MAC address, MTU and driver, and what it has received and sent; for the bridges or the containers' links, the first four with their addresses, and their totals. A click on a line counts it, or stops counting it, and the panel keeps the choice in `changes.luau` as `net.adapters`, as it keeps a setting set on the [settings panel](#changing-settings-on-the-panel); a click that would leave nothing counted changes nothing, and `Every card` counts every card again. A click beside the list, or on the names again, closes it, and so does closing the panel.
+
+`tonish msg net` prints the rates on the bar, and `tonish msg net toggle` opens or closes its panel; see [Messages](running.md#messages).
+
+The rates come from the counters in `/proc/net/dev`. The ping runs `ping`, from iputils, once every `ping_every` seconds; without it, the traffic shows no ping, and tonish logs a warning. The addresses in the list come from `ip`, from iproute2, which runs while the list is open, every two seconds at most; without it, the list shows none. tonish reads the counters and pings only while a bar holds the traffic, from when one first does. With the traffic on several monitors' bars, how often they read, whom they ping and how often, and which interfaces they count follow the `net` settings of the first of those monitors, in the order the compositor numbers them.
 
 ## The settings panel
 
 Right-click the bar to open the settings panel. It grows out of the bar's inner edge like a drop, centred where you clicked, though no nearer the bar's ends than its straight edge allows, below a bar along the top, to the right of one down the left, shaped by the `panel` settings. Escape, a click outside it, or a left click on the bar folds it back into the bar, where it leaves waves on the bar's edge, as on water after a drop falls in: they run apart along the edge and die away within a second and a half. A click outside tonish only closes it and doesn't reach the window you clicked: sway and Hyprland keep it from the window while a panel is open.
 
-The short bar along the middle of its top is its grip, whatever edge the panel hangs from. Pull the panel off the bar by it, and a neck of liquid stretches between the two, standing square on the bar and on the panel, shaped as a soap film between two rings: it hardly narrows as you pull, the bar's edge swells after it, and the bar holds the panel back a little. Once you have pulled it `detaching.distance` out, 140 pixels as shipped, the film can't hold: it collapses all at once, the two halves snap back into the bar and the panel, a bead of it falls into the panel, and waves run along the bar. Off the bar, the panel stays where you let it go, and no longer takes the keyboard or closes on a click elsewhere.
+On a bar too short for the panel, with room for its curves at either end, the panel hangs from the bar's middle instead, and the bar becomes its top: the bar's ends run on, in the bar's own shape, until its sides are the panel's, and the bar's rounded corners on the panel's side square off, so that the two read as one. What the bar holds stays where it is. The bar stretches as the panel widens while it opens, and draws back as it folds or as you pull the panel off. A panel a little shorter than the bar squares off only as much of the bar's corners as its curves need.
 
-Bring it back near the bar and the neck reaches out to it again, from anywhere under the bar's straight edge but close to its ends. Let go while a neck joins the two, and the bar pulls the panel in, and it docks where it is along the bar, sliding in as far as it must to stay clear of the bar's ends. A click on it then lets it take the keyboard again. Dragged along the bar past where it can dock, the panel follows more slowly and sags off the bar's end, until the neck breaks.
+The short bar along the middle of its top is its grip, whatever edge the panel hangs from. Pull the panel off the bar by it, and a neck of goo stretches between the two, standing square on the bar and on the panel and melted into both: wide at first, it thins as you pull, and the bar holds the panel back a little. Just before you have pulled it `detaching.distance` out, 140 pixels as shipped, it lets go of both and hangs between them as a drop, which rounds up and shrinks away where it hung, while waves run along the bar. Off the bar, the panel stays where you let it go, and no longer takes the keyboard or closes on a click elsewhere.
+
+Bring it back near the bar and the neck reaches out to it again, growing out of both, from anywhere under the bar's straight edge but close to its ends. Let go while a neck joins the two, and the bar pulls the panel in, and it docks where it is along the bar, sliding in as far as it must to stay clear of the bar's ends. A click on it then lets it take the keyboard again. Dragged along the bar past where it can dock, the panel follows more slowly and sags off the bar's end, until the neck breaks.
 
 The bar is not the only edge it docks to. With a [`frame`](#the-settings), it docks to each of the frame's straight inside edges, along the sides and the bottom, and beside a shorter bar; a bar no thicker than the frame runs on into the frame's edge, and the panel docks along all of it. Without a frame, it docks to the monitor's own edges, beside the bar and clear of the round [`corners`](#the-settings). Off the bar, the panel belongs to the edge it comes nearest, or is headed for when you let it go: the neck reaches out to it from there, it docks there, and closed, it folds back into that edge. It docks only where it fits, with room for its curves at either end.
 
-Where two edges meet in a corner, such as the frame's side and its bottom, or the bar and the frame's side, both pull the panel in. Near a corner, a neck reaches out to the panel from the edge across too, and it melts into that edge as it gets close, as into the one it hangs from. Let it go within `detaching.distance` of the corner, 140 pixels as shipped, and it docks in the corner, against both edges, curving into each at its free sides; while you drag it there, the edge across pulls it in as the edge it hangs from does. Pulled off one of the two edges, it stays on the other.
+Where two edges meet in a corner, such as the frame's side and its bottom, or the bar and the frame's side, both pull the panel in. While you hold the panel near a corner, a neck reaches out to it from the edge across too, and it melts into that edge as it gets close, as into the one it hangs from; resting near a corner, it hangs from its own edge alone. Let it go within `detaching.distance` of the corner, 140 pixels as shipped, and it docks in the corner, against both edges, curving into each at its free sides; while you drag it there, the edge across pulls it in as the edge it hangs from does. Pulled off one of the two edges, it stays on the other.
 
 Docked anywhere but under the bar, the panel is pinned there: a pin shows in its top right corner, and as off the bar, it doesn't take the keyboard or close on a click elsewhere or on Escape. Only a click on the pin closes it, and it folds back into the edge it hangs from: clicks on the bar leave it, and a right-click there doesn't open another. Docked under the bar again, it loses the pin, and a click on it lets it take the keyboard again.
 
-It shows no settings yet; the file is still the place to change them.
+### Changing settings on the panel
+
+The panel has a page for each part of tonish, in the sidebar on its left: Appearance, Bar and System. Appearance and Bar come in sections, one under the other. Appearance's are General, for the `scale` and the font, Panels, Frame, Animations, and Controls, for how the panel's controls look. Bar's are Appearance, with the bar's layout, its shape and the widgets' capsules, then Left, Center and Right, which hold the widgets in each [part of the bar](#the-bars-widgets) and their settings, and Unused, which holds those on no part. Each section is its name on a line of its own, and the rows under it; the sections of the bar's parts start unfolded, and the others folded. A click on the line folds the section or unfolds it. Scroll through them with the wheel, a touchpad, or the scrollbar beside them, which you can drag. The strip of their names along the top of the page marks the section at the top, and a click on a name unfolds that section and scrolls it to the top, with room added below the last section where the page ends too soon for that, which goes again as you scroll back up. Where the names are more than the strip has room for, it slides to keep the marked one in sight, and fades where it runs on. A page keeps its place, and the sections you unfolded, while another page shows. A section, or a page without sections, holds its settings in groups, each with a control at the end of its row, or below its name where the two don't fit side by side, as with a large font:
+
+- **A slider** for a number, with its value beside it. Drag it, or press anywhere along it, and the value under the pointer shows, on the setting's step, with as many decimals as the step has, such as `0.75 s` on a step of a quarter; it applies when you let go, so that the bar isn't built again at every step of the drag.
+- **Corners** before the bar's radius slider: a small bar whose round corners are marked in the accent. A click on one of its corners rounds that corner of the bar, with the radius the round ones have, or squares it; the slider then sets the radius of the round corners, or of all four while none is round. The panel writes the four corners to `changes.luau` as a [`radius` table](#the-settings).
+- **A toggle** for a setting that is on or off, which applies as you press it.
+- **A choice** between a few values, such as Horizontal and Vertical, which applies as you press one.
+- **Presets**, which set several settings at once as you press one. The Preset row at the top of the Animations section sets every spring in [`animation`](#the-settings), all of them but `max_fps`: Snappy settles at once without overshooting, with no wobble and no ripples; Calm moves softly and barely overshoots; Default is the shipped settings; Jelly overshoots, wobbles and ripples the most. The preset your settings match is lit, and none is once you change any of them. Its arrow shows while the panel has set any of those springs, and drops all of them.
+- **A list of fonts** for a family, the font's, in the General section, or the traffic's values', among its settings: a click on the family's name, shown in the family itself, opens every family fontconfig has that tonish can draw, after `sans-serif`, `serif` and `monospace`, with the one set marked, over the page, or below the name while the settings fill the monitor. Above the list, a line is set in the family under the pointer. Scroll it with the wheel or its scrollbar; a click on a family sets it, and a click beside the list closes it. Bitmap fonts, which tonish can't draw, are left out, and fonts installed while tonish runs show after a restart.
+- **A text field** for a text, such as the clock's formats among its settings, under its name. Click it, type, and press Enter, or click anywhere else on the panel, to set it. While the clock's settings show on the panel, a column beside the rows lists the codes its texts take, each with what it shows now; a click on one, such as `%a`, which shows `Wed` beside it on a Wednesday, puts it at the caret of the field you are typing into, or else at the end of the one you typed into last, in braces of its own unless the caret is already inside braces; Escape leaves the field as it was, rather than closing the panel. The arrow keys, Home, End, Backspace and Delete edit as in any field, and a line break shows as `\n`. Under the field, a line says what the text shows now, such as `Shows 14:05 Wed, 04. Nov`, or what is wrong with it, which Enter then leaves the field open to mend. Typing needs the keyboard, which the panel has while it hangs from the bar.
+- **Swatches** for a colour, such as the one outside the monitor's round corners or the traffic's, each a colour to press; the chosen one is ringed in the accent. Other colours, with their opacity too, go in `config.luau`.
+- **Chips** for the widgets in a part of the bar, or in Unused, each the widget's name: Logo, Traffic, Switch or Clock. A click on a chip rings it in the accent and shows that widget's settings, if it has any, below the chips, in the same section, which it scrolls to the top; another click hides them. While the settings fill the monitor, you can also drag a chip along its part, or into the section of another part, Unused too, where a line in the accent marks where it goes: letting go there sets `widgets.left`, `widgets.center` and `widgets.right` as they are then. A section without widgets says so.
+
+What you set there applies to every monitor at once, and tonish keeps it in `changes.luau` beside `config.luau`, which it reads after `config.luau`: a setting in `changes.luau` goes over the same setting in `config.luau`. That way a setting your file works out, such as a length from `monitor.width`, stays your file's until you set it on the panel, and your file is never written to. An arrow round to the left, ↺, before a setting's name shows that the panel has set it. A click on the arrow drops what the panel set, so that `config.luau` decides that setting again, as deleting its line from `changes.luau` does. There is no button that drops everything at once. tonish follows edits to `changes.luau` as it does to `config.luau`, and a broken `changes.luau` is left out with a warning, rather than keeping tonish from starting.
+
+The panel grows with [`font.size`](#the-settings), as a whole, as all of tonish grows with `scale`: at 26 it is twice as large as at the shipped 13. Only its controls and the animation described below keep their size.
+
+The × in the header closes the panel, as Escape does. The box beside it fills the monitor with the settings: they leave the bar, joined to nothing, and grow over all of the monitor, the bar and the frame too, as a card of their own, rounded as the monitor's [`corners`](#the-settings) are. There a page scrolls as on the panel, with its rows across most of the monitor: each says under its name what it does, in lines that stop short of the controls and a little lighter than its name, beside its path in the settings, such as `bar.thickness`, where that leaves the control room, and has its control at the end of its line. Beside the rows, a small animation shows what the setting the pointer was last on changes, which that row is lit for, with what it is set to and whether the panel or `config.luau` set it. Every animation is a close look at the part of the monitor the setting changes, at the same size for each: the bar's end or its middle with a panel hanging from it, the monitor's corner with the frame, or the clock's end of the bar. Only a motion that needs the room, such as a panel pulled far off the bar, and the bar's length, which shows the monitor's top edge to its middle, look from further away. The settings of the capsules, the switch and the traffic show the bar's end on its own, close up, drawn by the widgets themselves, the traffic with made-up figures that change as the animation goes; the traffic's `graph` and `ping_host` show its panel instead, with the same made-up figures. The rows of the bar's parts, in Left, Center, Right and Unused, have no animation. The animation goes through examples of the setting's value, whatever it is set to now: a size glides from its least to its most and back, resting on yours, which the strip over the animation marks; a motion plays once each for a low value, yours and a high one; a choice, a preset and a family of controls show each option in turn, and a preset's animation shows a panel growing out of the bar, pulled off it and folding away. While you drag a setting's slider, the animation shows the value under the pointer instead, as it will be when you let go. It shows the setting as your other settings have it, such as the bar as thick as you set it, and it runs at most at 60 frames a second, while nothing else on the settings moves. There is no grip to pull them by. The same button, then two boxes, shrinks them back into a panel, which lands on the bar where it hung before. However you leave them, the settings open as a panel the next time.
+
+### How the controls look
+
+The Controls section of Appearance picks how the panel's sliders, toggles and choices look, in ten families taken from pleama: Soft, Bold, Material, Square, Line, Field, Dots, Labels, Glow and Hardware. Each family has a slider, a toggle and a choice of its own, so picking the same family for all three gives one design: Bold is a thick accent bar with a white knob, a white knob on an accent track and a solid accent pill; Hardware a fader cap, a rocker cap with a lamp and a raised key in a groove. Family sets all three at once, and reads Mixed when they differ; Slider, Toggle and Choice each set one. Each row shows its control as it looks now. A press on it opens a picker over the page, or below the row while the settings fill the monitor, with every family drawn as it looks and the chosen one ringed in the accent; a press on one picks it, and a press beside the picker closes it. The pick is kept in `changes.luau`, as the settings `controls.slider`, `controls.toggle` and `controls.choice`.
 
 ## Changes apply when you save
 
@@ -173,8 +310,8 @@ tonish watches the file and applies a change as soon as you save it, without a r
 A broken file doesn't stop tonish. If the file fails for any monitor, tonish keeps the settings it had on all of them, says what's wrong in its [log](logging.md), and applies the file again at the next save. An error names the setting, or the line for an error in the script itself:
 
 ```text
-   0.022064184s  WARN tonish::shell: keeping the settings from before: ~/.config/tonish/config.luau: bar.thickness: thickness 0 is less than 1 pixel
-   0.042260033s  WARN tonish::shell: keeping the settings from before: ~/.config/tonish/config.luau:2: attempt to perform arithmetic (sub) on nil and number
+   0.022064184s  WARN tonish::shell::reload: keeping the settings from before: ~/.config/tonish/config.luau: bar.thickness: thickness 0 is less than 1 pixel
+   0.042260033s  WARN tonish::shell::reload: keeping the settings from before: ~/.config/tonish/config.luau:2: attempt to perform arithmetic (sub) on nil and number
 ```
 
 A monitor that appears while tonish runs, and that the file fails for, gets the default settings, with a warning.
@@ -189,7 +326,11 @@ A monitor that appears while tonish runs, and that the file fails for, gets the 
 - **A value of the wrong kind** is an error, such as `orientation = 2`, `thickness = "wide"`, or a `radius` with a corner `top`.
 - **A thickness under 1, or a length between 0 and 1,** is an error. The compositor would end tonish's connection for a bar 0 pixels thick or long.
 - **A negative gap, width, radius, inverse radius, border, `max_fps`, `kick`, `amount`, `height` or `duration`, or a negative `detaching.thickness`,** is an error.
+- **A `scale` outside 0.5 to 3** is an error.
+- **An empty `font.family`, a `font.size` under 1, or a `font.weight` outside 1 to 1000** is an error, and so is the same in `net.font`.
 - **A colour that isn't `#rrggbb` or `#rrggbbaa`**, such as `"red"`, is an error.
+- **A widget the `widgets` lists don't know**, or one twice in the same list, is an error, which names the widgets there are.
+- **A number of `widgets.capsule` or `net` outside the range its table gives**, such as `net.seconds = 2`, is an error. So is a blank `net.ping_host`.
 - **A spring that would never move or never stop**, with a `stiffness` under 1 or a `damping` under 0.05, is an error. So is a `detaching.distance` under 20 pixels, where the neck starts, or a `pull` outside 0 to 0.9: at 1 the bar would hold the panel for good.
 
 At start, a broken file is an error that ends tonish: it prints what's wrong and exits with 1.

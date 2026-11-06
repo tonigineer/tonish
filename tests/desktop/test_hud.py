@@ -3,7 +3,7 @@ import subprocess
 import time
 
 import pytest
-from harness import near, wait_for
+from harness import PRIMARY, near, wait_for
 
 
 def monospace():
@@ -25,16 +25,16 @@ def monospace():
 # (8, 52) to (308, 144).
 INSIDE = (150, 130)
 BESIDE = (400, 130)
-PRIMARY = (0xC9, 0xA9, 0x6E)
 
 
 def covered(desktop):
-    return desktop.at(*INSIDE) != desktop.at(*BESIDE)
+    shot = desktop.pixels()
+    return shot.at(*INSIDE) != shot.at(*BESIDE)
 
 
 def test_the_figures_show_in_the_top_left_corner(desktop):
     desktop.wait_for_panels()
-    assert wait_for(lambda: desktop.logged().count("surface made name=hud") == 2)
+    desktop.wait_for_log("surface made name=hud", count=2)
     assert wait_for(lambda: covered(desktop)), (
         desktop.at(*INSIDE),
         desktop.at(*BESIDE),
@@ -49,9 +49,9 @@ def test_the_figures_are_text(desktop):
 
     # The first line, "tonish" and its version, in the theme's primary colour.
     def text():
-        w, px = desktop.pixels()
+        shot = desktop.pixels()
         return any(
-            near(tuple(px[(y * w + x) * 3 : (y * w + x) * 3 + 3]), PRIMARY, by=20)
+            near(shot.at(x, y), PRIMARY, by=20)
             for y in range(56, 74)
             for x in range(14, 120)
         )
@@ -62,11 +62,9 @@ def test_the_figures_are_text(desktop):
 def test_msg_hud_hides_and_shows_the_figures(desktop):
     desktop.wait_for_panels()
     assert wait_for(lambda: covered(desktop))
-    sent = desktop.run_tonish("msg", "hud")
-    assert sent.stdout.strip() == "hidden", sent.stdout + sent.stderr
+    assert desktop.msg("hud") == "hidden"
     assert wait_for(lambda: not covered(desktop)), desktop.at(*INSIDE)
-    sent = desktop.run_tonish("msg", "hud")
-    assert sent.stdout.strip() == "shown", sent.stdout + sent.stderr
+    assert desktop.msg("hud") == "shown"
     assert wait_for(lambda: covered(desktop)), desktop.at(*INSIDE)
 
 
@@ -85,6 +83,5 @@ def test_hud_show_false_hides_the_figures_until_msg_hud(desktop):
     assert wait_for(lambda: covered(desktop))
     desktop.settings.write_text("return { hud = { show = false } }\n")
     assert wait_for(lambda: not covered(desktop)), desktop.at(*INSIDE)
-    sent = desktop.run_tonish("msg", "hud")
-    assert sent.stdout.strip() == "shown", sent.stdout + sent.stderr
+    assert desktop.msg("hud") == "shown"
     assert wait_for(lambda: covered(desktop)), desktop.at(*INSIDE)

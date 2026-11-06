@@ -23,13 +23,14 @@ pub struct Output {
     /// `None` on compositors without wl_output version 4, so a shell needs a
     /// screen that applies to any monitor.
     pub name: Option<String>,
-    /// Logical pixels, from xdg-output. A compositor that does not send it
-    /// gets a guessed 1920×1080, which is why shells should anchor to edges
-    /// instead of positioning by this size.
+    /// Logical pixels, from xdg-output, rather than the app's, since the app
+    /// may work out its [`App::zoom`] from it. A compositor that does not
+    /// send it gets a guessed 1920×1080, which is why shells should anchor
+    /// to edges instead of positioning by this size.
     pub size: (f32, f32),
-    /// An integer, because without the fractional-scale protocol the
-    /// compositor rounds a scale such as 1.5 up to 2 and shrinks the buffer
-    /// itself.
+    /// An integer, because wl_output rounds a scale such as 1.5 up to 2.
+    /// Surfaces are drawn at [`Paint::scale`], which is the exact one where
+    /// the compositor offers fractional scaling.
     pub scale: i32,
 }
 
@@ -42,7 +43,8 @@ pub enum Layer {
 }
 
 /// Mirrors the wlr-layer-shell requests one to one, so that the protocol's
-/// documentation applies field by field.
+/// documentation applies field by field, though in the app's pixels, which
+/// [`App::zoom`] sets.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SurfaceSpec {
     /// Becomes the layer surface's namespace, behind a prefix the engine
@@ -84,6 +86,17 @@ pub enum Button {
     Other(u32),
 }
 
+/// How far a wheel or a touchpad scrolled, down being positive.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Scroll {
+    /// A wheel's notches, fractions of one from a wheel that turns finely,
+    /// which the app gives a length of its own, such as a few rows.
+    Steps(f32),
+    /// A touchpad's, or another source's that moves with the hand, in the
+    /// app's pixels, for what is under the fingers to follow them exactly.
+    Pixels(f32),
+}
+
 /// The cursor over a spot of a surface, from cursor-shape-v1's names.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Cursor {
@@ -97,12 +110,20 @@ pub enum Cursor {
     Grabbing,
 }
 
-/// Keys arrive as evdev codes, without a keyboard layout, so that the engine
-/// needs no xkbcommon. That covers the keys that are in the same place on
-/// every layout, and only those are named.
+/// A key as the keyboard's layout makes it: one that edits, or a character
+/// it types. Held, a key arrives again at the keyboard's rate of repeat.
+/// Without libxkbcommon, only the keys that edit arrive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Escape,
+    Enter,
+    Backspace,
+    Delete,
+    Left,
+    Right,
+    Home,
+    End,
+    Char(char),
 }
 
 /// A layer surface of its own over the monitor rather than an xdg_popup,
@@ -114,11 +135,12 @@ pub enum Key {
 pub struct PopupSpec {
     /// The surface whose button press opened it, which the grab hangs from.
     pub parent: (OutputId, SurfaceId),
-    /// Logical pixels on the monitor, from its top left corner, regardless of
-    /// the room other surfaces keep.
+    /// On the monitor, from its top left corner, regardless of the room
+    /// other surfaces keep. This and the rest are in the app's pixels, which
+    /// [`App::zoom`] sets.
     pub at: (i32, i32),
-    /// Logical pixels: room for everything it shows while it moves, so that
-    /// it is never resized during an animation, which would make it flicker.
+    /// Room for everything it shows while it moves, so that it is never
+    /// resized during an animation, which would make it flicker.
     pub size: (u32, u32),
     /// While `true`, it holds the grab: it gets the keyboard, and a click
     /// outside every surface of the app reaches [`App::popup_dismissed`]
@@ -127,14 +149,14 @@ pub struct PopupSpec {
     /// so turn it on in the batch of a press: compositors accept a grab only
     /// shortly after one.
     pub grab: bool,
-    /// The part that takes the pointer, as x, y, width and height in logical
-    /// pixels on the popup. Clicks elsewhere go to whatever is under it.
+    /// The part that takes the pointer, as x, y, width and height on the
+    /// popup. Clicks elsewhere go to whatever is under it.
     /// While it holds the grab, the part as it is when the grab starts takes
     /// the pointer through the grab's own surface: Hyprland lets only that
     /// surface have the pointer during a grab, not the popup's.
     pub input: Option<(i32, i32, i32, i32)>,
-    /// Where the surface it opens from is, in logical pixels on the popup,
-    /// for the grab's surface, which hangs from it.
+    /// Where the surface it opens from is on the popup, for the grab's
+    /// surface, which hangs from it.
     pub parent_at: (i32, i32),
 }
 
@@ -165,11 +187,15 @@ pub struct Drawn {
 /// allocating its own.
 pub struct Paint<'a> {
     pub scene: &'a mut Scene,
-    /// Logical pixels, as the compositor configured the surface, so that a
-    /// shell lays out the same way at every scale.
+    /// The size the compositor configured, in the app's pixels, so that a
+    /// shell lays out the same way at every scale. At an [`App::zoom`] other
+    /// than 1, it need not be whole.
     pub size: (f32, f32),
-    /// `f32`, although outputs only report whole scales so far, so that
-    /// fractional scaling can come without changing every shell.
+    /// Physical pixels per one of the app's: [`App::zoom`] times the scale
+    /// the compositor prefers for the surface, such as 1.5, where it offers
+    /// fractional scaling, or times [`Output::scale`] otherwise. With
+    /// fractional scaling, it follows a change of the monitor's scale, which
+    /// [`Output::scale`] does not.
     pub scale: f32,
     /// When the engine started drawing the frame, which animations step
     /// their springs to. Passed in rather than read by the app, so that a
@@ -184,6 +210,16 @@ pub trait App {
     /// [`App::changed`] returns `true`. Returning no surfaces leaves the
     /// monitor without any.
     fn surfaces(&mut self, output: &Output) -> Vec<SurfaceSpec>;
+
+    /// Asked right after [`App::surfaces`], for the same output: how many
+    /// logical pixels each of the app's pixels takes on it, which grows or
+    /// shrinks everything the app shows there. The engine works out the
+    /// rest: everything it and the app trade is in the app's pixels, the
+    /// specs, [`Paint`] and where the pointer is, all but [`Output::size`].
+    /// A zoom that is not a number above 0 counts as 1.
+    fn zoom(&self, _output: OutputId) -> f32 {
+        1.0
+    }
 
     /// Called when the compositor configures a surface with a new size, for
     /// every surface [`App::to_redraw`] names, and for every surface once
@@ -225,8 +261,8 @@ pub trait App {
         None
     }
 
-    /// A pointer button pressed on one of the app's surfaces, at `at` in
-    /// logical pixels on it.
+    /// A pointer button pressed on one of the app's surfaces, at `at` on it
+    /// in the app's pixels.
     fn pressed(&mut self, _on: On, _at: (f32, f32), _button: Button) {}
 
     /// The button pressed on `on` was let go, at `at` on that surface, which
@@ -236,6 +272,10 @@ pub trait App {
     /// The pointer moved over `on`, or anywhere while a button pressed on it
     /// is held, to `at` on that surface.
     fn moved(&mut self, _on: On, _at: (f32, f32)) {}
+
+    /// The wheel turned, or fingers moved on a touchpad, with the pointer
+    /// over `on` at `at`. Up and down only.
+    fn scrolled(&mut self, _on: On, _at: (f32, f32), _scroll: Scroll) {}
 
     /// The pointer left `on`, so that what lit up under it can go dark: no
     /// motion over it follows until the pointer comes back.
@@ -292,8 +332,26 @@ pub trait App {
         false
     }
 
+    /// Asked after every batch of events, like [`App::to_redraw`]: `true`
+    /// ends the engine, as a quit message does, for an app that ends
+    /// itself, as at a click.
+    fn to_quit(&mut self) -> bool {
+        false
+    }
+
+    /// Asked after every batch of events, like [`App::to_redraw`]: when to
+    /// ask [`App::to_redraw`] again although nothing else happens, as a
+    /// clock needs at the turn of each minute. The engine sets a timer for
+    /// it, and sets it again only when the answer changes, so an app that
+    /// works it out anew each time should give the same instant until it
+    /// passes.
+    fn wake(&self) -> Option<Instant> {
+        None
+    }
+
     /// A frame was drawn. A frame for the GPU is reported once the GPU's
-    /// thread has drawn it, in a later batch of events.
+    /// thread has drawn it, in a later batch of events. What the app changes
+    /// in answer, its popup or what to draw, is asked for at once.
     fn drew(&mut self, _on: On, _drawn: Drawn) {}
 
     /// The GPU has taken over drawing, on this device as OpenGL names it.

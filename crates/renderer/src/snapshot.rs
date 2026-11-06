@@ -129,15 +129,8 @@ impl Picture {
 mod tests {
     use super::*;
     use crate::scene::{Point, Scene};
-    use crate::shapes::{Circle, Rect};
-
-    fn rect(x0: f32, y0: f32, x1: f32, y1: f32, color: Rgba) -> Rect {
-        Rect {
-            p0: Point::new(x0, y0),
-            p1: Point::new(x1, y1),
-            color,
-        }
-    }
+    use crate::shapes::Circle;
+    use crate::shapes::fixtures::rect;
 
     /// A 1×1 picture holding one premultiplied RGBA pixel, so that tests of
     /// `over` can state their input exactly instead of drawing it.

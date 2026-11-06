@@ -2,13 +2,13 @@
 
 ## Unit tests
 
-`just test` runs them with cargo-nextest, in release mode, then the doctests. They need no display. The renderer, the settings, the command line, the socket and the messages are all tested in plain processes.
+`just test` runs them with cargo-nextest, in release mode, then the doctests. They need no display. The renderer, the settings, the command line, the socket and the messages are all tested in plain processes. The shell's tests are in `crates/tonish/src/shell/tests/`, one file per topic, with the helpers they share in `mod.rs`; what tests across tonish share, such as a folder of a test's own that goes when the test ends, or a pen whose fonts load once for all the tests on a thread, is in `testing.rs`, and the edges the cards' tests hang from are in `liquid/fixtures.rs`.
 
 Three kinds of tests deserve a mention:
 
-- **Property tests on shapes**, in `shapes/mod.rs`. Every shape belongs in their lists. They check that `bounds` contains the shape, and that `inside`, `hole` and `sdf` agree with `distance`.
+- **Property tests on shapes**, in `shapes/mod.rs`. Every shape belongs in `every_shape`, the list they go through. They check that `bounds` contains the shape, and that `inside`, `hole` and `sdf` agree with `distance`.
 - **The reference test** in `cpu.rs`. It draws 600 random scenes both with `draw` and with the plain per-pixel algorithm, and compares every byte. The scenes come from a fixed xorshift, so a failure repeats on every run.
-- **The GPU tests** in `gpu/mod.rs`. `the_gpu_draws_what_the_cpu_draws` draws 200 random scenes with OpenGL ES into a framebuffer, without a display, and allows them to differ from the CPU rasteriser's by 2 per channel. The others check that a frame the CPU drew shows unchanged, and that a shape without `sdf` leaves the frame to the CPU. Their context comes from `gpu/headless.rs`, which the GPU benchmarks share, and needs an EGL that offers Mesa's surfaceless platform, as Mesa and NVIDIA's driver do. Where there is none, the tests pass without checking anything, and the desktop tests check the GPU instead. Shaders that don't compile fail them, rather than counting as no GPU.
+- **The GPU tests** in `gpu/tests.rs`. `the_gpu_draws_what_the_cpu_draws` draws 200 random scenes with OpenGL ES into a framebuffer, without a display, and allows them to differ from the CPU rasteriser's by 2 per channel. The others check that a frame the CPU drew shows unchanged, and that a shape without `sdf` leaves the frame to the CPU. Their context comes from `gpu/headless.rs`, which the GPU benchmarks share, and needs an EGL that offers Mesa's surfaceless platform, as Mesa and NVIDIA's driver do. Where there is none, the tests pass without checking anything, and the desktop tests check the GPU instead. Shaders that don't compile fail them, rather than counting as no GPU.
 
 ## Desktop tests
 
@@ -21,8 +21,13 @@ Three kinds of tests deserve a mention:
 | `test_shutdown.py` | `tonish msg quit`, and Ctrl+C |
 | `test_drawing.py` | `tonish msg redraw`, `--draw-always`, and how the bar looks: its logo, its rounded corners, and the concave corners of a shorter bar |
 | `test_gpu.py` | The panels appear before the GPU has started, the GPU draws what the CPU draws, new panels after a settings change go to the GPU, tonish quits cleanly with the GPU running, and `--disable-gpu` never starts it |
-| `test_settings_panel.py` | A right-click on the bar hangs the settings panel below it at the pointer; it animates as it opens and then stops drawing, `max_fps` caps its frames, its grip pulls it off the bar and it stays where it is let go and stops drawing once it rests, dragged back it hangs again and takes the grab back at a press on its grip, and a left click on the bar, a click outside or Escape folds it back |
+| `test_scale.py` | At a scale of 1.5, the bar and the settings panel are drawn at 1.5 rather than at 2 for sway to shrink, the settings panel from its first frame, and both show at their logical size; a `scale` of 1.5 in the settings makes the bar and the settings panel half as large again, and at 1.25 and 1.35 the settings meet the bar without a seam |
+| `test_restart.py` | A build installed over the program tonish runs from restarts it into the new one, in the same process |
+| `test_settings_panel.py` | A right-click on the bar hangs the settings panel below it at the pointer; it animates as it opens and then stops drawing, `max_fps` caps its frames, its grip pulls it off the bar and it stays where it is let go and stops drawing once it rests, dragged back it hangs again and takes the grab back at a press on its grip, and a left click on the bar, a click outside or Escape folds it back; a choice on it applies at once and is kept in `changes.luau`, a clock format typed into the field that a click on the clock's chip on the Bar page shows is set at Enter, a family picked on it sets the looks of all three controls, a family picked from its list of fonts sets the font, its sections unfold at a press on their heading, and a press on a tab unfolds that tab's section and scrolls it back to the top, and its full screen button covers the monitor with it, where an animation of what a setting does shows beside the page's rows, and makes it a panel again; on a bar shorter than it, it hangs from the bar's middle, the bar stretches to it, and the two are one shape inside one line, the bar's own again once it has folded; and it stays open as the bar grows to fill its frame |
 | `test_frame.py` | Windows stay inside the frame and below the bar, which takes the frame's place along its edge without a gap and sits inside it with one, the frame runs along every edge, a shorter bar hangs from it, a translucent frame is drawn once everywhere, its curved inside corners too, the monitor's corners are round, and the settings panel pulled off the bar docks to the frame's side, pinned there, where a click on the bar leaves it and one on its pin closes it |
+| `test_clock.py` | The clock tells the time it shows, resting the pointer on it shows its hover until the pointer leaves, a click on it grows that into its panel, a click on it opens and closes its panel, `tonish msg clock open`, `toggle` and `close` do too, a format with seconds draws the bar every second, and its panel's text draws on the GPU |
+| `test_switch.py` | A click on the switch runs its command and ends tonish, and one whose command fails leaves tonish running |
+| `test_net.py` | With its ping off, the traffic tells the rates it shows, a click on it opens and closes its panel, `tonish msg net open`, `toggle` and `close` do too, its messages say so when no bar holds it, the bar is drawn ten times a second while it does, and on a bar down a side every widget keeps inside the bar |
 | `test_hud.py` | The figures in the corner show text without taking room from windows, `tonish msg hud` hides and shows them, `hud.show = false` hides them until `tonish msg hud`, and they draw a few times a second |
 | `test_timing.py` | How long drawing takes on this machine's GPU: warm and cold redraws, and resizes, each within a budget |
 
@@ -31,20 +36,26 @@ A test asks for the `desktop` fixture from `conftest.py` and gets a sway of its 
 - two 3840×2160 monitors at scale 2, so problems with several monitors or with scaling show up.
 
 The fixture is a `Desktop` from `harness.py`, with what tests need to look at tonish:
-- `workspaces()` for the room left to windows;
-- `at(x, y)` for a pixel;
-- `logged()` for tonish's log, which has the engine at debug level, and `draws()` for the draws in it, of every surface or of one, such as `draws("0")` for the bar;
+- `workspaces()` for the room left to windows, and `wait_for_workspaces(rooms)` to wait until it is what the test expects;
+- `pixels()` for a screenshot, whose `at(x, y)` gives a pixel, so that a test that reads several points takes a single screenshot, and `at(x, y)` on the desktop for one pixel;
+- `wait_for_color(point, color)` to wait until a pixel shows a colour, `assert_color(point, color)` to check it at once, and `present=False` on either for a colour that must not show; a failure names the pixel it saw. `SURFACE` and `PRIMARY` are the built-in theme's colours;
+- `logged()` for tonish's log, which has the engine at debug level, `wait_for_log(text)` to wait for a line in it, or with `count` for exactly that many, and `assert_not_logged(text, seconds)` to check that none comes;
+- `drew_lines()` for the draws in the log and `draws()` for their number, of every surface or of one, such as `draws("0")` for the bar;
+- `configure(text)` to write the settings and wait until tonish has read them;
 - `hide_hud()` to hide the figures in the corner, which change with every run, for a test of how panels look;
-- `run_tonish(...)` for a second tonish, such as `tonish msg quit`;
+- `msg(...)` for the answer to a `tonish msg` that must succeed, and `run_tonish(...)` for any second tonish, such as one that must fail;
 - `wait_for_panels()` to wait until tonish is ready for messages and edits;
 - `wait_for_gpu()` to wait until the GPU has taken over both monitors' panels;
+- `wait_for_exit()` to wait until tonish has ended, cleanly;
 - `click(x, y, button)` to click in the layout's logical pixels, with a button as Linux names it, such as `BTN_RIGHT`;
+- `scroll(x, y, pixels, notches)` to move the pointer there and scroll down, or up for a negative amount, by a touchpad's `pixels` or a wheel's `notches`;
+- `move(x, y)` to move the pointer without a button, as a hand does: sway tells no surface of a warp;
 - `drag(points, seconds)` to press the left button at the first point, move through the others and let go at the last, with the virtual pointer's own motion: sway passes no motion on for its `seat - cursor` commands while a button is held;
 - `key(name)` to press a key, such as `Escape`, and let it go.
 
-The headless sway has no input devices, so it offers clients no pointer or keyboard. The first `click` gives it a pointer with a `VirtualPointer`, a Wayland client in the harness that speaks the wire protocol itself, and then clicks with sway's `seat - cursor` commands. A `VirtualKeyboard` of the same kind joins as sway starts, before tonish, as a real keyboard would be: a keyboard that appears while a popup holds the grab never learns of it. It has the standard evdev keymap, so that a key's number is Linux's own, which tonish reads without a layout; wtype uploads a keymap of its own, which numbers keys in the order it types them.
+The headless sway has no input devices, so it offers clients no pointer or keyboard. The first `click`, `move` or `drag` gives it a pointer with a `VirtualPointer`, a Wayland client in the harness that speaks the wire protocol itself, and `click` then clicks with sway's `seat - cursor` commands. A `VirtualKeyboard` of the same kind joins as sway starts, before tonish, as a real keyboard would be: a keyboard that appears while a popup holds the grab never learns of it. It has the standard evdev keymap, so that a key's number is Linux's own, which tonish reads without a layout; wtype uploads a keymap of its own, which numbers keys in the order it types them.
 
-The module also has `wait_for`, which polls a condition for up to three seconds, and `near`, which compares colours with the tolerance that scaling needs.
+The module also has `wait_for`, which polls a condition for up to three seconds, `near`, which compares colours with the tolerance that scaling needs, and `clear_of_the_minute`, which, near the turn of the minute, when the clock draws the bar again, waits until it has passed, for a test that counts the bar's draws.
 
 A test that compares runs, such as the CPU against the GPU, asks for `desktops` instead: a function that starts one desktop per call, with arguments for tonish, such as `desktops("--disable-gpu")`.
 

@@ -1,0 +1,289 @@
+//! What the settings panel changes, in a file of its own beside the user's,
+//! `changes.luau`, which goes over it. The user's file is a script that may
+//! work a setting out, such as a length from the monitor's width, which no
+//! panel could write back into it; a value set beside it can.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
+use mlua::{Lua, Table, Value as LuaValue};
+
+/// A setting's value, as the panel sets it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Number(f32),
+    Bool(bool),
+    Text(String),
+    /// Texts in order, as the widgets in a part of the bar.
+    List(Vec<String>),
+}
+
+impl Value {
+    /// 0 for a value that is not a number.
+    pub fn number(&self) -> f32 {
+        match self {
+            Value::Number(n) => *n,
+            _ => 0.0,
+        }
+    }
+
+    /// Empty for a value that is not a text.
+    pub fn text(&self) -> &str {
+        match self {
+            Value::Text(t) => t,
+            _ => "",
+        }
+    }
+
+    /// Empty for a value that is not a list.
+    pub fn list(&self) -> &[String] {
+        match self {
+            Value::List(l) => l,
+            _ => &[],
+        }
+    }
+}
+
+/// By each setting's path, as `bar.thickness`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Changes(BTreeMap<String, Value>);
+
+/// Whether `key` is `path` or a setting inside it.
+fn inside(key: &str, path: &str) -> bool {
+    key.strip_prefix(path)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+}
+
+/// The file's name, beside the user's settings.
+pub const FILE: &str = "changes.luau";
+
+const HEADER: &str = "\
+-- The settings panel writes this file, and tonish reads it after config.luau
+-- beside it: what it sets goes over what config.luau sets. Delete a line, or
+-- press the dot before its setting on the panel, to let config.luau decide
+-- again.
+";
+
+impl Changes {
+    /// Over what it set inside `path` or around it, as `bar.radius.top_left`
+    /// goes over `bar.radius = 0`: the file can hold a table or a value
+    /// there, not both.
+    pub fn set(&mut self, path: &str, value: Value) {
+        self.0.retain(|k, _| !inside(k, path) && !inside(path, k));
+        self.0.insert(path.to_owned(), value);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Whether it sets `path`, or a setting inside it, as `controls` holds
+    /// `controls.slider`.
+    pub fn sets(&self, path: &str) -> bool {
+        self.0.keys().any(|k| inside(k, path))
+    }
+
+    /// Drops `path`, and every setting inside it.
+    pub fn unset(&mut self, path: &str) {
+        self.0.retain(|k, _| !inside(k, path));
+    }
+
+    /// As a Luau script that returns them, nested as the settings are.
+    pub fn luau(&self) -> String {
+        #[derive(Default)]
+        struct Node<'a> {
+            value: Option<&'a Value>,
+            children: BTreeMap<&'a str, Node<'a>>,
+        }
+        let mut root = Node::default();
+        for (path, value) in &self.0 {
+            let mut node = &mut root;
+            for key in path.split('.') {
+                node = node.children.entry(key).or_default();
+            }
+            node.value = Some(value);
+        }
+        fn write(node: &Node, depth: usize, out: &mut String) {
+            for (key, child) in &node.children {
+                let indent = "    ".repeat(depth);
+                match child.value {
+                    Some(value) => out.push_str(&format!("{indent}{key} = {},\n", literal(value))),
+                    None => {
+                        out.push_str(&format!("{indent}{key} = {{\n"));
+                        write(child, depth + 1, out);
+                        out.push_str(&format!("{indent}}},\n"));
+                    }
+                }
+            }
+        }
+        let mut out = format!("{HEADER}return {{\n");
+        write(&root, 1, &mut out);
+        out.push_str("}\n");
+        out
+    }
+
+    /// From a script such as [`Changes::luau`] writes, or one edited by
+    /// hand: a table of tables whose leaves are numbers, booleans or
+    /// strings.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let lua = Lua::new();
+        lua.sandbox(true).map_err(|e| e.to_string())?;
+        let table = match lua.load(text).set_name("=changes.luau").eval::<LuaValue>() {
+            Ok(LuaValue::Table(table)) => table,
+            Ok(other) => return Err(format!("returns {}, not a table", other.type_name())),
+            Err(e) => return Err(e.to_string()),
+        };
+        let mut changes = Self::default();
+        flatten(&table, "", &mut changes)?;
+        Ok(changes)
+    }
+
+    /// Empty where there is no file yet.
+    pub fn read(path: &Path) -> Result<Self, String> {
+        match fs::read_to_string(path) {
+            Ok(text) => Self::parse(&text).map_err(|e| format!("{}: {e}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(format!("{}: {e}", path.display())),
+        }
+    }
+
+    pub fn write(&self, path: &Path) -> std::io::Result<()> {
+        fs::write(path, self.luau())
+    }
+}
+
+fn flatten(table: &Table, prefix: &str, into: &mut Changes) -> Result<(), String> {
+    for pair in table.pairs::<String, LuaValue>() {
+        let (key, value) = pair.map_err(|e| e.to_string())?;
+        let path = if prefix.is_empty() {
+            key
+        } else {
+            format!("{prefix}.{key}")
+        };
+        let value = match value {
+            // A list, or an empty table, which as a section would set
+            // nothing, as an empty part of the bar.
+            LuaValue::Table(t)
+                if t.raw_len() > 0 || t.pairs::<LuaValue, LuaValue>().next().is_none() =>
+            {
+                let items = (t.sequence_values::<String>())
+                    .collect::<mlua::Result<Vec<_>>>()
+                    .map_err(|e| format!("{path}: {e}"))?;
+                Value::List(items)
+            }
+            LuaValue::Table(t) => {
+                flatten(&t, &path, into)?;
+                continue;
+            }
+            LuaValue::Integer(n) => Value::Number(n as f32),
+            LuaValue::Number(n) => Value::Number(n as f32),
+            LuaValue::Boolean(b) => Value::Bool(b),
+            LuaValue::String(s) => Value::Text(s.to_string_lossy()),
+            other => return Err(format!("{path} is {}", other.type_name())),
+        };
+        into.set(&path, value);
+    }
+    Ok(())
+}
+
+/// As Luau writes it: a whole number without a point, and a fraction to at
+/// most three places, as the panel's steps are.
+fn literal(value: &Value) -> String {
+    match value {
+        Value::Number(n) if n.fract() == 0.0 => format!("{n:.0}"),
+        Value::Number(n) => {
+            let text = format!("{n:.3}");
+            text.trim_end_matches('0').trim_end_matches('.').to_owned()
+        }
+        Value::Bool(b) => b.to_string(),
+        Value::Text(s) => quoted(s),
+        Value::List(items) => {
+            let items: Vec<_> = items.iter().map(|s| quoted(s)).collect();
+            format!("{{ {} }}", items.join(", "))
+        }
+    }
+}
+
+fn quoted(s: &str) -> String {
+    let escaped = s
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n");
+    format!("\"{escaped}\"")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_setting_goes_over_the_table_around_it_and_the_settings_inside_it() {
+        let mut c = Changes::default();
+        c.set("bar.radius", Value::Number(0.0));
+        c.set("bar.radius.top_left", Value::Number(12.0));
+        c.set("bar.radius.top_right", Value::Number(12.0));
+        c.set("bar.thickness", Value::Number(40.0));
+        assert!(!c.0.contains_key("bar.radius"));
+        assert!(c.luau().contains("radius = {"), "{}", c.luau());
+        c.set("bar.radius", Value::Number(4.0));
+        assert_eq!(c.0.len(), 2, "{:?}", c.0);
+        assert!(c.sets("bar.thickness"));
+    }
+
+    fn some() -> Changes {
+        let mut c = Changes::default();
+        c.set("bar.thickness", Value::Number(40.0));
+        c.set("animation.detaching.pull", Value::Number(0.35));
+        c.set("hud.show", Value::Bool(false));
+        c.set("clock.format", Value::Text("{:%-I:%M} \"{:%p}\"".into()));
+        c
+    }
+
+    #[test]
+    fn they_are_written_nested_as_the_settings_are() {
+        let text = some().luau();
+        assert!(
+            text.contains("    bar = {\n        thickness = 40,\n    },\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("        detaching = {\n            pull = 0.35,\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("format = \"{:%-I:%M} \\\"{:%p}\\\"\","),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_setting_is_set_and_dropped_with_what_is_inside_it() {
+        let mut c = Changes::default();
+        c.set("controls.slider", Value::Text("bold".into()));
+        c.set("controls.toggle", Value::Text("bold".into()));
+        c.set("bar.radius", Value::Number(8.0));
+        assert!(c.sets("controls") && c.sets("controls.slider") && c.sets("bar.radius"));
+        assert!(c.sets("bar"));
+        assert!(!c.sets("controls.choice") && !c.sets("bar.radiu"));
+        c.unset("controls");
+        assert!(!c.sets("controls") && c.sets("bar.radius"));
+        c.unset("bar.radius");
+        assert!(c.is_empty());
+    }
+
+    #[test]
+    fn what_is_written_reads_back() {
+        assert_eq!(Changes::parse(&some().luau()), Ok(some()));
+        assert_eq!(
+            Changes::parse(&Changes::default().luau()),
+            Ok(Changes::default())
+        );
+    }
+
+    #[test]
+    fn a_file_that_is_not_settings_is_an_error() {
+        assert!(Changes::parse("return 3").is_err());
+        assert!(Changes::parse("return { bar = { thickness = print } }").is_err());
+    }
+}

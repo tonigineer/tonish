@@ -1,0 +1,313 @@
+//! Widgets on the bar. Each shows something there, opens a panel of its own
+//! at a left click on it, and answers the messages every widget answers
+//! to, as `tonish msg clock toggle` does for the clock: [`Widget`] is what
+//! the shell asks of each, so that a new one is a new type and a variant in
+//! [`Message`](crate::ipc::Message), not a change to the shell. The
+//! [`Switch`] sits among them on the bar, but only acts at a click.
+
+pub mod clock;
+pub mod net;
+pub mod switch;
+
+use std::time::Duration;
+
+use jiff::Zoned;
+use renderer::{Point, Rgba, Scene};
+
+use crate::fonts::{Face, Family, Fonts};
+use crate::panel::Orientation;
+use crate::theme::Theme;
+
+pub use clock::Clock;
+pub use net::Net;
+pub use switch::Switch;
+
+/// The room a widget has across its bar, which it shrinks to fit, on a bar
+/// along any edge, and how much larger it is drawn than on the bar: the
+/// settings' demos show widgets close up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fit {
+    pub orientation: Orientation,
+    /// Across the bar, inside a capsule where the widgets have one, in the
+    /// zoomed pixels.
+    pub room: f32,
+    pub zoom: f32,
+}
+
+/// The least a widget keeps from either side of its room.
+const MARGIN: f32 = 2.0;
+
+impl Fit {
+    pub fn new(orientation: Orientation, room: f32) -> Self {
+        Self {
+            orientation,
+            room,
+            zoom: 1.0,
+        }
+    }
+
+    /// The room inside the margins.
+    pub fn inner(self) -> f32 {
+        (self.room - 2.0 * MARGIN * self.zoom).max(1.0)
+    }
+
+    /// What a widget `across` large across the bar, before the zoom, is
+    /// scaled by to fit it: the zoom at most, so that a thick bar doesn't
+    /// blow it up, and a fifth of it at the least, past which nothing
+    /// reads.
+    pub fn scale(self, across: f32) -> f32 {
+        (self.inner() / (across * self.zoom)).clamp(0.2, 1.0) * self.zoom
+    }
+
+    /// For a line of text `width` long, `size` to the em, with `pad` at its
+    /// ends: its scale, and its length along the bar. Down a side, the
+    /// line's width is across the bar and its height along it.
+    pub fn text(self, width: f32, size: f32, pad: f32) -> (f32, f32) {
+        let line = size * 1.3;
+        match self.orientation {
+            Orientation::Horizontal => {
+                let k = self.scale(line);
+                (k, (width.ceil() + 2.0 * pad) * k)
+            }
+            Orientation::Vertical => {
+                let k = self.scale(width);
+                (k, (line + 2.0 * pad) * k)
+            }
+        }
+    }
+}
+
+/// What a widget draws with, the same for every widget in a frame.
+pub struct Pen<'a> {
+    pub fonts: &'a mut Fonts,
+    pub theme: &'a Theme,
+    /// Of the surface drawn on, for which text is rasterised.
+    pub scale: f32,
+    pub now: &'a Zoned,
+}
+
+/// Where a line of text is set from, along it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    Start,
+    Middle,
+    End,
+}
+
+impl Pen<'_> {
+    /// `text` in the sans-serif font, `size` to the em, its middle at
+    /// `center`. Nothing without the font.
+    pub fn text(&mut self, scene: &mut Scene, text: &str, center: Point, size: f32, color: Rgba) {
+        self.write(scene, text, center, Align::Middle, size, color);
+    }
+
+    /// As [`Pen::text`], with `at` the line's start, middle or end, and
+    /// its middle across.
+    pub fn write(
+        &mut self,
+        scene: &mut Scene,
+        text: &str,
+        at: Point,
+        align: Align,
+        size: f32,
+        color: Rgba,
+    ) {
+        self.write_in(Family::Sans, scene, text, at, align, size, color);
+    }
+
+    /// As [`Pen::write`], in `face` rather than the sans-serif font.
+    #[allow(clippy::too_many_arguments)]
+    pub fn write_in<'f>(
+        &mut self,
+        face: impl Into<Face<'f>>,
+        scene: &mut Scene,
+        text: &str,
+        at: Point,
+        align: Align,
+        size: f32,
+        color: Rgba,
+    ) {
+        let scale = self.scale;
+        let Some(font) = self.fonts.face(face.into()) else {
+            return;
+        };
+        let (w, h) = (font.width(text, size), font.height(size));
+        let x = match align {
+            Align::Start => at.x,
+            Align::Middle => at.x - w / 2.0,
+            Align::End => at.x - w,
+        };
+        scene.push(font.text(text, Point::new(x, at.y - h / 2.0), size, scale, color));
+    }
+
+    /// Where the middle of the capitals of a line [`Pen::write`] sets with
+    /// its middle at `y`, `size` to the em, is: a little above `y`.
+    pub fn capitals(&mut self, y: f32, size: f32) -> f32 {
+        y + self
+            .fonts
+            .get(Family::Sans)
+            .map_or(0.0, |font| font.capitals(size))
+    }
+
+    /// How long `text` is at `size` in the sans-serif font, 0 without it.
+    pub fn width(&mut self, text: &str, size: f32) -> f32 {
+        self.width_in(Family::Sans, text, size)
+    }
+
+    /// As [`Pen::width`], in `face`.
+    pub fn width_in<'f>(&mut self, face: impl Into<Face<'f>>, text: &str, size: f32) -> f32 {
+        self.fonts
+            .face(face.into())
+            .map_or(0.0, |font| font.width(text, size))
+    }
+}
+
+/// What a press on a widget's panel does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Pressed {
+    Nothing,
+    Redraw,
+    /// Sets settings, as the settings panel does, and draws again.
+    Change(Vec<(&'static str, crate::changes::Value)>),
+}
+
+/// A kind of widget the bar can hold: the name the settings give it, and
+/// the one the settings panel shows.
+pub struct Kind {
+    pub name: &'static str,
+    pub title: &'static str,
+}
+
+/// Every widget there is, in the order the settings panel lists them. A
+/// new widget is a module here, a line here, a `Component` it makes in
+/// `panel.rs`, and its settings' rows in `settings/widgets/`.
+pub const KINDS: [Kind; 4] = [
+    Kind {
+        name: "logo",
+        title: "Logo",
+    },
+    Kind {
+        name: "net",
+        title: "Traffic",
+    },
+    Kind {
+        name: "switch",
+        title: "Switch",
+    },
+    Kind {
+        name: "clock",
+        title: "Clock",
+    },
+];
+
+pub fn known(name: &str) -> bool {
+    KINDS.iter().any(|k| k.name == name)
+}
+
+/// The panel's name for widget `name`.
+pub fn title(name: &str) -> &'static str {
+    KINDS
+        .iter()
+        .find(|k| k.name == name)
+        .map_or("Widget", |k| k.title)
+}
+
+pub trait Widget {
+    /// In messages, as in `tonish msg clock`.
+    fn name(&self) -> &'static str;
+
+    /// Along the bar, in logical pixels, measured as the widget is made
+    /// from the settings, so that laying out the bar needs no font.
+    fn length(&self) -> f32;
+
+    /// On the bar, its middle at `center`.
+    fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen);
+
+    /// What `tonish msg <name> show` prints: what it shows on the bar.
+    fn show(&self, now: &Zoned) -> String;
+
+    /// Its panel's width and height, in logical pixels.
+    fn panel_size(&self) -> (f32, f32);
+
+    /// What its panel holds, on the card `rect`, as it opens: `fade` runs
+    /// from 0 to 1 as the card grows to its size. `pointer` is where the
+    /// pointer is on the card, if it is.
+    fn draw_panel(
+        &self,
+        scene: &mut Scene,
+        rect: [Point; 2],
+        fade: f32,
+        pointer: Option<Point>,
+        pen: &mut Pen,
+    );
+
+    /// A left press at `at` on its panel, the card `rect`.
+    fn press_panel(&self, _at: Point, _rect: [Point; 2]) -> Pressed {
+        Pressed::Nothing
+    }
+
+    /// Whether a press at `at` on its panel does something, for the
+    /// pointer's shape.
+    fn pressable(&self, _at: Point, _rect: [Point; 2]) -> bool {
+        false
+    }
+
+    /// Whether its panel shows where the pointer is on it, which has it
+    /// drawn again as the pointer moves there.
+    fn follows_pointer(&self) -> bool {
+        false
+    }
+
+    /// Its panel closes, and what opened on it with it.
+    fn panel_closed(&self) {}
+
+    /// How long from `now` until what it shows changes by itself, so that
+    /// the shell draws it again then. `None` for never.
+    fn next_change(&self, now: &Zoned) -> Option<Duration>;
+
+    /// What a small card under it shows while the pointer rests on it, if
+    /// anything.
+    fn hover(&self, _now: &Zoned) -> Option<String> {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_widget_shrinks_to_a_thin_bar_but_never_grows_on_a_thick_one() {
+        let thin = Fit::new(Orientation::Horizontal, 14.0);
+        assert_eq!(thin.scale(20.0), 0.5);
+        assert_eq!(Fit::new(Orientation::Horizontal, 60.0).scale(20.0), 1.0);
+        assert_eq!(
+            Fit::new(Orientation::Horizontal, 2.0).scale(20.0),
+            0.2,
+            "the least"
+        );
+    }
+
+    #[test]
+    fn a_zoomed_widget_fits_its_zoomed_room_alike() {
+        let fit = Fit::new(Orientation::Horizontal, 14.0);
+        let zoomed = Fit {
+            room: 14.0 * 3.0,
+            zoom: 3.0,
+            ..fit
+        };
+        assert_eq!(zoomed.scale(20.0), 3.0 * fit.scale(20.0));
+        assert_eq!(zoomed.inner(), 3.0 * fit.inner());
+    }
+
+    #[test]
+    fn a_line_lies_along_a_bar_on_the_top_and_across_one_down_a_side() {
+        let along = Fit::new(Orientation::Horizontal, 28.0);
+        let (k, length) = along.text(40.0, 12.0, 6.0);
+        assert_eq!((k, length), (1.0, 52.0));
+        let down = Fit::new(Orientation::Vertical, 28.0);
+        let (k, length) = down.text(40.0, 12.0, 6.0);
+        assert_eq!(k, 24.0 / 40.0, "as wide as the room inside the margins");
+        assert!((length - (12.0 * 1.3 + 12.0) * k).abs() < 1e-4);
+    }
+}

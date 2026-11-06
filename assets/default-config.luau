@@ -6,22 +6,47 @@
 -- out takes its default.
 --
 -- The file is Luau. It runs once for every monitor, and returns that
--- monitor's settings. `monitor` describes it: its name, such as "DP-1", and
--- its width, height and scale, in pixels as your compositor counts them. A
--- setting can follow it, such as
+-- monitor's settings. `monitor` describes it: its name, such as "DP-1", its
+-- width and height, and its scale as your compositor has it. Its width and
+-- height are in tonish's pixels, as every size in this file, which `scale`
+-- below sets: at a scale of 2, a monitor 1920 pixels wide is 960 wide. A
+-- setting can follow them, such as
 --
 --     length = monitor.width - 600,
 --
--- for a bar 300 pixels short of either end of every monitor.
+-- for a bar 300 pixels short of either end of every monitor. Only `scale`
+-- itself reads them in pixels as your compositor counts them.
 --
 -- tonish writes tonish.d.luau beside this file: load it in luau-lsp, and
 -- your editor completes the settings and marks a misspelt one.
 
 local settings: Settings = {
+    -- How large tonish draws everything, on top of your monitor's own
+    -- scale: 1.5 makes the bar, the panels, the frame and their text half
+    -- as large again. From 0.5 to 3.
+    scale = 1,
+
     -- The width of the line around the bar and every panel, in pixels. 0
     -- draws none. One width for all of them, so that the bar's line runs on
     -- round the panels that open from it.
     border = 0,
+
+    -- The text on the bar and on every panel.
+    font = {
+        -- A family by the name fontconfig knows it by, such as "Inter", or
+        -- sans-serif, serif or monospace, which fontconfig picks a font for.
+        -- fc-list : family lists them.
+        family = "sans-serif",
+
+        -- How large the text is, such as the clock's, in pixels. The clock's
+        -- panel, its hover and the settings panel grow with it.
+        size = 13,
+
+        -- How heavy, from 100, thin, to 900, black: 400 is regular and 700
+        -- bold. What describes a setting on the settings panel is 200
+        -- lighter. A family without that weight shows the nearest it has.
+        weight = 400,
+    },
 
     -- The bar along an edge of every monitor.
     bar = {
@@ -33,7 +58,11 @@ local settings: Settings = {
         thickness = 44,
 
         -- How long the bar is along its edge, in pixels. 0 spans the whole
-        -- monitor; a shorter bar sits in the middle of the edge.
+        -- monitor, and so does a length as long as the monitor along the
+        -- bar, or longer; a shorter bar sits in the middle of the edge, and
+        -- is never shorter than a twentieth of the monitor along it. A panel
+        -- longer than the bar hangs from its middle, and the bar stretches
+        -- to it while it is open.
         length = 0,
 
         -- How far the bar keeps from its edge, in pixels.
@@ -153,6 +182,127 @@ local settings: Settings = {
         -- What shows outside the curve, as #rrggbb, or #rrggbbaa with its
         -- opacity: black, as the screen's edge is.
         color = "#000000",
+    },
+
+    -- The clock at the end of the bar. A left click on it opens its panel,
+    -- with the time, the date and the month; `tonish msg clock` prints the
+    -- time. Each of its texts puts times in braces, each as strftime writes
+    -- one: {:%H:%M} is 14:05, {:%-I:%M %p} is 2:05 PM, and
+    -- {:%H:%M %a, %d. %b} is 14:05 Wed, 04. Nov. With seconds, as
+    -- {:%H:%M:%S}, it changes every second rather than every minute. {{ and
+    -- }} stand for the braces themselves.
+    clock = {
+        -- On the bar.
+        format = "{:%H:%M}",
+
+        -- In its panel, a line after each \n: the first large, the others
+        -- under it, above the month.
+        panel = "{:%H:%M}\n{:%A, %-d %B %Y}",
+
+        -- In a small card under the clock while the pointer rests on it. ""
+        -- shows none.
+        hover = "{:%A, %-d %B %Y}",
+    },
+
+    -- A button on the bar, beside the clock, that ends tonish and starts
+    -- something in its place at a left click, such as another shell, so that
+    -- you can switch between them.
+    switch = {
+        -- What it runs, as sh runs a line, such as "noctalia". tonish ends
+        -- once it has started, and stays when it fails at once, as a
+        -- misspelt name does. "" leaves the button out.
+        command = "",
+
+        -- What the button shows, in the bar's font.
+        label = "⇄",
+    },
+
+    -- The widgets on the bar, in order, by name: "logo", "net" (network
+    -- traffic), "switch" and "clock". `left` holds those at the bar's start,
+    -- its top on a bar down a side, `center` those round its middle, and
+    -- `right` those toward its end. A widget in none of them is not on the
+    -- bar. On a bar too thin for them, they shrink to fit. The panel's Bar
+    -- page drags them between the parts.
+    widgets = {
+        left = { "logo" },
+        center = {},
+        right = { "switch", "clock" },
+
+        -- A rounded box round each widget, with a line of `border` pixels
+        -- round it, `radius` round at its corners, and `padding` pixels
+        -- between it and the widget along the bar.
+        capsule = {
+            show = false,
+            border = 1,
+            radius = 8,
+            padding = 6,
+        },
+    },
+
+    -- The traffic widget, "net" in `widgets`: how fast the network cards
+    -- send and receive, and how quickly a host answers a ping. It reads
+    -- and pings only while a bar holds it.
+    net = {
+        -- On the bar, a histogram of the last `seconds`, 4 to 30, upload
+        -- above its middle line and download below, and the two rates.
+        histogram = true,
+        seconds = 12,
+        rates = true,
+
+        -- On its panel, a graph of the last `graph` seconds, 20 to 300.
+        graph = 60,
+
+        -- Seconds between two readings of the counters, 0.25 to 2, and the
+        -- bytes a second from which a column shows.
+        sample = 0.5,
+        floor = 512,
+
+        -- The ping: whether it runs, whom it asks, by name or address, and
+        -- every how many seconds, 1 to 60. It needs the ping program.
+        ping = true,
+        ping_host = "1.1.1.1",
+        ping_every = 5,
+
+        -- How the bar shows the ping: PingStyle.Below, a thin bar under the
+        -- histogram; PingStyle.Behind, an upright bar behind the rates; or
+        -- PingStyle.Bars, a signal's bars after them.
+        ping_style = PingStyle.Below,
+
+        -- The interfaces counted, by name, such as { "enp5s0", "wlan0" },
+        -- and "bridges" and "containers" for all of those, whose names come
+        -- and go. Empty counts every one with a network card behind it,
+        -- which leaves out loopback, bridges, containers and VPN tunnels.
+        -- The widget's panel picks them at a click on their names.
+        adapters = {},
+
+        -- Upload's and download's colours, as #rrggbb or #rrggbbaa, and a
+        -- ping's from good through so-so to bad.
+        colors = {
+            up = "#c9a96e",
+            down = "#7fa7d9",
+            good = "#8fbf7f",
+            warn = "#d9b45a",
+            bad = "#d9665a",
+        },
+
+        -- The font of the rates on the bar and of the figures on the
+        -- panel, whose large ones are twice `size`.
+        font = {
+            family = "monospace",
+            size = 8.5,
+            weight = 600,
+        },
+    },
+
+    -- How the settings panel's sliders, toggles and choices look, each in
+    -- one of ten families, the same for all three giving one design:
+    -- Look.Soft, Bold, Material, Square, Line, Field, Dots, Labels, Glow or
+    -- Hardware. The Controls section of the panel's Appearance page shows
+    -- them all.
+    controls = {
+        slider = Look.Soft,
+        toggle = Look.Soft,
+        choice = Look.Soft,
     },
 
     -- Figures on how tonish runs, in the top left corner below the bar:

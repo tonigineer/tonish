@@ -1,39 +1,38 @@
+use std::time::Instant;
+
 use smithay_client_toolkit::compositor::Region;
-use smithay_client_toolkit::reexports::client::protocol::wl_shm;
-use smithay_client_toolkit::reexports::client::{Connection, Dispatch, QueueHandle};
-use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_positioner::{
-    Anchor as PopupAnchor, Gravity,
-};
-use smithay_client_toolkit::shell::WaylandSurface;
-use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
-use smithay_client_toolkit::shell::xdg::XdgPositioner;
-use smithay_client_toolkit::shell::xdg::popup::{Popup, PopupConfigure, PopupHandler};
 use smithay_client_toolkit::delegate_xdg_popup;
 use smithay_client_toolkit::globals::GlobalData;
-use smithay_client_toolkit::reexports::client::delegate_dispatch;
+use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::wp_viewport::WpViewport;
+pub(super) use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
 use smithay_client_toolkit::reexports::protocols::xdg::decoration::zv1::client::zxdg_decoration_manager_v1::{
     self, ZxdgDecorationManagerV1,
 };
-use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_wm_base::XdgWmBase;
-use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::wp_viewport::{
-    self, WpViewport,
+use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_positioner::{
+    Anchor as PopupAnchor, Gravity,
 };
-use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::wp_viewporter;
-pub(super) use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
-use smithay_client_toolkit::shell::xdg::XdgShell;
-use std::time::Instant;
-
+use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_wm_base::XdgWmBase;
+use smithay_client_toolkit::shell::WaylandSurface;
+use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
+use smithay_client_toolkit::shell::xdg::popup::{Popup, PopupConfigure, PopupHandler};
+use smithay_client_toolkit::shell::xdg::{XdgPositioner, XdgShell};
 use tracing::{debug, warn};
+use wayland_client::protocol::wl_shm;
+use wayland_client::{Connection, Dispatch, QueueHandle, delegate_dispatch, delegate_noop};
 
-use super::{Engine, Role, Surface, Target, name};
-use crate::app::PopupSpec;
+use super::surface::{Role, Surface, Target, name};
+use super::{Engine, zoom};
+use crate::app::{OutputId, PopupSpec, SurfaceId};
 
 impl Engine {
     /// Called after every batch of events, after the app has heard of them
     /// all, so that a popup opened for a button press opens in the same
     /// batch as the press.
     pub(super) fn update_popup(&mut self) {
-        let wanted = self.app.popup();
+        let wanted = self.app.popup().map(|spec| {
+            let zoom = self.out(spec.parent.0).map_or(1.0, |(_, o)| o.zoom);
+            zoom::popup(spec, zoom)
+        });
         if wanted != self.wanted {
             self.grab_failed = false;
             self.change_popup(wanted);
@@ -56,6 +55,7 @@ impl Engine {
             || self.grab_failed
             || self.popup.is_none()
             || self.popup_waits.is_some()
+            || !self.drawn(spec.parent)
         {
             return;
         }
@@ -68,21 +68,50 @@ impl Engine {
         self.popup_input(&spec);
     }
 
+    /// Whether the surface the popup hangs from has been on the screen: a
+    /// grab hangs from a mapped surface only, and one made again as the
+    /// settings change is not yet.
+    fn drawn(&self, (output, SurfaceId(si)): (OutputId, SurfaceId)) -> bool {
+        self.out(output)
+            .and_then(|(_, o)| o.surfaces.get(si))
+            .is_some_and(|s| s.drawn_at.is_some())
+    }
+
+    /// Lets go of the grab while the popup stays open, before the surface it
+    /// hangs from goes, and gives the popup back its own input meanwhile.
+    pub(super) fn drop_grab(&mut self) {
+        if self.grab.take().is_none() {
+            return;
+        }
+        self.grab_failed = false;
+        if let Some(spec) = self.wanted.clone() {
+            self.popup_input(&spec);
+        }
+    }
+
     fn change_popup(&mut self, wanted: Option<PopupSpec>) {
         let before = std::mem::replace(&mut self.wanted, wanted.clone());
         let had_grab = self.grab.is_some();
         let Some(spec) = wanted else {
             // The app asked for this, so it is not told.
-            self.grab = None;
-            if self.popup.take().is_some() {
-                debug!("popup closed");
-            }
+            self.close_popup();
             return;
         };
-        let moved = before.as_ref().is_none_or(|b| {
-            (b.parent, b.at, b.size, b.parent_at)
-                != (spec.parent, spec.at, spec.size, spec.parent_at)
-        });
+        // The popup is a surface of its own over the monitor: it opens again
+        // only for another monitor, place or size. The surface it hangs
+        // from, which moves as the settings change the bar, holds only the
+        // grab, which is taken again from there, so that the popup never
+        // blinks.
+        let moved = before
+            .as_ref()
+            .is_none_or(|b| (b.parent.0, b.at, b.size) != (spec.parent.0, spec.at, spec.size));
+        let rehung = before
+            .as_ref()
+            .is_some_and(|b| (b.parent, b.parent_at) != (spec.parent, spec.parent_at));
+        if rehung && !moved {
+            self.grab = None;
+            self.grab_failed = false;
+        }
         let opened = self.popup.is_none() || moved;
         if opened {
             self.grab = None;
@@ -124,11 +153,7 @@ impl Engine {
     }
 
     fn open_popup(&mut self, spec: &PopupSpec) -> Result<(), String> {
-        let out = self
-            .outs
-            .iter()
-            .find(|o| o.info.id == spec.parent.0)
-            .ok_or("its monitor is gone")?;
+        let (_, out) = self.out(spec.parent.0).ok_or("its monitor is gone")?;
         let surface = self.compositor.create_surface(&self.qh);
         let layer = self.layer_shell.create_layer_surface(
             &self.qh,
@@ -143,26 +168,22 @@ impl Engine {
         layer.set_margin(spec.at.1, 0, 0, spec.at.0);
         layer.set_size(spec.size.0, spec.size.1);
         layer.set_keyboard_interactivity(keyboard(spec));
+        let fractional = self.fractional(layer.wl_surface(), &out.wl);
         layer.commit();
-        self.popup_waits = Some(Instant::now());
         debug!(
             monitor = %name(&out.info),
             at = ?spec.at,
             size = ?spec.size,
             "popup opened"
         );
-        self.popup = Some(Surface {
-            window: None,
-            role: Role::Popup {
+        self.popup_waits = Some(Instant::now());
+        self.popup = Some(Surface::new(
+            Role::Popup {
                 layer,
                 spec: spec.clone(),
             },
-            size: (0, 0),
-            configured: false,
-            frame_pending: false,
-            drawn_at: None,
-            timer: None,
-        });
+            fractional,
+        ));
         Ok(())
     }
 
@@ -186,11 +207,7 @@ impl Engine {
             .as_ref()
             .ok_or("the compositor has no xdg-shell")?;
         let (output, si) = (spec.parent.0, spec.parent.1.0);
-        let out = self
-            .outs
-            .iter()
-            .find(|o| o.info.id == output)
-            .ok_or("its monitor is gone")?;
+        let (_, out) = self.out(output).ok_or("its monitor is gone")?;
         let Some(Role::Layer { layer, .. }) = out.surfaces.get(si).map(|s| &s.role) else {
             return Err("the surface it hangs from is gone".into());
         };
@@ -254,14 +271,36 @@ impl Engine {
         };
         let ws = surf.role.wl_surface();
         ws.set_input_region(Some(region.wl_region()));
-        match &surf.window {
-            Some(window) => window.commit(ws.clone()),
-            None => ws.commit(),
-        }
+        surf.commit();
     }
 
     fn is_grab(&self, popup: &Popup) -> bool {
         self.grab.as_ref().is_some_and(|g| &g.popup == popup)
+    }
+
+    /// Whether there was a popup to close.
+    fn close_popup(&mut self) -> bool {
+        self.grab = None;
+        let closed = self.popup.take().is_some();
+        if closed {
+            debug!("popup closed");
+        }
+        closed
+    }
+
+    /// Closes the popup without the app asking, as when its parent goes
+    /// away, and tells the app.
+    pub(super) fn lose_popup(&mut self) {
+        if self.close_popup() {
+            self.app.popup_closed();
+        }
+    }
+
+    /// Whether the popup hangs from a surface on this output.
+    pub(super) fn popup_on(&self, output: OutputId) -> bool {
+        self.popup
+            .as_ref()
+            .is_some_and(|p| matches!(&p.role, Role::Popup { spec, .. } if spec.parent.0 == output))
     }
 }
 
@@ -352,51 +391,13 @@ impl PopupHandler for Engine {
     }
 }
 
-impl Engine {
-    /// The popup's own surface is a layer surface, configured like the
-    /// others; it is drawn once the compositor gives it a size.
-    pub(super) fn configure_popup(&mut self, size: (u32, u32)) {
-        let Some(surf) = self.popup.as_mut() else {
-            return;
-        };
-        if surf.configured && surf.size == size {
-            return;
-        }
-        surf.size = size;
-        surf.configured = true;
-        self.draw(Target::Popup);
-    }
-}
-
 // By hand rather than with sctk's delegate_xdg_shell, whose dispatch for
 // the decoration manager asks for a window handler, though tonish makes no
 // windows.
 delegate_dispatch!(Engine: [XdgWmBase: GlobalData] => XdgShell);
 delegate_xdg_popup!(Engine);
-
-impl Dispatch<WpViewporter, ()> for Engine {
-    fn event(
-        _: &mut Self,
-        _: &WpViewporter,
-        _: wp_viewporter::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
-}
-
-impl Dispatch<WpViewport, ()> for Engine {
-    fn event(
-        _: &mut Self,
-        _: &WpViewport,
-        _: wp_viewport::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
-}
+delegate_noop!(Engine: ignore WpViewporter);
+delegate_noop!(Engine: ignore WpViewport);
 
 /// `XdgShell::bind` binds the decoration manager too, which has no events.
 impl Dispatch<ZxdgDecorationManagerV1, GlobalData> for Engine {

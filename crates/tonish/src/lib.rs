@@ -4,14 +4,22 @@
 //! only reads the command line and hands over.
 
 pub mod args;
+pub mod changes;
 pub mod config;
+pub mod fonts;
 pub mod frame;
 pub mod hang;
 pub mod hud;
 pub mod ipc;
 pub mod liquid;
 pub mod logging;
+pub mod looks;
 pub mod motion;
+pub mod panel;
+pub mod restart;
 pub mod settings;
 pub mod shell;
+#[cfg(test)]
+pub(crate) mod testing;
 pub mod theme;
+pub mod widgets;

@@ -1,0 +1,318 @@
+use std::fmt;
+use std::time::Instant;
+
+use calloop::RegistrationToken;
+use smithay_client_toolkit::shell::WaylandSurface;
+use smithay_client_toolkit::shell::wlr_layer::LayerSurface;
+use wayland_client::protocol::{wl_output, wl_surface};
+
+use super::Engine;
+use super::scale::{Fractional, Scale};
+use crate::app::{On, Output, OutputId, PopupSpec, Redraw, SurfaceId, SurfaceSpec};
+use crate::gles;
+
+pub(super) struct Surface {
+    /// Before `role`, so that it is dropped first: EGL draws into the
+    /// wl_surface until its window is gone.
+    pub(super) window: Option<gles::Window>,
+    /// After `window`, so that it is dropped after it: until the window is
+    /// gone, the GPU's thread sets the viewport for each frame it shows.
+    pub(super) fractional: Option<Fractional>,
+    pub(super) role: Role,
+    /// Logical pixels: the buffer is this times [`Surface::scale`].
+    pub(super) size: (u32, u32),
+    pub(super) configured: bool,
+    /// A frame callback is on its way, so that an animation asks for one
+    /// per frame rather than one per draw.
+    pub(super) frame_pending: bool,
+    /// When its last frame was drawn, which
+    /// [`App::max_fps`](crate::App::max_fps) counts from.
+    pub(super) drawn_at: Option<Instant>,
+    /// The timer that draws its next frame once
+    /// [`App::max_fps`](crate::App::max_fps) allows it. Any draw cancels it,
+    /// so that a surface drawn for another reason, such as the GPU taking
+    /// over, goes on with one chain of frames and not two.
+    pub(super) timer: Option<RegistrationToken>,
+}
+
+pub(super) enum Role {
+    Layer {
+        layer: LayerSurface,
+        spec: SurfaceSpec,
+    },
+    Popup {
+        layer: LayerSurface,
+        spec: PopupSpec,
+    },
+}
+
+impl Surface {
+    pub(super) fn new(role: Role, fractional: Option<Fractional>) -> Self {
+        Self {
+            window: None,
+            fractional,
+            role,
+            size: (0, 0),
+            configured: false,
+            frame_pending: false,
+            drawn_at: None,
+            timer: None,
+        }
+    }
+
+    /// Whether the surface can take `spec` in place: a layer surface's
+    /// namespace is fixed, and so is its layer at the protocol version the
+    /// engine uses.
+    pub(super) fn keeps(&self, spec: &SurfaceSpec) -> bool {
+        match &self.role {
+            // One that went to the GPU can't come back to the CPU, and one
+            // kept off it would need a window: either is a new surface.
+            Role::Layer { spec: old, .. } => {
+                old.name == spec.name && old.layer == spec.layer && old.gpu == spec.gpu
+            }
+            Role::Popup { .. } => false,
+        }
+    }
+
+    /// `whole` is the output's scale, which a surface without fractional
+    /// scaling keeps.
+    pub(super) fn scale(&self, whole: i32) -> Scale {
+        match &self.fractional {
+            Some(f) => f.scale(whole),
+            None => Scale::Whole(whole),
+        }
+    }
+
+    /// Through the window once there is one, so that the commit falls
+    /// between the GPU's frames, as [`gles::Window::commit`] needs.
+    pub(super) fn commit(&self) {
+        let ws = self.role.wl_surface();
+        match &self.window {
+            Some(window) => window.commit(ws.clone()),
+            None => ws.commit(),
+        }
+    }
+}
+
+impl Role {
+    pub(super) fn wl_surface(&self) -> &wl_surface::WlSurface {
+        match self {
+            Role::Layer { layer, .. } => layer.wl_surface(),
+            Role::Popup { layer, .. } => layer.wl_surface(),
+        }
+    }
+
+    pub(super) fn wants_gpu(&self) -> bool {
+        match self {
+            Role::Layer { spec, .. } => spec.gpu,
+            Role::Popup { .. } => true,
+        }
+    }
+}
+
+/// A surface by its indices into the outputs and their surfaces, or the
+/// popup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Target {
+    Layer(usize, usize),
+    Popup,
+}
+
+/// For the log, where the output is a field of its own.
+impl fmt::Display for Target {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Target::Layer(_, si) => write!(f, "{si}"),
+            Target::Popup => f.write_str("popup"),
+        }
+    }
+}
+
+/// A free function rather than a method, so that it borrows only these two
+/// fields and leaves the rest of the engine free.
+pub(super) fn surface<'a>(
+    outs: &'a mut [Out],
+    popup: &'a mut Option<Surface>,
+    t: Target,
+) -> Option<&'a mut Surface> {
+    match t {
+        Target::Layer(oi, si) => outs.get_mut(oi)?.surfaces.get_mut(si),
+        Target::Popup => popup.as_mut(),
+    }
+}
+
+pub(super) struct Out {
+    pub(super) info: Output,
+    pub(super) wl: wl_output::WlOutput,
+    pub(super) surfaces: Vec<Surface>,
+    /// The scale the compositor last preferred for a surface on it, in
+    /// 120ths, which a new surface starts at. sway tells a surface its scale
+    /// before its first configure, but the protocol does not promise that,
+    /// and a surface on the GPU that changes scale has its buffers allocated
+    /// again.
+    pub(super) preferred: Option<u32>,
+    /// [`App::zoom`](crate::App::zoom)'s answer when the surfaces were last
+    /// asked for, which they were placed at and are drawn at.
+    pub(super) zoom: f32,
+}
+
+impl Engine {
+    pub(super) fn find(&self, t: Target) -> Option<&Surface> {
+        match t {
+            Target::Layer(oi, si) => self.outs.get(oi)?.surfaces.get(si),
+            Target::Popup => self.popup.as_ref(),
+        }
+    }
+
+    pub(super) fn out(&self, id: OutputId) -> Option<(usize, &Out)> {
+        self.outs.iter().enumerate().find(|(_, o)| o.info.id == id)
+    }
+
+    pub(super) fn target_of(&self, ws: &wl_surface::WlSurface) -> Option<Target> {
+        if self
+            .popup
+            .as_ref()
+            .is_some_and(|p| p.role.wl_surface() == ws)
+        {
+            return Some(Target::Popup);
+        }
+        self.outs.iter().enumerate().find_map(|(oi, o)| {
+            let si = o.surfaces.iter().position(|s| s.role.wl_surface() == ws)?;
+            Some(Target::Layer(oi, si))
+        })
+    }
+
+    pub(super) fn on_of(&self, t: Target) -> On {
+        match t {
+            Target::Layer(oi, si) => On::Surface(self.outs[oi].info.id, SurfaceId(si)),
+            Target::Popup => On::Popup,
+        }
+    }
+
+    /// The output the surface is on, its size in logical pixels and its
+    /// scale, if it can be drawn.
+    pub(super) fn drawable(&self, t: Target) -> Option<(usize, (u32, u32), Scale)> {
+        let surf = self.find(t)?;
+        let oi = self.output_of(t)?;
+        let size = surf.size;
+        (surf.configured && size.0 > 0 && size.1 > 0)
+            .then(|| (oi, size, surf.scale(self.outs[oi].info.scale)))
+    }
+
+    /// The popup's is the output of the surface it opened from.
+    pub(super) fn output_of(&self, t: Target) -> Option<usize> {
+        match (t, &self.find(t)?.role) {
+            (Target::Layer(oi, _), _) => Some(oi),
+            (Target::Popup, Role::Popup { spec, .. }) => Some(self.out(spec.parent.0)?.0),
+            (Target::Popup, Role::Layer { .. }) => None,
+        }
+    }
+
+    /// What the app's pixels are on the surface `on`, for where the pointer
+    /// is on it.
+    pub(super) fn zoom(&self, on: On) -> f32 {
+        let output = match on {
+            On::Surface(output, _) => Some(output),
+            On::Popup => self.wanted.as_ref().map(|p| p.parent.0),
+        };
+        output
+            .and_then(|o| self.out(o))
+            .map_or(1.0, |(_, o)| o.zoom)
+    }
+
+    /// A zoom of 0, below it or not a number would leave every surface
+    /// empty, which is a protocol error.
+    pub(super) fn app_zoom(&self, output: OutputId) -> f32 {
+        let zoom = self.app.zoom(output);
+        if zoom.is_finite() && zoom > 0.0 {
+            zoom
+        } else {
+            1.0
+        }
+    }
+
+    pub(super) fn targets(&self, redraw: Redraw) -> Vec<Target> {
+        let outs: Vec<_> = self
+            .outs
+            .iter()
+            .map(|o| (o.info.id, o.surfaces.len()))
+            .collect();
+        targets(&outs, redraw)
+    }
+}
+
+/// Indices into the outputs and their surfaces, each once, so that a surface
+/// asked for twice in one batch is drawn once. Outputs and surfaces that are
+/// gone are left out, because the event that removed them may have come in
+/// the same batch, after the app asked.
+fn targets(outs: &[(OutputId, usize)], redraw: Redraw) -> Vec<Target> {
+    let mut targets: Vec<_> = match redraw {
+        Redraw::Nothing => Vec::new(),
+        Redraw::Everything => outs
+            .iter()
+            .enumerate()
+            .flat_map(|(oi, &(_, n))| (0..n).map(move |si| Target::Layer(oi, si)))
+            .chain([Target::Popup])
+            .collect(),
+        Redraw::Surfaces(surfaces) => surfaces
+            .into_iter()
+            .filter_map(|on| match on {
+                On::Surface(id, SurfaceId(si)) => {
+                    let oi = outs.iter().position(|&(o, _)| o == id)?;
+                    (si < outs[oi].1).then_some(Target::Layer(oi, si))
+                }
+                On::Popup => Some(Target::Popup),
+            })
+            .collect(),
+    };
+    targets.sort_unstable();
+    targets.dedup();
+    targets
+}
+
+pub(super) fn name(out: &Output) -> &str {
+    out.name.as_deref().unwrap_or("unnamed")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn everything_is_every_surface_of_every_output() {
+        let outs = [(OutputId(7), 2), (OutputId(9), 1)];
+        let everything = [
+            Target::Layer(0, 0),
+            Target::Layer(0, 1),
+            Target::Layer(1, 0),
+            Target::Popup,
+        ];
+        assert_eq!(targets(&outs, Redraw::Everything), everything);
+        assert_eq!(targets(&outs, Redraw::Nothing), []);
+    }
+
+    #[test]
+    fn a_surface_asked_for_twice_is_drawn_once() {
+        let outs = [(OutputId(7), 2), (OutputId(9), 1)];
+        let twice = Redraw::Surfaces(vec![
+            On::Surface(OutputId(9), SurfaceId(0)),
+            On::Popup,
+            On::Surface(OutputId(7), SurfaceId(1)),
+            On::Surface(OutputId(9), SurfaceId(0)),
+            On::Popup,
+        ]);
+        let once = [Target::Layer(0, 1), Target::Layer(1, 0), Target::Popup];
+        assert_eq!(targets(&outs, twice), once);
+    }
+
+    #[test]
+    fn surfaces_that_are_gone_are_left_out() {
+        let outs = [(OutputId(7), 1)];
+        let gone = Redraw::Surfaces(vec![
+            On::Surface(OutputId(8), SurfaceId(0)),
+            On::Surface(OutputId(7), SurfaceId(1)),
+            On::Surface(OutputId(7), SurfaceId(0)),
+        ]);
+        assert_eq!(targets(&outs, gone), [Target::Layer(0, 0)]);
+    }
+}

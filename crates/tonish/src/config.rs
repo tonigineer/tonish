@@ -19,7 +19,9 @@ use renderer::Rgba;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer};
 
-use crate::shell::Orientation;
+use crate::looks::Look;
+use crate::panel::Orientation;
+use crate::widgets::clock;
 
 pub const DEFAULT: &str = include_str!("../../../assets/default-config.luau");
 /// The settings' types for luau-lsp. They change with the settings, and
@@ -31,6 +33,25 @@ pub const TYPES: &str = include_str!("../../../assets/tonish.d.luau");
 /// Constants rather than strings, so that luau-lsp completes them.
 const ORIENTATION: [(&str, &str); 2] = [("Horizontal", "horizontal"), ("Vertical", "vertical")];
 
+/// The global `PingStyle`, as [`ORIENTATION`] is `Orientation`, for
+/// [`PingStyle`].
+const PING_STYLE: [(&str, &str); 3] = [("Below", "below"), ("Behind", "behind"), ("Bars", "bars")];
+
+/// The global `Look`, as [`ORIENTATION`] is `Orientation`, for [`Look`]: its
+/// constants are the looks' names.
+const LOOK: [(&str, &str); 10] = [
+    ("Soft", "soft"),
+    ("Bold", "bold"),
+    ("Material", "material"),
+    ("Square", "square"),
+    ("Line", "line"),
+    ("Field", "field"),
+    ("Dots", "dots"),
+    ("Labels", "labels"),
+    ("Glow", "glow"),
+    ("Hardware", "hardware"),
+];
+
 /// Settings take a few lines of arithmetic at most, so a script that runs
 /// this long is stuck, and would freeze the shell.
 const TIME: Duration = Duration::from_millis(500);
@@ -41,19 +62,239 @@ const MEMORY: usize = 64 << 20;
 /// script's before this is read, so a setting the script leaves out has its
 /// default here. deny_unknown_fields, here and in the sections, so that a
 /// misspelt setting is an error instead of being ignored without a word.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    /// How many logical pixels each of tonish's own takes, on top of the
+    /// monitor's scale: every size in the settings is in tonish's pixels,
+    /// so that one number grows all of them, as the engine's zoom does.
+    #[serde(deserialize_with = "scale")]
+    pub scale: f32,
     /// One width for the bar and every panel, so that the bar's line always
     /// runs on round the panels that hang from it.
     #[serde(deserialize_with = "border")]
     pub border: f32,
+    pub font: Font,
     pub bar: Bar,
     pub panel: Panels,
     pub animation: Animation,
     pub hud: Hud,
     pub frame: Frame,
     pub corners: Corners,
+    pub clock: Clock,
+    pub switch: Switch,
+    pub widgets: Widgets,
+    pub net: Net,
+    pub controls: Controls,
+}
+
+/// The traffic widget: what it shows on the bar, how often it reads the
+/// counters, its panel's graph, its ping, and its colours and font.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Net {
+    pub histogram: bool,
+    /// The seconds the histogram on the bar shows.
+    #[serde(deserialize_with = "net_seconds")]
+    pub seconds: f32,
+    pub rates: bool,
+    /// The seconds the panel's graph shows.
+    #[serde(deserialize_with = "net_graph")]
+    pub graph: f32,
+    /// Seconds between two readings of the counters.
+    #[serde(deserialize_with = "net_sample")]
+    pub sample: f32,
+    /// Bytes a second from which a column shows.
+    #[serde(deserialize_with = "net_floor")]
+    pub floor: f32,
+    pub ping: bool,
+    #[serde(deserialize_with = "ping_host")]
+    pub ping_host: String,
+    #[serde(deserialize_with = "ping_every")]
+    pub ping_every: f32,
+    pub ping_style: PingStyle,
+    /// The interfaces counted, by name; none for every one with a card
+    /// behind it.
+    pub adapters: Vec<String>,
+    pub colors: NetColors,
+    /// The values': the rates on the bar and the figures on the panel.
+    pub font: Font,
+}
+
+/// How the bar shows the ping: as a thin bar under the histogram, as an
+/// upright bar behind the rates, after them along the bar, or as a signal's
+/// bars after the rates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PingStyle {
+    #[default]
+    Below,
+    Behind,
+    Bars,
+}
+
+/// Upload's and download's colours, and a ping's from good to bad.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NetColors {
+    #[serde(deserialize_with = "color")]
+    pub up: Rgba,
+    #[serde(deserialize_with = "color")]
+    pub down: Rgba,
+    #[serde(deserialize_with = "color")]
+    pub good: Rgba,
+    #[serde(deserialize_with = "color")]
+    pub warn: Rgba,
+    #[serde(deserialize_with = "color")]
+    pub bad: Rgba,
+}
+
+fn net_seconds<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("seconds", 4.0, 30.0, f32::deserialize(d)?).map(f32::round)
+}
+
+fn net_graph<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("graph", 20.0, 300.0, f32::deserialize(d)?).map(f32::round)
+}
+
+fn net_sample<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("sample", 0.25, 2.0, f32::deserialize(d)?)
+}
+
+fn net_floor<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("floor", 0.0, 1_048_576.0, f32::deserialize(d)?)
+}
+
+fn ping_host<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let host = String::deserialize(d)?;
+    if host.trim().is_empty() {
+        Err(D::Error::custom("ping_host is blank"))
+    } else {
+        Ok(host.trim().to_owned())
+    }
+}
+
+fn ping_every<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("ping_every", 1.0, 60.0, f32::deserialize(d)?)
+}
+
+/// A rounded box round each widget on the bar, with a line round it.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Capsule {
+    pub show: bool,
+    #[serde(deserialize_with = "capsule_border")]
+    pub border: f32,
+    #[serde(deserialize_with = "capsule_radius")]
+    pub radius: f32,
+    #[serde(deserialize_with = "capsule_padding")]
+    pub padding: f32,
+}
+
+fn capsule_border<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("border", 0.0, 8.0, f32::deserialize(d)?)
+}
+
+fn capsule_radius<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("radius", 0.0, 40.0, f32::deserialize(d)?)
+}
+
+fn capsule_padding<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("padding", 0.0, 24.0, f32::deserialize(d)?)
+}
+
+/// The widgets on the bar, by their names, in its three parts: from its
+/// start, round its middle, and toward its end, each in the order given.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Widgets {
+    #[serde(deserialize_with = "widget_names")]
+    pub left: Vec<String>,
+    #[serde(deserialize_with = "widget_names")]
+    pub center: Vec<String>,
+    #[serde(deserialize_with = "widget_names")]
+    pub right: Vec<String>,
+    pub capsule: Capsule,
+}
+
+impl Widgets {
+    /// The three parts, left, center and right.
+    pub fn parts(&self) -> [&Vec<String>; 3] {
+        [&self.left, &self.center, &self.right]
+    }
+}
+
+fn widget_names<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let names = Vec::<String>::deserialize(d)?;
+    for (i, name) in names.iter().enumerate() {
+        if !crate::widgets::known(name) {
+            let names: Vec<_> = (crate::widgets::KINDS.iter())
+                .map(|k| format!("{:?}", k.name))
+                .collect();
+            return Err(D::Error::custom(format!(
+                "there is no widget {name:?}, only {}",
+                names.join(", ")
+            )));
+        }
+        if names[..i].contains(name) {
+            return Err(D::Error::custom(format!("{name:?} is there twice")));
+        }
+    }
+    Ok(names)
+}
+
+/// How the settings panel's controls look, each in one of the families.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Controls {
+    pub slider: Look,
+    pub toggle: Look,
+    pub choice: Look,
+}
+
+/// The text on the bar and on every panel, in a family and a weight as
+/// fontconfig picks a file for them.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Font {
+    #[serde(deserialize_with = "family")]
+    pub family: String,
+    /// The bar's text, in logical pixels to the em, which the clock's panel
+    /// and its hover grow with.
+    #[serde(deserialize_with = "font_size")]
+    pub size: f32,
+    /// As CSS numbers weights, 400 regular and 700 bold.
+    #[serde(deserialize_with = "weight")]
+    pub weight: u16,
+}
+
+/// The clock on the bar.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Clock {
+    /// On the bar. Text with times in braces, `{:%H:%M}`, as
+    /// [`clock::render`] reads it, with
+    /// strftime's formats as jiff reads them.
+    #[serde(deserialize_with = "time_format")]
+    pub format: String,
+    /// The panel's lines, the first large, as `format`.
+    #[serde(deserialize_with = "time_format")]
+    pub panel: String,
+    /// In a small card under the clock while the pointer rests on it, as
+    /// `format`; blank for none.
+    #[serde(deserialize_with = "hover_format")]
+    pub hover: String,
+}
+
+/// The button that ends tonish for another program, such as another shell.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Switch {
+    /// For `sh -c`, so that it can be anything a terminal would run. Blank
+    /// leaves the button out.
+    pub command: String,
+    #[serde(deserialize_with = "label")]
+    pub label: String,
 }
 
 /// The monitor's own corners, rounded over everything on it, as on a
@@ -179,32 +420,20 @@ pub struct Ripples {
     pub damping: f32,
 }
 
-impl Attaching {
-    pub fn motion(&self) -> Motion {
-        Motion {
-            stiffness: self.stiffness,
-            damping: self.damping,
+macro_rules! motion {
+    ($($section:ty),*) => {$(
+        impl $section {
+            pub fn motion(&self) -> Motion {
+                Motion {
+                    stiffness: self.stiffness,
+                    damping: self.damping,
+                }
+            }
         }
-    }
+    )*};
 }
 
-impl Wobble {
-    pub fn motion(&self) -> Motion {
-        Motion {
-            stiffness: self.stiffness,
-            damping: self.damping,
-        }
-    }
-}
-
-impl Ripples {
-    pub fn motion(&self) -> Motion {
-        Motion {
-            stiffness: self.stiffness,
-            damping: self.damping,
-        }
-    }
-}
+motion!(Attaching, Wobble, Ripples);
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -213,7 +442,9 @@ pub struct Bar {
     pub orientation: Orientation,
     #[serde(deserialize_with = "thickness")]
     pub thickness: f32,
-    /// 0 spans the monitor.
+    /// 0 spans the monitor. Shorter than [`SHORTEST`](crate::panel::SHORTEST)
+    /// of the monitor's length along the bar, the bar is that long, which
+    /// depends on the monitor, so the layout sees to it.
     #[serde(deserialize_with = "length")]
     pub length: f32,
     #[serde(deserialize_with = "gap")]
@@ -254,18 +485,60 @@ pub fn stand_in() -> Output {
 /// The shipped file's settings, for the stand-in monitor.
 impl Default for Config {
     fn default() -> Self {
-        evaluate(DEFAULT, "=default-config.luau", &stand_in())
+        evaluate(DEFAULT, "=default-config.luau", &stand_in(), None)
             .expect("the shipped default-config.luau runs")
     }
 }
 
 /// Runs the script for `monitor`. `name` is the chunk name its errors
 /// start with, `@` and a path for a file.
-pub fn evaluate(text: &str, name: &str, monitor: &Output) -> Result<Config, String> {
+///
+/// At a scale other than 1 it runs twice, the second time with the monitor
+/// in tonish's pixels, as every other size in the script is: a bar of
+/// `monitor.width * 0.8` is then four fifths of the monitor at any scale.
+/// The scale itself is the first run's, so that a scale that follows the
+/// monitor's size reads it as the compositor has it, and the two runs
+/// can't disagree on it.
+pub fn evaluate(
+    text: &str,
+    name: &str,
+    monitor: &Output,
+    changes: Option<&str>,
+) -> Result<Config, String> {
+    let config = evaluate_once(text, name, monitor, changes)?;
+    if config.scale == 1.0 {
+        return Ok(config);
+    }
+    let monitor = Output {
+        size: scaled(monitor.size, config.scale),
+        ..monitor.clone()
+    };
+    Ok(Config {
+        scale: config.scale,
+        ..evaluate_once(text, name, &monitor, changes)?
+    })
+}
+
+/// A monitor `size` large in logical pixels, in tonish's at `scale`.
+pub fn scaled((w, h): (f32, f32), scale: f32) -> (f32, f32) {
+    (w / scale, h / scale)
+}
+
+fn evaluate_once(
+    text: &str,
+    name: &str,
+    monitor: &Output,
+    changes: Option<&str>,
+) -> Result<Config, String> {
     let lua = state(monitor).map_err(|e| format!("cannot run the settings: {e}"))?;
     let shipped = run(&lua, DEFAULT, "=default-config.luau")?;
     let mine = run(&lua, text, name)?;
     merge(&shipped, &mine).map_err(message)?;
+    // The settings panel's, over the user's.
+    if let Some(changes) = changes {
+        let theirs = run(&lua, changes, "=changes.luau")?;
+        merge(&shipped, &theirs).map_err(message)?;
+    }
     // With the path to the setting, such as bar.thickness, because the table
     // no longer knows the lines its values came from.
     let settings = mlua::serde::Deserializer::new(Value::Table(shipped));
@@ -296,6 +569,8 @@ fn state(monitor: &Output) -> mlua::Result<Lua> {
     // Before the sandbox, which makes the globals read-only.
     lua.globals().set("monitor", m)?;
     constants(&lua, "Orientation", &ORIENTATION)?;
+    constants(&lua, "Look", &LOOK)?;
+    constants(&lua, "PingStyle", &PING_STYLE)?;
     lua.sandbox(true)?;
     lua.set_memory_limit(MEMORY)?;
     let started = Instant::now();
@@ -374,7 +649,11 @@ fn merge(shipped: &Table, mine: &Table) -> mlua::Result<()> {
             .as_string()
             .is_some_and(|k| k.to_string_lossy() == "radius");
         match (shipped.get::<Value>(key.clone())?, &value) {
-            (Value::Table(section), Value::Table(settings)) if !radius => {
+            // A list is one value too, as the widgets of a part of the bar,
+            // or a shorter one would keep the shipped one's last items.
+            (Value::Table(section), Value::Table(settings))
+                if !radius && section.raw_len() == 0 && settings.raw_len() == 0 =>
+            {
                 merge(&section, settings)?;
             }
             _ => shipped.set(key, value)?,
@@ -399,7 +678,7 @@ fn message(e: mlua::Error) -> String {
 /// Also checks that it runs, for the stand-in monitor.
 pub fn read(path: &Path) -> Result<String, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    evaluate(&text, &chunk(path), &stand_in())?;
+    evaluate(&text, &chunk(path), &stand_in(), None)?;
     Ok(text)
 }
 
@@ -511,77 +790,110 @@ fn orientation<'de, D: Deserializer<'de>>(d: D) -> Result<Orientation, D::Error>
     })
 }
 
-fn max_fps<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    not_negative("max_fps", f32::deserialize(d)?)
+/// The settings that are one number, each with the check that its error
+/// names it by, as the script spells it, which is not always the field's
+/// name.
+macro_rules! numbers {
+    ($($(#[$doc:meta])* fn $name:ident = $check:ident($($arg:expr),+);)*) => {$(
+        $(#[$doc])*
+        fn $name<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+            $check($($arg,)+ f32::deserialize(d)?)
+        }
+    )*};
 }
 
-/// 0 would never move, and leave a panel that never opens or closes.
-fn stiffness<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    at_least("stiffness", 1.0, f32::deserialize(d)?)
-}
-
-/// 0 would never come to rest, and draw for good.
-fn damping<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    at_least("damping", 0.05, f32::deserialize(d)?)
-}
-
-/// The neck starts 14 pixels out, where the card leaves the bar.
-fn distance<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    at_least("distance", 20.0, f32::deserialize(d)?)
+numbers! {
+    fn border = not_negative("border");
+    fn gap = not_negative("gap");
+    fn inverse_radius = not_negative("inverse_radius");
+    fn corner_radius = not_negative("radius");
+    fn frame_width = not_negative("width");
+    fn font_size = at_least("size", 1.0);
+    fn max_fps = not_negative("max_fps");
+    /// 0 would never move, and leave a panel that never opens or closes.
+    fn stiffness = at_least("stiffness", 1.0);
+    /// 0 would never come to rest, and draw for good.
+    fn damping = at_least("damping", 0.05);
+    /// The neck starts 14 pixels out, where the card leaves the bar.
+    fn distance = at_least("distance", 20.0);
+    fn thickness_share = not_negative("thickness");
+    fn kick = not_negative("kick");
+    fn amount = not_negative("amount");
+    fn height = not_negative("height");
+    fn duration = not_negative("duration");
 }
 
 /// At 1 the bar would hold the card where it hangs, and it could never be
 /// pulled off.
 fn pull<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    let p = f32::deserialize(d)?;
-    if (0.0..=0.9).contains(&p) {
-        Ok(p)
+    within("pull", 0.0, 0.9, f32::deserialize(d)?)
+}
+
+/// Below a half, the settings panel's text gets too small to read, and at 3
+/// its card is already 1680 by 1200 pixels, more than a 1920 by 1080
+/// monitor holds.
+fn scale<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("scale", 0.5, 3.0, f32::deserialize(d)?)
+}
+
+/// A blank one would leave a button that shows nothing, which no one finds.
+fn label<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let label = String::deserialize(d)?;
+    if label.trim().is_empty() {
+        Err(D::Error::custom("label is blank, which shows nothing"))
     } else {
-        Err(D::Error::custom(format!("pull {p} is outside 0 to 0.9")))
+        Ok(label)
     }
 }
 
-fn thickness_share<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    not_negative("thickness", f32::deserialize(d)?)
+/// One that shows the time now, which a format jiff cannot read doesn't.
+fn time_format<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    format_checked(d, clock::check)
 }
 
-fn kick<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    not_negative("kick", f32::deserialize(d)?)
+fn hover_format<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    format_checked(d, clock::check_hover)
 }
 
-fn amount<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    not_negative("amount", f32::deserialize(d)?)
-}
-
-fn height<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    not_negative("height", f32::deserialize(d)?)
-}
-
-fn duration<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    not_negative("duration", f32::deserialize(d)?)
-}
-
-fn frame_width<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    not_negative("width", f32::deserialize(d)?)
-}
-
-fn corner_radius<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    not_negative("radius", f32::deserialize(d)?)
+fn format_checked<'de, D: Deserializer<'de>>(
+    d: D,
+    check: fn(&str) -> Result<(), String>,
+) -> Result<String, D::Error> {
+    let format = String::deserialize(d)?;
+    match check(&format) {
+        Ok(()) => Ok(format),
+        Err(e) => Err(D::Error::custom(format!("format {format:?} {e}"))),
+    }
 }
 
 /// `#rrggbb`, or `#rrggbbaa` with its opacity, as CSS writes them.
 fn color<'de, D: Deserializer<'de>>(d: D) -> Result<Rgba, D::Error> {
     let text = String::deserialize(d)?;
-    let wrong = || D::Error::custom(format!("color {text:?} is neither #rrggbb nor #rrggbbaa"));
-    let hex = text.strip_prefix('#').ok_or_else(wrong)?;
+    parse_color(&text)
+        .ok_or_else(|| D::Error::custom(format!("color {text:?} is neither #rrggbb nor #rrggbbaa")))
+}
+
+/// As the settings read a colour, for the settings panel, which sets one.
+pub fn parse_color(text: &str) -> Option<Rgba> {
+    let hex = text.strip_prefix('#')?;
     if !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
-        return Err(wrong());
+        return None;
     }
-    let value = u32::from_str_radix(hex, 16).map_err(|_| wrong())?;
+    let value = u32::from_str_radix(hex, 16).ok()?;
     match hex.len() {
-        6 => Ok(Rgba::from_hex(value, 1.0)),
-        8 => Ok(Rgba::from_hex(value >> 8, (value & 0xff) as f32 / 255.0)),
-        _ => Err(wrong()),
+        6 => Some(Rgba::from_hex(value, 1.0)),
+        8 => Some(Rgba::from_hex(value >> 8, (value & 0xff) as f32 / 255.0)),
+        _ => None,
+    }
+}
+
+/// `c` as the settings write it, the opacity only where it is not whole.
+pub fn color_text(c: Rgba) -> String {
+    let rgb = format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b);
+    if c.a == 255 {
+        rgb
+    } else {
+        format!("{rgb}{:02x}", c.a)
     }
 }
 
@@ -593,16 +905,35 @@ fn at_least<E: Error>(name: &str, least: f32, value: f32) -> Result<f32, E> {
     }
 }
 
-fn gap<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    not_negative("gap", f32::deserialize(d)?)
+/// fontconfig would take an empty name for its default font, which hides a
+/// family that was meant but left out.
+fn family<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let family = String::deserialize(d)?;
+    if family.trim().is_empty() {
+        Err(D::Error::custom("family is empty"))
+    } else {
+        Ok(family)
+    }
 }
 
-fn inverse_radius<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    not_negative("inverse_radius", f32::deserialize(d)?)
+/// CSS's range, which fontconfig maps onto its own scale.
+fn weight<'de, D: Deserializer<'de>>(d: D) -> Result<u16, D::Error> {
+    let w = f32::deserialize(d)?;
+    if (1.0..=1000.0).contains(&w) {
+        Ok(w.round() as u16)
+    } else {
+        Err(D::Error::custom(format!("weight {w} is outside 1 to 1000")))
+    }
 }
 
-fn border<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    not_negative("border", f32::deserialize(d)?)
+fn within<E: Error>(name: &str, least: f32, most: f32, value: f32) -> Result<f32, E> {
+    if (least..=most).contains(&value) {
+        Ok(value)
+    } else {
+        Err(E::custom(format!(
+            "{name} {value} is outside {least} to {most}"
+        )))
+    }
 }
 
 fn not_negative<E: Error>(name: &str, value: f32) -> Result<f32, E> {
@@ -616,24 +947,30 @@ fn not_negative<E: Error>(name: &str, value: f32) -> Result<f32, E> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{Folder, output};
 
     fn settings(text: &str) -> Result<Config, String> {
-        evaluate(text, "=config.luau", &stand_in())
+        evaluate(text, "=config.luau", &stand_in(), None)
     }
 
     fn on(width: f32, name: &str) -> Output {
         Output {
-            id: OutputId(1),
-            name: Some(name.into()),
             size: (width, 1080.0),
             scale: 2,
+            ..output(1, name)
         }
     }
 
     #[test]
     fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         let want = Config {
+            scale: 1.0,
             border: 0.0,
+            font: Font {
+                family: "sans-serif".into(),
+                size: 13.0,
+                weight: 400,
+            },
             bar: Bar {
                 orientation: Orientation::Horizontal,
                 thickness: 44.0,
@@ -684,6 +1021,56 @@ mod tests {
                 },
             },
             hud: Hud { show: true },
+            clock: Clock {
+                format: "{:%H:%M}".into(),
+                panel: "{:%H:%M}\n{:%A, %-d %B %Y}".into(),
+                hover: "{:%A, %-d %B %Y}".into(),
+            },
+            switch: Switch {
+                command: String::new(),
+                label: "⇄".into(),
+            },
+            widgets: Widgets {
+                left: vec!["logo".into()],
+                center: vec![],
+                right: vec!["switch".into(), "clock".into()],
+                capsule: Capsule {
+                    show: false,
+                    border: 1.0,
+                    radius: 8.0,
+                    padding: 6.0,
+                },
+            },
+            net: Net {
+                histogram: true,
+                seconds: 12.0,
+                rates: true,
+                graph: 60.0,
+                sample: 0.5,
+                floor: 512.0,
+                ping: true,
+                ping_host: "1.1.1.1".into(),
+                ping_every: 5.0,
+                ping_style: PingStyle::Below,
+                adapters: Vec::new(),
+                colors: NetColors {
+                    up: Rgba::from_hex(0xc9a96e, 1.0),
+                    down: Rgba::from_hex(0x7fa7d9, 1.0),
+                    good: Rgba::from_hex(0x8fbf7f, 1.0),
+                    warn: Rgba::from_hex(0xd9b45a, 1.0),
+                    bad: Rgba::from_hex(0xd9665a, 1.0),
+                },
+                font: Font {
+                    family: "monospace".into(),
+                    size: 8.5,
+                    weight: 600,
+                },
+            },
+            controls: Controls {
+                slider: Look::Soft,
+                toggle: Look::Soft,
+                choice: Look::Soft,
+            },
             frame: Frame {
                 width: 0.0,
                 inverse_radius: 0.0,
@@ -717,12 +1104,54 @@ mod tests {
                 "animation",
                 "bar",
                 "border",
+                "clock",
+                "controls",
                 "corners",
+                "font",
                 "frame",
                 "hud",
-                "panel"
+                "net",
+                "panel",
+                "scale",
+                "switch",
+                "widgets"
             ]
         );
+        let widgets: Table = shipped.get("widgets").unwrap();
+        assert_eq!(keys(&widgets), ["capsule", "center", "left", "right"]);
+        let capsule = ["border", "padding", "radius", "show"];
+        assert_eq!(keys(&widgets.get("capsule").unwrap()), capsule);
+        let net: Table = shipped.get("net").unwrap();
+        let figures = [
+            "adapters",
+            "colors",
+            "floor",
+            "font",
+            "graph",
+            "histogram",
+            "ping",
+            "ping_every",
+            "ping_host",
+            "ping_style",
+            "rates",
+            "sample",
+            "seconds",
+        ];
+        assert_eq!(keys(&net), figures);
+        let colors = ["bad", "down", "good", "up", "warn"];
+        assert_eq!(keys(&net.get("colors").unwrap()), colors);
+        assert_eq!(
+            keys(&net.get("font").unwrap()),
+            ["family", "size", "weight"]
+        );
+        let font = ["family", "size", "weight"];
+        assert_eq!(keys(&shipped.get("font").unwrap()), font);
+        let clock = ["format", "hover", "panel"];
+        assert_eq!(keys(&shipped.get("clock").unwrap()), clock);
+        let switch = ["command", "label"];
+        assert_eq!(keys(&shipped.get("switch").unwrap()), switch);
+        let controls = ["choice", "slider", "toggle"];
+        assert_eq!(keys(&shipped.get("controls").unwrap()), controls);
         assert_eq!(keys(&shipped.get("corners").unwrap()), ["color", "radius"]);
         let frame = ["color", "inverse_radius", "width"];
         assert_eq!(keys(&shipped.get("frame").unwrap()), frame);
@@ -774,7 +1203,10 @@ mod tests {
             for pair in table.pairs::<String, Value>() {
                 let (key, value) = pair.unwrap();
                 assert!(TYPES.contains(&format!("{key}: ")), "{key}");
-                if let Value::Table(section) = value {
+                // A list's entries are values, not settings.
+                if let Value::Table(section) = value
+                    && section.raw_len() == 0
+                {
                     named(&section);
                 }
             }
@@ -784,6 +1216,40 @@ mod tests {
             assert!(TYPES.contains(&format!("{constant}: Orientation")));
             assert!(TYPES.contains(&format!("\"{value}\"")));
         }
+        for (constant, value) in LOOK {
+            assert!(TYPES.contains(&format!("{constant}: Look")));
+            assert!(TYPES.contains(&format!("\"{value}\"")));
+        }
+        for (constant, value) in PING_STYLE {
+            assert!(TYPES.contains(&format!("{constant}: PingStyle")));
+            assert!(TYPES.contains(&format!("\"{value}\"")));
+        }
+    }
+
+    #[test]
+    fn every_look_has_a_constant() {
+        assert_eq!(LOOK.len(), Look::ALL.len());
+        for (constant, value) in LOOK {
+            let text = format!("return {{ controls = {{ slider = Look.{constant} }} }}");
+            let look = settings(&text).unwrap().controls.slider;
+            assert_eq!(look.value(), value);
+        }
+    }
+
+    #[test]
+    fn every_ping_style_has_a_constant() {
+        let styles = [PingStyle::Below, PingStyle::Behind, PingStyle::Bars];
+        for ((constant, _), style) in PING_STYLE.into_iter().zip(styles) {
+            let text = format!("return {{ net = {{ ping_style = PingStyle.{constant} }} }}");
+            assert_eq!(settings(&text).unwrap().net.ping_style, style);
+        }
+    }
+
+    #[test]
+    fn the_adapters_counted_are_a_list_of_names_that_replaces_the_shipped_one() {
+        let text = "return { net = { adapters = { \"eno2\", \"containers\" } } }";
+        assert_eq!(settings(text).unwrap().net.adapters, ["eno2", "containers"]);
+        assert!(Config::default().net.adapters.is_empty());
     }
 
     #[test]
@@ -821,6 +1287,14 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_panel_s_changes_go_over_the_file() {
+        let text = "return { bar = { thickness = 30, gap = 4 } }";
+        let changes = "return { bar = { thickness = 50 } }";
+        let config = evaluate(text, "=config.luau", &stand_in(), Some(changes)).unwrap();
+        assert_eq!((config.bar.thickness, config.bar.gap), (50.0, 4.0));
+    }
+
+    #[test]
     fn a_colour_is_hex_as_css_writes_it() {
         let opaque = settings("return { frame = { color = \"#C9a96e\" } }").unwrap();
         assert_eq!(opaque.frame.color, Rgba::from_hex(0xc9a96e, 1.0));
@@ -849,11 +1323,26 @@ mod tests {
                 },
             }
         "#;
-        let config = evaluate(text, "=config.luau", &on(1920.0, "DP-1")).unwrap();
+        let config = evaluate(text, "=config.luau", &on(1920.0, "DP-1"), None).unwrap();
         assert_eq!((config.bar.length, config.bar.thickness), (1320.0, 30.0));
         assert_eq!(config.bar.radius, [6.0; 4]);
-        let wide = evaluate(text, "=config.luau", &on(3440.0, "HDMI-A-1")).unwrap();
+        let wide = evaluate(text, "=config.luau", &on(3440.0, "HDMI-A-1"), None).unwrap();
         assert_eq!((wide.bar.thickness, wide.bar.radius), (44.0, [12.0; 4]));
+    }
+
+    #[test]
+    fn at_a_scale_the_monitor_is_in_tonish_s_pixels_but_for_the_scale_itself() {
+        let text = r#"
+            return {
+                scale = if monitor.width > 3000 then 2 else 1.5,
+                bar = { length = monitor.width * 0.5 },
+            }
+        "#;
+        let wide = evaluate(text, "=config.luau", &on(3440.0, "DP-1"), None).unwrap();
+        // Read at 1720, the second run would make the scale 1.5.
+        assert_eq!((wide.scale, wide.bar.length), (2.0, 860.0));
+        let narrow = evaluate(text, "=config.luau", &on(1920.0, "DP-1"), None).unwrap();
+        assert_eq!((narrow.scale, narrow.bar.length), (1.5, 640.0));
     }
 
     #[test]
@@ -945,12 +1434,31 @@ mod tests {
                 "inverse_radius -3 is negative",
             ),
             ("border = -1", "border -1 is negative"),
+            ("scale = 4", "scale 4 is outside 0.5 to 3"),
+            ("scale = 0.25", "scale 0.25 is outside 0.5 to 3"),
+            ("font = { family = \" \" }", "family is empty"),
+            ("font = { size = 0.5 }", "size 0.5 is less than 1"),
+            (
+                "font = { weight = 1200 }",
+                "weight 1200 is outside 1 to 1000",
+            ),
             ("animation = { max_fps = -30 }", "max_fps -30 is negative"),
             ("hud = { show = 1 }", "hud.show"),
             ("frame = { width = -2 }", "width -2 is negative"),
             ("frame = { color = \"red\" }", "neither #rrggbb"),
             ("frame = { color = \"#12345\" }", "neither #rrggbb"),
             ("frame = { color = \"#+1234567\" }", "neither #rrggbb"),
+            (
+                "clock = { format = \"{:%H:%}\" }",
+                "\"{:%H:%}\" is not text with times in braces",
+            ),
+            (
+                "clock = { format = \"%H:%M\" }",
+                "shows no time: put it in braces",
+            ),
+            ("clock = { panel = \"{:%H\" }", "clock.panel"),
+            ("clock = { hover = \"{%A}\" }", "clock.hover"),
+            ("switch = { label = \" \" }", "switch.label: label is blank"),
             (
                 "animation = { popout = { stiffness = 0 } }",
                 "animation.popout.stiffness: stiffness 0 is less than 1",
@@ -977,36 +1485,34 @@ mod tests {
     fn errors_name_the_file() {
         let err = read(Path::new("/nonexistent/tonish.luau")).unwrap_err();
         assert!(err.starts_with("/nonexistent/tonish.luau: "), "{err}");
-        let err = evaluate("return 5", "@/x/config.luau", &stand_in()).unwrap_err();
+        let err = evaluate("return 5", "@/x/config.luau", &stand_in(), None).unwrap_err();
         assert!(err.starts_with("/x/config.luau: "), "{err}");
     }
 
     #[test]
     fn install_writes_the_shipped_file_and_never_overwrites_one() {
-        let dir = std::env::temp_dir().join(format!("tonish-install-{}", std::process::id()));
-        let path = dir.join("tonish").join("config.luau");
+        let folder = Folder::new("install");
+        let path = folder.path().join("tonish").join("config.luau");
         install(&path).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), DEFAULT);
 
         fs::write(&path, "return {}").unwrap();
         let again = install(&path).unwrap_err().kind();
         let kept = fs::read_to_string(&path).unwrap();
-        let _ = fs::remove_dir_all(&dir);
         assert_eq!(again, std::io::ErrorKind::AlreadyExists);
         assert_eq!(kept, "return {}");
     }
 
     #[test]
     fn the_types_are_written_when_they_differ() {
-        let dir = std::env::temp_dir().join(format!("tonish-types-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let folder = Folder::new("types");
+        let dir = folder.path();
         let path = dir.join("tonish.d.luau");
-        let first = write_types(&dir).unwrap();
-        let unchanged = write_types(&dir).unwrap();
+        let first = write_types(dir).unwrap();
+        let unchanged = write_types(dir).unwrap();
         fs::write(&path, "-- an older tonish's types").unwrap();
-        let older = write_types(&dir).unwrap();
+        let older = write_types(dir).unwrap();
         let text = fs::read_to_string(&path).unwrap();
-        let _ = fs::remove_dir_all(&dir);
         assert_eq!((first, unchanged, older), (true, false, true));
         assert_eq!(text, TYPES);
     }

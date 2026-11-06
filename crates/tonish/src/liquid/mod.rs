@@ -1,8 +1,8 @@
 //! Cards of liquid that hang from an edge: one grows out of the bar like a
-//! drop, can be pulled off it on a neck shaped as a soap film, left anywhere
-//! and docked again, to the bar or to any other straight edge it is given,
-//! such as the frame's, and folds back into the edge it hangs from, as
-//! pleama's cards do. The settings panel is one; any panel that opens from
+//! drop, can be pulled off it on a neck of goo, left anywhere and docked
+//! again, to the bar or to any other straight edge it is given, such as the
+//! frame's, and folds back into the edge it hangs from, as pleama's cards
+//! do. The settings panel is one; any panel that opens from
 //! the bar can be another, with a size of its own.
 //!
 //! [`Edge`] is where an edge runs, and a [`Dock`] where along it a card may
@@ -13,9 +13,16 @@
 mod card;
 mod draw;
 mod edge;
+#[cfg(test)]
+mod fixtures;
 mod pose;
 
 pub use card::Card;
+// For the settings' animations, which show what the springs and the goo do
+// with the same sums.
+pub(crate) use card::squash;
 pub use draw::{Look, draw};
-pub use edge::{Dock, Edge};
-pub use pose::Pose;
+pub(crate) use draw::{SHORT, goo, wave};
+pub(crate) use edge::along_across;
+pub use edge::{Bar, Dock, Edge};
+pub use pose::{Collapse, Pose};

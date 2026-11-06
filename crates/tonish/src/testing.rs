@@ -1,0 +1,70 @@
+//! What the tests of several modules share.
+
+use std::cell::RefCell;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use engine::{Output, OutputId};
+use jiff::Zoned;
+use renderer::{Point, Scene};
+
+use crate::fonts::Fonts;
+use crate::theme::Theme;
+use crate::widgets::Pen;
+
+/// A folder of one test's own under the system's temp dir, so that tests
+/// running in parallel never share one, which goes when the test ends,
+/// failed too.
+pub(crate) struct Folder(PathBuf);
+
+impl Folder {
+    pub(crate) fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("tonish-{name}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// 1920 × 1080 at a scale of 1.
+pub(crate) fn output(id: u32, name: &str) -> Output {
+    Output {
+        id: OutputId(id),
+        name: Some(name.into()),
+        size: (1920.0, 1080.0),
+        scale: 1,
+    }
+}
+
+pub(crate) fn covered(scene: &Scene, x: f32, y: f32) -> bool {
+    (scene.shapes.iter()).any(|s| s.distance(Point::new(x, y)) < 0.0)
+}
+
+thread_local! {
+    /// Loaded once a thread, since fontconfig runs as a program of its own.
+    static FONTS: RefCell<Fonts> = RefCell::new(Fonts::default());
+}
+
+/// `draw` with a pen in the built-in theme at the time now, in the fonts of
+/// the tests on its thread, which a test that chooses a font leaves chosen.
+pub(crate) fn with_pen<R>(draw: impl FnOnce(&mut Pen) -> R) -> R {
+    FONTS.with_borrow_mut(|fonts| {
+        let theme = Theme::builtin();
+        let now = Zoned::now();
+        draw(&mut Pen {
+            fonts,
+            theme: &theme,
+            scale: 1.0,
+            now: &now,
+        })
+    })
+}

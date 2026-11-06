@@ -1,4 +1,4 @@
-use super::{Sdf, Shape};
+use super::{Sdf, Shape, center_half};
 use crate::scene::{Point, Rgba};
 
 /// A rectangle with a circle cut out of it. Laid in the corner where two
@@ -30,17 +30,17 @@ impl Shape for Fillet {
     /// the arc and near the rectangle's edges, which is all antialiasing
     /// needs.
     fn distance(&self, p: Point) -> f32 {
-        let (cx, cy) = ((self.p0.x + self.p1.x) / 2.0, (self.p0.y + self.p1.y) / 2.0);
-        let (hx, hy) = ((self.p1.x - self.p0.x) / 2.0, (self.p1.y - self.p0.y) / 2.0);
-        let (qx, qy) = ((p.x - cx).abs() - hx, (p.y - cy).abs() - hy);
+        let (c, h) = center_half([self.p0, self.p1]);
+        let (qx, qy) = ((p.x - c.x).abs() - h.x, (p.y - c.y).abs() - h.y);
         let rect = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0);
         rect.max(self.r - (p.x - self.center.x).hypot(p.y - self.center.y))
     }
 
     fn sdf(&self) -> Option<Sdf> {
+        let (center, half) = center_half([self.p0, self.p1]);
         Some(Sdf {
-            center: Point::new((self.p0.x + self.p1.x) / 2.0, (self.p0.y + self.p1.y) / 2.0),
-            half: Point::new((self.p1.x - self.p0.x) / 2.0, (self.p1.y - self.p0.y) / 2.0),
+            center,
+            half,
             cut: self.center,
             cut_radius: self.r,
             ..Sdf::default()

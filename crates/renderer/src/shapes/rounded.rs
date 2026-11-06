@@ -1,4 +1,5 @@
-use super::{Sdf, Shape, rounded_box};
+use super::sdf::rounded_box;
+use super::{Sdf, Shape, center_half};
 use crate::scene::{Point, Rgba};
 
 /// `p0` and `p1` are the top-left and bottom-right corners, as for
@@ -11,15 +12,6 @@ pub struct RoundedRect {
     /// Each has to be at most half the shorter side.
     pub radii: [f32; 4],
     pub color: Rgba,
-}
-
-impl RoundedRect {
-    fn center_half(&self) -> (Point, Point) {
-        (
-            Point::new((self.p0.x + self.p1.x) / 2.0, (self.p0.y + self.p1.y) / 2.0),
-            Point::new((self.p1.x - self.p0.x) / 2.0, (self.p1.y - self.p0.y) / 2.0),
-        )
-    }
 }
 
 /// The points `depth` inside a box, by its centre and half size, form the
@@ -63,17 +55,17 @@ impl Shape for RoundedRect {
     }
 
     fn distance(&self, p: Point) -> f32 {
-        let (c, h) = self.center_half();
+        let (c, h) = center_half([self.p0, self.p1]);
         rounded_box(c, h, self.radii, p)
     }
 
     fn inside(&self, y: f32, depth: f32) -> Option<[f32; 2]> {
-        let (c, h) = self.center_half();
+        let (c, h) = center_half([self.p0, self.p1]);
         inside_box(c, h, self.radii, y, depth)
     }
 
     fn sdf(&self) -> Option<Sdf> {
-        let (center, half) = self.center_half();
+        let (center, half) = center_half([self.p0, self.p1]);
         Some(Sdf {
             center,
             half,

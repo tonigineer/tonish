@@ -69,11 +69,7 @@ def after(desktop, change):
 
 
 def redraw(desktop):
-    def send():
-        sent = desktop.run_tonish("msg", "redraw")
-        assert sent.returncode == 0, sent.stderr
-
-    return after(desktop, send)
+    return after(desktop, lambda: desktop.msg("redraw"))
 
 
 def slowest(draws):

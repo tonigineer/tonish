@@ -21,7 +21,7 @@ use renderer::gpu::{Gpu, Unsupported};
 use tracing::{debug, info};
 
 use crate::app::{Drawn, On};
-use crate::wayland::Target;
+use crate::wayland::{Scale, Target};
 use wayland_client::{Connection, Proxy, protocol::wl_surface::WlSurface};
 
 /// From EGL_KHR_platform_wayland, which khronos-egl has no constant for.
@@ -112,6 +112,11 @@ impl Display {
             .query_string(Some(self.display), egl::VENDOR)
             .map_or_else(|_| "unknown".into(), |s| s.to_string_lossy().into_owned())
     }
+
+    fn current(&self, surface: Option<egl::Surface>) -> Result<(), egl::Error> {
+        self.lib
+            .make_current(self.display, surface, surface, Some(self.context))
+    }
 }
 
 impl Drop for Display {
@@ -139,7 +144,11 @@ pub(crate) struct Frame {
     pub(crate) surface: WlSurface,
     /// Physical pixels.
     pub(crate) size: (i32, i32),
-    pub(crate) scale: i32,
+    /// Logical pixels, for a viewport's destination.
+    pub(crate) logical: (u32, u32),
+    pub(crate) scale: Scale,
+    /// Physical pixels per one of the scene's, which are the app's.
+    pub(crate) factor: f32,
     pub(crate) scene: Scene,
     /// The rest is for the log.
     pub(crate) monitor: String,
@@ -154,7 +163,8 @@ pub(crate) struct Frame {
 }
 
 enum Command {
-    Draw(u64, Frame),
+    /// Boxed, because a frame is several times the size of the others.
+    Draw(u64, Box<Frame>),
     Commit(WlSurface),
     /// Destroys the surface's window, then answers.
     Forget(u64, mpsc::Sender<()>),
@@ -229,11 +239,9 @@ impl Window {
     /// falls behind.
     pub(crate) fn draw(&self, frame: Frame) {
         // Fails only once the thread has ended, which it reports.
-        let _ = self.commands.send(Command::Draw(self.key, frame));
+        let _ = self.commands.send(Command::Draw(self.key, Box::new(frame)));
     }
-}
 
-impl Window {
     /// Commits the surface's pending state on the GPU's thread, between its
     /// frames. A commit on another thread could fall between a frame's
     /// attach and its commit, and a compositor with explicit sync ends the
@@ -264,8 +272,10 @@ fn run(conn: &Connection, commands: &mpsc::Receiver<Command>, report: &Sender<Re
         }
     };
     let _ = report.send(Report::Started(gles.gpu.device()));
+    // What compiling the shaders took, freed.
+    crate::vendor::trim();
     let mut windows = HashMap::new();
-    let mut frames: Vec<(u64, Frame)> = Vec::new();
+    let mut frames: Vec<(u64, Box<Frame>)> = Vec::new();
     while let Ok(first) = commands.recv() {
         for command in std::iter::once(first).chain(commands.try_iter()) {
             match command {
@@ -284,12 +294,14 @@ fn run(conn: &Connection, commands: &mpsc::Receiver<Command>, report: &Sender<Re
                     frames.retain(|(k, _)| *k != key);
                     windows.remove(&key);
                     let _ = done.send(());
+                    // The card's frames, as large as the monitor, freed.
+                    crate::vendor::trim();
                 }
                 Command::Quit => return,
             }
         }
         for (key, frame) in frames.drain(..) {
-            match gles.draw(&mut windows, key, frame) {
+            match gles.draw(&mut windows, key, *frame) {
                 Ok((on, drawn, sent)) => {
                     let _ = report.send(Report::Drew(on, drawn, sent));
                 }
@@ -317,14 +329,12 @@ impl Gles {
         let started = Instant::now();
         let egl = Display::open(conn)?;
         debug!(vendor = %egl.vendor(), took = ?started.elapsed(), "EGL started");
-        let d = &egl;
         // Without a surface, which EGL_KHR_surfaceless_context allows, as Mesa
         // and NVIDIA's driver offer, because the shaders are compiled before
         // any surface has a window.
-        d.lib
-            .make_current(d.display, None, None, Some(d.context))
+        egl.current(None)
             .map_err(|e| format!("cannot use a context without a surface: {e}"))?;
-        let lib = &d.lib;
+        let lib = &egl.lib;
         // SAFETY: the context was just made current on this thread, which
         // is the only one that uses the `Gpu`, and makes it current first.
         let gpu = unsafe {
@@ -408,16 +418,10 @@ impl Gles {
             window.window.resize(size.0, size.1, 0, 0);
             window.size = size;
         }
-        d.lib
-            .make_current(
-                d.display,
-                Some(window.surface),
-                Some(window.surface),
-                Some(d.context),
-            )
+        d.current(Some(window.surface))
             .map_err(|e| failed("cannot draw on the surface", e))?;
         let (w, h) = (size.0 as u32, size.1 as u32);
-        let (scale, shapes) = (frame.scale as f32, &frame.scene.shapes);
+        let (scale, shapes) = (frame.factor, &frame.scene.shapes);
         let on = match self.gpu.draw(w, h, scale, shapes) {
             Ok(()) => "gpu",
             Err(Unsupported) => {
@@ -429,8 +433,9 @@ impl Gles {
         };
         // Here rather than on the engine's thread, so that it is committed
         // with the frame it belongs to: with another, a buffer that the new
-        // scale does not divide is a protocol error.
-        frame.surface.set_buffer_scale(frame.scale);
+        // scale does not divide is a protocol error, and a viewport stretches
+        // the frame over the wrong size.
+        frame.scale.apply(&frame.surface, frame.logical);
         d.lib
             .swap_buffers(d.display, window.surface)
             .map_err(|e| failed("cannot show the frame", e))?;
@@ -472,13 +477,7 @@ impl EglWindow {
             window,
             size,
         };
-        d.lib
-            .make_current(
-                d.display,
-                Some(window.surface),
-                Some(window.surface),
-                Some(d.context),
-            )
+        d.current(Some(window.surface))
             .map_err(|e| format!("cannot draw on the surface: {e}"))?;
         // 0, because at 1 the swap waits for the compositor to show the
         // previous frame, which holds up every surface's frames, and forever

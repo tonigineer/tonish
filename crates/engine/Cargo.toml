@@ -16,6 +16,7 @@ tracing.workspace = true
 wayland-backend.workspace = true
 wayland-client.workspace = true
 wayland-egl.workspace = true
+xkbcommon-dl.workspace = true
 
 [lints]
 workspace = true

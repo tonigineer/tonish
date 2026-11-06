@@ -20,8 +20,9 @@ use renderer::shapes::Joined;
 use renderer::{Fillet, Point, Rgba, Rim, Scene};
 
 use crate::config;
+use crate::hang;
 use crate::liquid;
-use crate::shell::{Orientation, Panel};
+use crate::panel::{Orientation, Panel};
 use crate::theme::Theme;
 
 /// The frame as the settings shape it, with the border every surface
@@ -68,35 +69,15 @@ impl Layout {
     /// The bar is the first of `panels` along an edge; there is no other
     /// yet.
     pub fn new(screen: (f32, f32), f: &Frame, panels: &[Panel]) -> Self {
-        let bar = panels.iter().find(|p| p.along_edge());
-        // Along the bar's edge and across it, away from the edge, so that
-        // one piece of geometry serves every side.
-        let side = bar.map_or(Side::Below, |p| p.side());
+        let (bar, axes) = Axes::new(screen, panels);
+        let Axes {
+            side,
+            length,
+            depth,
+        } = axes;
         let (sw, sh) = screen;
-        let (length, depth) = match side {
-            Side::Above | Side::Below => (sw, sh),
-            Side::Left | Side::Right => (sh, sw),
-        };
-        let at = |along: f32, across: f32| match side {
-            Side::Below => Point::new(along, across),
-            Side::Above => Point::new(along, depth - across),
-            Side::Right => Point::new(across, along),
-            Side::Left => Point::new(depth - across, along),
-        };
-        let rect = |(a0, c0): (f32, f32), (a1, c1): (f32, f32)| {
-            let (u, v) = (at(a0, c0), at(a1, c1));
-            [
-                Point::new(u.x.min(v.x), u.y.min(v.y)),
-                Point::new(u.x.max(v.x), u.y.max(v.y)),
-            ]
-        };
-        // Along and across, of a point on the monitor.
-        let local = |p: Point| match side {
-            Side::Below => (p.x, p.y),
-            Side::Above => (p.x, depth - p.y),
-            Side::Right => (p.y, p.x),
-            Side::Left => (p.y, depth - p.x),
-        };
+        let rect = |a, b| axes.rect(a, b);
+        let local = |p| axes.local(p);
         let (w, ir) = (f.width, f.inverse_radius);
         let mut tiles = Vec::new();
         let mut parts = Vec::new();
@@ -114,12 +95,7 @@ impl Layout {
         let mut hole = None;
         if let Some(p) = bar {
             let (g, t) = (p.gap, p.thickness);
-            let origin = p.origin(screen);
-            let size = p.size(screen);
-            let surface = [
-                Point::new(origin.0, origin.1),
-                Point::new(origin.0 + size.0, origin.1 + size.1),
-            ];
+            let surface = p.rect(screen);
             if p.spans() && g == 0.0 {
                 // The bar is the frame along its edge, and the frame's sides
                 // curve out of its far side.
@@ -225,17 +201,15 @@ impl Layout {
         // Past the monitor's edge by more than a border, so that the line
         // round the shape runs only where the frame meets what is inside it.
         let past = f.border + 2.0;
-        let (n, r) = (near_radius, ir);
+        let mut radii = [ir; 4];
+        for i in hang::near(side) {
+            radii[i] = near_radius;
+        }
         Self {
             rim: Rim {
                 outer: [Point::new(-past, -past), Point::new(sw + past, sh + past)],
                 inner: rect((w, inner_near), (length - w, depth - w)),
-                radii: match side {
-                    Side::Below => [n, n, r, r],
-                    Side::Above => [r, r, n, n],
-                    Side::Right => [n, r, r, n],
-                    Side::Left => [r, n, n, r],
-                },
+                radii,
                 joined: joined.map(|j| reach_past(j, screen, past)),
                 inset: 0.0,
                 stroke: 0.0,
@@ -258,26 +232,9 @@ pub fn edges(
     corners: f32,
     panels: &[Panel],
 ) -> Vec<liquid::Edge> {
-    let bar = panels.iter().find(|p| p.along_edge());
-    // Along the bar's edge and across it, as in `Layout::new`.
-    let side = bar.map_or(Side::Below, |p| p.side());
-    let (sw, sh) = screen;
-    let (length, depth) = match side {
-        Side::Above | Side::Below => (sw, sh),
-        Side::Left | Side::Right => (sh, sw),
-    };
-    let at = |along: f32, across: f32| match side {
-        Side::Below => Point::new(along, across),
-        Side::Above => Point::new(along, depth - across),
-        Side::Right => Point::new(across, along),
-        Side::Left => Point::new(depth - across, along),
-    };
-    let local = |p: Point| match side {
-        Side::Below => (p.x, p.y),
-        Side::Above => (p.x, depth - p.y),
-        Side::Right => (p.y, p.x),
-        Side::Left => (p.y, depth - p.x),
-    };
+    let (bar, axes) = Axes::new(screen, panels);
+    let Axes { length, depth, .. } = axes;
+    let at = |along, across| axes.at(along, across);
     let (w, ir, overlap) = f.map_or((0.0, 0.0, 0.0), |f| {
         (f.width, f.inverse_radius, f.border.ceil())
     });
@@ -297,9 +254,8 @@ pub fn edges(
             };
             start = (below.max(corners), below.max(corners));
         } else {
-            let (x, y) = p.origin(screen);
-            let (dx, dy) = p.size(screen);
-            let (u, v) = (local(Point::new(x, y)), local(Point::new(x + dx, y + dy)));
+            let [p0, p1] = p.rect(screen);
+            let (u, v) = (axes.local(p0), axes.local(p1));
             let (a0, a1, reach) = (u.0.min(v.0), u.0.max(v.0), u.1.max(v.1));
             // A bar its edge runs on into is part of that one dock.
             near = if p.merges() {
@@ -332,6 +288,7 @@ pub fn edges(
             overlap,
             screen,
             straight,
+            bar: None,
         }
     };
     let mut edges: Vec<_> = (near.into_iter())
@@ -405,18 +362,65 @@ fn reach_past(mut j: Joined, (sw, sh): (f32, f32), past: f32) -> Joined {
 /// The panel's body on the monitor, without the room at its ends for its
 /// concave corners.
 fn body(p: &Panel, screen: (f32, f32)) -> [Point; 2] {
-    let origin = p.origin(screen);
-    let size = p.size(screen);
+    let [p0, p1] = p.rect(screen);
     let room = p.room();
     match p.orientation {
-        Orientation::Horizontal => [
-            Point::new(origin.0 + room, origin.1),
-            Point::new(origin.0 + size.0 - room, origin.1 + size.1),
-        ],
-        Orientation::Vertical => [
-            Point::new(origin.0, origin.1 + room),
-            Point::new(origin.0 + size.0, origin.1 + size.1 - room),
-        ],
+        Orientation::Horizontal => [Point::new(p0.x + room, p0.y), Point::new(p1.x - room, p1.y)],
+        Orientation::Vertical => [Point::new(p0.x, p0.y + room), Point::new(p1.x, p1.y - room)],
+    }
+}
+
+/// Along the bar's edge and across it, away from the edge, so that one
+/// piece of geometry serves every side.
+#[derive(Clone, Copy)]
+struct Axes {
+    side: Side,
+    length: f32,
+    depth: f32,
+}
+
+impl Axes {
+    fn new(screen: (f32, f32), panels: &[Panel]) -> (Option<&Panel>, Self) {
+        let bar = panels.iter().find(|p| p.along_edge());
+        let side = bar.map_or(Side::Below, |p| p.side());
+        let (length, depth) = liquid::along_across(side, screen);
+        (
+            bar,
+            Self {
+                side,
+                length,
+                depth,
+            },
+        )
+    }
+
+    fn at(&self, along: f32, across: f32) -> Point {
+        let depth = self.depth;
+        match self.side {
+            Side::Below => Point::new(along, across),
+            Side::Above => Point::new(along, depth - across),
+            Side::Right => Point::new(across, along),
+            Side::Left => Point::new(depth - across, along),
+        }
+    }
+
+    fn rect(&self, (a0, c0): (f32, f32), (a1, c1): (f32, f32)) -> [Point; 2] {
+        let (u, v) = (self.at(a0, c0), self.at(a1, c1));
+        [
+            Point::new(u.x.min(v.x), u.y.min(v.y)),
+            Point::new(u.x.max(v.x), u.y.max(v.y)),
+        ]
+    }
+
+    /// Along and across, of a point on the monitor.
+    fn local(&self, p: Point) -> (f32, f32) {
+        let depth = self.depth;
+        match self.side {
+            Side::Below => (p.x, p.y),
+            Side::Above => (p.x, depth - p.y),
+            Side::Right => (p.y, p.x),
+            Side::Left => (p.y, depth - p.x),
+        }
     }
 }
 

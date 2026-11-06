@@ -8,7 +8,7 @@ By default, tonish logs what happens once or rarely:
 - the monitors it finds;
 - the socket it listens on;
 - the GPU: on which device it draws, and how long it took to start;
-- why it shuts down.
+- why it shuts down, and when it restarts into a new build of itself.
 
 A normal run fits on a screen. The time in front of each line counts seconds since tonish started:
 
@@ -16,7 +16,7 @@ A normal run fits on a screen. The time in front of each line counts seconds sin
    0.000008748s  INFO tonish: starting version=0.0.6
    0.000045645s  INFO tonish::shell: settings read file=~/.config/tonish/config.luau
    0.000082751s  INFO engine::socket: listening socket=/run/user/1000/tonish-wayland-1.sock
-   0.000426487s  INFO engine::wayland: monitor added monitor=HEADLESS-1 size=(1920.0, 1080.0) scale=2 surfaces=1
+   0.000426487s  INFO engine::wayland::outputs: monitor added monitor=HEADLESS-1 size=(1920.0, 1080.0) scale=2 zoom=1.0 surfaces=1
    0.072090913s  INFO engine::gles: GPU started device=NVIDIA GeForce RTX 4090/PCIe/SSE2 took=70.750925ms
    1.499787785s  INFO engine::wayland: shutting down signal=SIGINT
 ```
@@ -39,6 +39,6 @@ If tonish can't read `TONISH_LOG`, it logs a warning that names the mistake and 
 | Level | What it means |
 |---|---|
 | `error` | Something tonish needs failed, and a panel is wrong or missing until it recovers. |
-| `warn` | Something is wrong, such as a broken settings file or a GPU that can't be used, and tonish works around it. |
-| `info` | Starting, settings, monitors, the socket, the GPU, shutting down. |
-| `debug` | Every event: each draw with its size, its time, whether the CPU or the GPU drew it, and for the GPU how long it waited for its turn; EGL starting, and each surface that moves to the GPU; button presses and keys, the pointer and keyboard as they appear, and the popup opening and closing; surfaces as they are made and reshaped; messages and their answers; file changes. [Measuring](../developing/drawing.md#measuring) explains the draws' times. |
+| `warn` | Something is wrong, such as a broken settings file, a GPU that can't be used, or no `ping` for the [traffic](settings.md#the-traffic), or one that ends without an answer, and tonish works around it. |
+| `info` | Starting, settings, monitors, the socket, the GPU and the EGL vendor tonish chose for it, shutting down. |
+| `debug` | Every event: each draw with its size, its time, whether the CPU or the GPU drew it, and for the GPU how long it waited for its turn; EGL starting, and each surface that moves to the GPU; button presses and keys, the pointer and keyboard as they appear, and the popup opening and closing; surfaces as they are made and reshaped, and the scale the compositor gives one as it changes; messages and their answers; file changes; the traffic's `ping` as it starts, with its host, and that `ip` is missing for the addresses of its list of interfaces. [Measuring](../developing/drawing.md#measuring) explains the draws' times. |

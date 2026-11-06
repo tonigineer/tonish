@@ -5,6 +5,8 @@ monitors or with scaling show up.
 """
 
 import array
+import dataclasses
+import datetime
 import itertools
 import json
 import os
@@ -22,6 +24,9 @@ ROOT = Path(__file__).resolve().parents[2]
 BTN_LEFT = 0x110
 TONISH = Path(os.environ.get("TONISH", ROOT / "target/release/tonish"))
 OUT = Path(__file__).resolve().parent / "out"
+# As `Theme::builtin` has them, which no test's settings change.
+SURFACE = (0x11, 0x13, 0x18)
+PRIMARY = (0xC9, 0xA9, 0x6E)
 
 SWAY = """\
 output HEADLESS-2 mode 3840x2160@60Hz scale 2 position 0 0
@@ -35,6 +40,15 @@ exec sh -c 'printf %s "$WAYLAND_DISPLAY" > {dir}/display'
 def near(a, b, by=6):
     """Scaling blurs edges by a few steps, hence the tolerance."""
     return len(a) == len(b) and all(abs(x - y) <= by for x, y in zip(a, b, strict=True))
+
+
+def clear_of_the_minute():
+    """The clock draws the bar again at the turn of each minute, which a test
+    that counts the bar's draws would count as its own: near the turn, this
+    waits until it has passed."""
+    second = datetime.datetime.now().second
+    if second >= 55:
+        time.sleep(61 - second)
 
 
 def wait_for(cond, seconds=3.0, step=0.02):
@@ -149,6 +163,21 @@ class VirtualPointer(Client):
         self.request(self.device, 4, b"")
         list(self.roundtrip())
 
+    def scroll(self, pixels=0, notches=0):
+        """Down, or up where negative: by `pixels`, as two fingers on a
+        touchpad do, or by a wheel's `notches`, each the 15 pixels
+        compositors pass a notch on as."""
+        source, value = (1, pixels) if pixels else (0, notches * 15)  # finger, wheel
+        self.request(self.device, 5, u32(source))  # axis_source
+        fixed = struct.pack("<i", round(value * 256))
+        if notches:
+            # axis_discrete, vertical, with the notches counted
+            self.request(self.device, 7, u32(0, 0) + fixed + struct.pack("<i", notches))
+        else:
+            self.request(self.device, 3, u32(0, 0) + fixed)  # axis, vertical
+        self.request(self.device, 4, b"")  # frame
+        list(self.roundtrip())
+
 
 class VirtualKeyboard(Client):
     """A keyboard for the headless seat, with the standard evdev keymap, so
@@ -165,7 +194,9 @@ class VirtualKeyboard(Client):
         b" };\0"
     )
     # Linux's input-event-codes.h.
-    KEYS = MappingProxyType({"Escape": 1})
+    KEYS = MappingProxyType(
+        {"Escape": 1, "BackSpace": 14, "Return": 28, "Left": 105, "End": 107}
+    )
 
     def __init__(self, env):
         super().__init__(env)
@@ -190,12 +221,29 @@ class VirtualKeyboard(Client):
         list(self.roundtrip())
 
 
+@dataclasses.dataclass(frozen=True)
+class Pixels:
+    """A screenshot, so that a test that reads several points takes one, and
+    reads them all from one frame."""
+
+    width: int
+    data: bytes
+
+    def row(self, y, x0, x1):
+        return self.data[(y * self.width + x0) * 3 : (y * self.width + x1) * 3]
+
+    def at(self, x, y):
+        return tuple(self.row(y, x, x + 1))
+
+
 class Desktop:
-    def __init__(self, *args, hardware=False):
+    def __init__(self, *args, hardware=False, program=TONISH):
         """`args` go to tonish, such as `--disable-gpu`. With `hardware`,
         sway composites on this machine's GPU, which makes tonish draw on it
         too: EGL takes the GPU only from a compositor that shares buffers on
-        it, and Mesa's software renderer otherwise."""
+        it, and Mesa's software renderer otherwise. `program` is the tonish
+        to run, a copy for a test that installs over it."""
+        self.program = program
         self.dir = Path(tempfile.mkdtemp(prefix="tonish-test-"))
         self.pointer = None
         self.keyboard = None
@@ -242,10 +290,18 @@ class Desktop:
         # The engine at debug, so that tests can count draws and a failure
         # shows them, unless TONISH_LOG asks for another level, such as
         # engine=trace for every pointer motion.
+        # On sway's software renderer, EGL can only be Mesa's, which tonish
+        # would otherwise leave out on a machine whose GPUs are all NVIDIA's.
+        vendors = {}
+        mesa = sorted(Path("/usr/share/glvnd/egl_vendor.d").glob("*mesa*.json"))
+        if not hardware and mesa:
+            vendors["__EGL_VENDOR_LIBRARY_FILENAMES"] = str(mesa[0])
         self.tonish = subprocess.Popen(
-            [str(TONISH), *args],
+            [str(program), *args],
             env=dict(
-                self.env, TONISH_LOG=os.environ.get("TONISH_LOG", "engine=debug,info")
+                self.env,
+                TONISH_LOG=os.environ.get("TONISH_LOG", "engine=debug,info"),
+                **vendors,
             ),
             stdout=self.log,
             stderr=subprocess.STDOUT,
@@ -268,6 +324,24 @@ class Desktop:
             text=True,
             timeout=10,
             check=False,
+        )
+
+    def msg(self, *args):
+        """The answer to a `tonish msg` that must succeed: `run_tonish` for
+        one that may fail."""
+        sent = self.run_tonish("msg", *args)
+        assert sent.returncode == 0, sent.stderr
+        return sent.stdout.strip()
+
+    def configure(self, text):
+        """After `wait_for_panels`, so that the watch sees the write, and
+        until tonish has read it, by the count of its reloads, since an
+        earlier write in the same test logged the same line."""
+        self.wait_for_panels()
+        before = self.logged().count("settings changed")
+        self.settings.write_text(text + "\n")
+        assert wait_for(lambda: self.logged().count("settings changed") > before), (
+            self.logged()
         )
 
     def wait_for_panels(self):
@@ -300,88 +374,151 @@ class Desktop:
             out.append((r["x"] - o["x"], r["y"] - o["y"], r["width"], r["height"]))
         return out
 
-    def pixels(self):
-        """Captured at scale 1, so that tests address pixels in logical coordinates."""
-        ppm = subprocess.run(
-            ["grim", "-o", "HEADLESS-2", "-s", "1", "-t", "ppm", "-"],
+    def wait_for_workspaces(self, want):
+        assert wait_for(lambda: self.workspaces() == want), (
+            f"room for windows: {self.workspaces()}, wanted {want}"
+        )
+
+    def wait_for_exit(self):
+        """A clean one, with 0, the only end a test expects."""
+        assert wait_for(lambda: self.tonish.poll() is not None), "tonish still runs"
+        assert self.tonish.returncode == 0, self.logged()
+
+    def _grim(self, *args):
+        return subprocess.run(
+            ["grim", "-o", "HEADLESS-2", *args],
             env=self.env,
             capture_output=True,
             check=False,
         ).stdout
+
+    def pixels(self, scale=1):
+        """Captured at scale 1, so that tests address pixels in logical
+        coordinates, or at another, such as the monitor's 2, for what lies
+        between two logical pixels."""
+        ppm = self._grim("-s", str(scale), "-t", "ppm", "-")
         if not ppm.startswith(b"P6"):
-            return 0, b""
+            return Pixels(0, b"")
         _, rest = ppm.split(b"\n", 1)
         size, rest = rest.split(b"\n", 1)
         _, rest = rest.split(b"\n", 1)  # grim always writes 255 as the maximum value
-        return int(size.split()[0]), rest
+        return Pixels(int(size.split()[0]), rest)
 
     def at(self, x, y):
-        w, px = self.pixels()
-        i = (y * w + x) * 3
-        return tuple(px[i : i + 3])
+        return self.pixels().at(x, y)
+
+    def wait_for_color(self, point, color, present=True, seconds=3.0):
+        """A failure names the pixel this saw last, rather than one from a new
+        screenshot, which may show another frame."""
+        pixel = None
+
+        def shows():
+            nonlocal pixel
+            pixel = self.at(*point)
+            return near(pixel, color) == present
+
+        missed = "not near" if present else "near"
+        assert wait_for(shows, seconds), f"at {point}: {pixel}, {missed} {color}"
+
+    def assert_color(self, point, color, present=True):
+        self.wait_for_color(point, color, present, seconds=0)
+
+    def drew_lines(self, surface=None, on=None, gpu_thread=False, text=None):
+        """The draws in the log, or in `text`, a part of it: of every surface
+        or of one, such as "0" for the bar or "popup", and drawn `on` "cpu"
+        or "gpu". With `gpu_thread`, only those the GPU's thread shows,
+        without the frames drawn into shared memory."""
+        parts = ["engine::gles: drew monitor=" if gpu_thread else "drew monitor="]
+        if surface is not None:
+            parts.append(f" surface={surface} ")
+        if on is not None:
+            parts.append(f" on={on} ")
+        lines = (self.logged() if text is None else text).splitlines()
+        return [line for line in lines if all(part in line for part in parts)]
 
     def draws(self, surface=None):
-        """Of every surface, or of one, such as "0" for the bar or "popup"."""
-        lines = [line for line in self.logged().splitlines() if "drew monitor=" in line]
-        if surface is not None:
-            lines = [line for line in lines if f" surface={surface} " in line]
-        return len(lines)
+        return len(self.drew_lines(surface))
 
     def hide_hud(self):
         """The figures in the top left corner change with every run and cover
         what is under them, which tests of how panels look must not see."""
-        sent = self.run_tonish("msg", "hud")
-        assert sent.stdout.strip() == "hidden", sent.stdout + sent.stderr
+        assert self.msg("hud") == "hidden"
 
     def swaymsg(self, *args):
         subprocess.run(
             ["swaymsg", *args], env=self.env, capture_output=True, check=True
         )
 
+    def _pointer(self):
+        if self.pointer is None:
+            self.pointer = VirtualPointer(self.env)
+            self.wait_for_log("pointer added")
+        return self.pointer
+
     def click(self, x, y, button):
         """At `x`, `y` in the layout's logical pixels, with a button as Linux
         names it, such as BTN_RIGHT."""
-        if self.pointer is None:
-            self.pointer = VirtualPointer(self.env)
-            assert wait_for(lambda: "pointer added" in self.logged()), self.logged()
+        self._pointer()
         self.swaymsg("seat", "-", "cursor", "set", str(x), str(y))
         self.swaymsg("seat", "-", "cursor", "press", button)
         self.swaymsg("seat", "-", "cursor", "release", button)
 
+    def move(self, x, y):
+        """Moves the pointer to `x`, `y` without a button, as a hand does,
+        which a warp does not: sway tells no surface of a warp."""
+        self._pointer().move_to(x, y)
+
+    def scroll(self, x, y, pixels=0, notches=0):
+        """With the pointer moved to `x`, `y` first, which a scroll goes to
+        the surface under, as `VirtualPointer.scroll` scrolls."""
+        pointer = self._pointer()
+        pointer.move_to(x, y)
+        pointer.scroll(pixels, notches)
+
     def drag(self, points, seconds=0.5):
         """Presses the left button at the first point, moves through the
         others in even steps over `seconds`, and lets go at the last."""
-        if self.pointer is None:
-            self.pointer = VirtualPointer(self.env)
-            assert wait_for(lambda: "pointer added" in self.logged()), self.logged()
-        self.pointer.move_to(*points[0])
-        self.pointer.button(BTN_LEFT, True)
+        pointer = self._pointer()
+        pointer.move_to(*points[0])
+        pointer.button(BTN_LEFT, True)
         for x, y in points[1:]:
             time.sleep(seconds / max(len(points) - 1, 1))
-            self.pointer.move_to(x, y)
-        self.pointer.button(BTN_LEFT, False)
+            pointer.move_to(x, y)
+        pointer.button(BTN_LEFT, False)
 
     def key(self, name):
         """A key by its xkb name, such as Escape, pressed and let go."""
         self.keyboard.key(name)
 
     def wait_for_gpu(self):
-        """Until the GPU has taken over the panels of both monitors, which
-        it does with a draw of each."""
-        assert wait_for(lambda: self.logged().count("on=gpu") >= 2), self.logged()
+        """Until the GPU has taken over the bars of both monitors, which it
+        does with a draw of each. The bars' own draws, since the figures in
+        the corner draw on the GPU too, and may get there first."""
+        assert wait_for(lambda: len(self.drew_lines("0", on="gpu")) >= 2), self.logged()
 
     def shot(self, name):
         OUT.mkdir(exist_ok=True)
-        subprocess.run(
-            ["grim", "-o", "HEADLESS-2", "-s", "0.5", str(OUT / f"{name}.png")],
-            env=self.env,
-            capture_output=True,
-            check=False,
-        )
+        self._grim("-s", "0.5", str(OUT / f"{name}.png"))
 
     def logged(self):
         self.log.flush()
         return (self.dir / "tonish.log").read_text()
+
+    def wait_for_log(self, text, count=None, seconds=3.0):
+        """With `count`, until the log holds `text` exactly that many times,
+        since a test that counts, such as the grabs of one popup, would miss
+        one too many otherwise."""
+
+        def held():
+            log = self.logged()
+            return text in log if count is None else log.count(text) == count
+
+        assert wait_for(held, seconds), self.logged()
+
+    def assert_not_logged(self, text, seconds):
+        """Watching for `seconds`, since tonish logs what it does some time
+        after what makes it do it."""
+        assert not wait_for(lambda: text in self.logged(), seconds), self.logged()
 
     def close(self):
         for device in (self.pointer, self.keyboard):

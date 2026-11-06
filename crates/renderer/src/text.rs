@@ -32,6 +32,37 @@ impl Font {
             .map_or(size * 1.2, |m| m.new_line_size)
     }
 
+    /// How wide `text` is at `size`, in logical pixels: the advances of its
+    /// glyphs, as [`Font::text`] sets them.
+    pub fn width(&self, text: &str, size: f32) -> f32 {
+        text.chars()
+            .map(|ch| self.font.metrics(ch, size).advance_width)
+            .sum()
+    }
+
+    /// How high [`Font::text`] makes a line of `size`, from the top of its
+    /// tallest letters to the bottom of its lowest, in logical pixels, which
+    /// centres a line in a box.
+    pub fn height(&self, size: f32) -> f32 {
+        self.font
+            .horizontal_line_metrics(size)
+            .map_or(size * 1.2, |m| m.ascent - m.descent)
+    }
+
+    /// How far below the middle of the line that [`Font::height`] centres
+    /// the middle of its capitals is, in logical pixels: above it, below 0,
+    /// as the descenders below the capitals take more room than the accents
+    /// above them. A mark set beside a line, such as an icon before a label,
+    /// lines up with the label there.
+    pub fn capitals(&self, size: f32) -> f32 {
+        let Some(m) = self.font.horizontal_line_metrics(size) else {
+            return 0.0;
+        };
+        let h = self.font.metrics('H', size);
+        let top = h.ymin as f32 + h.height as f32;
+        (m.ascent - top / 2.0) - (m.ascent - m.descent) / 2.0
+    }
+
     /// `text` with its top-left corner at `at`, `size` logical pixels to the
     /// em, rasterised at `scale` and on whole physical pixels, so that it is
     /// as sharp as the font makes it.

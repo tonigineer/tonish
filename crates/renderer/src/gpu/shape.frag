@@ -14,21 +14,23 @@ flat in vec4 v_wave;
 flat in vec4 v_neck;
 flat in vec4 v_more;
 flat in vec4 v_bulge;
+flat in vec4 v_window;
+flat in vec4 v_fade;
 
 uniform vec2 u_size;
 uniform float u_scale;
 
 out vec4 o_color;
 
-// Wave::LENGTH, Wave::SPREAD and Bulge::SPREAD in shapes/mod.rs.
+// Wave::LENGTH, Wave::SPREAD and Bulge::SPREAD in shapes/sdf.rs.
 const float WAVE_LENGTH = 20.0;
 const float WAVE_SPREAD = 24.0;
 const float BULGE_SPREAD = 20.0;
-// TAPER in shapes/mod.rs.
+// TAPER in shapes/sdf.rs.
 const float TAPER = 24.0;
 const float PI = 3.14159265358979;
 
-// taper in shapes/mod.rs: 0 at the extent's ends, 1 from TAPER in, and its
+// taper in shapes/sdf.rs: 0 at the extent's ends, 1 from TAPER in, and its
 // slope.
 vec2 taper(float s) {
     float u = clamp((s - v_bulge.z) / TAPER, 0.0, 1.0);
@@ -46,7 +48,7 @@ float edge_end(float s, float across) {
     return along > 0.0 && across > 0.0 ? length(vec2(along, across)) : max(along, across);
 }
 
-// edge_distance in shapes/mod.rs: how far p is out of the edge's side, its
+// edge_distance in shapes/sdf.rs: how far p is out of the edge's side, its
 // waves and bulge included, divided by the length of the slope's normal.
 float edge_distance(vec2 p) {
     float e = dot(v_melt.xy, p) - v_melt.z;
@@ -78,66 +80,88 @@ float edge_distance(vec2 p) {
     return edge_end(s, (e - (h + hb) * t.x) / sqrt(1.0 + slope * slope));
 }
 
-// Neck::distance in shapes/mod.rs: a curve square to the edge, whose normal
-// is v_melt.xy, at both its ends.
-float neck_distance(vec2 p) {
+// Neck::point in shapes/sdf.rs: t of the way up the curve square to the
+// edge, whose normal is v_melt.xy, at both its ends.
+vec2 neck_point(float t) {
     vec2 n = v_melt.xy;
     vec2 d = v_neck.zw - v_neck.xy;
-    vec2 q = p - v_neck.xy;
     float rise = dot(d, n);
     vec2 w = d - n * rise;
-    bool flat_neck = abs(rise) <= 1e-6;
-    float t = flat_neck ? 0.0 : clamp(dot(q, n) / rise, 0.0, 1.0);
-    float s = t * t * (3.0 - 2.0 * t);
-    vec2 r = q - n * rise * t - w * s;
-    float up = dot(r, n);
-    float across = abs(r.y * n.x - r.x * n.y);
-    float slope = flat_neck ? 0.0 : length(w) * 6.0 * t * (1.0 - t) / abs(rise);
-    // The catenary of Neck::half.
-    float waist = max(max(v_more.y, v_more.x * 1e-4), 1e-6);
-    float half_width = waist * cosh((2.0 * t - 1.0) * acosh(max(v_more.x / waist, 1.0)))
-        - (v_more.w - 1.0);
-    return length(vec2(across / sqrt(1.0 + slope * slope), up)) - half_width;
+    return v_neck.xy + n * rise * t + w * (t * t * (3.0 - 2.0 * t));
 }
 
-// smooth_min in shapes/mod.rs.
-float smooth_min(float a, float b, float k) {
-    if (k <= 0.0) {
-        return min(a, b);
-    }
-    float h = max(k - abs(a - b), 0.0) / k;
-    return min(a, b) - h * h * k * 0.25;
+// segment in shapes/sdf.rs.
+float segment(vec2 p, vec2 a, vec2 b) {
+    vec2 ab = b - a;
+    float l2 = dot(ab, ab);
+    float t = l2 > 0.0 ? clamp(dot(p - a, ab) / l2, 0.0, 1.0) : 0.0;
+    return length(p - a - ab * t);
 }
 
-// Sdf::distance in shapes/mod.rs is the same function, which the tests hold
+// Neck::distance in shapes/sdf.rs.
+float neck_distance(vec2 p) {
+    float short_ = clamp(v_more.y, 0.0, 0.5);
+    vec2 a = neck_point(short_), b = neck_point(0.5), c = neck_point(1.0 - short_);
+    return min(segment(p, a, b), segment(p, b, c)) - v_more.x;
+}
+
+// round_union in shapes/sdf.rs.
+float round_union(float a, float b, float r) {
+    return max(r, min(a, b)) - length(max(vec2(r - a, r - b), 0.0));
+}
+
+// rounded_box in shapes/sdf.rs.
+float rounded_box(vec2 center, vec2 half_size, vec4 radii, vec2 p) {
+    vec2 c = p - center;
+    // The corner's own radius; y grows downwards, so a positive c.y is the
+    // bottom half.
+    float r = c.x > 0.0 ? (c.y > 0.0 ? radii.z : radii.y)
+                        : (c.y > 0.0 ? radii.w : radii.x);
+    vec2 q = abs(c) - half_size + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+// Sdf::distance in shapes/sdf.rs is the same function, which the tests hold
 // against every shape's own distance. A change here needs the same change
 // there. Not named distance, which is a built-in that Mesa, unlike NVIDIA,
 // refuses to have redefined.
 float signed_distance(vec2 p) {
-    vec2 c = p - v_box.xy;
-    // The corner's own radius; y grows downwards, so a positive c.y is the
-    // bottom half.
-    float r = c.x > 0.0 ? (c.y > 0.0 ? v_radii.z : v_radii.y)
-                        : (c.y > 0.0 ? v_radii.w : v_radii.x);
-    vec2 q = abs(c) - v_box.zw + r;
-    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+    float d = rounded_box(v_box.xy, v_box.zw, v_radii, p);
     if (v_melt.w >= 0.0) {
         // The round union with the edge's side, then the neck, which blends
         // no wider than the distance to the edge's nearer end, as room in
-        // shapes/mod.rs does, then the clip.
+        // shapes/sdf.rs does, then the clip.
         float e = edge_distance(p);
         float s = abs(v_melt.y) > 0.5 ? p.x : p.y;
         float room = max(min(s - v_bulge.z, v_bulge.w - s), 0.0);
-        float k = v_melt.w;
-        d = max(k, min(e, d)) - length(max(vec2(k - e, k - d), 0.0));
+        d = round_union(e, d, v_melt.w);
         if (v_more.w > 0.5) {
-            d = smooth_min(d, neck_distance(p), min(v_more.z, room));
+            d = round_union(d, neck_distance(p), min(v_more.z, room));
         }
-        vec2 cq = abs(p - (v_clip.xy + v_clip.zw) * 0.5) - (v_clip.zw - v_clip.xy) * 0.5;
-        d = max(d, length(max(cq, 0.0)) + min(max(cq.x, cq.y), 0.0));
+        vec2 clip_center = (v_clip.xy + v_clip.zw) * 0.5;
+        vec2 clip_half = (v_clip.zw - v_clip.xy) * 0.5;
+        d = max(d, rounded_box(clip_center, clip_half, vec4(0.0), p));
     }
     d = v_cut.z > 0.0 ? max(d, v_cut.z - length(p - v_cut.xy)) : d;
     return v_cut.w > 0.0 ? abs(d) - v_cut.w * 0.5 : d;
+}
+
+// Window::coverage in shapes/clip.rs, which text.frag has too: the share
+// of the coverage at p that the window shows. A change here needs the same
+// change in both.
+float window_edge(float d, float fade, float scale) {
+    if (fade > 0.0) {
+        float t = clamp(d / fade, 0.0, 1.0);
+        return t * t * (3.0 - 2.0 * t);
+    }
+    return clamp(0.5 + d * scale, 0.0, 1.0);
+}
+
+float window_coverage(vec2 p, vec4 window, vec4 fade, float scale) {
+    return window_edge(p.x - window.x, fade.x, scale)
+        * window_edge(p.y - window.y, fade.y, scale)
+        * window_edge(window.z - p.x, fade.z, scale)
+        * window_edge(window.w - p.y, fade.w, scale);
 }
 
 void main() {
@@ -145,7 +169,8 @@ void main() {
     // the point is exactly the one the CPU rasteriser samples.
     vec2 p = vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y) / u_scale;
     // The CPU rasteriser's coverage: a ramp one physical pixel wide.
-    float alpha = clamp(0.5 - signed_distance(p) * u_scale, 0.0, 1.0) * v_color.a;
+    float alpha = clamp(0.5 - signed_distance(p) * u_scale, 0.0, 1.0) * v_color.a
+        * window_coverage(p, v_window, v_fade, u_scale);
     // Premultiplied, as the blend function and the compositor expect.
     o_color = vec4(v_color.rgb * alpha, alpha);
 }

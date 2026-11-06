@@ -1,0 +1,258 @@
+use engine::{Layer, Side};
+use renderer::{Point, Shape};
+
+use super::*;
+use crate::frame;
+use crate::testing::covered;
+
+fn layout(text: &str) -> frame::Layout {
+    let shell = shell_on_dp1(text);
+    let screen = &shell.monitor(OutputId(1)).unwrap().screen;
+    screen.layout((1920.0, 1080.0)).unwrap()
+}
+
+/// Whether the frame with the bar is solid at `x`, `y` on the monitor.
+fn solid(l: &frame::Layout, x: f32, y: f32) -> bool {
+    l.rim.distance(Point::new(x, y)) < 0.0
+}
+
+/// The point of drawing the frame in tiles: none drawn twice, which a
+/// translucent colour would show, and none left out.
+#[test]
+fn the_frame_s_tiles_never_overlap_and_cover_all_of_it() {
+    for text in [
+        "return { frame = { width = 8, inverse_radius = 16 } }",
+        "return { bar = { gap = 6 }, frame = { width = 8, inverse_radius = 16 } }",
+        "return { bar = { length = 1000, inverse_radius = 14 }, frame = { width = 8 } }",
+        "return { bar = { length = 1000, gap = 4 }, frame = { width = 8 } }",
+        "return { bar = { orientation = Orientation.Vertical }, \
+         frame = { width = 10, inverse_radius = 12 } }",
+        "return { frame = { inverse_radius = 20 } }",
+        "return { bar = { length = 1536, thickness = 32 }, \
+         frame = { width = 32, inverse_radius = 10 } }",
+        "return { bar = { length = 1000, thickness = 20, inverse_radius = 6 }, \
+         frame = { width = 32, inverse_radius = 10 } }",
+        "return { bar = { length = 1000, gap = 4 }, frame = { width = 8, inverse_radius = 30 } }",
+        "return { bar = { length = 1900, inverse_radius = 4 }, \
+         frame = { width = 8, inverse_radius = 30 } }",
+    ] {
+        let l = layout(text);
+        let rects: Vec<_> = l.tiles.iter().chain(&l.bar).map(|t| t.rect).collect();
+        for (i, a) in rects.iter().enumerate() {
+            for b in &rects[i + 1..] {
+                let w = a[1].x.min(b[1].x) - a[0].x.max(b[0].x);
+                let h = a[1].y.min(b[1].y) - a[0].y.max(b[0].y);
+                assert!(w <= 0.0 || h <= 0.0, "{text}: {a:?} and {b:?} overlap");
+            }
+        }
+        for y in (0..1080).step_by(3) {
+            for x in (0..1920).step_by(3) {
+                let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+                if solid(&l, x, y) {
+                    let inside = |r: &[Point; 2]| {
+                        (r[0].x..r[1].x).contains(&x) && (r[0].y..r[1].y).contains(&y)
+                    };
+                    assert!(rects.iter().any(inside), "{text}: ({x}, {y}) in no tile");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_frame_s_tiles_come_first_keep_no_room_and_stay_on_the_cpu() {
+    let mut shell = shell_on_dp1("return { frame = { width = 8 } }");
+    let names = names(&mut shell);
+    assert_eq!(
+        names,
+        [
+            "frame", "frame", "frame", "panel", "room", "room", "room", "room", "hud"
+        ]
+    );
+    let specs = shell.surfaces(&output(1, "DP-1"));
+    // The bottom, under the bar along the top: its whole width.
+    let bottom = &specs[0];
+    assert_eq!(bottom.anchor, engine::Anchor::TOP | engine::Anchor::LEFT);
+    assert_eq!((bottom.size, bottom.margin), ((1920, 8), (1072, 0, 0, 0)));
+    for s in specs.iter().filter(|s| s.name != "hud") {
+        assert!(!s.gpu, "{}", s.name);
+    }
+    for s in specs.iter().filter(|s| s.name == "frame") {
+        assert_eq!((s.exclusive, s.input), (-1, false));
+    }
+    // Without a gap, at the monitor's edge in the frame's place,
+    // keeping no room itself.
+    let bar = &specs[3];
+    assert_eq!(
+        (bar.size, bar.exclusive, bar.margin),
+        ((0, 44), -1, (0, 0, 0, 0))
+    );
+    let rooms: Vec<_> = specs[4..8]
+        .iter()
+        .map(|s| (s.anchor, s.exclusive))
+        .collect();
+    let (t, r, b, l) = (
+        engine::Anchor::TOP,
+        engine::Anchor::RIGHT,
+        engine::Anchor::BOTTOM,
+        engine::Anchor::LEFT,
+    );
+    assert_eq!(rooms, [(t, 44), (r, 8), (b, 8), (l, 8)]);
+}
+
+#[test]
+fn with_a_gap_the_bar_sits_inside_the_frame() {
+    let mut shell = shell_on_dp1("return { bar = { gap = 6 }, frame = { width = 8 } }");
+    let specs = shell.surfaces(&output(1, "DP-1"));
+    let bar = specs.iter().find(|s| s.name == "panel").unwrap();
+    assert_eq!(bar.margin, (14, 8, 0, 8));
+    let room = specs.iter().find(|s| s.name == "room").unwrap();
+    assert_eq!((room.anchor, room.exclusive), (engine::Anchor::TOP, 58));
+}
+
+#[test]
+fn the_corners_are_on_the_overlay_layer_and_as_large_as_a_corner() {
+    let mut shell = shell_on_dp1("return { corners = { radius = 12 } }");
+    let specs = shell.surfaces(&output(1, "DP-1"));
+    let corners: Vec<_> = specs.iter().filter(|s| s.name == "corner").collect();
+    assert_eq!(corners.len(), 4);
+    for c in &corners {
+        let got = (c.layer, c.size, c.exclusive, c.input, c.gpu);
+        assert_eq!(got, (Layer::Overlay, (12, 12), -1, false, false));
+    }
+    // Without a frame, the bar keeps its room itself, and draws itself.
+    assert_eq!((specs[0].name, specs[0].exclusive), ("panel", 44));
+    // The corner at the top left: black at the monitor's corner, nothing
+    // inside the curve.
+    let si = specs.iter().position(|s| s.name == "corner").unwrap();
+    let scene = paint(&mut shell, On::Surface(OutputId(1), SurfaceId(si)));
+    assert!(covered(&scene, 0.5, 0.5) && !covered(&scene, 11.0, 11.0));
+}
+
+#[test]
+fn the_frame_runs_along_every_edge() {
+    let l = layout("return { frame = { width = 8 } }");
+    assert!(solid(&l, 4.0, 500.0) && !solid(&l, 12.0, 500.0));
+    assert!(solid(&l, 1916.0, 500.0) && solid(&l, 900.0, 1076.0));
+    // Square inside, at the bottom left.
+    assert!(!solid(&l, 9.0, 1071.0));
+}
+
+#[test]
+fn the_frame_s_inside_corners_curve_with_its_inverse_radius() {
+    let text = "return { bar = { length = 1000 }, frame = { width = 8, inverse_radius = 16 } }";
+    let l = layout(text);
+    // At the bottom left, and at the top left beside the shorter bar.
+    assert!(solid(&l, 9.0, 1071.0) && !solid(&l, 8.0 + 16.0, 1072.0 - 16.0));
+    assert!(solid(&l, 9.0, 9.0) && !solid(&l, 8.0 + 16.0, 8.0 + 16.0));
+}
+
+/// The edges a card on DP-1 may dock to: side, where across,
+/// and where straight along.
+fn docks(text: &str) -> Vec<(Side, f32, (f32, f32))> {
+    let mut shell = shell_on_dp1(text);
+    let si = panel_surface(&mut shell);
+    // Small enough to fit beside a shorter bar too.
+    let place = shell.place(OutputId(1), si, (280.0, 180.0));
+    (place.unwrap().docks.iter())
+        .map(|d| (d.edge.side, d.edge.edge, d.edge.straight))
+        .collect()
+}
+
+#[test]
+fn a_card_docks_to_the_bar_and_the_frame_s_sides_inside_its_curves() {
+    let framed = docks("return { frame = { width = 8, inverse_radius = 16 } }");
+    assert_eq!(
+        framed,
+        [
+            (Side::Below, 44.0, (24.0, 1896.0)),
+            (Side::Above, 1072.0, (24.0, 1896.0)),
+            (Side::Right, 8.0, (60.0, 1056.0)),
+            (Side::Left, 1912.0, (60.0, 1056.0)),
+        ]
+    );
+    // A bar no thicker than the frame runs on into it as one edge.
+    let text = "return { bar = { length = 1536, thickness = 32 }, \
+                frame = { width = 32, inverse_radius = 10 } }";
+    assert_eq!(
+        docks(text)[..2],
+        [
+            (Side::Below, 32.0, (42.0, 1878.0)),
+            (Side::Above, 1048.0, (42.0, 1878.0)),
+        ]
+    );
+}
+
+#[test]
+fn without_a_frame_a_card_docks_to_the_monitor_s_edges_beside_the_bar() {
+    // The bar's surface from 446 to 1474, with its curves.
+    let text = "return { bar = { length = 1000, inverse_radius = 14 }, corners = { radius = 12 } }";
+    assert_eq!(
+        docks(text)[1..],
+        [
+            (Side::Below, 0.0, (12.0, 446.0)),
+            (Side::Below, 0.0, (1474.0, 1908.0)),
+            (Side::Above, 1080.0, (12.0, 1908.0)),
+            (Side::Right, 0.0, (12.0, 1068.0)),
+            (Side::Left, 1920.0, (12.0, 1068.0)),
+        ]
+    );
+}
+
+#[test]
+fn each_tile_draws_its_own_part_where_it_is() {
+    let mut shell = shell_on_dp1("return { frame = { width = 8 } }");
+    // The left side, under the bar: from 44 down to the bottom side.
+    let specs = shell.surfaces(&output(1, "DP-1"));
+    let si = specs
+        .iter()
+        .position(|s| s.name == "frame" && s.margin == (44, 0, 0, 0))
+        .unwrap();
+    assert_eq!(specs[si].size, (8, 1080 - 44 - 8));
+    let scene = paint(&mut shell, On::Surface(OutputId(1), SurfaceId(si)));
+    assert!(covered(&scene, 4.0, 10.0) && !covered(&scene, 9.0, 10.0));
+}
+
+#[test]
+fn a_bar_that_spans_the_frame_curves_into_it_below() {
+    let l = layout("return { frame = { width = 8, inverse_radius = 16 } }");
+    // The bar's body, in the frame's place along the top.
+    assert!(solid(&l, 500.0, 30.0) && !solid(&l, 500.0, 46.0));
+    // Where its far side meets the frame's left side.
+    assert!(solid(&l, 9.0, 45.0));
+    assert!(!solid(&l, 8.0 + 16.0, 44.0 + 16.0));
+    // The bar's own surface draws its part, the whole of it in the
+    // bar's colour.
+    assert_eq!(l.bar.len(), 1);
+    assert!(l.bar[0].bar);
+}
+
+#[test]
+fn a_shorter_bar_hangs_from_the_frame_with_its_own_curves() {
+    let text = "return { bar = { length = 600, inverse_radius = 14 }, frame = { width = 8 } }";
+    let l = layout(text);
+    // The bar from 660 to 1260, 44 from the monitor's edge, and the
+    // frame's top side running on beside it.
+    assert!(solid(&l, 900.0, 30.0) && solid(&l, 300.0, 4.0));
+    assert!(!solid(&l, 300.0, 12.0));
+    // Curving out into the frame at its ends, in the frame's colour.
+    assert!(solid(&l, 659.0, 9.0));
+    assert!(!solid(&l, 659.0 - 14.0, 8.0 + 14.0));
+    let colours: Vec<_> = l.bar.iter().map(|t| t.bar).collect();
+    assert_eq!(colours, [false, true, false]);
+}
+
+#[test]
+fn the_settings_hang_from_the_bar_in_the_frame() {
+    let open = |text: &str| {
+        let mut shell = shell_on_dp1(text);
+        let bar = panel_on(&mut shell);
+        shell.pressed(bar, (400.0, 20.0), Button::Right);
+        play(&mut shell, 1.0);
+        card(&shell).1
+    };
+    assert_eq!(open("return { frame = { width = 8 } }"), 44);
+    // Below the bar's far side, 8 + 6 + 44 down.
+    let gap = "return { bar = { gap = 6 }, frame = { width = 8 } }";
+    assert_eq!(open(gap), 58);
+}

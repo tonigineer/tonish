@@ -6,14 +6,15 @@ use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
-use clap::ValueEnum;
+use clap::{Parser, Subcommand, ValueEnum};
 
 // clap turns the doc comments on the variants into `tonish msg --help`, so
 // they are written for the people running tonish.
 
-/// One enum for both ends, so that the names `tonish msg` sends and the
-/// names the shell understands cannot drift apart.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+/// One enum for both ends, so that the words `tonish msg` sends and the
+/// words the shell understands cannot drift apart: the shell parses a line
+/// with clap too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Subcommand)]
 pub enum Message {
     /// Close all panels and end tonish
     Quit,
@@ -21,18 +22,63 @@ pub enum Message {
     Redraw,
     /// Show or hide the figures in the top left corner: frames a second, CPU, memory and the GPU
     Hud,
+    /// The clock on the bar: print the time it shows, or open, close or toggle its panel
+    Clock {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
+    /// The traffic on the bar: print the rates it shows, or open, close or toggle its panel
+    Net {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
 }
 
-impl Message {
+/// What every widget on the bar answers to, as in `tonish msg clock toggle`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum Action {
+    /// Print what it shows on the bar
+    #[default]
+    Show,
+    /// Open its panel, below it on the bar of the monitor the pointer was last on
+    Open,
+    /// Close its panel
+    Close,
+    /// Open its panel, or close it if it is open
+    Toggle,
+}
+
+impl Action {
     pub fn name(self) -> String {
         self.to_possible_value()
-            .expect("no message is hidden from clap")
+            .expect("no action is hidden from clap")
             .get_name()
             .to_owned()
     }
+}
+
+#[derive(Parser)]
+#[command(no_binary_name = true)]
+struct Line {
+    #[command(subcommand)]
+    message: Message,
+}
+
+impl Message {
+    /// The line that carries it: its words, as `tonish msg` takes them.
+    pub fn line(self) -> String {
+        match self {
+            Message::Quit => "quit".into(),
+            Message::Redraw => "redraw".into(),
+            Message::Hud => "hud".into(),
+            Message::Clock { action } => format!("clock {}", action.name()),
+            Message::Net { action } => format!("net {}", action.name()),
+        }
+    }
 
     pub fn parse(text: &str) -> Option<Self> {
-        Self::from_str(text, false).ok()
+        let line = Line::try_parse_from(text.split_whitespace()).ok()?;
+        Some(line.message)
     }
 }
 
@@ -66,7 +112,7 @@ pub fn socket_from_env() -> Option<PathBuf> {
 pub fn send(socket: &Path, message: Message) -> Result<Option<String>, String> {
     let mut stream = UnixStream::connect(socket)
         .map_err(|e| format!("no tonish answers at {}: {e}", socket.display()))?;
-    writeln!(stream, "{}", message.name()).map_err(|e| e.to_string())?;
+    writeln!(stream, "{}", message.line()).map_err(|e| e.to_string())?;
     let mut reply = String::new();
     stream
         .read_to_string(&mut reply)
@@ -85,11 +131,22 @@ mod tests {
 
     #[test]
     fn every_message_reads_back_from_its_name() {
-        for &message in Message::value_variants() {
-            assert_eq!(Message::parse(&message.name()), Some(message));
+        let mut messages = vec![Message::Quit, Message::Redraw, Message::Hud];
+        for &action in Action::value_variants() {
+            messages.push(Message::Clock { action });
+            messages.push(Message::Net { action });
         }
-        assert_eq!(Message::Quit.name(), "quit");
+        for message in messages {
+            assert_eq!(Message::parse(&message.line()), Some(message));
+        }
+        assert_eq!(Message::Quit.line(), "quit");
         assert_eq!(Message::parse("Quit"), None, "names are exact");
+        // A widget alone shows what it shows.
+        let show = Message::Clock {
+            action: Action::Show,
+        };
+        assert_eq!(Message::parse("clock"), Some(show));
+        assert_eq!(Message::parse("clock wind"), None);
     }
 
     #[test]

@@ -4,7 +4,8 @@ use engine::Side;
 use renderer::Point;
 
 use super::Edge;
-use super::draw::smoothstep;
+use super::edge::along_across;
+use crate::motion::smoothstep;
 
 /// The grip: its width and height, how far down from the card's top it
 /// sits, and the larger stretch that takes the pointer, as pleama's. It is
@@ -31,20 +32,6 @@ const LEAVE: f32 = 14.0;
 const NECK_ROOM: f32 = 40.0;
 const OFF_BAR: f32 = 40.0;
 
-fn length((w, h): (f32, f32), side: Side) -> f32 {
-    match side {
-        Side::Above | Side::Below => w,
-        Side::Left | Side::Right => h,
-    }
-}
-
-fn depth((w, h): (f32, f32), side: Side) -> f32 {
-    match side {
-        Side::Above | Side::Below => h,
-        Side::Left | Side::Right => w,
-    }
-}
-
 /// Where the card is and how it moves, in the terms of the [`Edge`] it
 /// hangs from.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -65,10 +52,6 @@ pub struct Pose {
     /// Waves on the edge: where they started along it, and seconds
     /// since.
     pub ripple: Option<(f32, f32)>,
-    /// The bead a collapsing neck leaves, which falls into the card: where
-    /// along the edge the neck broke, and how much of the bead is left, from 1
-    /// to 0.
-    pub drop: Option<(f32, f32)>,
     /// 0 to 1, as the pointer is over the grip or holds it.
     pub grip: f32,
     /// How far its middle goes out from where it hangs before the neck
@@ -83,24 +66,46 @@ pub struct Pose {
     pub straight: (f32, f32),
     /// As [`Dock::corners`](super::Dock::corners).
     pub corners: [Option<Edge>; 2],
+    /// 0 to 1, as the edges across its corners reach out to it with necks
+    /// of their own: only while it is held, since only a hand takes it into
+    /// a corner, and resting beside one, it hangs from its own edge alone.
+    pub reaching: f32,
     /// Whether a neck joins it to the edge: not from when the neck breaks
     /// until the card comes close enough again to reach for.
     pub joined: bool,
-    /// The neck since it broke: where along the edge, and how much of the
-    /// two stubs it left is still out, from 1 as it breaks to 0 once they
-    /// have snapped back into the edge and the card.
-    pub collapse: Option<(f32, f32)>,
+    /// The drop of goo a broken neck left, until it has shrunk away.
+    pub collapse: Option<Collapse>,
+    /// How far its neck has formed, from 0 as it reaches out again for a
+    /// card that came back to 1, so that it grows in rather than appear.
+    pub neck: f32,
+    /// From 0 as a card on its edge to 1 as one of its own that fills the
+    /// monitor, rounded as the monitor's corners are, `screen_radius`.
+    pub covering: f32,
+    pub screen_radius: f32,
+    /// 1 shows the grip, 0 leaves it out, on a card no hand takes, which only
+    /// shows something while the pointer rests on what it hangs from.
+    pub handle: f32,
+}
+
+/// Where a neck broke, along its edge and how far out from it it reached, and
+/// how much of the drop it left is still there, from 1 as it breaks to 0 once
+/// it has shrunk away.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Collapse {
+    pub along: f32,
+    pub out: f32,
+    pub left: f32,
 }
 
 impl Pose {
     /// Its length along the edge.
     pub fn length(&self, side: Side) -> f32 {
-        length(self.size, side)
+        along_across(side, self.size).0
     }
 
     /// Its depth away from the edge.
     pub fn depth(&self, side: Side) -> f32 {
-        depth(self.size, side)
+        along_across(side, self.size).1
     }
 
     /// Half its length and depth, as [`Edge::keep`] takes them.
@@ -112,21 +117,25 @@ impl Pose {
     pub fn hanging(along: f32, size: (f32, f32), side: Side) -> Self {
         Self {
             along,
-            across: depth(size, side) / 2.0,
+            across: along_across(side, size).1 / 2.0,
             size,
             grow: 0.0,
             stretch: (0.0, 0.0),
             bounce: 0.0,
             ripple: None,
-            drop: None,
             grip: 0.0,
             reach: 140.0,
             pin: 0.0,
             dock: (f32::NEG_INFINITY, f32::INFINITY),
             straight: (f32::NEG_INFINITY, f32::INFINITY),
             corners: [None, None],
+            reaching: 0.0,
             joined: true,
             collapse: None,
+            neck: 1.0,
+            covering: 0.0,
+            screen_radius: 0.0,
+            handle: 1.0,
         }
     }
 
@@ -155,9 +164,22 @@ impl Pose {
         let lo = self.straight.0 + NECK_ROOM + OFF_BAR;
         let hi = self.straight.1 - NECK_ROOM - OFF_BAR;
         let (lo, hi) = (f0.map_or(lo, |f| f.min(lo)), f1.map_or(hi, |f| f.max(hi)));
-        let hi = hi.max(lo);
+        // A straight edge too short for that, as a short bar's is, holds it
+        // from its middle.
+        let (lo, hi) = if lo > hi {
+            let middle = (lo + hi) / 2.0;
+            (middle, middle)
+        } else {
+            (lo, hi)
+        };
         let off = (lo - self.along).max(self.along - hi).max(0.0);
         self.pulled(side).max(smoothstep(0.0, OFF_BAR, off))
+    }
+
+    /// How far what it holds shows, from 0 to 1, as it opens: from when
+    /// it is most of the way out, where the grip shows too.
+    pub fn opened(&self) -> f32 {
+        smoothstep(0.7, 1.0, self.grow)
     }
 
     /// Its corners once it is open, where it is now, which take the
@@ -188,18 +210,7 @@ impl Pose {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const SIZE: (f32, f32) = (280.0, 180.0);
-
-    fn edge() -> Edge {
-        Edge {
-            side: Side::Below,
-            edge: 44.0,
-            overlap: 0.0,
-            screen: (1920.0, 1080.0),
-            straight: (0.0, 1920.0),
-        }
-    }
+    use crate::liquid::fixtures::{SIZE, bar, bottom, left};
 
     #[test]
     fn a_neck_reaches_a_card_only_from_under_the_bar() {
@@ -221,17 +232,25 @@ mod tests {
     }
 
     #[test]
+    fn a_straight_edge_too_short_for_a_neck_s_room_holds_it_from_its_middle() {
+        let at = |along| {
+            Pose {
+                straight: (900.0, 1020.0),
+                ..Pose::hanging(along, SIZE, Side::Below)
+            }
+            .detached(Side::Below)
+        };
+        assert_eq!(at(960.0), 0.0);
+        assert!(at(1000.0) > 0.5, "{}", at(1000.0));
+    }
+
+    #[test]
     fn in_a_corner_a_neck_still_reaches_it() {
         // Hanging from the left side of a frame 8 wide, against its bottom
         // at 1072.
-        let bottom = Edge {
-            side: Side::Above,
-            edge: 1072.0,
-            ..edge()
-        };
         let card = Pose {
             straight: (60.0, 1056.0),
-            corners: [None, Some(bottom)],
+            corners: [None, Some(bottom())],
             ..Pose::hanging(982.0, SIZE, Side::Right)
         };
         assert_eq!(card.flush(Side::Right), [None, Some(982.0)]);
@@ -240,19 +259,14 @@ mod tests {
 
     #[test]
     fn the_grip_is_along_the_top_whatever_the_card_hangs_from() {
-        let left = Edge {
-            side: Side::Right,
-            edge: 8.0,
-            ..edge()
-        };
+        let left = left();
         // From 8 to 288, and from 400 to 580.
         let card = Pose::hanging(490.0, SIZE, Side::Right);
         assert!(card.on_grip(&left, (148.0, 400.0 + 9.0)));
         assert!(!card.on_grip(&left, (8.0 + 9.0, 490.0)));
         let bottom = Edge {
-            side: Side::Above,
             edge: 1080.0,
-            ..edge()
+            ..bottom()
         };
         let card = Pose::hanging(400.0, SIZE, Side::Above);
         assert!(card.on_grip(&bottom, (400.0, 1080.0 - 180.0 + 9.0)));
@@ -263,7 +277,7 @@ mod tests {
     fn a_card_of_any_size_hangs_as_deep_as_it_is() {
         let card = Pose::hanging(400.0, (200.0, 120.0), Side::Below);
         assert_eq!(card.across, 60.0);
-        let [p0, p1] = card.rect(&edge());
+        let [p0, p1] = card.rect(&bar());
         assert_eq!(
             (p0, p1),
             (Point::new(300.0, 44.0), Point::new(500.0, 164.0))
@@ -285,9 +299,9 @@ mod tests {
     #[test]
     fn the_grip_is_in_the_middle_of_the_cards_edge_at_the_bar() {
         let card = Pose::hanging(400.0, SIZE, Side::Below);
-        assert!(card.on_grip(&edge(), (400.0, 44.0 + 9.0)));
-        assert!(card.on_grip(&edge(), (340.0, 44.0 + 2.0)));
-        assert!(!card.on_grip(&edge(), (400.0, 44.0 + 40.0)));
-        assert!(!card.on_grip(&edge(), (200.0, 44.0 + 9.0)));
+        assert!(card.on_grip(&bar(), (400.0, 44.0 + 9.0)));
+        assert!(card.on_grip(&bar(), (340.0, 44.0 + 2.0)));
+        assert!(!card.on_grip(&bar(), (400.0, 44.0 + 40.0)));
+        assert!(!card.on_grip(&bar(), (200.0, 44.0 + 9.0)));
     }
 }

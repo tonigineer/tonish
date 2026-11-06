@@ -1,4 +1,4 @@
-use crate::shapes::Shape;
+use crate::shapes::{Shape, Window};
 
 /// 8-bit channels, because that is the precision of the buffers a colour
 /// ends up in. Fractional work such as antialiasing coverage happens per
@@ -67,6 +67,9 @@ impl Point {
 #[derive(Default)]
 pub struct Scene {
     pub shapes: Vec<Box<dyn Shape>>,
+    /// The window every shape pushed is clipped to, so that what draws a
+    /// part of a surface needs no window of its own.
+    window: Option<Window>,
 }
 
 impl Scene {
@@ -76,6 +79,7 @@ impl Scene {
 
     pub fn clear(&mut self) {
         self.shapes.clear();
+        self.window = None;
     }
 
     /// Invisible shapes are dropped here, once, so that backends never spend
@@ -85,7 +89,16 @@ impl Scene {
         if shape.color().a == 0 {
             return;
         }
-        self.shapes.push(Box::new(shape));
+        match self.window {
+            Some(window) => self.shapes.push(Box::new(shape.clip(window))),
+            None => self.shapes.push(Box::new(shape)),
+        }
+    }
+
+    /// Clips the shapes pushed from now on to `window`, or with `None` to
+    /// nothing, and returns the window before, for the caller to put back.
+    pub fn set_window(&mut self, window: Option<Window>) -> Option<Window> {
+        std::mem::replace(&mut self.window, window)
     }
 }
 
@@ -161,6 +174,19 @@ mod tests {
         });
         s.push(square().outline(2.0, transparent()));
         assert!(s.shapes.is_empty());
+    }
+
+    #[test]
+    fn a_scene_clips_what_is_pushed_while_it_has_a_window() {
+        let mut s = Scene::new();
+        let window = Window::new([Point::new(1.0, 1.0), Point::new(5.0, 5.0)]);
+        s.push(square());
+        assert_eq!(s.set_window(Some(window)), None);
+        s.push(square());
+        assert_eq!(s.set_window(None), Some(window));
+        s.push(square());
+        let windows: Vec<_> = s.shapes.iter().map(|shape| shape.window()).collect();
+        assert_eq!(windows, [None, Some(window), None]);
     }
 
     #[test]

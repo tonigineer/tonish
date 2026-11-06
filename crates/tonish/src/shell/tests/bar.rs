@@ -1,0 +1,184 @@
+use super::*;
+use crate::panel::{Component, GAP};
+use crate::shell::hover::HOVER;
+
+/// Where on DP-1's bar the component `is` picks sits, and how long it is.
+fn placed(shell: &Shell, is: impl Fn(&Component) -> bool) -> Option<((f32, f32), f32)> {
+    let m = &shell.monitors[&OutputId(1)];
+    let p = m.panel(SurfaceId(0))?;
+    let k = p.components.iter().position(is)?;
+    Some((p.middle(k, p.size(m.output.size)), p.components[k].length()))
+}
+
+fn is_switch(c: &Component) -> bool {
+    matches!(c, Component::Switch(_))
+}
+
+fn is_clock(c: &Component) -> bool {
+    matches!(c, Component::Clock(_))
+}
+
+/// The pointer on the clock, rested there as long as the hover waits.
+fn rested_on_clock(shell: &mut Shell) -> (f32, f32) {
+    let (at, _) = placed(shell, is_clock).unwrap();
+    shell.moved(bar(), at);
+    assert!(shell.popup.is_none(), "not at once");
+    let r = shell.resting.as_mut().unwrap();
+    r.since = Instant::now() - HOVER;
+    shell.to_redraw();
+    at
+}
+
+/// A switch that runs `command`, on DP-1.
+fn switching(command: &str) -> Shell {
+    shell_on_dp1(&format!(
+        "return {{ switch = {{ command = {command:?} }} }}"
+    ))
+}
+
+#[test]
+fn resting_on_the_clock_shows_its_hover_which_takes_no_pointer() {
+    let mut shell = shell_on_dp1(SHIPPED);
+    rested_on_clock(&mut shell);
+    assert_eq!(shell.content, Content::Hover("clock"));
+    let p = shell.popup.as_ref().unwrap();
+    assert!(p.is_passive() && !p.spec.grab && p.spec.input.is_none());
+    play(&mut shell, 1.0);
+    let (x0, y0, x1, y1) = card_rect(&shell);
+    assert_eq!(y0, 44.0);
+    assert!(y1 - y0 < 50.0 && x1 - x0 < 300.0, "{:?}", card_rect(&shell));
+    // Once for each time the pointer comes onto it.
+    shell.close();
+    play(&mut shell, 2.0);
+    shell.to_redraw();
+    assert!(shell.popup.is_none() || shell.popup.as_ref().unwrap().gone());
+}
+
+#[test]
+fn off_the_clock_its_hover_folds() {
+    let mut shell = shell_on_dp1(SHIPPED);
+    rested_on_clock(&mut shell);
+    play(&mut shell, 1.0);
+    shell.moved(bar(), (400.0, 20.0));
+    assert!(shell.popup.as_ref().unwrap().closing());
+    shell.left(bar());
+    assert!(shell.resting.is_none());
+}
+
+#[test]
+fn a_click_on_the_clock_grows_its_hover_into_its_panel() {
+    let mut shell = shell_on_dp1(SHIPPED);
+    let at = rested_on_clock(&mut shell);
+    play(&mut shell, 1.0);
+    shell.pressed(bar(), at, Button::Left);
+    assert_eq!(shell.content, Content::Widget("clock"));
+    let p = shell.popup.as_ref().unwrap();
+    assert!(!p.is_passive() && p.spec.grab && !p.closing());
+    play(&mut shell, 1.5);
+    let (x0, y0, x1, y1) = card_rect(&shell);
+    assert_eq!((x1 - x0, y1 - y0), (280.0, 344.0));
+    assert_eq!(y0, 44.0);
+}
+
+#[test]
+fn without_a_hover_resting_on_the_clock_shows_nothing() {
+    let mut shell = shell_on_dp1("return { clock = { hover = \"\" } }");
+    let (at, _) = placed(&shell, is_clock).unwrap();
+    shell.moved(bar(), at);
+    assert!(shell.resting.is_none());
+    shell.to_redraw();
+    assert!(shell.popup.is_none());
+}
+
+#[test]
+fn the_switch_sits_just_before_the_clock_and_only_with_a_command() {
+    assert_eq!(placed(&shell_on_dp1(SHIPPED), is_switch), None);
+    let shell = switching("true");
+    let (switch, s) = placed(&shell, is_switch).unwrap();
+    let (clock, c) = placed(&shell, is_clock).unwrap();
+    assert_eq!(switch.1, clock.1);
+    assert_eq!(switch.0 + s / 2.0 + GAP, clock.0 - c / 2.0);
+}
+
+#[test]
+fn a_left_click_on_the_switch_runs_it_and_ends_the_shell() {
+    let folder = Folder::new("shell-switch");
+    let ran = folder.path().join("ran");
+    let mut shell = switching(&format!("touch '{}'", ran.display()));
+    let (at, _) = placed(&shell, is_switch).unwrap();
+    shell.pressed(bar(), at, Button::Right);
+    assert!(
+        shell.popup().is_some(),
+        "a right-click hangs the settings there too"
+    );
+    assert!(!shell.to_quit() && !ran.exists());
+    shell.pressed(bar(), at, Button::Left);
+    assert!(shell.to_quit());
+    assert!(ran.exists());
+}
+
+#[test]
+fn a_switch_that_fails_at_once_leaves_the_shell_as_any_click_does() {
+    let mut shell = switching("exit 1");
+    let (at, _) = placed(&shell, is_switch).unwrap();
+    shell.pressed(bar(), (400.0, 20.0), Button::Right);
+    shell.pressed(bar(), at, Button::Left);
+    assert!(!shell.to_quit());
+    assert!(folding(&shell));
+}
+
+/// A bar with the traffic and the clock on it, and the panel of widget
+/// `name` open from it.
+fn showing(name: &str) -> (Shell, [renderer::Point; 2]) {
+    // Without the ping, which would reach the network.
+    let source = "return { widgets = { right = { \"net\", \"clock\" } }, net = { ping = false } }";
+    let mut shell = shell_on_dp1(source);
+    assert_eq!(shell.message(&format!("{name} open")).text, "ok");
+    play(&mut shell, 1.0);
+    let rect = shell.popup.as_ref().unwrap().rect();
+    (shell, rect)
+}
+
+#[test]
+fn a_widget_s_panel_is_drawn_again_as_the_pointer_moves_only_where_it_follows_it() {
+    for (name, follows) in [("clock", false), ("net", true)] {
+        let (mut shell, [p0, p1]) = showing(name);
+        shell.to_redraw();
+        let inside = ((p0.x + p1.x) / 2.0, (p0.y + p1.y) / 2.0);
+        shell.moved(On::Popup, inside);
+        assert_eq!(shell.panel_pointer, Some(inside));
+        let drawn = shell.to_redraw() == Redraw::Surfaces(vec![On::Popup]);
+        assert_eq!(drawn, follows, "{name}");
+        shell.left(On::Popup);
+        assert_eq!(shell.panel_pointer, None);
+    }
+}
+
+/// The traffic's interfaces, at the right of its panel's heading, are a
+/// button, which opens their list; closing the panel closes the list.
+#[test]
+fn a_press_on_the_traffic_s_interfaces_opens_their_list_until_the_panel_closes() {
+    let (mut shell, [p0, _]) = showing("net");
+    let g = |v: f32| v * shell.monitors[&OutputId(1)].config.font.size / 13.0;
+    let names = (p0.x + g(270.0), p0.y + g(28.0));
+    assert_eq!(shell.cursor(On::Popup, names), engine::Cursor::Pointer);
+    shell.to_redraw();
+    shell.pressed(On::Popup, names, Button::Left);
+    assert!(crate::widgets::net::listing());
+    assert_eq!(shell.to_redraw(), Redraw::Surfaces(vec![On::Popup]));
+    shell.close();
+    assert!(!crate::widgets::net::listing());
+}
+
+#[test]
+fn the_traffic_is_gathered_only_for_a_bar_that_holds_its_widget() {
+    let source =
+        "return { widgets = { right = { \"net\" } }, net = { ping = false, ping_every = 9 } }";
+    let shell = shell_on_dp1(source);
+    assert_eq!(shell.traffic().map(|n| n.ping_every), Some(9.0));
+    assert_eq!(
+        shell_on_dp1(SHIPPED).traffic(),
+        None,
+        "not on the shipped bar"
+    );
+}

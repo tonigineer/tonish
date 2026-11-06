@@ -25,6 +25,10 @@ $ tonish
 tonish: already running: another instance listens at /run/user/1000/tonish-wayland-1.sock
 ```
 
+## A new build
+
+A new build of tonish installed over the program it runs from, as `just install` does, takes its place: once the file has stayed as it is for 0.6 s, tonish shuts down as it does for `tonish msg quit` and starts the new build in the same process, with the arguments it was started with. Its panels blink as they go and come back, and an open panel closes. The log says `restarting into the new build`. A file that is empty or can't run, as while an install has only begun, restarts nothing until it changes again. If the new build can't start at all, tonish says why and exits with 1.
+
 ## Ending it
 
 These all end tonish cleanly: it removes its panels, gives the room back to windows, and exits with 0.
@@ -41,6 +45,8 @@ tonish draws its first frame on the CPU, so the panels appear at once, a few mil
 
 The GPU costs memory even while it has nothing to do. Measured on an NVIDIA RTX 4090 with the 615 driver, it adds about 100 MB to tonish, which needs about 5 MB without it, and takes about 0.1 s to start. The CPU draws a panel in a fraction of a millisecond, so while tonish shows only panels, `--disable-gpu` saves that memory at no noticeable cost. It is also the way out when the GPU misbehaves.
 
+libglvnd, the libEGL of most distributions, loads every GPU vendor's EGL it finds, each with its libraries, though only one of them draws. So on a machine whose GPUs all run NVIDIA's driver, tonish has it load NVIDIA's alone, which leaves out Mesa's, with its LLVM, about 95 MB; and on one without NVIDIA's driver, Mesa's alone. It names the vendor in `__EGL_VENDOR_LIBRARY_FILENAMES`, for itself, as it starts, unless you set that or `__EGL_VENDOR_LIBRARY_DIRS` yourself, and the programs it starts, such as the [switch's](settings.md#the-switch) command, don't inherit it. The `EGL from the GPUs' vendor alone` line in the [log](logging.md) names the files. A compositor that draws in software shares no buffers on the GPU, and on it only Mesa's EGL works: there, set `__EGL_VENDOR_LIBRARY_FILENAMES` to Mesa's file, such as `/usr/share/glvnd/egl_vendor.d/50_mesa.json`, or tonish draws on the CPU.
+
 If the GPU can't be used, because there is no libEGL or the driver fails, at the start or later, tonish logs a warning and draws everything on the CPU from then on. The `GPU started` line in the [log](logging.md) names the device and how long starting took. `llvmpipe` there means Mesa's software renderer, so the CPU does the work in any case, and `--disable-gpu` is the better choice.
 
 ## Messages
@@ -52,12 +58,16 @@ If the GPU can't be used, because there is no libEGL or the driver fails, at the
 | `quit` | Closes all panels and ends tonish |
 | `redraw` | Draws every panel again. With `TONISH_LOG=engine=debug`, the log then shows how long each draw took. |
 | `hud` | Hides the [figures in the corner](#the-figures-in-the-corner) on every monitor, or shows them again if no monitor shows them, and prints `hidden` or `shown`. It goes over the setting `hud.show` until a save changes that setting. |
+| `clock [ACTION]` | Talks to the [clock](settings.md#the-clock) on the bar. `show`, which `tonish msg clock` alone means, prints the time it shows. `open` and `close` open and close its panel, below it on the bar of the monitor the pointer was last on, and `toggle` does whichever it isn't and prints `opened` or `closed`. |
+| `net [ACTION]` | Talks to the [traffic](settings.md#the-traffic) on the bar, with the same actions as `clock`. `show`, which `tonish msg net` alone means, prints the rates it shows, such as `down 2.3 MB/s up 512 B/s`. |
 
-With no tonish running, `tonish msg quit` says that nobody answers and exits with 1. An unknown message is a mistake on the command line: tonish lists the known ones and exits with 2.
+Every widget on the bar answers to the same four actions, after its name, as the clock does. A message to a widget that no bar holds, such as `net` with the shipped [`widgets`](settings.md#the-bars-widgets), answers `error: there is no net on the bar`.
+
+With no tonish running, `tonish msg quit` says that nobody answers and exits with 1. An unknown message or action is a mistake on the command line: tonish lists the known ones and exits with 2, as `tonish msg` alone does.
 
 `tonish msg` prints the answer, unless it is just `ok`, and exits with 0. An answer that starts with `error:` it prints as an error, and exits with 1.
 
-Scripts can also talk to tonish directly. It listens on a socket at `$XDG_RUNTIME_DIR/tonish-$WAYLAND_DISPLAY.sock`. A message is one line of text, and so is the answer: `ok`, a word such as `hidden` for `hud`, or `error: …` for a message tonish doesn't know.
+Scripts can also talk to tonish directly. It listens on a socket at `$XDG_RUNTIME_DIR/tonish-$WAYLAND_DISPLAY.sock`. A message is one line of text, its words as `tonish msg` takes them, such as `clock toggle`, and so is the answer: `ok`, a word such as `hidden` for `hud`, the time for `clock`, the rates for `net`, or `error: …` for a message tonish doesn't know or a widget no bar holds.
 
 ```sh
 echo quit | socat - "UNIX-CONNECT:$XDG_RUNTIME_DIR/tonish-$WAYLAND_DISPLAY.sock"
@@ -95,6 +105,7 @@ The figures themselves don't count: they would show their own two frames a secon
 | `XDG_RUNTIME_DIR` | The folder for the socket. Without it, tonish runs without a socket: no messages, and nothing stops a second tonish. `tonish msg` then fails. |
 | `XDG_CONFIG_HOME`, `HOME` | Where the [settings](settings.md) are. |
 | `TONISH_LOG` | How much tonish [logs](logging.md#more-or-less). |
+| `__EGL_VENDOR_LIBRARY_FILENAMES`, `__EGL_VENDOR_LIBRARY_DIRS` | libglvnd's, which EGL vendors it loads. Set either, and tonish leaves the [choice of vendor](#the-gpu) to you. |
 
 ## Exit codes
 

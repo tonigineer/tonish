@@ -1,10 +1,13 @@
 use clap::Parser;
 use std::process::ExitCode;
 use tonish::args::{Args, Command, load};
-use tonish::{ipc, logging};
+use tonish::{ipc, logging, restart};
 use tracing::info;
 
 fn main() -> ExitCode {
+    // Before a new build can replace it, after which the kernel names the
+    // old one, deleted.
+    let exe = std::env::current_exe().ok();
     let args = Args::parse();
     let done = match &args.command {
         Some(Command::Msg { message }) => ipc::socket_from_env()
@@ -18,12 +21,30 @@ fn main() -> ExitCode {
         // Only the running shell logs. `msg` is a short command whose errors
         // print plainly, as clap's do.
         None => {
+            // SAFETY: no thread has started yet.
+            let vendor = unsafe { engine::choose_vendor() };
             logging::init();
             info!(version = %env!("CARGO_PKG_VERSION"), "starting");
+            if let Some(files) = vendor {
+                info!(files = %files, "EGL from the GPUs' vendor alone");
+            }
             let options = args.options();
-            load(args).and_then(|shell| engine::run(Box::new(shell), options))
+            load(args).and_then(|mut shell| {
+                if let Some(exe) = &exe {
+                    shell.restart_on_rebuild(exe.clone());
+                }
+                engine::run(Box::new(shell), options)
+            })
         }
     };
+    if done.is_ok()
+        && restart::requested()
+        && let Some(exe) = exe
+    {
+        let e = restart::exec(&exe);
+        eprintln!("tonish: cannot start the new build {}: {e}", exe.display());
+        return ExitCode::FAILURE;
+    }
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

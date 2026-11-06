@@ -1,8 +1,6 @@
 use super::rounded::inside_box;
-use super::{
-    Bulge, Melt, Neck, Sdf, Shape, Wave, clipped, edge_distance, room, round_union, rounded_box,
-    with_neck,
-};
+use super::sdf::{clipped, edge_distance, room, round_union, rounded_box, with_neck};
+use super::{Bulge, Melt, Neck, Sdf, Shape, Wave, center_half, merged, stretch};
 use crate::scene::{Point, Rgba};
 
 /// A rounded box melted into a straight edge, as a panel into the bar it
@@ -46,13 +44,6 @@ impl Liquid {
     /// into NaN in its sums.
     pub const ENDLESS: [f32; 2] = [-1e9, 1e9];
 
-    fn center_half(&self) -> (Point, Point) {
-        (
-            Point::new((self.p0.x + self.p1.x) / 2.0, (self.p0.y + self.p1.y) / 2.0),
-            Point::new((self.p1.x - self.p0.x) / 2.0, (self.p1.y - self.p0.y) / 2.0),
-        )
-    }
-
     /// The stretch of the row at `y` that lies `depth` into the edge's side,
     /// unbounded, for a straight edge along either axis. A slanted edge or one
     /// with waves gives none, which only costs time.
@@ -84,7 +75,7 @@ impl Shape for Liquid {
     }
 
     fn distance(&self, p: Point) -> f32 {
-        let (c, h) = self.center_half();
+        let (c, h) = center_half([self.p0, self.p1]);
         let edge = edge_distance(
             self.normal,
             self.offset,
@@ -112,27 +103,16 @@ impl Shape for Liquid {
         if y < b0.y + depth || y > b1.y - depth {
             return None;
         }
-        let (c, h) = self.center_half();
-        let stretch = match (
+        let (c, h) = center_half([self.p0, self.p1]);
+        let s = merged(
             inside_box(c, h, self.radii, y, depth),
             self.edge_side(y, depth),
-        ) {
-            (Some([a, b]), Some([e, f])) if a <= f && e <= b => [a.min(e), b.max(f)],
-            (Some(s), Some(t)) => {
-                if s[1] - s[0] >= t[1] - t[0] {
-                    s
-                } else {
-                    t
-                }
-            }
-            (s, t) => s.or(t)?,
-        };
-        let (a, b) = (stretch[0].max(b0.x + depth), stretch[1].min(b1.x - depth));
-        (a <= b).then_some([a, b])
+        )?;
+        stretch(s[0].max(b0.x + depth), s[1].min(b1.x - depth))
     }
 
     fn sdf(&self) -> Option<Sdf> {
-        let (center, half) = self.center_half();
+        let (center, half) = center_half([self.p0, self.p1]);
         Some(Sdf {
             center,
             half,

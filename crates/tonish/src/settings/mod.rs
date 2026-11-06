@@ -1,0 +1,409 @@
+//! The settings panel, which a right-click on the bar opens: a
+//! [liquid](crate::liquid) card that hangs from the bar, laid out as
+//! pleama's is: a sidebar of pages, and a page of several tabs as one column
+//! of their sections, folded until unfolded, under a strip of the tabs,
+//! which scrolls, in `scroll.rs`. In each section, groups of rows, each a
+//! setting with a slider, a toggle, a choice, a field, or a picker of how
+//! the controls look or of the font, in `fontlist.rs`, from the table in
+//! `pages.rs`. It grows with the font, by the sizes in `metrics.rs`. It can
+//! fill the monitor, as a card of its own, and then shows under each row
+//! what its setting does, and beside the rows an animation of what the one
+//! under the pointer changes, from `demo/`.
+//!
+//! What it changes goes to [`Changes`], over the user's file, and applies at
+//! once: toggles, choices and picks as they are pressed, sliders as they are
+//! let go, so that the bar is not built again at every pixel of a drag. An
+//! arrow before a setting it changed drops that change again.
+//!
+//! One layout, in `layout.rs`, the rows of a page and the rectangles beside
+//! them, both draws the panel, in `draw.rs`, and finds what the pointer is
+//! on, so that the two never drift apart.
+
+mod demo;
+mod draw;
+mod field;
+mod fontlist;
+mod layout;
+mod metrics;
+mod pages;
+mod picker;
+mod presets;
+mod scroll;
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+impl Settings {
+    /// For the shell's tests, which press it: the middle of row `path`'s
+    /// text field on the card `card`, shown and scrolled to as the settings'
+    /// own tests show a row.
+    pub(crate) fn field_on(&mut self, path: &str, card: [Point; 2]) -> (f32, f32) {
+        let size = (card[1].x - card[0].x, card[1].y - card[0].y);
+        let [a, b] = layout::field_rect(&tests::show_on(self, size, path));
+        (card[0].x + (a.x + b.x) / 2.0, card[0].y + (a.y + b.y) / 2.0)
+    }
+}
+mod widgets;
+
+use std::collections::{HashMap, HashSet};
+use std::time::Instant;
+
+use renderer::Point;
+
+use crate::changes::{Changes, Value};
+use crate::config::Config;
+use field::Edit;
+use layout::{Hit, local};
+use pages::{CORNER, Control, Kind, PAGES, Row, Slider, largest, round_corners, row_of};
+use scroll::Scroll;
+
+pub use metrics::{Metrics, card_size};
+
+/// How far in from the edges of their room the rows and the tabs fade, at
+/// most: the rows where more of them lie beyond, the tabs where the strip
+/// runs on past its room.
+const ROWS_FADE: f32 = 16.0;
+const STRIP_FADE: f32 = 28.0;
+/// Filling the monitor: the animation's width, at most, beside the rows,
+/// which take the rest, the room between them, and the share of the room it
+/// takes on a monitor too narrow for all of it. It keeps its size as the
+/// font grows, as the controls do.
+const DETAIL: f32 = 400.0;
+const DETAIL_GAP: f32 = 28.0;
+const DETAIL_SHARE: f32 = 0.32;
+/// A choice's segment, the small bar of corners before a radius's slider
+/// and the room between it and the track, and a colour's swatch, its
+/// radius and the room each takes along its row: controls, which keep their
+/// own size.
+const SEGMENT: f32 = 70.0;
+const CORNERS_BOX: (f32, f32) = (30.0, 18.0);
+const CORNERS_GAP: f32 = 12.0;
+const SWATCH: f32 = 26.0;
+const SWATCH_R: f32 = 8.0;
+/// Between an open picker and the button it hangs from.
+const SHEET_GAP: f32 = 6.0;
+
+/// What a press on the panel does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Response {
+    Nothing,
+    /// Something on the panel changed, and only on it.
+    Redraw,
+    Close,
+    /// Set these settings, together.
+    Change(Vec<(&'static str, Value)>),
+    /// Drop what the panel set for these settings, and what is inside each,
+    /// so that the user's file decides again.
+    Unset(Vec<&'static str>),
+    /// Fill the monitor, or be a panel again.
+    Full(bool),
+}
+
+/// The panel's own state: the page it shows and how far each page is
+/// scrolled, whether it fills the monitor, a slider while it is held, a
+/// picker while it is open, and what the pointer is on.
+#[derive(Debug, Default)]
+pub struct Settings {
+    page: usize,
+    /// The sizes the panel was last drawn at, which a press lands on.
+    m: Metrics,
+    /// Each page's, kept while another page shows.
+    scroll: [Scroll; PAGES.len()],
+    /// The time the scroll last moved at, for its next step.
+    stepped: Option<Instant>,
+    /// A section the scroll stays at the top of while the card changes
+    /// size, as it does for a while after it fills the monitor or stops,
+    /// which changes the height of every row above it.
+    keep: Option<usize>,
+    /// The width of each tab's name, measured as the panel is drawn.
+    widths: HashMap<&'static str, f32>,
+    /// The width of each row's label, by its path, measured likewise.
+    labels: HashMap<&'static str, f32>,
+    /// The font, its weight and its size, that the names' widths and the
+    /// lines of what each setting does were measured in.
+    measured: Option<(String, u16, u32)>,
+    /// The sections unfolded, by page and tab; all are folded at first.
+    open: HashSet<(usize, usize)>,
+    full: bool,
+    /// Filling the monitor, the setting whose animation shows, by its path,
+    /// and since when: the last one the pointer was on, which stays as the
+    /// pointer goes to read about it.
+    focus: Option<(&'static str, Instant)>,
+    /// Filling the monitor, the lines what each row does takes, by its path
+    /// and the width it is set in, measured as the rows are drawn, so that
+    /// the layout, which hit-testing needs without a font, gives each row
+    /// the room its words take.
+    lines: HashMap<(&'static str, u32), usize>,
+    /// The text field being typed into, if one is, and the one typed into
+    /// last, which a click on a code types into.
+    editing: Option<Edit>,
+    last: Option<&'static str>,
+    /// Where the caret goes between the characters of the field being typed
+    /// into, from the start of its text, as its font set them at its last
+    /// draw, for a press in it, which has no font.
+    carets: Vec<f32>,
+    /// A slider while it is held, as it was on the monitor when pressed,
+    /// and the value under the pointer.
+    held: Option<(&'static Row, Slider, f32)>,
+    picking: Option<Kind>,
+    /// While the list of fonts is open, how far it is scrolled, and the
+    /// family's row that opened it, by its path.
+    font_list: Option<f32>,
+    font_row: Option<&'static str>,
+    /// The scrollbar held, while its thumb is dragged.
+    bar: Option<layout::Bar>,
+    /// The widgets in the bar's parts, as the panel was last drawn, the
+    /// widget whose settings show, by its name, and a chip while dragged.
+    /// The fourth, the widgets on no part.
+    parts: [Vec<String>; 4],
+    selected: Option<String>,
+    dragging: Option<widgets::Drag>,
+    hovered: Option<Hit>,
+    /// Where the pointer is on the monitor, while it is on the card.
+    pointer: Option<(f32, f32)>,
+}
+
+impl Settings {
+    /// Whether it fills the monitor, rather than hangs as a panel.
+    pub fn full(&self) -> bool {
+        self.full
+    }
+
+    /// A panel again, as the settings open.
+    pub fn as_panel(&mut self) {
+        self.full = false;
+        self.keep = None;
+        self.dragging = None;
+    }
+
+    /// Filling the monitor, its animation runs.
+    pub fn animating(&self) -> bool {
+        self.full && self.focus.is_some()
+    }
+
+    pub fn holding(&self) -> bool {
+        self.held.is_some() || self.bar.is_some() || self.dragging.is_some()
+    }
+
+    /// The value under the pointer while row `path`'s slider is held.
+    fn held(&self, path: &str) -> Option<f32> {
+        self.held
+            .filter(|(row, ..)| row.path == path)
+            .map(|(_, _, v)| v)
+    }
+
+    /// Whether a press at `at`, on the card `card`, does something, for the
+    /// cursor that says so.
+    pub fn pressable(&self, at: (f32, f32), card: [Point; 2], changes: &Changes) -> bool {
+        let (local, size) = local(at, card);
+        !matches!(self.hit(local, size, changes), None | Some(Hit::Sheet))
+    }
+
+    /// The pointer moved to `at` on the card `card`, or with `None` left it.
+    /// Returns whether what lights up under it changed, which needs a frame.
+    pub fn hover(&mut self, at: Option<(f32, f32)>, card: [Point; 2], changes: &Changes) -> bool {
+        self.pointer = at;
+        let (local, size) = local(at.unwrap_or((-1.0, -1.0)), card);
+        let hit = at.and_then(|_| self.hit(local, size, changes));
+        let mut changed = std::mem::replace(&mut self.hovered, hit) != hit;
+        // A slider held keeps its own, wherever the drag goes.
+        if self.full
+            && self.picking.is_none()
+            && self.held.is_none()
+            && let Some(row) = self.row_at(local, size)
+            && self.focus.is_none_or(|(path, _)| path != row.path)
+        {
+            self.focus = Some((row.path, Instant::now()));
+            changed = true;
+        }
+        changed
+    }
+
+    /// A press at `at` on the monitor, `screen` large, on the card
+    /// `[p0, _]`.
+    pub fn press(
+        &mut self,
+        at: (f32, f32),
+        card: [Point; 2],
+        config: &Config,
+        screen: (f32, f32),
+        changes: &Changes,
+    ) -> Response {
+        let (local, size) = local(at, card);
+        let hit = self.hit(local, size, changes);
+        // A press elsewhere than in the field being typed into sets what it
+        // says, as Enter would, or where that is wrong, leaves it as it was.
+        if let Some(edit) = &self.editing
+            && hit != Some(Hit::Field(edit.path))
+            && !matches!(hit, Some(Hit::Code(_)))
+        {
+            return self.commit(false);
+        }
+        if let Some(kind) = self.picking {
+            return self.press_picker(kind, hit);
+        }
+        if let Some(Hit::Bar(bar)) = hit {
+            self.bar = Some(bar);
+            self.drag_bar(bar, local, size);
+            return Response::Redraw;
+        }
+        if let Some(Hit::Chip(part, i)) = hit {
+            self.press_chip(part, i, local, size);
+            return Response::Redraw;
+        }
+        if self.font_list.is_some() {
+            return self.press_fonts(hit);
+        }
+        match hit {
+            None | Some(Hit::Sheet) | Some(Hit::Look(_)) => Response::Nothing,
+            Some(Hit::Close) => Response::Close,
+            Some(Hit::Unset(path)) => Response::Unset(row_of(path).map_or(vec![path], Row::paths)),
+            Some(Hit::Full) => {
+                let tab = self.tab(size);
+                self.full = !self.full;
+                self.keep = Some(tab);
+                self.refocus(tab);
+                Response::Full(self.full)
+            }
+            Some(Hit::Page(i)) if i == self.page => Response::Nothing,
+            Some(Hit::Page(i)) => {
+                self.page = i;
+                self.keep = None;
+                self.refocus(self.tab(size));
+                Response::Redraw
+            }
+            Some(Hit::Tab(i)) if self.show_section(i, size) => Response::Redraw,
+            Some(Hit::Tab(_)) => Response::Nothing,
+            Some(Hit::Heading(i)) => {
+                self.fold(i, size);
+                Response::Redraw
+            }
+            Some(Hit::Picker(kind)) => {
+                self.picking = Some(kind);
+                Response::Redraw
+            }
+            Some(Hit::FontButton(path)) => {
+                self.open_fonts(size, config, path);
+                Response::Redraw
+            }
+            Some(Hit::FontItem(_)) | Some(Hit::Bar(_)) | Some(Hit::Chip(..)) => Response::Nothing,
+            Some(Hit::Code(i)) => self.press_code(i, size, config),
+            Some(Hit::Field(path)) => self.press_field(path, local, size, config),
+            Some(Hit::Slider(path)) => {
+                let Some(p) = self.placed(size, path) else {
+                    return Response::Nothing;
+                };
+                let Control::Slider(s) = p.row.control else {
+                    return Response::Nothing;
+                };
+                let s = s.on(screen, config.bar.orientation);
+                self.held = Some((p.row, s, s.at(local.0, p.track)));
+                Response::Redraw
+            }
+            Some(Hit::Corner(path, i)) => {
+                let Some(Control::Slider(Slider {
+                    corners: Some(corners),
+                    ..
+                })) = self.placed(size, path).map(|p| p.row.control)
+                else {
+                    return Response::Nothing;
+                };
+                let mut radii = (corners.get)(config);
+                let most = largest(radii);
+                radii[i] = match radii[i] {
+                    r if r > 0.0 => 0.0,
+                    _ if most > 0.0 => most,
+                    _ => CORNER,
+                };
+                Response::Change(corners.changes(radii))
+            }
+            Some(Hit::Toggle(path)) => {
+                let Some(p) = self.placed(size, path) else {
+                    return Response::Nothing;
+                };
+                let on = (p.row.get)(config) == Value::Bool(true);
+                Response::Change(vec![(path, Value::Bool(!on))])
+            }
+            Some(Hit::Segment(path, i)) => {
+                let Some(p) = self.placed(size, path) else {
+                    return Response::Nothing;
+                };
+                let Some(&(_, value)) = p.row.control.options().get(i) else {
+                    return Response::Nothing;
+                };
+                let chosen = Value::Text(value.into());
+                let change = match p.row.control {
+                    Control::Presets(presets) => presets::changes(&presets[i].animation),
+                    _ => vec![(path, chosen.clone())],
+                };
+                if (p.row.get)(config) == chosen {
+                    Response::Nothing
+                } else {
+                    Response::Change(change)
+                }
+            }
+        }
+    }
+
+    /// The scrollbar `bar` held with the pointer at `local` on a card
+    /// `size` large: what it scrolls follows the thumb. Returns whether it
+    /// moved.
+    fn drag_bar(&mut self, bar: layout::Bar, (_, y): (f32, f32), size: (f32, f32)) -> bool {
+        match bar {
+            layout::Bar::Fonts => {
+                let Some(top) = self.font_list else {
+                    return false;
+                };
+                let now = self.list(size).dragged(top, y);
+                self.font_list = Some(now);
+                now != top
+            }
+            layout::Bar::Rows => self.drag_rows(y, size),
+        }
+    }
+
+    /// The pointer moved to `at` while a slider is held: the value under
+    /// it shows. Returns whether that needs a frame.
+    pub fn drag(&mut self, at: (f32, f32), card: [Point; 2]) -> bool {
+        if self.dragging.is_some() {
+            let (local, size) = local(at, card);
+            return self.drag_chip(local, size);
+        }
+        if let Some(bar) = self.bar {
+            let (local, size) = local(at, card);
+            return self.drag_bar(bar, local, size);
+        }
+        let Some((row, s, v)) = self.held else {
+            return false;
+        };
+        let (local, size) = local(at, card);
+        let Some(p) = self.placed(size, row.path) else {
+            return false;
+        };
+        let now = s.at(local.0, p.track);
+        self.held = Some((row, s, now));
+        now != v
+    }
+
+    /// The button went up: a slider held sets its setting to where it was
+    /// let go.
+    pub fn release(&mut self, config: &Config) -> Response {
+        if self.bar.take().is_some() {
+            return Response::Redraw;
+        }
+        if self.dragging.is_some() {
+            return self.drop_chip();
+        }
+        match self.held.take() {
+            Some((
+                _,
+                Slider {
+                    corners: Some(c), ..
+                },
+                v,
+            )) => Response::Change(c.changes(round_corners((c.get)(config), v))),
+            Some((row, _, v)) => Response::Change(vec![(row.path, Value::Number(v))]),
+            None => Response::Nothing,
+        }
+    }
+}

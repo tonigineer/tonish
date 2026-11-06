@@ -1,22 +1,16 @@
 import signal
 
-from harness import wait_for
-
 
 def ended_cleanly(desktop):
-    assert wait_for(lambda: desktop.tonish.poll() is not None), "tonish still runs"
-    assert desktop.tonish.returncode == 0
+    desktop.wait_for_exit()
     assert not desktop.socket.exists(), "the socket file was left behind"
-    full = [(0, 0, 1920, 1080)] * 2
-    assert wait_for(lambda: desktop.workspaces() == full), (
-        f"the panels' room is still kept: {desktop.workspaces()}"
-    )
+    # The panels' room, given back.
+    desktop.wait_for_workspaces([(0, 0, 1920, 1080)] * 2)
 
 
 def test_msg_quit_ends_tonish(desktop):
     desktop.wait_for_panels()
-    sent = desktop.run_tonish("msg", "quit")
-    assert sent.returncode == 0, sent.stderr
+    desktop.msg("quit")
     # msg returns only once tonish has shut down, so the socket is gone now.
     assert not desktop.socket.exists(), "msg quit returned before tonish ended"
     ended_cleanly(desktop)

@@ -1,26 +1,29 @@
-use smithay_client_toolkit::reexports::client::{
-    Connection, Dispatch, Proxy, QueueHandle, WEnum,
-    protocol::{wl_keyboard, wl_pointer, wl_seat, wl_surface},
-};
+use std::time::Duration;
+
+use calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{
     Shape, WpCursorShapeDeviceV1,
 };
 use smithay_client_toolkit::seat::pointer::{
-    PointerData, PointerEvent, PointerEventKind, PointerHandler,
+    AxisScroll, PointerData, PointerEvent, PointerEventKind, PointerHandler,
 };
 use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
-use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::{delegate_pointer, delegate_seat};
 use tracing::{debug, trace, warn};
+use wayland_client::protocol::{wl_keyboard, wl_pointer, wl_seat, wl_surface};
+use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
 
-use super::{Engine, Role};
-use crate::app::{Button, Cursor, Key, On, SurfaceId};
+use super::{Engine, keys};
+use crate::app::{Button, Cursor, Key, On, Scroll};
 
-/// Linux's input-event-codes.h, which wl_pointer and wl_keyboard send.
+/// What a wheel's notch scrolls, in the pixels compositors pass on, as
+/// libinput turns a notch into 15 degrees.
+const NOTCH: f64 = 15.0;
+
+/// Linux's input-event-codes.h, which wl_pointer sends.
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
 const BTN_MIDDLE: u32 = 0x112;
-const KEY_ESC: u32 = 1;
 
 pub(crate) struct Pointer {
     seat: wl_seat::WlSeat,
@@ -59,25 +62,14 @@ impl Engine {
     /// pointer for the popup, and lies exactly over it, so that a position
     /// on one is the same on the other.
     fn on(&self, wl: &wl_surface::WlSurface) -> Option<On> {
-        let grab = self
+        if self
             .grab
             .as_ref()
-            .is_some_and(|g| g.popup.wl_surface() == wl);
-        if grab
-            || self
-                .popup
-                .as_ref()
-                .is_some_and(|p| p.role.wl_surface() == wl)
+            .is_some_and(|g| g.popup.wl_surface() == wl)
         {
             return Some(On::Popup);
         }
-        self.outs.iter().find_map(|o| {
-            let si = o.surfaces.iter().position(|s| match &s.role {
-                Role::Layer { layer, .. } => layer.wl_surface() == wl,
-                Role::Popup { .. } => false,
-            })?;
-            Some(On::Surface(o.info.id, SurfaceId(si)))
-        })
+        Some(self.on_of(self.target_of(wl)?))
     }
 }
 
@@ -112,7 +104,8 @@ impl SeatHandler for Engine {
                 }
                 Err(e) => warn!("cannot use the pointer, so clicks do nothing: {e}"),
             },
-            // Raw, without sctk's keyboard, which needs xkbcommon.
+            // Raw, without sctk's keyboard, which links xkbcommon rather
+            // than loads it.
             Capability::Keyboard => {
                 let keyboard = seat.get_keyboard(qh, ());
                 self.keyboards.push((seat, keyboard));
@@ -170,7 +163,11 @@ impl PointerHandler for Engine {
         };
         for event in events {
             let on = self.on(&event.surface);
-            let at = (event.position.0 as f32, event.position.1 as f32);
+            let zoom = on.map_or(1.0, |on| self.zoom(on));
+            let at = (
+                event.position.0 as f32 / zoom,
+                event.position.1 as f32 / zoom,
+            );
             match event.kind {
                 // The compositor leaves the cursor to the client over its
                 // surfaces, and shows whatever it last had without this.
@@ -180,6 +177,13 @@ impl PointerHandler for Engine {
                         // `show` sets it.
                         p.entered = Some((serial, Cursor::Grabbing));
                         p.show(Cursor::Default);
+                    }
+                    // Where it comes in is where it is, as a motion would
+                    // tell, which a pointer that comes in and rests there
+                    // sends none of.
+                    if let Some(on) = on {
+                        trace!(on = ?on, at = ?at, "entered");
+                        self.app.moved(on, at);
                     }
                 }
                 PointerEventKind::Press {
@@ -210,13 +214,22 @@ impl PointerHandler for Engine {
                         self.app.moved(on, at);
                     }
                 }
+                PointerEventKind::Axis {
+                    vertical, source, ..
+                } => {
+                    if let Some(on) = on
+                        && let Some(scroll) = scroll(&vertical, source, zoom)
+                    {
+                        trace!(on = ?on, at = ?at, scroll = ?scroll, "scrolled");
+                        self.app.scrolled(on, at, scroll);
+                    }
+                }
                 PointerEventKind::Leave { .. } => {
                     if let Some(on) = on {
                         trace!(on = ?on, "left");
                         self.app.left(on);
                     }
                 }
-                _ => {}
             }
             if let Some(on) = on
                 && !matches!(event.kind, PointerEventKind::Leave { .. })
@@ -230,6 +243,27 @@ impl PointerHandler for Engine {
     }
 }
 
+/// A wheel's notches, or a touchpad's pixels in the app's, which a
+/// compositor older than wl_seat 5 sends without naming their source; a
+/// wheel then says how many notches it turned.
+fn scroll(axis: &AxisScroll, source: Option<wl_pointer::AxisSource>, zoom: f32) -> Option<Scroll> {
+    if axis.absolute == 0.0 {
+        return None;
+    }
+    let wheel = match source {
+        Some(source) => matches!(
+            source,
+            wl_pointer::AxisSource::Wheel | wl_pointer::AxisSource::WheelTilt
+        ),
+        None => axis.discrete != 0,
+    };
+    Some(if wheel {
+        Scroll::Steps((axis.absolute / NOTCH) as f32)
+    } else {
+        Scroll::Pixels(axis.absolute as f32 / zoom)
+    })
+}
+
 impl Dispatch<wl_keyboard::WlKeyboard, ()> for Engine {
     fn event(
         engine: &mut Self,
@@ -239,18 +273,128 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Engine {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        // The keymap's descriptor closes as the event drops, unread.
-        if let wl_keyboard::Event::Key {
-            key: KEY_ESC,
-            state: WEnum::Value(wl_keyboard::KeyState::Pressed),
-            ..
-        } = event
-        {
-            debug!(key = ?Key::Escape, "key");
-            engine.app.key(Key::Escape);
+        match event {
+            wl_keyboard::Event::Keymap {
+                format: WEnum::Value(wl_keyboard::KeymapFormat::XkbV1),
+                fd,
+                size,
+            } => match keys::Keymap::new(fd, size) {
+                Ok(keymap) => engine.keymap = Some(keymap),
+                Err(e) => {
+                    engine.keymap = None;
+                    warn!("keys type nothing, as without a layout: {e}");
+                }
+            },
+            wl_keyboard::Event::Modifiers {
+                mods_depressed,
+                mods_latched,
+                mods_locked,
+                group,
+                ..
+            } => {
+                if let Some(k) = &mut engine.keymap {
+                    k.modifiers(mods_depressed, mods_latched, mods_locked, group);
+                }
+            }
+            wl_keyboard::Event::RepeatInfo { rate, delay } => {
+                engine.repeat_info = (rate, delay);
+            }
+            wl_keyboard::Event::Key {
+                key,
+                state: WEnum::Value(state),
+                ..
+            } => {
+                // A keyboard repeats the last key pressed, until it is let go.
+                let pressed = state == wl_keyboard::KeyState::Pressed;
+                if pressed || engine.repeating.is_some_and(|(code, _)| code == key) {
+                    engine.stop_repeat();
+                }
+                if !pressed {
+                    return;
+                }
+                let (keys, repeats) = match &engine.keymap {
+                    Some(k) => (k.press(key), k.repeats(key)),
+                    None => (keys::raw(key).into_iter().collect(), false),
+                };
+                for &k in &keys {
+                    debug!(key = ?k, "key");
+                    engine.app.key(k);
+                }
+                if repeats && !keys.is_empty() {
+                    engine.repeat(key, keys);
+                }
+            }
+            wl_keyboard::Event::Leave { .. } => engine.stop_repeat(),
+            _ => {}
+        }
+    }
+}
+
+impl Engine {
+    /// The keys pressed with evdev code `code` again while it is held, as
+    /// the compositor's rate of repeat has it: after its delay, then that
+    /// many times a second. A rate of 0 repeats none.
+    fn repeat(&mut self, code: u32, keys: Vec<Key>) {
+        let (rate, delay) = self.repeat_info;
+        if rate <= 0 {
+            return;
+        }
+        let every = Duration::from_secs_f64(1.0 / rate as f64);
+        let first = Duration::from_millis(delay.max(0) as u64);
+        let timer =
+            self.handle
+                .insert_source(Timer::from_duration(first), move |_, _, e: &mut Engine| {
+                    for &k in &keys {
+                        e.app.key(k);
+                    }
+                    TimeoutAction::ToDuration(every)
+                });
+        match timer {
+            Ok(token) => self.repeating = Some((code, token)),
+            Err(e) => warn!("cannot repeat a held key: {e}"),
+        }
+    }
+
+    fn stop_repeat(&mut self) {
+        if let Some((_, token)) = self.repeating.take() {
+            self.handle.remove(token);
         }
     }
 }
 
 delegate_seat!(Engine);
 delegate_pointer!(Engine);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn axis(absolute: f64, discrete: i32) -> AxisScroll {
+        AxisScroll {
+            absolute,
+            discrete,
+            ..AxisScroll::default()
+        }
+    }
+
+    #[test]
+    fn a_wheel_scrolls_in_notches_and_a_touchpad_in_the_app_s_pixels() {
+        let wheel = Some(wl_pointer::AxisSource::Wheel);
+        let finger = Some(wl_pointer::AxisSource::Finger);
+        assert_eq!(scroll(&axis(30.0, 2), wheel, 1.5), Some(Scroll::Steps(2.0)));
+        assert_eq!(
+            scroll(&axis(-7.5, 0), wheel, 1.0),
+            Some(Scroll::Steps(-0.5))
+        );
+        assert_eq!(
+            scroll(&axis(12.0, 0), finger, 1.5),
+            Some(Scroll::Pixels(8.0))
+        );
+        assert_eq!(scroll(&axis(15.0, 1), None, 1.0), Some(Scroll::Steps(1.0)));
+        assert_eq!(
+            scroll(&axis(15.0, 0), None, 1.0),
+            Some(Scroll::Pixels(15.0))
+        );
+        assert_eq!(scroll(&axis(0.0, 0), finger, 1.0), None);
+    }
+}

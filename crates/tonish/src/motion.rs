@@ -62,6 +62,13 @@ impl Spring {
     }
 }
 
+/// As GLSL's, except that `b` may be below `a`, for a curve that falls,
+/// which GLSL leaves undefined and the liquid's sums rely on.
+pub(crate) fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

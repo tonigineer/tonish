@@ -8,6 +8,18 @@
 --     luau-lsp analyze --definitions @tonish=tonish.d.luau config.luau
 
 export type Orientation = "horizontal" | "vertical"
+export type PingStyle = "below" | "behind" | "bars"
+export type Look =
+    "soft"
+    | "bold"
+    | "material"
+    | "square"
+    | "line"
+    | "field"
+    | "dots"
+    | "labels"
+    | "glow"
+    | "hardware"
 
 export type Radius = number | {
     top_left: number?,
@@ -22,7 +34,13 @@ export type Motion = {
 }
 
 export type Settings = {
+    scale: number?,
     border: number?,
+    font: {
+        family: string?,
+        size: number?,
+        weight: number?,
+    }?,
     bar: {
         orientation: Orientation?,
         thickness: number?,
@@ -75,6 +93,56 @@ export type Settings = {
         radius: number?,
         color: string?,
     }?,
+    clock: {
+        format: string?,
+        panel: string?,
+        hover: string?,
+    }?,
+    switch: {
+        command: string?,
+        label: string?,
+    }?,
+    widgets: {
+        left: { string }?,
+        center: { string }?,
+        right: { string }?,
+        capsule: {
+            show: boolean?,
+            border: number?,
+            radius: number?,
+            padding: number?,
+        }?,
+    }?,
+    net: {
+        histogram: boolean?,
+        seconds: number?,
+        rates: boolean?,
+        graph: number?,
+        sample: number?,
+        floor: number?,
+        ping: boolean?,
+        ping_host: string?,
+        ping_every: number?,
+        ping_style: PingStyle?,
+        adapters: { string }?,
+        colors: {
+            up: string?,
+            down: string?,
+            good: string?,
+            warn: string?,
+            bad: string?,
+        }?,
+        font: {
+            family: string?,
+            size: number?,
+            weight: number?,
+        }?,
+    }?,
+    controls: {
+        slider: Look?,
+        toggle: Look?,
+        choice: Look?,
+    }?,
 }
 
 declare monitor: {
@@ -82,6 +150,25 @@ declare monitor: {
     width: number,
     height: number,
     scale: number,
+}
+
+declare Look: {
+    Soft: Look,
+    Bold: Look,
+    Material: Look,
+    Square: Look,
+    Line: Look,
+    Field: Look,
+    Dots: Look,
+    Labels: Look,
+    Glow: Look,
+    Hardware: Look,
+}
+
+declare PingStyle: {
+    Below: PingStyle,
+    Behind: PingStyle,
+    Bars: PingStyle,
 }
 
 declare Orientation: {

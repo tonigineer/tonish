@@ -4,13 +4,12 @@
 
 use std::collections::VecDeque;
 use std::fs;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use engine::{Anchor, Drawn, Layer, On, Output, SurfaceSpec};
-use renderer::{Font, Point, RoundedRect, Scene};
-use tracing::{debug, warn};
+use renderer::{Point, RoundedRect, Scene};
 
+use crate::fonts::{Family, Fonts};
 use crate::theme::Theme;
 
 /// Logical pixels.
@@ -25,9 +24,6 @@ pub struct Hud {
     /// What `tonish msg hud` last asked for, which goes over the settings'
     /// `hud.show` on every monitor until a save changes that.
     pub toggled: Option<bool>,
-    font: Option<Font>,
-    /// Asked for once, so that a system without a font warns once.
-    looked_for_font: bool,
     /// The frames of every surface but these figures' own, of the last
     /// second.
     frames: VecDeque<(Instant, On, Drawn)>,
@@ -46,8 +42,6 @@ impl Default for Hud {
     fn default() -> Self {
         Self {
             toggled: None,
-            font: None,
-            looked_for_font: false,
             frames: VecDeque::new(),
             gpu: None,
             cpu: Cpu {
@@ -94,7 +88,15 @@ impl Hud {
         }
     }
 
-    pub fn draw(&mut self, scene: &mut Scene, out: &Output, scale: f32, now: Instant, t: &Theme) {
+    pub fn draw(
+        &mut self,
+        scene: &mut Scene,
+        out: &Output,
+        scale: f32,
+        now: Instant,
+        t: &Theme,
+        fonts: &mut Fonts,
+    ) {
         self.forget(now);
         self.cpu.update(now);
         scene.push(RoundedRect {
@@ -104,7 +106,7 @@ impl Hud {
             color: t.surface.alpha(0.85),
         });
         let lines = self.lines(out);
-        let Some(font) = self.font() else {
+        let Some(font) = fonts.get(Family::Mono) else {
             return;
         };
         let line = font.line_height(TEXT);
@@ -144,13 +146,7 @@ impl Hud {
                 rss_mib()
             ),
             format!("gpu {device}"),
-            format!(
-                "{} {}x{} @{}",
-                out.name.as_deref().unwrap_or("unnamed"),
-                out.size.0,
-                out.size.1,
-                out.scale
-            ),
+            format!("{} {}x{} @{}", name(out), out.size.0, out.size.1, out.scale),
         ]
     }
 
@@ -166,36 +162,11 @@ impl Hud {
         }
         counts.iter().map(|(_, n)| *n).max().unwrap_or(0)
     }
-
-    /// The system's monospace font, as fontconfig picks it, loaded at the
-    /// first draw rather than at start, so that tonish starts as fast
-    /// without the figures.
-    fn font(&mut self) -> Option<&mut Font> {
-        if !self.looked_for_font {
-            self.looked_for_font = true;
-            match monospace() {
-                Ok(font) => self.font = Some(font),
-                Err(e) => warn!("the figures show without text, for want of a font: {e}"),
-            }
-        }
-        self.font.as_mut()
-    }
 }
 
-fn monospace() -> Result<Font, String> {
-    let started = Instant::now();
-    let out = Command::new("fc-match")
-        .args(["--format=%{file}", "monospace"])
-        .output()
-        .map_err(|e| format!("cannot run fc-match: {e}"))?;
-    let path = String::from_utf8_lossy(&out.stdout).into_owned();
-    if !out.status.success() || path.is_empty() {
-        return Err("fc-match names no monospace font".into());
-    }
-    let bytes = fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
-    let font = Font::from_bytes(&bytes).map_err(|e| format!("{path}: {e}"))?;
-    debug!(file = %path, took = ?started.elapsed(), "font loaded");
-    Ok(font)
+/// As the figures name a monitor, which the log names it by too.
+pub fn name(out: &Output) -> &str {
+    out.name.as_deref().unwrap_or("unnamed")
 }
 
 impl Cpu {
@@ -246,6 +217,7 @@ fn rss_mib() -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::output;
     use engine::{OutputId, SurfaceId};
 
     fn drawn(ms: u64) -> Drawn {
@@ -279,10 +251,8 @@ mod tests {
         hud.gpu_started("NVIDIA GeForce RTX 4090/PCIe/SSE2");
         hud.drew(On::Popup, drawn(2), Instant::now());
         let out = Output {
-            id: OutputId(1),
-            name: Some("DP-1".into()),
-            size: (1920.0, 1080.0),
             scale: 2,
+            ..output(1, "DP-1")
         };
         let lines = hud.lines(&out);
         assert!(lines[1].starts_with("fps 1 "), "{lines:?}");
