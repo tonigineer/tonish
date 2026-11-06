@@ -1,17 +1,20 @@
 //! Drawing the launcher: its icon, the field, and the rows of the list.
 
-use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape, Window};
+use renderer::{Bitmap, Circle, Point, Rgba, RoundedRect, Scene, Shape, Window};
 
 use super::history;
 use super::run::Line;
 use super::state::State;
 use super::{Launcher, Mode, SIDE};
 use crate::fonts::Family;
+use crate::icons::{self, Icon};
 use crate::widgets::{Align, Pen};
 
-/// What stands before a row's name: an app's first letter in its colour, a
-/// mode's mark, a clock for a command used before, or nothing.
+/// What stands before a row's name: an app's icon, by its name, with its
+/// letter and colour for where its theme has none; an app's letter alone;
+/// a mode's mark; a clock for a command used before; or nothing.
 enum Tile<'a> {
+    Icon(&'a str, String, Rgba),
     Letter(String, Rgba),
     Mark(&'a str, Rgba),
     Clock(Rgba),
@@ -241,7 +244,7 @@ impl Launcher {
                         let letter = (app.name.chars().take(1))
                             .flat_map(char::to_uppercase)
                             .collect();
-                        Tile::Letter(letter, hue(&app.name))
+                        Tile::Icon(&app.icon, letter, hue(&app.name))
                     } else {
                         Tile::Blank
                     };
@@ -328,26 +331,47 @@ impl Launcher {
                 color,
             })
         };
+        // The icon, drawn at the tile's size in the surface's pixels, or its
+        // letter where no theme has it.
+        let tile = match tile {
+            Tile::Icon(icon, letter, c) => {
+                let px = (size * pen.scale).round().max(1.0) as u32;
+                match icons::icon(icon, px) {
+                    Icon::Ready(pixmap) => {
+                        scene.push(Bitmap::new(pixmap, Point::new(tx, ty), pen.scale, fade));
+                        None
+                    }
+                    // A faint tile where the icon will be, rather than its
+                    // letter, which would jump to the icon a moment later.
+                    Icon::Coming => {
+                        square(scene, t.on_surface.alpha(0.06 * fade));
+                        None
+                    }
+                    Icon::Missing => Some(Tile::Letter(letter, c)),
+                }
+            }
+            tile => Some(tile),
+        };
         let x = match tile {
-            Tile::Blank => r0.x + self.grown(12.0),
+            Some(Tile::Blank) => r0.x + self.grown(12.0),
             _ => tx + size + self.grown(10.0),
         };
         match tile {
-            Tile::Letter(letter, c) => {
+            Some(Tile::Letter(letter, c)) => {
                 square(scene, c.alpha(0.22 * fade));
                 pen.text(scene, &letter, middle, size * 0.5, c.alpha(fade));
             }
-            Tile::Mark(m, c) => {
+            Some(Tile::Mark(m, c)) => {
                 square(scene, c.alpha(0.22 * fade));
                 let color = c.alpha(fade);
                 let small = size * 0.55;
                 pen.write_in(Family::Mono, scene, m, middle, Align::Middle, small, color);
             }
-            Tile::Clock(c) => {
+            Some(Tile::Clock(c)) => {
                 square(scene, c.alpha(0.12 * fade));
                 clock(scene, middle, size * 0.26, c.alpha(0.9 * fade));
             }
-            Tile::Blank => {}
+            Some(Tile::Blank | Tile::Icon(..)) | None => {}
         }
         let mid = (r0.y + r1.y) / 2.0;
         let room = r1.x - x - self.grown(8.0);

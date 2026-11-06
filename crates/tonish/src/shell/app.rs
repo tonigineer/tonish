@@ -94,6 +94,9 @@ impl App for Shell {
     /// such as the clock's next minute, is drawn.
     fn to_redraw(&mut self) -> Redraw {
         self.step_theme();
+        if crate::icons::arrived() && self.content == Content::Widget(launcher::NAME) {
+            self.draw_popup_again();
+        }
         self.refresh_about();
         match self.tick {
             None => self.tick(false),

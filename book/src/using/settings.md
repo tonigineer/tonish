@@ -222,7 +222,7 @@ With `width` and `inverse_radius` both at 0 there is no frame. With either set, 
 | `width` | How long [the launcher's](#the-launcher) field is, and how wide its list, in pixels, from 160 to 800. | `340` |
 | `placeholder` | What the empty field says while it finds apps. | `"Search apps"` |
 | `descriptions` | `true` shows under each row's name what it is: an app's generic name or comment, or when a command last ran. Every row is taller with it. | `true` |
-| `tiles` | `true` puts a tile before each app's name, with its first letter in a colour of its own. | `true` |
+| `tiles` | `true` puts each app's icon before its name, from your desktop's icon theme, or where the theme has none, a tile with its first letter in a colour of its own. | `true` |
 | `border` | The line round the field, in pixels, from 0 to 4, in the mode's colour. `0` draws none. | `0` |
 | `fill` | How much of the mode's colour fills the field, from 0, none, to 1. | `0.08` |
 | `position` | Where it opens: see below. | `{ horizontal = Position.Bar, vertical = Position.Top }` |
@@ -325,7 +325,7 @@ A click on a row does what Enter does, and runs a command from before as it ran 
 
 The apps are those your desktop files describe, in the `applications` folder of `$XDG_DATA_HOME`, `~/.local/share` by default, and of each folder in `$XDG_DATA_DIRS`, or without it, of Flatpak's, `/usr/local/share` and `/usr/share`; yours hide the system's of the same name. An app that asks not to be shown, or to be shown only on other desktops than `$XDG_CURRENT_DESKTOP`'s, is left out. tonish reads them as the launcher first opens, and again only once a folder they are in has changed, as installing or removing an app changes it.
 
-An app matches by the start of its name, then by a word in its name that starts with what you type, then anywhere in its name, then by a word of its generic name, its comment, its keywords or its command, and last by its letters in order, each at the start of a word or right after the one before, as `lw` finds LibreOffice Writer. The best come first, and among those as good, the shorter name.
+An app matches by the start of its name, then by a word in its name that starts with what you type, then anywhere in its name, then by a word of its generic name, its comment, its keywords or its command, and last by its letters in order, each at the start of a word or right after the one before, as `lw` finds LibreOffice Writer. The best come first, and among those as good, the shorter name. With `tiles`, each has its icon, from your desktop's icon theme, as `gsettings get org.gnome.desktop.interface icon-theme` names it, the themes that theme inherits from, hicolor, and `/usr/share/pixmaps`. tonish draws an icon in the background the first time a row shows it, a faint tile standing in meanwhile, and keeps the last 128 drawn; an app whose icon no theme has gets a tile with its first letter. An icon theme changed while tonish runs shows after a restart.
 
 Enter starts the app with bash, on its own: from your home folder, its output gone, and apart from tonish, so that it goes on after tonish ends. An app that wants a terminal starts in [`run.terminal`](#the-settings).
 

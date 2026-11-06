@@ -16,6 +16,8 @@ pub(super) struct App {
     pub about: String,
     pub exec: String,
     pub terminal: bool,
+    /// As its desktop file names it, a theme's name or a path.
+    pub icon: String,
     /// Its name, and everything else it is found by, in lower case once
     /// rather than at every key.
     lower: String,
@@ -190,6 +192,7 @@ pub(super) fn parse(text: &str, desktops: &[String]) -> Option<App> {
         about,
         exec,
         terminal: yes("Terminal"),
+        icon: get.get("Icon").map_or(String::new(), |s| s.to_string()),
     })
 }
 
@@ -284,6 +287,7 @@ mod tests {
         assert_eq!(app.name, "Files");
         assert_eq!(app.about, "File Manager");
         assert_eq!(app.exec, "nautilus --new-window");
+        assert_eq!(app.icon, "org.gnome.Nautilus");
         assert!(!app.terminal);
         let comment = parse(&entry("Name=A\nComment=Says more\nExec=a"), &[]).unwrap();
         assert_eq!(comment.about, "Says more");

@@ -328,8 +328,9 @@ local settings: Settings = {
         -- What the empty field says.
         placeholder = "Search apps",
 
-        -- Whether each row shows what it is under its name, and an app a
-        -- tile with its first letter before it.
+        -- Whether each row shows what it is under its name, and an app its
+        -- icon before it, from the desktop's icon theme, or where the theme
+        -- has none, a tile with its first letter.
         descriptions = true,
         tiles = true,
 

@@ -104,7 +104,7 @@ pub(in crate::settings) const ROWS: &[Row] = &[
     },
     Row {
         path: "launcher.tiles",
-        about: "Whether each app has a tile with its first letter before its name, in a colour of its own.",
+        about: "Whether each app has its icon before its name, from the desktop's icon theme, or where the theme has none, a tile with its first letter in a colour of its own.",
         set: |c, v| c.launcher.tiles = *v == Value::Bool(true),
         label: "Tiles",
         control: Control::Toggle,

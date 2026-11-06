@@ -108,7 +108,7 @@ The figures themselves don't count: they would show their own two frames a secon
 | `WAYLAND_DISPLAY` | The compositor to connect to, `wayland-0` if unset. Its name is also part of the socket's name, so that a nested session gets a socket of its own. |
 | `XDG_RUNTIME_DIR` | The folder for the socket. Without it, tonish runs without a socket: no messages, and nothing stops a second tonish. `tonish msg` then fails. |
 | `XDG_CONFIG_HOME`, `HOME` | Where the [settings](settings.md) are, and the [colour schemes'](settings.md#the-colours) palettes. |
-| `XDG_DATA_HOME`, `XDG_DATA_DIRS` | Where the [launcher](settings.md#apps) finds the apps' desktop files. |
+| `XDG_DATA_HOME`, `XDG_DATA_DIRS` | Where the [launcher](settings.md#apps) finds the apps' desktop files and the icon themes. |
 | `XDG_CURRENT_DESKTOP` | The desktops whose apps the launcher shows, for apps shown only on some. |
 | `XDG_STATE_HOME` | Where the launcher keeps the commands run. |
 | `TERMINAL` | What runs a command in a terminal, where [`launcher.run.terminal`](settings.md#the-settings) is blank. |

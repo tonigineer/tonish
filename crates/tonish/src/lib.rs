@@ -11,6 +11,7 @@ pub mod fonts;
 pub mod frame;
 pub mod hang;
 pub mod hud;
+pub mod icons;
 pub mod ipc;
 pub mod liquid;
 pub mod logging;

@@ -123,6 +123,7 @@ pub fn run(app: Box<dyn App>, options: Options) -> Result<(), String> {
         None => None,
     };
 
+    crate::nudge::listen(&event_loop.handle())?;
     let shm = Shm::bind(&globals, &qh).map_err(|_| "no wl_shm")?;
     let watch = Watch::start(app.watched(), &event_loop.handle())?;
 
