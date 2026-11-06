@@ -9,6 +9,7 @@ renderer.workspace = true
 engine.workspace = true
 clap.workspace = true
 jiff.workspace = true
+libloading.workspace = true
 mlua.workspace = true
 serde.workspace = true
 serde_json.workspace = true

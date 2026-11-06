@@ -7,7 +7,6 @@ use super::{Monitor, Screen, Shell};
 use crate::changes::{self, Changes};
 use crate::config::{self, Config};
 use crate::hud;
-use crate::panel::Component;
 use crate::settings;
 
 impl Shell {
@@ -46,26 +45,37 @@ impl Shell {
         self.retheme(self.monitors.len() > 1);
         // Its widgets' changes, from now on.
         self.tick = None;
-        self.follow_traffic();
+        self.follow_widgets();
     }
 
-    /// Has the traffic gathered as [`Shell::traffic`] says.
-    fn follow_traffic(&self) {
+    /// Has the widgets that gather their figures on threads, the traffic,
+    /// the system and the GPU, follow the bars that hold them.
+    fn follow_widgets(&self) {
         crate::widgets::net::follow(self.traffic());
+        let system = self.holding("system").map(|m| &m.config.system);
+        let gpu = self.holding("gpu").map(|m| &m.config.gpu);
+        crate::widgets::stats::follow(system, gpu);
     }
 
     /// The traffic's settings of the first monitor whose bar holds the
     /// traffic widget, or none where none does.
     pub(super) fn traffic(&self) -> Option<&config::Net> {
+        self.holding("net").map(|m| &m.config.net)
+    }
+
+    /// The first monitor, in the compositor's order, whose bar holds widget
+    /// `name`: its settings are those its threads follow.
+    pub(super) fn holding(&self, name: &str) -> Option<&Monitor> {
         let mut ids: Vec<_> = self.monitors.keys().copied().collect();
         ids.sort_by_key(|id| id.0);
         let holds = |m: &&Monitor| {
-            (m.screen.panels.iter())
-                .any(|p| p.components.iter().any(|c| matches!(c, Component::Net(_))))
+            (m.screen.panels.iter()).any(|p| {
+                p.components
+                    .iter()
+                    .any(|c| c.widget().is_some_and(|w| w.name() == name))
+            })
         };
-        (ids.iter().map(|id| &self.monitors[id]))
-            .find(holds)
-            .map(|m| &m.config.net)
+        (ids.iter().map(|id| &self.monitors[id])).find(holds)
     }
 
     /// A broken file keeps the settings from before instead of stopping the
@@ -143,7 +153,7 @@ impl Shell {
                 self.tick = None;
             }
         }
-        self.follow_traffic();
+        self.follow_widgets();
         self.retheme(true);
         // An open card takes the new settings in the middle of its motion,
         // and moves with its panel, or goes with it.

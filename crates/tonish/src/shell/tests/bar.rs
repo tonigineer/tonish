@@ -182,3 +182,21 @@ fn the_traffic_is_gathered_only_for_a_bar_that_holds_its_widget() {
         "not on the shipped bar"
     );
 }
+
+#[test]
+fn the_system_s_and_the_gpu_s_figures_follow_the_bars_that_hold_them() {
+    let source = "return { widgets = { right = { \"system\", \"gpu\" } }, gpu = { device = 2 } }";
+    let mut shell = shell_on_dp1(source);
+    assert!(shell.holding("system").is_some());
+    assert_eq!(shell.holding("gpu").map(|m| m.config.gpu.device), Some(2.0));
+    assert!(
+        shell_on_dp1(SHIPPED).holding("system").is_none(),
+        "not on the shipped bar"
+    );
+    // They answer to a widget's messages, and their panels hang from them.
+    assert_eq!(shell.message("system toggle").text, "opened");
+    assert_eq!(shell.message("gpu open").text, "ok");
+    assert_eq!(shell.content, Content::Widget("gpu"));
+    let reply = shell_on_dp1(SHIPPED).message("gpu").text;
+    assert_eq!(reply, "error: there is no gpu on the bar");
+}

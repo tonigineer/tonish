@@ -32,6 +32,16 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: Action,
     },
+    /// The system on the bar: print the CPU's and the memory's use, or open, close or toggle its panel
+    System {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
+    /// The GPU on the bar: print its use and its memory's, or open, close or toggle its panel
+    Gpu {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
     /// The launcher on the bar: print what is typed in it, or open, close or toggle it, ready to type into
     Launcher {
         #[arg(value_enum, default_value_t)]
@@ -80,6 +90,8 @@ impl Message {
             Message::Hud => "hud".into(),
             Message::Clock { action } => format!("clock {}", action.name()),
             Message::Net { action } => format!("net {}", action.name()),
+            Message::System { action } => format!("system {}", action.name()),
+            Message::Gpu { action } => format!("gpu {}", action.name()),
             Message::Launcher { action } => format!("launcher {}", action.name()),
             Message::Vim => "vim".into(),
         }
@@ -144,6 +156,8 @@ mod tests {
         for &action in Action::value_variants() {
             messages.push(Message::Clock { action });
             messages.push(Message::Net { action });
+            messages.push(Message::System { action });
+            messages.push(Message::Gpu { action });
             messages.push(Message::Launcher { action });
         }
         for message in messages {

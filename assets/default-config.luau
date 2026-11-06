@@ -313,6 +313,38 @@ local settings: Settings = {
         },
     },
 
+    -- The system widget, "system" in `widgets`: how much of the CPU and of
+    -- the memory is in use, each as a number over a thin meter. Its panel
+    -- has both large with a graph of the last readings, a bar for each
+    -- core, and the swap, the tasks, the time since boot, the network's
+    -- rates, the CPU's clock and its temperature. It reads them only while
+    -- a bar holds it.
+    system = {
+        -- Which of the two the bar shows; with neither, only its mark.
+        cpu = true,
+        memory = true,
+
+        -- How many readings the panel's graphs show, 20 to 300, and how
+        -- many seconds apart they are, 0.5 to 5.
+        graph = 60,
+        sample = 1,
+    },
+
+    -- The GPU widget, "gpu" in `widgets`: how much of the GPU and of its
+    -- memory is in use, from NVIDIA's driver or amdgpu, as the system
+    -- widget shows the CPU. Its panel adds the GPU's temperature, power,
+    -- clocks and fan, and the programs with the most of its memory.
+    gpu = {
+        usage = true,
+        memory = true,
+        graph = 60,
+        sample = 1,
+
+        -- Which GPU, by its place among them, NVIDIA's first: 0 for the
+        -- first, up to 7.
+        device = 0,
+    },
+
     -- The launcher, "launcher" in `widgets`: a click on it opens a field to
     -- type into, and what matches shows in a list under it. Enter, or a
     -- click on one, takes it. It has three modes, by what is typed first:

@@ -1527,6 +1527,7 @@ dependencies = [
  "clap",
  "engine",
  "jiff",
+ "libloading",
  "mlua",
  "png",
  "renderer",

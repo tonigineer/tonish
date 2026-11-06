@@ -456,6 +456,8 @@ impl App for Shell {
             }
             Some(Message::Clock { action }) => reply(self.widget_message("clock", action)),
             Some(Message::Net { action }) => reply(self.widget_message("net", action)),
+            Some(Message::System { action }) => reply(self.widget_message("system", action)),
+            Some(Message::Gpu { action }) => reply(self.widget_message("gpu", action)),
             Some(Message::Hud) => {
                 let show = self.toggle_hud();
                 reply(if show { "shown" } else { "hidden" })

@@ -30,6 +30,7 @@ Three kinds of tests deserve a mention:
 | `test_net.py` | With its ping off, the traffic tells the rates it shows, a click on it opens and closes its panel, `tonish msg net open`, `toggle` and `close` do too, its messages say so when no bar holds it, the bar is drawn ten times a second while it does, and on a bar down a side every widget keeps inside the bar |
 | `test_launcher.py` | The launcher answers `tonish msg launcher` and takes what is typed once it has the keyboard; Enter starts the app found, runs a command after a `!` on its own, or with Shift in the terminal set, and keeps it; `tonish msg vim` opens the command line, whose Tab completes and whose `theme light` turns the bar light. The tests type on a US layout, with Shift as the modifiers the compositor passes on |
 | `test_theme.py` | `theme.mode` and `theme.scheme` colour the bar |
+| `test_stats.py` | The system tells its CPU and memory once it has read them twice, the GPU its figures or that it has none, a message opens and closes the system's panel, and neither answers without a bar that holds it |
 | `test_hud.py` | The figures in the corner show text without taking room from windows, `tonish msg hud` hides and shows them, `hud.show = false` hides them until `tonish msg hud`, and they draw a few times a second |
 | `test_timing.py` | How long drawing takes on this machine's GPU: warm and cold redraws, and resizes, each within a budget |
 

@@ -150,6 +150,14 @@ pub fn follow(net: Option<&config::Net>) {
     traffic::follow(net);
 }
 
+/// The bytes received and sent since boot by the cards in `dev`, as
+/// `/proc/net/dev` lists them, summed as the traffic counts them by
+/// default.
+pub(crate) fn card_totals(dev: &str) -> (u64, u64) {
+    let (rx, tx, _) = traffic::sum(dev, &[], traffic::look);
+    (rx, tx)
+}
+
 /// Ends the `ping` the traffic runs, before a new build starts in this
 /// process's place.
 pub fn stop() {

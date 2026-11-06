@@ -144,6 +144,19 @@ export type Settings = {
             weight: number?,
         }?,
     }?,
+    system: {
+        cpu: boolean?,
+        memory: boolean?,
+        graph: number?,
+        sample: number?,
+    }?,
+    gpu: {
+        usage: boolean?,
+        memory: boolean?,
+        graph: number?,
+        sample: number?,
+        device: number?,
+    }?,
     launcher: {
         width: number?,
         placeholder: string?,

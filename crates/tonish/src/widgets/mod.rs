@@ -8,6 +8,7 @@
 pub mod clock;
 pub mod launcher;
 pub mod net;
+pub mod stats;
 pub mod switch;
 
 use std::time::Duration;
@@ -22,6 +23,7 @@ use crate::theme::Theme;
 pub use clock::Clock;
 pub use launcher::Launcher;
 pub use net::Net;
+pub use stats::Stats;
 pub use switch::Switch;
 
 /// The room a widget has across its bar, which it shrinks to fit, on a bar
@@ -207,7 +209,7 @@ pub struct Kind {
 /// Every widget there is, in the order the settings panel lists them. A
 /// new widget is a module here, a line here, a `Component` it makes in
 /// `panel.rs`, and its settings' rows in `settings/widgets/`.
-pub const KINDS: [Kind; 5] = [
+pub const KINDS: [Kind; 7] = [
     Kind {
         name: "logo",
         title: "Logo",
@@ -219,6 +221,14 @@ pub const KINDS: [Kind; 5] = [
     Kind {
         name: "net",
         title: "Traffic",
+    },
+    Kind {
+        name: "system",
+        title: "System",
+    },
+    Kind {
+        name: "gpu",
+        title: "GPU",
     },
     Kind {
         name: "switch",

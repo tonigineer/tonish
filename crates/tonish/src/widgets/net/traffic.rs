@@ -324,7 +324,7 @@ fn count(state: &Mutex<Traffic>) {
 }
 
 /// What sysfs says of interface `name`: its kind, and whether it is up.
-fn look(name: &str) -> (Kind, bool) {
+pub(super) fn look(name: &str) -> (Kind, bool) {
     let state = std::fs::read_to_string(format!("/sys/class/net/{name}/operstate"));
     // Loopback says "unknown", as do tunnels while they carry traffic.
     let up = state.is_ok_and(|s| matches!(s.trim(), "up" | "unknown"));
@@ -334,7 +334,7 @@ fn look(name: &str) -> (Kind, bool) {
 /// The counters in `dev`, as `/proc/net/dev` lists them, of the interfaces
 /// `adapters` count, summed: bytes received and sent since boot; and every
 /// interface, which `look` tells the kind of and whether it is up.
-fn sum(
+pub(super) fn sum(
     dev: &str,
     adapters: &[String],
     look: impl Fn(&str) -> (Kind, bool),

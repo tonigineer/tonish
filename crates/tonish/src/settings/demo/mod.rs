@@ -353,6 +353,10 @@ fn plan(path: &str) -> Option<(Style, Demo)> {
             (Loops(2.4), widgets::traffic)
         }
         p if p.starts_with("net.colors.") => (Loops(2.4), widgets::traffic),
+        "system.cpu" | "system.memory" | "gpu.usage" | "gpu.memory" => (Loops(1.8), widgets::stats),
+        "system.graph" | "system.sample" | "gpu.graph" | "gpu.sample" | "gpu.device" => {
+            (Glide, widgets::stats_card)
+        }
         "theme.mode" | "theme.scheme" => (Loops(1.8), look::scheme),
         "launcher.width" | "launcher.border" | "launcher.fill" => (Glide, launcher::launcher),
         p if p.ends_with(".results") || p.ends_with(".history") => (Glide, launcher::launcher),

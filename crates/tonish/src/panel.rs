@@ -10,7 +10,7 @@ use crate::config::{self, Config};
 use crate::fonts::Fonts;
 use crate::frame::Frame;
 use crate::hang::{self, Edges};
-use crate::widgets::{Clock, Fit, Launcher, Net, Pen, Switch, Widget};
+use crate::widgets::{Clock, Fit, Launcher, Net, Pen, Stats, Switch, Widget};
 
 /// Logical pixels along the panel before its first component and after its
 /// last.
@@ -113,6 +113,7 @@ pub enum Component {
     Clock(Clock),
     Switch(Switch),
     Net(Net),
+    Stats(Stats),
     Launcher(Launcher),
 }
 
@@ -204,6 +205,13 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
     match name {
         "logo" => Some(Component::Logo(fit.scale(LOGO))),
         "net" => Some(Component::Net(Net::new(&config.net, fit, size, fonts))),
+        "system" => Some(Component::Stats(Stats::system(
+            &config.system,
+            fit,
+            size,
+            fonts,
+        ))),
+        "gpu" => Some(Component::Stats(Stats::gpu(&config.gpu, fit, size, fonts))),
         "launcher" => Some(Component::Launcher(Launcher::new(
             &config.launcher,
             size,
@@ -559,6 +567,7 @@ impl Component {
             Component::Clock(c) => c.length(),
             Component::Switch(s) => s.length(),
             Component::Net(n) => n.length(),
+            Component::Stats(s) => s.length(),
             Component::Launcher(l) => l.length(),
         }
     }
@@ -568,6 +577,7 @@ impl Component {
             Component::Logo(_) | Component::Switch(_) => None,
             Component::Clock(c) => Some(c),
             Component::Net(n) => Some(n),
+            Component::Stats(s) => Some(s),
             Component::Launcher(l) => Some(l),
         }
     }
@@ -587,6 +597,7 @@ impl Component {
             Component::Clock(c) => c.draw(scene, center, pen),
             Component::Switch(s) => s.draw(scene, center, pen),
             Component::Net(n) => n.draw(scene, center, pen),
+            Component::Stats(s) => s.draw(scene, center, pen),
             Component::Launcher(l) => l.draw(scene, center, pen),
         }
     }

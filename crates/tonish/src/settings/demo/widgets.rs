@@ -11,6 +11,7 @@ use crate::config::{Config, PingStyle};
 use crate::panel::{self, CAPSULE_INSET, Component, END, GAP, Orientation};
 use crate::widgets::net::human;
 use crate::widgets::net::{Net, Reading};
+use crate::widgets::stats::Stats;
 use crate::widgets::{Fit, Pen, Widget};
 
 /// The bar's thickness close up, as a share of the stage's height.
@@ -24,6 +25,7 @@ const LATER: f32 = 400.0;
 /// `reading`. Returns the bar's box and each widget's middle.
 fn close_up(ctx: &mut Ctx, names: &[&str], z: f32, reading: &Reading) -> ([Point; 2], Vec<Point>) {
     ctx.backdrop();
+    let seconds = LATER + ctx.phase();
     let c = ctx.c.clone();
     let [s0, s1] = ctx.stage;
     let middle = (s0.y + s1.y) / 2.0;
@@ -83,6 +85,10 @@ fn close_up(ctx: &mut Ctx, names: &[&str], z: f32, reading: &Reading) -> ([Point
         }
         match &component {
             Component::Net(net) => net.draw_reading(ctx.scene, at, &mut pen, reading),
+            Component::Stats(s) => {
+                let shares = Stats::shares_of(&s.made_up(seconds));
+                s.draw_shares(ctx.scene, at, &mut pen, shares);
+            }
             other => other.draw(ctx.scene, at, &mut pen),
         }
         middles.push(at);
@@ -271,5 +277,90 @@ pub(super) fn traffic_card(ctx: &mut Ctx) {
     ctx.say(match ctx.path {
         "net.graph" => format!("the last {} seconds on the panel", c.net.graph),
         _ => format!("pings {}", c.net.ping_host.trim()),
+    });
+}
+
+/// The system or the GPU widget on the bar close up, its figures made up
+/// as the demo goes.
+pub(super) fn stats(ctx: &mut Ctx) {
+    let name = if ctx.path.starts_with("gpu.") {
+        "gpu"
+    } else {
+        "system"
+    };
+    let z = 1.4 * zoom(ctx);
+    let (bar, _) = close_up(ctx, &[name], z, &Reading::default());
+    sweep(ctx, bar);
+    let (s, g) = (&ctx.c.system, &ctx.c.gpu);
+    let shown = |on: bool, what: &str| {
+        if on {
+            format!("{what} on the bar")
+        } else {
+            format!("no {what} on the bar")
+        }
+    };
+    ctx.say(match ctx.path {
+        "system.cpu" => shown(s.cpu, "CPU"),
+        "system.memory" => shown(s.memory, "memory"),
+        "gpu.usage" => shown(g.usage, "GPU use"),
+        _ => shown(g.memory, "GPU memory"),
+    });
+}
+
+/// The system's or the GPU's panel, as large as the stage lets it be.
+pub(super) fn stats_card(ctx: &mut Ctx) {
+    ctx.backdrop();
+    let c = ctx.c.clone();
+    let (w, h) = ctx.size();
+    let fit = Fit::new(Orientation::Horizontal, c.bar.thickness);
+    let gpu = ctx.path.starts_with("gpu.");
+    let make = |size: f32, fonts: &mut crate::fonts::Fonts| {
+        if gpu {
+            Stats::gpu(&c.gpu, fit, size, fonts)
+        } else {
+            Stats::system(&c.system, fit, size, fonts)
+        }
+    };
+    // At the shipped size first, which says how large it is there.
+    let shipped = make(crate::widgets::clock::SHIPPED, ctx.pen.fonts);
+    let t = LATER + ctx.phase();
+    let (cw, ch) = shipped.panel_size_of(&shipped.made_up(t));
+    let size = crate::widgets::clock::SHIPPED * (0.94 * w / cw).min(0.94 * h / ch);
+    let stats = make(size, ctx.pen.fonts);
+    let reading = stats.made_up(t);
+    let (cw, ch) = stats.panel_size_of(&reading);
+    let [s0, s1] = ctx.stage;
+    let middle = Point::new((s0.x + s1.x) / 2.0, (s0.y + s1.y) / 2.0);
+    let rect = [
+        Point::new(middle.x - cw / 2.0, middle.y - ch / 2.0),
+        Point::new(middle.x + cw / 2.0, middle.y + ch / 2.0),
+    ];
+    let fill = ctx.fill();
+    ctx.push(RoundedRect {
+        p0: rect[0],
+        p1: rect[1],
+        radii: [8.0; 4],
+        color: fill,
+    });
+    let theme = ctx.t.faded(ctx.fade);
+    let mut pen = Pen {
+        fonts: &mut *ctx.pen.fonts,
+        theme: &theme,
+        scale: ctx.pen.scale,
+        now: ctx.pen.now,
+    };
+    stats.draw_card_reading(ctx.scene, rect, 1.0, &mut pen, reading);
+    let (graph, sample) = if gpu {
+        (c.gpu.graph, c.gpu.sample)
+    } else {
+        (c.system.graph, c.system.sample)
+    };
+    ctx.say(match ctx.path {
+        "gpu.device" => match c.gpu.device as usize {
+            0 => "the first GPU".to_owned(),
+            n => format!("GPU number {}", n + 1),
+        },
+        p if p.ends_with(".sample") => format!("a reading every {sample} s"),
+        _ => format!("the last {graph} readings on the panel"),
     });
 }

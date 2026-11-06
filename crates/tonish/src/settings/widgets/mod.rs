@@ -9,6 +9,7 @@
 pub(super) mod clock;
 mod launcher;
 mod net;
+mod stats;
 mod switch;
 
 use renderer::{Point, RoundedRect};
@@ -26,6 +27,8 @@ pub(super) fn widget_rows(name: &str) -> &'static [Row] {
         "clock" => clock::ROWS,
         "switch" => switch::ROWS,
         "net" => net::ROWS,
+        "system" => stats::SYSTEM,
+        "gpu" => stats::GPU,
         "launcher" => launcher::ROWS,
         _ => &[],
     }

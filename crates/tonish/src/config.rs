@@ -93,6 +93,8 @@ pub struct Config {
     pub switch: Switch,
     pub widgets: Widgets,
     pub net: Net,
+    pub system: SystemStats,
+    pub gpu: GpuStats,
     pub launcher: LauncherSettings,
     pub controls: Controls,
 }
@@ -302,6 +304,48 @@ fn net_graph<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
 
 fn net_sample<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("sample", 0.25, 2.0, f32::deserialize(d)?)
+}
+
+/// The system widget's: which of the CPU's and the memory's use the bar
+/// shows, and the panel's graph.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SystemStats {
+    pub cpu: bool,
+    pub memory: bool,
+    /// The readings the panel's graphs show.
+    #[serde(deserialize_with = "stats_graph")]
+    pub graph: f32,
+    /// Seconds between two readings.
+    #[serde(deserialize_with = "stats_sample")]
+    pub sample: f32,
+}
+
+/// The GPU widget's, as the system's, and which GPU.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GpuStats {
+    pub usage: bool,
+    pub memory: bool,
+    #[serde(deserialize_with = "stats_graph")]
+    pub graph: f32,
+    #[serde(deserialize_with = "stats_sample")]
+    pub sample: f32,
+    /// By its place among the GPUs, NVIDIA's first, from 0.
+    #[serde(deserialize_with = "gpu_device")]
+    pub device: f32,
+}
+
+fn stats_graph<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("graph", 20.0, 300.0, f32::deserialize(d)?).map(f32::round)
+}
+
+fn stats_sample<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("sample", 0.5, 5.0, f32::deserialize(d)?)
+}
+
+fn gpu_device<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("device", 0.0, 7.0, f32::deserialize(d)?).map(f32::round)
 }
 
 fn net_floor<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
@@ -1247,6 +1291,19 @@ mod tests {
                     weight: 600,
                 },
             },
+            system: SystemStats {
+                cpu: true,
+                memory: true,
+                graph: 60.0,
+                sample: 1.0,
+            },
+            gpu: GpuStats {
+                usage: true,
+                memory: true,
+                graph: 60.0,
+                sample: 1.0,
+                device: 0.0,
+            },
             controls: Controls {
                 slider: Look::Soft,
                 toggle: Look::Soft,
@@ -1290,17 +1347,23 @@ mod tests {
                 "corners",
                 "font",
                 "frame",
+                "gpu",
                 "hud",
                 "launcher",
                 "net",
                 "panel",
                 "scale",
                 "switch",
+                "system",
                 "theme",
                 "widgets"
             ]
         );
         assert_eq!(keys(&shipped.get("theme").unwrap()), ["mode", "scheme"]);
+        let system = ["cpu", "graph", "memory", "sample"];
+        assert_eq!(keys(&shipped.get("system").unwrap()), system);
+        let gpu = ["device", "graph", "memory", "sample", "usage"];
+        assert_eq!(keys(&shipped.get("gpu").unwrap()), gpu);
         let launcher: Table = shipped.get("launcher").unwrap();
         let looks = [
             "apps",
