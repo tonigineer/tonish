@@ -1,0 +1,106 @@
+//! Figures as tonish writes them, the same on the bar, on every panel and
+//! in messages: rates and amounts of bytes, shares, and times.
+
+/// As the bar shows a rate, in four characters at most: "2.4M", "512B".
+pub(crate) fn short(bytes: f32) -> String {
+    const UNITS: [&str; 5] = ["B", "K", "M", "G", "T"];
+    let (mut value, mut unit) = (bytes.max(0.0), 0);
+    while value >= 999.5 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit > 0 && value < 9.95 {
+        format!("{value:.1}{}", UNITS[unit])
+    } else {
+        format!("{:.0}{}", value, UNITS[unit])
+    }
+}
+
+/// As a panel shows a rate or an amount, with `suffix`: "2.4 MB/s".
+pub(crate) fn human(bytes: f32, suffix: &str) -> String {
+    let s = short(bytes);
+    let (number, unit) = s.split_at(s.len() - 1);
+    let unit = if unit == "B" { "" } else { unit };
+    format!("{number} {unit}{suffix}")
+}
+
+/// Memory, from bytes: "10.8 GiB", or "512 MiB" below one.
+pub(crate) fn gib(bytes: u64) -> String {
+    let g = bytes as f64 / (1u64 << 30) as f64;
+    if g >= 100.0 {
+        format!("{g:.0} GiB")
+    } else if g >= 1.0 {
+        format!("{g:.1} GiB")
+    } else {
+        format!("{:.0} MiB", bytes as f64 / (1u64 << 20) as f64)
+    }
+}
+
+/// Memory, from the KiB /proc counts in: "1.5 MiB", for the small parts a
+/// program holds.
+pub(crate) fn mib(kib: u64) -> String {
+    format!("{:.1} MiB", kib as f64 / 1024.0)
+}
+
+/// A share from 0 to 1, as a whole percent: "7%".
+pub(crate) fn percent(share: f32) -> String {
+    format!("{:.0}%", (share * 100.0).clamp(0.0, 100.0))
+}
+
+/// A ping's time: a tenth of a millisecond below ten.
+pub(crate) fn millis(ms: f32) -> String {
+    if ms < 10.0 {
+        format!("{ms:.1} ms")
+    } else {
+        format!("{ms:.0} ms")
+    }
+}
+
+/// How long `secs` is, in its two largest units: "42 s", "3 min 5 s",
+/// "2 h 7 min", "3 d 4 h".
+pub(crate) fn duration(secs: u64) -> String {
+    let (d, h, m, s) = (secs / 86400, secs / 3600 % 24, secs / 60 % 60, secs % 60);
+    match (d, h, m) {
+        (0, 0, 0) => format!("{s} s"),
+        (0, 0, m) => format!("{m} min {s} s"),
+        (0, h, m) => format!("{h} h {m} min"),
+        (d, h, _) => format!("{d} d {h} h"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rates_read_in_four_characters_on_the_bar_and_in_words_on_a_panel() {
+        assert_eq!(short(0.0), "0B");
+        assert_eq!(short(512.0), "512B");
+        assert_eq!(short(1000.0), "1.0K");
+        assert_eq!(short(2.4 * 1024.0 * 1024.0), "2.4M");
+        assert_eq!(short(500.0 * 1024.0), "500K");
+        assert_eq!(human(512.0, "B/s"), "512 B/s");
+        assert_eq!(human(2.4 * 1024.0 * 1024.0, "B/s"), "2.4 MB/s");
+        assert_eq!(human(14.6e9, "B"), "14 GB");
+    }
+
+    #[test]
+    fn memory_reads_in_gib_or_below_one_in_mib() {
+        assert_eq!(gib(11_596_411_699), "10.8 GiB");
+        assert_eq!(gib(512 << 20), "512 MiB");
+        assert_eq!(gib(250 << 30), "250 GiB");
+        assert_eq!(mib(1536), "1.5 MiB");
+    }
+
+    #[test]
+    fn shares_and_times_read_as_whole_units() {
+        assert_eq!(percent(0.071), "7%");
+        assert_eq!(percent(1.7), "100%");
+        assert_eq!(millis(4.25), "4.2 ms");
+        assert_eq!(millis(33.4), "33 ms");
+        assert_eq!(duration(42), "42 s");
+        assert_eq!(duration(3 * 60 + 5), "3 min 5 s");
+        assert_eq!(duration(2 * 3600 + 7 * 60 + 9), "2 h 7 min");
+        assert_eq!(duration(3 * 86400 + 4 * 3600 + 59), "3 d 4 h");
+    }
+}

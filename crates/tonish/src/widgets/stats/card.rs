@@ -4,19 +4,19 @@
 //! then a row each for what else there is to know, and for the GPU, the
 //! programs with the most of its memory.
 
-use renderer::{Circle, Point, Rgba, RoundedRect, Scene};
+use renderer::{Point, Rgba, RoundedRect, Scene};
 
-use super::{Kind, Reading, Stats, gib, percent, share};
-use crate::widgets::net::human;
+use super::{Kind, Reading, Stats, share};
+use crate::fonts::{Face, Family};
+use crate::units::{duration, gib, human, percent};
+use crate::widgets::sheet::{self, Sheet};
 use crate::widgets::{Align, Pen};
 
-/// At the shipped size: the panel's width and the room in from its sides;
-/// where its lines are from its top: the heading, the figures' names,
-/// their numbers and the lines under them, the graphs' frames and the
-/// line under them, the cores' title and bars, the rule and the first
-/// row, each `ROW` apart, with `FOOT` under the last.
-const WIDTH: f32 = 300.0;
-const INSET: f32 = 20.0;
+/// At the shipped size, on a panel of the [`Sheet`]'s width: where its
+/// lines are from its top: the heading, the figures' names, their numbers
+/// and the lines under them, the graphs' frames and the line under them,
+/// the cores' title and bars, the rule and the first row, each `ROW`
+/// apart, with `FOOT` under the last.
 const HEADING: f32 = 28.0;
 const NAME: f32 = 54.0;
 const FIGURE: f32 = 76.0;
@@ -59,7 +59,7 @@ impl Stats {
             Kind::Gpu => GPU_ROWS + 1 + PROGRAMS,
         };
         let height = self.rule() + 20.0 + ROW * (rows - 1) as f32 + FOOT;
-        (self.grown(WIDTH), self.grown(height))
+        (self.grown(sheet::WIDTH), self.grown(height))
     }
 
     pub(super) fn draw_card(
@@ -73,46 +73,23 @@ impl Stats {
         if fade <= 0.0 {
             return;
         }
-        let g = |v: f32| self.grown(v);
-        let (left, right) = (p0.x + g(INSET), p0.x + g(WIDTH - INSET));
-        let at = |x: f32, y: f32| Point::new(x, p0.y + g(y));
-        let on = pen.theme.on_surface;
-        let ink = |a: f32| on.alpha(a * fade);
-        let t = pen.theme.clone();
-        let colors = [t.primary, t.secondary].map(|c| c.alpha(fade));
+        let mut s = Sheet::new(scene, pen, p0, self.size, fade);
+        let (left, right) = (s.left(), s.right());
+        let t = s.pen.theme.clone();
+        let colors = [t.primary, t.secondary];
 
         let (title, name) = match r {
-            Reading::System(s) => ("SYSTEM", s.model.clone()),
-            Reading::Gpu(s) => (
+            Reading::System(r) => ("SYSTEM", r.model.clone()),
+            Reading::Gpu(r) => (
                 "GPU",
-                s.figures
+                r.figures
                     .as_ref()
                     .map_or_else(String::new, |f| f.name.clone()),
             ),
         };
-        pen.write(
-            scene,
-            title,
-            at(left, HEADING),
-            Align::Start,
-            g(10.0),
-            ink(0.5),
-        );
-        let title_w = pen.width(title, g(10.0)) + g(12.0);
-        let name = pen.fit_in(
-            crate::fonts::Family::Sans,
-            &name,
-            right - left - title_w,
-            g(10.0),
-        );
-        pen.write(
-            scene,
-            &name,
-            at(right, HEADING),
-            Align::End,
-            g(10.0),
-            ink(0.5),
-        );
+        s.title(HEADING, title);
+        let room = right - left - s.pen.width(title, s.g(10.0)) - s.g(12.0);
+        s.title_right(HEADING, &name, room);
 
         let Some(figures) = self.figures(r) else {
             let line = if matches!(r, Reading::Gpu(g) if g.tried) {
@@ -120,113 +97,54 @@ impl Stats {
             } else {
                 "Reading…"
             };
-            let line = pen.fit_in(crate::fonts::Family::Sans, line, right - left, g(10.5));
-            pen.write(
-                scene,
-                &line,
-                at(left, NAME),
-                Align::Start,
-                g(10.5),
-                ink(0.6),
-            );
+            s.under(left, NAME, line, right - left);
             return;
         };
 
         // The two figures, each with its line and its graph under it.
         let half = (right - left) / 2.0;
-        let dot_y = pen.capitals(p0.y + g(NAME), g(10.5));
         let history = self.history(r);
         for (i, (name, share, under)) in figures.into_iter().enumerate() {
             let x = left + half * i as f32;
-            scene.push(Circle {
-                center: Point::new(x + g(3.0), dot_y),
-                r: g(3.0),
-                color: colors[i],
-            });
-            pen.write(
-                scene,
-                name,
-                at(x + g(11.0), NAME),
-                Align::Start,
-                g(10.5),
-                ink(0.6),
-            );
+            s.named(x, NAME, name, colors[i]);
             let color = if share >= 0.9 {
-                t.alert.alpha(fade)
+                t.alert.faded(fade)
             } else {
-                ink(0.95)
+                s.ink(0.95)
             };
-            pen.write(
-                scene,
-                &percent(share),
-                at(x, FIGURE),
-                Align::Start,
-                g(20.0),
-                color,
-            );
-            let under = pen.fit_in(crate::fonts::Family::Sans, &under, half - g(10.0), g(9.5));
-            pen.write(scene, &under, at(x, UNDER), Align::Start, g(9.5), ink(0.5));
+            let (at, big) = (s.at(x, FIGURE), s.g(20.0));
+            s.pen
+                .write(s.scene, &percent(share), at, Align::Start, big, color);
+            s.under(x, UNDER, &under, half - s.g(10.0));
             let frame = [
-                Point::new(x, p0.y + g(GRAPH.0)),
-                Point::new(x + half - g(10.0), p0.y + g(GRAPH.1)),
+                Point::new(x, p0.y + s.g(GRAPH.0)),
+                Point::new(x + half - s.g(10.0), p0.y + s.g(GRAPH.1)),
             ];
             let series: Vec<Option<f32>> = (history.iter())
-                .map(|s| s.map(|(a, b)| if i == 0 { a } else { b }))
+                .map(|h| h.map(|(a, b)| if i == 0 { a } else { b }))
                 .collect();
-            graph(scene, frame, &series, colors[i], ink(0.05));
+            graph(s.scene, frame, &series, colors[i].faded(fade), s.ink(0.035));
         }
-        let span = self.span();
-        pen.write(scene, &span, at(left, SPAN), Align::Start, g(9.0), ink(0.4));
-        pen.write(
-            scene,
-            "now",
-            at(right - g(10.0), SPAN),
-            Align::End,
-            g(9.0),
-            ink(0.4),
-        );
+        s.under(left, SPAN, &self.span(), half);
+        let (now, size, faint) = (s.at(right - s.g(10.0), SPAN), s.g(9.5), s.ink(0.4));
+        s.pen.write(s.scene, "now", now, Align::End, size, faint);
 
-        if let Reading::System(s) = r {
-            pen.write(
-                scene,
-                "CORES",
-                at(left, CORES_TITLE),
-                Align::Start,
-                g(9.0),
-                ink(0.45),
-            );
+        if let Reading::System(r) = r {
+            s.rows_title(CORES_TITLE, "CORES");
             let room = [
-                Point::new(left, p0.y + g(CORES.0)),
-                Point::new(right, p0.y + g(CORES.1)),
+                Point::new(left, p0.y + s.g(CORES.0)),
+                Point::new(right, p0.y + s.g(CORES.1)),
             ];
-            cores(scene, room, &s.cores, g(CORE_GAP), g(CORE_LEAST), &t, fade);
+            let (gap, least) = (s.g(CORE_GAP), s.g(CORE_LEAST));
+            cores(s.scene, room, &r.cores, gap, least, &t, fade);
         }
 
-        // The rule, then the rows.
-        scene.push(RoundedRect {
-            p0: Point::new(left, p0.y + g(self.rule())),
-            p1: Point::new(right, p0.y + g(self.rule() + 1.0)),
-            radii: [0.0; 4],
-            color: ink(0.08),
-        });
+        s.rule(self.rule());
         let mut y = self.rule() + 20.0;
         for line in self.lines(r) {
             match line {
-                Line::Row(name, value) => {
-                    let name = pen.fit_in(
-                        crate::fonts::Family::Sans,
-                        &name,
-                        (right - left) * 0.6,
-                        g(10.0),
-                    );
-                    pen.write(scene, &name, at(left, y), Align::Start, g(10.0), ink(0.5));
-                    let room = right - left - pen.width(&name, g(10.0)) - g(12.0);
-                    let value = pen.fit_in(crate::fonts::Family::Sans, &value, room, g(10.0));
-                    pen.write(scene, &value, at(right, y), Align::End, g(10.0), ink(0.85));
-                }
-                Line::Title(title) => {
-                    pen.write(scene, title, at(left, y), Align::Start, g(9.0), ink(0.45))
-                }
+                Line::Row(name, value) => s.row(y, &name, &value, Face::Of(Family::Sans), None),
+                Line::Title(title) => s.rows_title(y, title),
             }
             y += ROW;
         }
@@ -302,7 +220,7 @@ impl Stats {
                 vec![
                     row("Swap", swap),
                     row("Tasks", format!("{} running of {}", s.tasks.0, s.tasks.1)),
-                    row("Up", uptime(s.uptime)),
+                    row("Up", duration(s.uptime)),
                     row("Network", net),
                     row("Clock", clock),
                     row(
@@ -350,16 +268,6 @@ impl Stats {
     }
 }
 
-/// How long since boot: "3 d 4 h", "2 h 5 min", "12 min".
-fn uptime(secs: u64) -> String {
-    let (d, h, m) = (secs / 86400, secs / 3600 % 24, secs / 60 % 60);
-    match (d, h) {
-        (0, 0) => format!("{m} min"),
-        (0, h) => format!("{h} h {m} min"),
-        (d, h) => format!("{d} d {h} h"),
-    }
-}
-
 /// `series`, oldest first, as columns in `frame`, each as high as its
 /// share, over a faint ground.
 fn graph(
@@ -388,7 +296,7 @@ fn graph(
             p0: Point::new(x, f1.y - h),
             p1: Point::new(x + w, f1.y),
             radii: [0.0; 4],
-            color: color.alpha(color.a as f32 / 255.0 * 0.8),
+            color: color.faded(0.8),
         });
     }
 }

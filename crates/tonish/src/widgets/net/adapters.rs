@@ -16,10 +16,10 @@ use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape, Window};
 
 use super::bar::bar;
 use super::card::{HEADING, INSET, WIDTH, inside};
-use super::figures::{faded, human};
 use super::{Net, Reading};
 use crate::changes::Value;
 use crate::fonts::{Face, Family};
+use crate::units::human;
 use crate::widgets::{Align, Pen, Pressed};
 
 /// Whether the list is open: shared by every monitor's widget, and kept
@@ -394,7 +394,7 @@ impl Net {
         let on = pen.theme.on_surface;
         let ink = |a: f32| on.alpha(a * fade);
         let surface = pen.theme.surface.alpha(fade);
-        let primary = faded(pen.theme.primary, fade);
+        let primary = pen.theme.primary.faded(fade);
         let (frame, lines) = self.menu(rect, every);
         card(scene, frame, g(10.0), surface, ink(0.06), ink(0.1));
         let mut hovered = None;
@@ -460,7 +460,7 @@ impl Net {
                     center: dot,
                     r: g(3.0),
                     color: if up {
-                        faded(self.colors.good, fade)
+                        self.colors.good.faded(fade)
                     } else {
                         Rgba::from_hex(0, 0.0)
                     },

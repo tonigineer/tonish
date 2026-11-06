@@ -5,7 +5,7 @@
 use renderer::{Circle, Point, Rgba};
 
 use super::draw::Card;
-use super::layout::{Hit, Placed, picker_rect, rect};
+use super::layout::{Hit, Placed, contains, picker_rect, rect};
 use super::*;
 use crate::changes::Value;
 use crate::config::Config;
@@ -57,17 +57,13 @@ pub(super) fn cards([s0, s1]: [Point; 2], all: &[Scheme]) -> (Cards, Headings) {
     (placed, headings)
 }
 
-fn inside([p0, p1]: [Point; 2], (x, y): (f32, f32)) -> bool {
-    (p0.x..p1.x).contains(&x) && (p0.y..p1.y).contains(&y)
-}
-
 /// The index of the scheme whose card is at `local`, in the open picker's
 /// box `sheet`.
 pub(super) fn card_at(sheet: [Point; 2], local: (f32, f32)) -> Option<usize> {
     let all = schemes::all();
     let (placed, _) = cards(sheet, &all);
     (placed.into_iter())
-        .find(|&(_, r)| inside(r, local))
+        .find(|&(_, r)| contains(r, local))
         .map(|(i, _)| i)
 }
 

@@ -6,11 +6,12 @@
 
 use renderer::{Point, Rgba, RoundedRect, Scene};
 
-use super::figures::{faded, level, mix, quality, short};
+use super::figures::{level, quality};
 use super::{Net, Reading};
 use crate::config::PingStyle;
 use crate::fonts::Face;
 use crate::panel::Orientation;
+use crate::units::short;
 use crate::widgets::{Align, Fit, Pen};
 
 /// Along a bar on the top or the bottom: the room at either end and between
@@ -183,7 +184,7 @@ impl Net {
     fn ping_color(&self, ms: f32) -> Rgba {
         let c = self.colors;
         let q = quality(ms);
-        mix(mix(c.bad, c.warn, q * 4.0), c.good, (q - 0.25) * 4.0)
+        (c.bad.mix(c.warn, q * 4.0)).mix(c.good, (q - 0.25) * 4.0)
     }
 
     /// Behind a ping's bar: red while it goes unanswered.
@@ -266,7 +267,7 @@ impl Net {
         let ink = pen.theme.on_surface;
         let colors = (self.colors.down, self.colors.up);
         // A rate below the floor, which shows no column, dims.
-        let rate = |v: f32, c: Rgba| (short(v), faded(c, if v >= self.floor { 1.0 } else { 0.5 }));
+        let rate = |v: f32, c: Rgba| (short(v), c.faded(if v >= self.floor { 1.0 } else { 0.5 }));
         let up = rate(r.up, self.colors.up);
         let down = rate(r.down, self.colors.down);
         match self.orientation {
@@ -432,7 +433,7 @@ impl Columns {
                 };
             let column = |y: f32, h: f32, color: Rgba| bar(x, y, self.w, h, color);
             if let Some(stub) = self.stub {
-                scene.push(column(self.middle - 1.5 * u, 3.0 * u, faded(stub, f)));
+                scene.push(column(self.middle - 1.5 * u, 3.0 * u, stub.faded(f)));
             }
             let Some((down, up)) = *second else {
                 continue;
@@ -440,11 +441,11 @@ impl Columns {
             let (lu, ld) = (level(up, full.1, floor), level(down, full.0, floor));
             if lu > 0.0 {
                 let h = self.half * lu;
-                scene.push(column(self.middle - 0.5 * u - h, h, faded(colors.1, f)));
+                scene.push(column(self.middle - 0.5 * u - h, h, colors.1.faded(f)));
             }
             if ld > 0.0 {
                 let y = self.middle + 0.5 * u;
-                scene.push(column(y, self.half * ld, faded(colors.0, f)));
+                scene.push(column(y, self.half * ld, colors.0.faded(f)));
             }
         }
     }

@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
+use crate::sync::lock;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
@@ -200,7 +201,7 @@ static HISTORY: Mutex<VecDeque<Sample>> = Mutex::new(VecDeque::new());
 
 pub fn set_figures(f: Figures) {
     {
-        let mut h = HISTORY.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = lock(&HISTORY);
         h.push_back(Sample {
             fps: f.fps as f32,
             frame_ms: if f.fps > 0 { f.frame_ms as f32 } else { 0.0 },
@@ -210,21 +211,16 @@ pub fn set_figures(f: Figures) {
             h.pop_front();
         }
     }
-    *FIGURES.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    *lock(&FIGURES) = Some(f);
 }
 
 /// The samples come oldest first, at most [`KEPT`] of them.
 pub fn history() -> Vec<Sample> {
-    (HISTORY.lock().unwrap_or_else(|e| e.into_inner()))
-        .iter()
-        .copied()
-        .collect()
+    lock(&HISTORY).iter().copied().collect()
 }
 
 pub fn figures() -> Figures {
-    (FIGURES.lock().unwrap_or_else(|e| e.into_inner()))
-        .clone()
-        .unwrap_or_default()
+    lock(&FIGURES).clone().unwrap_or_default()
 }
 
 /// A bit for each memory part the page shows opened. It is a static rather
@@ -241,13 +237,9 @@ pub fn toggle_mem(part: usize) {
 }
 
 pub fn piece_counts() -> [usize; 3] {
-    let f = FIGURES.lock().unwrap_or_else(|e| e.into_inner());
+    let f = lock(&FIGURES);
     f.as_ref()
         .map_or([0; 3], |f| f.mem.tops.each_ref().map(Vec::len))
-}
-
-pub fn mib(kib: u64) -> String {
-    format!("{:.1} MiB", kib as f64 / 1024.0)
 }
 
 // ── Build ────────────────────────────────────────────────────────────────────
@@ -290,15 +282,7 @@ pub fn profile() -> String {
 }
 
 pub fn running_for() -> String {
-    since(started().elapsed().as_secs())
-}
-
-fn since(s: u64) -> String {
-    match (s / 3600, s / 60 % 60, s % 60) {
-        (0, 0, s) => format!("{s} s"),
-        (0, m, s) => format!("{m} min {s} s"),
-        (h, m, _) => format!("{h} h {m} min"),
-    }
+    crate::units::duration(started().elapsed().as_secs())
 }
 
 #[cfg(test)]
@@ -379,13 +363,5 @@ Anonymous:             0 kB
         let kept = history();
         assert_eq!(kept.len(), KEPT);
         assert_eq!(kept.last().unwrap().fps, (KEPT + 4) as f32);
-    }
-
-    #[test]
-    fn how_long_tonish_has_run_reads_in_its_largest_units() {
-        assert_eq!(since(42), "42 s");
-        assert_eq!(since(3 * 60 + 5), "3 min 5 s");
-        assert_eq!(since(2 * 3600 + 7 * 60 + 9), "2 h 7 min");
-        assert_eq!(mib(1536), "1.5 MiB");
     }
 }

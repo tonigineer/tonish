@@ -121,7 +121,7 @@ impl Launcher {
             );
         }
         let icon_at = Point::new(x0 + self.length / 2.0, cy);
-        self.icon(scene, icon_at, mix(t.on_surface, mc, g));
+        self.icon(scene, icon_at, t.on_surface.mix(mc, g));
         let (t0, mut t1) = (x0 + self.length, x1 - h * 0.35);
         if t1 <= t0 {
             return;
@@ -222,7 +222,7 @@ impl Launcher {
         let t = pen.theme;
         let mode = s.mode();
         let mc = self.color(t, mode);
-        let faint = mix(t.on_surface, mc, 0.35);
+        let faint = t.on_surface.mix(mc, 0.35);
         let (row, top, side) = (self.row(), self.list_top(), self.grown(SIDE));
         let now = history::now();
         for k in 0..s.rows() {
@@ -420,9 +420,4 @@ fn clock(scene: &mut Scene, center: Point, r: f32, color: Rgba) {
         radii: [w / 2.0; 4],
         color,
     });
-}
-
-fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
-    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Rgba::from_rgb(m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), 1.0)
 }

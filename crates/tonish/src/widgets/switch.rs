@@ -3,8 +3,6 @@
 //! between them. It has no panel and answers no messages, so it is no
 //! [`Widget`](super::Widget): the click is all there is to it.
 
-use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -71,17 +69,9 @@ impl Switch {
     /// well. The shell draws nothing meanwhile, which a click that ends it
     /// can afford, and a failed command is seen before tonish is gone.
     pub fn run(&self) -> Result<(), String> {
-        let mut command = Command::new("sh");
-        if let Some(name) = engine::chosen_vendor() {
-            command.env_remove(name);
-        }
-        let mut child = command
-            .args(["-c", &self.command])
-            .stdin(Stdio::null())
-            // Out of tonish's process group, which a terminal's shell hangs
-            // up as tonish's job when the terminal closes: that would end
-            // the shell switched to as well.
-            .process_group(0)
+        // Apart from tonish, or the terminal tonish runs in would end the
+        // shell switched to as well when it closes.
+        let mut child = crate::desktop::command("sh", &self.command)
             .spawn()
             .map_err(|e| format!("cannot run sh: {e}"))?;
         let until = Instant::now() + FAILS_WITHIN;

@@ -10,7 +10,7 @@
 use crate::config::Font;
 
 /// The font size the sizes below are for.
-const SHIPPED: f32 = 13.0;
+use crate::fonts::SHIPPED;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {

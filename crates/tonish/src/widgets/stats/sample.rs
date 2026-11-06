@@ -13,6 +13,7 @@ use tracing::warn;
 use super::gpus::{self, Figures};
 use super::proc::{self, Memory, Ticks};
 use crate::config;
+use crate::sync::{self, lock};
 
 /// The readings kept, as many as a graph shows at the most.
 pub(super) const KEPT: usize = 300;
@@ -42,7 +43,7 @@ static SHARED: Mutex<Option<Shared>> = Mutex::new(None);
 static CHANGED: Condvar = Condvar::new();
 
 fn shared() -> MutexGuard<'static, Option<Shared>> {
-    SHARED.lock().unwrap_or_else(|e| e.into_inner())
+    lock(&SHARED)
 }
 
 fn with<R>(f: impl FnOnce(&mut Shared) -> R) -> R {
@@ -83,14 +84,7 @@ pub(super) fn want_details(gpu: bool) {
 
 fn thread() {
     static STARTED: OnceLock<()> = OnceLock::new();
-    STARTED.get_or_init(|| {
-        let spawned = std::thread::Builder::new()
-            .name("stats".into())
-            .spawn(gather);
-        if let Err(e) = spawned {
-            warn!("cannot start the thread that reads the system's figures: {e}");
-        }
-    });
+    STARTED.get_or_init(|| sync::spawn("stats", "the system's and the GPU's figures", gather));
 }
 
 fn gather() {
@@ -118,13 +112,7 @@ fn gather() {
                         let fresh = |t: Option<Instant>| t.is_some_and(|t| t.elapsed() < DETAILS);
                         break (s.wanted, (fresh(s.system_details), fresh(s.gpu_details)));
                     }
-                    Some(at) => {
-                        guard = CHANGED
-                            .wait_timeout(guard, at - now)
-                            .unwrap_or_else(|e| e.into_inner())
-                            .0
-                    }
-                    None => guard = CHANGED.wait(guard).unwrap_or_else(|e| e.into_inner()),
+                    _ => guard = sync::wait(&CHANGED, guard, due.map(|at| at - now)),
                 }
             }
         };

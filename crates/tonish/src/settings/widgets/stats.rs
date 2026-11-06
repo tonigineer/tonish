@@ -2,20 +2,8 @@
 //! either on the Bar page shows: which figures the bar shows, and the
 //! panel's graph, and for the GPU, which one.
 
-use super::super::pages::{Control, Row, Slider};
+use super::super::pages::{Control, Row, slider};
 use crate::changes::Value;
-
-const fn slider(min: f32, max: f32, step: f32, unit: &'static str) -> Control {
-    Control::Slider(Slider {
-        min,
-        max,
-        step,
-        unit,
-        zero: None,
-        fills: false,
-        corners: None,
-    })
-}
 
 pub(in crate::settings) const SYSTEM: &[Row] = &[
     Row {

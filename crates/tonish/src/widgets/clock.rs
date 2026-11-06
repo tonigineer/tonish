@@ -17,11 +17,7 @@ use crate::fonts::{Family, Fonts};
 /// The room on either side of its text on the bar.
 const PAD: f32 = 6.0;
 
-/// The size of the bar's text the panel is laid out for, which it grows
-/// with as a whole.
-pub(crate) const SHIPPED: f32 = 13.0;
-
-/// At [`SHIPPED`]: the panel's size; the room at its sides and below its
+/// At [`fonts::SHIPPED`](crate::fonts::SHIPPED): the panel's size; the room at its sides and below its
 /// grip; the sizes of the time, the date, the weekdays and the days; and the
 /// height of a week.
 pub(crate) const PANEL: (f32, f32) = (280.0, 344.0);
@@ -72,9 +68,9 @@ impl Clock {
         }
     }
 
-    /// `v` from the panel's layout at [`SHIPPED`], at the bar's size.
+    /// `v` from the panel's layout at the shipped size, at the bar's.
     fn grown(&self, v: f32) -> f32 {
-        v * self.size / SHIPPED
+        super::grown(self.size, v)
     }
 }
 
@@ -290,7 +286,7 @@ mod tests {
             hover: String::new(),
         };
         let fit = super::super::Fit::new(crate::panel::Orientation::Horizontal, 100.0);
-        Clock::new(&settings, SHIPPED, &mut Fonts::default(), fit)
+        Clock::new(&settings, crate::fonts::SHIPPED, &mut Fonts::default(), fit)
     }
 
     fn at(h: i8, m: i8, s: i8, ns: i32) -> Zoned {

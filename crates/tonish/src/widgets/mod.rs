@@ -8,6 +8,7 @@
 pub mod clock;
 pub mod launcher;
 pub mod net;
+pub(crate) mod sheet;
 pub mod stats;
 pub mod switch;
 
@@ -36,6 +37,11 @@ pub struct Fit {
     /// zoomed pixels.
     pub room: f32,
     pub zoom: f32,
+}
+
+/// `v` of a panel laid out at the shipped text size, at the bar's `size`.
+pub(crate) fn grown(size: f32, v: f32) -> f32 {
+    v * size / crate::fonts::SHIPPED
 }
 
 /// The least a widget keeps from either side of its room.

@@ -7,6 +7,7 @@ pub mod about;
 pub mod args;
 pub mod changes;
 pub mod config;
+mod desktop;
 pub mod fonts;
 pub mod frame;
 pub mod hang;
@@ -21,7 +22,10 @@ pub mod panel;
 pub mod restart;
 pub mod settings;
 pub mod shell;
+mod sync;
 #[cfg(test)]
 pub(crate) mod testing;
 pub mod theme;
+mod units;
 pub mod widgets;
+mod xdg;

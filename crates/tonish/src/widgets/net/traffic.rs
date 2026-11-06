@@ -15,11 +15,13 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use tracing::{debug, warn};
+
+use crate::sync::{self, lock};
 
 use super::adapters::{self, Details, Interface, Kind};
 use crate::config;
@@ -49,10 +51,6 @@ static CHILD: Mutex<Option<Child>> = Mutex::new(None);
 static NO_PING: AtomicBool = AtomicBool::new(false);
 static PING: Mutex<Option<(String, f32)>> = Mutex::new(None);
 static ADAPTERS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// Has the threads follow `net`, starting them the first time, or rest,
 /// for none.
@@ -282,12 +280,8 @@ fn state() -> &'static Mutex<Traffic> {
         Mutex::new(Traffic::default())
     });
     if started {
-        let _ = thread::Builder::new()
-            .name("net counters".into())
-            .spawn(move || count(state));
-        let _ = thread::Builder::new()
-            .name("net ping".into())
-            .spawn(move || pinging(state));
+        sync::spawn("net counters", "the traffic's rates", move || count(state));
+        sync::spawn("net ping", "the traffic's ping", move || pinging(state));
     }
     state
 }

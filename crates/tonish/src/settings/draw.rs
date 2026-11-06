@@ -87,7 +87,7 @@ impl Settings {
             }
             let middle = y + self.m.heading() / 2.0;
             let theme = card.pen.theme;
-            let arrow = mix(theme.surface, theme.on_surface, 0.6).alpha(card.fade);
+            let arrow = theme.surface.mix(theme.on_surface, 0.6).alpha(card.fade);
             chevron(card.scene, card.at(x0 + 15.0, middle), open, arrow);
             let at = card.at(x0 + 27.0, middle + 1.0);
             card.write(name, at, Align::Start, self.m.label() + 1.0, card.ink(0.92));
@@ -720,13 +720,6 @@ fn revert(scene: &mut Scene, center: Point, color: Rgba) {
             dot(Point::new(tip.x + d.0 * l, tip.y + d.1 * l));
         }
     }
-}
-
-/// `a` and `b` mixed, `t` of the way to `b`, opaque, so that the dots of a
-/// stroke, which overlap, show one colour.
-fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
-    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Rgba::from_rgb(m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), 1.0)
 }
 
 /// A section's fold arrow, its middle at `at`: pointing right while it is

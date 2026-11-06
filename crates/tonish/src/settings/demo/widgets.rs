@@ -8,11 +8,12 @@ use renderer::{Point, RoundedRect, Window};
 use super::Ctx;
 use super::marks::pointer;
 use crate::config::{Config, PingStyle};
+use crate::fonts::{Fonts, SHIPPED};
 use crate::panel::{self, CAPSULE_INSET, Component, END, GAP, Orientation};
-use crate::widgets::net::human;
+use crate::units::human;
 use crate::widgets::net::{Net, Reading};
 use crate::widgets::stats::Stats;
-use crate::widgets::{Fit, Pen, Widget};
+use crate::widgets::{Fit, Widget};
 
 /// The bar's thickness close up, as a share of the stage's height.
 const CLOSE: f32 = 0.3;
@@ -54,13 +55,6 @@ fn close_up(ctx: &mut Ctx, names: &[&str], z: f32, reading: &Reading) -> ([Point
         room: (c.bar.thickness - edge) * z,
         zoom: z,
     };
-    let theme = ctx.t.faded(ctx.fade);
-    let mut pen = Pen {
-        fonts: &mut *ctx.pen.fonts,
-        theme: &theme,
-        scale: ctx.pen.scale,
-        now: ctx.pen.now,
-    };
     let pad = if capsule.show {
         capsule.padding * z
     } else {
@@ -68,32 +62,34 @@ fn close_up(ctx: &mut Ctx, names: &[&str], z: f32, reading: &Reading) -> ([Point
     };
     let mut x = bar[1].x - END * z;
     let mut middles = Vec::new();
-    for name in names.iter().rev() {
-        let Some(component) = panel::component(name, &c, fit, pen.fonts) else {
-            continue;
-        };
-        let span = component.length() + 2.0 * pad;
-        let at = Point::new(x - span / 2.0, middle);
-        if capsule.show {
-            let zoomed = crate::config::Capsule {
-                border: capsule.border * z,
-                radius: capsule.radius * z,
-                ..capsule
+    ctx.with_pen(|scene, pen| {
+        for name in names.iter().rev() {
+            let Some(component) = panel::component(name, &c, fit, pen.fonts) else {
+                continue;
             };
-            let h = (c.bar.thickness - 2.0 * CAPSULE_INSET) * z;
-            panel::draw_capsule(ctx.scene, at, (span, h), zoomed, theme.on_surface);
-        }
-        match &component {
-            Component::Net(net) => net.draw_reading(ctx.scene, at, &mut pen, reading),
-            Component::Stats(s) => {
-                let shares = Stats::shares_of(&s.made_up(seconds));
-                s.draw_shares(ctx.scene, at, &mut pen, shares);
+            let span = component.length() + 2.0 * pad;
+            let at = Point::new(x - span / 2.0, middle);
+            if capsule.show {
+                let zoomed = crate::config::Capsule {
+                    border: capsule.border * z,
+                    radius: capsule.radius * z,
+                    ..capsule
+                };
+                let h = (c.bar.thickness - 2.0 * CAPSULE_INSET) * z;
+                panel::draw_capsule(scene, at, (span, h), zoomed, pen.theme.on_surface);
             }
-            other => other.draw(ctx.scene, at, &mut pen),
+            match &component {
+                Component::Net(net) => net.draw_reading(scene, at, pen, reading),
+                Component::Stats(s) => {
+                    let shares = Stats::shares_of(&s.made_up(seconds));
+                    s.draw_shares(scene, at, pen, shares);
+                }
+                other => other.draw(scene, at, pen),
+            }
+            middles.push(at);
+            x -= span + GAP * z;
         }
-        middles.push(at);
-        x -= span + GAP * z;
-    }
+    });
     ctx.scene.set_window(before);
     middles.reverse();
     (bar, middles)
@@ -238,19 +234,16 @@ pub(super) fn traffic(ctx: &mut Ctx) {
     });
 }
 
-/// The traffic's panel, as large as the stage has room for, its figures
-/// made up as the demo goes.
-pub(super) fn traffic_card(ctx: &mut Ctx) {
+/// A widget's panel on a card in the middle of the stage, as large as the
+/// stage has room for: the widget `make` makes at a text size, and the
+/// card's box.
+fn stage_card<W: Widget>(ctx: &mut Ctx, make: impl Fn(f32, &mut Fonts) -> W) -> (W, [Point; 2]) {
     ctx.backdrop();
-    let c = ctx.c.clone();
     let (w, h) = ctx.size();
-    let fit = Fit::new(Orientation::Horizontal, c.bar.thickness);
     // At the shipped size first, which says how large it is there.
-    let shipped = Net::new(&c.net, fit, crate::widgets::clock::SHIPPED, ctx.pen.fonts);
-    let (cw, ch) = shipped.panel_size();
-    let size = crate::widgets::clock::SHIPPED * (0.94 * w / cw).min(0.94 * h / ch);
-    let net = Net::new(&c.net, fit, size, ctx.pen.fonts);
-    let (cw, ch) = net.panel_size();
+    let (cw, ch) = make(SHIPPED, ctx.pen.fonts).panel_size();
+    let widget = make(SHIPPED * (0.94 * w / cw).min(0.94 * h / ch), ctx.pen.fonts);
+    let (cw, ch) = widget.panel_size();
     let [s0, s1] = ctx.stage;
     let middle = Point::new((s0.x + s1.x) / 2.0, (s0.y + s1.y) / 2.0);
     let rect = [
@@ -264,16 +257,17 @@ pub(super) fn traffic_card(ctx: &mut Ctx) {
         radii: [8.0; 4],
         color: fill,
     });
+    (widget, rect)
+}
+
+/// The traffic's panel, its figures made up as the demo goes.
+pub(super) fn traffic_card(ctx: &mut Ctx) {
+    let c = ctx.c.clone();
+    let fit = Fit::new(Orientation::Horizontal, c.bar.thickness);
+    let (net, rect) = stage_card(ctx, |size, fonts| Net::new(&c.net, fit, size, fonts));
     let (_, graph) = net.seconds();
     let reading = Reading::example(graph, LATER + ctx.phase(), c.net.ping);
-    let theme = ctx.t.faded(ctx.fade);
-    let mut pen = Pen {
-        fonts: &mut *ctx.pen.fonts,
-        theme: &theme,
-        scale: ctx.pen.scale,
-        now: ctx.pen.now,
-    };
-    net.draw_card_reading(ctx.scene, rect, 1.0, &mut pen, &reading);
+    ctx.with_pen(|scene, pen| net.draw_card_reading(scene, rect, 1.0, pen, &reading));
     ctx.say(match ctx.path {
         "net.graph" => format!("the last {} seconds on the panel", c.net.graph),
         _ => format!("pings {}", c.net.ping_host.trim()),
@@ -307,49 +301,20 @@ pub(super) fn stats(ctx: &mut Ctx) {
     });
 }
 
-/// The system's or the GPU's panel, as large as the stage lets it be.
+/// The system's or the GPU's panel, its figures made up as the demo goes.
 pub(super) fn stats_card(ctx: &mut Ctx) {
-    ctx.backdrop();
     let c = ctx.c.clone();
-    let (w, h) = ctx.size();
     let fit = Fit::new(Orientation::Horizontal, c.bar.thickness);
     let gpu = ctx.path.starts_with("gpu.");
-    let make = |size: f32, fonts: &mut crate::fonts::Fonts| {
+    let (stats, rect) = stage_card(ctx, |size, fonts| {
         if gpu {
             Stats::gpu(&c.gpu, fit, size, fonts)
         } else {
             Stats::system(&c.system, fit, size, fonts)
         }
-    };
-    // At the shipped size first, which says how large it is there.
-    let shipped = make(crate::widgets::clock::SHIPPED, ctx.pen.fonts);
-    let t = LATER + ctx.phase();
-    let (cw, ch) = shipped.panel_size_of(&shipped.made_up(t));
-    let size = crate::widgets::clock::SHIPPED * (0.94 * w / cw).min(0.94 * h / ch);
-    let stats = make(size, ctx.pen.fonts);
-    let reading = stats.made_up(t);
-    let (cw, ch) = stats.panel_size_of(&reading);
-    let [s0, s1] = ctx.stage;
-    let middle = Point::new((s0.x + s1.x) / 2.0, (s0.y + s1.y) / 2.0);
-    let rect = [
-        Point::new(middle.x - cw / 2.0, middle.y - ch / 2.0),
-        Point::new(middle.x + cw / 2.0, middle.y + ch / 2.0),
-    ];
-    let fill = ctx.fill();
-    ctx.push(RoundedRect {
-        p0: rect[0],
-        p1: rect[1],
-        radii: [8.0; 4],
-        color: fill,
     });
-    let theme = ctx.t.faded(ctx.fade);
-    let mut pen = Pen {
-        fonts: &mut *ctx.pen.fonts,
-        theme: &theme,
-        scale: ctx.pen.scale,
-        now: ctx.pen.now,
-    };
-    stats.draw_card_reading(ctx.scene, rect, 1.0, &mut pen, reading);
+    let reading = stats.made_up(LATER + ctx.phase());
+    ctx.with_pen(|scene, pen| stats.draw_card_reading(scene, rect, 1.0, pen, reading));
     let (graph, sample) = if gpu {
         (c.gpu.graph, c.gpu.sample)
     } else {

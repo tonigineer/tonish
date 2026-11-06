@@ -2,22 +2,9 @@
 //! shows: what it shows on the bar and on its panel, how often it reads,
 //! its ping, its colours and its values' font.
 
-use super::super::pages::Slider;
-use super::super::pages::{Control, Row};
+use super::super::pages::{Control, Row, Slider, slider};
 use crate::changes::Value;
 use crate::config;
-
-const fn slider(min: f32, max: f32, step: f32, unit: &'static str) -> Control {
-    Control::Slider(Slider {
-        min,
-        max,
-        step,
-        unit,
-        zero: None,
-        fills: false,
-        corners: None,
-    })
-}
 
 const PING_STYLES: &[(&str, &str)] = &[("Below", "below"), ("Behind", "behind"), ("Bars", "bars")];
 

@@ -123,7 +123,7 @@ pub(super) fn rect(x0: f32, y0: f32, x1: f32, y1: f32) -> [Point; 2] {
     [Point::new(x0, y0), Point::new(x1, y1)]
 }
 
-fn contains([p0, p1]: [Point; 2], (x, y): (f32, f32)) -> bool {
+pub(super) fn contains([p0, p1]: [Point; 2], (x, y): (f32, f32)) -> bool {
     (p0.x..p1.x).contains(&x) && (p0.y..p1.y).contains(&y)
 }
 

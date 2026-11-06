@@ -86,7 +86,7 @@ fn each_panel_draws_inside_its_card_with_figures_or_without() {
         (gpu(fit), no_gpu),
     ];
     for (stats, reading) in cases {
-        let (w, h) = stats.panel_size_of(&reading);
+        let (w, h) = stats.panel_size();
         let rect = [Point::new(50.0, 60.0), Point::new(50.0 + w, 60.0 + h)];
         let n = drawn_inside(
             |scene| with_pen(|pen| stats.draw_card_reading(scene, rect, 1.0, pen, reading)),
@@ -97,14 +97,13 @@ fn each_panel_draws_inside_its_card_with_figures_or_without() {
 }
 
 #[test]
-fn a_panel_grows_with_the_bar_s_text_and_keeps_its_size_as_figures_come() {
+fn a_panel_grows_with_the_bar_s_text() {
     let fit = Fit::new(Orientation::Horizontal, 40.0);
     let c = Config::default();
     let small = system(fit);
     let large = with_pen(|pen| Stats::system(&c.system, fit, 26.0, pen.fonts));
-    let (w, h) = small.panel_size_of(&Reading::System(SystemReading::default()));
-    assert_eq!(large.panel_size_of(&small.made_up(5.0)), (2.0 * w, 2.0 * h));
-    assert_eq!(small.panel_size_of(&small.made_up(5.0)), (w, h));
+    let (w, h) = small.panel_size();
+    assert_eq!(large.panel_size(), (2.0 * w, 2.0 * h));
 }
 
 #[test]
@@ -118,12 +117,7 @@ fn the_bar_s_shares_come_from_a_reading_and_none_before_two() {
 }
 
 #[test]
-fn figures_read_as_the_panel_shows_them() {
-    assert_eq!(percent(0.071), "7%");
-    assert_eq!(percent(1.7), "100%");
-    assert_eq!(gib(11_596_411_699), "10.8 GiB");
-    assert_eq!(gib(512 << 20), "512 MiB");
-    assert_eq!(gib(250 << 30), "250 GiB");
+fn a_share_is_of_its_total_and_none_of_nothing() {
     assert_eq!(share(1, 4), 0.25);
     assert_eq!(share(1, 0), 0.0);
 }

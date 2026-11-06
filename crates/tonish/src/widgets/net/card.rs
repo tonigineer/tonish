@@ -10,14 +10,14 @@ use renderer::{Circle, Point, Rgba, RoundedRect, Scene};
 
 use super::adapters::{self, Interface};
 use super::bar::{Columns, bar};
-use super::figures::{faded, human, millis, short, value_at};
+use super::figures::value_at;
 use super::{Net, Reading};
 use crate::fonts::Face;
+use crate::units::{human, millis, short};
+use crate::widgets::sheet::Sheet;
+pub(super) use crate::widgets::sheet::{INSET, WIDTH};
 use crate::widgets::{Align, Pen, Pressed};
 
-/// The panel's width at the shipped size, and the room in from its sides.
-pub(super) const WIDTH: f32 = 300.0;
-pub(super) const INSET: f32 = 20.0;
 /// Where its lines are from its top at the shipped size: the heading, the
 /// names of upload and download, their figures and their averages, the
 /// graph's frame, its seconds, the line under it, the rule, and the first
@@ -79,15 +79,12 @@ impl Net {
         let (left, right) = (p0.x + g(INSET), p0.x + g(WIDTH - INSET));
         let at = |x: f32, y: f32| Point::new(x, p0.y + g(y));
 
+        // The sheet borrows the scene and the pen, so it is made anew for
+        // each piece, between the ones the card draws itself.
+        let size = self.size;
+
         // The heading, with the interfaces counted as a button.
-        pen.write(
-            scene,
-            "NETWORK",
-            at(left, HEADING),
-            Align::Start,
-            g(10.0),
-            ink(0.5),
-        );
+        Sheet::new(scene, pen, p0, size, fade).title(HEADING, "NETWORK");
         let up = r.counted_up(&self.adapters);
         let names = if up.is_empty() {
             "no adapter".to_owned()
@@ -123,26 +120,13 @@ impl Net {
             }
         };
         let half = (right - left) / 2.0;
-        let dot_y = pen.capitals(p0.y + g(NAME), g(10.5));
         let columns = [
             ("Upload", r.up, mean(|s| s.1), c.up),
             ("Download", r.down, mean(|s| s.0), c.down),
         ];
         for (i, (name, rate, average, color)) in columns.into_iter().enumerate() {
             let x = left + half * i as f32;
-            scene.push(Circle {
-                center: Point::new(x + g(3.0), dot_y),
-                r: g(3.0),
-                color: faded(color, fade),
-            });
-            pen.write(
-                scene,
-                name,
-                at(x + g(11.0), NAME),
-                Align::Start,
-                g(10.5),
-                ink(0.55),
-            );
+            Sheet::new(scene, pen, p0, size, fade).named(x, NAME, name, color);
             let figure = human(rate, "B/s");
             let big = g(2.0 * self.value);
             pen.write_in(
@@ -152,17 +136,10 @@ impl Net {
                 at(x, FIGURE),
                 Align::Start,
                 big,
-                faded(color, fade),
+                color.faded(fade),
             );
             let average = format!("avg {}", human(average, "B/s"));
-            pen.write(
-                scene,
-                &average,
-                at(x, AVERAGE),
-                Align::Start,
-                g(9.5),
-                ink(0.4),
-            );
+            Sheet::new(scene, pen, p0, size, fade).under(x, AVERAGE, &average, half);
         }
 
         // The graph, in a faint frame, with the same scale up and down so
@@ -273,7 +250,7 @@ impl Net {
             Point::new(x, y),
             Align::End,
             small,
-            faded(c.down, fade),
+            c.down.faded(fade),
         );
         x -= wd + g(8.0);
         let wu = pen.width_in(face, &pu, small);
@@ -284,21 +261,20 @@ impl Net {
             Point::new(x, y),
             Align::End,
             small,
-            faded(c.up, fade),
+            c.up.faded(fade),
         );
         x -= wu + g(6.0);
         if cursor.is_none() {
             pen.write(scene, "peak", Point::new(x, y), Align::End, small, ink(0.4));
         }
 
-        scene.push(bar(left, p0.y + g(RULE), right - left, 1.0, ink(0.08)));
+        Sheet::new(scene, pen, p0, size, fade).rule(RULE);
 
         // A line each for the ping, the packets lost and the totals.
         let row = g(12.0 * self.value / 8.5).min(g(14.0));
         let mut y = ROWS;
         if self.ping {
-            pen.write(scene, "Ping", at(left, y), Align::Start, g(11.0), ink(0.55));
-            let w = pen.width("Ping", g(11.0));
+            let w = Sheet::new(scene, pen, p0, size, fade).row_name(y, "Ping");
             let host = at(left + w + g(8.0), y);
             pen.write(scene, &self.host, host, Align::Start, g(10.0), ink(0.35));
             let (rating, color) = self.rating(r.ping, on);
@@ -311,7 +287,7 @@ impl Net {
                 at(right, y),
                 Align::End,
                 row,
-                faded(color, fade),
+                color.faded(fade),
             );
             let pw = pen.width(rating, g(9.0)) + g(14.0);
             let px = right - vw - g(10.0) - pw;
@@ -319,27 +295,13 @@ impl Net {
                 p0: at(px, y - 8.0),
                 p1: at(px + pw, y + 8.0),
                 radii: [g(8.0); 4],
-                color: faded(color, 0.16 * fade),
+                color: color.faded(0.16 * fade),
             });
             let mid = at(px + pw / 2.0, y);
-            pen.write(
-                scene,
-                rating,
-                mid,
-                Align::Middle,
-                g(9.0),
-                faded(color, fade),
-            );
+            pen.write(scene, rating, mid, Align::Middle, g(9.0), color.faded(fade));
             y += ROW;
 
-            pen.write(
-                scene,
-                "Packet loss",
-                at(left, y),
-                Align::Start,
-                g(11.0),
-                ink(0.55),
-            );
+            Sheet::new(scene, pen, p0, size, fade).row_name(y, "Packet loss");
             let (text, color) = match self.loss(r) {
                 Some((share, color)) => (format!("{share:.0} %"), color),
                 None => ("–".to_owned(), on),
@@ -351,18 +313,11 @@ impl Net {
                 at(right, y),
                 Align::End,
                 row,
-                faded(color, fade),
+                color.faded(fade),
             );
             y += ROW;
         }
-        pen.write(
-            scene,
-            "Since boot",
-            at(left, y),
-            Align::Start,
-            g(11.0),
-            ink(0.55),
-        );
+        Sheet::new(scene, pen, p0, size, fade).row_name(y, "Since boot");
         let received = human(r.totals.0 as f32, "B");
         let sent = human(r.totals.1 as f32, "B");
         // The dots at the middle of the figures' digits, not of their line.
@@ -377,12 +332,12 @@ impl Net {
                 at(x, y),
                 Align::End,
                 row,
-                faded(color, fade),
+                color.faded(fade),
             );
             scene.push(Circle {
                 center: Point::new(x - w - g(6.0), p0.y + g(y) + lift),
                 r: g(2.5),
-                color: faded(color, fade),
+                color: color.faded(fade),
             });
             x -= w + g(20.0);
         }

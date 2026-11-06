@@ -1,0 +1,278 @@
+//! Running the settings' script: in a fresh sandboxed Luau state for
+//! every monitor, with `monitor` and the constants as globals, the
+//! shipped file's table merged under the user's.
+
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use engine::Output;
+use mlua::{Lua, Table, Value, VmState};
+
+use super::*;
+
+/// The global `Orientation`, which `tonish.d.luau` declares too: its
+/// constants and the values they stand for, as
+/// [`Orientation`](crate::panel::Orientation) reads them. Constants rather
+/// than strings, so that luau-lsp completes them.
+pub(super) const ORIENTATION: [(&str, &str); 2] =
+    [("Horizontal", "horizontal"), ("Vertical", "vertical")];
+
+/// The global `PingStyle`, as [`ORIENTATION`] is `Orientation`, for
+/// [`PingStyle`].
+pub(super) const PING_STYLE: [(&str, &str); 3] =
+    [("Below", "below"), ("Behind", "behind"), ("Bars", "bars")];
+
+/// The global `Position`, as [`ORIENTATION`] is `Orientation`, for
+/// [`LauncherPosition`].
+pub(super) const POSITION: [(&str, &str); 3] =
+    [("Bar", "bar"), ("Top", "top"), ("Center", "center")];
+
+/// The global `Mode`, as [`ORIENTATION`] is `Orientation`, for [`Mode`].
+pub(super) const MODE: [(&str, &str); 3] = [("Auto", "auto"), ("Light", "light"), ("Dark", "dark")];
+
+/// The global `Look`, as [`ORIENTATION`] is `Orientation`, for
+/// [`Look`](crate::looks::Look): its constants are the looks' names.
+pub(super) const LOOK: [(&str, &str); 10] = [
+    ("Soft", "soft"),
+    ("Bold", "bold"),
+    ("Material", "material"),
+    ("Square", "square"),
+    ("Line", "line"),
+    ("Field", "field"),
+    ("Dots", "dots"),
+    ("Labels", "labels"),
+    ("Glow", "glow"),
+    ("Hardware", "hardware"),
+];
+
+/// Settings take a few lines of arithmetic at most, so a script that runs
+/// this long is stuck, and would freeze the shell.
+pub(super) const TIME: Duration = Duration::from_millis(500);
+/// The same, for a script that keeps allocating.
+pub(super) const MEMORY: usize = 64 << 20;
+
+/// Runs the script for `monitor`. `name` is the chunk name its errors
+/// start with, `@` and a path for a file.
+///
+/// At a scale other than 1 it runs twice, the second time with the monitor
+/// in tonish's pixels, as every other size in the script is: a bar of
+/// `monitor.width * 0.8` is then four fifths of the monitor at any scale.
+/// The scale itself is the first run's, so that a scale that follows the
+/// monitor's size reads it as the compositor has it, and the two runs
+/// can't disagree on it.
+pub fn evaluate(
+    text: &str,
+    name: &str,
+    monitor: &Output,
+    changes: Option<&str>,
+) -> Result<Config, String> {
+    let config = evaluate_once(text, name, monitor, changes)?;
+    if config.scale == 1.0 {
+        return Ok(config);
+    }
+    let monitor = Output {
+        size: scaled(monitor.size, config.scale),
+        ..monitor.clone()
+    };
+    Ok(Config {
+        scale: config.scale,
+        ..evaluate_once(text, name, &monitor, changes)?
+    })
+}
+
+/// A monitor `size` large in logical pixels, in tonish's at `scale`.
+pub fn scaled((w, h): (f32, f32), scale: f32) -> (f32, f32) {
+    (w / scale, h / scale)
+}
+
+pub(super) fn evaluate_once(
+    text: &str,
+    name: &str,
+    monitor: &Output,
+    changes: Option<&str>,
+) -> Result<Config, String> {
+    let lua = state(monitor).map_err(|e| format!("cannot run the settings: {e}"))?;
+    let shipped = run(&lua, DEFAULT, "=default-config.luau")?;
+    let mine = run(&lua, text, name)?;
+    merge(&shipped, &mine).map_err(message)?;
+    // The settings panel's, over the user's.
+    if let Some(changes) = changes {
+        let theirs = run(&lua, changes, "=changes.luau")?;
+        merge(&shipped, &theirs).map_err(message)?;
+    }
+    // With the path to the setting, such as bar.thickness, because the table
+    // no longer knows the lines its values came from.
+    let settings = mlua::serde::Deserializer::new(Value::Table(shipped));
+    serde_path_to_error::deserialize::<_, Config>(settings).map_err(|e| {
+        let at = e.path().to_string();
+        let what = match e.into_inner() {
+            mlua::Error::DeserializeError(e) => e,
+            e => e.to_string(),
+        };
+        let file = name.trim_start_matches(['@', '=']);
+        if at == "." {
+            format!("{file}: {what}")
+        } else {
+            format!("{file}: {at}: {what}")
+        }
+    })
+}
+
+/// A fresh state for every run, so that nothing one run leaves behind
+/// reaches the next.
+pub(super) fn state(monitor: &Output) -> mlua::Result<Lua> {
+    let lua = Lua::new();
+    let m = lua.create_table()?;
+    m.set("name", monitor.name.clone())?;
+    m.set("width", monitor.size.0)?;
+    m.set("height", monitor.size.1)?;
+    m.set("scale", monitor.scale)?;
+    // Before the sandbox, which makes the globals read-only.
+    lua.globals().set("monitor", m)?;
+    constants(&lua, "Orientation", &ORIENTATION)?;
+    constants(&lua, "Look", &LOOK)?;
+    constants(&lua, "PingStyle", &PING_STYLE)?;
+    constants(&lua, "Mode", &MODE)?;
+    constants(&lua, "Position", &POSITION)?;
+    lua.sandbox(true)?;
+    lua.set_memory_limit(MEMORY)?;
+    let started = Instant::now();
+    lua.set_interrupt(move |_| {
+        if started.elapsed() > TIME {
+            Err(mlua::Error::runtime(format!(
+                "the settings ran for longer than {} ms",
+                TIME.as_millis()
+            )))
+        } else {
+            Ok(VmState::Continue)
+        }
+    });
+    Ok(lua)
+}
+
+/// A misspelt constant is an error, where a plain table would give `nil`,
+/// which reads as a setting left out and quietly takes its default. In Luau
+/// rather than Rust, so that `error` can name the script's line: level 2 is
+/// the code that looked the constant up.
+pub(super) fn constants(lua: &Lua, name: &str, values: &[(&str, &str)]) -> mlua::Result<()> {
+    let table = lua.create_table()?;
+    for (constant, value) in values {
+        table.set(*constant, *value)?;
+    }
+    let known = values
+        .iter()
+        .map(|(c, _)| *c)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let guard: mlua::Function = lua
+        .load(
+            "local name, known = ...\n\
+             return function(_, key)\n\
+                 error(`{name} has no {key}, only {known}`, 2)\n\
+             end",
+        )
+        .call((name, known))?;
+    let meta = lua.create_table()?;
+    meta.set("__index", guard)?;
+    table.set_metatable(Some(meta))?;
+    lua.globals().set(name, table)
+}
+
+pub(super) fn run(lua: &Lua, text: &str, name: &str) -> Result<Table, String> {
+    let file = name.trim_start_matches(['@', '=']);
+    match lua.load(text).set_name(name).eval::<Value>() {
+        Ok(Value::Table(table)) => Ok(table),
+        Ok(other) => Err(format!(
+            "{file}: returns {}, not a table of settings",
+            other.type_name()
+        )),
+        Err(e) => {
+            // The traceback only repeats the line for a script this short,
+            // and would spread one log message over several lines.
+            let e = message(e);
+            let e = e.split("\nstack traceback:").next().unwrap_or_default();
+            // Luau puts the file and line before its own errors, but not
+            // before the time and memory limits' errors, which have none.
+            if e.starts_with(file) {
+                Err(e.into())
+            } else {
+                Err(format!("{file}: {e}"))
+            }
+        }
+    }
+}
+
+/// Section by section, at every depth, so that a section the script sets in
+/// part keeps the shipped values of the rest. A radius is one value even as
+/// a table: the corners it leaves out are square, not the shipped ones.
+pub(super) fn merge(shipped: &Table, mine: &Table) -> mlua::Result<()> {
+    for pair in mine.pairs::<Value, Value>() {
+        let (key, value) = pair?;
+        let radius = key
+            .as_string()
+            .is_some_and(|k| k.to_string_lossy() == "radius");
+        match (shipped.get::<Value>(key.clone())?, &value) {
+            // A list is one value too, as the widgets of a part of the bar,
+            // or a shorter one would keep the shipped one's last items.
+            (Value::Table(section), Value::Table(settings))
+                if !radius && section.raw_len() == 0 && settings.raw_len() == 0 =>
+            {
+                merge(&section, settings)?;
+            }
+            _ => shipped.set(key, value)?,
+        }
+    }
+    Ok(())
+}
+
+/// Luau's own text, which names the file and the line, without mlua's
+/// wording around it.
+pub(super) fn message(e: mlua::Error) -> String {
+    match e {
+        mlua::Error::SyntaxError { message, .. } | mlua::Error::RuntimeError(message) => message,
+        mlua::Error::MemoryError(_) => {
+            format!("the settings used more than {} MiB of memory", MEMORY >> 20)
+        }
+        mlua::Error::CallbackError { cause, .. } => message((*cause).clone()),
+        e => e.to_string(),
+    }
+}
+
+/// Also checks that it runs, for the stand-in monitor.
+pub fn read(path: &Path) -> Result<String, String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    evaluate(&text, &chunk(path), &stand_in(), None)?;
+    Ok(text)
+}
+
+/// The chunk name that makes Luau's errors start with the file's path.
+pub fn chunk(path: &Path) -> String {
+    format!("@{}", path.display())
+}
+
+/// Into `dir`, beside the settings, where an editor that opens them finds it.
+/// Only when it differs, so that an unchanged copy keeps its time and the
+/// editor has nothing to reload. Returns whether it wrote it.
+pub fn write_types(dir: &Path) -> std::io::Result<bool> {
+    let path = dir.join("tonish.d.luau");
+    if fs::read_to_string(&path).is_ok_and(|text| text == TYPES) {
+        return Ok(false);
+    }
+    fs::write(path, TYPES)?;
+    Ok(true)
+}
+
+/// `create_new`, so that a file the user wrote is never overwritten, not even
+/// one written between a check for it and this call.
+pub fn install(path: &Path) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?
+        .write_all(DEFAULT.as_bytes())
+}

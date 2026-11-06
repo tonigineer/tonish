@@ -6,7 +6,6 @@ use renderer::{Circle, Point, Rgba, RoundedRect, Shape};
 
 use super::Ctx;
 use crate::config::{self, LauncherPosition};
-use crate::looks::mix;
 use crate::widgets::Align;
 
 // Each mode's rows, a name and its description.
@@ -304,7 +303,7 @@ fn position(ctx: &mut Ctx) {
             color: mc.alpha(0.35 * ctx.fade),
         });
     }
-    let lines = mix(ctx.t.surface, ctx.t.on_surface, 0.25).alpha(ctx.fade);
+    let lines = ctx.t.surface.mix(ctx.t.on_surface, 0.25).alpha(ctx.fade);
     for k in 0..3 {
         let y = c0.y + 28.0 + k as f32 * 14.0;
         if y + 8.0 > c1.y {

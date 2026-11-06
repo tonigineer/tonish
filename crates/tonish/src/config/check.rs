@@ -1,0 +1,245 @@
+//! The checks a setting's value goes through as it is read, which make a
+//! wrong one an error that names it.
+
+use std::collections::HashMap;
+
+use renderer::Rgba;
+use serde::de::Error;
+use serde::{Deserialize, Deserializer};
+
+use crate::panel::Orientation;
+use crate::widgets::clock;
+
+use super::*;
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(super) enum Radius {
+    Every(f32),
+    Each(HashMap<String, f32>),
+}
+
+/// In the order of [`Bar::radius`].
+pub(super) const CORNERS: [&str; 4] = ["top_left", "top_right", "bottom_right", "bottom_left"];
+
+/// Sizes are cut to whole pixels, so a thickness under 1 would ask for size 0
+/// along an axis the bar is not anchored on both sides of. That is a
+/// layer-shell protocol error that gets tonish disconnected.
+pub(super) fn thickness<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    let t = f32::deserialize(d)?;
+    if t >= 1.0 {
+        Ok(t)
+    } else {
+        Err(D::Error::custom(format!(
+            "thickness {t} is less than 1 pixel"
+        )))
+    }
+}
+
+/// Between 0 and 1 the bar would get size 0 along its length, the same
+/// protocol error as a thickness under 1.
+pub(super) fn length<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    let l = f32::deserialize(d)?;
+    if l == 0.0 || l >= 1.0 {
+        Ok(l)
+    } else {
+        Err(D::Error::custom(format!(
+            "length {l} is neither 0 nor at least 1 pixel"
+        )))
+    }
+}
+
+/// One number for every corner, or a table of corners by name, so that
+/// nobody has to remember an order. A corner the table leaves out is square
+/// rather than the default, so that `{ bottom_left = 14, bottom_right = 14 }`
+/// rounds those two alone. serde's own error for an untagged enum names
+/// neither form, so this one does.
+pub(super) fn radius<'de, D: Deserializer<'de>>(d: D) -> Result<[f32; 4], D::Error> {
+    let corners = match Radius::deserialize(d).map_err(|_| {
+        D::Error::custom(
+            "radius takes one number for every corner, or a table of them, such as \
+             { top_left = 12, top_right = 12 }",
+        )
+    })? {
+        Radius::Every(r) => [r; 4],
+        Radius::Each(mut named) => {
+            let corners = CORNERS.map(|c| named.remove(c).unwrap_or(0.0));
+            if let Some(other) = named.keys().min() {
+                return Err(D::Error::custom(format!(
+                    "radius has no corner `{other}`, only `top_left`, `top_right`, \
+                     `bottom_right` and `bottom_left`"
+                )));
+            }
+            corners
+        }
+    };
+    for r in corners {
+        not_negative::<D::Error>("radius", r)?;
+    }
+    Ok(corners)
+}
+
+/// serde's own error names the strings, which the shipped file doesn't use.
+pub(super) fn orientation<'de, D: Deserializer<'de>>(d: D) -> Result<Orientation, D::Error> {
+    Orientation::deserialize(d).map_err(|_| {
+        let known: Vec<_> = ORIENTATION
+            .iter()
+            .map(|(c, _)| format!("Orientation.{c}"))
+            .collect();
+        D::Error::custom(format!("orientation takes {}", known.join(" or ")))
+    })
+}
+
+/// The settings that are one number, each with the check that its error
+/// names it by, as the script spells it, which is not always the field's
+/// name.
+macro_rules! numbers {
+    ($($(#[$doc:meta])* fn $name:ident = $check:ident($($arg:expr),+);)*) => {$(
+        $(#[$doc])*
+        pub(super) fn $name<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+            $check($($arg,)+ f32::deserialize(d)?)
+        }
+    )*};
+}
+
+numbers! {
+    fn border = not_negative("border");
+    fn gap = not_negative("gap");
+    fn inverse_radius = not_negative("inverse_radius");
+    fn corner_radius = not_negative("radius");
+    fn frame_width = not_negative("width");
+    fn font_size = at_least("size", 1.0);
+    fn max_fps = not_negative("max_fps");
+    /// 0 would never move, and leave a panel that never opens or closes.
+    fn stiffness = at_least("stiffness", 1.0);
+    /// 0 would never come to rest, and draw for good.
+    fn damping = at_least("damping", 0.05);
+    /// The neck starts 14 pixels out, where the card leaves the bar.
+    fn distance = at_least("distance", 20.0);
+    fn thickness_share = not_negative("thickness");
+    fn kick = not_negative("kick");
+    fn amount = not_negative("amount");
+    fn height = not_negative("height");
+    fn duration = not_negative("duration");
+}
+
+/// At 1 the bar would hold the card where it hangs, and it could never be
+/// pulled off.
+pub(super) fn pull<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("pull", 0.0, 0.9, f32::deserialize(d)?)
+}
+
+/// Below a half, the settings panel's text gets too small to read, and at 3
+/// its card is already 1680 by 1200 pixels, more than a 1920 by 1080
+/// monitor holds.
+pub(super) fn scale<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("scale", 0.5, 3.0, f32::deserialize(d)?)
+}
+
+/// A blank one would leave a button that shows nothing, which no one finds.
+pub(super) fn label<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let label = String::deserialize(d)?;
+    if label.trim().is_empty() {
+        Err(D::Error::custom("label is blank, which shows nothing"))
+    } else {
+        Ok(label)
+    }
+}
+
+/// One that shows the time now, which a format jiff cannot read doesn't.
+pub(super) fn time_format<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    format_checked(d, clock::check)
+}
+
+pub(super) fn hover_format<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    format_checked(d, clock::check_hover)
+}
+
+pub(super) fn format_checked<'de, D: Deserializer<'de>>(
+    d: D,
+    check: fn(&str) -> Result<(), String>,
+) -> Result<String, D::Error> {
+    let format = String::deserialize(d)?;
+    match check(&format) {
+        Ok(()) => Ok(format),
+        Err(e) => Err(D::Error::custom(format!("format {format:?} {e}"))),
+    }
+}
+
+/// `#rrggbb`, or `#rrggbbaa` with its opacity, as CSS writes them.
+pub(super) fn color<'de, D: Deserializer<'de>>(d: D) -> Result<Rgba, D::Error> {
+    let text = String::deserialize(d)?;
+    parse_color(&text)
+        .ok_or_else(|| D::Error::custom(format!("color {text:?} is neither #rrggbb nor #rrggbbaa")))
+}
+
+/// As the settings read a colour, for the settings panel, which sets one.
+pub fn parse_color(text: &str) -> Option<Rgba> {
+    let hex = text.strip_prefix('#')?;
+    if !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let value = u32::from_str_radix(hex, 16).ok()?;
+    match hex.len() {
+        6 => Some(Rgba::from_hex(value, 1.0)),
+        8 => Some(Rgba::from_hex(value >> 8, (value & 0xff) as f32 / 255.0)),
+        _ => None,
+    }
+}
+
+/// `c` as the settings write it, the opacity only where it is not whole.
+pub fn color_text(c: Rgba) -> String {
+    let rgb = format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b);
+    if c.a == 255 {
+        rgb
+    } else {
+        format!("{rgb}{:02x}", c.a)
+    }
+}
+
+pub(super) fn at_least<E: Error>(name: &str, least: f32, value: f32) -> Result<f32, E> {
+    if value >= least {
+        Ok(value)
+    } else {
+        Err(E::custom(format!("{name} {value} is less than {least}")))
+    }
+}
+
+/// fontconfig would take an empty name for its default font, which hides a
+/// family that was meant but left out.
+pub(super) fn family<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let family = String::deserialize(d)?;
+    if family.trim().is_empty() {
+        Err(D::Error::custom("family is empty"))
+    } else {
+        Ok(family)
+    }
+}
+
+/// CSS's range, which fontconfig maps onto its own scale.
+pub(super) fn weight<'de, D: Deserializer<'de>>(d: D) -> Result<u16, D::Error> {
+    let w = f32::deserialize(d)?;
+    if (1.0..=1000.0).contains(&w) {
+        Ok(w.round() as u16)
+    } else {
+        Err(D::Error::custom(format!("weight {w} is outside 1 to 1000")))
+    }
+}
+
+pub(super) fn within<E: Error>(name: &str, least: f32, most: f32, value: f32) -> Result<f32, E> {
+    if (least..=most).contains(&value) {
+        Ok(value)
+    } else {
+        Err(E::custom(format!(
+            "{name} {value} is outside {least} to {most}"
+        )))
+    }
+}
+
+pub(super) fn not_negative<E: Error>(name: &str, value: f32) -> Result<f32, E> {
+    if value >= 0.0 {
+        Ok(value)
+    } else {
+        Err(E::custom(format!("{name} {value} is negative")))
+    }
+}

@@ -2,8 +2,6 @@
 //! since traffic spans from bytes to megabytes a second, a ping's quality,
 //! and the rates and amounts in words.
 
-use renderer::Rgba;
-
 /// The least a shown column fills, so that a trickle above the floor still
 /// shows.
 const MIN_FILL: f32 = 0.15;
@@ -39,50 +37,6 @@ pub(super) fn quality(ms: f32) -> f32 {
     (1.0 - t).clamp(0.0, 1.0)
 }
 
-/// Between `a` and `b`, opaque.
-pub(super) fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
-    let t = t.clamp(0.0, 1.0);
-    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Rgba::from_rgb(m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), 1.0)
-}
-
-/// `color` at `f` of its own opacity, which a setting's colour may have.
-pub(super) fn faded(color: Rgba, f: f32) -> Rgba {
-    color.alpha(color.a as f32 / 255.0 * f)
-}
-
-/// As the bar shows a rate, in four characters at most: "2.4M", "512B".
-pub(crate) fn short(bytes: f32) -> String {
-    const UNITS: [&str; 5] = ["B", "K", "M", "G", "T"];
-    let (mut value, mut unit) = (bytes.max(0.0), 0);
-    while value >= 999.5 && unit < UNITS.len() - 1 {
-        value /= 1024.0;
-        unit += 1;
-    }
-    if unit > 0 && value < 9.95 {
-        format!("{value:.1}{}", UNITS[unit])
-    } else {
-        format!("{:.0}{}", value, UNITS[unit])
-    }
-}
-
-/// As the panel shows a rate or an amount, with `suffix`: "2.4 MB/s".
-pub(crate) fn human(bytes: f32, suffix: &str) -> String {
-    let s = short(bytes);
-    let (number, unit) = s.split_at(s.len() - 1);
-    let unit = if unit == "B" { "" } else { unit };
-    format!("{number} {unit}{suffix}")
-}
-
-/// A ping's time: a tenth of a millisecond below ten.
-pub(super) fn millis(ms: f32) -> String {
-    if ms < 10.0 {
-        format!("{ms:.1} ms")
-    } else {
-        format!("{ms:.0} ms")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,26 +66,5 @@ mod tests {
         assert_eq!(quality(BAD_MS), 0.0);
         assert_eq!(quality(900.0), 0.0);
         assert!(quality(20.0) > quality(50.0));
-    }
-
-    #[test]
-    fn rates_read_in_four_characters_on_the_bar_and_in_words_on_the_panel() {
-        assert_eq!(short(0.0), "0B");
-        assert_eq!(short(512.0), "512B");
-        assert_eq!(short(1000.0), "1.0K");
-        assert_eq!(short(2.4 * 1024.0 * 1024.0), "2.4M");
-        assert_eq!(short(500.0 * 1024.0), "500K");
-        assert_eq!(human(512.0, "B/s"), "512 B/s");
-        assert_eq!(human(2.4 * 1024.0 * 1024.0, "B/s"), "2.4 MB/s");
-        assert_eq!(human(14.6e9, "B"), "14 GB");
-        assert_eq!(millis(4.25), "4.2 ms");
-        assert_eq!(millis(33.4), "33 ms");
-    }
-
-    #[test]
-    fn a_setting_s_colour_keeps_its_own_opacity_as_it_fades() {
-        let c = Rgba::from_hex(0x7fa7d9, 0.5);
-        assert_eq!(faded(c, 0.5).a, Rgba::from_hex(0, 0.25).a);
-        assert_eq!(mix(c, Rgba::from_hex(0xffffff, 1.0), 1.0).r, 255);
     }
 }

@@ -57,13 +57,7 @@ impl Theme {
     /// `t` of the way from `self` to `to`, as one scheme crosses over into
     /// another.
     pub fn toward(&self, to: &Theme, t: f32) -> Self {
-        let c = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-        let m = |a: Rgba, b: Rgba| Rgba {
-            r: c(a.r, b.r),
-            g: c(a.g, b.g),
-            b: c(a.b, b.b),
-            a: c(a.a, b.a),
-        };
+        let m = |a: Rgba, b: Rgba| a.mix(b, t);
         Self {
             primary: m(self.primary, to.primary),
             surface: m(self.surface, to.surface),

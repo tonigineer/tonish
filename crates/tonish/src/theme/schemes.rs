@@ -6,7 +6,6 @@
 //! or the desktop's preference.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use renderer::Rgba;
@@ -14,6 +13,8 @@ use serde_json::Value;
 use tracing::{debug, warn};
 
 use super::Theme;
+use crate::sync::lock;
+use crate::{desktop, xdg};
 
 /// Noctalia's built-in palettes, from pleama's `themes/noctalia.json`, which
 /// took them from noctalia-dev/noctalia v5.3.0 (MIT).
@@ -143,25 +144,11 @@ fn scheme(name: String, source: Source, file: &Value) -> Scheme {
 }
 
 /// Where the palettes on this machine are, in the order they are read.
-fn folders() -> [(PathBuf, Source); 2] {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    let xdg = |var: &str, or: &str| {
-        std::env::var_os(var)
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join(or))
-    };
-    [
-        (
-            xdg("XDG_CONFIG_HOME", ".config").join("noctalia/palettes"),
-            Source::Yours,
-        ),
-        (
-            xdg("XDG_CACHE_HOME", ".cache").join("noctalia/community-palettes"),
-            Source::Community,
-        ),
-    ]
+fn folders() -> Vec<(PathBuf, Source)> {
+    let yours = xdg::config_home().map(|c| (c.join("noctalia/palettes"), Source::Yours));
+    let community =
+        (xdg::cache_home()).map(|c| (c.join("noctalia/community-palettes"), Source::Community));
+    yours.into_iter().chain(community).collect()
 }
 
 /// Read from the disk on every call, unlike [`all`].
@@ -233,13 +220,13 @@ static SCHEMES: Mutex<Option<Arc<Vec<Scheme>>>> = Mutex::new(None);
 /// Every scheme, read once and kept until [`reread`]. The built-in one comes
 /// first, which [`named`] falls back on.
 pub fn all() -> Arc<Vec<Scheme>> {
-    let mut kept = SCHEMES.lock().unwrap_or_else(|e| e.into_inner());
+    let mut kept = lock(&SCHEMES);
     kept.get_or_insert_with(|| Arc::new(read())).clone()
 }
 
 /// Reads the palettes again, as after one of their files changed.
 pub fn reread() {
-    *SCHEMES.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(read()));
+    *lock(&SCHEMES) = Some(Arc::new(read()));
 }
 
 /// The scheme named `name`, or the built-in one where none is.
@@ -257,11 +244,7 @@ pub fn named(name: &str) -> Scheme {
 /// The file to watch for the desktop's preference, dconf's database, which
 /// changes with it whatever sets it. None where there is no dconf folder.
 pub fn dconf() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from)?;
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".config"));
-    let file = config.join("dconf/user");
+    let file = xdg::config_home()?.join("dconf/user");
     file.parent().is_some_and(Path::is_dir).then_some(file)
 }
 
@@ -272,12 +255,7 @@ pub fn dconf() -> Option<PathBuf> {
 /// apps and pleama take no preference as light, but every desktop test runs
 /// on a fresh desktop without one, which would turn tonish light.
 pub fn desktop_light() -> bool {
-    let out = Command::new("gsettings")
-        .args(["get", "org.gnome.desktop.interface", "color-scheme"])
-        .output();
-    out.is_ok_and(|out| {
-        out.status.success() && String::from_utf8_lossy(&out.stdout).contains("prefer-light")
-    })
+    desktop::interface("color-scheme").is_some_and(|s| s == "prefer-light")
 }
 
 #[cfg(test)]

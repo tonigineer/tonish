@@ -143,18 +143,6 @@ impl Ink {
     }
 }
 
-/// `a` mixed with `k` of `b`, their opacities too.
-pub(crate) fn mix(a: Rgba, b: Rgba, k: f32) -> Rgba {
-    let k = k.clamp(0.0, 1.0);
-    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * k).round() as u8;
-    Rgba {
-        r: m(a.r, b.r),
-        g: m(a.g, b.g),
-        b: m(a.b, b.b),
-        a: m(a.a, b.a),
-    }
-}
-
 /// Draws in a control's box, from its top-left corner.
 struct Box_<'a> {
     scene: &'a mut Scene,
@@ -279,12 +267,12 @@ pub fn toggle(
                 (0.0, 2.0),
                 (32.0, 16.0),
                 8.0,
-                c.at(mix(c.ink, c.tone, k), 0.12 + 0.5 * k + 0.06 * hv),
+                c.at(c.ink.mix(c.tone, k), 0.12 + 0.5 * k + 0.06 * hv),
             );
             b.dot(
                 (8.0 + 16.0 * k, 10.0),
                 6.0,
-                c.at(mix(c.faint, c.ink, k), 1.0),
+                c.at(c.faint.mix(c.ink, k), 1.0),
             );
         }
         Look::Bold => {
@@ -292,7 +280,7 @@ pub fn toggle(
                 (0.0, 0.0),
                 TOGGLE,
                 10.0,
-                c.at(mix(c.ink, c.tone, k), 0.14 + 0.76 * k + 0.06 * hv),
+                c.at(c.ink.mix(c.tone, k), 0.14 + 0.76 * k + 0.06 * hv),
             );
             b.rect((2.0 + 16.0 * k, 2.0), (16.0, 16.0), 8.0, c.at(WHITE, 1.0));
         }
@@ -303,7 +291,7 @@ pub fn toggle(
             b.dot(
                 (10.0 + 16.0 * k, 10.0),
                 4.5 + 2.5 * k,
-                c.at(mix(c.faint, c.tint, k), 1.0),
+                c.at(c.faint.mix(c.tint, k), 1.0),
             );
         }
         Look::Square => {
@@ -320,12 +308,12 @@ pub fn toggle(
                 (2.0, 9.5),
                 (30.0, 1.0),
                 0.0,
-                c.at(mix(c.ink, c.tone, k), 0.25 + 0.6 * k),
+                c.at(c.ink.mix(c.tone, k), 0.25 + 0.6 * k),
             );
             b.dot(
                 (7.0 + 20.0 * k, 10.0),
                 4.0 + hv,
-                c.at(mix(c.faint, c.tone, k), 1.0),
+                c.at(c.faint.mix(c.tone, k), 1.0),
             );
         }
         Look::Field => {
@@ -334,7 +322,7 @@ pub fn toggle(
             b.rect((2.0 + 30.0 * k, 5.0), (2.0, 10.0), 1.0, c.at(c.ink, 0.8));
         }
         Look::Dots => {
-            let ring = c.at(mix(c.ink, c.tone, k), 0.45 + 0.55 * k + 0.15 * hv);
+            let ring = c.at(c.ink.mix(c.tone, k), 0.45 + 0.55 * k + 0.15 * hv);
             b.ring((10.0, 10.0), 8.25, 1.5, ring);
             b.dot((10.0, 10.0), 4.5 * k, c.at(c.tone, 1.0));
         }
@@ -343,7 +331,7 @@ pub fn toggle(
                 (0.0, 1.0),
                 (36.0, 18.0),
                 9.0,
-                c.at(mix(c.ink, c.tone, k), 0.08 + 0.3 * k + 0.06 * hv),
+                c.at(c.ink.mix(c.tone, k), 0.08 + 0.3 * k + 0.06 * hv),
             );
             let middle = b.point((18.0, 10.0));
             let (word, color) = if on {
@@ -366,7 +354,7 @@ pub fn toggle(
             b.dot(
                 (9.0 + 16.0 * k, 10.0),
                 5.5,
-                c.at(mix(c.faint, c.tone, k), 1.0),
+                c.at(c.faint.mix(c.tone, k), 1.0),
             );
         }
         Look::Hardware => {
@@ -382,7 +370,7 @@ pub fn toggle(
             b.dot(
                 (10.0 + 16.0 * k, 10.0),
                 2.0,
-                c.at(mix(c.faint, c.tone, k), 1.0),
+                c.at(c.faint.mix(c.tone, k), 1.0),
             );
         }
     }
@@ -472,7 +460,7 @@ pub fn slider(
             for i in 0..=ticks {
                 let lit = i as f32 / ticks as f32 <= t + 1e-6;
                 let odd = i % 2 == 1;
-                let color = c.at(mix(c.ink, c.tone, level(lit)), if lit { 0.9 } else { 0.2 });
+                let color = c.at(c.ink.mix(c.tone, level(lit)), if lit { 0.9 } else { 0.2 });
                 let y = if odd { 14.0 } else { 13.0 };
                 let h = if odd { 3.0 } else { 5.0 };
                 b.rect(
@@ -510,7 +498,7 @@ pub fn slider(
                 let last = level(i == lit);
                 let r = 2.5 + if on { 0.8 } else { 0.0 } + (1.5 + held) * last * (0.5 + 0.5 * hv);
                 let color = c.at(
-                    mix(c.ink, c.tone, level(on)),
+                    c.ink.mix(c.tone, level(on)),
                     if on { 1.0 } else { 0.2 + 0.08 * hover },
                 );
                 b.dot(
@@ -553,7 +541,7 @@ pub fn slider(
                 (fx - 4.0, 9.5),
                 (8.0, 1.0),
                 0.0,
-                c.at(mix(c.ink, c.tone, held), 1.0),
+                c.at(c.ink.mix(c.tone, held), 1.0),
             );
         }
     }
@@ -588,8 +576,8 @@ pub fn choice(
     let h = |i: usize| level(hover == Some(i));
     // The words: faint, lighter under the pointer and chosen, or for the
     // looks whose chosen word stands out, in their own colour.
-    let plain = |i: usize| c.at(mix(c.faint, c.ink, f32::max(s(i), h(i))), 1.0);
-    let standing = move |i: usize, own: Rgba| c.at(mix(mix(c.faint, c.ink, h(i)), own, s(i)), 1.0);
+    let plain = |i: usize| c.at(c.faint.mix(c.ink, f32::max(s(i), h(i))), 1.0);
+    let standing = move |i: usize, own: Rgba| c.at((c.faint.mix(c.ink, h(i))).mix(own, s(i)), 1.0);
     let mut words_y = 11.0;
     let mut color: Box<dyn Fn(usize) -> Rgba> = Box::new(plain);
     {
@@ -664,7 +652,7 @@ pub fn choice(
             }
             Look::Labels => {
                 for i in 0..n {
-                    let fill = c.at(mix(c.ink, c.tone, s(i)), 0.06 + 0.03 * h(i) + 0.19 * s(i));
+                    let fill = c.at(c.ink.mix(c.tone, s(i)), 0.06 + 0.03 * h(i) + 0.19 * s(i));
                     b.rect((i as f32 * seg + 2.0, 1.0), (seg - 4.0, 20.0), 10.0, fill);
                 }
             }

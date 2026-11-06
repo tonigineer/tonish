@@ -63,7 +63,7 @@ fn clock_card(ctx: &mut Ctx, (v, l): (View, &Laid), size: (f32, f32), template: 
     for (k, line) in text.lines().enumerate() {
         let em = ctx.c.font.size;
         let size = if big && k == 0 {
-            30.0 * em / clock::SHIPPED
+            30.0 * em / crate::fonts::SHIPPED
         } else {
             em
         };

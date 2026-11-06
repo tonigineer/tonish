@@ -6,7 +6,6 @@ use super::{Ctx, View};
 use crate::config::Config;
 use crate::hang::Edges;
 use crate::liquid;
-use crate::looks::mix;
 use crate::panel::{Orientation, bar_edges, bar_length};
 use crate::settings::layout::rect;
 use crate::widgets::Align;
@@ -189,7 +188,7 @@ pub(super) fn shot(ctx: &mut Ctx, origin: (f32, f32), z: f32) -> (View, Laid) {
         Point::new(f1.x + dx, f1.y + dy),
     );
     let split = f0.x + (f1.x - f0.x) * 0.58;
-    let (window, title) = (ctx.window(), mix(ctx.t.surface, ctx.t.on_surface, 0.25));
+    let (window, title) = (ctx.window(), ctx.t.surface.mix(ctx.t.on_surface, 0.25));
     let tiles = [
         rect(f0.x + 12.0, f0.y + 12.0, split - 6.0, f1.y - 12.0),
         rect(split + 6.0, f0.y + 12.0, f1.x - 12.0, f1.y - 12.0),

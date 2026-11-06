@@ -35,10 +35,7 @@ pub use state::{
 
 pub const NAME: &str = "launcher";
 
-/// The size of the bar's text the launcher is laid out for, which it grows
-/// with.
-const SHIPPED: f32 = 13.0;
-/// At [`SHIPPED`]: a row of the list with its description and without; the
+/// At the shipped text size, [`fonts::SHIPPED`](crate::fonts::SHIPPED): a row of the list with its description and without; the
 /// room above the rows, for the card's grip, below them and at their sides;
 /// and the field's band in a card that holds it.
 const ROW_TALL: f32 = 44.0;
@@ -157,7 +154,7 @@ impl Launcher {
     }
 
     fn grown(&self, v: f32) -> f32 {
-        v * self.size / SHIPPED
+        super::grown(self.size, v)
     }
 
     /// Whether the card holds the field, rather than the bar.

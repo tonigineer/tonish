@@ -76,11 +76,8 @@ pub enum Command {
 /// any values: changing the real environment is `unsafe` since Rust 2024 and
 /// races with tests running in parallel.
 fn default_config(xdg_config_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
-    let folder = xdg_config_home
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| home.map(|h| PathBuf::from(h).join(".config")))?;
-
+    let home = home.map(PathBuf::from);
+    let folder = crate::xdg::base(xdg_config_home, home.as_deref(), ".config")?;
     Some(folder.join("tonish").join("config.luau"))
 }
 

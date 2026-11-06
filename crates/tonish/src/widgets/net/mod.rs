@@ -26,8 +26,8 @@ use super::{Fit, Pen, Pressed, Widget};
 use crate::config::{self, PingStyle};
 use crate::fonts::{self, Face, Fonts};
 use crate::panel::Orientation;
+use crate::units::human;
 
-pub(crate) use figures::human;
 pub(crate) use traffic::Reading;
 
 /// The rates the widest a rate is measured from, in four characters.
@@ -106,7 +106,7 @@ impl Net {
 
     /// `v` from the panel's layout at the shipped size, at the bar's.
     fn grown(&self, v: f32) -> f32 {
-        v * self.size / super::clock::SHIPPED
+        super::grown(self.size, v)
     }
 
     /// The seconds its histogram on the bar and its panel's graph show.

@@ -1,8 +1,7 @@
 //! Commands typed after `!`, and the apps the launcher starts, which run
 //! through bash, apart from tonish.
 
-use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use tracing::{debug, warn};
 
@@ -95,20 +94,11 @@ fn quote(text: &str) -> String {
 /// of commands, or one that ends in a comment, goes to the background
 /// whole.
 fn detach(line: &str) -> bool {
-    let mut command = Command::new("bash");
-    // The vendor tonish chose for its own EGL is no business of the apps.
-    if let Some(name) = engine::chosen_vendor() {
-        command.env_remove(name);
-    }
-    if let Some(home) = std::env::var_os("HOME") {
+    let mut command = crate::desktop::command("bash", &format!("(\n{line}\n) >/dev/null 2>&1 &"));
+    if let Some(home) = crate::xdg::home() {
         command.current_dir(home);
     }
-    command
-        .args(["-c", &format!("(\n{line}\n) >/dev/null 2>&1 &")])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0);
+    command.stdout(Stdio::null()).stderr(Stdio::null());
     match command.spawn() {
         Ok(mut child) => {
             std::thread::spawn(move || child.wait());

@@ -45,6 +45,24 @@ impl Rgba {
         self.a = opacity(a);
         self
     }
+
+    /// Its own opacity scaled by `f`, for a colour that may be translucent
+    /// already, such as one the settings give, as it fades in or out.
+    pub fn faded(self, f: f32) -> Self {
+        self.alpha(self.a as f32 / 255.0 * f)
+    }
+
+    /// `t` of the way from `self` to `to`, opacity too, `t` from 0 to 1.
+    pub fn mix(self, to: Rgba, t: f32) -> Self {
+        let t = t.clamp(0.0, 1.0);
+        let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+        Self {
+            r: m(self.r, to.r),
+            g: m(self.g, to.g),
+            b: m(self.b, to.b),
+            a: m(self.a, to.a),
+        }
+    }
 }
 
 /// In logical pixels, so that layout never depends on the output's scale.
@@ -125,6 +143,33 @@ mod tests {
     fn alpha_replaces_the_opacity_and_keeps_the_colour() {
         let c = Rgba::from_hex(0xff8000, 0.2).alpha(0.5);
         assert_eq!(c, Rgba::from_rgb(255, 128, 0, 0.5));
+    }
+
+    #[test]
+    fn a_translucent_colour_keeps_its_own_opacity_as_it_fades() {
+        let c = Rgba::from_hex(0x7fa7d9, 0.5);
+        assert_eq!(c.faded(0.5).a, Rgba::from_hex(0, 0.25).a);
+        assert_eq!(c.faded(0.5).r, c.r);
+    }
+
+    #[test]
+    fn mixing_runs_from_one_colour_to_the_other_opacity_too() {
+        let (a, b) = (
+            Rgba::from_rgb(0, 100, 200, 0.0),
+            Rgba::from_rgb(200, 100, 0, 1.0),
+        );
+        assert_eq!(a.mix(b, 0.0), a);
+        assert_eq!(a.mix(b, 1.0), b);
+        assert_eq!(
+            a.mix(b, 0.5),
+            Rgba {
+                r: 100,
+                g: 100,
+                b: 100,
+                a: 128
+            }
+        );
+        assert_eq!(a.mix(b, 1.5), b, "eased animations overshoot");
     }
 
     #[test]

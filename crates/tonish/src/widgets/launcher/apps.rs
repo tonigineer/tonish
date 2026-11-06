@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
+use crate::sync::lock;
 use tracing::{debug, info};
 
 /// An app, as its desktop file has it.
@@ -43,7 +44,7 @@ fn changed(path: &Path) -> Option<SystemTime> {
 /// The apps to show on this desktop, by name, as read before where no
 /// folder has changed since.
 pub(super) fn all() -> Arc<[App]> {
-    let mut read = READ.lock().unwrap_or_else(|e| e.into_inner());
+    let mut read = lock(&READ);
     let folders = folders();
     let same = read.as_ref().is_some_and(|r| {
         // The top folders count even when they are not there, since one
@@ -78,22 +79,9 @@ fn desktops() -> Vec<String> {
 /// The folders desktop files are in, the user's first, which hide the
 /// system's of the same name.
 fn folders() -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
-    let data_home = var("XDG_DATA_HOME").map_or_else(|| home.join(".local/share"), PathBuf::from);
-    let mut dirs = vec![data_home];
-    match var("XDG_DATA_DIRS") {
-        Some(d) => dirs.extend(d.split(':').map(PathBuf::from)),
-        None => dirs.extend([
-            home.join(".local/share/flatpak/exports/share"),
-            "/var/lib/flatpak/exports/share".into(),
-            "/usr/local/share".into(),
-            "/usr/share".into(),
-        ]),
-    }
-    dirs.into_iter().map(|d| d.join("applications")).collect()
+    (crate::xdg::data_folders().iter())
+        .map(|d| d.join("applications"))
+        .collect()
 }
 
 fn read_all(folders: &[PathBuf], desktops: &[String]) -> Read {

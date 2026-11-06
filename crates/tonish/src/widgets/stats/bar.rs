@@ -4,9 +4,10 @@
 
 use renderer::{Point, Rgba, RoundedRect, Scene, Shape};
 
-use super::{Stats, percent};
+use super::Stats;
 use crate::fonts::{Face, Family, Fonts};
 use crate::panel::Orientation;
+use crate::units::percent;
 use crate::widgets::{Align, Fit, Pen};
 
 /// At the bar's text size of the shipped 13: the room at either end and

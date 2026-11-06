@@ -16,13 +16,14 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
+use crate::sync::{self, lock};
+use crate::{desktop, xdg};
 use renderer::Pixmap;
 use resvg::{tiny_skia, usvg};
-use tracing::{debug, warn};
+use tracing::debug;
 
 /// What there is of an icon now.
 pub enum Icon {
@@ -69,7 +70,7 @@ static ICONS: LazyLock<Mutex<Icons>> = LazyLock::new(Mutex::default);
 static WAITING: Condvar = Condvar::new();
 
 fn icons() -> MutexGuard<'static, Icons> {
-    ICONS.lock().unwrap_or_else(|e| e.into_inner())
+    lock(&ICONS)
 }
 
 /// Icon `name`, as a desktop file's `Icon=` names it, `px` physical pixels
@@ -104,14 +105,7 @@ pub fn arrived() -> bool {
 /// first ask, which then waits for the next.
 fn start() {
     static STARTED: OnceLock<()> = OnceLock::new();
-    STARTED.get_or_init(|| {
-        let spawned = std::thread::Builder::new()
-            .name("icons".into())
-            .spawn(draw_all);
-        if let Err(e) = spawned {
-            warn!("cannot start the thread that draws icons, so apps show their letters: {e}");
-        }
-    });
+    STARTED.get_or_init(|| sync::spawn("icons", "apps' icons", draw_all));
 }
 
 fn draw_all() {
@@ -127,7 +121,7 @@ fn draw_all() {
                 if let Some(key) = icons.queue.pop_front() {
                     break key;
                 }
-                icons = WAITING.wait(icons).unwrap_or_else(|e| e.into_inner());
+                icons = sync::wait(&WAITING, icons, None);
             }
         };
         let path = (found.entry(name.clone()))
@@ -161,43 +155,23 @@ fn draw_all() {
     }
 }
 
-/// Where themes are, the user's first.
+/// Where themes are, the user's first: the data folders' and the old
+/// `~/.icons`, which the spec still looks in, after the user's own.
 fn bases() -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    let data_home = std::env::var_os("XDG_DATA_HOME")
-        .filter(|v| !v.is_empty())
-        .map_or_else(|| home.join(".local/share"), PathBuf::from);
-    let mut out = vec![data_home.join("icons"), home.join(".icons")];
-    let dirs = std::env::var("XDG_DATA_DIRS")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-    out.extend(dirs.split(':').map(|d| Path::new(d).join("icons")));
-    out.push(home.join(".local/share/flatpak/exports/share/icons"));
-    out.push("/var/lib/flatpak/exports/share/icons".into());
+    let mut out: Vec<PathBuf> = xdg::data_folders()
+        .iter()
+        .map(|d| d.join("icons"))
+        .collect();
+    if let Some(home) = xdg::home() {
+        out.insert(1.min(out.len()), home.join(".icons"));
+    }
     out
 }
 
 /// The desktop's icon theme, as GTK's settings name it.
 fn theme() -> &'static str {
     static THEME: OnceLock<String> = OnceLock::new();
-    THEME.get_or_init(|| {
-        let out = Command::new("gsettings")
-            .args(["get", "org.gnome.desktop.interface", "icon-theme"])
-            .output();
-        out.ok()
-            .filter(|o| o.status.success())
-            .map(|o| {
-                String::from_utf8_lossy(&o.stdout)
-                    .trim()
-                    .trim_matches('\'')
-                    .to_owned()
-            })
-            .filter(|t| !t.is_empty())
-            .unwrap_or_else(|| "hicolor".into())
-    })
+    THEME.get_or_init(|| desktop::interface("icon-theme").unwrap_or_else(|| "hicolor".into()))
 }
 
 /// The folders a theme's index lists, the scalable ones first, then those

@@ -284,7 +284,7 @@ fn memory(
     let at = card.at(a.x + w + 5.0 * k, a.y + 33.0 * k);
     card.write("MiB", at, Align::Start, 10.0 * k, card.ink(0.5));
     let small = 9.5 * k;
-    let peak = format!("most so far {}", about::mib(mem.peak));
+    let peak = format!("most so far {}", crate::units::mib(mem.peak));
     mono(
         card,
         &peak,
@@ -295,8 +295,8 @@ fn memory(
     );
     let more = format!(
         "virtual {} · swapped {}",
-        about::mib(mem.virt),
-        about::mib(mem.swap)
+        crate::units::mib(mem.virt),
+        crate::units::mib(mem.swap)
     );
     mono(
         card,
@@ -313,7 +313,7 @@ fn memory(
     card.fill(rect(a.x, y0, b.x, y1), radius, card.ink(0.06));
     let colors = [
         t.primary.alpha(fade),
-        crate::looks::mix(t.primary, t.on_surface, 0.55).alpha(0.85 * fade),
+        t.primary.mix(t.on_surface, 0.55).alpha(0.85 * fade),
         t.on_surface.alpha(0.32 * fade),
     ];
     let parts = [
@@ -394,7 +394,7 @@ fn memory(
             card.ink(0.45),
         );
         let sw = card.pen.width_in(Family::Mono, &share, 9.5 * k);
-        let size = about::mib(*kib);
+        let size = crate::units::mib(*kib);
         let at = card.at(end - sw - 10.0 * k, line1);
         mono(card, &size, at, Align::End, 10.5 * k, card.ink(0.9));
         let room = x1 - x0;

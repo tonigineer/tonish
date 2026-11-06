@@ -8,7 +8,8 @@ use super::pages::{Check, Control, Row, row_of};
 use super::*;
 use crate::changes::Value;
 use crate::config::Config;
-use crate::widgets::{Align, Pen};
+use crate::fonts::Family;
+use crate::widgets::Align;
 
 /// A text field as it is typed into: its row's path, its text, which shows
 /// a line break as `\n`, where the caret is, as a number of characters, and
@@ -119,7 +120,9 @@ impl Settings {
         } else {
             card.ink(a)
         };
-        let said = fit(card.pen, &said, r1.x - r0.x, self.m.small());
+        let said = card
+            .pen
+            .fit_in(Family::Sans, &said, r1.x - r0.x, self.m.small());
         card.write(&said, at, Align::Start, self.m.small(), color);
         carets
     }
@@ -320,16 +323,4 @@ impl Settings {
     pub fn cancel(&mut self) {
         self.editing = None;
     }
-}
-
-/// `text` cut to `width` at `size`, with an ellipsis where it is.
-fn fit(pen: &mut Pen, text: &str, width: f32, size: f32) -> String {
-    if pen.width(text, size) <= width {
-        return text.into();
-    }
-    let mut cut: String = text.into();
-    while !cut.is_empty() && pen.width(&format!("{cut}…"), size) > width {
-        cut.pop();
-    }
-    format!("{}…", cut.trim_end())
 }

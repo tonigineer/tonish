@@ -1,21 +1,9 @@
 //! The launcher's settings, which a click on it on the Bar page shows: how
 //! it looks and where it opens, then each of its modes.
 
-use super::super::pages::{Control, Row, Slider};
+use super::super::pages::{Control, Row, slider};
 use crate::changes::Value;
 use crate::config::LauncherPosition;
-
-const fn slider(min: f32, max: f32, step: f32, unit: &'static str) -> Control {
-    Control::Slider(Slider {
-        min,
-        max,
-        step,
-        unit,
-        zero: None,
-        fills: false,
-        corners: None,
-    })
-}
 
 const POSITIONS: &[(&str, &str)] = &[("Bar", "bar"), ("Top", "top"), ("Center", "center")];
 const SIDE_POSITIONS: &[(&str, &str)] = &[("Top", "top"), ("Center", "center")];

@@ -15,6 +15,7 @@ use super::history::{self, Past};
 use super::run::{self, Line};
 use super::{Mode, Placement};
 use crate::config::LauncherSettings;
+use crate::sync::lock;
 use crate::widgets::Pressed;
 
 /// How long the field takes to open along the bar, and to close.
@@ -85,7 +86,7 @@ thread_local! {
 }
 
 pub(super) fn state() -> MutexGuard<'static, State> {
-    STATE.lock().unwrap_or_else(|e| e.into_inner())
+    lock(&STATE)
 }
 
 /// What is drawn next is on monitor `output`.

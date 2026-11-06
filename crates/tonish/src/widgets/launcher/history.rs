@@ -21,11 +21,7 @@ pub(super) struct Past {
 /// Where the commands are kept, as the XDG spec has it for state.
 #[cfg(not(test))]
 fn folder() -> Option<PathBuf> {
-    let state = match std::env::var_os("XDG_STATE_HOME").filter(|v| !v.is_empty()) {
-        Some(dir) => PathBuf::from(dir),
-        None => PathBuf::from(std::env::var_os("HOME")?).join(".local/state"),
-    };
-    Some(state.join("tonish"))
+    Some(crate::xdg::state_home()?.join("tonish"))
 }
 
 /// None in tests, which run commands through the shell, so that they never

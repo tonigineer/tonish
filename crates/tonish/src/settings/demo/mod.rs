@@ -32,7 +32,7 @@ use super::pages::{Control, MIXED, Row};
 use crate::changes::Value;
 use crate::config::Config;
 use crate::hang::Edges;
-use crate::looks::{Ink, Look, mix};
+use crate::looks::{Ink, Look};
 use crate::panel::Orientation;
 use crate::theme::Theme;
 use crate::widgets::{Align, Pen, clock};
@@ -103,6 +103,19 @@ impl View {
 }
 
 impl Ctx<'_, '_> {
+    /// Runs `draw` with the scene and a pen in the demo's colours faded in
+    /// as the demo is, as a widget draws itself in a demo.
+    fn with_pen<R>(&mut self, draw: impl FnOnce(&mut Scene, &mut Pen) -> R) -> R {
+        let theme = self.t.faded(self.fade);
+        let mut pen = Pen {
+            fonts: &mut *self.pen.fonts,
+            theme: &theme,
+            scale: self.pen.scale,
+            now: self.pen.now,
+        };
+        draw(self.scene, &mut pen)
+    }
+
     fn size(&self) -> (f32, f32) {
         let [a, b] = self.stage;
         (b.x - a.x, b.y - a.y)
@@ -143,11 +156,11 @@ impl Ctx<'_, '_> {
     /// Opaque, so that what is drawn over it looks as it does on the
     /// monitor, not through it.
     fn desk(&self) -> Rgba {
-        mix(self.t.surface, self.t.on_surface, 0.13).alpha(self.fade)
+        self.t.surface.mix(self.t.on_surface, 0.13).alpha(self.fade)
     }
 
     fn window(&self) -> Rgba {
-        mix(self.t.surface, self.t.on_surface, 0.2).alpha(self.fade)
+        self.t.surface.mix(self.t.on_surface, 0.2).alpha(self.fade)
     }
 
     fn fill(&self) -> Rgba {
@@ -271,7 +284,7 @@ pub(super) fn draw(
         p0: Point::new(r0.x, r0.y + LEGEND),
         p1: Point::new(r1.x, bottom),
         radii: [10.0; 4],
-        color: mix(t.surface, t.on_surface, 0.06).alpha(fade),
+        color: t.surface.mix(t.on_surface, 0.06).alpha(fade),
     });
     let mut ctx = Ctx {
         scene,

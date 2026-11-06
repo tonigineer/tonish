@@ -13,6 +13,7 @@ use renderer::Font;
 use tracing::{debug, warn};
 
 use crate::config;
+use crate::sync::lock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
@@ -22,6 +23,10 @@ pub enum Family {
     Light,
     Mono,
 }
+
+/// The text size the settings ship with, `font.size`, which every panel
+/// is laid out at and grows with as a whole, and the settings panel too.
+pub const SHIPPED: f32 = 13.0;
 
 /// What a line of text is set in: one of tonish's families, or the font
 /// fontconfig picks for a pattern, as the list of fonts shows a family in
@@ -135,7 +140,7 @@ pub fn pattern(family: &str, weight: u16) -> String {
 /// settings panel asks again at every frame it draws the family's field.
 pub fn shows(family: &str) -> Result<String, String> {
     static SHOWN: Mutex<Option<HashMap<String, Result<String, String>>>> = Mutex::new(None);
-    let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let mut shown = lock(&SHOWN);
     let shown = shown.get_or_insert_with(HashMap::new);
     if let Some(answer) = shown.get(family) {
         return answer.clone();

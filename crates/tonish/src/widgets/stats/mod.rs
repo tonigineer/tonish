@@ -24,6 +24,7 @@ use super::{Fit, Pen, Widget};
 use crate::config;
 use crate::fonts::Fonts;
 use crate::panel::Orientation;
+use crate::units::percent;
 
 pub(crate) use gpus::{Details, Figures};
 pub(crate) use proc::Memory;
@@ -104,21 +105,22 @@ impl Stats {
 
     /// `v` from the panel's layout at the shipped size, at the bar's.
     fn grown(&self, v: f32) -> f32 {
-        v * self.size / super::clock::SHIPPED
+        super::grown(self.size, v)
+    }
+
+    /// The latest reading of its kind, with the last `history` of them for
+    /// the graphs.
+    fn reading(&self, history: usize) -> Reading {
+        match self.kind {
+            Kind::System => Reading::System(sample::system(history)),
+            Kind::Gpu => Reading::Gpu(sample::gpu(history)),
+        }
     }
 
     /// The two shares the bar shows, from 0 to 1, or none before there
     /// are any.
     fn shares(&self) -> Option<[f32; 2]> {
-        match self.kind {
-            Kind::System => {
-                let r = sample::system(0);
-                r.read.then_some([r.cpu, r.memory.share()])
-            }
-            Kind::Gpu => sample::gpu(0)
-                .figures
-                .map(|f| [f.usage, share(f.used, f.total)]),
-        }
+        Self::shares_of(&self.reading(0))
     }
 
     /// The widget on the bar with `shares` rather than the readings: for
@@ -155,13 +157,6 @@ impl Stats {
             Kind::System => Reading::System(SystemReading::made_up(t, self.graph, apart)),
             Kind::Gpu => Reading::Gpu(GpuReading::made_up(t, self.graph, apart)),
         }
-    }
-
-    /// Its panel's size, as the settings' demos ask it with a reading of
-    /// their own; the same for every reading, so that the panel keeps its
-    /// size as figures come and go.
-    pub(crate) fn panel_size_of(&self, _r: &Reading) -> (f32, f32) {
-        self.card_size()
     }
 
     /// The shares the bar shows in `r`.
@@ -233,7 +228,7 @@ impl Widget for Stats {
     }
 
     fn hover(&self, _now: &Zoned) -> Option<String> {
-        match self.reading() {
+        match self.reading(0) {
             Reading::System(r) => Some(r.model).filter(|m| !m.is_empty()),
             Reading::Gpu(r) => r.figures.map(|f| f.name),
         }
@@ -248,38 +243,12 @@ impl Widget for Stats {
         pen: &mut Pen,
     ) {
         sample::want_details(self.kind == Kind::Gpu);
-        self.draw_card(scene, rect, fade, pen, &self.reading());
+        self.draw_card(scene, rect, fade, pen, &self.reading(self.graph));
     }
 
     /// At every reading.
     fn next_change(&self, _now: &Zoned) -> Option<Duration> {
         Some(self.sample)
-    }
-}
-
-impl Stats {
-    fn reading(&self) -> Reading {
-        match self.kind {
-            Kind::System => Reading::System(sample::system(self.graph)),
-            Kind::Gpu => Reading::Gpu(sample::gpu(self.graph)),
-        }
-    }
-}
-
-/// A share as the bar shows it: "7%".
-pub(crate) fn percent(share: f32) -> String {
-    format!("{:.0}%", (share * 100.0).clamp(0.0, 100.0))
-}
-
-/// Bytes as the panel shows them: "10.8 GiB".
-pub(crate) fn gib(bytes: u64) -> String {
-    let g = bytes as f64 / (1u64 << 30) as f64;
-    if g >= 100.0 {
-        format!("{g:.0} GiB")
-    } else if g >= 1.0 {
-        format!("{g:.1} GiB")
-    } else {
-        format!("{:.0} MiB", bytes as f64 / (1u64 << 20) as f64)
     }
 }
 
