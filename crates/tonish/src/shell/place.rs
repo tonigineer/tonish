@@ -5,7 +5,7 @@ use crate::frame;
 use crate::liquid;
 use crate::panel::{Anchor, Orientation};
 use crate::settings;
-use crate::widgets::{Pressed, Widget};
+use crate::widgets::{Pressed, Widget, launcher};
 
 /// Where a card hangs from a panel, as [`Shell::place`] finds it.
 pub(super) struct Place {
@@ -172,6 +172,13 @@ impl Shell {
         if let Some(w) = self.panel_widget() {
             w.panel_closed();
         }
+        // The bar's own surface draws the field as it closes, a frame at a
+        // time once it draws the first.
+        if self.content == Content::Widget(launcher::NAME)
+            && let Some((output, surface)) = self.popup.as_ref().map(|p| p.spec.parent)
+        {
+            self.redraw_also(engine::On::Surface(output, surface));
+        }
         let Some(p) = &mut self.popup else {
             return;
         };
@@ -203,8 +210,118 @@ impl Shell {
     /// the widget is on the bar, in place of any card open now. Where it
     /// cannot hang, the card open now stays.
     pub(super) fn open(&mut self, name: &'static str, size: (f32, f32), at: Spot) {
-        if let Some(card) = self.hang(at.output, at.surface, at.middle, size) {
-            self.show(card, Content::Widget(name));
+        let (mut size, mut at) = (size, at);
+        if name == launcher::NAME {
+            launcher::open(at.output);
+        }
+        // Its size and where it hangs as the widget has them now, which for
+        // the launcher are those of its field, opened.
+        if let Some(m) = self.monitors.get(&at.output)
+            && let Some(w) = m.widget(at.surface, name)
+        {
+            size = w.panel_size();
+            let d = w.panel_offset();
+            match m.config.bar.orientation {
+                Orientation::Horizontal => at.middle.0 += d,
+                Orientation::Vertical => at.middle.1 += d,
+            }
+        }
+        let card = match (name == launcher::NAME).then(launcher::placement) {
+            Some(launcher::Placement::Top) => self.hang_top(at, size),
+            Some(launcher::Placement::Center) => self.hang_center(at, size),
+            _ => self.hang(at.output, at.surface, at.middle, size),
+        };
+        match card {
+            Some(card) => {
+                let card = self.show(card, Content::Widget(name));
+                // The launcher's list shows once something matches; until
+                // then its card holds the keyboard folded into the bar,
+                // where the field is on the bar.
+                if name == launcher::NAME {
+                    card.tuck(launcher::tucks());
+                }
+                self.redraw_also(engine::On::Surface(at.output, at.surface));
+            }
+            None if name == launcher::NAME => launcher::close(),
+            None => {}
+        }
+    }
+
+    /// A card `size` large that drops from the top of the monitor, in its
+    /// middle across: from the bar where the bar is along the top, or else
+    /// from the monitor's top edge. The bar's surface holds its grab, as
+    /// any card's.
+    fn hang_top(&self, at: Spot, size: (f32, f32)) -> Option<liquid::Card> {
+        let mut place = self.place(at.output, at.surface, size)?;
+        let i = place
+            .docks
+            .iter()
+            .position(|d| d.edge.side == Side::Below)?;
+        place.docks.swap(0, i);
+        let dock = place.docks[0];
+        let m = self.monitors.get(&at.output)?;
+        let width = m.size().0;
+        let home = dock.edge.local((width / 2.0, 0.0)).0;
+        let home = home.clamp(dock.range.0, dock.range.1);
+        let range = if i == 0 { place.bar } else { dock.range };
+        let anim = m.config.animation;
+        let mut card = liquid::Card::new(place.spec, place.docks, range, size, home, anim);
+        card.step(0.0);
+        Some(card)
+    }
+
+    /// A card `size` large free in the monitor's middle, a little above
+    /// it, as a card let go there, growing where it is.
+    fn hang_center(&self, at: Spot, size: (f32, f32)) -> Option<liquid::Card> {
+        let mut card = self.hang(at.output, at.surface, at.middle, size)?;
+        card.float(self.center_of(at.output, size)?, true);
+        Some(card)
+    }
+
+    /// Where a card `size` large floats on monitor `output`: its top a
+    /// third of the way down, so that it grows downwards as the list does.
+    fn center_of(&self, output: OutputId, size: (f32, f32)) -> Option<(f32, f32)> {
+        let (w, h) = self.monitors.get(&output)?.size();
+        Some((w / 2.0, h * 0.3 + size.1 / 2.0))
+    }
+
+    /// The launcher's field changed: the bar it is on draws again, and the
+    /// card, which grows or shrinks to the apps that match where `resize`.
+    pub(super) fn launcher_changed(&mut self, resize: bool) {
+        let Some((output, surface)) = self.popup.as_ref().map(|p| p.spec.parent) else {
+            return;
+        };
+        self.redraw_also(engine::On::Surface(output, surface));
+        self.draw_popup_again();
+        if !resize {
+            return;
+        }
+        let Some(size) = self.panel_widget().map(|w| w.panel_size()) else {
+            return;
+        };
+        let placement = launcher::placement();
+        let changed = self.popup.as_ref().is_some_and(|p| p.size != size);
+        let place = (changed && placement == launcher::Placement::Bar)
+            .then(|| self.place(output, surface, size))
+            .flatten();
+        let middle = self.center_of(output, size);
+        if let Some(p) = &mut self.popup {
+            match placement {
+                launcher::Placement::Bar => {
+                    if let Some(place) = place {
+                        p.resize(size, place.docks, place.bar, None);
+                    }
+                }
+                // Where it is, on the top edge it dropped from, or free.
+                _ if changed => {
+                    p.regrow(size);
+                    if let (launcher::Placement::Center, Some(middle)) = (placement, middle) {
+                        p.float(middle, false);
+                    }
+                }
+                _ => {}
+            }
+            p.tuck(launcher::tucks());
         }
     }
 
@@ -312,6 +429,7 @@ impl Shell {
                     self.draw_popup_again();
                 }
                 Some(Pressed::Redraw) => self.draw_popup_again(),
+                Some(Pressed::Close) => self.close(),
                 _ => {}
             }
             return;

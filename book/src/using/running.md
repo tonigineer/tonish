@@ -62,6 +62,7 @@ If the GPU can't be used, because there is no libEGL or the driver fails, at the
 | `hud` | Hides the [figures in the corner](#the-figures-in-the-corner) on every monitor, or shows them again if no monitor shows them, and prints `hidden` or `shown`. It goes over the setting `hud.show` until a save changes that setting. |
 | `clock [ACTION]` | Talks to the [clock](settings.md#the-clock) on the bar. `show`, which `tonish msg clock` alone means, prints the time it shows. `open` and `close` open and close its panel, below it on the bar of the monitor the pointer was last on, and `toggle` does whichever it isn't and prints `opened` or `closed`. |
 | `net [ACTION]` | Talks to the [traffic](settings.md#the-traffic) on the bar, with the same actions as `clock`. `show`, which `tonish msg net` alone means, prints the rates it shows, such as `down 2.3 MB/s up 512 B/s`. |
+| `launcher [ACTION]` | Talks to the [launcher](settings.md#the-launcher) on the bar, with the same actions as `clock`, and opens it ready to type into. `show`, which `tonish msg launcher` alone means, prints what is typed in it, `open` while its field is empty, or `closed`. |
 
 Every widget on the bar answers to the same four actions, after its name, as the clock does. A message to a widget that no bar holds, such as `net` with the shipped [`widgets`](settings.md#the-bars-widgets), answers `error: there is no net on the bar`.
 
@@ -69,7 +70,7 @@ With no tonish running, `tonish msg quit` says that nobody answers and exits wit
 
 `tonish msg` prints the answer, unless it is just `ok`, and exits with 0. An answer that starts with `error:` it prints as an error, and exits with 1.
 
-Scripts can also talk to tonish directly. It listens on a socket at `$XDG_RUNTIME_DIR/tonish-$WAYLAND_DISPLAY.sock`. A message is one line of text, its words as `tonish msg` takes them, such as `clock toggle`, and so is the answer: `ok`, a word such as `hidden` for `hud`, the time for `clock`, the rates for `net`, or `error: …` for a message tonish doesn't know or a widget no bar holds.
+Scripts can also talk to tonish directly. It listens on a socket at `$XDG_RUNTIME_DIR/tonish-$WAYLAND_DISPLAY.sock`. A message is one line of text, its words as `tonish msg` takes them, such as `clock toggle`, and so is the answer: `ok`, a word such as `hidden` for `hud`, the time for `clock`, the rates for `net`, what is typed for `launcher`, or `error: …` for a message tonish doesn't know or a widget no bar holds.
 
 ```sh
 echo quit | socat - "UNIX-CONNECT:$XDG_RUNTIME_DIR/tonish-$WAYLAND_DISPLAY.sock"
@@ -106,6 +107,10 @@ The figures themselves don't count: they would show their own two frames a secon
 | `WAYLAND_DISPLAY` | The compositor to connect to, `wayland-0` if unset. Its name is also part of the socket's name, so that a nested session gets a socket of its own. |
 | `XDG_RUNTIME_DIR` | The folder for the socket. Without it, tonish runs without a socket: no messages, and nothing stops a second tonish. `tonish msg` then fails. |
 | `XDG_CONFIG_HOME`, `HOME` | Where the [settings](settings.md) are, and the [colour schemes'](settings.md#the-colours) palettes. |
+| `XDG_DATA_HOME`, `XDG_DATA_DIRS` | Where the [launcher](settings.md#apps) finds the apps' desktop files. |
+| `XDG_CURRENT_DESKTOP` | The desktops whose apps the launcher shows, for apps shown only on some. |
+| `XDG_STATE_HOME` | Where the launcher keeps the commands run. |
+| `TERMINAL` | What runs a command in a terminal, where [`launcher.run.terminal`](settings.md#the-settings) is blank. |
 | `TONISH_LOG` | How much tonish [logs](logging.md#more-or-less). |
 | `__EGL_VENDOR_LIBRARY_FILENAMES`, `__EGL_VENDOR_LIBRARY_DIRS` | libglvnd's, which EGL vendors it loads. Set either, and tonish leaves the [choice of vendor](#the-gpu) to you. |
 

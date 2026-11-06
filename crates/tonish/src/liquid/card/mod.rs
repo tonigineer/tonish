@@ -89,6 +89,10 @@ pub struct Card {
     /// Shown while the pointer rests on what it hangs from, it takes no
     /// pointer, which stays on the bar, and has no grip.
     passive: bool,
+    /// Folded into the bar while it shows nothing, but open still, so that
+    /// it keeps the grab and the keyboard, as the launcher's list is before
+    /// anything matches.
+    tucked: bool,
     /// The settings' animation section, which a save changes in the middle
     /// of a motion.
     pub anim: Animation,
@@ -173,6 +177,7 @@ impl Card {
             covering: Spring::new(0.0),
             screen_radius: 0.0,
             passive: false,
+            tucked: false,
             anim,
             dock,
             corners,
@@ -200,7 +205,51 @@ impl Card {
     }
 
     pub fn closing(&self) -> bool {
-        self.grow.target <= 0.0
+        self.grow.target <= 0.0 && !self.tucked
+    }
+
+    /// Free of every edge, its middle at `middle` on the monitor, as a card
+    /// let go there: at once, as it opens, or moving there.
+    pub fn float(&mut self, middle: (f32, f32), at_once: bool) {
+        let (along, across) = self.edge.local(middle);
+        self.out = true;
+        self.neck = Spring::new(0.0);
+        self.shrink = Spring::new(1.0);
+        if at_once {
+            self.along = Spring::new(along);
+            self.across = Spring::new(across);
+        } else {
+            self.aim_middle((along, across), RESIZE);
+        }
+        self.step(0.0);
+    }
+
+    /// Grows or shrinks to `size` where it is, on the edge it hangs from,
+    /// or free, about its middle.
+    pub fn regrow(&mut self, size: (f32, f32)) {
+        self.size = size;
+        aim(&mut self.sized.0, size.0, RESIZE);
+        aim(&mut self.sized.1, size.1, RESIZE);
+        if !self.out {
+            let hang = Pose::hanging(self.along.target, size, self.edge.side);
+            self.aim_middle((hang.along, hang.across), RESIZE);
+        }
+        self.step(0.0);
+    }
+
+    /// Folds into the bar, or grows out of it again, staying open.
+    pub fn tuck(&mut self, tucked: bool) {
+        if tucked == self.tucked || self.closing() {
+            return;
+        }
+        self.tucked = tucked;
+        let (target, m) = if tucked {
+            (0.0, self.anim.fold)
+        } else {
+            (1.0, self.anim.popout)
+        };
+        aim(&mut self.grow, target, m);
+        self.step(0.0);
     }
 
     /// The edge of the bar it opened from, where its surface draws the bar.
@@ -328,7 +377,11 @@ impl Card {
     pub fn step(&mut self, dt: f32) {
         let a = self.anim;
         // Aimed again at every step, so that a save takes effect at once.
-        let grow = if self.closing() { a.fold } else { a.popout };
+        let grow = if self.closing() || self.tucked {
+            a.fold
+        } else {
+            a.popout
+        };
         let target = self.grow.target;
         aim(&mut self.grow, target, grow);
         aim(&mut self.bounce, 0.0, a.ripples.motion());
@@ -412,7 +465,7 @@ impl Card {
             self.folded = true;
             self.ripple = Some((self.along.value, 0.0));
         }
-        self.spec.input = if self.closing() || self.passive {
+        self.spec.input = if self.closing() || self.passive || self.tucked {
             None
         } else if self.held.is_some() {
             // The whole monitor while the grip is held, so that the pointer

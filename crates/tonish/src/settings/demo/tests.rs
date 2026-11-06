@@ -17,11 +17,12 @@ const BOX: [Point; 2] = [
 
 /// Whether `row` goes without a demo: the widgets' places on the bar, whose
 /// chips show them, dragged rather than set; the About page's figures,
-/// which set nothing; and how this run of tonish draws, which every
-/// surface shows at once.
+/// which set nothing; how this run of tonish draws, which every surface
+/// shows at once; and the terminal, whose window no picture shows.
 fn undemoed(row: &Row) -> bool {
     matches!(row.control, Control::Widgets(_) | Control::Board(_))
         || row.path.starts_with("session.")
+        || row.path == "launcher.run.terminal"
 }
 
 fn demoed() -> impl Iterator<Item = &'static Row> {

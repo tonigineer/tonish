@@ -1,0 +1,142 @@
+use std::sync::Arc;
+
+use engine::{Key, OutputId};
+
+use super::apps::{App, parse};
+use super::history::Past;
+use super::state::{Choice, State, Typed};
+use super::*;
+use crate::config::Config;
+
+fn app(name: &str) -> App {
+    let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={name}");
+    parse(&text, &[]).unwrap()
+}
+
+fn past(command: &str, terminal: bool) -> Past {
+    Past {
+        command: command.into(),
+        at: 0,
+        terminal,
+    }
+}
+
+/// A launcher's state, open, with these apps and commands run before.
+fn opened(apps: &[&str], history: &[Past]) -> State {
+    let mut s = State::new();
+    let apps: Arc<[App]> = apps.iter().map(|a| app(a)).collect();
+    s.open(OutputId(1), apps, history.to_vec());
+    s
+}
+
+fn typing(s: &mut State, text: &str) {
+    for c in text.chars() {
+        assert_eq!(s.edit(Key::Char(c)), Some(Typed::Text));
+    }
+}
+
+#[test]
+fn what_is_typed_first_sets_the_mode_where_it_is_on() {
+    let mut s = opened(&[], &[]);
+    assert_eq!(s.mode(), Mode::Apps);
+    typing(&mut s, "!");
+    assert_eq!(s.mode(), Mode::Run);
+    s.run_on = false;
+    assert_eq!(s.mode(), Mode::Apps);
+}
+
+#[test]
+fn keys_edit_at_the_caret() {
+    let mut s = opened(&[], &[]);
+    typing(&mut s, "fox");
+    s.edit(Key::Home);
+    typing(&mut s, "fire");
+    assert_eq!(s.typed(), "firefox");
+    s.edit(Key::Left);
+    s.edit(Key::Delete);
+    assert_eq!(s.typed(), "firfox");
+    s.edit(Key::End);
+    s.edit(Key::Backspace);
+    assert_eq!(s.typed(), "firfo");
+    // At either end, the keys that would go past it do nothing.
+    assert_eq!(s.edit(Key::Right), Some(Typed::Nothing));
+    assert_eq!(s.edit(Key::Delete), Some(Typed::Nothing));
+    assert_eq!(s.edit(Key::Escape), None);
+}
+
+#[test]
+fn up_and_down_choose_a_row_within_the_list() {
+    let mut s = opened(&["Files", "Firefox", "Fire"], &[]);
+    typing(&mut s, "fi");
+    assert_eq!(s.rows(), 3);
+    assert_eq!(s.edit(Key::Up), Some(Typed::Nothing));
+    s.edit(Key::Down);
+    s.edit(Key::Down);
+    assert_eq!(s.edit(Key::Down), Some(Typed::Nothing));
+    assert_eq!(s.selected, 2);
+    // Typing again starts from the best match.
+    typing(&mut s, "r");
+    assert_eq!(s.selected, 0);
+}
+
+#[test]
+fn the_list_holds_no_more_than_the_mode_shows() {
+    let mut s = opened(&["Fa", "Fb", "Fc", "Fd"], &[]);
+    s.limits = [2, 8];
+    typing(&mut s, "f");
+    assert_eq!(s.rows(), 2);
+}
+
+#[test]
+fn tab_completes_to_the_row_chosen_then_goes_through_the_rows() {
+    let mut s = opened(&["Firefox", "Files"], &[]);
+    typing(&mut s, "fi");
+    assert_eq!(s.edit(Key::Tab), Some(Typed::Moved));
+    assert_eq!(s.typed(), "Files");
+    assert_eq!(s.caret, 5);
+    s.edit(Key::Tab);
+    assert_eq!(s.typed(), "Firefox");
+    s.edit(Key::Tab);
+    assert_eq!(s.typed(), "Files");
+    s.edit(Key::ShiftTab);
+    assert_eq!(s.typed(), "Firefox");
+}
+
+#[test]
+fn tab_completes_a_command_with_its_mark() {
+    let mut s = opened(&[], &[past("git status", false)]);
+    typing(&mut s, "!gi");
+    // The first row is what is typed already, so Tab goes on to the next.
+    s.edit(Key::Tab);
+    assert_eq!(s.typed(), "!git status");
+}
+
+#[test]
+fn a_row_chosen_is_an_app_or_a_command() {
+    let mut s = opened(&["Files"], &[past("htop", true)]);
+    typing(&mut s, "fil");
+    assert_eq!(s.choose(0, Some(false)), Some(Choice::App(0)));
+    assert_eq!(s.choose(1, Some(false)), None);
+    let mut s = opened(&[], &[past("htop", true)]);
+    typing(&mut s, "!");
+    let run = |terminal| Choice::Run {
+        command: "htop".into(),
+        terminal,
+    };
+    // Enter as Shift says; a click as it ran last.
+    assert_eq!(s.choose(0, Some(false)), Some(run(false)));
+    assert_eq!(s.choose(0, None), Some(run(true)));
+}
+
+#[test]
+fn the_settings_place_the_card() {
+    let mut l = Config::default().launcher;
+    let at = |l: &config::LauncherSettings, vertical| Placement::of(l, vertical);
+    assert_eq!(at(&l, false), Placement::Bar);
+    // A bar down a side has no room for the field along it.
+    assert_eq!(at(&l, true), Placement::Top);
+    l.position.vertical = LauncherPosition::Center;
+    assert_eq!(at(&l, true), Placement::Center);
+    l.position.horizontal = LauncherPosition::Top;
+    assert_eq!(at(&l, false), Placement::Top);
+}

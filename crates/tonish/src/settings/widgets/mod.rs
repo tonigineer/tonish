@@ -7,6 +7,7 @@
 //! Each widget's settings are in a module of its own here.
 
 pub(super) mod clock;
+mod launcher;
 mod net;
 mod switch;
 
@@ -25,6 +26,7 @@ pub(super) fn widget_rows(name: &str) -> &'static [Row] {
         "clock" => clock::ROWS,
         "switch" => switch::ROWS,
         "net" => net::ROWS,
+        "launcher" => launcher::ROWS,
         _ => &[],
     }
 }

@@ -6,6 +6,7 @@
 //! [`Switch`] sits among them on the bar, but only acts at a click.
 
 pub mod clock;
+pub mod launcher;
 pub mod net;
 pub mod switch;
 
@@ -19,6 +20,7 @@ use crate::panel::Orientation;
 use crate::theme::Theme;
 
 pub use clock::Clock;
+pub use launcher::Launcher;
 pub use net::Net;
 pub use switch::Switch;
 
@@ -189,6 +191,8 @@ pub enum Pressed {
     Redraw,
     /// Sets settings, as the settings panel does, and draws again.
     Change(Vec<(&'static str, crate::changes::Value)>),
+    /// Closes the panel, as after the launcher started an app.
+    Close,
 }
 
 /// A kind of widget the bar can hold: the name the settings give it, and
@@ -201,10 +205,14 @@ pub struct Kind {
 /// Every widget there is, in the order the settings panel lists them. A
 /// new widget is a module here, a line here, a `Component` it makes in
 /// `panel.rs`, and its settings' rows in `settings/widgets/`.
-pub const KINDS: [Kind; 4] = [
+pub const KINDS: [Kind; 5] = [
     Kind {
         name: "logo",
         title: "Logo",
+    },
+    Kind {
+        name: "launcher",
+        title: "Launcher",
     },
     Kind {
         name: "net",
@@ -248,6 +256,11 @@ pub trait Widget {
 
     /// Its panel's width and height, in logical pixels.
     fn panel_size(&self) -> (f32, f32);
+
+    /// How far along the bar from its middle its panel hangs.
+    fn panel_offset(&self) -> f32 {
+        0.0
+    }
 
     /// What its panel holds, on the card `rect`, as it opens: `fade` runs
     /// from 0 to 1 as the card grows to its size. `pointer` is where the

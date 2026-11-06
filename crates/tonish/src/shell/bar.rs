@@ -45,7 +45,7 @@ impl Shell {
     /// The widget named `name` on the bar, on the monitor the pointer was
     /// last on, or else on the first: its panel's surface, and its middle
     /// on that surface.
-    fn find_widget(&self, name: &str) -> Option<Spot> {
+    pub(super) fn find_widget(&self, name: &str) -> Option<Spot> {
         let mut ids: Vec<_> = self.monitors.keys().copied().collect();
         ids.sort_by_key(|id| (Some(*id) != self.pointer_on, id.0));
         ids.into_iter().find_map(|id| {

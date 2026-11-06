@@ -10,7 +10,8 @@ pub struct Theme {
     pub outline: Rgba,
     /// A second accent, which sets one thing apart from another.
     pub secondary: Rgba,
-    /// A warning's colour, amber in most schemes.
+    /// A warning's colour, amber in most schemes, which the launcher's run
+    /// mode takes.
     pub alert: Rgba,
     /// Whether it is a scheme's light side. The scheme picker draws every
     /// scheme on the same side.

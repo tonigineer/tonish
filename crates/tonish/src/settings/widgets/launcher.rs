@@ -1,0 +1,221 @@
+//! The launcher's settings, which a click on it on the Bar page shows: how
+//! it looks and where it opens, then each of its modes.
+
+use super::super::pages::{Control, Row, Slider};
+use crate::changes::Value;
+use crate::config::LauncherPosition;
+
+const fn slider(min: f32, max: f32, step: f32, unit: &'static str) -> Control {
+    Control::Slider(Slider {
+        min,
+        max,
+        step,
+        unit,
+        zero: None,
+        fills: false,
+        corners: None,
+    })
+}
+
+const POSITIONS: &[(&str, &str)] = &[("Bar", "bar"), ("Top", "top"), ("Center", "center")];
+const SIDE_POSITIONS: &[(&str, &str)] = &[("Top", "top"), ("Center", "center")];
+
+fn position(v: &Value) -> LauncherPosition {
+    match v.text() {
+        "top" => LauncherPosition::Top,
+        "center" => LauncherPosition::Center,
+        _ => LauncherPosition::Bar,
+    }
+}
+
+fn position_text(p: LauncherPosition) -> &'static str {
+    match p {
+        LauncherPosition::Bar => "bar",
+        LauncherPosition::Top => "top",
+        LauncherPosition::Center => "center",
+    }
+}
+
+/// The scheme's roles a mode can take its colour from here. A colour of its
+/// own, such as "#7fa7d9", is set in config.luau.
+const COLORS: &[(&str, &str)] = &[
+    ("Accent", "accent"),
+    ("Second", "second"),
+    ("Alert", "alert"),
+];
+const PLACEHOLDERS: &[(&str, &str)] = &[("Search", "Search apps"), ("Run", "Run…")];
+const LABELS: &[(&str, &str)] = &[("Word", "APPS"), ("None", "")];
+const TERMINALS: &[(&str, &str)] = &[("$TERMINAL", ""), ("kitty", "kitty"), ("foot", "foot")];
+
+fn labels(t: &str) -> Result<String, String> {
+    Ok(if t.trim().is_empty() {
+        "no tag".into()
+    } else {
+        format!("the tag {}", t.trim())
+    })
+}
+
+fn terminals(t: &str) -> Result<String, String> {
+    Ok(if t.trim().is_empty() {
+        "$TERMINAL".into()
+    } else {
+        t.trim().into()
+    })
+}
+
+pub(in crate::settings) const ROWS: &[Row] = &[
+    Row {
+        path: "launcher.position.horizontal",
+        about: "Where it opens on a bar along the top: its field along the bar with the list hanging from it, a card that drops from the middle of the bar, or one in the middle of the monitor, the field in either.",
+        set: |c, v| c.launcher.position.horizontal = position(v),
+        label: "Position, Top Bar",
+        control: Control::Choice(POSITIONS),
+        get: |c| Value::Text(position_text(c.launcher.position.horizontal).into()),
+    },
+    Row {
+        path: "launcher.position.vertical",
+        about: "Where it opens on a bar down a side, which has no room for the field along it: a card that drops from the top of the monitor, or one in its middle, the field in either.",
+        set: |c, v| c.launcher.position.vertical = position(v),
+        label: "Position, Side Bar",
+        control: Control::Choice(SIDE_POSITIONS),
+        get: |c| {
+            let p = match c.launcher.position.vertical {
+                LauncherPosition::Bar => LauncherPosition::Top,
+                p => p,
+            };
+            Value::Text(position_text(p).into())
+        },
+    },
+    Row {
+        path: "launcher.width",
+        about: "How long the field is, and how wide the list of what matches.",
+        set: |c, v| c.launcher.width = v.number(),
+        label: "Width",
+        control: slider(160.0, 800.0, 10.0, "px"),
+        get: |c| Value::Number(c.launcher.width),
+    },
+    Row {
+        path: "launcher.descriptions",
+        about: "Whether each row shows what it is under its name, which makes every row taller.",
+        set: |c, v| c.launcher.descriptions = *v == Value::Bool(true),
+        label: "Descriptions",
+        control: Control::Toggle,
+        get: |c| Value::Bool(c.launcher.descriptions),
+    },
+    Row {
+        path: "launcher.tiles",
+        about: "Whether each app has a tile with its first letter before its name, in a colour of its own.",
+        set: |c, v| c.launcher.tiles = *v == Value::Bool(true),
+        label: "Tiles",
+        control: Control::Toggle,
+        get: |c| Value::Bool(c.launcher.tiles),
+    },
+    Row {
+        path: "launcher.border",
+        about: "The line round the field, in the mode's colour. 0 draws none.",
+        set: |c, v| c.launcher.border = v.number(),
+        label: "Border",
+        control: slider(0.0, 4.0, 0.5, "px"),
+        get: |c| Value::Number(c.launcher.border),
+    },
+    Row {
+        path: "launcher.fill",
+        about: "How much of the mode's colour fills the field: 0 leaves it clear.",
+        set: |c, v| c.launcher.fill = v.number(),
+        label: "Fill",
+        control: slider(0.0, 0.3, 0.01, ""),
+        get: |c| Value::Number(c.launcher.fill),
+    },
+    Row {
+        path: "launcher.placeholder",
+        about: "What the empty field says.",
+        set: |c, v| c.launcher.placeholder = v.text().into(),
+        label: "Placeholder",
+        control: Control::Text {
+            examples: PLACEHOLDERS,
+            check: |t| Ok(format!("“{t}”")),
+        },
+        get: |c| Value::Text(c.launcher.placeholder.clone()),
+    },
+    Row {
+        path: "launcher.apps.label",
+        about: "The tag at the field's end while it finds apps. Blank shows none.",
+        set: |c, v| c.launcher.apps.label = v.text().into(),
+        label: "Apps Tag",
+        control: Control::Text {
+            examples: LABELS,
+            check: labels,
+        },
+        get: |c| Value::Text(c.launcher.apps.label.clone()),
+    },
+    Row {
+        path: "launcher.apps.color",
+        about: "The colour of finding apps: the field, its tag and the row chosen. config.luau takes one of its own too.",
+        set: |c, v| c.launcher.apps.color = v.text().into(),
+        label: "Apps Colour",
+        control: Control::Choice(COLORS),
+        get: |c| Value::Text(c.launcher.apps.color.clone()),
+    },
+    Row {
+        path: "launcher.apps.results",
+        about: "The most apps the list shows, best match first.",
+        set: |c, v| c.launcher.apps.results = v.number().round(),
+        label: "Apps Results",
+        control: slider(1.0, 20.0, 1.0, ""),
+        get: |c| Value::Number(c.launcher.apps.results),
+    },
+    Row {
+        path: "launcher.run.enabled",
+        about: "Whether a ! first runs a command with bash. Off, a ! is only text.",
+        set: |c, v| c.launcher.run.enabled = *v == Value::Bool(true),
+        label: "Run",
+        control: Control::Toggle,
+        get: |c| Value::Bool(c.launcher.run.enabled),
+    },
+    Row {
+        path: "launcher.run.label",
+        about: "The tag at the field's end after a !. Blank shows none.",
+        set: |c, v| c.launcher.run.label = v.text().into(),
+        label: "Run Tag",
+        control: Control::Text {
+            examples: LABELS,
+            check: labels,
+        },
+        get: |c| Value::Text(c.launcher.run.label.clone()),
+    },
+    Row {
+        path: "launcher.run.color",
+        about: "The colour of running a command.",
+        set: |c, v| c.launcher.run.color = v.text().into(),
+        label: "Run Colour",
+        control: Control::Choice(COLORS),
+        get: |c| Value::Text(c.launcher.run.color.clone()),
+    },
+    Row {
+        path: "launcher.run.results",
+        about: "The most rows the list shows: the command typed, and those run before that hold it.",
+        set: |c, v| c.launcher.run.results = v.number().round(),
+        label: "Run Results",
+        control: slider(1.0, 20.0, 1.0, ""),
+        get: |c| Value::Number(c.launcher.run.results),
+    },
+    Row {
+        path: "launcher.run.history",
+        about: "How many commands run are kept, in ~/.local/state/tonish/commands. 0 keeps none.",
+        set: |c, v| c.launcher.run.history = v.number().round(),
+        label: "Run History",
+        control: slider(0.0, 1000.0, 10.0, ""),
+        get: |c| Value::Number(c.launcher.run.history),
+    },
+    Row {
+        path: "launcher.run.terminal",
+        about: "What runs a command with Shift+Enter, and an app that wants a terminal, with -e and its command. Blank takes $TERMINAL.",
+        set: |c, v| c.launcher.run.terminal = v.text().into(),
+        label: "Terminal",
+        control: Control::Text {
+            examples: TERMINALS,
+            check: terminals,
+        },
+        get: |c| Value::Text(c.launcher.run.terminal.clone()),
+    },
+];

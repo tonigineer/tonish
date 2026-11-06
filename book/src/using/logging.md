@@ -8,6 +8,7 @@ By default, tonish logs what happens once or rarely:
 - the monitors it finds;
 - the socket it listens on;
 - the GPU: on which device it draws, and how long it took to start;
+- the apps, as the launcher reads them;
 - why it shuts down, and when it restarts into a new build of itself.
 
 A normal run fits on a screen. The time in front of each line counts seconds since tonish started:
@@ -39,6 +40,6 @@ If tonish can't read `TONISH_LOG`, it logs a warning that names the mistake and 
 | Level | What it means |
 |---|---|
 | `error` | Something tonish needs failed, and a panel is wrong or missing until it recovers. |
-| `warn` | Something is wrong, such as a broken settings file or colour scheme, a GPU that can't be used, no `ping` for the [traffic](settings.md#the-traffic), or one that ends without an answer, and tonish works around it. |
-| `info` | Starting, settings, the colour scheme, monitors, the socket, the GPU and the EGL vendor tonish chose for it, shutting down. |
-| `debug` | Every event: each draw with its size, its time, whether the CPU or the GPU drew it, and for the GPU how long it waited for its turn; EGL starting, and each surface that moves to the GPU; button presses and keys, the pointer and keyboard as they appear, the surface the keyboard enters, and the popup opening and closing; surfaces as they are made and reshaped, and the scale the compositor gives one as it changes; messages and their answers; file changes, and the desktop's light or dark as it changes; the traffic's `ping` as it starts, with its host, and that `ip` is missing for the addresses of its list of interfaces. [Measuring](../developing/drawing.md#measuring) explains the draws' times. |
+| `warn` | Something is wrong, such as a broken settings file or colour scheme, a GPU that can't be used, no `ping` for the [traffic](settings.md#the-traffic), or one that ends without an answer, or a command the [launcher](settings.md#the-launcher) can't run or keep, and tonish works around it. |
+| `info` | Starting, settings, the colour scheme, monitors, the socket, the GPU and the EGL vendor tonish chose for it, the apps the launcher reads, shutting down. |
+| `debug` | Every event: each draw with its size, its time, whether the CPU or the GPU drew it, and for the GPU how long it waited for its turn; EGL starting, and each surface that moves to the GPU; button presses and keys, the pointer and keyboard as they appear, the surface the keyboard enters, and the popup opening and closing; surfaces as they are made and reshaped, and the scale the compositor gives one as it changes; messages and their answers; file changes, and the desktop's light or dark as it changes; each app the launcher starts and command it runs; the traffic's `ping` as it starts, with its host, and that `ip` is missing for the addresses of its list of interfaces. [Measuring](../developing/drawing.md#measuring) explains the draws' times. |

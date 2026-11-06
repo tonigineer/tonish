@@ -8,13 +8,14 @@ use tracing::debug;
 use super::{Content, HANDING_BACK, Piece, Shell};
 use crate::frame::{self, Tile};
 use crate::liquid;
-use crate::widgets::Pen;
+use crate::widgets::{Pen, launcher};
 
 impl Shell {
     pub(super) fn draw_surface(&mut self, out: OutputId, surface: SurfaceId, paint: &mut Paint) {
         let Some(monitor) = self.monitors.get(&out) else {
             return;
         };
+        launcher::drawing_on(out);
         self.fonts.choose(&monitor.config.font);
         let screen = &monitor.screen;
         let size = monitor.size();
@@ -78,6 +79,7 @@ impl Shell {
         }
         p.drawn = moving.then_some(paint.time);
         let (output, surface) = p.spec.parent;
+        launcher::drawing_on(output);
         let pose = p.pose();
         let bar = p.bar();
         let now = Zoned::now();
@@ -118,7 +120,12 @@ impl Shell {
             }
         }
         // What the panel holds, on the card as it is now.
-        let (rect, fade) = (pose.rect(&p.edge), pose.opened() * p.resized());
+        let (rect, mut fade) = (pose.rect(&p.edge), pose.opened() * p.resized());
+        // The launcher's list grows and shrinks at every key, and shows
+        // through it rather than fading out and in again.
+        if self.content == Content::Widget(launcher::NAME) {
+            fade = pose.opened();
+        }
         let monitor = self.monitors.get(&output);
         match self.content {
             Content::Widget(name) => {

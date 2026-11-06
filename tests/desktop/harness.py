@@ -195,8 +195,36 @@ class VirtualKeyboard(Client):
     )
     # Linux's input-event-codes.h.
     KEYS = MappingProxyType(
-        {"Escape": 1, "BackSpace": 14, "Return": 28, "Left": 105, "End": 107}
+        {
+            "Escape": 1,
+            "BackSpace": 14,
+            "Tab": 15,
+            "Return": 28,
+            "Up": 103,
+            "Left": 105,
+            "End": 107,
+            "Down": 108,
+        }
     )
+    # The characters a US layout types, by their key's code, and whether
+    # with Shift: its rows from the digits down, from their first key.
+    ROWS = (
+        ("1234567890-=", "!@#$%^&*()_+", 2),
+        ("qwertyuiop", "QWERTYUIOP", 16),
+        ("asdfghjkl;", "ASDFGHJKL:", 30),
+        ("zxcvbnm,./", "ZXCVBNM<>?", 44),
+    )
+    CHARS = MappingProxyType(
+        {" ": (57, False)}
+        | {
+            c: (first + i, shift)
+            for plain, shifted, first in ROWS
+            for shift, keys in ((False, plain), (True, shifted))
+            for i, c in enumerate(keys)
+        }
+    )
+    # Shift's bit in the keymap's modifiers.
+    SHIFT = 1
 
     def __init__(self, env):
         super().__init__(env)
@@ -214,11 +242,24 @@ class VirtualKeyboard(Client):
             self.request(self.device, 0, body, fds=[keymap.fileno()])
             list(self.roundtrip())
 
-    def key(self, name):
-        code = self.KEYS[name]
-        for state in (1, 0):
-            self.request(self.device, 1, u32(0, code, state))
+    def key(self, name, shift=False):
+        self._press(self.KEYS[name], shift)
         list(self.roundtrip())
+
+    def type(self, text):
+        for c in text:
+            self._press(*self.CHARS[c])
+        list(self.roundtrip())
+
+    def _press(self, code, shift):
+        # Shift as the modifiers the compositor passes on, which is what
+        # tonish's layout state reads, rather than as a key of its own.
+        if shift:
+            self.request(self.device, 2, u32(self.SHIFT, 0, 0, 0))  # modifiers
+        for state in (1, 0):
+            self.request(self.device, 1, u32(0, code, state))  # key
+        if shift:
+            self.request(self.device, 2, u32(0, 0, 0, 0))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -486,9 +527,15 @@ class Desktop:
             pointer.move_to(x, y)
         pointer.button(BTN_LEFT, False)
 
-    def key(self, name):
-        """A key by its xkb name, such as Escape, pressed and let go."""
-        self.keyboard.key(name)
+    def key(self, name, shift=False):
+        """A key by its xkb name, such as Escape, pressed and let go, with
+        Shift held where `shift`."""
+        self.keyboard.key(name, shift)
+
+    def type(self, text):
+        """`text` typed on a US layout, Shift held for the characters that
+        need it."""
+        self.keyboard.type(text)
 
     def wait_for_gpu(self):
         """Until the GPU has taken over the bars of both monitors, which it

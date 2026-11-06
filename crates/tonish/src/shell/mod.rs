@@ -42,6 +42,10 @@ pub struct Shell {
     desktop_light: Option<bool>,
     /// When the About page's figures are next taken, while it shows.
     live_due: Option<Instant>,
+    /// The card open now was opened by a key, as `tonish msg vim` does,
+    /// with no button press for a grab to name: it has the keyboard
+    /// without one, until a press.
+    from_key: bool,
     /// The settings script, which runs again for every monitor.
     source: String,
     /// The chunk name the script's errors start with.
@@ -173,6 +177,7 @@ impl Shell {
             theme_from: None,
             desktop_light: None,
             live_due: None,
+            from_key: false,
             source,
             chunk: "=config.luau".into(),
             file: None,

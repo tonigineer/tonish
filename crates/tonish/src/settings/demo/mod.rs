@@ -15,6 +15,7 @@
 mod clip;
 mod controls;
 mod examples;
+mod launcher;
 mod look;
 mod marks;
 mod monitor;
@@ -353,6 +354,11 @@ fn plan(path: &str) -> Option<(Style, Demo)> {
         }
         p if p.starts_with("net.colors.") => (Loops(2.4), widgets::traffic),
         "theme.mode" | "theme.scheme" => (Loops(1.8), look::scheme),
+        "launcher.width" | "launcher.border" | "launcher.fill" => (Glide, launcher::launcher),
+        p if p.ends_with(".results") || p.ends_with(".history") => (Glide, launcher::launcher),
+        p if p.starts_with("launcher.") && p != "launcher.run.terminal" => {
+            (Loops(1.8), launcher::launcher)
+        }
         _ => return None,
     })
 }

@@ -32,6 +32,11 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: Action,
     },
+    /// The launcher on the bar: print what is typed in it, or open, close or toggle it, ready to type into
+    Launcher {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
 }
 
 /// What every widget on the bar answers to, as in `tonish msg clock toggle`
@@ -73,6 +78,7 @@ impl Message {
             Message::Hud => "hud".into(),
             Message::Clock { action } => format!("clock {}", action.name()),
             Message::Net { action } => format!("net {}", action.name()),
+            Message::Launcher { action } => format!("launcher {}", action.name()),
         }
     }
 
@@ -135,6 +141,7 @@ mod tests {
         for &action in Action::value_variants() {
             messages.push(Message::Clock { action });
             messages.push(Message::Net { action });
+            messages.push(Message::Launcher { action });
         }
         for message in messages {
             assert_eq!(Message::parse(&message.line()), Some(message));

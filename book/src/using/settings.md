@@ -96,7 +96,7 @@ Two settings stand above the sections and apply to the whole shell:
 | `scale` | How large tonish draws everything, from 0.5 to 3, on top of the monitor's own scale: at 1.5, the bar, the panels, the frame, the figures in the corner and all their text are half as large again, and so is the room the bar keeps from windows. Every other size in the file is in tonish's pixels, which this sets, and so are `monitor.width` and `monitor.height`. | `1` |
 | `border` | The width of the line around the bar and every panel, in pixels. `0` draws none. One width for all of them, so that the bar's line always runs on round the panels that open from it: no line runs between a panel and the bar, and the bar's line turns into the panel's where they meet, round its concave corners or at a sharp one. On a bar that curves out into its edge, the line keeps its width round the curve and runs out into the edge. No line runs along the monitor's own edges: not along a bar's side against its edge without a `gap`, nor at the ends of a bar that spans the monitor. | `0` |
 
-The rest come in fourteen sections: `theme` for the [colours](#the-colours), `font` for the text, `bar` for the bar along the edge of the monitor, `panel` for every panel that opens from the bar, such as the [settings panel](#the-settings-panel), `animation` for how panels move, `hud` for the [figures in the corner](running.md#the-figures-in-the-corner), `frame` for a frame round the monitor, `corners` for the monitor's own corners, `controls` for how the [settings panel's](#the-settings-panel) controls look, `clock` for [the clock](#the-clock), `switch` for [the switch](#the-switch), `widgets` for [which widgets the bar holds](#the-bars-widgets) and where, and `net` for [the traffic](#the-traffic).
+The rest come in fourteen sections: `theme` for the [colours](#the-colours), `font` for the text, `bar` for the bar along the edge of the monitor, `panel` for every panel that opens from the bar, such as the [settings panel](#the-settings-panel), `animation` for how panels move, `hud` for the [figures in the corner](running.md#the-figures-in-the-corner), `frame` for a frame round the monitor, `corners` for the monitor's own corners, `controls` for how the [settings panel's](#the-settings-panel) controls look, `clock` for [the clock](#the-clock), `switch` for [the switch](#the-switch), `widgets` for [which widgets the bar holds](#the-bars-widgets) and where, `net` for [the traffic](#the-traffic), and `launcher` for [the launcher](#the-launcher).
 
 | `theme` | Values | Default |
 |---|---|---|
@@ -181,7 +181,7 @@ With `width` and `inverse_radius` both at 0 there is no frame. With either set, 
 
 | `widgets` | Values | Default |
 |---|---|---|
-| `left` | The widgets at the bar's start, its top on a bar down a side, by name, in order: any of `"logo"`, `"net"` for [the traffic](#the-traffic), `"switch"` and `"clock"`. | `{ "logo" }` |
+| `left` | The widgets at the bar's start, its top on a bar down a side, by name, in order: any of `"logo"`, `"launcher"` for [the launcher](#the-launcher), `"net"` for [the traffic](#the-traffic), `"switch"` and `"clock"`. | `{ "logo" }` |
 | `center` | The widgets round the bar's middle, as `left`. | `{}` |
 | `right` | The widgets toward the bar's end, its bottom on a bar down a side, as `left`. | `{ "switch", "clock" }` |
 | `capsule` | A rounded box round each widget: see below. | |
@@ -217,6 +217,31 @@ With `width` and `inverse_radius` both at 0 there is no frame. With either set, 
 | `warn` | A middling ping's colour, around 80 ms, and packet loss under 5 %. | `"#d9b45a"` |
 | `bad` | The colour of a ping of 200 ms or slower, of one that goes unanswered, and of packet loss from 5 %. | `"#d9665a"` |
 
+| `launcher` | Values | Default |
+|---|---|---|
+| `width` | How long [the launcher's](#the-launcher) field is, and how wide its list, in pixels, from 160 to 800. | `340` |
+| `placeholder` | What the empty field says while it finds apps. | `"Search apps"` |
+| `descriptions` | `true` shows under each row's name what it is: an app's generic name or comment, or when a command last ran. Every row is taller with it. | `true` |
+| `tiles` | `true` puts a tile before each app's name, with its first letter in a colour of its own. | `true` |
+| `border` | The line round the field, in pixels, from 0 to 4, in the mode's colour. `0` draws none. | `0` |
+| `fill` | How much of the mode's colour fills the field, from 0, none, to 1. | `0.08` |
+| `position` | Where it opens: see below. | `{ horizontal = Position.Bar, vertical = Position.Top }` |
+| `apps`, `run`, `command` | Each of its three modes: see below. | |
+
+| `launcher.position` | Values | Default |
+|---|---|---|
+| `horizontal` | Where the launcher opens on a bar along the top: `Position.Bar`, its field along the bar with the list hanging from it; `Position.Top`, a card with the field in it that drops from the bar's middle; or `Position.Center`, such a card in the middle of the monitor. | `Position.Bar` |
+| `vertical` | Where it opens on a bar down a side, which has no room for the field along it: `Position.Top` or `Position.Center`. `Position.Bar` counts as `Position.Top`. | `Position.Top` |
+
+| `launcher.apps`, `.run` | Values | Default |
+|---|---|---|
+| `enabled` | `run` only: `true` makes a `!` typed first start that mode. With `false`, it is only text, and finds apps. | `true` |
+| `label` | The tag at the field's end while the mode is on. `""` shows none. | `"APPS"`, `"RUN"` |
+| `color` | The mode's colour, of the field, its tag and the row chosen: `"accent"`, `"second"` or `"alert"`, the colour scheme's, or one of its own as `"#rrggbb"`. | `"accent"`, `"alert"` |
+| `results` | The most rows its list shows, from 1 to 20, rounded to a whole number. | `8` |
+| `history` | `run` only: how many of the commands run are kept, from 0 to 1000, rounded to a whole number. `0` keeps none. | `200` |
+| `terminal` | `run` only: what runs a command with Shift+Enter, and an app that wants a terminal, with `-e` and the command after it, such as `"kitty"`. `""` takes `$TERMINAL`, or `xterm` without it. | `""` |
+
 Pixels here are tonish's pixels: logical pixels, as your compositor counts them, times `scale`. At a `scale` of 1, on a monitor at scale 2, a thickness of 44 is 88 physical pixels, and at 1.5, 66; at a `scale` of 1.5 on a monitor at scale 2, it is 66 logical pixels and 132 physical ones.
 
 ## The colours
@@ -229,7 +254,7 @@ Any change of colours, of the scheme, its side or the desktop's preference, cros
 
 ## The bar's widgets
 
-The bar holds widgets: the logo, [the traffic](#the-traffic), [the switch](#the-switch) and [the clock](#the-clock). `widgets` puts them in its three parts: `left` from the bar's start, `center` round its middle, and `right` toward its end, each part in the order its list gives, from left to right, or from top to bottom on a bar down a side. A widget in none of the lists is not on the bar. As shipped, the logo sits at the start, and the switch and the clock at the end, the switch only once it has a `command`. The traffic is on no part, since it pings a host outside your machine every few seconds; to have it, put it in a part, and since a list replaces the shipped one whole, name the others that part keeps too:
+The bar holds widgets: the logo, [the launcher](#the-launcher), [the traffic](#the-traffic), [the switch](#the-switch) and [the clock](#the-clock). `widgets` puts them in its three parts: `left` from the bar's start, `center` round its middle, and `right` toward its end, each part in the order its list gives, from left to right, or from top to bottom on a bar down a side. A widget in none of the lists is not on the bar. As shipped, the logo sits at the start, and the switch and the clock at the end, the switch only once it has a `command`. The launcher is on no part, and neither is the traffic, since it pings a host outside your machine every few seconds; to have one, put it in a part, and since a list replaces the shipped one whole, name the others that part keeps too:
 
 ```lua
 return { widgets = { right = { "net", "switch", "clock" } } }
@@ -276,6 +301,51 @@ A click on the heading's names opens a list over the panel, to pick which interf
 
 The rates come from the counters in `/proc/net/dev`. The ping runs `ping`, from iputils, once every `ping_every` seconds; without it, the traffic shows no ping, and tonish logs a warning. The addresses in the list come from `ip`, from iproute2, which runs while the list is open, every two seconds at most; without it, the list shows none. tonish reads the counters and pings only while a bar holds the traffic, from when one first does. With the traffic on several monitors' bars, how often they read, whom they ping and how often, and which interfaces they count follow the `net` settings of the first of those monitors, in the order the compositor numbers them.
 
+## The launcher
+
+The launcher, `"launcher"` in [`widgets`](#the-bars-widgets), is a magnifying glass on the bar. A click on it opens a field to type into, and what you type finds what to start, in a list under the field, which shows only while something matches. It has two modes, by what you type first:
+- **Apps**, without a `!`: the apps on your machine, by their names.
+- **Run**, after a `!`: a command for bash.
+
+Each mode has a colour and a tag at the field's end, which [`launcher.apps` and `.run`](#the-settings) set, and the `!` stays in the field in the mode's colour. On a bar along the top, the field opens along the bar from the glass, toward the bar's middle, or both ways from a widget in its middle part, and the list hangs from it below the bar. On a bar down a side, or with [`position`](#the-settings) set to `Position.Top` or `Position.Center`, a card holds the field and the list: it drops from the top of the monitor, in its middle, from the bar where the bar runs along the top, or floats in the middle of the monitor, its top three tenths of the way down, so that it grows downwards with the list. The glass takes the mode's colour while it is open.
+
+| Key | What it does |
+|---|---|
+| Typing, Backspace, Delete, Left, Right, Home, End | Edit what is typed, as in any field. |
+| Up, Down | Choose a row. Typing chooses the first. |
+| Tab, Shift+Tab | Completes what is typed to the row chosen, whose rest shows faintly after the caret; pressed again, to the next row or the one before, as a shell completes. |
+| Enter | Starts the app chosen, or runs the command. |
+| Shift+Enter | Runs a command after a `!` in a terminal. |
+| Escape | Closes the launcher. |
+
+A click on a row does what Enter does, and runs a command from before as it ran last, in a terminal or not. A click beside the launcher, or on the glass again, closes it.
+
+### Apps
+
+The apps are those your desktop files describe, in the `applications` folder of `$XDG_DATA_HOME`, `~/.local/share` by default, and of each folder in `$XDG_DATA_DIRS`, or without it, of Flatpak's, `/usr/local/share` and `/usr/share`; yours hide the system's of the same name. An app that asks not to be shown, or to be shown only on other desktops than `$XDG_CURRENT_DESKTOP`'s, is left out. tonish reads them as the launcher first opens, and again only once a folder they are in has changed, as installing or removing an app changes it.
+
+An app matches by the start of its name, then by a word in its name that starts with what you type, then anywhere in its name, then by a word of its generic name, its comment, its keywords or its command, and last by its letters in order, each at the start of a word or right after the one before, as `lw` finds LibreOffice Writer. The best come first, and among those as good, the shorter name.
+
+Enter starts the app with bash, on its own: from your home folder, its output gone, and apart from tonish, so that it goes on after tonish ends. An app that wants a terminal starts in [`run.terminal`](#the-settings).
+
+### Commands after a `!`
+
+After a `!`, the list holds the command typed, then those run before that hold it, those that start with it first, the newest first; a `!` alone lists them all. Enter runs the command with bash on its own, as an app starts. Shift+Enter runs it in [`run.terminal`](#the-settings), where a shell stays open once the command ends, to read what it said. tonish keeps the commands run in `$XDG_STATE_HOME/tonish/commands`, `~/.local/state/tonish/commands` by default, a line each with when it ran and whether in a terminal, as many as `run.history` keeps; one run again moves to the end.
+
+### From a key
+
+`tonish msg launcher toggle` opens the launcher, on the bar of the monitor the pointer was last on, or closes it; see [Messages](running.md#messages). Bound to a key in your compositor:
+
+```text
+# sway
+bindsym $mod+space exec tonish msg launcher toggle
+
+# Hyprland
+bind = SUPER, space, exec, tonish msg launcher toggle
+```
+
+A compositor started outside your login shell may not have `~/.local/bin` in its `PATH`: give tonish's full path there. Opened from a key, the launcher has the keyboard but no grab, which only a click can start, so a click beside it doesn't close it; Escape does, and so does `tonish msg launcher close`.
+
 ## The settings panel
 
 Right-click the bar to open the settings panel. It grows out of the bar's inner edge like a drop, centred where you clicked, though no nearer the bar's ends than its straight edge allows, below a bar along the top, to the right of one down the left, shaped by the `panel` settings. Escape, a click outside it, or a left click on the bar folds it back into the bar, where it leaves waves on the bar's edge, as on water after a drop falls in: they run apart along the edge and die away within a second and a half. A click outside tonish only closes it and doesn't reach the window you clicked: sway and Hyprland keep it from the window while a panel is open.
@@ -305,13 +375,13 @@ The panel has a page for each part of tonish, in the sidebar on its left: Appear
 - **A text field** for a text, such as the clock's formats among its settings, under its name. Click it, type, and press Enter, or click anywhere else on the panel, to set it. While the clock's settings show on the panel, a column beside the rows lists the codes its texts take, each with what it shows now; a click on one, such as `%a`, which shows `Wed` beside it on a Wednesday, puts it at the caret of the field you are typing into, or else at the end of the one you typed into last, in braces of its own unless the caret is already inside braces; Escape leaves the field as it was, rather than closing the panel. The arrow keys, Home, End, Backspace and Delete edit as in any field, and a line break shows as `\n`. Under the field, a line says what the text shows now, such as `Shows 14:05 Wed, 04. Nov`, or what is wrong with it, which Enter then leaves the field open to mend. Typing needs the keyboard, which the panel has while it hangs from the bar.
 - **Scheme cards** for the [colour scheme](#the-colours), in the General section: a click on the scheme's button, which shows its name and a few of its colours, opens a card for every scheme over the page, each drawn in its own colours on the side the panel shows, your palettes first, then the rest, two in a row, or three where there are many, shrunk to fit rather than scrolled. A click on one sets it, and a click beside them closes them.
 - **Swatches** for a colour, such as the one outside the monitor's round corners or the traffic's, each a colour to press; the chosen one is ringed in the accent. Other colours, with their opacity too, go in `config.luau`.
-- **Chips** for the widgets in a part of the bar, or in Unused, each the widget's name: Logo, Traffic, Switch or Clock. A click on a chip rings it in the accent and shows that widget's settings, if it has any, below the chips, in the same section, which it scrolls to the top; another click hides them. While the settings fill the monitor, you can also drag a chip along its part, or into the section of another part, Unused too, where a line in the accent marks where it goes: letting go there sets `widgets.left`, `widgets.center` and `widgets.right` as they are then. A section without widgets says so.
+- **Chips** for the widgets in a part of the bar, or in Unused, each the widget's name: Logo, Launcher, Traffic, Switch or Clock. A click on a chip rings it in the accent and shows that widget's settings, if it has any, below the chips, in the same section, which it scrolls to the top; another click hides them. While the settings fill the monitor, you can also drag a chip along its part, or into the section of another part, Unused too, where a line in the accent marks where it goes: letting go there sets `widgets.left`, `widgets.center` and `widgets.right` as they are then. A section without widgets says so.
 
 What you set there applies to every monitor at once, and tonish keeps it in `changes.luau` beside `config.luau`, which it reads after `config.luau`: a setting in `changes.luau` goes over the same setting in `config.luau`. That way a setting your file works out, such as a length from `monitor.width`, stays your file's until you set it on the panel, and your file is never written to. An arrow round to the left, ↺, before a setting's name shows that the panel has set it. A click on the arrow drops what the panel set, so that `config.luau` decides that setting again, as deleting its line from `changes.luau` does. There is no button that drops everything at once. tonish follows edits to `changes.luau` as it does to `config.luau`, and a broken `changes.luau` is left out with a warning, rather than keeping tonish from starting.
 
 The panel grows with [`font.size`](#the-settings), as a whole, as all of tonish grows with `scale`: at 26 it is twice as large as at the shipped 13. Only its controls and the animation described below keep their size.
 
-The × in the header closes the panel, as Escape does. The box beside it fills the monitor with the settings: they leave the bar, joined to nothing, and grow over all of the monitor, the bar and the frame too, as a card of their own, rounded as the monitor's [`corners`](#the-settings) are. There a page scrolls as on the panel, with its rows across most of the monitor: each says under its name what it does, in lines that stop short of the controls and a little lighter than its name, beside its path in the settings, such as `bar.thickness`, where that leaves the control room, and has its control at the end of its line. Beside the rows, a small animation shows what the setting the pointer was last on changes, which that row is lit for, with what it is set to and whether the panel or `config.luau` set it. Every animation is a close look at the part of the monitor the setting changes, at the same size for each: the bar's end or its middle with a panel hanging from it, the monitor's corner with the frame, or the clock's end of the bar. Only a motion that needs the room, such as a panel pulled far off the bar, and the bar's length, which shows the monitor's top edge to its middle, look from further away. The settings of the capsules, the switch and the traffic show the bar's end on its own, close up, drawn by the widgets themselves, the traffic with made-up figures that change as the animation goes; the traffic's `graph` and `ping_host` show its panel instead, with the same made-up figures. The colours show the bar and a panel hanging from it in the scheme and the side shown. The rows of the bar's parts, in Left, Center, Right and Unused, have no animation, and neither have the About page's. The animation goes through examples of the setting's value, whatever it is set to now: a size glides from its least to its most and back, resting on yours, which the strip over the animation marks; a motion plays once each for a low value, yours and a high one; a choice, a preset and a family of controls show each option in turn, and a preset's animation shows a panel growing out of the bar, pulled off it and folding away. While you drag a setting's slider, the animation shows the value under the pointer instead, as it will be when you let go. It shows the setting as your other settings have it, such as the bar as thick as you set it, and it runs at most at 60 frames a second, while nothing else on the settings moves. There is no grip to pull them by. The same button, then two boxes, shrinks them back into a panel, which lands on the bar where it hung before. However you leave them, the settings open as a panel the next time.
+The × in the header closes the panel, as Escape does. The box beside it fills the monitor with the settings: they leave the bar, joined to nothing, and grow over all of the monitor, the bar and the frame too, as a card of their own, rounded as the monitor's [`corners`](#the-settings) are. There a page scrolls as on the panel, with its rows across most of the monitor: each says under its name what it does, in lines that stop short of the controls and a little lighter than its name, beside its path in the settings, such as `bar.thickness`, where that leaves the control room, and has its control at the end of its line. Beside the rows, a small animation shows what the setting the pointer was last on changes, which that row is lit for, with what it is set to and whether the panel or `config.luau` set it. Every animation is a close look at the part of the monitor the setting changes, at the same size for each: the bar's end or its middle with a panel hanging from it, the monitor's corner with the frame, or the clock's end of the bar. Only a motion that needs the room, such as a panel pulled far off the bar, and the bar's length, which shows the monitor's top edge to its middle, look from further away. The settings of the capsules, the switch and the traffic show the bar's end on its own, close up, drawn by the widgets themselves, the traffic with made-up figures that change as the animation goes; the traffic's `graph` and `ping_host` show its panel instead, with the same made-up figures. The launcher's show a small launcher, open in the mode the setting belongs to, with a few rows, and its positions a small monitor with the bar and where the launcher opens on it; the colours show the bar and a panel hanging from it in the scheme and the side shown. The rows of the bar's parts, in Left, Center, Right and Unused, have no animation, and neither have the About page's nor the launcher's terminal, whose effect no picture shows. The animation goes through examples of the setting's value, whatever it is set to now: a size glides from its least to its most and back, resting on yours, which the strip over the animation marks; a motion plays once each for a low value, yours and a high one; a choice, a preset and a family of controls show each option in turn, and a preset's animation shows a panel growing out of the bar, pulled off it and folding away. While you drag a setting's slider, the animation shows the value under the pointer instead, as it will be when you let go. It shows the setting as your other settings have it, such as the bar as thick as you set it, and it runs at most at 60 frames a second, while nothing else on the settings moves. There is no grip to pull them by. The same button, then two boxes, shrinks them back into a panel, which lands on the bar where it hung before. However you leave them, the settings open as a panel the next time.
 
 ### How the controls look
 
@@ -352,7 +422,7 @@ A monitor that appears while tonish runs, and that the file fails for, gets the 
 - **An empty `font.family`, a `font.size` under 1, or a `font.weight` outside 1 to 1000** is an error, and so is the same in `net.font`.
 - **A colour that isn't `#rrggbb` or `#rrggbbaa`**, such as `"red"`, is an error.
 - **A widget the `widgets` lists don't know**, or one twice in the same list, is an error, which names the widgets there are.
-- **A number of `widgets.capsule` or `net` outside the range its table gives**, such as `net.seconds = 2`, is an error. So is a blank `net.ping_host`.
+- **A number of `widgets.capsule`, `net` or `launcher` outside the range its table gives**, such as `net.seconds = 2`, is an error. So is a blank `net.ping_host`, and a launcher mode's `color` that is none of `"accent"`, `"second"` and `"alert"`, nor `"#rrggbb"`.
 - **A spring that would never move or never stop**, with a `stiffness` under 1 or a `damping` under 0.05, is an error. So is a `detaching.distance` under 20 pixels, where the neck starts, or a `pull` outside 0 to 0.9: at 1 the bar would hold the panel for good.
 
 At start, a broken file is an error that ends tonish: it prints what's wrong and exits with 1.

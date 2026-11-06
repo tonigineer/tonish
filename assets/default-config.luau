@@ -313,6 +313,54 @@ local settings: Settings = {
         },
     },
 
+    -- The launcher, "launcher" in `widgets`: a click on it opens a field to
+    -- type into, and what matches shows in a list under it. Enter, or a
+    -- click on one, takes it. It has two modes, by what is typed first:
+    -- apps by their names, and after a !, a command for bash, which Enter
+    -- runs on its own and Shift+Enter in a terminal. Tab completes what is
+    -- typed to the row chosen.
+    launcher = {
+        -- How long the field is, and how wide the list, in pixels, 160 to
+        -- 800.
+        width = 340,
+
+        -- What the empty field says.
+        placeholder = "Search apps",
+
+        -- Whether each row shows what it is under its name, and an app a
+        -- tile with its first letter before it.
+        descriptions = true,
+        tiles = true,
+
+        -- The line round the field, in pixels: 0 draws none. And how much
+        -- of the mode's colour fills the field, from 0, none, to 1.
+        border = 0,
+        fill = 0.08,
+
+        -- Where it opens, on a bar along the top and on one down a side:
+        -- Position.Bar, its field along the bar and the list hanging from
+        -- it; Position.Top, a card that drops from the top of the monitor;
+        -- or Position.Center, a card in its middle. A bar down a side has
+        -- no room along it, and takes Position.Top for Position.Bar.
+        position = { horizontal = Position.Bar, vertical = Position.Top },
+
+        -- Each mode: what the field's tag says ("" for none), its colour,
+        -- "accent", "second" or "alert", the scheme's, or one as #rrggbb,
+        -- and the most rows its list shows, 1 to 20. A mode turned off
+        -- takes its ! as text. `history` keeps that many commands, up
+        -- to 1000, shown newest first; `terminal` runs what wants one, with
+        -- -e and its command, "" for $TERMINAL.
+        apps = { label = "APPS", color = "accent", results = 8 },
+        run = {
+            enabled = true,
+            label = "RUN",
+            color = "alert",
+            results = 8,
+            history = 200,
+            terminal = "",
+        },
+    },
+
     -- How the settings panel's sliders, toggles and choices look, each in
     -- one of ten families, the same for all three giving one design:
     -- Look.Soft, Bold, Material, Square, Line, Field, Dots, Labels, Glow or

@@ -10,6 +10,7 @@
 export type Orientation = "horizontal" | "vertical"
 export type PingStyle = "below" | "behind" | "bars"
 export type Mode = "auto" | "light" | "dark"
+export type Position = "bar" | "top" | "center"
 export type Look =
     "soft"
     | "bold"
@@ -143,6 +144,31 @@ export type Settings = {
             weight: number?,
         }?,
     }?,
+    launcher: {
+        width: number?,
+        placeholder: string?,
+        descriptions: boolean?,
+        tiles: boolean?,
+        border: number?,
+        fill: number?,
+        position: {
+            horizontal: Position?,
+            vertical: Position?,
+        }?,
+        apps: {
+            label: string?,
+            color: string?,
+            results: number?,
+        }?,
+        run: {
+            enabled: boolean?,
+            label: string?,
+            color: string?,
+            results: number?,
+            history: number?,
+            terminal: string?,
+        }?,
+    }?,
     controls: {
         slider: Look?,
         toggle: Look?,
@@ -168,6 +194,12 @@ declare Look: {
     Labels: Look,
     Glow: Look,
     Hardware: Look,
+}
+
+declare Position: {
+    Bar: Position,
+    Top: Position,
+    Center: Position,
 }
 
 declare Mode: {

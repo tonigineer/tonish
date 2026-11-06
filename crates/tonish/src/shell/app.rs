@@ -15,6 +15,7 @@ use crate::liquid;
 use crate::restart::{self, Rebuild};
 use crate::settings;
 use crate::theme::schemes;
+use crate::widgets::launcher;
 
 fn reply(text: impl Into<String>) -> Reply {
     Reply {
@@ -142,6 +143,8 @@ impl App for Shell {
     /// but one on their pin, a right-click on the bar too, which would hang
     /// new ones in their place.
     fn pressed(&mut self, on: On, at: (f32, f32), button: Button) {
+        // A card opened from here on takes the grab, as a press lets it.
+        self.from_key = false;
         self.pointer_moved(on);
         // A press on what the pointer rests on is what it came for: its
         // hover would only come in the way, of a panel that closes too.
@@ -288,6 +291,18 @@ impl App for Shell {
     /// A text field on the settings, while one is typed into, takes every
     /// key, Escape too, which then leaves the field rather than the panel.
     fn key(&mut self, key: Key) {
+        if self.content == Content::Widget(launcher::NAME)
+            && self.popup.as_ref().is_some_and(|p| !p.closing())
+            && let Some(typed) = launcher::key(key)
+        {
+            match typed {
+                launcher::Typed::Text => self.launcher_changed(true),
+                launcher::Typed::Moved => self.launcher_changed(false),
+                launcher::Typed::Launched => self.close(),
+                launcher::Typed::Nothing => {}
+            }
+            return;
+        }
         if self.content == Content::Settings
             && let Some(response) = self.settings.key(key)
         {
@@ -320,7 +335,9 @@ impl App for Shell {
                     || self.demo()
                     || (self.content == Content::Settings && self.settings.moving())
             }
-            on => self.is_hud(on),
+            On::Surface(output, _) => {
+                self.is_hud(on) || (launcher::moving() && launcher::output() == Some(output))
+            }
         }
     }
 
@@ -399,6 +416,10 @@ impl App for Shell {
         self.hud.gpu_started(device);
     }
 
+    fn popup_grab(&self) -> bool {
+        !self.from_key
+    }
+
     fn draw_always(&self) -> Option<bool> {
         Some(about::draw_always())
     }
@@ -438,6 +459,12 @@ impl App for Shell {
                 self.hud.toggled = Some(show);
                 self.reshape = true;
                 reply(if show { "shown" } else { "hidden" })
+            }
+            Some(Message::Launcher { action }) => {
+                // No press opens it, for a grab to name, and typing into it
+                // needs the keyboard.
+                self.from_key = true;
+                reply(self.widget_message(launcher::NAME, action))
             }
             None => reply(format!("error: unknown message {text:?}")),
         }

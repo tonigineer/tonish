@@ -10,7 +10,7 @@ use crate::config::{self, Config};
 use crate::fonts::Fonts;
 use crate::frame::Frame;
 use crate::hang::{self, Edges};
-use crate::widgets::{Clock, Fit, Net, Pen, Switch, Widget};
+use crate::widgets::{Clock, Fit, Launcher, Net, Pen, Switch, Widget};
 
 /// Logical pixels along the panel before its first component and after its
 /// last.
@@ -113,6 +113,7 @@ pub enum Component {
     Clock(Clock),
     Switch(Switch),
     Net(Net),
+    Launcher(Launcher),
 }
 
 /// The shortest a bar gets, as a share of the monitor's length along it: a
@@ -183,7 +184,10 @@ pub fn layout(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Vec<Pan
         (Part::End, &widgets.right),
     ] {
         for name in names {
-            if let Some(c) = component(name, config, fit, fonts) {
+            if let Some(mut c) = component(name, config, fit, fonts) {
+                if let Component::Launcher(l) = &mut c {
+                    l.toward = part;
+                }
                 panel.components.push(c);
                 panel.parts.push(part);
             }
@@ -200,6 +204,11 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
     match name {
         "logo" => Some(Component::Logo(fit.scale(LOGO))),
         "net" => Some(Component::Net(Net::new(&config.net, fit, size, fonts))),
+        "launcher" => Some(Component::Launcher(Launcher::new(
+            &config.launcher,
+            size,
+            fit,
+        ))),
         "switch" => Switch::new(&config.switch, size, fonts, fit).map(Component::Switch),
         "clock" => Some(Component::Clock(Clock::new(
             &config.clock,
@@ -550,6 +559,7 @@ impl Component {
             Component::Clock(c) => c.length(),
             Component::Switch(s) => s.length(),
             Component::Net(n) => n.length(),
+            Component::Launcher(l) => l.length(),
         }
     }
 
@@ -558,6 +568,7 @@ impl Component {
             Component::Logo(_) | Component::Switch(_) => None,
             Component::Clock(c) => Some(c),
             Component::Net(n) => Some(n),
+            Component::Launcher(l) => Some(l),
         }
     }
 
@@ -576,6 +587,7 @@ impl Component {
             Component::Clock(c) => c.draw(scene, center, pen),
             Component::Switch(s) => s.draw(scene, center, pen),
             Component::Net(n) => n.draw(scene, center, pen),
+            Component::Launcher(l) => l.draw(scene, center, pen),
         }
     }
 }

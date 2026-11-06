@@ -14,6 +14,7 @@ impl Card {
     /// Folds the card back into its edge, or, off it, shrinks it where
     /// it is. It lets go of clicks and the keyboard at once.
     pub fn close(&mut self) {
+        self.tucked = false;
         aim(&mut self.grow, 0.0, self.anim.fold);
         self.spec.grab = false;
         self.spec.input = None;

@@ -3,6 +3,7 @@ mod bar;
 mod card;
 mod carrying;
 mod frame;
+mod launcher;
 mod messages;
 mod panel;
 mod reload;

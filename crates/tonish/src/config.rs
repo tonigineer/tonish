@@ -37,6 +37,10 @@ const ORIENTATION: [(&str, &str); 2] = [("Horizontal", "horizontal"), ("Vertical
 /// [`PingStyle`].
 const PING_STYLE: [(&str, &str); 3] = [("Below", "below"), ("Behind", "behind"), ("Bars", "bars")];
 
+/// The global `Position`, as [`ORIENTATION`] is `Orientation`, for
+/// [`LauncherPosition`].
+const POSITION: [(&str, &str); 3] = [("Bar", "bar"), ("Top", "top"), ("Center", "center")];
+
 /// The global `Mode`, as [`ORIENTATION`] is `Orientation`, for [`Mode`].
 const MODE: [(&str, &str); 3] = [("Auto", "auto"), ("Light", "light"), ("Dark", "dark")];
 
@@ -89,7 +93,109 @@ pub struct Config {
     pub switch: Switch,
     pub widgets: Widgets,
     pub net: Net,
+    pub launcher: LauncherSettings,
     pub controls: Controls,
+}
+
+/// The launcher: its field on the bar and the list of apps under it.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LauncherSettings {
+    /// The field's length along the bar, and the list's width.
+    #[serde(deserialize_with = "launcher_width")]
+    pub width: f32,
+    pub placeholder: String,
+    pub descriptions: bool,
+    pub tiles: bool,
+    #[serde(deserialize_with = "launcher_border")]
+    pub border: f32,
+    /// How much of the text's colour the field is filled with.
+    #[serde(deserialize_with = "launcher_fill")]
+    pub fill: f32,
+    pub position: Positions,
+    pub apps: AppsMode,
+    pub run: RunMode,
+}
+
+/// Where the launcher opens on a bar along the top, and on one down a side.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Positions {
+    pub horizontal: LauncherPosition,
+    pub vertical: LauncherPosition,
+}
+
+/// Where the launcher opens: its field along the bar, or in a card that
+/// drops from the top of the monitor, or floats in its middle. A bar down a
+/// side has no room along it, and takes the top for the bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LauncherPosition {
+    #[default]
+    Bar,
+    Top,
+    Center,
+}
+
+/// Finding apps, what is typed without a `!` or a `:`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppsMode {
+    pub label: String,
+    #[serde(deserialize_with = "mode_color")]
+    pub color: String,
+    #[serde(deserialize_with = "launcher_results")]
+    pub results: f32,
+}
+
+/// Running a command with bash, after a `!`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunMode {
+    pub enabled: bool,
+    pub label: String,
+    #[serde(deserialize_with = "mode_color")]
+    pub color: String,
+    #[serde(deserialize_with = "launcher_results")]
+    pub results: f32,
+    /// How many commands are kept.
+    #[serde(deserialize_with = "launcher_history")]
+    pub history: f32,
+    /// What runs a command, or an app, that wants a terminal, with -e and
+    /// its command; blank for $TERMINAL.
+    pub terminal: String,
+}
+
+/// A mode's colour: one of the scheme's, by its role, or one of its own.
+fn mode_color<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let text = String::deserialize(d)?;
+    match text.as_str() {
+        "accent" | "second" | "alert" => Ok(text),
+        hex if parse_color(hex).is_some() => Ok(text),
+        _ => Err(D::Error::custom(format!(
+            "color {text:?} is none of \"accent\", \"second\" and \"alert\", nor #rrggbb"
+        ))),
+    }
+}
+
+fn launcher_history<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("history", 0.0, 1000.0, f32::deserialize(d)?).map(f32::round)
+}
+
+fn launcher_width<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("width", 160.0, 800.0, f32::deserialize(d)?)
+}
+
+fn launcher_results<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("results", 1.0, 20.0, f32::deserialize(d)?).map(f32::round)
+}
+
+fn launcher_border<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("border", 0.0, 4.0, f32::deserialize(d)?)
+}
+
+fn launcher_fill<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("fill", 0.0, 1.0, f32::deserialize(d)?)
 }
 
 /// The colours: a scheme by its name, in its light or its dark.
@@ -594,6 +700,7 @@ fn state(monitor: &Output) -> mlua::Result<Lua> {
     constants(&lua, "Look", &LOOK)?;
     constants(&lua, "PingStyle", &PING_STYLE)?;
     constants(&lua, "Mode", &MODE)?;
+    constants(&lua, "Position", &POSITION)?;
     lua.sandbox(true)?;
     lua.set_memory_limit(MEMORY)?;
     let started = Instant::now();
@@ -1048,6 +1155,31 @@ mod tests {
                 scheme: "Tonish".into(),
                 mode: Mode::Auto,
             },
+            launcher: LauncherSettings {
+                width: 340.0,
+                placeholder: "Search apps".into(),
+                descriptions: true,
+                tiles: true,
+                border: 0.0,
+                fill: 0.08,
+                position: Positions {
+                    horizontal: LauncherPosition::Bar,
+                    vertical: LauncherPosition::Top,
+                },
+                apps: AppsMode {
+                    label: "APPS".into(),
+                    color: "accent".into(),
+                    results: 8.0,
+                },
+                run: RunMode {
+                    enabled: true,
+                    label: "RUN".into(),
+                    color: "alert".into(),
+                    results: 8.0,
+                    history: 200.0,
+                    terminal: String::new(),
+                },
+            },
             clock: Clock {
                 format: "{:%H:%M}".into(),
                 panel: "{:%H:%M}\n{:%A, %-d %B %Y}".into(),
@@ -1137,6 +1269,7 @@ mod tests {
                 "font",
                 "frame",
                 "hud",
+                "launcher",
                 "net",
                 "panel",
                 "scale",
@@ -1146,6 +1279,27 @@ mod tests {
             ]
         );
         assert_eq!(keys(&shipped.get("theme").unwrap()), ["mode", "scheme"]);
+        let launcher: Table = shipped.get("launcher").unwrap();
+        let looks = [
+            "apps",
+            "border",
+            "descriptions",
+            "fill",
+            "placeholder",
+            "position",
+            "run",
+            "tiles",
+            "width",
+        ];
+        assert_eq!(keys(&launcher), looks);
+        let position = ["horizontal", "vertical"];
+        assert_eq!(keys(&launcher.get("position").unwrap()), position);
+        let apps = ["color", "label", "results"];
+        assert_eq!(keys(&launcher.get("apps").unwrap()), apps);
+        let run = [
+            "color", "enabled", "history", "label", "results", "terminal",
+        ];
+        assert_eq!(keys(&launcher.get("run").unwrap()), run);
         let widgets: Table = shipped.get("widgets").unwrap();
         assert_eq!(keys(&widgets), ["capsule", "center", "left", "right"]);
         let capsule = ["border", "padding", "radius", "show"];
