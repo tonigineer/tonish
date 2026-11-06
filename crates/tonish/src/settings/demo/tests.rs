@@ -97,8 +97,11 @@ fn every_setting_has_a_demo_and_says_what_it_does() {
     }
 }
 
+/// A demo steps from example to example, or a slider's glides between
+/// them, and its picture changes with them. That it shows each as it is,
+/// `a_demo_differs_at_its_setting_s_least_and_most` checks.
 #[test]
-fn every_demo_moves_and_goes_through_its_examples() {
+fn every_demo_goes_through_its_examples() {
     let c = Config::default();
     let mut wrong = Vec::new();
     for row in demoed() {
@@ -112,14 +115,10 @@ fn every_demo_moves_and_goes_through_its_examples() {
         if !times().any(|t| examples.at(t).yours) {
             wrong.push(format!("{}: never shows the user's", row.path));
         }
-        let frames: Vec<_> = times().map(|t| picture(&drawn(row, &c, t))).collect();
-        let still = frames.windows(2).filter(|w| w[0] == w[1]).count();
-        if still > frames.len() / 2 {
-            wrong.push(format!(
-                "{}: still in {still} of {}",
-                row.path,
-                frames.len()
-            ));
+        let mut pictures: Vec<_> = times().map(|t| picture(&drawn(row, &c, t))).collect();
+        pictures.dedup();
+        if pictures.len() < 2 {
+            wrong.push(format!("{}: never changes", row.path));
         }
     }
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));

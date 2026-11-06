@@ -40,9 +40,9 @@ pub(super) struct Examples {
 
 /// A glide rests on the user's value this long, and this long at each end,
 /// and takes this long for all of its way, and a little for none of it.
-const REST_YOURS: f32 = 0.8;
-const REST_END: f32 = 0.3;
-const GLIDE_ALL: f32 = 1.6;
+const REST_YOURS: f32 = 1.2;
+const REST_END: f32 = 0.6;
+const GLIDE_ALL: f32 = 2.2;
 
 impl Examples {
     pub(super) fn new(row: &Row, config: &Config, screen: (f32, f32), style: Style) -> Self {

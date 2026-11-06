@@ -604,22 +604,33 @@ fn emphasis(chosen: bool, lit: bool) -> f32 {
     }
 }
 
-/// Filling the monitor, beside a row's label its path in the settings,
-/// for `config.luau`, and under them what it does, from its label at
-/// `label`, in lines `words` wide.
+/// Filling the monitor, beside a row's label its name in `config.luau`,
+/// as code in a pill, and under them what it does, lighter than the label,
+/// from its label at `label`, in lines `words` wide.
 fn draw_about(card: &mut Card, p: &Placed, label: Point, words: f32, control: f32) {
     let after = label.x + card.pen.width(p.row.label, card.m.label()) + 10.0;
-    let path = Point::new(after, label.y + 0.5);
-    let ink = card.ink(0.38);
-    let long = card
-        .pen
-        .width_in(Family::Light, p.row.path, card.m.about_size() - 1.0);
-    if after + long + 12.0 <= control {
-        card.write_light(
+    let size = card.m.about_size() - 1.5;
+    let long = card.pen.width_in(Family::Mono, p.row.path, size);
+    let pad = 6.0;
+    if after + long + 2.0 * pad + 12.0 <= control {
+        let (h, y) = (size * 1.7, label.y);
+        let pill = [
+            Point::new(after - card.p0.x, y - h / 2.0 - card.p0.y),
+            Point::new(
+                after + long + 2.0 * pad - card.p0.x,
+                y + h / 2.0 - card.p0.y,
+            ),
+        ];
+        card.fill(pill, h / 2.0, card.ink(0.06));
+        let at = Point::new(after + pad, y);
+        let ink = card.ink(0.5);
+        card.pen.write_in(
+            Family::Mono,
+            card.scene,
             p.row.path,
-            path,
+            at,
             Align::Start,
-            card.m.about_size() - 1.0,
+            size,
             ink,
         );
     }
@@ -627,7 +638,7 @@ fn draw_about(card: &mut Card, p: &Placed, label: Point, words: f32, control: f3
     for (k, line) in lines.iter().take(p.lines).enumerate() {
         let y = label.y + card.m.row() / 2.0 + 2.0 + (k as f32 + 0.5) * card.m.about_line();
         let at = Point::new(label.x, y);
-        card.write_light(line, at, Align::Start, card.m.about_size(), card.ink(0.55));
+        card.write_light(line, at, Align::Start, card.m.about_size(), card.ink(0.42));
     }
 }
 

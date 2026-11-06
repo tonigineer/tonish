@@ -24,7 +24,7 @@ mod tests;
 mod time;
 mod widgets;
 
-use renderer::{Circle, Point, Rect, Rgba, RoundedRect, Scene, Shape};
+use renderer::{Point, Rect, Rgba, RoundedRect, Scene, Shape};
 
 use super::pages::{Control, MIXED, Row};
 use crate::changes::Value;
@@ -292,12 +292,7 @@ pub(super) fn draw(
     ctx.pen.fonts.choose(&ctx.c.font);
     demo(&mut ctx);
     ctx.pen.fonts.choose(&config.font);
-    legend(
-        &mut ctx,
-        [r0, Point::new(r1.x, r0.y + LEGEND)],
-        row,
-        &examples,
-    );
+    legend(&mut ctx, [r0, Point::new(r1.x, r0.y + LEGEND)], row);
     if let Some(said) = ctx.said.take() {
         let quiet = ctx.ink(0.5);
         let at = Point::new(r0.x + 2.0, bottom + CAPTION / 2.0 + 1.0);
@@ -360,27 +355,10 @@ fn plan(path: &str) -> Option<(Style, Demo)> {
     })
 }
 
-/// Over the picture: the value shown, on the slider's range with the
-/// user's marked, and "yours" while it is the user's.
-fn legend(ctx: &mut Ctx, [r0, r1]: [Point; 2], row: &Row, examples: &Examples) {
+/// Over the picture: the value shown, and "yours" while it is the user's.
+fn legend(ctx: &mut Ctx, [r0, r1]: [Point; 2], row: &Row) {
     let y = (r0.y + r1.y) / 2.0 - 2.0;
-    let mut x = r0.x + 2.0;
-    if let (Control::Slider(s), Some(_)) = (row.control, examples.range) {
-        let s = s.on(ctx.screen, ctx.c.bar.orientation);
-        let w = 44.0;
-        let track = ctx.ink(0.22);
-        ctx.rect((x, y - 0.75), (x + w, y + 0.75), track);
-        let notch = x + w * s.share(examples.yours.number());
-        let mark = ctx.mark(1.0);
-        ctx.rect((notch - 0.75, y - 5.0), (notch + 0.75, y + 5.0), mark);
-        let dot = ctx.ink(0.9);
-        ctx.push(Circle {
-            center: Point::new(x + w * s.share(ctx.number()), y),
-            r: 3.0,
-            color: dot,
-        });
-        x += w + 10.0;
-    }
+    let x = r0.x + 2.0;
     let value = shown(row, ctx.screen, &ctx.c, &ctx.at.value);
     let ink = ctx.ink(0.9);
     ctx.write(&value, Point::new(x, y), Align::Start, 12.0, ink);

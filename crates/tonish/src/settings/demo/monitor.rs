@@ -172,8 +172,17 @@ pub(super) fn shot(ctx: &mut Ctx, origin: (f32, f32), z: f32) -> (View, Laid) {
         rounded(ctx.scene, clip, monitor, [0.0; 4], desk);
     }
     // Windows tiled in what the bar and the frame leave them show how much
-    // room those take.
-    let [f0, f1] = l.free;
+    // room those take, where that is what the setting changes; elsewhere
+    // they would only crowd the picture.
+    let room = matches!(
+        ctx.path,
+        "frame.width" | "bar.gap" | "bar.thickness" | "bar.orientation"
+    );
+    let [f0, f1] = if room {
+        l.free
+    } else {
+        [Point::new(0.0, 0.0); 2]
+    };
     let (dx, dy) = ctx.windows;
     let (f0, f1) = (
         Point::new(f0.x + dx, f0.y + dy),
@@ -181,10 +190,11 @@ pub(super) fn shot(ctx: &mut Ctx, origin: (f32, f32), z: f32) -> (View, Laid) {
     );
     let split = f0.x + (f1.x - f0.x) * 0.58;
     let (window, title) = (ctx.window(), mix(ctx.t.surface, ctx.t.on_surface, 0.25));
-    for tile in [
+    let tiles = [
         rect(f0.x + 12.0, f0.y + 12.0, split - 6.0, f1.y - 12.0),
         rect(split + 6.0, f0.y + 12.0, f1.x - 12.0, f1.y - 12.0),
-    ] {
+    ];
+    for tile in tiles.into_iter().filter(|_| room) {
         let [w0, w1] = v.rect(tile);
         let r = 10.0 * z;
         rounded(ctx.scene, clip, [w0, w1], [r; 4], window);
