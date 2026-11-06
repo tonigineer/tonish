@@ -9,5 +9,7 @@ pub mod snapshot;
 pub mod text;
 
 pub use scene::{Point, Rgba, Scene};
-pub use shapes::{Circle, Clip, Fillet, Liquid, Rect, Rim, RoundedRect, Shape, Text, Window};
+pub use shapes::{
+    Bitmap, Circle, Clip, Fillet, Liquid, Pixmap, Rect, Rim, RoundedRect, Shape, Text, Window,
+};
 pub use text::Font;

@@ -71,6 +71,10 @@ pub fn draw(px: &mut [u8], w: usize, h: usize, scale: f32, shapes: &[Box<dyn Sha
             if !rows.contains(&y) {
                 continue;
             }
+            if let Some(b) = s.pixels() {
+                blit(row, y, &b, columns, *window, scale);
+                continue;
+            }
             let c = s.color();
             let opacity = c.a as f32 / 255.0;
             let solid = centres(s.inside(py, depth), columns);
@@ -84,6 +88,40 @@ pub fn draw(px: &mut [u8], w: usize, h: usize, scale: f32, shapes: &[Box<dyn Sha
                 }
             }
             fill(&mut row[solid], c);
+        }
+    }
+}
+
+/// Row `y` of a bitmap's pixels over `row`, within `columns`, each blended
+/// in its own colour, as [`blend`] blends a shape's.
+fn blit(
+    row: &mut [[u8; 4]],
+    y: usize,
+    b: &crate::shapes::Pixels<'_>,
+    columns: &Range<usize>,
+    window: Option<crate::shapes::Window>,
+    scale: f32,
+) {
+    let by = y as i32 - b.origin.1;
+    if by < 0 || by as usize >= b.size.1 {
+        return;
+    }
+    let (w, by) = (b.size.0, by as usize);
+    for x in columns.clone() {
+        let bx = x as i32 - b.origin.0;
+        if bx < 0 || bx as usize >= w {
+            continue;
+        }
+        let i = (by * w + bx as usize) * 4;
+        let [r, g, bl, a] = [b.rgba[i], b.rgba[i + 1], b.rgba[i + 2], b.rgba[i + 3]];
+        if a == 0 {
+            continue;
+        }
+        let p = Point::new((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale);
+        let shown = window.map_or(1.0, |w| w.coverage(p, scale));
+        let alpha = a as f32 / 255.0 * b.opacity * shown;
+        if alpha > 0.0 {
+            blend(&mut row[x], Rgba::from_rgb(r, g, bl, 1.0), alpha);
         }
     }
 }

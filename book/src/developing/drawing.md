@@ -9,7 +9,7 @@ A shape in tonish isn't a set of pixels or a path. It's a function that gives th
 
 The GPU's fragment shader works with the same number, so the CPU and the GPU draw the same scenes, see [The GPU](#the-gpu).
 
-The shapes so far are `Rect`, `RoundedRect`, with a radius of its own at each corner, and `Circle`; `Fillet`, a concave corner, which laid between two shapes of the same colour joins them in a curve; `Liquid`, a rounded box melted into an edge, straight or with waves on it, as the settings panel into the bar; `Rim`, the space between a rectangle's edge and a rounded rectangle inside it with a box joined into it, as the frame round the monitor with the bar; `Text`, a line of text; `Outline`, which draws any shape as a band around its edge; and `Clip`, which shows any shape only inside a `Window`. Every shape implements the `Shape` trait in `crates/renderer/src/shapes/`, one file per shape:
+The shapes so far are `Rect`, `RoundedRect`, with a radius of its own at each corner, and `Circle`; `Fillet`, a concave corner, which laid between two shapes of the same colour joins them in a curve; `Liquid`, a rounded box melted into an edge, straight or with waves on it, as the settings panel into the bar; `Rim`, the space between a rectangle's edge and a rounded rectangle inside it with a box joined into it, as the frame round the monitor with the bar; `Text`, a line of text; `Bitmap`, a picture in pixels of their own colours, such as an app's icon; `Outline`, which draws any shape as a band around its edge; and `Clip`, which shows any shape only inside a `Window`. Every shape implements the `Shape` trait in `crates/renderer/src/shapes/`, one file per shape:
 
 | Method | What it gives |
 |---|---|
@@ -20,6 +20,7 @@ The shapes so far are `Rect`, `RoundedRect`, with a radius of its own at each co
 | `hole` | On one row, the stretch inside the bounds that is at least a given depth outside the shape, such as the middle of an outline. |
 | `sdf` | The shape in the one form the GPU's shader knows. `None` leaves frames with the shape to the CPU. |
 | `window` | The box the shape shows in, if it is clipped. A wrapper, such as `Outline`, passes on the window of the shape it wraps. |
+| `pixels` | For a picture, its pixels, which both backends draw as they are instead of the distance; see [Pictures](#pictures). `None` for every other shape. A wrapper passes on the pixels of the shape it wraps. |
 
 ## Windows
 
@@ -62,6 +63,10 @@ The edge can carry a `Wave`: groups of crests that run apart from a point, as on
 A scene with a shape that has no `sdf`, such as an outline of an outline, is drawn by the CPU rasteriser, and the GPU shows the result as a texture. The surface stays with EGL even then: a compositor with explicit sync, such as Hyprland with NVIDIA's driver, ends the connection when a surface that EGL has drawn into gets a shared-memory buffer.
 
 The two backends agree to within 2 per channel, which `the_gpu_draws_what_the_cpu_draws` in `gpu/tests.rs` checks, see [Testing](testing.md#unit-tests).
+
+## Pictures
+
+A `Bitmap` is a picture in pixels of their own colours, such as an app's icon, drawn once, at the size it shows at, into a `Pixmap`: straight RGBA, shared through an `Arc` by every frame that shows it. Its first pixel lies on a whole physical pixel, so that each of its pixels covers one of the buffer's and none is resampled. Its distance is only its box: both backends draw its `pixels` instead. The CPU blends each pixel over what is under it, at the bitmap's opacity and the window's coverage, as it blends a shape's colour; the GPU draws a quad over it with `gpu/bitmap.frag`, which fetches each pixel from a texture. A pixmap has an id of its own, by which the GPU keeps its texture from frame to frame rather than uploading it again; a texture that no frame has drawn for 600 frames goes, and so do the oldest beyond 256. `the_gpu_draws_bitmaps_where_the_cpu_does_between_other_shapes` holds the two to the same 2 per channel as every other shape.
 
 ## The GPU's thread
 

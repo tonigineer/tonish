@@ -14,17 +14,20 @@
 //! instead would mean committing a shared-memory buffer to it, which a
 //! compositor with explicit sync rejects once EGL has drawn into it.
 
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::mem::offset_of;
 
 use glow::HasContext;
 
 use crate::scene::Rgba;
-use crate::shapes::{Coverage, Sdf, Shape, Window};
+use crate::shapes::{Coverage, Pixels, Sdf, Shape, Window};
 
 const SHAPE: [&str; 2] = [include_str!("shape.vert"), include_str!("shape.frag")];
 const IMAGE: [&str; 2] = [include_str!("image.vert"), include_str!("image.frag")];
 const TEXT: [&str; 2] = [include_str!("text.vert"), include_str!("text.frag")];
+/// A bitmap's quad is placed as text's is.
+const BITMAP: [&str; 2] = [include_str!("text.vert"), include_str!("bitmap.frag")];
 
 /// The layout of the attributes `new` declares, field by field.
 #[repr(C)]
@@ -98,7 +101,25 @@ pub struct Gpu {
     text_fade: Option<glow::UniformLocation>,
     /// One channel, and filled again for each text.
     coverage: glow::Texture,
+    bitmap: glow::Program,
+    bitmap_rect: Option<glow::UniformLocation>,
+    bitmap_size: Option<glow::UniformLocation>,
+    bitmap_opacity: Option<glow::UniformLocation>,
+    bitmap_scale: Option<glow::UniformLocation>,
+    bitmap_window: Option<glow::UniformLocation>,
+    bitmap_fade: Option<glow::UniformLocation>,
+    /// Each pixmap's texture by its id, and the frame it was drawn in last:
+    /// an icon shown frame after frame is uploaded once.
+    pixmaps: HashMap<u64, (glow::Texture, u64)>,
+    /// Frames drawn, by which a texture no frame has drawn for a while goes.
+    frame: u64,
 }
+
+/// How many frames a pixmap's texture stays undrawn before it goes, and the
+/// most textures kept: a list of icons scrolled through keeps those it may
+/// show again soon, and no more.
+const PIXMAP_FRAMES: u64 = 600;
+const PIXMAPS: usize = 256;
 
 /// # Safety
 ///
@@ -167,6 +188,7 @@ impl Gpu {
             let program = compile(&gl, SHAPE)?;
             let image = compile(&gl, IMAGE)?;
             let text = compile(&gl, TEXT)?;
+            let bitmap = compile(&gl, BITMAP)?;
             let vao = gl.create_vertex_array()?;
             gl.bind_vertex_array(Some(vao));
             let buffer = gl.create_buffer()?;
@@ -197,6 +219,15 @@ impl Gpu {
             let texture = nearest_texture(&gl)?;
             let coverage = nearest_texture(&gl)?;
             Ok(Self {
+                bitmap_rect: gl.get_uniform_location(bitmap, "u_rect"),
+                bitmap_size: gl.get_uniform_location(bitmap, "u_size"),
+                bitmap_opacity: gl.get_uniform_location(bitmap, "u_opacity"),
+                bitmap_scale: gl.get_uniform_location(bitmap, "u_scale"),
+                bitmap_window: gl.get_uniform_location(bitmap, "u_window"),
+                bitmap_fade: gl.get_uniform_location(bitmap, "u_fade"),
+                bitmap,
+                pixmaps: HashMap::new(),
+                frame: 0,
                 size: gl.get_uniform_location(program, "u_size"),
                 scale: gl.get_uniform_location(program, "u_scale"),
                 image_height: gl.get_uniform_location(image, "u_height"),
@@ -237,7 +268,9 @@ impl Gpu {
         scale: f32,
         shapes: &[Box<dyn Shape>],
     ) -> Result<(), Unsupported> {
-        if (shapes.iter()).any(|s| s.sdf().is_none() && s.coverage().is_none()) {
+        if (shapes.iter())
+            .any(|s| s.sdf().is_none() && s.coverage().is_none() && s.pixels().is_none())
+        {
             return Err(Unsupported);
         }
         let gl = &self.gl;
@@ -261,11 +294,44 @@ impl Gpu {
                     self.shapes(w, h, scale);
                     self.text((w, h, scale), &coverage, shape.color(), window);
                 }
-                (None, None) => unreachable!("checked above"),
+                (None, None) => {
+                    let Some(pixels) = shape.pixels() else {
+                        unreachable!("checked above")
+                    };
+                    self.shapes(w, h, scale);
+                    self.bitmap((w, h, scale), &pixels, window);
+                }
             }
         }
         self.shapes(w, h, scale);
+        self.forget_pixmaps();
         Ok(())
+    }
+
+    /// Lets go of the textures of pixmaps no frame has drawn for a while,
+    /// and of the oldest past the most kept.
+    fn forget_pixmaps(&mut self) {
+        self.frame += 1;
+        let frame = self.frame;
+        let mut gone: Vec<u64> = (self.pixmaps.iter())
+            .filter(|(_, (_, at))| frame - at > PIXMAP_FRAMES)
+            .map(|(id, _)| *id)
+            .collect();
+        if self.pixmaps.len() - gone.len() > PIXMAPS {
+            let mut by_age: Vec<(u64, u64)> = (self.pixmaps.iter())
+                .filter(|(id, _)| !gone.contains(id))
+                .map(|(id, (_, at))| (*at, *id))
+                .collect();
+            by_age.sort_unstable();
+            let over = by_age.len() - PIXMAPS;
+            gone.extend(by_age[..over].iter().map(|(_, id)| *id));
+        }
+        for id in gone {
+            if let Some((texture, _)) = self.pixmaps.remove(&id) {
+                // SAFETY: `new`'s caller keeps the context current.
+                unsafe { self.gl.delete_texture(texture) };
+            }
+        }
     }
 
     /// Draws the instances gathered so far and empties them: one draw call
@@ -342,6 +408,56 @@ impl Gpu {
             gl.uniform_4_f32(self.text_window.as_ref(), p0.x, p0.y, p1.x, p1.y);
             let [left, top, right, bottom] = window.fade;
             gl.uniform_4_f32(self.text_fade.as_ref(), left, top, right, bottom);
+            gl.bind_vertex_array(Some(self.image_vao));
+            gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
+        }
+    }
+
+    /// One bitmap's pixels, uploaded as an RGBA texture and drawn over its
+    /// pixels one to one, as text's coverage is.
+    fn bitmap(&mut self, (w, h, scale): (u32, u32, f32), b: &Pixels<'_>, window: Window) {
+        let (bw, bh) = (b.size.0 as i32, b.size.1 as i32);
+        if bw == 0 || bh == 0 {
+            return;
+        }
+        let frame = self.frame;
+        let gl = &self.gl;
+        // SAFETY: `new`'s caller keeps the context current, and `rgba`
+        // holds the bw × bh pixels the upload reads.
+        unsafe {
+            match self.pixmaps.get_mut(&b.id) {
+                Some((texture, at)) => {
+                    *at = frame;
+                    gl.bind_texture(glow::TEXTURE_2D, Some(*texture));
+                }
+                None => {
+                    let Ok(texture) = nearest_texture(gl) else {
+                        return;
+                    };
+                    gl.tex_image_2d(
+                        glow::TEXTURE_2D,
+                        0,
+                        glow::RGBA8 as i32,
+                        bw,
+                        bh,
+                        0,
+                        glow::RGBA,
+                        glow::UNSIGNED_BYTE,
+                        glow::PixelUnpackData::Slice(Some(&b.rgba[..(bw * bh * 4) as usize])),
+                    );
+                    self.pixmaps.insert(b.id, (texture, frame));
+                }
+            }
+            gl.use_program(Some(self.bitmap));
+            let (x, y) = (b.origin.0 as f32, b.origin.1 as f32);
+            gl.uniform_4_f32(self.bitmap_rect.as_ref(), x, y, bw as f32, bh as f32);
+            gl.uniform_2_f32(self.bitmap_size.as_ref(), w as f32, h as f32);
+            gl.uniform_1_f32(self.bitmap_opacity.as_ref(), b.opacity);
+            gl.uniform_1_f32(self.bitmap_scale.as_ref(), scale);
+            let [p0, p1] = window.rect;
+            gl.uniform_4_f32(self.bitmap_window.as_ref(), p0.x, p0.y, p1.x, p1.y);
+            let [left, top, right, bottom] = window.fade;
+            gl.uniform_4_f32(self.bitmap_fade.as_ref(), left, top, right, bottom);
             gl.bind_vertex_array(Some(self.image_vao));
             gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
         }

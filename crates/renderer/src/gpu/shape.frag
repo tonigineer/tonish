@@ -146,9 +146,9 @@ float signed_distance(vec2 p) {
     return v_cut.w > 0.0 ? abs(d) - v_cut.w * 0.5 : d;
 }
 
-// Window::coverage in shapes/clip.rs, which text.frag has too: the share
-// of the coverage at p that the window shows. A change here needs the same
-// change in both.
+// Window::coverage in shapes/clip.rs, which text.frag and bitmap.frag have
+// too: the share of the coverage at p that the window shows. A change here
+// needs the same change in all three.
 float window_edge(float d, float fade, float scale) {
     if (fade > 0.0) {
         float t = clamp(d / fade, 0.0, 1.0);

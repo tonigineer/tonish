@@ -6,6 +6,7 @@
 //! One file per shape, so that a shape's maths and the tests of that maths
 //! stay together. The tests that every shape has to pass are in this file.
 
+mod bitmap;
 mod circle;
 mod clip;
 mod fillet;
@@ -19,6 +20,7 @@ mod rounded;
 mod sdf;
 mod text;
 
+pub use bitmap::{Bitmap, Pixmap};
 pub use circle::Circle;
 pub use clip::{Clip, Window};
 pub use fillet::Fillet;
@@ -89,6 +91,14 @@ pub trait Shape: Send {
         None
     }
 
+    /// A shape that is pixels of their own colours, such as an icon, which
+    /// both backends draw one to one rather than by its distance. A wrapper
+    /// has to pass on the pixels of the shape it wraps, as it does its
+    /// coverage.
+    fn pixels(&self) -> Option<Pixels<'_>> {
+        None
+    }
+
     /// The box the shape shows in, which the backends apply over its
     /// coverage, a [`Clip`]'s, or that of the shape a wrapper draws. A
     /// wrapper has to pass on the window of the shape it wraps.
@@ -126,6 +136,18 @@ pub struct Coverage<'a> {
     pub data: &'a [u8],
 }
 
+/// What [`Shape::pixels`] gives: straight RGBA for each physical pixel, in
+/// rows from the top, at an opacity over them all, and the id of the
+/// [`Pixmap`] they are, which the GPU keeps a texture by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pixels<'a> {
+    pub id: u64,
+    pub origin: (i32, i32),
+    pub size: (usize, usize),
+    pub rgba: &'a [u8],
+    pub opacity: f32,
+}
+
 /// Shapes keep a box as its corners, which is how callers place it, while
 /// the distance to a box takes its centre and half size.
 fn center_half([p0, p1]: [Point; 2]) -> (Point, Point) {
@@ -160,8 +182,8 @@ fn merged(a: Option<[f32; 2]>, b: Option<[f32; 2]>) -> Option<[f32; 2]> {
 #[cfg(test)]
 mod tests {
     use super::fixtures::{
-        circle, fillet, liquid, pulled, rim, rim_line, rim_part, rounded, square, text, uneven,
-        waves, white,
+        bitmap, circle, fillet, liquid, pulled, rim, rim_line, rim_part, rounded, square, text,
+        uneven, waves, white,
     };
     use super::*;
 
@@ -188,6 +210,7 @@ mod tests {
             ("liquid", Box::new(liquid())),
             ("outlined liquid", Box::new(liquid().outline(1.5, white()))),
             ("text", Box::new(text())),
+            ("bitmap", Box::new(bitmap())),
             ("rim", Box::new(rim())),
             ("rim part", Box::new(rim_part())),
             ("rim line", Box::new(rim_line())),
@@ -195,6 +218,7 @@ mod tests {
             ("pulled", Box::new(pulled())),
             ("clipped square", Box::new(square().clip(cut()))),
             ("clipped text", Box::new(text().clip(cut()))),
+            ("clipped bitmap", Box::new(bitmap().clip(cut()))),
             ("faded rounded", Box::new(rounded().clip(faded()))),
             (
                 "outlined clipped circle",
@@ -350,6 +374,9 @@ mod tests {
         );
         // As its coverage, which no distance function describes.
         assert!(text().sdf().is_none() && text().coverage().is_some());
+        // As its pixels, each of its own colour, through a window too.
+        assert!(bitmap().sdf().is_none() && bitmap().pixels().is_some());
+        assert!(bitmap().clip(cut()).pixels().is_some());
         // Drawn on surfaces that are drawn once, for which the CPU is the
         // cheaper.
         assert!(rim().sdf().is_none());

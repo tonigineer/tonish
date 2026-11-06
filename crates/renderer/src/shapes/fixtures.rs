@@ -3,7 +3,8 @@
 //! and both backends are held to the same random scenes.
 
 use super::{
-    Circle, Coverage, Fillet, Joined, Liquid, Rect, Rim, RoundedRect, Sdf, Shape, Text, Window,
+    Bitmap, Circle, Coverage, Fillet, Joined, Liquid, Pixmap, Rect, Rim, RoundedRect, Sdf, Shape,
+    Text, Window,
 };
 use crate::scene::{Point, Rgba};
 
@@ -188,6 +189,17 @@ pub fn text() -> Text {
         scale: 2.0,
         color: white(),
     }
+}
+
+/// Three by two physical pixels from (2, 2), at scale 2, so from (1, 1) in
+/// logical pixels: an opaque red, a half transparent green and a clear
+/// pixel, then a row of opaque blues.
+pub fn bitmap() -> Bitmap {
+    let rgba = vec![
+        255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 0, 0, //
+        0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255,
+    ];
+    Bitmap::new(Pixmap::new((3, 2), rgba), Point::new(1.0, 1.0), 2.0, 1.0)
 }
 
 /// xorshift, so that the scenes are random but the same on every run,
@@ -400,6 +412,10 @@ impl Shape for Box<dyn Shape> {
 
     fn coverage(&self) -> Option<Coverage<'_>> {
         (**self).coverage()
+    }
+
+    fn pixels(&self) -> Option<super::Pixels<'_>> {
+        (**self).pixels()
     }
 
     fn window(&self) -> Option<Window> {

@@ -16,9 +16,9 @@ uniform vec4 u_fade;
 
 out vec4 o_color;
 
-// Window::coverage in shapes/clip.rs, which shape.frag has too: the share
-// of the coverage at p that the window shows. A change here needs the same
-// change in both.
+// Window::coverage in shapes/clip.rs, which shape.frag and bitmap.frag have
+// too: the share of the coverage at p that the window shows. A change here
+// needs the same change in all three.
 float window_edge(float d, float fade, float scale) {
     if (fade > 0.0) {
         float t = clamp(d / fade, 0.0, 1.0);

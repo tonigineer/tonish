@@ -199,3 +199,33 @@ fn the_gpu_cuts_and_fades_text_as_the_cpu_does() {
         gpu.assert_close(scale, &[text]);
     }
 }
+
+#[test]
+fn the_gpu_draws_bitmaps_where_the_cpu_does_between_other_shapes() {
+    let Some(mut gpu) = target((64, 48)) else {
+        return;
+    };
+    let (w, h) = (64.0, 48.0);
+    let mut dice = Dice(0x3b8e_41c7);
+    for scale in [1.0, 2.0] {
+        let logical = (w / scale, h / scale);
+        let size = (20, 14);
+        let rgba = (0..size.0 * size.1 * 4)
+            .map(|i| (i * 53 % 256) as u8)
+            .collect();
+        let pixmap = crate::shapes::Pixmap::new(size, rgba);
+        let at = crate::scene::Point::new(5.0 / scale, 4.0 / scale);
+        let mut scene = Scene::new();
+        scene.shapes.push(random_shape(&mut dice, logical));
+        scene.shapes.push(Box::new(crate::shapes::Bitmap::new(
+            pixmap.clone(),
+            at,
+            scale,
+            0.8,
+        )));
+        scene.shapes.push(random_shape(&mut dice, logical));
+        gpu.assert_close(scale, &scene.shapes);
+        // Again, from the texture the first frame left.
+        gpu.assert_close(scale, &scene.shapes);
+    }
+}

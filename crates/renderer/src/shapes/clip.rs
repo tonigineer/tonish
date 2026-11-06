@@ -135,6 +135,10 @@ impl<S: Shape> Shape for Clip<S> {
         self.shape.coverage()
     }
 
+    fn pixels(&self) -> Option<super::Pixels<'_>> {
+        self.shape.pixels()
+    }
+
     fn window(&self) -> Option<Window> {
         Some(self.shown())
     }
