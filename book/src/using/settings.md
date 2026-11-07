@@ -170,12 +170,14 @@ With `width` and `inverse_radius` both at 0 there is no frame. With either set, 
 
 | `clock` | Values | Default |
 |---|---|---|
+| `capsule` | `true` draws a [capsule](#the-bars-widgets) round the clock alone, shaped as `widgets.capsule` says. Every widget has this setting: `net`, `system`, `gpu`, `launcher`, `switch` and `clock`. | `false` |
 | `format` | What the clock shows on the bar: text with times in braces, each `{:` and a format as [strftime](https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html) writes one and `}`. `"{:%H:%M}"` is `14:05`, `"{:%-I:%M %p}"` is `2:05 PM`, and `"{:%H:%M %a, %d. %b}"` is `14:05 Wed, 04. Nov`. With seconds, as in `"{:%H:%M:%S}"`, the clock changes every second rather than every minute. `{{` and `}}` stand for the braces themselves. | `"{:%H:%M}"` |
 | `panel` | What [its panel](#the-clock) shows above the month, as `format`: a line after each `\n`, the first large, the others under it. | `"{:%H:%M}\n{:%A, %-d %B %Y}"` |
 | `hover` | What a small card under the clock shows while the pointer rests on it, as `format`. `""` shows none. | `"{:%A, %-d %B %Y}"` |
 
 | `switch` | Values | Default |
 |---|---|---|
+| `capsule` | As the clock's. | `false` |
 | `command` | What [the switch](#the-switch) runs, as `sh -c` runs a line, such as `"noctalia"`. `""` leaves the switch off the bar, wherever `widgets` puts it. | `""` |
 | `label` | What the switch shows on the bar, in the `font` settings' family, as the clock's time is. A blank one is an error. | `"⇄"` |
 
@@ -188,13 +190,14 @@ With `width` and `inverse_radius` both at 0 there is no frame. With either set, 
 
 | `widgets.capsule` | Values | Default |
 |---|---|---|
-| `show` | `true` draws a capsule round each widget on the bar: a box faintly tinted in the colour of the bar's text, 4 pixels in from the bar's sides. | `false` |
+| `show` | `true` draws a capsule round every widget on the bar: a box faintly tinted in the colour of the bar's text. A widget's own `capsule` draws one round it alone. | `false` |
 | `border` | The width of the line round each capsule, in pixels, from 0 to 8. `0` draws none. | `1` |
 | `radius` | How round a capsule's corners are, in pixels, from 0 to 40, and no rounder than half its height. | `8` |
-| `padding` | The room between a widget and its capsule's ends, along the bar, in pixels, from 0 to 24. | `6` |
+| `padding` | The room between a widget and its capsule on every side, in pixels, from 0 to 24, as far as the bar's thickness leaves room: the capsule keeps 2 pixels from the bar's edges. | `6` |
 
 | `net` | Values | Default |
 |---|---|---|
+| `capsule` | As the clock's. | `false` |
 | `histogram` | `true` shows the histogram on the bar: a column for each of the last `seconds`. | `true` |
 | `seconds` | How many seconds the histogram shows, from 4 to 30, rounded to a whole number. | `12` |
 | `rates` | `true` shows the two rates on the bar, upload above download. | `true` |
@@ -221,18 +224,25 @@ With `width` and `inverse_radius` both at 0 there is no frame. With either set, 
 |---|---|---|
 | `cpu` | `true` shows on the bar how much of the CPU was in use since the last reading, all its cores together. | `true` |
 | `memory` | `true` shows on the bar how much of the memory is in use: what programs hold, not the cache the kernel gives back as they need it. With neither, the bar shows only the widget's mark, a chip. | `true` |
-| `graph` | How many readings the panel's graphs show, a column each, from 20 to 300, rounded to a whole number. | `60` |
+| `label` | What names each figure on the bar: `Label.Icon`, a small picture of what it measures; `Label.Text`, its name in short; or `Label.None`. | `Label.Icon` |
+| `meter` | Where each figure's meter is: `Meter.Beside`, after its label; `Meter.Under`, a thin line under its number; `Meter.Upright`, an upright bar after its number, which lies after the label as `Meter.Beside` does on a bar down a side; or `Meter.None`. With no label, no meter and no number, the bar shows only the widget's mark. | `Meter.Beside` |
+| `meter_length` | How long a meter beside its label is, in pixels at the shipped text size, from 12 to 80; it grows with the text. | `28` |
+| `values` | `true` shows each figure's number on the bar. | `true` |
+| `alert` | The share in per cent from which a figure's picture, meter and number, on the bar and on the panel, are in the colour scheme's alert colour, from 50 to 100. | `90` |
+| `capsule` | As the clock's. | `false` |
+| `duration` | How many seconds the panel's graphs span, from 20 to 3600, rounded to a whole number. They hold a reading every `sample` seconds, and where there are more than a graph has room for, each column shows the highest of several. | `60` |
 | `sample` | How many seconds pass between two readings, from 0.5 to 5. | `1` |
 
 | `gpu` | Values | Default |
 |---|---|---|
 | `usage` | `true` shows on the bar how busy the GPU was, as its driver measures it. | `true` |
 | `memory` | `true` shows on the bar how much of the GPU's own memory is in use. | `true` |
-| `graph`, `sample` | As the system's. | `60`, `1` |
+| `label`, `meter`, `meter_length`, `values`, `alert`, `capsule`, `duration`, `sample` | As the system's. | As the system's |
 | `device` | Which GPU, by its place among them, from 0 to 7: NVIDIA's first, in the order their driver counts them, then amdgpu's, by their cards' numbers. | `0` |
 
 | `launcher` | Values | Default |
 |---|---|---|
+| `capsule` | As the clock's. | `false` |
 | `width` | How long [the launcher's](#the-launcher) field is, and how wide its list, in pixels, from 160 to 800. | `340` |
 | `placeholder` | What the empty field says while it finds apps. | `"Search apps"` |
 | `descriptions` | `true` shows under each row's name what it is: an app's generic name or comment, or when a command last ran. Every row is taller with it. | `true` |
@@ -276,9 +286,9 @@ return { widgets = { right = { "net", "switch", "clock" } } }
 
 A name the lists don't know is an error, and so is one twice in the same list. The settings panel's Bar page moves widgets between the parts too; see [Changing settings on the panel](#changing-settings-on-the-panel).
 
-With `capsule.show`, each widget sits in a capsule of its own, a rounded box across most of the bar's thickness, with `padding` between the widget and its ends along the bar and a line `border` wide round it.
+With `capsule.show`, each widget sits in a capsule of its own, a rounded box with `padding` between the widget and its sides all round, and a line `border` wide round it; a widget's own `capsule` setting, such as `clock.capsule`, gives one to that widget alone. The capsule fits round the widget, which keeps its size inside it: on a bar too thin for the padding across it, the capsule stops 2 pixels short of the bar's edges.
 
-Widgets fit the bar. On a bar too thin for one, it shrinks until it fits across the bar, inside its capsule's line where it has one, down to a fifth of its size at the least; on a thicker bar, it keeps its size. Down a side, the text of the clock and the switch stays upright, so that its line lies across the bar, and they shrink until it fits the bar's thickness. The traffic there stacks its pieces one under the other, its histogram as wide as the bar has room for, up to 36 pixels, and its rates shrink until they fit.
+Widgets fit the bar. On a bar too thin for one, it shrinks until it fits across the bar, down to a fifth of its size at the least; on a thicker bar, it keeps its size. Down a side, the text of the clock and the switch stays upright, so that its line lies across the bar, and they shrink until it fits the bar's thickness. The traffic there stacks its pieces one under the other, its histogram as wide as the bar has room for, up to 36 pixels, and its rates shrink until they fit.
 
 ## The clock
 
@@ -317,15 +327,15 @@ The rates come from the counters in `/proc/net/dev`. The ping runs `ping`, from 
 
 ## The system and the GPU
 
-The system, `"system"` in [`widgets`](#the-bars-widgets), shows how much of the CPU and of the memory is in use, and the GPU, `"gpu"`, how busy your GPU is and how much of its memory is in use. On the bar, each figure is a small label, `CPU` and `MEM`, or `GPU` and `VRAM`, its share as a number, and a thin meter under it, in the colour scheme's accent for the CPU and the GPU, its second colour for memory, and its alert colour from 90 % on. Down a side, the figures stand one under the other. Rest the pointer on one for half a second, and a small card names the CPU or the GPU.
+The system, `"system"` in [`widgets`](#the-bars-widgets), shows how much of the CPU and of the memory is in use, and the GPU, `"gpu"`, how busy your GPU is and how much of its memory is in use. On the bar, each figure is a small picture of what it measures, a chip, a memory module or a graphics card, then a meter, then its share as a number, in the colour scheme's accent for the CPU and the GPU, its second colour for memory, and its alert colour from `alert` per cent on. `label` puts the figure's name in short there instead, `CPU` and `MEM`, or `GPU` and `VRAM`, or nothing; `meter` moves the meter to a thin line under the number or to an upright bar after it, or leaves it out; `meter_length` sets how long it is; and `values` leaves out the numbers. Down a side, the figures stand one under the other. Rest the pointer on one for half a second, and a small card names the CPU or the GPU.
 
-A left click on one opens its panel, which hangs from the bar as the traffic's does, and another click closes it. The system's panel has:
-- its two figures large, the CPU with the load averages over 1, 5 and 15 minutes under it, the memory with how much of how much;
-- a graph under each of the last `graph` readings;
+A left click on one opens its panel, which hangs from the bar as the traffic's does, and another click closes it. Under a heading with the CPU's or the GPU's name, the system's panel has:
+- its two figures large, each on a tile of its own, the CPU with the load averages over 1, 5 and 15 minutes under it, the memory with how much of how much;
+- a graph on each of the last `duration` seconds, where each column shows the highest of several readings when there are more than the graph has room for;
 - a bar for each core, how busy it was since the last reading, on two lines where one would make them too thin;
-- the swap in use, the tasks running and in all, the time since boot, the network's rates down and up over every card, as the traffic counts them, the CPU's clock, averaged over its cores, and its temperature, from AMD's k10temp or Intel's coretemp.
+- a tile each for the swap in use, the CPU's temperature, from AMD's k10temp or Intel's coretemp, its clock, averaged over its cores, the time since boot, the tasks running and in all, and the network's rates down and up over every card, as the traffic counts them. The swap and the temperature have a meter, full at 100 °C.
 
-The GPU's panel has its use and its memory large, with the cores' clock under the use, and a graph under each; then the GPU's temperature, its power and its limit, its cores' and its memory's clocks and its fan; and the programs with the most of its memory, by their names, five at most. Where nothing gives a figure, such as a clock or a temperature, a dash stands in its place.
+The GPU's panel has its use and its memory large, with the cores' clock under the use, and a graph on each; then a tile each for the GPU's temperature, its power with its limit, its cores' and its memory's clocks and its fan, with a meter for each but the clocks; and the programs with the most of its memory, by their names, five at most, each with a meter of its share. Where nothing gives a figure, such as a clock or a temperature, a dash stands in its place.
 
 The figures come from the files the kernel keeps in `/proc` and `/sys`, and for the GPU, from NVIDIA's NVML, `libnvidia-ml.so.1`, which the driver installs and tonish loads as the widget first needs it, or else from amdgpu's files in `/sys/class/drm`; amdgpu lists no programs. Without either, the GPU's panel says so, and tonish logs a warning. tonish reads them on a thread of its own every `sample` seconds, only while a bar holds the widget, from when one first does, and the clocks, the temperatures and the programs only while a panel shows them. With either widget on several monitors' bars, they follow the settings of the first of those monitors, in the order the compositor numbers them.
 

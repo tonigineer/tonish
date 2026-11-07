@@ -366,14 +366,23 @@ fn plan(path: &str) -> Option<(Style, Demo)> {
             (Loops(2.4), widgets::traffic)
         }
         p if p.starts_with("net.colors.") => (Loops(2.4), widgets::traffic),
-        "system.cpu" | "system.memory" | "gpu.usage" | "gpu.memory" => (Loops(1.8), widgets::stats),
-        "system.graph" | "system.sample" | "gpu.graph" | "gpu.sample" | "gpu.device" => {
+        "system.cpu" | "system.memory" | "gpu.usage" | "gpu.memory" | "system.label"
+        | "system.meter" | "system.values" | "gpu.label" | "gpu.meter" | "gpu.values" => {
+            (Loops(1.8), widgets::stats)
+        }
+        "system.meter_length" | "system.alert" | "gpu.meter_length" | "gpu.alert" => {
+            (Glide, widgets::stats)
+        }
+        "system.duration" | "system.sample" | "gpu.duration" | "gpu.sample" | "gpu.device" => {
             (Glide, widgets::stats_card)
         }
         "theme.mode" | "theme.scheme" => (Loops(1.8), look::scheme),
         "launcher.width" | "launcher.border" | "launcher.fill" => (Glide, launcher::launcher),
         p if p.ends_with(".results") || p.ends_with(".history") => (Glide, launcher::launcher),
-        p if p.starts_with("launcher.") && p != "launcher.run.terminal" => {
+        p if p.starts_with("launcher.")
+            && p != "launcher.run.terminal"
+            && p != "launcher.capsule" =>
+        {
             (Loops(1.8), launcher::launcher)
         }
         _ => return None,

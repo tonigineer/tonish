@@ -315,10 +315,10 @@ pub(super) fn stats_card(ctx: &mut Ctx) {
     });
     let reading = stats.made_up(LATER + ctx.phase());
     ctx.with_pen(|scene, pen| stats.draw_card_reading(scene, rect, 1.0, pen, reading));
-    let (graph, sample) = if gpu {
-        (c.gpu.graph, c.gpu.sample)
+    let (duration, sample) = if gpu {
+        (c.gpu.duration, c.gpu.sample)
     } else {
-        (c.system.graph, c.system.sample)
+        (c.system.duration, c.system.sample)
     };
     ctx.say(match ctx.path {
         "gpu.device" => match c.gpu.device as usize {
@@ -326,6 +326,6 @@ pub(super) fn stats_card(ctx: &mut Ctx) {
             n => format!("GPU number {}", n + 1),
         },
         p if p.ends_with(".sample") => format!("a reading every {sample} s"),
-        _ => format!("the last {graph} readings on the panel"),
+        _ => format!("the last {duration} s on the panel"),
     });
 }

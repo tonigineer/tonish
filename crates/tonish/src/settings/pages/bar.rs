@@ -128,7 +128,7 @@ pub(in crate::settings) const PAGE: Page = Page {
                     rows: &[
                         Row {
                             path: "widgets.capsule.show",
-                            about: "A rounded box round each widget on the bar, with a line round it.",
+                            about: "A rounded box round every widget on the bar, with a line round it. A widget's own Capsule setting gives one to it alone.",
                             set: |c, v| c.widgets.capsule.show = *v == Value::Bool(true),
                             label: "Capsules",
                             control: Control::Toggle,
@@ -152,7 +152,7 @@ pub(in crate::settings) const PAGE: Page = Page {
                         },
                         Row {
                             path: "widgets.capsule.padding",
-                            about: "The room between a widget and its capsule's ends, in pixels.",
+                            about: "The room between a widget and its capsule on every side, in pixels, as far as the bar's thickness leaves room.",
                             set: |c, v| c.widgets.capsule.padding = v.number(),
                             label: "Padding",
                             control: slider(0.0, 16.0, 1.0, "px"),

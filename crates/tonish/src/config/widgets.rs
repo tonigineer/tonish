@@ -10,6 +10,9 @@ use super::*;
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LauncherSettings {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
+    pub capsule: bool,
     /// The field's length along the bar, and the list's width.
     #[serde(deserialize_with = "launcher_width")]
     pub width: f32,
@@ -127,6 +130,9 @@ pub(super) fn launcher_fill<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::E
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Net {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
+    pub capsule: bool,
     pub histogram: bool,
     /// The seconds the histogram on the bar shows.
     #[serde(deserialize_with = "net_seconds")]
@@ -196,15 +202,28 @@ pub(super) fn net_sample<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Erro
 }
 
 /// The system widget's: which of the CPU's and the memory's use the bar
-/// shows, and the panel's graph.
+/// shows and how, and the panel's graph.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SystemStats {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
+    pub capsule: bool,
     pub cpu: bool,
     pub memory: bool,
-    /// The readings the panel's graphs show.
-    #[serde(deserialize_with = "stats_graph")]
-    pub graph: f32,
+    pub label: Label,
+    pub meter: Meter,
+    /// Whether the bar shows the figures' numbers.
+    pub values: bool,
+    /// The meter's length beside its label, at the shipped text size.
+    #[serde(deserialize_with = "stats_meter_length")]
+    pub meter_length: f32,
+    /// The share in percent from which a figure is in the alert colour.
+    #[serde(deserialize_with = "stats_alert")]
+    pub alert: f32,
+    /// How many seconds the panel's graphs span, as many readings as fit.
+    #[serde(deserialize_with = "stats_duration")]
+    pub duration: f32,
     /// Seconds between two readings.
     #[serde(deserialize_with = "stats_sample")]
     pub sample: f32,
@@ -214,10 +233,20 @@ pub struct SystemStats {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GpuStats {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
+    pub capsule: bool,
     pub usage: bool,
     pub memory: bool,
-    #[serde(deserialize_with = "stats_graph")]
-    pub graph: f32,
+    pub label: Label,
+    pub meter: Meter,
+    pub values: bool,
+    #[serde(deserialize_with = "stats_meter_length")]
+    pub meter_length: f32,
+    #[serde(deserialize_with = "stats_alert")]
+    pub alert: f32,
+    #[serde(deserialize_with = "stats_duration")]
+    pub duration: f32,
     #[serde(deserialize_with = "stats_sample")]
     pub sample: f32,
     /// By its place among the GPUs, NVIDIA's first, from 0.
@@ -225,8 +254,38 @@ pub struct GpuStats {
     pub device: f32,
 }
 
-pub(super) fn stats_graph<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    within("graph", 20.0, 300.0, f32::deserialize(d)?).map(f32::round)
+/// What names a figure on the bar: a small picture of what it measures,
+/// its name in short, or nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Label {
+    Icon,
+    Text,
+    None,
+}
+
+/// Where a figure's meter is on the bar: beside its label, under its
+/// number, upright after it, or nowhere.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Meter {
+    Beside,
+    Under,
+    /// An upright bar after the number, filling from the bottom.
+    Upright,
+    None,
+}
+
+pub(super) fn stats_meter_length<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("meter_length", 12.0, 80.0, f32::deserialize(d)?).map(f32::round)
+}
+
+pub(super) fn stats_alert<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("alert", 50.0, 100.0, f32::deserialize(d)?).map(f32::round)
+}
+
+pub(super) fn stats_duration<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("duration", 20.0, 3600.0, f32::deserialize(d)?).map(f32::round)
 }
 
 pub(super) fn stats_sample<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
@@ -323,6 +382,9 @@ pub(super) fn widget_names<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Clock {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
+    pub capsule: bool,
     /// On the bar. Text with times in braces, `{:%H:%M}`, as
     /// [`clock::render`](crate::widgets::clock::render) reads it, with
     /// strftime's formats as jiff reads them.
@@ -341,6 +403,9 @@ pub struct Clock {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Switch {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
+    pub capsule: bool,
     /// For `sh -c`, so that it can be anything a terminal would run. Blank
     /// leaves the button out.
     pub command: String,

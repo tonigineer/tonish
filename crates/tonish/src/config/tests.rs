@@ -88,6 +88,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             mode: Mode::Auto,
         },
         launcher: LauncherSettings {
+            capsule: false,
             width: 340.0,
             placeholder: "Search apps".into(),
             descriptions: true,
@@ -120,11 +121,13 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             },
         },
         clock: Clock {
+            capsule: false,
             format: "{:%H:%M}".into(),
             panel: "{:%H:%M}\n{:%A, %-d %B %Y}".into(),
             hover: "{:%A, %-d %B %Y}".into(),
         },
         switch: Switch {
+            capsule: false,
             command: String::new(),
             label: "⇄".into(),
         },
@@ -140,6 +143,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             },
         },
         net: Net {
+            capsule: false,
             histogram: true,
             seconds: 12.0,
             rates: true,
@@ -165,16 +169,28 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             },
         },
         system: SystemStats {
+            capsule: false,
             cpu: true,
             memory: true,
-            graph: 60.0,
+            label: Label::Icon,
+            meter: Meter::Beside,
+            values: true,
+            meter_length: 28.0,
+            alert: 90.0,
             sample: 1.0,
+            duration: 60.0,
         },
         gpu: GpuStats {
+            capsule: false,
             usage: true,
             memory: true,
-            graph: 60.0,
+            label: Label::Icon,
+            meter: Meter::Beside,
+            values: true,
+            meter_length: 28.0,
+            alert: 90.0,
             sample: 1.0,
+            duration: 60.0,
             device: 0.0,
         },
         controls: Controls {
@@ -233,14 +249,29 @@ fn the_shipped_file_sets_every_setting() {
         ]
     );
     assert_eq!(keys(&shipped.get("theme").unwrap()), ["mode", "scheme"]);
-    let system = ["cpu", "graph", "memory", "sample"];
+    let bar = [
+        "alert",
+        "capsule",
+        "label",
+        "meter",
+        "meter_length",
+        "values",
+    ];
+    let mut system = [&bar[..], &["cpu", "duration", "memory", "sample"]].concat();
+    system.sort();
     assert_eq!(keys(&shipped.get("system").unwrap()), system);
-    let gpu = ["device", "graph", "memory", "sample", "usage"];
+    let mut gpu = [
+        &bar[..],
+        &["device", "duration", "memory", "sample", "usage"],
+    ]
+    .concat();
+    gpu.sort();
     assert_eq!(keys(&shipped.get("gpu").unwrap()), gpu);
     let launcher: Table = shipped.get("launcher").unwrap();
     let looks = [
         "apps",
         "border",
+        "capsule",
         "command",
         "descriptions",
         "fill",
@@ -268,6 +299,7 @@ fn the_shipped_file_sets_every_setting() {
     let net: Table = shipped.get("net").unwrap();
     let figures = [
         "adapters",
+        "capsule",
         "colors",
         "floor",
         "font",
@@ -290,9 +322,9 @@ fn the_shipped_file_sets_every_setting() {
     );
     let font = ["family", "size", "weight"];
     assert_eq!(keys(&shipped.get("font").unwrap()), font);
-    let clock = ["format", "hover", "panel"];
+    let clock = ["capsule", "format", "hover", "panel"];
     assert_eq!(keys(&shipped.get("clock").unwrap()), clock);
-    let switch = ["command", "label"];
+    let switch = ["capsule", "command", "label"];
     assert_eq!(keys(&shipped.get("switch").unwrap()), switch);
     let controls = ["choice", "slider", "toggle"];
     assert_eq!(keys(&shipped.get("controls").unwrap()), controls);
@@ -368,6 +400,14 @@ fn the_types_name_every_setting_and_constant() {
         assert!(TYPES.contains(&format!("{constant}: PingStyle")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
+    for (constant, value) in LABEL {
+        assert!(TYPES.contains(&format!("{constant}: Label")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in METER {
+        assert!(TYPES.contains(&format!("{constant}: Meter")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
 }
 
 #[test]
@@ -386,6 +426,20 @@ fn every_ping_style_has_a_constant() {
     for ((constant, _), style) in PING_STYLE.into_iter().zip(styles) {
         let text = format!("return {{ net = {{ ping_style = PingStyle.{constant} }} }}");
         assert_eq!(settings(&text).unwrap().net.ping_style, style);
+    }
+}
+
+#[test]
+fn every_label_and_meter_has_a_constant() {
+    let labels = [Label::Icon, Label::Text, Label::None];
+    for ((constant, _), label) in LABEL.into_iter().zip(labels) {
+        let text = format!("return {{ gpu = {{ label = Label.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().gpu.label, label);
+    }
+    let meters = [Meter::Beside, Meter::Under, Meter::Upright, Meter::None];
+    for ((constant, _), meter) in METER.into_iter().zip(meters) {
+        let text = format!("return {{ system = {{ meter = Meter.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().system.meter, meter);
     }
 }
 

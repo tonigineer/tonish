@@ -25,6 +25,14 @@ fn color(text: &str, old: renderer::Rgba) -> renderer::Rgba {
 
 pub(in crate::settings) const ROWS: &[Row] = &[
     Row {
+        path: "net.capsule",
+        about: "A capsule round this widget on the bar, in the border, radius and padding the Capsules settings give every one. Capsules on there gives one to every widget.",
+        set: |c, v| c.net.capsule = *v == Value::Bool(true),
+        label: "Capsule",
+        control: Control::Toggle,
+        get: |c| Value::Bool(c.net.capsule),
+    },
+    Row {
         path: "net.histogram",
         about: "Whether the bar shows the last seconds' traffic as columns, upload rising from a middle line and download hanging from it.",
         set: |c, v| c.net.histogram = *v == Value::Bool(true),

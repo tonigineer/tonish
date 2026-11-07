@@ -15,8 +15,9 @@ use super::proc::{self, Memory, Ticks};
 use crate::config;
 use crate::sync::{self, lock};
 
-/// The readings kept, as many as a graph shows at the most.
-pub(super) const KEPT: usize = 300;
+/// The readings kept, as many as a graph shows at the most: an hour's at
+/// two a second.
+pub(super) const KEPT: usize = 7200;
 /// How long details stay wanted after a panel last asked for them, a
 /// little longer than the slowest pace, so that none goes missing.
 const DETAILS: Duration = Duration::from_secs(6);

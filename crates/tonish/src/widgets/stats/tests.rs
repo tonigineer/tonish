@@ -1,4 +1,4 @@
-use renderer::Point;
+use renderer::{Point, Rgba};
 
 use super::*;
 use crate::config::Config;
@@ -27,12 +27,32 @@ fn drawn_inside(draw: impl FnOnce(&mut Scene), [p0, p1]: [Point; 2]) -> usize {
     scene.shapes.len()
 }
 
+/// The widgets with each way the bar can show their figures.
+fn every_look(fit: Fit) -> Vec<Stats> {
+    let mut all = Vec::new();
+    for label in [Label::Icon, Label::Text, Label::None] {
+        for meter in [Meter::Beside, Meter::Under, Meter::Upright, Meter::None] {
+            for values in [true, false] {
+                let mut c = Config::default();
+                (c.system.label, c.system.meter, c.system.values) = (label, meter, values);
+                (c.gpu.label, c.gpu.meter, c.gpu.values) = (label, meter, values);
+                c.gpu.meter_length = 60.0;
+                with_pen(|pen| {
+                    all.push(Stats::system(&c.system, fit, 13.0, pen.fonts));
+                    all.push(Stats::gpu(&c.gpu, fit, 13.0, pen.fonts));
+                });
+            }
+        }
+    }
+    all
+}
+
 #[test]
-fn the_bar_shows_each_figure_inside_its_length_and_the_bar_on_either_edge() {
+fn the_bar_shows_each_figure_inside_its_length_every_way_on_either_edge() {
     let center = Point::new(500.0, 22.0);
     for orientation in [Orientation::Horizontal, Orientation::Vertical] {
         let fit = Fit::new(orientation, 40.0);
-        for stats in [system(fit), gpu(fit)] {
+        for stats in every_look(fit) {
             let half = stats.length() / 2.0;
             let room = match orientation {
                 Orientation::Horizontal => [
@@ -46,10 +66,10 @@ fn the_bar_shows_each_figure_inside_its_length_and_the_bar_on_either_edge() {
             };
             for shares in [Some([0.42, 0.95]), Some([0.0, 1.0]), None] {
                 let n = drawn_inside(
-                    |scene| with_pen(|pen| stats.draw_shares(scene, center, pen, shares)),
+                    |scene| with_pen(|pen| stats.draw_bar(scene, center, pen, shares)),
                     room,
                 );
-                assert!(n >= 4, "{orientation:?}: {n} shapes");
+                assert!(n >= 2, "{orientation:?}: {n} shapes");
             }
         }
     }
@@ -65,8 +85,10 @@ fn a_bar_with_neither_figure_still_shows_its_mark() {
     assert!(none.length() > 0.0 && none.length() < both.length());
     let center = Point::new(100.0, 22.0);
     let mut scene = Scene::new();
-    with_pen(|pen| none.draw_shares(&mut scene, center, pen, Some([0.5, 0.5])));
-    assert_eq!(scene.shapes.len(), 2, "the mark alone");
+    with_pen(|pen| none.draw_bar(&mut scene, center, pen, Some([0.5, 0.5])));
+    let mut mark = Scene::new();
+    Glyph::Cpu.draw(&mut mark, center, 13.0, Rgba::from_hex(0xffffff, 1.0));
+    assert_eq!(scene.shapes.len(), mark.shapes.len(), "the mark alone");
     c.system.cpu = true;
     let one = with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts));
     assert!(one.length() > none.length() && one.length() < both.length());
@@ -89,7 +111,7 @@ fn each_panel_draws_inside_its_card_with_figures_or_without() {
         let (w, h) = stats.panel_size();
         let rect = [Point::new(50.0, 60.0), Point::new(50.0 + w, 60.0 + h)];
         let n = drawn_inside(
-            |scene| with_pen(|pen| stats.draw_card_reading(scene, rect, 1.0, pen, reading)),
+            |scene| with_pen(|pen| stats.draw_card(scene, rect, 1.0, pen, &reading)),
             rect,
         );
         assert!(n >= 2);
@@ -135,4 +157,86 @@ fn a_made_up_reading_follows_the_pace_it_is_read_at() {
         Reading::System(s) => assert_eq!(s.history.len(), stats.graph),
         Reading::Gpu(_) => unreachable!(),
     }
+    // As many readings as the graphs' duration holds at that pace.
+    assert_eq!(stats.graph as f32, c.system.duration / 2.0);
+    c.system.duration = 300.0;
+    let longer = with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts));
+    assert_eq!(longer.graph, 150);
+}
+
+#[test]
+fn an_upright_meter_stands_after_its_figure_along_the_top_and_lies_beside_it_down_a_side() {
+    let length = |meter, orientation| {
+        let mut c = Config::default();
+        c.system.meter = meter;
+        let fit = Fit::new(orientation, 40.0);
+        with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts)).length()
+    };
+    let along = Orientation::Horizontal;
+    assert!(length(Meter::Upright, along) > length(Meter::None, along));
+    assert!(length(Meter::Upright, along) < length(Meter::Beside, along));
+    let down = Orientation::Vertical;
+    assert_eq!(length(Meter::Upright, down), length(Meter::Beside, down));
+}
+
+#[test]
+fn a_bar_with_nothing_to_show_for_a_figure_shows_its_mark() {
+    let mut c = Config::default();
+    (c.gpu.label, c.gpu.meter, c.gpu.values) = (Label::None, Meter::None, false);
+    let fit = Fit::new(Orientation::Horizontal, 40.0);
+    let bare = with_pen(|pen| Stats::gpu(&c.gpu, fit, 13.0, pen.fonts));
+    let mut scene = Scene::new();
+    let center = Point::new(100.0, 22.0);
+    with_pen(|pen| bare.draw_bar(&mut scene, center, pen, Some([0.5, 0.5])));
+    let mut mark = Scene::new();
+    Glyph::Gpu.draw(&mut mark, center, 13.0, Rgba::from_hex(0xffffff, 1.0));
+    assert_eq!(scene.shapes.len(), mark.shapes.len());
+    assert!(bare.length() > 0.0 && bare.length() < gpu(fit).length());
+}
+
+#[test]
+fn a_meter_under_a_figure_makes_the_bar_no_longer_but_taller() {
+    let fit = Fit::new(Orientation::Horizontal, 20.0);
+    let mut c = Config::default();
+    c.system.meter = Meter::None;
+    let plain = with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts));
+    c.system.meter = Meter::Under;
+    let under = with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts));
+    c.system.meter = Meter::Beside;
+    let beside = with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts));
+    // On a bar too thin for it, the taller widget is scaled down further.
+    assert!(under.length() < plain.length());
+    assert!(beside.length() > plain.length());
+}
+
+#[test]
+fn the_alert_colour_starts_at_the_settings_share() {
+    let mut c = Config::default();
+    c.system.alert = 60.0;
+    let fit = Fit::new(Orientation::Horizontal, 40.0);
+    let stats = with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts));
+    with_pen(|pen| {
+        assert_eq!(stats.figure_color(pen, 0, 0.59), pen.theme.primary);
+        assert_eq!(stats.figure_color(pen, 1, 0.59), pen.theme.secondary);
+        assert_eq!(stats.figure_color(pen, 0, 0.6), pen.theme.alert);
+    });
+}
+
+#[test]
+fn a_long_history_draws_a_column_for_every_pixel_and_a_half_at_most() {
+    let fit = Fit::new(Orientation::Horizontal, 40.0);
+    let shapes = |duration: f32| {
+        let mut c = Config::default();
+        c.system.duration = duration;
+        let stats = with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts));
+        let (w, h) = stats.panel_size();
+        let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
+        let mut scene = Scene::new();
+        let reading = stats.made_up(100.0);
+        with_pen(|pen| stats.draw_card(&mut scene, rect, 1.0, pen, &reading));
+        scene.shapes.len()
+    };
+    // Two graphs about a hundred pixels wide, two shapes a column.
+    assert!(shapes(300.0) - shapes(20.0) < 2 * 2 * 70);
+    assert!(shapes(300.0) > shapes(20.0));
 }

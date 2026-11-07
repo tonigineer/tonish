@@ -68,6 +68,11 @@ impl Clock {
         }
     }
 
+    /// How far across the bar its line of text reaches.
+    pub(crate) fn across(&self) -> f32 {
+        self.size * 1.3 * self.k
+    }
+
     /// `v` from the panel's layout at the shipped size, at the bar's.
     fn grown(&self, v: f32) -> f32 {
         super::grown(self.size, v)
@@ -281,6 +286,7 @@ mod tests {
 
     fn clock(format: &str) -> Clock {
         let settings = config::Clock {
+            capsule: false,
             format: format.into(),
             panel: "{:%H:%M}\n{:%A}".into(),
             hover: String::new(),

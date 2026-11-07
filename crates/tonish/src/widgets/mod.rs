@@ -6,6 +6,7 @@
 //! [`Switch`] sits among them on the bar, but only acts at a click.
 
 pub mod clock;
+pub(crate) mod glyphs;
 pub mod launcher;
 pub mod net;
 pub(crate) mod sheet;

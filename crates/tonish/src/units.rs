@@ -36,6 +36,20 @@ pub(crate) fn gib(bytes: u64) -> String {
     }
 }
 
+/// A part of a whole, both in the whole's unit, so that the two compare at
+/// a glance: "1.0 / 8.0 GiB", "384 / 512 MiB".
+pub(crate) fn gib_of(part: u64, whole: u64) -> String {
+    let in_gib = |b: u64| b as f64 / (1u64 << 30) as f64;
+    let (p, w) = (in_gib(part), in_gib(whole));
+    if w >= 100.0 {
+        format!("{p:.0} / {w:.0} GiB")
+    } else if w >= 1.0 {
+        format!("{p:.1} / {w:.1} GiB")
+    } else {
+        format!("{:.0} / {:.0} MiB", p * 1024.0, w * 1024.0)
+    }
+}
+
 /// Memory, from the KiB /proc counts in: "1.5 MiB", for the small parts a
 /// program holds.
 pub(crate) fn mib(kib: u64) -> String {
@@ -71,6 +85,14 @@ pub(crate) fn duration(secs: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_is_written_in_its_whole_s_unit() {
+        assert_eq!(gib_of(1 << 30, 8 << 30), "1.0 / 8.0 GiB");
+        assert_eq!(gib_of(512 << 20, 24 << 30), "0.5 / 24.0 GiB");
+        assert_eq!(gib_of(40 << 30, 128 << 30), "40 / 128 GiB");
+        assert_eq!(gib_of(384 << 20, 512 << 20), "384 / 512 MiB");
+    }
 
     #[test]
     fn rates_read_in_four_characters_on_the_bar_and_in_words_on_a_panel() {

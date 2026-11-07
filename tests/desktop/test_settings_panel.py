@@ -162,13 +162,14 @@ def test_a_clock_format_typed_into_its_field_is_set_at_enter(desktop):
     # 164, which puts the one of its right, with the clock alone in it, at
     # 196, and the clock's chip 190 in and 271 down. A press on the chip
     # shows the clock's settings, the section scrolled to the top, and the
-    # bar's format, {:%H:%M}, in the field of their first row, 269 down.
+    # bar's format, {:%H:%M}, in the field of their second row, under the
+    # capsule's, 303 down.
     bar_page(desktop)
     desktop.click(520 + 300, 44 + 132 + HEADING / 2, "BTN_LEFT")
     desktop.click(520 + 300, 44 + 164 + HEADING / 2, "BTN_LEFT")
     desktop.click(520 + 190 + 12, 44 + 271, "BTN_LEFT")
     wait_until_stopped(desktop)
-    desktop.click(520 + 300, 44 + 269, "BTN_LEFT")
+    desktop.click(520 + 300, 44 + 303, "BTN_LEFT")
     # Back past the brace, and the minutes and their colon gone: {:%H}.
     for key in ["End", "Left", "BackSpace", "BackSpace", "BackSpace", "Return"]:
         desktop.key(key)

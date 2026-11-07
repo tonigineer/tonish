@@ -17,6 +17,9 @@ use crate::widgets::{Clock, Fit, Launcher, Net, Pen, Stats, Switch, Widget};
 pub const END: f32 = 8.0;
 /// How far a capsule keeps from the panel's edges across it.
 pub const CAPSULE_INSET: f32 = 4.0;
+/// How far a capsule keeps from the bar's edges at the least, where its
+/// padding would reach past them.
+const CAPSULE_EDGE: f32 = 2.0;
 /// The logo's size across the bar: its ring and the ring's stroke.
 const LOGO: f32 = 2.0 * 8.0 + 2.2 + 2.0;
 
@@ -37,8 +40,11 @@ pub struct Panel {
     pub components: Vec<Component>,
     /// The part of the panel each component is in, one for each.
     pub parts: Vec<Part>,
-    /// The box round each component, where the settings show one.
+    /// The shape of the box round each component that
+    /// [`capsuled`](Self::capsuled) marks.
     pub capsule: Option<config::Capsule>,
+    /// Whether each component has a capsule round it, one for each.
+    pub capsuled: Vec<bool>,
     /// The frame it sits inside, which draws its body and keeps its room,
     /// so that the two curve into each other.
     pub frame: Option<Frame>,
@@ -164,38 +170,46 @@ pub fn layout(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Vec<Pan
         edges: bar_edges(config),
         components: Vec::new(),
         parts: Vec::new(),
-        capsule: config
-            .widgets
-            .capsule
-            .show
-            .then_some(config.widgets.capsule),
+        capsule: Some(config.widgets.capsule),
+        capsuled: Vec::new(),
         frame,
     };
     let widgets = &config.widgets;
-    // Inside a capsule, the widgets have its room across, less its border.
-    let capsule = if widgets.capsule.show {
-        2.0 * (CAPSULE_INSET + widgets.capsule.border)
-    } else {
-        0.0
-    };
-    let fit = Fit::new(bar.orientation, bar.thickness - capsule);
+    // A widget has the bar's room in a capsule as without one: the capsule
+    // fits round it.
+    let fit = Fit::new(bar.orientation, bar.thickness);
     for (part, names) in [
         (Part::Start, &widgets.left),
         (Part::Middle, &widgets.center),
         (Part::End, &widgets.right),
     ] {
         for name in names {
+            let capsuled = widgets.capsule.show || own_capsule(name, config);
             if let Some(mut c) = component(name, config, fit, fonts) {
                 if let Component::Launcher(l) = &mut c {
                     l.toward = part;
                 }
                 panel.components.push(c);
                 panel.parts.push(part);
+                panel.capsuled.push(capsuled);
             }
         }
     }
     panel.edges = panel.edges.fit(bar.thickness, panel.side());
     vec![panel]
+}
+
+/// Whether widget `name`'s own settings give it a capsule.
+fn own_capsule(name: &str, config: &Config) -> bool {
+    match name {
+        "net" => config.net.capsule,
+        "system" => config.system.capsule,
+        "gpu" => config.gpu.capsule,
+        "launcher" => config.launcher.capsule,
+        "switch" => config.switch.capsule,
+        "clock" => config.clock.capsule,
+        _ => false,
+    }
 }
 
 /// Widget `name` as `config` has it, fitted to `fit`, or none for a switch
@@ -489,8 +503,8 @@ impl Panel {
         for (k, c) in self.components.iter().enumerate() {
             let (x, y) = self.middle(k, size);
             let center = Point::new(origin.x + x, origin.y + y);
-            if let Some(capsule) = self.capsule {
-                self.draw_capsule(scene, center, self.span(k), capsule, pen);
+            if let Some(capsule) = self.capsule.filter(|_| self.capsuled[k]) {
+                self.draw_capsule(scene, center, (self.span(k), c.across()), capsule, pen);
             }
             c.draw(scene, center, pen);
         }
@@ -499,21 +513,25 @@ impl Panel {
     /// How much of the panel's length component `k` takes: its own, and the
     /// capsule's padding either side.
     fn span(&self, k: usize) -> f32 {
-        let pad = self.capsule.map_or(0.0, |c| c.padding);
+        let pad = (self.capsule)
+            .filter(|_| self.capsuled.get(k).copied().unwrap_or(false))
+            .map_or(0.0, |c| c.padding);
         self.components[k].length() + 2.0 * pad
     }
 
-    /// The capsule round a component whose middle is `center` and that
-    /// takes `span` along the panel: across all but a little of the panel.
+    /// The capsule round a component whose middle is `center`, which takes
+    /// `span` along the panel and `inside` across it: its padding all round
+    /// what it holds, but clear of the bar's edges.
     fn draw_capsule(
         &self,
         scene: &mut Scene,
         center: Point,
-        span: f32,
+        (span, inside): (f32, f32),
         c: config::Capsule,
         pen: &Pen,
     ) {
-        let across = (self.thickness - 2.0 * CAPSULE_INSET).max(4.0);
+        let room = self.thickness - 2.0 * CAPSULE_EDGE;
+        let across = (inside + 2.0 * c.padding).min(room).max(4.0);
         let size = self.orientation.size(span, across);
         draw_capsule(scene, center, size, c, pen.theme.on_surface);
     }
@@ -561,6 +579,18 @@ impl Panel {
 }
 
 impl Component {
+    /// How far across the bar it reaches, for the capsule round it.
+    pub fn across(&self) -> f32 {
+        match self {
+            Component::Logo(k) => LOGO * k,
+            Component::Clock(c) => c.across(),
+            Component::Switch(s) => s.across(),
+            Component::Net(n) => n.across(),
+            Component::Stats(s) => s.across(),
+            Component::Launcher(l) => l.across(),
+        }
+    }
+
     pub fn length(&self) -> f32 {
         match self {
             Component::Logo(k) => 32.0 * k,

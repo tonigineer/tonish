@@ -1,84 +1,203 @@
 //! The system widget's and the GPU widget's settings, which a click on
-//! either on the Bar page shows: which figures the bar shows, and the
+//! either on the Bar page shows: which figures the bar shows and how, the
 //! panel's graph, and for the GPU, which one.
 
 use super::super::pages::{Control, Row, slider};
 use crate::changes::Value;
+use crate::config::{Label, Meter};
 
-pub(in crate::settings) const SYSTEM: &[Row] = &[
-    Row {
-        path: "system.cpu",
-        about: "Whether the bar shows how much of the CPU is in use, all its cores together, as a number over a thin meter.",
-        set: |c, v| c.system.cpu = *v == Value::Bool(true),
-        label: "CPU",
-        control: Control::Toggle,
-        get: |c| Value::Bool(c.system.cpu),
-    },
-    Row {
-        path: "system.memory",
-        about: "Whether the bar shows how much of the memory is in use: what programs hold, not the cache the kernel gives back.",
-        set: |c, v| c.system.memory = *v == Value::Bool(true),
-        label: "Memory",
-        control: Control::Toggle,
-        get: |c| Value::Bool(c.system.memory),
-    },
-    Row {
-        path: "system.graph",
-        about: "How many readings the panel's graphs show, a column each.",
-        set: |c, v| c.system.graph = v.number(),
-        label: "Graph",
-        control: slider(20.0, 300.0, 10.0, ""),
-        get: |c| Value::Number(c.system.graph),
-    },
-    Row {
-        path: "system.sample",
-        about: "How many seconds pass between two readings. The figures change as often, and the graphs span as many times their readings.",
-        set: |c, v| c.system.sample = v.number(),
-        label: "Reading",
-        control: slider(0.5, 5.0, 0.5, "s"),
-        get: |c| Value::Number(c.system.sample),
-    },
+const LABELS: &[(&str, &str)] = &[("Icon", "icon"), ("Text", "text"), ("None", "none")];
+const METERS: &[(&str, &str)] = &[
+    ("Beside", "beside"),
+    ("Under", "under"),
+    ("Upright", "upright"),
+    ("None", "none"),
 ];
 
-pub(in crate::settings) const GPU: &[Row] = &[
-    Row {
-        path: "gpu.usage",
-        about: "Whether the bar shows how busy the GPU was over the last reading, as a number over a thin meter.",
-        set: |c, v| c.gpu.usage = *v == Value::Bool(true),
-        label: "Use",
-        control: Control::Toggle,
-        get: |c| Value::Bool(c.gpu.usage),
-    },
-    Row {
-        path: "gpu.memory",
-        about: "Whether the bar shows how much of the GPU's own memory is in use.",
-        set: |c, v| c.gpu.memory = *v == Value::Bool(true),
-        label: "Memory",
-        control: Control::Toggle,
-        get: |c| Value::Bool(c.gpu.memory),
-    },
-    Row {
-        path: "gpu.graph",
-        about: "How many readings the panel's graphs show, a column each.",
-        set: |c, v| c.gpu.graph = v.number(),
-        label: "Graph",
-        control: slider(20.0, 300.0, 10.0, ""),
-        get: |c| Value::Number(c.gpu.graph),
-    },
-    Row {
-        path: "gpu.sample",
-        about: "How many seconds pass between two readings of the GPU.",
-        set: |c, v| c.gpu.sample = v.number(),
-        label: "Reading",
-        control: slider(0.5, 5.0, 0.5, "s"),
-        get: |c| Value::Number(c.gpu.sample),
-    },
-    Row {
-        path: "gpu.device",
-        about: "Which GPU, by its place among them as their drivers count them, NVIDIA's first: 0 for the first.",
-        set: |c, v| c.gpu.device = v.number(),
-        label: "Device",
-        control: slider(0.0, 7.0, 1.0, ""),
-        get: |c| Value::Number(c.gpu.device),
-    },
-];
+fn label(v: &Value) -> Label {
+    match v.text() {
+        "text" => Label::Text,
+        "none" => Label::None,
+        _ => Label::Icon,
+    }
+}
+
+fn label_value(l: Label) -> Value {
+    Value::Text(
+        match l {
+            Label::Icon => "icon",
+            Label::Text => "text",
+            Label::None => "none",
+        }
+        .into(),
+    )
+}
+
+fn meter(v: &Value) -> Meter {
+    match v.text() {
+        "under" => Meter::Under,
+        "upright" => Meter::Upright,
+        "none" => Meter::None,
+        _ => Meter::Beside,
+    }
+}
+
+fn meter_value(m: Meter) -> Value {
+    Value::Text(
+        match m {
+            Meter::Beside => "beside",
+            Meter::Under => "under",
+            Meter::Upright => "upright",
+            Meter::None => "none",
+        }
+        .into(),
+    )
+}
+
+/// The widget's rows: `$first`, then those of how the bar shows its
+/// figures, the same for both widgets and so written once, then `$last`.
+/// `$w` is its section, as a field of the settings and as their path.
+macro_rules! rows {
+    ($w:ident, [$($first:expr),* $(,)?], [$($last:expr),* $(,)?]) => {
+        &[
+            $($first,)*
+            Row {
+                path: concat!(stringify!($w), ".capsule"),
+                about: "A capsule round this widget on the bar, in the border, radius and padding the Capsules settings give every one. Capsules on there gives one to every widget.",
+                set: |c, v| c.$w.capsule = *v == Value::Bool(true),
+                label: "Capsule",
+                control: Control::Toggle,
+                get: |c| Value::Bool(c.$w.capsule),
+            },
+            Row {
+                path: concat!(stringify!($w), ".label"),
+                about: "What names each figure on the bar: a small picture of what it measures, its name in short, or nothing.",
+                set: |c, v| c.$w.label = label(v),
+                label: "Label",
+                control: Control::Choice(LABELS),
+                get: |c| label_value(c.$w.label),
+            },
+            Row {
+                path: concat!(stringify!($w), ".meter"),
+                about: "Where each figure's meter is: beside its label, as a thin line under its number, as an upright bar after it, or nowhere.",
+                set: |c, v| c.$w.meter = meter(v),
+                label: "Meter",
+                control: Control::Choice(METERS),
+                get: |c| meter_value(c.$w.meter),
+            },
+            Row {
+                path: concat!(stringify!($w), ".meter_length"),
+                about: "How long a meter beside its label is, at the shipped text size; it grows with the text.",
+                set: |c, v| c.$w.meter_length = v.number(),
+                label: "Meter Length",
+                control: slider(12.0, 80.0, 1.0, "px"),
+                get: |c| Value::Number(c.$w.meter_length),
+            },
+            Row {
+                path: concat!(stringify!($w), ".values"),
+                about: "Whether the bar shows each figure's number, as 42%.",
+                set: |c, v| c.$w.values = *v == Value::Bool(true),
+                label: "Values",
+                control: Control::Toggle,
+                get: |c| Value::Bool(c.$w.values),
+            },
+            Row {
+                path: concat!(stringify!($w), ".alert"),
+                about: "From what share a figure's picture, meter and number show in the scheme's alert colour, on the bar and on the panel.",
+                set: |c, v| c.$w.alert = v.number(),
+                label: "Alert",
+                control: slider(50.0, 100.0, 5.0, "%"),
+                get: |c| Value::Number(c.$w.alert),
+            },
+            $($last,)*
+        ]
+    };
+}
+
+pub(in crate::settings) const SYSTEM: &[Row] = rows!(
+    system,
+    [
+        Row {
+            path: "system.cpu",
+            about: "Whether the bar shows how much of the CPU is in use, all its cores together.",
+            set: |c, v| c.system.cpu = *v == Value::Bool(true),
+            label: "CPU",
+            control: Control::Toggle,
+            get: |c| Value::Bool(c.system.cpu),
+        },
+        Row {
+            path: "system.memory",
+            about: "Whether the bar shows how much of the memory is in use: what programs hold, not the cache the kernel gives back.",
+            set: |c, v| c.system.memory = *v == Value::Bool(true),
+            label: "Memory",
+            control: Control::Toggle,
+            get: |c| Value::Bool(c.system.memory),
+        },
+    ],
+    [
+        Row {
+            path: "system.duration",
+            about: "How many seconds the panel's graphs span, from 20 seconds to an hour. Where there are more readings than a graph has room for, a column shows the highest of several.",
+            set: |c, v| c.system.duration = v.number(),
+            label: "Duration",
+            control: slider(20.0, 3600.0, 10.0, "s"),
+            get: |c| Value::Number(c.system.duration),
+        },
+        Row {
+            path: "system.sample",
+            about: "How many seconds pass between two readings. The figures change as often, and the graphs show as many readings as fit in their duration.",
+            set: |c, v| c.system.sample = v.number(),
+            label: "Reading",
+            control: slider(0.5, 5.0, 0.5, "s"),
+            get: |c| Value::Number(c.system.sample),
+        },
+    ]
+);
+
+pub(in crate::settings) const GPU: &[Row] = rows!(
+    gpu,
+    [
+        Row {
+            path: "gpu.usage",
+            about: "Whether the bar shows how busy the GPU was over the last reading.",
+            set: |c, v| c.gpu.usage = *v == Value::Bool(true),
+            label: "Use",
+            control: Control::Toggle,
+            get: |c| Value::Bool(c.gpu.usage),
+        },
+        Row {
+            path: "gpu.memory",
+            about: "Whether the bar shows how much of the GPU's own memory is in use.",
+            set: |c, v| c.gpu.memory = *v == Value::Bool(true),
+            label: "Memory",
+            control: Control::Toggle,
+            get: |c| Value::Bool(c.gpu.memory),
+        },
+    ],
+    [
+        Row {
+            path: "gpu.duration",
+            about: "How many seconds the panel's graphs span, from 20 seconds to an hour. Where there are more readings than a graph has room for, a column shows the highest of several.",
+            set: |c, v| c.gpu.duration = v.number(),
+            label: "Duration",
+            control: slider(20.0, 3600.0, 10.0, "s"),
+            get: |c| Value::Number(c.gpu.duration),
+        },
+        Row {
+            path: "gpu.sample",
+            about: "How many seconds pass between two readings of the GPU.",
+            set: |c, v| c.gpu.sample = v.number(),
+            label: "Reading",
+            control: slider(0.5, 5.0, 0.5, "s"),
+            get: |c| Value::Number(c.gpu.sample),
+        },
+        Row {
+            path: "gpu.device",
+            about: "Which GPU, by its place among them as their drivers count them, NVIDIA's first: 0 for the first.",
+            set: |c, v| c.gpu.device = v.number(),
+            label: "Device",
+            control: slider(0.0, 7.0, 1.0, ""),
+            get: |c| Value::Number(c.gpu.device),
+        },
+    ]
+);

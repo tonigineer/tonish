@@ -53,6 +53,14 @@ fn terminals(t: &str) -> Result<String, String> {
 
 pub(in crate::settings) const ROWS: &[Row] = &[
     Row {
+        path: "launcher.capsule",
+        about: "A capsule round this widget on the bar, in the border, radius and padding the Capsules settings give every one. Capsules on there gives one to every widget.",
+        set: |c, v| c.launcher.capsule = *v == Value::Bool(true),
+        label: "Capsule",
+        control: Control::Toggle,
+        get: |c| Value::Bool(c.launcher.capsule),
+    },
+    Row {
         path: "launcher.position.horizontal",
         about: "Where it opens on a bar along the top: its field along the bar with the list hanging from it, a card that drops from the middle of the bar, or one in the middle of the monitor, the field in either.",
         set: |c, v| c.launcher.position.horizontal = position(v),

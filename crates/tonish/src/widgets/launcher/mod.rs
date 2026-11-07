@@ -114,6 +114,11 @@ pub struct Launcher {
 }
 
 impl Launcher {
+    /// How far across the bar its glass reaches.
+    pub(crate) fn across(&self) -> f32 {
+        ICON * self.k
+    }
+
     pub fn new(settings: &config::LauncherSettings, size: f32, fit: Fit) -> Self {
         let k = fit.scale(ICON);
         let vertical = fit.orientation == Orientation::Vertical;

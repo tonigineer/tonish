@@ -9,6 +9,8 @@
 
 export type Orientation = "horizontal" | "vertical"
 export type PingStyle = "below" | "behind" | "bars"
+export type Label = "icon" | "text" | "none"
+export type Meter = "beside" | "under" | "upright" | "none"
 export type Mode = "auto" | "light" | "dark"
 export type Position = "bar" | "top" | "center"
 export type Look =
@@ -100,11 +102,13 @@ export type Settings = {
         color: string?,
     }?,
     clock: {
+        capsule: boolean?,
         format: string?,
         panel: string?,
         hover: string?,
     }?,
     switch: {
+        capsule: boolean?,
         command: string?,
         label: string?,
     }?,
@@ -120,6 +124,7 @@ export type Settings = {
         }?,
     }?,
     net: {
+        capsule: boolean?,
         histogram: boolean?,
         seconds: number?,
         rates: boolean?,
@@ -145,19 +150,32 @@ export type Settings = {
         }?,
     }?,
     system: {
+        capsule: boolean?,
         cpu: boolean?,
         memory: boolean?,
-        graph: number?,
+        label: Label?,
+        meter: Meter?,
+        meter_length: number?,
+        values: boolean?,
+        alert: number?,
         sample: number?,
+        duration: number?,
     }?,
     gpu: {
+        capsule: boolean?,
         usage: boolean?,
         memory: boolean?,
-        graph: number?,
+        label: Label?,
+        meter: Meter?,
+        meter_length: number?,
+        values: boolean?,
+        alert: number?,
         sample: number?,
+        duration: number?,
         device: number?,
     }?,
     launcher: {
+        capsule: boolean?,
         width: number?,
         placeholder: string?,
         descriptions: boolean?,
@@ -232,6 +250,19 @@ declare PingStyle: {
     Below: PingStyle,
     Behind: PingStyle,
     Bars: PingStyle,
+}
+
+declare Label: {
+    Icon: Label,
+    Text: Label,
+    None: Label,
+}
+
+declare Meter: {
+    Beside: Meter,
+    Under: Meter,
+    Upright: Meter,
+    None: Meter,
 }
 
 declare Orientation: {

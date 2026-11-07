@@ -59,6 +59,11 @@ impl Switch {
         self.length
     }
 
+    /// How far across the bar its label reaches.
+    pub(crate) fn across(&self) -> f32 {
+        self.size * 1.3
+    }
+
     pub fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
         let color = pen.theme.on_surface;
         pen.text(scene, &self.label, center, self.size, color);
@@ -94,6 +99,7 @@ mod tests {
 
     fn switch(command: &str) -> Option<Switch> {
         let settings = config::Switch {
+            capsule: false,
             command: command.into(),
             label: "⇄".into(),
         };

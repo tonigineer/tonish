@@ -137,6 +137,7 @@ fn a_panel_in_the_middle_fits_its_components() {
         components: vec![Component::Logo(1.0), Component::Logo(1.0)],
         parts: Vec::new(),
         capsule: None,
+        capsuled: vec![false, false],
         frame: None,
     };
     let spec = panel.surface((1920.0, 1080.0));
@@ -230,4 +231,45 @@ fn every_widget_fits_across_a_thin_bar_and_one_down_a_side() {
             }
         }
     }
+}
+
+/// The bar with the logo at its start and the clock at its end, with
+/// `more` in its settings, and the size of the monitor it is on.
+fn logo_and_clock(more: &str) -> (Panel, (f32, f32)) {
+    let mut shell = shell_on_dp1(&format!(
+        "return {{ bar = {{ thickness = 44 }}, widgets = {{ left = {{ \"logo\" }}, \
+         right = {{ \"clock\" }}, capsule = {{ padding = 6, border = 0 }} }}{more} }}"
+    ));
+    let m = shell.monitors.remove(&OutputId(1)).unwrap();
+    (m.screen.panels.into_iter().next().unwrap(), m.output.size)
+}
+
+#[test]
+fn a_widget_s_own_capsule_rounds_it_alone_and_the_general_one_every_widget() {
+    assert_eq!(logo_and_clock("").0.capsuled, [false, false]);
+    let own = logo_and_clock(", clock = { capsule = true }").0;
+    assert_eq!(own.capsuled, [false, true]);
+    let every = logo_and_clock(", widgets = { capsule = { show = true } }").0;
+    assert_eq!(every.capsuled, [true, true]);
+}
+
+/// A capsule's padding is on every side of its widget, which keeps its
+/// size inside it.
+#[test]
+fn a_capsule_pads_its_widget_all_round_and_leaves_it_its_size() {
+    let plain = logo_and_clock("").0;
+    let (own, monitor) = logo_and_clock(", clock = { capsule = true }");
+    let clock = &own.components[1];
+    assert_eq!(clock.length(), plain.components[1].length());
+    let mut scene = Scene::new();
+    let ink = with_pen(|pen| {
+        let size = own.size(monitor);
+        own.draw_contents(&mut scene, size, renderer::Point::new(0.0, 0.0), pen);
+        pen.theme.on_surface.alpha(0.06)
+    });
+    let capsule = (scene.shapes.iter()).find(|s| s.color() == ink).unwrap();
+    let [a, b] = capsule.bounds();
+    let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+    assert!(near(b.x - a.x, clock.length() + 2.0 * 6.0));
+    assert!(near(b.y - a.y, clock.across() + 2.0 * 6.0));
 }

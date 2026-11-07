@@ -1,9 +1,10 @@
 //! The system's and the GPU's figures, two widgets of one kind: on the bar,
 //! the share in use of the CPU and the memory, or of the GPU and its
-//! memory, each a number over a thin meter; on their panels, the same
-//! large with a graph of the last while, and what else there is to know,
-//! such as the cores, the load, the network's rates, the clocks, the
-//! temperature and the programs on the GPU.
+//! memory, each with a small picture or its name, a meter and its number,
+//! as the settings choose; on their panels, the same large with a graph of
+//! the last while, and what else there is to know, such as the cores, the
+//! load, the network's rates, the clocks, the temperature and the programs
+//! on the GPU.
 //!
 //! What they show comes from the thread in `sample.rs`, as a reading,
 //! which the settings' demos make up instead.
@@ -20,8 +21,9 @@ use std::time::Duration;
 use jiff::Zoned;
 use renderer::{Point, Scene};
 
+use super::glyphs::Glyph;
 use super::{Fit, Pen, Widget};
-use crate::config;
+use crate::config::{self, Label, Meter};
 use crate::fonts::Fonts;
 use crate::panel::Orientation;
 use crate::units::percent;
@@ -39,6 +41,18 @@ pub enum Kind {
     Gpu,
 }
 
+/// How the bar shows each figure.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Look {
+    label: Label,
+    meter: Meter,
+    values: bool,
+    /// At the shipped text size.
+    meter_length: f32,
+    /// From 0 to 1.
+    alert: f32,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stats {
     kind: Kind,
@@ -46,6 +60,7 @@ pub struct Stats {
     /// Which of its two figures the bar shows: the CPU's or the GPU's use,
     /// and the memory's.
     shows: [bool; 2],
+    look: Look,
     /// The readings its panel's graphs show, and how far apart they are.
     graph: usize,
     sample: Duration,
@@ -62,18 +77,49 @@ pub struct Stats {
 
 impl Stats {
     pub fn system(s: &config::SystemStats, fit: Fit, size: f32, fonts: &mut Fonts) -> Self {
+        let look = Look {
+            label: s.label,
+            meter: s.meter,
+            values: s.values,
+            meter_length: s.meter_length,
+            alert: s.alert / 100.0,
+        };
         let shows = [s.cpu, s.memory];
-        Self::new(Kind::System, shows, (s.graph, s.sample), fit, size, fonts)
+        Self::new(
+            Kind::System,
+            shows,
+            look,
+            ((s.duration / s.sample).round(), s.sample),
+            fit,
+            size,
+            fonts,
+        )
     }
 
     pub fn gpu(g: &config::GpuStats, fit: Fit, size: f32, fonts: &mut Fonts) -> Self {
+        let look = Look {
+            label: g.label,
+            meter: g.meter,
+            values: g.values,
+            meter_length: g.meter_length,
+            alert: g.alert / 100.0,
+        };
         let shows = [g.usage, g.memory];
-        Self::new(Kind::Gpu, shows, (g.graph, g.sample), fit, size, fonts)
+        Self::new(
+            Kind::Gpu,
+            shows,
+            look,
+            ((g.duration / g.sample).round(), g.sample),
+            fit,
+            size,
+            fonts,
+        )
     }
 
     fn new(
         kind: Kind,
         shows: [bool; 2],
+        look: Look,
         (graph, sample): (f32, f32),
         fit: Fit,
         size: f32,
@@ -83,6 +129,7 @@ impl Stats {
             kind,
             orientation: fit.orientation,
             shows,
+            look,
             graph: graph as usize,
             sample: Duration::from_secs_f32(sample),
             size,
@@ -100,6 +147,13 @@ impl Stats {
         match self.kind {
             Kind::System => ["CPU", "MEM"],
             Kind::Gpu => ["GPU", "VRAM"],
+        }
+    }
+
+    fn glyphs(&self) -> [Glyph; 2] {
+        match self.kind {
+            Kind::System => [Glyph::Cpu, Glyph::Memory],
+            Kind::Gpu => [Glyph::Gpu, Glyph::Memory],
         }
     }
 

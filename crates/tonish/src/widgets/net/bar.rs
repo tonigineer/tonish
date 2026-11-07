@@ -69,6 +69,15 @@ pub(super) struct Down {
 }
 
 impl Net {
+    /// How far across the bar it reaches: the histogram's height, or its
+    /// rates down a side.
+    pub(crate) fn across(&self) -> f32 {
+        match self.orientation {
+            Orientation::Horizontal => (2.0 * self.half_shipped() + 1.0) * self.k,
+            Orientation::Vertical => self.across,
+        }
+    }
+
     /// Scales the widget to fit across the bar and measures it along.
     pub(super) fn fit(&mut self, fit: Fit) {
         match self.orientation {

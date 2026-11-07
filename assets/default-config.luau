@@ -211,6 +211,10 @@ local settings: Settings = {
     -- {:%H:%M:%S}, it changes every second rather than every minute. {{ and
     -- }} stand for the braces themselves.
     clock = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
         -- On the bar.
         format = "{:%H:%M}",
 
@@ -227,6 +231,10 @@ local settings: Settings = {
     -- something in its place at a left click, such as another shell, so that
     -- you can switch between them.
     switch = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
         -- What it runs, as sh runs a line, such as "noctalia". tonish ends
         -- once it has started, and stays when it fails at once, as a
         -- misspelt name does. "" leaves the button out.
@@ -249,7 +257,9 @@ local settings: Settings = {
 
         -- A rounded box round each widget, with a line of `border` pixels
         -- round it, `radius` round at its corners, and `padding` pixels
-        -- between it and the widget along the bar.
+        -- between it and the widget on every side, as far as the bar's
+        -- thickness leaves room. A widget's own `capsule` gives one to it
+        -- alone.
         capsule = {
             show = false,
             border = 1,
@@ -262,6 +272,10 @@ local settings: Settings = {
     -- send and receive, and how quickly a host answers a ping. It reads
     -- and pings only while a bar holds it.
     net = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
         -- On the bar, a histogram of the last `seconds`, 4 to 30, upload
         -- above its middle line and download below, and the two rates.
         histogram = true,
@@ -314,30 +328,60 @@ local settings: Settings = {
     },
 
     -- The system widget, "system" in `widgets`: how much of the CPU and of
-    -- the memory is in use, each as a number over a thin meter. Its panel
-    -- has both large with a graph of the last readings, a bar for each
-    -- core, and the swap, the tasks, the time since boot, the network's
-    -- rates, the CPU's clock and its temperature. It reads them only while
-    -- a bar holds it.
+    -- the memory is in use, each with a small picture of what it measures,
+    -- a meter and its number. Its panel has both large with a graph of the
+    -- last while, a bar for each core, and the swap, the temperature, the
+    -- CPU's clock, the time since boot, the tasks and the network's rates.
+    -- It reads them only while a bar holds it.
     system = {
         -- Which of the two the bar shows; with neither, only its mark.
         cpu = true,
         memory = true,
 
-        -- How many readings the panel's graphs show, 20 to 300, and how
-        -- many seconds apart they are, 0.5 to 5.
-        graph = 60,
+        -- What names each on the bar: Label.Icon, a small picture of what
+        -- it measures; Label.Text, its name in short, as CPU and MEM; or
+        -- Label.None.
+        label = Label.Icon,
+
+        -- Where its meter is: Meter.Beside, after the label; Meter.Under,
+        -- a thin line under the number; Meter.Upright, an upright bar
+        -- after the number; or Meter.None. `meter_length` is how long a
+        -- meter beside is, 12 to 80, and grows with the text.
+        meter = Meter.Beside,
+        meter_length = 28,
+
+        -- Whether the bar shows the numbers, as 42%.
+        values = true,
+
+        -- From what share in percent, 50 to 100, a figure's picture, meter
+        -- and number show in the scheme's alert colour.
+        alert = 90,
+
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- How many seconds the panel's graphs span, 20 to 3600, and how
+        -- many seconds apart the readings are, 0.5 to 5.
+        duration = 60,
         sample = 1,
     },
 
     -- The GPU widget, "gpu" in `widgets`: how much of the GPU and of its
     -- memory is in use, from NVIDIA's driver or amdgpu, as the system
     -- widget shows the CPU. Its panel adds the GPU's temperature, power,
-    -- clocks and fan, and the programs with the most of its memory.
+    -- clocks and fan, and the programs with the most of its memory. The
+    -- rest is as the system widget's.
     gpu = {
         usage = true,
         memory = true,
-        graph = 60,
+        label = Label.Icon,
+        meter = Meter.Beside,
+        meter_length = 28,
+        values = true,
+        alert = 90,
+        capsule = false,
+        duration = 60,
         sample = 1,
 
         -- Which GPU, by its place among them, NVIDIA's first: 0 for the
@@ -353,6 +397,10 @@ local settings: Settings = {
     -- command line, such as :theme light, which `tonish msg vim` opens.
     -- Tab completes what is typed to the row chosen.
     launcher = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
         -- How long the field is, and how wide the list, in pixels, 160 to
         -- 800.
         width = 340,

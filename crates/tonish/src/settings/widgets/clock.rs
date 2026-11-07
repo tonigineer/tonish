@@ -44,6 +44,14 @@ pub(in crate::settings) const CODES: &[(&str, &str)] = &[
 /// The clock's settings, which a click on the clock on the Bar page shows.
 pub(in crate::settings) const ROWS: &[Row] = &[
     Row {
+        path: "clock.capsule",
+        about: "A capsule round this widget on the bar, in the border, radius and padding the Capsules settings give every one. Capsules on there gives one to every widget.",
+        set: |c, v| c.clock.capsule = *v == Value::Bool(true),
+        label: "Capsule",
+        control: Control::Toggle,
+        get: |c| Value::Bool(c.clock.capsule),
+    },
+    Row {
         path: "clock.format",
         about: "What the clock on the bar shows: text with times in braces, each as strftime writes one, such as {:%H:%M} for 14:05 or {:%H:%M %a, %d. %b} for 14:05 Wed, 04. Nov. Enter sets it, Escape leaves it as it was.",
         set: |c, v| c.clock.format = v.text().into(),
