@@ -114,8 +114,9 @@ fn chosen(drivers: &[String], files: &[(PathBuf, String)]) -> Option<Vec<PathBuf
 /// Hands the memory freed since back to the system. glibc keeps what a
 /// thread frees in that thread's arena for the thread to take again, which
 /// what compiling the shaders took, and a frame as large as the monitor,
-/// freed as a card closes, never are.
-pub(crate) fn trim() {
+/// freed as a card closes, never are; nor is what a GPU's driver or NVML
+/// held, once they are let go.
+pub fn trim() {
     #[cfg(target_env = "gnu")]
     {
         unsafe extern "C" {

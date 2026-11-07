@@ -283,7 +283,7 @@ impl Settings {
             Control::Picker(kind) => self.draw_picker_button(card, p, kind, config),
             Control::Font => self.draw_font_button(card, p, config),
             Control::Scheme => self.draw_scheme_button(card, p, config),
-            Control::Board(b) => self.draw_board(card, p, b),
+            Control::Board(b) => self.draw_board(card, p, b, config),
             Control::Colors(colors) => self.draw_colors(card, p, colors, &value),
             Control::Text { check, .. } => {
                 let lit = self.lit(Hit::Field(path));

@@ -5,7 +5,7 @@
 
 use std::collections::VecDeque;
 use std::fs;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -53,6 +53,8 @@ pub struct Figures {
     pub on: &'static str,
     pub gpu: Option<String>,
     pub cpu: f32,
+    /// tonish's own share of the GPU, from 0 to 1, and its bytes there.
+    pub gpu_own: Option<(f32, u64)>,
     pub monitors: Vec<String>,
     pub mem: Mem,
 }
@@ -193,10 +195,59 @@ pub struct Sample {
     pub fps: f32,
     pub frame_ms: f32,
     pub cpu: f32,
+    pub gpu: f32,
 }
 
-/// The page draws a bar for each sample kept.
-pub const KEPT: usize = 24;
+/// Five minutes of samples, two a second, of which the page draws the
+/// span chosen as [`BARS`] bars.
+pub const KEPT: usize = 600;
+pub const BARS: usize = 24;
+/// The spans the page's bars can show, in seconds, by their names.
+pub const SPANS: [(usize, &str); 4] = [(10, "10 s"), (30, "30 s"), (60, "1 min"), (300, "5 min")];
+static SPAN: AtomicUsize = AtomicUsize::new(0);
+
+/// The span the bars show, by its place in [`SPANS`].
+pub fn span() -> usize {
+    SPAN.load(Ordering::Relaxed).min(SPANS.len() - 1)
+}
+
+pub fn set_span(i: usize) {
+    SPAN.store(i.min(SPANS.len() - 1), Ordering::Relaxed);
+}
+
+/// The span chosen, back from now, as [`BARS`] bars at most, oldest first.
+pub fn bars() -> Vec<Option<Sample>> {
+    let mut h = lock(&HISTORY);
+    bars_of(h.make_contiguous(), SPANS[span()].0)
+}
+
+/// The last `seconds` of `history` as [`BARS`] bars at most: each an equal
+/// stretch of it, the highest of the samples in that stretch, so that a
+/// short peak shows over five minutes as over ten seconds, and none for a
+/// stretch before the first sample, so that the bars span the span however
+/// little has been kept.
+fn bars_of(history: &[Sample], seconds: usize) -> Vec<Option<Sample>> {
+    // Two samples a second, and a bar for each where that is fewer than
+    // `BARS`.
+    let spanned = seconds * 2;
+    let n = BARS.min(spanned);
+    let first = history.len() as isize - spanned as isize;
+    (0..n)
+        .map(|j| {
+            let from = first + (j * spanned / n) as isize;
+            let to = first + ((j + 1) * spanned / n) as isize;
+            let stretch = &history[from.max(0) as usize..to.max(0) as usize];
+            let most = |f: fn(&Sample) -> f32| stretch.iter().map(f).fold(0.0, f32::max);
+            (!stretch.is_empty()).then(|| Sample {
+                fps: most(|s| s.fps),
+                frame_ms: most(|s| s.frame_ms),
+                cpu: most(|s| s.cpu),
+                gpu: most(|s| s.gpu),
+            })
+        })
+        .collect()
+}
+
 static HISTORY: Mutex<VecDeque<Sample>> = Mutex::new(VecDeque::new());
 
 pub fn set_figures(f: Figures) {
@@ -206,6 +257,7 @@ pub fn set_figures(f: Figures) {
             fps: f.fps as f32,
             frame_ms: if f.fps > 0 { f.frame_ms as f32 } else { 0.0 },
             cpu: f.cpu,
+            gpu: f.gpu_own.map_or(0.0, |(s, _)| s * 100.0),
         });
         while h.len() > KEPT {
             h.pop_front();
@@ -316,6 +368,32 @@ Anonymous:             0 kB
 Rss:                  64 kB
 Anonymous:             0 kB
 ";
+
+    #[test]
+    fn the_bars_span_the_span_chosen_each_the_highest_of_its_stretch() {
+        let at = |cpu: f32| Sample {
+            cpu,
+            ..Sample::default()
+        };
+        // Two and a half seconds kept, over ten: a bar for each half second,
+        // the first fifteen before anything was kept.
+        let short: Vec<_> = (0..5).map(|i| at(i as f32)).collect();
+        let bars = bars_of(&short, 10);
+        assert_eq!(bars.len(), 20);
+        assert!(bars[..15].iter().all(Option::is_none));
+        assert_eq!(bars[15].unwrap().cpu, 0.0);
+        assert_eq!(bars[19].unwrap().cpu, 4.0);
+        // Five minutes, as many bars as fit, each of 25 samples, and one
+        // sample's peak in the stretch it falls in.
+        let mut long = vec![at(10.0); KEPT];
+        long[KEPT - 30] = at(95.0);
+        let bars = bars_of(&long, 300);
+        assert_eq!(bars.len(), BARS);
+        assert_eq!(bars[BARS - 2].unwrap().cpu, 95.0);
+        assert!(bars.iter().flatten().filter(|b| b.cpu == 95.0).count() == 1);
+        // Ten seconds of five minutes: the last twenty samples only.
+        assert!(bars_of(&long, 10).iter().all(|b| b.unwrap().cpu == 10.0));
+    }
 
     #[test]
     fn the_memory_s_parts_come_from_status_and_its_pieces_from_smaps() {

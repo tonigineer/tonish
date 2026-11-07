@@ -91,8 +91,8 @@ impl Board {
     pub(super) fn height(self, m: super::Metrics) -> f32 {
         let k = m.small() / 10.5;
         match self {
-            Board::Build => 64.0 * k,
-            Board::Now => (2.0 * 84.0 + 8.0 + 4.0) * k,
+            Board::Build => 92.0 * k,
+            Board::Now => (super::board::SPAN_ROW + 2.0 * 84.0 + 8.0 + 4.0) * k,
             Board::Memory => super::board::memory_height(k),
         }
     }

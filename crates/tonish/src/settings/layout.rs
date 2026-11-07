@@ -43,6 +43,8 @@ pub(super) enum Hit {
     /// A part of the memory on the About page, which a press opens and
     /// closes.
     MemPart(usize),
+    /// A span the About page's bars can show, by its place.
+    Span(usize),
     /// The button that opens the colour schemes, and a scheme in them.
     SchemeButton,
     Scheme(usize),
@@ -272,6 +274,15 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
                     (Hit::MemPart(i), rect(x0, top, x1, top + head))
                 })
                 .collect()
+        }
+        Control::Board(super::pages::Board::Now) => {
+            let k = p.m.small() / 10.5;
+            let x1 = p.group[1].x - p.m.inset();
+            (super::board::span_rects(x1, p.top() + 2.0, k)
+                .into_iter()
+                .enumerate())
+            .map(|(i, r)| (Hit::Span(i), r))
+            .collect()
         }
         Control::Board(_) => Vec::new(),
         // What a chip is depends on the widgets the bar has, which the

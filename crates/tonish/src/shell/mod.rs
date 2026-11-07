@@ -252,6 +252,7 @@ impl Shell {
     fn refresh_about(&mut self) {
         if !self.live() {
             self.live_due = None;
+            crate::widgets::stats::release_own();
             return;
         }
         let now = Instant::now();
@@ -269,6 +270,14 @@ impl Shell {
                 format!("{} {w}×{h} at {}", crate::hud::name(o), o.scale)
             })
             .collect();
+        // Drawing on the CPU, tonish uses no GPU, and holds no library to
+        // ask with.
+        figures.gpu_own = if crate::about::cpu_only() {
+            crate::widgets::stats::release_own();
+            None
+        } else {
+            crate::widgets::stats::own_gpu()
+        };
         crate::about::set_figures(figures);
         self.draw_popup_again();
     }

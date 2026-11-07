@@ -173,3 +173,85 @@ fn about_sits_at_the_foot_of_the_sidebar_and_is_drawn_live() {
     s.show_about();
     assert_eq!(s.page, ABOUT);
 }
+
+#[test]
+fn a_press_on_a_span_over_the_now_block_chooses_what_its_bars_span() {
+    let mut s = Settings::default();
+    let config = Config::default();
+    let p = show(&mut s, "about.now");
+    let spans = targets(&p);
+    assert_eq!(spans.len(), crate::about::SPANS.len());
+    let (hit, five_minutes) = spans[3];
+    assert_eq!(hit, Hit::Span(3));
+    assert_eq!(
+        press(&mut s, middle(five_minutes), &config),
+        Response::Redraw
+    );
+    assert_eq!(crate::about::span(), 3);
+    press(&mut s, middle(spans[0].1), &config);
+    assert_eq!(crate::about::span(), 0);
+}
+
+/// Each of the About page's blocks draws inside its group, in the panel
+/// and filling the monitor: what starts in it ends in it.
+#[test]
+fn the_about_page_s_blocks_draw_inside_their_groups() {
+    let config = Config::default();
+    for (full, size) in [(false, size()), (true, SCREEN)] {
+        let mut s = Settings {
+            page: ABOUT,
+            full,
+            ..Settings::default()
+        };
+        for path in ["about.build", "about.now", "about.memory"] {
+            let p = show_on(&mut s, size, path);
+            let card = [Point::new(0.0, 0.0), Point::new(size.0, size.1)];
+            let mut scene = Scene::new();
+            with_pen(|pen| {
+                s.draw(
+                    &mut scene,
+                    card,
+                    1.0,
+                    &config,
+                    SCREEN,
+                    &none(),
+                    pen,
+                    Instant::now(),
+                )
+            });
+            let [g0, g1] = p.group;
+            let (top, bottom) = (p.top(), p.top() + p.height);
+            let inside = (scene.shapes.iter())
+                .map(|s| s.bounds())
+                .filter(|[a, b]| (g0.x..g1.x).contains(&a.x) && a.y >= top && b.y <= bottom);
+            let shapes: Vec<_> = inside.collect();
+            for [a, b] in &shapes {
+                assert!(
+                    b.x <= g1.x + 1.0,
+                    "{path}, full {full}: {a:?} {b:?} past {g1:?}"
+                );
+            }
+            assert!(
+                shapes.len() > 5,
+                "{path}, full {full}: {} shapes",
+                shapes.len()
+            );
+            // The build's pills, its texts and its marks: on a line, one is
+            // inside another or beside it, never over a part of it.
+            if path == "about.build" {
+                for [a, b] in &shapes {
+                    for [c, d] in &shapes {
+                        let line = a.y < d.y - 1.0 && c.y < b.y - 1.0;
+                        let apart = b.x <= c.x + 1.0 || d.x <= a.x + 1.0;
+                        let nested = (a.x >= c.x - 1.0 && b.x <= d.x + 1.0)
+                            || (c.x >= a.x - 1.0 && d.x <= b.x + 1.0);
+                        assert!(
+                            !line || apart || nested,
+                            "full {full}: {a:?} {b:?} over {c:?} {d:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

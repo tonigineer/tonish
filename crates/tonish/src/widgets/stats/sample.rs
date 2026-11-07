@@ -100,6 +100,11 @@ fn gather() {
             let mut guard = shared();
             loop {
                 let s = guard.get_or_insert_with(Shared::default);
+                // No bar holds the GPU widget: its library goes, and the
+                // memory its driver took with it.
+                if s.wanted.gpu.is_none() && source.take().is_some() {
+                    engine::trim();
+                }
                 let due = [
                     s.wanted.system.map(|_| next_system),
                     s.wanted.gpu.map(|_| next_gpu),

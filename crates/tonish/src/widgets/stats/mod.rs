@@ -308,3 +308,21 @@ impl Widget for Stats {
 
 #[cfg(test)]
 mod tests;
+
+/// tonish's own reader of its GPU use, while the About page shows it.
+static OWN: std::sync::Mutex<Option<gpus::Own>> = std::sync::Mutex::new(None);
+
+/// tonish's own share of the GPU, from 0 to 1, and its bytes there; none
+/// where nothing counts them. The first call loads NVML, where there is
+/// one.
+pub(crate) fn own_gpu() -> Option<(f32, u64)> {
+    let mut own = crate::sync::lock(&OWN);
+    own.get_or_insert_with(gpus::Own::open).read()
+}
+
+/// Lets go of what [`own_gpu`] opened, and of the memory it took.
+pub(crate) fn release_own() {
+    if crate::sync::lock(&OWN).take().is_some() {
+        engine::trim();
+    }
+}

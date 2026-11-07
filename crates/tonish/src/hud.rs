@@ -112,6 +112,7 @@ impl Hud {
             gpu: self.gpu.clone(),
             cpu: self.cpu.percent,
             monitors: Vec::new(),
+            gpu_own: None,
             mem: crate::about::Mem::read(),
         }
     }

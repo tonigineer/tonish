@@ -122,6 +122,16 @@ impl Engine {
         // The thread must still run while the old surfaces go, as it
         // destroys each one's EGL window before its wl_surface goes.
         self.gles = GlesState::NotStarted;
+        // Replacing the state joined its thread, which freed the driver's
+        // memory, but glibc keeps that in tonish's resident memory until it
+        // is trimmed.
+        let before = resident();
+        crate::trim();
+        info!(
+            before_kib = before,
+            after_kib = resident(),
+            "the GPU's memory is given back"
+        );
         self.app.gpu_stopped();
     }
 
@@ -153,4 +163,13 @@ impl Engine {
         self.lose_popup();
         self.replace_gpu_surfaces();
     }
+}
+
+/// tonish's resident memory in KiB, as /proc gives it, for the log.
+fn resident() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    (status.lines())
+        .find_map(|l| l.strip_prefix("VmRSS:"))
+        .and_then(|v| v.trim().trim_end_matches("kB").trim().parse().ok())
+        .unwrap_or(0)
 }

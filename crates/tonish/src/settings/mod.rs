@@ -305,6 +305,10 @@ impl Settings {
                 self.fold(i, size);
                 Response::Redraw
             }
+            Some(Hit::Span(i)) => {
+                crate::about::set_span(i);
+                Response::Redraw
+            }
             Some(Hit::MemPart(i)) => {
                 crate::about::toggle_mem(i);
                 self.mem_scroll[i] = 0.0;

@@ -74,9 +74,10 @@ impl Source {
     }
 }
 
-// ── NVML ────────────────────────────────────────────────────────────────────
+// ── NVML ─────────────────────────────────────────────────────────────────────
 
 const SUCCESS: c_uint = 0;
+const NOT_FOUND: c_uint = 6;
 const INSUFFICIENT_SIZE: c_uint = 7;
 const TEMPERATURE_GPU: c_uint = 0;
 const CLOCK_GRAPHICS: c_uint = 0;
@@ -107,6 +108,19 @@ struct Process {
     compute_instance: c_uint,
 }
 
+/// nvmlProcessUtilizationSample_t: a process's share of the GPU over one
+/// of NVML's samples, in percent.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct ProcessSample {
+    pid: c_uint,
+    time: c_ulonglong,
+    sm: c_uint,
+    mem: c_uint,
+    enc: c_uint,
+    dec: c_uint,
+}
+
 type Device = *mut c_void;
 
 pub(super) struct Nvml {
@@ -125,6 +139,10 @@ pub(super) struct Nvml {
     fan: unsafe extern "C" fn(Device, *mut c_uint) -> c_uint,
     graphics: unsafe extern "C" fn(Device, *mut c_uint, *mut Process) -> c_uint,
     compute: unsafe extern "C" fn(Device, *mut c_uint, *mut Process) -> c_uint,
+    /// Each process's share, which older drivers lack.
+    shares: Option<
+        unsafe extern "C" fn(Device, *mut ProcessSample, *mut c_uint, c_ulonglong) -> c_uint,
+    >,
 }
 
 impl Nvml {
@@ -156,6 +174,10 @@ impl Nvml {
             fan: get!(b"nvmlDeviceGetFanSpeed\0"),
             graphics: get!(b"nvmlDeviceGetGraphicsRunningProcesses_v3\0"),
             compute: get!(b"nvmlDeviceGetComputeRunningProcesses_v3\0"),
+            // SAFETY: as each above.
+            shares: unsafe { lib.get(b"nvmlDeviceGetProcessUtilization\0") }
+                .ok()
+                .map(|f| *f),
             _lib: lib,
         };
         // SAFETY: as declared; NVML counts its inits, which `Drop` ends.
@@ -260,11 +282,155 @@ impl Nvml {
     }
 }
 
+impl Nvml {
+    /// Process `pid`'s share of the GPU over NVML's samples since `since`,
+    /// in its microseconds, and when the newest of them was. None where
+    /// the driver can't tell.
+    fn share(&self, d: Device, pid: u32, since: u64) -> Option<(f32, u64)> {
+        let shares = self.shares?;
+        let mut n: c_uint = 0;
+        // SAFETY: with no room, NVML writes only the count.
+        let first = unsafe { shares(d, std::ptr::null_mut(), &mut n, since) };
+        match first {
+            // No process used the GPU since: none of it is tonish's.
+            NOT_FOUND => return Some((0.0, since)),
+            SUCCESS | INSUFFICIENT_SIZE => {}
+            _ => return None,
+        }
+        // Room for the samples NVML takes between the two calls, as for
+        // the processes.
+        let mut samples = vec![ProcessSample::default(); n as usize + 8];
+        let mut n = samples.len() as c_uint;
+        // SAFETY: NVML writes at most `n` samples into room for `n`.
+        if unsafe { shares(d, samples.as_mut_ptr(), &mut n, since) } != SUCCESS {
+            return Some((0.0, since));
+        }
+        let samples = &samples[..(n as usize).min(samples.len())];
+        let newest = samples.iter().map(|s| s.time).max().unwrap_or(since);
+        let mine: Vec<f32> = (samples.iter())
+            .filter(|s| s.pid == pid)
+            .map(|s| s.sm as f32)
+            .collect();
+        let share = if mine.is_empty() {
+            0.0
+        } else {
+            mine.iter().sum::<f32>() / mine.len() as f32 / 100.0
+        };
+        Some((share, newest))
+    }
+}
+
 impl Drop for Nvml {
     fn drop(&mut self) {
         // SAFETY: as declared, once for the one init.
         unsafe { (self.shutdown)() };
     }
+}
+
+// ── tonish's own use ─────────────────────────────────────────────────────────
+
+/// What tonish's own process takes of the GPU, for the About page: its
+/// share of the GPU's time since the last reading, and its memory there.
+pub(crate) struct Own {
+    nvml: Option<(Nvml, Device)>,
+    /// The time of the newest of NVML's samples read, in its
+    /// microseconds.
+    since: u64,
+    /// When the kernel's counters were read last, and the GPU's time in
+    /// nanoseconds they gave then.
+    counted: Option<(std::time::Instant, u64)>,
+}
+
+// SAFETY: as for `Source`: NVML's handles may be used from any thread.
+unsafe impl Send for Own {}
+
+impl Own {
+    /// NVIDIA's NVML where it starts, or else the kernel's counters.
+    pub(crate) fn open() -> Self {
+        let nvml = Nvml::load().and_then(|n| n.device(0).map(|d| (n, d)));
+        Self {
+            nvml,
+            since: 0,
+            counted: None,
+        }
+    }
+
+    /// The share, from 0 to 1, and the bytes; none where neither NVML nor
+    /// the kernel counts the process's use.
+    pub(crate) fn read(&mut self) -> Option<(f32, u64)> {
+        let pid = std::process::id();
+        if let Some((nvml, d)) = &self.nvml {
+            let (share, newest) = nvml.share(*d, pid, self.since)?;
+            self.since = newest;
+            let memory = (nvml.processes(*d).into_iter())
+                .find(|(p, _)| *p == pid)
+                .map_or(0, |(_, used)| if used == u64::MAX { 0 } else { used });
+            return Some((share, memory));
+        }
+        // amdgpu's, i915's and others': the GPU's time each of the
+        // process's files has taken, and its memory, in /proc.
+        let (busy, memory) = fdinfo(Path::new("/proc/self/fdinfo"))?;
+        let now = std::time::Instant::now();
+        let share = match self.counted {
+            Some((then, before)) => {
+                let ns = now.duration_since(then).as_nanos().max(1) as f32;
+                ((busy.saturating_sub(before)) as f32 / ns).clamp(0.0, 1.0)
+            }
+            None => 0.0,
+        };
+        self.counted = Some((now, busy));
+        Some((share, memory))
+    }
+}
+
+/// The GPU's time in nanoseconds, every engine and client together, and
+/// the bytes in video memory, that the process's files in `dir` count by
+/// the kernel's DRM usage stats; none without any.
+fn fdinfo(dir: &Path) -> Option<(u64, u64)> {
+    // A file opened again counts for the client it was opened for, once.
+    let mut clients = std::collections::HashMap::new();
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let Ok(text) = std::fs::read_to_string(entry.path()) else {
+            continue;
+        };
+        if let Some((client, usage)) = drm_usage(&text) {
+            clients.insert(client, usage);
+        }
+    }
+    (!clients.is_empty())
+        .then(|| (clients.values()).fold((0, 0), |(busy, memory), (b, m)| (busy + b, memory + m)))
+}
+
+/// What one file's fdinfo says of the GPU: the client it counts for, the
+/// GPU's time on every engine, and the bytes in video memory. Drivers that
+/// write both keys for memory count it once, as resident.
+fn drm_usage(text: &str) -> Option<(u64, (u64, u64))> {
+    let (mut client, mut busy) = (None, 0);
+    let (mut resident, mut memory) = (None::<u64>, None::<u64>);
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let mut words = value.split_whitespace();
+        let Some(n) = words.next().and_then(|n| n.parse::<u64>().ok()) else {
+            continue;
+        };
+        let bytes = n * match words.next() {
+            Some("KiB") => 1 << 10,
+            Some("MiB") => 1 << 20,
+            _ => 1,
+        };
+        match key {
+            "drm-client-id" => client = Some(n),
+            "drm-memory-vram" => *memory.get_or_insert(0) += bytes,
+            k if k.starts_with("drm-engine-") && !k.starts_with("drm-engine-capacity-") => {
+                busy += n;
+            }
+            k if k.starts_with("drm-resident-vram") => *resident.get_or_insert(0) += bytes,
+            _ => {}
+        }
+    }
+    Some((client?, (busy, resident.or(memory).unwrap_or(0))))
 }
 
 /// The processes `pids` by their names in /proc, the most memory first;
@@ -283,7 +449,7 @@ fn named_processes(pids: &[(u32, u64)]) -> Vec<(String, u64)> {
     out
 }
 
-// ── amdgpu ──────────────────────────────────────────────────────────────────
+// ── amdgpu ───────────────────────────────────────────────────────────────────
 
 /// The devices of amdgpu's cards under `drm`, `/sys/class/drm` but in
 /// tests, in the order of their cards' numbers: those whose driver counts
@@ -432,5 +598,34 @@ mod tests {
                 .iter()
                 .any(|(n, used)| n == "pid 4000001" && *used == 0)
         );
+    }
+
+    #[test]
+    fn the_process_s_gpu_use_counts_each_client_once_and_its_memory_resident() {
+        let folder = Folder::new("gpus-fdinfo");
+        let dir = folder.path();
+        let amd = "pos:\t0\ndrm-driver:\tamdgpu\ndrm-client-id:\t7\n\
+                   drm-engine-gfx:\t1500 ns\ndrm-engine-compute:\t500 ns\n\
+                   drm-engine-capacity-gfx:\t2\n\
+                   drm-memory-vram:\t4096 KiB\ndrm-resident-vram:\t2 MiB\n";
+        let intel = "drm-client-id: 9\ndrm-engine-render: 300 ns\n";
+        // The same client's file opened again, and a file that is no GPU's.
+        for (name, text) in [
+            ("3", amd),
+            ("4", amd),
+            ("5", intel),
+            ("6", "pos: 0\nflags: 02\n"),
+        ] {
+            fs::write(dir.join(name), text).unwrap();
+        }
+        assert_eq!(fdinfo(dir), Some((2300, 2 << 20)));
+        assert_eq!(drm_usage(intel), Some((9, (300, 0))));
+        let older = "drm-client-id: 1\ndrm-memory-vram: 8 KiB\n";
+        assert_eq!(drm_usage(older), Some((1, (0, 8 << 10))));
+        assert_eq!(fdinfo(&dir.join("none")), None);
+        fs::remove_file(dir.join("3")).unwrap();
+        fs::remove_file(dir.join("4")).unwrap();
+        fs::remove_file(dir.join("5")).unwrap();
+        assert_eq!(fdinfo(dir), None, "no GPU's files");
     }
 }

@@ -1,8 +1,8 @@
 //! The About page's blocks, each drawn whole across its group rather than
 //! as a row of a label and a control: the build, the figures as tiles with
-//! their last seconds as bars, and the memory in its parts.
+//! the span chosen of their past as bars, and the memory in its parts.
 
-use renderer::{Circle, Point, Rgba, RoundedRect, Window};
+use renderer::{Circle, Point, Rgba, RoundedRect, Shape, Window};
 
 use super::draw::Card;
 use super::layout::{Placed, rect};
@@ -13,7 +13,13 @@ use crate::fonts::{Face, Family};
 use crate::widgets::Align;
 
 impl Settings {
-    pub(super) fn draw_board(&self, card: &mut Card, p: &Placed, b: Board) {
+    pub(super) fn draw_board(
+        &self,
+        card: &mut Card,
+        p: &Placed,
+        b: Board,
+        config: &crate::config::Config,
+    ) {
         let k = self.m.small() / 10.5;
         let (x0, x1) = (p.group[0].x + self.m.inset(), p.group[1].x - self.m.inset());
         let y0 = p.top() + 2.0;
@@ -26,7 +32,13 @@ impl Settings {
         let bold = crate::fonts::pattern(family, 800);
         match b {
             Board::Build => build(card, r, k, m, &bold),
-            Board::Now => now(card, r, k, m),
+            Board::Now => {
+                let lit = match self.hovered {
+                    Some(super::layout::Hit::Span(i)) => Some(i),
+                    _ => None,
+                };
+                now(card, r, k, m, config.controls.choice, lit)
+            }
             Board::Memory => {
                 let lit = match self.hovered {
                     Some(super::layout::Hit::MemPart(i)) => Some(i),
@@ -38,36 +50,44 @@ impl Settings {
     }
 }
 
-fn mono(card: &mut Card, text: &str, at: Point, align: Align, size: f32, color: Rgba) {
-    card.pen
-        .write_in(Family::Mono, card.scene, text, at, align, size, color);
-}
-
 /// A pill with `text` in it, whose left end is at `x` and middle at `y`.
 /// Returns its right end.
 fn chip(card: &mut Card, text: &str, (x, y): (f32, f32), k: f32, fill: Rgba, ink: Rgba) -> f32 {
     let size = 10.0 * k;
-    let w = card.pen.width_in(Family::Mono, text, size) + 14.0 * k;
+    let w = card.pen.width(text, size) + 14.0 * k;
     let h = 18.0 * k;
     card.fill(rect(x, y - h / 2.0, x + w, y + h / 2.0), h / 2.0, fill);
-    mono(
-        card,
-        text,
-        card.at(x + w / 2.0, y),
-        Align::Middle,
-        size,
-        ink,
-    );
+    card.write(text, card.at(x + w / 2.0, y), Align::Middle, size, ink);
     x + w
 }
 
-fn build(card: &mut Card, [a, _]: [Point; 2], k: f32, m: Metrics, bold: &str) {
+/// The repository the commit is in, where its mark points.
+const REPOSITORY: &str = "github.com/tonigineer/tonish";
+
+fn build(card: &mut Card, [a, b]: [Point; 2], k: f32, m: Metrics, bold: &str) {
     let (t, fade) = (card.pen.theme.clone(), card.fade);
     let accent = t.primary.alpha(fade);
-    let name_size = m.label() * 2.3;
-    let name_y = a.y + 24.0 * k;
-    let at = card.at(a.x, name_y);
+    // tonish's mark, the ring the bar shows, on a badge of the accent.
+    let side = 44.0 * k;
+    let badge = rect(a.x, a.y + 2.0 * k, a.x + side, a.y + 2.0 * k + side);
+    card.fill(badge, 12.0 * k, t.primary.alpha(0.14 * fade));
+    let middle = card.at(a.x + side / 2.0, a.y + 2.0 * k + side / 2.0);
+    let ring = Circle {
+        center: middle,
+        r: 11.0 * k,
+        color: accent,
+    };
+    card.scene.push(ring.outline(2.6 * k, accent));
+    card.scene.push(Circle {
+        center: middle,
+        r: 3.6 * k,
+        color: accent,
+    });
+    let x = a.x + side + 14.0 * k;
+    let name_size = m.label() * 2.0;
+    let name_y = a.y + 16.0 * k;
     let ink = card.ink(0.96);
+    let at = card.at(x, name_y);
     card.pen.write_in(
         Face::Named(bold),
         card.scene,
@@ -79,8 +99,8 @@ fn build(card: &mut Card, [a, _]: [Point; 2], k: f32, m: Metrics, bold: &str) {
     );
     let w = card.pen.width_in(Face::Named(bold), "tonish", name_size);
     let version = about::version();
-    let vsize = m.label() * 1.15;
-    let at = card.at(a.x + w + 10.0 * k, name_y + 3.0 * k);
+    let vsize = m.label() * 1.1;
+    let at = card.at(x + w + 9.0 * k, name_y + 2.0 * k);
     card.pen.write_in(
         Face::Named(bold),
         card.scene,
@@ -96,32 +116,105 @@ fn build(card: &mut Card, [a, _]: [Point; 2], k: f32, m: Metrics, bold: &str) {
     } else {
         "debug"
     };
+    let px = x + w + vw + 18.0 * k;
     chip(
         card,
         profile,
-        (a.x + w + vw + 20.0 * k, name_y + 3.0 * k),
+        (px, name_y + 2.0 * k),
         k,
         card.ink(0.07),
         card.ink(0.7),
     );
-    let small = 10.5 * k;
-    let (hash, dirty) = about::commit_hash();
-    let mut x = a.x;
-    let y = a.y + 52.0 * k;
-    let mut part = |card: &mut Card, text: &str, color: Rgba| {
-        mono(card, text, card.at(x, y), Align::Start, small, color);
-        x += card.pen.width_in(Family::Mono, text, small) + 10.0 * k;
+    let monitors = match about::figures().monitors.len() {
+        0 => "no monitor".to_owned(),
+        1 => "1 monitor".to_owned(),
+        n => format!("{n} monitors"),
     };
-    part(
-        card,
-        if hash.is_empty() { "no commit" } else { hash },
-        card.ink(0.75),
-    );
-    if dirty {
-        part(card, "+ changes", t.primary.alpha(0.85 * fade));
+    let running = format!("running {} on {monitors}", about::running_for());
+    let at = card.at(x, a.y + 37.0 * k);
+    card.write(&running, at, Align::Start, 10.0 * k, card.ink(0.5));
+
+    let y = a.y + 72.0 * k;
+    let h = 24.0 * k;
+    let (hash, dirty) = about::commit_hash();
+    let size = 10.0 * k;
+    let mark = 13.0 * k;
+    let hash = if hash.is_empty() { "no commit" } else { hash };
+    let hw = card.pen.width(hash, size);
+    let changes = "changes";
+    let cw = if dirty {
+        card.pen.width(changes, size) + 18.0 * k
+    } else {
+        0.0
+    };
+    let pill_w = 10.0 * k + mark + 8.0 * k + hw + cw + 12.0 * k;
+    let pill = rect(a.x, y - h / 2.0, a.x + pill_w, y + h / 2.0);
+    card.fill(pill, h / 2.0, card.ink(0.06));
+    let mark_at = Point::new(card.p0.x + a.x + 10.0 * k, card.p0.y + y - mark / 2.0);
+    let ink = card.ink(0.8);
+    if let Some(pixmap) = github_mark(mark, card.pen.scale, ink) {
+        card.scene
+            .push(renderer::Bitmap::new(pixmap, mark_at, card.pen.scale, 1.0));
     }
-    part(card, "·", card.ink(0.3));
-    part(card, &format!("built {}", about::built()), card.ink(0.5));
+    let tx = a.x + 10.0 * k + mark + 8.0 * k;
+    card.write(hash, card.at(tx, y), Align::Start, size, card.ink(0.85));
+    if dirty {
+        let dx = tx + hw + 9.0 * k;
+        card.scene.push(Circle {
+            center: card.at(dx, y),
+            r: 3.0 * k,
+            color: accent,
+        });
+        let at = card.at(dx + 7.0 * k, y);
+        card.write(changes, at, Align::Start, size, t.primary.alpha(0.9 * fade));
+    }
+    let built = format!("built {}", about::built());
+    let bw = card.pen.width(&built, size) + 24.0 * k;
+    let bx = a.x + pill_w + 8.0 * k;
+    card.fill(
+        rect(bx, y - h / 2.0, bx + bw, y + h / 2.0),
+        h / 2.0,
+        card.ink(0.04),
+    );
+    card.write(
+        &built,
+        card.at(bx + 12.0 * k, y),
+        Align::Start,
+        size,
+        card.ink(0.55),
+    );
+    let rw = card.pen.width(REPOSITORY, 9.5 * k);
+    if bx + bw + 16.0 * k + rw <= b.x {
+        let at = card.at(b.x, y);
+        card.write(REPOSITORY, at, Align::End, 9.5 * k, card.ink(0.35));
+    }
+}
+
+/// GitHub's mark, `side` logical pixels square at `scale`, in `color`,
+/// drawn once for each size and colour.
+fn github_mark(side: f32, scale: f32, color: Rgba) -> Option<std::sync::Arc<renderer::Pixmap>> {
+    use std::sync::{Arc, Mutex};
+    type Drawn = Vec<((u32, [u8; 4]), Arc<renderer::Pixmap>)>;
+    static DRAWN: Mutex<Drawn> = Mutex::new(Vec::new());
+    // Octicons' mark-github, MIT-licensed, on a 16 by 16 view.
+    const PATH: &str = "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z";
+    let px = (side * scale).round().max(4.0) as u32;
+    let key = (px, [color.r, color.g, color.b, color.a]);
+    let mut drawn = crate::sync::lock(&DRAWN);
+    if let Some((_, p)) = drawn.iter().find(|(k, _)| *k == key) {
+        return Some(p.clone());
+    }
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#{:02x}{:02x}{:02x}" fill-opacity="{:.3}" d="{PATH}"/></svg>"##,
+        color.r,
+        color.g,
+        color.b,
+        color.a as f32 / 255.0
+    );
+    let rgba = crate::icons::svg(svg.as_bytes(), px)?;
+    let p = renderer::Pixmap::new((px as usize, px as usize), rgba);
+    drawn.push((key, p.clone()));
+    Some(p)
 }
 
 struct Tile<'a> {
@@ -129,13 +222,65 @@ struct Tile<'a> {
     value: String,
     unit: &'a str,
     under: String,
-    bars: Option<Vec<f32>>,
+    /// A bar for each stretch of the span, none where nothing was kept.
+    bars: Option<Vec<Option<f32>>>,
 }
 
-fn now(card: &mut Card, [a, b]: [Point; 2], k: f32, _m: Metrics) {
+/// How high the row of the span's selector is over the Now block's tiles.
+pub(super) const SPAN_ROW: f32 = 30.0;
+
+/// The boxes of the span's choices in a Now block that ends at `x1` and
+/// whose top is `y0`, at its top right.
+pub(super) fn span_rects(x1: f32, y0: f32, k: f32) -> Vec<[Point; 2]> {
+    let seg = 52.0 * k;
+    let n = about::SPANS.len();
+    let start = x1 - seg * n as f32;
+    (0..n)
+        .map(|i| {
+            let x = start + i as f32 * seg;
+            rect(x, y0, x + seg, y0 + crate::looks::CHOICE)
+        })
+        .collect()
+}
+
+fn now(
+    card: &mut Card,
+    [a, b]: [Point; 2],
+    k: f32,
+    _m: Metrics,
+    look: crate::looks::Look,
+    lit: Option<usize>,
+) {
     let f = about::figures();
-    let history = about::history();
-    let series = |pick: fn(&Sample) -> f32| Some(history.iter().map(pick).collect::<Vec<_>>());
+    // The span's selector, in the panel's own choices.
+    let spans = span_rects(b.x, a.y, k);
+    let [s0, _] = spans[0];
+    let words: Vec<&str> = about::SPANS.iter().map(|(_, w)| *w).collect();
+    let width = 52.0 * k * words.len() as f32;
+    let ink = card.looks();
+    crate::looks::choice(
+        card.scene,
+        card.pen,
+        look,
+        card.at(s0.x, s0.y),
+        width,
+        &words,
+        Some(about::span()),
+        lit,
+        ink,
+    );
+    let at = card.at(a.x, a.y + crate::looks::CHOICE / 2.0);
+    card.write("The last", at, Align::Start, 10.0 * k, card.ink(0.45));
+    let a = Point::new(a.x, a.y + SPAN_ROW * k);
+    let history = about::bars();
+    let series = |pick: fn(&Sample) -> f32| {
+        Some(
+            history
+                .iter()
+                .map(|s| s.as_ref().map(pick))
+                .collect::<Vec<_>>(),
+        )
+    };
     // NVIDIA's renderer names end in the bus and the instruction set after
     // slashes, and Mesa's in the driver, LLVM and DRM versions in brackets,
     // none of which a tile has room for.
@@ -145,11 +290,6 @@ fn now(card: &mut Card, [a, b]: [Point; 2], k: f32, _m: Metrics) {
         (0, _, None) => "idle · no GPU".into(),
         (_, "GPU", Some(g)) => format!("on the GPU · {g}"),
         _ => "on the CPU".into(),
-    };
-    let monitors = match f.monitors.as_slice() {
-        [] => "no monitor".into(),
-        [one] => one.clone(),
-        many => format!("{} monitors", many.len()),
     };
     let tiles = [
         Tile {
@@ -181,12 +321,25 @@ fn now(card: &mut Card, [a, b]: [Point; 2], k: f32, _m: Metrics) {
             under: "of one core, every thread".into(),
             bars: series(|s| s.cpu),
         },
-        Tile {
-            label: "RUNNING FOR",
-            value: about::running_for(),
-            unit: "",
-            under: monitors,
-            bars: None,
+        match f.gpu_own {
+            Some((share, bytes)) => Tile {
+                label: "GPU",
+                value: format!("{:.1}", share * 100.0),
+                unit: "%",
+                under: format!("{} on the GPU", crate::units::mib(bytes / 1024)),
+                bars: series(|s| s.gpu),
+            },
+            None => Tile {
+                label: "GPU",
+                value: "–".into(),
+                unit: "",
+                under: if about::cpu_only() {
+                    "none, drawing on the CPU".into()
+                } else {
+                    "nothing counts its use".into()
+                },
+                bars: None,
+            },
         },
     ];
     let gap = 8.0 * k;
@@ -209,9 +362,9 @@ fn draw_tile(card: &mut Card, r: [Point; 2], tile: &Tile, k: f32) {
     card.write(tile.label, label, Align::Start, 8.5 * k, card.ink(0.45));
     let big = 19.0 * k;
     let at = card.at(x, a.y + 35.0 * k);
-    mono(card, &tile.value, at, Align::Start, big, card.ink(0.95));
+    card.write(&tile.value, at, Align::Start, big, card.ink(0.95));
     if !tile.unit.is_empty() {
-        let w = card.pen.width_in(Family::Mono, &tile.value, big);
+        let w = card.pen.width(&tile.value, big);
         let at = card.at(x + w + 5.0 * k, a.y + 37.0 * k);
         card.write(tile.unit, at, Align::Start, 10.0 * k, card.ink(0.5));
     }
@@ -224,13 +377,13 @@ fn draw_tile(card: &mut Card, r: [Point; 2], tile: &Tile, k: f32) {
         return;
     };
     let (y0, y1) = (a.y + 63.0 * k, b.y - 9.0 * k);
-    let n = about::KEPT;
+    // As many slots as the span has bars, the whole span across the tile.
+    let n = bars.len().max(1);
     let step = room / n as f32;
-    let most = bars.iter().copied().fold(0.0f32, f32::max);
-    let first = n - bars.len().min(n);
+    let most = bars.iter().flatten().copied().fold(0.0f32, f32::max);
     for slot in 0..n {
         let bx = x + slot as f32 * step;
-        let v = slot.checked_sub(first).and_then(|i| bars.get(i)).copied();
+        let v = bars.get(slot).copied().flatten();
         let share = match v {
             Some(v) if most > 0.0 => (v / most).clamp(0.0, 1.0),
             _ => 0.0,
@@ -272,21 +425,19 @@ fn memory(
     );
     let big = 19.0 * k;
     let value = format!("{:.1}", mem.rss as f64 / 1024.0);
-    mono(
-        card,
+    card.write(
         &value,
         card.at(a.x, a.y + 31.0 * k),
         Align::Start,
         big,
         card.ink(0.95),
     );
-    let w = card.pen.width_in(Family::Mono, &value, big);
+    let w = card.pen.width(&value, big);
     let at = card.at(a.x + w + 5.0 * k, a.y + 33.0 * k);
     card.write("MiB", at, Align::Start, 10.0 * k, card.ink(0.5));
     let small = 9.5 * k;
     let peak = format!("most so far {}", crate::units::mib(mem.peak));
-    mono(
-        card,
+    card.write(
         &peak,
         card.at(b.x, a.y + 22.0 * k),
         Align::End,
@@ -298,8 +449,7 @@ fn memory(
         crate::units::mib(mem.virt),
         crate::units::mib(mem.swap)
     );
-    mono(
-        card,
+    card.write(
         &more,
         card.at(b.x, a.y + 36.0 * k),
         Align::End,
@@ -385,18 +535,17 @@ fn memory(
         super::draw::chevron(card.scene, card.at(x1 - 4.0 * k, line1), open, arrow);
         let end = x1 - 16.0 * k;
         let share = format!("{:>3.0} %", 100.0 * *kib as f32 / rss);
-        mono(
-            card,
+        card.write(
             &share,
             card.at(end, line1),
             Align::End,
             9.5 * k,
             card.ink(0.45),
         );
-        let sw = card.pen.width_in(Family::Mono, &share, 9.5 * k);
+        let sw = card.pen.width(&share, 9.5 * k);
         let size = crate::units::mib(*kib);
         let at = card.at(end - sw - 10.0 * k, line1);
-        mono(card, &size, at, Align::End, 10.5 * k, card.ink(0.9));
+        card.write(&size, at, Align::End, 10.5 * k, card.ink(0.9));
         let room = x1 - x0;
         let what = card.pen.fit_in(Family::Sans, what, room, 9.0 * k);
         card.write(
@@ -418,9 +567,9 @@ fn memory(
                 (false, 0) => format!("MiB  {largest}"),
                 (false, n) => format!("MiB  {largest}  ·  {n} more"),
             };
-            let largest = card.pen.fit_in(Family::Mono, &largest, room, 9.0 * k);
+            let largest = card.pen.fit_in(Family::Sans, &largest, room, 9.0 * k);
             let at = card.at(x0, top + 41.0 * k);
-            mono(card, &largest, at, Align::Start, 9.0 * k, card.ink(0.62));
+            card.write(&largest, at, Align::Start, 9.0 * k, card.ink(0.62));
             continue;
         }
         // The bars are scaled to the largest piece, so that it fills the
@@ -460,28 +609,19 @@ fn memory(
                 format!("{:.1} MiB", *kib as f64 / 1024.0)
             };
             let share = format!("{:>3.0} %", 100.0 * *kib as f32 / whole);
-            mono(
-                card,
-                &share,
-                card.at(x1, mid),
-                Align::End,
-                9.0 * k,
-                card.ink(0.4),
-            );
-            let sw = card.pen.width_in(Family::Mono, &share, 9.0 * k);
-            mono(
-                card,
+            card.write(&share, card.at(x1, mid), Align::End, 9.0 * k, card.ink(0.4));
+            let sw = card.pen.width(&share, 9.0 * k);
+            card.write(
                 &size,
                 card.at(x1 - sw - 10.0 * k, mid),
                 Align::End,
                 9.5 * k,
                 card.ink(0.85),
             );
-            let zw = card.pen.width_in(Family::Mono, &size, 9.5 * k);
+            let zw = card.pen.width(&size, 9.5 * k);
             let room = room - sw - zw - 30.0 * k;
-            let piece = card.pen.fit_in(Family::Mono, piece, room, 9.5 * k);
-            mono(
-                card,
+            let piece = card.pen.fit_in(Family::Sans, piece, room, 9.5 * k);
+            card.write(
                 &piece,
                 card.at(x0 + 6.0 * k, mid),
                 Align::Start,

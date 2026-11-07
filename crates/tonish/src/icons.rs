@@ -281,7 +281,7 @@ fn draw(path: &Path, px: u32) -> Option<Arc<Pixmap>> {
 }
 
 /// An SVG drawn `px` square, its longer side across it, centred.
-fn svg(data: &[u8], px: u32) -> Option<Vec<u8>> {
+pub(crate) fn svg(data: &[u8], px: u32) -> Option<Vec<u8>> {
     let tree = usvg::Tree::from_data(data, &usvg::Options::default()).ok()?;
     let size = tree.size();
     let mut pixmap = tiny_skia::Pixmap::new(px, px)?;
