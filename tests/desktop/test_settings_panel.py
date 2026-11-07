@@ -286,6 +286,26 @@ def test_the_settings_fill_the_monitor_and_go_back_to_a_panel(desktop):
     assert "popup closed" not in desktop.logged(), desktop.logged()
 
 
+def test_filling_the_monitor_the_settings_stay_through_a_click_elsewhere(desktop):
+    opened(desktop)
+    wait_until_stopped(desktop)
+    below = (300, 900)
+    desktop.click(1080 - 56, 44 + 38, "BTN_LEFT")
+    desktop.wait_for_color(below, SURFACE)
+    wait_until_stopped(desktop)
+    # A click in the middle of the other monitor, right of this one, leaves
+    # them open, as it would a window.
+    desktop.click(1920 + 960, 540, "BTN_LEFT")
+    wait_until_stopped(desktop)
+    desktop.assert_color(below, SURFACE)
+    assert "popup closed" not in desktop.logged(), desktop.logged()
+    # Clicked again, under their rows, they have the keyboard, and Escape
+    # closes them.
+    desktop.click(*below, "BTN_LEFT")
+    desktop.key("Escape")
+    desktop.wait_for_color(below, SURFACE, present=False)
+
+
 def test_a_press_on_a_tab_unfolds_its_section_and_scrolls_it_to_the_top(desktop):
     opened(desktop)
     wait_until_stopped(desktop)

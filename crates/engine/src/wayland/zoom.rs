@@ -162,6 +162,7 @@ mod tests {
             at: (100, 48),
             size: (560, 400),
             grab: true,
+            on_demand: false,
             input: Some((0, 0, 560, 400)),
             parent_at: (-100, -44),
         };
@@ -209,6 +210,7 @@ mod tests {
             at: (10, 20),
             size: (100, 50),
             grab: false,
+            on_demand: false,
             input: Some((4, 6, 30, 10)),
             parent_at: (0, 0),
         };

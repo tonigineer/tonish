@@ -149,6 +149,7 @@ impl Shell {
             // monitor a fraction of a pixel over, the card still covers it.
             size: (area.0.ceil() as u32, area.1.ceil() as u32),
             grab: true,
+            on_demand: false,
             input: None,
             parent_at: (x as i32, y as i32),
         };
@@ -439,6 +440,7 @@ impl Shell {
     /// A press at `at` on the card's surface. `pinned` is whether the card
     /// was before the press, which letting go of a held grip changes.
     pub(super) fn press_card(&mut self, at: (f32, f32), button: Button, pinned: bool) {
+        let kept = self.kept();
         let Some(p) = &mut self.popup else {
             return;
         };
@@ -450,7 +452,8 @@ impl Shell {
         if !p.on_card(at) {
             // Hyprland sends a click outside the card to it while it
             // holds the grab, with a point outside it.
-            if !pinned {
+            // Filling a monitor, the settings stay for a click on another.
+            if !pinned && !kept {
                 self.close();
             }
             return;

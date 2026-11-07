@@ -157,6 +157,9 @@ pub struct PopupSpec {
     /// so turn it on in the batch of a press: compositors accept a grab only
     /// shortly after one.
     pub grab: bool,
+    /// Without the grab, it still takes the keyboard when it is clicked,
+    /// and gives it up when another window is, as a window does.
+    pub on_demand: bool,
     /// The part that takes the pointer, as x, y, width and height on the
     /// popup. Clicks elsewhere go to whatever is under it.
     /// While it holds the grab, the part as it is when the grab starts takes

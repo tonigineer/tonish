@@ -16,6 +16,7 @@ fn a_right_click_on_a_bar_along_the_top_hangs_the_settings_below_it() {
         at: (0, 0),
         size: (1920, 1080),
         grab: true,
+        on_demand: false,
         input: Some((120, 44, 561, 400)),
         parent_at: (0, 0),
     };
@@ -304,6 +305,26 @@ fn the_settings_cover_the_monitor_on_their_own_and_go_back_to_a_panel() {
     shell.pressed(bar(), (400.0, 20.0), Button::Right);
     play(&mut shell, 1.0);
     assert_eq!(card_rect(&shell), (120.0, 44.0, 680.0, 444.0));
+}
+
+/// Filling the monitor, the settings stay for a click elsewhere, on a bar
+/// or another monitor, as a window does, and close only from themselves.
+/// They hold no grab, which would keep every click for them, and take the
+/// keyboard when clicked.
+#[test]
+fn filling_the_monitor_the_settings_stay_for_clicks_elsewhere_and_take_keys_on_demand() {
+    let mut shell = opened(800.0);
+    assert!(shell.popup().unwrap().grab);
+    shell.pressed(On::Popup, (1080.0 - 56.0, 44.0 + 38.0), Button::Left);
+    play(&mut shell, 1.0);
+    let spec = shell.popup().unwrap();
+    assert!(!spec.grab && spec.on_demand);
+    shell.pressed(bar(), (300.0, 20.0), Button::Left);
+    shell.popup_dismissed();
+    play(&mut shell, 0.5);
+    assert!(!folding(&shell) && !shell.popup.as_ref().unwrap().closing());
+    shell.key(Key::Escape);
+    assert!(shell.popup.as_ref().unwrap().closing());
 }
 
 /// The settings opened in the middle of the bar, the clock's format's

@@ -232,6 +232,17 @@ impl Shell {
         self.monitors.get(&id)
     }
 
+    /// Whether the settings fill a monitor: then they stay for a click on
+    /// another one, as a pinned card does, and close only from themselves.
+    fn kept(&self) -> bool {
+        self.content == Content::Settings
+            && self.settings.full()
+            && self
+                .popup
+                .as_ref()
+                .is_some_and(|p| p.covers() && !p.closing())
+    }
+
     /// Whether the settings fill the monitor and run a setting's animation.
     fn demo(&self) -> bool {
         self.content == Content::Settings

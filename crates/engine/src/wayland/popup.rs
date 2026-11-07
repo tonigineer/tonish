@@ -126,7 +126,8 @@ impl Engine {
         if !spec.grab {
             self.grab = None;
         }
-        let keyboard_changed = before.as_ref().is_none_or(|b| b.grab != spec.grab);
+        let keyboard_changed =
+            (before.as_ref()).is_none_or(|b| (b.grab, b.on_demand) != (spec.grab, spec.on_demand));
         if !opened
             && keyboard_changed
             && let Some(Surface {
@@ -312,6 +313,8 @@ impl Engine {
 fn keyboard(spec: &PopupSpec) -> KeyboardInteractivity {
     if spec.grab {
         KeyboardInteractivity::Exclusive
+    } else if spec.on_demand {
+        KeyboardInteractivity::OnDemand
     } else {
         KeyboardInteractivity::None
     }
@@ -410,5 +413,32 @@ impl Dispatch<ZxdgDecorationManagerV1, GlobalData> for Engine {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_popup_takes_the_keyboard_while_it_grabs_and_when_clicked_while_it_stays() {
+        let spec = |grab, on_demand| PopupSpec {
+            parent: (OutputId(1), SurfaceId(0)),
+            at: (0, 0),
+            size: (560, 400),
+            grab,
+            on_demand,
+            input: Some((0, 0, 560, 400)),
+            parent_at: (0, 0),
+        };
+        assert_eq!(
+            keyboard(&spec(true, false)),
+            KeyboardInteractivity::Exclusive
+        );
+        assert_eq!(
+            keyboard(&spec(false, true)),
+            KeyboardInteractivity::OnDemand
+        );
+        assert_eq!(keyboard(&spec(false, false)), KeyboardInteractivity::None);
     }
 }

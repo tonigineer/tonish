@@ -156,7 +156,7 @@ impl App for Shell {
         }
         let pinned = self.popup.as_ref().is_some_and(liquid::Card::pinned);
         match on {
-            On::Surface(..) if pinned => {}
+            On::Surface(..) if pinned || self.kept() => {}
             On::Surface(output, surface) if button == Button::Right => {
                 // In place of the card open now even where they cannot hang,
                 // unlike a widget's panel.
@@ -318,12 +318,24 @@ impl App for Shell {
         }
     }
 
+    /// Filling a monitor, the settings hold no grab, which would keep
+    /// every click for them, but take the keyboard as a window does.
     fn popup(&self) -> Option<PopupSpec> {
-        self.popup.as_ref().map(|p| p.spec.clone())
+        let kept = self.kept();
+        self.popup.as_ref().map(|p| {
+            let mut spec = p.spec.clone();
+            if kept {
+                spec.grab = false;
+                spec.on_demand = true;
+            }
+            spec
+        })
     }
 
     fn popup_dismissed(&mut self) {
-        self.close();
+        if !self.kept() {
+            self.close();
+        }
     }
 
     fn popup_closed(&mut self) {

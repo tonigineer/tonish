@@ -10,6 +10,7 @@ fn hanging() -> Card {
         at: (0, 0),
         size: (1920, 1080),
         grab: true,
+        on_demand: false,
         input: None,
         parent_at: (0, 0),
     };
