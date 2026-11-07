@@ -7,11 +7,12 @@
 //! on the GPU.
 //!
 //! What they show comes from the thread in `sample.rs`, as a reading,
-//! which the settings' demos make up instead.
+//! which the tests make up instead.
 
 mod bar;
 mod card;
 mod gpus;
+#[cfg(test)]
 mod made_up;
 mod proc;
 mod sample;
@@ -28,8 +29,6 @@ use crate::fonts::Fonts;
 use crate::panel::Orientation;
 use crate::units::percent;
 
-pub(crate) use gpus::{Details, Figures};
-pub(crate) use proc::Memory;
 pub(crate) use sample::{GpuReading, SystemReading};
 
 /// Which figures a widget shows.
@@ -177,32 +176,9 @@ impl Stats {
         Self::shares_of(&self.reading(0))
     }
 
-    /// The widget on the bar with `shares` rather than the readings: for
-    /// the settings' demos, which make their figures up.
-    pub(crate) fn draw_shares(
-        &self,
-        scene: &mut Scene,
-        center: Point,
-        pen: &mut Pen,
-        shares: Option<[f32; 2]>,
-    ) {
-        self.draw_bar(scene, center, pen, shares);
-    }
-
-    /// Its panel as `system` or `gpu` has it, for the settings' demos.
-    pub(crate) fn draw_card_reading(
-        &self,
-        scene: &mut Scene,
-        rect: [Point; 2],
-        fade: f32,
-        pen: &mut Pen,
-        reading: Reading,
-    ) {
-        self.draw_card(scene, rect, fade, pen, &reading);
-    }
-
-    /// Made-up readings `t` seconds in, for the settings' demos: its own
-    /// kind's, with as many readings as its graphs show, as far apart.
+    /// Made-up readings `t` seconds in, for the tests: its own kind's, with
+    /// as many readings as its graphs show, as far apart.
+    #[cfg(test)]
     pub(crate) fn made_up(&self, t: f32) -> Reading {
         let apart = self.sample.as_secs_f32();
         // Read as often as the settings say, as a reading would be.

@@ -4,8 +4,8 @@
 //! top-left corner, at the size the panel was drawn for last, which is what
 //! a press then lands on.
 //!
-//! What draws a control in its look, from `looks.rs`, and the animation
-//! beside the rows keep their own sizes.
+//! What draws a control in its look, from `looks.rs`, and the motions'
+//! animation keep their own sizes.
 
 use crate::config::Font;
 

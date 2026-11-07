@@ -327,11 +327,17 @@ fn while_a_field_is_typed_into_it_takes_the_keys_escape_too() {
 /// which keeps them drawing, at most at 60 frames a second, until they
 /// are a panel again.
 #[test]
-fn covering_the_monitor_the_settings_run_a_setting_s_animation() {
+fn covering_the_monitor_the_settings_run_the_motions_animation_while_in_sight() {
     let mut shell = opened(800.0);
     assert!(!shell.animating(On::Popup));
     shell.pressed(On::Popup, (1080.0 - 56.0, 44.0 + 38.0), Button::Left);
     play(&mut shell, 2.0);
+    // Its sections folded, nothing runs.
+    assert!(!shell.animating(On::Popup));
+    shell
+        .settings
+        .show("animation.wobble.amount", (1920.0, 1080.0));
+    play(&mut shell, 1.0);
     assert!(shell.animating(On::Popup));
     assert_eq!(shell.max_fps(On::Popup), Some(DEMO_FPS));
     shell.pressed(On::Popup, (1920.0 - 56.0, 38.0), Button::Left);

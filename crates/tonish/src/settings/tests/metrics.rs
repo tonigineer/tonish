@@ -70,7 +70,7 @@ fn a_label_never_reaches_its_control_whatever_the_font_and_its_size() {
                 let control = match p.row.control {
                     Control::Slider(sl) if sl.corners.is_some() => corners_rect(&p)[0].x,
                     Control::Slider(_) => p.track.0,
-                    Control::Text { .. } => continue,
+                    Control::Text(_) => continue,
                     _ => (targets(&p).iter()).fold(f32::MAX, |x, (_, [a, _])| x.min(a.x)),
                 };
                 assert!(

@@ -1,4 +1,4 @@
-use engine::Side;
+use engine::{Scroll, Side};
 
 use super::*;
 use crate::panel::{Anchor, Panel};
@@ -97,26 +97,43 @@ fn a_shell_told_its_program_watches_it_for_a_new_build() {
 }
 
 /// The settings panel, opened in the middle of the bar, its card from
-/// 680, 44: its sidebar's third page, System, and on it the figures'
-/// toggle, at the end of the first row.
+/// 680, 44: its sidebar's second page, Bar, its first section unfolded and
+/// scrolled down 200 pixels, and in it the capsules' toggle.
 #[test]
 fn a_toggle_on_the_settings_panel_applies_at_once_and_is_kept() {
     let saved = Saved::new("panel", config::DEFAULT);
     let mut shell = saved.shell();
+    let capsules = |shell: &Shell| {
+        shell
+            .monitor(OutputId(1))
+            .unwrap()
+            .config
+            .widgets
+            .capsule
+            .show
+    };
     shell.pressed(bar(), (960.0, 20.0), Button::Right);
     play(&mut shell, 1.0);
-    shell.pressed(On::Popup, (680.0 + 80.0, 44.0 + 138.0), Button::Left);
-    shell.pressed(On::Popup, (680.0 + 514.0, 44.0 + 107.0), Button::Left);
+    shell.pressed(On::Popup, (680.0 + 80.0, 44.0 + 108.0), Button::Left);
+    shell.pressed(On::Popup, (680.0 + 353.0, 44.0 + 116.0), Button::Left);
+    shell.scrolled(
+        On::Popup,
+        (680.0 + 353.0, 44.0 + 200.0),
+        Scroll::Pixels(200.0),
+    );
+    play(&mut shell, 1.0);
+    assert!(!capsules(&shell));
+    shell.pressed(On::Popup, (680.0 + 514.0, 44.0 + 263.0), Button::Left);
     let changes = saved.path().with_file_name(changes::FILE);
     let kept = fs::read_to_string(&changes);
     // The write comes back as a change of the file, which changes nothing.
     let again = shell.changed(&changes);
-    assert!(!shell.monitor(OutputId(1)).unwrap().config.hud.show);
-    assert!(kept.unwrap().contains("show = false"));
+    assert!(capsules(&shell));
+    assert!(kept.unwrap().contains("show = true"));
     assert!(!again);
     // The dot before it, in its group's inset, drops it again.
-    shell.pressed(On::Popup, (680.0 + 167.0, 44.0 + 107.0), Button::Left);
-    assert!(shell.monitor(OutputId(1)).unwrap().config.hud.show);
+    shell.pressed(On::Popup, (680.0 + 175.0, 44.0 + 263.0), Button::Left);
+    assert!(!capsules(&shell));
 }
 
 #[test]

@@ -93,10 +93,7 @@ pub(in crate::settings) const ROWS: &[Row] = &[
         about: "Whom the widget pings, by name or address, such as 1.1.1.1. Enter sets it, Escape leaves it as it was.",
         set: |c, v| c.net.ping_host = v.text().into(),
         label: "Ping Host",
-        control: Control::Text {
-            examples: HOSTS,
-            check: pings,
-        },
+        control: Control::Text(pings),
         get: |c| Value::Text(c.net.ping_host.clone()),
     },
     Row {
@@ -203,8 +200,6 @@ pub(in crate::settings) const ROWS: &[Row] = &[
         get: |c| Value::Number(f32::from(c.net.font.weight)),
     },
 ];
-
-const HOSTS: &[(&str, &str)] = &[("Cloudflare", "1.1.1.1"), ("Google", "8.8.8.8")];
 
 fn pings(host: &str) -> Result<String, String> {
     if host.trim().is_empty() {

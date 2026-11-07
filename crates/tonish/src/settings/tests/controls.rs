@@ -6,9 +6,9 @@ use super::*;
 fn a_toggle_and_a_choice_change_their_setting_at_a_press() {
     let mut s = Settings::default();
     let config = Config::default();
-    let at = control(&mut s, "hud.show");
-    let off = Response::Change(vec![("hud.show", Value::Bool(false))]);
-    assert_eq!(press(&mut s, at, &config), off);
+    let at = control(&mut s, "widgets.capsule.show");
+    let on = Response::Change(vec![("widgets.capsule.show", Value::Bool(true))]);
+    assert_eq!(press(&mut s, at, &config), on);
     let at = control(&mut s, "bar.orientation");
     let vertical = Response::Change(vec![("bar.orientation", Value::Text("vertical".into()))]);
     assert_eq!(press(&mut s, at, &config), vertical);
@@ -62,7 +62,7 @@ fn a_picker_opens_over_the_page_and_a_look_in_it_is_picked() {
 #[test]
 fn the_pointer_lights_what_it_is_on_and_only_a_change_needs_a_frame() {
     let mut s = Settings::default();
-    let at = control(&mut s, "hud.show");
+    let at = control(&mut s, "widgets.capsule.show");
     assert!(s.hover(Some(at), card(), &none()));
     assert!(!s.hover(Some((at.0 + 1.0, at.1)), card(), &none()));
     assert!(s.pressable(at, card(), &none()));
@@ -86,7 +86,7 @@ fn every_look_fits_in_the_picker() {
                 a.x >= s0.x && b.x <= s1.x && a.y >= s0.y && b.y <= s1.y,
                 "{i}"
             );
-            assert!(b.y - a.y >= 44.0 && b.x - a.x >= 140.0, "{a:?} {b:?}");
+            assert!(b.y - a.y >= 42.0 && b.x - a.x >= 110.0, "{a:?} {b:?}");
         }
     }
 }
@@ -233,15 +233,15 @@ fn a_preset_sets_every_spring_at_once_and_its_dot_drops_them_all() {
 fn a_dot_before_a_changed_setting_drops_its_change() {
     let mut s = Settings::default();
     let config = Config::default();
-    let at = control(&mut s, "hud.show");
-    let p = s.placed(size(), "hud.show").unwrap();
+    let at = control(&mut s, "widgets.capsule.show");
+    let p = s.placed(size(), "widgets.capsule.show").unwrap();
     let dot = middle(dot_rect(&p));
     // Only once the panel has changed it.
     assert_eq!(press(&mut s, dot, &config), Response::Nothing);
     assert!(s.pressable(dot, card(), &some()));
     assert_eq!(
         s.press(dot, card(), &config, SCREEN, &some()),
-        Response::Unset(vec!["hud.show"])
+        Response::Unset(vec!["widgets.capsule.show"])
     );
     // The control itself still sets it.
     assert!(matches!(

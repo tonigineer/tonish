@@ -1,7 +1,8 @@
-//! How the settings panel's controls look: ten families, each with a
-//! slider, a toggle and a choice of their own, the same families in the
-//! same places as pleama's, so that one family for all three gives one
-//! design. The settings' `controls` section picks one for each.
+//! How the settings panel's controls look: eighteen families, each with a
+//! slider, a toggle and a choice of their own, the first ten the same
+//! families in the same places as pleama's, so that one family for all
+//! three gives one design. The settings' `controls` section picks one for
+//! each.
 //!
 //! Each drawing is in the control's own box, from its top-left corner:
 //! 36 by 20 for a toggle, as wide as it is given and 20 high for a slider,
@@ -37,10 +38,27 @@ pub enum Look {
     Glow,
     /// A fader cap, a rocker cap with a lamp, a raised key in a groove.
     Hardware,
+    /// Strokes only: a hollow knob, an outlined pill, a ringed segment.
+    Outline,
+    /// Thick ink borders, square shapes and hard offset shadows.
+    Brutal,
+    /// Bevelled, as an old desktop's: a raised thumb in a sunken groove, a
+    /// button that stays pressed.
+    Retro,
+    /// Blocks in brackets, as a terminal draws a bar.
+    Terminal,
+    /// Soft light and shadow: a raised knob on an inset track.
+    Neumorph,
+    /// Bars rising as a signal's do.
+    Bars,
+    /// A wide pill of a knob on a slim track.
+    Capsule,
+    /// A hairline and an upright tick; the chosen word alone in ink.
+    Minimal,
 }
 
 impl Look {
-    pub const ALL: [Look; 10] = [
+    pub const ALL: [Look; 18] = [
         Look::Soft,
         Look::Bold,
         Look::Material,
@@ -51,6 +69,14 @@ impl Look {
         Look::Labels,
         Look::Glow,
         Look::Hardware,
+        Look::Outline,
+        Look::Brutal,
+        Look::Retro,
+        Look::Terminal,
+        Look::Neumorph,
+        Look::Bars,
+        Look::Capsule,
+        Look::Minimal,
     ];
 
     /// As the panel shows it.
@@ -66,6 +92,14 @@ impl Look {
             Look::Labels => "Labels",
             Look::Glow => "Glow",
             Look::Hardware => "Hardware",
+            Look::Outline => "Outline",
+            Look::Brutal => "Brutal",
+            Look::Retro => "Retro",
+            Look::Terminal => "Terminal",
+            Look::Neumorph => "Neumorph",
+            Look::Bars => "Bars",
+            Look::Capsule => "Capsule",
+            Look::Minimal => "Minimal",
         }
     }
 
@@ -82,6 +116,14 @@ impl Look {
             Look::Labels => "labels",
             Look::Glow => "glow",
             Look::Hardware => "hardware",
+            Look::Outline => "outline",
+            Look::Brutal => "brutal",
+            Look::Retro => "retro",
+            Look::Terminal => "terminal",
+            Look::Neumorph => "neumorph",
+            Look::Bars => "bars",
+            Look::Capsule => "capsule",
+            Look::Minimal => "minimal",
         }
     }
 
@@ -99,6 +141,13 @@ pub struct Ink {
     tint: Rgba,
     faint: Rgba,
     fade: f32,
+    /// On a light surface: knobs are white with a hairline `rim`, as a
+    /// light scheme's controls are, rather than in the text's near black,
+    /// and a fader's cap is white too.
+    light: bool,
+    knob: Rgba,
+    rim: Rgba,
+    cap: Rgba,
 }
 
 /// The cap of a fader, a rocker or a key, as pleama's Hardware has it.
@@ -129,7 +178,48 @@ impl Ink {
             tint: t.surface,
             faint: t.on_surface.alpha(0.45),
             fade,
+            light: t.light,
+            knob: if t.light { WHITE } else { t.on_surface },
+            rim: t.on_surface.alpha(if t.light { 0.25 } else { 0.0 }),
+            cap: if t.light { WHITE } else { CAP },
         }
+    }
+
+    /// An accent's tint at `a`: stronger on a light surface, where a faint
+    /// one washes out.
+    fn wash(&self, a: f32) -> f32 {
+        if self.light { (a * 1.6).min(1.0) } else { a }
+    }
+
+    /// The bevel of a raised or sunken part: its lit edge and its shaded
+    /// one.
+    fn bevel(&self) -> (Rgba, Rgba) {
+        if self.light {
+            (self.at(WHITE, 0.9), self.at(BLACK, 0.35))
+        } else {
+            (self.at(self.ink, 0.28), self.at(BLACK, 0.55))
+        }
+    }
+
+    /// The face of a bevelled part, grey on either side.
+    fn face(&self) -> Rgba {
+        self.at(self.tint.mix(self.ink, 0.14), 1.0)
+    }
+
+    /// The shadow and the light round a part that stands out of the panel
+    /// in soft relief.
+    fn relief(&self) -> (Rgba, Rgba) {
+        if self.light {
+            (self.at(BLACK, 0.16), self.at(WHITE, 0.9))
+        } else {
+            (self.at(BLACK, 0.5), self.at(WHITE, 0.07))
+        }
+    }
+
+    /// How dark a recess is at `a`: lighter on a light surface, where a dark
+    /// one reads as a heavy stripe.
+    fn deep(&self, a: f32) -> f32 {
+        if self.light { a * 0.3 } else { a }
     }
 
     /// How far the panel has faded in, from 0 to 1.
@@ -232,6 +322,70 @@ impl Box_<'_> {
     fn point(&self, (x, y): (f32, f32)) -> Point {
         Point::new(self.at.x + x, self.at.y + y)
     }
+
+    /// A bevel round a box: lit along its top and left and shaded along its
+    /// bottom and right while `raised`, the other way round while sunken.
+    fn bevel(
+        &mut self,
+        (x, y): (f32, f32),
+        (w, h): (f32, f32),
+        raised: bool,
+        (lit, shade): (Rgba, Rgba),
+    ) {
+        let (top, bottom) = if raised { (lit, shade) } else { (shade, lit) };
+        self.rect((x, y), (w, 1.0), 0.0, top);
+        self.rect((x, y), (1.0, h), 0.0, top);
+        self.rect((x, y + h - 1.0), (w, 1.0), 0.0, bottom);
+        self.rect((x + w - 1.0, y), (1.0, h), 0.0, bottom);
+    }
+
+    /// A box raised in soft relief: its shadow below and right of it, its
+    /// light above and left, and its `face` over both.
+    fn raised(
+        &mut self,
+        (x, y): (f32, f32),
+        wh: (f32, f32),
+        corner: f32,
+        face: Rgba,
+        (shadow, light): (Rgba, Rgba),
+    ) {
+        self.rect((x + 1.5, y + 1.5), wh, corner, shadow);
+        self.rect((x - 1.0, y - 1.0), wh, corner, light);
+        self.rect((x, y), wh, corner, face);
+    }
+
+    /// A box pressed into the panel: the shadow inside along its top and
+    /// left, and its `face`.
+    fn inset(
+        &mut self,
+        (x, y): (f32, f32),
+        (w, h): (f32, f32),
+        corner: f32,
+        face: Rgba,
+        shadow: Rgba,
+    ) {
+        self.rect((x, y), (w, h), corner, shadow);
+        self.rect((x + 1.0, y + 1.5), (w - 1.0, h - 1.5), corner, face);
+    }
+
+    /// A circle raised in soft relief, as [`Box_::raised`].
+    fn knob(&mut self, (x, y): (f32, f32), r: f32, face: Rgba, (shadow, light): (Rgba, Rgba)) {
+        self.dot((x + 1.5, y + 1.5), r, shadow);
+        self.dot((x - 1.0, y - 1.0), r, light);
+        self.dot((x, y), r, face);
+    }
+
+    /// Square brackets round `x0` to `x1`, from `y0` to `y1`, as a terminal
+    /// draws them.
+    fn brackets(&mut self, (x0, x1): (f32, f32), (y0, y1): (f32, f32), color: Rgba) {
+        let (t, arm) = (1.5, 3.5);
+        for (x, open) in [(x0, true), (x1 - t, false)] {
+            self.rect((x, y0), (t, y1 - y0), 0.0, color);
+            let ax = if open { x } else { x + t - arm };
+            self.rect((ax, y0), (arm, t), 0.0, color);
+            self.rect((ax, y1 - t), (arm, t), 0.0, color);
+        }
+    }
 }
 
 /// 1 for what is on, lit or chosen, and 0 for what is not, to scale what
@@ -267,13 +421,15 @@ pub fn toggle(
                 (0.0, 2.0),
                 (32.0, 16.0),
                 8.0,
-                c.at(c.ink.mix(c.tone, k), 0.12 + 0.5 * k + 0.06 * hv),
+                c.at(c.ink.mix(c.tone, k), 0.12 + c.wash(0.5) * k + 0.06 * hv),
             );
-            b.dot(
-                (8.0 + 16.0 * k, 10.0),
-                6.0,
-                c.at(c.faint.mix(c.ink, k), 1.0),
-            );
+            let knob = if c.light {
+                c.knob
+            } else {
+                c.faint.mix(c.ink, k)
+            };
+            b.dot((8.0 + 16.0 * k, 10.0), 6.0, c.at(knob, 1.0));
+            b.ring((8.0 + 16.0 * k, 10.0), 6.0, 1.0, c.at(c.rim, 1.0));
         }
         Look::Bold => {
             b.rect(
@@ -318,7 +474,7 @@ pub fn toggle(
         }
         Look::Field => {
             b.rect((0.0, 1.0), (36.0, 18.0), 6.0, c.at(c.ink, 0.07 + 0.04 * hv));
-            b.rect((0.0, 1.0), (36.0 * k, 18.0), 6.0, c.at(c.tone, 0.4));
+            b.rect((0.0, 1.0), (36.0 * k, 18.0), 6.0, c.at(c.tone, c.wash(0.4)));
             b.rect((2.0 + 30.0 * k, 5.0), (2.0, 10.0), 1.0, c.at(c.ink, 0.8));
         }
         Look::Dots => {
@@ -331,7 +487,7 @@ pub fn toggle(
                 (0.0, 1.0),
                 (36.0, 18.0),
                 9.0,
-                c.at(c.ink.mix(c.tone, k), 0.08 + 0.3 * k + 0.06 * hv),
+                c.at(c.ink.mix(c.tone, k), 0.08 + c.wash(0.3) * k + 0.06 * hv),
             );
             let middle = b.point((18.0, 10.0));
             let (word, color) = if on {
@@ -342,7 +498,7 @@ pub fn toggle(
             pen.text(b.scene, word, middle, 8.5, color);
         }
         Look::Glow => {
-            b.rect((0.0, 2.0), (34.0, 16.0), 8.0, c.at(BLACK, 0.4));
+            b.rect((0.0, 2.0), (34.0, 16.0), 8.0, c.at(BLACK, c.deep(0.4)));
             b.stroke(
                 (0.5, 2.5),
                 (33.0, 15.0),
@@ -358,8 +514,8 @@ pub fn toggle(
             );
         }
         Look::Hardware => {
-            b.rect((0.0, 2.0), (36.0, 16.0), 4.0, c.at(BLACK, 0.45));
-            b.rect((2.0 + 16.0 * k, 3.5), (16.0, 13.0), 3.0, c.at(CAP, 1.0));
+            b.rect((0.0, 2.0), (36.0, 16.0), 4.0, c.at(BLACK, c.deep(0.45)));
+            b.rect((2.0 + 16.0 * k, 3.5), (16.0, 13.0), 3.0, c.at(c.cap, 1.0));
             b.stroke(
                 (2.0 + 16.0 * k, 3.5),
                 (16.0, 13.0),
@@ -373,8 +529,85 @@ pub fn toggle(
                 c.at(c.faint.mix(c.tone, k), 1.0),
             );
         }
+        Look::Outline => {
+            let edge = c.at(c.ink.mix(c.tone, k), 0.45 + 0.55 * k + 0.1 * hv);
+            b.stroke((1.0, 3.0), (34.0, 14.0), 7.0, 1.5, edge);
+            let x = 8.0 + 20.0 * k;
+            b.ring((x, 10.0), 4.0, 1.5, edge);
+            b.dot((x, 10.0), 2.0 * k, c.at(c.tone, 1.0));
+        }
+        Look::Brutal => {
+            let ink = c.at(c.ink, 1.0);
+            b.rect((3.0, 4.0), (32.0, 15.0), 0.0, ink);
+            b.rect(
+                (1.0, 2.0),
+                (32.0, 15.0),
+                0.0,
+                c.at(c.tint.mix(c.tone, k), 1.0),
+            );
+            b.stroke((1.0, 2.0), (32.0, 15.0), 0.0, 2.0, ink);
+            b.rect((4.0 + 14.0 * k, 5.0), (12.0, 9.0), 0.0, ink);
+        }
+        Look::Retro => {
+            b.rect((0.0, 2.0), (36.0, 16.0), 0.0, c.face());
+            b.bevel((0.0, 2.0), (36.0, 16.0), !on, c.bevel());
+            let lamp = c.at(c.ink.mix(c.tone, k), 0.35 + 0.65 * k + 0.1 * hv);
+            b.dot((18.0 + k, 10.0 + k), 3.0, lamp);
+        }
+        Look::Terminal => {
+            b.brackets((2.0, 34.0), (3.0, 17.0), c.at(c.ink, 0.7 + 0.3 * hv));
+            b.rect((10.0, 5.0), (16.0, 10.0), 0.0, c.at(c.tone, k));
+            b.rect(
+                (10.0, 13.5),
+                (16.0, 1.5),
+                0.0,
+                c.at(c.ink, 0.45 * (1.0 - k)),
+            );
+        }
+        Look::Neumorph => {
+            let (shadow, light) = c.relief();
+            b.inset((0.0, 3.0), (36.0, 14.0), 7.0, c.at(c.tint, 1.0), shadow);
+            b.rect((1.0, 4.5), (35.0, 12.5), 6.0, c.at(c.tone, 0.85 * k));
+            let x = 9.0 + 18.0 * k;
+            b.knob((x, 10.0), 6.0, c.at(c.tint, 1.0), (shadow, light));
+            b.dot((x, 10.0), 2.0 * k + hv, c.at(c.tone, 1.0));
+        }
+        Look::Bars => {
+            for i in 0..4 {
+                let h = 5.0 + 4.0 * i as f32;
+                let a = 0.25 + 0.75 * k + 0.1 * hv;
+                b.rect(
+                    (4.0 + 8.0 * i as f32, 18.0 - h),
+                    (5.0, h),
+                    1.0,
+                    c.at(c.ink.mix(c.tone, k), a),
+                );
+            }
+        }
+        Look::Capsule => {
+            let track = c.at(c.ink.mix(c.tone, k), 0.12 + c.wash(0.6) * k + 0.06 * hv);
+            b.rect((0.0, 1.0), TOGGLE_CAPSULE, 9.0, track);
+            let x = 2.0 + 12.0 * k;
+            b.rect((x, 3.0), (20.0, 14.0), 7.0, c.at(c.knob, 1.0));
+            b.stroke((x, 3.0), (20.0, 14.0), 7.0, 1.0, c.at(c.rim, 1.0));
+        }
+        Look::Minimal => {
+            b.rect((3.0, 9.5), (30.0, 1.0), 0.0, c.at(c.ink, 0.3));
+            b.rect((3.0, 9.5), (30.0 * k, 1.0), 0.0, c.at(c.tone, 1.0));
+            let tick = c.at(c.faint.mix(c.tone, k), 1.0);
+            b.rect(
+                (5.0 + 24.0 * k, 4.0 - hv),
+                (2.0, 12.0 + 2.0 * hv),
+                1.0,
+                tick,
+            );
+        }
     }
 }
+
+/// The capsule toggle's track: the toggle's box, less a pixel above and
+/// below.
+const TOGGLE_CAPSULE: (f32, f32) = (36.0, 18.0);
 
 /// A slider at `at`, its box's top-left corner, `width` long, filled to
 /// `t` from 0 to 1, lit by `hover`, and grown or ringed while `held`.
@@ -402,7 +635,8 @@ pub fn slider(
                 c.at(c.ink, 0.14),
                 c.at(c.tone, 1.0),
             );
-            b.dot((x, 10.0), 5.0 + 1.5 * hv, c.at(c.ink, 1.0));
+            b.dot((x, 10.0), 5.0 + 1.5 * hv, c.at(c.knob, 1.0));
+            b.ring((x, 10.0), 5.0 + 1.5 * hv, 1.0, c.at(c.rim, 1.0));
         }
         Look::Bold => {
             let th = 8.0 + 2.0 * hv;
@@ -449,7 +683,14 @@ pub fn slider(
                 (x - 6.0 - hover, 4.0 - hover),
                 (s, s),
                 3.0,
-                c.at(c.ink, 1.0),
+                c.at(c.knob, 1.0),
+            );
+            b.stroke(
+                (x - 6.0 - hover, 4.0 - hover),
+                (s, s),
+                3.0,
+                1.0,
+                c.at(c.rim, 1.0),
             );
             b.stroke((x - 8.5, 1.5), (17.0, 17.0), 4.0, 1.5, c.at(c.tone, held));
         }
@@ -477,7 +718,8 @@ pub fn slider(
                 c.at(c.ink, 0.18),
                 c.at(c.tone, 1.0),
             );
-            b.dot((x, 8.5), 4.0 + hover, c.at(c.ink, 1.0));
+            b.dot((x, 8.5), 4.0 + hover, c.at(c.knob, 1.0));
+            b.ring((x, 8.5), 4.0 + hover, 1.0, c.at(c.rim, 1.0));
         }
         Look::Field => {
             b.rect(
@@ -486,7 +728,12 @@ pub fn slider(
                 6.0,
                 c.at(c.ink, 0.07 + 0.04 * hover),
             );
-            b.rect((0.0, 0.0), (x, 20.0), 6.0, c.at(c.tone, 0.4 + 0.15 * held));
+            b.rect(
+                (0.0, 0.0),
+                (x, 20.0),
+                6.0,
+                c.at(c.tone, c.wash(0.4 + 0.15 * held)),
+            );
             let mark = if t > 0.02 && t < 0.98 { 0.8 } else { 0.0 };
             b.rect((x - 1.0, 4.0), (2.0, 12.0), 1.0, c.at(c.ink, mark));
         }
@@ -520,28 +767,146 @@ pub fn slider(
             b.dot((x, 10.0), 5.0 + hover, c.at(c.tone, 1.0));
         }
         Look::Glow => {
-            b.rect((0.0, 7.0), (width, 6.0), 3.0, c.at(BLACK, 0.4));
+            b.rect((0.0, 7.0), (width, 6.0), 3.0, c.at(BLACK, c.deep(0.4)));
             b.rect((0.0, 8.5), (x, 3.0), 1.5, c.at(c.tone, 0.85));
             b.dot((x, 10.0), 11.0 + 2.0 * held, c.at(c.tone, 0.25 + 0.1 * hv));
             b.dot((x, 10.0), 5.5, c.at(c.tone, 1.0));
         }
         Look::Hardware => {
             let fx = 7.0 + t * (width - 14.0);
-            b.rect((0.0, 8.0), (width, 4.0), 2.0, c.at(BLACK, 0.45));
+            b.rect((0.0, 8.0), (width, 4.0), 2.0, c.at(BLACK, c.deep(0.45)));
             b.rect((0.0, 9.0), (fx, 2.0), 1.0, c.at(c.tone, 0.8));
-            b.rect((fx - 7.0, 1.0), (14.0, 18.0), 3.0, c.at(CAP, 1.0));
+            b.rect((fx - 7.0, 1.0), (14.0, 18.0), 3.0, c.at(c.cap, 1.0));
             b.stroke(
                 (fx - 7.0, 1.0),
                 (14.0, 18.0),
                 3.0,
                 1.0,
-                c.at(c.ink, 0.15 + 0.2 * hover),
+                c.at(c.ink, 0.15 + 0.2 * hover + if c.light { 0.15 } else { 0.0 }),
             );
             b.rect(
                 (fx - 4.0, 9.5),
                 (8.0, 1.0),
                 0.0,
                 c.at(c.ink.mix(c.tone, held), 1.0),
+            );
+        }
+        Look::Outline => {
+            b.stroke((0.0, 7.0), (width, 6.0), 3.0, 1.0, c.at(c.ink, 0.35));
+            b.rect(
+                (1.5, 8.5),
+                ((x - 1.5).max(0.0), 3.0),
+                1.5,
+                c.at(c.tone, 0.9),
+            );
+            b.dot((x, 10.0), 6.0 + hv, c.at(c.tint, 1.0));
+            b.ring((x, 10.0), 6.0 + hv, 1.5, c.at(c.tone, 1.0));
+        }
+        Look::Brutal => {
+            let ink = c.at(c.ink, 1.0);
+            b.rect((2.0, 8.0), (width, 8.0), 0.0, ink);
+            b.rect((0.0, 6.0), (width, 8.0), 0.0, c.at(c.tint, 1.0));
+            b.rect((0.0, 6.0), (x, 8.0), 0.0, c.at(c.tone, 1.0));
+            b.stroke((0.0, 6.0), (width, 8.0), 0.0, 2.0, ink);
+            let kx = (x - 6.0).clamp(0.0, width - 12.0);
+            b.rect((kx + 2.0, 3.0 + held), (12.0, 16.0), 0.0, ink);
+            b.rect(
+                (kx + held, 1.0 + held),
+                (12.0, 16.0),
+                0.0,
+                c.at(c.tint, 1.0),
+            );
+            b.stroke((kx + held, 1.0 + held), (12.0, 16.0), 0.0, 2.0, ink);
+        }
+        Look::Retro => {
+            b.rect((0.0, 8.0), (width, 4.0), 0.0, c.at(BLACK, c.deep(0.25)));
+            b.bevel((0.0, 8.0), (width, 4.0), false, c.bevel());
+            b.rect(
+                (1.0, 9.0),
+                ((x - 1.0).max(0.0), 2.0),
+                0.0,
+                c.at(c.tone, 0.9),
+            );
+            let tx = (x - 5.0).clamp(0.0, width - 10.0);
+            b.rect((tx, 1.0), (10.0, 18.0), 0.0, c.face());
+            b.bevel((tx, 1.0), (10.0, 18.0), held < 0.5, c.bevel());
+            let (_, shade) = c.bevel();
+            b.rect((tx + 3.0, 7.0), (4.0, 1.0), 0.0, shade);
+            b.rect((tx + 3.0, 10.0), (4.0, 1.0), 0.0, shade);
+            b.rect((tx + 3.0, 13.0), (4.0, 1.0), 0.0, shade);
+        }
+        Look::Terminal => {
+            b.brackets((0.0, width), (2.0, 18.0), c.at(c.ink, 0.7 + 0.3 * hover));
+            let room = width - 12.0;
+            let n = (room / 8.0).floor().max(1.0) as usize;
+            let cw = (room - 2.0 * (n - 1) as f32) / n as f32;
+            for i in 0..n {
+                let cx = 6.0 + i as f32 * (cw + 2.0);
+                if (i as f32 + 0.5) / n as f32 <= t {
+                    b.rect((cx, 5.0), (cw, 10.0), 0.0, c.at(c.tone, 1.0));
+                } else {
+                    b.rect((cx, 13.0), (cw, 2.0), 0.0, c.at(c.ink, 0.3));
+                }
+            }
+        }
+        Look::Neumorph => {
+            let (shadow, light) = c.relief();
+            b.inset((0.0, 6.0), (width, 8.0), 4.0, c.at(c.tint, 1.0), shadow);
+            b.rect(
+                (1.0, 7.5),
+                ((x - 1.0).max(0.0), 6.5),
+                3.0,
+                c.at(c.tone, 0.85),
+            );
+            b.knob((x, 10.0), 7.0 + held, c.at(c.tint, 1.0), (shadow, light));
+            b.dot((x, 10.0), 2.5 + hover, c.at(c.tone, 1.0));
+        }
+        Look::Bars => {
+            let n = ((width / 6.0).floor() as usize).max(2);
+            let step = width / n as f32;
+            for i in 0..n {
+                let h = 4.0 + 14.0 * i as f32 / (n - 1) as f32;
+                let lit = (i as f32 + 0.5) / n as f32 <= t;
+                let color = if lit {
+                    c.at(c.tone, 1.0)
+                } else {
+                    c.at(c.ink, 0.18 + 0.08 * hover)
+                };
+                b.rect(
+                    (i as f32 * step, 19.0 - h),
+                    ((step - 2.0).max(1.0), h),
+                    1.0,
+                    color,
+                );
+            }
+        }
+        Look::Capsule => {
+            b.track(
+                (8.0, 4.0),
+                (width, x),
+                2.0,
+                c.at(c.ink, 0.14),
+                c.at(c.tone, 1.0),
+            );
+            let kx = x - 11.0 - hv;
+            b.rect((kx, 3.0), (22.0 + 2.0 * hv, 14.0), 7.0, c.at(c.knob, 1.0));
+            b.stroke(
+                (kx, 3.0),
+                (22.0 + 2.0 * hv, 14.0),
+                7.0,
+                1.0,
+                c.at(c.rim, 1.0),
+            );
+            b.rect((x - 4.0, 9.5), (8.0, 1.0), 0.5, c.at(c.tone, 1.0));
+        }
+        Look::Minimal => {
+            b.rect((0.0, 10.0), (width, 1.0), 0.0, c.at(c.ink, 0.22));
+            b.rect((0.0, 10.0), (x, 1.0), 0.0, c.at(c.tone, 1.0));
+            b.rect(
+                (x - 1.0, 3.0 - hv),
+                (2.0, 14.0 + 2.0 * hv),
+                1.0,
+                c.at(c.tone, 1.0),
             );
         }
     }
@@ -585,11 +950,20 @@ pub fn choice(
         match look {
             Look::Soft => {
                 b.rect((0.0, 0.0), (width, 22.0), 11.0, c.at(c.ink, 0.06));
-                b.rect(
+                // On a light surface, the chosen one a white pill on the
+                // grey, as light schemes have it.
+                let (fill, a) = if c.light {
+                    (c.knob, any)
+                } else {
+                    (c.tone, 0.3 * any)
+                };
+                b.rect((2.0 + pick, 2.0), (seg - 4.0, 18.0), 9.0, c.at(fill, a));
+                b.stroke(
                     (2.0 + pick, 2.0),
                     (seg - 4.0, 18.0),
                     9.0,
-                    c.at(c.tone, 0.3 * any),
+                    1.0,
+                    c.at(c.rim, any),
                 );
             }
             Look::Bold => {
@@ -605,7 +979,7 @@ pub fn choice(
                     (pick + left, 1.0),
                     (seg - left - 0.5 - 0.5 * last, 20.0),
                     ends(10.0),
-                    c.at(c.tone, 0.28 * any),
+                    c.at(c.tone, c.wash(0.28) * any),
                 );
                 b.stroke(
                     (0.75, 0.75),
@@ -629,7 +1003,7 @@ pub fn choice(
                     (2.0 + pick, 2.0),
                     (seg - 4.0, 18.0),
                     3.0,
-                    c.at(c.tone, 0.3 * any),
+                    c.at(c.tone, c.wash(0.3) * any),
                 );
             }
             Look::Line => {
@@ -644,7 +1018,12 @@ pub fn choice(
             }
             Look::Field => {
                 b.rect((0.0, 0.0), (width, 22.0), 6.0, c.at(c.ink, 0.07));
-                b.corners((pick, 0.0), (seg, 22.0), ends(6.0), c.at(c.tone, 0.4 * any));
+                b.corners(
+                    (pick, 0.0),
+                    (seg, 22.0),
+                    ends(6.0),
+                    c.at(c.tone, c.wash(0.4) * any),
+                );
             }
             Look::Dots => {
                 b.dot((pick + seg / 2.0, 19.5), 2.0, c.at(c.tone, any));
@@ -652,7 +1031,10 @@ pub fn choice(
             }
             Look::Labels => {
                 for i in 0..n {
-                    let fill = c.at(c.ink.mix(c.tone, s(i)), 0.06 + 0.03 * h(i) + 0.19 * s(i));
+                    let fill = c.at(
+                        c.ink.mix(c.tone, s(i)),
+                        0.06 + 0.03 * h(i) + c.wash(0.19) * s(i),
+                    );
                     b.rect((i as f32 * seg + 2.0, 1.0), (seg - 4.0, 20.0), 10.0, fill);
                 }
             }
@@ -661,7 +1043,7 @@ pub fn choice(
                     (2.0 + pick, 2.0),
                     (seg - 4.0, 18.0),
                     6.0,
-                    c.at(c.tone, 0.15 * any),
+                    c.at(c.tone, c.wash(0.15) * any),
                 );
                 b.rect(
                     (pick + 6.0, 19.0),
@@ -672,8 +1054,8 @@ pub fn choice(
                 color = Box::new(move |i| standing(i, c.tone));
             }
             Look::Hardware => {
-                b.rect((0.0, 0.0), (width, 22.0), 4.0, c.at(BLACK, 0.4));
-                b.rect((2.0 + pick, 2.0), (seg - 4.0, 18.0), 3.0, c.at(CAP, any));
+                b.rect((0.0, 0.0), (width, 22.0), 4.0, c.at(BLACK, c.deep(0.4)));
+                b.rect((2.0 + pick, 2.0), (seg - 4.0, 18.0), 3.0, c.at(c.cap, any));
                 b.stroke(
                     (2.0 + pick, 2.0),
                     (seg - 4.0, 18.0),
@@ -690,6 +1072,103 @@ pub fn choice(
                     );
                 }
                 color = Box::new(move |i| standing(i, c.tone));
+            }
+            Look::Outline => {
+                b.stroke(
+                    (0.75, 0.75),
+                    (width - 1.5, 20.5),
+                    6.0,
+                    1.0,
+                    c.at(c.ink, 0.3),
+                );
+                b.stroke(
+                    (2.0 + pick, 2.0),
+                    (seg - 4.0, 18.0),
+                    5.0,
+                    1.5,
+                    c.at(c.tone, any),
+                );
+                color = Box::new(move |i| standing(i, c.tone));
+            }
+            Look::Brutal => {
+                let ink = c.at(c.ink, 1.0);
+                b.rect((2.0, 2.0), (width - 2.0, 20.0), 0.0, ink);
+                b.rect((0.0, 0.0), (width - 2.0, 20.0), 0.0, c.at(c.tint, 1.0));
+                let last = chosen.unwrap_or(0) + 1 == n;
+                let w = if last { seg - 2.0 } else { seg };
+                b.rect((pick, 0.0), (w, 20.0), 0.0, c.at(c.tone, any));
+                b.stroke((0.0, 0.0), (width - 2.0, 20.0), 0.0, 2.0, ink);
+                for k in 1..n {
+                    b.rect((seg * k as f32 - 1.0, 0.0), (2.0, 20.0), 0.0, ink);
+                }
+                color = Box::new(move |i| standing(i, c.tint));
+                words_y = 10.0;
+            }
+            Look::Retro => {
+                for i in 0..n {
+                    let x = i as f32 * seg;
+                    b.rect((x + 1.0, 1.0), (seg - 2.0, 20.0), 0.0, c.face());
+                    b.bevel(
+                        (x + 1.0, 1.0),
+                        (seg - 2.0, 20.0),
+                        chosen != Some(i),
+                        c.bevel(),
+                    );
+                }
+                color = Box::new(move |i| standing(i, c.tone));
+            }
+            Look::Terminal => {
+                b.brackets(
+                    (pick + 6.0, pick + seg - 6.0),
+                    (3.0, 19.0),
+                    c.at(c.tone, any),
+                );
+                color = Box::new(move |i| standing(i, c.tone));
+            }
+            Look::Neumorph => {
+                let relief = c.relief();
+                b.inset((0.0, 0.0), (width, 22.0), 8.0, c.at(c.tint, 1.0), relief.0);
+                let lifted = (
+                    relief.0.alpha(relief.0.a as f32 / 255.0 * any),
+                    relief.1.alpha(relief.1.a as f32 / 255.0 * any),
+                );
+                b.raised(
+                    (3.0 + pick, 3.0),
+                    (seg - 6.0, 16.0),
+                    6.0,
+                    c.at(c.tint, any),
+                    lifted,
+                );
+                color = Box::new(move |i| standing(i, c.tone));
+            }
+            Look::Bars => {
+                for i in 0..n {
+                    let lit = s(i);
+                    for j in 0..3 {
+                        let h = 2.0 + 2.0 * j as f32;
+                        let x = i as f32 * seg + seg / 2.0 - 6.0 + 4.0 * j as f32;
+                        let color = c.at(c.ink.mix(c.tone, lit), 0.25 + 0.75 * lit);
+                        b.rect((x, 21.0 - h), (3.0, h), 0.5, color);
+                    }
+                }
+                words_y = 8.0;
+                color = Box::new(move |i| standing(i, c.tone));
+            }
+            Look::Capsule => {
+                b.rect((0.0, 0.0), (width, 22.0), 11.0, c.at(c.ink, 0.08));
+                b.rect((2.0 + pick, 2.0), (seg - 4.0, 18.0), 9.0, c.at(c.tone, any));
+                color = Box::new(move |i| standing(i, c.tint));
+            }
+            Look::Minimal => {
+                for k in 1..n {
+                    b.rect(
+                        (seg * k as f32 - 0.5, 6.0),
+                        (1.0, 10.0),
+                        0.0,
+                        c.at(c.ink, 0.2),
+                    );
+                }
+                color = Box::new(move |i| standing(i, c.ink));
             }
         }
     }
@@ -744,5 +1223,55 @@ mod tests {
                 }
             }
         });
+    }
+
+    /// On a light scheme's surface, as on a dark one's, each control of
+    /// every look stands out: some pixel of it is a third of a channel's
+    /// range from the surface at least.
+    #[test]
+    fn every_look_s_controls_show_on_a_light_surface_as_on_a_dark_one() {
+        type Draw = fn(&mut Scene, &mut Pen, Look, Point, Ink);
+        use crate::theme::schemes::{TONISH, named};
+        let tonish = named(TONISH);
+        for theme in [tonish.dark.theme, tonish.light.theme] {
+            let c = Ink::new(&theme, 1.0);
+            let at = Point::new(10.0, 10.0);
+            for look in Look::ALL {
+                let controls: [(&str, Draw); 4] = [
+                    ("toggle on", |s, pen, l, at, c| {
+                        toggle(s, pen, l, at, true, false, c)
+                    }),
+                    ("toggle off", |s, pen, l, at, c| {
+                        toggle(s, pen, l, at, false, false, c)
+                    }),
+                    ("slider", |s, _, l, at, c| {
+                        slider(s, l, at, 150.0, 0.6, false, false, c)
+                    }),
+                    ("choice", |s, pen, l, at, c| {
+                        choice(s, pen, l, at, 150.0, &["A", "B"], Some(1), None, c)
+                    }),
+                ];
+                for (name, draw) in controls {
+                    let mut scene = Scene::new();
+                    with_pen(|pen| draw(&mut scene, pen, look, at, c));
+                    let (w, h) = (180, 50);
+                    let bg = theme.surface;
+                    let mut px = [bg.b, bg.g, bg.r, 255].repeat(w * h);
+                    renderer::cpu::draw(&mut px, w, h, 1.0, &scene.shapes);
+                    let most = (px.chunks(4))
+                        .map(|p| {
+                            let d = |a: u8, b: u8| a.abs_diff(b);
+                            d(p[0], bg.b).max(d(p[1], bg.g)).max(d(p[2], bg.r))
+                        })
+                        .max()
+                        .unwrap();
+                    let light = theme.light;
+                    // Some looks keep an off toggle quiet on a dark surface.
+                    if light || name != "toggle off" {
+                        assert!(most >= 85, "{look:?}'s {name}, light {light}: {most}");
+                    }
+                }
+            }
+        }
     }
 }

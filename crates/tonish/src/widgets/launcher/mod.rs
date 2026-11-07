@@ -113,17 +113,27 @@ pub struct Launcher {
     placement: Placement,
 }
 
+/// What the launcher finds and runs, and where its card opens, follows
+/// `settings` from now, on a bar fitted to `fit`.
+pub fn configure(settings: &config::LauncherSettings, fit: Fit) {
+    let vertical = fit.orientation == Orientation::Vertical;
+    let placement = Placement::of(settings, vertical);
+    state().configure(settings, placement, vertical);
+}
+
 impl Launcher {
     /// How far across the bar its glass reaches.
     pub(crate) fn across(&self) -> f32 {
         ICON * self.k
     }
 
+    /// One drawn as `settings` have it. What it finds and runs follows
+    /// the bar's, which [`configure`] sets, since the settings panel draws
+    /// launchers of its own, on a bar that runs along the top wherever the
+    /// real one runs.
     pub fn new(settings: &config::LauncherSettings, size: f32, fit: Fit) -> Self {
         let k = fit.scale(ICON);
-        let vertical = fit.orientation == Orientation::Vertical;
-        let placement = Placement::of(settings, vertical);
-        state().configure(settings, placement, vertical);
+        let placement = Placement::of(settings, fit.orientation == Orientation::Vertical);
         let look = |label: &str, color: &str| Look {
             label: label.to_owned(),
             color: color.to_owned(),

@@ -4,11 +4,13 @@
 //! of their sections, folded until unfolded, under a strip of the tabs,
 //! which scrolls, in `scroll.rs`. In each section, groups of rows, each a
 //! setting with a slider, a toggle, a choice, a field, or a picker of how
-//! the controls look or of the font, in `fontlist.rs`, from the table in
-//! `pages.rs`. It grows with the font, by the sizes in `metrics.rs`. It can
+//! the controls look or of the font, in `fontlist.rs`, from the tables in
+//! `pages/`. It grows with the font, by the sizes in `metrics.rs`. It can
 //! fill the monitor, as a card of its own, and then shows under each row
-//! what its setting does, and beside the rows an animation of what the one
-//! under the pointer changes, from `demo/`.
+//! what its setting does, its groups in two columns where the monitor is
+//! wide enough, and beside the motions' settings an animation of what the
+//! one under the pointer changes, from `demo/`, which runs only while it
+//! is in sight.
 //!
 //! What it changes goes to [`Changes`], over the user's file, and applies at
 //! once: toggles, choices and picks as they are pressed, sliders as they are
@@ -44,6 +46,12 @@ impl Settings {
         let [a, b] = layout::field_rect(&tests::show_on(self, size, path));
         (card[0].x + (a.x + b.x) / 2.0, card[0].y + (a.y + b.y) / 2.0)
     }
+
+    /// For the shell's tests: row `path` on a card `size` large, its
+    /// section unfolded and scrolled to.
+    pub(crate) fn show(&mut self, path: &str, size: (f32, f32)) {
+        tests::show_on(self, size, path);
+    }
 }
 mod widgets;
 
@@ -66,13 +74,11 @@ pub use metrics::{Metrics, card_size};
 /// runs on past its room.
 const ROWS_FADE: f32 = 16.0;
 const STRIP_FADE: f32 = 28.0;
-/// Filling the monitor: the animation's width, at most, beside the rows,
-/// which take the rest, the room between them, and the share of the room it
-/// takes on a monitor too narrow for all of it. It keeps its size as the
-/// font grows, as the controls do.
-const DETAIL: f32 = 400.0;
-const DETAIL_GAP: f32 = 28.0;
-const DETAIL_SHARE: f32 = 0.32;
+/// Filling the monitor: the narrowest each of two columns of groups is,
+/// and the widest the motions' animation is alone in a column. They keep
+/// their size as the font grows, as the controls do.
+const TWO_COLUMNS: f32 = 520.0;
+const STAGE: f32 = 640.0;
 /// A choice's segment, the small bar of corners before a radius's slider
 /// and the room between it and the track, and a colour's swatch, its
 /// radius and the room each takes along its row: controls, which keep their
@@ -127,10 +133,13 @@ pub struct Settings {
     /// The sections unfolded, by page and tab; all are folded at first.
     open: HashSet<(usize, usize)>,
     full: bool,
-    /// Filling the monitor, the setting whose animation shows, by its path,
+    /// Filling the monitor, the motion whose animation shows, by its path,
     /// and since when: the last one the pointer was on, which stays as the
     /// pointer goes to read about it.
     focus: Option<(&'static str, Instant)>,
+    /// Whether the motions' animation was in sight as the panel was last
+    /// drawn.
+    staged: bool,
     /// Filling the monitor, the lines what each row does takes, by its path
     /// and the width it is set in, measured as the rows are drawn, so that
     /// the layout, which hit-testing needs without a font, gives each row
@@ -147,6 +156,18 @@ pub struct Settings {
     /// A slider while it is held, as it was on the monitor when pressed,
     /// and the value under the pointer.
     held: Option<(&'static Row, Slider, f32)>,
+    /// The setting last changed with a slider, and what it was before.
+    changed: Option<(&'static str, Value)>,
+    /// Filling the monitor, on the Bar page: how long each widget is in the
+    /// strip, which draws it as the bar does, measured as the panel was
+    /// drawn.
+    widget_lengths: HashMap<String, f32>,
+    /// The size of the panel of the widget whose settings show, measured as
+    /// it was drawn.
+    preview_size: Option<(f32, f32)>,
+    /// Whether it shows a widget's panel, whose figures change as it is
+    /// drawn.
+    previewing: bool,
     picking: Option<Kind>,
     /// The colour schemes are open.
     schemes: bool,
@@ -178,7 +199,7 @@ impl Settings {
     /// Whether it shows the About page, whose figures change as it is
     /// drawn.
     pub fn live(&self) -> bool {
-        self.page == pages::ABOUT
+        self.page == pages::ABOUT || self.previewing
     }
 
     /// Whether it fills the monitor, rather than hangs as a panel.
@@ -193,9 +214,10 @@ impl Settings {
         self.dragging = None;
     }
 
-    /// Filling the monitor, its animation runs.
+    /// Filling the monitor, the motions' animation runs, while it is in
+    /// sight.
     pub fn animating(&self) -> bool {
-        self.full && self.focus.is_some()
+        self.full && self.staged
     }
 
     pub fn holding(&self) -> bool {
@@ -229,9 +251,18 @@ impl Settings {
             && !self.schemes
             && self.held.is_none()
             && let Some(row) = self.row_at(local, size)
+            && demo::shows(row.path)
             && self.focus.is_none_or(|(path, _)| path != row.path)
         {
             self.focus = Some((row.path, Instant::now()));
+            // Another motion looked at drops the last one's comparison.
+            if self
+                .changed
+                .as_ref()
+                .is_some_and(|(path, _)| *path != row.path)
+            {
+                self.changed = None;
+            }
             changed = true;
         }
         changed
@@ -284,7 +315,13 @@ impl Settings {
                 Response::Redraw
             }
             Some(Hit::Close) => Response::Close,
-            Some(Hit::Unset(path)) => Response::Unset(row_of(path).map_or(vec![path], Row::paths)),
+            Some(Hit::Unset(path)) => {
+                // Reset, it has nothing to compare any more.
+                if self.changed.as_ref().is_some_and(|(p, _)| *p == path) {
+                    self.changed = None;
+                }
+                Response::Unset(row_of(path).map_or(vec![path], Row::paths))
+            }
             Some(Hit::Full) => {
                 let tab = self.tab(size);
                 self.full = !self.full;
@@ -438,7 +475,14 @@ impl Settings {
                 },
                 v,
             )) => Response::Change(c.changes(round_corners((c.get)(config), v))),
-            Some((row, _, v)) => Response::Change(vec![(row.path, Value::Number(v))]),
+            Some((row, _, v)) => {
+                // What it was, for its animation to show beside what it is.
+                let was = (row.get)(config);
+                if was != Value::Number(v) {
+                    self.changed = Some((row.path, was));
+                }
+                Response::Change(vec![(row.path, Value::Number(v))])
+            }
             None => Response::Nothing,
         }
     }

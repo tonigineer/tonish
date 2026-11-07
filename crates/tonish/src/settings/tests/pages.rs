@@ -6,13 +6,13 @@ use super::*;
 #[test]
 fn every_section_and_every_row_scrolls_into_sight() {
     for screen in [size(), SCREEN] {
-        for (page, p) in PAGES.iter().enumerate() {
+        for page in 0..PAGES.len() {
             let mut s = Settings {
                 page,
                 full: screen == SCREEN,
                 ..Settings::default()
             };
-            for (tab, t) in p.tabs.iter().enumerate() {
+            for (tab, t) in s.tabs().iter().enumerate() {
                 scroll_to(&mut s, screen, tab);
                 let laid = s.lay(screen);
                 assert_eq!(s.tab(screen), tab, "{}", t.name);
@@ -96,7 +96,7 @@ fn many_tabs_slide_in_their_strip_to_keep_the_one_read_in_sight() {
 #[test]
 fn appearance_holds_the_looks_and_the_bar_its_parts_and_their_widgets() {
     let names: Vec<_> = PAGES.iter().map(|p| p.name).collect();
-    assert_eq!(names, ["Appearance", "Bar", "System", "About"]);
+    assert_eq!(names, ["Appearance", "Bar", "About"]);
     let tabs = |page: usize| PAGES[page].tabs.iter().map(|t| t.name).collect::<Vec<_>>();
     let looks = ["General", "Panels", "Frame", "Animations", "Controls"];
     assert_eq!(tabs(0), looks);
@@ -110,7 +110,7 @@ fn a_press_on_a_page_or_a_tab_shows_it() {
     let config = Config::default();
     let at = middle(page_rect(m(), 2, size().1));
     assert_eq!(press(&mut s, at, &config), Response::Redraw);
-    assert_eq!(PAGES[s.page].name, "System");
+    assert_eq!(PAGES[s.page].name, "About");
     assert!(
         s.tab_rects(size()).is_empty(),
         "a page of one tab shows none"

@@ -534,7 +534,7 @@ impl Net {
             .map(|(label, _)| pen.width(label, small))
             .fold(0.0, f32::max);
         let x = x0 + pad + labels + g(12.0);
-        let face = Face::Of(Family::Mono);
+        let face = Face::Of(Family::Sans);
         let room = x1 - pad - x;
         for (k, (label, value)) in lines.iter().enumerate() {
             let y = y0 + pad + head + line * (k as f32 + 0.5);
@@ -837,7 +837,7 @@ mod tests {
     #[test]
     fn a_value_too_long_for_its_room_is_cut_short_with_an_ellipsis() {
         with_pen(|pen| {
-            let face = Face::Of(Family::Mono);
+            let face = Face::Of(Family::Sans);
             let long = "2003:e8:371d:d800:5508:b78e:39f4:5503/128";
             let room = pen.width_in(face, "2003:e8:371d:d800", 10.0);
             let cut = fitted(pen, face, long, 10.0, room);

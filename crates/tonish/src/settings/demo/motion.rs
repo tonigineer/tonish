@@ -1,37 +1,33 @@
-use engine::Side;
 use renderer::shapes::{Neck, Wave};
-use renderer::{Liquid, Point, Rgba, RoundedRect, Shape};
+use renderer::{Liquid, Point, Rgba};
 
-use super::clip::hung;
 use super::marks::{dashes, pointer};
-use super::monitor::zoom;
 use super::{Ctx, View};
-use crate::config::Motion;
-use crate::hang::Edges;
 use crate::liquid;
 use crate::motion::{Spring, smoothstep};
 use crate::panel::Orientation;
 use crate::settings::layout::rect;
 use crate::settings::pages::largest;
+use crate::widgets::Align;
 
-/// A panel to wobble, and one pulled off the bar, as wide as panels are for
-/// their size, which sets how thick their neck of goo is.
-const CARD: (f32, f32) = (112.0, 96.0);
-const OFF: (f32, f32) = (360.0, 110.0);
+/// The panel on its journey, as wide as panels are for their size, which
+/// sets how thick its neck of goo is.
+const OFF: (f32, f32) = (340.0, 150.0);
 
-/// A spring from `from` to `to` with `motion`, `t` seconds after it set
-/// off, stepped as a frame steps the shell's.
-pub(super) fn sprung(from: f32, to: f32, motion: Motion, t: f32) -> f32 {
-    let mut s = Spring::new(from);
-    s.aim(to, motion.stiffness, motion.damping);
-    let mut left = t.max(0.0);
-    while left > 0.0 {
-        s.step(STEP.min(left));
-        left -= STEP;
-    }
-    s.value
-}
-
+/// How long the journey takes, which every motion's demo loops on, and its
+/// moments: the panel grows out of the bar at `POP`, the hand pulls it
+/// from `PULL` for `PULL_FOR` seconds and lets go at `LET_GO`, and it folds
+/// away at `FOLD`.
+pub(super) const JOURNEY: f32 = 3.4;
+const POP: f32 = 0.15;
+const PULL: f32 = 0.9;
+const PULL_FOR: f32 = 0.7;
+const LET_GO: f32 = 1.9;
+const FOLD: f32 = 2.3;
+/// How far past the neck's breaking the hand pulls, and the farthest it
+/// breaks that the stage has room for: the distance slider's most.
+const BEYOND: f32 = 50.0;
+const FARTHEST: f32 = 300.0;
 const STEP: f32 = 1.0 / 120.0;
 
 /// A panel off the bar, `card` on the stage, and the bar along the top of
@@ -111,16 +107,10 @@ fn neck(ctx: &Ctx, x: f32, (edge, top): (f32, f32), det: f32, wide: f32) -> Neck
     }
 }
 
-/// A panel pulled `off` out of the bar on the stage of [`track`], with a
-/// neck while it holds and waves `since` seconds after it broke.
-fn pulled(ctx: &mut Ctx, v: View, t: f32, off: f32, held: bool, since: Option<f32>) -> Point {
-    let x = ctx.size().0 / v.s / 2.0;
-    let card = rect(x - OFF.0 / 2.0, t + off, x + OFF.0 / 2.0, t + off + OFF.1);
-    off_bar(ctx, (v, t), (x, card), off, held, since)
-}
-
-/// As [`pulled`], with the panel's box `card` on the monitor, its middle
-/// `x` across. Returns where its grip is.
+/// A panel pulled `off` out of the bar on the stage of [`track`], its box
+/// `card` on the monitor, its middle `x` across, with a neck while it is
+/// `held` and waves `since` seconds after the neck broke. Returns where its
+/// grip is.
 fn off_bar(
     ctx: &mut Ctx,
     (v, t): (View, f32),
@@ -152,127 +142,31 @@ fn off_bar(
     v.p(x, t + off + 9.0)
 }
 
-/// How far a pull `p` seconds in has gone: from 0 at `start` out to
-/// `reach` over `out` seconds, resting there until `back`, and home again
-/// over `home` seconds.
-fn out_and_back(p: f32, reach: f32, (start, out, back, home): (f32, f32, f32, f32)) -> f32 {
-    if p < start {
-        0.0
-    } else if p < start + out {
-        reach * smoothstep(start, start + out, p)
-    } else if p < back {
-        reach
-    } else {
-        reach * (1.0 - smoothstep(back, back + home, p))
-    }
+/// Where the journey is: how far the panel has grown out, how much it is
+/// stretched, how far off the bar it is, where the hand is, and when the
+/// neck broke.
+struct Journey {
+    grown: f32,
+    squash: f32,
+    off: f32,
+    hand: f32,
+    broke: Option<f32>,
 }
 
-/// Whether the neck joins the panel to the bar: until it breaks, and again
-/// as the panel is let go back into the bar.
-fn holds(unbroken: bool, p: f32, back: f32, off: f32) -> bool {
-    unbroken || (p >= back && off < 8.0)
-}
-
-/// When a pull that eases from 0 out to `reach` over `secs` seconds first
-/// gets `to` out.
-fn reaching(reach: f32, secs: f32, to: f32) -> f32 {
-    let (mut lo, mut hi) = (0.0f32, 1.0f32);
-    for _ in 0..24 {
-        let mid = (lo + hi) / 2.0;
-        if reach * smoothstep(0.0, 1.0, mid) < to {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    hi * secs
-}
-
-pub(super) fn distance(ctx: &mut Ctx) {
-    let d = ctx.c.animation.detaching.distance;
-    let (v, t) = track(ctx, 300.0 + 40.0);
-    let reach = d + 40.0;
-    let p = ctx.phase();
-    let (start, out, back) = (0.3, 1.6, 2.6);
-    let off = out_and_back(p, reach, (start, out, back, 0.8));
-    let broke = start + reaching(reach, out, d);
-    let held = holds(p < broke, p, back, off);
-    let since = (p >= broke && p < back + 0.8).then_some(p - broke);
-    let line = ctx.mark(0.55);
-    dashes(ctx, Orientation::Horizontal, v.p(0.0, t + d).y, line);
-    let grip = pulled(ctx, v, t, off, held, since);
-    if (start..back).contains(&p) {
-        pointer(ctx, grip);
-    }
-    ctx.say("the neck breaks at the dashes");
-}
-
-pub(super) fn hold(ctx: &mut Ctx) {
-    let a = ctx.c.animation.detaching;
-    let d = a.distance.min(220.0);
-    let (v, t) = track(ctx, 260.0);
-    let reach = d + 40.0;
-    let p = ctx.phase();
-    let (start, out, back) = (0.3, 1.8, 2.5);
-    let hand = if (start..start + out).contains(&p) {
-        reach * (p - start) / out
-    } else {
-        out_and_back(p, reach, (start, out, back, 0.6))
-    };
-    // The bar holds it back as it holds a card, the less the more the neck
-    // has stretched.
-    let broke = hand >= d || p >= start + out;
-    let off = if broke {
-        hand
-    } else {
-        hand - hand * a.pull * (1.0 - (hand / d).min(1.0))
-    };
-    let held = holds(!broke, p, back, off);
-    let since = (p >= start && broke && p < back).then(|| p - (start + out * d / reach));
-    let grip = pulled(ctx, v, t, off, held, since);
-    if (start..back).contains(&p) {
-        let hand = v.p(0.0, t + hand + 9.0);
-        let at = Point::new(grip.x, hand.y);
-        let band = ctx.ink(0.35);
-        if at.y > grip.y + 1.0 {
-            ctx.rect((grip.x - 0.6, grip.y), (grip.x + 0.6, at.y), band);
-        }
-        pointer(ctx, at);
-    }
-    ctx.say("the bar holds the panel back");
-}
-
-pub(super) fn ripples(ctx: &mut Ctx) {
-    let d = ctx.c.animation.detaching.distance.min(160.0);
-    let (v, t) = track(ctx, 200.0);
-    let p = ctx.phase();
-    let (start, out, back) = (0.2, 0.35, 2.0);
-    let reach = d + 30.0;
-    let off = out_and_back(p, reach, (start, out, back, 0.5));
-    let broke = start + reaching(reach, out, d);
-    let held = holds(p < broke, p, back, off);
-    let since = (p >= broke).then_some(p - broke);
-    pulled(ctx, v, t, off, held, since);
-    ctx.say("as it leaves the bar");
-}
-
-/// A panel's whole way with every spring as a preset sets them: it grows
-/// out of the bar, is pulled off it, stretching as it goes and wobbling as
-/// it stops, and folds away, stepped as the shell steps a card.
-pub(super) fn feel(ctx: &mut Ctx) {
+/// The journey `p` seconds in, with every spring as the settings have it,
+/// stepped as the shell steps a card. The bar holds the panel back from
+/// the hand, the less the more the neck has stretched, until it breaks.
+fn journey(ctx: &Ctx, p: f32) -> Journey {
     let a = ctx.c.animation;
-    let d = a.detaching.distance.min(250.0);
-    let reach = d + 50.0;
-    let (v, t) = track(ctx, 300.0);
-    let p = ctx.phase();
-    let (pop, pull, letgo, fold) = (0.15, 1.0, 1.9, 2.3);
-    let hand = |time: f32| reach * smoothstep(pull, pull + 0.5, time);
+    let d = a.detaching.distance.min(FARTHEST);
+    let reach = d + BEYOND;
+    let hand = |time: f32| reach * smoothstep(PULL, PULL + PULL_FOR, time);
     let (mut grow, mut off, mut squash) = (Spring::new(0.0), Spring::new(0.0), Spring::new(0.0));
     let mut broke = None;
     let mut time = 0.0;
     while time < p {
-        if time >= pop {
-            let (to, m) = if time < fold {
+        if time >= POP {
+            let (to, m) = if time < FOLD {
                 (1.0, a.popout)
             } else {
                 (0.0, a.fold)
@@ -282,7 +176,6 @@ pub(super) fn feel(ctx: &mut Ctx) {
         if broke.is_none() && off.value >= d {
             broke = Some(time);
         }
-        // Held back by the bar until the neck breaks, as in [`hold`].
         let h = hand(time);
         let to = match broke {
             Some(_) => h,
@@ -296,10 +189,30 @@ pub(super) fn feel(ctx: &mut Ctx) {
         }
         time += STEP;
     }
-    let (g, k, off) = (grow.value.max(0.0), squash.value, off.value);
+    Journey {
+        grown: grow.value.max(0.0),
+        squash: squash.value,
+        off: off.value,
+        hand: hand(p),
+        broke,
+    }
+}
+
+/// The journey drawn as it is `p` seconds in: the bar along the stage's
+/// top, the dashes where the neck breaks if `marked`, the panel, and the
+/// hand pulling it, a thread from its grip while the bar holds it back.
+fn draw_journey(ctx: &mut Ctx, p: f32, marked: bool) {
+    let (v, t) = track(ctx, ctx.farthest.min(FARTHEST) + BEYOND);
+    if marked {
+        let d = ctx.c.animation.detaching.distance.min(FARTHEST);
+        let line = ctx.mark(0.55);
+        dashes(ctx, Orientation::Horizontal, v.p(0.0, t + d).y, line);
+    }
+    let j = journey(ctx, p);
     let x = ctx.size().0 / v.s / 2.0;
     // As the shell grows a card: wider as it gets deeper, and stretched
     // along its way, deeper and narrower.
+    let (g, k) = (j.grown, j.squash);
     let wide = OFF.0
         * (0.3 + 0.7 * smoothstep(0.0, 0.9, g))
         * (1.0 + (g - 1.0).max(0.0) * 0.5)
@@ -315,8 +228,8 @@ pub(super) fn feel(ctx: &mut Ctx) {
             x + wide / 2.0,
             t - 2.0 * OFF.1,
         )
-    } else if broke.is_some() {
-        let mid = t + off + OFF.1 / 2.0;
+    } else if j.broke.is_some() {
+        let mid = t + j.off + OFF.1 / 2.0;
         rect(
             x - wide / 2.0,
             mid - deep / 2.0,
@@ -324,163 +237,110 @@ pub(super) fn feel(ctx: &mut Ctx) {
             mid + deep / 2.0,
         )
     } else {
-        rect(x - wide / 2.0, t + off, x + wide / 2.0, t + off + deep)
+        rect(x - wide / 2.0, t + j.off, x + wide / 2.0, t + j.off + deep)
     };
-    let held = broke.is_none() && g >= 0.002;
-    let grip = off_bar(ctx, (v, t), (x, card), off, held, broke.map(|b| p - b));
-    if (pull..letgo).contains(&p) {
-        pointer(ctx, grip);
+    let held = j.broke.is_none() && g >= 0.002;
+    let since = j.broke.map(|b| p - b);
+    let grip = off_bar(ctx, (v, t), (x, card), j.off, held, since);
+    contents(ctx, v.rect(card), smoothstep(0.5, 1.0, g), p);
+    if (PULL..LET_GO).contains(&p) {
+        let at = Point::new(grip.x, v.p(0.0, t + j.hand + 9.0).y.max(grip.y));
+        if at.y > grip.y + 1.0 {
+            let thread = ctx.ink(0.35);
+            ctx.rect((grip.x - 0.6, grip.y), (grip.x + 0.6, at.y), thread);
+        }
+        pointer(ctx, at);
     }
-    ctx.say("grows out, is pulled off and folds away");
 }
 
-/// The bar along the stage's top, running on past both its sides, for the
-/// motions, which happen under it. Returns how thick it is, on the monitor.
-fn top_bar(ctx: &mut Ctx, v: View) -> f32 {
-    let t = ctx.c.bar.thickness;
-    let (w, _) = ctx.size();
-    let e = Edges {
-        radii: [0.0; 4],
-        inverse_radius: 0.0,
-        border: ctx.c.border * v.s,
-    };
-    let r = [
-        Point::new(v.o.x - 10.0, v.o.y),
-        Point::new(v.o.x + w + 10.0, v.o.y + t * v.s),
-    ];
-    let colors = (ctx.fill(), ctx.line());
-    hung(ctx.scene, ctx.stage, r, Side::Below, false, e, 0.0, colors);
-    t
+/// A preset: every spring at once.
+pub(super) fn feel(ctx: &mut Ctx) {
+    draw_journey(ctx, ctx.phase(), false);
+    ctx.say("grows out, is pulled off the bar and folds away");
 }
 
 pub(super) fn wobble(ctx: &mut Ctx) {
-    let a = ctx.c.animation;
-    let (w, _) = ctx.size();
-    let v = ctx.strip(360.0, 2.0 * (60.0 + 1.3 * CARD.0) + 120.0);
-    ctx.backdrop();
-    let t = top_bar(ctx, v);
-    let real_w = w / v.s;
-    let (left, right) = (40.0 + CARD.0, real_w - 40.0 - CARD.0);
-    // Dragged one way and back, as the shell steps it: its squash follows
-    // its speed on the wobble's spring.
-    let mut x = Spring::new(left);
-    let mut sq = Spring::new(0.0);
-    let mut time = 0.0;
-    while time < ctx.phase() {
-        let to = if time < 1.2 { right } else { left };
-        x.aim(to, a.drag.stiffness, a.drag.damping);
-        let squash = liquid::squash(x.velocity, &a.wobble);
-        sq.aim(squash, a.wobble.stiffness, a.wobble.damping);
-        x.step(STEP);
-        sq.step(STEP);
-        time += STEP;
-    }
-    let k = sq.value;
-    let (cw, ch) = (CARD.0 * 1.3 * (1.0 + k), CARD.1 * 1.3 * (1.0 - 0.5 * k));
-    let y = (t + 360.0) / 2.0 + 6.0;
-    let card = v.rect(rect(
-        x.value - cw / 2.0,
-        y - ch / 2.0,
-        x.value + cw / 2.0,
-        y + ch / 2.0,
-    ));
-    let c = ctx.c.clone();
-    let radii = c
-        .panel
-        .radius
-        .map(|r| (r * v.s).min((card[1].y - card[0].y) / 2.0));
-    let b = c.border * v.s;
-    let (fill, line) = (ctx.fill(), ctx.line());
-    if b > 0.0 {
-        ctx.push(RoundedRect {
-            p0: card[0],
-            p1: card[1],
-            radii,
-            color: line,
-        });
-    }
-    ctx.push(RoundedRect {
-        p0: Point::new(card[0].x + b, card[0].y + b),
-        p1: Point::new(card[1].x - b, card[1].y - b),
-        radii: radii.map(|r| (r - b).max(0.0)),
-        color: fill,
-    });
-    let grip = Point::new((card[0].x + card[1].x) / 2.0, card[0].y + 9.0 * v.s);
-    let bar = ctx.ink(0.45);
-    ctx.push(RoundedRect {
-        p0: Point::new(grip.x - 15.0 * v.s, grip.y - 1.5 * v.s),
-        p1: Point::new(grip.x + 15.0 * v.s, grip.y + 1.5 * v.s),
-        radii: [1.5 * v.s; 4],
-        color: bar,
-    });
-    pointer(ctx, grip);
-    if c.animation.wobble.amount == 0.0 {
-        ctx.say("rigid");
+    draw_journey(ctx, ctx.phase(), false);
+    if ctx.c.animation.wobble.amount == 0.0 {
+        ctx.say("rigid as it moves");
     } else {
-        ctx.say("stretched as it speeds, wobbling as it stops");
+        ctx.say("stretches as it speeds, wobbles as it stops");
     }
 }
 
-pub(super) fn fps(ctx: &mut Ctx) {
-    ctx.backdrop();
-    let (w, h) = ctx.size();
-    let [a, _] = ctx.stage;
-    let z = zoom(ctx);
-    let t = top_bar(ctx, View { o: a, s: z }) * z;
-    // Eight times slower than life, so that every frame shows.
-    const SLOW: f32 = 8.0;
-    let fps = ctx.number();
-    let swing = 0.4 * SLOW;
-    let at = |t: f32| 0.5 - 0.5 * (std::f32::consts::PI * (t / swing).min(1.0)).cos();
-    let p = ctx.phase();
-    let frame = if fps > 0.0 { SLOW / fps } else { 0.0 };
-    let shown = |t: f32| {
-        if frame > 0.0 {
-            (t / frame).floor() * frame
-        } else {
-            t
-        }
-    };
-    let (x0, x1) = (a.x + 50.0, a.x + w - 50.0);
-    let y = a.y + (t + h) / 2.0 - 12.0;
-    let ticks = ctx.ink(0.18);
-    if frame > 0.0 {
-        let mut t = 0.0;
-        while t <= swing {
-            let x = x0 + (x1 - x0) * at(t);
-            ctx.rect((x - 0.6, y + 34.0), (x + 0.6, y + 46.0), ticks);
-            t += frame;
-        }
-    } else {
-        ctx.rect((x0, y + 39.4), (x1, y + 40.6), ticks);
+pub(super) fn distance(ctx: &mut Ctx) {
+    draw_journey(ctx, ctx.phase(), true);
+    ctx.say("the neck breaks at the dashes");
+}
+
+pub(super) fn hold(ctx: &mut Ctx) {
+    draw_journey(ctx, ctx.phase(), false);
+    ctx.say("the bar holds it back from the hand");
+}
+
+pub(super) fn ripples(ctx: &mut Ctx) {
+    draw_journey(ctx, ctx.phase(), false);
+    ctx.say("waves run along the bar as it breaks away");
+}
+
+/// What the panel holds on its journey, so that it reads as a panel: the
+/// traffic's, its title, the rates down and up, and a graph of the last
+/// while that moves on with `p`, faded in by `shown` as it grows out, and
+/// stretched with it.
+fn contents(ctx: &mut Ctx, [p0, p1]: [Point; 2], shown: f32, p: f32) {
+    let (w, h) = (p1.x - p0.x, p1.y - p0.y);
+    if shown <= 0.0 || w < 30.0 || h < 20.0 {
+        return;
     }
-    let (fill, line) = (ctx.fill(), ctx.line());
-    for (k, ghost) in [(3.0, 0.12), (2.0, 0.2), (1.0, 0.32)] {
-        if frame <= 0.0 {
-            break;
-        }
-        let x = x0 + (x1 - x0) * at(shown(p) - k * frame);
-        let color = line.alpha(ghost * ctx.fade);
-        let r = RoundedRect {
-            p0: Point::new(x - 30.0, y - 20.0),
-            p1: Point::new(x + 30.0, y + 20.0),
-            radii: [8.0; 4],
-            color,
-        };
-        ctx.push(r.outline(1.2, color));
+    // One of the panel's pixels at its full size.
+    let u = h / OFF.1;
+    let pad = 16.0 * u;
+    let (down, up) = (ctx.t.primary, ctx.t.secondary);
+    let a = shown * ctx.fade;
+    // Its text no smaller than can be read, however far the picture is
+    // zoomed out, on lines that make room for it.
+    let (title, rate) = ((11.0 * u).max(6.0), (17.0 * u).max(7.0));
+    let mut y = p0.y + pad * 0.7;
+    if h >= title + rate + 12.0 {
+        y += title / 2.0;
+        let at = Point::new(p0.x + pad, y);
+        ctx.write(
+            "Network",
+            at,
+            Align::Start,
+            title,
+            ctx.t.on_surface.alpha(0.55 * a),
+        );
+        let at = Point::new(p1.x - pad, y);
+        ctx.write(
+            "12 ms",
+            at,
+            Align::End,
+            title,
+            ctx.t.on_surface.alpha(0.4 * a),
+        );
+        y += title / 2.0 + 3.0 + rate / 2.0;
+        let at = Point::new(p0.x + pad, y);
+        ctx.write("↓ 2.4 MB/s", at, Align::Start, rate, down.alpha(a));
+        let at = Point::new(p0.x + w / 2.0 + pad / 2.0, y);
+        ctx.write("↑ 310 KB/s", at, Align::Start, rate, up.alpha(a));
+        y += rate / 2.0 + 4.0;
     }
-    let x = x0 + (x1 - x0) * at(shown(p));
-    ctx.push(RoundedRect {
-        p0: Point::new(x - 31.0, y - 21.0),
-        p1: Point::new(x + 31.0, y + 21.0),
-        radii: [9.0; 4],
-        color: line,
-    });
-    ctx.push(RoundedRect {
-        p0: Point::new(x - 30.0, y - 20.0),
-        p1: Point::new(x + 30.0, y + 20.0),
-        radii: [8.0; 4],
-        color: fill,
-    });
-    ctx.say("eight times slower than life");
+    let (g0, g1) = (y, p1.y - pad * 0.7);
+    if g1 - g0 < 4.0 {
+        return;
+    }
+    let n = 30;
+    let step = (w - 2.0 * pad) / n as f32;
+    let col = (step - 1.0).max(1.0);
+    for k in 0..n {
+        let f = k as f32 * 0.55 + p * 2.5;
+        let d = 0.15 + 0.8 * (0.5 + 0.5 * f.sin()).powi(2);
+        let u_ = 0.08 + 0.3 * (0.5 + 0.5 * (f * 1.7 + 1.0).cos());
+        let x = p0.x + pad + k as f32 * step;
+        let top = g1 - (g1 - g0) * d;
+        ctx.rect((x, top), (x + col, g1), down.alpha(0.55 * a));
+        let top = g1 - (g1 - g0) * u_;
+        ctx.rect((x, top), (x + col, g1), up.alpha(0.75 * a));
+    }
 }

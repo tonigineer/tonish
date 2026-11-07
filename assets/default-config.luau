@@ -451,9 +451,10 @@ local settings: Settings = {
     },
 
     -- How the settings panel's sliders, toggles and choices look, each in
-    -- one of ten families, the same for all three giving one design:
-    -- Look.Soft, Bold, Material, Square, Line, Field, Dots, Labels, Glow or
-    -- Hardware. The Controls section of the panel's Appearance page shows
+    -- one of eighteen families, the same for all three giving one design:
+    -- Look.Soft, Bold, Material, Square, Line, Field, Dots, Labels, Glow,
+    -- Hardware, Outline, Brutal, Retro, Terminal, Neumorph, Bars, Capsule
+    -- or Minimal. The Controls section of the panel's Appearance page shows
     -- them all.
     controls = {
         slider = Look.Soft,

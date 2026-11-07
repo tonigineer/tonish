@@ -135,10 +135,11 @@ pub(crate) struct Reading {
 }
 
 impl Reading {
-    /// Made-up figures for the settings' demos, `t` seconds in: traffic
-    /// that swells and ebbs, scrolling a second a second, with the last `n`
-    /// seconds, and with `ping`, a ping that comes round from quick through
-    /// slow to lost.
+    /// Made-up figures for the tests, `t` seconds in: traffic that swells
+    /// and ebbs, scrolling a second a second, with the last `n` seconds,
+    /// and with `ping`, a ping that comes round from quick through slow to
+    /// lost.
+    #[cfg(test)]
     pub(crate) fn example(n: usize, t: f32, ping: bool) -> Reading {
         let now = t.floor() as i64;
         // Download in bursts, upload a steadier trickle, never quite still.

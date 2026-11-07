@@ -25,29 +25,36 @@ fn a_click_on_a_chip_shows_its_widget_s_settings_and_another_hides_them() {
     assert!(!s.rows(size()).iter().any(|p| p.row.path == "clock.format"));
 }
 
-#[test]
-fn filling_the_monitor_a_chip_dragged_to_another_part_moves_its_widget_there() {
-    let config = Config::default();
-    let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
+/// The middle of `[a, b]` on a card that fills the monitor.
+fn amid([a, b]: [Point; 2]) -> (f32, f32) {
+    ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0)
+}
+
+/// The settings filling the monitor on the Bar page, scrolled to the strip,
+/// with the shipped settings' parts, and the strip's row.
+fn strip(config: &Config) -> (Settings, Placed) {
     let mut s = Settings {
         full: true,
         ..Settings::default()
     };
-    // The parts' sections, unfolded, below the bar's own, folded.
-    show_on(&mut s, SCREEN, "widgets.right");
-    s.scroll[s.page] = Scroll::default();
-    s.take_parts(&config);
-    let placed = |s: &Settings, path| s.placed(SCREEN, path).unwrap();
-    let [a, b] = chip_of(&s, &placed(&s, "widgets.right"), 2, "clock");
-    let from = ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+    let p = show_on(&mut s, SCREEN, "widgets");
+    s.take_parts(config);
+    (s, p)
+}
+
+#[test]
+fn filling_the_monitor_a_chip_dragged_to_another_part_moves_its_widget_there() {
+    let config = Config::default();
+    let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
+    let (mut s, p) = strip(&config);
+    let clock = amid(chip_of(&s, &p, 2, "clock"));
     assert_eq!(
-        s.press(from, full, &config, SCREEN, &none()),
+        s.press(clock, full, &config, SCREEN, &none()),
         Response::Redraw
     );
-    let left = placed(&s, "widgets.left");
-    let [_, last] = *s.chips(&left, 0).last().unwrap();
-    let to = (last.x + 40.0, left.middle);
-    assert!(s.drag(to, full));
+    // Past the left part's last widget, at its end.
+    let ([left, _, _], _) = s.strip_boxes(&p);
+    assert!(s.drag((left[1].x - 2.0, amid(left).1), full));
     let mut right = config.widgets.right.clone();
     right.retain(|n| n != "clock");
     let mut moved = config.widgets.left.clone();
@@ -63,17 +70,33 @@ fn filling_the_monitor_a_chip_dragged_to_another_part_moves_its_widget_there() {
 }
 
 #[test]
+fn filling_the_monitor_a_chip_dropped_in_the_tray_takes_its_widget_off_the_bar() {
+    let config = Config::default();
+    let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
+    let (mut s, p) = strip(&config);
+    let clock = amid(chip_of(&s, &p, 2, "clock"));
+    s.press(clock, full, &config, SCREEN, &none());
+    let (_, tray) = s.strip_boxes(&p);
+    assert!(s.drag(amid(tray), full));
+    let mut right = config.widgets.right.clone();
+    right.retain(|n| n != "clock");
+    assert_eq!(
+        s.release(&config),
+        Response::Change(vec![
+            ("widgets.left", Value::List(config.widgets.left.clone())),
+            ("widgets.center", Value::List(config.widgets.center.clone())),
+            ("widgets.right", Value::List(right)),
+        ])
+    );
+    assert!(s.parts[3].iter().any(|n| n == "clock"));
+}
+
+#[test]
 fn a_chip_let_go_where_it_was_shows_its_widget_s_settings() {
     let config = Config::default();
     let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
-    let mut s = Settings {
-        full: true,
-        ..Settings::default()
-    };
-    let p = show_on(&mut s, SCREEN, "widgets.right");
-    s.take_parts(&config);
-    let [a, b] = chip_of(&s, &p, 2, "clock");
-    let at = ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+    let (mut s, p) = strip(&config);
+    let at = amid(chip_of(&s, &p, 2, "clock"));
     s.press(at, full, &config, SCREEN, &none());
     assert_eq!(s.release(&config), Response::Redraw);
     assert_eq!(s.selected.as_deref(), Some("clock"));
@@ -102,4 +125,27 @@ fn a_colour_swatch_sets_its_colour_and_a_wrong_one_leaves_the_colour_as_it_was()
     assert_eq!((r.get)(&c), Value::Text("#b39ddb".into()));
     (r.set)(&mut c, &Value::Text("lilac".into()));
     assert_eq!((r.get)(&c), Value::Text("#b39ddb".into()));
+}
+
+/// Filling the monitor, a widget with a panel shows it beside its settings,
+/// at the top of the second column, which leaves the first to them.
+#[test]
+fn filling_the_monitor_a_widget_s_panel_shows_beside_its_settings() {
+    let config = Config::default();
+    let (mut s, _) = strip(&config);
+    s.selected = Some("clock".into());
+    with_pen(|pen| s.measure_widgets(&config, pen.fonts));
+    let laid = s.lay(SCREEN);
+    let [p0, p1] = laid.preview.unwrap();
+    let columns = s.columns(SCREEN);
+    assert_eq!((p0.x, p1.x <= columns[1].1), (columns[1].0, true));
+    let clock = (s.rows(SCREEN).into_iter())
+        .filter(|p| p.row.path.starts_with("clock."))
+        .collect::<Vec<_>>();
+    assert!(!clock.is_empty());
+    assert!(clock.iter().all(|p| p.group[0].x == columns[0].0));
+    // The launcher's card is no panel it could show.
+    s.selected = Some("launcher".into());
+    with_pen(|pen| s.measure_widgets(&config, pen.fonts));
+    assert!(s.lay(SCREEN).preview.is_none());
 }

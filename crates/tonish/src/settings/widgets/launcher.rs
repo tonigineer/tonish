@@ -31,10 +31,6 @@ const COLORS: &[(&str, &str)] = &[
     ("Second", "second"),
     ("Alert", "alert"),
 ];
-const PLACEHOLDERS: &[(&str, &str)] = &[("Search", "Search apps"), ("Run", "Run…")];
-const LABELS: &[(&str, &str)] = &[("Word", "APPS"), ("None", "")];
-const TERMINALS: &[(&str, &str)] = &[("$TERMINAL", ""), ("kitty", "kitty"), ("foot", "foot")];
-
 fn labels(t: &str) -> Result<String, String> {
     Ok(if t.trim().is_empty() {
         "no tag".into()
@@ -127,10 +123,7 @@ pub(in crate::settings) const ROWS: &[Row] = &[
         about: "What the empty field says.",
         set: |c, v| c.launcher.placeholder = v.text().into(),
         label: "Placeholder",
-        control: Control::Text {
-            examples: PLACEHOLDERS,
-            check: |t| Ok(format!("“{t}”")),
-        },
+        control: Control::Text(|t| Ok(format!("“{t}”"))),
         get: |c| Value::Text(c.launcher.placeholder.clone()),
     },
     Row {
@@ -138,10 +131,7 @@ pub(in crate::settings) const ROWS: &[Row] = &[
         about: "The tag at the field's end while it finds apps. Blank shows none.",
         set: |c, v| c.launcher.apps.label = v.text().into(),
         label: "Apps Tag",
-        control: Control::Text {
-            examples: LABELS,
-            check: labels,
-        },
+        control: Control::Text(labels),
         get: |c| Value::Text(c.launcher.apps.label.clone()),
     },
     Row {
@@ -173,10 +163,7 @@ pub(in crate::settings) const ROWS: &[Row] = &[
         about: "The tag at the field's end after a !. Blank shows none.",
         set: |c, v| c.launcher.run.label = v.text().into(),
         label: "Run Tag",
-        control: Control::Text {
-            examples: LABELS,
-            check: labels,
-        },
+        control: Control::Text(labels),
         get: |c| Value::Text(c.launcher.run.label.clone()),
     },
     Row {
@@ -208,10 +195,7 @@ pub(in crate::settings) const ROWS: &[Row] = &[
         about: "What runs a command with Shift+Enter, and an app that wants a terminal, with -e and its command. Blank takes $TERMINAL.",
         set: |c, v| c.launcher.run.terminal = v.text().into(),
         label: "Terminal",
-        control: Control::Text {
-            examples: TERMINALS,
-            check: terminals,
-        },
+        control: Control::Text(terminals),
         get: |c| Value::Text(c.launcher.run.terminal.clone()),
     },
     Row {
@@ -227,10 +211,7 @@ pub(in crate::settings) const ROWS: &[Row] = &[
         about: "The tag at the field's end after a :. Blank shows none.",
         set: |c, v| c.launcher.command.label = v.text().into(),
         label: "Command Tag",
-        control: Control::Text {
-            examples: LABELS,
-            check: labels,
-        },
+        control: Control::Text(labels),
         get: |c| Value::Text(c.launcher.command.label.clone()),
     },
     Row {

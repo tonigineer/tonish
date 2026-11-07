@@ -216,7 +216,7 @@ pub(in crate::settings) const PAGE: Page = Page {
                         },
                         Row {
                             path: "animation.max_fps",
-                            about: "The most frames a second an animation draws, such as 60 to spare the GPU on a fast monitor. All draws every frame the monitor shows. The animation here runs eight times slower than life, so that every frame shows.",
+                            about: "The most frames a second an animation draws, such as 60 to spare the GPU on a fast monitor. All draws every frame the monitor shows.",
                             set: |c, v| c.animation.max_fps = v.number(),
                             label: "Frames a Second",
                             control: Control::Slider(Slider {
@@ -279,7 +279,7 @@ pub(in crate::settings) const PAGE: Page = Page {
                 rows: &[
                     Row {
                         path: "controls",
-                        about: "How the controls on this panel look: its sliders, toggles and choices, all three in one of ten families. Each kind can have a family of its own, below.",
+                        about: "How the controls on this panel look: its sliders, toggles and choices, all three in one of eighteen families. Each kind can have a family of its own, below.",
                         set: |c, v| Kind::Family.set(c, v),
                         label: "Family",
                         control: Control::Picker(Kind::Family),

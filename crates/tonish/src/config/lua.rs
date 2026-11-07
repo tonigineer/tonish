@@ -45,7 +45,7 @@ pub(super) const MODE: [(&str, &str); 3] = [("Auto", "auto"), ("Light", "light")
 
 /// The global `Look`, as [`ORIENTATION`] is `Orientation`, for
 /// [`Look`](crate::looks::Look): its constants are the looks' names.
-pub(super) const LOOK: [(&str, &str); 10] = [
+pub(super) const LOOK: [(&str, &str); 18] = [
     ("Soft", "soft"),
     ("Bold", "bold"),
     ("Material", "material"),
@@ -56,6 +56,14 @@ pub(super) const LOOK: [(&str, &str); 10] = [
     ("Labels", "labels"),
     ("Glow", "glow"),
     ("Hardware", "hardware"),
+    ("Outline", "outline"),
+    ("Brutal", "brutal"),
+    ("Retro", "retro"),
+    ("Terminal", "terminal"),
+    ("Neumorph", "neumorph"),
+    ("Bars", "bars"),
+    ("Capsule", "capsule"),
+    ("Minimal", "minimal"),
 ];
 
 /// Settings take a few lines of arithmetic at most, so a script that runs

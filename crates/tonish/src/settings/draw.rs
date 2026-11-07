@@ -45,6 +45,7 @@ impl Settings {
         }
         self.take_parts(config);
         self.measure(size, pen);
+        self.measure_widgets(config, pen.fonts);
         let moving = self.moving();
         self.advance(now, size);
         // The rows move under a pointer at rest, which sends no motion.
@@ -101,10 +102,8 @@ impl Settings {
             let at = card.at(g[0].x + self.m.inset(), y);
             card.write(title, at, Align::Start, self.m.small(), card.ink(0.45));
         }
-        let focused = self
-            .detail(size)
-            .and(self.focused(size))
-            .map(|(row, _)| row.path);
+        let stage = laid.stage.filter(|[a, b]| seen(a.y, b.y));
+        let focused = stage.and(self.focused()).map(|(row, _)| row.path);
         let mut carets = None;
         for p in laid.rows {
             if !seen(p.top(), p.top() + p.height) {
@@ -112,6 +111,18 @@ impl Settings {
             }
             self.draw_row(card, &p, focused == Some(p.row.path), changes, size);
             carets = carets.or(self.draw_control(card, &p, config, screen));
+        }
+        // A widget's panel keeps the settings live, for its figures, only
+        // while it is in sight.
+        let preview = laid.preview.filter(|[a, b]| seen(a.y, b.y));
+        self.previewing = preview.is_some();
+        if let Some(r) = preview {
+            self.draw_preview(card, r, config);
+        }
+        // The motions' animation runs its frames only while it is in sight.
+        self.staged = stage.is_some();
+        if let Some(stage) = stage {
+            self.draw_stage(card, stage, (config, screen, changes), now);
         }
         card.scene.set_window(shown);
         let sheet = self.picking.is_some() || self.font_list.is_some() || self.schemes;
@@ -135,8 +146,7 @@ impl Settings {
         if let Some(top) = self.font_list {
             self.draw_fonts(card, size, top, config);
         }
-        self.draw_detail(card, size, (config, screen, changes), now);
-        self.draw_drag(card);
+        self.draw_drag(card, Some(config));
     }
 
     pub(super) fn lit(&self, hit: Hit) -> bool {
@@ -173,9 +183,9 @@ impl Settings {
         }
     }
 
-    /// Row `p` but for its control: lit while its animation shows, the dot
-    /// before it while the panel set what it sets, its label, and filling
-    /// the monitor, what it does.
+    /// Row `p` but for its control: lit while its motion's animation shows,
+    /// the dot before it while the panel set what it sets, its label, and
+    /// filling the monitor, what it does.
     fn draw_row(
         &self,
         card: &mut Card,
@@ -224,6 +234,7 @@ impl Settings {
             let control = match p.row.control {
                 // Its chips start where the label would.
                 Control::Widgets(_) => p.group[0].x + self.m.lead(),
+                Control::Strip => p.group[1].x,
                 _ => (targets(p).iter())
                     .map(|(_, [a, _])| a.x)
                     .fold(p.track.0, f32::min),
@@ -250,6 +261,7 @@ impl Settings {
                 self.draw_slider(card, p, s, &value, config);
             }
             Control::Widgets(part) => self.draw_widgets(card, p, part),
+            Control::Strip => self.draw_strip(card, p, config),
             Control::Toggle => {
                 let [a, _] = toggle_rect(p);
                 let (at, c) = (card.at(a.x, a.y), card.looks());
@@ -285,7 +297,7 @@ impl Settings {
             Control::Scheme => self.draw_scheme_button(card, p, config),
             Control::Board(b) => self.draw_board(card, p, b, config),
             Control::Colors(colors) => self.draw_colors(card, p, colors, &value),
-            Control::Text { check, .. } => {
+            Control::Text(check) => {
                 let lit = self.lit(Hit::Field(path));
                 return self.draw_field(card, p, (&value, check), lit);
             }
@@ -376,7 +388,7 @@ impl Settings {
     /// page does takes, in the font.
     fn measure(&mut self, size: (f32, f32), pen: &mut Pen) {
         let widgets = crate::widgets::KINDS.map(|k| k.title);
-        for name in PAGES[self.page].tabs.iter().map(|t| t.name).chain(widgets) {
+        for name in self.tabs().iter().map(|t| t.name).chain(widgets) {
             (self.widths)
                 .entry(name)
                 .or_insert_with(|| pen.width(name, self.m.label()));
@@ -416,20 +428,25 @@ impl Settings {
         }
     }
 
-    /// Filling the monitor, beside the rows: the animation of the setting the
-    /// pointer was last on, under its name, and what it is set to and where.
-    /// It fades in as another setting takes its place.
-    fn draw_detail(
-        &self,
+    /// In the motions' section, on `[d0, d1]`: the animation of the motion
+    /// the pointer was last on, under its name, and what it is set to and
+    /// where. It fades in as another motion takes its place.
+    fn draw_stage(
+        &mut self,
         card: &mut Card,
-        size: (f32, f32),
+        [d0, d1]: [Point; 2],
         (config, screen, changes): (&Config, (f32, f32), &Changes),
         now: Instant,
     ) {
-        let (Some([d0, d1]), Some((row, since))) = (self.detail(size), self.focused(size)) else {
+        let Some((row, since)) = self.focused() else {
             return;
         };
-        let time = since.map_or(0.0, |s| now.saturating_duration_since(s).as_secs_f32());
+        // Shown before the pointer was on any, its time starts now.
+        let since = since.unwrap_or_else(|| {
+            self.focus = Some((row.path, now));
+            now
+        });
+        let time = now.saturating_duration_since(since).as_secs_f32();
         let fade = card.fade * smoothstep(0.0, 1.0, time / 0.25);
         let card = &mut Card {
             scene: &mut *card.scene,
@@ -456,26 +473,15 @@ impl Settings {
         let now_set = format!("{value}, {whence}");
         let end = Point::new(x + w, y);
         card.write(&now_set, end, Align::End, self.m.small(), card.ink(0.5));
-        // A slider held shows its animation at the value under the pointer,
-        // which it sets only as it is let go.
-        let mut shown = config.clone();
-        let held = self.held(row.path);
-        if let Some(v) = held {
-            (row.set)(&mut shown, &Value::Number(v));
-        }
         let top = card.p0.y + d0.y + self.m.tabs() + self.m.below_tabs();
-        let h = demo::height(w, screen).min(card.p0.y + d1.y - top);
+        let h = card.p0.y + d1.y - top;
         let r = [Point::new(x, top), Point::new(x + w, top + h)];
+        let before = (self.changed.as_ref())
+            .filter(|(path, _)| *path == row.path)
+            .map(|(_, v)| v);
+        let held = self.held(row.path);
         demo::draw(
-            card.scene,
-            card.pen,
-            r,
-            row,
-            &shown,
-            screen,
-            time,
-            fade,
-            held.is_some(),
+            card.scene, card.pen, r, row, config, screen, time, fade, held, before,
         );
     }
 
@@ -508,7 +514,7 @@ impl Settings {
         };
         let shown = card.scene.set_window(Some(window));
         let middle = self.m.top() + self.m.tabs() / 2.0 - 1.0;
-        for (i, (tab, &(a, b))) in PAGES[self.page].tabs.iter().zip(&spans).enumerate() {
+        for (i, (tab, &(a, b))) in self.tabs().iter().zip(&spans).enumerate() {
             // As near as the mark is, so that a name brightens as the mark
             // comes under it.
             let near = (1.0 - (reading - i as f32).abs()).clamp(0.0, 1.0);
@@ -615,9 +621,11 @@ fn emphasis(chosen: bool, lit: bool) -> f32 {
 fn draw_about(card: &mut Card, p: &Placed, label: Point, words: f32, control: f32) {
     let after = label.x + card.pen.width(p.row.label, card.m.label()) + 10.0;
     let size = card.m.about_size() - 1.5;
-    let long = card.pen.width_in(Family::Mono, p.row.path, size);
+    let long = card.pen.width(p.row.path, size);
     let pad = 6.0;
-    if after + long + 2.0 * pad + 12.0 <= control && !p.row.path.starts_with("about.") {
+    // A row without a label, the strip's, names no path either.
+    let named = !p.row.label.is_empty();
+    if named && after + long + 2.0 * pad + 12.0 <= control && !p.row.path.starts_with("about.") {
         let (h, y) = (size * 1.7, label.y);
         let pill = [
             Point::new(after - card.p0.x, y - h / 2.0 - card.p0.y),
@@ -629,15 +637,8 @@ fn draw_about(card: &mut Card, p: &Placed, label: Point, words: f32, control: f3
         card.fill(pill, h / 2.0, card.ink(0.06));
         let at = Point::new(after + pad, y);
         let ink = card.ink(0.5);
-        card.pen.write_in(
-            Family::Mono,
-            card.scene,
-            p.row.path,
-            at,
-            Align::Start,
-            size,
-            ink,
-        );
+        card.pen
+            .write(card.scene, p.row.path, at, Align::Start, size, ink);
     }
     let lines = wrap(card.pen, p.row.about, words, card.m.about_size());
     for (k, line) in lines.iter().take(p.lines).enumerate() {

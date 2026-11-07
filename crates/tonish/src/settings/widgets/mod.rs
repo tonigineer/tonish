@@ -16,7 +16,7 @@ use renderer::{Point, RoundedRect};
 
 use super::draw::Card;
 use super::layout::{Hit, Placed, rect};
-use super::pages::{Control, PAGES, Row};
+use super::pages::{Control, Row};
 use super::*;
 use crate::widgets::Align;
 use crate::widgets::title as widget_name;
@@ -63,11 +63,75 @@ impl Drag {
 /// The setting each part of the bar is.
 const PARTS: [&str; 3] = ["widgets.left", "widgets.center", "widgets.right"];
 
+/// The strip's heights: the line of a name over the tray or over a part
+/// of the bar, the bar, the room above the parts' names, and the tray,
+/// which sits beside what the row says.
+const STRIP_NAMES: f32 = 22.0;
+const STRIP_BAR: f32 = 52.0;
+const STRIP_GAP: f32 = 14.0;
+const TRAY: f32 = 52.0;
+/// The room between two parts of the bar.
+const PART_GAP: f32 = 8.0;
+
+/// The room round a widget drawn in the strip, along the bar.
+const WIDGET_PAD: f32 = 8.0;
+
+/// The widgets in the strip as on the bar, as large as the strip's room
+/// across lets them be, up to half as large again.
+fn strip_fit(config: &Config) -> crate::widgets::Fit {
+    let t = config.bar.thickness.max(1.0);
+    let zoom = ((STRIP_BAR - 8.0) / t).clamp(1.0, 1.5);
+    crate::widgets::Fit {
+        orientation: crate::panel::Orientation::Horizontal,
+        room: t * zoom,
+        zoom,
+    }
+}
+
+/// How high the strip's row is, with `about` the height of its line and
+/// what it says: the tray beside what it says, as high as the higher of
+/// the two, and the bar's parts under them.
+pub(super) fn strip_height(about: f32) -> f32 {
+    about.max(STRIP_NAMES + TRAY + 8.0) + STRIP_GAP + STRIP_NAMES + STRIP_BAR
+}
+
 impl Settings {
+    /// Filling the monitor on the Bar page: how long each widget is in the
+    /// strip, and the size of the panel of the one whose settings show,
+    /// measured here because the layout, which hit-testing needs, has
+    /// neither the settings nor the fonts.
+    pub(super) fn measure_widgets(&mut self, config: &Config, fonts: &mut crate::fonts::Fonts) {
+        self.widget_lengths.clear();
+        self.preview_size = None;
+        if !self.full || !(0..self.tabs().len()).any(|t| self.strip_of(t)) {
+            return;
+        }
+        let fit = strip_fit(config);
+        for name in self.parts.iter().flatten() {
+            if let Some(c) = crate::panel::component(name, config, fit, fonts) {
+                self.widget_lengths.insert(name.clone(), c.length());
+            }
+        }
+        let normal =
+            crate::widgets::Fit::new(crate::panel::Orientation::Horizontal, config.bar.thickness);
+        self.preview_size = (self.selected.as_deref())
+            .and_then(|n| crate::panel::component(n, config, normal, fonts))
+            .filter(|c| !matches!(c, crate::panel::Component::Launcher(_)))
+            .and_then(|c| c.widget().map(|w| w.panel_size()));
+    }
+
+    /// Whether section `tab` holds the strip of every part.
+    pub(super) fn strip_of(&self, tab: usize) -> bool {
+        (self.tabs().get(tab).into_iter())
+            .flat_map(|t| t.groups)
+            .flat_map(|g| g.rows)
+            .any(|r| matches!(r.control, Control::Strip))
+    }
+
     /// The part of the bar section `tab` of the page lists, if it is one
     /// of them.
     pub(super) fn part_of(&self, tab: usize) -> Option<usize> {
-        let tab = PAGES[self.page].tabs.get(tab)?;
+        let tab = self.tabs().get(tab)?;
         (tab.groups.iter().flat_map(|g| g.rows)).find_map(|r| match r.control {
             Control::Widgets(part) => Some(part),
             _ => None,
@@ -86,26 +150,115 @@ impl Settings {
     }
 
     /// The settings of the widget shown in section `tab`, by its name: the
-    /// one clicked, where this section's part holds it.
-    pub(super) fn widget_group(&self, tab: usize) -> Option<(&'static str, &'static [Row])> {
-        let part = self.part_of(tab)?;
-        let name = self.selected.as_deref()?;
+    /// one clicked, where this section's part holds it. Under the strip,
+    /// whichever part holds it: whole beside its panel, or else in two
+    /// halves, one for each column.
+    pub(super) fn widget_group(&self, tab: usize) -> Vec<(&'static str, &'static [Row])> {
+        let Some(name) = self.selected.as_deref() else {
+            return Vec::new();
+        };
         let rows = widget_rows(name);
-        (self.parts[part].iter().any(|n| n == name) && !rows.is_empty())
-            .then(|| (widget_name(name), rows))
+        if rows.is_empty() {
+            return Vec::new();
+        }
+        if self.strip_of(tab) {
+            if self.preview_size.is_some() {
+                return vec![(widget_name(name), rows)];
+            }
+            let half = rows.len().div_ceil(2);
+            let (a, b) = rows.split_at(half);
+            return [(widget_name(name), a), ("", b)]
+                .into_iter()
+                .filter(|(_, r)| !r.is_empty())
+                .collect();
+        }
+        let Some(part) = self.part_of(tab) else {
+            return Vec::new();
+        };
+        if self.parts[part].iter().any(|n| n == name) {
+            vec![(widget_name(name), rows)]
+        } else {
+            Vec::new()
+        }
     }
 
-    /// Each chip of part `part`, in row `p`, from the row's start.
+    /// The strip's boxes in row `p`: the bar's three parts side by side,
+    /// and the tray of the widgets on none above them.
+    pub(super) fn strip_boxes(&self, p: &Placed) -> ([[Point; 2]; 3], [Point; 2]) {
+        let (x0, x1) = (p.group[0].x + self.m.inset(), p.group[1].x - self.m.inset());
+        let about = self.m.row() + p.lines as f32 * self.m.about_line() + 6.0;
+        // Beside what the row says, past the longest its lines run, but
+        // never so narrow that a chip or two won't fit.
+        let tray_x = (x0 + self.m.lead() + self.m.about() + self.m.about_gap()).min(x1 - 240.0);
+        let tray_top = p.top() + STRIP_NAMES;
+        let tray = rect(tray_x, tray_top, x1, tray_top + TRAY);
+        let bar = p.top() + about.max(STRIP_NAMES + TRAY + 8.0) + STRIP_GAP + STRIP_NAMES;
+        // The start's part and the end's as long as their widgets, the
+        // middle's the rest, as the bar lays them out, each long enough to
+        // drop one into.
+        let held = |k: usize| {
+            let names = &self.parts[k];
+            let widgets: f32 = (names.iter())
+                .map(|n| self.widget_lengths.get(n).copied().unwrap_or(60.0) + 2.0 * WIDGET_PAD)
+                .sum();
+            widgets + self.m.chip_gap() * (names.len() as f32 + 2.0)
+        };
+        let least = 160.0;
+        let room = x1 - x0 - 2.0 * PART_GAP;
+        let (left, right) = (held(0).max(least), held(2).max(least));
+        let middle = (room - left - right).max(least);
+        let spans = [
+            (x0, x0 + left),
+            (x0 + left + PART_GAP, x0 + left + PART_GAP + middle),
+            (x1 - right, x1),
+        ];
+        let part = |k: usize| rect(spans[k].0, bar, spans[k].1, bar + STRIP_BAR);
+        ([part(0), part(1), part(2)], tray)
+    }
+
+    /// The box of part `part` of the strip in row `p`, the tray's for the
+    /// fourth.
+    fn strip_box(&self, p: &Placed, part: usize) -> [Point; 2] {
+        let (parts, tray) = self.strip_boxes(p);
+        parts.get(part).copied().unwrap_or(tray)
+    }
+
+    /// Each chip of part `part`, in row `p`, from the row's start, or in
+    /// the strip, where its part of the bar would hold it: the start's from
+    /// its start, the middle's round its middle, the end's to its end.
     pub(super) fn chips(&self, p: &Placed, part: usize) -> Vec<[Point; 2]> {
         let h = self.m.field_h() / 2.0;
-        let mut x = p.group[0].x + self.m.lead();
+        let strip = matches!(p.row.control, Control::Strip);
+        let width = |name: &str| {
+            if strip && let Some(w) = self.widget_lengths.get(name) {
+                return w + 2.0 * WIDGET_PAD;
+            }
+            let name = widget_name(name);
+            (self.widths.get(name).copied())
+                .unwrap_or(name.chars().count() as f32 * self.m.tab_char())
+                + 2.0 * self.m.chip_pad()
+        };
+        let (mut x, middle) = if matches!(p.row.control, Control::Strip) {
+            let [a, b] = self.strip_box(p, part);
+            let names = &self.parts[part];
+            let all = names.iter().map(|n| width(n)).sum::<f32>()
+                + self.m.chip_gap() * names.len().saturating_sub(1) as f32;
+            let pad = self.m.chip_gap() * 1.5;
+            let x = match part {
+                1 => (a.x + b.x - all) / 2.0,
+                2 => b.x - pad - all,
+                _ => a.x + pad,
+            };
+            (x, (a.y + b.y) / 2.0)
+        } else {
+            (p.group[0].x + self.m.lead(), p.middle)
+        };
+        // In the strip, as high as the bar is drawn.
+        let h = if strip { STRIP_BAR / 2.0 - 3.0 } else { h };
         (self.parts[part].iter())
             .map(|name| {
-                let name = widget_name(name);
-                let text = (self.widths.get(name).copied())
-                    .unwrap_or(name.chars().count() as f32 * self.m.tab_char());
-                let w = text + 2.0 * self.m.chip_pad();
-                let r = rect(x, p.middle - h, x + w, p.middle + h);
+                let w = width(name);
+                let r = rect(x, middle - h, x + w, middle + h);
                 x += w + self.m.chip_gap();
                 r
             })
@@ -114,13 +267,17 @@ impl Settings {
 
     /// The chip at `local`, as a part and a place in it.
     pub(super) fn chip_at(&self, p: &Placed, local: (f32, f32)) -> Option<Hit> {
-        let Control::Widgets(part) = p.row.control else {
-            return None;
+        let parts = match p.row.control {
+            Control::Widgets(part) => part..part + 1,
+            Control::Strip => 0..4,
+            _ => return None,
         };
         let (x, y) = local;
-        (self.chips(p, part).into_iter())
-            .position(|[a, b]| (a.x..b.x).contains(&x) && (a.y..b.y).contains(&y))
-            .map(|i| Hit::Chip(part, i))
+        parts.into_iter().find_map(|part| {
+            (self.chips(p, part).into_iter())
+                .position(|[a, b]| (a.x..b.x).contains(&x) && (a.y..b.y).contains(&y))
+                .map(|i| Hit::Chip(part, i))
+        })
     }
 
     /// A press on chip `i` of part `part`: filling the monitor, the start of
@@ -159,7 +316,7 @@ impl Settings {
         };
         let part = (0..self.parts.len()).find(|&p| self.parts[p].iter().any(|n| n == name));
         let tab = part.and_then(|part| {
-            (0..PAGES[self.page].tabs.len()).find(|&t| self.part_of(t) == Some(part))
+            (0..self.tabs().len()).find(|&t| self.part_of(t) == Some(part) || self.strip_of(t))
         });
         if let (Some(tab), Some(_)) = (tab, &self.selected) {
             self.show_section(tab, size);
@@ -182,13 +339,23 @@ impl Settings {
     fn drop_at(&self, d: &Drag) -> Option<(usize, usize)> {
         let (x, y) = d.now;
         self.rows(d.size).into_iter().find_map(|p| {
-            let Control::Widgets(part) = p.row.control else {
-                return None;
+            let part = match p.row.control {
+                Control::Widgets(part) => {
+                    let [g0, g1] = p.group;
+                    if !(g0.y..g1.y).contains(&y) {
+                        return None;
+                    }
+                    part
+                }
+                // The part whose box holds the pointer, a little round it
+                // too, for a hand that aims at its edge.
+                Control::Strip => (0..4).find(|&part| {
+                    let [a, b] = self.strip_box(&p, part);
+                    let m = PART_GAP / 2.0;
+                    (a.x - m..b.x + m).contains(&x) && (a.y - 10.0..b.y + 10.0).contains(&y)
+                })?,
+                _ => return None,
             };
-            let [g0, g1] = p.group;
-            if !(g0.y..g1.y).contains(&y) {
-                return None;
-            }
             let at = (self.chips(&p, part).into_iter().enumerate())
                 .filter(|&(i, _)| (part, i) != d.from)
                 .filter(|(_, [a, b])| (a.x + b.x) / 2.0 < x)
@@ -226,18 +393,111 @@ impl Settings {
         Response::Change(change)
     }
 
+    /// The strip in row `p`: the bar's three parts as one bar, each named
+    /// over it, the one a chip is dragged over lit, and the tray above it,
+    /// each with its chips.
+    pub(super) fn draw_strip(&self, card: &mut Card, p: &Placed, config: &Config) {
+        let (parts, tray) = self.strip_boxes(p);
+        // One bar under the three parts, in the bar's own colour and
+        // shape, so that the strip is the bar as it will be.
+        let [first, _] = parts[0];
+        let [_, last] = parts[2];
+        let bar = [first, last];
+        let surface = card.pen.theme.surface.alpha(card.fade);
+        let r = config.bar.radius[0].min(STRIP_BAR / 2.0);
+        card.fill(bar, r, surface);
+        card.ring(bar, [r; 4], 1.0, card.ink(0.12));
+        let over = (self.dragging.as_ref())
+            .filter(|d| d.moved())
+            .and_then(|d| self.drop_at(d))
+            .map(|(to, _)| to);
+        let names = ["Left", "Center", "Right"];
+        for (k, [a, b]) in parts.into_iter().enumerate() {
+            let at = card.at(a.x + 4.0, a.y - STRIP_NAMES / 2.0);
+            card.write(names[k], at, Align::Start, self.m.small(), card.ink(0.5));
+            if over == Some(k) {
+                card.fill([a, b], 8.0, card.accent(0.12));
+                card.ring([a, b], [8.0; 4], 1.5, card.accent(1.0));
+            }
+            if k > 0 {
+                let x = a.x - PART_GAP / 2.0;
+                card.fill(
+                    rect(x - 0.5, a.y + 10.0, x + 0.5, b.y - 10.0),
+                    0.0,
+                    card.ink(0.1),
+                );
+            }
+            self.draw_strip_widgets(card, p, k, config, "Drop a widget here");
+        }
+        let [a, b] = tray;
+        let at = card.at(a.x + 4.0, a.y - STRIP_NAMES / 2.0);
+        card.write(
+            "Not on the bar",
+            at,
+            Align::Start,
+            self.m.small(),
+            card.ink(0.5),
+        );
+        card.fill(
+            [a, b],
+            10.0,
+            card.ink(if over == Some(3) { 0.08 } else { 0.03 }),
+        );
+        card.ring([a, b], [10.0; 4], 1.0, card.ink(0.08));
+        self.draw_strip_widgets(card, p, 3, config, "Every widget is on the bar");
+    }
+
+    /// Part `part`'s widgets in the strip, each drawn by itself as on the
+    /// bar: the one whose settings show ringed in the accent, the one under
+    /// the pointer lit, the one dragged left as a gap.
+    fn draw_strip_widgets(
+        &self,
+        card: &mut Card,
+        p: &Placed,
+        part: usize,
+        config: &Config,
+        empty: &str,
+    ) {
+        let chips = self.chips(p, part);
+        if chips.is_empty() {
+            let [a, b] = self.strip_box(p, part);
+            let at = card.at(a.x + self.m.chip_gap() * 1.5, (a.y + b.y) / 2.0);
+            card.write(empty, at, Align::Start, self.m.small(), card.ink(0.4));
+            return;
+        }
+        let fit = strip_fit(config);
+        for (i, r) in chips.into_iter().enumerate() {
+            let name = &self.parts[part][i];
+            let dragged =
+                (self.dragging.as_ref()).is_some_and(|d| d.from == (part, i) && d.moved());
+            if dragged {
+                card.ring(r, [8.0; 4], 1.0, card.ink(0.2));
+                continue;
+            }
+            if self.lit(Hit::Chip(part, i)) {
+                card.fill(r, 8.0, card.ink(0.08));
+            }
+            if self.selected.as_deref() == Some(name.as_str()) {
+                card.ring(r, [8.0; 4], 1.5, card.accent(1.0));
+            }
+            let [a, b] = r;
+            let center = card.at((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+            draw_widget(card, name, center, config, fit);
+        }
+    }
+
     /// Row `p`, the widgets of part `part`, as chips: the one whose settings
     /// show ringed in the accent, the one dragged left as a gap.
     pub(super) fn draw_widgets(&self, card: &mut Card, p: &Placed, part: usize) {
+        self.draw_chips(card, p, part, "None");
+    }
+
+    /// Part `part`'s chips in row `p`, or `empty` where it has none.
+    fn draw_chips(&self, card: &mut Card, p: &Placed, part: usize, empty: &str) {
         let chips = self.chips(p, part);
         if chips.is_empty() {
-            let empty = if self.full {
-                "None yet: drag a widget here"
-            } else {
-                "None"
-            };
             let at = card.at(p.group[0].x + self.m.lead(), p.middle);
-            card.write(empty, at, Align::Start, self.m.small(), card.ink(0.45));
+            card.write(empty, at, Align::Start, self.m.small(), card.ink(0.4));
             return;
         }
         for (i, r) in chips.into_iter().enumerate() {
@@ -257,38 +517,68 @@ impl Settings {
                 card.ring(r, [8.0; 4], 1.5, card.accent(1.0));
             }
             let [a, b] = r;
-            let at = card.at((a.x + b.x) / 2.0, p.middle);
+            let at = card.at((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
             card.text(widget_name(name), at, self.m.label(), card.ink(0.9));
         }
     }
 
     /// The chip dragged, under the pointer, and where it would go, over the
     /// rows.
-    pub(super) fn draw_drag(&self, card: &mut Card) {
+    pub(super) fn draw_drag(&self, card: &mut Card, config: Option<&Config>) {
         let Some(d) = self.dragging.as_ref().filter(|d| d.moved()) else {
             return;
         };
         if let Some((to, at)) = self.drop_at(d)
-            && let Some(p) = (self.rows(d.size).into_iter())
-                .find(|p| matches!(p.row.control, Control::Widgets(part) if part == to))
+            && let Some(p) = (self.rows(d.size).into_iter()).find(|p| match p.row.control {
+                Control::Widgets(part) => part == to,
+                Control::Strip => true,
+                _ => false,
+            })
         {
             let chips: Vec<_> = (self.chips(&p, to).into_iter().enumerate())
                 .filter(|&(i, _)| (to, i) != d.from)
                 .map(|(_, r)| r)
                 .collect();
             let gap = self.m.chip_gap() / 2.0;
+            let strip = matches!(p.row.control, Control::Strip);
+            let start = if strip {
+                let [a, b] = self.strip_box(&p, to);
+                match to {
+                    1 => (a.x + b.x) / 2.0,
+                    2 => b.x - self.m.chip_gap() * 1.5,
+                    _ => a.x + self.m.chip_gap() * 1.5,
+                }
+            } else {
+                p.group[0].x + self.m.lead()
+            };
             let x = match chips.get(at) {
                 Some([a, _]) => a.x - gap,
-                None => chips
-                    .last()
-                    .map_or(p.group[0].x + self.m.lead() - gap, |[_, b]| b.x + gap),
+                None => chips.last().map_or(start - gap, |[_, b]| b.x + gap),
+            };
+            let middle = if strip {
+                let [a, b] = self.strip_box(&p, to);
+                (a.y + b.y) / 2.0
+            } else {
+                p.middle
             };
             let h = self.m.field_h() / 2.0 + 3.0;
             card.fill(
-                rect(x - 1.0, p.middle - h, x + 1.0, p.middle + h),
+                rect(x - 1.0, middle - h, x + 1.0, middle + h),
                 1.0,
                 card.accent(1.0),
             );
+        }
+        // In the strip, the widget itself under the pointer.
+        if let Some(len) = self.widget_lengths.get(&d.name)
+            && let Some(config) = config
+        {
+            let (w, h) = (len + 2.0 * WIDGET_PAD, STRIP_BAR - 6.0);
+            let (x, y) = d.now;
+            let r = rect(x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0);
+            card.fill(r, 8.0, card.pen.theme.surface.alpha(card.fade));
+            card.ring(r, [8.0; 4], 1.5, card.accent(1.0));
+            draw_widget(card, &d.name, card.at(x, y), config, strip_fit(config));
+            return;
         }
         let name = widget_name(&d.name);
         let text = (self.widths.get(name).copied())
@@ -307,4 +597,56 @@ impl Settings {
         card.ring(r, [8.0; 4], 1.5, card.accent(1.0));
         card.text(name, card.at(x, y), self.m.label(), card.ink(0.95));
     }
+}
+
+impl Settings {
+    /// The panel of the widget whose settings show, in `r` on the card, as
+    /// it opens from the bar, its figures as they are now.
+    pub(super) fn draw_preview(&self, card: &mut Card, r: [Point; 2], config: &Config) {
+        let Some(name) = self.selected.as_deref() else {
+            return;
+        };
+        let fit =
+            crate::widgets::Fit::new(crate::panel::Orientation::Horizontal, config.bar.thickness);
+        let Some(c) = crate::panel::component(name, config, fit, card.pen.fonts) else {
+            return;
+        };
+        let Some(w) = c.widget() else {
+            return;
+        };
+        let radius = config.panel.radius[0].min(24.0);
+        card.fill(r, radius, card.pen.theme.surface.alpha(card.fade));
+        card.ring(r, [radius; 4], 1.0, card.ink(0.12));
+        let [a, b] = r;
+        let rect = [card.at(a.x, a.y), card.at(b.x, b.y)];
+        let theme = card.pen.theme.faded(card.fade);
+        let mut pen = crate::widgets::Pen {
+            fonts: &mut *card.pen.fonts,
+            theme: &theme,
+            scale: card.pen.scale,
+            now: card.pen.now,
+        };
+        w.draw_panel(card.scene, rect, 1.0, None, &mut pen);
+    }
+}
+
+/// Widget `name` drawn by itself at `center`, as the bar draws it at `fit`.
+fn draw_widget(
+    card: &mut Card,
+    name: &str,
+    center: Point,
+    config: &Config,
+    fit: crate::widgets::Fit,
+) {
+    let Some(c) = crate::panel::component(name, config, fit, card.pen.fonts) else {
+        return;
+    };
+    let theme = card.pen.theme.faded(card.fade);
+    let mut pen = crate::widgets::Pen {
+        fonts: &mut *card.pen.fonts,
+        theme: &theme,
+        scale: card.pen.scale,
+        now: card.pen.now,
+    };
+    c.draw(card.scene, center, &mut pen);
 }

@@ -21,7 +21,6 @@ pub enum Family {
     Sans,
     /// The settings' family a step lighter, for what describes a setting.
     Light,
-    Mono,
 }
 
 /// The text size the settings ship with, `font.size`, which every panel
@@ -79,7 +78,6 @@ impl Fonts {
         let pattern = match face {
             Face::Of(Family::Sans) => self.sans.clone(),
             Face::Of(Family::Light) => self.light.clone(),
-            Face::Of(Family::Mono) => "monospace".into(),
             Face::Named(pattern) => pattern.to_owned(),
         };
         let pattern = pattern.as_str();

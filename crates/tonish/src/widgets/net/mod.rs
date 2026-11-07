@@ -109,35 +109,6 @@ impl Net {
         super::grown(self.size, v)
     }
 
-    /// The seconds its histogram on the bar and its panel's graph show.
-    pub(crate) fn seconds(&self) -> (usize, usize) {
-        (self.seconds, self.graph)
-    }
-
-    /// The widget on the bar as `r` has it rather than the counters: for
-    /// the settings' demos, which make their figures up.
-    pub(crate) fn draw_reading(
-        &self,
-        scene: &mut Scene,
-        center: Point,
-        pen: &mut Pen,
-        r: &Reading,
-    ) {
-        self.draw_bar(scene, center, pen, r);
-    }
-
-    /// Its panel on the card `rect` as `r` has it, faded in by `fade`.
-    pub(crate) fn draw_card_reading(
-        &self,
-        scene: &mut Scene,
-        rect: [Point; 2],
-        fade: f32,
-        pen: &mut Pen,
-        r: &Reading,
-    ) {
-        self.draw_card(scene, rect, fade, None, pen, r, false);
-    }
-
     /// How the bar shows the ping, if it pings.
     fn style(&self) -> Option<PingStyle> {
         self.ping.then_some(self.style)

@@ -18,10 +18,7 @@ pub(in crate::settings) const ROWS: &[Row] = &[
         about: "What the switch runs, with sh -c, in place of tonish, such as another shell: a click on it starts the command, and tonish ends once it has. Blank leaves the switch off the bar.",
         set: |c, v| c.switch.command = v.text().into(),
         label: "Command",
-        control: Control::Text {
-            examples: COMMANDS,
-            check: switches,
-        },
+        control: Control::Text(switches),
         get: |c| Value::Text(c.switch.command.clone()),
     },
     Row {
@@ -29,16 +26,10 @@ pub(in crate::settings) const ROWS: &[Row] = &[
         about: "What the switch shows on the bar, in the font, as the clock's time is.",
         set: |c, v| c.switch.label = v.text().into(),
         label: "Label",
-        control: Control::Text {
-            examples: LABELS,
-            check: labels,
-        },
+        control: Control::Text(labels),
         get: |c| Value::Text(c.switch.label.clone()),
     },
 ];
-
-const COMMANDS: &[(&str, &str)] = &[("None", ""), ("A terminal", "foot")];
-const LABELS: &[(&str, &str)] = &[("Arrows", "⇄"), ("Word", "Switch")];
 
 /// What the switch's command does with it.
 fn switches(command: &str) -> Result<String, String> {

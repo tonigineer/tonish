@@ -50,10 +50,10 @@ fn none() -> Changes {
     Changes::default()
 }
 
-/// The figures hidden, on the panel.
+/// Capsules round the widgets, on the panel.
 fn some() -> Changes {
     let mut c = Changes::default();
-    c.set("hud.show", Value::Bool(false));
+    c.set("widgets.capsule.show", Value::Bool(true));
     c
 }
 
@@ -107,7 +107,7 @@ fn place_in(s: &mut Settings, path: &str) -> (usize, usize) {
     let page = PAGES.iter().position(|p| p.name == "Bar").unwrap();
     s.page = page;
     let tab = (0..PAGES[page].tabs.len())
-        .find(|&t| s.part_of(t) == part)
+        .find(|&t| s.strip_of(t) || s.part_of(t) == part)
         .unwrap();
     (page, tab)
 }

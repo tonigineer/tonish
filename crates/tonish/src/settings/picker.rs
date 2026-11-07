@@ -8,14 +8,57 @@ use crate::config::Config;
 use crate::looks::{self, Look};
 use crate::widgets::Align;
 
-/// The box of each look in an open picker's box `sheet`, two in a row, in
-/// the families' order.
-pub(super) fn look_rect([s0, s1]: [Point; 2], i: usize) -> [Point; 2] {
+/// How many looks a picker `w` wide has in a line: as many as fit at
+/// their narrowest, from two to six.
+fn across(w: f32) -> usize {
+    ((w - 20.0 + 8.0) / LOOK_W).floor().clamp(2.0, 6.0) as usize
+}
+
+/// How many looks the picker `[s0, s1]` has in a line: as many as fit
+/// across, and more while its lines are too short for a look's name over
+/// its sample, as in the card that does not fill the monitor, as long as
+/// they stay wide enough for the sample.
+fn per_line([s0, s1]: [Point; 2]) -> usize {
+    let (w, h) = (s1.x - s0.x - 20.0, s1.y - s0.y - 40.0);
+    let wide = |n: usize| (w - 8.0 * (n - 1) as f32) / n as f32;
+    let high = |n: usize| {
+        let lines = Look::ALL.len().div_ceil(n);
+        (h - 6.0 * (lines - 1) as f32) / lines as f32
+    };
+    let mut n = across(s1.x - s0.x);
+    while high(n) < SHORTEST && wide(n + 1) >= NARROWEST {
+        n += 1;
+    }
+    n
+}
+
+/// The narrowest a look's box is, and how high one is in a picker sized
+/// to its looks.
+const LOOK_W: f32 = 240.0;
+const LOOK_H: f32 = 84.0;
+
+/// The least a look's box needs for its name over its sample, and for the
+/// sample of a toggle beside a slider.
+const SHORTEST: f32 = 42.0;
+const NARROWEST: f32 = 110.0;
+
+/// How high a picker `w` wide is, for all its looks.
+pub(super) fn picker_height(w: f32) -> f32 {
+    let lines = Look::ALL.len().div_ceil(across(w)) as f32;
+    30.0 + lines * LOOK_H + (lines - 1.0) * 6.0 + 10.0
+}
+
+/// The box of each look in an open picker's box `sheet`, as many to a line
+/// as fit, in the families' order.
+pub(super) fn look_rect(sheet @ [s0, s1]: [Point; 2], i: usize) -> [Point; 2] {
     let (x0, y0, x1, y1) = (s0.x + 10.0, s0.y + 30.0, s1.x - 10.0, s1.y - 10.0);
-    let (w, h) = ((x1 - x0 - 8.0) / 2.0, (y1 - y0 - 4.0 * 6.0) / 5.0);
+    let cols = per_line(sheet);
+    let lines = Look::ALL.len().div_ceil(cols);
+    let w = (x1 - x0 - 8.0 * (cols - 1) as f32) / cols as f32;
+    let h = (y1 - y0 - 6.0 * (lines - 1) as f32) / lines as f32;
     let (x, y) = (
-        x0 + (i % 2) as f32 * (w + 8.0),
-        y0 + (i / 2) as f32 * (h + 6.0),
+        x0 + (i % cols) as f32 * (w + 8.0),
+        y0 + (i / cols) as f32 * (h + 6.0),
     );
     rect(x, y, x + w, y + h)
 }
@@ -69,9 +112,9 @@ impl Settings {
                 card.ring(r, [8.0; 4], 1.5, card.accent(1.0));
             }
             let label = format!("{} {}", i + 1, look.name());
-            let top = card.at(r0.x + 10.0, r0.y + 13.0);
+            let top = card.at(r0.x + 10.0, r0.y + 12.0);
             card.write(&label, top, Align::Start, self.m.small(), card.ink(0.8));
-            let bottom = card.at(r0.x + 10.0, r1.y - 15.0);
+            let bottom = card.at(r0.x + 10.0, r1.y - 14.0);
             preview(card, kind, look, bottom, r1.x - r0.x - 20.0, Align::Start);
         }
     }

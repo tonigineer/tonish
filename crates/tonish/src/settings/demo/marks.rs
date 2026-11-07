@@ -1,63 +1,39 @@
-use renderer::{Circle, Point, Rgba, Shape};
+use std::sync::{Arc, Mutex};
+
+use renderer::{Bitmap, Pixmap, Point, Rgba};
 
 use super::Ctx;
 use crate::panel::Orientation;
 
-/// A measure from `a` to `b`, across or down, with ticks at its ends.
-pub(super) fn measure(ctx: &mut Ctx, a: Point, b: Point) {
-    let color = ctx.mark(1.0);
-    let w = 1.5;
-    let across = (b.x - a.x).abs() >= (b.y - a.y).abs();
-    if (b.x - a.x).abs().max((b.y - a.y).abs()) < 1.0 {
-        return;
-    }
-    let (s0, s1, c) = if across {
-        (a.x.min(b.x), a.x.max(b.x), a.y)
-    } else {
-        (a.y.min(b.y), a.y.max(b.y), a.x)
-    };
-    let at = |along: f32, off: f32| if across { (along, off) } else { (off, along) };
-    ctx.rect(at(s0, c - w / 2.0), at(s1, c + w / 2.0), color);
-    for s in [s0, s1] {
-        ctx.rect(at(s - w / 2.0, c - 5.0), at(s + w / 2.0, c + 5.0), color);
-    }
-}
-
-/// The circle a corner `r` round follows, centred at `center`, with its
-/// radius dotted toward `toward`.
-pub(super) fn ghost(ctx: &mut Ctx, center: Point, r: f32, toward: (f32, f32)) {
-    if r < 2.0 {
-        return;
-    }
-    let color = ctx.mark(0.6);
-    ctx.push(Circle { center, r, color }.outline(1.2, color));
-    let l = toward.0.hypot(toward.1).max(1e-3);
-    let (dx, dy) = (toward.0 / l, toward.1 / l);
-    let n = (r / 5.0).floor() as usize;
-    for k in 0..=n {
-        let d = r * k as f32 / n.max(1) as f32;
-        ctx.push(Circle {
-            center: Point::new(center.x + dx * d, center.y + dy * d),
-            r: if k == 0 { 2.2 } else { 1.0 },
-            color,
-        });
-    }
-}
-
-/// The pointer, as a ring, while it holds what is at `at`.
+/// A mouse pointer, its tip at `at`: an arrow, white with a dark edge as
+/// cursor themes draw it, from an SVG drawn once for each size.
 pub(super) fn pointer(ctx: &mut Ctx, at: Point) {
-    let color = ctx.ink(0.9);
-    let ring = Circle {
-        center: at,
-        r: 7.0,
-        color,
+    // The arrow's box in logical pixels, and its tip in that box, as shares
+    // of it.
+    const SIDE: f32 = 18.0;
+    const TIP: (f32, f32) = (5.0 / 24.0, 2.5 / 24.0);
+    let scale = ctx.pen.scale;
+    let px = (SIDE * scale).round().max(4.0) as u32;
+    let Some(arrow) = arrow(px) else {
+        return;
     };
-    ctx.push(ring.outline(1.5, color));
-    ctx.push(Circle {
-        center: at,
-        r: 2.0,
-        color,
-    });
+    let side = px as f32 / scale;
+    let corner = Point::new(at.x - TIP.0 * side, at.y - TIP.1 * side);
+    ctx.push(Bitmap::new(arrow, corner, scale, ctx.fade));
+}
+
+/// The arrow `px` square, as an SVG makes it.
+fn arrow(px: u32) -> Option<Arc<Pixmap>> {
+    static DRAWN: Mutex<Vec<(u32, Arc<Pixmap>)>> = Mutex::new(Vec::new());
+    const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M5 2.5 L5 19.2 L9.3 15.3 L12.1 21.4 L14.8 20.2 L12 14.2 L17.8 14.2 Z" fill="#ffffff" stroke="#15171c" stroke-width="1.5" stroke-linejoin="round"/></svg>"##;
+    let mut drawn = crate::sync::lock(&DRAWN);
+    if let Some((_, a)) = drawn.iter().find(|(p, _)| *p == px) {
+        return Some(a.clone());
+    }
+    let rgba = crate::icons::svg(SVG.as_bytes(), px)?;
+    let a = Pixmap::new((px as usize, px as usize), rgba);
+    drawn.push((px, a.clone()));
+    Some(a)
 }
 
 /// A dashed line `along` the stage, at `at` across it.

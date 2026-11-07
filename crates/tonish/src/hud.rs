@@ -111,8 +111,8 @@ impl Hud {
             },
             gpu: self.gpu.clone(),
             cpu: self.cpu.percent,
-            monitors: Vec::new(),
             gpu_own: None,
+            monitors: Vec::new(),
             mem: crate::about::Mem::read(),
         }
     }
@@ -145,7 +145,7 @@ impl Hud {
             color: t.surface.alpha(0.85),
         });
         let lines = self.lines(out);
-        let Some(font) = fonts.get(Family::Mono) else {
+        let Some(font) = fonts.get(Family::Sans) else {
             return;
         };
         let line = font.line_height(TEXT);

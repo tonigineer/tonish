@@ -269,9 +269,13 @@ def test_the_settings_fill_the_monitor_and_go_back_to_a_panel(desktop):
     desktop.click(1080 - 56, 44 + 38, "BTN_LEFT")
     desktop.wait_for_color(below, SURFACE)
     desktop.assert_color(logo, SURFACE)
-    # Beside the rows, in the 400 by 230 or so at the top right, the
-    # animation of what the first setting does keeps the settings drawing.
-    animation = (1920 - 14 - 400 + 8, 130, 1920 - 14 - 8, 330)
+    # Its sections folded, nothing on it moves, and it stops drawing.
+    wait_until_stopped(desktop)
+    # Animations unfolded, the motions' animation in the second column,
+    # beside their rows in the first, from 1040 across and 230 down, keeps
+    # the settings drawing.
+    unfold(desktop, 3, card=(0, 0))
+    animation = (1100, 300, 1850, 700)
     before = picture(desktop, animation)
     assert wait_for(lambda: picture(desktop, animation) != before), "it stands still"
     assert not stopped(desktop), desktop.logged()
@@ -327,10 +331,10 @@ def test_a_family_picked_on_the_panel_sets_all_three_looks(desktop):
     # The card from 520, 44: its first page, Appearance, its last section,
     # Controls, unfolded, and the button at the end of its first row,
     # Family, which opens the picker over the page; in it, Bold, the second
-    # look, in the first row's right half.
+    # look, in the middle of the first line of three.
     family = unfold(desktop, 4)
     desktop.click(520 + 546 - 14 - 100, 44 + family, "BTN_LEFT")
-    desktop.click(520 + 450, 44 + 64 + 30 + 20, "BTN_LEFT")
+    desktop.click(520 + 353, 44 + 64 + 30 + 20, "BTN_LEFT")
     wait_for_changes(desktop, '= "bold"', count=3)
 
 

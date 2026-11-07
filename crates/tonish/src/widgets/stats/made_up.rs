@@ -1,9 +1,11 @@
-//! Made-up readings for the settings' demos, which must not read the
-//! machine they run on: they would differ from run to run, and a GPU's
-//! library takes long to load. Smooth waves, so that they move as figures
-//! do, the same at the same time.
+//! Made-up readings for the tests, which must not read the machine they
+//! run on: they would differ from run to run, and a GPU's library takes
+//! long to load. Smooth waves, so that they move as figures do, the same
+//! at the same time.
 
-use super::{Details, Figures, GpuReading, Memory, SystemReading};
+use super::gpus::{Details, Figures};
+use super::proc::Memory;
+use super::{GpuReading, SystemReading};
 
 const GIB: u64 = 1 << 30;
 

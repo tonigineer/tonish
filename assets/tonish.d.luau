@@ -24,6 +24,14 @@ export type Look =
     | "labels"
     | "glow"
     | "hardware"
+    | "outline"
+    | "brutal"
+    | "retro"
+    | "terminal"
+    | "neumorph"
+    | "bars"
+    | "capsule"
+    | "minimal"
 
 export type Radius = number | {
     top_left: number?,
@@ -232,6 +240,14 @@ declare Look: {
     Labels: Look,
     Glow: Look,
     Hardware: Look,
+    Outline: Look,
+    Brutal: Look,
+    Retro: Look,
+    Terminal: Look,
+    Neumorph: Look,
+    Bars: Look,
+    Capsule: Look,
+    Minimal: Look,
 }
 
 declare Position: {

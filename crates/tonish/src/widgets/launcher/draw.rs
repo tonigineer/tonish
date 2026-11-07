@@ -130,7 +130,7 @@ impl Launcher {
         let label = &self.looks[mode as usize].label;
         if !label.is_empty() {
             let small = size * 0.68;
-            let w = pen.width_in(Family::Mono, label, small) + 12.0;
+            let w = pen.width(label, small) + 12.0;
             let th = (h - 8.0).clamp(10.0, small * 1.9);
             scene.push(RoundedRect {
                 p0: Point::new(t1 - w, cy - th / 2.0),
@@ -139,15 +139,7 @@ impl Launcher {
                 color: mc.alpha(0.2 * g),
             });
             let at = Point::new(t1 - w / 2.0, cy);
-            pen.write_in(
-                Family::Mono,
-                scene,
-                label,
-                at,
-                Align::Middle,
-                small,
-                mc.alpha(g),
-            );
+            pen.write(scene, label, at, Align::Middle, small, mc.alpha(g));
             t1 -= w + 8.0;
         }
         let window = Window::new([Point::new(t0, y0), Point::new(t1, y1)]);
@@ -365,7 +357,7 @@ impl Launcher {
                 square(scene, c.alpha(0.22 * fade));
                 let color = c.alpha(fade);
                 let small = size * 0.55;
-                pen.write_in(Family::Mono, scene, m, middle, Align::Middle, small, color);
+                pen.write(scene, m, middle, Align::Middle, small, color);
             }
             Some(Tile::Clock(c)) => {
                 square(scene, c.alpha(0.12 * fade));
@@ -380,16 +372,8 @@ impl Launcher {
         let two = self.descriptions && !about.is_empty();
         let at = Point::new(x, if two { mid - self.grown(7.0) } else { mid });
         if mono {
-            let shown = pen.fit_in(Family::Mono, name, room, name_size);
-            pen.write_in(
-                Family::Mono,
-                scene,
-                &shown,
-                at,
-                Align::Start,
-                name_size,
-                ink,
-            );
+            let shown = pen.fit_in(Family::Sans, name, room, name_size);
+            pen.write(scene, &shown, at, Align::Start, name_size, ink);
         } else {
             let size = name_size + 0.5;
             let shown = pen.fit_in(Family::Sans, name, room, size);

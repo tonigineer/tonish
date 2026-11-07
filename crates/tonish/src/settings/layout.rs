@@ -99,12 +99,19 @@ impl Placed {
 
 /// The page as laid out from the card's top-left corner, scrolled as far
 /// as it is: each tab's heading, where the page has several, by its name
-/// and the top of its line; the groups, by their titles; the rows; and the
-/// sections unscrolled, for the scroll.
+/// and the top of its line; the groups, by their titles; the rows; the
+/// animation and the widget's panel; and the sections unscrolled, for the
+/// scroll.
 pub(super) struct Laid {
     pub(super) headings: Vec<(&'static str, f32)>,
     pub(super) groups: Vec<(&'static str, [Point; 2])>,
     pub(super) rows: Vec<Placed>,
+    /// Filling the monitor, where the motions' section shows their
+    /// animation, while it is unfolded.
+    pub(super) stage: Option<[Point; 2]>,
+    /// Filling the monitor, where the panel of the widget whose settings
+    /// show is, beside them.
+    pub(super) preview: Option<[Point; 2]>,
     pub(super) run: Run,
 }
 
@@ -114,9 +121,10 @@ pub(super) struct Laid {
 fn row_height(m: Metrics, row: &Row, lines: usize, stacked: bool) -> f32 {
     let height = m.row() + lines as f32 * m.about_line() + if lines > 0 { 6.0 } else { 0.0 };
     match row.control {
-        Control::Text { .. } if stacked => m.label_line() + m.field_h() + m.result() + 10.0,
-        Control::Text { .. } => height.max(m.row() + m.result() + 4.0),
+        Control::Text(_) if stacked => m.label_line() + m.field_h() + m.result() + 10.0,
+        Control::Text(_) => height.max(m.row() + m.result() + 4.0),
         Control::Board(b) => b.height(m) + 4.0,
+        Control::Strip => super::widgets::strip_height(height) + 6.0,
         _ => height,
     }
 }
@@ -287,14 +295,25 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
         Control::Board(_) => Vec::new(),
         // What a chip is depends on the widgets the bar has, which the
         // panel, not the row, knows.
-        Control::Widgets(_) => Vec::new(),
-        Control::Text { .. } => vec![(Hit::Field(path), field_rect(p))],
+        Control::Widgets(_) | Control::Strip => Vec::new(),
+        Control::Text(_) => vec![(Hit::Field(path), field_rect(p))],
     }
 }
 
 impl Settings {
+    /// The page's sections: filling the monitor, the Bar page's parts are
+    /// one strip, in a section of their own.
+    pub(super) fn tabs(&self) -> &'static [Tab] {
+        let page = &PAGES[self.page];
+        if self.full && page.name == "Bar" {
+            super::pages::BAR_FULL.tabs
+        } else {
+            page.tabs
+        }
+    }
+
     pub(super) fn tabbed(&self) -> bool {
-        PAGES[self.page].tabs.len() > 1
+        self.tabs().len() > 1
     }
 
     /// The tab whose section is read now, on a card `size` large.
@@ -320,20 +339,39 @@ impl Settings {
     }
 
     /// Where the rows run across, on a card `w` wide: across the page, but
-    /// for the animation beside them while it fills the monitor.
+    /// for the codes beside them on a panel whose page has text fields.
     pub(super) fn column(&self, (w, _): (f32, f32)) -> (f32, f32) {
         let x1 = w - self.m.margin();
-        match self.detail_width(w) {
-            Some(d) => (self.m.content(), x1 - d - DETAIL_GAP),
-            None if !self.codes().is_empty() => {
-                (self.m.content(), x1 - self.m.codes_w() - self.m.codes_gap())
-            }
-            None => (self.m.content(), x1),
+        if self.codes().is_empty() {
+            (self.m.content(), x1)
+        } else {
+            (self.m.content(), x1 - self.m.codes_w() - self.m.codes_gap())
         }
     }
 
-    /// The codes the page's text fields take, as a panel: filling the
-    /// monitor, the animation takes their place.
+    /// The columns the groups fill, on a card `size` large: filling the
+    /// monitor, two side by side where each is at least [`TWO_COLUMNS`]
+    /// wide, which keeps the lines of what a row does short enough to read
+    /// with its control in sight; otherwise the column alone.
+    pub(super) fn columns(&self, size: (f32, f32)) -> Vec<(f32, f32)> {
+        let (x0, x1) = self.column(size);
+        let half = (x1 - x0 - self.m.gap()) / 2.0;
+        if self.full && half >= TWO_COLUMNS {
+            vec![(x0, x0 + half), (x1 - half, x1)]
+        } else {
+            vec![(x0, x1)]
+        }
+    }
+
+    /// How high the animation is, `w` wide: the line that names its
+    /// setting, and the picture.
+    fn stage_height(&self, w: f32) -> f32 {
+        self.m.tabs() + self.m.below_tabs() + demo::height(w)
+    }
+
+    /// The codes the page's text fields take, as a panel. Filling the
+    /// monitor, the groups' second column is where their column would be,
+    /// at the card's right.
     pub(super) fn codes(&self) -> &'static [(&'static str, &'static str)] {
         if self.full {
             return &[];
@@ -341,7 +379,7 @@ impl Settings {
         if self.selected.as_deref() == Some("clock") {
             return super::widgets::clock::CODES;
         }
-        let codes = PAGES[self.page].tabs.iter().map(|t| t.codes);
+        let codes = self.tabs().iter().map(|t| t.codes);
         codes.into_iter().find(|c| !c.is_empty()).unwrap_or(&[])
     }
 
@@ -352,20 +390,17 @@ impl Settings {
         rect(x0 + 6.0, y, x1, y + self.m.code_row())
     }
 
-    /// Filling the monitor, how wide the animation is: [`DETAIL`], or on a
-    /// narrow monitor its share of the room, or on one too narrow for that,
-    /// none.
-    fn detail_width(&self, w: f32) -> Option<f32> {
-        let room = w - self.m.margin() - self.m.content() - DETAIL_GAP;
-        let d = (room * DETAIL_SHARE).min(DETAIL);
-        (self.full && d >= 260.0).then_some(d)
-    }
-
-    /// The page on a card `size` large: its sections down one column, each
-    /// under its tab's name, moved up by the scroll.
+    /// The page on a card `size` large: its sections one under the other,
+    /// each under its tab's name, moved up by the scroll. Filling a wide
+    /// monitor, a section's groups fill two columns, each group the shorter
+    /// one so far: a section of motions has their animation at the top of
+    /// the second, the strip runs across both, and a widget's settings keep
+    /// to the first, beside its panel in the second.
     pub(super) fn lay(&self, size: (f32, f32)) -> Laid {
         let (mut headings, mut groups, mut rows) = (Vec::new(), Vec::new(), Vec::new());
-        let (x0, x1) = self.column(size);
+        let mut stage = None;
+        let mut preview = None;
+        let columns = self.columns(size);
         let label = |row: &Row| {
             (self.labels.get(row.path).copied())
                 .unwrap_or(row.label.chars().count() as f32 * self.m.label() * 0.62)
@@ -379,15 +414,18 @@ impl Settings {
             }
             _ => 0.0,
         };
-        let end = x1 - self.m.inset() - self.m.value();
-        // The page's tracks start together, after its widest slider's label,
-        // as long as that leaves them room.
-        let track = if self.full {
-            (self.controls((x0, x1)), end)
-        } else {
-            let widest = self.page_rows().map(before).fold(0.0, f32::max);
-            let start = (x0 + self.m.lead() + widest).max(x0 + self.m.slider());
-            (start.min(end - self.m.min_track()), end)
+        let widest = self.page_rows().map(before).fold(0.0, f32::max);
+        // Where the tracks run in a column from `x0` to `x1`: as a panel,
+        // after the page's widest slider's label, as long as that leaves
+        // them room, so that they start together.
+        let tracks = |(x0, x1): (f32, f32)| {
+            let end = x1 - self.m.inset() - self.m.value();
+            if self.full {
+                (self.controls((x0, x1)), end)
+            } else {
+                let start = (x0 + self.m.lead() + widest).max(x0 + self.m.slider());
+                (start.min(end - self.m.min_track()), end)
+            }
         };
         // How wide a control at the row's end is.
         let control = |row: &Row| match row.control {
@@ -401,11 +439,11 @@ impl Settings {
         };
         // As a panel, a row whose label and control don't fit side by side
         // takes two lines.
-        let two_lines = |row: &Row| {
+        let two_lines = |row: &Row, (x0, x1): (f32, f32), track: (f32, f32)| {
             !self.full
                 && match row.control {
                     Control::Slider(_) => x0 + self.m.lead() + before(row) > track.0 + 0.5,
-                    Control::Text { .. } | Control::Board(_) => false,
+                    Control::Text(_) | Control::Board(_) => false,
                     _ => {
                         x0 + self.m.lead() + label(row) + self.m.label_gap()
                             > x1 - self.m.inset() - control(row)
@@ -419,7 +457,7 @@ impl Settings {
         // From the top of the page, and moved by the scroll once the page's
         // height, and so how far it scrolls, is known.
         let (mut y, mut starts) = (0.0, Vec::new());
-        for (i, tab) in PAGES[self.page].tabs.iter().enumerate() {
+        for (i, tab) in self.tabs().iter().enumerate() {
             starts.push(y);
             if tabbed {
                 headings.push((tab.name, y));
@@ -431,9 +469,81 @@ impl Settings {
             let shown = (tab.groups.iter())
                 .map(|g| (g.title, g.rows))
                 .chain(self.widget_group(i));
+            let mut bottoms = vec![y; columns.len()];
+            // The motions' animation at the top of the last column, no wider
+            // than its pictures read well side by side.
+            if self.full && animated(tab) {
+                let last = columns.len() - 1;
+                let (sx0, sx1) = columns[last];
+                let w = (sx1 - sx0).min(STAGE);
+                let h = self.stage_height(w);
+                stage = Some(rect(sx0, y, sx0 + w, y + h));
+                bottoms[last] = y + h + self.m.gap();
+            }
+            // A widget's settings keep to the first column, and its panel
+            // to the second, level with them.
+            let panel_beside = self.preview_size.is_some() && self.strip_of(i) && columns.len() > 1;
             for (title, group_rows) in shown {
+                // The strip runs across both columns, under all before it.
+                if group_rows
+                    .iter()
+                    .any(|r| matches!(r.control, Control::Strip))
+                {
+                    let top = bottoms.iter().copied().fold(y, f32::max);
+                    let (x0, x1) = (columns[0].0, columns[columns.len() - 1].1);
+                    let first = rows.len();
+                    let mut row_top = top + self.m.title();
+                    for row in group_rows {
+                        let lines = if self.full {
+                            self.lines_of(row, words)
+                        } else {
+                            0
+                        };
+                        let height = row_height(self.m, row, lines, stacked);
+                        let middle = row_top + self.m.row() / 2.0;
+                        rows.push(Placed {
+                            row,
+                            group: rect(x0, top, x1, top),
+                            middle,
+                            height,
+                            lines,
+                            track: tracks((x0, x1)),
+                            field: x0,
+                            field_y: middle,
+                            label_y: middle,
+                            top_y: row_top,
+                            m: self.m,
+                        });
+                        row_top += height;
+                    }
+                    let g = rect(x0, top, x1, row_top + 6.0);
+                    for p in &mut rows[first..] {
+                        p.group = g;
+                    }
+                    groups.push((title, g));
+                    bottoms.iter_mut().for_each(|b| *b = g[1].y + self.m.gap());
+                    continue;
+                }
+                if let Some((pw, ph)) = self.preview_size.filter(|_| panel_beside)
+                    && preview.is_none()
+                {
+                    let (px0, _) = columns[1];
+                    let top = bottoms[1];
+                    preview = Some(rect(px0, top, px0 + pw, top + ph));
+                    bottoms[1] = top + ph + self.m.gap();
+                }
+                let k = if panel_beside {
+                    0
+                } else {
+                    (0..columns.len())
+                        .min_by(|&a, &b| bottoms[a].total_cmp(&bottoms[b]))
+                        .unwrap_or(0)
+                };
+                let (x0, x1) = columns[k];
+                let track = tracks((x0, x1));
+                let top = bottoms[k];
                 let first = rows.len();
-                let mut row_top = y + self.m.title();
+                let mut row_top = top + self.m.title();
                 for row in group_rows {
                     let lines = if self.full {
                         self.lines_of(row, words)
@@ -445,12 +555,12 @@ impl Settings {
                     let mut label_y = middle;
                     let mut row_track = track;
                     let (mut field, mut field_y) = (track.0, middle);
-                    if stacked && matches!(row.control, Control::Text { .. }) {
+                    if stacked && matches!(row.control, Control::Text(_)) {
                         middle = row_top + self.m.label_line() / 2.0 + 2.0;
                         label_y = middle;
                         field = x0 + self.m.lead();
                         field_y = row_top + self.m.label_line() + 4.0 + self.m.field_h() / 2.0;
-                    } else if two_lines(row) {
+                    } else if two_lines(row, (x0, x1), track) {
                         label_y = row_top + self.m.label_line() / 2.0 + 4.0;
                         middle = row_top + self.m.label_line() + 4.0 + self.m.row() / 2.0;
                         height = self.m.label_line() + 4.0 + self.m.row();
@@ -460,11 +570,11 @@ impl Settings {
                             }
                             _ => 0.0,
                         };
-                        row_track = (x0 + self.m.lead() + corners, end);
+                        row_track = (x0 + self.m.lead() + corners, track.1);
                     }
                     rows.push(Placed {
                         row,
-                        group: rect(x0, y, x1, y),
+                        group: rect(x0, top, x1, top),
                         middle,
                         height,
                         lines,
@@ -477,13 +587,14 @@ impl Settings {
                     });
                     row_top += height;
                 }
-                let g = rect(x0, y, x1, row_top + 6.0);
+                let g = rect(x0, top, x1, row_top + 6.0);
                 for p in &mut rows[first..] {
                     p.group = g;
                 }
                 groups.push((title, g));
-                y = g[1].y + self.m.gap();
+                bottoms[k] = g[1].y + self.m.gap();
             }
+            y = bottoms.into_iter().fold(y, f32::max);
         }
         let [v0, v1] = self.view(size);
         let run = Run {
@@ -493,12 +604,13 @@ impl Settings {
         };
         let s = self.scroll[self.page];
         let dy = v0.y - s.at.clamp(0.0, s.most(&run));
+        let moved = |[a, b]: [Point; 2]| rect(a.x, a.y + dy, b.x, b.y + dy);
         Laid {
             headings: (headings.into_iter()).map(|(n, y)| (n, y + dy)).collect(),
-            groups: (groups.into_iter())
-                .map(|(t, [a, b])| (t, rect(a.x, a.y + dy, b.x, b.y + dy)))
-                .collect(),
+            groups: (groups.into_iter()).map(|(t, g)| (t, moved(g))).collect(),
             rows: rows.into_iter().map(|p| p.moved(dy)).collect(),
+            stage: stage.map(moved),
+            preview: preview.map(moved),
             run,
         }
     }
@@ -524,7 +636,8 @@ impl Settings {
     /// does until folded, as it holds a row and no more, and the rest only
     /// once unfolded.
     pub(super) fn unfolded(&self, i: usize) -> bool {
-        !self.tabbed() || self.open.contains(&(self.page, i)) != self.part_of(i).is_some()
+        let open = self.part_of(i).is_some() || self.strip_of(i);
+        !self.tabbed() || self.open.contains(&(self.page, i)) != open
     }
 
     pub(super) fn rows(&self, size: (f32, f32)) -> Vec<Placed> {
@@ -540,7 +653,7 @@ impl Settings {
     /// its name, measured as the panel was drawn, or reckoned before.
     pub(super) fn spans(&self) -> Vec<(f32, f32)> {
         let mut x = 0.0;
-        (PAGES[self.page].tabs.iter())
+        (self.tabs().iter())
             .map(|t| {
                 let name = (self.widths.get(t.name).copied())
                     .unwrap_or(t.name.chars().count() as f32 * self.m.tab_char());
@@ -577,10 +690,11 @@ impl Settings {
     }
 
     /// An open picker's box, the looks' or the fonts': as a panel, over the
-    /// whole page; filling the monitor, as large as on a panel, so that what
-    /// it holds keeps its size and the animation stays in sight, hanging
-    /// from the button that opened it, below it, or above it where there is
-    /// more room there.
+    /// whole page; filling the monitor, hanging from the button that opened
+    /// it, below it, or above it where there is more room there. There the
+    /// looks' picker spans both columns, as many looks to a line as fit, and
+    /// only as high as their lines need; the others are as large as on a
+    /// panel, so that what they hold keeps its size.
     pub(super) fn sheet(&self, size: (f32, f32)) -> [Point; 2] {
         let (x0, x1) = self.column(size);
         let [_, v1] = self.view(size);
@@ -593,8 +707,12 @@ impl Settings {
             (None, Control::Scheme) => self.schemes,
             _ => false,
         };
-        let w = self.m.column().min(x1 - x0);
-        let h = self.m.sheet();
+        let (w, h) = if self.picking.is_some() {
+            let w = x1 - x0;
+            (w, super::picker::picker_height(w))
+        } else {
+            (self.m.column().min(x1 - x0), self.m.sheet())
+        };
         let button = (self.rows(size).into_iter()).find(|p| opener(p.row));
         let Some([b0, b1]) = button.map(|p| picker_rect(&p)) else {
             return rect(x0, self.m.top(), x0 + w, self.m.top() + h);
@@ -618,14 +736,6 @@ impl Settings {
         }
     }
 
-    /// Filling the monitor, where the animation of what the setting under
-    /// the pointer does shows, beside the rows.
-    pub(super) fn detail(&self, size: (f32, f32)) -> Option<[Point; 2]> {
-        let d = self.detail_width(size.0)?;
-        let x1 = size.0 - self.m.margin();
-        Some(rect(x1 - d, self.m.top(), x1, size.1 - self.m.margin()))
-    }
-
     /// The row at `local`, all of its lines, where the rows show.
     pub(super) fn row_at(&self, local: (f32, f32), size: (f32, f32)) -> Option<&'static Row> {
         if !contains(self.view(size), local) {
@@ -639,15 +749,16 @@ impl Settings {
             .map(|p| p.row)
     }
 
-    /// The setting whose animation shows, and since when: the one the
-    /// pointer was last on, or else the first of the section read.
-    pub(super) fn focused(&self, size: (f32, f32)) -> Option<(&'static Row, Option<Instant>)> {
+    /// The setting whose animation shows, and since when: the motion the
+    /// pointer was last on, or else the first of the page's.
+    pub(super) fn focused(&self) -> Option<(&'static Row, Option<Instant>)> {
+        let animated = |r: &&Row| demo::shows(r.path);
         if let Some((path, since)) = self.focus
-            && let Some(row) = self.page_rows().find(|r| r.path == path)
+            && let Some(row) = self.page_rows().filter(animated).find(|r| r.path == path)
         {
             return Some((row, Some(since)));
         }
-        first_row(self.page, self.tab(size)).map(|row| (row, None))
+        self.page_rows().find(animated).map(|row| (row, None))
     }
 
     /// Every row of the page, in every section, and of the widget whose
@@ -657,15 +768,18 @@ impl Settings {
             .selected
             .as_deref()
             .map_or(&[][..], super::widgets::widget_rows);
-        (PAGES[self.page].tabs.iter())
+        (self.tabs().iter())
             .flat_map(|t| t.groups)
             .flat_map(|g| g.rows)
             .chain(widget)
     }
 
-    /// Show what the first setting of tab `tab` does, from now.
+    /// Show what tab `tab`'s first setting does, from now, where that is a
+    /// motion.
     pub(super) fn refocus(&mut self, tab: usize) {
-        self.focus = first_row(self.page, tab).map(|row| (row.path, Instant::now()));
+        if let Some(row) = first_row(self.tabs(), tab).filter(|r| demo::shows(r.path)) {
+            self.focus = Some((row.path, Instant::now()));
+        }
     }
 
     /// What is at `local`, from the top-left corner of a card `size` large,
@@ -750,7 +864,7 @@ impl Settings {
     /// How wide the lines of what a row does are: short of the controls,
     /// and no wider than a line reads well.
     pub(super) fn words(&self, size: (f32, f32)) -> f32 {
-        let (x0, x1) = self.column(size);
+        let (x0, x1) = self.columns(size)[0];
         let controls = self.controls((x0, x1));
         (controls - self.m.about_gap() - (x0 + self.m.inset())).clamp(160.0, self.m.about())
     }
@@ -781,8 +895,12 @@ pub(super) fn heading_rect(m: Metrics, x0: f32, x1: f32, y: f32) -> [Point; 2] {
     rect(x0, y + 2.0, x1, y + m.heading() - 2.0)
 }
 
-/// The first row of tab `tab` of page `page`.
-fn first_row(page: usize, tab: usize) -> Option<&'static Row> {
-    let tab: &Tab = PAGES[page].tabs.get(tab)?;
+/// Whether section `tab` holds motions, whose animation it shows.
+fn animated(tab: &Tab) -> bool {
+    (tab.groups.iter()).any(|g| g.rows.iter().any(|r| demo::shows(r.path)))
+}
+
+fn first_row(tabs: &'static [Tab], tab: usize) -> Option<&'static Row> {
+    let tab: &Tab = tabs.get(tab)?;
     tab.groups.iter().flat_map(|g| g.rows).next()
 }

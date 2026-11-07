@@ -90,7 +90,12 @@ fn filling_the_monitor_a_picker_hangs_from_the_button_that_opened_it() {
         );
         assert_eq!(s.font_list.is_some(), opens, "{path}");
         let [s0, s1] = s.sheet(SCREEN);
-        assert_eq!(s1.x, b1.x, "{path}: aligned to its button");
+        // The fonts' list ends where its button does; the looks' picker
+        // spans both columns.
+        let (x0, x1) = s.column(SCREEN);
+        let ends = if opens { b1.x } else { x1 };
+        assert_eq!(s1.x, ends, "{path}: aligned to its button");
+        assert!(opens || s0.x == x0, "{path}: across both columns");
         let below = s0.y == b1.y + SHEET_GAP;
         let above = s1.y == b0.y - SHEET_GAP;
         assert!(below || above, "{path}: {s0:?} {s1:?} from {b0:?} {b1:?}");

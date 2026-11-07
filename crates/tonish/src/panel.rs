@@ -10,7 +10,7 @@ use crate::config::{self, Config};
 use crate::fonts::Fonts;
 use crate::frame::Frame;
 use crate::hang::{self, Edges};
-use crate::widgets::{Clock, Fit, Launcher, Net, Pen, Stats, Switch, Widget};
+use crate::widgets::{Clock, Fit, Launcher, Net, Pen, Stats, Switch, Widget, launcher};
 
 /// Logical pixels along the panel before its first component and after its
 /// last.
@@ -188,6 +188,7 @@ pub fn layout(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Vec<Pan
             if let Some(mut c) = component(name, config, fit, fonts) {
                 if let Component::Launcher(l) = &mut c {
                     l.toward = part;
+                    launcher::configure(&config.launcher, fit);
                 }
                 panel.components.push(c);
                 panel.parts.push(part);

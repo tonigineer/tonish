@@ -12,7 +12,6 @@ use crate::panel::{Orientation, SHORTEST};
 mod about;
 mod appearance;
 mod bar;
-mod system;
 
 /// How a row sets its setting.
 #[derive(Clone, Copy, Debug)]
@@ -26,13 +25,9 @@ pub(super) enum Control {
     /// A colour from a few, each a swatch, by its name and how the settings
     /// write it.
     Colors(&'static [(&'static str, &'static str)]),
-    /// Text typed into a field, which `check` says what it shows of, under
-    /// the field, or what is wrong with, and a few `examples` of it, by
-    /// name, for its animation.
-    Text {
-        examples: &'static [(&'static str, &'static str)],
-        check: Check,
-    },
+    /// Text typed into a field, which the check says what it shows of,
+    /// under the field, or what is wrong with.
+    Text(Check),
     /// Every animation setting at once, a segment for each preset, as a
     /// choice is; none lit while the settings are none of them.
     Presets(&'static [Preset]),
@@ -47,22 +42,16 @@ pub(super) enum Control {
     /// a chip that shows its settings at a click and, filling the monitor,
     /// can be dragged.
     Widgets(usize),
+    /// Filling the monitor, the bar's three parts side by side as one bar,
+    /// and the widgets on none in a tray above it, each a chip that shows
+    /// its settings at a click and can be dragged to another part.
+    Strip,
 }
 
 /// What a text field's text shows, or what is wrong with it.
 pub(super) type Check = fn(&str) -> Result<String, String>;
 
 impl Control {
-    /// The texts a text field or the font's list is shown with in its
-    /// animation, by name: a few of what it takes.
-    pub(super) fn examples(self) -> &'static [(&'static str, &'static str)] {
-        match self {
-            Control::Text { examples, .. } => examples,
-            Control::Font => FAMILIES,
-            _ => &[],
-        }
-    }
-
     /// What a choice, the colours or the presets offer, by the word or the
     /// name each shows as and the value it sets.
     pub(super) fn options(self) -> Vec<(&'static str, &'static str)> {
@@ -289,12 +278,13 @@ pub(super) struct Row {
     /// In the settings, as in `changes.luau`.
     pub(super) path: &'static str,
     pub(super) label: &'static str,
-    /// What it does, which the settings show beside its animation while
-    /// they fill the monitor.
+    /// What it does, which the settings show under its label while they
+    /// fill the monitor.
     pub(super) about: &'static str,
     pub(super) control: Control,
     pub(super) get: fn(&Config) -> Value,
-    /// For its animation, which shows the settings with other values.
+    /// For a motion's animation, which shows the settings with other
+    /// values, and a slider held, which shows the one under the pointer.
     pub(super) set: fn(&mut Config, &Value),
 }
 
@@ -352,12 +342,6 @@ pub(super) const fn slider(min: f32, max: f32, step: f32, unit: &'static str) ->
     })
 }
 
-/// Families every fontconfig has a font for.
-const FAMILIES: &[(&str, &str)] = &[
-    ("Sans", "sans-serif"),
-    ("Serif", "serif"),
-    ("Mono", "monospace"),
-];
 /// What the presets' row is while the animation settings are none of them.
 pub(super) const CUSTOM: &str = "Custom";
 
@@ -372,7 +356,10 @@ pub(super) fn look(v: &Value) -> Option<Look> {
 /// The About page, the last, which the sidebar shows at its foot.
 pub(super) const ABOUT: usize = PAGES.len() - 1;
 
-pub(super) const PAGES: &[Page] = &[appearance::PAGE, bar::PAGE, system::PAGE, about::PAGE];
+pub(super) const PAGES: &[Page] = &[appearance::PAGE, bar::PAGE, about::PAGE];
+
+/// The Bar page filling the monitor, with its parts as one strip.
+pub(super) const BAR_FULL: &Page = &bar::FULL;
 
 /// Every row, on every page, and of every widget.
 pub(super) fn rows() -> impl Iterator<Item = &'static Row> {

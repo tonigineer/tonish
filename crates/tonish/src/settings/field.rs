@@ -169,7 +169,7 @@ impl Settings {
     pub(super) fn press_code(&mut self, i: usize, size: (f32, f32), config: &Config) -> Response {
         if self.editing.is_none() {
             let rows = self.rows(size);
-            let text = |p: &&Placed| matches!(p.row.control, Control::Text { .. });
+            let text = |p: &&Placed| matches!(p.row.control, Control::Text(_));
             let Some(p) = (rows.iter())
                 .filter(text)
                 .find(|p| Some(p.row.path) == self.last)
@@ -297,7 +297,7 @@ impl Settings {
             return Response::Nothing;
         };
         let Some(Row {
-            control: Control::Text { check, .. },
+            control: Control::Text(check),
             path,
             ..
         }) = row_of(edit.path)
