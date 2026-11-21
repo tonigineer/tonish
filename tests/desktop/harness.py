@@ -512,6 +512,14 @@ class Desktop:
         line = next(line for line in status.splitlines() if line.startswith("RssAnon:"))
         return int(line.split()[1])
 
+    def fontconfig(self, *args):
+        """What a fontconfig tool, such as `fc-list`, answers in the desktop's
+        environment, as tonish sees the fonts: its fresh `HOME` has none of
+        the user's own."""
+        return subprocess.run(
+            args, env=self.env, capture_output=True, text=True, check=False
+        ).stdout
+
     def hide_hud(self):
         """The figures in the top left corner change with every run and cover
         what is under them, which tests of how panels look must not see."""

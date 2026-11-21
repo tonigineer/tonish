@@ -2,13 +2,13 @@
 //! each loaded once it is chosen or first used rather than at start, so
 //! that tonish starts as fast without text.
 //!
-//! A face takes 20 to 35 times its file's size once fontdue has built its
-//! outlines, 177 MB for one CJK family, so tonish keeps only the faces in
-//! use, and each once, by the file fontconfig names for it. Those the
-//! settings name stay until a change of the settings after which nothing
-//! asks for them. The face the list of fonts' line shows stays only while
-//! it shows it. What goes is freed on a thread, then trimmed, since glibc
-//! keeps freed memory for itself until a trim.
+//! A face holds its font's file, and the files of the 67 families on the
+//! machine this was measured on come to 110 MB, so tonish keeps only the
+//! faces in use, and each once, by the file fontconfig names for it. Those
+//! the settings name stay until a change of the settings after which
+//! nothing asks for them. The face the list of fonts' line shows stays
+//! only while it shows it. What goes is freed on a thread, then trimmed,
+//! since glibc keeps freed memory for itself until a trim.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -62,16 +62,17 @@ pub struct Fonts {
     /// it names none, kept so that a system without it warns once.
     named: HashMap<String, Option<File>>,
     /// By file rather than by pattern, since fontconfig names one file for
-    /// the weights a family lacks: FreeSans's regular and light are one,
-    /// which held 23 MB twice while they were kept by pattern.
+    /// several: FreeSans's regular and light are one, as it has no light,
+    /// and the workspaces' `:charset=` patterns for the signs of Chinese
+    /// names all name WenQuanYi Micro Hei.
     faces: HashMap<File, Loaded>,
     /// The patterns loading on threads since [`Fonts::choose`] chose them,
     /// with the generation they were last chosen in. A face loaded at its
-    /// first use holds up that frame: the settings' lighter face, which the
-    /// bar never uses, took 11 of the 12 ms of their first frame with text,
-    /// on an i9-13900K. One channel each, so that a load whose thread never
-    /// started, or panicked, ends its channel, and its face loads at its
-    /// first use instead.
+    /// first use holds up that frame by the 5 to 9 ms `fc-match` takes to
+    /// name its file, as the settings' lighter face, which the bar never
+    /// uses, would hold up their first frame with text. One channel each,
+    /// so that a load whose thread never started, or panicked, ends its
+    /// channel, and its face loads at its first use instead.
     loading: HashMap<String, (mpsc::Receiver<Arrival>, u64)>,
     preview: Preview,
     /// Counts the sweeps. Generations rather than time, since a bar at rest
@@ -101,7 +102,8 @@ struct Preview {
     /// The family the line shows, whose face `named` and `faces` hold.
     shown: Option<Sample>,
     /// One at a time: a load for every family the pointer passes would run
-    /// them all at once, up to 1.4 GB for one sweep down a list of 66.
+    /// them all at once, 67 runs of `fc-match` and 110 MB of files for one
+    /// sweep down the list.
     coming: Option<(Sample, mpsc::Receiver<Arrival>)>,
     /// The family asked for last, which loads after the one on its way in
     /// place of any asked for before it, so that the line loads the family
@@ -117,13 +119,29 @@ struct Sample {
     pattern: String,
 }
 
-/// A face's file, as fontconfig names it, and the face's place in it: 0
-/// but in a collection (`.ttc`), whose one file holds several families,
-/// as WenQuanYi Micro Hei's holds its Mono as the second.
+/// A face's file, as fontconfig names it, and the face in it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct File {
     path: String,
+    /// fontconfig's index, which packs two numbers as FreeType's
+    /// `face_index` does: [`File::face`] and [`File::instance`].
     index: u32,
+}
+
+impl File {
+    /// The face's place in the file, from bits 0 to 15 of the index: 0 but
+    /// in a collection (`.ttc`), whose one file holds several families, as
+    /// WenQuanYi Micro Hei's holds its Mono as the second.
+    fn face(&self) -> u32 {
+        self.index & 0xFFFF
+    }
+
+    /// The named instance of a variable font, from bits 16 to 30 of the
+    /// index, counted from 1, and 0 for the font's default: fontconfig
+    /// names Adwaita Sans Light as the third instance of its one file.
+    fn instance(&self) -> u32 {
+        (self.index >> 16) & 0x7FFF
+    }
 }
 
 /// What a load sends for a pattern.
@@ -542,7 +560,7 @@ pub fn families() -> &'static [String] {
 }
 
 /// The families in `fc-list`'s `listing`, a family and its format on each
-/// line, of the formats the renderer's fontdue reads: not bitmap fonts,
+/// line, of the formats the renderer reads: not bitmap fonts,
 /// such as PCF, whose text would not show.
 fn drawable(listing: &str) -> Vec<String> {
     let mut names: Vec<String> = (listing.lines())
@@ -628,10 +646,9 @@ fn ahead(patterns: Vec<String>, held: Vec<File>) -> Vec<mpsc::Receiver<Arrival>>
     arrives
 }
 
-/// Lets `faces` go on a thread of its own: freeing a large face takes
-/// milliseconds, and the trim after it as long again, neither of which
-/// should cost a frame. 64 faces took 40 ms to free and 22 ms to trim on
-/// an i9-13900K.
+/// Lets `faces` go on a thread of its own, since freeing them and the trim
+/// after shouldn't cost a frame: 64 faces took about 2 ms to free and trim
+/// on an i9-13900K.
 fn let_go(faces: impl IntoIterator<Item = Font>) {
     let faces: Vec<Font> = faces.into_iter().collect();
     if !faces.is_empty() {
@@ -641,7 +658,9 @@ fn let_go(faces: impl IntoIterator<Item = Font>) {
 }
 
 /// Frees `faces` and trims, since glibc keeps freed memory for later: 64
-/// faces freed left 1.3 GB in use until a trim.
+/// faces freed left 97 MB in use until a trim, once glibc had raised its
+/// threshold for mapping an allocation of its own, as it does when the
+/// first large one is freed.
 fn release(faces: Vec<Font>) {
     let started = Instant::now();
     let count = faces.len();
@@ -698,7 +717,7 @@ fn open(file: &File) -> Result<Font, String> {
     did(|w| w.parsed += 1);
     let path = &file.path;
     let bytes = fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-    Font::from_bytes(&bytes, file.index).map_err(|e| format!("{path}: {e}"))
+    Font::from_bytes(bytes, file.face(), file.instance()).map_err(|e| format!("{path}: {e}"))
 }
 
 #[cfg(test)]
@@ -1013,6 +1032,24 @@ mod tests {
         assert_eq!(file_of("/f/a.otf"), file("/f/a.otf", 0));
         assert_eq!(file_of("/f/a.otf\t"), file("/f/a.otf", 0));
         assert_eq!(file_of(""), None);
+    }
+
+    /// The third named instance of the fifth face in a collection.
+    fn packed() -> File {
+        File {
+            path: "/f/a.ttc".into(),
+            index: 0x0003_0004,
+        }
+    }
+
+    #[test]
+    fn fontconfig_s_index_names_the_face_in_its_low_bits() {
+        assert_eq!(packed().face(), 4);
+    }
+
+    #[test]
+    fn fontconfig_s_index_names_the_instance_in_its_high_bits() {
+        assert_eq!(packed().instance(), 3);
     }
 
     /// sans-serif and the family fontconfig stands it for, as Nimbus Sans

@@ -9,14 +9,19 @@ edition = "2024"
 [workspace.dependencies]
 renderer = { path = "crates/renderer" }
 engine = { path = "crates/engine" }
+# Pure Rust, without FreeType, and enough for text without shaping: the
+# figures and labels a panel shows. It reads each glyph's outline from the
+# font's file as the glyph is first drawn, where fontdue built every glyph as
+# the face loaded: WenQuanYi Micro Hei took 177 MB and 164 ms under fontdue,
+# against its file's 5 MB and 1 ms with ab_glyph, on an i9-13900K. swash
+# would bring hinting and scaling tonish doesn't use, and skrifa would need
+# a rasteriser of its own. Its default features read variable fonts.
+ab_glyph = "0.2.32"
 calloop = { version = "0.13", features = ["signals"] }
 clap = { version = "4.6", features = ["derive"] }
 criterion = { version = "0.8.2", default-features = false, features = [
     "cargo_bench_support",
 ] }
-# Pure Rust, without FreeType, and enough for text without shaping: the
-# figures and labels a panel shows.
-fontdue = "0.9"
 glow = "0.17"
 inotify = "0.11"
 # The local time zone, from the system's, and strftime formats, for the
@@ -41,6 +46,10 @@ smithay-client-toolkit = { version = "0.19.2", default-features = false, feature
 ] }
 tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
+# The version ab_glyph reads fonts with, so that it is built once, for the
+# named instances of a variable font in its `fvar` table, which ttf-parser's
+# own `fvar` leaves unread.
+ttf-parser = { version = "0.25", default-features = false }
 wayland-client = "0.31"
 # The keyboard's layout, for what keys type, loaded at run time rather than
 # linked, as libEGL is, so that tonish runs, with the keys that are the same

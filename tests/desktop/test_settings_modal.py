@@ -1,5 +1,4 @@
 import re
-import subprocess
 import time
 
 import pytest
@@ -241,12 +240,7 @@ def lighter_family(desktop):
     settings set what describes a setting, is a face of its own, which
     loads apart from the bar's: on sans-serif, the two are often one file.
     None where fontconfig finds none."""
-
-    def fc(*args):
-        found = subprocess.run(
-            args, env=desktop.env, capture_output=True, text=True, check=False
-        )
-        return found.stdout
+    fc = desktop.fontconfig
 
     def face(family, weight):
         escaped = re.sub(r"([\\:,-])", r"\\\1", family)

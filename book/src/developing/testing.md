@@ -31,6 +31,7 @@ Three kinds of tests deserve a mention:
 | `test_net.py` | With its ping off, the traffic tells the rates it shows, a click on it opens and closes its panel, `tonish msg net open`, `toggle` and `close` do too, its messages say so when no bar holds it, the bar is drawn ten times a second while it does, and on a bar down a side every widget keeps inside the bar |
 | `test_launcher.py` | The launcher answers `tonish msg launcher` and takes what is typed once it has the keyboard; Enter starts the app found, runs a command after a `!` on its own, or with Shift in the terminal set, and keeps it; `tonish msg vim` opens the command line, whose Tab completes and whose `theme light` turns the bar light. The tests type on a US layout, with Shift as the modifiers the compositor passes on |
 | `test_theme.py` | `theme.mode` and `theme.scheme` colour the bar |
+| `test_fonts.py` | A large font costs tonish about its file's size |
 | `test_os.py` | The OS tells the system's name as os-release gives it, and a message opens and closes its panel |
 | `test_stats.py` | The system tells its CPU and memory once it has read them twice, the GPU its figures or that it has none, a message opens and closes the system's panel, and neither answers without a bar that holds it |
 | `test_hud.py` | The figures in the corner show text without taking room from windows, `tonish msg hud` hides and shows them, `hud.show = false` hides them until `tonish msg hud`, and they draw a few times a second |
@@ -48,6 +49,8 @@ The fixture is a `Desktop` from `harness.py`, with what tests need to look at to
 - `drew_lines()` for the draws in the log and `draws()` for their number, of every surface or of one, such as `draws("0")` for the bar, and `still()` for whether a surface, the popup unless another is named, draws nothing for 0.3 s, longer than any pause between two of its frames, with `wait_until_still()` to wait until it does;
 - `configure(text)` to write the settings and wait until tonish has read them;
 - `hide_hud()` to hide the figures in the corner, which change with every run, for a test of how panels look;
+- `memory()` for tonish's anonymous memory in kB, `RssAnon`, which holds the faces of the fonts it loads and leaves out the shared memory it draws into;
+- `fontconfig(...)` for what a fontconfig tool, such as `fc-list`, answers in the desktop, whose fresh `HOME` has none of your own fonts;
 - `msg(...)` for the answer to a `tonish msg` that must succeed, and `run_tonish(...)` for any second tonish, such as one that must fail;
 - `wait_for_panels()` to wait until tonish is ready for messages and edits;
 - `wait_for_gpu()` to wait until the GPU has taken over both monitors' panels;
