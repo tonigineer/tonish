@@ -14,11 +14,11 @@ use engine::Button;
 use jiff::Zoned;
 use renderer::{Bitmap, Circle, Point, Rgba, RoundedRect, Scene, Shape, Window};
 
-use super::sound::pictures::{self, Picture};
 use super::{Align, BarPress, Fit, Pen, Pressed, Widget};
 use crate::config;
 use crate::fonts::{Face, Family};
 use crate::hyprland::{self, Desktop, short};
+use crate::icons::symbols::Symbol;
 use crate::icons::{self, Icon};
 use crate::panel::Orientation;
 use crate::sync::lock;
@@ -289,19 +289,19 @@ fn ease(t: f32) -> f32 {
 }
 
 /// The picture of a special workspace, by what its name says it holds.
-fn picture_of(name: &str) -> Picture {
+fn picture_of(name: &str) -> Symbol {
     let n = short(name).to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
     if has(&[
         "chat", "comm", "discord", "vesktop", "message", "social", "talk",
     ]) {
-        Picture::Chat
+        Symbol::Chat
     } else if has(&["term", "scratch", "shell", "console"]) {
-        Picture::Terminal
+        Symbol::Terminal
     } else if has(&["media", "music", "spotify", "audio", "video", "player"]) {
-        Picture::Music
+        Symbol::Music
     } else {
-        Picture::Layers
+        Symbol::Layers
     }
 }
 
@@ -447,14 +447,6 @@ fn label(scene: &mut Scene, pen: &mut Pen, text: &str, c: Point, size: f32, colo
         size,
         color,
     );
-}
-
-/// `p` in `color`, `side` square round `c`.
-fn picture(scene: &mut Scene, pen: &Pen, p: Picture, c: Point, side: f32, color: Rgba) {
-    let px = (side * pen.scale).round() as usize;
-    let pixmap = pictures::pixmap(p, px, color);
-    let at = Point::new(c.x - side / 2.0, c.y - side / 2.0);
-    scene.push(Bitmap::new(pixmap, at, pen.scale, 1.0));
 }
 
 /// The icon named `class` by [`icon_name`], `side` square round `c`, with a
@@ -1059,7 +1051,7 @@ impl Workspaces {
                             r: 6.8 * k,
                             color: Rgba::from_hex(ORANGE, 1.0),
                         });
-                        picture(scene, pen, picture_of(name), c, 8.5 * k, theme.surface);
+                        pen.icon(scene, picture_of(name), c, 8.5 * k, theme.surface);
                     }
                 }
                 What::Sep => {
@@ -1073,7 +1065,7 @@ impl Workspaces {
                     } else {
                         ink.alpha(if *own { 0.8 } else { 0.4 })
                     };
-                    picture(scene, pen, Picture::Display, g.p(mid, 0.0), 13.0 * k, color);
+                    pen.icon(scene, Symbol::Display, g.p(mid, 0.0), 13.0 * k, color);
                 }
                 What::Chip(i) => self.draw_chip(scene, pen, &g, &v.sp[i], (a0, a1)),
                 What::One => {
@@ -1093,7 +1085,7 @@ impl Workspaces {
                     let fade_out = (1.0 - amount * 4.0).clamp(0.0, 1.0);
                     if fade_out > 0.0 {
                         let color = ink.alpha(0.75 * fade_out);
-                        picture(scene, pen, Picture::Layers, at, 13.0 * k, color);
+                        pen.icon(scene, Symbol::Layers, at, 13.0 * k, color);
                         let n = self.counted(v).to_string();
                         let c = g.p(a0 + 8.0 + 13.0 + 5.0 + text_w(&n, 11.0) / 2.0, 0.0);
                         label(scene, pen, &n, c, 11.0 * k, color);
@@ -1108,7 +1100,7 @@ impl Workspaces {
                             rect,
                             fade: [0.0, 0.0, 10.0 * k, 0.0],
                         }));
-                        picture(scene, pen, picture_of(&s.name), at, 13.0 * k, light);
+                        pen.icon(scene, picture_of(&s.name), at, 13.0 * k, light);
                         let text = short(&s.name);
                         let tw = text_w(text, 11.5);
                         let c = g.p(a0 + 8.0 + 13.0 + 6.0 + tw / 2.0, 0.0);
@@ -1137,7 +1129,7 @@ impl Workspaces {
                         fade: [0.0, 0.0, 10.0 * k, 0.0],
                     }));
                     let at = g.p(a0 + 9.0 + 6.5, 0.0);
-                    picture(scene, pen, picture_of(&s.name), at, 13.0 * k, light);
+                    pen.icon(scene, picture_of(&s.name), at, 13.0 * k, light);
                     let text = short(&s.name);
                     let tw = text_w(text, 11.5);
                     let x = a0 + 9.0 + 13.0 + 6.0;
@@ -1469,14 +1461,7 @@ impl Workspaces {
             ink.alpha(0.28)
         };
         match self.tag {
-            Tag::Icon => picture(
-                scene,
-                pen,
-                picture_of(&s.name),
-                g.p(mid, 0.0),
-                14.0 * k,
-                color,
-            ),
+            Tag::Icon => pen.icon(scene, picture_of(&s.name), g.p(mid, 0.0), 14.0 * k, color),
             Tag::Apps => {
                 if s.classes.is_empty() {
                     ring(

@@ -15,9 +15,9 @@ use renderer::{Point, RoundedRect, Scene, Window};
 
 use super::lines::{self, Line, ROW};
 use super::sheet::{self, HEADER, PAD, SPACE, Sheet};
-use super::sound::pictures::Picture;
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
+use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
 use crate::sync::lock;
 pub(crate) use link::changed;
@@ -55,6 +55,8 @@ static SCROLL: Mutex<f32> = Mutex::new(0.0);
 pub struct Vpn {
     size: f32,
     k: f32,
+    /// The icons' box, which its picture on the bar fills.
+    side: f32,
     orientation: Orientation,
     label: bool,
     stand_in: bool,
@@ -145,10 +147,11 @@ pub(crate) fn key(key: engine::Key) -> bool {
 }
 
 impl Vpn {
-    pub fn new(settings: &config::VpnSettings, size: f32, fit: Fit) -> Self {
+    pub fn new(settings: &config::VpnSettings, symbols: &Symbols, size: f32, fit: Fit) -> Self {
         Self {
             size,
-            k: fit.scale(size * super::LINE),
+            k: fit.scale(symbols.side.max(size * super::LINE)),
+            side: symbols.side,
             orientation: fit.orientation,
             label: settings.label && fit.orientation == Orientation::Horizontal,
             stand_in: false,
@@ -162,15 +165,7 @@ impl Vpn {
     }
 
     pub(crate) fn across(&self) -> f32 {
-        self.size * super::LINE * self.k
-    }
-
-    fn high(&self) -> f32 {
-        self.size * super::PICTURE
-    }
-
-    fn slot(&self) -> f32 {
-        super::sound::pictures::square(Picture::Shield, self.high())
+        self.side.max(self.size * super::LINE) * self.k
     }
 
     fn g(&self, v: f32) -> f32 {
@@ -184,11 +179,12 @@ impl Vpn {
         }
     }
 
-    fn picture(v: &Vpns) -> Picture {
+    /// What the bar shows of `v`, and the panel's heading.
+    fn symbol(v: &Vpns) -> Symbol {
         match v.active() {
-            Some(_) if v.carries() => Picture::Guarded,
-            Some(_) => Picture::Shield,
-            None => Picture::Unguarded,
+            Some(_) if v.carries() => Symbol::Guarded,
+            Some(_) => Symbol::Shield,
+            None => Symbol::Unguarded,
         }
     }
 
@@ -308,17 +304,9 @@ impl Vpn {
         let mut s = Sheet::new(scene, pen, p0, self.size, fade).wide(WIDTH);
         let accent = s.pen.theme.primary;
         let (left, right) = (s.left(), s.right());
-        let size = self.size;
-        let g = |v| grown(size, v);
         let Some(v) = self.vpns() else {
-            heading(
-                &mut s,
-                p0,
-                g,
-                (left, right),
-                Picture::Unguarded,
-                ("VPN", "Looking for NetworkManager…"),
-            );
+            let why = "Looking for NetworkManager…";
+            s.header(Symbol::Unguarded, "VPN", why, accent);
             return;
         };
         let active = v.active().cloned();
@@ -333,14 +321,7 @@ impl Vpn {
             }
             (None, None) => "Not connected".into(),
         };
-        heading(
-            &mut s,
-            p0,
-            g,
-            (left, right),
-            Self::picture(&v),
-            ("VPN", &subtitle),
-        );
+        s.header(Self::symbol(&v), "VPN", &subtitle, accent);
         let lit = pointer.and_then(|at| self.hit(&v, at, p0));
         let l = self.layout(&v);
 
@@ -371,7 +352,7 @@ impl Vpn {
                     State::Down => "down",
                 };
                 let line = Line {
-                    picture: Self::picture(&v),
+                    picture: Self::symbol(&v),
                     on: v.carries(),
                     name: &name,
                     detail: &detail,
@@ -389,7 +370,7 @@ impl Vpn {
                 });
                 let name = v.pending.as_deref().unwrap_or("Not connected");
                 let line = Line {
-                    picture: Picture::Unguarded,
+                    picture: Symbol::Unguarded,
                     on: false,
                     name,
                     detail: &detail,
@@ -417,7 +398,7 @@ impl Vpn {
                     (_, State::Down) => "connect",
                 };
                 let line = Line {
-                    picture: Picture::Shield,
+                    picture: Symbol::Shield,
                     on: t.state == State::Up,
                     name: "Tailscale",
                     detail: &detail,
@@ -439,7 +420,7 @@ impl Vpn {
                     State::Down => "connect",
                 };
                 let line = Line {
-                    picture: Picture::Shield,
+                    picture: Symbol::Shield,
                     on: p.state == State::Up,
                     name: &p.name,
                     detail: &detail,
@@ -478,7 +459,7 @@ impl Vpn {
                     None => f.server.clone(),
                 };
                 let line = Line {
-                    picture: Picture::Shield,
+                    picture: Symbol::Shield,
                     on: false,
                     name: &f.name,
                     detail: &detail,
@@ -513,7 +494,7 @@ impl Vpn {
                 let detail = format!("{country} · {} · {}", f.name, f.city);
                 let figure = format!("{}%", f.load);
                 let line = Line {
-                    picture: Picture::Bolt,
+                    picture: Symbol::Bolt,
                     on: false,
                     name: "Fastest",
                     detail: &detail,
@@ -568,7 +549,13 @@ impl Vpn {
         let middle = (y0 + y1) / 2.0;
         let x = left + s.g(PAD + 6.0);
         let ink = s.ink(0.5);
-        lines::picture(s, Picture::Lens, Point::new(x, middle), s.g(14.0), ink);
+        s.pen.icon(
+            s.scene,
+            Symbol::Search,
+            Point::new(x, middle),
+            s.g(14.0),
+            ink,
+        );
         let size = s.g(11.0);
         let tx = x + s.g(14.0);
         let at = Point::new(tx, middle - s.pen.capitals(0.0, size));
@@ -603,31 +590,13 @@ fn draw_country(s: &mut Sheet, top: f32, c: &Country, on: bool, accent: renderer
     let detail = format!("{} · {} · {} servers", c.best.name, c.best.city, c.servers);
     let figure = format!("{}%", c.best.load);
     let line = Line {
-        picture: Picture::Shield,
+        picture: Symbol::Shield,
         on,
         name: &c.name,
         detail: &detail,
         figure: &figure,
     };
     lines::draw_badged(s, top, ROW, &line, accent, lit, Some(&c.code));
-}
-
-fn heading(
-    s: &mut Sheet,
-    p0: Point,
-    g: impl Fn(f32) -> f32,
-    across: (f32, f32),
-    picture: Picture,
-    words: (&str, &str),
-) {
-    let (accent, fade, scale) = (s.pen.theme.primary, s.fade, s.pen.scale);
-    let mark = |scene: &mut Scene, middle: Point, side: f32| {
-        let px = (side * scale).round() as usize;
-        let pixmap = super::sound::pictures::pixmap(picture, px, accent.faded(fade));
-        let at = Point::new(middle.x - side / 2.0, middle.y - side / 2.0);
-        scene.push(renderer::Bitmap::new(pixmap, at, scale, 1.0));
-    };
-    sheet::marked_heading(s.scene, s.pen, p0, g, across, mark, words, accent, fade);
 }
 
 impl Widget for Vpn {
@@ -640,7 +609,7 @@ impl Widget for Vpn {
             return 0.0;
         };
         let text = (self.label).then(|| GAP + text_w(&Self::name(&v), self.size));
-        (self.slot() + 2.0 * ROOM + text.unwrap_or(0.0)) * self.k
+        (self.side + 2.0 * ROOM + text.unwrap_or(0.0)) * self.k
     }
 
     fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
@@ -648,7 +617,7 @@ impl Widget for Vpn {
             return;
         };
         let k = self.k;
-        let slot = self.slot() * k;
+        let slot = self.side * k;
         let x0 = center.x - self.length() / 2.0 + ROOM * k;
         let c = if self.label {
             Point::new(x0 + slot / 2.0, center.y)
@@ -657,13 +626,9 @@ impl Widget for Vpn {
         };
         let theme = pen.theme;
         let up = v.active().is_some();
-        let ink = theme.on_surface.alpha(if up { 0.9 } else { 0.45 });
-        let picture = Self::picture(&v);
-        let side = super::sound::pictures::square(picture, self.high()) * k;
-        let px = (side * pen.scale).round() as usize;
-        let pixmap = super::sound::pictures::pixmap(picture, px, ink);
-        let at = Point::new(c.x - side / 2.0, c.y - side / 2.0);
-        scene.push(renderer::Bitmap::new(pixmap, at, pen.scale, 1.0));
+        let rest = pen.icons.rest(theme);
+        let ink = if up { rest } else { rest.faded(0.5) };
+        pen.icon(scene, Self::symbol(&v), c, slot, ink);
         if self.label {
             let size = self.size * k;
             let at = Point::new(x0 + slot + GAP * k, center.y - pen.capitals(0.0, size));

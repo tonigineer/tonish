@@ -20,11 +20,11 @@ use std::time::{Duration, Instant};
 use jiff::Zoned;
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Window};
 
-use super::sheet::{self, HEADER, INSET, PAD, SPACE, Sheet};
-use super::sound::pictures::{self, Picture};
+use super::sheet::{HEADER, INSET, PAD, SPACE, Sheet};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
 use crate::fonts::{Face, Family};
+use crate::icons::symbols::{self, Symbol, Symbols};
 use check::Updates;
 pub(crate) use check::changed;
 use term::Term;
@@ -74,6 +74,8 @@ enum Page {
 pub struct Updater {
     size: f32,
     k: f32,
+    /// The icons' box, which its picture on the bar fills.
+    side: f32,
     page: Cell<Page>,
     /// The page before, while the new one slides in.
     turned: Cell<Option<(Page, Instant)>>,
@@ -211,15 +213,11 @@ fn pt(s: &Sheet, x: f32, y: f32) -> Point {
     Point::new(s.p0.x + s.g(x), s.p0.y + s.g(y))
 }
 
-/// `picture` in `ink`, in the middle of `rect` on the monitor.
-fn glyph(s: &mut Sheet, rect: [Point; 2], picture: Picture, ink: Rgba) {
+/// `symbol` in `ink`, in the middle of `rect` on the monitor.
+fn icon_in(s: &mut Sheet, rect: [Point; 2], symbol: Symbol, ink: Rgba) {
     let c = Point::new((rect[0].x + rect[1].x) / 2.0, (rect[0].y + rect[1].y) / 2.0);
     let side = (rect[1].y - rect[0].y) * 0.6;
-    let px = (side * s.pen.scale).round() as usize;
-    let pixmap = pictures::pixmap(picture, px, ink);
-    let at = Point::new(c.x - side / 2.0, c.y - side / 2.0);
-    s.scene
-        .push(renderer::Bitmap::new(pixmap, at, s.pen.scale, 1.0));
+    s.pen.icon(s.scene, symbol, c, side, ink);
 }
 
 /// Fast, then settling, as `t` runs from 0 to 1.
@@ -308,10 +306,16 @@ fn lay_out(pen: &mut Pen, item: &check::News, g: impl Fn(f32) -> f32) -> Body {
 }
 
 impl Updater {
-    pub fn new(_settings: &config::UpdatesSettings, size: f32, fit: Fit) -> Self {
+    pub fn new(
+        _settings: &config::UpdatesSettings,
+        symbols: &Symbols,
+        size: f32,
+        fit: Fit,
+    ) -> Self {
         Self {
             size,
-            k: fit.scale(size * super::LINE),
+            k: fit.scale(symbols.side.max(size * super::LINE)),
+            side: symbols.side,
             page: Cell::new(Page::Packages),
             turned: Cell::new(None),
             opened: Cell::new(false),
@@ -325,15 +329,7 @@ impl Updater {
     }
 
     pub(crate) fn across(&self) -> f32 {
-        self.size * super::LINE * self.k
-    }
-
-    fn high(&self) -> f32 {
-        self.size * super::PICTURE
-    }
-
-    fn slot(&self) -> f32 {
-        pictures::square(Picture::Package, self.high())
+        self.side.max(self.size * super::LINE) * self.k
     }
 
     fn g(&self, v: f32) -> f32 {
@@ -524,20 +520,6 @@ impl Updater {
             .map(|(hit, _)| hit)
     }
 
-    fn heading(&self, s: &mut Sheet, words: (&str, &str)) {
-        let (accent, fade, scale) = (s.pen.theme.primary, s.fade, s.pen.scale);
-        let size = self.size;
-        let g = |v| grown(size, v);
-        let mark = |scene: &mut Scene, middle: Point, side: f32| {
-            let px = (side * scale).round() as usize;
-            let pixmap = pictures::pixmap(Picture::Package, px, accent.faded(fade));
-            let at = Point::new(middle.x - side / 2.0, middle.y - side / 2.0);
-            scene.push(renderer::Bitmap::new(pixmap, at, scale, 1.0));
-        };
-        let across = (s.left(), s.right());
-        sheet::marked_heading(s.scene, s.pen, s.p0, g, across, mark, words, accent, fade);
-    }
-
     /// A button with a picture, in the box `[x0, y0, x1, y1]` at the
     /// shipped size: filled in `fill` where given, tinted while `on`, faint
     /// otherwise, and faded where it does nothing now.
@@ -546,7 +528,7 @@ impl Updater {
         &self,
         s: &mut Sheet,
         [x0, y0, x1, y1]: [f32; 4],
-        picture: Picture,
+        symbol: Symbol,
         fill: Option<Rgba>,
         on: bool,
         lit: bool,
@@ -575,7 +557,7 @@ impl Updater {
             radii: [s.g(9.0); 4],
             color: bg,
         });
-        glyph(s, rect, picture, ink);
+        icon_in(s, rect, symbol, ink);
     }
 
     /// What the panel shows, clipped to the card `rect` as it is now, which
@@ -614,7 +596,8 @@ impl Updater {
             (false, n, Some(at)) => format!("{n} updates · checked {at}"),
             (false, _, None) => "Not checked yet".to_owned(),
         };
-        self.heading(s, ("Updates", &subtitle));
+        let accent = s.pen.theme.primary;
+        s.header(Symbol::Package, "Updates", &subtitle, accent);
         let (hits, ..) = self.layout(u, None);
         let accent = s.pen.theme.primary;
         let page = self.page.get();
@@ -649,9 +632,9 @@ impl Updater {
             color: accent.faded(0.18 * s.fade),
         });
         for p in [Page::Packages, Page::News] {
-            let picture = match p {
-                Page::Packages => Picture::Package,
-                Page::News => Picture::News,
+            let symbol = match p {
+                Page::Packages => Symbol::Package,
+                Page::News => Symbol::News,
             };
             let ink = if p == page {
                 s.faded(accent)
@@ -659,7 +642,7 @@ impl Updater {
                 s.ink(0.75)
             };
             let r = rect_of(Hit::Tab(p));
-            glyph(s, [pt(s, r[0], r[1]), pt(s, r[2], r[3])], picture, ink);
+            icon_in(s, [pt(s, r[0], r[1]), pt(s, r[2], r[3])], symbol, ink);
             // A dot on the news' button while some is unread.
             if p == Page::News && unread(u) {
                 s.scene.push(Circle {
@@ -674,7 +657,7 @@ impl Updater {
         self.button(
             s,
             check,
-            Picture::Refresh,
+            Symbol::Refresh,
             None,
             false,
             is(Hit::Check),
@@ -685,7 +668,7 @@ impl Updater {
         self.button(
             s,
             update,
-            Picture::Download,
+            Symbol::Install,
             fill,
             false,
             is(Hit::Update),
@@ -772,10 +755,10 @@ impl Updater {
                 let rect = (hits.iter())
                     .find(|(h, _)| *h == Hit::Exclude(i))
                     .map_or([0.0; 4], |&(_, r)| r);
-                let picture = if out {
-                    Picture::Include
+                let symbol = if out {
+                    Symbol::Include
                 } else {
-                    Picture::Exclude
+                    Symbol::Exclude
                 };
                 let c = Point::new(s.p0.x + s.g((rect[0] + rect[2]) / 2.0), middle);
                 let side = s.g(17.0);
@@ -785,11 +768,7 @@ impl Updater {
                     (true, true) => s.faded(theme.primary),
                     (false, _) => s.ink(0.55),
                 };
-                let px = (side * s.pen.scale).round() as usize;
-                let pixmap = pictures::pixmap(picture, px, ink);
-                let at = Point::new(c.x - side / 2.0, c.y - side / 2.0);
-                s.scene
-                    .push(renderer::Bitmap::new(pixmap, at, s.pen.scale, 1.0));
+                s.pen.icon(s.scene, symbol, c, side, ink);
                 s.p0.x + s.g(rect[0] - 6.0)
             } else {
                 right - s.g(PAD)
@@ -942,7 +921,7 @@ impl Updater {
                     color: s.ink(if on { 0.12 } else { 0.06 }),
                 });
                 let ink = if on { s.faded(accent) } else { s.ink(0.7) };
-                glyph(s, rect, Picture::External, ink);
+                icon_in(s, rect, Symbol::External, ink);
                 end = rect[0].x - s.g(8.0);
             }
             let title = s.pen.fit_in(Family::Sans, &item.title, end - x, size);
@@ -1078,7 +1057,8 @@ impl Updater {
             Some(0) => ("Updated", true),
             Some(_) => ("The update failed", false),
         };
-        self.heading(s, (title, &t.command));
+        let accent = s.pen.theme.primary;
+        s.header(Symbol::Package, title, &t.command, accent);
         let (_, h) = TERM;
         let (left, right) = (s.left(), s.right());
         let top = HEADER;
@@ -1109,13 +1089,13 @@ impl Updater {
                 Hit::Stop => self.button(
                     s,
                     rect,
-                    Picture::Stop,
+                    Symbol::Stop,
                     Some(s.pen.theme.alert),
                     false,
                     is,
                     false,
                 ),
-                _ => self.button(s, rect, Picture::Left, None, false, is, false),
+                _ => self.button(s, rect, Symbol::ChevronLeft, None, false, is, false),
             }
         }
         let note = match t.done {
@@ -1148,30 +1128,30 @@ impl Widget for Updater {
         } else {
             0.0
         };
-        (self.slot() + 2.0 * ROOM + text) * self.k
+        (self.side + 2.0 * ROOM + text) * self.k
     }
 
     fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
         let u = check::updates();
         let k = self.k;
-        let side = self.slot() * k;
+        let side = self.side * k;
         let x0 = center.x - self.length() / 2.0 + ROOM * k;
         let c = Point::new(x0 + side / 2.0, center.y);
         let theme = pen.theme;
         let n = counted(&u);
         // In the accent while there is something to update or it updates.
+        let rest = pen.icons.rest(theme);
         let ink = if term::running() || n > 0 {
             theme.primary
+        } else if u.checking {
+            rest.faded(0.5)
         } else {
-            theme.on_surface.alpha(if u.checking { 0.45 } else { 0.7 })
+            rest
         };
-        let px = (side * pen.scale).round() as usize;
-        let pixmap = pictures::pixmap(Picture::Package, px, ink);
-        let at = Point::new(c.x - side / 2.0, c.y - side / 2.0);
-        scene.push(renderer::Bitmap::new(pixmap, at, pen.scale, 1.0));
+        pen.icon(scene, Symbol::Package, c, side, ink);
         // A dot on the box's corner while there is news unread.
         if unread(&u) {
-            let high = self.high() * k;
+            let high = side * symbols::INK;
             let dot = Point::new(c.x + high * 0.42, c.y - high * 0.38);
             scene.push(Circle {
                 center: dot,

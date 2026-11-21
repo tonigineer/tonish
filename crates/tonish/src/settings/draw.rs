@@ -10,9 +10,9 @@ use super::*;
 use crate::changes::{Changes, Value};
 use crate::config::Config;
 use crate::fonts::Family;
-use crate::looks::{self, Ink, Look};
+use crate::icons::symbols::Symbol;
+use crate::looks::{self, Ink};
 use crate::motion::smoothstep;
-use crate::widgets::glyphs::Glyph;
 use crate::widgets::{Align, Pen, sheet};
 
 impl Settings {
@@ -100,7 +100,7 @@ impl Settings {
             let middle = y + self.m.heading() / 2.0;
             let theme = card.pen.theme;
             let arrow = theme.surface.mix(theme.on_surface, 0.6).alpha(card.fade);
-            chevron(card.scene, card.at(x0 + 15.0, middle), open, arrow);
+            card.icon(chevron(open), card.at(x0 + 15.0, middle), CHEVRON, arrow);
             let at = card.at(x0 + 27.0, middle + 1.0);
             card.write(name, at, Align::Start, self.m.label() + 1.0, card.ink(0.92));
         }
@@ -206,7 +206,7 @@ impl Settings {
             p0,
             g,
             across,
-            Glyph::Gear,
+            Symbol::Gear,
             words,
             color,
             fade,
@@ -285,7 +285,7 @@ impl Settings {
                 });
             }
             let color = card.accent(if hover { 1.0 } else { 0.8 });
-            revert(card.scene, center, color);
+            card.icon(Symbol::Undo, center, 15.0, color);
         }
         let label = card.at(p.group[0].x + self.m.lead(), p.middle);
         card.write(
@@ -409,16 +409,21 @@ impl Settings {
         };
         card.fill(r, 8.0, card.ink(a));
         let [b0, b1] = r;
-        let name = kind.look(config).map_or(MIXED, Look::name);
+        let chosen = kind.chosen(config);
+        let name = chosen.map_or(MIXED, |i| kind.option_name(i));
         let at = card.at(b0.x + 10.0, p.middle);
         card.write(name, at, Align::Start, self.m.small(), card.ink(0.85));
         let arrow = card.at(b1.x - 12.0, p.middle);
-        card.text("▾", arrow, self.m.small(), card.ink(0.5));
-        // Clear of the longest name, Hardware or Material.
-        if let Some(look) = kind.look(config) {
+        let ink = card.ink(0.5);
+        card.icon(Symbol::ChevronDown, arrow, self.m.small() + 1.0, ink);
+        // Clear of the longest look's name, Hardware or Material, so that
+        // the looks' samples line up from row to row, and of a set's name,
+        // which is longer.
+        if let Some(i) = chosen {
             let end = card.at(b1.x - 26.0, p.middle);
-            let room = (b1.x - 26.0) - (b0.x + 80.0);
-            preview(card, kind, look, end, room, Align::End);
+            let named = 10.0 + card.pen.width(name, self.m.small()) + 12.0;
+            let room = (b1.x - 26.0) - (b0.x + named.max(80.0));
+            preview(card, (kind, i), config, end, room, Align::End);
         }
     }
 
@@ -669,6 +674,10 @@ impl Card<'_, '_> {
     pub(super) fn text(&mut self, text: &str, center: Point, size: f32, color: Rgba) {
         self.pen.text(self.scene, text, center, size, color);
     }
+
+    pub(super) fn icon(&mut self, symbol: Symbol, center: Point, side: f32, color: Rgba) {
+        self.pen.icon(self.scene, symbol, center, side, color);
+    }
 }
 
 /// How strongly the name of a page or a tab shows: chosen, under the
@@ -752,70 +761,16 @@ fn draw_corners(card: &mut Card, p: &Placed, radii: [f32; 4], lit: Option<usize>
     }
 }
 
-/// The button before a setting the panel changed, which drops the change:
-/// an arrow round to the left, as an undo arrow is, drawn as a stroke of
-/// small circles, since the renderer has no arc, and since the sans-serif
-/// font may have no ↺.
-fn revert(scene: &mut Scene, center: Point, color: Rgba) {
-    const R: f32 = 3.6;
-    const W: f32 = 1.3;
-    const STEP: f32 = 0.35;
-    let mut dot = |p: Point| {
-        scene.push(Circle {
-            center: p,
-            r: W / 2.0,
-            color,
-        })
-    };
-    // Anticlockwise on the monitor from its tail, left of the top, round
-    // to its head at the top, which leaves a gap between them.
-    let (from, to) = (160f32.to_radians(), 470f32.to_radians());
-    let at = |a: f32| Point::new(center.x + R * a.cos(), center.y - R * a.sin());
-    let steps = ((to - from) * R / STEP).ceil() as usize;
-    for k in 0..=steps {
-        dot(at(from + (to - from) * k as f32 / steps as f32));
-    }
-    // The head: two strokes back from its tip, either side of its way.
-    let tip = at(to);
-    let back = (to.sin(), to.cos());
-    for turn in [-0.8f32, 0.8] {
-        let (s, c) = turn.sin_cos();
-        let d = (back.0 * c - back.1 * s, back.0 * s + back.1 * c);
-        let n = (2.4 / STEP).ceil() as usize;
-        for k in 1..=n {
-            let l = 2.4 * k as f32 / n as f32;
-            dot(Point::new(tip.x + d.0 * l, tip.y + d.1 * l));
-        }
-    }
-}
+/// The side of a section's fold arrow's box.
+pub(super) const CHEVRON: f32 = 14.0;
 
-/// A section's fold arrow, its middle at `at`: pointing right while it is
-/// folded and down while open, drawn as strokes of small circles, as
-/// [`revert`] is, since the font may have no ▸.
-pub(super) fn chevron(scene: &mut Scene, at: Point, open: bool, color: Rgba) {
-    const ARM: f32 = 3.6;
-    const W: f32 = 1.5;
-    const STEP: f32 = 0.3;
-    let (tip, ends) = if open {
-        let tip = Point::new(at.x, at.y + ARM / 2.0);
-        let y = at.y - ARM / 2.0;
-        (tip, [Point::new(at.x - ARM, y), Point::new(at.x + ARM, y)])
+/// A section's fold arrow: pointing right while it is folded and down
+/// while open.
+pub(super) fn chevron(open: bool) -> Symbol {
+    if open {
+        Symbol::ChevronDown
     } else {
-        let tip = Point::new(at.x + ARM / 2.0, at.y);
-        let x = at.x - ARM / 2.0;
-        (tip, [Point::new(x, at.y - ARM), Point::new(x, at.y + ARM)])
-    };
-    for end in ends {
-        let n = ((end.x - tip.x).hypot(end.y - tip.y) / STEP).ceil() as usize;
-        for k in 0..=n {
-            let t = k as f32 / n as f32;
-            let center = Point::new(tip.x + (end.x - tip.x) * t, tip.y + (end.y - tip.y) * t);
-            scene.push(Circle {
-                center,
-                r: W / 2.0,
-                color,
-            });
-        }
+        Symbol::ChevronRight
     }
 }
 

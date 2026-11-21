@@ -213,8 +213,8 @@ impl Widget for Net {
     /// The ping, which the bar shows only as a bar: its rates it shows
     /// already.
     fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
-        use super::glyphs::Glyph;
         use super::hover::{Mark, Tone};
+        use crate::icons::symbols::Symbol;
         let r = traffic::reading(0);
         let c = self.colors.get();
         // A rate on a log scale, as the bar's histogram has it, full at
@@ -242,7 +242,7 @@ impl Widget for Net {
                 None => (Tone::Faint, 0.0),
             };
             let ping = card::ping_text(r.ping, "lost", "…");
-            h = h.meter(Mark::Glyph(Glyph::Signal), tone, quick, ping);
+            h = h.meter(Mark::Symbol(Symbol::Ping), tone, quick, ping);
         }
         Some(h)
     }

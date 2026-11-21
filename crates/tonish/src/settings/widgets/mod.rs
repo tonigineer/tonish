@@ -21,12 +21,13 @@ mod updates;
 mod vpn;
 mod workspaces;
 
-use renderer::{Point, Rgba, RoundedRect};
+use renderer::{Point, RoundedRect};
 
 use super::draw::Card;
 use super::layout::{Hit, Placed, rect};
 use super::pages::{Control, Row};
 use super::*;
+use crate::icons::symbols::{Symbol, Symbols};
 use crate::widgets::title as widget_name;
 use crate::widgets::{Align, SPACER};
 
@@ -529,16 +530,19 @@ impl Settings {
         let add = self.add_button(p);
         let lit = |hit| self.lit(hit);
         let small = self.m.small();
-        let button =
-            |card: &mut Card, r: [Point; 2], text: &str, hit: Hit, fill: Rgba, ink: Rgba| {
-                let fill = if lit(hit) { fill.faded(1.4) } else { fill };
-                card.fill(r, (r[1].y - r[0].y) / 2.0, fill);
-                let [a, b] = r;
-                let at = card.at((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
-                card.write(text, at, Align::Middle, small, ink);
-            };
         let (accent, on) = (card.accent(0.9), card.pen.theme.surface.alpha(card.fade));
-        button(card, add, "+ Spacer", Hit::AddSpacer, accent, on);
+        let fill = if lit(Hit::AddSpacer) {
+            accent.faded(1.4)
+        } else {
+            accent
+        };
+        card.fill(add, (add[1].y - add[0].y) / 2.0, fill);
+        let [a, b] = add;
+        let (side, word, space) = (small + 1.0, "Spacer", small * 0.25);
+        let x = (a.x + b.x - side - space - card.pen.width(word, small)) / 2.0;
+        let y = (a.y + b.y) / 2.0;
+        card.icon(Symbol::Plus, card.at(x + side / 2.0, y), side, on);
+        card.write(word, card.at(x + side + space, y), Align::Start, small, on);
 
         // Over the spacer clicked, at its top right corner, the badge that
         // deletes it, as the panels' button that closes them: a cross on
@@ -555,8 +559,7 @@ impl Settings {
             } else {
                 card.ink(0.85)
             };
-            let at = card.at(c.x, c.y);
-            card.pen.text(card.scene, "×", at, 13.0, ink);
+            card.icon(Symbol::Close, card.at(c.x, c.y), 13.0, ink);
         }
     }
 
@@ -827,6 +830,7 @@ impl Settings {
             scale: card.pen.scale,
             now: card.pen.now,
             controls: config.controls,
+            icons: Symbols::from_config(config),
         };
         w.draw_panel(card.scene, rect, 1.0, None, &mut pen);
     }
@@ -841,12 +845,13 @@ fn strip_component(
     fit: crate::widgets::Fit,
     fonts: &mut crate::fonts::Fonts,
 ) -> Option<crate::panel::Component> {
+    let symbols = Symbols::from_config(config);
     if name == crate::widgets::launcher::NAME && !config.launcher.icon {
         let mut launcher = config.launcher.clone();
         launcher.icon = true;
         let size = config.font.size;
         return Some(crate::panel::Component::Launcher(
-            crate::widgets::launcher::Launcher::new(&launcher, size, fit),
+            crate::widgets::launcher::Launcher::new(&launcher, &symbols, size, fit),
         ));
     }
     // The tray's panel is the menu of an icon clicked: the preview shows
@@ -861,18 +866,20 @@ fn strip_component(
     // Outside NetworkManager's and BlueZ's reach, a made-up network and
     // adapter, as for the workspaces.
     if name == crate::widgets::network::NAME {
-        let mut n = crate::widgets::network::Network::new(&config.network, config.font.size, fit);
+        let size = config.font.size;
+        let mut n = crate::widgets::network::Network::new(&config.network, &symbols, size, fit);
         n.stand_in();
         return Some(crate::panel::Component::Network(n));
     }
     if name == crate::widgets::vpn::NAME {
-        let mut v = crate::widgets::vpn::Vpn::new(&config.vpn, config.font.size, fit);
+        let mut v = crate::widgets::vpn::Vpn::new(&config.vpn, &symbols, config.font.size, fit);
         v.stand_in();
         return Some(crate::panel::Component::Vpn(v));
     }
     if name == crate::widgets::bluetooth::NAME {
         let size = config.font.size;
-        let mut b = crate::widgets::bluetooth::Bluetooth::new(&config.bluetooth, size, fit);
+        let mut b =
+            crate::widgets::bluetooth::Bluetooth::new(&config.bluetooth, &symbols, size, fit);
         b.stand_in();
         return Some(crate::panel::Component::Bluetooth(b));
     }
@@ -912,6 +919,7 @@ fn draw_widget(
         scale: card.pen.scale,
         now: card.pen.now,
         controls: config.controls,
+        icons: Symbols::from_config(config),
     };
     c.draw(card.scene, center, &mut pen);
 }

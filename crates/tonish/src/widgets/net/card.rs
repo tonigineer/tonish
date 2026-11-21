@@ -14,8 +14,8 @@ use super::bar::{Columns, bar};
 use super::figures::value_at;
 use super::{Net, Reading};
 use crate::fonts::Face;
+use crate::icons::symbols::Symbol;
 use crate::units::{human, millis, short};
-use crate::widgets::glyphs::Glyph;
 use crate::widgets::sheet::{self, Sheet};
 pub(super) use crate::widgets::sheet::{INSET, WIDTH};
 use crate::widgets::{Align, Pen, Pressed};
@@ -113,7 +113,7 @@ impl Net {
             p0,
             g,
             (left, right),
-            Glyph::Network,
+            Symbol::Wired,
             words,
             primary,
             fade,

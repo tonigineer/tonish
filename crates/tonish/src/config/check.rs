@@ -121,6 +121,7 @@ numbers! {
     fn amount = not_negative("amount");
     fn height = not_negative("height");
     fn duration = not_negative("duration");
+    fn icon_size = within("size", 0.0, 48.0);
 }
 
 /// At 1 the bar would hold the card where it hangs, and it could never be
@@ -134,16 +135,6 @@ pub(super) fn pull<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
 /// monitor holds.
 pub(super) fn scale<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("scale", 0.5, 3.0, f32::deserialize(d)?)
-}
-
-/// A blank one would leave a button that shows nothing, which no one finds.
-pub(super) fn label<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let label = String::deserialize(d)?;
-    if label.trim().is_empty() {
-        Err(D::Error::custom("label is blank, which shows nothing"))
-    } else {
-        Ok(label)
-    }
 }
 
 /// One that shows the time now, which a format jiff cannot read doesn't.

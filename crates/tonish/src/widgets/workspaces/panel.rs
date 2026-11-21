@@ -6,10 +6,10 @@ use renderer::{Circle, Point, Rgba, Scene};
 
 use super::super::sheet::{self, HEADER, INSET};
 use super::super::{Align, Pen, Pressed, grown};
-use super::{Look, ORANGE, Workspaces, face, fill, label, picture, picture_of, ring};
+use super::{Look, ORANGE, Workspaces, face, fill, label, picture_of, ring};
 use crate::fonts::Family;
 use crate::hyprland::{self, Desktop, short};
-use crate::widgets::sound::pictures::Picture;
+use crate::icons::symbols::Symbol;
 
 const LIST_W: f32 = 340.0;
 const TILES_W: f32 = 400.0;
@@ -233,13 +233,8 @@ impl Workspaces {
             (_, 0) => format!("{normal} workspaces"),
             (_, n) => format!("{normal} workspaces · {n} special"),
         };
-        let scale = pen.scale;
-        let mark = |scene: &mut Scene, middle: Point, side: f32| {
-            let px = (side * 0.62 * scale).round() as usize;
-            let pixmap = crate::widgets::sound::pictures::pixmap(Picture::Layers, px, gold);
-            let h = side * 0.31;
-            let at = Point::new(middle.x - h, middle.y - h);
-            scene.push(renderer::Bitmap::new(pixmap, at, scale, 1.0));
+        let mark = |scene: &mut Scene, pen: &Pen, middle: Point, side: f32| {
+            pen.icon(scene, Symbol::Layers, middle, side * 0.62, gold);
         };
         sheet::marked_heading(
             scene,
@@ -307,15 +302,15 @@ impl Workspaces {
                 } else {
                     name.clone()
                 };
-                (Picture::Display, color, text)
+                (Symbol::Display, color, text)
             }
             None => (
-                Picture::Layers,
+                Symbol::Layers,
                 Rgba::from_hex(ORANGE, 1.0),
                 "Special".to_owned(),
             ),
         };
-        picture(scene, pen, pic, c, side, color.faded(fade));
+        pen.icon(scene, pic, c, side, color.faded(fade));
         let size = self.g(10.5);
         let lift = pen.capitals(0.0, size);
         let at = Point::new(a.x + side + self.g(6.0), middle - lift);
@@ -502,7 +497,7 @@ impl Workspaces {
             ink(0.4)
         };
         let c = Point::new(x + side / 2.0, middle);
-        picture(scene, pen, picture_of(name), c, self.g(13.0), color);
+        pen.icon(scene, picture_of(name), c, self.g(13.0), color);
         let size = self.g(12.0);
         let lift = pen.capitals(0.0, size);
         let tx = x + side + self.g(10.0);
@@ -709,9 +704,8 @@ impl Workspaces {
         } else {
             ink(0.45)
         };
-        picture(
+        pen.icon(
             scene,
-            pen,
             picture_of(name),
             Point::new(x0 + self.g(6.0), top),
             self.g(12.0),

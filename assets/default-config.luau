@@ -294,8 +294,7 @@ local settings: Settings = {
         capsule = false,
 
         -- An icon's size across the bar, from 6 to 24 pixels, and the room
-        -- between two, from 0 to 24. As shipped, as high as every widget's
-        -- picture at the shipped text size.
+        -- between two, from 0 to 24.
         size = 15,
         gap = 8,
 
@@ -454,8 +453,9 @@ local settings: Settings = {
         -- misspelt name does. "" leaves the button out.
         command = "",
 
-        -- What the button shows, in the bar's font.
-        label = "⇄",
+        -- What the button shows, in the bar's font, or "" for two arrows
+        -- in the style `icons` gives every icon.
+        label = "",
     },
 
     -- The widgets on the bar, in order, by name: "os" (the operating
@@ -685,6 +685,48 @@ local settings: Settings = {
         slider = Look.Soft,
         toggle = Look.Soft,
         choice = Look.Soft,
+    },
+
+    -- The icons tonish draws: on the bar, the system's and the GPU's, the
+    -- sound's, the network's, the VPN's, Bluetooth's, the updates', the
+    -- launcher's, the switch's and the workspaces', on the hovers, and on
+    -- the panels, their headings, rows and buttons, with the buttons that
+    -- close and pin them.
+    icons = {
+        -- Who draws them all: IconSet.Tonish, tonish itself, or one of eight
+        -- open sets, each in a hand of its own: IconSet.Pixelarticons,
+        -- pixel art by Gerrit Halfmann; IconSet.Pepicons, a pencil's line
+        -- by CyCraft; IconSet.GameIcons, silhouettes from game-icons.net;
+        -- IconSet.FluentEmoji, Microsoft's emoji in their own colours;
+        -- IconSet.IconPark, a line over a fill by ByteDance;
+        -- IconSet.Solar, broken lines by 480 Design; IconSet.Kameleon,
+        -- badges in their own colours by Streamline; or IconSet.Plump,
+        -- plump outlines by Streamline. Where a set lacks an icon, tonish
+        -- makes one from the set's others, or uses its own.
+        set = IconSet.Tonish,
+
+        -- IconStyle.Thin, Line, Bold or Square, lines of four weights;
+        -- IconStyle.Duotone or AccentDuotone, a line over a fill in the
+        -- icon's colour or the colour scheme's accent; IconStyle.Filled or
+        -- Soft, solid shapes, Soft's with every corner rounded off; or
+        -- IconStyle.Glow, a thin line with a halo in the accent. A set
+        -- keeps its own drawing, but takes Glow's halo unless it keeps its
+        -- own colours. The Icons section of the settings' Bar page shows
+        -- them all.
+        style = IconStyle.Line,
+
+        -- The box the icons on the bar fit, in pixels, from 0 to 48: 0
+        -- makes it as large as the text, `font.size`. The distribution's
+        -- logo takes its size too. The workspaces and the panels keep sizes
+        -- of their own.
+        size = 0,
+
+        -- What colour those on the bar take at rest: "text", the text's,
+        -- "dimmed", the text's but fainter, "accent", "second" or "alert"
+        -- from the colour scheme, or one of your own as #rrggbb. A muted
+        -- speaker, a connected device, updates waiting and the workspaces
+        -- keep their own, and IconSet.FluentEmoji and Kameleon keep theirs.
+        color = "text",
     },
 
     -- What a widget shows while the pointer rests on it: its most important

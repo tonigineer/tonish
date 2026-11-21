@@ -7,9 +7,9 @@
 
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape};
 
-use super::glyphs::Glyph;
 use super::{Align, Pen, grown};
 use crate::fonts::Family;
+use crate::icons::symbols::Symbol;
 
 /// At the shipped size: a panel's width, and the room in from its sides.
 pub(crate) const WIDTH: f32 = 300.0;
@@ -141,16 +141,16 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
         });
     }
 
-    /// The heading, as [`heading`] draws every panel's: `glyph` on a badge
+    /// The heading, as [`heading`] draws every panel's: `symbol` on a badge
     /// in `color`, the panel's `title` beside it, and `subtitle` under the
     /// title, if there is one. What follows starts at [`HEADER`].
-    pub fn header(&mut self, glyph: Glyph, title: &str, subtitle: &str, color: Rgba) {
+    pub fn header(&mut self, symbol: Symbol, title: &str, subtitle: &str, color: Rgba) {
         let size = self.size;
         let across = (self.left(), self.right());
         let words = (title, subtitle);
         let g = |v| grown(size, v);
         heading(
-            self.scene, self.pen, self.p0, g, across, glyph, words, color, self.fade,
+            self.scene, self.pen, self.p0, g, across, symbol, words, color, self.fade,
         );
     }
 
@@ -336,7 +336,7 @@ pub(crate) fn draw_meter(
 }
 
 /// The heading every panel starts with, the settings' too, so that they
-/// read as one family: `glyph` on a badge in `color` at the top left of
+/// read as one family: `symbol` on a badge in `color` at the top left of
 /// the panel whose top left corner is `p0`, from `across.0`, the panel's
 /// title beside it, and its subtitle under the title, both cut to end well
 /// before `across.1`, where the panel's button is, or the title alone, in
@@ -349,19 +349,19 @@ pub(crate) fn heading(
     p0: Point,
     g: impl Fn(f32) -> f32,
     across: (f32, f32),
-    glyph: Glyph,
+    symbol: Symbol,
     words: (&str, &str),
     color: Rgba,
     fade: f32,
 ) {
-    let mark = |scene: &mut Scene, middle: Point, side: f32| {
-        glyph.draw(scene, middle, side, color.faded(fade));
+    let mark = |scene: &mut Scene, pen: &Pen, middle: Point, side: f32| {
+        pen.icon(scene, symbol, middle, side, color.faded(fade));
     };
     marked_heading(scene, pen, p0, g, across, mark, words, color, fade);
 }
 
 /// As [`heading`], with `mark` drawing what the badge shows, its middle
-/// and its size given, in place of a glyph.
+/// and its size given, in place of a symbol.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn marked_heading(
     scene: &mut Scene,
@@ -369,7 +369,7 @@ pub(crate) fn marked_heading(
     p0: Point,
     g: impl Fn(f32) -> f32,
     across: (f32, f32),
-    mark: impl FnOnce(&mut Scene, Point, f32),
+    mark: impl FnOnce(&mut Scene, &Pen, Point, f32),
     (title, subtitle): (&str, &str),
     color: Rgba,
     fade: f32,
@@ -383,7 +383,7 @@ pub(crate) fn marked_heading(
         color: color.faded(0.16 * fade),
     });
     let middle = Point::new(x + side / 2.0, top + side / 2.0);
-    mark(scene, middle, g(20.0));
+    mark(scene, pen, middle, g(20.0));
     let x = x + side + g(12.0);
     let room = across.1 - g(BUTTON_ROOM) - x;
     let on = pen.theme.on_surface;
@@ -421,23 +421,47 @@ pub(crate) fn button(
     lit: bool,
     fade: f32,
 ) {
-    let k = down / BUTTON.1;
+    let side = 18.0 * down / BUTTON.1;
     let cross = (1.0 - pinned).clamp(0.0, 1.0) * fade;
     if cross > 0.01 {
         let a = if lit { 0.95 } else { 0.6 };
         let color = pen.theme.on_surface.alpha(a * cross);
-        pen.text(scene, "×", at, 17.0 * k, color);
+        pen.icon(scene, Symbol::Close, at, side, color);
     }
     if pinned > 0.05 {
         let color = pen.theme.primary.faded(fade);
-        crate::liquid::pin(scene, at, pinned * k, color);
+        pen.icon(scene, Symbol::Pin, at, side * pinned, color);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::icons::sets::IconSet;
+    use crate::icons::symbols::drawn;
     use crate::testing::with_pen;
+
+    /// Every panel's heading, which each draws through [`heading`]: its
+    /// widget's symbol on the badge, in the set and in the badge's colour.
+    #[test]
+    fn every_heading_draws_its_widget_s_symbol_in_the_set() {
+        let accent = Rgba::from_hex(0x3080c0, 1.0);
+        let ((), icons) = with_pen(|pen| {
+            pen.icons.set = IconSet::FluentEmoji;
+            drawn(|| {
+                let mut scene = Scene::new();
+                let mut s = Sheet::new(&mut scene, pen, Point::new(0.0, 0.0), 13.0, 1.0);
+                s.header(Symbol::Package, "Updates", "3 waiting", accent);
+            })
+        });
+        assert_eq!(icons.len(), 1);
+        let badge = icons[0];
+        assert_eq!(
+            (badge.set, badge.symbol),
+            (IconSet::FluentEmoji, Symbol::Package)
+        );
+        assert_eq!((badge.side, badge.color), (20.0, accent));
+    }
 
     /// A note too long for the room its name leaves is cut short, or left
     /// out where nothing of it fits, and never reaches the name.

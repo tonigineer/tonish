@@ -532,7 +532,8 @@ fn memory(
             ink,
         );
         let arrow = card.ink(0.55);
-        super::draw::chevron(card.scene, card.at(x1 - 4.0 * k, line1), open, arrow);
+        let at = card.at(x1 - 4.0 * k, line1);
+        card.icon(super::draw::chevron(open), at, super::draw::CHEVRON, arrow);
         let end = x1 - 16.0 * k;
         let share = format!("{:>3.0} %", 100.0 * *kib as f32 / rss);
         card.write(

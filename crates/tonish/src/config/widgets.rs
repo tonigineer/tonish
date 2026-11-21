@@ -662,6 +662,6 @@ pub struct Switch {
     /// For `sh -c`, so that it can be anything a terminal would run. Blank
     /// leaves the button out.
     pub command: String,
-    #[serde(deserialize_with = "label")]
+    /// Blank for two arrows in the icons' style.
     pub label: String,
 }

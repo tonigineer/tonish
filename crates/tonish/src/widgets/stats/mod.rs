@@ -24,10 +24,10 @@ use std::time::Duration;
 use jiff::Zoned;
 use renderer::{Point, Scene};
 
-use super::glyphs::Glyph;
 use super::{Fit, Pen, Pressed, Widget};
 use crate::config::{self, Label, Meter};
 use crate::fonts::Fonts;
+use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
 use crate::units::percent;
 
@@ -62,6 +62,8 @@ pub struct Stats {
     /// and the memory's.
     shows: [bool; 2],
     look: Look,
+    /// The icons' box, which the pictures fill.
+    side: f32,
     /// The readings its panel's graphs show, and how far apart they are.
     graph: usize,
     sample: Duration,
@@ -91,7 +93,13 @@ enum PowerHit {
 }
 
 impl Stats {
-    pub fn system(s: &config::SystemStats, fit: Fit, size: f32, fonts: &mut Fonts) -> Self {
+    pub fn system(
+        s: &config::SystemStats,
+        symbols: &Symbols,
+        fit: Fit,
+        size: f32,
+        fonts: &mut Fonts,
+    ) -> Self {
         let look = Look {
             label: s.label,
             meter: s.meter,
@@ -103,7 +111,7 @@ impl Stats {
         Self::new(
             Kind::System,
             shows,
-            look,
+            (look, symbols),
             ((s.duration / s.sample).round(), s.sample),
             fit,
             size,
@@ -111,7 +119,13 @@ impl Stats {
         )
     }
 
-    pub fn gpu(g: &config::GpuStats, fit: Fit, size: f32, fonts: &mut Fonts) -> Self {
+    pub fn gpu(
+        g: &config::GpuStats,
+        symbols: &Symbols,
+        fit: Fit,
+        size: f32,
+        fonts: &mut Fonts,
+    ) -> Self {
         let look = Look {
             label: g.label,
             meter: g.meter,
@@ -124,7 +138,7 @@ impl Stats {
         let gpu = Self::new(
             Kind::Gpu,
             shows,
-            look,
+            (look, symbols),
             ((g.duration / g.sample).round(), g.sample),
             fit,
             size,
@@ -180,7 +194,7 @@ impl Stats {
     fn new(
         kind: Kind,
         shows: [bool; 2],
-        look: Look,
+        (look, symbols): (Look, &Symbols),
         (graph, sample): (f32, f32),
         fit: Fit,
         size: f32,
@@ -191,6 +205,7 @@ impl Stats {
             orientation: fit.orientation,
             shows,
             look,
+            side: symbols.side,
             graph: graph as usize,
             sample: Duration::from_secs_f32(sample),
             size,
@@ -214,10 +229,11 @@ impl Stats {
         }
     }
 
-    fn glyphs(&self) -> [Glyph; 2] {
+    /// The figures' pictures, on the bar, the panel and the hover.
+    fn symbols(&self) -> [Symbol; 2] {
         match self.kind {
-            Kind::System => [Glyph::Cpu, Glyph::Memory],
-            Kind::Gpu => [Glyph::Gpu, Glyph::Memory],
+            Kind::System => [Symbol::Cpu, Symbol::Memory],
+            Kind::Gpu => [Symbol::Gpu, Symbol::Memory],
         }
     }
 
@@ -349,20 +365,20 @@ impl Widget for Stats {
         match self.reading(0) {
             Reading::System(r) => {
                 if !r.read {
-                    return Some(h.item(Mark::Glyph(Glyph::Cpu), Tone::Faint, "reading…"));
+                    return Some(h.item(Mark::Symbol(Symbol::Cpu), Tone::Faint, "reading…"));
                 }
                 let [a, b, c] = r.load;
                 let m = &r.memory;
                 let threads = r.cores.len().max(1) as f32;
                 Some(
                     h.meter(
-                        Mark::Glyph(Glyph::Cpu),
+                        Mark::Symbol(Symbol::Cpu),
                         tone(r.cpu, Tone::Accent),
                         r.cpu,
                         percent(r.cpu),
                     )
                     .meter(
-                        Mark::Glyph(Glyph::Memory),
+                        Mark::Symbol(Symbol::Memory),
                         tone(m.share(), Tone::Second),
                         m.share(),
                         gib_of(m.used(), m.total),
@@ -381,13 +397,13 @@ impl Widget for Stats {
                 let memory = share(f.used, f.total);
                 let mut h = h
                     .meter(
-                        Mark::Glyph(Glyph::Gpu),
+                        Mark::Symbol(Symbol::Gpu),
                         tone(f.usage, Tone::Accent),
                         f.usage,
                         percent(f.usage),
                     )
                     .meter(
-                        Mark::Glyph(Glyph::Memory),
+                        Mark::Symbol(Symbol::Memory),
                         tone(memory, Tone::Second),
                         memory,
                         gib_of(f.used, f.total),
@@ -401,7 +417,7 @@ impl Widget for Stats {
                         Tone::Good
                     };
                     h = h.meter(
-                        Mark::Glyph(Glyph::Thermometer),
+                        Mark::Symbol(Symbol::Thermometer),
                         hot,
                         t / 100.0,
                         format!("{t:.0} °C"),

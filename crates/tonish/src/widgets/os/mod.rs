@@ -25,6 +25,7 @@ use super::{Align, Fit, Pen, Widget};
 use crate::about;
 use crate::config;
 use crate::fonts::Family;
+use crate::icons::symbols::Symbols;
 use crate::icons::{self, Icon};
 use crate::sync::lock;
 use crate::theme::Theme;
@@ -93,8 +94,7 @@ fn monitors() -> Vec<(String, String)> {
 pub struct Os {
     /// The icon's name, from the settings or os-release.
     logo: String,
-    /// How high the logo stands, as every widget's picture does, at the
-    /// shipped size.
+    /// The icons' box, which the logo fills on the bar.
     side: f32,
     color: String,
     /// How the system calls itself, for messages.
@@ -126,14 +126,14 @@ struct Tinted {
 }
 
 impl Os {
-    pub fn new(settings: &config::Os, size: f32, fit: Fit) -> Self {
+    pub fn new(settings: &config::Os, symbols: &Symbols, size: f32, fit: Fit) -> Self {
         let release = os_release(Path::new("/"));
         let logo = match settings.logo.trim() {
             "" => release.logo.clone(),
             name => name.to_owned(),
         };
-        let side = size * super::PICTURE;
-        let k = fit.scale(size * super::LINE);
+        let side = symbols.side;
+        let k = fit.scale(side.max(size * super::LINE));
         Self {
             logo,
             color: settings.color.clone(),
@@ -275,9 +275,8 @@ impl Os {
         let (left, right) = (s.left(), s.right());
         let size = self.size;
         let g = |v| super::grown(size, v);
-        let (scale, theme) = (s.pen.scale, s.pen.theme.clone());
-        let mark = |scene: &mut Scene, middle: Point, side: f32| {
-            self.draw_logo(scene, middle, side * 1.1, (scale, &theme), fade);
+        let mark = |scene: &mut Scene, pen: &Pen, middle: Point, side: f32| {
+            self.draw_logo(scene, middle, side * 1.1, (pen.scale, pen.theme), fade);
         };
         let words = (info.name.as_str(), info.user_host.as_str());
         sheet::marked_heading(
@@ -653,8 +652,8 @@ impl Widget for Os {
     }
 
     fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
-        use super::glyphs::Glyph;
         use super::hover::{Mark, Tone};
+        use crate::icons::symbols::Symbol;
         let info = self.info();
         let facts = info.facts();
         let value = |name: &str| {
@@ -675,7 +674,7 @@ impl Widget for Os {
         Some(
             super::Hover::default()
                 .item(Mark::Dot, tone, value("Kernel"))
-                .meter(Mark::Glyph(Glyph::Clock), tone, day, value("Uptime"))
+                .meter(Mark::Symbol(Symbol::Clock), tone, day, value("Uptime"))
                 .item(
                     Mark::Dot,
                     Tone::Faint,
@@ -735,7 +734,23 @@ mod tests {
             logo: "no-such-icon-anywhere".into(),
             color: color.into(),
         };
-        Os::new(&settings, 13.0, Fit::new(Orientation::Horizontal, 28.0))
+        let symbols = Symbols::from_config(&config::Config::default());
+        Os::new(
+            &settings,
+            &symbols,
+            13.0,
+            Fit::new(Orientation::Horizontal, 28.0),
+        )
+    }
+
+    #[test]
+    fn the_logo_is_as_large_as_the_icons_box() {
+        let mut config = config::Config::default();
+        config.icons.size = 18.0;
+        let fit = Fit::new(Orientation::Horizontal, 40.0);
+        let os = Os::new(&config.os, &Symbols::from_config(&config), 13.0, fit);
+        assert_eq!(os.across(), 18.0);
+        assert_eq!(os.length(), 18.0 + 2.0 * ROOM);
     }
 
     #[test]

@@ -27,13 +27,14 @@ fn while_a_card_is_out_its_surface_draws_the_bar_in_the_bar_s_place() {
     shell.pressed(bar(), at, Button::Left);
     let _ = shell.to_redraw();
     // The bar's body with the card, and the OS's logo and the clock on it:
-    // a small mark over the OS's middle, at 760 + 8 + 15, in whatever
+    // a small mark over the OS's middle, at 760 + 8 + 12.5: half its box,
+    // the text's size, and the room it has on either side, in whatever
     // colour the distribution gives it.
     let popup = paint(&mut shell, POPUP);
     let logo = |s: &Scene| {
         (s.shapes.iter()).any(|s| {
             let [a, b] = s.bounds();
-            b.x - a.x < 24.0 && s.distance(Point::new(783.0, 22.0)) < 0.0
+            b.x - a.x < 24.0 && s.distance(Point::new(780.5, 22.0)) < 0.0
         })
     };
     assert!(logo(&popup), "the OS's logo");

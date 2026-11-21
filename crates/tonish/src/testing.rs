@@ -9,6 +9,7 @@ use jiff::Zoned;
 use renderer::{Point, Scene};
 
 use crate::fonts::Fonts;
+use crate::icons::symbols::Symbols;
 use crate::theme::Theme;
 use crate::widgets::Pen;
 
@@ -83,6 +84,12 @@ pub(crate) fn with_pen<R>(draw: impl FnOnce(&mut Pen) -> R) -> R {
                 slider: crate::looks::Look::Soft,
                 toggle: crate::looks::Look::Soft,
                 choice: crate::looks::Look::Soft,
+            },
+            icons: Symbols {
+                set: crate::icons::sets::IconSet::Tonish,
+                style: crate::icons::symbols::IconStyle::Line,
+                side: crate::fonts::SHIPPED,
+                color: "text".into(),
             },
         })
     })

@@ -25,6 +25,7 @@ use renderer::{Point, Rgba, Scene, Window};
 
 use super::{Fit, Pen, Pressed, Widget};
 use crate::config::{self, LauncherPosition};
+use crate::icons::symbols::Symbols;
 use crate::panel::{Orientation, Part};
 use crate::theme::Theme;
 pub use command::Act;
@@ -44,8 +45,6 @@ const TOP: f32 = 8.0;
 const BOTTOM: f32 = 10.0;
 const SIDE: f32 = 10.0;
 const FIELD: f32 = 40.0;
-/// The icon's size across the bar, before it is fitted to it.
-const ICON: f32 = 20.0;
 
 /// What the launcher does with what is typed, by how it starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +94,8 @@ pub struct Launcher {
     k: f32,
     /// The bar's text, to the em.
     size: f32,
+    /// The box the glass fills.
+    side: f32,
     /// The room across the bar.
     across: f32,
     orientation: Orientation,
@@ -125,17 +126,23 @@ pub fn configure(settings: &config::LauncherSettings, fit: Fit) {
 }
 
 impl Launcher {
-    /// How far across the bar its glass reaches.
+    /// How far across the bar it reaches: its glass, or a line of the bar's
+    /// text where that reaches further, as for every widget with an icon.
     pub(crate) fn across(&self) -> f32 {
-        ICON * self.k
+        self.side.max(self.size * super::LINE) * self.k
     }
 
     /// One drawn as `settings` have it. What it finds and runs follows
     /// the bar's, which [`configure`] sets, since the settings panel draws
     /// launchers of its own, on a bar that runs along the top wherever the
     /// real one runs.
-    pub fn new(settings: &config::LauncherSettings, size: f32, fit: Fit) -> Self {
-        let k = fit.scale(ICON);
+    pub fn new(
+        settings: &config::LauncherSettings,
+        symbols: &Symbols,
+        size: f32,
+        fit: Fit,
+    ) -> Self {
+        let k = fit.scale(symbols.side.max(size * super::LINE));
         let placement = Placement::of(settings, fit.orientation == Orientation::Vertical);
         let look = |label: &str, color: &str| Look {
             label: label.to_owned(),
@@ -143,12 +150,13 @@ impl Launcher {
         };
         Self {
             length: if settings.icon {
-                (ICON + 10.0) * k
+                (symbols.side + 10.0) * k
             } else {
                 0.0
             },
             k,
             size,
+            side: symbols.side,
             across: fit.inner(),
             orientation: fit.orientation,
             toward: Part::Start,
@@ -239,11 +247,11 @@ impl Widget for Launcher {
     }
 
     fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
-        use super::glyphs::Glyph;
         use super::hover::{Mark, Tone};
+        use crate::icons::symbols::Symbol;
         Some(
             super::Hover::default()
-                .item(Mark::Glyph(Glyph::Search), Tone::Accent, "apps")
+                .item(Mark::Symbol(Symbol::Search), Tone::Accent, "apps")
                 .item(Mark::Sign("!"), Tone::Second, "run a command")
                 .item(Mark::Sign(":"), Tone::Alert, "tonish's command line"),
         )
@@ -267,15 +275,15 @@ impl Widget for Launcher {
             let color = if here && s.opened.is_some() {
                 self.color(t, s.mode())
             } else {
-                t.on_surface
+                pen.icons.rest(t)
             };
-            self.icon(scene, center, color);
+            self.icon(scene, pen, center, color);
             return;
         }
         let g = if here { s.openness() } else { 0.0 };
         if g <= 0.0 {
             if self.icon {
-                self.icon(scene, center, t.on_surface);
+                self.icon(scene, pen, center, pen.icons.rest(t));
             }
             return;
         }

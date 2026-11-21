@@ -491,22 +491,6 @@ pub fn add(
     }
 }
 
-/// A pushpin 14 pixels high at `scale` 1, its collar's middle at `at`:
-/// a cap, a shaft, a collar and a needle, square to one another, which a
-/// card's shapes, all upright, draw sharply.
-pub(crate) fn pin(scene: &mut Scene, at: Point, scale: f32, color: Rgba) {
-    let part = |(x0, y0): (f32, f32), (x1, y1): (f32, f32), r: f32| RoundedRect {
-        p0: Point::new(at.x + x0 * scale, at.y + y0 * scale),
-        p1: Point::new(at.x + x1 * scale, at.y + y1 * scale),
-        radii: [r * scale; 4],
-        color,
-    };
-    scene.push(part((-3.5, -7.0), (3.5, -5.0), 1.0));
-    scene.push(part((-2.5, -5.5), (2.5, -1.0), 0.5));
-    scene.push(part((-5.0, -1.5), (5.0, 0.5), 1.0));
-    scene.push(part((-0.75, 0.0), (0.75, 7.0), 0.75));
-}
-
 /// The square of the curve the frame turns in between `edge` and `c` across
 /// its `end`, 0 at its start: as far along `edge` from `c` as the curve's
 /// radius, which is how far that end of `edge`'s straight part is from

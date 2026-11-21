@@ -20,6 +20,8 @@ use super::widgets::clock::CODES;
 use super::widgets::widget_rows;
 use super::*;
 use crate::config::PingStyle;
+use crate::icons::sets::IconSet;
+use crate::icons::symbols::{Drawn, drawn};
 use crate::looks::Look;
 use crate::panel::Orientation;
 use crate::testing::with_pen;
@@ -62,6 +64,27 @@ fn some() -> Changes {
 fn card() -> [Point; 2] {
     let (w, h) = size();
     [Point::new(100.0, 50.0), Point::new(100.0 + w, 50.0 + h)]
+}
+
+/// The settings drawn over the whole monitor, from its corner, over
+/// `config` with `changes` made on the panel and the pen's icons in `set`,
+/// and every icon they drew.
+fn drawn_on(
+    s: &mut Settings,
+    config: &Config,
+    changes: &Changes,
+    set: IconSet,
+) -> (Scene, Vec<Drawn>) {
+    let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
+    let mut scene = Scene::new();
+    let ((), icons) = with_pen(|pen| {
+        pen.icons.set = set;
+        drawn(|| {
+            let now = Instant::now();
+            s.draw(&mut scene, full, 1.0, config, SCREEN, changes, pen, now);
+        })
+    });
+    (scene, icons)
 }
 
 /// A press at `at` on the card, which has changed nothing.

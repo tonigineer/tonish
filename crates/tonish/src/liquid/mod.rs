@@ -25,7 +25,7 @@ pub(crate) use card::{
     squash,
 };
 pub use draw::{Layers, Look, add, draw};
-pub(crate) use draw::{SHORT, STRAY, goo, peel, pin, wave};
+pub(crate) use draw::{SHORT, STRAY, goo, peel, wave};
 pub(crate) use edge::along_across;
 pub use edge::{Bar, Dock, Edge};
 pub use pose::{Collapse, Pose};

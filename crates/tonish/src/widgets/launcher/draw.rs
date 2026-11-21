@@ -1,12 +1,13 @@
 //! Drawing the launcher: its icon, the field, and the rows of the list.
 
-use renderer::{Bitmap, Circle, Point, Rgba, RoundedRect, Scene, Shape, Window};
+use renderer::{Bitmap, Point, Rgba, RoundedRect, Scene, Shape, Window};
 
 use super::history;
 use super::run::Line;
 use super::state::State;
-use super::{ICON, Launcher, Mode, SIDE};
+use super::{Launcher, Mode, SIDE};
 use crate::fonts::Family;
+use crate::icons::symbols::Symbol;
 use crate::icons::{self, Icon};
 use crate::widgets::{Align, Pen};
 
@@ -58,30 +59,8 @@ fn mark(mode: Mode) -> Option<&'static str> {
 
 impl Launcher {
     /// A magnifying glass, centred on `at`.
-    pub(super) fn icon(&self, scene: &mut Scene, at: Point, color: Rgba) {
-        let k = self.k;
-        let ring = Point::new(at.x - 1.6 * k, at.y - 1.6 * k);
-        let r = 5.6 * k;
-        scene.push(
-            Circle {
-                center: ring,
-                r,
-                color,
-            }
-            .outline(1.8 * k, color),
-        );
-        // The handle, as a stroke of round dots, since there is no line
-        // shape to draw it with.
-        let d = std::f32::consts::FRAC_1_SQRT_2;
-        let n = 8;
-        for i in 0..=n {
-            let l = r + 0.6 * k + 4.4 * k * i as f32 / n as f32;
-            scene.push(Circle {
-                center: Point::new(ring.x + d * l, ring.y + d * l),
-                r: 1.15 * k,
-                color,
-            });
-        }
+    pub(super) fn icon(&self, scene: &mut Scene, pen: &Pen, at: Point, color: Rgba) {
+        pen.icon(scene, Symbol::Search, at, self.side * self.k, color);
     }
 
     /// The field, from `x0` to `x1` with its middle at `cy`, `h` high,
@@ -123,9 +102,10 @@ impl Launcher {
         }
         // The card's field keeps its icon where the bar's has none.
         let t0 = if self.icon || self.inline() {
-            let room = (ICON + 10.0) * self.k;
+            let room = (self.side + 10.0) * self.k;
             let icon_at = Point::new(x0 + room / 2.0, cy);
-            self.icon(scene, icon_at, t.on_surface.mix(mc, g));
+            let rest = pen.icons.rest(t);
+            self.icon(scene, pen, icon_at, rest.mix(mc, g));
             x0 + room
         } else {
             x0 + h * 0.45
@@ -369,7 +349,13 @@ impl Launcher {
             }
             Some(Tile::Clock(c)) => {
                 square(scene, c.alpha(0.12 * fade));
-                clock(scene, middle, size * 0.26, c.alpha(0.9 * fade));
+                pen.icon(
+                    scene,
+                    Symbol::Clock,
+                    middle,
+                    size * 0.68,
+                    c.alpha(0.9 * fade),
+                );
             }
             Some(Tile::Blank | Tile::Icon(..)) | None => {}
         }
@@ -394,22 +380,4 @@ impl Launcher {
             pen.write(scene, &about, at, Align::Start, about_size, color);
         }
     }
-}
-
-/// A clock's face, its hands at ten past twelve, for a command used before.
-fn clock(scene: &mut Scene, center: Point, r: f32, color: Rgba) {
-    scene.push(Circle { center, r, color }.outline(r * 0.22, color));
-    let w = r * 0.2;
-    scene.push(RoundedRect {
-        p0: Point::new(center.x - w / 2.0, center.y - r * 0.62),
-        p1: Point::new(center.x + w / 2.0, center.y + w / 2.0),
-        radii: [w / 2.0; 4],
-        color,
-    });
-    scene.push(RoundedRect {
-        p0: Point::new(center.x - w / 2.0, center.y - w / 2.0),
-        p1: Point::new(center.x + r * 0.5, center.y + w / 2.0),
-        radii: [w / 2.0; 4],
-        color,
-    });
 }

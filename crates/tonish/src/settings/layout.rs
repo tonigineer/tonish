@@ -7,7 +7,7 @@ use super::picker::look_rect;
 use super::scroll::{Run, slide};
 use super::*;
 use crate::changes::Changes;
-use crate::looks::{self, Look};
+use crate::looks;
 
 /// What the pointer is on: what a press does, and what lights up under it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -642,11 +642,12 @@ impl Settings {
             .collect()
     }
 
-    /// An open picker's box, the looks' or the fonts': hanging from the
-    /// button that opened it, below it, or above it where there is more room
-    /// there. The looks' picker spans both columns, as many looks to a line
-    /// as fit, and only as high as their lines need; the others keep a size
-    /// of their own, so that what they hold keeps its size.
+    /// An open picker's box, the looks', the icons' or the fonts': hanging
+    /// from the button that opened it, below it, or above it where there is
+    /// more room there. The controls' picker spans both columns, as many
+    /// looks to a line as fit, and only as high as their lines need; the
+    /// icons' is only as wide as its boxes; the others keep a size of their
+    /// own, so that what they hold keeps its size.
     pub(super) fn sheet(&self, size: (f32, f32)) -> [Point; 2] {
         let (x0, x1) = self.column(size);
         let [_, v1] = self.view(size);
@@ -657,9 +658,10 @@ impl Settings {
             (None, Control::Paint(_)) => self.painting == Some(row.path),
             _ => false,
         };
-        let (w, h) = if self.picking.is_some() {
-            let w = x1 - x0;
-            (w, super::picker::picker_height(w))
+        let (w, h) = if let Some(kind) = self.picking {
+            let column = x1 - x0;
+            let w = super::picker::picker_width(kind, column);
+            (w, super::picker::picker_height(kind, column))
         } else if self.painting.is_some() {
             let w = super::paints::sheet_width().min(x1 - x0);
             (w, super::paints::sheet_height())
@@ -769,12 +771,12 @@ impl Settings {
             let card = super::schemes::card_at(sheet, local);
             return Some(card.map_or(Hit::Sheet, Hit::Scheme));
         }
-        if self.picking.is_some() {
+        if let Some(kind) = self.picking {
             let sheet = self.sheet(size);
             if !contains(sheet, local) {
                 return None;
             }
-            let look = (0..Look::ALL.len()).find(|&i| contains(look_rect(sheet, i), local));
+            let look = (0..kind.count()).find(|&i| contains(look_rect(sheet, kind, i), local));
             return Some(look.map_or(Hit::Sheet, Hit::Look));
         }
         if let Some(i) = (0..PAGES.len()).find(|&i| contains(page_rect(self.m, i, size.1), local)) {

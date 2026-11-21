@@ -7,7 +7,6 @@
 
 pub mod bluetooth;
 pub mod clock;
-pub(crate) mod glyphs;
 pub(crate) mod hover;
 pub mod launcher;
 pub(crate) mod lines;
@@ -29,6 +28,7 @@ use jiff::Zoned;
 use renderer::{Point, Rgba, Scene};
 
 use crate::fonts::{Face, Family, Fonts};
+use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
 use crate::theme::Theme;
 
@@ -56,12 +56,6 @@ pub struct Fit {
 pub(crate) fn grown(size: f32, v: f32) -> f32 {
     v * size / crate::fonts::SHIPPED
 }
-
-/// How high a widget's picture stands on the bar, as a share of the bar's
-/// text size, whoever draws it: a little over a line's capitals, so that
-/// the pictures of every widget read as one row with each other and with
-/// their figures.
-pub(crate) const PICTURE: f32 = 1.15;
 
 /// How high a line of the bar's text is, as a share of its size, which a
 /// widget with a picture and a figure is scaled to fit.
@@ -120,6 +114,9 @@ pub struct Pen<'a> {
     /// The looks the settings chose for toggles, sliders and choices, which
     /// every panel draws its own in, so that they are one design.
     pub controls: crate::config::Controls,
+    /// The set and the style the settings chose for icons, which every icon
+    /// is drawn in, wherever it is, for the same reason.
+    pub icons: Symbols,
 }
 
 /// Where a line of text is set from, along it.
@@ -131,6 +128,12 @@ pub enum Align {
 }
 
 impl Pen<'_> {
+    /// `symbol` in a box `side` logical pixels square round `center`, in
+    /// `color`, as [`Symbols::draw`] draws it.
+    pub fn icon(&self, scene: &mut Scene, symbol: Symbol, center: Point, side: f32, color: Rgba) {
+        self.icons.draw(scene, self, symbol, center, side, color);
+    }
+
     /// `text` in the sans-serif font, `size` to the em, its middle at
     /// `center`. Nothing without the font.
     pub fn text(&mut self, scene: &mut Scene, text: &str, center: Point, size: f32, color: Rgba) {

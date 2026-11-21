@@ -1,6 +1,7 @@
 use engine::Side;
 
 use super::*;
+use crate::icons::symbols::{IconStyle, drawn};
 use crate::panel::{Anchor, Panel};
 
 fn dp1_bar(shell: &Shell) -> &Panel {
@@ -158,6 +159,28 @@ fn an_edit_that_keeps_the_panels_size_still_draws_them_again() {
     let mut shell = saved.shell();
     assert!(saved.save(&mut shell, "return { bar = { radius = 10 } }"));
     assert_eq!(shell.to_redraw(), Redraw::Everything);
+}
+
+/// The system's figures on the bar, whose icons a new style draws again.
+#[test]
+fn a_new_icon_style_draws_the_bar_again_in_it() {
+    let text = |style: &str| {
+        format!(
+            r#"return {{ widgets = {{ left = {{ "system" }} }}, icons = {{ style = IconStyle.{style} }} }}"#
+        )
+    };
+    let saved = Saved::new("icon-style", &text("Line"));
+    let mut shell = saved.shell();
+    let styles = |shell: &mut Shell| {
+        let on = panel_on(shell);
+        let (_, icons) = drawn(|| paint(shell, on));
+        assert!(!icons.is_empty());
+        icons.into_iter().map(|d| d.style).collect::<Vec<_>>()
+    };
+    assert!(styles(&mut shell).iter().all(|&s| s == IconStyle::Line));
+    assert!(saved.save(&mut shell, &text("Glow")));
+    assert_eq!(shell.to_redraw(), Redraw::Everything);
+    assert!(styles(&mut shell).iter().all(|&s| s == IconStyle::Glow));
 }
 
 #[test]

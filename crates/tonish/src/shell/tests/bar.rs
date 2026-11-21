@@ -1,6 +1,7 @@
 use engine::Key;
 
 use super::*;
+use crate::icons::symbols::{Symbol, drawn};
 use crate::panel::{Component, GAP};
 use crate::shell::hover::HOVER;
 
@@ -207,4 +208,42 @@ fn the_system_s_and_the_gpu_s_figures_follow_the_bars_that_hold_them() {
     assert_eq!(shell.content, Content::Widget("gpu"));
     let reply = shell_on_dp1(SHIPPED).message("gpu").text;
     assert_eq!(reply, "error: there is no gpu on the bar");
+}
+
+/// The pictures of every widget that draws one on the bar, with the box
+/// the settings give them: as high as the box where the bar has room, and
+/// as high as each other on a bar too thin for it, where each widget is
+/// scaled down to fit. Badges on them are smaller.
+#[test]
+fn every_widget_s_picture_on_the_bar_is_as_high_as_the_box() {
+    let widgets = r#"{ "system", "gpu", "sound", "network", "vpn", "bluetooth", "updates", "launcher", "switch" }"#;
+    for (thickness, size, room) in [(44.0, 16.0, 16.0), (14.0, 24.0, 14.0)] {
+        let source = format!(
+            r#"return {{ bar = {{ thickness = {thickness} }}, icons = {{ size = {size} }},
+                switch = {{ command = "true" }},
+                widgets = {{ left = {widgets}, center = {{}}, right = {{}} }} }}"#
+        );
+        let mut shell = shell_on_dp1(&source);
+        let on = panel_on(&mut shell);
+        let (_, icons) = drawn(|| paint(&mut shell, on));
+        let high = icons.iter().map(|d| d.side).fold(0.0, f32::max);
+        assert!(high <= room, "{high} on a bar {thickness} thick");
+        if thickness > size {
+            assert_eq!(high, size);
+        }
+        for symbol in [
+            Symbol::Cpu,
+            Symbol::Memory,
+            Symbol::Gpu,
+            Symbol::Search,
+            Symbol::Swap,
+        ] {
+            let drawn = icons.iter().find(|d| d.symbol == symbol);
+            assert_eq!(drawn.map(|d| d.side), Some(high), "{symbol:?}");
+        }
+        let speaker = icons
+            .iter()
+            .find(|d| matches!(d.symbol, Symbol::Speaker(_) | Symbol::Muted));
+        assert_eq!(speaker.map(|d| d.side), Some(high), "the speaker");
+    }
 }

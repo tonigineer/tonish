@@ -16,7 +16,7 @@ pub(in crate::settings) const ROWS: &[Row] = &[
     },
     Row {
         path: "switch.label",
-        about: "What the switch shows on the bar, in the font, as the clock's time is.",
+        about: "What the switch shows on the bar, in the font, as the clock's time is. Blank shows two arrows, in the style the Icons settings give every icon.",
         set: |c, v| c.switch.label = v.text().into(),
         label: "Label",
         control: Control::Text(labels),
@@ -43,9 +43,9 @@ fn switches(command: &str) -> Result<String, String> {
 }
 
 fn labels(label: &str) -> Result<String, String> {
-    if label.trim().is_empty() {
-        Err("a blank label shows nothing".into())
+    Ok(if label.trim().is_empty() {
+        "two arrows, in the icons' style".into()
     } else {
-        Ok(label.to_owned())
-    }
+        label.to_owned()
+    })
 }

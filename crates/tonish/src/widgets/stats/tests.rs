@@ -2,16 +2,27 @@ use renderer::{Point, Rgba};
 
 use super::*;
 use crate::config::Config;
+use crate::icons::sets::IconSet;
+use crate::icons::symbols::drawn;
 use crate::testing::with_pen;
 
 fn system(fit: Fit) -> Stats {
-    let c = Config::default();
-    with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts))
+    system_of(&Config::default(), fit, 13.0)
 }
 
 fn gpu(fit: Fit) -> Stats {
-    let c = Config::default();
-    with_pen(|pen| Stats::gpu(&c.gpu, fit, 13.0, pen.fonts))
+    gpu_of(&Config::default(), fit, 13.0)
+}
+
+/// With `c`'s icons, at the text size `size`.
+fn system_of(c: &Config, fit: Fit, size: f32) -> Stats {
+    let symbols = Symbols::from_config(c);
+    with_pen(|pen| Stats::system(&c.system, &symbols, fit, size, pen.fonts))
+}
+
+fn gpu_of(c: &Config, fit: Fit, size: f32) -> Stats {
+    let symbols = Symbols::from_config(c);
+    with_pen(|pen| Stats::gpu(&c.gpu, &symbols, fit, size, pen.fonts))
 }
 
 /// Every shape `draw` pushes, inside `[p0, p1]` to within half a pixel.
@@ -37,10 +48,8 @@ fn every_look(fit: Fit) -> Vec<Stats> {
                 (c.system.label, c.system.meter, c.system.values) = (label, meter, values);
                 (c.gpu.label, c.gpu.meter, c.gpu.values) = (label, meter, values);
                 c.gpu.meter_length = 60.0;
-                with_pen(|pen| {
-                    all.push(Stats::system(&c.system, fit, 13.0, pen.fonts));
-                    all.push(Stats::gpu(&c.gpu, fit, 13.0, pen.fonts));
-                });
+                all.push(system_of(&c, fit, 13.0));
+                all.push(gpu_of(&c, fit, 13.0));
             }
         }
     }
@@ -69,7 +78,8 @@ fn the_bar_shows_each_figure_inside_its_length_every_way_on_either_edge() {
                     |scene| with_pen(|pen| stats.draw_bar(scene, center, pen, shares)),
                     room,
                 );
-                assert!(n >= 2, "{orientation:?}: {n} shapes");
+                // With nothing else to show, its mark alone, an icon.
+                assert!(n >= 1, "{orientation:?}: {n} shapes");
             }
         }
     }
@@ -80,17 +90,18 @@ fn a_bar_with_neither_figure_still_shows_its_mark() {
     let mut c = Config::default();
     (c.system.cpu, c.system.memory) = (false, false);
     let fit = Fit::new(Orientation::Horizontal, 40.0);
-    let none = with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts));
+    let none = system_of(&c, fit, 13.0);
     let both = system(fit);
     assert!(none.length() > 0.0 && none.length() < both.length());
     let center = Point::new(100.0, 22.0);
     let mut scene = Scene::new();
     with_pen(|pen| none.draw_bar(&mut scene, center, pen, Some([0.5, 0.5])));
     let mut mark = Scene::new();
-    Glyph::Cpu.draw(&mut mark, center, 13.0, Rgba::from_hex(0xffffff, 1.0));
+    let white = Rgba::from_hex(0xffffff, 1.0);
+    with_pen(|pen| pen.icon(&mut mark, Symbol::Cpu, center, 13.0, white));
     assert_eq!(scene.shapes.len(), mark.shapes.len(), "the mark alone");
     c.system.cpu = true;
-    let one = with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts));
+    let one = system_of(&c, fit, 13.0);
     assert!(one.length() > none.length() && one.length() < both.length());
 }
 
@@ -123,7 +134,7 @@ fn a_panel_grows_with_the_bar_s_text() {
     let fit = Fit::new(Orientation::Horizontal, 40.0);
     let c = Config::default();
     let small = system(fit);
-    let large = with_pen(|pen| Stats::system(&c.system, fit, 26.0, pen.fonts));
+    let large = system_of(&c, fit, 26.0);
     let (w, h) = small.panel_size();
     assert_eq!(large.panel_size(), (2.0 * w, 2.0 * h));
 }
@@ -149,7 +160,7 @@ fn a_made_up_reading_follows_the_pace_it_is_read_at() {
     let mut c = Config::default();
     c.system.sample = 2.0;
     let fit = Fit::new(Orientation::Horizontal, 40.0);
-    let stats = with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts));
+    let stats = system_of(&c, fit, 13.0);
     let shares = |t: f32| Stats::shares_of(&stats.made_up(t));
     assert_eq!(shares(10.1), shares(11.9), "one reading for two seconds");
     assert_ne!(shares(10.1), shares(12.1));
@@ -160,7 +171,7 @@ fn a_made_up_reading_follows_the_pace_it_is_read_at() {
     // As many readings as the graphs' duration holds at that pace.
     assert_eq!(stats.graph as f32, c.system.duration / 2.0);
     c.system.duration = 300.0;
-    let longer = with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts));
+    let longer = system_of(&c, fit, 13.0);
     assert_eq!(longer.graph, 150);
 }
 
@@ -170,7 +181,7 @@ fn an_upright_meter_stands_after_its_figure_along_the_top_and_lies_beside_it_dow
         let mut c = Config::default();
         c.system.meter = meter;
         let fit = Fit::new(orientation, 40.0);
-        with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts)).length()
+        system_of(&c, fit, 13.0).length()
     };
     let along = Orientation::Horizontal;
     assert!(length(Meter::Upright, along) > length(Meter::None, along));
@@ -184,12 +195,13 @@ fn a_bar_with_nothing_to_show_for_a_figure_shows_its_mark() {
     let mut c = Config::default();
     (c.gpu.label, c.gpu.meter, c.gpu.values) = (Label::None, Meter::None, false);
     let fit = Fit::new(Orientation::Horizontal, 40.0);
-    let bare = with_pen(|pen| Stats::gpu(&c.gpu, fit, 13.0, pen.fonts));
+    let bare = gpu_of(&c, fit, 13.0);
     let mut scene = Scene::new();
     let center = Point::new(100.0, 22.0);
     with_pen(|pen| bare.draw_bar(&mut scene, center, pen, Some([0.5, 0.5])));
     let mut mark = Scene::new();
-    Glyph::Gpu.draw(&mut mark, center, 13.0, Rgba::from_hex(0xffffff, 1.0));
+    let white = Rgba::from_hex(0xffffff, 1.0);
+    with_pen(|pen| pen.icon(&mut mark, Symbol::Gpu, center, 13.0, white));
     assert_eq!(scene.shapes.len(), mark.shapes.len());
     assert!(bare.length() > 0.0 && bare.length() < gpu(fit).length());
 }
@@ -199,11 +211,11 @@ fn a_meter_under_a_figure_makes_the_bar_no_longer_but_taller() {
     let fit = Fit::new(Orientation::Horizontal, 20.0);
     let mut c = Config::default();
     c.system.meter = Meter::None;
-    let plain = with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts));
+    let plain = system_of(&c, fit, 13.0);
     c.system.meter = Meter::Under;
-    let under = with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts));
+    let under = system_of(&c, fit, 13.0);
     c.system.meter = Meter::Beside;
-    let beside = with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts));
+    let beside = system_of(&c, fit, 13.0);
     // On a bar too thin for it, the taller widget is scaled down further.
     assert!(under.length() < plain.length());
     assert!(beside.length() > plain.length());
@@ -214,7 +226,7 @@ fn the_alert_colour_starts_at_the_settings_share() {
     let mut c = Config::default();
     c.system.alert = 60.0;
     let fit = Fit::new(Orientation::Horizontal, 40.0);
-    let stats = with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts));
+    let stats = system_of(&c, fit, 13.0);
     with_pen(|pen| {
         assert_eq!(stats.figure_color(pen, 0, 0.59), pen.theme.primary);
         assert_eq!(stats.figure_color(pen, 1, 0.59), pen.theme.secondary);
@@ -228,7 +240,7 @@ fn a_long_history_draws_a_column_for_every_pixel_and_a_half_at_most() {
     let shapes = |duration: f32| {
         let mut c = Config::default();
         c.system.duration = duration;
-        let stats = with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts));
+        let stats = system_of(&c, fit, 13.0);
         let (w, h) = stats.panel_size();
         let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
         let mut scene = Scene::new();
@@ -262,7 +274,7 @@ fn the_power_limit_picked_on_its_track_is_set_only_by_set() {
     let mut c = Config::default();
     c.gpu.device = 92.0;
     let fit = Fit::new(crate::panel::Orientation::Horizontal, 28.0);
-    let g = with_pen(|pen| Stats::gpu(&c.gpu, fit, 13.0, pen.fonts));
+    let g = gpu_of(&c, fit, 13.0);
     let (w, h) = g.panel_size();
     let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
     let [t0, t1] = g.power_track(rect[0]);
@@ -295,4 +307,43 @@ fn the_power_limit_picked_on_its_track_is_set_only_by_set() {
     assert_eq!(g.pending.get(), None);
     ready(92);
     assert_eq!(ran(), "-i 92 -pl 450\n");
+}
+
+/// The heading and the two tiles' marks, the CPU's and the memory's.
+#[test]
+fn the_stats_tiles_take_the_set() {
+    let fit = Fit::new(Orientation::Horizontal, 40.0);
+    let stats = system(fit);
+    let (w, h) = stats.panel_size();
+    let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
+    let reading = stats.made_up(100.0);
+    let ((), icons) = with_pen(|pen| {
+        pen.icons.set = IconSet::Plump;
+        drawn(|| stats.draw_card(&mut Scene::new(), rect, 1.0, pen, &reading, None))
+    });
+    assert!(icons.iter().all(|d| d.set == IconSet::Plump));
+    let symbols: Vec<_> = icons.iter().map(|d| d.symbol).collect();
+    assert_eq!(symbols[..3], [Symbol::Cpu, Symbol::Cpu, Symbol::Memory]);
+}
+
+/// The box is what the settings make it, and the picture fills it on a
+/// bar thick enough, as every widget's does.
+#[test]
+fn the_bar_s_picture_fills_the_icons_box() {
+    let mut c = Config::default();
+    c.icons.size = 16.0;
+    let fit = Fit::new(Orientation::Horizontal, 40.0);
+    let stats = system_of(&c, fit, 13.0);
+    let ((), icons) = with_pen(|pen| {
+        drawn(|| {
+            stats.draw_bar(
+                &mut Scene::new(),
+                Point::new(100.0, 20.0),
+                pen,
+                Some([0.5, 0.5]),
+            )
+        })
+    });
+    let sides: Vec<_> = icons.iter().map(|d| d.side).collect();
+    assert_eq!(sides, [16.0, 16.0], "the CPU's and the memory's");
 }

@@ -12,13 +12,14 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape, Window};
+use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape};
 
 use super::bar::bar;
 use super::card::{HEADING, INSET, WIDTH, inside};
 use super::{Net, Reading};
 use crate::changes::Value;
 use crate::fonts::{Face, Family};
+use crate::icons::symbols::Symbol;
 use crate::units::human;
 use crate::widgets::sheet::card;
 use crate::widgets::{Align, Pen, Pressed};
@@ -74,6 +75,19 @@ impl Kind {
 
     pub(super) fn card(self) -> bool {
         matches!(self, Kind::Wired | Kind::Wireless)
+    }
+
+    /// Its picture on the list's lines.
+    fn symbol(self) -> Symbol {
+        match self {
+            Kind::Wired => Symbol::Wired,
+            Kind::Wireless => Symbol::Wifi(2),
+            Kind::Tunnel => Symbol::Lock,
+            Kind::Bridge => Symbol::Bridge,
+            Kind::Container => Symbol::Container,
+            Kind::Loopback => Symbol::Loopback,
+            Kind::Other => Symbol::Virtual,
+        }
     }
 
     fn word(self) -> &'static str {
@@ -279,79 +293,6 @@ fn picked(adapters: &[String], item: &Item, every: &[Interface]) -> Option<Vec<S
     (!now.is_empty()).then_some(now)
 }
 
-/// An icon for `kind`, about 12 large in units of `s`, its middle at `c`.
-fn icon(scene: &mut Scene, kind: Kind, c: Point, s: f32, color: Rgba) {
-    let p = |x: f32, y: f32| Point::new(c.x + x * s, c.y + y * s);
-    let rect = |x0, y0, x1, y1, r: f32| RoundedRect {
-        p0: p(x0, y0),
-        p1: p(x1, y1),
-        radii: [r * s; 4],
-        color,
-    };
-    let ring = |x, y, r: f32| Circle {
-        center: p(x, y),
-        r: r * s,
-        color: Rgba::from_hex(0, 0.0),
-    };
-    match kind {
-        // A socket: its frame, and the opening with the latch's notch.
-        Kind::Wired => {
-            scene.push(rect(-5.5, -5.0, 5.5, 5.0, 1.8).outline(1.2 * s, color));
-            scene.push(rect(-3.0, -2.0, 3.0, 1.5, 0.6));
-            scene.push(rect(-1.5, 1.0, 1.5, 3.0, 0.4));
-        }
-        // Waves from a point, cut to the sides of a fan.
-        Kind::Wireless => {
-            let window = Window::new([p(-6.5, -7.0), p(6.5, 3.2)]);
-            for r in [3.2, 6.4] {
-                scene.push(ring(0.0, 4.0, r).outline(1.3 * s, color).clip(window));
-            }
-            scene.push(Circle {
-                center: p(0.0, 4.0),
-                r: 1.4 * s,
-                color,
-            });
-        }
-        // A padlock.
-        Kind::Tunnel => {
-            let window = Window::new([p(-5.0, -7.0), p(5.0, -1.0)]);
-            scene.push(ring(0.0, -1.0, 3.0).outline(1.3 * s, color).clip(window));
-            scene.push(rect(-3.0, -1.6, -1.8, -0.4, 0.3));
-            scene.push(rect(1.8, -1.6, 3.0, -0.4, 0.3));
-            scene.push(rect(-4.5, -0.8, 4.5, 5.5, 1.4));
-        }
-        // Three nodes on a line.
-        Kind::Bridge => {
-            scene.push(rect(-5.0, -0.6, 5.0, 0.6, 0.6));
-            for x in [-5.0, 0.0, 5.0] {
-                scene.push(Circle {
-                    center: p(x, 0.0),
-                    r: 1.9 * s,
-                    color,
-                });
-            }
-        }
-        // Boxes side by side.
-        Kind::Container => {
-            for (x, y) in [(-5.0, -5.0), (0.6, -5.0), (-5.0, 0.6), (0.6, 0.6)] {
-                scene.push(rect(x, y, x + 4.4, y + 4.4, 1.0));
-            }
-        }
-        // A loop, with a point on it.
-        Kind::Loopback => {
-            scene.push(ring(0.0, 0.0, 4.2).outline(1.3 * s, color));
-            scene.push(Circle {
-                center: p(4.2, 0.0),
-                r: 1.6 * s,
-                color,
-            });
-        }
-        Kind::Other => {
-            scene.push(ring(0.0, 0.0, 3.8).outline(1.3 * s, color));
-        }
-    }
-}
-
 impl Net {
     /// The list, under the interfaces counted on the heading, from where
     /// they start: its rect and each line's.
@@ -444,13 +385,8 @@ impl Net {
             };
             let a = if checked || count > 0 { 0.9 } else { 0.6 };
             if let Some(kind) = kind {
-                icon(
-                    scene,
-                    kind,
-                    Point::new(bx + g(26.0), y),
-                    g(0.85),
-                    ink(a * 0.8),
-                );
+                let at = Point::new(bx + g(26.0), y);
+                pen.icon(scene, kind.symbol(), at, g(13.0), ink(a * 0.8));
             }
             let text = Point::new(bx + g(40.0), y);
             pen.write(scene, &name, text, Align::Start, g(11.0), ink(a));
@@ -686,6 +622,8 @@ fn tip(
 mod tests {
     use super::*;
     use crate::config::Config;
+    use crate::icons::sets::IconSet;
+    use crate::icons::symbols::drawn;
     use crate::panel::Orientation;
     use crate::testing::with_pen;
     use crate::widgets::Fit;
@@ -821,6 +759,37 @@ mod tests {
             ("Containers", "2 of them, 2 up")
         );
         assert_eq!(lines[0], ("veth1".into(), "no IPv4".into()));
+    }
+
+    /// Each line's picture by its kind of interface, but for the line of
+    /// every card, which stands for no one kind and has none.
+    #[test]
+    fn the_traffic_list_draws_each_kind_of_interface_as_its_symbol() {
+        let net = with_pen(|pen| {
+            let fit = Fit::new(Orientation::Horizontal, 28.0);
+            Net::new(&Config::default().net, fit, 13.0, pen.fonts)
+        });
+        let reading = Reading {
+            every: every(),
+            ..Reading::default()
+        };
+        let rect = [Point::new(0.0, 0.0), Point::new(300.0, 306.0)];
+        let ((), icons) = with_pen(|pen| {
+            pen.icons.set = IconSet::GameIcons;
+            drawn(|| net.draw_menu(&mut Scene::new(), pen, rect, None, 1.0, &reading))
+        });
+        assert!(icons.iter().all(|d| d.set == IconSet::GameIcons));
+        let symbols: Vec<_> = icons.iter().map(|d| d.symbol).collect();
+        let kinds = [
+            Symbol::Wired,
+            Symbol::Wifi(2),
+            Symbol::Lock,
+            Symbol::Bridge,
+            Symbol::Container,
+            Symbol::Loopback,
+        ];
+        assert_eq!(symbols, kinds);
+        assert_eq!(Kind::Other.symbol(), Symbol::Virtual);
     }
 
     #[test]

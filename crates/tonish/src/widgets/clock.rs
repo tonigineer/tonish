@@ -10,10 +10,10 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Zoned};
 use renderer::{Circle, Point, Scene};
 
-use super::glyphs::Glyph;
 use super::{Pen, Widget, sheet};
 use crate::config;
 use crate::fonts::{Family, Fonts};
+use crate::icons::symbols::Symbol;
 
 /// The room on either side of its text on the bar.
 const PAD: f32 = 6.0;
@@ -202,13 +202,13 @@ impl Widget for Clock {
             let week: f32 = now.strftime("%V").to_string().parse().unwrap_or(0.0);
             super::Hover::titled(text(&self.hover, now))
                 .meter(
-                    Mark::Glyph(Glyph::Clock),
+                    Mark::Symbol(Symbol::Clock),
                     Tone::Accent,
                     secs / 86400.0,
                     zone,
                 )
                 .meter(
-                    Mark::Glyph(Glyph::Calendar),
+                    Mark::Symbol(Symbol::Calendar),
                     Tone::Second,
                     week / 52.0,
                     format!("week {week:.0}"),
@@ -240,7 +240,7 @@ impl Widget for Clock {
             p0,
             g,
             across,
-            Glyph::Clock,
+            Symbol::Clock,
             words,
             primary,
             fade,

@@ -6,6 +6,8 @@
 use super::presets::{self, Preset};
 use crate::changes::{Changes, Value};
 use crate::config::{self, Config};
+use crate::icons::sets::IconSet;
+use crate::icons::symbols::IconStyle;
 use crate::looks::Look;
 use crate::panel::{Orientation, SHORTEST};
 
@@ -94,13 +96,15 @@ impl Board {
 }
 
 /// What a picker picks the look of: one kind of control, or the family,
-/// all three at once.
+/// all three at once, or the icons' style or their set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Family,
     Slider,
     Toggle,
     Choice,
+    Icons,
+    IconSet,
 }
 
 impl Kind {
@@ -110,50 +114,104 @@ impl Kind {
             Kind::Slider => "Slider",
             Kind::Toggle => "Toggle",
             Kind::Choice => "Choice",
+            Kind::Icons => "Style",
+            Kind::IconSet => "Set",
         }
     }
 
-    /// What picking `look` changes.
-    pub(super) fn changes(self, look: Look) -> Vec<(&'static str, Value)> {
+    /// How many options it picks from.
+    pub(super) fn count(self) -> usize {
+        match self {
+            Kind::Icons => IconStyle::ALL.len(),
+            Kind::IconSet => IconSet::ALL.len(),
+            _ => Look::ALL.len(),
+        }
+    }
+
+    /// Option `i`'s name, as the picker shows it.
+    pub(super) fn option_name(self, i: usize) -> &'static str {
+        match self {
+            Kind::Icons => IconStyle::ALL[i].name(),
+            Kind::IconSet => IconSet::ALL[i].name(),
+            _ => Look::ALL[i].name(),
+        }
+    }
+
+    /// Option `i` as the settings write it.
+    fn option_value(self, i: usize) -> &'static str {
+        match self {
+            Kind::Icons => IconStyle::ALL[i].value(),
+            Kind::IconSet => IconSet::ALL[i].value(),
+            _ => Look::ALL[i].value(),
+        }
+    }
+
+    /// What picking option `i` changes.
+    pub(super) fn changes(self, i: usize) -> Vec<(&'static str, Value)> {
         let paths: &[&'static str] = match self {
             Kind::Family => &["controls.slider", "controls.toggle", "controls.choice"],
             Kind::Slider => &["controls.slider"],
             Kind::Toggle => &["controls.toggle"],
             Kind::Choice => &["controls.choice"],
+            Kind::Icons => &["icons.style"],
+            Kind::IconSet => &["icons.set"],
         };
+        let value = self.option_value(i);
         (paths.iter())
-            .map(|p| (*p, Value::Text(look.value().into())))
+            .map(|p| (*p, Value::Text(value.into())))
             .collect()
     }
 
-    /// Its look now, which for the family is the one all three share.
-    pub(super) fn look(self, config: &Config) -> Option<Look> {
+    /// The option the settings write as `value`.
+    fn find(self, value: &str) -> Option<usize> {
+        (0..self.count()).find(|&i| self.option_value(i) == value)
+    }
+
+    /// The option chosen now, which for the family is the look all three
+    /// share, and none where they differ.
+    pub(super) fn chosen(self, config: &Config) -> Option<usize> {
         let k = config.controls;
-        match self {
+        let value = match self {
             Kind::Family => (k.slider == k.toggle && k.toggle == k.choice).then_some(k.slider),
             Kind::Slider => Some(k.slider),
             Kind::Toggle => Some(k.toggle),
             Kind::Choice => Some(k.choice),
-        }
+            Kind::Icons => return self.find(config.icons.style.value()),
+            Kind::IconSet => return self.find(config.icons.set.value()),
+        }?;
+        self.find(value.value())
     }
 
-    /// Its look as the settings write it, "mixed" for a family whose kinds
-    /// differ.
+    /// The name of the option the settings write as `value`, or
+    /// [`MIXED`] for none.
+    pub(super) fn shown(self, value: &str) -> &'static str {
+        self.find(value).map_or(MIXED, |i| self.option_name(i))
+    }
+
+    /// Its option as the settings write it, "mixed" for a family whose
+    /// kinds differ.
     fn value(self, config: &Config) -> Value {
-        Value::Text(self.look(config).map_or("mixed", Look::value).into())
+        let chosen = self.chosen(config).map(|i| self.option_value(i));
+        Value::Text(chosen.unwrap_or("mixed").into())
     }
 
-    /// For its row's animation, which shows the controls in other looks.
+    /// For its row's animation, which shows what it picks with other
+    /// options.
     fn set(self, config: &mut Config, v: &Value) {
-        let Some(look) = look(v) else {
+        let Some(i) = self.find(v.text()) else {
             return;
         };
         let k = &mut config.controls;
         match self {
-            Kind::Family => (k.slider, k.toggle, k.choice) = (look, look, look),
-            Kind::Slider => k.slider = look,
-            Kind::Toggle => k.toggle = look,
-            Kind::Choice => k.choice = look,
+            Kind::Family => {
+                let look = Look::ALL[i];
+                (k.slider, k.toggle, k.choice) = (look, look, look);
+            }
+            Kind::Slider => k.slider = Look::ALL[i],
+            Kind::Toggle => k.toggle = Look::ALL[i],
+            Kind::Choice => k.choice = Look::ALL[i],
+            Kind::Icons => config.icons.style = IconStyle::ALL[i],
+            Kind::IconSet => config.icons.set = IconSet::ALL[i],
         }
     }
 }
@@ -364,10 +422,6 @@ pub(super) const CUSTOM: &str = "Custom";
 
 pub(super) fn largest(radii: [f32; 4]) -> f32 {
     radii.iter().fold(0.0f32, |m, &r| m.max(r))
-}
-
-pub(super) fn look(v: &Value) -> Option<Look> {
-    Look::from_value(v.text())
 }
 
 /// The About page, the last, which the sidebar shows at its foot.

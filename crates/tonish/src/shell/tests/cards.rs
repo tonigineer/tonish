@@ -2,6 +2,8 @@
 //! only from what opened them or their pin.
 
 use super::*;
+use crate::icons::sets::IconSet;
+use crate::icons::symbols::{Drawn, Symbol, drawn};
 
 /// A frame round the monitor, and on the bar the system's figures at its
 /// start, whose panel is 340 wide and 400 deep, and the clock at its end,
@@ -55,14 +57,10 @@ fn pinned_only_a_click_on_its_pin_closes_the_card() {
 fn the_button_of_a_pinned_card_is_its_pin() {
     let shows = |shell: &mut Shell, at: (f32, f32)| {
         let primary = shell.theme.primary;
-        let scene = paint(shell, POPUP);
-        let pin = (scene.shapes.iter()).any(|s| {
-            s.color() == primary && s.distance(renderer::Point::new(at.0, at.1 + 4.0)) < 0.0
-        });
-        let ink = shell.theme.on_surface.r;
-        let cross = (scene.shapes.iter())
-            .filter(|s| s.color().r == ink)
-            .any(|s| s.distance(renderer::Point::new(at.0, at.1)) < 2.0);
+        let (_, icons) = drawn(|| paint(shell, POPUP));
+        let on = |d: &&Drawn| (d.center.x - at.0).abs() < 1.0 && (d.center.y - at.1).abs() < 1.0;
+        let pin = (icons.iter().filter(on)).any(|d| d.symbol == Symbol::Pin && d.color == primary);
+        let cross = icons.iter().filter(on).any(|d| d.symbol == Symbol::Close);
         (pin, cross)
     };
     let mut shell = shell_on_dp1(FRAMED);
@@ -74,6 +72,30 @@ fn the_button_of_a_pinned_card_is_its_pin() {
     assert_eq!(shows(&mut shell, (p1.x - 26.0, 44.0 + 36.0)), (false, true));
     let (mut shell, _) = pinned_system();
     assert!(shows(&mut shell, PIN).0);
+}
+
+/// The close button is the set's cross, in the colour and at the size the
+/// button has in every set.
+#[test]
+fn a_card_s_close_button_is_the_set_s_close() {
+    let framed = FRAMED.replacen(
+        "return {",
+        "return { icons = { set = IconSet.GameIcons },",
+        1,
+    );
+    let mut shell = shell_on_dp1(&framed);
+    let bar = panel_on(&mut shell);
+    let at = widget_on_bar(&mut shell, "system");
+    shell.pressed(bar, at, Button::Left);
+    play(&mut shell, 1.5);
+    let [_, p1] = shell.popup.as_ref().unwrap().rect();
+    let button = (p1.x - 26.0, 44.0 + 36.0);
+    let (_, icons) = drawn(|| paint(&mut shell, POPUP));
+    let close = (icons.iter()).find(|d| d.symbol == Symbol::Close).unwrap();
+    assert_eq!(close.set, IconSet::GameIcons);
+    assert!((close.center.x - button.0).abs() < 1.0 && (close.center.y - button.1).abs() < 1.0);
+    assert_eq!(close.color, shell.theme.on_surface.alpha(0.6));
+    assert_eq!(close.side, 18.0);
 }
 
 /// The clock's panel opens loose, with the grab, on the same popup as the

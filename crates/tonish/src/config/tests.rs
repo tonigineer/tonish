@@ -7,6 +7,8 @@ use renderer::Rgba;
 
 use super::lua::{run, state};
 use super::*;
+use crate::icons::sets::IconSet;
+use crate::icons::symbols::IconStyle;
 use crate::looks::Look;
 use crate::panel::Orientation;
 use crate::testing::{Folder, output};
@@ -141,7 +143,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         switch: Switch {
             capsule: false,
             command: String::new(),
-            label: "⇄".into(),
+            label: String::new(),
         },
         os: Os {
             capsule: false,
@@ -264,6 +266,12 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             toggle: Look::Soft,
             choice: Look::Soft,
         },
+        icons: Icons {
+            set: IconSet::Tonish,
+            style: IconStyle::Line,
+            size: 0.0,
+            color: "text".into(),
+        },
         frame: Frame {
             width: 0.0,
             inverse_radius: 0.0,
@@ -306,6 +314,7 @@ fn the_shipped_file_sets_every_setting() {
             "gpu",
             "hover",
             "hud",
+            "icons",
             "launcher",
             "net",
             "network",
@@ -413,6 +422,8 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&shipped.get("switch").unwrap()), switch);
     let controls = ["choice", "slider", "toggle"];
     assert_eq!(keys(&shipped.get("controls").unwrap()), controls);
+    let icons = ["color", "set", "size", "style"];
+    assert_eq!(keys(&shipped.get("icons").unwrap()), icons);
     assert_eq!(keys(&shipped.get("corners").unwrap()), ["color", "radius"]);
     let frame = ["color", "inverse_radius", "width"];
     assert_eq!(keys(&shipped.get("frame").unwrap()), frame);
@@ -481,6 +492,14 @@ fn the_types_name_every_setting_and_constant() {
         assert!(TYPES.contains(&format!("{constant}: Look")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
+    for (constant, value) in ICON_STYLE {
+        assert!(TYPES.contains(&format!("{constant}: IconStyle")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in ICON_SET {
+        assert!(TYPES.contains(&format!("{constant}: IconSet")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
     for (constant, value) in PING_STYLE {
         assert!(TYPES.contains(&format!("{constant}: PingStyle")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
@@ -502,6 +521,20 @@ fn every_look_has_a_constant() {
         let text = format!("return {{ controls = {{ slider = Look.{constant} }} }}");
         let look = settings(&text).unwrap().controls.slider;
         assert_eq!(look.value(), value);
+    }
+}
+
+#[test]
+fn every_icon_style_and_set_has_a_constant() {
+    assert_eq!(ICON_STYLE.len(), IconStyle::ALL.len());
+    for (constant, value) in ICON_STYLE {
+        let text = format!("return {{ icons = {{ style = IconStyle.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().icons.style.value(), value);
+    }
+    assert_eq!(ICON_SET.len(), IconSet::ALL.len());
+    for (constant, value) in ICON_SET {
+        let text = format!("return {{ icons = {{ set = IconSet.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().icons.set.value(), value);
     }
 }
 
@@ -712,6 +745,50 @@ fn a_traffic_colour_follows_the_scheme_or_is_its_own() {
 }
 
 #[test]
+fn an_icon_size_past_its_range_is_an_error_naming_it() {
+    for size in ["-1", "49"] {
+        let err = settings(&format!("return {{ icons = {{ size = {size} }} }}")).unwrap_err();
+        assert!(err.starts_with("config.luau: icons.size: "), "{err}");
+        assert!(err.contains("outside 0 to 48"), "{err}");
+    }
+    let text = "return { icons = { size = 48 } }";
+    assert_eq!(settings(text).unwrap().icons.size, 48.0);
+}
+
+#[test]
+fn an_icon_colour_that_is_no_role_nor_hex_is_an_error() {
+    for color in ["text", "dimmed", "accent", "second", "alert", "#3080c0"] {
+        let text = format!(r#"return {{ icons = {{ color = "{color}" }} }}"#);
+        assert_eq!(settings(&text).unwrap().icons.color, color);
+    }
+    for color in ["lilac", "#30c"] {
+        let text = format!(r#"return {{ icons = {{ color = "{color}" }} }}"#);
+        let err = settings(&text).unwrap_err();
+        assert!(err.starts_with("config.luau: icons.color: "), "{err}");
+        assert!(err.contains("nor #rrggbb"), "{err}");
+    }
+}
+
+#[test]
+fn a_misspelt_icon_style_is_an_error() {
+    let err = settings("return { icons = { style = IconStyle.Glo } }").unwrap_err();
+    assert!(
+        err.contains("IconStyle has no Glo, only Thin, Line"),
+        "{err}"
+    );
+    let err = settings(r#"return { icons = { style = "glo" } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: icons.style: "), "{err}");
+}
+
+#[test]
+fn a_misspelt_icon_set_is_an_error() {
+    let err = settings("return { icons = { set = IconSet.GameIcon } }").unwrap_err();
+    assert!(err.contains("IconSet has no GameIcon, only "), "{err}");
+    let err = settings(r#"return { icons = { set = "game-icons" } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: icons.set: "), "{err}");
+}
+
+#[test]
 fn an_error_names_the_setting() {
     let err = settings(r#"return { bar = { thickness = "wide" } }"#).unwrap_err();
     assert!(err.starts_with("config.luau: bar.thickness: "), "{err}");
@@ -772,7 +849,6 @@ fn wrong_values_are_errors() {
         ),
         ("clock = { panel = \"{:%H\" }", "clock.panel"),
         ("clock = { hover = \"{%A}\" }", "clock.hover"),
-        ("switch = { label = \" \" }", "switch.label: label is blank"),
         (
             "animation = { popout = { stiffness = 0 } }",
             "animation.popout.stiffness: stiffness 0 is less than 1",

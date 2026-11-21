@@ -6,6 +6,7 @@ use tracing::debug;
 use super::{Content, Piece, Shell};
 use crate::config::Config;
 use crate::frame::{self, Tile};
+use crate::icons::symbols::Symbols;
 use crate::liquid;
 use crate::theme::Theme;
 use crate::widgets::{Pen, launcher, sheet};
@@ -48,6 +49,7 @@ impl Shell {
                         scale: paint.scale,
                         now: &now,
                         controls: monitor.config.controls,
+                        icons: Symbols::from_config(&monitor.config),
                     };
                     p.draw(paint.scene, paint.size, &mut pen);
                 }
@@ -141,6 +143,7 @@ impl Shell {
             scale: paint.scale,
             now: &now,
             controls: m.config.controls,
+            icons: Symbols::from_config(&m.config),
         };
         // What the bars hold, on the bars drawn here.
         let size = m.size();

@@ -4,7 +4,6 @@
 //! and the input in use, each a field that unrolls the others to choose
 //! from.
 
-pub(crate) mod pictures;
 mod pulse;
 
 use std::cell::Cell;
@@ -17,10 +16,10 @@ use super::sheet::{self, HEADER, INSET, PAD, SPACE, Sheet};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
 use crate::fonts::{Face, Family, Fonts};
+use crate::icons::symbols::{self, Symbol, Symbols};
 use crate::icons::{self, Icon};
 use crate::panel::Orientation;
 use crate::units::percent;
-use pictures::Picture;
 pub(crate) use pulse::changed;
 use pulse::{Audio, Device, Face as InUse, Kind, Target, Use};
 
@@ -67,12 +66,8 @@ pub struct Sound {
     size: f32,
     /// What fitting the bar scales it by.
     k: f32,
-    /// How high the speaker and the microphone stand, as every widget's
-    /// picture does, and the squares they are drawn in for that, at the
-    /// shipped size.
-    high: f32,
-    speaker: f32,
-    mic: f32,
+    /// The box the speaker and the microphone fill.
+    side: f32,
     length: f32,
     orientation: Orientation,
     percent: bool,
@@ -176,10 +171,15 @@ fn ease(t: f32) -> f32 {
 }
 
 impl Sound {
-    pub fn new(settings: &config::SoundSettings, size: f32, fit: Fit, fonts: &mut Fonts) -> Self {
-        let k = fit.scale(size * super::LINE);
-        let high = size * super::PICTURE;
-        let speaker = pictures::square(Picture::Speaker(2), high);
+    pub fn new(
+        settings: &config::SoundSettings,
+        symbols: &Symbols,
+        size: f32,
+        fit: Fit,
+        fonts: &mut Fonts,
+    ) -> Self {
+        let speaker = symbols.side;
+        let k = fit.scale(speaker.max(size * super::LINE));
         let widest = if settings.most > 100.0 {
             "150%"
         } else {
@@ -195,9 +195,7 @@ impl Sound {
         Self {
             size,
             k,
-            high,
-            speaker,
-            mic: pictures::square(Picture::Mic, high),
+            side: symbols.side,
             length,
             orientation: fit.orientation,
             percent: settings.percent,
@@ -246,7 +244,7 @@ impl Sound {
     }
 
     pub(crate) fn across(&self) -> f32 {
-        self.size * super::LINE * self.k
+        self.side.max(self.size * super::LINE) * self.k
     }
 
     fn g(&self, v: f32) -> f32 {
@@ -344,7 +342,7 @@ impl Sound {
         if recording == 0 || self.orientation != Orientation::Horizontal {
             return 0.0;
         }
-        (self.mic + MIC_ROOM) * self.k + self.stack_length(recording)
+        (self.side + MIC_ROOM) * self.k + self.stack_length(recording)
     }
 
     /// Along the bar, what the apps after the first take, as they peek out
@@ -360,10 +358,10 @@ impl Sound {
     }
 
     /// The side the badges on the speaker and the microphone are a share
-    /// of, and placed by: the square of a picture as high, whose outline
-    /// fills it, so that they sit on the outline's corner.
+    /// of, and placed by: a square of which the symbol's ink spans 0.85, so
+    /// that they sit on the symbol's corner.
     fn badged(&self) -> f32 {
-        self.high / 0.85
+        self.side * symbols::INK / 0.85
     }
 
     /// The apps in `faces` doing what `doing` keeps, as many as show.
@@ -417,32 +415,39 @@ impl Sound {
         }
     }
 
-    fn picture(d: Option<&Device>, output: bool) -> Picture {
+    /// The picture of the output `d`, or the input, as the bar and the
+    /// panel show it.
+    fn symbol(d: Option<&Device>, output: bool) -> Symbol {
         match (d, output) {
-            (Some(d), false) if d.muted => Picture::MicMuted,
-            (_, false) => Picture::Mic,
-            (Some(d), true) if d.muted => Picture::Muted,
-            (Some(d), true) if d.volume < 0.01 => Picture::Speaker(0),
-            (Some(d), true) if d.volume < 0.5 => Picture::Speaker(1),
-            _ => Picture::Speaker(2),
+            (Some(d), false) if d.muted => Symbol::MicMuted,
+            (_, false) => Symbol::Mic,
+            (Some(d), true) if d.muted => Symbol::Muted,
+            (Some(d), true) if d.volume < 0.01 => Symbol::Speaker(0),
+            (Some(d), true) if d.volume < 0.5 => Symbol::Speaker(1),
+            _ => Symbol::Speaker(2),
         }
     }
 
-    fn kind_picture(kind: Kind) -> Picture {
+    /// The output's picture on the bar, and its colour: the alert's while
+    /// it is muted, whatever the icons' colour is, and the colour at rest
+    /// faded while there is none.
+    fn speaker(d: Option<&Device>, pen: &Pen) -> (Symbol, Rgba) {
+        let rest = pen.icons.rest(pen.theme);
+        let color = match d {
+            Some(d) if d.muted => pen.theme.alert,
+            Some(_) => rest,
+            None => rest.faded(0.5),
+        };
+        (Self::symbol(d, true), color)
+    }
+
+    fn kind_symbol(kind: Kind) -> Symbol {
         match kind {
-            Kind::Speaker => Picture::Speaker(2),
-            Kind::Headphones => Picture::Headphones,
-            Kind::Display => Picture::Display,
-            Kind::Mic => Picture::Mic,
+            Kind::Speaker => Symbol::Speaker(2),
+            Kind::Headphones => Symbol::Headphones,
+            Kind::Display => Symbol::Display,
+            Kind::Mic => Symbol::Mic,
         }
-    }
-
-    /// `p` in `color`, `side` long, its middle at `c`.
-    fn draw_picture(scene: &mut Scene, scale: f32, p: Picture, c: Point, side: f32, color: Rgba) {
-        let px = (side * scale).round() as usize;
-        let pixmap = pictures::pixmap(p, px, color);
-        let at = Point::new(c.x - side / 2.0, c.y - side / 2.0);
-        scene.push(Bitmap::new(pixmap, at, scale, 1.0));
     }
 
     fn draw_card(
@@ -457,8 +462,6 @@ impl Sound {
         let mut s = Sheet::new(scene, pen, p0, self.size, fade).wide(WIDTH);
         let accent = s.pen.theme.primary;
         let (left, right) = (s.left(), s.right());
-        let (size, scale) = (self.size, s.pen.scale);
-        let g = |v| grown(size, v);
         let a = match &audio {
             Some(Ok(a)) => a.clone(),
             other => {
@@ -468,44 +471,13 @@ impl Sound {
                     Some(Err(_)) => "No sound server",
                     _ => "Listening for the sound server…",
                 };
-                let mark = |scene: &mut Scene, middle: Point, side: f32| {
-                    let ink = accent.faded(fade);
-                    Self::draw_picture(scene, scale, Picture::Speaker(2), middle, side, ink);
-                };
-                let words = ("Sound", why);
-                sheet::marked_heading(
-                    s.scene,
-                    s.pen,
-                    p0,
-                    g,
-                    (left, right),
-                    mark,
-                    words,
-                    accent,
-                    fade,
-                );
+                s.header(Symbol::Speaker(2), "Sound", why, accent);
                 return;
             }
         };
         let output = a.device(true);
         let subtitle = output.map_or("No output", |d| d.label.as_str());
-        let mark_picture = Self::picture(output, true);
-        let mark = |scene: &mut Scene, middle: Point, side: f32| {
-            let ink = accent.faded(fade);
-            Self::draw_picture(scene, scale, mark_picture, middle, side, ink);
-        };
-        let words = ("Sound", subtitle);
-        sheet::marked_heading(
-            s.scene,
-            s.pen,
-            p0,
-            g,
-            (left, right),
-            mark,
-            words,
-            accent,
-            fade,
-        );
+        s.header(Self::symbol(output, true), "Sound", subtitle, accent);
 
         let lit = pointer.and_then(|at| self.hit(&a, at, p0));
         let tiles = Tiles::of(&a, self);
@@ -581,10 +553,10 @@ impl Sound {
             .outline(1.0, edge),
         );
         let d = a.device(side);
-        let picture = d.map_or(Self::picture(None, side), |d| Self::kind_picture(d.kind));
+        let symbol = d.map_or(Self::symbol(None, side), |d| Self::kind_symbol(d.kind));
         let ink = s.ink(0.75).mix(s.faded(accent), 0.4 + 0.6 * open);
         let c = Point::new(x0 + s.g(21.0), middle);
-        Self::draw_picture(s.scene, s.pen.scale, picture, c, s.g(17.0), ink);
+        s.pen.icon(s.scene, symbol, c, s.g(17.0), ink);
         let x = x0 + s.g(40.0);
         let room = x1 - s.g(34.0) - x;
         let small = s.g(8.5);
@@ -601,7 +573,8 @@ impl Sound {
         s.pen.write(s.scene, &name, at, Align::Start, size, ink);
         let ink = s.ink(0.5).mix(s.faded(accent), open);
         let c = Point::new(x1 - s.g(17.0), middle);
-        Self::draw_picture(s.scene, s.pen.scale, Picture::Updown, c, s.g(14.0), ink);
+        s.pen
+            .icon(s.scene, Symbol::ChevronsUpDown, c, s.g(14.0), ink);
     }
 
     /// The row of `t`'s volume, its middle `middle` down at the shipped
@@ -632,8 +605,8 @@ impl Sound {
                 let output = t == Target::Output;
                 let d = a.device(output);
                 let ink = s.faded(if muted { theme.alert } else { color });
-                let picture = Self::picture(d, output);
-                Self::draw_picture(s.scene, s.pen.scale, picture, c, s.g(16.0), ink);
+                let symbol = Self::symbol(d, output);
+                s.pen.icon(s.scene, symbol, c, s.g(16.0), ink);
                 let name = if output { "Output" } else { "Input" };
                 (
                     name.to_owned(),
@@ -796,8 +769,8 @@ impl Sound {
             }
             let ink = if on { s.faded(accent) } else { s.ink(0.55) };
             let c = Point::new(x0 + s.g(25.0), middle);
-            let picture = Self::kind_picture(d.kind);
-            Self::draw_picture(s.scene, s.pen.scale, picture, c, s.g(15.0), ink);
+            let symbol = Self::kind_symbol(d.kind);
+            s.pen.icon(s.scene, symbol, c, s.g(15.0), ink);
             let size = s.g(11.0);
             let x = x0 + s.g(44.0);
             let room = x1 - s.g(36.0) - x;
@@ -808,7 +781,7 @@ impl Sound {
             if on {
                 let c = Point::new(x1 - s.g(21.0), middle);
                 let ink = s.faded(accent);
-                Self::draw_picture(s.scene, s.pen.scale, Picture::Check, c, s.g(14.0), ink);
+                s.pen.icon(s.scene, Symbol::Check, c, s.g(14.0), ink);
             }
         }
         s.fade = fade;
@@ -832,27 +805,23 @@ impl Widget for Sound {
     fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
         let audio = pulse::audio().and_then(Result::ok);
         let d = audio.as_ref().and_then(|a| a.device(true));
-        let (side, mic) = (self.speaker * self.k, self.mic * self.k);
+        let side = self.side * self.k;
         let badged = self.badged() * self.k;
         let ink = pen.theme.on_surface;
-        let color = match d {
-            Some(d) if d.muted => pen.theme.alert,
-            Some(_) => ink.alpha(0.85),
-            None => ink.alpha(0.4),
-        };
+        let rest = pen.icons.rest(pen.theme);
         let horizontal = self.orientation == Orientation::Horizontal;
         let faces = pulse::faces();
         let start = center.x - self.length() / 2.0 + ROOM * self.k;
         let recording = Self::stack(&faces, |u| u != Use::Plays);
         if horizontal && !recording.is_empty() {
-            let m = Point::new(start + mic / 2.0, center.y);
+            let m = Point::new(start + side / 2.0, center.y);
             // Live while any of them hears it.
-            let (picture, ink) = if recording.iter().any(|f| f.doing == Use::Hears) {
-                (Picture::Mic, Rgba::from_hex(HEARS, 1.0))
+            let (symbol, ink) = if recording.iter().any(|f| f.doing == Use::Hears) {
+                (Symbol::Mic, Rgba::from_hex(HEARS, 1.0))
             } else {
-                (Picture::MicMuted, ink.alpha(0.55))
+                (Symbol::MicMuted, rest.faded(0.5))
             };
-            Self::draw_picture(scene, pen.scale, picture, m, mic, ink);
+            pen.icon(scene, symbol, m, side, ink);
             Self::draw_stack(scene, pen, &recording, m, badged);
         }
         let c = if horizontal {
@@ -861,7 +830,8 @@ impl Widget for Sound {
         } else {
             center
         };
-        Self::draw_picture(scene, pen.scale, Self::picture(d, true), c, side, color);
+        let (symbol, color) = Self::speaker(d, pen);
+        pen.icon(scene, symbol, c, side, color);
         let playing = Self::stack(&faces, |u| u == Use::Plays);
         if horizontal {
             Self::draw_stack(scene, pen, &playing, c, badged);
@@ -1032,5 +1002,43 @@ impl Widget for Sound {
     /// sound's thread nudges the shell as it changes.
     fn next_change(&self, _now: &Zoned) -> Option<Duration> {
         self.moving().then_some(Duration::from_millis(12))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::icons::symbols::{IconStyle, drawn};
+    use crate::testing::with_pen;
+
+    /// Whatever the icons' colour and style: only Glow's halo takes the
+    /// accent, under the speaker's alert.
+    #[test]
+    fn a_muted_speaker_keeps_the_alert_colour_in_every_style() {
+        let muted = Device {
+            name: "speakers".into(),
+            index: 1,
+            label: "Speakers".into(),
+            volume: 0.6,
+            muted: true,
+            kind: Kind::Speaker,
+        };
+        for style in IconStyle::ALL {
+            with_pen(|pen| {
+                (pen.icons.style, pen.icons.color) = (style, "second".into());
+                let (symbol, color) = Sound::speaker(Some(&muted), pen);
+                assert_eq!((symbol, color), (Symbol::Muted, pen.theme.alert));
+                let (scene, _) = drawn(|| {
+                    let mut scene = Scene::new();
+                    pen.icon(&mut scene, symbol, Point::new(20.0, 20.0), 16.0, color);
+                    scene
+                });
+                let line = scene.shapes.last().and_then(|s| s.pixels()).unwrap();
+                let alert = [color.r, color.g, color.b];
+                let mut inked = line.rgba.as_chunks::<4>().0.iter().filter(|p| p[3] > 0);
+                assert!(inked.clone().count() > 0, "{style:?}");
+                assert!(inked.all(|p| p[..3] == alert), "{style:?}");
+            });
+        }
     }
 }

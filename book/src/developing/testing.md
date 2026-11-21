@@ -4,9 +4,10 @@
 
 `just test` runs them with cargo-nextest, in release mode, then the doctests. They need no display. The renderer, the settings, the command line, the socket and the messages are all tested in plain processes. The shell's tests are in `crates/tonish/src/shell/tests/`, one file per topic, with the helpers they share in `mod.rs`; what tests across tonish share, such as a folder of a test's own that goes when the test ends, or a pen whose fonts load once for all the tests on a thread, is in `testing.rs`, and the edges the cards' tests hang from are in `liquid/fixtures.rs`.
 
-Three kinds of tests deserve a mention:
+Four kinds of tests deserve a mention:
 
 - **Property tests on shapes**, in `shapes/mod.rs`. Every shape belongs in `every_shape`, the list they go through. They check that `bounds` contains the shape, and that `inside`, `hole` and `sdf` agree with `distance`.
+- **Property tests on icons**, in `icons/symbols.rs` and `icons/sets.rs`. Every symbol is drawn in every style, `every_symbol_draws_in_every_style`, and by every set, `every_set_draws_every_symbol`, and has ink; every drawing in `assets/icons/` is named in a set's table, `every_vendored_file_is_named_in_a_table`. A new symbol belongs in `Symbol::ALL`, which they go through, and `all_holds_every_symbol` fails until it is there; see [Adding an icon](drawing.md#adding-an-icon).
 - **The reference test** in `cpu.rs`. It draws 600 random scenes both with `draw` and with the plain per-pixel algorithm, and compares every byte. The scenes come from a fixed xorshift, so a failure repeats on every run.
 - **The GPU tests** in `gpu/tests.rs`. `the_gpu_draws_what_the_cpu_draws` draws 200 random scenes with OpenGL ES into a framebuffer, without a display, and allows them to differ from the CPU rasteriser's by 2 per channel. The others check that a frame the CPU drew shows unchanged, and that a shape without `sdf` leaves the frame to the CPU. Their context comes from `gpu/headless.rs`, which the GPU benchmarks share, and needs an EGL that offers Mesa's surfaceless platform, as Mesa and NVIDIA's driver do. Where there is none, the tests pass without checking anything, and the desktop tests check the GPU instead. Shaders that don't compile fail them, rather than counting as no GPU.
 
@@ -33,6 +34,7 @@ Three kinds of tests deserve a mention:
 | `test_theme.py` | `theme.mode` and `theme.scheme` colour the bar |
 | `test_fonts.py` | A large font costs tonish about its file's size |
 | `test_os.py` | The OS tells the system's name as os-release gives it, and a message opens and closes its panel |
+| `test_icons.py` | On a bar of icons alone, the system's, the sound's, the launcher's and the switch's, at `icons.size` 16 and 24, every icon lies inside its box on the bar's middle, and the CPU's chip, the tallest, is as high as the box's ink |
 | `test_stats.py` | The system tells its CPU and memory once it has read them twice, the GPU its figures or that it has none, a message opens and closes the system's panel, and neither answers without a bar that holds it |
 | `test_hud.py` | The figures in the corner show text without taking room from windows, `tonish msg hud` hides and shows them, `hud.show = false` hides them until `tonish msg hud`, and they draw a few times a second |
 | `test_timing.py` | How long drawing takes on this machine's GPU: warm and cold redraws, and resizes, each within a budget |

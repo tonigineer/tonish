@@ -102,10 +102,18 @@ def test_a_card_pulled_off_the_bar_docks_to_the_frame_s_side_pinned(desktop):
 
     assert wait_for(docked), [desktop.at(x, 683) for x in (300, 12, 4)]
     # Pinned there: the pin in place of the cross at its heading's end, 26
-    # in from its right side and 36 down, its shaft just above, and it stays
-    # on a click elsewhere, the bar too.
+    # in from its right side and 36 down, in the accent, and it stays on a
+    # click elsewhere, the bar too. An icon's lines are thinner than two
+    # pixels, which the screenshot scaled down from scale 2 blends with the
+    # card's, so the pin is looked for over its whole box.
     pin = (288 - 26, 491 + 36)
-    desktop.wait_for_color((pin[0], pin[1] - 3), PRIMARY)
+
+    def pinned():
+        shot = desktop.pixels()
+        box = [(pin[0] + dx, pin[1] + dy) for dx in range(-9, 9) for dy in range(-9, 9)]
+        return any(near(shot.at(x, y), PRIMARY) for x, y in box)
+
+    assert wait_for(pinned), desktop.at(*pin)
     desktop.click(1500, 400, "BTN_LEFT")
     desktop.click(600, 20, "BTN_LEFT")
     desktop.assert_not_logged("popup dismissed", seconds=0.5)

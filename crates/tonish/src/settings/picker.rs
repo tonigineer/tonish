@@ -5,55 +5,113 @@ use super::layout::{Hit, rect};
 use super::pages::Kind;
 use super::*;
 use crate::config::Config;
+use crate::icons::sets::IconSet;
+use crate::icons::symbols::{IconStyle, Symbol, Symbols};
 use crate::looks::{self, Look};
 use crate::widgets::Align;
 
-/// How many looks a picker `w` wide has in a line: as many as fit at
-/// their narrowest, from two to six.
-fn across(w: f32) -> usize {
-    ((w - 20.0 + 8.0) / LOOK_W).floor().clamp(2.0, 6.0) as usize
+/// The icons a sample of an icon style or set shows, their box, and the
+/// room between two.
+const SAMPLES: [Symbol; 5] = [
+    Symbol::Cpu,
+    Symbol::Speaker(2),
+    Symbol::Bluetooth,
+    Symbol::Wifi(3),
+    Symbol::Shield,
+];
+const SAMPLE: f32 = 18.0;
+const SAMPLE_GAP: f32 = 8.0;
+
+/// Whether `kind` picks how tonish's icons look, whose picker is as large
+/// as its samples, where the controls' pickers span the column to give
+/// theirs the room they need.
+fn of_icons(kind: Kind) -> bool {
+    matches!(kind, Kind::Icons | Kind::IconSet)
 }
 
-/// How many looks the picker `[s0, s1]` has in a line: as many as fit
-/// across, and more while its lines are too short for a look's name over
-/// its sample, as on a narrow monitor, as long as they stay wide enough for
-/// the sample.
-fn per_line([s0, s1]: [Point; 2]) -> usize {
+/// The narrowest an option's box is, and how high one is in a picker sized
+/// to its options: room for a toggle beside a slider, or for a name over a
+/// row of the icons' samples.
+fn cell(kind: Kind) -> (f32, f32) {
+    if of_icons(kind) {
+        let samples = SAMPLES.len() as f32 * (SAMPLE + SAMPLE_GAP) - SAMPLE_GAP;
+        (samples + 20.0, 56.0)
+    } else {
+        (232.0, 84.0)
+    }
+}
+
+/// How far an option's sample has its middle above its box's foot.
+fn foot(kind: Kind) -> f32 {
+    if of_icons(kind) {
+        10.0 + SAMPLE / 2.0
+    } else {
+        14.0
+    }
+}
+
+/// How many options a picker for `kind` `w` wide has in a line: as many as
+/// fit at their narrowest, from two to six of the controls', and up to all
+/// of the icons'.
+fn across(kind: Kind, w: f32) -> usize {
+    let (narrowest, _) = cell(kind);
+    let most = if of_icons(kind) { kind.count() } else { 6 };
+    let least = if of_icons(kind) { 1 } else { 2 };
+    // Half a pixel over, so that a picker made exactly as wide as its boxes
+    // keeps them all on the line, whatever the sum's rounding.
+    let fit = ((w - 20.0 + 8.0 + 0.5) / (narrowest + 8.0)).floor() as usize;
+    fit.clamp(least, most)
+}
+
+/// How many of `kind`'s options the picker `[s0, s1]` has in a line: as
+/// many as fit across, and for the controls more while its lines are too
+/// short for a look's name over its sample, as on a narrow monitor, as
+/// long as they stay wide enough for the sample.
+fn per_line([s0, s1]: [Point; 2], kind: Kind) -> usize {
+    let count = kind.count();
     let (w, h) = (s1.x - s0.x - 20.0, s1.y - s0.y - 40.0);
     let wide = |n: usize| (w - 8.0 * (n - 1) as f32) / n as f32;
     let high = |n: usize| {
-        let lines = Look::ALL.len().div_ceil(n);
+        let lines = count.div_ceil(n);
         (h - 6.0 * (lines - 1) as f32) / lines as f32
     };
-    let mut n = across(s1.x - s0.x);
-    while high(n) < SHORTEST && wide(n + 1) >= NARROWEST {
+    let mut n = across(kind, s1.x - s0.x);
+    while !of_icons(kind) && high(n) < SHORTEST && wide(n + 1) >= NARROWEST {
         n += 1;
     }
     n
 }
-
-/// The narrowest a look's box is, and how high one is in a picker sized
-/// to its looks.
-const LOOK_W: f32 = 240.0;
-const LOOK_H: f32 = 84.0;
 
 /// The least a look's box needs for its name over its sample, and for the
 /// sample of a toggle beside a slider.
 const SHORTEST: f32 = 42.0;
 const NARROWEST: f32 = 110.0;
 
-/// How high a picker `w` wide is, for all its looks.
-pub(super) fn picker_height(w: f32) -> f32 {
-    let lines = Look::ALL.len().div_ceil(across(w)) as f32;
-    30.0 + lines * LOOK_H + (lines - 1.0) * 6.0 + 10.0
+/// How wide a picker for `kind` is in a column `w` wide: the whole column
+/// for the controls, and for the icons as wide as the boxes on one line.
+pub(super) fn picker_width(kind: Kind, w: f32) -> f32 {
+    if !of_icons(kind) {
+        return w;
+    }
+    let n = across(kind, w) as f32;
+    let boxes = n * cell(kind).0 + (n - 1.0) * 8.0 + 20.0;
+    boxes.min(w)
 }
 
-/// The box of each look in an open picker's box `sheet`, as many to a line
-/// as fit, in the families' order.
-pub(super) fn look_rect(sheet @ [s0, s1]: [Point; 2], i: usize) -> [Point; 2] {
+/// How high a picker for `kind` in a column `w` wide is, for all its
+/// options.
+pub(super) fn picker_height(kind: Kind, w: f32) -> f32 {
+    let lines = kind.count().div_ceil(across(kind, w)) as f32;
+    30.0 + lines * cell(kind).1 + (lines - 1.0) * 6.0 + 10.0
+}
+
+/// The box of option `i` of `kind`'s in an open picker's box `sheet`, as
+/// many to a line as fit, in their order.
+pub(super) fn look_rect(sheet @ [s0, s1]: [Point; 2], kind: Kind, i: usize) -> [Point; 2] {
     let (x0, y0, x1, y1) = (s0.x + 10.0, s0.y + 30.0, s1.x - 10.0, s1.y - 10.0);
-    let cols = per_line(sheet);
-    let lines = Look::ALL.len().div_ceil(cols);
+    let count = kind.count();
+    let cols = per_line(sheet, kind);
+    let lines = count.div_ceil(cols);
     let w = (x1 - x0 - 8.0 * (cols - 1) as f32) / cols as f32;
     let h = (y1 - y0 - 6.0 * (lines - 1) as f32) / lines as f32;
     let (x, y) = (
@@ -69,7 +127,7 @@ impl Settings {
         match hit {
             Some(Hit::Look(i)) => {
                 self.picking = None;
-                Response::Change(kind.changes(Look::ALL[i]))
+                Response::Change(kind.changes(i))
             }
             Some(Hit::Sheet) => Response::Nothing,
             // A press beside the picker closes it.
@@ -101,43 +159,72 @@ impl Settings {
             self.m.small(),
             card.ink(0.5),
         );
-        let chosen = kind.look(config);
-        for (i, look) in Look::ALL.into_iter().enumerate() {
-            let r = look_rect(s, i);
+        let chosen = kind.chosen(config);
+        for i in 0..kind.count() {
+            let r = look_rect(s, kind, i);
             let a = if self.lit(Hit::Look(i)) { 0.09 } else { 0.05 };
             card.fill(r, 8.0, card.ink(a));
             let [r0, r1] = r;
-            if chosen == Some(look) {
+            if chosen == Some(i) {
                 card.ring(r, [8.0; 4], 1.5, card.accent(1.0));
             }
-            let label = format!("{} {}", i + 1, look.name());
+            let label = format!("{} {}", i + 1, kind.option_name(i));
             let top = card.at(r0.x + 10.0, r0.y + 12.0);
-            card.write(&label, top, Align::Start, self.m.small(), card.ink(0.8));
-            let bottom = card.at(r0.x + 10.0, r1.y - 14.0);
-            preview(card, kind, look, bottom, r1.x - r0.x - 20.0, Align::Start);
+            // The icons' boxes are as narrow as their samples, which the
+            // longest names, Streamline Kameleon's in a wide font, outgrow.
+            let (size, room) = (self.m.small(), r1.x - r0.x - 20.0);
+            let size = size * (room / card.pen.width(&label, size)).min(1.0);
+            card.write(&label, top, Align::Start, size, card.ink(0.8));
+            let bottom = card.at(r0.x + 10.0, r1.y - foot(kind));
+            let width = r1.x - r0.x - 20.0;
+            preview(card, (kind, i), config, bottom, width, Align::Start);
         }
     }
 }
 
-/// What `look` makes of the controls `kind` picks for, as a picker shows
-/// it: `width` wide from `at`, its middle across, aligned at its start or
-/// its end.
+/// What option `i` makes of what `kind` picks for, as a picker shows it:
+/// `width` wide from `at`, its middle across, aligned at its start or its
+/// end.
 pub(super) fn preview(
     card: &mut Card,
-    kind: Kind,
-    look: Look,
+    (kind, i): (Kind, usize),
+    config: &Config,
     at: Point,
     width: f32,
     align: Align,
 ) {
-    let c = card.looks();
+    let look = || Look::ALL[i];
+    let (c, fade) = (card.looks(), card.fade);
     let (scene, pen) = (&mut *card.scene, &mut *card.pen);
     let x = |w: f32| if align == Align::End { at.x - w } else { at.x };
     match kind {
+        Kind::Icons | Kind::IconSet => {
+            // A set shows every style alike but Glow, so the styles show in
+            // tonish's own icons, and the sets in the style chosen.
+            let (set, style) = match kind {
+                Kind::Icons => (IconSet::Tonish, IconStyle::ALL[i]),
+                _ => (IconSet::ALL[i], config.icons.style),
+            };
+            let symbols = Symbols {
+                set,
+                style,
+                side: SAMPLE,
+                color: config.icons.color.clone(),
+            };
+            let color = symbols.rest(pen.theme).faded(fade);
+            let n = ((width + SAMPLE_GAP) / (SAMPLE + SAMPLE_GAP)).floor() as usize;
+            let n = n.min(SAMPLES.len());
+            let step = SAMPLE + SAMPLE_GAP;
+            let start = x(n as f32 * step - SAMPLE_GAP);
+            for (j, &symbol) in SAMPLES[..n].iter().enumerate() {
+                let center = Point::new(start + SAMPLE / 2.0 + j as f32 * step, at.y);
+                symbols.draw(scene, pen, symbol, center, SAMPLE, color);
+            }
+        }
         Kind::Slider => {
             let w = width.min(150.0);
             let origin = Point::new(x(w), at.y - looks::SLIDER / 2.0);
-            looks::slider(scene, look, origin, w, 0.6, false, false, c);
+            looks::slider(scene, look(), origin, w, 0.6, false, false, c);
         }
         Kind::Toggle => {
             let (w, h) = looks::TOGGLE;
@@ -146,14 +233,14 @@ pub(super) fn preview(
             looks::toggle(
                 scene,
                 pen,
-                look,
+                look(),
                 Point::new(start, at.y - h / 2.0),
                 true,
                 false,
                 c,
             );
             let off = Point::new(start + w + 8.0, at.y - h / 2.0);
-            looks::toggle(scene, pen, look, off, false, false, c);
+            looks::toggle(scene, pen, look(), off, false, false, c);
         }
         Kind::Choice => {
             let w = width.min(140.0);
@@ -161,7 +248,7 @@ pub(super) fn preview(
             looks::choice(
                 scene,
                 pen,
-                look,
+                look(),
                 origin,
                 w,
                 &["One", "Two"],
@@ -177,14 +264,14 @@ pub(super) fn preview(
             looks::toggle(
                 scene,
                 pen,
-                look,
+                look(),
                 Point::new(start, at.y - th / 2.0),
                 true,
                 false,
                 c,
             );
             let origin = Point::new(start + tw + 10.0, at.y - looks::SLIDER / 2.0);
-            looks::slider(scene, look, origin, w, 0.6, false, false, c);
+            looks::slider(scene, look(), origin, w, 0.6, false, false, c);
         }
     }
 }

@@ -2,6 +2,7 @@
 //! tabs, and scrolled by the wheel and by the page's scrollbar.
 
 use super::*;
+use crate::icons::symbols::Symbol;
 
 /// The heading of section `tab` as the panel lays it out now.
 fn heading(s: &Settings, tab: usize) -> [Point; 2] {
@@ -127,4 +128,39 @@ fn the_rows_show_only_in_their_room_and_fade_where_more_lie_beyond() {
     assert_eq!(rows.rect[1].y, p0.y + v1.y);
     // Rows lie above and below, and the fades say so.
     assert!(rows.fade[1] > 0.0 && rows.fade[3] > 0.0, "{:?}", rows.fade);
+}
+
+#[test]
+fn a_folded_section_s_chevron_points_right_and_an_open_one_s_down() {
+    let mut s = Settings::default();
+    s.open.insert((0, 1));
+    let (_, icons) = drawn_on(&mut s, &Config::default(), &none(), IconSet::Solar);
+    let chevrons: Vec<_> = (icons.iter())
+        .filter(|d| d.side == super::super::draw::CHEVRON)
+        .collect();
+    assert!(chevrons.iter().all(|d| d.set == IconSet::Solar));
+    let symbols: Vec<_> = chevrons.iter().map(|d| d.symbol).collect();
+    let mut folded = vec![Symbol::ChevronRight; PAGES[0].tabs.len()];
+    folded[1] = Symbol::ChevronDown;
+    assert_eq!(symbols, folded);
+}
+
+/// The mark before a setting the panel changed, which drops the change.
+#[test]
+fn the_revert_mark_is_the_set_s_undo() {
+    let mut s = Settings::default();
+    let config = Config::default();
+    control(&mut s, "widgets.capsule.show");
+    let mut undo = |changes: &Changes| {
+        let (_, icons) = drawn_on(&mut s, &config, changes, IconSet::GameIcons);
+        (icons.into_iter())
+            .filter(|d| d.symbol == Symbol::Undo)
+            .collect::<Vec<_>>()
+    };
+    assert!(undo(&none()).is_empty());
+    let marks = undo(&some());
+    assert!(!marks.is_empty());
+    for mark in marks {
+        assert_eq!((mark.set, mark.side), (IconSet::GameIcons, 15.0));
+    }
 }

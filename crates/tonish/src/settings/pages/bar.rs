@@ -1,5 +1,5 @@
-//! The Bar page: the bar's layout and shape, the widgets' capsules, and
-//! each of the bar's parts with its widgets.
+//! The Bar page: the bar's layout and shape, the widgets' capsules, the
+//! icons, and each of the bar's parts with its widgets.
 
 use super::*;
 
@@ -159,10 +159,76 @@ const APPEARANCE: Tab = Tab {
     ],
 };
 
+/// The icons' colours offered here: the text's at two strengths, and two
+/// of the scheme's. The file takes any role or hex, as `os.color` does.
+const ICON_COLORS: &[(&str, &str)] = &[
+    ("Text", "text"),
+    ("Dimmed", "dimmed"),
+    ("Accent", "accent"),
+    ("Second", "second"),
+];
+
+const ICONS: Tab = Tab {
+    name: "Icons",
+    groups: &[
+        Group {
+            title: "Drawing",
+            rows: &[
+                Row {
+                    path: "icons.set",
+                    about: "Who draws tonish's icons, on the bar, on the panels and on their buttons: tonish itself, or one of eight open sets, each in a hand of its own. Where a set lacks an icon, tonish makes one from the set's others, or uses its own.",
+                    set: |c, v| Kind::IconSet.set(c, v),
+                    label: "Set",
+                    control: Control::Picker(Kind::IconSet),
+                    get: |c| Kind::IconSet.value(c),
+                },
+                Row {
+                    path: "icons.style",
+                    about: "How tonish's own icons look: lines of four weights, a line over a fill, solid shapes, or a line with a glow in the accent. A set keeps its own drawing, but takes the glow unless it keeps its own colours.",
+                    set: |c, v| Kind::Icons.set(c, v),
+                    label: "Style",
+                    control: Control::Picker(Kind::Icons),
+                    get: |c| Kind::Icons.value(c),
+                },
+            ],
+        },
+        Group {
+            title: "Size and colour",
+            rows: &[
+                Row {
+                    path: "icons.size",
+                    about: "The box the icons on the bar fit, in pixels, and the distribution's logo with them; the workspaces keep sizes of their own. Text makes it as large as the bar's text, and follows the font's size. On a bar too thin for it, the widgets shrink to fit.",
+                    set: |c, v| c.icons.size = v.number(),
+                    label: "Size",
+                    control: Control::Slider(Slider {
+                        min: 0.0,
+                        max: 24.0,
+                        step: 0.5,
+                        unit: "px",
+                        zero: Some("Text"),
+                        fills: false,
+                        corners: None,
+                    }),
+                    get: |c| Value::Number(c.icons.size),
+                },
+                Row {
+                    path: "icons.color",
+                    about: "The colour the icons on the bar take at rest: the text's, the text's but fainter, or one from the colour scheme. A muted speaker, a connected device, updates waiting and the workspaces keep their own, and Fluent Emoji and Kameleon keep theirs.",
+                    set: |c, v| c.icons.color = v.text().into(),
+                    label: "Colour",
+                    control: Control::Choice(ICON_COLORS),
+                    get: |c| Value::Text(c.icons.color.clone()),
+                },
+            ],
+        },
+    ],
+};
+
 pub(in crate::settings) const PAGE: Page = Page {
     name: "Bar",
     tabs: &[
         APPEARANCE,
+        ICONS,
         Tab {
             name: "Left",
             groups: &[Group {
@@ -229,6 +295,7 @@ pub(in crate::settings) const SHOWN: Page = Page {
     name: "Bar",
     tabs: &[
         APPEARANCE,
+        ICONS,
         Tab {
             name: "Widgets",
             groups: &[Group {

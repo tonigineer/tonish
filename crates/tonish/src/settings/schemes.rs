@@ -9,6 +9,7 @@ use super::layout::{Hit, Placed, contains, picker_rect, rect};
 use super::*;
 use crate::changes::Value;
 use crate::config::Config;
+use crate::icons::symbols::Symbol;
 use crate::theme::schemes::{self, Scheme, Source};
 use crate::widgets::Align;
 
@@ -107,7 +108,8 @@ impl Settings {
             card.ink(0.85),
         );
         let arrow = card.at(b1.x - 12.0, p.middle);
-        card.text("▾", arrow, self.m.small(), card.ink(0.5));
+        let ink = card.ink(0.5);
+        card.icon(Symbol::ChevronDown, arrow, self.m.small() + 1.0, ink);
         let side = scheme.side(card.pen.theme.light);
         let page = rect(b1.x - 92.0, p.middle - 8.0, b1.x - 26.0, p.middle + 8.0);
         let fade = card.fade;

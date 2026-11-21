@@ -9,6 +9,7 @@ use super::layout::{Hit, Placed, contains, rect};
 use super::*;
 use crate::changes::Value;
 use crate::config::Config;
+use crate::icons::symbols::Symbol;
 use crate::widgets::Align;
 
 /// The button's width, beside the scheme's swatch.
@@ -150,17 +151,9 @@ impl Settings {
             card.ring(button, [11.0; 4], 1.5, card.accent(1.0));
         }
         // The sound's lists of devices have the same, and open alike.
-        let side = 14.0;
         let c = card.at(b1.x - 12.0, (b0.y + b1.y) / 2.0);
-        let px = (side * card.pen.scale).round() as usize;
-        let pixmap = crate::widgets::sound::pictures::pixmap(
-            crate::widgets::sound::pictures::Picture::Updown,
-            px,
-            card.ink(0.6),
-        );
-        let at = Point::new(c.x - side / 2.0, c.y - side / 2.0);
-        card.scene
-            .push(renderer::Bitmap::new(pixmap, at, card.pen.scale, 1.0));
+        let ink = card.ink(0.6);
+        card.icon(Symbol::ChevronsUpDown, c, 14.0, ink);
     }
 
     /// The open sheet of colours, over the page, the one set ringed.

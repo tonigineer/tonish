@@ -1,10 +1,12 @@
 //! The settings of how everything looks: the theme, the bar, the panels,
-//! the frame and the monitor's corners, the font, the controls and the
-//! figures in the corner.
+//! the frame and the monitor's corners, the font, the controls, the icons
+//! and the figures in the corner.
 
 use renderer::Rgba;
 use serde::Deserialize;
 
+use crate::icons::sets::IconSet;
+use crate::icons::symbols::IconStyle;
 use crate::looks::Look;
 use crate::panel::Orientation;
 
@@ -35,6 +37,35 @@ pub struct Controls {
     pub slider: Look,
     pub toggle: Look,
     pub choice: Look,
+}
+
+/// Who draws tonish's icons and in which style, and the box and the colour
+/// of those on the bar.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Icons {
+    pub set: IconSet,
+    pub style: IconStyle,
+    /// The box's side, in tonish's pixels, from 0 to 48; 0 for the font
+    /// size.
+    #[serde(deserialize_with = "icon_size")]
+    pub size: f32,
+    /// "text" or "dimmed", the text's colour at two strengths, one of the
+    /// scheme's colours by its role, or one of its own.
+    #[serde(deserialize_with = "icon_color")]
+    pub color: String,
+}
+
+fn icon_color<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    use serde::de::Error;
+    let text = String::deserialize(d)?;
+    match text.as_str() {
+        "text" | "dimmed" | "accent" | "second" | "alert" => Ok(text),
+        hex if parse_color(hex).is_some() => Ok(text),
+        _ => Err(D::Error::custom(format!(
+            "color {text:?} is none of \"text\", \"dimmed\", \"accent\", \"second\" and \"alert\", nor #rrggbb"
+        ))),
+    }
 }
 
 /// The text on the bar and on every panel, in a family and a weight as

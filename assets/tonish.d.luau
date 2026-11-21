@@ -33,6 +33,28 @@ export type Look =
     | "capsule"
     | "minimal"
 
+export type IconStyle =
+    "thin"
+    | "line"
+    | "bold"
+    | "square"
+    | "duotone"
+    | "accent_duotone"
+    | "filled"
+    | "soft"
+    | "glow"
+
+export type IconSet =
+    "tonish"
+    | "pixelarticons"
+    | "pepicons"
+    | "game_icons"
+    | "fluent_emoji"
+    | "icon_park"
+    | "solar"
+    | "kameleon"
+    | "plump"
+
 export type Radius = number | {
     top_left: number?,
     top_right: number?,
@@ -288,6 +310,12 @@ export type Settings = {
         toggle: Look?,
         choice: Look?,
     }?,
+    icons: {
+        set: IconSet?,
+        style: IconStyle?,
+        size: number?,
+        color: string?,
+    }?,
 }
 
 declare monitor: {
@@ -316,6 +344,30 @@ declare Look: {
     Bars: Look,
     Capsule: Look,
     Minimal: Look,
+}
+
+declare IconStyle: {
+    Thin: IconStyle,
+    Line: IconStyle,
+    Bold: IconStyle,
+    Square: IconStyle,
+    Duotone: IconStyle,
+    AccentDuotone: IconStyle,
+    Filled: IconStyle,
+    Soft: IconStyle,
+    Glow: IconStyle,
+}
+
+declare IconSet: {
+    Tonish: IconSet,
+    Pixelarticons: IconSet,
+    Pepicons: IconSet,
+    GameIcons: IconSet,
+    FluentEmoji: IconSet,
+    IconPark: IconSet,
+    Solar: IconSet,
+    Kameleon: IconSet,
+    Plump: IconSet,
 }
 
 declare Position: {

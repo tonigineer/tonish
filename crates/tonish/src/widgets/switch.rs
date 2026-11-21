@@ -11,6 +11,7 @@ use renderer::{Point, Scene};
 use super::Pen;
 use crate::config;
 use crate::fonts::{Family, Fonts};
+use crate::icons::symbols::{Symbol, Symbols};
 
 /// The room on either side of its label.
 const PAD: f32 = 6.0;
@@ -23,10 +24,13 @@ const FAILS_WITHIN: Duration = Duration::from_millis(300);
 #[derive(Clone, Debug, PartialEq)]
 pub struct Switch {
     command: String,
+    /// Blank for two arrows, a symbol in the icons' style, so that a label
+    /// someone set keeps showing as text.
     label: String,
     length: f32,
-    /// Its label, to the em.
+    /// Its label to the em, or the arrows' box, fitted to the bar.
     size: f32,
+    across: f32,
 }
 
 impl Switch {
@@ -34,6 +38,7 @@ impl Switch {
     /// its label as [`Clock::new`](super::Clock::new) measures the time.
     pub fn new(
         settings: &config::Switch,
+        symbols: &Symbols,
         size: f32,
         fonts: &mut Fonts,
         fit: super::Fit,
@@ -41,13 +46,23 @@ impl Switch {
         if settings.command.trim().is_empty() {
             return None;
         }
-        let width = fonts.measure(Family::Sans, &settings.label, size);
-        let (k, length) = fit.text(width, size, PAD);
+        let label = settings.label.trim();
+        let (length, size, across) = if label.is_empty() {
+            let side = symbols.side;
+            let k = fit.scale(side.max(size * super::LINE));
+            let across = side.max(size * super::LINE) * k;
+            ((side + 2.0 * PAD) * k, side * k, across)
+        } else {
+            let width = fonts.measure(Family::Sans, label, size);
+            let (k, length) = fit.text(width, size, PAD);
+            (length, size * k, size * k * 1.3)
+        };
         Some(Self {
             command: settings.command.clone(),
-            label: settings.label.clone(),
+            label: label.to_owned(),
             length,
-            size: size * k,
+            size,
+            across,
         })
     }
 
@@ -59,12 +74,17 @@ impl Switch {
         self.length
     }
 
-    /// How far across the bar its label reaches.
+    /// How far across the bar its label or its arrows reach.
     pub(crate) fn across(&self) -> f32 {
-        self.size * 1.3
+        self.across
     }
 
     pub fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
+        if self.label.is_empty() {
+            let color = pen.icons.rest(pen.theme);
+            pen.icon(scene, Symbol::Swap, center, self.size, color);
+            return;
+        }
         let color = pen.theme.on_surface;
         pen.text(scene, &self.label, center, self.size, color);
     }
@@ -95,22 +115,54 @@ impl Switch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::icons::symbols::drawn;
     use crate::testing::Folder;
 
-    fn switch(command: &str) -> Option<Switch> {
+    fn labelled(command: &str, label: &str) -> Option<Switch> {
         let settings = config::Switch {
             capsule: false,
             command: command.into(),
-            label: "⇄".into(),
+            label: label.into(),
         };
+        let symbols = Symbols::from_config(&crate::config::Config::default());
         let fit = super::super::Fit::new(crate::panel::Orientation::Horizontal, 100.0);
-        Switch::new(&settings, 13.0, &mut Fonts::default(), fit)
+        Switch::new(&settings, &symbols, 13.0, &mut Fonts::default(), fit)
+    }
+
+    fn switch(command: &str) -> Option<Switch> {
+        labelled(command, "⇄")
     }
 
     #[test]
     fn without_a_command_there_is_no_button() {
         assert_eq!(switch(" "), None);
         assert!(switch("true").unwrap().length() > 2.0 * PAD);
+    }
+
+    /// An empty label, as shipped, is the arrows in the icons' box.
+    #[test]
+    fn an_empty_switch_label_draws_the_swap_symbol() {
+        let arrows = labelled("true", "").unwrap();
+        let ((), icons) = crate::testing::with_pen(|pen| {
+            drawn(|| arrows.draw(&mut Scene::new(), Point::new(50.0, 20.0), pen))
+        });
+        assert_eq!(icons.len(), 1);
+        assert_eq!((icons[0].symbol, icons[0].side), (Symbol::Swap, 13.0));
+        assert_eq!(arrows.length(), 13.0 + 2.0 * PAD);
+    }
+
+    #[test]
+    fn a_switch_label_set_draws_as_text() {
+        let label = switch("true").unwrap();
+        let (scene, icons) = crate::testing::with_pen(|pen| {
+            drawn(|| {
+                let mut scene = Scene::new();
+                label.draw(&mut scene, Point::new(50.0, 20.0), pen);
+                scene
+            })
+        });
+        assert!(icons.is_empty());
+        assert!(!scene.shapes.is_empty());
     }
 
     #[test]

@@ -19,10 +19,9 @@ mod tests;
 
 use renderer::{Point, Rect, Rgba, RoundedRect, Scene, Shape};
 
-use super::pages::{Control, MIXED, Row};
+use super::pages::{Control, Row};
 use crate::changes::Value;
 use crate::config::Config;
-use crate::looks::Look;
 use crate::panel::Orientation;
 use crate::theme::Theme;
 use crate::widgets::{Align, Pen};
@@ -342,9 +341,7 @@ pub(super) fn shows(path: &str) -> bool {
 pub(super) fn shown(row: &Row, screen: (f32, f32), c: &Config, v: &Value) -> String {
     match (row.control, v) {
         (Control::Slider(s), Value::Number(n)) => s.on(screen, c.bar.orientation).show(*n),
-        (Control::Picker(_), Value::Text(t)) => {
-            Look::from_value(t).map_or(MIXED, Look::name).into()
-        }
+        (Control::Picker(kind), Value::Text(t)) => kind.shown(t).into(),
         (_, Value::Bool(on)) => if *on { "On" } else { "Off" }.into(),
         (control, Value::Text(t)) => (control.options().into_iter())
             .find(|(_, v)| v == t)

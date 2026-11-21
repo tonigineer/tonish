@@ -4,13 +4,12 @@
 //! side. A meter can be a thin line under the number instead, or stand
 //! upright after it.
 
-use std::sync::{Arc, Mutex};
-
-use renderer::{Bitmap, Pixmap, Point, Rgba, RoundedRect, Scene};
+use renderer::{Circle, Point, Rgba, RoundedRect, Scene};
 
 use super::{Kind, Stats, power};
 use crate::config::{Label, Meter};
 use crate::fonts::{Face, Family, Fonts};
+use crate::icons::symbols::Symbol;
 use crate::panel::Orientation;
 use crate::units::percent;
 use crate::widgets::sheet::draw_meter;
@@ -27,9 +26,6 @@ const INNER: f32 = 5.0;
 const BESIDE: f32 = 4.0;
 const UNDER: f32 = 2.0;
 const UNDER_GAP: f32 = 2.0;
-/// The side of the picture it shows with nothing else to show, so that it
-/// can be found.
-const MARK: f32 = 13.0;
 /// A label's size, of the bar's text.
 const LABEL: f32 = 0.68;
 /// The number the widest is measured from.
@@ -62,10 +58,10 @@ impl Stats {
         match self.orientation {
             Orientation::Horizontal => {
                 let line = (self.size * 1.3).max(self.icon());
-                self.k = fit.scale(if empty { MARK } else { line + under });
+                self.k = fit.scale(if empty { self.icon() } else { line + under });
                 let figures: f32 = self.shown().map(|i| self.figure_w(i)).sum();
                 let along = if empty {
-                    MARK
+                    self.icon()
                 } else {
                     figures + GAP * (shown - 1.0)
                 };
@@ -73,7 +69,7 @@ impl Stats {
             }
             Orientation::Vertical => {
                 let widest = if empty {
-                    MARK
+                    self.icon()
                 } else {
                     self.shown()
                         .map(|i| self.figure_across(i))
@@ -81,7 +77,7 @@ impl Stats {
                 };
                 self.k = fit.scale(widest);
                 let along = if empty {
-                    MARK
+                    self.icon()
                 } else {
                     shown * (self.figure_h() + under) + GAP * (shown - 1.0)
                 };
@@ -100,7 +96,7 @@ impl Stats {
             Orientation::Vertical => {
                 let widest = (self.shown())
                     .map(|i| self.figure_across(i))
-                    .fold(MARK, f32::max);
+                    .fold(self.icon(), f32::max);
                 widest * self.k
             }
         }
@@ -145,8 +141,10 @@ impl Stats {
         l.meter == Meter::Under && (l.values || l.label != Label::None)
     }
 
+    /// The side of the icons' box, which the picture fills, and which it
+    /// shows alone with nothing else to show, so that it can be found.
     fn icon(&self) -> f32 {
-        self.size * super::super::PICTURE
+        self.side
     }
 
     /// A part's length along a bar along the top, before scaling.
@@ -224,13 +222,15 @@ impl Stats {
     ) {
         let k = self.k;
         let ink = pen.theme.on_surface;
+        let rest = pen.icons.rest(pen.theme);
         if self.shown().count() == 0 || self.parts().next().is_none() {
-            let glyph = self.glyphs()[0];
-            glyph.draw(scene, center, MARK * k, ink.alpha(0.5));
+            let symbol = self.symbols()[0];
+            let side = self.icon() * k;
+            pen.icon(scene, symbol, center, side, rest.faded(0.5));
             return;
         }
         let labels = self.labels();
-        let glyphs = self.glyphs();
+        let symbols = self.symbols();
         let (small, size) = (self.size * LABEL * k, self.size * k);
         // Text is centred on the middle of its capitals rather than of its
         // line, so that it lines up with the pictures and meters beside it.
@@ -245,13 +245,22 @@ impl Stats {
                 let mid = Point::new((p0.x + p1.x) / 2.0, (p0.y + p1.y) / 2.0);
                 match part {
                     Part::Icon => {
-                        let color = if hot { pen.theme.alert } else { ink.alpha(0.8) };
-                        glyphs[i].draw(scene, mid, p1.y - p0.y, color);
+                        let color = if hot { pen.theme.alert } else { rest };
+                        pen.icon(scene, symbols[i], mid, p1.y - p0.y, color);
+                        // A power limit raised: a bolt on the picture's
+                        // corner, on a disc of the bar's colour that keeps
+                        // it apart from the picture.
                         if boosted && i == 0 {
                             let s = (p1.y - p0.y) * 0.75;
                             let c = Point::new(p1.x - s * 0.05, p0.y + s * 0.3);
-                            let at = Point::new(c.x - s / 2.0, c.y - s / 2.0);
-                            scene.push(Bitmap::new(bolt(s, pen.scale), at, pen.scale, 1.0));
+                            let r = s * 0.4;
+                            let color = pen.theme.surface;
+                            scene.push(Circle {
+                                center: c,
+                                r,
+                                color,
+                            });
+                            pen.icon(scene, Symbol::Bolt, c, s, pen.theme.alert);
                         }
                     }
                     Part::Text => {
@@ -366,95 +375,4 @@ impl Stats {
             }
         }
     }
-}
-
-/// A yellow lightning bolt `size` logical pixels square, drawn once at the
-/// surface's `scale` and kept: a new pixmap every frame would be a new
-/// texture every frame. Slanted, it is no shape the glyphs are built of.
-fn bolt(size: f32, scale: f32) -> Arc<Pixmap> {
-    static KEPT: Mutex<Option<(usize, Arc<Pixmap>)>> = Mutex::new(None);
-    let n = ((size * scale).round() as usize).max(4);
-    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((m, p)) = kept.as_ref()
-        && *m == n
-    {
-        return p.clone();
-    }
-    // Shrunk from the square's edges, to leave the outline room in it.
-    const POINTS: [(f32, f32); 7] = [
-        (0.565, 0.10),
-        (0.22, 0.54),
-        (0.465, 0.54),
-        (0.385, 0.90),
-        (0.78, 0.43),
-        (0.535, 0.43),
-        (0.70, 0.10),
-    ];
-    let edges = || (0..POINTS.len()).map(|i| (POINTS[i], POINTS[(i + 1) % POINTS.len()]));
-    let inside = |x: f32, y: f32| {
-        let mut odd = false;
-        for ((ax, ay), (bx, by)) in edges() {
-            if (ay > y) != (by > y) && x < ax + (y - ay) / (by - ay) * (bx - ax) {
-                odd = !odd;
-            }
-        }
-        odd
-    };
-    let near = |x: f32, y: f32| {
-        edges()
-            .map(|((ax, ay), (bx, by))| {
-                let (dx, dy) = (bx - ax, by - ay);
-                let t = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-                (x - ax - t * dx).hypot(y - ay - t * dy)
-            })
-            .fold(f32::MAX, f32::min)
-    };
-    // A dark line round the yellow, a physical pixel and a half at the
-    // least, so that it shows on the light card it sits on and on a light
-    // bar alike.
-    let line = (1.5 / n as f32).max(0.07);
-    let fill: [u8; 4] = [0xf5, 0xc5, 0x42, 0xff];
-    let ring: [u8; 4] = [0x14, 0x12, 0x10, 0xe6];
-    let mut rgba = Vec::with_capacity(n * n * 4);
-    for py in 0..n {
-        for px in 0..n {
-            // Premultiplied, summed over the samples, then made straight.
-            let mut sum = [0.0f32; 4];
-            for sy in 0..4 {
-                for sx in 0..4 {
-                    let x = (px as f32 + (sx as f32 + 0.5) / 4.0) / n as f32;
-                    let y = (py as f32 + (sy as f32 + 0.5) / 4.0) / n as f32;
-                    let c = if inside(x, y) {
-                        fill
-                    } else if near(x, y) <= line {
-                        ring
-                    } else {
-                        continue;
-                    };
-                    let a = f32::from(c[3]) / 255.0;
-                    for k in 0..3 {
-                        sum[k] += f32::from(c[k]) * a;
-                    }
-                    sum[3] += a;
-                }
-            }
-            let a = sum[3] / 16.0;
-            let straight = |k: usize| {
-                if sum[3] > 0.0 {
-                    (sum[k] / sum[3]).round() as u8
-                } else {
-                    0
-                }
-            };
-            rgba.extend_from_slice(&[
-                straight(0),
-                straight(1),
-                straight(2),
-                (a * 255.0).round() as u8,
-            ]);
-        }
-    }
-    let p = Pixmap::new((n, n), rgba);
-    *kept = Some((n, p.clone()));
-    p
 }

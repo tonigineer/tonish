@@ -1,6 +1,10 @@
 //! The controls on the rows, and what a press on each sets.
 
 use super::*;
+use crate::icons::sets::IconSet;
+use crate::icons::symbols::{Drawn, IconStyle};
+use crate::settings::picker::{picker_height, picker_width};
+use crate::theme::Theme;
 
 #[test]
 fn a_toggle_and_a_choice_change_their_setting_at_a_press() {
@@ -37,7 +41,7 @@ fn a_picker_opens_over_the_page_and_a_look_in_it_is_picked() {
     assert_eq!(s.picking, Some(Kind::Family));
     // The second look, Bold, for all three.
     let [p0, _] = card();
-    let bold = middle(look_rect(s.sheet(size()), 1));
+    let bold = middle(look_rect(s.sheet(size()), Kind::Family, 1));
     let Response::Change(changes) = press(&mut s, bold, &config) else {
         panic!("no change");
     };
@@ -78,7 +82,7 @@ fn every_look_fits_in_the_picker() {
     scroll_to(&mut s, size(), 4);
     let sheet @ [s0, s1] = s.sheet(size());
     for i in 0..Look::ALL.len() {
-        let [a, b] = look_rect(sheet, i);
+        let [a, b] = look_rect(sheet, Kind::Family, i);
         assert!(
             a.x >= s0.x && b.x <= s1.x && a.y >= s0.y && b.y <= s1.y,
             "{i}"
@@ -265,4 +269,243 @@ fn a_slider_shows_as_many_places_as_its_step_has() {
     assert_eq!(shown(0.5, "px", 1.5), "1.5 px");
     assert_eq!(shown(1.0, "px", 12.0), "12 px");
     assert_eq!(shown(0.05, "", 1.25), "1.25");
+}
+
+/// The picker of `kind`, opened from its row's button.
+fn picking(kind: Kind, path: &str, config: &Config) -> Settings {
+    let mut s = Settings::default();
+    let at = control(&mut s, path);
+    assert_eq!(press(&mut s, at, config), Response::Redraw);
+    assert_eq!(s.picking, Some(kind));
+    s
+}
+
+/// The icons the open picker drew, over those of the page under it, which
+/// are drawn with the picker closed too.
+fn on_picker(s: &mut Settings, config: &Config) -> Vec<Drawn> {
+    let (_, mut icons) = drawn_on(s, config, &none(), IconSet::Tonish);
+    let open = s.picking.take();
+    let (_, page) = drawn_on(s, config, &none(), IconSet::Tonish);
+    s.picking = open;
+    for d in page {
+        let under = icons.iter().position(|i| *i == d).unwrap();
+        icons.remove(under);
+    }
+    icons
+}
+
+/// The icons drawn inside option `i`'s box of the open picker.
+fn samples(s: &Settings, kind: Kind, i: usize, icons: &[Drawn]) -> Vec<Drawn> {
+    let [a, b] = look_rect(s.sheet(size()), kind, i);
+    (icons.iter())
+        .filter(|d| (a.x..b.x).contains(&d.center.x) && (a.y..b.y).contains(&d.center.y))
+        .copied()
+        .collect()
+}
+
+#[test]
+fn picking_an_icon_style_writes_it() {
+    let config = Config::default();
+    let mut s = picking(Kind::Icons, "icons.style", &config);
+    let glow = IconStyle::ALL.iter().position(|&st| st == IconStyle::Glow);
+    let at = middle(look_rect(s.sheet(size()), Kind::Icons, glow.unwrap()));
+    let glow = Response::Change(vec![("icons.style", Value::Text("glow".into()))]);
+    assert_eq!(press(&mut s, at, &config), glow);
+    assert_eq!(s.picking, None);
+}
+
+#[test]
+fn picking_an_icon_set_writes_it() {
+    let config = Config::default();
+    let mut s = picking(Kind::IconSet, "icons.set", &config);
+    let games = IconSet::ALL
+        .iter()
+        .position(|&set| set == IconSet::GameIcons);
+    let at = middle(look_rect(s.sheet(size()), Kind::IconSet, games.unwrap()));
+    let games = Response::Change(vec![("icons.set", Value::Text("game_icons".into()))]);
+    assert_eq!(press(&mut s, at, &config), games);
+    assert_eq!(s.picking, None);
+}
+
+#[test]
+fn the_icon_picker_rings_the_style_set() {
+    let mut config = Config::default();
+    config.icons.style = IconStyle::Filled;
+    let mut s = picking(Kind::Icons, "icons.style", &config);
+    let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    let accent = Theme::builtin().primary.alpha(1.0);
+    let sheet = s.sheet(size());
+    for (i, style) in IconStyle::ALL.into_iter().enumerate() {
+        let [a, b] = look_rect(sheet, Kind::Icons, i);
+        let ringed = (scene.shapes.iter()).any(|shape| {
+            let [p, q] = shape.bounds();
+            let near = |u: f32, v: f32| (u - v).abs() <= 1.0;
+            shape.color() == accent
+                && near(p.x, a.x)
+                && near(p.y, a.y)
+                && near(q.x, b.x)
+                && near(q.y, b.y)
+        });
+        assert_eq!(ringed, style == IconStyle::Filled, "{style:?}");
+    }
+}
+
+#[test]
+fn the_icon_size_at_zero_reads_text() {
+    let Control::Slider(slider) = row("icons.size").control else {
+        panic!("not the icons' size");
+    };
+    assert_eq!(
+        (slider.show(0.0), slider.show(16.5)),
+        ("Text".into(), "16.5 px".into())
+    );
+    // Held past its start, it lets go at 0, which is the text's size.
+    let mut s = Settings::default();
+    let config = Config::default();
+    let at = control(&mut s, "icons.size");
+    press(&mut s, at, &config);
+    assert!(s.drag((at.0 - 1000.0, at.1), card()));
+    let text = Response::Change(vec![("icons.size", Value::Number(0.0))]);
+    assert_eq!(s.release(&config), text);
+}
+
+#[test]
+fn choosing_an_icon_colour_writes_it() {
+    let mut s = Settings::default();
+    let config = Config::default();
+    let p = show(&mut s, "icons.color");
+    let segments = targets(&p);
+    assert_eq!(segments.len(), 4);
+    for (i, value) in [(1, "dimmed"), (2, "accent"), (3, "second")] {
+        let at = middle(segments[i].1);
+        let chosen = Response::Change(vec![("icons.color", Value::Text(value.into()))]);
+        assert_eq!(press(&mut s, at, &config), chosen);
+    }
+    let mut accent = config.clone();
+    (row("icons.color").set)(&mut accent, &Value::Text("accent".into()));
+    assert_eq!(accent.icons.color, "accent");
+}
+
+#[test]
+fn the_icon_picker_is_no_wider_than_its_boxes() {
+    for kind in [Kind::Icons, Kind::IconSet] {
+        let path = if kind == Kind::Icons {
+            "icons.style"
+        } else {
+            "icons.set"
+        };
+        let s = picking(kind, path, &Config::default());
+        let [s0, s1] = s.sheet(size());
+        let (x0, x1) = s.column(size());
+        assert!(s1.x - s0.x < x1 - x0, "{kind:?} spans the column");
+        let boxes: Vec<_> = (0..kind.count())
+            .map(|i| look_rect([s0, s1], kind, i))
+            .collect();
+        let left = boxes.iter().fold(f32::MAX, |x, [a, _]| x.min(a.x));
+        let right = boxes.iter().fold(f32::MIN, |x, [_, b]| x.max(b.x));
+        assert!((left - s0.x - 10.0).abs() < 0.5 && (s1.x - right - 10.0).abs() < 0.5);
+    }
+}
+
+/// Each box's name and its five samples, which a name too long for the
+/// box would run under.
+#[test]
+fn every_box_of_the_icon_picker_holds_its_name_and_samples() {
+    for (kind, path) in [(Kind::Icons, "icons.style"), (Kind::IconSet, "icons.set")] {
+        let config = Config::default();
+        let mut s = picking(kind, path, &config);
+        let shapes = on_sheet(&mut s, &config);
+        let icons = on_picker(&mut s, &config);
+        let sheet = s.sheet(size());
+        for i in 0..kind.count() {
+            let [a, b] = look_rect(sheet, kind, i);
+            let inside = |[p, q]: [Point; 2]| {
+                p.x >= a.x - 1.0 && q.x <= b.x + 1.0 && p.y >= a.y - 1.0 && q.y <= b.y + 1.0
+            };
+            let samples = samples(&s, kind, i, &icons);
+            assert_eq!(samples.len(), 5, "{kind:?} {i}");
+            for d in samples {
+                let (c, r) = (d.center, d.side / 2.0);
+                let square = [Point::new(c.x - r, c.y - r), Point::new(c.x + r, c.y + r)];
+                assert!(inside(square), "{kind:?} {i}: {:?}", d.symbol);
+            }
+            // Whatever else has its middle in the box, its name's glyphs,
+            // but for the box itself and the sheet under them all.
+            for &[p, q] in &shapes {
+                let mid = Point::new((p.x + q.x) / 2.0, (p.y + q.y) / 2.0);
+                let covers =
+                    p.x <= a.x + 1.0 && p.y <= a.y + 1.0 && q.x >= b.x - 1.0 && q.y >= b.y - 1.0;
+                let within = (a.x..b.x).contains(&mid.x) && (a.y..b.y).contains(&mid.y);
+                assert!(
+                    covers || !within || inside([p, q]),
+                    "{kind:?} {i}: {p:?} {q:?} past {a:?} {b:?}"
+                );
+            }
+        }
+    }
+}
+
+/// The bounds of what the open picker drew, over what the page under it
+/// draws with the picker closed too.
+fn on_sheet(s: &mut Settings, config: &Config) -> Vec<[Point; 2]> {
+    let key = |shape: &dyn renderer::Shape| (shape.bounds(), shape.color());
+    let (open, _) = drawn_on(s, config, &none(), IconSet::Tonish);
+    let picking = s.picking.take();
+    let (page, _) = drawn_on(s, config, &none(), IconSet::Tonish);
+    s.picking = picking;
+    let mut shapes: Vec<_> = open.shapes.iter().map(|s| key(s.as_ref())).collect();
+    for under in page.shapes.iter().map(|s| key(s.as_ref())) {
+        if let Some(at) = shapes.iter().position(|s| *s == under) {
+            shapes.remove(at);
+        }
+    }
+    shapes.into_iter().map(|(bounds, _)| bounds).collect()
+}
+
+/// As wide as the column, with as many looks to a line as fit 240 wide,
+/// from two to six: the icons' pickers are sized to their boxes, but the
+/// controls' are not.
+#[test]
+fn the_controls_pickers_keep_their_size() {
+    for kind in [Kind::Family, Kind::Slider, Kind::Toggle, Kind::Choice] {
+        for w in 300..=2400 {
+            let w = w as f32;
+            assert_eq!(picker_width(kind, w), w, "{kind:?} at {w}");
+            let across = ((w - 20.0 + 8.0) / 240.0).floor().clamp(2.0, 6.0) as usize;
+            let lines = Look::ALL.len().div_ceil(across) as f32;
+            let high = 30.0 + lines * 84.0 + (lines - 1.0) * 6.0 + 10.0;
+            assert_eq!(picker_height(kind, w), high, "{kind:?} at {w}");
+        }
+    }
+}
+
+/// Every box draws its samples in its own set, in the style chosen.
+#[test]
+fn the_set_picker_shows_each_set_in_its_own_hand() {
+    let mut config = Config::default();
+    config.icons.style = IconStyle::Glow;
+    let mut s = picking(Kind::IconSet, "icons.set", &config);
+    let icons = on_picker(&mut s, &config);
+    for (i, set) in IconSet::ALL.into_iter().enumerate() {
+        let samples = samples(&s, Kind::IconSet, i, &icons);
+        assert!(!samples.is_empty(), "{set:?}");
+        for d in samples {
+            assert_eq!((d.set, d.style), (set, IconStyle::Glow), "{set:?}");
+        }
+    }
+}
+
+#[test]
+fn the_style_picker_shows_tonish_s_icons_whatever_the_set() {
+    let mut config = Config::default();
+    config.icons.set = IconSet::GameIcons;
+    let mut s = picking(Kind::Icons, "icons.style", &config);
+    let icons = on_picker(&mut s, &config);
+    for (i, style) in IconStyle::ALL.into_iter().enumerate() {
+        let samples = samples(&s, Kind::Icons, i, &icons);
+        assert!(!samples.is_empty(), "{style:?}");
+        for d in samples {
+            assert_eq!((d.set, d.style), (IconSet::Tonish, style), "{style:?}");
+        }
+    }
 }

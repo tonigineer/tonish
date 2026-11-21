@@ -12,6 +12,7 @@ use super::scroll;
 use super::*;
 use crate::config::Config;
 use crate::fonts::{self, Face, families};
+use crate::icons::symbols::Symbol;
 use crate::widgets::Align;
 
 /// What the list sets a family's line in.
@@ -168,7 +169,8 @@ impl Settings {
             ink,
         );
         let arrow = card.at(b1.x - 12.0, p.middle);
-        card.text("▾", arrow, self.m.small(), card.ink(0.5));
+        let ink = card.ink(0.5);
+        card.icon(Symbol::ChevronDown, arrow, self.m.small() + 1.0, ink);
     }
 
     /// The open list, over the page: a line in the family under the

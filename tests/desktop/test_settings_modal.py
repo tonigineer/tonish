@@ -144,14 +144,14 @@ def test_a_clock_format_typed_into_its_field_is_set_at_enter(desktop):
     desktop.configure('return { widgets = { right = { "clock" } } }')
     opened(desktop)
     desktop.wait_until_still()
-    # On the Bar page, the clock's chip, alone in the bar's right part, at
-    # the strip's right end, 1849 in and 333 down. A press on it shows the
-    # clock's settings, their section scrolled to the top, and the bar's
-    # format, {:%H:%M}, in the field of their second row, under the
-    # capsule's, 855 in and 497 down.
+    # On the Bar page, under the folded Appearance and Icons, the clock's
+    # chip, alone in the bar's right part, at the strip's right end, 1849 in
+    # and 365 down. A press on it shows the clock's settings, their section
+    # scrolled to the top, and the bar's format, {:%H:%M}, in the field of
+    # their second row, under the capsule's, 855 in and 497 down.
     bar_page(desktop)
     desktop.wait_until_still()
-    desktop.click(1849, 333, "BTN_LEFT")
+    desktop.click(1849, 365, "BTN_LEFT")
     desktop.wait_until_still()
     desktop.click(855, 497, "BTN_LEFT")
     # Back past the brace, and the minutes and their colon gone: {:%H}.

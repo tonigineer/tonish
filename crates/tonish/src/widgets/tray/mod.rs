@@ -13,10 +13,10 @@ use engine::Button;
 use jiff::Zoned;
 use renderer::{Bitmap, Circle, Pixmap, Point, Rgba, RoundedRect, Scene, Shape};
 
-use super::sound::pictures::{self, Picture};
 use super::{Align, BarPress, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
 use crate::fonts::Family;
+use crate::icons::symbols::Symbol;
 use crate::icons::{self, Icon};
 use crate::panel::Orientation;
 use crate::sync::lock;
@@ -397,10 +397,7 @@ impl Tray {
             r: side / 2.0,
             color: ink(0.08),
         });
-        let px = (side * 0.7 * pen.scale).round() as usize;
-        let pixmap = pictures::pixmap(Picture::Left, px, ink(0.75));
-        let at = Point::new(c.x - side * 0.35, c.y - side * 0.35);
-        scene.push(Bitmap::new(pixmap, at, pen.scale, 1.0));
+        pen.icon(scene, Symbol::ChevronLeft, c, side * 0.7, ink(0.75));
         let title = sub.label.clone();
         let size = self.g(12.5);
         let tx = x + side + self.g(14.0);
@@ -747,10 +744,8 @@ impl Widget for Tray {
             // A submenu's chevron, at the right.
             if !e.children.is_empty() {
                 let side = self.g(14.0);
-                let px = (side * pen.scale).round() as usize;
-                let pixmap = pictures::pixmap(Picture::Right, px, ink(0.5));
-                let at = Point::new(x1 - self.g(10.0) - side, middle - side / 2.0);
-                scene.push(Bitmap::new(pixmap, at, pen.scale, 1.0));
+                let at = Point::new(x1 - self.g(10.0) - side / 2.0, middle);
+                pen.icon(scene, Symbol::ChevronRight, at, side, ink(0.5));
             }
         }
     }

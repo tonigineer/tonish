@@ -7,6 +7,7 @@ use super::history::Past;
 use super::state::{Choice, State, Typed};
 use super::*;
 use crate::config::Config;
+use crate::icons::symbols::Symbol;
 
 fn app(name: &str) -> App {
     let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={name}");
@@ -159,7 +160,7 @@ fn the_settings_place_the_card() {
 fn the_hover_tells_the_three_ways_in_without_meters() {
     let c = Config::default();
     let fit = crate::widgets::Fit::new(crate::panel::Orientation::Horizontal, 28.0);
-    let l = Launcher::new(&c.launcher, 13.0, fit);
+    let l = Launcher::new(&c.launcher, &Symbols::from_config(&c), 13.0, fit);
     let h = l.hover(&jiff::Zoned::now()).unwrap();
     let texts: Vec<_> = h.items.iter().map(|i| i.text.as_str()).collect();
     assert_eq!(texts, ["apps", "run a command", "tonish's command line"]);
@@ -168,11 +169,13 @@ fn the_hover_tells_the_three_ways_in_without_meters() {
 
 #[test]
 fn without_its_icon_it_takes_no_room_and_its_field_unrolls_from_the_left() {
-    let mut settings = Config::default().launcher;
+    let c = Config::default();
+    let mut settings = c.launcher.clone();
+    let symbols = Symbols::from_config(&c);
     let fit = crate::widgets::Fit::new(crate::panel::Orientation::Horizontal, 28.0);
-    assert!(Launcher::new(&settings, 13.0, fit).length() > 0.0);
+    assert!(Launcher::new(&settings, &symbols, 13.0, fit).length() > 0.0);
     settings.icon = false;
-    let mut l = Launcher::new(&settings, 13.0, fit);
+    let mut l = Launcher::new(&settings, &symbols, 13.0, fit);
     assert_eq!(l.length(), 0.0);
     let w = settings.width;
     // Its left end stays where the field ends up, wherever on the bar it is.
@@ -186,4 +189,27 @@ fn without_its_icon_it_takes_no_room_and_its_field_unrolls_from_the_left() {
         assert_eq!(l.field(100.0, 0.5), (left, left + w / 2.0), "{part:?}");
         assert_eq!(l.field(100.0, 1.0), (left, left + w), "{part:?}");
     }
+}
+
+#[test]
+fn the_launcher_s_glass_follows_the_icons_box() {
+    let mut c = Config::default();
+    let fit = crate::widgets::Fit::new(crate::panel::Orientation::Horizontal, 40.0);
+    let length =
+        |c: &Config| Launcher::new(&c.launcher, &Symbols::from_config(c), 13.0, fit).length();
+    let shipped = length(&c);
+    c.icons.size = 23.0;
+    let larger = Launcher::new(&c.launcher, &Symbols::from_config(&c), 13.0, fit);
+    assert_eq!(larger.length() - shipped, 23.0 - 13.0);
+    let ((), icons) = crate::testing::with_pen(|pen| {
+        crate::icons::symbols::drawn(|| {
+            larger.icon(
+                &mut Scene::new(),
+                pen,
+                Point::new(20.0, 20.0),
+                pen.theme.primary,
+            )
+        })
+    });
+    assert_eq!((icons[0].symbol, icons[0].side), (Symbol::Search, 23.0));
 }

@@ -10,6 +10,7 @@ use crate::config::{self, Config};
 use crate::fonts::Fonts;
 use crate::frame::Frame;
 use crate::hang::{self, Edges};
+use crate::icons::symbols::Symbols;
 use crate::widgets::{Clock, Fit, Launcher, Net, Os, Pen, Stats, Switch, Widget, launcher};
 
 /// Logical pixels along the panel before its first component and after its
@@ -233,9 +234,10 @@ fn own_capsule(name: &str, config: &Config) -> bool {
 /// without a command.
 pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Option<Component> {
     let size = config.font.size;
+    let symbols = Symbols::from_config(config);
     match name {
         crate::widgets::SPACER => Some(Component::Spacer(config.spacer.width * fit.zoom)),
-        "os" => Some(Component::Os(Os::new(&config.os, size, fit))),
+        "os" => Some(Component::Os(Os::new(&config.os, &symbols, size, fit))),
         "tray" => Some(Component::Tray(crate::widgets::tray::Tray::new(
             &config.tray,
             size,
@@ -243,19 +245,22 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
         ))),
         "network" => Some(Component::Network(crate::widgets::network::Network::new(
             &config.network,
+            &symbols,
             size,
             fit,
         ))),
         "vpn" => Some(Component::Vpn(crate::widgets::vpn::Vpn::new(
             &config.vpn,
+            &symbols,
             size,
             fit,
         ))),
         "bluetooth" => Some(Component::Bluetooth(
-            crate::widgets::bluetooth::Bluetooth::new(&config.bluetooth, size, fit),
+            crate::widgets::bluetooth::Bluetooth::new(&config.bluetooth, &symbols, size, fit),
         )),
         "updates" => Some(Component::Updates(crate::widgets::updates::Updater::new(
             &config.updates,
+            &symbols,
             size,
             fit,
         ))),
@@ -264,6 +269,7 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
         )),
         "sound" => Some(Component::Sound(crate::widgets::sound::Sound::new(
             &config.sound,
+            &symbols,
             size,
             fit,
             fonts,
@@ -271,17 +277,25 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
         "net" => Some(Component::Net(Net::new(&config.net, fit, size, fonts))),
         "system" => Some(Component::Stats(Stats::system(
             &config.system,
+            &symbols,
             fit,
             size,
             fonts,
         ))),
-        "gpu" => Some(Component::Stats(Stats::gpu(&config.gpu, fit, size, fonts))),
+        "gpu" => Some(Component::Stats(Stats::gpu(
+            &config.gpu,
+            &symbols,
+            fit,
+            size,
+            fonts,
+        ))),
         "launcher" => Some(Component::Launcher(Launcher::new(
             &config.launcher,
+            &symbols,
             size,
             fit,
         ))),
-        "switch" => Switch::new(&config.switch, size, fonts, fit).map(Component::Switch),
+        "switch" => Switch::new(&config.switch, &symbols, size, fonts, fit).map(Component::Switch),
         "clock" => Some(Component::Clock(Clock::new(
             &config.clock,
             size,

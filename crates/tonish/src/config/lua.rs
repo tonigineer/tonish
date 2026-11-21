@@ -66,6 +66,34 @@ pub(super) const LOOK: [(&str, &str); 18] = [
     ("Minimal", "minimal"),
 ];
 
+/// The global `IconStyle`, as [`ORIENTATION`] is `Orientation`, for
+/// [`IconStyle`](crate::icons::symbols::IconStyle).
+pub(super) const ICON_STYLE: [(&str, &str); 9] = [
+    ("Thin", "thin"),
+    ("Line", "line"),
+    ("Bold", "bold"),
+    ("Square", "square"),
+    ("Duotone", "duotone"),
+    ("AccentDuotone", "accent_duotone"),
+    ("Filled", "filled"),
+    ("Soft", "soft"),
+    ("Glow", "glow"),
+];
+
+/// The global `IconSet`, as [`ORIENTATION`] is `Orientation`, for
+/// [`IconSet`](crate::icons::sets::IconSet).
+pub(super) const ICON_SET: [(&str, &str); 9] = [
+    ("Tonish", "tonish"),
+    ("Pixelarticons", "pixelarticons"),
+    ("Pepicons", "pepicons"),
+    ("GameIcons", "game_icons"),
+    ("FluentEmoji", "fluent_emoji"),
+    ("IconPark", "icon_park"),
+    ("Solar", "solar"),
+    ("Kameleon", "kameleon"),
+    ("Plump", "plump"),
+];
+
 /// Settings take a few lines of arithmetic at most, so a script that runs
 /// this long is stuck, and would freeze the shell.
 pub(super) const TIME: Duration = Duration::from_millis(500);
@@ -152,6 +180,8 @@ pub(super) fn state(monitor: &Output) -> mlua::Result<Lua> {
     lua.globals().set("monitor", m)?;
     constants(&lua, "Orientation", &ORIENTATION)?;
     constants(&lua, "Look", &LOOK)?;
+    constants(&lua, "IconStyle", &ICON_STYLE)?;
+    constants(&lua, "IconSet", &ICON_SET)?;
     constants(&lua, "PingStyle", &PING_STYLE)?;
     constants(&lua, "Label", &LABEL)?;
     constants(&lua, "Meter", &METER)?;

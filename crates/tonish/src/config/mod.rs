@@ -71,6 +71,7 @@ pub struct Config {
     pub gpu: GpuStats,
     pub launcher: LauncherSettings,
     pub controls: Controls,
+    pub icons: Icons,
 }
 
 /// For a script read before any monitor is known: it has to run for some

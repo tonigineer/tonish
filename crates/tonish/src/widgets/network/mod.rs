@@ -14,9 +14,9 @@ use renderer::{Circle, Point, Scene};
 
 use super::lines::{self, Line, ROW};
 use super::sheet::{self, HEADER, SPACE, Sheet};
-use super::sound::pictures::Picture;
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
+use crate::icons::symbols::{self, Symbol, Symbols};
 use crate::panel::Orientation;
 pub(crate) use nm::changed;
 use nm::{Kind, Net, State};
@@ -38,6 +38,8 @@ const FOOT: f32 = 16.0;
 pub struct Network {
     size: f32,
     k: f32,
+    /// The icons' box, which its picture on the bar fills.
+    side: f32,
     orientation: Orientation,
     /// The connection's name after the picture on the bar.
     label: bool,
@@ -81,10 +83,11 @@ fn text_w(text: &str, size: f32) -> f32 {
 }
 
 impl Network {
-    pub fn new(settings: &config::NetworkSettings, size: f32, fit: Fit) -> Self {
+    pub fn new(settings: &config::NetworkSettings, symbols: &Symbols, size: f32, fit: Fit) -> Self {
         Self {
             size,
-            k: fit.scale(size * super::LINE),
+            k: fit.scale(symbols.side.max(size * super::LINE)),
+            side: symbols.side,
             orientation: fit.orientation,
             label: settings.label && fit.orientation == Orientation::Horizontal,
             stand_in: false,
@@ -97,18 +100,7 @@ impl Network {
     }
 
     pub(crate) fn across(&self) -> f32 {
-        self.size * super::LINE * self.k
-    }
-
-    /// How high its picture stands, as every widget's does.
-    fn high(&self) -> f32 {
-        self.size * super::PICTURE
-    }
-
-    /// Along the bar, the room its picture takes, the same whichever it
-    /// shows, so that the widgets beside it stay where they are.
-    fn slot(&self) -> f32 {
-        super::sound::pictures::square(Picture::Wifi(3), self.high())
+        self.side.max(self.size * super::LINE) * self.k
     }
 
     fn g(&self, v: f32) -> f32 {
@@ -134,11 +126,12 @@ impl Network {
         }
     }
 
-    fn picture(n: &Net) -> Picture {
+    /// What the bar shows of `n`, and the panel's heading.
+    fn symbol(n: &Net) -> Symbol {
         match n.primary() {
-            Some(d) if d.kind == Kind::Wired => Picture::Wired,
-            Some(_) => Picture::Wifi(n.signal().map_or(3, arcs)),
-            None => Picture::Offline,
+            Some(d) if d.kind == Kind::Wired => Symbol::Wired,
+            Some(_) => Symbol::Wifi(n.signal().map_or(3, arcs)),
+            None => Symbol::Offline,
         }
     }
 
@@ -199,8 +192,6 @@ impl Network {
         let mut s = Sheet::new(scene, pen, p0, self.size, fade).wide(WIDTH);
         let accent = s.pen.theme.primary;
         let (left, right) = (s.left(), s.right());
-        let size = self.size;
-        let g = |v| grown(size, v);
         let n = match (net, self.stand_in) {
             (Some(Ok(n)), _) => n,
             (_, true) => nm::sample(),
@@ -210,14 +201,7 @@ impl Network {
                     Some(Err(_)) => "No NetworkManager",
                     _ => "Looking for NetworkManager…",
                 };
-                heading(
-                    &mut s,
-                    p0,
-                    g,
-                    (left, right),
-                    Picture::Offline,
-                    ("Network", why),
-                );
+                s.header(Symbol::Offline, "Network", why, accent);
                 return;
             }
         };
@@ -225,14 +209,7 @@ impl Network {
             Some(d) => format!("{} · {}", Self::name(&n), d.name),
             None => "Offline".into(),
         };
-        heading(
-            &mut s,
-            p0,
-            g,
-            (left, right),
-            Self::picture(&n),
-            ("Network", &subtitle),
-        );
+        s.header(Self::symbol(&n), "Network", &subtitle, accent);
         let lit = pointer.and_then(|at| self.hit(&n, at, p0));
         let l = self.layout(&n);
         let (top, bottom) = l.connections;
@@ -263,10 +240,10 @@ impl Network {
                 Hit::Device(i) => {
                     let d = &n.devices[i];
                     let picture = match d.kind {
-                        Kind::Wired => Picture::Wired,
-                        Kind::Wifi if d.state == State::Unavailable => Picture::Offline,
-                        Kind::Wifi => Picture::Wifi(n.signal().map_or(3, arcs)),
-                        Kind::Vpn => Picture::Shield,
+                        Kind::Wired => Symbol::Wired,
+                        Kind::Wifi if d.state == State::Unavailable => Symbol::Offline,
+                        Kind::Wifi => Symbol::Wifi(n.signal().map_or(3, arcs)),
+                        Kind::Vpn => Symbol::Shield,
                     };
                     let on = d.state == State::Connected;
                     let name = if d.connection.is_empty() {
@@ -309,7 +286,7 @@ impl Network {
                     };
                     let figure = format!("{}%", w.signal);
                     let line = Line {
-                        picture: Picture::Wifi(arcs(w.signal)),
+                        picture: Symbol::Wifi(arcs(w.signal)),
                         on: w.in_use,
                         name: &w.ssid,
                         detail,
@@ -323,25 +300,6 @@ impl Network {
     }
 }
 
-/// The panel's heading, with `picture` on its badge.
-fn heading(
-    s: &mut Sheet,
-    p0: Point,
-    g: impl Fn(f32) -> f32,
-    across: (f32, f32),
-    picture: Picture,
-    words: (&str, &str),
-) {
-    let (accent, fade, scale) = (s.pen.theme.primary, s.fade, s.pen.scale);
-    let mark = |scene: &mut Scene, middle: Point, side: f32| {
-        let px = (side * scale).round() as usize;
-        let pixmap = super::sound::pictures::pixmap(picture, px, accent.faded(fade));
-        let at = Point::new(middle.x - side / 2.0, middle.y - side / 2.0);
-        scene.push(renderer::Bitmap::new(pixmap, at, scale, 1.0));
-    };
-    sheet::marked_heading(s.scene, s.pen, p0, g, across, mark, words, accent, fade);
-}
-
 impl Widget for Network {
     fn name(&self) -> &'static str {
         NAME
@@ -353,7 +311,7 @@ impl Widget for Network {
             return 0.0;
         };
         let text = (self.label).then(|| GAP + text_w(&Self::name(&n), self.size));
-        (self.slot() + 2.0 * ROOM + text.unwrap_or(0.0)) * self.k
+        (self.side + 2.0 * ROOM + text.unwrap_or(0.0)) * self.k
     }
 
     fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
@@ -361,7 +319,7 @@ impl Widget for Network {
             return;
         };
         let k = self.k;
-        let slot = self.slot() * k;
+        let slot = self.side * k;
         let x0 = center.x - self.length() / 2.0 + ROOM * k;
         let c = if self.label {
             Point::new(x0 + slot / 2.0, center.y)
@@ -370,28 +328,20 @@ impl Widget for Network {
         };
         let theme = pen.theme;
         let up = n.primary().is_some();
-        let ink = theme.on_surface.alpha(if up { 0.9 } else { 0.45 });
-        let picture = Self::picture(&n);
-        let side = super::sound::pictures::square(picture, self.high()) * k;
-        let px = (side * pen.scale).round() as usize;
-        let pixmap = super::sound::pictures::pixmap(picture, px, ink);
-        let at = Point::new(c.x - side / 2.0, c.y - side / 2.0);
-        scene.push(renderer::Bitmap::new(pixmap, at, pen.scale, 1.0));
+        let rest = pen.icons.rest(theme);
+        let ink = if up { rest } else { rest.faded(0.5) };
+        pen.icon(scene, Self::symbol(&n), c, slot, ink);
         // A VPN up: a shield on the picture's corner, on a disc of the
         // bar's colour that keeps it apart from the picture.
         if n.vpn().is_some() {
-            let high = self.high() * k;
+            let high = slot * symbols::INK;
             let badge = Point::new(c.x + high * 0.42, c.y - high * 0.34);
             scene.push(Circle {
                 center: badge,
                 r: high * 0.3,
                 color: theme.surface,
             });
-            let s = high * 0.5;
-            let px = (s * pen.scale).round() as usize;
-            let pixmap = super::sound::pictures::pixmap(Picture::Shield, px, theme.primary);
-            let at = Point::new(badge.x - s / 2.0, badge.y - s / 2.0);
-            scene.push(renderer::Bitmap::new(pixmap, at, pen.scale, 1.0));
+            pen.icon(scene, Symbol::Shield, badge, high * 0.5, theme.primary);
         }
         if self.label {
             let size = self.size * k;

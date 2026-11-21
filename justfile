@@ -38,6 +38,12 @@ fmt:
     cargo fmt --all
     uv run ruff format
 
+[doc("Copy the drawings NAMES of the icon set in assets/icons/FOLDER from its Iconify package, at the version the README there gives, such as `just fetch-icons solar bolt-broken`.")]
+[group("develop")]
+[positional-arguments]
+fetch-icons folder +names:
+    uv run python assets/icons/fetch.py "$@"
+
 [doc("Remove what building and testing left.")]
 [group("develop")]
 clean:

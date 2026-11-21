@@ -6,10 +6,10 @@
 
 use renderer::{Circle, Point, Rgba, Scene};
 
-use super::glyphs::Glyph;
 use super::{Align, Pen};
 use crate::config::HoverLook;
 use crate::fonts::{Family, Fonts};
+use crate::icons::symbols::Symbol;
 use crate::theme::Theme;
 
 /// A hover: a title, where it has one, over its figures.
@@ -32,7 +32,7 @@ pub struct Item {
 /// What tells a figure apart, in its colour.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Mark {
-    Glyph(Glyph),
+    Symbol(Symbol),
     /// A sign, such as the traffic's arrows.
     Sign(&'static str),
     Dot,
@@ -171,7 +171,7 @@ pub(crate) fn draw(
         let side = MARK.0 * em;
         let middle = Point::new(x + side / 2.0, y);
         match item.mark {
-            Mark::Glyph(g) => g.draw(scene, middle, side * 0.95, color),
+            Mark::Symbol(symbol) => pen.icon(scene, symbol, middle, side, color),
             Mark::Sign(s) => pen.write(scene, s, middle, Align::Middle, em * 1.05, color),
             Mark::Dot => scene.push(Circle {
                 center: middle,
@@ -212,12 +212,14 @@ mod tests {
 
     use super::*;
     use crate::config::Config;
+    use crate::icons::sets::IconSet;
+    use crate::icons::symbols::drawn;
     use crate::testing::with_pen;
 
     fn hover() -> Hover {
         Hover::titled("Saturday, 7 November 2026")
             .meter(
-                Mark::Glyph(Glyph::Clock),
+                Mark::Symbol(Symbol::Clock),
                 Tone::Accent,
                 0.85,
                 "Europe/Berlin",
@@ -254,6 +256,31 @@ mod tests {
             )
         });
         assert!(alone.1 < row.1, "a title alone is one line");
+    }
+
+    /// A mark is the set's icon, as large as the mark's room, in its tone.
+    #[test]
+    fn a_hover_s_marks_are_symbols_in_the_set() {
+        let rect = [Point::new(0.0, 0.0), Point::new(400.0, 120.0)];
+        let ((), icons) = with_pen(|pen| {
+            pen.icons.set = IconSet::Solar;
+            drawn(|| {
+                draw(
+                    &hover(),
+                    &mut Scene::new(),
+                    pen,
+                    rect,
+                    12.0,
+                    1.0,
+                    &look(true, true),
+                )
+            })
+        });
+        assert_eq!(icons.len(), 1, "the clock's mark, but not the sign");
+        let mark = icons[0];
+        assert_eq!((mark.set, mark.symbol), (IconSet::Solar, Symbol::Clock));
+        assert_eq!(mark.side, MARK.0 * 12.0);
+        assert_eq!(mark.color, Tone::Accent.color(&Theme::builtin()));
     }
 
     /// A meter only for a figure with a share, and only in a column; with

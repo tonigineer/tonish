@@ -3,12 +3,12 @@
 //! over what says more of it, and a figure at the row's end; and a switch
 //! on a tile's title.
 
-use renderer::{Bitmap, Point, Rgba, RoundedRect};
+use renderer::{Point, Rgba, RoundedRect};
 
 use super::Align;
 use super::sheet::{PAD, Sheet};
-use super::sound::pictures::{self, Picture};
 use crate::fonts::Family;
+use crate::icons::symbols::Symbol;
 
 /// A row at the shipped size, and its button.
 pub(crate) const ROW: f32 = 44.0;
@@ -16,20 +16,12 @@ const BUTTON: f32 = 26.0;
 
 /// What a row shows.
 pub(crate) struct Line<'a> {
-    pub picture: Picture,
+    pub picture: Symbol,
     /// In the accent, as a thing in use is.
     pub on: bool,
     pub name: &'a str,
     pub detail: &'a str,
     pub figure: &'a str,
-}
-
-/// `p` in `color`, `side` long, its middle at `c`.
-pub(crate) fn picture(s: &mut Sheet, p: Picture, c: Point, side: f32, color: Rgba) {
-    let px = (side * s.pen.scale).round() as usize;
-    let pixmap = pictures::pixmap(p, px, color);
-    let at = Point::new(c.x - side / 2.0, c.y - side / 2.0);
-    s.scene.push(Bitmap::new(pixmap, at, s.pen.scale, 1.0));
 }
 
 /// Row `line`, from `top` down at the shipped size, `h` high, lit under the
@@ -84,7 +76,7 @@ pub(crate) fn draw_badged(
             let at = Point::new(c.x, c.y - s.pen.capitals(0.0, size));
             s.pen.write(s.scene, text, at, Align::Middle, size, ink);
         }
-        None => picture(s, line.picture, c, s.g(16.0), ink),
+        None => s.pen.icon(s.scene, line.picture, c, s.g(16.0), ink),
     }
     let figure_size = s.g(11.0);
     let figure_w = s.pen.width(line.figure, figure_size);
@@ -131,4 +123,52 @@ pub(crate) fn switch_rect(s: &Sheet, top: f32) -> [Point; 2] {
     let x1 = s.right() - s.g(PAD);
     let y = s.p0.y + s.g(top + 15.0);
     [Point::new(x1 - w, y - h / 2.0), Point::new(x1, y + h / 2.0)]
+}
+
+#[cfg(test)]
+mod tests {
+    use renderer::Scene;
+
+    use super::*;
+    use crate::icons::sets::IconSet;
+    use crate::icons::symbols::drawn;
+    use crate::testing::with_pen;
+
+    /// The network's, the VPN's and Bluetooth's rows: the picture is the
+    /// set's, on its button, in the accent while its thing is in use, and a
+    /// badge in its place where there is one.
+    #[test]
+    fn every_row_s_picture_is_a_symbol_in_the_set() {
+        let accent = Rgba::from_hex(0x3080c0, 1.0);
+        let row = |on: bool, badge: Option<&str>| {
+            with_pen(|pen| {
+                pen.icons.set = IconSet::GameIcons;
+                drawn(|| {
+                    let mut scene = Scene::new();
+                    let mut s = Sheet::new(&mut scene, pen, Point::new(0.0, 0.0), 13.0, 1.0);
+                    let line = Line {
+                        picture: Symbol::Headphones,
+                        on,
+                        name: "Headphones",
+                        detail: "connected",
+                        figure: "80%",
+                    };
+                    draw_badged(&mut s, 0.0, ROW, &line, accent, false, badge);
+                    s.ink(0.55)
+                })
+            })
+        };
+        for on in [true, false] {
+            let (ink, icons) = row(on, None);
+            assert_eq!(icons.len(), 1);
+            let icon = icons[0];
+            assert_eq!(
+                (icon.set, icon.symbol),
+                (IconSet::GameIcons, Symbol::Headphones)
+            );
+            assert_eq!(icon.color, if on { accent } else { ink });
+            assert_eq!(icon.center.y, ROW / 2.0);
+        }
+        assert!(row(true, Some("DE")).1.is_empty());
+    }
 }

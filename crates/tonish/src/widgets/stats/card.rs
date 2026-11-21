@@ -9,8 +9,8 @@ use renderer::{Point, Rgba, RoundedRect, Scene};
 
 use super::{Kind, Reading, Stats, share};
 use crate::fonts::Family;
+use crate::icons::symbols::Symbol;
 use crate::units::{gib, gib_of, percent};
-use crate::widgets::glyphs::Glyph;
 use crate::widgets::sheet::{self, FACT, HEADER, PAD, SPACE, Sheet, draw_meter};
 use crate::widgets::{Align, Pen};
 
@@ -163,17 +163,17 @@ impl Stats {
                 (r.figures.as_ref()).map_or_else(String::new, |f| f.name.clone()),
             ),
         };
-        let glyph = self.glyphs()[0];
+        let symbol = self.symbols()[0];
         let Some(figures) = self.figures(r) else {
             let line = if matches!(r, Reading::Gpu(g) if g.tried) {
                 "Neither NVIDIA's NVML nor amdgpu has this GPU"
             } else {
                 "Reading…"
             };
-            s.header(glyph, title, line, t.primary);
+            s.header(symbol, title, line, t.primary);
             return;
         };
-        s.header(glyph, title, &name, t.primary);
+        s.header(symbol, title, &name, t.primary);
 
         let (left, right) = (s.left(), s.right());
         let half = (right - left - s.g(SPACE)) / 2.0;
@@ -183,11 +183,11 @@ impl Stats {
         for (i, (name, share, under)) in figures.into_iter().enumerate() {
             let x0 = left + (half + s.g(SPACE)) * i as f32;
             let color = self.figure_color(s.pen, i, share);
-            let glyph = self.glyphs()[i];
+            let symbol = self.symbols()[i];
             figure(
                 &mut s,
                 [x0, x0 + half],
-                (glyph, name, share, &under),
+                (symbol, name, share, &under),
                 &span,
                 color,
                 (history, i, every),
@@ -521,7 +521,7 @@ impl Stats {
 fn figure(
     s: &mut Sheet,
     [x0, x1]: [f32; 2],
-    (glyph, name, share, under): (Glyph, &str, f32, &str),
+    (symbol, name, share, under): (Symbol, &str, f32, &str),
     span: &str,
     color: Rgba,
     (history, i, every): (&[Option<(f32, f32)>], usize, f32),
@@ -540,12 +540,8 @@ fn figure(
     let line = s.p0.y + s.g(top + FIGURE_NAME);
     let middle = s.pen.capitals(line, s.g(10.0));
     let side = s.g(12.0);
-    glyph.draw(
-        s.scene,
-        Point::new(x0 + pad + side / 2.0, middle),
-        side,
-        s.faded(color),
-    );
+    let (at, ink) = (Point::new(x0 + pad + side / 2.0, middle), s.faded(color));
+    s.pen.icon(s.scene, symbol, at, side, ink);
     let (at, size, ink) = (
         s.at(x0 + pad + side + s.g(6.0), top + FIGURE_NAME),
         s.g(10.0),
@@ -860,6 +856,7 @@ fn cores(
 mod tests {
     use super::*;
     use crate::config::Config;
+    use crate::icons::symbols::Symbols;
     use crate::testing::with_pen;
     use crate::widgets::Fit;
 
@@ -932,7 +929,9 @@ mod tests {
     fn the_system_s_three_facts_share_one_row() {
         let c = Config::default();
         let fit = Fit::new(crate::panel::Orientation::Horizontal, 28.0);
-        let system = with_pen(|pen| Stats::system(&c.system, fit, 13.0, pen.fonts));
+        let system = with_pen(|pen| {
+            Stats::system(&c.system, &Symbols::from_config(&c), fit, 13.0, pen.fonts)
+        });
         let facts = system.facts(&system.made_up(10.0));
         let names: Vec<_> = facts.iter().map(|f| f.0).collect();
         assert_eq!(names, ["Swap", "Temperature", "Clock"]);

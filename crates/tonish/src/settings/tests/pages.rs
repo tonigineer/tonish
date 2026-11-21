@@ -99,8 +99,55 @@ fn appearance_holds_the_looks_and_the_bar_its_parts_and_their_widgets() {
     let tabs = |page: usize| PAGES[page].tabs.iter().map(|t| t.name).collect::<Vec<_>>();
     let looks = ["General", "Panels", "Frame", "Animations", "Controls"];
     assert_eq!(tabs(0), looks);
-    let bar = ["Appearance", "Left", "Center", "Right", "Unused"];
+    let bar = ["Appearance", "Icons", "Left", "Center", "Right", "Unused"];
     assert_eq!(tabs(1), bar);
+}
+
+/// After the bar's appearance, in both of the Bar page's layouts, and on
+/// no other page.
+#[test]
+fn the_icons_rows_are_on_the_bar_page() {
+    let holds = |page: &Page, path: &str| {
+        (page.tabs.iter().flat_map(|t| t.groups))
+            .flat_map(|g| g.rows)
+            .any(|r| r.path == path)
+    };
+    let tabs = |page: &Page| page.tabs.iter().map(|t| t.name).collect::<Vec<_>>();
+    let bar = PAGES.iter().position(|p| p.name == "Bar").unwrap();
+    assert_eq!(tabs(BAR)[..2], ["Appearance", "Icons"]);
+    assert_eq!(tabs(&PAGES[bar])[..2], ["Appearance", "Icons"]);
+    for path in ["icons.set", "icons.style", "icons.size", "icons.color"] {
+        assert!(holds(BAR, path), "{path}");
+        let on: Vec<_> = (0..PAGES.len())
+            .filter(|&p| holds(&PAGES[p], path))
+            .collect();
+        assert_eq!(on, [bar], "{path}");
+        let widgets = super::super::widgets::all_rows();
+        assert!(!widgets.into_iter().any(|r| r.path == path), "{path}");
+    }
+}
+
+/// The drawing beside the size and colour on the monitor, and one under
+/// the other on a narrow one, as every tab's groups are.
+#[test]
+fn the_icons_tab_fills_two_columns_on_a_wide_card() {
+    let mut s = Settings::default();
+    let set = show_on(&mut s, SCREEN, "icons.set");
+    let size = s.placed(SCREEN, "icons.size").unwrap();
+    let columns = s.columns(SCREEN);
+    assert_eq!(columns.len(), 2);
+    assert_eq!(set.top(), size.top());
+    assert_eq!(
+        (set.group[0].x, size.group[0].x),
+        (columns[0].0, columns[1].0)
+    );
+    let narrow = (1080.0, 1920.0);
+    let mut s = Settings::default();
+    let set = show_on(&mut s, narrow, "icons.set");
+    let style = s.placed(narrow, "icons.style").unwrap();
+    let size = s.placed(narrow, "icons.size").unwrap();
+    assert_eq!(set.group[0].x, size.group[0].x);
+    assert!(size.top() > style.top() && style.top() > set.top());
 }
 
 #[test]

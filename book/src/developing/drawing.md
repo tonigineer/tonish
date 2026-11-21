@@ -70,6 +70,16 @@ The two backends agree to within 2 per channel, which `the_gpu_draws_what_the_cp
 
 A `Bitmap` is a picture in pixels of their own colours, such as an app's icon, drawn once, at the size it shows at, into a `Pixmap`: straight RGBA, shared through an `Arc` by every frame that shows it. Its first pixel lies on a whole physical pixel, so that each of its pixels covers one of the buffer's and none is resampled. Its distance is only its box: both backends draw its `pixels` instead. The CPU blends each pixel over what is under it, at the bitmap's opacity and the window's coverage, as it blends a shape's colour; the GPU draws a quad over it with `gpu/bitmap.frag`, which fetches each pixel from a texture. A pixmap has an id of its own, by which the GPU keeps its texture from frame to frame rather than uploading it again; a texture that no frame has drawn for 600 frames goes, and so do the oldest beyond 256. `the_gpu_draws_bitmaps_where_the_cpu_does_between_other_shapes` holds the two to the same 2 per channel as every other shape.
 
+## Icons
+
+The icons tonish draws itself, on the bar, on the panels and in their chrome, are in `crates/tonish/src/icons/symbols.rs`, each a `Symbol`. A symbol is a few parts on a 24-unit grid, its ink from 2.75 to 21.25 units: shapes, which the solid styles fill and the others stroke; cuts, which the solid styles take out of a shape; lines; and dots, any of them dim, as a Wi-Fi arc the signal doesn't reach. Each `IconStyle` writes those parts as an SVG, with its own line width, caps, joins, corner radii and fills, and resvg draws it. They are SVGs rather than shapes with distances because the styles come from a page of SVGs the user chose them from, so that what was chosen is what is drawn, and resvg brings the masks, caps and joins they need, which would each be a distance of their own in every style. `Symbols::draw` draws one in a box `side` logical pixels square, as a `Bitmap` whose first pixel lies on a whole physical pixel: every place calls it through `Pen::icon`, in the set and the style the pen carries from the [`icons` settings](../using/settings.md#icons), but for the settings' pickers, whose samples each show a set or a style of their own.
+
+A symbol is drawn once for each style and size, in white, as a mask of each pixel's alpha, and a colour only colours that mask: its red, green and blue, and the mask's alpha times the colour's, into a `Pixmap`. While one colour scheme crosses over into another, every icon's colour changes at every frame for 0.3 s: a new colour for the bar's dozen icons takes 3 to 14 µs in a 24 or 30 px box on an Intel Core i9-13900K, where drawing them again with resvg took 0.3 to 3.7 ms. The colouring is on the CPU rather than a tint the backends apply to a `Bitmap`, which would change the renderer, both backends and the test that compares them, for no time worth having. A style that takes two colours draws two masks: Accent duotone's fills and Glow's halo are in the colour scheme's accent, under the rest in the icon's colour, as a `Bitmap` each, the accent's first. The masks are kept by set, symbol, style, size in physical pixels and layer, and the coloured pixmaps by those and the colour; each store is cleared once it holds more than 1,024 masks or 512 pixmaps, since a bar and an open panel ask for a few dozen each and the rest are sizes and colours no longer shown.
+
+Glow's halo is a plain line 1.8 times as wide as the icon's, which tonish blurs itself: five box blurs, down the columns and then along the rows, sized from the blur's deviation as resvg's `create_box_gauss` sizes them, in `filter/box_blur.rs` of resvg 0.48, after Ivan Kutskir's "Fastest Gaussian blur". With resvg's own `feGaussianBlur`, an icon's halo and line took 220 to 470 µs to draw, and with the boxes they take 60 to 90 µs, for a 30 to 60 px box on the same machine. resvg blurs with the same boxes from a deviation of 2 px, a box of 37 px or more, and with an IIR filter below that, where the boxes, which can't be narrower than three pixels, spread the halo wider, by up to 34 of 255 at 30 px. Glow's pixmaps reach an eighth of the box past it on every side, so that the halo isn't cut off at the box's edge.
+
+The sets others drew are in `icons/sets.rs`: `IconSet`, and for each set a table from every `Symbol` to its `Drawing`, a file of `assets/icons/` built in with `include_str!`. A set drawn in one colour goes through the same masks: its drawing is scaled round its middle so that its median ink spans 18.5 of 24 units, as tonish's own does, and drawn in white. Pixelarticons, in a box of 24 pixels or more, is scaled by the largest whole number that fits instead, with `usvg::Options::shape_rendering` set to crisp edges, which turns resvg's antialiasing off, since any other scale would blur each of its pixels. Fluent Emoji Flat and Streamline Kameleon keep their colours: their drawings are drawn as they are, once for each size, a new colour draws them nothing new, and an icon that is off fades through the bitmap's opacity. Where a set lacks a drawing, its table makes one: `Slash` lays tonish's two-unit line from corner to corner over one of the set's own at 0.4, `Dim` draws one at a lower alpha, and `Own` takes tonish's symbol in the style. Glow's halo for a set is its ink mask, blurred. An SVG that resvg can't read draws nothing, without a word in the log: tonish writes its own, and the tests draw every symbol in every style and in every set.
+
 ## The GPU's thread
 
 The engine draws the first frame on the CPU and starts the GPU only after it, so that the panels never wait for the GPU, see [Running](../using/running.md#the-gpu). libEGL is loaded only then, and not at all with `--disable-gpu`, so tonish runs where there is none.
@@ -94,6 +104,32 @@ If EGL or OpenGL fails, or the thread panics, every window is gone before the th
    - `stretches_hold_for_every_shape` checks `inside` and `hole` against `distance`;
    - `sdf_matches_distance_for_every_shape` checks `sdf` against `distance`.
 5. Let `random_shape`, in the test fixtures in `shapes/fixtures.rs`, produce it, so that the reference test and the GPU test cover it.
+
+## Adding an icon
+
+1. Add a variant to `Symbol` in `crates/tonish/src/icons/symbols.rs`, and to `Symbol::ALL`, which the tests go through. The compiler can't tell whether `ALL` holds every symbol, so `all_holds_every_symbol` reads the variants from the enum's source and fails for one left out.
+2. Give it its parts in `Symbol::parts`, on the 24-unit grid with its ink between 2.75 and 21.25 units: a `shape` for what the solid styles fill, a `cut` for what they take out of it, `line`s and `dot`s, and `.dim(true)` on a part that shows faintly.
+3. Give it a line in every set's table in `crates/tonish/src/icons/sets.rs`. Each table is a match through the `table!` macro, so the build fails until every set has one:
+   - `File("name")`, the set's drawing of it;
+   - `Slash("name")`, one of the set's drawings faded, with tonish's slash over it, for an "off" the set doesn't draw;
+   - `Dim("name", alpha)`, one of the set's drawings at a lower alpha, for a weaker Wi-Fi or a quieter speaker;
+   - `Own`, tonish's own icon, where the set has nothing near.
+
+   A name is a file's in the set's folder of `assets/icons/`, without `.svg`, and a name with no file fails the build too.
+4. Copy each new drawing into its set's folder from the set's Iconify package:
+
+   ```sh
+   just fetch-icons solar battery-full-broken
+   ```
+
+   `assets/icons/fetch.py` takes the package and its version from the table in `assets/icons/README.md`, so that the drawing comes from the version the set's others came from, and writes the package's own drawing as a whole SVG, with only its `style` attributes dropped. It refuses a drawing with anything but shapes, paints and masks in it, or with a link to anything outside it, rather than change it.
+5. Credit a new drawing of Game Icons by its author in `assets/icons/README.md`, as its licence, CC BY 3.0, asks: the author whose folder of the set's repository holds it.
+6. Run the tests, which catch a slip:
+   - `all_holds_every_symbol` finds a symbol missing from `Symbol::ALL`;
+   - `every_symbol_draws_in_every_style` draws each symbol in each style and finds ink;
+   - `every_set_draws_every_symbol` does the same for every set;
+   - `every_vendored_file_is_named_in_a_table` finds a file in `assets/icons/` that no table names;
+   - `every_game_icons_drawing_is_credited_to_its_author` finds a drawing of Game Icons the README doesn't credit.
 
 ## Measuring
 

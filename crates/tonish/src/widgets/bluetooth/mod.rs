@@ -14,9 +14,9 @@ use renderer::{Point, RoundedRect, Scene};
 
 use super::lines::{self, Line, ROW};
 use super::sheet::{self, HEADER, SPACE, Sheet};
-use super::sound::pictures::Picture;
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
+use crate::icons::symbols::{self, Symbol, Symbols};
 use crate::panel::Orientation;
 use bluez::Bt;
 pub(crate) use bluez::changed;
@@ -45,6 +45,8 @@ const FOOT: f32 = 16.0;
 pub struct Bluetooth {
     size: f32,
     k: f32,
+    /// The icons' box, which its picture on the bar fills.
+    side: f32,
     /// The connected device's name after the rune on the bar.
     label: bool,
     /// In the settings, a made-up adapter where BlueZ has none, so that the
@@ -71,15 +73,15 @@ struct Layout {
 }
 
 /// The picture of a device of the kind BlueZ names by `icon`.
-fn kind(icon: &str) -> Picture {
+fn kind(icon: &str) -> Symbol {
     match icon {
-        "audio-headset" | "audio-headphones" => Picture::Headphones,
-        "audio-card" | "audio-speakers" => Picture::Speaker(2),
-        "input-gaming" => Picture::Gamepad,
-        "input-keyboard" => Picture::Keyboard,
-        "input-mouse" | "input-tablet" => Picture::Mouse,
-        "phone" => Picture::Phone,
-        _ => Picture::Bluetooth,
+        "audio-headset" | "audio-headphones" => Symbol::Headphones,
+        "audio-card" | "audio-speakers" => Symbol::Speaker(2),
+        "input-gaming" => Symbol::Gamepad,
+        "input-keyboard" => Symbol::Keyboard,
+        "input-mouse" | "input-tablet" => Symbol::Mouse,
+        "phone" => Symbol::Phone,
+        _ => Symbol::Bluetooth,
     }
 }
 
@@ -90,10 +92,16 @@ fn text_w(text: &str, size: f32) -> f32 {
 }
 
 impl Bluetooth {
-    pub fn new(settings: &config::BluetoothSettings, size: f32, fit: Fit) -> Self {
+    pub fn new(
+        settings: &config::BluetoothSettings,
+        symbols: &Symbols,
+        size: f32,
+        fit: Fit,
+    ) -> Self {
         Self {
             size,
-            k: fit.scale(size * super::LINE),
+            k: fit.scale(symbols.side.max(size * super::LINE)),
+            side: symbols.side,
             label: settings.label && fit.orientation == Orientation::Horizontal,
             stand_in: false,
             looking: Cell::new(false),
@@ -105,18 +113,12 @@ impl Bluetooth {
     }
 
     pub(crate) fn across(&self) -> f32 {
-        self.size * super::LINE * self.k
+        self.side.max(self.size * super::LINE) * self.k
     }
 
-    /// How high its picture stands, as every widget's does.
+    /// How high the rune's ink stands, which its badges are sized from.
     fn high(&self) -> f32 {
-        self.size * super::PICTURE
-    }
-
-    /// Along the bar, the room its picture takes, the same whichever it
-    /// shows, so that the widgets beside it stay where they are.
-    fn slot(&self) -> f32 {
-        super::sound::pictures::square(Picture::Bluetooth, self.high())
+        self.side * symbols::INK
     }
 
     fn g(&self, v: f32) -> f32 {
@@ -139,7 +141,7 @@ impl Bluetooth {
             return 0.0;
         }
         let high = self.high();
-        let overhang = (0.42 + BADGE / 2.0) * high - self.slot() / 2.0 + 0.1 * high;
+        let overhang = (0.42 + BADGE / 2.0) * high - self.side / 2.0 + 0.1 * high;
         overhang.max(0.0) + (n - 1) as f32 * BADGE * PEEK * high
     }
 
@@ -201,8 +203,6 @@ impl Bluetooth {
         let mut s = Sheet::new(scene, pen, p0, self.size, fade).wide(WIDTH);
         let accent = s.pen.theme.primary;
         let (left, right) = (s.left(), s.right());
-        let size = self.size;
-        let g = |v| grown(size, v);
         let b = match (bluez::bt(), self.stand_in) {
             (Some(Ok(b)), _) => b,
             (_, true) => bluez::sample(),
@@ -211,24 +211,16 @@ impl Bluetooth {
                     Some(Err(_)) => "No Bluetooth service",
                     _ => "Looking for Bluetooth…",
                 };
-                let words = ("Bluetooth", why);
-                heading(&mut s, p0, g, (left, right), Picture::BluetoothOff, words);
+                s.header(Symbol::BluetoothOff, "Bluetooth", why, accent);
                 return;
             }
         };
-        let (picture, subtitle) = match &b.adapter {
-            None => (Picture::BluetoothOff, "No adapter".to_owned()),
-            Some(a) if !a.powered => (Picture::BluetoothOff, format!("{} · off", a.name)),
-            Some(a) => (Picture::Bluetooth, format!("{} · on", a.name)),
+        let (symbol, subtitle) = match &b.adapter {
+            None => (Symbol::BluetoothOff, "No adapter".to_owned()),
+            Some(a) if !a.powered => (Symbol::BluetoothOff, format!("{} · off", a.name)),
+            Some(a) => (Symbol::Bluetooth, format!("{} · on", a.name)),
         };
-        heading(
-            &mut s,
-            p0,
-            g,
-            (left, right),
-            picture,
-            ("Bluetooth", &subtitle),
-        );
+        s.header(symbol, "Bluetooth", &subtitle, accent);
         let lit = pointer.and_then(|at| self.hit(&b, at, p0));
         let l = self.layout(&b);
         let looking = b.adapter.as_ref().is_some_and(|a| a.discovering);
@@ -290,25 +282,6 @@ impl Bluetooth {
     }
 }
 
-/// The panel's heading, with `picture` on its badge.
-fn heading(
-    s: &mut Sheet,
-    p0: Point,
-    g: impl Fn(f32) -> f32,
-    across: (f32, f32),
-    picture: Picture,
-    words: (&str, &str),
-) {
-    let (accent, fade, scale) = (s.pen.theme.primary, s.fade, s.pen.scale);
-    let mark = |scene: &mut Scene, middle: Point, side: f32| {
-        let px = (side * scale).round() as usize;
-        let pixmap = super::sound::pictures::pixmap(picture, px, accent.faded(fade));
-        let at = Point::new(middle.x - side / 2.0, middle.y - side / 2.0);
-        scene.push(renderer::Bitmap::new(pixmap, at, scale, 1.0));
-    };
-    sheet::marked_heading(s.scene, s.pen, p0, g, across, mark, words, accent, fade);
-}
-
 impl Widget for Bluetooth {
     fn name(&self) -> &'static str {
         NAME
@@ -321,7 +294,7 @@ impl Widget for Bluetooth {
         };
         let name = (self.label).then(|| Self::name(&b)).flatten();
         let text = name.map_or(0.0, |n| GAP + text_w(&n, self.size));
-        (self.slot() + 2.0 * ROOM + text + self.stack(&b)) * self.k
+        (self.side + 2.0 * ROOM + text + self.stack(&b)) * self.k
     }
 
     fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
@@ -329,24 +302,22 @@ impl Widget for Bluetooth {
             return;
         };
         let k = self.k;
-        let side = self.slot() * k;
+        let side = self.side * k;
         let x0 = center.x - self.length() / 2.0 + ROOM * k;
         let name = (self.label).then(|| Self::name(&b)).flatten();
         // From the start, as the badges and the name come after it.
         let c = Point::new(x0 + side / 2.0, center.y);
         let theme = pen.theme;
         let connected = b.connected().next().is_some();
-        let (picture, ink) = match (b.powered(), connected) {
-            (false, _) => (Picture::BluetoothOff, theme.on_surface.alpha(0.45)),
-            (true, true) => (Picture::Bluetooth, theme.primary),
-            (true, false) => (Picture::Bluetooth, theme.on_surface.alpha(0.9)),
+        let rest = pen.icons.rest(theme);
+        let (symbol, ink) = match (b.powered(), connected) {
+            (false, _) => (Symbol::BluetoothOff, rest.faded(0.5)),
+            (true, true) => (Symbol::Bluetooth, theme.primary),
+            (true, false) => (Symbol::Bluetooth, rest),
         };
-        let px = (side * pen.scale).round() as usize;
-        let pixmap = super::sound::pictures::pixmap(picture, px, ink);
-        let at = Point::new(c.x - side / 2.0, c.y - side / 2.0);
-        scene.push(renderer::Bitmap::new(pixmap, at, pen.scale, 1.0));
+        pen.icon(scene, symbol, c, side, ink);
         // Each connected device on the rune's corner, by its kind, the first
-        // on top: its outline in the accent, on a patch of the bar's colour
+        // on top: its symbol in the accent, on a patch of the bar's colour
         // that keeps the rune's strokes out of it.
         let high = self.high() * k;
         let size = high * BADGE;
@@ -360,11 +331,7 @@ impl Widget for Bluetooth {
                 radii: [cut * 0.45; 4],
                 color: theme.surface,
             });
-            let s = size * 1.2;
-            let px = (s * pen.scale).round() as usize;
-            let pixmap = super::sound::pictures::pixmap(kind(&d.icon), px, theme.primary);
-            let at = Point::new(m.x - s / 2.0, m.y - s / 2.0);
-            scene.push(renderer::Bitmap::new(pixmap, at, pen.scale, 1.0));
+            pen.icon(scene, kind(&d.icon), m, size * 1.2, theme.primary);
         }
         if let Some(name) = name {
             let size = self.size * k;
@@ -473,5 +440,29 @@ impl Widget for Bluetooth {
 
     fn next_change(&self, _now: &Zoned) -> Option<Duration> {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// By the icon BlueZ names, which the panel's rows and the bar's badges
+    /// both draw.
+    #[test]
+    fn a_bluetooth_device_s_kind_is_its_symbol() {
+        for (icon, symbol) in [
+            ("audio-headset", Symbol::Headphones),
+            ("audio-headphones", Symbol::Headphones),
+            ("audio-card", Symbol::Speaker(2)),
+            ("input-gaming", Symbol::Gamepad),
+            ("input-keyboard", Symbol::Keyboard),
+            ("input-mouse", Symbol::Mouse),
+            ("input-tablet", Symbol::Mouse),
+            ("phone", Symbol::Phone),
+            ("computer", Symbol::Bluetooth),
+        ] {
+            assert_eq!(kind(icon), symbol, "{icon}");
+        }
     }
 }
