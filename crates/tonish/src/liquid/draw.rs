@@ -5,7 +5,7 @@ use renderer::shapes::{Bulge, Neck, Wave};
 use renderer::{Fillet, Liquid, Point, Rgba, RoundedRect, Scene, Shape};
 
 use super::edge::Bar;
-use super::pose::{GRIP, GRIP_IN, PIN_IN};
+use super::pose::{BREAKS, GRIP, GRIP_IN};
 use super::{Dock, Edge, Pose};
 use crate::config::{Config, Ripples};
 use crate::hang::{self, Edges};
@@ -103,20 +103,21 @@ impl Look {
 const BRIDGE: f32 = 2.0 - std::f32::consts::SQRT_2;
 
 /// The waves the card leaves on the edge, `t` seconds after they
-/// started, as on water after a drop falls in: they rise over a tenth of a
-/// second, then run apart along the edge at 60 pixels a second and die
-/// away, their crests running at twice that.
+/// started, as on water after a drop falls in, on Vitreus's course: they
+/// run apart from 12 pixels out to 102, on a critically damped spring that
+/// is all but there by the end, fast at first and slowing, and die away as
+/// they go, at their highest, `height`, a sixth of the way out, a ninth of
+/// the way through.
 pub(crate) fn wave(center: f32, t: f32, r: &Ripples) -> Option<Wave> {
     if t >= r.duration {
         return None;
     }
-    // Down to a 28th of their height by the end, a quarter of a pixel for
-    // the shipped 7.
+    let w = 6.64 / r.duration * t;
+    let p = 1.0 - (1.0 + w) * (-w).exp();
     Some(Wave {
         center,
-        amplitude: r.height * (-t / (0.3 * r.duration)).exp() * smoothstep(0.0, 0.1, t),
-        group: 60.0 * t,
-        phase: 120.0 * t,
+        amplitude: r.height * 1.2 * (1.0 - p) * (6.0 * p).min(1.0),
+        reach: 12.0 + 90.0 * p,
     })
 }
 
@@ -134,6 +135,26 @@ pub(crate) fn goo(ring: f32, det: f32) -> (f32, f32) {
 
 /// How short of the edge and the card a neck's ends stop.
 pub(crate) const SHORT: f32 = 0.25;
+
+/// A card pulled `det` of the way to where it leaves its edge, `attach` of
+/// it still the edge's, as [`draw`] has them: how far the edge swells toward
+/// it, and how far out of the edge its side there is, from `into` the edge to
+/// no further than `own`, the card's own side, both out of the edge.
+pub(crate) fn peel(det: f32, into: f32, own: f32, thickness: f32, attach: f32) -> (f32, f32) {
+    let pulled = (det / BREAKS).min(1.0);
+    let k = 0.7 * pulled;
+    let sag = SAG * thickness * 4.0 * k * (1.0 - k) * (1.0 - 0.5 * k) * attach;
+    let side = mix(-into, sag + HOLD, smoothstep(0.2, 1.0, pulled)).min(own);
+    (sag, side)
+}
+
+/// Vitreus's Desk pulled off its frame, in pixels at a `thickness` of 1:
+/// the frame swells toward it by up to `SAG` times 0.77, 0.6 of the way to
+/// the break, and the drop the break leaves is `STRAY` round. `HOLD` is how
+/// far past the swelling the card's side comes out as the neck breaks.
+const SAG: f32 = 24.0;
+pub(crate) const STRAY: f32 = 10.0;
+const HOLD: f32 = 8.0;
 
 fn mix(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
@@ -155,10 +176,46 @@ fn free(side: Side, radii: [f32; 4]) -> [f32; 4] {
 /// that they read as one liquid, with the body of `bar`, the bar's edge,
 /// where it has one. Early in its opening the card is narrow along the edge
 /// and reaches out like a drop leaving it, as pleama-rs's cards do; pulled
-/// off, it takes its own shape early, and the neck carries the join until it
-/// parts.
+/// off, it peels out of the edge, which swells toward it, and the neck
+/// carries the join until it parts.
 pub fn draw(
     scene: &mut Scene,
+    edge: &Edge,
+    bar: Option<&Edge>,
+    look: &Look,
+    card: &Pose,
+    t: &Theme,
+) {
+    let mut layers = Layers::default();
+    add(&mut layers, edge, bar, look, card, t);
+    layers.draw(scene);
+}
+
+/// Several cards drawn on one surface, as the surface draws them: every
+/// line, then every fill, so that where cards melt together, as one docked
+/// to another, no card's line crosses another's fill, and then every grip
+/// and pin, over them all.
+#[derive(Default)]
+pub struct Layers {
+    lines: Vec<Box<dyn Shape>>,
+    fills: Vec<Box<dyn Shape>>,
+    marks: Scene,
+}
+
+impl Layers {
+    pub fn draw(self, scene: &mut Scene) {
+        scene.shapes.extend(self.lines);
+        scene.shapes.extend(self.fills);
+        scene.shapes.extend(self.marks.shapes);
+    }
+}
+
+/// As [`draw`], into `layers`, among other cards. Two cards drawn with the
+/// same `bar` would draw its body twice, the second's line over the first's
+/// fill where the first melts into the bar: one card of those hanging from
+/// a bar draws it.
+pub fn add(
+    layers: &mut Layers,
     edge: &Edge,
     bar: Option<&Edge>,
     look: &Look,
@@ -228,11 +285,33 @@ pub fn draw(
     let past = |end: f32, corner: Option<Edge>| corner.map_or(end, |_| f32::NEG_INFINITY);
     let over =
         past(straight.0 - ends.0, card.corners[0]).max(past(ends.1 - straight.1, card.corners[1]));
-    let own = leave.max(smoothstep(0.0, 8.0, over));
     let shown = g >= 0.002;
-    let attached = shown && card.joined && det < 0.995;
-    let hang_far = -into + (card.across + a / 2.0 + into) * g;
-    let near = mix(-into, card.across - a / 2.0 * g, own);
+    let joined = shown && card.joined && det < 0.995;
+    // Pulled off its edge, it is the edge's as Vitreus's Desk is its
+    // frame's: its side at the edge stays in the edge and peels out of it,
+    // the card stretching to it, and the edge swells toward it, Vitreus's
+    // way, of which its break is 0.7. A short neck of goo joins the swelling
+    // to the side, which comes out no further than `HOLD` past the swelling,
+    // so that the neck is all there is of the join, thinning as it
+    // stretches. The side stays in the edge for the first fifth of the pull,
+    // the card stretching with its corners curving into the edge, and the
+    // curves flatten as the side rises to the edge's line: a curve that
+    // bridged the two once apart would leave them about as far apart as it
+    // bridges, all along the card, where the distance runs flat and blurs.
+    // Broken, the edge springs back and the side follows the card, as the
+    // drop the neck left shrinks away.
+    let attach = if card.joined && det < 0.995 {
+        card.neck
+    } else {
+        card.collapse.map_or(0.0, |c| c.left)
+    };
+    let pulled = (det / BREAKS).min(1.0);
+    let own_near = card.across - a / 2.0 * g;
+    let (sag, peeled) = peel(det, into, own_near, look.thickness, attach);
+    let off = smoothstep(0.0, 8.0, over);
+    let own = (1.0 - attach * (1.0 - pulled)).max(off);
+    let hang_far = -into + (card.across + a / 2.0 + into) * g + card.landing.max(0.0);
+    let near = mix(peeled, own_near, (1.0 - attach).max(off));
     let far = mix(hang_far, card.across + a / 2.0 * g, own);
     // Squashed and stretched about its middle while free, and while it
     // hangs, about its side in the edge, which stays there, its far side
@@ -251,32 +330,31 @@ pub fn draw(
         ),
         radii,
     };
-    // A bridge of goo from the edge to the card's near side. Forming again,
-    // it grows out of both, its ends reaching them until it has its
-    // thickness, so that it never shows in the air first. Broken, the drop
-    // it left stays where it hung, rather than following the card, and
-    // rounds up as it shrinks away, its ends drawing in to its middle.
+    // Forming again, the neck grows out of both, its ends reaching them until
+    // it has its thickness, so that it never shows in the air first. Broken,
+    // it leaves Vitreus's stray drop on the edge where it hung, rather than
+    // following the card, a round one partly sunk in it.
     let ring = look.ring(l, g.min(1.0));
-    let neck = if shown && card.joined && det > 0.001 && det < 0.995 {
+    let neck = if joined && det > 0.001 {
         Some(Bridge::neck((card.along, near), ring, det, card.neck))
     } else {
         card.collapse.filter(|_| shown).map(|c| {
-            let (radius, blend) = goo(ring, 1.0);
-            let middle = c.out / 2.0;
+            let r = STRAY * c.left;
             Bridge {
-                from: (c.along, mix(middle, -2.0, c.left)),
-                to: (c.along, mix(middle, c.out + 2.0, c.left)),
-                radius: radius * c.left.sqrt(),
-                blend,
-                short: SHORT,
+                from: (c.along, 0.7 * r),
+                to: (c.along, 0.7 * r),
+                radius: r,
+                blend: 7.0 * (r / 3.0).min(1.0),
+                short: 0.0,
             }
         })
     };
-    // The edge kicked as the neck breaks or joins, which shows only as it
-    // springs out.
-    let bulge = (shown && card.bounce > 0.05).then_some(Bulge {
-        center: card.along,
-        height: card.bounce,
+    // The edge kicked as the neck breaks or joins shows only as it springs
+    // out.
+    let height = (sag + card.bounce).max(0.0);
+    let bulge = (shown && height > 0.05).then_some(Bulge {
+        center: card.collapse.map_or(card.along, |c| c.along),
+        height,
     });
     let wave = card.ripple.and_then(|(at, s)| wave(at, s, &look.ripples));
     // The card's own corners at the edge, no wider than the straight edge
@@ -286,22 +364,21 @@ pub fn draw(
     let space =
         room(ends.0 - straight.0, card.corners[0]).min(room(straight.1 - ends.1, card.corners[1]));
     let curve = e.inverse_radius * smoothstep(0.0, 0.3, g);
-    let blend = curve.min(space);
+    let blend = (curve * (1.0 - smoothstep(-into, 0.0, near))).min(space);
     // Liquid takes each edge as straight up to where its straight part
     // ends, which leaves out the frame's body round the curve between two
     // edges: the card would melt toward the ends of the edges there, and
     // draw lines over that body. Reaching into a corner, it melts into both
     // edges as if they ran straight on to each other's line instead, and
     // the curve is drawn over what that leaves on the frame's side of it.
-    let cornered = [0, 1].map(|end| {
-        attached && card.corners[end].is_some_and(|c| reaches(edge, &c, end, &card_box))
-    });
+    let cornered = [0, 1]
+        .map(|end| joined && card.corners[end].is_some_and(|c| reaches(edge, &c, end, &card_box)));
     let extent = [0, 1].map(|end| match (cornered[end], card.corners[end]) {
         (true, Some(c)) => c.edge,
         _ => [straight.0, straight.1][end],
     });
     let joins: Vec<_> = (0..2)
-        .filter(|_| attached)
+        .filter(|_| joined)
         .filter_map(|end| {
             let c = card.corners[end]?;
             join(&c, edge, &card_box, card, look, into, cornered[end])
@@ -344,7 +421,7 @@ pub fn draw(
             bulge,
             corners: card.corners,
         };
-        if attached {
+        if joined {
             // One liquid: the card, its neck, and the edge.
             let reach = shore.reach(Some(&card_box), neck.as_ref());
             shapes.push(Box::new(shore.liquid(&card_box, neck, reach, color)));
@@ -391,40 +468,34 @@ pub fn draw(
             }
         }
     };
-    // Every line before every fill, so that where two shapes overlap, the
-    // fills cover the lines between them.
-    let mut shapes = Vec::new();
     if b > 0.0 {
-        layer(0.0, t.outline, false, &mut shapes);
+        layer(0.0, t.outline, false, &mut layers.lines);
     }
-    layer(b, t.surface, true, &mut shapes);
-    scene.shapes.extend(shapes);
+    layer(b, t.surface, true, &mut layers.fills);
 
     // The grip, along the middle of the card's top as it shows, out of
-    // the edge it hangs from, once it is open.
+    // the edge it hangs from, once it is open. Pulled off the edge, it is
+    // on the card's own top, where the hand holds it, rather than on the
+    // side stretched back to the edge.
     let fade = smoothstep(0.7, 1.0, g) * (1.0 - card.covering) * card.handle;
     if fade > 0.0 {
-        let [p0, p1] = edge.rect((ends.0, near.max(0.0)), (ends.1, far));
+        let top = mix(near, own_near, smoothstep(0.0, 0.2, pulled)).max(0.0);
+        let [p0, p1] = edge.rect((ends.0, top), (ends.1, far));
         let (x, y) = ((p0.x + p1.x) / 2.0, p0.y + GRIP_IN);
+        let scene = &mut layers.marks;
         scene.push(RoundedRect {
             p0: Point::new(x - GRIP.0 / 2.0, y - GRIP.1 / 2.0),
             p1: Point::new(x + GRIP.0 / 2.0, y + GRIP.1 / 2.0),
             radii: [GRIP.1 / 2.0; 4],
             color: t.on_surface.alpha(fade * (0.25 + 0.35 * card.grip)),
         });
-        // The pin, in the top right corner, while it is docked away from
-        // the bar.
-        if card.pin > 0.05 {
-            let at = Point::new(p1.x - PIN_IN, p0.y + PIN_IN);
-            pin(scene, at, card.pin * fade, t.primary);
-        }
     }
 }
 
 /// A pushpin 14 pixels high at `scale` 1, its collar's middle at `at`:
 /// a cap, a shaft, a collar and a needle, square to one another, which a
 /// card's shapes, all upright, draw sharply.
-fn pin(scene: &mut Scene, at: Point, scale: f32, color: Rgba) {
+pub(crate) fn pin(scene: &mut Scene, at: Point, scale: f32, color: Rgba) {
     let part = |(x0, y0): (f32, f32), (x1, y1): (f32, f32), r: f32| RoundedRect {
         p0: Point::new(at.x + x0 * scale, at.y + y0 * scale),
         p1: Point::new(at.x + x1 * scale, at.y + y1 * scale),
@@ -730,7 +801,7 @@ impl EdgeLiquid<'_> {
         // A crest on the bulge rises as high as the two together.
         let mut rise = 0.0;
         if let Some(w) = self.wave {
-            let r = w.group + 3.0 * Wave::SPREAD;
+            let r = w.reach + 3.0 * Wave::WIDTH;
             lo = lo.min(w.center - r);
             hi = hi.max(w.center + r);
             rise += w.amplitude.max(0.0);
@@ -828,11 +899,19 @@ mod tests {
     #[test]
     fn the_waves_rise_run_apart_and_die_away() {
         let r = Config::default().animation.ripples;
-        let rising = wave(100.0, 0.05, &r).unwrap();
-        let full = wave(100.0, 0.1, &r).unwrap();
-        let late = wave(100.0, 1.0, &r).unwrap();
-        assert!(rising.amplitude < full.amplitude && late.amplitude < full.amplitude / 5.0);
-        assert_eq!((late.center, late.group, late.phase), (100.0, 60.0, 120.0));
+        let at = |share: f32| wave(100.0, share * r.duration, &r).unwrap();
+        let (rising, highest, late) = (at(0.05), at(0.11), at(0.9));
+        assert!(rising.amplitude < highest.amplitude);
+        assert!(
+            (highest.amplitude - r.height).abs() < 0.01 * r.height,
+            "{highest:?}"
+        );
+        assert!(late.amplitude < highest.amplitude / 20.0, "{late:?}");
+        // Fast at first, more than their share of the way, then slowing,
+        // all but 102 out by the end.
+        assert!(highest.reach - 12.0 > 0.11 * 90.0 * 1.4, "{highest:?}");
+        assert!(late.reach > 100.0 && late.reach < 102.0, "{late:?}");
+        assert_eq!(late.center, 100.0);
         assert_eq!(wave(100.0, r.duration, &r), None);
     }
 
@@ -870,6 +949,32 @@ mod tests {
             &Theme::builtin(),
         );
         scene
+    }
+
+    /// Two cards on the bar, one far along it, with lines, as one surface
+    /// draws them: lines, then fills, then the grips.
+    #[test]
+    fn cards_drawn_together_draw_every_line_before_every_fill() {
+        let config = Config {
+            border: 2.0,
+            ..Config::default()
+        };
+        let (look, t) = (Look::new(&config), Theme::builtin());
+        let mut layers = Layers::default();
+        for along in [400.0, 1200.0] {
+            let card = Pose {
+                grow: 1.0,
+                ..Pose::hanging(along, SIZE, Side::Below)
+            };
+            add(&mut layers, &bar(), None, &look, &card, &t);
+        }
+        let mut scene = Scene::new();
+        layers.draw(&mut scene);
+        let colors: Vec<_> = scene.shapes.iter().map(|s| s.color()).collect();
+        let last_line = colors.iter().rposition(|&c| c == t.outline).unwrap();
+        let first_fill = colors.iter().position(|&c| c == t.surface).unwrap();
+        assert!(last_line < first_fill, "{colors:?}");
+        assert_eq!(colors.iter().filter(|&&c| c == t.outline).count(), 2);
     }
 
     #[test]
@@ -1089,18 +1194,32 @@ mod tests {
         }
     }
 
-    #[test]
-    fn pulled_halfway_a_neck_joins_the_card_to_the_bar() {
-        let card = Pose {
+    /// The card hanging from the bar, pulled `det` of the way to where it
+    /// leaves it, out of 140 pixels.
+    fn pulled(det: f32) -> Pose {
+        Pose {
             grow: 1.0,
-            across: 90.0 + 14.0 + 63.0,
+            across: 90.0 + 14.0 + 126.0 * det,
             ..Pose::hanging(400.0, SIZE, Side::Below)
-        };
-        let liquid = &draw_at(&card).shapes[0];
-        // Between the bar and the card, under the card's middle, and not
-        // beside it.
-        assert!(liquid.distance(Point::new(400.0, 44.0 + 40.0)) < 0.0);
-        assert!(liquid.distance(Point::new(290.0, 44.0 + 40.0)) > 0.0);
+        }
+    }
+
+    #[test]
+    fn pulled_halfway_the_card_stretches_back_into_the_bar() {
+        let liquid = &draw_at(&pulled(0.5)).shapes[0];
+        // Its side, 63 out, reaches back toward the bar all along it.
+        assert!(liquid.distance(Point::new(400.0, 44.0 + 20.0)) < 0.0);
+        assert!(liquid.distance(Point::new(290.0, 44.0 + 20.0)) < 0.0);
+        assert!(liquid.distance(Point::new(240.0, 44.0 + 20.0)) > 0.0);
+    }
+
+    #[test]
+    fn near_the_break_the_bar_swells_to_the_card_under_its_middle_alone() {
+        // The bar 14 out under the card's middle, the card's side 20 out.
+        let liquid = &draw_at(&pulled(0.89)).shapes[0];
+        assert!(liquid.distance(Point::new(400.0, 44.0 + 17.0)) < 0.0);
+        assert!(liquid.distance(Point::new(300.0, 44.0 + 17.0)) > 0.0);
+        assert!(liquid.distance(Point::new(400.0, 44.0 + 30.0)) < 0.0);
     }
 
     /// A card hanging from the left side of a frame 8 wide, its middle at
@@ -1189,31 +1308,6 @@ mod tests {
         // Out of its reach, nothing joins them.
         let scene = by_the_corner(700.0, 1.0, 0.0, (0.0, 0.0));
         assert!(!covered(&scene, 148.0, 1000.0));
-    }
-
-    #[test]
-    fn pinned_it_shows_a_pin_in_its_top_right_corner() {
-        let t = Theme::builtin();
-        let pinned = |pin: f32| {
-            let card = Pose {
-                grow: 1.0,
-                pin,
-                ..Pose::hanging(400.0, SIZE, Side::Below)
-            };
-            let mut scene = Scene::new();
-            draw(
-                &mut scene,
-                &bar(),
-                None,
-                &Look::new(&Config::default()),
-                &card,
-                &t,
-            );
-            // From 260 to 540, and from 44: the pin's shaft at 524, 57.
-            (scene.shapes.iter())
-                .any(|s| s.color() == t.primary && s.distance(Point::new(524.0, 57.0)) < 0.0)
-        };
-        assert!(pinned(1.0) && !pinned(0.0));
     }
 
     #[test]

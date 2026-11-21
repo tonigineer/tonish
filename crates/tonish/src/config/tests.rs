@@ -44,51 +44,63 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         panel: Panels {
             radius: [14.0; 4],
             inverse_radius: 14.0,
+            close_after: 1000.0,
         },
         animation: Animation {
             max_fps: 0.0,
             popout: Motion {
-                stiffness: 260.0,
-                damping: 0.5,
+                stiffness: 170.0,
+                damping: 0.69,
             },
             fold: Motion {
-                stiffness: 420.0,
-                damping: 0.85,
+                stiffness: 170.0,
+                damping: 0.69,
             },
             drag: Motion {
-                stiffness: 420.0,
-                damping: 0.6,
+                stiffness: 300.0,
+                damping: 0.58,
             },
             detaching: Detaching {
-                distance: 140.0,
-                pull: 0.35,
+                distance: 50.0,
+                pull: 0.0,
                 thickness: 1.0,
-                kick: 260.0,
+                kick: 280.0,
             },
             attaching: Attaching {
-                stiffness: 320.0,
-                damping: 0.45,
+                stiffness: 300.0,
+                damping: 0.58,
                 kick: 200.0,
             },
             wobble: Wobble {
                 amount: 1.0,
-                stiffness: 220.0,
-                damping: 0.22,
+                stiffness: 420.0,
+                damping: 0.32,
             },
             ripples: Ripples {
-                height: 7.0,
-                duration: 1.5,
-                stiffness: 400.0,
-                damping: 0.25,
+                height: 17.0,
+                duration: 1.1,
+                stiffness: 420.0,
+                damping: 0.32,
             },
         },
         hud: Hud { show: true },
+        hover: HoverLook {
+            delay: 500.0,
+            column: true,
+            size: 0.9,
+            radius: 10.0,
+            border: 1.0,
+            shadow: 0.6,
+            colors: true,
+            gap: 6.0,
+        },
         theme: ThemeSetting {
             scheme: "Tonish".into(),
             mode: Mode::Auto,
         },
         launcher: LauncherSettings {
             capsule: false,
+            icon: true,
             width: 340.0,
             placeholder: "Search apps".into(),
             descriptions: true,
@@ -131,8 +143,61 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             command: String::new(),
             label: "⇄".into(),
         },
+        os: Os {
+            capsule: false,
+            logo: String::new(),
+            color: "distro".into(),
+        },
+        network: NetworkSettings {
+            capsule: false,
+            label: false,
+        },
+        vpn: VpnSettings {
+            capsule: false,
+            label: false,
+        },
+        bluetooth: BluetoothSettings {
+            capsule: false,
+            label: false,
+        },
+        updates: UpdatesSettings { capsule: false },
+        workspaces: WorkspacesSettings {
+            capsule: false,
+            marks: "names".into(),
+            dots: "pill".into(),
+            names: "tiles".into(),
+            apps: "icons".into(),
+            monitors: "own".into(),
+            special: "chips".into(),
+            tag: "icon".into(),
+            empty: false,
+            panel: "list".into(),
+            motion: "stretch".into(),
+        },
+        tray: TraySettings {
+            capsule: false,
+            size: 15.0,
+            gap: 8.0,
+            spacing: 0.0,
+            click: "activate".into(),
+            passive: false,
+            mono: false,
+            hide: String::new(),
+        },
+        sound: SoundSettings {
+            capsule: false,
+            percent: true,
+            step: 5.0,
+            most: 100.0,
+            apps: true,
+            input: true,
+        },
+        spacer: Spacer {
+            width: 16.0,
+            unused: 0.0,
+        },
         widgets: Widgets {
-            left: vec!["logo".into()],
+            left: vec!["os".into()],
             center: vec![],
             right: vec!["switch".into(), "clock".into()],
             capsule: Capsule {
@@ -156,11 +221,12 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             ping_style: PingStyle::Below,
             adapters: Vec::new(),
             colors: NetColors {
-                up: Rgba::from_hex(0xc9a96e, 1.0),
-                down: Rgba::from_hex(0x7fa7d9, 1.0),
-                good: Rgba::from_hex(0x8fbf7f, 1.0),
-                warn: Rgba::from_hex(0xd9b45a, 1.0),
-                bad: Rgba::from_hex(0xd9665a, 1.0),
+                custom: false,
+                up: None,
+                down: None,
+                good: None,
+                warn: None,
+                bad: None,
             },
             font: Font {
                 family: "monospace".into(),
@@ -230,6 +296,7 @@ fn the_shipped_file_sets_every_setting() {
         [
             "animation",
             "bar",
+            "bluetooth",
             "border",
             "clock",
             "controls",
@@ -237,18 +304,35 @@ fn the_shipped_file_sets_every_setting() {
             "font",
             "frame",
             "gpu",
+            "hover",
             "hud",
             "launcher",
             "net",
+            "network",
+            "os",
             "panel",
             "scale",
+            "sound",
+            "spacer",
             "switch",
             "system",
             "theme",
-            "widgets"
+            "tray",
+            "updates",
+            "vpn",
+            "widgets",
+            "workspaces"
         ]
     );
     assert_eq!(keys(&shipped.get("theme").unwrap()), ["mode", "scheme"]);
+    let os = ["capsule", "color", "logo"];
+    assert_eq!(keys(&shipped.get("os").unwrap()), os);
+    let spacer = ["unused", "width"];
+    assert_eq!(keys(&shipped.get("spacer").unwrap()), spacer);
+    let hover = [
+        "border", "colors", "delay", "gap", "layout", "radius", "shadow", "size",
+    ];
+    assert_eq!(keys(&shipped.get("hover").unwrap()), hover);
     let bar = [
         "alert",
         "capsule",
@@ -275,6 +359,7 @@ fn the_shipped_file_sets_every_setting() {
         "command",
         "descriptions",
         "fill",
+        "icon",
         "placeholder",
         "position",
         "run",
@@ -314,7 +399,7 @@ fn the_shipped_file_sets_every_setting() {
         "seconds",
     ];
     assert_eq!(keys(&net), figures);
-    let colors = ["bad", "down", "good", "up", "warn"];
+    let colors = ["bad", "custom", "down", "good", "up", "warn"];
     assert_eq!(keys(&net.get("colors").unwrap()), colors);
     assert_eq!(
         keys(&net.get("font").unwrap()),
@@ -367,7 +452,7 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&shipped.get("bar").unwrap()), bar);
     assert_eq!(
         keys(&shipped.get("panel").unwrap()),
-        ["inverse_radius", "radius"]
+        ["close_after", "inverse_radius", "radius"]
     );
 }
 
@@ -472,6 +557,15 @@ fn a_misspelt_constant_is_an_error_naming_its_line() {
         err.ends_with("Orientation has no Horizonal, only Horizontal, Vertical"),
         "{err}"
     );
+}
+
+#[test]
+fn the_spacer_may_be_in_a_part_as_often_as_it_likes_and_nothing_else_twice() {
+    let c =
+        settings(r#"return { widgets = { left = { "spacer", "clock", "spacer", "spacer" } } }"#);
+    assert_eq!(c.unwrap().widgets.left.len(), 4);
+    let err = settings(r#"return { widgets = { left = { "clock", "spacer", "clock" } } }"#);
+    assert!(err.unwrap_err().contains("\"clock\" is there twice"));
 }
 
 #[test]
@@ -603,6 +697,20 @@ fn the_script_cannot_change_what_every_run_sees() {
     );
 }
 
+/// A colour of the traffic's follows the scheme as `"scheme"`, or is its
+/// own; anything else is an error that says what it takes.
+#[test]
+fn a_traffic_colour_follows_the_scheme_or_is_its_own() {
+    let text = r##"return { net = { colors = { up = "scheme", down = "#112233" } } }"##;
+    let c = settings(text).unwrap();
+    assert_eq!(c.net.colors.up, None);
+    assert_eq!(c.net.colors.down, Some(Rgba::from_hex(0x112233, 1.0)));
+    assert_eq!(paint_text(c.net.colors.up), "scheme");
+    assert_eq!(paint_text(c.net.colors.down), "#112233");
+    let err = settings(r#"return { net = { colors = { up = "lilac" } } }"#).unwrap_err();
+    assert!(err.contains("neither \"scheme\" nor #rrggbb"), "{err}");
+}
+
 #[test]
 fn an_error_names_the_setting() {
     let err = settings(r#"return { bar = { thickness = "wide" } }"#).unwrap_err();
@@ -617,6 +725,14 @@ fn wrong_values_are_errors() {
             "Orientation.Horizontal or Orientation.Vertical",
         ),
         ("bar = { thickness = 0 }", "less than 1"),
+        (
+            "hover = { layout = \"grid\" }",
+            "neither \"row\" nor \"column\"",
+        ),
+        ("hover = { size = 3 }", "size 3 is outside 0.6 to 1.5"),
+        ("hover = { delay = -10 }", "delay -10 is outside 0 to 3000"),
+        ("hover = { shadow = 2 }", "shadow 2 is outside 0 to 1"),
+        ("spacer = { unused = 60 }", "unused 60 is outside 0 to 50"),
         ("bar = { thickness = \"wide\" }", "thickness"),
         ("bar = { length = 0.5 }", "neither 0"),
         ("bar = { gap = -1 }", "gap -1 is negative"),
@@ -713,4 +829,15 @@ fn the_types_are_written_when_they_differ() {
     let text = fs::read_to_string(&path).unwrap();
     assert_eq!((first, unchanged, older), (true, false, true));
     assert_eq!(text, TYPES);
+}
+
+#[test]
+fn unused_spacers_are_a_count_or_the_list_the_bar_page_once_wrote() {
+    let unused = |v: &str| {
+        settings(&format!("return {{ spacer = {{ unused = {v} }} }}")).map(|c| c.spacer.unused)
+    };
+    assert_eq!(unused("2"), Ok(2.0));
+    assert_eq!(unused("{}"), Ok(0.0));
+    assert_eq!(unused(r#"{ "spacer", "spacer", "spacer" }"#), Ok(3.0));
+    assert!(unused("60").is_err());
 }

@@ -47,7 +47,7 @@ fn settings_covering_the_monitor_cover_it_again_at_a_new_scale() {
     shell.pressed(bar(), (800.0, 20.0), Button::Right);
     play(&mut shell, 1.0);
     let (_, y0, x1, _) = card_rect(&shell);
-    shell.pressed(On::Popup, (x1 - 56.0, y0 + 38.0), Button::Left);
+    shell.pressed(POPUP, (x1 - 56.0, y0 + 38.0), Button::Left);
     play(&mut shell, 1.0);
     assert_eq!(card_rect(&shell), (0.0, 0.0, 1920.0, 1080.0));
     assert!(saved.save(&mut shell, "return { scale = 1.5 }"));

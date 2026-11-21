@@ -30,6 +30,7 @@ fn main() -> ExitCode {
             }
             let options = args.options();
             tonish::about::set_options(options);
+            tonish::hyprland::start();
             load(args).and_then(|mut shell| {
                 if let Some(exe) = &exe {
                     shell.restart_on_rebuild(exe.clone());

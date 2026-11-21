@@ -3,7 +3,7 @@ and the shell's command line after a :, which `tonish msg vim` opens."""
 
 from harness import SURFACE, wait_for
 
-LAUNCHER = 'return { widgets = { left = { "launcher", "logo" } } }'
+LAUNCHER = 'return { widgets = { left = { "launcher", "os" } } }'
 # The Tonish scheme's light surface, as `tonish_light` has it.
 LIGHT = (0xF1, 0xEE, 0xE8)
 # On the bar along the top of the left monitor, clear of its widgets.
@@ -23,7 +23,7 @@ def opened(desktop, settings=LAUNCHER):
 def has_keys(desktop):
     """Until the card has the keyboard, which it takes a frame or so after
     it opens: a key before that goes elsewhere."""
-    desktop.wait_for_log("keyboard entered on=Some(Popup)")
+    desktop.wait_for_log("keyboard entered on=Some(Popup(")
 
 
 def typed(desktop):
@@ -84,6 +84,27 @@ def test_shift_enter_runs_a_command_in_the_terminal_set(desktop):
     assert lines[:4] == ["-e", "bash", "-c", "echo hi"], lines
     kept = home(desktop) / ".local/state/tonish/commands"
     assert wait_for(lambda: kept.exists() and "\tt\techo hi" in kept.read_text())
+
+
+def test_control_n_and_p_go_down_and_up_the_list(desktop):
+    desktop.configure(LAUNCHER)
+    desktop.wait_for_color(BAR, SURFACE)
+    assert desktop.msg("vim") == ""
+    has_keys(desktop)
+    desktop.type("theme ")
+
+    def completed(*keys):
+        before = typed(desktop)
+        for key, control in keys:
+            desktop.key(key, control=control)
+        desktop.key("Tab")
+        assert wait_for(lambda: typed(desktop) != before), typed(desktop)
+        return typed(desktop)
+
+    # Tab completes to the row chosen, and the list stays as it was.
+    assert completed(("n", True)) == ":theme dark"
+    assert completed(("p", True)) == ":theme light"
+    assert completed(("Down", False)) == ":theme dark"
 
 
 def test_vim_opens_the_command_line_whose_command_changes_the_shell(desktop):

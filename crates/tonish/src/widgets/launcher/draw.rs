@@ -5,7 +5,7 @@ use renderer::{Bitmap, Circle, Point, Rgba, RoundedRect, Scene, Shape, Window};
 use super::history;
 use super::run::Line;
 use super::state::State;
-use super::{Launcher, Mode, SIDE};
+use super::{ICON, Launcher, Mode, SIDE};
 use crate::fonts::Family;
 use crate::icons::{self, Icon};
 use crate::widgets::{Align, Pen};
@@ -106,7 +106,8 @@ impl Launcher {
         let body = RoundedRect {
             p0: Point::new(x0, y0),
             p1: Point::new(x1, y1),
-            radii: [h / 2.0; 4],
+            // As it unrolls from nothing, it is narrower than it is tall.
+            radii: [(x1 - x0).min(h) / 2.0; 4],
             color: mc.alpha((self.fill + 0.04) * g),
         };
         scene.push(body);
@@ -120,9 +121,16 @@ impl Launcher {
                 .outline(self.border, ring),
             );
         }
-        let icon_at = Point::new(x0 + self.length / 2.0, cy);
-        self.icon(scene, icon_at, t.on_surface.mix(mc, g));
-        let (t0, mut t1) = (x0 + self.length, x1 - h * 0.35);
+        // The card's field keeps its icon where the bar's has none.
+        let t0 = if self.icon || self.inline() {
+            let room = (ICON + 10.0) * self.k;
+            let icon_at = Point::new(x0 + room / 2.0, cy);
+            self.icon(scene, icon_at, t.on_surface.mix(mc, g));
+            x0 + room
+        } else {
+            x0 + h * 0.45
+        };
+        let mut t1 = x1 - h * 0.35;
         if t1 <= t0 {
             return;
         }

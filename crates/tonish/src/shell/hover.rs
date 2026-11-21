@@ -4,7 +4,6 @@ use engine::{OutputId, SurfaceId};
 use jiff::Zoned;
 
 use super::{Content, Shell, Spot};
-use crate::fonts::Family;
 
 /// A widget the pointer rests on, since when, and whether its hover has
 /// shown, which it does once for each time the pointer comes onto it.
@@ -12,22 +11,23 @@ use crate::fonts::Family;
 pub(super) struct Resting {
     pub(super) name: &'static str,
     pub(super) at: Spot,
+    /// Where the pointer is on the widget's surface, which the hover
+    /// centres under.
+    pub(super) pointer: (f32, f32),
     pub(super) since: Instant,
     pub(super) shown: bool,
 }
 
-/// How long the pointer rests on a widget before its hover shows, long
-/// enough that passing over the bar shows none.
+/// How long the pointer rests on a widget before its hover shows, where
+/// its monitor's settings, `hover.delay`, are not to be had: the shipped
+/// delay, long enough that passing over the bar shows none.
 pub(super) const HOVER: Duration = Duration::from_millis(500);
 
-/// The room round the hover's text, which is as large as the bar's, in its
-/// card.
-const HOVER_PAD: (f32, f32) = (16.0, 11.0);
-
 impl Shell {
-    /// Whether the card shows `content`, and stays.
+    /// Whether a card shows `content`, active or waiting, and stays open.
     pub(super) fn shows(&self, content: Content) -> bool {
-        self.content == content && self.popup.as_ref().is_some_and(|p| !p.closing())
+        (self.content == content && self.popup.as_ref().is_some_and(|p| !p.closing()))
+            || (self.others.iter()).any(|o| o.content == content && !o.card.closing())
     }
 
     /// The pointer moved to `at` on surface `surface` of monitor `output`,
@@ -35,6 +35,7 @@ impl Shell {
     /// from now, and off it, the hover folds.
     pub(super) fn rest(&mut self, output: OutputId, surface: SurfaceId, at: Option<(f32, f32)>) {
         let now = Zoned::now();
+        let pointer = at.unwrap_or_default();
         let on = at
             .and_then(|at| self.widget_at(output, surface, at))
             .filter(|(name, ..)| {
@@ -43,16 +44,18 @@ impl Shell {
                     .is_some_and(|w| w.hover(&now).is_some())
             });
         match on {
-            Some((name, _, at)) => {
-                if self.resting.is_none_or(|r| r.name != name || r.at != at) {
+            Some((name, _, at)) => match &mut self.resting {
+                Some(r) if r.name == name && r.at == at => r.pointer = pointer,
+                _ => {
                     self.resting = Some(Resting {
                         name,
                         at,
+                        pointer,
                         since: Instant::now(),
                         shown: false,
-                    });
+                    })
                 }
-            }
+            },
             None => {
                 self.resting = None;
                 if matches!(self.content, Content::Hover(_)) {
@@ -65,7 +68,16 @@ impl Shell {
     /// When the hover of the widget the pointer rests on is due, if it is
     /// still to show.
     pub(super) fn hover_due(&self) -> Option<Instant> {
-        self.resting.filter(|r| !r.shown).map(|r| r.since + HOVER)
+        let r = self.resting.filter(|r| !r.shown)?;
+        Some(r.since + self.hover_delay(r.at.output))
+    }
+
+    /// How long the pointer rests on a widget on monitor `output` before
+    /// its hover shows, as the monitor's settings say.
+    fn hover_delay(&self, output: OutputId) -> Duration {
+        (self.monitors.get(&output)).map_or(HOVER, |m| {
+            Duration::from_secs_f32(m.config.hover.delay / 1000.0)
+        })
     }
 
     /// The hover, once it is due, of the widget the pointer rests on, on a
@@ -75,26 +87,35 @@ impl Shell {
         let Some(r) = self.resting.filter(|r| !r.shown) else {
             return;
         };
-        if r.since + HOVER > Instant::now() || self.popup.as_ref().is_some_and(|p| !p.gone()) {
+        let busy = self.loose()
+            || self
+                .popup
+                .as_ref()
+                .is_some_and(|p| p.closing() && !p.gone());
+        if r.since + self.hover_delay(r.at.output) > Instant::now() || busy {
             return;
         }
         self.resting = Some(Resting { shown: true, ..r });
         let now = Zoned::now();
-        let Some(text) = (self.monitor(r.at.output))
+        let Some(hover) = (self.monitor(r.at.output))
             .and_then(|m| m.widget(r.at.surface, r.name))
             .and_then(|w| w.hover(&now))
         else {
             return;
         };
-        let Some(font) = self.monitors.get(&r.at.output).map(|m| &m.config.font) else {
+        let Some(c) = self.monitors.get(&r.at.output).map(|m| &m.config) else {
             return;
         };
-        let em = font.size;
-        self.fonts.choose(font);
-        let width = self.fonts.measure(Family::Sans, &text, em);
-        let size = ((width + 2.0 * HOVER_PAD.0).ceil(), em + 2.0 * HOVER_PAD.1);
-        if let Some(card) = self.hang(r.at.output, r.at.surface, r.at.middle, size) {
-            self.show(card, Content::Hover(r.name)).passive(true);
+        let (look, font) = (c.hover, c.font.clone());
+        let em = font.size * look.size;
+        self.fonts.choose(&font);
+        let size = crate::widgets::hover::size(&hover, &mut self.fonts, em, &look);
+        let under = Spot {
+            middle: r.pointer,
+            ..r.at
+        };
+        if let Some(card) = self.float_hover(under, size, look.gap) {
+            self.show(card, Content::Hover(r.name));
             self.unfilled = None;
             self.draw_popup_again();
         }

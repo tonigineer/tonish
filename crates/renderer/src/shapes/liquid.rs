@@ -165,10 +165,9 @@ mod tests {
     fn waves_flatten_at_the_ends_of_the_edge() {
         let wavy = Liquid {
             wave: Some(super::super::Wave {
-                center: 15.0,
+                center: 25.0,
                 amplitude: 6.0,
-                group: 0.0,
-                phase: 0.0,
+                reach: 10.0,
             }),
             p0: Point::new(30.0, 0.0),
             p1: Point::new(30.0, 2.0),
@@ -177,7 +176,7 @@ mod tests {
         // At the end itself the crest at 15 has no height left: the edge
         // is where it would be without it.
         assert!((wavy.distance(Point::new(15.0, 10.0))).abs() < 1e-4);
-        // Further in, the waves rise out of it again.
+        // Further in, the crest at 35 rises out of it.
         assert!(wavy.distance(Point::new(35.0, 10.5)) < 0.0);
     }
 

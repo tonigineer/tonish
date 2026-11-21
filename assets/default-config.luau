@@ -120,6 +120,13 @@ local settings: Settings = {
         -- sharp corner. No line runs between a panel and the bar: the bar's
         -- line turns into the panel's where they meet.
         inverse_radius = 14,
+
+        -- How long a panel hanging from the bar stays once the pointer has
+        -- gone from it and from the bar without a click, in milliseconds,
+        -- from 0 to 10000; then it closes. 0 keeps it open until a click
+        -- elsewhere. A panel pulled off the bar, or opened from a key,
+        -- stays either way.
+        close_after = 1000,
     },
 
     -- How panels move, such as the settings as they open, close and are
@@ -132,42 +139,47 @@ local settings: Settings = {
         max_fps = 0,
 
         -- A panel growing out of the bar.
-        popout = { stiffness = 260, damping = 0.5 },
+        popout = { stiffness = 170, damping = 0.69 },
 
         -- A panel folding back into the bar.
-        fold = { stiffness = 420, damping = 0.85 },
+        fold = { stiffness = 170, damping = 0.69 },
 
         -- A panel following the pointer while its grip is held.
-        drag = { stiffness = 420, damping = 0.6 },
+        drag = { stiffness = 300, damping = 0.58 },
 
         -- Pulling a panel off the bar by its grip.
         detaching = {
             -- How far out, in pixels, the neck between them breaks, at
             -- least 20.
-            distance = 140,
+            distance = 50,
             -- How much the bar holds the panel back while the neck holds:
             -- from 0, not at all, to 0.9.
-            pull = 0.35,
-            -- How thick the neck is: 1 as shipped, 2 twice as thick.
+            pull = 0,
+            -- How thick the neck is, and how far the bar swells toward the
+            -- panel: 1 as shipped, 2 twice as much.
             thickness = 1,
             -- How hard the bar's edge springs back as the neck breaks, in
             -- pixels a second.
-            kick = 260,
+            kick = 280,
         },
 
         -- A panel let go while a neck joins it to the bar, or to the frame
         -- or the monitor's edge, docking there, and how hard that edge
-        -- springs out as it arrives.
-        attaching = { stiffness = 320, damping = 0.45, kick = 200 },
+        -- springs back as it arrives, in pixels a second. A neck reaching
+        -- out to a panel again pulls the edge out toward it with 0.4 of
+        -- that.
+        attaching = { stiffness = 300, damping = 0.58, kick = 200 },
 
-        -- How much a panel squashes and stretches as it moves, 0 not at
-        -- all, and how it wobbles once it stops.
-        wobble = { amount = 1, stiffness = 220, damping = 0.22 },
+        -- How much a panel squashes and stretches as it moves, sags as it
+        -- lands and shakes as it breaks off and docks, 0 not at all, and
+        -- how it wobbles once it stops.
+        wobble = { amount = 1, stiffness = 420, damping = 0.32 },
 
         -- The waves on the bar's edge where a panel leaves or joins it: how
-        -- high they rise in pixels and how many seconds they run. The
+        -- high they rise in pixels, and how many seconds they run where a
+        -- panel breaks off, 0.55 of that where it docks or folds away. The
         -- spring is the bar's edge ringing when kicked.
-        ripples = { height = 7, duration = 1.5, stiffness = 400, damping = 0.25 },
+        ripples = { height = 17, duration = 1.1, stiffness = 420, damping = 0.32 },
     },
 
     -- A frame along every edge of the monitor, which the bar is part of.
@@ -227,6 +239,208 @@ local settings: Settings = {
         hover = "{:%A, %-d %B %Y}",
     },
 
+    -- The operating system's logo on the bar, whose panel tells of the
+    -- system, its hardware and tonish.
+    os = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- An icon's name in your icon theme, such as "archlinux-logo", or ""
+        -- for the logo your distribution names in /etc/os-release.
+        logo = "",
+
+        -- What colour the logo and the marks on its panel take: "distro"
+        -- for the one your distribution gives in /etc/os-release, such as
+        -- Arch's blue, "accent", "second" or "alert" from the colour scheme,
+        -- one of your own as #rrggbb, or "own" for the logo's own colours,
+        -- with the distribution's on the panel.
+        color = "distro",
+    },
+
+    -- The sound, "sound" in `widgets`: a speaker and the volume on the bar,
+    -- which the wheel over it turns, and on its panel the output's and the
+    -- input's volume, each app's, and the devices to choose from. It reads
+    -- and sets them with pactl, which PipeWire and PulseAudio both answer.
+    sound = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- The volume as a figure after the speaker on the bar.
+        percent = true,
+
+        -- How far a notch of the wheel over it turns the volume, in per
+        -- cent, from 1 to 25.
+        step = 5,
+
+        -- The most the sliders and the wheel turn a volume to, in per cent,
+        -- from 100 to 150: past 100, the sound server amplifies what plays,
+        -- for a quiet device, and may distort it.
+        most = 100,
+
+        -- Each playing app's volume on the panel, and the input's volume and
+        -- the inputs to choose from.
+        apps = true,
+        input = true,
+    },
+
+    -- The system tray, "tray" in `widgets`: the icons apps leave on the bar,
+    -- such as a chat's or a cloud's, and their menus, which a right-click
+    -- opens under the icon.
+    tray = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- An icon's size across the bar, from 6 to 24 pixels, and the room
+        -- between two, from 0 to 24. As shipped, as high as every widget's
+        -- picture at the shipped text size.
+        size = 15,
+        gap = 8,
+
+        -- The room between two entries of an app's menu, from -12 to 16
+        -- pixels: below 0, the entries sit closer than they are high.
+        spacing = 0,
+
+        -- What a click on an icon does: "activate", which mostly shows the
+        -- app's window, or "menu", which opens its menu as a right-click
+        -- does. An app may ask for its menu either way.
+        click = "activate",
+
+        -- The icons of apps that rest, which most trays leave out.
+        passive = false,
+
+        -- Every icon in the colour scheme's text colour, as a symbolic
+        -- icon is, rather than in its own colours.
+        mono = false,
+
+        -- The apps whose icons stay off the bar, by the name their menu
+        -- shows, apart by commas, such as "Nextcloud, Steam".
+        hide = "",
+    },
+
+    -- The network, "network" in `widgets`: the connection in use on the
+    -- bar, wired or wireless, and a shield while a VPN is up; on its panel,
+    -- the connections, which a click brings up or down, and the Wi-Fi
+    -- networks in reach, which a click joins. It needs NetworkManager.
+    network = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- The connection's name after its picture, on a bar along the top
+        -- or the bottom.
+        label = false,
+    },
+
+    -- The VPN, "vpn" in `widgets`: a shield on the bar, checked while a VPN
+    -- carries the traffic; on its panel, the VPN up, with a switch, the
+    -- other VPNs NetworkManager keeps, and Proton's countries, from the
+    -- server list Proton's app keeps, which a click joins the fastest
+    -- server of, through the connection that app made. It needs
+    -- NetworkManager.
+    vpn = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- The server's or the connection's name after the shield, on a bar
+        -- along the top or the bottom.
+        label = false,
+    },
+
+    -- Updates, "updates" in `widgets`: a box on the bar with how many
+    -- packages have updates, from the repositories and, with paru or yay,
+    -- the AUR; on its panel, the packages, Arch's news, and a button that
+    -- updates them all in a terminal on the panel. It needs checkupdates,
+    -- from pacman-contrib.
+    updates = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+    },
+
+    -- Bluetooth, "bluetooth" in `widgets`: its rune on the bar, in the
+    -- accent while a device is connected; on its panel, the paired devices,
+    -- which a click connects, and those in reach, which a click pairs. It
+    -- needs BlueZ.
+    bluetooth = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- The connected device's name after the rune, on a bar along the
+        -- top or the bottom.
+        label = false,
+    },
+
+    -- Hyprland's workspaces, "workspaces" in `widgets`: a mark for each,
+    -- which a click goes to and the wheel steps through, and its special
+    -- workspaces, which a click shows or hides. Outside Hyprland it shows
+    -- nothing.
+    workspaces = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- What marks a workspace: "dots", "names" or "apps", each in the
+        -- look its own setting below picks.
+        marks = "names",
+
+        -- Dots: "dots", filled where windows are; "pill", the one in use
+        -- stretched long; "named", each name in a circle; or "dashes" along
+        -- the bar's edge.
+        dots = "pill",
+
+        -- Names: "plain" text; "tiles", a rounded tile each; "segments" of
+        -- one capsule; or "pips", a dot under the name for each window.
+        names = "tiles",
+
+        -- Apps: "icons", the name and an icon for each window; "faces", the
+        -- icons stacked in a square; "map", the windows drawn small as they
+        -- lie; or "active", dots but for the workspace in use, which shows
+        -- its name and icons.
+        apps = "icons",
+
+        -- Which workspaces a bar shows: "own", its monitor's; "all", every
+        -- one, the other monitors' faint; or "grouped", all by monitor.
+        monitors = "own",
+
+        -- How the special workspaces show: "chips", one each after a line;
+        -- "badge", on the workspace one covers while it shows; "one", a
+        -- single chip for them all; or "stage", in front of the faded
+        -- workspaces while one shows.
+        special = "chips",
+
+        -- What marks a special workspace: an "icon" from its name, its
+        -- "apps", its "initial", or its "name".
+        tag = "icon",
+
+        -- Special workspaces without a window, faint, where Hyprland's
+        -- rules name them.
+        empty = false,
+
+        -- What a click on the widget opens: "tiles", a small picture of
+        -- each workspace, or a "list" with the window last used on each.
+        panel = "list",
+
+        -- How the mark of the workspace in use moves to the next: "glide",
+        -- "stretch", as a drop reaching over, or "none".
+        motion = "stretch",
+    },
+
+    -- Room on the bar: "spacer" may stand in `widgets` as often as you
+    -- like, each as wide as the others.
+    spacer = {
+        -- Along the bar, in pixels, from 1 to 400.
+        width = 16,
+
+        -- How many spacers the settings panel's Bar page has made that are
+        -- on no part of the bar, which its tray holds until they are placed.
+        unused = 0,
+    },
+
     -- A button on the bar, beside the clock, that ends tonish and starts
     -- something in its place at a left click, such as another shell, so that
     -- you can switch between them.
@@ -244,14 +458,16 @@ local settings: Settings = {
         label = "⇄",
     },
 
-    -- The widgets on the bar, in order, by name: "logo", "net" (network
-    -- traffic), "switch" and "clock". `left` holds those at the bar's start,
+    -- The widgets on the bar, in order, by name: "os" (the operating
+    -- system's logo, with a panel about the system), "net"
+    -- (network traffic), "switch", "clock" and "spacer", which is room and
+    -- may be there as often as you like. `left` holds those at the bar's start,
     -- its top on a bar down a side, `center` those round its middle, and
     -- `right` those toward its end. A widget in none of them is not on the
     -- bar. On a bar too thin for them, they shrink to fit. The panel's Bar
     -- page drags them between the parts.
     widgets = {
-        left = { "logo" },
+        left = { "os" },
         center = {},
         right = { "switch", "clock" },
 
@@ -308,14 +524,18 @@ local settings: Settings = {
         -- The widget's panel picks them at a click on their names.
         adapters = {},
 
-        -- Upload's and download's colours, as #rrggbb or #rrggbbaa, and a
-        -- ping's from good through so-so to bad.
+        -- Upload's and download's colours, and a ping's from good through
+        -- so-so to bad. They follow the colour scheme: its accent for
+        -- upload, its second colour for download, and its good, so-so and
+        -- bad colours for the ping. With custom = true, each is its own,
+        -- "#rrggbb", or the scheme's still, "scheme".
         colors = {
-            up = "#c9a96e",
-            down = "#7fa7d9",
-            good = "#8fbf7f",
-            warn = "#d9b45a",
-            bad = "#d9665a",
+            custom = false,
+            up = "scheme",
+            down = "scheme",
+            good = "scheme",
+            warn = "scheme",
+            bad = "scheme",
         },
 
         -- The font of the rates on the bar and of the figures on the
@@ -401,6 +621,11 @@ local settings: Settings = {
         -- whose `show` gives one to every widget.
         capsule = false,
 
+        -- Whether it shows its icon on the bar. Without it, it takes no room
+        -- there, and `tonish msg launcher open`, from a key binding, opens
+        -- it: on the bar, its field unrolls from the left.
+        icon = true,
+
         -- How long the field is, and how wide the list, in pixels, 160 to
         -- 800.
         width = 340,
@@ -460,6 +685,38 @@ local settings: Settings = {
         slider = Look.Soft,
         toggle = Look.Soft,
         choice = Look.Soft,
+    },
+
+    -- What a widget shows while the pointer rests on it: its most important
+    -- figures, each by a picture or a colour, on a small card floating
+    -- under it.
+    hover = {
+        -- How long the pointer rests on a widget first, in milliseconds,
+        -- from 0 to 3000.
+        delay = 500,
+
+        -- "column" puts its figures one under another, each with a meter,
+        -- "row" side by side on one line, without.
+        layout = "column",
+
+        -- Its text, as a share of the bar's, from 0.6 to 1.5.
+        size = 0.9,
+
+        -- How round its corners are, in pixels, from 0 to 24.
+        radius = 10,
+
+        -- The width of the line round it, from 0 to 3; 0 draws none.
+        border = 1,
+
+        -- How dark its shadow is, from 0, none, to 1.
+        shadow = 0.6,
+
+        -- true shows its figures in the colour scheme's colours, false in
+        -- its text's.
+        colors = true,
+
+        -- How far it floats from the bar, in pixels, from 0 to 40.
+        gap = 6,
     },
 
     -- Figures on how tonish runs, in the top left corner below the bar:

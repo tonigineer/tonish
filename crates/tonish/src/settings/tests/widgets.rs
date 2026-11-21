@@ -10,19 +10,28 @@ fn chip_of(s: &Settings, p: &Placed, part: usize, name: &str) -> [Point; 2] {
     s.chips(p, part)[i]
 }
 
+/// Filling the monitor, which alone shows a widget's settings, a click on
+/// its chip in the strip shows them, and another hides them.
 #[test]
 fn a_click_on_a_chip_shows_its_widget_s_settings_and_another_hides_them() {
     let config = Config::default();
-    let mut s = Settings::default();
-    let p = show(&mut s, "widgets.right");
-    s.take_parts(&config);
-    let clock = middle(chip_of(&s, &p, 2, "clock"));
-    assert_eq!(press(&mut s, clock, &config), Response::Redraw);
+    let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
+    let (mut s, _) = strip(&config);
+    let click = |s: &mut Settings| {
+        let p = s.placed(SCREEN, "widgets").unwrap();
+        let clock = amid(chip_of(s, &p, 2, "clock"));
+        assert_eq!(
+            s.press(clock, full, &config, SCREEN, &none()),
+            Response::Redraw
+        );
+        assert_eq!(s.release(&config), Response::Redraw);
+    };
+    click(&mut s);
     assert_eq!(s.selected.as_deref(), Some("clock"));
-    assert!(s.rows(size()).iter().any(|p| p.row.path == "clock.format"));
-    assert_eq!(press(&mut s, clock, &config), Response::Redraw);
+    assert!(s.rows(SCREEN).iter().any(|p| p.row.path == "clock.format"));
+    click(&mut s);
     assert_eq!(s.selected, None);
-    assert!(!s.rows(size()).iter().any(|p| p.row.path == "clock.format"));
+    assert!(!s.rows(SCREEN).iter().any(|p| p.row.path == "clock.format"));
 }
 
 /// The middle of `[a, b]` on a card that fills the monitor.
@@ -91,6 +100,77 @@ fn filling_the_monitor_a_chip_dropped_in_the_tray_takes_its_widget_off_the_bar()
     assert!(s.parts[3].iter().any(|n| n == "clock"));
 }
 
+/// The tray's button makes a spacer there, from which a drag puts it on
+/// the bar, and one back there takes it off, the settings counting the
+/// tray's.
+#[test]
+fn filling_the_monitor_a_spacer_is_made_in_the_tray_and_placed_from_there() {
+    let config = Config::default();
+    let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
+    let (mut s, p) = strip(&config);
+    let ([left, _, _], tray) = s.strip_boxes(&p);
+    let spacers = |s: &Settings| s.parts[3].iter().filter(|n| *n == "spacer").count();
+    assert_eq!(spacers(&s), 0, "none made as shipped");
+
+    let add = amid(s.add_button(&p));
+    let Response::Change(change) = s.press(add, full, &config, SCREEN, &none()) else {
+        panic!("no change");
+    };
+    assert!(
+        change.contains(&("spacer.unused", Value::Number(1.0))),
+        "{change:?}"
+    );
+    assert_eq!(spacers(&s), 1);
+
+    let spacer = amid(chip_of(&s, &p, 3, "spacer"));
+    s.press(spacer, full, &config, SCREEN, &none());
+    assert!(s.drag((left[1].x - 2.0, amid(left).1), full));
+    let Response::Change(change) = s.release(&config) else {
+        panic!("no change");
+    };
+    let mut want = config.widgets.left.clone();
+    want.push("spacer".into());
+    assert_eq!(change[0], ("widgets.left", Value::List(want.clone())));
+    assert!(change.contains(&("spacer.unused", Value::Number(0.0))));
+    assert_eq!(spacers(&s), 0, "moved, not copied");
+
+    let placed = amid(s.chips(&p, 0)[want.len() - 1]);
+    s.press(placed, full, &config, SCREEN, &none());
+    assert!(s.drag(amid(tray), full));
+    let Response::Change(change) = s.release(&config) else {
+        panic!("no change");
+    };
+    want.pop();
+    assert_eq!(change[0], ("widgets.left", Value::List(want)));
+    assert_eq!(spacers(&s), 1, "back in the tray");
+}
+
+/// The spacers share their width, so a click on one selects them all, and
+/// the badge over the one clicked deletes it alone.
+#[test]
+fn a_click_on_a_spacer_selects_every_one_and_its_badge_deletes_it() {
+    let mut config = Config::default();
+    config.widgets.left = ["spacer", "os", "spacer"].map(String::from).to_vec();
+    let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
+    let (mut s, p) = strip(&config);
+    assert_eq!(s.delete_badge(&p), None, "nothing clicked");
+    let second = amid(s.chips(&p, 0)[2]);
+    s.press(second, full, &config, SCREEN, &none());
+    assert_eq!(s.release(&config), Response::Redraw);
+    assert_eq!(s.selected.as_deref(), Some("spacer"));
+    assert!(s.rows(SCREEN).iter().any(|p| p.row.path == "spacer.width"));
+    let badge = s.delete_badge(&p).unwrap();
+    let [_, corner] = s.chips(&p, 0)[2];
+    assert!((badge.x - corner.x).abs() < 4.0, "on the one clicked");
+    let Response::Change(change) = s.press((badge.x, badge.y), full, &config, SCREEN, &none())
+    else {
+        panic!("no change");
+    };
+    let left = ["spacer", "os"].map(String::from).to_vec();
+    assert_eq!(change[0], ("widgets.left", Value::List(left)));
+    assert_eq!(s.delete_badge(&p), None);
+}
+
 #[test]
 fn a_chip_let_go_where_it_was_shows_its_widget_s_settings() {
     let config = Config::default();
@@ -121,10 +201,65 @@ fn the_ping_s_style_reads_and_sets_its_constant_s_value() {
 fn a_colour_swatch_sets_its_colour_and_a_wrong_one_leaves_the_colour_as_it_was() {
     let r = row("net.colors.up");
     let mut c = Config::default();
+    assert!(!c.net.colors.custom, "the scheme's colours, as shipped");
+    assert_eq!((r.get)(&c), Value::Text("scheme".into()));
     (r.set)(&mut c, &Value::Text("#b39ddb".into()));
     assert_eq!((r.get)(&c), Value::Text("#b39ddb".into()));
+    assert!(c.net.colors.custom, "a colour picked is the traffic's own");
     (r.set)(&mut c, &Value::Text("lilac".into()));
     assert_eq!((r.get)(&c), Value::Text("#b39ddb".into()));
+    (r.set)(&mut c, &Value::Text("scheme".into()));
+    assert_eq!(c.net.colors.up, None, "the scheme's again");
+}
+
+/// The traffic's colours show only while it has colours of its own: the
+/// scheme's apply otherwise, whatever they say.
+#[test]
+fn the_traffic_s_colours_show_only_while_it_has_colours_of_its_own() {
+    let mut config = Config::default();
+    let (mut s, _) = strip(&config);
+    s.selected = Some("net".into());
+    let shown = |s: &Settings| {
+        let rows = s.rows(SCREEN);
+        let colours = ["up", "down", "good", "warn", "bad"].map(|c| format!("net.colors.{c}"));
+        colours.map(|c| rows.iter().any(|p| p.row.path == c))
+    };
+    assert_eq!(shown(&s), [false; 5]);
+    assert!(
+        s.rows(SCREEN)
+            .iter()
+            .any(|p| p.row.path == "net.colors.custom")
+    );
+    config.net.colors.custom = true;
+    s.take_parts(&config);
+    assert_eq!(shown(&s), [true; 5]);
+}
+
+/// A colour's row: its first swatch, the scheme's, goes back to that one;
+/// its button opens the colours over the page, one of which a press sets
+/// and closes them, and a press beside them only closes them.
+#[test]
+fn a_colour_goes_back_to_the_scheme_s_or_takes_one_picked_from_the_colours() {
+    let mut config = Config::default();
+    config.net.colors.custom = true;
+    config.net.colors.up = Some(renderer::Rgba::from_hex(0xd9665a, 1.0));
+    let mut s = Settings::default();
+    let p = show_with(&mut s, SCREEN, "net.colors.up", &config);
+    let (scheme, button) = super::super::paints::paint_rects(&p);
+    let up = |v: &str| Response::Change(vec![("net.colors.up", Value::Text(v.into()))]);
+    assert_eq!(press(&mut s, middle(scheme), &config), up("scheme"));
+    assert_eq!(press(&mut s, middle(button), &config), Response::Redraw);
+    assert_eq!(s.painting, Some("net.colors.up"));
+    // The first, tonish's own gold.
+    let cells = super::super::paints::cells(s.sheet(SCREEN));
+    assert_eq!(press(&mut s, middle(cells[0].1), &config), up("#c9a96e"));
+    assert_eq!(s.painting, None);
+    press(&mut s, middle(button), &config);
+    // Left of the sheet and above it, on the page.
+    let [a, _] = s.sheet(SCREEN);
+    let beside = middle(rect(a.x - 60.0, a.y - 60.0, a.x - 20.0, a.y - 20.0));
+    assert_eq!(press(&mut s, beside, &config), Response::Redraw);
+    assert_eq!(s.painting, None);
 }
 
 /// Filling the monitor, a widget with a panel shows it beside its settings,

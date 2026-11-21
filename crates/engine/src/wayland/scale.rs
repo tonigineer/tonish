@@ -126,7 +126,7 @@ impl Engine {
         self.outs[oi].preferred = Some(n);
         let whole = self.outs[oi].info.scale;
         let Some(f) =
-            surface(&mut self.outs, &mut self.popup, t).and_then(|s| s.fractional.as_mut())
+            surface(&mut self.outs, &mut self.popups, t).and_then(|s| s.fractional.as_mut())
         else {
             return;
         };

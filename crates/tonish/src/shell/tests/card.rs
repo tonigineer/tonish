@@ -17,7 +17,7 @@ fn a_right_click_on_a_bar_along_the_top_hangs_the_settings_below_it() {
         size: (1920, 1080),
         grab: true,
         on_demand: false,
-        input: Some((120, 44, 561, 400)),
+        input: vec![(120, 44, 561, 400)],
         parent_at: (0, 0),
     };
     assert_eq!(shell.popup(), Some(want));
@@ -84,14 +84,14 @@ fn on_a_bar_too_short_for_them_the_settings_hang_from_its_middle() {
 fn a_click_beside_the_card_folds_the_settings_back() {
     let mut shell = opening(400.0);
     // Left of the card, which runs from 120.
-    shell.pressed(On::Popup, (100.0, 100.0), Button::Left);
+    shell.pressed(POPUP, (100.0, 100.0), Button::Left);
     assert!(folding(&shell));
 }
 
 #[test]
 fn a_click_outside_the_settings_that_reaches_them_folds_them_back() {
     let mut shell = opening(400.0);
-    shell.pressed(On::Popup, (-105.9, 17.2), Button::Right);
+    shell.pressed(POPUP, (-105.9, 17.2), Button::Right);
     assert!(folding(&shell));
 }
 
@@ -105,7 +105,7 @@ fn another_click_on_a_panel_folds_the_settings_back() {
 #[test]
 fn a_click_inside_the_settings_keeps_them_open() {
     let mut shell = opening(400.0);
-    shell.pressed(On::Popup, (300.0, 150.0), Button::Left);
+    shell.pressed(POPUP, (300.0, 150.0), Button::Left);
     assert!(shell.popup().unwrap().grab);
 }
 
@@ -123,7 +123,7 @@ fn escape_and_a_click_outside_tonish_fold_the_settings_back() {
 fn folding_back_draws_its_first_frame_at_once() {
     let mut shell = opened(400.0);
     shell.key(Key::Escape);
-    assert_eq!(shell.to_redraw(), Redraw::Surfaces(vec![On::Popup]));
+    assert_eq!(shell.to_redraw(), Redraw::Surfaces(vec![POPUP]));
 }
 
 #[test]
@@ -146,16 +146,16 @@ fn folding_back_leaves_waves_before_the_settings_are_gone() {
 #[test]
 fn the_settings_animate_only_while_they_move() {
     let mut shell = opening(400.0);
-    assert!(shell.animating(On::Popup));
-    play(&mut shell, 1.0);
-    assert!(!shell.animating(On::Popup));
+    assert!(shell.animating(POPUP));
+    play(&mut shell, 1.5);
+    assert!(!shell.animating(POPUP));
     assert!(!shell.animating(bar()));
 }
 
 #[test]
 fn settings_the_engine_closed_stay_closed() {
     let mut shell = opening(400.0);
-    shell.popup_closed();
+    shell.popup_closed(OutputId(1));
     assert_eq!(shell.popup(), None);
 }
 
@@ -191,13 +191,13 @@ fn opening_the_card_starts_as_a_drop_narrower_than_it_is_deep() {
 #[test]
 fn the_grip_pulls_the_card_off_the_bar() {
     let mut shell = opened(400.0);
-    shell.pressed(On::Popup, (400.0, 53.0), Button::Left);
-    assert_eq!(shell.cursor(On::Popup, (400.0, 53.0)), Cursor::Grabbing);
+    shell.pressed(POPUP, (400.0, 53.0), Button::Left);
+    assert_eq!(shell.cursor(POPUP, (400.0, 53.0)), Cursor::Grabbing);
     for y in (53..700).step_by(20) {
-        shell.moved(On::Popup, (400.0, y as f32));
+        shell.moved(POPUP, (400.0, y as f32));
         play(&mut shell, 1.0 / 60.0);
     }
-    shell.released(On::Popup, (400.0, 700.0), Button::Left);
+    shell.released(POPUP, (400.0, 700.0), Button::Left);
     play(&mut shell, 1.0);
     // Free of the bar, low on the monitor, it holds no grab.
     let popup = shell.popup().unwrap();
@@ -205,56 +205,22 @@ fn the_grip_pulls_the_card_off_the_bar() {
     assert!(card(&shell).1 > 400, "{:?}", card(&shell));
 }
 
+/// Pulled off the bar and dragged back onto it by the grip, the card is
+/// pinned there, as anywhere a hand moved it: it holds no grab, and takes
+/// none at the next press either, and a click elsewhere leaves it.
 #[test]
-fn pinned_only_a_click_on_its_pin_closes_the_card() {
-    let mut shell = shell_on_dp1("return { frame = { width = 8 } }");
-    let bar = panel_on(&mut shell);
-    shell.pressed(bar, (400.0, 20.0), Button::Right);
-    play(&mut shell, 1.0);
-    // Off the bar by its grip, and to the frame's left side, where it
-    // docks, from 8 to 568, its top at 500.
-    shell.pressed(On::Popup, (400.0, 53.0), Button::Left);
-    for (x, y) in [
-        (400.0, 300.0),
-        (400.0, 600.0),
-        (300.0, 550.0),
-        (178.0, 509.0),
-    ] {
-        shell.moved(On::Popup, (x, y));
-        play(&mut shell, 0.2);
-    }
-    shell.released(On::Popup, (178.0, 509.0), Button::Left);
-    play(&mut shell, 1.5);
-    assert!(shell.popup.as_ref().is_some_and(liquid::Card::pinned));
-    let docked = card(&shell);
-    // Clicks on the bar, with either button, leave it be.
-    shell.pressed(bar, (900.0, 20.0), Button::Left);
-    shell.pressed(bar, (900.0, 20.0), Button::Right);
-    play(&mut shell, 0.5);
-    assert_eq!(card(&shell), docked);
-    // Its pin, 16 in from its top right corner, closes it.
-    let pin = (568.0 - 16.0, 500.0 + 16.0);
-    shell.pressed(On::Popup, pin, Button::Left);
-    shell.released(On::Popup, pin, Button::Left);
-    play(&mut shell, 2.0);
-    assert_eq!(shell.popup(), None);
-}
-
-/// Pulled off the bar and dragged back onto it by the grip, the card
-/// holds no grab, and takes it again at the next press on the grip.
-#[test]
-fn docked_again_by_its_grip_it_takes_the_grab_at_the_next_press() {
+fn docked_again_under_the_bar_by_its_grip_it_stays_pinned() {
     // In the middle of the bar, out of a neck's reach of the monitor's
     // sides, which a card off the bar would dock to.
     let mut shell = opened(960.0);
     let drag = |shell: &mut Shell, from: f32, to: f32| {
-        shell.pressed(On::Popup, (960.0, from), Button::Left);
+        shell.pressed(POPUP, (960.0, from), Button::Left);
         for i in 1..=30 {
             let y = from + (to - from) * i as f32 / 30.0;
-            shell.moved(On::Popup, (960.0, y));
+            shell.moved(POPUP, (960.0, y));
             play(shell, 1.0 / 60.0);
         }
-        shell.released(On::Popup, (960.0, to), Button::Left);
+        shell.released(POPUP, (960.0, to), Button::Left);
         play(shell, 1.5);
     };
     drag(&mut shell, 53.0, 700.0);
@@ -263,19 +229,23 @@ fn docked_again_by_its_grip_it_takes_the_grab_at_the_next_press() {
     drag(&mut shell, grip, 60.0);
     assert_eq!(card(&shell).1, 44, "{:?}", card(&shell));
     assert!(!shell.popup().unwrap().grab);
-    shell.pressed(On::Popup, (960.0, 53.0), Button::Left);
-    assert!(shell.popup().unwrap().grab);
+    assert!(shell.popup.as_ref().is_some_and(liquid::Card::pinned));
+    shell.pressed(POPUP, (960.0, 53.0), Button::Left);
+    assert!(!shell.popup().unwrap().grab);
+    shell.popup_dismissed();
+    play(&mut shell, 1.0);
+    assert!(shell.popup().is_some());
 }
 
 #[test]
 fn the_grip_goes_dark_as_the_pointer_leaves_the_card() {
     let mut shell = opened(400.0);
-    shell.moved(On::Popup, (400.0, 53.0));
+    shell.moved(POPUP, (400.0, 53.0));
     assert_eq!(shell.popup.as_ref().unwrap().pose().grip, 0.5);
     shell.to_redraw();
-    shell.left(On::Popup);
+    shell.left(POPUP);
     assert_eq!(shell.popup.as_ref().unwrap().pose().grip, 0.0);
-    assert_eq!(shell.to_redraw(), Redraw::Surfaces(vec![On::Popup]));
+    assert_eq!(shell.to_redraw(), Redraw::Surfaces(vec![POPUP]));
 }
 
 /// The settings opened in the middle of a bar 44 thick across the top,
@@ -284,7 +254,7 @@ fn the_grip_goes_dark_as_the_pointer_leaves_the_card() {
 fn the_settings_cover_the_monitor_on_their_own_and_go_back_to_a_panel() {
     let mut shell = opened(800.0);
     assert_eq!(card_rect(&shell), (520.0, 44.0, 1080.0, 444.0));
-    shell.pressed(On::Popup, (1080.0 - 56.0, 44.0 + 38.0), Button::Left);
+    shell.pressed(POPUP, (1080.0 - 56.0, 44.0 + 38.0), Button::Left);
     play(&mut shell, 1.0);
     // All of it, the bar too, joined to no edge, and no grip to pull.
     assert_eq!(card_rect(&shell), (0.0, 0.0, 1920.0, 1080.0));
@@ -292,13 +262,13 @@ fn the_settings_cover_the_monitor_on_their_own_and_go_back_to_a_panel() {
     assert!(!p.pose().joined && !p.pinned());
     assert!(!p.on_grip((960.0, 9.0)));
     // A panel again where it hung before.
-    shell.pressed(On::Popup, (1920.0 - 56.0, 38.0), Button::Left);
+    shell.pressed(POPUP, (1920.0 - 56.0, 38.0), Button::Left);
     play(&mut shell, 1.0);
     assert_eq!(card_rect(&shell), (520.0, 44.0, 1080.0, 444.0));
     assert!(shell.popup.as_ref().unwrap().pose().joined);
     // Left covering it, opened again, a panel all the same, where the
     // right-click was.
-    shell.pressed(On::Popup, (1080.0 - 56.0, 44.0 + 38.0), Button::Left);
+    shell.pressed(POPUP, (1080.0 - 56.0, 44.0 + 38.0), Button::Left);
     play(&mut shell, 1.0);
     shell.close();
     play(&mut shell, 2.0);
@@ -315,7 +285,7 @@ fn the_settings_cover_the_monitor_on_their_own_and_go_back_to_a_panel() {
 fn filling_the_monitor_the_settings_stay_for_clicks_elsewhere_and_take_keys_on_demand() {
     let mut shell = opened(800.0);
     assert!(shell.popup().unwrap().grab);
-    shell.pressed(On::Popup, (1080.0 - 56.0, 44.0 + 38.0), Button::Left);
+    shell.pressed(POPUP, (1080.0 - 56.0, 44.0 + 38.0), Button::Left);
     play(&mut shell, 1.0);
     let spec = shell.popup().unwrap();
     assert!(!spec.grab && spec.on_demand);
@@ -332,10 +302,13 @@ fn filling_the_monitor_the_settings_stay_for_clicks_elsewhere_and_take_keys_on_d
 /// the panel.
 #[test]
 fn while_a_field_is_typed_into_it_takes_the_keys_escape_too() {
-    let mut shell = opened(960.0);
+    // Filling the monitor, which alone shows a widget's text fields.
+    let mut shell = opened(800.0);
+    shell.pressed(POPUP, (1080.0 - 56.0, 44.0 + 38.0), Button::Left);
+    play(&mut shell, 1.0);
     let card = shell.popup.as_ref().unwrap().rect();
     let at = shell.settings.field_on("clock.format", card);
-    shell.pressed(On::Popup, at, Button::Left);
+    shell.pressed(POPUP, at, Button::Left);
     assert!(shell.settings.editing());
     shell.key(Key::Escape);
     assert!(!shell.settings.editing());
@@ -350,22 +323,22 @@ fn while_a_field_is_typed_into_it_takes_the_keys_escape_too() {
 #[test]
 fn covering_the_monitor_the_settings_run_the_motions_animation_while_in_sight() {
     let mut shell = opened(800.0);
-    assert!(!shell.animating(On::Popup));
-    shell.pressed(On::Popup, (1080.0 - 56.0, 44.0 + 38.0), Button::Left);
+    assert!(!shell.animating(POPUP));
+    shell.pressed(POPUP, (1080.0 - 56.0, 44.0 + 38.0), Button::Left);
     play(&mut shell, 2.0);
     // Its sections folded, nothing runs.
-    assert!(!shell.animating(On::Popup));
+    assert!(!shell.animating(POPUP));
     shell
         .settings
         .show("animation.wobble.amount", (1920.0, 1080.0));
     play(&mut shell, 1.0);
-    assert!(shell.animating(On::Popup));
-    assert_eq!(shell.max_fps(On::Popup), Some(DEMO_FPS));
-    shell.pressed(On::Popup, (1920.0 - 56.0, 38.0), Button::Left);
+    assert!(shell.animating(POPUP));
+    assert_eq!(shell.max_fps(POPUP), Some(DEMO_FPS));
+    shell.pressed(POPUP, (1920.0 - 56.0, 38.0), Button::Left);
     assert!(!shell.demo());
     play(&mut shell, 3.0);
-    assert!(!shell.animating(On::Popup));
-    assert_eq!(shell.max_fps(On::Popup), None);
+    assert!(!shell.animating(POPUP));
+    assert_eq!(shell.max_fps(POPUP), None);
 }
 
 /// Beside a bar down the left side too.
@@ -375,7 +348,7 @@ fn beside_a_bar_down_the_side_the_settings_cover_the_monitor_too() {
     shell.pressed(bar(), (20.0, 540.0), Button::Right);
     play(&mut shell, 1.0);
     let (_, y0, x1, _) = card_rect(&shell);
-    shell.pressed(On::Popup, (x1 - 56.0, y0 + 38.0), Button::Left);
+    shell.pressed(POPUP, (x1 - 56.0, y0 + 38.0), Button::Left);
     play(&mut shell, 1.0);
     assert_eq!(card_rect(&shell), (0.0, 0.0, 1920.0, 1080.0));
 }

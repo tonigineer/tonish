@@ -1,0 +1,762 @@
+//! The sound server as pactl tells it: the outputs and inputs, their
+//! volumes, and which of each the system uses. pactl speaks to PipeWire
+//! through pipewire-pulse as it does to PulseAudio, and `pactl subscribe`
+//! says when anything changes, so a thread follows it and reads everything
+//! again after each burst of changes, rather than tonish asking on a timer.
+//!
+//! What tonish sets, it shows at once, before the server answers, so that
+//! a slider follows the hand; the server's own word follows.
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, Once, mpsc};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+use tracing::{debug, info, warn};
+
+use crate::sync::{self, lock};
+
+/// What a device is, for its picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    Speaker,
+    Headphones,
+    /// A monitor's speakers, through HDMI or DisplayPort.
+    Display,
+    Mic,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Device {
+    /// The server's name for it, which pactl takes, and its number.
+    pub name: String,
+    pub index: u32,
+    pub label: String,
+    /// 1 at full volume, past it where something raised it so.
+    pub volume: f32,
+    pub muted: bool,
+    pub kind: Kind,
+}
+
+/// An app playing sound, with its own volume.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Stream {
+    /// The server's number for it, which pactl takes.
+    pub index: u32,
+    pub app: String,
+    /// What it plays, such as a video's title, where it says.
+    pub title: String,
+    /// As a desktop file names it, or empty where none was found.
+    pub icon: String,
+    pub volume: f32,
+    pub muted: bool,
+    /// Paused, as a video is, which plays nothing.
+    pub corked: bool,
+}
+
+/// An app recording from an input, such as a call's microphone.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Recording {
+    pub app: String,
+    pub icon: String,
+    /// Muted itself, or recording from an input that is.
+    pub muted: bool,
+    pub corked: bool,
+}
+
+/// What an app does with sound now, as the bar shows it on its face.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Use {
+    /// It records from the microphone.
+    Hears,
+    /// It records, but the microphone or its recording is muted.
+    Muted,
+    Plays,
+}
+
+/// An app in use, one face on the bar however many streams it has.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Face {
+    pub app: String,
+    pub icon: String,
+    pub doing: Use,
+}
+
+/// Whose volume: the output's in use, the input's, or an app's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Target {
+    Output,
+    Input,
+    Stream(u32),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Audio {
+    pub outputs: Vec<Device>,
+    pub inputs: Vec<Device>,
+    pub streams: Vec<Stream>,
+    pub recordings: Vec<Recording>,
+    /// The names of the output and the input in use.
+    pub output: String,
+    pub input: String,
+}
+
+impl Audio {
+    pub fn device(&self, output: bool) -> Option<&Device> {
+        let (list, name) = self.side(output);
+        list.iter().find(|d| d.name == name)
+    }
+
+    pub fn side(&self, output: bool) -> (&[Device], &str) {
+        if output {
+            (&self.outputs, &self.output)
+        } else {
+            (&self.inputs, &self.input)
+        }
+    }
+
+    /// What `t` names, by its name for pactl, its volume and whether it is
+    /// muted, to change.
+    fn level_mut(&mut self, t: Target) -> Option<(String, &mut f32, &mut bool)> {
+        fn device<'a>(
+            list: &'a mut [Device],
+            name: &str,
+        ) -> Option<(String, &'a mut f32, &'a mut bool)> {
+            (list.iter_mut().find(|d| d.name == name))
+                .map(|d| (d.name.clone(), &mut d.volume, &mut d.muted))
+        }
+        match t {
+            Target::Output => device(&mut self.outputs, &self.output),
+            Target::Input => device(&mut self.inputs, &self.input),
+            Target::Stream(i) => (self.streams.iter_mut().find(|s| s.index == i))
+                .map(|s| (i.to_string(), &mut s.volume, &mut s.muted)),
+        }
+    }
+
+    pub fn level(&self, t: Target) -> Option<(f32, bool)> {
+        match t {
+            Target::Output => self.device(true).map(|d| (d.volume, d.muted)),
+            Target::Input => self.device(false).map(|d| (d.volume, d.muted)),
+            Target::Stream(i) => {
+                (self.streams.iter().find(|s| s.index == i)).map(|s| (s.volume, s.muted))
+            }
+        }
+    }
+}
+
+impl Target {
+    /// pactl's commands to set its volume and to mute it.
+    fn commands(self) -> (&'static str, &'static str) {
+        match self {
+            Target::Output => ("set-sink-volume", "set-sink-mute"),
+            Target::Input => ("set-source-volume", "set-source-mute"),
+            Target::Stream(_) => ("set-sink-input-volume", "set-sink-input-mute"),
+        }
+    }
+}
+
+/// None until first read; then what was read, or why nothing could be.
+static AUDIO: Mutex<Option<Result<Audio, String>>> = Mutex::new(None);
+static CHANGED: AtomicBool = AtomicBool::new(false);
+static START: Once = Once::new();
+
+/// The sound as last read, which starts following it the first time.
+pub(super) fn audio() -> Option<Result<Audio, String>> {
+    START.call_once(start);
+    lock(&AUDIO).clone()
+}
+
+/// Whether it changed since this was last asked, which the shell asks
+/// after each nudge, to draw the widget again.
+pub(crate) fn changed() -> bool {
+    CHANGED.swap(false, Ordering::Relaxed)
+}
+
+fn tell() {
+    let faces = match lock(&AUDIO).as_ref() {
+        Some(Ok(a)) => faces_of(a),
+        _ => Vec::new(),
+    };
+    *lock(&FACES) = faces;
+    CHANGED.store(true, Ordering::Relaxed);
+    engine::nudge();
+}
+
+/// The faces as the sound was last read, which the bar asks for at every
+/// layout, so kept rather than worked out from the whole sound each time.
+static FACES: Mutex<Vec<Face>> = Mutex::new(Vec::new());
+
+pub(super) fn faces() -> Vec<Face> {
+    lock(&FACES).clone()
+}
+
+/// The apps that hear the microphone, first, then those that play, one
+/// face each, leaving out what is paused.
+pub(super) fn faces_of(a: &Audio) -> Vec<Face> {
+    let mut faces: Vec<Face> = Vec::new();
+    let mut add = |app: &str, icon: &str, doing: Use| {
+        let same = |f: &Face| {
+            if icon.is_empty() {
+                f.app == app
+            } else {
+                f.icon == icon
+            }
+        };
+        match faces.iter_mut().find(|f| same(f)) {
+            // Hearing tells more than playing, and live more than muted.
+            Some(f) => {
+                let rank = |u: Use| match u {
+                    Use::Hears => 2,
+                    Use::Muted => 1,
+                    Use::Plays => 0,
+                };
+                if rank(doing) > rank(f.doing) {
+                    f.doing = doing;
+                }
+            }
+            None => faces.push(Face {
+                app: app.to_owned(),
+                icon: icon.to_owned(),
+                doing,
+            }),
+        }
+    };
+    for r in a.recordings.iter().filter(|r| !r.corked) {
+        add(
+            &r.app,
+            &r.icon,
+            if r.muted { Use::Muted } else { Use::Hears },
+        );
+    }
+    for s in a.streams.iter().filter(|s| !s.corked && heard(s.index)) {
+        add(&s.app, &s.icon, Use::Plays);
+    }
+    faces.sort_by_key(|f| f.doing == Use::Plays);
+    faces
+}
+
+/// Tests draw the widget without a sound server of the machine's. A check
+/// at run time rather than another `start` for them, which would leave the
+/// rest unused in their build.
+fn start() {
+    if cfg!(test) {
+        return;
+    }
+    sync::spawn("sound", "following the sound", || {
+        loop {
+            match read() {
+                Ok(a) => {
+                    info!(
+                        outputs = a.outputs.len(),
+                        inputs = a.inputs.len(),
+                        output = %a.output,
+                        "sound found"
+                    );
+                    meter(&a.streams);
+                    *lock(&AUDIO) = Some(Ok(a));
+                    tell();
+                }
+                Err(e) => {
+                    warn!("cannot read the sound: {e}");
+                    *lock(&AUDIO) = Some(Err(e));
+                    tell();
+                    std::thread::sleep(Duration::from_secs(10));
+                    continue;
+                }
+            }
+            follow();
+            // pactl ended, as when the server restarts: start again soon.
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    });
+}
+
+/// Reads everything again after each burst of changes, until `pactl
+/// subscribe` ends.
+fn follow() {
+    let child = Command::new("pactl")
+        .arg("subscribe")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    let mut child = match child {
+        Ok(c) => c,
+        Err(e) => {
+            warn!("cannot follow the sound: {e}");
+            std::thread::sleep(Duration::from_secs(10));
+            return;
+        }
+    };
+    let Some(out) = child.stdout.take() else {
+        return;
+    };
+    let (send, events) = mpsc::channel();
+    sync::spawn("sound events", "the sound's events", move || {
+        for line in BufReader::new(out).lines().map_while(Result::ok) {
+            // The devices, which are in use, and the apps playing; not the
+            // clients, modules and recordings.
+            if [
+                " on sink #",
+                " on source #",
+                " on server",
+                " on sink-input #",
+                " on source-output #",
+            ]
+            .iter()
+            .any(|s| line.contains(s))
+                && send.send(()).is_err()
+            {
+                break;
+            }
+        }
+    });
+    while events.recv().is_ok() {
+        while events.recv_timeout(Duration::from_millis(40)).is_ok() {}
+        match read() {
+            Ok(a) => {
+                debug!(output = %a.output, input = %a.input, "sound changed");
+                meter(&a.streams);
+                *lock(&AUDIO) = Some(Ok(a));
+            }
+            Err(e) => *lock(&AUDIO) = Some(Err(e)),
+        }
+        tell();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn pactl(args: &[&str]) -> Result<String, String> {
+    let out = Command::new("pactl")
+        .args(args)
+        .output()
+        .map_err(|e| format!("cannot run pactl: {e}"))?;
+    if !out.status.success() {
+        let why = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("pactl {} failed: {}", args.join(" "), why.trim()));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn read() -> Result<Audio, String> {
+    let info: Value = serde_json::from_str(&pactl(&["-f", "json", "info"])?)
+        .map_err(|e| format!("pactl's info: {e}"))?;
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+    let mut audio = Audio {
+        outputs: devices(&pactl(&["-f", "json", "list", "sinks"])?, false)?,
+        inputs: devices(&pactl(&["-f", "json", "list", "sources"])?, true)?,
+        streams: streams(&pactl(&["-f", "json", "list", "sink-inputs"])?)?,
+        recordings: Vec::new(),
+        output: text(&info["default_sink_name"]),
+        input: text(&info["default_source_name"]),
+    };
+    let json = pactl(&["-f", "json", "list", "source-outputs"])?;
+    audio.recordings = recordings(&json, &audio.inputs)?;
+    Ok(audio)
+}
+
+/// The devices in pactl's JSON list of sinks, or of sources where
+/// `inputs`, without the sources that only hear what a sink plays.
+pub(super) fn devices(json: &str, inputs: bool) -> Result<Vec<Device>, String> {
+    let list: Vec<Value> = serde_json::from_str(json).map_err(|e| format!("pactl's list: {e}"))?;
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+    Ok(list
+        .iter()
+        .filter(|d| !(inputs && d["properties"]["device.class"] == "monitor"))
+        .map(|d| {
+            let p = &d["properties"];
+            let name = text(&d["name"]);
+            let description = text(&d["description"]);
+            let (label, kind) = if inputs {
+                (
+                    trimmed(&description, &text(&p["device.profile.description"])),
+                    Kind::Mic,
+                )
+            } else {
+                look(d, &description)
+            };
+            Device {
+                name,
+                index: d["index"].as_u64().unwrap_or(u64::MAX) as u32,
+                label,
+                volume: volume(&d["volume"]),
+                muted: d["mute"].as_bool().unwrap_or(false),
+                kind,
+            }
+        })
+        .collect())
+}
+
+/// The apps playing, in pactl's JSON list of sink inputs.
+pub(super) fn streams(json: &str) -> Result<Vec<Stream>, String> {
+    let list: Vec<Value> = serde_json::from_str(json).map_err(|e| format!("pactl's list: {e}"))?;
+    let apps = crate::widgets::launcher::apps::all();
+    Ok(list
+        .iter()
+        .filter_map(|d| {
+            let (app, icon) = identify(&d["properties"], &apps);
+            let title = d["properties"]["media.name"].as_str().unwrap_or_default();
+            Some(Stream {
+                index: d["index"].as_u64()? as u32,
+                icon,
+                title: if title == app {
+                    String::new()
+                } else {
+                    title.to_owned()
+                },
+                app,
+                volume: volume(&d["volume"]),
+                muted: d["mute"].as_bool().unwrap_or(false),
+                corked: d["corked"].as_bool().unwrap_or(false),
+            })
+        })
+        .collect())
+}
+
+/// The apps recording from `inputs`, in pactl's JSON list of source
+/// outputs: not from a sink's monitor, which hears what plays rather than
+/// the microphone, nor pavucontrol's meters.
+pub(super) fn recordings(json: &str, inputs: &[Device]) -> Result<Vec<Recording>, String> {
+    let list: Vec<Value> = serde_json::from_str(json).map_err(|e| format!("pactl's list: {e}"))?;
+    let apps = crate::widgets::launcher::apps::all();
+    Ok(list
+        .iter()
+        .filter_map(|d| {
+            let p = &d["properties"];
+            let source = d["source"].as_u64()? as u32;
+            let input = inputs.iter().find(|i| i.index == source)?;
+            if p["application.id"] == "org.PulseAudio.pavucontrol"
+                || p["media.name"] == "Peak detect"
+            {
+                return None;
+            }
+            let (app, icon) = identify(p, &apps);
+            Some(Recording {
+                app,
+                icon,
+                muted: input.muted || d["mute"].as_bool().unwrap_or(false),
+                corked: d["corked"].as_bool().unwrap_or(false),
+            })
+        })
+        .collect())
+}
+
+/// What a stream's app is called, and its icon. A stream names its app as
+/// the app likes, which for a browser's call or an Electron app is often
+/// its engine's name, such as "WEBRTC VoiceEngine": the desktop file that
+/// runs it says better, found by the program, by the name, or by the
+/// program's command line, which for an Electron app holds the app's own
+/// folder.
+fn identify(p: &Value, apps: &[crate::widgets::launcher::apps::App]) -> (String, String) {
+    let get = |key: &str| p[key].as_str().unwrap_or_default().to_owned();
+    let binary = get("application.process.binary").to_lowercase();
+    let named = [
+        get("application.name"),
+        get("application.process.binary"),
+        get("node.name"),
+    ]
+    .into_iter()
+    .find(|s| !s.is_empty())
+    .unwrap_or_else(|| "App".into());
+    let program = |exec: &str| {
+        let first = exec.split_whitespace().next().unwrap_or_default();
+        (std::path::Path::new(first).file_name())
+            .and_then(|f| f.to_str())
+            .unwrap_or_default()
+            .to_lowercase()
+    };
+    let cmdline = (p["application.process.id"].as_str())
+        .and_then(|pid| std::fs::read(format!("/proc/{pid}/cmdline")).ok())
+        .map(|b| {
+            String::from_utf8_lossy(&b)
+                .to_lowercase()
+                .replace('\0', " ")
+        })
+        .unwrap_or_default();
+    let in_cmdline = |a: &&crate::widgets::launcher::apps::App| {
+        let word = program(&a.exec);
+        word.len() > 2
+            && !matches!(word.as_str(), "env" | "sh" | "bash" | "flatpak")
+            && (cmdline.contains(&format!("/{word}/")) || cmdline.contains(&format!("/{word}.")))
+    };
+    let found = (apps.iter())
+        .find(|a| !binary.is_empty() && program(&a.exec) == binary)
+        .or_else(|| apps.iter().find(|a| a.name.eq_ignore_ascii_case(&named)))
+        .or_else(|| apps.iter().find(in_cmdline));
+    let icon = get("application.icon_name");
+    match found {
+        Some(a) => {
+            let generic =
+                named.contains("WEBRTC") || named == "Chromium" || named.to_lowercase() == binary;
+            let name = if generic { a.name.clone() } else { named };
+            (
+                name,
+                if icon.is_empty() {
+                    a.icon.clone()
+                } else {
+                    icon
+                },
+            )
+        }
+        None => (named, if icon.is_empty() { binary } else { icon }),
+    }
+}
+
+/// The mean of a volume's channels, 1 at full.
+fn volume(v: &Value) -> f32 {
+    let channels: Vec<f32> = (v.as_object().into_iter())
+        .flat_map(|o| o.values())
+        .filter_map(|c| c["value"].as_f64())
+        .map(|v| v as f32 / 65536.0)
+        .collect();
+    channels.iter().sum::<f32>() / channels.len().max(1) as f32
+}
+
+/// What an output is called, and what it is. A monitor's audio goes by the
+/// monitor's name, which the card's driver reads from it, rather than by
+/// the graphics card's sound controller, which every one of them shares.
+fn look(d: &Value, description: &str) -> (String, Kind) {
+    let p = &d["properties"];
+    let get = |key: &str| p[key].as_str().unwrap_or_default();
+    let (nick, card) = (get("node.nick"), get("alsa.card_name"));
+    let port = d["active_port"].as_str().unwrap_or_default().to_lowercase();
+    let display = card.contains("HDMI")
+        || card.starts_with("HDA NVidia")
+        || card.starts_with("HDA ATI")
+        || nick.starts_with("HDMI")
+        || nick.starts_with("DisplayPort")
+        || port.contains("hdmi");
+    if display {
+        let label = if nick.is_empty() { description } else { nick };
+        return (label.to_owned(), Kind::Display);
+    }
+    let lower = description.to_lowercase();
+    let form = get("device.form_factor");
+    let headphones = port.contains("headphone")
+        || port.contains("headset")
+        || matches!(form, "headset" | "headphone")
+        || lower.contains("headset")
+        || lower.contains("headphone");
+    let kind = if headphones {
+        Kind::Headphones
+    } else {
+        Kind::Speaker
+    };
+    (
+        trimmed(description, get("device.profile.description")),
+        kind,
+    )
+}
+
+/// `description` without the profile it ends in, such as "Analog Stereo",
+/// which says nothing to tell two devices apart.
+fn trimmed(description: &str, profile: &str) -> String {
+    (description.strip_suffix(profile))
+        .filter(|_| !profile.is_empty())
+        .map_or(description, str::trim_end)
+        .to_owned()
+}
+
+// ── Levels ───────────────────────────────────────────────────────────────────
+
+/// How long a stream stays playing after it was last heard: a call's app
+/// keeps its stream open and unpaused, playing silence, long after the
+/// call, which only its level tells; and music has its quiet moments.
+const QUIET: Duration = Duration::from_millis(2500);
+/// The least a sample of the level is off silence, of 128, to be heard.
+const AUDIBLE: u8 = 2;
+
+/// When each stream was last heard, by its number.
+static HEARD: Mutex<BTreeMap<u32, Instant>> = Mutex::new(BTreeMap::new());
+/// The recordings of each unpaused stream's level, by its number.
+static METERS: Mutex<BTreeMap<u32, Child>> = Mutex::new(BTreeMap::new());
+
+fn heard(index: u32) -> bool {
+    lock(&HEARD)
+        .get(&index)
+        .is_some_and(|t| t.elapsed() < QUIET)
+}
+
+/// Each unpaused stream's level is recorded, as pavucontrol's meters are,
+/// at a rate low enough to cost nothing: 8000 samples a second of one
+/// channel. Those that ended or paused stop.
+fn meter(streams: &[Stream]) {
+    if cfg!(test) {
+        return;
+    }
+    let mut meters = lock(&METERS);
+    let live: Vec<u32> = (streams.iter().filter(|s| !s.corked))
+        .map(|s| s.index)
+        .collect();
+    meters.retain(|index, child| {
+        let keep = live.contains(index);
+        if !keep {
+            let _ = child.kill();
+            let _ = child.wait();
+            lock(&HEARD).remove(index);
+        }
+        keep
+    });
+    for index in live {
+        if meters.contains_key(&index) {
+            continue;
+        }
+        let child = Command::new("parec")
+            .args([
+                &format!("--monitor-stream={index}"),
+                "--raw",
+                "--channels=1",
+                "--rate=8000",
+                "--format=u8",
+                "--latency-msec=50",
+                "--client-name=tonish",
+                "--stream-name=level",
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn();
+        let mut child = match child {
+            Ok(c) => c,
+            Err(e) => {
+                warn!("cannot hear a stream's level: {e}");
+                return;
+            }
+        };
+        let Some(mut out) = child.stdout.take() else {
+            continue;
+        };
+        meters.insert(index, child);
+        sync::spawn("sound level", "a stream's level", move || {
+            let mut chunk = [0u8; 400];
+            let mut was = false;
+            while out.read_exact(&mut chunk).is_ok() {
+                let peak = chunk.iter().map(|b| b.abs_diff(128)).max().unwrap_or(0);
+                if peak >= AUDIBLE {
+                    lock(&HEARD).insert(index, Instant::now());
+                }
+                // Only as it starts or stops being heard, for the bar.
+                let now = heard(index);
+                if now != was {
+                    was = now;
+                    tell();
+                }
+            }
+        });
+    }
+}
+
+// ── Setting ──────────────────────────────────────────────────────────────────
+
+/// The volume asked for last and not yet set, which a drag replaces many
+/// times while pactl sets one: only the latest is set.
+static WANTED: Mutex<Option<(Target, String, f32)>> = Mutex::new(None);
+static SETTING: AtomicBool = AtomicBool::new(false);
+
+/// `t`'s volume at `share` of full.
+pub(super) fn set_volume(t: Target, share: f32) {
+    let share = share.clamp(0.0, 1.5);
+    let name = {
+        let mut audio = lock(&AUDIO);
+        let Some(Ok(a)) = audio.as_mut() else {
+            return;
+        };
+        let Some((name, volume, _)) = a.level_mut(t) else {
+            return;
+        };
+        // A held slider asks at every frame, each of which this would
+        // otherwise draw again.
+        if (*volume - share).abs() < 0.0005 {
+            return;
+        }
+        *volume = share;
+        name
+    };
+    tell();
+    let mut wanted = lock(&WANTED);
+    *wanted = Some((t, name, share));
+    if SETTING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    drop(wanted);
+    sync::spawn("volume", "setting the volume", || {
+        loop {
+            let next = {
+                let mut wanted = lock(&WANTED);
+                let next = wanted.take();
+                if next.is_none() {
+                    SETTING.store(false, Ordering::Relaxed);
+                }
+                next
+            };
+            let Some((t, name, share)) = next else {
+                break;
+            };
+            let percent = format!("{}%", (share * 100.0).round());
+            if let Err(e) = pactl(&[t.commands().0, &name, &percent]) {
+                warn!("cannot set the volume: {e}");
+            }
+        }
+    });
+}
+
+/// `t`'s volume `by` a share of full from where it is, as a wheel turns
+/// it, to `most` at the most, or where it is if that is higher.
+pub(super) fn step(t: Target, by: f32, most: f32) {
+    let Some(now) = (audio().and_then(Result::ok)).and_then(|a| a.level(t).map(|(v, _)| v)) else {
+        return;
+    };
+    // To whole steps, so that a wheel lands on round figures.
+    let to = ((now + by) / by.abs()).round() * by.abs();
+    set_volume(t, to.clamp(0.0, most.max(now)));
+}
+
+pub(super) fn toggle_mute(t: Target) {
+    let (name, muted) = {
+        let mut audio = lock(&AUDIO);
+        let Some(Ok(a)) = audio.as_mut() else {
+            return;
+        };
+        let Some((name, _, muted)) = a.level_mut(t) else {
+            return;
+        };
+        *muted = !*muted;
+        (name, *muted)
+    };
+    tell();
+    sync::spawn("mute", "muting", move || {
+        if let Err(e) = pactl(&[t.commands().1, &name, if muted { "1" } else { "0" }]) {
+            warn!("cannot mute: {e}");
+        }
+    });
+}
+
+/// Device `name` becomes the output in use, or the input.
+pub(super) fn choose(output: bool, name: &str) {
+    {
+        let mut audio = lock(&AUDIO);
+        let Some(Ok(a)) = audio.as_mut() else {
+            return;
+        };
+        if output {
+            a.output = name.to_owned();
+        } else {
+            a.input = name.to_owned();
+        }
+    }
+    tell();
+    let what = if output {
+        "set-default-sink"
+    } else {
+        "set-default-source"
+    };
+    let name = name.to_owned();
+    info!(device = %name, output, "sound device chosen");
+    sync::spawn("sound device", "choosing a sound device", move || {
+        if let Err(e) = pactl(&[what, &name]) {
+            warn!("cannot choose the sound device: {e}");
+        }
+    });
+}

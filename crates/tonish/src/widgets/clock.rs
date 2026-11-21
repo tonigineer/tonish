@@ -10,19 +10,20 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Zoned};
 use renderer::{Circle, Point, Scene};
 
-use super::{Pen, Widget};
+use super::glyphs::Glyph;
+use super::{Pen, Widget, sheet};
 use crate::config;
 use crate::fonts::{Family, Fonts};
 
 /// The room on either side of its text on the bar.
 const PAD: f32 = 6.0;
 
-/// At [`fonts::SHIPPED`](crate::fonts::SHIPPED): the panel's size; the room at its sides and below its
-/// grip; the sizes of the time, the date, the weekdays and the days; and the
-/// height of a week.
-pub(crate) const PANEL: (f32, f32) = (280.0, 344.0);
+/// At [`fonts::SHIPPED`](crate::fonts::SHIPPED): the panel's size; the room at its sides, and where
+/// the time starts, below the heading every panel has; the sizes of the
+/// time, the date, the weekdays and the days; and the height of a week.
+const PANEL: (f32, f32) = (280.0, 384.0);
 const SIDE: f32 = 20.0;
-const TOP: f32 = 30.0;
+const TOP: f32 = sheet::HEADER + 6.0;
 const TIME: f32 = 40.0;
 const DATE: f32 = 14.0;
 const WEEKDAY: f32 = 11.0;
@@ -180,14 +181,39 @@ impl Widget for Clock {
     }
 
     /// Taller for every line of the panel past two, which it was made for.
+    fn panel_button(&self) -> (f32, f32) {
+        let (x, y) = crate::widgets::sheet::BUTTON;
+        (self.grown(x), self.grown(y))
+    }
+
     fn panel_size(&self) -> (f32, f32) {
         let lines = self.panel.lines().count() as f32;
         let height = PANEL.1 + (lines - 2.0) * (DATE + 8.0);
         (self.grown(PANEL.0), self.grown(height))
     }
 
-    fn hover(&self, now: &Zoned) -> Option<String> {
-        (!self.hover.trim().is_empty()).then(|| text(&self.hover, now))
+    fn hover(&self, now: &Zoned) -> Option<super::Hover> {
+        use super::hover::{Mark, Tone};
+        (!self.hover.trim().is_empty()).then(|| {
+            let zone = now.time_zone().iana_name().unwrap_or("local").to_owned();
+            let secs = f32::from(now.hour()) * 3600.0
+                + f32::from(now.minute()) * 60.0
+                + f32::from(now.second());
+            let week: f32 = now.strftime("%V").to_string().parse().unwrap_or(0.0);
+            super::Hover::titled(text(&self.hover, now))
+                .meter(
+                    Mark::Glyph(Glyph::Clock),
+                    Tone::Accent,
+                    secs / 86400.0,
+                    zone,
+                )
+                .meter(
+                    Mark::Glyph(Glyph::Calendar),
+                    Tone::Second,
+                    week / 52.0,
+                    format!("week {week:.0}"),
+                )
+        })
     }
 
     fn draw_panel(
@@ -204,6 +230,21 @@ impl Widget for Clock {
         let (t, now) = (pen.theme, pen.now);
         let ink = |a: f32| t.on_surface.alpha(a * fade);
         let g = |v: f32| self.grown(v);
+        let zone = now.time_zone().iana_name().unwrap_or_default().to_owned();
+        let across = (p0.x + g(SIDE), p1.x - g(SIDE));
+        let words = ("Clock", zone.as_str());
+        let primary = t.primary;
+        sheet::heading(
+            scene,
+            pen,
+            p0,
+            g,
+            across,
+            Glyph::Clock,
+            words,
+            primary,
+            fade,
+        );
         let (side, time_size, date, weekday, day_size, week) =
             (g(SIDE), g(TIME), g(DATE), g(WEEKDAY), g(DAY), g(WEEK));
         let middle = (p0.x + p1.x) / 2.0;
@@ -341,7 +382,21 @@ mod tests {
         assert_eq!(clock("{:%H:%M}").hover(&now), None);
         let mut with = clock("{:%H:%M}");
         with.hover = "{:%A}".into();
-        assert_eq!(with.hover(&now).as_deref(), Some("Monday"));
+        assert_eq!(
+            with.hover(&now).and_then(|h| h.title),
+            Some("Monday".into())
+        );
+    }
+
+    /// Its zone, with how much of the day has gone, and its week, with how
+    /// much of the year.
+    #[test]
+    fn the_hover_tells_the_zone_and_the_week_with_their_shares() {
+        let mut c = clock("{:%H:%M}");
+        c.hover = "{:%A}".into();
+        let h = c.hover(&at(18, 0, 0, 0)).unwrap();
+        let lines: Vec<_> = h.items.iter().map(|i| (i.text.as_str(), i.share)).collect();
+        assert_eq!(lines, [("UTC", Some(0.75)), ("week 45", Some(45.0 / 52.0))]);
     }
 
     #[test]

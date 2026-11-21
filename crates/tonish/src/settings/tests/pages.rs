@@ -135,21 +135,14 @@ fn a_press_on_a_page_or_a_tab_shows_it() {
 }
 
 #[test]
-fn close_and_full_are_in_the_header_and_no_reset_for_everything() {
+fn the_button_and_full_are_in_the_header_and_no_reset_for_everything() {
     let mut s = Settings::default();
     let config = Config::default();
-    assert_eq!(
-        s.press(
-            middle(close_rect(m(), size().0)),
-            card(),
-            &config,
-            SCREEN,
-            &some()
-        ),
-        Response::Close
-    );
+    // The card's own button, which closes them as it closes any panel.
+    let [c0, c1] = close_rect(m(), size().0);
+    let (w, h) = (size().0, m().header());
+    assert_eq!(s.button(w), (w - (c0.x + c1.x) / 2.0, h));
     let [f0, f1] = full_rect(m(), size().0);
-    let [c0, _] = close_rect(m(), size().0);
     assert!(f1.x <= c0.x);
     // Left of them, where Reset was, nothing.
     let left = (f0.x - 30.0, m().header());

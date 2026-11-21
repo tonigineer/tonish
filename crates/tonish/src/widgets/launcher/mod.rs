@@ -9,7 +9,7 @@
 //! where the settings ask, in the card, which then drops from the top of
 //! the monitor or floats in its middle.
 
-mod apps;
+pub(crate) mod apps;
 mod command;
 mod draw;
 mod history;
@@ -36,11 +36,11 @@ pub use state::{
 pub const NAME: &str = "launcher";
 
 /// At the shipped text size, [`fonts::SHIPPED`](crate::fonts::SHIPPED): a row of the list with its description and without; the
-/// room above the rows, for the card's grip, below them and at their sides;
-/// and the field's band in a card that holds it.
+/// room above the rows, for the heading every panel has, below them and at
+/// their sides; and the field's band in a card that holds it.
 const ROW_TALL: f32 = 44.0;
 const ROW_SHORT: f32 = 32.0;
-const TOP: f32 = 22.0;
+const TOP: f32 = 8.0;
 const BOTTOM: f32 = 10.0;
 const SIDE: f32 = 10.0;
 const FIELD: f32 = 40.0;
@@ -102,6 +102,9 @@ pub struct Launcher {
     /// end of: from the start toward the middle, from the end toward it,
     /// and from the middle both ways.
     pub toward: Part,
+    /// Without it, the widget takes no room on the bar, and the field
+    /// unrolls from its left end, since there is no icon to grow out of.
+    icon: bool,
     width: f32,
     placeholder: String,
     descriptions: bool,
@@ -139,12 +142,17 @@ impl Launcher {
             color: color.to_owned(),
         };
         Self {
-            length: (ICON + 10.0) * k,
+            length: if settings.icon {
+                (ICON + 10.0) * k
+            } else {
+                0.0
+            },
             k,
             size,
             across: fit.inner(),
             orientation: fit.orientation,
             toward: Part::Start,
+            icon: settings.icon,
             width: settings.width,
             placeholder: settings.placeholder.clone(),
             descriptions: settings.descriptions,
@@ -187,6 +195,9 @@ impl Launcher {
             Part::End => (b - w, b),
             Part::Middle => (c - w / 2.0, c + w / 2.0),
         };
+        if !self.icon {
+            return (ta, ta + w * g);
+        }
         (a + (ta - a) * g, b + (tb - b) * g)
     }
 
@@ -227,6 +238,17 @@ impl Widget for Launcher {
         NAME
     }
 
+    fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
+        use super::glyphs::Glyph;
+        use super::hover::{Mark, Tone};
+        Some(
+            super::Hover::default()
+                .item(Mark::Glyph(Glyph::Search), Tone::Accent, "apps")
+                .item(Mark::Sign("!"), Tone::Second, "run a command")
+                .item(Mark::Sign(":"), Tone::Alert, "tonish's command line"),
+        )
+    }
+
     fn length(&self) -> f32 {
         self.length
     }
@@ -239,6 +261,9 @@ impl Widget for Launcher {
         let s = state();
         let here = s.here();
         if self.inline() || self.orientation != Orientation::Horizontal {
+            if !self.icon {
+                return;
+            }
             let color = if here && s.opened.is_some() {
                 self.color(t, s.mode())
             } else {
@@ -249,12 +274,17 @@ impl Widget for Launcher {
         }
         let g = if here { s.openness() } else { 0.0 };
         if g <= 0.0 {
-            self.icon(scene, center, t.on_surface);
+            if self.icon {
+                self.icon(scene, center, t.on_surface);
+            }
             return;
         }
         let (x0, x1) = self.field(center.x, g);
         let h = self.across.min(self.grown(26.0)).max(12.0);
-        self.draw_field(scene, pen, &s, (x0, x1), center.y, h, g);
+        // Unrolling from nothing, it fades in faster than it opens, or it
+        // would read as a fade rather than a movement.
+        let fade = if self.icon { g } else { (g * 2.0).min(1.0) };
+        self.draw_field(scene, pen, &s, (x0, x1), center.y, h, fade);
     }
 
     /// What is typed, `open` while the field is empty, or `closed`: a
@@ -270,6 +300,11 @@ impl Widget for Launcher {
 
     /// As tall as what the list shows; on the bar, one row while it shows
     /// nothing, folded into it; holding the field, the field alone.
+    fn panel_button(&self) -> (f32, f32) {
+        let (x, y) = crate::widgets::sheet::BUTTON;
+        (self.grown(x), self.grown(y))
+    }
+
     fn panel_size(&self) -> (f32, f32) {
         let rows = state().rows();
         if self.inline() {

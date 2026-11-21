@@ -32,13 +32,13 @@ impl Engine {
         };
         match on {
             On::Surface(_, si) => self.app.draw(id, si, &mut paint),
-            On::Popup => self.app.draw_popup(&mut paint),
+            On::Popup(output) => self.app.draw_popup(output, &mut paint),
         }
         let animating = self.draw_always || self.app.animating(on);
         let unpaced = self.draw_always && self.app.max_fps(on).is_none();
         let px = scale.pixels(size);
         let monitor = name(&self.outs[oi].info).to_owned();
-        let Some(surf) = surface(&mut self.outs, &mut self.popup, t) else {
+        let Some(surf) = surface(&mut self.outs, &mut self.popups, t) else {
             return;
         };
         surf.drawn_at = Some(started);
@@ -90,8 +90,10 @@ impl Engine {
         }
         scale.apply(surf.role.wl_surface(), size);
         self.draw_cpu(t, &monitor, px, factor);
-        if on == On::Popup {
-            self.popup_waits = None;
+        if let On::Popup(output) = on
+            && let Some(p) = self.shown_mut(output)
+        {
+            p.waits = None;
         }
         let took = started.elapsed();
         debug!(
@@ -129,7 +131,7 @@ impl Engine {
             }
         };
         renderer::cpu::draw(px, w as usize, h as usize, scale, &self.scene.shapes);
-        let Some(surf) = surface(&mut self.outs, &mut self.popup, t) else {
+        let Some(surf) = surface(&mut self.outs, &mut self.popups, t) else {
             return;
         };
         let ws = surf.role.wl_surface();
@@ -150,7 +152,7 @@ impl Engine {
         let Some(t) = self.target_of(ws) else {
             return false;
         };
-        if let Some(surf) = surface(&mut self.outs, &mut self.popup, t) {
+        if let Some(surf) = surface(&mut self.outs, &mut self.popups, t) {
             forget(surf);
         }
         self.draw(t);
@@ -187,7 +189,7 @@ impl CompositorHandler for Engine {
             return;
         };
         let on = self.on_of(t);
-        let Some(surf) = surface(&mut self.outs, &mut self.popup, t) else {
+        let Some(surf) = surface(&mut self.outs, &mut self.popups, t) else {
             return;
         };
         surf.frame_pending = false;
@@ -210,7 +212,7 @@ impl CompositorHandler for Engine {
                     });
                 match timer {
                     Ok(token) => {
-                        if let Some(surf) = surface(&mut self.outs, &mut self.popup, t) {
+                        if let Some(surf) = surface(&mut self.outs, &mut self.popups, t) {
                             surf.timer = Some(token);
                         }
                     }

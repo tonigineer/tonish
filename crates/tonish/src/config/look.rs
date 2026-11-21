@@ -94,6 +94,69 @@ pub struct Hud {
     pub show: bool,
 }
 
+/// What a widget shows while the pointer rests on it.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HoverLook {
+    /// In milliseconds, how long the pointer rests before it shows.
+    #[serde(deserialize_with = "hover_delay")]
+    pub delay: f32,
+    /// Its values side by side on one line, or one under the other.
+    #[serde(rename = "layout", deserialize_with = "hover_layout")]
+    pub column: bool,
+    /// Its text, as a share of the bar's.
+    #[serde(deserialize_with = "hover_size")]
+    pub size: f32,
+    #[serde(deserialize_with = "hover_radius")]
+    pub radius: f32,
+    /// The width of the line round it, 0 for none.
+    #[serde(deserialize_with = "hover_border")]
+    pub border: f32,
+    /// How dark its shadow is, from 0, none, to 1.
+    #[serde(deserialize_with = "hover_shadow")]
+    pub shadow: f32,
+    /// Its values in the scheme's colours, or all in its text's.
+    pub colors: bool,
+    /// How far it floats from the bar.
+    #[serde(deserialize_with = "hover_gap")]
+    pub gap: f32,
+}
+
+fn hover_delay<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("delay", 0.0, 3000.0, f32::deserialize(d)?)
+}
+
+fn hover_layout<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    use serde::de::Error;
+    match String::deserialize(d)?.as_str() {
+        "row" => Ok(false),
+        "column" => Ok(true),
+        other => Err(D::Error::custom(format!(
+            "layout {other:?} is neither \"row\" nor \"column\""
+        ))),
+    }
+}
+
+fn hover_size<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("size", 0.6, 1.5, f32::deserialize(d)?)
+}
+
+fn hover_radius<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("radius", 0.0, 24.0, f32::deserialize(d)?)
+}
+
+fn hover_border<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("border", 0.0, 3.0, f32::deserialize(d)?)
+}
+
+fn hover_shadow<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("shadow", 0.0, 1.0, f32::deserialize(d)?)
+}
+
+fn hover_gap<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("gap", 0.0, 40.0, f32::deserialize(d)?)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Bar {
@@ -127,4 +190,18 @@ pub struct Panels {
     pub radius: [f32; 4],
     #[serde(deserialize_with = "inverse_radius")]
     pub inverse_radius: f32,
+    /// How long a panel hanging from the bar stays once the pointer has
+    /// gone from it and from the bar, in milliseconds; 0 keeps it until a
+    /// click elsewhere.
+    #[serde(deserialize_with = "close_after")]
+    pub close_after: f32,
+}
+
+fn close_after<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within(
+        "close_after",
+        0.0,
+        10000.0,
+        <f32 as serde::Deserialize>::deserialize(d)?,
+    )
 }

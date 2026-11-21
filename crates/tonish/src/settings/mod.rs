@@ -29,6 +29,7 @@ mod fontlist;
 mod layout;
 mod metrics;
 mod pages;
+mod paints;
 mod picker;
 mod presets;
 mod schemes;
@@ -51,6 +52,21 @@ impl Settings {
     /// section unfolded and scrolled to.
     pub(crate) fn show(&mut self, path: &str, size: (f32, f32)) {
         tests::show_on(self, size, path);
+    }
+
+    /// As [`Settings::field_on`], the middle of the toggle of row `path`.
+    pub(crate) fn toggle_on(&mut self, path: &str, card: [Point; 2]) -> (f32, f32) {
+        let size = (card[1].x - card[0].x, card[1].y - card[0].y);
+        let [a, b] = layout::toggle_rect(&tests::show_on(self, size, path));
+        (card[0].x + (a.x + b.x) / 2.0, card[0].y + (a.y + b.y) / 2.0)
+    }
+
+    /// As [`Settings::field_on`], the middle of the dot before row `path`,
+    /// which the panel shows once it set the row.
+    pub(crate) fn unset_on(&mut self, path: &str, card: [Point; 2]) -> (f32, f32) {
+        let size = (card[1].x - card[0].x, card[1].y - card[0].y);
+        let [a, b] = layout::dot_rect(&tests::show_on(self, size, path));
+        (card[0].x + (a.x + b.x) / 2.0, card[0].y + (a.y + b.y) / 2.0)
     }
 }
 mod widgets;
@@ -162,6 +178,15 @@ pub struct Settings {
     /// strip, which draws it as the bar does, measured as the panel was
     /// drawn.
     widget_lengths: HashMap<String, f32>,
+    /// The bar's thickness, as the parts were last taken, which the strip
+    /// draws the bar at.
+    bar_thickness: f32,
+    /// The workspaces' kind of mark, as the parts were last taken, which
+    /// picks the one of their looks' rows that shows.
+    marks: String,
+    /// The chip last clicked, by its part and its place there, which a
+    /// name can't tell among spacers of one width.
+    chosen: Option<(usize, usize)>,
     /// The size of the panel of the widget whose settings show, measured as
     /// it was drawn.
     preview_size: Option<(f32, f32)>,
@@ -171,6 +196,11 @@ pub struct Settings {
     picking: Option<Kind>,
     /// The colour schemes are open.
     schemes: bool,
+    /// The sheet of colours is open, for the row of this setting.
+    painting: Option<&'static str>,
+    /// Whether the traffic has colours of its own, as the parts were last
+    /// taken, which shows its colours' rows.
+    net_custom: bool,
     /// How far down each memory part's list is scrolled, in pixels.
     mem_scroll: [f32; 3],
     /// While the list of fonts is open, how far it is scrolled, and the
@@ -200,6 +230,13 @@ impl Settings {
     /// drawn.
     pub fn live(&self) -> bool {
         self.page == pages::ABOUT || self.previewing
+    }
+
+    /// Where their heading has the button that closes them, from the top
+    /// right corner of their card, `width` wide.
+    pub fn button(&self, width: f32) -> (f32, f32) {
+        let [c0, c1] = layout::close_rect(self.m, width);
+        (width - (c0.x + c1.x) / 2.0, (c0.y + c1.y) / 2.0)
     }
 
     /// Whether it fills the monitor, rather than hangs as a panel.
@@ -249,6 +286,7 @@ impl Settings {
         if self.full
             && self.picking.is_none()
             && !self.schemes
+            && self.painting.is_none()
             && self.held.is_none()
             && let Some(row) = self.row_at(local, size)
             && demo::shows(row.path)
@@ -294,6 +332,9 @@ impl Settings {
         if self.schemes {
             return self.press_schemes(hit);
         }
+        if let Some(path) = self.painting {
+            return self.press_paint(path, hit);
+        }
         if let Some(Hit::Bar(bar)) = hit {
             self.bar = Some(bar);
             self.drag_bar(bar, local, size);
@@ -303,18 +344,26 @@ impl Settings {
             self.press_chip(part, i, local, size);
             return Response::Redraw;
         }
+        if let Some(Hit::AddSpacer) = hit {
+            return self.add_spacer();
+        }
+        if let Some(Hit::RemoveSpacer) = hit {
+            return self.remove_spacer();
+        }
         if self.font_list.is_some() {
             return self.press_fonts(hit);
         }
         match hit {
-            None | Some(Hit::Sheet) | Some(Hit::Look(_)) | Some(Hit::Scheme(_)) => {
-                Response::Nothing
-            }
+            None | Some(Hit::Sheet) | Some(Hit::Look(_)) | Some(Hit::Scheme(_))
+            | Some(Hit::Paint(_)) => Response::Nothing,
             Some(Hit::SchemeButton) => {
                 self.schemes = true;
                 Response::Redraw
             }
-            Some(Hit::Close) => Response::Close,
+            Some(Hit::PaintButton(path)) => {
+                self.painting = Some(path);
+                Response::Redraw
+            }
             Some(Hit::Unset(path)) => {
                 // Reset, it has nothing to compare any more.
                 if self.changed.as_ref().is_some_and(|(p, _)| *p == path) {
@@ -335,6 +384,14 @@ impl Settings {
                 self.keep = None;
                 self.refocus(self.tab(size));
                 Response::Redraw
+            }
+            // As a panel, the Bar page's widgets are a section that opens it
+            // filling the monitor, where they are placed and set.
+            Some(Hit::Tab(i) | Hit::Heading(i)) if self.bar_panel_opener(i) => {
+                self.full = true;
+                self.keep = Some(i);
+                self.refocus(i);
+                Response::Full(true)
             }
             Some(Hit::Tab(i)) if self.show_section(i, size) => Response::Redraw,
             Some(Hit::Tab(_)) => Response::Nothing,
@@ -360,6 +417,7 @@ impl Settings {
                 Response::Redraw
             }
             Some(Hit::FontItem(_)) | Some(Hit::Bar(_)) | Some(Hit::Chip(..)) => Response::Nothing,
+            Some(Hit::AddSpacer | Hit::RemoveSpacer) => Response::Nothing,
             Some(Hit::Code(i)) => self.press_code(i, size, config),
             Some(Hit::Field(path)) => self.press_field(path, local, size, config),
             Some(Hit::Slider(path)) => {

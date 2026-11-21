@@ -42,6 +42,16 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: Action,
     },
+    /// The operating system's logo on the bar: print the system's name, or open, close or toggle its panel
+    Os {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
+    /// The sound on the bar: print the output's and the input's volume, or open, close or toggle its panel
+    Sound {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
     /// The launcher on the bar: print what is typed in it, or open, close or toggle it, ready to type into
     Launcher {
         #[arg(value_enum, default_value_t)]
@@ -92,6 +102,8 @@ impl Message {
             Message::Net { action } => format!("net {}", action.name()),
             Message::System { action } => format!("system {}", action.name()),
             Message::Gpu { action } => format!("gpu {}", action.name()),
+            Message::Os { action } => format!("os {}", action.name()),
+            Message::Sound { action } => format!("sound {}", action.name()),
             Message::Launcher { action } => format!("launcher {}", action.name()),
             Message::Vim => "vim".into(),
         }
@@ -158,6 +170,8 @@ mod tests {
             messages.push(Message::Net { action });
             messages.push(Message::System { action });
             messages.push(Message::Gpu { action });
+            messages.push(Message::Os { action });
+            messages.push(Message::Sound { action });
             messages.push(Message::Launcher { action });
         }
         for message in messages {

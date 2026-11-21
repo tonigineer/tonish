@@ -12,6 +12,7 @@ pub mod fonts;
 pub mod frame;
 pub mod hang;
 pub mod hud;
+pub mod hyprland;
 pub mod icons;
 pub mod ipc;
 pub mod liquid;

@@ -8,11 +8,12 @@ use super::picker::preview;
 use super::scroll::{Run, mark};
 use super::*;
 use crate::changes::{Changes, Value};
-use crate::config::{self, Config};
+use crate::config::Config;
 use crate::fonts::Family;
 use crate::looks::{self, Ink, Look};
 use crate::motion::smoothstep;
-use crate::widgets::{Align, Pen};
+use crate::widgets::glyphs::Glyph;
+use crate::widgets::{Align, Pen, sheet};
 
 impl Settings {
     /// On the card `card`, `fade` from 0 to 1 as it opens, on a monitor
@@ -64,9 +65,19 @@ impl Settings {
         self.draw_pages(card, size.1);
         let laid = self.lay(size);
         self.draw_tabs(card, size, &laid.run);
-        let shown = card
-            .scene
-            .set_window(Some(self.rows_window(card, size, &laid.run)));
+        // Where the strip stays at the top of the room, what scrolls on
+        // shows only beneath it, fading in there as it does at the room's
+        // top; the strip and the panel are drawn after, over the room.
+        let room = self.rows_window(card, size, &laid.run);
+        let strip = laid.strip.map(|i| laid.groups[i].1);
+        let beneath = laid.pin.map(|pin| Window {
+            rect: [
+                Point::new(room.rect[0].x, card.at(0.0, pin).y),
+                room.rect[1],
+            ],
+            fade: [0.0, ROWS_FADE, 0.0, room.fade[3]],
+        });
+        let shown = card.scene.set_window(Some(beneath.unwrap_or(room)));
         let (x0, _) = self.column(size);
         // What lies wholly beyond the room is left out, which on a long page
         // is most of it.
@@ -89,23 +100,53 @@ impl Settings {
             let middle = y + self.m.heading() / 2.0;
             let theme = card.pen.theme;
             let arrow = theme.surface.mix(theme.on_surface, 0.6).alpha(card.fade);
-            chevron(card.scene, card.at(x0 + 15.0, middle), open, arrow);
+            if self.bar_panel_opener(i) {
+                full_button(card.scene, card.at(x0 + 15.0, middle), false, arrow);
+            } else {
+                chevron(card.scene, card.at(x0 + 15.0, middle), open, arrow);
+            }
             let at = card.at(x0 + 27.0, middle + 1.0);
             card.write(name, at, Align::Start, self.m.label() + 1.0, card.ink(0.92));
         }
+        let m = self.m;
+        let group = move |card: &mut Card, title: &str, g: [Point; 2]| {
+            card.fill(g, 10.0, card.ink(0.035));
+            let y = g[0].y + m.title() / 2.0 + 2.0;
+            let at = card.at(g[0].x + m.inset(), y);
+            card.write(title, at, Align::Start, m.small(), card.ink(0.45));
+        };
         for &(title, g) in &laid.groups {
-            if !seen(g[0].y, g[1].y) {
+            if !seen(g[0].y, g[1].y) || Some(g) == strip {
                 continue;
             }
-            card.fill(g, 10.0, card.ink(0.035));
-            let y = g[0].y + self.m.title() / 2.0 + 2.0;
-            let at = card.at(g[0].x + self.m.inset(), y);
-            card.write(title, at, Align::Start, self.m.small(), card.ink(0.45));
+            group(card, title, g);
         }
         let stage = laid.stage.filter(|[a, b]| seen(a.y, b.y));
         let focused = stage.and(self.focused()).map(|(row, _)| row.path);
         let mut carets = None;
-        for p in laid.rows {
+        let (stuck, rows): (Vec<_>, Vec<_>) =
+            (laid.rows.into_iter()).partition(|p| Some(p.group) == strip);
+        for p in rows {
+            if !seen(p.top(), p.top() + p.height) {
+                continue;
+            }
+            self.draw_row(card, &p, focused == Some(p.row.path), changes, size);
+            carets = carets.or(self.draw_control(card, &p, config, screen));
+        }
+        // The motions' animation runs its frames only while it is in sight.
+        self.staged = stage.is_some();
+        if let Some(stage) = stage {
+            self.draw_stage(card, stage, (config, screen, changes), now);
+        }
+        card.scene.set_window(Some(room));
+        if let Some(i) = laid
+            .strip
+            .filter(|_| strip.is_some_and(|[a, b]| seen(a.y, b.y)))
+        {
+            let (title, g) = laid.groups[i];
+            group(card, title, g);
+        }
+        for p in stuck {
             if !seen(p.top(), p.top() + p.height) {
                 continue;
             }
@@ -119,13 +160,11 @@ impl Settings {
         if let Some(r) = preview {
             self.draw_preview(card, r, config);
         }
-        // The motions' animation runs its frames only while it is in sight.
-        self.staged = stage.is_some();
-        if let Some(stage) = stage {
-            self.draw_stage(card, stage, (config, screen, changes), now);
-        }
         card.scene.set_window(shown);
-        let sheet = self.picking.is_some() || self.font_list.is_some() || self.schemes;
+        let sheet = self.picking.is_some()
+            || self.font_list.is_some()
+            || self.schemes
+            || self.painting.is_some();
         if let Some((a, b)) = self.rows_thumb(size).filter(|_| !sheet) {
             let [_, v1] = self.view(size);
             let lit = self.lit(Hit::Bar(Bar::Rows)) || self.bar == Some(Bar::Rows);
@@ -143,6 +182,7 @@ impl Settings {
         if self.schemes {
             self.draw_schemes(card, size, config);
         }
+        self.draw_paints(card, size, config);
         if let Some(top) = self.font_list {
             self.draw_fonts(card, size, top, config);
         }
@@ -153,14 +193,29 @@ impl Settings {
         self.hovered == Some(hit)
     }
 
+    /// The heading every panel has, the button that closes them left to the
+    /// card, and before it the one that fills the monitor, which only the
+    /// settings have.
     fn draw_header(&self, card: &mut Card, size: (f32, f32)) {
         let lit = |hit: Hit| if self.lit(hit) { 0.95 } else { 0.6 };
-        let at = card.at(22.0, self.m.header());
-        card.write("SETTINGS", at, Align::Start, self.m.small(), card.ink(0.55));
-        let [c0, c1] = close_rect(self.m, size.0);
-        let close = card.at((c0.x + c1.x) / 2.0, self.m.header());
-        card.text("×", close, 17.0, card.ink(lit(Hit::Close)));
+        let k = self.m.header() / sheet::BUTTON.1;
         let [f0, f1] = full_rect(self.m, size.0);
+        let across = (card.p0.x + sheet::INSET * k, card.p0.x + f0.x + 18.0 * k);
+        let color = card.pen.theme.primary;
+        let (p0, fade) = (card.p0, card.fade);
+        let words = ("Settings", "");
+        let g = |v: f32| v * k;
+        sheet::heading(
+            card.scene,
+            card.pen,
+            p0,
+            g,
+            across,
+            Glyph::Gear,
+            words,
+            color,
+            fade,
+        );
         let middle = card.at((f0.x + f1.x) / 2.0, self.m.header());
         let color = card.ink(lit(Hit::Full));
         full_button(card.scene, middle, self.full, color);
@@ -183,6 +238,22 @@ impl Settings {
         }
     }
 
+    /// A rule: its caption, written as a group's title is, and a line from
+    /// it to the group's far side.
+    fn draw_rule(&self, card: &mut Card, p: &Placed) {
+        let [g0, g1] = p.group;
+        let size = self.m.small();
+        let y = p.top() + p.height / 2.0 + 2.0;
+        let (x0, x1) = (g0.x + self.m.inset(), g1.x - self.m.inset());
+        let ink = card.ink(0.45);
+        card.write(p.row.label, card.at(x0, y), Align::Start, size, ink);
+        let w = card.pen.width(p.row.label, size);
+        let mid = card.pen.capitals(card.p0.y + y, size) - card.p0.y;
+        let line = rect(x0 + w + 10.0, mid - 0.5, x1, mid + 0.5);
+        let ink = card.ink(0.12);
+        card.fill(line, 0.5, ink);
+    }
+
     /// Row `p` but for its control: lit while its motion's animation shows,
     /// the dot before it while the panel set what it sets, its label, and
     /// filling the monitor, what it does.
@@ -194,6 +265,10 @@ impl Settings {
         changes: &Changes,
         size: (f32, f32),
     ) {
+        if matches!(p.row.control, Control::Rule) {
+            self.draw_rule(card, p);
+            return;
+        }
         if focused {
             let [g0, g1] = p.group;
             let lit = rect(
@@ -296,7 +371,9 @@ impl Settings {
             Control::Font => self.draw_font_button(card, p, config),
             Control::Scheme => self.draw_scheme_button(card, p, config),
             Control::Board(b) => self.draw_board(card, p, b, config),
+            Control::Rule => {}
             Control::Colors(colors) => self.draw_colors(card, p, colors, &value),
+            Control::Paint(role) => self.draw_paint(card, p, role, &value),
             Control::Text(check) => {
                 let lit = self.lit(Hit::Field(path));
                 return self.draw_field(card, p, (&value, check), lit);
@@ -358,7 +435,7 @@ impl Settings {
         for (i, (_, hex)) in colors.iter().enumerate() {
             let (middle, _) = swatch(p, i, n);
             let center = card.at(middle.x, middle.y);
-            let color = config::parse_color(hex).unwrap_or(card.pen.theme.surface);
+            let color = card.pen.theme.role(hex).unwrap_or(card.pen.theme.surface);
             // A ring round each, which keeps a colour as dark as the panel
             // in sight on it.
             let dot = Circle {

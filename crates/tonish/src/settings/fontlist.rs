@@ -130,7 +130,6 @@ impl Settings {
     /// press beside the list closes it.
     pub(super) fn press_fonts(&mut self, hit: Option<Hit>) -> Response {
         match hit {
-            Some(Hit::Close) => Response::Close,
             Some(Hit::FontItem(i)) => {
                 self.font_list = None;
                 let family = families()[i].clone();

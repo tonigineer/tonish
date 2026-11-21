@@ -32,6 +32,12 @@ impl Font {
             .map_or(size * 1.2, |m| m.new_line_size)
     }
 
+    /// Whether it has a glyph for `ch`, rather than the box it draws for a
+    /// sign it lacks.
+    pub fn has(&self, ch: char) -> bool {
+        self.font.has_glyph(ch)
+    }
+
     /// How wide `text` is at `size`, in logical pixels: the advances of its
     /// glyphs, as [`Font::text`] sets them.
     pub fn width(&self, text: &str, size: f32) -> f32 {

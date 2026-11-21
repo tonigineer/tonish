@@ -93,8 +93,9 @@ fn only_the_motions_but_the_frames_have_an_animation_and_every_setting_says_what
     for row in rows() {
         let motion = row.path.starts_with("animation") && row.path != "animation.max_fps";
         assert_eq!(shows(row.path), motion, "{}", row.path);
-        // The About page's figures are no setting, and say nothing.
-        if !matches!(row.control, Control::Board(_)) {
+        // The About page's figures are no setting, and say nothing, and
+        // neither does a rule, which only starts a part of a group.
+        if !matches!(row.control, Control::Board(_) | Control::Rule) {
             assert!(row.about.ends_with('.'), "{}: {:?}", row.path, row.about);
         }
     }

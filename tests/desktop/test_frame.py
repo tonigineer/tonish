@@ -97,9 +97,10 @@ def test_a_card_pulled_off_the_bar_docks_to_the_frame_s_side_pinned(desktop):
         )
 
     assert wait_for(docked), [desktop.at(x, 691) for x in (580, 12, 4)]
-    # Pinned there: the pin in its top right corner, 16 in from it, its
-    # shaft just above, and it stays on a click elsewhere, the bar too.
-    pin = (568 - 16, 491 + 16)
+    # Pinned there: the pin in place of the cross at its heading's end, 26
+    # in from its right side and 36 down, its shaft just above, and it stays
+    # on a click elsewhere, the bar too.
+    pin = (568 - 26, 491 + 36)
     desktop.wait_for_color((pin[0], pin[1] - 3), PRIMARY)
     desktop.click(1500, 400, "BTN_LEFT")
     desktop.click(900, 20, "BTN_LEFT")

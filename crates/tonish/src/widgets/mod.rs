@@ -5,13 +5,23 @@
 //! [`Message`](crate::ipc::Message), not a change to the shell. The
 //! [`Switch`] sits among them on the bar, but only acts at a click.
 
+pub mod bluetooth;
 pub mod clock;
 pub(crate) mod glyphs;
+pub(crate) mod hover;
 pub mod launcher;
+pub(crate) mod lines;
 pub mod net;
+pub mod network;
+pub mod os;
 pub(crate) mod sheet;
+pub mod sound;
 pub mod stats;
 pub mod switch;
+pub mod tray;
+pub mod updates;
+pub mod vpn;
+pub mod workspaces;
 
 use std::time::Duration;
 
@@ -23,8 +33,10 @@ use crate::panel::Orientation;
 use crate::theme::Theme;
 
 pub use clock::Clock;
+pub use hover::Hover;
 pub use launcher::Launcher;
 pub use net::Net;
+pub use os::Os;
 pub use stats::Stats;
 pub use switch::Switch;
 
@@ -44,6 +56,16 @@ pub struct Fit {
 pub(crate) fn grown(size: f32, v: f32) -> f32 {
     v * size / crate::fonts::SHIPPED
 }
+
+/// How high a widget's picture stands on the bar, as a share of the bar's
+/// text size, whoever draws it: a little over a line's capitals, so that
+/// the pictures of every widget read as one row with each other and with
+/// their figures.
+pub(crate) const PICTURE: f32 = 1.15;
+
+/// How high a line of the bar's text is, as a share of its size, which a
+/// widget with a picture and a figure is scaled to fit.
+pub(crate) const LINE: f32 = 1.3;
 
 /// The least a widget keeps from either side of its room.
 const MARGIN: f32 = 2.0;
@@ -95,6 +117,9 @@ pub struct Pen<'a> {
     /// Of the surface drawn on, for which text is rasterised.
     pub scale: f32,
     pub now: &'a Zoned,
+    /// The looks the settings chose for toggles, sliders and choices, which
+    /// every panel draws its own in, so that they are one design.
+    pub controls: crate::config::Controls,
 }
 
 /// Where a line of text is set from, along it.
@@ -194,6 +219,20 @@ impl Pen<'_> {
 }
 
 /// What a press on a widget's panel does.
+/// What a press on a widget on the bar does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarPress {
+    /// As on any widget: its panel opens at a click, and the settings at a
+    /// right-click.
+    Usual,
+    /// The widget answered it itself, and nothing opens.
+    Done,
+    /// Its panel opens, as the widget has it now.
+    Panel,
+    /// Its panel closes.
+    Close,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pressed {
     Nothing,
@@ -216,14 +255,21 @@ pub struct Kind {
 /// Every widget there is, in the order the settings panel lists them. A
 /// new widget is a module here, a line here, a `Component` it makes in
 /// `panel.rs`, and its settings' rows in `settings/widgets/`.
-pub const KINDS: [Kind; 7] = [
+/// Room on the bar, which the lists may name as often as they like.
+pub const SPACER: &str = "spacer";
+
+pub const KINDS: [Kind; 15] = [
     Kind {
-        name: "logo",
-        title: "Logo",
+        name: "os",
+        title: "OS",
     },
     Kind {
         name: "launcher",
         title: "Launcher",
+    },
+    Kind {
+        name: "workspaces",
+        title: "Workspaces",
     },
     Kind {
         name: "net",
@@ -238,12 +284,40 @@ pub const KINDS: [Kind; 7] = [
         title: "GPU",
     },
     Kind {
+        name: "sound",
+        title: "Sound",
+    },
+    Kind {
+        name: "network",
+        title: "Network",
+    },
+    Kind {
+        name: "vpn",
+        title: "VPN",
+    },
+    Kind {
+        name: "bluetooth",
+        title: "Bluetooth",
+    },
+    Kind {
+        name: "updates",
+        title: "Updates",
+    },
+    Kind {
+        name: "tray",
+        title: "Tray",
+    },
+    Kind {
         name: "switch",
         title: "Switch",
     },
     Kind {
         name: "clock",
         title: "Clock",
+    },
+    Kind {
+        name: SPACER,
+        title: "Spacer",
     },
 ];
 
@@ -281,6 +355,13 @@ pub trait Widget {
         0.0
     }
 
+    /// Where its panel's heading has the button that closes it, from the
+    /// panel's top right corner: as every panel has it at the shipped size,
+    /// grown as its panel is.
+    fn panel_button(&self) -> (f32, f32) {
+        sheet::BUTTON
+    }
+
     /// What its panel holds, on the card `rect`, as it opens: `fade` runs
     /// from 0 to 1 as the card grows to its size. `pointer` is where the
     /// pointer is on the card, if it is.
@@ -313,13 +394,39 @@ pub trait Widget {
     /// Its panel closes, and what opened on it with it.
     fn panel_closed(&self) {}
 
+    /// The left button goes up after a press on its panel, wherever the
+    /// pointer is then, which ends a drag that press started.
+    fn release_panel(&self) {}
+
     /// How long from `now` until what it shows changes by itself, so that
     /// the shell draws it again then. `None` for never.
     fn next_change(&self, now: &Zoned) -> Option<Duration>;
 
+    /// A press of `button` on it on the bar, `along` from its middle along
+    /// the bar, for a widget whose parts each do something of their own.
+    fn press_bar(&self, _along: f32, _button: engine::Button) -> BarPress {
+        BarPress::Usual
+    }
+
+    /// A wheel's `steps` over it on the bar, down being positive.
+    fn scroll(&self, _steps: f32) {}
+
+    /// Whether its panel shows its own way to a new size, clipped to the
+    /// card as the card grows or shrinks, rather than fading out and in
+    /// again as the card gets there.
+    fn draws_resize(&self) -> bool {
+        false
+    }
+
+    /// A wheel's `steps` at `at` on its panel, the card `rect`. Returns
+    /// whether the panel changed.
+    fn scroll_panel(&self, _at: Point, _rect: [Point; 2], _steps: f32) -> bool {
+        false
+    }
+
     /// What a small card under it shows while the pointer rests on it, if
     /// anything.
-    fn hover(&self, _now: &Zoned) -> Option<String> {
+    fn hover(&self, _now: &Zoned) -> Option<Hover> {
         None
     }
 }

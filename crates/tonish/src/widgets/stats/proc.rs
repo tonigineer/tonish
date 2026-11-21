@@ -79,7 +79,7 @@ impl Memory {
     }
 }
 
-pub(super) fn memory(meminfo: &str) -> Memory {
+pub(crate) fn memory(meminfo: &str) -> Memory {
     let get = |key: &str| -> u64 {
         (meminfo.lines())
             .find_map(|l| l.strip_prefix(key)?.strip_prefix(':'))
@@ -108,14 +108,14 @@ pub(super) fn load(loadavg: &str) -> ([f32; 3], (u32, u32)) {
 }
 
 /// The seconds since boot in `/proc/uptime`.
-pub(super) fn uptime(text: &str) -> u64 {
+pub(crate) fn uptime(text: &str) -> u64 {
     (text.split_whitespace().next())
         .and_then(|s| s.parse::<f64>().ok())
         .map_or(0, |s| s as u64)
 }
 
 /// The CPU's name, as `/proc/cpuinfo` gives its first.
-pub(super) fn model(cpuinfo: &str) -> String {
+pub(crate) fn model(cpuinfo: &str) -> String {
     (cpuinfo.lines())
         .find_map(|l| l.strip_prefix("model name")?.split_once(':'))
         .map_or_else(String::new, |(_, name)| {

@@ -71,7 +71,6 @@ impl Settings {
     /// A press on `hit` while the schemes are open.
     pub(super) fn press_schemes(&mut self, hit: Option<Hit>) -> Response {
         match hit {
-            Some(Hit::Close) => Response::Close,
             Some(Hit::Scheme(i)) => {
                 self.schemes = false;
                 match schemes::all().get(i) {

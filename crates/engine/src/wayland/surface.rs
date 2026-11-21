@@ -7,8 +7,9 @@ use smithay_client_toolkit::shell::wlr_layer::LayerSurface;
 use wayland_client::protocol::{wl_output, wl_surface};
 
 use super::Engine;
+use super::popup::Shown;
 use super::scale::{Fractional, Scale};
-use crate::app::{On, Output, OutputId, PopupSpec, Redraw, SurfaceId, SurfaceSpec};
+use crate::app::{On, Output, OutputId, Redraw, SurfaceId, SurfaceSpec};
 use crate::gles;
 
 pub(super) struct Surface {
@@ -42,7 +43,6 @@ pub(super) enum Role {
     },
     Popup {
         layer: LayerSurface,
-        spec: PopupSpec,
     },
 }
 
@@ -111,11 +111,11 @@ impl Role {
 }
 
 /// A surface by its indices into the outputs and their surfaces, or the
-/// popup.
+/// popup on a monitor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Target {
     Layer(usize, usize),
-    Popup,
+    Popup(OutputId),
 }
 
 /// For the log, where the output is a field of its own.
@@ -123,7 +123,7 @@ impl fmt::Display for Target {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Target::Layer(_, si) => write!(f, "{si}"),
-            Target::Popup => f.write_str("popup"),
+            Target::Popup(_) => f.write_str("popup"),
         }
     }
 }
@@ -132,12 +132,15 @@ impl fmt::Display for Target {
 /// fields and leaves the rest of the engine free.
 pub(super) fn surface<'a>(
     outs: &'a mut [Out],
-    popup: &'a mut Option<Surface>,
+    popups: &'a mut [Shown],
     t: Target,
 ) -> Option<&'a mut Surface> {
     match t {
         Target::Layer(oi, si) => outs.get_mut(oi)?.surfaces.get_mut(si),
-        Target::Popup => popup.as_mut(),
+        Target::Popup(o) => popups
+            .iter_mut()
+            .find(|p| p.output == o)
+            .map(|p| &mut p.surface),
     }
 }
 
@@ -160,7 +163,7 @@ impl Engine {
     pub(super) fn find(&self, t: Target) -> Option<&Surface> {
         match t {
             Target::Layer(oi, si) => self.outs.get(oi)?.surfaces.get(si),
-            Target::Popup => self.popup.as_ref(),
+            Target::Popup(o) => self.shown(o).map(|p| &p.surface),
         }
     }
 
@@ -169,12 +172,12 @@ impl Engine {
     }
 
     pub(super) fn target_of(&self, ws: &wl_surface::WlSurface) -> Option<Target> {
-        if self
-            .popup
-            .as_ref()
-            .is_some_and(|p| p.role.wl_surface() == ws)
+        if let Some(p) = self
+            .popups
+            .iter()
+            .find(|p| p.surface.role.wl_surface() == ws)
         {
-            return Some(Target::Popup);
+            return Some(Target::Popup(p.output));
         }
         self.outs.iter().enumerate().find_map(|(oi, o)| {
             let si = o.surfaces.iter().position(|s| s.role.wl_surface() == ws)?;
@@ -185,7 +188,7 @@ impl Engine {
     pub(super) fn on_of(&self, t: Target) -> On {
         match t {
             Target::Layer(oi, si) => On::Surface(self.outs[oi].info.id, SurfaceId(si)),
-            Target::Popup => On::Popup,
+            Target::Popup(o) => On::Popup(o),
         }
     }
 
@@ -199,25 +202,19 @@ impl Engine {
             .then(|| (oi, size, surf.scale(self.outs[oi].info.scale)))
     }
 
-    /// The popup's is the output of the surface it opened from.
     pub(super) fn output_of(&self, t: Target) -> Option<usize> {
-        match (t, &self.find(t)?.role) {
-            (Target::Layer(oi, _), _) => Some(oi),
-            (Target::Popup, Role::Popup { spec, .. }) => Some(self.out(spec.parent.0)?.0),
-            (Target::Popup, Role::Layer { .. }) => None,
+        self.find(t)?;
+        match t {
+            Target::Layer(oi, _) => Some(oi),
+            Target::Popup(o) => Some(self.out(o)?.0),
         }
     }
 
     /// What the app's pixels are on the surface `on`, for where the pointer
     /// is on it.
     pub(super) fn zoom(&self, on: On) -> f32 {
-        let output = match on {
-            On::Surface(output, _) => Some(output),
-            On::Popup => self.wanted.as_ref().map(|p| p.parent.0),
-        };
-        output
-            .and_then(|o| self.out(o))
-            .map_or(1.0, |(_, o)| o.zoom)
+        let (On::Surface(output, _) | On::Popup(output)) = on;
+        self.out(output).map_or(1.0, |(_, o)| o.zoom)
     }
 
     /// A zoom of 0, below it or not a number would leave every surface
@@ -237,22 +234,24 @@ impl Engine {
             .iter()
             .map(|o| (o.info.id, o.surfaces.len()))
             .collect();
-        targets(&outs, redraw)
+        let popups: Vec<_> = self.popups.iter().map(|p| p.output).collect();
+        targets(&outs, &popups, redraw)
     }
 }
 
 /// Indices into the outputs and their surfaces, each once, so that a surface
-/// asked for twice in one batch is drawn once. Outputs and surfaces that are
-/// gone are left out, because the event that removed them may have come in
-/// the same batch, after the app asked.
-fn targets(outs: &[(OutputId, usize)], redraw: Redraw) -> Vec<Target> {
+/// asked for twice in one batch is drawn once, and the popups on monitors
+/// that have one. Outputs and surfaces that are gone are left out, because
+/// the event that removed them may have come in the same batch, after the
+/// app asked.
+fn targets(outs: &[(OutputId, usize)], popups: &[OutputId], redraw: Redraw) -> Vec<Target> {
     let mut targets: Vec<_> = match redraw {
         Redraw::Nothing => Vec::new(),
         Redraw::Everything => outs
             .iter()
             .enumerate()
             .flat_map(|(oi, &(_, n))| (0..n).map(move |si| Target::Layer(oi, si)))
-            .chain([Target::Popup])
+            .chain(popups.iter().map(|&o| Target::Popup(o)))
             .collect(),
         Redraw::Surfaces(surfaces) => surfaces
             .into_iter()
@@ -261,7 +260,7 @@ fn targets(outs: &[(OutputId, usize)], redraw: Redraw) -> Vec<Target> {
                     let oi = outs.iter().position(|&(o, _)| o == id)?;
                     (si < outs[oi].1).then_some(Target::Layer(oi, si))
                 }
-                On::Popup => Some(Target::Popup),
+                On::Popup(o) => popups.contains(&o).then_some(Target::Popup(o)),
             })
             .collect(),
     };
@@ -279,16 +278,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn everything_is_every_surface_of_every_output() {
+    fn everything_is_every_surface_of_every_output_and_every_popup() {
         let outs = [(OutputId(7), 2), (OutputId(9), 1)];
         let everything = [
             Target::Layer(0, 0),
             Target::Layer(0, 1),
             Target::Layer(1, 0),
-            Target::Popup,
+            Target::Popup(OutputId(9)),
         ];
-        assert_eq!(targets(&outs, Redraw::Everything), everything);
-        assert_eq!(targets(&outs, Redraw::Nothing), []);
+        let popups = [OutputId(9)];
+        assert_eq!(targets(&outs, &popups, Redraw::Everything), everything);
+        assert_eq!(targets(&outs, &popups, Redraw::Nothing), []);
     }
 
     #[test]
@@ -296,13 +296,17 @@ mod tests {
         let outs = [(OutputId(7), 2), (OutputId(9), 1)];
         let twice = Redraw::Surfaces(vec![
             On::Surface(OutputId(9), SurfaceId(0)),
-            On::Popup,
+            On::Popup(OutputId(7)),
             On::Surface(OutputId(7), SurfaceId(1)),
             On::Surface(OutputId(9), SurfaceId(0)),
-            On::Popup,
+            On::Popup(OutputId(7)),
         ]);
-        let once = [Target::Layer(0, 1), Target::Layer(1, 0), Target::Popup];
-        assert_eq!(targets(&outs, twice), once);
+        let once = [
+            Target::Layer(0, 1),
+            Target::Layer(1, 0),
+            Target::Popup(OutputId(7)),
+        ];
+        assert_eq!(targets(&outs, &[OutputId(7)], twice), once);
     }
 
     #[test]
@@ -312,7 +316,8 @@ mod tests {
             On::Surface(OutputId(8), SurfaceId(0)),
             On::Surface(OutputId(7), SurfaceId(1)),
             On::Surface(OutputId(7), SurfaceId(0)),
+            On::Popup(OutputId(7)),
         ]);
-        assert_eq!(targets(&outs, gone), [Target::Layer(0, 0)]);
+        assert_eq!(targets(&outs, &[], gone), [Target::Layer(0, 0)]);
     }
 }

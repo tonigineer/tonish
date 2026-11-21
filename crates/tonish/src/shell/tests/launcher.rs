@@ -13,7 +13,7 @@ fn alone() -> MutexGuard<'static, ()> {
 }
 
 /// The shipped settings with the launcher at the bar's start.
-const LAUNCHER: &str = "return { widgets = { left = { \"launcher\", \"logo\" } } }";
+const LAUNCHER: &str = "return { widgets = { left = { \"launcher\", \"os\" } } }";
 
 fn typing(shell: &mut Shell, text: &str) {
     for c in text.chars() {

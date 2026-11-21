@@ -223,8 +223,9 @@ class VirtualKeyboard(Client):
             for i, c in enumerate(keys)
         }
     )
-    # Shift's bit in the keymap's modifiers.
+    # Shift's and Control's bits in the keymap's modifiers.
     SHIFT = 1
+    CONTROL = 4
 
     def __init__(self, env):
         super().__init__(env)
@@ -242,8 +243,9 @@ class VirtualKeyboard(Client):
             self.request(self.device, 0, body, fds=[keymap.fileno()])
             list(self.roundtrip())
 
-    def key(self, name, shift=False):
-        self._press(self.KEYS[name], shift)
+    def key(self, name, shift=False, control=False):
+        code = self.KEYS[name] if name in self.KEYS else self.CHARS[name][0]
+        self._press(code, shift, control)
         list(self.roundtrip())
 
     def type(self, text):
@@ -251,14 +253,15 @@ class VirtualKeyboard(Client):
             self._press(*self.CHARS[c])
         list(self.roundtrip())
 
-    def _press(self, code, shift):
-        # Shift as the modifiers the compositor passes on, which is what
-        # tonish's layout state reads, rather than as a key of its own.
-        if shift:
-            self.request(self.device, 2, u32(self.SHIFT, 0, 0, 0))  # modifiers
+    def _press(self, code, shift, control=False):
+        # Modifiers as the compositor passes them on, which is what tonish's
+        # layout state reads, rather than as keys of their own.
+        mods = (self.SHIFT if shift else 0) | (self.CONTROL if control else 0)
+        if mods:
+            self.request(self.device, 2, u32(mods, 0, 0, 0))  # modifiers
         for state in (1, 0):
             self.request(self.device, 1, u32(0, code, state))  # key
-        if shift:
+        if mods:
             self.request(self.device, 2, u32(0, 0, 0, 0))
 
 
@@ -464,6 +467,17 @@ class Desktop:
     def assert_color(self, point, color, present=True):
         self.wait_for_color(point, color, present, seconds=0)
 
+    def covered(self, box, color):
+        """Whether every pixel in `box`, from its left and top to its right
+        and bottom, is `color`: for what draws differently from one machine
+        to another, such as an icon from the icon theme, which shows in
+        some pixel there but no one pixel can be named."""
+        x0, y0, x1, y1 = box
+        px = self.pixels()
+        return all(
+            near(px.at(x, y), color) for y in range(y0, y1) for x in range(x0, x1)
+        )
+
     def drew_lines(self, surface=None, on=None, gpu_thread=False, text=None):
         """The draws in the log, or in `text`, a part of it: of every surface
         or of one, such as "0" for the bar or "popup", and drawn `on` "cpu"
@@ -527,10 +541,11 @@ class Desktop:
             pointer.move_to(x, y)
         pointer.button(BTN_LEFT, False)
 
-    def key(self, name, shift=False):
-        """A key by its xkb name, such as Escape, pressed and let go, with
-        Shift held where `shift`."""
-        self.keyboard.key(name, shift)
+    def key(self, name, shift=False, control=False):
+        """A key by its xkb name, such as Escape, or by the character it
+        types on a US layout, pressed and let go, with Shift held where
+        `shift` and Control where `control`."""
+        self.keyboard.key(name, shift, control)
 
     def type(self, text):
         """`text` typed on a US layout, Shift held for the characters that

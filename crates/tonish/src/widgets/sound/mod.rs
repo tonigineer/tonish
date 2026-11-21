@@ -1,0 +1,1036 @@
+//! Sound: on the bar, a speaker and the volume of the output in use, which
+//! a wheel over it turns; on its panel, the output's and the input's volume,
+//! each with a button that mutes it, each app's that plays, and the output
+//! and the input in use, each a field that unrolls the others to choose
+//! from.
+
+pub(crate) mod pictures;
+mod pulse;
+
+use std::cell::Cell;
+use std::time::{Duration, Instant};
+
+use jiff::Zoned;
+use renderer::{Bitmap, Point, Rgba, RoundedRect, Scene, Shape, Window};
+
+use super::sheet::{self, HEADER, INSET, PAD, SPACE, Sheet};
+use super::{Align, Fit, Pen, Pressed, Widget, grown};
+use crate::config;
+use crate::fonts::{Face, Family, Fonts};
+use crate::icons::{self, Icon};
+use crate::panel::Orientation;
+use crate::units::percent;
+use pictures::Picture;
+pub(crate) use pulse::changed;
+use pulse::{Audio, Device, Face as InUse, Kind, Target, Use};
+
+pub const NAME: &str = "sound";
+
+/// Along the bar at the shipped size: the room after the speaker, and at
+/// either end.
+const GAP: f32 = 5.0;
+const ROOM: f32 = 6.0;
+/// The microphone before the speaker while an app hears it, in orange, as
+/// phones mark an app that hears the microphone, whatever the colour
+/// scheme; and the room after it.
+const HEARS: u32 = 0xe8894f;
+const MIC_ROOM: f32 = 8.0;
+/// The icon of an app in use on the corner of the speaker or the
+/// microphone, as a share of their size.
+const BADGE: f32 = 0.5;
+/// The most apps shown on the speaker or the microphone, each after the
+/// first peeking out to the right of the one before it, by this share of
+/// its size.
+const MOST_BADGES: usize = 3;
+const PEEK: f32 = 0.78;
+/// The panel at the shipped size: its width; a volume's row; a device's;
+/// the room for a tile's title above its rows, and under its last; and
+/// under the last tile.
+const WIDTH: f32 = 340.0;
+const VOLUME: f32 = 44.0;
+const TITLE: f32 = 30.0;
+const TILE_FOOT: f32 = 6.0;
+const FOOT: f32 = 16.0;
+/// A device's field at the shipped size: its row, the field in it, and
+/// each choice in the menu that grows out of it, with the room round them.
+const FIELD_ROW: f32 = 46.0;
+const FIELD: f32 = 38.0;
+const OPTION: f32 = 32.0;
+const LIST_PAD: f32 = 5.0;
+/// How long the menu takes to grow out of its field, and back into it.
+const UNROLL: Duration = Duration::from_millis(220);
+const ROLL_UP: Duration = Duration::from_millis(150);
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sound {
+    /// The bar's text size, which the panel grows with.
+    size: f32,
+    /// What fitting the bar scales it by.
+    k: f32,
+    /// How high the speaker and the microphone stand, as every widget's
+    /// picture does, and the squares they are drawn in for that, at the
+    /// shipped size.
+    high: f32,
+    speaker: f32,
+    mic: f32,
+    length: f32,
+    orientation: Orientation,
+    percent: bool,
+    /// How far a wheel's notch turns the volume, and the most the sliders
+    /// and the wheel go to, as shares of full.
+    step: f32,
+    most: f32,
+    apps: bool,
+    input: bool,
+    /// The volume being dragged.
+    held: Cell<Option<Target>>,
+    /// The devices' menu open, or closing: the outputs' or the inputs',
+    /// since when, and whether opening.
+    dropdown: Cell<Option<(bool, Instant, bool)>>,
+}
+
+/// What a press on the panel lands on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hit {
+    Mute(Target),
+    /// A volume's track, at a share of full.
+    Track(Target, f32),
+    /// The output's field, or the input's.
+    Field(bool),
+    /// An output, or an input, by its place in the menu.
+    Choice(bool, usize),
+    /// Anywhere else while the menu is open, which closes it.
+    Away,
+}
+
+/// Where the panel's tiles start and end down, at the shipped size; the
+/// apps' where the settings show them. The devices' menu floats over them,
+/// so that the card, and its surface, keep their size as it opens: a
+/// surface resized while it shows flickers.
+struct Tiles {
+    volume: (f32, f32),
+    apps: Option<(f32, f32)>,
+    devices: (f32, f32),
+    /// The top of the output's field's row, and of the input's where the
+    /// settings show it.
+    fields: [Option<f32>; 2],
+}
+
+impl Tiles {
+    fn of(a: &Audio, sound: &Sound) -> Self {
+        let rows = if sound.input { 2.0 } else { 1.0 };
+        let volume = (HEADER, HEADER + rows * VOLUME + 2.0 * TILE_FOOT);
+        let apps = (sound.apps).then(|| {
+            let top = volume.1 + SPACE;
+            let n = a.streams.len().max(1) as f32;
+            (top, top + TITLE + n * VOLUME + TILE_FOOT)
+        });
+        let top = apps.map_or(volume.1, |a| a.1) + SPACE;
+        let first = top + TITLE;
+        let fields = [Some(first), sound.input.then_some(first + FIELD_ROW)];
+        Self {
+            volume,
+            apps,
+            devices: (top, first + rows * FIELD_ROW + TILE_FOOT),
+            fields,
+        }
+    }
+
+    fn bottom(&self) -> f32 {
+        self.devices.1
+    }
+
+    /// The menu of `side`'s devices: its top and its height. It opens with
+    /// the device in use over the field, as a menu of a button does, and
+    /// as far up or down as the panel leaves room for.
+    fn menu(&self, a: &Audio, side: bool) -> Option<(f32, f32)> {
+        let field = self.fields[usize::from(!side)]?;
+        let (devices, chosen) = a.side(side);
+        let h = devices.len().max(1) as f32 * OPTION + 2.0 * LIST_PAD;
+        let at = devices.iter().position(|d| d.name == chosen).unwrap_or(0) as f32;
+        let middle = field + FIELD_ROW / 2.0;
+        let top = middle - LIST_PAD - (at + 0.5) * OPTION;
+        let lowest = self.bottom() + FOOT - 10.0 - h;
+        Some((top.min(lowest).max(12.0), h))
+    }
+
+    /// Every volume's row, by whose it is, with its middle down.
+    fn levels(&self, a: &Audio) -> Vec<(Target, f32)> {
+        let mut rows = vec![(Target::Output, self.volume.0 + TILE_FOOT + VOLUME * 0.5)];
+        if self.fields[1].is_some() {
+            rows.push((Target::Input, self.volume.0 + TILE_FOOT + VOLUME * 1.5));
+        }
+        if let Some((top, _)) = self.apps {
+            for (i, s) in a.streams.iter().enumerate() {
+                let middle = top + TITLE + VOLUME * (i as f32 + 0.5);
+                rows.push((Target::Stream(s.index), middle));
+            }
+        }
+        rows
+    }
+}
+
+/// Fast, then settling, as `t` runs from 0 to 1.
+fn ease(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+}
+
+impl Sound {
+    pub fn new(settings: &config::SoundSettings, size: f32, fit: Fit, fonts: &mut Fonts) -> Self {
+        let k = fit.scale(size * super::LINE);
+        let high = size * super::PICTURE;
+        let speaker = pictures::square(Picture::Speaker(2), high);
+        let widest = if settings.most > 100.0 {
+            "150%"
+        } else {
+            "100%"
+        };
+        let percent_w = fonts.measure(Face::Of(Family::Sans), widest, size).ceil() * k;
+        let horizontal = fit.orientation == Orientation::Horizontal;
+        let length = if horizontal && settings.percent {
+            (speaker + GAP + 2.0 * ROOM) * k + percent_w
+        } else {
+            (speaker + 2.0 * ROOM) * k
+        };
+        Self {
+            size,
+            k,
+            high,
+            speaker,
+            mic: pictures::square(Picture::Mic, high),
+            length,
+            orientation: fit.orientation,
+            percent: settings.percent,
+            step: settings.step / 100.0,
+            most: settings.most / 100.0,
+            apps: settings.apps,
+            input: settings.input,
+            held: Cell::new(None),
+            dropdown: Cell::new(None),
+        }
+    }
+
+    /// The menu open now, and how far, from 0 to 1.
+    fn unrolled(&self) -> Option<(bool, f32)> {
+        let (side, since, unrolling) = self.dropdown.get()?;
+        let e = since.elapsed().as_secs_f32();
+        let shown = if unrolling {
+            ease(e / UNROLL.as_secs_f32())
+        } else {
+            1.0 - ease(e / ROLL_UP.as_secs_f32())
+        };
+        (shown > 0.0).then_some((side, shown))
+    }
+
+    /// The menu open or opening, not one closing.
+    fn unrolling(&self) -> Option<bool> {
+        (self.dropdown.get()).and_then(|(side, _, unrolling)| unrolling.then_some(side))
+    }
+
+    fn moving(&self) -> bool {
+        self.dropdown.get().is_some_and(|(_, since, unrolling)| {
+            since.elapsed() < if unrolling { UNROLL } else { ROLL_UP }
+        })
+    }
+
+    /// A press on a field: its menu opens, or closes where it was open.
+    fn toggle(&self, side: bool) {
+        let unrolling = self.unrolling() != Some(side);
+        self.dropdown.set(Some((side, Instant::now(), unrolling)));
+    }
+
+    fn roll_up(&self) {
+        if let Some(side) = self.unrolling() {
+            self.dropdown.set(Some((side, Instant::now(), false)));
+        }
+    }
+
+    pub(crate) fn across(&self) -> f32 {
+        self.size * super::LINE * self.k
+    }
+
+    fn g(&self, v: f32) -> f32 {
+        grown(self.size, v)
+    }
+
+    /// The track of a volume's row, across, on the panel whose top left is
+    /// `p0`.
+    fn track(&self, p0: Point) -> (f32, f32) {
+        let left = p0.x + self.g(INSET + PAD + 34.0);
+        let right = p0.x + self.g(WIDTH - INSET - PAD - 44.0);
+        (left, right)
+    }
+
+    fn hit(&self, a: &Audio, at: Point, p0: Point) -> Option<Hit> {
+        let down = |y: f32| p0.y + self.g(y);
+        let (left, right) = (p0.x + self.g(INSET), p0.x + self.g(WIDTH - INSET));
+        if at.x < left || at.x > right {
+            return None;
+        }
+        let tiles = Tiles::of(a, self);
+        // While the menu is open, a press lands on it or closes it.
+        if let Some(side) = self.unrolling() {
+            return Some(self.on_menu(a, &tiles, side, at, p0).unwrap_or(Hit::Away));
+        }
+        for (t, middle) in tiles.levels(a) {
+            if (at.y - down(middle)).abs() > self.g(VOLUME / 2.0) {
+                continue;
+            }
+            if at.x < left + self.g(PAD + 26.0) {
+                return Some(Hit::Mute(t));
+            }
+            let (t0, t1) = self.track(p0);
+            if at.x >= t0 - self.g(6.0) && at.x <= t1 + self.g(6.0) {
+                let share = ((at.x - t0) / (t1 - t0)).clamp(0.0, 1.0) * self.most;
+                return Some(Hit::Track(t, share));
+            }
+        }
+        let (inner_left, inner_right) = (left + self.g(PAD), right - self.g(PAD));
+        if at.x < inner_left || at.x > inner_right {
+            return None;
+        }
+        for (side, top) in [(true, tiles.fields[0]), (false, tiles.fields[1])] {
+            let Some(top) = top else {
+                continue;
+            };
+            let field = top + (FIELD_ROW - FIELD) / 2.0;
+            if at.y >= down(field) && at.y <= down(field + FIELD) {
+                return Some(Hit::Field(side));
+            }
+        }
+        None
+    }
+
+    /// The menu of `side`'s devices on the panel whose top left is `p0`,
+    /// as far as it has grown out of its field.
+    fn menu_rect(
+        &self,
+        tiles: &Tiles,
+        a: &Audio,
+        side: bool,
+        p0: Point,
+        grown: f32,
+    ) -> Option<[Point; 2]> {
+        let (top, h) = tiles.menu(a, side)?;
+        let field = tiles.fields[usize::from(!side)]? + (FIELD_ROW - FIELD) / 2.0;
+        let (x0, x1) = (
+            p0.x + self.g(INSET + PAD),
+            p0.x + self.g(WIDTH - INSET - PAD),
+        );
+        let wider = self.g(4.0) * grown;
+        let mix = |a: f32, b: f32| p0.y + self.g(a + (b - a) * grown);
+        Some([
+            Point::new(x0 - wider, mix(field, top)),
+            Point::new(x1 + wider, mix(field + FIELD, top + h)),
+        ])
+    }
+
+    /// The device of `side`'s menu under `at`, once the menu is all but
+    /// open, so that a second click on a field never picks one.
+    fn on_menu(&self, a: &Audio, tiles: &Tiles, side: bool, at: Point, p0: Point) -> Option<Hit> {
+        let (_, shown) = self.unrolled()?;
+        let [m0, m1] = self.menu_rect(tiles, a, side, p0, 1.0)?;
+        if shown < 0.9 || at.x < m0.x || at.x > m1.x || at.y < m0.y || at.y > m1.y {
+            return None;
+        }
+        let i = ((at.y - m0.y - self.g(LIST_PAD)) / self.g(OPTION)).floor();
+        (i >= 0.0 && (i as usize) < a.side(side).0.len()).then_some(Hit::Choice(side, i as usize))
+    }
+
+    /// Along the bar, what the microphone takes before the speaker while
+    /// an app hears it.
+    fn mic_length(&self, faces: &[InUse]) -> f32 {
+        let recording = faces.iter().filter(|f| f.doing != Use::Plays).count();
+        if recording == 0 || self.orientation != Orientation::Horizontal {
+            return 0.0;
+        }
+        (self.mic + MIC_ROOM) * self.k + self.stack_length(recording)
+    }
+
+    /// Along the bar, what the apps after the first take, as they peek out
+    /// of the stack on the speaker's or the microphone's corner.
+    fn stack_length(&self, apps: usize) -> f32 {
+        if apps == 0 || self.orientation != Orientation::Horizontal {
+            return 0.0;
+        }
+        // The first's overhang past the icon's corner, and the room after.
+        let overhang = 0.44 + BADGE / 2.0 - 0.5 + 0.1;
+        let behind = apps.min(MOST_BADGES) as f32 - 1.0;
+        (overhang + behind * BADGE * PEEK) * self.badged() * self.k
+    }
+
+    /// The side the badges on the speaker and the microphone are a share
+    /// of, and placed by: the square of a picture as high, whose outline
+    /// fills it, so that they sit on the outline's corner.
+    fn badged(&self) -> f32 {
+        self.high / 0.85
+    }
+
+    /// The apps in `faces` doing what `doing` keeps, as many as show.
+    fn stack(faces: &[InUse], doing: impl Fn(Use) -> bool) -> Vec<&InUse> {
+        faces
+            .iter()
+            .filter(|f| doing(f.doing))
+            .take(MOST_BADGES)
+            .collect()
+    }
+
+    /// The apps of `stack` on the corner of the speaker or the microphone
+    /// whose middle is `c`: the first on the corner, on top, and each after
+    /// it peeking out to the right of the one before.
+    fn draw_stack(scene: &mut Scene, pen: &mut Pen, stack: &[&InUse], c: Point, side: f32) {
+        for (i, f) in stack.iter().enumerate().rev() {
+            Self::draw_badge(scene, pen, f, c, side, i as f32);
+        }
+    }
+
+    /// An app's icon, small, on the corner of the speaker or the microphone
+    /// whose middle is `c` and whose side is `side`, cut out of it by a ring
+    /// in the bar's colour; `nth` places the ones after the first in a stack.
+    /// Its first letter on a tile where the theme has no icon.
+    fn draw_badge(scene: &mut Scene, pen: &mut Pen, f: &InUse, c: Point, side: f32, nth: f32) {
+        let theme = pen.theme;
+        let size = side * BADGE;
+        let m = Point::new(c.x + side * 0.44 + nth * size * PEEK, c.y + side * 0.36);
+        let cut = size / 2.0 + side * 0.06;
+        scene.push(RoundedRect {
+            p0: Point::new(m.x - cut, m.y - cut),
+            p1: Point::new(m.x + cut, m.y + cut),
+            radii: [cut * 0.45; 4],
+            color: theme.surface,
+        });
+        let px = (size * pen.scale).round() as u32;
+        let p0 = Point::new(m.x - size / 2.0, m.y - size / 2.0);
+        match icons::icon(&f.icon, px) {
+            Icon::Ready(pixmap) => scene.push(Bitmap::new(pixmap, p0, pen.scale, 1.0)),
+            Icon::Coming => {}
+            Icon::Missing => {
+                scene.push(RoundedRect {
+                    p0,
+                    p1: Point::new(m.x + size / 2.0, m.y + size / 2.0),
+                    radii: [size * 0.28; 4],
+                    color: theme.on_surface.alpha(0.25),
+                });
+                let letter: String = f.app.chars().take(1).flat_map(char::to_uppercase).collect();
+                pen.text(scene, &letter, m, size * 0.62, theme.on_surface);
+            }
+        }
+    }
+
+    fn picture(d: Option<&Device>, output: bool) -> Picture {
+        match (d, output) {
+            (Some(d), false) if d.muted => Picture::MicMuted,
+            (_, false) => Picture::Mic,
+            (Some(d), true) if d.muted => Picture::Muted,
+            (Some(d), true) if d.volume < 0.01 => Picture::Speaker(0),
+            (Some(d), true) if d.volume < 0.5 => Picture::Speaker(1),
+            _ => Picture::Speaker(2),
+        }
+    }
+
+    fn kind_picture(kind: Kind) -> Picture {
+        match kind {
+            Kind::Speaker => Picture::Speaker(2),
+            Kind::Headphones => Picture::Headphones,
+            Kind::Display => Picture::Display,
+            Kind::Mic => Picture::Mic,
+        }
+    }
+
+    /// `p` in `color`, `side` long, its middle at `c`.
+    fn draw_picture(scene: &mut Scene, scale: f32, p: Picture, c: Point, side: f32, color: Rgba) {
+        let px = (side * scale).round() as usize;
+        let pixmap = pictures::pixmap(p, px, color);
+        let at = Point::new(c.x - side / 2.0, c.y - side / 2.0);
+        scene.push(Bitmap::new(pixmap, at, scale, 1.0));
+    }
+
+    fn draw_card(
+        &self,
+        scene: &mut Scene,
+        p0: Point,
+        fade: f32,
+        pointer: Option<Point>,
+        pen: &mut Pen,
+    ) {
+        let audio = pulse::audio();
+        let mut s = Sheet::new(scene, pen, p0, self.size, fade).wide(WIDTH);
+        let accent = s.pen.theme.primary;
+        let (left, right) = (s.left(), s.right());
+        let (size, scale) = (self.size, s.pen.scale);
+        let g = |v| grown(size, v);
+        let a = match &audio {
+            Some(Ok(a)) => a.clone(),
+            other => {
+                // The log has pactl's own words.
+                let why = match other {
+                    Some(Err(e)) if e.starts_with("cannot run pactl") => "pactl is missing",
+                    Some(Err(_)) => "No sound server",
+                    _ => "Listening for the sound server…",
+                };
+                let mark = |scene: &mut Scene, middle: Point, side: f32| {
+                    let ink = accent.faded(fade);
+                    Self::draw_picture(scene, scale, Picture::Speaker(2), middle, side, ink);
+                };
+                let words = ("Sound", why);
+                sheet::marked_heading(
+                    s.scene,
+                    s.pen,
+                    p0,
+                    g,
+                    (left, right),
+                    mark,
+                    words,
+                    accent,
+                    fade,
+                );
+                return;
+            }
+        };
+        let output = a.device(true);
+        let subtitle = output.map_or("No output", |d| d.label.as_str());
+        let mark_picture = Self::picture(output, true);
+        let mark = |scene: &mut Scene, middle: Point, side: f32| {
+            let ink = accent.faded(fade);
+            Self::draw_picture(scene, scale, mark_picture, middle, side, ink);
+        };
+        let words = ("Sound", subtitle);
+        sheet::marked_heading(
+            s.scene,
+            s.pen,
+            p0,
+            g,
+            (left, right),
+            mark,
+            words,
+            accent,
+            fade,
+        );
+
+        let lit = pointer.and_then(|at| self.hit(&a, at, p0));
+        let tiles = Tiles::of(&a, self);
+        s.tile(left, right, tiles.volume.0, tiles.volume.1);
+        if let Some((top, bottom)) = tiles.apps {
+            s.tile(left, right, top, bottom);
+            let playing = match a.streams.len() {
+                0 => String::new(),
+                1 => "1 playing".into(),
+                n => format!("{n} playing"),
+            };
+            s.tile_title(left, right, top, "Apps", &playing);
+            if a.streams.is_empty() {
+                let size = s.g(10.5);
+                let middle = s.p0.y + s.g(top + TITLE + VOLUME / 2.0);
+                let at = Point::new(left + s.g(PAD), middle - s.pen.capitals(0.0, size));
+                let ink = s.ink(0.4);
+                s.pen
+                    .write(s.scene, "Nothing is playing", at, Align::Start, size, ink);
+            }
+        }
+        for (t, middle) in tiles.levels(&a) {
+            self.draw_level(&mut s, &a, t, middle, lit);
+        }
+        let (top, bottom) = tiles.devices;
+        s.tile(left, right, top, bottom);
+        s.tile_title(left, right, top, "Devices", "");
+        for (side, top) in [(true, tiles.fields[0]), (false, tiles.fields[1])] {
+            if let Some(top) = top {
+                self.draw_field(&mut s, &a, side, top, lit);
+            }
+        }
+        if let Some((side, shown)) = self.unrolled() {
+            self.draw_menu(&mut s, &a, &tiles, side, ease(shown), lit);
+        }
+    }
+
+    /// The field of the output in use, or of the input, its row's top
+    /// `top` down at the shipped size: the device's picture, what it is,
+    /// its name, and the chevron that turns as its list unrolls.
+    fn draw_field(&self, s: &mut Sheet, a: &Audio, side: bool, top: f32, lit: Option<Hit>) {
+        let theme = s.pen.theme;
+        let accent = if side { theme.primary } else { theme.secondary };
+        let (x0, x1) = (s.left() + s.g(PAD), s.right() - s.g(PAD));
+        let y0 = s.p0.y + s.g(top + (FIELD_ROW - FIELD) / 2.0);
+        let y1 = y0 + s.g(FIELD);
+        let middle = (y0 + y1) / 2.0;
+        let open = self
+            .unrolled()
+            .filter(|(o, _)| *o == side)
+            .map_or(0.0, |(_, v)| v);
+        let hovered = lit == Some(Hit::Field(side));
+        let box_ = RoundedRect {
+            p0: Point::new(x0, y0),
+            p1: Point::new(x1, y1),
+            radii: [s.g(11.0); 4],
+            color: s.ink(if hovered { 0.075 } else { 0.05 }),
+        };
+        s.scene.push(box_);
+        // The accent comes in as the list unrolls.
+        if open > 0.0 {
+            s.scene.push(RoundedRect {
+                color: accent.faded(0.1 * open * s.fade),
+                ..box_
+            });
+        }
+        let edge = s.ink(0.08).mix(s.faded(accent.alpha(0.6)), open);
+        s.scene.push(
+            RoundedRect {
+                color: edge,
+                ..box_
+            }
+            .outline(1.0, edge),
+        );
+        let d = a.device(side);
+        let picture = d.map_or(Self::picture(None, side), |d| Self::kind_picture(d.kind));
+        let ink = s.ink(0.75).mix(s.faded(accent), 0.4 + 0.6 * open);
+        let c = Point::new(x0 + s.g(21.0), middle);
+        Self::draw_picture(s.scene, s.pen.scale, picture, c, s.g(17.0), ink);
+        let x = x0 + s.g(40.0);
+        let room = x1 - s.g(34.0) - x;
+        let small = s.g(8.5);
+        let caption = if side { "OUTPUT" } else { "INPUT" };
+        let ink = s.ink(0.42);
+        let at = Point::new(x, middle - s.g(6.5));
+        s.pen.write(s.scene, caption, at, Align::Start, small, ink);
+        let size = s.g(11.5);
+        let none = if side { "No outputs" } else { "No inputs" };
+        let name = d.map_or(none, |d| d.label.as_str());
+        let name = s.pen.fit_in(Family::Sans, name, room, size);
+        let ink = s.ink(0.92);
+        let at = Point::new(x, middle + s.g(7.5));
+        s.pen.write(s.scene, &name, at, Align::Start, size, ink);
+        let ink = s.ink(0.5).mix(s.faded(accent), open);
+        let c = Point::new(x1 - s.g(17.0), middle);
+        Self::draw_picture(s.scene, s.pen.scale, Picture::Updown, c, s.g(14.0), ink);
+    }
+
+    /// The row of `t`'s volume, its middle `middle` down at the shipped
+    /// size: the button that mutes it, with its picture or its app's icon,
+    /// what it is over its track, and its volume at the row's right.
+    fn draw_level(&self, s: &mut Sheet, a: &Audio, t: Target, middle: f32, lit: Option<Hit>) {
+        let Some((share, muted)) = a.level(t) else {
+            return;
+        };
+        let middle = s.p0.y + s.g(middle);
+        let left = s.left() + s.g(PAD);
+        let theme = s.pen.theme;
+        let color = match t {
+            Target::Input => theme.secondary,
+            Target::Output | Target::Stream(_) => theme.primary,
+        };
+        let side = s.g(26.0);
+        let c = Point::new(left + side / 2.0, middle);
+        let shade = if lit == Some(Hit::Mute(t)) { 0.1 } else { 0.05 };
+        s.scene.push(RoundedRect {
+            p0: Point::new(c.x - side / 2.0, c.y - side / 2.0),
+            p1: Point::new(c.x + side / 2.0, c.y + side / 2.0),
+            radii: [s.g(8.0); 4],
+            color: s.ink(shade),
+        });
+        let (name, detail) = match t {
+            Target::Output | Target::Input => {
+                let output = t == Target::Output;
+                let d = a.device(output);
+                let ink = s.faded(if muted { theme.alert } else { color });
+                let picture = Self::picture(d, output);
+                Self::draw_picture(s.scene, s.pen.scale, picture, c, s.g(16.0), ink);
+                let name = if output { "Output" } else { "Input" };
+                (
+                    name.to_owned(),
+                    d.map_or(String::new(), |d| d.label.clone()),
+                )
+            }
+            Target::Stream(i) => {
+                let Some(st) = a.streams.iter().find(|st| st.index == i) else {
+                    return;
+                };
+                Self::draw_app_icon(s, &st.icon, &st.app, c, muted);
+                (st.app.clone(), st.title.clone())
+            }
+        };
+
+        let (t0, t1) = self.track(s.p0);
+        // The name over the track, and the device or what plays after it,
+        // fainter.
+        let small = s.g(9.5);
+        let y = middle - s.g(5.0);
+        let name = s.pen.fit_in(Family::Sans, &name, t1 - t0, small);
+        let ink = s.ink(0.75);
+        let at = Point::new(t0, y);
+        s.pen.write(s.scene, &name, at, Align::Start, small, ink);
+        let after = t0 + s.pen.width(&name, small) + s.g(5.0);
+        if !detail.is_empty() && after < t1 - s.g(20.0) {
+            let detail = format!("· {detail}");
+            let detail = s.pen.fit_in(Family::Sans, &detail, t1 - after, small);
+            let ink = s.ink(0.4);
+            let at = Point::new(after, y);
+            s.pen.write(s.scene, &detail, at, Align::Start, small, ink);
+        }
+        // The track in the slider's look the settings chose, as theirs
+        // are, in the input's colour for the input, and grey while muted.
+        let y = middle + s.g(6.0);
+        let along = (share / self.most).clamp(0.0, 1.0);
+        let held = self.held.get() == Some(t);
+        let hover = matches!(lit, Some(Hit::Track(o, _)) if o == t);
+        let mut tinted = theme.clone();
+        tinted.primary = if muted {
+            theme.on_surface.alpha(0.35)
+        } else {
+            color
+        };
+        let ink = crate::looks::Ink::new(&tinted, s.fade);
+        let at = Point::new(t0, y - crate::looks::SLIDER / 2.0);
+        let look = s.pen.controls.slider;
+        crate::looks::slider(s.scene, look, at, t1 - t0, along, hover, held, ink);
+        let size = s.g(12.0);
+        let figure = if muted {
+            "muted".to_owned()
+        } else {
+            percent(share)
+        };
+        let lift = s.pen.capitals(0.0, size);
+        let at = Point::new(s.right() - s.g(PAD), middle - lift);
+        let ink = if muted {
+            s.faded(theme.alert)
+        } else {
+            s.ink(0.9)
+        };
+        s.pen.write(s.scene, &figure, at, Align::End, size, ink);
+    }
+
+    /// An app's icon from the theme, dimmed while it is muted, or the
+    /// first letter of its name on a tile where the theme has none.
+    fn draw_app_icon(s: &mut Sheet, icon: &str, app: &str, c: Point, muted: bool) {
+        let side = s.g(18.0);
+        let px = (side * s.pen.scale).round() as u32;
+        let opacity = if muted { 0.35 } else { 1.0 } * s.fade;
+        match icons::icon(icon, px) {
+            Icon::Ready(pixmap) => {
+                let at = Point::new(c.x - side / 2.0, c.y - side / 2.0);
+                let scale = s.pen.scale;
+                s.scene.push(Bitmap::new(pixmap, at, scale, opacity));
+            }
+            Icon::Coming => {}
+            Icon::Missing => {
+                let accent = s.pen.theme.primary;
+                s.scene.push(RoundedRect {
+                    p0: Point::new(c.x - side / 2.0, c.y - side / 2.0),
+                    p1: Point::new(c.x + side / 2.0, c.y + side / 2.0),
+                    radii: [s.g(5.0); 4],
+                    color: accent.faded(0.25 * opacity),
+                });
+                let letter: String = app.chars().take(1).flat_map(char::to_uppercase).collect();
+                let size = s.g(11.0);
+                let ink = accent.faded(opacity);
+                s.pen.text(s.scene, &letter, c, size, ink);
+            }
+        }
+    }
+
+    /// The menu of `side`'s devices, grown out of its field as far as
+    /// `grown`, over the rest of the panel, which dims under it: every
+    /// device, a check by the one in use, and the one under the pointer lit.
+    fn draw_menu(
+        &self,
+        s: &mut Sheet,
+        a: &Audio,
+        tiles: &Tiles,
+        side: bool,
+        grown: f32,
+        lit: Option<Hit>,
+    ) {
+        let Some(rect) = self.menu_rect(tiles, a, side, s.p0, grown) else {
+            return;
+        };
+        let Some([full0, _]) = self.menu_rect(tiles, a, side, s.p0, 1.0) else {
+            return;
+        };
+        let theme = s.pen.theme;
+        let accent = if side { theme.primary } else { theme.secondary };
+        // The rest of the panel steps back.
+        let (l, r) = (s.left(), s.right());
+        s.scene.push(RoundedRect {
+            p0: Point::new(l - s.g(4.0), s.p0.y + s.g(HEADER - 4.0)),
+            p1: Point::new(r + s.g(4.0), s.p0.y + s.g(tiles.bottom() + 4.0)),
+            radii: [s.g(12.0); 4],
+            color: theme.surface.alpha(0.6 * grown * s.fade),
+        });
+        let radius = s.g(12.0);
+        crate::widgets::hover::shadow(s.scene, rect, radius, grown * s.fade);
+        let card = RoundedRect {
+            p0: rect[0],
+            p1: rect[1],
+            radii: [radius; 4],
+            color: theme.surface.faded(s.fade),
+        };
+        s.scene.push(card);
+        s.scene.push(RoundedRect {
+            color: s.ink(0.05).mix(accent.faded(0.07 * s.fade), 0.5),
+            ..card
+        });
+        let edge = s.ink(0.1).mix(s.faded(accent.alpha(0.5)), 0.4);
+        s.scene.push(
+            RoundedRect {
+                color: edge,
+                ..card
+            }
+            .outline(1.0, edge),
+        );
+
+        let before = s.scene.set_window(Some(Window::new(rect)));
+        let fade = s.fade;
+        s.fade = fade * grown.powf(1.5);
+        let (x0, x1) = (rect[0].x, rect[1].x);
+        let (devices, chosen) = a.side(side);
+        for (i, d) in devices.iter().enumerate() {
+            let row = full0.y + s.g(LIST_PAD + i as f32 * OPTION);
+            let middle = row + s.g(OPTION / 2.0);
+            let on = d.name == chosen;
+            if lit == Some(Hit::Choice(side, i)) {
+                s.scene.push(RoundedRect {
+                    p0: Point::new(x0 + s.g(5.0), row + s.g(1.0)),
+                    p1: Point::new(x1 - s.g(5.0), row + s.g(OPTION - 1.0)),
+                    radii: [s.g(8.0); 4],
+                    color: accent.faded(0.16 * s.fade),
+                });
+            }
+            let ink = if on { s.faded(accent) } else { s.ink(0.55) };
+            let c = Point::new(x0 + s.g(25.0), middle);
+            let picture = Self::kind_picture(d.kind);
+            Self::draw_picture(s.scene, s.pen.scale, picture, c, s.g(15.0), ink);
+            let size = s.g(11.0);
+            let x = x0 + s.g(44.0);
+            let room = x1 - s.g(36.0) - x;
+            let label = s.pen.fit_in(Family::Sans, &d.label, room, size);
+            let at = Point::new(x, middle - s.pen.capitals(0.0, size));
+            let ink = s.ink(if on { 0.95 } else { 0.75 });
+            s.pen.write(s.scene, &label, at, Align::Start, size, ink);
+            if on {
+                let c = Point::new(x1 - s.g(21.0), middle);
+                let ink = s.faded(accent);
+                Self::draw_picture(s.scene, s.pen.scale, Picture::Check, c, s.g(14.0), ink);
+            }
+        }
+        s.fade = fade;
+        s.scene.set_window(before);
+    }
+}
+
+impl Widget for Sound {
+    fn name(&self) -> &'static str {
+        NAME
+    }
+
+    /// The speaker's and the volume's, and the faces' before them while
+    /// apps play or hear, which slides the widgets beside it along.
+    fn length(&self) -> f32 {
+        let faces = pulse::faces();
+        let playing = faces.iter().filter(|f| f.doing == Use::Plays).count();
+        self.length + self.mic_length(&faces) + self.stack_length(playing)
+    }
+
+    fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
+        let audio = pulse::audio().and_then(Result::ok);
+        let d = audio.as_ref().and_then(|a| a.device(true));
+        let (side, mic) = (self.speaker * self.k, self.mic * self.k);
+        let badged = self.badged() * self.k;
+        let ink = pen.theme.on_surface;
+        let color = match d {
+            Some(d) if d.muted => pen.theme.alert,
+            Some(_) => ink.alpha(0.85),
+            None => ink.alpha(0.4),
+        };
+        let horizontal = self.orientation == Orientation::Horizontal;
+        let faces = pulse::faces();
+        let start = center.x - self.length() / 2.0 + ROOM * self.k;
+        let recording = Self::stack(&faces, |u| u != Use::Plays);
+        if horizontal && !recording.is_empty() {
+            let m = Point::new(start + mic / 2.0, center.y);
+            // Live while any of them hears it.
+            let (picture, ink) = if recording.iter().any(|f| f.doing == Use::Hears) {
+                (Picture::Mic, Rgba::from_hex(HEARS, 1.0))
+            } else {
+                (Picture::MicMuted, ink.alpha(0.55))
+            };
+            Self::draw_picture(scene, pen.scale, picture, m, mic, ink);
+            Self::draw_stack(scene, pen, &recording, m, badged);
+        }
+        let c = if horizontal {
+            let x = start + self.mic_length(&faces) + side / 2.0;
+            Point::new(x, center.y)
+        } else {
+            center
+        };
+        Self::draw_picture(scene, pen.scale, Self::picture(d, true), c, side, color);
+        let playing = Self::stack(&faces, |u| u == Use::Plays);
+        if horizontal {
+            Self::draw_stack(scene, pen, &playing, c, badged);
+        }
+        if !horizontal || !self.percent {
+            return;
+        }
+        let size = self.size * self.k;
+        let text = d.map_or_else(|| "–".to_owned(), |d| percent(d.volume));
+        let x = c.x + side / 2.0 + GAP * self.k + self.stack_length(playing.len());
+        let at = Point::new(x, center.y - pen.capitals(0.0, size));
+        let color = if d.is_some_and(|d| d.muted) {
+            pen.theme.alert
+        } else {
+            ink
+        };
+        pen.write(scene, &text, at, Align::Start, size, color);
+    }
+
+    /// The output's volume and the input's, or that one is muted.
+    fn show(&self, _now: &Zoned) -> String {
+        let Some(Ok(a)) = pulse::audio() else {
+            return "no sound".into();
+        };
+        let figure = |t: Target| match a.level(t) {
+            None => "none".to_owned(),
+            Some((_, true)) => "muted".into(),
+            Some((v, false)) => percent(v),
+        };
+        format!(
+            "output {} input {}",
+            figure(Target::Output),
+            figure(Target::Input)
+        )
+    }
+
+    fn panel_button(&self) -> (f32, f32) {
+        let (x, y) = sheet::BUTTON;
+        (self.g(x), self.g(y))
+    }
+
+    fn panel_size(&self) -> (f32, f32) {
+        let height = match pulse::audio() {
+            Some(Ok(a)) => Tiles::of(&a, self).bottom() + FOOT,
+            _ => HEADER,
+        };
+        (self.g(WIDTH), self.g(height))
+    }
+
+    fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
+        use super::hover::{Mark, Tone};
+        let Some(Ok(a)) = pulse::audio() else {
+            return None;
+        };
+        let mut h = super::Hover::default();
+        for f in pulse::faces() {
+            let (tone, doing) = match f.doing {
+                Use::Hears => (Tone::Own(Rgba::from_hex(HEARS, 1.0)), "hears you"),
+                Use::Muted => (Tone::Faint, "muted"),
+                Use::Plays => (Tone::Accent, "plays"),
+            };
+            h = h.item(Mark::Dot, tone, format!("{} · {doing}", f.app));
+        }
+        // The volumes alone, told apart by their colours as on the panel:
+        // a device's name is as long as its maker likes.
+        for (output, tone) in [(true, Tone::Accent), (false, Tone::Second)] {
+            if let Some(d) = a.device(output) {
+                let (tone, text) = if d.muted {
+                    (Tone::Alert, "muted".to_owned())
+                } else {
+                    (tone, percent(d.volume))
+                };
+                h = h.meter(Mark::Dot, tone, (d.volume / self.most).min(1.0), text);
+            }
+        }
+        Some(h)
+    }
+
+    fn draw_panel(
+        &self,
+        scene: &mut Scene,
+        [p0, _]: [Point; 2],
+        fade: f32,
+        pointer: Option<Point>,
+        pen: &mut Pen,
+    ) {
+        if let (Some(t), Some(at)) = (self.held.get(), pointer) {
+            let (t0, t1) = self.track(p0);
+            let share = ((at.x - t0) / (t1 - t0)).clamp(0.0, 1.0) * self.most;
+            pulse::set_volume(t, share);
+        }
+        if fade > 0.0 {
+            self.draw_card(scene, p0, fade, pointer, pen);
+        }
+    }
+
+    fn press_panel(&self, at: Point, [p0, _]: [Point; 2]) -> Pressed {
+        let Some(Ok(a)) = pulse::audio() else {
+            return Pressed::Nothing;
+        };
+        match self.hit(&a, at, p0) {
+            Some(Hit::Mute(t)) => pulse::toggle_mute(t),
+            Some(Hit::Track(t, share)) => {
+                self.held.set(Some(t));
+                pulse::set_volume(t, share);
+            }
+            Some(Hit::Field(side)) => self.toggle(side),
+            Some(Hit::Away) => self.roll_up(),
+            Some(Hit::Choice(side, i)) => {
+                let (list, chosen) = a.side(side);
+                if let Some(d) = list.get(i).filter(|d| d.name != chosen) {
+                    pulse::choose(side, &d.name);
+                }
+                self.roll_up();
+            }
+            None => return Pressed::Nothing,
+        }
+        Pressed::Redraw
+    }
+
+    fn pressable(&self, at: Point, [p0, _]: [Point; 2]) -> bool {
+        matches!(pulse::audio(), Some(Ok(a)) if self.hit(&a, at, p0).is_some())
+    }
+
+    fn release_panel(&self) {
+        self.held.set(None);
+    }
+
+    fn panel_closed(&self) {
+        self.held.set(None);
+        self.dropdown.set(None);
+    }
+
+    /// The output's volume, a step a notch, up to the most the settings
+    /// allow.
+    fn scroll(&self, steps: f32) {
+        pulse::step(Target::Output, -steps.signum() * self.step, self.most);
+    }
+
+    /// Over a volume's row, that volume, a step a notch, as on the bar;
+    /// nothing while the devices' menu is open over the rows.
+    fn scroll_panel(&self, at: Point, [p0, _]: [Point; 2], steps: f32) -> bool {
+        let Some(Ok(a)) = pulse::audio() else {
+            return false;
+        };
+        if self.unrolling().is_some() {
+            return false;
+        }
+        let tiles = Tiles::of(&a, self);
+        let (left, right) = (p0.x + self.g(INSET), p0.x + self.g(WIDTH - INSET));
+        let row = (tiles.levels(&a).into_iter())
+            .find(|&(_, middle)| (at.y - p0.y - self.g(middle)).abs() <= self.g(VOLUME / 2.0));
+        match row {
+            Some((t, _)) if at.x >= left && at.x <= right => {
+                pulse::step(t, -steps.signum() * self.step, self.most);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// For the rows and the buttons lit under the pointer, and the drag.
+    fn follows_pointer(&self) -> bool {
+        true
+    }
+
+    /// A frame at a time while a list unrolls or rolls up; otherwise the
+    /// sound's thread nudges the shell as it changes.
+    fn next_change(&self, _now: &Zoned) -> Option<Duration> {
+        self.moving().then_some(Duration::from_millis(12))
+    }
+}

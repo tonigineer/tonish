@@ -127,30 +127,27 @@ impl Settings {
         carets
     }
 
-    /// As a panel, the codes the page's text fields take, each with
-    /// what it shows now, in a column beside the rows.
+    /// The codes the page's text fields take, each with what it shows now,
+    /// in a column beside the rows, or filling the monitor, beside the
+    /// clock's panel.
     pub(super) fn draw_codes(&self, card: &mut Card, size: (f32, f32)) {
         let codes = self.codes();
-        if codes.is_empty() {
+        let rects = self.code_rects(size);
+        let (Some(&[c0, _]), Some(&[_, last])) = (rects.first(), rects.last()) else {
             return;
-        }
-        let [c0, _] = self.code_rect(size.0, 0);
+        };
         let x0 = c0.x - 6.0;
-        let rule = rect(
-            x0,
-            self.m.top() + 2.0,
-            x0 + 1.0,
-            self.code_rect(size.0, codes.len() - 1)[1].y,
-        );
+        let top = c0.y - self.m.codes_title();
+        let rule = rect(x0, top + 2.0, x0 + 1.0, last.y);
         card.fill(rule, 0.5, card.ink(0.06));
         let title = Point::new(
             card.p0.x + x0 + 10.0,
-            card.p0.y + self.m.top() + self.m.codes_title() / 2.0,
+            card.p0.y + top + self.m.codes_title() / 2.0,
         );
         card.write("Codes, now", title, Align::Start, 10.0, card.ink(0.35));
         let now = card.pen.now.clone();
         for (i, (code, _)) in codes.iter().enumerate() {
-            let [a, b] = self.code_rect(size.0, i);
+            let [a, b] = rects[i];
             if self.lit(Hit::Code(i)) {
                 card.fill([a, b], 5.0, card.accent(0.16));
             }

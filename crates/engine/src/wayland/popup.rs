@@ -24,20 +24,66 @@ use super::surface::{Role, Surface, Target, name};
 use super::{Engine, zoom};
 use crate::app::{OutputId, PopupSpec, SurfaceId};
 
+/// A popup open on a monitor.
+pub(super) struct Shown {
+    pub(super) output: OutputId,
+    pub(super) surface: Surface,
+    /// From when it opened or changed whether it takes the keyboard, until
+    /// a frame of it sent since is committed, which carries that change to
+    /// the compositor: its grab waits for that.
+    pub(super) waits: Option<Instant>,
+}
+
 impl Engine {
     /// Called after every batch of events, after the app has heard of them
     /// all, so that a popup opened for a button press opens in the same
     /// batch as the press.
-    pub(super) fn update_popup(&mut self) {
-        let wanted = self.app.popup().map(|spec| {
-            let zoom = self.out(spec.parent.0).map_or(1.0, |(_, o)| o.zoom);
-            zoom::popup(spec, zoom)
-        });
+    pub(super) fn update_popups(&mut self) {
+        let wanted: Vec<_> = (self.app.popups().into_iter())
+            .map(|spec| {
+                let zoom = self.out(spec.parent.0).map_or(1.0, |(_, o)| o.zoom);
+                zoom::popup(spec, zoom)
+            })
+            .collect();
         if wanted != self.wanted {
             self.grab_failed = false;
-            self.change_popup(wanted);
+            let before = std::mem::replace(&mut self.wanted, wanted.clone());
+            let gone: Vec<_> = (self.popups.iter())
+                .map(|p| p.output)
+                .filter(|&o| !wanted.iter().any(|s| s.parent.0 == o))
+                .collect();
+            // The app asked for this, so it is not told.
+            for output in gone {
+                self.close_popup(output);
+            }
+            for spec in wanted {
+                let was = before.iter().find(|b| b.parent.0 == spec.parent.0);
+                self.change_popup(was.cloned(), spec);
+            }
         }
         self.take_grab();
+    }
+
+    pub(super) fn shown(&self, output: OutputId) -> Option<&Shown> {
+        self.popups.iter().find(|p| p.output == output)
+    }
+
+    pub(super) fn shown_mut(&mut self, output: OutputId) -> Option<&mut Shown> {
+        self.popups.iter_mut().find(|p| p.output == output)
+    }
+
+    /// What the app last asked for on this monitor.
+    fn spec(&self, output: OutputId) -> Option<PopupSpec> {
+        self.wanted.iter().find(|s| s.parent.0 == output).cloned()
+    }
+
+    fn grabs(&self, output: OutputId) -> bool {
+        self.grab.as_ref().is_some_and(|g| g.output == output)
+    }
+
+    pub(super) fn grab_parent(&self) -> Option<(OutputId, SurfaceId)> {
+        let g = self.grab.as_ref()?;
+        Some(self.spec(g.output)?.parent)
     }
 
     /// The grab, once the popup is on the screen and has the keyboard: a
@@ -47,15 +93,13 @@ impl Engine {
     /// still names the press the popup opened for, which wlroots and
     /// Hyprland accept a few frames late.
     fn take_grab(&mut self) {
-        let Some(spec) = self.wanted.clone() else {
+        let Some(spec) = self.wanted.iter().find(|s| s.grab).cloned() else {
             return;
         };
-        if !spec.grab
-            || !self.app.popup_grab()
+        if !self.app.popup_grab()
             || self.grab.is_some()
             || self.grab_failed
-            || self.popup.is_none()
-            || self.popup_waits.is_some()
+            || self.shown(spec.parent.0).is_none_or(|p| p.waits.is_some())
             || !self.drawn(spec.parent)
         {
             return;
@@ -78,79 +122,72 @@ impl Engine {
             .is_some_and(|s| s.drawn_at.is_some())
     }
 
-    /// Lets go of the grab while the popup stays open, before the surface it
+    /// Lets go of the grab while its popup stays open, before the surface it
     /// hangs from goes, and gives the popup back its own input meanwhile.
     pub(super) fn drop_grab(&mut self) {
-        if self.grab.take().is_none() {
+        let Some(g) = self.grab.take() else {
             return;
-        }
+        };
         self.grab_failed = false;
-        if let Some(spec) = self.wanted.clone() {
+        if let Some(spec) = self.spec(g.output) {
             self.popup_input(&spec);
         }
     }
 
-    fn change_popup(&mut self, wanted: Option<PopupSpec>) {
-        let before = std::mem::replace(&mut self.wanted, wanted.clone());
-        let had_grab = self.grab.is_some();
-        let Some(spec) = wanted else {
-            // The app asked for this, so it is not told.
-            self.close_popup();
-            return;
-        };
+    /// The popup on `spec`'s monitor as `spec` has it, where `before` is what
+    /// the app asked for there before.
+    fn change_popup(&mut self, before: Option<PopupSpec>, spec: PopupSpec) {
+        let output = spec.parent.0;
+        let had_grab = self.grabs(output);
         // The popup is a surface of its own over the monitor: it opens again
-        // only for another monitor, place or size. The surface it hangs
-        // from, which moves as the settings change the bar, holds only the
-        // grab, which is taken again from there, so that the popup never
-        // blinks.
-        let moved = before
-            .as_ref()
-            .is_none_or(|b| (b.parent.0, b.at, b.size) != (spec.parent.0, spec.at, spec.size));
-        let rehung = before
-            .as_ref()
+        // only for another place or size. The surface it hangs from, which
+        // moves as the settings change the bar, holds only the grab, which
+        // is taken again from there, so that the popup never blinks.
+        let moved = (before.as_ref()).is_none_or(|b| (b.at, b.size) != (spec.at, spec.size));
+        let rehung = (before.as_ref())
             .is_some_and(|b| (b.parent, b.parent_at) != (spec.parent, spec.parent_at));
-        if rehung && !moved {
+        if rehung && !moved && had_grab {
             self.grab = None;
             self.grab_failed = false;
         }
-        let opened = self.popup.is_none() || moved;
+        let opened = self.shown(output).is_none() || moved;
         if opened {
-            self.grab = None;
-            self.popup = None;
+            if self.grabs(output) {
+                self.grab = None;
+            }
+            self.popups.retain(|p| p.output != output);
             if let Err(e) = self.open_popup(&spec) {
                 warn!("cannot open a popup: {e}");
-                self.app.popup_closed();
+                self.app.popup_closed(output);
                 return;
             }
         }
-        if !spec.grab {
+        if !spec.grab && self.grabs(output) {
             self.grab = None;
         }
         let keyboard_changed =
             (before.as_ref()).is_none_or(|b| (b.grab, b.on_demand) != (spec.grab, spec.on_demand));
         if !opened
             && keyboard_changed
-            && let Some(Surface {
-                role: Role::Popup { layer, .. },
-                ..
-            }) = &self.popup
+            && let Some(p) = self.shown_mut(output)
+            && let Role::Popup { layer, .. } = &p.surface.role
         {
             // Applied with the commit in popup_input; the grab waits for a
             // frame after it.
             layer.set_keyboard_interactivity(keyboard(&spec));
-            self.popup_waits = Some(Instant::now());
+            p.waits = Some(Instant::now());
         }
         // Only when it changed: a card that comes to rest changes the spec
         // at every frame, but its input region only as it moves, and each
         // change commits two surfaces.
         let input = before.as_ref().is_none_or(|b| b.input != spec.input);
-        if opened || input || keyboard_changed || had_grab != self.grab.is_some() {
+        if opened || input || keyboard_changed || had_grab != self.grabs(output) {
             self.popup_input(&spec);
         }
         if !opened && keyboard_changed && spec.grab {
             // A frame for the grab to wait for, which a card at rest
             // wouldn't draw.
-            self.draw(Target::Popup);
+            self.draw(Target::Popup(output));
         }
     }
 
@@ -178,14 +215,12 @@ impl Engine {
             size = ?spec.size,
             "popup opened"
         );
-        self.popup_waits = Some(Instant::now());
-        self.popup = Some(Surface::new(
-            Role::Popup {
-                layer,
-                spec: spec.clone(),
-            },
-            fractional,
-        ));
+        let surface = Surface::new(Role::Popup { layer }, fractional);
+        self.popups.push(Shown {
+            output: spec.parent.0,
+            surface,
+            waits: Some(Instant::now()),
+        });
         Ok(())
     }
 
@@ -237,6 +272,7 @@ impl Engine {
         popup.xdg_popup().grab(&seat, serial);
         popup.wl_surface().commit();
         self.grab = Some(Grab {
+            output,
             viewport,
             popup,
             size: (w.max(1), h.max(1)),
@@ -245,21 +281,22 @@ impl Engine {
         Ok(())
     }
 
-    /// The part of the popup that takes the pointer goes to the grab's
-    /// surface while there is one, and the popup's own lets every click
+    /// The parts of the popup that take the pointer go to the grab's
+    /// surface while it holds the grab, and the popup's own lets every click
     /// through to it; an empty region lets them through to what is under it.
     pub(super) fn popup_input(&mut self, spec: &PopupSpec) {
-        let Some(surf) = &self.popup else {
+        let output = spec.parent.0;
+        let Some(shown) = self.shown(output) else {
             return;
         };
         let (Ok(part), Ok(none)) = (Region::new(&self.compositor), Region::new(&self.compositor))
         else {
             return;
         };
-        if let Some((x, y, w, h)) = spec.input {
+        for &(x, y, w, h) in &spec.input {
             part.add(x, y, w, h);
         }
-        let region = match &self.grab {
+        let region = match self.grab.as_ref().filter(|g| g.output == output) {
             Some(g) => {
                 let ws = g.popup.wl_surface();
                 ws.set_input_region(Some(part.wl_region()));
@@ -271,38 +308,41 @@ impl Engine {
             }
             None => &part,
         };
-        let ws = surf.role.wl_surface();
-        ws.set_input_region(Some(region.wl_region()));
+        let surf = &shown.surface;
+        surf.role
+            .wl_surface()
+            .set_input_region(Some(region.wl_region()));
         surf.commit();
     }
 
-    fn is_grab(&self, popup: &Popup) -> bool {
-        self.grab.as_ref().is_some_and(|g| &g.popup == popup)
-    }
-
-    /// Whether there was a popup to close.
-    pub(super) fn close_popup(&mut self) -> bool {
-        self.grab = None;
-        let closed = self.popup.take().is_some();
+    /// Whether there was a popup on this monitor to close.
+    pub(super) fn close_popup(&mut self, output: OutputId) -> bool {
+        if self.grabs(output) {
+            self.grab = None;
+        }
+        let before = self.popups.len();
+        self.popups.retain(|p| p.output != output);
+        let closed = self.popups.len() < before;
         if closed {
             debug!("popup closed");
         }
         closed
     }
 
-    /// Closes the popup without the app asking, as when its parent goes
-    /// away, and tells the app.
-    pub(super) fn lose_popup(&mut self) {
-        if self.close_popup() {
-            self.app.popup_closed();
+    /// Closes the popup on this monitor without the app asking, as when its
+    /// parent goes away, and tells the app.
+    pub(super) fn lose_popup(&mut self, output: OutputId) {
+        if self.close_popup(output) {
+            self.app.popup_closed(output);
         }
     }
 
-    /// Whether the popup hangs from a surface on this output.
-    pub(super) fn popup_on(&self, output: OutputId) -> bool {
-        self.popup
-            .as_ref()
-            .is_some_and(|p| matches!(&p.role, Role::Popup { spec, .. } if spec.parent.0 == output))
+    /// As [`Engine::lose_popup`], every popup.
+    pub(super) fn lose_popups(&mut self) {
+        let outputs: Vec<_> = self.popups.iter().map(|p| p.output).collect();
+        for output in outputs {
+            self.lose_popup(output);
+        }
     }
 }
 
@@ -320,8 +360,10 @@ fn keyboard(spec: &PopupSpec) -> KeyboardInteractivity {
     }
 }
 
-/// The grab's surface, and its size in logical pixels, the popup's.
+/// The grab's surface, the monitor of the popup it is over, and its size in
+/// logical pixels, the popup's.
 pub(super) struct Grab {
+    pub(super) output: OutputId,
     /// Before `popup`, so that it goes first, before its surface.
     viewport: Option<WpViewport>,
     pub(super) popup: Popup,
@@ -376,19 +418,19 @@ impl PopupHandler for Engine {
         // Its clicks move over to it in the commits after the one that
         // maps it, which the compositor applies in order.
         let first = !std::mem::replace(&mut g.mapped, true);
-        if first && let Some(spec) = self.wanted.clone() {
+        let output = g.output;
+        if first && let Some(spec) = self.spec(output) {
             self.popup_input(&spec);
         }
     }
 
     /// The compositor ends the grab on a click outside the app's surfaces.
     fn done(&mut self, _: &Connection, _: &QueueHandle<Self>, popup: &Popup) {
-        if self.is_grab(popup) {
-            self.grab = None;
+        if let Some(g) = self.grab.take_if(|g| &g.popup == popup) {
             debug!("popup dismissed");
             self.app.popup_dismissed();
             // The popup takes the pointer itself again.
-            if let Some(spec) = self.wanted.clone() {
+            if let Some(spec) = self.spec(g.output) {
                 self.popup_input(&spec);
             }
         }
@@ -428,7 +470,7 @@ mod tests {
             size: (560, 400),
             grab,
             on_demand,
-            input: Some((0, 0, 560, 400)),
+            input: vec![(0, 0, 560, 400)],
             parent_at: (0, 0),
         };
         assert_eq!(

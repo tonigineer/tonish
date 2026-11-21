@@ -42,11 +42,15 @@ fn resting_on_the_clock_shows_its_hover_which_takes_no_pointer() {
     rested_on_clock(&mut shell);
     assert_eq!(shell.content, Content::Hover("clock"));
     let p = shell.popup.as_ref().unwrap();
-    assert!(p.is_passive() && !p.spec.grab && p.spec.input.is_none());
+    assert!(p.is_passive() && !p.spec.grab && p.spec.input.is_empty());
     play(&mut shell, 1.0);
+    // Floating apart from the bar, by the shipped gap, which a panel never
+    // does, and staying so.
+    let p = shell.popup.as_ref().unwrap();
+    assert!(p.out(), "free of the bar");
     let (x0, y0, x1, y1) = card_rect(&shell);
-    assert_eq!(y0, 44.0);
-    assert!(y1 - y0 < 50.0 && x1 - x0 < 300.0, "{:?}", card_rect(&shell));
+    assert_eq!(y0, 44.0 + 6.0);
+    assert!(y1 - y0 < 90.0 && x1 - x0 < 320.0, "{:?}", card_rect(&shell));
     // Once for each time the pointer comes onto it.
     shell.close();
     play(&mut shell, 2.0);
@@ -66,7 +70,7 @@ fn off_the_clock_its_hover_folds() {
 }
 
 #[test]
-fn a_click_on_the_clock_grows_its_hover_into_its_panel() {
+fn a_click_on_the_clock_opens_its_panel_in_its_hover_s_place() {
     let mut shell = shell_on_dp1(SHIPPED);
     let at = rested_on_clock(&mut shell);
     play(&mut shell, 1.0);
@@ -76,7 +80,7 @@ fn a_click_on_the_clock_grows_its_hover_into_its_panel() {
     assert!(!p.is_passive() && p.spec.grab && !p.closing());
     play(&mut shell, 1.5);
     let (x0, y0, x1, y1) = card_rect(&shell);
-    assert_eq!((x1 - x0, y1 - y0), (280.0, 344.0));
+    assert_eq!((x1 - x0, y1 - y0), (280.0, 384.0));
     assert_eq!(y0, 44.0);
 }
 
@@ -145,27 +149,27 @@ fn a_widget_s_panel_is_drawn_again_as_the_pointer_moves_only_where_it_follows_it
         let (mut shell, [p0, p1]) = showing(name);
         shell.to_redraw();
         let inside = ((p0.x + p1.x) / 2.0, (p0.y + p1.y) / 2.0);
-        shell.moved(On::Popup, inside);
+        shell.moved(POPUP, inside);
         assert_eq!(shell.panel_pointer, Some(inside));
-        let drawn = shell.to_redraw() == Redraw::Surfaces(vec![On::Popup]);
+        let drawn = shell.to_redraw() == Redraw::Surfaces(vec![POPUP]);
         assert_eq!(drawn, follows, "{name}");
-        shell.left(On::Popup);
+        shell.left(POPUP);
         assert_eq!(shell.panel_pointer, None);
     }
 }
 
-/// The traffic's interfaces, at the right of its panel's heading, are a
-/// button, which opens their list; closing the panel closes the list.
+/// The traffic's interfaces, under its panel's title, are a button, which
+/// opens their list; closing the panel closes the list.
 #[test]
 fn a_press_on_the_traffic_s_interfaces_opens_their_list_until_the_panel_closes() {
     let (mut shell, [p0, _]) = showing("net");
     let g = |v: f32| v * shell.monitors[&OutputId(1)].config.font.size / 13.0;
-    let names = (p0.x + g(270.0), p0.y + g(28.0));
-    assert_eq!(shell.cursor(On::Popup, names), engine::Cursor::Pointer);
+    let names = (p0.x + g(78.0), p0.y + g(46.0));
+    assert_eq!(shell.cursor(POPUP, names), engine::Cursor::Pointer);
     shell.to_redraw();
-    shell.pressed(On::Popup, names, Button::Left);
+    shell.pressed(POPUP, names, Button::Left);
     assert!(crate::widgets::net::listing());
-    assert_eq!(shell.to_redraw(), Redraw::Surfaces(vec![On::Popup]));
+    assert_eq!(shell.to_redraw(), Redraw::Surfaces(vec![POPUP]));
     shell.close();
     assert!(!crate::widgets::net::listing());
 }

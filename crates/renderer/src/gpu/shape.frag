@@ -22,9 +22,8 @@ uniform float u_scale;
 
 out vec4 o_color;
 
-// Wave::LENGTH, Wave::SPREAD and Bulge::SPREAD in shapes/sdf.rs.
-const float WAVE_LENGTH = 20.0;
-const float WAVE_SPREAD = 24.0;
+// Wave::WIDTH and Bulge::SPREAD in shapes/sdf.rs.
+const float WAVE_WIDTH = 9.0;
 const float BULGE_SPREAD = 20.0;
 // TAPER in shapes/sdf.rs.
 const float TAPER = 24.0;
@@ -66,16 +65,9 @@ float edge_distance(vec2 p) {
         return edge_end(s, (e - hb * t.x) / sqrt(1.0 + slope * slope));
     }
     float r = s - v_wave.x;
-    float u = abs(r) - v_wave.z;
-    // Within one wavelength, as Wave::height takes it.
-    float v = mod(abs(r) - v_wave.w, WAVE_LENGTH);
-    float envelope = exp(-(u / WAVE_SPREAD) * (u / WAVE_SPREAD));
-    float k = PI * 2.0 / WAVE_LENGTH;
-    float crest = 0.5 + 0.5 * cos(k * v);
-    float h = v_wave.y * envelope * crest;
-    float slope = v_wave.y
-        * (envelope * (-2.0 * u / (WAVE_SPREAD * WAVE_SPREAD)) * crest
-           + envelope * -0.5 * k * sin(k * v));
+    float u = (abs(r) - v_wave.z) / WAVE_WIDTH;
+    float h = v_wave.y * exp(-u * u);
+    float slope = h * -2.0 * u / WAVE_WIDTH;
     slope = (slope * sign(r) + sb) * t.x + (h + hb) * t.y;
     return edge_end(s, (e - (h + hb) * t.x) / sqrt(1.0 + slope * slope));
 }

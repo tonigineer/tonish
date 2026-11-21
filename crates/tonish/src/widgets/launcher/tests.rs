@@ -153,3 +153,37 @@ fn the_settings_place_the_card() {
     l.position.horizontal = LauncherPosition::Top;
     assert_eq!(at(&l, false), Placement::Top);
 }
+
+/// Its three ways in, each by its mark, with nothing to measure.
+#[test]
+fn the_hover_tells_the_three_ways_in_without_meters() {
+    let c = Config::default();
+    let fit = crate::widgets::Fit::new(crate::panel::Orientation::Horizontal, 28.0);
+    let l = Launcher::new(&c.launcher, 13.0, fit);
+    let h = l.hover(&jiff::Zoned::now()).unwrap();
+    let texts: Vec<_> = h.items.iter().map(|i| i.text.as_str()).collect();
+    assert_eq!(texts, ["apps", "run a command", "tonish's command line"]);
+    assert!(h.items.iter().all(|i| i.share.is_none()));
+}
+
+#[test]
+fn without_its_icon_it_takes_no_room_and_its_field_unrolls_from_the_left() {
+    let mut settings = Config::default().launcher;
+    let fit = crate::widgets::Fit::new(crate::panel::Orientation::Horizontal, 28.0);
+    assert!(Launcher::new(&settings, 13.0, fit).length() > 0.0);
+    settings.icon = false;
+    let mut l = Launcher::new(&settings, 13.0, fit);
+    assert_eq!(l.length(), 0.0);
+    let w = settings.width;
+    // Its left end stays where the field ends up, wherever on the bar it is.
+    for (part, left) in [
+        (Part::Start, 100.0),
+        (Part::Middle, 100.0 - w / 2.0),
+        (Part::End, 100.0 - w),
+    ] {
+        l.toward = part;
+        assert_eq!(l.field(100.0, 0.0), (left, left), "{part:?}");
+        assert_eq!(l.field(100.0, 0.5), (left, left + w / 2.0), "{part:?}");
+        assert_eq!(l.field(100.0, 1.0), (left, left + w), "{part:?}");
+    }
+}

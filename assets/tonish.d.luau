@@ -68,6 +68,7 @@ export type Settings = {
     panel: {
         radius: Radius?,
         inverse_radius: number?,
+        close_after: number?,
     }?,
     animation: {
         max_fps: number?,
@@ -100,6 +101,16 @@ export type Settings = {
     hud: {
         show: boolean?,
     }?,
+    hover: {
+        delay: number?,
+        layout: ("row" | "column")?,
+        size: number?,
+        radius: number?,
+        border: number?,
+        shadow: number?,
+        colors: boolean?,
+        gap: number?,
+    }?,
     frame: {
         width: number?,
         inverse_radius: number?,
@@ -114,6 +125,61 @@ export type Settings = {
         format: string?,
         panel: string?,
         hover: string?,
+    }?,
+    os: {
+        capsule: boolean?,
+        logo: string?,
+        color: string?,
+    }?,
+    tray: {
+        capsule: boolean?,
+        size: number?,
+        gap: number?,
+        spacing: number?,
+        click: string?,
+        passive: boolean?,
+        mono: boolean?,
+        hide: string?,
+    }?,
+    network: {
+        capsule: boolean?,
+        label: boolean?,
+    }?,
+    bluetooth: {
+        capsule: boolean?,
+        label: boolean?,
+    }?,
+    updates: {
+        capsule: boolean?,
+    }?,
+    vpn: {
+        capsule: boolean?,
+        label: boolean?,
+    }?,
+    workspaces: {
+        capsule: boolean?,
+        marks: string?,
+        dots: string?,
+        names: string?,
+        apps: string?,
+        monitors: string?,
+        special: string?,
+        tag: string?,
+        empty: boolean?,
+        panel: string?,
+        motion: string?,
+    }?,
+    sound: {
+        capsule: boolean?,
+        percent: boolean?,
+        step: number?,
+        most: number?,
+        apps: boolean?,
+        input: boolean?,
+    }?,
+    spacer: {
+        width: number?,
+        unused: number?,
     }?,
     switch: {
         capsule: boolean?,
@@ -145,6 +211,7 @@ export type Settings = {
         ping_style: PingStyle?,
         adapters: { string }?,
         colors: {
+            custom: boolean?,
             up: string?,
             down: string?,
             good: string?,
@@ -184,6 +251,7 @@ export type Settings = {
     }?,
     launcher: {
         capsule: boolean?,
+        icon: boolean?,
         width: number?,
         placeholder: string?,
         descriptions: boolean?,

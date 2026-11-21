@@ -51,10 +51,20 @@ pub struct Config {
     pub panel: Panels,
     pub animation: Animation,
     pub hud: Hud,
+    pub hover: HoverLook,
     pub frame: Frame,
     pub corners: Corners,
     pub clock: Clock,
     pub switch: Switch,
+    pub os: Os,
+    pub sound: SoundSettings,
+    pub tray: TraySettings,
+    pub workspaces: WorkspacesSettings,
+    pub network: NetworkSettings,
+    pub vpn: VpnSettings,
+    pub bluetooth: BluetoothSettings,
+    pub updates: UpdatesSettings,
+    pub spacer: Spacer,
     pub widgets: Widgets,
     pub net: Net,
     pub system: SystemStats,
@@ -72,6 +82,7 @@ pub fn stand_in() -> Output {
         name: None,
         size: (1920.0, 1080.0),
         scale: 1,
+        mode: None,
     }
 }
 

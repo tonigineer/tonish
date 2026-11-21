@@ -3,6 +3,7 @@
 
 mod app;
 mod bar;
+mod cards;
 mod draw;
 mod hover;
 mod place;
@@ -46,6 +47,9 @@ pub struct Shell {
     /// with no button press for a grab to name: it has the keyboard
     /// without one, until a press.
     from_key: bool,
+    /// When a press on the popup went to the bar under it, whose grab the
+    /// compositor ends just after: that end folds nothing the press opened.
+    passed_on: Option<Instant>,
     /// The settings script, which runs again for every monitor.
     source: String,
     /// The chunk name the script's errors start with.
@@ -54,10 +58,15 @@ pub struct Shell {
     /// Every monitor the engine has asked about.
     monitors: HashMap<OutputId, Monitor>,
     redraw: Redraw,
-    /// The card open from a panel, from when it opens until it has folded
-    /// back, and what it shows.
+    /// The active card, from when it opens until it has folded back, and
+    /// what it shows, which events on cards and keys go to, as `cards.rs`
+    /// has it.
     popup: Option<liquid::Card>,
     content: Content,
+    /// The cards waiting beside it: pinned, free, or folding away.
+    others: Vec<cards::Open>,
+    /// Cards to fold once the cards docked to them have folded.
+    fold_after: Vec<u64>,
     /// The settings panel's page and held slider, kept between openings.
     settings: settings::Settings,
     /// What the settings panel changed, over the settings.
@@ -77,24 +86,28 @@ pub struct Shell {
     /// the monitor, which they go back to.
     unfilled: Option<f32>,
     /// The widget the pointer rests on, on the bar, which shows its hover
-    /// once it has rested there for [`HOVER`](hover::HOVER).
+    /// once it has rested there for its monitor's `hover.delay`.
     resting: Option<Resting>,
     /// Where the pointer is on a widget's panel, while it is.
     panel_pointer: Option<(f32, f32)>,
+    /// Since when the pointer has been gone from the loose card and the
+    /// bar it hangs from, which the card closes after a while.
+    away: Option<std::time::Instant>,
     /// The switch has started what replaces tonish.
     quit: bool,
     /// The program tonish runs from, watched for a new build, where `main`
     /// asks for that.
     rebuild: Option<Rebuild>,
-    /// The bar whose surface draws nothing, because the card's surface,
-    /// which has shown a frame since the card opened, draws it with the
-    /// card.
-    carrying: Option<(OutputId, SurfaceId)>,
-    /// Until when a card that has folded back waits for the bar's own
-    /// surface to show the bar again before it goes, so that nothing shows
-    /// no bar in between. The wait ends at once when that surface has
-    /// drawn, and then at the latest, for one that never draws.
-    handing_back: Option<Instant>,
+    /// The bars whose surfaces draw nothing, because the popup on their
+    /// monitor, which has shown a frame since a card opened from them, draws
+    /// them with their cards.
+    carrying: Vec<(OutputId, SurfaceId)>,
+    /// The bars, and until when, that the last card hanging from each, folded
+    /// back, waits for to show the bar again on their own surfaces before it
+    /// goes, so that nothing shows no bar in between. The wait ends at once
+    /// when that surface has drawn, and then at the latest, for one that
+    /// never draws.
+    handing_back: Vec<((OutputId, SurfaceId), Instant)>,
 }
 
 /// How long one scheme takes to cross over into another, as in pleama, in
@@ -178,6 +191,7 @@ impl Shell {
             desktop_light: None,
             live_due: None,
             from_key: false,
+            passed_on: None,
             source,
             chunk: "=config.luau".into(),
             file: None,
@@ -185,6 +199,8 @@ impl Shell {
             redraw: Redraw::Nothing,
             popup: None,
             content: Content::Settings,
+            others: Vec::new(),
+            fold_after: Vec::new(),
             settings: settings::Settings::default(),
             changes: Changes::default(),
             hud: Hud::default(),
@@ -195,10 +211,11 @@ impl Shell {
             unfilled: None,
             resting: None,
             panel_pointer: None,
+            away: None,
             quit: false,
             rebuild: None,
-            carrying: None,
-            handing_back: None,
+            carrying: Vec::new(),
+            handing_back: Vec::new(),
         }
     }
 
@@ -252,10 +269,15 @@ impl Shell {
 
     /// Whether the settings show the About page, whose figures change as
     /// they are drawn.
+    /// While the About page shows, or the OS widget's panel, which tells
+    /// of tonish from the same figures.
     fn live(&self) -> bool {
-        self.content == Content::Settings
-            && self.settings.live()
-            && self.popup.as_ref().is_some_and(|p| !p.closing())
+        let shows = match self.content {
+            Content::Settings => self.settings.live(),
+            Content::Widget(name) => name == crate::widgets::os::NAME,
+            _ => false,
+        };
+        shows && self.popup.as_ref().is_some_and(|p| !p.closing())
     }
 
     /// The About page's figures again, and the card drawn with them, when
@@ -300,7 +322,7 @@ impl Shell {
                 .monitors
                 .get(&out)
                 .is_some_and(|m| self.hud_shown(m) && si == m.screen.pieces(m.size()).len()),
-            On::Popup => false,
+            On::Popup(_) => false,
         }
     }
 
@@ -311,7 +333,60 @@ impl Shell {
     /// Its next frame, after which `animating` keeps the frames coming for
     /// as long as it moves.
     fn draw_popup_again(&mut self) {
-        self.redraw_also(On::Popup);
+        if let Some(p) = &self.popup {
+            self.redraw_also(On::Popup(p.spec.parent.0));
+        }
+    }
+
+    /// The cards that have folded back go, but the last that hangs from a
+    /// bar its popup draws waits until the bar's own surface shows the bar
+    /// again, or [`HANDING_BACK`] at the latest.
+    fn reap(&mut self) {
+        self.fold_waiting();
+        let now = Instant::now();
+        let expired: Vec<_> = (self.handing_back.iter())
+            .filter(|(_, until)| *until <= now)
+            .map(|(bar, _)| *bar)
+            .collect();
+        self.handing_back.retain(|(_, until)| *until > now);
+        let all = || (self.others.iter().map(|o| &o.card)).chain(&self.popup);
+        let gone: Vec<_> = (all().filter(|p| p.gone()))
+            .map(|p| {
+                let bar = p.spec.parent;
+                let hung = all().any(|q| q.spec.parent == bar && !q.gone() && q.bar().is_some());
+                (bar, hung)
+            })
+            .collect();
+        let mut keep = Vec::new();
+        for (bar, hung) in gone {
+            if hung || expired.contains(&bar) {
+                continue;
+            }
+            if let Some(i) = self.carrying.iter().position(|&c| c == bar) {
+                self.carrying.remove(i);
+                self.handing_back.push((bar, now + HANDING_BACK));
+                self.redraw_also(On::Surface(bar.0, bar.1));
+            }
+            if self.handing_back.iter().any(|(b, _)| *b == bar) {
+                keep.push(bar);
+            }
+        }
+        // A bar whose cards went another way, as with the monitor or the
+        // settings, draws itself again.
+        let lost: Vec<_> = (self.carrying.iter().copied())
+            .filter(|&(o, s)| !self.carried(o, s))
+            .collect();
+        for bar in lost {
+            self.carrying.retain(|&c| c != bar);
+            self.redraw_also(On::Surface(bar.0, bar.1));
+        }
+        let gone = |p: &liquid::Card| p.gone() && !keep.contains(&p.spec.parent);
+        self.others.retain(|o| !gone(&o.card));
+        if self.popup.as_ref().is_some_and(gone) {
+            self.popup = None;
+        }
+        // The waits for bars whose cards have gone end.
+        self.handing_back.retain(|(bar, _)| keep.contains(bar));
     }
 
     /// The theme the settings ask for, from the first monitor's: crossing

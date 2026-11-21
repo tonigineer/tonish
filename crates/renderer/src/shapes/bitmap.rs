@@ -33,6 +33,11 @@ impl Pixmap {
     pub fn size(&self) -> (usize, usize) {
         self.size
     }
+
+    /// Straight RGBA, in rows from the top.
+    pub fn rgba(&self) -> &[u8] {
+        &self.rgba
+    }
 }
 
 /// A [`Pixmap`] on a surface, its first pixel on a whole physical pixel, so

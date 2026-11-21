@@ -44,10 +44,10 @@ const KEPT: usize = 128;
 /// end, without a frame for every icon.
 const SHOW_EVERY: Duration = Duration::from_millis(50);
 
-/// An icon drawn, at one size: a list shows its icons at one size, and a
-/// new one replaces the old.
+/// An icon drawn at one size. One icon may be kept at several, as the OS
+/// widget's logo is, on the bar and on its panel's heading, which would
+/// otherwise draw it again for each in turn.
 struct Drawn {
-    px: u32,
     /// `None` for one no theme has.
     pixmap: Option<Arc<Pixmap>>,
     asked: u64,
@@ -55,7 +55,7 @@ struct Drawn {
 
 #[derive(Default)]
 struct Icons {
-    drawn: HashMap<String, Drawn>,
+    drawn: HashMap<(String, u32), Drawn>,
     /// Counts the asks, to tell which icon was asked for least recently.
     asks: u64,
     /// The icons asked for and not drawn yet, the first first, and those
@@ -82,11 +82,11 @@ pub fn icon(name: &str, px: u32) -> Icon {
     let mut icons = icons();
     icons.asks += 1;
     let asks = icons.asks;
-    if let Some(d) = icons.drawn.get_mut(name).filter(|d| d.px == px) {
+    let key = (name.to_owned(), px);
+    if let Some(d) = icons.drawn.get_mut(&key) {
         d.asked = asks;
         return d.pixmap.clone().map_or(Icon::Missing, Icon::Ready);
     }
-    let key = (name.to_owned(), px);
     if icons.pending.insert(key.clone()) {
         icons.queue.push_back(key);
         WAITING.notify_one();
@@ -136,7 +136,7 @@ fn draw_all() {
         icons.pending.remove(&(name.clone(), px));
         icons.asks += 1;
         let asked = icons.asks;
-        icons.drawn.insert(name, Drawn { px, pixmap, asked });
+        icons.drawn.insert((name, px), Drawn { pixmap, asked });
         if icons.drawn.len() > KEPT {
             let oldest = (icons.drawn.iter())
                 .min_by_key(|(_, d)| d.asked)

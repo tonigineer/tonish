@@ -1,6 +1,10 @@
 use super::{Card, RESIZE, aim};
+use engine::Side;
+
 use crate::liquid::edge::within;
-use crate::liquid::{Dock, Pose};
+use renderer::Point;
+
+use crate::liquid::{Dock, Edge, Pose};
 use crate::motion::Spring;
 
 impl Card {
@@ -11,12 +15,21 @@ impl Card {
     /// It keeps its place on the monitor and how it moves there, and
     /// docked, the edge pulls it in from there, as at any dock, rather than
     /// it jumping with the edge.
-    pub fn reframe(&mut self, docks: Vec<Dock>, bar: (f32, f32)) {
+    pub fn reframe(&mut self, docks: Vec<Dock>) {
+        if self.on_another() {
+            // Docked to another card, it stays on it: that card's sides are
+            // where they were.
+            let others = self.docks.split_off(self.own);
+            self.own = docks.len();
+            self.docks = docks;
+            self.docks.extend(others);
+            self.step(0.0);
+            return;
+        }
         if self.covers() {
             // It stays over the monitor, on the bar's edge as it is now,
             // which it lands on again.
             self.docks = docks;
-            self.bar = bar;
             self.switch(self.docks[0]);
             let middle = self.edge.local((self.size.0 / 2.0, self.size.1 / 2.0));
             self.aim_middle(middle, RESIZE);
@@ -36,8 +49,8 @@ impl Card {
         let first = docks.first().copied();
         let to = if on_bar { first } else { same.or(first) };
         let cornered = self.cornered();
+        self.own = docks.len();
         self.docks = docks;
-        self.bar = bar;
         if let Some(dock) = to {
             self.switch(dock);
         }
@@ -51,18 +64,12 @@ impl Card {
     /// settings do to fill the monitor and back: docked again on the bar,
     /// wherever it was, as close to `along` it as it may hang, or else to
     /// where it hangs now.
-    pub fn resize(
-        &mut self,
-        size: (f32, f32),
-        docks: Vec<Dock>,
-        bar: (f32, f32),
-        along: Option<f32>,
-    ) {
+    pub fn resize(&mut self, size: (f32, f32), docks: Vec<Dock>, along: Option<f32>) {
         self.size = size;
         aim(&mut self.sized.0, size.0, RESIZE);
         aim(&mut self.sized.1, size.1, RESIZE);
+        self.own = docks.len();
         self.docks = docks;
-        self.bar = bar;
         let dock = self.docks[0];
         self.switch(dock);
         let along = within(dock.range, along.unwrap_or(self.along.target));
@@ -94,15 +101,183 @@ impl Card {
 
     /// Shrinks from covering the monitor to `size`, on `docks` made for that
     /// size, and lands on the bar again, as close to `along` as it may hang.
-    pub fn uncover(
-        &mut self,
-        size: (f32, f32),
-        docks: Vec<Dock>,
-        bar: (f32, f32),
-        along: Option<f32>,
-    ) {
+    pub fn uncover(&mut self, size: (f32, f32), docks: Vec<Dock>, along: Option<f32>) {
         aim(&mut self.covering, 0.0, RESIZE);
-        self.resize(size, docks, bar, along);
+        self.resize(size, docks, along);
+    }
+
+    /// Its sides, but the one it hangs by, as edges another card may dock
+    /// to, where it is now: running straight between its corners, which are
+    /// `round` at the most, and covering a line of `overlap` along them, as
+    /// a frame's edges do.
+    pub fn sides(&self, round: f32, overlap: f32) -> Vec<Edge> {
+        let [p0, p1] = self.rect();
+        let screen = self.edge.screen;
+        let side = |side, edge, straight: (f32, f32)| Edge {
+            side,
+            edge,
+            overlap,
+            screen,
+            straight: (straight.0 + round, straight.1 - round),
+            bar: None,
+        };
+        let across = (p0.x, p1.x);
+        let down = (p0.y, p1.y);
+        [
+            side(Side::Above, p0.y, across),
+            side(Side::Below, p1.y, across),
+            side(Side::Left, p0.x, down),
+            side(Side::Right, p1.x, down),
+        ]
+        .into_iter()
+        .filter(|e| e.side != opposite(self.edge.side))
+        .collect()
+    }
+
+    /// Other cards' sides it may dock to too, `docks`, in place of those it
+    /// had, beside the edges its panel gives it.
+    pub fn others(&mut self, docks: Vec<Dock>) {
+        self.docks.truncate(self.own);
+        self.docks.extend(docks);
+    }
+
+    /// Whether it hangs from another card's side.
+    pub fn on_another(&self) -> bool {
+        !self.out && (self.docks[self.own..].iter()).any(|d| d.edge == self.edge)
+    }
+
+    /// Free, it hangs from no edge, though it is placed along the one it
+    /// came nearest.
+    pub fn hangs_from(&self, edge: &Edge) -> bool {
+        !self.out && self.edge == *edge
+    }
+
+    /// Moves it with the side of another card it hangs from, which is `to`
+    /// now: at once rather than on a spring, as one piece with that card.
+    pub fn carry(&mut self, to: Edge) {
+        let d = to.straight.0 - self.edge.straight.0;
+        self.edge = to;
+        self.along.value += d;
+        self.along.target += d;
+        self.dock = (self.dock.0 + d, self.dock.1 + d);
+        self.broke.0 += d;
+        if let Some((at, _, _)) = &mut self.ripple {
+            *at += d;
+        }
+        self.step(0.0);
+    }
+
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// While held, the other cards it keeps off, `others`, and how far the
+    /// cards docked to it reach past its sides, `reach`, left, up, right
+    /// and down.
+    pub fn keep_off(&mut self, others: Vec<[Point; 2]>, reach: [f32; 4]) {
+        self.keep_off = others;
+        self.reach_out = reach;
+    }
+
+    /// Where it lies at its middle `at`, along and across, with the cards
+    /// docked to it.
+    fn reach(&self, (along, across): (f32, f32)) -> [Point; 2] {
+        let [p0, p1] = Pose {
+            along,
+            across,
+            size: self.size,
+            ..self.pose()
+        }
+        .rect(&self.edge);
+        let [l, u, r, d] = self.reach_out;
+        [
+            Point::new(p0.x - l, p0.y - u),
+            Point::new(p1.x + r, p1.y + d),
+        ]
+    }
+
+    /// Headed for `to`, along and across, it gets only as far as the cards
+    /// it keeps off let it from where it is headed now, sliding along them
+    /// rather than into them.
+    pub(super) fn clear(&self, to: (f32, f32)) -> (f32, f32) {
+        if self.keep_off.is_empty() {
+            return to;
+        }
+        let from = (self.along.target, self.across.target);
+        let (a, b) = (self.reach(from), self.reach(to));
+        let (dx, dy) = sweep(&a, (b[0].x - a[0].x, b[0].y - a[0].y), &self.keep_off);
+        let p = self.edge.at(from.0, from.1);
+        self.edge.local((p.x + dx, p.y + dy))
+    }
+
+    /// Held, it doesn't spring into the cards it keeps off past where its
+    /// hand stopped: the least way back out of any, and no speed on toward
+    /// it.
+    pub(super) fn stay_off(&mut self) {
+        if self.held.is_none() || self.keep_off.is_empty() {
+            return;
+        }
+        let r = self.reach((self.along.value, self.across.value));
+        for o in &self.keep_off {
+            if !overlaps(&r, o) {
+                continue;
+            }
+            let x = if r[1].x - o[0].x < o[1].x - r[0].x {
+                o[0].x - r[1].x
+            } else {
+                o[1].x - r[0].x
+            };
+            let y = if r[1].y - o[0].y < o[1].y - r[0].y {
+                o[0].y - r[1].y
+            } else {
+                o[1].y - r[0].y
+            };
+            let push = if x.abs() < y.abs() {
+                (x, 0.0)
+            } else {
+                (0.0, y)
+            };
+            let (along, across) = self.edge.local_vector(push);
+            self.along.value += along;
+            self.across.value += across;
+            if along != 0.0 {
+                self.along.velocity = 0.0;
+            }
+            if across != 0.0 {
+                self.across.velocity = 0.0;
+            }
+            return;
+        }
+    }
+
+    /// Its corners where it comes to rest, as it is headed now.
+    pub fn rest_rect(&self) -> [Point; 2] {
+        Pose {
+            along: self.along.target,
+            across: self.across.target,
+            size: self.size,
+            ..self.pose()
+        }
+        .rect(&self.edge)
+    }
+
+    /// Along its edge, where its middle may hang, and where it is headed.
+    pub fn along(&self) -> ((f32, f32), f32) {
+        (self.dock, self.along.target)
+    }
+
+    /// Hangs `by` further along its edge than it is headed: at once, as a
+    /// card that has yet to grow out, or else docking there as it would.
+    pub fn slide(&mut self, by: f32, at_once: bool) {
+        let along = self.along.target + by;
+        if at_once {
+            let hang = Pose::hanging(along, self.size, self.edge.side);
+            self.along = Spring::new(hang.along);
+            self.across = Spring::new(hang.across);
+            self.step(0.0);
+        } else {
+            self.hang_at(along);
+        }
     }
 
     /// Whether it covers the monitor, or is on its way there.
@@ -149,8 +324,13 @@ impl Card {
             },
             at,
         );
-        let best = (self.docks.iter())
-            .map(|d| (*d, self.detached_from(d, at)))
+        // Over another card, it is behind that card's side, out of which it
+        // would count as not pulled at all.
+        let p = self.edge.at(at.0, at.1);
+        let before = |i: usize, d: &Dock| i < self.own || d.edge.local((p.x, p.y)).1 >= 0.0;
+        let best = (self.docks.iter().enumerate())
+            .filter(|(i, d)| before(*i, d))
+            .map(|(_, d)| (*d, self.detached_from(d, at)))
             .min_by(|a, b| a.1.total_cmp(&b.1));
         if let Some((dock, det)) = best
             && dock.edge != self.edge
@@ -212,5 +392,86 @@ impl Card {
             s.velocity = 0.0;
         }
         self.was = self.pose().detached(to.side);
+    }
+}
+
+/// The side across: a card on the `side` of its edge hangs by its side
+/// facing the edge, from which another card would hang on the side across.
+fn opposite(side: Side) -> Side {
+    match side {
+        Side::Above => Side::Below,
+        Side::Below => Side::Above,
+        Side::Left => Side::Right,
+        Side::Right => Side::Left,
+    }
+}
+
+fn overlaps(a: &[Point; 2], b: &[Point; 2]) -> bool {
+    a[0].x < b[1].x && b[0].x < a[1].x && a[0].y < b[1].y && b[0].y < a[1].y
+}
+
+/// How far `a` moves of `(dx, dy)` before it runs into any of `others`,
+/// sliding along what blocks it one way on the other: across then up or
+/// down, or the other way round, twice over, whichever gets nearer, so that
+/// a long move gets round a corner rather than stopping at it. One it
+/// overlaps already doesn't hold it, so that it can get out.
+fn sweep(a: &[Point; 2], d: (f32, f32), others: &[[Point; 2]]) -> (f32, f32) {
+    let free: Vec<_> = others.iter().filter(|o| !overlaps(a, o)).collect();
+    let shift = |r: &[Point; 2], (x, y): (f32, f32)| {
+        [
+            Point::new(r[0].x + x, r[0].y + y),
+            Point::new(r[1].x + x, r[1].y + y),
+        ]
+    };
+    // As far as `r` goes `by` along one axis, `across` saying which.
+    let go = |r: &[Point; 2], by: f32, across: bool| {
+        let mut by = by;
+        for o in &free {
+            let (lo, hi, olo, ohi, side) = if across {
+                (
+                    r[0].x,
+                    r[1].x,
+                    o[0].x,
+                    o[1].x,
+                    r[0].y < o[1].y && o[0].y < r[1].y,
+                )
+            } else {
+                (
+                    r[0].y,
+                    r[1].y,
+                    o[0].y,
+                    o[1].y,
+                    r[0].x < o[1].x && o[0].x < r[1].x,
+                )
+            };
+            if !side {
+                continue;
+            }
+            if by > 0.0 && hi <= olo {
+                by = by.min(olo - hi);
+            } else if by < 0.0 && lo >= ohi {
+                by = by.max(ohi - lo);
+            }
+        }
+        by
+    };
+    let tries = [true, false].map(|first| {
+        let (mut r, mut moved) = (*a, (0.0, 0.0));
+        for _ in 0..2 {
+            for across in [first, !first] {
+                let left = if across { d.0 - moved.0 } else { d.1 - moved.1 };
+                let by = go(&r, left, across);
+                let step = if across { (by, 0.0) } else { (0.0, by) };
+                r = shift(&r, step);
+                moved = (moved.0 + step.0, moved.1 + step.1);
+            }
+        }
+        moved
+    });
+    let short = |m: &(f32, f32)| (d.0 - m.0).hypot(d.1 - m.1);
+    if short(&tries[0]) <= short(&tries[1]) {
+        tries[0]
+    } else {
+        tries[1]
     }
 }

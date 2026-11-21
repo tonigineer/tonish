@@ -61,8 +61,9 @@ impl Metrics {
 }
 
 sizes! {
-    /// The middle of the header's line, below the grip.
-    header = 38.0;
+    /// The middle of the header's line, below the grip, as the widgets'
+    /// panels have their headings'.
+    header = 36.0;
     /// Where the sidebar and the page start, and the room they keep from
     /// the card's bottom and right side.
     top = 64.0;

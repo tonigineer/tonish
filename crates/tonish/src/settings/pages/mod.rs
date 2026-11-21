@@ -25,6 +25,9 @@ pub(super) enum Control {
     /// A colour from a few, each a swatch, by its name and how the settings
     /// write it.
     Colors(&'static [(&'static str, &'static str)]),
+    /// A colour that follows the scheme's role named, or is one of its own
+    /// picked from a sheet of colours.
+    Paint(&'static str),
     /// Text typed into a field, which the check says what it shows of,
     /// under the field, or what is wrong with.
     Text(Check),
@@ -46,6 +49,9 @@ pub(super) enum Control {
     /// and the widgets on none in a tray above it, each a chip that shows
     /// its settings at a click and can be dragged to another part.
     Strip,
+    /// A line across the group that starts a part of it, its label a
+    /// caption before the line. It sets nothing.
+    Rule,
 }
 
 /// What a text field's text shows, or what is wrong with it.
@@ -58,6 +64,7 @@ impl Control {
         match self {
             Control::Choice(options) | Control::Colors(options) => options.to_vec(),
             Control::Presets(presets) => presets.iter().map(|p| (p.name, p.name)).collect(),
+            Control::Paint(_) => vec![("Scheme", "scheme")],
             _ => Vec::new(),
         }
     }
@@ -305,6 +312,9 @@ impl Row {
 
     /// Whether the panel set anything it sets, which its dot drops.
     pub(super) fn set_here(&self, changes: &Changes) -> bool {
+        if matches!(self.control, Control::Rule) {
+            return false;
+        }
         self.paths().iter().any(|p| changes.sets(p))
     }
 }
@@ -342,6 +352,19 @@ pub(super) const fn slider(min: f32, max: f32, step: f32, unit: &'static str) ->
     })
 }
 
+/// A line that starts a part of a group, `label` before it. `path` only
+/// tells it apart from the other rows.
+pub(super) const fn rule(path: &'static str, label: &'static str) -> Row {
+    Row {
+        path,
+        label,
+        about: "",
+        control: Control::Rule,
+        get: |_| Value::Text(String::new()),
+        set: |_, _| {},
+    }
+}
+
 /// What the presets' row is while the animation settings are none of them.
 pub(super) const CUSTOM: &str = "Custom";
 
@@ -357,6 +380,9 @@ pub(super) fn look(v: &Value) -> Option<Look> {
 pub(super) const ABOUT: usize = PAGES.len() - 1;
 
 pub(super) const PAGES: &[Page] = &[appearance::PAGE, bar::PAGE, about::PAGE];
+
+/// The Bar page as a panel, whose widgets open it filling the monitor.
+pub(super) const BAR_PANEL: &Page = &bar::PANEL;
 
 /// The Bar page filling the monitor, with its parts as one strip.
 pub(super) const BAR_FULL: &Page = &bar::FULL;

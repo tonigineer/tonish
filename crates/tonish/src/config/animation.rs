@@ -87,6 +87,19 @@ pub struct Ripples {
     pub damping: f32,
 }
 
+impl Motion {
+    /// As pleamar's timed springs, such as the `~300ms` Vitreus fades with:
+    /// critically damped, and 99% of the way there after `seconds`, 6.64
+    /// time constants.
+    pub const fn within(seconds: f32) -> Self {
+        let w = 6.64 / seconds;
+        Self {
+            stiffness: w * w,
+            damping: 1.0,
+        }
+    }
+}
+
 macro_rules! motion {
     ($($section:ty),*) => {$(
         impl $section {

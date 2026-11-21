@@ -2,7 +2,7 @@
 //! either on the Bar page shows: which figures the bar shows and how, the
 //! panel's graph, and for the GPU, which one.
 
-use super::super::pages::{Control, Row, slider};
+use super::super::pages::{Control, Row, rule, slider};
 use crate::changes::Value;
 use crate::config::{Label, Meter};
 
@@ -54,13 +54,15 @@ fn meter_value(m: Meter) -> Value {
     )
 }
 
-/// The widget's rows: `$first`, then those of how the bar shows its
-/// figures, the same for both widgets and so written once, then `$last`.
-/// `$w` is its section, as a field of the settings and as their path.
+/// The widget's rows, in the sections every widget's page has: on the bar,
+/// its capsule, `$first`, then how the bar shows its figures, the same for
+/// both widgets and so written once; then the panel's `$panel`, and the
+/// readings' `$readings`. `$w` is its section, as a field of the settings
+/// and as their path.
 macro_rules! rows {
-    ($w:ident, [$($first:expr),* $(,)?], [$($last:expr),* $(,)?]) => {
+    ($w:ident, [$($first:expr),* $(,)?], [$($panel:expr),* $(,)?], [$($readings:expr),* $(,)?]) => {
         &[
-            $($first,)*
+            rule(concat!(stringify!($w), ".~bar"), "Bar"),
             Row {
                 path: concat!(stringify!($w), ".capsule"),
                 about: "A capsule round this widget on the bar, in the border, radius and padding the Capsules settings give every one. Capsules on there gives one to every widget.",
@@ -69,6 +71,7 @@ macro_rules! rows {
                 control: Control::Toggle,
                 get: |c| Value::Bool(c.$w.capsule),
             },
+            $($first,)*
             Row {
                 path: concat!(stringify!($w), ".label"),
                 about: "What names each figure on the bar: a small picture of what it measures, its name in short, or nothing.",
@@ -109,7 +112,10 @@ macro_rules! rows {
                 control: slider(50.0, 100.0, 5.0, "%"),
                 get: |c| Value::Number(c.$w.alert),
             },
-            $($last,)*
+            rule(concat!(stringify!($w), ".~panel"), "Panel"),
+            $($panel,)*
+            rule(concat!(stringify!($w), ".~readings"), "Readings"),
+            $($readings,)*
         ]
     };
 }
@@ -134,24 +140,22 @@ pub(in crate::settings) const SYSTEM: &[Row] = rows!(
             get: |c| Value::Bool(c.system.memory),
         },
     ],
-    [
-        Row {
-            path: "system.duration",
-            about: "How many seconds the panel's graphs span, from 20 seconds to an hour. Where there are more readings than a graph has room for, a column shows the highest of several.",
-            set: |c, v| c.system.duration = v.number(),
-            label: "Duration",
-            control: slider(20.0, 3600.0, 10.0, "s"),
-            get: |c| Value::Number(c.system.duration),
-        },
-        Row {
-            path: "system.sample",
-            about: "How many seconds pass between two readings. The figures change as often, and the graphs show as many readings as fit in their duration.",
-            set: |c, v| c.system.sample = v.number(),
-            label: "Reading",
-            control: slider(0.5, 5.0, 0.5, "s"),
-            get: |c| Value::Number(c.system.sample),
-        },
-    ]
+    [Row {
+        path: "system.duration",
+        about: "How many seconds the panel's graphs span, from 20 seconds to an hour. Where there are more readings than a graph has room for, a column shows the highest of several.",
+        set: |c, v| c.system.duration = v.number(),
+        label: "Duration",
+        control: slider(20.0, 3600.0, 10.0, "s"),
+        get: |c| Value::Number(c.system.duration),
+    },],
+    [Row {
+        path: "system.sample",
+        about: "How many seconds pass between two readings. The figures change as often, and the graphs show as many readings as fit in their duration.",
+        set: |c, v| c.system.sample = v.number(),
+        label: "Reading",
+        control: slider(0.5, 5.0, 0.5, "s"),
+        get: |c| Value::Number(c.system.sample),
+    },]
 );
 
 pub(in crate::settings) const GPU: &[Row] = rows!(
@@ -174,15 +178,15 @@ pub(in crate::settings) const GPU: &[Row] = rows!(
             get: |c| Value::Bool(c.gpu.memory),
         },
     ],
+    [Row {
+        path: "gpu.duration",
+        about: "How many seconds the panel's graphs span, from 20 seconds to an hour. Where there are more readings than a graph has room for, a column shows the highest of several.",
+        set: |c, v| c.gpu.duration = v.number(),
+        label: "Duration",
+        control: slider(20.0, 3600.0, 10.0, "s"),
+        get: |c| Value::Number(c.gpu.duration),
+    },],
     [
-        Row {
-            path: "gpu.duration",
-            about: "How many seconds the panel's graphs span, from 20 seconds to an hour. Where there are more readings than a graph has room for, a column shows the highest of several.",
-            set: |c, v| c.gpu.duration = v.number(),
-            label: "Duration",
-            control: slider(20.0, 3600.0, 10.0, "s"),
-            get: |c| Value::Number(c.gpu.duration),
-        },
         Row {
             path: "gpu.sample",
             about: "How many seconds pass between two readings of the GPU.",

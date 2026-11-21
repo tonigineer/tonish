@@ -42,7 +42,7 @@ struct Instance {
     melt: [f32; 4],
     /// The melted shape's clip, as its corners.
     clip: [f32; 4],
-    /// The waves on its edge: centre, amplitude, group and phase, with an
+    /// The waves on its edge: centre, amplitude and reach, and 0, with an
     /// amplitude of 0 for none.
     wave: [f32; 4],
     /// The neck's `from` and `to`, each as x and y.
@@ -521,7 +521,7 @@ fn instance(sdf: &Sdf, c: Rgba, window: Window) -> Instance {
             [m.normal.x, m.normal.y, m.offset, m.radius],
             [m.clip[0].x, m.clip[0].y, m.clip[1].x, m.clip[1].y],
             m.wave
-                .map_or([0.0; 4], |w| [w.center, w.amplitude, w.group, w.phase]),
+                .map_or([0.0; 4], |w| [w.center, w.amplitude, w.reach, 0.0]),
             m.neck
                 .map_or([0.0; 4], |n| [n.from.x, n.from.y, n.to.x, n.to.y]),
             m.neck

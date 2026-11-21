@@ -95,10 +95,12 @@ pub(super) fn popup(spec: PopupSpec, zoom: f32) -> PopupSpec {
     PopupSpec {
         at: (edge(x, zoom), edge(y, zoom)),
         size: (w.max(1) as u32, h.max(1) as u32),
-        input: spec.input.map(|(ix, iy, iw, ih)| {
-            let (zx, zy) = on((ix, iy));
-            (zx, zy, length(x + ix, iw, zoom), length(y + iy, ih, zoom))
-        }),
+        input: (spec.input.iter())
+            .map(|&(ix, iy, iw, ih)| {
+                let (zx, zy) = on((ix, iy));
+                (zx, zy, length(x + ix, iw, zoom), length(y + iy, ih, zoom))
+            })
+            .collect(),
         parent_at: on(spec.parent_at),
         ..spec
     }
@@ -163,7 +165,7 @@ mod tests {
             size: (560, 400),
             grab: true,
             on_demand: false,
-            input: Some((0, 0, 560, 400)),
+            input: vec![(0, 0, 560, 400)],
             parent_at: (-100, -44),
         };
         let card = popup(card, 1.1);
@@ -204,18 +206,18 @@ mod tests {
     }
 
     #[test]
-    fn what_takes_the_pointer_on_a_card_grows_with_it() {
+    fn what_takes_the_pointer_on_the_cards_grows_with_them() {
         let card = PopupSpec {
             parent: (OutputId(1), SurfaceId(0)),
             at: (10, 20),
             size: (100, 50),
             grab: false,
             on_demand: false,
-            input: Some((4, 6, 30, 10)),
+            input: vec![(4, 6, 30, 10), (50, 0, 10, 10)],
             parent_at: (0, 0),
         };
         let zoomed = popup(card, 2.0);
         assert_eq!((zoomed.at, zoomed.size), ((20, 40), (200, 100)));
-        assert_eq!(zoomed.input, Some((8, 12, 60, 20)));
+        assert_eq!(zoomed.input, [(8, 12, 60, 20), (100, 0, 20, 20)]);
     }
 }

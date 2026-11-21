@@ -13,6 +13,9 @@ pub struct LauncherSettings {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
+    /// Without it, the widget takes no room on the bar, and only a
+    /// message opens it.
+    pub icon: bool,
     /// The field's length along the bar, and the list's width.
     #[serde(deserialize_with = "launcher_width")]
     pub width: f32,
@@ -173,20 +176,23 @@ pub enum PingStyle {
     Bars,
 }
 
-/// Upload's and download's colours, and a ping's from good to bad.
+/// Upload's and download's colours, and a ping's from good to bad, which
+/// take the scheme's unless `custom`, and then each the scheme's where it
+/// has none of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NetColors {
-    #[serde(deserialize_with = "color")]
-    pub up: Rgba,
-    #[serde(deserialize_with = "color")]
-    pub down: Rgba,
-    #[serde(deserialize_with = "color")]
-    pub good: Rgba,
-    #[serde(deserialize_with = "color")]
-    pub warn: Rgba,
-    #[serde(deserialize_with = "color")]
-    pub bad: Rgba,
+    pub custom: bool,
+    #[serde(deserialize_with = "paint")]
+    pub up: Option<Rgba>,
+    #[serde(deserialize_with = "paint")]
+    pub down: Option<Rgba>,
+    #[serde(deserialize_with = "paint")]
+    pub good: Option<Rgba>,
+    #[serde(deserialize_with = "paint")]
+    pub warn: Option<Rgba>,
+    #[serde(deserialize_with = "paint")]
+    pub bad: Option<Rgba>,
 }
 
 pub(super) fn net_seconds<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
@@ -371,7 +377,7 @@ pub(super) fn widget_names<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String
                 names.join(", ")
             )));
         }
-        if names[..i].contains(name) {
+        if names[..i].contains(name) && name != crate::widgets::SPACER {
             return Err(D::Error::custom(format!("{name:?} is there twice")));
         }
     }
@@ -397,6 +403,253 @@ pub struct Clock {
     /// `format`; blank for none.
     #[serde(deserialize_with = "hover_format")]
     pub hover: String,
+}
+
+/// The operating system's logo on the bar, whose panel tells of the
+/// system and of tonish.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Os {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
+    pub capsule: bool,
+    /// An icon's name in the icon theme, or blank for the one os-release
+    /// names, which is the distribution's own.
+    pub logo: String,
+    /// One of the scheme's colours by its role, one of its own, or
+    /// "distro" for the one os-release gives, which the logo and the
+    /// panel's marks are drawn in, or "own" for the logo's own colours.
+    #[serde(deserialize_with = "logo_color")]
+    pub color: String,
+}
+
+fn logo_color<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let text = String::deserialize(d)?;
+    match text.as_str() {
+        "own" | "distro" | "accent" | "second" | "alert" => Ok(text),
+        hex if parse_color(hex).is_some() => Ok(text),
+        _ => Err(D::Error::custom(format!(
+            "color {text:?} is none of \"own\", \"distro\", \"accent\", \"second\" and \"alert\", nor #rrggbb"
+        ))),
+    }
+}
+
+/// The sound: a speaker and the volume on the bar, and on its panel the
+/// volumes and the devices.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SoundSettings {
+    pub capsule: bool,
+    /// The volume as a figure after the speaker on the bar.
+    pub percent: bool,
+    /// How far a wheel's notch over it turns the volume, in per cent.
+    #[serde(deserialize_with = "sound_step")]
+    pub step: f32,
+    /// The most the sliders and the wheel turn a volume to, in per cent:
+    /// past 100, the server amplifies what plays, as for a quiet device.
+    #[serde(deserialize_with = "sound_most")]
+    pub most: f32,
+    /// Each playing app's volume on the panel.
+    pub apps: bool,
+    /// The input's volume and the inputs on the panel.
+    pub input: bool,
+}
+
+fn sound_step<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("step", 1.0, 25.0, f32::deserialize(d)?)
+}
+
+fn sound_most<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("most", 100.0, 150.0, f32::deserialize(d)?)
+}
+
+/// The system tray: the icons apps leave on the bar, and their menus.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TraySettings {
+    pub capsule: bool,
+    /// An icon's size across the bar, and the room between two, in pixels.
+    #[serde(deserialize_with = "tray_size")]
+    pub size: f32,
+    #[serde(deserialize_with = "tray_gap")]
+    pub gap: f32,
+    /// The room between two entries of a menu, in pixels.
+    #[serde(deserialize_with = "tray_spacing")]
+    pub spacing: f32,
+    /// What a click does: "activate", the app's window showing, or "menu".
+    #[serde(deserialize_with = "tray_click")]
+    pub click: String,
+    /// The icons of apps that rest, which most trays leave out.
+    pub passive: bool,
+    /// Every icon in the scheme's text colour, as a symbolic icon is.
+    pub mono: bool,
+    /// The apps whose icons stay off the bar, by name, apart by commas.
+    pub hide: String,
+}
+
+fn tray_size<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("size", 6.0, 24.0, f32::deserialize(d)?)
+}
+
+fn tray_gap<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("gap", 0.0, 24.0, f32::deserialize(d)?)
+}
+
+fn tray_spacing<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("spacing", -12.0, 16.0, f32::deserialize(d)?)
+}
+
+fn tray_click<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let text = String::deserialize(d)?;
+    match text.as_str() {
+        "activate" | "menu" => Ok(text),
+        _ => Err(D::Error::custom(format!(
+            "click {text:?} is neither \"activate\" nor \"menu\""
+        ))),
+    }
+}
+
+/// The network, "network" in the widget lists: the connection in use.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NetworkSettings {
+    pub capsule: bool,
+    /// The connection's name after its picture on the bar.
+    pub label: bool,
+}
+
+/// The VPN, "vpn" in the widget lists: NetworkManager's VPNs and Proton's
+/// servers.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VpnSettings {
+    pub capsule: bool,
+    /// The server's or the connection's name after the shield on the bar.
+    pub label: bool,
+}
+
+/// Updates, "updates" in the widget lists: the packages that have them.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdatesSettings {
+    pub capsule: bool,
+}
+
+/// Bluetooth, "bluetooth" in the widget lists: the adapter and its devices.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BluetoothSettings {
+    pub capsule: bool,
+    /// The connected device's name after the rune on the bar.
+    pub label: bool,
+}
+
+/// The workspaces, "workspaces" in the widget lists: Hyprland's workspaces
+/// and special workspaces, each in one of the looks below.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspacesSettings {
+    pub capsule: bool,
+    /// Which kind of mark a workspace has, each kind in the look its own
+    /// setting picks: "dots", "names" or "apps".
+    #[serde(deserialize_with = "workspaces_marks")]
+    pub marks: String,
+    #[serde(deserialize_with = "workspaces_dots")]
+    pub dots: String,
+    #[serde(deserialize_with = "workspaces_names")]
+    pub names: String,
+    #[serde(deserialize_with = "workspaces_apps")]
+    pub apps: String,
+    /// Which workspaces a bar shows: its monitor's, all, or all by monitor.
+    #[serde(deserialize_with = "workspaces_monitors")]
+    pub monitors: String,
+    /// How the special workspaces show on the bar, and how each is marked.
+    #[serde(deserialize_with = "workspaces_special")]
+    pub special: String,
+    #[serde(deserialize_with = "workspaces_tag")]
+    pub tag: String,
+    /// Special workspaces without a window, faint, where the rules name them.
+    pub empty: bool,
+    #[serde(deserialize_with = "workspaces_panel")]
+    pub panel: String,
+    /// How the mark of the workspace in use moves to the next.
+    #[serde(deserialize_with = "workspaces_motion")]
+    pub motion: String,
+}
+
+/// A deserializer of a word that is one of `words`, for setting `name`.
+macro_rules! one_of {
+    ($f:ident, $name:literal, [$($word:literal),*]) => {
+        fn $f<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+            let text = String::deserialize(d)?;
+            let words = [$($word),*];
+            if words.contains(&text.as_str()) {
+                Ok(text)
+            } else {
+                let quoted: Vec<String> = words.iter().map(|w| format!("{w:?}")).collect();
+                Err(D::Error::custom(format!(
+                    "{} {text:?} is none of {}",
+                    $name,
+                    quoted.join(", ")
+                )))
+            }
+        }
+    };
+}
+
+one_of!(workspaces_marks, "marks", ["dots", "names", "apps"]);
+one_of!(workspaces_dots, "dots", ["dots", "pill", "named", "dashes"]);
+one_of!(
+    workspaces_names,
+    "names",
+    ["plain", "tiles", "segments", "pips"]
+);
+one_of!(workspaces_apps, "apps", ["icons", "faces", "map", "active"]);
+one_of!(workspaces_monitors, "monitors", ["own", "all", "grouped"]);
+one_of!(
+    workspaces_special,
+    "special",
+    ["chips", "badge", "one", "stage"]
+);
+one_of!(workspaces_tag, "tag", ["icon", "apps", "initial", "name"]);
+one_of!(workspaces_panel, "panel", ["tiles", "list"]);
+one_of!(workspaces_motion, "motion", ["glide", "stretch", "none"]);
+
+/// Room on the bar, as often as the lists name it.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Spacer {
+    /// Along the bar, the same for every spacer, so that two make twice
+    /// the room.
+    #[serde(deserialize_with = "spacer_width")]
+    pub width: f32,
+    /// How many spacers the Bar page has made that are on no part of the
+    /// bar, which its tray holds until they are placed.
+    #[serde(deserialize_with = "spacers_unused")]
+    pub unused: f32,
+}
+
+fn spacer_width<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("width", 1.0, 400.0, f32::deserialize(d)?)
+}
+
+/// A number, or a list of spacers' names, as the Bar page wrote it for a
+/// while, which counts as its length, so that such a file still loads. An
+/// empty list comes from Luau as an empty table, which reads as a map.
+fn spacers_unused<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Unused {
+        Count(f32),
+        Names(Vec<String>),
+        Empty(std::collections::BTreeMap<String, String>),
+    }
+    let n = match Unused::deserialize(d)? {
+        Unused::Count(n) => n,
+        Unused::Names(names) => names.len() as f32,
+        Unused::Empty(table) => table.len() as f32,
+    };
+    within("unused", 0.0, 50.0, n).map(f32::round)
 }
 
 /// The button that ends tonish for another program, such as another shell.

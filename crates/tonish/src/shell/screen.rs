@@ -38,6 +38,17 @@ impl Screen {
         }
     }
 
+    /// Tells the widgets that show what is on one monitor which it is.
+    pub fn on_monitor(&mut self, name: &str) {
+        for p in &mut self.panels {
+            for c in &mut p.components {
+                if let crate::panel::Component::Workspaces(w) = c {
+                    w.set_monitor(name);
+                }
+            }
+        }
+    }
+
     /// The panel that is surface `surface`, if it is one.
     pub fn panel(&self, screen: (f32, f32), surface: SurfaceId) -> Option<&Panel> {
         match self.pieces(screen).get(surface.0).copied() {

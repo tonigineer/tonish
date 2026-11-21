@@ -1,7 +1,7 @@
 import time
 
 import pytest
-from harness import PRIMARY, SURFACE, clear_of_the_minute, wait_for
+from harness import SURFACE, clear_of_the_minute, wait_for
 
 
 def test_msg_redraw_draws_every_panel_once_more(desktop):
@@ -25,10 +25,12 @@ def test_the_bar_is_44_px_high(desktop):
 
 
 @pytest.mark.local
-def test_the_bar_is_drawn_with_its_logo(desktop):
+def test_the_bar_is_drawn_with_the_os_logo_at_its_start(desktop):
     desktop.wait_for_color((200, 22), SURFACE)
-    # The logo's dot.
-    desktop.assert_color((24, 22), PRIMARY)
+    # The OS's logo, 18 across, its middle 8 + 15 in: this machine's
+    # distribution's, from the icon theme, or a ring and a dot without one,
+    # either way over the bar there.
+    assert wait_for(lambda: not desktop.covered((14, 13, 33, 32), SURFACE))
     # Below the bar's 44 px, right of the figures in the corner, which start
     # below it too.
     desktop.assert_color((600, 60), SURFACE, present=False)

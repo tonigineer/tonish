@@ -65,7 +65,7 @@ def test_the_traffic_draws_the_bar_ten_times_a_second_as_its_columns_scroll(desk
 def test_on_a_bar_down_a_side_every_widget_keeps_inside_it(desktop):
     desktop.configure(
         "return { bar = { orientation = Orientation.Vertical, thickness = 28 },"
-        ' widgets = { left = { "logo" }, right = { "net", "clock" } },'
+        ' widgets = { left = { "os" }, right = { "net", "clock" } },'
         " net = { ping = false } }"
     )
     desktop.wait_for_workspaces([(28, 0, 1920 - 28, 1080)] * 2)

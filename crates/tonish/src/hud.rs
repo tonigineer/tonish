@@ -88,7 +88,7 @@ impl Hud {
         self.forget(now);
         self.cpu.update(now);
         let frames: Vec<_> = (self.frames.iter())
-            .filter(|(_, on, _)| *on != On::Popup)
+            .filter(|(_, on, _)| !matches!(on, On::Popup(_)))
             .collect();
         let mut counts: Vec<(On, usize)> = Vec::new();
         for (_, on, _) in &frames {
@@ -274,7 +274,7 @@ mod tests {
         let a = On::Surface(OutputId(1), SurfaceId(0));
         for i in 0..30 {
             let t = start + Duration::from_millis(i * 33);
-            hud.drew(On::Popup, drawn(1), t);
+            hud.drew(On::Popup(OutputId(1)), drawn(1), t);
             if i % 3 == 0 {
                 hud.drew(a, drawn(1), t);
             }
@@ -288,7 +288,7 @@ mod tests {
     fn the_lines_name_the_figures() {
         let mut hud = Hud::default();
         hud.gpu_started("NVIDIA GeForce RTX 4090/PCIe/SSE2");
-        hud.drew(On::Popup, drawn(2), Instant::now());
+        hud.drew(On::Popup(OutputId(1)), drawn(2), Instant::now());
         let out = Output {
             scale: 2,
             ..output(1, "DP-1")

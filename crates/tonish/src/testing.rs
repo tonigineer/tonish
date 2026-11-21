@@ -42,6 +42,7 @@ pub(crate) fn output(id: u32, name: &str) -> Output {
         name: Some(name.into()),
         size: (1920.0, 1080.0),
         scale: 1,
+        mode: None,
     }
 }
 
@@ -65,6 +66,11 @@ pub(crate) fn with_pen<R>(draw: impl FnOnce(&mut Pen) -> R) -> R {
             theme: &theme,
             scale: 1.0,
             now: &now,
+            controls: crate::config::Controls {
+                slider: crate::looks::Look::Soft,
+                toggle: crate::looks::Look::Soft,
+                choice: crate::looks::Look::Soft,
+            },
         })
     })
 }

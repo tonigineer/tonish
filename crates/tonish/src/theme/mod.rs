@@ -14,6 +14,10 @@ pub struct Theme {
     /// A warning's colour, amber in most schemes, which the launcher's run
     /// mode takes.
     pub alert: Rgba,
+    /// A good and a bad mark's colours, green and red in most schemes,
+    /// which the traffic's ping takes, with `alert` between them.
+    pub good: Rgba,
+    pub bad: Rgba,
     /// Whether it is a scheme's light side. The scheme picker draws every
     /// scheme on the same side.
     pub light: bool,
@@ -31,6 +35,19 @@ const BAR: Rgba = Rgba {
 };
 
 impl Theme {
+    /// A colour a setting names: one of the scheme's by its role, "accent",
+    /// "second" or "alert", which follows the scheme, or its own, #rrggbb.
+    pub fn role(&self, text: &str) -> Option<Rgba> {
+        match text {
+            "accent" => Some(self.primary),
+            "second" => Some(self.secondary),
+            "alert" => Some(self.alert),
+            "good" => Some(self.good),
+            "bad" => Some(self.bad),
+            hex => crate::config::parse_color(hex),
+        }
+    }
+
     pub fn builtin() -> Self {
         schemes::tonish_dark()
     }
@@ -50,6 +67,8 @@ impl Theme {
             outline: self.outline.alpha(a),
             secondary: self.secondary.alpha(a),
             alert: self.alert.alpha(a),
+            good: self.good.alpha(a),
+            bad: self.bad.alpha(a),
             light: self.light,
         }
     }
@@ -65,6 +84,8 @@ impl Theme {
             outline: m(self.outline, to.outline),
             secondary: m(self.secondary, to.secondary),
             alert: m(self.alert, to.alert),
+            good: m(self.good, to.good),
+            bad: m(self.bad, to.bad),
             light: if t < 0.5 { self.light } else { to.light },
         }
     }
@@ -82,6 +103,16 @@ mod tests {
         assert_eq!(dark.toward(&light, 1.0), light);
         let half = dark.toward(&light, 0.5);
         assert!(half.surface.r > dark.surface.r && half.surface.r < light.surface.r);
+    }
+
+    #[test]
+    fn a_role_names_one_of_the_scheme_s_colours_and_a_hex_one_of_its_own() {
+        let t = Theme::builtin();
+        assert_eq!(t.role("accent"), Some(t.primary));
+        assert_eq!(t.role("second"), Some(t.secondary));
+        assert_eq!(t.role("alert"), Some(t.alert));
+        assert_eq!(t.role("#ff0000"), Some(Rgba::from_hex(0xff0000, 1.0)));
+        assert_eq!(t.role("lilac"), None);
     }
 
     #[test]

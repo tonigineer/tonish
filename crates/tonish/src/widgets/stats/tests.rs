@@ -111,7 +111,7 @@ fn each_panel_draws_inside_its_card_with_figures_or_without() {
         let (w, h) = stats.panel_size();
         let rect = [Point::new(50.0, 60.0), Point::new(50.0 + w, 60.0 + h)];
         let n = drawn_inside(
-            |scene| with_pen(|pen| stats.draw_card(scene, rect, 1.0, pen, &reading)),
+            |scene| with_pen(|pen| stats.draw_card(scene, rect, 1.0, pen, &reading, None)),
             rect,
         );
         assert!(n >= 2);
@@ -233,10 +233,66 @@ fn a_long_history_draws_a_column_for_every_pixel_and_a_half_at_most() {
         let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
         let mut scene = Scene::new();
         let reading = stats.made_up(100.0);
-        with_pen(|pen| stats.draw_card(&mut scene, rect, 1.0, pen, &reading));
+        with_pen(|pen| stats.draw_card(&mut scene, rect, 1.0, pen, &reading, None));
         scene.shapes.len()
     };
     // Two graphs about a hundred pixels wide, two shapes a column.
     assert!(shapes(300.0) - shapes(20.0) < 2 * 2 * 70);
     assert!(shapes(300.0) > shapes(20.0));
+}
+
+/// A press or a drag on the power limit's track only picks a limit; Cancel
+/// forgets it, and Set sets it, once.
+#[test]
+fn the_power_limit_picked_on_its_track_is_set_only_by_set() {
+    use super::power::{
+        Limits, pretend,
+        tests::{ready, smi},
+    };
+    let folder = crate::testing::Folder::new("power-panel");
+    let smi = smi(&folder);
+    let limits = Limits {
+        limit: 500.0,
+        min: 150.0,
+        max: 600.0,
+        default: 500.0,
+    };
+    pretend(92, limits, &smi);
+    ready(92);
+    let mut c = Config::default();
+    c.gpu.device = 92.0;
+    let fit = Fit::new(crate::panel::Orientation::Horizontal, 28.0);
+    let g = with_pen(|pen| Stats::gpu(&c.gpu, fit, 13.0, pen.fonts));
+    let (w, h) = g.panel_size();
+    let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
+    let [t0, t1] = g.power_track(rect[0]);
+    let mid = (t0.y + t1.y) / 2.0;
+    // The share of the track to the cap, 550, at 5 W.
+    let at = |watts: f32| Point::new(t0.x + (t1.x - t0.x) * (watts - 150.0) / 400.0, mid);
+    let ran = || std::fs::read_to_string(folder.path().join("args")).unwrap_or_default();
+
+    assert_eq!(g.press_panel(at(300.0), rect), Pressed::Redraw);
+    assert_eq!(g.pending.get(), Some(300.0));
+    g.drag_power(at(350.0), rect[0]);
+    assert_eq!(g.pending.get(), Some(350.0), "a drag picks too");
+    g.release_panel();
+    g.drag_power(at(400.0), rect[0]);
+    assert_eq!(g.pending.get(), Some(350.0), "not once let go");
+    assert_eq!(ran(), "", "nothing set yet");
+
+    let [cancel, set] = g.power_buttons(rect[0]);
+    let middle = |[a, b]: [Point; 2]| Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+    assert_eq!(g.press_panel(middle(cancel), rect), Pressed::Redraw);
+    assert_eq!(g.pending.get(), None);
+    assert!(
+        !g.pressable(middle(set), rect),
+        "no buttons without a limit picked"
+    );
+
+    g.press_panel(at(450.0), rect);
+    g.release_panel();
+    assert_eq!(g.press_panel(middle(set), rect), Pressed::Redraw);
+    assert_eq!(g.pending.get(), None);
+    ready(92);
+    assert_eq!(ran(), "-i 92 -pl 450\n");
 }

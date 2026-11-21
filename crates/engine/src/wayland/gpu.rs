@@ -58,8 +58,11 @@ impl Engine {
                 }
             }
             gles::Report::Drew(on, drawn, sent) => {
-                if on == On::Popup && self.popup_waits.is_some_and(|since| sent >= since) {
-                    self.popup_waits = None;
+                if let On::Popup(output) = on
+                    && let Some(p) = self.shown_mut(output)
+                    && p.waits.is_some_and(|since| sent >= since)
+                {
+                    p.waits = None;
                 }
                 self.app.drew(on, drawn);
             }
@@ -108,16 +111,20 @@ impl Engine {
     }
 
     /// Stops the GPU as the app asked, as [`Engine::stop_gpu`] does for one
-    /// that failed, but so that it may start again. The popup closes without
-    /// the app being told, so that its card stays open, and opens again on
-    /// the CPU after the next batch of events, as the app still asks for it.
+    /// that failed, but so that it may start again. The popups close without
+    /// the app being told, so that their cards stay open, and open again on
+    /// the CPU after the next batch of events, as the app still asks for
+    /// them.
     fn drop_gpu(&mut self) {
         if !matches!(self.gles, GlesState::Running(_) | GlesState::Starting(_)) {
             return;
         }
         info!("the GPU stops, as asked, and the CPU draws every surface");
-        self.close_popup();
-        self.wanted = None;
+        let outputs: Vec<_> = self.popups.iter().map(|p| p.output).collect();
+        for output in outputs {
+            self.close_popup(output);
+        }
+        self.wanted.clear();
         self.replace_gpu_surfaces();
         // The thread must still run while the old surfaces go, as it
         // destroys each one's EGL window before its wl_surface goes.
@@ -158,9 +165,9 @@ impl Engine {
     fn stop_gpu(&mut self, e: &str) {
         warn!("the GPU failed, so every surface is drawn on the CPU: {e}");
         self.gles = GlesState::Failed;
-        // The popup goes before the layer surfaces, as one of them is its
-        // parent.
-        self.lose_popup();
+        // The popups go before the layer surfaces, as those are their
+        // parents.
+        self.lose_popups();
         self.replace_gpu_surfaces();
     }
 }

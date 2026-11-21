@@ -170,8 +170,7 @@ pub fn waves() -> Liquid {
         wave: Some(super::Wave {
             center: 30.0,
             amplitude: 6.0,
-            group: 8.0,
-            phase: 16.0,
+            reach: 8.0,
         }),
         // Ending close enough that the waves flatten towards both ends.
         extent: [5.0, 55.0],
@@ -288,8 +287,7 @@ pub fn random_shape(dice: &mut Dice, (w, h): (f32, f32)) -> Box<dyn Shape> {
         wave: (dice.roll() < 0.5).then(|| super::Wave {
             center: dice.coordinate(-5.0, w + 5.0),
             amplitude: dice.between(-4.0, 8.0),
-            group: dice.between(0.0, 40.0),
-            phase: dice.between(0.0, 80.0),
+            reach: dice.between(0.0, 40.0),
         }),
         bulge: (dice.roll() < 0.4).then(|| super::Bulge {
             center: dice.coordinate(-5.0, w + 5.0),

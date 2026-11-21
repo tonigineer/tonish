@@ -62,12 +62,8 @@ impl Engine {
     /// pointer for the popup, and lies exactly over it, so that a position
     /// on one is the same on the other.
     fn on(&self, wl: &wl_surface::WlSurface) -> Option<On> {
-        if self
-            .grab
-            .as_ref()
-            .is_some_and(|g| g.popup.wl_surface() == wl)
-        {
-            return Some(On::Popup);
+        if let Some(g) = self.grab.as_ref().filter(|g| g.popup.wl_surface() == wl) {
+            return Some(On::Popup(g.output));
         }
         Some(self.on_of(self.target_of(wl)?))
     }

@@ -191,7 +191,7 @@ impl Net {
 
     /// The ping's colour, from bad through so-so to good with its quality.
     fn ping_color(&self, ms: f32) -> Rgba {
-        let c = self.colors;
+        let c = self.colors.get();
         let q = quality(ms);
         (c.bad.mix(c.warn, q * 4.0)).mix(c.good, (q - 0.25) * 4.0)
     }
@@ -199,7 +199,7 @@ impl Net {
     /// Behind a ping's bar: red while it goes unanswered.
     fn ping_back(&self, ping: Option<Option<f32>>, ink: Rgba) -> Rgba {
         if ping == Some(None) {
-            self.colors.bad.alpha(0.45)
+            self.colors.get().bad.alpha(0.45)
         } else {
             ink.alpha(0.09)
         }
@@ -242,7 +242,7 @@ impl Net {
             _ => (0, ink),
         };
         let unlit = if ping == Some(None) {
-            self.colors.bad.alpha(0.45)
+            self.colors.get().bad.alpha(0.45)
         } else {
             ink.alpha(0.15)
         };
@@ -274,11 +274,11 @@ impl Net {
     /// The widget on the bar, its middle at `center`, as `r` has it.
     pub(super) fn draw_bar(&self, scene: &mut Scene, center: Point, pen: &mut Pen, r: &Reading) {
         let ink = pen.theme.on_surface;
-        let colors = (self.colors.down, self.colors.up);
+        let colors = (self.colors.get().down, self.colors.get().up);
         // A rate below the floor, which shows no column, dims.
         let rate = |v: f32, c: Rgba| (short(v), c.faded(if v >= self.floor { 1.0 } else { 0.5 }));
-        let up = rate(r.up, self.colors.up);
-        let down = rate(r.down, self.colors.down);
+        let up = rate(r.up, self.colors.get().up);
+        let down = rate(r.down, self.colors.get().down);
         match self.orientation {
             Orientation::Horizontal => {
                 let (a, k) = (self.along(), self.k);

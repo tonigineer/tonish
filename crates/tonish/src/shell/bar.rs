@@ -30,9 +30,12 @@ impl Shell {
                 }
             }
         }
-        // It shows a widget's panel, or the bar with its widgets.
-        if self.popup.is_some() {
-            ons.push(On::Popup);
+        // They show widgets' panels, or the bars with their widgets.
+        for p in (self.others.iter().map(|o| &o.card)).chain(&self.popup) {
+            let on = On::Popup(p.spec.parent.0);
+            if !ons.contains(&on) {
+                ons.push(on);
+            }
         }
         self.tick = soonest.map(|d| Instant::now() + d);
         if redraw {
@@ -42,12 +45,87 @@ impl Shell {
         }
     }
 
+    /// A press of `button` at `at` on a bar, which the widget under it may
+    /// answer itself, as the tray does for each of its icons. Returns
+    /// whether it did, and nothing else is to happen.
+    pub(super) fn press_bar(
+        &mut self,
+        output: OutputId,
+        surface: SurfaceId,
+        at: (f32, f32),
+        button: engine::Button,
+    ) -> bool {
+        let Some((name, _, spot)) = self.widget_at(output, surface, at) else {
+            return false;
+        };
+        let Some(m) = self.monitors.get(&output) else {
+            return false;
+        };
+        let along = match m.config.bar.orientation {
+            crate::panel::Orientation::Horizontal => at.0 - spot.middle.0,
+            crate::panel::Orientation::Vertical => at.1 - spot.middle.1,
+        };
+        let Some(press) = m.widget(surface, name).map(|w| w.press_bar(along, button)) else {
+            return false;
+        };
+        match press {
+            crate::widgets::BarPress::Usual => return false,
+            crate::widgets::BarPress::Done => {
+                if self.loose() {
+                    self.close();
+                }
+            }
+            crate::widgets::BarPress::Close => {
+                if self.shows(Content::Widget(name)) {
+                    self.close();
+                }
+            }
+            crate::widgets::BarPress::Panel => {
+                let size = (self.monitors.get(&output))
+                    .and_then(|m| m.widget(surface, name))
+                    .map_or((0.0, 0.0), |w| w.panel_size());
+                self.open(name, size, spot);
+            }
+        }
+        true
+    }
+
+    /// Every bar that holds widget `name` draws again, and its panel, where
+    /// it shows.
+    pub(super) fn redraw_widget(&mut self, name: &'static str) {
+        let mut ons = Vec::new();
+        for (id, m) in &self.monitors {
+            for (i, piece) in m.screen.pieces(m.size()).iter().enumerate() {
+                let Piece::Panel(p) = piece else {
+                    continue;
+                };
+                if (p.components.iter().filter_map(Component::widget)).any(|w| w.name() == name) {
+                    ons.push(On::Surface(*id, SurfaceId(i)));
+                }
+            }
+        }
+        for on in ons {
+            self.redraw_also(on);
+        }
+        if self.content == Content::Widget(name) {
+            self.draw_popup_again();
+        }
+    }
+
     /// The widget named `name` on the bar, on the monitor the pointer was
     /// last on, or else on the first: its panel's surface, and its middle
     /// on that surface.
     pub(super) fn find_widget(&self, name: &str) -> Option<Spot> {
+        // The monitor the compositor has the focus on, where it says which,
+        // as a key that opens the launcher is pressed there; else the one
+        // the pointer is on.
+        let focused = crate::hyprland::focused_monitor();
         let mut ids: Vec<_> = self.monitors.keys().copied().collect();
-        ids.sort_by_key(|id| (Some(*id) != self.pointer_on, id.0));
+        ids.sort_by_key(|id| {
+            let name = self.monitors[id].output.name.as_deref();
+            let on_focus = focused.is_some() && name == focused.as_deref();
+            (!on_focus, Some(*id) != self.pointer_on, id.0)
+        });
         ids.into_iter().find_map(|id| {
             let m = &self.monitors[&id];
             let size = m.size();
@@ -129,7 +207,7 @@ impl Shell {
     pub(super) fn pointer_moved(&mut self, on: On) {
         self.pointer_on = match on {
             On::Surface(output, _) => Some(output),
-            On::Popup => self.popup.as_ref().map(|p| p.spec.parent.0),
+            On::Popup(output) => Some(output),
         };
     }
 

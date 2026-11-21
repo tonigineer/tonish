@@ -1,5 +1,6 @@
-//! The widget's panel, laid out as pleama's card: a heading with the
-//! interfaces counted, which open their list at a click; upload and
+//! The widget's panel, laid out as pleama's card: the heading every panel
+//! has, with the interfaces counted under its title, which open their list
+//! at a click; upload and
 //! download large, with their averages; a graph of the last while, upload
 //! above its middle line and download below on the same scale, with the
 //! rates along its side, its seconds under it, and with the pointer on it a
@@ -14,23 +15,25 @@ use super::figures::value_at;
 use super::{Net, Reading};
 use crate::fonts::Face;
 use crate::units::{human, millis, short};
-use crate::widgets::sheet::Sheet;
+use crate::widgets::glyphs::Glyph;
+use crate::widgets::sheet::{self, Sheet};
 pub(super) use crate::widgets::sheet::{INSET, WIDTH};
 use crate::widgets::{Align, Pen, Pressed};
 
-/// Where its lines are from its top at the shipped size: the heading, the
-/// names of upload and download, their figures and their averages, the
-/// graph's frame, its seconds, the line under it, the rule, and the first
-/// of the lines below it, each `ROW` apart, with `FOOT` under the last.
-pub(super) const HEADING: f32 = 28.0;
-const NAME: f32 = 56.0;
-const FIGURE: f32 = 78.0;
-const AVERAGE: f32 = 98.0;
-const GRAPH: (f32, f32) = (114.0, 182.0);
-const SECONDS: f32 = 190.0;
-const UNDER: f32 = 206.0;
-const RULE: f32 = 220.0;
-const ROWS: f32 = 240.0;
+/// Where its lines are from its top at the shipped size: the interfaces
+/// counted, which are the heading's subtitle, the names of upload and
+/// download, their figures and their averages, the graph's frame, its
+/// seconds, the line under it, the rule, and the first of the lines below
+/// it, each `ROW` apart, with `FOOT` under the last.
+pub(super) const HEADING: f32 = 46.0;
+const NAME: f32 = 76.0;
+const FIGURE: f32 = 98.0;
+const AVERAGE: f32 = 118.0;
+const GRAPH: (f32, f32) = (134.0, 202.0);
+const SECONDS: f32 = 210.0;
+const UNDER: f32 = 226.0;
+const RULE: f32 = 240.0;
+const ROWS: f32 = 260.0;
 const ROW: f32 = 24.0;
 const FOOT: f32 = 22.0;
 /// The graph's rates take this much of its frame's left side.
@@ -43,15 +46,16 @@ impl Net {
         (self.grown(WIDTH), self.grown(height))
     }
 
-    /// The names of the interfaces counted, on the heading: a button.
+    /// The names of the interfaces counted, the heading's subtitle: a
+    /// button.
     pub(super) fn names_rect(&self, [p0, _]: [Point; 2]) -> [Point; 2] {
         let g = |v| self.grown(v);
-        let right = p0.x + g(WIDTH - INSET);
+        let x = p0.x + g(INSET + 36.0 + 12.0);
         let w = self.names_w.get().max(g(20.0));
         let y = p0.y + g(HEADING);
         [
-            Point::new(right - w - g(8.0), y - g(10.0)),
-            Point::new(right + g(8.0), y + g(10.0)),
+            Point::new(x - g(6.0), y - g(9.0)),
+            Point::new(x + w + g(6.0), y + g(9.0)),
         ]
     }
 
@@ -75,7 +79,7 @@ impl Net {
         let ink = |a: f32| on.alpha(a * fade);
         let g = |v: f32| self.grown(v);
         let face = Face::Named(&self.face);
-        let c = self.colors;
+        let c = self.colors.get();
         let (left, right) = (p0.x + g(INSET), p0.x + g(WIDTH - INSET));
         let at = |x: f32, y: f32| Point::new(x, p0.y + g(y));
 
@@ -83,15 +87,16 @@ impl Net {
         // each piece, between the ones the card draws itself.
         let size = self.size;
 
-        // The heading, with the interfaces counted as a button.
-        Sheet::new(scene, pen, p0, size, fade).title(HEADING, "NETWORK");
+        // The heading, with the interfaces counted as a button under its
+        // title, as far as the room there goes.
         let up = r.counted_up(&self.adapters);
         let names = if up.is_empty() {
             "no adapter".to_owned()
         } else {
             up.join("  ")
         };
-        self.names_w.set(pen.width(&names, g(10.0)));
+        let room = right - g(18.0) - (left + g(48.0));
+        self.names_w.set(pen.width(&names, g(10.0)).min(room));
         let names_rect = self.names_rect(rect);
         let lit = open || pointer.is_some_and(|p| inside(names_rect, p));
         scene.push(RoundedRect {
@@ -100,14 +105,18 @@ impl Net {
             radii: [g(6.0); 4],
             color: ink(if lit { 0.09 } else { 0.045 }),
         });
-        let a = if lit { 0.75 } else { 0.5 };
-        pen.write(
+        let primary = pen.theme.primary;
+        let words = ("Network", names.as_str());
+        sheet::heading(
             scene,
-            &names,
-            at(right, HEADING),
-            Align::End,
-            g(10.0),
-            ink(a),
+            pen,
+            p0,
+            g,
+            (left, right),
+            Glyph::Network,
+            words,
+            primary,
+            fade,
         );
 
         // Upload and download, each with its average over the graph's while.
@@ -349,7 +358,7 @@ impl Net {
 
     /// A ping's rating, as pleama gives one, and its colour.
     fn rating(&self, ping: Option<Option<f32>>, ink: Rgba) -> (&'static str, Rgba) {
-        let c = self.colors;
+        let c = self.colors.get();
         match ping {
             Some(Some(ms)) if ms < 20.0 => ("excellent", c.good),
             Some(Some(ms)) if ms < 50.0 => ("good", c.good),
@@ -366,9 +375,9 @@ impl Net {
         (r.asked > 0).then(|| {
             let share = 100.0 * r.lost as f32 / r.asked as f32;
             let color = match share {
-                0.0 => self.colors.good,
-                s if s < 5.0 => self.colors.warn,
-                _ => self.colors.bad,
+                0.0 => self.colors.get().good,
+                s if s < 5.0 => self.colors.get().warn,
+                _ => self.colors.get().bad,
             };
             (share, color)
         })
@@ -442,6 +451,27 @@ mod tests {
         with_pen(|pen| Net::new(&c, Fit::new(Orientation::Horizontal, 28.0), 13.0, pen.fonts))
     }
 
+    /// The traffic takes the scheme's colours, and its own once the
+    /// settings say so.
+    #[test]
+    fn the_colours_are_the_scheme_s_or_custom_ones() {
+        let t = crate::theme::Theme::builtin();
+        let mut c = Config::default().net;
+        let n =
+            with_pen(|pen| Net::new(&c, Fit::new(Orientation::Horizontal, 28.0), 13.0, pen.fonts));
+        let p = n.palette(&t);
+        assert_eq!(
+            [p.up, p.down, p.good, p.warn, p.bad],
+            [t.primary, t.secondary, t.good, t.alert, t.bad]
+        );
+        c.colors.custom = true;
+        c.colors.up = Some(renderer::Rgba::from_hex(0xd9665a, 1.0));
+        let n =
+            with_pen(|pen| Net::new(&c, Fit::new(Orientation::Horizontal, 28.0), 13.0, pen.fonts));
+        assert_eq!(Some(n.palette(&t).up), c.colors.up);
+        assert_eq!(n.palette(&t).down, t.secondary, "one without its own");
+    }
+
     #[test]
     fn the_panel_is_shorter_without_the_ping_s_lines() {
         let (w, with) = net(true).card_size();
@@ -508,7 +538,7 @@ mod tests {
     #[test]
     fn the_loss_is_good_for_none_and_bad_from_five_percent() {
         let n = net(true);
-        let c = n.colors;
+        let c = n.colors.get();
         let loss = |asked, lost| {
             n.loss(&Reading {
                 asked,

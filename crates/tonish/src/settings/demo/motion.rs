@@ -1,4 +1,4 @@
-use renderer::shapes::{Neck, Wave};
+use renderer::shapes::{Bulge, Neck, Wave};
 use renderer::{Liquid, Point, Rgba};
 
 use super::marks::{dashes, pointer};
@@ -31,30 +31,27 @@ const FARTHEST: f32 = 300.0;
 const STEP: f32 = 1.0 / 120.0;
 
 /// A panel off the bar, `card` on the stage, and the bar along the top of
-/// the stage, `edge` down, drawn as one liquid with `neck` and `wave`, as
-/// [`liquid::draw`] draws them: the line, then the fill a border in.
+/// the stage, `edge` down, drawn as one liquid with `neck`, `wave` and
+/// `bulge`, as [`liquid::draw`] draws them: the line, then the fill a border
+/// in. Its corners at the edge curve into the bar while they are in it, and
+/// flatten as they rise to the bar's line, as a card's do.
 fn goo(
     ctx: &mut Ctx,
     v: View,
     edge: f32,
     card: [Point; 2],
-    neck: Option<Neck>,
-    wave: Option<Wave>,
+    (neck, wave, bulge): (Option<Neck>, Option<Wave>, Option<Bulge>),
 ) {
     let c = ctx.c.clone();
     let s = v.s;
-    let [mut p0, p1] = card;
+    let [p0, p1] = card;
     let radii = c
         .panel
         .radius
         .map(|r| (r * s).min((p1.x - p0.x).min(p1.y - p0.y) / 2.0));
-    // At the edge, its corners there hide in it, as a hanging card's do, so
-    // that only its free corners show.
-    let off = p0.y - edge;
     let into = largest(radii) + c.border * s + 1.0;
-    p0.y -= into * (1.0 - smoothstep(0.0, 12.0, off));
     let b = c.border * s;
-    let blend = c.panel.inverse_radius * s;
+    let blend = c.panel.inverse_radius * s * (1.0 - smoothstep(-into, 0.0, p0.y - edge));
     let [a, z] = ctx.stage;
     let shape = |inset: f32, color: Rgba| Liquid {
         p0: Point::new(p0.x + inset, p0.y + inset),
@@ -64,7 +61,7 @@ fn goo(
         offset: edge - inset,
         blend: blend + inset,
         wave,
-        bulge: None,
+        bulge,
         neck: neck.map(|n| Neck {
             radius: n.radius - inset,
             blend: n.blend + inset,
@@ -108,47 +105,72 @@ fn neck(ctx: &Ctx, x: f32, (edge, top): (f32, f32), det: f32, wide: f32) -> Neck
 }
 
 /// A panel pulled `off` out of the bar on the stage of [`track`], its box
-/// `card` on the monitor, its middle `x` across, with a neck while it is
-/// `held` and waves `since` seconds after the neck broke. Returns where its
-/// grip is.
+/// `card` on the monitor, its middle `x` across, as [`liquid::draw`] draws a
+/// card pulled off: its side at the bar peeled out of it, the bar swelling
+/// toward it and a neck between the two while it is `held`, and `since`
+/// seconds after the neck broke, waves and the drop it left, the side
+/// springing back as that shrinks. Returns where its grip is.
 fn off_bar(
     ctx: &mut Ctx,
     (v, t): (View, f32),
-    (x, card): (f32, [Point; 2]),
+    (x, mut card): (f32, [Point; 2]),
     off: f32,
     held: bool,
     since: Option<f32>,
 ) -> Point {
+    let (s, a) = (v.s, ctx.c.animation);
     let edge = v.p(0.0, t).y;
-    let card = v.rect(card);
-    let distance = ctx.c.animation.detaching.distance;
-    let neck = (held && off > 1.0).then(|| {
-        neck(
-            ctx,
-            v.p(x, 0.0).x,
-            (edge, card[0].y),
-            off / distance,
-            OFF.0 * v.s,
-        )
+    let along = v.p(x, 0.0).x;
+    // As the card's `attach`, the drop shrinking on its spring once broken.
+    let attach = since.map_or(1.0, |t| {
+        let w = 6.64 / 0.7 * t;
+        (1.0 + w) * (-w).exp()
     });
-    let r = ctx.c.animation.ripples;
+    let det = ((off - 14.0) / (a.detaching.distance - 14.0)).clamp(0.0, 1.0);
+    let into = largest(ctx.c.panel.radius) + ctx.c.border + 1.0;
+    let (sag, side) = liquid::peel(det, into, off, a.detaching.thickness, attach);
+    let side = side + (off - side) * (1.0 - attach);
+    card[1].y = card[1].y.max(t + side + 1.0);
+    let mut card = v.rect(card);
+    card[0].y = edge + side * s;
+    let neck = match since {
+        None => (held && det > 0.001).then(|| neck(ctx, along, (edge, card[0].y), det, OFF.0 * s)),
+        Some(_) => {
+            let r = liquid::STRAY * attach * s;
+            Some(Neck {
+                from: Point::new(along, edge + 0.7 * r),
+                to: Point::new(along, edge + 0.7 * r),
+                radius: r,
+                blend: 7.0 * s * (r / (3.0 * s)).min(1.0),
+                short: 0.0,
+            })
+        }
+    };
     let wave = since.and_then(|since| {
-        liquid::wave(v.p(x, 0.0).x, since, &r).map(|w| Wave {
-            amplitude: w.amplitude * v.s,
+        liquid::wave(along, since, &a.ripples).map(|w| Wave {
+            amplitude: w.amplitude * s,
+            reach: w.reach * s,
             ..w
         })
     });
-    goo(ctx, v, edge, card, neck, wave);
+    let bulge = (sag > 0.05).then_some(Bulge {
+        center: along,
+        height: sag * s,
+    });
+    goo(ctx, v, edge, card, (neck, wave, bulge));
     v.p(x, t + off + 9.0)
 }
 
 /// Where the journey is: how far the panel has grown out, how much it is
-/// stretched, how far off the bar it is, where the hand is, and when the
-/// neck broke.
+/// stretched, how far its far side sags as it lands, how far off the bar
+/// it is, how far what it holds shows, where the hand is, and when the neck
+/// broke.
 struct Journey {
     grown: f32,
     squash: f32,
+    landing: f32,
     off: f32,
+    shown: f32,
     hand: f32,
     broke: Option<f32>,
 }
@@ -162,6 +184,7 @@ fn journey(ctx: &Ctx, p: f32) -> Journey {
     let reach = d + BEYOND;
     let hand = |time: f32| reach * smoothstep(PULL, PULL + PULL_FOR, time);
     let (mut grow, mut off, mut squash) = (Spring::new(0.0), Spring::new(0.0), Spring::new(0.0));
+    let (mut landing, mut shown) = (Spring::new(0.0), Spring::new(0.0));
     let mut broke = None;
     let mut time = 0.0;
     while time < p {
@@ -173,8 +196,16 @@ fn journey(ctx: &Ctx, p: f32) -> Journey {
             };
             grow.aim(to, m.stiffness, m.damping);
         }
+        let (to, m) = if (POP + liquid::ARRIVE_AFTER..FOLD).contains(&time) {
+            (1.0, liquid::ARRIVE)
+        } else {
+            (0.0, liquid::LEAVE)
+        };
+        shown.aim(to, m.stiffness, m.damping);
+        landing.aim(0.0, liquid::HANG.stiffness, liquid::HANG.damping);
         if broke.is_none() && off.value >= d {
             broke = Some(time);
+            squash.velocity += liquid::shake(liquid::BREAK_WOBBLE, &a.wobble).1;
         }
         let h = hand(time);
         let to = match broke {
@@ -184,15 +215,22 @@ fn journey(ctx: &Ctx, p: f32) -> Journey {
         off.aim(to, a.drag.stiffness, a.drag.damping);
         let k = liquid::squash(off.velocity, &a.wobble);
         squash.aim(k, a.wobble.stiffness, a.wobble.damping);
-        for s in [&mut grow, &mut off, &mut squash] {
+        let was = grow.value;
+        for s in [&mut grow, &mut off, &mut squash, &mut landing, &mut shown] {
             s.step(STEP);
+        }
+        if time < FOLD && was < liquid::LANDED && grow.value >= liquid::LANDED {
+            landing.velocity += liquid::HANG_KICK * a.wobble.amount;
+            squash.velocity += liquid::shake(liquid::LANDING_WOBBLE, &a.wobble).1;
         }
         time += STEP;
     }
     Journey {
         grown: grow.value.max(0.0),
         squash: squash.value,
+        landing: landing.value.max(0.0),
         off: off.value,
+        shown: shown.value.clamp(0.0, 1.0),
         hand: hand(p),
         broke,
     }
@@ -237,12 +275,13 @@ fn draw_journey(ctx: &mut Ctx, p: f32, marked: bool) {
             mid + deep / 2.0,
         )
     } else {
-        rect(x - wide / 2.0, t + j.off, x + wide / 2.0, t + j.off + deep)
+        let far = t + j.off + deep + j.landing;
+        rect(x - wide / 2.0, t + j.off, x + wide / 2.0, far)
     };
     let held = j.broke.is_none() && g >= 0.002;
     let since = j.broke.map(|b| p - b);
     let grip = off_bar(ctx, (v, t), (x, card), j.off, held, since);
-    contents(ctx, v.rect(card), smoothstep(0.5, 1.0, g), p);
+    contents(ctx, v.rect(card), j.shown, p);
     if (PULL..LET_GO).contains(&p) {
         let at = Point::new(grip.x, v.p(0.0, t + j.hand + 9.0).y.max(grip.y));
         if at.y > grip.y + 1.0 {
@@ -285,8 +324,8 @@ pub(super) fn ripples(ctx: &mut Ctx) {
 
 /// What the panel holds on its journey, so that it reads as a panel: the
 /// traffic's, its title, the rates down and up, and a graph of the last
-/// while that moves on with `p`, faded in by `shown` as it grows out, and
-/// stretched with it.
+/// while that moves on with `p`, faded in by `shown` once it has grown
+/// out, and stretched with it.
 fn contents(ctx: &mut Ctx, [p0, p1]: [Point; 2], shown: f32, p: f32) {
     let (w, h) = (p1.x - p0.x, p1.y - p0.y);
     if shown <= 0.0 || w < 30.0 || h < 20.0 {

@@ -3,8 +3,8 @@
 //! memory, each with a small picture or its name, a meter and its number,
 //! as the settings choose; on their panels, the same large with a graph of
 //! the last while, and what else there is to know, such as the cores, the
-//! load, the network's rates, the clocks, the temperature and the programs
-//! on the GPU.
+//! load, the clocks, the temperature, and the programs on the GPU and its
+//! power limit.
 //!
 //! What they show comes from the thread in `sample.rs`, as a reading,
 //! which the tests make up instead.
@@ -14,16 +14,18 @@ mod card;
 mod gpus;
 #[cfg(test)]
 mod made_up;
-mod proc;
+mod power;
+pub(crate) mod proc;
 mod sample;
 
+use std::cell::Cell;
 use std::time::Duration;
 
 use jiff::Zoned;
 use renderer::{Point, Scene};
 
 use super::glyphs::Glyph;
-use super::{Fit, Pen, Widget};
+use super::{Fit, Pen, Pressed, Widget};
 use crate::config::{self, Label, Meter};
 use crate::fonts::Fonts;
 use crate::panel::Orientation;
@@ -72,6 +74,20 @@ pub struct Stats {
     /// What fitting the bar scales it by, and its length along the bar.
     k: f32,
     length: f32,
+    /// The GPU's number, whose power limit its panel sets.
+    device: usize,
+    /// The power limit picked on the panel's track, which waits for Set,
+    /// and whether the track is held, so that a drag picks too.
+    pending: Cell<Option<f32>>,
+    dragging: Cell<bool>,
+}
+
+/// What a press on the GPU panel's power limit lands on.
+enum PowerHit {
+    /// Its track, at this limit.
+    Track(f32),
+    Set,
+    Cancel,
 }
 
 impl Stats {
@@ -104,7 +120,8 @@ impl Stats {
             alert: g.alert / 100.0,
         };
         let shows = [g.usage, g.memory];
-        Self::new(
+        let device = g.device as usize;
+        let gpu = Self::new(
             Kind::Gpu,
             shows,
             look,
@@ -112,7 +129,52 @@ impl Stats {
             fit,
             size,
             fonts,
-        )
+        );
+        Self { device, ..gpu }
+    }
+
+    /// What a press at `at` on the panel whose top left is `p0` lands on of
+    /// the power limit, on a GPU whose limit may be set and is not being
+    /// set: the buttons while a limit waits, or the track.
+    fn power_hit(&self, at: Point, p0: Point) -> Option<PowerHit> {
+        if self.kind != Kind::Gpu {
+            return None;
+        }
+        let power::State::Ready {
+            limits,
+            setting: None,
+            ..
+        } = power::state(self.device)
+        else {
+            return None;
+        };
+        let inside = |[a, b]: [Point; 2], slack: f32| {
+            (a.x - slack..=b.x + slack).contains(&at.x)
+                && (a.y - slack..=b.y + slack).contains(&at.y)
+        };
+        let waiting = (self.pending.get()).is_some_and(|p| (p - limits.limit).abs() >= 1.0);
+        if waiting {
+            let [cancel, set] = self.power_buttons(p0);
+            if inside(set, 0.0) {
+                return Some(PowerHit::Set);
+            }
+            if inside(cancel, 0.0) {
+                return Some(PowerHit::Cancel);
+            }
+        }
+        let track = self.power_track(p0);
+        inside(track, self.grown(8.0)).then(|| PowerHit::Track(self.power_at(p0, at.x, &limits)))
+    }
+
+    /// While the track is held, the limit under the pointer `at` on the
+    /// panel whose top left is `p0`.
+    fn drag_power(&self, at: Point, p0: Point) {
+        if !self.dragging.get() {
+            return;
+        }
+        if let power::State::Ready { limits, .. } = power::state(self.device) {
+            self.pending.set(Some(self.power_at(p0, at.x, &limits)));
+        }
     }
 
     fn new(
@@ -136,6 +198,9 @@ impl Stats {
             value_w: 0.0,
             k: 1.0,
             length: 0.0,
+            device: 0,
+            pending: Cell::new(None),
+            dragging: Cell::new(false),
         };
         out.measure(fit, fonts);
         out
@@ -216,6 +281,12 @@ fn share(used: u64, total: u64) -> f32 {
     }
 }
 
+/// The GPU's name, as its readings have it while a widget on a bar follows
+/// them, and none otherwise.
+pub(crate) fn gpu_name() -> Option<String> {
+    sample::gpu(0).figures.map(|f| f.name)
+}
+
 /// Has the readings follow `system` and `gpu`, the settings of the first
 /// bars that hold each widget, or rest for none.
 pub fn follow(system: Option<&config::SystemStats>, gpu: Option<&config::GpuStats>) {
@@ -253,15 +324,131 @@ impl Widget for Stats {
         }
     }
 
+    fn panel_button(&self) -> (f32, f32) {
+        let (x, y) = crate::widgets::sheet::BUTTON;
+        (self.grown(x), self.grown(y))
+    }
+
     fn panel_size(&self) -> (f32, f32) {
         self.card_size()
     }
 
-    fn hover(&self, _now: &Zoned) -> Option<String> {
+    fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
+        use super::hover::{Mark, Tone};
+        use crate::units::gib_of;
+        // In the bar's colours: the accent, the second for memory, and the
+        // alert colour from the settings' share on.
+        let tone = |share: f32, base: Tone| {
+            if share >= self.look.alert {
+                Tone::Alert
+            } else {
+                base
+            }
+        };
+        let h = super::Hover::default();
         match self.reading(0) {
-            Reading::System(r) => Some(r.model).filter(|m| !m.is_empty()),
-            Reading::Gpu(r) => r.figures.map(|f| f.name),
+            Reading::System(r) => {
+                if !r.read {
+                    return Some(h.item(Mark::Glyph(Glyph::Cpu), Tone::Faint, "reading…"));
+                }
+                let [a, b, c] = r.load;
+                let m = &r.memory;
+                let threads = r.cores.len().max(1) as f32;
+                Some(
+                    h.meter(
+                        Mark::Glyph(Glyph::Cpu),
+                        tone(r.cpu, Tone::Accent),
+                        r.cpu,
+                        percent(r.cpu),
+                    )
+                    .meter(
+                        Mark::Glyph(Glyph::Memory),
+                        tone(m.share(), Tone::Second),
+                        m.share(),
+                        gib_of(m.used(), m.total),
+                    )
+                    .meter(
+                        Mark::Dot,
+                        Tone::Faint,
+                        a / threads,
+                        format!("{a:.2} · {b:.2} · {c:.2}"),
+                    ),
+                )
+            }
+            Reading::Gpu(r) => {
+                let f = r.figures?;
+                let d = &f.details;
+                let memory = share(f.used, f.total);
+                let mut h = h
+                    .meter(
+                        Mark::Glyph(Glyph::Gpu),
+                        tone(f.usage, Tone::Accent),
+                        f.usage,
+                        percent(f.usage),
+                    )
+                    .meter(
+                        Mark::Glyph(Glyph::Memory),
+                        tone(memory, Tone::Second),
+                        memory,
+                        gib_of(f.used, f.total),
+                    );
+                if let Some(t) = d.temperature {
+                    let hot = if t >= 80.0 {
+                        Tone::Bad
+                    } else if t >= 65.0 {
+                        Tone::Alert
+                    } else {
+                        Tone::Good
+                    };
+                    h = h.meter(
+                        Mark::Glyph(Glyph::Thermometer),
+                        hot,
+                        t / 100.0,
+                        format!("{t:.0} °C"),
+                    );
+                }
+                if let (Some(p), Some(l)) = (d.power, d.limit) {
+                    h = h.meter(Mark::Dot, Tone::Accent, p / l, format!("{p:.0} / {l:.0} W"));
+                }
+                Some(h)
+            }
         }
+    }
+
+    /// A press on the GPU's power limit's track picks a limit there, and
+    /// holds the track for a drag; only Set sets it.
+    fn press_panel(&self, at: Point, [p0, _]: [Point; 2]) -> Pressed {
+        match self.power_hit(at, p0) {
+            Some(PowerHit::Track(watts)) => {
+                self.pending.set(Some(watts));
+                self.dragging.set(true);
+                Pressed::Redraw
+            }
+            Some(PowerHit::Set) => {
+                if let Some(watts) = self.pending.take() {
+                    power::set(self.device, watts);
+                }
+                Pressed::Redraw
+            }
+            Some(PowerHit::Cancel) => {
+                self.pending.set(None);
+                Pressed::Redraw
+            }
+            None => Pressed::Nothing,
+        }
+    }
+
+    fn release_panel(&self) {
+        self.dragging.set(false);
+    }
+
+    fn pressable(&self, at: Point, [p0, _]: [Point; 2]) -> bool {
+        self.power_hit(at, p0).is_some()
+    }
+
+    fn panel_closed(&self) {
+        self.pending.set(None);
+        self.dragging.set(false);
     }
 
     fn draw_panel(
@@ -269,11 +456,20 @@ impl Widget for Stats {
         scene: &mut Scene,
         rect: [Point; 2],
         fade: f32,
-        _pointer: Option<Point>,
+        pointer: Option<Point>,
         pen: &mut Pen,
     ) {
+        if let Some(at) = pointer {
+            self.drag_power(at, rect[0]);
+        }
         sample::want_details(self.kind == Kind::Gpu);
-        self.draw_card(scene, rect, fade, pen, &self.reading(self.graph));
+        let reading = self.reading(self.graph);
+        self.draw_card(scene, rect, fade, pen, &reading, pointer);
+    }
+
+    /// For the graphs' cursor.
+    fn follows_pointer(&self) -> bool {
+        true
     }
 
     /// At every reading.

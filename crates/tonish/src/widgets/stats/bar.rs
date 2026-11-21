@@ -4,9 +4,11 @@
 //! side. A meter can be a thin line under the number instead, or stand
 //! upright after it.
 
-use renderer::{Point, Rgba, RoundedRect, Scene};
+use std::sync::{Arc, Mutex};
 
-use super::Stats;
+use renderer::{Bitmap, Pixmap, Point, Rgba, RoundedRect, Scene};
+
+use super::{Kind, Stats, power};
 use crate::config::{Label, Meter};
 use crate::fonts::{Face, Family, Fonts};
 use crate::panel::Orientation;
@@ -19,8 +21,6 @@ use crate::widgets::{Align, Fit, Pen, grown};
 const PAD: f32 = 4.0;
 const GAP: f32 = 10.0;
 const INNER: f32 = 5.0;
-/// A picture's side, of the bar's text size.
-const ICON: f32 = 1.15;
 /// A meter's thickness beside its label, at the shipped text size, which
 /// grows with the text; and a meter's under its number with the gap above
 /// it, which grow only with the bar's zoom.
@@ -146,7 +146,7 @@ impl Stats {
     }
 
     fn icon(&self) -> f32 {
-        self.size * ICON
+        self.size * super::super::PICTURE
     }
 
     /// A part's length along a bar along the top, before scaling.
@@ -237,6 +237,7 @@ impl Stats {
         let (lift_small, lift) = (pen.capitals(0.0, small), pen.capitals(0.0, size));
         let under = self.under();
         let thick = grown(self.size, BESIDE) * k;
+        let boosted = self.kind == Kind::Gpu && power::changed(self.device);
         let draw =
             |scene: &mut Scene, pen: &mut Pen, part: Part, i: usize, [p0, p1]: [Point; 2]| {
                 let share = shares.map(|s| s[i].clamp(0.0, 1.0));
@@ -246,6 +247,12 @@ impl Stats {
                     Part::Icon => {
                         let color = if hot { pen.theme.alert } else { ink.alpha(0.8) };
                         glyphs[i].draw(scene, mid, p1.y - p0.y, color);
+                        if boosted && i == 0 {
+                            let s = (p1.y - p0.y) * 0.75;
+                            let c = Point::new(p1.x - s * 0.05, p0.y + s * 0.3);
+                            let at = Point::new(c.x - s / 2.0, c.y - s / 2.0);
+                            scene.push(Bitmap::new(bolt(s, pen.scale), at, pen.scale, 1.0));
+                        }
                     }
                     Part::Text => {
                         let at = Point::new(mid.x, mid.y - lift_small);
@@ -359,4 +366,95 @@ impl Stats {
             }
         }
     }
+}
+
+/// A yellow lightning bolt `size` logical pixels square, drawn once at the
+/// surface's `scale` and kept: a new pixmap every frame would be a new
+/// texture every frame. Slanted, it is no shape the glyphs are built of.
+fn bolt(size: f32, scale: f32) -> Arc<Pixmap> {
+    static KEPT: Mutex<Option<(usize, Arc<Pixmap>)>> = Mutex::new(None);
+    let n = ((size * scale).round() as usize).max(4);
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((m, p)) = kept.as_ref()
+        && *m == n
+    {
+        return p.clone();
+    }
+    // Shrunk from the square's edges, to leave the outline room in it.
+    const POINTS: [(f32, f32); 7] = [
+        (0.565, 0.10),
+        (0.22, 0.54),
+        (0.465, 0.54),
+        (0.385, 0.90),
+        (0.78, 0.43),
+        (0.535, 0.43),
+        (0.70, 0.10),
+    ];
+    let edges = || (0..POINTS.len()).map(|i| (POINTS[i], POINTS[(i + 1) % POINTS.len()]));
+    let inside = |x: f32, y: f32| {
+        let mut odd = false;
+        for ((ax, ay), (bx, by)) in edges() {
+            if (ay > y) != (by > y) && x < ax + (y - ay) / (by - ay) * (bx - ax) {
+                odd = !odd;
+            }
+        }
+        odd
+    };
+    let near = |x: f32, y: f32| {
+        edges()
+            .map(|((ax, ay), (bx, by))| {
+                let (dx, dy) = (bx - ax, by - ay);
+                let t = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+                (x - ax - t * dx).hypot(y - ay - t * dy)
+            })
+            .fold(f32::MAX, f32::min)
+    };
+    // A dark line round the yellow, a physical pixel and a half at the
+    // least, so that it shows on the light card it sits on and on a light
+    // bar alike.
+    let line = (1.5 / n as f32).max(0.07);
+    let fill: [u8; 4] = [0xf5, 0xc5, 0x42, 0xff];
+    let ring: [u8; 4] = [0x14, 0x12, 0x10, 0xe6];
+    let mut rgba = Vec::with_capacity(n * n * 4);
+    for py in 0..n {
+        for px in 0..n {
+            // Premultiplied, summed over the samples, then made straight.
+            let mut sum = [0.0f32; 4];
+            for sy in 0..4 {
+                for sx in 0..4 {
+                    let x = (px as f32 + (sx as f32 + 0.5) / 4.0) / n as f32;
+                    let y = (py as f32 + (sy as f32 + 0.5) / 4.0) / n as f32;
+                    let c = if inside(x, y) {
+                        fill
+                    } else if near(x, y) <= line {
+                        ring
+                    } else {
+                        continue;
+                    };
+                    let a = f32::from(c[3]) / 255.0;
+                    for k in 0..3 {
+                        sum[k] += f32::from(c[k]) * a;
+                    }
+                    sum[3] += a;
+                }
+            }
+            let a = sum[3] / 16.0;
+            let straight = |k: usize| {
+                if sum[3] > 0.0 {
+                    (sum[k] / sum[3]).round() as u8
+                } else {
+                    0
+                }
+            };
+            rgba.extend_from_slice(&[
+                straight(0),
+                straight(1),
+                straight(2),
+                (a * 255.0).round() as u8,
+            ]);
+        }
+    }
+    let p = Pixmap::new((n, n), rgba);
+    *kept = Some((n, p.clone()));
+    p
 }

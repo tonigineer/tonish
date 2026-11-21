@@ -6,20 +6,29 @@
 //!
 //! Each widget's settings are in a module of its own here.
 
+mod bluetooth;
 pub(super) mod clock;
 mod launcher;
 mod net;
+mod network;
+mod os;
+mod sound;
+mod spacer;
 mod stats;
 mod switch;
+mod tray;
+mod updates;
+mod vpn;
+mod workspaces;
 
-use renderer::{Point, RoundedRect};
+use renderer::{Point, Rgba, RoundedRect};
 
 use super::draw::Card;
 use super::layout::{Hit, Placed, rect};
 use super::pages::{Control, Row};
 use super::*;
-use crate::widgets::Align;
 use crate::widgets::title as widget_name;
+use crate::widgets::{Align, SPACER};
 
 /// Widget `name`'s settings, which a click on its chip shows.
 pub(super) fn widget_rows(name: &str) -> &'static [Row] {
@@ -30,6 +39,15 @@ pub(super) fn widget_rows(name: &str) -> &'static [Row] {
         "system" => stats::SYSTEM,
         "gpu" => stats::GPU,
         "launcher" => launcher::ROWS,
+        "os" => os::ROWS,
+        "sound" => sound::ROWS,
+        "tray" => tray::ROWS,
+        "workspaces" => workspaces::ROWS,
+        "network" => network::ROWS,
+        "vpn" => vpn::ROWS,
+        "bluetooth" => bluetooth::ROWS,
+        "updates" => updates::ROWS,
+        SPACER => spacer::ROWS,
         _ => &[],
     }
 }
@@ -62,6 +80,20 @@ impl Drag {
 
 /// The setting each part of the bar is.
 const PARTS: [&str; 3] = ["widgets.left", "widgets.center", "widgets.right"];
+/// The tray's place among the parts, of the widgets on none.
+const OFF: usize = 3;
+/// The size of a spacer's chip's mark, and the radius of the badge over
+/// the one clicked that deletes it.
+const SPACER_TEXT: f32 = 12.0;
+const BADGE: f32 = 8.0;
+
+/// A spacer's chip: its mark alone, as every spacer is as wide as the
+/// others.
+const SPACER_MARK: &str = "|";
+
+fn is_spacer(name: &str) -> bool {
+    name == SPACER
+}
 
 /// The strip's heights: the line of a name over the tray or over a part
 /// of the bar, the bar, the room above the parts' names, and the tray,
@@ -80,7 +112,8 @@ const WIDGET_PAD: f32 = 8.0;
 /// across lets them be, up to half as large again.
 fn strip_fit(config: &Config) -> crate::widgets::Fit {
     let t = config.bar.thickness.max(1.0);
-    let zoom = ((STRIP_BAR - 8.0) / t).clamp(1.0, 1.5);
+    // As large as on the bar, but no larger than the strip's room.
+    let zoom = ((STRIP_BAR - 8.0) / t).min(1.0);
     crate::widgets::Fit {
         orientation: crate::panel::Orientation::Horizontal,
         room: t * zoom,
@@ -108,14 +141,21 @@ impl Settings {
         }
         let fit = strip_fit(config);
         for name in self.parts.iter().flatten() {
-            if let Some(c) = crate::panel::component(name, config, fit, fonts) {
+            // A spacer's chip is its mark, however wide the spacer is.
+            if is_spacer(name) {
+                let length =
+                    fonts.measure(crate::fonts::Family::Sans, SPACER_MARK, SPACER_TEXT) + 8.0;
+                self.widget_lengths.insert(name.clone(), length);
+                continue;
+            }
+            if let Some(c) = strip_component(name, config, fit, fonts) {
                 self.widget_lengths.insert(name.clone(), c.length());
             }
         }
         let normal =
             crate::widgets::Fit::new(crate::panel::Orientation::Horizontal, config.bar.thickness);
         self.preview_size = (self.selected.as_deref())
-            .and_then(|n| crate::panel::component(n, config, normal, fonts))
+            .and_then(|n| strip_component(n, config, normal, fonts))
             .filter(|c| !matches!(c, crate::panel::Component::Launcher(_)))
             .and_then(|c| c.widget().map(|w| w.panel_size()));
     }
@@ -139,14 +179,33 @@ impl Settings {
     }
 
     /// The widgets in each part of the bar as `config` has them, and the
-    /// rest, on no part.
+    /// rest, on no part, with the spacer always among them, since the bar
+    /// takes as many as it is given.
     pub(super) fn take_parts(&mut self, config: &Config) {
         let w = &config.widgets;
         let off = (crate::widgets::KINDS.map(|k| k.name).into_iter())
-            .filter(|n| !w.parts().iter().any(|p| p.iter().any(|m| m == n)))
+            .filter(|n| *n != SPACER && !w.parts().iter().any(|p| p.iter().any(|m| m == n)))
             .map(String::from)
+            .chain(std::iter::repeat_n(
+                SPACER.to_owned(),
+                config.spacer.unused as usize,
+            ))
             .collect();
         self.parts = [w.left.clone(), w.center.clone(), w.right.clone(), off];
+        self.bar_thickness = config.bar.thickness;
+        self.marks = config.workspaces.marks.clone();
+        self.net_custom = config.net.colors.custom;
+    }
+
+    /// Widget `name`'s rows as the page shows them now.
+    pub(super) fn rows_of(&self, name: &str) -> &'static [Row] {
+        if name == crate::widgets::workspaces::NAME {
+            workspaces::rows(&self.marks)
+        } else if name == "net" {
+            net::rows(self.net_custom)
+        } else {
+            widget_rows(name)
+        }
     }
 
     /// The settings of the widget shown in section `tab`, by its name: the
@@ -157,7 +216,7 @@ impl Settings {
         let Some(name) = self.selected.as_deref() else {
             return Vec::new();
         };
-        let rows = widget_rows(name);
+        let rows = self.rows_of(name);
         if rows.is_empty() {
             return Vec::new();
         }
@@ -165,7 +224,14 @@ impl Settings {
             if self.preview_size.is_some() {
                 return vec![(widget_name(name), rows)];
             }
-            let half = rows.len().div_ceil(2);
+            // At the rule nearest the middle, where there is one, so that no
+            // part of the group is cut in two.
+            let middle = rows.len().div_ceil(2);
+            let half = (rows.iter().enumerate())
+                .filter(|(_, r)| matches!(r.control, Control::Rule))
+                .map(|(i, _)| i)
+                .min_by_key(|i| i.abs_diff(middle))
+                .unwrap_or(middle);
             let (a, b) = rows.split_at(half);
             return [(widget_name(name), a), ("", b)]
                 .into_iter()
@@ -254,7 +320,11 @@ impl Settings {
             (p.group[0].x + self.m.lead(), p.middle)
         };
         // In the strip, as high as the bar is drawn.
-        let h = if strip { STRIP_BAR / 2.0 - 3.0 } else { h };
+        let h = if strip {
+            self.strip_thick() / 2.0 - 3.0
+        } else {
+            h
+        };
         (self.parts[part].iter())
             .map(|name| {
                 let w = width(name);
@@ -273,6 +343,19 @@ impl Settings {
             _ => return None,
         };
         let (x, y) = local;
+        if matches!(p.row.control, Control::Strip) {
+            let add = self.add_button(p);
+            let on = |[a, b]: [Point; 2]| (a.x..b.x).contains(&x) && (a.y..b.y).contains(&y);
+            if on(add) {
+                return Some(Hit::AddSpacer);
+            }
+            if let Some(c) = self.delete_badge(p) {
+                // A little round it, for a hand that aims at its edge.
+                if (x - c.x).hypot(y - c.y) <= BADGE + 3.0 {
+                    return Some(Hit::RemoveSpacer);
+                }
+            }
+        }
         parts.into_iter().find_map(|part| {
             (self.chips(p, part).into_iter())
                 .position(|[a, b]| (a.x..b.x).contains(&x) && (a.y..b.y).contains(&y))
@@ -293,6 +376,7 @@ impl Settings {
         let Some(name) = self.parts[part].get(i).cloned() else {
             return;
         };
+        self.chosen = Some((part, i));
         if self.full {
             self.dragging = Some(Drag {
                 name,
@@ -310,6 +394,8 @@ impl Settings {
     /// its part's section at the top, for the settings below its chips to
     /// be in sight, on a card `size` large.
     fn show_widget(&mut self, name: &str, size: (f32, f32)) {
+        // Every spacer as one, which share their width.
+        let name = if is_spacer(name) { SPACER } else { name };
         self.selected = match self.selected.as_deref() {
             Some(shown) if shown == name => None,
             _ => Some(name.to_owned()),
@@ -382,15 +468,8 @@ impl Settings {
         let name = parts[from].remove(i);
         let at = at.min(parts[to].len());
         parts[to].insert(at, name);
-        if parts == self.parts {
-            return Response::Redraw;
-        }
-        self.parts = parts.clone();
-        // The fourth part, of the widgets on none, is no setting.
-        let change = (PARTS.into_iter().zip(parts))
-            .map(|(path, names)| (path, Value::List(names)))
-            .collect();
-        Response::Change(change)
+        self.chosen = Some((to, at));
+        self.change_parts(parts)
     }
 
     /// The strip in row `p`: the bar's three parts as one bar, each named
@@ -402,9 +481,14 @@ impl Settings {
         // shape, so that the strip is the bar as it will be.
         let [first, _] = parts[0];
         let [_, last] = parts[2];
-        let bar = [first, last];
+        // As thick as the bar, in the middle of the strip's room.
+        let inset = (STRIP_BAR - self.strip_thick()) / 2.0;
+        let bar = [
+            Point::new(first.x, first.y + inset),
+            Point::new(last.x, last.y - inset),
+        ];
         let surface = card.pen.theme.surface.alpha(card.fade);
-        let r = config.bar.radius[0].min(STRIP_BAR / 2.0);
+        let r = config.bar.radius[0].min(self.strip_thick() / 2.0);
         card.fill(bar, r, surface);
         card.ring(bar, [r; 4], 1.0, card.ink(0.12));
         let over = (self.dragging.as_ref())
@@ -445,6 +529,124 @@ impl Settings {
         );
         card.ring([a, b], [10.0; 4], 1.0, card.ink(0.08));
         self.draw_strip_widgets(card, p, 3, config, "Every widget is on the bar");
+
+        // The spacers' buttons at the tray's end: one that adds one, and
+        // while one on the bar is chosen, one that takes it off.
+        let add = self.add_button(p);
+        let lit = |hit| self.lit(hit);
+        let small = self.m.small();
+        let button =
+            |card: &mut Card, r: [Point; 2], text: &str, hit: Hit, fill: Rgba, ink: Rgba| {
+                let fill = if lit(hit) { fill.faded(1.4) } else { fill };
+                card.fill(r, (r[1].y - r[0].y) / 2.0, fill);
+                let [a, b] = r;
+                let at = card.at((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+                card.write(text, at, Align::Middle, small, ink);
+            };
+        let (accent, on) = (card.accent(0.9), card.pen.theme.surface.alpha(card.fade));
+        button(card, add, "+ Spacer", Hit::AddSpacer, accent, on);
+
+        // Over the spacer clicked, at its top right corner, the badge that
+        // deletes it, as the panels' button that closes them: a cross on
+        // a round of the card's surface, ringed, in the accent under the
+        // pointer.
+        if let Some(c) = self.delete_badge(p) {
+            let lit = self.lit(Hit::RemoveSpacer);
+            let disc = rect(c.x - BADGE, c.y - BADGE, c.x + BADGE, c.y + BADGE);
+            card.fill(disc, BADGE, card.pen.theme.surface.alpha(card.fade));
+            let edge = if lit { card.accent(1.0) } else { card.ink(0.3) };
+            card.ring(disc, [BADGE; 4], 1.0, edge);
+            let ink = if lit {
+                card.accent(1.0)
+            } else {
+                card.ink(0.85)
+            };
+            let at = card.at(c.x, c.y);
+            card.pen.text(card.scene, "×", at, 13.0, ink);
+        }
+    }
+
+    /// Where the badge that deletes the spacer clicked is, its middle: at
+    /// its chip's top right corner, while the spacers are selected.
+    pub(super) fn delete_badge(&self, p: &Placed) -> Option<Point> {
+        let (part, i) = self.chosen_spacer()?;
+        let [_, b] = *self.chips(p, part).get(i)?;
+        let [a, _] = self.chips(p, part)[i];
+        Some(Point::new(b.x - 2.0, a.y + 2.0))
+    }
+
+    /// The strip's thickness as the bar's, within the room it has.
+    fn strip_thick(&self) -> f32 {
+        self.bar_thickness.clamp(20.0, STRIP_BAR)
+    }
+
+    /// Where the button that makes a spacer is in the strip of row `p`: at
+    /// the tray's end.
+    pub(super) fn add_button(&self, p: &Placed) -> [Point; 2] {
+        let (_, [a, b]) = self.strip_boxes(p);
+        let (h, y) = (26.0, (a.y + b.y) / 2.0);
+        let x1 = b.x - 12.0;
+        rect(x1 - 86.0, y - h / 2.0, x1, y + h / 2.0)
+    }
+
+    /// Whether chip `name` is ringed as the one whose settings show: every
+    /// spacer while one is.
+    fn shows(&self, name: &str) -> bool {
+        match self.selected.as_deref() {
+            Some(shown) if is_spacer(shown) => is_spacer(name),
+            shown => shown == Some(name),
+        }
+    }
+
+    /// The chip last clicked, where it is a spacer, on the bar or in the
+    /// tray, while the spacers are selected.
+    fn chosen_spacer(&self) -> Option<(usize, usize)> {
+        let (part, i) = self.chosen?;
+        let name = self.parts.get(part)?.get(i)?;
+        let selected = self.selected.as_deref().is_some_and(is_spacer);
+        (is_spacer(name) && selected).then_some((part, i))
+    }
+
+    /// The bar's parts as `parts` has them, written as the settings, and
+    /// the spacers in the tray as `spacer.unused`: the other widgets there
+    /// are on no part by being in none of the parts.
+    fn change_parts(&mut self, parts: [Vec<String>; 4]) -> Response {
+        if parts == self.parts {
+            return Response::Redraw;
+        }
+        let unused = |parts: &[Vec<String>; 4]| parts[OFF].iter().filter(|n| is_spacer(n)).count();
+        // Only where the tray's spacers changed, as every other move would
+        // write the count among the changes too.
+        let spacers = (unused(&parts) != unused(&self.parts))
+            .then(|| ("spacer.unused", Value::Number(unused(&parts) as f32)));
+        self.parts = parts.clone();
+        let change = (PARTS.into_iter().zip(parts))
+            .map(|(path, names)| (path, Value::List(names)))
+            .chain(spacers)
+            .collect();
+        Response::Change(change)
+    }
+
+    /// A new spacer in the tray, to be placed from there, which it chooses
+    /// and selects with every other spacer.
+    pub(super) fn add_spacer(&mut self) -> Response {
+        let mut parts = self.parts.clone();
+        parts[OFF].push(SPACER.to_owned());
+        self.chosen = Some((OFF, parts[OFF].len() - 1));
+        self.selected = Some(SPACER.to_owned());
+        self.change_parts(parts)
+    }
+
+    /// The spacer last clicked, gone, from the bar or from the tray.
+    pub(super) fn remove_spacer(&mut self) -> Response {
+        let Some((part, i)) = self.chosen_spacer() else {
+            return Response::Nothing;
+        };
+        let mut parts = self.parts.clone();
+        parts[part].remove(i);
+        self.chosen = None;
+        self.selected = None;
+        self.change_parts(parts)
     }
 
     /// Part `part`'s widgets in the strip, each drawn by itself as on the
@@ -477,7 +679,7 @@ impl Settings {
             if self.lit(Hit::Chip(part, i)) {
                 card.fill(r, 8.0, card.ink(0.08));
             }
-            if self.selected.as_deref() == Some(name.as_str()) {
+            if self.shows(name) {
                 card.ring(r, [8.0; 4], 1.5, card.accent(1.0));
             }
             let [a, b] = r;
@@ -506,7 +708,7 @@ impl Settings {
                 .dragging
                 .as_ref()
                 .is_some_and(|d| d.from == (part, i) && d.moved());
-            let shown = self.selected.as_deref() == Some(name.as_str());
+            let shown = self.shows(name);
             let lit = self.lit(Hit::Chip(part, i));
             if dragged {
                 card.ring(r, [8.0; 4], 1.0, card.ink(0.2));
@@ -518,7 +720,12 @@ impl Settings {
             }
             let [a, b] = r;
             let at = card.at((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
-            card.text(widget_name(name), at, self.m.label(), card.ink(0.9));
+            let label = if is_spacer(name) {
+                SPACER_MARK
+            } else {
+                widget_name(name)
+            };
+            card.text(label, at, self.m.label(), card.ink(0.9));
         }
     }
 
@@ -608,7 +815,7 @@ impl Settings {
         };
         let fit =
             crate::widgets::Fit::new(crate::panel::Orientation::Horizontal, config.bar.thickness);
-        let Some(c) = crate::panel::component(name, config, fit, card.pen.fonts) else {
+        let Some(c) = strip_component(name, config, fit, card.pen.fonts) else {
             return;
         };
         let Some(w) = c.widget() else {
@@ -625,9 +832,63 @@ impl Settings {
             theme: &theme,
             scale: card.pen.scale,
             now: card.pen.now,
+            controls: config.controls,
         };
         w.draw_panel(card.scene, rect, 1.0, None, &mut pen);
     }
+}
+
+/// Widget `name` as the bar has it, but for the launcher, whose chip shows
+/// its icon even where the bar leaves it off, so that there is something
+/// to click and drag.
+fn strip_component(
+    name: &str,
+    config: &Config,
+    fit: crate::widgets::Fit,
+    fonts: &mut crate::fonts::Fonts,
+) -> Option<crate::panel::Component> {
+    if name == crate::widgets::launcher::NAME && !config.launcher.icon {
+        let mut launcher = config.launcher.clone();
+        launcher.icon = true;
+        let size = config.font.size;
+        return Some(crate::panel::Component::Launcher(
+            crate::widgets::launcher::Launcher::new(&launcher, size, fit),
+        ));
+    }
+    // The tray's panel is the menu of an icon clicked: the preview shows
+    // the first one's.
+    if name == crate::widgets::tray::NAME {
+        let mut tray = crate::widgets::tray::Tray::new(&config.tray, config.font.size, fit);
+        tray.preview();
+        return Some(crate::panel::Component::Tray(tray));
+    }
+    // Outside Hyprland, the workspaces show a made-up desktop here, so that
+    // their look can be chosen.
+    // Outside NetworkManager's and BlueZ's reach, a made-up network and
+    // adapter, as for the workspaces.
+    if name == crate::widgets::network::NAME {
+        let mut n = crate::widgets::network::Network::new(&config.network, config.font.size, fit);
+        n.stand_in();
+        return Some(crate::panel::Component::Network(n));
+    }
+    if name == crate::widgets::vpn::NAME {
+        let mut v = crate::widgets::vpn::Vpn::new(&config.vpn, config.font.size, fit);
+        v.stand_in();
+        return Some(crate::panel::Component::Vpn(v));
+    }
+    if name == crate::widgets::bluetooth::NAME {
+        let size = config.font.size;
+        let mut b = crate::widgets::bluetooth::Bluetooth::new(&config.bluetooth, size, fit);
+        b.stand_in();
+        return Some(crate::panel::Component::Bluetooth(b));
+    }
+    if name == crate::widgets::workspaces::NAME {
+        let size = config.font.size;
+        let mut w = crate::widgets::workspaces::Workspaces::new(&config.workspaces, size, fit);
+        w.stand_in();
+        return Some(crate::panel::Component::Workspaces(w));
+    }
+    crate::panel::component(name, config, fit, fonts)
 }
 
 /// Widget `name` drawn by itself at `center`, as the bar draws it at `fit`.
@@ -638,15 +899,25 @@ fn draw_widget(
     config: &Config,
     fit: crate::widgets::Fit,
 ) {
-    let Some(c) = crate::panel::component(name, config, fit, card.pen.fonts) else {
+    let Some(c) = strip_component(name, config, fit, card.pen.fonts) else {
         return;
     };
+    // Room draws nothing on the bar, so its chip shows its mark, at one
+    // size whatever its width.
+    if is_spacer(name) {
+        let ink = card.ink(0.75);
+        card.pen
+            .text(card.scene, SPACER_MARK, center, SPACER_TEXT, ink);
+        return;
+    }
+    let _ = c;
     let theme = card.pen.theme.faded(card.fade);
     let mut pen = crate::widgets::Pen {
         fonts: &mut *card.pen.fonts,
         theme: &theme,
         scale: card.pen.scale,
         now: card.pen.now,
+        controls: config.controls,
     };
     c.draw(card.scene, center, &mut pen);
 }

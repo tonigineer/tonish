@@ -27,6 +27,19 @@ impl Engine {
             // sctk starts at 1, but a compositor sending 0 would make every
             // buffer zero-sized, which is a protocol error.
             scale: info.scale_factor.max(1),
+            mode: (info.modes.iter().find(|m| m.current)).map(|m| {
+                let (w, h) = m.dimensions;
+                // A mode is the panel's own way up, which a monitor turned
+                // a quarter round lies across.
+                let turned = matches!(
+                    info.transform,
+                    wl_output::Transform::_90
+                        | wl_output::Transform::_270
+                        | wl_output::Transform::Flipped90
+                        | wl_output::Transform::Flipped270
+                );
+                (if turned { (h, w) } else { (w, h) }, m.refresh_rate)
+            }),
         };
         let specs = self.app.surfaces(&out);
         let zoom = self.app_zoom(out.id);
@@ -54,9 +67,7 @@ impl Engine {
     /// The popup goes before the surfaces, because its grab may hang from one
     /// of them.
     fn remove_output(&mut self, oi: usize) -> Out {
-        if self.popup_on(self.outs[oi].info.id) {
-            self.lose_popup();
-        }
+        self.lose_popup(self.outs[oi].info.id);
         self.outs.remove(oi)
     }
 
@@ -107,15 +118,15 @@ impl Engine {
     /// Matches the app's new surfaces to the old ones by their place in the
     /// list, as [`SurfaceId`] does. Surfaces that are gone are destroyed as
     /// they are dropped, and new ones are drawn once the compositor
-    /// configures them, as on a first start. A popup goes along when
-    /// `settings` say the settings changed, since its place comes from the
-    /// old shape of what it opened from, and otherwise only when the
-    /// surface its grab hangs from is replaced.
+    /// configures them, as on a first start. The popups go along when
+    /// `settings` say the settings changed, since their places come from the
+    /// old shape of what they opened from, and otherwise only the grab goes,
+    /// when the surface it hangs from is replaced.
     pub(super) fn reshape(&mut self, settings: bool) {
         if settings {
-            self.lose_popup();
+            self.lose_popups();
         }
-        let parent = self.wanted.as_ref().map(|p| p.parent);
+        let parent = self.grab_parent();
         for oi in 0..self.outs.len() {
             let wl = self.outs[oi].wl.clone();
             let id = self.outs[oi].info.id;
@@ -214,7 +225,7 @@ impl LayerShellHandler for Engine {
     /// away, so the whole output is dropped instead of a single surface.
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
         match self.target_of(layer.wl_surface()) {
-            Some(Target::Popup) => self.lose_popup(),
+            Some(Target::Popup(output)) => self.lose_popup(output),
             Some(Target::Layer(oi, _)) => {
                 let out = self.remove_output(oi);
                 info!(monitor = %name(&out.info), "surface closed, monitor dropped");
@@ -238,7 +249,7 @@ impl LayerShellHandler for Engine {
         let Some(t) = self.target_of(layer.wl_surface()) else {
             return;
         };
-        let Some(surf) = surface(&mut self.outs, &mut self.popup, t) else {
+        let Some(surf) = surface(&mut self.outs, &mut self.popups, t) else {
             return;
         };
         let size = match &surf.role {

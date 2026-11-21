@@ -64,6 +64,7 @@ If the GPU can't be used, because there is no libEGL or the driver fails, at the
 | `net [ACTION]` | Talks to the [traffic](settings.md#the-traffic) on the bar, with the same actions as `clock`. `show`, which `tonish msg net` alone means, prints the rates it shows, such as `down 2.3 MB/s up 512 B/s`. |
 | `system [ACTION]` | Talks to the [system](settings.md#the-system-and-the-gpu) on the bar, with the same actions as `clock`. `show`, which `tonish msg system` alone means, prints the CPU's and the memory's use, such as `cpu 12% mem 40%`, or `reading` before it has read them twice. |
 | `gpu [ACTION]` | Talks to the [GPU](settings.md#the-system-and-the-gpu) on the bar, as `system` does. `show` prints its use and its memory's, such as `gpu 45% vram 33%`, or `no figures` where neither NVIDIA's NVML nor amdgpu gives any. |
+| `os [ACTION]` | Talks to the [OS](settings.md#the-os) on the bar, with the same actions as `clock`. `show`, which `tonish msg os` alone means, prints the system's name, such as `Arch Linux`. |
 | `launcher [ACTION]` | Talks to the [launcher](settings.md#the-launcher) on the bar, with the same actions as `clock`, and opens it ready to type into. `show`, which `tonish msg launcher` alone means, prints what is typed in it, `open` while its field is empty, or `closed`. |
 | `vim` | Opens the launcher on its [command line](settings.md#the-command-line-after-a-), with a `:` typed, or gives it one while it is open. It says why where it can't: no launcher on the bar, or its command line turned off. |
 
@@ -73,7 +74,7 @@ With no tonish running, `tonish msg quit` says that nobody answers and exits wit
 
 `tonish msg` prints the answer, unless it is just `ok`, and exits with 0. An answer that starts with `error:` it prints as an error, and exits with 1.
 
-Scripts can also talk to tonish directly. It listens on a socket at `$XDG_RUNTIME_DIR/tonish-$WAYLAND_DISPLAY.sock`. A message is one line of text, its words as `tonish msg` takes them, such as `clock toggle`, and so is the answer: `ok`, a word such as `hidden` for `hud`, the time for `clock`, the rates for `net`, the figures for `system` and `gpu`, what is typed for `launcher`, or `error: …` for a message tonish doesn't know or a widget no bar holds.
+Scripts can also talk to tonish directly. It listens on a socket at `$XDG_RUNTIME_DIR/tonish-$WAYLAND_DISPLAY.sock`. A message is one line of text, its words as `tonish msg` takes them, such as `clock toggle`, and so is the answer: `ok`, a word such as `hidden` for `hud`, the time for `clock`, the rates for `net`, the figures for `system` and `gpu`, the system's name for `os`, what is typed for `launcher`, or `error: …` for a message tonish doesn't know or a widget no bar holds.
 
 ```sh
 echo quit | socat - "UNIX-CONNECT:$XDG_RUNTIME_DIR/tonish-$WAYLAND_DISPLAY.sock"

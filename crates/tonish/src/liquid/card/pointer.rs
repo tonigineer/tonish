@@ -1,6 +1,6 @@
 use engine::Cursor;
 
-use super::{Card, SAG, SLIDE, aim};
+use super::{Card, MOVED, SAG, SLIDE, aim};
 use crate::liquid::Pose;
 use crate::liquid::edge::within;
 
@@ -8,7 +8,7 @@ impl Card {
     /// The pointer left the card, so that the grip goes dark and the pin
     /// shrinks back. Returns whether that needs a frame.
     pub fn leave(&mut self) -> bool {
-        std::mem::take(&mut self.hover) | std::mem::take(&mut self.on_pin)
+        std::mem::take(&mut self.hover) | std::mem::take(&mut self.on_button)
     }
 
     /// Folds the card back into its edge, or, off it, shrinks it where
@@ -17,13 +17,25 @@ impl Card {
         self.tucked = false;
         aim(&mut self.grow, 0.0, self.anim.fold);
         self.spec.grab = false;
-        self.spec.input = None;
+        self.spec.input.clear();
         self.held = None;
     }
 
     /// Covering the monitor, it has no grip to pull it by.
     pub fn on_grip(&self, at: (f32, f32)) -> bool {
-        !self.closing() && !self.covers() && !self.passive && self.pose().on_grip(&self.edge, at)
+        !self.closing()
+            && !self.covers()
+            && !self.passive
+            && !self.bare
+            && self.pose().on_grip(&self.edge, at)
+    }
+
+    pub fn bare(&mut self, bare: bool) {
+        self.bare = bare;
+    }
+
+    pub fn is_bare(&self) -> bool {
+        self.bare
     }
 
     /// With `true`, it only shows something while the pointer rests on what
@@ -41,21 +53,31 @@ impl Card {
         self.passive
     }
 
-    /// Over the pin, once it shows.
-    pub fn on_pin(&self, at: (f32, f32)) -> bool {
-        self.pinned() && self.pose().on_pin(&self.edge, at)
+    /// Over the button that closes it, or its pin while pinned, which
+    /// every card has but one that only shows something while the pointer
+    /// rests on what it hangs from.
+    pub fn on_button(&self, at: (f32, f32)) -> bool {
+        !self.closing()
+            && !self.passive
+            && !self.bare
+            && self.pose().on_button(&self.edge, self.button, at)
     }
 
-    /// A press on the pin, which the release turns into a click if it is
-    /// on the pin too, as a button takes a click.
-    pub fn press_pin(&mut self, at: (f32, f32)) -> bool {
-        self.pin_pressed = self.on_pin(at);
-        self.pin_pressed
+    /// Whether the pointer is over the button, which lights it.
+    pub fn button_lit(&self) -> bool {
+        self.on_button
     }
 
-    /// Whether this release ends a click on the pin.
-    pub fn release_pin(&mut self, at: (f32, f32)) -> bool {
-        std::mem::take(&mut self.pin_pressed) && self.on_pin(at)
+    /// A press on the button, which the release turns into a click if it
+    /// is on the button too, as a button takes a click.
+    pub fn press_button(&mut self, at: (f32, f32)) -> bool {
+        self.button_pressed = self.on_button(at);
+        self.button_pressed
+    }
+
+    /// Whether this release ends a click on the button.
+    pub fn release_button(&mut self, at: (f32, f32)) -> bool {
+        std::mem::take(&mut self.button_pressed) && self.on_button(at)
     }
 
     pub fn on_card(&self, at: (f32, f32)) -> bool {
@@ -66,6 +88,7 @@ impl Card {
     pub fn hold(&mut self, at: (f32, f32)) {
         let (along, across) = self.edge.local(at);
         self.held = Some((along - self.along.value, across - self.across.value));
+        self.taken = Some(at);
         self.step(0.0);
     }
 
@@ -73,12 +96,18 @@ impl Card {
     /// behind. Returns whether that needs a frame: while it is held, or as
     /// the pointer comes onto the grip or leaves it, which lights it.
     pub fn drag(&mut self, at: (f32, f32)) -> bool {
-        let (hover, on_pin) = (self.on_grip(at), self.on_pin(at));
-        let lit = hover != self.hover || on_pin != self.on_pin;
-        (self.hover, self.on_pin) = (hover, on_pin);
+        let (hover, on_button) = (self.on_grip(at), self.on_button(at));
+        let lit = hover != self.hover || on_button != self.on_button;
+        (self.hover, self.on_button) = (hover, on_button);
         let Some((da, dc)) = self.held else {
             return lit;
         };
+        if let Some(from) = self.taken
+            && (at.0 - from.0).hypot(at.1 - from.1) > MOVED
+        {
+            self.taken = None;
+            self.moved = true;
+        }
         let (along, across) = self.edge.local(at);
         let (mut along, mut across) = (along - da, across - dc);
         if !self.out {
@@ -119,7 +148,8 @@ impl Card {
             .detached(self.edge.side);
             across -= (across - hang) * self.anim.detaching.pull * (1.0 - stretched);
         }
-        self.aim_middle((along, across), self.anim.drag);
+        let to = self.clear((along, across));
+        self.aim_middle(to, self.anim.drag);
         true
     }
 
@@ -195,7 +225,7 @@ impl Card {
         self.hang_at(along);
     }
 
-    fn hang_at(&mut self, along: f32) {
+    pub(super) fn hang_at(&mut self, along: f32) {
         self.out = false;
         let hang = Pose::hanging(along, self.size, self.edge.side);
         self.aim_middle((hang.along, hang.across), self.anim.attaching.motion());
@@ -210,7 +240,7 @@ impl Card {
             Cursor::Grabbing
         } else if self.on_grip(at) {
             Cursor::Grab
-        } else if self.on_pin(at) {
+        } else if self.on_button(at) {
             Cursor::Pointer
         } else {
             Cursor::Default

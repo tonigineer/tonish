@@ -15,6 +15,8 @@ INSIDE = (520 + EMPTY[0], 44 + EMPTY[1])
 # out of a neck's reach of the bar and of the monitor's bottom edge, which it
 # would dock to.
 PULLED = (520 + EMPTY[0], 441 + EMPTY[1])
+# Below the panel, which the settings cover only filling the monitor.
+BELOW = (300, 900)
 
 
 # Appearance, the page the card opens on, and Bar show their sections from
@@ -110,10 +112,11 @@ def test_the_settings_animate_as_they_open_and_then_stop_drawing(desktop):
 
 
 def test_max_fps_caps_the_frames_of_an_animation(desktop):
-    # Opening without a bounce, which takes 0.6 s, so that the count
-    # depends on the cap alone.
+    # Opening without a bounce or a sag, which takes 0.6 s, what it holds
+    # arriving by then too, so that the count depends on the cap alone.
     desktop.configure(
-        "return { animation = { max_fps = 10, popout = { damping = 1 } } }"
+        "return { animation = { max_fps = 10,"
+        " popout = { stiffness = 260, damping = 1 }, wobble = { amount = 0 } } }"
     )
     desktop.click(800, 20, "BTN_RIGHT")
     desktop.wait_for_color(INSIDE, SURFACE)
@@ -157,28 +160,29 @@ def test_a_clock_format_typed_into_its_field_is_set_at_enter(desktop):
     desktop.configure('return { widgets = { right = { "clock" } } }')
     opened(desktop)
     wait_until_stopped(desktop)
-    # The card from 520, 44, on its Bar page, the sections of the bar's left
-    # and centre folded by presses on their headings, from 132 and then
-    # 164, which puts the one of its right, with the clock alone in it, at
-    # 196, and the clock's chip 190 in and 271 down. A press on the chip
-    # shows the clock's settings, the section scrolled to the top, and the
-    # bar's format, {:%H:%M}, in the field of their second row, under the
-    # capsule's, 303 down.
-    bar_page(desktop)
-    desktop.click(520 + 300, 44 + 132 + HEADING / 2, "BTN_LEFT")
-    desktop.click(520 + 300, 44 + 164 + HEADING / 2, "BTN_LEFT")
-    desktop.click(520 + 190 + 12, 44 + 271, "BTN_LEFT")
+    # A widget's settings show only filling the monitor, which the button
+    # left of the close button does. On its Bar page, the clock's chip,
+    # alone in the bar's right part, at the strip's right end, 1850 in and
+    # 343 down. A press on it shows the clock's settings, their section
+    # scrolled to the top, and the bar's format, {:%H:%M}, in the field of
+    # their second row, under the capsule's, 855 in and 496 down.
+    desktop.click(1080 - 56, 44 + 38, "BTN_LEFT")
+    desktop.wait_for_color(BELOW, SURFACE)
     wait_until_stopped(desktop)
-    desktop.click(520 + 300, 44 + 303, "BTN_LEFT")
+    bar_page(desktop, (0, 0))
+    wait_until_stopped(desktop)
+    desktop.click(1850, 343, "BTN_LEFT")
+    wait_until_stopped(desktop)
+    desktop.click(855, 496, "BTN_LEFT")
     # Back past the brace, and the minutes and their colon gone: {:%H}.
     for key in ["End", "Left", "BackSpace", "BackSpace", "BackSpace", "Return"]:
         desktop.key(key)
     wait_for_changes(desktop, 'format = "{:%H}"')
     told = desktop.msg("clock")
     assert re.fullmatch(r"\d\d", told), told
-    # Escape, with no field typed into, closes the panel.
+    # Escape, with no field typed into, closes them.
     desktop.key("Escape")
-    desktop.wait_for_color(INSIDE, SURFACE, present=False)
+    desktop.wait_for_color(BELOW, SURFACE, present=False)
 
 
 # The grip lies along the middle of the card's edge at the bar, 9 px below it.
@@ -221,30 +225,29 @@ def test_pulled_off_the_card_stops_drawing_once_it_rests(desktop):
     wait_until_stopped(desktop, seconds=5)
 
 
-def test_docked_again_a_press_on_its_grip_takes_the_grab_back(desktop):
+def test_docked_again_under_the_bar_it_stays_pinned(desktop):
     opened(desktop)
     pull_off(desktop)
     desktop.wait_for_color(PULLED, SURFACE)
     put_back(desktop)
     desktop.wait_for_color(INSIDE, SURFACE)
     wait_until_stopped(desktop)
-    # Only the grab hears of a click outside every surface of tonish, and it
-    # starts a frame after the press, once the card has the keyboard.
+    # Moved by a hand, it is pinned under the bar too: a press on its grip
+    # takes no grab, and a click elsewhere leaves it.
     desktop.click(*GRIP, "BTN_LEFT")
-    desktop.wait_for_log("popup grabbed", count=2)
     desktop.click(1000, 600, "BTN_LEFT")
-    desktop.wait_for_log("popup dismissed")
-    desktop.wait_for_color(INSIDE, SURFACE, present=False)
+    desktop.assert_not_logged("popup dismissed", seconds=0.5)
+    desktop.assert_color(INSIDE, SURFACE)
 
 
 def test_a_choice_on_the_panel_applies_at_once_and_is_kept(desktop):
     opened(desktop)
     wait_until_stopped(desktop)
-    # The card from 520, 44, on its Bar page, the bar's own section
-    # unfolded, and in it the second choice of the first row, Vertical, at
-    # the row's end.
+    # The card from 520, 44, on its Bar page, whose first section, the bar's
+    # own, shows from the start, and in it the second choice of the first
+    # row, Vertical, at the row's end.
     bar_page(desktop)
-    orientation = unfold(desktop, 0)
+    orientation = HEADINGS + FIRST_ROW
     desktop.click(520 + 546 - 14 - 35, 44 + orientation, "BTN_LEFT")
     wait_for_changes(desktop, "vertical")
     # Down the left side now, 44 wide, on both monitors.
@@ -260,15 +263,16 @@ def test_the_settings_fill_the_monitor_and_go_back_to_a_panel(desktop):
     opened(desktop)
     wait_until_stopped(desktop)
     # Below the panel, and then inside the settings covering the monitor,
-    # under their rows, and the bar too, over the ring of its logo, 8 round
-    # (24, 22): the full screen button, left of the close button at the
-    # card's top right, 38 down.
-    below, logo = (300, 900), (32, 22)
+    # under their rows, and the bar too, over the OS's logo, 18 across at
+    # (23, 22), whatever this machine's distribution's looks like: its left
+    # side, away from the settings' badge. The full screen button is left of
+    # the close button at the card's top right, 36 down.
+    below, logo = (300, 900), (14, 13, 20, 32)
     desktop.assert_color(below, SURFACE, present=False)
-    desktop.assert_color(logo, SURFACE, present=False)
+    assert not desktop.covered(logo, SURFACE)
     desktop.click(1080 - 56, 44 + 38, "BTN_LEFT")
     desktop.wait_for_color(below, SURFACE)
-    desktop.assert_color(logo, SURFACE)
+    assert wait_for(lambda: desktop.covered(logo, SURFACE))
     # Its sections folded, nothing on it moves, and it stops drawing.
     wait_until_stopped(desktop)
     # Animations unfolded, the motions' animation in the second column,
@@ -439,12 +443,12 @@ def test_the_settings_stay_open_as_the_bar_grows_to_fill_its_frame(desktop):
     desktop.wait_for_color(inside, SURFACE)
     desktop.wait_for_log("popup grabbed")
     wait_until_stopped(desktop)
-    # On its Bar page, the bar's own section, and in it, Length dragged from
-    # the end of its track, 474 in, past it, where the bar fills the frame:
-    # the frame's pieces before the bar change in number, and the bar's
-    # surface is made again.
+    # On its Bar page, the bar's own section, shown from the start, and in
+    # it, Length dragged from the end of its track, 474 in, past it, where
+    # the bar fills the frame: the frame's pieces before the bar change in
+    # number, and the bar's surface is made again.
     bar_page(desktop, (x, y))
-    row = y + unfold(desktop, 0, (x, y)) + 2 * 34
+    row = y + HEADINGS + FIRST_ROW + 2 * 34
     desktop.drag([(x + 474 - 2, row), (x + 474 + 6, row)])
     wait_for_changes(desktop, "length = 1920")
     # The grab, taken again from the bar's new surface.

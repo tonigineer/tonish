@@ -173,6 +173,24 @@ pub(super) fn color<'de, D: Deserializer<'de>>(d: D) -> Result<Rgba, D::Error> {
         .ok_or_else(|| D::Error::custom(format!("color {text:?} is neither #rrggbb nor #rrggbbaa")))
 }
 
+/// A colour that may follow the scheme: "scheme" for none of its own.
+pub(super) fn paint<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Rgba>, D::Error> {
+    let text = String::deserialize(d)?;
+    if text == "scheme" {
+        return Ok(None);
+    }
+    parse_color(&text).map(Some).ok_or_else(|| {
+        D::Error::custom(format!(
+            "color {text:?} is neither \"scheme\" nor #rrggbb nor #rrggbbaa"
+        ))
+    })
+}
+
+/// A colour that may follow the scheme, as the settings write it.
+pub fn paint_text(c: Option<Rgba>) -> String {
+    c.map_or_else(|| "scheme".into(), color_text)
+}
+
 /// As the settings read a colour, for the settings panel, which sets one.
 pub fn parse_color(text: &str) -> Option<Rgba> {
     let hex = text.strip_prefix('#')?;

@@ -12,7 +12,6 @@ use crate::looks::{self, Look};
 /// What the pointer is on: what a press does, and what lights up under it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Hit {
-    Close,
     Full,
     Page(usize),
     Tab(usize),
@@ -25,6 +24,10 @@ pub(super) enum Hit {
     Bar(Bar),
     /// Widget `usize` of the bar's part `usize`, as a chip on the Bar page.
     Chip(usize, usize),
+    /// The strip's buttons that add a spacer to the bar, and take the one
+    /// last clicked off it.
+    AddSpacer,
+    RemoveSpacer,
     Slider(&'static str),
     Toggle(&'static str),
     Segment(&'static str, usize),
@@ -48,6 +51,10 @@ pub(super) enum Hit {
     /// The button that opens the colour schemes, and a scheme in them.
     SchemeButton,
     Scheme(usize),
+    /// The button that opens the sheet of colours for a setting, and a
+    /// colour in it.
+    PaintButton(&'static str),
+    Paint(usize),
     /// The open picker, between its looks.
     Sheet,
 }
@@ -112,6 +119,11 @@ pub(super) struct Laid {
     /// Filling the monitor, where the panel of the widget whose settings
     /// show is, beside them.
     pub(super) preview: Option<[Point; 2]>,
+    /// The strip's group, among the groups, where the page has one.
+    pub(super) strip: Option<usize>,
+    /// Where the strip ends while it stays at the top of the room, the
+    /// page scrolling on beneath it: what lies above shows nowhere.
+    pub(super) pin: Option<f32>,
     pub(super) run: Run,
 }
 
@@ -125,6 +137,7 @@ fn row_height(m: Metrics, row: &Row, lines: usize, stacked: bool) -> f32 {
         Control::Text(_) => height.max(m.row() + m.result() + 4.0),
         Control::Board(b) => b.height(m) + 4.0,
         Control::Strip => super::widgets::strip_height(height) + 6.0,
+        Control::Rule => m.label_line() + 12.0,
         _ => height,
     }
 }
@@ -263,6 +276,13 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
         Control::Colors(_) => (0..n)
             .map(|i| (Hit::Segment(path, i), swatch(p, i, n).1))
             .collect(),
+        Control::Paint(_) => {
+            let (scheme, button) = super::paints::paint_rects(p);
+            vec![
+                (Hit::Segment(path, 0), scheme),
+                (Hit::PaintButton(path), button),
+            ]
+        }
         Control::Picker(kind) => vec![(Hit::Picker(kind), picker_rect(p))],
         Control::Font => vec![(Hit::FontButton(path), picker_rect(p))],
         Control::Scheme => vec![(Hit::SchemeButton, picker_rect(p))],
@@ -292,7 +312,7 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
             .map(|(i, r)| (Hit::Span(i), r))
             .collect()
         }
-        Control::Board(_) => Vec::new(),
+        Control::Board(_) | Control::Rule => Vec::new(),
         // What a chip is depends on the widgets the bar has, which the
         // panel, not the row, knows.
         Control::Widgets(_) | Control::Strip => Vec::new(),
@@ -305,11 +325,21 @@ impl Settings {
     /// one strip, in a section of their own.
     pub(super) fn tabs(&self) -> &'static [Tab] {
         let page = &PAGES[self.page];
-        if self.full && page.name == "Bar" {
-            super::pages::BAR_FULL.tabs
-        } else {
-            page.tabs
+        match (page.name, self.full) {
+            ("Bar", true) => super::pages::BAR_FULL.tabs,
+            ("Bar", false) => super::pages::BAR_PANEL.tabs,
+            _ => page.tabs,
         }
+    }
+
+    /// As a panel, the Bar page's appearance shows from the start, and its
+    /// widgets open it filling the monitor.
+    pub(super) fn bar_panel_opens(&self, i: usize) -> bool {
+        std::ptr::eq(self.tabs(), super::pages::BAR_PANEL.tabs) && i == 0
+    }
+
+    pub(super) fn bar_panel_opener(&self, i: usize) -> bool {
+        !self.full && std::ptr::eq(self.tabs(), super::pages::BAR_PANEL.tabs) && i == 1
     }
 
     pub(super) fn tabbed(&self) -> bool {
@@ -342,7 +372,7 @@ impl Settings {
     /// for the codes beside them on a panel whose page has text fields.
     pub(super) fn column(&self, (w, _): (f32, f32)) -> (f32, f32) {
         let x1 = w - self.m.margin();
-        if self.codes().is_empty() {
+        if self.codes().is_empty() || self.full {
             (self.m.content(), x1)
         } else {
             (self.m.content(), x1 - self.m.codes_w() - self.m.codes_gap())
@@ -369,25 +399,45 @@ impl Settings {
         self.m.tabs() + self.m.below_tabs() + demo::height(w)
     }
 
-    /// The codes the page's text fields take, as a panel. Filling the
-    /// monitor, the groups' second column is where their column would be,
-    /// at the card's right.
+    /// The codes the page's text fields take: the clock's while its
+    /// settings show, which only fill the monitor; as a panel, a page's.
     pub(super) fn codes(&self) -> &'static [(&'static str, &'static str)] {
-        if self.full {
-            return &[];
-        }
         if self.selected.as_deref() == Some("clock") {
             return super::widgets::clock::CODES;
+        }
+        if self.full {
+            return &[];
         }
         let codes = self.tabs().iter().map(|t| t.codes);
         codes.into_iter().find(|c| !c.is_empty()).unwrap_or(&[])
     }
 
-    /// Code `i` in the column of codes, on a card `w` wide.
-    pub(super) fn code_rect(&self, w: f32, i: usize) -> [Point; 2] {
-        let (x0, x1) = (w - self.m.margin() - self.m.codes_w(), w - self.m.margin());
-        let y = self.m.top() + self.m.codes_title() + i as f32 * self.m.code_row();
-        rect(x0 + 6.0, y, x1, y + self.m.code_row())
+    /// Where the column of codes starts across and down, on a card `size`
+    /// large: as a panel, at the card's right under the tabs; filling the
+    /// monitor, beside the clock's panel and level with its top, which stay
+    /// in sight as the settings scroll. None filling the monitor without
+    /// room there, where the column would lie over the strip.
+    fn codes_at(&self, size: (f32, f32)) -> Option<(f32, f32)> {
+        let right = size.0 - self.m.margin() - self.m.codes_w();
+        if !self.full {
+            return Some((right, self.m.top()));
+        }
+        let [a, b] = self.lay(size).preview?;
+        let x = b.x + self.m.codes_gap();
+        (x <= right).then_some((x, a.y))
+    }
+
+    /// Each code's box in the column of codes, on a card `size` large.
+    pub(super) fn code_rects(&self, size: (f32, f32)) -> Vec<[Point; 2]> {
+        let Some((x0, top)) = self.codes_at(size) else {
+            return Vec::new();
+        };
+        (0..self.codes().len())
+            .map(|i| {
+                let y = top + self.m.codes_title() + i as f32 * self.m.code_row();
+                rect(x0 + 6.0, y, x0 + self.m.codes_w(), y + self.m.code_row())
+            })
+            .collect()
     }
 
     /// The page on a card `size` large: its sections one under the other,
@@ -400,6 +450,7 @@ impl Settings {
         let (mut headings, mut groups, mut rows) = (Vec::new(), Vec::new(), Vec::new());
         let mut stage = None;
         let mut preview = None;
+        let mut strip = None;
         let columns = self.columns(size);
         let label = |row: &Row| {
             (self.labels.get(row.path).copied())
@@ -433,6 +484,7 @@ impl Settings {
                 row.control.options().len() as f32 * SEGMENT
             }
             Control::Colors(_) => row.control.options().len() as f32 * SWATCH,
+            Control::Paint(_) => SWATCH + 8.0 + super::paints::BUTTON_W,
             Control::Picker(_) | Control::Font | Control::Scheme => self.m.picker().0,
             Control::Toggle => crate::looks::TOGGLE.0,
             _ => 0.0,
@@ -443,7 +495,7 @@ impl Settings {
             !self.full
                 && match row.control {
                     Control::Slider(_) => x0 + self.m.lead() + before(row) > track.0 + 0.5,
-                    Control::Text(_) | Control::Board(_) => false,
+                    Control::Text(_) | Control::Board(_) | Control::Rule => false,
                     _ => {
                         x0 + self.m.lead() + label(row) + self.m.label_gap()
                             > x1 - self.m.inset() - control(row)
@@ -520,6 +572,7 @@ impl Settings {
                     for p in &mut rows[first..] {
                         p.group = g;
                     }
+                    strip = Some(groups.len());
                     groups.push((title, g));
                     bottoms.iter_mut().for_each(|b| *b = g[1].y + self.m.gap());
                     continue;
@@ -605,12 +658,37 @@ impl Settings {
         let s = self.scroll[self.page];
         let dy = v0.y - s.at.clamp(0.0, s.most(&run));
         let moved = |[a, b]: [Point; 2]| rect(a.x, a.y + dy, b.x, b.y + dy);
+        let mut groups: Vec<_> = (groups.into_iter()).map(|(t, g)| (t, moved(g))).collect();
+        let mut rows: Vec<_> = rows.into_iter().map(|p| p.moved(dy)).collect();
+        let mut preview = preview.map(moved);
+        // Filling the monitor, the strip stays at the top of the room once
+        // it gets there, and the panel beside a widget's settings under it,
+        // so that both stay in sight while the settings scroll beneath.
+        let mut pin = None;
+        if let Some(i) = strip.filter(|_| self.full) {
+            let g = groups[i].1;
+            let by = v0.y - g[0].y;
+            if by > 0.0 {
+                let stuck = rect(g[0].x, g[0].y + by, g[1].x, g[1].y + by);
+                rows = (rows.into_iter())
+                    .map(|p| if p.group == g { p.moved(by) } else { p })
+                    .collect();
+                groups[i].1 = stuck;
+                pin = Some(stuck[1].y);
+                if let Some([a, b]) = preview {
+                    let top = a.y.max(stuck[1].y + self.m.gap());
+                    preview = Some(rect(a.x, top, b.x, top + (b.y - a.y)));
+                }
+            }
+        }
         Laid {
             headings: (headings.into_iter()).map(|(n, y)| (n, y + dy)).collect(),
-            groups: (groups.into_iter()).map(|(t, g)| (t, moved(g))).collect(),
-            rows: rows.into_iter().map(|p| p.moved(dy)).collect(),
+            groups,
+            rows,
             stage: stage.map(moved),
-            preview: preview.map(moved),
+            preview,
+            strip,
+            pin,
             run,
         }
     }
@@ -636,7 +714,7 @@ impl Settings {
     /// does until folded, as it holds a row and no more, and the rest only
     /// once unfolded.
     pub(super) fn unfolded(&self, i: usize) -> bool {
-        let open = self.part_of(i).is_some() || self.strip_of(i);
+        let open = self.part_of(i).is_some() || self.strip_of(i) || self.bar_panel_opens(i);
         !self.tabbed() || self.open.contains(&(self.page, i)) != open
     }
 
@@ -705,11 +783,15 @@ impl Settings {
             (Some(kind), Control::Picker(k)) => kind == k,
             (None, Control::Font) => self.font_list.is_some() && self.font_row() == row.path,
             (None, Control::Scheme) => self.schemes,
+            (None, Control::Paint(_)) => self.painting == Some(row.path),
             _ => false,
         };
         let (w, h) = if self.picking.is_some() {
             let w = x1 - x0;
             (w, super::picker::picker_height(w))
+        } else if self.painting.is_some() {
+            let w = super::paints::sheet_width().min(x1 - x0);
+            (w, super::paints::sheet_height())
         } else {
             (self.m.column().min(x1 - x0), self.m.sheet())
         };
@@ -767,7 +849,7 @@ impl Settings {
         let widget = self
             .selected
             .as_deref()
-            .map_or(&[][..], super::widgets::widget_rows);
+            .map_or(&[][..], |n| self.rows_of(n));
         (self.tabs().iter())
             .flat_map(|t| t.groups)
             .flat_map(|g| g.rows)
@@ -791,9 +873,6 @@ impl Settings {
         size: (f32, f32),
         changes: &Changes,
     ) -> Option<Hit> {
-        if contains(close_rect(self.m, size.0), local) {
-            return Some(Hit::Close);
-        }
         if contains(full_rect(self.m, size.0), local) {
             return Some(Hit::Full);
         }
@@ -806,6 +885,13 @@ impl Settings {
                 return Some(Hit::Bar(Bar::Fonts));
             }
             return Some(list.item_at(local, top).map_or(Hit::Sheet, Hit::FontItem));
+        }
+        if self.painting.is_some() {
+            let sheet = self.sheet(size);
+            if !contains(sheet, local) {
+                return None;
+            }
+            return Some(super::paints::paint_at(sheet, local).map_or(Hit::Sheet, Hit::Paint));
         }
         if self.schemes {
             let sheet = self.sheet(size);
@@ -830,8 +916,7 @@ impl Settings {
         {
             return Some(Hit::Tab(i));
         }
-        let codes = self.codes().len();
-        if let Some(i) = (0..codes).find(|&i| contains(self.code_rect(size.0, i), local)) {
+        if let Some(i) = (self.code_rects(size).into_iter()).position(|r| contains(r, local)) {
             return Some(Hit::Code(i));
         }
         if self.rows_thumb(size).is_some() && contains(self.rows_bar(size), local) {
@@ -842,12 +927,20 @@ impl Settings {
         }
         let laid = self.lay(size);
         let (x0, x1) = self.column(size);
+        // What scrolled under the strip, where it stays at the top, is out
+        // of reach as it is out of sight.
+        let under = laid.pin.is_some_and(|pin| local.1 < pin);
+        let strip = laid.strip.map(|i| laid.groups[i].1);
         if let Some(i) = (laid.headings.iter())
             .position(|&(_, y)| contains(heading_rect(self.m, x0, x1, y), local))
+            .filter(|_| !under)
         {
             return Some(Hit::Heading(i));
         }
         for p in laid.rows {
+            if under && Some(p.group) != strip {
+                continue;
+            }
             if let Some(chip) = self.chip_at(&p, local) {
                 return Some(chip);
             }

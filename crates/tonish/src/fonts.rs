@@ -43,6 +43,8 @@ impl From<Family> for Face<'_> {
 }
 
 pub struct Fonts {
+    /// The family chosen, which [`Fonts::weighted`] gives in other weights.
+    family: String,
     /// The fontconfig pattern for [`Family::Sans`].
     sans: String,
     light: String,
@@ -54,6 +56,7 @@ pub struct Fonts {
 impl Default for Fonts {
     fn default() -> Self {
         Self {
+            family: "sans-serif".into(),
             sans: "sans-serif".into(),
             light: "sans-serif:weight=light".into(),
             loaded: HashMap::new(),
@@ -64,8 +67,14 @@ impl Default for Fonts {
 impl Fonts {
     /// The text from now on in the family and the weight of `font`.
     pub fn choose(&mut self, font: &config::Font) {
+        self.family = font.family.clone();
         self.sans = pattern(&font.family, font.weight);
         self.light = pattern(&font.family, lighter(font.weight));
+    }
+
+    /// The pattern of the family chosen at `weight`, for a [`Face::Named`].
+    pub fn weighted(&self, weight: u16) -> String {
+        pattern(&self.family, weight)
     }
 
     /// `None` where fontconfig names no font for the family, or its file
@@ -234,6 +243,19 @@ fn load(pattern: &str) -> Result<Font, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_family_chosen_comes_in_other_weights() {
+        let mut fonts = Fonts::default();
+        assert_eq!(fonts.weighted(700), pattern("sans-serif", 700));
+        let font = config::Font {
+            family: "Noto Sans".into(),
+            size: 13.0,
+            weight: 400,
+        };
+        fonts.choose(&font);
+        assert_eq!(fonts.weighted(700), "Noto Sans:weight=bold");
+    }
 
     #[test]
     fn a_family_and_a_weight_are_a_pattern_fontconfig_reads() {

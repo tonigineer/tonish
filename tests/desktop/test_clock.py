@@ -7,9 +7,9 @@ from harness import SURFACE
 # below it, 280 wide, which docks no nearer the bar's end than 1766.
 ON_CLOCK = (1880, 22)
 IN_PANEL = (1750, 300)
-# The clock's hover, a card under it as high as a line, from 44: above
-# its text.
-IN_HOVER = (1850, 49)
+# The clock's hover, a card floating 6 under the bar, from 50: in the room
+# above its text.
+IN_HOVER = (1850, 55)
 
 
 def on_the_left_monitor(desktop):
@@ -56,7 +56,7 @@ def test_resting_on_the_clock_shows_its_hover_until_the_pointer_leaves(desktop):
     desktop.wait_for_color(IN_HOVER, SURFACE, present=False)
 
 
-def test_a_click_on_the_clock_grows_its_hover_into_its_panel(desktop):
+def test_a_click_on_the_clock_opens_its_panel_in_its_hover_s_place(desktop):
     desktop.wait_for_panels()
     desktop.move(*ON_CLOCK)
     desktop.wait_for_color(IN_HOVER, SURFACE)

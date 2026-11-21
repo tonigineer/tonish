@@ -17,7 +17,7 @@ fn the_font_s_button_opens_the_list_and_a_family_in_it_sets_it() {
     opened(&mut s, &config);
     // At the family set, sans-serif, the first.
     assert_eq!(s.font_list, Some(0.0));
-    let list = s.list(size());
+    let list = s.list(size_of(&s));
     let serif = middle(rect(
         list.rect[0].x,
         list.rect[0].y + list.item,
@@ -43,7 +43,7 @@ fn the_wheel_scrolls_the_list_while_it_is_open_and_not_the_page() {
     let config = Config::default();
     opened(&mut s, &config);
     let page = s.scroll[0];
-    let list = s.list(size());
+    let list = s.list(size_of(&s));
     let at = middle(list.rect);
     s.scroll(at, card(), Wheel::Steps(1.0), &none());
     assert_eq!(s.font_list, Some((3.0 * list.item).min(list.most())));
@@ -115,7 +115,7 @@ fn a_widget_s_own_font_opens_the_list_at_its_family_and_a_pick_sets_that_one() {
     assert_eq!(s.font_row(), "net.font.family");
     // Scrolled for serif, the second, which shows where the list starts.
     assert_eq!(s.font_list, Some(0.0));
-    let list = s.list(size());
+    let list = s.list(size_of(&s));
     let first = middle(rect(
         list.rect[0].x,
         list.rect[0].y,

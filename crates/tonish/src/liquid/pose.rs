@@ -15,15 +15,18 @@ pub(super) const GRIP: (f32, f32) = (30.0, 3.0);
 pub(super) const GRIP_IN: f32 = 9.0;
 const GRIP_HIT: (f32, f32) = (132.0, 18.0);
 
-/// How far in from the card's top and right sides the pin's middle is, and
-/// the square round it that takes the pointer, larger than the pin, which a
-/// hand finds more easily.
-pub(super) const PIN_IN: f32 = 16.0;
-const PIN_HIT: f32 = 26.0;
+/// The square round the card's button that takes the pointer, larger than
+/// the button, which a hand finds more easily.
+const BUTTON_HIT: f32 = 26.0;
 
 /// Where the card starts to leave its edge: its middle this many pixels
 /// further out than where it hangs, as pleama's.
 const LEAVE: f32 = 14.0;
+
+/// How far a held card has left its edge, as [`Pose::detached`] counts it,
+/// when its neck breaks: just short of all the way, so that the neck is
+/// still there to break.
+pub(crate) const BREAKS: f32 = 0.95;
 
 /// A neck reaches the card while its foot, under the card's middle, is at
 /// least `NECK_ROOM` and `OFF_BAR` in from the ends of the straight edge,
@@ -85,6 +88,11 @@ pub struct Pose {
     /// 1 shows the grip, 0 leaves it out, on a card no hand takes, which only
     /// shows something while the pointer rests on what it hangs from.
     pub handle: f32,
+    /// How far its far side hangs past its depth, in pixels, as it lands
+    /// out of the edge and springs back, as a drop does.
+    pub landing: f32,
+    /// How far what it holds shows, from 0 to 1.
+    pub shown: f32,
 }
 
 /// Where a neck broke, along its edge and how far out from it it reached, and
@@ -136,6 +144,8 @@ impl Pose {
             covering: 0.0,
             screen_radius: 0.0,
             handle: 1.0,
+            landing: 0.0,
+            shown: 0.0,
         }
     }
 
@@ -161,8 +171,11 @@ impl Pose {
     /// into a corner, where the edge across holds the card too.
     pub fn detached(&self, side: Side) -> f32 {
         let [f0, f1] = self.flush(side);
-        let lo = self.straight.0 + NECK_ROOM + OFF_BAR;
-        let hi = self.straight.1 - NECK_ROOM - OFF_BAR;
+        // Anywhere it may dock, it is fully joined, however short it is:
+        // nearer the ends than `NECK_ROOM` and `OFF_BAR` would leave a
+        // small card docked by an end hanging by a thinning neck.
+        let lo = (self.straight.0 + NECK_ROOM + OFF_BAR).min(self.dock.0);
+        let hi = (self.straight.1 - NECK_ROOM - OFF_BAR).max(self.dock.1);
         let (lo, hi) = (f0.map_or(lo, |f| f.min(lo)), f1.map_or(hi, |f| f.max(hi)));
         // A straight edge too short for that, as a short bar's is, holds it
         // from its middle.
@@ -176,10 +189,8 @@ impl Pose {
         self.pulled(side).max(smoothstep(0.0, OFF_BAR, off))
     }
 
-    /// How far what it holds shows, from 0 to 1, as it opens: from when
-    /// it is most of the way out, where the grip shows too.
     pub fn opened(&self) -> f32 {
-        smoothstep(0.7, 1.0, self.grow)
+        self.shown
     }
 
     /// Its corners once it is open, where it is now, which take the
@@ -192,11 +203,12 @@ impl Pose {
         )
     }
 
-    /// Whether `at`, on the monitor, is on its pin.
-    pub fn on_pin(&self, edge: &Edge, (x, y): (f32, f32)) -> bool {
+    /// Whether `at`, on the monitor, is on its button, `button` in from its
+    /// right side and down from its top.
+    pub fn on_button(&self, edge: &Edge, button: (f32, f32), (x, y): (f32, f32)) -> bool {
         let [p0, p1] = self.rect(edge);
-        let (cx, cy) = (p1.x - PIN_IN, p0.y + PIN_IN);
-        (x - cx).abs() <= PIN_HIT / 2.0 && (y - cy).abs() <= PIN_HIT / 2.0
+        let (cx, cy) = (p1.x - button.0, p0.y + button.1);
+        (x - cx).abs() <= BUTTON_HIT / 2.0 && (y - cy).abs() <= BUTTON_HIT / 2.0
     }
 
     /// Whether `at`, on the monitor, is on its grip.
@@ -231,11 +243,31 @@ mod tests {
         assert_eq!(card.detached(Side::Below), 1.0);
     }
 
+    /// A card 100 long, docked by the start of an edge from 100 to 800, its
+    /// middle 50 in, nearer than a neck's room.
+    #[test]
+    fn docked_anywhere_it_may_a_small_card_is_fully_joined() {
+        let card = Pose {
+            dock: (150.0, 750.0),
+            straight: (100.0, 800.0),
+            ..Pose::hanging(150.0, (100.0, 60.0), Side::Below)
+        };
+        assert_eq!(card.detached(Side::Below), 0.0);
+        // Past where it may dock, it leaves the edge's end as before.
+        let past = Pose {
+            along: 110.0,
+            ..card
+        };
+        assert!(past.detached(Side::Below) > 0.0);
+    }
+
     #[test]
     fn a_straight_edge_too_short_for_a_neck_s_room_holds_it_from_its_middle() {
+        // Docked at its middle alone, as a short bar has it.
         let at = |along| {
             Pose {
                 straight: (900.0, 1020.0),
+                dock: (960.0, 960.0),
                 ..Pose::hanging(along, SIZE, Side::Below)
             }
             .detached(Side::Below)

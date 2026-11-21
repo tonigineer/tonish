@@ -40,8 +40,8 @@ mod zoom;
 
 use gpu::GlesState;
 pub(crate) use scale::Scale;
+use surface::Out;
 pub(crate) use surface::Target;
-use surface::{Out, Surface};
 use watch::Watch;
 
 /// Whether surfaces are drawn with OpenGL ES once it has started.
@@ -152,9 +152,8 @@ pub fn run(app: Box<dyn App>, options: Options) -> Result<(), String> {
         repeating: None,
         pressed: None,
         grab: None,
-        popup: None,
-        wanted: None,
-        popup_waits: None,
+        popups: Vec::new(),
+        wanted: Vec::new(),
         grab_failed: false,
         wake: None,
         outs: Vec::new(),
@@ -185,13 +184,13 @@ pub fn run(app: Box<dyn App>, options: Options) -> Result<(), String> {
             engine.reshape(false);
         }
         engine.follow_app();
-        engine.update_popup();
+        engine.update_popups();
         engine.redraw();
         // Once more for what the app changed in answer to the frames the
         // CPU drew just now, which it hears of in the middle of drawing,
         // such as a surface that is to show what another showed: no event
         // may come to ask again soon.
-        engine.update_popup();
+        engine.update_popups();
         engine.redraw();
         engine.set_wake();
     }
@@ -239,19 +238,16 @@ struct Engine {
     repeating: Option<(u32, RegistrationToken)>,
     /// The last button press, which a popup's grab has to name.
     pressed: Option<(wl_seat::WlSeat, u32)>,
-    /// The popup's invisible xdg_popup that holds the grab. Before `outs`, so
-    /// that it is dropped first: an xdg_popup has to go before the surface it
-    /// hangs from.
+    /// The invisible xdg_popup over one popup that holds the grab. Before
+    /// `outs`, so that it is dropped first: an xdg_popup has to go before the
+    /// surface it hangs from.
     grab: Option<popup::Grab>,
-    popup: Option<Surface>,
-    /// [`App::popup`]'s answer when last asked, so that a popup opens only
-    /// when the answer changes.
-    wanted: Option<PopupSpec>,
-    /// From when the popup opened or changed whether it takes the keyboard,
-    /// until a frame of it sent since is committed, which carries that
-    /// change to the compositor: its grab waits for that.
-    popup_waits: Option<Instant>,
-    /// Taking the grab failed for this answer of [`App::popup`], so that it
+    /// At most one on each monitor.
+    popups: Vec<popup::Shown>,
+    /// [`App::popups`]'s answer when last asked, so that a popup opens or
+    /// changes only when the answer does.
+    wanted: Vec<PopupSpec>,
+    /// Taking the grab failed for this answer of [`App::popups`], so that it
     /// isn't tried again at every batch.
     grab_failed: bool,
     /// [`App::wake`]'s answer, and the timer set for it.

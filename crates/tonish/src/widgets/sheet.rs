@@ -4,7 +4,7 @@
 //! their text, and the pieces they are built of: a heading, rows, and
 //! tiles that group what belongs together.
 
-use renderer::{Circle, Point, Rgba, RoundedRect, Scene};
+use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape};
 
 use super::glyphs::Glyph;
 use super::{Align, Pen, grown};
@@ -13,15 +13,20 @@ use crate::fonts::Family;
 /// At the shipped size: a panel's width, and the room in from its sides.
 pub(crate) const WIDTH: f32 = 300.0;
 pub(crate) const INSET: f32 = 20.0;
-/// The size of a heading's title, a figure's name and what says more under
-/// it, and a row's name and value, at the shipped size.
-const TITLE: f32 = 10.0;
+/// The size of a figure's name and what says more under it, and a row's
+/// name and value, at the shipped size.
 const NAME: f32 = 10.5;
 const UNDER: f32 = 9.5;
 pub(crate) const ROW: f32 = 11.0;
 /// At the shipped size: where the heading with a badge ends, how high a
 /// fact's tile is, the room inside a tile, and between two tiles.
 pub(crate) const HEADER: f32 = 64.0;
+/// At the shipped size: where every panel's heading has the button that
+/// closes the panel, which shows the pin while the panel is pinned, its
+/// middle in from the panel's right side and down from its top, and the
+/// room the heading's words keep from where they may end for it.
+pub(crate) const BUTTON: (f32, f32) = (INSET + 6.0, 36.0);
+const BUTTON_ROOM: f32 = 18.0;
 pub(crate) const FACT: f32 = 50.0;
 pub(crate) const PAD: f32 = 14.0;
 pub(crate) const SPACE: f32 = 10.0;
@@ -34,6 +39,8 @@ pub(crate) struct Sheet<'s, 'p, 'f> {
     pub p0: Point,
     size: f32,
     pub fade: f32,
+    /// Its width at the shipped size, [`WIDTH`] but for a wider panel.
+    width: f32,
 }
 
 impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
@@ -50,7 +57,13 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
             p0,
             size,
             fade,
+            width: WIDTH,
         }
+    }
+
+    /// As wide as `width` at the shipped size.
+    pub fn wide(self, width: f32) -> Self {
+        Self { width, ..self }
     }
 
     /// `v` of the layout at the shipped size, at the panel's.
@@ -64,7 +77,7 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
     }
 
     pub fn right(&self) -> f32 {
-        self.p0.x + self.g(WIDTH - INSET)
+        self.p0.x + self.g(self.width - INSET)
     }
 
     /// `x` across, and `y` down from the top in the layout at the shipped
@@ -81,14 +94,6 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
     /// `color`, a setting's or the scheme's, faded in.
     pub fn faded(&self, color: Rgba) -> Rgba {
         color.faded(self.fade)
-    }
-
-    /// The heading's title, in capitals, at the left of line `y`.
-    pub fn title(&mut self, y: f32, text: &str) {
-        let at = self.at(self.left(), y);
-        let (size, ink) = (self.g(TITLE), self.ink(0.5));
-        self.pen
-            .write(self.scene, text, at, Align::Start, size, ink);
     }
 
     /// A figure's name at `x` on line `y`, a dot in its `color` before it.
@@ -135,32 +140,17 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
         });
     }
 
-    /// The heading: `glyph` on a badge in `color` at the top left, the
-    /// panel's `title` beside it, and `subtitle` under the title, cut to
-    /// the room there is. What follows starts at [`HEADER`].
+    /// The heading, as [`heading`] draws every panel's: `glyph` on a badge
+    /// in `color`, the panel's `title` beside it, and `subtitle` under the
+    /// title, if there is one. What follows starts at [`HEADER`].
     pub fn header(&mut self, glyph: Glyph, title: &str, subtitle: &str, color: Rgba) {
-        let (x, side) = (self.left(), self.g(36.0));
-        let top = self.p0.y + self.g(18.0);
-        self.scene.push(RoundedRect {
-            p0: Point::new(x, top),
-            p1: Point::new(x + side, top + side),
-            radii: [self.g(10.0); 4],
-            color: color.faded(0.16 * self.fade),
-        });
-        let middle = Point::new(x + side / 2.0, top + side / 2.0);
-        glyph.draw(self.scene, middle, self.g(20.0), self.faded(color));
-        let x = x + side + self.g(12.0);
-        let (size, ink) = (self.g(13.5), self.ink(0.92));
-        let at = self.at(x, 29.0);
-        self.pen
-            .write(self.scene, title, at, Align::Start, size, ink);
-        let size = self.g(10.0);
-        let subtitle = self
-            .pen
-            .fit_in(Family::Sans, subtitle, self.right() - x, size);
-        let (at, ink) = (self.at(x, 46.0), self.ink(0.5));
-        self.pen
-            .write(self.scene, &subtitle, at, Align::Start, size, ink);
+        let size = self.size;
+        let across = (self.left(), self.right());
+        let words = (title, subtitle);
+        let g = |v| grown(size, v);
+        heading(
+            self.scene, self.pen, self.p0, g, across, glyph, words, color, self.fade,
+        );
     }
 
     /// A tile, a faint rounded box that groups what is drawn on it, from
@@ -191,15 +181,58 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
     /// in a colour, where it has one.
     pub fn fact(
         &mut self,
-        [x0, x1]: [f32; 2],
+        xs: [f32; 2],
         y: f32,
         name: &str,
         value: &str,
         meter: Option<(f32, Rgba)>,
     ) {
-        self.tile(x0, x1, y, y + FACT);
+        self.tile(xs[0], xs[1], y, y + FACT);
+        let ink = self.ink(0.5);
+        self.fact_on_tile(xs, y, (name, ink), value, meter);
+    }
+
+    /// As [`Sheet::fact`], on a tile tinted in `color`, its name in it and
+    /// a note beside the name at the tile's right, faint.
+    pub fn colored_fact(
+        &mut self,
+        xs: [f32; 2],
+        y: f32,
+        (name, note): (&str, &str),
+        value: &str,
+        color: Rgba,
+    ) {
+        self.scene.push(RoundedRect {
+            p0: self.at(xs[0], y),
+            p1: self.at(xs[1], y + FACT),
+            radii: [self.g(10.0); 4],
+            color: color.faded(0.09 * self.fade),
+        });
+        let ink = color.faded(0.95 * self.fade);
+        self.fact_on_tile(xs, y, (name, ink), value, None);
+        // The note in the room the name leaves it, cut short, or left out
+        // where not even a few letters of it would fit.
         let pad = self.g(PAD);
-        let (at, size, ink) = (self.at(x0 + pad, y + 15.0), self.g(9.5), self.ink(0.5));
+        let name_w = self.pen.width(name, self.g(9.5));
+        let room = xs[1] - xs[0] - 2.0 * pad - name_w - self.g(8.0);
+        let size = self.g(8.5);
+        let note = self.pen.fit_in(Family::Sans, note, room, size);
+        if note.chars().count() > 3 {
+            let (at, ink) = (self.at(xs[1] - pad, y + 15.0), self.ink(0.4));
+            self.pen.write(self.scene, &note, at, Align::End, size, ink);
+        }
+    }
+
+    fn fact_on_tile(
+        &mut self,
+        [x0, x1]: [f32; 2],
+        y: f32,
+        (name, ink): (&str, Rgba),
+        value: &str,
+        meter: Option<(f32, Rgba)>,
+    ) {
+        let pad = self.g(PAD);
+        let (at, size) = (self.at(x0 + pad, y + 15.0), self.g(9.5));
         self.pen
             .write(self.scene, name, at, Align::Start, size, ink);
         let size = self.g(12.5);
@@ -219,6 +252,27 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
             draw_meter(self.scene, room, Some(share), track, self.faded(color));
         }
     }
+}
+
+/// A card over a panel, such as a list or what the pointer rests on: `fill`
+/// with `tint` over it and a hairline of `edge` round it.
+pub(crate) fn card(
+    scene: &mut Scene,
+    [p0, p1]: [Point; 2],
+    r: f32,
+    fill: Rgba,
+    tint: Rgba,
+    edge: Rgba,
+) {
+    let rounded = |color| RoundedRect {
+        p0,
+        p1,
+        radii: [r; 4],
+        color,
+    };
+    scene.push(rounded(fill));
+    scene.push(rounded(tint));
+    scene.push(rounded(Rgba::from_hex(0, 0.0)).outline(1.0, edge));
 }
 
 /// A meter in `room`, filled to `share` in `color` over a track in `track`,
@@ -247,5 +301,143 @@ pub(crate) fn draw_meter(
             radii: [r; 4],
             color,
         });
+    }
+}
+
+/// The heading every panel starts with, the settings' too, so that they
+/// read as one family: `glyph` on a badge in `color` at the top left of
+/// the panel whose top left corner is `p0`, from `across.0`, the panel's
+/// title beside it, and its subtitle under the title, both cut to end well
+/// before `across.1`, where the panel's button is, or the title alone, in
+/// the badge's middle. `g` grows a length at the shipped size to the
+/// panel's.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn heading(
+    scene: &mut Scene,
+    pen: &mut Pen,
+    p0: Point,
+    g: impl Fn(f32) -> f32,
+    across: (f32, f32),
+    glyph: Glyph,
+    words: (&str, &str),
+    color: Rgba,
+    fade: f32,
+) {
+    let mark = |scene: &mut Scene, middle: Point, side: f32| {
+        glyph.draw(scene, middle, side, color.faded(fade));
+    };
+    marked_heading(scene, pen, p0, g, across, mark, words, color, fade);
+}
+
+/// As [`heading`], with `mark` drawing what the badge shows, its middle
+/// and its size given, in place of a glyph.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn marked_heading(
+    scene: &mut Scene,
+    pen: &mut Pen,
+    p0: Point,
+    g: impl Fn(f32) -> f32,
+    across: (f32, f32),
+    mark: impl FnOnce(&mut Scene, Point, f32),
+    (title, subtitle): (&str, &str),
+    color: Rgba,
+    fade: f32,
+) {
+    let (x, side) = (across.0, g(36.0));
+    let top = p0.y + g(18.0);
+    scene.push(RoundedRect {
+        p0: Point::new(x, top),
+        p1: Point::new(x + side, top + side),
+        radii: [g(10.0); 4],
+        color: color.faded(0.16 * fade),
+    });
+    let middle = Point::new(x + side / 2.0, top + side / 2.0);
+    mark(scene, middle, g(20.0));
+    let x = x + side + g(12.0);
+    let room = across.1 - g(BUTTON_ROOM) - x;
+    let on = pen.theme.on_surface;
+    let size = g(13.5);
+    let title = pen.fit_in(Family::Sans, title, room, size);
+    let line = if subtitle.is_empty() { 36.0 } else { 29.0 };
+    let at = Point::new(x, p0.y + g(line));
+    pen.write(scene, &title, at, Align::Start, size, on.alpha(0.92 * fade));
+    if !subtitle.is_empty() {
+        let size = g(10.0);
+        let subtitle = pen.fit_in(Family::Sans, subtitle, room, size);
+        let at = Point::new(x, p0.y + g(46.0));
+        pen.write(
+            scene,
+            &subtitle,
+            at,
+            Align::Start,
+            size,
+            on.alpha(0.5 * fade),
+        );
+    }
+}
+
+/// The button on a panel's heading, its middle `at` on the monitor, grown
+/// as far as its panel's heading, which has it [`BUTTON`]'s second down at
+/// the shipped size: a cross, which closes the panel, turning into the pin
+/// as the panel is `pinned`, from 0 to 1 and past as it pops, which closes
+/// it too. `lit` while the pointer is on it.
+pub(crate) fn button(
+    scene: &mut Scene,
+    pen: &mut Pen,
+    at: Point,
+    down: f32,
+    pinned: f32,
+    lit: bool,
+    fade: f32,
+) {
+    let k = down / BUTTON.1;
+    let cross = (1.0 - pinned).clamp(0.0, 1.0) * fade;
+    if cross > 0.01 {
+        let a = if lit { 0.95 } else { 0.6 };
+        let color = pen.theme.on_surface.alpha(a * cross);
+        pen.text(scene, "×", at, 17.0 * k, color);
+    }
+    if pinned > 0.05 {
+        let color = pen.theme.primary.faded(fade);
+        crate::liquid::pin(scene, at, pinned * k, color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::with_pen;
+
+    /// A note too long for the room its name leaves is cut short, or left
+    /// out where nothing of it fits, and never reaches the name.
+    #[test]
+    fn a_fact_s_note_keeps_clear_of_its_name() {
+        let color = Rgba::from_hex(0x1793d1, 1.0);
+        let xs = [20.0, 180.0];
+        // The shapes on the name's line, by their bounds.
+        let line = |note: &str| {
+            with_pen(|pen| {
+                let mut scene = Scene::new();
+                let mut s = Sheet::new(&mut scene, pen, Point::new(0.0, 0.0), 13.0, 1.0);
+                s.colored_fact(xs, 0.0, ("Session type", note), "Wayland", color);
+                (scene.shapes.iter())
+                    .map(|s| s.bounds())
+                    .filter(|[a, b]| (8.0..22.0).contains(&((a.y + b.y) / 2.0)))
+                    .collect::<Vec<_>>()
+            })
+        };
+        let name = line("");
+        let name_end = name.iter().map(|[_, b]| b.x).fold(f32::MIN, f32::max);
+        for note in ["+ XWayland", "+ XWayland and a great deal more than fits"] {
+            let with = line(note);
+            let notes = with.iter().filter(|r| !name.contains(r));
+            for [a, b] in notes {
+                assert!(
+                    a.x > name_end,
+                    "{note:?}: {a:?} reaches the name's end {name_end}"
+                );
+                assert!(b.x <= xs[1], "{note:?}: {b:?} past the tile");
+            }
+        }
     }
 }

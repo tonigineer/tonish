@@ -1,6 +1,7 @@
 mod about;
 mod bar;
 mod card;
+mod cards;
 mod carrying;
 mod frame;
 mod launcher;
@@ -24,6 +25,18 @@ fn bar() -> On {
     On::Surface(OutputId(1), SurfaceId(0))
 }
 
+/// The popup on DP-1, the tests' monitor.
+const POPUP: On = On::Popup(OutputId(1));
+
+impl Shell {
+    /// The popup on DP-1, the tests' monitor.
+    fn popup(&self) -> Option<engine::PopupSpec> {
+        self.popups()
+            .into_iter()
+            .find(|p| p.parent.0 == OutputId(1))
+    }
+}
+
 /// With its monitor known, as after the engine asked for its surfaces.
 fn shell_on_dp1(source: &str) -> Shell {
     let mut shell = Shell::new(source.into());
@@ -41,10 +54,10 @@ fn opening(x: f32) -> Shell {
     shell
 }
 
-/// As [`opening`], a second later, open.
+/// As [`opening`], a second and a half later, open and at rest.
 fn opened(x: f32) -> Shell {
     let mut shell = opening(x);
-    play(&mut shell, 1.0);
+    play(&mut shell, 1.5);
     shell
 }
 
@@ -64,18 +77,18 @@ fn play(shell: &mut Shell, seconds: f32) -> Scene {
             scale: 1.0,
             time: start + std::time::Duration::from_secs_f32(i as f32 / 60.0),
         };
-        shell.draw_popup(&mut paint);
+        shell.draw_popup(OutputId(1), &mut paint);
     }
     scene
 }
 
 fn folding(shell: &Shell) -> bool {
-    shell.popup().is_some_and(|p| !p.grab && p.input.is_none())
+    shell.popup().is_some_and(|p| !p.grab && p.input.is_empty())
 }
 
 /// Where the card is on the monitor, which takes the pointer.
 fn card(shell: &Shell) -> (i32, i32, i32, i32) {
-    shell.popup().unwrap().input.unwrap()
+    shell.popup().unwrap().input[0]
 }
 
 /// Where the card is on the monitor now, rounded.
@@ -93,7 +106,7 @@ fn paint(shell: &mut Shell, on: On) -> Scene {
             (w, 0) => (w as f32, 1080.0),
             (w, h) => (w as f32, h as f32),
         },
-        On::Popup => (1920.0, 1080.0),
+        On::Popup(_) => (1920.0, 1080.0),
     };
     let mut scene = Scene::new();
     let mut paint = Paint {
@@ -104,7 +117,7 @@ fn paint(shell: &mut Shell, on: On) -> Scene {
     };
     match on {
         On::Surface(output, surface) => shell.draw(output, surface, &mut paint),
-        On::Popup => shell.draw_popup(&mut paint),
+        On::Popup(o) => shell.draw_popup(o, &mut paint),
     }
     scene
 }

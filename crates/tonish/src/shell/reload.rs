@@ -1,12 +1,13 @@
 use std::path::{Path, PathBuf};
 
-use engine::{Output, Redraw};
+use engine::{Output, OutputId, Redraw};
 use tracing::{debug, info, warn};
 
-use super::{Monitor, Screen, Shell};
+use super::{Content, Monitor, Screen, Shell};
 use crate::changes::{self, Changes};
 use crate::config::{self, Config};
 use crate::hud;
+use crate::liquid;
 use crate::settings;
 
 impl Shell {
@@ -35,13 +36,20 @@ impl Shell {
             }
         };
         let size = config::scaled(out.size, config.scale);
-        let screen = Screen::new(&config, size, &mut self.fonts);
+        let mut screen = Screen::new(&config, size, &mut self.fonts);
+        screen.on_monitor(out.name.as_deref().unwrap_or_default());
         let monitor = Monitor {
             output: out.clone(),
             config,
             screen,
         };
         self.monitors.insert(out.id, monitor);
+        let mut ids: Vec<_> = self.monitors.keys().copied().collect();
+        ids.sort_by_key(|id| id.0);
+        let rows = ids
+            .iter()
+            .map(|id| crate::widgets::os::monitor_row(&self.monitors[id].output));
+        crate::widgets::os::set_monitors(rows.collect());
         self.retheme(self.monitors.len() > 1);
         // Its widgets' changes, from now on.
         self.tick = None;
@@ -132,14 +140,16 @@ impl Shell {
             return false;
         }
         info!(file = %file.display(), "settings changed");
-        // The panel the card hangs from, which keeps its place among the
+        // The panel each card hangs from, which keeps its place among the
         // panels, while its surface's place among the surfaces moves with
         // the frame's tiles before it.
-        let hung = self.popup.as_ref().and_then(|p| {
+        let hung = |p: &liquid::Card| {
             let (output, surface) = p.spec.parent;
             let m = self.monitors.get(&output)?;
             Some((output, m.screen.panel_index(m.size(), surface)?))
-        });
+        };
+        let active = self.popup.as_ref().and_then(hung);
+        let waiting: Vec<_> = self.others.iter().map(|o| hung(&o.card)).collect();
         if configs
             .iter()
             .any(|(id, c)| self.monitors[id].config.hud != c.hud)
@@ -150,47 +160,33 @@ impl Shell {
             if let Some(m) = self.monitors.get_mut(&id) {
                 m.config = config;
                 m.screen = Screen::new(&m.config, m.size(), &mut self.fonts);
+                m.screen
+                    .on_monitor(m.output.name.as_deref().unwrap_or_default());
                 self.tick = None;
             }
         }
         self.follow_widgets();
         self.retheme(true);
-        // An open card takes the new settings in the middle of its motion,
-        // and moves with its panel, or goes with it.
-        let hung = hung.and_then(|(output, i)| {
-            let m = self.monitors.get(&output)?;
-            Some((output, m.screen.panel_surface(m.size(), i)?))
-        });
-        // The settings as a panel at the font's size now, which settings
-        // covering the monitor go back to, and which a panel grows or
-        // shrinks to.
-        let showing = self.content == super::Content::Settings;
-        let panel = hung.map(|(output, _)| self.settings_size(output));
-        let size = (self.popup.as_ref())
-            .zip(panel)
-            .map(|(p, panel)| if p.covers() || showing { panel } else { p.size });
-        let place = hung
-            .zip(size)
-            .and_then(|((output, surface), size)| self.place(output, surface, size));
-        match (&mut self.popup, place) {
-            (Some(p), Some(place)) => {
-                let m = &self.monitors[&place.spec.parent.0];
-                p.anim = m.config.animation;
-                p.spec.parent = place.spec.parent;
-                p.spec.parent_at = place.spec.parent_at;
-                if let Some(panel) = panel.filter(|&s| showing && !p.covers() && p.size != s) {
-                    p.resize(panel, place.docks, place.bar, None);
-                } else {
-                    p.reframe(place.docks, place.bar);
-                }
-                // The monitor's size in tonish's pixels changes with the
-                // scale, and the card covering it keeps the old one.
-                if p.covers() {
-                    p.cover(m.size(), m.config.corners.radius);
-                }
+        // Open cards take the new settings in the middle of their motion,
+        // and move with their panels, or go with them.
+        if let Some(mut p) = self.popup.take() {
+            let showing = self.content == Content::Settings;
+            if self.rehang(&mut p, showing, active) {
+                self.popup = Some(p);
             }
-            (Some(_), None) => self.popup = None,
-            (None, _) => {}
+        }
+        let others = std::mem::take(&mut self.others);
+        for (mut o, hung) in others.into_iter().zip(waiting) {
+            if self.rehang(&mut o.card, o.content == Content::Settings, hung) {
+                self.others.push(o);
+            }
+        }
+        // Grown with the settings, a card may now reach over another.
+        let ids: Vec<_> = (self.others.iter().map(|o| o.card.id()))
+            .chain(self.popup.as_ref().map(liquid::Card::id))
+            .collect();
+        for id in ids {
+            self.keep_apart(id, false, false);
         }
         // A change that leaves a surface its size, such as of the radius
         // alone, brings no configure to draw it again.
@@ -231,6 +227,51 @@ impl Shell {
         if self.apply_again(&file) {
             self.reshape = true;
         }
+    }
+
+    /// Hangs `p` from the panel it hung from before the settings changed,
+    /// panel `i` of monitor `output` as `hung` has it, where that panel is
+    /// now. `settings` is whether it shows the settings, which grow or
+    /// shrink to their size as a panel at the font now, and which settings
+    /// covering the monitor go back to. Returns `false` where it hangs from
+    /// no panel now, and goes.
+    fn rehang(
+        &self,
+        p: &mut liquid::Card,
+        settings: bool,
+        hung: Option<(OutputId, usize)>,
+    ) -> bool {
+        let hung = hung.and_then(|(output, i)| {
+            let m = self.monitors.get(&output)?;
+            Some((output, m.screen.panel_surface(m.size(), i)?))
+        });
+        let Some((output, surface)) = hung else {
+            return false;
+        };
+        let panel = self.settings_size(output);
+        let size = if p.covers() || settings {
+            panel
+        } else {
+            p.size
+        };
+        let Some(place) = self.place(output, surface, size) else {
+            return false;
+        };
+        let m = &self.monitors[&output];
+        p.anim = m.config.animation;
+        p.spec.parent = place.spec.parent;
+        p.spec.parent_at = place.spec.parent_at;
+        if settings && !p.covers() && p.size != panel {
+            p.resize(panel, place.docks, None);
+        } else {
+            p.reframe(place.docks);
+        }
+        // The monitor's size in tonish's pixels changes with the scale, and
+        // the card covering it keeps the old one.
+        if p.covers() {
+            p.cover(m.size(), m.config.corners.radius);
+        }
+        true
     }
 
     /// What the settings panel asks for, at a press or a key.

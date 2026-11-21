@@ -4,7 +4,7 @@
 //! are in the same place on every layout still work, by their evdev codes,
 //! and nothing types.
 
-use std::ffi::c_char;
+use std::ffi::{CStr, c_char};
 use std::fs::File;
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::FileExt;
@@ -57,6 +57,15 @@ const KEYSYMS: &[(u32, Key)] = &[
     (0xff95, Key::Home),
     (0xff57, Key::End),
     (0xff9c, Key::End),
+];
+
+/// The keysyms that move through a list with Control held, as Emacs and
+/// readline have them: n and p, in either case, for next and previous.
+const CONTROL_KEYSYMS: &[(u32, Key)] = &[
+    (0x006e, Key::Down),
+    (0x004e, Key::Down),
+    (0x0070, Key::Up),
+    (0x0050, Key::Up),
 ];
 
 /// A key by its evdev code alone, for when there is no keymap.
@@ -151,11 +160,16 @@ impl Keymap {
         let code = code + XKB_OFFSET;
         // SAFETY: the state lives as long as `self`.
         let sym = unsafe { (self.lib.xkb_state_key_get_one_sym)(self.state, code) };
+        if self.held(c"Control")
+            && let Some(&(_, key)) = CONTROL_KEYSYMS.iter().find(|(s, _)| *s == sym)
+        {
+            return vec![key];
+        }
         if let Some(&(_, key)) = KEYSYMS.iter().find(|(s, _)| *s == sym) {
-            if key == Key::Enter && self.shift() {
+            if key == Key::Enter && self.held(c"Shift") {
                 return vec![Key::ShiftEnter];
             }
-            if key == Key::Tab && self.shift() {
+            if key == Key::Tab && self.held(c"Shift") {
                 return vec![Key::ShiftTab];
             }
             return vec![key];
@@ -180,13 +194,13 @@ impl Keymap {
             .collect()
     }
 
-    fn shift(&self) -> bool {
+    fn held(&self, modifier: &CStr) -> bool {
         // SAFETY: the name is a C string, and the state lives as long as
         // `self`.
         unsafe {
             (self.lib.xkb_state_mod_name_is_active)(
                 self.state,
-                c"Shift".as_ptr(),
+                modifier.as_ptr(),
                 xkb_state_component::XKB_STATE_MODS_EFFECTIVE,
             ) > 0
         }
@@ -235,9 +249,11 @@ mod tests {
 
     #[test]
     fn every_keysym_s_key_has_a_keysym_of_its_own() {
-        let mut syms: Vec<u32> = KEYSYMS.iter().map(|(s, _)| *s).collect();
-        syms.sort_unstable();
-        syms.dedup();
-        assert_eq!(syms.len(), KEYSYMS.len());
+        for table in [KEYSYMS, CONTROL_KEYSYMS] {
+            let mut syms: Vec<u32> = table.iter().map(|(s, _)| *s).collect();
+            syms.sort_unstable();
+            syms.dedup();
+            assert_eq!(syms.len(), table.len());
+        }
     }
 }

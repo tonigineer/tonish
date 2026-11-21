@@ -65,6 +65,8 @@ pub fn tonish_dark() -> Theme {
         outline: hex(0x3a3e48),
         secondary: hex(0x7fa7d9),
         alert: hex(0xd9b45a),
+        good: hex(0x8fbf7f),
+        bad: hex(0xd9665a),
         light: false,
     }
 }
@@ -79,6 +81,8 @@ fn tonish_light() -> Theme {
         outline: hex(0xc8c3b8),
         secondary: hex(0x3d6fa8),
         alert: hex(0x9a7417),
+        good: hex(0x3f8a52),
+        bad: hex(0xb4483a),
         light: true,
     }
 }
@@ -111,6 +115,11 @@ fn side(file: &Value, which: &str, light: bool) -> Palette {
             .and_then(parse)
     };
     let fallback = tonish().side(light).marks;
+    let marks = [
+        term("green").or(get("mTertiary")).unwrap_or(fallback[0]),
+        term("yellow").or(get("mSecondary")).unwrap_or(fallback[1]),
+        get("mError").unwrap_or(fallback[2]),
+    ];
     Palette {
         theme: Theme {
             primary: get("mPrimary").unwrap_or(base.primary),
@@ -118,14 +127,12 @@ fn side(file: &Value, which: &str, light: bool) -> Palette {
             on_surface: get("mOnSurface").unwrap_or(base.on_surface),
             outline: get("mOutline").unwrap_or(base.outline),
             secondary: (get("mTertiary").or(term("blue"))).unwrap_or(base.secondary),
-            alert: term("yellow").or(get("mSecondary")).unwrap_or(fallback[1]),
+            alert: marks[1],
+            good: marks[0],
+            bad: marks[2],
             light,
         },
-        marks: [
-            term("green").or(get("mTertiary")).unwrap_or(fallback[0]),
-            term("yellow").or(get("mSecondary")).unwrap_or(fallback[1]),
-            get("mError").unwrap_or(fallback[2]),
-        ],
+        marks,
     }
 }
 
@@ -284,6 +291,8 @@ mod tests {
         assert_eq!(dark.theme.primary, hex(0x8fbcbb));
         assert_eq!(dark.theme.alert, hex(0xebcb8b));
         assert_eq!(dark.marks, [hex(0xa3be8c), hex(0xebcb8b), hex(0xbf616a)]);
+        let t = &dark.theme;
+        assert_eq!([t.good, t.alert, t.bad], dark.marks, "the theme's marks");
         assert_eq!(dark.theme.outline, tonish_dark().outline);
         let light = side(&file, "light", true);
         assert_eq!(light.theme.surface, hex(0xeceff4));

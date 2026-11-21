@@ -11,7 +11,7 @@ use tracing::{debug, info};
 
 /// An app, as its desktop file has it.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct App {
+pub(crate) struct App {
     pub name: String,
     /// What says more of it under its name: its generic name or comment.
     pub about: String,
@@ -19,6 +19,9 @@ pub(super) struct App {
     pub terminal: bool,
     /// As its desktop file names it, a theme's name or a path.
     pub icon: String,
+    /// The class its windows have, where its desktop file says, which is
+    /// how a window is told to be the app's.
+    pub wm_class: String,
     /// Its name, and everything else it is found by, in lower case once
     /// rather than at every key.
     lower: String,
@@ -43,7 +46,7 @@ fn changed(path: &Path) -> Option<SystemTime> {
 
 /// The apps to show on this desktop, by name, as read before where no
 /// folder has changed since.
-pub(super) fn all() -> Arc<[App]> {
+pub(crate) fn all() -> Arc<[App]> {
     let mut read = lock(&READ);
     let folders = folders();
     let same = read.as_ref().is_some_and(|r| {
@@ -181,6 +184,7 @@ pub(super) fn parse(text: &str, desktops: &[String]) -> Option<App> {
         exec,
         terminal: yes("Terminal"),
         icon: get.get("Icon").map_or(String::new(), |s| s.to_string()),
+        wm_class: (get.get("StartupWMClass")).map_or(String::new(), |s| s.to_string()),
     })
 }
 

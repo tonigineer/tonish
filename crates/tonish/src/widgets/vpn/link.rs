@@ -1,0 +1,609 @@
+//! The VPNs NetworkManager keeps, WireGuard's and its plugins', and which
+//! of them is up, read again at each line `nmcli monitor` prints, as the
+//! network widget does; Proton's servers, from the list its app keeps in
+//! the cache; and Proton's WireGuard files in the downloads, from Proton's
+//! account page, to import.
+//!
+//! A Proton server is joined by putting it in the peer of a WireGuard
+//! connection to Proton: one Proton's app made, or one imported from such
+//! a file, whose key works on every server and lasts until revoked. Its key
+//! NetworkManager keeps, and tonish never reads.
+
+use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, Once};
+use std::time::{Duration, SystemTime};
+
+use tracing::{debug, info, warn};
+
+use super::proton::{self, Proton, Server};
+use crate::sync::{self, lock, wait};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum State {
+    Up,
+    Going,
+    Down,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Profile {
+    pub name: String,
+    pub uuid: String,
+    pub wireguard: bool,
+    /// Its interface while it is up, such as proton0.
+    pub device: String,
+    pub state: State,
+    /// Proton's server it reaches, such as "DE#775", where it is Proton's.
+    pub server: Option<String>,
+}
+
+impl Profile {
+    pub fn proton(&self) -> Option<&str> {
+        self.server.as_deref()
+    }
+}
+
+/// A Proton WireGuard file in the downloads, not imported yet.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct File {
+    pub path: PathBuf,
+    pub name: String,
+    pub server: String,
+}
+
+/// Tailscale, which its own daemon brings up and down, not NetworkManager.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Tailscale {
+    pub state: State,
+    /// The tailnet's name, or why it is down, as "NeedsLogin".
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Vpns {
+    pub profiles: Vec<Profile>,
+    pub tailscale: Option<Tailscale>,
+    /// Whether Proton's own library is here, which connects with the
+    /// session Proton's app keeps, renewing its key, without a file.
+    pub library: bool,
+    /// The interface the internet's traffic goes out of.
+    pub route: String,
+    pub proton: Option<Arc<Proton>>,
+    pub files: Vec<File>,
+    /// The server or connection a click asked for, until NetworkManager
+    /// answers.
+    pub pending: Option<String>,
+    /// What the last change was of, and what refused it said.
+    pub failed: Option<(String, String)>,
+}
+
+impl Vpns {
+    /// The VPN the traffic goes through, or else the first one up.
+    pub fn active(&self) -> Option<&Profile> {
+        let up = |p: &&Profile| p.state != State::Down;
+        (self.profiles.iter().filter(up))
+            .find(|p| p.device == self.route)
+            .or_else(|| self.profiles.iter().find(up))
+    }
+
+    pub fn carries(&self) -> bool {
+        self.active()
+            .is_some_and(|p| p.state == State::Up && p.device == self.route)
+    }
+
+    /// The connection to Proton every Proton server is joined through.
+    pub fn proton_profile(&self) -> Option<&Profile> {
+        self.profiles.iter().find(|p| p.proton().is_some())
+    }
+}
+
+static VPNS: Mutex<Option<Vpns>> = Mutex::new(None);
+static LIBRARY: AtomicBool = AtomicBool::new(false);
+static CHANGED: AtomicBool = AtomicBool::new(false);
+static START: Once = Once::new();
+static DIRTY: Mutex<bool> = Mutex::new(false);
+static WAKE: Condvar = Condvar::new();
+
+pub(super) fn vpns() -> Option<Vpns> {
+    START.call_once(start);
+    lock(&VPNS).clone()
+}
+
+pub(crate) fn changed() -> bool {
+    CHANGED.swap(false, Ordering::Relaxed)
+}
+
+pub(super) fn tell() {
+    CHANGED.store(true, Ordering::Relaxed);
+    engine::nudge();
+}
+
+/// Reads it all again soon, as when the panel opens, for a file just
+/// downloaded.
+pub(super) fn ask() {
+    *lock(&DIRTY) = true;
+    WAKE.notify_one();
+}
+
+fn start() {
+    if cfg!(test) {
+        return;
+    }
+    sync::spawn("vpn", "following the VPNs", || {
+        let mut list: Option<(SystemTime, Arc<Proton>)> = None;
+        let library = Command::new("python3")
+            .args(["-I", "-c", "import proton.vpn.core.api"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        LIBRARY.store(library, Ordering::Relaxed);
+        info!(library, "Proton's library looked for");
+        loop {
+            // Proton's app writes its list again every so often, while it
+            // runs.
+            let at = proton::modified();
+            if let Some(at) = at
+                && list.as_ref().map(|l| l.0) != Some(at)
+            {
+                let read = proton::read();
+                match &read {
+                    Some(p) => info!(countries = p.countries.len(), "Proton's servers read"),
+                    None => debug!("cannot read Proton's servers"),
+                }
+                list = read.map(|p| (at, Arc::new(p)));
+            }
+            refresh(list.as_ref().map(|l| l.1.clone()));
+            let mut dirty = lock(&DIRTY);
+            if !*dirty {
+                dirty = wait(&WAKE, dirty, Some(Duration::from_secs(600)));
+            }
+            *dirty = false;
+            drop(dirty);
+            std::thread::sleep(Duration::from_millis(150));
+            *lock(&DIRTY) = false;
+        }
+    });
+    sync::spawn("vpn monitor", "the VPNs' changes", || {
+        loop {
+            follow();
+            std::thread::sleep(Duration::from_secs(2));
+        }
+    });
+}
+
+fn follow() {
+    let child = Command::new("nmcli")
+        .arg("monitor")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut child) = child else {
+        return;
+    };
+    let Some(out) = child.stdout.take() else {
+        return;
+    };
+    for line in BufReader::new(out).lines() {
+        if line.is_err() {
+            break;
+        }
+        ask();
+    }
+    let _ = child.wait();
+}
+
+fn refresh(proton: Option<Arc<Proton>>) {
+    let mut profiles = match read() {
+        Ok(p) => p,
+        Err(e) => {
+            debug!("cannot read the VPNs: {e}");
+            return;
+        }
+    };
+    let list = proton.as_deref();
+    for p in profiles.iter_mut().filter(|p| p.wireguard) {
+        let named = p.name.strip_prefix("ProtonVPN ").map(str::to_owned);
+        let reached = list
+            .zip(endpoint(&p.uuid))
+            .and_then(|(l, ip)| l.server_at(&ip).map(str::to_owned));
+        p.server = named.or(reached);
+    }
+    profiles.sort_by_key(|p| (p.proton().is_none(), p.name.to_lowercase()));
+    let files = list.map(downloads).unwrap_or_default();
+    let mut kept = lock(&VPNS);
+    let was = kept.take().unwrap_or_default();
+    let next = Vpns {
+        profiles,
+        tailscale: tailscale(),
+        library: LIBRARY.load(Ordering::Relaxed),
+        route: route(),
+        proton,
+        files,
+        pending: was.pending.clone(),
+        failed: was.failed.clone(),
+    };
+    let differs = next != was;
+    *kept = Some(next);
+    if differs {
+        CHANGED.store(true, Ordering::Relaxed);
+        engine::nudge();
+    }
+}
+
+fn nmcli(args: &[&str]) -> Result<String, String> {
+    let out = Command::new("nmcli")
+        .args(args)
+        .output()
+        .map_err(|e| format!("cannot run nmcli: {e}"))?;
+    if !out.status.success() {
+        let text = String::from_utf8_lossy(&out.stderr);
+        let last = text.trim().lines().last().unwrap_or_default();
+        return Err(last.trim_start_matches("Error: ").to_owned());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn route() -> String {
+    let out = Command::new("ip")
+        .args(["-o", "route", "get", "1.1.1.1"])
+        .output();
+    let text = out
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    let mut words = text.split_whitespace();
+    while let Some(w) = words.next() {
+        if w == "dev" {
+            return words.next().unwrap_or_default().to_owned();
+        }
+    }
+    String::new()
+}
+
+fn fields(line: &str) -> Vec<String> {
+    let mut out = vec![String::new()];
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => out.last_mut().unwrap().extend(chars.next()),
+            ':' => out.push(String::new()),
+            c => out.last_mut().unwrap().push(c),
+        }
+    }
+    out
+}
+
+/// WireGuard's connections and the plugins', OpenVPN's and the rest; not a
+/// tunnel such as Tailscale's, which its own daemon brings up and down.
+fn read() -> Result<Vec<Profile>, String> {
+    let list = nmcli(&[
+        "-t",
+        "-f",
+        "NAME,UUID,TYPE,DEVICE,STATE",
+        "connection",
+        "show",
+    ])?;
+    Ok((list.lines())
+        .filter_map(|l| {
+            let f = fields(l);
+            let [name, uuid, kind, device, state] = &f[..] else {
+                return None;
+            };
+            let wireguard = kind == "wireguard";
+            if !wireguard && kind != "vpn" {
+                return None;
+            }
+            Some(Profile {
+                name: name.clone(),
+                uuid: uuid.clone(),
+                wireguard,
+                device: device.clone(),
+                state: match state.as_str() {
+                    "activated" => State::Up,
+                    "activating" | "deactivating" => State::Going,
+                    _ => State::Down,
+                },
+                server: None,
+            })
+        })
+        .collect())
+}
+
+/// The address the peer of WireGuard connection `uuid` is reached at,
+/// from "… endpoint=IP:PORT", whose colons nmcli escapes.
+fn endpoint(uuid: &str) -> Option<String> {
+    let peers = nmcli(&["-g", "wireguard.peers", "connection", "show", "uuid", uuid]).ok()?;
+    let at = peers
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix("endpoint="))?;
+    let at = at.replace("\\:", ":");
+    let (ip, _) = at.rsplit_once(':')?;
+    Some(ip.trim_matches(['[', ']']).to_owned())
+}
+
+fn port(uuid: &str) -> Option<u16> {
+    let peers = nmcli(&["-g", "wireguard.peers", "connection", "show", "uuid", uuid]).ok()?;
+    let at = peers
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix("endpoint="))?;
+    at.rsplit(':').next()?.trim().parse().ok()
+}
+
+/// Tailscale's state, from its own command, where it is here.
+fn tailscale() -> Option<Tailscale> {
+    let out = Command::new("tailscale")
+        .args(["status", "--json"])
+        .output()
+        .ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    let backend = v.get("BackendState")?.as_str()?.to_owned();
+    let state = match backend.as_str() {
+        "Running" => State::Up,
+        "Starting" => State::Going,
+        _ => State::Down,
+    };
+    let tailnet = (v.get("CurrentTailnet"))
+        .and_then(|t| t.get("Name"))
+        .and_then(|n| n.as_str())
+        .map(str::to_owned);
+    let detail = match (state, tailnet) {
+        (State::Up, Some(name)) => name,
+        _ => backend,
+    };
+    Some(Tailscale { state, detail })
+}
+
+/// The downloads folder, as xdg-user-dirs names it.
+fn downloads_dir() -> Option<PathBuf> {
+    let named = Command::new("xdg-user-dir")
+        .arg("DOWNLOAD")
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        .filter(|d| !d.is_empty());
+    named
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Downloads")))
+}
+
+/// The WireGuard files in the downloads whose peer is one of Proton's
+/// servers. Of each, only its peer's address is looked at.
+fn downloads(list: &Proton) -> Vec<File> {
+    let Some(dir) = downloads_dir() else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<File> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "conf"))
+        .filter_map(|path| {
+            let text = std::fs::read_to_string(&path).ok()?;
+            let ip = text.lines().find_map(|l| {
+                let (key, value) = l.split_once('=')?;
+                (key.trim() == "Endpoint").then(|| value.trim().to_owned())
+            })?;
+            let (ip, _) = ip.rsplit_once(':')?;
+            let server = list.server_at(ip.trim_matches(['[', ']']))?.to_owned();
+            let name = path.file_name()?.to_string_lossy().into_owned();
+            Some(File { path, name, server })
+        })
+        .collect();
+    files.sort_by(|a, b| a.name.cmp(&b.name));
+    files
+}
+
+// ── Acting ───────────────────────────────────────────────────────────────────
+
+/// `work` on a thread, with `what` pending meanwhile; what NetworkManager
+/// said where it failed shows on the panel.
+fn act(what: String, work: impl FnOnce() -> Result<(), String> + Send + 'static) {
+    if let Some(v) = lock(&VPNS).as_mut() {
+        v.pending = Some(what.clone());
+        v.failed = None;
+    }
+    tell();
+    sync::spawn("vpn act", "a VPN change", move || {
+        let failed = work().err().map(|e| (what.clone(), e));
+        match &failed {
+            Some((_, e)) => warn!(what, "the VPN refused: {e}"),
+            None => info!(what, "VPN changed"),
+        }
+        if let Some(v) = lock(&VPNS).as_mut() {
+            v.pending = None;
+            v.failed = failed;
+        }
+        tell();
+        ask();
+    });
+}
+
+/// The leak guard Proton's app brings up with its connection, where it
+/// left one: a dummy device that takes IPv6's default route, which must go
+/// down with the connection, or IPv6 goes nowhere.
+fn guard(up: bool) {
+    let verb = if up { "up" } else { "down" };
+    let _ = nmcli(&["connection", verb, "id", "pvpn-killswitch-ipv6"]);
+}
+
+pub(super) fn up(p: &Profile) {
+    let (uuid, proton) = (p.uuid.clone(), p.proton().is_some());
+    act(p.name.clone(), move || {
+        if proton {
+            guard(true);
+        }
+        nmcli(&["connection", "up", "uuid", &uuid]).map(drop)
+    });
+}
+
+pub(super) fn down(p: &Profile) {
+    let (uuid, proton) = (p.uuid.clone(), p.proton().is_some());
+    act(p.name.clone(), move || {
+        let done = nmcli(&["connection", "down", "uuid", &uuid]).map(drop);
+        if proton {
+            guard(false);
+        }
+        done
+    });
+}
+
+/// Runs the helper on Proton's library with `args`: what it printed where
+/// it worked, the last line it wrote to stderr where not.
+fn helper(args: &[&str]) -> Result<String, String> {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("tonish");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("proton_helper.py");
+    std::fs::write(&path, include_str!("proton_helper.py")).map_err(|e| e.to_string())?;
+    let out = Command::new("python3")
+        .arg("-I")
+        .arg(&path)
+        .args(args)
+        .output()
+        .map_err(|e| format!("cannot run python3: {e}"))?;
+    if out.status.success() {
+        return Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned());
+    }
+    let text = String::from_utf8_lossy(&out.stderr);
+    Err((text.trim().lines().last())
+        .unwrap_or("Proton's library failed")
+        .to_owned())
+}
+
+/// Connects to `what` with Proton's library: "fastest", a country's code,
+/// or a server's name.
+pub(super) fn proton_connect(what: &str) {
+    let what = what.to_owned();
+    act(what.clone(), move || helper(&["connect", &what]).map(drop));
+}
+
+pub(super) fn proton_disconnect(name: &str) {
+    act(name.to_owned(), move || helper(&["disconnect"]).map(drop));
+}
+
+pub(super) fn tailscale_set(up: bool) {
+    let verb = if up { "up" } else { "down" };
+    act("Tailscale".into(), move || {
+        let out = Command::new("tailscale")
+            .arg(verb)
+            .output()
+            .map_err(|e| format!("cannot run tailscale: {e}"))?;
+        if out.status.success() {
+            return Ok(());
+        }
+        let text = String::from_utf8_lossy(&out.stderr);
+        // Without the right to, it says to run it with sudo, or to make the
+        // user its operator once, which only the user can do.
+        if text.contains("--operator") {
+            return Err("Run once: sudo tailscale set --operator=$USER".into());
+        }
+        Err((text.trim().lines().next())
+            .unwrap_or("tailscale failed")
+            .to_owned())
+    });
+}
+
+/// Joins Proton's `server`: with Proton's library, where it is here, or
+/// else through the connection to Proton, its peer and name changed, and
+/// brought up again, on the port it had.
+pub(super) fn join(vpns: &Vpns, server: &Server) {
+    if vpns.library {
+        proton_connect(&server.name);
+        return;
+    }
+    let Some(p) = vpns.proton_profile() else {
+        return;
+    };
+    let uuid = p.uuid.clone();
+    let (key, ip) = (server.key.clone(), server.ip.clone());
+    let name = format!("ProtonVPN {}", server.name);
+    act(server.name.clone(), move || {
+        let port = port(&uuid).unwrap_or(51820);
+        let peer = format!("{key} allowed-ips=0.0.0.0/0;::/0 endpoint={ip}:{port}");
+        nmcli(&[
+            "connection",
+            "modify",
+            "uuid",
+            &uuid,
+            "connection.id",
+            &name,
+            "wireguard.peers",
+            &peer,
+        ])?;
+        guard(true);
+        nmcli(&["connection", "up", "uuid", &uuid]).map(drop)
+    });
+}
+
+/// Imports Proton's WireGuard `file` and connects through it. NetworkManager
+/// names a connection and its interface after the file, which may be no
+/// interface's name: it reads it through a link named proton0.
+pub(super) fn import(file: &File) {
+    let (path, server) = (file.path.clone(), file.server.clone());
+    act(server.clone(), move || {
+        let dir = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join("tonish");
+        let _ = std::fs::create_dir_all(&dir);
+        let link = dir.join("proton0.conf");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&path, &link).map_err(|e| e.to_string())?;
+        let link_s = link.to_string_lossy().into_owned();
+        let added = nmcli(&["connection", "import", "type", "wireguard", "file", &link_s]);
+        let _ = std::fs::remove_file(&link);
+        // "Connection 'proton0' (UUID) successfully added."
+        let added = added?;
+        let uuid = (added.split(['(', ')']).nth(1))
+            .ok_or_else(|| format!("no connection in {added:?}"))?
+            .to_owned();
+        let name = format!("ProtonVPN {server}");
+        nmcli(&[
+            "connection",
+            "modify",
+            "uuid",
+            &uuid,
+            "connection.id",
+            &name,
+            "connection.autoconnect",
+            "no",
+        ])?;
+        nmcli(&["connection", "up", "uuid", &uuid]).map(drop)
+    });
+}
+
+/// For the settings' pictures of the widget: Proton up on a server in
+/// Frankfurt, and a WireGuard connection of one's own.
+pub(super) fn sample() -> Vpns {
+    let profile = |name: &str, device: &str, state, server: Option<&str>| Profile {
+        name: name.into(),
+        uuid: String::new(),
+        wireguard: true,
+        device: device.into(),
+        state,
+        server: server.map(str::to_owned),
+    };
+    Vpns {
+        profiles: vec![
+            profile("ProtonVPN DE#775", "proton0", State::Up, Some("DE#775")),
+            profile("Office", "", State::Down, None),
+        ],
+        route: "proton0".into(),
+        tailscale: Some(Tailscale {
+            state: State::Up,
+            detail: "example.ts.net".into(),
+        }),
+        library: true,
+        proton: Some(Arc::new(proton::sample())),
+        files: Vec::new(),
+        pending: None,
+        failed: None,
+    }
+}

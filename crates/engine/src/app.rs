@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 /// The wl_output's global name, so that a shell can key per-monitor state on
 /// it for as long as the monitor stays connected. A monitor plugged in again
 /// gets a new one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OutputId(pub u32);
 
 /// The index of the surface in the list [`App::surfaces`] returned for its
@@ -32,6 +32,11 @@ pub struct Output {
     /// Surfaces are drawn at [`Paint::scale`], which is the exact one where
     /// the compositor offers fractional scaling.
     pub scale: i32,
+    /// The monitor's current mode, where the compositor tells it: its
+    /// pixels, as `size` lies, rotated where the monitor is, and its
+    /// refresh rate in millihertz, 0 for one without, such as a virtual
+    /// monitor.
+    pub mode: Option<((i32, i32), i32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -74,7 +79,8 @@ pub struct SurfaceSpec {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum On {
     Surface(OutputId, SurfaceId),
-    Popup,
+    /// The popup on this monitor.
+    Popup(OutputId),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,12 +166,12 @@ pub struct PopupSpec {
     /// Without the grab, it still takes the keyboard when it is clicked,
     /// and gives it up when another window is, as a window does.
     pub on_demand: bool,
-    /// The part that takes the pointer, as x, y, width and height on the
-    /// popup. Clicks elsewhere go to whatever is under it.
-    /// While it holds the grab, the part as it is when the grab starts takes
-    /// the pointer through the grab's own surface: Hyprland lets only that
-    /// surface have the pointer during a grab, not the popup's.
-    pub input: Option<(i32, i32, i32, i32)>,
+    /// The parts that take the pointer, each as x, y, width and height on
+    /// the popup. Clicks elsewhere go to whatever is under it.
+    /// While it holds the grab, the parts as they are when the grab starts
+    /// take the pointer through the grab's own surface: Hyprland lets only
+    /// that surface have the pointer during a grab, not the popup's.
+    pub input: Vec<(i32, i32, i32, i32)>,
     /// Where the surface it opens from is on the popup, for the grab's
     /// surface, which hangs from it.
     pub parent_at: (i32, i32),
@@ -298,26 +304,31 @@ pub trait App {
         Cursor::Default
     }
 
-    /// Only a popup that holds the grab gets the keyboard, so keys arrive
-    /// only then.
+    /// Only a popup gets the keyboard: the one that holds the grab, or one
+    /// that takes it on demand, once clicked. The keys don't say which,
+    /// which the app knows from where it was last clicked.
     fn key(&mut self, _key: Key) {}
 
-    /// Asked after every batch of events, like [`App::to_redraw`]. A popup
-    /// opens when the answer changes to `Some`, changes with it, and closes
-    /// when it is `None`. A click on another of the app's surfaces while it
-    /// holds the grab arrives as [`App::pressed`].
-    fn popup(&self) -> Option<PopupSpec> {
-        None
+    /// Asked after every batch of events, like [`App::to_redraw`]: the
+    /// popups, at most one on each monitor, the monitor of its `parent`, and
+    /// at most one of them holding the grab, since a second grab would have
+    /// to hang from the first. A popup opens when one is asked for on its
+    /// monitor, changes with it, and closes when none is. A click on another
+    /// of the app's surfaces while one holds the grab arrives as
+    /// [`App::pressed`].
+    fn popups(&self) -> Vec<PopupSpec> {
+        Vec::new()
     }
 
-    /// A click outside every surface of the app ended the popup's grab. The
-    /// popup stays until [`App::popup`] answers `None`, so that it can
-    /// animate away.
+    /// A click outside every surface of the app ended the grab. The popup
+    /// that held it stays until [`App::popups`] leaves it out, so that it
+    /// can animate away.
     fn popup_dismissed(&mut self) {}
 
-    /// The engine closed the popup, as when its monitor went away. It does
-    /// not open again until [`App::popup`] answers something else.
-    fn popup_closed(&mut self) {}
+    /// The engine closed the popup on this monitor, as when the monitor went
+    /// away. It does not open again until [`App::popups`] asks for something
+    /// else there.
+    fn popup_closed(&mut self, _output: OutputId) {}
 
     /// Asked after every draw of a surface: whether it moves, so that the
     /// engine draws it again when the compositor is ready for its next
@@ -345,9 +356,10 @@ pub trait App {
     /// The GPU stopped, as [`App::cpu_only`] asked.
     fn gpu_stopped(&mut self) {}
 
-    /// Whether the popup takes the compositor's grab, which a click outside
-    /// ends: one opened from the keyboard, with no button press shortly
-    /// before, which the grab has to name, has the keyboard without it.
+    /// Whether the popup that asks for the grab takes it, which a click
+    /// outside ends: one opened from the keyboard, with no button press
+    /// shortly before, which the grab has to name, has the keyboard without
+    /// it.
     fn popup_grab(&self) -> bool {
         true
     }
@@ -393,8 +405,8 @@ pub trait App {
     /// The GPU has taken over drawing, on this device as OpenGL names it.
     fn gpu_started(&mut self, _device: &str) {}
 
-    /// [`App::draw`] for the popup.
-    fn draw_popup(&mut self, _paint: &mut Paint) {}
+    /// [`App::draw`] for the popup on this monitor.
+    fn draw_popup(&mut self, _output: OutputId, _paint: &mut Paint) {}
 
     /// One line from a client, already trimmed. The engine owns the socket
     /// and the app the meaning of the messages, so that the protocol can grow

@@ -67,7 +67,6 @@ impl Settings {
     /// A press on `hit` while the picker for `kind` is open.
     pub(super) fn press_picker(&mut self, kind: Kind, hit: Option<Hit>) -> Response {
         match hit {
-            Some(Hit::Close) => Response::Close,
             Some(Hit::Look(i)) => {
                 self.picking = None;
                 Response::Change(kind.changes(Look::ALL[i]))

@@ -59,7 +59,7 @@ const APPEARANCE: Tab = Tab {
                     about: "How deep the bar is from its edge, in pixels. Windows keep clear of it and of its gap, and the logo and the clock sit in its middle.",
                     set: |c, v| c.bar.thickness = v.number(),
                     label: "Thickness",
-                    control: slider(24.0, 80.0, 1.0, "px"),
+                    control: slider(10.0, 40.0, 1.0, "px"),
                     get: |c| Value::Number(c.bar.thickness),
                 },
                 Row {
@@ -223,6 +223,20 @@ pub(in crate::settings) const PAGE: Page = Page {
                     get: |c| Value::List(unused(c)),
                 }],
             }],
+        },
+    ],
+};
+
+/// The page as a panel: the widgets are placed and set filling the
+/// monitor, which a press on their section's tab or heading turns to.
+pub(in crate::settings) const PANEL: Page = Page {
+    name: "Bar",
+    tabs: &[
+        APPEARANCE,
+        Tab {
+            name: "Widgets",
+            codes: &[],
+            groups: &[],
         },
     ],
 };

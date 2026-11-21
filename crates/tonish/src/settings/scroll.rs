@@ -186,7 +186,11 @@ impl Settings {
             let now = self.list(size).scrolled(top, by);
             self.font_list = Some(now);
             now != top
-        } else if self.picking.is_some() || self.schemes || self.held.is_some() {
+        } else if self.picking.is_some()
+            || self.schemes
+            || self.painting.is_some()
+            || self.held.is_some()
+        {
             return false;
         } else {
             let run = self.lay(size).run;

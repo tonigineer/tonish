@@ -11,7 +11,7 @@ fn hanging() -> Card {
         size: (1920, 1080),
         grab: true,
         on_demand: false,
-        input: None,
+        input: Vec::new(),
         parent_at: (0, 0),
     };
     let dock = Dock {
@@ -19,14 +19,18 @@ fn hanging() -> Card {
         range: (154.0, 1766.0),
         corners: [None, None],
     };
-    Card::new(
-        spec,
-        vec![dock],
-        (0.0, 1920.0),
-        SIZE,
-        400.0,
-        Config::default().animation,
-    )
+    Card::new(spec, vec![dock], SIZE, 400.0, animation())
+}
+
+/// The shipped motions, but for a neck that breaks 140 pixels out and a
+/// bar that holds the card back by 0.35, which the tests' distances are
+/// measured against: they need more room between a card the neck holds
+/// and one it has let go than the shipped 50 pixels leave.
+fn animation() -> Animation {
+    let mut a = Config::default().animation;
+    a.detaching.distance = 140.0;
+    a.detaching.pull = 0.35;
+    a
 }
 
 fn run(p: &mut Card, seconds: f32) {
@@ -74,7 +78,7 @@ fn grip(p: &Card) -> f32 {
 fn opened_it_rests_where_it_hangs_and_takes_the_pointer_over_the_card() {
     let p = opened();
     assert!(!p.moving());
-    assert_eq!(p.spec.input, Some((260, 44, 280, 180)));
+    assert_eq!(p.spec.input, [(260, 44, 280, 180)]);
 }
 
 #[test]
@@ -99,7 +103,7 @@ fn pulled_far_enough_the_neck_breaks_and_the_card_is_free() {
     assert!(!p.spec.grab);
     run(&mut p, 1.0);
     assert!(p.pose().across > 400.0, "{:?}", p.pose());
-    assert!(p.spec.input.is_some_and(|(_, y, _, _)| y > 400));
+    assert!(p.spec.input.iter().all(|&(_, y, _, _)| y > 400) && !p.spec.input.is_empty());
 }
 
 #[test]
@@ -321,39 +325,55 @@ fn docked_away_from_the_bar_it_is_pinned_and_takes_no_grab() {
     let p = let_go_beside_the_left_side((8.0 + 140.0 + 40.0, 700.0), false);
     assert!(p.pinned() && !p.spec.grab);
     assert!((p.pose().pin - 1.0).abs() < 0.01, "{:?}", p.pose());
-    // On the bar, wherever along it, it is not.
-    let mut p = opened();
+    // Where it opened, unmoved, it is not.
+    let p = opened();
     assert!(!p.pinned() && p.pose().pin == 0.0);
-    drag(&mut p, (400.0, 53.0), (900.0, 140.0));
-    p.release();
-    run(&mut p, 1.0);
-    assert!(!p.pinned());
 }
 
+/// Where its heading has it, 26 in from its right side and 36 down from
+/// its top.
 #[test]
-fn its_pin_takes_a_click_that_starts_and_ends_on_it() {
+fn its_button_takes_a_click_that_starts_and_ends_on_it() {
     let mut p = let_go_beside_the_left_side((8.0 + 140.0 + 40.0, 700.0), false);
-    // From 8 to 288, and down from 610: the pin's middle at 272, 626.
-    let (pin, card) = ((272.0, 626.0), (150.0, 700.0));
+    // From 8 to 288, and down from 610: the button's middle at 262, 646.
+    let (pin, card) = ((262.0, 646.0), (150.0, 700.0));
     assert_eq!(p.cursor(pin), Cursor::Pointer);
-    assert!(p.press_pin(pin) && p.release_pin(pin));
-    assert!(p.press_pin(pin) && !p.release_pin(card));
-    assert!(!p.press_pin(card) && !p.release_pin(pin));
-    // Under the pointer, it grows.
+    assert!(p.press_button(pin) && p.release_button(pin));
+    assert!(p.press_button(pin) && !p.release_button(card));
+    assert!(!p.press_button(card) && !p.release_button(pin));
+    // Pinned, under the pointer, the pin it shows grows.
     p.drag(pin);
     run(&mut p, 0.5);
     assert!(p.pose().pin > 1.1, "{:?}", p.pose());
 }
 
+/// Hanging from the bar, from 260 to 540 and down from 44, it shows a
+/// cross, which closes it as the pin does.
 #[test]
-fn beside_the_bar_on_an_edge_it_runs_on_into_it_is_pinned() {
+fn not_pinned_its_button_takes_a_click_too() {
     let mut p = opened();
-    // The bar from 500 to 1400 along an edge that runs on past it.
-    p.bar = (500.0, 1400.0);
-    drag(&mut p, (400.0, 53.0), (300.0, 53.0));
+    let at = (540.0 - 26.0, 44.0 + 36.0);
+    assert!(!p.pinned() && p.press_button(at) && p.release_button(at));
+}
+
+#[test]
+fn moved_by_its_grip_it_is_pinned_under_the_bar_too() {
+    let mut p = opened();
+    drag(&mut p, (400.0, 53.0), (900.0, 140.0));
     p.release();
     run(&mut p, 1.0);
-    assert!(p.pinned(), "{:?}", p.pose());
+    assert!(p.pinned() && !p.spec.grab, "{:?}", p.pose());
+    assert!((p.pose().across - 90.0).abs() < 0.5, "{:?}", p.pose());
+}
+
+/// A press on the grip that wobbles a little moves nothing.
+#[test]
+fn a_press_on_its_grip_alone_leaves_it_where_it_opened() {
+    let mut p = opened();
+    drag(&mut p, (400.0, 53.0), (403.0, 55.0));
+    p.release();
+    run(&mut p, 1.0);
+    assert!(!p.pinned());
 }
 
 #[test]
@@ -428,7 +448,7 @@ fn as_the_neck_breaks_the_drop_it_leaves_shrinks_away() {
         seen |= p2.pose().collapse.is_some_and(|c| c.left > 0.2);
     }
     assert!(seen);
-    run(&mut p2, 0.5);
+    run(&mut p2, 0.8);
     assert_eq!(p2.pose().collapse, None);
 }
 
@@ -438,7 +458,7 @@ fn its_edge_moved_it_springs_after_it_from_where_it_was() {
     let before = p.edge.at(p.along.value, p.across.value);
     let mut docks = p.docks.clone();
     docks[0].edge.edge = 60.0;
-    p.reframe(docks, (0.0, 1920.0));
+    p.reframe(docks);
     let now = p.edge.at(p.along.value, p.across.value);
     assert!((now.x - before.x).abs() < 1e-3 && (now.y - before.y).abs() < 1e-3);
     run(&mut p, 1.5);
@@ -450,11 +470,71 @@ fn its_edge_moved_it_springs_after_it_from_where_it_was() {
 fn closed_hanging_it_folds_back_and_leaves_waves() {
     let mut p = opened();
     p.close();
-    assert!(!p.spec.grab && p.spec.input.is_none());
+    assert!(!p.spec.grab && p.spec.input.is_empty());
     run(&mut p, 0.4);
     assert!(p.pose().ripple.is_some());
     run(&mut p, 2.0);
     assert!(p.gone());
+}
+
+#[test]
+fn landing_its_far_side_sags_a_few_pixels_and_springs_back_once() {
+    let mut p = hanging();
+    let (mut lowest, mut highest) = (0.0f32, 0.0f32);
+    for _ in 0..90 {
+        p.step(1.0 / 60.0);
+        let landing = p.pose().landing;
+        (lowest, highest) = (lowest.min(landing), highest.max(landing));
+    }
+    assert!(highest > 3.0 && highest < 8.0, "{highest}");
+    assert!(lowest > -0.1, "{lowest}");
+    run(&mut p, 0.5);
+    assert!(!p.moving());
+}
+
+#[test]
+fn what_it_holds_arrives_after_the_drop_and_leaves_as_it_folds() {
+    let mut p = hanging();
+    run(&mut p, 0.15);
+    assert_eq!(p.pose().opened(), 0.0);
+    run(&mut p, 1.0);
+    assert_eq!(p.pose().opened(), 1.0);
+    p.close();
+    run(&mut p, 0.1);
+    assert!(p.pose().opened() < 0.05, "{:?}", p.pose());
+    assert!(p.pose().grow > 0.5, "{:?}", p.pose());
+}
+
+/// However quickly it comes out, it keeps drawing until what it holds has
+/// arrived.
+#[test]
+fn what_it_holds_arrives_after_a_quick_drop_too() {
+    let mut p = hanging();
+    p.anim.popout = Motion::within(0.05);
+    let mut frames = 0;
+    while p.moving() && frames < 120 {
+        p.step(1.0 / 60.0);
+        frames += 1;
+    }
+    assert_eq!(p.pose().opened(), 1.0);
+}
+
+#[test]
+fn the_waves_where_it_docks_run_out_sooner_than_where_it_breaks() {
+    let mut p = opened();
+    pull(&mut p, 100.0);
+    p.release();
+    while p.pose().ripple.is_none() {
+        p.step(1.0 / 60.0);
+    }
+    // A fifth of a second later, through what a broken neck's waves are
+    // after a third.
+    run(&mut p, 0.2);
+    let (_, t) = p.pose().ripple.unwrap();
+    assert!(t > 0.33, "{t}");
+    run(&mut p, 0.45);
+    let (_, t) = p.pose().ripple.unwrap();
+    assert!(t >= p.anim.ripples.duration, "{t}");
 }
 
 #[test]

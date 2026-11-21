@@ -20,6 +20,7 @@ use super::{Net, Reading};
 use crate::changes::Value;
 use crate::fonts::{Face, Family};
 use crate::units::human;
+use crate::widgets::sheet::card;
 use crate::widgets::{Align, Pen, Pressed};
 
 /// Whether the list is open: shared by every monitor's widget, and kept
@@ -352,17 +353,18 @@ fn icon(scene: &mut Scene, kind: Kind, c: Point, s: f32, color: Rgba) {
 }
 
 impl Net {
-    /// The list, under the heading at its right: its rect and each line's.
+    /// The list, under the interfaces counted on the heading, from where
+    /// they start: its rect and each line's.
     fn menu(
         &self,
         [p0, _]: [Point; 2],
         every: &[Interface],
     ) -> ([Point; 2], Vec<([Point; 2], Item)>) {
         let g = |v| self.grown(v);
-        let right = p0.x + g(WIDTH - INSET);
         let (w, line) = (g(196.0), g(24.0));
         let top = p0.y + g(HEADING + 14.0);
-        let x0 = right - w;
+        let x0 = p0.x + g(INSET + 36.0 + 12.0 - 6.0);
+        let right = x0 + w;
         let lines: Vec<_> = (items(every).into_iter().enumerate())
             .map(|(k, item)| {
                 let y = top + g(6.0) + line * k as f32;
@@ -460,7 +462,7 @@ impl Net {
                     center: dot,
                     r: g(3.0),
                     color: if up {
-                        self.colors.good.faded(fade)
+                        self.colors.get().good.faded(fade)
                     } else {
                         Rgba::from_hex(0, 0.0)
                     },
@@ -591,19 +593,6 @@ fn fitted(pen: &mut Pen, face: Face, text: &str, size: f32, room: f32) -> String
         }
     }
     "…".into()
-}
-
-/// A card: `fill` with `tint` over it and a hairline of `edge` round it.
-fn card(scene: &mut Scene, [p0, p1]: [Point; 2], r: f32, fill: Rgba, tint: Rgba, edge: Rgba) {
-    let rounded = |color| RoundedRect {
-        p0,
-        p1,
-        radii: [r; 4],
-        color,
-    };
-    scene.push(rounded(fill));
-    scene.push(rounded(tint));
-    scene.push(rounded(Rgba::from_hex(0, 0.0)).outline(1.0, edge));
 }
 
 /// The hover's title, what it says beside the title, and its lines, each

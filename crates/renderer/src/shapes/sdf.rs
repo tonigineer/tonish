@@ -173,45 +173,34 @@ pub(super) fn room(normal: Point, [lo, hi]: [f32; 2], p: Point) -> f32 {
     (s - lo).min(hi - s).max(0.0)
 }
 
-/// Waves on an edge, as on water after a drop falls in: two groups of
-/// crests running apart from `center`, along the edge, `group` from it by
-/// now, with crests `phase` from it, which run twice as fast as their group
-/// on deep water, so that a crest rises at the back of its group and fades at
-/// its front. Crests only rise out of the edge's side, never into it: a
-/// surface drawn over the bar can add to the bar, not take from it.
+/// Waves on an edge, as on water after a drop falls in, and as Vitreus has
+/// them: two round crests running apart from `center` along the edge,
+/// `reach` from it by now. A train of crests, as on deep water, reads as a
+/// saw at the height Vitreus's rise to. Crests only rise out of the edge's
+/// side, never into it: a surface drawn over the bar can add to the bar, not
+/// take from it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Wave {
     /// Along the edge: x for an edge along the x axis, y for one along the
     /// y axis.
     pub center: f32,
-    /// The highest a crest rises, in logical pixels.
+    /// How high the crests rise, in logical pixels.
     pub amplitude: f32,
-    pub group: f32,
-    pub phase: f32,
+    pub reach: f32,
 }
 
 impl Wave {
-    /// Logical pixels from one crest to the next, and the width of a group,
-    /// which together give it about three crests.
-    pub const LENGTH: f32 = 20.0;
-    pub const SPREAD: f32 = 24.0;
+    /// How round a crest is along the edge, as Vitreus's, ellipses 9 pixels
+    /// round.
+    pub const WIDTH: f32 = 9.0;
 
     /// Its height at `s` along the edge, and that height's slope.
     fn height(&self, s: f32) -> (f32, f32) {
         let r = s - self.center;
-        // The phase within one wavelength, where a GPU's sine and cosine are
-        // as precise as the CPU's: far from 0, NVIDIA's lose digits the CPU
-        // keeps, which shows as a few levels of difference on steep crests.
-        let u = r.abs() - self.group;
-        let v = (r.abs() - self.phase).rem_euclid(Self::LENGTH);
-        let envelope = (-(u / Self::SPREAD).powi(2)).exp();
-        let k = std::f32::consts::PI * 2.0 / Self::LENGTH;
-        let crest = 0.5 + 0.5 * (k * v).cos();
-        let h = self.amplitude * envelope * crest;
+        let u = (r.abs() - self.reach) / Self::WIDTH;
+        let h = self.amplitude * (-u * u).exp();
         // d/d|r|, then the sign of r for d/ds.
-        let slope = self.amplitude
-            * (envelope * (-2.0 * u / (Self::SPREAD * Self::SPREAD)) * crest
-                + envelope * -0.5 * k * (k * v).sin());
+        let slope = h * -2.0 * u / Self::WIDTH;
         // GLSL's sign, which is 0 at 0 where Rust's signum is 1: exactly at
         // the centre, where the two groups meet in a kink, the two backends
         // would otherwise tilt the edge differently.

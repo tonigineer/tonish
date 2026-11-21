@@ -16,6 +16,8 @@ const CORNERS: &[(&str, &str)] = &[
 
 const MODES: &[(&str, &str)] = &[("Auto", "auto"), ("Light", "light"), ("Dark", "dark")];
 
+const HOVER_LAYOUTS: &[(&str, &str)] = &[("Meters", "column"), ("Line", "row")];
+
 pub(in crate::settings) const PAGE: Page = Page {
     name: "Appearance",
     tabs: &[
@@ -126,6 +128,14 @@ pub(in crate::settings) const PAGE: Page = Page {
                             control: slider(0.0, 40.0, 1.0, "px"),
                             get: |c| Value::Number(c.panel.inverse_radius),
                         },
+                        Row {
+                            path: "panel.close_after",
+                            about: "How long a panel hanging from the bar stays once the pointer has gone from it and from the bar without a click, before it closes. 0 keeps it open until a click elsewhere; a panel pulled off the bar stays either way.",
+                            set: |c, v| c.panel.close_after = v.number(),
+                            label: "Close After",
+                            control: slider(0.0, 5000.0, 100.0, "ms"),
+                            get: |c| Value::Number(c.panel.close_after),
+                        },
                     ],
                 },
                 Group {
@@ -138,6 +148,77 @@ pub(in crate::settings) const PAGE: Page = Page {
                         control: slider(0.0, 4.0, 0.5, "px"),
                         get: |c| Value::Number(c.border),
                     }],
+                },
+                Group {
+                    title: "Hovers",
+                    rows: &[
+                        Row {
+                            path: "hover.delay",
+                            about: "How long the pointer rests on a widget before its hover shows.",
+                            set: |c, v| c.hover.delay = v.number(),
+                            label: "Delay",
+                            control: slider(0.0, 3000.0, 50.0, "ms"),
+                            get: |c| Value::Number(c.hover.delay),
+                        },
+                        Row {
+                            path: "hover.layout",
+                            about: "The hover's figures one under another, each with a meter of its share, or side by side on one line, without.",
+                            set: |c, v| c.hover.column = v.text() == "column",
+                            label: "Layout",
+                            control: Control::Choice(HOVER_LAYOUTS),
+                            get: |c| {
+                                Value::Text(if c.hover.column { "column" } else { "row" }.into())
+                            },
+                        },
+                        Row {
+                            path: "hover.size",
+                            about: "The hover's text, as a share of the bar's.",
+                            set: |c, v| c.hover.size = v.number(),
+                            label: "Size",
+                            control: slider(0.6, 1.5, 0.05, "×"),
+                            get: |c| Value::Number(c.hover.size),
+                        },
+                        Row {
+                            path: "hover.radius",
+                            about: "How round the hover's corners are.",
+                            set: |c, v| c.hover.radius = v.number(),
+                            label: "Radius",
+                            control: slider(0.0, 24.0, 1.0, "px"),
+                            get: |c| Value::Number(c.hover.radius),
+                        },
+                        Row {
+                            path: "hover.border",
+                            about: "The width of the line round the hover, which sets it apart from the panels; 0 draws none.",
+                            set: |c, v| c.hover.border = v.number(),
+                            label: "Border",
+                            control: slider(0.0, 3.0, 0.5, "px"),
+                            get: |c| Value::Number(c.hover.border),
+                        },
+                        Row {
+                            path: "hover.shadow",
+                            about: "How dark the shadow under the hover is; 0 draws none.",
+                            set: |c, v| c.hover.shadow = v.number(),
+                            label: "Shadow",
+                            control: slider(0.0, 1.0, 0.05, ""),
+                            get: |c| Value::Number(c.hover.shadow),
+                        },
+                        Row {
+                            path: "hover.colors",
+                            about: "The hover's figures each by a picture or a dot in the colour scheme's colours, or all in its text's.",
+                            set: |c, v| c.hover.colors = *v == Value::Bool(true),
+                            label: "Colours",
+                            control: Control::Toggle,
+                            get: |c| Value::Bool(c.hover.colors),
+                        },
+                        Row {
+                            path: "hover.gap",
+                            about: "How far the hover floats from the bar.",
+                            set: |c, v| c.hover.gap = v.number(),
+                            label: "Gap",
+                            control: slider(0.0, 40.0, 1.0, "px"),
+                            get: |c| Value::Number(c.hover.gap),
+                        },
+                    ],
                 },
             ],
         },
@@ -232,7 +313,7 @@ pub(in crate::settings) const PAGE: Page = Page {
                         },
                         Row {
                             path: "animation.wobble.amount",
-                            about: "How much a panel squashes and stretches as it moves: it stretches along its way while it is fast, and wobbles back into shape once it stops. 0 keeps it rigid.",
+                            about: "How much a panel squashes and stretches as it moves: it stretches along its way while it is fast, wobbles back into shape once it stops, sags as it lands and shakes as it breaks off and docks. 0 keeps it rigid.",
                             set: |c, v| c.animation.wobble.amount = v.number(),
                             label: "Wobble",
                             control: slider(0.0, 2.0, 0.1, "×"),

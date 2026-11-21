@@ -3,14 +3,14 @@
 //! need nothing of the shell.
 
 use engine::{Layer, Side, SurfaceSpec};
-use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape};
+use renderer::{Point, Rgba, RoundedRect, Scene, Shape};
 use serde::Deserialize;
 
 use crate::config::{self, Config};
 use crate::fonts::Fonts;
 use crate::frame::Frame;
 use crate::hang::{self, Edges};
-use crate::widgets::{Clock, Fit, Launcher, Net, Pen, Stats, Switch, Widget, launcher};
+use crate::widgets::{Clock, Fit, Launcher, Net, Os, Pen, Stats, Switch, Widget, launcher};
 
 /// Logical pixels along the panel before its first component and after its
 /// last.
@@ -20,8 +20,6 @@ pub const CAPSULE_INSET: f32 = 4.0;
 /// How far a capsule keeps from the bar's edges at the least, where its
 /// padding would reach past them.
 const CAPSULE_EDGE: f32 = 2.0;
-/// The logo's size across the bar: its ring and the ring's stroke.
-const LOGO: f32 = 2.0 * 8.0 + 2.2 + 2.0;
 
 /// Logical pixels along the panel between two components.
 pub const GAP: f32 = 4.0;
@@ -114,13 +112,21 @@ impl From<Anchor> for engine::Anchor {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Component {
-    /// Scaled by its `f32` to fit the bar.
-    Logo(f32),
     Clock(Clock),
     Switch(Switch),
     Net(Net),
     Stats(Stats),
     Launcher(Launcher),
+    Os(Os),
+    Sound(crate::widgets::sound::Sound),
+    Tray(crate::widgets::tray::Tray),
+    Workspaces(crate::widgets::workspaces::Workspaces),
+    Network(crate::widgets::network::Network),
+    Vpn(crate::widgets::vpn::Vpn),
+    Bluetooth(crate::widgets::bluetooth::Bluetooth),
+    Updates(crate::widgets::updates::Updater),
+    /// Room along the bar, this long.
+    Spacer(f32),
 }
 
 /// The shortest a bar gets, as a share of the monitor's length along it: a
@@ -184,7 +190,9 @@ pub fn layout(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Vec<Pan
         (Part::End, &widgets.right),
     ] {
         for name in names {
-            let capsuled = widgets.capsule.show || own_capsule(name, config);
+            // Room needs no box round it, which would show it as a widget.
+            let capsuled = name != crate::widgets::SPACER
+                && (widgets.capsule.show || own_capsule(name, config));
             if let Some(mut c) = component(name, config, fit, fonts) {
                 if let Component::Launcher(l) = &mut c {
                     l.toward = part;
@@ -209,6 +217,14 @@ fn own_capsule(name: &str, config: &Config) -> bool {
         "launcher" => config.launcher.capsule,
         "switch" => config.switch.capsule,
         "clock" => config.clock.capsule,
+        "os" => config.os.capsule,
+        "sound" => config.sound.capsule,
+        "tray" => config.tray.capsule,
+        "workspaces" => config.workspaces.capsule,
+        "network" => config.network.capsule,
+        "vpn" => config.vpn.capsule,
+        "bluetooth" => config.bluetooth.capsule,
+        "updates" => config.updates.capsule,
         _ => false,
     }
 }
@@ -218,7 +234,40 @@ fn own_capsule(name: &str, config: &Config) -> bool {
 pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Option<Component> {
     let size = config.font.size;
     match name {
-        "logo" => Some(Component::Logo(fit.scale(LOGO))),
+        crate::widgets::SPACER => Some(Component::Spacer(config.spacer.width * fit.zoom)),
+        "os" => Some(Component::Os(Os::new(&config.os, size, fit))),
+        "tray" => Some(Component::Tray(crate::widgets::tray::Tray::new(
+            &config.tray,
+            size,
+            fit,
+        ))),
+        "network" => Some(Component::Network(crate::widgets::network::Network::new(
+            &config.network,
+            size,
+            fit,
+        ))),
+        "vpn" => Some(Component::Vpn(crate::widgets::vpn::Vpn::new(
+            &config.vpn,
+            size,
+            fit,
+        ))),
+        "bluetooth" => Some(Component::Bluetooth(
+            crate::widgets::bluetooth::Bluetooth::new(&config.bluetooth, size, fit),
+        )),
+        "updates" => Some(Component::Updates(crate::widgets::updates::Updater::new(
+            &config.updates,
+            size,
+            fit,
+        ))),
+        "workspaces" => Some(Component::Workspaces(
+            crate::widgets::workspaces::Workspaces::new(&config.workspaces, size, fit),
+        )),
+        "sound" => Some(Component::Sound(crate::widgets::sound::Sound::new(
+            &config.sound,
+            size,
+            fit,
+            fonts,
+        ))),
         "net" => Some(Component::Net(Net::new(&config.net, fit, size, fonts))),
         "system" => Some(Component::Stats(Stats::system(
             &config.system,
@@ -504,7 +553,10 @@ impl Panel {
         for (k, c) in self.components.iter().enumerate() {
             let (x, y) = self.middle(k, size);
             let center = Point::new(origin.x + x, origin.y + y);
-            if let Some(capsule) = self.capsule.filter(|_| self.capsuled[k]) {
+            // A launcher without its icon takes no room, and has nothing
+            // to hold.
+            let shown = c.length() > 0.0;
+            if let Some(capsule) = self.capsule.filter(|_| self.capsuled[k] && shown) {
                 self.draw_capsule(scene, center, (self.span(k), c.across()), capsule, pen);
             }
             c.draw(scene, center, pen);
@@ -583,53 +635,76 @@ impl Component {
     /// How far across the bar it reaches, for the capsule round it.
     pub fn across(&self) -> f32 {
         match self {
-            Component::Logo(k) => LOGO * k,
             Component::Clock(c) => c.across(),
             Component::Switch(s) => s.across(),
             Component::Net(n) => n.across(),
             Component::Stats(s) => s.across(),
             Component::Launcher(l) => l.across(),
+            Component::Os(o) => o.across(),
+            Component::Sound(s) => s.across(),
+            Component::Tray(t) => t.across(),
+            Component::Workspaces(w) => w.across(),
+            Component::Network(n) => n.across(),
+            Component::Vpn(v) => v.across(),
+            Component::Bluetooth(b) => b.across(),
+            Component::Updates(u) => u.across(),
+            Component::Spacer(_) => 0.0,
         }
     }
 
     pub fn length(&self) -> f32 {
         match self {
-            Component::Logo(k) => 32.0 * k,
             Component::Clock(c) => c.length(),
             Component::Switch(s) => s.length(),
             Component::Net(n) => n.length(),
             Component::Stats(s) => s.length(),
             Component::Launcher(l) => l.length(),
+            Component::Os(o) => o.length(),
+            Component::Sound(s) => s.length(),
+            Component::Tray(t) => t.length(),
+            Component::Workspaces(w) => w.length(),
+            Component::Network(n) => n.length(),
+            Component::Vpn(v) => v.length(),
+            Component::Bluetooth(b) => b.length(),
+            Component::Updates(u) => u.length(),
+            Component::Spacer(length) => *length,
         }
     }
 
     pub fn widget(&self) -> Option<&dyn Widget> {
         match self {
-            Component::Logo(_) | Component::Switch(_) => None,
+            Component::Switch(_) | Component::Spacer(_) => None,
             Component::Clock(c) => Some(c),
             Component::Net(n) => Some(n),
             Component::Stats(s) => Some(s),
             Component::Launcher(l) => Some(l),
+            Component::Os(o) => Some(o),
+            Component::Sound(s) => Some(s),
+            Component::Tray(t) => Some(t),
+            Component::Workspaces(w) => Some(w),
+            Component::Network(n) => Some(n),
+            Component::Vpn(v) => Some(v),
+            Component::Bluetooth(b) => Some(b),
+            Component::Updates(u) => Some(u),
         }
     }
 
     pub fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
         match self {
-            Component::Logo(k) => {
-                let t = pen.theme;
-                let dot = Circle {
-                    center,
-                    r: 2.6 * k,
-                    color: t.primary,
-                };
-                scene.push(Circle { r: 8.0 * k, ..dot }.outline(2.2 * k, t.primary));
-                scene.push(dot);
-            }
             Component::Clock(c) => c.draw(scene, center, pen),
             Component::Switch(s) => s.draw(scene, center, pen),
             Component::Net(n) => n.draw(scene, center, pen),
             Component::Stats(s) => s.draw(scene, center, pen),
             Component::Launcher(l) => l.draw(scene, center, pen),
+            Component::Os(o) => o.draw(scene, center, pen),
+            Component::Sound(s) => s.draw(scene, center, pen),
+            Component::Tray(t) => t.draw(scene, center, pen),
+            Component::Workspaces(w) => w.draw(scene, center, pen),
+            Component::Network(n) => n.draw(scene, center, pen),
+            Component::Vpn(v) => v.draw(scene, center, pen),
+            Component::Bluetooth(b) => b.draw(scene, center, pen),
+            Component::Updates(u) => u.draw(scene, center, pen),
+            Component::Spacer(_) => {}
         }
     }
 }

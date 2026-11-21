@@ -125,7 +125,7 @@ fn gather() {
         let now = Instant::now();
         if let Some(pace) = wanted.system.filter(|_| next_system <= now) {
             let reading = read_system(details.0);
-            with(|s| s.system.feed(now, reading));
+            with(|s| s.system.feed(reading));
             next_system = now + pace;
         }
         if let Some((pace, device)) = wanted.gpu.filter(|_| next_gpu <= now) {
@@ -150,9 +150,7 @@ fn gather() {
 struct SystemFiles {
     ticks: (Ticks, Vec<Ticks>),
     memory: Memory,
-    load: ([f32; 3], (u32, u32)),
-    uptime: u64,
-    net: (u64, u64),
+    load: [f32; 3],
     frequency: Option<f32>,
     temperature: Option<f32>,
 }
@@ -162,9 +160,7 @@ fn read_system(details: bool) -> SystemFiles {
     SystemFiles {
         ticks: proc::ticks(&read("/proc/stat")),
         memory: proc::memory(&read("/proc/meminfo")),
-        load: proc::load(&read("/proc/loadavg")),
-        uptime: proc::uptime(&read("/proc/uptime")),
-        net: crate::widgets::net::card_totals(&read("/proc/net/dev")),
+        load: proc::load(&read("/proc/loadavg")).0,
         frequency: details
             .then(|| proc::frequency(Path::new("/sys/devices/system/cpu")))
             .flatten(),
@@ -174,9 +170,9 @@ fn read_system(details: bool) -> SystemFiles {
     }
 }
 
-/// What the next reading's shares and rates are worked out from: when the
-/// last was, the CPUs' ticks then, all and each, and the network's bytes.
-type Last = (Instant, (Ticks, Vec<Ticks>), (u64, u64));
+/// What the next reading's shares are worked out from: the CPUs' ticks at
+/// the last, all and each.
+type Last = (Ticks, Vec<Ticks>);
 
 /// The system's figures so far.
 #[derive(Debug, Default)]
@@ -189,18 +185,13 @@ struct System {
 }
 
 impl System {
-    fn feed(&mut self, at: Instant, f: SystemFiles) {
-        if let Some((then, (all, each), (rx, tx))) = &self.last {
+    fn feed(&mut self, f: SystemFiles) {
+        if let Some((all, each)) = &self.last {
             let r = &mut self.now;
             r.cpu = f.ticks.0.busy_since(*all);
             r.cores = (f.ticks.1.iter().zip(each))
                 .map(|(n, b)| n.busy_since(*b))
                 .collect();
-            let secs = at.duration_since(*then).as_secs_f32().max(0.001);
-            r.net = (
-                f.net.0.saturating_sub(*rx) as f32 / secs,
-                f.net.1.saturating_sub(*tx) as f32 / secs,
-            );
             self.history.push_back((r.cpu, f.memory.share()));
             while self.history.len() > KEPT {
                 self.history.pop_front();
@@ -208,12 +199,11 @@ impl System {
         }
         let r = &mut self.now;
         r.memory = f.memory;
-        (r.load, r.tasks) = f.load;
-        r.uptime = f.uptime;
+        r.load = f.load;
         r.frequency = f.frequency;
         r.temperature = f.temperature;
         r.read = self.last.is_some();
-        self.last = Some((at, f.ticks, f.net));
+        self.last = Some(f.ticks);
     }
 }
 
@@ -228,12 +218,6 @@ pub(crate) struct SystemReading {
     pub cores: Vec<f32>,
     pub memory: Memory,
     pub load: [f32; 3],
-    /// Tasks running, and in all.
-    pub tasks: (u32, u32),
-    /// Seconds since boot.
-    pub uptime: u64,
-    /// The cards' bytes a second, down and up.
-    pub net: (f32, f32),
     /// The CPU's clock in MHz and its temperature in °C, while a panel
     /// shows them.
     pub frequency: Option<f32>,
@@ -310,7 +294,7 @@ pub(super) fn gpu(n: usize) -> GpuReading {
 mod tests {
     use super::*;
 
-    fn files(busy: u64, total: u64, rx: u64) -> SystemFiles {
+    fn files(busy: u64, total: u64) -> SystemFiles {
         SystemFiles {
             ticks: (
                 Ticks {
@@ -327,26 +311,23 @@ mod tests {
                 available: 75,
                 ..Memory::default()
             },
-            load: ([1.0, 2.0, 3.0], (2, 300)),
-            uptime: 60,
-            net: (rx, 0),
+            load: [1.0, 2.0, 3.0],
             frequency: None,
             temperature: None,
         }
     }
 
     #[test]
-    fn shares_and_rates_come_from_two_readings() {
+    fn shares_come_from_two_readings() {
         let mut s = System::default();
-        let t0 = Instant::now();
-        s.feed(t0, files(100, 1000, 0));
+        s.feed(files(100, 1000));
         assert!(!s.now.read, "one reading has no shares yet");
         assert!(s.history.is_empty());
-        s.feed(t0 + Duration::from_secs(2), files(400, 2000, 4096));
+        s.feed(files(400, 2000));
         assert!(s.now.read);
         assert_eq!(s.now.cpu, 0.3);
         assert_eq!(s.now.cores, [0.3]);
-        assert_eq!(s.now.net, (2048.0, 0.0));
+        assert_eq!(s.now.load, [1.0, 2.0, 3.0]);
         assert_eq!(s.now.memory.share(), 0.25);
         assert_eq!(s.history, [(0.3, 0.25)]);
     }

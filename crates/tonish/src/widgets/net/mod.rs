@@ -20,7 +20,7 @@ use std::cell::Cell;
 use std::time::Duration;
 
 use jiff::Zoned;
-use renderer::{Point, Scene};
+use renderer::{Point, Rgba, Scene};
 
 use super::{Fit, Pen, Pressed, Widget};
 use crate::config::{self, PingStyle};
@@ -29,6 +29,30 @@ use crate::panel::Orientation;
 use crate::units::human;
 
 pub(crate) use traffic::Reading;
+
+/// Upload's and download's colours, and a ping's from good to bad, as a
+/// scheme has them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Palette {
+    pub up: Rgba,
+    pub down: Rgba,
+    pub good: Rgba,
+    pub warn: Rgba,
+    pub bad: Rgba,
+}
+
+impl Default for Palette {
+    fn default() -> Self {
+        let hex = |h: u32| Rgba::from_hex(h, 1.0);
+        Self {
+            up: hex(0xc9a96e),
+            down: hex(0x7fa7d9),
+            good: hex(0x8fbf7f),
+            warn: hex(0xd9b45a),
+            bad: hex(0xd9665a),
+        }
+    }
+}
 
 /// The rates the widest a rate is measured from, in four characters.
 const WIDEST: [&str; 3] = ["999K", "9.9M", "999B"];
@@ -46,7 +70,9 @@ pub struct Net {
     host: String,
     /// The interfaces the settings count, none for every card.
     adapters: Vec<String>,
-    colors: config::NetColors,
+    paints: config::NetColors,
+    /// `paints` as the scheme last drawn in has them.
+    colors: Cell<Palette>,
     /// The values' fontconfig pattern and size, and the widest a rate is in
     /// it, measured as the widget is made.
     face: String,
@@ -89,7 +115,8 @@ impl Net {
             style: net.ping_style,
             host: net.ping_host.clone(),
             adapters: net.adapters.clone(),
-            colors: net.colors,
+            paints: net.colors,
+            colors: Cell::new(Palette::default()),
             face,
             value: net.font.size,
             rate_w,
@@ -102,6 +129,28 @@ impl Net {
         };
         out.fit(fit);
         out
+    }
+
+    /// Its colours in scheme `t`, or its own where the settings say so.
+    fn palette(&self, t: &crate::theme::Theme) -> Palette {
+        let p = &self.paints;
+        if p.custom {
+            Palette {
+                up: p.up.unwrap_or(t.primary),
+                down: p.down.unwrap_or(t.secondary),
+                good: p.good.unwrap_or(t.good),
+                warn: p.warn.unwrap_or(t.alert),
+                bad: p.bad.unwrap_or(t.bad),
+            }
+        } else {
+            Palette {
+                up: t.primary,
+                down: t.secondary,
+                good: t.good,
+                warn: t.alert,
+                bad: t.bad,
+            }
+        }
     }
 
     /// `v` from the panel's layout at the shipped size, at the bar's.
@@ -119,14 +168,6 @@ impl Net {
 /// the widget, or with none, for no bar holding it, not at all.
 pub fn follow(net: Option<&config::Net>) {
     traffic::follow(net);
-}
-
-/// The bytes received and sent since boot by the cards in `dev`, as
-/// `/proc/net/dev` lists them, summed as the traffic counts them by
-/// default.
-pub(crate) fn card_totals(dev: &str) -> (u64, u64) {
-    let (rx, tx, _) = traffic::sum(dev, &[], traffic::look);
-    (rx, tx)
 }
 
 /// Ends the `ping` the traffic runs, before a new build starts in this
@@ -151,6 +192,7 @@ impl Widget for Net {
     }
 
     fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
+        self.colors.set(self.palette(pen.theme));
         self.draw_bar(scene, center, pen, &traffic::reading(self.seconds));
     }
 
@@ -159,15 +201,50 @@ impl Widget for Net {
         format!("down {} up {}", human(r.down, "B/s"), human(r.up, "B/s"))
     }
 
+    fn panel_button(&self) -> (f32, f32) {
+        let (x, y) = crate::widgets::sheet::BUTTON;
+        (self.grown(x), self.grown(y))
+    }
+
     fn panel_size(&self) -> (f32, f32) {
         self.card_size()
     }
 
     /// The ping, which the bar shows only as a bar: its rates it shows
     /// already.
-    fn hover(&self, _now: &Zoned) -> Option<String> {
-        self.ping
-            .then(|| card::ping_text(traffic::reading(0).ping, "No answer", "Pinging"))
+    fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
+        use super::glyphs::Glyph;
+        use super::hover::{Mark, Tone};
+        let r = traffic::reading(0);
+        let c = self.colors.get();
+        // A rate on a log scale, as the bar's histogram has it, full at
+        // 10 MB/s.
+        let scale = |rate: f32| rate.max(1.0).log10() / 7.0;
+        let mut h = super::Hover::default()
+            .meter(
+                Mark::Sign("↓"),
+                Tone::Own(c.down),
+                scale(r.down),
+                human(r.down, "B/s"),
+            )
+            .meter(
+                Mark::Sign("↑"),
+                Tone::Own(c.up),
+                scale(r.up),
+                human(r.up, "B/s"),
+            );
+        if self.ping {
+            let (tone, quick) = match r.ping {
+                Some(Some(ms)) if ms < 50.0 => (Tone::Own(c.good), 1.0 - ms / 200.0),
+                Some(Some(ms)) if ms < 100.0 => (Tone::Own(c.warn), 1.0 - ms / 200.0),
+                Some(Some(ms)) => (Tone::Own(c.bad), 1.0 - ms / 200.0),
+                Some(None) => (Tone::Own(c.bad), 0.0),
+                None => (Tone::Faint, 0.0),
+            };
+            let ping = card::ping_text(r.ping, "lost", "…");
+            h = h.meter(Mark::Glyph(Glyph::Signal), tone, quick, ping);
+        }
+        Some(h)
     }
 
     fn draw_panel(
@@ -178,6 +255,7 @@ impl Widget for Net {
         pointer: Option<Point>,
         pen: &mut Pen,
     ) {
+        self.colors.set(self.palette(pen.theme));
         let reading = traffic::reading(self.graph);
         let open = adapters::is_open();
         self.draw_card(scene, rect, fade, pointer, pen, &reading, open);
