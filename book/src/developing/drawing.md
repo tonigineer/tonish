@@ -9,7 +9,7 @@ A shape in tonish isn't a set of pixels or a path. It's a function that gives th
 
 The GPU's fragment shader works with the same number, so the CPU and the GPU draw the same scenes, see [The GPU](#the-gpu).
 
-The shapes so far are `Rect`, `RoundedRect`, with a radius of its own at each corner, and `Circle`; `Fillet`, a concave corner, which laid between two shapes of the same colour joins them in a curve; `Liquid`, a rounded box melted into an edge, straight or with waves on it, as the settings panel into the bar; `Rim`, the space between a rectangle's edge and a rounded rectangle inside it with a box joined into it, as the frame round the monitor with the bar; `Text`, a line of text; `Bitmap`, a picture in pixels of their own colours, such as an app's icon; `Outline`, which draws any shape as a band around its edge; and `Clip`, which shows any shape only inside a `Window`. Every shape implements the `Shape` trait in `crates/renderer/src/shapes/`, one file per shape:
+The shapes so far are `Rect`, `RoundedRect`, with a radius of its own at each corner, and `Circle`; `Fillet`, a concave corner, which laid between two shapes of the same colour joins them in a curve; `Liquid`, a rounded box melted into an edge, straight or with waves on it, as a panel into the bar; `Rim`, the space between a rectangle's edge and a rounded rectangle inside it with a box joined into it, as the frame round the monitor with the bar; `Text`, a line of text; `Bitmap`, a picture in pixels of their own colours, such as an app's icon; `Outline`, which draws any shape as a band around its edge; and `Clip`, which shows any shape only inside a `Window`. Every shape implements the `Shape` trait in `crates/renderer/src/shapes/`, one file per shape:
 
 | Method | What it gives |
 |---|---|
@@ -24,7 +24,7 @@ The shapes so far are `Rect`, `RoundedRect`, with a radius of its own at each co
 
 ## Windows
 
-A `Window` is a box with a fade at each of its edges: from the edge, what is drawn fades in over that many pixels, eased, or with no fade is cut as a shape's own edge is, across one physical pixel. The settings panel's rows show in one, fading where more of them lie beyond, as do its tabs, where the strip runs past its room. `Scene::set_window` clips every shape pushed after it, so that whatever draws a part of a surface needs no window of its own, and gives back the window before, to put back after.
+A `Window` is a box with a fade at each of its edges: from the edge, what is drawn fades in over that many pixels, eased, or with no fade is cut as a shape's own edge is, across one physical pixel. The settings' rows show in one, fading where more of them lie beyond, as do its tabs, where the strip runs past its room. `Scene::set_window` clips every shape pushed after it, so that whatever draws a part of a surface needs no window of its own, and gives back the window before, to put back after.
 
 The window isn't part of a shape's distance. Both backends multiply a pixel's coverage by `Window::coverage`, which `shape.frag` and `text.frag` have again as `window_coverage`, so it cuts text too, which has coverage rather than a distance, and an outline of a clipped shape follows the shape rather than the cut. A clipped shape's bounds, and its `inside`, stop where the window does not show it whole, so the rasteriser's solid stretches need no look at the window, and the GPU's quad stops at the window.
 
@@ -41,6 +41,8 @@ A panel is almost all solid background, so almost no pixel needs the distance. D
 `inside` and `hole` may give a shorter stretch than the true one, which only costs time, but never a longer one, which would paint over an antialiased edge. Both return `None` by default, so a new shape draws correctly before it has them, only more slowly.
 
 The solid and empty stretches must not change a single byte of the result. [The reference test](testing.md#unit-tests) in `cpu.rs`, `solid_and_empty_stretches_change_no_pixel`, holds `draw` against the plain algorithm, every pixel of the buffer through `distance`.
+
+The engine draws into buffers from one shared-memory pool, sctk's `SlotPool`, a new one for each frame while the compositor holds the frames before. The kernel gives the pool's memory page by page as the rasteriser first writes to it, so the first frames of a popup as large as the monitor each pay for fresh pages: the settings' first opening at 3840×2160 faulted in 95 MB, and its first three frames took 11 to 25 ms where later openings took 4 to 7. The pool never shrinks and reuses freed slots first, so `Engine::warm_pool` writes once to three frames of the largest monitor, after the first frame, and every later buffer comes from memory already written. It does so only while the CPU draws the popups, with `--disable-gpu`, CPU Only, or after the GPU has failed: EGL draws into buffers of its own, and warming the pool for it would only hold memory. The pool holds that memory from the first frame rather than from the first panel, about 100 MB at 3840×2160.
 
 ## The GPU
 

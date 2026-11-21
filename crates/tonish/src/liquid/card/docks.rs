@@ -26,16 +26,6 @@ impl Card {
             self.step(0.0);
             return;
         }
-        if self.covers() {
-            // It stays over the monitor, on the bar's edge as it is now,
-            // which it lands on again.
-            self.docks = docks;
-            self.switch(self.docks[0]);
-            let middle = self.edge.local((self.size.0 / 2.0, self.size.1 / 2.0));
-            self.aim_middle(middle, RESIZE);
-            self.step(0.0);
-            return;
-        }
         let on_bar = !self.out && self.docks.first().is_some_and(|d| d.edge == self.edge);
         let (edge, along) = (self.edge, self.along.value);
         let far = |d: &Dock| {
@@ -60,8 +50,8 @@ impl Card {
         self.step(0.0);
     }
 
-    /// Grows or shrinks to `size`, on `docks` made for that size, as the
-    /// settings do to fill the monitor and back: docked again on the bar,
+    /// Grows or shrinks to `size`, on `docks` made for that size, as a
+    /// widget's panel does to what it holds: docked again on the bar,
     /// wherever it was, as close to `along` it as it may hang, or else to
     /// where it hangs now.
     pub fn resize(&mut self, size: (f32, f32), docks: Vec<Dock>, along: Option<f32>) {
@@ -77,33 +67,6 @@ impl Card {
         self.out = false;
         self.aim_middle((hang.along, hang.across), RESIZE);
         self.step(0.0);
-    }
-
-    /// Leaves its edge, joined to none, and grows over all of the monitor,
-    /// `screen` large, rounding its corners as the monitor's are, by
-    /// `radius`, as the settings do to fill it: no longer a panel of the bar,
-    /// though on the bar's edge, which it lands on again.
-    pub fn cover(&mut self, screen: (f32, f32), radius: f32) {
-        self.screen_radius = radius;
-        self.size = screen;
-        self.held = None;
-        self.switch(self.docks[0]);
-        self.out = false;
-        aim(&mut self.sized.0, screen.0, RESIZE);
-        aim(&mut self.sized.1, screen.1, RESIZE);
-        let middle = self.edge.local((screen.0 / 2.0, screen.1 / 2.0));
-        self.aim_middle(middle, RESIZE);
-        aim(&mut self.covering, 1.0, RESIZE);
-        // Landing again, its neck grows in rather than appear.
-        self.neck = Spring::new(0.0);
-        self.step(0.0);
-    }
-
-    /// Shrinks from covering the monitor to `size`, on `docks` made for that
-    /// size, and lands on the bar again, as close to `along` as it may hang.
-    pub fn uncover(&mut self, size: (f32, f32), docks: Vec<Dock>, along: Option<f32>) {
-        aim(&mut self.covering, 0.0, RESIZE);
-        self.resize(size, docks, along);
     }
 
     /// Its sides, but the one it hangs by, as edges another card may dock
@@ -278,11 +241,6 @@ impl Card {
         } else {
             self.hang_at(along);
         }
-    }
-
-    /// Whether it covers the monitor, or is on its way there.
-    pub fn covers(&self) -> bool {
-        self.covering.target > 0.5
     }
 
     /// From 0 while it grows or shrinks to 1 once it is all but its size,

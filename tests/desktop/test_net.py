@@ -1,7 +1,7 @@
 import re
 import time
 
-from harness import SURFACE
+from harness import SURFACE, wait_for
 
 # The traffic alone at the end of the bar along the top, 44 high, without
 # its ping, which would reach out of the machine; and its panel below it,
@@ -72,9 +72,18 @@ def test_on_a_bar_down_a_side_every_widget_keeps_inside_it(desktop):
     desktop.hide_hud()
     # Beside the bar, from 2 past its edge, everything is the background,
     # as far from the bar as any widget could reach, 40 at the most; clear
-    # of the monitor's round corners, 14 round.
-    shot = desktop.pixels()
-    ground = shot.at(600, 600)
-    for y in range(16, 1080 - 16, 4):
-        row = [shot.at(x, y) for x in range(30, 70, 2)]
-        assert all(p == ground for p in row), f"at {y}: {row}"
+    # of the monitor's round corners, 14 round. Once the figures in the
+    # corner have gone, which sway may show for a frame after the answer.
+    stray = []
+
+    def clear():
+        shot = desktop.pixels()
+        ground = shot.at(600, 600)
+        rows = (
+            (y, [shot.at(x, y) for x in range(30, 70, 2)])
+            for y in range(16, 1080 - 16, 4)
+        )
+        stray[:] = [(y, row) for y, row in rows if any(p != ground for p in row)][:1]
+        return not stray
+
+    assert wait_for(clear), f"at {stray}"

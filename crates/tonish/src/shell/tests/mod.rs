@@ -6,6 +6,7 @@ mod carrying;
 mod frame;
 mod launcher;
 mod messages;
+mod modal;
 mod panel;
 mod reload;
 mod scale;
@@ -46,17 +47,88 @@ fn shell_on_dp1(source: &str) -> Shell {
 
 const SHIPPED: &str = "return {}";
 
+/// Takes the grip at `grip` and pulls the card off the bar, then docks it
+/// to the left side of a frame 8 wide, low on the monitor, where it is
+/// pinned.
+fn pin(shell: &mut Shell, grip: (f32, f32)) {
+    shell.pressed(POPUP, grip, Button::Left);
+    for (x, y) in [
+        (grip.0, 300.0),
+        (grip.0, 600.0),
+        (300.0, 550.0),
+        (178.0, 509.0),
+    ] {
+        shell.moved(POPUP, (x, y));
+        play(shell, 0.2);
+    }
+    shell.released(POPUP, (178.0, 509.0), Button::Left);
+    play(shell, 1.5);
+}
+
+/// The grip of the active card, 9 below the middle of its top.
+fn grip(shell: &Shell) -> (f32, f32) {
+    let [p0, p1] = shell.popup.as_ref().unwrap().rect();
+    ((p0.x + p1.x) / 2.0, p0.y + 9.0)
+}
+
 /// The shipped settings, opening from a right-click at `x` on the bar along
 /// the top.
-fn opening(x: f32) -> Shell {
+fn settings_opening(x: f32) -> Shell {
     let mut shell = shell_on_dp1(SHIPPED);
     shell.pressed(bar(), (x, 20.0), Button::Right);
     shell
 }
 
-/// As [`opening`], a second and a half later, open and at rest.
-fn opened(x: f32) -> Shell {
-    let mut shell = opening(x);
+/// As [`settings_opening`], a second and a half later, open and at rest.
+fn settings_opened(x: f32) -> Shell {
+    let mut shell = settings_opening(x);
+    play(&mut shell, 1.5);
+    shell
+}
+
+/// Settings `fields`, the fields of a Luau table, with the clock alone in
+/// the middle of the bar.
+fn clock_and(fields: &str) -> String {
+    format!(
+        r#"return {{ widgets = {{ left = {{}}, center = {{ "clock" }}, right = {{}} }}, {fields} }}"#
+    )
+}
+
+/// Where widget `name`'s middle is on DP-1's bar, on the bar's surface.
+fn widget_on_bar(shell: &mut Shell, name: &str) -> (f32, f32) {
+    let surface = panel_surface(shell);
+    let m = &shell.monitors[&OutputId(1)];
+    let p = m.panel(surface).unwrap();
+    let k = (p.components.iter())
+        .position(|c| c.widget().is_some_and(|w| w.name() == name))
+        .unwrap();
+    p.middle(k, p.size(m.size()))
+}
+
+/// Where the clock's middle is on DP-1's bar, on the bar's surface.
+fn clock(shell: &mut Shell) -> (f32, f32) {
+    widget_on_bar(shell, "clock")
+}
+
+/// Settings `source`, the clock's panel opening from a click on the clock.
+fn panel_opening_on(source: &str) -> Shell {
+    let mut shell = shell_on_dp1(source);
+    let on = panel_on(&mut shell);
+    let at = clock(&mut shell);
+    shell.pressed(on, at, Button::Left);
+    shell
+}
+
+/// The clock alone in the middle of the bar along the top, its panel
+/// opening from a click on it: 280 wide and 384 deep, from 820 to 1100
+/// and from the bar's edge at 44 down to 428.
+fn panel_opening() -> Shell {
+    panel_opening_on(&clock_and(""))
+}
+
+/// As [`panel_opening`], a second and a half later, open and at rest.
+fn panel_opened() -> Shell {
+    let mut shell = panel_opening();
     play(&mut shell, 1.5);
     shell
 }

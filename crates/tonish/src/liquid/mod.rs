@@ -2,8 +2,8 @@
 //! drop, can be pulled off it on a neck of goo, left anywhere and docked
 //! again, to the bar or to any other straight edge it is given, such as the
 //! frame's, and folds back into the edge it hangs from, as pleama's cards
-//! do. The settings panel is one; any panel that opens from
-//! the bar can be another, with a size of its own.
+//! do. Any panel that opens from the bar can be one, with a size of its
+//! own; the settings are one with no liquid, over the whole monitor.
 //!
 //! [`Edge`] is where an edge runs, and a [`Dock`] where along it a card may
 //! hang. [`Card`] is a card's life on springs and under the pointer, [`Pose`]

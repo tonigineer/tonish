@@ -1,7 +1,7 @@
+mod animation;
 mod controls;
 mod fields;
 mod fonts;
-mod full;
 mod metrics;
 mod pages;
 mod schemes;
@@ -29,9 +29,9 @@ fn m() -> Metrics {
     Metrics::default()
 }
 
-/// The card as a panel, at the shipped font.
+/// The card, which covers the monitor.
 fn size() -> (f32, f32) {
-    m().size()
+    SCREEN
 }
 
 /// Scrolled `at`, still.
@@ -57,26 +57,16 @@ fn some() -> Changes {
     c
 }
 
+/// The card, a little way in from the monitor's corner, so that a test
+/// tells where on the card from where on the monitor.
 fn card() -> [Point; 2] {
-    card_of((false, size()))
-}
-
-/// The card of `s`, at the same place filling the monitor as a panel,
-/// which only its size tells.
-fn card_of((full, panel): (bool, (f32, f32))) -> [Point; 2] {
-    let (w, h) = if full { SCREEN } else { panel };
+    let (w, h) = size();
     [Point::new(100.0, 50.0), Point::new(100.0 + w, 50.0 + h)]
 }
 
-/// A press at `at` on the panel, or on the card filling the monitor where
-/// it does, which has changed nothing.
+/// A press at `at` on the card, which has changed nothing.
 fn press(s: &mut Settings, at: (f32, f32), config: &Config) -> Response {
-    s.press(at, card_of((s.full, size())), config, SCREEN, &none())
-}
-
-/// The size of the card of `s`, filling the monitor or a panel.
-fn size_of(s: &Settings) -> (f32, f32) {
-    if s.full { SCREEN } else { size() }
+    s.press(at, card(), config, SCREEN, &none())
 }
 
 /// The page and the tab row `path` is on.
@@ -100,8 +90,8 @@ fn unfold(s: &mut Settings, tab: usize) {
 }
 
 /// The page and the tab row `path` is on, as [`place`] finds it, or for a
-/// widget's row, the Bar page filling the monitor, which alone shows a
-/// widget's settings, and its strip's section, with the widget shown there.
+/// widget's row, the Bar page and its strip's section, with the widget
+/// shown there.
 fn place_in(s: &mut Settings, path: &str, config: &Config) -> (usize, usize) {
     let on = |t: &Tab| (t.groups.iter()).any(|g| g.rows.iter().any(|r| r.path == path));
     if PAGES.iter().any(|p| p.tabs.iter().any(on)) {
@@ -111,7 +101,6 @@ fn place_in(s: &mut Settings, path: &str, config: &Config) -> (usize, usize) {
         .find(|k| widget_rows(k.name).iter().any(|r| r.path == path))
         .unwrap()
         .name;
-    s.full = true;
     s.take_parts(config);
     s.selected = Some(name.into());
     let page = PAGES.iter().position(|p| p.name == "Bar").unwrap();
@@ -160,18 +149,9 @@ fn show_with(s: &mut Settings, size: (f32, f32), path: &str, config: &Config) ->
     p
 }
 
-/// Row `path`, on the panel, or for a widget's row, filling the monitor,
-/// scrolled to.
+/// Row `path` on the card, scrolled to.
 fn show(s: &mut Settings, path: &str) -> Placed {
-    let on_a_page = (PAGES.iter()).any(|p| {
-        (p.tabs.iter()).any(|t| {
-            t.groups
-                .iter()
-                .any(|g| g.rows.iter().any(|r| r.path == path))
-        })
-    });
-    let size = if on_a_page { size() } else { SCREEN };
-    show_on(s, size, path)
+    show_on(s, size(), path)
 }
 
 /// The page scrolled to where a press on tab `tab` takes it, its section

@@ -1,19 +1,27 @@
 //! The system's fonts, as fontconfig picks them for a family and a weight,
-//! each loaded at its first use rather than at start, so that tonish starts
-//! as fast without text. A font once loaded stays, so that going back to it,
-//! as the settings' animations go through families, loads nothing again.
+//! each loaded once it is chosen or first used rather than at start, so
+//! that tonish starts as fast without text.
+//!
+//! A face takes 20 to 35 times its file's size once fontdue has built its
+//! outlines, 177 MB for one CJK family, so tonish keeps only the faces in
+//! use, and each once, by the file fontconfig names for it. Those the
+//! settings name stay until a change of the settings after which nothing
+//! asks for them. The face the list of fonts' line shows stays only while
+//! it shows it. What goes is freed on a thread, then trimmed, since glibc
+//! keeps freed memory for itself until a trim.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::fs;
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Mutex, mpsc};
 use std::time::Instant;
 
 use renderer::Font;
 use tracing::{debug, warn};
 
 use crate::config;
-use crate::sync::lock;
+use crate::sync::{self, lock};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
@@ -27,13 +35,15 @@ pub enum Family {
 /// is laid out at and grows with as a whole, and the settings panel too.
 pub const SHIPPED: f32 = 13.0;
 
-/// What a line of text is set in: one of tonish's families, or the font
-/// fontconfig picks for a pattern, as the list of fonts shows a family in
-/// itself.
+/// What a line of text is set in: one of tonish's families, the font
+/// fontconfig picks for a pattern, as a family's row shows the family set
+/// in itself, or the face of the family the list of fonts' line shows,
+/// which [`Fonts::preview`] asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Face<'a> {
     Of(Family),
     Named(&'a str),
+    Preview,
 }
 
 impl From<Family> for Face<'_> {
@@ -48,9 +58,94 @@ pub struct Fonts {
     /// The fontconfig pattern for [`Family::Sans`].
     sans: String,
     light: String,
-    /// By pattern. `None` where fontconfig names no font or its file
-    /// doesn't load, kept so that a system without it warns once.
-    loaded: HashMap<String, Option<Font>>,
+    /// The file fontconfig names for each pattern asked for, `None` where
+    /// it names none, kept so that a system without it warns once.
+    named: HashMap<String, Option<File>>,
+    /// By file rather than by pattern, since fontconfig names one file for
+    /// the weights a family lacks: FreeSans's regular and light are one,
+    /// which held 23 MB twice while they were kept by pattern.
+    faces: HashMap<File, Loaded>,
+    /// The patterns loading on threads since [`Fonts::choose`] chose them,
+    /// with the generation they were last chosen in. A face loaded at its
+    /// first use holds up that frame: the settings' lighter face, which the
+    /// bar never uses, took 11 of the 12 ms of their first frame with text,
+    /// on an i9-13900K. One channel each, so that a load whose thread never
+    /// started, or panicked, ends its channel, and its face loads at its
+    /// first use instead.
+    loading: HashMap<String, (mpsc::Receiver<Arrival>, u64)>,
+    preview: Preview,
+    /// Counts the sweeps. Generations rather than time, since a bar at rest
+    /// asks for no face: one let go after some seconds unused would load
+    /// again on the main thread at the bar's next change, such as a switch
+    /// of workspace.
+    generation: u64,
+}
+
+struct Loaded {
+    /// `None` where the file doesn't load, kept so that it warns once.
+    font: Option<Font>,
+    /// The generation it was last asked for in.
+    asked: u64,
+    /// Brought in for the list of fonts' line, and asked for by nothing
+    /// else since. It goes once the line shows another family, and never in
+    /// a sweep, which would leave the line without it.
+    previewed: bool,
+}
+
+/// The list of fonts' line. Its face goes with it, rather than in one bound
+/// with the other faces, as the apps' icons have, since a sweep of the
+/// pointer down the list would push out the faces the bar names, each of
+/// which would then load again on the main thread at the bar's next draw.
+#[derive(Default)]
+struct Preview {
+    /// The family the line shows, whose face `named` and `faces` hold.
+    shown: Option<Sample>,
+    /// One at a time: a load for every family the pointer passes would run
+    /// them all at once, up to 1.4 GB for one sweep down a list of 66.
+    coming: Option<(Sample, mpsc::Receiver<Arrival>)>,
+    /// The family asked for last, which loads after the one on its way in
+    /// place of any asked for before it, so that the line loads the family
+    /// the pointer stops on rather than every family it passes.
+    wanted: Option<Sample>,
+}
+
+/// A family as the list of fonts shows it: by its name, and by its pattern
+/// at the weight of the row the list is open for.
+#[derive(Clone, PartialEq, Eq)]
+struct Sample {
+    family: String,
+    pattern: String,
+}
+
+/// A face's file, as fontconfig names it, and the face's place in it: 0
+/// but in a collection (`.ttc`), whose one file holds several families,
+/// as WenQuanYi Micro Hei's holds its Mono as the second.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct File {
+    path: String,
+    index: u32,
+}
+
+/// What a load sends for a pattern.
+enum Arrival {
+    /// fontconfig names no file for it.
+    Unnamed,
+    /// Its file, and the file's face, `None` where it doesn't load. Boxed,
+    /// since the other two are small.
+    Loaded(File, Option<Box<Font>>),
+    /// Its file, whose face `Fonts` held when the load started, or which
+    /// came with a pattern before it in the same load, and so isn't loaded
+    /// again.
+    Held(File),
+}
+
+impl Arrival {
+    fn font(self) -> Option<Font> {
+        match self {
+            Arrival::Loaded(_, font) => font.map(|f| *f),
+            Arrival::Unnamed | Arrival::Held(_) => None,
+        }
+    }
 }
 
 impl Default for Fonts {
@@ -59,17 +154,81 @@ impl Default for Fonts {
             family: "sans-serif".into(),
             sans: "sans-serif".into(),
             light: "sans-serif:weight=light".into(),
-            loaded: HashMap::new(),
+            named: HashMap::new(),
+            faces: HashMap::new(),
+            loading: HashMap::new(),
+            preview: Preview::default(),
+            generation: 0,
         }
     }
 }
 
 impl Fonts {
-    /// The text from now on in the family and the weight of `font`.
+    /// The text from now on in the family and the weight of `font`. Its
+    /// faces start loading at once, ahead of the first text in them, and
+    /// only once, since this runs at every draw.
     pub fn choose(&mut self, font: &config::Font) {
         self.family = font.family.clone();
-        self.sans = pattern(&font.family, font.weight);
-        self.light = pattern(&font.family, lighter(font.weight));
+        let sans = pattern(&font.family, font.weight);
+        let light = pattern(&font.family, lighter(font.weight));
+        // In one load, which loads a file they both name once.
+        let mut load = Vec::new();
+        for p in [&sans, &light] {
+            if !self.ask(p) && !load.contains(p) {
+                load.push(p.clone());
+            }
+        }
+        self.load_ahead(load);
+        (self.sans, self.light) = (sans, light);
+    }
+
+    /// Keeps the face of `pattern` from the next sweep. Returns whether it
+    /// needs no load: it is held, on its way, or fontconfig names no file.
+    fn ask(&mut self, pattern: &str) -> bool {
+        let now = self.generation;
+        if self.known(pattern) {
+            if let Some(face) = self.held(pattern) {
+                face.asked = now;
+                face.previewed = false;
+            }
+            true
+        } else if let Some((_, asked)) = self.loading.get_mut(pattern) {
+            *asked = now;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Starts loading `patterns` on a thread, in turn.
+    fn load_ahead(&mut self, patterns: Vec<String>) {
+        if patterns.is_empty() {
+            return;
+        }
+        let arrives = ahead(patterns.clone(), self.held_files());
+        let now = self.generation;
+        for (pattern, arrives) in patterns.into_iter().zip(arrives) {
+            self.loading.insert(pattern, (arrives, now));
+        }
+    }
+
+    /// Whether `pattern` needs no load: fontconfig has named its file,
+    /// which is held, or has named none.
+    fn known(&self, pattern: &str) -> bool {
+        match self.named.get(pattern) {
+            Some(Some(file)) => self.faces.contains_key(file),
+            Some(None) => true,
+            None => false,
+        }
+    }
+
+    fn held(&mut self, pattern: &str) -> Option<&mut Loaded> {
+        let file = self.named.get(pattern)?.as_ref()?;
+        self.faces.get_mut(file)
+    }
+
+    fn held_files(&self) -> Vec<File> {
+        self.faces.keys().cloned().collect()
     }
 
     /// The pattern of the family chosen at `weight`, for a [`Face::Named`].
@@ -88,15 +247,85 @@ impl Fonts {
             Face::Of(Family::Sans) => self.sans.clone(),
             Face::Of(Family::Light) => self.light.clone(),
             Face::Named(pattern) => pattern.to_owned(),
+            Face::Preview => return self.previewed(),
         };
-        let pattern = pattern.as_str();
-        if !self.loaded.contains_key(pattern) {
-            let font = load(pattern)
-                .inspect_err(|e| warn!(pattern, "text shows without a font: {e}"))
-                .ok();
-            self.loaded.insert(pattern.to_owned(), font);
+        if !self.known(&pattern) {
+            // Waiting for a load under way is never slower than starting
+            // one over.
+            let arrival = match self.loading.remove(&pattern) {
+                Some((arrives, _)) => arrives
+                    .recv()
+                    .unwrap_or_else(|_| fetch(&pattern, &self.held_files())),
+                None => fetch(&pattern, &self.held_files()),
+            };
+            self.hold(&pattern, arrival, false);
         }
-        self.loaded.get_mut(pattern).and_then(Option::as_mut)
+        let now = self.generation;
+        let face = self.held(&pattern)?;
+        face.asked = now;
+        face.previewed = false;
+        face.font.as_mut()
+    }
+
+    /// Keeps what a load brought for `pattern`, its file's face once.
+    /// `previewed` where it was the list of fonts' line's load.
+    fn hold(&mut self, pattern: &str, arrival: Arrival, previewed: bool) {
+        let now = self.generation;
+        let file = match arrival {
+            Arrival::Unnamed => None,
+            Arrival::Loaded(file, font) => {
+                let font = font.map(|f| *f);
+                match self.faces.entry(file.clone()) {
+                    // A load that started before this one brought it for
+                    // another of its patterns.
+                    Entry::Occupied(mut held) => {
+                        // Something besides the line asks for it now.
+                        held.get_mut().previewed &= previewed;
+                        let_go(font);
+                    }
+                    Entry::Vacant(v) => {
+                        v.insert(Loaded {
+                            font,
+                            asked: now,
+                            previewed,
+                        });
+                    }
+                }
+                Some(file)
+            }
+            Arrival::Held(file) => {
+                // It came with a pattern before this one in the same load,
+                // whose arrival may still wait in its channel.
+                if !self.faces.contains_key(&file) {
+                    self.settle();
+                }
+                // Or it went, in a sweep since the load started.
+                if !self.faces.contains_key(&file) {
+                    let font = open(&file)
+                        .inspect_err(|e| warn!(pattern, "text shows without a font: {e}"))
+                        .ok();
+                    let face = Loaded {
+                        font,
+                        asked: now,
+                        previewed,
+                    };
+                    self.faces.insert(file.clone(), face);
+                }
+                Some(file)
+            }
+        };
+        self.named.insert(pattern.to_owned(), file);
+    }
+
+    /// Holds every load that has arrived, without waiting for any.
+    fn settle(&mut self) {
+        let arrived: Vec<(String, Arrival)> = (self.loading.iter())
+            .filter_map(|(pattern, (arrives, _))| Some((pattern.clone(), arrives.try_recv().ok()?)))
+            .collect();
+        for (pattern, arrival) in arrived {
+            self.loading.remove(&pattern);
+            self.hold(&pattern, arrival, false);
+        }
     }
 
     /// How long `text` is in `family`, `size` to the em, or without the
@@ -107,6 +336,146 @@ impl Fonts {
             Some(font) => font.width(text, size),
             None => text.chars().count() as f32 * size * 0.6,
         }
+    }
+
+    /// The family the list of fonts' line shows, in [`Face::Preview`],
+    /// once it has asked for `family` at `weight`. It never waits for a
+    /// face: until the one asked for has loaded, the line shows the family
+    /// whose face arrived last.
+    pub fn preview(&mut self, family: &str, weight: u16) -> Option<&str> {
+        self.preview.wanted = Some(Sample {
+            family: family.to_owned(),
+            pattern: pattern(family, weight),
+        });
+        self.follow();
+        (self.preview.shown.as_ref()).map(|sample| sample.family.as_str())
+    }
+
+    /// Takes the face of the line that has arrived, if one has, and starts
+    /// the family wanted next. Returns whether the line changed.
+    pub fn arrived(&mut self) -> bool {
+        let Some((sample, arrives)) = self.preview.coming.take() else {
+            return false;
+        };
+        let arrival = match arrives.try_recv() {
+            Ok(arrival) => arrival,
+            Err(mpsc::TryRecvError::Empty) => {
+                self.preview.coming = Some((sample, arrives));
+                return false;
+            }
+            // Its thread never started, or panicked.
+            Err(mpsc::TryRecvError::Disconnected) => fetch(&sample.pattern, &self.held_files()),
+        };
+        self.hold(&sample.pattern, arrival, true);
+        let p = &self.preview;
+        let changed = if p.shown.is_some() && p.shown == p.wanted {
+            // The pointer went back to the family shown while this loaded.
+            self.let_go_previewed(&sample);
+            false
+        } else {
+            self.show(sample);
+            true
+        };
+        self.follow() || changed
+    }
+
+    /// Lets the line's face go, once the list has closed. A face still on
+    /// its way finds its channel closed, and its thread lets it go.
+    pub fn end_preview(&mut self) {
+        let Preview { shown, .. } = std::mem::take(&mut self.preview);
+        if let Some(sample) = shown {
+            self.let_go_previewed(&sample);
+        }
+    }
+
+    /// Moves the line toward the family wanted: at once where its face is
+    /// held, or else by loading it, once no other is on its way. Returns
+    /// whether the line changed.
+    fn follow(&mut self) -> bool {
+        let Some(wanted) = self.preview.wanted.clone() else {
+            return false;
+        };
+        if !self.known(&wanted.pattern) {
+            if self.preview.coming.is_none() {
+                let arrives = ahead(vec![wanted.pattern.clone()], self.held_files());
+                self.preview.coming = arrives.into_iter().next().map(|a| (wanted, a));
+            }
+            return false;
+        }
+        if self.preview.shown.as_ref() == Some(&wanted) {
+            return false;
+        }
+        // Held already, as the family set is.
+        self.show(wanted);
+        true
+    }
+
+    /// The line in `sample` from now on.
+    fn show(&mut self, sample: Sample) {
+        if let Some(before) = self.preview.shown.replace(sample) {
+            self.let_go_previewed(&before);
+        }
+    }
+
+    /// Lets the face of `sample` go where only the line asked for it, and
+    /// the line doesn't show its file under another name, as sans-serif
+    /// and the family fontconfig stands it for.
+    fn let_go_previewed(&mut self, sample: &Sample) {
+        let Some(Some(file)) = self.named.get(&sample.pattern).cloned() else {
+            return;
+        };
+        let shown = (self.preview.shown.as_ref()).and_then(|s| self.named.get(&s.pattern));
+        if shown.is_some_and(|f| f.as_ref() == Some(&file)) {
+            return;
+        }
+        if !self.faces.get(&file).is_some_and(|face| face.previewed) {
+            return;
+        }
+        let face = self.faces.remove(&file);
+        self.named.retain(|_, f| f.as_ref() != Some(&file));
+        let_go(face.and_then(|face| face.font));
+    }
+
+    fn previewed(&mut self) -> Option<&mut Font> {
+        let sample = self.preview.shown.as_ref()?;
+        let file = self.named.get(&sample.pattern)?.as_ref()?;
+        let face = self.faces.get_mut(file)?;
+        face.asked = self.generation;
+        face.font.as_mut()
+    }
+
+    /// Lets go of the faces not asked for since the sweep before. The shell
+    /// sweeps at every change of the settings, after which it draws every
+    /// surface again, so that a face still in use is asked for between two
+    /// sweeps; and once the new settings' layout has asked for its own, so
+    /// that a family set back at the next change loads nothing again. The
+    /// line's face goes with the line, and never in a sweep.
+    pub fn sweep(&mut self) {
+        let now = self.generation;
+        let mut gone = Vec::new();
+        self.faces.retain(|_, face| {
+            let kept = face.previewed || face.asked >= now;
+            if !kept {
+                gone.extend(face.font.take());
+            }
+            kept
+        });
+        // A pattern whose file went has fontconfig name it again at its
+        // next ask, on a thread.
+        let faces = &self.faces;
+        self.named
+            .retain(|_, file| file.as_ref().is_none_or(|f| faces.contains_key(f)));
+        // One still on its way finds its channel closed, and its thread
+        // lets it go.
+        self.loading.retain(|_, (arrives, asked)| {
+            let kept = *asked >= now;
+            if !kept {
+                gone.extend(arrives.try_recv().ok().and_then(Arrival::font));
+            }
+            kept
+        });
+        let_go(gone);
+        self.generation += 1;
     }
 }
 
@@ -224,25 +593,489 @@ fn match_family(family: &str) -> Result<String, String> {
     }
 }
 
-fn load(pattern: &str) -> Result<Font, String> {
+/// Loads `patterns` on a thread, in turn, and each file once: a pattern
+/// that names a file `held` has, or one a pattern before it brought, as a
+/// family's light weight does where it has none of its own, arrives as
+/// [`Arrival::Held`]. fontconfig names the file only here, since asking it
+/// takes 7 to 9 ms, so a file held under another pattern isn't known
+/// before.
+fn ahead(patterns: Vec<String>, held: Vec<File>) -> Vec<mpsc::Receiver<Arrival>> {
+    #[cfg(test)]
+    did(|w| w.started += 1);
+    let (sends, arrives): (Vec<_>, Vec<_>) = patterns.iter().map(|_| mpsc::channel()).unzip();
+    let missing = "the faces loaded off the main thread";
+    sync::spawn("fonts", missing, move || {
+        let mut held = held;
+        for (pattern, send) in patterns.iter().zip(sends) {
+            let arrival = fetch(pattern, &held);
+            let brought = match &arrival {
+                Arrival::Loaded(file, _) => Some(file.clone()),
+                Arrival::Unnamed | Arrival::Held(_) => None,
+            };
+            match send.send(arrival) {
+                Ok(()) => {
+                    held.extend(brought);
+                    // The list of fonts' line waits for its face with the
+                    // loop at rest.
+                    engine::nudge();
+                }
+                // No one wants it any more: the line moved on, a sweep went
+                // past it, or the `Fonts` went.
+                Err(mpsc::SendError(arrival)) => release(arrival.font().into_iter().collect()),
+            }
+        }
+    });
+    arrives
+}
+
+/// Lets `faces` go on a thread of its own: freeing a large face takes
+/// milliseconds, and the trim after it as long again, neither of which
+/// should cost a frame. 64 faces took 40 ms to free and 22 ms to trim on
+/// an i9-13900K.
+fn let_go(faces: impl IntoIterator<Item = Font>) {
+    let faces: Vec<Font> = faces.into_iter().collect();
+    if !faces.is_empty() {
+        let missing = "the faces let go off the main thread";
+        sync::spawn("fonts", missing, move || release(faces));
+    }
+}
+
+/// Frees `faces` and trims, since glibc keeps freed memory for later: 64
+/// faces freed left 1.3 GB in use until a trim.
+fn release(faces: Vec<Font>) {
     let started = Instant::now();
+    let count = faces.len();
+    drop(faces);
+    engine::trim();
+    debug!(faces = count, took = ?started.elapsed(), "fonts let go");
+}
+
+/// The file fontconfig names for `pattern`, and its face unless the file
+/// is among `held`.
+fn fetch(pattern: &str, held: &[File]) -> Arrival {
+    let started = Instant::now();
+    let file = match name(pattern) {
+        Ok(file) => file,
+        Err(e) => {
+            warn!(pattern, "text shows without a font: {e}");
+            return Arrival::Unnamed;
+        }
+    };
+    if held.contains(&file) {
+        return Arrival::Held(file);
+    }
+    let font = open(&file)
+        .inspect(|_| debug!(file = %file.path, index = file.index, took = ?started.elapsed(), "font loaded"))
+        .inspect_err(|e| warn!(pattern, "text shows without a font: {e}"))
+        .ok();
+    Arrival::Loaded(file, font.map(Box::new))
+}
+
+fn name(pattern: &str) -> Result<File, String> {
+    #[cfg(test)]
+    did(|w| w.named += 1);
     let out = Command::new("fc-match")
-        .args(["--format=%{file}", pattern])
+        .args(["--format=%{file}\t%{index}", pattern])
         .output()
         .map_err(|e| format!("cannot run fc-match: {e}"))?;
-    let path = String::from_utf8_lossy(&out.stdout).into_owned();
-    if !out.status.success() || path.is_empty() {
-        return Err(format!("fc-match names no font for {pattern}"));
+    let file = file_of(&String::from_utf8_lossy(&out.stdout));
+    file.filter(|_| out.status.success())
+        .ok_or_else(|| format!("fc-match names no font for {pattern}"))
+}
+
+/// The file in `fc-match`'s answer to `--format=%{file}\t%{index}`, the
+/// index 0 where it gives none.
+fn file_of(named: &str) -> Option<File> {
+    let (path, index) = named.split_once('\t').unwrap_or((named, ""));
+    (!path.is_empty()).then(|| File {
+        path: path.to_owned(),
+        index: index.trim().parse().unwrap_or(0),
+    })
+}
+
+fn open(file: &File) -> Result<Font, String> {
+    #[cfg(test)]
+    did(|w| w.parsed += 1);
+    let path = &file.path;
+    let bytes = fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    Font::from_bytes(&bytes, file.index).map_err(|e| format!("{path}: {e}"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Counted per thread, so that a test tells the work its own thread
+    /// does, which holds up a frame, from what the `fonts` threads do.
+    static WORK: std::cell::Cell<Work> = const {
+        std::cell::Cell::new(Work {
+            started: 0,
+            named: 0,
+            parsed: 0,
+        })
+    };
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Work {
+    /// Loads started on a thread.
+    started: usize,
+    /// Runs of `fc-match`.
+    named: usize,
+    parsed: usize,
+}
+
+#[cfg(test)]
+fn did(work: impl FnOnce(&mut Work)) {
+    WORK.with(|w| {
+        let mut now = w.get();
+        work(&mut now);
+        w.set(now);
+    });
+}
+
+#[cfg(test)]
+impl Fonts {
+    /// For the shell's tests: whether the face of `pattern` is held, its
+    /// file named and loaded.
+    pub(crate) fn holds(&self, pattern: &str) -> bool {
+        matches!(self.named.get(pattern), Some(Some(file)) if self.faces.contains_key(file))
     }
-    let bytes = fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
-    let font = Font::from_bytes(&bytes).map_err(|e| format!("{path}: {e}"))?;
-    debug!(file = %path, took = ?started.elapsed(), "font loaded");
-    Ok(font)
+}
+
+/// For the tests that load faces: `N` families whose regular faces are
+/// each a file of their own, so that one's face going leaves the others',
+/// or `None` where fontconfig names fewer, or doesn't run.
+#[cfg(test)]
+pub(crate) fn families_apart<const N: usize>() -> Option<[String; N]> {
+    let mut files = Vec::new();
+    let mut apart = Vec::new();
+    for family in families() {
+        if apart.len() == N {
+            break;
+        }
+        if let Ok(file) = name(&pattern(family, 400))
+            && !files.contains(&file)
+        {
+            files.push(file);
+            apart.push(family.clone());
+        }
+    }
+    apart.try_into().ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::until;
+
+    fn font(family: &str) -> config::Font {
+        config::Font {
+            family: family.into(),
+            size: 13.0,
+            weight: 400,
+        }
+    }
+
+    fn work() -> Work {
+        WORK.with(std::cell::Cell::get)
+    }
+
+    /// The list of fonts' line asked for `family`, until its face has
+    /// arrived and the line shows it.
+    fn previewed(fonts: &mut Fonts, family: &str) {
+        fonts.preview(family, 400);
+        assert!(until(|| fonts.arrived()), "{family} never arrived");
+        assert_eq!(fonts.preview(family, 400), Some(family));
+    }
+
+    #[test]
+    fn a_face_chosen_loads_on_a_thread_before_it_is_first_asked_for() {
+        let Some([family]) = families_apart() else {
+            return;
+        };
+        let sans = pattern(&family, 400);
+        let mut fonts = Fonts::default();
+        fonts.choose(&font(&family));
+        assert!(fonts.loading.contains_key(&sans));
+        assert!(until(|| {
+            fonts.settle();
+            fonts.holds(&sans)
+        }));
+        let before = work();
+        assert!(fonts.get(Family::Sans).is_some());
+        assert_eq!(work(), before);
+    }
+
+    #[test]
+    fn a_face_asked_for_while_it_loads_waits_for_that_load() {
+        let Some([family]) = families_apart() else {
+            return;
+        };
+        let mut fonts = Fonts::default();
+        fonts.choose(&font(&family));
+        let before = work();
+        assert!(fonts.get(Family::Sans).is_some());
+        assert_eq!(work(), before, "loaded again on the caller's thread");
+        assert!(!fonts.loading.contains_key(&pattern(&family, 400)));
+    }
+
+    #[test]
+    fn choosing_the_same_font_again_starts_nothing() {
+        let mut fonts = Fonts::default();
+        fonts.choose(&font("sans-serif"));
+        let chosen = work();
+        fonts.choose(&font("sans-serif"));
+        assert_eq!(work(), chosen, "while it loads");
+        fonts.get(Family::Sans);
+        fonts.get(Family::Light);
+        let held = work();
+        fonts.choose(&font("sans-serif"));
+        assert_eq!(work(), held, "once it is held");
+    }
+
+    #[test]
+    fn asking_for_a_preview_never_waits_for_its_face() {
+        let Some([a, b]) = families_apart() else {
+            return;
+        };
+        let mut fonts = Fonts::default();
+        let before = work();
+        assert_eq!(fonts.preview(&a, 400), None);
+        assert_eq!(fonts.preview(&b, 400), None);
+        assert!(!fonts.arrived() || fonts.preview(&b, 400) == Some(a.as_str()));
+        let after = work();
+        assert_eq!(
+            (after.named, after.parsed),
+            (before.named, before.parsed),
+            "fontconfig or a file on the caller's thread"
+        );
+    }
+
+    #[test]
+    fn the_preview_shows_the_family_last_arrived_until_the_one_asked_for_arrives() {
+        let Some([a, b]) = families_apart() else {
+            return;
+        };
+        let mut fonts = Fonts::default();
+        previewed(&mut fonts, &a);
+        assert_eq!(fonts.preview(&b, 400), Some(a.as_str()));
+        assert!(until(|| fonts.arrived()));
+        assert_eq!(fonts.preview(&b, 400), Some(b.as_str()));
+        assert!(
+            !fonts.holds(&pattern(&a, 400)),
+            "the face shown before goes"
+        );
+    }
+
+    #[test]
+    fn only_the_newest_family_asked_for_loads_after_the_one_on_its_way() {
+        let Some([a, b, c]) = families_apart() else {
+            return;
+        };
+        let mut fonts = Fonts::default();
+        let before = work();
+        for family in [&a, &b, &c] {
+            fonts.preview(family, 400);
+        }
+        assert!(until(|| fonts.arrived()));
+        assert_eq!(fonts.preview(&c, 400), Some(a.as_str()));
+        assert!(until(|| fonts.arrived()));
+        assert_eq!(fonts.preview(&c, 400), Some(c.as_str()));
+        assert_eq!(work().started - before.started, 2, "a's load and c's");
+        assert!(!fonts.named.contains_key(&pattern(&b, 400)), "b's load");
+    }
+
+    /// The face the line showed goes on with the text set in it, loaded
+    /// once, though the list closes, and the line goes, before any text is
+    /// set in it.
+    #[test]
+    fn a_family_picked_from_the_list_takes_its_face_from_the_preview() {
+        let Some([family]) = families_apart() else {
+            return;
+        };
+        let sans = pattern(&family, 400);
+        let mut fonts = Fonts::default();
+        previewed(&mut fonts, &family);
+        fonts.choose(&font(&family));
+        assert!(fonts.holds(&sans) && !fonts.loading.contains_key(&sans));
+        fonts.end_preview();
+        let before = work();
+        assert!(fonts.get(Family::Sans).is_some());
+        assert_eq!(work(), before);
+    }
+
+    #[test]
+    fn ending_the_preview_lets_its_face_go() {
+        let Some([family]) = families_apart() else {
+            return;
+        };
+        let mut fonts = Fonts::default();
+        previewed(&mut fonts, &family);
+        assert!(fonts.holds(&pattern(&family, 400)));
+        fonts.end_preview();
+        assert!(!fonts.holds(&pattern(&family, 400)));
+        assert!(fonts.faces.is_empty());
+    }
+
+    /// As the family set is, which the line shows first: at once, and kept
+    /// once the list closes, for the text set in it.
+    #[test]
+    fn a_family_already_held_previews_without_a_load() {
+        let Some([family]) = families_apart() else {
+            return;
+        };
+        let mut fonts = Fonts::default();
+        fonts.choose(&font(&family));
+        fonts.get(Family::Sans);
+        let before = work();
+        assert_eq!(fonts.preview(&family, 400), Some(family.as_str()));
+        assert_eq!(work(), before);
+        fonts.end_preview();
+        assert!(fonts.holds(&pattern(&family, 400)));
+    }
+
+    #[test]
+    fn a_face_unasked_since_the_change_before_goes_at_the_next() {
+        let Some([family]) = families_apart() else {
+            return;
+        };
+        let p = pattern(&family, 400);
+        let mut fonts = Fonts::default();
+        fonts.face(Face::Named(&p));
+        fonts.sweep();
+        assert!(fonts.holds(&p), "asked for since the sweep before");
+        fonts.sweep();
+        assert!(!fonts.holds(&p));
+    }
+
+    /// Asked for by a line set in it, or chosen, as at every draw.
+    #[test]
+    fn a_face_asked_for_between_two_changes_stays() {
+        let Some([named, chosen]) = families_apart() else {
+            return;
+        };
+        let p = pattern(&named, 400);
+        let mut fonts = Fonts::default();
+        fonts.face(Face::Named(&p));
+        fonts.choose(&font(&chosen));
+        fonts.get(Family::Sans);
+        for _ in 0..3 {
+            fonts.sweep();
+            fonts.face(Face::Named(&p));
+            fonts.choose(&font(&chosen));
+        }
+        assert!(fonts.holds(&p) && fonts.holds(&pattern(&chosen, 400)));
+    }
+
+    #[test]
+    fn the_preview_is_never_swept() {
+        let Some([family]) = families_apart() else {
+            return;
+        };
+        let mut fonts = Fonts::default();
+        previewed(&mut fonts, &family);
+        for _ in 0..3 {
+            fonts.sweep();
+        }
+        assert!(fonts.holds(&pattern(&family, 400)));
+        assert_eq!(fonts.preview(&family, 400), Some(family.as_str()));
+    }
+
+    /// Chosen at the draws between two changes, it stays on its way, and a
+    /// face loaded ahead that nothing chooses any more goes before it is
+    /// ever drawn.
+    #[test]
+    fn a_face_on_its_way_goes_once_it_is_no_longer_chosen() {
+        let Some([family]) = families_apart() else {
+            return;
+        };
+        let sans = pattern(&family, 400);
+        let mut fonts = Fonts::default();
+        fonts.choose(&font(&family));
+        fonts.sweep();
+        fonts.choose(&font(&family));
+        fonts.sweep();
+        assert!(fonts.loading.contains_key(&sans));
+        fonts.sweep();
+        assert!(!fonts.loading.contains_key(&sans) && !fonts.holds(&sans));
+    }
+
+    #[test]
+    fn fontconfig_s_answer_is_a_file_and_its_place_in_it() {
+        let file = |path: &str, index| {
+            Some(File {
+                path: path.into(),
+                index,
+            })
+        };
+        assert_eq!(file_of("/f/a.ttc\t1"), file("/f/a.ttc", 1));
+        assert_eq!(file_of("/f/a.otf\t0"), file("/f/a.otf", 0));
+        assert_eq!(file_of("/f/a.otf"), file("/f/a.otf", 0));
+        assert_eq!(file_of("/f/a.otf\t"), file("/f/a.otf", 0));
+        assert_eq!(file_of(""), None);
+    }
+
+    /// sans-serif and the family fontconfig stands it for, as Nimbus Sans
+    /// or DejaVu Sans: one file, parsed once.
+    #[test]
+    fn a_generic_family_and_the_family_it_stands_for_hold_one_face() {
+        let Ok(family) = shows("sans-serif") else {
+            return;
+        };
+        let (generic, named) = (pattern("sans-serif", 400), pattern(&family, 400));
+        if name(&generic)
+            .ok()
+            .is_none_or(|f| name(&named).ok() != Some(f))
+        {
+            return;
+        }
+        let mut fonts = Fonts::default();
+        let before = work();
+        assert!(fonts.face(Face::Named(&generic)).is_some());
+        assert!(fonts.face(Face::Named(&named)).is_some());
+        assert_eq!(work().parsed - before.parsed, 1);
+        assert_eq!(fonts.faces.len(), 1);
+    }
+
+    /// Its light is its regular's file, which the load ahead brings once,
+    /// and the light's pattern then arrives as held.
+    #[test]
+    fn a_family_without_a_lighter_weight_reads_its_file_once() {
+        let Some(family) = families().iter().find(|f| {
+            name(&pattern(f, 400))
+                .is_ok_and(|regular| name(&pattern(f, lighter(400))).ok() == Some(regular))
+        }) else {
+            return;
+        };
+        let mut fonts = Fonts::default();
+        fonts.choose(&font(family));
+        let (light, _) = fonts
+            .loading
+            .remove(&pattern(family, lighter(400)))
+            .unwrap();
+        let held = light.recv().unwrap();
+        assert!(fonts.get(Family::Sans).is_some());
+        let regular = fonts.named[&pattern(family, 400)].clone();
+        assert!(matches!(held, Arrival::Held(file) if Some(&file) == regular.as_ref()));
+        assert_eq!(fonts.faces.len(), 1);
+    }
+
+    /// From the family fontconfig stands sans-serif for to sans-serif: the
+    /// line shows the face it showed, which doesn't go with the name.
+    #[test]
+    fn a_face_the_line_shows_under_another_name_stays_with_it() {
+        let Ok(family) = shows("sans-serif") else {
+            return;
+        };
+        let generic = pattern("sans-serif", 400);
+        if name(&generic).ok() != name(&pattern(&family, 400)).ok() {
+            return;
+        }
+        let mut fonts = Fonts::default();
+        previewed(&mut fonts, &family);
+        previewed(&mut fonts, "sans-serif");
+        assert!(fonts.holds(&generic) && fonts.faces.len() == 1);
+    }
 
     #[test]
     fn the_family_chosen_comes_in_other_weights() {

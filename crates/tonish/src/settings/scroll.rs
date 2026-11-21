@@ -194,7 +194,6 @@ impl Settings {
             return false;
         } else {
             let run = self.lay(size).run;
-            self.keep = None;
             let s = &mut self.scroll[self.page];
             let before = *s;
             let most = s.most(&run);
@@ -225,7 +224,6 @@ impl Settings {
         if unfolded {
             self.flip(tab);
         }
-        self.keep = None;
         let run = self.lay(size).run;
         let s = &mut self.scroll[self.page];
         let to = s.bring(&run, tab);
@@ -281,7 +279,6 @@ impl Settings {
         };
         let run = self.lay(size).run;
         let [v0, v1] = self.view(size);
-        self.keep = None;
         let s = &mut self.scroll[self.page];
         let at = dragged((v0.y, v1.y), b - a, y, s.most(&run));
         let moved = s.at != at;
@@ -290,15 +287,8 @@ impl Settings {
     }
 
     /// One frame on at `now`, on a card `size` large: the scroll eases on,
-    /// or stays at the section it keeps, and within how far the page
-    /// scrolls, which shrinks as the card does.
+    /// within how far the page scrolls, which shrinks as the card grows.
     pub(super) fn advance(&mut self, now: Instant, size: (f32, f32)) {
-        if let Some(tab) = self.keep {
-            let run = self.lay(size).run;
-            let s = &mut self.scroll[self.page];
-            let at = s.bring(&run, tab);
-            s.jump(at);
-        }
         let run = self.lay(size).run;
         let s = &mut self.scroll[self.page];
         if s.moving() {

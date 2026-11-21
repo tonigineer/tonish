@@ -36,7 +36,7 @@ fn a_click_on_a_code_types_it_into_the_field_in_braces_of_its_own_or_not() {
     with_pen(|pen| s.measure_widgets(&config, pen.fonts));
     let code = |s: &Settings, code: &str| {
         let i = CODES.iter().position(|(c, _)| *c == code).unwrap();
-        middle(s.code_rects(size_of(s))[i])
+        middle(s.code_rects(size())[i])
     };
     // No field typed into: the tab's first, the bar's, at its end.
     let at = code(&s, "%a");

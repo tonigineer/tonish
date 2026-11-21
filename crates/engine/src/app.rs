@@ -15,8 +15,9 @@ pub struct OutputId(pub u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SurfaceId(pub usize);
 
-/// Taken when the monitor appears and not updated yet, so a later change of
-/// mode or scale leaves it stale until tonish restarts.
+/// Taken when the monitor appears, and again whenever the compositor
+/// reports it otherwise, after which [`App::surfaces`] is asked for every
+/// monitor again.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Output {
     pub id: OutputId,
@@ -224,8 +225,9 @@ pub struct Paint<'a> {
 /// and what is on them, so all of it can be tested without a compositor.
 pub trait App {
     /// Called when the output appears, and for every output again after
-    /// [`App::changed`] returns `true`. Returning no surfaces leaves the
-    /// monitor without any.
+    /// [`App::changed`] returns `true` or after an output changes, which
+    /// gets a new [`Output`]. Returning no surfaces leaves the monitor
+    /// without any.
     fn surfaces(&mut self, output: &Output) -> Vec<SurfaceSpec>;
 
     /// Asked right after [`App::surfaces`], for the same output: how many

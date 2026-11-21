@@ -54,7 +54,7 @@ fn vim_opens_the_command_line_whose_command_the_shell_carries_out() {
 }
 
 #[test]
-fn a_command_sets_a_setting_as_the_settings_panel_does() {
+fn a_command_sets_a_setting_as_the_settings_do() {
     let _alone = alone();
     let mut shell = shell_on_dp1(LAUNCHER);
     shell.message("vim");
@@ -62,6 +62,29 @@ fn a_command_sets_a_setting_as_the_settings_panel_does() {
     shell.key(Key::Enter);
     let bar = shell.monitors[&OutputId(1)].config.bar.orientation;
     assert_eq!(bar, crate::panel::Orientation::Vertical);
+}
+
+/// In the middle of the monitor, as a right-click opens them, `about` on
+/// their About page.
+#[test]
+fn the_launcher_s_settings_open_in_the_middle() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(LAUNCHER);
+    let mut right_click = shell_on_dp1(LAUNCHER);
+    right_click.pressed(bar(), (800.0, 20.0), Button::Right);
+    play(&mut right_click, 1.0);
+    for (command, about) in [("settings", false), ("about", true)] {
+        shell.message("vim");
+        typing(&mut shell, command);
+        shell.key(Key::Enter);
+        assert_eq!(shell.content, Content::Settings, "{command}");
+        play(&mut shell, 1.0);
+        assert!(shell.popup.as_ref().unwrap().is_modal(), "{command}");
+        assert_eq!(card_rect(&shell), card_rect(&right_click), "{command}");
+        assert_eq!(shell.settings.live(), about, "{command}");
+        shell.key(Key::Escape);
+        play(&mut shell, 2.0);
+    }
 }
 
 #[test]

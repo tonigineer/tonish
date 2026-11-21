@@ -16,9 +16,14 @@ pub struct Font {
 }
 
 impl Font {
-    /// `bytes` is a TrueType or OpenType font.
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
-        let font = fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default())?;
+    /// `bytes` is a TrueType or OpenType font, or a collection of them, in
+    /// which the face is the `index`th: 0 in a file of one face.
+    pub fn from_bytes(bytes: &[u8], index: u32) -> Result<Self, String> {
+        let settings = fontdue::FontSettings {
+            collection_index: index,
+            ..fontdue::FontSettings::default()
+        };
+        let font = fontdue::Font::from_bytes(bytes, settings)?;
         Ok(Self {
             font,
             glyphs: HashMap::new(),
@@ -122,5 +127,76 @@ impl Font {
         self.glyphs
             .entry((ch, px.to_bits()))
             .or_insert_with(|| font.rasterize(ch, px))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+
+    use super::*;
+
+    /// The file fontconfig names for `family`, where it runs.
+    fn file(family: &str) -> Option<String> {
+        let out = Command::new("fc-match")
+            .args(["--format=%{file}", family])
+            .output()
+            .ok()?;
+        let path = String::from_utf8_lossy(&out.stdout).into_owned();
+        (out.status.success() && !path.is_empty()).then_some(path)
+    }
+
+    /// `fonts`, each a font of one face, as one collection: in a `.ttc`, a
+    /// table's offset counts from the start of the collection's file
+    /// rather than from its face's.
+    fn collection(fonts: &[Vec<u8>]) -> Vec<u8> {
+        let mut out = b"ttcf".to_vec();
+        out.extend(1u16.to_be_bytes());
+        out.extend(0u16.to_be_bytes());
+        out.extend((fonts.len() as u32).to_be_bytes());
+        let mut at = out.len() + 4 * fonts.len();
+        let mut places = Vec::new();
+        for font in fonts {
+            places.push(at);
+            out.extend((at as u32).to_be_bytes());
+            at += font.len().next_multiple_of(4);
+        }
+        for (font, place) in fonts.iter().zip(places) {
+            let mut font = font.clone();
+            let tables = usize::from(u16::from_be_bytes([font[4], font[5]]));
+            for t in 0..tables {
+                let field = 12 + 16 * t + 8;
+                let offset = u32::from_be_bytes(font[field..field + 4].try_into().unwrap());
+                font[field..field + 4].copy_from_slice(&(offset + place as u32).to_be_bytes());
+            }
+            out.resize(place, 0);
+            out.extend(font);
+        }
+        out
+    }
+
+    /// Built of the files of sans-serif and monospace, which fontconfig
+    /// names on any system with fonts, rather than a collection the system
+    /// has: the faces of one, such as Noto Sans CJK's, may measure alike,
+    /// and then the test couldn't fail.
+    #[test]
+    fn a_collection_gives_the_face_at_its_index() {
+        let (Some(sans), Some(mono)) = (file("sans-serif"), file("monospace")) else {
+            return;
+        };
+        if sans == mono || [&sans, &mono].iter().any(|f| f.ends_with(".ttc")) {
+            return;
+        }
+        let bytes = [std::fs::read(&sans).unwrap(), std::fs::read(&mono).unwrap()];
+        let measured = |font: &Font| (font.width("Illumination", 100.0), font.line_height(100.0));
+        let alone: Vec<_> = (bytes.iter())
+            .map(|b| measured(&Font::from_bytes(b, 0).unwrap()))
+            .collect();
+        assert_ne!(alone[0], alone[1], "{sans} and {mono} measure alike");
+        let both = collection(&bytes);
+        for (face, alone) in alone.iter().enumerate() {
+            let font = Font::from_bytes(&both, face as u32).unwrap();
+            assert_eq!(measured(&font), *alone, "face {face}");
+        }
     }
 }

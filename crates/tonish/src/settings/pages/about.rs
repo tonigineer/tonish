@@ -19,7 +19,6 @@ pub(in crate::settings) const PAGE: Page = Page {
     name: "About",
     tabs: &[Tab {
         name: "About",
-        codes: &[],
         groups: &[
             Group {
                 title: "Build",

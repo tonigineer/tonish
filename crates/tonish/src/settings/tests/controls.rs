@@ -71,23 +71,19 @@ fn the_pointer_lights_what_it_is_on_and_only_a_change_needs_a_frame() {
 
 #[test]
 fn every_look_fits_in_the_picker() {
-    for full in [false, true] {
-        let mut s = Settings {
-            full,
-            picking: Some(Kind::Family),
-            ..Settings::default()
-        };
-        let card = if full { SCREEN } else { size() };
-        scroll_to(&mut s, card, 4);
-        let sheet @ [s0, s1] = s.sheet(card);
-        for i in 0..Look::ALL.len() {
-            let [a, b] = look_rect(sheet, i);
-            assert!(
-                a.x >= s0.x && b.x <= s1.x && a.y >= s0.y && b.y <= s1.y,
-                "{i}"
-            );
-            assert!(b.y - a.y >= 42.0 && b.x - a.x >= 110.0, "{a:?} {b:?}");
-        }
+    let mut s = Settings {
+        picking: Some(Kind::Family),
+        ..Settings::default()
+    };
+    scroll_to(&mut s, size(), 4);
+    let sheet @ [s0, s1] = s.sheet(size());
+    for i in 0..Look::ALL.len() {
+        let [a, b] = look_rect(sheet, i);
+        assert!(
+            a.x >= s0.x && b.x <= s1.x && a.y >= s0.y && b.y <= s1.y,
+            "{i}"
+        );
+        assert!(b.y - a.y >= 42.0 && b.x - a.x >= 110.0, "{a:?} {b:?}");
     }
 }
 

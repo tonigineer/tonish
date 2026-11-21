@@ -81,10 +81,6 @@ pub struct Pose {
     /// How far its neck has formed, from 0 as it reaches out again for a
     /// card that came back to 1, so that it grows in rather than appear.
     pub neck: f32,
-    /// From 0 as a card on its edge to 1 as one of its own that fills the
-    /// monitor, rounded as the monitor's corners are, `screen_radius`.
-    pub covering: f32,
-    pub screen_radius: f32,
     /// 1 shows the grip, 0 leaves it out, on a card no hand takes, which only
     /// shows something while the pointer rests on what it hangs from.
     pub handle: f32,
@@ -141,8 +137,6 @@ impl Pose {
             joined: true,
             collapse: None,
             neck: 1.0,
-            covering: 0.0,
-            screen_radius: 0.0,
             handle: 1.0,
             landing: 0.0,
             shown: 0.0,

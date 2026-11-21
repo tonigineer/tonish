@@ -25,12 +25,14 @@ fn reply(text: impl Into<String>) -> Reply {
 }
 
 impl App for Shell {
-    /// Runs the settings for a monitor it doesn't know yet. For one it
-    /// knows, `changed` has run them already.
+    /// Runs the settings for a monitor it doesn't know yet, and again for
+    /// one that has changed. For one it knows as it is, `changed` has run
+    /// them already.
     fn surfaces(&mut self, out: &Output) -> Vec<SurfaceSpec> {
-        let known = self.monitors.get(&out.id).is_some_and(|m| m.output == *out);
-        if !known {
-            self.add_monitor(out);
+        match self.monitors.get(&out.id).map(|m| m.output == *out) {
+            None => self.add_monitor(out),
+            Some(false) => self.change_monitor(out),
+            Some(true) => {}
         }
         let monitor = &self.monitors[&out.id];
         let mut surfaces: Vec<_> = (monitor.screen.pieces(monitor.size()).iter())
@@ -108,6 +110,26 @@ impl App for Shell {
             // apps' icons too.
             self.redraw_widget(crate::widgets::sound::NAME);
             self.redraw_widget(crate::widgets::workspaces::NAME);
+        }
+        // Settings closed with the list of fonts open never draw a frame
+        // without it, which would let its line's face go, so it goes once
+        // they have folded away.
+        let settings = (self.popup.iter())
+            .filter(|_| self.content == Content::Settings)
+            .chain(
+                (self.others.iter())
+                    .filter(|o| o.content == Content::Settings)
+                    .map(|o| &o.card),
+            )
+            .map(|p| p.spec.parent.0)
+            .next();
+        match settings {
+            Some(output) => {
+                if self.fonts.arrived() {
+                    self.redraw_also(On::Popup(output));
+                }
+            }
+            None => self.fonts.end_preview(),
         }
         self.refresh_about();
         if crate::widgets::tray::changed() {
@@ -192,8 +214,8 @@ impl App for Shell {
     /// Any other click on a panel folds the loose card, as a click outside
     /// it would: the compositor ends its grab on its own only for clicks
     /// outside every surface of tonish. A card that stays, pinned or free,
-    /// stays for every click but one on its pin, or on what it opened from,
-    /// a widget or, for the settings, a right-click on a bar.
+    /// stays for every click but one on its pin, or on the widget it opened
+    /// from.
     fn pressed(&mut self, on: On, at: (f32, f32), button: Button) {
         // A card opened from here on takes the grab, as a press lets it.
         self.from_key = false;
@@ -206,31 +228,21 @@ impl App for Shell {
         // A widget whose parts each do something of their own, as the
         // tray's icons, answers first.
         if let On::Surface(output, surface) = on
-            && !self.kept()
             && self.press_bar(output, surface, at, button)
         {
             return;
         }
         match on {
-            On::Surface(..) if self.kept() => {}
             On::Surface(..) if button == Button::Right && self.stays_open(Content::Settings) => {
                 self.bring(Content::Settings);
                 self.close();
             }
             On::Surface(output, surface) if button == Button::Right => {
-                // In place of the loose card even where they cannot hang,
+                // In place of the loose card even where they cannot open,
                 // unlike a widget's panel.
-                let size = self.settings_size(output);
-                match self.hang(output, surface, at, size) {
-                    Some(card) => {
-                        self.show(card, Content::Settings);
-                    }
-                    None if self.loose() => self.close(),
-                    None => {}
+                if !self.open_settings(output, surface) && self.loose() {
+                    self.close();
                 }
-                self.unfilled = None;
-                // A panel every time, however they were left.
-                self.settings.as_panel();
             }
             On::Surface(output, surface)
                 if button == Button::Left && self.switch_at(output, surface, at).is_some() =>
@@ -291,10 +303,12 @@ impl App for Shell {
         if let On::Surface(output, surface) = on {
             self.rest(output, surface, Some(at));
         }
-        if let On::Popup(output) = on {
+        if let On::Popup(output) = on
+            && !self.modal_on(output)
+        {
             self.activate(output, at, false);
             // Waiting cards hear of the pointer only here, for their grips
-            // and pins to light under it.
+            // and pins to light under it, but not under the settings.
             let lit = (self.others.iter_mut())
                 .filter(|o| o.card.spec.parent.0 == output)
                 .fold(false, |lit, o| o.card.drag(at) | lit);
@@ -450,6 +464,9 @@ impl App for Shell {
             let On::Popup(output) = on else {
                 return Cursor::Default;
             };
+            if self.modal_on(output) {
+                return Cursor::Default;
+            }
             return (self.others.iter().rev())
                 .find(|o| o.card.spec.parent.0 == output && o.card.on_card(at))
                 .map_or(Cursor::Default, |o| o.card.cursor(at));
@@ -511,8 +528,6 @@ impl App for Shell {
         }
     }
 
-    /// Filling a monitor, the settings hold no grab, which would keep
-    /// every click for them, but take the keyboard as a window does.
     fn popups(&self) -> Vec<PopupSpec> {
         self.specs()
     }

@@ -226,8 +226,7 @@ pub fn add(
     let e = look.edges(side, card.size);
     let b = e.border;
     let g = card.grow.max(0.0);
-    // Covering the monitor, it is off its edge as far as it goes.
-    let det = card.detached(side).max(card.covering);
+    let det = card.detached(side);
     // Deep enough into the edge that its corners there hide in it, and that
     // its fill, a border's width in, reaches past the edge's line, which
     // only a concave corner would bridge otherwise, and a card exactly as
@@ -321,7 +320,7 @@ pub fn add(
     let squash = 1.0 + sc - 0.5 * sa - 0.06 * bell;
     let anchor = mix(near, (near + far) / 2.0, own);
     let squash = mix(1.0 + (squash - 1.0) / 2.0, squash, own);
-    let radii = free(side, e.radii).map(|r| mix(r, card.screen_radius, card.covering));
+    let radii = free(side, e.radii);
     let card_box = Blob {
         along: ends,
         across: (
@@ -477,7 +476,7 @@ pub fn add(
     // the edge it hangs from, once it is open. Pulled off the edge, it is
     // on the card's own top, where the hand holds it, rather than on the
     // side stretched back to the edge.
-    let fade = smoothstep(0.7, 1.0, g) * (1.0 - card.covering) * card.handle;
+    let fade = smoothstep(0.7, 1.0, g) * card.handle;
     if fade > 0.0 {
         let top = mix(near, own_near, smoothstep(0.0, 0.2, pulled)).max(0.0);
         let [p0, p1] = edge.rect((ends.0, top), (ends.1, far));

@@ -27,7 +27,6 @@ fn unused(c: &Config) -> Vec<String> {
 
 const APPEARANCE: Tab = Tab {
     name: "Appearance",
-    codes: &[],
     groups: &[
         Group {
             title: "Layout",
@@ -166,12 +165,11 @@ pub(in crate::settings) const PAGE: Page = Page {
         APPEARANCE,
         Tab {
             name: "Left",
-            codes: &[],
             groups: &[Group {
                 title: "Widgets",
                 rows: &[Row {
                     path: "widgets.left",
-                    about: "The widgets at the bar's start, its top on a bar down a side, in order. A click on one shows its settings below it; filling the monitor, drag one along here, or to another part of the bar.",
+                    about: "The widgets at the bar's start, its top on a bar down a side, in order. A click on one shows its settings below it; drag one along here, or to another part of the bar.",
                     set: |c, v| c.widgets.left = v.list().to_vec(),
                     label: "",
                     control: Control::Widgets(0),
@@ -181,12 +179,11 @@ pub(in crate::settings) const PAGE: Page = Page {
         },
         Tab {
             name: "Center",
-            codes: &[],
             groups: &[Group {
                 title: "Widgets",
                 rows: &[Row {
                     path: "widgets.center",
-                    about: "The widgets round the bar's middle, in order. A click on one shows its settings below it; filling the monitor, drag one along here, or to another part of the bar.",
+                    about: "The widgets round the bar's middle, in order. A click on one shows its settings below it; drag one along here, or to another part of the bar.",
                     set: |c, v| c.widgets.center = v.list().to_vec(),
                     label: "",
                     control: Control::Widgets(1),
@@ -196,12 +193,11 @@ pub(in crate::settings) const PAGE: Page = Page {
         },
         Tab {
             name: "Right",
-            codes: &[],
             groups: &[Group {
                 title: "Widgets",
                 rows: &[Row {
                     path: "widgets.right",
-                    about: "The widgets toward the bar's end, its bottom on a bar down a side, in order. A click on one shows its settings below it; filling the monitor, drag one along here, or to another part of the bar.",
+                    about: "The widgets toward the bar's end, its bottom on a bar down a side, in order. A click on one shows its settings below it; drag one along here, or to another part of the bar.",
                     set: |c, v| c.widgets.right = v.list().to_vec(),
                     label: "",
                     control: Control::Widgets(2),
@@ -211,12 +207,11 @@ pub(in crate::settings) const PAGE: Page = Page {
         },
         Tab {
             name: "Unused",
-            codes: &[],
             groups: &[Group {
                 title: "Widgets",
                 rows: &[Row {
                     path: "widgets",
-                    about: "The widgets on no part of the bar. Filling the monitor, drag one into a part to put it on the bar, or one from a part here to take it off.",
+                    about: "The widgets on no part of the bar. Drag one into a part to put it on the bar, or one from a part here to take it off.",
                     set: |_, _| {},
                     label: "",
                     control: Control::Widgets(3),
@@ -227,31 +222,15 @@ pub(in crate::settings) const PAGE: Page = Page {
     ],
 };
 
-/// The page as a panel: the widgets are placed and set filling the
-/// monitor, which a press on their section's tab or heading turns to.
-pub(in crate::settings) const PANEL: Page = Page {
+/// The page as it shows: the bar's three parts side by side as one bar,
+/// with the widgets on none in a tray above it, where a widget is dragged
+/// from part to part, and the settings of the one clicked below them.
+pub(in crate::settings) const SHOWN: Page = Page {
     name: "Bar",
     tabs: &[
         APPEARANCE,
         Tab {
             name: "Widgets",
-            codes: &[],
-            groups: &[],
-        },
-    ],
-};
-
-/// The page as it is filling the monitor: the bar's three parts side by
-/// side as one bar, with the widgets on none in a tray above it, where a
-/// widget is dragged from part to part, and the settings of the one
-/// clicked below them.
-pub(in crate::settings) const FULL: Page = Page {
-    name: "Bar",
-    tabs: &[
-        APPEARANCE,
-        Tab {
-            name: "Widgets",
-            codes: &[],
             groups: &[Group {
                 title: "On the bar",
                 rows: &[Row {

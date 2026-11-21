@@ -42,12 +42,11 @@ pub(super) enum Control {
     /// nothing.
     Board(Board),
     /// The widgets in part `usize` of the bar, left, center or right, each
-    /// a chip that shows its settings at a click and, filling the monitor,
-    /// can be dragged.
+    /// a chip that shows its settings at a click and can be dragged.
     Widgets(usize),
-    /// Filling the monitor, the bar's three parts side by side as one bar,
-    /// and the widgets on none in a tray above it, each a chip that shows
-    /// its settings at a click and can be dragged to another part.
+    /// The bar's three parts side by side as one bar, and the widgets on
+    /// none in a tray above it, each a chip that shows its settings at a
+    /// click and can be dragged to another part.
     Strip,
     /// A line across the group that starts a part of it, its label a
     /// caption before the line. It sets nothing.
@@ -285,8 +284,7 @@ pub(super) struct Row {
     /// In the settings, as in `changes.luau`.
     pub(super) path: &'static str,
     pub(super) label: &'static str,
-    /// What it does, which the settings show under its label while they
-    /// fill the monitor.
+    /// What it does, which the settings show under its label.
     pub(super) about: &'static str,
     pub(super) control: Control,
     pub(super) get: fn(&Config) -> Value,
@@ -327,10 +325,6 @@ pub(super) struct Group {
 pub(super) struct Tab {
     pub(super) name: &'static str,
     pub(super) groups: &'static [Group],
-    /// The codes its text fields take, by what each is, which a column
-    /// beside its rows lists with what each shows now: a click on one puts
-    /// it in the field. None for most.
-    pub(super) codes: &'static [(&'static str, &'static str)],
 }
 
 /// A page with a single tab shows no tabs.
@@ -381,11 +375,8 @@ pub(super) const ABOUT: usize = PAGES.len() - 1;
 
 pub(super) const PAGES: &[Page] = &[appearance::PAGE, bar::PAGE, about::PAGE];
 
-/// The Bar page as a panel, whose widgets open it filling the monitor.
-pub(super) const BAR_PANEL: &Page = &bar::PANEL;
-
-/// The Bar page filling the monitor, with its parts as one strip.
-pub(super) const BAR_FULL: &Page = &bar::FULL;
+/// The Bar page as it shows, with its parts as one strip.
+pub(super) const BAR: &Page = &bar::SHOWN;
 
 /// Every row, on every page, and of every widget.
 pub(super) fn rows() -> impl Iterator<Item = &'static Row> {

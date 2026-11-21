@@ -35,6 +35,19 @@ impl Drop for Folder {
     }
 }
 
+/// Waits for `done`, as for what a thread brings, such as a face loaded
+/// ahead, for ten seconds at most, and says whether it came.
+pub(crate) fn until(mut done: impl FnMut() -> bool) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !done() {
+        if std::time::Instant::now() > deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    true
+}
+
 /// 1920 × 1080 at a scale of 1.
 pub(crate) fn output(id: u32, name: &str) -> Output {
     Output {

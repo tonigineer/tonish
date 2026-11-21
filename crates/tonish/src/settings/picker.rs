@@ -16,8 +16,8 @@ fn across(w: f32) -> usize {
 
 /// How many looks the picker `[s0, s1]` has in a line: as many as fit
 /// across, and more while its lines are too short for a look's name over
-/// its sample, as in the card that does not fill the monitor, as long as
-/// they stay wide enough for the sample.
+/// its sample, as on a narrow monitor, as long as they stay wide enough for
+/// the sample.
 fn per_line([s0, s1]: [Point; 2]) -> usize {
     let (w, h) = (s1.x - s0.x - 20.0, s1.y - s0.y - 40.0);
     let wide = |n: usize| (w - 8.0 * (n - 1) as f32) / n as f32;

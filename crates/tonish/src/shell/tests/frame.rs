@@ -243,11 +243,9 @@ fn a_shorter_bar_hangs_from_the_frame_with_its_own_curves() {
 }
 
 #[test]
-fn the_settings_hang_from_the_bar_in_the_frame() {
+fn a_card_hangs_from_the_bar_in_the_frame() {
     let open = |text: &str| {
-        let mut shell = shell_on_dp1(text);
-        let bar = panel_on(&mut shell);
-        shell.pressed(bar, (400.0, 20.0), Button::Right);
+        let mut shell = panel_opening_on(text);
         play(&mut shell, 1.0);
         card(&shell).1
     };

@@ -34,7 +34,7 @@ impl List {
     }
 
     /// Family `i`'s line, the list scrolled `top`.
-    fn item_rect(self, i: usize, top: f32) -> [Point; 2] {
+    pub(super) fn item_rect(self, i: usize, top: f32) -> [Point; 2] {
         let [l0, l1] = self.rect;
         let y = l0.y + i as f32 * self.item - top;
         rect(l0.x, y, l1.x, y + self.item - 2.0)
@@ -173,6 +173,8 @@ impl Settings {
 
     /// The open list, over the page: a line in the family under the
     /// pointer, or else the one set, and the families, the one set marked.
+    /// The line's face loads on a thread, and until it has, the line stays
+    /// in the family it showed before.
     pub(super) fn draw_fonts(&self, card: &mut Card, size: (f32, f32), top: f32, config: &Config) {
         let s @ [s0, s1] = self.sheet(size);
         let list = self.list(size);
@@ -183,36 +185,38 @@ impl Settings {
         let at = card.at(s0.x + 14.0, s0.y + self.m.list_title());
         card.write(&title, at, Align::Start, self.m.small(), card.ink(0.5));
         let (set, weight) = Self::font_of(self.font_row(), config);
-        let shown = match self.hovered {
+        let wanted = match self.hovered {
             Some(Hit::FontItem(i)) => &all[i],
             _ => &set,
         };
-        let pattern = fonts::pattern(shown, weight);
+        let shown = card.pen.fonts.preview(wanted, weight).map(str::to_owned);
         let window = Window {
             rect: [card.at(s0.x + 14.0, s0.y), card.at(s1.x - 14.0, s1.y)],
             fade: [0.0, 0.0, 24.0, 0.0],
         };
         let before = card.scene.set_window(Some(window));
-        let at = card.at(s0.x + 14.0, s0.y + self.m.list_name());
-        (card.pen).write_in(
-            Face::Named(&pattern),
-            card.scene,
-            shown,
-            at,
-            Align::Start,
-            self.m.name_size(),
-            card.ink(0.95),
-        );
-        let at = card.at(s0.x + 14.0, s0.y + self.m.list_sample());
-        (card.pen).write_in(
-            Face::Named(&pattern),
-            card.scene,
-            SAMPLE,
-            at,
-            Align::Start,
-            self.m.sample_size(),
-            card.ink(0.7),
-        );
+        if let Some(shown) = shown {
+            let at = card.at(s0.x + 14.0, s0.y + self.m.list_name());
+            (card.pen).write_in(
+                Face::Preview,
+                card.scene,
+                &shown,
+                at,
+                Align::Start,
+                self.m.name_size(),
+                card.ink(0.95),
+            );
+            let at = card.at(s0.x + 14.0, s0.y + self.m.list_sample());
+            (card.pen).write_in(
+                Face::Preview,
+                card.scene,
+                SAMPLE,
+                at,
+                Align::Start,
+                self.m.sample_size(),
+                card.ink(0.7),
+            );
+        }
         card.scene.set_window(before);
         let [l0, l1] = list.rect;
         let window = Window {

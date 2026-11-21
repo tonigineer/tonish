@@ -82,9 +82,6 @@ pub struct Shell {
     /// The surfaces changed other than through the settings, as when the
     /// figures were hidden, and the engine has yet to ask for them.
     reshape: bool,
-    /// Along the bar, where the settings hung as a panel before they filled
-    /// the monitor, which they go back to.
-    unfilled: Option<f32>,
     /// The widget the pointer rests on, on the bar, which shows its hover
     /// once it has rested there for its monitor's `hover.delay`.
     resting: Option<Resting>,
@@ -123,8 +120,8 @@ const HANDING_BACK: Duration = Duration::from_millis(250);
 /// back every other frame of it.
 const LIVE_EVERY: Duration = Duration::from_millis(500);
 
-/// The most frames a second for a setting's animation on the settings
-/// filling the monitor, while nothing else on them moves.
+/// The most frames a second for a setting's animation on the settings,
+/// which are large, while nothing else on them moves.
 const DEMO_FPS: f32 = 60.0;
 
 /// What the settings made of a monitor, kept to tell a save that changes
@@ -166,7 +163,7 @@ struct Spot {
 /// What the open card shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Content {
-    /// The settings panel, which a right-click on the bar opens.
+    /// The settings, which a right-click on the bar opens.
     Settings,
     /// A widget's panel, by the widget's name.
     Widget(&'static str),
@@ -208,7 +205,6 @@ impl Shell {
             tick: None,
             pointer_on: None,
             reshape: false,
-            unfilled: None,
             resting: None,
             panel_pointer: None,
             away: None,
@@ -249,22 +245,14 @@ impl Shell {
         self.monitors.get(&id)
     }
 
-    /// Whether the settings fill a monitor: then they stay for a click on
-    /// another one, as a pinned card does, and close only from themselves.
-    fn kept(&self) -> bool {
-        self.content == Content::Settings
-            && self.settings.full()
-            && self
-                .popup
-                .as_ref()
-                .is_some_and(|p| p.covers() && !p.closing())
-    }
-
-    /// Whether the settings fill the monitor and run a setting's animation.
+    /// Whether the settings run a setting's animation.
     fn demo(&self) -> bool {
         self.content == Content::Settings
             && self.settings.animating()
-            && self.popup.as_ref().is_some_and(|p| p.covers() && !p.gone())
+            && self
+                .popup
+                .as_ref()
+                .is_some_and(|p| p.is_modal() && !p.gone())
     }
 
     /// Whether the settings show the About page, whose figures change as

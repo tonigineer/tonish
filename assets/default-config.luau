@@ -39,12 +39,11 @@ local settings: Settings = {
         family = "sans-serif",
 
         -- How large the text is, such as the clock's, in pixels. The clock's
-        -- panel, its hover and the settings panel grow with it.
+        -- panel, its hover and the settings grow with it.
         size = 13,
 
         -- How heavy, from 100, thin, to 900, black: 400 is regular and 700
-        -- bold. What describes a setting on the settings panel is 200
-        -- lighter. A family without that weight shows the nearest it has.
+        -- bold. What describes a setting in the settings is 200 lighter. A family without that weight shows the nearest it has.
         weight = 400,
     },
 
@@ -54,8 +53,8 @@ local settings: Settings = {
         -- "Dracula", "Eldritch", "Gruvbox", "Kanagawa", "Noctalia", "Nord",
         -- "Rosé Pine" or "Tokyo Night", or a palette in Noctalia's format
         -- by its file's name, from ~/.config/noctalia/palettes or
-        -- ~/.cache/noctalia/community-palettes. The settings panel's
-        -- Appearance page shows them all. A name there is none of gives
+        -- ~/.cache/noctalia/community-palettes. The settings' Appearance
+        -- page shows them all. A name there is none of gives
         -- tonish's own.
         scheme = "Tonish",
 
@@ -103,8 +102,8 @@ local settings: Settings = {
         inverse_radius = 0,
     },
 
-    -- Every panel that opens from the bar, such as the settings, which open
-    -- on a right-click on the bar.
+    -- Every panel that opens from the bar, such as the clock's, which opens
+    -- at a click on the clock.
     panel = {
         -- How round a panel's corners away from the bar are, in pixels, as
         -- for the bar. The corners at the bar follow inverse_radius instead.
@@ -129,9 +128,10 @@ local settings: Settings = {
         close_after = 1000,
     },
 
-    -- How panels move, such as the settings as they open, close and are
-    -- pulled off the bar. Most motions are springs: stiffness sets how fast
-    -- one moves, at least 1, and damping how it comes to rest: 1 without
+    -- How panels move as they open, close and are pulled off the bar. The
+    -- settings zoom in and out on a motion of their own, which never
+    -- overshoots. Most motions are springs: stiffness sets how fast one
+    -- moves, at least 1, and damping how it comes to rest: 1 without
     -- overshooting, lower overshoots and wobbles for longer, at least 0.05.
     animation = {
         -- The most frames a second an animation draws, such as 60 to spare
@@ -436,8 +436,8 @@ local settings: Settings = {
         -- Along the bar, in pixels, from 1 to 400.
         width = 16,
 
-        -- How many spacers the settings panel's Bar page has made that are
-        -- on no part of the bar, which its tray holds until they are placed.
+        -- How many spacers the settings' Bar page has made that are on no
+        -- part of the bar, which its tray holds until they are placed.
         unused = 0,
     },
 
@@ -464,8 +464,8 @@ local settings: Settings = {
     -- may be there as often as you like. `left` holds those at the bar's start,
     -- its top on a bar down a side, `center` those round its middle, and
     -- `right` those toward its end. A widget in none of them is not on the
-    -- bar. On a bar too thin for them, they shrink to fit. The panel's Bar
-    -- page drags them between the parts.
+    -- bar. On a bar too thin for them, they shrink to fit. The settings'
+    -- Bar page drags them between the parts.
     widgets = {
         left = { "os" },
         center = {},
@@ -675,12 +675,12 @@ local settings: Settings = {
         },
     },
 
-    -- How the settings panel's sliders, toggles and choices look, each in
-    -- one of eighteen families, the same for all three giving one design:
+    -- How the settings' sliders, toggles and choices look, each in one of
+    -- eighteen families, the same for all three giving one design:
     -- Look.Soft, Bold, Material, Square, Line, Field, Dots, Labels, Glow,
     -- Hardware, Outline, Brutal, Retro, Terminal, Neumorph, Bars, Capsule
-    -- or Minimal. The Controls section of the panel's Appearance page shows
-    -- them all.
+    -- or Minimal. The Controls section of the settings' Appearance page
+    -- shows them all.
     controls = {
         slider = Look.Soft,
         toggle = Look.Soft,

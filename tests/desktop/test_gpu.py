@@ -3,7 +3,9 @@ which is enough to check the shader and the engine's EGL side, though not
 how fast either is.
 """
 
-from harness import wait_for
+from pathlib import Path
+
+from harness import SURFACE, wait_for
 
 
 def drawn(desktop):
@@ -78,3 +80,34 @@ def test_quitting_with_the_gpu_running_ends_cleanly(desktop):
     desktop.wait_for_gpu()
     desktop.msg("quit")
     desktop.wait_for_exit()
+
+
+def faults(desktop):
+    """The minor page faults tonish has taken, each a page of memory it
+    wrote to for the first time: `minflt`, the tenth field of
+    /proc/<pid>/stat, counted after the name, which may hold spaces."""
+    stat = Path(f"/proc/{desktop.tonish.pid}/stat").read_text()
+    return int(stat.rsplit(")", 1)[1].split()[7])
+
+
+def test_on_the_cpu_the_first_panel_touches_no_new_memory(desktops):
+    # Without the pool warmed, the settings' first opening wrote to some
+    # 25,000 fresh pages, three frames of the monitor, and its first frames
+    # waited for them.
+    d = desktops("--disable-gpu")
+    d.wait_for_panels()
+    d.wait_for_log("pool warmed")
+    before = faults(d)
+    d.click(800, 20, "BTN_RIGHT")
+    d.wait_for_color((40, 360), SURFACE)
+    d.wait_until_still()
+    assert faults(d) - before < 2000, (before, faults(d))
+
+
+def test_with_the_gpu_the_pool_is_not_warmed(desktop):
+    # EGL draws into buffers of its own.
+    desktop.wait_for_gpu()
+    desktop.click(800, 20, "BTN_RIGHT")
+    desktop.wait_for_color((40, 360), SURFACE)
+    desktop.wait_until_still()
+    assert "pool warmed" not in desktop.logged(), desktop.logged()

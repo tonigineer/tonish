@@ -12,7 +12,6 @@ use crate::looks::{self, Look};
 /// What the pointer is on: what a press does, and what lights up under it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Hit {
-    Full,
     Page(usize),
     Tab(usize),
     /// The heading over a section, which folds or unfolds it.
@@ -68,7 +67,7 @@ pub(super) enum Bar {
 
 /// A row as laid out: its group's box, the middle of its first line, where
 /// its label and its control are, its height with the lines of what it does
-/// below, filling the monitor, and its slider's track, if it has one.
+/// below, and its slider's track, if it has one.
 pub(super) struct Placed {
     pub(super) row: &'static Row,
     pub(super) group: [Point; 2],
@@ -76,13 +75,6 @@ pub(super) struct Placed {
     pub(super) height: f32,
     pub(super) lines: usize,
     pub(super) track: (f32, f32),
-    /// Where a text field starts across, and its middle down: under its
-    /// label as a panel, which leaves the field the row's width.
-    pub(super) field: f32,
-    pub(super) field_y: f32,
-    /// The middle of the label's line, which is the control's, `middle`,
-    /// but where the two don't fit side by side, and the label goes above.
-    pub(super) label_y: f32,
     top_y: f32,
     /// The panel's sizes it was laid out at.
     pub(super) m: Metrics,
@@ -97,8 +89,6 @@ impl Placed {
         let [a, b] = self.group;
         self.group = rect(a.x, a.y + dy, b.x, b.y + dy);
         self.middle += dy;
-        self.field_y += dy;
-        self.label_y += dy;
         self.top_y += dy;
         self
     }
@@ -113,11 +103,10 @@ pub(super) struct Laid {
     pub(super) headings: Vec<(&'static str, f32)>,
     pub(super) groups: Vec<(&'static str, [Point; 2])>,
     pub(super) rows: Vec<Placed>,
-    /// Filling the monitor, where the motions' section shows their
-    /// animation, while it is unfolded.
+    /// Where the motions' section shows their animation, while it is
+    /// unfolded.
     pub(super) stage: Option<[Point; 2]>,
-    /// Filling the monitor, where the panel of the widget whose settings
-    /// show is, beside them.
+    /// Where the panel of the widget whose settings show is, beside them.
     pub(super) preview: Option<[Point; 2]>,
     /// The strip's group, among the groups, where the page has one.
     pub(super) strip: Option<usize>,
@@ -128,12 +117,10 @@ pub(super) struct Laid {
 }
 
 /// A row's height, with `lines` of what it does under its label, and with
-/// room under a text field for what its text comes to, the field under its
-/// label where it is `stacked`.
-fn row_height(m: Metrics, row: &Row, lines: usize, stacked: bool) -> f32 {
+/// room under a text field for what its text comes to.
+fn row_height(m: Metrics, row: &Row, lines: usize) -> f32 {
     let height = m.row() + lines as f32 * m.about_line() + if lines > 0 { 6.0 } else { 0.0 };
     match row.control {
-        Control::Text(_) if stacked => m.label_line() + m.field_h() + m.result() + 10.0,
         Control::Text(_) => height.max(m.row() + m.result() + 4.0),
         Control::Board(b) => b.height(m) + 4.0,
         Control::Strip => super::widgets::strip_height(height) + 6.0,
@@ -172,19 +159,15 @@ pub(super) fn close_rect(m: Metrics, w: f32) -> [Point; 2] {
     rect(w - 40.0, m.header() - 12.0, w - 12.0, m.header() + 12.0)
 }
 
-pub(super) fn full_rect(m: Metrics, w: f32) -> [Point; 2] {
-    rect(w - 70.0, m.header() - 12.0, w - 42.0, m.header() + 12.0)
-}
-
 /// The arrow before a changed setting's label, between its group's side
 /// and the label.
 pub(super) fn dot_rect(p: &Placed) -> [Point; 2] {
     let x0 = p.group[0].x;
     rect(
         x0 + 4.0,
-        p.label_y - 10.0,
+        p.middle - 10.0,
         x0 + p.m.lead() - 4.0,
-        p.label_y + 10.0,
+        p.middle + 10.0,
     )
 }
 
@@ -238,10 +221,10 @@ pub(super) fn swatch(p: &Placed, i: usize, n: usize) -> (Point, [Point; 2]) {
 pub(super) fn field_rect(p: &Placed) -> [Point; 2] {
     let x1 = p.group[1].x - p.m.inset();
     rect(
-        p.field,
-        p.field_y - p.m.field_h() / 2.0,
+        p.track.0,
+        p.middle - p.m.field_h() / 2.0,
         x1,
-        p.field_y + p.m.field_h() / 2.0,
+        p.middle + p.m.field_h() / 2.0,
     )
 }
 
@@ -321,25 +304,13 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
 }
 
 impl Settings {
-    /// The page's sections: filling the monitor, the Bar page's parts are
-    /// one strip, in a section of their own.
+    /// The page's sections: the Bar page's parts are one strip, in a
+    /// section of their own.
     pub(super) fn tabs(&self) -> &'static [Tab] {
-        let page = &PAGES[self.page];
-        match (page.name, self.full) {
-            ("Bar", true) => super::pages::BAR_FULL.tabs,
-            ("Bar", false) => super::pages::BAR_PANEL.tabs,
-            _ => page.tabs,
+        match PAGES[self.page].name {
+            "Bar" => super::pages::BAR.tabs,
+            _ => PAGES[self.page].tabs,
         }
-    }
-
-    /// As a panel, the Bar page's appearance shows from the start, and its
-    /// widgets open it filling the monitor.
-    pub(super) fn bar_panel_opens(&self, i: usize) -> bool {
-        std::ptr::eq(self.tabs(), super::pages::BAR_PANEL.tabs) && i == 0
-    }
-
-    pub(super) fn bar_panel_opener(&self, i: usize) -> bool {
-        !self.full && std::ptr::eq(self.tabs(), super::pages::BAR_PANEL.tabs) && i == 1
     }
 
     pub(super) fn tabbed(&self) -> bool {
@@ -368,25 +339,19 @@ impl Settings {
         rect(x0, self.top(), x1, size.1 - self.m.margin())
     }
 
-    /// Where the rows run across, on a card `w` wide: across the page, but
-    /// for the codes beside them on a panel whose page has text fields.
+    /// Where the rows run across, on a card `w` wide.
     pub(super) fn column(&self, (w, _): (f32, f32)) -> (f32, f32) {
-        let x1 = w - self.m.margin();
-        if self.codes().is_empty() || self.full {
-            (self.m.content(), x1)
-        } else {
-            (self.m.content(), x1 - self.m.codes_w() - self.m.codes_gap())
-        }
+        (self.m.content(), w - self.m.margin())
     }
 
-    /// The columns the groups fill, on a card `size` large: filling the
-    /// monitor, two side by side where each is at least [`TWO_COLUMNS`]
-    /// wide, which keeps the lines of what a row does short enough to read
-    /// with its control in sight; otherwise the column alone.
+    /// The columns the groups fill, on a card `size` large: two side by side
+    /// where each is at least [`TWO_COLUMNS`] wide, which keeps the lines of
+    /// what a row does short enough to read with its control in sight;
+    /// otherwise the column alone.
     pub(super) fn columns(&self, size: (f32, f32)) -> Vec<(f32, f32)> {
         let (x0, x1) = self.column(size);
         let half = (x1 - x0 - self.m.gap()) / 2.0;
-        if self.full && half >= TWO_COLUMNS {
+        if half >= TWO_COLUMNS {
             vec![(x0, x0 + half), (x1 - half, x1)]
         } else {
             vec![(x0, x1)]
@@ -399,29 +364,22 @@ impl Settings {
         self.m.tabs() + self.m.below_tabs() + demo::height(w)
     }
 
-    /// The codes the page's text fields take: the clock's while its
-    /// settings show, which only fill the monitor; as a panel, a page's.
+    /// The codes the text fields take, by what each is, which a column
+    /// beside the clock's panel lists with what each shows now: the
+    /// clock's while its settings show, and none otherwise.
     pub(super) fn codes(&self) -> &'static [(&'static str, &'static str)] {
         if self.selected.as_deref() == Some("clock") {
             return super::widgets::clock::CODES;
         }
-        if self.full {
-            return &[];
-        }
-        let codes = self.tabs().iter().map(|t| t.codes);
-        codes.into_iter().find(|c| !c.is_empty()).unwrap_or(&[])
+        &[]
     }
 
     /// Where the column of codes starts across and down, on a card `size`
-    /// large: as a panel, at the card's right under the tabs; filling the
-    /// monitor, beside the clock's panel and level with its top, which stay
-    /// in sight as the settings scroll. None filling the monitor without
-    /// room there, where the column would lie over the strip.
+    /// large: beside the clock's panel and level with its top, which stay in
+    /// sight as the settings scroll. None without room there, where the
+    /// column would lie over the strip.
     fn codes_at(&self, size: (f32, f32)) -> Option<(f32, f32)> {
         let right = size.0 - self.m.margin() - self.m.codes_w();
-        if !self.full {
-            return Some((right, self.m.top()));
-        }
         let [a, b] = self.lay(size).preview?;
         let x = b.x + self.m.codes_gap();
         (x <= right).then_some((x, a.y))
@@ -441,8 +399,8 @@ impl Settings {
     }
 
     /// The page on a card `size` large: its sections one under the other,
-    /// each under its tab's name, moved up by the scroll. Filling a wide
-    /// monitor, a section's groups fill two columns, each group the shorter
+    /// each under its tab's name, moved up by the scroll. On a wide card, a
+    /// section's groups fill two columns, each group the shorter
     /// one so far: a section of motions has their animation at the top of
     /// the second, the strip runs across both, and a widget's settings keep
     /// to the first, beside its panel in the second.
@@ -452,59 +410,12 @@ impl Settings {
         let mut preview = None;
         let mut strip = None;
         let columns = self.columns(size);
-        let label = |row: &Row| {
-            (self.labels.get(row.path).copied())
-                .unwrap_or(row.label.chars().count() as f32 * self.m.label() * 0.62)
-        };
-        // What a slider's label takes before its track, with the box of
-        // corners some have between the two.
-        let before = |row: &Row| match row.control {
-            Control::Slider(s) => {
-                let corners = s.corners.map_or(0.0, |_| CORNERS_BOX.0 + CORNERS_GAP);
-                label(row) + self.m.label_gap() + corners
-            }
-            _ => 0.0,
-        };
-        let widest = self.page_rows().map(before).fold(0.0, f32::max);
-        // Where the tracks run in a column from `x0` to `x1`: as a panel,
-        // after the page's widest slider's label, as long as that leaves
-        // them room, so that they start together.
+        // Where the tracks run in a column from `x0` to `x1`.
         let tracks = |(x0, x1): (f32, f32)| {
             let end = x1 - self.m.inset() - self.m.value();
-            if self.full {
-                (self.controls((x0, x1)), end)
-            } else {
-                let start = (x0 + self.m.lead() + widest).max(x0 + self.m.slider());
-                (start.min(end - self.m.min_track()), end)
-            }
-        };
-        // How wide a control at the row's end is.
-        let control = |row: &Row| match row.control {
-            Control::Choice(_) | Control::Presets(_) => {
-                row.control.options().len() as f32 * SEGMENT
-            }
-            Control::Colors(_) => row.control.options().len() as f32 * SWATCH,
-            Control::Paint(_) => SWATCH + 8.0 + super::paints::BUTTON_W,
-            Control::Picker(_) | Control::Font | Control::Scheme => self.m.picker().0,
-            Control::Toggle => crate::looks::TOGGLE.0,
-            _ => 0.0,
-        };
-        // As a panel, a row whose label and control don't fit side by side
-        // takes two lines.
-        let two_lines = |row: &Row, (x0, x1): (f32, f32), track: (f32, f32)| {
-            !self.full
-                && match row.control {
-                    Control::Slider(_) => x0 + self.m.lead() + before(row) > track.0 + 0.5,
-                    Control::Text(_) | Control::Board(_) | Control::Rule => false,
-                    _ => {
-                        x0 + self.m.lead() + label(row) + self.m.label_gap()
-                            > x1 - self.m.inset() - control(row)
-                    }
-                }
+            (self.controls((x0, x1)), end)
         };
         let words = self.words(size);
-        // As a panel, a text field goes under its label, as wide as the row.
-        let stacked = !self.full;
         let tabbed = self.tabbed();
         // From the top of the page, and moved by the scroll once the page's
         // height, and so how far it scrolls, is known.
@@ -524,7 +435,7 @@ impl Settings {
             let mut bottoms = vec![y; columns.len()];
             // The motions' animation at the top of the last column, no wider
             // than its pictures read well side by side.
-            if self.full && animated(tab) {
+            if animated(tab) {
                 let last = columns.len() - 1;
                 let (sx0, sx1) = columns[last];
                 let w = (sx1 - sx0).min(STAGE);
@@ -546,23 +457,15 @@ impl Settings {
                     let first = rows.len();
                     let mut row_top = top + self.m.title();
                     for row in group_rows {
-                        let lines = if self.full {
-                            self.lines_of(row, words)
-                        } else {
-                            0
-                        };
-                        let height = row_height(self.m, row, lines, stacked);
-                        let middle = row_top + self.m.row() / 2.0;
+                        let lines = self.lines_of(row, words);
+                        let height = row_height(self.m, row, lines);
                         rows.push(Placed {
                             row,
                             group: rect(x0, top, x1, top),
-                            middle,
+                            middle: row_top + self.m.row() / 2.0,
                             height,
                             lines,
                             track: tracks((x0, x1)),
-                            field: x0,
-                            field_y: middle,
-                            label_y: middle,
                             top_y: row_top,
                             m: self.m,
                         });
@@ -598,43 +501,15 @@ impl Settings {
                 let first = rows.len();
                 let mut row_top = top + self.m.title();
                 for row in group_rows {
-                    let lines = if self.full {
-                        self.lines_of(row, words)
-                    } else {
-                        0
-                    };
-                    let mut height = row_height(self.m, row, lines, stacked);
-                    let mut middle = row_top + self.m.row() / 2.0;
-                    let mut label_y = middle;
-                    let mut row_track = track;
-                    let (mut field, mut field_y) = (track.0, middle);
-                    if stacked && matches!(row.control, Control::Text(_)) {
-                        middle = row_top + self.m.label_line() / 2.0 + 2.0;
-                        label_y = middle;
-                        field = x0 + self.m.lead();
-                        field_y = row_top + self.m.label_line() + 4.0 + self.m.field_h() / 2.0;
-                    } else if two_lines(row, (x0, x1), track) {
-                        label_y = row_top + self.m.label_line() / 2.0 + 4.0;
-                        middle = row_top + self.m.label_line() + 4.0 + self.m.row() / 2.0;
-                        height = self.m.label_line() + 4.0 + self.m.row();
-                        let corners = match row.control {
-                            Control::Slider(s) if s.corners.is_some() => {
-                                CORNERS_BOX.0 + CORNERS_GAP
-                            }
-                            _ => 0.0,
-                        };
-                        row_track = (x0 + self.m.lead() + corners, track.1);
-                    }
+                    let lines = self.lines_of(row, words);
+                    let height = row_height(self.m, row, lines);
                     rows.push(Placed {
                         row,
                         group: rect(x0, top, x1, top),
-                        middle,
+                        middle: row_top + self.m.row() / 2.0,
                         height,
                         lines,
-                        track: row_track,
-                        field,
-                        field_y,
-                        label_y,
+                        track,
                         top_y: row_top,
                         m: self.m,
                     });
@@ -661,11 +536,11 @@ impl Settings {
         let mut groups: Vec<_> = (groups.into_iter()).map(|(t, g)| (t, moved(g))).collect();
         let mut rows: Vec<_> = rows.into_iter().map(|p| p.moved(dy)).collect();
         let mut preview = preview.map(moved);
-        // Filling the monitor, the strip stays at the top of the room once
-        // it gets there, and the panel beside a widget's settings under it,
-        // so that both stay in sight while the settings scroll beneath.
+        // The strip stays at the top of the room once it gets there, and the
+        // panel beside a widget's settings under it, so that both stay in sight
+        // while the settings scroll beneath.
         let mut pin = None;
-        if let Some(i) = strip.filter(|_| self.full) {
+        if let Some(i) = strip {
             let g = groups[i].1;
             let by = v0.y - g[0].y;
             if by > 0.0 {
@@ -714,7 +589,7 @@ impl Settings {
     /// does until folded, as it holds a row and no more, and the rest only
     /// once unfolded.
     pub(super) fn unfolded(&self, i: usize) -> bool {
-        let open = self.part_of(i).is_some() || self.strip_of(i) || self.bar_panel_opens(i);
+        let open = self.part_of(i).is_some() || self.strip_of(i);
         !self.tabbed() || self.open.contains(&(self.page, i)) != open
     }
 
@@ -767,18 +642,14 @@ impl Settings {
             .collect()
     }
 
-    /// An open picker's box, the looks' or the fonts': as a panel, over the
-    /// whole page; filling the monitor, hanging from the button that opened
-    /// it, below it, or above it where there is more room there. There the
-    /// looks' picker spans both columns, as many looks to a line as fit, and
-    /// only as high as their lines need; the others are as large as on a
-    /// panel, so that what they hold keeps its size.
+    /// An open picker's box, the looks' or the fonts': hanging from the
+    /// button that opened it, below it, or above it where there is more room
+    /// there. The looks' picker spans both columns, as many looks to a line
+    /// as fit, and only as high as their lines need; the others keep a size
+    /// of their own, so that what they hold keeps its size.
     pub(super) fn sheet(&self, size: (f32, f32)) -> [Point; 2] {
         let (x0, x1) = self.column(size);
         let [_, v1] = self.view(size);
-        if !self.full {
-            return rect(x0, self.m.top(), x1, v1.y);
-        }
         let opener = |row: &Row| match (self.picking, row.control) {
             (Some(kind), Control::Picker(k)) => kind == k,
             (None, Control::Font) => self.font_list.is_some() && self.font_row() == row.path,
@@ -865,17 +736,14 @@ impl Settings {
     }
 
     /// What is at `local`, from the top-left corner of a card `size` large,
-    /// with the panel's `changes`. Over an open picker only the picker, and
-    /// the header's buttons, are, and of the rows only those in sight.
+    /// with the panel's `changes`. Over an open picker only the picker is,
+    /// and of the rows only those in sight.
     pub(super) fn hit(
         &self,
         local: (f32, f32),
         size: (f32, f32),
         changes: &Changes,
     ) -> Option<Hit> {
-        if contains(full_rect(self.m, size.0), local) {
-            return Some(Hit::Full);
-        }
         if let Some(top) = self.font_list {
             if !contains(self.sheet(size), local) {
                 return None;
@@ -962,8 +830,8 @@ impl Settings {
         (controls - self.m.about_gap() - (x0 + self.m.inset())).clamp(160.0, self.m.about())
     }
 
-    /// Filling the monitor, where a slider's track starts in rows from `x0`
-    /// to `x1`: [`Metrics::track`] from the end, or on a narrow monitor less, which
+    /// Where a slider's track starts in rows from `x0` to `x1`:
+    /// [`Metrics::track`] from the end, or on a narrow monitor less, which
     /// leaves the words beside it the room for fewer lines.
     fn controls(&self, (x0, x1): (f32, f32)) -> f32 {
         let track = self.m.track().min(0.3 * (x1 - x0));

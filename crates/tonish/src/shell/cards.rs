@@ -26,21 +26,28 @@ pub(super) struct Open {
 }
 
 impl Shell {
-    /// Whether the active card is loose: open, and neither pinned, nor
-    /// free, nor the settings filling the monitor, which stay too.
+    /// Whether the active card is loose: open, and neither pinned nor free.
     pub(super) fn loose(&self) -> bool {
         self.popup
             .as_ref()
             .is_some_and(|p| !p.closing() && !stays(p))
-            && !self.kept()
+    }
+
+    /// Whether the settings are open over monitor `output`, where they take
+    /// every press.
+    pub(super) fn modal_on(&self, output: OutputId) -> bool {
+        (self.popup.as_ref())
+            .is_some_and(|p| p.is_modal() && !p.closing() && p.spec.parent.0 == output)
     }
 
     /// How long the active card stays once the pointer has gone from it and
     /// its bar: only a loose card, opened by a press, as one opened from a
     /// key is used from the keyboard, where the settings close it at all.
+    /// The settings, which take the pointer over the whole monitor, are
+    /// always under it there, and wait to be closed.
     pub(super) fn close_after(&self) -> Option<std::time::Duration> {
         let p = self.popup.as_ref()?;
-        if !self.loose() || self.from_key {
+        if !self.loose() || self.from_key || p.is_modal() {
             return None;
         }
         let ms = self.monitor(p.spec.parent.0)?.config.panel.close_after;
@@ -61,10 +68,14 @@ impl Shell {
     /// one, from among those waiting. A `press` folds a loose active card
     /// first, as a click elsewhere would; the pointer passing over a card
     /// leaves a loose one be, and the active card as it is. A held card
-    /// keeps every event until it is let go. Returns whether the active card
-    /// is the one at `at`.
+    /// keeps every event until it is let go, and the settings over the
+    /// monitor every event there until they close. Returns whether the
+    /// active card is the one at `at`.
     pub(super) fn activate(&mut self, output: OutputId, at: (f32, f32), press: bool) -> bool {
         let on = |p: &liquid::Card| p.spec.parent.0 == output && p.on_card(at) && !p.closing();
+        if self.modal_on(output) {
+            return true;
+        }
         match &self.popup {
             Some(p) if p.held() => return true,
             Some(p) if on(p) => return true,
@@ -96,7 +107,8 @@ impl Shell {
     ) -> Option<(engine::SurfaceId, (f32, f32))> {
         let on_card = (self.cards_on(output)).any(|p| p.on_card(at) && !p.closing());
         let m = self.monitors.get(&output)?;
-        if on_card || self.kept() {
+        // Under the settings, a press on the bar's place is one on them.
+        if on_card || self.modal_on(output) {
             return None;
         }
         let screen = m.size();
@@ -170,19 +182,11 @@ impl Shell {
     /// The popup of every monitor with a card on it, which takes the pointer
     /// over each of its cards. The active card's holds the grab, if it asks
     /// for it, and hangs from the panel the active card opened from. The
-    /// cards waiting hold none, as pinned or free cards hold none. Filling a
-    /// monitor, the settings hold no grab either, which would keep every
-    /// click for them, but take the keyboard as a window does.
+    /// cards waiting hold none, as pinned or free cards hold none.
     pub(super) fn specs(&self) -> Vec<PopupSpec> {
-        let kept = self.kept();
         let mut specs: Vec<PopupSpec> = Vec::new();
         if let Some(p) = &self.popup {
-            let mut spec = p.spec.clone();
-            if kept {
-                spec.grab = false;
-                spec.on_demand = true;
-            }
-            specs.push(spec);
+            specs.push(p.spec.clone());
         }
         for o in &self.others {
             let output = o.card.spec.parent.0;
@@ -274,7 +278,7 @@ impl Shell {
             .map(|p| (p.id(), self.sides_of(p)))
             .collect();
         let offered: Vec<_> = (self.every().filter(|p| on(p)))
-            .filter(|p| p.pinned() && !p.covers() && !p.moving())
+            .filter(|p| p.pinned() && !p.moving())
             .map(liquid::Card::id)
             .collect();
         let carried: Vec<_> = (self.every().filter(|p| on(p)))
@@ -339,7 +343,7 @@ impl Shell {
         ];
         let others: Vec<_> = (self.every())
             .filter(|p| on(p) && !group.contains(&p.id()))
-            .filter(|p| !p.closing() && !p.covers() && !p.is_passive())
+            .filter(|p| !p.closing() && !p.is_modal() && !p.is_passive())
             .map(|p| {
                 let [p0, p1] = p.rect();
                 [
@@ -508,14 +512,14 @@ impl Shell {
     /// as near as there is room, or, where there is none and it may `float`,
     /// off every edge, the least way out of the others and on the monitor.
     /// `at_once` moves a card that has yet to grow out without a motion.
-    /// Cards that move about, held, folding, covering the monitor or showing
-    /// a hover, are left out of it, and the one it hangs from, which it
-    /// meets.
+    /// Cards that move about, held, folding, or showing a hover, are left
+    /// out of it, and the settings over the monitor, which lie over the
+    /// rest, and the one it hangs from, which it meets.
     pub(super) fn keep_apart(&mut self, id: u64, at_once: bool, float: bool) {
         let Some(card) = self.every().find(|p| p.id() == id) else {
             return;
         };
-        let restless = |p: &liquid::Card| p.closing() || p.covers() || p.is_passive() || p.held();
+        let restless = |p: &liquid::Card| p.closing() || p.is_modal() || p.is_passive() || p.held();
         if restless(card) {
             return;
         }
@@ -640,7 +644,8 @@ fn shift(union: &[Point; 2], others: &[[Point; 2]], screen: (f32, f32)) -> Optio
 }
 
 /// Pinned away from the bar or let go free, it stays as others open and at
-/// a click elsewhere. A hover floats free too, but folds as any loose card.
+/// a click elsewhere. A hover and the settings float free too, but fold as
+/// any loose card.
 fn stays(p: &liquid::Card) -> bool {
-    !p.is_passive() && (p.pinned() || p.out())
+    !p.is_passive() && !p.is_modal() && (p.pinned() || p.out())
 }

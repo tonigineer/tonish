@@ -3,7 +3,7 @@
 use super::*;
 use crate::settings::fontlist::List;
 
-/// The panel with the list of fonts open, from General's font row.
+/// The settings with the list of fonts open, from General's font row.
 fn opened(s: &mut Settings, config: &Config) {
     let button = middle(picker_rect(&show(s, "font.family")));
     assert_eq!(press(s, button, config), Response::Redraw);
@@ -17,7 +17,7 @@ fn the_font_s_button_opens_the_list_and_a_family_in_it_sets_it() {
     opened(&mut s, &config);
     // At the family set, sans-serif, the first.
     assert_eq!(s.font_list, Some(0.0));
-    let list = s.list(size_of(&s));
+    let list = s.list(size());
     let serif = middle(rect(
         list.rect[0].x,
         list.rect[0].y + list.item,
@@ -43,7 +43,7 @@ fn the_wheel_scrolls_the_list_while_it_is_open_and_not_the_page() {
     let config = Config::default();
     opened(&mut s, &config);
     let page = s.scroll[0];
-    let list = s.list(size_of(&s));
+    let list = s.list(size());
     let at = middle(list.rect);
     s.scroll(at, card(), Wheel::Steps(1.0), &none());
     assert_eq!(s.font_list, Some((3.0 * list.item).min(list.most())));
@@ -73,13 +73,10 @@ fn a_long_list_scrolls_by_three_families_a_notch_and_by_its_scrollbar() {
 }
 
 #[test]
-fn filling_the_monitor_a_picker_hangs_from_the_button_that_opened_it() {
+fn a_picker_hangs_from_the_button_that_opened_it() {
     let config = Config::default();
     let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
-    let mut s = Settings {
-        full: true,
-        ..Settings::default()
-    };
+    let mut s = Settings::default();
     for (path, opens) in [("font.family", true), ("controls", false)] {
         let p = show_on(&mut s, SCREEN, path);
         let [b0, b1] = picker_rect(&p);
@@ -115,7 +112,7 @@ fn a_widget_s_own_font_opens_the_list_at_its_family_and_a_pick_sets_that_one() {
     assert_eq!(s.font_row(), "net.font.family");
     // Scrolled for serif, the second, which shows where the list starts.
     assert_eq!(s.font_list, Some(0.0));
-    let list = s.list(size_of(&s));
+    let list = s.list(size());
     let first = middle(rect(
         list.rect[0].x,
         list.rect[0].y,

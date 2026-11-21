@@ -4,7 +4,7 @@
 //! from the bar as its panel does, with a line round it and a shadow under
 //! it, as the `hover` settings shape them.
 
-use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape};
+use renderer::{Circle, Point, Rgba, Scene};
 
 use super::glyphs::Glyph;
 use super::{Align, Pen};
@@ -206,38 +206,10 @@ pub(crate) fn draw(
     }
 }
 
-/// Under the hover's card `[p0, p1]`, rounded `r`, a soft shadow as dark
-/// as `strength`: rounds growing out of it, fainter the further out,
-/// dropped a little, as nothing blurs here. Drawn before the card, which
-/// covers its middle.
-pub(crate) fn shadow(scene: &mut Scene, [p0, p1]: [Point; 2], r: f32, strength: f32) {
-    for (grow, a) in [(1.0, 0.26), (3.0, 0.16), (6.0, 0.09), (10.0, 0.05)] {
-        scene.push(RoundedRect {
-            p0: Point::new(p0.x - grow, p0.y - grow + 3.0),
-            p1: Point::new(p1.x + grow, p1.y + grow + 3.0),
-            radii: [r + grow; 4],
-            color: Rgba::from_rgb(0, 0, 0, a * strength),
-        });
-    }
-}
-
-/// Round the hover's card `[p0, p1]`, rounded `r`, a line `width` wide,
-/// which a panel has none of.
-pub(crate) fn border(scene: &mut Scene, [p0, p1]: [Point; 2], r: f32, width: f32, ink: Rgba) {
-    if width <= 0.0 {
-        return;
-    }
-    let card = RoundedRect {
-        p0,
-        p1,
-        radii: [r; 4],
-        color: Rgba::from_rgb(0, 0, 0, 0.0),
-    };
-    scene.push(card.outline(width, ink));
-}
-
 #[cfg(test)]
 mod tests {
+    use renderer::Shape;
+
     use super::*;
     use crate::config::Config;
     use crate::testing::with_pen;

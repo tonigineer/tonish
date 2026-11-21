@@ -756,7 +756,7 @@ impl Sound {
             color: theme.surface.alpha(0.6 * grown * s.fade),
         });
         let radius = s.g(12.0);
-        crate::widgets::hover::shadow(s.scene, rect, radius, grown * s.fade);
+        crate::widgets::sheet::shadow(s.scene, rect, radius, grown * s.fade);
         let card = RoundedRect {
             p0: rect[0],
             p1: rect[1],

@@ -1,3 +1,5 @@
+use engine::Key;
+
 use super::*;
 use crate::panel::{Component, GAP};
 use crate::shell::hover::HOVER;
@@ -113,9 +115,10 @@ fn a_left_click_on_the_switch_runs_it_and_ends_the_shell() {
     shell.pressed(bar(), at, Button::Right);
     assert!(
         shell.popup().is_some(),
-        "a right-click hangs the settings there too"
+        "a right-click opens the settings there too"
     );
     assert!(!shell.to_quit() && !ran.exists());
+    shell.key(Key::Escape);
     shell.pressed(bar(), at, Button::Left);
     assert!(shell.to_quit());
     assert!(ran.exists());
@@ -125,7 +128,8 @@ fn a_left_click_on_the_switch_runs_it_and_ends_the_shell() {
 fn a_switch_that_fails_at_once_leaves_the_shell_as_any_click_does() {
     let mut shell = switching("exit 1");
     let (at, _) = placed(&shell, is_switch).unwrap();
-    shell.pressed(bar(), (400.0, 20.0), Button::Right);
+    let (clock, _) = placed(&shell, is_clock).unwrap();
+    shell.pressed(bar(), clock, Button::Left);
     shell.pressed(bar(), at, Button::Left);
     assert!(!shell.to_quit());
     assert!(folding(&shell));

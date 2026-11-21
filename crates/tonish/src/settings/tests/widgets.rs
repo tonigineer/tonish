@@ -1,6 +1,6 @@
 //! The Bar page's widgets: chips that show a widget's settings at a click,
-//! and filling the monitor, move between the bar's parts by dragging; and
-//! the widgets' own settings.
+//! and move between the bar's parts by dragging; and the widgets' own
+//! settings.
 
 use super::*;
 
@@ -10,8 +10,8 @@ fn chip_of(s: &Settings, p: &Placed, part: usize, name: &str) -> [Point; 2] {
     s.chips(p, part)[i]
 }
 
-/// Filling the monitor, which alone shows a widget's settings, a click on
-/// its chip in the strip shows them, and another hides them.
+/// A click on a widget's chip in the strip shows its settings, and another
+/// hides them.
 #[test]
 fn a_click_on_a_chip_shows_its_widget_s_settings_and_another_hides_them() {
     let config = Config::default();
@@ -34,25 +34,22 @@ fn a_click_on_a_chip_shows_its_widget_s_settings_and_another_hides_them() {
     assert!(!s.rows(SCREEN).iter().any(|p| p.row.path == "clock.format"));
 }
 
-/// The middle of `[a, b]` on a card that fills the monitor.
+/// The middle of `[a, b]` on a card at the monitor's top left corner.
 fn amid([a, b]: [Point; 2]) -> (f32, f32) {
     ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0)
 }
 
-/// The settings filling the monitor on the Bar page, scrolled to the strip,
-/// with the shipped settings' parts, and the strip's row.
+/// The settings on the Bar page, scrolled to the strip, with the shipped
+/// settings' parts, and the strip's row.
 fn strip(config: &Config) -> (Settings, Placed) {
-    let mut s = Settings {
-        full: true,
-        ..Settings::default()
-    };
+    let mut s = Settings::default();
     let p = show_on(&mut s, SCREEN, "widgets");
     s.take_parts(config);
     (s, p)
 }
 
 #[test]
-fn filling_the_monitor_a_chip_dragged_to_another_part_moves_its_widget_there() {
+fn a_chip_dragged_to_another_part_moves_its_widget_there() {
     let config = Config::default();
     let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
     let (mut s, p) = strip(&config);
@@ -79,7 +76,7 @@ fn filling_the_monitor_a_chip_dragged_to_another_part_moves_its_widget_there() {
 }
 
 #[test]
-fn filling_the_monitor_a_chip_dropped_in_the_tray_takes_its_widget_off_the_bar() {
+fn a_chip_dropped_in_the_tray_takes_its_widget_off_the_bar() {
     let config = Config::default();
     let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
     let (mut s, p) = strip(&config);
@@ -104,7 +101,7 @@ fn filling_the_monitor_a_chip_dropped_in_the_tray_takes_its_widget_off_the_bar()
 /// the bar, and one back there takes it off, the settings counting the
 /// tray's.
 #[test]
-fn filling_the_monitor_a_spacer_is_made_in_the_tray_and_placed_from_there() {
+fn a_spacer_is_made_in_the_tray_and_placed_from_there() {
     let config = Config::default();
     let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
     let (mut s, p) = strip(&config);
@@ -244,28 +241,28 @@ fn a_colour_goes_back_to_the_scheme_s_or_takes_one_picked_from_the_colours() {
     config.net.colors.custom = true;
     config.net.colors.up = Some(renderer::Rgba::from_hex(0xd9665a, 1.0));
     let mut s = Settings::default();
-    let p = show_with(&mut s, SCREEN, "net.colors.up", &config);
+    let p = show_with(&mut s, size(), "net.colors.up", &config);
     let (scheme, button) = super::super::paints::paint_rects(&p);
     let up = |v: &str| Response::Change(vec![("net.colors.up", Value::Text(v.into()))]);
     assert_eq!(press(&mut s, middle(scheme), &config), up("scheme"));
     assert_eq!(press(&mut s, middle(button), &config), Response::Redraw);
     assert_eq!(s.painting, Some("net.colors.up"));
     // The first, tonish's own gold.
-    let cells = super::super::paints::cells(s.sheet(SCREEN));
+    let cells = super::super::paints::cells(s.sheet(size()));
     assert_eq!(press(&mut s, middle(cells[0].1), &config), up("#c9a96e"));
     assert_eq!(s.painting, None);
     press(&mut s, middle(button), &config);
     // Left of the sheet and above it, on the page.
-    let [a, _] = s.sheet(SCREEN);
+    let [a, _] = s.sheet(size());
     let beside = middle(rect(a.x - 60.0, a.y - 60.0, a.x - 20.0, a.y - 20.0));
     assert_eq!(press(&mut s, beside, &config), Response::Redraw);
     assert_eq!(s.painting, None);
 }
 
-/// Filling the monitor, a widget with a panel shows it beside its settings,
-/// at the top of the second column, which leaves the first to them.
+/// A widget with a panel shows it beside its settings, at the top of the
+/// second column, which leaves the first to them.
 #[test]
-fn filling_the_monitor_a_widget_s_panel_shows_beside_its_settings() {
+fn a_widget_s_panel_shows_beside_its_settings() {
     let config = Config::default();
     let (mut s, _) = strip(&config);
     s.selected = Some("clock".into());

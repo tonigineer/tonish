@@ -1,12 +1,21 @@
 use engine::{On, OutputId, Paint, SurfaceId};
 use jiff::Zoned;
-use renderer::{Point, Scene};
+use renderer::{Point, RoundedRect, Scene};
 use tracing::debug;
 
 use super::{Content, Piece, Shell};
+use crate::config::Config;
 use crate::frame::{self, Tile};
 use crate::liquid;
+use crate::theme::Theme;
 use crate::widgets::{Pen, launcher, sheet};
+
+/// The settings' sheet grows from this share of its size to all of it, as
+/// it opens, about its middle; what it holds shows over the rest of the
+/// way from `HOLDS_FROM` of it, laid out at its full size, so that its
+/// columns and its measured text never reflow as it grows.
+const ZOOM_FROM: f32 = 0.96;
+const HOLDS_FROM: f32 = 0.4;
 
 impl Shell {
     pub(super) fn draw_surface(&mut self, out: OutputId, surface: SurfaceId, paint: &mut Paint) {
@@ -103,11 +112,11 @@ impl Shell {
         };
         let mut layers = liquid::Layers::default();
         let mut bars = Vec::new();
-        let mut covering = 0.0f32;
         for &p in &cards {
-            // A hover is no liquid: a plain card, which its content's turn
-            // draws, so that it never comes out of the bar as a panel does.
-            if p.is_passive() {
+            // A hover and the settings are no liquid: plain cards, which
+            // their content's turn draws, so that they never come out of the
+            // bar as a panel does.
+            if p.is_passive() || p.is_modal() {
                 continue;
             }
             let pose = p.pose();
@@ -123,7 +132,6 @@ impl Shell {
             if bar.is_some() {
                 bars.push(p.spec.parent.1);
             }
-            covering = covering.max(pose.covering);
         }
         layers.draw(paint.scene);
         let now = Zoned::now();
@@ -134,24 +142,11 @@ impl Shell {
             now: &now,
             controls: m.config.controls,
         };
-        // What the bars hold, on the bars drawn here, which goes as a card
-        // covering the monitor grows over it: drawn after the card, it
-        // would show through.
+        // What the bars hold, on the bars drawn here.
         let size = m.size();
-        let shown = 1.0 - (2.0 * covering).min(1.0);
-        if shown > 0.0 {
-            let faded = self.theme.faded(shown);
-            let mut faint = Pen {
-                fonts: &mut *pen.fonts,
-                theme: &faded,
-                scale: paint.scale,
-                now: &now,
-                controls: pen.controls,
-            };
-            for panel in bars.iter().filter_map(|&s| m.panel(s)) {
-                let (x, y) = panel.origin(size);
-                panel.draw_contents(paint.scene, panel.size(size), Point::new(x, y), &mut faint);
-            }
+        for panel in bars.iter().filter_map(|&s| m.panel(s)) {
+            let (x, y) = panel.origin(size);
+            panel.draw_contents(paint.scene, panel.size(size), Point::new(x, y), &mut pen);
         }
         let waiting = (self.others.iter()).map(|o| (&o.card, o.content, None));
         let pointer = self.panel_pointer.map(|(x, y)| Point::new(x, y));
@@ -195,7 +190,7 @@ impl Shell {
                     ];
                     let [p0, p1] = rect;
                     let r = look.radius.min((p1.x - p0.x).min(p1.y - p0.y) / 2.0);
-                    crate::widgets::hover::shadow(paint.scene, rect, r, look.shadow * shown);
+                    sheet::shadow(paint.scene, rect, r, look.shadow * shown);
                     paint.scene.push(renderer::RoundedRect {
                         p0,
                         p1,
@@ -203,7 +198,7 @@ impl Shell {
                         color: self.theme.surface.alpha(shown),
                     });
                     let edge = self.theme.on_surface.alpha(0.18 * shown);
-                    crate::widgets::hover::border(paint.scene, rect, r, look.border, edge);
+                    sheet::border(paint.scene, rect, r, look.border, edge);
                     let fade = shown;
                     if let Some(h) = m.widget(surface, name).and_then(|w| w.hover(&now)) {
                         let em = m.config.font.size * look.size;
@@ -219,6 +214,9 @@ impl Shell {
                     }
                 }
                 Content::Settings => {
+                    if p.is_modal() {
+                        fade = modal(paint.scene, p, &self.theme, &m.config);
+                    }
                     self.settings.draw(
                         paint.scene,
                         rect,
@@ -240,4 +238,26 @@ impl Shell {
         }
         self.reap();
     }
+}
+
+/// The turn of modal card `p`, before what it holds: its sheet, zoomed about
+/// its middle as far as it has grown. Returns how far what it holds shows.
+fn modal(scene: &mut Scene, p: &liquid::Card, theme: &Theme, config: &Config) -> f32 {
+    let shown = p.pose().grow.clamp(0.0, 1.0);
+    let [a, b] = p.rect();
+    let k = ZOOM_FROM + (1.0 - ZOOM_FROM) * shown;
+    let middle = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+    let half = ((b.x - a.x) / 2.0 * k, (b.y - a.y) / 2.0 * k);
+    // Covering the monitor, it stands in for the monitor's own surface, and
+    // rounds its corners as the monitor's are. It has no dim, shadow or line
+    // round it, since once it has opened nothing shows there, and on the CPU
+    // each would cost a layer the monitor's size at every frame of its zoom.
+    let r = config.corners.radius.min(half.0.min(half.1));
+    scene.push(RoundedRect {
+        p0: Point::new(middle.x - half.0, middle.y - half.1),
+        p1: Point::new(middle.x + half.0, middle.y + half.1),
+        radii: [r; 4],
+        color: theme.surface.alpha(shown),
+    });
+    ((shown - HOLDS_FROM) / (1.0 - HOLDS_FROM)).clamp(0.0, 1.0)
 }

@@ -12,19 +12,18 @@ fn font(family: &str, size: f32) -> Font {
     }
 }
 
-/// Drawn once, which measures the names and labels in `font`, on a card as
-/// large as the panel is at that font, every section unfolded.
+/// Drawn once, which measures the names and labels in `font`, on a card
+/// over the whole monitor, every section unfolded.
 fn drawn(font: &Font) -> (Settings, (f32, f32)) {
     let config = Config {
         font: font.clone(),
         ..Config::default()
     };
-    let size = card_size(font);
     let mut s = Settings::default();
     for tab in 0..PAGES[0].tabs.len() {
         s.open.insert((0, tab));
     }
-    let card = [Point::new(0.0, 0.0), Point::new(size.0, size.1)];
+    let card = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
     let mut scene = Scene::new();
     with_pen(|pen| {
         pen.fonts.choose(&config.font);
@@ -39,19 +38,21 @@ fn drawn(font: &Font) -> (Settings, (f32, f32)) {
             Instant::now(),
         )
     });
-    (s, size)
+    (s, SCREEN)
 }
 
 #[test]
-fn the_panel_grows_with_the_font_within_half_and_twice_its_size() {
-    assert_eq!(card_size(&font("sans-serif", 13.0)), (560.0, 400.0));
-    assert_eq!(card_size(&font("sans-serif", 26.0)), (1120.0, 800.0));
-    assert_eq!(card_size(&font("sans-serif", 99.0)), (1120.0, 800.0));
-    assert_eq!(card_size(&font("sans-serif", 1.0)), (280.0, 200.0));
+fn the_sizes_grow_with_the_font_within_half_and_twice_its_size() {
     let big = Metrics::new(&font("sans-serif", 19.5));
     assert_eq!((big.row(), big.label()), (51.0, 18.0));
+    let huge = Metrics::new(&font("sans-serif", 99.0));
+    assert_eq!(huge.row(), 2.0 * m().row());
     let (s, _) = drawn(&font("sans-serif", 26.0));
-    assert_eq!(s.m.row(), 2.0 * m().row(), "the panel lays out at its font");
+    assert_eq!(
+        s.m.row(),
+        2.0 * m().row(),
+        "the settings lay out at their font"
+    );
 }
 
 #[test]
@@ -66,7 +67,6 @@ fn a_label_never_reaches_its_control_whatever_the_font_and_its_size() {
                     return;
                 }
                 let end = p.group[0].x + s.m.lead() + label;
-                let two_lines = p.label_y < p.middle;
                 let control = match p.row.control {
                     Control::Slider(sl) if sl.corners.is_some() => corners_rect(&p)[0].x,
                     Control::Slider(_) => p.track.0,
@@ -74,7 +74,7 @@ fn a_label_never_reaches_its_control_whatever_the_font_and_its_size() {
                     _ => (targets(&p).iter()).fold(f32::MAX, |x, (_, [a, _])| x.min(a.x)),
                 };
                 assert!(
-                    two_lines || end < control,
+                    end < control,
                     "{} in {family} at {size}: label to {end}, control from {control}",
                     p.row.path
                 );
@@ -83,38 +83,25 @@ fn a_label_never_reaches_its_control_whatever_the_font_and_its_size() {
     }
 }
 
+/// Whatever their labels, so that they read down the column as one.
 #[test]
-fn a_row_whose_label_and_control_do_not_fit_side_by_side_takes_two_lines() {
-    let mut s = Settings::default();
-    let (_, animations) = place("animation");
-    unfold(&mut s, animations);
-    let preset = |s: &Settings| s.placed(size(), "animation").unwrap();
-    let one = preset(&s);
-    assert_eq!((one.label_y, one.height), (one.middle, m().row()));
-    s.labels.insert("animation", 200.0);
-    let two = preset(&s);
-    assert!(two.label_y < two.middle);
-    assert_eq!(two.height, m().label_line() + 4.0 + m().row());
-    // The arrow that drops a change goes with the label.
-    let [a, b] = dot_rect(&two);
-    assert_eq!((a.y + b.y) / 2.0, two.label_y);
-}
-
-#[test]
-fn the_sliders_tracks_start_together_after_the_page_s_longest_label() {
+fn the_sliders_tracks_in_a_column_start_together() {
     let mut s = Settings::default();
     for tab in 0..PAGES[0].tabs.len() {
         s.open.insert((0, tab));
     }
     s.labels.insert("animation.max_fps", 150.0);
     let rows = s.rows(size());
-    let tracks: Vec<_> = (rows.iter())
-        .filter(|p| matches!(p.row.control, Control::Slider(_)) && p.label_y == p.middle)
-        .map(|p| p.track.0)
-        .collect();
-    let x0 = rows[0].group[0].x;
-    assert!(tracks.iter().all(|&t| t == tracks[0]), "{tracks:?}");
-    assert!(tracks[0] >= x0 + m().lead() + 150.0 + m().label_gap());
+    for (x0, _) in s.columns(size()) {
+        let tracks: Vec<_> = (rows.iter())
+            .filter(|p| matches!(p.row.control, Control::Slider(_)) && p.group[0].x == x0)
+            .map(|p| p.track.0)
+            .collect();
+        assert!(
+            !tracks.is_empty() && tracks.iter().all(|&t| t == tracks[0]),
+            "{tracks:?}"
+        );
+    }
 }
 
 #[test]

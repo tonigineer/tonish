@@ -1,8 +1,8 @@
-//! The panel's sizes, which grow with the font's size, so that a larger
-//! font makes a larger panel rather than crowding the same one, as the
+//! The settings' sizes, which grow with the font's size, so that a larger
+//! font makes larger settings rather than crowding the same ones, as the
 //! `scale` setting grows all of tonish. In logical pixels, from the card's
-//! top-left corner, at the size the panel was drawn for last, which is what
-//! a press then lands on.
+//! top-left corner, at the size the settings were drawn for last, which is
+//! what a press then lands on.
 //!
 //! What draws a control in its look, from `looks.rs`, and the motions'
 //! animation keep their own sizes.
@@ -36,17 +36,11 @@ macro_rules! sizes {
 
 impl Metrics {
     /// For text `font` large, within a half and twice the shipped size,
-    /// beyond which the panel would leave the monitor or its controls.
+    /// beyond which the settings would leave the monitor or their controls.
     pub fn new(font: &Font) -> Self {
         Self {
             k: (font.size / SHIPPED).clamp(0.5, 2.0),
         }
-    }
-
-    /// The card as a panel, as width and height on the monitor; filling the
-    /// monitor, it takes what the shell gives it.
-    pub fn size(self) -> (f32, f32) {
-        (560.0 * self.k, 400.0 * self.k)
     }
 
     /// Where the sidebar starts and ends across.
@@ -61,8 +55,8 @@ impl Metrics {
 }
 
 sizes! {
-    /// The middle of the header's line, below the grip, as the widgets'
-    /// panels have their headings'.
+    /// The middle of the header's line, where the widgets' panels have
+    /// their headings', below their grip.
     header = 36.0;
     /// Where the sidebar and the page start, and the room they keep from
     /// the card's bottom and right side.
@@ -81,17 +75,15 @@ sizes! {
     tab_char = 7.0;
     /// The line of a tab's name over its section, on a page of several.
     heading = 32.0;
-    /// Filling the monitor, an open picker's width, and a slider's track,
-    /// at the end of its row as the other controls are, rather than across
-    /// the whole row.
+    /// An open picker's width, and a slider's track, at the end of its row as
+    /// the other controls are, rather than across the whole row.
     column = 440.0;
     track = 320.0;
-    /// Filling the monitor, what a setting does under its label: the size
-    /// of its words, the widest its lines get, the room they keep from the
-    /// controls, and the room for each line. Until the rows are drawn,
-    /// which measures them in the font, the layout reckons the lines from a
-    /// character this wide on average, as wide as the widest of the usual
-    /// sans-serif fonts.
+    /// What a setting does under its label: the size of its words, the widest
+    /// its lines get, the room they keep from the controls, and the room for
+    /// each line. Until the rows are drawn, which measures them in the font,
+    /// the layout reckons the lines from a character this wide on average, as
+    /// wide as the widest of the usual sans-serif fonts.
     about_size = 11.5;
     about = 560.0;
     about_gap = 40.0;
@@ -111,13 +103,9 @@ sizes! {
     /// it for the arrow that drops a change, as much on either side.
     lead = 30.0;
     /// Where the sliders' tracks start at the least, from the group's side,
-    /// the room a slider's value takes at its end, the room between a label
-    /// and its control, and the shortest a track gets beside its label
-    /// before its row takes two lines.
+    /// and the room a slider's value takes at its end.
     slider = 132.0;
     value = 58.0;
-    label_gap = 14.0;
-    min_track = 110.0;
     /// A text field's height, the room its text keeps from its sides, the
     /// size of its text, and the line under it, which says what the text
     /// comes to.
@@ -125,9 +113,9 @@ sizes! {
     field_pad = 8.0;
     field_text = 11.5;
     result = 16.0;
-    /// A label over its control, where the two don't fit side by side.
+    /// The line of a rule's caption, a label with no control beside it.
     label_line = 18.0;
-    /// The column of codes beside a page's text fields: its width, the room
+    /// The column of codes beside the clock's panel: its width, the room
     /// between it and the rows, its title's line, and each code's line.
     codes_w = 112.0;
     codes_gap = 12.0;
@@ -150,10 +138,4 @@ sizes! {
     /// and between two chips.
     chip_pad = 12.0;
     chip_gap = 8.0;
-}
-
-/// What the card takes as a panel, with text `font` large, for the shell,
-/// which hangs it before it is drawn.
-pub fn card_size(font: &Font) -> (f32, f32) {
-    Metrics::new(font).size()
 }

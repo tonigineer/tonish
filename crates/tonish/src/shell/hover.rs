@@ -116,7 +116,6 @@ impl Shell {
         };
         if let Some(card) = self.float_hover(under, size, look.gap) {
             self.show(card, Content::Hover(r.name));
-            self.unfilled = None;
             self.draw_popup_again();
         }
     }

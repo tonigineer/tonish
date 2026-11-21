@@ -7,7 +7,8 @@ fn at_a_scale_the_shell_lays_out_a_smaller_monitor_which_the_engine_zooms() {
     assert_eq!(shell.monitor(OutputId(1)).unwrap().size(), (1280.0, 720.0));
     let panel = &shell.surfaces(&output(1, "DP-1"))[0];
     assert_eq!((panel.size, panel.exclusive), ((0, 44), 44));
-    shell.pressed(bar(), (400.0, 20.0), Button::Right);
+    let at = clock(&mut shell);
+    shell.pressed(bar(), at, Button::Left);
     assert_eq!(shell.popup().unwrap().size, (1280, 720));
 }
 
@@ -23,8 +24,8 @@ fn at_a_scale_that_leaves_the_monitor_a_fraction_the_frame_reaches_its_edges() {
     // and the frame would stop at 1079.
     assert_eq!((right, bottom), (Some(1745), Some(982)));
     // Up, so that it covers the last row too.
-    let on = panel_on(&mut shell);
-    shell.pressed(on, (400.0, 20.0), Button::Right);
+    let (on, at) = (panel_on(&mut shell), clock(&mut shell));
+    shell.pressed(on, at, Button::Left);
     assert_eq!(shell.popup().unwrap().size, (1746, 982));
 }
 
@@ -38,21 +39,80 @@ fn a_new_scale_asks_for_the_surfaces_again_at_their_new_zoom() {
     assert_eq!(shell.monitor(OutputId(1)).unwrap().size(), (960.0, 540.0));
 }
 
-/// The settings filling the monitor fill it again at a new scale, at the
-/// monitor's size in tonish's pixels now.
+/// The settings cover the monitor again at a new scale, of its size in
+/// tonish's pixels now.
 #[test]
-fn settings_covering_the_monitor_cover_it_again_at_a_new_scale() {
+fn the_settings_cover_the_monitor_again_at_a_new_scale() {
     let saved = Saved::new("rescaled", "return {}");
     let mut shell = saved.shell();
     shell.pressed(bar(), (800.0, 20.0), Button::Right);
-    play(&mut shell, 1.0);
-    let (_, y0, x1, _) = card_rect(&shell);
-    shell.pressed(POPUP, (x1 - 56.0, y0 + 38.0), Button::Left);
     play(&mut shell, 1.0);
     assert_eq!(card_rect(&shell), (0.0, 0.0, 1920.0, 1080.0));
     assert!(saved.save(&mut shell, "return { scale = 1.5 }"));
     play(&mut shell, 1.5);
     assert_eq!(card_rect(&shell), (0.0, 0.0, 1280.0, 720.0));
+    assert_eq!(shell.popup().unwrap().size, (1280, 720));
+}
+
+#[test]
+fn a_card_hung_again_at_a_new_scale_gets_a_popup_of_the_new_size() {
+    let saved = Saved::new("rehung", &clock_and(""));
+    let mut shell = saved.shell();
+    let (on, at) = (panel_on(&mut shell), clock(&mut shell));
+    shell.pressed(on, at, Button::Left);
+    play(&mut shell, 1.5);
+    assert_eq!(shell.popup().unwrap().size, (1920, 1080));
+    assert!(saved.save(&mut shell, &clock_and("scale = 2")));
+    assert!(shell.popup.as_ref().is_some_and(|p| !p.closing()));
+    assert_eq!(shell.popup().unwrap().size, (960, 540));
+}
+
+/// The clock's panel, open on a monitor that grows: the same card, open
+/// where it hung, as after a change of the settings, with a popup over the
+/// monitor's new size.
+#[test]
+fn a_monitor_that_grows_hangs_its_open_card_again() {
+    let mut shell = panel_opened();
+    let id = shell.popup.as_ref().unwrap().id();
+    let before = card_rect(&shell);
+    let grown = engine::Output {
+        size: (2560.0, 1440.0),
+        ..output(1, "DP-1")
+    };
+    shell.surfaces(&grown);
+    assert_eq!(shell.popup().unwrap().size, (2560, 1440));
+    play(&mut shell, 1.5);
+    let p = shell.popup.as_ref().unwrap();
+    assert!(p.id() == id && !p.closing());
+    assert_eq!(card_rect(&shell), before);
+}
+
+/// The clock's panel opening on DP-1 while DP-2 grows goes on opening as it
+/// would have, step for step.
+#[test]
+fn a_monitor_that_changes_keeps_the_cards_on_others_as_they_are() {
+    let opening = |grows: bool| {
+        let mut shell = panel_opening();
+        shell.surfaces(&output(2, "DP-2"));
+        let steps = |shell: &mut Shell, frames: usize| {
+            let p = shell.popup.as_mut().unwrap();
+            (0..frames)
+                .map(|_| {
+                    p.step(1.0 / 60.0);
+                    p.rect()
+                })
+                .collect::<Vec<_>>()
+        };
+        steps(&mut shell, 6);
+        if grows {
+            shell.surfaces(&engine::Output {
+                size: (2560.0, 1440.0),
+                ..output(2, "DP-2")
+            });
+        }
+        steps(&mut shell, 30)
+    };
+    assert_eq!(opening(true), opening(false));
 }
 
 /// The engine rounds a surface's edges to whole logical pixels at the zoom,
@@ -61,17 +121,16 @@ fn settings_covering_the_monitor_cover_it_again_at_a_new_scale() {
 /// unrounded would leave a seam of half a physical pixel before.
 #[test]
 fn a_card_meets_the_bar_where_its_edge_shows_at_a_fractional_scale() {
-    for (side, text, at) in [
+    for (side, text) in [
         (
             "left",
             "bar = { orientation = Orientation.Vertical, thickness = 45 }",
-            (20.0, 400.0),
         ),
-        ("top", "bar = { thickness = 45 }", (600.0, 20.0)),
+        ("top", "bar = { thickness = 45 }"),
     ] {
         for scale in [1.25f32, 1.35] {
-            let mut shell = shell_on_dp1(&format!("return {{ scale = {scale}, {text} }}"));
-            shell.pressed(bar(), at, Button::Right);
+            let source = format!("return {{ scale = {scale}, {text} }}");
+            let mut shell = panel_opening_on(&source);
             play(&mut shell, 1.5);
             let [p0, _] = shell.popup.as_ref().unwrap().rect();
             let edge = if side == "left" { p0.x } else { p0.y };
@@ -82,19 +141,4 @@ fn a_card_meets_the_bar_where_its_edge_shows_at_a_fractional_scale() {
             );
         }
     }
-}
-
-/// The settings grow with the font, as a panel, and as the font changes.
-#[test]
-fn the_settings_card_grows_with_the_font() {
-    let saved = Saved::new("font", "return { font = { size = 26 } }");
-    let mut shell = saved.shell();
-    shell.pressed(bar(), (960.0, 20.0), Button::Right);
-    play(&mut shell, 1.5);
-    let (x0, y0, x1, y1) = card_rect(&shell);
-    assert_eq!((x1 - x0, y1 - y0), (1120.0, 800.0));
-    assert!(saved.save(&mut shell, "return { font = { size = 13 } }"));
-    play(&mut shell, 1.5);
-    let (x0, y0, x1, y1) = card_rect(&shell);
-    assert_eq!((x1 - x0, y1 - y0), (560.0, 400.0));
 }

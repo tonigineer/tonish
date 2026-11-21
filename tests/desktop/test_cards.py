@@ -1,0 +1,161 @@
+import pytest
+from harness import SURFACE
+
+# The clock alone in the middle of the bar along the top, 44 high, and its
+# panel below it, 280 wide and 384 deep, centred on the clock: from 820 to
+# 1100 and down to 428. Inside it, the room at its left side, 10 in from it
+# and 200 down from its top.
+CLOCK = 'return { widgets = { left = {}, center = { "clock" }, right = {} } }'
+ON_CLOCK = (960, 22)
+EMPTY = (10, 200)
+INSIDE = (820 + EMPTY[0], 44 + EMPTY[1])
+# Pulled off by its grip to (960, 450), 9 below its top: from 441 to 825, out
+# of a neck's reach of the bar and of the monitor's bottom edge, which it
+# would dock to.
+PULLED = (820 + EMPTY[0], 441 + EMPTY[1])
+# The grip lies along the middle of the card's edge at the bar, 9 px below it.
+GRIP = (960, 53)
+
+
+def opened(desktop, settings=CLOCK, clock=ON_CLOCK, inside=INSIDE):
+    desktop.configure(settings)
+    desktop.click(*clock, "BTN_LEFT")
+    desktop.wait_for_color(inside, SURFACE)
+    # The keyboard and the clicks outside, a frame after it shows.
+    desktop.wait_for_log("popup grabbed")
+
+
+def pull_off(desktop):
+    desktop.drag([GRIP, (960, 250), (960, 450)], seconds=0.6)
+
+
+def put_back(desktop):
+    desktop.drag([(960, 450), (960, 250), (960, 60)], seconds=0.6)
+
+
+def test_pulled_off_by_its_grip_the_card_stays_where_it_is_let_go(desktop):
+    opened(desktop)
+    pull_off(desktop)
+    desktop.wait_for_color(PULLED, SURFACE)
+    desktop.wait_for_color(INSIDE, SURFACE, present=False)
+    # Free, it holds no grab, so a click elsewhere leaves it be.
+    desktop.click(1500, 400, "BTN_LEFT")
+    desktop.assert_not_logged("popup dismissed", seconds=0.5)
+    desktop.assert_color(PULLED, SURFACE)
+
+
+def test_dragged_back_to_the_bar_the_card_hangs_from_it_again(desktop):
+    opened(desktop)
+    pull_off(desktop)
+    desktop.wait_for_color(PULLED, SURFACE)
+    put_back(desktop)
+    desktop.wait_for_color(INSIDE, SURFACE)
+    desktop.wait_for_color(PULLED, SURFACE, present=False)
+
+
+def test_pulled_off_the_card_stops_drawing_once_it_rests(desktop):
+    opened(desktop)
+    pull_off(desktop)
+    # The waves the break leaves run for 1.5 s.
+    desktop.wait_until_still(seconds=5)
+
+
+def test_docked_again_under_the_bar_it_stays_pinned(desktop):
+    opened(desktop)
+    pull_off(desktop)
+    desktop.wait_for_color(PULLED, SURFACE)
+    put_back(desktop)
+    desktop.wait_for_color(INSIDE, SURFACE)
+    desktop.wait_until_still()
+    # Moved by a hand, it is pinned under the bar too: a press on its grip
+    # takes no grab, and a click elsewhere leaves it.
+    desktop.click(*GRIP, "BTN_LEFT")
+    desktop.click(1000, 600, "BTN_LEFT")
+    desktop.assert_not_logged("popup dismissed", seconds=0.5)
+    desktop.assert_color(INSIDE, SURFACE)
+
+
+@pytest.mark.local
+def test_a_panel_curves_out_of_the_bar_and_rounds_its_free_corners(desktop):
+    opened(desktop)
+    desktop.wait_until_still()
+    # The concave corner left of the card, below the bar: filled where the
+    # bar's edge meets the card's side, empty further out.
+    desktop.assert_color((818, 45), SURFACE)
+    desktop.assert_color((808, 56), SURFACE, present=False)
+    # The card's bottom-left corner, rounded with a radius of 14.
+    desktop.assert_color((821, 427), SURFACE, present=False)
+    desktop.assert_color((834, 424), SURFACE)
+
+
+# A bar from 860 to 1060, with the clock at its start, 30 in, and too short
+# for the clock's panel, which hangs from the bar's middle rather than from
+# the clock, from 820 to 1100, and from the bar's edge at 44 down to 428, the
+# bar stretched to it.
+ON_SHORT_CLOCK = (860 + 30, 22)
+
+
+def stretched(desktop, text=""):
+    settings = (
+        'return { widgets = { left = { "clock" }, center = {}, right = {} },'
+        f" bar = {{ length = 200, {text} }} }}"
+    )
+    opened(desktop, settings, ON_SHORT_CLOCK)
+    desktop.wait_until_still()
+
+
+def test_on_a_bar_shorter_than_a_panel_it_hangs_from_its_middle(desktop):
+    stretched(desktop)
+    x, y = INSIDE
+    desktop.assert_color((824, y), SURFACE)
+    desktop.assert_color((816, y), SURFACE, present=False)
+    desktop.assert_color((1096, y), SURFACE)
+    desktop.assert_color((1104, y), SURFACE, present=False)
+    desktop.assert_color((x, 424), SURFACE)
+    desktop.assert_color((x, 432), SURFACE, present=False)
+
+
+@pytest.mark.local
+def test_on_a_bar_shorter_than_a_panel_the_bar_stretches_to_it(desktop):
+    stretched(desktop, "radius = { bottom_left = 12, bottom_right = 12 }")
+    # The bar runs on past its ends to the card's sides, and no further.
+    for x in (824, 840, 1080, 1096):
+        desktop.assert_color((x, 22), SURFACE)
+    for x in (816, 1104):
+        desktop.assert_color((x, 22), SURFACE, present=False)
+    # Its corners at its old ends, round (872, 32) and (1048, 32), squared
+    # off, and the card's sides straight on down from its new ends.
+    desktop.assert_color((862, 42), SURFACE)
+    desktop.assert_color((1058, 42), SURFACE)
+    desktop.assert_color((824, 60), SURFACE)
+    desktop.assert_color((816, 60), SURFACE, present=False)
+
+
+def test_a_short_bar_and_its_panel_are_one_shape_inside_one_line(desktop):
+    """With a thick border, square corners on the card and a frame of curves
+    alone, the bar and the card are one shape with one line round it, none
+    between them, and once the card has folded back the bar has its own
+    line again."""
+    opened(
+        desktop,
+        "return { widgets = { left = { 'clock' }, center = {}, right = {} },"
+        " border = 3.5, bar = { length = 200, thickness = 35,"
+        " radius = { bottom_left = 16, bottom_right = 16 }, inverse_radius = 16 },"
+        " panel = { radius = 0, inverse_radius = 35 },"
+        " frame = { width = 0, inverse_radius = 33 } }",
+        (ON_SHORT_CLOCK[0], 17),
+        (820 + EMPTY[0], 35 + EMPTY[1]),
+    )
+    desktop.wait_until_still()
+    # Where the bar's line ran along its bottom, from 32 down to 35.
+    for x in (840, 900, 960, 1020, 1080):
+        for y in (32, 33, 34):
+            desktop.assert_color((x, y), SURFACE)
+    # The line down the stretched bar's side runs on down the card's.
+    for y in (20, 34, 60):
+        desktop.assert_color((821, y), SURFACE, present=False)
+        desktop.assert_color((826, y), SURFACE)
+    desktop.key("Escape")
+    desktop.wait_for_log("popup closed", seconds=5)
+    desktop.assert_color((960, 33), SURFACE, present=False)
+    desktop.assert_color((960, 20), SURFACE)

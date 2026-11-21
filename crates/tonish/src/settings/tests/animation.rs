@@ -1,60 +1,16 @@
-//! The settings filling the monitor, beside the animation of what the
-//! setting under the pointer does.
+//! The settings' columns, beside the animation of what the setting under
+//! the pointer does.
 
 use super::*;
 
 #[test]
-fn filling_the_monitor_keeps_the_section_read_at_the_top_but_not_on_another_page() {
-    let config = Config::default();
-    let mut s = Settings::default();
-    scroll_to(&mut s, size(), 3);
-    let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
-    s.press(
-        middle(full_rect(m(), size().0)),
-        card(),
-        &config,
-        SCREEN,
-        &none(),
-    );
-    // The card grows over a few frames, the rows taller with what each
-    // does, and the section stays.
-    for size in [size(), (1200.0, 700.0), SCREEN] {
-        let card = [Point::new(0.0, 0.0), Point::new(size.0, size.1)];
-        let mut scene = Scene::new();
-        with_pen(|pen| {
-            s.draw(
-                &mut scene,
-                card,
-                1.0,
-                &config,
-                SCREEN,
-                &none(),
-                pen,
-                Instant::now(),
-            )
-        });
-        assert_eq!(s.tab(size), 3, "on {size:?}");
-    }
-    // Another page has a scroll of its own, which the section kept here
-    // is not of.
-    let [p0, _] = card();
-    let (x, y) = middle(page_rect(m(), 1, size().1));
-    s.press((x - p0.x, y - p0.y), full, &config, SCREEN, &none());
-    assert_eq!((s.page, s.keep), (1, None));
-}
-
-#[test]
-fn filling_the_monitor_it_shows_the_page_and_what_the_setting_under_the_pointer_does() {
+fn it_shows_the_page_and_what_the_setting_under_the_pointer_does() {
     let mut s = Settings::default();
     let config = Config::default();
-    assert_eq!(
-        press(&mut s, middle(full_rect(m(), size().0)), &config),
-        Response::Full(true)
-    );
     // Its sections folded, it shows their headings only, and no animation
     // runs; unfolded, the page's rows, with room for their labels and
     // controls.
-    assert!(s.full() && !s.animating());
+    assert!(!s.animating());
     assert!(s.rows(SCREEN).is_empty());
     for tab in 0..PAGES[0].tabs.len() {
         s.open.insert((0, tab));
@@ -120,26 +76,12 @@ fn filling_the_monitor_it_shows_the_page_and_what_the_setting_under_the_pointer_
     );
     assert_eq!(s.scroll[0].to, s.lay(SCREEN).run.target(i));
     assert_eq!(focused(&s), PAGES[0].tabs[i].groups[0].rows[0].path);
-    // The button makes it a panel again, one column, without the
-    // animation.
-    let [b0, b1] = full_rect(m(), SCREEN.0);
-    let button = ((b0.x + b1.x) / 2.0, (b0.y + b1.y) / 2.0);
-    assert_eq!(
-        s.press(button, full, &config, SCREEN, &none()),
-        Response::Full(false)
-    );
-    assert!(!s.full() && !s.animating());
-    assert_eq!(s.columns(size()).len(), 1);
-    assert!(s.lay(size()).stage.is_none());
 }
 
 #[test]
-fn filling_the_monitor_the_animation_runs_only_while_in_sight() {
+fn the_motions_animation_runs_only_while_in_sight() {
     let config = Config::default();
-    let mut s = Settings {
-        full: true,
-        ..Settings::default()
-    };
+    let mut s = Settings::default();
     let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
     let draw = |s: &mut Settings| {
         let mut scene = Scene::new();
@@ -159,11 +101,8 @@ fn filling_the_monitor_the_animation_runs_only_while_in_sight() {
 }
 
 #[test]
-fn filling_a_narrow_monitor_the_groups_take_one_column_under_the_animation() {
-    let mut s = Settings {
-        full: true,
-        ..Settings::default()
-    };
+fn on_a_narrow_monitor_the_groups_take_one_column_under_the_animation() {
+    let mut s = Settings::default();
     let screen = (1080.0, 1920.0);
     let wobble = show_on(&mut s, screen, "animation.wobble.amount");
     assert_eq!(s.columns(screen).len(), 1);
@@ -173,12 +112,9 @@ fn filling_a_narrow_monitor_the_groups_take_one_column_under_the_animation() {
 }
 
 #[test]
-fn filling_the_monitor_a_slider_held_keeps_its_animation_as_the_drag_goes() {
+fn a_slider_held_keeps_its_animation_as_the_drag_goes() {
     let config = Config::default();
-    let mut s = Settings {
-        full: true,
-        ..Settings::default()
-    };
+    let mut s = Settings::default();
     let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
     let distance = show_on(&mut s, SCREEN, "animation.detaching.distance");
     let below = s.placed(SCREEN, "animation.detaching.pull").unwrap();
@@ -197,14 +133,13 @@ fn filling_the_monitor_a_slider_held_keeps_its_animation_as_the_drag_goes() {
 }
 
 #[test]
-fn filling_the_monitor_what_a_setting_does_stays_on_it() {
+fn what_a_setting_does_stays_on_the_monitor() {
     let config = Config::default();
     for screen in [SCREEN, (1280.0, 720.0), (1080.0, 1920.0)] {
         for (page, p) in PAGES.iter().enumerate() {
             for (tab, t) in p.tabs.iter().enumerate() {
                 let mut s = Settings {
                     page,
-                    full: true,
                     ..Settings::default()
                 };
                 scroll_to(&mut s, screen, tab);
@@ -221,7 +156,7 @@ fn filling_the_monitor_what_a_setting_does_stays_on_it() {
                     for shape in &scene.shapes {
                         let [a, b] = shape.bounds();
                         // The page's scrollbar is in the margin at the
-                        // side, as on a panel.
+                        // side.
                         let on = a.x >= -2.0
                             && a.y >= -2.0
                             && b.x <= screen.0
@@ -240,10 +175,7 @@ fn filling_the_monitor_what_a_setting_does_stays_on_it() {
 fn a_motion_let_go_is_compared_with_what_it_was_until_reset_or_another_is_looked_at() {
     let config = Config::default();
     let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
-    let mut s = Settings {
-        full: true,
-        ..Settings::default()
-    };
+    let mut s = Settings::default();
     let wobble = "animation.wobble.amount";
     let was = Value::Number(config.animation.wobble.amount);
     let slide = |s: &mut Settings| {

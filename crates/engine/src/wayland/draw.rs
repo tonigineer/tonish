@@ -10,7 +10,7 @@ use wayland_client::{Connection, QueueHandle};
 use super::gpu::GlesState;
 use super::surface::{Surface, Target, name, surface};
 use super::{Engine, Gpu};
-use crate::app::{Drawn, On, Paint};
+use crate::app::{Drawn, On, Output, Paint};
 use crate::gles;
 
 impl Engine {
@@ -117,6 +117,52 @@ impl Engine {
         if self.gpu == Gpu::Enabled && matches!(self.gles, GlesState::NotStarted) {
             self.start_gpu();
         }
+        if self.pool_cold() {
+            // Once the loop has drawn what is pending, so that no surface's
+            // first frame waits for it.
+            self.handle.insert_idle(Engine::warm_pool);
+        }
+    }
+
+    /// Whether the CPU draws the popups, and the pool holds less memory
+    /// warm than [`FRAMES`] of the largest monitor. With the GPU, EGL draws
+    /// them into buffers of its own, which it allocates after a surface's
+    /// first frame, so that warming the pool would only hold memory.
+    fn pool_cold(&self) -> bool {
+        let cpu = self.gpu == Gpu::Disabled || matches!(self.gles, GlesState::Failed);
+        cpu && warm_bytes(self.outs.iter().map(|o| &o.info)) > self.warmed
+    }
+
+    /// Writes once to all the memory the CPU's first frames of a popup
+    /// over the monitor will take. Each frame takes a new buffer from the
+    /// pool while the compositor holds the ones before, and the kernel
+    /// gives fresh memory page by page as the rasteriser first writes to
+    /// it: the settings' first opening at 3840×2160 faulted in 95 MB, and
+    /// its first three frames took 11 ms each rather than 4. The pool never
+    /// shrinks and reuses freed slots first, so memory written once stays
+    /// warm for every later buffer.
+    fn warm_pool(&mut self) {
+        // Two draws in one batch may each have asked for it.
+        if !self.pool_cold() {
+            return;
+        }
+        let bytes = warm_bytes(self.outs.iter().map(|o| &o.info));
+        self.warmed = bytes;
+        let started = Instant::now();
+        // Every slot before any is written, since the pool grows by mapping
+        // its memory again, which leaves the pages written before cold.
+        let slots: Result<Vec<_>, _> = (0..FRAMES)
+            .map(|_| self.pool.new_slot(bytes / FRAMES))
+            .collect();
+        match slots {
+            Ok(slots) => {
+                for slot in &slots {
+                    self.pool.raw_data_mut(slot).fill(0);
+                }
+                debug!(bytes, took = ?started.elapsed(), "pool warmed");
+            }
+            Err(e) => warn!(bytes, "cannot warm the pool for the CPU's frames: {e}"),
+        }
     }
 
     fn draw_cpu(&mut self, t: Target, monitor: &str, (w, h): (i32, i32), scale: f32) {
@@ -158,6 +204,23 @@ impl Engine {
         self.draw(t);
         true
     }
+}
+
+/// How many buffers a popup animating on the CPU takes before the
+/// compositor gives the first back: the settings' first opening faulted in
+/// three frames' worth, on sway.
+const FRAMES: usize = 3;
+
+/// [`FRAMES`] of the largest monitor, in bytes.
+fn warm_bytes<'a>(outputs: impl IntoIterator<Item = &'a Output>) -> usize {
+    let frame = |o: &Output| {
+        let (w, h) = match o.mode {
+            Some(((w, h), _)) => (w as f32, h as f32),
+            None => (o.size.0 * o.scale as f32, o.size.1 * o.scale as f32),
+        };
+        w as usize * h as usize * 4
+    };
+    outputs.into_iter().map(frame).max().unwrap_or(0) * FRAMES
 }
 
 impl CompositorHandler for Engine {
@@ -244,3 +307,32 @@ impl CompositorHandler for Engine {
 }
 
 delegate_compositor!(Engine);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::OutputId;
+
+    fn monitor(size: (f32, f32), scale: i32, mode: Option<(i32, i32)>) -> Output {
+        Output {
+            id: OutputId(1),
+            name: None,
+            size,
+            scale,
+            mode: mode.map(|m| (m, 60_000)),
+        }
+    }
+
+    /// By its mode where it has one, as a turned monitor's lies across, and
+    /// otherwise by its logical size at its scale.
+    #[test]
+    fn the_pool_is_warmed_for_three_frames_of_the_largest_monitor() {
+        let upright = monitor((1920.0, 1080.0), 2, Some((3840, 2160)));
+        let turned = monitor((1080.0, 1920.0), 1, Some((1080, 1920)));
+        let modeless = monitor((1280.0, 720.0), 3, None);
+        assert_eq!(warm_bytes([&upright, &turned]), 3 * 3840 * 2160 * 4);
+        assert_eq!(warm_bytes([&turned]), 3 * 1080 * 1920 * 4);
+        assert_eq!(warm_bytes([&turned, &modeless]), 3 * 3840 * 2160 * 4);
+        assert_eq!(warm_bytes([]), 0);
+    }
+}

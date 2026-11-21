@@ -50,9 +50,7 @@ def test_the_bar_is_drawn_at_its_monitors_fractional_scale(desktops, args):
     d.assert_color((1280, 50), SURFACE, present=False)
 
 
-def test_the_settings_panel_is_drawn_at_the_fractional_scale_from_its_start(
-    desktop,
-):
+def test_the_settings_are_drawn_at_the_fractional_scale_from_their_start(desktop):
     desktop.wait_for_panels()
     at_one_and_a_half(desktop)
     desktop.wait_for_log("scale changed monitor=HEADLESS-2 surface=0 scale=1.5")
@@ -60,49 +58,87 @@ def test_the_settings_panel_is_drawn_at_the_fractional_scale_from_its_start(
     desktop.wait_for_log("popup grabbed")
     opened = re.search(r"popup opened monitor=HEADLESS-2 .*", desktop.logged())
     assert opened, desktop.logged()
-    w, h = (int(n) for n in SIZE.search(opened.group(0)).groups())
-    want = (round(w * 1.5), round(h * 1.5))
-    # Its first frame too: a new surface starts at the scale its monitor
-    # has, rather than at 2 until sway tells it.
+    # Over the monitor's 2560 by 1440 logical pixels, and from its first
+    # frame at 1.5: a new surface starts at the scale its monitor has,
+    # rather than at 2 until sway tells it.
+    assert SIZE.search(opened.group(0)).groups() == ("2560", "1440"), opened
     drawn = sizes(desktop, "popup")
     assert drawn, desktop.logged()
-    assert set(drawn) == {want}, desktop.logged()
-    # The card where it was asked to be, centred below the click: below the
-    # bar, from 520 to 1080.
-    desktop.wait_for_color((560, 404), SURFACE)
-    desktop.assert_color((516, 404), SURFACE, present=False)
+    assert set(drawn) == {(3840, 2160)}, desktop.logged()
+    covering(desktop)
 
 
-def test_the_scale_setting_grows_the_bar_and_the_settings_panel(desktop):
+def covering(desktop):
+    """The settings over the whole of HEADLESS-2 at 1.5, 2560 by 1440
+    logical pixels: the empty part of their sidebar, 40 in and 360 down,
+    and near the far corner."""
+    desktop.wait_for_color((40, 360), SURFACE)
+    desktop.assert_color((2520, 1400), SURFACE)
+
+
+def test_after_a_change_of_scale_the_settings_run_again_for_the_new_size(desktop):
+    # A bar 1800 long, but 1000 on a monitor wider than 2000 logical pixels,
+    # which HEADLESS-2 is at 1.5 but not at 2. The compositor centres the
+    # bar on the monitor's new width by itself: from 380 to 2180 as it was,
+    # and from 780 to 1780 once the settings have run again.
+    desktop.configure(
+        "return { bar = { length = if monitor.width > 2000 then 1000 else 1800 } }"
+    )
+    on_the_long_bar_only = (500, 22)
+    desktop.wait_for_color(on_the_long_bar_only, SURFACE)
+    at_one_and_a_half(desktop)
+    desktop.wait_for_log("monitor changed monitor=HEADLESS-2 size=(2560.0, 1440.0)")
+    desktop.wait_for_color(on_the_long_bar_only, SURFACE, present=False)
+    desktop.assert_color((1280, 22), SURFACE)
+
+
+def test_settings_open_before_a_change_of_scale_cover_the_monitor_after_it(desktop):
+    desktop.wait_for_panels()
+    desktop.click(800, 20, "BTN_RIGHT")
+    desktop.wait_for_log("popup grabbed")
+    desktop.wait_until_still()
+    at_one_and_a_half(desktop)
+    desktop.wait_for_log("monitor changed monitor=HEADLESS-2")
+    assert wait_for(lambda: sizes(desktop, "popup")[-1:] == [(3840, 2160)]), (
+        desktop.logged()
+    )
+    covering(desktop)
+    assert "popup closed" not in desktop.logged(), desktop.logged()
+
+
+def test_the_scale_setting_grows_the_bar_and_the_settings(desktop):
     desktop.configure("return { scale = 1.5 }")
     # The bar's 44 pixels take 66 logical ones, and the buffer twice that,
     # at the monitors' own scale of 2.
     desktop.wait_for_workspaces([(0, 66, 1920, 1014)] * 2)
     assert wait_for(lambda: sizes(desktop, "0")[-1:] == [(3840, 132)]), desktop.logged()
     desktop.wait_for_color((960, 60), SURFACE)
-    # A right-click at 800, which is 533⅓ of tonish's pixels, hangs the card,
-    # 560 by 400 of them, centred there: from 380 to 1220, and from the
-    # bar's edge at 66 down to 666. Inside it, the empty part of its sidebar,
-    # 40 and 360 of its pixels in.
+    # A right-click opens the settings over the monitor, 1280 by 720 of
+    # tonish's pixels, laid out half as large again: the empty part of
+    # their sidebar, 40 and 360 of their pixels in, and the shade behind
+    # the page they show, Appearance, from 64 to 92 of them down, which 20
+    # in reaches 117 of the monitor's pixels down but not 144.
     desktop.click(800, 20, "BTN_RIGHT")
     desktop.wait_for_log("popup grabbed")
-    desktop.wait_for_color((380 + 60, 66 + 540), SURFACE)
-    desktop.assert_color((376, 66 + 540), SURFACE, present=False)
-    desktop.assert_color((380 + 60, 672), SURFACE, present=False)
+    desktop.wait_for_color((60, 540), SURFACE)
+    desktop.wait_for_color((30, 117), SURFACE, present=False)
+    desktop.assert_color((30, 144), SURFACE)
 
 
 @pytest.mark.parametrize("scale", [1.25, 1.35])
-def test_at_a_scale_the_settings_meet_the_bar_without_a_seam(desktop, scale):
+def test_at_a_scale_a_panel_meets_the_bar_without_a_seam(desktop, scale):
     # A bar down the left side 45 of tonish's pixels thick, which at 1.25
     # ends at 56.25 logical pixels, rounded to 56, and at 1.35 at 60.75,
-    # rounded to 61: the card hangs from there, rather than leave the
-    # quarter between them clear, half a pixel at the monitors' scale of 2.
+    # rounded to 61: the clock's panel, from the clock alone in the bar's
+    # middle, hangs from there, rather than leave the quarter between them
+    # clear, half a pixel at the monitors' scale of 2.
     desktop.configure(
         f"return {{ scale = {scale},"
-        " bar = { orientation = Orientation.Vertical, thickness = 45 } }"
+        " bar = { orientation = Orientation.Vertical, thickness = 45 },"
+        ' widgets = { left = {}, center = { "clock" }, right = {} } }'
     )
     desktop.wait_for_panels()
-    desktop.click(20, 540, "BTN_RIGHT")
+    desktop.click(20, 540, "BTN_LEFT")
     desktop.wait_for_log("popup grabbed")
     edge = round(45 * scale) * 2
     shot = []

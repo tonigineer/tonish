@@ -129,14 +129,13 @@ pub(super) fn strip_height(about: f32) -> f32 {
 }
 
 impl Settings {
-    /// Filling the monitor on the Bar page: how long each widget is in the
-    /// strip, and the size of the panel of the one whose settings show,
-    /// measured here because the layout, which hit-testing needs, has
-    /// neither the settings nor the fonts.
+    /// On the Bar page: how long each widget is in the strip, and the size of
+    /// the panel of the one whose settings show, measured here because the
+    /// layout, which hit-testing needs, has neither the settings nor the fonts.
     pub(super) fn measure_widgets(&mut self, config: &Config, fonts: &mut crate::fonts::Fonts) {
         self.widget_lengths.clear();
         self.preview_size = None;
-        if !self.full || !(0..self.tabs().len()).any(|t| self.strip_of(t)) {
+        if !(0..self.tabs().len()).any(|t| self.strip_of(t)) {
             return;
         }
         let fit = strip_fit(config);
@@ -363,9 +362,8 @@ impl Settings {
         })
     }
 
-    /// A press on chip `i` of part `part`: filling the monitor, the start of
-    /// a drag, which shows the widget's settings unless it moves; as a
-    /// panel, at once.
+    /// A press on chip `i` of part `part`: the start of a drag, which shows
+    /// the widget's settings unless it moves.
     pub(super) fn press_chip(
         &mut self,
         part: usize,
@@ -377,17 +375,13 @@ impl Settings {
             return;
         };
         self.chosen = Some((part, i));
-        if self.full {
-            self.dragging = Some(Drag {
-                name,
-                from: (part, i),
-                start: local,
-                now: local,
-                size,
-            });
-        } else {
-            self.show_widget(&name, size);
-        }
+        self.dragging = Some(Drag {
+            name,
+            from: (part, i),
+            start: local,
+            now: local,
+            size,
+        });
     }
 
     /// Shows widget `name`'s settings, or hides them where they show, with

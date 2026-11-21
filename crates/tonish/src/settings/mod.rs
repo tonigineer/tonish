@@ -1,16 +1,15 @@
-//! The settings panel, which a right-click on the bar opens: a
-//! [liquid](crate::liquid) card that hangs from the bar, laid out as
-//! pleama's is: a sidebar of pages, and a page of several tabs as one column
-//! of their sections, folded until unfolded, under a strip of the tabs,
-//! which scrolls, in `scroll.rs`. In each section, groups of rows, each a
-//! setting with a slider, a toggle, a choice, a field, or a picker of how
-//! the controls look or of the font, in `fontlist.rs`, from the tables in
-//! `pages/`. It grows with the font, by the sizes in `metrics.rs`. It can
-//! fill the monitor, as a card of its own, and then shows under each row
-//! what its setting does, its groups in two columns where the monitor is
-//! wide enough, and beside the motions' settings an animation of what the
-//! one under the pointer changes, from `demo/`, which runs only while it
-//! is in sight.
+//! The settings, which a right-click on the bar opens in the middle of the
+//! monitor: a modal [card](crate::liquid::Card), laid out as pleama's
+//! settings are: a sidebar of pages, and a page of several tabs as one
+//! column of their sections, folded until unfolded, under a strip of the
+//! tabs, which scrolls, in `scroll.rs`. In each section, groups of rows,
+//! each a setting with a slider, a toggle, a choice, a field, or a picker of
+//! how the controls look or of the font, in `fontlist.rs`, from the tables
+//! in `pages/`, and under each row what its setting does. The groups fill
+//! two columns where the card is wide enough, and beside the motions'
+//! settings is an animation of what the one under the pointer changes, from
+//! `demo/`, which runs only while it is in sight. They grow with the font,
+//! by the sizes in `metrics.rs`.
 //!
 //! What it changes goes to [`Changes`], over the user's file, and applies at
 //! once: toggles, choices and picks as they are pressed, sliders as they are
@@ -54,6 +53,12 @@ impl Settings {
         tests::show_on(self, size, path);
     }
 
+    /// For the shell's tests: how many columns the groups fill on a card
+    /// `size` large.
+    pub(crate) fn columns_on(&self, size: (f32, f32)) -> usize {
+        self.columns(size).len()
+    }
+
     /// As [`Settings::field_on`], the middle of the toggle of row `path`.
     pub(crate) fn toggle_on(&mut self, path: &str, card: [Point; 2]) -> (f32, f32) {
         let size = (card[1].x - card[0].x, card[1].y - card[0].y);
@@ -66,6 +71,23 @@ impl Settings {
     pub(crate) fn unset_on(&mut self, path: &str, card: [Point; 2]) -> (f32, f32) {
         let size = (card[1].x - card[0].x, card[1].y - card[0].y);
         let [a, b] = layout::dot_rect(&tests::show_on(self, size, path));
+        (card[0].x + (a.x + b.x) / 2.0, card[0].y + (a.y + b.y) / 2.0)
+    }
+
+    /// As [`Settings::field_on`], the middle of the button of family row
+    /// `path`, which opens the list of fonts.
+    pub(crate) fn font_button_on(&mut self, path: &str, card: [Point; 2]) -> (f32, f32) {
+        let size = (card[1].x - card[0].x, card[1].y - card[0].y);
+        let [a, b] = layout::picker_rect(&tests::show_on(self, size, path));
+        (card[0].x + (a.x + b.x) / 2.0, card[0].y + (a.y + b.y) / 2.0)
+    }
+
+    /// The middle of family `i`'s line in the open list of fonts, on the
+    /// card `card`.
+    pub(crate) fn font_item_on(&self, i: usize, card: [Point; 2]) -> (f32, f32) {
+        let size = (card[1].x - card[0].x, card[1].y - card[0].y);
+        let top = self.font_list.unwrap_or(0.0);
+        let [a, b] = self.list(size).item_rect(i, top);
         (card[0].x + (a.x + b.x) / 2.0, card[0].y + (a.y + b.y) / 2.0)
     }
 }
@@ -83,16 +105,16 @@ use layout::{Hit, local};
 use pages::{CORNER, Control, Kind, PAGES, Row, Slider, largest, round_corners, row_of};
 use scroll::Scroll;
 
-pub use metrics::{Metrics, card_size};
+pub use metrics::Metrics;
 
 /// How far in from the edges of their room the rows and the tabs fade, at
 /// most: the rows where more of them lie beyond, the tabs where the strip
 /// runs on past its room.
 const ROWS_FADE: f32 = 16.0;
 const STRIP_FADE: f32 = 28.0;
-/// Filling the monitor: the narrowest each of two columns of groups is,
-/// and the widest the motions' animation is alone in a column. They keep
-/// their size as the font grows, as the controls do.
+/// The narrowest each of two columns of groups is, and the widest the motions'
+/// animation is alone in a column. They keep their size as the font grows, as
+/// the controls do.
 const TWO_COLUMNS: f32 = 520.0;
 const STAGE: f32 = 640.0;
 /// A choice's segment, the small bar of corners before a radius's slider
@@ -119,13 +141,11 @@ pub enum Response {
     /// Drop what the panel set for these settings, and what is inside each,
     /// so that the user's file decides again.
     Unset(Vec<&'static str>),
-    /// Fill the monitor, or be a panel again.
-    Full(bool),
 }
 
 /// The panel's own state: the page it shows and how far each page is
-/// scrolled, whether it fills the monitor, a slider while it is held, a
-/// picker while it is open, and what the pointer is on.
+/// scrolled, a slider while it is held, a picker while it is open, and what
+/// the pointer is on.
 #[derive(Debug, Default)]
 pub struct Settings {
     page: usize,
@@ -135,10 +155,6 @@ pub struct Settings {
     scroll: [Scroll; PAGES.len()],
     /// The time the scroll last moved at, for its next step.
     stepped: Option<Instant>,
-    /// A section the scroll stays at the top of while the card changes
-    /// size, as it does for a while after it fills the monitor or stops,
-    /// which changes the height of every row above it.
-    keep: Option<usize>,
     /// The width of each tab's name, measured as the panel is drawn.
     widths: HashMap<&'static str, f32>,
     /// The width of each row's label, by its path, measured likewise.
@@ -148,16 +164,15 @@ pub struct Settings {
     measured: Option<(String, u16, u32)>,
     /// The sections unfolded, by page and tab; all are folded at first.
     open: HashSet<(usize, usize)>,
-    full: bool,
-    /// Filling the monitor, the motion whose animation shows, by its path,
-    /// and since when: the last one the pointer was on, which stays as the
-    /// pointer goes to read about it.
+    /// The motion whose animation shows, by its path, and since when: the last
+    /// one the pointer was on, which stays as the pointer goes to read about
+    /// it.
     focus: Option<(&'static str, Instant)>,
     /// Whether the motions' animation was in sight as the panel was last
     /// drawn.
     staged: bool,
-    /// Filling the monitor, the lines what each row does takes, by its path
-    /// and the width it is set in, measured as the rows are drawn, so that
+    /// The lines what each row does takes, by its path and the width it is
+    /// set in, measured as the rows are drawn, so that
     /// the layout, which hit-testing needs without a font, gives each row
     /// the room its words take.
     lines: HashMap<(&'static str, u32), usize>,
@@ -174,9 +189,8 @@ pub struct Settings {
     held: Option<(&'static Row, Slider, f32)>,
     /// The setting last changed with a slider, and what it was before.
     changed: Option<(&'static str, Value)>,
-    /// Filling the monitor, on the Bar page: how long each widget is in the
-    /// strip, which draws it as the bar does, measured as the panel was
-    /// drawn.
+    /// On the Bar page: how long each widget is in the strip, which draws it as
+    /// the bar does, measured as the panel was drawn.
     widget_lengths: HashMap<String, f32>,
     /// The bar's thickness, as the parts were last taken, which the strip
     /// draws the bar at.
@@ -223,7 +237,6 @@ pub struct Settings {
 impl Settings {
     pub fn show_about(&mut self) {
         self.page = pages::ABOUT;
-        self.keep = None;
     }
 
     /// Whether it shows the About page, whose figures change as it is
@@ -239,22 +252,9 @@ impl Settings {
         (width - (c0.x + c1.x) / 2.0, (c0.y + c1.y) / 2.0)
     }
 
-    /// Whether it fills the monitor, rather than hangs as a panel.
-    pub fn full(&self) -> bool {
-        self.full
-    }
-
-    /// A panel again, as the settings open.
-    pub fn as_panel(&mut self) {
-        self.full = false;
-        self.keep = None;
-        self.dragging = None;
-    }
-
-    /// Filling the monitor, the motions' animation runs, while it is in
-    /// sight.
+    /// The motions' animation runs while it is in sight.
     pub fn animating(&self) -> bool {
-        self.full && self.staged
+        self.staged
     }
 
     pub fn holding(&self) -> bool {
@@ -283,8 +283,7 @@ impl Settings {
         let hit = at.and_then(|_| self.hit(local, size, changes));
         let mut changed = std::mem::replace(&mut self.hovered, hit) != hit;
         // A slider held keeps its own, wherever the drag goes.
-        if self.full
-            && self.picking.is_none()
+        if self.picking.is_none()
             && !self.schemes
             && self.painting.is_none()
             && self.held.is_none()
@@ -371,27 +370,11 @@ impl Settings {
                 }
                 Response::Unset(row_of(path).map_or(vec![path], Row::paths))
             }
-            Some(Hit::Full) => {
-                let tab = self.tab(size);
-                self.full = !self.full;
-                self.keep = Some(tab);
-                self.refocus(tab);
-                Response::Full(self.full)
-            }
             Some(Hit::Page(i)) if i == self.page => Response::Nothing,
             Some(Hit::Page(i)) => {
                 self.page = i;
-                self.keep = None;
                 self.refocus(self.tab(size));
                 Response::Redraw
-            }
-            // As a panel, the Bar page's widgets are a section that opens it
-            // filling the monitor, where they are placed and set.
-            Some(Hit::Tab(i) | Hit::Heading(i)) if self.bar_panel_opener(i) => {
-                self.full = true;
-                self.keep = Some(i);
-                self.refocus(i);
-                Response::Full(true)
             }
             Some(Hit::Tab(i)) if self.show_section(i, size) => Response::Redraw,
             Some(Hit::Tab(_)) => Response::Nothing,

@@ -1,7 +1,7 @@
-//! The animations of the motions' settings, beside them while the
-//! settings fill the monitor. They are all one journey of a panel, which
-//! grows out of the bar, is pulled off it and folds away, so that they
-//! read as one, each marking its own part of the way. They compare rather
+//! The animations of the motions' settings, beside them. They are all one
+//! journey of a panel, which grows out of the bar, is pulled off it and
+//! folds away, so that they read as one, each marking its own part of the
+//! way. They compare rather
 //! than cycle: the presets all at once, side by side, and any other motion
 //! as it is, beside what its slider makes of it while it is dragged, and
 //! after it is let go, until the setting is reset or another is looked at.

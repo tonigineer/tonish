@@ -134,6 +134,7 @@ pub fn run(app: Box<dyn App>, options: Options) -> Result<(), String> {
         layer_shell: LayerShell::bind(&globals, &qh)
             .map_err(|_| "no layer shell (wlr-layer-shell)")?,
         pool: SlotPool::new(1 << 16, &shm).map_err(|e| e.to_string())?,
+        warmed: 0,
         shm,
         qh: qh.clone(),
         conn: conn.clone(),
@@ -208,6 +209,9 @@ struct Engine {
     layer_shell: LayerShell,
     shm: Shm,
     pool: SlotPool,
+    /// The bytes [`Engine::warm_pool`] last warmed the pool for, or tried
+    /// to, so that it doesn't try again at every frame.
+    warmed: usize,
     qh: QueueHandle<Engine>,
     /// For EGL, which works on the connection's wl_display.
     conn: Connection,

@@ -18,10 +18,10 @@ use super::{Collapse, Dock, Edge, Pose};
 use crate::config::{Animation, Motion, Wobble};
 use crate::motion::Spring;
 
-/// Growing to fill the monitor and back, in about a third of a second, with
+/// Growing or shrinking to a new size, in about a third of a second, with
 /// its side at the edge staying there, which its size and its place moving
 /// alike on one motion make sure of, and without overshooting, which would
-/// take a card that fills the monitor past its sides.
+/// show the card larger or smaller than what it holds for a moment.
 const RESIZE: Motion = Motion {
     stiffness: 300.0,
     damping: 1.0,
@@ -105,6 +105,14 @@ const PIN: Motion = Motion {
 };
 const PIN_LIT: f32 = 1.2;
 
+/// A modal card zooms in and out on these rather than on the user's
+/// `popout` and `fold`, which overshoot: a panel overshoots as it lands on
+/// the bar, but the settings' sheet over the monitor lands on nothing, and
+/// growing past its size and back reads as a bounce. Critically damped, and
+/// quicker out than in, so that closing keeps nothing waiting.
+pub(crate) const MODAL_OPEN: Motion = Motion::within(0.28);
+pub(crate) const MODAL_CLOSE: Motion = Motion::within(0.16);
+
 /// How far a hand takes a card by its grip before it counts as moved,
 /// which pins it, rather than as a press that wobbled.
 const MOVED: f32 = 6.0;
@@ -140,12 +148,14 @@ pub struct Card {
     pub size: (f32, f32),
     /// Its width and height now.
     sized: (Spring, Spring),
-    /// As [`Pose::covering`], and the radius it rounds its corners by then.
-    covering: Spring,
-    screen_radius: f32,
     /// Shown while the pointer rests on what it hangs from, it takes no
     /// pointer, which stays on the bar, and has no grip.
     passive: bool,
+    /// The settings' sheet over the whole monitor, the bar's place too: no
+    /// liquid, no grip and no edge to dock to. It takes the pointer over the
+    /// whole monitor, so that every press there lands on it, and grows on
+    /// motions of its own.
+    modal: bool,
     /// No grip to pull it off its edge by, and no button: it stays where
     /// it opens, and folds as the widget says.
     bare: bool,
@@ -255,9 +265,8 @@ impl Card {
             docks,
             size,
             sized: (Spring::new(size.0), Spring::new(size.1)),
-            covering: Spring::new(0.0),
-            screen_radius: 0.0,
             passive: false,
+            modal: false,
             bare: false,
             tucked: false,
             anim,
@@ -343,9 +352,10 @@ impl Card {
     }
 
     /// The edge of the bar it opened from, where its surface draws the bar.
-    /// None for a hover, which floats apart and never draws the bar.
+    /// None for a hover or a modal card, which float apart and never draw
+    /// the bar.
     pub fn bar(&self) -> Option<Edge> {
-        Some(self.docks[0].edge).filter(|e| e.bar.is_some() && !self.passive)
+        Some(self.docks[0].edge).filter(|e| e.bar.is_some() && !self.passive && !self.modal)
     }
 
     pub fn out(&self) -> bool {
@@ -366,7 +376,7 @@ impl Card {
     /// card that came out quicker than [`ARRIVE_AFTER`] would stop drawing
     /// before it arrived.
     fn arriving(&self) -> bool {
-        !self.closing() && !self.tucked && self.opening < ARRIVE_AFTER
+        !self.closing() && !self.tucked && !self.modal && self.opening < ARRIVE_AFTER
     }
 
     pub fn gone(&self) -> bool {
@@ -383,7 +393,7 @@ impl Card {
     }
 
     /// Every spring, for what each of them is asked alike.
-    fn springs(&self) -> [&Spring; 15] {
+    fn springs(&self) -> [&Spring; 14] {
         [
             &self.grow,
             &self.along,
@@ -395,7 +405,6 @@ impl Card {
             &self.neck,
             &self.sized.0,
             &self.sized.1,
-            &self.covering,
             &self.pin,
             &self.reaching,
             &self.landing,
@@ -403,7 +412,7 @@ impl Card {
         ]
     }
 
-    fn springs_mut(&mut self) -> [&mut Spring; 15] {
+    fn springs_mut(&mut self) -> [&mut Spring; 14] {
         [
             &mut self.grow,
             &mut self.along,
@@ -415,7 +424,6 @@ impl Card {
             &mut self.neck,
             &mut self.sized.0,
             &mut self.sized.1,
-            &mut self.covering,
             &mut self.pin,
             &mut self.reaching,
             &mut self.landing,
@@ -448,19 +456,18 @@ impl Card {
             joined: true,
             collapse: None,
             neck: self.neck.value.clamp(0.0, 1.0),
-            covering: self.covering.value.clamp(0.0, 1.0),
-            screen_radius: self.screen_radius,
-            handle: if self.passive || self.bare { 0.0 } else { 1.0 },
+            handle: if self.passive || self.bare || self.modal {
+                0.0
+            } else {
+                1.0
+            },
             landing: self.landing.value,
             shown: self.shown.value.clamp(0.0, 1.0),
         };
         // Broken, it reaches for the card again only once the card is well
         // back inside where it would break, and the drop has gone.
         let det = card.detached(self.edge.side);
-        // Covering the monitor, it is no edge's, and lands on its own again
-        // before a neck joins it.
-        card.joined = ((!self.out && det < 0.995) || (self.out && det < 0.9 && self.since > 0.45))
-            && self.covering.value < 0.4;
+        card.joined = (!self.out && det < 0.995) || (self.out && det < 0.9 && self.since > 0.45);
         let left = (1.0 - self.shrink.value).clamp(0.0, 1.0);
         card.collapse = (!card.joined && left > 0.001).then_some(Collapse {
             along: self.broke.0,
@@ -481,10 +488,11 @@ impl Card {
     pub fn step(&mut self, dt: f32) {
         let a = self.anim;
         // Aimed again at every step, so that a save takes effect at once.
-        let grow = if self.closing() || self.tucked {
-            a.fold
-        } else {
-            a.popout
+        let grow = match (self.modal, self.closing() || self.tucked) {
+            (true, true) => MODAL_CLOSE,
+            (true, false) => MODAL_OPEN,
+            (false, true) => a.fold,
+            (false, false) => a.popout,
         };
         let target = self.grow.target;
         aim(&mut self.grow, target, grow);
@@ -507,7 +515,9 @@ impl Card {
         } else {
             (1.0, ARRIVE)
         };
-        aim(&mut self.shown, shown, m);
+        if !self.modal {
+            aim(&mut self.shown, shown, m);
+        }
         if pinned {
             self.spec.grab = false;
         }
@@ -524,14 +534,28 @@ impl Card {
         for s in self.springs_mut() {
             s.step(dt);
         }
+        if self.modal {
+            // What a modal card holds fades in with its zoom, which the shell
+            // draws from `grow`. Following it keeps presses waiting until it
+            // is half open, without a spring that would arrive after the zoom
+            // and keep the popup drawing for a third of a second more.
+            self.shown = Spring::new(self.grow.value.clamp(0.0, 1.0));
+        }
         self.stay_off();
-        if !self.closing() && !self.tucked && self.grown < LANDED && self.grow.value >= LANDED {
+        // A modal card lands on nothing, so it neither hangs lower for a
+        // moment nor shakes.
+        if !self.closing()
+            && !self.tucked
+            && !self.modal
+            && self.grown < LANDED
+            && self.grow.value >= LANDED
+        {
             self.landing.velocity += HANG_KICK * a.wobble.amount;
             self.wobble(LANDING_WOBBLE);
         }
         self.grown = self.grow.value;
         self.since += dt;
-        if self.out && !self.closing() {
+        if self.out && !self.closing() && !self.modal {
             self.nearest((self.along.value, self.across.value));
         }
         if let Some((_, t, rate)) = &mut self.ripple {
@@ -539,7 +563,12 @@ impl Card {
             // than jump after a pause.
             *t += dt.min(0.1) * *rate;
         }
-        if self.neck.target < 1.0 && self.pose().joined {
+        // A modal card covers the monitor, so its side lies on the bar's edge
+        // as if it had docked there. It draws no liquid, and the kicks, waves
+        // and wobbles of joining that edge, docking to it and folding into it
+        // would only keep it moving, and the popup drawing, for a second
+        // after its zoom has ended.
+        if self.neck.target < 1.0 && self.pose().joined && !self.modal {
             aim(&mut self.neck, 1.0, NECK);
             self.bounce.velocity += REJOIN_KICK * a.attaching.kick;
             self.wobble(REJOIN_WOBBLE);
@@ -573,14 +602,19 @@ impl Card {
             self.neck = Spring::new(0.0);
             self.shrink = Spring::new(0.0);
             aim(&mut self.shrink, 1.0, STRAY);
-        } else if self.held.is_none() && self.out && !self.closing() && det < 0.995 && !self.passive
+        } else if self.held.is_none()
+            && self.out
+            && !self.closing()
+            && det < 0.995
+            && !self.passive
+            && !self.modal
         {
             // Let go free, it came near enough for a neck on its way to
             // rest: the edge pulls it in. A hover floats that near its edge
             // on purpose, and stays.
             self.dock();
         }
-        if !self.closing() && self.was >= 0.05 && det < 0.05 {
+        if !self.closing() && !self.modal && self.was >= 0.05 && det < 0.05 {
             // Back against the edge, it kicks the edge back into what it
             // bounds, as Vitreus's drawers do, which shows only as the edge
             // springs out again, as at a break.
@@ -589,17 +623,18 @@ impl Card {
             self.ripple = Some((self.along.value, 0.0, QUICK_RIPPLE));
         }
         self.was = det;
-        if self.closing() && !self.folded && det < 0.5 && self.grow.value < 0.06 {
+        if self.closing() && !self.folded && !self.modal && det < 0.5 && self.grow.value < 0.06 {
             // All but back in the edge: it leaves waves where it went in.
             self.folded = true;
             self.ripple = Some((self.along.value, 0.0, QUICK_RIPPLE));
         }
         self.spec.input = if self.closing() || self.passive || self.tucked {
             Vec::new()
-        } else if self.held.is_some() {
+        } else if self.held.is_some() || self.modal {
             // The whole monitor while the grip is held, so that the pointer
             // can't leave the popup during the drag: during the grab sway
-            // holds on to no surface for a held button.
+            // holds on to no surface for a held button. A modal card takes
+            // the pointer from the bar under it too.
             let (w, h) = self.edge.screen;
             vec![(0, 0, w as i32, h as i32)]
         } else {

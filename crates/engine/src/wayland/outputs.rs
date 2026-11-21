@@ -1,5 +1,5 @@
 use smithay_client_toolkit::compositor::Region;
-use smithay_client_toolkit::output::{OutputHandler, OutputState};
+use smithay_client_toolkit::output::{OutputHandler, OutputInfo, OutputState};
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{
     self, KeyboardInteractivity, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
@@ -18,29 +18,7 @@ impl Engine {
         let Some(info) = self.output_state.info(&wl) else {
             return;
         };
-        let out = Output {
-            id: OutputId(info.id),
-            name: info.name.clone(),
-            size: info
-                .logical_size
-                .map_or((1920.0, 1080.0), |(w, h)| (w as f32, h as f32)),
-            // sctk starts at 1, but a compositor sending 0 would make every
-            // buffer zero-sized, which is a protocol error.
-            scale: info.scale_factor.max(1),
-            mode: (info.modes.iter().find(|m| m.current)).map(|m| {
-                let (w, h) = m.dimensions;
-                // A mode is the panel's own way up, which a monitor turned
-                // a quarter round lies across.
-                let turned = matches!(
-                    info.transform,
-                    wl_output::Transform::_90
-                        | wl_output::Transform::_270
-                        | wl_output::Transform::Flipped90
-                        | wl_output::Transform::Flipped270
-                );
-                (if turned { (h, w) } else { (w, h) }, m.refresh_rate)
-            }),
-        };
+        let out = describe(&info);
         let specs = self.app.surfaces(&out);
         let zoom = self.app_zoom(out.id);
         info!(
@@ -186,6 +164,35 @@ impl Engine {
     }
 }
 
+/// The monitor as the app sees it, from what sctk has gathered of it.
+fn describe(info: &OutputInfo) -> Output {
+    Output {
+        id: OutputId(info.id),
+        name: info.name.clone(),
+        size: info
+            .logical_size
+            .map_or((1920.0, 1080.0), |(w, h)| (w as f32, h as f32)),
+        // sctk starts at 1, but a compositor sending 0 would make every
+        // buffer zero-sized, which is a protocol error.
+        scale: info.scale_factor.max(1),
+        mode: (info.modes.iter().find(|m| m.current))
+            .map(|m| (mode(m.dimensions, info.transform), m.refresh_rate)),
+    }
+}
+
+/// A mode is the panel's own way up, which a monitor turned a quarter round
+/// lies across.
+fn mode((w, h): (i32, i32), transform: wl_output::Transform) -> (i32, i32) {
+    let turned = matches!(
+        transform,
+        wl_output::Transform::_90
+            | wl_output::Transform::_270
+            | wl_output::Transform::Flipped90
+            | wl_output::Transform::Flipped270
+    );
+    if turned { (h, w) } else { (w, h) }
+}
+
 /// Whether a surface of `size` changes size with the spec's size. Along an
 /// axis the spec leaves to the compositor, it counts as staying: the
 /// compositor may still change it, as for new margins, and the surface is
@@ -204,7 +211,37 @@ impl OutputHandler for Engine {
         self.add_output(output);
     }
 
-    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    /// The app is asked for every monitor's surfaces again, rather than
+    /// for this one's alone: the others come back as they were and keep
+    /// their surfaces without a commit, and one way of reshaping is simpler
+    /// than two.
+    fn update_output(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        output: wl_output::WlOutput,
+    ) {
+        let Some(oi) = self.outs.iter().position(|o| o.wl == output) else {
+            return;
+        };
+        let Some(info) = self.output_state.info(&output) else {
+            return;
+        };
+        let out = describe(&info);
+        // sway sends `done` for changes the app never hears of too, such as
+        // of the monitor's position.
+        if out == self.outs[oi].info {
+            return;
+        }
+        info!(
+            monitor = %name(&out),
+            size = ?out.size,
+            scale = out.scale,
+            "monitor changed"
+        );
+        self.outs[oi].info = out;
+        self.reshape(false);
+    }
 
     fn output_destroyed(
         &mut self,
@@ -291,5 +328,31 @@ mod tests {
         assert!(!resized((600, 44), (600, 44)));
         // From down the left to along the top: the thickness changes axis.
         assert!(resized((44, 1080), (0, 44)));
+    }
+
+    #[test]
+    fn a_mode_turned_a_quarter_round_lies_across() {
+        use wl_output::Transform;
+        for t in [
+            Transform::_90,
+            Transform::_270,
+            Transform::Flipped90,
+            Transform::Flipped270,
+        ] {
+            assert_eq!(mode((3840, 2160), t), (2160, 3840), "{t:?}");
+        }
+    }
+
+    #[test]
+    fn a_mode_upright_keeps_its_way_up() {
+        use wl_output::Transform;
+        for t in [
+            Transform::Normal,
+            Transform::_180,
+            Transform::Flipped,
+            Transform::Flipped180,
+        ] {
+            assert_eq!(mode((3840, 2160), t), (3840, 2160), "{t:?}");
+        }
     }
 }

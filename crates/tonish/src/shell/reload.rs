@@ -1,14 +1,20 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use engine::{Output, OutputId, Redraw};
 use tracing::{debug, info, warn};
 
-use super::{Content, Monitor, Screen, Shell};
+use super::{Monitor, Screen, Shell};
 use crate::changes::{self, Changes};
 use crate::config::{self, Config};
 use crate::hud;
 use crate::liquid;
 use crate::settings;
+
+/// Where open cards hang, by their ids, as [`Shell::hangs`] records it: the
+/// monitor and the panel's place among its panels, or `None` for a card
+/// that hangs from no panel.
+pub(super) struct Hangs(HashMap<u64, Option<(OutputId, usize)>>);
 
 impl Shell {
     /// The changes file beside the settings, where the settings panel
@@ -24,7 +30,8 @@ impl Shell {
         config::evaluate(source, chunk, out, changes.as_deref())
     }
 
-    /// Runs the settings for a monitor it doesn't know yet.
+    /// Runs the settings for a monitor, one it doesn't know yet or one that
+    /// changed, in place of what they made of it before.
     pub(super) fn add_monitor(&mut self, out: &Output) {
         let config = match self.evaluate(&self.source, &self.chunk, out) {
             Ok(config) => config,
@@ -54,6 +61,18 @@ impl Shell {
         // Its widgets' changes, from now on.
         self.tick = None;
         self.follow_widgets();
+    }
+
+    /// Runs the settings again for a monitor that changed size, scale or
+    /// mode, since they may follow it through the `monitor` table, and
+    /// hangs its open cards again from where their panels are now.
+    pub(super) fn change_monitor(&mut self, out: &Output) {
+        let hangs = self.hangs(Some(out.id));
+        self.add_monitor(out);
+        self.rehang_cards(hangs);
+        // As after a change of the settings, a surface that keeps its size
+        // gets no configure to draw it again.
+        self.redraw = Redraw::Everything;
     }
 
     /// Has the widgets that gather their figures on threads, the traffic,
@@ -140,16 +159,7 @@ impl Shell {
             return false;
         }
         info!(file = %file.display(), "settings changed");
-        // The panel each card hangs from, which keeps its place among the
-        // panels, while its surface's place among the surfaces moves with
-        // the frame's tiles before it.
-        let hung = |p: &liquid::Card| {
-            let (output, surface) = p.spec.parent;
-            let m = self.monitors.get(&output)?;
-            Some((output, m.screen.panel_index(m.size(), surface)?))
-        };
-        let active = self.popup.as_ref().and_then(hung);
-        let waiting: Vec<_> = self.others.iter().map(|o| hung(&o.card)).collect();
+        let hangs = self.hangs(None);
         if configs
             .iter()
             .any(|(id, c)| self.monitors[id].config.hud != c.hud)
@@ -167,31 +177,57 @@ impl Shell {
         }
         self.follow_widgets();
         self.retheme(true);
-        // Open cards take the new settings in the middle of their motion,
-        // and move with their panels, or go with them.
-        if let Some(mut p) = self.popup.take() {
-            let showing = self.content == Content::Settings;
-            if self.rehang(&mut p, showing, active) {
-                self.popup = Some(p);
-            }
+        self.rehang_cards(hangs);
+        self.fonts.sweep();
+        // A change that leaves a surface its size, such as of the radius
+        // alone, brings no configure to draw it again.
+        self.redraw = Redraw::Everything;
+        true
+    }
+
+    /// Where the open cards hang, only those on monitor `only` where it is
+    /// given, for [`Shell::rehang_cards`] once the panels are made again: by
+    /// the panel's place among the panels, which it keeps, while its
+    /// surface's place among the surfaces moves with the frame's tiles
+    /// before it.
+    pub(super) fn hangs(&self, only: Option<OutputId>) -> Hangs {
+        let hung = |p: &liquid::Card| {
+            let (output, surface) = p.spec.parent;
+            let m = self.monitors.get(&output)?;
+            Some((output, m.screen.panel_index(m.size(), surface)?))
+        };
+        let cards = (self.popup.iter()).chain(self.others.iter().map(|o| &o.card));
+        Hangs(
+            cards
+                .filter(|p| only.is_none_or(|o| p.spec.parent.0 == o))
+                .map(|p| (p.id(), hung(p)))
+                .collect(),
+        )
+    }
+
+    /// The cards `hangs` names take their monitors' settings in the middle
+    /// of their motion, and move with their panels, or go with them. The
+    /// others stay as they are.
+    pub(super) fn rehang_cards(&mut self, hangs: Hangs) {
+        if let Some(mut p) = self.popup.take()
+            && self.rehang(&mut p, &hangs)
+        {
+            self.popup = Some(p);
         }
         let others = std::mem::take(&mut self.others);
-        for (mut o, hung) in others.into_iter().zip(waiting) {
-            if self.rehang(&mut o.card, o.content == Content::Settings, hung) {
+        for mut o in others {
+            if self.rehang(&mut o.card, &hangs) {
                 self.others.push(o);
             }
         }
         // Grown with the settings, a card may now reach over another.
         let ids: Vec<_> = (self.others.iter().map(|o| o.card.id()))
             .chain(self.popup.as_ref().map(liquid::Card::id))
+            .filter(|id| hangs.0.contains_key(id))
             .collect();
         for id in ids {
             self.keep_apart(id, false, false);
         }
-        // A change that leaves a surface its size, such as of the radius
-        // alone, brings no configure to draw it again.
-        self.redraw = Redraw::Everything;
-        true
     }
 
     /// Sets what the settings panel changed.
@@ -229,18 +265,14 @@ impl Shell {
         }
     }
 
-    /// Hangs `p` from the panel it hung from before the settings changed,
-    /// panel `i` of monitor `output` as `hung` has it, where that panel is
-    /// now. `settings` is whether it shows the settings, which grow or
-    /// shrink to their size as a panel at the font now, and which settings
-    /// covering the monitor go back to. Returns `false` where it hangs from
-    /// no panel now, and goes.
-    fn rehang(
-        &self,
-        p: &mut liquid::Card,
-        settings: bool,
-        hung: Option<(OutputId, usize)>,
-    ) -> bool {
+    /// Hangs `p` from the panel it hung from before the panels were made
+    /// again, panel `i` of monitor `output` as `hangs` has it, where that
+    /// panel is now. Returns `false` where it hangs from no panel now, and
+    /// goes. A card `hangs` doesn't name stays as it is.
+    fn rehang(&self, p: &mut liquid::Card, hangs: &Hangs) -> bool {
+        let Some(&hung) = hangs.0.get(&p.id()) else {
+            return true;
+        };
         let hung = hung.and_then(|(output, i)| {
             let m = self.monitors.get(&output)?;
             Some((output, m.screen.panel_surface(m.size(), i)?))
@@ -248,28 +280,22 @@ impl Shell {
         let Some((output, surface)) = hung else {
             return false;
         };
-        let panel = self.settings_size(output);
-        let size = if p.covers() || settings {
-            panel
-        } else {
-            p.size
-        };
-        let Some(place) = self.place(output, surface, size) else {
+        let Some(place) = self.place(output, surface, p.size) else {
             return false;
         };
-        let m = &self.monitors[&output];
-        p.anim = m.config.animation;
+        p.anim = self.monitors[&output].config.animation;
         p.spec.parent = place.spec.parent;
         p.spec.parent_at = place.spec.parent_at;
-        if settings && !p.covers() && p.size != panel {
-            p.resize(panel, place.docks, None);
-        } else {
-            p.reframe(place.docks);
-        }
-        // The monitor's size in tonish's pixels changes with the scale, and
-        // the card covering it keeps the old one.
-        if p.covers() {
-            p.cover(m.size(), m.config.corners.radius);
+        // The popup covers the monitor in tonish's pixels, whose number a
+        // new scale changes as a new monitor does.
+        p.spec.size = place.spec.size;
+        p.reframe(place.docks);
+        // `reframe` leaves a free card where it is, and the settings are
+        // free of every edge.
+        if p.is_modal()
+            && let Some((size, middle)) = self.modal_place(output)
+        {
+            p.modal(size, middle);
         }
         true
     }
@@ -300,7 +326,6 @@ impl Shell {
                 }
             }
             settings::Response::Unset(paths) => self.unset(&paths),
-            settings::Response::Full(_) => self.fill(),
         }
     }
 }

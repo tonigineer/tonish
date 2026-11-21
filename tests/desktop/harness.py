@@ -494,6 +494,24 @@ class Desktop:
     def draws(self, surface=None):
         return len(self.drew_lines(surface))
 
+    def still(self, surface="popup"):
+        """Whether the surface draws nothing for 0.3 s, longer than any pause
+        between two of its frames."""
+        before = self.draws(surface)
+        time.sleep(0.3)
+        return self.draws(surface) == before
+
+    def wait_until_still(self, surface="popup", seconds=3.0):
+        assert wait_for(lambda: self.still(surface), seconds), self.logged()
+
+    def memory(self):
+        """tonish's anonymous memory in kB, `RssAnon`, which holds what it
+        loads, such as fonts' faces, and leaves out the shared memory it
+        draws into and the files it maps."""
+        status = Path(f"/proc/{self.tonish.pid}/status").read_text()
+        line = next(line for line in status.splitlines() if line.startswith("RssAnon:"))
+        return int(line.split()[1])
+
     def hide_hud(self):
         """The figures in the top left corner change with every run and cover
         what is under them, which tests of how panels look must not see."""

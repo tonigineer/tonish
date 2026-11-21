@@ -100,11 +100,7 @@ impl Settings {
             let middle = y + self.m.heading() / 2.0;
             let theme = card.pen.theme;
             let arrow = theme.surface.mix(theme.on_surface, 0.6).alpha(card.fade);
-            if self.bar_panel_opener(i) {
-                full_button(card.scene, card.at(x0 + 15.0, middle), false, arrow);
-            } else {
-                chevron(card.scene, card.at(x0 + 15.0, middle), open, arrow);
-            }
+            chevron(card.scene, card.at(x0 + 15.0, middle), open, arrow);
             let at = card.at(x0 + 27.0, middle + 1.0);
             card.write(name, at, Align::Start, self.m.label() + 1.0, card.ink(0.92));
         }
@@ -183,8 +179,9 @@ impl Settings {
             self.draw_schemes(card, size, config);
         }
         self.draw_paints(card, size, config);
-        if let Some(top) = self.font_list {
-            self.draw_fonts(card, size, top, config);
+        match self.font_list {
+            Some(top) => self.draw_fonts(card, size, top, config),
+            None => card.pen.fonts.end_preview(),
         }
         self.draw_drag(card, Some(config));
     }
@@ -193,14 +190,12 @@ impl Settings {
         self.hovered == Some(hit)
     }
 
-    /// The heading every panel has, the button that closes them left to the
-    /// card, and before it the one that fills the monitor, which only the
-    /// settings have.
+    /// The heading every panel has, which ends before the button that
+    /// closes them, which the card draws as every card's.
     fn draw_header(&self, card: &mut Card, size: (f32, f32)) {
-        let lit = |hit: Hit| if self.lit(hit) { 0.95 } else { 0.6 };
         let k = self.m.header() / sheet::BUTTON.1;
-        let [f0, f1] = full_rect(self.m, size.0);
-        let across = (card.p0.x + sheet::INSET * k, card.p0.x + f0.x + 18.0 * k);
+        let [c0, _] = close_rect(self.m, size.0);
+        let across = (card.p0.x + sheet::INSET * k, card.p0.x + c0.x);
         let color = card.pen.theme.primary;
         let (p0, fade) = (card.p0, card.fade);
         let words = ("Settings", "");
@@ -216,9 +211,6 @@ impl Settings {
             color,
             fade,
         );
-        let middle = card.at((f0.x + f1.x) / 2.0, self.m.header());
-        let color = card.ink(lit(Hit::Full));
-        full_button(card.scene, middle, self.full, color);
     }
 
     fn draw_pages(&self, card: &mut Card, h: f32) {
@@ -255,8 +247,8 @@ impl Settings {
     }
 
     /// Row `p` but for its control: lit while its motion's animation shows,
-    /// the dot before it while the panel set what it sets, its label, and
-    /// filling the monitor, what it does.
+    /// the dot before it while the settings set what it sets, its label,
+    /// and what it does.
     fn draw_row(
         &self,
         card: &mut Card,
@@ -281,7 +273,7 @@ impl Settings {
         }
         if p.row.set_here(changes) {
             let [a, b] = dot_rect(p);
-            let y = card.pen.capitals(card.p0.y + p.label_y, self.m.label());
+            let y = card.pen.capitals(card.p0.y + p.middle, self.m.label());
             let center = Point::new(card.p0.x + (a.x + b.x) / 2.0, y);
             let hover = self.lit(Hit::Unset(p.row.path));
             if hover {
@@ -295,7 +287,7 @@ impl Settings {
             let color = card.accent(if hover { 1.0 } else { 0.8 });
             revert(card.scene, center, color);
         }
-        let label = card.at(p.group[0].x + self.m.lead(), p.label_y);
+        let label = card.at(p.group[0].x + self.m.lead(), p.middle);
         card.write(
             p.row.label,
             label,
@@ -461,8 +453,8 @@ impl Settings {
     }
 
     /// For the layout, on a card `size` large: the width of each tab's
-    /// name, and filling the monitor, how many lines what each row of the
-    /// page does takes, in the font.
+    /// name, and how many lines what each row of the page does takes, in
+    /// the font.
     fn measure(&mut self, size: (f32, f32), pen: &mut Pen) {
         let widgets = crate::widgets::KINDS.map(|k| k.title);
         for name in self.tabs().iter().map(|t| t.name).chain(widgets) {
@@ -474,9 +466,6 @@ impl Settings {
             (self.labels)
                 .entry(row.path)
                 .or_insert_with(|| pen.width(row.label, self.m.label()));
-        }
-        if !self.full {
-            return;
         }
         let words = self.words(size);
         for row in self.page_rows() {
@@ -692,9 +681,9 @@ fn emphasis(chosen: bool, lit: bool) -> f32 {
     }
 }
 
-/// Filling the monitor, beside a row's label its name in `config.luau`,
-/// as code in a pill, and under them what it does, lighter than the label,
-/// from its label at `label`, in lines `words` wide.
+/// Beside a row's label its name in `config.luau`, as code in a pill, and
+/// under them what it does, lighter than the label, from its label at
+/// `label`, in lines `words` wide.
 fn draw_about(card: &mut Card, p: &Placed, label: Point, words: f32, control: f32) {
     let after = label.x + card.pen.width(p.row.label, card.m.label()) + 10.0;
     let size = card.m.about_size() - 1.5;
@@ -827,26 +816,6 @@ pub(super) fn chevron(scene: &mut Scene, at: Point, open: bool, color: Rgba) {
                 color,
             });
         }
-    }
-}
-
-/// The button that fills the monitor, as a box, or that makes it a panel
-/// again, as a box over a smaller one, its middle at `at`.
-fn full_button(scene: &mut Scene, at: Point, full: bool, color: Rgba) {
-    let frame = |x0: f32, y0: f32, x1: f32, y1: f32| {
-        RoundedRect {
-            p0: Point::new(at.x + x0, at.y + y0),
-            p1: Point::new(at.x + x1, at.y + y1),
-            radii: [2.0; 4],
-            color,
-        }
-        .outline(1.4, color)
-    };
-    if full {
-        scene.push(frame(-5.5, -2.5, 2.5, 4.5));
-        scene.push(frame(-2.5, -5.5, 5.5, 1.5));
-    } else {
-        scene.push(frame(-6.0, -5.0, 6.0, 5.0));
     }
 }
 

@@ -74,38 +74,42 @@ def test_a_translucent_frame_is_drawn_once_everywhere(desktop):
 
 
 def test_a_card_pulled_off_the_bar_docks_to_the_frame_s_side_pinned(desktop):
-    desktop.configure('return { frame = { width = 8, color = "#ff1318" } }')
-    desktop.click(800, 20, "BTN_RIGHT")
+    desktop.configure(
+        'return { frame = { width = 8, color = "#ff1318" },'
+        ' widgets = { left = {}, center = { "clock" }, right = {} } }'
+    )
+    desktop.click(960, 20, "BTN_LEFT")
     desktop.wait_for_log("popup grabbed")
-    # The settings, 560 by 400: off the bar by the grip, 9 below its top,
-    # and over to the left, its left side 30 from the frame's and its middle
-    # 191 below the grip, out of a neck's reach of the frame's bottom on its
-    # way. The empty part of its sidebar, 40 in and 360 down, shows the card.
-    desktop.drag([(800, 53), (800, 250), (800, 450)], seconds=0.6)
-    desktop.wait_for_color((520 + 40, 441 + 360), SURFACE)
-    desktop.drag([(800, 450), (500, 470), (8 + 280 + 30, 500)], seconds=0.8)
+    # The clock's panel, 280 by 384, from 820: off the bar by the grip, 9
+    # below its top, and over to the left, its left side 30 from the frame's
+    # and its middle 183 below the grip, out of a neck's reach of the
+    # frame's bottom on its way. The room at its left side, 10 in and 200
+    # down, shows the card.
+    desktop.drag([(960, 53), (960, 250), (960, 450)], seconds=0.6)
+    desktop.wait_for_color((820 + 10, 441 + 200), SURFACE)
+    desktop.drag([(960, 450), (600, 470), (8 + 140 + 30, 500)], seconds=0.8)
 
-    # Docked, from the frame's side at 8 to 568, and from 491 to 891; let
-    # go free, it would run from 38 to 598. All three at once, since the
+    # Docked, from the frame's side at 8 to 288, and from 491 to 875; let
+    # go free, it would run from 38 to 318. All three at once, since the
     # card springs past its place on its way into it.
     def docked():
         shot = desktop.pixels()
         return (
-            not near(shot.at(580, 691), SURFACE)
-            and near(shot.at(12, 691), SURFACE)
-            and near(shot.at(4, 691), (0xFF, 0x13, 0x18))
+            not near(shot.at(300, 683), SURFACE)
+            and near(shot.at(12, 683), SURFACE)
+            and near(shot.at(4, 683), (0xFF, 0x13, 0x18))
         )
 
-    assert wait_for(docked), [desktop.at(x, 691) for x in (580, 12, 4)]
+    assert wait_for(docked), [desktop.at(x, 683) for x in (300, 12, 4)]
     # Pinned there: the pin in place of the cross at its heading's end, 26
     # in from its right side and 36 down, its shaft just above, and it stays
     # on a click elsewhere, the bar too.
-    pin = (568 - 26, 491 + 36)
+    pin = (288 - 26, 491 + 36)
     desktop.wait_for_color((pin[0], pin[1] - 3), PRIMARY)
     desktop.click(1500, 400, "BTN_LEFT")
-    desktop.click(900, 20, "BTN_LEFT")
+    desktop.click(600, 20, "BTN_LEFT")
     desktop.assert_not_logged("popup dismissed", seconds=0.5)
-    desktop.assert_color((12, 691), SURFACE)
+    desktop.assert_color((12, 683), SURFACE)
     # A click on the pin closes it.
     desktop.click(*pin, "BTN_LEFT")
     desktop.wait_for_log("popup closed")

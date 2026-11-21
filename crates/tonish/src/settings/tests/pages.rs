@@ -5,11 +5,10 @@ use super::*;
 
 #[test]
 fn every_section_and_every_row_scrolls_into_sight() {
-    for screen in [size(), SCREEN] {
+    for screen in [size(), (1280.0, 720.0)] {
         for page in 0..PAGES.len() {
             let mut s = Settings {
                 page,
-                full: screen == SCREEN,
                 ..Settings::default()
             };
             for (tab, t) in s.tabs().iter().enumerate() {
@@ -43,7 +42,7 @@ fn the_wheel_scrolls_the_page_and_the_rows_out_of_sight_take_no_press() {
     }
     s.scroll[0] = Scroll::default();
     let most = s.lay(size()).run.most();
-    assert!(most > 0.0, "Appearance is longer than the panel");
+    assert!(most > 0.0, "Appearance is longer than the card");
     // A notch eases on, a touchpad follows the hand at once, and neither
     // goes past either end.
     assert!(s.scroll(at, card(), Wheel::Steps(2.0), &none()));
@@ -135,17 +134,15 @@ fn a_press_on_a_page_or_a_tab_shows_it() {
 }
 
 #[test]
-fn the_button_and_full_are_in_the_header_and_no_reset_for_everything() {
+fn the_button_is_in_the_header_and_no_reset_for_everything() {
     let mut s = Settings::default();
     let config = Config::default();
     // The card's own button, which closes them as it closes any panel.
     let [c0, c1] = close_rect(m(), size().0);
     let (w, h) = (size().0, m().header());
     assert_eq!(s.button(w), (w - (c0.x + c1.x) / 2.0, h));
-    let [f0, f1] = full_rect(m(), size().0);
-    assert!(f1.x <= c0.x);
-    // Left of them, where Reset was, nothing.
-    let left = (f0.x - 30.0, m().header());
+    // Left of it, where Reset was, nothing.
+    let left = (c0.x - 60.0, m().header());
     let [p0, _] = card();
     let at = (p0.x + left.0, p0.y + left.1);
     assert_eq!(
@@ -185,15 +182,14 @@ fn a_press_on_a_span_over_the_now_block_chooses_what_its_bars_span() {
     assert_eq!(crate::about::span(), 0);
 }
 
-/// Each of the About page's blocks draws inside its group, in the panel
-/// and filling the monitor: what starts in it ends in it.
+/// Each of the About page's blocks draws inside its group, on a large
+/// monitor and a small one: what starts in it ends in it.
 #[test]
 fn the_about_page_s_blocks_draw_inside_their_groups() {
     let config = Config::default();
-    for (full, size) in [(false, size()), (true, SCREEN)] {
+    for size in [size(), (1280.0, 720.0)] {
         let mut s = Settings {
             page: ABOUT,
-            full,
             ..Settings::default()
         };
         for path in ["about.build", "about.now", "about.memory"] {
@@ -221,12 +217,12 @@ fn the_about_page_s_blocks_draw_inside_their_groups() {
             for [a, b] in &shapes {
                 assert!(
                     b.x <= g1.x + 1.0,
-                    "{path}, full {full}: {a:?} {b:?} past {g1:?}"
+                    "{path} on {size:?}: {a:?} {b:?} past {g1:?}"
                 );
             }
             assert!(
                 shapes.len() > 5,
-                "{path}, full {full}: {} shapes",
+                "{path} on {size:?}: {} shapes",
                 shapes.len()
             );
             // The build's pills, its texts and its marks: on a line, one is
@@ -240,7 +236,7 @@ fn the_about_page_s_blocks_draw_inside_their_groups() {
                             || (c.x >= a.x - 1.0 && d.x <= b.x + 1.0);
                         assert!(
                             !line || apart || nested,
-                            "full {full}: {a:?} {b:?} over {c:?} {d:?}"
+                            "on {size:?}: {a:?} {b:?} over {c:?} {d:?}"
                         );
                     }
                 }

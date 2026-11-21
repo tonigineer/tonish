@@ -23,7 +23,8 @@ fn redraws(shell: &mut Shell, on: On) -> bool {
 fn while_a_card_is_out_its_surface_draws_the_bar_in_the_bar_s_place() {
     let mut shell = shell_on_dp1("return { bar = { length = 400 } }");
     assert!(!paint(&mut shell, bar()).shapes.is_empty());
-    shell.pressed(bar(), (200.0, 20.0), Button::Right);
+    let at = clock(&mut shell);
+    shell.pressed(bar(), at, Button::Left);
     let _ = shell.to_redraw();
     // The bar's body with the card, and the OS's logo and the clock on it:
     // a small mark over the OS's middle, at 760 + 8 + 15, in whatever
@@ -45,8 +46,7 @@ fn while_a_card_is_out_its_surface_draws_the_bar_in_the_bar_s_place() {
 
 #[test]
 fn folded_back_the_card_goes_once_the_bar_has_drawn_itself_again() {
-    let mut shell = shell_on_dp1("return { bar = { length = 400 } }");
-    shell.pressed(bar(), (200.0, 20.0), Button::Right);
+    let mut shell = panel_opening_on("return { bar = { length = 400 } }");
     play(&mut shell, 0.5);
     shell.drew(POPUP, FRAME);
     shell.close();
@@ -61,8 +61,7 @@ fn folded_back_the_card_goes_once_the_bar_has_drawn_itself_again() {
 
 #[test]
 fn a_card_folded_back_goes_at_the_latest_a_moment_later() {
-    let mut shell = shell_on_dp1("return { bar = { length = 400 } }");
-    shell.pressed(bar(), (200.0, 20.0), Button::Right);
+    let mut shell = panel_opening_on("return { bar = { length = 400 } }");
     play(&mut shell, 0.5);
     shell.drew(POPUP, FRAME);
     shell.close();
@@ -76,7 +75,7 @@ fn a_card_folded_back_goes_at_the_latest_a_moment_later() {
 
 #[test]
 fn a_bar_that_spans_the_monitor_draws_itself_under_the_card() {
-    let mut shell = opening(400.0);
+    let mut shell = panel_opening();
     play(&mut shell, 0.5);
     shell.drew(POPUP, FRAME);
     assert!(!paint(&mut shell, bar()).shapes.is_empty());

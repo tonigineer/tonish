@@ -4,7 +4,6 @@ use super::{Content, Shell, Spot};
 use crate::frame;
 use crate::liquid;
 use crate::panel::{Anchor, Orientation};
-use crate::settings;
 use crate::widgets::{Pressed, Widget, launcher};
 
 /// Where a card hangs from a panel, as [`Shell::place`] finds it.
@@ -368,12 +367,7 @@ impl Shell {
                 let Some(at) = self.find_widget(launcher::NAME) else {
                     return;
                 };
-                let size = self.settings_size(at.output);
-                if let Some(card) = self.hang(at.output, at.surface, at.middle, size) {
-                    self.show(card, Content::Settings);
-                }
-                self.unfilled = None;
-                self.settings.as_panel();
+                self.open_settings(at.output, at.surface);
                 if act == launcher::Act::About {
                     self.settings.show_about();
                 }
@@ -462,48 +456,39 @@ impl Shell {
         }
     }
 
-    /// The settings' card as a panel on monitor `output`, which grows with
-    /// the font there.
-    pub(super) fn settings_size(&self, output: OutputId) -> (f32, f32) {
-        (self.monitors.get(&output)).map_or(settings::Metrics::default().size(), |m| {
-            settings::card_size(&m.config.font)
-        })
-    }
-
-    /// Grows the settings over the whole monitor, a card of their own, or
-    /// shrinks them back into a panel on the bar, where they hung before if
-    /// that was on the bar, as [`settings::Settings::full`] now says.
-    pub(super) fn fill(&mut self) {
-        let Some((output, surface)) = self.popup.as_ref().map(|p| p.spec.parent) else {
-            return;
+    /// Opens the settings as the active card, a modal one over the whole of
+    /// monitor `output`, from the panel that is surface `surface` there, in
+    /// place of a loose card. Returns whether they could open.
+    pub(super) fn open_settings(&mut self, output: OutputId, surface: SurfaceId) -> bool {
+        let Some((size, middle)) = self.modal_place(output) else {
+            return false;
         };
-        let size = self.settings_size(output);
         let (Some(place), Some(m)) = (
             self.place(output, surface, size),
             self.monitors.get(&output),
         ) else {
-            return;
+            return false;
         };
-        let (screen, radius) = (m.size(), m.config.corners.radius);
-        let Some(p) = &mut self.popup else {
-            return;
-        };
-        if self.settings.full() {
-            let on_bar = !p.out() && !p.pinned();
-            self.unfilled = on_bar.then(|| p.pose().along);
-            p.cover(screen, radius);
-        } else {
-            p.uncover(size, place.docks, self.unfilled.take());
-            let id = p.id();
-            self.keep_apart(id, false, false);
-        }
-        self.draw_popup_again();
+        // Any place along the edge does, since `Card::modal` floats it free
+        // of every edge at once.
+        let along = place.docks[0].range.0;
+        let mut card = liquid::Card::new(place.spec, place.docks, size, along, m.config.animation);
+        card.modal(size, middle);
+        self.show(card, Content::Settings);
+        true
+    }
+
+    /// Where the settings sit on monitor `output`: their size and their
+    /// middle, which are the monitor's, the bar's place included, so that
+    /// nothing shows round them once they have opened.
+    pub(super) fn modal_place(&self, output: OutputId) -> Option<((f32, f32), (f32, f32))> {
+        let (w, h) = self.monitors.get(&output)?.size();
+        Some(((w, h), (w / 2.0, h / 2.0)))
     }
 
     /// A press at `at` on the card's surface. `pinned` is whether the card
     /// was before the press, which letting go of a held grip changes.
     pub(super) fn press_card(&mut self, at: (f32, f32), button: Button, pinned: bool) {
-        let kept = self.kept();
         let Some(p) = &mut self.popup else {
             return;
         };
@@ -515,8 +500,7 @@ impl Shell {
         if !p.on_card(at) {
             // Hyprland sends a click outside the card to it while it
             // holds the grab, with a point outside it.
-            // Filling a monitor, the settings stay for a click on another.
-            if !pinned && !kept {
+            if !pinned {
                 self.close();
             }
             return;

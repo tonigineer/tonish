@@ -82,7 +82,7 @@ impl Settings {
             shown.push('…');
         }
         let x = card.p0.x + r0.x + self.m.field_pad();
-        let y = card.p0.y + p.field_y;
+        let y = card.p0.y + p.middle;
         card.write(
             &shown,
             Point::new(x, y),
@@ -128,8 +128,7 @@ impl Settings {
     }
 
     /// The codes the page's text fields take, each with what it shows now,
-    /// in a column beside the rows, or filling the monitor, beside the
-    /// clock's panel.
+    /// in a column beside the clock's panel.
     pub(super) fn draw_codes(&self, card: &mut Card, size: (f32, f32)) {
         let codes = self.codes();
         let rects = self.code_rects(size);
@@ -195,7 +194,7 @@ impl Settings {
             // Another press in it moves the caret to the gap between two
             // characters nearest it.
             Some(edit) => {
-                let x = local.0 - (p.field + self.m.field_pad());
+                let x = local.0 - (p.track.0 + self.m.field_pad());
                 edit.caret = (0..self.carets.len())
                     .min_by(|&a, &b| {
                         (self.carets[a] - x)
@@ -315,9 +314,10 @@ impl Settings {
         }
     }
 
-    /// Leaves the text field being typed into as it was, as the panel
-    /// closes.
+    /// Leaves the text field being typed into as it was, and lets go of a
+    /// chip being dragged where it was, as the settings close.
     pub fn cancel(&mut self) {
         self.editing = None;
+        self.dragging = None;
     }
 }

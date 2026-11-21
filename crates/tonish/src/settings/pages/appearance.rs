@@ -23,7 +23,6 @@ pub(in crate::settings) const PAGE: Page = Page {
     tabs: &[
         Tab {
             name: "General",
-            codes: &[],
             groups: &[
                 Group {
                     title: "Colour Scheme",
@@ -107,7 +106,6 @@ pub(in crate::settings) const PAGE: Page = Page {
         },
         Tab {
             name: "Panels",
-            codes: &[],
             groups: &[
                 Group {
                     title: "Shape",
@@ -224,7 +222,6 @@ pub(in crate::settings) const PAGE: Page = Page {
         },
         Tab {
             name: "Frame",
-            codes: &[],
             groups: &[
                 Group {
                     title: "Frame",
@@ -275,7 +272,6 @@ pub(in crate::settings) const PAGE: Page = Page {
         },
         Tab {
             name: "Animations",
-            codes: &[],
             groups: &[
                 Group {
                     title: "Motion",
@@ -354,7 +350,6 @@ pub(in crate::settings) const PAGE: Page = Page {
         },
         Tab {
             name: "Controls",
-            codes: &[],
             groups: &[Group {
                 title: "Controls",
                 rows: &[
