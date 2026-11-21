@@ -2,6 +2,7 @@
 //! settings, which GTK's apps follow too, and the commands it starts for
 //! the user.
 
+use std::io;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 
@@ -23,6 +24,7 @@ pub(crate) fn interface(key: &str) -> Option<String> {
 /// EGL vendor tonish chose for itself, which is no business of the
 /// programs it starts, and out of tonish's process group, which a
 /// terminal's shell hangs up as tonish's job when the terminal closes.
+/// Without the signals tonish blocks, or an app would never hear SIGTERM.
 pub(crate) fn command(shell: &str, line: &str) -> Command {
     let mut command = Command::new(shell);
     if let Some(name) = engine::chosen_vendor() {
@@ -32,5 +34,15 @@ pub(crate) fn command(shell: &str, line: &str) -> Command {
         .args(["-c", line])
         .stdin(Stdio::null())
         .process_group(0);
+    crate::children::unblocked(&mut command);
     command
+}
+
+/// Starts `command`, and waits for it on a thread of its own, which would
+/// otherwise leave it a zombie once it ends. It stays out of
+/// `children`, which would end it with tonish: what it starts is the user's.
+pub(crate) fn start(command: &mut Command) -> io::Result<()> {
+    let mut child = command.spawn()?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }

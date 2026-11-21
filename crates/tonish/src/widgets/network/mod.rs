@@ -2,11 +2,13 @@
 //! its signal, or none, and a shield while a VPN is up; on its panel, the
 //! wired, wireless and VPN connections, which a click brings up or down,
 //! and where there is a Wi-Fi card, its radio and the networks in reach,
-//! which a click joins.
+//! which a click joins, or for a secured one NetworkManager keeps no
+//! password for, asks the password of under its row.
 
 mod nm;
 
 use std::cell::Cell;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use jiff::Zoned;
@@ -18,8 +20,9 @@ use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
 use crate::icons::symbols::{self, Symbol, Symbols};
 use crate::panel::Orientation;
-pub(crate) use nm::changed;
+use crate::sync::lock;
 use nm::{Kind, Net, State};
+pub(crate) use nm::{changed, follow};
 
 pub const NAME: &str = "network";
 
@@ -33,6 +36,17 @@ const WIDTH: f32 = 340.0;
 const TITLE: f32 = 30.0;
 const TILE_FOOT: f32 = 6.0;
 const FOOT: f32 = 16.0;
+/// The password's line, as high as the VPN's search.
+const FIELD: f32 = 34.0;
+
+/// The network whose password is asked for, and what was typed: the shell
+/// hands the keys to [`key`], which has no widget.
+static ASKING: Mutex<Option<Asking>> = Mutex::new(None);
+
+struct Asking {
+    ssid: String,
+    typed: String,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Network {
@@ -56,6 +70,7 @@ enum Hit {
     Device(usize),
     Radio,
     Join(usize),
+    Password,
 }
 
 /// Where the panel's tiles and rows are down, at the shipped size.
@@ -80,6 +95,41 @@ fn arcs(signal: u8) -> u8 {
 /// the bar is laid out without one.
 fn text_w(text: &str, size: f32) -> f32 {
     text.chars().count() as f32 * size * 0.56
+}
+
+/// The network whose password is asked for, while one is.
+fn asked() -> Option<String> {
+    lock(&ASKING).as_ref().map(|a| a.ssid.clone())
+}
+
+/// Keys typed while the panel asks for a password: Enter joins with it, and
+/// Escape leaves the field, before a second closes the panel.
+pub(crate) fn key(key: engine::Key) -> bool {
+    use engine::Key;
+    let mut asking = lock(&ASKING);
+    let Some(a) = asking.as_mut() else {
+        return false;
+    };
+    match key {
+        Key::Char(c) if !c.is_control() => a.typed.push(c),
+        Key::Backspace => {
+            a.typed.pop();
+        }
+        Key::Escape => *asking = None,
+        Key::Enter if a.typed.is_empty() => {}
+        Key::Enter => {
+            let a = asking.take().expect("asked for above");
+            if let Some(Ok(n)) = nm::net()
+                && let Some(card) = n.wifi()
+            {
+                nm::join_with(&a.ssid, &card.name, a.typed);
+            }
+        }
+        _ => return false,
+    }
+    drop(asking);
+    nm::tell();
+    true
 }
 
 impl Network {
@@ -107,11 +157,20 @@ impl Network {
         grown(self.size, v)
     }
 
+    /// The network as read; standing in, the made-up one where none was,
+    /// and for a widget no bar holds, whose reader rests.
     fn net(&self) -> Option<Net> {
-        match nm::net() {
+        match self.read() {
             Some(Ok(n)) => Some(n),
             _ => self.stand_in.then(nm::sample),
         }
+    }
+
+    fn read(&self) -> Option<Result<Net, String>> {
+        if self.stand_in && !nm::followed() {
+            return None;
+        }
+        nm::net()
     }
 
     /// The name the bar shows after the picture: the connection's, or the
@@ -152,9 +211,14 @@ impl Network {
             let top = y + SPACE;
             rows.push((Hit::Radio, top, TITLE));
             y = top + TITLE;
-            for i in 0..n.networks.len() {
+            let asking = asked();
+            for (i, w) in n.networks.iter().enumerate() {
                 rows.push((Hit::Join(i), y, ROW));
                 y += ROW;
+                if asking.as_ref() == Some(&w.ssid) {
+                    rows.push((Hit::Password, y, FIELD));
+                    y += FIELD;
+                }
             }
             if n.networks.is_empty() {
                 y += ROW;
@@ -188,7 +252,7 @@ impl Network {
         pointer: Option<Point>,
         pen: &mut Pen,
     ) {
-        let net = nm::net();
+        let net = self.read();
         let mut s = Sheet::new(scene, pen, p0, self.size, fade).wide(WIDTH);
         let accent = s.pen.theme.primary;
         let (left, right) = (s.left(), s.right());
@@ -284,15 +348,26 @@ impl Network {
                         (false, true) => "secured",
                         (false, false) => "open",
                     };
+                    let failed = nm::failed(&w.ssid);
                     let figure = format!("{}%", w.signal);
                     let line = Line {
                         picture: Symbol::Wifi(arcs(w.signal)),
                         on: w.in_use,
                         name: &w.ssid,
-                        detail,
+                        detail: failed.as_deref().unwrap_or(detail),
                         figure: &figure,
                     };
                     lines::draw(&mut s, top, h, &line, accent, lit == Some(hit));
+                }
+                Hit::Password => {
+                    // Dots, never the password, so that no one beside the
+                    // screen reads it.
+                    let dots = lock(&ASKING)
+                        .as_ref()
+                        .map_or(0, |a| a.typed.chars().count());
+                    let dots = "•".repeat(dots);
+                    let hint = "Password, then Enter";
+                    s.field(top, h, Symbol::Lock, &dots, hint, lit == Some(hit));
                 }
                 Hit::Radio => {}
             }
@@ -411,7 +486,21 @@ impl Widget for Network {
         match self.hit(&n, at, p0) {
             Some(Hit::Device(i)) => nm::toggle(&n.devices[i]),
             Some(Hit::Radio) => nm::radio(!n.radio),
-            Some(Hit::Join(i)) => nm::join(&n.networks[i].ssid),
+            Some(Hit::Join(i)) => {
+                let w = &n.networks[i];
+                let mut asking = lock(&ASKING);
+                let again = asking.as_ref().is_some_and(|a| a.ssid == w.ssid);
+                *asking = None;
+                if n.asks(w) && !again {
+                    *asking = Some(Asking {
+                        ssid: w.ssid.clone(),
+                        typed: String::new(),
+                    });
+                } else if !again {
+                    nm::join(&w.ssid);
+                }
+            }
+            Some(Hit::Password) => {}
             None => return Pressed::Nothing,
         }
         Pressed::Redraw
@@ -427,9 +516,89 @@ impl Widget for Network {
 
     fn panel_closed(&self) {
         self.rescanned.set(false);
+        *lock(&ASKING) = None;
     }
 
     fn next_change(&self, _now: &Zoned) -> Option<Duration> {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use engine::Key;
+
+    use super::nm::tests::{acted, read};
+    use super::*;
+    use crate::config::Config;
+
+    fn network() -> Network {
+        let config = Config::default();
+        let symbols = Symbols::from_config(&config);
+        let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
+        Network::new(&config.network, &symbols, config.font.size, fit)
+    }
+
+    /// A press on `hit` of the panel of `w` showing `n`.
+    fn press(w: &Network, n: &Net, hit: Hit) -> Pressed {
+        let (_, top, h) = (w.layout(n).rows.into_iter())
+            .find(|&(row, ..)| row == hit)
+            .unwrap();
+        let at = Point::new(w.g(WIDTH / 2.0), w.g(top + h / 2.0));
+        let panel = [Point::new(0.0, 0.0), Point::new(w.g(WIDTH), w.g(1000.0))];
+        w.press_panel(at, panel)
+    }
+
+    #[test]
+    fn a_secured_network_without_a_connection_asks_for_a_password() {
+        // Two secured networks, of which NetworkManager keeps neither.
+        let n = nm::sample();
+        read(n.clone());
+        let w = network();
+        assert_eq!(press(&w, &n, Hit::Join(0)), Pressed::Redraw);
+        assert_eq!(asked().as_deref(), Some("Home"));
+        assert!(
+            w.layout(&n)
+                .rows
+                .iter()
+                .any(|&(row, ..)| row == Hit::Password)
+        );
+        assert!(key(Key::Char('x')) && key(Key::Escape));
+        assert_eq!(asked(), None, "Escape leaves the field");
+        press(&w, &n, Hit::Join(0));
+        press(&w, &n, Hit::Join(0));
+        assert_eq!(asked(), None, "and so does a second click");
+        press(&w, &n, Hit::Join(0));
+        for k in [
+            Key::Char('h'),
+            Key::Char('x'),
+            Key::Backspace,
+            Key::Char('i'),
+        ] {
+            assert!(key(k), "{k:?}");
+        }
+        assert_eq!(lock(&ASKING).as_ref().unwrap().typed, "hi");
+        assert!(acted().is_empty(), "nothing joined until Enter");
+        assert!(key(Key::Enter));
+        assert_eq!(acted(), [["join", "Home", "wlan0"]]);
+        assert_eq!(asked(), None);
+        assert!(
+            !key(Key::Char('x')),
+            "without the field, a key goes elsewhere"
+        );
+    }
+
+    #[test]
+    fn an_open_or_known_network_joins_at_once() {
+        let mut n = nm::sample();
+        n.networks[0].secured = false;
+        n.known.push(n.networks[1].ssid.clone());
+        read(n.clone());
+        let w = network();
+        for (i, ssid) in [(0, "Home"), (1, "Neighbours")] {
+            assert_eq!(press(&w, &n, Hit::Join(i)), Pressed::Redraw);
+            assert_eq!(asked(), None, "{ssid}");
+            assert_eq!(acted(), [["device", "wifi", "connect", ssid]]);
+        }
     }
 }

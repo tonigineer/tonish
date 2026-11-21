@@ -45,8 +45,11 @@ impl Engine {
     /// The popup goes before the surfaces, because its grab may hang from one
     /// of them.
     fn remove_output(&mut self, oi: usize) -> Out {
-        self.lose_popup(self.outs[oi].info.id);
-        self.outs.remove(oi)
+        let id = self.outs[oi].info.id;
+        self.lose_popup(id);
+        let out = self.outs.remove(oi);
+        self.app.output_removed(id);
+        out
     }
 
     /// Committed without a buffer, because wlr-layer-shell sends the first

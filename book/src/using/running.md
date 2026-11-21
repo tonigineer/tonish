@@ -29,6 +29,10 @@ tonish: already running: another instance listens at /run/user/1000/tonish-wayla
 
 A new build of tonish installed over the program it runs from, as `just install` does, takes its place: once the file has stayed as it is for 0.6 s, tonish shuts down as it does for `tonish msg quit` and starts the new build in the same process, with the arguments it was started with. Its panels blink as they go and come back, and an open panel closes. The log says `restarting into the new build`. A file that is empty or can't run, as while an install has only begun, restarts nothing until it changes again. If the new build can't start at all, tonish says why and exits with 1.
 
+While the [updates'](settings.md#the-updates) terminal runs a system update, the restart waits until the update ends, and the log says `restart waits for the update to end`: the new build couldn't follow the update, and stopping it would leave pacman halfway.
+
+Before it starts the new build, and whenever it ends, tonish ends every program it runs for its widgets, such as `nmcli monitor`, `pactl subscribe` and `ping`, and waits for each, so that none is left behind. What it starts for you, such as an app from the launcher or the switch's command, goes on.
+
 ## Ending it
 
 These all end tonish cleanly: it removes its panels, gives the room back to windows, and exits with 0.
@@ -37,16 +41,34 @@ These all end tonish cleanly: it removes its panels, gives the room back to wind
 - **Ctrl+C** in the terminal it runs in.
 - **`kill`**, which sends SIGTERM.
 
+A quit while a system update runs on the [updates'](settings.md#the-updates) panel stops the update, as closing its terminal would, and the log warns `tonish quits during an update, which stops it`.
+
 `kill -9` ends tonish without a word. The compositor still removes its panels, and the next start cleans up what was left behind.
 
 When the compositor goes, as when it crashes or restarts, tonish ends too, since a Wayland client can't move to a new compositor. It removes its socket file, says why, and exits with 1:
 
 ```text
-Io error: Connection reset by peer (os error 104)
-tonish: lost the connection to the compositor: Connection reset by peer (os error 104)
+   0.043532437s ERROR wayland_backend::sys::client_impl: Io error: Broken pipe (os error 32)
+   0.043539095s ERROR calloop_wayland_source: Error trying to flush the wayland display: Broken pipe (os error 32)
+tonish: lost the connection to the compositor: Broken pipe (os error 32)
 ```
 
-The first line is the Wayland library's own. tonish ends at once, or after a second if the [GPU's](#the-gpu) thread doesn't answer, as with NVIDIA's driver while the GPU was drawing: tonish leaves the thread behind and logs an [error](logging.md). Whoever started tonish starts it again, such as the new compositor's autostart. A script that starts tonish only when none runs should wait for the old one to end first, for up to that second.
+The lines before the last are the Wayland libraries' own, in the [log](logging.md) as tonish's lines are. tonish ends at once, or after a second if the [GPU's](#the-gpu) thread doesn't answer, as with NVIDIA's driver while the GPU was drawing: tonish leaves the thread behind and logs an [error](logging.md). Whoever started tonish starts it again, such as the new compositor's autostart.
+
+A script that starts tonish only when none runs should count a tonish as running only while it answers a [message](#messages): one that is still leaving after its compositor, or one that hangs, has a process but answers nothing. Any answer counts, an `error:` too, as for a bar without a clock:
+
+```sh
+# Whether a tonish answers within a second.
+answers() {
+    local reply
+    reply=$(timeout 1 tonish msg clock 2>&1) || [[ $reply == *"error: "* ]]
+}
+
+if ! answers; then
+    pkill -x tonish && sleep 3 && pkill -KILL -x tonish
+    tonish &
+fi
+```
 
 ## The GPU
 
@@ -74,16 +96,17 @@ If the GPU can't be used, because there is no libEGL or the driver fails, at the
 | `system [ACTION]` | Talks to the [system](settings.md#the-system-and-the-gpu) on the bar, with the same actions as `clock`. `show`, which `tonish msg system` alone means, prints the CPU's and the memory's use, such as `cpu 12% mem 40%`, or `reading` before it has read them twice. |
 | `gpu [ACTION]` | Talks to the [GPU](settings.md#the-system-and-the-gpu) on the bar, as `system` does. `show` prints its use and its memory's, such as `gpu 45% vram 33%`, or `no figures` where neither NVIDIA's NVML nor amdgpu gives any. |
 | `os [ACTION]` | Talks to the [OS](settings.md#the-os) on the bar, with the same actions as `clock`. `show`, which `tonish msg os` alone means, prints the system's name, such as `Arch Linux`. |
+| `sound [ACTION]` | Talks to the [sound](settings.md#the-sound) on the bar, with the same actions as `clock`. `show`, which `tonish msg sound` alone means, prints the output's and the input's volume, such as `output 40% input 80%`, with `muted` for a muted one, or `no sound`. |
 | `launcher [ACTION]` | Talks to the [launcher](settings.md#the-launcher) on the bar, with the same actions as `clock`, and opens it ready to type into. `show`, which `tonish msg launcher` alone means, prints what is typed in it, `open` while its field is empty, or `closed`. |
 | `vim` | Opens the launcher on its [command line](settings.md#the-command-line-after-a-), with a `:` typed, or gives it one while it is open. It says why where it can't: no launcher on the bar, or its command line turned off. |
 
-Every widget on the bar answers to the same four actions, after its name, as the clock does. A message to a widget that no bar holds, such as `net` with the shipped [`widgets`](settings.md#the-bars-widgets), answers `error: there is no net on the bar`.
+Each widget with a message above answers to the same four actions, after its name, as the clock does; the other widgets have none. A message to a widget that no bar holds, such as `net` with the shipped [`widgets`](settings.md#the-bars-widgets), answers `error: there is no net on the bar`.
 
 With no tonish running, `tonish msg quit` says that nobody answers and exits with 1. An unknown message or action is a mistake on the command line: tonish lists the known ones and exits with 2, as `tonish msg` alone does.
 
 `tonish msg` prints the answer, unless it is just `ok`, and exits with 0. An answer that starts with `error:` it prints as an error, and exits with 1.
 
-Scripts can also talk to tonish directly. It listens on a socket at `$XDG_RUNTIME_DIR/tonish-$WAYLAND_DISPLAY.sock`. A message is one line of text, its words as `tonish msg` takes them, such as `clock toggle`, and so is the answer: `ok`, a word such as `hidden` for `hud`, the time for `clock`, the rates for `net`, the figures for `system` and `gpu`, the system's name for `os`, what is typed for `launcher`, or `error: …` for a message tonish doesn't know or a widget no bar holds.
+Scripts can also talk to tonish directly. It listens on a socket at `$XDG_RUNTIME_DIR/tonish-$WAYLAND_DISPLAY.sock`. A message is one line of text, its words as `tonish msg` takes them, such as `clock toggle`, and so is the answer: `ok`, a word such as `hidden` for `hud`, the time for `clock`, the rates for `net`, the figures for `system` and `gpu`, the system's name for `os`, the volumes for `sound`, what is typed for `launcher`, or `error: …` for a message tonish doesn't know or a widget no bar holds.
 
 ```sh
 echo quit | socat - "UNIX-CONNECT:$XDG_RUNTIME_DIR/tonish-$WAYLAND_DISPLAY.sock"
@@ -118,11 +141,14 @@ The figures themselves don't count: they would show their own two frames a secon
 | Variable | What tonish uses it for |
 |---|---|
 | `WAYLAND_DISPLAY` | The compositor to connect to, `wayland-0` if unset. Its name is also part of the socket's name, so that a nested session gets a socket of its own. |
-| `XDG_RUNTIME_DIR` | The folder for the socket. Without it, tonish runs without a socket: no messages, and nothing stops a second tonish. `tonish msg` then fails. |
+| `XDG_RUNTIME_DIR` | The folder for the socket. Without it, tonish runs without a socket: no messages, and nothing stops a second tonish. `tonish msg` then fails. The files tonish hands other programs go in `tonish/` there, such as a Wi-Fi password for NetworkManager while it joins. |
 | `XDG_CONFIG_HOME`, `HOME` | Where the [settings](settings.md) are, and the [colour schemes'](settings.md#the-colours) palettes. |
 | `XDG_DATA_HOME`, `XDG_DATA_DIRS` | Where the [launcher](settings.md#apps) finds the apps' desktop files and the icon themes. |
 | `XDG_CURRENT_DESKTOP` | The desktops whose apps the launcher shows, for apps shown only on some. |
-| `XDG_STATE_HOME` | Where the launcher keeps the commands run. |
+| `XDG_STATE_HOME` | Where the launcher keeps the commands run, and the [updates](settings.md#the-updates) the packages left out and the news read. |
+| `XDG_CACHE_HOME` | Where Noctalia's community palettes for the [colours](settings.md#the-colours) are, and the list of Proton's servers for the [VPN](settings.md#the-vpn). |
+| `HYPRLAND_INSTANCE_SIGNATURE` | Hyprland's, which names its sockets: tonish follows Hyprland there for the [workspaces](settings.md#the-workspaces), the monitor in focus, and the windows of the [tray's](settings.md#the-tray) apps. |
+| `DBUS_SESSION_BUS_ADDRESS` | The session's D-Bus bus, which the [tray](settings.md#the-tray) serves on, `$XDG_RUNTIME_DIR/bus` if unset. |
 | `TERMINAL` | What runs a command in a terminal, where [`launcher.run.terminal`](settings.md#the-settings) is blank. |
 | `TONISH_LOG` | How much tonish [logs](logging.md#more-or-less). |
 | `__EGL_VENDOR_LIBRARY_FILENAMES`, `__EGL_VENDOR_LIBRARY_DIRS` | libglvnd's, which EGL vendors it loads. Set either, and tonish leaves the [choice of vendor](#the-gpu) to you. |

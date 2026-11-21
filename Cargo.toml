@@ -18,6 +18,11 @@ engine = { path = "crates/engine" }
 # a rasteriser of its own. Its default features read variable fonts.
 ab_glyph = "0.2.32"
 calloop = { version = "0.13", features = ["signals"] }
+# What smithay-client-toolkit brings already, for its `log` feature alone:
+# without it, a lost connection's error is printed to stderr by itself, apart
+# from tonish's log. With it, the error reaches the log through `log`, which
+# tracing-subscriber's default `tracing-log` takes in.
+calloop-wayland-source = { version = "0.3", features = ["log"] }
 clap = { version = "4.6", features = ["derive"] }
 criterion = { version = "0.8.2", default-features = false, features = [
     "cargo_bench_support",
@@ -61,8 +66,13 @@ zbus = "5"
 # libwayland instead of the pure-Rust implementation. Loaded at run time
 # rather than linked, as libwayland-egl is, so that building needs no
 # Wayland development files and a system without libwayland-egl still runs
-# tonish, on the CPU.
-wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
+# tonish, on the CPU. `log`, as for calloop-wayland-source, so that the
+# library's own errors reach tonish's log rather than stderr alone.
+wayland-backend = { version = "0.3", features = [
+    "client_system",
+    "dlopen",
+    "log",
+] }
 wayland-egl = "0.32"
 
 [workspace.lints.rust]

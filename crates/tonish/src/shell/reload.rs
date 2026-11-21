@@ -33,6 +33,8 @@ impl Shell {
     /// Runs the settings for a monitor, one it doesn't know yet or one that
     /// changed, in place of what they made of it before.
     pub(super) fn add_monitor(&mut self, out: &Output) {
+        // Before the bar, whose workspaces and focused monitor it tells.
+        crate::hyprland::start();
         let config = match self.evaluate(&self.source, &self.chunk, out) {
             Ok(config) => config,
             // A script that fails for one monitor only, such as one that
@@ -51,16 +53,36 @@ impl Shell {
             screen,
         };
         self.monitors.insert(out.id, monitor);
+        self.monitors_changed();
+        self.retheme(self.monitors.len() > 1);
+        // Its widgets' changes, from now on.
+        self.tick = None;
+        self.follow_widgets();
+    }
+
+    /// Forgets a monitor that went away: its bar no longer holds widgets
+    /// for their readers to follow, nor is a message's widget found on it.
+    pub(super) fn remove_monitor(&mut self, id: OutputId) {
+        if self.monitors.remove(&id).is_none() {
+            return;
+        }
+        if self.pointer_on == Some(id) {
+            self.pointer_on = None;
+        }
+        self.monitors_changed();
+        // The first monitor's settings choose the scheme.
+        self.retheme(true);
+        self.follow_widgets();
+    }
+
+    /// The OS panel's list of monitors, after one came or went.
+    fn monitors_changed(&self) {
         let mut ids: Vec<_> = self.monitors.keys().copied().collect();
         ids.sort_by_key(|id| id.0);
         let rows = ids
             .iter()
             .map(|id| crate::widgets::os::monitor_row(&self.monitors[id].output));
         crate::widgets::os::set_monitors(rows.collect());
-        self.retheme(self.monitors.len() > 1);
-        // Its widgets' changes, from now on.
-        self.tick = None;
-        self.follow_widgets();
     }
 
     /// Runs the settings again for a monitor that changed size, scale or
@@ -75,13 +97,20 @@ impl Shell {
         self.redraw = Redraw::Everything;
     }
 
-    /// Has the widgets that gather their figures on threads, the traffic,
-    /// the system and the GPU, follow the bars that hold them.
+    /// Has the widgets that gather their figures on threads follow the
+    /// bars that hold them, so that a reader no bar holds rests.
     fn follow_widgets(&self) {
+        use crate::widgets::{bluetooth, network, sound, tray, updates, vpn};
         crate::widgets::net::follow(self.traffic());
         let system = self.holding("system").map(|m| &m.config.system);
         let gpu = self.holding("gpu").map(|m| &m.config.gpu);
         crate::widgets::stats::follow(system, gpu);
+        sound::follow(self.holding(sound::NAME).is_some());
+        network::follow(self.holding(network::NAME).is_some());
+        vpn::follow(self.holding(vpn::NAME).is_some());
+        bluetooth::follow(self.holding(bluetooth::NAME).is_some());
+        tray::follow(self.holding(tray::NAME).is_some());
+        updates::follow(self.holding(updates::NAME).is_some());
     }
 
     /// The traffic's settings of the first monitor whose bar holds the

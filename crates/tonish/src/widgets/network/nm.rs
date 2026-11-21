@@ -3,7 +3,7 @@
 //! reach. `nmcli monitor` prints a line at every change, after which all of
 //! it is read again, as the sound follows `pactl subscribe`.
 
-use std::io::{BufRead, BufReader};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, Once};
@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use tracing::{debug, info, warn};
 
+use crate::children::{self, Follower};
 use crate::sync::{self, lock, wait};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +58,9 @@ pub(super) struct Net {
     pub devices: Vec<Device>,
     pub radio: bool,
     pub networks: Vec<Network>,
+    /// The networks NetworkManager keeps a connection for, by their SSIDs,
+    /// which join with the password it keeps.
+    pub known: Vec<String>,
     /// The interface the internet's traffic goes out of, which a VPN's is
     /// only while it carries it, as a mesh such as Tailscale's does not.
     pub route: String,
@@ -81,6 +85,17 @@ impl Net {
         self.devices.iter().any(|d| d.kind == Kind::Wifi)
     }
 
+    /// The Wi-Fi card a new network is joined with.
+    pub fn wifi(&self) -> Option<&Device> {
+        self.devices.iter().find(|d| d.kind == Kind::Wifi)
+    }
+
+    /// Whether joining `n` takes a password tonish asks for: it is secured,
+    /// and NetworkManager keeps none for it.
+    pub fn asks(&self, n: &Network) -> bool {
+        n.secured && !n.in_use && !self.known.contains(&n.ssid)
+    }
+
     /// The signal of the network in use, where a wireless one is.
     pub fn signal(&self) -> Option<u8> {
         self.networks.iter().find(|n| n.in_use).map(|n| n.signal)
@@ -94,16 +109,44 @@ static START: Once = Once::new();
 /// Set by `nmcli monitor` at a change, for the reader to read again.
 static DIRTY: Mutex<bool> = Mutex::new(false);
 static WAKE: Condvar = Condvar::new();
+static FOLLOWER: Follower = Follower::new();
 
 pub(super) fn net() -> Option<Result<Net, String>> {
-    START.call_once(start);
     lock(&NET).clone()
+}
+
+/// Follows the network while a bar holds the widget, from the first time
+/// one does. While none does, `nmcli monitor` stops and both threads rest;
+/// once one does again, it is read again for what changed meanwhile.
+pub(crate) fn follow(wanted: bool) {
+    if FOLLOWER.want(wanted) {
+        if START.is_completed() {
+            ask();
+        }
+        START.call_once(start);
+    }
+}
+
+/// Whether a bar holds the widget, without which what was read is stale.
+pub(super) fn followed() -> bool {
+    FOLLOWER.wanted()
+}
+
+fn ask() {
+    *lock(&DIRTY) = true;
+    WAKE.notify_one();
 }
 
 /// Whether it changed since this was last asked, which the shell asks
 /// after each nudge, to draw the widget again.
 pub(crate) fn changed() -> bool {
     CHANGED.swap(false, Ordering::Relaxed)
+}
+
+/// Has the shell draw the widget again, as after a key the panel took.
+pub(super) fn tell() {
+    CHANGED.store(true, Ordering::Relaxed);
+    engine::nudge();
 }
 
 /// Tests draw the widget without the machine's NetworkManager. A check at
@@ -133,33 +176,17 @@ fn start() {
     });
     sync::spawn("network monitor", "the network's changes", || {
         loop {
-            follow();
-            // nmcli ended, as when NetworkManager restarts: start again soon.
-            std::thread::sleep(Duration::from_secs(2));
+            FOLLOWER.wait();
+            let mut monitor = Command::new("nmcli");
+            monitor.arg("monitor").stderr(Stdio::null());
+            let _ = FOLLOWER.run(&mut monitor, |_| ask());
+            // nmcli ended, as when NetworkManager restarts: start again
+            // soon.
+            if FOLLOWER.wanted() {
+                std::thread::sleep(Duration::from_secs(2));
+            }
         }
     });
-}
-
-fn follow() {
-    let child = Command::new("nmcli")
-        .arg("monitor")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn();
-    let Ok(mut child) = child else {
-        return;
-    };
-    let Some(out) = child.stdout.take() else {
-        return;
-    };
-    for line in BufReader::new(out).lines() {
-        if line.is_err() {
-            break;
-        }
-        *lock(&DIRTY) = true;
-        WAKE.notify_one();
-    }
-    let _ = child.wait();
 }
 
 fn refresh() {
@@ -176,9 +203,7 @@ fn refresh() {
 }
 
 fn nmcli(args: &[&str]) -> Result<String, String> {
-    let out = Command::new("nmcli")
-        .args(args)
-        .output()
+    let out = children::output(Command::new("nmcli").args(args))
         .map_err(|e| format!("cannot run nmcli: {e}"))?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
@@ -190,9 +215,7 @@ fn nmcli(args: &[&str]) -> Result<String, String> {
 /// route it now: the routing tables a VPN adds its own to, which
 /// NetworkManager's devices do not tell.
 fn route() -> String {
-    let out = Command::new("ip")
-        .args(["-o", "route", "get", "1.1.1.1"])
-        .output();
+    let out = children::output(Command::new("ip").args(["-o", "route", "get", "1.1.1.1"]));
     let text = out
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         .unwrap_or_default();
@@ -279,6 +302,7 @@ fn read() -> Result<Net, String> {
     }
     let radio = nmcli(&["radio", "wifi"]).is_ok_and(|r| r.trim() == "enabled");
     let mut networks: Vec<Network> = Vec::new();
+    let mut known = Vec::new();
     if radio && devices.iter().any(|d| d.kind == Kind::Wifi) {
         let list = nmcli(&[
             "-t",
@@ -313,6 +337,7 @@ fn read() -> Result<Net, String> {
         }
         networks.sort_by_key(|n| (!n.in_use, 100 - u16::from(n.signal)));
         networks.truncate(8);
+        known = known_ssids();
     }
     // Tailscale's device is its daemon's, which NetworkManager may call
     // unmanaged while it runs: its state is what Tailscale says.
@@ -328,8 +353,45 @@ fn read() -> Result<Net, String> {
         devices,
         radio,
         networks,
+        known,
         route: route(),
     })
+}
+
+/// The SSIDs of the Wi-Fi connections NetworkManager keeps. A connection's
+/// name need not be its SSID, which only a question of its own per
+/// connection tells: so each is asked once, and kept by its UUID, which
+/// never changes.
+fn known_ssids() -> Vec<String> {
+    static SSIDS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+    let Ok(list) = nmcli(&["-t", "-f", "UUID,TYPE", "connection", "show"]) else {
+        return Vec::new();
+    };
+    let uuids: Vec<String> = (list.lines())
+        .filter_map(|l| match &fields(l)[..] {
+            [uuid, kind] if kind == "802-11-wireless" => Some(uuid.clone()),
+            _ => None,
+        })
+        .collect();
+    let mut kept = lock(&SSIDS);
+    kept.retain(|(uuid, _)| uuids.contains(uuid));
+    for uuid in &uuids {
+        if kept.iter().any(|(u, _)| u == uuid) {
+            continue;
+        }
+        let args = [
+            "-g",
+            "802-11-wireless.ssid",
+            "connection",
+            "show",
+            "uuid",
+            uuid,
+        ];
+        if let Ok(ssid) = nmcli(&args) {
+            kept.push((uuid.clone(), ssid.trim_end_matches('\n').to_owned()));
+        }
+    }
+    kept.iter().map(|(_, ssid)| ssid.clone()).collect()
 }
 
 pub(super) fn is_tailscale(d: &Device) -> bool {
@@ -337,10 +399,7 @@ pub(super) fn is_tailscale(d: &Device) -> bool {
 }
 
 fn tailscale_state() -> Option<State> {
-    let out = Command::new("tailscale")
-        .args(["status", "--json"])
-        .output()
-        .ok()?;
+    let out = children::output(Command::new("tailscale").args(["status", "--json"])).ok()?;
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
     Some(match v.get("BackendState")?.as_str()? {
         "Running" => State::Connected,
@@ -349,7 +408,12 @@ fn tailscale_state() -> Option<State> {
     })
 }
 
-/// What refused the last change of a device said, by the device's name.
+/// What the tests' presses would have asked of NetworkManager: a test
+/// never changes the machine's network.
+static ACTED: Mutex<Vec<Vec<String>>> = Mutex::new(Vec::new());
+
+/// What refused the last change of a device said, by the device's name, or
+/// of a network joined with a password, by its SSID.
 static FAILED: Mutex<Option<(String, String)>> = Mutex::new(None);
 
 pub(super) fn failed(name: &str) -> Option<String> {
@@ -364,6 +428,11 @@ pub(super) fn failed(name: &str) -> Option<String> {
 /// which a frame should not wait for; what changes comes back through the
 /// monitor.
 fn act(args: Vec<String>) {
+    // The tests press the panel without changing the machine's network.
+    if cfg!(test) {
+        lock(&ACTED).push(args);
+        return;
+    }
     sync::spawn("network act", "a network change", move || {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         if let Err(e) = nmcli(&args) {
@@ -386,7 +455,7 @@ pub(super) fn toggle(d: &Device) {
             },
         );
         sync::spawn("network act", "a network change", move || {
-            let out = Command::new("tailscale").arg(verb).output();
+            let out = children::output(Command::new("tailscale").arg(verb));
             let failed = match out {
                 Ok(o) if o.status.success() => None,
                 Ok(o) => {
@@ -409,8 +478,7 @@ pub(super) fn toggle(d: &Device) {
                 warn!(verb, "Tailscale refused: {e}");
             }
             *lock(&FAILED) = failed.map(|e| (name, e));
-            *lock(&DIRTY) = true;
-            WAKE.notify_one();
+            ask();
         });
         return;
     }
@@ -437,6 +505,100 @@ pub(super) fn join(ssid: &str) {
     ]);
 }
 
+/// Joins secured network `ssid`, which NetworkManager keeps no connection
+/// for, with `device` and `password`: a connection made for it, brought up
+/// with the password, and deleted again where that fails, so that a wrong
+/// password leaves nothing behind.
+pub(super) fn join_with(ssid: &str, device: &str, password: String) {
+    *lock(&FAILED) = None;
+    if cfg!(test) {
+        lock(&ACTED).push(vec!["join".into(), ssid.into(), device.into()]);
+        return;
+    }
+    let (ssid, device) = (ssid.to_owned(), device.to_owned());
+    sync::spawn("network act", "joining a network", move || {
+        let folder = crate::xdg::runtime_folder();
+        match add_and_join(&ssid, &device, password, &folder, nmcli) {
+            Ok(()) => info!(ssid = %ssid, "wifi joined"),
+            Err(e) => {
+                warn!(ssid = %ssid, "NetworkManager refused: {e}");
+                *lock(&FAILED) = Some((ssid, "refused".into()));
+            }
+        }
+        ask();
+    });
+}
+
+/// As [`join_with`] joins, with the password's file in `folder`, through
+/// `nmcli`, which the tests swap for a recorder.
+fn add_and_join(
+    ssid: &str,
+    device: &str,
+    password: String,
+    folder: &Path,
+    mut nmcli: impl FnMut(&[&str]) -> Result<String, String>,
+) -> Result<(), String> {
+    let added = nmcli(&[
+        "connection",
+        "add",
+        "type",
+        "wifi",
+        "con-name",
+        ssid,
+        "ifname",
+        device,
+        "ssid",
+        ssid,
+        "wifi-sec.key-mgmt",
+        "wpa-psk",
+    ])?;
+    // "Connection 'Home' (UUID) successfully added.": by its UUID from here
+    // on, since another connection may have the same name.
+    let uuid = (added.split(['(', ')']).nth(1))
+        .ok_or_else(|| format!("no connection in {added:?}"))?
+        .to_owned();
+    let up = with_secret(folder, password, |file| {
+        nmcli(&["connection", "up", "uuid", &uuid, "passwd-file", file])
+    });
+    if up.is_err() {
+        let _ = nmcli(&["connection", "delete", "uuid", &uuid]);
+    }
+    up.map(drop)
+}
+
+/// `f` with the path of a file in `folder` that holds `password` for
+/// nmcli's `passwd-file`, which is gone again once `f` returns. The
+/// password never goes into an argument, where `/proc` would show it to
+/// the user's other processes: the file is the user's alone, in the
+/// runtime folder, made new, so that no file or link put there before is
+/// written through.
+fn with_secret<T>(
+    folder: &Path,
+    password: String,
+    f: impl FnOnce(&str) -> Result<T, String>,
+) -> Result<T, String> {
+    use std::hash::{BuildHasher, Hasher};
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let random = std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish();
+    let path = folder.join(format!("wifi-{random:016x}"));
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+        .and_then(|mut file| writeln!(file, "802-11-wireless-security.psk:{password}"));
+    drop(password);
+    let done = match written {
+        Ok(()) => f(&path.to_string_lossy()),
+        Err(e) => Err(format!("cannot keep the password for nmcli: {e}")),
+    };
+    let _ = std::fs::remove_file(&path);
+    done
+}
+
 /// Asks the Wi-Fi cards to look for networks, which the monitor tells of.
 pub(super) fn rescan() {
     act(vec!["device".into(), "wifi".into(), "rescan".into()]);
@@ -460,6 +622,7 @@ pub(super) fn sample() -> Net {
         in_use,
     };
     Net {
+        known: Vec::new(),
         devices: vec![
             device(
                 "eno2",
@@ -480,5 +643,105 @@ pub(super) fn sample() -> Net {
         radio: true,
         networks: vec![network("Home", 82, false), network("Neighbours", 40, false)],
         route: "eno2".into(),
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+    use crate::testing::Folder;
+
+    /// Has the widget show `net` as NetworkManager's.
+    pub(in super::super) fn read(net: Net) {
+        *lock(&NET) = Some(Ok(net));
+    }
+
+    /// What the presses asked NetworkManager for since this was last asked.
+    pub(in super::super) fn acted() -> Vec<Vec<String>> {
+        std::mem::take(&mut lock(&ACTED))
+    }
+
+    /// What joining with a recorder for nmcli came to: the result, the
+    /// lines asked for, and the password's file's mode and text while
+    /// `connection up` ran.
+    struct Joined {
+        done: Result<(), String>,
+        lines: Vec<Vec<String>>,
+        file: Option<(u32, String)>,
+    }
+
+    /// Joins Home with wlan0 and a password, through a recorder for nmcli
+    /// whose `connection up` answers `up`.
+    fn joined(folder: &Folder, up: Result<String, String>) -> Joined {
+        let (mut lines, mut file) = (Vec::new(), None);
+        let done = add_and_join("Home", "wlan0", "hunter22".into(), folder.path(), |args| {
+            lines.push(args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+            match args {
+                ["connection", "add", ..] => {
+                    Ok("Connection 'Home' (5f1c0e7a) successfully added.\n".into())
+                }
+                [.., "passwd-file", path] => {
+                    let mode = fs::metadata(path).unwrap().permissions().mode() & 0o777;
+                    file = Some((mode, fs::read_to_string(path).unwrap()));
+                    up.clone()
+                }
+                _ => Ok(String::new()),
+            }
+        });
+        Joined { done, lines, file }
+    }
+
+    #[test]
+    fn the_password_is_in_a_private_file_and_no_argument() {
+        let folder = Folder::new("wifi-private");
+        let Joined { done, lines, file } = joined(&folder, Ok(String::new()));
+        assert_eq!(done, Ok(()));
+        assert_eq!(
+            lines[0],
+            [
+                "connection",
+                "add",
+                "type",
+                "wifi",
+                "con-name",
+                "Home",
+                "ifname",
+                "wlan0",
+                "ssid",
+                "Home",
+                "wifi-sec.key-mgmt",
+                "wpa-psk"
+            ]
+        );
+        assert_eq!(
+            lines[1][..5],
+            ["connection", "up", "uuid", "5f1c0e7a", "passwd-file"]
+        );
+        assert_eq!(lines.len(), 2);
+        assert!(!lines.iter().flatten().any(|a| a.contains("hunter22")));
+        let line = "802-11-wireless-security.psk:hunter22\n";
+        assert_eq!(file, Some((0o600, line.into())));
+    }
+
+    #[test]
+    fn the_file_is_gone_after_joining_or_failing() {
+        for up in [Ok(String::new()), Err("Secrets were required".into())] {
+            let folder = Folder::new("wifi-gone");
+            let Joined { done, file, .. } = joined(&folder, up);
+            assert!(file.is_some(), "{done:?}");
+            assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0, "{done:?}");
+        }
+    }
+
+    #[test]
+    fn a_failed_join_deletes_the_connection_it_added() {
+        let folder = Folder::new("wifi-failed");
+        let Joined { done, lines, .. } = joined(&folder, Err("Secrets were required".into()));
+        assert_eq!(done, Err("Secrets were required".into()));
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[2], ["connection", "delete", "uuid", "5f1c0e7a"]);
     }
 }

@@ -66,6 +66,18 @@ pub(crate) fn data_folders() -> Vec<PathBuf> {
     all
 }
 
+/// tonish's folder in `XDG_RUNTIME_DIR`, made where it is missing, for the
+/// files it hands other programs: the user's alone, and gone at logout.
+/// Without the variable, the system's temporary folder stands in.
+pub(crate) fn runtime_folder() -> PathBuf {
+    let dir = (std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from))
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(std::env::temp_dir)
+        .join("tonish");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
 /// The folder `var` names, where it is absolute, or else `default` under
 /// `home`. The values come in, rather than being read here, so that tests
 /// try any: changing the real environment is unsafe since Rust 2024, and

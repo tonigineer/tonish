@@ -221,7 +221,6 @@ impl Pen<'_> {
     }
 }
 
-/// What a press on a widget's panel does.
 /// What a press on a widget on the bar does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BarPress {
@@ -236,6 +235,7 @@ pub enum BarPress {
     Close,
 }
 
+/// What a press on a widget's panel does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pressed {
     Nothing,
@@ -255,12 +255,12 @@ pub struct Kind {
     pub title: &'static str,
 }
 
-/// Every widget there is, in the order the settings panel lists them. A
-/// new widget is a module here, a line here, a `Component` it makes in
-/// `panel.rs`, and its settings' rows in `settings/widgets/`.
 /// Room on the bar, which the lists may name as often as they like.
 pub const SPACER: &str = "spacer";
 
+/// Every widget there is, in the order the settings panel lists them. A
+/// new widget is a module here, a line here, a `Component` it makes in
+/// `panel.rs`, and its settings' rows in `settings/widgets/`.
 pub const KINDS: [Kind; 15] = [
     Kind {
         name: "os",

@@ -13,14 +13,15 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use tracing::{debug, warn};
 
+use crate::children;
 use crate::sync::{self, lock};
 
 use super::adapters::{self, Details, Interface, Kind};
@@ -39,51 +40,48 @@ const DETAILS: Duration = Duration::from_secs(2);
 const WAIT: &str = "2";
 const AGAIN: Duration = Duration::from_secs(10);
 
-/// What the threads follow: the milliseconds between two readings, the
-/// host to ping and every how many seconds, or none, and the interfaces
-/// to count, none for every card.
+/// What the threads follow: the milliseconds between two readings, and
+/// the interfaces to count, none for every card.
 static SAMPLE_MS: AtomicU64 = AtomicU64::new(500);
-static COUNTING: AtomicBool = AtomicBool::new(false);
-/// The `ping` running, where [`stop`] reaches it.
-static CHILD: Mutex<Option<Child>> = Mutex::new(None);
+static ADAPTERS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Whether to count, and the host to ping and every how many seconds, or
+/// none, which the threads wait on while there is nothing to do.
+static FOLLOWED: Mutex<Followed> = Mutex::new(Followed {
+    counting: false,
+    ping: None,
+});
+static WAKE: Condvar = Condvar::new();
 /// Whether it was said that `ping` doesn't run, which is said once rather
 /// than at every try.
 static NO_PING: AtomicBool = AtomicBool::new(false);
-static PING: Mutex<Option<(String, f32)>> = Mutex::new(None);
-static ADAPTERS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+struct Followed {
+    counting: bool,
+    ping: Option<(String, f32)>,
+}
 
 /// Has the threads follow `net`, starting them the first time, or rest,
 /// for none.
 pub(super) fn follow(net: Option<&config::Net>) {
     let Some(net) = net else {
-        *lock(&PING) = None;
-        COUNTING.store(false, Ordering::Relaxed);
+        let mut f = lock(&FOLLOWED);
+        f.counting = false;
+        f.ping = None;
         return;
     };
-    *lock(&PING) = net.ping.then(|| (net.ping_host.clone(), net.ping_every));
     *lock(&ADAPTERS) = net.adapters.clone();
     SAMPLE_MS.store((net.sample * 1000.0).round() as u64, Ordering::Relaxed);
-    COUNTING.store(true, Ordering::Relaxed);
+    {
+        let mut f = lock(&FOLLOWED);
+        f.counting = true;
+        f.ping = net.ping.then(|| (net.ping_host.clone(), net.ping_every));
+    }
+    WAKE.notify_all();
     state();
 }
 
-/// Ends the `ping` running and waits for it. A program started in this
-/// process's place would not know of it and never wait for it, which would
-/// leave it a zombie once it dies.
-pub(super) fn stop() {
-    *lock(&PING) = None;
-    end(lock(&CHILD).take());
-}
-
-fn end(child: Option<Child>) {
-    if let Some(mut child) = child {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-}
-
 fn wanted() -> Option<(String, f32)> {
-    lock(&PING).clone()
+    lock(&FOLLOWED).ping.clone()
 }
 
 /// What the counters and `ping` came to so far.
@@ -290,9 +288,11 @@ fn state() -> &'static Mutex<Traffic> {
 fn count(state: &Mutex<Traffic>) {
     let mut counting = Vec::new();
     loop {
-        if !COUNTING.load(Ordering::Relaxed) {
-            thread::sleep(Duration::from_secs(1));
-            continue;
+        {
+            let mut f = lock(&FOLLOWED);
+            while !f.counting {
+                f = sync::wait(&WAKE, f, None);
+            }
         }
         let adapters = lock(&ADAPTERS).clone();
         if let Ok(dev) = std::fs::read_to_string("/proc/net/dev") {
@@ -372,7 +372,10 @@ fn pinging(state: &Mutex<Traffic>) {
             }
             None => {
                 lock(state).ping = None;
-                thread::sleep(Duration::from_secs(1));
+                let mut f = lock(&FOLLOWED);
+                while f.ping.is_none() {
+                    f = sync::wait(&WAKE, f, None);
+                }
             }
         }
     }
@@ -384,12 +387,13 @@ fn pinging(state: &Mutex<Traffic>) {
 fn ping(state: &Mutex<Traffic>, want: &(String, f32)) -> bool {
     let (host, every) = want;
     // `-O` reports a request that goes unanswered, which a lost ping is.
-    let child = Command::new("ping")
-        .args(["-n", "-O", "-i", &every.to_string(), "-W", WAIT, host])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn();
-    let mut child = match child {
+    let child = children::spawn(
+        Command::new("ping")
+            .args(["-n", "-O", "-i", &every.to_string(), "-W", WAIT, host])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null()),
+    );
+    let child = match child {
         Ok(child) => child,
         Err(e) => {
             if !NO_PING.swap(true, Ordering::Relaxed) {
@@ -399,10 +403,9 @@ fn ping(state: &Mutex<Traffic>, want: &(String, f32)) -> bool {
         }
     };
     debug!(host = %host, every, "pinging");
-    let Some(out) = child.stdout.take() else {
+    let Some(out) = child.stdout() else {
         return true;
     };
-    *lock(&CHILD) = Some(child);
     let mut heard = false;
     for line in BufReader::new(out).lines().map_while(Result::ok) {
         if let Some(ms) = answer(&line) {
@@ -412,7 +415,7 @@ fn ping(state: &Mutex<Traffic>, want: &(String, f32)) -> bool {
         // A line comes at least as often as it pings, so that a change in
         // the settings is seen that soon.
         if wanted().as_ref() != Some(want) {
-            end(lock(&CHILD).take());
+            drop(child);
             let mut t = lock(state);
             t.ping = None;
             t.answers.clear();
@@ -424,7 +427,6 @@ fn ping(state: &Mutex<Traffic>, want: &(String, f32)) -> bool {
     if !heard && !NO_PING.swap(true, Ordering::Relaxed) {
         warn!(host = %host, "the traffic shows no ping: ping ended without an answer");
     }
-    end(lock(&CHILD).take());
     true
 }
 
@@ -515,14 +517,38 @@ vethab12: 70     1    0    0    0     0          0         0       80       1   
         assert_eq!(r.ping, Some(Some(12.0)));
     }
 
+    /// How often this process's thread `name` has slept and woken, by its
+    /// voluntary context switches, or `None` while there is no such thread.
+    fn wakes(name: &str) -> Option<u64> {
+        for task in std::fs::read_dir("/proc/self/task").ok()? {
+            let dir = task.ok()?.path();
+            let comm = std::fs::read_to_string(dir.join("comm")).unwrap_or_default();
+            if comm.trim_end() == name {
+                let status = std::fs::read_to_string(dir.join("status")).ok()?;
+                return (status.lines())
+                    .find_map(|l| l.strip_prefix("voluntary_ctxt_switches:"))
+                    .and_then(|v| v.trim().parse().ok());
+            }
+        }
+        None
+    }
+
     #[test]
-    fn stopping_ends_the_ping_and_waits_for_it_leaving_no_zombie() {
-        let child = Command::new("sleep").arg("30").spawn().unwrap();
-        let pid = child.id();
-        *lock(&CHILD) = Some(child);
-        stop();
-        let proc = std::path::PathBuf::from(format!("/proc/{pid}"));
-        assert!(!proc.exists(), "{pid} is still there");
+    fn the_traffic_s_threads_wait_without_waking() {
+        follow(None);
+        state();
+        let threads = ["net counters", "net ping"];
+        let all = || threads.map(wakes);
+        assert!(crate::testing::until(|| all().iter().all(Option::is_some)));
+        // Into their waits.
+        thread::sleep(Duration::from_millis(100));
+        let before = all();
+        thread::sleep(Duration::from_millis(1200));
+        assert_eq!(all(), before, "{threads:?}");
+        let mut net = crate::config::Config::default().net;
+        net.ping = false;
+        follow(Some(&net));
+        assert!(crate::testing::until(|| wakes(threads[0]) > before[0]));
     }
 
     #[test]

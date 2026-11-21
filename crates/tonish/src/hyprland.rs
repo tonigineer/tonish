@@ -218,12 +218,24 @@ const EVENTS: &[&str] = &[
     "urgent",
 ];
 
-/// Follows Hyprland where tonish runs in it. The event socket is connected
-/// before the first read, so that nothing changes unseen between the two.
+/// Follows Hyprland where tonish runs in it, from the first call on. The
+/// event socket is connected before the first read, so that nothing changes
+/// unseen between the two.
+///
+/// Called as the first monitor is added, inside the engine's loop: after
+/// the engine has blocked SIGINT and SIGTERM for its signalfd, which only
+/// blocks them on the thread that asks and the threads it starts after. A
+/// thread started before would take the signal itself, and its default
+/// action ends tonish without its orderly quit.
 pub fn start() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
     if cfg!(test) {
         return;
     }
+    STARTED.call_once(follow_from_now);
+}
+
+fn follow_from_now() {
     let Some(dir) = folder() else {
         return;
     };

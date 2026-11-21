@@ -6,6 +6,7 @@
 pub mod about;
 pub mod args;
 pub mod changes;
+pub mod children;
 pub mod config;
 mod desktop;
 pub mod fonts;

@@ -1116,9 +1116,10 @@ fn across(from: &[u8], to: &mut [u8], side: usize, reach: usize) {
 /// [`Bitmap`] is drawn, since a tint would change the renderer, both
 /// backends and the test that compares them, for no time worth having:
 /// while one colour scheme crosses over into another, which colours every
-/// icon again at every frame, the bar's draws took a median of 0.17 to
-/// 0.2 ms with the icons in Line and in Glow, about as long as a redraw
-/// without one, by `just bench-desktop` on an RTX 4090 and an i9-13900K.
+/// icon again at every frame, the bar's draws, about 21 a monitor in the
+/// 0.3 s it takes, one a frame at 60 Hz, took a median of 0.14 ms with the
+/// icons in Line and in Glow, no longer than a redraw without one, by
+/// `just bench-desktop` on an RTX 4090 and an i9-13900K.
 fn pixmap(icon: Icon, px: u32, layer: Layer, color: Rgba) -> Option<Arc<Pixmap>> {
     type Kept = HashMap<(Icon, u32, Layer, Rgba), Arc<Pixmap>>;
     static KEPT: Mutex<Option<Kept>> = Mutex::new(None);

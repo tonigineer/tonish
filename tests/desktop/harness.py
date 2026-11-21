@@ -15,6 +15,7 @@ import socket
 import struct
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 from types import MappingProxyType
@@ -281,16 +282,21 @@ class Pixels:
 
 
 class Desktop:
-    def __init__(self, *args, hardware=False, program=TONISH):
+    def __init__(self, *args, hardware=False, program=TONISH, setup=None):
         """`args` go to tonish, such as `--disable-gpu`. With `hardware`,
         sway composites on this machine's GPU, which makes tonish draw on it
         too: EGL takes the GPU only from a compositor that shares buffers on
         it, and Mesa's software renderer otherwise. `program` is the tonish
-        to run, a copy for a test that installs over it."""
+        to run, a copy for a test that installs over it. `setup` is called
+        with the desktop before tonish starts, for what tonish finds as it
+        starts, such as `session_bus` or `stand_in`."""
         self.program = program
         self.dir = Path(tempfile.mkdtemp(prefix="tonish-test-"))
         self.pointer = None
         self.keyboard = None
+        # What ends what `setup` started, which close() calls after tonish
+        # and sway have ended.
+        self.ends = []
         home, run = self.dir / "home", self.dir / "run"
         (home / ".config").mkdir(parents=True)
         run.mkdir(mode=0o700)
@@ -340,6 +346,8 @@ class Desktop:
         mesa = sorted(Path("/usr/share/glvnd/egl_vendor.d").glob("*mesa*.json"))
         if not hardware and mesa:
             vendors["__EGL_VENDOR_LIBRARY_FILENAMES"] = str(mesa[0])
+        if setup is not None:
+            setup(self)
         self.tonish = subprocess.Popen(
             [str(program), *args],
             env=dict(
@@ -619,6 +627,25 @@ class Desktop:
         after what makes it do it."""
         assert not wait_for(lambda: text in self.logged(), seconds), self.logged()
 
+    def bus_has(self, name):
+        """Whether `name` has an owner on the session bus `session_bus` made."""
+        asked = subprocess.run(
+            [
+                "dbus-send",
+                "--session",
+                "--print-reply",
+                "--dest=org.freedesktop.DBus",
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus.NameHasOwner",
+                f"string:{name}",
+            ],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return "boolean true" in asked.stdout
+
     def close(self):
         for device in (self.pointer, self.keyboard):
             if device is not None:
@@ -630,6 +657,97 @@ class Desktop:
                     p.wait(5)
                 except subprocess.TimeoutExpired:
                     p.kill()
+        for end in self.ends:
+            end()
         if hasattr(self, "log"):
             self.log.close()
         shutil.rmtree(self.dir, ignore_errors=True)
+
+
+# ── What tonish finds as it starts ────────────────────────────────────────────
+
+
+def session_bus(desktop):
+    """A D-Bus session bus of the desktop's own, for what tonish serves on
+    one, such as the tray's watcher: the fresh runtime folder has none."""
+    path = desktop.dir / "run" / "bus"
+    address = f"unix:path={path}"
+    bus = subprocess.Popen(
+        ["dbus-daemon", "--session", "--nofork", "--nopidfile", f"--address={address}"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    desktop.ends.append(bus.kill)
+    desktop.ends.append(bus.wait)
+    desktop.env["DBUS_SESSION_BUS_ADDRESS"] = address
+    assert wait_for(path.exists), "the session bus did not start"
+
+
+def stand_in(desktop, name, script):
+    """Program `name` first on tonish's PATH, as the shell script `script`,
+    in place of the system's, which a test can't count on, or which would
+    act on the machine."""
+    folder = desktop.dir / "bin"
+    folder.mkdir(exist_ok=True)
+    program = folder / name
+    program.write_text("#!/bin/sh\n" + script)
+    program.chmod(0o755)
+    if not desktop.env["PATH"].startswith(f"{folder}:"):
+        desktop.env["PATH"] = f"{folder}:{desktop.env['PATH']}"
+
+
+class Hyprland:
+    """Hyprland's two sockets, as far as tonish needs them to follow it:
+    every request answered with an empty list, and events held open
+    without one."""
+
+    SIGNATURE = "tonish-test"
+
+    def __init__(self, run):
+        folder = run / "hypr" / self.SIGNATURE
+        folder.mkdir(parents=True)
+        self.held = []
+        self.requests = self._listen(folder / ".socket.sock")
+        self.events = self._listen(folder / ".socket2.sock")
+        threading.Thread(target=self._answer, daemon=True).start()
+        threading.Thread(target=self._hold, daemon=True).start()
+
+    @staticmethod
+    def _listen(path):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.bind(str(path))
+        s.listen()
+        return s
+
+    def _answer(self):
+        while True:
+            try:
+                connection, _ = self.requests.accept()
+            except OSError:
+                return
+            with connection:
+                connection.recv(4096)
+                connection.sendall(b"[]")
+
+    def _hold(self):
+        while True:
+            try:
+                connection, _ = self.events.accept()
+            except OSError:
+                return
+            self.held.append(connection)
+
+    def close(self):
+        # Shut down before closed, which alone leaves a thread in accept.
+        for s in (self.requests, self.events, *self.held):
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            s.close()
+
+
+def hyprland(desktop):
+    """tonish in Hyprland, as far as its environment and sockets go."""
+    desktop.ends.append(Hyprland(desktop.dir / "run").close)
+    desktop.env["HYPRLAND_INSTANCE_SIGNATURE"] = Hyprland.SIGNATURE

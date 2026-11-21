@@ -6,11 +6,12 @@
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, Once};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use jiff::Zoned;
 use tracing::{debug, info};
 
+use crate::children;
 use crate::sync::{self, lock, wait};
 
 const EVERY: Duration = Duration::from_secs(30 * 60);
@@ -55,12 +56,51 @@ pub(super) struct Updates {
 static STATE: Mutex<Option<Updates>> = Mutex::new(None);
 static CHANGED: AtomicBool = AtomicBool::new(false);
 static START: Once = Once::new();
-static ASKED: Mutex<bool> = Mutex::new(false);
+static WAITING: Mutex<Waiting> = Mutex::new(Waiting {
+    asked: false,
+    wanted: false,
+});
 static WAKE: Condvar = Condvar::new();
 
+/// What the thread waits for: a check asked for, or the next half hour,
+/// either only while a bar holds the widget.
+struct Waiting {
+    asked: bool,
+    wanted: bool,
+}
+
+impl Waiting {
+    /// Whether to check now, with the next check of the half hour due at
+    /// `next`.
+    fn due(&self, now: Instant, next: Instant) -> bool {
+        self.wanted && (self.asked || now >= next)
+    }
+
+    /// How long to wait for a check at most: for ever while no bar holds
+    /// the widget, whose `follow(true)` wakes the thread.
+    fn timeout(&self, now: Instant, next: Instant) -> Option<Duration> {
+        self.wanted.then(|| next.saturating_duration_since(now))
+    }
+}
+
 pub(super) fn updates() -> Updates {
-    START.call_once(start);
     lock(&STATE).clone().unwrap_or_default()
+}
+
+/// Checks while a bar holds the widget, from the first time one does.
+/// While none does, no check runs: one that came due meanwhile, or was
+/// asked for, runs when a bar takes the widget again.
+pub(crate) fn follow(wanted: bool) {
+    lock(&WAITING).wanted = wanted;
+    WAKE.notify_one();
+    if wanted {
+        START.call_once(start);
+    }
+}
+
+/// Whether a bar holds the widget, without which what was read is stale.
+pub(super) fn followed() -> bool {
+    lock(&WAITING).wanted
 }
 
 /// Whether they or the update's output changed since this was last asked,
@@ -74,9 +114,9 @@ pub(super) fn tell() {
     engine::nudge();
 }
 
-/// Reads them again now.
+/// Reads them again now, or once a bar holds the widget.
 pub(super) fn ask() {
-    *lock(&ASKED) = true;
+    lock(&WAITING).asked = true;
     WAKE.notify_one();
 }
 
@@ -88,13 +128,17 @@ fn start() {
         return;
     }
     sync::spawn("updates", "checking for updates", || {
+        let mut next = Instant::now();
         loop {
-            check();
-            let mut asked = lock(&ASKED);
-            if !*asked {
-                asked = wait(&WAKE, asked, Some(EVERY));
+            let mut w = lock(&WAITING);
+            while !w.due(Instant::now(), next) {
+                let timeout = w.timeout(Instant::now(), next);
+                w = wait(&WAKE, w, timeout);
             }
-            *asked = false;
+            w.asked = false;
+            drop(w);
+            check();
+            next = Instant::now() + EVERY;
         }
     });
 }
@@ -119,23 +163,46 @@ fn check() {
 
 /// paru or yay, whichever is here, which the AUR's updates come from.
 pub(super) fn aur_helper() -> Option<&'static str> {
-    ["paru", "yay"].into_iter().find(|h| {
-        Command::new("which")
-            .arg(h)
-            .output()
-            .is_ok_and(|o| o.status.success())
-    })
+    ["paru", "yay"]
+        .into_iter()
+        .find(|h| children::output(Command::new("which").arg(h)).is_ok_and(|o| o.status.success()))
 }
 
 /// What `program` prints; nothing where it fails, as checkupdates does
 /// with no updates at all.
 fn run(program: &str, args: &[&str]) -> String {
-    match Command::new(program).args(args).output() {
+    match children::output(Command::new(program).args(args)) {
         Ok(o) => String::from_utf8_lossy(&o.stdout).into_owned(),
         Err(e) => {
             debug!(program, "cannot check for updates: {e}");
             String::new()
         }
+    }
+}
+
+/// For the settings' pictures of the widget: three updates, one of them
+/// the AUR's, and a news item.
+pub(super) fn sample() -> Updates {
+    let package = |name: &str, old: &str, new: &str, aur| Package {
+        name: name.into(),
+        old: old.into(),
+        new: new.into(),
+        aur,
+    };
+    Updates {
+        packages: vec![
+            package("linux", "6.17.8.arch1-1", "6.17.9.arch1-1", false),
+            package("mesa", "1:25.2.6-1", "1:25.2.7-1", false),
+            package("zen-browser-bin", "1.17.8b-1", "1.17.9b-1", true),
+        ],
+        news: vec![News {
+            title: "Arch Linux news".into(),
+            date: "21 Nov".into(),
+            link: String::new(),
+            body: vec![Block::Text("What the news says.".into())],
+        }],
+        checked: Some("10:32".into()),
+        checking: false,
     }
 }
 
@@ -384,4 +451,33 @@ pub(super) fn toggle_ignored(name: &str) {
     }
     *lock(&IGNORED) = Some(list);
     tell();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_update_check_runs_while_unwanted() {
+        let now = Instant::now();
+        let past = now - Duration::from_secs(1);
+        let unwanted = Waiting {
+            asked: true,
+            wanted: false,
+        };
+        assert!(!unwanted.due(now, past), "asked for, and due");
+        assert_eq!(unwanted.timeout(now, past), None, "nor wakes for one");
+        let wanted = Waiting {
+            asked: false,
+            wanted: true,
+        };
+        assert!(wanted.due(now, past), "one that came due runs once wanted");
+        assert!(!wanted.due(now, now + EVERY));
+        assert_eq!(wanted.timeout(now, now + EVERY), Some(EVERY));
+        let asked = Waiting {
+            asked: true,
+            wanted: true,
+        };
+        assert!(asked.due(now, now + EVERY));
+    }
 }

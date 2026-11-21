@@ -498,9 +498,11 @@ impl Fonts {
 }
 
 /// The weight of [`Family::Light`]: two steps of fontconfig's below
-/// `weight`, as from regular to light, but never below thin.
+/// `weight`, as from regular to light, but never below light, nor heavier
+/// than `weight` itself. A variable font draws its named instances, whose
+/// Thin and ExtraLight are hard to read at the settings' small size.
 fn lighter(weight: u16) -> u16 {
-    weight.saturating_sub(200).max(100)
+    weight.saturating_sub(200).max(300).min(weight)
 }
 
 /// As fontconfig reads a family and a weight: the family with its special
@@ -646,14 +648,16 @@ fn ahead(patterns: Vec<String>, held: Vec<File>) -> Vec<mpsc::Receiver<Arrival>>
     arrives
 }
 
-/// Lets `faces` go on a thread of its own, since freeing them and the trim
-/// after shouldn't cost a frame: 64 faces took about 2 ms to free and trim
-/// on an i9-13900K.
+/// Lets `faces` go where it is called, the main thread for a change of the
+/// settings, rather than on a thread of its own, which costs more than it
+/// saves: a face holds little more than its file, which ab_glyph reads its
+/// glyphs from as they are drawn, and the one or two faces a change of
+/// family lets go took 0.18 to 0.56 ms to free and trim on an i9-13900K,
+/// changed from one family to two others in turn and back, three times.
 fn let_go(faces: impl IntoIterator<Item = Font>) {
     let faces: Vec<Font> = faces.into_iter().collect();
     if !faces.is_empty() {
-        let missing = "the faces let go off the main thread";
-        sync::spawn("fonts", missing, move || release(faces));
+        release(faces);
     }
 }
 
@@ -1137,10 +1141,13 @@ mod tests {
     }
 
     #[test]
-    fn what_describes_a_setting_is_two_steps_lighter_than_the_text_but_never_below_thin() {
-        assert_eq!(lighter(400), 200);
+    fn descriptions_are_two_steps_lighter_but_never_below_light_nor_heavier_than_the_text() {
         assert_eq!(lighter(700), 500);
-        assert_eq!(lighter(250), 100);
+        assert_eq!(lighter(600), 400);
+        assert_eq!(lighter(400), 300);
+        assert_eq!(lighter(350), 300);
+        assert_eq!(lighter(300), 300);
+        assert_eq!(lighter(200), 200);
         assert_eq!(lighter(100), 100);
         let mut fonts = Fonts::default();
         fonts.choose(&crate::config::Font {

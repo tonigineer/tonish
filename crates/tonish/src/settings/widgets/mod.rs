@@ -98,11 +98,17 @@ fn is_spacer(name: &str) -> bool {
 
 /// The strip's heights: the line of a name over the tray or over a part
 /// of the bar, the bar, the room above the parts' names, and the tray,
-/// which sits beside what the row says.
+/// which sits beside what the row says, with one line of chips, and each
+/// line after it where they don't all fit across.
 const STRIP_NAMES: f32 = 22.0;
 const STRIP_BAR: f32 = 52.0;
 const STRIP_GAP: f32 = 14.0;
 const TRAY: f32 = 52.0;
+const TRAY_LINE: f32 = 44.0;
+/// The button that makes a spacer, at the end of the tray's first line,
+/// and the room after it.
+const ADD_W: f32 = 86.0;
+const ADD_END: f32 = 12.0;
 /// The room between two parts of the bar.
 const PART_GAP: f32 = 8.0;
 
@@ -111,7 +117,7 @@ const WIDGET_PAD: f32 = 8.0;
 
 /// The widgets in the strip as on the bar, as large as the strip's room
 /// across lets them be, up to half as large again.
-fn strip_fit(config: &Config) -> crate::widgets::Fit {
+pub(super) fn strip_fit(config: &Config) -> crate::widgets::Fit {
     let t = config.bar.thickness.max(1.0);
     // As large as on the bar, but no larger than the strip's room.
     let zoom = ((STRIP_BAR - 8.0) / t).min(1.0);
@@ -123,10 +129,14 @@ fn strip_fit(config: &Config) -> crate::widgets::Fit {
 }
 
 /// How high the strip's row is, with `about` the height of its line and
-/// what it says: the tray beside what it says, as high as the higher of
-/// the two, and the bar's parts under them.
-pub(super) fn strip_height(about: f32) -> f32 {
-    about.max(STRIP_NAMES + TRAY + 8.0) + STRIP_GAP + STRIP_NAMES + STRIP_BAR
+/// what it says, and the tray's `lines` of chips: the tray beside what it
+/// says, as high as the higher of the two, and the bar's parts under them.
+pub(super) fn strip_height(about: f32, lines: usize) -> f32 {
+    about.max(STRIP_NAMES + tray_height(lines) + 8.0) + STRIP_GAP + STRIP_NAMES + STRIP_BAR
+}
+
+fn tray_height(lines: usize) -> f32 {
+    TRAY + lines.saturating_sub(1) as f32 * TRAY_LINE
 }
 
 impl Settings {
@@ -251,14 +261,14 @@ impl Settings {
     /// The strip's boxes in row `p`: the bar's three parts side by side,
     /// and the tray of the widgets on none above them.
     pub(super) fn strip_boxes(&self, p: &Placed) -> ([[Point; 2]; 3], [Point; 2]) {
-        let (x0, x1) = (p.group[0].x + self.m.inset(), p.group[1].x - self.m.inset());
+        let group = (p.group[0].x, p.group[1].x);
+        let (x0, x1) = (group.0 + self.m.inset(), group.1 - self.m.inset());
         let about = self.m.row() + p.lines as f32 * self.m.about_line() + 6.0;
-        // Beside what the row says, past the longest its lines run, but
-        // never so narrow that a chip or two won't fit.
-        let tray_x = (x0 + self.m.lead() + self.m.about() + self.m.about_gap()).min(x1 - 240.0);
+        let (tray_x, _) = self.tray_span(group);
         let tray_top = p.top() + STRIP_NAMES;
-        let tray = rect(tray_x, tray_top, x1, tray_top + TRAY);
-        let bar = p.top() + about.max(STRIP_NAMES + TRAY + 8.0) + STRIP_GAP + STRIP_NAMES;
+        let lines = self.tray_lines(group);
+        let tray = rect(tray_x, tray_top, x1, tray_top + tray_height(lines));
+        let bar = p.top() + strip_height(about, lines) - STRIP_BAR;
         // The start's part and the end's as long as their widgets, the
         // middle's the rest, as the bar lays them out, each long enough to
         // drop one into.
@@ -289,25 +299,82 @@ impl Settings {
         parts.get(part).copied().unwrap_or(tray)
     }
 
+    /// Where the tray runs across, in a strip whose group runs from `x0`
+    /// to `x1`: beside what the row says, past the longest its lines run,
+    /// but never so narrow that a chip or two won't fit.
+    fn tray_span(&self, (x0, x1): (f32, f32)) -> (f32, f32) {
+        let (x0, x1) = (x0 + self.m.inset(), x1 - self.m.inset());
+        let beside = x0 + self.m.lead() + self.m.about() + self.m.about_gap();
+        (beside.min(x1 - 240.0), x1)
+    }
+
+    /// The line of the tray each of its chips is on, and where across it
+    /// starts, in a strip whose group runs from `x0` to `x1`: as many to a
+    /// line as fit before the room each line keeps for the spacer's
+    /// button. Every widget not on the bar is there, too many for one line
+    /// beside what the row says, once the page stops at its width.
+    fn tray_places(&self, group: (f32, f32)) -> Vec<(usize, f32)> {
+        let (t0, t1) = self.tray_span(group);
+        let start = t0 + self.m.chip_gap() * 1.5;
+        let end = t1 - ADD_END - ADD_W - self.m.chip_gap();
+        let (mut line, mut x) = (0, start);
+        (self.parts[OFF].iter())
+            .map(|name| {
+                let w = self.chip_width(name, true);
+                // A chip too long for any line has one of its own.
+                if x + w > end && x > start {
+                    (line, x) = (line + 1, start);
+                }
+                let place = (line, x);
+                x += w + self.m.chip_gap();
+                place
+            })
+            .collect()
+    }
+
+    /// How many lines of chips the tray has, in a strip whose group runs
+    /// from `x0` to `x1`.
+    pub(super) fn tray_lines(&self, group: (f32, f32)) -> usize {
+        (self.tray_places(group).last()).map_or(1, |&(line, _)| line + 1)
+    }
+
+    /// How long chip `name` is: in the strip, its widget as the bar draws
+    /// it, and elsewhere its name.
+    fn chip_width(&self, name: &str, strip: bool) -> f32 {
+        if strip && let Some(w) = self.widget_lengths.get(name) {
+            return w + 2.0 * WIDGET_PAD;
+        }
+        let name = widget_name(name);
+        (self.widths.get(name).copied()).unwrap_or(name.chars().count() as f32 * self.m.tab_char())
+            + 2.0 * self.m.chip_pad()
+    }
+
     /// Each chip of part `part`, in row `p`, from the row's start, or in
     /// the strip, where its part of the bar would hold it: the start's from
-    /// its start, the middle's round its middle, the end's to its end.
+    /// its start, the middle's round its middle, the end's to its end, and
+    /// the tray's in its lines.
     pub(super) fn chips(&self, p: &Placed, part: usize) -> Vec<[Point; 2]> {
-        let h = self.m.field_h() / 2.0;
         let strip = matches!(p.row.control, Control::Strip);
-        let width = |name: &str| {
-            if strip && let Some(w) = self.widget_lengths.get(name) {
-                return w + 2.0 * WIDGET_PAD;
-            }
-            let name = widget_name(name);
-            (self.widths.get(name).copied())
-                .unwrap_or(name.chars().count() as f32 * self.m.tab_char())
-                + 2.0 * self.m.chip_pad()
+        // In the strip, as high as the bar is drawn.
+        let h = if strip {
+            self.strip_thick() / 2.0 - 3.0
+        } else {
+            self.m.field_h() / 2.0
         };
-        let (mut x, middle) = if matches!(p.row.control, Control::Strip) {
+        if strip && part == OFF {
+            let [a, _] = self.strip_box(p, OFF);
+            let places = self.tray_places((p.group[0].x, p.group[1].x));
+            return (places.into_iter().zip(&self.parts[OFF]))
+                .map(|((line, x), name)| {
+                    let middle = a.y + TRAY / 2.0 + line as f32 * TRAY_LINE;
+                    rect(x, middle - h, x + self.chip_width(name, true), middle + h)
+                })
+                .collect();
+        }
+        let (mut x, middle) = if strip {
             let [a, b] = self.strip_box(p, part);
             let names = &self.parts[part];
-            let all = names.iter().map(|n| width(n)).sum::<f32>()
+            let all = names.iter().map(|n| self.chip_width(n, true)).sum::<f32>()
                 + self.m.chip_gap() * names.len().saturating_sub(1) as f32;
             let pad = self.m.chip_gap() * 1.5;
             let x = match part {
@@ -319,15 +386,9 @@ impl Settings {
         } else {
             (p.group[0].x + self.m.lead(), p.middle)
         };
-        // In the strip, as high as the bar is drawn.
-        let h = if strip {
-            self.strip_thick() / 2.0 - 3.0
-        } else {
-            h
-        };
         (self.parts[part].iter())
             .map(|name| {
-                let w = width(name);
+                let w = self.chip_width(name, strip);
                 let r = rect(x, middle - h, x + w, middle + h);
                 x += w + self.m.chip_gap();
                 r
@@ -578,12 +639,12 @@ impl Settings {
     }
 
     /// Where the button that makes a spacer is in the strip of row `p`: at
-    /// the tray's end.
+    /// the end of the tray's first line.
     pub(super) fn add_button(&self, p: &Placed) -> [Point; 2] {
         let (_, [a, b]) = self.strip_boxes(p);
-        let (h, y) = (26.0, (a.y + b.y) / 2.0);
-        let x1 = b.x - 12.0;
-        rect(x1 - 86.0, y - h / 2.0, x1, y + h / 2.0)
+        let (h, y) = (26.0, a.y + TRAY / 2.0);
+        let x1 = b.x - ADD_END;
+        rect(x1 - ADD_W, y - h / 2.0, x1, y + h / 2.0)
     }
 
     /// Whether chip `name` is ringed as the one whose settings show: every
@@ -839,7 +900,7 @@ impl Settings {
 /// Widget `name` as the bar has it, but for the launcher, whose chip shows
 /// its icon even where the bar leaves it off, so that there is something
 /// to click and drag.
-fn strip_component(
+pub(super) fn strip_component(
     name: &str,
     config: &Config,
     fit: crate::widgets::Fit,
@@ -861,35 +922,23 @@ fn strip_component(
         tray.preview();
         return Some(crate::panel::Component::Tray(tray));
     }
-    // Outside Hyprland, the workspaces show a made-up desktop here, so that
-    // their look can be chosen.
-    // Outside NetworkManager's and BlueZ's reach, a made-up network and
-    // adapter, as for the workspaces.
-    if name == crate::widgets::network::NAME {
-        let size = config.font.size;
-        let mut n = crate::widgets::network::Network::new(&config.network, &symbols, size, fit);
-        n.stand_in();
-        return Some(crate::panel::Component::Network(n));
+    // A widget no bar holds shows a made-up sample, since its reader rests
+    // and looking at the strip should start none. The network, the VPN and
+    // Bluetooth show theirs outside NetworkManager's and BlueZ's reach too,
+    // and the workspaces outside Hyprland, so that their look can be
+    // chosen.
+    use crate::panel::Component;
+    let mut c = crate::panel::component(name, config, fit, fonts)?;
+    match &mut c {
+        Component::Sound(s) => s.stand_in(),
+        Component::Updates(u) => u.stand_in(),
+        Component::Network(n) => n.stand_in(),
+        Component::Vpn(v) => v.stand_in(),
+        Component::Bluetooth(b) => b.stand_in(),
+        Component::Workspaces(w) => w.stand_in(),
+        _ => {}
     }
-    if name == crate::widgets::vpn::NAME {
-        let mut v = crate::widgets::vpn::Vpn::new(&config.vpn, &symbols, config.font.size, fit);
-        v.stand_in();
-        return Some(crate::panel::Component::Vpn(v));
-    }
-    if name == crate::widgets::bluetooth::NAME {
-        let size = config.font.size;
-        let mut b =
-            crate::widgets::bluetooth::Bluetooth::new(&config.bluetooth, &symbols, size, fit);
-        b.stand_in();
-        return Some(crate::panel::Component::Bluetooth(b));
-    }
-    if name == crate::widgets::workspaces::NAME {
-        let size = config.font.size;
-        let mut w = crate::widgets::workspaces::Workspaces::new(&config.workspaces, size, fit);
-        w.stand_in();
-        return Some(crate::panel::Component::Workspaces(w));
-    }
-    crate::panel::component(name, config, fit, fonts)
+    Some(c)
 }
 
 /// Widget `name` drawn by itself at `center`, as the bar draws it at `fit`.

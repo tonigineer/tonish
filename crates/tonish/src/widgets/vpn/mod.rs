@@ -20,8 +20,8 @@ use crate::config;
 use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
 use crate::sync::lock;
-pub(crate) use link::changed;
 use link::{Profile, State, Vpns};
+pub(crate) use link::{changed, follow};
 use proton::{Country, Server};
 
 pub const NAME: &str = "vpn";
@@ -172,8 +172,10 @@ impl Vpn {
         grown(self.size, v)
     }
 
+    /// The VPNs as read; standing in, the made-up ones where none were,
+    /// and for a widget no bar holds, whose reader rests.
     fn vpns(&self) -> Option<Vpns> {
-        match link::vpns() {
+        match link::vpns().filter(|_| !self.stand_in || link::followed()) {
             Some(v) => Some(v),
             None => self.stand_in.then(link::sample),
         }
@@ -534,53 +536,11 @@ impl Vpn {
         }
     }
 
-    /// The line what is typed shows on, with a lens, and a caret after it.
+    /// The line what is typed shows on, with a lens.
     fn draw_search(&self, s: &mut Sheet, top: f32, lit: bool) {
         let typed = lock(&TYPED).clone();
-        let (left, right) = (s.left(), s.right());
-        let y0 = s.p0.y + s.g(top + 3.0);
-        let y1 = s.p0.y + s.g(top + SEARCH - 5.0);
-        s.scene.push(RoundedRect {
-            p0: Point::new(left + s.g(PAD - 4.0), y0),
-            p1: Point::new(right - s.g(PAD - 4.0), y1),
-            radii: [s.g(9.0); 4],
-            color: s.ink(if lit { 0.08 } else { 0.05 }),
-        });
-        let middle = (y0 + y1) / 2.0;
-        let x = left + s.g(PAD + 6.0);
-        let ink = s.ink(0.5);
-        s.pen.icon(
-            s.scene,
-            Symbol::Search,
-            Point::new(x, middle),
-            s.g(14.0),
-            ink,
-        );
-        let size = s.g(11.0);
-        let tx = x + s.g(14.0);
-        let at = Point::new(tx, middle - s.pen.capitals(0.0, size));
-        if typed.is_empty() {
-            let ink = s.ink(0.35);
-            s.pen.write(
-                s.scene,
-                "Type to find a country",
-                at,
-                Align::Start,
-                size,
-                ink,
-            );
-        } else {
-            let ink = s.ink(0.92);
-            s.pen.write(s.scene, &typed, at, Align::Start, size, ink);
-            let w = s.pen.width(&typed, size);
-            let caret = s.faded(s.pen.theme.primary);
-            s.scene.push(RoundedRect {
-                p0: Point::new(tx + w + s.g(2.0), middle - s.g(7.0)),
-                p1: Point::new(tx + w + s.g(3.5), middle + s.g(7.0)),
-                radii: [0.5; 4],
-                color: caret,
-            });
-        }
+        let hint = "Type to find a country";
+        s.field(top, SEARCH, Symbol::Search, &typed, hint, lit);
     }
 }
 

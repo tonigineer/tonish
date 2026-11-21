@@ -439,6 +439,8 @@ fn logo_color<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SoundSettings {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
     /// The volume as a figure after the speaker on the bar.
     pub percent: bool,
@@ -467,6 +469,8 @@ fn sound_most<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TraySettings {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
     /// An icon's size across the bar, and the room between two, in pixels.
     #[serde(deserialize_with = "tray_size")]
@@ -513,6 +517,8 @@ fn tray_click<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NetworkSettings {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
     /// The connection's name after its picture on the bar.
     pub label: bool,
@@ -523,6 +529,8 @@ pub struct NetworkSettings {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VpnSettings {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
     /// The server's or the connection's name after the shield on the bar.
     pub label: bool,
@@ -532,6 +540,8 @@ pub struct VpnSettings {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpdatesSettings {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
 }
 
@@ -539,6 +549,8 @@ pub struct UpdatesSettings {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BluetoothSettings {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
     /// The connected device's name after the rune on the bar.
     pub label: bool,
@@ -549,6 +561,8 @@ pub struct BluetoothSettings {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspacesSettings {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
     /// Which kind of mark a workspace has, each kind in the look its own
     /// setting picks: "dots", "names" or "apps".

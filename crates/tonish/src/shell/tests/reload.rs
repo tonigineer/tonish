@@ -288,3 +288,16 @@ fn a_face_of_the_second_monitor_s_bar_outlasts_a_change() {
         draw_all(&mut shell);
     }
 }
+
+#[test]
+fn holding_skips_a_monitor_that_is_gone() {
+    let mut shell = shell_on_dp1(&clock_and(""));
+    shell.surfaces(&output(2, "DP-2"));
+    let holding = |shell: &Shell| shell.holding("clock").map(|m| m.output.id);
+    assert_eq!(holding(&shell), Some(OutputId(1)));
+    shell.output_removed(OutputId(1));
+    assert_eq!(holding(&shell), Some(OutputId(2)));
+    shell.output_removed(OutputId(2));
+    assert_eq!(holding(&shell), None);
+    assert!(shell.monitors.is_empty());
+}

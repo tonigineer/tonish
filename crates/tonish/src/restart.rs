@@ -12,6 +12,8 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use tracing::info;
+
 /// How long a changed program stays as it is before tonish restarts into
 /// it: an install writes it in several steps.
 const QUIET: Duration = Duration::from_millis(600);
@@ -24,6 +26,8 @@ static REQUESTED: AtomicBool = AtomicBool::new(false);
 pub struct Rebuild {
     program: PathBuf,
     changed: Option<Instant>,
+    /// The restart was due, but waits for the system's update to end.
+    held: bool,
 }
 
 impl Rebuild {
@@ -31,6 +35,7 @@ impl Rebuild {
         Self {
             program,
             changed: None,
+            held: false,
         }
     }
 
@@ -40,20 +45,35 @@ impl Rebuild {
 
     pub fn changed(&mut self, now: Instant) {
         self.changed = Some(now);
+        self.held = false;
     }
 
-    /// When to look again whether the program has stayed as it is.
+    /// When to look again whether the program has stayed as it is: not
+    /// while an update holds the restart back, whose end wakes the shell.
     pub fn due(&self) -> Option<Instant> {
-        self.changed.map(|t| t + QUIET)
+        self.changed.filter(|_| !self.held).map(|t| t + QUIET)
     }
 
     /// Whether to restart now: the program changed, has stayed as it is
     /// since, and can run. The change is forgotten once due either way, so
     /// that a program left half written, or gone, waits for the next.
-    pub fn ready(&mut self, now: Instant) -> bool {
-        if self.due().is_none_or(|due| now < due) {
+    ///
+    /// While the system's update runs, `updating`, the restart waits for
+    /// it: the new build would inherit the update's terminal without
+    /// knowing it, and stopping it would leave pacman halfway. A rebuild
+    /// in the middle of an update is the likely case while developing.
+    pub fn ready(&mut self, now: Instant, updating: bool) -> bool {
+        if self.changed.is_none_or(|t| now < t + QUIET) {
             return false;
         }
+        if updating {
+            if !self.held {
+                info!("restart waits for the update to end");
+                self.held = true;
+            }
+            return false;
+        }
+        self.held = false;
         self.changed = None;
         runs(&self.program)
     }
@@ -78,8 +98,6 @@ pub fn requested() -> bool {
 /// Starts `program` in place of this process, with the arguments this one
 /// was started with. Returns only if it cannot.
 pub fn exec(program: &Path) -> std::io::Error {
-    // The new program inherits this one's children without knowing them.
-    crate::widgets::net::stop();
     let mut command = Command::new(program);
     if let Some(name) = engine::chosen_vendor() {
         command.env_remove(name);
@@ -106,15 +124,38 @@ mod tests {
         let folder = Folder::new("rebuild-new");
         let mut r = Rebuild::new(program(&folder, b"new", 0o755));
         let t = Instant::now();
-        assert!(!r.ready(t + QUIET), "nothing changed");
+        assert!(!r.ready(t + QUIET, false), "nothing changed");
         r.changed(t);
         assert_eq!(r.due(), Some(t + QUIET));
-        assert!(!r.ready(t + QUIET / 2));
+        assert!(!r.ready(t + QUIET / 2, false));
         // Written again meanwhile, it waits from then.
         r.changed(t + QUIET / 2);
-        assert!(!r.ready(t + QUIET));
-        assert!(r.ready(t + QUIET / 2 + QUIET));
+        assert!(!r.ready(t + QUIET, false));
+        assert!(r.ready(t + QUIET / 2 + QUIET, false));
         assert_eq!(r.due(), None);
+    }
+
+    #[test]
+    fn a_restart_waits_while_an_update_runs() {
+        let folder = Folder::new("rebuild-update");
+        let mut r = Rebuild::new(program(&folder, b"new", 0o755));
+        let t = Instant::now();
+        r.changed(t);
+        assert!(!r.ready(t + QUIET, true));
+        assert_eq!(
+            r.due(),
+            None,
+            "the update's end wakes the shell, not a timer"
+        );
+        assert!(!r.ready(t + QUIET * 5, true), "for as long as it runs");
+        assert!(r.ready(t + QUIET * 5, false), "and no longer");
+        assert_eq!(r.due(), None);
+        // A build installed meanwhile waits for the quiet again.
+        r.changed(t);
+        assert!(!r.ready(t + QUIET, true));
+        r.changed(t + QUIET);
+        assert_eq!(r.due(), Some(t + QUIET * 2));
+        assert!(!r.ready(t + QUIET, false));
     }
 
     #[test]
@@ -124,11 +165,11 @@ mod tests {
             let mut r = Rebuild::new(program(&folder, bytes, mode));
             let t = Instant::now();
             r.changed(t);
-            assert!(!r.ready(t + QUIET), "{bytes:?} {mode:o}");
+            assert!(!r.ready(t + QUIET, false), "{bytes:?} {mode:o}");
             assert_eq!(r.due(), None, "the change is forgotten");
         }
         let mut gone = Rebuild::new(folder.path().join("gone"));
         gone.changed(Instant::now());
-        assert!(!gone.ready(Instant::now() + QUIET));
+        assert!(!gone.ready(Instant::now() + QUIET, false));
     }
 }

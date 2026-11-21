@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use jiff::{Timestamp, ToSpan, Zoned};
 use tracing::{debug, warn};
 
+use crate::children;
 use crate::sync::{self, lock};
 
 /// How long a list of boots serves before it is asked for again: a boot
@@ -63,9 +64,12 @@ pub(super) fn boots() -> Result<Option<Spans>, ()> {
 }
 
 fn read() -> Option<Spans> {
-    let out = Command::new("journalctl")
-        .args(["--list-boots", "--output=json", "--no-pager", "--quiet"])
-        .output();
+    let out = children::output(Command::new("journalctl").args([
+        "--list-boots",
+        "--output=json",
+        "--no-pager",
+        "--quiet",
+    ]));
     let out = match out {
         Ok(out) if out.status.success() => out,
         Ok(out) => {

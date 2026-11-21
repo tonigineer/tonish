@@ -20,8 +20,8 @@ use crate::icons::symbols::Symbol;
 use crate::icons::{self, Icon};
 use crate::panel::Orientation;
 use crate::sync::lock;
-pub(crate) use sni::changed;
 use sni::{Entry, Item, Look};
+pub(crate) use sni::{changed, follow};
 
 pub const NAME: &str = "tray";
 
@@ -71,6 +71,9 @@ struct Open {
     key: String,
     along: f32,
     entries: Vec<Entry>,
+    /// The number of the tray thread's read the entries are from, none
+    /// before one came.
+    read: Option<u64>,
     path: Vec<usize>,
     spacing: f32,
 }
@@ -84,6 +87,33 @@ enum Row {
 }
 
 impl Open {
+    /// Item `key`'s menu as it was last read, while the tray's thread reads
+    /// it again: the menu shows at once, and changes once the app answers,
+    /// rather than the click waiting for it.
+    fn of(key: String, along: f32, spacing: f32) -> Self {
+        sni::ask_menu(&key);
+        let mut open = Self {
+            key,
+            along,
+            entries: Vec::new(),
+            read: None,
+            path: Vec::new(),
+            spacing,
+        };
+        open.catch_up();
+        open
+    }
+
+    /// The entries of the tray thread's last read, where it is newer.
+    fn catch_up(&mut self) {
+        if let Some((n, read)) = sni::read_menu(&self.key)
+            && self.read != Some(n)
+        {
+            self.entries = read.unwrap_or_default();
+            self.read = Some(n);
+        }
+    }
+
     /// The entries of the submenu opened into, or of the menu itself.
     fn shown(&self) -> &[Entry] {
         let mut list = &self.entries[..];
@@ -237,18 +267,30 @@ impl Tray {
                 key: String::new(),
                 along: 0.0,
                 entries: Vec::new(),
+                read: None,
                 path: Vec::new(),
                 spacing: self.spacing,
             }));
             return;
         };
+        let entries = sni::kept_menu(&item.key);
         self.open.replace(Some(Open {
             key: item.key.clone(),
             along: 0.0,
-            entries: sni::kept_menu(&item.key),
+            read: (!entries.is_empty()).then_some(0),
+            entries,
             path: Vec::new(),
             spacing: self.spacing,
         }));
+    }
+
+    /// The menus open and waiting, with what the tray's thread read since.
+    fn catch_up(&self) {
+        for slot in [&self.open, &self.next] {
+            if let Some(o) = slot.borrow_mut().as_mut() {
+                o.catch_up();
+            }
+        }
     }
 
     /// An empty slot where icons come: a rounded square's edge round three
@@ -577,24 +619,12 @@ impl Widget for Tray {
                 sni::secondary(&item.key);
                 BarPress::Done
             }
-            _ if wants_menu && item.menu => match sni::menu(&item.key) {
-                Ok(entries) => {
-                    let menu = Open {
-                        key: item.key,
-                        along: self.along(i, items.len()),
-                        entries,
-                        path: Vec::new(),
-                        spacing: self.spacing,
-                    };
-                    let slot = if another { &self.next } else { &self.open };
-                    slot.replace(Some(menu));
-                    BarPress::Panel
-                }
-                Err(e) => {
-                    tracing::debug!(item = %item.key, "tray menu cannot be read: {e}");
-                    BarPress::Done
-                }
-            },
+            _ if wants_menu && item.menu => {
+                let menu = Open::of(item.key, self.along(i, items.len()), self.spacing);
+                let slot = if another { &self.next } else { &self.open };
+                slot.replace(Some(menu));
+                BarPress::Panel
+            }
             // Where the app has a window, to the workspace it is on rather
             // than asking the app: an Electron app's Activate hides a
             // window that shows.
@@ -611,6 +641,7 @@ impl Widget for Tray {
 
     /// The menu's, or, while another waits to take its place, that one's.
     fn panel_size(&self) -> (f32, f32) {
+        self.catch_up();
         let next = self.next.borrow();
         let open = self.open.borrow();
         let h = (next.as_ref().or(open.as_ref())).map_or(ROW, Open::height);
@@ -631,6 +662,7 @@ impl Widget for Tray {
         pointer: Option<Point>,
         pen: &mut Pen,
     ) {
+        self.catch_up();
         let open = self.open.borrow();
         let Some(open) = open.as_ref() else {
             return;
@@ -660,6 +692,8 @@ impl Widget for Tray {
                 let at = Point::new(x0 + self.g(14.0), middle - lift);
                 let text = if open.key.is_empty() {
                     "No app has an icon here now"
+                } else if open.read.is_none() {
+                    "Asking the app…"
                 } else {
                     "Nothing to choose"
                 };
@@ -754,6 +788,7 @@ impl Widget for Tray {
     /// opens it in the menu's place, and on the heading of one, the menu
     /// above.
     fn press_panel(&self, at: Point, [p0, _]: [Point; 2]) -> Pressed {
+        self.catch_up();
         let mut open = self.open.borrow_mut();
         let Some(o) = open.as_mut() else {
             return Pressed::Nothing;

@@ -107,10 +107,8 @@ pub struct Shell {
     handing_back: Vec<((OutputId, SurfaceId), Instant)>,
 }
 
-/// How long one scheme takes to cross over into another, as in pleama, in
-/// frames `FRAME` apart.
+/// How long one scheme takes to cross over into another, as in pleama.
 const THEME_FADE: Duration = Duration::from_millis(300);
-const FRAME: Duration = Duration::from_millis(16);
 
 /// The longest a folded card waits for its bar's surface.
 const HANDING_BACK: Duration = Duration::from_millis(250);
@@ -408,8 +406,12 @@ impl Shell {
         self.redraw = Redraw::Everything;
     }
 
-    /// Steps the crossing over from one scheme to another, every surface
-    /// drawn again in the colours between.
+    /// Steps the crossing over from one scheme to another. The surfaces in
+    /// between are drawn at the compositor's frames, which `animating` asks
+    /// for while it lasts, rather than at every ask of `to_redraw`, which
+    /// comes two or three times a frame. Only its end asks for every
+    /// surface, for the last colours, since the last frame may have come
+    /// before it.
     fn step_theme(&mut self) {
         let Some((from, since)) = &self.theme_from else {
             return;
@@ -418,10 +420,10 @@ impl Shell {
         if t >= 1.0 {
             self.theme = self.theme_to.clone();
             self.theme_from = None;
+            self.redraw = Redraw::Everything;
         } else {
             self.theme = from.toward(&self.theme_to, crate::motion::smoothstep(0.0, 1.0, t));
         }
-        self.redraw = Redraw::Everything;
     }
 
     fn redraw_also(&mut self, on: On) {

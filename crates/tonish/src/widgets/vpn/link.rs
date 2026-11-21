@@ -9,7 +9,6 @@
 //! a file, whose key works on every server and lasts until revoked. Its key
 //! NetworkManager keeps, and tonish never reads.
 
-use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,6 +18,7 @@ use std::time::{Duration, SystemTime};
 use tracing::{debug, info, warn};
 
 use super::proton::{self, Proton, Server};
+use crate::children::{self, Follower};
 use crate::sync::{self, lock, wait};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,10 +106,30 @@ static CHANGED: AtomicBool = AtomicBool::new(false);
 static START: Once = Once::new();
 static DIRTY: Mutex<bool> = Mutex::new(false);
 static WAKE: Condvar = Condvar::new();
+static FOLLOWER: Follower = Follower::new();
 
 pub(super) fn vpns() -> Option<Vpns> {
-    START.call_once(start);
     lock(&VPNS).clone()
+}
+
+/// Follows the VPNs while a bar holds the widget, from the first time one
+/// does. While none does, `nmcli monitor` stops and both threads rest,
+/// without the timeout the reader keeps while followed; once one does
+/// again, they are read again for what changed meanwhile.
+pub(crate) fn follow(wanted: bool) {
+    if FOLLOWER.want(wanted) {
+        if START.is_completed() {
+            ask();
+        }
+        START.call_once(start);
+    } else if !wanted {
+        WAKE.notify_one();
+    }
+}
+
+/// Whether a bar holds the widget, without which what was read is stale.
+pub(super) fn followed() -> bool {
+    FOLLOWER.wanted()
 }
 
 pub(crate) fn changed() -> bool {
@@ -134,15 +154,18 @@ fn start() {
     }
     sync::spawn("vpn", "following the VPNs", || {
         let mut list: Option<(SystemTime, Arc<Proton>)> = None;
-        let library = Command::new("python3")
-            .args(["-I", "-c", "import proton.vpn.core.api"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success());
+        let library = children::output(Command::new("python3").args([
+            "-I",
+            "-c",
+            "import proton.vpn.core.api",
+        ]))
+        .is_ok_and(|o| o.status.success());
         LIBRARY.store(library, Ordering::Relaxed);
         info!(library, "Proton's library looked for");
         loop {
+            FOLLOWER.wait();
+            // Read below, whatever asked while it rested.
+            *lock(&DIRTY) = false;
             // Proton's app writes its list again every so often, while it
             // runs.
             let at = proton::modified();
@@ -169,31 +192,15 @@ fn start() {
     });
     sync::spawn("vpn monitor", "the VPNs' changes", || {
         loop {
-            follow();
-            std::thread::sleep(Duration::from_secs(2));
+            FOLLOWER.wait();
+            let mut monitor = Command::new("nmcli");
+            monitor.arg("monitor").stderr(Stdio::null());
+            let _ = FOLLOWER.run(&mut monitor, |_| ask());
+            if FOLLOWER.wanted() {
+                std::thread::sleep(Duration::from_secs(2));
+            }
         }
     });
-}
-
-fn follow() {
-    let child = Command::new("nmcli")
-        .arg("monitor")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn();
-    let Ok(mut child) = child else {
-        return;
-    };
-    let Some(out) = child.stdout.take() else {
-        return;
-    };
-    for line in BufReader::new(out).lines() {
-        if line.is_err() {
-            break;
-        }
-        ask();
-    }
-    let _ = child.wait();
 }
 
 fn refresh(proton: Option<Arc<Proton>>) {
@@ -235,9 +242,7 @@ fn refresh(proton: Option<Arc<Proton>>) {
 }
 
 fn nmcli(args: &[&str]) -> Result<String, String> {
-    let out = Command::new("nmcli")
-        .args(args)
-        .output()
+    let out = children::output(Command::new("nmcli").args(args))
         .map_err(|e| format!("cannot run nmcli: {e}"))?;
     if !out.status.success() {
         let text = String::from_utf8_lossy(&out.stderr);
@@ -248,9 +253,7 @@ fn nmcli(args: &[&str]) -> Result<String, String> {
 }
 
 fn route() -> String {
-    let out = Command::new("ip")
-        .args(["-o", "route", "get", "1.1.1.1"])
-        .output();
+    let out = children::output(Command::new("ip").args(["-o", "route", "get", "1.1.1.1"]));
     let text = out
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         .unwrap_or_default();
@@ -334,10 +337,7 @@ fn port(uuid: &str) -> Option<u16> {
 
 /// Tailscale's state, from its own command, where it is here.
 fn tailscale() -> Option<Tailscale> {
-    let out = Command::new("tailscale")
-        .args(["status", "--json"])
-        .output()
-        .ok()?;
+    let out = children::output(Command::new("tailscale").args(["status", "--json"])).ok()?;
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
     let backend = v.get("BackendState")?.as_str()?.to_owned();
     let state = match backend.as_str() {
@@ -358,9 +358,7 @@ fn tailscale() -> Option<Tailscale> {
 
 /// The downloads folder, as xdg-user-dirs names it.
 fn downloads_dir() -> Option<PathBuf> {
-    let named = Command::new("xdg-user-dir")
-        .arg("DOWNLOAD")
-        .output()
+    let named = children::output(Command::new("xdg-user-dir").arg("DOWNLOAD"))
         .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
         .filter(|d| !d.is_empty());
@@ -455,18 +453,9 @@ pub(super) fn down(p: &Profile) {
 /// Runs the helper on Proton's library with `args`: what it printed where
 /// it worked, the last line it wrote to stderr where not.
 fn helper(args: &[&str]) -> Result<String, String> {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("tonish");
-    let _ = std::fs::create_dir_all(&dir);
-    let path = dir.join("proton_helper.py");
+    let path = crate::xdg::runtime_folder().join("proton_helper.py");
     std::fs::write(&path, include_str!("proton_helper.py")).map_err(|e| e.to_string())?;
-    let out = Command::new("python3")
-        .arg("-I")
-        .arg(&path)
-        .args(args)
-        .output()
+    let out = children::output(Command::new("python3").arg("-I").arg(&path).args(args))
         .map_err(|e| format!("cannot run python3: {e}"))?;
     if out.status.success() {
         return Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned());
@@ -491,9 +480,7 @@ pub(super) fn proton_disconnect(name: &str) {
 pub(super) fn tailscale_set(up: bool) {
     let verb = if up { "up" } else { "down" };
     act("Tailscale".into(), move || {
-        let out = Command::new("tailscale")
-            .arg(verb)
-            .output()
+        let out = children::output(Command::new("tailscale").arg(verb))
             .map_err(|e| format!("cannot run tailscale: {e}"))?;
         if out.status.success() {
             return Ok(());
@@ -548,12 +535,7 @@ pub(super) fn join(vpns: &Vpns, server: &Server) {
 pub(super) fn import(file: &File) {
     let (path, server) = (file.path.clone(), file.server.clone());
     act(server.clone(), move || {
-        let dir = std::env::var_os("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir)
-            .join("tonish");
-        let _ = std::fs::create_dir_all(&dir);
-        let link = dir.join("proton0.conf");
+        let link = crate::xdg::runtime_folder().join("proton0.conf");
         let _ = std::fs::remove_file(&link);
         std::os::unix::fs::symlink(&path, &link).map_err(|e| e.to_string())?;
         let link_s = link.to_string_lossy().into_owned();

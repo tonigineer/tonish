@@ -155,7 +155,7 @@ fn read(path: impl AsRef<Path>) -> String {
 /// take `libc`; the rest from sysfs and `/proc/net/wireless`.
 pub(super) fn details() -> HashMap<String, Details> {
     let mut out: HashMap<String, Details> = HashMap::new();
-    let ip = Command::new("ip").args(["-brief", "addr"]).output();
+    let ip = crate::children::output(Command::new("ip").args(["-brief", "addr"]));
     if let Err(e) = &ip {
         tracing::debug!("the interfaces' addresses are unknown without ip: {e}");
     }

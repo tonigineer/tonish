@@ -117,13 +117,14 @@ pub(super) struct Laid {
 }
 
 /// A row's height, with `lines` of what it does under its label, and with
-/// room under a text field for what its text comes to.
-fn row_height(m: Metrics, row: &Row, lines: usize) -> f32 {
+/// room under a text field for what its text comes to; the strip's, with
+/// `tray_lines` of chips in its tray.
+fn row_height(m: Metrics, row: &Row, lines: usize, tray_lines: usize) -> f32 {
     let height = m.row() + lines as f32 * m.about_line() + if lines > 0 { 6.0 } else { 0.0 };
     match row.control {
         Control::Text(_) => height.max(m.row() + m.result() + 4.0),
         Control::Board(b) => b.height(m) + 4.0,
-        Control::Strip => super::widgets::strip_height(height) + 6.0,
+        Control::Strip => super::widgets::strip_height(height, tray_lines) + 6.0,
         Control::Rule => m.label_line() + 12.0,
         _ => height,
     }
@@ -339,9 +340,11 @@ impl Settings {
         rect(x0, self.top(), x1, size.1 - self.m.margin())
     }
 
-    /// Where the rows run across, on a card `w` wide.
+    /// Where the rows run across, on a card `w` wide: to its margin, or
+    /// as far as the page runs at the most.
     pub(super) fn column(&self, (w, _): (f32, f32)) -> (f32, f32) {
-        (self.m.content(), w - self.m.margin())
+        let x0 = self.m.content();
+        (x0, (w - self.m.margin()).min(x0 + self.m.content_max()))
     }
 
     /// The columns the groups fill, on a card `size` large: two side by side
@@ -456,9 +459,10 @@ impl Settings {
                     let (x0, x1) = (columns[0].0, columns[columns.len() - 1].1);
                     let first = rows.len();
                     let mut row_top = top + self.m.title();
+                    let tray_lines = self.tray_lines((x0, x1));
                     for row in group_rows {
                         let lines = self.lines_of(row, words);
-                        let height = row_height(self.m, row, lines);
+                        let height = row_height(self.m, row, lines, tray_lines);
                         rows.push(Placed {
                             row,
                             group: rect(x0, top, x1, top),
@@ -502,7 +506,7 @@ impl Settings {
                 let mut row_top = top + self.m.title();
                 for row in group_rows {
                     let lines = self.lines_of(row, words);
-                    let height = row_height(self.m, row, lines);
+                    let height = row_height(self.m, row, lines, 1);
                     rows.push(Placed {
                         row,
                         group: rect(x0, top, x1, top),

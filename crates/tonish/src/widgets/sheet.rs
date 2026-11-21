@@ -169,6 +169,47 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
         });
     }
 
+    /// A line a panel takes typing on, `h` high from `top` down, across the
+    /// panel: `icon` before `text`, with a caret after it, or `hint`, faint,
+    /// while nothing is typed. Lit under the pointer.
+    pub fn field(&mut self, top: f32, h: f32, icon: Symbol, text: &str, hint: &str, lit: bool) {
+        let (left, right) = (self.left(), self.right());
+        let y0 = self.p0.y + self.g(top + 3.0);
+        let y1 = self.p0.y + self.g(top + h - 5.0);
+        let color = self.ink(if lit { 0.08 } else { 0.05 });
+        self.scene.push(RoundedRect {
+            p0: Point::new(left + self.g(PAD - 4.0), y0),
+            p1: Point::new(right - self.g(PAD - 4.0), y1),
+            radii: [self.g(9.0); 4],
+            color,
+        });
+        let middle = (y0 + y1) / 2.0;
+        let x = left + self.g(PAD + 6.0);
+        let ink = self.ink(0.5);
+        self.pen
+            .icon(self.scene, icon, Point::new(x, middle), self.g(14.0), ink);
+        let size = self.g(11.0);
+        let tx = x + self.g(14.0);
+        let at = Point::new(tx, middle - self.pen.capitals(0.0, size));
+        if text.is_empty() {
+            let ink = self.ink(0.35);
+            self.pen
+                .write(self.scene, hint, at, Align::Start, size, ink);
+            return;
+        }
+        let ink = self.ink(0.92);
+        self.pen
+            .write(self.scene, text, at, Align::Start, size, ink);
+        let w = self.pen.width(text, size);
+        let caret = self.faded(self.pen.theme.primary);
+        self.scene.push(RoundedRect {
+            p0: Point::new(tx + w + self.g(2.0), middle - self.g(7.0)),
+            p1: Point::new(tx + w + self.g(3.5), middle + self.g(7.0)),
+            radii: [0.5; 4],
+            color: caret,
+        });
+    }
+
     /// A small title at the top left of a tile from `x0` to `x1` whose top
     /// is `y`, and `note` at its top right, faint.
     pub fn tile_title(&mut self, x0: f32, x1: f32, y: f32, title: &str, note: &str) {

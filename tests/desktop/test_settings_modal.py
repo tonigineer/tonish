@@ -17,8 +17,9 @@ ELSEWHERE = (1920 + 960, 540)
 # Appearance, the page the settings open on, and Bar show their sections
 # from 100 down below their tabs, each a heading 32 high, folded, but for
 # that of the bar's parts. The groups of a section unfolded fill two
-# columns, from 160 to 1028 and from 1038 to 1906 across, each group the
-# shorter one so far, and under each row's label is what it does.
+# columns, from 160 to 795 and from 805 to 1440 across, where the page
+# stops, each group the shorter one so far, and under each row's label is
+# what it does.
 HEADINGS = 100
 HEADING = 32
 
@@ -145,15 +146,16 @@ def test_a_clock_format_typed_into_its_field_is_set_at_enter(desktop):
     opened(desktop)
     desktop.wait_until_still()
     # On the Bar page, under the folded Appearance and Icons, the clock's
-    # chip, alone in the bar's right part, at the strip's right end, 1849 in
-    # and 365 down. A press on it shows the clock's settings, their section
-    # scrolled to the top, and the bar's format, {:%H:%M}, in the field of
-    # their second row, under the capsule's, 855 in and 497 down.
+    # chip, alone in the bar's right part, at the strip's right end, under
+    # the tray's three lines, 1383 in and 453 down. A press on it shows the
+    # clock's settings, their section scrolled to the top, and the bar's
+    # format, {:%H:%M}, in the field of their second row, under the
+    # capsule's, 656 in and 601 down.
     bar_page(desktop)
     desktop.wait_until_still()
-    desktop.click(1849, 365, "BTN_LEFT")
+    desktop.click(1383, 453, "BTN_LEFT")
     desktop.wait_until_still()
-    desktop.click(855, 497, "BTN_LEFT")
+    desktop.click(656, 601, "BTN_LEFT")
     # Back past the brace, and the minutes and their colon gone: {:%H}.
     for key in ["End", "Left", "BackSpace", "BackSpace", "BackSpace", "Return"]:
         desktop.key(key)
@@ -170,10 +172,10 @@ def test_a_choice_on_the_settings_applies_at_once_and_is_kept(desktop):
     desktop.wait_until_still()
     # On the Bar page, its first section, the bar's own, unfolded, and in
     # it the second choice of the first row, Vertical, at the row's end in
-    # the first column, 979 in and 174 down.
+    # the first column, 746 in and 174 down.
     bar_page(desktop)
     unfold(desktop, 0)
-    desktop.click(979, 174, "BTN_LEFT")
+    desktop.click(746, 174, "BTN_LEFT")
     wait_for_changes(desktop, "vertical")
     # Down the left side now, 44 wide, on both monitors.
     desktop.wait_for_workspaces([(44, 0, 1920 - 44, 1080)] * 2)
@@ -188,10 +190,10 @@ def test_the_motions_animation_runs_beside_their_rows(desktop):
     opened(desktop)
     desktop.wait_until_still()
     # Animations unfolded, the motions' animation in the second column,
-    # beside their rows in the first, from 1038 across and 232 down, keeps
+    # beside their rows in the first, from 805 across and 232 down, keeps
     # the settings drawing.
     unfold(desktop, 3)
-    animation = (1100, 300, 1600, 650)
+    animation = (860, 300, 1360, 650)
     before = picture(desktop, animation)
     assert wait_for(lambda: picture(desktop, animation) != before), "it stands still"
     assert not desktop.still(), desktop.logged()
@@ -204,14 +206,14 @@ def test_a_press_on_a_tab_unfolds_its_section_and_scrolls_it_to_the_top(desktop)
     # the settings, turned to its end, and back by a press on the first tab,
     # General, which starts the strip at 160 in, whatever the font. In
     # General at the top, the scale, the first row of the second column,
-    # beside the colour scheme, 174 down, at the end of its track, 1833 in.
+    # beside the colour scheme, 174 down, at the end of its track, 1367 in.
     for i in (4, 2, 1):
         unfold(desktop, i)
     desktop.scroll(300, 300, notches=40)
     desktop.wait_until_still()
     desktop.click(160 + 12, 64 + 14, "BTN_LEFT")
     desktop.wait_until_still()
-    desktop.click(1833 - 1, 174, "BTN_LEFT")
+    desktop.click(1367 - 1, 174, "BTN_LEFT")
     wait_for_changes(desktop, "scale = 2")
 
 
@@ -219,12 +221,12 @@ def test_a_family_picked_from_the_list_of_fonts_sets_the_font(desktop):
     opened(desktop)
     desktop.wait_until_still()
     # General unfolded, and in it the button at the end of the font's row,
-    # in the second column under the Scale group, 1790 in and 307 down,
-    # which opens the list below it, from 411 down, the family set,
+    # in the second column under the Scale group, 1324 in and 324 down,
+    # which opens the list below it, from 428 down, the family set,
     # sans-serif, first, and serif second, 26 each.
     unfold(desktop, 0)
-    desktop.click(1790, 307, "BTN_LEFT")
-    desktop.click(1600, 411 + 26 + 13, "BTN_LEFT")
+    desktop.click(1324, 324, "BTN_LEFT")
+    desktop.click(1134, 428 + 26 + 13, "BTN_LEFT")
     wait_for_changes(desktop, 'family = "serif"')
 
 
@@ -250,7 +252,7 @@ def lighter_family(desktop):
 
     families = sorted(set(fc("fc-list", "--format=%{family[0]}\n").splitlines()))
     return next(
-        (f for f in families if f and face(f, "regular") != face(f, "extralight")),
+        (f for f in families if f and face(f, "regular") != face(f, "light")),
         None,
     )
 
@@ -290,20 +292,20 @@ def test_sweeping_the_list_of_fonts_gives_its_memory_back(desktops):
     opened(desktop)
     desktop.wait_until_still()
     # The list of fonts, opened as by a family picked from it, every family
-    # in it under the pointer in turn, from its first line at 424 down,
+    # in it under the pointer in turn, from its first line at 441 down,
     # eight lines at a time and six scrolled by each two notches.
     unfold(desktop, 0)
-    desktop.click(1790, 307, "BTN_LEFT")
+    desktop.click(1324, 324, "BTN_LEFT")
     desktop.wait_until_still()
     for _ in range(12):
         for line in range(8):
-            desktop.move(1600, 424 + 26 * line)
+            desktop.move(1134, 441 + 26 * line)
             time.sleep(0.05)
-        desktop.scroll(1600, 500, notches=2)
+        desktop.scroll(1134, 517, notches=2)
         time.sleep(0.1)
     desktop.key("Escape")
     desktop.wait_for_log("popup closed", count=2)
-    # Faces are let go and the memory trimmed on a thread.
+    # Faces are let go and the memory trimmed as the settings close.
     time.sleep(1.0)
     assert desktop.memory() - before < 32 * 1024, (before, desktop.memory())
 
@@ -312,12 +314,12 @@ def test_a_family_picked_on_the_settings_sets_all_three_looks(desktop):
     opened(desktop)
     desktop.wait_until_still()
     # The first page, Appearance, its last section, Controls, unfolded, and
-    # the button at the end of its first row, Family, 912 in and 302 down,
+    # the button at the end of its first row, Family, 679 in and 302 down,
     # which opens the picker below it, across both columns; in it, Bold,
-    # the second look, in the middle of its first line, 598 in and 395 down.
+    # the second look, in the middle of its first line, 546 in and 395 down.
     unfold(desktop, 4)
-    desktop.click(912, 302, "BTN_LEFT")
-    desktop.click(598, 395, "BTN_LEFT")
+    desktop.click(679, 302, "BTN_LEFT")
+    desktop.click(546, 395, "BTN_LEFT")
     wait_for_changes(desktop, '= "bold"', count=3)
 
 
@@ -333,12 +335,12 @@ def test_the_settings_stay_open_as_the_bar_grows_to_fill_its_frame(desktop):
     desktop.wait_for_log("popup grabbed")
     desktop.wait_until_still()
     # On the Bar page, the bar's own section unfolded, and in it, Length,
-    # 322 down, dragged from the end of its track, 956 in, past it, where
+    # 356 down, dragged from the end of its track, 723 in, past it, where
     # the bar fills the frame: the frame's pieces before the bar change in
     # number, and the bar's surface is made again.
     bar_page(desktop)
     unfold(desktop, 0)
-    desktop.drag([(956 - 2, 322), (956 + 6, 322)])
+    desktop.drag([(723 - 2, 356), (723 + 6, 356)])
     wait_for_changes(desktop, "length = 1920")
     # The grab, taken again from the bar's new surface.
     desktop.wait_for_log("popup grabbed", count=2)

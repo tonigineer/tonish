@@ -332,6 +332,11 @@ pub trait App {
     /// else there.
     fn popup_closed(&mut self, _output: OutputId) {}
 
+    /// The monitor went away, after its popup, as when it was unplugged, or
+    /// its surfaces were closed. One plugged in again comes as a new
+    /// output, with an id of its own.
+    fn output_removed(&mut self, _output: OutputId) {}
+
     /// Asked after every draw of a surface: whether it moves, so that the
     /// engine draws it again when the compositor is ready for its next
     /// frame. A surface the compositor doesn't show gets no frames, so its

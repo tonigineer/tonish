@@ -134,6 +134,13 @@ impl App for Shell {
         self.refresh_about();
         if crate::widgets::tray::changed() {
             self.redraw_widget(crate::widgets::tray::NAME);
+            // A menu the tray's thread read, for the panel or the settings'
+            // preview of it.
+            match self.content {
+                Content::Widget(crate::widgets::tray::NAME) => self.panel_resized(),
+                Content::Settings => self.draw_popup_again(),
+                _ => {}
+            }
         }
         for (changed, name) in [
             (
@@ -193,14 +200,12 @@ impl App for Shell {
 
     fn wake(&self) -> Option<Instant> {
         let restart = self.rebuild.as_ref().and_then(Rebuild::due);
-        let fading = (self.theme_from.as_ref()).map(|_| Instant::now() + super::FRAME);
         let handing_back = self.handing_back.iter().map(|&(_, until)| until).min();
         [
             self.tick,
             handing_back,
             self.hover_due(),
             restart,
-            fading,
             self.live_due.filter(|_| self.live()),
             self.away
                 .zip(self.close_after())
@@ -517,6 +522,11 @@ impl App for Shell {
         {
             return;
         }
+        if self.content == Content::Widget(crate::widgets::network::NAME)
+            && crate::widgets::network::key(key)
+        {
+            return;
+        }
         // While the update runs, its terminal takes the keys, but Escape.
         if self.content == Content::Widget(crate::widgets::updates::NAME)
             && crate::widgets::updates::key(key)
@@ -548,9 +558,20 @@ impl App for Shell {
         self.drop_cards(output);
     }
 
+    fn output_removed(&mut self, output: OutputId) {
+        self.remove_monitor(output);
+    }
+
     /// The figures are drawn again and again for as long as they show, at
     /// their own few frames a second.
+    ///
+    /// Every surface while one scheme crosses over into another. One the
+    /// compositor shows nowhere gets no frames, and takes the last colours
+    /// at its next draw.
     fn animating(&self, on: On) -> bool {
+        if self.theme_from.is_some() {
+            return true;
+        }
         match on {
             On::Popup(output) => {
                 self.cards_on(output).any(liquid::Card::moving)
@@ -591,7 +612,7 @@ impl App for Shell {
 
     fn to_quit(&mut self) -> bool {
         if let Some(r) = &mut self.rebuild
-            && r.ready(Instant::now())
+            && r.ready(Instant::now(), crate::widgets::updates::running())
         {
             info!(program = %r.program().display(), "restarting into the new build");
             restart::request();

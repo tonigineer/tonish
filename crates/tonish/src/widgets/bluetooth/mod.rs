@@ -19,7 +19,7 @@ use crate::config;
 use crate::icons::symbols::{self, Symbol, Symbols};
 use crate::panel::Orientation;
 use bluez::Bt;
-pub(crate) use bluez::changed;
+pub(crate) use bluez::{changed, follow};
 
 pub const NAME: &str = "bluetooth";
 
@@ -125,11 +125,20 @@ impl Bluetooth {
         grown(self.size, v)
     }
 
+    /// BlueZ as read; standing in, the made-up adapter where none was, and
+    /// for a widget no bar holds, whose reader rests.
     fn bt(&self) -> Option<Bt> {
-        match bluez::bt() {
+        match self.read() {
             Some(Ok(b)) => Some(b),
             _ => self.stand_in.then(bluez::sample),
         }
+    }
+
+    fn read(&self) -> Option<Result<Bt, String>> {
+        if self.stand_in && !bluez::followed() {
+            return None;
+        }
+        bluez::bt()
     }
 
     /// Along the bar, before the zoom, what the badges of the connected
@@ -203,7 +212,7 @@ impl Bluetooth {
         let mut s = Sheet::new(scene, pen, p0, self.size, fade).wide(WIDTH);
         let accent = s.pen.theme.primary;
         let (left, right) = (s.left(), s.right());
-        let b = match (bluez::bt(), self.stand_in) {
+        let b = match (self.read(), self.stand_in) {
             (Some(Ok(b)), _) => b,
             (_, true) => bluez::sample(),
             (other, false) => {

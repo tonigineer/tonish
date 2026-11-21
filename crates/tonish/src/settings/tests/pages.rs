@@ -291,3 +291,32 @@ fn the_about_page_s_blocks_draw_inside_their_groups() {
         }
     }
 }
+
+#[test]
+fn the_content_stops_at_its_width_on_a_wide_card() {
+    let wide = (3840.0, 2160.0);
+    let mut seen = 0;
+    for page in 0..PAGES.len() {
+        let s = Settings {
+            page,
+            ..Settings::default()
+        };
+        let (x0, x1) = s.column(wide);
+        assert_eq!((x0, x1), (m().content(), m().content() + m().content_max()));
+        let columns = s.columns(wide);
+        assert_eq!(columns.len(), 2, "two columns fit");
+        assert_eq!((columns[0].0, columns[1].1), (x0, x1));
+        for p in s.rows(wide) {
+            assert!(p.group[1].x <= x1, "{}", p.row.path);
+            seen += 1;
+        }
+    }
+    assert!(seen > 0);
+}
+
+#[test]
+fn a_narrow_card_s_content_spans_it() {
+    let narrow = (1280.0, 720.0);
+    let s = Settings::default();
+    assert_eq!(s.column(narrow), (m().content(), narrow.0 - m().margin()));
+}

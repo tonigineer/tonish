@@ -1,8 +1,8 @@
 use clap::Parser;
 use std::process::ExitCode;
 use tonish::args::{Args, Command, load};
-use tonish::{ipc, logging, restart};
-use tracing::info;
+use tonish::{children, ipc, logging, restart};
+use tracing::{info, warn};
 
 fn main() -> ExitCode {
     // Before a new build can replace it, after which the kernel names the
@@ -30,13 +30,21 @@ fn main() -> ExitCode {
             }
             let options = args.options();
             tonish::about::set_options(options);
-            tonish::hyprland::start();
-            load(args).and_then(|mut shell| {
+            let done = load(args).and_then(|mut shell| {
                 if let Some(exe) = &exe {
                     shell.restart_on_rebuild(exe.clone());
                 }
                 engine::run(Box::new(shell), options)
-            })
+            });
+            if tonish::widgets::updates::running() {
+                warn!("tonish quits during an update, which stops it");
+            }
+            // However tonish ends: a new build started in its place would
+            // inherit the children without knowing them, and after a quit or
+            // the compositor's end, `nmcli monitor` would wait for its next
+            // event to find nobody reading.
+            children::stop_all();
+            done
         }
     };
     if done.is_ok()

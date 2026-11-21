@@ -8,8 +8,8 @@
 //! a slider follows the hand; the server's own word follows.
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Read};
-use std::process::{Child, Command, Stdio};
+use std::io::Read;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, Once, mpsc};
 use std::time::{Duration, Instant};
@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tracing::{debug, info, warn};
 
+use crate::children::{self, Follower, Kept};
 use crate::sync::{self, lock};
 
 /// What a device is, for its picture.
@@ -162,11 +163,25 @@ impl Target {
 static AUDIO: Mutex<Option<Result<Audio, String>>> = Mutex::new(None);
 static CHANGED: AtomicBool = AtomicBool::new(false);
 static START: Once = Once::new();
+static FOLLOWER: Follower = Follower::new();
 
-/// The sound as last read, which starts following it the first time.
+/// The sound as last read.
 pub(super) fn audio() -> Option<Result<Audio, String>> {
-    START.call_once(start);
     lock(&AUDIO).clone()
+}
+
+/// Follows the sound while a bar holds the widget, from the first time one
+/// does. While none does, `pactl subscribe` and the meters stop, and the
+/// thread rests.
+pub(crate) fn follow(wanted: bool) {
+    if FOLLOWER.want(wanted) {
+        START.call_once(start);
+    }
+}
+
+/// Whether a bar holds the widget, without which what was read is stale.
+pub(super) fn followed() -> bool {
+    FOLLOWER.wanted()
 }
 
 /// Whether it changed since this was last asked, which the shell asks
@@ -247,6 +262,7 @@ fn start() {
     }
     sync::spawn("sound", "following the sound", || {
         loop {
+            FOLLOWER.wait();
             match read() {
                 Ok(a) => {
                     info!(
@@ -267,35 +283,30 @@ fn start() {
                     continue;
                 }
             }
-            follow();
-            // pactl ended, as when the server restarts: start again soon.
-            std::thread::sleep(Duration::from_secs(1));
+            subscribe();
+            if FOLLOWER.wanted() {
+                // pactl ended, as when the server restarts: start again
+                // soon.
+                std::thread::sleep(Duration::from_secs(1));
+            } else {
+                // The meters rest too, and start again for the streams
+                // read when a bar holds the widget again.
+                meter(&[]);
+            }
         }
     });
 }
 
 /// Reads everything again after each burst of changes, until `pactl
-/// subscribe` ends.
-fn follow() {
-    let child = Command::new("pactl")
-        .arg("subscribe")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn();
-    let mut child = match child {
-        Ok(c) => c,
-        Err(e) => {
-            warn!("cannot follow the sound: {e}");
-            std::thread::sleep(Duration::from_secs(10));
-            return;
-        }
-    };
-    let Some(out) = child.stdout.take() else {
-        return;
-    };
+/// subscribe` ends, or stops as no bar holds the widget any more.
+fn subscribe() {
     let (send, events) = mpsc::channel();
+    // The lines on a thread of their own, so that this one reads the sound
+    // once for a whole burst of them.
     sync::spawn("sound events", "the sound's events", move || {
-        for line in BufReader::new(out).lines().map_while(Result::ok) {
+        let mut subscribe = Command::new("pactl");
+        subscribe.arg("subscribe").stderr(Stdio::null());
+        let ran = FOLLOWER.run(&mut subscribe, |line| {
             // The devices, which are in use, and the apps playing; not the
             // clients, modules and recordings.
             if [
@@ -307,14 +318,21 @@ fn follow() {
             ]
             .iter()
             .any(|s| line.contains(s))
-                && send.send(()).is_err()
             {
-                break;
+                let _ = send.send(Ok(()));
             }
+        });
+        if let Err(e) = ran {
+            let _ = send.send(Err(e));
         }
     });
-    while events.recv().is_ok() {
-        while events.recv_timeout(Duration::from_millis(40)).is_ok() {}
+    while let Ok(event) = events.recv() {
+        if let Err(e) = event {
+            warn!("cannot follow the sound: {e}");
+            std::thread::sleep(Duration::from_secs(10));
+            return;
+        }
+        while let Ok(Ok(())) = events.recv_timeout(Duration::from_millis(40)) {}
         match read() {
             Ok(a) => {
                 debug!(output = %a.output, input = %a.input, "sound changed");
@@ -325,14 +343,10 @@ fn follow() {
         }
         tell();
     }
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 fn pactl(args: &[&str]) -> Result<String, String> {
-    let out = Command::new("pactl")
-        .args(args)
-        .output()
+    let out = children::output(Command::new("pactl").args(args))
         .map_err(|e| format!("cannot run pactl: {e}"))?;
     if !out.status.success() {
         let why = String::from_utf8_lossy(&out.stderr);
@@ -560,6 +574,30 @@ fn trimmed(description: &str, profile: &str) -> String {
         .to_owned()
 }
 
+/// For the settings' pictures of the widget: speakers and headphones, the
+/// speakers in use, and a microphone.
+pub(super) fn sample() -> Audio {
+    let device = |name: &str, index, label: &str, volume, kind| Device {
+        name: name.into(),
+        index,
+        label: label.into(),
+        volume,
+        muted: false,
+        kind,
+    };
+    Audio {
+        outputs: vec![
+            device("speakers", 1, "Speakers", 0.62, Kind::Speaker),
+            device("headphones", 2, "Headphones", 0.4, Kind::Headphones),
+        ],
+        inputs: vec![device("microphone", 3, "Microphone", 0.8, Kind::Mic)],
+        streams: Vec::new(),
+        recordings: Vec::new(),
+        output: "speakers".into(),
+        input: "microphone".into(),
+    }
+}
+
 // ── Levels ───────────────────────────────────────────────────────────────────
 
 /// How long a stream stays playing after it was last heard: a call's app
@@ -572,7 +610,7 @@ const AUDIBLE: u8 = 2;
 /// When each stream was last heard, by its number.
 static HEARD: Mutex<BTreeMap<u32, Instant>> = Mutex::new(BTreeMap::new());
 /// The recordings of each unpaused stream's level, by its number.
-static METERS: Mutex<BTreeMap<u32, Child>> = Mutex::new(BTreeMap::new());
+static METERS: Mutex<BTreeMap<u32, Kept>> = Mutex::new(BTreeMap::new());
 
 fn heard(index: u32) -> bool {
     lock(&HEARD)
@@ -591,11 +629,9 @@ fn meter(streams: &[Stream]) {
     let live: Vec<u32> = (streams.iter().filter(|s| !s.corked))
         .map(|s| s.index)
         .collect();
-    meters.retain(|index, child| {
+    meters.retain(|index, _| {
         let keep = live.contains(index);
         if !keep {
-            let _ = child.kill();
-            let _ = child.wait();
             lock(&HEARD).remove(index);
         }
         keep
@@ -604,28 +640,29 @@ fn meter(streams: &[Stream]) {
         if meters.contains_key(&index) {
             continue;
         }
-        let child = Command::new("parec")
-            .args([
-                &format!("--monitor-stream={index}"),
-                "--raw",
-                "--channels=1",
-                "--rate=8000",
-                "--format=u8",
-                "--latency-msec=50",
-                "--client-name=tonish",
-                "--stream-name=level",
-            ])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn();
-        let mut child = match child {
+        let child = children::spawn(
+            Command::new("parec")
+                .args([
+                    &format!("--monitor-stream={index}"),
+                    "--raw",
+                    "--channels=1",
+                    "--rate=8000",
+                    "--format=u8",
+                    "--latency-msec=50",
+                    "--client-name=tonish",
+                    "--stream-name=level",
+                ])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null()),
+        );
+        let child = match child {
             Ok(c) => c,
             Err(e) => {
                 warn!("cannot hear a stream's level: {e}");
                 return;
             }
         };
-        let Some(mut out) = child.stdout.take() else {
+        let Some(mut out) = child.stdout() else {
             continue;
         };
         meters.insert(index, child);

@@ -322,6 +322,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "95a66a987056935f7efce4ab5668920b5d0dac4a7c99991a67395f13702ddd20"
 dependencies = [
  "calloop",
+ "log",
  "rustix 0.38.44",
  "wayland-backend",
  "wayland-client",
@@ -568,6 +569,7 @@ name = "engine"
 version = "0.1.0"
 dependencies = [
  "calloop",
+ "calloop-wayland-source",
  "inotify",
  "khronos-egl",
  "renderer",
@@ -2073,6 +2075,7 @@ checksum = "38a91b4eaddff87b1cd1074985e3713da4af2c49742d1b356b2c01670a67a078"
 dependencies = [
  "cc",
  "downcast-rs",
+ "log",
  "rustix 1.1.6",
  "scoped-tls",
  "smallvec",

@@ -22,12 +22,13 @@ def desktop():
 
 @pytest.fixture
 def desktops():
-    """Starts a desktop for each call, with the arguments for tonish, for
-    tests that compare runs."""
+    """Starts a desktop for each call, with the arguments for tonish and
+    `Desktop`'s own, for tests that compare runs or set up what tonish
+    finds."""
     made = []
 
-    def start(*args):
-        made.append(Desktop(*args))
+    def start(*args, **kwargs):
+        made.append(Desktop(*args, **kwargs))
         return made[-1]
 
     # For the report on a failure.

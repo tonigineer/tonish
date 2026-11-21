@@ -8,6 +8,9 @@ edition.workspace = true
 # The version smithay-client-toolkit uses, so that this only adds the
 # signals feature to the same crate instead of pulling in a second calloop.
 calloop.workspace = true
+# Depended on only so that Cargo turns on its `log` feature in the copy
+# smithay-client-toolkit uses.
+calloop-wayland-source.workspace = true
 renderer.workspace = true
 inotify.workspace = true
 khronos-egl.workspace = true

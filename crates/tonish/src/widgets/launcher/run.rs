@@ -89,21 +89,17 @@ fn quote(text: &str) -> String {
 
 /// Starts `line` with bash in a subshell in the background, so that bash
 /// ends at once and the command belongs to no one here, as disown leaves
-/// it, and goes on after tonish ends; a thread waits for bash, which would
-/// otherwise stay a zombie. A subshell, on lines of its own, so that a list
-/// of commands, or one that ends in a comment, goes to the background
-/// whole.
+/// it, and goes on after tonish ends. A subshell, on lines of its own, so
+/// that a list of commands, or one that ends in a comment, goes to the
+/// background whole.
 fn detach(line: &str) -> bool {
     let mut command = crate::desktop::command("bash", &format!("(\n{line}\n) >/dev/null 2>&1 &"));
     if let Some(home) = crate::xdg::home() {
         command.current_dir(home);
     }
     command.stdout(Stdio::null()).stderr(Stdio::null());
-    match command.spawn() {
-        Ok(mut child) => {
-            std::thread::spawn(move || child.wait());
-            true
-        }
+    match crate::desktop::start(&mut command) {
+        Ok(()) => true,
         Err(e) => {
             warn!(command = %line, "cannot run: {e}");
             false

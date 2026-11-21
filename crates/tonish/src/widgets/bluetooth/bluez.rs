@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Condvar, Mutex, Once, OnceLock};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 use tracing::{debug, info, warn};
@@ -61,14 +61,52 @@ impl Bt {
 /// None until first read; then what was read, or why nothing could be.
 static BT: Mutex<Option<Result<Bt, String>>> = Mutex::new(None);
 static CHANGED: AtomicBool = AtomicBool::new(false);
-static START: Once = Once::new();
+/// Whether the thread runs: it ends where it cannot reach the bus, and
+/// starts again when a bar next takes the widget.
+static RUNNING: AtomicBool = AtomicBool::new(false);
 static CONNECTION: OnceLock<Connection> = OnceLock::new();
-static DIRTY: Mutex<bool> = Mutex::new(false);
+static WAITING: Mutex<Waiting> = Mutex::new(Waiting {
+    dirty: false,
+    wanted: false,
+});
 static WAKE: Condvar = Condvar::new();
 
+/// What the thread waits for: a change BlueZ signalled, which it reads
+/// only while a bar holds the widget.
+struct Waiting {
+    dirty: bool,
+    wanted: bool,
+}
+
 pub(super) fn bt() -> Option<Result<Bt, String>> {
-    START.call_once(start);
     lock(&BT).clone()
+}
+
+/// Follows BlueZ while a bar holds the widget, from the first time one
+/// does. While none does, the thread rests; it keeps its connection, whose
+/// signals it reads all at once when a bar takes the widget again. A
+/// connection that failed is tried again then.
+pub(crate) fn follow(wanted: bool) {
+    let running = RUNNING.load(Ordering::SeqCst);
+    {
+        let mut w = lock(&WAITING);
+        w.dirty |= wanted && !w.wanted && running;
+        w.wanted = wanted;
+    }
+    WAKE.notify_one();
+    if wanted && !RUNNING.swap(true, Ordering::SeqCst) {
+        start();
+    }
+}
+
+/// Whether a bar holds the widget, without which what was read is stale.
+pub(super) fn followed() -> bool {
+    lock(&WAITING).wanted
+}
+
+fn signalled() {
+    lock(&WAITING).dirty = true;
+    WAKE.notify_one();
 }
 
 /// Whether it changed since this was last asked, which the shell asks
@@ -87,10 +125,7 @@ fn start() {
     sync::spawn("bluetooth", "following Bluetooth", || {
         let c = match Connection::system() {
             Ok(c) => c,
-            Err(e) => {
-                *lock(&BT) = Some(Err(format!("cannot reach the system bus: {e}")));
-                return;
-            }
+            Err(e) => return unreachable(e),
         };
         let _ = CONNECTION.set(c.clone());
         refresh(&c);
@@ -106,23 +141,29 @@ fn start() {
                 return;
             };
             for _ in messages {
-                *lock(&DIRTY) = true;
-                WAKE.notify_one();
+                signalled();
             }
         });
         loop {
-            let mut dirty = lock(&DIRTY);
-            while !*dirty {
-                dirty = wait(&WAKE, dirty, None);
+            let mut w = lock(&WAITING);
+            while !(w.dirty && w.wanted) {
+                w = wait(&WAKE, w, None);
             }
-            *dirty = false;
-            drop(dirty);
+            w.dirty = false;
+            drop(w);
             // A change comes as several signals: one read for them all.
             std::thread::sleep(Duration::from_millis(120));
-            *lock(&DIRTY) = false;
+            lock(&WAITING).dirty = false;
             refresh(&c);
         }
     });
+}
+
+/// The bus can't be reached: the thread ends, for the next `follow(true)`
+/// to start it again.
+fn unreachable(e: impl std::fmt::Display) {
+    *lock(&BT) = Some(Err(format!("cannot reach the system bus: {e}")));
+    RUNNING.store(false, Ordering::SeqCst);
 }
 
 fn refresh(c: &Connection) {
@@ -275,5 +316,36 @@ pub(super) fn sample() -> Bt {
             device("Wireless Controller", "input-gaming", true, false, None),
             device("Keyboard", "input-keyboard", false, false, None),
         ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn running() -> bool {
+        RUNNING.load(Ordering::SeqCst)
+    }
+
+    #[test]
+    fn bluetooth_retries_its_connection_when_wanted_again() {
+        follow(true);
+        assert!(running());
+        unreachable("no bus");
+        assert!(matches!(bt(), Some(Err(_))));
+        assert!(!running());
+        follow(false);
+        assert!(!running(), "not while no bar holds it");
+        follow(true);
+        assert!(running(), "started again");
+    }
+
+    #[test]
+    fn bluetooth_reads_again_when_wanted_again() {
+        follow(true);
+        follow(false);
+        assert!(!lock(&WAITING).dirty);
+        follow(true);
+        assert!(lock(&WAITING).dirty, "for what changed while it rested");
     }
 }

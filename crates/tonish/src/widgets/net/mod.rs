@@ -170,12 +170,6 @@ pub fn follow(net: Option<&config::Net>) {
     traffic::follow(net);
 }
 
-/// Ends the `ping` the traffic runs, before a new build starts in this
-/// process's place.
-pub fn stop() {
-    traffic::stop();
-}
-
 /// Whether the panel's list of adapters is open, for the shell's tests.
 #[cfg(test)]
 pub(crate) fn listing() -> bool {

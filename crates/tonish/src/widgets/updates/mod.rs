@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use jiff::Zoned;
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Window};
+use tracing::warn;
 
 use super::sheet::{HEADER, INSET, PAD, SPACE, Sheet};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
@@ -26,10 +27,16 @@ use crate::config;
 use crate::fonts::{Face, Family};
 use crate::icons::symbols::{self, Symbol, Symbols};
 use check::Updates;
-pub(crate) use check::changed;
+pub(crate) use check::{changed, follow};
 use term::Term;
 
 pub const NAME: &str = "updates";
+
+/// Whether the system's update runs, which a restart waits for and a quit
+/// stops.
+pub fn running() -> bool {
+    term::running()
+}
 
 /// Along the bar at the shipped size: the room before the count, and at
 /// either end.
@@ -94,6 +101,9 @@ pub struct Updater {
     viewed: Cell<Option<Instant>>,
     /// Each news item's text in lines, by its link, laid out once.
     bodies: RefCell<HashMap<String, Body>>,
+    /// Drawn on the settings, where a widget no bar holds shows made-up
+    /// updates, its reader resting.
+    stand_in: bool,
 }
 
 /// A news item's text laid out in lines, each at its offset down from the
@@ -325,7 +335,21 @@ impl Updater {
             scroll_from: Cell::new((0.0, None)),
             viewed: Cell::new(None),
             bodies: RefCell::new(HashMap::new()),
+            stand_in: false,
         }
+    }
+
+    pub(crate) fn stand_in(&mut self) {
+        self.stand_in = true;
+    }
+
+    /// The updates as checked, or the made-up ones while it stands in for a
+    /// widget no bar holds.
+    fn updates(&self) -> Updates {
+        if self.stand_in && !check::followed() {
+            return check::sample();
+        }
+        check::updates()
     }
 
     pub(crate) fn across(&self) -> f32 {
@@ -357,7 +381,7 @@ impl Updater {
         }
         self.turned.set(Some((before, Instant::now())));
         if before == Page::News {
-            check::mark_read(&check::updates().news);
+            check::mark_read(&self.updates().news);
         }
     }
 
@@ -514,7 +538,7 @@ impl Updater {
 
     fn hit(&self, at: Point, p0: Point) -> Option<Hit> {
         let (x, y) = ((at.x - p0.x) / self.g(1.0), (at.y - p0.y) / self.g(1.0));
-        let (hits, ..) = self.layout(&check::updates(), term::term().as_ref());
+        let (hits, ..) = self.layout(&self.updates(), term::term().as_ref());
         (hits.into_iter())
             .find(|&(_, [x0, y0, x1, y1])| x >= x0 && x <= x1 && y >= y0 && y <= y1)
             .map(|(hit, _)| hit)
@@ -571,7 +595,7 @@ impl Updater {
         pointer: Option<Point>,
         pen: &mut Pen,
     ) {
-        let u = check::updates();
+        let u = self.updates();
         self.choose_page(&u);
         let t = term::term();
         let lit = pointer.and_then(|at| self.hit(at, p0));
@@ -1122,7 +1146,7 @@ impl Widget for Updater {
 
     /// The box, and after it how many have updates, where any have.
     fn length(&self) -> f32 {
-        let n = counted(&check::updates());
+        let n = counted(&self.updates());
         let text = if n > 0 {
             GAP + text_w(&n.to_string(), self.size)
         } else {
@@ -1132,7 +1156,7 @@ impl Widget for Updater {
     }
 
     fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
-        let u = check::updates();
+        let u = self.updates();
         let k = self.k;
         let side = self.side * k;
         let x0 = center.x - self.length() / 2.0 + ROOM * k;
@@ -1179,7 +1203,7 @@ impl Widget for Updater {
     }
 
     fn show(&self, _now: &Zoned) -> String {
-        match counted(&check::updates()) {
+        match counted(&self.updates()) {
             0 => "up to date".into(),
             1 => "1 update".into(),
             n => format!("{n} updates"),
@@ -1187,7 +1211,7 @@ impl Widget for Updater {
     }
 
     fn panel_size(&self) -> (f32, f32) {
-        let u = check::updates();
+        let u = self.updates();
         self.choose_page(&u);
         let (_, w, h) = self.layout(&u, term::term().as_ref());
         (self.g(w), self.g(h))
@@ -1195,7 +1219,7 @@ impl Widget for Updater {
 
     fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
         use super::hover::{Mark, Tone};
-        let u = check::updates();
+        let u = self.updates();
         let ignored = check::ignored();
         let mut h = super::Hover::titled(self.show(&Zoned::now()));
         for p in (u.packages.iter())
@@ -1226,19 +1250,19 @@ impl Widget for Updater {
         match self.hit(at, p0) {
             Some(Hit::Tab(page)) => self.turn(page),
             Some(Hit::Check) => check::ask(),
-            Some(Hit::Update) if counted(&check::updates()) > 0 => {
+            Some(Hit::Update) if counted(&self.updates()) > 0 => {
                 term::run(&term::command(&check::ignored()));
                 self.viewed.set(Some(Instant::now()));
             }
             Some(Hit::Exclude(i)) => {
-                if let Some(p) = check::updates().packages.get(i) {
+                if let Some(p) = self.updates().packages.get(i) {
                     check::toggle_ignored(&p.name);
                 }
             }
             // An item unfolds, or folds where it was unfolded, and the
             // list glides to it, as far as it scrolls.
             Some(Hit::News(i)) => {
-                let u = check::updates();
+                let u = self.updates();
                 if let Some(item) = u.news.get(i) {
                     check::mark_read(std::slice::from_ref(item));
                 }
@@ -1255,9 +1279,12 @@ impl Widget for Updater {
                 self.scroll_to(to);
             }
             Some(Hit::Browser(i)) => {
-                if let Some(item) = check::updates().news.get(i) {
+                if let Some(item) = self.updates().news.get(i) {
                     let line = format!("xdg-open '{}'", item.link);
-                    let _ = crate::desktop::command("sh", &line).spawn();
+                    if let Err(e) = crate::desktop::start(&mut crate::desktop::command("sh", &line))
+                    {
+                        warn!(link = %item.link, "cannot open the news: {e}");
+                    }
                 }
                 return Pressed::Close;
             }
@@ -1285,7 +1312,7 @@ impl Widget for Updater {
         if self.page.get() != Page::News || term::term().is_some() {
             return false;
         }
-        let (content, view) = self.news_height(&check::updates());
+        let (content, view) = self.news_height(&self.updates());
         let most = (content - view).max(0.0);
         let to = (self.scroll.get() + steps * NOTCH).clamp(0.0, most);
         if to == self.scroll.get() {
@@ -1302,7 +1329,7 @@ impl Widget for Updater {
     /// The news seen on the panel is read once it closes.
     fn panel_closed(&self) {
         if self.page.get() == Page::News {
-            check::mark_read(&check::updates().news);
+            check::mark_read(&self.updates().news);
         }
         self.opened.set(false);
         self.article.set(None);

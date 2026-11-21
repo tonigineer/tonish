@@ -62,8 +62,14 @@ sizes! {
     /// the card's bottom and right side.
     top = 64.0;
     margin = 14.0;
-    /// Where the page starts across.
+    /// Where the page starts across, and the widest it runs from there: on
+    /// a wide monitor, rows across the whole of it would put a setting's
+    /// control too far from its label to read the two together. Two columns
+    /// of about 630 each fit, beside the sidebar where the page starts, so
+    /// that it stays where it is as the monitor grows, rather than moving
+    /// as it would centred.
     content = 160.0;
+    content_max = 1280.0;
     /// The tabs' strip, and the room below it.
     tabs = 28.0;
     below_tabs = 8.0;

@@ -6,21 +6,24 @@
 //! other bar is that already, tonish is; where one is, tonish only asks it
 //! which apps there are, as a host. A thread follows the items' signals and
 //! reads them all again after each burst of them, then nudges the shell.
+//! While no bar holds the tray, it lets its names and its connection go, so
+//! that another bar on the session can be the watcher meanwhile.
 //!
-//! Calls to an app time out soon: one that hangs must not hold the bar up.
+//! Every call to an app is made on that thread, and times out soon: one
+//! that hangs must not hold the bar up, nor its menu a frame.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Once, OnceLock, mpsc};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, mpsc};
+use std::time::{Duration, Instant};
 
 use tracing::{debug, info, warn};
 use zbus::MatchRule;
 use zbus::blocking::{Connection, MessageIterator, Proxy};
 use zbus::proxy::CacheProperties;
 
-use crate::sync::{self, lock};
+use crate::sync::{self, lock, wait};
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 const WATCHER_PATH: &str = "/StatusNotifierWatcher";
@@ -71,13 +74,77 @@ pub(super) struct Entry {
 
 static ITEMS: Mutex<Vec<Item>> = Mutex::new(Vec::new());
 static CHANGED: AtomicBool = AtomicBool::new(false);
-static START: Once = Once::new();
-static CONNECTION: OnceLock<Connection> = OnceLock::new();
+/// Whether the thread runs: it ends where it cannot reach the bus, and
+/// starts again when a bar next takes the widget.
+static RUNNING: AtomicBool = AtomicBool::new(false);
+/// The connection while the tray is served, for the calls made on threads
+/// of their own.
+static CONNECTION: Mutex<Option<Connection>> = Mutex::new(None);
+static STATE: Mutex<State> = Mutex::new(State {
+    wanted: false,
+    updates: None,
+});
+static WAKE: Condvar = Condvar::new();
 
-/// The items as last read, which starts following them the first time.
+/// Whether a bar holds the widget, and where the tray is served, where to
+/// tell it so. One lock for both, so that a rest can't slip in between
+/// the tray's start and its taking updates.
+struct State {
+    wanted: bool,
+    updates: Option<mpsc::Sender<Update>>,
+}
+
+/// The items as last read.
 pub(super) fn items() -> Vec<Item> {
-    START.call_once(start);
     lock(&ITEMS).clone()
+}
+
+/// Serves the tray while a bar holds the widget, from the first time one
+/// does. While none does, it lets the watcher's or the host's name and
+/// its connection go, and its thread rests. A connection that failed is
+/// tried again when a bar next takes the widget.
+pub(crate) fn follow(wanted: bool) {
+    {
+        let mut s = lock(&STATE);
+        s.wanted = wanted;
+        if !wanted && let Some(tx) = s.updates.take() {
+            let _ = tx.send(Update::Rest);
+        }
+    }
+    WAKE.notify_one();
+    if wanted && !RUNNING.swap(true, Ordering::SeqCst) {
+        start();
+    }
+}
+
+/// Has the tray's thread read item `key`'s menu, which `read_menu` then
+/// gives.
+pub(super) fn ask_menu(key: &str) {
+    if let Some(tx) = &lock(&STATE).updates {
+        let _ = tx.send(Update::Menu(key.to_owned()));
+    }
+}
+
+/// The menu last read, of which item, and its number among the reads, for
+/// a panel to tell a new one: what the tray's thread read, or why it could
+/// not.
+type Read = (u64, String, Result<Vec<Entry>, String>);
+static LAST_MENU: Mutex<Option<Read>> = Mutex::new(None);
+
+/// Item `key`'s menu as last read, with the read's number.
+pub(super) fn read_menu(key: &str) -> Option<(u64, Result<Vec<Entry>, String>)> {
+    (lock(&LAST_MENU).as_ref())
+        .filter(|(_, k, _)| k == key)
+        .map(|(n, _, read)| (*n, read.clone()))
+}
+
+/// What the tray's thread read of item `key`'s menu, for the panel to draw.
+fn keep_menu(key: String, read: Result<Vec<Entry>, String>) {
+    let mut kept = lock(&LAST_MENU);
+    let n = kept.as_ref().map_or(0, |(n, ..)| n + 1);
+    *kept = Some((n, key, read));
+    drop(kept);
+    tell();
 }
 
 /// Whether they changed since this was last asked, which the shell asks
@@ -103,6 +170,10 @@ struct Registry {
 enum Update {
     Rescan,
     Registered(String),
+    /// A panel shows this item's menu.
+    Menu(String),
+    /// No bar holds the tray any more.
+    Rest,
 }
 
 struct Watcher(Arc<Mutex<Registry>>);
@@ -157,12 +228,22 @@ fn start() {
         return;
     }
     sync::spawn("tray", "the tray", || {
-        if let Err(e) = serve() {
-            warn!("cannot show the tray: {e}");
+        loop {
+            let mut s = lock(&STATE);
+            while !s.wanted {
+                s = wait(&WAKE, s, None);
+            }
+            drop(s);
+            if let Err(e) = serve() {
+                warn!("cannot show the tray: {e}");
+                RUNNING.store(false, Ordering::SeqCst);
+                return;
+            }
         }
     });
 }
 
+/// Serves the tray until no bar holds it.
 fn serve() -> zbus::Result<()> {
     let registry = Arc::new(Mutex::new(Registry::default()));
     let c = zbus::blocking::connection::Builder::session()?
@@ -171,19 +252,26 @@ fn serve() -> zbus::Result<()> {
         .build()?;
     let flags = zbus::fdo::RequestNameFlags::DoNotQueue.into();
     let watcher = c.request_name_with_flags(WATCHER, flags).is_ok();
+    let host = format!("org.kde.StatusNotifierHost-{}-tonish", std::process::id());
     if watcher {
         info!("tray watcher started");
     } else {
         // Another bar is the watcher: tonish shows what it lists, as a host.
         let _ = c.object_server().remove::<Watcher, _>(WATCHER_PATH);
-        let host = format!("org.kde.StatusNotifierHost-{}-tonish", std::process::id());
         let _ = c.request_name(host.as_str());
         let proxy = Proxy::new(&c, WATCHER, WATCHER_PATH, WATCHER)?;
         proxy.call_method("RegisterStatusNotifierHost", &(host.as_str(),))?;
         info!("tray host started");
     }
-    let _ = CONNECTION.set(c.clone());
     let (tx, updates) = mpsc::channel();
+    {
+        let mut s = lock(&STATE);
+        if !s.wanted {
+            return c.close();
+        }
+        s.updates = Some(tx.clone());
+    }
+    *lock(&CONNECTION) = Some(c.clone());
     lock(&registry).updates = Some(tx.clone());
 
     // An item's own signals, NewIcon, NewStatus and the rest; the other
@@ -222,22 +310,49 @@ fn serve() -> zbus::Result<()> {
 
     let own = watcher.then_some(&*registry);
     rescan(&c, own);
-    while let Ok(update) = updates.recv() {
-        if let Update::Registered(full) = &update {
-            let _ = c.emit_signal(
-                None::<&str>,
-                WATCHER_PATH,
-                WATCHER,
-                "StatusNotifierItemRegistered",
-                &(full.as_str(),),
-            );
+    'serving: while let Ok(first) = updates.recv() {
+        // A change is usually several signals in a row: one look for all,
+        // but a menu a panel waits for at once.
+        if !matches!(first, Update::Menu(_)) {
+            std::thread::sleep(Duration::from_millis(60));
         }
-        // A change is usually several signals in a row: one look for all.
-        std::thread::sleep(Duration::from_millis(60));
-        while updates.try_recv().is_ok() {}
-        rescan(&c, own);
+        let mut changed = false;
+        for update in std::iter::once(first).chain(updates.try_iter()) {
+            match update {
+                Update::Rest => break 'serving,
+                Update::Menu(key) => {
+                    let read = menu(&c, &key);
+                    if let Err(e) = &read {
+                        debug!(item = %key, "tray menu cannot be read: {e}");
+                    }
+                    keep_menu(key, read);
+                }
+                Update::Registered(full) => {
+                    let _ = c.emit_signal(
+                        None::<&str>,
+                        WATCHER_PATH,
+                        WATCHER,
+                        "StatusNotifierItemRegistered",
+                        &(full.as_str(),),
+                    );
+                    changed = true;
+                }
+                Update::Rescan => changed = true,
+            }
+        }
+        if changed {
+            rescan(&c, own);
+        }
     }
-    Ok(())
+    // The names go first, for another bar to take; closing the connection
+    // ends the threads that follow the signals too.
+    lock(&CONNECTION).take();
+    lock(&registry).updates = None;
+    let _ = c.release_name(if watcher { WATCHER } else { host.as_str() });
+    lock(&ITEMS).clear();
+    tell();
+    info!("tray let go");
+    c.close()
 }
 
 fn split(full: &str) -> (&str, String) {
@@ -427,27 +542,23 @@ fn node(v: &zbus::zvariant::Value) -> Option<Entry> {
 }
 
 /// Item `key`'s menu for the settings' preview of the panel, which draws
-/// it at every frame: read once, and again only after a while, so that the
-/// app is not asked at every frame.
+/// it at every frame: as last read, and read again only after a while, so
+/// that the app is not asked at every frame.
 pub(super) fn kept_menu(key: &str) -> Vec<Entry> {
-    type Kept = Option<(String, std::time::Instant, Vec<Entry>)>;
-    static KEPT: Mutex<Kept> = Mutex::new(None);
-    let mut kept = lock(&KEPT);
-    if let Some((k, at, entries)) = kept.as_ref()
-        && k == key
-        && at.elapsed() < Duration::from_secs(5)
-    {
-        return entries.clone();
+    static ASKED: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+    let mut asked = lock(&ASKED);
+    let fresh =
+        (asked.as_ref()).is_some_and(|(k, at)| k == key && at.elapsed() < Duration::from_secs(5));
+    if !fresh {
+        ask_menu(key);
+        *asked = Some((key.to_owned(), Instant::now()));
     }
-    let entries = menu(key).unwrap_or_default();
-    *kept = Some((key.to_owned(), std::time::Instant::now(), entries.clone()));
-    entries
+    (read_menu(key).and_then(|(_, read)| read.ok())).unwrap_or_default()
 }
 
 /// Item `key`'s menu, its root's children. Many fill their menu in only as
 /// they are told it is about to show.
-pub(super) fn menu(key: &str) -> Result<Vec<Entry>, String> {
-    let c = CONNECTION.get().ok_or("the tray is not running")?;
+fn menu(c: &Connection, key: &str) -> Result<Vec<Entry>, String> {
     let menu = menu_of(c, key)?;
     let _ = menu.call_method("AboutToShow", &(0i32,));
     let reply = menu
@@ -472,7 +583,7 @@ fn call(
     what: &'static str,
     f: impl FnOnce(&Connection, &str) -> zbus::Result<()> + Send + 'static,
 ) {
-    let Some(c) = CONNECTION.get().cloned() else {
+    let Some(c) = lock(&CONNECTION).clone() else {
         return;
     };
     let key = key.to_owned();
@@ -491,8 +602,8 @@ pub(super) fn pid(key: &str) -> Option<i64> {
     if let Some(&(_, pid)) = lock(&KEPT).iter().find(|(s, _)| s == service) {
         return Some(pid);
     }
-    let c = CONNECTION.get()?;
-    let dbus = zbus::blocking::fdo::DBusProxy::new(c).ok()?;
+    let c = lock(&CONNECTION).clone()?;
+    let dbus = zbus::blocking::fdo::DBusProxy::new(&c).ok()?;
     let name = zbus::names::BusName::try_from(service).ok()?;
     let pid = i64::from(dbus.get_connection_unix_process_id(name).ok()?);
     lock(&KEPT).push((service.to_owned(), pid));
@@ -526,4 +637,53 @@ pub(super) fn click(key: &str, id: i32) {
         menu.call_method("Event", &(id, "clicked", data, now))
             .map(|_| ())
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use engine::Button;
+
+    use super::super::Tray;
+    use super::*;
+    use crate::config::Config;
+    use crate::panel::Orientation;
+    use crate::widgets::{BarPress, Fit, Widget};
+
+    fn entry(label: &str) -> Entry {
+        Entry {
+            id: 1,
+            label: label.into(),
+            enabled: true,
+            separator: false,
+            checked: None,
+            radio: false,
+            icon: String::new(),
+            children: Vec::new(),
+        }
+    }
+
+    /// No thread serves the tray here, so a press that called the app
+    /// itself would find nobody to ask, and open nothing.
+    #[test]
+    fn the_tray_s_menu_is_never_fetched_on_the_drawing_thread() {
+        let key = "org.example.App/StatusNotifierItem";
+        *lock(&ITEMS) = vec![Item {
+            key: key.into(),
+            title: "App".into(),
+            status: "Active".into(),
+            look: Look::Nothing,
+            menu: true,
+            is_menu: false,
+            tooltip: String::new(),
+        }];
+        let config = Config::default();
+        let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
+        let tray = Tray::new(&config.tray, config.font.size, fit);
+        assert_eq!(tray.press_bar(0.0, Button::Right), BarPress::Panel);
+        let open = |tray: &Tray| (tray.open.borrow().as_ref()).map(|o| (o.read, o.entries.clone()));
+        assert_eq!(open(&tray), Some((None, Vec::new())), "asking the app");
+        keep_menu(key.into(), Ok(vec![entry("Quit")]));
+        tray.panel_size();
+        assert_eq!(open(&tray), Some((Some(0), vec![entry("Quit")])));
+    }
 }

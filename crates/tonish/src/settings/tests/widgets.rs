@@ -142,6 +142,30 @@ fn a_spacer_is_made_in_the_tray_and_placed_from_there() {
     assert_eq!(spacers(&s), 1, "back in the tray");
 }
 
+/// Every widget on no part of the bar has its chip in the tray, on as many
+/// lines as they take, clear of the button that makes a spacer, however
+/// wide the page.
+#[test]
+fn the_tray_holds_every_chip_on_as_many_lines_as_they_take() {
+    let config = Config::default();
+    for screen in [SCREEN, (1280.0, 720.0), (3840.0, 2160.0)] {
+        let mut s = Settings::default();
+        show_on(&mut s, screen, "widgets");
+        s.take_parts(&config);
+        let p = s.placed(screen, "widgets").unwrap();
+        let ([left, ..], [t0, t1]) = s.strip_boxes(&p);
+        let [add, _] = s.add_button(&p);
+        let chips = s.chips(&p, 3);
+        assert_eq!(chips.len(), s.parts[3].len());
+        for [a, b] in chips {
+            let inside = a.x >= t0.x && b.x <= add.x && a.y >= t0.y && b.y <= t1.y;
+            assert!(inside, "{screen:?}: {a:?} {b:?} in {t0:?} {t1:?}");
+        }
+        assert!(left[0].y > t1.y, "{screen:?}: the bar's parts under it");
+        assert!(left[1].y <= p.top() + p.height, "{screen:?}: in the row");
+    }
+}
+
 /// The spacers share their width, so a click on one selects them all, and
 /// the badge over the one clicked deletes it alone.
 #[test]
@@ -280,4 +304,40 @@ fn a_widget_s_panel_shows_beside_its_settings() {
     s.selected = Some("launcher".into());
     with_pen(|pen| s.measure_widgets(&config, pen.fonts));
     assert!(s.lay(SCREEN).preview.is_none());
+}
+
+/// A widget whose reader rests, as for one no bar holds, shows a made-up
+/// sample in the strip rather than starting its reader; once a bar holds
+/// it, what its reader read.
+#[test]
+fn the_strip_draws_an_unheld_widget_from_its_sample() {
+    use crate::settings::widgets::{strip_component, strip_fit};
+    let config = Config::default();
+    let fit = strip_fit(&config);
+    let now = jiff::Zoned::now();
+    with_pen(|pen| {
+        let mut shown = |name: &str, strip: bool| {
+            let c = if strip {
+                strip_component(name, &config, fit, pen.fonts)
+            } else {
+                crate::panel::component(name, &config, fit, pen.fonts)
+            };
+            c.unwrap().widget().unwrap().show(&now)
+        };
+        for (name, sample) in [
+            ("sound", "output 62% input 80%"),
+            ("updates", "3 updates"),
+            ("network", "Wired connection 1 on eno2, 192.168.178.50"),
+            ("vpn", "ProtonVPN DE#775 on proton0"),
+            ("bluetooth", "Headphones"),
+        ] {
+            assert_eq!(shown(name, true), sample, "{name}");
+            assert_ne!(shown(name, false), sample, "{name} on the bar");
+        }
+        // The tests' readers read nothing.
+        crate::widgets::sound::follow(true);
+        crate::widgets::updates::follow(true);
+        assert_eq!(shown("sound", true), "no sound");
+        assert_eq!(shown("updates", true), "up to date");
+    });
 }

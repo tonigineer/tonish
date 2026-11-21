@@ -14,6 +14,7 @@ use std::sync::Mutex;
 use tracing::{info, warn};
 
 use super::check;
+use crate::children;
 use crate::sync::{self, lock};
 
 /// The most lines kept, of the last ones.
@@ -70,7 +71,9 @@ pub(super) fn run(command: &str) {
     if let Some(name) = engine::chosen_vendor() {
         c.env_remove(name);
     }
-    let mut child = match c.spawn() {
+    // Apart, so that a quit leaves it to meet a closed pipe rather than
+    // killing pacman halfway, and a restart waits for it instead.
+    let child = match children::spawn_apart(&mut c) {
         Ok(child) => child,
         Err(e) => {
             warn!("cannot run the update: {e}");
@@ -84,14 +87,14 @@ pub(super) fn run(command: &str) {
         }
     };
     info!(command, "update started");
-    *lock(&INPUT) = child.stdin.take();
+    *lock(&INPUT) = child.stdin();
     *lock(&TERM) = Some(Term {
         command: command.into(),
         lines: vec![String::new()],
         done: None,
     });
     check::tell();
-    let mut out = child.stdout.take();
+    let mut out = child.stdout();
     sync::spawn("update", "the update", move || {
         let mut screen = Screen::default();
         let mut buffer = [0u8; 4096];

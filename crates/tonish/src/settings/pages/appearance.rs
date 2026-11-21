@@ -92,7 +92,7 @@ pub(in crate::settings) const PAGE: Page = Page {
                         },
                         Row {
                             path: "font.weight",
-                            about: "How heavy the text is, from 100, thin, to 900, black: 400 is regular and 700 bold. What describes a setting here is two steps lighter. A family without that weight shows the nearest it has.",
+                            about: "How heavy the text is, from 100, thin, to 900, black: 400 is regular and 700 bold. What describes a setting here is two steps lighter, down to 300, light, and as heavy as the text below that. A family without that weight shows the nearest it has.",
                             set: |c, v| {
                                 c.font.weight = v.number().round().clamp(1.0, 1000.0) as u16
                             },

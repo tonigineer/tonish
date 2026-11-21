@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use tracing::{info, warn};
 
+use crate::children;
 use crate::sync::{self, lock};
 
 /// How long what was read serves before it is read again, while the panel
@@ -181,7 +182,7 @@ fn run(via: Via, smi: &Path, device: usize, watts: f32) -> Result<(), String> {
             c
         }
     };
-    let out = (command.args(args).output()).map_err(|e| e.to_string())?;
+    let out = children::output(command.args(args)).map_err(|e| e.to_string())?;
     if out.status.success() {
         return Ok(());
     }
@@ -204,15 +205,13 @@ fn run(via: Via, smi: &Path, device: usize, watts: f32) -> Result<(), String> {
 #[cfg(not(test))]
 fn read(device: usize) -> Read {
     let smi = on_path("nvidia-smi").ok_or("nvidia-smi is not installed")?;
-    let out = Command::new(&smi)
-        .args([
-            "-i",
-            &device.to_string(),
-            "--query-gpu=power.limit,power.min_limit,power.max_limit,power.default_limit",
-            "--format=csv,noheader,nounits",
-        ])
-        .output()
-        .map_err(|e| format!("nvidia-smi does not run: {e}"))?;
+    let out = children::output(Command::new(&smi).args([
+        "-i",
+        &device.to_string(),
+        "--query-gpu=power.limit,power.min_limit,power.max_limit,power.default_limit",
+        "--format=csv,noheader,nounits",
+    ]))
+    .map_err(|e| format!("nvidia-smi does not run: {e}"))?;
     let limits = (out.status.success())
         .then(|| limits(&String::from_utf8_lossy(&out.stdout)))
         .flatten()
@@ -247,10 +246,7 @@ fn via(smi: &Path) -> Option<Via> {
     if root() {
         return Some(Via::Root);
     }
-    let sudo = Command::new("sudo")
-        .args(["-n", "-l"])
-        .arg(smi)
-        .output()
+    let sudo = children::output(Command::new("sudo").args(["-n", "-l"]).arg(smi))
         .is_ok_and(|o| o.status.success());
     if sudo {
         return Some(Via::Sudo);

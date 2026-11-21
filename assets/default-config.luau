@@ -43,7 +43,9 @@ local settings: Settings = {
         size = 13,
 
         -- How heavy, from 100, thin, to 900, black: 400 is regular and 700
-        -- bold. What describes a setting in the settings is 200 lighter. A family without that weight shows the nearest it has.
+        -- bold. What describes a setting in the settings is 200 lighter,
+        -- down to 300, light, and as heavy as the text below that. A family
+        -- without that weight shows the nearest it has.
         weight = 400,
     },
 
@@ -459,13 +461,16 @@ local settings: Settings = {
     },
 
     -- The widgets on the bar, in order, by name: "os" (the operating
-    -- system's logo, with a panel about the system), "net"
-    -- (network traffic), "switch", "clock" and "spacer", which is room and
-    -- may be there as often as you like. `left` holds those at the bar's start,
-    -- its top on a bar down a side, `center` those round its middle, and
-    -- `right` those toward its end. A widget in none of them is not on the
-    -- bar. On a bar too thin for them, they shrink to fit. The settings'
-    -- Bar page drags them between the parts.
+    -- system's logo, with a panel about the system), "launcher" (apps and
+    -- commands), "workspaces" (Hyprland's), "net" (network traffic),
+    -- "system" (the CPU and the memory), "gpu", "sound", "network" (the
+    -- connection), "vpn", "bluetooth", "updates" (the packages'), "tray"
+    -- (the apps' icons), "switch", "clock" and "spacer", which is room and
+    -- may be there as often as you like. `left` holds those at the bar's
+    -- start, its top on a bar down a side, `center` those round its middle,
+    -- and `right` those toward its end. A widget in none of them is not on
+    -- the bar. On a bar too thin for them, they shrink to fit. The
+    -- settings' Bar page drags them between the parts.
     widgets = {
         left = { "os" },
         center = {},
