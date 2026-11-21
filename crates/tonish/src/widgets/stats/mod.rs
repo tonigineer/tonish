@@ -251,6 +251,105 @@ impl Stats {
         }
     }
 
+    /// How many readings at its pace make the minute a hover's line shows,
+    /// and two at the least, which a line needs.
+    fn minute(&self) -> usize {
+        (60.0 / self.sample.as_secs_f32()).round().max(2.0) as usize
+    }
+
+    /// The hover of `r`, a reading with the last minute's history.
+    pub(crate) fn hover_of(&self, r: Reading) -> Option<super::Hover> {
+        use super::hover::{Mark, Tone};
+        use crate::units::gib_of;
+        // In the bar's colours: the accent, the second for memory, and the
+        // alert colour from the settings' share on.
+        let tone = |share: f32, base: Tone| {
+            if share >= self.look.alert {
+                Tone::Alert
+            } else {
+                base
+            }
+        };
+        let [label, _] = self.labels();
+        let [symbol, _] = self.symbols();
+        let lead = |share: f32| {
+            super::Hover::lead(
+                Mark::Symbol(symbol),
+                tone(share, Tone::Accent),
+                label,
+                percent(share),
+            )
+        };
+        let firsts = |history: &[Option<(f32, f32)>]| -> Vec<f32> {
+            history.iter().flatten().map(|&(first, _)| first).collect()
+        };
+        match r {
+            Reading::System(r) => {
+                if !r.read {
+                    return Some(super::Hover::lead(
+                        Mark::Symbol(symbol),
+                        Tone::Faint,
+                        label,
+                        "reading…",
+                    ));
+                }
+                let [a, b, c] = r.load;
+                let m = &r.memory;
+                Some(
+                    lead(r.cpu)
+                        .trend(firsts(&r.history), percent)
+                        .fact(
+                            Mark::Symbol(Symbol::Memory),
+                            tone(m.share(), Tone::Second),
+                            "Memory",
+                            gib_of(m.used(), m.total),
+                        )
+                        .fact(
+                            Mark::Dot,
+                            Tone::Faint,
+                            "Load",
+                            format!("{a:.2} · {b:.2} · {c:.2}"),
+                        ),
+                )
+            }
+            Reading::Gpu(r) => {
+                let f = r.figures?;
+                let d = &f.details;
+                let memory = share(f.used, f.total);
+                let mut h = lead(f.usage).trend(firsts(&r.history), percent).fact(
+                    Mark::Symbol(Symbol::Memory),
+                    tone(memory, Tone::Second),
+                    "VRAM",
+                    gib_of(f.used, f.total),
+                );
+                if let Some(t) = d.temperature {
+                    let hot = if t >= 80.0 {
+                        Tone::Bad
+                    } else if t >= 65.0 {
+                        Tone::Alert
+                    } else {
+                        Tone::Good
+                    };
+                    h = h.fact(
+                        Mark::Symbol(Symbol::Thermometer),
+                        hot,
+                        "Temperature",
+                        format!("{t:.0} °C"),
+                    );
+                }
+                if let (Some(p), Some(l)) = (d.power, d.limit) {
+                    h = h.fact(
+                        Mark::Symbol(Symbol::Bolt),
+                        Tone::Alert,
+                        "Power",
+                        format!("{p:.0} / {l:.0} W"),
+                    );
+                }
+                Some(h)
+            }
+        }
+    }
+
     /// The two shares the bar shows, from 0 to 1, or none before there
     /// are any.
     fn shares(&self) -> Option<[f32; 2]> {
@@ -350,85 +449,7 @@ impl Widget for Stats {
     }
 
     fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
-        use super::hover::{Mark, Tone};
-        use crate::units::gib_of;
-        // In the bar's colours: the accent, the second for memory, and the
-        // alert colour from the settings' share on.
-        let tone = |share: f32, base: Tone| {
-            if share >= self.look.alert {
-                Tone::Alert
-            } else {
-                base
-            }
-        };
-        let h = super::Hover::default();
-        match self.reading(0) {
-            Reading::System(r) => {
-                if !r.read {
-                    return Some(h.item(Mark::Symbol(Symbol::Cpu), Tone::Faint, "reading…"));
-                }
-                let [a, b, c] = r.load;
-                let m = &r.memory;
-                let threads = r.cores.len().max(1) as f32;
-                Some(
-                    h.meter(
-                        Mark::Symbol(Symbol::Cpu),
-                        tone(r.cpu, Tone::Accent),
-                        r.cpu,
-                        percent(r.cpu),
-                    )
-                    .meter(
-                        Mark::Symbol(Symbol::Memory),
-                        tone(m.share(), Tone::Second),
-                        m.share(),
-                        gib_of(m.used(), m.total),
-                    )
-                    .meter(
-                        Mark::Dot,
-                        Tone::Faint,
-                        a / threads,
-                        format!("{a:.2} · {b:.2} · {c:.2}"),
-                    ),
-                )
-            }
-            Reading::Gpu(r) => {
-                let f = r.figures?;
-                let d = &f.details;
-                let memory = share(f.used, f.total);
-                let mut h = h
-                    .meter(
-                        Mark::Symbol(Symbol::Gpu),
-                        tone(f.usage, Tone::Accent),
-                        f.usage,
-                        percent(f.usage),
-                    )
-                    .meter(
-                        Mark::Symbol(Symbol::Memory),
-                        tone(memory, Tone::Second),
-                        memory,
-                        gib_of(f.used, f.total),
-                    );
-                if let Some(t) = d.temperature {
-                    let hot = if t >= 80.0 {
-                        Tone::Bad
-                    } else if t >= 65.0 {
-                        Tone::Alert
-                    } else {
-                        Tone::Good
-                    };
-                    h = h.meter(
-                        Mark::Symbol(Symbol::Thermometer),
-                        hot,
-                        t / 100.0,
-                        format!("{t:.0} °C"),
-                    );
-                }
-                if let (Some(p), Some(l)) = (d.power, d.limit) {
-                    h = h.meter(Mark::Dot, Tone::Accent, p / l, format!("{p:.0} / {l:.0} W"));
-                }
-                Some(h)
-            }
-        }
+        self.hover_of(self.reading(self.minute()))
     }
 
     /// A press on the GPU's power limit's track picks a limit there, and

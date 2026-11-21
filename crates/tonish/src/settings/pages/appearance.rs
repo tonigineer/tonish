@@ -16,7 +16,7 @@ const CORNERS: &[(&str, &str)] = &[
 
 const MODES: &[(&str, &str)] = &[("Auto", "auto"), ("Light", "light"), ("Dark", "dark")];
 
-const HOVER_LAYOUTS: &[(&str, &str)] = &[("Meters", "column"), ("Line", "row")];
+const HOVER_DETAILS: &[(&str, &str)] = &[("Simple", "simple"), ("Detailed", "detailed")];
 
 pub(in crate::settings) const PAGE: Page = Page {
     name: "Appearance",
@@ -159,13 +159,24 @@ pub(in crate::settings) const PAGE: Page = Page {
                             get: |c| Value::Number(c.hover.delay),
                         },
                         Row {
-                            path: "hover.layout",
-                            about: "The hover's figures one under another, each with a meter of its share, or side by side on one line, without.",
-                            set: |c, v| c.hover.column = v.text() == "column",
-                            label: "Layout",
-                            control: Control::Choice(HOVER_LAYOUTS),
+                            path: "hover.detail",
+                            about: "Simple shows the widget's lead figure on one line, with its last minute where the widget keeps one. Detailed sets it under a heading, with a wider line of its last minute, its low, mean and high, and a few facts under it.",
+                            set: |c, v| {
+                                c.hover.detail = match v.text() {
+                                    "simple" => config::HoverDetail::Simple,
+                                    _ => config::HoverDetail::Detailed,
+                                }
+                            },
+                            label: "Detail",
+                            control: Control::Choice(HOVER_DETAILS),
                             get: |c| {
-                                Value::Text(if c.hover.column { "column" } else { "row" }.into())
+                                Value::Text(
+                                    match c.hover.detail {
+                                        config::HoverDetail::Simple => "simple",
+                                        config::HoverDetail::Detailed => "detailed",
+                                    }
+                                    .into(),
+                                )
                             },
                         },
                         Row {

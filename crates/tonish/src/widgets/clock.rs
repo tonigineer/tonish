@@ -194,25 +194,33 @@ impl Widget for Clock {
 
     fn hover(&self, now: &Zoned) -> Option<super::Hover> {
         use super::hover::{Mark, Tone};
+        use crate::units::percent;
         (!self.hover.trim().is_empty()).then(|| {
             let zone = now.time_zone().iana_name().unwrap_or("local").to_owned();
             let secs = f32::from(now.hour()) * 3600.0
                 + f32::from(now.minute()) * 60.0
                 + f32::from(now.second());
             let week: f32 = now.strftime("%V").to_string().parse().unwrap_or(0.0);
-            super::Hover::titled(text(&self.hover, now))
-                .meter(
-                    Mark::Symbol(Symbol::Clock),
-                    Tone::Accent,
-                    secs / 86400.0,
-                    zone,
-                )
-                .meter(
-                    Mark::Symbol(Symbol::Calendar),
-                    Tone::Second,
-                    week / 52.0,
-                    format!("week {week:.0}"),
-                )
+            let year = f32::from(now.day_of_year()) / f32::from(now.days_in_year());
+            let of = |share: f32, whole: &str| format!("{} of the {whole}", percent(share));
+            super::Hover::lead(
+                Mark::Symbol(Symbol::Calendar),
+                Tone::Accent,
+                "",
+                text(&self.hover, now),
+            )
+            .fact(
+                Mark::Symbol(Symbol::Clock),
+                Tone::Accent,
+                zone,
+                of(secs / 86400.0, "day"),
+            )
+            .fact(
+                Mark::Symbol(Symbol::Calendar),
+                Tone::Second,
+                format!("Week {week:.0}"),
+                of(year, "year"),
+            )
         })
     }
 
@@ -379,24 +387,29 @@ mod tests {
     #[test]
     fn the_hover_shows_only_when_it_says_something() {
         let now = at(9, 5, 30, 0);
-        assert_eq!(clock("{:%H:%M}").hover(&now), None);
+        assert!(clock("{:%H:%M}").hover(&now).is_none());
         let mut with = clock("{:%H:%M}");
         with.hover = "{:%A}".into();
-        assert_eq!(
-            with.hover(&now).and_then(|h| h.title),
-            Some("Monday".into())
-        );
+        let h = with.hover(&now).unwrap();
+        assert_eq!(h.figures()[0], ("", "Monday"));
     }
 
-    /// Its zone, with how much of the day has gone, and its week, with how
-    /// much of the year.
+    /// Leading with its `hover`, then its zone, with how much of the day
+    /// has gone, and its week, with how much of the year: the 2nd of
+    /// November is its 306th day of 365.
     #[test]
     fn the_hover_tells_the_zone_and_the_week_with_their_shares() {
         let mut c = clock("{:%H:%M}");
         c.hover = "{:%A}".into();
         let h = c.hover(&at(18, 0, 0, 0)).unwrap();
-        let lines: Vec<_> = h.items.iter().map(|i| (i.text.as_str(), i.share)).collect();
-        assert_eq!(lines, [("UTC", Some(0.75)), ("week 45", Some(45.0 / 52.0))]);
+        assert_eq!(
+            h.figures(),
+            [
+                ("", "Monday"),
+                ("UTC", "75% of the day"),
+                ("Week 45", "84% of the year")
+            ]
+        );
     }
 
     #[test]

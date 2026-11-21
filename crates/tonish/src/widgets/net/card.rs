@@ -472,6 +472,28 @@ mod tests {
         assert_eq!(n.palette(&t).down, t.secondary, "one without its own");
     }
 
+    /// Over its last minute, then the upload and, with `ping`, the ping.
+    #[test]
+    fn the_traffic_s_hover_leads_with_the_download() {
+        let r = Reading::example(super::super::MINUTE - 1, 7.3, true);
+        let h = net(true).hover_of(&r);
+        let rate = |bytes: f32| human(bytes, "B/s");
+        let (down, up) = (rate(r.down), rate(r.up));
+        let ping = ping_text(r.ping, "lost", "…");
+        assert_eq!(
+            h.figures(),
+            [
+                ("Download", down.as_str()),
+                ("Upload", up.as_str()),
+                ("Ping", ping.as_str())
+            ]
+        );
+        let downs: Vec<_> = r.seconds.iter().map(|s| s.unwrap().0).collect();
+        assert_eq!(downs.len(), 60);
+        assert_eq!(h.trend_values(), Some(&downs[..]));
+        assert_eq!(net(false).hover_of(&r).figures().len(), 2, "no ping");
+    }
+
     #[test]
     fn the_panel_is_shorter_without_the_ping_s_lines() {
         let (w, with) = net(true).card_size();

@@ -670,17 +670,14 @@ impl Widget for Os {
             "accent" => Tone::Accent,
             hex => crate::config::parse_color(hex).map_or(Tone::Accent, Tone::Own),
         };
-        let day = info.uptime as f32 / 86400.0;
-        Some(
-            super::Hover::default()
-                .item(Mark::Dot, tone, value("Kernel"))
-                .meter(Mark::Symbol(Symbol::Clock), tone, day, value("Uptime"))
-                .item(
-                    Mark::Dot,
-                    Tone::Faint,
-                    format!("{} packages", value("Packages")),
-                ),
-        )
+        let mut h =
+            super::Hover::lead(Mark::Symbol(Symbol::Clock), tone, "Uptime", value("Uptime"))
+                .fact(Mark::Dot, tone, "Kernel", value("Kernel"))
+                .fact(Mark::Dot, Tone::Faint, "Packages", value("Packages"));
+        if !info.name.is_empty() {
+            h = h.titled(info.name.clone());
+        }
+        Some(h)
     }
 
     fn draw_panel(

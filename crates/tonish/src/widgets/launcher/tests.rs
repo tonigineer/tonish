@@ -155,16 +155,23 @@ fn the_settings_place_the_card() {
     assert_eq!(at(&l, false), Placement::Top);
 }
 
-/// Its three ways in, each by its mark, with nothing to measure.
+/// Leading with the apps, then the two ways in after a sign, each by its
+/// mark, with nothing to measure.
 #[test]
-fn the_hover_tells_the_three_ways_in_without_meters() {
+fn the_hover_tells_the_three_ways_in() {
     let c = Config::default();
     let fit = crate::widgets::Fit::new(crate::panel::Orientation::Horizontal, 28.0);
     let l = Launcher::new(&c.launcher, &Symbols::from_config(&c), 13.0, fit);
     let h = l.hover(&jiff::Zoned::now()).unwrap();
-    let texts: Vec<_> = h.items.iter().map(|i| i.text.as_str()).collect();
-    assert_eq!(texts, ["apps", "run a command", "tonish's command line"]);
-    assert!(h.items.iter().all(|i| i.share.is_none()));
+    assert_eq!(
+        h.figures(),
+        [
+            ("Launcher", "apps"),
+            ("run a command", ""),
+            ("tonish's command line", "")
+        ]
+    );
+    assert!(h.trend_values().is_none());
 }
 
 #[test]

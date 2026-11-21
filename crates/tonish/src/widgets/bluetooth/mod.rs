@@ -377,23 +377,42 @@ impl Widget for Bluetooth {
         (self.g(WIDTH), self.g(h))
     }
 
+    /// The devices connected, each by its picture and its battery, which
+    /// the bar shows only as badges.
     fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
         use super::hover::{Mark, Tone};
         let b = self.bt()?;
         if !b.powered() {
-            return Some(super::Hover::titled("Bluetooth is off"));
+            return Some(super::Hover::lead(
+                Mark::Symbol(Symbol::BluetoothOff),
+                Tone::Faint,
+                "Bluetooth",
+                "off",
+            ));
         }
-        let mut h = super::Hover::titled("Bluetooth");
-        for d in b.connected() {
-            h = match d.battery {
-                Some(p) => h.meter(
-                    Mark::Dot,
-                    Tone::Accent,
-                    f32::from(p) / 100.0,
-                    d.name.clone(),
-                ),
-                None => h.item(Mark::Dot, Tone::Accent, d.name.clone()),
-            };
+        let battery = |d: &bluez::Device| d.battery.map_or_else(String::new, |p| format!("{p}%"));
+        let mut connected = b.connected();
+        let Some(first) = connected.next() else {
+            return Some(super::Hover::lead(
+                Mark::Symbol(Symbol::Bluetooth),
+                Tone::Accent,
+                "Bluetooth",
+                "on",
+            ));
+        };
+        let mut h = super::Hover::lead(
+            Mark::Symbol(kind(&first.icon)),
+            Tone::Accent,
+            first.name.clone(),
+            battery(first),
+        );
+        for d in connected {
+            h = h.fact(
+                Mark::Symbol(kind(&d.icon)),
+                Tone::Second,
+                d.name.clone(),
+                battery(d),
+            );
         }
         Some(h)
     }

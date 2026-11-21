@@ -125,6 +125,8 @@ export type Settings = {
     }?,
     hover: {
         delay: number?,
+        detail: ("simple" | "detailed")?,
+        -- detail's old name, "column" for "detailed" and "row" for "simple".
         layout: ("row" | "column")?,
         size: number?,
         radius: number?,

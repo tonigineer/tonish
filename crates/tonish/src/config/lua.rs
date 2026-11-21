@@ -143,10 +143,12 @@ pub(super) fn evaluate_once(
     let lua = state(monitor).map_err(|e| format!("cannot run the settings: {e}"))?;
     let shipped = run(&lua, DEFAULT, "=default-config.luau")?;
     let mine = run(&lua, text, name)?;
+    rename(&mine, name)?;
     merge(&shipped, &mine).map_err(message)?;
     // The settings panel's, over the user's.
     if let Some(changes) = changes {
         let theirs = run(&lua, changes, "=changes.luau")?;
+        rename(&theirs, "=changes.luau")?;
         merge(&shipped, &theirs).map_err(message)?;
     }
     // With the path to the setting, such as bar.thickness, because the table
@@ -253,6 +255,72 @@ pub(super) fn run(lua: &Lua, text: &str, name: &str) -> Result<Table, String> {
             }
         }
     }
+}
+
+/// A setting that has a new name, which a file may still set by its old
+/// one, so that a file written for an older tonish keeps working: its old
+/// path and its new, and each old value with the new one it stands for.
+pub struct Renamed {
+    pub old: &'static str,
+    pub new: &'static str,
+    values: &'static [(&'static str, &'static str)],
+}
+
+/// `hover.layout` said how the old hover was laid out, a column of meters
+/// or a row; `hover.detail` says how much the new one shows.
+pub const RENAMED: &[Renamed] = &[Renamed {
+    old: "hover.layout",
+    new: "hover.detail",
+    values: &[("column", "detailed"), ("row", "simple")],
+}];
+
+impl Renamed {
+    /// What an old value stands for under the new name.
+    pub fn value(&self, old: &str) -> Option<&'static str> {
+        (self.values.iter()).find_map(|&(from, to)| (from == old).then_some(to))
+    }
+}
+
+/// Each setting `mine`, from the file `name`, sets by its old name, under
+/// its new one. Before the merge, since the shipped table sets the new
+/// name, which would win over the old one in the table merged. A file
+/// that sets both has the new one win.
+fn rename(mine: &Table, name: &str) -> Result<(), String> {
+    let file = name.trim_start_matches(['@', '=']);
+    for r in RENAMED {
+        let (path, old) = r.old.rsplit_once('.').unwrap_or_default();
+        let (_, new) = r.new.rsplit_once('.').unwrap_or_default();
+        let section = (path.split('.')).try_fold(mine.clone(), |t, key| {
+            t.raw_get::<Option<Table>>(key).ok().flatten()
+        });
+        let Some(section) = section else {
+            continue;
+        };
+        let value: Value = section.raw_get(old).map_err(message)?;
+        if value.is_nil() {
+            continue;
+        }
+        section.raw_set(old, Value::Nil).map_err(message)?;
+        if !section.raw_get::<Value>(new).map_err(message)?.is_nil() {
+            continue;
+        }
+        let text = value.as_string().map(|t| t.to_string_lossy());
+        let Some(to) = text.as_deref().and_then(|t| r.value(t)) else {
+            let names: Vec<_> = r
+                .values
+                .iter()
+                .map(|(from, _)| format!("{from:?}"))
+                .collect();
+            let shown = text.map_or_else(|| value.type_name().to_owned(), |t| format!("{t:?}"));
+            return Err(format!(
+                "{file}: {}: {old} {shown} is neither {}",
+                r.old,
+                names.join(" nor ")
+            ));
+        };
+        section.raw_set(new, to).map_err(message)?;
+    }
+    Ok(())
 }
 
 /// Section by section, at every depth, so that a section the script sets in

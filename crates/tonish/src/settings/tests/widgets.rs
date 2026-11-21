@@ -341,3 +341,81 @@ fn the_strip_draws_an_unheld_widget_from_its_sample() {
         assert_eq!(shown("updates", true), "up to date");
     });
 }
+
+/// Each widget with a hover, as the strip makes it from its made-up sample,
+/// and the system and the GPU with made-up readings: it leads with the
+/// figure its widget names first, which has a value for the simple form to
+/// show, and however much the widget knows, its hover is one line simple
+/// and no taller detailed than the caps let any be, which the GPU's three
+/// facts under its line would pass.
+#[test]
+fn every_widget_s_hover_has_a_lead_and_keeps_to_the_caps() {
+    use crate::config::{HoverDetail, HoverLook};
+    use crate::settings::widgets::{strip_component, strip_fit};
+    use crate::widgets::hover::{self, Hover, Mark, Tone};
+    let config = Config::default();
+    let fit = strip_fit(&config);
+    let now = jiff::Zoned::now();
+    let em = config.font.size * config.hover.size;
+    let size = |h: &Hover, detail| {
+        let look = HoverLook {
+            detail,
+            ..config.hover
+        };
+        with_pen(|pen| hover::size(h, pen.fonts, em, &look).1)
+    };
+    // As many facts as the caps let show, two under a line and three
+    // without.
+    let with_facts = |mut h: Hover, n| {
+        for k in 0..n {
+            h = h.fact(Mark::Dot, Tone::Second, format!("Fact {k}"), "1");
+        }
+        h
+    };
+    let lead = Hover::lead(Mark::Dot, Tone::Accent, "Lead", "1");
+    let fullest = with_facts(lead.clone(), 3);
+    let lined = with_facts(lead.trend(vec![0.0, 1.0], crate::units::percent), 2);
+    let hovers: Vec<_> = (crate::widgets::KINDS.iter())
+        .filter_map(|k| {
+            let c = with_pen(|pen| strip_component(k.name, &config, fit, pen.fonts))?;
+            let h = match &c {
+                crate::panel::Component::Stats(s) => s.hover_of(s.made_up(100.0)),
+                c => c.widget()?.hover(&now),
+            };
+            Some((k.name, h?))
+        })
+        .collect();
+    for (name, h) in &hovers {
+        assert!(!h.figures()[0].1.is_empty(), "{name}");
+        let tallest = if h.trend_values().is_some() {
+            &lined
+        } else {
+            &fullest
+        };
+        let tall = size(h, HoverDetail::Detailed);
+        assert!(
+            tall <= size(tallest, HoverDetail::Detailed),
+            "{name}: {tall}"
+        );
+        let line = size(&fullest, HoverDetail::Simple);
+        assert_eq!(size(h, HoverDetail::Simple), line, "{name}");
+    }
+    let leads: Vec<_> = (hovers.iter())
+        .map(|(name, h)| (*name, h.figures()[0].0.to_owned()))
+        .collect();
+    let want = [
+        ("os", "Uptime"),
+        ("launcher", "Launcher"),
+        ("net", "Download"),
+        ("system", "CPU"),
+        ("gpu", "GPU"),
+        ("sound", "Output"),
+        ("network", "Wired"),
+        ("vpn", "VPN"),
+        ("bluetooth", "Headphones"),
+        ("updates", "Updates"),
+        ("clock", ""),
+    ]
+    .map(|(name, lead)| (name, lead.to_owned()));
+    assert_eq!(leads, want);
+}

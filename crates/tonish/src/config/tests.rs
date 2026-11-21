@@ -88,7 +88,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         hud: Hud { show: true },
         hover: HoverLook {
             delay: 500.0,
-            column: true,
+            detail: HoverDetail::Detailed,
             size: 0.9,
             radius: 10.0,
             border: 1.0,
@@ -339,7 +339,7 @@ fn the_shipped_file_sets_every_setting() {
     let spacer = ["unused", "width"];
     assert_eq!(keys(&shipped.get("spacer").unwrap()), spacer);
     let hover = [
-        "border", "colors", "delay", "gap", "layout", "radius", "shadow", "size",
+        "border", "colors", "delay", "detail", "gap", "radius", "shadow", "size",
     ];
     assert_eq!(keys(&shipped.get("hover").unwrap()), hover);
     let bar = [
@@ -619,6 +619,45 @@ fn the_settings_panel_s_changes_go_over_the_file() {
     assert_eq!((config.bar.thickness, config.bar.gap), (50.0, 4.0));
 }
 
+/// From the user's file and from the settings panel's alike, over the
+/// shipped `detail`, which sets the new name.
+#[test]
+fn the_old_layout_is_read_as_detail() {
+    let detail = |text: &str, changes: Option<&str>| {
+        let config = evaluate(text, "=config.luau", &stand_in(), changes).unwrap();
+        config.hover.detail
+    };
+    let row = "return { hover = { layout = \"row\" } }";
+    let column = "return { hover = { layout = \"column\" } }";
+    assert_eq!(detail(row, None), HoverDetail::Simple);
+    assert_eq!(detail(column, None), HoverDetail::Detailed);
+    assert_eq!(detail("return {}", Some(row)), HoverDetail::Simple);
+}
+
+/// In one file, and the panel's old name over the user's new one, as any
+/// change of the panel goes over the file.
+#[test]
+fn detail_wins_over_the_old_layout() {
+    let both = "return { hover = { layout = \"row\", detail = \"detailed\" } }";
+    assert_eq!(settings(both).unwrap().hover.detail, HoverDetail::Detailed);
+    let simple = "return { hover = { detail = \"simple\" } }";
+    let column = "return { hover = { layout = \"column\" } }";
+    let config = evaluate(simple, "=config.luau", &stand_in(), Some(column)).unwrap();
+    assert_eq!(config.hover.detail, HoverDetail::Detailed);
+}
+
+#[test]
+fn a_detail_that_is_neither_is_an_error_naming_both() {
+    let err = settings("return { hover = { detail = \"grid\" } }").unwrap_err();
+    assert!(err.starts_with("config.luau: hover.detail: "), "{err}");
+    assert!(err.contains("`simple` or `detailed`"), "{err}");
+    let err = settings("return { hover = { layout = \"grid\" } }").unwrap_err();
+    assert!(err.starts_with("config.luau: hover.layout: "), "{err}");
+    assert!(err.contains("\"column\" nor \"row\""), "{err}");
+    let err = settings("return { hover = { layout = 3 } }").unwrap_err();
+    assert!(err.contains("layout integer is neither"), "{err}");
+}
+
 #[test]
 fn a_colour_is_hex_as_css_writes_it() {
     let opaque = settings("return { frame = { color = \"#C9a96e\" } }").unwrap();
@@ -804,8 +843,9 @@ fn wrong_values_are_errors() {
         ("bar = { thickness = 0 }", "less than 1"),
         (
             "hover = { layout = \"grid\" }",
-            "neither \"row\" nor \"column\"",
+            "neither \"column\" nor \"row\"",
         ),
+        ("hover = { detail = \"grid\" }", "`simple` or `detailed`"),
         ("hover = { size = 3 }", "size 3 is outside 0.6 to 1.5"),
         ("hover = { delay = -10 }", "delay -10 is outside 0 to 3000"),
         ("hover = { shadow = 2 }", "shadow 2 is outside 0 to 1"),

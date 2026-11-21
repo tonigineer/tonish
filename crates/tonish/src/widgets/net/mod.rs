@@ -54,6 +54,9 @@ impl Default for Palette {
     }
 }
 
+/// The seconds a hover's line shows.
+const MINUTE: usize = 60;
+
 /// The rates the widest a rate is measured from, in four characters.
 const WIDEST: [&str; 3] = ["999K", "9.9M", "999B"];
 
@@ -158,6 +161,39 @@ impl Net {
         super::grown(self.size, v)
     }
 
+    /// The hover of `r`, a reading with the last minute's seconds.
+    fn hover_of(&self, r: &traffic::Reading) -> super::Hover {
+        use super::hover::{Mark, Tone};
+        use crate::icons::symbols::Symbol;
+        let c = self.colors.get();
+        let rate = |bytes: f32| human(bytes, "B/s");
+        let downs = r.seconds.iter().flatten().map(|&(down, _)| down).collect();
+        let mut h = super::Hover::lead(
+            Mark::Symbol(Symbol::Download),
+            Tone::Own(c.down),
+            "Download",
+            rate(r.down),
+        )
+        .trend(downs, rate)
+        .fact(
+            Mark::Symbol(Symbol::Upload),
+            Tone::Own(c.up),
+            "Upload",
+            rate(r.up),
+        );
+        if self.ping {
+            let tone = match r.ping {
+                Some(Some(ms)) if ms < 50.0 => Tone::Own(c.good),
+                Some(Some(ms)) if ms < 100.0 => Tone::Own(c.warn),
+                Some(_) => Tone::Own(c.bad),
+                None => Tone::Faint,
+            };
+            let ping = card::ping_text(r.ping, "lost", "…");
+            h = h.fact(Mark::Symbol(Symbol::Ping), tone, "Ping", ping);
+        }
+        h
+    }
+
     /// How the bar shows the ping, if it pings.
     fn style(&self) -> Option<PingStyle> {
         self.ping.then_some(self.style)
@@ -204,41 +240,9 @@ impl Widget for Net {
         self.card_size()
     }
 
-    /// The ping, which the bar shows only as a bar: its rates it shows
-    /// already.
     fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
-        use super::hover::{Mark, Tone};
-        use crate::icons::symbols::Symbol;
-        let r = traffic::reading(0);
-        let c = self.colors.get();
-        // A rate on a log scale, as the bar's histogram has it, full at
-        // 10 MB/s.
-        let scale = |rate: f32| rate.max(1.0).log10() / 7.0;
-        let mut h = super::Hover::default()
-            .meter(
-                Mark::Sign("↓"),
-                Tone::Own(c.down),
-                scale(r.down),
-                human(r.down, "B/s"),
-            )
-            .meter(
-                Mark::Sign("↑"),
-                Tone::Own(c.up),
-                scale(r.up),
-                human(r.up, "B/s"),
-            );
-        if self.ping {
-            let (tone, quick) = match r.ping {
-                Some(Some(ms)) if ms < 50.0 => (Tone::Own(c.good), 1.0 - ms / 200.0),
-                Some(Some(ms)) if ms < 100.0 => (Tone::Own(c.warn), 1.0 - ms / 200.0),
-                Some(Some(ms)) => (Tone::Own(c.bad), 1.0 - ms / 200.0),
-                Some(None) => (Tone::Own(c.bad), 0.0),
-                None => (Tone::Faint, 0.0),
-            };
-            let ping = card::ping_text(r.ping, "lost", "…");
-            h = h.meter(Mark::Symbol(Symbol::Ping), tone, quick, ping);
-        }
-        Some(h)
+        // With the second sliding out, a minute of them.
+        Some(self.hover_of(&traffic::reading(MINUTE - 1)))
     }
 
     fn draw_panel(

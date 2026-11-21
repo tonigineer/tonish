@@ -15,6 +15,7 @@ pub mod network;
 pub mod os;
 pub(crate) mod sheet;
 pub mod sound;
+pub(crate) mod sparkline;
 pub mod stats;
 pub mod switch;
 pub mod tray;

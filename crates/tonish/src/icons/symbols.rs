@@ -1138,12 +1138,7 @@ fn pixmap(icon: Icon, px: u32, layer: Layer, color: Rgba) -> Option<Arc<Pixmap>>
     }
     let mask = mask(icon, layer, px)?;
     let whole = (px + 2 * icon.margin(px)) as usize;
-    let mut rgba = vec![0; mask.len() * 4];
-    for (p, &a) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(mask.iter()) {
-        let a = (u16::from(a) * u16::from(color.a) / 255) as u8;
-        *p = [color.r, color.g, color.b, a];
-    }
-    let pixmap = Pixmap::new((whole, whole), rgba);
+    let pixmap = super::colour(&mask, (whole, whole), color);
     kept.insert(key, pixmap.clone());
     Some(pixmap)
 }

@@ -905,31 +905,34 @@ impl Widget for Sound {
         (self.g(WIDTH), self.g(height))
     }
 
+    /// The output's volume, then the input's and what plays, told apart by
+    /// their pictures and colours as on the panel: a device's name is as
+    /// long as its maker likes.
     fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
         use super::hover::{Mark, Tone};
         let Some(Ok(a)) = self.audio() else {
             return None;
         };
-        let mut h = super::Hover::default();
+        let volume = |output: bool, tone: Tone| {
+            let d = a.device(output);
+            let mark = Mark::Symbol(Self::symbol(d, output));
+            match d {
+                Some(d) if d.muted => (mark, Tone::Alert, "muted".to_owned()),
+                Some(d) => (mark, tone, percent(d.volume)),
+                None => (mark, Tone::Faint, "none".to_owned()),
+            }
+        };
+        let (mark, tone, value) = volume(true, Tone::Accent);
+        let mut h = super::Hover::lead(mark, tone, "Output", value);
+        let (mark, tone, value) = volume(false, Tone::Second);
+        h = h.fact(mark, tone, "Input", value);
         for f in self.faces() {
             let (tone, doing) = match f.doing {
                 Use::Hears => (Tone::Own(Rgba::from_hex(HEARS, 1.0)), "hears you"),
                 Use::Muted => (Tone::Faint, "muted"),
                 Use::Plays => (Tone::Accent, "plays"),
             };
-            h = h.item(Mark::Dot, tone, format!("{} · {doing}", f.app));
-        }
-        // The volumes alone, told apart by their colours as on the panel:
-        // a device's name is as long as its maker likes.
-        for (output, tone) in [(true, Tone::Accent), (false, Tone::Second)] {
-            if let Some(d) = a.device(output) {
-                let (tone, text) = if d.muted {
-                    (Tone::Alert, "muted".to_owned())
-                } else {
-                    (tone, percent(d.volume))
-                };
-                h = h.meter(Mark::Dot, tone, (d.volume / self.most).min(1.0), text);
-            }
+            h = h.fact(Mark::Dot, tone, f.app, doing);
         }
         Some(h)
     }

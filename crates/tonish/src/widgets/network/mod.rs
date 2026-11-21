@@ -441,25 +441,39 @@ impl Widget for Network {
         (self.g(WIDTH), self.g(h))
     }
 
+    /// The connection by its name, which the bar shows only with `label`,
+    /// then its signal, its address and the VPN.
     fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
         use super::hover::{Mark, Tone};
         let n = self.net()?;
-        let mut h = super::Hover::titled(Self::name(&n));
-        if let Some(d) = n.primary() {
-            if !d.address.is_empty() {
-                h = h.item(Mark::Dot, Tone::Accent, d.address.clone());
-            }
-            if let Some(s) = n.signal().filter(|_| d.kind == Kind::Wifi) {
-                h = h.meter(
-                    Mark::Dot,
-                    Tone::Accent,
-                    f32::from(s) / 100.0,
-                    format!("{s}%"),
-                );
-            }
+        let mark = Mark::Symbol(Self::symbol(&n));
+        let Some(d) = n.primary() else {
+            return Some(super::Hover::lead(
+                mark,
+                Tone::Faint,
+                "Network",
+                Self::name(&n),
+            ));
+        };
+        let kind = if d.kind == Kind::Wifi {
+            "Wi-Fi"
+        } else {
+            "Wired"
+        };
+        let mut h = super::Hover::lead(mark, Tone::Accent, kind, Self::name(&n));
+        if let Some(s) = n.signal().filter(|_| d.kind == Kind::Wifi) {
+            h = h.fact(Mark::Dot, Tone::Accent, "Signal", format!("{s}%"));
+        }
+        if !d.address.is_empty() {
+            h = h.fact(Mark::Dot, Tone::Faint, "Address", d.address.clone());
         }
         if let Some(v) = n.vpn() {
-            h = h.item(Mark::Dot, Tone::Second, format!("Through {}", v.connection));
+            h = h.fact(
+                Mark::Symbol(Symbol::Shield),
+                Tone::Second,
+                "Through",
+                v.connection.clone(),
+            );
         }
         Some(h)
     }

@@ -206,15 +206,20 @@ fn wrap(pen: &mut Pen, face: Face, text: &str, width: f32, size: f32) -> Vec<Str
 }
 
 /// The packages to update: those not left out.
-fn counted(u: &Updates) -> usize {
+fn waiting(u: &Updates) -> Vec<&check::Package> {
     let ignored = check::ignored();
     (u.packages.iter())
         .filter(|p| !ignored.contains(&p.name))
-        .count()
+        .collect()
 }
 
-fn unread(u: &Updates) -> bool {
-    u.news.iter().any(|n| !check::read(&n.link))
+fn counted(u: &Updates) -> usize {
+    waiting(u).len()
+}
+
+/// The news items not read yet.
+fn unread(u: &Updates) -> usize {
+    u.news.iter().filter(|n| !check::read(&n.link)).count()
 }
 
 /// `x` across and `y` down from the panel's corner at the shipped size,
@@ -363,7 +368,7 @@ impl Updater {
     /// As it opens: the news where some is unread, else the packages.
     fn choose_page(&self, u: &Updates) {
         if !self.opened.replace(true) {
-            let page = if unread(u) {
+            let page = if unread(u) > 0 {
                 Page::News
             } else {
                 Page::Packages
@@ -668,7 +673,7 @@ impl Updater {
             let r = rect_of(Hit::Tab(p));
             icon_in(s, [pt(s, r[0], r[1]), pt(s, r[2], r[3])], symbol, ink);
             // A dot on the news' button while some is unread.
-            if p == Page::News && unread(u) {
+            if p == Page::News && unread(u) > 0 {
                 s.scene.push(Circle {
                     center: pt(s, r[2] - 6.0, r[1] + 6.0),
                     r: s.g(3.5),
@@ -1174,7 +1179,7 @@ impl Widget for Updater {
         };
         pen.icon(scene, Symbol::Package, c, side, ink);
         // A dot on the box's corner while there is news unread.
-        if unread(&u) {
+        if unread(&u) > 0 {
             let high = side * symbols::INK;
             let dot = Point::new(c.x + high * 0.42, c.y - high * 0.38);
             scene.push(Circle {
@@ -1217,20 +1222,39 @@ impl Widget for Updater {
         (self.g(w), self.g(h))
     }
 
+    /// How many wait, then how many of them the AUR's are, and the news
+    /// not read yet, which the bar shows only as a dot.
     fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
         use super::hover::{Mark, Tone};
         let u = self.updates();
-        let ignored = check::ignored();
-        let mut h = super::Hover::titled(self.show(&Zoned::now()));
-        for p in (u.packages.iter())
-            .filter(|p| !ignored.contains(&p.name))
-            .take(5)
-        {
-            let tone = if p.aur { Tone::Second } else { Tone::Accent };
-            h = h.item(Mark::Dot, tone, p.name.clone());
+        let waiting = waiting(&u);
+        let count = match waiting.len() {
+            0 => "up to date".to_owned(),
+            n => n.to_string(),
+        };
+        let mut h = super::Hover::lead(
+            Mark::Symbol(Symbol::Package),
+            Tone::Accent,
+            "Updates",
+            count,
+        );
+        let aur = waiting.iter().filter(|p| p.aur).count();
+        if aur > 0 {
+            h = h.fact(
+                Mark::Symbol(Symbol::Package),
+                Tone::Second,
+                "AUR",
+                aur.to_string(),
+            );
         }
-        if unread(&u) {
-            h = h.item(Mark::Dot, Tone::Accent, "News unread");
+        let news = unread(&u);
+        if news > 0 {
+            h = h.fact(
+                Mark::Symbol(Symbol::News),
+                Tone::Alert,
+                "News",
+                format!("{news} unread"),
+            );
         }
         Some(h)
     }

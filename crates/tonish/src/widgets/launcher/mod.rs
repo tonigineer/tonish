@@ -249,11 +249,16 @@ impl Widget for Launcher {
     fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
         use super::hover::{Mark, Tone};
         use crate::icons::symbols::Symbol;
+        // What the field takes, by the signs that start each mode.
         Some(
-            super::Hover::default()
-                .item(Mark::Symbol(Symbol::Search), Tone::Accent, "apps")
-                .item(Mark::Sign("!"), Tone::Second, "run a command")
-                .item(Mark::Sign(":"), Tone::Alert, "tonish's command line"),
+            super::Hover::lead(
+                Mark::Symbol(Symbol::Search),
+                Tone::Accent,
+                "Launcher",
+                "apps",
+            )
+            .fact(Mark::Sign("!"), Tone::Second, "run a command", "")
+            .fact(Mark::Sign(":"), Tone::Alert, "tonish's command line", ""),
         )
     }
 

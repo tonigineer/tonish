@@ -89,6 +89,23 @@ impl Changes {
         self.0.retain(|k, _| !inside(k, path));
     }
 
+    /// Its settings set by their old names under their new ones, so that
+    /// the row of each finds it, and the next write leaves the old name
+    /// out. A value the old name can't have stays as it is, for the
+    /// settings to name as wrong.
+    fn rename(&mut self) {
+        for r in crate::config::RENAMED {
+            let new = match self.0.get(r.old) {
+                Some(Value::Text(t)) => r.value(t),
+                _ => None,
+            };
+            if let Some(new) = new {
+                self.0.remove(r.old);
+                (self.0.entry(r.new.to_owned())).or_insert_with(|| Value::Text(new.into()));
+            }
+        }
+    }
+
     /// As a Luau script that returns them, nested as the settings are.
     pub fn luau(&self) -> String {
         #[derive(Default)]
@@ -136,6 +153,7 @@ impl Changes {
         };
         let mut changes = Self::default();
         flatten(&table, "", &mut changes)?;
+        changes.rename();
         Ok(changes)
     }
 
@@ -279,6 +297,26 @@ mod tests {
             Changes::parse(&Changes::default().luau()),
             Ok(Changes::default())
         );
+    }
+
+    /// So that the settings panel's row finds it, and writes it back by
+    /// the new name alone; but a value the old name can't have stays, for
+    /// the settings to name as wrong.
+    #[test]
+    fn a_setting_by_its_old_name_is_read_by_its_new_one() {
+        let c = Changes::parse("return { hover = { layout = \"row\" } }").unwrap();
+        assert_eq!(c.0.get("hover.detail"), Some(&Value::Text("simple".into())));
+        assert!(!c.sets("hover.layout"));
+        assert!(!c.luau().contains("layout"), "{}", c.luau());
+        let both = "return { hover = { layout = \"row\", detail = \"detailed\" } }";
+        let c = Changes::parse(both).unwrap();
+        assert_eq!(
+            c.0.get("hover.detail"),
+            Some(&Value::Text("detailed".into()))
+        );
+        assert!(!c.sets("hover.layout"));
+        let wrong = Changes::parse("return { hover = { layout = \"grid\" } }").unwrap();
+        assert!(wrong.sets("hover.layout") && !wrong.sets("hover.detail"));
     }
 
     #[test]

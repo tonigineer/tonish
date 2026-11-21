@@ -735,16 +735,19 @@ local settings: Settings = {
     },
 
     -- What a widget shows while the pointer rests on it: its most important
-    -- figures, each by a picture or a colour, on a small card floating
-    -- under it.
+    -- figure and a few more, each by a picture or a colour, on a small card
+    -- floating under it.
     hover = {
         -- How long the pointer rests on a widget first, in milliseconds,
         -- from 0 to 3000.
         delay = 500,
 
-        -- "column" puts its figures one under another, each with a meter,
-        -- "row" side by side on one line, without.
-        layout = "column",
+        -- "detailed" shows its lead figure under a heading, with its last
+        -- minute where the widget keeps one, and a few facts under it;
+        -- "simple" the lead figure alone on one line, with its last minute
+        -- or the next figure. Its old name, layout, is still read:
+        -- "column" for "detailed", "row" for "simple".
+        detail = "detailed",
 
         -- Its text, as a share of the bar's, from 0.6 to 1.5.
         size = 0.9,

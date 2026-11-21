@@ -149,6 +149,53 @@ fn the_bar_s_shares_come_from_a_reading_and_none_before_two() {
     assert_eq!(Stats::shares_of(&first), None);
 }
 
+/// Over a minute of readings at its pace, from the first where there are
+/// fewer, with the memory and the load under it; before two readings, only
+/// that it reads.
+#[test]
+fn the_system_s_hover_leads_with_the_cpu_and_its_last_minute() {
+    let mut c = Config::default();
+    c.system.sample = 2.0;
+    let stats = system_of(&c, Fit::new(Orientation::Horizontal, 40.0), 13.0);
+    assert_eq!(stats.minute(), 30);
+    let r = SystemReading::made_up(100.0, 30, 2.0);
+    let (cpu, history) = (r.cpu, r.history.clone());
+    let memory = crate::units::gib_of(r.memory.used(), r.memory.total);
+    let h = stats.hover_of(Reading::System(r)).unwrap();
+    let [(_, lead), (_, mem), _] = h.figures()[..] else {
+        panic!("{:?}", h.figures());
+    };
+    assert_eq!((lead, mem), (percent(cpu).as_str(), memory.as_str()));
+    let labels: Vec<_> = h.figures().iter().map(|(label, _)| *label).collect();
+    assert_eq!(labels, ["CPU", "Memory", "Load"]);
+    let firsts: Vec<_> = history.iter().map(|r| r.unwrap().0).collect();
+    assert_eq!(h.trend_values(), Some(&firsts[..]));
+    let mut young = SystemReading::made_up(100.0, 30, 2.0);
+    young.history[..20].fill(None);
+    let h = stats.hover_of(Reading::System(young)).unwrap();
+    assert_eq!(h.trend_values(), Some(&firsts[20..]));
+    let unread = stats.hover_of(Reading::System(SystemReading::default()));
+    let unread = unread.unwrap();
+    assert_eq!(unread.figures(), [("CPU", "reading…")]);
+    assert!(unread.trend_values().is_none());
+}
+
+/// Its use over the last minute, then its memory, its temperature and its
+/// power, and nothing before it gives figures.
+#[test]
+fn the_gpu_s_hover_leads_with_its_use_and_its_last_minute() {
+    let stats = gpu(Fit::new(Orientation::Horizontal, 40.0));
+    let r = GpuReading::made_up(100.0, stats.minute(), 1.0);
+    let usage = r.figures.as_ref().unwrap().usage;
+    let h = stats.hover_of(Reading::Gpu(r)).unwrap();
+    let labels: Vec<_> = h.figures().iter().map(|(label, _)| *label).collect();
+    assert_eq!(labels, ["GPU", "VRAM", "Temperature", "Power"]);
+    assert_eq!(h.figures()[0].1, percent(usage));
+    assert_eq!(h.trend_values().map(<[f32]>::len), Some(60));
+    let none = stats.hover_of(Reading::Gpu(GpuReading::default()));
+    assert!(none.is_none());
+}
+
 #[test]
 fn a_share_is_of_its_total_and_none_of_nothing() {
     assert_eq!(share(1, 4), 0.25);

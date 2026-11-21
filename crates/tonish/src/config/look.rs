@@ -132,9 +132,7 @@ pub struct HoverLook {
     /// In milliseconds, how long the pointer rests before it shows.
     #[serde(deserialize_with = "hover_delay")]
     pub delay: f32,
-    /// Its values side by side on one line, or one under the other.
-    #[serde(rename = "layout", deserialize_with = "hover_layout")]
-    pub column: bool,
+    pub detail: HoverDetail,
     /// Its text, as a share of the bar's.
     #[serde(deserialize_with = "hover_size")]
     pub size: f32,
@@ -153,19 +151,17 @@ pub struct HoverLook {
     pub gap: f32,
 }
 
-fn hover_delay<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    within("delay", 0.0, 3000.0, f32::deserialize(d)?)
+/// How much a hover shows: its lead figure on one line, or under a heading
+/// its last minute and a few facts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HoverDetail {
+    Simple,
+    Detailed,
 }
 
-fn hover_layout<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
-    use serde::de::Error;
-    match String::deserialize(d)?.as_str() {
-        "row" => Ok(false),
-        "column" => Ok(true),
-        other => Err(D::Error::custom(format!(
-            "layout {other:?} is neither \"row\" nor \"column\""
-        ))),
-    }
+fn hover_delay<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("delay", 0.0, 3000.0, f32::deserialize(d)?)
 }
 
 fn hover_size<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {

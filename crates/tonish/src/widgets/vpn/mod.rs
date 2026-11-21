@@ -614,28 +614,29 @@ impl Widget for Vpn {
         (self.g(WIDTH), self.g(h))
     }
 
+    /// Where the traffic comes out, where Proton says, which the bar
+    /// doesn't show, then how busy the server is and whether the traffic
+    /// goes through it.
     fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
         use super::hover::{Mark, Tone};
         let v = self.vpns()?;
+        let mark = Mark::Symbol(Self::symbol(&v));
         let Some(p) = v.active() else {
-            return Some(super::Hover::titled("VPN off"));
+            return Some(super::Hover::lead(mark, Tone::Faint, "VPN", "off"));
         };
         let name = p.proton().unwrap_or(&p.name);
-        let mut h = super::Hover::titled(name.to_owned());
-        if let Some((place, load)) = Self::place(&v, name) {
-            h = h.item(Mark::Dot, Tone::Accent, place);
-            h = h.meter(
-                Mark::Dot,
-                Tone::Accent,
-                f32::from(load) / 100.0,
-                format!("load {load}%"),
-            );
-        }
+        let mut h = match Self::place(&v, name) {
+            Some((place, load)) => super::Hover::lead(mark, Tone::Accent, "VPN", place)
+                .titled(name)
+                .fact(Mark::Dot, Tone::Accent, "Load", format!("{load}%")),
+            None => super::Hover::lead(mark, Tone::Accent, "VPN", name),
+        };
         if v.carries() {
-            h = h.item(
+            h = h.fact(
                 Mark::Dot,
                 Tone::Second,
-                format!("Traffic through {}", p.device),
+                "Traffic",
+                format!("through {}", p.device),
             );
         }
         Some(h)

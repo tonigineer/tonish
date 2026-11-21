@@ -143,6 +143,24 @@ fn the_settings_panel_s_changes_are_read_with_the_settings() {
     assert_eq!(dp1_bar(&shell).thickness, 50.0);
 }
 
+/// A `changes.luau` written before `hover.detail` keeps its choice, and
+/// the next write of the panel's changes leaves the old name out.
+#[test]
+fn setting_the_detail_removes_the_old_layout() {
+    let saved = Saved::new("detail", config::DEFAULT);
+    let changes = saved.path().with_file_name(changes::FILE);
+    fs::write(&changes, "return { hover = { layout = \"row\" } }").unwrap();
+    let mut shell = saved.shell();
+    let detail = |shell: &Shell| shell.monitor(OutputId(1)).unwrap().config.hover.detail;
+    assert_eq!(detail(&shell), config::HoverDetail::Simple);
+    let detailed = changes::Value::Text("detailed".into());
+    shell.set(vec![("hover.detail", detailed)]);
+    assert_eq!(detail(&shell), config::HoverDetail::Detailed);
+    let kept = fs::read_to_string(&changes).unwrap();
+    assert!(kept.contains("detail = \"detailed\""), "{kept}");
+    assert!(!kept.contains("layout"), "{kept}");
+}
+
 #[test]
 fn an_edit_reshapes_the_panels() {
     let saved = Saved::new("edit", config::DEFAULT);
