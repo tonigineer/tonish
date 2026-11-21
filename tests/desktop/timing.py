@@ -32,13 +32,13 @@ class Draw:
         self.on, self.took, self.waited = on, ms(took), ms(waited)
 
 
-def gpu_desktop():
+def gpu_desktop(*args):
     """`None` where this machine offers sway no GPU to composite on, as in
-    CI, or tonish none to draw on."""
+    CI, or tonish none to draw on. `args` go to tonish."""
     if not any(Path("/dev/dri").glob("renderD*")):
         return None
     try:
-        d = Desktop(hardware=True)
+        d = Desktop(*args, hardware=True)
     except RuntimeError:
         return None
     d.wait_for_panels()
@@ -107,6 +107,40 @@ def resizes(desktop, times=10, gap=0.3):
         draws = after(desktop, lambda text=text: desktop.settings.write_text(text))
         redraws.append(slowest(draws))
     return redraws
+
+
+def settled(desktop, quiet=0.25):
+    """Until no bar has drawn for `quiet` seconds, longer than any pause
+    between the frames of a crossover, which lasts 0.3 s."""
+    count = len(drawn(desktop))
+    still = time.monotonic()
+    while time.monotonic() - still < quiet:
+        time.sleep(0.02)
+        if len(drawn(desktop)) != count:
+            count, still = len(drawn(desktop)), time.monotonic()
+
+
+def crossovers(desktop, style, times=3):
+    """Every bar draw while one colour scheme crosses over into another, with
+    the icons in `style`: each icon's colour changes at every frame."""
+    settings = lambda mode: (
+        f"return {{ icons = {{ style = IconStyle.{style} }}, "
+        f"theme = {{ mode = Mode.{mode} }} }}"
+    )
+    # configure rather than after: this first may change nothing that
+    # shows, and so draw nothing.
+    desktop.configure(settings("Dark"))
+    settled(desktop)
+    draws = []
+    for i in range(times):
+        text = settings("Light" if i % 2 == 0 else "Dark")
+        before = len(drawn(desktop))
+        after(desktop, lambda text=text: desktop.settings.write_text(text + "\n"))
+        settled(desktop)
+        new = drawn(desktop)[before:]
+        assert all(d.on == "gpu" for d in new), desktop.logged()
+        draws += new
+    return draws
 
 
 def median(draws):

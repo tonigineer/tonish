@@ -47,11 +47,19 @@ fn main() -> ExitCode {
         eprintln!("tonish: cannot start the new build {}: {e}", exe.display());
         return ExitCode::FAILURE;
     }
-    match done {
-        Ok(()) => ExitCode::SUCCESS,
+    let failed = match done {
+        Ok(()) => false,
         Err(e) => {
             eprintln!("tonish: {}", e);
-            ExitCode::FAILURE
+            true
         }
+    };
+    if engine::left_the_gpu_behind() {
+        engine::leave(i32::from(failed));
+    }
+    if failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
     }
 }

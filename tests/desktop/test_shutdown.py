@@ -23,3 +23,10 @@ def test_ctrl_c_ends_tonish_cleanly(desktop):
     desktop.wait_for_panels()
     desktop.tonish.send_signal(signal.SIGINT)
     ended_cleanly(desktop)
+
+
+def test_tonish_ends_when_its_compositor_does(desktops):
+    # Without the GPU's thread, which test_gpu.py's twin of this has.
+    d = desktops("--disable-gpu")
+    d.wait_for_panels()
+    d.end_sway()

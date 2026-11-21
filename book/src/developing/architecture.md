@@ -68,6 +68,8 @@ The shell's `scale` setting grows everything tonish shows, and the engine does i
 
 Ending is the reverse. The loop stops after the event that asked for it, the surfaces are destroyed, the GPU's thread ends, the socket file is removed, and only then do the clients' connections close. A client that asked to quit keeps its connection until that point, so `tonish msg quit` returns only once tonish is gone.
 
+When the compositor goes, as when it crashes or restarts, the loop's wait fails with the connection's error, and `engine::run` ends the same way and returns it, as `lost the connection to the compositor: …`, for `main` to print. The engine waits for the GPU's thread there for one second at most, `QUIT_WAIT` in `gles.rs`, shared by the thread and every surface's window. NVIDIA's driver may never return from the swap the thread is in, waiting in the kernel for a release point only the dead compositor could signal, and a tonish that hung there was taken for running by a shell switcher, which started no new one. A thread that doesn't answer in time is left behind, with an error in the log, and `main` then ends the process through `engine::leave`, which calls `_exit`: `exit` would run libEGL's and the driver's `atexit` handlers while the thread is still inside the driver, and a tonish that ended with the thread inside libEGL crashed on its way out, as the desktop tests found.
+
 ## The shell
 
 The shell's model is a list of screens, each with its panels, each with its components:

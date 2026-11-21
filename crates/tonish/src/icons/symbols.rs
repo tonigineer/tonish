@@ -1113,10 +1113,12 @@ fn across(from: &[u8], to: &mut [u8], side: usize, reach: usize) {
 /// round it.
 ///
 /// Its mask is coloured on the CPU rather than tinted by the backends as a
-/// [`Bitmap`] is drawn. A new colour for the bar's dozen icons takes 3 to
-/// 14 µs in a 24 or 30 px box on an i9-13900K, where drawing them again
-/// took 0.3 to 3.7 ms, and a tint would change the renderer, both backends
-/// and the test that compares them.
+/// [`Bitmap`] is drawn, since a tint would change the renderer, both
+/// backends and the test that compares them, for no time worth having:
+/// while one colour scheme crosses over into another, which colours every
+/// icon again at every frame, the bar's draws took a median of 0.17 to
+/// 0.2 ms with the icons in Line and in Glow, about as long as a redraw
+/// without one, by `just bench-desktop` on an RTX 4090 and an i9-13900K.
 fn pixmap(icon: Icon, px: u32, layer: Layer, color: Rgba) -> Option<Arc<Pixmap>> {
     type Kept = HashMap<(Icon, u32, Layer, Rgba), Arc<Pixmap>>;
     static KEPT: Mutex<Option<Kept>> = Mutex::new(None);

@@ -423,10 +423,21 @@ class Desktop:
             f"room for windows: {self.workspaces()}, wanted {want}"
         )
 
-    def wait_for_exit(self):
-        """A clean one, with 0, the only end a test expects."""
+    def wait_for_exit(self, status=0):
+        """A clean one, with 0, unless the test expects another."""
         assert wait_for(lambda: self.tonish.poll() is not None), "tonish still runs"
-        assert self.tonish.returncode == 0, self.logged()
+        assert self.tonish.returncode == status, self.logged()
+
+    def end_sway(self):
+        """Killed, as a compositor ends when it crashes, rather than ended:
+        tonish must then end on its own, with 1 and the reason, and without
+        leaving its socket file behind."""
+        self.sway.kill()
+        self.sway.wait(5)
+        self.wait_for_exit(1)
+        logged = self.logged()
+        assert "tonish: lost the connection to the compositor" in logged, logged
+        assert not self.socket.exists(), "the socket file was left behind"
 
     def _grim(self, *args):
         return subprocess.run(

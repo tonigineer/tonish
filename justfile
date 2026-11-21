@@ -88,7 +88,7 @@ check-all: check desktop
 bench filter="":
     cargo bench -p renderer --bench draw -- {{ filter }}
 
-[doc("Time drawing on this machine's GPU, warm, cold and resized, in a headless sway. ARGS go to the script, such as --idle 5. Needs sway, a GPU and uv.")]
+[doc("Time drawing on this machine's GPU, warm, cold, resized and while the colour scheme crosses over, in a headless sway. ARGS go to the script, such as --idle 5. Needs sway, a GPU and uv.")]
 [group("bench")]
 [positional-arguments]
 bench-desktop *args:

@@ -19,9 +19,9 @@ Four kinds of tests deserve a mention:
 |---|---|
 | `test_startup.py` | Room on every monitor, the first start, the log, one tonish per session |
 | `test_settings.py` | Editing the settings, broken edits, and the room a panel keeps with a gap or a shorter length |
-| `test_shutdown.py` | `tonish msg quit`, and Ctrl+C |
+| `test_shutdown.py` | `tonish msg quit`, Ctrl+C, and the compositor's end, which ends tonish too |
 | `test_drawing.py` | `tonish msg redraw`, `--draw-always`, and how the bar looks: the OS's logo at its start, its rounded corners, and the concave corners of a shorter bar |
-| `test_gpu.py` | The panels appear before the GPU has started, the GPU draws what the CPU draws, new panels after a settings change go to the GPU, tonish quits cleanly with the GPU running, and `--disable-gpu` never starts it; on the CPU the shared memory is warmed before the first panel, which then touches almost no fresh pages, and with the GPU it isn't warmed |
+| `test_gpu.py` | The panels appear before the GPU has started, the GPU draws what the CPU draws, new panels after a settings change go to the GPU, tonish quits cleanly with the GPU running and ends when its compositor does, on Mesa and, as it draws, on this machine's GPU, and `--disable-gpu` never starts it; on the CPU the shared memory is warmed before the first panel, which then touches almost no fresh pages, and with the GPU it isn't warmed |
 | `test_scale.py` | At a scale of 1.5, the bar and the settings are drawn at 1.5 rather than at 2 for sway to shrink, the settings from their first frame, and both show at their logical size; the monitor's new size reaches the shell, which lays the bar out across its new width, and settings already open cover the monitor at its new size; a `scale` of 1.5 in the settings makes the bar and the settings half as large again, and at 1.25 and 1.35 a widget's panel meets the bar without a seam |
 | `test_restart.py` | A build installed over the program tonish runs from restarts it into the new one, in the same process |
 | `test_cards.py` | How a widget's panel hangs from the bar, on the clock's: its grip pulls it off the bar and it stays where it is let go and stops drawing once it rests, and dragged back it hangs again, pinned, and stays at a click elsewhere; it curves out of the bar and rounds its free corners; and on a bar shorter than it, it hangs from the bar's middle, the bar stretches to it, and the two are one shape inside one line, the bar's own again once it has folded |
@@ -56,7 +56,8 @@ The fixture is a `Desktop` from `harness.py`, with what tests need to look at to
 - `msg(...)` for the answer to a `tonish msg` that must succeed, and `run_tonish(...)` for any second tonish, such as one that must fail;
 - `wait_for_panels()` to wait until tonish is ready for messages and edits;
 - `wait_for_gpu()` to wait until the GPU has taken over both monitors' panels;
-- `wait_for_exit()` to wait until tonish has ended, cleanly;
+- `wait_for_exit()` to wait until tonish has ended, cleanly, or with the status given;
+- `end_sway()` to kill sway, as a compositor ends when it crashes, and check that tonish then ends on its own, with 1 and the reason, and without leaving its socket file;
 - `click(x, y, button)` to click in the layout's logical pixels, with a button as Linux names it, such as `BTN_RIGHT`;
 - `scroll(x, y, pixels, notches)` to move the pointer there and scroll down, or up for a negative amount, by a touchpad's `pixels` or a wheel's `notches`;
 - `move(x, y)` to move the pointer without a button, as a hand does: sway tells no surface of a warp;
@@ -77,15 +78,15 @@ Tests come in three kinds:
 
 - **Plain tests** are general: what tonish does, such as keeping room for its panels, reloading its settings, quitting on a message. CI runs these.
 - **`@pytest.mark.local`** tests are exact: how panels look, down to the pixel. CI leaves them out, so that changing a panel's look needs no round trip through CI.
-- **`@pytest.mark.hardware`** tests time drawing on this machine's GPU, which CI has none of. They take half a minute, most of it idling for the cold draws, so they run only when you ask for them with `-m hardware`, and are skipped where sway finds no GPU to composite on. Their budgets leave room for a GPU busy with other work, such as a game.
+- **`@pytest.mark.hardware`** tests run on this machine's GPU, which CI has none of: the timing tests, and the one in `test_gpu.py` that ends sway while tonish draws, for a driver such as NVIDIA's, which leaves the GPU's thread stuck. They take half a minute, most of it idling for the cold draws, so they run only when you ask for them with `-m hardware`, and are skipped where sway finds no GPU to composite on. The timing tests' budgets leave room for a GPU busy with other work, such as a game.
 
 Arguments to `just desktop` go to pytest:
 
 ```sh
-just desktop                                # every test but the timing tests
+just desktop                                # every test but those on this machine's GPU
 just desktop -k redraw                      # those whose name contains "redraw"
 just desktop --lf                           # those that failed last time
-just desktop -m hardware                    # the timing tests
+just desktop -m hardware                    # the tests on this machine's GPU
 just desktop -m "not local and not hardware"  # what CI runs
 ```
 

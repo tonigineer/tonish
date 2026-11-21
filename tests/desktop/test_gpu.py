@@ -1,10 +1,13 @@
 """In the headless sway, Mesa's software renderer stands in for a GPU,
 which is enough to check the shader and the engine's EGL side, though not
-how fast either is.
+how fast either is, nor what only a real driver does, which the test marked
+hardware checks on this machine's GPU.
 """
 
 from pathlib import Path
 
+import pytest
+import timing
 from harness import SURFACE, wait_for
 
 
@@ -80,6 +83,30 @@ def test_quitting_with_the_gpu_running_ends_cleanly(desktop):
     desktop.wait_for_gpu()
     desktop.msg("quit")
     desktop.wait_for_exit()
+
+
+def test_with_the_gpu_tonish_ends_when_its_compositor_does(desktop):
+    desktop.wait_for_gpu()
+    desktop.end_sway()
+    # Mesa's swap returns once the compositor has gone.
+    assert "leaves it behind" not in desktop.logged(), desktop.logged()
+
+
+@pytest.mark.hardware
+def test_on_this_machine_s_gpu_tonish_ends_when_its_compositor_does_mid_frame():
+    # Drawing all the time, so that sway goes while the GPU's thread is in
+    # eglSwapBuffers, where NVIDIA's driver then waits for good, for a
+    # release point only the compositor could signal. Within its first
+    # frames on the GPU, the thread was there only one time in three, and
+    # after 200, every time in six, on an RTX 4090 with the 620 driver.
+    d = timing.gpu_desktop("--draw-always")
+    if d is None:
+        pytest.skip("sway has no GPU to composite on here")
+    try:
+        assert wait_for(lambda: len(d.drew_lines("0", on="gpu")) > 200)
+        d.end_sway()
+    finally:
+        d.close()
 
 
 def faults(desktop):

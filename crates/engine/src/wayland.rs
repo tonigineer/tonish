@@ -68,8 +68,10 @@ pub struct Options {
 }
 
 /// Returns `Ok` after a quit message, [`App::to_quit`], SIGINT (Ctrl+C) or
-/// SIGTERM, once the loop has finished what it was doing. The errors are
-/// strings, because the only thing a caller does with them is print them.
+/// SIGTERM, once the loop has finished what it was doing, and an error once
+/// the compositor has gone. The errors are strings, because the only thing a
+/// caller does with them is print them. Afterwards, the process ends through
+/// [`leave`](crate::leave) if [`left_the_gpu_behind`](crate::left_the_gpu_behind).
 pub fn run(app: Box<dyn App>, options: Options) -> Result<(), String> {
     let Options { gpu, draw_always } = options;
     // Before connecting to Wayland, so that a second instance stops before
@@ -174,9 +176,16 @@ pub fn run(app: Box<dyn App>, options: Options) -> Result<(), String> {
     }
 
     while !engine.quit {
-        event_loop
-            .dispatch(None, &mut engine)
-            .map_err(|e| e.to_string())?;
+        // The other sources' callbacks never fail, so the error is the
+        // connection's. calloop wraps it twice, in texts of its own such as
+        // "underlying IO error" that leave out the error itself.
+        if let Err(e) = event_loop.dispatch(None, &mut engine) {
+            let mut cause: &dyn std::error::Error = &e;
+            while let Some(inner) = cause.source() {
+                cause = inner;
+            }
+            return Err(format!("lost the connection to the compositor: {cause}"));
+        }
         if engine.app.to_quit() {
             info!("shutting down");
             break;

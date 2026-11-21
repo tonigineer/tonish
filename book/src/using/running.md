@@ -39,6 +39,15 @@ These all end tonish cleanly: it removes its panels, gives the room back to wind
 
 `kill -9` ends tonish without a word. The compositor still removes its panels, and the next start cleans up what was left behind.
 
+When the compositor goes, as when it crashes or restarts, tonish ends too, since a Wayland client can't move to a new compositor. It removes its socket file, says why, and exits with 1:
+
+```text
+Io error: Connection reset by peer (os error 104)
+tonish: lost the connection to the compositor: Connection reset by peer (os error 104)
+```
+
+The first line is the Wayland library's own. tonish ends at once, or after a second if the [GPU's](#the-gpu) thread doesn't answer, as with NVIDIA's driver while the GPU was drawing: tonish leaves the thread behind and logs an [error](logging.md). Whoever started tonish starts it again, such as the new compositor's autostart. A script that starts tonish only when none runs should wait for the old one to end first, for up to that second.
+
 ## The GPU
 
 tonish draws its first frame on the CPU, so the panels appear at once, a few milliseconds after it starts. Meanwhile it starts the GPU in the background, and once the GPU is ready, a fraction of a second later, every panel moves to it, and tonish draws with OpenGL ES from then on. The GPU works on a thread of its own, so neither starting it nor drawing holds up the rest of tonish.
@@ -123,5 +132,5 @@ The figures themselves don't count: they would show their own two frames a secon
 | Code | When |
 |---|---|
 | 0 | It ended through `quit`, Ctrl+C or SIGTERM, or `tonish msg`, `--help` or `--version` did what was asked. |
-| 1 | Something went wrong, and tonish printed what, as `tonish: …`. Examples: no Wayland display, a compositor without layer shell, already running, a broken settings file at start. |
+| 1 | Something went wrong, and tonish printed what, as `tonish: …`. Examples: no Wayland display, a compositor without layer shell, already running, a broken settings file at start, the compositor gone. |
 | 2 | The command line was wrong, and tonish printed how. |

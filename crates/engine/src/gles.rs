@@ -10,7 +10,9 @@ use std::collections::hash_map::Entry;
 use std::ffi::c_void;
 use std::panic::{self, AssertUnwindSafe};
 use std::rc::Rc;
-use std::sync::mpsc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -18,7 +20,7 @@ use calloop::channel::Sender;
 use khronos_egl as egl;
 use renderer::Scene;
 use renderer::gpu::{Gpu, Unsupported};
-use tracing::{debug, info};
+use tracing::{debug, error, info};
 
 use crate::app::{Drawn, On};
 use crate::wayland::{Scale, Target};
@@ -171,34 +173,90 @@ enum Command {
     Quit,
 }
 
+/// How long the engine waits for the GPU's thread to answer before it goes
+/// on without it, once for the thread and every window together: a quit
+/// with the GPU joins in milliseconds, and a shell switcher that checks
+/// soon after the compositor's end would still find a tonish that waits
+/// longer.
+const QUIT_WAIT: Duration = Duration::from_secs(1);
+
+/// For the process rather than in a [`Thread`], since `main` asks once the
+/// engine, and the thread's end of it, are gone.
+static LEFT_BEHIND: AtomicBool = AtomicBool::new(false);
+
+/// Whether the engine went on without a GPU's thread that did not answer,
+/// which is then still inside the driver. The process must then end
+/// through [`leave`] rather than return from `main`.
+pub fn left_the_gpu_behind() -> bool {
+    LEFT_BEHIND.load(Ordering::Relaxed)
+}
+
+/// Ends the process at once with `code`, without the handlers that `exit`
+/// runs: libEGL's and the driver's would run while a thread left behind is
+/// still inside the driver, the crash that `gles::Thread`'s doc names.
+pub fn leave(code: i32) -> ! {
+    unsafe extern "C" {
+        fn _exit(status: i32) -> !;
+    }
+    // SAFETY: the C library's, which takes any status and ends the process
+    // without running any code of the process's own.
+    unsafe { _exit(code) }
+}
+
 /// The engine's end of the GPU's thread. Dropping it ends the thread and
-/// waits for it: when tonish quit while the thread was still inside
-/// libEGL, the process crashed on its way out, as the desktop tests found.
+/// joins it: when tonish quit while the thread was still inside libEGL,
+/// the process crashed on its way out, as the desktop tests found.
+///
+/// The waits for the thread, here and in [`Window`], end after
+/// [`QUIT_WAIT`]: when Hyprland went away, NVIDIA's `eglSwapBuffers` waited
+/// in the kernel for a release point only the dead compositor could
+/// signal, and tonish hung on its way out, where a shell switcher took it
+/// for running and started no new one. The thread is then left behind, and
+/// the process ends with [`leave`]. `test_gpu.py`'s test marked hardware
+/// ends sway under the thread that way.
 pub(crate) struct Thread {
     commands: mpsc::Sender<Command>,
     thread: Option<JoinHandle<()>>,
+    /// Closes once the thread has ended, as a `JoinHandle` has no join with
+    /// a time limit.
+    ended: mpsc::Receiver<()>,
+    /// Shared with every [`Window`], so that once the thread has not
+    /// answered, nothing waits for it again.
+    stuck: Arc<AtomicBool>,
     next: u64,
 }
 
 impl Thread {
     /// `report` hears when the thread is ready for frames, and when it fails.
     pub(crate) fn start(conn: Connection, report: Sender<Report>) -> Result<Self, String> {
+        Self::spawn(move |commands| {
+            // Reported like any failure, or the panels on the GPU would
+            // stay as they are for good. The unwinding has dropped every
+            // window by the time it is caught.
+            let ran = panic::catch_unwind(AssertUnwindSafe(|| run(&conn, commands, &report)));
+            if ran.is_err() {
+                let _ = report.send(Report::Failed("the GPU's thread panicked".into()));
+            }
+        })
+    }
+
+    /// Apart from [`Thread::start`], so that a test can start a thread that
+    /// never answers.
+    fn spawn(body: impl FnOnce(&mpsc::Receiver<Command>) + Send + 'static) -> Result<Self, String> {
         let (commands, received) = mpsc::channel();
+        let (end, ended) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("gpu".into())
             .spawn(move || {
-                // Reported like any failure, or the panels on the GPU would
-                // stay as they are for good. The unwinding has dropped every
-                // window by the time it is caught.
-                let ran = panic::catch_unwind(AssertUnwindSafe(|| run(&conn, &received, &report)));
-                if ran.is_err() {
-                    let _ = report.send(Report::Failed("the GPU's thread panicked".into()));
-                }
+                body(&received);
+                drop(end);
             })
             .map_err(|e| format!("no thread to start it on: {e}"))?;
         Ok(Self {
             commands,
             thread: Some(thread),
+            ended,
+            stuck: Arc::default(),
             next: 0,
         })
     }
@@ -210,6 +268,7 @@ impl Thread {
         Window {
             key,
             commands: self.commands.clone(),
+            stuck: Arc::clone(&self.stuck),
         }
     }
 }
@@ -219,10 +278,23 @@ impl Drop for Thread {
         // A message rather than closing the channel, which every `Window`
         // keeps open.
         let _ = self.commands.send(Command::Quit);
+        if self.stuck.load(Ordering::Relaxed) {
+            return;
+        }
+        if let Err(RecvTimeoutError::Timeout) = self.ended.recv_timeout(QUIT_WAIT) {
+            given_up(&self.stuck);
+            return;
+        }
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
     }
+}
+
+fn given_up(stuck: &AtomicBool) {
+    stuck.store(true, Ordering::Relaxed);
+    LEFT_BEHIND.store(true, Ordering::Relaxed);
+    error!(waited = ?QUIT_WAIT, "the GPU's thread did not answer, so tonish leaves it behind");
 }
 
 /// A surface's window on the GPU's thread, as the engine holds it. Dropping
@@ -231,6 +303,7 @@ impl Drop for Thread {
 pub(crate) struct Window {
     key: u64,
     commands: mpsc::Sender<Command>,
+    stuck: Arc<AtomicBool>,
 }
 
 impl Window {
@@ -255,10 +328,14 @@ impl Window {
 impl Drop for Window {
     fn drop(&mut self) {
         let (done, gone) = mpsc::channel();
-        if self.commands.send(Command::Forget(self.key, done)).is_ok() {
+        if self.commands.send(Command::Forget(self.key, done)).is_ok()
+            && !self.stuck.load(Ordering::Relaxed)
+        {
             // Returns as well when the thread ends without answering, which
             // it does only after dropping every window.
-            let _ = gone.recv();
+            if let Err(RecvTimeoutError::Timeout) = gone.recv_timeout(QUIT_WAIT) {
+                given_up(&self.stuck);
+            }
         }
     }
 }
@@ -496,5 +573,86 @@ impl Drop for EglWindow {
         // would be after its wl_egl_window is gone.
         let _ = d.lib.make_current(d.display, None, None, None);
         let _ = d.lib.destroy_surface(d.display, self.surface);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Room past [`QUIT_WAIT`] for a loaded machine to schedule the threads.
+    const MARGIN: Duration = Duration::from_millis(500);
+
+    /// On a thread of its own, so that a wait without a limit fails the test
+    /// rather than hanging it.
+    fn time_to_drop(value: impl Send + 'static) -> Duration {
+        let (done, took) = mpsc::channel();
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            drop(value);
+            let _ = done.send(started.elapsed());
+        });
+        took.recv_timeout(5 * QUIT_WAIT)
+            .expect("the drop still waits")
+    }
+
+    /// As NVIDIA's driver held the thread in `eglSwapBuffers` once Hyprland
+    /// had gone: it reads no command until the sender returned is dropped.
+    fn stuck_thread() -> (Thread, mpsc::Sender<()>) {
+        let (release, held) = mpsc::channel::<()>();
+        let thread = Thread::spawn(move |_| {
+            let _ = held.recv();
+        })
+        .unwrap();
+        (thread, release)
+    }
+
+    #[test]
+    fn a_thread_that_ends_is_joined() {
+        let ended = Arc::new(AtomicBool::new(false));
+        let mut thread = Thread::spawn({
+            let ended = Arc::clone(&ended);
+            move |commands| {
+                for command in commands {
+                    match command {
+                        Command::Forget(_, done) => {
+                            let _ = done.send(());
+                        }
+                        Command::Quit => break,
+                        _ => {}
+                    }
+                }
+                // Long enough that a drop that didn't wait for the end
+                // would return first.
+                std::thread::sleep(Duration::from_millis(100));
+                ended.store(true, Ordering::Relaxed);
+            }
+        })
+        .unwrap();
+        let stuck = Arc::clone(&thread.stuck);
+        assert!(time_to_drop(thread.window()) < MARGIN);
+        assert!(time_to_drop(thread) < QUIT_WAIT);
+        assert!(ended.load(Ordering::Relaxed), "the drop returned first");
+        assert!(!stuck.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_thread_that_never_answers_is_left_behind_after_the_limit() {
+        let (thread, _release) = stuck_thread();
+        let stuck = Arc::clone(&thread.stuck);
+        let took = time_to_drop(thread);
+        assert!((QUIT_WAIT..QUIT_WAIT + MARGIN).contains(&took), "{took:?}");
+        assert!(stuck.load(Ordering::Relaxed));
+        assert!(left_the_gpu_behind());
+    }
+
+    #[test]
+    fn windows_dropped_while_the_thread_is_stuck_wait_once_between_them() {
+        let (mut thread, _release) = stuck_thread();
+        let windows: Vec<Window> = (0..3).map(|_| thread.window()).collect();
+        let took = time_to_drop(windows);
+        assert!((QUIT_WAIT..QUIT_WAIT + MARGIN).contains(&took), "{took:?}");
+        let took = time_to_drop(thread);
+        assert!(took < MARGIN, "the thread waited again: {took:?}");
     }
 }

@@ -24,9 +24,12 @@ pub(crate) const ROW: f32 = 11.0;
 pub(crate) const HEADER: f32 = 64.0;
 /// At the shipped size: where every panel's heading has the button that
 /// closes the panel, which shows the pin while the panel is pinned, its
-/// middle in from the panel's right side and down from its top, and the
-/// room the heading's words keep from where they may end for it.
+/// middle in from the panel's right side and down from its top.
 pub(crate) const BUTTON: (f32, f32) = (INSET + 6.0, 36.0);
+/// At the shipped size: the room the heading's words keep from where they
+/// may end for the button, and the button's side, so that the button is as
+/// large as the room the words leave it. 18 is about the room that a × in
+/// text of size 17 takes, or a pin 14 high.
 const BUTTON_ROOM: f32 = 18.0;
 pub(crate) const FACT: f32 = 50.0;
 pub(crate) const PAD: f32 = 14.0;
@@ -421,7 +424,7 @@ pub(crate) fn button(
     lit: bool,
     fade: f32,
 ) {
-    let side = 18.0 * down / BUTTON.1;
+    let side = BUTTON_ROOM * down / BUTTON.1;
     let cross = (1.0 - pinned).clamp(0.0, 1.0) * fade;
     if cross > 0.01 {
         let a = if lit { 0.95 } else { 0.6 };
@@ -461,6 +464,23 @@ mod tests {
             (IconSet::FluentEmoji, Symbol::Package)
         );
         assert_eq!((badge.side, badge.color), (20.0, accent));
+    }
+
+    #[test]
+    fn the_close_button_fills_the_room_the_heading_keeps_for_it() {
+        let ((), icons) = with_pen(|pen| {
+            drawn(|| {
+                let mut scene = Scene::new();
+                let at = Point::new(WIDTH - BUTTON.0, BUTTON.1);
+                button(&mut scene, pen, at, BUTTON.1, 0.0, false, 1.0);
+                button(&mut scene, pen, at, BUTTON.1, 1.0, false, 1.0);
+            })
+        });
+        let sides: Vec<_> = icons.iter().map(|i| (i.symbol, i.side)).collect();
+        assert_eq!(
+            sides,
+            [(Symbol::Close, BUTTON_ROOM), (Symbol::Pin, BUTTON_ROOM)]
+        );
     }
 
     /// A note too long for the room its name leaves is cut short, or left
