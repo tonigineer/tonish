@@ -261,8 +261,9 @@ impl App for Shell {
             // A widget's panel opens from it, and closes at a click on it
             // too, as any other click on the bar closes a card.
             On::Surface(output, surface) => match self.widget_at(output, surface, at) {
-                // The hover floats apart from the bar, so its panel opens
-                // in its place rather than growing out of it.
+                // Its panel, even beside a pinned one of the same widget: it
+                // grows out of the bar over the badge, which folds back
+                // into the bar under it.
                 Some((name, panel, spot)) if self.shows(Content::Hover(name)) => {
                     self.open(name, panel, spot)
                 }

@@ -13,6 +13,7 @@ export type Label = "icon" | "text" | "none"
 export type Meter = "beside" | "under" | "upright" | "none"
 export type Mode = "auto" | "light" | "dark"
 export type Position = "bar" | "top" | "center"
+export type HoverStyle = "drop" | "underlined" | "outlined"
 export type Look =
     "soft"
     | "bold"
@@ -128,12 +129,13 @@ export type Settings = {
         detail: ("simple" | "detailed")?,
         -- detail's old name, "column" for "detailed" and "row" for "simple".
         layout: ("row" | "column")?,
+        style: HoverStyle?,
         size: number?,
         radius: number?,
+        inverse_radius: number?,
         border: number?,
         shadow: number?,
         colors: boolean?,
-        gap: number?,
     }?,
     frame: {
         width: number?,
@@ -370,6 +372,12 @@ declare IconSet: {
     Solar: IconSet,
     Kameleon: IconSet,
     Plump: IconSet,
+}
+
+declare HoverStyle: {
+    Drop: HoverStyle,
+    Underlined: HoverStyle,
+    Outlined: HoverStyle,
 }
 
 declare Position: {

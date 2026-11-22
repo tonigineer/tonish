@@ -47,18 +47,87 @@ fn resting_on_the_clock_shows_its_hover_which_takes_no_pointer() {
     let p = shell.popup.as_ref().unwrap();
     assert!(p.is_passive() && !p.spec.grab && p.spec.input.is_empty());
     play(&mut shell, 1.0);
-    // Floating apart from the bar, by the shipped gap, which a panel never
-    // does, and staying so.
+    // Free of the bar, which it hangs from but never docks to, and staying
+    // so.
     let p = shell.popup.as_ref().unwrap();
     assert!(p.out(), "free of the bar");
     let (x0, y0, x1, y1) = card_rect(&shell);
-    assert_eq!(y0, 44.0 + 6.0);
     assert!(y1 - y0 < 90.0 && x1 - x0 < 320.0, "{:?}", card_rect(&shell));
     // Once for each time the pointer comes onto it.
     shell.close();
     play(&mut shell, 2.0);
     shell.to_redraw();
     assert!(shell.popup.is_none() || shell.popup.as_ref().unwrap().gone());
+}
+
+/// Under the clock, alone in the middle of the bar.
+#[test]
+fn resting_on_the_clock_hangs_its_badge_from_the_bar_s_edge() {
+    let mut shell = shell_on_dp1(&clock_and(""));
+    let at = rested_on_clock(&mut shell);
+    play(&mut shell, 1.0);
+    let [a, b] = shell.popup.as_ref().unwrap().rect();
+    assert!(
+        (a.y - 44.0).abs() < 0.01,
+        "on the bar's edge, with no gap: {a:?}"
+    );
+    let middle = (a.x + b.x) / 2.0;
+    assert!((middle - at.0).abs() < 0.5, "{middle} under {at:?}");
+}
+
+/// The clock at the end of a bar 400 long, the badge as near under it as
+/// leaves its concave corners on the bar's straight edge.
+#[test]
+fn a_badge_near_the_bar_s_end_keeps_its_inverse_corners_on_the_bar() {
+    let source = r#"return { bar = { length = 400 },
+        widgets = { left = {}, center = {}, right = { "clock" } } }"#;
+    let mut shell = shell_on_dp1(source);
+    let at = rested_on_clock(&mut shell);
+    let at = on_popup(&mut shell, at);
+    play(&mut shell, 1.0);
+    let p = shell.popup.as_ref().unwrap();
+    let [a, b] = p.rect();
+    let corners = shell.monitors[&OutputId(1)].config.hover.inverse_radius;
+    let end = p.edge.straight.1;
+    assert!(
+        (b.x + corners - end).abs() < 0.5,
+        "{b:?}, {corners} before {end}"
+    );
+    assert!(
+        (a.x + b.x) / 2.0 < at.0 - 1.0,
+        "short of the clock's middle"
+    );
+}
+
+/// The bar a little longer than the badge, shorter than it with its
+/// corners: the badge from the bar's middle, its corners as round as the
+/// room left either side, 3.
+#[test]
+fn on_a_bar_too_short_for_it_a_badge_hangs_from_the_middle_with_smaller_corners() {
+    let widgets = r#"widgets = { left = {}, center = {}, right = { "clock" } }"#;
+    let length = |shell: &Shell| {
+        let [a, b] = shell.popup.as_ref().unwrap().rect();
+        b.x - a.x
+    };
+    let mut long = shell_on_dp1(&format!("return {{ {widgets} }}"));
+    rested_on_clock(&mut long);
+    play(&mut long, 1.0);
+    let room = 3.0;
+    let bar = length(&long) + 2.0 * room;
+    let mut shell = shell_on_dp1(&format!(
+        "return {{ bar = {{ length = {bar} }}, {widgets} }}"
+    ));
+    rested_on_clock(&mut shell);
+    let scene = play(&mut shell, 1.0);
+    let p = shell.popup.as_ref().unwrap();
+    let [a, b] = p.rect();
+    let (start, end) = p.edge.straight;
+    assert!(((a.x + b.x) / 2.0 - (start + end) / 2.0).abs() < 0.5);
+    let corners: Vec<f32> = (scene.shapes.iter())
+        .filter_map(|s| Some(s.sdf()?.melt?.radius))
+        .collect();
+    assert_eq!(corners.len(), 1, "a drop's one shape");
+    assert!((corners[0] - room).abs() < 0.5, "{corners:?}");
 }
 
 #[test]

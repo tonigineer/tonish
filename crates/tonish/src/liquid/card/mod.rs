@@ -352,7 +352,7 @@ impl Card {
     }
 
     /// The edge of the bar it opened from, where its surface draws the bar.
-    /// None for a hover or a modal card, which float apart and never draw
+    /// None for a hover or a modal card, which float free and never draw
     /// the bar.
     pub fn bar(&self) -> Option<Edge> {
         Some(self.docks[0].edge).filter(|e| e.bar.is_some() && !self.passive && !self.modal)
@@ -610,7 +610,7 @@ impl Card {
             && !self.modal
         {
             // Let go free, it came near enough for a neck on its way to
-            // rest: the edge pulls it in. A hover floats that near its edge
+            // rest: the edge pulls it in. A hover floats against its edge
             // on purpose, and stays.
             self.dock();
         }

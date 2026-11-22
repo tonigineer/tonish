@@ -125,7 +125,8 @@ pub struct Hud {
     pub show: bool,
 }
 
-/// What a widget shows while the pointer rests on it.
+/// What a widget shows while the pointer rests on it, on a badge hanging
+/// from the bar. Its sizes are in logical pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HoverLook {
@@ -133,22 +134,25 @@ pub struct HoverLook {
     #[serde(deserialize_with = "hover_delay")]
     pub delay: f32,
     pub detail: HoverDetail,
+    pub style: HoverStyle,
     /// Its text, as a share of the bar's.
     #[serde(deserialize_with = "hover_size")]
     pub size: f32,
+    /// Of the badge's far corners, cut to half its depth.
     #[serde(deserialize_with = "hover_radius")]
     pub radius: f32,
-    /// The width of the line round it, 0 for none.
+    /// Of the concave corners where the badge meets the bar, cut to its
+    /// depth; 0 meets the bar square.
+    #[serde(deserialize_with = "hover_inverse_radius")]
+    pub inverse_radius: f32,
+    /// The width of the line round an outlined badge, 0 for none.
     #[serde(deserialize_with = "hover_border")]
     pub border: f32,
-    /// How dark its shadow is, from 0, none, to 1.
+    /// How dark an outlined badge's shadow is, from 0, none, to 1.
     #[serde(deserialize_with = "hover_shadow")]
     pub shadow: f32,
     /// Its values in the scheme's colours, or all in its text's.
     pub colors: bool,
-    /// How far it floats from the bar.
-    #[serde(deserialize_with = "hover_gap")]
-    pub gap: f32,
 }
 
 /// How much a hover shows: its lead figure on one line, or under a heading
@@ -158,6 +162,20 @@ pub struct HoverLook {
 pub enum HoverDetail {
     Simple,
     Detailed,
+}
+
+/// How a hover's badge looks, and how it comes out of the bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HoverStyle {
+    /// In the bar's colour, swelling out of it as a panel does.
+    Drop,
+    /// In the bar's colour, sliding out from behind its edge, with a line
+    /// in the lead figure's colour along its far side.
+    Underlined,
+    /// Sliding out from behind the bar's edge, with a line round it and a
+    /// shadow under it.
+    Outlined,
 }
 
 fn hover_delay<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
@@ -172,16 +190,16 @@ fn hover_radius<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error>
     within("radius", 0.0, 24.0, f32::deserialize(d)?)
 }
 
+fn hover_inverse_radius<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("inverse_radius", 0.0, 24.0, f32::deserialize(d)?)
+}
+
 fn hover_border<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("border", 0.0, 3.0, f32::deserialize(d)?)
 }
 
 fn hover_shadow<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("shadow", 0.0, 1.0, f32::deserialize(d)?)
-}
-
-fn hover_gap<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    within("gap", 0.0, 40.0, f32::deserialize(d)?)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]

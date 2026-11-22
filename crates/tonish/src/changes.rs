@@ -106,6 +106,15 @@ impl Changes {
         }
     }
 
+    /// Its settings without the [`RETIRED`](crate::config::RETIRED) ones,
+    /// which an older settings panel wrote, so that the next write leaves
+    /// them out.
+    fn retire(&mut self) {
+        for path in crate::config::RETIRED {
+            self.unset(path);
+        }
+    }
+
     /// As a Luau script that returns them, nested as the settings are.
     pub fn luau(&self) -> String {
         #[derive(Default)]
@@ -154,6 +163,7 @@ impl Changes {
         let mut changes = Self::default();
         flatten(&table, "", &mut changes)?;
         changes.rename();
+        changes.retire();
         Ok(changes)
     }
 
@@ -317,6 +327,16 @@ mod tests {
         assert!(!c.sets("hover.layout"));
         let wrong = Changes::parse("return { hover = { layout = \"grid\" } }").unwrap();
         assert!(wrong.sets("hover.layout") && !wrong.sets("hover.detail"));
+    }
+
+    /// A setting an older settings panel wrote, which this tonish lacks:
+    /// left out, and the rest kept.
+    #[test]
+    fn a_write_leaves_a_retired_setting_out() {
+        let c = Changes::parse("return { hover = { gap = 6, size = 1.2 } }").unwrap();
+        assert!(!c.sets("hover.gap"));
+        assert_eq!(c.0.get("hover.size"), Some(&Value::Number(1.2)));
+        assert!(!c.luau().contains("gap"), "{}", c.luau());
     }
 
     #[test]

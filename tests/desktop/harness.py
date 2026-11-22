@@ -28,6 +28,7 @@ OUT = Path(__file__).resolve().parent / "out"
 # As `Theme::builtin` has them, which no test's settings change.
 SURFACE = (0x11, 0x13, 0x18)
 PRIMARY = (0xC9, 0xA9, 0x6E)
+OUTLINE = (0x3A, 0x3E, 0x48)
 
 SWAY = """\
 output HEADLESS-2 mode 3840x2160@60Hz scale 2 position 0 0

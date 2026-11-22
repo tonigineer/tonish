@@ -9,7 +9,7 @@ use crate::frame::{self, Tile};
 use crate::icons::symbols::Symbols;
 use crate::liquid;
 use crate::theme::Theme;
-use crate::widgets::{Pen, launcher, sheet};
+use crate::widgets::{Pen, hover, launcher, sheet};
 
 /// The settings' sheet grows from this share of its size to all of it, as
 /// it opens, about its middle; what it holds shows over the rest of the
@@ -115,9 +115,10 @@ impl Shell {
         let mut layers = liquid::Layers::default();
         let mut bars = Vec::new();
         for &p in &cards {
-            // A hover and the settings are no liquid: plain cards, which
-            // their content's turn draws, so that they never come out of the
-            // bar as a panel does.
+            // A hover and the settings are no liquid, which would give a
+            // hover a neck, a wobble and a grip, and draw the bar's body on
+            // the popup: plain cards, the hovers drawn below and the
+            // settings in their content's turn.
             if p.is_passive() || p.is_modal() {
                 continue;
             }
@@ -135,7 +136,6 @@ impl Shell {
                 bars.push(p.spec.parent.1);
             }
         }
-        layers.draw(paint.scene);
         let now = Zoned::now();
         let mut pen = Pen {
             fonts: &mut self.fonts,
@@ -145,6 +145,26 @@ impl Shell {
             controls: m.config.controls,
             icons: Symbols::from_config(&m.config),
         };
+        // The hovers' badges before the liquid, so that the panel a click on
+        // the widget opens grows out of the bar over its badge, which folds
+        // back into the bar under it.
+        let look = m.config.hover;
+        let em = m.config.font.size * look.size;
+        let open = (self.others.iter().map(|o| (&o.card, o.content)))
+            .chain((self.popup.iter()).map(|p| (p, self.content)));
+        for (p, content) in open {
+            let Content::Hover(name) = content else {
+                continue;
+            };
+            if p.spec.parent.0 != output {
+                continue;
+            }
+            if let Some(h) = m.widget(p.spec.parent.1, name).and_then(|w| w.hover(&now)) {
+                let (rest, grow) = (p.rest_rect(), p.pose().grow);
+                hover::draw_badge(&h, paint.scene, &mut pen, &p.edge, rest, grow, em, &look);
+            }
+        }
+        layers.draw(paint.scene);
         // What the bars hold, on the bars drawn here.
         let size = m.size();
         for panel in bars.iter().filter_map(|&s| m.panel(s)) {
@@ -179,44 +199,8 @@ impl Shell {
                         w.draw_panel(paint.scene, rect, fade, pointer, &mut pen);
                     }
                 }
-                Content::Hover(name) => {
-                    // At its own size and place from the first frame, fading
-                    // in as it opens and out as it folds, a few pixels
-                    // sliding toward its place, as a tooltip shows.
-                    let look = m.config.hover;
-                    let shown = pose.opened().clamp(0.0, 1.0);
-                    let [a, b] = p.rest_rect();
-                    let slide = (1.0 - shown) * 4.0;
-                    let (dx, dy) = p.edge.vector((0.0, -slide));
-                    let rect = [
-                        Point::new(a.x + dx, a.y + dy),
-                        Point::new(b.x + dx, b.y + dy),
-                    ];
-                    let [p0, p1] = rect;
-                    let r = look.radius.min((p1.x - p0.x).min(p1.y - p0.y) / 2.0);
-                    sheet::shadow(paint.scene, rect, r, look.shadow * shown);
-                    paint.scene.push(renderer::RoundedRect {
-                        p0,
-                        p1,
-                        radii: [r; 4],
-                        color: self.theme.surface.alpha(shown),
-                    });
-                    let edge = self.theme.on_surface.alpha(0.18 * shown);
-                    sheet::border(paint.scene, rect, r, look.border, edge);
-                    let fade = shown;
-                    if let Some(h) = m.widget(surface, name).and_then(|w| w.hover(&now)) {
-                        let em = m.config.font.size * look.size;
-                        crate::widgets::hover::draw(
-                            &h,
-                            paint.scene,
-                            &mut pen,
-                            rect,
-                            em,
-                            fade,
-                            &look,
-                        );
-                    }
-                }
+                // Drawn before the liquid, above.
+                Content::Hover(_) => {}
                 Content::Settings => {
                     if p.is_modal() {
                         let from = paint.scene.shapes.len();

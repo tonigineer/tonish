@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use mlua::{Table, Value};
 use renderer::Rgba;
 
-use super::lua::{run, state};
+use super::lua::{retire, run, state};
 use super::*;
 use crate::icons::sets::IconSet;
 use crate::icons::symbols::IconStyle;
@@ -89,12 +89,13 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         hover: HoverLook {
             delay: 500.0,
             detail: HoverDetail::Detailed,
+            style: HoverStyle::Drop,
             size: 0.9,
             radius: 10.0,
+            inverse_radius: 8.0,
             border: 1.0,
             shadow: 0.6,
             colors: true,
-            gap: 6.0,
         },
         theme: ThemeSetting {
             scheme: "Tonish".into(),
@@ -339,7 +340,15 @@ fn the_shipped_file_sets_every_setting() {
     let spacer = ["unused", "width"];
     assert_eq!(keys(&shipped.get("spacer").unwrap()), spacer);
     let hover = [
-        "border", "colors", "delay", "detail", "gap", "radius", "shadow", "size",
+        "border",
+        "colors",
+        "delay",
+        "detail",
+        "inverse_radius",
+        "radius",
+        "shadow",
+        "size",
+        "style",
     ];
     assert_eq!(keys(&shipped.get("hover").unwrap()), hover);
     let bar = [
@@ -500,6 +509,10 @@ fn the_types_name_every_setting_and_constant() {
         assert!(TYPES.contains(&format!("{constant}: IconSet")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
+    for (constant, value) in HOVER_STYLE {
+        assert!(TYPES.contains(&format!("{constant}: HoverStyle")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
     for (constant, value) in PING_STYLE {
         assert!(TYPES.contains(&format!("{constant}: PingStyle")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
@@ -535,6 +548,20 @@ fn every_icon_style_and_set_has_a_constant() {
     for (constant, value) in ICON_SET {
         let text = format!("return {{ icons = {{ set = IconSet.{constant} }} }}");
         assert_eq!(settings(&text).unwrap().icons.set.value(), value);
+    }
+}
+
+#[test]
+fn every_hover_style_has_a_constant() {
+    let styles = [
+        HoverStyle::Drop,
+        HoverStyle::Underlined,
+        HoverStyle::Outlined,
+    ];
+    assert_eq!(HOVER_STYLE.len(), styles.len());
+    for ((constant, _), style) in HOVER_STYLE.into_iter().zip(styles) {
+        let text = format!("return {{ hover = {{ style = HoverStyle.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().hover.style, style);
     }
 }
 
@@ -817,6 +844,56 @@ fn a_misspelt_icon_style_is_an_error() {
     );
     let err = settings(r#"return { icons = { style = "glo" } }"#).unwrap_err();
     assert!(err.starts_with("config.luau: icons.style: "), "{err}");
+}
+
+#[test]
+fn a_misspelt_hover_style_names_the_styles() {
+    let err = settings("return { hover = { style = HoverStyle.Dropped } }").unwrap_err();
+    let named = "HoverStyle has no Dropped, only Drop, Underlined, Outlined";
+    assert!(err.contains(named), "{err}");
+    let err = settings(r#"return { hover = { style = "dropped" } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: hover.style: "), "{err}");
+    assert!(err.contains("`drop`, `underlined`, `outlined`"), "{err}");
+}
+
+#[test]
+fn the_hover_s_inverse_radius_is_checked_from_0_to_24() {
+    for radius in [0.0, 24.0] {
+        let text = format!("return {{ hover = {{ inverse_radius = {radius} }} }}");
+        assert_eq!(settings(&text).unwrap().hover.inverse_radius, radius);
+    }
+    for radius in ["-1", "25"] {
+        let text = format!("return {{ hover = {{ inverse_radius = {radius} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(
+            err.starts_with("config.luau: hover.inverse_radius: "),
+            "{err}"
+        );
+        let outside = format!("inverse_radius {radius} is outside 0 to 24");
+        assert!(err.contains(&outside), "{err}");
+    }
+}
+
+/// Left out rather than an error, from the user's file and the settings
+/// panel's alike, a `hover` that sets nothing else included; and named
+/// as a file is read, for the warning.
+#[test]
+fn a_file_that_sets_the_hover_s_old_gap_loads_without_it() {
+    let gap = "return { hover = { gap = 6 } }";
+    assert_eq!(settings(gap), Ok(Config::default()));
+    let changes = "return { hover = { gap = 6, size = 1.2 } }";
+    let config = evaluate(gap, "=config.luau", &stand_in(), Some(changes)).unwrap();
+    assert_eq!(config.hover.size, 1.2);
+    let lua = state(&stand_in()).unwrap();
+    let mine = run(&lua, changes, "=config.luau").unwrap();
+    assert_eq!(retire(&mine), Ok(vec!["hover.gap"]));
+    let hover: Table = mine.get("hover").unwrap();
+    assert_eq!(hover.get::<Option<f32>>("gap").unwrap(), None);
+    assert_eq!(hover.get::<f32>("size").unwrap(), 1.2);
+    let folder = Folder::new("config-retired");
+    let path = folder.path().join("config.luau");
+    fs::write(&path, gap).unwrap();
+    assert_eq!(read(&path).as_deref(), Ok(gap));
 }
 
 #[test]

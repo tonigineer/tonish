@@ -2,8 +2,7 @@
 //! new widget's panel needs nothing of its own for it: their width and the
 //! room in from their sides at the shipped size, the sizes and shades of
 //! their text, and the pieces they are built of: a heading, rows, tiles
-//! that group what belongs together, and the shadow and the line round a
-//! card that floats apart from the bar, as a hover or the settings.
+//! that group what belongs together, and the shadow under a card.
 
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape};
 
@@ -320,34 +319,27 @@ pub(crate) fn card(
     scene.push(rounded(Rgba::from_hex(0, 0.0)).outline(1.0, edge));
 }
 
-/// Under a card floating apart from the bar, `[p0, p1]`, rounded `r`, as
-/// a hover or the settings, a soft shadow as dark as `strength`: rounds
-/// growing out of it, fainter the further out, dropped a little, as nothing
-/// blurs here. Drawn before the card, which covers its middle.
+/// The rounds of a soft shadow, each how far it grows out of its card and
+/// how dark it is, and how far down the monitor all of them drop, in
+/// logical pixels: [`shadow`]'s, and an outlined hover's badge's, which
+/// grows its own shape by them to follow its concave corners.
+pub(crate) const SHADOW_ROUNDS: [(f32, f32); 4] =
+    [(1.0, 0.26), (3.0, 0.16), (6.0, 0.09), (10.0, 0.05)];
+pub(crate) const SHADOW_DROP: f32 = 3.0;
+
+/// Under a card `[p0, p1]`, rounded `r`, such as the sound's menu, a soft
+/// shadow as dark as `strength`: rounds growing out of it, fainter the
+/// further out, dropped a little, as nothing blurs here. Drawn before the
+/// card, which covers its middle.
 pub(crate) fn shadow(scene: &mut Scene, [p0, p1]: [Point; 2], r: f32, strength: f32) {
-    for (grow, a) in [(1.0, 0.26), (3.0, 0.16), (6.0, 0.09), (10.0, 0.05)] {
+    for (grow, a) in SHADOW_ROUNDS {
         scene.push(RoundedRect {
-            p0: Point::new(p0.x - grow, p0.y - grow + 3.0),
-            p1: Point::new(p1.x + grow, p1.y + grow + 3.0),
+            p0: Point::new(p0.x - grow, p0.y - grow + SHADOW_DROP),
+            p1: Point::new(p1.x + grow, p1.y + grow + SHADOW_DROP),
             radii: [r + grow; 4],
             color: Rgba::from_rgb(0, 0, 0, a * strength),
         });
     }
-}
-
-/// Round a card floating apart from the bar, `[p0, p1]`, rounded `r`, a
-/// line `width` wide, which a panel draws as part of its liquid instead.
-pub(crate) fn border(scene: &mut Scene, [p0, p1]: [Point; 2], r: f32, width: f32, ink: Rgba) {
-    if width <= 0.0 {
-        return;
-    }
-    let card = RoundedRect {
-        p0,
-        p1,
-        radii: [r; 4],
-        color: Rgba::from_rgb(0, 0, 0, 0.0),
-    };
-    scene.push(card.outline(width, ink));
 }
 
 /// A meter in `room`, filled to `share` in `color` over a track in `track`,

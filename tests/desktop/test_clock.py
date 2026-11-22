@@ -1,15 +1,17 @@
 import re
 import time
 
-from harness import SURFACE
+import pytest
+from harness import OUTLINE, SURFACE
 
 # The clock at the end of the bar along the top, 44 high, and its panel
 # below it, 280 wide, which docks no nearer the bar's end than 1766.
 ON_CLOCK = (1880, 22)
 IN_PANEL = (1750, 300)
-# The clock's hover, a card floating 6 under the bar, from 50: in the room
-# above its text.
-IN_HOVER = (1850, 55)
+# The clock's hover, a badge from 1723 to 1912 hanging from the bar's edge
+# at 44 down to 110, its concave corners curving out of the edge 8 either
+# side of it: just under the edge, above its text.
+IN_HOVER = (1850, 47)
 
 
 def on_the_left_monitor(desktop):
@@ -54,6 +56,32 @@ def test_resting_on_the_clock_shows_its_hover_until_the_pointer_leaves(desktop):
     desktop.assert_color(IN_PANEL, SURFACE, present=False)
     desktop.move(900, 20)
     desktop.wait_for_color(IN_HOVER, SURFACE, present=False)
+
+
+@pytest.mark.local
+def test_resting_on_the_clock_hangs_a_badge_from_the_bar(desktop):
+    desktop.wait_for_panels()
+    desktop.move(*ON_CLOCK)
+    desktop.wait_for_color(IN_HOVER, SURFACE)
+    desktop.wait_until_still()
+    # From the bar's edge on, with no gap, and its concave corner filled
+    # where the edge meets its side, but not a few pixels further along.
+    desktop.assert_color((1880, 44), SURFACE)
+    desktop.assert_color((1720, 44), SURFACE)
+    desktop.assert_color((1705, 46), SURFACE, present=False)
+
+
+@pytest.mark.local
+def test_an_outlined_badge_draws_its_line_round_it(desktop):
+    desktop.configure("return { hover = { style = HoverStyle.Outlined, border = 3 } }")
+    desktop.move(*ON_CLOCK)
+    desktop.wait_for_color(IN_HOVER, SURFACE)
+    desktop.wait_until_still()
+    # Along its far side, from 107 to 110, inside which it is filled, and
+    # round its concave corner, 8 round (1715, 52), into the bar's edge.
+    desktop.assert_color((1800, 108), OUTLINE)
+    desktop.assert_color((1800, 104), SURFACE)
+    desktop.assert_color((1721, 45), OUTLINE)
 
 
 def test_a_click_on_the_clock_opens_its_panel_in_its_hover_s_place(desktop):

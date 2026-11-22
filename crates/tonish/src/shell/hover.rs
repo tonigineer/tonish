@@ -113,7 +113,7 @@ impl Shell {
     }
 
     /// The hover, once it is due, of the widget the pointer rests on, on a
-    /// card as large as its text: only where no card shows, since one the
+    /// badge as large as its text: only where no card shows, since one the
     /// user opened matters more.
     pub(super) fn show_hover(&mut self) {
         let Some(r) = self.resting.filter(|r| !r.shown) else {
@@ -146,7 +146,7 @@ impl Shell {
             middle: r.pointer,
             ..r.at
         };
-        if let Some(card) = self.float_hover(under, size, look.gap) {
+        if let Some(card) = self.hang_hover(under, size, &look) {
             self.show(card, Content::Hover(r.name));
             self.draw_popup_again();
         }

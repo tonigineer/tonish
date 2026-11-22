@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use engine::Output;
 use mlua::{Lua, Table, Value, VmState};
+use tracing::warn;
 
 use super::*;
 
@@ -80,6 +81,14 @@ pub(super) const ICON_STYLE: [(&str, &str); 9] = [
     ("Glow", "glow"),
 ];
 
+/// The global `HoverStyle`, as [`ORIENTATION`] is `Orientation`, for
+/// [`HoverStyle`].
+pub(super) const HOVER_STYLE: [(&str, &str); 3] = [
+    ("Drop", "drop"),
+    ("Underlined", "underlined"),
+    ("Outlined", "outlined"),
+];
+
 /// The global `IconSet`, as [`ORIENTATION`] is `Orientation`, for
 /// [`IconSet`](crate::icons::sets::IconSet).
 pub(super) const ICON_SET: [(&str, &str); 9] = [
@@ -144,11 +153,13 @@ pub(super) fn evaluate_once(
     let shipped = run(&lua, DEFAULT, "=default-config.luau")?;
     let mine = run(&lua, text, name)?;
     rename(&mine, name)?;
+    retire(&mine)?;
     merge(&shipped, &mine).map_err(message)?;
     // The settings panel's, over the user's.
     if let Some(changes) = changes {
         let theirs = run(&lua, changes, "=changes.luau")?;
         rename(&theirs, "=changes.luau")?;
+        retire(&theirs)?;
         merge(&shipped, &theirs).map_err(message)?;
     }
     // With the path to the setting, such as bar.thickness, because the table
@@ -184,6 +195,7 @@ pub(super) fn state(monitor: &Output) -> mlua::Result<Lua> {
     constants(&lua, "Look", &LOOK)?;
     constants(&lua, "IconStyle", &ICON_STYLE)?;
     constants(&lua, "IconSet", &ICON_SET)?;
+    constants(&lua, "HoverStyle", &HOVER_STYLE)?;
     constants(&lua, "PingStyle", &PING_STYLE)?;
     constants(&lua, "Label", &LABEL)?;
     constants(&lua, "Meter", &METER)?;
@@ -281,6 +293,21 @@ impl Renamed {
     }
 }
 
+/// Settings an older tonish had and this one doesn't, which a file may
+/// still set: left out, rather than an error, so that a file written for
+/// that tonish keeps working, as [`RENAMED`] keeps a renamed one working.
+/// `hover.gap` set how far the hover floated from the bar, before it hung
+/// from it.
+pub const RETIRED: &[&str] = &["hover.gap"];
+
+/// The table at `path` in `settings`, such as `hover` or `animation.popout`,
+/// if it sets one there.
+fn section(settings: &Table, path: &str) -> Option<Table> {
+    (path.split('.')).try_fold(settings.clone(), |t, key| {
+        t.raw_get::<Option<Table>>(key).ok().flatten()
+    })
+}
+
 /// Each setting `mine`, from the file `name`, sets by its old name, under
 /// its new one. Before the merge, since the shipped table sets the new
 /// name, which would win over the old one in the table merged. A file
@@ -290,10 +317,7 @@ fn rename(mine: &Table, name: &str) -> Result<(), String> {
     for r in RENAMED {
         let (path, old) = r.old.rsplit_once('.').unwrap_or_default();
         let (_, new) = r.new.rsplit_once('.').unwrap_or_default();
-        let section = (path.split('.')).try_fold(mine.clone(), |t, key| {
-            t.raw_get::<Option<Table>>(key).ok().flatten()
-        });
-        let Some(section) = section else {
+        let Some(section) = section(mine, path) else {
             continue;
         };
         let value: Value = section.raw_get(old).map_err(message)?;
@@ -321,6 +345,24 @@ fn rename(mine: &Table, name: &str) -> Result<(), String> {
         section.raw_set(new, to).map_err(message)?;
     }
     Ok(())
+}
+
+/// Takes each of [`RETIRED`] that `mine` sets out of it, before the merge,
+/// where the shipped table, which doesn't know them, would take them in and
+/// fail. Returns those it took out.
+pub(super) fn retire(mine: &Table) -> Result<Vec<&'static str>, String> {
+    let mut retired = Vec::new();
+    for &setting in RETIRED {
+        let (path, key) = setting.rsplit_once('.').unwrap_or_default();
+        let Some(section) = section(mine, path) else {
+            continue;
+        };
+        if !section.raw_get::<Value>(key).map_err(message)?.is_nil() {
+            section.raw_set(key, Value::Nil).map_err(message)?;
+            retired.push(setting);
+        }
+    }
+    Ok(retired)
 }
 
 /// Section by section, at every depth, so that a section the script sets in
@@ -359,10 +401,17 @@ pub(super) fn message(e: mlua::Error) -> String {
     }
 }
 
-/// Also checks that it runs, for the stand-in monitor.
+/// Also checks that it runs, for the stand-in monitor, and names each
+/// retired setting it sets: here, where a file is read once at every save,
+/// rather than as it runs, once for every monitor and twice at a scale.
 pub fn read(path: &Path) -> Result<String, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    evaluate(&text, &chunk(path), &stand_in(), None)?;
+    let name = chunk(path);
+    evaluate(&text, &name, &stand_in(), None)?;
+    let lua = state(&stand_in()).map_err(|e| format!("cannot run the settings: {e}"))?;
+    for setting in retire(&run(&lua, &text, &name)?)? {
+        warn!(setting = %setting, file = %path.display(), "a setting tonish no longer has is left out");
+    }
     Ok(text)
 }
 

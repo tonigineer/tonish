@@ -154,12 +154,13 @@ The [settings](#changing-settings-in-tonish) set all of these but `max_fps` at o
 |---|---|---|
 | `delay` | How long the pointer rests on a widget before its [hover](#hovers) shows, in milliseconds, from 0 to 3000. | `500` |
 | `detail` | How much it shows: `"detailed"` its lead figure under a heading, the line of its last minute where the widget keeps one, and a few facts; `"simple"` its lead figure on one line, with the line or the next figure. `layout`, its old name, is still read, `"column"` as `"detailed"` and `"row"` as `"simple"`; where a file sets both, `detail` wins. | `"detailed"` |
+| `style` | How the badge it shows on looks: `HoverStyle.Drop`, in the bar's colour, swelling out of the bar as a panel does; `HoverStyle.Underlined`, in the bar's colour, sliding out from behind the bar with a line in the colour of its lead figure along its far side; or `HoverStyle.Outlined`, sliding out with a line round it and a shadow under it. | `HoverStyle.Drop` |
 | `size` | Its text, as a share of the `font` settings' size, from 0.6 to 1.5. | `0.9` |
-| `radius` | How round its corners are, in pixels, from 0 to 24. | `10` |
-| `border` | The width of the line round it, in pixels, from 0 to 3. `0` draws none. | `1` |
-| `shadow` | How dark the shadow under it is, from 0, none, to 1. | `0.6` |
+| `radius` | How round the badge's far corners are, in pixels, from 0 to 24, and at most half as round as the badge is deep. | `10` |
+| `inverse_radius` | How round the concave corners are where the badge curves out of the bar, in pixels, from 0 to 24, and at most as round as the badge is deep, less its far corners. `0` meets the bar square. | `8` |
+| `border` | The width of the line round an outlined badge, in pixels, from 0 to 3. `0` draws none. | `1` |
+| `shadow` | How dark an outlined badge's shadow is, from 0, none, to 1. | `0.6` |
 | `colors` | `true` draws each figure's mark and the line of its last minute in the [colour scheme's](#the-colours) colours, `false` all in its text's. | `true` |
-| `gap` | How far it floats from the bar, in pixels, from 0 to 40. | `6` |
 
 | `frame` | Values | Default |
 |---|---|---|
@@ -192,7 +193,7 @@ With `width` and `inverse_radius` both at 0 there is no frame. With either set, 
 | `capsule` | `true` draws a [capsule](#the-bars-widgets) round the clock alone, shaped as `widgets.capsule` says. Every widget has this setting: `os`, `launcher`, `workspaces`, `net`, `system`, `gpu`, `sound`, `network`, `vpn`, `bluetooth`, `updates`, `tray`, `switch` and `clock`. | `false` |
 | `format` | What the clock shows on the bar: text with times in braces, each `{:` and a format as [strftime](https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html) writes one and `}`. `"{:%H:%M}"` is `14:05`, `"{:%-I:%M %p}"` is `2:05 PM`, and `"{:%H:%M %a, %d. %b}"` is `14:05 Wed, 04. Nov`. With seconds, as in `"{:%H:%M:%S}"`, the clock changes every second rather than every minute. `{{` and `}}` stand for the braces themselves. | `"{:%H:%M}"` |
 | `panel` | What [its panel](#the-clock) shows above the month, as `format`: a line after each `\n`, the first large, the others under it. | `"{:%H:%M}\n{:%A, %-d %B %Y}"` |
-| `hover` | What a small card under the clock shows while the pointer rests on it, as `format`. `""` shows none. | `"{:%A, %-d %B %Y}"` |
+| `hover` | What the badge under the clock shows while the pointer rests on it, as `format`. `""` shows none. | `"{:%A, %-d %B %Y}"` |
 
 | `switch` | Values | Default |
 |---|---|---|
@@ -374,11 +375,21 @@ Widgets fit the bar. On a bar too thin for one, it shrinks until it fits across 
 
 ### Hovers
 
-Rest the pointer on a widget for half a second, `hover.delay`, and its hover shows, on a small card of its own, floating `hover.gap` under the widget, apart from the bar, with a line round it and a shadow under it, so that it is never taken for a panel. It leads with the widget's most important figure, such as the CPU's use or the download, then a few facts, the most important first. Each is told apart by a small picture, a sign or a dot, in a colour of the [colour scheme](#the-colours). Where the widget keeps the figure's history, as the system, the GPU and the traffic do, the hover draws its last minute as a line with a soft fill under it, from the minute's low to its high.
+Rest the pointer on a widget for half a second, `hover.delay`, and its hover shows, on a small badge that hangs from the bar under the widget, joined to the bar by concave corners so that it reads as part of it. `hover.style` chooses how the badge looks:
 
-With `hover.detail` `"detailed"`, as shipped, a heading names the lead figure and gives its value at the right. Under it come the line of the last minute, as wide as the card, with its low, mean and high, and then the facts, each a small row of its picture, its name and its value at the right. A hover shows two facts under a line and three without one, however many its widget knows, so that it stays small. With `"simple"`, the hover is one line: the lead figure's picture and value, then the line of its last minute, or without one, the next figure, faint.
+- `HoverStyle.Drop`, as shipped, is in the bar's colour, with no line and no shadow. It swells out of the bar as a panel does, its corners growing with it, and what it says fades in once it is nearly out.
+- `HoverStyle.Underlined` is in the bar's colour too, and slides straight out from behind the bar's edge, with a line along its far side in the colour of the figure it leads with, or with `hover.colors` `false`, its text's.
+- `HoverStyle.Outlined` slides out as Underlined does, with a line `hover.border` wide along its concave corners and round it, and a shadow under it, `hover.shadow` dark.
 
-The hover takes no clicks and shows once each time the pointer comes onto the widget, and after a click on the widget, not until the pointer has left it and come back; it folds a moment after the pointer leaves, or as a click on the widget opens the widget's panel in its place. What each widget's hover shows is under the widget. The `hover` settings shape them all.
+The badge hangs as near under its widget as leaves its concave corners on the bar's straight edge, so near the end of a short bar it moves along toward the bar's middle. On a bar shorter than the badge, it hangs from the bar's middle, and its corners shrink to the room the bar leaves beside it.
+
+The hover leads with the widget's most important figure, such as the CPU's use or the download, then a few facts, the most important first. Each is told apart by a small picture, a sign or a dot, in a colour of the [colour scheme](#the-colours). Where the widget keeps the figure's history, as the system, the GPU and the traffic do, the hover draws its last minute as a line with a soft fill under it, from the minute's low to its high.
+
+With `hover.detail` `"detailed"`, as shipped, a heading names the lead figure and gives its value at the right. Under it come the line of the last minute, as wide as the badge, with its low, mean and high, and then the facts, each a small row of its picture, its name and its value at the right. A hover shows two facts under a line and three without one, however many its widget knows, so that it stays small. With `"simple"`, the hover is one line: the lead figure's picture and value, then the line of its last minute, or without one, the next figure, faint.
+
+The hover takes no clicks and shows once each time the pointer comes onto the widget, and after a click on the widget, not until the pointer has left it and come back. It goes back into the bar a moment after the pointer leaves, or as a click on the widget opens the widget's panel, which grows out of the bar over it. What each widget's hover shows is under the widget. The `hover` settings shape them all.
+
+Earlier versions of tonish floated the hover on a card of its own, `hover.gap` under the bar. A file that still sets `hover.gap` works: tonish leaves the setting out, and each time it reads the file, as it starts and at every save, the [log](logging.md) warns `a setting tonish no longer has is left out`, with the setting and the file. The settings leave it out of `changes.luau` the next time they write it.
 
 ## Icons
 
@@ -414,7 +425,7 @@ A set keeps its own drawing in every style, but for Glow, whose halo lights ever
 
 ## The clock
 
-The clock sits where [`widgets`](#the-bars-widgets) puts it, at the bar's end as shipped. Rest the pointer on it, and its [hover](#hovers) leads with its `hover`, such as the date, then the time zone, with how much of the day has gone, and the week, with how much of the year. A left click on the clock opens its panel, in the hover's place if it shows, which hangs from the bar below it, as every [panel](#panels) does, under the heading with its time zone, its `panel`'s lines, the time large and the date under it as shipped, and the month, today marked. Another click on the clock closes it, and the panel pulls off the bar, docks and pins as [any panel](#panels) does. `tonish msg clock` prints the time it shows, and `tonish msg clock toggle` opens or closes its panel; see [Messages](running.md#messages).
+The clock sits where [`widgets`](#the-bars-widgets) puts it, at the bar's end as shipped. Rest the pointer on it, and its [hover](#hovers) leads with its `hover`, such as the date, then the time zone, with how much of the day has gone, and the week, with how much of the year. A left click on the clock opens its panel, over its hover if it shows, which hangs from the bar below it, as every [panel](#panels) does, under the heading with its time zone, its `panel`'s lines, the time large and the date under it as shipped, and the month, today marked. Another click on the clock closes it, and the panel pulls off the bar, docks and pins as [any panel](#panels) does. `tonish msg clock` prints the time it shows, and `tonish msg clock toggle` opens or closes its panel; see [Messages](running.md#messages).
 
 A broken `format`, `panel` or `hover`, such as one with a brace left open or a lone `%` in its braces, is an error, as any wrong value is. So is a `format` or a `panel` without a time in braces, such as `"%H:%M"`, the form of earlier versions of tonish, which would show itself rather than the time.
 
@@ -686,7 +697,7 @@ A monitor that appears while tonish runs, and that the file fails for, gets the 
 - **An empty `font.family`, a `font.size` under 1, or a `font.weight` outside 1 to 1000** is an error, and so is the same in `net.font`.
 - **A colour that isn't `#rrggbb` or `#rrggbbaa`**, such as `"red"`, is an error.
 - **A widget the `widgets` lists don't know**, or one but `"spacer"` twice in the same list, is an error, which names the widgets there are.
-- **A number of `panel`, `hover`, `widgets.capsule`, `net`, `system`, `gpu`, `launcher`, `sound` or `tray` outside the range its table gives**, such as `net.seconds = 2`, is an error. So is a blank `net.ping_host`, a launcher mode's `color` that is none of `"accent"`, `"second"` and `"alert"`, nor `"#rrggbb"`, and a word of `tray.click`, `hover.detail`, its old name `hover.layout`, or `workspaces` that its table doesn't list.
+- **A number of `panel`, `hover`, `widgets.capsule`, `net`, `system`, `gpu`, `launcher`, `sound` or `tray` outside the range its table gives**, such as `net.seconds = 2`, is an error. So is a blank `net.ping_host`, a launcher mode's `color` that is none of `"accent"`, `"second"` and `"alert"`, nor `"#rrggbb"`, and a word of `tray.click`, `hover.detail`, its old name `hover.layout`, `hover.style`, or `workspaces` that its table doesn't list.
 - **A spring that would never move or never stop**, with a `stiffness` under 1 or a `damping` under 0.05, is an error. So is a `detaching.distance` under 20 pixels, where the neck starts, or a `pull` outside 0 to 0.9: at 1 the bar would hold the panel for good.
 
 At start, a broken file is an error that ends tonish: it prints what's wrong and exits with 1.

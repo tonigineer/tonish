@@ -1,6 +1,7 @@
 //! The controls on the rows, and what a press on each sets.
 
 use super::*;
+use crate::config::HoverStyle;
 use crate::icons::sets::IconSet;
 use crate::icons::symbols::{Drawn, IconStyle};
 use crate::settings::picker::{picker_height, picker_width};
@@ -16,6 +17,30 @@ fn a_toggle_and_a_choice_change_their_setting_at_a_press() {
     let at = control(&mut s, "bar.orientation");
     let vertical = Response::Change(vec![("bar.orientation", Value::Text("vertical".into()))]);
     assert_eq!(press(&mut s, at, &config), vertical);
+}
+
+/// Each of its three segments sets its style, which the row then reads
+/// back from the settings, so that the segment chosen shows lit: Drop's
+/// last, which a press on changes nothing while it is the style.
+#[test]
+fn the_hover_s_style_row_sets_each_style() {
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    let segments = targets(&show(&mut s, "hover.style"));
+    assert_eq!(segments.len(), 3);
+    let r = row("hover.style");
+    for (i, word, style) in [
+        (1, "underlined", HoverStyle::Underlined),
+        (2, "outlined", HoverStyle::Outlined),
+        (0, "drop", HoverStyle::Drop),
+    ] {
+        let value = Value::Text(word.into());
+        let set = Response::Change(vec![("hover.style", value.clone())]);
+        assert_eq!(press(&mut s, middle(segments[i].1), &config), set);
+        (r.set)(&mut config, &value);
+        assert_eq!(config.hover.style, style);
+        assert_eq!((r.get)(&config), value);
+    }
 }
 
 #[test]

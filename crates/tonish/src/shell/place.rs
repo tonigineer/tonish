@@ -1,10 +1,11 @@
 use engine::{Button, OutputId, PopupSpec, Side, SurfaceId};
 
 use super::{Content, Shell, Spot};
+use crate::config::HoverLook;
 use crate::frame;
 use crate::liquid;
 use crate::panel::{Anchor, Orientation};
-use crate::widgets::{Pressed, Widget, launcher};
+use crate::widgets::{Pressed, Widget, hover, launcher};
 
 /// Where a card hangs from a panel, as [`Shell::place`] finds it.
 pub(super) struct Place {
@@ -37,25 +38,34 @@ impl Shell {
         Some(card)
     }
 
-    /// A hover's card of `size`, free, a little past the bar's inner edge
-    /// under the widget at `at`, and as far along as the monitor leaves it
-    /// room: apart from the bar, so that it is never taken for a panel.
-    pub(super) fn float_hover(&self, at: Spot, size: (f32, f32), gap: f32) -> Option<liquid::Card> {
+    /// A hover's badge of `size`, its near side on the bar's inner edge,
+    /// under `at`, but no nearer the bar's ends than its straight edge
+    /// leaves room for the badge's concave corners: past that, they would
+    /// curve out of nothing. On a bar too short for that, it hangs from the
+    /// bar's middle, and its corners shrink to the room left beside it as
+    /// it is drawn. Its card is free and passive, so that it never docks,
+    /// moves another card or takes the pointer as a panel does.
+    pub(super) fn hang_hover(
+        &self,
+        at: Spot,
+        size: (f32, f32),
+        look: &HoverLook,
+    ) -> Option<liquid::Card> {
         let place = self.place(at.output, at.surface, size)?;
         let (x, y) = place.spec.parent_at;
-        let bar = place.docks[0];
-        let (along, _) = bar
-            .edge
-            .local((x as f32 + at.middle.0, y as f32 + at.middle.1));
-        let (length, depth, screen) = match bar.edge.side {
-            Side::Below | Side::Above => (size.0, size.1, bar.edge.screen.0),
-            Side::Left | Side::Right => (size.1, size.0, bar.edge.screen.1),
+        let bar = place.docks[0].edge;
+        let (along, _) = bar.local((x as f32 + at.middle.0, y as f32 + at.middle.1));
+        let (length, depth) = liquid::along_across(bar.side, size);
+        let half = length / 2.0 + hover::inverse_radius(look, depth, bar.side);
+        let (first, last) = (bar.straight.0 + half, bar.straight.1 - half);
+        let along = if first <= last {
+            along.clamp(first, last)
+        } else {
+            (bar.straight.0 + bar.straight.1) / 2.0
         };
-        let half = length / 2.0 + 4.0;
-        let along = along.clamp(half, (screen - half).max(half));
         let anim = self.monitors.get(&at.output)?.config.animation;
         let mut card = liquid::Card::new(place.spec, place.docks, size, along, anim);
-        let middle = bar.edge.at(along, gap + depth / 2.0);
+        let middle = bar.at(along, depth / 2.0);
         // Passive first: floating that near the bar, a card that takes the
         // pointer is pulled onto it, as one let go there is.
         card.passive(true);

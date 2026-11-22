@@ -1,20 +1,24 @@
 //! What a widget shows while the pointer rests on it: the figure it leads
 //! with and a few facts, each by a picture or a dot in a colour, on a small
-//! card of its own floating under the widget, rather than hanging from the
-//! bar as its panel does, with a line round it and a shadow under it, as
-//! the `hover` settings shape them.
+//! badge hanging from the bar under the widget, joined to it by concave
+//! corners so that it reads as part of the bar, in the style `hover.style`
+//! picks.
 //!
 //! A widget only builds its [`Hover`]. This module alone lays it out,
 //! draws it and caps how many facts show, so that every widget's hover is
 //! the same design, and none can grow past the few lines `hover.detail`
 //! promises however much its widget knows.
 
-use renderer::{Circle, Point, Rgba, Scene};
+use engine::Side;
+use renderer::{Circle, Liquid, Point, Rgba, RoundedRect, Scene, Window};
 
-use super::{Align, Pen, sparkline};
-use crate::config::{HoverDetail, HoverLook};
+use super::{Align, Pen, sheet, sparkline};
+use crate::config::{HoverDetail, HoverLook, HoverStyle};
 use crate::fonts::{Family, Fonts};
+use crate::hang::{self, Edges};
 use crate::icons::symbols::Symbol;
+use crate::liquid::Edge;
+use crate::motion::smoothstep;
 use crate::theme::Theme;
 
 /// A hover: the figure it leads with, its last minute where the widget
@@ -218,6 +222,14 @@ const FILL: f32 = 0.18;
 /// The faint text's share of the text's colour.
 const FAINT: f32 = 0.55;
 
+/// In logical pixels, the width of the line along an underlined badge's
+/// far side, at its middle.
+const UNDERLINE: f32 = 2.0;
+/// What a drop says shows from the first share of its way out to the
+/// second: earlier, it would show past the badge while the badge is still
+/// a sliver.
+const DROP_TEXT: (f32, f32) = (0.55, 0.95);
+
 /// The hover's size in logical pixels, with its text `em` to the em, in
 /// the form `look.detail` picks.
 pub(crate) fn size(h: &Hover, fonts: &mut Fonts, em: f32, look: &HoverLook) -> (f32, f32) {
@@ -272,6 +284,225 @@ fn pair(fonts: &mut Fonts, label: &str, value: &str, size: f32) -> f32 {
     fonts.measure(Family::Sans, label, size) + apart + fonts.measure(Family::Sans, value, size)
 }
 
+/// The badge's corners and line, as `look` has them, before they are cut
+/// to its depth: a line only round an outlined badge.
+fn edges(look: &HoverLook) -> Edges {
+    Edges {
+        radii: [look.radius; 4],
+        inverse_radius: look.inverse_radius,
+        border: match look.style {
+            HoverStyle::Outlined => look.border,
+            HoverStyle::Drop | HoverStyle::Underlined => 0.0,
+        },
+    }
+}
+
+/// The radius of the concave corners of a badge `depth` deep, hanging from
+/// an edge on `side` of it, which takes that much room beside it along the
+/// edge: the shell hangs it no nearer the bar's ends.
+pub(crate) fn inverse_radius(look: &HoverLook, depth: f32, side: Side) -> f32 {
+    edges(look).fit(depth, side).inverse_radius
+}
+
+/// The hover `h` on its badge, which hangs from `edge` and is `rest` at
+/// rest, its near side on the edge. `grow` is how far it has come out of
+/// the bar, from 0 to 1 and past 1 while it overshoots: a drop swells to
+/// it, and the other styles slide out from behind the edge by it.
+///
+/// Its fill covers the bar's line where they join, by the edge's overlap,
+/// and nothing it draws reaches further into the bar, where the bar's own
+/// surface shows the widgets. Its concave corners shrink to the room the
+/// bar's straight edge leaves beside it.
+pub(crate) fn draw_badge(
+    h: &Hover,
+    scene: &mut Scene,
+    pen: &mut Pen,
+    edge: &Edge,
+    rest: [Point; 2],
+    grow: f32,
+    em: f32,
+    look: &HoverLook,
+) {
+    let t = pen.theme.clone();
+    let [a, b] = rest.map(|p| edge.local((p.x, p.y)));
+    let (start, end) = (a.0.min(b.0), a.0.max(b.0));
+    let (near, depth) = (a.1.min(b.1), (a.1 - b.1).abs());
+    let room = (start - edge.straight.0).min(edge.straight.1 - end);
+    let e = edges(look).fit(depth, edge.side);
+    let (radius, line) = (e.radii[0], e.border);
+    let curves = e.inverse_radius.min(room).max(0.0);
+    // Deep enough into the bar that the box's corners there hide in it,
+    // and that the fill a line's width in still reaches past the line, as
+    // a panel's card reaches into the bar.
+    let into = radius.max(line) + line + 1.0;
+    let (cover, fill) = (-edge.overlap, t.surface);
+    // What it says, laid out at its full size, so that it never reflows,
+    // and cut to where the badge shows.
+    let (shows, card, fade) = match look.style {
+        HoverStyle::Drop => {
+            // Its corners as round as the box's reach out of the bar lets
+            // them be without the round union bridging its far side to the
+            // edge, so that they go back in with the box and never ahead
+            // of it.
+            let deep = depth * grow.max(0.0);
+            let badge = Badge {
+                along: (start, end),
+                across: (near - into, near + deep),
+                radius,
+                blend: curves.min(deep),
+            };
+            scene.push(badge.liquid(edge, 0.0, cover, fill));
+            let shows = edge.rect((start, near), (end, near + deep));
+            (shows, rest, smoothstep(DROP_TEXT.0, DROP_TEXT.1, grow))
+        }
+        HoverStyle::Underlined | HoverStyle::Outlined => {
+            // In from as deep in the bar as the concave corners reach, the
+            // fill's inside a line included: any nearer, and the round
+            // union would bridge its far side to the edge before it comes
+            // out.
+            let hidden = into.max(curves + line);
+            let out = grow.clamp(0.0, 1.0);
+            let back = (1.0 - out) * (depth + hidden);
+            let (near, far) = (near - back, near + depth - back);
+            let badge = Badge {
+                along: (start, end),
+                across: (near - into, far),
+                radius,
+                blend: curves,
+            };
+            if look.style == HoverStyle::Underlined {
+                let ink = opaque(figure_color(h.lead.tone, &t, look), fill);
+                underline(scene, edge, &badge, ink);
+                let filled = Badge {
+                    across: (near - into, far - UNDERLINE),
+                    ..badge
+                };
+                scene.push(filled.liquid(edge, 0.0, cover, fill));
+            } else {
+                let drop = edge.local_vector((0.0, sheet::SHADOW_DROP));
+                for (by, a) in sheet::SHADOW_ROUNDS {
+                    let shade = Rgba::from_rgb(0, 0, 0, a * look.shadow * out);
+                    // From the edge out, so that no shadow falls on the bar.
+                    scene.push(badge.grown(by, drop).liquid(edge, 0.0, 0.0, shade));
+                }
+                scene.push(badge.liquid(edge, 0.0, cover, t.outline));
+                scene.push(badge.liquid(edge, line, cover, fill));
+            }
+            // Cut at the edge, so that it comes out from behind the bar.
+            (rest, edge.rect((start, near), (end, far)), 1.0)
+        }
+    };
+    let before = scene.set_window(Some(Window::new(shows)));
+    draw(h, scene, pen, card, em, fade, look);
+    scene.set_window(before);
+}
+
+/// A badge's box, along and across the bar's edge, rounded `radius`, and
+/// the radius of the concave corners that join it to the edge.
+#[derive(Clone, Copy, Debug)]
+struct Badge {
+    along: (f32, f32),
+    across: (f32, f32),
+    radius: f32,
+    blend: f32,
+}
+
+impl Badge {
+    /// The badge as one shape with the bar's edge, as a panel's card is
+    /// (`liquid::draw`): its concave corners are arcs of that shape, so
+    /// they go wherever the box goes, and no seam shows where they meet
+    /// it, as one does between a box and two fillets laid side by side,
+    /// which antialias the same column at a fractional position.
+    ///
+    /// Moved in by `inset`, it is the fill inside a line that wide, which
+    /// keeps its width round the corners and runs on along the edge into
+    /// the bar's. Nothing of it shows nearer the bar than `from`, across
+    /// the edge, or along it past the corners' far tips.
+    fn liquid(&self, edge: &Edge, inset: f32, from: f32, color: Rgba) -> Liquid {
+        let (a0, a1) = (self.along.0 + inset, self.along.1 - inset);
+        let (c0, c1) = (self.across.0 + inset, self.across.1 - inset);
+        let most = ((a1 - a0).min(c1 - c0) / 2.0).max(0.0);
+        let [p0, p1] = edge.rect((a0, c0), (a1, c1));
+        let (normal, offset) = edge.edge();
+        let (lo, hi) = (self.along.0 - self.blend, self.along.1 + self.blend);
+        // Past its far side by as much as the round union can raise it
+        // there, where the side comes within the corners' radius of the
+        // edge, and its antialiasing. Never short of `from`, which would
+        // turn the bounds round into the bar.
+        let out = (self.across.1 + self.blend + 1.0).max(from);
+        Liquid {
+            p0,
+            p1,
+            radii: [(self.radius - inset).clamp(0.0, most); 4],
+            normal,
+            offset: offset - inset,
+            blend: self.blend + inset,
+            wave: None,
+            bulge: None,
+            neck: None,
+            extent: [edge.straight.0 + inset, edge.straight.1 - inset],
+            bounds: edge.rect((lo, from), (hi, out)),
+            color,
+        }
+    }
+
+    /// Grown `by` on every side, for a round of its shadow, and moved by
+    /// `drop`, along and across, but no nearer the edge on its near side,
+    /// whose corners would show out of the bar.
+    fn grown(&self, by: f32, (along, across): (f32, f32)) -> Badge {
+        Badge {
+            along: (self.along.0 - by + along, self.along.1 + by + along),
+            across: (
+                self.across.0 - by + across.min(0.0),
+                self.across.1 + by + across,
+            ),
+            radius: self.radius + by,
+            blend: self.blend,
+        }
+    }
+}
+
+/// An underlined badge's line, a pixel in from its sides, from the edge to
+/// its far side, under its fill with its far side drawn in. What the fill
+/// leaves of it is a line along the far side that thins round the far
+/// corners to nothing at the sides. As wide as the fill, the line's colour
+/// would show along their antialiased sides.
+fn underline(scene: &mut Scene, edge: &Edge, badge: &Badge, color: Rgba) {
+    let far = badge.across.1;
+    if far <= 0.0 {
+        return;
+    }
+    // Square at the edge, where the bar's surface meets it.
+    let mut radii = [0.0; 4];
+    for corner in hang::far(edge.side) {
+        radii[corner] = (badge.radius - 1.0).clamp(0.0, far / 2.0);
+    }
+    let (start, end) = (badge.along.0 + 1.0, badge.along.1 - 1.0);
+    let [p0, p1] = edge.rect((start, 0.0), (end, far));
+    scene.push(RoundedRect {
+        p0,
+        p1,
+        radii,
+        color,
+    });
+}
+
+/// `color` laid over `under`, as one colour as opaque as `under`, for a
+/// line drawn over nothing that has to look as it would on the badge.
+fn opaque(color: Rgba, under: Rgba) -> Rgba {
+    under.mix(color.alpha(1.0), color.a as f32 / 255.0)
+}
+
+/// The colour of a figure in `tone`, or with `look.colors` off, of every
+/// figure.
+fn figure_color(tone: Tone, t: &Theme, look: &HoverLook) -> Rgba {
+    if look.colors {
+        tone.color(t)
+    } else {
+        t.on_surface.alpha(0.6)
+    }
+}
+
 /// The hover on its card `[p0, p1]`, faded in by `fade`, in the form
 /// `look.detail` picks.
 pub(crate) fn draw(
@@ -285,14 +516,7 @@ pub(crate) fn draw(
 ) {
     let t = pen.theme.clone();
     let ink = |a: f32| t.on_surface.alpha(a * fade);
-    let paint = |tone: Tone| {
-        let color = if look.colors {
-            tone.color(&t)
-        } else {
-            t.on_surface.alpha(0.6)
-        };
-        color.faded(fade)
-    };
+    let paint = |tone: Tone| figure_color(tone, &t, look).faded(fade);
     let (x0, x1) = (p0.x + PAD.0 * em, p1.x - PAD.0 * em);
     let top = p0.y + PAD.1 * em;
     let y = top + LINE.0 * em / 2.0;
@@ -429,6 +653,7 @@ fn draw_mark(scene: &mut Scene, pen: &mut Pen, mark: Mark, at: Point, em: f32, c
 #[cfg(test)]
 mod tests {
     use renderer::Shape;
+    use renderer::snapshot::Picture;
 
     use super::*;
     use crate::config::Config;
@@ -629,5 +854,380 @@ mod tests {
         assert_eq!((mark.set, mark.symbol), (IconSet::Solar, Symbol::Clock));
         assert_eq!(mark.side, MARK.0 * EM);
         assert_eq!(mark.color, Tone::Accent.color(&Theme::builtin()));
+    }
+
+    /// The surface the badges are drawn on, in logical pixels, and where
+    /// the bar's edge runs across its top.
+    const SURFACE: (f32, f32) = (400.0, 120.0);
+    const EDGE: f32 = 40.0;
+    /// Where a badge 160 long and 40 deep starts along the edge, at rest.
+    const START: f32 = 120.0;
+
+    const CLEAR: [u8; 4] = [0; 4];
+
+    /// The edge of a bar along the top of the surface, straight all along,
+    /// with a line `overlap` wide.
+    fn bar_edge(overlap: f32) -> Edge {
+        Edge {
+            side: Side::Below,
+            edge: EDGE,
+            overlap,
+            screen: SURFACE,
+            straight: (0.0, SURFACE.0),
+            bar: None,
+        }
+    }
+
+    /// The shipped hover, on a badge in `style`.
+    fn styled(style: HoverStyle) -> HoverLook {
+        HoverLook {
+            style,
+            ..Config::default().hover
+        }
+    }
+
+    const STYLES: [HoverStyle; 3] = [
+        HoverStyle::Drop,
+        HoverStyle::Underlined,
+        HoverStyle::Outlined,
+    ];
+
+    /// A hover that says nothing, with only its dot near its start, so that
+    /// its badge shows clear of text.
+    fn quiet() -> Hover {
+        Hover::lead(Mark::Dot, Tone::Accent, "", "")
+    }
+
+    /// `h` on its badge from `start` along `edge`, `grow` of the way out,
+    /// its text set for a surface at `scale`.
+    fn badge_at(
+        h: &Hover,
+        start: f32,
+        edge: &Edge,
+        grow: f32,
+        look: &HoverLook,
+        scale: f32,
+    ) -> Scene {
+        let rest = [
+            Point::new(start, EDGE),
+            Point::new(start + 160.0, EDGE + 40.0),
+        ];
+        let mut scene = Scene::new();
+        with_pen(|pen| {
+            pen.scale = scale;
+            draw_badge(h, &mut scene, pen, edge, rest, grow, EM, look);
+        });
+        scene
+    }
+
+    fn badge(h: &Hover, edge: &Edge, grow: f32, look: &HoverLook) -> Scene {
+        badge_at(h, START, edge, grow, look, 1.0)
+    }
+
+    /// What the CPU draws of `scene` on the surface at `scale`.
+    fn picture(scene: &Scene, scale: f32) -> Picture {
+        Picture::paint(SURFACE, scale, &scene.shapes)
+    }
+
+    /// The pixel at `(x, y)` in the picture's own pixels.
+    fn pixel(p: &Picture, x: usize, y: usize) -> [u8; 4] {
+        let i = (y * p.w as usize + x) * 4;
+        p.px[i..i + 4].try_into().unwrap()
+    }
+
+    /// Whether `px` is the opaque `color`, to within 2 per channel.
+    fn shows(px: [u8; 4], color: Rgba) -> bool {
+        let want = [color.r, color.g, color.b, 255];
+        px.iter().zip(want).all(|(&a, b)| a.abs_diff(b) <= 2)
+    }
+
+    /// How far a badge's concave corner beside its start reaches along the
+    /// edge, in the picture's pixels: those of the row just past the edge
+    /// before the badge that are more than half covered.
+    fn reach(p: &Picture, scale: f32) -> usize {
+        let (y, before) = ((EDGE * scale) as usize, (START * scale) as usize);
+        (0..before).filter(|&x| pixel(p, x, y)[3] > 127).count()
+    }
+
+    /// Across, how far past the edge a badge reaches at its middle, in the
+    /// picture's pixels: to the end of the last row more than half covered.
+    fn far_side(p: &Picture, scale: f32) -> usize {
+        let middle = ((START + 80.0) * scale) as usize;
+        let last = (0..p.h as usize)
+            .rev()
+            .find(|&y| pixel(p, middle, y)[3] > 127);
+        last.map_or(0, |y| y + 1 - (EDGE * scale) as usize)
+    }
+
+    /// The corners curve from 8 before and after it on the edge, the
+    /// shipped `inverse_radius`.
+    #[test]
+    fn a_drop_badge_at_rest_fills_its_inverse_corners_against_the_edge() {
+        let fill = Theme::builtin().surface;
+        let scene = badge(&quiet(), &bar_edge(0.0), 1.0, &styled(HoverStyle::Drop));
+        let p = picture(&scene, 1.0);
+        for x in [118, 281] {
+            assert!(shows(pixel(&p, x, 40), fill), "{x}: {:?}", pixel(&p, x, 40));
+        }
+        for x in [113, 286] {
+            assert_eq!(pixel(&p, x, 46), CLEAR, "past the curve at {x}");
+        }
+        for x in [110, 289] {
+            assert_eq!(pixel(&p, x, 40), CLEAR, "past the corner's tip at {x}");
+        }
+    }
+
+    /// Swelling out of the bar as a panel does, and what it says still to
+    /// come, which would spill past a sliver of a badge.
+    #[test]
+    fn a_drop_badge_half_out_is_half_as_deep_and_its_text_not_yet_shown() {
+        let fill = Theme::builtin().surface;
+        let look = styled(HoverStyle::Drop);
+        let half = badge(&without_trend(0), &bar_edge(0.0), 0.5, &look);
+        let p = picture(&half, 1.0);
+        assert!(shows(pixel(&p, 200, 58), fill), "{:?}", pixel(&p, 200, 58));
+        assert_eq!(pixel(&p, 200, 61), CLEAR);
+        assert!(texts(&half).is_empty());
+        let whole = badge(&without_trend(0), &bar_edge(0.0), 1.0, &look);
+        assert_eq!(texts(&whole).len(), 1, "the date");
+    }
+
+    /// The bar's own surface shows the widgets there, which a badge drawn
+    /// over them would cover, what it says included.
+    #[test]
+    fn a_badge_draws_nothing_across_its_edge_into_the_bar() {
+        for style in STYLES {
+            for grow in [0.1, 0.3, 0.5, 0.8, 1.0, 1.2] {
+                let scene = badge(&without_trend(2), &bar_edge(0.0), grow, &styled(style));
+                for scale in [1.0, 1.35] {
+                    let p = picture(&scene, scale);
+                    let bar = (EDGE * scale) as usize * p.w as usize * 4;
+                    let drawn = p.px[..bar].iter().position(|&c| c != 0);
+                    assert_eq!(drawn, None, "{style:?} at {grow} and {scale}");
+                }
+            }
+        }
+    }
+
+    /// Over the bar's line, 2 wide, so that no line runs between the two.
+    #[test]
+    fn a_badge_covers_the_bar_s_line_by_the_border_where_they_join() {
+        let fill = Theme::builtin().surface;
+        for style in STYLES {
+            let scene = badge(&quiet(), &bar_edge(2.0), 1.0, &styled(style));
+            let p = picture(&scene, 1.0);
+            for y in [38, 39] {
+                let px = pixel(&p, 200, y);
+                assert!(shows(px, fill), "{style:?} at {y}: {px:?}");
+            }
+            assert_eq!(pixel(&p, 200, 37), CLEAR, "{style:?}");
+        }
+    }
+
+    /// Slid out from behind the bar's edge rather than grown: past the
+    /// edge, the badge as at rest, what it says too, moved toward the bar
+    /// and never faded. At a scale where it has moved a whole number of
+    /// pixels, so that the two can be held against each other.
+    #[test]
+    fn a_sliding_badge_moves_whole_toward_the_bar_what_it_says_too() {
+        let scale = 8.0;
+        for style in [HoverStyle::Underlined, HoverStyle::Outlined] {
+            let look = HoverLook {
+                shadow: 0.0,
+                ..styled(style)
+            };
+            let h = without_trend(0);
+            let at = |grow| badge_at(&h, START, &bar_edge(0.0), grow, &look, scale);
+            let (rest, sliding) = (at(1.0), at(0.875));
+            assert_eq!(texts(&sliding), texts(&rest), "{style:?}");
+            let (rest, sliding) = (picture(&rest, scale), picture(&sliding, scale));
+            let by = far_side(&rest, scale) - far_side(&sliding, scale);
+            assert!(by > 0, "{style:?}");
+            // Inside the badge's sides, clear of its concave corners, and
+            // from a pixel past the edge, where it comes out.
+            let (x0, x1) = (
+                ((START + 2.0) * scale) as usize,
+                ((START + 158.0) * scale) as usize,
+            );
+            let from = ((EDGE + 1.0) * scale) as usize;
+            for y in from..sliding.h as usize - by {
+                for x in x0..x1 {
+                    let (a, b) = (pixel(&sliding, x, y), pixel(&rest, x, y + by));
+                    let near = a.iter().zip(b).all(|(&a, b)| a.abs_diff(b) <= 2);
+                    assert!(near, "{style:?} at ({x}, {y}): {a:?} for {b:?}");
+                }
+            }
+        }
+    }
+
+    /// In the colour of the figure it leads with, or with `hover.colors`
+    /// off, of its text, and only along its far side: none shows along its
+    /// sides, where the fill over it is antialiased.
+    #[test]
+    fn an_underlined_badge_draws_its_lead_s_colour_along_its_far_side() {
+        let t = Theme::builtin();
+        for (colors, line) in [(true, t.primary), (false, t.surface.mix(t.on_surface, 0.6))] {
+            let look = HoverLook {
+                colors,
+                ..styled(HoverStyle::Underlined)
+            };
+            let p = picture(&badge(&quiet(), &bar_edge(0.0), 1.0, &look), 1.0);
+            for y in [78, 79] {
+                let px = pixel(&p, 200, y);
+                assert!(shows(px, line), "{colors} at {y}: {px:?}");
+            }
+            assert!(shows(pixel(&p, 200, 76), t.surface), "{colors}");
+            for x in [120, 121, 278, 279] {
+                let px = pixel(&p, x, 60);
+                assert!(shows(px, t.surface), "{colors} at {x}: {px:?}");
+            }
+            // Half a pixel along, its sides half cover their columns, which
+            // show the fill alone, faint, and none of the line under it.
+            let half = badge_at(&quiet(), START + 0.5, &bar_edge(0.0), 1.0, &look, 1.0);
+            let p = picture(&half, 1.0);
+            let fill = [t.surface.r, t.surface.g, t.surface.b];
+            for x in [120, 280] {
+                let [r, g, b, a] = pixel(&p, x, 60);
+                // Premultiplied, by the share of the pixel covered.
+                let faint = fill.map(|c| (c as u16 * a as u16 / 255) as u8);
+                let near = [r, g, b]
+                    .iter()
+                    .zip(faint)
+                    .all(|(&c, f)| c.abs_diff(f) <= 2);
+                assert!(a > 64 && near, "{colors} at {x}: {:?}", [r, g, b, a]);
+            }
+        }
+    }
+
+    /// Its line, 2 wide, along the curve of a concave corner, with the fill
+    /// inside it and nothing past it, and on round its side and far side.
+    #[test]
+    fn an_outlined_badge_s_line_runs_round_its_inverse_corners() {
+        let t = Theme::builtin();
+        let look = HoverLook {
+            border: 2.0,
+            shadow: 0.0,
+            ..styled(HoverStyle::Outlined)
+        };
+        let p = picture(&badge(&quiet(), &bar_edge(0.0), 1.0, &look), 1.0);
+        // The corner's curve is 8 round, about (112, 48).
+        for (x, y) in [(118, 41), (120, 60), (121, 60), (200, 78), (200, 79)] {
+            let px = pixel(&p, x, y);
+            assert!(shows(px, t.outline), "at ({x}, {y}): {px:?}");
+        }
+        for (x, y) in [(125, 45), (200, 76)] {
+            let px = pixel(&p, x, y);
+            assert!(shows(px, t.surface), "at ({x}, {y}): {px:?}");
+        }
+        assert_eq!(pixel(&p, 114, 46), CLEAR);
+    }
+
+    /// Under the badge, beside it and past its far side, but never across
+    /// the edge, on the bar, and none at a `shadow` of 0.
+    #[test]
+    fn an_outlined_badge_s_shadow_falls_past_the_edge_only() {
+        let look = |shadow| HoverLook {
+            shadow,
+            ..styled(HoverStyle::Outlined)
+        };
+        let p = picture(&badge(&quiet(), &bar_edge(2.0), 1.0, &look(1.0)), 1.0);
+        for (x, y) in [(200, 85), (114, 60), (286, 60)] {
+            let [r, g, b, a] = pixel(&p, x, y);
+            assert!((r, g, b) == (0, 0, 0) && a > 0, "at ({x}, {y})");
+        }
+        // On the bar's line, only the badge's own fill and line over it,
+        // which are opaque, where a shadow would be translucent.
+        let bar = EDGE as usize * p.w as usize * 4;
+        let mut on_bar = p.px[..bar].as_chunks::<4>().0.iter();
+        assert!(on_bar.all(|&px| px == CLEAR || px[3] == 255), "on the bar");
+        let none = picture(&badge(&quiet(), &bar_edge(2.0), 1.0, &look(0.0)), 1.0);
+        assert_eq!(pixel(&none, 200, 85), CLEAR);
+    }
+
+    /// Half out, its far side still past where its concave corners end:
+    /// they are as at rest.
+    #[test]
+    fn a_drop_badge_s_corners_stay_round_while_its_box_reaches_out_past_them() {
+        let look = styled(HoverStyle::Drop);
+        let at = |grow| picture(&badge(&quiet(), &bar_edge(0.0), grow, &look), 1.0);
+        let (half, rest) = (at(0.5), at(1.0));
+        let fill = Theme::builtin().surface;
+        assert!(shows(pixel(&half, 118, 40), fill));
+        for (x0, x1) in [(106, 124), (276, 294)] {
+            for y in 40..50 {
+                for x in x0..x1 {
+                    assert_eq!(pixel(&half, x, y), pixel(&rest, x, y), "at ({x}, {y})");
+                }
+            }
+        }
+    }
+
+    /// As it goes back into the bar, its corners keep their reach while its
+    /// box's straight side runs past them, and only then shrink with it,
+    /// never growing again, to nothing once it is in.
+    #[test]
+    fn a_folding_badge_s_corners_shrink_only_as_its_box_nears_the_edge() {
+        let look = styled(HoverStyle::Drop);
+        let reach_at = |grow: f32| {
+            let p = picture(&badge(&quiet(), &bar_edge(0.0), grow, &look), 1.0);
+            reach(&p, 1.0)
+        };
+        let rest = reach_at(1.0);
+        assert!(rest >= 4, "{rest}");
+        let mut before = rest;
+        for step in (0..=20).rev() {
+            let grow = step as f32 / 20.0;
+            let reach = reach_at(grow);
+            if 40.0 * grow >= look.radius + look.inverse_radius {
+                assert_eq!(reach, rest, "at {grow}");
+            }
+            assert!(reach <= before, "{reach} after {before} at {grow}");
+            before = reach;
+        }
+        assert_eq!(before, 0);
+    }
+
+    /// From behind the edge, its corners are whole as soon as its box's
+    /// straight side has come out past them.
+    #[test]
+    fn a_sliding_badge_s_corners_are_there_whenever_its_box_crosses_the_edge() {
+        for style in [HoverStyle::Underlined, HoverStyle::Outlined] {
+            let look = HoverLook {
+                shadow: 0.0,
+                ..styled(style)
+            };
+            let at = |grow| picture(&badge(&quiet(), &bar_edge(0.0), grow, &look), 1.0);
+            let rest = reach(&at(1.0), 1.0);
+            assert!(rest >= 4, "{style:?}: {rest}");
+            let mut whole = 0;
+            for step in 0..=20 {
+                let p = at(step as f32 / 20.0);
+                if far_side(&p, 1.0) as f32 >= look.radius + look.inverse_radius + 1.0 {
+                    assert_eq!(reach(&p, 1.0), rest, "{style:?} at step {step}");
+                    whole += 1;
+                }
+            }
+            assert!(whole >= 5, "{style:?}: {whole}");
+        }
+    }
+
+    /// At a fractional position and the scale of a zoomed monitor, over a
+    /// light ground, the column its side lies in is the fill all through
+    /// the corner's rows: a corner drawn as a shape of its own, antialiased
+    /// on that column as the box is, would let the ground show between.
+    #[test]
+    fn a_badge_shows_no_seam_where_its_corners_meet_its_body() {
+        let (scale, start) = (2.7, 120.3);
+        let fill = Theme::builtin().surface;
+        for style in [HoverStyle::Drop, HoverStyle::Underlined] {
+            let look = styled(style);
+            let scene = badge_at(&quiet(), start, &bar_edge(0.0), 1.0, &look, scale);
+            let p = picture(&scene, scale).over(Rgba::from_hex(0xffffff, 1.0));
+            let side = (start * scale) as usize;
+            for y in (EDGE * scale) as usize..((EDGE + 4.0) * scale) as usize {
+                let px = pixel(&p, side, y);
+                assert!(shows(px, fill), "{style:?} at ({side}, {y}): {px:?}");
+            }
+        }
     }
 }

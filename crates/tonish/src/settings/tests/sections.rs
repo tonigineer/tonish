@@ -133,7 +133,8 @@ fn the_rows_show_only_in_their_room_and_fade_where_more_lie_beyond() {
 #[test]
 fn a_folded_section_s_chevron_points_right_and_an_open_one_s_down() {
     let mut s = Settings::default();
-    s.open.insert((0, 1));
+    // Frame, short enough to leave every section's line under it in sight.
+    s.open.insert((0, 2));
     let (_, icons) = drawn_on(&mut s, &Config::default(), &none(), IconSet::Solar);
     let chevrons: Vec<_> = (icons.iter())
         .filter(|d| d.side == super::super::draw::CHEVRON)
@@ -141,7 +142,7 @@ fn a_folded_section_s_chevron_points_right_and_an_open_one_s_down() {
     assert!(chevrons.iter().all(|d| d.set == IconSet::Solar));
     let symbols: Vec<_> = chevrons.iter().map(|d| d.symbol).collect();
     let mut folded = vec![Symbol::ChevronRight; PAGES[0].tabs.len()];
-    folded[1] = Symbol::ChevronDown;
+    folded[2] = Symbol::ChevronDown;
     assert_eq!(symbols, folded);
 }
 

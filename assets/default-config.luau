@@ -236,8 +236,8 @@ local settings: Settings = {
         -- under it, above the month.
         panel = "{:%H:%M}\n{:%A, %-d %B %Y}",
 
-        -- In a small card under the clock while the pointer rests on it. ""
-        -- shows none.
+        -- On the badge that hangs from the bar under the clock while the
+        -- pointer rests on it. "" shows none.
         hover = "{:%A, %-d %B %Y}",
     },
 
@@ -735,8 +735,8 @@ local settings: Settings = {
     },
 
     -- What a widget shows while the pointer rests on it: its most important
-    -- figure and a few more, each by a picture or a colour, on a small card
-    -- floating under it.
+    -- figure and a few more, each by a picture or a colour, on a small badge
+    -- that hangs from the bar under it.
     hover = {
         -- How long the pointer rests on a widget first, in milliseconds,
         -- from 0 to 3000.
@@ -749,24 +749,35 @@ local settings: Settings = {
         -- "column" for "detailed", "row" for "simple".
         detail = "detailed",
 
+        -- How the badge looks: HoverStyle.Drop, in the bar's colour,
+        -- swelling out of the bar as a panel does; HoverStyle.Underlined,
+        -- in the bar's colour, sliding out from behind the bar with a line
+        -- in the colour of its lead figure along its far side; or
+        -- HoverStyle.Outlined, sliding out with a line round it and a
+        -- shadow under it.
+        style = HoverStyle.Drop,
+
         -- Its text, as a share of the bar's, from 0.6 to 1.5.
         size = 0.9,
 
-        -- How round its corners are, in pixels, from 0 to 24.
+        -- How round the badge's far corners are, in pixels, from 0 to 24,
+        -- and at most half as round as it is deep.
         radius = 10,
 
-        -- The width of the line round it, from 0 to 3; 0 draws none.
+        -- How round the corners are where the badge curves out of the bar,
+        -- in pixels, from 0 to 24; 0 meets the bar square.
+        inverse_radius = 8,
+
+        -- The width of the line round an outlined badge, from 0 to 3; 0
+        -- draws none.
         border = 1,
 
-        -- How dark its shadow is, from 0, none, to 1.
+        -- How dark an outlined badge's shadow is, from 0, none, to 1.
         shadow = 0.6,
 
         -- true shows its figures in the colour scheme's colours, false in
         -- its text's.
         colors = true,
-
-        -- How far it floats from the bar, in pixels, from 0 to 40.
-        gap = 6,
     },
 
     -- Figures on how tonish runs, in the top left corner below the bar:

@@ -18,6 +18,12 @@ const MODES: &[(&str, &str)] = &[("Auto", "auto"), ("Light", "light"), ("Dark", 
 
 const HOVER_DETAILS: &[(&str, &str)] = &[("Simple", "simple"), ("Detailed", "detailed")];
 
+const HOVER_STYLES: &[(&str, &str)] = &[
+    ("Drop", "drop"),
+    ("Underlined", "underlined"),
+    ("Outlined", "outlined"),
+];
+
 pub(in crate::settings) const PAGE: Page = Page {
     name: "Appearance",
     tabs: &[
@@ -180,6 +186,29 @@ pub(in crate::settings) const PAGE: Page = Page {
                             },
                         },
                         Row {
+                            path: "hover.style",
+                            about: "The badge the hover hangs from the bar on. Drop is in the bar's colour and swells out of it as a panel does. Underlined slides out from behind the bar, with a line in the colour of its lead figure along its far side. Outlined slides out with a line round it and a shadow under it.",
+                            set: |c, v| {
+                                c.hover.style = match v.text() {
+                                    "underlined" => config::HoverStyle::Underlined,
+                                    "outlined" => config::HoverStyle::Outlined,
+                                    _ => config::HoverStyle::Drop,
+                                }
+                            },
+                            label: "Style",
+                            control: Control::Choice(HOVER_STYLES),
+                            get: |c| {
+                                Value::Text(
+                                    match c.hover.style {
+                                        config::HoverStyle::Drop => "drop",
+                                        config::HoverStyle::Underlined => "underlined",
+                                        config::HoverStyle::Outlined => "outlined",
+                                    }
+                                    .into(),
+                                )
+                            },
+                        },
+                        Row {
                             path: "hover.size",
                             about: "The hover's text, as a share of the bar's.",
                             set: |c, v| c.hover.size = v.number(),
@@ -189,15 +218,23 @@ pub(in crate::settings) const PAGE: Page = Page {
                         },
                         Row {
                             path: "hover.radius",
-                            about: "How round the hover's corners are.",
+                            about: "How round the corners of the hover's badge are, away from the bar: at most half as deep as the badge.",
                             set: |c, v| c.hover.radius = v.number(),
                             label: "Radius",
                             control: slider(0.0, 24.0, 1.0, "px"),
                             get: |c| Value::Number(c.hover.radius),
                         },
                         Row {
+                            path: "hover.inverse_radius",
+                            about: "The radius of the concave curves where the hover's badge flows out of the bar, at most as deep as the badge. 0 meets the bar in a sharp corner.",
+                            set: |c, v| c.hover.inverse_radius = v.number(),
+                            label: "Inverse Radius",
+                            control: slider(0.0, 24.0, 1.0, "px"),
+                            get: |c| Value::Number(c.hover.inverse_radius),
+                        },
+                        Row {
                             path: "hover.border",
-                            about: "The width of the line round the hover, which sets it apart from the panels; 0 draws none.",
+                            about: "The width of the line round an outlined badge; 0 draws none.",
                             set: |c, v| c.hover.border = v.number(),
                             label: "Border",
                             control: slider(0.0, 3.0, 0.5, "px"),
@@ -205,7 +242,7 @@ pub(in crate::settings) const PAGE: Page = Page {
                         },
                         Row {
                             path: "hover.shadow",
-                            about: "How dark the shadow under the hover is; 0 draws none.",
+                            about: "How dark the shadow under an outlined badge is; 0 draws none.",
                             set: |c, v| c.hover.shadow = v.number(),
                             label: "Shadow",
                             control: slider(0.0, 1.0, 0.05, ""),
@@ -218,14 +255,6 @@ pub(in crate::settings) const PAGE: Page = Page {
                             label: "Colours",
                             control: Control::Toggle,
                             get: |c| Value::Bool(c.hover.colors),
-                        },
-                        Row {
-                            path: "hover.gap",
-                            about: "How far the hover floats from the bar.",
-                            set: |c, v| c.hover.gap = v.number(),
-                            label: "Gap",
-                            control: slider(0.0, 40.0, 1.0, "px"),
-                            get: |c| Value::Number(c.hover.gap),
                         },
                     ],
                 },
