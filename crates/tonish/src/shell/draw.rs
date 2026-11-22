@@ -153,6 +153,7 @@ impl Shell {
         }
         let waiting = (self.others.iter()).map(|o| (&o.card, o.content, None));
         let pointer = self.panel_pointer.map(|(x, y)| Point::new(x, y));
+        let mut settings_sheet = 0..0;
         let active = (self.popup.iter()).map(|p| (p, self.content, pointer));
         for (p, content, pointer) in waiting.chain(active) {
             if p.spec.parent.0 != output {
@@ -218,7 +219,9 @@ impl Shell {
                 }
                 Content::Settings => {
                     if p.is_modal() {
+                        let from = paint.scene.shapes.len();
                         fade = modal(paint.scene, p, &self.theme, &m.config);
+                        settings_sheet = from..paint.scene.shapes.len();
                     }
                     self.settings.draw(
                         paint.scene,
@@ -238,6 +241,21 @@ impl Shell {
                 let lit = p.button_lit();
                 sheet::button(paint.scene, &mut pen, at, p.button.1, pose.pin, lit, fade);
             }
+        }
+        // The settings' sheet rounds itself as the monitor's corners are, and
+        // a corner laid over what it rounds off would lay a translucent
+        // colour twice.
+        let corners = m.config.corners;
+        if corners.radius > 0.0 {
+            let color = self.theme.or_surface(corners.color);
+            frame::corners_over(
+                paint.scene,
+                settings_sheet,
+                size,
+                corners.radius,
+                paint.scale,
+                color,
+            );
         }
         self.reap();
     }

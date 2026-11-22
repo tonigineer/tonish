@@ -57,6 +57,22 @@ fn a_bar_is_never_shorter_than_a_twentieth_of_its_edge() {
     assert_eq!(panel_from("length = 200").length, Some(200.0));
 }
 
+/// At a scale of 1.35, a monitor 1920 wide is 1422.2222… long along the
+/// bar, which the settings panel's changes wrote as 1422.222.
+#[test]
+fn a_bar_within_half_a_pixel_of_its_edge_spans_it() {
+    let length = |length: &str| {
+        let mut shell = shell_on_dp1(&format!(
+            "return {{ scale = 1.35, bar = {{ length = {length} }} }}"
+        ));
+        let monitor = shell.monitors.remove(&OutputId(1)).unwrap();
+        monitor.screen.panels[0].length
+    };
+    assert_eq!(length("1422.222"), None);
+    assert_eq!(length("1421.8"), None);
+    assert_eq!(length("1421.2"), Some(1421.2));
+}
+
 #[test]
 fn a_shorter_panel_sits_in_the_middle_of_its_edge_and_keeps_its_room() {
     let spec = panel_from("length = 600").surface((1920.0, 1080.0));

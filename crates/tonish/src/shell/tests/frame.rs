@@ -254,3 +254,56 @@ fn a_card_hangs_from_the_bar_in_the_frame() {
     let gap = "return { bar = { gap = 6 }, frame = { width = 8 } }";
     assert_eq!(open(gap), 58);
 }
+
+/// What the popup on DP-1 shows at `points` on it now, drawn by the CPU.
+fn popup_pixels(shell: &mut Shell, points: &[(usize, usize)]) -> Vec<[u8; 4]> {
+    let scene = paint(shell, POPUP);
+    let picture = renderer::snapshot::Picture::paint((1920.0, 1080.0), 1.0, &scene.shapes);
+    let at = |&(x, y): &(usize, usize)| {
+        let i = (y * picture.w as usize + x) * 4;
+        picture.px[i..i + 4].try_into().unwrap()
+    };
+    points.iter().map(at).collect()
+}
+
+const BLACK: [u8; 4] = [0, 0, 0, 255];
+const NOTHING: [u8; 4] = [0; 4];
+
+/// A bar too short to span the monitor, which the popup draws while a panel
+/// hangs from it, from 10 to 1910: past the curves at the corners, and
+/// under the corners' own surfaces.
+#[test]
+fn an_open_panel_keeps_the_corners_where_its_bar_reaches_them() {
+    let text = clock_and("corners = { radius = 40 }, bar = { length = 1900, inverse_radius = 0 }");
+    let mut shell = panel_opening_on(&text);
+    play(&mut shell, 1.5);
+    let px = popup_pixels(&mut shell, &[(11, 1), (1908, 1), (30, 30)]);
+    assert_eq!(px[..2], [BLACK, BLACK]);
+    assert_ne!(px[2], BLACK, "the bar inside the curve");
+}
+
+#[test]
+fn a_panel_away_from_the_corners_adds_nothing_to_them() {
+    let mut shell = panel_opening_on(&clock_and("corners = { radius = 12 }"));
+    play(&mut shell, 1.5);
+    let corners = [(0, 0), (1919, 0), (0, 1079), (1919, 1079)];
+    assert_eq!(popup_pixels(&mut shell, &corners), [NOTHING; 4]);
+    let mut square = panel_opening_on(&clock_and(""));
+    play(&mut square, 1.5);
+    let count = |shell: &mut Shell| paint(shell, POPUP).shapes.len();
+    assert_eq!(count(&mut shell), count(&mut square), "no shape at all");
+}
+
+/// They round their sheet as the monitor's corners are, and a corner laid
+/// over what that leaves out would show a translucent colour twice there.
+#[test]
+fn the_settings_get_no_second_corner_over_their_own() {
+    let mut shell = shell_on_dp1("return { corners = { radius = 20, color = \"#ff000080\" } }");
+    shell.pressed(bar(), (800.0, 20.0), Button::Right);
+    play(&mut shell, 1.5);
+    assert!(shell.popup.as_ref().unwrap().is_modal());
+    assert_eq!(
+        popup_pixels(&mut shell, &[(0, 0), (1919, 1079)]),
+        [NOTHING; 2]
+    );
+}

@@ -1,4 +1,5 @@
 mod about;
+mod away;
 mod bar;
 mod card;
 mod cards;
@@ -108,6 +109,15 @@ fn widget_on_bar(shell: &mut Shell, name: &str) -> (f32, f32) {
 /// Where the clock's middle is on DP-1's bar, on the bar's surface.
 fn clock(shell: &mut Shell) -> (f32, f32) {
     widget_on_bar(shell, "clock")
+}
+
+/// Where `at` on DP-1's bar is on the popup, which covers the monitor, as
+/// Hyprland reports the pointer over the bar while a grab lasts.
+fn on_popup(shell: &mut Shell, at: (f32, f32)) -> (f32, f32) {
+    let surface = panel_surface(shell);
+    let m = &shell.monitors[&OutputId(1)];
+    let [p0, _] = m.panel(surface).unwrap().rect(m.size());
+    (p0.x + at.0, p0.y + at.1)
 }
 
 /// Settings `source`, the clock's panel opening from a click on the clock.

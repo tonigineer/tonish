@@ -32,6 +32,36 @@ fn a_slider_shows_its_value_while_held_and_sets_it_let_go() {
     assert!(!s.holding());
 }
 
+/// The bar's Length held half way along, where it was pressed.
+fn holding_the_length(s: &mut Settings, config: &Config) -> ((f32, f32), f32) {
+    let at = control(s, "bar.length");
+    assert_eq!(press(s, at, config), Response::Redraw);
+    let v = s.held.map(|(_, _, v)| v).unwrap();
+    assert!(v > 96.0 && v < SCREEN.0, "{v}");
+    (at, v)
+}
+
+/// The monitor's length is a fraction at most scales, which a number would
+/// keep only to three places, short of the monitor.
+#[test]
+fn the_bar_s_length_dragged_to_its_far_end_is_set_to_full() {
+    let mut s = Settings::default();
+    let config = Config::default();
+    let (at, _) = holding_the_length(&mut s, &config);
+    assert!(s.drag((at.0 + 2000.0, at.1), card()));
+    let full = Response::Change(vec![("bar.length", Value::Number(0.0))]);
+    assert_eq!(s.release(&config), full);
+}
+
+#[test]
+fn the_bar_s_length_let_go_short_of_its_far_end_keeps_its_number() {
+    let mut s = Settings::default();
+    let config = Config::default();
+    let (_, v) = holding_the_length(&mut s, &config);
+    let length = Response::Change(vec![("bar.length", Value::Number(v))]);
+    assert_eq!(s.release(&config), length);
+}
+
 #[test]
 fn a_picker_opens_over_the_page_and_a_look_in_it_is_picked() {
     let mut s = Settings::default();
@@ -144,6 +174,13 @@ fn the_length_ends_at_the_monitor_s_length_along_the_bar() {
     assert_eq!(
         length.on((1280.0, 720.0), Orientation::Horizontal).max,
         1280.0
+    );
+    // A length that spans the monitor, short of it by a rounding, is Full
+    // too, as on the bar.
+    let fraction = length.on((1422.2222, 800.0), Orientation::Horizontal);
+    assert_eq!(
+        (fraction.show(1422.222), fraction.share(1422.222)),
+        ("Full".into(), 1.0)
     );
 }
 

@@ -516,13 +516,14 @@ impl Settings {
                 },
                 v,
             )) => Response::Change(c.changes(round_corners((c.get)(config), v))),
-            Some((row, _, v)) => {
+            Some((row, s, v)) => {
+                let now = Value::Number(s.setting(v));
                 // What it was, for its animation to show beside what it is.
                 let was = (row.get)(config);
-                if was != Value::Number(v) {
+                if was != now {
                     self.changed = Some((row.path, was));
                 }
-                Response::Change(vec![(row.path, Value::Number(v))])
+                Response::Change(vec![(row.path, now)])
             }
             None => Response::Nothing,
         }

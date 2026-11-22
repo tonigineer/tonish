@@ -100,7 +100,7 @@ impl Screen {
             }
         }
         if self.corners.radius > 0.0 {
-            for toward in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+            for toward in frame::CORNERS {
                 pieces.push(Piece::Corner(toward, self.corners));
             }
         }

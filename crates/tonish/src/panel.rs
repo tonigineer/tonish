@@ -135,10 +135,19 @@ pub enum Component {
 /// beyond what it is.
 pub const SHORTEST: f32 = 0.05;
 
+/// How far short of its room a bar may fall and still span it, in
+/// tonish's pixels. A length written to three places, as `changes.luau` writes
+/// one, or by hand from a monitor's rounded size, falls short of a monitor
+/// whose length at the zoom is a fraction by less than this, and half a
+/// pixel split over both ends of a centred bar doesn't show.
+pub(crate) const SPANS_WITHIN: f32 = 0.5;
+
 /// How long a bar is on an edge `along` long with `room` for it there: one
-/// as long as the room, or longer, spans the edge, which is `None`.
+/// as long as the room, or longer, or within [`SPANS_WITHIN`] of it, spans
+/// the edge, which is `None`.
 pub(crate) fn bar_length(bar: &config::Bar, along: f32, room: f32) -> Option<f32> {
-    (bar.length > 0.0 && bar.length < room).then_some(bar.length.max(SHORTEST * along))
+    (bar.length > 0.0 && bar.length < room - SPANS_WITHIN)
+        .then_some(bar.length.max(SHORTEST * along))
 }
 
 /// The bar's corners and its line, before they are fitted to its thickness.

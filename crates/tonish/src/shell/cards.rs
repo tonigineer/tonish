@@ -54,6 +54,29 @@ impl Shell {
         (ms > 0.0).then(|| std::time::Duration::from_secs_f32(ms / 1000.0))
     }
 
+    /// Whether the pointer at `at` on `on` is on the active card or on the
+    /// bar it hangs from.
+    ///
+    /// The bar counts on the popup too, where no card is. As the grab
+    /// starts, Hyprland gives the pointer to the grab's surface, the whole
+    /// monitor, and keeps it there over the bar while the grab lasts
+    /// (<https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/managers/SeatManager.cpp#L645-L677>,
+    /// <https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/managers/input/InputManager.cpp#L562-L578>).
+    /// Sway leaves the pointer on the bar's own surface.
+    pub(super) fn home(&self, on: engine::On, at: (f32, f32)) -> bool {
+        let Some(p) = &self.popup else {
+            return false;
+        };
+        let (output, surface) = p.spec.parent;
+        match on {
+            engine::On::Surface(o, s) => (o, s) == (output, surface),
+            engine::On::Popup(o) if o == output => {
+                p.on_card(at) || self.bar_under(o, at).is_some_and(|(s, _)| s == surface)
+            }
+            engine::On::Popup(_) => false,
+        }
+    }
+
     /// The pointer is `home`, on the active card or the bar it hangs from,
     /// or has gone elsewhere, which sets the card's time going.
     pub(super) fn pointer_home(&mut self, home: bool) {

@@ -1,3 +1,5 @@
+import time
+
 import pytest
 from harness import SURFACE
 
@@ -15,6 +17,12 @@ INSIDE = (820 + EMPTY[0], 44 + EMPTY[1])
 PULLED = (820 + EMPTY[0], 441 + EMPTY[1])
 # The grip lies along the middle of the card's edge at the bar, 9 px below it.
 GRIP = (960, 53)
+# The clock's panel as in CLOCK, closing 300 ms after the pointer has gone
+# from it and from the bar.
+CLOSING = (
+    'return { widgets = { left = {}, center = { "clock" }, right = {} },'
+    " panel = { close_after = 300 } }"
+)
 
 
 def opened(desktop, settings=CLOCK, clock=ON_CLOCK, inside=INSIDE):
@@ -159,3 +167,33 @@ def test_a_short_bar_and_its_panel_are_one_shape_inside_one_line(desktop):
     desktop.wait_for_log("popup closed", seconds=5)
     desktop.assert_color((960, 33), SURFACE, present=False)
     desktop.assert_color((960, 20), SURFACE)
+
+
+def test_a_panel_stays_while_the_pointer_rests_on_its_widget(desktop):
+    opened(desktop, CLOSING)
+    time.sleep(0.6)
+    desktop.assert_color(INSIDE, SURFACE)
+    desktop.assert_not_logged("popup closed", seconds=0.1)
+
+
+def test_a_panel_closes_once_the_pointer_has_gone_from_it_and_the_bar(desktop):
+    opened(desktop, CLOSING)
+    desktop.move(960, 900)
+    desktop.wait_for_log("popup closed")
+
+
+def test_a_click_while_the_hover_shows_opens_the_panel_and_keeps_it(desktop):
+    """The popup that showed the hover takes the keyboard for the panel,
+    and the grab waits until the compositor has that change."""
+    desktop.configure(
+        'return { widgets = { left = {}, center = { "clock" }, right = {} },'
+        " hover = { delay = 100 } }"
+    )
+    desktop.move(*ON_CLOCK)
+    desktop.wait_for_log("popup opened")
+    desktop.wait_until_still()
+    desktop.click(*ON_CLOCK, "BTN_LEFT")
+    desktop.wait_for_color(INSIDE, SURFACE)
+    desktop.wait_for_log("popup grabbed")
+    desktop.assert_not_logged("popup dismissed", seconds=0.5)
+    desktop.assert_color(INSIDE, SURFACE)

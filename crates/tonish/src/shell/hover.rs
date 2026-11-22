@@ -1,12 +1,13 @@
 use std::time::{Duration, Instant};
 
-use engine::{OutputId, SurfaceId};
+use engine::{On, OutputId, SurfaceId};
 use jiff::Zoned;
 
 use super::{Content, Shell, Spot};
 
 /// A widget the pointer rests on, since when, and whether its hover has
-/// shown, which it does once for each time the pointer comes onto it.
+/// shown, which it does once for each time the pointer comes onto it, and
+/// never while the pointer stays where it pressed it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Resting {
     pub(super) name: &'static str,
@@ -22,6 +23,12 @@ pub(super) struct Resting {
 /// its monitor's settings, `hover.delay`, are not to be had: the shipped
 /// delay, long enough that passing over the bar shows none.
 pub(super) const HOVER: Duration = Duration::from_millis(500);
+
+/// How far the pointer may be from a press on a bar, in tonish's pixels,
+/// and still be where it pressed: a press passed on from the popup is
+/// placed from the bar's place on it, and the entry onto the bar that
+/// follows by the compositor, which round apart.
+const STILL: f32 = 0.5;
 
 impl Shell {
     /// Whether a card shows `content`, active or waiting, and stays open.
@@ -52,7 +59,7 @@ impl Shell {
                         at,
                         pointer,
                         since: Instant::now(),
-                        shown: false,
+                        shown: self.at_press(output, surface, pointer),
                     })
                 }
             },
@@ -62,6 +69,31 @@ impl Shell {
                     self.close();
                 }
             }
+        }
+    }
+
+    /// Whether `at` on surface `surface` of monitor `output` is where the
+    /// last press on a bar was.
+    fn at_press(&self, output: OutputId, surface: SurfaceId, at: (f32, f32)) -> bool {
+        self.pressed_at.is_some_and(|(o, s, (x, y))| {
+            (o, s) == (output, surface) && (at.0 - x).abs() <= STILL && (at.1 - y).abs() <= STILL
+        })
+    }
+
+    /// The pointer moved to `at` on `on`: elsewhere on a bar, on its own
+    /// surface or on the popup over it, it has moved from the last press.
+    pub(super) fn moved_from_press(&mut self, on: On, at: (f32, f32)) {
+        if self.pressed_at.is_none() {
+            return;
+        }
+        let on_bar = match on {
+            On::Surface(output, surface) => Some((output, surface, at)),
+            On::Popup(output) => {
+                (self.bar_under(output, at)).map(|(surface, local)| (output, surface, local))
+            }
+        };
+        if on_bar.is_some_and(|(output, surface, at)| !self.at_press(output, surface, at)) {
+            self.pressed_at = None;
         }
     }
 

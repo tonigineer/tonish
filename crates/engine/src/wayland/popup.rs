@@ -29,9 +29,27 @@ pub(super) struct Shown {
     pub(super) output: OutputId,
     pub(super) surface: Surface,
     /// From when it opened or changed whether it takes the keyboard, until
-    /// a frame of it sent since is committed, which carries that change to
-    /// the compositor: its grab waits for that.
+    /// the callback of a frame asked for since comes, by when the compositor
+    /// has applied that change: its grab waits for that.
+    ///
+    /// The commit alone is not enough on Hyprland. It applies a commit whose
+    /// buffer the GPU drew only once the GPU's fences signal
+    /// (<https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/protocols/core/Compositor.cpp#L197-L219>),
+    /// but starts a grab the moment it is asked for
+    /// (<https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/protocols/XDGShell.cpp#L83-L86>),
+    /// and a layer surface whose keyboard turns exclusive, or that maps
+    /// taking the keyboard, ends a grab already there
+    /// (<https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/desktop/view/LayerSurface.cpp#L419-L436>).
+    /// A frame callback is sent only once its commit is applied, and the
+    /// commits before it.
     pub(super) waits: Option<Instant>,
+}
+
+/// Whether the change a popup has waited for since `waits` is applied by
+/// the time the frame callback asked for at `asked` comes: one asked for
+/// before the change may come with a commit before it.
+pub(super) fn applied(waits: Option<Instant>, asked: Option<Instant>) -> bool {
+    waits.is_none_or(|since| asked.is_some_and(|asked| asked >= since))
 }
 
 impl Engine {
@@ -73,7 +91,7 @@ impl Engine {
     }
 
     /// What the app last asked for on this monitor.
-    fn spec(&self, output: OutputId) -> Option<PopupSpec> {
+    pub(super) fn spec(&self, output: OutputId) -> Option<PopupSpec> {
         self.wanted.iter().find(|s| s.parent.0 == output).cloned()
     }
 
@@ -89,9 +107,10 @@ impl Engine {
     /// The grab, once the popup is on the screen and has the keyboard: a
     /// grab keeps the keyboard where it is as it starts, and sway lets no
     /// surface take it while the grab lasts, so a grab taken before the
-    /// popup could take the keyboard leaves Escape with some window. It
-    /// still names the press the popup opened for, which wlroots and
-    /// Hyprland accept a few frames late.
+    /// popup could take the keyboard leaves Escape with some window, and
+    /// on Hyprland, the keyboard taken after the grab began ends the grab
+    /// (see [`Shown::waits`]). It still names the press the popup opened
+    /// for, which wlroots and Hyprland accept a few frames late.
     fn take_grab(&mut self) {
         let Some(spec) = self.wanted.iter().find(|s| s.grab).cloned() else {
             return;
@@ -172,8 +191,8 @@ impl Engine {
             && let Some(p) = self.shown_mut(output)
             && let Role::Popup { layer, .. } = &p.surface.role
         {
-            // Applied with the commit in popup_input; the grab waits for a
-            // frame after it.
+            // Applied with the commit in popup_input; the grab waits for the
+            // callback of a frame after it.
             layer.set_keyboard_interactivity(keyboard(&spec));
             p.waits = Some(Instant::now());
         }
@@ -369,7 +388,7 @@ pub(super) struct Grab {
     pub(super) popup: Popup,
     size: (i32, i32),
     /// It has a buffer, so that it takes the pointer.
-    mapped: bool,
+    pub(super) mapped: bool,
 }
 
 impl Drop for Grab {
@@ -460,6 +479,8 @@ impl Dispatch<ZxdgDecorationManagerV1, GlobalData> for Engine {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -482,5 +503,34 @@ mod tests {
             KeyboardInteractivity::OnDemand
         );
         assert_eq!(keyboard(&spec(false, false)), KeyboardInteractivity::None);
+    }
+
+    #[test]
+    fn a_popup_s_keyboard_counts_as_applied_at_a_frame_asked_for_after_it() {
+        let changed = Instant::now();
+        assert!(applied(Some(changed), Some(changed)));
+        assert!(applied(
+            Some(changed),
+            Some(changed + Duration::from_millis(7))
+        ));
+    }
+
+    /// Its commit, and so its callback, may come before the keyboard's
+    /// change reached the compositor.
+    #[test]
+    fn a_frame_asked_for_before_the_keyboard_changed_does_not_end_the_wait() {
+        let asked = Instant::now();
+        let changed = asked + Duration::from_millis(3);
+        assert!(!applied(Some(changed), Some(asked)));
+        assert!(
+            !applied(Some(changed), None),
+            "nor a frame asked for by no one"
+        );
+    }
+
+    #[test]
+    fn a_popup_that_waits_for_nothing_is_applied() {
+        assert!(applied(None, None));
+        assert!(applied(None, Some(Instant::now())));
     }
 }

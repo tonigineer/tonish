@@ -337,11 +337,11 @@ def test_the_settings_stay_open_as_the_bar_grows_to_fill_its_frame(desktop):
     # On the Bar page, the bar's own section unfolded, and in it, Length,
     # 356 down, dragged from the end of its track, 723 in, past it, where
     # the bar fills the frame: the frame's pieces before the bar change in
-    # number, and the bar's surface is made again.
+    # number, and the bar's surface is made again. Full is written as 0.
     bar_page(desktop)
     unfold(desktop, 0)
     desktop.drag([(723 - 2, 356), (723 + 6, 356)])
-    wait_for_changes(desktop, "length = 1920")
+    wait_for_changes(desktop, "length = 0")
     # The grab, taken again from the bar's new surface.
     desktop.wait_for_log("popup grabbed", count=2)
     assert "popup closed" not in desktop.logged(), desktop.logged()

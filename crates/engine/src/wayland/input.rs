@@ -32,6 +32,9 @@ pub(crate) struct Pointer {
     /// The serial of the pointer's last entry into a surface, which a
     /// change of cursor has to name, and the cursor shown since.
     entered: Option<(u32, Cursor)>,
+    /// The surface of its last entry or motion, and where it was on it in
+    /// the compositor's logical pixels, before the app's zoom.
+    last: Option<(On, (f64, f64))>,
 }
 
 impl Pointer {
@@ -67,6 +70,54 @@ impl Engine {
         }
         Some(self.on_of(self.target_of(wl)?))
     }
+
+    /// Where `pointer`, entering `wl` at `at` on it, is, in the
+    /// compositor's logical pixels.
+    ///
+    /// As the grab starts, Hyprland gives the pointer to the grab's surface,
+    /// at (0, 0) while it has no buffer, which the engine's has none of
+    /// until its first configure
+    /// (<https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/managers/SeatManager.cpp#L645-L677>),
+    /// though the pointer is still where it was on the surface the grab
+    /// hangs from. sway enters a surface only once it has a buffer.
+    fn entered_at(
+        &self,
+        pointer: &wl_pointer::WlPointer,
+        wl: &wl_surface::WlSurface,
+        at: (f64, f64),
+    ) -> (f64, f64) {
+        let Some(g) = self.grab.as_ref().filter(|g| g.popup.wl_surface() == wl) else {
+            return at;
+        };
+        let Some(spec) = self.spec(g.output) else {
+            return at;
+        };
+        let parent = On::Surface(spec.parent.0, spec.parent.1);
+        let last = (self.pointers.iter())
+            .find(|p| &p.wl == pointer)
+            .and_then(|p| p.last)
+            .filter(|&(on, _)| on == parent)
+            .map(|(_, at)| at);
+        grab_entry(at, g.mapped, last, spec.parent_at)
+    }
+}
+
+/// Where an entry at `at` into the grab's surface is, where `last` is the
+/// pointer's last place on the surface the grab hangs from, and `parent_at`
+/// that surface's place on the grab's, all in the compositor's logical
+/// pixels. Only an entry
+/// before the grab's surface has a buffer is moved: the compositor can't
+/// have placed that one where the pointer is.
+fn grab_entry(
+    at: (f64, f64),
+    mapped: bool,
+    last: Option<(f64, f64)>,
+    parent_at: (i32, i32),
+) -> (f64, f64) {
+    match last {
+        Some((x, y)) if !mapped => (x + f64::from(parent_at.0), y + f64::from(parent_at.1)),
+        _ => at,
+    }
 }
 
 impl SeatHandler for Engine {
@@ -95,6 +146,7 @@ impl SeatHandler for Engine {
                         wl,
                         shape,
                         entered: None,
+                        last: None,
                     });
                     debug!("pointer added");
                 }
@@ -159,11 +211,21 @@ impl PointerHandler for Engine {
         };
         for event in events {
             let on = self.on(&event.surface);
+            let position = match event.kind {
+                PointerEventKind::Enter { .. } => {
+                    self.entered_at(pointer, &event.surface, event.position)
+                }
+                _ => event.position,
+            };
+            if matches!(
+                event.kind,
+                PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. }
+            ) && let Some(p) = self.pointers.iter_mut().find(|p| &p.wl == pointer)
+            {
+                p.last = on.map(|on| (on, position));
+            }
             let zoom = on.map_or(1.0, |on| self.zoom(on));
-            let at = (
-                event.position.0 as f32 / zoom,
-                event.position.1 as f32 / zoom,
-            );
+            let at = (position.0 as f32 / zoom, position.1 as f32 / zoom);
             match event.kind {
                 // The compositor leaves the cursor to the client over its
                 // surfaces, and shows whatever it last had without this.
@@ -366,7 +428,9 @@ delegate_pointer!(Engine);
 
 #[cfg(test)]
 mod tests {
+    use super::super::zoom;
     use super::*;
+    use crate::app::{OutputId, PopupSpec, SurfaceId};
 
     fn axis(absolute: f64, discrete: i32) -> AxisScroll {
         AxisScroll {
@@ -395,5 +459,48 @@ mod tests {
             Some(Scroll::Pixels(15.0))
         );
         assert_eq!(scroll(&axis(0.0, 0), finger, 1.0), None);
+    }
+
+    /// Where Hyprland enters the grab's surface while it has no buffer.
+    const CORNER: (f64, f64) = (-0.0058, -0.0058);
+
+    /// The grab's surface over a whole monitor 1422 by 800 in the app's
+    /// pixels, from its top left corner, with the bar it hangs from 5 in
+    /// from the left and 4 down, in the compositor's logical pixels at a
+    /// zoom of 1.35, as the engine wants it.
+    fn zoomed() -> PopupSpec {
+        let spec = PopupSpec {
+            parent: (OutputId(1), SurfaceId(0)),
+            at: (0, 0),
+            size: (1422, 800),
+            grab: true,
+            on_demand: false,
+            input: vec![(0, 0, 1422, 800)],
+            parent_at: (5, 4),
+        };
+        zoom::popup(spec, 1.35)
+    }
+
+    #[test]
+    fn an_entry_into_the_grab_before_it_maps_is_where_the_pointer_was_on_the_bar() {
+        let on_bar = (165.36, 9.02);
+        let entry = grab_entry(CORNER, false, Some(on_bar), zoomed().parent_at);
+        // The bar's corner, rounded at the zoom as the compositor places
+        // the bar.
+        assert_eq!(entry, (on_bar.0 + 7.0, on_bar.1 + 5.0));
+    }
+
+    #[test]
+    fn an_entry_into_the_grab_once_it_maps_keeps_its_own_position() {
+        let at = (172.4, 14.0);
+        assert_eq!(
+            grab_entry(at, true, Some((10.0, 9.0)), zoomed().parent_at),
+            at
+        );
+    }
+
+    #[test]
+    fn with_the_pointer_last_elsewhere_the_entry_keeps_its_own_position() {
+        assert_eq!(grab_entry(CORNER, false, None, zoomed().parent_at), CORNER);
     }
 }

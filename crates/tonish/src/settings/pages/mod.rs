@@ -9,7 +9,7 @@ use crate::config::{self, Config};
 use crate::icons::sets::IconSet;
 use crate::icons::symbols::IconStyle;
 use crate::looks::Look;
-use crate::panel::{Orientation, SHORTEST};
+use crate::panel::{Orientation, SHORTEST, SPANS_WITHIN};
 
 mod about;
 mod appearance;
@@ -254,14 +254,22 @@ impl Slider {
     }
 
     /// What `v` from the settings comes to on the slider: a bar's length
-    /// fills the monitor at 0, and is never shorter than the layout makes
-    /// it.
+    /// fills the monitor at 0, or as near it as spans it, and is never
+    /// shorter than the layout makes it.
     pub(super) fn value(&self, v: f32) -> f32 {
         match (self.fills, v) {
-            (true, 0.0) => self.max,
+            (true, _) if v == 0.0 || v >= self.max - SPANS_WITHIN => self.max,
             (true, _) => v.clamp(self.min, self.max),
             (false, _) => v,
         }
+    }
+
+    /// What the slider let go at `v` sets. At its far end, a filling one
+    /// sets 0, which spans whatever monitor the settings meet: the
+    /// monitor's length is a fraction at most zooms, and written to three
+    /// places it falls short of the monitor.
+    pub(super) fn setting(&self, v: f32) -> f32 {
+        if self.fills && v >= self.max { 0.0 } else { v }
     }
 
     /// As the panel shows it beside the slider.

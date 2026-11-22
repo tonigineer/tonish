@@ -136,8 +136,10 @@ impl Shell {
             &screen.panels,
         );
         // Merged into the frame, the bar is part of the frame's shape, and
-        // spanning the monitor, it runs into the monitor's rounded corners,
-        // which the card's surface would cover: those bars draw themselves.
+        // spanning the monitor, it runs into the monitor's rounded corners
+        // all along their curves, which the card's surface would cover and
+        // lay again exactly only in an opaque colour (`frame::corners_over`):
+        // those bars draw themselves.
         let shape = (merged.is_none() && !panel.spans()).then(|| liquid::Bar {
             ends: (bar_straight.0 - first, bar_straight.1 + last),
             rounded: (first, last),

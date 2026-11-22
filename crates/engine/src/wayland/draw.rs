@@ -9,7 +9,7 @@ use wayland_client::{Connection, QueueHandle};
 
 use super::gpu::GlesState;
 use super::surface::{Surface, Target, name, surface};
-use super::{Engine, Gpu};
+use super::{Engine, Gpu, popup};
 use crate::app::{Drawn, On, Output, Paint};
 use crate::gles;
 
@@ -34,8 +34,14 @@ impl Engine {
             On::Surface(_, si) => self.app.draw(id, si, &mut paint),
             On::Popup(output) => self.app.draw_popup(output, &mut paint),
         }
+        let waits = match on {
+            On::Popup(output) => self.shown(output).and_then(|p| p.waits),
+            On::Surface(..) => None,
+        };
         let animating = self.draw_always || self.app.animating(on);
-        let unpaced = self.draw_always && self.app.max_fps(on).is_none();
+        // The loop's idle says nothing of what the compositor has applied,
+        // which a popup's grab waits for.
+        let unpaced = self.draw_always && self.app.max_fps(on).is_none() && waits.is_none();
         let px = scale.pixels(size);
         let monitor = name(&self.outs[oi].info).to_owned();
         let Some(surf) = surface(&mut self.outs, &mut self.popups, t) else {
@@ -47,8 +53,9 @@ impl Engine {
         }
         // Before the commit that shows this frame, which takes the request
         // along, whichever thread makes it: requests leave in the order they
-        // are made.
-        if animating && !surf.frame_pending {
+        // are made. A popup whose grab waits asks for one at rest too, as
+        // its keyboard's change is applied by the time it comes.
+        if (animating || waits.is_some()) && surf.frame_asked.is_none() {
             let ws = surf.role.wl_surface().clone();
             if unpaced {
                 // Once the loop has handled what is pending, rather than at
@@ -56,14 +63,14 @@ impl Engine {
                 // CPU drew, since the loop may never go to sleep, which is
                 // where it flushes otherwise.
                 self.handle.insert_idle(move |e| {
-                    if e.draw_again(&ws, |surf| surf.frame_pending = false) {
+                    if e.draw_again(&ws, |surf| surf.frame_asked = None) {
                         let _ = e.conn.flush();
                     }
                 });
             } else {
                 ws.frame(&self.qh, ws.clone());
             }
-            surf.frame_pending = true;
+            surf.frame_asked = Some(started);
         }
         if surf.role.wants_gpu()
             && let GlesState::Running(thread) = &mut self.gles
@@ -90,11 +97,6 @@ impl Engine {
         }
         scale.apply(surf.role.wl_surface(), size);
         self.draw_cpu(t, &monitor, px, factor);
-        if let On::Popup(output) = on
-            && let Some(p) = self.shown_mut(output)
-        {
-            p.waits = None;
-        }
         let took = started.elapsed();
         debug!(
             monitor = %monitor,
@@ -255,12 +257,20 @@ impl CompositorHandler for Engine {
         let Some(surf) = surface(&mut self.outs, &mut self.popups, t) else {
             return;
         };
-        surf.frame_pending = false;
+        let asked = surf.frame_asked.take();
+        let drawn_at = surf.drawn_at;
+        // Before the draw, so that a popup at rest asks for no more frames.
+        if let On::Popup(output) = on
+            && let Some(p) = self.shown_mut(output)
+            && popup::applied(p.waits, asked)
+        {
+            p.waits = None;
+        }
         let due = self
             .app
             .max_fps(on)
             .filter(|fps| *fps > 0.0)
-            .zip(surf.drawn_at)
+            .zip(drawn_at)
             .map(|(fps, at)| at + Duration::from_secs_f32(1.0 / fps));
         match due {
             Some(due) if due > Instant::now() + Duration::from_millis(1) => {

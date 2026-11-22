@@ -3,7 +3,7 @@ use tracing::{info, warn};
 
 use super::surface::Role;
 use super::{Engine, Gpu};
-use crate::app::{On, Redraw};
+use crate::app::Redraw;
 use crate::gles;
 
 pub(super) enum GlesState {
@@ -57,15 +57,7 @@ impl Engine {
                     }
                 }
             }
-            gles::Report::Drew(on, drawn, sent) => {
-                if let On::Popup(output) = on
-                    && let Some(p) = self.shown_mut(output)
-                    && p.waits.is_some_and(|since| sent >= since)
-                {
-                    p.waits = None;
-                }
-                self.app.drew(on, drawn);
-            }
+            gles::Report::Drew(on, drawn) => self.app.drew(on, drawn),
             gles::Report::Failed(e) if matches!(self.gles, GlesState::Starting(_)) => {
                 self.gpu_unusable(&e);
             }

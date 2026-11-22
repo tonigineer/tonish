@@ -13,7 +13,9 @@
 //! that keeps none stays where it is put. The corners are surfaces of their
 //! own, on the overlay layer, the one compositors show over fullscreen
 //! windows too, and just as large as a corner. All of these are drawn once,
-//! and stay on the CPU.
+//! and stay on the CPU. The popup, made after them on the overlay layer,
+//! lies over them on sway and on Hyprland, so it lays them again over
+//! whatever it draws into them, with [`corners_over`].
 
 use engine::Side;
 use renderer::shapes::Joined;
@@ -467,21 +469,186 @@ pub fn draw(scene: &mut Scene, rim: &Rim, tiles: &[Tile], origin: Point, f: &Fra
     }
 }
 
+/// The monitor's four corners, each by the way into the monitor from it.
+pub const CORNERS: [(f32, f32); 4] = [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)];
+
 /// One of the monitor's corners, on a surface `radius` square: what lies
 /// outside the curve, in `color`. `toward` points from the corner into the
 /// monitor.
 pub fn corner(scene: &mut Scene, toward: (f32, f32), radius: f32, color: Rgba) {
-    let p = |x: f32, y: f32| Point::new(x, y);
-    let (cx, cy) = (
-        if toward.0 > 0.0 { 0.0 } else { radius },
-        if toward.1 > 0.0 { 0.0 } else { radius },
-    );
-    let far = p(cx + toward.0 * radius, cy + toward.1 * radius);
+    let at = corner_at(toward, (radius, radius));
+    let (square, _) = corner_square(at, toward, radius);
+    lay_corner(scene, at, toward, radius, square, color);
+}
+
+/// The monitor's corners over what `scene` draws into them, on a surface
+/// that covers a monitor `screen` large in logical pixels from its top
+/// left, at `scale` physical pixels to one, as the popup does. The shapes
+/// in `keep` round their own corners, and are left out.
+///
+/// Each corner is laid over the box of what reaches into it alone: one in a
+/// translucent `color` laid where the surface shows nothing would lie over
+/// the corner's own surface, twice as dark. It still lies twice where what
+/// the surface draws is translucent, at its soft edges: laying it once
+/// there needs a blend that draws only over what is drawn already, which
+/// neither the CPU rasteriser nor the GPU has.
+pub fn corners_over(
+    scene: &mut Scene,
+    keep: std::ops::Range<usize>,
+    screen: (f32, f32),
+    radius: f32,
+    scale: f32,
+    color: Rgba,
+) {
+    let laid: Vec<_> = (CORNERS.iter())
+        .filter_map(|&toward| {
+            let at = corner_at(toward, screen);
+            let ([s0, s1], _) = corner_square(at, toward, radius);
+            let [r0, r1] = (scene.shapes.iter().enumerate())
+                .filter(|(i, _)| !keep.contains(i))
+                .map(|(_, shape)| shape.bounds())
+                .filter(|[b0, b1]| b0.x < s1.x && s0.x < b1.x && b0.y < s1.y && s0.y < b1.y)
+                .reduce(|[a0, a1], [b0, b1]| {
+                    [
+                        Point::new(a0.x.min(b0.x), a0.y.min(b0.y)),
+                        Point::new(a1.x.max(b1.x), a1.y.max(b1.y)),
+                    ]
+                })?;
+            // Out to whole pixels: an edge inside one would cover it in
+            // part, and what lies under it would show through as a seam.
+            let (down, up) = (
+                |v: f32| (v * scale).floor() / scale,
+                |v: f32| (v * scale).ceil() / scale,
+            );
+            let over = [
+                Point::new(down(r0.x), down(r0.y)),
+                Point::new(up(r1.x), up(r1.y)),
+            ];
+            Some((at, toward, over))
+        })
+        .collect();
+    for (at, toward, over) in laid {
+        lay_corner(scene, at, toward, radius, over, color);
+    }
+}
+
+/// Where the monitor's corner that `toward` points from lies on a surface
+/// `size` large that covers it from its top left.
+fn corner_at(toward: (f32, f32), size: (f32, f32)) -> Point {
+    Point::new(
+        if toward.0 > 0.0 { 0.0 } else { size.0 },
+        if toward.1 > 0.0 { 0.0 } else { size.1 },
+    )
+}
+
+/// The square `radius` on a side in the monitor's corner at `at`, and its
+/// far corner, the centre of the corner's curve.
+fn corner_square(at: Point, toward: (f32, f32), radius: f32) -> ([Point; 2], Point) {
+    let far = Point::new(at.x + toward.0 * radius, at.y + toward.1 * radius);
+    let square = [
+        Point::new(at.x.min(far.x), at.y.min(far.y)),
+        Point::new(at.x.max(far.x), at.y.max(far.y)),
+    ];
+    (square, far)
+}
+
+/// What lies outside the curve of the monitor's corner at `at`, within
+/// `over`, in `color`.
+fn lay_corner(
+    scene: &mut Scene,
+    at: Point,
+    toward: (f32, f32),
+    radius: f32,
+    over: [Point; 2],
+    color: Rgba,
+) {
+    let ([s0, s1], center) = corner_square(at, toward, radius);
+    let p0 = Point::new(s0.x.max(over[0].x), s0.y.max(over[0].y));
+    let p1 = Point::new(s1.x.min(over[1].x), s1.y.min(over[1].y));
+    if p0.x >= p1.x || p0.y >= p1.y {
+        return;
+    }
     scene.push(Fillet {
-        p0: p(cx.min(far.x), cy.min(far.y)),
-        p1: p(cx.max(far.x), cy.max(far.y)),
-        center: far,
+        p0,
+        p1,
+        center,
         r: radius,
         color,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use renderer::{Rect, Shape};
+
+    use super::*;
+
+    const BLACK: Rgba = Rgba {
+        r: 0,
+        g: 0,
+        b: 0,
+        a: 255,
+    };
+
+    /// `shapes` drawn by the CPU rasteriser on a surface `size` large, in
+    /// its BGRA, and the surface's width in physical pixels.
+    fn pixels(shapes: &[Box<dyn Shape>], size: (f32, f32), scale: f32) -> (Vec<u8>, usize) {
+        let (w, h) = ((size.0 * scale) as usize, (size.1 * scale) as usize);
+        let mut px = vec![0; w * h * 4];
+        renderer::cpu::draw(&mut px, w, h, scale, shapes);
+        (px, w)
+    }
+
+    fn rect(p0: (f32, f32), p1: (f32, f32)) -> Rect {
+        Rect {
+            p0: Point::new(p0.0, p0.1),
+            p1: Point::new(p1.0, p1.1),
+            color: Rgba::from_hex(0xffffff, 1.0),
+        }
+    }
+
+    #[test]
+    fn a_corner_over_part_of_its_square_covers_only_that_part() {
+        let mut scene = Scene::new();
+        scene.push(rect((0.0, 0.0), (5.5, 3.2)));
+        corners_over(&mut scene, 0..0, (64.0, 48.0), 12.0, 1.0, BLACK);
+        assert_eq!(scene.shapes.len(), 2, "the one corner it reaches");
+        let laid = &scene.shapes[1..];
+        // Out to whole pixels.
+        let bounds = [Point::new(0.0, 0.0), Point::new(6.0, 4.0)];
+        assert_eq!(laid[0].bounds(), bounds);
+        let (px, w) = pixels(laid, (64.0, 48.0), 1.0);
+        let at = |x: usize, y: usize| &px[(y * w + x) * 4..][..4];
+        assert_eq!(at(1, 1), [0, 0, 0, 255]);
+        for (x, y) in [(8, 1), (1, 6)] {
+            assert_eq!(at(x, y)[3], 0, "({x}, {y}) in the square, past the box");
+        }
+    }
+
+    #[test]
+    fn a_corner_over_its_whole_square_draws_what_the_corner_surface_draws() {
+        let (size, radius) = ((64.0, 48.0), 12.0);
+        for scale in [1.0, 2.0] {
+            let mut scene = Scene::new();
+            scene.push(rect((0.0, 0.0), size));
+            corners_over(&mut scene, 0..0, size, radius, scale, BLACK);
+            let (px, w) = pixels(&scene.shapes[1..], size, scale);
+            for toward in CORNERS {
+                let mut own = Scene::new();
+                corner(&mut own, toward, radius, BLACK);
+                let (want, side) = pixels(&own.shapes, (radius, radius), scale);
+                let at = corner_at(toward, size);
+                let [s0, _] = corner_square(at, toward, radius).0;
+                let (x0, y0) = ((s0.x * scale) as usize, (s0.y * scale) as usize);
+                for y in 0..side {
+                    let row = &px[((y0 + y) * w + x0) * 4..][..side * 4];
+                    assert_eq!(
+                        row,
+                        &want[y * side * 4..][..side * 4],
+                        "{toward:?} at {scale}"
+                    );
+                }
+            }
+        }
+    }
 }

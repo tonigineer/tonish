@@ -23,9 +23,11 @@ pub(super) struct Surface {
     /// Logical pixels: the buffer is this times [`Surface::scale`].
     pub(super) size: (u32, u32),
     pub(super) configured: bool,
-    /// A frame callback is on its way, so that an animation asks for one
-    /// per frame rather than one per draw.
-    pub(super) frame_pending: bool,
+    /// When the next frame was asked for, from the compositor or from the
+    /// loop's idle, while it is on its way: an animation asks for one per
+    /// frame rather than one per draw, and a popup's grab waits for a frame
+    /// callback asked for after its keyboard changed.
+    pub(super) frame_asked: Option<Instant>,
     /// When its last frame was drawn, which
     /// [`App::max_fps`](crate::App::max_fps) counts from.
     pub(super) drawn_at: Option<Instant>,
@@ -54,7 +56,7 @@ impl Surface {
             role,
             size: (0, 0),
             configured: false,
-            frame_pending: false,
+            frame_asked: None,
             drawn_at: None,
             timer: None,
         }

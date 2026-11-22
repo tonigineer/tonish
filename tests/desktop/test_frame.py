@@ -49,6 +49,23 @@ def test_the_screen_corners_are_round(desktop):
     desktop.assert_color((1918, 1078), (0, 0, 0))
 
 
+def test_an_open_panel_keeps_the_screen_corners_round(desktop):
+    """A bar too short to span the monitor, from 10 to 1910, which the
+    popup draws while the clock's panel hangs from its middle, over the
+    corners' own surfaces."""
+    desktop.configure(
+        'return { widgets = { left = {}, center = { "clock" }, right = {} },'
+        " corners = { radius = 40 }, bar = { length = 1900, inverse_radius = 0 } }"
+    )
+    desktop.wait_for_color((1908, 1), (0, 0, 0))
+    desktop.click(960, 22, "BTN_LEFT")
+    desktop.wait_for_color((830, 244), SURFACE)
+    desktop.wait_until_still()
+    for corner in [(11, 1), (1908, 1)]:
+        desktop.assert_color(corner, (0, 0, 0))
+    desktop.assert_color((40, 20), SURFACE)
+
+
 def test_a_translucent_frame_is_drawn_once_everywhere(desktop):
     color = 'color = "#ff131899"'
     desktop.configure(

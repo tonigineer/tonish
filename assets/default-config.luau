@@ -77,10 +77,10 @@ local settings: Settings = {
 
         -- How long the bar is along its edge, in pixels. 0 spans the whole
         -- monitor, and so does a length as long as the monitor along the
-        -- bar, or longer; a shorter bar sits in the middle of the edge, and
-        -- is never shorter than a twentieth of the monitor along it. A panel
-        -- longer than the bar hangs from its middle, and the bar stretches
-        -- to it while it is open.
+        -- bar, or longer, or within half a pixel of it; a shorter bar sits
+        -- in the middle of the edge, and is never shorter than a twentieth
+        -- of the monitor along it. A panel longer than the bar hangs from
+        -- its middle, and the bar stretches to it while it is open.
         length = 0,
 
         -- How far the bar keeps from its edge, in pixels.

@@ -85,6 +85,12 @@ pub struct Shell {
     /// The widget the pointer rests on, on the bar, which shows its hover
     /// once it has rested there for its monitor's `hover.delay`.
     resting: Option<Resting>,
+    /// Where the last press on a bar was, on which monitor and surface,
+    /// until the pointer moves from it. Hyprland takes the pointer off the
+    /// bar as each grab starts and gives it back as the grab ends, though
+    /// it hasn't moved, so that coming back onto a widget there is no
+    /// reason to show its hover.
+    pressed_at: Option<(OutputId, SurfaceId, (f32, f32))>,
     /// Where the pointer is on a widget's panel, while it is.
     panel_pointer: Option<(f32, f32)>,
     /// Since when the pointer has been gone from the loose card and the
@@ -204,6 +210,7 @@ impl Shell {
             pointer_on: None,
             reshape: false,
             resting: None,
+            pressed_at: None,
             panel_pointer: None,
             away: None,
             quit: false,

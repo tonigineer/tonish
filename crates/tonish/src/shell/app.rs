@@ -226,9 +226,13 @@ impl App for Shell {
         self.from_key = false;
         self.pointer_moved(on);
         // A press on what the pointer rests on is what it came for: its
-        // hover would only come in the way, of a panel that closes too.
+        // hover would only come in the way, of a panel that closes too,
+        // for as long as the pointer stays on it.
         if let Some(r) = &mut self.resting {
             r.shown = true;
+        }
+        if let On::Surface(output, surface) = on {
+            self.pressed_at = Some((output, surface, at));
         }
         // A widget whose parts each do something of their own, as the
         // tray's icons, answers first.
@@ -271,9 +275,10 @@ impl App for Shell {
                 None => {}
             },
             // Hyprland keeps the pointer on the grab's surface while the
-            // grab lasts, over the bar too, so that a press on the bar comes
-            // as one on the popup, outside its cards, and the grab ends just
-            // after it. Sway sends it to the bar itself.
+            // grab lasts, over the bar too (see `Shell::home`), so that a
+            // press on the bar comes as one on the popup, outside its cards,
+            // and the grab ends just after it. Sway sends it to the bar
+            // itself.
             On::Popup(output) if let Some((surface, local)) = self.bar_under(output, at) => {
                 self.passed_on = Some(Instant::now());
                 self.pressed(On::Surface(output, surface), local, button);
@@ -296,15 +301,8 @@ impl App for Shell {
 
     fn moved(&mut self, on: On, at: (f32, f32)) {
         self.pointer_moved(on);
-        let parent = self.popup.as_ref().map(|p| p.spec.parent);
-        let home = match on {
-            On::Popup(_) if self.on_active(on) => {
-                self.popup.as_ref().is_some_and(|p| p.on_card(at))
-            }
-            On::Surface(output, surface) => parent == Some((output, surface)),
-            _ => false,
-        };
-        self.pointer_home(home);
+        self.pointer_home(self.home(on, at));
+        self.moved_from_press(on, at);
         if let On::Surface(output, surface) = on {
             self.rest(output, surface, Some(at));
         }
@@ -350,6 +348,14 @@ impl App for Shell {
 
     /// Over the settings, the wheel scrolls their page.
     fn scrolled(&mut self, on: On, at: (f32, f32), scroll: Scroll) {
+        // Hyprland's grab keeps the wheel over the bar on the popup, as it
+        // does a press (see `Shell::home`).
+        if let On::Popup(output) = on
+            && let Some((surface, local)) = self.bar_under(output, at)
+        {
+            self.scrolled(On::Surface(output, surface), local, scroll);
+            return;
+        }
         // A wheel over a widget on the bar, such as the sound's volume.
         if let On::Surface(output, surface) = on
             && let Scroll::Steps(steps) = scroll
@@ -549,6 +555,9 @@ impl App for Shell {
         if passed_on.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(500)) {
             return;
         }
+        // The pointer went outside every surface of tonish to click, though
+        // no motion away from the press may have reached the bar first.
+        self.pressed_at = None;
         if self.loose() {
             self.close();
         }

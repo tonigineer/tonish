@@ -64,6 +64,23 @@ fn a_command_sets_a_setting_as_the_settings_do() {
     assert_eq!(bar, crate::panel::Orientation::Vertical);
 }
 
+/// Used from the keyboard, it stays wherever the pointer goes, until it is
+/// closed.
+#[test]
+fn a_panel_opened_from_a_key_never_closes_by_itself() {
+    let _alone = alone();
+    let text = "return { widgets = { left = { \"launcher\" } }, panel = { close_after = 100 } }";
+    let mut shell = shell_on_dp1(text);
+    assert_eq!(shell.message("launcher open").text, "ok");
+    play(&mut shell, 1.0);
+    shell.moved(POPUP, (960.0, 900.0));
+    shell.left(POPUP);
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    shell.to_redraw();
+    assert!(!shell.popup.as_ref().unwrap().closing());
+    shell.key(Key::Escape);
+}
+
 /// In the middle of the monitor, as a right-click opens them, `about` on
 /// their About page.
 #[test]

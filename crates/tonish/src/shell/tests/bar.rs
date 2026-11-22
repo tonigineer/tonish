@@ -247,3 +247,111 @@ fn every_widget_s_picture_on_the_bar_is_as_high_as_the_box() {
         assert_eq!(speaker.map(|d| d.side), Some(high), "the speaker");
     }
 }
+
+/// The workspaces in the middle of the bar, in a made-up desktop where
+/// Hyprland doesn't run, and the clock at its start, whose panel is open.
+fn workspaces_beside_an_open_panel() -> Shell {
+    let source =
+        "return { widgets = { left = { \"clock\" }, center = { \"workspaces\" }, right = {} } }";
+    let mut shell = shell_on_dp1(source);
+    let m = shell.monitors.get_mut(&OutputId(1)).unwrap();
+    for c in m.screen.panels.iter_mut().flat_map(|p| &mut p.components) {
+        if let Component::Workspaces(w) = c {
+            w.stand_in();
+        }
+    }
+    assert_eq!(shell.message("clock open").text, "ok");
+    play(&mut shell, 1.0);
+    shell
+}
+
+/// The part of a step the workspaces on DP-1's bar have been turned.
+fn workspaces_wheel(shell: &Shell) -> f32 {
+    let m = &shell.monitors[&OutputId(1)];
+    (m.screen.panels.iter().flat_map(|p| &p.components))
+        .find_map(|c| match c {
+            Component::Workspaces(w) => Some(w.wheel()),
+            _ => None,
+        })
+        .unwrap()
+}
+
+/// Hyprland's grab keeps the wheel over the bar on the popup, as it does
+/// the pointer. A part of a step, which switches no workspace until the
+/// steps make a whole one, so that the test leaves the desktop it runs on
+/// alone.
+#[test]
+fn the_wheel_over_the_bar_through_the_popup_reaches_its_widget() {
+    let mut shell = workspaces_beside_an_open_panel();
+    let at = widget_on_bar(&mut shell, "workspaces");
+    let at = on_popup(&mut shell, at);
+    shell.scrolled(POPUP, at, engine::Scroll::Steps(0.25));
+    assert_eq!(workspaces_wheel(&shell), 0.25);
+}
+
+/// What Hyprland sends for a click on the clock while the pointer rests on
+/// it: the bar loses the pointer to the grab's surface as the grab starts,
+/// at the same point, and has it back as the grab ends. The first click
+/// opens the clock's panel, and the second, on the popup over the bar,
+/// closes it.
+fn clicked_twice_where_it_rests(shell: &mut Shell) -> (f32, f32) {
+    let (at, _) = placed(shell, is_clock).unwrap();
+    let over = on_popup(shell, at);
+    shell.moved(bar(), at);
+    shell.pressed(bar(), at, Button::Left);
+    assert_eq!(shell.content, Content::Widget("clock"));
+    shell.left(bar());
+    shell.moved(POPUP, over);
+    shell.pressed(POPUP, over, Button::Left);
+    shell.popup_dismissed();
+    assert!(folding(shell));
+    shell.left(POPUP);
+    shell.moved(bar(), at);
+    at
+}
+
+/// Once the panel has folded, and the pointer has rested as long as the
+/// hover waits.
+fn folded_and_rested(shell: &mut Shell) {
+    play(shell, 2.0);
+    shell.to_redraw();
+    assert!(shell.popup.is_none(), "folded");
+    if let Some(r) = &mut shell.resting {
+        r.since = Instant::now() - HOVER;
+    }
+    shell.to_redraw();
+}
+
+#[test]
+fn after_a_click_closes_its_panel_the_hover_stays_away_while_the_pointer_rests() {
+    let mut shell = shell_on_dp1(SHIPPED);
+    clicked_twice_where_it_rests(&mut shell);
+    folded_and_rested(&mut shell);
+    assert!(shell.popup.is_none(), "no hover");
+}
+
+#[test]
+fn after_a_click_the_hover_shows_again_once_the_pointer_has_moved_off_and_back() {
+    let mut shell = shell_on_dp1(SHIPPED);
+    let at = clicked_twice_where_it_rests(&mut shell);
+    shell.moved(bar(), (400.0, 20.0));
+    shell.moved(bar(), at);
+    folded_and_rested(&mut shell);
+    assert_eq!(shell.content, Content::Hover("clock"));
+}
+
+/// As sway sends it: the bar keeps the pointer through the grab.
+#[test]
+fn a_click_keeps_the_hover_away_while_the_pointer_moves_about_its_widget() {
+    let mut shell = shell_on_dp1(SHIPPED);
+    let (at, _) = placed(&shell, is_clock).unwrap();
+    shell.moved(bar(), at);
+    shell.pressed(bar(), at, Button::Left);
+    let near = (at.0 + 3.0, at.1 + 1.0);
+    shell.moved(bar(), near);
+    shell.pressed(bar(), near, Button::Left);
+    assert!(folding(&shell));
+    shell.moved(bar(), at);
+    folded_and_rested(&mut shell);
+    assert!(shell.popup.is_none(), "no hover");
+}

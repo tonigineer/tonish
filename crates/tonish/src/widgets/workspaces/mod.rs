@@ -568,6 +568,13 @@ impl Workspaces {
         self.stand_in = true;
     }
 
+    /// The part of a step the wheel has turned short of a whole one, for
+    /// the shell's tests.
+    #[cfg(test)]
+    pub(crate) fn wheel(&self) -> f32 {
+        self.wheel.get()
+    }
+
     pub(crate) fn across(&self) -> f32 {
         ACROSS * self.k
     }
