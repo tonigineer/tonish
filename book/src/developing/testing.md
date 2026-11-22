@@ -2,7 +2,7 @@
 
 ## Unit tests
 
-`just test` runs them with cargo-nextest, in release mode, then the doctests. They need no display. The renderer, the settings, the command line, the socket and the messages are all tested in plain processes. The shell's tests are in `crates/tonish/src/shell/tests/`, one file per topic, with the helpers they share in `mod.rs`; what tests across tonish share, such as a folder of a test's own that goes when the test ends, or a pen whose fonts load once for all the tests on a thread, is in `testing.rs`, and the edges the cards' tests hang from are in `liquid/fixtures.rs`.
+`just test` runs them with cargo-nextest, in release mode, then the doctests. They need no display. The renderer, the settings, the command line, the socket and the messages are all tested in plain processes. The shell's tests are in `crates/tonish/src/shell/tests/`, one file per topic, with the helpers they share in `mod.rs`; what tests across tonish share, such as a folder of a test's own that goes when the test ends, or a pen whose fonts load once for all the tests on a thread, is in `testing.rs`, and the edges the cards' tests hang from are in `liquid/fixtures.rs`. The sound and Hyprland have stand-ins for the tests, `widgets::sound::stand_in` and `hyprland::stand_in`, which keep to the test's own process, since nextest runs each test in a process of its own; under test, `pactl` runs nothing, so that no test changes your volume.
 
 Four kinds of tests deserve a mention:
 
@@ -37,6 +37,7 @@ Four kinds of tests deserve a mention:
 | `test_os.py` | The OS tells the system's name as os-release gives it, and a message opens and closes its panel |
 | `test_icons.py` | On a bar of icons alone, the system's, the sound's, the launcher's and the switch's, at `icons.size` 16 and 24, every icon lies inside its box on the bar's middle, and the CPU's chip, the tallest, is as high as the box's ink |
 | `test_stats.py` | The system tells its CPU and memory once it has read them twice, the GPU its figures or that it has none, a message opens and closes the system's panel, and neither answers without a bar that holds it |
+| `test_sound_indicator.py` | With a stand-in `pactl`, resting the pointer on the monitor's right edge brings the sound's indicator out, and a pointer pushed into the top right corner stays on the bar and brings nothing out |
 | `test_hud.py` | The figures in the corner show text without taking room from windows, `tonish msg hud` hides and shows them, `hud.show = false` hides them until `tonish msg hud`, and they draw a few times a second |
 | `test_timing.py` | How long drawing takes on this machine's GPU: warm and cold redraws, and resizes, each within a budget |
 

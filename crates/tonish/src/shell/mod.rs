@@ -6,6 +6,7 @@ mod bar;
 mod cards;
 mod draw;
 mod hover;
+mod indicator;
 mod place;
 mod reload;
 mod screen;
@@ -29,7 +30,9 @@ use crate::restart::Rebuild;
 use crate::settings;
 use crate::theme::{Theme, schemes};
 use crate::widgets::Widget;
+use crate::widgets::sound::indicator::{Levels, Showing};
 use hover::Resting;
+use indicator::EdgeRest;
 pub use screen::{Piece, Screen};
 
 pub struct Shell {
@@ -85,6 +88,17 @@ pub struct Shell {
     /// The widget the pointer rests on, on the bar, which shows its hover
     /// once it has rested there for its monitor's `hover.delay`.
     resting: Option<Resting>,
+    /// The output's and the input's volumes as last seen, which tell a
+    /// change of either apart.
+    levels: Levels,
+    /// The sound's indicator, from when a change or the right edge brings
+    /// it out until it has gone back in.
+    indicator: Option<Showing>,
+    /// The right edge the pointer rests on, which brings the indicator out.
+    edge: Option<EdgeRest>,
+    /// The monitors Hyprland last said show a fullscreen window, which
+    /// list no edge, and show a change along their bottom edge instead.
+    fullscreen: Vec<OutputId>,
     /// Where the last press on a bar was, on which monitor and surface,
     /// until the pointer moves from it. Hyprland takes the pointer off the
     /// bar as each grab starts and gives it back as the grab ends, though
@@ -164,6 +178,19 @@ struct Spot {
     middle: (f32, f32),
 }
 
+/// A surface of the shell's own, after a monitor's pieces, rather than one
+/// the settings lay out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Extra {
+    /// The figures in the corner.
+    Hud,
+    /// The strip along the monitor's right edge that brings the sound's
+    /// indicator out.
+    Edge,
+    /// The sound's indicator, while it shows on the monitor.
+    Indicator,
+}
+
 /// What the open card shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Content {
@@ -210,6 +237,10 @@ impl Shell {
             pointer_on: None,
             reshape: false,
             resting: None,
+            levels: Levels::default(),
+            indicator: None,
+            edge: None,
+            fullscreen: Vec::new(),
             pressed_at: None,
             panel_pointer: None,
             away: None,
@@ -308,15 +339,32 @@ impl Shell {
         self.draw_popup_again();
     }
 
-    /// The figures come after all of a monitor's other surfaces.
-    fn is_hud(&self, on: On) -> bool {
-        match on {
-            On::Surface(out, SurfaceId(si)) => self
-                .monitors
-                .get(&out)
-                .is_some_and(|m| self.hud_shown(m) && si == m.screen.pieces(m.size()).len()),
-            On::Popup(_) => false,
+    /// The surfaces of the shell's own on `monitor`, in the order they come
+    /// after its pieces. What they are changes only together with
+    /// `reshape`, so that the engine's surfaces and this list agree on which
+    /// is which until it asks for them again.
+    fn extras(&self, monitor: &Monitor) -> Vec<Extra> {
+        let mut extras = Vec::new();
+        if self.hud_shown(monitor) {
+            extras.push(Extra::Hud);
         }
+        if self.edge_listed(monitor) {
+            extras.push(Extra::Edge);
+        }
+        if (self.indicator.as_ref()).is_some_and(|s| s.output == monitor.output.id) {
+            extras.push(Extra::Indicator);
+        }
+        extras
+    }
+
+    /// Which of the shell's own surfaces `on` is, if it is one.
+    fn extra(&self, on: On) -> Option<Extra> {
+        let On::Surface(out, SurfaceId(si)) = on else {
+            return None;
+        };
+        let m = self.monitors.get(&out)?;
+        let pieces = m.screen.pieces(m.size()).len();
+        self.extras(m).get(si.checked_sub(pieces)?).copied()
     }
 
     fn hud_shown(&self, monitor: &Monitor) -> bool {

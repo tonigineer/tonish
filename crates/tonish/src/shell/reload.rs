@@ -69,6 +69,14 @@ impl Shell {
         if self.pointer_on == Some(id) {
             self.pointer_on = None;
         }
+        // Drawn nowhere, it would never step back in, and hold every change
+        // after it to a monitor that is gone.
+        if self.indicator.as_ref().is_some_and(|s| s.output == id) {
+            self.indicator = None;
+        }
+        if self.edge.is_some_and(|e| e.output == id) {
+            self.edge = None;
+        }
         self.monitors_changed();
         // The first monitor's settings choose the scheme.
         self.retheme(true);
@@ -98,14 +106,23 @@ impl Shell {
     }
 
     /// Has the widgets that gather their figures on threads follow the
-    /// bars that hold them, so that a reader no bar holds rests.
+    /// bars that hold them, and the sound the indicator too, so that a
+    /// reader nothing needs rests.
     fn follow_widgets(&self) {
         use crate::widgets::{bluetooth, network, sound, tray, updates, vpn};
         crate::widgets::net::follow(self.traffic());
         let system = self.holding("system").map(|m| &m.config.system);
         let gpu = self.holding("gpu").map(|m| &m.config.gpu);
         crate::widgets::stats::follow(system, gpu);
-        sound::follow(self.holding(sound::NAME).is_some());
+        // The faces on the bar want what each app plays, while the
+        // indicator wants the devices' volumes alone, which takes no
+        // `parec` for every stream.
+        let indicator = self.monitors.values().any(|m| m.config.sound.indicator);
+        sound::follow(match self.holding(sound::NAME) {
+            Some(_) => sound::Want::Levels,
+            None if indicator => sound::Want::Volumes,
+            None => sound::Want::Nothing,
+        });
         network::follow(self.holding(network::NAME).is_some());
         vpn::follow(self.holding(vpn::NAME).is_some());
         bluetooth::follow(self.holding(bluetooth::NAME).is_some());

@@ -61,7 +61,7 @@ def test_an_edit_reshapes_the_panels_in_place(desktops, args):
     assert wait_for(lambda: d.logged().count("size=(3840, 120)") >= 2), d.logged()
     log = d.logged()
     assert log.count("surface made name=panel") == 2, log
-    assert log.count("surface reshaped") == 2, log
+    assert log.count("surface reshaped name=panel") == 2, log
     # Only at the new size: drawn before the compositor sends it, the bar
     # would show cut to the old size for a frame.
     after = log.split("settings changed", 1)[1]

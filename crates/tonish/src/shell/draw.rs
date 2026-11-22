@@ -3,7 +3,7 @@ use jiff::Zoned;
 use renderer::{Point, RoundedRect, Scene};
 use tracing::debug;
 
-use super::{Content, Piece, Shell};
+use super::{Content, Extra, Piece, Shell};
 use crate::config::Config;
 use crate::frame::{self, Tile};
 use crate::icons::symbols::Symbols;
@@ -59,16 +59,22 @@ impl Shell {
                     frame::corner(paint.scene, *toward, paint.size.0, color);
                 }
             }
-        } else if self.is_hud(On::Surface(out, surface)) {
-            let output = monitor.output.clone();
-            self.hud.draw(
-                paint.scene,
-                &output,
-                paint.scale,
-                paint.time,
-                &self.theme,
-                &mut self.fonts,
-            );
+        } else {
+            match self.extra(On::Surface(out, surface)) {
+                Some(Extra::Hud) => {
+                    let output = monitor.output.clone();
+                    self.hud.draw(
+                        paint.scene,
+                        &output,
+                        paint.scale,
+                        paint.time,
+                        &self.theme,
+                        &mut self.fonts,
+                    );
+                }
+                Some(Extra::Indicator) => self.draw_indicator(out, paint),
+                Some(Extra::Edge) | None => {}
+            }
         }
     }
 
@@ -236,6 +242,7 @@ impl Shell {
                 paint.scene,
                 settings_sheet,
                 size,
+                (0.0, 0.0),
                 corners.radius,
                 paint.scale,
                 color,

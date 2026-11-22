@@ -247,9 +247,10 @@ fn terminate(pid: u32) {
 // ── Followers ───────────────────────────────────────────────────────────────
 
 /// A long-lived child whose output a reader follows line by line, such as
-/// `nmcli monitor` or `pactl subscribe`, which runs only while a bar holds
-/// the reader's widget. Its thread waits in [`Follower::wait`] meanwhile,
-/// on a condition variable, with no timeout.
+/// `nmcli monitor` or `pactl subscribe`, which runs only while something
+/// wants what it reads, such as a bar that holds the reader's widget. Its
+/// thread waits in [`Follower::wait`] meanwhile, on a condition variable,
+/// with no timeout.
 pub(crate) struct Follower {
     state: Mutex<Following>,
     changed: Condvar,
@@ -274,7 +275,8 @@ impl Follower {
         }
     }
 
-    /// Whether a bar holds the widget. Without one, the child is sent
+    /// Whether anything wants what the child reads, such as a bar that
+    /// holds its widget. While nothing does, the child is sent
     /// SIGTERM, and its thread, at the end of its output, waits for it and
     /// rests: the shell's thread only signals, and never waits. Returns
     /// whether the reader was unwanted until now, for it to start, or to
@@ -294,7 +296,7 @@ impl Follower {
         lock(&self.state).wanted
     }
 
-    /// Returns once a bar holds the widget.
+    /// Returns once something wants what the child reads.
     pub(crate) fn wait(&self) {
         let mut s = lock(&self.state);
         while !s.wanted {

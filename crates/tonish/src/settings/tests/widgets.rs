@@ -218,6 +218,30 @@ fn the_ping_s_style_reads_and_sets_its_constant_s_value() {
     }
 }
 
+/// On the sound's settings: Indicator and Right Edge turn off at a press,
+/// on as shipped, and Padding sets the room from 0 to 24.
+#[test]
+fn the_indicator_s_rows_turn_it_and_the_edge_off_and_set_its_padding() {
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    for path in ["sound.indicator", "sound.edge"] {
+        let at = control(&mut s, path);
+        let off = Response::Change(vec![(path, Value::Bool(false))]);
+        assert_eq!(press(&mut s, at, &config), off, "{path}");
+        (row(path).set)(&mut config, &Value::Bool(false));
+        assert_eq!((row(path).get)(&config), Value::Bool(false), "{path}");
+    }
+    assert!(!config.sound.indicator && !config.sound.edge);
+    let at = control(&mut s, "sound.indicator_padding");
+    assert_eq!(press(&mut s, at, &config), Response::Redraw);
+    assert_eq!(s.held.map(|(_, _, v)| v), Some(12.0), "half way along");
+    assert!(s.drag((at.0 + 500.0, at.1), card()));
+    let most = Response::Change(vec![("sound.indicator_padding", Value::Number(24.0))]);
+    assert_eq!(s.release(&config), most);
+    (row("sound.indicator_padding").set)(&mut config, &Value::Number(24.0));
+    assert_eq!(config.sound.indicator_padding, 24.0);
+}
+
 #[test]
 fn a_colour_swatch_sets_its_colour_and_a_wrong_one_leaves_the_colour_as_it_was() {
     let r = row("net.colors.up");
@@ -335,7 +359,7 @@ fn the_strip_draws_an_unheld_widget_from_its_sample() {
             assert_ne!(shown(name, false), sample, "{name} on the bar");
         }
         // The tests' readers read nothing.
-        crate::widgets::sound::follow(true);
+        crate::widgets::sound::follow(crate::widgets::sound::Want::Levels);
         crate::widgets::updates::follow(true);
         assert_eq!(shown("sound", true), "no sound");
         assert_eq!(shown("updates", true), "up to date");

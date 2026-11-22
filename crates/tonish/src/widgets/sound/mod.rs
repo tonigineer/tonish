@@ -4,6 +4,7 @@
 //! and the input in use, each a field that unrolls the others to choose
 //! from.
 
+pub mod indicator;
 mod pulse;
 
 use std::cell::Cell;
@@ -19,9 +20,11 @@ use crate::fonts::{Face, Family, Fonts};
 use crate::icons::symbols::{self, Symbol, Symbols};
 use crate::icons::{self, Icon};
 use crate::panel::Orientation;
-use crate::units::percent;
-use pulse::{Audio, Device, Face as InUse, Kind, Target, Use};
-pub(crate) use pulse::{changed, follow};
+use crate::units::volume;
+use pulse::{Audio, Device, Face as InUse, Kind, Use};
+pub(crate) use pulse::{Target, Want, changed, follow};
+#[cfg(test)]
+pub(crate) use pulse::{level, stand_in, wanted};
 
 pub const NAME: &str = "sound";
 
@@ -83,7 +86,7 @@ pub struct Sound {
     /// since when, and whether opening.
     dropdown: Cell<Option<(bool, Instant, bool)>>,
     /// Drawn on the settings, where a widget no bar holds shows a made-up
-    /// sound, its reader resting.
+    /// sound while its reader rests.
     stand_in: bool,
 }
 
@@ -216,8 +219,9 @@ impl Sound {
         self.stand_in = true;
     }
 
-    /// The sound as read, or the made-up one while it stands in for a
-    /// widget no bar holds.
+    /// The sound as read, or the made-up one while it stands in on the
+    /// settings and nothing follows the sound, neither a bar nor the
+    /// indicator.
     fn audio(&self) -> Option<Result<Audio, String>> {
         if self.stand_in && !pulse::followed() {
             return Some(Ok(pulse::sample()));
@@ -683,7 +687,7 @@ impl Sound {
         let figure = if muted {
             "muted".to_owned()
         } else {
-            percent(share)
+            volume(share)
         };
         let lift = s.pen.capitals(0.0, size);
         let at = Point::new(s.right() - s.g(PAD), middle - lift);
@@ -864,7 +868,7 @@ impl Widget for Sound {
             return;
         }
         let size = self.size * self.k;
-        let text = d.map_or_else(|| "–".to_owned(), |d| percent(d.volume));
+        let text = d.map_or_else(|| "–".to_owned(), |d| volume(d.volume));
         let x = c.x + side / 2.0 + GAP * self.k + self.stack_length(playing.len());
         let at = Point::new(x, center.y - pen.capitals(0.0, size));
         let color = if d.is_some_and(|d| d.muted) {
@@ -883,7 +887,7 @@ impl Widget for Sound {
         let figure = |t: Target| match a.level(t) {
             None => "none".to_owned(),
             Some((_, true)) => "muted".into(),
-            Some((v, false)) => percent(v),
+            Some((v, false)) => volume(v),
         };
         format!(
             "output {} input {}",
@@ -913,18 +917,18 @@ impl Widget for Sound {
         let Some(Ok(a)) = self.audio() else {
             return None;
         };
-        let volume = |output: bool, tone: Tone| {
+        let level = |output: bool, tone: Tone| {
             let d = a.device(output);
             let mark = Mark::Symbol(Self::symbol(d, output));
             match d {
                 Some(d) if d.muted => (mark, Tone::Alert, "muted".to_owned()),
-                Some(d) => (mark, tone, percent(d.volume)),
+                Some(d) => (mark, tone, volume(d.volume)),
                 None => (mark, Tone::Faint, "none".to_owned()),
             }
         };
-        let (mark, tone, value) = volume(true, Tone::Accent);
+        let (mark, tone, value) = level(true, Tone::Accent);
         let mut h = super::Hover::lead(mark, tone, "Output", value);
-        let (mark, tone, value) = volume(false, Tone::Second);
+        let (mark, tone, value) = level(false, Tone::Second);
         h = h.fact(mark, tone, "Input", value);
         for f in self.faces() {
             let (tone, doing) = match f.doing {

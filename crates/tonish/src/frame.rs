@@ -482,9 +482,11 @@ pub fn corner(scene: &mut Scene, toward: (f32, f32), radius: f32, color: Rgba) {
 }
 
 /// The monitor's corners over what `scene` draws into them, on a surface
-/// that covers a monitor `screen` large in logical pixels from its top
-/// left, at `scale` physical pixels to one, as the popup does. The shapes
-/// in `keep` round their own corners, and are left out.
+/// whose top left lies at `origin` on a monitor `screen` large, both in
+/// logical pixels, at `scale` physical pixels to one: at the monitor's top
+/// left for the popup, which covers it, and above its bottom edge for the
+/// sound's line along it. The shapes in `keep` round their own corners, and
+/// are left out.
 ///
 /// Each corner is laid over the box of what reaches into it alone: one in a
 /// translucent `color` laid where the surface shows nothing would lie over
@@ -496,6 +498,7 @@ pub fn corners_over(
     scene: &mut Scene,
     keep: std::ops::Range<usize>,
     screen: (f32, f32),
+    origin: (f32, f32),
     radius: f32,
     scale: f32,
     color: Rgba,
@@ -503,6 +506,7 @@ pub fn corners_over(
     let laid: Vec<_> = (CORNERS.iter())
         .filter_map(|&toward| {
             let at = corner_at(toward, screen);
+            let at = Point::new(at.x - origin.0, at.y - origin.1);
             let ([s0, s1], _) = corner_square(at, toward, radius);
             let [r0, r1] = (scene.shapes.iter().enumerate())
                 .filter(|(i, _)| !keep.contains(i))
@@ -611,7 +615,7 @@ mod tests {
     fn a_corner_over_part_of_its_square_covers_only_that_part() {
         let mut scene = Scene::new();
         scene.push(rect((0.0, 0.0), (5.5, 3.2)));
-        corners_over(&mut scene, 0..0, (64.0, 48.0), 12.0, 1.0, BLACK);
+        corners_over(&mut scene, 0..0, (64.0, 48.0), (0.0, 0.0), 12.0, 1.0, BLACK);
         assert_eq!(scene.shapes.len(), 2, "the one corner it reaches");
         let laid = &scene.shapes[1..];
         // Out to whole pixels.
@@ -625,13 +629,33 @@ mod tests {
         }
     }
 
+    /// A surface 9 deep along the bottom of a monitor 64 × 48, as the
+    /// sound's line is: the bottom corners over its ends, where they lie
+    /// on the monitor, and nothing of the top ones.
+    #[test]
+    fn the_corners_over_a_surface_off_the_monitor_s_top_follow_its_origin() {
+        let (screen, depth, radius) = ((64.0, 48.0), 9.0, 12.0);
+        let mut scene = Scene::new();
+        scene.push(rect((0.0, 0.0), (64.0, depth)));
+        let origin = (0.0, screen.1 - depth);
+        corners_over(&mut scene, 0..0, screen, origin, radius, 1.0, BLACK);
+        assert_eq!(scene.shapes.len(), 3, "the two bottom corners");
+        let (px, w) = pixels(&scene.shapes[1..], (64.0, depth), 1.0);
+        let at = |x: usize, y: usize| &px[(y * w + x) * 4..][..4];
+        for (x, inside) in [(0, 10), (63, 53)] {
+            assert_eq!(at(x, 8), [0, 0, 0, 255], "the corner at the bottom, at {x}");
+            assert_eq!(at(inside, 0)[3], 0, "inside its curve, 9 above the bottom");
+        }
+        assert_eq!(at(32, 8)[3], 0, "between the corners");
+    }
+
     #[test]
     fn a_corner_over_its_whole_square_draws_what_the_corner_surface_draws() {
         let (size, radius) = ((64.0, 48.0), 12.0);
         for scale in [1.0, 2.0] {
             let mut scene = Scene::new();
             scene.push(rect((0.0, 0.0), size));
-            corners_over(&mut scene, 0..0, size, radius, scale, BLACK);
+            corners_over(&mut scene, 0..0, size, (0.0, 0.0), radius, scale, BLACK);
             let (px, w) = pixels(&scene.shapes[1..], size, scale);
             for toward in CORNERS {
                 let mut own = Scene::new();

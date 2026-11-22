@@ -285,6 +285,24 @@ local settings: Settings = {
         -- the inputs to choose from.
         apps = true,
         input = true,
+
+        -- The indicator: when the volume or the mute of the output or the
+        -- input changes, from the keys, the wheel or another app, it comes
+        -- out of the right edge of the focused monitor, the output's level
+        -- above the input's, and goes back 1.5 seconds later. The wheel over
+        -- a level turns it, and a click on its icon mutes it. Over a
+        -- fullscreen window, on Hyprland, a line along the bottom edge shows
+        -- the level that changed instead.
+        indicator = true,
+
+        -- With the indicator, resting the pointer on the monitor's right edge
+        -- brings it out too, for as long as the pointer stays on it.
+        edge = true,
+
+        -- The room round the indicator's levels, and between the two, in
+        -- pixels, from 0 to 24. The indicator is as deep as its levels and
+        -- this room need.
+        indicator_padding = 6,
     },
 
     -- The system tray, "tray" in `widgets`: the icons apps leave on the bar,

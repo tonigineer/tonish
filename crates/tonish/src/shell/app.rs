@@ -7,9 +7,9 @@ use engine::{
 };
 use tracing::{debug, info};
 
-use super::{Content, DEMO_FPS, Shell};
+use super::{Content, DEMO_FPS, Extra, Shell};
 use crate::about;
-use crate::hud::{self, Hud};
+use crate::hud;
 use crate::ipc::{self, Message};
 use crate::liquid;
 use crate::restart::{self, Rebuild};
@@ -35,13 +35,10 @@ impl App for Shell {
             Some(true) => {}
         }
         let monitor = &self.monitors[&out.id];
-        let mut surfaces: Vec<_> = (monitor.screen.pieces(monitor.size()).iter())
-            .map(|p| p.surface(monitor.size()))
-            .collect();
-        if self.hud_shown(monitor) {
-            surfaces.push(Hud::surface());
-        }
-        surfaces
+        let pieces =
+            (monitor.screen.pieces(monitor.size()).into_iter()).map(|p| p.surface(monitor.size()));
+        let extras = (self.extras(monitor).into_iter()).map(|e| self.extra_spec(monitor, e));
+        pieces.chain(extras).collect()
     }
 
     fn zoom(&self, out: OutputId) -> f32 {
@@ -165,6 +162,7 @@ impl App for Shell {
             }
         }
         if crate::hyprland::changed() {
+            self.fullscreen_changed();
             self.redraw_widget(crate::widgets::workspaces::NAME);
             if self.content == Content::Widget(crate::widgets::workspaces::NAME) {
                 self.panel_resized();
@@ -177,7 +175,9 @@ impl App for Shell {
             if self.content == Content::Widget(crate::widgets::sound::NAME) {
                 self.panel_resized();
             }
+            self.sound_changed();
         }
+        self.step_indicator();
         match self.tick {
             None => self.tick(false),
             Some(due) if due <= Instant::now() => self.tick(true),
@@ -201,10 +201,17 @@ impl App for Shell {
     fn wake(&self) -> Option<Instant> {
         let restart = self.rebuild.as_ref().and_then(Rebuild::due);
         let handing_back = self.handing_back.iter().map(|&(_, until)| until).min();
+        // The sound's indicator comes and goes in `to_redraw` and in its
+        // drawing, after the engine has asked `to_reshape` for this batch:
+        // without a wake, its surface would wait for whatever event came
+        // next, half a second later in the headless sway.
+        let reshape = self.reshape.then(Instant::now);
         [
+            reshape,
             self.tick,
             handing_back,
             self.hover_due(),
+            self.indicator_due(),
             restart,
             self.live_due.filter(|_| self.live()),
             self.away
@@ -225,6 +232,9 @@ impl App for Shell {
         // A card opened from here on takes the grab, as a press lets it.
         self.from_key = false;
         self.pointer_moved(on);
+        if self.indicator_pressed(on, at, button) {
+            return;
+        }
         // A press on what the pointer rests on is what it came for: its
         // hover would only come in the way, of a panel that closes too,
         // for as long as the pointer stays on it.
@@ -302,6 +312,9 @@ impl App for Shell {
 
     fn moved(&mut self, on: On, at: (f32, f32)) {
         self.pointer_moved(on);
+        if self.indicator_moved(on, at) {
+            return;
+        }
         self.pointer_home(self.home(on, at));
         self.moved_from_press(on, at);
         if let On::Surface(output, surface) = on {
@@ -349,6 +362,9 @@ impl App for Shell {
 
     /// Over the settings, the wheel scrolls their page.
     fn scrolled(&mut self, on: On, at: (f32, f32), scroll: Scroll) {
+        if self.indicator_scrolled(on, at, scroll) {
+            return;
+        }
         // Hyprland's grab keeps the wheel over the bar on the popup, as it
         // does a press (see `Shell::home`).
         if let On::Popup(output) = on
@@ -395,6 +411,9 @@ impl App for Shell {
     }
 
     fn left(&mut self, on: On) {
+        if self.indicator_left(on) {
+            return;
+        }
         if let On::Surface(output, surface) = on {
             self.rest(output, surface, None);
         }
@@ -468,6 +487,9 @@ impl App for Shell {
     }
 
     fn cursor(&self, on: On, at: (f32, f32)) -> Cursor {
+        if self.indicator_pressable(on, at) {
+            return Cursor::Pointer;
+        }
         let active =
             (self.popup.as_ref()).filter(|p| self.on_active(on) && (p.held() || p.on_card(at)));
         let Some(p) = active else {
@@ -589,9 +611,12 @@ impl App for Shell {
                         && (self.demo()
                             || (self.content == Content::Settings && self.settings.moving())))
             }
-            On::Surface(output, _) => {
-                self.is_hud(on) || (launcher::moving() && launcher::output() == Some(output))
-            }
+            On::Surface(output, _) => match self.extra(on) {
+                Some(Extra::Hud) => true,
+                Some(Extra::Indicator) => self.indicator_moving(),
+                Some(Extra::Edge) => false,
+                None => launcher::moving() && launcher::output() == Some(output),
+            },
         }
     }
 
@@ -608,7 +633,7 @@ impl App for Shell {
                 }
                 fps
             }
-            on if self.is_hud(on) => Some(hud::FPS),
+            on if self.extra(on) == Some(Extra::Hud) => Some(hud::FPS),
             // The frame limit holds for the bars too, drawing always as well.
             On::Surface(output, _) => (self.monitors.get(&output))
                 .map(|m| m.config.animation.max_fps)
@@ -636,7 +661,7 @@ impl App for Shell {
     /// The card's surface has shown the bar, so the bar's own surface lets
     /// it, and once that surface shows the bar again, a folded card goes.
     fn drew(&mut self, on: On, drawn: Drawn) {
-        if !self.is_hud(on) {
+        if self.extra(on) != Some(Extra::Hud) {
             self.hud.drew(on, drawn, Instant::now());
         }
         match on {

@@ -4,7 +4,7 @@
 //! side. A meter can be a thin line under the number instead, or stand
 //! upright after it.
 
-use renderer::{Circle, Point, Rgba, RoundedRect, Scene};
+use renderer::{Circle, Point, Rgba, Scene};
 
 use super::{Kind, Stats, power};
 use crate::config::{Label, Meter};
@@ -12,7 +12,7 @@ use crate::fonts::{Face, Family, Fonts};
 use crate::icons::symbols::Symbol;
 use crate::panel::Orientation;
 use crate::units::percent;
-use crate::widgets::sheet::draw_meter;
+use crate::widgets::sheet::{draw_meter, draw_upright_meter};
 use crate::widgets::{Align, Fit, Pen, grown};
 
 /// The room at either end, between two figures, and between a figure's
@@ -273,25 +273,8 @@ impl Stats {
                         draw_meter(scene, [p0, p1], share, ink.alpha(0.15), color);
                     }
                     Part::Upright => {
-                        // A track as tall as the room, filled from its
-                        // bottom, never lower than its round ends.
-                        let r = (p1.x - p0.x) / 2.0;
-                        scene.push(RoundedRect {
-                            p0,
-                            p1,
-                            radii: [r; 4],
-                            color: ink.alpha(0.15),
-                        });
-                        if let Some(s) = share.filter(|s| *s > 0.0) {
-                            let top = (p1.y - (p1.y - p0.y) * s).min(p1.y - 2.0 * r);
-                            let color = self.figure_color(pen, i, s);
-                            scene.push(RoundedRect {
-                                p0: Point::new(p0.x, top),
-                                p1,
-                                radii: [r; 4],
-                                color,
-                            });
-                        }
+                        let color = self.figure_color(pen, i, share.unwrap_or(0.0));
+                        draw_upright_meter(scene, [p0, p1], share, ink.alpha(0.15), color);
                     }
                     Part::Value => {
                         let text = share.map_or_else(|| "–".to_owned(), percent);

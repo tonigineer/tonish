@@ -61,6 +61,12 @@ pub(crate) fn percent(share: f32) -> String {
     format!("{:.0}%", (share * 100.0).clamp(0.0, 100.0))
 }
 
+/// A volume, 1 at full, as a whole percent, past 100 where the sound
+/// server amplifies it: "120%".
+pub(crate) fn volume(share: f32) -> String {
+    format!("{:.0}%", (share * 100.0).max(0.0))
+}
+
 /// A ping's time: a tenth of a millisecond below ten.
 pub(crate) fn millis(ms: f32) -> String {
     if ms < 10.0 {
@@ -112,6 +118,14 @@ mod tests {
         assert_eq!(gib(512 << 20), "512 MiB");
         assert_eq!(gib(250 << 30), "250 GiB");
         assert_eq!(mib(1536), "1.5 MiB");
+    }
+
+    /// Past full where the sound server amplifies, as no other share goes.
+    #[test]
+    fn a_volume_reads_past_100() {
+        assert_eq!(volume(0.62), "62%");
+        assert_eq!(volume(1.5), "150%");
+        assert_eq!(volume(-0.1), "0%");
     }
 
     #[test]

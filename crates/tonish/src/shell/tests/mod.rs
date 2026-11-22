@@ -5,6 +5,7 @@ mod card;
 mod cards;
 mod carrying;
 mod frame;
+mod indicator;
 mod launcher;
 mod messages;
 mod modal;
@@ -219,7 +220,7 @@ fn panel_on(shell: &mut Shell) -> On {
 }
 
 fn figures(shell: &mut Shell) -> bool {
-    shell.surfaces(&output(1, "DP-1")).len() == 2
+    names(shell).contains(&"hud")
 }
 
 /// Settings in a file of their own, in a folder of their own, where the

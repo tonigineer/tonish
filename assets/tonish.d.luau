@@ -202,6 +202,9 @@ export type Settings = {
         most: number?,
         apps: boolean?,
         input: boolean?,
+        indicator: boolean?,
+        edge: boolean?,
+        indicator_padding: number?,
     }?,
     spacer: {
         width: number?,

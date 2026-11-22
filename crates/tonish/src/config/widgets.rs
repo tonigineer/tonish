@@ -455,6 +455,16 @@ pub struct SoundSettings {
     pub apps: bool,
     /// The input's volume and the inputs on the panel.
     pub input: bool,
+    /// A change of the output's or the input's volume or mute shows the
+    /// indicator, out of the monitor's right edge.
+    pub indicator: bool,
+    /// The pointer resting on the monitor's right edge brings the
+    /// indicator out; only with `indicator`.
+    pub edge: bool,
+    /// The room round the indicator's levels and between the two, in
+    /// pixels.
+    #[serde(deserialize_with = "sound_indicator_padding")]
+    pub indicator_padding: f32,
 }
 
 fn sound_step<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
@@ -463,6 +473,10 @@ fn sound_step<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
 
 fn sound_most<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("most", 100.0, 150.0, f32::deserialize(d)?)
+}
+
+fn sound_indicator_padding<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("indicator_padding", 0.0, 24.0, f32::deserialize(d)?)
 }
 
 /// The system tray: the icons apps leave on the bar, and their menus.

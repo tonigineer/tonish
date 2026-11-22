@@ -194,6 +194,9 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             most: 100.0,
             apps: true,
             input: true,
+            indicator: true,
+            edge: true,
+            indicator_padding: 6.0,
         },
         spacer: Spacer {
             width: 16.0,
@@ -870,6 +873,24 @@ fn the_hover_s_inverse_radius_is_checked_from_0_to_24() {
             "{err}"
         );
         let outside = format!("inverse_radius {radius} is outside 0 to 24");
+        assert!(err.contains(&outside), "{err}");
+    }
+}
+
+#[test]
+fn the_indicator_s_padding_is_checked_from_0_to_24() {
+    for padding in [0.0, 24.0] {
+        let text = format!("return {{ sound = {{ indicator_padding = {padding} }} }}");
+        assert_eq!(settings(&text).unwrap().sound.indicator_padding, padding);
+    }
+    for padding in ["-1", "25"] {
+        let text = format!("return {{ sound = {{ indicator_padding = {padding} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(
+            err.starts_with("config.luau: sound.indicator_padding: "),
+            "{err}"
+        );
+        let outside = format!("indicator_padding {padding} is outside 0 to 24");
         assert!(err.contains(&outside), "{err}");
     }
 }

@@ -79,8 +79,8 @@ impl Screen {
     }
 
     /// In the order the engine makes their surfaces, which is also the
-    /// order they stack in: the frame first, under the panels. The figures
-    /// in the corner come after these.
+    /// order they stack in: the frame first, under the panels. The shell's
+    /// own surfaces, such as the figures in the corner, come after these.
     pub fn pieces(&self, screen: (f32, f32)) -> Vec<Piece<'_>> {
         let mut pieces: Vec<_> = (self.layout(screen))
             .map(|l| l.tiles.into_iter().map(Piece::Tile).collect())

@@ -66,7 +66,16 @@ fn the_frame_s_tiles_come_first_keep_no_room_and_stay_on_the_cpu() {
     assert_eq!(
         names,
         [
-            "frame", "frame", "frame", "panel", "room", "room", "room", "room", "hud"
+            "frame",
+            "frame",
+            "frame",
+            "panel",
+            "room",
+            "room",
+            "room",
+            "room",
+            "hud",
+            "indicator-edge"
         ]
     );
     let specs = shell.surfaces(&output(1, "DP-1"));

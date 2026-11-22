@@ -10,6 +10,7 @@
 //! is where it is at one moment, and [`draw()`] turns a pose into shapes,
 //! with the [`Look`] the settings give it.
 
+pub(crate) mod badge;
 mod card;
 mod draw;
 mod edge;

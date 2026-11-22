@@ -371,6 +371,35 @@ pub(crate) fn draw_meter(
     }
 }
 
+/// As [`draw_meter`], upright, filled from its bottom. Returns the fill,
+/// for a part of it to be drawn again in another colour.
+pub(crate) fn draw_upright_meter(
+    scene: &mut Scene,
+    [p0, p1]: [Point; 2],
+    share: Option<f32>,
+    track: Rgba,
+    color: Rgba,
+) -> Option<RoundedRect> {
+    let r = (p1.x - p0.x) / 2.0;
+    scene.push(RoundedRect {
+        p0,
+        p1,
+        radii: [r; 4],
+        color: track,
+    });
+    let s = share.map(|s| s.clamp(0.0, 1.0)).filter(|s| *s > 0.0)?;
+    // Never lower than its own round ends, as across.
+    let top = (p1.y - (p1.y - p0.y) * s).min(p1.y - 2.0 * r);
+    let fill = RoundedRect {
+        p0: Point::new(p0.x, top),
+        p1,
+        radii: [r; 4],
+        color,
+    };
+    scene.push(fill);
+    Some(fill)
+}
+
 /// The heading every panel starts with, the settings' too, so that they
 /// read as one family: `symbol` on a badge in `color` at the top left of
 /// the panel whose top left corner is `p0`, from `across.0`, the panel's

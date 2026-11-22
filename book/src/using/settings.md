@@ -307,6 +307,9 @@ With `width` and `inverse_radius` both at 0 there is no frame. With either set, 
 | `most` | The most the sliders and the wheel turn a volume to, in per cent, from 100 to 150. Past 100, the sound server amplifies what plays, for a quiet device, and may distort it. | `100` |
 | `apps` | `true` shows each playing app's volume on [the sound's](#the-sound) panel. | `true` |
 | `input` | `true` shows the input's volume and the inputs to choose from on its panel. | `true` |
+| `indicator` | `true` shows [the indicator](#the-indicator) when the volume or the mute of the output or the input in use changes. | `true` |
+| `edge` | `true` brings the indicator out while the pointer rests on the monitor's right edge, with `indicator` on. | `true` |
+| `indicator_padding` | The room round the indicator's levels and between the two, in pixels, from 0 to 24. | `6` |
 
 | `network`, `vpn`, `bluetooth` | Values | Default |
 |---|---|---|
@@ -565,7 +568,17 @@ The sound, `"sound"` in [`widgets`](#the-bars-widgets), shows a speaker on the b
 
 A left click on it opens its panel, which hangs from the bar as the clock's does. Under its heading, it has the output's volume, a slider with a button that mutes it; with `input`, the input's the same way; with `apps`, a slider for each app that plays; and the output and the input in use, each a field that unrolls the others to choose from. The wheel over a slider turns it as over the bar.
 
-The sound comes from `pactl`, which speaks to PipeWire through pipewire-pulse as to PulseAudio, and which tonish follows with `pactl subscribe`, reading everything again after each burst of changes; the apps' levels come from a `parec` for each stream that plays. Without `pactl`, the widget says that there is no sound, and tonish logs a warning. tonish follows the sound only while a bar holds the widget, from when one first does. `tonish msg sound` prints the output's and the input's volume, such as `output 40% input 80%`, and `tonish msg sound toggle` opens or closes its panel; see [Messages](running.md#messages).
+The sound comes from `pactl`, which speaks to PipeWire through pipewire-pulse as to PulseAudio, and which tonish follows with `pactl subscribe`, reading everything again after each burst of changes; the apps' levels come from a `parec` for each stream that plays. Without `pactl`, or without a sound server for it, the widget says that there is no sound, the indicator never shows, and tonish logs a warning, then tries again every ten seconds without another until it reads the sound. tonish follows the sound only while a bar holds the widget or `indicator` is on, from when one first does, and runs the `parec`s only while a bar holds the widget, whose icons show what plays. `tonish msg sound` prints the output's and the input's volume, such as `output 40% input 80%`, and `tonish msg sound toggle` opens or closes its panel; see [Messages](running.md#messages).
+
+### The indicator
+
+With `indicator`, a change of the volume or the mute of the output or the input in use brings the indicator out, whether it comes from the keys, the wheel, the panel or another program, such as pavucontrol or `wpctl`. It comes out of the right edge of the monitor in focus on Hyprland, or elsewhere of the monitor the pointer was last on, centred between the bar and the monitor's bottom corner, and at one with the frame where a frame runs down that side. It holds the output's level above the input's, each an icon, an upright meter and its figure; the level that changed is at full strength and the other faint. Every meter runs up to `most`, with a mark at 100 % where `most` is higher, and in the alert colour past the mark; a muted level keeps its meter, faint, and its icon is struck through. It goes back into the edge 1.5 seconds after the last change. Its corners are as round as `hover.radius`, and those that join it to the edge as `hover.inverse_radius`, so that it hangs from the edge as a [hover](#hovers) hangs from the bar. `indicator_padding` is the room round its levels and between them, and the indicator is as deep as they need with that room.
+
+With `edge`, resting the pointer on the monitor's right edge for 150 ms, below the bar and above the corner, brings the indicator out there, with both levels at full strength. It stays while the pointer is on it, and goes 0.6 seconds after the pointer leaves it. The wheel over a level turns it by `step` per cent a notch, up to `most`, and a click on a level's icon mutes it or unmutes it. The edge is a strip 2 pixels wide, under fullscreen windows, so that a game or a video never catches the pointer there.
+
+Over a fullscreen window on Hyprland, a change shows a thin line along the monitor's whole bottom edge instead, under its corners: the level that changed, in its colour, the accent for the output and the second colour for the input, or faint while muted, with the same mark at 100 % and the alert colour past it. The line takes no clicks, and the monitor has no edge to catch the pointer until the fullscreen ends. Outside Hyprland, tonish can't tell which monitor shows a fullscreen window, so the levels always come out of the right edge, over a fullscreen window too.
+
+A change of the device in use, such as headphones plugged in, shows nothing, and neither does a change of an app's own volume.
 
 ## The network
 

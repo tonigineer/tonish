@@ -37,6 +37,9 @@ pub struct Monitor {
     /// The special workspace shown over its workspace, while one is, by
     /// its full name, as Hyprland gives no id for it.
     pub special: Option<String>,
+    /// Its workspace, or the special workspace shown over it, has a
+    /// fullscreen window.
+    pub fullscreen: bool,
     /// Where it is in the layout, and how large, in logical pixels.
     pub x: f32,
     pub y: f32,
@@ -102,6 +105,7 @@ impl Desktop {
             focused: true,
             workspace: 2,
             special: None,
+            fullscreen: false,
             x: 0.0,
             y: 0.0,
             width: 1920.0,
@@ -170,8 +174,24 @@ pub fn focused_monitor() -> Option<String> {
     Some(desktop.as_ref()?.focused()?.name.clone())
 }
 
+/// Whether monitor `name`, by its connector's name, shows a fullscreen
+/// window; never outside Hyprland.
+pub fn fullscreen(name: &str) -> bool {
+    let desktop = lock(&DESKTOP);
+    (desktop.as_ref()).is_some_and(|d| d.monitors.iter().any(|m| m.name == name && m.fullscreen))
+}
+
 pub fn desktop() -> Option<Desktop> {
     lock(&DESKTOP).clone()
+}
+
+/// Hyprland's desktop as `desktop`, for the tests, which follow no
+/// Hyprland of the machine's.
+#[cfg(test)]
+pub fn stand_in(desktop: Desktop) {
+    *lock(&DESKTOP) = Some(desktop);
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+    CHANGED.store(true, Ordering::Relaxed);
 }
 
 /// Whether the desktop changed since this was last asked, which the shell
@@ -216,6 +236,10 @@ const EVENTS: &[&str] = &[
     "activewindowv2",
     "changefloatingmode",
     "urgent",
+    // Its data says only whether a window entered or left fullscreen, and
+    // may come more than once for one change (<https://wiki.hypr.land/IPC/>),
+    // so the workspaces' `hasfullscreen` is read again after it.
+    "fullscreen",
 ];
 
 /// Follows Hyprland where tonish runs in it, from the first call on. The
@@ -388,6 +412,8 @@ struct RawWorkspace {
     windows: u32,
     #[serde(default)]
     lastwindowtitle: String,
+    #[serde(default)]
+    hasfullscreen: bool,
 }
 
 #[derive(Deserialize)]
@@ -427,14 +453,30 @@ struct RawRule {
 }
 
 fn read(dir: &Path) -> Result<Desktop, String> {
-    let monitors: Vec<RawMonitor> = parse(&ask(dir, "j/monitors")?)?;
-    let workspaces: Vec<RawWorkspace> = parse(&ask(dir, "j/workspaces")?)?;
-    let clients: Vec<RawClient> = parse(&ask(dir, "j/clients")?)?;
+    let (monitors, workspaces) = (ask(dir, "j/monitors")?, ask(dir, "j/workspaces")?);
+    let clients = ask(dir, "j/clients")?;
     // Older Hyprlands may lack the request; the rules only add the empty
     // special workspaces.
-    let rules: Vec<RawRule> = ask(dir, "j/workspacerules")
-        .and_then(|t| parse(&t))
-        .unwrap_or_default();
+    let rules = ask(dir, "j/workspacerules").ok();
+    desktop_of(&monitors, &workspaces, &clients, rules.as_deref())
+}
+
+/// The desktop Hyprland's answers to `j/monitors`, `j/workspaces`,
+/// `j/clients` and `j/workspacerules` tell, apart from asking for them, so
+/// that the tests can make them up.
+fn desktop_of(
+    monitors: &str,
+    workspaces: &str,
+    clients: &str,
+    rules: Option<&str>,
+) -> Result<Desktop, String> {
+    let monitors: Vec<RawMonitor> = parse(monitors)?;
+    let workspaces: Vec<RawWorkspace> = parse(workspaces)?;
+    let clients: Vec<RawClient> = parse(clients)?;
+    let rules: Vec<RawRule> = rules.and_then(|t| parse(t).ok()).unwrap_or_default();
+    // By the workspace, rather than a window's own state, which a window
+    // left fullscreen on a workspace not shown keeps too.
+    let full = |name: &str| (workspaces.iter()).any(|w| w.name == name && w.hasfullscreen);
     let monitors: Vec<Monitor> = (monitors.into_iter())
         .map(|m| {
             // A turned monitor is as high as it is wide unturned.
@@ -444,12 +486,14 @@ fn read(dir: &Path) -> Result<Desktop, String> {
                 (m.width, m.height)
             };
             let scale = if m.scale > 0.0 { m.scale } else { 1.0 };
+            let fullscreen = full(&m.workspace.name) || full(&m.special.name);
             Monitor {
                 id: m.id,
                 name: m.name,
                 focused: m.focused,
                 workspace: m.workspace.id(),
                 special: Some(m.special.name).filter(|n| !n.is_empty()),
+                fullscreen,
                 x: m.x,
                 y: m.y,
                 width: w / scale,
@@ -530,8 +574,8 @@ fn ask(dir: &Path, what: &str) -> Result<String, String> {
     Ok(out)
 }
 
-/// One line for the log, such as `DP-1* 三 (special:music), DP-3 五;
-/// 一 0 on DP-1, 二 2 on DP-1`.
+/// One line for the log, such as `DP-1* 三 (special:music), DP-3 五
+/// fullscreen; 一 0 on DP-1, 二 2 on DP-1`.
 fn shown(d: &Desktop) -> String {
     let name = |id: i64| {
         (d.workspaces.iter())
@@ -542,8 +586,9 @@ fn shown(d: &Desktop) -> String {
         .map(|m| {
             let focus = if m.focused { "*" } else { "" };
             let special = m.special.as_ref().map(|s| format!(" ({s})"));
+            let full = if m.fullscreen { " fullscreen" } else { "" };
             format!(
-                "{}{focus} {}{}",
+                "{}{focus} {}{}{full}",
                 m.name,
                 name(m.workspace),
                 special.unwrap_or_default()
@@ -632,4 +677,100 @@ fn dispatch(lua: String, classic: String) {
         }
         warn!(reply = %reply.trim(), "Hyprland refused a workspace switch");
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Hyprland's answer to `j/monitors` for DP-1 showing workspace 1 and
+    /// DP-3 showing workspace 2, with special workspace `special` over
+    /// DP-1, or none where it is empty.
+    fn monitors(special: &str) -> String {
+        let monitor = |id: i64, name: &str, workspace: i64, special: &str| {
+            format!(
+                r#"{{ "id": {id}, "name": "{name}", "focused": {focused},
+                    "activeWorkspace": {{ "id": {workspace}, "name": "{workspace}" }},
+                    "specialWorkspace": {{ "id": 0, "name": "{special}" }},
+                    "x": {x}, "y": 0, "width": 1920, "height": 1080, "scale": 1 }}"#,
+                focused = id == 0,
+                x = id * 1920,
+            )
+        };
+        format!(
+            "[{}, {}]",
+            monitor(0, "DP-1", 1, special),
+            monitor(1, "DP-3", 2, "")
+        )
+    }
+
+    /// Hyprland's answer to `j/workspaces`: workspaces 1 to 3 and a special
+    /// one, those named in `holding` with a fullscreen window.
+    fn workspaces(holding: &[&str]) -> String {
+        let workspace = |id: i64, name: &str, monitor: &str| {
+            format!(
+                r#"{{ "id": {id}, "name": "{name}", "monitor": "{monitor}", "windows": 1,
+                    "hasfullscreen": {} }}"#,
+                holding.contains(&name),
+            )
+        };
+        format!(
+            "[{}, {}, {}, {}]",
+            workspace(1, "1", "DP-1"),
+            workspace(2, "2", "DP-3"),
+            workspace(3, "3", "DP-1"),
+            workspace(-98, "special:music", "DP-1"),
+        )
+    }
+
+    /// Which monitors show a fullscreen window, by name, with special
+    /// workspace `special` shown over DP-1, and the workspaces named in
+    /// `holding` holding a fullscreen window.
+    fn full(special: &str, holding: &[&str]) -> Vec<String> {
+        let d = desktop_of(&monitors(special), &workspaces(holding), "[]", None).unwrap();
+        (d.monitors.into_iter())
+            .filter(|m| m.fullscreen)
+            .map(|m| m.name)
+            .collect()
+    }
+
+    #[test]
+    fn a_monitor_whose_workspace_has_a_fullscreen_window_is_fullscreen() {
+        assert_eq!(full("", &["2"]), ["DP-3"]);
+        assert!(full("", &[]).is_empty());
+    }
+
+    /// As Hyprland keeps a window fullscreen on a workspace it has hidden.
+    #[test]
+    fn a_fullscreen_window_on_a_workspace_not_shown_leaves_its_monitor_as_it_is() {
+        assert!(full("", &["3"]).is_empty());
+        assert!(full("", &["special:music"]).is_empty());
+    }
+
+    #[test]
+    fn a_special_workspace_with_a_fullscreen_window_makes_its_monitor_fullscreen() {
+        assert_eq!(full("special:music", &["special:music"]), ["DP-1"]);
+    }
+
+    /// Workspaces from a Hyprland that says nothing of fullscreen windows.
+    #[test]
+    fn workspaces_without_hasfullscreen_show_no_fullscreen_window() {
+        let workspaces = r#"[{ "id": 1, "name": "1", "monitor": "DP-1", "windows": 1 }]"#;
+        let d = desktop_of(&monitors(""), workspaces, "[]", None).unwrap();
+        assert!(d.monitors.iter().all(|m| !m.fullscreen));
+    }
+
+    /// Hyprland sends `fullscreen>>1` as a window enters fullscreen and
+    /// `fullscreen>>0` as it leaves.
+    #[test]
+    fn the_fullscreen_event_reads_the_desktop_again() {
+        assert!(take("fullscreen>>1\n"));
+        assert!(take("fullscreen>>0\n"));
+        assert!(!take("openlayer>>tonish\n"));
+    }
+
+    #[test]
+    fn without_hyprland_no_monitor_is_fullscreen() {
+        assert!(!fullscreen("DP-1"));
+    }
 }

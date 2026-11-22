@@ -88,7 +88,7 @@ pub(super) struct Face {
 
 /// Whose volume: the output's in use, the input's, or an app's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Target {
+pub(crate) enum Target {
     Output,
     Input,
     Stream(u32),
@@ -159,33 +159,84 @@ impl Target {
     }
 }
 
+/// How much of the sound tonish follows, the most of what the widget and
+/// the indicator ask for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Want {
+    Nothing,
+    /// The devices' volumes, for the indicator.
+    Volumes,
+    /// What each app plays too, for the faces on the bar, which takes a
+    /// `parec` for every stream.
+    Levels,
+}
+
 /// None until first read; then what was read, or why nothing could be.
 static AUDIO: Mutex<Option<Result<Audio, String>>> = Mutex::new(None);
 static CHANGED: AtomicBool = AtomicBool::new(false);
 static START: Once = Once::new();
 static FOLLOWER: Follower = Follower::new();
+/// Whether the streams' levels are wanted, which only the faces on the bar
+/// show.
+static LEVELS: AtomicBool = AtomicBool::new(false);
 
 /// The sound as last read.
 pub(super) fn audio() -> Option<Result<Audio, String>> {
     lock(&AUDIO).clone()
 }
 
-/// Follows the sound while a bar holds the widget, from the first time one
-/// does. While none does, `pactl subscribe` and the meters stop, and the
-/// thread rests.
-pub(crate) fn follow(wanted: bool) {
-    if FOLLOWER.want(wanted) {
+/// Follows the sound as far as `want` asks, from the first time anything
+/// is wanted. While nothing is, `pactl subscribe` and the meters stop, and
+/// the thread rests.
+pub(crate) fn follow(want: Want) {
+    let levels = want == Want::Levels;
+    let had = LEVELS.swap(levels, Ordering::Relaxed);
+    let woken = FOLLOWER.want(want != Want::Nothing);
+    if woken {
         START.call_once(start);
+    }
+    // A reader that runs already meters at its next read, which may be
+    // long in coming: the meters start or stop now.
+    if woken || levels == had {
+        return;
+    }
+    if levels {
+        if let Some(Ok(a)) = audio() {
+            meter(&a.streams);
+        }
+    } else {
+        stop_meters();
     }
 }
 
-/// Whether a bar holds the widget, without which what was read is stale.
+/// Whether anything follows the sound, without which what was read is
+/// stale.
 pub(super) fn followed() -> bool {
     FOLLOWER.wanted()
 }
 
+/// How much of the sound is followed now, for the tests.
+#[cfg(test)]
+pub(crate) fn wanted() -> Want {
+    match (FOLLOWER.wanted(), LEVELS.load(Ordering::Relaxed)) {
+        (false, _) => Want::Nothing,
+        (true, false) => Want::Volumes,
+        (true, true) => Want::Levels,
+    }
+}
+
+/// The streams to meter: none while their levels are not wanted.
+fn metered(streams: &[Stream]) -> &[Stream] {
+    if LEVELS.load(Ordering::Relaxed) {
+        streams
+    } else {
+        &[]
+    }
+}
+
 /// Whether it changed since this was last asked, which the shell asks
-/// after each nudge, to draw the widget again.
+/// after each nudge, to draw the widget again and to tell whether a level
+/// changed.
 pub(crate) fn changed() -> bool {
     CHANGED.swap(false, Ordering::Relaxed)
 }
@@ -261,22 +312,33 @@ fn start() {
         return;
     }
     sync::spawn("sound", "following the sound", || {
+        // Once for each stretch of failures: the read is tried again every
+        // ten seconds, and without a sound server, which the indicator
+        // follows from the start, the warning would come as often for as
+        // long as tonish runs.
+        let mut warned = false;
         loop {
             FOLLOWER.wait();
             match read() {
                 Ok(a) => {
+                    warned = false;
                     info!(
                         outputs = a.outputs.len(),
                         inputs = a.inputs.len(),
                         output = %a.output,
                         "sound found"
                     );
-                    meter(&a.streams);
+                    meter(metered(&a.streams));
                     *lock(&AUDIO) = Some(Ok(a));
                     tell();
                 }
                 Err(e) => {
-                    warn!("cannot read the sound: {e}");
+                    if warned {
+                        debug!("cannot read the sound: {e}");
+                    } else {
+                        warn!("cannot read the sound: {e}");
+                    }
+                    warned = true;
                     *lock(&AUDIO) = Some(Err(e));
                     tell();
                     std::thread::sleep(Duration::from_secs(10));
@@ -289,8 +351,8 @@ fn start() {
                 // soon.
                 std::thread::sleep(Duration::from_secs(1));
             } else {
-                // The meters rest too, and start again for the streams
-                // read when a bar holds the widget again.
+                // The meters rest too, until a read once the sound is
+                // followed again starts them, where the faces want them.
                 meter(&[]);
             }
         }
@@ -298,7 +360,7 @@ fn start() {
 }
 
 /// Reads everything again after each burst of changes, until `pactl
-/// subscribe` ends, or stops as no bar holds the widget any more.
+/// subscribe` ends, or stops once nothing follows the sound.
 fn subscribe() {
     let (send, events) = mpsc::channel();
     // The lines on a thread of their own, so that this one reads the sound
@@ -336,7 +398,7 @@ fn subscribe() {
         match read() {
             Ok(a) => {
                 debug!(output = %a.output, input = %a.input, "sound changed");
-                meter(&a.streams);
+                meter(metered(&a.streams));
                 *lock(&AUDIO) = Some(Ok(a));
             }
             Err(e) => *lock(&AUDIO) = Some(Err(e)),
@@ -346,11 +408,19 @@ fn subscribe() {
 }
 
 fn pactl(args: &[&str]) -> Result<String, String> {
+    // The tests' sound is a stand-in, and the machine's own server is the
+    // user's, whose volumes no test may change.
+    if cfg!(test) {
+        return Ok(String::new());
+    }
     let out = children::output(Command::new("pactl").args(args))
         .map_err(|e| format!("cannot run pactl: {e}"))?;
     if !out.status.success() {
-        let why = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("pactl {} failed: {}", args.join(" "), why.trim()));
+        let text = String::from_utf8_lossy(&out.stderr);
+        // The first line says why. The PulseAudio library's own word on it
+        // follows on another, which would stand bare in the log.
+        let why = text.trim().lines().next().unwrap_or_default();
+        return Err(format!("pactl {} failed: {why}", args.join(" ")));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
@@ -598,6 +668,26 @@ pub(super) fn sample() -> Audio {
     }
 }
 
+/// The sample's sound as though the reader had read it, its output's
+/// volume and mute as `output` gives them and its input's as `input`, for
+/// the tests, whose reader reads nothing.
+#[cfg(test)]
+pub(crate) fn stand_in(output: (f32, bool), input: (f32, bool)) {
+    let mut a = sample();
+    for (d, (volume, muted)) in [(&mut a.outputs[0], output), (&mut a.inputs[0], input)] {
+        (d.volume, d.muted) = (volume, muted);
+    }
+    *lock(&AUDIO) = Some(Ok(a));
+    tell();
+}
+
+/// `t`'s volume and whether it is muted, as last read or set, for the
+/// tests.
+#[cfg(test)]
+pub(crate) fn level(t: Target) -> Option<(f32, bool)> {
+    audio()?.ok()?.level(t)
+}
+
 // ── Levels ───────────────────────────────────────────────────────────────────
 
 /// How long a stream stays playing after it was last heard: a call's app
@@ -616,6 +706,18 @@ fn heard(index: u32) -> bool {
     lock(&HEARD)
         .get(&index)
         .is_some_and(|t| t.elapsed() < QUIET)
+}
+
+/// The meters end, on a thread of their own, which waits for each `parec`
+/// as it ends, which the shell's thread never does.
+fn stop_meters() {
+    let meters = std::mem::take(&mut *lock(&METERS));
+    lock(&HEARD).clear();
+    if !meters.is_empty() {
+        sync::spawn("sound level", "ending the streams' levels", move || {
+            drop(meters)
+        });
+    }
 }
 
 /// Each unpaused stream's level is recorded, as pavucontrol's meters are,
@@ -796,4 +898,30 @@ pub(super) fn choose(output: bool, name: &str) {
             warn!("cannot choose the sound device: {e}");
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A `parec` for each stream, only while the faces on the bar want
+    /// what each app plays: the indicator shows the devices' volumes,
+    /// which pactl's lists tell.
+    #[test]
+    fn only_the_faces_on_the_bar_meter_the_streams() {
+        let streams = [Stream {
+            index: 7,
+            app: "mpv".into(),
+            title: String::new(),
+            icon: String::new(),
+            volume: 1.0,
+            muted: false,
+            corked: false,
+        }];
+        for (want, meters) in [(Want::Levels, 1), (Want::Volumes, 0), (Want::Nothing, 0)] {
+            follow(want);
+            assert_eq!(wanted(), want);
+            assert_eq!(metered(&streams).len(), meters, "{want:?}");
+        }
+    }
 }
