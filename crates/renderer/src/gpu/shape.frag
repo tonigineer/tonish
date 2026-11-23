@@ -16,6 +16,7 @@ flat in vec4 v_more;
 flat in vec4 v_bulge;
 flat in vec4 v_window;
 flat in vec4 v_fade;
+flat in vec4 v_sweep;
 
 uniform vec2 u_size;
 uniform float u_scale;
@@ -113,6 +114,24 @@ float rounded_box(vec2 center, vec2 half_size, vec4 radii, vec2 p) {
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
 
+// swept in shapes/sdf.rs: d kept within the sweep about its pivot, and
+// ended round, in the frame of the sweep's middle folded across it.
+float swept(float d, vec2 p) {
+    if (v_sweep.w < 0.0 || v_sweep.w >= 2.0 * PI) {
+        return d;
+    }
+    float half_turn = v_sweep.w * 0.5;
+    float mid = v_sweep.z + half_turn;
+    vec2 q = p - v_sweep.xy;
+    float along = q.x * cos(mid) + q.y * sin(mid);
+    float side = abs(q.y * cos(mid) - q.x * sin(mid));
+    if (cos(half_turn) * side < sin(half_turn) * along) {
+        return d;
+    }
+    vec2 end = v_radii.x * vec2(cos(half_turn), sin(half_turn));
+    return length(vec2(along, side) - end) - v_cut.w * 0.5;
+}
+
 // Sdf::distance in shapes/sdf.rs is the same function, which the tests hold
 // against every shape's own distance. A change here needs the same change
 // there. Not named distance, which is a built-in that Mesa, unlike NVIDIA,
@@ -135,7 +154,8 @@ float signed_distance(vec2 p) {
         d = max(d, rounded_box(clip_center, clip_half, vec4(0.0), p));
     }
     d = v_cut.z > 0.0 ? max(d, v_cut.z - length(p - v_cut.xy)) : d;
-    return v_cut.w > 0.0 ? abs(d) - v_cut.w * 0.5 : d;
+    d = v_cut.w > 0.0 ? abs(d) - v_cut.w * 0.5 : d;
+    return swept(d, p);
 }
 
 // Window::coverage in shapes/clip.rs, which text.frag and bitmap.frag have

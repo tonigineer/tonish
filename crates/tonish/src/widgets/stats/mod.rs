@@ -14,6 +14,7 @@ mod card;
 mod gpus;
 #[cfg(test)]
 mod made_up;
+mod meter;
 mod power;
 pub(crate) mod proc;
 mod sample;
@@ -31,6 +32,7 @@ use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
 use crate::units::percent;
 
+pub use meter::Meters;
 pub(crate) use sample::{GpuReading, SystemReading};
 
 /// Which figures a widget shows.
@@ -62,8 +64,13 @@ pub struct Stats {
     /// and the memory's.
     shows: [bool; 2],
     look: Look,
-    /// The icons' box, which the pictures fill.
+    meters: Meters,
+    /// The icons' box, which the pictures fill, and their line and one of
+    /// the 24 units of their drawing there, which the meters are sized
+    /// from, all before scaling.
     side: f32,
+    line: f32,
+    unit: f32,
     /// The readings its panel's graphs show, and how far apart they are.
     graph: usize,
     sample: Duration,
@@ -96,6 +103,7 @@ impl Stats {
     pub fn system(
         s: &config::SystemStats,
         symbols: &Symbols,
+        meters: &Meters,
         fit: Fit,
         size: f32,
         fonts: &mut Fonts,
@@ -111,7 +119,7 @@ impl Stats {
         Self::new(
             Kind::System,
             shows,
-            (look, symbols),
+            (look, symbols, meters),
             ((s.duration / s.sample).round(), s.sample),
             fit,
             size,
@@ -122,6 +130,7 @@ impl Stats {
     pub fn gpu(
         g: &config::GpuStats,
         symbols: &Symbols,
+        meters: &Meters,
         fit: Fit,
         size: f32,
         fonts: &mut Fonts,
@@ -138,7 +147,7 @@ impl Stats {
         let gpu = Self::new(
             Kind::Gpu,
             shows,
-            (look, symbols),
+            (look, symbols, meters),
             ((g.duration / g.sample).round(), g.sample),
             fit,
             size,
@@ -194,7 +203,7 @@ impl Stats {
     fn new(
         kind: Kind,
         shows: [bool; 2],
-        (look, symbols): (Look, &Symbols),
+        (look, symbols, meters): (Look, &Symbols, &Meters),
         (graph, sample): (f32, f32),
         fit: Fit,
         size: f32,
@@ -205,7 +214,10 @@ impl Stats {
             orientation: fit.orientation,
             shows,
             look,
+            meters: meters.clone(),
             side: symbols.side,
+            line: symbols.line(symbols.side),
+            unit: symbols.unit(symbols.side),
             graph: graph as usize,
             sample: Duration::from_secs_f32(sample),
             size,

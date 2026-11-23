@@ -11,6 +11,7 @@ use crate::fonts::Fonts;
 use crate::frame::Frame;
 use crate::hang::{self, Edges};
 use crate::icons::symbols::Symbols;
+use crate::widgets::stats::Meters;
 use crate::widgets::{Clock, Fit, Launcher, Net, Os, Pen, Stats, Switch, Widget, launcher};
 
 /// Logical pixels along the panel before its first component and after its
@@ -301,6 +302,7 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
         "system" => Some(Component::Stats(Stats::system(
             &config.system,
             &symbols,
+            &Meters::from_config(&config.widgets),
             fit,
             size,
             fonts,
@@ -308,6 +310,7 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
         "gpu" => Some(Component::Stats(Stats::gpu(
             &config.gpu,
             &symbols,
+            &Meters::from_config(&config.widgets),
             fit,
             size,
             fonts,

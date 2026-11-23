@@ -1,10 +1,12 @@
-use renderer::{Point, Rgba};
+use renderer::{Point, Rgba, Shape};
 
+use super::meter::{RING_PICTURE, RING_ROOM, across};
 use super::*;
-use crate::config::Config;
+use crate::config::{Config, MeterStyle};
 use crate::icons::sets::IconSet;
-use crate::icons::symbols::drawn;
+use crate::icons::symbols::{Drawn, INK, drawn};
 use crate::testing::with_pen;
+use crate::theme::Theme;
 
 fn system(fit: Fit) -> Stats {
     system_of(&Config::default(), fit, 13.0)
@@ -16,13 +18,13 @@ fn gpu(fit: Fit) -> Stats {
 
 /// With `c`'s icons, at the text size `size`.
 fn system_of(c: &Config, fit: Fit, size: f32) -> Stats {
-    let symbols = Symbols::from_config(c);
-    with_pen(|pen| Stats::system(&c.system, &symbols, fit, size, pen.fonts))
+    let (symbols, meters) = (Symbols::from_config(c), Meters::from_config(&c.widgets));
+    with_pen(|pen| Stats::system(&c.system, &symbols, &meters, fit, size, pen.fonts))
 }
 
 fn gpu_of(c: &Config, fit: Fit, size: f32) -> Stats {
-    let symbols = Symbols::from_config(c);
-    with_pen(|pen| Stats::gpu(&c.gpu, &symbols, fit, size, pen.fonts))
+    let (symbols, meters) = (Symbols::from_config(c), Meters::from_config(&c.widgets));
+    with_pen(|pen| Stats::gpu(&c.gpu, &symbols, &meters, fit, size, pen.fonts))
 }
 
 /// Every shape `draw` pushes, inside `[p0, p1]` to within half a pixel.
@@ -38,22 +40,93 @@ fn drawn_inside(draw: impl FnOnce(&mut Scene), [p0, p1]: [Point; 2]) -> usize {
     scene.shapes.len()
 }
 
+/// Every look a meter can take, Ring last, so that the tests of a meter's
+/// own room can leave it out: a ring has none.
+const STYLES: [MeterStyle; 5] = [
+    MeterStyle::Slim,
+    MeterStyle::Rail,
+    MeterStyle::Duotone,
+    MeterStyle::Broken,
+    MeterStyle::Ring,
+];
+
 /// The widgets with each way the bar can show their figures.
 fn every_look(fit: Fit) -> Vec<Stats> {
     let mut all = Vec::new();
     for label in [Label::Icon, Label::Text, Label::None] {
         for meter in [Meter::Beside, Meter::Under, Meter::Upright, Meter::None] {
             for values in [true, false] {
-                let mut c = Config::default();
-                (c.system.label, c.system.meter, c.system.values) = (label, meter, values);
-                (c.gpu.label, c.gpu.meter, c.gpu.values) = (label, meter, values);
-                c.gpu.meter_length = 60.0;
-                all.push(system_of(&c, fit, 13.0));
-                all.push(gpu_of(&c, fit, 13.0));
+                for style in STYLES {
+                    let mut c = Config::default();
+                    (c.system.label, c.system.meter, c.system.values) = (label, meter, values);
+                    (c.gpu.label, c.gpu.meter, c.gpu.values) = (label, meter, values);
+                    c.gpu.meter_length = 60.0;
+                    c.widgets.meter_style = style;
+                    all.push(system_of(&c, fit, 13.0));
+                    all.push(gpu_of(&c, fit, 13.0));
+                }
             }
         }
     }
     all
+}
+
+/// The bar's scene of `stats` round (100, 20), and the icons on it.
+fn bar_of(stats: &Stats, shares: Option<[f32; 2]>) -> (Scene, Vec<Drawn>) {
+    with_pen(|pen| {
+        drawn(|| {
+            let mut scene = Scene::new();
+            stats.draw_bar(&mut scene, Point::new(100.0, 20.0), pen, shares);
+            scene
+        })
+    })
+}
+
+/// Each shape's box and colour, to tell two scenes apart.
+fn looks(scene: &Scene) -> Vec<([Point; 2], Rgba)> {
+    scene
+        .shapes
+        .iter()
+        .map(|s| (s.bounds(), s.color()))
+        .collect()
+}
+
+/// The shapes that are neither text nor a picture: the meters.
+fn meters(scene: &Scene) -> Vec<&dyn Shape> {
+    (scene.shapes.iter())
+        .filter(|s| s.coverage().is_none() && s.pixels().is_none())
+        .map(|s| &**s)
+        .collect()
+}
+
+/// The box round `shapes`.
+fn extent(shapes: &[&dyn Shape]) -> [Point; 2] {
+    let (mut p0, mut p1) = (
+        Point::new(f32::MAX, f32::MAX),
+        Point::new(f32::MIN, f32::MIN),
+    );
+    for [a, b] in shapes.iter().map(|s| s.bounds()) {
+        (p0.x, p0.y, p1.x, p1.y) = (p0.x.min(a.x), p0.y.min(a.y), p1.x.max(b.x), p1.y.max(b.y));
+    }
+    [p0, p1]
+}
+
+fn close(a: f32, b: f32) -> bool {
+    (a - b).abs() < 1e-3
+}
+
+/// The CPU alone on a bar thick enough for it, with neither a label nor,
+/// unless `values`, a number, and its meter in `style` where `meter` puts
+/// it; and the line of its icons.
+fn meter_only(style: MeterStyle, meter: Meter, values: bool) -> (Stats, f32) {
+    let mut c = Config::default();
+    c.widgets.meter_style = style;
+    (c.system.memory, c.system.label) = (false, Label::None);
+    (c.system.meter, c.system.values) = (meter, values);
+    let stats = system_of(&c, Fit::new(Orientation::Horizontal, 40.0), 13.0);
+    assert_eq!(stats.k, 1.0, "unscaled");
+    let symbols = Symbols::from_config(&c);
+    (stats, symbols.line(symbols.side))
 }
 
 #[test]
@@ -393,4 +466,151 @@ fn the_bar_s_picture_fills_the_icons_box() {
     });
     let sides: Vec<_> = icons.iter().map(|d| d.side).collect();
     assert_eq!(sides, [16.0, 16.0], "the CPU's and the memory's");
+}
+
+/// Upright, it stands as tall as the icon's ink, 18.5 of its box's 24
+/// units, rather than the box, and as wide as its style is thick.
+#[test]
+fn an_upright_meter_is_as_tall_as_the_icon_s_ink() {
+    let side = Symbols::from_config(&Config::default()).side;
+    for style in &STYLES[..4] {
+        let (stats, line) = meter_only(*style, Meter::Upright, false);
+        let (scene, _) = bar_of(&stats, Some([1.0, 1.0]));
+        let [p0, p1] = extent(&meters(&scene));
+        assert!(close(p1.y - p0.y, INK * side), "{style:?}: {}", p1.y - p0.y);
+        assert!(close(p1.x - p0.x, across(*style, line)), "{style:?}");
+    }
+}
+
+/// `meter_length` long, as before there were styles, and as thick as the
+/// style is.
+#[test]
+fn a_meter_beside_is_meter_length_long_in_every_style() {
+    for style in &STYLES[..4] {
+        let (stats, line) = meter_only(*style, Meter::Beside, false);
+        let (scene, _) = bar_of(&stats, Some([1.0, 1.0]));
+        let [p0, p1] = extent(&meters(&scene));
+        let length = Config::default().system.meter_length;
+        assert!(close(p1.x - p0.x, length), "{style:?}: {}", p1.x - p0.x);
+        assert!(close(p1.y - p0.y, across(*style, line)), "{style:?}");
+    }
+}
+
+/// Under its number, a meter is as thick as it is beside, and the widget
+/// grows across the bar by its thickness and the gap above it.
+#[test]
+fn a_meter_under_is_as_thick_as_its_style() {
+    let across_of = |style, meter| meter_only(style, meter, true).0.across();
+    let gap = across_of(MeterStyle::Slim, Meter::Under) - across_of(MeterStyle::Slim, Meter::None);
+    for style in &STYLES[..4] {
+        let (stats, line) = meter_only(*style, Meter::Under, true);
+        let (scene, _) = bar_of(&stats, Some([1.0, 1.0]));
+        let [p0, p1] = extent(&meters(&scene));
+        assert!(close(p1.y - p0.y, across(*style, line)), "{style:?}");
+        let grown = across_of(*style, Meter::Under) - across_of(*style, Meter::None);
+        let thicker = across(*style, line) - across(MeterStyle::Slim, line);
+        assert!(close(grown, gap + thicker), "{style:?}: {grown}");
+    }
+}
+
+/// The ring's room is the picture's, which grows by a pixel on either side
+/// and draws the picture at 0.8 of its box: a widget with rings is that
+/// much longer than one with no meter, and no more.
+#[test]
+fn a_ring_goes_round_the_picture_and_takes_no_room_of_its_own() {
+    let fit = Fit::new(Orientation::Horizontal, 40.0);
+    let mut c = Config::default();
+    c.widgets.meter_style = MeterStyle::Ring;
+    let ring = system_of(&c, fit, 13.0);
+    let no_meter = |meter| {
+        let mut c = Config::default();
+        c.system.meter = meter;
+        system_of(&c, fit, 13.0).length()
+    };
+    assert!(close(
+        ring.length() - no_meter(Meter::None),
+        2.0 * 2.0 * RING_ROOM
+    ));
+    assert!(ring.length() < no_meter(Meter::Upright));
+    let (scene, icons) = bar_of(&ring, Some([0.5, 0.5]));
+    let side = Symbols::from_config(&c).side;
+    assert_eq!(icons.len(), 2);
+    let rings = meters(&scene);
+    assert_eq!(rings.len(), 2 * 2, "a track and a reading each");
+    for (icon, ring) in icons.iter().zip(rings.chunks(2)) {
+        assert!(close(icon.side, side * RING_PICTURE));
+        let half = side / 2.0 + RING_ROOM;
+        let room = [
+            Point::new(icon.center.x - half, icon.center.y - half),
+            Point::new(icon.center.x + half, icon.center.y + half),
+        ];
+        let [p0, p1] = extent(ring);
+        let edges = [
+            (p0.x, room[0].x),
+            (p0.y, room[0].y),
+            (p1.x, room[1].x),
+            (p1.y, room[1].y),
+        ];
+        for (edge, room) in edges {
+            assert!(close(edge, room), "{edge} against {room}");
+        }
+    }
+}
+
+/// With a label of text or none there is no picture to go round, and the
+/// figures are drawn as in Slim.
+#[test]
+fn a_ring_without_a_picture_is_drawn_slim() {
+    let fit = Fit::new(Orientation::Horizontal, 40.0);
+    for label in [Label::Text, Label::None] {
+        let of = |style| {
+            let mut c = Config::default();
+            (c.widgets.meter_style, c.system.label) = (style, label);
+            system_of(&c, fit, 13.0)
+        };
+        let (ring, slim) = (of(MeterStyle::Ring), of(MeterStyle::Slim));
+        assert_eq!(ring.length(), slim.length(), "{label:?}");
+        let shares = Some([0.3, 0.7]);
+        let (ring, slim) = (bar_of(&ring, shares).0, bar_of(&slim, shares).0);
+        assert_eq!(looks(&ring), looks(&slim), "{label:?}");
+    }
+}
+
+/// Without a meter, the pictures keep their box, and nothing goes round
+/// them.
+#[test]
+fn no_meter_means_no_ring() {
+    let fit = Fit::new(Orientation::Horizontal, 40.0);
+    let of = |style| {
+        let mut c = Config::default();
+        (c.widgets.meter_style, c.system.meter) = (style, Meter::None);
+        system_of(&c, fit, 13.0)
+    };
+    let (ring, slim) = (of(MeterStyle::Ring), of(MeterStyle::Slim));
+    assert_eq!(ring.length(), slim.length());
+    let ((ring, icons), (slim, _)) = (
+        bar_of(&ring, Some([0.5, 0.5])),
+        bar_of(&slim, Some([0.5, 0.5])),
+    );
+    assert!(meters(&ring).is_empty());
+    assert_eq!(looks(&ring), looks(&slim));
+    let side = Symbols::from_config(&Config::default()).side;
+    assert!(icons.iter().all(|i| i.side == side));
+}
+
+/// From the widget's `alert` share, a figure's meter is in the scheme's
+/// alert colour, its track as its picture turns too, whatever colour
+/// `widgets.meter_color` gives its reading below it.
+#[test]
+fn the_alert_colour_wins_from_the_alert_share() {
+    let mut c = Config::default();
+    (c.system.alert, c.system.label, c.system.values) = (60.0, Label::None, false);
+    c.widgets.meter_color = "#3080c0".into();
+    let stats = system_of(&c, Fit::new(Orientation::Horizontal, 40.0), 13.0);
+    let (scene, _) = bar_of(&stats, Some([0.59, 0.6]));
+    let colors: Vec<_> = scene.shapes.iter().map(|s| s.color()).collect();
+    let t = Theme::builtin();
+    let rest = with_pen(|pen| pen.icons.rest(pen.theme));
+    let own = Rgba::from_hex(0x3080c0, 1.0);
+    assert_eq!(colors, [rest.faded(0.3), own, t.alert.faded(0.3), t.alert]);
 }

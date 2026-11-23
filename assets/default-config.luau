@@ -579,6 +579,25 @@ local settings: Settings = {
             radius = 8,
             padding = 6,
         },
+
+        -- How the system's and the GPU's meters look, sized from the icons
+        -- beside them: MeterStyle.Slim, a pill three of the icons' lines
+        -- thick; MeterStyle.Rail, a line as thin as the icons' with the
+        -- reading over it a little bolder; MeterStyle.Duotone, an outline in
+        -- the icons' line, filled faintly as the Duotone icons are, with the
+        -- reading inside; MeterStyle.Broken, that outline without its fill,
+        -- stopping short at its far end as Solar's lines do; or
+        -- MeterStyle.Ring, an arc round the picture, filled clockwise from
+        -- the bottom, which with a label of text is Slim. Each widget's
+        -- `meter` says where its meter goes.
+        meter_style = MeterStyle.Slim,
+
+        -- The colour of a meter's reading: "accent", the scheme's accent
+        -- for the CPU and the GPU and its second colour for the memory;
+        -- "text", "dimmed", "second" or "alert" as in `icons.color`; or one
+        -- of your own as #rrggbb. From a widget's `alert` share, it is the
+        -- scheme's alert colour.
+        meter_color = "accent",
     },
 
     -- The traffic widget, "net" in `widgets`: how fast the network cards
@@ -661,9 +680,10 @@ local settings: Settings = {
         label = Label.Icon,
 
         -- Where its meter is: Meter.Beside, after the label; Meter.Under,
-        -- a thin line under the number; Meter.Upright, an upright bar
-        -- after the number; or Meter.None. `meter_length` is how long a
-        -- meter beside is, 12 to 80, and grows with the text.
+        -- under the number; Meter.Upright, upright after the number, as
+        -- tall as the icon; or Meter.None. `widgets.meter_style` says how
+        -- it looks. `meter_length` is how long a meter beside is, 12 to 80,
+        -- and grows with the text.
         meter = Meter.Beside,
         meter_length = 28,
 

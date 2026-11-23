@@ -16,6 +16,7 @@ layout(location = 8) in vec4 a_more;  // the neck's radius, how short of its end
 layout(location = 9) in vec4 a_bulge; // the bulge's centre and height
 layout(location = 10) in vec4 a_window; // the window's corners
 layout(location = 11) in vec4 a_fade;   // its edges' fades: left, top, right, bottom
+layout(location = 12) in vec4 a_sweep;  // the outline's part kept: pivot, from, turn; turn < 0: all
 
 uniform vec2 u_size; // the framebuffer, physical pixels
 uniform float u_scale;
@@ -32,6 +33,7 @@ flat out vec4 v_more;
 flat out vec4 v_bulge;
 flat out vec4 v_window;
 flat out vec4 v_fade;
+flat out vec4 v_sweep;
 
 void main() {
     // The corners come from the vertex index, so the quad needs no vertex
@@ -60,4 +62,5 @@ void main() {
     v_bulge = a_bulge;
     v_window = a_window;
     v_fade = a_fade;
+    v_sweep = a_sweep;
 }

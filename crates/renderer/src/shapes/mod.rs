@@ -6,6 +6,7 @@
 //! One file per shape, so that a shape's maths and the tests of that maths
 //! stay together. The tests that every shape has to pass are in this file.
 
+mod arc;
 mod bitmap;
 mod circle;
 mod clip;
@@ -20,6 +21,7 @@ mod rounded;
 mod sdf;
 mod text;
 
+pub use arc::Arc;
 pub use bitmap::{Bitmap, Pixmap};
 pub use circle::Circle;
 pub use clip::{Clip, Window};
@@ -29,7 +31,7 @@ pub use outline::Outline;
 pub use rect::Rect;
 pub use rim::{Joined, Rim};
 pub use rounded::RoundedRect;
-pub use sdf::{Bulge, Melt, Neck, Sdf, Wave};
+pub use sdf::{Bulge, Melt, Neck, Sdf, Sweep, Wave};
 pub use text::Text;
 
 use crate::scene::{Point, Rgba};
@@ -182,8 +184,8 @@ fn merged(a: Option<[f32; 2]>, b: Option<[f32; 2]>) -> Option<[f32; 2]> {
 #[cfg(test)]
 mod tests {
     use super::fixtures::{
-        bitmap, circle, fillet, liquid, pulled, rim, rim_line, rim_part, rounded, square, text,
-        uneven, waves, white,
+        arc, bitmap, broken, circle, fillet, liquid, pulled, rim, rim_line, rim_part, rounded,
+        square, text, uneven, waves, white,
     };
     use super::*;
 
@@ -216,6 +218,8 @@ mod tests {
             ("rim line", Box::new(rim_line())),
             ("waves", Box::new(waves())),
             ("pulled", Box::new(pulled())),
+            ("arc", Box::new(arc())),
+            ("broken pill", Box::new(broken())),
             ("clipped square", Box::new(square().clip(cut()))),
             ("clipped text", Box::new(text().clip(cut()))),
             ("clipped bitmap", Box::new(bitmap().clip(cut()))),
@@ -365,6 +369,7 @@ mod tests {
         assert!(rounded().outline(2.0, white()).sdf().is_some());
         assert!(fillet().sdf().is_some());
         assert!(liquid().sdf().is_some());
+        assert!(arc().sdf().is_some() && broken().sdf().is_some());
         assert!(
             circle()
                 .outline(2.0, white())

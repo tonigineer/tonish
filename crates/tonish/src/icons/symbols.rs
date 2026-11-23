@@ -29,6 +29,10 @@ use crate::widgets::Pen;
 /// units, which a badge on its corner is sized and placed from.
 pub const INK: f32 = 18.5 / 24.0;
 
+/// How opaque the Duotone style's fill is, of the icon's colour, which the
+/// bar's Duotone meter fills its outline with too.
+pub const FAINT: f32 = 0.28;
+
 /// An icon tonish draws, on the bar, on a panel or in the chrome round the
 /// panels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -876,7 +880,7 @@ fn marks(out: &mut String, defs: &mut String, parts: &[Part], m: Manner, ink: &s
         if p.role == Role::Shape
             && let Fill::Faint = m.fill
         {
-            let how = format!(r#"fill="{ink}" fill-opacity=".28"{}"#, dim(p));
+            let how = format!(r#"fill="{ink}" fill-opacity="{FAINT}"{}"#, dim(p));
             element(out, p.outline, m.round, &how);
         }
         element(out, p.outline, m.round, &(stroke(m.width) + dim(p)));
@@ -1247,6 +1251,22 @@ impl Symbols {
         ink(&self.color, theme)
     }
 
+    /// One of the 24 units of the drawing in a box `side` logical pixels
+    /// square, in logical pixels.
+    pub fn unit(&self, side: f32) -> f32 {
+        self.set.fit() * side / 24.0
+    }
+
+    /// How wide the lines of an icon in a box `side` logical pixels square
+    /// are, in logical pixels: its set's, or its style's where the set has
+    /// none of its own.
+    pub fn line(&self, side: f32) -> f32 {
+        match self.set.line() {
+            Some(line) => line * self.unit(side),
+            None => self.style.manner().width * side / 24.0,
+        }
+    }
+
     /// `symbol` in its box `side` logical pixels square round `center`, in
     /// `color`, and its accent, if its style has one, under it. A set that
     /// keeps its own colours keeps them, but fades with `color`'s alpha
@@ -1592,6 +1612,48 @@ mod tests {
         assert_eq!(rest("accent"), t.primary);
         assert_eq!(rest("alert"), t.alert);
         assert_eq!(rest("#3080c0"), Rgba::from_hex(0x3080c0, 1.0));
+    }
+
+    /// The width of the lines of `set`'s icons in `style`, in a box 24
+    /// pixels square, and in one half that.
+    fn lines(set: IconSet, style: IconStyle) -> (f32, f32) {
+        let symbols = Symbols {
+            set,
+            style,
+            side: 24.0,
+            color: "text".into(),
+        };
+        (symbols.line(24.0), symbols.line(12.0))
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-5
+    }
+
+    #[test]
+    fn tonish_s_own_line_is_its_style_s_width() {
+        for style in IconStyle::ALL {
+            let (whole, half) = lines(IconSet::Tonish, style);
+            let width = style.manner().width;
+            assert!(close(whole, width) && close(half, width / 2.0), "{style:?}");
+        }
+    }
+
+    /// The sets drawn filled or in colour have no line of their own, and
+    /// take the style's, as tonish's own icons would be drawn in it; a set
+    /// with a line keeps it in every style, in its drawing's units.
+    #[test]
+    fn a_set_without_a_line_takes_its_style_s() {
+        for set in [IconSet::GameIcons, IconSet::FluentEmoji, IconSet::Kameleon] {
+            for style in IconStyle::ALL {
+                assert_eq!(lines(set, style), lines(IconSet::Tonish, style), "{set:?}");
+            }
+        }
+        for style in [IconStyle::Thin, IconStyle::Bold] {
+            let (whole, half) = lines(IconSet::Solar, style);
+            let width = 1.5 * IconSet::Solar.fit();
+            assert!(close(whole, width) && close(half, width / 2.0), "{style:?}");
+        }
     }
 
     // ── Glow's halo ─────────────────────────────────────────────────────────

@@ -82,7 +82,7 @@ macro_rules! rows {
             },
             Row {
                 path: concat!(stringify!($w), ".meter"),
-                about: "Where each figure's meter is: beside its label, as a thin line under its number, as an upright bar after it, or nowhere.",
+                about: "Where each figure's meter is: beside its label, under its number, upright after it, or nowhere. The Meters settings on the Bar page's Appearance say how it looks.",
                 set: |c, v| c.$w.meter = meter(v),
                 label: "Meter",
                 control: Control::Choice(METERS),

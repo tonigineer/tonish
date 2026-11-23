@@ -2,9 +2,11 @@
 //! that the numbers in their expectations all refer to the same few shapes,
 //! and both backends are held to the same random scenes.
 
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
 use super::{
-    Bitmap, Circle, Coverage, Fillet, Joined, Liquid, Pixmap, Rect, Rim, RoundedRect, Sdf, Shape,
-    Text, Window,
+    Arc, Bitmap, Circle, Coverage, Fillet, Joined, Liquid, Pixmap, Rect, Rim, RoundedRect, Sdf,
+    Shape, Sweep, Text, Window,
 };
 use crate::scene::{Point, Rgba};
 
@@ -65,6 +67,38 @@ pub fn uneven() -> RoundedRect {
         radii: [6.0, 0.0, 3.0, 8.0],
         ..rounded()
     }
+}
+
+/// A quarter of [`circle`]'s outline, from three o'clock to six, as a
+/// gauge's reading.
+pub fn arc() -> Arc {
+    let sweep = Sweep {
+        pivot: Point::new(10.0, 10.0),
+        from: 0.0,
+        turn: FRAC_PI_2,
+    };
+    Arc::new(
+        [Point::new(2.0, 2.0), Point::new(18.0, 18.0)],
+        2.0,
+        sweep,
+        orange(),
+    )
+}
+
+/// The outline of a pill 30 by 10, broken for a radian of its right end,
+/// up to six o'clock, where that end meets the bottom side.
+pub fn broken() -> Arc {
+    let sweep = Sweep {
+        pivot: Point::new(25.0, 5.0),
+        from: FRAC_PI_2,
+        turn: TAU - 1.0,
+    };
+    Arc::new(
+        [Point::new(0.0, 0.0), Point::new(30.0, 10.0)],
+        1.5,
+        sweep,
+        orange(),
+    )
 }
 
 /// Filled at (10, 0), reaching left and down, as beside the left edge of
@@ -349,7 +383,30 @@ pub fn random_shape(dice: &mut Dice, (w, h): (f32, f32)) -> Box<dyn Shape> {
         ],
         color,
     };
-    let shape: Box<dyn Shape> = match (dice.roll() * 11.0) as u32 {
+    // Part of the outline of a pill or a circle round the rectangle's middle,
+    // its gap within one of its round ends, which is all `Arc` is exact for.
+    let (ax, ay) = (dx.max(0.5), dy.max(0.5));
+    let ar = ax.min(ay);
+    let end = if dice.roll() < 0.5 { -1.0 } else { 1.0 };
+    let (pivot, outward) = if ax >= ay {
+        let out = if end > 0.0 { 0.0 } else { PI };
+        (Point::new(x + end * (ax - ar), y), out)
+    } else {
+        (Point::new(x, y + end * (ay - ar)), end * FRAC_PI_2)
+    };
+    let gap = dice.between(0.0, PI);
+    let middle = outward + dice.between(-1.0, 1.0) * (FRAC_PI_2 - gap / 2.0);
+    let arc = Arc::new(
+        [Point::new(x - ax, y - ay), Point::new(x + ax, y + ay)],
+        width,
+        Sweep {
+            pivot,
+            from: middle + gap / 2.0,
+            turn: TAU - gap,
+        },
+        color,
+    );
+    let shape: Box<dyn Shape> = match (dice.roll() * 12.0) as u32 {
         0 => Box::new(rect),
         1 => Box::new(circle),
         2 => Box::new(rect.outline(width, color)),
@@ -359,6 +416,7 @@ pub fn random_shape(dice: &mut Dice, (w, h): (f32, f32)) -> Box<dyn Shape> {
         6 => Box::new(liquid),
         7 => Box::new(liquid.outline(width, color)),
         8 | 9 => Box::new(rim),
+        10 => Box::new(arc),
         _ => Box::new(fillet),
     };
     // Rolled after the shape, so that the shapes stay those the seeds gave

@@ -11,6 +11,7 @@ export type Orientation = "horizontal" | "vertical"
 export type PingStyle = "below" | "behind" | "bars"
 export type Label = "icon" | "text" | "none"
 export type Meter = "beside" | "under" | "upright" | "none"
+export type MeterStyle = "slim" | "rail" | "duotone" | "broken" | "ring"
 export type Mode = "auto" | "light" | "dark"
 export type Position = "bar" | "top" | "center"
 export type HoverStyle = "drop" | "underlined" | "outlined"
@@ -242,6 +243,8 @@ export type Settings = {
             radius: number?,
             padding: number?,
         }?,
+        meter_style: MeterStyle?,
+        meter_color: string?,
     }?,
     net: {
         capsule: boolean?,
@@ -429,6 +432,14 @@ declare Meter: {
     Under: Meter,
     Upright: Meter,
     None: Meter,
+}
+
+declare MeterStyle: {
+    Slim: MeterStyle,
+    Rail: MeterStyle,
+    Duotone: MeterStyle,
+    Broken: MeterStyle,
+    Ring: MeterStyle,
 }
 
 declare Orientation: {

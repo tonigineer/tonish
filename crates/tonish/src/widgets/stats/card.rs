@@ -859,6 +859,7 @@ mod tests {
     use crate::icons::symbols::Symbols;
     use crate::testing::with_pen;
     use crate::widgets::Fit;
+    use crate::widgets::stats::Meters;
 
     #[test]
     fn the_cursor_tells_how_long_ago_in_seconds_or_minutes() {
@@ -929,9 +930,9 @@ mod tests {
     fn the_system_s_three_facts_share_one_row() {
         let c = Config::default();
         let fit = Fit::new(crate::panel::Orientation::Horizontal, 28.0);
-        let system = with_pen(|pen| {
-            Stats::system(&c.system, &Symbols::from_config(&c), fit, 13.0, pen.fonts)
-        });
+        let (symbols, meters) = (Symbols::from_config(&c), Meters::from_config(&c.widgets));
+        let system =
+            with_pen(|pen| Stats::system(&c.system, &symbols, &meters, fit, 13.0, pen.fonts));
         let facts = system.facts(&system.made_up(10.0));
         let names: Vec<_> = facts.iter().map(|f| f.0).collect();
         assert_eq!(names, ["Swap", "Temperature", "Clock"]);

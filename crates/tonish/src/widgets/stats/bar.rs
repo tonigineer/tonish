@@ -1,18 +1,18 @@
 //! The widget on the bar: each figure its label, a picture or its name,
 //! then a meter beside it, then its number, as the settings choose, side
 //! by side along the top or the bottom and one under the other down a
-//! side. A meter can be a thin line under the number instead, or stand
-//! upright after it.
+//! side. A meter can be under the number instead, stand upright after it,
+//! or, as a ring, go round the picture.
 
 use renderer::{Circle, Point, Rgba, Scene};
 
+use super::meter::{self, RING_PICTURE, RING_ROOM};
 use super::{Kind, Stats, power};
-use crate::config::{Label, Meter};
+use crate::config::{Label, Meter, MeterStyle};
 use crate::fonts::{Face, Family, Fonts};
-use crate::icons::symbols::Symbol;
+use crate::icons::symbols::{INK, Symbol};
 use crate::panel::Orientation;
 use crate::units::percent;
-use crate::widgets::sheet::{draw_meter, draw_upright_meter};
 use crate::widgets::{Align, Fit, Pen, grown};
 
 /// The room at either end, between two figures, and between a figure's
@@ -20,11 +20,8 @@ use crate::widgets::{Align, Fit, Pen, grown};
 const PAD: f32 = 4.0;
 const GAP: f32 = 10.0;
 const INNER: f32 = 5.0;
-/// A meter's thickness beside its label, at the shipped text size, which
-/// grows with the text; and a meter's under its number with the gap above
-/// it, which grow only with the bar's zoom.
-const BESIDE: f32 = 4.0;
-const UNDER: f32 = 2.0;
+/// The gap above a meter under its number, which grows only with the
+/// bar's zoom.
 const UNDER_GAP: f32 = 2.0;
 /// A label's size, of the bar's text.
 const LABEL: f32 = 0.68;
@@ -54,10 +51,10 @@ impl Stats {
             .ceil();
         let (shown, under) = (self.shown().count() as f32, self.under());
         let empty = shown == 0.0 || self.parts().next().is_none();
-        let under = if under { UNDER_GAP + UNDER } else { 0.0 };
+        let under = if under { UNDER_GAP + self.thick() } else { 0.0 };
         match self.orientation {
             Orientation::Horizontal => {
-                let line = (self.size * 1.3).max(self.icon());
+                let line = (self.size * 1.3).max(self.picture());
                 self.k = fit.scale(if empty { self.icon() } else { line + under });
                 let figures: f32 = self.shown().map(|i| self.figure_w(i)).sum();
                 let along = if empty {
@@ -90,9 +87,13 @@ impl Stats {
     /// meter under them where there is one, or its widest figure down a
     /// side.
     pub(crate) fn across(&self) -> f32 {
-        let under = if self.under() { UNDER_GAP + UNDER } else { 0.0 };
+        let under = if self.under() {
+            UNDER_GAP + self.thick()
+        } else {
+            0.0
+        };
         match self.orientation {
-            Orientation::Horizontal => ((self.size * 1.3).max(self.icon()) + under) * self.k,
+            Orientation::Horizontal => ((self.size * 1.3).max(self.picture()) + under) * self.k,
             Orientation::Vertical => {
                 let widest = (self.shown())
                     .map(|i| self.figure_across(i))
@@ -109,7 +110,7 @@ impl Stats {
 
     /// Each figure's parts, in order. A meter meant for under a figure that
     /// shows neither its number nor its label goes beside instead, as there
-    /// is nothing for it to be under.
+    /// is nothing for it to be under, and a ring is no part of its own.
     fn parts(&self) -> impl Iterator<Item = Part> {
         let l = self.look;
         let label = match l.label {
@@ -117,13 +118,14 @@ impl Stats {
             Label::Text => Some(Part::Text),
             Label::None => None,
         };
+        let meter = if self.ring() { Meter::None } else { l.meter };
         // Down a side, where it would stand across the bar, an upright
         // meter lies beside the label instead.
         let along = self.orientation == Orientation::Horizontal;
-        let upright = l.meter == Meter::Upright && along;
-        let beside = l.meter == Meter::Beside
-            || (l.meter == Meter::Under && !self.under())
-            || (l.meter == Meter::Upright && !along);
+        let upright = meter == Meter::Upright && along;
+        let beside = meter == Meter::Beside
+            || (meter == Meter::Under && !self.under())
+            || (meter == Meter::Upright && !along);
         [
             label,
             beside.then_some(Part::Meter),
@@ -138,7 +140,26 @@ impl Stats {
     /// its label where it has none.
     fn under(&self) -> bool {
         let l = self.look;
-        l.meter == Meter::Under && (l.values || l.label != Label::None)
+        l.meter == Meter::Under && (l.values || l.label != Label::None) && !self.ring()
+    }
+
+    /// The look its meters take: a ring needs a picture to go round, and
+    /// without one is Slim.
+    fn style(&self) -> MeterStyle {
+        match self.meters.style {
+            MeterStyle::Ring if self.look.label != Label::Icon => MeterStyle::Slim,
+            style => style,
+        }
+    }
+
+    /// Whether each figure's meter is a ring round its picture.
+    fn ring(&self) -> bool {
+        self.style() == MeterStyle::Ring && self.look.meter != Meter::None
+    }
+
+    /// A meter's thickness, before scaling.
+    fn thick(&self) -> f32 {
+        meter::across(self.style(), self.line)
     }
 
     /// The side of the icons' box, which the picture fills, and which it
@@ -147,25 +168,38 @@ impl Stats {
         self.side
     }
 
+    /// The side of the picture's room: the icons' box, and a ring's room
+    /// round it.
+    fn picture(&self) -> f32 {
+        if self.ring() {
+            self.icon() + 2.0 * RING_ROOM
+        } else {
+            self.icon()
+        }
+    }
+
     /// A part's length along a bar along the top, before scaling.
     fn part_w(&self, part: Part, i: usize) -> f32 {
         match part {
-            Part::Icon => self.icon(),
+            Part::Icon => self.picture(),
             Part::Text => self.label_w[i],
             Part::Meter => grown(self.size, self.look.meter_length),
             Part::Value => self.value_w,
-            Part::Upright => grown(self.size, BESIDE) + 1.0,
+            Part::Upright => self.thick(),
         }
     }
 
     /// A part's height down a bar along a side, before scaling.
     fn part_h(&self, part: Part) -> f32 {
         match part {
-            Part::Icon => self.icon(),
+            Part::Icon => self.picture(),
             Part::Text => self.size * LABEL * 1.3,
-            Part::Meter => grown(self.size, BESIDE),
+            Part::Meter => self.thick(),
             Part::Value => self.size * 1.2,
-            Part::Upright => self.icon(),
+            // The picture's ink spans less than its box, which keeps a
+            // margin round it, and a meter as tall as the box would stand
+            // taller than the picture beside it.
+            Part::Upright => INK * self.icon(),
         }
     }
 
@@ -203,14 +237,7 @@ impl Stats {
     /// Figure `i`'s colour at `share`: the scheme's accent for the use,
     /// its second for the memory, and its alert from the settings' share.
     pub(super) fn figure_color(&self, pen: &Pen, i: usize, share: f32) -> Rgba {
-        let t = pen.theme;
-        if share >= self.look.alert {
-            t.alert
-        } else if i == 0 {
-            t.primary
-        } else {
-            t.secondary
-        }
+        meter::fill("accent", pen.theme, i, share >= self.look.alert)
     }
 
     pub(super) fn draw_bar(
@@ -236,23 +263,31 @@ impl Stats {
         // line, so that it lines up with the pictures and meters beside it.
         let (lift_small, lift) = (pen.capitals(0.0, small), pen.capitals(0.0, size));
         let under = self.under();
-        let thick = grown(self.size, BESIDE) * k;
+        let (style, ring, thick) = (self.style(), self.ring(), self.thick() * k);
+        let lines = (self.line * k, self.unit * k);
         let boosted = self.kind == Kind::Gpu && power::changed(self.device);
         let draw =
             |scene: &mut Scene, pen: &mut Pen, part: Part, i: usize, [p0, p1]: [Point; 2]| {
                 let share = shares.map(|s| s[i].clamp(0.0, 1.0));
                 let hot = share.is_some_and(|s| s >= self.look.alert);
+                let paints = meter::paints(&self.meters, pen.theme, rest, i, hot);
                 let mid = Point::new((p0.x + p1.x) / 2.0, (p0.y + p1.y) / 2.0);
                 match part {
                     Part::Icon => {
-                        let color = if hot { pen.theme.alert } else { rest };
-                        pen.icon(scene, symbols[i], mid, p1.y - p0.y, color);
+                        let side = if ring {
+                            meter::draw(scene, style, [p0, p1], false, share, lines, paints);
+                            self.icon() * k * RING_PICTURE
+                        } else {
+                            p1.y - p0.y
+                        };
+                        pen.icon(scene, symbols[i], mid, side, paints.icon);
                         // A power limit raised: a bolt on the picture's
                         // corner, on a disc of the bar's colour that keeps
                         // it apart from the picture.
                         if boosted && i == 0 {
-                            let s = (p1.y - p0.y) * 0.75;
-                            let c = Point::new(p1.x - s * 0.05, p0.y + s * 0.3);
+                            let s = side * 0.75;
+                            let (right, top) = (mid.x + side / 2.0, mid.y - side / 2.0);
+                            let c = Point::new(right - s * 0.05, top + s * 0.3);
                             let r = s * 0.4;
                             let color = pen.theme.surface;
                             scene.push(Circle {
@@ -269,12 +304,10 @@ impl Stats {
                         pen.write(scene, labels[i], at, Align::Middle, small, faint);
                     }
                     Part::Meter => {
-                        let color = self.figure_color(pen, i, share.unwrap_or(0.0));
-                        draw_meter(scene, [p0, p1], share, ink.alpha(0.15), color);
+                        meter::draw(scene, style, [p0, p1], false, share, lines, paints);
                     }
                     Part::Upright => {
-                        let color = self.figure_color(pen, i, share.unwrap_or(0.0));
-                        draw_upright_meter(scene, [p0, p1], share, ink.alpha(0.15), color);
+                        meter::draw(scene, style, [p0, p1], true, share, lines, paints);
                     }
                     Part::Value => {
                         let text = share.map_or_else(|| "–".to_owned(), percent);
@@ -284,7 +317,7 @@ impl Stats {
                         // it, where it parts this figure from the next.
                         // Over a meter, it keeps to the meter's right end.
                         let horizontal = self.orientation == Orientation::Horizontal;
-                        let beside = self.look.meter == Meter::Beside;
+                        let beside = self.look.meter == Meter::Beside && !ring;
                         let (x, align) = if horizontal && !under && beside {
                             (p0.x, Align::Start)
                         } else {
@@ -299,14 +332,15 @@ impl Stats {
         // line whose capitals have their middle at `y`.
         let under_meter = |scene: &mut Scene, pen: &Pen, i: usize, x0: f32, x1: f32, y: f32| {
             let share = shares.map(|s| s[i].clamp(0.0, 1.0));
-            let color = self.figure_color(pen, i, share.unwrap_or(0.0));
+            let hot = share.is_some_and(|s| s >= self.look.alert);
+            let paints = meter::paints(&self.meters, pen.theme, rest, i, hot);
             let top = y + size * 0.45 + UNDER_GAP * k;
-            let room = [Point::new(x0, top), Point::new(x1, top + UNDER * k)];
-            draw_meter(scene, room, share, ink.alpha(0.15), color);
+            let room = [Point::new(x0, top), Point::new(x1, top + thick)];
+            meter::draw(scene, style, room, false, share, lines, paints);
         };
         match self.orientation {
             Orientation::Horizontal => {
-                let lifted = if under { (UNDER_GAP + UNDER) * k } else { 0.0 };
+                let lifted = if under { UNDER_GAP * k + thick } else { 0.0 };
                 let y = center.y - lifted / 2.0;
                 let mut x = center.x - self.length / 2.0 + PAD * k;
                 for i in self.shown() {
@@ -314,7 +348,7 @@ impl Stats {
                     for part in self.parts() {
                         let w = self.part_w(part, i) * k;
                         let h = match part {
-                            Part::Icon | Part::Upright => self.icon() * k,
+                            Part::Icon | Part::Upright => self.part_h(part) * k,
                             Part::Meter => thick,
                             _ => size,
                         };
@@ -338,7 +372,6 @@ impl Stats {
                         let h = self.part_h(part) * k;
                         let w = match part {
                             Part::Meter => across,
-                            Part::Icon => self.icon() * k,
                             _ => self.part_w(part, i) * k,
                         };
                         let room = [
@@ -351,7 +384,7 @@ impl Stats {
                     }
                     if under {
                         under_meter(scene, pen, i, last.0, last.1, last.2);
-                        y += (UNDER_GAP + UNDER) * k;
+                        y += UNDER_GAP * k + thick;
                     }
                     y += (GAP - INNER) * k;
                 }

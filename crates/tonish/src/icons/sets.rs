@@ -120,6 +120,20 @@ impl IconSet {
         }
     }
 
+    /// The width of the lines its drawings are stroked with, in 24ths of a
+    /// drawing's square, as the files in `assets/icons/` have them; none
+    /// for tonish's own, whose style sets it, and for the sets that draw
+    /// filled shapes or in colour. Pixelarticons and Pepicons fill their
+    /// lines rather than stroke them, two units of 24 and about one of 20.
+    pub(super) fn line(self) -> Option<f32> {
+        match self {
+            IconSet::Solar | IconSet::Plump => Some(1.5),
+            IconSet::IconPark | IconSet::Pixelarticons => Some(2.0),
+            IconSet::Pepicons => Some(1.2),
+            IconSet::Tonish | IconSet::GameIcons | IconSet::FluentEmoji | IconSet::Kameleon => None,
+        }
+    }
+
     pub(super) fn drawing(self, symbol: Symbol) -> Drawing {
         match self {
             IconSet::Tonish => Own,
@@ -1024,6 +1038,38 @@ mod tests {
             }
         }
         assert!(count > 300, "{count} drawings");
+    }
+
+    /// Each `stroke-width` in a drawing, against the side of its `viewBox`,
+    /// is its set's line in 24ths of the drawing's square. A set that
+    /// fills its lines, as Pixelarticons and Pepicons do, has none to check,
+    /// and one that draws no line has no line to be checked against.
+    #[test]
+    fn every_stroked_set_s_line_is_its_drawings_stroke_width() {
+        let values = |svg: &'static str, attribute: &str| {
+            let quoted = format!("{attribute}=\"");
+            (svg.split(quoted.as_str()).skip(1))
+                .map(|rest| rest.split('"').next().unwrap())
+                .collect::<Vec<_>>()
+        };
+        for set in IconSet::ALL {
+            let mut stroked = 0;
+            for symbol in Symbol::ALL {
+                let Some((svg, _)) = set.drawing(symbol).file() else {
+                    continue;
+                };
+                let view = values(svg, "viewBox")[0];
+                let side: f32 = view.split(' ').nth(2).unwrap().parse().unwrap();
+                for width in values(svg, "stroke-width") {
+                    let width: f32 = width.parse().unwrap();
+                    let line = set.line().unwrap_or_else(|| panic!("{set:?} has no line"));
+                    assert_eq!(width * 24.0 / side, line, "{set:?}'s {symbol:?}");
+                    stroked += 1;
+                }
+            }
+            let strokes = matches!(set, IconSet::Solar | IconSet::Plump | IconSet::IconPark);
+            assert_eq!(stroked > 0, strokes, "{set:?}");
+        }
     }
 
     /// Game Icons' licence asks for each drawing's author to be named.

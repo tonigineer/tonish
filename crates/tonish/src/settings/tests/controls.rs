@@ -1,7 +1,7 @@
 //! The controls on the rows, and what a press on each sets.
 
 use super::*;
-use crate::config::HoverStyle;
+use crate::config::{HoverStyle, MeterStyle};
 use crate::icons::sets::IconSet;
 use crate::icons::symbols::{Drawn, IconStyle};
 use crate::settings::picker::{picker_height, picker_width};
@@ -39,6 +39,44 @@ fn the_hover_s_style_row_sets_each_style() {
         assert_eq!(press(&mut s, middle(segments[i].1), &config), set);
         (r.set)(&mut config, &value);
         assert_eq!(config.hover.style, style);
+        assert_eq!((r.get)(&config), value);
+    }
+}
+
+/// Each segment sets its value, which the row then reads back from the
+/// settings, so that the segment chosen shows lit: the shipped one's
+/// last, which a press on changes nothing while it is the value.
+#[test]
+fn the_meter_rows_set_their_look_and_colour() {
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    let styles = [
+        (1, "rail", MeterStyle::Rail),
+        (2, "duotone", MeterStyle::Duotone),
+        (3, "broken", MeterStyle::Broken),
+        (4, "ring", MeterStyle::Ring),
+        (0, "slim", MeterStyle::Slim),
+    ];
+    let segments = targets(&show(&mut s, "widgets.meter_style"));
+    assert_eq!(segments.len(), styles.len());
+    let r = row("widgets.meter_style");
+    for (i, word, style) in styles {
+        let value = Value::Text(word.into());
+        let set = Response::Change(vec![("widgets.meter_style", value.clone())]);
+        assert_eq!(press(&mut s, middle(segments[i].1), &config), set);
+        (r.set)(&mut config, &value);
+        assert_eq!(config.widgets.meter_style, style);
+        assert_eq!((r.get)(&config), value);
+    }
+    let segments = targets(&show(&mut s, "widgets.meter_color"));
+    assert_eq!(segments.len(), 4);
+    let r = row("widgets.meter_color");
+    for (i, word) in [(1, "second"), (2, "text"), (3, "dimmed"), (0, "accent")] {
+        let value = Value::Text(word.into());
+        let set = Response::Change(vec![("widgets.meter_color", value.clone())]);
+        assert_eq!(press(&mut s, middle(segments[i].1), &config), set);
+        (r.set)(&mut config, &value);
+        assert_eq!(config.widgets.meter_color, word);
         assert_eq!((r.get)(&config), value);
     }
 }

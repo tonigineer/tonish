@@ -25,6 +25,24 @@ fn unused(c: &Config) -> Vec<String> {
         .collect()
 }
 
+const METER_STYLES: &[(&str, &str)] = &[
+    ("Slim", "slim"),
+    ("Rail", "rail"),
+    ("Duotone", "duotone"),
+    ("Broken", "broken"),
+    ("Ring", "ring"),
+];
+
+/// The meters' colours offered here: the accent paired with the second
+/// colour, the second alone, and the text's at two strengths. The file
+/// takes any of `icons.color`'s words, or a hex.
+const METER_COLORS: &[(&str, &str)] = &[
+    ("Accent", "accent"),
+    ("Second", "second"),
+    ("Text", "text"),
+    ("Dimmed", "dimmed"),
+];
+
 const APPEARANCE: Tab = Tab {
     name: "Appearance",
     groups: &[
@@ -153,6 +171,46 @@ const APPEARANCE: Tab = Tab {
                     label: "Padding",
                     control: slider(0.0, 16.0, 1.0, "px"),
                     get: |c| Value::Number(c.widgets.capsule.padding),
+                },
+            ],
+        },
+        Group {
+            title: "Meters",
+            rows: &[
+                Row {
+                    path: "widgets.meter_style",
+                    about: "How the system's and the GPU's meters look, sized from the icons beside them. Slim is a pill three of their lines thick, and Rail a line as thin as theirs with the reading over it a little bolder. Duotone is an outline in their line, filled faintly as the Duotone icons are, and Broken that outline without the fill, stopping short at its far end. Ring is an arc round the picture, filled clockwise from the bottom; with a label of text, it is Slim. Each widget's Meter setting says where its meter goes.",
+                    set: |c, v| {
+                        c.widgets.meter_style = match v.text() {
+                            "rail" => config::MeterStyle::Rail,
+                            "duotone" => config::MeterStyle::Duotone,
+                            "broken" => config::MeterStyle::Broken,
+                            "ring" => config::MeterStyle::Ring,
+                            _ => config::MeterStyle::Slim,
+                        }
+                    },
+                    label: "Style",
+                    control: Control::Choice(METER_STYLES),
+                    get: |c| {
+                        Value::Text(
+                            match c.widgets.meter_style {
+                                config::MeterStyle::Slim => "slim",
+                                config::MeterStyle::Rail => "rail",
+                                config::MeterStyle::Duotone => "duotone",
+                                config::MeterStyle::Broken => "broken",
+                                config::MeterStyle::Ring => "ring",
+                            }
+                            .into(),
+                        )
+                    },
+                },
+                Row {
+                    path: "widgets.meter_color",
+                    about: "The colour of a meter's reading. Accent takes the scheme's accent for the CPU and the GPU, and its second colour for the memory; the others colour both alike. From a widget's alert share, it is the scheme's alert colour.",
+                    set: |c, v| c.widgets.meter_color = v.text().into(),
+                    label: "Colour",
+                    control: Control::Choice(METER_COLORS),
+                    get: |c| Value::Text(c.widgets.meter_color.clone()),
                 },
             ],
         },

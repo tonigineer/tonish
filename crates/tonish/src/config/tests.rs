@@ -229,6 +229,8 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
                 radius: 8.0,
                 padding: 6.0,
             },
+            meter_style: MeterStyle::Slim,
+            meter_color: "accent".into(),
         },
         net: Net {
             capsule: false,
@@ -418,7 +420,15 @@ fn the_shipped_file_sets_every_setting() {
     let command = ["color", "enabled", "history", "label", "results"];
     assert_eq!(keys(&launcher.get("command").unwrap()), command);
     let widgets: Table = shipped.get("widgets").unwrap();
-    assert_eq!(keys(&widgets), ["capsule", "center", "left", "right"]);
+    let parts = [
+        "capsule",
+        "center",
+        "left",
+        "meter_color",
+        "meter_style",
+        "right",
+    ];
+    assert_eq!(keys(&widgets), parts);
     let capsule = ["border", "padding", "radius", "show"];
     assert_eq!(keys(&widgets.get("capsule").unwrap()), capsule);
     let net: Table = shipped.get("net").unwrap();
@@ -547,6 +557,10 @@ fn the_types_name_every_setting_and_constant() {
         assert!(TYPES.contains(&format!("{constant}: Meter")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
+    for (constant, value) in METER_STYLE {
+        assert!(TYPES.contains(&format!("{constant}: MeterStyle")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
 }
 
 #[test]
@@ -607,6 +621,59 @@ fn every_label_and_meter_has_a_constant() {
     for ((constant, _), meter) in METER.into_iter().zip(meters) {
         let text = format!("return {{ system = {{ meter = Meter.{constant} }} }}");
         assert_eq!(settings(&text).unwrap().system.meter, meter);
+    }
+}
+
+#[test]
+fn meter_style_takes_the_meter_styles() {
+    let styles = [
+        MeterStyle::Slim,
+        MeterStyle::Rail,
+        MeterStyle::Duotone,
+        MeterStyle::Broken,
+        MeterStyle::Ring,
+    ];
+    assert_eq!(METER_STYLE.len(), styles.len());
+    for ((constant, _), style) in METER_STYLE.into_iter().zip(styles) {
+        let text = format!("return {{ widgets = {{ meter_style = MeterStyle.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().widgets.meter_style, style);
+    }
+    let err = settings("return { widgets = { meter_style = MeterStyle.Thin } }").unwrap_err();
+    let named = "MeterStyle has no Thin, only Slim, Rail, Duotone, Broken, Ring";
+    assert!(err.contains(named), "{err}");
+    let err = settings(r#"return { widgets = { meter_style = "thin" } }"#).unwrap_err();
+    assert!(
+        err.starts_with("config.luau: widgets.meter_style: "),
+        "{err}"
+    );
+    assert!(
+        err.contains("`slim`, `rail`, `duotone`, `broken`, `ring`"),
+        "{err}"
+    );
+}
+
+#[test]
+fn meter_color_takes_the_icons_words_and_rgb() {
+    for color in ["accent", "text", "dimmed", "second", "alert", "#3080c0"] {
+        let text = format!(r#"return {{ widgets = {{ meter_color = "{color}" }} }}"#);
+        assert_eq!(settings(&text).unwrap().widgets.meter_color, color);
+    }
+}
+
+/// Not the layout's words, `"icons"` and `"faint"`, which the meters have
+/// no use for, nor a colour CSS writes short.
+#[test]
+fn a_meter_color_that_is_neither_names_it() {
+    let words = r#""text", "dimmed", "accent", "second" and "alert", nor #rrggbb"#;
+    for color in ["lilac", "icons", "faint", "#30c"] {
+        let text = format!(r#"return {{ widgets = {{ meter_color = "{color}" }} }}"#);
+        let err = settings(&text).unwrap_err();
+        assert!(
+            err.starts_with("config.luau: widgets.meter_color: "),
+            "{err}"
+        );
+        let named = format!(r#"color "{color}" is none of {words}"#);
+        assert!(err.contains(&named), "{err}");
     }
 }
 

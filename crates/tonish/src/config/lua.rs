@@ -36,6 +36,16 @@ pub(super) const METER: [(&str, &str); 4] = [
     ("None", "none"),
 ];
 
+/// The global `MeterStyle`, as [`ORIENTATION`] is `Orientation`, for
+/// [`MeterStyle`].
+pub(super) const METER_STYLE: [(&str, &str); 5] = [
+    ("Slim", "slim"),
+    ("Rail", "rail"),
+    ("Duotone", "duotone"),
+    ("Broken", "broken"),
+    ("Ring", "ring"),
+];
+
 /// The global `Position`, as [`ORIENTATION`] is `Orientation`, for
 /// [`LauncherPosition`].
 pub(super) const POSITION: [(&str, &str); 3] =
@@ -199,6 +209,7 @@ pub(super) fn state(monitor: &Output) -> mlua::Result<Lua> {
     constants(&lua, "PingStyle", &PING_STYLE)?;
     constants(&lua, "Label", &LABEL)?;
     constants(&lua, "Meter", &METER)?;
+    constants(&lua, "MeterStyle", &METER_STYLE)?;
     constants(&lua, "Mode", &MODE)?;
     constants(&lua, "Position", &POSITION)?;
     lua.sandbox(true)?;

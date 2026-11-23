@@ -56,6 +56,8 @@ struct Instance {
     /// The window's corners, and its edges' fades, as [`Window`] has them.
     window: [f32; 4],
     fade: [f32; 4],
+    /// The sweep's pivot, from and turn, with a turn below 0 for none.
+    sweep: [f32; 4],
 }
 
 /// So far out that a shape without a window shows whole.
@@ -208,6 +210,7 @@ impl Gpu {
                 (9, glow::FLOAT, offset_of!(Instance, bulge)),
                 (10, glow::FLOAT, offset_of!(Instance, window)),
                 (11, glow::FLOAT, offset_of!(Instance, fade)),
+                (12, glow::FLOAT, offset_of!(Instance, sweep)),
             ] {
                 gl.enable_vertex_attrib_array(index);
                 // Normalised, so that the colour bytes arrive as 0..1.
@@ -557,6 +560,9 @@ fn instance(sdf: &Sdf, c: Rgba, window: Window) -> Instance {
             [p0.x, p0.y, p1.x, p1.y]
         },
         fade: window.fade,
+        sweep: sdf.sweep.map_or([0.0, 0.0, 0.0, -1.0], |s| {
+            [s.pivot.x, s.pivot.y, s.from, s.turn]
+        }),
     }
 }
 

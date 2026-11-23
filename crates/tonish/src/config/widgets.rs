@@ -356,6 +356,38 @@ pub struct Widgets {
     #[serde(deserialize_with = "widget_names")]
     pub right: Vec<String>,
     pub capsule: Capsule,
+    /// How every meter on the bar looks, the system's and the GPU's, whose
+    /// own `meter` says where it goes.
+    pub meter_style: MeterStyle,
+    /// The colour of a meter's reading, in `icons.color`'s words, where
+    /// "accent" takes the accent for the first figure and the second colour
+    /// for the memory.
+    #[serde(deserialize_with = "meter_color")]
+    pub meter_color: String,
+}
+
+/// How a meter on the bar looks, sized from the icons beside it: their
+/// ink's height and their line's width.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MeterStyle {
+    /// A pill three lines thick, on a track in the icons' colour.
+    Slim,
+    /// A track one line thick, with the reading over it a little bolder.
+    Rail,
+    /// An outline one line wide, filled faintly inside as a Duotone icon
+    /// is, with the reading inside it.
+    Duotone,
+    /// Duotone's outline without the fill, stopping short at its far end,
+    /// as Solar Broken's lines do.
+    Broken,
+    /// An arc round a smaller picture, filled clockwise from the bottom.
+    /// Without a picture, a figure's meter is Slim.
+    Ring,
+}
+
+fn meter_color<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    color_word(String::deserialize(d)?, &ICON_COLORS)
 }
 
 impl Widgets {
