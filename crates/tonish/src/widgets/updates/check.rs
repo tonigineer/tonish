@@ -207,6 +207,12 @@ pub(super) fn sample() -> Updates {
     }
 }
 
+/// Tests' updates in place of the machine's, as a check leaves them.
+#[cfg(test)]
+pub(super) fn stand_in(updates: Updates) {
+    *lock(&STATE) = Some(updates);
+}
+
 /// Lines such as "zen-browser-bin 1.24b-1 -> 1.24.1b-1".
 fn parse(text: &str, aur: bool) -> Vec<Package> {
     (text.lines())

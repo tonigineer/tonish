@@ -127,7 +127,7 @@ The launcher keeps what is typed and what matches it in `state.rs`, apart from t
 
 The widgets share what makes them alike, so that a new widget starts from it:
 
-- `widgets/sheet.rs` holds what the panels are built of: their width, the room in from their sides, and the sizes and shades of their titles, names and rows, as a `Sheet` that draws them. A panel's layout is written at the shipped text size, `fonts::SHIPPED`, and `widgets::grown` grows it with the bar's.
+- `widgets/sheet.rs` holds what the panels are built of: their width, the room in from their sides, the sizes and shades of their titles, names and rows, and where their controls sit, as a `Sheet` that draws them. A panel's layout is written at the shipped text size, `fonts::SHIPPED`, and `widgets::grown` grows it with the bar's.
 - `widgets/hover.rs` lays out and draws every widget's hover, on its badge, and `widgets/sparkline.rs` a series as a line over its last minute.
 - `liquid/badge.rs` holds the box melted into an edge without a card's life, which a hover's badge, the sound's indicator, the layout's tab and the notifications' column are.
 - `icons/pixels.rs` turns the pixels apps send, the tray's icons and the notifications' pictures, into pixmaps at the size they show at, kept so that a frame draws one the GPU already has.

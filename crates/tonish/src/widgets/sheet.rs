@@ -9,6 +9,7 @@ use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape, Window};
 use super::{Align, Pen, grown};
 use crate::fonts::Family;
 use crate::icons::symbols::Symbol;
+use crate::looks;
 
 /// At the shipped size: a panel's width, and the room in from its sides.
 pub(crate) const WIDTH: f32 = 300.0;
@@ -87,6 +88,15 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
     /// size.
     pub fn at(&self, x: f32, y: f32) -> Point {
         Point::new(x, self.p0.y + self.g(y))
+    }
+
+    /// The top-left corner of a choice's or a button's box from `x` across
+    /// and its middle `middle` down the layout at the shipped size: the
+    /// controls keep their own height whatever the panel's size, as the
+    /// switch does.
+    pub fn control_at(&self, x: f32, middle: f32) -> Point {
+        let y = self.p0.y + self.g(middle) - looks::CHOICE / 2.0;
+        Point::new(self.p0.x + self.g(x), y)
     }
 
     /// The scheme's text at opacity `a`, faded in.

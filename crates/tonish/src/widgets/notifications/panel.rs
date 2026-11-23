@@ -552,7 +552,7 @@ fn draw_choice(s: &mut Sheet, [x0, y0, x1, y1]: [f32; 4], chosen: Option<Quiet>,
         Some(Hit::Quiet(q)) => index(q),
         _ => None,
     };
-    let at = control_at(s, x0, (y0 + y1) / 2.0);
+    let at = s.control_at(x0, (y0 + y1) / 2.0);
     let width = s.g(x1 - x0);
     let ink = Ink::new(s.pen.theme, s.fade);
     let look = s.pen.controls.choice;
@@ -563,19 +563,11 @@ fn draw_choice(s: &mut Sheet, [x0, y0, x1, y1]: [f32; 4], chosen: Option<Quiet>,
 /// A button that says `word` in `[x0, y0, x1, y1]` at the shipped size, in
 /// the choice's look the settings chose, as [`looks::button`] draws it.
 fn button(s: &mut Sheet, [x0, y0, x1, y1]: [f32; 4], word: &str, lit: bool) {
-    let at = control_at(s, x0, (y0 + y1) / 2.0);
+    let at = s.control_at(x0, (y0 + y1) / 2.0);
     let width = s.g(x1 - x0);
     let ink = Ink::new(s.pen.theme, s.fade);
     let look = s.pen.controls.choice;
     looks::button(s.scene, s.pen, look, at, width, word, lit, ink);
-}
-
-/// The top-left corner of a choice's or a button's box from `x` across
-/// and its middle `middle` down the layout at the shipped size: the
-/// controls keep their own height whatever the panel's size, as the
-/// switch does.
-fn control_at(s: &Sheet, x: f32, middle: f32) -> Point {
-    Point::new(s.p0.x + s.g(x), s.p0.y + s.g(middle) - looks::CHOICE / 2.0)
 }
 
 /// An item's actions' buttons across the panel at the shipped size, as

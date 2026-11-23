@@ -1,34 +1,42 @@
 //! Updates: on the bar, a box, how many packages have updates, and a dot
-//! while there is news unread; on its panel, a page of the packages, each
-//! of which a hover offers to leave out, and one of Arch's news, which the
-//! panel opens on while some is unread, and where a click unfolds an item
-//! under its title. Buttons with pictures check again and update every
-//! package but those left out, in a terminal on the panel, which takes the
-//! keys, as sudo asks for the password.
+//! while there is news unread. On its panel, how many wait, large, beside
+//! buttons that check again and update every package but those left out,
+//! in a terminal on the panel, which takes the keys, as sudo asks for the
+//! password. Under them, two pages: the packages, grouped by how much each
+//! changes, where a hover swaps a package's versions for a pill that
+//! leaves it out or takes it back; and Arch's news, which the panel opens
+//! on while some is unread, and where a click unfolds an item under its
+//! title.
 //!
 //! Its panel moves to what a click shows rather than drawing it at once:
-//! the pages slide, an item unfolds, the list glides to it, the terminal
-//! fades in, all clipped to the card as it grows or shrinks to fit.
+//! the pages slide, an item unfolds, a list glides, a row's versions and
+//! its pill swap, the terminal fades in, all clipped to the card as it
+//! grows or shrinks to fit.
 
 mod check;
 mod term;
+#[cfg(test)]
+mod tests;
+mod version;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use jiff::Zoned;
-use renderer::{Circle, Point, Rgba, RoundedRect, Scene};
+use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape};
 use tracing::warn;
 
-use super::sheet::{HEADER, INSET, PAD, SPACE, Sheet, clip};
+use super::sheet::{self, HEADER, INSET, PAD, SPACE, Sheet, clip};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
 use crate::fonts::{Face, Family};
 use crate::icons::symbols::{self, Symbol, Symbols};
+use crate::looks::{self, Ink};
 use check::Updates;
 pub(crate) use check::{changed, follow};
 use term::Term;
+use version::Level;
 
 pub const NAME: &str = "updates";
 
@@ -42,32 +50,65 @@ pub fn running() -> bool {
 /// either end.
 const GAP: f32 = 5.0;
 const ROOM: f32 = 6.0;
-/// The panel at the shipped size: its width, its buttons' row and a
-/// button, a tile's title, a package's row and a news item's, the most
-/// packages listed, and the room under the last tile.
+/// The panel at the shipped size: its width, a button with a picture, a
+/// package's row, a group's heading over its packages and a news item's
+/// row, and the room under the list.
 const WIDTH: f32 = 360.0;
-const TOOLS: f32 = 38.0;
 const BUTTON: f32 = 30.0;
-const TITLE: f32 = 30.0;
-const PACKAGE: f32 = 28.0;
+const PACKAGE: f32 = 27.0;
+const HEADING: f32 = 24.0;
 const NEWS: f32 = 44.0;
-const MOST: usize = 10;
 const FOOT: f32 = 16.0;
+/// A package's row at the shipped size: the most its versions take, and
+/// the pill that leaves it out or takes it back, wide enough for either
+/// word in a monospaced font.
+const VERSIONS: f32 = 180.0;
+const PILL: (f32, f32) = (70.0, 18.0);
+/// How long a row's versions take to give way to its pill, or its pill to
+/// its versions, and how far either slides as it does, at the shipped size.
+const SWAP: Duration = Duration::from_millis(160);
+const SWAP_SLIDE: f32 = 6.0;
+/// The top at the shipped size: where it ends, and the line down it that
+/// the count, its buttons and the panel's × share. The line is where every
+/// panel has its ×, since the shell sizes the × by how far down it is.
+const TOP: f32 = 64.0;
+const MIDDLE: f32 = sheet::BUTTON.1;
+/// At the shipped size: the count's size, and the words' in its place
+/// where none wait; the size and the line of what it says beside it;
+/// Update's width; and the room at the top's right that the × takes.
+const COUNT: (f32, f32) = (26.0, 18.0);
+const FACTS: (f32, f32) = (9.0, 13.0);
+const UPDATE: f32 = 70.0;
+const CLOSE: f32 = 48.0;
+/// The tabs under the top at the shipped size: how high they are, down to
+/// the line under them, the middle of their words down from their top,
+/// their words' size, and the room between two.
+const TABS: f32 = 26.0;
+const TAB_MIDDLE: f32 = 11.0;
+const TAB: f32 = 10.0;
+const TAB_GAP: f32 = 18.0;
+/// Where the pages' lists start down the panel, and the room their rows
+/// keep in from its sides, at the shipped size.
+const LIST: f32 = TOP + TABS + 6.0;
+const ROW_PAD: f32 = 8.0;
 /// Running the update: the panel's size, a line of the terminal, and its
 /// text.
 const TERM: (f32, f32) = (620.0, 460.0);
 const LINE: f32 = 14.0;
 const MONO: f32 = 10.5;
-/// The news: the panel's height at most, how far a notch of the wheel
-/// scrolls, and the room under an item unfolded, at the shipped size; and
-/// an item's text, its sizes and lines, and how wide.
+/// The lists at the shipped size: the panel's height at most, how far a
+/// notch of the wheel scrolls, and how far a list fades at its top and at
+/// its bottom where more of it lies beyond.
 const TALLEST: f32 = 600.0;
 const NOTCH: f32 = 48.0;
+const EDGE: (f32, f32) = (14.0, 18.0);
+/// The news at the shipped size: the room under an item unfolded, and an
+/// item's text, its sizes and lines, and how wide.
 const UNFOLDED_FOOT: f32 = 12.0;
 const HEADLINE: (f32, f32) = (12.0, 17.0);
 const BODY: (f32, f32) = (11.0, 16.0);
 const CODE: f32 = 14.0;
-const TEXT_W: f32 = WIDTH - 2.0 * INSET - 2.0 * PAD - 12.0;
+const TEXT_W: f32 = WIDTH - 2.0 * INSET - 2.0 * ROW_PAD - 12.0;
 /// How long a change on the panel takes to show.
 const MOTION: Duration = Duration::from_millis(280);
 
@@ -75,6 +116,62 @@ const MOTION: Duration = Duration::from_millis(280);
 enum Page {
     Packages,
     News,
+}
+
+impl Page {
+    const ALL: [Page; 2] = [Page::Packages, Page::News];
+
+    /// What its tab says.
+    fn word(self) -> &'static str {
+        match self {
+            Page::Packages => "Packages",
+            Page::News => "News",
+        }
+    }
+}
+
+/// A group of the packages' list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Group {
+    /// The packages to update, by how much they change.
+    Level(Level),
+    /// The packages left out of the update, whatever they change.
+    LeftOut,
+}
+
+impl Group {
+    /// Its heading's name.
+    fn name(self) -> &'static str {
+        match self {
+            Group::Level(Level::Major) => "MAJOR",
+            Group::Level(Level::Minor) => "MINOR",
+            Group::Level(Level::Patch) => "PATCH",
+            Group::Level(Level::Rebuild) => "REBUILD",
+            Group::LeftOut => "LEFT OUT",
+        }
+    }
+
+    /// Its colour on `s`, faded in, which its heading's dot and its new
+    /// versions' tails take.
+    fn color(self, s: &Sheet) -> Rgba {
+        let theme = s.pen.theme;
+        match self {
+            Group::Level(Level::Major) => s.faded(theme.bad),
+            Group::Level(Level::Minor) => s.faded(theme.alert),
+            Group::Level(Level::Patch) => s.faded(theme.good),
+            Group::Level(Level::Rebuild) => s.ink(0.62),
+            Group::LeftOut => s.ink(0.32),
+        }
+    }
+}
+
+/// What the packages' list holds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Entry {
+    /// A group's heading, with how many packages it holds.
+    Heading(Group, usize),
+    /// The package in that place in the updates, in its group.
+    Package(usize, Group),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -93,10 +190,14 @@ pub struct Updater {
     /// while it unfolds.
     article: Cell<Option<usize>>,
     unfolded: Cell<Option<(Option<usize>, Instant)>>,
-    /// How far the news are scrolled, at the shipped size, and where from
-    /// it glides there.
-    scroll: Cell<f32>,
-    scroll_from: Cell<(f32, Option<Instant>)>,
+    /// Each page's list's scroll, the packages' and then the news', kept
+    /// while the panel is open.
+    scrolls: [Scroll; 2],
+    /// The package whose row the pointer is on, by its place, and since
+    /// when its versions give way to its pill; and the one the pointer was
+    /// on before, since when its pill gives way to its versions again.
+    hovered: Cell<Option<(usize, Instant)>>,
+    unhovered: Cell<Option<(usize, Instant)>>,
     /// Since when the terminal shows, or the pages again, fading in.
     viewed: Cell<Option<Instant>>,
     /// Each news item's text in lines, by its link, laid out once.
@@ -104,6 +205,32 @@ pub struct Updater {
     /// Drawn on the settings, where a widget no bar holds shows made-up
     /// updates, its reader resting.
     stand_in: bool,
+}
+
+/// How far a page's list is scrolled, at the shipped size, and where from
+/// it glides there.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Scroll {
+    to: Cell<f32>,
+    from: Cell<(f32, Option<Instant>)>,
+}
+
+impl Scroll {
+    /// How far it is scrolled now, on the way to where it goes.
+    fn now(&self) -> f32 {
+        let (from, since) = self.from.get();
+        from + (self.to.get() - from) * progress(since)
+    }
+
+    fn glide(&self, to: f32) {
+        self.from.set((self.now(), Some(Instant::now())));
+        self.to.set(to);
+    }
+
+    fn reset(&self) {
+        self.to.set(0.0);
+        self.from.set((0.0, None));
+    }
 }
 
 /// A news item's text laid out in lines, each at its offset down from the
@@ -131,8 +258,8 @@ enum Hit {
     Tab(Page),
     Check,
     Update,
-    /// A package's row, and the button on it that leaves it out of the
-    /// update, or takes it in again.
+    /// A package's row, and the pill in its versions' place that leaves
+    /// it out of the update, or takes it in again.
     Row(usize),
     Exclude(usize),
     News(usize),
@@ -188,6 +315,84 @@ fn counted(u: &Updates) -> usize {
     waiting(u).len()
 }
 
+/// The packages in their groups, each group with the places in
+/// `u.packages` of its packages, in their order: the levels, the most
+/// first, and then those `ignored` leaves out. No group is empty.
+fn groups(u: &Updates, ignored: &[String]) -> Vec<(Group, Vec<usize>)> {
+    let group = |p: &check::Package| {
+        if ignored.contains(&p.name) {
+            Group::LeftOut
+        } else {
+            Group::Level(version::level(&p.old, &p.new))
+        }
+    };
+    (Level::ALL.map(Group::Level).into_iter())
+        .chain([Group::LeftOut])
+        .map(|g| {
+            let places = (u.packages.iter().enumerate())
+                .filter(|(_, p)| group(p) == g)
+                .map(|(i, _)| i)
+                .collect::<Vec<_>>();
+            (g, places)
+        })
+        .filter(|(_, places)| !places.is_empty())
+        .collect()
+}
+
+/// The packages' list: each heading and row with its top down the list,
+/// and how high it all is, at the shipped size.
+fn entries(u: &Updates) -> (Vec<(f32, Entry)>, f32) {
+    let mut entries = Vec::new();
+    let mut y = 0.0;
+    for (group, places) in groups(u, &check::ignored()) {
+        entries.push((y, Entry::Heading(group, places.len())));
+        y += HEADING;
+        for i in places {
+            entries.push((y, Entry::Package(i, group)));
+            y += PACKAGE;
+        }
+    }
+    (entries, y)
+}
+
+/// How many of the packages with updates are left out.
+fn left_out(u: &Updates) -> usize {
+    u.packages.len() - counted(u)
+}
+
+/// What the top says: how many packages wait, or that none do, and the
+/// lines beside it, of which there are as many as apply.
+fn top(u: &Updates) -> (String, Vec<String>) {
+    let n = counted(u);
+    let count = match (n, &u.checked) {
+        (0, Some(_)) => "Up to date".to_owned(),
+        (0, None) => "Not checked yet".to_owned(),
+        (n, _) => n.to_string(),
+    };
+    let mut facts = Vec::new();
+    if n > 0 {
+        facts.push(if n == 1 { "update" } else { "updates" }.to_owned());
+    }
+    let aur = waiting(u).iter().filter(|p| p.aur).count();
+    let out = left_out(u);
+    let parts: Vec<String> = [
+        (aur > 0).then(|| format!("{aur} from the AUR")),
+        (out > 0).then(|| format!("{out} left out")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !parts.is_empty() {
+        facts.push(parts.join(" · "));
+    }
+    match (u.checking, &u.checked) {
+        (true, _) => facts.push("checking…".to_owned()),
+        (false, Some(at)) => facts.push(format!("checked {at}")),
+        (false, None) => {}
+    }
+    (count, facts)
+}
+
 /// The news items not read yet.
 fn unread(u: &Updates) -> usize {
     u.news.iter().filter(|n| !check::read(&n.link)).count()
@@ -197,6 +402,13 @@ fn unread(u: &Updates) -> usize {
 /// on the monitor.
 fn pt(s: &Sheet, x: f32, y: f32) -> Point {
     Point::new(s.p0.x + s.g(x), s.p0.y + s.g(y))
+}
+
+/// The box of `hit` among `hits`, at the shipped size.
+fn rect_of(hits: &[(Hit, [f32; 4])], hit: Hit) -> [f32; 4] {
+    (hits.iter())
+        .find(|(h, _)| *h == hit)
+        .map_or([0.0; 4], |&(_, r)| r)
 }
 
 /// `symbol` in `ink`, in the middle of `rect` on the monitor.
@@ -211,11 +423,88 @@ fn ease(t: f32) -> f32 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
 }
 
+/// Eased in and out alike, so that a swap turned back midway carries on
+/// from where it was.
+fn smooth(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// How far a change begun at `since` has come, from 0 to 1, eased.
 fn progress(since: Option<Instant>) -> f32 {
     since.map_or(1.0, |s| {
         ease(s.elapsed().as_secs_f32() / MOTION.as_secs_f32())
     })
+}
+
+/// A list from `top` down the panel at the shipped size, `content` high in
+/// a window `view` high, scrolled `scroll` down: what `rows` draws, clipped
+/// to the window, and a thumb at the window's side while the list is
+/// higher than it.
+fn draw_list(
+    s: &mut Sheet,
+    top: f32,
+    (content, view): (f32, f32),
+    scroll: f32,
+    rows: impl FnOnce(&mut Sheet),
+) {
+    let most = (content - view).max(0.0);
+    let window = [pt(s, -INSET, top), pt(s, WIDTH + INSET, top + view)];
+    // Each edge fades only as far as the list goes on past it, so that the
+    // first and the last rows stand clear at the ends, and the fade grows
+    // in as the list glides away from an end rather than popping in.
+    let fade = [
+        0.0,
+        s.g(scroll.clamp(0.0, EDGE.0)),
+        0.0,
+        s.g((most - scroll).clamp(0.0, EDGE.1)),
+    ];
+    let before = clip(s.scene, window, fade);
+    rows(s);
+    s.scene.set_window(before);
+    if most > 0.0 {
+        let track = s.g(view);
+        let thumb = track * view / content;
+        let along = (scroll / most).clamp(0.0, 1.0);
+        let y0 = s.p0.y + s.g(top) + (track - thumb) * along;
+        let x = s.right() + s.g(8.0);
+        s.scene.push(RoundedRect {
+            p0: Point::new(x - 1.5, y0),
+            p1: Point::new(x + 1.5, y0 + thumb),
+            radii: [1.5; 4],
+            color: s.ink(0.25),
+        });
+    }
+}
+
+/// A group's heading in the packages' list, from `top` down the panel at
+/// the shipped size: a dot in its colour, hollow for those left out, its
+/// name, and at the right how many it holds.
+fn draw_heading(s: &mut Sheet, top: f32, group: Group, count: usize) {
+    let size = s.g(8.5);
+    let middle = s.p0.y + s.g(top + 15.0);
+    let x = s.left() + s.g(ROW_PAD);
+    let r = s.g(3.0);
+    let center = Point::new(x + r, middle);
+    let color = group.color(s);
+    if group == Group::LeftOut {
+        let ring = Circle {
+            center,
+            r: r - 0.5,
+            color: Rgba::from_hex(0, 0.0),
+        };
+        s.scene.push(ring.outline(1.0, color));
+    } else {
+        s.scene.push(Circle { center, r, color });
+    }
+    let ink = s.ink(if group == Group::LeftOut { 0.32 } else { 0.42 });
+    let lift = s.pen.capitals(0.0, size);
+    let at = Point::new(x + 2.0 * r + s.g(7.0), middle - lift);
+    s.pen
+        .write(s.scene, group.name(), at, Align::Start, size, ink);
+    let at = Point::new(s.right() - s.g(ROW_PAD), middle - lift);
+    s.pen
+        .write(s.scene, &count.to_string(), at, Align::End, size, ink);
 }
 
 /// News item `item`'s text in lines `g` grows to the panel's size: its
@@ -282,8 +571,9 @@ impl Updater {
             opened: Cell::new(false),
             article: Cell::new(None),
             unfolded: Cell::new(None),
-            scroll: Cell::new(0.0),
-            scroll_from: Cell::new((0.0, None)),
+            scrolls: Default::default(),
+            hovered: Cell::new(None),
+            unhovered: Cell::new(None),
             viewed: Cell::new(None),
             bodies: RefCell::new(HashMap::new()),
             stand_in: false,
@@ -341,22 +631,52 @@ impl Updater {
         let since = [
             self.turned.get().map(|t| t.1),
             self.unfolded.get().map(|u| u.1),
-            self.scroll_from.get().1,
             self.viewed.get(),
         ];
-        since.into_iter().flatten().any(|s| s.elapsed() < MOTION)
+        let scrolls = self.scrolls.iter().map(|s| s.from.get().1);
+        let swaps = [self.hovered.get(), self.unhovered.get()];
+        (since.into_iter().chain(scrolls))
+            .flatten()
+            .any(|s| s.elapsed() < MOTION)
+            || (swaps.into_iter().flatten()).any(|(_, s)| s.elapsed() < SWAP)
     }
 
-    /// How far the news are scrolled now, on the way to where they go.
-    fn scrolled(&self) -> f32 {
-        let (from, since) = self.scroll_from.get();
-        from + (self.scroll.get() - from) * progress(since)
+    /// How far the row of the package in place `i` has given its versions'
+    /// place to its pill, from 0 to 1, not eased.
+    fn swapped(&self, i: usize) -> f32 {
+        let t = |since: Instant| (since.elapsed().as_secs_f32() / SWAP.as_secs_f32()).min(1.0);
+        match (self.hovered.get(), self.unhovered.get()) {
+            (Some((h, since)), _) if h == i => t(since),
+            (_, Some((h, since))) if h == i => 1.0 - t(since),
+            _ => 0.0,
+        }
     }
 
-    fn scroll_to(&self, to: f32) {
-        let now = self.scrolled();
-        self.scroll_from.set((now, Some(Instant::now())));
-        self.scroll.set(to);
+    /// The pointer is on the row of the package in place `under`, or on
+    /// none. Where that changed, the row it left swaps back and the row it
+    /// came to swaps in, each from as far as it had come.
+    fn hover(&self, under: Option<usize>) {
+        let before = self.hovered.get().map(|h| h.0);
+        if before == under {
+            return;
+        }
+        let now = Instant::now();
+        let back = |done: f32| now.checked_sub(SWAP.mul_f32(done)).unwrap_or(now);
+        let left = before.map(|i| (i, back(1.0 - self.swapped(i))));
+        let came = under.map(|i| (i, back(self.swapped(i))));
+        self.unhovered.set(left);
+        self.hovered.set(came);
+    }
+
+    /// How far the list on `page` is scrolled now, no further than its end
+    /// as it is, which a check or a package left out may have moved.
+    fn scrolled(&self, u: &Updates, page: Page) -> f32 {
+        let (content, view) = self.list_height(u, page);
+        (self.scroll(page).now()).clamp(0.0, (content - view).max(0.0))
+    }
+
+    fn scroll(&self, page: Page) -> &Scroll {
+        &self.scrolls[page as usize]
     }
 
     fn body_height(&self, link: &str) -> f32 {
@@ -373,8 +693,20 @@ impl Updater {
             .and_then(|i| u.news.get(i))
             .map_or(0.0, |n| self.body_height(&n.link) + UNFOLDED_FOOT);
         let content = u.news.len() as f32 * NEWS + open;
-        let most = TALLEST - (HEADER + TOOLS + SPACE + TITLE + 6.0 + FOOT);
-        (content, content.min(most))
+        (content, content.min(TALLEST - LIST - FOOT))
+    }
+
+    /// How high the list on `page` is, and the window it scrolls in, once
+    /// every change is done, at the shipped size.
+    fn list_height(&self, u: &Updates, page: Page) -> (f32, f32) {
+        match page {
+            Page::Packages if u.packages.is_empty() => (PACKAGE, PACKAGE),
+            Page::Packages => {
+                let (_, content) = entries(u);
+                (content, content.min(TALLEST - LIST - FOOT))
+            }
+            Page::News => self.news_height(u),
+        }
     }
 
     /// Each news item as it is now: its place, its row's top in the list,
@@ -441,34 +773,71 @@ impl Updater {
             let y = h - FOOT - BUTTON;
             return (vec![(hit, [INSET, y, INSET + BUTTON, y + BUTTON])], w, h);
         }
-        let y = HEADER + (TOOLS - BUTTON) / 2.0;
-        let at = |x: f32| [x, y, x + BUTTON, y + BUTTON];
         let right = WIDTH - INSET;
+        let update = WIDTH - CLOSE - UPDATE;
+        let check = update - 6.0 - BUTTON;
+        let half = looks::CHOICE / 2.0;
         let mut hits = vec![
-            (Hit::Tab(Page::Packages), at(INSET)),
-            (Hit::Tab(Page::News), at(INSET + BUTTON + 6.0)),
-            (Hit::Check, at(right - 2.0 * BUTTON - 6.0)),
-            (Hit::Update, at(right - BUTTON)),
+            (
+                Hit::Check,
+                [
+                    check,
+                    MIDDLE - BUTTON / 2.0,
+                    check + BUTTON,
+                    MIDDLE + BUTTON / 2.0,
+                ],
+            ),
+            (
+                Hit::Update,
+                [update, MIDDLE - half, update + UPDATE, MIDDLE + half],
+            ),
         ];
-        let mut y = HEADER + TOOLS + SPACE + TITLE;
+        // Each tab as wide as its word is guessed to be, as the panel is
+        // laid out without the font, and News with room for its dot.
+        let mut x = INSET;
+        for p in Page::ALL {
+            let w = text_w(p.word(), TAB) + if p == Page::News { 11.0 } else { 0.0 };
+            hits.push((Hit::Tab(p), [x, TOP, x + w, TOP + TABS]));
+            x += w + TAB_GAP;
+        }
+        let mut y = LIST;
         match page {
             Page::Packages => {
-                for i in 0..u.packages.len().min(MOST) {
-                    let row = [INSET, y, right, y + PACKAGE];
-                    let button = [right - PAD - 22.0, y + 3.0, right - PAD, y + PACKAGE - 3.0];
-                    hits.push((Hit::Exclude(i), button));
-                    hits.push((Hit::Row(i), row));
-                    y += PACKAGE;
+                let (_, view) = self.list_height(u, page);
+                let (top, bottom) = (y, y + view);
+                let scroll = self.scrolled(u, page);
+                let hovered = self.hovered.get().map(|h| h.0);
+                for (row, entry) in entries(u).0 {
+                    let Entry::Package(i, _) = entry else {
+                        continue;
+                    };
+                    let at = top + row - scroll;
+                    let (y0, y1) = (at.max(top), (at + PACKAGE).min(bottom));
+                    if y1 <= y0 {
+                        continue;
+                    }
+                    // A press leaves a package out only on its pill, so
+                    // that a click on a row, as to read it, changes
+                    // nothing; and only on the row the pointer is on,
+                    // where the pill shows, so that a press on a row that
+                    // has yet to show it leaves nothing out unseen.
+                    let pill = [
+                        right - ROW_PAD - PILL.0,
+                        (at + (PACKAGE - PILL.1) / 2.0).max(top),
+                        right - ROW_PAD,
+                        (at + (PACKAGE + PILL.1) / 2.0).min(bottom),
+                    ];
+                    if hovered == Some(i) && pill[3] > pill[1] {
+                        hits.push((Hit::Exclude(i), pill));
+                    }
+                    hits.push((Hit::Row(i), [INSET, y0, right, y1]));
                 }
-                let more = u.packages.len() > MOST;
-                if u.packages.is_empty() || more {
-                    y += PACKAGE;
-                }
+                y = bottom;
             }
             Page::News => {
                 let (_, view) = self.news_height(u);
                 let (top, bottom) = (y, y + view);
-                let scroll = self.scrolled();
+                let scroll = self.scrolled(u, page);
                 for (i, row, _) in self.news_rows(u) {
                     let at = top + row - scroll;
                     let (y0, y1) = (at.max(top), (at + NEWS).min(bottom));
@@ -476,7 +845,7 @@ impl Updater {
                         continue;
                     }
                     if self.article.get() == Some(i) && at >= top && at + NEWS <= bottom {
-                        let x = right - PAD - 26.0;
+                        let x = right - ROW_PAD - 26.0;
                         hits.push((Hit::Browser(i), [x, at + 9.0, x + 26.0, at + 35.0]));
                     }
                     hits.push((Hit::News(i), [INSET, y0, right, y1]));
@@ -484,7 +853,7 @@ impl Updater {
                 y = bottom;
             }
         }
-        (hits, WIDTH, y + 6.0 + FOOT)
+        (hits, WIDTH, y + FOOT)
     }
 
     fn hit(&self, at: Point, p0: Point) -> Option<Hit> {
@@ -496,16 +865,14 @@ impl Updater {
     }
 
     /// A button with a picture, in the box `[x0, y0, x1, y1]` at the
-    /// shipped size: filled in `fill` where given, tinted while `on`, faint
-    /// otherwise, and faded where it does nothing now.
-    #[allow(clippy::too_many_arguments)]
+    /// shipped size: filled in `fill` where given, faint otherwise, and
+    /// faded where it does nothing now.
     fn button(
         &self,
         s: &mut Sheet,
         [x0, y0, x1, y1]: [f32; 4],
         symbol: Symbol,
         fill: Option<Rgba>,
-        on: bool,
         lit: bool,
         idle: bool,
     ) {
@@ -515,16 +882,12 @@ impl Updater {
         ];
         let theme = s.pen.theme;
         let fade = if idle { 0.45 } else { 1.0 };
-        let (bg, ink) = match (fill, on) {
-            (Some(f), _) => (
+        let (bg, ink) = match fill {
+            Some(f) => (
                 f.faded((if lit { 1.0 } else { 0.85 }) * fade * s.fade),
                 theme.surface.faded(s.fade),
             ),
-            (None, true) => (
-                theme.primary.faded(0.18 * s.fade),
-                theme.primary.faded(s.fade),
-            ),
-            (None, false) => (s.ink(if lit { 0.1 } else { 0.05 }), s.ink(0.75 * fade)),
+            None => (s.ink(if lit { 0.1 } else { 0.05 }), s.ink(0.75 * fade)),
         };
         s.scene.push(RoundedRect {
             p0: rect[0],
@@ -550,6 +913,13 @@ impl Updater {
         self.choose_page(&u);
         let t = term::term();
         let lit = pointer.and_then(|at| self.hit(at, p0));
+        let under = match lit {
+            Some(Hit::Row(i) | Hit::Exclude(i)) => Some(i),
+            _ => None,
+        };
+        self.hover(under);
+        // Again, for the pill that the hover may have just put there.
+        let lit = pointer.and_then(|at| self.hit(at, p0));
         let (_, w, _) = self.layout(&u, t.as_ref());
         let before = clip(scene, [p0, p1], [0.0, 0.0, 0.0, self.g(14.0)]);
         let e = progress(self.viewed.get());
@@ -563,98 +933,15 @@ impl Updater {
     }
 
     fn draw_pages(&self, s: &mut Sheet, u: &Updates, lit: Option<Hit>) {
-        let n = counted(u);
-        let subtitle = match (u.checking, n, &u.checked) {
-            (true, _, _) => "Checking…".to_owned(),
-            (false, 0, Some(at)) => format!("Up to date · checked {at}"),
-            (false, 1, Some(at)) => format!("1 update · checked {at}"),
-            (false, n, Some(at)) => format!("{n} updates · checked {at}"),
-            (false, _, None) => "Not checked yet".to_owned(),
-        };
-        let accent = s.pen.theme.primary;
-        s.header(Symbol::Package, "Updates", &subtitle, accent);
         let (hits, ..) = self.layout(u, None);
-        let accent = s.pen.theme.primary;
         let page = self.page.get();
         let e = progress(self.turned.get().map(|t| t.1));
         let from = self.turned.get().map(|t| t.0).filter(|_| e < 1.0);
-        let rect_of = |hit: Hit| {
-            (hits.iter())
-                .find(|(h, _)| *h == hit)
-                .map_or([0.0; 4], |&(_, r)| r)
-        };
-        // The tabs: a pill under the page shown, gliding from the one
-        // before.
-        for p in [Page::Packages, Page::News] {
-            let r = rect_of(Hit::Tab(p));
-            let lit = lit == Some(Hit::Tab(p));
-            s.scene.push(RoundedRect {
-                p0: pt(s, r[0], r[1]),
-                p1: pt(s, r[2], r[3]),
-                radii: [s.g(9.0); 4],
-                color: s.ink(if lit { 0.1 } else { 0.05 }),
-            });
-        }
-        let (a, b) = (
-            rect_of(Hit::Tab(from.unwrap_or(page))),
-            rect_of(Hit::Tab(page)),
-        );
-        let x = a[0] + (b[0] - a[0]) * e;
-        s.scene.push(RoundedRect {
-            p0: pt(s, x, b[1]),
-            p1: pt(s, x + BUTTON, b[3]),
-            radii: [s.g(9.0); 4],
-            color: accent.faded(0.18 * s.fade),
-        });
-        for p in [Page::Packages, Page::News] {
-            let symbol = match p {
-                Page::Packages => Symbol::Package,
-                Page::News => Symbol::News,
-            };
-            let ink = if p == page {
-                s.faded(accent)
-            } else {
-                s.ink(0.75)
-            };
-            let r = rect_of(Hit::Tab(p));
-            icon_in(s, [pt(s, r[0], r[1]), pt(s, r[2], r[3])], symbol, ink);
-            // A dot on the news' button while some is unread.
-            if p == Page::News && unread(u) > 0 {
-                s.scene.push(Circle {
-                    center: pt(s, r[2] - 6.0, r[1] + 6.0),
-                    r: s.g(3.5),
-                    color: s.faded(accent),
-                });
-            }
-        }
-        let is = |h: Hit| lit == Some(h);
-        let check = rect_of(Hit::Check);
-        self.button(
-            s,
-            check,
-            Symbol::Refresh,
-            None,
-            false,
-            is(Hit::Check),
-            u.checking,
-        );
-        let fill = (n > 0).then_some(accent);
-        let update = rect_of(Hit::Update);
-        self.button(
-            s,
-            update,
-            Symbol::Install,
-            fill,
-            false,
-            is(Hit::Update),
-            n == 0,
-        );
-        // The pages under the buttons: the one before sliding out, the new
-        // one in from the side of its tab, both fading at the card's sides.
-        let window = [
-            pt(s, 0.0, HEADER + TOOLS),
-            pt(s, WIDTH, TALLEST.max(HEADER + TOOLS)),
-        ];
+        self.draw_top(s, u, &hits, lit);
+        self.draw_tabs(s, u, &hits, lit, (from, e));
+        // The pages under the tabs: the one before sliding out, the new one
+        // in from the side of its tab, both fading at the card's sides.
+        let window = [pt(s, 0.0, TOP + TABS), pt(s, WIDTH, TALLEST.max(LIST))];
         let before = clip(s.scene, window, [s.g(INSET), 0.0, s.g(INSET), 0.0]);
         let (x0, fade) = (s.p0.x, s.fade);
         let way = if page == Page::News { 1.0 } else { -1.0 };
@@ -664,158 +951,282 @@ impl Updater {
             // Gone well before the new one is all there, so that the two
             // are never both half seen for long.
             s.fade = fade * (1.0 - e).powi(2);
-            let (old, ..) = self.layout_on(u, None, from);
-            self.draw_page(s, u, from, &old, None);
+            self.draw_page(s, u, from, None);
         }
         s.p0.x = x0 + way * slide * (1.0 - e);
         s.fade = fade * e;
-        self.draw_page(s, u, page, &hits, lit);
+        self.draw_page(s, u, page, lit);
         (s.p0.x, s.fade) = (x0, fade);
         s.scene.set_window(before);
     }
 
-    fn draw_page(
+    /// The top: how many packages wait, large, or that none do, with what
+    /// is worth knowing about them beside it, and the buttons that check
+    /// again and update.
+    fn draw_top(&self, s: &mut Sheet, u: &Updates, hits: &[(Hit, [f32; 4])], lit: Option<Hit>) {
+        let n = counted(u);
+        let (count, facts) = top(u);
+        let (size, ink) = if n > 0 {
+            (COUNT.0, 0.95)
+        } else {
+            (COUNT.1, 0.8)
+        };
+        let left = s.left();
+        let size = s.g(size);
+        let middle = s.p0.y + s.g(MIDDLE);
+        let at = Point::new(left, middle - s.pen.capitals(0.0, size));
+        let ink = s.ink(ink);
+        s.pen.write(s.scene, &count, at, Align::Start, size, ink);
+        let check = rect_of(hits, Hit::Check);
+        let x = left + s.pen.width(&count, size) + s.g(10.0);
+        let room = s.p0.x + s.g(check[0] - 10.0) - x;
+        let (small, line) = (s.g(FACTS.0), FACTS.1);
+        let first = MIDDLE - line * (facts.len() as f32 - 1.0) / 2.0;
+        for (i, fact) in facts.iter().enumerate() {
+            let text = s.pen.fit_in(Family::Sans, fact, room, small);
+            let middle = s.p0.y + s.g(first + i as f32 * line);
+            let at = Point::new(x, middle - s.pen.capitals(0.0, small));
+            let ink = s.ink(0.45);
+            s.pen.write(s.scene, &text, at, Align::Start, small, ink);
+        }
+        let is = |h: Hit| lit == Some(h);
+        self.button(s, check, Symbol::Refresh, None, is(Hit::Check), u.checking);
+        // Faded while none wait, when a press on it does nothing.
+        let [x0, y0, x1, y1] = rect_of(hits, Hit::Update);
+        let at = s.control_at(x0, (y0 + y1) / 2.0);
+        let width = s.g(x1 - x0);
+        let ink = Ink::new(s.pen.theme, s.fade * if n > 0 { 1.0 } else { 0.45 });
+        let look = s.pen.controls.choice;
+        let lit = is(Hit::Update) && n > 0;
+        looks::button(s.scene, s.pen, look, at, width, "Update", lit, ink);
+    }
+
+    /// The tabs' words, the one shown brighter, a line in the accent under
+    /// it gliding from the one `from` before as `e` runs from 0 to 1, a
+    /// hairline under them all, and a dot after News while some is unread.
+    fn draw_tabs(
         &self,
         s: &mut Sheet,
         u: &Updates,
-        page: Page,
         hits: &[(Hit, [f32; 4])],
         lit: Option<Hit>,
+        (from, e): (Option<Page>, f32),
     ) {
+        let page = self.page.get();
+        let accent = s.pen.theme.primary;
+        let size = s.g(TAB);
+        let middle = s.p0.y + s.g(TOP + TAB_MIDDLE);
+        let unread = unread(u) > 0;
+        let mut spans = [(0.0, 0.0); 2];
+        for (i, p) in Page::ALL.into_iter().enumerate() {
+            let x = s.p0.x + s.g(rect_of(hits, Hit::Tab(p))[0]);
+            let shown = if p == page {
+                e
+            } else if from == Some(p) {
+                1.0 - e
+            } else {
+                0.0
+            };
+            let hover = if lit == Some(Hit::Tab(p)) { 0.2 } else { 0.0 };
+            let ink = s.ink((0.5 + hover + 0.45 * shown).min(0.95));
+            let at = Point::new(x, middle - s.pen.capitals(0.0, size));
+            s.pen.write(s.scene, p.word(), at, Align::Start, size, ink);
+            let mut end = x + s.pen.width(p.word(), size);
+            if p == Page::News && unread {
+                let r = s.g(3.0);
+                let center = Point::new(end + s.g(5.0) + r, middle);
+                let color = s.faded(accent);
+                s.scene.push(Circle { center, r, color });
+                end = center.x + r;
+            }
+            spans[i] = (x, end);
+        }
+        let bottom = s.p0.y + s.g(TOP + TABS);
+        s.rule(TOP + TABS);
+        let span = |p: Page| spans[p as usize];
+        let (a, b) = (span(from.unwrap_or(page)), span(page));
+        let (x0, x1) = (a.0 + (b.0 - a.0) * e, a.1 + (b.1 - a.1) * e);
+        s.scene.push(RoundedRect {
+            p0: Point::new(x0, bottom - 1.0),
+            p1: Point::new(x1, bottom + 1.0),
+            radii: [1.0; 4],
+            color: s.faded(accent),
+        });
+    }
+
+    fn draw_page(&self, s: &mut Sheet, u: &Updates, page: Page, lit: Option<Hit>) {
         match page {
-            Page::Packages => self.draw_packages(s, u, hits, lit),
+            Page::Packages => self.draw_packages(s, u, lit),
             Page::News => self.draw_news(s, u, lit),
         }
     }
 
-    fn draw_packages(
+    /// Every package in a window the wheel scrolls, under the headings of
+    /// their groups.
+    fn draw_packages(&self, s: &mut Sheet, u: &Updates, lit: Option<Hit>) {
+        if u.packages.is_empty() {
+            let text = if u.checking {
+                "Looking for updates…"
+            } else {
+                "Everything is up to date"
+            };
+            let small = s.g(9.5);
+            let middle = s.p0.y + s.g(LIST + PACKAGE / 2.0);
+            let at = Point::new(s.left() + s.g(ROW_PAD), middle - s.pen.capitals(0.0, small));
+            let ink = s.ink(0.45);
+            s.pen.write(s.scene, text, at, Align::Start, small, ink);
+            return;
+        }
+        let (entries, content) = entries(u);
+        let (_, view) = self.list_height(u, Page::Packages);
+        let scroll = self.scrolled(u, Page::Packages);
+        draw_list(s, LIST, (content, view), scroll, |s| {
+            for (row, entry) in entries {
+                let y = LIST + row - scroll;
+                if y > LIST + view || y + PACKAGE < LIST {
+                    continue;
+                }
+                match entry {
+                    Entry::Heading(group, count) => draw_heading(s, y, group, count),
+                    Entry::Package(i, group) => {
+                        self.draw_package(s, &u.packages[i], (i, group), y, lit);
+                    }
+                }
+            }
+        });
+    }
+
+    /// Package `p`, in place `i` and in `group`, on its row from `top` down
+    /// the panel at the shipped size: its name, the AUR's tag where it is
+    /// the AUR's, and at the right its versions, the new one's tail in its
+    /// group's colour, which give way to its pill under the pointer.
+    fn draw_package(
         &self,
         s: &mut Sheet,
-        u: &Updates,
-        hits: &[(Hit, [f32; 4])],
+        p: &check::Package,
+        (i, group): (usize, Group),
+        top: f32,
         lit: Option<Hit>,
     ) {
         let (left, right) = (s.left(), s.right());
-        let top = HEADER + TOOLS + SPACE;
-        let rows = u.packages.len().clamp(1, MOST + 1) as f32;
-        s.tile(left, right, top, top + TITLE + rows * PACKAGE + 6.0);
-        let ignored = check::ignored();
-        let aur = u.packages.iter().filter(|p| p.aur).count();
-        let note = match (aur, ignored.len()) {
-            (0, 0) => String::new(),
-            (a, 0) => format!("{a} from the AUR"),
-            (0, i) => format!("{i} left out"),
-            (a, i) => format!("{a} from the AUR · {i} left out"),
-        };
-        s.tile_title(left, right, top, "Packages", &note);
         let (size, small) = (s.g(11.0), s.g(9.5));
         let theme = s.pen.theme;
-        for (i, p) in u.packages.iter().take(MOST).enumerate() {
-            let y0 = s.p0.y + s.g(top + TITLE + i as f32 * PACKAGE);
-            let middle = y0 + s.g(PACKAGE / 2.0);
-            let out = ignored.contains(&p.name);
-            let hovered = matches!(lit, Some(Hit::Row(r) | Hit::Exclude(r)) if r == i);
-            if hovered {
-                s.scene.push(RoundedRect {
-                    p0: Point::new(left + s.g(4.0), y0 + s.g(1.0)),
-                    p1: Point::new(right - s.g(4.0), y0 + s.g(PACKAGE - 1.0)),
-                    radii: [s.g(8.0); 4],
-                    color: s.ink(0.05),
-                });
-            }
-            let x = left + s.g(PAD);
-            // The button that leaves it out, while the pointer is on its
-            // row, and while it is out, the one that takes it in again.
-            let end = if hovered || out {
-                let rect = (hits.iter())
-                    .find(|(h, _)| *h == Hit::Exclude(i))
-                    .map_or([0.0; 4], |&(_, r)| r);
-                let symbol = if out {
-                    Symbol::Include
-                } else {
-                    Symbol::Exclude
-                };
-                let c = Point::new(s.p0.x + s.g((rect[0] + rect[2]) / 2.0), middle);
-                let side = s.g(17.0);
-                let on = lit == Some(Hit::Exclude(i));
-                let ink = match (on, out) {
-                    (true, false) => s.faded(theme.alert),
-                    (true, true) => s.faded(theme.primary),
-                    (false, _) => s.ink(0.55),
-                };
-                s.pen.icon(s.scene, symbol, c, side, ink);
-                s.p0.x + s.g(rect[0] - 6.0)
-            } else {
-                right - s.g(PAD)
-            };
-            let versions = if out {
-                "left out".to_owned()
-            } else {
-                format!("{} → {}", p.old, p.new)
-            };
-            let vw = s.pen.width(&versions, small).min(s.g(160.0));
-            let versions = s.pen.fit_in(Family::Sans, &versions, vw, small);
-            let mut name_room = end - vw - s.g(10.0) - x;
-            if p.aur {
-                let tag_w = s.g(30.0);
-                name_room -= tag_w + s.g(6.0);
-                let name_w = s.pen.width(&p.name, size).min(name_room);
-                let tx = x + name_w + s.g(6.0);
-                s.scene.push(RoundedRect {
-                    p0: Point::new(tx, middle - s.g(7.0)),
-                    p1: Point::new(tx + tag_w, middle + s.g(7.0)),
-                    radii: [s.g(4.0); 4],
-                    color: s.faded(theme.secondary.alpha(if out { 0.08 } else { 0.2 })),
-                });
-                let at = Point::new(tx + tag_w / 2.0, middle - s.pen.capitals(0.0, s.g(8.5)));
-                let ink = s.faded(theme.secondary.alpha(if out { 0.45 } else { 1.0 }));
-                s.pen
-                    .write(s.scene, "AUR", at, Align::Middle, s.g(8.5), ink);
-            }
-            let name = s.pen.fit_in(Family::Sans, &p.name, name_room, size);
-            let ink = s.ink(if out { 0.4 } else { 0.9 });
-            let lift = s.pen.capitals(0.0, size);
-            s.pen.write(
-                s.scene,
-                &name,
-                Point::new(x, middle - lift),
-                Align::Start,
-                size,
-                ink,
-            );
-            if out {
-                // Struck through, as a list does what it leaves out.
-                let w = s.pen.width(&name, size);
-                s.scene.push(RoundedRect {
-                    p0: Point::new(x, middle - 0.5),
-                    p1: Point::new(x + w, middle + 0.5),
-                    radii: [0.0; 4],
-                    color: s.ink(0.4),
-                });
-            }
-            let at = Point::new(end, middle - s.pen.capitals(0.0, small));
-            let ink = s.ink(if out { 0.35 } else { 0.5 });
-            s.pen.write(s.scene, &versions, at, Align::End, small, ink);
+        let y0 = s.p0.y + s.g(top);
+        let middle = y0 + s.g(PACKAGE / 2.0);
+        let out = group == Group::LeftOut;
+        if matches!(lit, Some(Hit::Row(r) | Hit::Exclude(r)) if r == i) {
+            s.scene.push(RoundedRect {
+                p0: Point::new(left, y0),
+                p1: Point::new(right, y0 + s.g(PACKAGE)),
+                radii: [s.g(8.0); 4],
+                color: s.ink(0.045),
+            });
         }
-        let n = u.packages.len();
-        let empty = if n == 0 {
-            Some(if u.checking {
-                "Looking for updates…".to_owned()
-            } else {
-                "Everything is up to date".to_owned()
-            })
-        } else if n > MOST {
-            Some(format!("and {} more", n - MOST))
-        } else {
-            None
-        };
-        if let Some(text) = empty {
-            let row = if n == 0 { 0.5 } else { MOST as f32 + 0.5 };
-            let middle = s.p0.y + s.g(top + TITLE + row * PACKAGE);
-            let at = Point::new(left + s.g(PAD), middle - s.pen.capitals(0.0, small));
-            let ink = s.ink(0.45);
-            s.pen.write(s.scene, &text, at, Align::Start, small, ink);
+        let x = left + s.g(ROW_PAD);
+        let end = right - s.g(ROW_PAD);
+        // Where the versions are too long together, the old one is cut
+        // short and the new one kept whole, since the new one is what the
+        // update brings.
+        let cut = version::tail(&p.old, &p.new);
+        let (same, tail) = p.new.split_at(cut);
+        let (gap, arrow) = (s.g(3.0), "→");
+        let new_w = s.pen.width(same, small) + s.pen.width(tail, small);
+        let arrow_w = s.pen.width(arrow, small) + 2.0 * gap;
+        let room = (s.g(VERSIONS) - new_w - arrow_w).max(0.0);
+        let old = s.pen.fit_in(Family::Sans, &p.old, room, small);
+        let old_w = s.pen.width(&old, small);
+        let versions_x = end - old_w - arrow_w - new_w;
+        let pill_x = end - s.g(PILL.0);
+        let mut name_room = versions_x.min(pill_x) - s.g(10.0) - x;
+        if p.aur {
+            let tag_w = s.g(30.0);
+            name_room -= tag_w + s.g(6.0);
+            let name_w = s.pen.width(&p.name, size).min(name_room);
+            let tx = x + name_w + s.g(6.0);
+            s.scene.push(RoundedRect {
+                p0: Point::new(tx, middle - s.g(7.0)),
+                p1: Point::new(tx + tag_w, middle + s.g(7.0)),
+                radii: [s.g(4.0); 4],
+                color: s.faded(theme.secondary.alpha(if out { 0.08 } else { 0.2 })),
+            });
+            let at = Point::new(tx + tag_w / 2.0, middle - s.pen.capitals(0.0, s.g(8.5)));
+            let ink = s.faded(theme.secondary.alpha(if out { 0.45 } else { 1.0 }));
+            s.pen
+                .write(s.scene, "AUR", at, Align::Middle, s.g(8.5), ink);
         }
+        let name = s.pen.fit_in(Family::Sans, &p.name, name_room, size);
+        let ink = s.ink(if out { 0.4 } else { 0.9 });
+        let lift = s.pen.capitals(0.0, size);
+        s.pen.write(
+            s.scene,
+            &name,
+            Point::new(x, middle - lift),
+            Align::Start,
+            size,
+            ink,
+        );
+        if out {
+            // Struck through, as a list does what it leaves out.
+            let w = s.pen.width(&name, size);
+            s.scene.push(RoundedRect {
+                p0: Point::new(x, middle - 0.5),
+                p1: Point::new(x + w, middle + 0.5),
+                radii: [0.0; 4],
+                color: s.ink(0.4),
+            });
+        }
+        let swap = smooth(self.swapped(i));
+        let fade = s.fade;
+        let lift = s.pen.capitals(0.0, small);
+        if swap < 1.0 {
+            s.fade = fade * (1.0 - swap);
+            let pieces = if out {
+                [
+                    (old.as_str(), s.ink(0.26)),
+                    (same, s.ink(0.26)),
+                    (tail, s.ink(0.26)),
+                ]
+            } else {
+                [
+                    (old.as_str(), s.ink(0.36)),
+                    (same, s.ink(0.5)),
+                    (tail, group.color(s)),
+                ]
+            };
+            let mut at = Point::new(versions_x - s.g(SWAP_SLIDE) * swap, middle - lift);
+            for (k, (text, ink)) in pieces.into_iter().enumerate() {
+                s.pen.write(s.scene, text, at, Align::Start, small, ink);
+                at.x += s.pen.width(text, small);
+                if k == 0 {
+                    let ink = s.ink(0.28);
+                    let middle = Point::new(at.x + gap, at.y);
+                    s.pen
+                        .write(s.scene, arrow, middle, Align::Start, small, ink);
+                    at.x += arrow_w;
+                }
+            }
+        }
+        if swap > 0.0 {
+            s.fade = fade * swap;
+            let (word, color) = if out {
+                ("Take back", theme.primary)
+            } else {
+                ("Leave out", theme.bad)
+            };
+            let on = lit == Some(Hit::Exclude(i));
+            let x0 = pill_x + s.g(SWAP_SLIDE) * (1.0 - swap);
+            let half = s.g(PILL.1) / 2.0;
+            s.scene.push(RoundedRect {
+                p0: Point::new(x0, middle - half),
+                p1: Point::new(x0 + s.g(PILL.0), middle + half),
+                radii: [s.g(6.0); 4],
+                color: s.faded(color.alpha(if on { 0.24 } else { 0.14 })),
+            });
+            let at = Point::new(x0 + s.g(PILL.0) / 2.0, middle - lift);
+            let ink = s.faded(color);
+            s.pen.write(s.scene, word, at, Align::Middle, small, ink);
+        }
+        s.fade = fade;
     }
 
     /// The news in a window the wheel scrolls, each item a row with its
@@ -824,110 +1235,84 @@ impl Updater {
     fn draw_news(&self, s: &mut Sheet, u: &Updates, lit: Option<Hit>) {
         self.measure(s.pen, u);
         let (left, right) = (s.left(), s.right());
-        let top = HEADER + TOOLS + SPACE;
         let (content, view) = self.news_height(u);
-        s.tile(left, right, top, top + TITLE + view + 6.0);
-        let fresh = u.news.iter().filter(|n| !check::read(&n.link)).count();
-        let note = if fresh > 0 {
-            format!("{fresh} unread")
-        } else {
-            String::new()
-        };
-        s.tile_title(left, right, top, "Arch news", &note);
         let (size, small) = (s.g(11.0), s.g(9.5));
         if u.news.is_empty() {
-            let middle = s.p0.y + s.g(top + TITLE + PACKAGE / 2.0);
-            let at = Point::new(left + s.g(PAD), middle - s.pen.capitals(0.0, small));
+            let middle = s.p0.y + s.g(LIST + PACKAGE / 2.0);
+            let at = Point::new(left + s.g(ROW_PAD), middle - s.pen.capitals(0.0, small));
             let ink = s.ink(0.45);
             s.pen
                 .write(s.scene, "No news read", at, Align::Start, small, ink);
             return;
         }
-        let list = top + TITLE;
-        let window = [pt(s, -INSET, list), pt(s, WIDTH + INSET, list + view)];
-        let before = clip(s.scene, window, [0.0, s.g(6.0), 0.0, s.g(14.0)]);
-        let scroll = self.scrolled();
+        let scroll = self.scrolled(u, Page::News);
         let accent = s.pen.theme.primary;
-        for (i, row, open) in self.news_rows(u) {
-            let y = list + row - scroll;
-            if y > list + view || y + NEWS + open < list {
-                continue;
+        draw_list(s, LIST, (content, view), scroll, |s| {
+            for (i, row, open) in self.news_rows(u) {
+                let y = LIST + row - scroll;
+                if y > LIST + view || y + NEWS + open < LIST {
+                    continue;
+                }
+                let item = &u.news[i];
+                let unfolded = self.article.get() == Some(i);
+                if open > 0.0 {
+                    s.scene.push(RoundedRect {
+                        p0: pt(s, INSET, y + 2.0),
+                        p1: pt(s, WIDTH - INSET, y + NEWS + open - 2.0),
+                        radii: [s.g(9.0); 4],
+                        color: s.ink(0.045),
+                    });
+                }
+                if lit == Some(Hit::News(i)) {
+                    s.scene.push(RoundedRect {
+                        p0: pt(s, INSET, y + 2.0),
+                        p1: pt(s, WIDTH - INSET, y + NEWS - 2.0),
+                        radii: [s.g(9.0); 4],
+                        color: s.ink(0.05),
+                    });
+                }
+                let y0 = s.p0.y + s.g(y);
+                let fresh = !check::read(&item.link);
+                let x = left + s.g(ROW_PAD + 12.0);
+                if fresh {
+                    s.scene.push(Circle {
+                        center: Point::new(left + s.g(ROW_PAD + 3.0), y0 + s.g(15.0)),
+                        r: s.g(3.5),
+                        color: s.faded(accent),
+                    });
+                }
+                let mut end = right - s.g(ROW_PAD);
+                if unfolded {
+                    let r = [right - s.g(ROW_PAD + 26.0), y0 + s.g(9.0)];
+                    let rect = [
+                        Point::new(r[0], r[1]),
+                        Point::new(r[0] + s.g(26.0), r[1] + s.g(26.0)),
+                    ];
+                    let on = lit == Some(Hit::Browser(i));
+                    s.scene.push(RoundedRect {
+                        p0: rect[0],
+                        p1: rect[1],
+                        radii: [s.g(8.0); 4],
+                        color: s.ink(if on { 0.12 } else { 0.06 }),
+                    });
+                    let ink = if on { s.faded(accent) } else { s.ink(0.7) };
+                    icon_in(s, rect, Symbol::External, ink);
+                    end = rect[0].x - s.g(8.0);
+                }
+                let title = s.pen.fit_in(Family::Sans, &item.title, end - x, size);
+                let ink = s.ink(if fresh || unfolded { 0.95 } else { 0.7 });
+                let at = Point::new(x, y0 + s.g(15.0));
+                s.pen.write(s.scene, &title, at, Align::Start, size, ink);
+                let ink = s.ink(0.45);
+                let at = Point::new(x, y0 + s.g(31.0));
+                s.pen
+                    .write(s.scene, &item.date, at, Align::Start, small, ink);
+                if open > 0.0 {
+                    let full = self.body_height(&item.link) + UNFOLDED_FOOT;
+                    self.draw_body(s, &item.link, y + NEWS, open, (open / full).min(1.0));
+                }
             }
-            let item = &u.news[i];
-            let unfolded = self.article.get() == Some(i);
-            if open > 0.0 {
-                s.scene.push(RoundedRect {
-                    p0: pt(s, INSET + 4.0, y + 2.0),
-                    p1: pt(s, WIDTH - INSET - 4.0, y + NEWS + open - 2.0),
-                    radii: [s.g(9.0); 4],
-                    color: s.ink(0.045),
-                });
-            }
-            if lit == Some(Hit::News(i)) {
-                s.scene.push(RoundedRect {
-                    p0: pt(s, INSET + 4.0, y + 2.0),
-                    p1: pt(s, WIDTH - INSET - 4.0, y + NEWS - 2.0),
-                    radii: [s.g(9.0); 4],
-                    color: s.ink(0.05),
-                });
-            }
-            let y0 = s.p0.y + s.g(y);
-            let fresh = !check::read(&item.link);
-            let x = left + s.g(PAD + 12.0);
-            if fresh {
-                s.scene.push(Circle {
-                    center: Point::new(left + s.g(PAD + 3.0), y0 + s.g(15.0)),
-                    r: s.g(3.5),
-                    color: s.faded(accent),
-                });
-            }
-            let mut end = right - s.g(PAD);
-            if unfolded {
-                let r = [right - s.g(PAD + 26.0), y0 + s.g(9.0)];
-                let rect = [
-                    Point::new(r[0], r[1]),
-                    Point::new(r[0] + s.g(26.0), r[1] + s.g(26.0)),
-                ];
-                let on = lit == Some(Hit::Browser(i));
-                s.scene.push(RoundedRect {
-                    p0: rect[0],
-                    p1: rect[1],
-                    radii: [s.g(8.0); 4],
-                    color: s.ink(if on { 0.12 } else { 0.06 }),
-                });
-                let ink = if on { s.faded(accent) } else { s.ink(0.7) };
-                icon_in(s, rect, Symbol::External, ink);
-                end = rect[0].x - s.g(8.0);
-            }
-            let title = s.pen.fit_in(Family::Sans, &item.title, end - x, size);
-            let ink = s.ink(if fresh || unfolded { 0.95 } else { 0.7 });
-            let at = Point::new(x, y0 + s.g(15.0));
-            s.pen.write(s.scene, &title, at, Align::Start, size, ink);
-            let ink = s.ink(0.45);
-            let at = Point::new(x, y0 + s.g(31.0));
-            s.pen
-                .write(s.scene, &item.date, at, Align::Start, small, ink);
-            if open > 0.0 {
-                let full = self.body_height(&item.link) + UNFOLDED_FOOT;
-                self.draw_body(s, &item.link, y + NEWS, open, (open / full).min(1.0));
-            }
-        }
-        s.scene.set_window(before);
-        // While the news are higher than the window, a thumb at its side.
-        if content > view {
-            let most = content - view;
-            let track = s.g(view);
-            let thumb = track * view / content;
-            let along = (scroll / most).clamp(0.0, 1.0);
-            let y0 = s.p0.y + s.g(list) + (track - thumb) * along;
-            let x = right + s.g(8.0);
-            s.scene.push(RoundedRect {
-                p0: Point::new(x - 1.5, y0),
-                p1: Point::new(x + 1.5, y0 + thumb),
-                radii: [1.5; 4],
-                color: s.ink(0.25),
-            });
-        }
+        });
     }
 
     /// The text of the item at `link`, from `top` down, as much of it as
@@ -942,8 +1327,8 @@ impl Updater {
         let before = clip(s.scene, rect, [0.0, 0.0, 0.0, s.g(10.0)]);
         let fade = s.fade;
         s.fade *= shown;
-        let x = s.left() + s.g(PAD + 12.0);
-        let right = s.right() - s.g(PAD);
+        let x = s.left() + s.g(ROW_PAD + 12.0);
+        let right = s.right() - s.g(ROW_PAD);
         let lift = (1.0 - shown) * 10.0;
         let sans = Family::Sans;
         let mono = Face::Named("monospace");
@@ -1061,16 +1446,11 @@ impl Updater {
         for (hit, rect) in hits {
             let is = lit == Some(hit);
             match hit {
-                Hit::Stop => self.button(
-                    s,
-                    rect,
-                    Symbol::Stop,
-                    Some(s.pen.theme.alert),
-                    false,
-                    is,
-                    false,
-                ),
-                _ => self.button(s, rect, Symbol::ChevronLeft, None, false, is, false),
+                Hit::Stop => {
+                    let alert = Some(s.pen.theme.alert);
+                    self.button(s, rect, Symbol::Stop, alert, is, false);
+                }
+                _ => self.button(s, rect, Symbol::ChevronLeft, None, is, false),
             }
         }
         let note = match t.done {
@@ -1161,6 +1541,11 @@ impl Widget for Updater {
         }
     }
 
+    /// On the top's line, grown as the panel is.
+    fn panel_button(&self) -> (f32, f32) {
+        (self.g(sheet::BUTTON.0), self.g(MIDDLE))
+    }
+
     fn panel_size(&self) -> (f32, f32) {
         let u = self.updates();
         self.choose_page(&u);
@@ -1224,10 +1609,14 @@ impl Widget for Updater {
                 term::run(&term::command(&check::ignored()));
                 self.viewed.set(Some(Instant::now()));
             }
+            // The package moves to its new group at once, and whichever
+            // row then lies under the pointer swaps in from the start.
             Some(Hit::Exclude(i)) => {
                 if let Some(p) = self.updates().packages.get(i) {
                     check::toggle_ignored(&p.name);
                 }
+                self.hovered.set(None);
+                self.unhovered.set(None);
             }
             // An item unfolds, or folds where it was unfolded, and the
             // list glides to it, as far as it scrolls.
@@ -1242,11 +1631,12 @@ impl Widget for Updater {
                 self.article.set(open);
                 let (content, view) = self.news_height(&u);
                 let most = (content - view).max(0.0);
+                let scroll = self.scroll(Page::News);
                 let to = match open {
                     Some(i) => (i as f32 * NEWS).min(most),
-                    None => self.scroll.get().min(most),
+                    None => scroll.to.get().min(most),
                 };
-                self.scroll_to(to);
+                scroll.glide(to);
             }
             Some(Hit::Browser(i)) => {
                 if let Some(item) = self.updates().news.get(i) {
@@ -1276,19 +1666,21 @@ impl Widget for Updater {
         true
     }
 
-    /// The news, gliding a notch of the wheel at a time, as far as their
-    /// end.
+    /// The list on the page shown, gliding a notch of the wheel at a time,
+    /// as far as its end.
     fn scroll_panel(&self, _at: Point, _rect: [Point; 2], steps: f32) -> bool {
-        if self.page.get() != Page::News || term::term().is_some() {
+        if term::term().is_some() {
             return false;
         }
-        let (content, view) = self.news_height(&self.updates());
+        let page = self.page.get();
+        let (content, view) = self.list_height(&self.updates(), page);
         let most = (content - view).max(0.0);
-        let to = (self.scroll.get() + steps * NOTCH).clamp(0.0, most);
-        if to == self.scroll.get() {
+        let scroll = self.scroll(page);
+        let to = (scroll.to.get() + steps * NOTCH).clamp(0.0, most);
+        if to == scroll.to.get() {
             return false;
         }
-        self.scroll_to(to);
+        scroll.glide(to);
         true
     }
 
@@ -1306,8 +1698,11 @@ impl Widget for Updater {
         self.unfolded.set(None);
         self.turned.set(None);
         self.viewed.set(None);
-        self.scroll.set(0.0);
-        self.scroll_from.set((0.0, None));
+        self.hovered.set(None);
+        self.unhovered.set(None);
+        for scroll in &self.scrolls {
+            scroll.reset();
+        }
     }
 
     /// A frame at a time while something on the panel is on its way;
