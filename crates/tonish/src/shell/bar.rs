@@ -126,21 +126,25 @@ impl Shell {
             let on_focus = focused.is_some() && name == focused.as_deref();
             (!on_focus, Some(*id) != self.pointer_on, id.0)
         });
-        ids.into_iter().find_map(|id| {
-            let m = &self.monitors[&id];
-            let size = m.size();
-            let pieces = m.screen.pieces(size);
-            pieces.iter().enumerate().find_map(|(i, piece)| {
-                let Piece::Panel(p) = piece else {
-                    return None;
-                };
-                let k = (p.components.iter())
-                    .position(|c| c.widget().is_some_and(|w| w.name() == name))?;
-                Some(Spot {
-                    output: id,
-                    surface: SurfaceId(i),
-                    middle: p.middle(k, p.size(size)),
-                })
+        ids.into_iter().find_map(|id| self.widget_on(id, name))
+    }
+
+    /// The widget named `name` on monitor `output`'s bar, where it holds
+    /// one.
+    pub(super) fn widget_on(&self, output: OutputId, name: &str) -> Option<Spot> {
+        let m = self.monitors.get(&output)?;
+        let size = m.size();
+        let pieces = m.screen.pieces(size);
+        pieces.iter().enumerate().find_map(|(i, piece)| {
+            let Piece::Panel(p) = piece else {
+                return None;
+            };
+            let k =
+                (p.components.iter()).position(|c| c.widget().is_some_and(|w| w.name() == name))?;
+            Some(Spot {
+                output,
+                surface: SurfaceId(i),
+                middle: p.middle(k, p.size(size)),
             })
         })
     }
@@ -168,6 +172,12 @@ impl Shell {
                 middle,
             },
         ))
+    }
+
+    pub(super) fn without_panel(&self, output: OutputId, surface: SurfaceId, name: &str) -> bool {
+        (self.monitor(output))
+            .and_then(|m| m.widget(surface, name))
+            .is_some_and(|w| !w.has_panel())
     }
 
     pub(super) fn switch_at(
@@ -215,14 +225,19 @@ impl Shell {
     pub(super) fn widget_message(&mut self, name: &'static str, action: Action) -> String {
         let found = self.find_widget(name).and_then(|at| {
             let w = self.monitor(at.output)?.widget(at.surface, name)?;
-            Some((at, w.panel_size(), w.show(&Zoned::now())))
+            let panel = w.has_panel().then(|| w.panel_size());
+            Some((at, panel, w.show(&Zoned::now())))
         });
         let Some((at, panel, shows)) = found else {
             return format!("error: there is no {name} on the bar");
         };
+        let panel = match (action, panel) {
+            (Action::Show, _) => return shows,
+            (_, None) => return format!("error: the {name} on the bar has no panel"),
+            (_, Some(panel)) => panel,
+        };
         let showing = self.shows(Content::Widget(name));
         match action {
-            Action::Show => return shows,
             Action::Open if !showing => self.open(name, panel, at),
             Action::Close if showing => self.close(),
             Action::Toggle if showing => {
@@ -233,7 +248,7 @@ impl Shell {
                 self.open(name, panel, at);
                 return "opened".into();
             }
-            Action::Open | Action::Close => {}
+            Action::Show | Action::Open | Action::Close => {}
         }
         "ok".into()
     }

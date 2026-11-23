@@ -13,6 +13,7 @@ use tracing::{debug, info};
 
 use crate::children;
 use crate::sync::{self, lock, wait};
+use crate::widgets::markup::entities;
 
 const EVERY: Duration = Duration::from_secs(30 * 60);
 const NEWS: &str = "https://archlinux.org/feeds/news/";
@@ -317,47 +318,6 @@ fn blocks(html: &str) -> Vec<Block> {
     }
     text.push_str(rest);
     flush(&mut out, &mut text, kind);
-    out
-}
-
-/// HTML's entities in `text`, by name for the usual ones and by number.
-fn entities(text: &str) -> String {
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(amp) = rest.find('&') {
-        out.push_str(&rest[..amp]);
-        let after = &rest[amp..];
-        let Some(semi) = after.find(';').filter(|&s| s <= 10) else {
-            out.push('&');
-            rest = &after[1..];
-            continue;
-        };
-        let name = &after[1..semi];
-        let c = match name {
-            "lt" => Some('<'),
-            "gt" => Some('>'),
-            "amp" => Some('&'),
-            "quot" => Some('"'),
-            "apos" => Some('\''),
-            "nbsp" => Some(' '),
-            n if n.starts_with("#x") => u32::from_str_radix(&n[2..], 16)
-                .ok()
-                .and_then(char::from_u32),
-            n if n.starts_with('#') => n[1..].parse().ok().and_then(char::from_u32),
-            _ => None,
-        };
-        match c {
-            Some(c) => {
-                out.push(c);
-                rest = &after[semi + 1..];
-            }
-            None => {
-                out.push('&');
-                rest = &after[1..];
-            }
-        }
-    }
-    out.push_str(rest);
     out
 }
 

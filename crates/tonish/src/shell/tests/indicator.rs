@@ -1,16 +1,12 @@
 use std::time::Duration;
 
-use engine::{Anchor, Layer, Scroll, SurfaceSpec};
+use engine::{Anchor, Layer, Scroll};
 use renderer::snapshot::Picture;
 
 use super::*;
-use crate::hyprland::{self, Desktop};
 use crate::shell::indicator::right_edge;
 use crate::widgets::sound::indicator::{self, EDGE_REST, Form, LINGER, SHOWN};
 use crate::widgets::sound::{self, Target, Want};
-
-const DP1: OutputId = OutputId(1);
-const DP3: OutputId = OutputId(2);
 
 /// Settings `source` on DP-1 and DP-3, after the sound's first reading:
 /// the output at 62 % and the input at 80 %, neither muted.
@@ -34,45 +30,6 @@ fn change(shell: &mut Shell, output: (f32, bool), input: (f32, bool)) {
 /// The output turned up to 70 %.
 fn turned_up(shell: &mut Shell) {
     change(shell, (0.7, false), (0.8, false));
-}
-
-/// What monitor `id` lists.
-fn specs(shell: &mut Shell, id: OutputId) -> Vec<SurfaceSpec> {
-    let name = if id == DP1 { "DP-1" } else { "DP-3" };
-    shell.surfaces(&output(id.0, name))
-}
-
-/// Surface `name` on monitor `id`, where it is listed.
-fn spec(shell: &mut Shell, id: OutputId, name: &str) -> Option<SurfaceSpec> {
-    specs(shell, id).into_iter().find(|s| s.name == name)
-}
-
-/// Surface `name` on monitor `id`, as the engine tells it.
-fn on(shell: &mut Shell, id: OutputId, name: &str) -> On {
-    let i = specs(shell, id).iter().position(|s| s.name == name);
-    On::Surface(id, SurfaceId(i.unwrap()))
-}
-
-/// Hyprland's desktop with DP-1 and DP-3 side by side, the focus on
-/// `focused`, and those in `fullscreen` showing a fullscreen window, read
-/// at the next nudge.
-fn hyprland(focused: &str, fullscreen: &[&str]) {
-    let monitor = |id: i64, name: &str| hyprland::Monitor {
-        id,
-        name: name.into(),
-        focused: name == focused,
-        workspace: id + 1,
-        special: None,
-        fullscreen: fullscreen.contains(&name),
-        x: id as f32 * 1920.0,
-        y: 0.0,
-        width: 1920.0,
-        height: 1080.0,
-    };
-    hyprland::stand_in(Desktop {
-        monitors: vec![monitor(0, "DP-1"), monitor(1, "DP-3")],
-        ..Desktop::default()
-    });
 }
 
 /// The indicator's frames on monitor `id` at 60 Hz for `seconds`, for as

@@ -324,10 +324,13 @@ fn a_widget_s_panel_shows_beside_its_settings() {
         .collect::<Vec<_>>();
     assert!(!clock.is_empty());
     assert!(clock.iter().all(|p| p.group[0].x == columns[0].0));
-    // The launcher's card is no panel it could show.
-    s.selected = Some("launcher".into());
-    with_pen(|pen| s.measure_widgets(&config, pen.fonts));
-    assert!(s.lay(SCREEN).preview.is_none());
+    // The launcher's card is no panel it could show, and the layout has
+    // none.
+    for name in ["launcher", "layout"] {
+        s.selected = Some(name.into());
+        with_pen(|pen| s.measure_widgets(&config, pen.fonts));
+        assert!(s.lay(SCREEN).preview.is_none(), "{name}");
+    }
 }
 
 /// A widget whose reader rests, as for one no bar holds, shows a made-up
@@ -354,6 +357,7 @@ fn the_strip_draws_an_unheld_widget_from_its_sample() {
             ("network", "Wired connection 1 on eno2, 192.168.178.50"),
             ("vpn", "ProtonVPN DE#775 on proton0"),
             ("bluetooth", "Headphones"),
+            ("layout", "master"),
         ] {
             assert_eq!(shown(name, true), sample, "{name}");
             assert_ne!(shown(name, false), sample, "{name} on the bar");
@@ -364,6 +368,95 @@ fn the_strip_draws_an_unheld_widget_from_its_sample() {
         assert_eq!(shown("sound", true), "no sound");
         assert_eq!(shown("updates", true), "up to date");
     });
+}
+
+/// On the layout's settings: each toggle turns its setting at a press, the
+/// picture's size at 0 reads Icons, the name's size takes a share, and
+/// each colour's segment sets its colour.
+#[test]
+fn the_layout_s_rows_set_what_they_show() {
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    for (path, set) in [
+        ("layout.capsule", true),
+        ("layout.label", true),
+        ("layout.announce", false),
+        ("layout.columns", false),
+    ] {
+        let at = control(&mut s, path);
+        let changed = Response::Change(vec![(path, Value::Bool(set))]);
+        assert_eq!(press(&mut s, at, &config), changed, "{path}");
+        (row(path).set)(&mut config, &Value::Bool(set));
+        assert_eq!((row(path).get)(&config), Value::Bool(set), "{path}");
+    }
+    let l = &config.layout;
+    assert!(l.capsule && l.label && !l.announce && !l.columns);
+    let Control::Slider(slider) = row("layout.icon_size").control else {
+        panic!("not the picture's size");
+    };
+    assert_eq!(slider.show(0.0), "Icons");
+    for (path, value) in [("layout.icon_size", 20.0), ("layout.text_size", 1.25)] {
+        (row(path).set)(&mut config, &Value::Number(value));
+        assert_eq!((row(path).get)(&config), Value::Number(value), "{path}");
+    }
+    assert_eq!(
+        (config.layout.icon_size, config.layout.text_size),
+        (20.0, 1.25)
+    );
+    for (path, words) in [
+        ("layout.color", ["text", "dimmed", "accent", "second"]),
+        ("layout.label_color", ["text", "dimmed", "accent", "second"]),
+    ] {
+        let segments = targets(&show(&mut s, path));
+        assert_eq!(segments.len(), 5, "{path}");
+        for (i, word) in words.iter().enumerate() {
+            let at = middle(segments[i + 1].1);
+            let chosen = Response::Change(vec![(path, Value::Text((*word).into()))]);
+            assert_eq!(press(&mut s, at, &config), chosen, "{path}");
+        }
+        (row(path).set)(&mut config, &Value::Text("accent".into()));
+        assert_eq!((row(path).get)(&config), Value::Text("accent".into()));
+    }
+    assert_eq!(
+        (
+            config.layout.color.as_str(),
+            config.layout.label_color.as_str()
+        ),
+        ("accent", "accent")
+    );
+}
+
+/// On the notifications' settings: each toggle turns its setting at a
+/// press, and each slider sets its number, which it shows in its unit.
+#[test]
+fn the_notifications_rows_set_what_they_show() {
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    for (path, set) in [
+        ("notifications.capsule", true),
+        ("notifications.serve", false),
+    ] {
+        let at = control(&mut s, path);
+        let changed = Response::Change(vec![(path, Value::Bool(set))]);
+        assert_eq!(press(&mut s, at, &config), changed, "{path}");
+        (row(path).set)(&mut config, &Value::Bool(set));
+        assert_eq!((row(path).get)(&config), Value::Bool(set), "{path}");
+    }
+    assert!(config.notifications.capsule && !config.notifications.serve);
+    for (path, value, shown) in [
+        ("notifications.timeout", 8000.0, "8000 ms"),
+        ("notifications.shown", 4.0, "4"),
+        ("notifications.history", 100.0, "100"),
+    ] {
+        let Control::Slider(slider) = row(path).control else {
+            panic!("{path} is no slider");
+        };
+        assert_eq!(slider.show(value), shown, "{path}");
+        (row(path).set)(&mut config, &Value::Number(value));
+        assert_eq!((row(path).get)(&config), Value::Number(value), "{path}");
+    }
+    let n = &config.notifications;
+    assert_eq!((n.timeout, n.shown, n.history), (8000.0, 4.0, 100.0));
 }
 
 /// Each widget with a hover, as the strip makes it from its made-up sample,
@@ -430,6 +523,7 @@ fn every_widget_s_hover_has_a_lead_and_keeps_to_the_caps() {
     let want = [
         ("os", "Uptime"),
         ("launcher", "Launcher"),
+        ("layout", "Layout"),
         ("net", "Download"),
         ("system", "CPU"),
         ("gpu", "GPU"),
@@ -438,6 +532,7 @@ fn every_widget_s_hover_has_a_lead_and_keeps_to_the_caps() {
         ("vpn", "VPN"),
         ("bluetooth", "Headphones"),
         ("updates", "Updates"),
+        ("notifications", "Notifications"),
         ("clock", ""),
     ]
     .map(|(name, lead)| (name, lead.to_owned()));

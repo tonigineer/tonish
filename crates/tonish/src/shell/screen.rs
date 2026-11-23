@@ -42,8 +42,10 @@ impl Screen {
     pub fn on_monitor(&mut self, name: &str) {
         for p in &mut self.panels {
             for c in &mut p.components {
-                if let crate::panel::Component::Workspaces(w) = c {
-                    w.set_monitor(name);
+                match c {
+                    crate::panel::Component::Workspaces(w) => w.set_monitor(name),
+                    crate::panel::Component::Layout(l) => l.set_monitor(name),
+                    _ => {}
                 }
             }
         }

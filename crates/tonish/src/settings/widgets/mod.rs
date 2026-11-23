@@ -9,8 +9,10 @@
 mod bluetooth;
 pub(super) mod clock;
 mod launcher;
+mod layout;
 mod net;
 mod network;
+mod notifications;
 mod os;
 mod sound;
 mod spacer;
@@ -44,10 +46,12 @@ pub(super) fn widget_rows(name: &str) -> &'static [Row] {
         "sound" => sound::ROWS,
         "tray" => tray::ROWS,
         "workspaces" => workspaces::ROWS,
+        "layout" => layout::ROWS,
         "network" => network::ROWS,
         "vpn" => vpn::ROWS,
         "bluetooth" => bluetooth::ROWS,
         "updates" => updates::ROWS,
+        "notifications" => notifications::ROWS,
         SPACER => spacer::ROWS,
         _ => &[],
     }
@@ -167,7 +171,7 @@ impl Settings {
         self.preview_size = (self.selected.as_deref())
             .and_then(|n| strip_component(n, config, normal, fonts))
             .filter(|c| !matches!(c, crate::panel::Component::Launcher(_)))
-            .and_then(|c| c.widget().map(|w| w.panel_size()));
+            .and_then(|c| c.widget().filter(|w| w.has_panel()).map(|w| w.panel_size()));
     }
 
     /// Whether section `tab` holds the strip of every part.
@@ -925,8 +929,8 @@ pub(super) fn strip_component(
     // A widget no bar holds shows a made-up sample, since its reader rests
     // and looking at the strip should start none. The network, the VPN and
     // Bluetooth show theirs outside NetworkManager's and BlueZ's reach too,
-    // and the workspaces outside Hyprland, so that their look can be
-    // chosen.
+    // and the workspaces and the layout outside Hyprland, so that their
+    // look can be chosen.
     use crate::panel::Component;
     let mut c = crate::panel::component(name, config, fit, fonts)?;
     match &mut c {
@@ -936,6 +940,7 @@ pub(super) fn strip_component(
         Component::Vpn(v) => v.stand_in(),
         Component::Bluetooth(b) => b.stand_in(),
         Component::Workspaces(w) => w.stand_in(),
+        Component::Layout(l) => l.stand_in(),
         _ => {}
     }
     Some(c)

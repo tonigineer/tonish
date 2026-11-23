@@ -178,6 +178,13 @@ export type Settings = {
     updates: {
         capsule: boolean?,
     }?,
+    notifications: {
+        capsule: boolean?,
+        serve: boolean?,
+        timeout: number?,
+        shown: number?,
+        history: number?,
+    }?,
     vpn: {
         capsule: boolean?,
         label: boolean?,
@@ -194,6 +201,16 @@ export type Settings = {
         empty: boolean?,
         panel: string?,
         motion: string?,
+    }?,
+    layout: {
+        capsule: boolean?,
+        label: boolean?,
+        announce: boolean?,
+        columns: boolean?,
+        icon_size: number?,
+        text_size: number?,
+        color: string?,
+        label_color: string?,
     }?,
     sound: {
         capsule: boolean?,

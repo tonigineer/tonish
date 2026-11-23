@@ -1,0 +1,373 @@
+//! The notifications' column as the shell shows it: on which monitor and
+//! where along its bar it hangs, its surface, its time, and the pointer on
+//! it, as `indicator.rs` does for the sound's indicator.
+
+use std::time::Instant;
+
+use engine::{Button, On, OutputId, Paint, SurfaceId, SurfaceSpec};
+use jiff::Zoned;
+use tracing::debug;
+
+use super::{Content, Extra, Piece, Shell};
+use crate::hud;
+use crate::icons::symbols::Symbols;
+use crate::ipc::{Action, NotificationAction};
+use crate::widgets::Pen;
+use crate::widgets::notifications::column::{self, Column, Hang, Hit, Look};
+use crate::widgets::notifications::server::{self, Event, Notification, Reason, Urgency};
+use crate::widgets::notifications::{self as notes, NAME, Quiet, dnd, set_dnd};
+
+/// The most frames a second the column takes while only its time drains,
+/// which a thin line shows smoothly enough at.
+const DRAIN_FPS: f32 = 30.0;
+
+impl Shell {
+    /// Where a notification comes out: Hyprland's focused monitor where
+    /// its bar holds the bell, else the first whose bar does, else the
+    /// focused monitor, from its bar's middle. It comes where you look,
+    /// and from the bell where there is one.
+    fn column_monitor(&self) -> Option<OutputId> {
+        let focused = self.focused_monitor();
+        let mut ids: Vec<_> = self.monitors.keys().copied().collect();
+        ids.sort_by_key(|id| id.0);
+        (focused.filter(|&id| self.widget_on(id, NAME).is_some()))
+            .or_else(|| {
+                ids.into_iter()
+                    .find(|&id| self.widget_on(id, NAME).is_some())
+            })
+            .or(focused)
+    }
+
+    /// Where the column hangs on monitor `output`: from the bar under the
+    /// bell, or from the middle of the monitor's first bar.
+    pub(super) fn column_hang(&self, output: OutputId) -> Option<Hang> {
+        let c = self.column.as_ref().filter(|c| c.output == output)?;
+        let m = self.monitors.get(&output)?;
+        let bell = self.widget_on(output, NAME);
+        let surface = bell.map(|b| b.surface).or_else(|| {
+            let pieces = m.screen.pieces(m.size());
+            let i = pieces.iter().position(|p| matches!(p, Piece::Panel(_)))?;
+            Some(SurfaceId(i))
+        })?;
+        let look = c.look();
+        let rest = c.rest();
+        let place = self.place(output, surface, (look.width(), rest.max(1.0)))?;
+        let edge = place.docks[0].edge;
+        let (x, y) = place.spec.parent_at;
+        let middle = match bell {
+            Some(b) => edge.local((x as f32 + b.middle.0, y as f32 + b.middle.1)).0,
+            None => (edge.straight.0 + edge.straight.1) / 2.0,
+        };
+        Some(Hang::round(edge, middle, look, rest))
+    }
+
+    pub(super) fn column_spec(&self, output: OutputId) -> SurfaceSpec {
+        let column = (self.column.as_ref()).expect("the column is listed only while it shows");
+        let hang = (self.column_hang(output)).expect("the column is listed only where it hangs");
+        column::surface(column, &hang)
+    }
+
+    pub(super) fn redraw_column(&mut self) {
+        let Some(output) = self.column.as_ref().map(|c| c.output) else {
+            return;
+        };
+        let m = &self.monitors[&output];
+        if let Some(i) = self
+            .extras(m)
+            .iter()
+            .position(|&e| e == Extra::Notifications)
+        {
+            let si = SurfaceId(m.screen.pieces(m.size()).len() + i);
+            self.redraw_also(On::Surface(output, si));
+        }
+    }
+
+    /// Whether notification `n` stays in, going to the history and the
+    /// count alone: one that isn't critical while Do not disturb holds or
+    /// a fullscreen window covers the monitor, and any while the bell's
+    /// panel shows, which lists it already.
+    fn stays_in(&self, n: &Notification, output: OutputId) -> bool {
+        let quiet = dnd(&Zoned::now()).is_some() || self.fullscreen.contains(&output);
+        (quiet && n.urgency != Urgency::Critical) || self.shows(Content::Widget(NAME))
+    }
+
+    /// Its surface changes with its depth at rest.
+    fn column_resized(&mut self) {
+        if self.column.as_mut().is_some_and(Column::resized) {
+            self.reshape = true;
+        }
+    }
+
+    /// After the server's nudge: the notifications that came out, changed
+    /// or went.
+    pub(super) fn notifications_changed(&mut self) {
+        let now = Instant::now();
+        for event in server::events() {
+            match event {
+                Event::Came(id) => {
+                    let Some(n) = server::get(id) else {
+                        continue;
+                    };
+                    let on = self.column.as_ref().map(|c| c.output);
+                    let Some(output) = on.or_else(|| self.column_monitor()) else {
+                        server::shelve(id);
+                        continue;
+                    };
+                    let shown = self.column.as_ref().is_some_and(|c| c.has(id));
+                    if !shown && self.stays_in(&n, output) {
+                        server::shelve(id);
+                        continue;
+                    }
+                    let Some(m) = self.monitors.get(&output) else {
+                        server::shelve(id);
+                        continue;
+                    };
+                    if self.column.is_none() {
+                        debug!(monitor = %hud::name(&m.output), "notifications shown");
+                    }
+                    let look = Look::new(&m.config);
+                    self.fonts.choose(&m.config.font);
+                    let column = self.column.get_or_insert_with(|| Column::new(output, look));
+                    column.come(n, &mut self.fonts, now);
+                }
+                Event::Gone(id) => {
+                    if let Some(c) = &mut self.column {
+                        c.go(id);
+                    }
+                }
+            }
+        }
+        self.column_resized();
+        self.redraw_column();
+    }
+
+    /// Asked with every [`App::to_redraw`](engine::App::to_redraw): the
+    /// sections whose time is up go, unless the pointer holds them, and
+    /// they all go once the bell's panel shows, which lists them.
+    pub(super) fn step_column(&mut self) {
+        let panel = self.shows(Content::Widget(NAME));
+        let Some(c) = &mut self.column else {
+            return;
+        };
+        let ended = if panel {
+            c.go_all()
+        } else {
+            c.expire(Instant::now())
+        };
+        let gone = c.gone();
+        for &id in &ended {
+            server::shelve(id);
+        }
+        // A monitor whose bar went has nowhere to hang it from.
+        let output = c.output;
+        if gone || self.column_hang(output).is_none() {
+            if let Some(c) = self.column.take() {
+                c.ids().into_iter().for_each(server::shelve);
+            }
+            self.reshape = true;
+        } else if !ended.is_empty() {
+            self.column_resized();
+            self.redraw_column();
+        }
+    }
+
+    /// When a section's time is next up.
+    pub(super) fn column_due(&self) -> Option<Instant> {
+        self.column.as_ref().and_then(Column::due)
+    }
+
+    pub(super) fn column_moving(&self) -> bool {
+        (self.column.as_ref()).is_some_and(|c| c.moving() || c.draining())
+    }
+
+    /// While only its time drains, the column takes fewer frames than a
+    /// motion does.
+    pub(super) fn column_fps(&self, fps: Option<f32>) -> Option<f32> {
+        match &self.column {
+            Some(c) if !c.moving() && c.draining() => {
+                Some(fps.map_or(DRAIN_FPS, |f| f.min(DRAIN_FPS)))
+            }
+            _ => fps,
+        }
+    }
+
+    /// Its frame, stepped to the frame's time first. Once the last section
+    /// has gone back into the bar, its surface goes.
+    pub(super) fn draw_column(&mut self, out: OutputId, paint: &mut Paint) {
+        let Some(c) = self.column.as_mut().filter(|c| c.output == out) else {
+            return;
+        };
+        c.step(paint.time);
+        if c.gone() {
+            self.column = None;
+            self.reshape = true;
+            return;
+        }
+        self.column_resized();
+        let Some(hang) = self.column_hang(out) else {
+            return;
+        };
+        let Some(m) = self.monitors.get(&out) else {
+            return;
+        };
+        self.fonts.choose(&m.config.font);
+        // The colour of the bar it hangs from: the frame's, where the bar
+        // is a part of the frame.
+        let bar = (m.screen.panels.first()).and_then(|p| p.frame.filter(|_| p.merges()));
+        let fill = bar.map_or(self.theme.surface, |f| self.theme.or_surface(f.color));
+        let now = Zoned::now();
+        let mut pen = Pen {
+            fonts: &mut self.fonts,
+            theme: &self.theme,
+            scale: paint.scale,
+            now: &now,
+            controls: m.config.controls,
+            icons: Symbols::from_config(&m.config),
+        };
+        let column = self.column.as_ref().expect("stepped above");
+        column::draw(
+            paint.scene,
+            &mut pen,
+            column,
+            &hang,
+            paint.size,
+            fill,
+            Instant::now(),
+        );
+    }
+
+    // ── Pointer ─────────────────────────────────────────────────────────────
+
+    fn on_column(&self, on: On) -> Option<OutputId> {
+        match (on, self.extra(on)) {
+            (On::Surface(output, _), Some(Extra::Notifications)) => Some(output),
+            _ => None,
+        }
+    }
+
+    /// The pointer moved to `at` on `on`. Returns whether `on` is the
+    /// column, which holds every section while the pointer is on it:
+    /// reading one while the one above it ran out would move the column
+    /// under the pointer.
+    pub(super) fn column_moved(&mut self, on: On, at: (f32, f32)) -> bool {
+        if self.on_column(on).is_none() {
+            return false;
+        }
+        if let Some(c) = &mut self.column {
+            c.hold(at, Instant::now());
+        }
+        self.redraw_column();
+        true
+    }
+
+    /// The pointer left the column: each section's time goes on.
+    pub(super) fn column_left(&mut self, on: On) -> bool {
+        if self.on_column(on).is_none() {
+            return false;
+        }
+        if let Some(c) = &mut self.column {
+            c.release(Instant::now());
+        }
+        self.redraw_column();
+        true
+    }
+
+    /// What a point on the column on monitor `output` is on.
+    fn column_hit(&self, output: OutputId, at: (f32, f32)) -> Option<Hit> {
+        let c = self.column.as_ref()?;
+        let hang = self.column_hang(output)?;
+        let spec = column::surface(c, &hang);
+        let size = (spec.size.0 as f32, spec.size.1 as f32);
+        column::hit(c, &hang, size, at)
+    }
+
+    /// A press on `on`: on the column's ×, it dismisses its notification;
+    /// on an action, it invokes it; elsewhere on a section, it invokes the
+    /// notification's own answer to a click, where it has one, and closes
+    /// it; and on "+N more", it opens the bell's panel. As any other press
+    /// on tonish's surfaces, it folds the loose card.
+    pub(super) fn column_pressed(&mut self, on: On, at: (f32, f32), button: Button) -> bool {
+        let Some(output) = self.on_column(on) else {
+            return false;
+        };
+        if self.loose() {
+            self.close();
+        }
+        if button != Button::Left {
+            return true;
+        }
+        match self.column_hit(output, at) {
+            Some(Hit::Close(id)) => server::close(id, Reason::Dismissed),
+            Some(Hit::Action(id, i)) => {
+                if let Some((key, _)) = server::get(id).and_then(|n| n.actions.get(i).cloned()) {
+                    server::invoke(id, &key);
+                }
+            }
+            Some(Hit::Section(id)) => match server::get(id) {
+                Some(n) if n.default => server::invoke(id, "default"),
+                Some(_) => server::close(id, Reason::Dismissed),
+                None => {}
+            },
+            Some(Hit::More) => {
+                self.widget_message(NAME, Action::Open);
+            }
+            None => {}
+        }
+        true
+    }
+
+    /// The wheel over `on`: over the column, it does nothing.
+    pub(super) fn column_scrolled(&self, on: On) -> bool {
+        self.on_column(on).is_some()
+    }
+
+    /// Whether a click at `at` on `on`, where it is the column, does
+    /// something.
+    pub(super) fn column_pressable(&self, on: On, at: (f32, f32)) -> bool {
+        let Some(output) = self.on_column(on) else {
+            return false;
+        };
+        self.column_hit(output, at).is_some()
+    }
+
+    // ── Messages ────────────────────────────────────────────────────────────
+
+    /// The answer to `tonish msg notifications`. Its panel needs the bell
+    /// on a bar, but the rest answers without one.
+    pub(super) fn notifications_message(&mut self, action: NotificationAction) -> String {
+        let now = Zoned::now();
+        let panel = |action| match action {
+            NotificationAction::Open => Action::Open,
+            NotificationAction::Close => Action::Close,
+            _ => Action::Toggle,
+        };
+        let reply = match action {
+            NotificationAction::Show => return notes::summary(&now),
+            NotificationAction::Open | NotificationAction::Close | NotificationAction::Toggle => {
+                return self.widget_message(NAME, panel(action));
+            }
+            NotificationAction::Clear => {
+                server::clear(None);
+                "ok"
+            }
+            NotificationAction::Dnd if dnd(&now).is_some() => {
+                set_dnd(None);
+                "off"
+            }
+            NotificationAction::Dnd => {
+                set_dnd(Some(Quiet::Off.from(&now)));
+                "on"
+            }
+            NotificationAction::DndOn => {
+                set_dnd(Some(Quiet::Off.from(&now)));
+                "ok"
+            }
+            NotificationAction::DndOff => {
+                set_dnd(None);
+                "ok"
+            }
+        };
+        self.redraw_widget(NAME);
+        reply.into()
+    }
+}

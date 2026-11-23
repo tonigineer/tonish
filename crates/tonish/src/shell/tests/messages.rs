@@ -40,3 +40,99 @@ fn msg_hud_goes_over_the_setting_until_a_save_changes_it() {
     assert!(saved.save(&mut shell, "return { hud = { show = true } }"));
     assert!(figures(&mut shell));
 }
+
+/// Hyprland is read again first, which in the tests is the desktop they
+/// stand in for it: DP-1 showing workspace 2, and DP-3, with the focus,
+/// showing 3, which scrolls.
+#[test]
+fn layout_prints_the_focused_monitor_s_layout() {
+    use crate::hyprland::{self, Desktop};
+    let mut d = Desktop::sample();
+    d.monitors[0].name = "DP-1".into();
+    d.monitors[0].focused = false;
+    d.monitors.push(crate::hyprland::Monitor {
+        id: 1,
+        name: "DP-3".into(),
+        focused: true,
+        workspace: 3,
+        x: 1920.0,
+        ..d.monitors[0].clone()
+    });
+    d.workspaces[2].layout = "scrolling".into();
+    hyprland::stand_in(d);
+    let reply = Shell::default().message("layout");
+    assert_eq!((reply.text.as_str(), reply.quit), ("scrolling", false));
+}
+
+#[test]
+fn layout_without_hyprland_says_so() {
+    let reply = Shell::default().message("layout");
+    assert_eq!(
+        (reply.text.as_str(), reply.quit),
+        ("error: no Hyprland", false)
+    );
+}
+
+/// Each dismissed, as its app hears, whether or not a bar holds the bell.
+#[test]
+fn notifications_clear_empties_the_history() {
+    use crate::widgets::notifications::server::{self, Reason, Signal};
+    let mut shell = Shell::default();
+    let [hi, again] = ["Hi", "Again"].map(|s| server::stand_in(0, server::sample("Mail", s)));
+    assert_eq!(shell.message("notifications").text, "2 new");
+    let reply = shell.message("notifications clear");
+    assert_eq!((reply.text.as_str(), reply.quit), ("ok", false));
+    assert!(server::history().is_empty());
+    assert_eq!(
+        server::told(),
+        [
+            Signal::Closed(again, Reason::Dismissed),
+            Signal::Closed(hi, Reason::Dismissed)
+        ]
+    );
+    assert_eq!(shell.message("notifications").text, "nothing new");
+}
+
+/// Until it is turned off, as the switch on the bell's panel turns it on.
+#[test]
+fn notifications_dnd_toggles_and_dnd_on_turns_it_on() {
+    use crate::widgets::notifications::server::{self, Serving};
+    use crate::widgets::notifications::{Quiet, dnd};
+    let mut shell = Shell::default();
+    server::serve_as(Serving::Yes);
+    let quiet = || dnd(&jiff::Zoned::now()).map(|d| (d.until, d.quiet));
+    assert_eq!(shell.message("notifications dnd").text, "on");
+    assert_eq!(quiet(), Some((None, Quiet::Off)));
+    let waiting = shell.message("notifications").text;
+    assert_eq!(waiting, "do not disturb, 0 waiting");
+    assert_eq!(shell.message("notifications dnd").text, "off");
+    assert_eq!(quiet(), None);
+    for _ in 0..2 {
+        assert_eq!(shell.message("notifications dnd-on").text, "ok");
+        assert_eq!(quiet(), Some((None, Quiet::Off)));
+    }
+    assert_eq!(shell.message("notifications dnd-off").text, "ok");
+    assert_eq!(quiet(), None);
+}
+
+/// Centred under it, as any widget's panel opens, and toggled and closed
+/// as theirs are; without the bell on a bar, there is no panel to open.
+#[test]
+fn notifications_open_opens_its_panel_under_the_bell() {
+    let source =
+        r#"return { widgets = { left = {}, center = { "notifications" }, right = { "clock" } } }"#;
+    let mut shell = shell_on_dp1(source);
+    assert_eq!(shell.message("notifications open").text, "ok");
+    assert!(shell.shows(Content::Widget("notifications")));
+    play(&mut shell, 1.5);
+    let (x0, _, x1, _) = card_rect(&shell);
+    let bell = widget_on_bar(&mut shell, "notifications");
+    let under = on_popup(&mut shell, bell).0;
+    assert!(((x0 + x1) / 2.0 - under).abs() <= 1.0, "{x0} {x1} {under}");
+    assert_eq!(shell.message("notifications toggle").text, "closed");
+    assert_eq!(shell.message("notifications toggle").text, "opened");
+    assert_eq!(shell.message("notifications close").text, "ok");
+    assert!(!shell.shows(Content::Widget("notifications")));
+    let none = Shell::default().message("notifications open").text;
+    assert_eq!(none, "error: there is no notifications on the bar");
+}

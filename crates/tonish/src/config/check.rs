@@ -164,6 +164,24 @@ pub(super) fn color<'de, D: Deserializer<'de>>(d: D) -> Result<Rgba, D::Error> {
         .ok_or_else(|| D::Error::custom(format!("color {text:?} is neither #rrggbb nor #rrggbbaa")))
 }
 
+/// The words `icons.color` takes besides a colour of its own, which
+/// [`crate::icons::symbols::ink`] reads, and so does every setting that
+/// takes `icons.color`'s colours.
+pub(super) const ICON_COLORS: [&str; 5] = ["text", "dimmed", "accent", "second", "alert"];
+
+/// `text` where it is one of `words` or a colour of its own, as #rrggbb.
+pub(super) fn color_word<E: Error>(text: String, words: &[&str]) -> Result<String, E> {
+    if words.contains(&text.as_str()) || parse_color(&text).is_some() {
+        return Ok(text);
+    }
+    let quoted: Vec<String> = words.iter().map(|w| format!("{w:?}")).collect();
+    let (last, rest) = quoted.split_last().expect("a colour names a word");
+    Err(E::custom(format!(
+        "color {text:?} is none of {} and {last}, nor #rrggbb",
+        rest.join(", ")
+    )))
+}
+
 /// A colour that may follow the scheme: "scheme" for none of its own.
 pub(super) fn paint<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Rgba>, D::Error> {
     let text = String::deserialize(d)?;

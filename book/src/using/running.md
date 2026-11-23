@@ -98,15 +98,17 @@ If the GPU can't be used, because there is no libEGL or the driver fails, at the
 | `os [ACTION]` | Talks to the [OS](settings.md#the-os) on the bar, with the same actions as `clock`. `show`, which `tonish msg os` alone means, prints the system's name, such as `Arch Linux`. |
 | `sound [ACTION]` | Talks to the [sound](settings.md#the-sound) on the bar, with the same actions as `clock`. `show`, which `tonish msg sound` alone means, prints the output's and the input's volume, such as `output 40% input 80%`, with `muted` for a muted one, or `no sound`. |
 | `launcher [ACTION]` | Talks to the [launcher](settings.md#the-launcher) on the bar, with the same actions as `clock`, and opens it ready to type into. `show`, which `tonish msg launcher` alone means, prints what is typed in it, `open` while its field is empty, or `closed`. |
+| `notifications [ACTION]` | Talks to the [notifications](settings.md#the-notifications). `show`, which `tonish msg notifications` alone means, prints how many are new, such as `3 new` or `nothing new`, `do not disturb, 2 waiting` while Do not disturb is on, or why there are none: `notifications are off`, `another program shows notifications` or `notifications unavailable`. `open`, `close` and `toggle` act on the bell's panel as on the clock's, and need the bell on a bar; the others answer without one. `clear` dismisses every notification. `dnd` turns Do not disturb on until it is turned off, or off while it is on, and answers `on` or `off`; `dnd-on` and `dnd-off` turn it on and off. |
+| `layout` | Reads Hyprland again at once and prints the [layout](settings.md#the-layout) of the workspace in view on the monitor in focus, such as `master`; outside Hyprland, `error: no Hyprland`, and where it names no layout, `error: Hyprland names no layout`. Hyprland tells nothing when a layout changes, so a key that changes one can run it, for the bar to show the change at once. |
 | `vim` | Opens the launcher on its [command line](settings.md#the-command-line-after-a-), with a `:` typed, or gives it one while it is open. It says why where it can't: no launcher on the bar, or its command line turned off. |
 
-Each widget with a message above answers to the same four actions, after its name, as the clock does; the other widgets have none. A message to a widget that no bar holds, such as `net` with the shipped [`widgets`](settings.md#the-bars-widgets), answers `error: there is no net on the bar`.
+Each widget with a message above but the layout and the notifications answers to the same four actions, after its name, as the clock does; the other widgets have none. A message to a widget that no bar holds, such as `net` with the shipped [`widgets`](settings.md#the-bars-widgets), answers `error: there is no net on the bar`.
 
 With no tonish running, `tonish msg quit` says that nobody answers and exits with 1. An unknown message or action is a mistake on the command line: tonish lists the known ones and exits with 2, as `tonish msg` alone does.
 
 `tonish msg` prints the answer, unless it is just `ok`, and exits with 0. An answer that starts with `error:` it prints as an error, and exits with 1.
 
-Scripts can also talk to tonish directly. It listens on a socket at `$XDG_RUNTIME_DIR/tonish-$WAYLAND_DISPLAY.sock`. A message is one line of text, its words as `tonish msg` takes them, such as `clock toggle`, and so is the answer: `ok`, a word such as `hidden` for `hud`, the time for `clock`, the rates for `net`, the figures for `system` and `gpu`, the system's name for `os`, the volumes for `sound`, what is typed for `launcher`, or `error: …` for a message tonish doesn't know or a widget no bar holds.
+Scripts can also talk to tonish directly. It listens on a socket at `$XDG_RUNTIME_DIR/tonish-$WAYLAND_DISPLAY.sock`. A message is one line of text, its words as `tonish msg` takes them, such as `clock toggle`, and so is the answer: `ok`, a word such as `hidden` for `hud`, the time for `clock`, the rates for `net`, the figures for `system` and `gpu`, the system's name for `os`, the volumes for `sound`, what is typed for `launcher`, how many are new for `notifications`, the layout for `layout`, or `error: …` for a message tonish doesn't know or a widget no bar holds.
 
 ```sh
 echo quit | socat - "UNIX-CONNECT:$XDG_RUNTIME_DIR/tonish-$WAYLAND_DISPLAY.sock"
@@ -147,8 +149,8 @@ The figures themselves don't count: they would show their own two frames a secon
 | `XDG_CURRENT_DESKTOP` | The desktops whose apps the launcher shows, for apps shown only on some. |
 | `XDG_STATE_HOME` | Where the launcher keeps the commands run, and the [updates](settings.md#the-updates) the packages left out and the news read. |
 | `XDG_CACHE_HOME` | Where Noctalia's community palettes for the [colours](settings.md#the-colours) are, and the list of Proton's servers for the [VPN](settings.md#the-vpn). |
-| `HYPRLAND_INSTANCE_SIGNATURE` | Hyprland's, which names its sockets: tonish follows Hyprland there for the [workspaces](settings.md#the-workspaces), the monitor in focus, and the windows of the [tray's](settings.md#the-tray) apps. |
-| `DBUS_SESSION_BUS_ADDRESS` | The session's D-Bus bus, which the [tray](settings.md#the-tray) serves on, `$XDG_RUNTIME_DIR/bus` if unset. |
+| `HYPRLAND_INSTANCE_SIGNATURE` | Hyprland's, which names its sockets: tonish follows Hyprland there for the [workspaces](settings.md#the-workspaces) and the [layout](settings.md#the-layout), the monitor in focus, and the windows of the [tray's](settings.md#the-tray) apps. |
+| `DBUS_SESSION_BUS_ADDRESS` | The session's D-Bus bus, which the [tray](settings.md#the-tray) and the [notifications](settings.md#the-notifications) serve on, `$XDG_RUNTIME_DIR/bus` if unset. |
 | `TERMINAL` | What runs a command in a terminal, where [`launcher.run.terminal`](settings.md#the-settings) is blank. |
 | `TONISH_LOG` | How much tonish [logs](logging.md#more-or-less). |
 | `__EGL_VENDOR_LIBRARY_FILENAMES`, `__EGL_VENDOR_LIBRARY_DIRS` | libglvnd's, which EGL vendors it loads. Set either, and tonish leaves the [choice of vendor](#the-gpu) to you. |

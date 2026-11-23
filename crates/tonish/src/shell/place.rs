@@ -262,8 +262,11 @@ impl Shell {
 
     /// Hangs the panel, `size` large, of the widget named `name` from where
     /// the widget is on the bar, in place of any card open now. Where it
-    /// cannot hang, the card open now stays.
+    /// cannot hang, or the widget has no panel, the card open now stays.
     pub(super) fn open(&mut self, name: &'static str, size: (f32, f32), at: Spot) {
+        if self.without_panel(at.output, at.surface, name) {
+            return;
+        }
         let (mut size, mut at) = (size, at);
         if name == launcher::NAME {
             launcher::open(at.output);

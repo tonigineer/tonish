@@ -72,7 +72,9 @@ impl Shell {
                         &mut self.fonts,
                     );
                 }
+                Some(Extra::Tab) => self.draw_tab(out, paint),
                 Some(Extra::Indicator) => self.draw_indicator(out, paint),
+                Some(Extra::Notifications) => self.draw_column(out, paint),
                 Some(Extra::Edge) | None => {}
             }
         }
@@ -165,7 +167,15 @@ impl Shell {
             if p.spec.parent.0 != output {
                 continue;
             }
-            if let Some(h) = m.widget(p.spec.parent.1, name).and_then(|w| w.hover(&now)) {
+            let announced = self.announced.is_some_and(|a| a.card == p.id());
+            let h = m.widget(p.spec.parent.1, name).and_then(|w| {
+                if announced {
+                    w.announcement(&now)
+                } else {
+                    w.hover(&now)
+                }
+            });
+            if let Some(h) = h {
                 let (rest, grow) = (p.rest_rect(), p.pose().grow);
                 hover::draw_badge(&h, paint.scene, &mut pen, &p.edge, rest, grow, em, &look);
             }

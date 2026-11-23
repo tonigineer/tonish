@@ -380,6 +380,34 @@ local settings: Settings = {
         capsule = false,
     },
 
+    -- Notifications, "notifications" in `widgets`: a bell on the bar with
+    -- how many notifications you haven't seen, or a moon while Do not
+    -- disturb is on; on its panel, the last ones by app, and Do not
+    -- disturb. The notifications apps send come out of the bar under the
+    -- bell, or from the bar's middle where no bar holds it.
+    notifications = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- tonish shows the desktop's notifications. While another program,
+        -- such as mako or swaync, shows them, tonish waits for it to stop.
+        -- Off, tonish leaves them to other programs.
+        serve = true,
+
+        -- How long a notification shows, from 1000 to 30000 milliseconds,
+        -- where its app leaves that to tonish. A critical one stays until
+        -- you close it, and the pointer on them holds them all.
+        timeout = 5000,
+
+        -- How many show at once, from 1 to 5: past them, "+N more" opens
+        -- the bell's panel.
+        shown = 3,
+
+        -- How many the bell's panel keeps, from 0 to 200, the newest.
+        history = 50,
+    },
+
     -- Bluetooth, "bluetooth" in `widgets`: its rune on the bar, in the
     -- accent while a device is connected; on its panel, the paired devices,
     -- which a click connects, and those in reach, which a click pairs. It
@@ -449,6 +477,51 @@ local settings: Settings = {
         motion = "stretch",
     },
 
+    -- How Hyprland tiles the workspace in view, "layout" in `widgets`: a
+    -- picture of its layout on the bar, master, scrolling, dwindle,
+    -- monocle, or two windows apart for a layout from Lua or a plugin, and
+    -- in its hover the layout, the workspace and the windows it tiles.
+    -- Hyprland says nothing as a layout changes, so a key that changes one
+    -- can run `tonish msg layout` for the bar to show it at once. Outside
+    -- Hyprland it shows nothing.
+    layout = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- The layout's name after its picture, on a bar along the top or
+        -- the bottom.
+        label = false,
+
+        -- A change of the layout in view, or a switch to a workspace that
+        -- tiles another way, brings the hover out of the bar for a moment,
+        -- from the old layout to the new.
+        announce = true,
+
+        -- On a scrolling workspace with columns out of view, a low tab
+        -- hangs from the bar under the picture, with a dash for each
+        -- column, those in view in the accent, so that it shows whether
+        -- the view is at the start of the row, in the middle or at the end.
+        columns = true,
+
+        -- The box the picture fits, in pixels, from 0 to 48: 0 makes it as
+        -- large as the other icons on the bar, `icons.size`.
+        icon_size = 0,
+
+        -- The name's size, as a share of the bar's text, from 0.6 to 1.5.
+        text_size = 1,
+
+        -- The picture's colour: "icons", the one `icons.color` gives the
+        -- other icons on the bar, "text", the text's, "dimmed", the text's
+        -- but fainter, "accent", "second" or "alert" from the colour
+        -- scheme, or one of your own as #rrggbb.
+        color = "icons",
+
+        -- The name's colour: "faint", the text's at its faintest, or one of
+        -- the colours `color` takes but "icons".
+        label_color = "faint",
+    },
+
     -- Room on the bar: "spacer" may stand in `widgets` as often as you
     -- like, each as wide as the others.
     spacer = {
@@ -480,15 +553,16 @@ local settings: Settings = {
 
     -- The widgets on the bar, in order, by name: "os" (the operating
     -- system's logo, with a panel about the system), "launcher" (apps and
-    -- commands), "workspaces" (Hyprland's), "net" (network traffic),
-    -- "system" (the CPU and the memory), "gpu", "sound", "network" (the
-    -- connection), "vpn", "bluetooth", "updates" (the packages'), "tray"
-    -- (the apps' icons), "switch", "clock" and "spacer", which is room and
-    -- may be there as often as you like. `left` holds those at the bar's
-    -- start, its top on a bar down a side, `center` those round its middle,
-    -- and `right` those toward its end. A widget in none of them is not on
-    -- the bar. On a bar too thin for them, they shrink to fit. The
-    -- settings' Bar page drags them between the parts.
+    -- commands), "workspaces" (Hyprland's), "layout" (how Hyprland tiles
+    -- the workspace in view), "net" (network traffic), "system" (the CPU
+    -- and the memory), "gpu", "sound", "network" (the connection), "vpn",
+    -- "bluetooth", "updates" (the packages'), "notifications" (the bell),
+    -- "tray" (the apps' icons), "switch", "clock" and "spacer", which is
+    -- room and may be there as often as you like. `left` holds those at
+    -- the bar's start, its top on a bar down a side, `center` those round
+    -- its middle, and `right` those toward its end. A widget in none of
+    -- them is not on the bar. On a bar too thin for them, they shrink to
+    -- fit. The settings' Bar page drags them between the parts.
     widgets = {
         left = { "os" },
         center = {},
@@ -712,9 +786,9 @@ local settings: Settings = {
 
     -- The icons tonish draws: on the bar, the system's and the GPU's, the
     -- sound's, the network's, the VPN's, Bluetooth's, the updates', the
-    -- launcher's, the switch's and the workspaces', on the hovers, and on
-    -- the panels, their headings, rows and buttons, with the buttons that
-    -- close and pin them.
+    -- bell, the launcher's, the switch's and the workspaces', on the
+    -- hovers, and on the panels, their headings, rows and buttons, with
+    -- the buttons that close and pin them.
     icons = {
         -- Who draws them all: IconSet.Tonish, tonish itself, or one of eight
         -- open sets, each in a hand of its own: IconSet.Pixelarticons,

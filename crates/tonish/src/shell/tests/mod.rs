@@ -7,8 +7,10 @@ mod carrying;
 mod frame;
 mod indicator;
 mod launcher;
+mod layout;
 mod messages;
 mod modal;
+mod notifications;
 mod panel;
 mod reload;
 mod scale;
@@ -18,15 +20,20 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use engine::{App, Button, Paint};
+use engine::{App, Button, Paint, SurfaceSpec};
 use renderer::Scene;
 
 use super::*;
+use crate::hyprland::{self, Desktop};
 use crate::testing::{Folder, output};
 
 fn bar() -> On {
     On::Surface(OutputId(1), SurfaceId(0))
 }
+
+/// The two monitors of the tests with several, side by side.
+const DP1: OutputId = OutputId(1);
+const DP3: OutputId = OutputId(2);
 
 /// The popup on DP-1, the tests' monitor.
 const POPUP: On = On::Popup(OutputId(1));
@@ -258,4 +265,43 @@ impl Saved {
         fs::write(&self.path, text).unwrap();
         shell.changed(&self.path)
     }
+}
+
+/// What monitor `id` lists.
+fn specs(shell: &mut Shell, id: OutputId) -> Vec<SurfaceSpec> {
+    let name = if id == DP1 { "DP-1" } else { "DP-3" };
+    shell.surfaces(&output(id.0, name))
+}
+
+/// Surface `name` on monitor `id`, where it is listed.
+fn spec(shell: &mut Shell, id: OutputId, name: &str) -> Option<SurfaceSpec> {
+    specs(shell, id).into_iter().find(|s| s.name == name)
+}
+
+/// Surface `name` on monitor `id`, as the engine tells it.
+fn on(shell: &mut Shell, id: OutputId, name: &str) -> On {
+    let i = specs(shell, id).iter().position(|s| s.name == name);
+    On::Surface(id, SurfaceId(i.unwrap()))
+}
+
+/// Hyprland's desktop with DP-1 and DP-3 side by side, the focus on
+/// `focused`, and those in `fullscreen` showing a fullscreen window, read
+/// at the next nudge.
+fn hyprland(focused: &str, fullscreen: &[&str]) {
+    let monitor = |id: i64, name: &str| hyprland::Monitor {
+        id,
+        name: name.into(),
+        focused: name == focused,
+        workspace: id + 1,
+        special: None,
+        fullscreen: fullscreen.contains(&name),
+        x: id as f32 * 1920.0,
+        y: 0.0,
+        width: 1920.0,
+        height: 1080.0,
+    };
+    hyprland::stand_in(Desktop {
+        monitors: vec![monitor(0, "DP-1"), monitor(1, "DP-3")],
+        ..Desktop::default()
+    });
 }

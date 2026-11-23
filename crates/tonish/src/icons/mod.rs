@@ -18,6 +18,7 @@
 //! drew of them in [`sets`]. They share the SVG drawing here with the apps'
 //! icons, so that resvg is set up in one place.
 
+pub mod pixels;
 pub mod sets;
 pub mod symbols;
 

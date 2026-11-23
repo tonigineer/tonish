@@ -96,7 +96,7 @@ Two settings stand above the sections and apply to the whole shell:
 | `scale` | How large tonish draws everything, from 0.5 to 3, on top of the monitor's own scale: at 1.5, the bar, the panels, the frame, the figures in the corner and all their text are half as large again, and so is the room the bar keeps from windows. Every other size in the file is in tonish's pixels, which this sets, and so are `monitor.width` and `monitor.height`. | `1` |
 | `border` | The width of the line around the bar and every panel, in pixels. `0` draws none. One width for all of them, so that the bar's line always runs on round the panels that open from it: no line runs between a panel and the bar, and the bar's line turns into the panel's where they meet, round its concave corners or at a sharp one. On a bar that curves out into its edge, the line keeps its width round the curve and runs out into the edge. No line runs along the monitor's own edges: not along a bar's side against its edge without a `gap`, nor at the ends of a bar that spans the monitor. | `0` |
 
-The rest come in twenty-seven sections: `theme` for the [colours](#the-colours), `font` for the text, `bar` for the bar along the edge of the monitor, `panel` for every [panel](#panels) that opens from the bar, `animation` for how panels move, `hud` for the [figures in the corner](running.md#the-figures-in-the-corner), `hover` for [what a widget shows under the pointer](#hovers), `frame` for a frame round the monitor, `corners` for the monitor's own corners, `controls` for how the [settings'](#changing-settings-in-tonish) controls look, `icons` for [the icons](#icons), `clock` for [the clock](#the-clock), `switch` for [the switch](#the-switch), `os` for [the OS](#the-os), `spacer` for [room on the bar](#the-bars-widgets), `widgets` for [which widgets the bar holds](#the-bars-widgets) and where, `net` for [the traffic](#the-traffic), `system` and `gpu` for [the system and the GPU](#the-system-and-the-gpu), `launcher` for [the launcher](#the-launcher), `sound` for [the sound](#the-sound), `network` for [the network](#the-network), `vpn` for [the VPN](#the-vpn), `bluetooth` for [Bluetooth](#bluetooth), `tray` for [the tray](#the-tray), `updates` for [the updates](#the-updates), and `workspaces` for [the workspaces](#the-workspaces).
+The rest come in twenty-nine sections: `theme` for the [colours](#the-colours), `font` for the text, `bar` for the bar along the edge of the monitor, `panel` for every [panel](#panels) that opens from the bar, `animation` for how panels move, `hud` for the [figures in the corner](running.md#the-figures-in-the-corner), `hover` for [what a widget shows under the pointer](#hovers), `frame` for a frame round the monitor, `corners` for the monitor's own corners, `controls` for how the [settings'](#changing-settings-in-tonish) controls look, `icons` for [the icons](#icons), `clock` for [the clock](#the-clock), `switch` for [the switch](#the-switch), `os` for [the OS](#the-os), `spacer` for [room on the bar](#the-bars-widgets), `widgets` for [which widgets the bar holds](#the-bars-widgets) and where, `net` for [the traffic](#the-traffic), `system` and `gpu` for [the system and the GPU](#the-system-and-the-gpu), `launcher` for [the launcher](#the-launcher), `sound` for [the sound](#the-sound), `network` for [the network](#the-network), `vpn` for [the VPN](#the-vpn), `bluetooth` for [Bluetooth](#bluetooth), `tray` for [the tray](#the-tray), `updates` for [the updates](#the-updates), `notifications` for [the notifications](#the-notifications), `workspaces` for [the workspaces](#the-workspaces), and `layout` for [the layout](#the-layout).
 
 | `theme` | Values | Default |
 |---|---|---|
@@ -190,7 +190,7 @@ With `width` and `inverse_radius` both at 0 there is no frame. With either set, 
 
 | `clock` | Values | Default |
 |---|---|---|
-| `capsule` | `true` draws a [capsule](#the-bars-widgets) round the clock alone, shaped as `widgets.capsule` says. Every widget has this setting: `os`, `launcher`, `workspaces`, `net`, `system`, `gpu`, `sound`, `network`, `vpn`, `bluetooth`, `updates`, `tray`, `switch` and `clock`. | `false` |
+| `capsule` | `true` draws a [capsule](#the-bars-widgets) round the clock alone, shaped as `widgets.capsule` says. Every widget has this setting: `os`, `launcher`, `workspaces`, `layout`, `net`, `system`, `gpu`, `sound`, `network`, `vpn`, `bluetooth`, `updates`, `notifications`, `tray`, `switch` and `clock`. | `false` |
 | `format` | What the clock shows on the bar: text with times in braces, each `{:` and a format as [strftime](https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html) writes one and `}`. `"{:%H:%M}"` is `14:05`, `"{:%-I:%M %p}"` is `2:05 PM`, and `"{:%H:%M %a, %d. %b}"` is `14:05 Wed, 04. Nov`. With seconds, as in `"{:%H:%M:%S}"`, the clock changes every second rather than every minute. `{{` and `}}` stand for the braces themselves. | `"{:%H:%M}"` |
 | `panel` | What [its panel](#the-clock) shows above the month, as `format`: a line after each `\n`, the first large, the others under it. | `"{:%H:%M}\n{:%A, %-d %B %Y}"` |
 | `hover` | What the badge under the clock shows while the pointer rests on it, as `format`. `""` shows none. | `"{:%A, %-d %B %Y}"` |
@@ -214,7 +214,7 @@ With `width` and `inverse_radius` both at 0 there is no frame. With either set, 
 
 | `widgets` | Values | Default |
 |---|---|---|
-| `left` | The widgets at the bar's start, its top on a bar down a side, by name, in order: any of `"os"` for [the OS](#the-os), `"launcher"` for [the launcher](#the-launcher), `"workspaces"` for [the workspaces](#the-workspaces), `"net"` for [the traffic](#the-traffic), `"system"` and `"gpu"` for [the system and the GPU](#the-system-and-the-gpu), `"sound"` for [the sound](#the-sound), `"network"` for [the network](#the-network), `"vpn"` for [the VPN](#the-vpn), `"bluetooth"` for [Bluetooth](#bluetooth), `"updates"` for [the updates](#the-updates), `"tray"` for [the tray](#the-tray), `"switch"`, `"clock"`, and `"spacer"` for room, as often as you like. | `{ "os" }` |
+| `left` | The widgets at the bar's start, its top on a bar down a side, by name, in order: any of `"os"` for [the OS](#the-os), `"launcher"` for [the launcher](#the-launcher), `"workspaces"` for [the workspaces](#the-workspaces), `"layout"` for [the layout](#the-layout), `"net"` for [the traffic](#the-traffic), `"system"` and `"gpu"` for [the system and the GPU](#the-system-and-the-gpu), `"sound"` for [the sound](#the-sound), `"network"` for [the network](#the-network), `"vpn"` for [the VPN](#the-vpn), `"bluetooth"` for [Bluetooth](#bluetooth), `"updates"` for [the updates](#the-updates), `"notifications"` for [the notifications](#the-notifications), `"tray"` for [the tray](#the-tray), `"switch"`, `"clock"`, and `"spacer"` for room, as often as you like. | `{ "os" }` |
 | `center` | The widgets round the bar's middle, as `left`. | `{}` |
 | `right` | The widgets toward the bar's end, its bottom on a bar down a side, as `left`. | `{ "switch", "clock" }` |
 | `capsule` | A rounded box round each widget: see below. | |
@@ -331,6 +331,14 @@ With `width` and `inverse_radius` both at 0 there is no frame. With either set, 
 |---|---|---|
 | `capsule` | As the clock's. | `false` |
 
+| `notifications` | Values | Default |
+|---|---|---|
+| `capsule` | As the clock's. | `false` |
+| `serve` | `true` shows [the notifications](#the-notifications) apps send, under the bell. While another program, such as mako or swaync, shows them, tonish waits for it to stop. `false` leaves them to other programs. | `true` |
+| `timeout` | How long a notification shows where its app leaves that to tonish, in milliseconds, from 1000 to 30000. | `5000` |
+| `shown` | How many notifications show at once, from 1 to 5. | `3` |
+| `history` | How many notifications the bell's panel keeps, the newest, from 0 to 200. | `50` |
+
 | `workspaces` | Values | Default |
 |---|---|---|
 | `capsule` | As the clock's. | `false` |
@@ -345,6 +353,17 @@ With `width` and `inverse_radius` both at 0 there is no frame. With either set, 
 | `panel` | What a click on the widget opens: `"tiles"`, a small picture of each workspace, or a `"list"` with the window last used on each. | `"list"` |
 | `motion` | How the mark of the workspace in use moves to the next: `"glide"`, `"stretch"`, as a drop reaching over, or `"none"`. | `"stretch"` |
 
+| `layout` | Values | Default |
+|---|---|---|
+| `capsule` | As the clock's. | `false` |
+| `label` | `true` shows the layout's name after its picture, such as `master`, on a bar along the top. | `false` |
+| `announce` | `true` brings [the layout's](#the-layout) hover out of the bar for a moment when the layout in view changes, from the old layout to the new. | `true` |
+| `columns` | `true` hangs a tab with a dash for each column under the picture, on a scrolling workspace with columns out of view. | `true` |
+| `icon_size` | The box the picture fits, in pixels, from 0 to 48. `0` makes it as large as the other icons on the bar, [`icons.size`](#the-settings). | `0` |
+| `text_size` | The name's size, as a share of [`font.size`](#the-settings), from 0.6 to 1.5. | `1` |
+| `color` | The picture's colour: `"icons"`, the one [`icons.color`](#the-settings) gives the other icons on the bar, or any colour `icons.color` takes. Anything else is an error. | `"icons"` |
+| `label_color` | The name's colour: `"faint"`, the text's at its faintest, or any colour `icons.color` takes. Anything else is an error. | `"faint"` |
+
 Pixels here are tonish's pixels: logical pixels, as your compositor counts them, times `scale`. At a `scale` of 1, on a monitor at scale 2, a thickness of 44 is 88 physical pixels, and at 1.5, 66; at a `scale` of 1.5 on a monitor at scale 2, it is 66 logical pixels and 132 physical ones.
 
 ## The colours
@@ -357,7 +376,7 @@ Any change of colours, of the scheme, its side or the desktop's preference, cros
 
 ## The bar's widgets
 
-The bar holds widgets: [the OS](#the-os), [the launcher](#the-launcher), [the workspaces](#the-workspaces), [the traffic](#the-traffic), [the system and the GPU](#the-system-and-the-gpu), [the sound](#the-sound), [the network](#the-network), [the VPN](#the-vpn), [Bluetooth](#bluetooth), [the updates](#the-updates), [the tray](#the-tray), [the switch](#the-switch) and [the clock](#the-clock). `widgets` puts them in its three parts: `left` from the bar's start, `center` round its middle, and `right` toward its end, each part in the order its list gives, from left to right, or from top to bottom on a bar down a side. A widget in none of the lists is not on the bar. As shipped, the OS sits at the start, and the switch and the clock at the end, the switch only once it has a `command`. The other widgets are on no part, the traffic among them, since it pings a host outside your machine every few seconds; to have one, put it in a part, and since a list replaces the shipped one whole, name the others that part keeps too:
+The bar holds widgets: [the OS](#the-os), [the launcher](#the-launcher), [the workspaces](#the-workspaces), [the layout](#the-layout), [the traffic](#the-traffic), [the system and the GPU](#the-system-and-the-gpu), [the sound](#the-sound), [the network](#the-network), [the VPN](#the-vpn), [Bluetooth](#bluetooth), [the updates](#the-updates), [the notifications](#the-notifications), [the tray](#the-tray), [the switch](#the-switch) and [the clock](#the-clock). `widgets` puts them in its three parts: `left` from the bar's start, `center` round its middle, and `right` toward its end, each part in the order its list gives, from left to right, or from top to bottom on a bar down a side. A widget in none of the lists is not on the bar. As shipped, the OS sits at the start, and the switch and the clock at the end, the switch only once it has a `command`. The other widgets are on no part, the traffic among them, since it pings a host outside your machine every few seconds; to have one, put it in a part, and since a list replaces the shipped one whole, name the others that part keeps too:
 
 ```lua
 return { widgets = { right = { "net", "switch", "clock" } } }
@@ -392,18 +411,20 @@ With `hover.detail` `"detailed"`, as shipped, a heading names the lead figure an
 
 The hover takes no clicks and shows once each time the pointer comes onto the widget, and after a click on the widget, not until the pointer has left it and come back. It goes back into the bar a moment after the pointer leaves, or as a click on the widget opens the widget's panel, which grows out of the bar over it. What each widget's hover shows is under the widget. The `hover` settings shape them all.
 
+A widget may bring its hover out by itself to tell a change, as [the layout](#the-layout) does when the layout in view changes. Such a hover says what the lead figure was before it, faint, and an arrow to what it is now: on the simple one line, in place of the next figure, and on the detailed form, before the value in the heading. It goes back into the bar after a second and a half, unless the pointer rests on its widget then, which holds it as it holds any hover. It takes the place of another hover, but never comes out over a panel that hangs open from the bar, or over the settings.
+
 Earlier versions of tonish floated the hover on a card of its own, `hover.gap` under the bar. A file that still sets `hover.gap` works: tonish leaves the setting out, and each time it reads the file, as it starts and at every save, the [log](logging.md) warns `a setting tonish no longer has is left out`, with the setting and the file. The settings leave it out of `changes.luau` the next time they write it.
 
 ## Icons
 
 Every icon tonish draws comes from one set, `icons.set`, in one style, `icons.style`:
-- on the bar, the system's and the GPU's chip, memory and card, the speaker and the microphone, the network's wire and Wi-Fi, the VPN's shield, Bluetooth, the updates' package, the launcher's glass, the switch's arrows and the special workspaces' pictures, with the badges on them;
+- on the bar, the system's and the GPU's chip, memory and card, the speaker and the microphone, the network's wire and Wi-Fi, the VPN's shield, Bluetooth, the updates' package, the notifications' bell and moon, the launcher's glass, the switch's arrows, the layout's pictures and the special workspaces' pictures, with the badges on them;
 - on the panels, their headings, the marks on the [hovers](#hovers), and the rows and buttons inside them, and the settings' heading;
 - the buttons drawn as an icon: a panel's × and pin, the chevrons, the check mark, the plus, and the settings' arrow back.
 
 The controls keep the looks [`controls`](#the-settings) gives them, and the dots that mark a state or a colour stay dots. The apps' icons, in the launcher, the tray and the workspaces, come from the apps and your icon theme, and [the OS's](#the-os) logo from your icon theme.
 
-On the bar, the widgets' icons fit one box, `icons.size` pixels square, as large as the text unless you set it, so that the widgets' icons stand as high as each other and line up with their figures; on a bar too thin for the box, the widgets shrink to fit, as any widget does. At rest, they take `icons.color`, and in a state worth telling, a colour of its own: a muted speaker, a connected device and updates waiting keep theirs, and what is off is fainter. The workspaces' pictures and every other place keep their own size and colour, such as a heading's badge in the accent, so `icons.size` and `icons.color` are the bar's alone.
+On the bar, the widgets' icons fit one box, `icons.size` pixels square, as large as the text unless you set it, so that the widgets' icons stand as high as each other and line up with their figures; on a bar too thin for the box, the widgets shrink to fit, as any widget does. At rest, they take `icons.color`, and in a state worth telling, a colour of its own: a muted speaker, a connected device and updates waiting keep theirs, and what is off is fainter. The workspaces' pictures and every other place keep their own size and colour, such as a heading's badge in the accent, so `icons.size` and `icons.color` are the bar's alone. The layout's picture takes them too, unless its own [`layout.icon_size` and `layout.color`](#the-settings) say otherwise.
 
 `icons.style` draws tonish's own icons in one of nine styles: Thin, Line, Bold and Square, lines of four weights; Duotone and Accent duotone, a line over a fill; Filled and Soft, solid shapes; and Glow, a thin line over a halo in the colour scheme's accent. The settings' [Icons section](#how-the-icons-look) shows them all.
 
@@ -616,11 +637,41 @@ A left click on it opens its panel, which has two pages: the packages, and Arch'
 
 The updates come from `checkupdates`, from pacman-contrib, which reads a copy of the package databases rather than the system's, the AUR's from `paru -Qua` or `yay -Qua`, and the news from Arch's feed, through `curl`; the terminal runs under `script`, from util-linux. tonish checks as a bar first takes the widget, every half hour, after an update and when asked, only while a bar holds the widget: a check that came due meanwhile runs as soon as one does. The news read are kept in `$XDG_STATE_HOME/tonish/news-read`. The updates have no message.
 
+## The notifications
+
+The notifications, `"notifications"` in [`widgets`](#the-bars-widgets), show a bell on the bar, with how many notifications you haven't seen on its corner in the accent, or a moon while Do not disturb is on, with the count faint. Its [hover](#hovers) says how many are new and how many of them are critical, or while Do not disturb is on, until when and how many wait.
+
+With `serve`, tonish shows the notifications apps send. Each comes out of the bar under the bell, on the monitor in focus on Hyprland, or elsewhere on the monitor the pointer was last on, where that monitor's bar holds the bell; else under the first bar that holds it; and where no bar holds it, from the middle of the bar on the monitor in focus. They hang from the bar as one column, the newest at the top, joined to the bar as a [hover](#hovers) is, with its corners as round as `hover.radius` and those that join it to the bar as `hover.inverse_radius`: a new one swells in at the top and pushes the others down. Each says its app, with the app's icon, how long ago it came, and a × that dismisses it; its summary; its body in two lines; a bar for its progress where the app tells one; the picture it sends, such as a sender's face or an album's cover, beside the text; and its actions as buttons. A low-urgency one is fainter, a critical one has a line in the alert colour along its lower edge, and one that goes by itself a thin line there that drains with its time. At most `shown` show at once; past them, a `+N more` pill under the column opens the bell's panel.
+
+A notification goes back into the bar after the time its app asks for, or after `timeout` where the app leaves that to tonish, and stays on the bell's panel. A critical one, and one whose app asks for it to stay, stays out until you close it. The pointer on the column holds every notification in it, and once the pointer leaves, each stays a second more at least. A click on a notification does what its app does at a click on it, mostly showing its window, and dismisses it; a button does its action, which dismisses it too, unless the app keeps it; and × dismisses it. A notification that replaces an earlier one, as a player's does at each track or a download's as it goes, changes in place.
+
+A left click on the bell opens its panel, which marks every notification seen and folds the column away. Under its heading, the Do not disturb tile has a switch, which turns it on until you turn it off, and a choice of how long it holds: for an hour, until 08:00, or until you turn it off. The History tile under it lists the last `history` notifications by app, the app with the newest first and its newest at the top, each with how long ago it came, its summary, its body up to four lines and its actions as buttons, and a dot on those you hadn't seen as the panel opened. With the pointer on one, × dismisses it, and a click on it does what its app does at a click and closes the panel. Each app has a Clear, and the tile a Clear all. Past the height the panel grows to, the history scrolls. Its switch, its choice and its buttons take the looks [`controls`](#how-the-controls-look) picks, a button the choice's.
+
+While Do not disturb is on, and on Hyprland while the monitor shows a fullscreen window, only critical notifications come out; the others go straight to the panel and the bell's count. tonish keeps the notifications and Do not disturb in memory alone: they go when tonish ends.
+
+Apps send their notifications on the session's D-Bus bus to whichever program owns `org.freedesktop.Notifications`, as the [Desktop Notifications Specification](https://specifications.freedesktop.org/notification/latest/) 1.3 has it. tonish takes the name where no other program has it; where one has, such as mako or swaync, tonish waits for it to let the name go, and the bell says that another program shows them meanwhile. It takes the name from no program. A body's markup shows as plain text, bold and links included, and its images, sounds and an action's activation token are left out. tonish serves the notifications from its start while `serve` is on, by the first monitor's settings, whether or not a bar holds the bell; without a session bus, it logs a warning, and the bell says that notifications are unavailable. `tonish msg notifications` prints how many are new, and its actions open, close or toggle the bell's panel, clear the notifications and set Do not disturb; see [Messages](running.md#messages).
+
 ## The workspaces
 
 The workspaces, `"workspaces"` in [`widgets`](#the-bars-widgets), are Hyprland's: a mark for each workspace, in the look `marks` and its own setting pick, the one in use lit, and the special workspaces after them, as `special` and `tag` say. `monitors` picks which monitors' workspaces a bar shows, and `motion` how the mark of the one in use moves to the next. A left click goes to a workspace, or shows or hides a special one; the wheel steps through the monitor's workspaces; a middle click opens the panel, which shows every workspace on every monitor with the windows on it, and the special ones, as `"tiles"` or as a `"list"`, each of which a click goes to or shows.
 
 tonish reads them from Hyprland's sockets, as `HYPRLAND_INSTANCE_SIGNATURE` names them, which tell at once when anything changes. Outside Hyprland, the widget takes no room on the bar, and in the settings shows a made-up desktop, so that its look can be chosen. tonish follows Hyprland from its start, whatever the bar holds, since the monitor in focus and the tray's windows need it too. The workspaces have no message.
+
+## The layout
+
+The layout, `"layout"` in [`widgets`](#the-bars-widgets), shows how Hyprland tiles the workspace in view on the bar's monitor, or the special workspace shown over it, by a picture of its layout: a main window beside the rest for `master`, columns on a strip wider than the monitor for `scrolling`, each window split from the last for `dwindle`, one window over the others for `monocle`, and two windows apart for a layout from Lua or a plugin. With `label`, the layout's name follows the picture, as Hyprland names it. The picture takes the bar's icon box and colour unless `icon_size` and `color` give it its own, and the name is faint unless `label_color` gives it a colour, at `text_size` times the bar's text. Its [hover](#hovers) leads with the layout, then the workspace and how many windows it tiles. It has no panel: a click on it opens nothing.
+
+When the layout in view changes, at a key that changes it or on a switch to a workspace that tiles another way, its hover comes out of the bar under it for a second and a half and says the change: the old layout faint, an arrow, and the new one, such as `scrolling → master`. A bar on each monitor tells its own monitor's change. `announce = false` leaves the hover in, and the picture alone changes.
+
+On a scrolling workspace with columns out of view, a low tab hangs from the bar under the picture, with a dash for each column, the columns in view in the accent and the others faint, so that you see whether the view is at the start of the row, in the middle or at the end. The tab grows longer for more columns, as long as the picture for three or fewer, and past seven it shows the seven round the view, the dash at an end shorter and fainter where more columns lie beyond it. The hover then says which columns are in view too, such as `Columns 2–3 of 5`. The tab goes back into the bar once every column is in view, on another layout, over a fullscreen window, and with `columns = false`. tonish finds the columns from where Hyprland places the tiled windows, which it does past the monitor's edges for the columns out of view, and reads them again at each change of the focus. A scroll that only slides the view, without moving the focus, shows at Hyprland's next event.
+
+Hyprland tells nothing when a workspace's layout changes, so the widget learns of it at Hyprland's next event, such as a window opening or the focus moving. A key that changes the layout can run [`tonish msg layout`](running.md#messages), which reads Hyprland again at once, so that the picture and the hover follow at once. In a Lua config, dispatch it after the rule that changes the layout:
+
+```lua
+hl.dispatch(hl.dsp.exec_cmd("tonish msg layout"))
+```
+
+tonish reads the layouts from Hyprland's sockets, as it reads the workspaces. Outside Hyprland, or where Hyprland names no workspace's layout, the widget takes no room on the bar, and in the settings shows a made-up desktop, so that its look can be chosen.
 
 ## Panels
 
@@ -710,7 +761,7 @@ A monitor that appears while tonish runs, and that the file fails for, gets the 
 - **An empty `font.family`, a `font.size` under 1, or a `font.weight` outside 1 to 1000** is an error, and so is the same in `net.font`.
 - **A colour that isn't `#rrggbb` or `#rrggbbaa`**, such as `"red"`, is an error.
 - **A widget the `widgets` lists don't know**, or one but `"spacer"` twice in the same list, is an error, which names the widgets there are.
-- **A number of `panel`, `hover`, `widgets.capsule`, `net`, `system`, `gpu`, `launcher`, `sound` or `tray` outside the range its table gives**, such as `net.seconds = 2`, is an error. So is a blank `net.ping_host`, a launcher mode's `color` that is none of `"accent"`, `"second"` and `"alert"`, nor `"#rrggbb"`, and a word of `tray.click`, `hover.detail`, its old name `hover.layout`, `hover.style`, or `workspaces` that its table doesn't list.
+- **A number of `panel`, `hover`, `widgets.capsule`, `net`, `system`, `gpu`, `launcher`, `sound`, `tray`, `notifications` or `layout` outside the range its table gives**, such as `net.seconds = 2`, is an error. So is a blank `net.ping_host`, a launcher mode's `color` that is none of `"accent"`, `"second"` and `"alert"`, nor `"#rrggbb"`, a `layout.color` or `layout.label_color` that is none of the words its table gives, nor `"#rrggbb"`, and a word of `tray.click`, `hover.detail`, its old name `hover.layout`, `hover.style`, or `workspaces` that its table doesn't list.
 - **A spring that would never move or never stop**, with a `stiffness` under 1 or a `damping` under 0.05, is an error. So is a `detaching.distance` under 20 pixels, where the neck starts, or a `pull` outside 0 to 0.9: at 1 the bar would hold the panel for good.
 
 At start, a broken file is an error that ends tonish: it prints what's wrong and exits with 1.

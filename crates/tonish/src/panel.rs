@@ -122,10 +122,12 @@ pub enum Component {
     Sound(crate::widgets::sound::Sound),
     Tray(crate::widgets::tray::Tray),
     Workspaces(crate::widgets::workspaces::Workspaces),
+    Layout(crate::widgets::layout::Layout),
     Network(crate::widgets::network::Network),
     Vpn(crate::widgets::vpn::Vpn),
     Bluetooth(crate::widgets::bluetooth::Bluetooth),
     Updates(crate::widgets::updates::Updater),
+    Notifications(crate::widgets::notifications::Bell),
     /// Room along the bar, this long.
     Spacer(f32),
 }
@@ -231,10 +233,12 @@ fn own_capsule(name: &str, config: &Config) -> bool {
         "sound" => config.sound.capsule,
         "tray" => config.tray.capsule,
         "workspaces" => config.workspaces.capsule,
+        "layout" => config.layout.capsule,
         "network" => config.network.capsule,
         "vpn" => config.vpn.capsule,
         "bluetooth" => config.bluetooth.capsule,
         "updates" => config.updates.capsule,
+        "notifications" => config.notifications.capsule,
         _ => false,
     }
 }
@@ -273,9 +277,19 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
             size,
             fit,
         ))),
+        "notifications" => Some(Component::Notifications(
+            crate::widgets::notifications::Bell::new(&config.notifications, &symbols, size, fit),
+        )),
         "workspaces" => Some(Component::Workspaces(
             crate::widgets::workspaces::Workspaces::new(&config.workspaces, size, fit),
         )),
+        "layout" => Some(Component::Layout(crate::widgets::layout::Layout::new(
+            &config.layout,
+            &symbols,
+            size,
+            fit,
+            fonts,
+        ))),
         "sound" => Some(Component::Sound(crate::widgets::sound::Sound::new(
             &config.sound,
             &symbols,
@@ -667,10 +681,12 @@ impl Component {
             Component::Sound(s) => s.across(),
             Component::Tray(t) => t.across(),
             Component::Workspaces(w) => w.across(),
+            Component::Layout(l) => l.across(),
             Component::Network(n) => n.across(),
             Component::Vpn(v) => v.across(),
             Component::Bluetooth(b) => b.across(),
             Component::Updates(u) => u.across(),
+            Component::Notifications(b) => b.across(),
             Component::Spacer(_) => 0.0,
         }
     }
@@ -686,10 +702,12 @@ impl Component {
             Component::Sound(s) => s.length(),
             Component::Tray(t) => t.length(),
             Component::Workspaces(w) => w.length(),
+            Component::Layout(l) => l.length(),
             Component::Network(n) => n.length(),
             Component::Vpn(v) => v.length(),
             Component::Bluetooth(b) => b.length(),
             Component::Updates(u) => u.length(),
+            Component::Notifications(b) => b.length(),
             Component::Spacer(length) => *length,
         }
     }
@@ -705,10 +723,12 @@ impl Component {
             Component::Sound(s) => Some(s),
             Component::Tray(t) => Some(t),
             Component::Workspaces(w) => Some(w),
+            Component::Layout(l) => Some(l),
             Component::Network(n) => Some(n),
             Component::Vpn(v) => Some(v),
             Component::Bluetooth(b) => Some(b),
             Component::Updates(u) => Some(u),
+            Component::Notifications(b) => Some(b),
         }
     }
 
@@ -723,10 +743,12 @@ impl Component {
             Component::Sound(s) => s.draw(scene, center, pen),
             Component::Tray(t) => t.draw(scene, center, pen),
             Component::Workspaces(w) => w.draw(scene, center, pen),
+            Component::Layout(l) => l.draw(scene, center, pen),
             Component::Network(n) => n.draw(scene, center, pen),
             Component::Vpn(v) => v.draw(scene, center, pen),
             Component::Bluetooth(b) => b.draw(scene, center, pen),
             Component::Updates(u) => u.draw(scene, center, pen),
+            Component::Notifications(b) => b.draw(scene, center, pen),
             Component::Spacer(_) => {}
         }
     }

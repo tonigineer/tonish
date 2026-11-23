@@ -1,8 +1,9 @@
-//! What a widget shows while the pointer rests on it: the figure it leads
-//! with and a few facts, each by a picture or a dot in a colour, on a small
-//! badge hanging from the bar under the widget, joined to it by concave
-//! corners so that it reads as part of the bar, in the style `hover.style`
-//! picks.
+//! What a widget shows while the pointer rests on it, or as the shell
+//! brings it out to say a change: the figure it leads with, what that was
+//! before a change, and a few facts, each by a picture or a dot in a
+//! colour, on a small badge hanging from the bar under the widget, joined
+//! to it by concave corners so that it reads as part of the bar, in the
+//! style `hover.style` picks.
 //!
 //! A widget only builds its [`Hover`]. This module alone lays it out,
 //! draws it and caps how many facts show, so that every widget's hover is
@@ -29,6 +30,9 @@ pub struct Hover {
     /// What the detailed form's heading says, in place of the lead's label.
     title: Option<String>,
     lead: Figure,
+    /// What the lead was before it changed, which the hover says it came
+    /// from.
+    before: Option<Figure>,
     trend: Option<Trend>,
     facts: Vec<Figure>,
 }
@@ -103,6 +107,7 @@ impl Hover {
         Self {
             title: None,
             lead: Figure::new(mark, tone, label, value),
+            before: None,
             trend: None,
             facts: Vec::new(),
         }
@@ -110,6 +115,14 @@ impl Hover {
 
     pub(crate) fn titled(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
+        self
+    }
+
+    /// Changed to the lead from `value`, by its `mark`, which shows before
+    /// the lead, faint, with an arrow to it. The simple form says only the
+    /// change, as its one line has no room left for a fact after it.
+    pub(crate) fn from(mut self, mark: Mark, value: impl Into<String>) -> Self {
+        self.before = Some(Figure::new(mark, Tone::Faint, "", value));
         self
     }
 
@@ -149,6 +162,13 @@ impl Hover {
     fn heading(&self) -> &str {
         self.title.as_deref().unwrap_or(&self.lead.label)
     }
+
+    /// What the detailed form's heading sets before the lead's value,
+    /// faint, where it changed: what it was, and an arrow.
+    fn change(&self) -> Option<String> {
+        let b = self.before.as_ref()?;
+        Some(format!("{} {ARROW} ", b.value))
+    }
 }
 
 /// What the widgets' tests read of a hover they built, since nothing else
@@ -165,6 +185,11 @@ impl Hover {
 
     pub(crate) fn trend_values(&self) -> Option<&[f32]> {
         self.trend.as_ref().map(|t| t.values.as_slice())
+    }
+
+    /// The value the lead changed from, where [`Hover::from`] gave one.
+    pub(crate) fn before(&self) -> Option<&str> {
+        self.before.as_ref().map(|b| b.value.as_str())
     }
 }
 
@@ -222,6 +247,8 @@ const UNDER_TREND: f32 = 0.3;
 const FILL: f32 = 0.18;
 /// The faint text's share of the text's colour.
 const FAINT: f32 = 0.55;
+/// Between what a figure was and what it is now.
+const ARROW: &str = "→";
 
 /// In logical pixels, the width of the line along an underlined badge's
 /// far side, at its middle.
@@ -238,19 +265,25 @@ pub(crate) fn size(h: &Hover, fonts: &mut Fonts, em: f32, look: &HoverLook) -> (
     let (width, height) = match look.detail {
         HoverDetail::Simple => {
             let value = fonts.measure(Family::Sans, &h.lead.value, em);
-            let after = match (&h.trend, h.facts.first()) {
-                (Some(_), _) => (MARK.1 + SIMPLE_TREND.0) * em,
-                (None, Some(f)) => {
+            let after = match (&h.before, &h.trend, h.facts.first()) {
+                (Some(_), ..) => 0.0,
+                (None, Some(_), _) => (MARK.1 + SIMPLE_TREND.0) * em,
+                (None, None, Some(f)) => {
                     2.0 * MARK.1 * em
                         + fonts.measure(Family::Sans, "·", em)
                         + fonts.measure(Family::Sans, &f.glance(), em)
                 }
-                (None, None) => 0.0,
+                (None, None, None) => 0.0,
             };
-            (mark + value + after, LINE.0 * em)
+            let before = (h.before.as_ref()).map_or(0.0, |b| {
+                let mut measure = |text: &str| fonts.measure(Family::Sans, text, em);
+                mark + measure(&b.value) + measure(ARROW) + 2.0 * MARK.1 * em
+            });
+            (before + mark + value + after, LINE.0 * em)
         }
         HoverDetail::Detailed => {
-            let mut width = mark + pair(fonts, h.heading(), &h.lead.value, em);
+            let value = h.change().unwrap_or_default() + &h.lead.value;
+            let mut width = mark + pair(fonts, h.heading(), &value, em);
             let mut height = LINE.0 * em;
             if let Some(trend) = &h.trend {
                 let spread: f32 = (trend.spread().iter())
@@ -432,22 +465,43 @@ pub(crate) fn draw(
     let top = p0.y + PAD.1 * em;
     let y = top + LINE.0 * em / 2.0;
     let lead = &h.lead;
+    let mut start = x0;
+    if let Some(b) = h
+        .before
+        .as_ref()
+        .filter(|_| look.detail == HoverDetail::Simple)
+    {
+        draw_mark(scene, pen, b.mark, Point::new(start, y), em, paint(b.tone));
+        let x = start + (MARK.0 + MARK.1) * em;
+        pen.write(
+            scene,
+            &b.value,
+            Point::new(x, y),
+            Align::Start,
+            em,
+            ink(FAINT),
+        );
+        let x = x + pen.width(&b.value, em) + MARK.1 * em;
+        pen.write(scene, ARROW, Point::new(x, y), Align::Start, em, ink(FAINT));
+        start = x + pen.width(ARROW, em) + MARK.1 * em;
+    }
     draw_mark(
         scene,
         pen,
         lead.mark,
-        Point::new(x0, y),
+        Point::new(start, y),
         em,
         paint(lead.tone),
     );
-    let after = x0 + (MARK.0 + MARK.1) * em;
+    let after = start + (MARK.0 + MARK.1) * em;
     match look.detail {
         HoverDetail::Simple => {
             let at = Point::new(after, y);
             pen.write(scene, &lead.value, at, Align::Start, em, ink(0.92));
             let x = after + pen.width(&lead.value, em) + MARK.1 * em;
-            match (&h.trend, h.facts.first()) {
-                (Some(trend), _) => {
+            match (&h.before, &h.trend, h.facts.first()) {
+                (Some(_), ..) => {}
+                (None, Some(trend), _) => {
                     let (w, tall) = (SIMPLE_TREND.0 * em, SIMPLE_TREND.1 * em);
                     let rect = [
                         Point::new(x, y - tall / 2.0),
@@ -456,13 +510,13 @@ pub(crate) fn draw(
                     let color = paint(lead.tone);
                     sparkline::draw(scene, pen, &trend.values, rect, color, FILL);
                 }
-                (None, Some(f)) => {
+                (None, None, Some(f)) => {
                     pen.write(scene, "·", Point::new(x, y), Align::Start, em, ink(FAINT));
                     let x = x + pen.width("·", em) + MARK.1 * em;
                     let at = Point::new(x, y);
                     pen.write(scene, &f.glance(), at, Align::Start, em, ink(FAINT));
                 }
-                (None, None) => {}
+                (None, None, None) => {}
             }
         }
         HoverDetail::Detailed => {
@@ -477,6 +531,10 @@ pub(crate) fn draw(
                 (value, ink(0.92)),
                 em,
             );
+            if let Some(change) = h.change() {
+                let at = Point::new(x1 - pen.width(value, em), y);
+                pen.write(scene, &change, at, Align::End, em, ink(FAINT));
+            }
             let mut top = top + LINE.0 * em;
             let small = SMALL * em;
             if let Some(trend) = &h.trend {
@@ -745,6 +803,82 @@ mod tests {
         let (color, opacity) = line(false);
         assert_eq!(color, Rgba::from_rgb(r, g, b, 1.0));
         assert!((opacity - 0.6).abs() < 0.01, "{opacity}");
+    }
+
+    /// The layout's as it changed to master from scrolling, as the layout
+    /// widget's announcement has it.
+    fn changed() -> Hover {
+        let master = Mark::Symbol(Symbol::LayoutMaster);
+        Hover::lead(master, Tone::Accent, "Layout", "master")
+            .fact(Mark::Dot, Tone::Second, "Workspace", "1")
+            .from(Mark::Symbol(Symbol::LayoutScrolling), "scrolling")
+    }
+
+    /// The lines of text, in the order they were written.
+    fn text_boxes(scene: &Scene) -> Vec<[Point; 2]> {
+        (scene.shapes.iter())
+            .filter(|s| s.coverage().is_some())
+            .map(|s| s.bounds())
+            .collect()
+    }
+
+    /// Along one line: what it was by its mark, the arrow, then the lead by
+    /// its own, all on the card, and the fact left out.
+    #[test]
+    fn a_hover_from_another_draws_it_faint_before_an_arrow() {
+        let t = Theme::builtin();
+        let simple = look(HoverDetail::Simple, true);
+        let (scene, icons) = drawn(|| drawn_on(&changed(), &simple));
+        let faint = t.on_surface.alpha(FAINT);
+        assert_eq!(texts(&scene), [faint, faint, t.on_surface.alpha(0.92)]);
+        let marks: Vec<_> = icons.iter().map(|i| (i.symbol, i.color)).collect();
+        let want = [
+            (Symbol::LayoutScrolling, Tone::Faint.color(&t)),
+            (Symbol::LayoutMaster, t.primary),
+        ];
+        assert_eq!(marks, want);
+        let [was, arrow, now] = text_boxes(&scene)[..] else {
+            panic!("three lines of text");
+        };
+        let (from, to) = (icons[0].center.x, icons[1].center.x);
+        assert!(
+            from < was[0].x && was[1].x < arrow[0].x,
+            "{was:?} {arrow:?}"
+        );
+        assert!(arrow[1].x < to && to < now[0].x, "{arrow:?} {to} {now:?}");
+        let (width, _) = sized(&changed(), HoverDetail::Simple);
+        assert!(now[1].x <= width - PAD.0 * EM + 1.0, "{now:?} on {width}");
+    }
+
+    /// Before the lead's value, at the heading's end, and faint; the lead's
+    /// mark alone, as the heading has room for one.
+    #[test]
+    fn a_detailed_hover_from_another_says_it_in_its_heading() {
+        let t = Theme::builtin();
+        let detailed = look(HoverDetail::Detailed, true);
+        let (scene, icons) = drawn(|| drawn_on(&changed(), &detailed));
+        let (heading, value) = (t.on_surface.alpha(0.95), t.on_surface.alpha(0.92));
+        let faint = t.on_surface.alpha(FAINT);
+        assert_eq!(texts(&scene), [heading, value, faint, faint, value]);
+        let boxes = text_boxes(&scene);
+        let (label, now, was) = (boxes[0], boxes[1], boxes[2]);
+        assert!(label[1].x < was[0].x && was[1].x <= now[0].x, "{was:?}");
+        assert!((was[0].y + was[1].y - now[0].y - now[1].y).abs() < 4.0);
+        let symbols: Vec<_> = icons.iter().map(|i| i.symbol).collect();
+        assert_eq!(symbols, [Symbol::LayoutMaster]);
+        let (width, _) = sized(&changed(), HoverDetail::Detailed);
+        assert!(now[1].x <= width - PAD.0 * EM + 1.0, "{now:?} on {width}");
+    }
+
+    /// Its one line has no room left for them after the change.
+    #[test]
+    fn a_simple_hover_from_another_leaves_out_its_trend_and_facts() {
+        let simple = look(HoverDetail::Simple, true);
+        let h = with_trend(2).from(Mark::Symbol(Symbol::Cpu), "40%");
+        assert!(sparkline(&drawn_on(&h, &simple)).is_empty());
+        let h = without_trend(3).from(Mark::Symbol(Symbol::Calendar), "Friday");
+        let written = texts(&drawn_on(&h, &simple)).len();
+        assert_eq!(written, 3, "what it was, the arrow and the date");
     }
 
     /// The lead's and each fact's that is a symbol, as large as the mark's

@@ -164,6 +164,13 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             label: false,
         },
         updates: UpdatesSettings { capsule: false },
+        notifications: NotificationsSettings {
+            capsule: false,
+            serve: true,
+            timeout: 5000.0,
+            shown: 3.0,
+            history: 50.0,
+        },
         workspaces: WorkspacesSettings {
             capsule: false,
             marks: "names".into(),
@@ -176,6 +183,16 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             empty: false,
             panel: "list".into(),
             motion: "stretch".into(),
+        },
+        layout: LayoutSettings {
+            capsule: false,
+            label: false,
+            announce: true,
+            columns: true,
+            icon_size: 0.0,
+            text_size: 1.0,
+            color: "icons".into(),
+            label_color: "faint".into(),
         },
         tray: TraySettings {
             capsule: false,
@@ -320,8 +337,10 @@ fn the_shipped_file_sets_every_setting() {
             "hud",
             "icons",
             "launcher",
+            "layout",
             "net",
             "network",
+            "notifications",
             "os",
             "panel",
             "scale",
@@ -835,6 +854,93 @@ fn an_icon_colour_that_is_no_role_nor_hex_is_an_error() {
         let err = settings(&text).unwrap_err();
         assert!(err.starts_with("config.luau: icons.color: "), "{err}");
         assert!(err.contains("nor #rrggbb"), "{err}");
+    }
+}
+
+/// `shown` and `history` count, so that a part of one rounds to a whole.
+#[test]
+fn notifications_numbers_outside_their_ranges_are_errors_naming_them() {
+    for (key, value, range) in [
+        ("timeout", "999", "1000 to 30000"),
+        ("timeout", "30001", "1000 to 30000"),
+        ("shown", "0", "1 to 5"),
+        ("shown", "6", "1 to 5"),
+        ("history", "-1", "0 to 200"),
+        ("history", "201", "0 to 200"),
+    ] {
+        let text = format!("return {{ notifications = {{ {key} = {value} }} }}");
+        let err = settings(&text).unwrap_err();
+        let at = format!("config.luau: notifications.{key}: ");
+        assert!(err.starts_with(&at), "{err}");
+        let outside = format!("{key} {value} is outside {range}");
+        assert!(err.contains(&outside), "{err}");
+    }
+    let text = "return { notifications = { timeout = 1000, shown = 2.4, history = 0 } }";
+    let n = settings(text).unwrap().notifications;
+    assert_eq!((n.timeout, n.shown, n.history), (1000.0, 2.0, 0.0));
+}
+
+#[test]
+fn layout_icon_size_past_48_is_an_error_naming_it() {
+    for size in ["-1", "49"] {
+        let text = format!("return {{ layout = {{ icon_size = {size} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(err.starts_with("config.luau: layout.icon_size: "), "{err}");
+        assert!(
+            err.contains(&format!("icon_size {size} is outside 0 to 48")),
+            "{err}"
+        );
+    }
+    let text = "return { layout = { icon_size = 48 } }";
+    assert_eq!(settings(text).unwrap().layout.icon_size, 48.0);
+}
+
+#[test]
+fn layout_text_size_outside_0_6_to_1_5_is_an_error_naming_it() {
+    for size in [0.6, 1.5] {
+        let text = format!("return {{ layout = {{ text_size = {size} }} }}");
+        assert_eq!(settings(&text).unwrap().layout.text_size, size);
+    }
+    for size in ["0.5", "1.6"] {
+        let text = format!("return {{ layout = {{ text_size = {size} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(err.starts_with("config.luau: layout.text_size: "), "{err}");
+        let outside = format!("text_size {size} is outside 0.6 to 1.5");
+        assert!(err.contains(&outside), "{err}");
+    }
+}
+
+/// The picture's take `icons.color`'s colours and the icons' own, and the
+/// name's the same but faint for the icons'.
+#[test]
+fn a_layout_colour_that_is_no_word_nor_hex_is_an_error_naming_the_words() {
+    let set = |key: &str, color: &str| {
+        settings(&format!(r#"return {{ layout = {{ {key} = "{color}" }} }}"#))
+    };
+    for color in [
+        "icons", "text", "dimmed", "accent", "second", "alert", "#3080c0",
+    ] {
+        assert_eq!(set("color", color).unwrap().layout.color, color);
+    }
+    for color in [
+        "faint", "text", "dimmed", "accent", "second", "alert", "#3080c0",
+    ] {
+        assert_eq!(set("label_color", color).unwrap().layout.label_color, color);
+    }
+    let words = r#""text", "dimmed", "accent", "second" and "alert", nor #rrggbb"#;
+    for (key, color, first) in [
+        ("color", "faint", "icons"),
+        ("color", "#30c", "icons"),
+        ("label_color", "icons", "faint"),
+        ("label_color", "lilac", "faint"),
+    ] {
+        let err = set(key, color).unwrap_err();
+        assert!(
+            err.starts_with(&format!("config.luau: layout.{key}: ")),
+            "{err}"
+        );
+        let named = format!(r#"color "{color}" is none of "{first}", {words}"#);
+        assert!(err.contains(&named), "{err}");
     }
 }
 

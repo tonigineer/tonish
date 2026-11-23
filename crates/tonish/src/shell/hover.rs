@@ -4,6 +4,7 @@ use engine::{On, OutputId, SurfaceId};
 use jiff::Zoned;
 
 use super::{Content, Shell, Spot};
+use crate::widgets::Hover;
 
 /// A widget the pointer rests on, since when, and whether its hover has
 /// shown, which it does once for each time the pointer comes onto it, and
@@ -19,10 +20,26 @@ pub(super) struct Resting {
     pub(super) shown: bool,
 }
 
+/// A widget's hover brought out without the pointer, to say that what the
+/// widget shows changed: where, its card, and until when it shows, unless
+/// the pointer has come to rest on the widget since, which holds it as it
+/// holds any hover, with `None`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Announced {
+    pub(super) name: &'static str,
+    pub(super) at: Spot,
+    pub(super) card: u64,
+    pub(super) until: Option<Instant>,
+}
+
 /// How long the pointer rests on a widget before its hover shows, where
 /// its monitor's settings, `hover.delay`, are not to be had: the shipped
 /// delay, long enough that passing over the bar shows none.
 pub(super) const HOVER: Duration = Duration::from_millis(500);
+
+/// How long a hover brought out to say a change shows, as long as the
+/// sound's indicator shows a change of the volume.
+pub(super) const ANNOUNCE: Duration = crate::widgets::sound::indicator::SHOWN;
 
 /// How far the pointer may be from a press on a bar, in tonish's pixels,
 /// and still be where it pressed: a press passed on from the popup is
@@ -63,9 +80,11 @@ impl Shell {
                     })
                 }
             },
+            // An announcement stays its time, though the pointer passed
+            // over its widget on the way.
             None => {
                 self.resting = None;
-                if matches!(self.content, Content::Hover(_)) {
+                if matches!(self.content, Content::Hover(_)) && !self.announcing() {
                     self.close();
                 }
             }
@@ -128,6 +147,12 @@ impl Shell {
             return;
         }
         self.resting = Some(Resting { shown: true, ..r });
+        // The notifications' column hangs from the bell where its hover
+        // would, and shows more than it would.
+        let bell = r.name == crate::widgets::notifications::NAME;
+        if bell && (self.column.as_ref()).is_some_and(|c| c.output == r.at.output) {
+            return;
+        }
         let now = Zoned::now();
         let Some(hover) = (self.monitor(r.at.output))
             .and_then(|m| m.widget(r.at.surface, r.name))
@@ -135,20 +160,99 @@ impl Shell {
         else {
             return;
         };
-        let Some(c) = self.monitors.get(&r.at.output).map(|m| &m.config) else {
-            return;
-        };
-        let (look, font) = (c.hover, c.font.clone());
-        let em = font.size * look.size;
-        self.fonts.choose(&font);
-        let size = crate::widgets::hover::size(&hover, &mut self.fonts, em, &look);
         let under = Spot {
             middle: r.pointer,
             ..r.at
         };
-        if let Some(card) = self.hang_hover(under, size, &look) {
-            self.show(card, Content::Hover(r.name));
-            self.draw_popup_again();
+        self.hang_widget_hover(r.name, &hover, under);
+    }
+
+    /// `hover`, widget `name`'s, on a badge as large as its text under `at`
+    /// on the bar, as the active card. Returns the card's id, where it can
+    /// hang.
+    fn hang_widget_hover(&mut self, name: &'static str, hover: &Hover, at: Spot) -> Option<u64> {
+        let c = &self.monitors.get(&at.output)?.config;
+        let (look, font) = (c.hover, c.font.clone());
+        let em = font.size * look.size;
+        self.fonts.choose(&font);
+        let size = crate::widgets::hover::size(hover, &mut self.fonts, em, &look);
+        let card = self.hang_hover(at, size, &look)?;
+        let id = card.id();
+        self.show(card, Content::Hover(name));
+        self.draw_popup_again();
+        Some(id)
+    }
+
+    /// Brings the hover of widget `name` on monitor `output`'s bar out
+    /// under it without the pointer, as
+    /// [`Widget::announcement`](crate::widgets::Widget::announcement) has it, to
+    /// say that what the widget shows changed. It takes the place of
+    /// another hover, but never comes over a card the user opened, which
+    /// matters more, as [`Shell::show_hover`] waits for one.
+    pub(super) fn announce(&mut self, output: OutputId, name: &'static str) {
+        if self.loose() && !matches!(self.content, Content::Hover(_)) {
+            return;
+        }
+        let Some(at) = self.widget_on(output, name) else {
+            return;
+        };
+        let now = Zoned::now();
+        let Some(hover) = (self.monitor(output))
+            .and_then(|m| m.widget(at.surface, name))
+            .and_then(|w| w.announcement(&now))
+        else {
+            return;
+        };
+        if let Some(card) = self.hang_widget_hover(name, &hover, at) {
+            let until = Some(Instant::now() + ANNOUNCE);
+            self.announced = Some(Announced {
+                name,
+                at,
+                card,
+                until,
+            });
+        }
+    }
+
+    /// Whether the active card is an announced hover, still out for its
+    /// time.
+    pub(super) fn announcing(&self) -> bool {
+        let active = (self.popup.as_ref())
+            .filter(|p| !p.closing())
+            .map(crate::liquid::Card::id);
+        (self.announced).is_some_and(|a| a.until.is_some() && Some(a.card) == active)
+    }
+
+    /// When the announced hover's time is up, while it is out for it.
+    pub(super) fn announce_due(&self) -> Option<Instant> {
+        (self.announced)
+            .filter(|_| self.announcing())
+            .and_then(|a| a.until)
+    }
+
+    /// Asked with every [`App::to_redraw`](engine::App::to_redraw): an
+    /// announced hover goes back into the bar once its time is up, unless
+    /// the pointer rests on its widget then, and is forgotten once its card
+    /// has gone.
+    pub(super) fn step_announcement(&mut self) {
+        let Some(a) = self.announced else {
+            return;
+        };
+        let mut cards = (self.others.iter().map(|o| &o.card)).chain(&self.popup);
+        if !cards.any(|p| p.id() == a.card) {
+            self.announced = None;
+            return;
+        }
+        if self.announce_due().is_none_or(|due| due > Instant::now()) {
+            return;
+        }
+        if (self.resting).is_some_and(|r| r.name == a.name && r.at == a.at) {
+            self.announced = Some(Announced { until: None, ..a });
+            if let Some(r) = &mut self.resting {
+                r.shown = true;
+            }
+        } else {
+            self.close();
         }
     }
 }

@@ -8,6 +8,7 @@ edition.workspace = true
 renderer.workspace = true
 engine.workspace = true
 clap.workspace = true
+enumflags2.workspace = true
 jiff.workspace = true
 libloading.workspace = true
 mlua.workspace = true

@@ -18,10 +18,10 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use jiff::Zoned;
-use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Window};
+use renderer::{Circle, Point, Rgba, RoundedRect, Scene};
 use tracing::warn;
 
-use super::sheet::{HEADER, INSET, PAD, SPACE, Sheet};
+use super::sheet::{HEADER, INSET, PAD, SPACE, Sheet, clip};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
 use crate::fonts::{Face, Family};
@@ -171,38 +171,9 @@ pub(crate) fn key(key: engine::Key) -> bool {
     true
 }
 
-/// `text` in lines no wider than `width` in `face` at `size`, broken
-/// between words, and inside a word too long for a line of its own, as a
-/// link is.
+/// `text` in lines no wider than `width` in `face` at `size`.
 fn wrap(pen: &mut Pen, face: Face, text: &str, width: f32, size: f32) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut line = String::new();
-    for word in text.split(' ') {
-        let joined = if line.is_empty() {
-            word.to_owned()
-        } else {
-            format!("{line} {word}")
-        };
-        if pen.width_in(face, &joined, size) <= width {
-            line = joined;
-            continue;
-        }
-        if !line.is_empty() {
-            lines.push(std::mem::take(&mut line));
-        }
-        for c in word.chars() {
-            line.push(c);
-            if pen.width_in(face, &line, size) > width {
-                line.pop();
-                lines.push(std::mem::take(&mut line));
-                line.push(c);
-            }
-        }
-    }
-    if !line.is_empty() {
-        lines.push(line);
-    }
-    lines
+    crate::fonts::wrap(text, width, |line| pen.width_in(face, line, size))
 }
 
 /// The packages to update: those not left out.
@@ -245,31 +216,6 @@ fn progress(since: Option<Instant>) -> f32 {
     since.map_or(1.0, |s| {
         ease(s.elapsed().as_secs_f32() / MOTION.as_secs_f32())
     })
-}
-
-/// Clips what is pushed from now on to `rect` as well as to the window set
-/// already, its edges fading over `fade` where they are the inner ones.
-/// Returns the window before, to set again after.
-fn clip(scene: &mut Scene, rect: [Point; 2], fade: [f32; 4]) -> Option<Window> {
-    let outer = scene.set_window(None);
-    let mut w = Window { rect, fade };
-    if let Some(o) = outer {
-        let ([a, b], [c, d]) = (rect, o.rect);
-        if c.x > a.x {
-            (w.rect[0].x, w.fade[0]) = (c.x, o.fade[0]);
-        }
-        if c.y > a.y {
-            (w.rect[0].y, w.fade[1]) = (c.y, o.fade[1]);
-        }
-        if d.x < b.x {
-            (w.rect[1].x, w.fade[2]) = (d.x, o.fade[2]);
-        }
-        if d.y < b.y {
-            (w.rect[1].y, w.fade[3]) = (d.y, o.fade[3]);
-        }
-    }
-    scene.set_window(Some(w));
-    outer
 }
 
 /// News item `item`'s text in lines `g` grows to the panel's size: its

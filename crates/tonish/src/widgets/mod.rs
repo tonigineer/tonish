@@ -1,17 +1,21 @@
 //! Widgets on the bar. Each shows something there, opens a panel of its own
-//! at a left click on it, and answers the messages every widget answers
-//! to, as `tonish msg clock toggle` does for the clock: [`Widget`] is what
-//! the shell asks of each, so that a new one is a new type and a variant in
-//! [`Message`](crate::ipc::Message), not a change to the shell. The
-//! [`Switch`] sits among them on the bar, but only acts at a click.
+//! at a left click on it where it has one, and answers the messages every
+//! widget answers to, as `tonish msg clock toggle` does for the clock:
+//! [`Widget`] is what the shell asks of each, so that a new one is a new
+//! type and a variant in [`Message`](crate::ipc::Message), not a change to
+//! the shell. The [`Switch`] sits among them on the bar, but only acts at a
+//! click.
 
 pub mod bluetooth;
 pub mod clock;
 pub(crate) mod hover;
 pub mod launcher;
+pub mod layout;
 pub(crate) mod lines;
+pub(crate) mod markup;
 pub mod net;
 pub mod network;
+pub mod notifications;
 pub mod os;
 pub(crate) mod sheet;
 pub mod sound;
@@ -211,14 +215,7 @@ impl Pen<'_> {
         size: f32,
     ) -> String {
         let face = face.into();
-        if self.width_in(face, text, size) <= width {
-            return text.into();
-        }
-        let mut cut: String = text.into();
-        while !cut.is_empty() && self.width_in(face, &format!("{cut}…"), size) > width {
-            cut.pop();
-        }
-        format!("{}…", cut.trim_end())
+        crate::fonts::fit(text, width, |line| self.width_in(face, line, size))
     }
 }
 
@@ -262,7 +259,7 @@ pub const SPACER: &str = "spacer";
 /// Every widget there is, in the order the settings panel lists them. A
 /// new widget is a module here, a line here, a `Component` it makes in
 /// `panel.rs`, and its settings' rows in `settings/widgets/`.
-pub const KINDS: [Kind; 15] = [
+pub const KINDS: [Kind; 17] = [
     Kind {
         name: "os",
         title: "OS",
@@ -274,6 +271,10 @@ pub const KINDS: [Kind; 15] = [
     Kind {
         name: "workspaces",
         title: "Workspaces",
+    },
+    Kind {
+        name: "layout",
+        title: "Layout",
     },
     Kind {
         name: "net",
@@ -306,6 +307,10 @@ pub const KINDS: [Kind; 15] = [
     Kind {
         name: "updates",
         title: "Updates",
+    },
+    Kind {
+        name: "notifications",
+        title: "Notifications",
     },
     Kind {
         name: "tray",
@@ -353,6 +358,13 @@ pub trait Widget {
 
     /// Its panel's width and height, in logical pixels.
     fn panel_size(&self) -> (f32, f32);
+
+    /// Whether it has a panel for a click and the messages to open. Asked
+    /// apart from [`Widget::panel_size`], since a panel of no size is still
+    /// one: the launcher's opens folded into the bar.
+    fn has_panel(&self) -> bool {
+        true
+    }
 
     /// How far along the bar from its middle its panel hangs.
     fn panel_offset(&self) -> f32 {
@@ -432,6 +444,13 @@ pub trait Widget {
     /// anything.
     fn hover(&self, _now: &Zoned) -> Option<Hover> {
         None
+    }
+
+    /// What the same card shows as the shell brings it out without the
+    /// pointer, to say that what the widget shows changed, as the layout's
+    /// says from which layout.
+    fn announcement(&self, now: &Zoned) -> Option<Hover> {
+        self.hover(now)
     }
 }
 

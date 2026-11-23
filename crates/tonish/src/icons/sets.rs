@@ -234,6 +234,8 @@ fn pixelarticons(symbol: Symbol) -> Drawing {
         Symbol::Refresh => File("refresh"),
         Symbol::Install => File("download"),
         Symbol::News => File("article"),
+        Symbol::Bell => File("bell"),
+        Symbol::Moon => File("moon"),
         Symbol::Stop => File("stop"),
         Symbol::Exclude => File("minus-box"),
         Symbol::Include => File("plus-box"),
@@ -252,6 +254,8 @@ fn pixelarticons(symbol: Symbol) -> Drawing {
         Symbol::Check => File("check"),
         Symbol::Plus => File("plus"),
         Symbol::Undo => File("undo"),
+        Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
+        Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
 }
 
@@ -301,6 +305,8 @@ fn pepicons(symbol: Symbol) -> Drawing {
         Symbol::Refresh => File("arrows-spin"),
         Symbol::Install => File("cloud-down"),
         Symbol::News => File("bulletin-notice"),
+        Symbol::Bell => File("bell"),
+        Symbol::Moon => File("moon"),
         Symbol::Stop => File("square-filled"),
         Symbol::Exclude => File("minus-circle"),
         Symbol::Include => File("plus-circle"),
@@ -319,6 +325,8 @@ fn pepicons(symbol: Symbol) -> Drawing {
         Symbol::Check => File("checkmark"),
         Symbol::Plus => File("plus"),
         Symbol::Undo => Own,
+        Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
+        Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
 }
 
@@ -368,6 +376,8 @@ fn game_icons(symbol: Symbol) -> Drawing {
         Symbol::Refresh => File("cycle"),
         Symbol::Install => File("save-arrow"),
         Symbol::News => File("newspaper"),
+        Symbol::Bell => File("ringing-bell"),
+        Symbol::Moon => File("moon"),
         Symbol::Stop => File("plain-square"),
         Symbol::Exclude => File("interdiction"),
         Symbol::Include => File("health-normal"),
@@ -386,6 +396,8 @@ fn game_icons(symbol: Symbol) -> Drawing {
         Symbol::Check => File("check-mark"),
         Symbol::Plus => File("health-normal"),
         Symbol::Undo => File("anticlockwise-rotation"),
+        Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
+        Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
 }
 
@@ -435,6 +447,8 @@ fn fluent_emoji(symbol: Symbol) -> Drawing {
         Symbol::Refresh => File("counterclockwise-arrows-button"),
         Symbol::Install => File("inbox-tray"),
         Symbol::News => File("newspaper"),
+        Symbol::Bell => File("bell"),
+        Symbol::Moon => File("crescent-moon"),
         Symbol::Stop => File("stop-button"),
         Symbol::Exclude => File("no-entry"),
         Symbol::Include => File("plus"),
@@ -453,6 +467,8 @@ fn fluent_emoji(symbol: Symbol) -> Drawing {
         Symbol::Check => File("check-mark"),
         Symbol::Plus => File("plus"),
         Symbol::Undo => File("right-arrow-curving-left"),
+        Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
+        Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
 }
 
@@ -502,6 +518,8 @@ fn icon_park(symbol: Symbol) -> Drawing {
         Symbol::Refresh => File("refresh-one"),
         Symbol::Install => File("inbox-in"),
         Symbol::News => File("newspaper-folding"),
+        Symbol::Bell => File("remind"),
+        Symbol::Moon => File("moon"),
         Symbol::Stop => File("square"),
         Symbol::Exclude => File("reduce-one"),
         Symbol::Include => File("add-one"),
@@ -520,6 +538,8 @@ fn icon_park(symbol: Symbol) -> Drawing {
         Symbol::Check => File("correct"),
         Symbol::Plus => File("plus-cross"),
         Symbol::Undo => File("back"),
+        Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
+        Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
 }
 
@@ -569,6 +589,8 @@ fn solar(symbol: Symbol) -> Drawing {
         Symbol::Refresh => File("refresh-broken"),
         Symbol::Install => File("inbox-in-broken"),
         Symbol::News => File("document-text-broken"),
+        Symbol::Bell => File("bell-broken"),
+        Symbol::Moon => File("moon-broken"),
         Symbol::Stop => File("stop-broken"),
         Symbol::Exclude => File("minus-circle-broken"),
         Symbol::Include => File("add-circle-broken"),
@@ -587,6 +609,8 @@ fn solar(symbol: Symbol) -> Drawing {
         Symbol::Check => File("check-broken"),
         Symbol::Plus => File("add-broken"),
         Symbol::Undo => File("undo-left-broken"),
+        Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
+        Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
 }
 
@@ -636,6 +660,8 @@ fn kameleon(symbol: Symbol) -> Drawing {
         Symbol::Refresh => Own,
         Symbol::Install => File("download-cloud"),
         Symbol::News => File("newspaper"),
+        Symbol::Bell => Own,
+        Symbol::Moon => Own,
         Symbol::Stop => Own,
         Symbol::Exclude => Own,
         Symbol::Include => Own,
@@ -654,6 +680,8 @@ fn kameleon(symbol: Symbol) -> Drawing {
         Symbol::Check => Own,
         Symbol::Plus => Own,
         Symbol::Undo => Own,
+        Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
+        Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
 }
 
@@ -703,6 +731,8 @@ fn plump(symbol: Symbol) -> Drawing {
         Symbol::Refresh => File("synchronize"),
         Symbol::Install => File("download-box-2"),
         Symbol::News => File("news-paper"),
+        Symbol::Bell => File("bell"),
+        Symbol::Moon => File("moon-stars"),
         Symbol::Stop => Own,
         Symbol::Exclude => File("block-1"),
         Symbol::Include => Own,
@@ -721,6 +751,8 @@ fn plump(symbol: Symbol) -> Drawing {
         Symbol::Check => File("check-thick"),
         Symbol::Plus => Own,
         Symbol::Undo => File("rotate-left"),
+        Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
+        Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
 }
 

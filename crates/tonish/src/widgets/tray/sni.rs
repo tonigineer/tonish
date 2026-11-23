@@ -12,8 +12,6 @@
 //! Every call to an app is made on that thread, and times out soon: one
 //! that hangs must not hold the bar up, nor its menu a frame.
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
@@ -23,6 +21,7 @@ use zbus::MatchRule;
 use zbus::blocking::{Connection, MessageIterator, Proxy};
 use zbus::proxy::CacheProperties;
 
+use crate::icons::pixels::{Format, Pixels};
 use crate::sync::{self, lock, wait};
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
@@ -35,11 +34,7 @@ const MENU: &str = "com.canonical.dbusmenu";
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Look {
     Named(String),
-    Pixels {
-        size: (usize, usize),
-        argb: Arc<Vec<u8>>,
-        hash: u64,
-    },
+    Pixels(Pixels),
     Nothing,
 }
 
@@ -398,18 +393,11 @@ fn look(p: &Proxy) -> Look {
     let largest = (pixmaps.into_iter())
         .filter(|(w, h, d)| *w > 0 && *h > 0 && d.len() == (*w * *h * 4) as usize)
         .max_by_key(|(w, _, _)| *w);
-    match largest {
-        Some((w, h, argb)) => {
-            let mut hasher = DefaultHasher::new();
-            argb.hash(&mut hasher);
-            Look::Pixels {
-                size: (w as usize, h as usize),
-                argb: Arc::new(argb),
-                hash: hasher.finish(),
-            }
-        }
-        None => Look::Nothing,
-    }
+    (largest.and_then(|(w, h, argb)| {
+        let (w, h) = (w as usize, h as usize);
+        Pixels::new((w, h), w * 4, Format::Argb, argb)
+    }))
+    .map_or(Look::Nothing, Look::Pixels)
 }
 
 /// A name for an item that gives no title, from its id, which is often

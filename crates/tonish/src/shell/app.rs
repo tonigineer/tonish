@@ -15,7 +15,7 @@ use crate::liquid;
 use crate::restart::{self, Rebuild};
 use crate::settings;
 use crate::theme::schemes;
-use crate::widgets::launcher;
+use crate::widgets::{launcher, notifications};
 
 fn reply(text: impl Into<String>) -> Reply {
     Reply {
@@ -97,6 +97,7 @@ impl App for Shell {
             launcher::NAME,
             crate::widgets::sound::NAME,
             crate::widgets::workspaces::NAME,
+            notifications::NAME,
         ]
         .map(Content::Widget);
         if crate::icons::arrived() {
@@ -104,9 +105,11 @@ impl App for Shell {
                 self.draw_popup_again();
             }
             // The sound's faces and the workspaces' windows on the bar are
-            // apps' icons too.
+            // apps' icons too, as are the notifications' and their
+            // pictures.
             self.redraw_widget(crate::widgets::sound::NAME);
             self.redraw_widget(crate::widgets::workspaces::NAME);
+            self.redraw_column();
         }
         // Settings closed with the list of fonts open never draw a frame
         // without it, which would let its line's face go, so it goes once
@@ -163,6 +166,9 @@ impl App for Shell {
         }
         if crate::hyprland::changed() {
             self.fullscreen_changed();
+            self.layouts_changed();
+            self.tabs_changed();
+            self.redraw_widget(crate::widgets::layout::NAME);
             self.redraw_widget(crate::widgets::workspaces::NAME);
             if self.content == Content::Widget(crate::widgets::workspaces::NAME) {
                 self.panel_resized();
@@ -178,6 +184,16 @@ impl App for Shell {
             self.sound_changed();
         }
         self.step_indicator();
+        if notifications::changed() {
+            self.notifications_changed();
+            self.redraw_widget(notifications::NAME);
+            if self.content == Content::Widget(notifications::NAME) {
+                self.panel_resized();
+            }
+            // Do not disturb's end, which the bell wakes for.
+            self.tick = None;
+        }
+        self.step_column();
         match self.tick {
             None => self.tick(false),
             Some(due) if due <= Instant::now() => self.tick(true),
@@ -193,6 +209,7 @@ impl App for Shell {
             (_, None) => self.away = None,
             _ => {}
         }
+        self.step_announcement();
         self.show_hover();
         self.reap();
         std::mem::take(&mut self.redraw)
@@ -211,7 +228,9 @@ impl App for Shell {
             self.tick,
             handing_back,
             self.hover_due(),
+            self.announce_due(),
             self.indicator_due(),
+            self.column_due(),
             restart,
             self.live_due.filter(|_| self.live()),
             self.away
@@ -232,7 +251,7 @@ impl App for Shell {
         // A card opened from here on takes the grab, as a press lets it.
         self.from_key = false;
         self.pointer_moved(on);
-        if self.indicator_pressed(on, at, button) {
+        if self.indicator_pressed(on, at, button) || self.column_pressed(on, at, button) {
             return;
         }
         // A press on what the pointer rests on is what it came for: its
@@ -271,6 +290,13 @@ impl App for Shell {
             // A widget's panel opens from it, and closes at a click on it
             // too, as any other click on the bar closes a card.
             On::Surface(output, surface) => match self.widget_at(output, surface, at) {
+                // A widget without a panel is the bar elsewhere to any card
+                // but its own hover, which is all it has to show.
+                Some((name, ..)) if self.without_panel(output, surface, name) => {
+                    if self.loose() && !self.shows(Content::Hover(name)) {
+                        self.close();
+                    }
+                }
                 // Its panel, even beside a pinned one of the same widget: it
                 // grows out of the bar over the badge, which folds back
                 // into the bar under it.
@@ -312,7 +338,7 @@ impl App for Shell {
 
     fn moved(&mut self, on: On, at: (f32, f32)) {
         self.pointer_moved(on);
-        if self.indicator_moved(on, at) {
+        if self.indicator_moved(on, at) || self.column_moved(on, at) {
             return;
         }
         self.pointer_home(self.home(on, at));
@@ -362,7 +388,7 @@ impl App for Shell {
 
     /// Over the settings, the wheel scrolls their page.
     fn scrolled(&mut self, on: On, at: (f32, f32), scroll: Scroll) {
-        if self.indicator_scrolled(on, at, scroll) {
+        if self.indicator_scrolled(on, at, scroll) || self.column_scrolled(on) {
             return;
         }
         // Hyprland's grab keeps the wheel over the bar on the popup, as it
@@ -411,7 +437,7 @@ impl App for Shell {
     }
 
     fn left(&mut self, on: On) {
-        if self.indicator_left(on) {
+        if self.indicator_left(on) || self.column_left(on) {
             return;
         }
         if let On::Surface(output, surface) = on {
@@ -487,7 +513,7 @@ impl App for Shell {
     }
 
     fn cursor(&self, on: On, at: (f32, f32)) -> Cursor {
-        if self.indicator_pressable(on, at) {
+        if self.indicator_pressable(on, at) || self.column_pressable(on, at) {
             return Cursor::Pointer;
         }
         let active =
@@ -613,7 +639,9 @@ impl App for Shell {
             }
             On::Surface(output, _) => match self.extra(on) {
                 Some(Extra::Hud) => true,
+                Some(Extra::Tab) => self.tab_moving(output),
                 Some(Extra::Indicator) => self.indicator_moving(),
+                Some(Extra::Notifications) => self.column_moving(),
                 Some(Extra::Edge) => false,
                 None => launcher::moving() && launcher::output() == Some(output),
             },
@@ -634,6 +662,12 @@ impl App for Shell {
                 fps
             }
             on if self.extra(on) == Some(Extra::Hud) => Some(hud::FPS),
+            On::Surface(output, _) if self.extra(on) == Some(Extra::Notifications) => {
+                let fps = (self.monitors.get(&output))
+                    .map(|m| m.config.animation.max_fps)
+                    .filter(|fps| *fps > 0.0);
+                self.column_fps(fps)
+            }
             // The frame limit holds for the bars too, drawing always as well.
             On::Surface(output, _) => (self.monitors.get(&output))
                 .map(|m| m.config.animation.max_fps)
@@ -742,6 +776,8 @@ impl App for Shell {
                 reply(self.widget_message(launcher::NAME, action))
             }
             Some(Message::Vim) => reply(self.vim()),
+            Some(Message::Notifications { action }) => reply(self.notifications_message(action)),
+            Some(Message::Layout) => reply(self.layout_message()),
             None => reply(format!("error: unknown message {text:?}")),
         }
     }

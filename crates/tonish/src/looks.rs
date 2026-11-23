@@ -1,12 +1,14 @@
-//! How the settings panel's controls look: eighteen families, each with a
-//! slider, a toggle and a choice of their own, the first ten the same
-//! families in the same places as pleama's, so that one family for all
-//! three gives one design. The settings' `controls` section picks one for
-//! each.
+//! How the controls on the settings and the widgets' panels look: eighteen
+//! families, each with a slider, a toggle and a choice of their own, the
+//! first ten the same families in the same places as pleama's, so that one
+//! family for all three gives one design. The settings' `controls` section
+//! picks one for each. Each family has a button too, which takes the
+//! choice's family.
 //!
 //! Each drawing is in the control's own box, from its top-left corner:
 //! 36 by 20 for a toggle, as wide as it is given and 20 high for a slider,
-//! and 22 high for a choice. Their sizes and opacities are pleama's.
+//! and 22 high for a choice and a button. Their sizes and opacities are
+//! pleama's, and a button's are its choice's.
 
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape};
 use serde::Deserialize;
@@ -1178,6 +1180,205 @@ pub fn choice(
     }
 }
 
+/// The room a button's word keeps from either side of its box.
+const BUTTON_PAD: f32 = 10.0;
+
+/// A button that says `word` at `at`, its box's top-left corner, `width`
+/// wide and [`CHOICE`] high, lit by `hover`. A panel draws it in the
+/// choice's look: a button is a choice of one that acts rather than stays
+/// chosen, and so the two read as one design. The word is cut short where
+/// the box is too narrow for it.
+pub fn button(
+    scene: &mut Scene,
+    pen: &mut Pen,
+    look: Look,
+    at: Point,
+    width: f32,
+    word: &str,
+    hover: bool,
+    c: Ink,
+) {
+    let hv = level(hover);
+    let w = width;
+    let mut word_y = 11.0;
+    let mut size = WORD;
+    let mut text = word.to_owned();
+    let mut color = c.at(c.ink, 0.8 + 0.2 * hv);
+    {
+        let mut b = Box_ { scene, at };
+        match look {
+            Look::Soft => {
+                b.rect((0.0, 0.0), (w, 22.0), 11.0, c.at(c.ink, 0.07 + 0.05 * hv));
+            }
+            Look::Bold => {
+                b.rect((0.0, 0.0), (w, 22.0), 11.0, c.at(c.tone, 0.85 + 0.15 * hv));
+                color = c.at(c.tint, 1.0);
+            }
+            Look::Material => {
+                b.rect(
+                    (1.0, 1.0),
+                    (w - 2.0, 20.0),
+                    10.0,
+                    c.at(c.tone, c.wash(0.14) * hv),
+                );
+                b.stroke((0.75, 0.75), (w - 1.5, 20.5), 10.25, 1.5, c.at(c.ink, 0.35));
+                color = c.at(c.tone, 1.0);
+            }
+            Look::Square => {
+                b.rect((0.0, 0.0), (w, 22.0), 4.0, c.at(c.ink, 0.07 + 0.05 * hv));
+                b.stroke(
+                    (0.75, 0.75),
+                    (w - 1.5, 20.5),
+                    3.5,
+                    1.5,
+                    c.at(c.ink.mix(c.tone, hv), 0.25 + 0.35 * hv),
+                );
+            }
+            Look::Line => {
+                b.rect((0.0, 21.0), (w, 1.0), 0.0, c.at(c.ink, 0.15));
+                b.rect((8.0, 19.5), (w - 16.0, 2.0), 1.0, c.at(c.tone, hv));
+                word_y = 10.0;
+            }
+            Look::Field => {
+                b.rect((0.0, 0.0), (w, 22.0), 6.0, c.at(c.ink, 0.07 + 0.04 * hv));
+                b.rect((0.0, 0.0), (w, 22.0), 6.0, c.at(c.tone, c.wash(0.25) * hv));
+                b.rect((5.0, 5.0), (2.0, 12.0), 1.0, c.at(c.ink, 0.5 + 0.3 * hv));
+            }
+            Look::Dots => {
+                b.dot(
+                    (w / 2.0, 19.5),
+                    2.0,
+                    c.at(c.ink.mix(c.tone, hv), 0.3 + 0.7 * hv),
+                );
+                word_y = 9.0;
+            }
+            Look::Labels => {
+                b.rect(
+                    (2.0, 1.0),
+                    (w - 4.0, 20.0),
+                    10.0,
+                    c.at(c.ink.mix(c.tone, hv), 0.07 + c.wash(0.15) * hv),
+                );
+                // As its toggle says ON and OFF.
+                text = word.to_uppercase();
+                size = 8.5;
+            }
+            Look::Glow => {
+                b.rect((0.0, 0.0), (w, 22.0), 6.0, c.at(BLACK, c.deep(0.4)));
+                b.stroke(
+                    (0.5, 0.5),
+                    (w - 1.0, 21.0),
+                    5.5,
+                    1.0,
+                    c.at(c.ink, 0.12 + 0.1 * hv),
+                );
+                b.rect(
+                    (6.0, 19.0),
+                    (w - 12.0, 2.0),
+                    1.0,
+                    c.at(c.tone, 0.3 + 0.7 * hv),
+                );
+                b.rect(
+                    (2.0, 2.0),
+                    (w - 4.0, 18.0),
+                    4.5,
+                    c.at(c.tone, c.wash(0.15) * hv),
+                );
+                color = c.at(c.ink.mix(c.tone, hv), 0.85 + 0.15 * hv);
+            }
+            Look::Hardware => {
+                // A key in its groove, with a lamp as the toggle's rocker has.
+                b.rect((0.0, 0.0), (w, 22.0), 4.0, c.at(BLACK, c.deep(0.4)));
+                b.rect((2.0, 2.0), (w - 4.0, 18.0), 3.0, c.at(c.cap, 1.0));
+                b.stroke(
+                    (2.0, 2.0),
+                    (w - 4.0, 18.0),
+                    3.0,
+                    1.0,
+                    c.at(c.ink, 0.15 + 0.15 * hv),
+                );
+                b.dot((8.0, 11.0), 2.0, c.at(c.faint.mix(c.tone, hv), 1.0));
+            }
+            Look::Outline => {
+                b.stroke(
+                    (0.75, 0.75),
+                    (w - 1.5, 20.5),
+                    6.0,
+                    1.0 + 0.5 * hv,
+                    c.at(c.ink.mix(c.tone, hv), 0.3 + 0.7 * hv),
+                );
+                color = c.at(c.ink.mix(c.tone, hv), 0.8 + 0.2 * hv);
+            }
+            Look::Brutal => {
+                let ink = c.at(c.ink, 1.0);
+                b.rect((2.0, 2.0), (w - 2.0, 20.0), 0.0, ink);
+                b.rect(
+                    (0.0, 0.0),
+                    (w - 2.0, 20.0),
+                    0.0,
+                    c.at(c.tint.mix(c.tone, 0.4 * hv), 1.0),
+                );
+                b.stroke((0.0, 0.0), (w - 2.0, 20.0), 0.0, 2.0, ink);
+                color = ink;
+                word_y = 10.0;
+            }
+            Look::Retro => {
+                b.rect((1.0, 1.0), (w - 2.0, 20.0), 0.0, c.face());
+                b.bevel((1.0, 1.0), (w - 2.0, 20.0), true, c.bevel());
+                color = c.at(c.ink.mix(c.tone, hv), 1.0);
+            }
+            Look::Terminal => {
+                b.brackets(
+                    (2.0, w - 2.0),
+                    (3.0, 19.0),
+                    c.at(c.ink.mix(c.tone, hv), 0.6 + 0.4 * hv),
+                );
+            }
+            Look::Neumorph => {
+                let relief = c.relief();
+                b.raised((3.0, 3.0), (w - 6.0, 16.0), 6.0, c.at(c.tint, 1.0), relief);
+                color = c.at(c.ink.mix(c.tone, hv), 0.8 + 0.2 * hv);
+            }
+            Look::Bars => {
+                for j in 0..3 {
+                    let h = 2.0 + 2.0 * j as f32;
+                    let x = w / 2.0 - 6.0 + 4.0 * j as f32;
+                    let color = c.at(c.ink.mix(c.tone, hv), 0.25 + 0.75 * hv);
+                    b.rect((x, 21.0 - h), (3.0, h), 0.5, color);
+                }
+                word_y = 8.0;
+            }
+            Look::Capsule => {
+                b.rect((0.0, 0.0), (w, 22.0), 11.0, c.at(c.ink, 0.1 + 0.08 * hv));
+                b.rect((2.0, 2.0), (w - 4.0, 18.0), 9.0, c.at(c.knob, 1.0));
+                b.stroke((2.0, 2.0), (w - 4.0, 18.0), 9.0, 1.0, c.at(c.rim, 1.0));
+                // The knob is the text's colour on a dark surface.
+                color = if c.light {
+                    c.at(c.ink, 0.85 + 0.15 * hv)
+                } else {
+                    c.at(c.tint, 1.0)
+                };
+            }
+            Look::Minimal => {
+                b.rect((BUTTON_PAD, 19.0), (w - 2.0 * BUTTON_PAD, 1.0), 0.0, {
+                    c.at(c.ink.mix(c.tone, hv), 0.2 + 0.8 * hv)
+                });
+                color = c.at(c.faint.mix(c.ink, 0.5 + 0.5 * hv), 1.0);
+                word_y = 10.0;
+            }
+        }
+    }
+    // Hardware's lamp and Field's mark take room at the box's left.
+    let lamp = match look {
+        Look::Hardware | Look::Field => 6.0,
+        _ => 0.0,
+    };
+    let room = w - 2.0 * BUTTON_PAD - lamp;
+    let text = pen.fit_in(crate::fonts::Family::Sans, &text, room, size);
+    let middle = Point::new(at.x + (w + lamp) / 2.0, at.y + word_y);
+    pen.text(scene, &text, middle, size, color);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1214,6 +1415,7 @@ mod tests {
                         None,
                         c,
                     );
+                    button(&mut scene, pen, look, at, 150.0, "Clear all", on, c);
                     assert!(!scene.shapes.is_empty(), "{look:?}");
                     for s in &scene.shapes {
                         let [p0, p1] = s.bounds();
@@ -1237,7 +1439,7 @@ mod tests {
             let c = Ink::new(&theme, 1.0);
             let at = Point::new(10.0, 10.0);
             for look in Look::ALL {
-                let controls: [(&str, Draw); 4] = [
+                let controls: [(&str, Draw); 5] = [
                     ("toggle on", |s, pen, l, at, c| {
                         toggle(s, pen, l, at, true, false, c)
                     }),
@@ -1249,6 +1451,9 @@ mod tests {
                     }),
                     ("choice", |s, pen, l, at, c| {
                         choice(s, pen, l, at, 150.0, &["A", "B"], Some(1), None, c)
+                    }),
+                    ("button", |s, pen, l, at, c| {
+                        button(s, pen, l, at, 150.0, "Clear all", false, c)
                     }),
                 ];
                 for (name, draw) in controls {

@@ -56,6 +56,21 @@ pub struct Workspace {
     pub special: bool,
     /// The title of the window last used on it.
     pub title: String,
+    /// How it tiles, as Hyprland names the layout: "master", "scrolling",
+    /// "dwindle", "monocle", or the name a layout from Lua or a plugin
+    /// registers. Empty from a Hyprland that doesn't say.
+    pub layout: String,
+}
+
+/// Where the view is along a scrolling workspace's row of columns, by
+/// their places on the monitor: from the left, or from the top on a row
+/// that runs down or up, whichever way the row itself runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Columns {
+    pub count: usize,
+    /// The first column in view, and how many are in view from it.
+    pub first: usize,
+    pub shown: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -96,6 +111,75 @@ impl Desktop {
         self.clients_on(id).any(|c| c.urgent)
     }
 
+    /// The workspace monitor `name` shows, by its connector's name: the
+    /// special workspace shown over its own, while one is.
+    pub fn shown_on(&self, name: &str) -> Option<&Workspace> {
+        let m = self.monitors.iter().find(|m| m.name == name)?;
+        let special =
+            (m.special.as_ref()).and_then(|s| self.workspaces.iter().find(|w| &w.name == s));
+        special.or_else(|| self.workspace(m.workspace))
+    }
+
+    /// How the workspace monitor `name` shows tiles, where Hyprland says.
+    pub fn layout(&self, name: &str) -> Option<&str> {
+        let w = self.shown_on(name)?;
+        Some(w.layout.as_str()).filter(|l| !l.is_empty())
+    }
+
+    /// Where the view is along the row of columns of the scrolling
+    /// workspace monitor `name` shows, while a column lies out of view.
+    ///
+    /// Hyprland places the columns out of view past the monitor's edges
+    /// rather than hiding them (`ScrollTapeController::calculateStripBox`,
+    /// v0.57.2), and `j/clients` gives the places a scroll is taking the
+    /// windows to rather than where its animation has them
+    /// (`GEOMETRIC_GOAL` in `ipc/s1/Commands.cpp`), so the tiled windows'
+    /// places give the columns. They give the row's direction too, which a
+    /// workspace rule may set apart from `scrolling:direction`
+    /// (`getDynamicDirection`): it runs the way a window lies out of view.
+    /// With every column in view, a row across can't be told from a column
+    /// of rows, so there is no answer then.
+    pub fn columns(&self, name: &str) -> Option<Columns> {
+        let m = self.monitors.iter().find(|m| m.name == name)?;
+        let w = self.shown_on(name)?;
+        // A fullscreen window covers the row, whose windows keep their
+        // places behind it.
+        if w.layout != "scrolling" || m.fullscreen {
+            return None;
+        }
+        let tiled: Vec<&Client> = self.clients_on(w.id).filter(|c| !c.floating).collect();
+        let within = |(at, size): (f32, f32), (from, span): (f32, f32)| {
+            (from..=from + span).contains(&(at + size / 2.0))
+        };
+        let x: fn(&Client) -> (f32, f32) = |c| (c.at.0, c.size.0);
+        let y: fn(&Client) -> (f32, f32) = |c| (c.at.1, c.size.1);
+        let (along, monitor) = if tiled.iter().any(|c| !within(x(c), (m.x, m.width))) {
+            (x, (m.x, m.width))
+        } else if tiled.iter().any(|c| !within(y(c), (m.y, m.height))) {
+            (y, (m.y, m.height))
+        } else {
+            return None;
+        };
+        let mut places: Vec<(f32, f32)> = tiled.iter().map(|c| along(c)).collect();
+        places.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // The windows of a column share its edge, which Hyprland gives in
+        // whole pixels; a pixel apart leaves room for its rounding.
+        let mut columns: Vec<(f32, f32)> = Vec::new();
+        for p in places {
+            if columns.last().is_none_or(|c| p.0 - c.0 > 1.0) {
+                columns.push(p);
+            }
+        }
+        let shown: Vec<usize> = (0..columns.len())
+            .filter(|&i| within(columns[i], monitor))
+            .collect();
+        Some(Columns {
+            count: columns.len(),
+            first: *shown.first()?,
+            shown: shown.len(),
+        })
+    }
+
     /// For the settings' pictures of the widget outside Hyprland: four
     /// workspaces on one monitor, the second in use, and two special ones.
     pub fn sample() -> Desktop {
@@ -118,6 +202,7 @@ impl Desktop {
             windows,
             special: id < 0,
             title: title.into(),
+            layout: "master".into(),
         };
         let client = |class: &str, workspace: i64, x: f32, w: f32| Client {
             address: format!("{class}{workspace}{x}"),
@@ -240,6 +325,10 @@ const EVENTS: &[&str] = &[
     // may come more than once for one change (<https://wiki.hypr.land/IPC/>),
     // so the workspaces' `hasfullscreen` is read again after it.
     "fullscreen",
+    // A layout's change posts no event of its own (`updateWorkspaceLayouts`
+    // in `WorkspaceAlgoMatcher.cpp`, v0.57.2), but a reload of Hyprland's
+    // settings may change one, and costs nothing to follow.
+    "configreloaded",
 ];
 
 /// Follows Hyprland where tonish runs in it, from the first call on. The
@@ -270,7 +359,7 @@ fn follow_from_now() {
             return;
         }
     };
-    refresh(&dir);
+    refresh_in(&dir);
     info!("following Hyprland's monitors and workspaces");
     crate::sync::spawn("hyprland", "Hyprland's workspaces", move || {
         follow(&dir, events)
@@ -313,7 +402,7 @@ fn follow(dir: &Path, events: UnixStream) {
             wanted |= take(&line);
         }
         if wanted {
-            refresh(dir);
+            refresh_in(dir);
         }
     }
     warn!("Hyprland's event socket closed, so the workspaces stay as they were");
@@ -341,7 +430,25 @@ fn take(line: &str) -> bool {
     EVENTS.contains(&event)
 }
 
-fn refresh(dir: &Path) {
+/// Reads the desktop again at once, on the calling thread, as the reader
+/// does after an event: for a change Hyprland posts no event for, as a
+/// workspace's layout's, which a message asks to be read.
+pub fn refresh() {
+    // The tests' desktop is a stand-in, which a read of the machine's
+    // Hyprland, the user's, would replace.
+    if cfg!(test) {
+        return;
+    }
+    if let Some(dir) = folder() {
+        refresh_in(&dir);
+    }
+}
+
+fn refresh_in(dir: &Path) {
+    // One read at a time, so that a read on request and one after an event
+    // can't keep their desktops in the other order, the older last.
+    static READING: Mutex<()> = Mutex::new(());
+    let _reading = lock(&READING);
     match read(dir) {
         Ok(desktop) => {
             let mut kept = lock(&DESKTOP);
@@ -414,6 +521,8 @@ struct RawWorkspace {
     lastwindowtitle: String,
     #[serde(default)]
     hasfullscreen: bool,
+    #[serde(default, rename = "tiledLayout")]
+    tiled_layout: String,
 }
 
 #[derive(Deserialize)]
@@ -510,6 +619,7 @@ fn desktop_of(
             monitor: w.monitor,
             windows: w.windows,
             title: w.lastwindowtitle,
+            layout: w.tiled_layout,
         })
         .collect();
     workspaces.sort_by_key(|w| (w.special, w.id));
@@ -575,7 +685,7 @@ fn ask(dir: &Path, what: &str) -> Result<String, String> {
 }
 
 /// One line for the log, such as `DP-1* 三 (special:music), DP-3 五
-/// fullscreen; 一 0 on DP-1, 二 2 on DP-1`.
+/// fullscreen; 一 0 on DP-1 master, 二 2 on DP-1 scrolling`.
 fn shown(d: &Desktop) -> String {
     let name = |id: i64| {
         (d.workspaces.iter())
@@ -596,7 +706,10 @@ fn shown(d: &Desktop) -> String {
         })
         .collect();
     let workspaces: Vec<String> = (d.workspaces.iter())
-        .map(|w| format!("{} {} on {}", w.name, w.windows, w.monitor))
+        .map(|w| {
+            let line = format!("{} {} on {} {}", w.name, w.windows, w.monitor, w.layout);
+            line.trim_end().to_owned()
+        })
         .collect();
     format!("{}; {}", monitors.join(", "), workspaces.join(", "))
 }
@@ -772,5 +885,205 @@ mod tests {
     #[test]
     fn without_hyprland_no_monitor_is_fullscreen() {
         assert!(!fullscreen("DP-1"));
+    }
+
+    // ── Layouts ─────────────────────────────────────────────────────────────
+
+    /// Hyprland's answer to `j/workspaces`, as [`workspaces`] has them, with
+    /// workspace 1 tiling as `first`, 2 as `second` and the special one as
+    /// `special`, each without `tiledLayout` where it is empty, and those
+    /// named in `holding` with a fullscreen window.
+    fn tiled(first: &str, second: &str, special: &str, holding: &[&str]) -> String {
+        let workspace = |id: i64, name: &str, monitor: &str, layout: &str| {
+            let layout = match layout {
+                "" => String::new(),
+                l => format!(r#", "tiledLayout": "{l}""#),
+            };
+            format!(
+                r#"{{ "id": {id}, "name": "{name}", "monitor": "{monitor}", "windows": 1,
+                    "hasfullscreen": {}{layout} }}"#,
+                holding.contains(&name),
+            )
+        };
+        format!(
+            "[{}, {}, {}]",
+            workspace(1, "1", "DP-1", first),
+            workspace(2, "2", "DP-3", second),
+            workspace(-98, "special:music", "DP-1", special),
+        )
+    }
+
+    fn layouts(special: &str, workspaces: &str) -> [Option<String>; 2] {
+        let d = desktop_of(&monitors(special), workspaces, "[]", None).unwrap();
+        ["DP-1", "DP-3"].map(|m| d.layout(m).map(str::to_owned))
+    }
+
+    #[test]
+    fn a_monitor_s_layout_is_its_workspace_s() {
+        let workspaces = tiled("master", "scrolling", "dwindle", &[]);
+        let want = [Some("master".into()), Some("scrolling".into())];
+        assert_eq!(layouts("", &workspaces), want);
+        let d = desktop_of(&monitors(""), &workspaces, "[]", None).unwrap();
+        assert_eq!(d.layout("HDMI-A-1"), None, "no such monitor");
+    }
+
+    #[test]
+    fn a_special_workspace_shown_gives_its_layout() {
+        let workspaces = tiled("master", "scrolling", "monocle", &[]);
+        let want = [Some("monocle".into()), Some("scrolling".into())];
+        assert_eq!(layouts("special:music", &workspaces), want);
+    }
+
+    /// From a Hyprland older than the layouts in `j/workspaces`, which
+    /// names none.
+    #[test]
+    fn a_workspace_without_tiled_layout_has_none() {
+        assert_eq!(layouts("", &workspaces(&[])), [None, None]);
+        let workspaces = tiled("", "scrolling", "", &[]);
+        assert_eq!(layouts("", &workspaces), [None, Some("scrolling".into())]);
+    }
+
+    #[test]
+    fn a_lua_layout_keeps_its_own_name() {
+        let workspaces = tiled("spiral-of-mine", "master", "", &[]);
+        assert_eq!(
+            layouts("", &workspaces)[0].as_deref(),
+            Some("spiral-of-mine")
+        );
+    }
+
+    /// Hyprland posts no event as a layout changes, but sends
+    /// `configreloaded>>` once its settings are read again.
+    #[test]
+    fn a_reload_of_hyprland_s_settings_reads_the_desktop_again() {
+        assert!(take("configreloaded>>\n"));
+    }
+
+    // ── Columns ─────────────────────────────────────────────────────────────
+
+    /// A window on workspace 1, the scrolling one on DP-1, at `at`, `size`
+    /// large.
+    fn window(at: (f32, f32), size: (f32, f32)) -> String {
+        format!(
+            r#"{{ "address": "0x{x}{y}", "at": [{}, {}], "size": [{}, {}],
+                "workspace": {{ "id": 1, "name": "1" }}, "class": "kitty",
+                "title": "kitty" }}"#,
+            at.0,
+            at.1,
+            size.0,
+            size.1,
+            x = at.0.abs(),
+            y = at.1.abs(),
+        )
+    }
+
+    fn floating(at: (f32, f32), size: (f32, f32)) -> String {
+        window(at, size).replacen('{', r#"{ "floating": true, "#, 1)
+    }
+
+    /// A column of the scrolling row on DP-1, its left edge at `x`: a
+    /// window as high as the monitor, 940 wide.
+    fn column(x: f32) -> String {
+        window((x, 0.0), (940.0, 1080.0))
+    }
+
+    /// The columns on DP-1 of `windows`, with workspace 1 tiling as
+    /// `layout`, and fullscreen where said.
+    fn columns_of(windows: &[String], layout: &str, fullscreen: bool) -> Option<Columns> {
+        let holding: &[&str] = if fullscreen { &["1"] } else { &[] };
+        let workspaces = tiled(layout, "master", "", holding);
+        let clients = format!("[{}]", windows.join(", "));
+        let d = desktop_of(&monitors(""), &workspaces, &clients, None).unwrap();
+        d.columns("DP-1")
+    }
+
+    fn columns(windows: &[String]) -> Option<Columns> {
+        columns_of(windows, "scrolling", false)
+    }
+
+    /// The two windows stacked in the third column, one of them a pixel
+    /// off its edge as Hyprland's rounding may leave it, count once.
+    #[test]
+    fn a_scrolling_workspace_s_windows_are_grouped_into_columns_by_their_left_edge() {
+        let mut windows = [-1900.0, -950.0, 10.0, 960.0, 1910.0].map(column).to_vec();
+        windows.push(window((11.0, 545.0), (940.0, 535.0)));
+        let want = Columns {
+            count: 5,
+            first: 2,
+            shown: 2,
+        };
+        assert_eq!(columns(&windows), Some(want));
+    }
+
+    /// Half in view counts by its middle: the column from -400 shows its
+    /// larger part, and the one from 1500 its smaller.
+    #[test]
+    fn a_column_whose_middle_lies_on_the_monitor_is_in_view() {
+        let windows = [-1340.0, -400.0, 560.0, 1500.0].map(column);
+        let want = Columns {
+            count: 4,
+            first: 1,
+            shown: 2,
+        };
+        assert_eq!(columns(&windows), Some(want));
+    }
+
+    #[test]
+    fn floating_windows_are_no_columns() {
+        let mut windows = [-950.0, 10.0, 960.0].map(column).to_vec();
+        windows.push(floating((-1800.0, 100.0), (600.0, 400.0)));
+        windows.push(floating((2400.0, 100.0), (600.0, 400.0)));
+        let want = Columns {
+            count: 3,
+            first: 1,
+            shown: 2,
+        };
+        assert_eq!(columns(&windows), Some(want));
+        // In view but for a floating window: no column lies out of view.
+        let windows = [
+            column(10.0),
+            column(960.0),
+            floating((-1800.0, 100.0), (600.0, 400.0)),
+        ];
+        assert_eq!(columns(&windows), None);
+    }
+
+    /// As with `scrolling:direction` down, where the row runs from the
+    /// monitor's top to below its bottom.
+    #[test]
+    fn a_tape_running_down_groups_by_the_top_edge() {
+        let row = |y: f32| window((10.0, y), (1900.0, 1060.0));
+        let mut windows = [-1070.0, 10.0, 1090.0].map(row).to_vec();
+        windows.push(window((970.0, 1090.0), (940.0, 1060.0)));
+        let want = Columns {
+            count: 3,
+            first: 1,
+            shown: 1,
+        };
+        assert_eq!(columns(&windows), Some(want));
+    }
+
+    /// With every column in view, a row across can't be told from a column
+    /// of rows, and nothing would show anyway.
+    #[test]
+    fn with_every_column_in_view_there_are_no_columns() {
+        assert_eq!(columns(&[column(10.0), column(960.0)]), None);
+        assert_eq!(columns(&[]), None);
+    }
+
+    #[test]
+    fn other_layouts_have_no_columns() {
+        let windows = [-950.0, 10.0, 960.0].map(column);
+        for layout in ["master", "dwindle", "monocle", "spiral-of-mine", ""] {
+            assert_eq!(columns_of(&windows, layout, false), None, "{layout}");
+        }
+    }
+
+    /// The row keeps its places behind a fullscreen window.
+    #[test]
+    fn a_fullscreen_window_covers_the_columns() {
+        let windows = [-950.0, 10.0, 960.0].map(column);
+        assert!(columns_of(&windows, "scrolling", false).is_some());
+        assert_eq!(columns_of(&windows, "scrolling", true), None);
     }
 }

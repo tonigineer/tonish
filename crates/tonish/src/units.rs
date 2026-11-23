@@ -88,6 +88,17 @@ pub(crate) fn duration(secs: u64) -> String {
     }
 }
 
+/// How long ago something was, `secs` before now, in its largest unit:
+/// "now" within a minute, then "2 min", "3 h", "4 d".
+pub(crate) fn ago(secs: u64) -> String {
+    match secs {
+        0..60 => "now".into(),
+        60..3600 => format!("{} min", secs / 60),
+        3600..86400 => format!("{} h", secs / 3600),
+        _ => format!("{} d", secs / 86400),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,5 +149,15 @@ mod tests {
         assert_eq!(duration(3 * 60 + 5), "3 min 5 s");
         assert_eq!(duration(2 * 3600 + 7 * 60 + 9), "2 h 7 min");
         assert_eq!(duration(3 * 86400 + 4 * 3600 + 59), "3 d 4 h");
+    }
+
+    /// In its largest unit alone, as a notification's age has room for.
+    #[test]
+    fn how_long_ago_reads_in_its_largest_unit() {
+        assert_eq!(ago(59), "now");
+        assert_eq!(ago(60), "1 min");
+        assert_eq!(ago(3599), "59 min");
+        assert_eq!(ago(2 * 3600 + 59 * 60), "2 h");
+        assert_eq!(ago(3 * 86400 + 23 * 3600), "3 d");
     }
 }

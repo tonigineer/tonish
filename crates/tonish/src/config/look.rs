@@ -57,15 +57,7 @@ pub struct Icons {
 }
 
 fn icon_color<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    use serde::de::Error;
-    let text = String::deserialize(d)?;
-    match text.as_str() {
-        "text" | "dimmed" | "accent" | "second" | "alert" => Ok(text),
-        hex if parse_color(hex).is_some() => Ok(text),
-        _ => Err(D::Error::custom(format!(
-            "color {text:?} is none of \"text\", \"dimmed\", \"accent\", \"second\" and \"alert\", nor #rrggbb"
-        ))),
-    }
+    color_word(String::deserialize(d)?, &ICON_COLORS)
 }
 
 /// The text on the bar and on every panel, in a family and a weight as

@@ -22,6 +22,9 @@ pub(crate) struct App {
     /// The class its windows have, where its desktop file says, which is
     /// how a window is told to be the app's.
     pub wm_class: String,
+    /// Its desktop file's id, without `.desktop`, by which a notification's
+    /// `desktop-entry` names it.
+    pub id: String,
     /// Its name, and everything else it is found by, in lower case once
     /// rather than at every key.
     lower: String,
@@ -100,13 +103,15 @@ fn read_all(folders: &[PathBuf], desktops: &[String]) -> Read {
             let Ok(rel) = file.strip_prefix(folder) else {
                 continue;
             };
-            if !seen.insert(rel.to_string_lossy().replace('/', "-")) {
+            let id = rel.to_string_lossy().replace('/', "-");
+            if !seen.insert(id.clone()) {
                 continue;
             }
             let Ok(text) = std::fs::read_to_string(&file) else {
                 continue;
             };
-            if let Some(app) = parse(&text, desktops) {
+            if let Some(mut app) = parse(&text, desktops) {
+                app.id = id.strip_suffix(".desktop").unwrap_or(&id).to_owned();
                 apps.push(app);
             }
         }
@@ -185,6 +190,7 @@ pub(super) fn parse(text: &str, desktops: &[String]) -> Option<App> {
         terminal: yes("Terminal"),
         icon: get.get("Icon").map_or(String::new(), |s| s.to_string()),
         wm_class: (get.get("StartupWMClass")).map_or(String::new(), |s| s.to_string()),
+        id: String::new(),
     })
 }
 

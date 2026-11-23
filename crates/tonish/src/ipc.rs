@@ -59,6 +59,13 @@ pub enum Message {
     },
     /// Open the launcher as the shell's command line, as : does in vim, with commands such as theme light
     Vim,
+    /// The notifications: print how many are new, open, close or toggle the bell's panel, clear them, or set Do not disturb
+    Notifications {
+        #[arg(value_enum, default_value_t)]
+        action: NotificationAction,
+    },
+    /// How Hyprland tiles the workspace in view on the focused monitor: read it again and print the layout, which shows a change on the bar at once, as Hyprland tells none
+    Layout,
 }
 
 /// What every widget on the bar answers to, as in `tonish msg clock toggle`
@@ -73,6 +80,37 @@ pub enum Action {
     Close,
     /// Open its panel, or close it if it is open
     Toggle,
+}
+
+/// What the notifications answer to, as in `tonish msg notifications dnd`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum NotificationAction {
+    /// Print how many are new, or that Do not disturb holds
+    #[default]
+    Show,
+    /// Open the bell's panel, below it on the bar of the monitor the pointer was last on
+    Open,
+    /// Close the bell's panel
+    Close,
+    /// Open the bell's panel, or close it if it is open
+    Toggle,
+    /// Dismiss every notification
+    Clear,
+    /// Turn Do not disturb on until it is turned off, or off if it is on
+    Dnd,
+    /// Turn Do not disturb on, until it is turned off
+    DndOn,
+    /// Turn Do not disturb off
+    DndOff,
+}
+
+impl NotificationAction {
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .expect("no action is hidden from clap")
+            .get_name()
+            .to_owned()
+    }
 }
 
 impl Action {
@@ -106,6 +144,8 @@ impl Message {
             Message::Sound { action } => format!("sound {}", action.name()),
             Message::Launcher { action } => format!("launcher {}", action.name()),
             Message::Vim => "vim".into(),
+            Message::Notifications { action } => format!("notifications {}", action.name()),
+            Message::Layout => "layout".into(),
         }
     }
 
@@ -164,7 +204,13 @@ mod tests {
 
     #[test]
     fn every_message_reads_back_from_its_name() {
-        let mut messages = vec![Message::Quit, Message::Redraw, Message::Hud, Message::Vim];
+        let mut messages = vec![
+            Message::Quit,
+            Message::Redraw,
+            Message::Hud,
+            Message::Vim,
+            Message::Layout,
+        ];
         for &action in Action::value_variants() {
             messages.push(Message::Clock { action });
             messages.push(Message::Net { action });
@@ -173,6 +219,9 @@ mod tests {
             messages.push(Message::Os { action });
             messages.push(Message::Sound { action });
             messages.push(Message::Launcher { action });
+        }
+        for &action in NotificationAction::value_variants() {
+            messages.push(Message::Notifications { action });
         }
         for message in messages {
             assert_eq!(Message::parse(&message.line()), Some(message));
@@ -185,6 +234,15 @@ mod tests {
         };
         assert_eq!(Message::parse("clock"), Some(show));
         assert_eq!(Message::parse("clock wind"), None);
+        let notifications = |action| Some(Message::Notifications { action });
+        assert_eq!(
+            Message::parse("notifications"),
+            notifications(NotificationAction::Show)
+        );
+        assert_eq!(
+            Message::parse("notifications dnd-on"),
+            notifications(NotificationAction::DndOn)
+        );
     }
 
     #[test]

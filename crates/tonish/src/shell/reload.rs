@@ -77,6 +77,12 @@ impl Shell {
         if self.edge.is_some_and(|e| e.output == id) {
             self.edge = None;
         }
+        self.tabs.remove(&id);
+        if let Some(c) = self.column.take_if(|c| c.output == id) {
+            c.ids()
+                .into_iter()
+                .for_each(crate::widgets::notifications::server::shelve);
+        }
         self.monitors_changed();
         // The first monitor's settings choose the scheme.
         self.retheme(true);
@@ -109,7 +115,7 @@ impl Shell {
     /// bars that hold them, and the sound the indicator too, so that a
     /// reader nothing needs rests.
     fn follow_widgets(&self) {
-        use crate::widgets::{bluetooth, network, sound, tray, updates, vpn};
+        use crate::widgets::{bluetooth, network, notifications, sound, tray, updates, vpn};
         crate::widgets::net::follow(self.traffic());
         let system = self.holding("system").map(|m| &m.config.system);
         let gpu = self.holding("gpu").map(|m| &m.config.gpu);
@@ -128,6 +134,14 @@ impl Shell {
         bluetooth::follow(self.holding(bluetooth::NAME).is_some());
         tray::follow(self.holding(tray::NAME).is_some());
         updates::follow(self.holding(updates::NAME).is_some());
+        // Whether or not a bar holds the bell, as the notifications come
+        // out of a bar without one too: by the first monitor's settings.
+        let mut ids: Vec<_> = self.monitors.keys().collect();
+        ids.sort_by_key(|id| id.0);
+        if let Some(m) = ids.first().map(|id| &self.monitors[id]) {
+            let n = &m.config.notifications;
+            notifications::follow(n.serve, n.history as usize);
+        }
     }
 
     /// The traffic's settings of the first monitor whose bar holds the
@@ -224,6 +238,8 @@ impl Shell {
         self.follow_widgets();
         self.retheme(true);
         self.rehang_cards(hangs);
+        // `layout.columns` may have changed, or the widget have moved.
+        self.tabs_changed();
         self.fonts.sweep();
         // A change that leaves a surface its size, such as of the radius
         // alone, brings no configure to draw it again.

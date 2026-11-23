@@ -4,7 +4,7 @@
 //! their text, and the pieces they are built of: a heading, rows, tiles
 //! that group what belongs together, and the shadow under a card.
 
-use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape};
+use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape, Window};
 
 use super::{Align, Pen, grown};
 use crate::fonts::Family;
@@ -296,6 +296,31 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
             draw_meter(self.scene, room, Some(share), track, self.faded(color));
         }
     }
+}
+
+/// Clips what is pushed from now on to `rect` as well as to the window set
+/// already, its edges fading over `fade` where they are the inner ones.
+/// Returns the window before, to set again after.
+pub(crate) fn clip(scene: &mut Scene, rect: [Point; 2], fade: [f32; 4]) -> Option<Window> {
+    let outer = scene.set_window(None);
+    let mut w = Window { rect, fade };
+    if let Some(o) = outer {
+        let ([a, b], [c, d]) = (rect, o.rect);
+        if c.x > a.x {
+            (w.rect[0].x, w.fade[0]) = (c.x, o.fade[0]);
+        }
+        if c.y > a.y {
+            (w.rect[0].y, w.fade[1]) = (c.y, o.fade[1]);
+        }
+        if d.x < b.x {
+            (w.rect[1].x, w.fade[2]) = (d.x, o.fade[2]);
+        }
+        if d.y < b.y {
+            (w.rect[1].y, w.fade[3]) = (d.y, o.fade[3]);
+        }
+    }
+    scene.set_window(Some(w));
+    outer
 }
 
 /// A card over a panel, such as a list or what the pointer rests on: `fill`

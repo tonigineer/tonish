@@ -81,6 +81,17 @@ pub enum Symbol {
     Terminal,
     Music,
     Layers,
+    /// How a workspace's windows tile, by Hyprland's layouts: a main window
+    /// beside the rest, columns on a strip wider than the monitor, each
+    /// window split from the last, and one window over the others; and two
+    /// windows apart, for a layout from Lua or a plugin. No set draws
+    /// tilings, and a set's nearest grid would say none of them, so every
+    /// set takes tonish's own.
+    LayoutMaster,
+    LayoutScrolling,
+    LayoutDwindle,
+    LayoutMonocle,
+    LayoutOther,
     /// A bolt, for the fastest server, or a power limit raised.
     Bolt,
     /// An arrow round, to look again.
@@ -89,6 +100,9 @@ pub enum Symbol {
     Install,
     /// A page of news.
     News,
+    /// A bell, for notifications, and a crescent moon, for Do not disturb.
+    Bell,
+    Moon,
     /// A square, to stop.
     Stop,
     /// A circle struck through, to leave a package out, and one with a
@@ -121,7 +135,7 @@ pub enum Symbol {
 }
 
 impl Symbol {
-    pub const ALL: [Symbol; 62] = [
+    pub const ALL: [Symbol; 69] = [
         Symbol::Cpu,
         Symbol::Memory,
         Symbol::Gpu,
@@ -162,10 +176,17 @@ impl Symbol {
         Symbol::Terminal,
         Symbol::Music,
         Symbol::Layers,
+        Symbol::LayoutMaster,
+        Symbol::LayoutScrolling,
+        Symbol::LayoutDwindle,
+        Symbol::LayoutMonocle,
+        Symbol::LayoutOther,
         Symbol::Bolt,
         Symbol::Refresh,
         Symbol::Install,
         Symbol::News,
+        Symbol::Bell,
+        Symbol::Moon,
         Symbol::Stop,
         Symbol::Exclude,
         Symbol::Include,
@@ -328,6 +349,33 @@ impl Symbol {
                 shape(Outline::Path("M12 3l9 4.75-9 4.75-9-4.75Z")),
                 line("M3 12l9 4.75 9-4.75M3 16.5l9 4.75 9-4.75"),
             ],
+            Symbol::LayoutMaster => vec![
+                shape(rect(2.75, 4.75, 18.5, 14.5, 2.5)),
+                cut(Outline::Path("M12 4.75v14.5M12 12h9.25"), false),
+            ],
+            Symbol::LayoutScrolling => vec![
+                shape(rect(6.5, 4.75, 11.0, 14.5, 2.25)),
+                cut(Outline::Path("M12 4.75v14.5"), false),
+                dot(Outline::Circle(3.7, 9.5, 0.95)),
+                dot(Outline::Circle(3.7, 14.5, 0.95)),
+                dot(Outline::Circle(20.3, 9.5, 0.95)),
+                dot(Outline::Circle(20.3, 14.5, 0.95)),
+            ],
+            Symbol::LayoutDwindle => vec![
+                shape(rect(2.75, 4.75, 18.5, 14.5, 2.5)),
+                cut(Outline::Path("M11 4.75v14.5M11 12h10.25M16 12v7.25"), false),
+            ],
+            Symbol::LayoutMonocle => vec![
+                shape(rect(2.75, 7.0, 16.25, 12.25, 2.5)),
+                line("M5.75 4h12.75a2.75 2.75 0 0 1 2.75 2.75v9.5"),
+            ],
+            // The front window's outline cut round it too, so that the solid
+            // styles keep the two apart where they overlap.
+            Symbol::LayoutOther => vec![
+                shape(rect(2.75, 4.75, 12.0, 9.0, 2.0)),
+                cut(rect(9.25, 10.25, 12.0, 9.0, 2.0), false),
+                shape(rect(9.25, 10.25, 12.0, 9.0, 2.0)),
+            ],
             Symbol::Bolt => vec![shape(Outline::Path(
                 "M13.25 2.75 4.5 13.75h6.75l-1 7.5 9.25-11.25h-6.75Z",
             ))],
@@ -341,6 +389,15 @@ impl Symbol {
                 shape(rect(4.0, 2.75, 16.0, 18.5, 2.25)),
                 cut(Outline::Path("M8 7.5h8M8 11.5h8M8 15.5h5"), false),
             ],
+            Symbol::Bell => vec![
+                shape(Outline::Path(
+                    "M12 3a6 6 0 0 1 6 6v3.75l1.75 3a.75.75 0 0 1-.65 1.12H4.9a.75.75 0 0 1-.65-1.12L6 12.75V9a6 6 0 0 1 6-6Z",
+                )),
+                line("M10 19.75a2.25 2.25 0 0 0 4 0"),
+            ],
+            Symbol::Moon => vec![shape(Outline::Path(
+                "M20 14.5A8.5 8.5 0 1 1 9.5 4a8 8 0 0 0 10.5 10.5Z",
+            ))],
             Symbol::Stop => vec![shape(rect(5.0, 5.0, 14.0, 14.0, 2.5))],
             Symbol::Exclude => vec![
                 shape(Outline::Circle(12.0, 12.0, 9.0)),
@@ -461,6 +518,17 @@ struct Part {
 impl Part {
     fn dim(self, dim: bool) -> Self {
         Self { dim, ..self }
+    }
+}
+
+/// The colour `color` names in `icons.color`'s words, in `theme`, so that
+/// a widget with a colour of its own reads them as the bar's icons do.
+pub fn ink(color: &str, theme: &Theme) -> Rgba {
+    let text = theme.on_surface.alpha(0.9);
+    match color {
+        "text" => text,
+        "dimmed" => theme.on_surface.alpha(0.62),
+        role => theme.role(role).unwrap_or(text),
     }
 }
 
@@ -1176,12 +1244,7 @@ impl Symbols {
 
     /// The colour of an icon at rest, which follows the scheme.
     pub fn rest(&self, theme: &Theme) -> Rgba {
-        let text = theme.on_surface.alpha(0.9);
-        match self.color.as_str() {
-            "text" => text,
-            "dimmed" => theme.on_surface.alpha(0.62),
-            role => theme.role(role).unwrap_or(text),
-        }
+        ink(&self.color, theme)
     }
 
     /// `symbol` in its box `side` logical pixels square round `center`, in

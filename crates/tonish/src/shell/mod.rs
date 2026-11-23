@@ -7,6 +7,8 @@ mod cards;
 mod draw;
 mod hover;
 mod indicator;
+mod layout;
+mod notifications;
 mod place;
 mod reload;
 mod screen;
@@ -30,8 +32,10 @@ use crate::restart::Rebuild;
 use crate::settings;
 use crate::theme::{Theme, schemes};
 use crate::widgets::Widget;
+use crate::widgets::layout::tab::Tab;
+use crate::widgets::notifications::column::Column;
 use crate::widgets::sound::indicator::{Levels, Showing};
-use hover::Resting;
+use hover::{Announced, Resting};
 use indicator::EdgeRest;
 pub use screen::{Piece, Screen};
 
@@ -88,6 +92,16 @@ pub struct Shell {
     /// The widget the pointer rests on, on the bar, which shows its hover
     /// once it has rested there for its monitor's `hover.delay`.
     resting: Option<Resting>,
+    /// The hover brought out without the pointer, to say that what its
+    /// widget shows changed, from when it comes out until it has gone.
+    announced: Option<Announced>,
+    /// The layout of the workspace in view on each monitor at Hyprland's
+    /// last reading, by its connector's name, which a change of one is told
+    /// from: Hyprland posts no event for it.
+    layouts: HashMap<String, String>,
+    /// The layout widget's tab on each monitor, from when columns go out of
+    /// view there until it has gone back into the bar.
+    tabs: HashMap<OutputId, Tab>,
     /// The output's and the input's volumes as last seen, which tell a
     /// change of either apart.
     levels: Levels,
@@ -96,6 +110,9 @@ pub struct Shell {
     indicator: Option<Showing>,
     /// The right edge the pointer rests on, which brings the indicator out.
     edge: Option<EdgeRest>,
+    /// The notifications' column, from when the first comes out until the
+    /// last has gone back into the bar.
+    column: Option<Column>,
     /// The monitors Hyprland last said show a fullscreen window, which
     /// list no edge, and show a change along their bottom edge instead.
     fullscreen: Vec<OutputId>,
@@ -187,8 +204,12 @@ enum Extra {
     /// The strip along the monitor's right edge that brings the sound's
     /// indicator out.
     Edge,
+    /// The layout widget's tab, while it shows under the bar.
+    Tab,
     /// The sound's indicator, while it shows on the monitor.
     Indicator,
+    /// The notifications' column, while it shows on the monitor.
+    Notifications,
 }
 
 /// What the open card shows.
@@ -237,9 +258,13 @@ impl Shell {
             pointer_on: None,
             reshape: false,
             resting: None,
+            announced: None,
+            layouts: HashMap::new(),
+            tabs: HashMap::new(),
             levels: Levels::default(),
             indicator: None,
             edge: None,
+            column: None,
             fullscreen: Vec::new(),
             pressed_at: None,
             panel_pointer: None,
@@ -279,6 +304,14 @@ impl Shell {
 
     pub fn monitor(&self, id: OutputId) -> Option<&Monitor> {
         self.monitors.get(&id)
+    }
+
+    /// The monitor whose connector is named `name`, as the compositor's
+    /// own messages name it.
+    fn named(&self, name: &str) -> Option<OutputId> {
+        (self.monitors.iter())
+            .find(|(_, m)| m.output.name.as_deref() == Some(name))
+            .map(|(id, _)| *id)
     }
 
     /// Whether the settings run a setting's animation.
@@ -351,8 +384,17 @@ impl Shell {
         if self.edge_listed(monitor) {
             extras.push(Extra::Edge);
         }
+        // Before the indicator and the column, which come and go far more
+        // often: the engine matches surfaces by their place in this list,
+        // and makes again one whose place changes.
+        if self.tab_listed(monitor.output.id) {
+            extras.push(Extra::Tab);
+        }
         if (self.indicator.as_ref()).is_some_and(|s| s.output == monitor.output.id) {
             extras.push(Extra::Indicator);
+        }
+        if self.column_hang(monitor.output.id).is_some() {
+            extras.push(Extra::Notifications);
         }
         extras
     }

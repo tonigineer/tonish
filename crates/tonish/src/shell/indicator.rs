@@ -50,12 +50,14 @@ impl Shell {
         match e {
             Extra::Hud => hud::Hud::surface(),
             Extra::Edge => indicator::edge_surface(&right_edge(monitor)),
+            Extra::Tab => self.tab_spec(monitor.output.id),
             Extra::Indicator => {
                 let showing =
                     (self.indicator.as_ref()).expect("the indicator is listed only while it shows");
                 let look = Look::new(&monitor.config);
                 indicator::surface(showing, &look, &right_edge(monitor))
             }
+            Extra::Notifications => self.column_spec(monitor.output.id),
         }
     }
 
@@ -69,7 +71,7 @@ impl Shell {
     }
 
     /// The surface extra `e` is on monitor `output`, while it is listed.
-    fn extra_surface(&self, output: OutputId, e: Extra) -> Option<SurfaceId> {
+    pub(super) fn extra_surface(&self, output: OutputId, e: Extra) -> Option<SurfaceId> {
         let m = self.monitors.get(&output)?;
         let i = self.extras(m).iter().position(|&x| x == e)?;
         Some(SurfaceId(m.screen.pieces(m.size()).len() + i))
@@ -102,14 +104,11 @@ impl Shell {
         }
     }
 
-    /// Where a change shows: on Hyprland's focused monitor, else on the
-    /// monitor the pointer was last on, else on the first.
-    fn indicator_monitor(&self) -> Option<OutputId> {
-        let focused = crate::hyprland::focused_monitor().and_then(|name| {
-            (self.monitors.iter())
-                .find(|(_, m)| m.output.name.as_deref() == Some(name.as_str()))
-                .map(|(id, _)| *id)
-        });
+    /// Where a change shows, of the sound or a notification: on
+    /// Hyprland's focused monitor, else on the monitor the pointer was last
+    /// on, else on the first.
+    pub(super) fn focused_monitor(&self) -> Option<OutputId> {
+        let focused = crate::hyprland::focused_monitor().and_then(|name| self.named(&name));
         focused
             .or(self.pointer_on.filter(|id| self.monitors.contains_key(id)))
             .or_else(|| self.monitors.keys().min_by_key(|id| id.0).copied())
@@ -140,7 +139,7 @@ impl Shell {
             self.redraw_indicator(output);
             return;
         }
-        let Some(output) = on.or_else(|| self.indicator_monitor()) else {
+        let Some(output) = on.or_else(|| self.focused_monitor()) else {
             return;
         };
         let Some(m) = self.monitors.get(&output) else {

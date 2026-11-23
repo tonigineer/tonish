@@ -363,7 +363,7 @@ impl Tray {
                 Icon::Ready(p) => Some(p),
                 _ => None,
             },
-            Look::Pixels { size, argb, hash } => Some(scaled(*size, argb, *hash, px as usize)),
+            Look::Pixels(p) => Some(p.scaled(px as usize)),
             Look::Nothing => None,
         };
         match pixmap {
@@ -481,62 +481,6 @@ fn tinted(from: &Arc<Pixmap>, color: Rgba) -> Arc<Pixmap> {
         .collect();
     let p = Pixmap::new(from.size(), rgba);
     kept.insert(key, p.clone());
-    p
-}
-
-/// An app's own ARGB pixels, scaled to `px` square, each pixel the average
-/// of those it covers, as straight RGBA; kept by what they hold and the
-/// size, so that a frame draws a pixmap the GPU already has.
-fn scaled(size: (usize, usize), argb: &[u8], hash: u64, px: usize) -> Arc<Pixmap> {
-    type Kept = HashMap<(u64, usize), Arc<Pixmap>>;
-    static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
-    let mut kept = lock(&KEPT);
-    let kept = kept.get_or_insert_with(HashMap::new);
-    if let Some(p) = kept.get(&(hash, px)) {
-        return p.clone();
-    }
-    if kept.len() > 64 {
-        kept.clear();
-    }
-    let (w, h) = size;
-    let n = px.max(1);
-    let long = w.max(h) as f32;
-    let step = long / n as f32;
-    let (ox, oy) = ((long - w as f32) / 2.0, (long - h as f32) / 2.0);
-    let samples = step.ceil().max(1.0) as usize;
-    let mut rgba = vec![0u8; n * n * 4];
-    for ty in 0..n {
-        for tx in 0..n {
-            let mut sum = [0.0f32; 4];
-            let (x0, y0) = (tx as f32 * step - ox, ty as f32 * step - oy);
-            for sy in 0..samples {
-                for sx in 0..samples {
-                    let x = (x0 + (sx as f32 + 0.5) * step / samples as f32).floor();
-                    let y = (y0 + (sy as f32 + 0.5) * step / samples as f32).floor();
-                    if x < 0.0 || y < 0.0 || x >= w as f32 || y >= h as f32 {
-                        continue;
-                    }
-                    let i = (y as usize * w + x as usize) * 4;
-                    // In network order, alpha first; premultiplied here so
-                    // that clear pixels lend the average no colour.
-                    let a = argb[i] as f32 / 255.0;
-                    sum[0] += argb[i + 1] as f32 * a;
-                    sum[1] += argb[i + 2] as f32 * a;
-                    sum[2] += argb[i + 3] as f32 * a;
-                    sum[3] += a;
-                }
-            }
-            let o = (ty * n + tx) * 4;
-            if sum[3] > 0.0 {
-                rgba[o] = (sum[0] / sum[3]).round() as u8;
-                rgba[o + 1] = (sum[1] / sum[3]).round() as u8;
-                rgba[o + 2] = (sum[2] / sum[3]).round() as u8;
-            }
-            rgba[o + 3] = (sum[3] / (samples * samples) as f32 * 255.0).round() as u8;
-        }
-    }
-    let p = Pixmap::new((n, n), rgba);
-    kept.insert((hash, px), p.clone());
     p
 }
 

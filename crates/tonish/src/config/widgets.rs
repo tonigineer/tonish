@@ -559,6 +559,42 @@ pub struct UpdatesSettings {
     pub capsule: bool,
 }
 
+/// Notifications, "notifications" in the widget lists: the bell on the
+/// bar, and the notifications tonish serves, which come out of the bar
+/// whether a bar holds the bell or not.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotificationsSettings {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
+    pub capsule: bool,
+    /// tonish serves the session's notifications, once no other program
+    /// does.
+    pub serve: bool,
+    /// How long a notification shows when its app leaves that to tonish,
+    /// in milliseconds.
+    #[serde(deserialize_with = "notifications_timeout")]
+    pub timeout: f32,
+    /// How many show at once.
+    #[serde(deserialize_with = "notifications_shown")]
+    pub shown: f32,
+    /// How many the bell's panel keeps.
+    #[serde(deserialize_with = "notifications_history")]
+    pub history: f32,
+}
+
+fn notifications_timeout<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("timeout", 1000.0, 30000.0, f32::deserialize(d)?)
+}
+
+fn notifications_shown<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("shown", 1.0, 5.0, f32::deserialize(d)?).map(f32::round)
+}
+
+fn notifications_history<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("history", 0.0, 200.0, f32::deserialize(d)?).map(f32::round)
+}
+
 /// Bluetooth, "bluetooth" in the widget lists: the adapter and its devices.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -603,6 +639,58 @@ pub struct WorkspacesSettings {
     /// How the mark of the workspace in use moves to the next.
     #[serde(deserialize_with = "workspaces_motion")]
     pub motion: String,
+}
+
+/// The layout, "layout" in the widget lists: how the workspace in view on
+/// its monitor tiles, on Hyprland.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LayoutSettings {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
+    pub capsule: bool,
+    /// The layout's name after its picture on the bar.
+    pub label: bool,
+    /// A change of the layout in view brings its hover out of the bar for a
+    /// moment, from the old layout to the new.
+    pub announce: bool,
+    /// On a scrolling workspace with columns out of view, a tab hanging
+    /// from the bar under the picture, with a dash for each column, those
+    /// in view in the accent.
+    pub columns: bool,
+    /// The picture's box, in tonish's pixels, from 0 to 48; 0 for the bar's
+    /// icons' box, which `icons.size` gives.
+    #[serde(deserialize_with = "layout_icon_size")]
+    pub icon_size: f32,
+    /// The name's size, as a share of the bar's text.
+    #[serde(deserialize_with = "layout_text_size")]
+    pub text_size: f32,
+    /// The picture's colour: "icons" for the one `icons.color` gives the
+    /// bar's icons, or as `icons.color` has it.
+    #[serde(deserialize_with = "layout_color")]
+    pub color: String,
+    /// The name's colour: "faint", the text's at its faintest, or as
+    /// `icons.color` has it.
+    #[serde(deserialize_with = "layout_label_color")]
+    pub label_color: String,
+}
+
+fn layout_icon_size<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("icon_size", 0.0, 48.0, f32::deserialize(d)?)
+}
+
+fn layout_text_size<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("text_size", 0.6, 1.5, f32::deserialize(d)?)
+}
+
+fn layout_color<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let words = [&["icons"][..], &ICON_COLORS].concat();
+    color_word(String::deserialize(d)?, &words)
+}
+
+fn layout_label_color<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let words = [&["faint"][..], &ICON_COLORS].concat();
+    color_word(String::deserialize(d)?, &words)
 }
 
 /// A deserializer of a word that is one of `words`, for setting `name`.

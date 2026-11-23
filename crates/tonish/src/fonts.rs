@@ -497,6 +497,53 @@ impl Fonts {
     }
 }
 
+/// `text` cut to `width`, as `width_of` measures a line, with an ellipsis
+/// where it is longer.
+pub fn fit(text: &str, width: f32, mut width_of: impl FnMut(&str) -> f32) -> String {
+    if width_of(text) <= width {
+        return text.into();
+    }
+    let mut cut: String = text.into();
+    while !cut.is_empty() && width_of(&format!("{cut}…")) > width {
+        cut.pop();
+    }
+    format!("{}…", cut.trim_end())
+}
+
+/// `text` in lines no wider than `width`, as `width_of` measures a line,
+/// broken between words, and inside a word too long for a line of its
+/// own, as a link is.
+pub fn wrap(text: &str, width: f32, mut width_of: impl FnMut(&str) -> f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in text.split(' ') {
+        let joined = if line.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{line} {word}")
+        };
+        if width_of(&joined) <= width {
+            line = joined;
+            continue;
+        }
+        if !line.is_empty() {
+            lines.push(std::mem::take(&mut line));
+        }
+        for c in word.chars() {
+            line.push(c);
+            if width_of(&line) > width {
+                line.pop();
+                lines.push(std::mem::take(&mut line));
+                line.push(c);
+            }
+        }
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
 /// The weight of [`Family::Light`]: two steps of fontconfig's below
 /// `weight`, as from regular to light, but never below light, nor heavier
 /// than `weight` itself. A variable font draws its named instances, whose
