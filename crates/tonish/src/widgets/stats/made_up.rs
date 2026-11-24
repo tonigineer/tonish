@@ -27,6 +27,11 @@ fn history(
         .collect()
 }
 
+/// The readings taken by `t`, `apart` seconds apart, the first at 0.
+fn taken(t: f32, apart: f32) -> u64 {
+    (t / apart).floor().max(0.0) as u64 + 1
+}
+
 impl SystemReading {
     /// The figures `t` seconds in, with `n` readings `apart` seconds apart.
     pub(crate) fn made_up(t: f32, n: usize, apart: f32) -> Self {
@@ -51,6 +56,7 @@ impl SystemReading {
             frequency: Some(wave(t, 0.8, 3600.0, 5200.0)),
             temperature: Some(wave(t, 0.4, 48.0, 71.0)),
             history: history(t, n, apart, at),
+            taken: taken(t, apart),
         }
     }
 }
@@ -82,6 +88,7 @@ impl GpuReading {
             }),
             tried: true,
             history: history(t, n, apart, at),
+            taken: taken(t, apart),
         }
     }
 }

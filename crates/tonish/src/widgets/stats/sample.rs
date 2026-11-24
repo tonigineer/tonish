@@ -182,6 +182,9 @@ struct System {
     now: SystemReading,
     /// The CPU's and the memory's shares at each reading, oldest first.
     history: VecDeque<(f32, f32)>,
+    /// The readings taken into `history` since the thread started, those
+    /// it let go of too.
+    taken: u64,
 }
 
 impl System {
@@ -193,6 +196,7 @@ impl System {
                 .map(|(n, b)| n.busy_since(*b))
                 .collect();
             self.history.push_back((r.cpu, f.memory.share()));
+            self.taken += 1;
             while self.history.len() > KEPT {
                 self.history.pop_front();
             }
@@ -225,6 +229,9 @@ pub(crate) struct SystemReading {
     /// The CPU's and the memory's shares at the last readings, `None` for
     /// those before the first, oldest first.
     pub history: Vec<Option<(f32, f32)>>,
+    /// The readings taken since the thread started, the newest the last of
+    /// `history`, which a graph puts each reading in its column by.
+    pub taken: u64,
 }
 
 /// The GPU's figures so far.
@@ -233,6 +240,8 @@ struct Gpu {
     now: Option<Figures>,
     tried: bool,
     history: VecDeque<(f32, f32)>,
+    /// As the system's.
+    taken: u64,
 }
 
 impl Gpu {
@@ -245,6 +254,7 @@ impl Gpu {
                 f.used as f32 / f.total as f32
             };
             self.history.push_back((f.usage, memory));
+            self.taken += 1;
             while self.history.len() > KEPT {
                 self.history.pop_front();
             }
@@ -262,6 +272,8 @@ pub(crate) struct GpuReading {
     /// figures from one not asked yet.
     pub tried: bool,
     pub history: Vec<Option<(f32, f32)>>,
+    /// As the system's.
+    pub taken: u64,
 }
 
 /// The last `n` of `kept`, `None` before the first.
@@ -277,6 +289,7 @@ pub(super) fn system(n: usize) -> SystemReading {
     with(|s| SystemReading {
         model: s.system.model.clone(),
         history: last(&s.system.history, n),
+        taken: s.system.taken,
         ..s.system.now.clone()
     })
 }
@@ -287,6 +300,7 @@ pub(super) fn gpu(n: usize) -> GpuReading {
         figures: s.gpu.now.clone(),
         tried: s.gpu.tried,
         history: last(&s.gpu.history, n),
+        taken: s.gpu.taken,
     })
 }
 
@@ -364,5 +378,24 @@ mod tests {
             ..Figures::default()
         }));
         assert_eq!(g.history, [(0.5, 0.25)]);
+    }
+
+    /// Those the history let go of too, so that a graph's columns keep
+    /// their readings once it is full; the first, which gives no shares
+    /// yet, and a GPU that gives no figures count nothing.
+    #[test]
+    fn each_reading_counts_toward_taken() {
+        let mut s = System::default();
+        s.feed(files(100, 1000));
+        assert_eq!(s.taken, 0);
+        for k in 1..=KEPT as u64 + 5 {
+            s.feed(files(100 + 300 * k, 1000 + 1000 * k));
+        }
+        assert_eq!(s.history.len(), KEPT);
+        assert_eq!(s.taken, KEPT as u64 + 5);
+        let mut g = Gpu::default();
+        g.feed(None);
+        g.feed(Some(Figures::default()));
+        assert_eq!(g.taken, 1);
     }
 }

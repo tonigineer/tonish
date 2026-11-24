@@ -232,7 +232,7 @@ fn the_system_s_hover_leads_with_the_cpu_and_its_last_minute() {
     let stats = system_of(&c, Fit::new(Orientation::Horizontal, 40.0), 13.0);
     assert_eq!(stats.minute(), 30);
     let r = SystemReading::made_up(100.0, 30, 2.0);
-    let (cpu, history) = (r.cpu, r.history.clone());
+    let (cpu, history, taken) = (r.cpu, r.history.clone(), r.taken);
     let memory = crate::units::gib_of(r.memory.used(), r.memory.total);
     let h = stats.hover_of(Reading::System(r)).unwrap();
     let [(_, lead), (_, mem), _] = h.figures()[..] else {
@@ -241,16 +241,22 @@ fn the_system_s_hover_leads_with_the_cpu_and_its_last_minute() {
     assert_eq!((lead, mem), (percent(cpu).as_str(), memory.as_str()));
     let labels: Vec<_> = h.figures().iter().map(|(label, _)| *label).collect();
     assert_eq!(labels, ["CPU", "Memory", "Load"]);
-    let firsts: Vec<_> = history.iter().map(|r| r.unwrap().0).collect();
-    assert_eq!(h.trend_values(), Some(&firsts[..]));
+    let mut firsts: Vec<_> = history.iter().map(|r| r.map(|(cpu, _)| cpu)).collect();
+    assert_eq!(h.minute(), Some((&firsts[..], taken)));
     let mut young = SystemReading::made_up(100.0, 30, 2.0);
     young.history[..20].fill(None);
+    young.taken = 10;
     let h = stats.hover_of(Reading::System(young)).unwrap();
-    assert_eq!(h.trend_values(), Some(&firsts[20..]));
+    firsts[..20].fill(None);
+    assert_eq!(
+        h.minute(),
+        Some((&firsts[..], 10)),
+        "the places before kept"
+    );
     let unread = stats.hover_of(Reading::System(SystemReading::default()));
     let unread = unread.unwrap();
     assert_eq!(unread.figures(), [("CPU", "reading…")]);
-    assert!(unread.trend_values().is_none());
+    assert!(unread.minute().is_none());
 }
 
 /// Its use over the last minute, then its memory, its temperature and its
@@ -264,9 +270,48 @@ fn the_gpu_s_hover_leads_with_its_use_and_its_last_minute() {
     let labels: Vec<_> = h.figures().iter().map(|(label, _)| *label).collect();
     assert_eq!(labels, ["GPU", "VRAM", "Temperature", "Power"]);
     assert_eq!(h.figures()[0].1, percent(usage));
-    assert_eq!(h.trend_values().map(<[f32]>::len), Some(60));
+    assert_eq!(h.minute().map(|(minute, _)| minute.len()), Some(60));
     let none = stats.hover_of(Reading::Gpu(GpuReading::default()));
     assert!(none.is_none());
+}
+
+/// The system read every 2 s and the GPU every second, right after the
+/// start and once their minute is full: a column stands for the same two
+/// seconds in both.
+#[test]
+fn the_system_s_and_the_gpu_s_hovers_draw_the_same_columns() {
+    let mut c = Config::default();
+    (c.system.sample, c.gpu.sample) = (2.0, 1.0);
+    let fit = Fit::new(Orientation::Horizontal, 40.0);
+    let (system, gpu) = (system_of(&c, fit, 13.0), gpu_of(&c, fit, 13.0));
+    assert_eq!((system.minute(), gpu.minute()), (30, 60));
+    let color = Rgba::from_hex(0xd9665a, 1.0);
+    let columns = |h: super::super::Hover| {
+        let mut scene = Scene::new();
+        let rect = [Point::new(0.0, 0.0), Point::new(156.0, 31.0)];
+        let (minute, base) = (h.minute().unwrap(), color.alpha(0.08));
+        crate::widgets::graph::columns(&mut scene, minute, rect, color, base, 12.0);
+        (scene.shapes.iter())
+            .filter(|s| s.color() == color)
+            .map(|s| s.bounds().map(|p| p.x))
+            .collect::<Vec<_>>()
+    };
+    // The places before the first reading, as the stats thread leaves
+    // them.
+    let young = |history: &mut Vec<Option<(f32, f32)>>, taken: u64| {
+        let none = history.len().saturating_sub(taken as usize);
+        history[..none].fill(None);
+    };
+    for t in [3.0, 32.0, 100.0] {
+        let mut cpu = SystemReading::made_up(t, 30, 2.0);
+        young(&mut cpu.history, cpu.taken);
+        let mut used = GpuReading::made_up(t, 60, 1.0);
+        young(&mut used.history, used.taken);
+        let cpu = columns(system.hover_of(Reading::System(cpu)).unwrap());
+        let used = columns(gpu.hover_of(Reading::Gpu(used)).unwrap());
+        assert!(!cpu.is_empty());
+        assert_eq!(cpu, used, "{t} s in");
+    }
 }
 
 #[test]

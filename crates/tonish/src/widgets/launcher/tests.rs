@@ -171,7 +171,7 @@ fn the_hover_tells_the_three_ways_in() {
             ("tonish's command line", "")
         ]
     );
-    assert!(h.trend_values().is_none());
+    assert!(h.minute().is_none());
 }
 
 #[test]

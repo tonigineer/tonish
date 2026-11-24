@@ -5,30 +5,29 @@
 //! each, a meter on those that are shares; and for the GPU, the programs
 //! with the most of its memory, each over a bar of its share.
 
+use std::ops::Range;
+
 use renderer::{Point, Rgba, RoundedRect, Scene};
 
 use super::{Kind, Reading, Stats, share};
 use crate::fonts::Family;
 use crate::icons::symbols::Symbol;
 use crate::units::{gib, gib_of, percent};
+use crate::widgets::graph::{self, Graph, Series, Under};
 use crate::widgets::sheet::{self, FACT, HEADER, PAD, SPACE, Sheet, draw_meter};
 use crate::widgets::{Align, Pen};
 
 /// At the shipped size, down the layout: a figure's tile's height, and on
 /// it, its name's line, its number's, the line under it and the graph's
-/// top and bottom.
+/// frame, which leaves the room under it for the graph's times and the
+/// line under them.
 const FIGURE: f32 = 182.0;
 const FIGURE_NAME: f32 = 18.0;
 const FIGURE_VALUE: f32 = 46.0;
 const FIGURE_UNDER: f32 = 67.0;
-const GRAPH: (f32, f32) = (78.0, 138.0);
-/// Under the graph, the line its seconds are on, and the room its shares
-/// take at its left, as the traffic's graph has them.
-const SECONDS: f32 = 150.0;
-/// The line under the seconds, which tells the graph's while and its peak,
-/// or the reading under the cursor, as the traffic's does.
-const READOUT: f32 = 168.0;
-const SCALE_W: f32 = 28.0;
+const GRAPH: (f32, f32) = (78.0, 144.0);
+/// A graph's scale.
+const SHARES: [(f32, &str); 3] = [(0.0, "0"), (0.5, "50%"), (1.0, "100%")];
 /// The panel's width, as wide as the sound's and the workspaces' list.
 pub(super) const WIDE: f32 = 340.0;
 /// The GPU's power limit's tile, its track's top and bottom on it, and
@@ -51,8 +50,6 @@ const FOOT: f32 = 20.0;
 /// before they take two lines.
 const CORE_GAP: f32 = 3.0;
 const CORE_LEAST: f32 = 3.0;
-/// The narrowest a graph's column is, in logical pixels.
-const NARROWEST: f32 = 1.5;
 /// The temperature a meter is full at, in °C.
 const HOT: f32 = 100.0;
 
@@ -177,20 +174,23 @@ impl Stats {
 
         let (left, right) = (s.left(), s.right());
         let half = (right - left - s.g(SPACE)) / 2.0;
-        let history = self.history(r);
+        let (history, taken) = self.history(r);
         let span = self.span();
         let every = self.sample.as_secs_f32();
         for (i, (name, share, under)) in figures.into_iter().enumerate() {
             let x0 = left + (half + s.g(SPACE)) * i as f32;
             let color = self.figure_color(s.pen, i, share);
             let symbol = self.symbols()[i];
+            let shares: Vec<Option<f32>> = (history.iter())
+                .map(|r| r.map(|(a, b)| if i == 0 { a } else { b }))
+                .collect();
             figure(
                 &mut s,
                 [x0, x0 + half],
                 (symbol, name, share, &under),
                 &span,
                 color,
-                (history, i, every),
+                (&shares, taken, every),
                 pointer,
             );
         }
@@ -445,10 +445,11 @@ impl Stats {
         }
     }
 
-    fn history<'r>(&self, r: &'r Reading) -> &'r [Option<(f32, f32)>] {
+    /// The readings its graphs show, and how many were taken.
+    fn history<'r>(&self, r: &'r Reading) -> (&'r [Option<(f32, f32)>], u64) {
         match r {
-            Reading::System(s) => &s.history,
-            Reading::Gpu(g) => &g.history,
+            Reading::System(s) => (&s.history, s.taken),
+            Reading::Gpu(g) => (&g.history, g.taken),
         }
     }
 
@@ -516,25 +517,18 @@ impl Stats {
 
 /// A figure on its tile from `x0` to `x1`: its picture and name, the span
 /// of its graph at the right, its share large over the line `under`, and
-/// its graph of the `i`th of the figures in `history`, oldest first, in
-/// `color`.
+/// its graph of `shares`, oldest first and `every` seconds apart, the last
+/// the `taken`th, in `color`.
 fn figure(
     s: &mut Sheet,
     [x0, x1]: [f32; 2],
     (symbol, name, share, under): (Symbol, &str, f32, &str),
     span: &str,
     color: Rgba,
-    (history, i, every): (&[Option<(f32, f32)>], usize, f32),
+    (shares, taken, every): (&[Option<f32>], u64, f32),
     pointer: Option<Point>,
 ) {
     let top = HEADER;
-    let pad = s.g(PAD);
-    let frame = [
-        Point::new(x0 + pad, s.p0.y + s.g(top + GRAPH.0)),
-        Point::new(x1 - pad, s.p0.y + s.g(top + GRAPH.1)),
-    ];
-    let pick = |(a, b)| if i == 0 { a } else { b };
-    let cursor = pointer.and_then(|p| cursor_at(s, frame, history, pick, every, p));
     s.tile(x0, x1, top, top + FIGURE);
     let pad = s.g(PAD);
     let line = s.p0.y + s.g(top + FIGURE_NAME);
@@ -562,246 +556,34 @@ fn figure(
     s.pen.write(s.scene, "%", at, Align::Start, small, faint);
     s.under(x0 + pad, top + FIGURE_UNDER, under, x1 - x0 - 2.0 * pad);
 
-    let color = s.faded(color);
-    graph(
-        s,
+    let frame = [
+        Point::new(x0 + pad, s.p0.y + s.g(top + GRAPH.0)),
+        Point::new(x1 - pad, s.p0.y + s.g(top + GRAPH.1)),
+    ];
+    let n = shares.len();
+    let graph = Graph {
         frame,
-        top + SECONDS,
-        history,
-        pick,
-        color,
-        every,
-        cursor.as_ref().map(|c| c.x),
-    );
-
-    // Under the graph, its while and the most it reached, or with the
-    // pointer on it, how long ago the reading under it was and what it
-    // was: the large figure above stays the one now.
-    let small = s.g(9.5);
-    let (said, value) = readout(cursor.as_ref(), history, pick, span);
-    let (at, faint) = (s.at(x0 + pad, top + READOUT), s.ink(0.4));
-    s.pen.write(s.scene, &said, at, Align::Start, small, faint);
-    let value = crate::units::percent(value);
-    let at = s.at(x1 - pad, top + READOUT);
-    s.pen.write(s.scene, &value, at, Align::End, small, color);
-    if cursor.is_none() {
-        let w = s.pen.width(&value, small) + s.g(6.0);
-        let at = s.at(x1 - pad - w, top + READOUT);
-        s.pen.write(s.scene, "peak", at, Align::End, small, faint);
-    }
-}
-
-/// The column under the pointer, as the traffic's cursor reads it: where
-/// its middle is, its share, and how long ago its last reading was.
-struct Cursor {
-    x: f32,
-    share: f32,
-    ago: f32,
-}
-
-/// Where a graph in `frame` of `n` readings draws: its left and right, its
-/// top and bottom, and its columns, how many, how far apart and how wide.
-struct Plot {
-    gl: f32,
-    gr: f32,
-    top: f32,
-    bottom: f32,
-    cols: usize,
-    step: f32,
-    w: f32,
-}
-
-impl Plot {
-    fn new(s: &Sheet, [f0, f1]: [Point; 2], n: usize) -> Self {
-        let (gl, gr) = (f0.x + s.g(SCALE_W), f1.x - s.g(6.0));
-        // Columns no narrower than `NARROWEST`, each the highest of the
-        // readings it stands for, so that a long history keeps its peaks.
-        let cols = n.min(((gr - gl) / NARROWEST).max(1.0) as usize).max(1);
-        let step = (gr - gl) / cols as f32;
-        Self {
-            gl,
-            gr,
-            top: f0.y + s.g(6.0),
-            bottom: f1.y - s.g(6.0),
-            cols,
-            step,
-            w: (step * 0.6).max(0.75),
-        }
-    }
-
-    /// The readings of `history`, of `n`, that column `k` stands for.
-    fn readings<'h>(
-        &self,
-        history: &'h [Option<(f32, f32)>],
-        k: usize,
-    ) -> &'h [Option<(f32, f32)>] {
-        let n = history.len();
-        &history[k * n / self.cols..(k + 1) * n / self.cols]
-    }
-
-    fn highest(
-        &self,
-        history: &[Option<(f32, f32)>],
-        k: usize,
-        pick: impl Fn((f32, f32)) -> f32,
-    ) -> Option<f32> {
-        (self.readings(history, k).iter().flatten())
-            .map(|&r| pick(r).clamp(0.0, 1.0))
-            .reduce(f32::max)
-    }
-}
-
-/// The column of the graph in `frame` under `at`, where it has a reading.
-fn cursor_at(
-    s: &Sheet,
-    [f0, f1]: [Point; 2],
-    history: &[Option<(f32, f32)>],
-    pick: impl Fn((f32, f32)) -> f32,
-    every: f32,
-    at: Point,
-) -> Option<Cursor> {
-    let n = history.len();
-    let on = (f0.x..f1.x).contains(&at.x) && (f0.y..f1.y).contains(&at.y);
-    if n == 0 || !on {
-        return None;
-    }
-    let plot = Plot::new(s, [f0, f1], n);
-    let k = ((at.x - plot.gl) / plot.step)
-        .floor()
-        .clamp(0.0, plot.cols as f32 - 1.0) as usize;
-    let share = plot.highest(history, k, pick)?;
-    let last = (k + 1) * n / plot.cols - 1;
-    Some(Cursor {
-        x: plot.gl + (k as f32 + 0.5) * plot.step,
-        share,
-        ago: (n - 1 - last) as f32 * every,
-    })
-}
-
-/// What the line under a graph tells: with the cursor on it, how long ago
-/// the reading under it was and its share; without, the graph's while and
-/// the most of `history` that `pick` takes.
-fn readout(
-    cursor: Option<&Cursor>,
-    history: &[Option<(f32, f32)>],
-    pick: impl Fn((f32, f32)) -> f32,
-    span: &str,
-) -> (String, f32) {
-    match cursor {
-        Some(c) => (ago(c.ago), c.share),
-        None => {
-            let peak = (history.iter().flatten())
-                .map(|&r| pick(r))
-                .fold(0.0f32, f32::max);
-            (format!("last {span}"), peak)
-        }
-    }
-}
-
-/// How long ago a reading `seconds` old was, as the cursor tells it.
-fn ago(seconds: f32) -> String {
-    match seconds.round() as u64 {
-        0 => "now".to_owned(),
-        a if a >= 120 => format!("{} min ago", a / 60),
-        a => format!("{a} s ago"),
-    }
-}
-
-/// `history`, oldest first, `every` seconds apart, in `frame` as the
-/// traffic's graph is drawn: a faint frame, the shares along its left with
-/// a faint line across at half and at all of it, the seconds under it,
-/// marked at most six times, and a column for each reading, as high as the
-/// share `pick` takes from it, in `color`. `seconds` is the line the
-/// seconds are on, down the layout.
-fn graph(
-    s: &mut Sheet,
-    [f0, f1]: [Point; 2],
-    seconds: f32,
-    history: &[Option<(f32, f32)>],
-    pick: impl Fn((f32, f32)) -> f32,
-    color: Rgba,
-    every: f32,
-    cursor: Option<f32>,
-) {
-    let line = |s: &mut Sheet, x: f32, y: f32, w: f32, h: f32, a: f32| {
-        let color = s.ink(a);
-        s.scene.push(RoundedRect {
-            p0: Point::new(x, y),
-            p1: Point::new(x + w, y + h),
-            radii: [0.0; 4],
-            color,
-        });
+        series: Series::Single(shares),
+        marks: &SHARES,
+        under: Under::Times {
+            span: n as f32 * every,
+        },
+        colors: [color; 2],
+        shift: None,
+        taken,
     };
-    let color_frame = s.ink(0.035);
-    s.scene.push(RoundedRect {
-        p0: f0,
-        p1: f1,
-        radii: [s.g(8.0); 4],
-        color: color_frame,
-    });
-    let n = history.len();
-    let plot = Plot::new(s, [f0, f1], n);
-    let (gl, gr, top, bottom) = (plot.gl, plot.gr, plot.top, plot.bottom);
-    let (tiny, faint) = (s.g(7.5), s.ink(0.35));
-    let scale_x = gl - s.g(5.0);
-    for (share, label) in [(0.0, "0"), (0.5, "50%"), (1.0, "100%")] {
-        let y = bottom - (bottom - top) * share;
-        if share > 0.0 {
-            line(s, gl, y - 0.5, gr - gl, 1.0, 0.045);
-        }
-        let at = Point::new(scale_x, y);
-        s.pen.write(s.scene, label, at, Align::End, tiny, faint);
-    }
-    if n == 0 {
-        line(s, gl, bottom - 0.5, gr - gl, 1.0, 0.1);
-        return;
-    }
-    let step = (gr - gl) / n as f32;
-    // Its seconds under it, as the traffic's: now at its right.
-    let span = (n as f32 * every).round() as usize;
-    let tick = [5, 10, 15, 30, 60, 120, 300]
-        .into_iter()
-        .find(|t| span / t <= 5)
-        .unwrap_or(300);
-    for ago in (0..=span).step_by(tick) {
-        let x = gr - ago as f32 / every * step;
-        if ago > 0 {
-            line(s, x - 0.5, top, 1.0, bottom - top, 0.045);
-        }
-        let label = match ago {
-            0 => "now".to_owned(),
-            a if a >= 120 && a % 60 == 0 => format!("{}m", a / 60),
-            a => format!("{a}s"),
-        };
-        let align = if ago == 0 { Align::End } else { Align::Middle };
-        let at = s.at(x, seconds);
-        s.pen.write(s.scene, &label, at, align, tiny, faint);
-    }
-    line(s, gl, bottom - 0.5, gr - gl, 1.0, 0.1);
-    let (step, w) = (plot.step, plot.w);
-    for k in 0..plot.cols {
-        let Some(share) = plot.highest(history, k, &pick).filter(|v| *v > 0.0) else {
-            continue;
-        };
-        let x = gl + k as f32 * step + (step - w) / 2.0;
-        let y = bottom - (bottom - top) * share;
-        s.scene.push(RoundedRect {
-            p0: Point::new(x, y),
-            p1: Point::new(x + w, bottom),
-            radii: [0.0; 4],
-            color,
-        });
-    }
-    if let Some(x) = cursor {
-        line(
-            s,
-            x - 0.5,
-            f0.y + s.g(4.0),
-            1.0,
-            f1.y - f0.y - s.g(8.0),
-            0.45,
-        );
-    }
+    let lit = graph.draw(s, pointer);
+
+    // The line under the graph tells what the lit column was, so that the
+    // large figure above stays the one now.
+    let peak = lit.is_none();
+    let highest = |r: Range<usize>| (shares[r].iter().flatten()).fold(0.0f32, |m, &v| m.max(v));
+    let (said, value) = match lit {
+        Some(r) => (graph::ago((n - r.end) as f32 * every), highest(r)),
+        None => (format!("last {span}"), highest(0..n)),
+    };
+    let values = [(percent(value), color)];
+    graph::readout(s, frame, &said, &values, Family::Sans.into(), peak);
 }
 
 /// A bar for each core in `room`, each over a `track` and in its colour
@@ -860,71 +642,6 @@ mod tests {
     use crate::testing::with_pen;
     use crate::widgets::Fit;
     use crate::widgets::stats::Meters;
-
-    #[test]
-    fn the_cursor_tells_how_long_ago_in_seconds_or_minutes() {
-        assert_eq!(ago(0.2), "now");
-        assert_eq!(ago(12.0), "12 s ago");
-        assert_eq!(ago(300.0), "5 min ago");
-    }
-
-    /// The column under the pointer gives the reading it stands for and
-    /// how long ago it was, and one without a reading gives none.
-    #[test]
-    fn the_cursor_reads_the_column_under_the_pointer() {
-        let mut history = vec![None; 10];
-        history[7] = Some((0.25, 0.5));
-        history[9] = Some((0.75, 0.1));
-        let frame = [Point::new(0.0, 0.0), Point::new(240.0, 60.0)];
-        with_pen(|pen| {
-            let mut scene = Scene::new();
-            let s = Sheet::new(&mut scene, pen, Point::new(0.0, 0.0), 13.0, 1.0);
-            let plot = Plot::new(&s, frame, history.len());
-            let column = |k: usize| Point::new(plot.gl + (k as f32 + 0.5) * plot.step, 30.0);
-            let read = |k, pick: fn((f32, f32)) -> f32| {
-                cursor_at(&s, frame, &history, pick, 2.0, column(k)).map(|c| (c.share, c.ago))
-            };
-            assert_eq!(read(9, |(a, _)| a), Some((0.75, 0.0)));
-            assert_eq!(
-                read(7, |(_, b)| b),
-                Some((0.5, 4.0)),
-                "two readings back, two seconds apart"
-            );
-            assert_eq!(read(3, |(a, _)| a), None, "no reading there");
-            let off = cursor_at(
-                &s,
-                frame,
-                &history,
-                |(a, _)| a,
-                2.0,
-                Point::new(300.0, 30.0),
-            );
-            assert!(off.is_none());
-        });
-    }
-
-    /// Under the graph, as under the traffic's: the while and the peak, or
-    /// the reading under the cursor, while the large figure stays now's.
-    #[test]
-    fn the_line_under_a_graph_tells_the_peak_or_the_reading_under_the_cursor() {
-        let history = [None, Some((0.25, 0.5)), Some((0.75, 0.1)), Some((0.4, 0.2))];
-        let cpu = |(a, _): (f32, f32)| a;
-        let memory = |(_, b): (f32, f32)| b;
-        assert_eq!(
-            readout(None, &history, cpu, "60 s"),
-            ("last 60 s".into(), 0.75)
-        );
-        assert_eq!(readout(None, &history, memory, "60 s").1, 0.5);
-        let c = Cursor {
-            x: 0.0,
-            share: 0.25,
-            ago: 4.0,
-        };
-        assert_eq!(
-            readout(Some(&c), &history, cpu, "60 s"),
-            ("4 s ago".into(), 0.25)
-        );
-    }
 
     #[test]
     fn the_system_s_three_facts_share_one_row() {

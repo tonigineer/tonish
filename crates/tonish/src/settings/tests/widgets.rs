@@ -491,7 +491,8 @@ fn every_widget_s_hover_has_a_lead_and_keeps_to_the_caps() {
     };
     let lead = Hover::lead(Mark::Dot, Tone::Accent, "Lead", "1");
     let fullest = with_facts(lead.clone(), 3);
-    let lined = with_facts(lead.trend(vec![0.0, 1.0], crate::units::percent), 2);
+    let minute = vec![Some(0.0), Some(1.0)];
+    let lined = with_facts(lead.trend(minute, 2, crate::units::percent), 2);
     let hovers: Vec<_> = (crate::widgets::KINDS.iter())
         .filter_map(|k| {
             let c = with_pen(|pen| strip_component(k.name, &config, fit, pen.fonts))?;
@@ -504,7 +505,7 @@ fn every_widget_s_hover_has_a_lead_and_keeps_to_the_caps() {
         .collect();
     for (name, h) in &hovers {
         assert!(!h.figures()[0].1.is_empty(), "{name}");
-        let tallest = if h.trend_values().is_some() {
+        let tallest = if h.minute().is_some() {
             &lined
         } else {
             &fullest

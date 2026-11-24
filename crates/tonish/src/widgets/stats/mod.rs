@@ -263,8 +263,8 @@ impl Stats {
         }
     }
 
-    /// How many readings at its pace make the minute a hover's line shows,
-    /// and two at the least, which a line needs.
+    /// How many readings at its pace make the minute a hover's columns
+    /// show, and two at the least, which columns need.
     fn minute(&self) -> usize {
         (60.0 / self.sample.as_secs_f32()).round().max(2.0) as usize
     }
@@ -292,8 +292,8 @@ impl Stats {
                 percent(share),
             )
         };
-        let firsts = |history: &[Option<(f32, f32)>]| -> Vec<f32> {
-            history.iter().flatten().map(|&(first, _)| first).collect()
+        let firsts = |history: &[Option<(f32, f32)>]| -> Vec<Option<f32>> {
+            history.iter().map(|h| h.map(|(first, _)| first)).collect()
         };
         match r {
             Reading::System(r) => {
@@ -309,7 +309,7 @@ impl Stats {
                 let m = &r.memory;
                 Some(
                     lead(r.cpu)
-                        .trend(firsts(&r.history), percent)
+                        .trend(firsts(&r.history), r.taken, percent)
                         .fact(
                             Mark::Symbol(Symbol::Memory),
                             tone(m.share(), Tone::Second),
@@ -328,7 +328,8 @@ impl Stats {
                 let f = r.figures?;
                 let d = &f.details;
                 let memory = share(f.used, f.total);
-                let mut h = lead(f.usage).trend(firsts(&r.history), percent).fact(
+                let trend = firsts(&r.history);
+                let mut h = lead(f.usage).trend(trend, r.taken, percent).fact(
                     Mark::Symbol(Symbol::Memory),
                     tone(memory, Tone::Second),
                     "VRAM",
@@ -516,7 +517,7 @@ impl Widget for Stats {
         self.draw_card(scene, rect, fade, pen, &reading, pointer);
     }
 
-    /// For the graphs' cursor.
+    /// For the graphs' lit column.
     fn follows_pointer(&self) -> bool {
         true
     }

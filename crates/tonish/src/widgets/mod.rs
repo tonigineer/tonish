@@ -8,6 +8,7 @@
 
 pub mod bluetooth;
 pub mod clock;
+pub(crate) mod graph;
 pub(crate) mod hover;
 pub mod launcher;
 pub mod layout;
@@ -19,7 +20,6 @@ pub mod notifications;
 pub mod os;
 pub(crate) mod sheet;
 pub mod sound;
-pub(crate) mod sparkline;
 pub mod stats;
 pub mod switch;
 pub mod tray;

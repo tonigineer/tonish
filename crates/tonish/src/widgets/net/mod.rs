@@ -54,7 +54,7 @@ impl Default for Palette {
     }
 }
 
-/// The seconds a hover's line shows.
+/// The seconds a hover's columns show.
 const MINUTE: usize = 60;
 
 /// The rates the widest a rate is measured from, in four characters.
@@ -167,14 +167,14 @@ impl Net {
         use crate::icons::symbols::Symbol;
         let c = self.colors.get();
         let rate = |bytes: f32| human(bytes, "B/s");
-        let downs = r.seconds.iter().flatten().map(|&(down, _)| down).collect();
+        let downs = r.seconds.iter().map(|s| s.map(|(down, _)| down)).collect();
         let mut h = super::Hover::lead(
             Mark::Symbol(Symbol::Download),
             Tone::Own(c.down),
             "Download",
             rate(r.down),
         )
-        .trend(downs, rate)
+        .trend(downs, r.taken, rate)
         .fact(
             Mark::Symbol(Symbol::Upload),
             Tone::Own(c.up),
@@ -267,7 +267,7 @@ impl Widget for Net {
         self.card_pressable(at, rect, &traffic::interfaces())
     }
 
-    /// For the graph's cursor and the list's lines under the pointer.
+    /// For the graph's lit column and the list's lines under the pointer.
     fn follows_pointer(&self) -> bool {
         true
     }

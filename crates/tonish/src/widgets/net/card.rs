@@ -3,41 +3,38 @@
 //! at a click; upload and
 //! download large, with their averages; a graph of the last while, upload
 //! above its middle line and download below on the same scale, with the
-//! rates along its side, its seconds under it, and with the pointer on it a
-//! cursor that reads the second under it; and a line each for the ping, the
-//! packets lost and the totals since boot.
+//! rates along its side, its seconds under it, and with the pointer on it
+//! the second under it lit and read under it; and a line each for the
+//! ping, the packets lost and the totals since boot.
 
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene};
 
 use super::adapters::{self, Interface};
-use super::bar::{Columns, bar};
-use super::figures::value_at;
+use super::figures::{level, value_at};
 use super::{Net, Reading};
 use crate::fonts::Face;
 use crate::icons::symbols::Symbol;
 use crate::units::{human, millis, short};
+use crate::widgets::graph::{self, Graph, Series, Under};
 use crate::widgets::sheet::{self, Sheet};
 pub(super) use crate::widgets::sheet::{INSET, WIDTH};
 use crate::widgets::{Align, Pen, Pressed};
 
 /// Where its lines are from its top at the shipped size: the interfaces
 /// counted, which are the heading's subtitle, the names of upload and
-/// download, their figures and their averages, the graph's frame, its
-/// seconds, the line under it, the rule, and the first of the lines below
-/// it, each `ROW` apart, with `FOOT` under the last.
+/// download, their figures and their averages, the graph's frame, which
+/// leaves the room under it for the graph's seconds and the line under
+/// them, the rule, and the first of the lines below it, each `ROW` apart,
+/// with `FOOT` under the last.
 pub(super) const HEADING: f32 = 46.0;
 const NAME: f32 = 76.0;
 const FIGURE: f32 = 98.0;
 const AVERAGE: f32 = 118.0;
 const GRAPH: (f32, f32) = (134.0, 202.0);
-const SECONDS: f32 = 210.0;
-const UNDER: f32 = 226.0;
 const RULE: f32 = 240.0;
 const ROWS: f32 = 260.0;
 const ROW: f32 = 24.0;
 const FOOT: f32 = 22.0;
-/// The graph's rates take this much of its frame's left side.
-const SCALE_W: f32 = 34.0;
 
 impl Net {
     pub(super) fn card_size(&self) -> (f32, f32) {
@@ -151,131 +148,47 @@ impl Net {
             Sheet::new(scene, pen, p0, size, fade).under(x, AVERAGE, &average, half);
         }
 
-        // The graph, in a faint frame, with the same scale up and down so
-        // that their columns compare.
+        // Upload and download on one scale, so that their columns compare.
         let (top, bottom) = (p0.y + g(GRAPH.0), p0.y + g(GRAPH.1));
         let frame = [Point::new(left, top), Point::new(right, bottom)];
-        scene.push(RoundedRect {
-            p0: frame[0],
-            p1: frame[1],
-            radii: [g(8.0); 4],
-            color: ink(0.035),
-        });
-        let middle = (top + bottom) / 2.0;
-        let (gl, gr) = (left + g(SCALE_W), right - g(8.0));
-        let peak = (known.iter()).fold((0.0f32, 0.0f32), |p, s| (p.0.max(s.0), p.1.max(s.1)));
+        let peak = highest(&r.seconds[1.min(r.seconds.len())..]);
         let full = peak.0.max(peak.1);
         let n = r.seconds.len().saturating_sub(1);
-        let step = (gr - gl) / (n as f32 + 1.6);
-        let columns = Columns {
-            x: gl,
-            step,
-            w: (step * 0.6).max(0.75),
-            middle,
-            half: (bottom - top) / 2.0 - g(6.0),
-            stub: None,
-            unit: 1.0,
+        let levels: Vec<Option<(f32, f32)>> = (r.seconds.iter())
+            .map(|s| {
+                s.map(|(down, up)| (level(up, full, self.floor), level(down, full, self.floor)))
+            })
+            .collect();
+        let rates = [0.5, 1.0].map(|l| short(value_at(l, full, self.floor)));
+        let scale = [(0.0, "0"), (0.5, &rates[0]), (1.0, &rates[1])];
+        let marks = if full > self.floor.max(1.0) {
+            &scale[..]
+        } else {
+            &scale[..1]
         };
-        let (tiny, faint) = (g(7.5), ink(0.35));
-        // Its rates along its left side, at the top of each half and half
-        // way up, with a faint line across at each.
-        let scale_x = gl - g(6.0);
-        pen.write(
-            scene,
-            "0",
-            Point::new(scale_x, middle),
-            Align::End,
-            tiny,
-            faint,
-        );
-        if full > self.floor.max(1.0) {
-            for l in [1.0, 0.5] {
-                let v = short(value_at(l, full, self.floor));
-                let dy = 0.5 + columns.half * l;
-                for y in [middle - dy, middle + dy] {
-                    scene.push(bar(gl, y - 0.5, gr - gl, 1.0, ink(0.045)));
-                    pen.write(scene, &v, Point::new(scale_x, y), Align::End, tiny, faint);
-                }
-            }
-        }
-        // Its seconds under it, which stay put as the columns scroll past.
-        for ago in (0..=n).step_by(tick(n)) {
-            let x = gl + (n + 1 - ago) as f32 * step + columns.w / 2.0;
-            if ago > 0 {
-                scene.push(bar(
-                    x - 0.5,
-                    top + g(4.0),
-                    1.0,
-                    bottom - top - g(8.0),
-                    ink(0.045),
-                ));
-            }
-            let label = match ago {
-                0 => "now".to_owned(),
-                a if a >= 120 && a % 60 == 0 => format!("{}m", a / 60),
-                a => format!("{a}s"),
-            };
-            pen.write(scene, &label, at(x, SECONDS), Align::Middle, tiny, faint);
-        }
-        scene.push(bar(gl, middle - 0.5, gr - gl, 1.0, ink(0.1)));
-        columns.draw(scene, r, (full, full), self.floor, (c.down, c.up), fade);
+        let graph = Graph {
+            frame,
+            series: Series::Mirrored(&levels),
+            marks,
+            under: Under::Times { span: n as f32 },
+            colors: [c.up, c.down],
+            shift: Some(r.shift),
+            taken: r.taken,
+        };
+        let mut s = Sheet::new(scene, pen, p0, size, fade);
+        let lit = graph.draw(&mut s, pointer.filter(|_| !open));
 
-        // Under the graph, its while and its peaks, or with the pointer on
-        // it, the second under the pointer.
-        let small = g(9.5);
-        let cursor = (pointer.filter(|p| !open && inside(frame, *p)))
-            .map(|p| column_at(&columns, p.x, r.shift, n));
-        let (label, values) = match cursor {
+        // A column of several seconds is as high as the fastest of them, so
+        // the line under it tells that one, with the newest one's age.
+        let (said, (down, up)) = match &lit {
             Some(k) => {
-                let x = columns.x(k, r.shift) + columns.w / 2.0;
-                scene.push(bar(
-                    x - 0.5,
-                    top + g(4.0),
-                    1.0,
-                    bottom - top - g(8.0),
-                    ink(0.45),
-                ));
-                let ago = (n - k) as f32 + r.shift;
-                (format!("{ago:.0} s ago"), r.seconds[k].unwrap_or_default())
+                let ago = (n + 1 - k.end) as f32 + r.shift;
+                (graph::ago(ago), highest(&r.seconds[k.clone()]))
             }
             None => (format!("last {n} s"), peak),
         };
-        let y = p0.y + g(UNDER);
-        pen.write(
-            scene,
-            &label,
-            Point::new(left, y),
-            Align::Start,
-            small,
-            ink(0.4),
-        );
-        let (pu, pd) = (human(values.1, "B/s"), human(values.0, "B/s"));
-        let mut x = right;
-        let wd = pen.width_in(face, &pd, small);
-        pen.write_in(
-            face,
-            scene,
-            &pd,
-            Point::new(x, y),
-            Align::End,
-            small,
-            c.down.faded(fade),
-        );
-        x -= wd + g(8.0);
-        let wu = pen.width_in(face, &pu, small);
-        pen.write_in(
-            face,
-            scene,
-            &pu,
-            Point::new(x, y),
-            Align::End,
-            small,
-            c.up.faded(fade),
-        );
-        x -= wu + g(6.0);
-        if cursor.is_none() {
-            pen.write(scene, "peak", Point::new(x, y), Align::End, small, ink(0.4));
-        }
+        let values = [(human(up, "B/s"), c.up), (human(down, "B/s"), c.down)];
+        graph::readout(&mut s, frame, &said, &values, face, lit.is_none());
 
         Sheet::new(scene, pen, p0, size, fade).rule(RULE);
 
@@ -417,20 +330,9 @@ pub(super) fn ping_text(ping: Option<Option<f32>>, lost: &str, waiting: &str) ->
     }
 }
 
-/// Every how many seconds the graph of `n` marks: as often as leaves six
-/// marks at the most, on a round number.
-fn tick(n: usize) -> usize {
-    [5, 10, 15, 30, 60, 120, 300]
-        .into_iter()
-        .find(|t| n / t <= 5)
-        .unwrap_or(300)
-}
-
-/// The column of `columns` under `x`, scrolled `shift`, of `n` and the one
-/// sliding out, which the cursor never reads.
-fn column_at(columns: &Columns, x: f32, shift: f32, n: usize) -> usize {
-    let k = ((x - columns.x - columns.w / 2.0) / columns.step - 1.0 + shift).round();
-    k.clamp(1.0, n as f32) as usize
+/// The fastest of `seconds` down and up, each apart.
+fn highest(seconds: &[Option<(f32, f32)>]) -> (f32, f32) {
+    (seconds.iter().flatten()).fold((0.0, 0.0), |p, s| (p.0.max(s.0), p.1.max(s.1)))
 }
 
 pub(super) fn inside([p0, p1]: [Point; 2], at: Point) -> bool {
@@ -488,9 +390,9 @@ mod tests {
                 ("Ping", ping.as_str())
             ]
         );
-        let downs: Vec<_> = r.seconds.iter().map(|s| s.unwrap().0).collect();
+        let downs: Vec<_> = r.seconds.iter().map(|s| s.map(|(down, _)| down)).collect();
         assert_eq!(downs.len(), 60);
-        assert_eq!(h.trend_values(), Some(&downs[..]));
+        assert_eq!(h.minute(), Some((&downs[..], r.taken)));
         assert_eq!(net(false).hover_of(&r).figures().len(), 2, "no ping");
     }
 
@@ -500,36 +402,6 @@ mod tests {
         let (_, without) = net(false).card_size();
         assert_eq!(w, WIDTH);
         assert_eq!(with - without, 2.0 * ROW);
-    }
-
-    #[test]
-    fn the_graph_marks_six_times_at_the_most_on_round_seconds() {
-        assert_eq!(tick(20), 5);
-        assert_eq!(tick(60), 15);
-        assert_eq!(tick(90), 30);
-        assert_eq!(tick(300), 60);
-        for n in [20, 45, 60, 120, 200, 300] {
-            assert!(n / tick(n) < 6, "{n}");
-        }
-    }
-
-    #[test]
-    fn the_cursor_reads_the_column_under_it_but_never_the_one_sliding_out() {
-        let c = Columns {
-            x: 0.0,
-            step: 4.0,
-            w: 2.0,
-            middle: 0.0,
-            half: 10.0,
-            stub: None,
-            unit: 1.0,
-        };
-        for k in 1..=60 {
-            let x = c.x(k, 0.3) + 1.0;
-            assert_eq!(column_at(&c, x, 0.3, 60), k);
-        }
-        assert_eq!(column_at(&c, -50.0, 0.3, 60), 1);
-        assert_eq!(column_at(&c, 900.0, 0.3, 60), 60);
     }
 
     #[test]

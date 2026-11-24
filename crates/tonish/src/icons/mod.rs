@@ -311,13 +311,8 @@ pub(crate) fn svg_within(data: &[u8], px: u32, long: f32) -> Option<Vec<u8>> {
 /// one drawn in a single colour that is laid on later. `crisp` leaves its
 /// edges unsmoothed, unless it says otherwise itself.
 pub(crate) fn mask(data: &[u8], px: u32, long: f32, crisp: bool) -> Option<Vec<u8>> {
-    mask_in(data, (px, px), long, crisp)
-}
-
-/// As [`mask`], in a box `w` by `h` physical pixels rather than a square.
-pub(crate) fn mask_in(data: &[u8], (w, h): (u32, u32), long: f32, crisp: bool) -> Option<Vec<u8>> {
     Some(
-        (rendered(data, (w, h), long, crisp)?.pixels().iter())
+        (rendered(data, (px, px), long, crisp)?.pixels().iter())
             .map(|p| p.alpha())
             .collect(),
     )

@@ -95,6 +95,9 @@ struct Traffic {
     down: f32,
     /// Bytes a second over each second, down and up, oldest first.
     seconds: VecDeque<(f32, f32)>,
+    /// The seconds counted into `seconds` since the thread started, those
+    /// it let go of too.
+    taken: u64,
     /// The fastest second seen, down and up, which fills a column on the
     /// bar.
     peaks: (f32, f32),
@@ -120,6 +123,9 @@ pub(crate) struct Reading {
     /// How far into the second now running, from 0 to 1, which the
     /// columns scroll by.
     pub(crate) shift: f32,
+    /// The seconds counted since the thread started, the newest the last
+    /// of `seconds`, which a graph puts each second in its column by.
+    pub(crate) taken: u64,
     pub(crate) peaks: (f32, f32),
     pub(crate) up: f32,
     pub(crate) down: f32,
@@ -159,6 +165,7 @@ impl Reading {
         Reading {
             seconds,
             shift: t.fract(),
+            taken: now.max(0) as u64 + 1,
             peaks: (2.0e6, 9.0e4),
             up: up * (1.0 + 0.2 * (t * 5.0).sin()),
             down: down * (1.0 + 0.2 * (t * 4.0).cos()),
@@ -208,6 +215,7 @@ impl Traffic {
                     self.seconds.pop_front();
                 }
                 self.seconds.push_back((down, up));
+                self.taken += 1;
                 self.peaks = (self.peaks.0.max(down), self.peaks.1.max(up));
                 self.second = Some((now, rx, tx));
             }
@@ -244,6 +252,7 @@ impl Traffic {
         Reading {
             seconds,
             shift,
+            taken: self.taken,
             peaks: self.peaks,
             up: self.up,
             down: self.down,
@@ -504,6 +513,22 @@ vethab12: 70     1    0    0    0     0          0         0       80       1   
         assert_eq!(r.shift, 0.25);
         let r = t.reading(1, start + Duration::from_secs(9));
         assert_eq!((r.seconds.len(), r.shift), (2, 1.0));
+    }
+
+    /// Those let go of too, so that a graph's columns keep their seconds,
+    /// and only whole seconds.
+    #[test]
+    fn each_second_counts_toward_taken() {
+        let mut t = Traffic::default();
+        let start = Instant::now();
+        let at = |k: u64| start + Duration::from_secs(k);
+        for k in 0..=KEPT as u64 + 5 {
+            t.feed(at(k), 1000 * k, 0);
+        }
+        t.feed(at(KEPT as u64 + 5) + Duration::from_millis(500), 0, 0);
+        assert_eq!(t.seconds.len(), KEPT);
+        assert_eq!(t.taken, KEPT as u64 + 5);
+        assert_eq!(t.reading(60, at(KEPT as u64 + 6)).taken, t.taken);
     }
 
     #[test]

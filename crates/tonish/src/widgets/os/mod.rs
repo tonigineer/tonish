@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 use jiff::Zoned;
 use renderer::{Bitmap, Circle, Pixmap, Point, Rgba, RoundedRect, Scene, Shape};
 
+use super::graph::{self, Graph, Series, Under};
 use super::sheet::{self, FACT, HEADER, PAD, SPACE, Sheet};
 use super::{Align, Fit, Pen, Widget};
 use crate::about;
@@ -57,14 +58,15 @@ const TONISH_ROWS: usize = 5;
 const HARDWARE_ROWS: usize = 4;
 /// The boots' statistics, on a tile in place of the facts' under the
 /// uptime's row, three rows of them, 170 high: its name's line, as a
-/// fact's; its graph's top and bottom, and the line of the days' letters
-/// under it; and its three figures' values and what they are, under them,
-/// with the rules between them from and to.
+/// fact's; its graph's frame, which leaves the room under it for the days'
+/// letters and the line under them; and its three figures' values and what
+/// they are, under them, with the rules between them from and to.
 const STATS_NAME: f32 = 15.0;
-const CHART: (f32, f32) = (27.0, 82.0);
-const LETTERS: f32 = 91.0;
+const CHART: (f32, f32) = (25.0, 72.0);
 const FIGURES: (f32, f32) = (122.0, 140.0);
 const RULES: (f32, f32) = (108.0, 150.0);
+/// The scale of the boots' graph, the hours of a day.
+const HOURS: [(f32, &str); 3] = [(0.0, "0"), (0.5, "12h"), (1.0, "24h")];
 /// How long the boots' statistics stay once the pointer has left the
 /// uptime and them, for it to cross the gap between the two.
 const GRACE: Duration = Duration::from_millis(250);
@@ -488,7 +490,7 @@ fn uptime_stats(
     });
     let pad = s.g(PAD);
     let (x0, x1) = (left + pad, right - pad);
-    let (small, note) = (s.g(9.5), s.g(8.5));
+    let small = s.g(9.5);
     let (at, ink) = (s.at(x0, top + STATS_NAME), s.faded(color.faded(0.95)));
     s.pen
         .write(s.scene, "Last two weeks", at, Align::Start, small, ink);
@@ -505,66 +507,38 @@ fn uptime_stats(
             return;
         }
     };
-    // A column a day, as high as the hours it was up of 24, today the last,
-    // as the system's graphs draw theirs; the one under the pointer lit,
-    // and its day told beside the title.
-    let (c0, c1) = (s.p0.y + s.g(top + CHART.0), s.p0.y + s.g(top + CHART.1));
-    let step = (x1 - x0) / stats.days.len() as f32;
-    let w = (step * 0.6).max(0.75);
-    let letters = s.p0.y + s.g(top + LETTERS + 6.0);
-    let lit = pointer
-        .filter(|p| (x0..x1).contains(&p.x) && (c0..letters).contains(&p.y))
-        .map(|p| (((p.x - x0) / step) as usize).min(stats.days.len() - 1));
-    // Beside the title, in two parts, the second in bold: the day under
-    // the pointer and how long it was up, or the boots and the share up.
-    let bold = s.pen.fonts.weighted(700);
-    let (said, stressed) = readout(&stats, lit);
-    let stress = match lit.map(|k| stats.days[k].1) {
-        Some(hours) if hours > 0.0 => s.ink(0.95),
-        Some(_) => s.ink(0.6),
-        None => s.faded(color),
+    let frame = [s.at(x0, top + CHART.0), s.at(x1, top + CHART.1)];
+    let hours: Vec<Option<f32>> = (stats.days.iter()).map(|d| Some(d.1 / 24.0)).collect();
+    let today = stats.days.len().saturating_sub(1);
+    let letters: Vec<(char, bool)> = (stats.days.iter().enumerate())
+        .map(|(k, d)| (d.0, k == today))
+        .collect();
+    let graph = Graph {
+        frame,
+        series: Series::Single(&hours),
+        marks: &HOURS,
+        under: Under::Letters(&letters),
+        colors: [color; 2],
+        shift: None,
+        // The fortnight counted as all the readings there are, so that its
+        // stretches start at its first day.
+        taken: hours.len() as u64,
     };
-    let face = crate::fonts::Face::Named(&bold);
-    let size = if lit.is_some() { small } else { note };
-    let at = s.at(x1, top + STATS_NAME);
-    s.pen
-        .write_in(face, s.scene, &stressed, at, Align::End, size, stress);
-    let stressed_w = s.pen.width_in(face, &stressed, size) + s.g(5.0);
-    let at = s.at(x1 - stressed_w, top + STATS_NAME);
-    s.pen
-        .write(s.scene, &said, at, Align::End, note, s.ink(0.5));
-    let tiny = s.g(7.5);
-    let (bright, dim) = (s.faded(color), s.faded(color.faded(0.55)));
-    let last = stats.days.len() - 1;
-    for (k, &(letter, hours, _)) in stats.days.iter().enumerate() {
-        let on = lit == Some(k);
-        let track = if on { s.ink(0.12) } else { s.ink(0.06) };
-        let fill = if lit.is_none() || on { bright } else { dim };
-        let x = x0 + k as f32 * step + (step - w) / 2.0;
-        let column = |y0: f32, color: Rgba| RoundedRect {
-            p0: Point::new(x, y0),
-            p1: Point::new(x + w, c1),
-            radii: [0.0; 4],
-            color,
-        };
-        s.scene.push(column(c0, track));
-        if hours > 0.0 {
-            s.scene
-                .push(column(c1 - (c1 - c0) * (hours / 24.0).min(1.0), fill));
-        }
-        let ink = if on || (lit.is_none() && k == last) {
-            s.ink(0.85)
-        } else {
-            s.ink(0.35)
-        };
-        let at = s.at(x + w / 2.0, top + LETTERS);
-        s.pen
-            .write(s.scene, &letter.to_string(), at, Align::Middle, tiny, ink);
-    }
+    let lit = graph.draw(s, pointer).map(|r| r.start);
+    let (said, value) = readout(&stats, lit);
+    let off = lit.is_some_and(|k| stats.days[k].1 <= 0.0);
+    let ink = if off {
+        s.pen.theme.on_surface.alpha(0.6)
+    } else {
+        color
+    };
+    graph::readout(s, frame, &said, &[(value, ink)], Family::Sans.into(), false);
 
     // Three figures side by side, each its value large and bold over what
     // it is, small, with a faint rule between two; the longest uptime, the
     // record, in the colour.
+    let bold = s.pen.fonts.weighted(700);
+    let face = crate::fonts::Face::Named(&bold);
     let (longest, day) = &stats.longest;
     let (since, boots) = &stats.since;
     let figures = [
@@ -610,15 +584,15 @@ fn uptime_stats(
     }
 }
 
-/// What the statistics tell beside their title, in two parts, the second
-/// stressed: day `lit`'s date and how long the machine was up then, or
-/// without one, the boots and the share of the two weeks it was up.
+/// What the line under the statistics' graph tells: day `lit`'s date and
+/// how long the machine was up then, or without one, the days and the
+/// share of them it was up.
 fn readout(stats: &boots::Stats, lit: Option<usize>) -> (String, String) {
     match lit.and_then(|k| stats.days.get(k)) {
         Some((_, hours, date)) if *hours > 0.0 => (date.clone(), duration((hours * 3600.0) as u64)),
         Some((_, _, date)) => (date.clone(), "off".into()),
         None => (
-            format!("{} boots ·", stats.boots),
+            format!("last {} days", stats.days.len()),
             format!("{:.0}% up", stats.up * 100.0),
         ),
     }
@@ -833,12 +807,12 @@ mod tests {
         assert_eq!(stats(Some(Point::new(on.x, 10.0))), facts);
     }
 
+    /// On the line under the graph, as the system's graphs tell theirs.
     #[test]
     fn the_statistics_tell_the_day_under_the_pointer_or_the_two_weeks() {
         let day = |hours: f32, date: &str| ('T', hours, date.to_owned());
         let stats = boots::Stats {
             days: vec![day(16.85, "Thu 5 Nov"), day(0.0, "Fri 6 Nov")],
-            boots: 31,
             up: 0.79,
             average: 0,
             longest: (0, String::new()),
@@ -847,7 +821,7 @@ mod tests {
         let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
         assert_eq!(readout(&stats, Some(0)), pair("Thu 5 Nov", "16 h 51 min"));
         assert_eq!(readout(&stats, Some(1)), pair("Fri 6 Nov", "off"));
-        assert_eq!(readout(&stats, None), pair("31 boots ·", "79% up"));
+        assert_eq!(readout(&stats, None), pair("last 2 days", "79% up"));
     }
 
     /// Whether `[a, b]` is the tile across `xs` from `ys.0` to `ys.1`.

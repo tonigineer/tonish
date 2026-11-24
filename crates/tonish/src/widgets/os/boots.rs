@@ -102,8 +102,6 @@ pub(super) struct Stats {
     /// Hours up on each of the last [`DAYS`] days, today the last, by the
     /// letter of its weekday, and its date, such as "Tue 4 Nov".
     pub days: Vec<(char, f32, String)>,
-    /// The boots that started in those days, the current one too.
-    pub boots: usize,
     /// The share of those days the machine was up, from 0 to 1.
     pub up: f32,
     /// How long a boot of those lasted on average, in seconds.
@@ -167,7 +165,6 @@ pub(super) fn stats(spans: &[(i64, i64)], now: &Zoned) -> Option<Stats> {
     };
     Some(Stats {
         days,
-        boots: recent.len(),
         up: overlap(window, end) as f32 / (end - window).max(1) as f32,
         average,
         longest: (secs(longest), day(longest.0)),
@@ -217,7 +214,6 @@ mod tests {
         assert_eq!(s.days[DAYS - 1].0, 'S', "a Saturday");
         assert_eq!(s.days[DAYS - 1].2, "Sat 7 Nov");
         assert_eq!(s.days[0].2, "Sun 25 Oct");
-        assert_eq!(s.boots, 2);
         assert_eq!(s.average, (6 + 8) * 3600 / 2);
         assert_eq!(s.longest, (3 * 86400, "1 Sep".into()));
         assert_eq!(s.since, ("1 Sep".into(), 3));

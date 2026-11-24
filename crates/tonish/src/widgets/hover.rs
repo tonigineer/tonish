@@ -13,7 +13,7 @@
 use engine::Side;
 use renderer::{Circle, Point, Rgba, Scene, Window};
 
-use super::{Align, Pen, sheet, sparkline};
+use super::{Align, Pen, graph, sheet};
 use crate::config::{HoverDetail, HoverLook, HoverStyle};
 use crate::fonts::{Family, Fonts};
 use crate::hang::Edges;
@@ -45,12 +45,14 @@ struct Figure {
     value: String,
 }
 
-/// The lead figure's readings over the last minute, oldest first, and how
-/// a value of it is written, which its low, mean and high are written in
-/// too, so that the hover knows no units.
+/// The lead figure's readings over the last minute, oldest first and `None`
+/// before the first, the newest the `taken`th counted, which places them
+/// in their columns; and how a value of it is written, which its low, mean
+/// and high are written in too, so that the hover knows no units.
 #[derive(Clone, Debug)]
 struct Trend {
-    values: Vec<f32>,
+    values: Vec<Option<f32>>,
+    taken: u64,
     format: fn(f32) -> String,
 }
 
@@ -89,8 +91,8 @@ impl Tone {
     }
 }
 
-/// The most facts a detailed hover shows, without a line of its last
-/// minute and under one.
+/// The most facts a detailed hover shows, without the columns of its last
+/// minute and under them.
 const MOST_FACTS: usize = 3;
 const MOST_FACTS_WITH_TREND: usize = 2;
 
@@ -126,11 +128,22 @@ impl Hover {
         self
     }
 
-    /// With the lead's last `values`, oldest first, each written by
-    /// `format`, as its value is. Fewer than two make no line, and leave
-    /// the room to the facts.
-    pub(crate) fn trend(mut self, values: Vec<f32>, format: fn(f32) -> String) -> Self {
-        self.trend = (values.len() >= 2).then_some(Trend { values, format });
+    /// With the lead's last minute, `values`, oldest first and `None` before
+    /// the first reading, the newest the `taken`th counted, each written by
+    /// `format`, as its value is. Fewer than two readings make no columns,
+    /// and leave the room to the facts.
+    pub(crate) fn trend(
+        mut self,
+        values: Vec<Option<f32>>,
+        taken: u64,
+        format: fn(f32) -> String,
+    ) -> Self {
+        let readings = values.iter().flatten().count();
+        self.trend = (readings >= 2).then_some(Trend {
+            values,
+            taken,
+            format,
+        });
         self
     }
 
@@ -183,8 +196,10 @@ impl Hover {
             .collect()
     }
 
-    pub(crate) fn trend_values(&self) -> Option<&[f32]> {
-        self.trend.as_ref().map(|t| t.values.as_slice())
+    /// The lead's last minute and the readings counted, as
+    /// [`graph::columns`] takes them.
+    pub(crate) fn minute(&self) -> Option<(&[Option<f32>], u64)> {
+        self.trend.as_ref().map(|t| (t.values.as_slice(), t.taken))
     }
 
     /// The value the lead changed from, where [`Hover::from`] gave one.
@@ -211,13 +226,13 @@ impl Figure {
 }
 
 impl Trend {
-    /// Its low, mean and high, written as its values are, from the values
-    /// themselves: what the line spans, whatever the figure's unit.
+    /// Its low, mean and high, written as its values are, from the readings
+    /// themselves: what the minute spans, whatever the figure's unit.
     fn spread(&self) -> [String; 3] {
-        let v = &self.values;
+        let v: Vec<f32> = self.values.iter().flatten().copied().collect();
         let low = v.iter().copied().fold(f32::INFINITY, f32::min);
         let high = v.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-        let mean = v.iter().sum::<f32>() / v.len() as f32;
+        let mean = v.iter().sum::<f32>() / v.len().max(1) as f32;
         let f = self.format;
         [
             format!("low {}", f(low)),
@@ -237,14 +252,14 @@ const LINE: (f32, f32) = (1.1, 0.5);
 const MARK: (f32, f32) = (1.1, 0.7);
 const APART: f32 = 1.4;
 const SMALL: f32 = 0.82;
-/// The line of the last minute, in shares of the text size: its box on the
-/// simple form's line; on the detailed form its box, which grows to the
-/// hover's width, and the room under it before its low, mean and high.
+/// The columns of the last minute, in shares of the text size: their box on
+/// the simple form's line; on the detailed form their box, which grows to
+/// the hover's width, and the room under it before its low, mean and high.
 const SIMPLE_TREND: (f32, f32) = (4.5, 1.1);
 const DETAILED_TREND: (f32, f32) = (13.0, 2.6);
 const UNDER_TREND: f32 = 0.3;
-/// The fill under the line, as a share of the line's alpha.
-const FILL: f32 = 0.18;
+/// The columns' base line's share of the text's colour.
+const BASE: f32 = 0.08;
 /// The faint text's share of the text's colour.
 const FAINT: f32 = 0.55;
 /// Between what a figure was and what it is now.
@@ -507,8 +522,8 @@ pub(crate) fn draw(
                         Point::new(x, y - tall / 2.0),
                         Point::new(x + w, y + tall / 2.0),
                     ];
-                    let color = paint(lead.tone);
-                    sparkline::draw(scene, pen, &trend.values, rect, color, FILL);
+                    let (color, minute) = (paint(lead.tone), (&trend.values[..], trend.taken));
+                    graph::columns(scene, minute, rect, color, ink(BASE), em);
                 }
                 (None, None, Some(f)) => {
                     pen.write(scene, "·", Point::new(x, y), Align::Start, em, ink(FAINT));
@@ -541,7 +556,8 @@ pub(crate) fn draw(
                 top += LINE.1 * em;
                 let bottom = top + DETAILED_TREND.1 * em;
                 let rect = [Point::new(x0, top), Point::new(x1, bottom)];
-                sparkline::draw(scene, pen, &trend.values, rect, paint(lead.tone), FILL);
+                let (color, minute) = (paint(lead.tone), (&trend.values[..], trend.taken));
+                graph::columns(scene, minute, rect, color, ink(BASE), em);
                 let y = bottom + UNDER_TREND * em + small / 2.0;
                 let [low, mean, high] = trend.spread();
                 let middle = (x0 + x1) / 2.0;
@@ -621,7 +637,6 @@ fn draw_mark(scene: &mut Scene, pen: &mut Pen, mark: Mark, at: Point, em: f32, c
 
 #[cfg(test)]
 mod tests {
-    use renderer::Shape;
     use renderer::snapshot::Picture;
 
     use super::*;
@@ -635,8 +650,9 @@ mod tests {
 
     /// Leading with the CPU over its last minute, as the system's does.
     fn with_trend(facts: usize) -> Hover {
+        let minute = [0.1, 0.3, 0.2, 0.6, 0.42].map(Some).to_vec();
         let h = Hover::lead(Mark::Symbol(Symbol::Cpu), Tone::Accent, "CPU", "42%")
-            .trend(vec![0.1, 0.3, 0.2, 0.6, 0.42], percent);
+            .trend(minute, 5, percent);
         with_facts(h, facts)
     }
 
@@ -690,19 +706,22 @@ mod tests {
             .collect()
     }
 
-    /// The pictures wider than a mark is: the line's fill and the line.
-    fn sparkline(scene: &Scene) -> Vec<&dyn Shape> {
+    /// The boxes of the shapes in `color` that aren't text or pictures:
+    /// the columns of the last minute, but for a dot in that colour.
+    fn columns_in(scene: &Scene, color: Rgba) -> Vec<[Point; 2]> {
         (scene.shapes.iter())
-            .filter(|s| {
-                s.pixels()
-                    .is_some_and(|p| p.size.0 as f32 > 2.0 * MARK.0 * EM)
-            })
-            .map(|s| &**s)
+            .filter(|s| s.sdf().is_some() && s.color() == color)
+            .map(|s| s.bounds())
             .collect()
     }
 
-    /// Whether a line of its last minute or a fact follows the lead, where
-    /// the detailed form takes more.
+    /// The columns of [`with_trend`]'s minute, in the scheme's accent.
+    fn columns(scene: &Scene) -> Vec<[Point; 2]> {
+        columns_in(scene, Theme::builtin().primary)
+    }
+
+    /// Whether the columns of its last minute or a fact follow the lead,
+    /// where the detailed form takes more.
     #[test]
     fn a_simple_hover_is_one_line() {
         let line = ((LINE.0 + 2.0 * PAD.1) * EM).ceil();
@@ -714,20 +733,27 @@ mod tests {
         }
     }
 
+    /// In their box on the line, on a base line along its foot, and
+    /// without a fact.
     #[test]
-    fn a_simple_hover_with_a_trend_draws_its_sparkline_after_the_value() {
+    fn a_simple_hover_with_a_trend_draws_its_columns_after_the_value() {
         let scene = drawn_on(&with_trend(2), &look(HoverDetail::Simple, true));
         let value = with_pen(|pen| pen.width("42%", EM));
         let after = (PAD.0 + MARK.0 + 2.0 * MARK.1) * EM + value;
-        let middle = (PAD.1 + LINE.0 / 2.0) * EM;
-        let line = sparkline(&scene);
-        assert_eq!(line.len(), 2, "its fill and its line");
-        for s in line {
-            let [a, b] = s.bounds();
-            assert!((a.x - after).abs() <= 1.0, "{a:?} after {after}");
-            assert!((b.x - a.x - SIMPLE_TREND.0 * EM).abs() <= 1.0);
-            assert!(((a.y + b.y) / 2.0 - middle).abs() <= 1.0, "{a:?} {b:?}");
+        let (middle, half) = ((PAD.1 + LINE.0 / 2.0) * EM, SIMPLE_TREND.1 * EM / 2.0);
+        let end = after + SIMPLE_TREND.0 * EM;
+        let columns = columns(&scene);
+        assert_eq!(columns.len(), 5, "one a reading");
+        for [a, b] in columns {
+            assert!(a.x >= after && b.x <= end, "{a:?} {b:?} after {after}");
+            assert!(a.y >= middle - half - 1e-3 && b.y <= middle + half + 1e-3);
         }
+        let base = Theme::builtin().on_surface.alpha(BASE);
+        let [[a, b]] = columns_in(&scene, base)[..] else {
+            panic!("no base line");
+        };
+        assert!((a.x - after).abs() < 1e-3 && (b.x - end).abs() < 1e-3);
+        assert!((b.y - (middle + half)).abs() < 1e-3, "{b:?}");
         assert_eq!(texts(&scene).len(), 1, "the value, and no fact");
     }
 
@@ -738,14 +764,14 @@ mod tests {
         let faint = t.on_surface.alpha(FAINT);
         let scene = drawn_on(&without_trend(3), &look(HoverDetail::Simple, true));
         assert_eq!(texts(&scene), [t.on_surface.alpha(0.92), faint, faint]);
-        assert!(sparkline(&scene).is_empty());
+        assert!(columns(&scene).is_empty());
         let width = |facts| sized(&without_trend(facts), HoverDetail::Simple).0;
         assert_eq!(width(3), width(1));
         assert!(width(0) < width(1));
     }
 
-    /// However many facts a widget gives, and with a trend of one value too
-    /// few for a line as without one.
+    /// However many facts a widget gives, and with a trend of one reading,
+    /// too few for columns, as without one.
     #[test]
     fn a_detailed_hover_shows_at_most_two_facts_under_a_trend_and_three_without() {
         let height = |h: Hover| sized(&h, HoverDetail::Detailed).1;
@@ -753,7 +779,11 @@ mod tests {
         assert_eq!(height(with_trend(2)), height(with_trend(6)));
         assert!(height(without_trend(2)) < height(without_trend(3)));
         assert_eq!(height(without_trend(3)), height(without_trend(6)));
-        let lone = Hover::lead(Mark::Dot, Tone::Accent, "CPU", "42%").trend(vec![0.4], percent);
+        let lone = Hover::lead(Mark::Dot, Tone::Accent, "CPU", "42%").trend(
+            vec![None, Some(0.4)],
+            1,
+            percent,
+        );
         assert_eq!(height(with_facts(lone, 6)), height(without_trend(3)));
         // Each line its label and its value: under the heading and the
         // value, the low, mean and high, then the facts.
@@ -767,15 +797,18 @@ mod tests {
         );
     }
 
+    /// Of the readings there are, whatever the places before the first.
     #[test]
     fn low_mean_and_high_are_the_values_own_written_by_the_widget() {
         let shares = Trend {
-            values: vec![0.2, 0.3, 0.4, 0.9],
+            values: vec![None, None, Some(0.2), Some(0.3), Some(0.4), Some(0.9)],
+            taken: 4,
             format: percent,
         };
         assert_eq!(shares.spread(), ["low 20%", "mean 45%", "high 90%"]);
         let rates = Trend {
-            values: vec![1024.0, 1024.0, 4096.0],
+            values: [1024.0, 1024.0, 4096.0].map(Some).to_vec(),
+            taken: 3,
             format: |bytes| human(bytes, "B/s"),
         };
         let spread = ["low 1.0 KB/s", "mean 2.0 KB/s", "high 4.0 KB/s"];
@@ -784,25 +817,15 @@ mod tests {
 
     /// In the text's colour, as faint as the marks, rather than the lead's.
     #[test]
-    fn without_colours_the_sparkline_takes_the_text_s() {
+    fn without_colours_the_columns_take_the_text_s() {
         let t = Theme::builtin();
-        let line = |colors: bool| {
-            let scene = drawn_on(&with_trend(2), &look(HoverDetail::Detailed, colors));
-            let line = sparkline(&scene)[1].pixels().unwrap();
-            let [r, g, b, _] = *(line.rgba.as_chunks::<4>().0.iter())
-                .find(|p| p[3] > 0)
-                .unwrap();
-            (Rgba::from_rgb(r, g, b, 1.0), line.opacity)
-        };
-        let accent = t.primary;
-        let (r, g, b) = (t.on_surface.r, t.on_surface.g, t.on_surface.b);
-        assert_eq!(
-            line(true).0,
-            Rgba::from_rgb(accent.r, accent.g, accent.b, 1.0)
-        );
-        let (color, opacity) = line(false);
-        assert_eq!(color, Rgba::from_rgb(r, g, b, 1.0));
-        assert!((opacity - 0.6).abs() < 0.01, "{opacity}");
+        let faint = t.on_surface.alpha(0.6);
+        let drawn = |colors: bool| drawn_on(&with_trend(0), &look(HoverDetail::Detailed, colors));
+        let (with, without) = (drawn(true), drawn(false));
+        assert_eq!(columns(&with).len(), 5);
+        assert!(columns_in(&with, faint).is_empty());
+        assert_eq!(columns_in(&without, faint).len(), 5);
+        assert!(columns(&without).is_empty());
     }
 
     /// The layout's as it changed to master from scrolling, as the layout
@@ -875,7 +898,7 @@ mod tests {
     fn a_simple_hover_from_another_leaves_out_its_trend_and_facts() {
         let simple = look(HoverDetail::Simple, true);
         let h = with_trend(2).from(Mark::Symbol(Symbol::Cpu), "40%");
-        assert!(sparkline(&drawn_on(&h, &simple)).is_empty());
+        assert!(columns(&drawn_on(&h, &simple)).is_empty());
         let h = without_trend(3).from(Mark::Symbol(Symbol::Calendar), "Friday");
         let written = texts(&drawn_on(&h, &simple)).len();
         assert_eq!(written, 3, "what it was, the arrow and the date");
