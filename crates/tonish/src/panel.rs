@@ -12,7 +12,7 @@ use crate::frame::Frame;
 use crate::hang::{self, Edges};
 use crate::icons::symbols::Symbols;
 use crate::widgets::stats::Meters;
-use crate::widgets::{Clock, Fit, Launcher, Net, Os, Pen, Stats, Switch, Widget, launcher};
+use crate::widgets::{Clock, Fit, Launcher, Net, Os, Pen, Stats, Widget, launcher};
 
 /// Logical pixels along the panel before its first component and after its
 /// last.
@@ -115,7 +115,6 @@ impl From<Anchor> for engine::Anchor {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Component {
     Clock(Clock),
-    Switch(Switch),
     Net(Net),
     Stats(Stats),
     Launcher(Launcher),
@@ -228,7 +227,6 @@ fn own_capsule(name: &str, config: &Config) -> bool {
         "system" => config.system.capsule,
         "gpu" => config.gpu.capsule,
         "launcher" => config.launcher.capsule,
-        "switch" => config.switch.capsule,
         "clock" => config.clock.capsule,
         "os" => config.os.capsule,
         "sound" => config.sound.capsule,
@@ -244,8 +242,8 @@ fn own_capsule(name: &str, config: &Config) -> bool {
     }
 }
 
-/// Widget `name` as `config` has it, fitted to `fit`, or none for a switch
-/// without a command.
+/// Widget `name` as `config` has it, fitted to `fit`, or none for a name
+/// that is no widget.
 pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Option<Component> {
     let size = config.font.size;
     let symbols = Symbols::from_config(config);
@@ -321,7 +319,6 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
             size,
             fit,
         ))),
-        "switch" => Switch::new(&config.switch, &symbols, size, fonts, fit).map(Component::Switch),
         "clock" => Some(Component::Clock(Clock::new(
             &config.clock,
             size,
@@ -676,7 +673,6 @@ impl Component {
     pub fn across(&self) -> f32 {
         match self {
             Component::Clock(c) => c.across(),
-            Component::Switch(s) => s.across(),
             Component::Net(n) => n.across(),
             Component::Stats(s) => s.across(),
             Component::Launcher(l) => l.across(),
@@ -697,7 +693,6 @@ impl Component {
     pub fn length(&self) -> f32 {
         match self {
             Component::Clock(c) => c.length(),
-            Component::Switch(s) => s.length(),
             Component::Net(n) => n.length(),
             Component::Stats(s) => s.length(),
             Component::Launcher(l) => l.length(),
@@ -717,7 +712,7 @@ impl Component {
 
     pub fn widget(&self) -> Option<&dyn Widget> {
         match self {
-            Component::Switch(_) | Component::Spacer(_) => None,
+            Component::Spacer(_) => None,
             Component::Clock(c) => Some(c),
             Component::Net(n) => Some(n),
             Component::Stats(s) => Some(s),
@@ -738,7 +733,6 @@ impl Component {
     pub fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
         match self {
             Component::Clock(c) => c.draw(scene, center, pen),
-            Component::Switch(s) => s.draw(scene, center, pen),
             Component::Net(n) => n.draw(scene, center, pen),
             Component::Stats(s) => s.draw(scene, center, pen),
             Component::Launcher(l) => l.draw(scene, center, pen),

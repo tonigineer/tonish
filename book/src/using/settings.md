@@ -96,7 +96,7 @@ Two settings stand above the sections and apply to the whole shell:
 | `scale` | How large tonish draws everything, from 0.5 to 3, on top of the monitor's own scale: at 1.5, the bar, the panels, the frame, the figures in the corner and all their text are half as large again, and so is the room the bar keeps from windows. Every other size in the file is in tonish's pixels, which this sets, and so are `monitor.width` and `monitor.height`. | `1` |
 | `border` | The width of the line around the bar and every panel, in pixels. `0` draws none. One width for all of them, so that the bar's line always runs on round the panels that open from it: no line runs between a panel and the bar, and the bar's line turns into the panel's where they meet, round its concave corners or at a sharp one. On a bar that curves out into its edge, the line keeps its width round the curve and runs out into the edge. No line runs along the monitor's own edges: not along a bar's side against its edge without a `gap`, nor at the ends of a bar that spans the monitor. | `0` |
 
-The rest come in twenty-nine sections: `theme` for the [colours](#the-colours), `font` for the text, `bar` for the bar along the edge of the monitor, `panel` for every [panel](#panels) that opens from the bar, `animation` for how panels move, `hud` for the [figures in the corner](running.md#the-figures-in-the-corner), `hover` for [what a widget shows under the pointer](#hovers), `frame` for a frame round the monitor, `corners` for the monitor's own corners, `controls` for how the [settings'](#changing-settings-in-tonish) controls look, `icons` for [the icons](#icons), `clock` for [the clock](#the-clock), `switch` for [the switch](#the-switch), `os` for [the OS](#the-os), `spacer` for [room on the bar](#the-bars-widgets), `widgets` for [which widgets the bar holds](#the-bars-widgets) and where, `net` for [the traffic](#the-traffic), `system` and `gpu` for [the system and the GPU](#the-system-and-the-gpu), `launcher` for [the launcher](#the-launcher), `sound` for [the sound](#the-sound), `network` for [the network](#the-network), `vpn` for [the VPN](#the-vpn), `bluetooth` for [Bluetooth](#bluetooth), `tray` for [the tray](#the-tray), `updates` for [the updates](#the-updates), `notifications` for [the notifications](#the-notifications), `workspaces` for [the workspaces](#the-workspaces), and `layout` for [the layout](#the-layout).
+The rest come in twenty-eight sections: `theme` for the [colours](#the-colours), `font` for the text, `bar` for the bar along the edge of the monitor, `panel` for every [panel](#panels) that opens from the bar, `animation` for how panels move, `hud` for the [figures in the corner](running.md#the-figures-in-the-corner), `hover` for [what a widget shows under the pointer](#hovers), `frame` for a frame round the monitor, `corners` for the monitor's own corners, `controls` for how the [settings'](#changing-settings-in-tonish) controls look, `icons` for [the icons](#icons), `clock` for [the clock](#the-clock), `os` for [the OS](#the-os), `spacer` for [room on the bar](#the-bars-widgets), `widgets` for [which widgets the bar holds](#the-bars-widgets) and where, `net` for [the traffic](#the-traffic), `system` and `gpu` for [the system and the GPU](#the-system-and-the-gpu), `launcher` for [the launcher](#the-launcher), `sound` for [the sound](#the-sound), `network` for [the network](#the-network), `vpn` for [the VPN](#the-vpn), `bluetooth` for [Bluetooth](#bluetooth), `tray` for [the tray](#the-tray), `updates` for [the updates](#the-updates), `notifications` for [the notifications](#the-notifications), `workspaces` for [the workspaces](#the-workspaces), and `layout` for [the layout](#the-layout).
 
 | `theme` | Values | Default |
 |---|---|---|
@@ -106,7 +106,7 @@ The rest come in twenty-nine sections: `theme` for the [colours](#the-colours), 
 | `font` | Values | Default |
 |---|---|---|
 | `family` | The family of the text on the bar and on every panel, but for the traffic's figures, which [`net.font`](#the-settings) sets, by the name fontconfig knows it by, such as `"Inter"`, or `"sans-serif"`, `"serif"` or `"monospace"`, which fontconfig picks a font for. `fc-list : family` lists the families there are. A family fontconfig has no font for shows its default font. | `"sans-serif"` |
-| `size` | How large the text is, such as the clock's and the switch's, in pixels, at least 1. The clock's and the traffic's panels, the hover under a widget and the settings grow with it, each as a whole; the settings within half and twice their size at 13. | `13` |
+| `size` | How large the text is, such as the clock's, in pixels, at least 1. The clock's and the traffic's panels, the hover under a widget and the settings grow with it, each as a whole; the settings within half and twice their size at 13. | `13` |
 | `weight` | How heavy the text is, from 1 to 1000 as CSS numbers weights: 100 thin, 400 regular, 700 bold, 900 black. What describes a setting in the settings is set 200 lighter, down to 300, light, and as heavy as the text below that. fontconfig picks the family's nearest weight, a variable font's named instances among them, such as Adwaita Sans Light. | `400` |
 
 | `bar` | Values | Default |
@@ -190,16 +190,10 @@ With `width` and `inverse_radius` both at 0 there is no frame. With either set, 
 
 | `clock` | Values | Default |
 |---|---|---|
-| `capsule` | `true` draws a [capsule](#the-bars-widgets) round the clock alone, shaped as `widgets.capsule` says. Every widget has this setting: `os`, `launcher`, `workspaces`, `layout`, `net`, `system`, `gpu`, `sound`, `network`, `vpn`, `bluetooth`, `updates`, `notifications`, `tray`, `switch` and `clock`. | `false` |
+| `capsule` | `true` draws a [capsule](#the-bars-widgets) round the clock alone, shaped as `widgets.capsule` says. Every widget has this setting: `os`, `launcher`, `workspaces`, `layout`, `net`, `system`, `gpu`, `sound`, `network`, `vpn`, `bluetooth`, `updates`, `notifications`, `tray` and `clock`. | `false` |
 | `format` | What the clock shows on the bar: text with times in braces, each `{:` and a format as [strftime](https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html) writes one and `}`. `"{:%H:%M}"` is `14:05`, `"{:%-I:%M %p}"` is `2:05 PM`, and `"{:%H:%M %a, %d. %b}"` is `14:05 Wed, 04. Nov`. With seconds, as in `"{:%H:%M:%S}"`, the clock changes every second rather than every minute. `{{` and `}}` stand for the braces themselves. | `"{:%H:%M}"` |
 | `panel` | What [its panel](#the-clock) shows above the month, as `format`: a line after each `\n`, the first large, the others under it. | `"{:%H:%M}\n{:%A, %-d %B %Y}"` |
 | `hover` | What the badge under the clock shows while the pointer rests on it, as `format`. `""` shows none. | `"{:%A, %-d %B %Y}"` |
-
-| `switch` | Values | Default |
-|---|---|---|
-| `capsule` | As the clock's. | `false` |
-| `command` | What [the switch](#the-switch) runs, as `sh -c` runs a line, such as `"noctalia"`. `""` leaves the switch off the bar, wherever `widgets` puts it. | `""` |
-| `label` | What the switch shows on the bar, in the `font` settings' family, as the clock's time is. `""` shows two arrows, one each way, as an [icon](#icons) in the set and the style `icons` gives. | `""` |
 
 | `os` | Values | Default |
 |---|---|---|
@@ -214,9 +208,9 @@ With `width` and `inverse_radius` both at 0 there is no frame. With either set, 
 
 | `widgets` | Values | Default |
 |---|---|---|
-| `left` | The widgets at the bar's start, its top on a bar down a side, by name, in order: any of `"os"` for [the OS](#the-os), `"launcher"` for [the launcher](#the-launcher), `"workspaces"` for [the workspaces](#the-workspaces), `"layout"` for [the layout](#the-layout), `"net"` for [the traffic](#the-traffic), `"system"` and `"gpu"` for [the system and the GPU](#the-system-and-the-gpu), `"sound"` for [the sound](#the-sound), `"network"` for [the network](#the-network), `"vpn"` for [the VPN](#the-vpn), `"bluetooth"` for [Bluetooth](#bluetooth), `"updates"` for [the updates](#the-updates), `"notifications"` for [the notifications](#the-notifications), `"tray"` for [the tray](#the-tray), `"switch"`, `"clock"`, and `"spacer"` for room, as often as you like. | `{ "os" }` |
+| `left` | The widgets at the bar's start, its top on a bar down a side, by name, in order: any of `"os"` for [the OS](#the-os), `"launcher"` for [the launcher](#the-launcher), `"workspaces"` for [the workspaces](#the-workspaces), `"layout"` for [the layout](#the-layout), `"net"` for [the traffic](#the-traffic), `"system"` and `"gpu"` for [the system and the GPU](#the-system-and-the-gpu), `"sound"` for [the sound](#the-sound), `"network"` for [the network](#the-network), `"vpn"` for [the VPN](#the-vpn), `"bluetooth"` for [Bluetooth](#bluetooth), `"updates"` for [the updates](#the-updates), `"notifications"` for [the notifications](#the-notifications), `"tray"` for [the tray](#the-tray), `"clock"`, and `"spacer"` for room, as often as you like. | `{ "os" }` |
 | `center` | The widgets round the bar's middle, as `left`. | `{}` |
-| `right` | The widgets toward the bar's end, its bottom on a bar down a side, as `left`. | `{ "switch", "clock" }` |
+| `right` | The widgets toward the bar's end, its bottom on a bar down a side, as `left`. | `{ "clock" }` |
 | `capsule` | A rounded box round each widget: see below. | |
 | `meter_style` | How the [system's and the GPU's](#the-system-and-the-gpu) meters on the bar look: `MeterStyle.Slim`, a pill three of the icons' lines thick on a faint track; `MeterStyle.Rail`, a track as thin as the icons' line, with the reading over it a little bolder; `MeterStyle.Duotone`, an outline in the icons' line, filled faintly as the Duotone icons are, with the reading inside it; `MeterStyle.Broken`, that outline without its fill, stopping short at its far end as Solar Broken's lines do; or `MeterStyle.Ring`, an arc round the picture, filled clockwise from the bottom, which with a label of text or none is Slim. | `MeterStyle.Slim` |
 | `meter_color` | The colour of a meter's reading on the bar: `"accent"`, the colour scheme's accent for the CPU and the GPU and its second colour for the memory; `"text"`, `"dimmed"`, `"second"` or `"alert"`, as [`icons.color`](#the-settings) takes them, for both; or one of your own as `"#rrggbb"`. Anything else is an error. From a widget's `alert` share on, the reading is in the scheme's alert colour whatever this says. | `"accent"` |
@@ -378,10 +372,10 @@ Any change of colours, of the scheme, its side or the desktop's preference, cros
 
 ## The bar's widgets
 
-The bar holds widgets: [the OS](#the-os), [the launcher](#the-launcher), [the workspaces](#the-workspaces), [the layout](#the-layout), [the traffic](#the-traffic), [the system and the GPU](#the-system-and-the-gpu), [the sound](#the-sound), [the network](#the-network), [the VPN](#the-vpn), [Bluetooth](#bluetooth), [the updates](#the-updates), [the notifications](#the-notifications), [the tray](#the-tray), [the switch](#the-switch) and [the clock](#the-clock). `widgets` puts them in its three parts: `left` from the bar's start, `center` round its middle, and `right` toward its end, each part in the order its list gives, from left to right, or from top to bottom on a bar down a side. A widget in none of the lists is not on the bar. As shipped, the OS sits at the start, and the switch and the clock at the end, the switch only once it has a `command`. The other widgets are on no part, the traffic among them, since it pings a host outside your machine every few seconds; to have one, put it in a part, and since a list replaces the shipped one whole, name the others that part keeps too:
+The bar holds widgets: [the OS](#the-os), [the launcher](#the-launcher), [the workspaces](#the-workspaces), [the layout](#the-layout), [the traffic](#the-traffic), [the system and the GPU](#the-system-and-the-gpu), [the sound](#the-sound), [the network](#the-network), [the VPN](#the-vpn), [Bluetooth](#bluetooth), [the updates](#the-updates), [the notifications](#the-notifications), [the tray](#the-tray) and [the clock](#the-clock). `widgets` puts them in its three parts: `left` from the bar's start, `center` round its middle, and `right` toward its end, each part in the order its list gives, from left to right, or from top to bottom on a bar down a side. A widget in none of the lists is not on the bar. As shipped, the OS sits at the start, and the clock at the end. The other widgets are on no part, the traffic among them, since it pings a host outside your machine every few seconds; to have one, put it in a part, and since a list replaces the shipped one whole, name the others that part keeps too:
 
 ```lua
-return { widgets = { right = { "net", "switch", "clock" } } }
+return { widgets = { right = { "net", "clock" } } }
 ```
 
 A name the lists don't know is an error, and so is one twice in the same list, but for `"spacer"`: each is room along the bar, `spacer.width` long, with no capsule round it, and the lists may name it as often as you like, so that two make twice the room:
@@ -397,7 +391,9 @@ With `capsule.show`, each widget sits in a capsule of its own, a rounded box wit
 
 Every panel, a widget's and the settings', starts with the same heading: its icon on a badge, its title beside it, and under the title, where the panel has one, what it is about, such as the clock's time zone or the GPU's name. At the heading's end, a × closes the panel; while the panel is pinned, it is a pin instead, which closes it all the same.
 
-Widgets fit the bar. On a bar too thin for one, it shrinks until it fits across the bar, down to a fifth of its size at the least; on a thicker bar, it keeps its size. Down a side, the text of the clock and the switch stays upright, so that its line lies across the bar, and they shrink until it fits the bar's thickness. The traffic there stacks its pieces one under the other, its histogram as wide as the bar has room for, up to 36 pixels, and its rates shrink until they fit.
+Widgets fit the bar. On a bar too thin for one, it shrinks until it fits across the bar, down to a fifth of its size at the least; on a thicker bar, it keeps its size. Down a side, the clock's text stays upright, so that its line lies across the bar, and it shrinks until it fits the bar's thickness. The traffic there stacks its pieces one under the other, its histogram as wide as the bar has room for, up to 36 pixels, and its rates shrink until they fit.
+
+Earlier versions of tonish had a switch, a button on the bar that ended tonish and started another shell in its place. A file that still sets `switch`, or names `"switch"` in a part of `widgets`, works: tonish leaves them out, and each time it reads the file, as it starts and at every save, the [log](logging.md) warns `a setting tonish no longer has is left out` for the one, with the setting and the file, and `a widget tonish no longer has is left out` for the other, with the widget, the part of the bar and the file. The settings leave them out of `changes.luau` the next time they write it.
 
 ### Hovers
 
@@ -422,7 +418,7 @@ Earlier versions of tonish floated the hover on a card of its own, `hover.gap` u
 ## Icons
 
 Every icon tonish draws comes from one set, `icons.set`, in one style, `icons.style`:
-- on the bar, the system's and the GPU's chip, memory and card, the speaker and the microphone, the network's wire and Wi-Fi, the VPN's shield, Bluetooth, the updates' package, the notifications' bell and moon, the launcher's glass, the switch's arrows, the layout's pictures and the special workspaces' pictures, with the badges on them;
+- on the bar, the system's and the GPU's chip, memory and card, the speaker and the microphone, the network's wire and Wi-Fi, the VPN's shield, Bluetooth, the updates' package, the notifications' bell and moon, the launcher's glass, the layout's pictures and the special workspaces' pictures, with the badges on them;
 - on the panels, their headings, the marks on the [hovers](#hovers), and the rows and buttons inside them, and the settings' heading;
 - the buttons drawn as an icon: a panel's × and pin, the chevrons, the check mark, the plus, and the settings' arrow back.
 
@@ -456,20 +452,6 @@ A set keeps its own drawing in every style, but for Glow, whose halo lights ever
 The clock sits where [`widgets`](#the-bars-widgets) puts it, at the bar's end as shipped. Rest the pointer on it, and its [hover](#hovers) leads with its `hover`, such as the date, then the time zone, with how much of the day has gone, and the week, with how much of the year. A left click on the clock opens its panel, over its hover if it shows, which hangs from the bar below it, as every [panel](#panels) does, under the heading with its time zone, its `panel`'s lines, the time large and the date under it as shipped, and the month, today marked. Another click on the clock closes it, and the panel pulls off the bar, docks and pins as [any panel](#panels) does. `tonish msg clock` prints the time it shows, and `tonish msg clock toggle` opens or closes its panel; see [Messages](running.md#messages).
 
 A broken `format`, `panel` or `hover`, such as one with a brace left open or a lone `%` in its braces, is an error, as any wrong value is. So is a `format` or a `panel` without a time in braces, such as `"%H:%M"`, the form of earlier versions of tonish, which would show itself rather than the time.
-
-## The switch
-
-The switch is a button on the bar, just before the clock as shipped, for going over to another shell and back. A left click on it runs its `command` and ends tonish, so that what the command starts takes tonish's place. To switch to Noctalia, for instance:
-
-```lua
-switch = { command = "noctalia" },
-```
-
-As shipped, its `label` is empty, and the switch shows two arrows, one each way, as an [icon](#icons) as large as the others on the bar; a `label` you set shows as text instead, such as `label = "⇄"`.
-
-The command runs without input, in a process group of its own, so that it lives on after tonish ends, also when tonish ran in a terminal that closes. Its output goes where tonish's goes. tonish ends once the command has run for 0.3 seconds, or has ended well before then. One that fails within that time, as a misspelt name does, leaves tonish running, with a warning in the [log](logging.md) that names the command and how it ended. A command may also stop tonish itself, as a script that switches between several shells does, with `tonish msg quit` or by ending its process.
-
-The switch has no panel and answers no messages. A right-click on it opens the settings, as anywhere on the bar.
 
 ## The OS
 

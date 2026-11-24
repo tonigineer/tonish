@@ -799,17 +799,3 @@ fn spacers_unused<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     };
     within("unused", 0.0, 50.0, n).map(f32::round)
 }
-
-/// The button that ends tonish for another program, such as another shell.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Switch {
-    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
-    /// every one; `widgets.capsule.show` gives one to every widget.
-    pub capsule: bool,
-    /// For `sh -c`, so that it can be anything a terminal would run. Blank
-    /// leaves the button out.
-    pub command: String,
-    /// Blank for two arrows in the icons' style.
-    pub label: String,
-}

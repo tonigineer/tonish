@@ -282,11 +282,6 @@ impl App for Shell {
                     self.close();
                 }
             }
-            On::Surface(output, surface)
-                if button == Button::Left && self.switch_at(output, surface, at).is_some() =>
-            {
-                self.switch(output, surface, at);
-            }
             // A widget's panel opens from it, and closes at a click on it
             // too, as any other click on the bar closes a card.
             On::Surface(output, surface) => match self.widget_at(output, surface, at) {
@@ -687,7 +682,7 @@ impl App for Shell {
             restart::request();
             return true;
         }
-        self.quit
+        false
     }
 
     /// The figures' own frames aren't counted, or they would count

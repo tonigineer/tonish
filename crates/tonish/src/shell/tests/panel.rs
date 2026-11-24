@@ -215,14 +215,14 @@ fn every_widget_fits_across_a_thin_bar_and_one_down_a_side() {
     ] {
         let text = format!(
             "return {{ bar = {{ orientation = Orientation.{orientation:?}, thickness = {thickness} }}, \
-             widgets = {{ left = {{ \"os\" }}, right = {{ \"net\", \"switch\", \"clock\" }} }}, \
-             switch = {{ command = \"true\" }}, net = {{ ping = false }} }}"
+             widgets = {{ left = {{ \"os\" }}, right = {{ \"net\", \"clock\" }} }}, \
+             net = {{ ping = false }} }}"
         );
         let mut shell = shell_on_dp1(&text);
         let m = shell.monitors.remove(&OutputId(1)).unwrap();
         let p = m.screen.panels.into_iter().next().unwrap();
         let size = p.size(m.output.size);
-        assert_eq!(p.components.len(), 4);
+        assert_eq!(p.components.len(), 3);
         for (k, c) in p.components.iter().enumerate() {
             let (x, y) = p.middle(k, size);
             let mut scene = Scene::new();

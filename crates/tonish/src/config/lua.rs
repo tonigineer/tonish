@@ -164,12 +164,14 @@ pub(super) fn evaluate_once(
     let mine = run(&lua, text, name)?;
     rename(&mine, name)?;
     retire(&mine)?;
+    retire_widgets(&mine)?;
     merge(&shipped, &mine).map_err(message)?;
     // The settings panel's, over the user's.
     if let Some(changes) = changes {
         let theirs = run(&lua, changes, "=changes.luau")?;
         rename(&theirs, "=changes.luau")?;
         retire(&theirs)?;
+        retire_widgets(&theirs)?;
         merge(&shipped, &theirs).map_err(message)?;
     }
     // With the path to the setting, such as bar.thickness, because the table
@@ -308,13 +310,20 @@ impl Renamed {
 /// still set: left out, rather than an error, so that a file written for
 /// that tonish keeps working, as [`RENAMED`] keeps a renamed one working.
 /// `hover.gap` set how far the hover floated from the bar, before it hung
-/// from it.
-pub const RETIRED: &[&str] = &["hover.gap"];
+/// from it. `switch` set the button that ended tonish for another shell,
+/// which went with it.
+pub const RETIRED: &[&str] = &["hover.gap", "switch"];
+
+/// Widgets an older tonish had and this one doesn't, which a part of the
+/// bar may still name: left out of it, as [`RETIRED`] are, rather than an
+/// error that would cost the file every other setting. The shipped file
+/// had the switch on the right, so every copy of it still names one.
+pub const RETIRED_WIDGETS: &[&str] = &["switch"];
 
 /// The table at `path` in `settings`, such as `hover` or `animation.popout`,
 /// if it sets one there.
 fn section(settings: &Table, path: &str) -> Option<Table> {
-    (path.split('.')).try_fold(settings.clone(), |t, key| {
+    (path.split('.').filter(|key| !key.is_empty())).try_fold(settings.clone(), |t, key| {
         t.raw_get::<Option<Table>>(key).ok().flatten()
     })
 }
@@ -364,13 +373,40 @@ fn rename(mine: &Table, name: &str) -> Result<(), String> {
 pub(super) fn retire(mine: &Table) -> Result<Vec<&'static str>, String> {
     let mut retired = Vec::new();
     for &setting in RETIRED {
-        let (path, key) = setting.rsplit_once('.').unwrap_or_default();
+        let (path, key) = setting.rsplit_once('.').unwrap_or(("", setting));
         let Some(section) = section(mine, path) else {
             continue;
         };
         if !section.raw_get::<Value>(key).map_err(message)?.is_nil() {
             section.raw_set(key, Value::Nil).map_err(message)?;
             retired.push(setting);
+        }
+    }
+    Ok(retired)
+}
+
+/// Takes each of [`RETIRED_WIDGETS`] that a part of the bar in `mine` names
+/// out of it, before the merge, as [`retire`] does. Returns the part and
+/// the widget of each it took out.
+pub(super) fn retire_widgets(mine: &Table) -> Result<Vec<(&'static str, String)>, String> {
+    let mut retired = Vec::new();
+    let Some(widgets) = section(mine, "widgets") else {
+        return Ok(retired);
+    };
+    for part in ["left", "center", "right"] {
+        let Some(names) = widgets.raw_get::<Option<Table>>(part).ok().flatten() else {
+            continue;
+        };
+        // From the end, since each removal moves the rest down.
+        for i in (1..=names.raw_len()).rev() {
+            let name: Value = names.raw_get(i).map_err(message)?;
+            let Some(name) = name.as_string().map(|n| n.to_string_lossy()) else {
+                continue;
+            };
+            if RETIRED_WIDGETS.contains(&name.as_str()) {
+                names.raw_remove(i).map_err(message)?;
+                retired.push((part, name));
+            }
         }
     }
     Ok(retired)
@@ -420,8 +456,12 @@ pub fn read(path: &Path) -> Result<String, String> {
     let name = chunk(path);
     evaluate(&text, &name, &stand_in(), None)?;
     let lua = state(&stand_in()).map_err(|e| format!("cannot run the settings: {e}"))?;
-    for setting in retire(&run(&lua, &text, &name)?)? {
+    let mine = run(&lua, &text, &name)?;
+    for setting in retire(&mine)? {
         warn!(setting = %setting, file = %path.display(), "a setting tonish no longer has is left out");
+    }
+    for (part, widget) in retire_widgets(&mine)? {
+        warn!(widget = %widget, part = %part, file = %path.display(), "a widget tonish no longer has is left out");
     }
     Ok(text)
 }

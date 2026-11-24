@@ -127,8 +127,6 @@ pub struct Shell {
     /// Since when the pointer has been gone from the loose card and the
     /// bar it hangs from, which the card closes after a while.
     away: Option<std::time::Instant>,
-    /// The switch has started what replaces tonish.
-    quit: bool,
     /// The program tonish runs from, watched for a new build, where `main`
     /// asks for that.
     rebuild: Option<Rebuild>,
@@ -269,7 +267,6 @@ impl Shell {
             pressed_at: None,
             panel_pointer: None,
             away: None,
-            quit: false,
             rebuild: None,
             carrying: Vec::new(),
             handing_back: Vec::new(),

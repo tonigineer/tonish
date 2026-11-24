@@ -42,8 +42,6 @@ pub enum Symbol {
     Gpu,
     /// A box, for packages to update.
     Package,
-    /// Two arrows, one each way, for the switch.
-    Swap,
     /// A magnifying glass, for the launcher.
     Search,
     Bluetooth,
@@ -139,12 +137,11 @@ pub enum Symbol {
 }
 
 impl Symbol {
-    pub const ALL: [Symbol; 69] = [
+    pub const ALL: [Symbol; 68] = [
         Symbol::Cpu,
         Symbol::Memory,
         Symbol::Gpu,
         Symbol::Package,
-        Symbol::Swap,
         Symbol::Search,
         Symbol::Bluetooth,
         Symbol::BluetoothOff,
@@ -240,7 +237,6 @@ impl Symbol {
                 )),
                 cut(Outline::Path("M10 13h4"), false),
             ],
-            Symbol::Swap => vec![line("M4 8h15.5M15.5 4l4 4-4 4M20 16H4.5M8.5 12l-4 4 4 4")],
             Symbol::Search => vec![
                 line("M16.5 10.5a6 6 0 1 1-12 0a6 6 0 1 1 12 0Z"),
                 line("M15 15l5.25 5.25"),
@@ -1405,7 +1401,7 @@ mod tests {
                 let line = mask(tonish(symbol, style), Layer::Ink, 24).unwrap();
                 assert!(ink(&line) > 0, "{symbol:?} in {style:?}");
                 // Accent duotone's fills are the shapes', which a symbol
-                // drawn in lines alone, such as the switch's arrows, lacks.
+                // drawn in lines alone, such as the launcher's glass, lacks.
                 if style.manner().glow {
                     let halo = mask(tonish(symbol, style), Layer::Accent, 24).unwrap();
                     assert!(ink(&halo) > 0, "{symbol:?}'s halo");

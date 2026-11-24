@@ -533,40 +533,22 @@ local settings: Settings = {
         unused = 0,
     },
 
-    -- A button on the bar, beside the clock, that ends tonish and starts
-    -- something in its place at a left click, such as another shell, so that
-    -- you can switch between them.
-    switch = {
-        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
-        -- whose `show` gives one to every widget.
-        capsule = false,
-
-        -- What it runs, as sh runs a line, such as "noctalia". tonish ends
-        -- once it has started, and stays when it fails at once, as a
-        -- misspelt name does. "" leaves the button out.
-        command = "",
-
-        -- What the button shows, in the bar's font, or "" for two arrows
-        -- in the style `icons` gives every icon.
-        label = "",
-    },
-
     -- The widgets on the bar, in order, by name: "os" (the operating
     -- system's logo, with a panel about the system), "launcher" (apps and
     -- commands), "workspaces" (Hyprland's), "layout" (how Hyprland tiles
     -- the workspace in view), "net" (network traffic), "system" (the CPU
     -- and the memory), "gpu", "sound", "network" (the connection), "vpn",
     -- "bluetooth", "updates" (the packages'), "notifications" (the bell),
-    -- "tray" (the apps' icons), "switch", "clock" and "spacer", which is
-    -- room and may be there as often as you like. `left` holds those at
-    -- the bar's start, its top on a bar down a side, `center` those round
-    -- its middle, and `right` those toward its end. A widget in none of
-    -- them is not on the bar. On a bar too thin for them, they shrink to
-    -- fit. The settings' Bar page drags them between the parts.
+    -- "tray" (the apps' icons), "clock" and "spacer", which is room and
+    -- may be there as often as you like. `left` holds those at the bar's
+    -- start, its top on a bar down a side, `center` those round its middle,
+    -- and `right` those toward its end. A widget in none of them is not on
+    -- the bar. On a bar too thin for them, they shrink to fit. The
+    -- settings' Bar page drags them between the parts.
     widgets = {
         left = { "os" },
         center = {},
-        right = { "switch", "clock" },
+        right = { "clock" },
 
         -- A rounded box round each widget, with a line of `border` pixels
         -- round it, `radius` round at its corners, and `padding` pixels
@@ -806,9 +788,9 @@ local settings: Settings = {
 
     -- The icons tonish draws: on the bar, the system's and the GPU's, the
     -- sound's, the network's, the VPN's, Bluetooth's, the updates', the
-    -- bell, the launcher's, the switch's and the workspaces', on the
-    -- hovers, and on the panels, their headings, rows and buttons, with
-    -- the buttons that close and pin them.
+    -- bell, the launcher's and the workspaces', on the hovers, and on the
+    -- panels, their headings, rows and buttons, with the buttons that close
+    -- and pin them.
     icons = {
         -- Who draws them all: IconSet.Tonish, tonish itself, or one of eight
         -- open sets, each in a hand of its own: IconSet.Pixelarticons,

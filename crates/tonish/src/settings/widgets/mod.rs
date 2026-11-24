@@ -17,7 +17,6 @@ mod os;
 mod sound;
 mod spacer;
 mod stats;
-mod switch;
 mod tray;
 mod updates;
 mod vpn;
@@ -37,7 +36,6 @@ use crate::widgets::{Align, SPACER};
 pub(super) fn widget_rows(name: &str) -> &'static [Row] {
     match name {
         "clock" => clock::ROWS,
-        "switch" => switch::ROWS,
         "net" => net::ROWS,
         "system" => stats::SYSTEM,
         "gpu" => stats::GPU,

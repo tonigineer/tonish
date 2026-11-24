@@ -16,7 +16,7 @@ tonish uses these libraries and programs when it runs, and every Wayland desktop
 - `libwayland-client`, always;
 - `libEGL` with a GPU driver, and `libwayland-egl`, once tonish starts the [GPU](running.md#the-gpu), which `--disable-gpu` prevents. Without them, tonish draws everything on the CPU.
 - `libxkbcommon`, for the keys you type into the [settings'](settings.md#changing-settings-in-tonish) text fields as your keyboard's layout has them. Without it, the keys that edit, such as Backspace, work, and typing adds nothing.
-- `fc-match`, from fontconfig, with a font for the family and the weight the [`font`](settings.md#the-settings) settings name, sans-serif unless you set another, for the [clock](settings.md#the-clock), the [switch](settings.md#the-switch) and the panels, and a monospace font for the [figures in the corner](running.md#the-figures-in-the-corner). Without them, they show without text.
+- `fc-match`, from fontconfig, with a font for the family and the weight the [`font`](settings.md#the-settings) settings name, sans-serif unless you set another, for the [clock](settings.md#the-clock) and the panels, and a monospace font for the [figures in the corner](running.md#the-figures-in-the-corner). Without them, they show without text.
 - `ping`, from iputils, and `ip`, from iproute2, while a bar holds the [traffic](settings.md#the-traffic): `ping` for its ping, which `net.ping = false` turns off, and `ip` for the addresses in its list of interfaces. Without `ping`, the traffic shows no ping, and tonish logs a warning; without `ip`, the list shows no addresses.
 
 The package also holds `config.luau`, the default settings. You don't need to copy it: tonish writes the same file on its first start (see [Settings](settings.md)).

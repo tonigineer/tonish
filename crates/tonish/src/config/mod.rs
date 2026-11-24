@@ -55,7 +55,6 @@ pub struct Config {
     pub frame: Frame,
     pub corners: Corners,
     pub clock: Clock,
-    pub switch: Switch,
     pub os: Os,
     pub sound: SoundSettings,
     pub tray: TraySettings,

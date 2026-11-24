@@ -142,7 +142,6 @@ def wait_for_changes(desktop, text, count=None):
 
 
 def test_a_clock_format_typed_into_its_field_is_set_at_enter(desktop):
-    desktop.configure('return { widgets = { right = { "clock" } } }')
     opened(desktop)
     desktop.wait_until_still()
     # On the Bar page, under the folded Appearance and Icons, the clock's

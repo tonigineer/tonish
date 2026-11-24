@@ -3,8 +3,7 @@
 //! widget answers to, as `tonish msg clock toggle` does for the clock:
 //! [`Widget`] is what the shell asks of each, so that a new one is a new
 //! type and a variant in [`Message`](crate::ipc::Message), not a change to
-//! the shell. The [`Switch`] sits among them on the bar, but only acts at a
-//! click.
+//! the shell.
 
 pub mod bluetooth;
 pub mod clock;
@@ -21,7 +20,6 @@ pub mod os;
 pub(crate) mod sheet;
 pub mod sound;
 pub mod stats;
-pub mod switch;
 pub mod tray;
 pub mod updates;
 pub mod vpn;
@@ -43,7 +41,6 @@ pub use launcher::Launcher;
 pub use net::Net;
 pub use os::Os;
 pub use stats::Stats;
-pub use switch::Switch;
 
 /// The room a widget has across its bar, which it shrinks to fit, on a bar
 /// along any edge, and how much larger it is drawn than on the bar: the
@@ -259,7 +256,7 @@ pub const SPACER: &str = "spacer";
 /// Every widget there is, in the order the settings panel lists them. A
 /// new widget is a module here, a line here, a `Component` it makes in
 /// `panel.rs`, and its settings' rows in `settings/widgets/`.
-pub const KINDS: [Kind; 17] = [
+pub const KINDS: [Kind; 16] = [
     Kind {
         name: "os",
         title: "OS",
@@ -315,10 +312,6 @@ pub const KINDS: [Kind; 17] = [
     Kind {
         name: "tray",
         title: "Tray",
-    },
-    Kind {
-        name: "switch",
-        title: "Switch",
     },
     Kind {
         name: "clock",

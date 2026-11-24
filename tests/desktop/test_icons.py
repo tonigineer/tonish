@@ -3,22 +3,20 @@
 from harness import SURFACE, near, wait_for
 
 # Pictures alone, so that each stretch of ink along the bar is one icon: the
-# CPU's and the memory's, the speaker, the launcher's glass and the
-# switch's arrows.
+# CPU's and the memory's, the speaker and the launcher's glass.
 ICONS = """return {{
     icons = {{ size = {size} }},
     system = {{ label = Label.Icon, meter = Meter.None, values = false }},
     sound = {{ percent = false }},
-    switch = {{ command = "true" }},
     widgets = {{
-        left = {{ "system", "sound", "launcher", "switch" }}, center = {{}}, right = {{}},
+        left = {{ "system", "sound", "launcher" }}, center = {{}}, right = {{}},
     }},
 }}"""
 
 # The bar along the top, 44 high.
 MIDDLE = 22
 
-# The CPU's chip, the tallest of the five, spans 20.2 of its box's 24 units,
+# The CPU's chip, the tallest of the four, spans 20.2 of its box's 24 units,
 # its line counted.
 CHIP = 20.2 / 24
 
@@ -47,7 +45,7 @@ def test_the_bar_s_icons_stand_as_high_as_their_box(desktop):
         def shown(size=size):
             found = icons(desktop)
             tallest = max((b - t + 1 for t, b in found), default=0)
-            return len(found) == 5 and abs(tallest - size * CHIP) <= 1.5
+            return len(found) == 4 and abs(tallest - size * CHIP) <= 1.5
 
         assert wait_for(shown), (size, icons(desktop))
         for top, bottom in icons(desktop):

@@ -107,11 +107,17 @@ impl Changes {
     }
 
     /// Its settings without the [`RETIRED`](crate::config::RETIRED) ones,
-    /// which an older settings panel wrote, so that the next write leaves
-    /// them out.
+    /// and its parts of the bar without the
+    /// [`RETIRED_WIDGETS`](crate::config::RETIRED_WIDGETS), which an older
+    /// settings panel wrote, so that the next write leaves them out.
     fn retire(&mut self) {
         for path in crate::config::RETIRED {
             self.unset(path);
+        }
+        for part in ["widgets.left", "widgets.center", "widgets.right"] {
+            if let Some(Value::List(names)) = self.0.get_mut(part) {
+                names.retain(|n| !crate::config::RETIRED_WIDGETS.contains(&n.as_str()));
+            }
         }
     }
 
@@ -337,6 +343,21 @@ mod tests {
         assert!(!c.sets("hover.gap"));
         assert_eq!(c.0.get("hover.size"), Some(&Value::Number(1.2)));
         assert!(!c.luau().contains("gap"), "{}", c.luau());
+    }
+
+    /// The switch, as an older settings panel wrote it: its section and its
+    /// place on the bar left out, and the rest of the bar kept.
+    #[test]
+    fn a_write_leaves_a_retired_widget_off_the_bar() {
+        let text = r#"return {
+            switch = { command = "noctalia" },
+            widgets = { right = { "net", "switch", "clock" } },
+        }"#;
+        let c = Changes::parse(text).unwrap();
+        assert!(!c.sets("switch.command"));
+        let right = ["net", "clock"].map(String::from).to_vec();
+        assert_eq!(c.0.get("widgets.right"), Some(&Value::List(right)));
+        assert!(!c.luau().contains("switch"), "{}", c.luau());
     }
 
     #[test]

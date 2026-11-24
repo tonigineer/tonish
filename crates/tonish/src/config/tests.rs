@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use mlua::{Table, Value};
 use renderer::Rgba;
 
-use super::lua::{retire, run, state};
+use super::lua::{retire, retire_widgets, run, state};
 use super::*;
 use crate::icons::sets::IconSet;
 use crate::icons::symbols::IconStyle;
@@ -141,11 +141,6 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             panel: "{:%H:%M}\n{:%A, %-d %B %Y}".into(),
             hover: "{:%A, %-d %B %Y}".into(),
         },
-        switch: Switch {
-            capsule: false,
-            command: String::new(),
-            label: String::new(),
-        },
         os: Os {
             capsule: false,
             logo: String::new(),
@@ -222,7 +217,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         widgets: Widgets {
             left: vec!["os".into()],
             center: vec![],
-            right: vec!["switch".into(), "clock".into()],
+            right: vec!["clock".into()],
             capsule: Capsule {
                 show: false,
                 border: 1.0,
@@ -348,7 +343,6 @@ fn the_shipped_file_sets_every_setting() {
             "scale",
             "sound",
             "spacer",
-            "switch",
             "system",
             "theme",
             "tray",
@@ -459,8 +453,6 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&shipped.get("font").unwrap()), font);
     let clock = ["capsule", "format", "hover", "panel"];
     assert_eq!(keys(&shipped.get("clock").unwrap()), clock);
-    let switch = ["capsule", "command", "label"];
-    assert_eq!(keys(&shipped.get("switch").unwrap()), switch);
     let controls = ["choice", "slider", "toggle"];
     assert_eq!(keys(&shipped.get("controls").unwrap()), controls);
     let icons = ["color", "set", "size", "style"];
@@ -1066,6 +1058,36 @@ fn the_indicator_s_padding_is_checked_from_0_to_24() {
         let outside = format!("indicator_padding {padding} is outside 0 to 24");
         assert!(err.contains(&outside), "{err}");
     }
+}
+
+/// The switch's section and its name in a part of the bar, left out rather
+/// than an error that would cost the file every other setting, from the
+/// user's file and the settings panel's alike; and named as a file is
+/// read, for the warnings.
+#[test]
+fn a_file_that_sets_the_switch_and_puts_it_on_the_bar_loads_without_it() {
+    let text = r#"return {
+        switch = { command = "noctalia" },
+        widgets = { left = { "os", "switch" }, right = { "switch", "clock" } },
+    }"#;
+    let config = settings(text).unwrap();
+    assert_eq!(config.widgets.left, ["os"]);
+    assert_eq!(config.widgets.right, ["clock"]);
+    let changes = r#"return { widgets = { right = { "net", "switch" } } }"#;
+    let config = evaluate("return {}", "=config.luau", &stand_in(), Some(changes)).unwrap();
+    assert_eq!(config.widgets.right, ["net"]);
+    let lua = state(&stand_in()).unwrap();
+    let mine = run(&lua, text, "=config.luau").unwrap();
+    assert_eq!(retire(&mine), Ok(vec!["switch"]));
+    let taken = vec![
+        ("left", "switch".to_string()),
+        ("right", "switch".to_string()),
+    ];
+    assert_eq!(retire_widgets(&mine), Ok(taken));
+    let folder = Folder::new("config-retired-switch");
+    let path = folder.path().join("config.luau");
+    fs::write(&path, text).unwrap();
+    assert_eq!(read(&path).as_deref(), Ok(text));
 }
 
 /// Left out rather than an error, from the user's file and the settings

@@ -228,11 +228,6 @@ export type Settings = {
         width: number?,
         unused: number?,
     }?,
-    switch: {
-        capsule: boolean?,
-        command: string?,
-        label: string?,
-    }?,
     widgets: {
         left: { string }?,
         center: { string }?,

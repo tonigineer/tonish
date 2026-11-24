@@ -1,8 +1,6 @@
-use engine::Key;
-
 use super::*;
 use crate::icons::symbols::{Symbol, drawn};
-use crate::panel::{Component, GAP};
+use crate::panel::Component;
 use crate::shell::hover::HOVER;
 
 /// Where on DP-1's bar the component `is` picks sits, and how long it is.
@@ -11,10 +9,6 @@ fn placed(shell: &Shell, is: impl Fn(&Component) -> bool) -> Option<((f32, f32),
     let p = m.panel(SurfaceId(0))?;
     let k = p.components.iter().position(is)?;
     Some((p.middle(k, p.size(m.output.size)), p.components[k].length()))
-}
-
-fn is_switch(c: &Component) -> bool {
-    matches!(c, Component::Switch(_))
 }
 
 fn is_clock(c: &Component) -> bool {
@@ -30,13 +24,6 @@ fn rested_on_clock(shell: &mut Shell) -> (f32, f32) {
     r.since = Instant::now() - HOVER;
     shell.to_redraw();
     at
-}
-
-/// A switch that runs `command`, on DP-1.
-fn switching(command: &str) -> Shell {
-    shell_on_dp1(&format!(
-        "return {{ switch = {{ command = {command:?} }} }}"
-    ))
 }
 
 #[test]
@@ -166,45 +153,6 @@ fn without_a_hover_resting_on_the_clock_shows_nothing() {
     assert!(shell.popup.is_none());
 }
 
-#[test]
-fn the_switch_sits_just_before_the_clock_and_only_with_a_command() {
-    assert_eq!(placed(&shell_on_dp1(SHIPPED), is_switch), None);
-    let shell = switching("true");
-    let (switch, s) = placed(&shell, is_switch).unwrap();
-    let (clock, c) = placed(&shell, is_clock).unwrap();
-    assert_eq!(switch.1, clock.1);
-    assert_eq!(switch.0 + s / 2.0 + GAP, clock.0 - c / 2.0);
-}
-
-#[test]
-fn a_left_click_on_the_switch_runs_it_and_ends_the_shell() {
-    let folder = Folder::new("shell-switch");
-    let ran = folder.path().join("ran");
-    let mut shell = switching(&format!("touch '{}'", ran.display()));
-    let (at, _) = placed(&shell, is_switch).unwrap();
-    shell.pressed(bar(), at, Button::Right);
-    assert!(
-        shell.popup().is_some(),
-        "a right-click opens the settings there too"
-    );
-    assert!(!shell.to_quit() && !ran.exists());
-    shell.key(Key::Escape);
-    shell.pressed(bar(), at, Button::Left);
-    assert!(shell.to_quit());
-    assert!(ran.exists());
-}
-
-#[test]
-fn a_switch_that_fails_at_once_leaves_the_shell_as_any_click_does() {
-    let mut shell = switching("exit 1");
-    let (at, _) = placed(&shell, is_switch).unwrap();
-    let (clock, _) = placed(&shell, is_clock).unwrap();
-    shell.pressed(bar(), clock, Button::Left);
-    shell.pressed(bar(), at, Button::Left);
-    assert!(!shell.to_quit());
-    assert!(folding(&shell));
-}
-
 /// A bar with the traffic and the clock on it, and the panel of widget
 /// `name` open from it.
 fn showing(name: &str) -> (Shell, [renderer::Point; 2]) {
@@ -285,11 +233,11 @@ fn the_system_s_and_the_gpu_s_figures_follow_the_bars_that_hold_them() {
 /// scaled down to fit. Badges on them are smaller.
 #[test]
 fn every_widget_s_picture_on_the_bar_is_as_high_as_the_box() {
-    let widgets = r#"{ "system", "gpu", "sound", "network", "vpn", "bluetooth", "updates", "launcher", "switch" }"#;
+    let widgets =
+        r#"{ "system", "gpu", "sound", "network", "vpn", "bluetooth", "updates", "launcher" }"#;
     for (thickness, size, room) in [(44.0, 16.0, 16.0), (14.0, 24.0, 14.0)] {
         let source = format!(
             r#"return {{ bar = {{ thickness = {thickness} }}, icons = {{ size = {size} }},
-                switch = {{ command = "true" }},
                 widgets = {{ left = {widgets}, center = {{}}, right = {{}} }} }}"#
         );
         let mut shell = shell_on_dp1(&source);
@@ -300,13 +248,7 @@ fn every_widget_s_picture_on_the_bar_is_as_high_as_the_box() {
         if thickness > size {
             assert_eq!(high, size);
         }
-        for symbol in [
-            Symbol::Cpu,
-            Symbol::Memory,
-            Symbol::Gpu,
-            Symbol::Search,
-            Symbol::Swap,
-        ] {
+        for symbol in [Symbol::Cpu, Symbol::Memory, Symbol::Gpu, Symbol::Search] {
             let drawn = icons.iter().find(|d| d.symbol == symbol);
             assert_eq!(drawn.map(|d| d.side), Some(high), "{symbol:?}");
         }

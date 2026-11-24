@@ -2,12 +2,10 @@ use std::time::{Duration, Instant};
 
 use engine::{On, OutputId, SurfaceId};
 use jiff::Zoned;
-use tracing::{info, warn};
 
 use super::{Content, Piece, Shell, Spot};
 use crate::ipc::Action;
 use crate::panel::Component;
-use crate::widgets::Switch;
 
 impl Shell {
     /// Works out when a widget next shows something else by itself, and
@@ -178,40 +176,6 @@ impl Shell {
         (self.monitor(output))
             .and_then(|m| m.widget(surface, name))
             .is_some_and(|w| !w.has_panel())
-    }
-
-    pub(super) fn switch_at(
-        &self,
-        output: OutputId,
-        surface: SurfaceId,
-        at: (f32, f32),
-    ) -> Option<&Switch> {
-        let m = self.monitors.get(&output)?;
-        let p = m.panel(surface)?;
-        match &p.components[p.component_at(at, p.size(m.size()))?] {
-            Component::Switch(s) => Some(s),
-            _ => None,
-        }
-    }
-
-    /// A command that fails at once leaves tonish running, so that a
-    /// misspelt one doesn't leave the desktop without a shell, and the click
-    /// closes a card as any other click on the bar does.
-    pub(super) fn switch(&mut self, output: OutputId, surface: SurfaceId, at: (f32, f32)) {
-        let Some(switch) = self.switch_at(output, surface, at) else {
-            return;
-        };
-        let command = switch.command().to_owned();
-        match switch.run() {
-            Ok(()) => {
-                info!(command = %command, "switched");
-                self.quit = true;
-            }
-            Err(e) => {
-                warn!(command = %command, "the switch's command failed, so tonish stays: {e}");
-                self.close();
-            }
-        }
     }
 
     pub(super) fn pointer_moved(&mut self, on: On) {
