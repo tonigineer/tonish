@@ -115,20 +115,27 @@ impl Shell {
     }
 
     /// After the sound's reader read it again: a change of the output's or
-    /// the input's level brings the indicator out.
+    /// the input's level brings the indicator out, and its meters move to
+    /// what they show, a device switched in included.
     pub(super) fn sound_changed(&mut self) {
-        let now = Levels::read();
-        let changed = indicator::changed(&self.levels, &now);
-        self.levels = now;
-        if let Some(t) = changed {
-            self.show_indicator(Some(t), None);
+        let before = std::mem::replace(&mut self.levels, Levels::read());
+        if let Some(t) = indicator::changed(&before, &self.levels) {
+            self.show_indicator(Some((t, &before)), None);
+        }
+        if let Some(s) = self.indicator.as_mut().filter(|s| !s.gone())
+            && s.follow(&self.levels)
+        {
+            let output = s.output;
+            self.redraw_indicator(output);
         }
     }
 
-    /// The indicator out, after a change of `changed`, or with none, from
-    /// the right edge of monitor `on`: where it shows, still or again, it
-    /// stays on its monitor, but for the edge of another.
-    fn show_indicator(&mut self, changed: Option<Target>, on: Option<OutputId>) {
+    /// The indicator out, after a change of a level from the levels before
+    /// it, or with none, from the right edge of monitor `on`: where it
+    /// shows, still or again, it stays on its monitor, but for the edge of
+    /// another.
+    fn show_indicator(&mut self, change: Option<(Target, &Levels)>, on: Option<OutputId>) {
+        let changed = change.map(|(t, _)| t);
         let now = Instant::now();
         if let Some(s) = self.indicator.as_mut()
             && !s.gone()
@@ -162,7 +169,13 @@ impl Shell {
         }
         self.fonts.choose(&m.config.font);
         let columns = Look::new(&m.config).measure(&mut self.fonts);
-        self.indicator = Some(Showing::new(output, form, changed, columns, now, &m.config));
+        // The edge brings the levels out still, as they are.
+        let before = change.map_or(&self.levels, |(_, before)| before);
+        let levels = [before, &self.levels];
+        let width = m.size().0;
+        self.indicator = Some(Showing::new(
+            output, form, changed, columns, width, levels, now, &m.config,
+        ));
         self.reshape = true;
     }
 

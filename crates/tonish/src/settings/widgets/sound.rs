@@ -3,6 +3,9 @@
 
 use super::super::pages::{Control, Row, rule, slider};
 use crate::changes::Value;
+use crate::config::{self, SoundLine};
+
+const LINES: &[(&str, &str)] = &[("Glow", "glow"), ("Segments", "segments"), ("Sink", "sink")];
 
 pub(in crate::settings) const ROWS: &[Row] = &[
     rule("sound.~bar", "Bar"),
@@ -63,6 +66,48 @@ pub(in crate::settings) const ROWS: &[Row] = &[
         label: "Padding",
         control: slider(0.0, 24.0, 1.0, "px"),
         get: |c| Value::Number(c.sound.indicator_padding),
+    },
+    Row {
+        path: "sound.line",
+        about: "How the line along the bottom edge looks, which shows the level that changed over a fullscreen window: Glow, thin under a soft halo of its colour that flares while the level moves; Segments, one for each wheel's step, lit from the left as it comes; or Sink, thick, sliding up out of the edge and sinking to half its height when muted. From the next time it comes out.",
+        set: |c, v| {
+            c.sound.line = match v.text() {
+                "segments" => SoundLine::Segments,
+                "sink" => SoundLine::Sink,
+                _ => SoundLine::Glow,
+            }
+        },
+        label: "Line",
+        control: Control::Choice(LINES),
+        get: |c| {
+            Value::Text(
+                match c.sound.line {
+                    SoundLine::Glow => "glow",
+                    SoundLine::Segments => "segments",
+                    SoundLine::Sink => "sink",
+                }
+                .into(),
+            )
+        },
+    },
+    Row {
+        path: "sound.level_stiffness",
+        about: "How fast the indicator's levels move to a change, faster to the right, from the level before it, whether it comes from a key, the wheel or another app. A key held down moves them in one motion, and at any speed they never overshoot the level.",
+        set: |c, v| c.sound.level_stiffness = v.number(),
+        label: "Level Speed",
+        control: slider(100.0, 800.0, 10.0, ""),
+        get: |c| Value::Number(c.sound.level_stiffness),
+    },
+    Row {
+        path: "sound.amplified_color",
+        about: "The colour of a level past 100 %, on the indicator's meters and on its line, where the sound server amplifies what plays and may distort it: the scheme's alert colour first, which a click goes back to, then a button that opens colours to pick its own from.",
+        set: |c, v| {
+            c.sound.amplified_color =
+                config::parse_paint(v.text()).unwrap_or(c.sound.amplified_color)
+        },
+        label: "Past 100 %",
+        control: Control::Paint("alert"),
+        get: |c| Value::Text(config::paint_text(c.sound.amplified_color)),
     },
     rule("sound.~clicks", "Clicks and Wheel"),
     Row {

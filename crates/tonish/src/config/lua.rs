@@ -33,6 +33,11 @@ pub(super) const COUNT_STYLE: [(&str, &str); 3] = [
     ("Hidden", "hidden"),
 ];
 
+/// The global `SoundLine`, as [`ORIENTATION`] is `Orientation`, for
+/// [`SoundLine`].
+pub(super) const SOUND_LINE: [(&str, &str); 3] =
+    [("Glow", "glow"), ("Segments", "segments"), ("Sink", "sink")];
+
 /// The global `Label`, as [`ORIENTATION`] is `Orientation`, for [`Label`].
 pub(super) const LABEL: [(&str, &str); 3] = [("Icon", "icon"), ("Text", "text"), ("None", "none")];
 
@@ -218,6 +223,7 @@ pub(super) fn state(monitor: &Output) -> mlua::Result<Lua> {
     constants(&lua, "HoverStyle", &HOVER_STYLE)?;
     constants(&lua, "PingStyle", &PING_STYLE)?;
     constants(&lua, "CountStyle", &COUNT_STYLE)?;
+    constants(&lua, "SoundLine", &SOUND_LINE)?;
     constants(&lua, "Label", &LABEL)?;
     constants(&lua, "Meter", &METER)?;
     constants(&lua, "MeterStyle", &METER_STYLE)?;

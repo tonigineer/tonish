@@ -224,6 +224,9 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             indicator: true,
             edge: true,
             indicator_padding: 6.0,
+            line: SoundLine::Glow,
+            level_stiffness: 300.0,
+            amplified_color: Paint::Scheme,
         },
         spacer: Spacer {
             width: 16.0,
@@ -472,6 +475,21 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&updates), checks);
     let levels = ["custom", "major", "minor", "patch", "rebuild"];
     assert_eq!(keys(&updates.get("colors").unwrap()), levels);
+    let sound = [
+        "amplified_color",
+        "apps",
+        "capsule",
+        "edge",
+        "indicator",
+        "indicator_padding",
+        "input",
+        "level_stiffness",
+        "line",
+        "most",
+        "percent",
+        "step",
+    ];
+    assert_eq!(keys(&shipped.get("sound").unwrap()), sound);
     let font = ["family", "size", "weight"];
     assert_eq!(keys(&shipped.get("font").unwrap()), font);
     let clock = ["capsule", "format", "hover", "panel"];
@@ -568,6 +586,10 @@ fn the_types_name_every_setting_and_constant() {
         assert!(TYPES.contains(&format!("{constant}: CountStyle")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
+    for (constant, value) in SOUND_LINE {
+        assert!(TYPES.contains(&format!("{constant}: SoundLine")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
     for (constant, value) in LABEL {
         assert!(TYPES.contains(&format!("{constant}: Label")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
@@ -637,6 +659,58 @@ fn count_takes_its_constants() {
         let text = format!("return {{ updates = {{ count = CountStyle.{constant} }} }}");
         assert_eq!(settings(&text).unwrap().updates.count, style);
     }
+}
+
+#[test]
+fn line_takes_its_constants() {
+    let lines = [SoundLine::Glow, SoundLine::Segments, SoundLine::Sink];
+    assert_eq!(SOUND_LINE.len(), lines.len());
+    for ((constant, _), line) in SOUND_LINE.into_iter().zip(lines) {
+        let text = format!("return {{ sound = {{ line = SoundLine.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().sound.line, line);
+    }
+    let err = settings("return { sound = { line = SoundLine.Glowing } }").unwrap_err();
+    assert!(
+        err.contains("SoundLine has no Glowing, only Glow, Segments, Sink"),
+        "{err}"
+    );
+}
+
+#[test]
+fn level_stiffness_outside_100_to_800_is_an_error_naming_it() {
+    for stiffness in [100.0, 800.0] {
+        let text = format!("return {{ sound = {{ level_stiffness = {stiffness} }} }}");
+        assert_eq!(settings(&text).unwrap().sound.level_stiffness, stiffness);
+    }
+    for stiffness in ["99", "801"] {
+        let text = format!("return {{ sound = {{ level_stiffness = {stiffness} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(
+            err.starts_with("config.luau: sound.level_stiffness: "),
+            "{err}"
+        );
+        let outside = format!("level_stiffness {stiffness} is outside 100 to 800");
+        assert!(err.contains(&outside), "{err}");
+    }
+}
+
+/// The scheme's alert unless it names another of the scheme's colours or
+/// one of its own.
+#[test]
+fn the_colour_past_100_takes_a_role_or_a_colour_of_its_own() {
+    let color = |text: &str| {
+        let text = format!("return {{ sound = {{ amplified_color = {text:?} }} }}");
+        settings(&text).map(|c| c.sound.amplified_color)
+    };
+    assert_eq!(color("scheme"), Ok(Paint::Scheme));
+    assert_eq!(color("bad"), Ok(Paint::Role(Role::Bad)));
+    let own = Paint::Own(Rgba::from_hex(0xfd4663, 1.0));
+    assert_eq!(color("#fd4663"), Ok(own));
+    let err = color("loud").unwrap_err();
+    assert!(
+        err.starts_with("config.luau: sound.amplified_color: "),
+        "{err}"
+    );
 }
 
 #[test]

@@ -309,6 +309,25 @@ local settings: Settings = {
         -- pixels, from 0 to 24. The indicator is as deep as its levels and
         -- this room need.
         indicator_padding = 6,
+
+        -- How the line over a fullscreen window looks: SoundLine.Glow, a
+        -- thin line under a soft halo of its colour, which flares while the
+        -- level moves; SoundLine.Segments, a segment for each `step`, lit
+        -- from the left as it comes; or SoundLine.Sink, a thick line that
+        -- slides up out of the bottom edge, and sinks to half its height
+        -- when muted.
+        line = SoundLine.Glow,
+
+        -- How fast the indicator's levels move to a change, from 100 to 800:
+        -- the stiffness of the spring they move on, which never overshoots,
+        -- so that it never shows a level that wasn't set.
+        level_stiffness = 300,
+
+        -- The colour of a level past 100 % on the indicator: the colour
+        -- scheme's alert, "scheme"; another of the scheme's by its word,
+        -- which follows the scheme as it changes: "accent", "second",
+        -- "good", "bad" or "text"; or one of its own, "#rrggbb".
+        amplified_color = "scheme",
     },
 
     -- The system tray, "tray" in `widgets`: the icons apps leave on the bar,

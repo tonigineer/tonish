@@ -3,7 +3,7 @@
 //! settings.
 
 use super::*;
-use crate::config::{CountStyle, Paint, Role};
+use crate::config::{self, CountStyle, Paint, Role, SoundLine};
 
 /// The chip of widget `name` in part `part`, as row `p` lays them out.
 fn chip_of(s: &Settings, p: &Placed, part: usize, name: &str) -> [Point; 2] {
@@ -241,6 +241,53 @@ fn the_indicator_s_rows_turn_it_and_the_edge_off_and_set_its_padding() {
     assert_eq!(s.release(&config), most);
     (row("sound.indicator_padding").set)(&mut config, &Value::Number(24.0));
     assert_eq!(config.sound.indicator_padding, 24.0);
+}
+
+/// On the sound's settings: Line takes each of its looks at a press, Level
+/// Speed sets the stiffness from 100 to 800, and Past 100 % the colour
+/// over 100 %, the scheme's alert or another.
+#[test]
+fn the_indicator_rows_read_and_set_their_settings() {
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    let looks = targets(&show(&mut s, "sound.line"));
+    // From the shipped Glow, which a press on it leaves as it is.
+    assert_eq!(
+        press(&mut s, middle(looks[0].1), &config),
+        Response::Nothing
+    );
+    for (i, word, line) in [
+        (1, "segments", SoundLine::Segments),
+        (2, "sink", SoundLine::Sink),
+        (0, "glow", SoundLine::Glow),
+    ] {
+        let chosen = Response::Change(vec![("sound.line", Value::Text(word.into()))]);
+        assert_eq!(press(&mut s, middle(looks[i].1), &config), chosen);
+        (row("sound.line").set)(&mut config, &Value::Text(word.into()));
+        assert_eq!(config.sound.line, line);
+        assert_eq!((row("sound.line").get)(&config), Value::Text(word.into()));
+    }
+    let Control::Slider(speed) = row("sound.level_stiffness").control else {
+        panic!("not the level's speed");
+    };
+    assert_eq!((speed.min, speed.max, speed.step), (100.0, 800.0, 10.0));
+    (row("sound.level_stiffness").set)(&mut config, &Value::Number(800.0));
+    assert_eq!(config.sound.level_stiffness, 800.0);
+    let past = row("sound.amplified_color");
+    assert!(matches!(past.control, Control::Paint("alert")));
+    for (text, paint) in [
+        ("bad", Paint::Role(Role::Bad)),
+        (
+            "#fd4663",
+            Paint::Own(renderer::Rgba::from_hex(0xfd4663, 1.0)),
+        ),
+        ("loud", Paint::Own(renderer::Rgba::from_hex(0xfd4663, 1.0))),
+        ("scheme", Paint::Scheme),
+    ] {
+        (past.set)(&mut config, &Value::Text(text.into()));
+        assert_eq!(config.sound.amplified_color, paint, "{text}");
+        assert_eq!((past.get)(&config), Value::Text(config::paint_text(paint)));
+    }
 }
 
 #[test]

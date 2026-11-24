@@ -32,6 +32,31 @@ fn turned_up(shell: &mut Shell) {
     change(shell, (0.7, false), (0.8, false));
 }
 
+/// The indicator's frame on monitor `id` at `time` into `scene`, with its
+/// surface's size, where it is listed there.
+fn indicator_frame(
+    shell: &mut Shell,
+    id: OutputId,
+    scene: &mut Scene,
+    time: Instant,
+) -> Option<(f32, f32)> {
+    let specs = specs(shell, id);
+    let si = specs.iter().position(|s| s.name == "indicator")?;
+    let size = match specs[si].size {
+        (0, h) => (1920.0, h as f32),
+        (w, h) => (w as f32, h as f32),
+    };
+    scene.clear();
+    let mut paint = Paint {
+        scene,
+        size,
+        scale: 1.0,
+        time,
+    };
+    shell.draw(id, SurfaceId(si), &mut paint);
+    Some(size)
+}
+
 /// The indicator's frames on monitor `id` at 60 Hz for `seconds`, for as
 /// long as it is listed there, the last one left in the returned scene,
 /// with its surface's size.
@@ -39,22 +64,11 @@ fn play_indicator(shell: &mut Shell, id: OutputId, seconds: f32) -> (Scene, (f32
     let start = Instant::now();
     let (mut scene, mut size) = (Scene::new(), (0.0, 0.0));
     for i in 0..=(seconds * 60.0) as u32 {
-        let specs = specs(shell, id);
-        let Some(si) = specs.iter().position(|s| s.name == "indicator") else {
-            break;
-        };
-        size = match specs[si].size {
-            (0, h) => (1920.0, h as f32),
-            (w, h) => (w as f32, h as f32),
-        };
-        scene.clear();
-        let mut paint = Paint {
-            scene: &mut scene,
-            size,
-            scale: 1.0,
-            time: start + Duration::from_secs_f32(i as f32 / 60.0),
-        };
-        shell.draw(id, SurfaceId(si), &mut paint);
+        let time = start + Duration::from_secs_f32(i as f32 / 60.0);
+        match indicator_frame(shell, id, &mut scene, time) {
+            Some(s) => size = s,
+            None => break,
+        }
     }
     (scene, size)
 }
@@ -361,16 +375,23 @@ fn fullscreen_on_dp1(source: &str) -> Shell {
 }
 
 /// The level that changed alone, along the whole bottom edge, over the
-/// window.
+/// window, on a surface as deep as its look needs: for Glow's halo, the
+/// mark over the segments, and Sink's rise.
 #[test]
 fn over_a_fullscreen_window_a_change_lists_the_line_anchored_bottom() {
-    let mut shell = fullscreen_on_dp1(SHIPPED);
-    turned_up(&mut shell);
-    let s = spec(&mut shell, DP1, "indicator").unwrap();
-    let anchor = Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT;
-    assert_eq!((s.layer, s.anchor, s.size.0), (Layer::Overlay, anchor, 0));
-    assert!(s.size.1 <= 10, "{s:?}");
-    assert_eq!(showing(&shell).form, Form::Line);
+    for (line, depth) in [("Glow", 14), ("Segments", 10), ("Sink", 13)] {
+        let source = format!("return {{ sound = {{ line = SoundLine.{line} }} }}");
+        let mut shell = fullscreen_on_dp1(&source);
+        turned_up(&mut shell);
+        let s = spec(&mut shell, DP1, "indicator").unwrap();
+        let anchor = Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT;
+        assert_eq!(
+            (s.layer, s.anchor, s.size),
+            (Layer::Overlay, anchor, (0, depth)),
+            "{line}"
+        );
+        assert_eq!(showing(&shell).form, Form::Line);
+    }
 }
 
 /// So that a game's or a video's clicks still reach it.
@@ -401,34 +422,129 @@ fn the_edge_comes_back_as_the_fullscreen_ends() {
     assert_eq!(showing(&shell).form, Form::Columns);
 }
 
-/// The monitor's corners, 16 round, over the line's ends, which runs on
-/// under them: the corner's colour to where its curve leaves a row, and
-/// the line's from there, further in at the bottom than at the line's top.
+/// The monitor's corners, 16 round, over the line's ends in every look,
+/// which runs on under them: the corner's colour to where its curve leaves
+/// a row, and the line's from there, further in at the bottom than at the
+/// line's top.
 #[test]
 fn the_monitor_s_corners_lie_over_the_line_s_ends() {
-    let mut shell = fullscreen_on_dp1("return { corners = { radius = 16 } }");
+    for (look, thick) in [("Glow", 3), ("Segments", 5), ("Sink", 6)] {
+        let source = format!(
+            "return {{ corners = {{ radius = 16 }}, sound = {{ line = SoundLine.{look} }} }}"
+        );
+        let mut shell = fullscreen_on_dp1(&source);
+        turned_up(&mut shell);
+        let (scene, size) = play_indicator(&mut shell, DP1, 1.0);
+        let p = Picture::paint(size, 1.0, &scene.shapes);
+        let pixel = |x: usize, y: usize| -> [u8; 4] {
+            let i = (y * p.w as usize + x) * 4;
+            p.px[i..i + 4].try_into().unwrap()
+        };
+        let t = &shell.theme;
+        let opaque = |c: renderer::Rgba| [c.r, c.g, c.b, 255];
+        let color = t.or_surface(shell.monitors[&DP1].config.corners.color);
+        let (corner, line) = (opaque(color), opaque(t.primary));
+        let (bottom, top) = (p.h as usize - 1, p.h as usize - thick);
+        assert_eq!(pixel(2, bottom), corner, "{look}");
+        assert_eq!(pixel(17, bottom), line, "{look}");
+        assert_eq!(pixel(2, top), corner, "{look}");
+        assert_eq!(pixel(8, top), line, "{look}");
+        assert_eq!(pixel(1917, bottom), corner, "{look}");
+        let track = pixel(1900, bottom);
+        assert!(
+            track[3] < 255,
+            "{look}: the line's track, under no corner: {track:?}"
+        );
+    }
+}
+
+/// How many frames at `hz` the indicator on monitor `id` draws while it
+/// moves, from now, up to ten seconds' worth.
+fn frames_while_moving(shell: &mut Shell, id: OutputId, hz: f32) -> u32 {
+    let start = Instant::now();
+    let mut scene = Scene::new();
+    let mut n = 0;
+    while shell.indicator_moving() && n < 10 * hz as u32 {
+        n += 1;
+        let time = start + Duration::from_secs_f32(n as f32 / hz);
+        indicator_frame(shell, id, &mut scene, time).unwrap();
+    }
+    n
+}
+
+/// Whether `a` and `b` are the same share, give or take what an `f32`
+/// loses on its way through the pixels a meter counts in.
+fn near((a, m): (f32, f32), (b, n): (f32, f32)) -> bool {
+    (a - b).abs() < 1e-5 && (m - n).abs() < 1e-5
+}
+
+/// A change of a line out and at rest draws frames while its level moves
+/// to the new one, for under a second, and none once it is there, though
+/// the line stays out.
+#[test]
+fn a_change_draws_frames_until_the_level_settles_and_then_none() {
+    let mut shell = fullscreen_on_dp1(SHIPPED);
     turned_up(&mut shell);
-    let (scene, size) = play_indicator(&mut shell, DP1, 1.0);
-    let p = Picture::paint(size, 1.0, &scene.shapes);
-    let pixel = |x: usize, y: usize| -> [u8; 4] {
-        let i = (y * p.w as usize + x) * 4;
-        p.px[i..i + 4].try_into().unwrap()
+    play_indicator(&mut shell, DP1, 1.0);
+    let line = on(&mut shell, DP1, "indicator");
+    assert!(!shell.animating(line), "out and still");
+    change(&mut shell, (0.75, false), (0.8, false));
+    assert!(shell.animating(line));
+    let frames = frames_while_moving(&mut shell, DP1, 160.0);
+    assert!((40..160).contains(&frames), "{frames} frames at 160 Hz");
+    assert!(!shell.animating(line));
+    assert!(!showing(&shell).going_back(), "still out");
+    let shown = showing(&shell).meter(Target::Output);
+    assert!(near(shown, (0.75, 0.0)), "{shown:?}");
+}
+
+/// A key held down, a change every 50 ms, each before the last has
+/// settled: the line's end moves on at every frame, never stopping or
+/// turning back, to where the last change left it, and no change slows
+/// it, as one that started the motion over would.
+#[test]
+fn a_held_key_moves_the_line_s_end_one_way() {
+    let mut shell = fullscreen_on_dp1(SHIPPED);
+    turned_up(&mut shell);
+    play_indicator(&mut shell, DP1, 1.0);
+    let (start, mut scene) = (Instant::now(), Scene::new());
+    let pressed = |i: usize| i.is_multiple_of(3) && i < 18;
+    let mut ends = Vec::new();
+    for i in 0..90 {
+        if pressed(i) {
+            let volume = 0.7 + 0.05 * (i / 3 + 1) as f32;
+            change(&mut shell, (volume, false), (0.8, false));
+        }
+        let time = start + Duration::from_secs_f32(i as f32 / 60.0);
+        indicator_frame(&mut shell, DP1, &mut scene, time).unwrap();
+        ends.push(showing(&shell).meter(Target::Output).0);
+    }
+    let last = *ends.last().unwrap();
+    assert!(near((last, 0.0), (1.0, 0.0)), "{last}");
+    let on = ends.windows(2).all(|w| w[0] < w[1] || w[0] == last);
+    assert!(on, "{ends:?}");
+    let moved = |i: usize| ends[i] - ends[i - 1];
+    for i in (2..ends.len()).filter(|&i| pressed(i)) {
+        assert!(moved(i) >= moved(i - 1), "slowed at frame {i}: {ends:?}");
+    }
+}
+
+/// The edge brings both levels out as they are, still from the start
+/// rather than moving to them.
+#[test]
+fn the_edge_brings_the_columns_out_still() {
+    let mut shell = listening(SHIPPED);
+    let edge = on(&mut shell, DP3, "indicator-edge");
+    shell.moved(edge, (1.0, 500.0));
+    shell.edge.as_mut().unwrap().since -= EDGE_REST;
+    shell.to_redraw();
+    let still = |shell: &Shell| {
+        let s = showing(shell);
+        near(s.meter(Target::Output), (0.62, 0.0)) && near(s.meter(Target::Input), (0.8, 0.0))
     };
-    let t = &shell.theme;
-    let opaque = |c: renderer::Rgba| [c.r, c.g, c.b, 255];
-    let color = t.or_surface(shell.monitors[&DP1].config.corners.color);
-    let (corner, line) = (opaque(color), opaque(t.primary));
-    let (bottom, top) = (p.h as usize - 1, p.h as usize - 4);
-    assert_eq!(pixel(2, bottom), corner);
-    assert_eq!(pixel(17, bottom), line);
-    assert_eq!(pixel(2, top), corner);
-    assert_eq!(pixel(8, top), line);
-    assert_eq!(pixel(1917, bottom), corner);
-    let track = pixel(1900, bottom);
-    assert!(
-        track[3] < 255,
-        "the line's track, under no corner: {track:?}"
-    );
+    assert!(still(&shell));
+    play_indicator(&mut shell, DP3, 0.5);
+    assert!(still(&shell));
 }
 
 /// One with the frame down the monitor's right side, as a panel is with

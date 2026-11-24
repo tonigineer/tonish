@@ -10,6 +10,7 @@
 export type Orientation = "horizontal" | "vertical"
 export type PingStyle = "below" | "behind" | "bars"
 export type CountStyle = "corner" | "beside" | "hidden"
+export type SoundLine = "glow" | "segments" | "sink"
 export type Label = "icon" | "text" | "none"
 export type Meter = "beside" | "under" | "upright" | "none"
 export type MeterStyle = "slim" | "rail" | "duotone" | "broken" | "ring"
@@ -237,6 +238,9 @@ export type Settings = {
         indicator: boolean?,
         edge: boolean?,
         indicator_padding: number?,
+        line: SoundLine?,
+        level_stiffness: number?,
+        amplified_color: string?,
     }?,
     spacer: {
         width: number?,
@@ -434,6 +438,12 @@ declare CountStyle: {
     Corner: CountStyle,
     Beside: CountStyle,
     Hidden: CountStyle,
+}
+
+declare SoundLine: {
+    Glow: SoundLine,
+    Segments: SoundLine,
+    Sink: SoundLine,
 }
 
 declare Label: {

@@ -496,6 +496,30 @@ pub struct SoundSettings {
     /// pixels.
     #[serde(deserialize_with = "sound_indicator_padding")]
     pub indicator_padding: f32,
+    /// How the indicator's line looks, over a fullscreen window.
+    pub line: SoundLine,
+    /// How stiff the spring is that the indicator's levels move to a
+    /// change on, which never overshoots: the stiffer, the faster.
+    #[serde(deserialize_with = "sound_level_stiffness")]
+    pub level_stiffness: f32,
+    /// The colour of a level past 100 % on the indicator, the scheme's
+    /// alert where it has none of its own.
+    #[serde(deserialize_with = "paint")]
+    pub amplified_color: Paint,
+}
+
+/// How the line along the bottom edge shows the level that changed, over
+/// a fullscreen window: a thin line under a soft halo of its colour, which
+/// flares while the level moves; a segment for each wheel's step; or a
+/// thick line that slides up out of the edge and sinks to half its height
+/// when muted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SoundLine {
+    #[default]
+    Glow,
+    Segments,
+    Sink,
 }
 
 fn sound_step<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
@@ -508,6 +532,14 @@ fn sound_most<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
 
 fn sound_indicator_padding<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("indicator_padding", 0.0, 24.0, f32::deserialize(d)?)
+}
+
+/// At 100, a press of 5 % takes two thirds of a second to come within half
+/// a pixel of its level on a monitor 1422 wide, and over a second to
+/// settle, most of the time the indicator stays out; at 800, it comes
+/// within half a pixel in under a quarter of a second.
+fn sound_level_stiffness<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("level_stiffness", 100.0, 800.0, f32::deserialize(d)?)
 }
 
 /// The system tray: the icons apps leave on the bar, and their menus.
