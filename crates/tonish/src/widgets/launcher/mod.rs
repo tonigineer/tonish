@@ -31,7 +31,7 @@ use crate::theme::Theme;
 pub use command::Act;
 use state::state;
 pub use state::{
-    Typed, close, drawing_on, key, moving, open, output, placement, start_command, tucks,
+    Typed, close, key, moving, on_monitor, open, output, placement, start_command, tucks,
 };
 
 pub const NAME: &str = "launcher";
@@ -89,6 +89,7 @@ struct Look {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Launcher {
+    /// Its length with the field shut: none without its icon.
     length: f32,
     /// The icon's scale to fit the bar.
     k: f32,
@@ -103,9 +104,14 @@ pub struct Launcher {
     /// end of: from the start toward the middle, from the end toward it,
     /// and from the middle both ways.
     pub toward: Part,
-    /// Without it, the widget takes no room on the bar, and the field
-    /// unrolls from its left end, since there is no icon to grow out of.
+    /// Without it, the widget takes no room on the bar until the field
+    /// opens.
     icon: bool,
+    /// Whether the field takes its room on the bar as it opens, so that the
+    /// widgets beside it move out of its way rather than lie under it. Only
+    /// the bar's own launcher does: the settings' strip makes launchers of
+    /// its own, which stay shut.
+    pub takes_room: bool,
     width: f32,
     placeholder: String,
     descriptions: bool,
@@ -161,6 +167,7 @@ impl Launcher {
             orientation: fit.orientation,
             toward: Part::Start,
             icon: settings.icon,
+            takes_room: false,
             width: settings.width,
             placeholder: settings.placeholder.clone(),
             descriptions: settings.descriptions,
@@ -193,20 +200,24 @@ impl Launcher {
         self.placement != Placement::Bar
     }
 
+    /// Whether the bar holds the field, rather than the card.
+    fn along(&self) -> bool {
+        !self.inline() && self.orientation == Orientation::Horizontal
+    }
+
+    /// The field's length along the bar, opened by `g`.
+    fn reach(&self, g: f32) -> f32 {
+        self.length + (self.width - self.length).max(0.0) * g
+    }
+
     /// The field's ends along the bar, opened by `g`, around the widget
-    /// whose middle is at `c` along it.
+    /// whose middle is at `c` along it. The field is the room the widget
+    /// takes, so it grows away from whatever the bar keeps in place: the
+    /// start of the bar in the first part, its end in the last, and the
+    /// widget's middle in the middle part, which stays centred.
     fn field(&self, c: f32, g: f32) -> (f32, f32) {
-        let (a, b) = (c - self.length / 2.0, c + self.length / 2.0);
-        let w = self.width;
-        let (ta, tb) = match self.toward {
-            Part::Start => (a, a + w),
-            Part::End => (b - w, b),
-            Part::Middle => (c - w / 2.0, c + w / 2.0),
-        };
-        if !self.icon {
-            return (ta, ta + w * g);
-        }
-        (a + (ta - a) * g, b + (tb - b) * g)
+        let half = self.reach(g) / 2.0;
+        (c - half, c + half)
     }
 
     /// Mode `mode`'s colour: one of the scheme's, by its role, or its own,
@@ -262,8 +273,13 @@ impl Widget for Launcher {
         )
     }
 
+    /// On the bar it was opened on, the field as far as it has opened.
     fn length(&self) -> f32 {
-        self.length
+        if !(self.takes_room && self.along()) {
+            return self.length;
+        }
+        let s = state();
+        self.reach(if s.here() { s.openness() } else { 0.0 })
     }
 
     /// The icon, and on a bar along the top that holds the field, the
@@ -273,7 +289,7 @@ impl Widget for Launcher {
         let t = pen.theme;
         let s = state();
         let here = s.here();
-        if self.inline() || self.orientation != Orientation::Horizontal {
+        if !self.along() {
             if !self.icon {
                 return;
             }
@@ -285,7 +301,13 @@ impl Widget for Launcher {
             self.icon(scene, pen, center, color);
             return;
         }
-        let g = if here { s.openness() } else { 0.0 };
+        // As `length` has it, or the field would not fill the room the bar
+        // made for it.
+        let g = if here && self.takes_room {
+            s.openness()
+        } else {
+            0.0
+        };
         if g <= 0.0 {
             if self.icon {
                 self.icon(scene, pen, center, pen.icons.rest(t));
@@ -333,12 +355,18 @@ impl Widget for Launcher {
         }
     }
 
+    /// From its middle with the field shut, where the card is hung from, to
+    /// the field's middle once it has opened.
     fn panel_offset(&self) -> f32 {
-        if self.inline() || self.orientation != Orientation::Horizontal {
+        if !self.along() {
             return 0.0;
         }
-        let (a, b) = self.field(0.0, 1.0);
-        (a + b) / 2.0
+        let grown = (self.reach(1.0) - self.length) / 2.0;
+        match self.toward {
+            Part::Start => grown,
+            Part::End => -grown,
+            Part::Middle => 0.0,
+        }
     }
 
     fn draw_panel(

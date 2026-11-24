@@ -6,6 +6,7 @@ use jiff::Zoned;
 use super::{Content, Piece, Shell, Spot};
 use crate::ipc::Action;
 use crate::panel::Component;
+use crate::widgets::launcher;
 
 impl Shell {
     /// Works out when a widget next shows something else by itself, and
@@ -130,6 +131,9 @@ impl Shell {
     /// The widget named `name` on monitor `output`'s bar, where it holds
     /// one.
     pub(super) fn widget_on(&self, output: OutputId, name: &str) -> Option<Spot> {
+        // The launcher's field moves the widgets after it on its own
+        // monitor's bar alone.
+        launcher::on_monitor(output);
         let m = self.monitors.get(&output)?;
         let size = m.size();
         let pieces = m.screen.pieces(size);
@@ -155,6 +159,7 @@ impl Shell {
         surface: SurfaceId,
         at: (f32, f32),
     ) -> Option<(&'static str, (f32, f32), Spot)> {
+        launcher::on_monitor(output);
         let m = self.monitors.get(&output)?;
         let p = m.panel(surface)?;
         let surface_size = p.size(m.size());

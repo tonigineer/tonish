@@ -208,6 +208,7 @@ pub fn layout(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Vec<Pan
             if let Some(mut c) = component(name, config, fit, fonts) {
                 if let Component::Launcher(l) = &mut c {
                     l.toward = part;
+                    l.takes_room = true;
                     launcher::configure(&config.launcher, fit);
                 }
                 panel.components.push(c);

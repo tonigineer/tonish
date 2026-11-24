@@ -270,6 +270,12 @@ impl Shell {
         let (mut size, mut at) = (size, at);
         if name == launcher::NAME {
             launcher::open(at.output);
+            // Its middle with the field shut, which the offset below is
+            // from: opened again as it closes, it was found still pushed
+            // along by the field.
+            if let Some(shut) = self.widget_on(at.output, name) {
+                at = shut;
+            }
         }
         // Its size and where it hangs as the widget has them now, which for
         // the launcher are those of its field, opened.

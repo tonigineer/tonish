@@ -174,8 +174,11 @@ fn the_hover_tells_the_three_ways_in() {
     assert!(h.minute().is_none());
 }
 
+/// The field is the room the widget takes, round its middle wherever the
+/// bar lays it out, and the card hangs from the field's middle: from the
+/// widget's shut middle, half the field toward the bar's middle.
 #[test]
-fn without_its_icon_it_takes_no_room_and_its_field_unrolls_from_the_left() {
+fn without_its_icon_it_takes_no_room_until_its_field_opens() {
     let c = Config::default();
     let mut settings = c.launcher.clone();
     let symbols = Symbols::from_config(&c);
@@ -185,16 +188,18 @@ fn without_its_icon_it_takes_no_room_and_its_field_unrolls_from_the_left() {
     let mut l = Launcher::new(&settings, &symbols, 13.0, fit);
     assert_eq!(l.length(), 0.0);
     let w = settings.width;
-    // Its left end stays where the field ends up, wherever on the bar it is.
-    for (part, left) in [
-        (Part::Start, 100.0),
-        (Part::Middle, 100.0 - w / 2.0),
-        (Part::End, 100.0 - w),
+    for (part, offset) in [
+        (Part::Start, w / 2.0),
+        (Part::Middle, 0.0),
+        (Part::End, -w / 2.0),
     ] {
         l.toward = part;
-        assert_eq!(l.field(100.0, 0.0), (left, left), "{part:?}");
-        assert_eq!(l.field(100.0, 0.5), (left, left + w / 2.0), "{part:?}");
-        assert_eq!(l.field(100.0, 1.0), (left, left + w), "{part:?}");
+        assert_eq!(l.field(100.0, 0.0), (100.0, 100.0), "{part:?}");
+        let half = (100.0 - w / 4.0, 100.0 + w / 4.0);
+        assert_eq!(l.field(100.0, 0.5), half, "{part:?}");
+        let open = (100.0 - w / 2.0, 100.0 + w / 2.0);
+        assert_eq!(l.field(100.0, 1.0), open, "{part:?}");
+        assert_eq!(l.panel_offset(), offset, "{part:?}");
     }
 }
 

@@ -104,6 +104,37 @@ fn the_launcher_s_settings_open_in_the_middle() {
     }
 }
 
+/// On a bar along the top, the field takes its room on the bar as it
+/// opens, on its own monitor's bar alone: the widget after it moves along
+/// by as far as the field is longer than the glass, twice as far as the
+/// launcher's middle, and back once it has closed.
+#[test]
+fn the_open_field_moves_the_widgets_after_it_out_of_its_way() {
+    let _alone = alone();
+    let mut shell = Shell::new(LAUNCHER.into());
+    shell.surfaces(&output(1, "DP-1"));
+    shell.surfaces(&output(2, "DP-3"));
+    let along =
+        |shell: &Shell, id: OutputId, name: &str| shell.widget_on(id, name).unwrap().middle.0;
+    let shut = |shell: &Shell, id| [along(shell, id, "launcher"), along(shell, id, "os")];
+    let [launcher, os] = shut(&shell, DP1);
+    let other = shut(&shell, DP3);
+    assert_eq!(shell.message("launcher open").text, "ok");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let pushed = along(&shell, DP1, "os") - os;
+    let width = shell.monitors[&DP1].config.launcher.width;
+    assert!(
+        pushed > width / 2.0 && pushed < width,
+        "{pushed} of {width}"
+    );
+    let grown = along(&shell, DP1, "launcher") - launcher;
+    assert!((pushed - 2.0 * grown).abs() < 0.01, "{pushed}, {grown}");
+    assert_eq!(shut(&shell, DP3), other, "the other monitor's bar");
+    shell.key(Key::Escape);
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    assert_eq!(shut(&shell, DP1), [launcher, os]);
+}
+
 #[test]
 fn vim_says_what_keeps_it_from_opening() {
     let _alone = alone();

@@ -23,7 +23,7 @@ impl Shell {
         let Some(monitor) = self.monitors.get(&out) else {
             return;
         };
-        launcher::drawing_on(out);
+        launcher::on_monitor(out);
         self.fonts.choose(&monitor.config.font);
         let screen = &monitor.screen;
         let size = monitor.size();
@@ -101,7 +101,7 @@ impl Shell {
             .filter(|p| p.spec.parent.0 == output)
             .for_each(step);
         self.carry_docked(output, &sides);
-        launcher::drawing_on(output);
+        launcher::on_monitor(output);
         let Some(m) = self.monitors.get(&output) else {
             self.reap();
             return;
