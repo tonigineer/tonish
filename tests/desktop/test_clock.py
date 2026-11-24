@@ -2,13 +2,13 @@ import re
 import time
 
 import pytest
-from harness import OUTLINE, SURFACE
+from harness import OUTLINE, SURFACE, near
 
 # The clock at the end of the bar along the top, 44 high, and its panel
 # below it, 280 wide, which docks no nearer the bar's end than 1766.
 ON_CLOCK = (1880, 22)
 IN_PANEL = (1750, 300)
-# The clock's hover, a badge from 1723 to 1912 hanging from the bar's edge
+# The clock's hover, a badge from 1717 to 1912 hanging from the bar's edge
 # at 44 down to 110, its concave corners curving out of the edge 8 either
 # side of it: just under the edge, above its text.
 IN_HOVER = (1850, 47)
@@ -77,11 +77,20 @@ def test_an_outlined_badge_draws_its_line_round_it(desktop):
     desktop.move(*ON_CLOCK)
     desktop.wait_for_color(IN_HOVER, SURFACE)
     desktop.wait_until_still()
-    # Along its far side, from 107 to 110, inside which it is filled, and
-    # round its concave corner, 8 round (1715, 52), into the bar's edge.
+    # Along its far side, from 107 to 110, inside which it is filled.
     desktop.assert_color((1800, 108), OUTLINE)
     desktop.assert_color((1800, 104), SURFACE)
-    desktop.assert_color((1721, 45), OUTLINE)
+    # Round its concave corner into the bar's edge: on the row under the
+    # edge, the line curves away from the side, within the corner's 8. The
+    # side is read from the screenshot, on a row where it runs straight
+    # down, rather than taken as a fixed pixel, since the badge is as wide
+    # as what the hover holds.
+    px = desktop.pixels()
+    sides = [x for x in range(1600, ON_CLOCK[0]) if near(px.at(x, 60), OUTLINE)]
+    assert sides, "no side down from the edge"
+    side = sides[0]
+    corner = [x for x in range(side - 8, side) if near(px.at(x, 45), OUTLINE)]
+    assert corner, f"no line left of the side at {side} under the edge"
 
 
 def test_a_click_on_the_clock_opens_its_panel_in_its_hover_s_place(desktop):

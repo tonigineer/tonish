@@ -130,6 +130,17 @@ impl Shell {
         }
     }
 
+    /// After the settings changed: the indicator that is out takes those of
+    /// its monitor. It asks for no frame of its own, since a change of the
+    /// settings draws every surface again, which starts its meters moving.
+    pub(super) fn retune_indicator(&mut self) {
+        if let Some(s) = &mut self.indicator
+            && let Some(m) = self.monitors.get(&s.output)
+        {
+            s.retune(&self.levels, &m.config);
+        }
+    }
+
     /// The indicator out, after a change of a level from the levels before
     /// it, or with none, from the right edge of monitor `on`: where it
     /// shows, still or again, it stays on its monitor, but for the edge of

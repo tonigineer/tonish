@@ -15,7 +15,7 @@ use engine::{Anchor, Layer, OutputId, Side, SurfaceSpec};
 use renderer::{Point, Rgba, RoundedRect, Scene, Window};
 
 use super::Sound;
-use super::pulse::{self, Audio, Target};
+use super::pulse::{self, Audio, Device, Target};
 use crate::config::{Config, Motion, Paint, SoundLine};
 use crate::fonts::{Family, Fonts};
 use crate::hang::Edges;
@@ -25,7 +25,7 @@ use crate::motion::{Spring, smoothstep};
 use crate::theme::Theme;
 use crate::units::volume;
 use crate::widgets::hover::DROP_TEXT;
-use crate::widgets::sheet::{SHADOW_ROUNDS, draw_upright_meter};
+use crate::widgets::sheet::{SHADOW_ROUNDS, clip, draw_upright_meter};
 use crate::widgets::{Align, Pen};
 
 /// How long it stays out after the last change.
@@ -226,6 +226,10 @@ struct Meter {
     /// for pixels, and in a share of the line's whole width a level would
     /// stop with a jump of most of a pixel.
     along: Spring,
+    /// The volume it shows, a share of full, which its figure counts
+    /// through: apart from `along`, since a new `most` moves the meter to
+    /// the volume's new share while the volume stays where it is.
+    volume: Spring,
     /// From 0 to 1 as the level is muted, by which its colour crosses over
     /// to the faint one, keeping its length.
     muted: Spring,
@@ -237,6 +241,7 @@ impl Meter {
         let (along, muted) = level.map_or((0.0, 0.0), |l| Self::aims(l, most, length));
         Self {
             along: Spring::new(along),
+            volume: Spring::new(level.map_or(0.0, |l| l.volume)),
             muted: Spring::new(muted),
         }
     }
@@ -256,6 +261,7 @@ impl Meter {
         let muting = muted != self.muted.target;
         if moved {
             self.along.aim(along, m.stiffness, m.damping);
+            self.volume.aim(level.volume, m.stiffness, m.damping);
         }
         if muting {
             self.muted.aim(muted, m.stiffness, m.damping);
@@ -265,11 +271,12 @@ impl Meter {
 
     fn step(&mut self, dt: f32) {
         self.along.step(dt);
+        self.volume.step(dt);
         self.muted.step(dt);
     }
 
     fn moving(&self) -> bool {
-        !self.along.settled() || !self.muted.settled()
+        !self.along.settled() || !self.volume.settled() || !self.muted.settled()
     }
 }
 
@@ -295,13 +302,7 @@ impl Showing {
             Form::Line => width,
             Form::Columns => METER.0 * look.em,
         };
-        // Critically damped, as a card resizes, at any stiffness: an
-        // overshoot would show a level the user never set, and at 100 %
-        // flash the warning's colour.
-        let level = Motion {
-            stiffness: config.sound.level_stiffness,
-            damping: 1.0,
-        };
+        let level = level_motion(config);
         let meter = |from: &Option<Level>, to: &Option<Level>| {
             let mut m = Meter::at(from.as_ref().or(to.as_ref()), look.most, length);
             if let Some(to) = to {
@@ -346,12 +347,32 @@ impl Showing {
         aimed
     }
 
+    /// Takes the settings as `config` has them after a change while it
+    /// shows, but for its look and its box, which its surface keeps. Its
+    /// meters aim again at `levels`, the last reading, so that a new `most`
+    /// eases them to their new share, as every change of what they show
+    /// does.
+    pub(crate) fn retune(&mut self, levels: &Levels, config: &Config) {
+        self.most = Look::new(config).most;
+        self.level = level_motion(config);
+        self.popout = config.animation.popout;
+        self.fold = config.animation.fold;
+        self.follow(levels);
+    }
+
     /// `target`'s level as its meter shows it now: its share of the meter,
     /// and how far it has gone faint for a mute, each from 0 to 1.
     pub(crate) fn meter(&self, target: Target) -> (f32, f32) {
         let m = self.meter_of(target);
         let share = (m.along.value / self.length).clamp(0.0, 1.0);
         (share, m.muted.value.clamp(0.0, 1.0))
+    }
+
+    /// The volume `target`'s meter shows while it moves to a change of the
+    /// volume, a share of full, or none once it has come to rest.
+    fn counting(&self, target: Target) -> Option<f32> {
+        let v = self.meter_of(target).volume;
+        (!v.settled()).then_some(v.value)
     }
 
     /// How fast `target`'s level moves: its fill's end, in tonish's pixels
@@ -411,6 +432,16 @@ impl Showing {
     /// Back in, and its levels still, for its surface to go.
     pub(crate) fn gone(&self) -> bool {
         self.going_back() && !self.moving()
+    }
+}
+
+/// How a level's meter moves to a change, as `config` has it. Critically
+/// damped, as a card resizes, at any stiffness: an overshoot would show a
+/// level the user never set, and at 100 % flash the warning's colour.
+fn level_motion(config: &Config) -> Motion {
+    Motion {
+        stiffness: config.sound.level_stiffness,
+        damping: 1.0,
     }
 }
 
@@ -776,8 +807,8 @@ fn draw_columns(
 }
 
 /// The column of `target`'s level, which starts at `top` along the edge,
-/// at `strength`. Its meter shows the level as `showing` eases it, and its
-/// icon and figure the level as it is.
+/// at `strength`. Its meter and its figure show the level as `showing`
+/// eases it, and its icon the level as it is.
 fn draw_column(
     scene: &mut Scene,
     pen: &mut Pen,
@@ -797,8 +828,8 @@ fn draw_column(
     pen.icon(scene, icon, c.icon(top), ICON * c.em, tone.faded(strength));
     let size = FIGURE.0 * c.em;
     let ink = t.on_surface.faded(strength);
-    let figure = c.figure(top);
-    let at = Point::new(figure.x, figure.y - pen.capitals(0.0, size));
+    let middle = c.figure(top);
+    let at = Point::new(middle.x, middle.y - pen.capitals(0.0, size));
     let Some(d) = d else {
         draw_upright_meter(scene, c.meter(top), None, track(&t, strength), tone);
         pen.write(scene, "none", at, Align::Middle, size, ink.faded(0.6));
@@ -816,15 +847,12 @@ fn draw_column(
         // fill crosses over, rather than crossing over itself, which would
         // lay the faint colour twice.
         if let Some(filled) = filled.filter(|_| share > 1.0 / look.most) {
-            let window = scene.set_window(None);
-            let above = [p0, Point::new(p1.x, mark)];
-            let clip = window.map_or(above, |w| meet(w.rect, above));
-            scene.set_window(Some(Window::new(clip)));
+            let before = clip(scene, [p0, Point::new(p1.x, mark)], [0.0; 4]);
             scene.push(RoundedRect {
                 color: look.amplified(&t).faded(strength * (1.0 - muted)),
                 ..filled
             });
-            scene.set_window(window);
+            scene.set_window(before);
         }
         let past = MARK.0 * c.em;
         scene.push(RoundedRect {
@@ -834,12 +862,23 @@ fn draw_column(
             color: t.on_surface.alpha(0.45 * strength),
         });
     }
-    let text = if d.muted {
-        "muted".to_owned()
-    } else {
-        volume(d.volume)
-    };
+    let text = figure(showing, target, d);
     pen.write(scene, &text, at, Align::Middle, size, ink);
+}
+
+/// The figure under `target`'s meter, whose level is device `d`'s. It
+/// counts along with the meter, since a figure that jumped to the new
+/// volume while the meter eases would show two levels at once. Once the
+/// meter rests, it is the volume as the server has it rather than as the
+/// meter does: a move smaller than [`MOVED`] leaves the meter where it
+/// was, and may still change the figure. A mute says so at once, rather
+/// than counting to a volume that isn't heard.
+fn figure(showing: &Showing, target: Target, d: &Device) -> String {
+    match showing.counting(target) {
+        _ if d.muted => "muted".to_owned(),
+        Some(counted) => volume(counted),
+        None => volume(d.volume),
+    }
 }
 
 /// A meter's track, as the stats' meters have it.
@@ -850,14 +889,6 @@ fn track(t: &Theme, strength: f32) -> Rgba {
 /// A muted level's fill, which keeps its length.
 fn muted_fill(t: &Theme, strength: f32) -> Rgba {
     t.on_surface.alpha(0.35 * strength)
-}
-
-/// Where two boxes overlap.
-fn meet([a0, a1]: [Point; 2], [b0, b1]: [Point; 2]) -> [Point; 2] {
-    [
-        Point::new(a0.x.max(b0.x), a0.y.max(b0.y)),
-        Point::new(a1.x.min(b1.x), a1.y.min(b1.y)),
-    ]
 }
 
 /// The level that changed, as a line along the whole bottom of a surface
@@ -922,15 +953,6 @@ impl Line {
         1.0 / self.most
     }
 
-    /// The colour of the fill's end.
-    fn end(&self) -> Rgba {
-        if self.share > self.full() {
-            self.warn
-        } else {
-            self.fill
-        }
-    }
-
     fn track(&self, scene: &mut Scene, [y0, y1]: [f32; 2], strength: f32) {
         scene.push(bar(
             (0.0, y0),
@@ -967,12 +989,12 @@ impl Line {
         }
     }
 
-    /// A thin line under a halo of its end's colour, as strong as the level
-    /// is fast, `speed` as [`Showing::speed`] has it. Nothing blurs here, so
-    /// the halo is rounds grown out of the fill, fainter the further out, as
-    /// a shadow's are. Its strength is the springs' speed rather than a
-    /// motion of its own, so that it keeps no state, and at rest it is a
-    /// faint glow that asks for no frames.
+    /// A thin line under a halo of the fill's colours, as strong as the
+    /// level is fast, `speed` as [`Showing::speed`] has it. Nothing blurs
+    /// here, so the halo is rounds grown out of the fill, fainter the further
+    /// out, as a shadow's are. Its strength is the springs' speed rather
+    /// than a motion of its own, so that it keeps no state, and at rest it is
+    /// a faint glow that asks for no frames.
     fn glow(&self, scene: &mut Scene, shown: f32, (along, muted): (f32, f32)) {
         let ys @ [y0, y1] = [self.size.1 - GLOW, self.size.1];
         self.track(scene, ys, shown);
@@ -981,13 +1003,32 @@ impl Line {
                 (1.0 - (-along.abs() / FLARE.0).exp()).max((muted.abs() / FLARE.1).min(1.0));
             let strength = (HALO.0 + (HALO.1 - HALO.0) * flare) * shown;
             let x = self.size.0 * self.share;
-            for (grow, a) in SHADOW_ROUNDS {
-                scene.push(bar(
-                    (-grow, y0 - grow),
-                    (x + grow, y1 + grow),
-                    [ROUND + grow; 4],
-                    self.end().faded(a * strength),
-                ));
+            let halo = |scene: &mut Scene, color: Rgba| {
+                for (grow, a) in SHADOW_ROUNDS {
+                    scene.push(bar(
+                        (-grow, y0 - grow),
+                        (x + grow, y1 + grow),
+                        [ROUND + grow; 4],
+                        color.faded(a * strength),
+                    ));
+                }
+            };
+            if self.share > self.full() {
+                // Cut at the mark, as the columns' meters cut their colour
+                // past 100 %, since every round reaches back along the whole
+                // fill. Each colour lays its rounds once, so that the
+                // translucent rounds never lie over each other at the mark.
+                let ((w, h), mark) = (self.size, self.size.0 * self.full());
+                for (rect, color) in [
+                    ([Point::new(0.0, 0.0), Point::new(mark, h)], self.fill),
+                    ([Point::new(mark, 0.0), Point::new(w, h)], self.warn),
+                ] {
+                    let before = clip(scene, rect, [0.0; 4]);
+                    halo(scene, color);
+                    scene.set_window(before);
+                }
+            } else {
+                halo(scene, self.fill);
             }
         }
         self.fill(scene, ys, ROUND, shown);
@@ -1572,6 +1613,59 @@ mod tests {
         assert!(filled(&s, 0.65) && !filled(&s, 0.75));
     }
 
+    /// The figure the output's column writes under its meter, with the
+    /// sound as `a` has it.
+    fn output_figure(s: &Showing, a: &Audio) -> String {
+        figure(s, Target::Output, a.device(true).unwrap())
+    }
+
+    /// From 50 % to 70 % up to 150 %: from where it was, then the volume
+    /// the meter shows on its way, and once it rests, the volume set.
+    #[test]
+    fn the_columns_figure_counts_along_with_its_meter() {
+        let c = settings(150.0, 6.0);
+        let now = audio((0.7, false), (0.8, false));
+        let before = Levels::of(&audio((0.5, false), (0.8, false)));
+        let mut s = changing(
+            &c,
+            Form::Columns,
+            Some(Target::Output),
+            [&before, &Levels::of(&now)],
+        );
+        assert_eq!(output_figure(&s, &now), "50%");
+        frames(&mut s, 60.0, 0.1);
+        let figure = output_figure(&s, &now);
+        let counted: f32 = figure.trim_end_matches('%').parse().unwrap();
+        assert!(counted > 50.0 && counted < 70.0, "{figure}");
+        let shown = s.meter(Target::Output).0 * 150.0;
+        assert!((counted - shown).abs() <= 0.5, "{figure} by {shown}");
+        frames(&mut s, 60.0, 1.5);
+        assert_eq!(output_figure(&s, &now), "70%");
+    }
+
+    /// Muted and turned down at once, as another program may: "muted" from
+    /// the first frame, rather than counting down first; and unmuted, the
+    /// volume at once.
+    #[test]
+    fn a_muted_column_says_so_at_once() {
+        let c = settings(100.0, 6.0);
+        let muted = audio((0.5, true), (0.8, false));
+        let before = Levels::of(&audio((0.7, false), (0.8, false)));
+        let mut s = changing(
+            &c,
+            Form::Columns,
+            Some(Target::Output),
+            [&before, &Levels::of(&muted)],
+        );
+        assert_eq!(output_figure(&s, &muted), "muted");
+        frames(&mut s, 60.0, 0.1);
+        assert_eq!(output_figure(&s, &muted), "muted");
+        frames(&mut s, 60.0, 1.5);
+        let unmuted = audio((0.5, false), (0.8, false));
+        assert!(s.follow(&Levels::of(&unmuted)));
+        assert_eq!(output_figure(&s, &unmuted), "50%");
+    }
+
     /// The stiffer, the sooner a step of 5 % comes within a quarter of a
     /// pixel of its level, and at no stiffness does it pass the level.
     #[test]
@@ -1593,6 +1687,91 @@ mod tests {
             settles[0] > settles[1] && settles[1] > settles[2],
             "{settles:?}"
         );
+    }
+
+    // ── A change of the settings ────────────────────────────────────────────
+
+    /// At 60 % up to 100 %, then up to 150 %: at first where it was, then
+    /// down to 40 % of the meter, never back, while the volume and its
+    /// figure stay where they were.
+    #[test]
+    fn a_new_most_eases_the_meters_to_their_new_share() {
+        let a = audio((0.6, false), (0.8, false));
+        let mut s = out(&settings(100.0, 6.0), &a, Form::Columns, None);
+        s.retune(&Levels::of(&a), &settings(150.0, 6.0));
+        assert!(near(s.meter(Target::Output).0, 0.6));
+        assert!(s.moving());
+        let mut figures = Vec::new();
+        let mut shares = Vec::new();
+        for _ in 0..90 {
+            shares.extend(frames(&mut s, 60.0, 1.0 / 60.0));
+            figures.push(output_figure(&s, &a));
+        }
+        assert!(shares.windows(2).all(|w| w[0].0 >= w[1].0), "{shares:?}");
+        assert!(near(shares.last().unwrap().0, 0.4), "{shares:?}");
+        assert!(near(s.meter(Target::Input).0, 0.8 / 1.5));
+        assert!(figures.iter().all(|f| f == "60%"), "{figures:?}");
+        assert!(!s.moving());
+    }
+
+    /// Made at 100 and set to 800 while it shows, the next change moves as
+    /// it would have made at 800.
+    #[test]
+    fn a_new_stiffness_moves_the_next_change() {
+        let stiffness = |stiffness| {
+            let mut c = settings(150.0, 6.0);
+            c.sound.level_stiffness = stiffness;
+            c
+        };
+        let still = [&speakers(0.5), &speakers(0.5)];
+        let line = |c: &Config| changing(c, Form::Line, Some(Target::Output), still);
+        let (mut soft, mut retuned, mut stiff) = (
+            line(&stiffness(100.0)),
+            line(&stiffness(100.0)),
+            line(&stiffness(800.0)),
+        );
+        retuned.retune(&speakers(0.5), &stiffness(800.0));
+        let moved = |s: &mut Showing| {
+            assert!(s.follow(&speakers(0.6)));
+            frames(s, 160.0, 0.2)
+        };
+        let (soft, retuned, stiff) = (moved(&mut soft), moved(&mut retuned), moved(&mut stiff));
+        assert_eq!(retuned, stiff);
+        assert_ne!(retuned, soft);
+    }
+
+    /// Set to fold in another way while it shows, it goes back in that way.
+    #[test]
+    fn a_new_fold_takes_it_back_in() {
+        let mut slow = settings(100.0, 6.0);
+        slow.animation.fold.stiffness /= 4.0;
+        let a = audio((0.6, false), (0.8, false));
+        let mut retuned = out(&settings(100.0, 6.0), &a, Form::Columns, None);
+        retuned.retune(&Levels::of(&a), &slow);
+        let mut made = out(&slow, &a, Form::Columns, None);
+        let back = |s: &mut Showing| {
+            s.back();
+            frames(s, 60.0, 0.2);
+            s.spring.value
+        };
+        assert_eq!(back(&mut retuned), back(&mut made));
+    }
+
+    /// A change of the step, the font and the colour past 100 % leaves the
+    /// meters where they rest, and asks for no frames.
+    #[test]
+    fn a_change_of_another_setting_moves_nothing() {
+        let c = settings(150.0, 6.0);
+        let a = audio((0.6, false), (0.8, true));
+        let mut s = out(&c, &a, Form::Columns, Some(Target::Output));
+        let meters = s.meters.map(|m| (m.along, m.volume, m.muted));
+        let mut other = c.clone();
+        other.sound.step = 1.0;
+        other.font.size = 16.0;
+        other.sound.amplified_color = Paint::Role(Role::Bad);
+        s.retune(&Levels::of(&a), &other);
+        assert_eq!(s.meters.map(|m| (m.along, m.volume, m.muted)), meters);
+        assert!(!s.moving());
     }
 
     // ── Over a fullscreen window ────────────────────────────────────────────
@@ -1726,6 +1905,15 @@ mod tests {
         }
     }
 
+    /// Whether premultiplied `px` is `color` at some opacity, to within 6
+    /// per channel.
+    fn tinted(px: [u8; 4], color: Rgba) -> bool {
+        let alpha = px[3] as f32 / 255.0;
+        let off = (px[..3].iter().zip([color.r, color.g, color.b]))
+            .any(|(&c, h)| (c as f32 / alpha - h as f32).abs() > 6.0);
+        px[3] > 0 && !off
+    }
+
     /// Over the fill, its colour, faint at rest and stronger while the
     /// level moves, fading toward the surface's top short of it, so that no
     /// box shows round the halo.
@@ -1750,13 +1938,8 @@ mod tests {
         };
         let (calm, flaring) = (over(&rest), over(&moving));
         assert!(calm[3] > 0 && flaring[3] > calm[3], "{calm:?}, {flaring:?}");
-        // Premultiplied: its colour, over its opacity.
-        let hue = [t.primary.r, t.primary.g, t.primary.b];
         for px in [calm, flaring] {
-            let alpha = px[3] as f32 / 255.0;
-            let off =
-                (px[..3].iter().zip(hue)).any(|(&c, h)| (c as f32 / alpha - h as f32).abs() > 6.0);
-            assert!(!off, "{px:?} against {hue:?}");
+            assert!(tinted(px, t.primary), "{px:?} against {:?}", t.primary);
         }
         let p = line(&now, &rest, &look);
         let up: Vec<u8> = (0..(p.h as f32 - GLOW) as usize)
@@ -1764,6 +1947,48 @@ mod tests {
             .collect();
         assert!(up.windows(2).all(|w| w[0] <= w[1]), "{up:?}");
         assert_eq!(up[0], 0, "{up:?}");
+    }
+
+    /// Glow at rest at `volume` up to `most` per cent, the colour past
+    /// 100 % the scheme's bad.
+    fn glowing(volume: f32, most: f32) -> Picture {
+        let mut c = with_line(SoundLine::Glow, most);
+        c.sound.amplified_color = Paint::Role(Role::Bad);
+        let a = audio((volume, false), (0.8, false));
+        let s = out(&c, &a, Form::Line, Some(Target::Output));
+        line(&a, &s, &Look::new(&c))
+    }
+
+    /// At 120 % up to 150 %: over 50 %, the accent's, and over 110 %, the
+    /// colour past 100 %'s.
+    #[test]
+    fn glow_s_halo_takes_the_colour_past_100_only_past_the_mark() {
+        let t = Theme::builtin();
+        let p = glowing(1.2, 150.0);
+        let y = p.h as f32 - GLOW - 1.0;
+        let (fill, past) = (pixel(&p, 640.0, y), pixel(&p, 1408.0, y));
+        assert!(tinted(fill, t.primary), "{fill:?}");
+        assert!(tinted(past, t.bad), "{past:?}");
+    }
+
+    /// Above the mark at 100 %, the halo's either side of the cut is as
+    /// strong as a few pixels further out: neither laid twice over the cut
+    /// nor missing from it, where the mark falls on a pixel's edge or
+    /// inside one.
+    #[test]
+    fn glow_s_halo_is_drawn_once_at_the_mark() {
+        for most in [150.0, 140.0] {
+            let p = glowing(1.2, most);
+            let y = p.h as f32 - GLOW - STANDS - 1.0;
+            let mark = 1920.0 / (most / 100.0);
+            let alpha = |x: f32| pixel(&p, x, y)[3];
+            let further = [alpha(mark - 8.0), alpha(mark + 8.0)];
+            assert!(further.iter().all(|&a| a > 0), "{further:?} up to {most}");
+            for x in [mark - 1.0, mark, mark + 1.0] {
+                let near = further.iter().any(|&a| a.abs_diff(alpha(x)) <= 1);
+                assert!(near, "{} at {x} by {further:?} up to {most}", alpha(x));
+            }
+        }
     }
 
     /// Up to 100 % in steps of 5 %, twenty segments, and at 52.5 % the

@@ -236,6 +236,7 @@ impl Shell {
             }
         }
         self.follow_widgets();
+        self.retune_indicator();
         self.retheme(true);
         self.rehang_cards(hangs);
         // `layout.columns` may have changed, or the widget have moved.

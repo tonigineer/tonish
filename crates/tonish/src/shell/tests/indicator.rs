@@ -529,6 +529,27 @@ fn a_held_key_moves_the_line_s_end_one_way() {
     }
 }
 
+/// Saved up to 150 % while the output shows at 70 % up to 100 %: its meter
+/// eases to its new share while it stays out, rather than waiting until it
+/// comes out again.
+#[test]
+fn a_settings_change_retunes_the_indicator_that_is_out() {
+    let saved = Saved::new("retune", SHIPPED);
+    let mut shell = saved.shell();
+    sound::stand_in((0.62, false), (0.8, false));
+    shell.to_redraw();
+    turned_up(&mut shell);
+    play_indicator(&mut shell, DP1, 1.0);
+    assert!(near(showing(&shell).meter(Target::Output), (0.7, 0.0)));
+    assert!(saved.save(&mut shell, "return { sound = { most = 150 } }"));
+    assert!(near(showing(&shell).meter(Target::Output), (0.7, 0.0)));
+    assert!(shell.indicator_moving());
+    play_indicator(&mut shell, DP1, 1.0);
+    let shown = showing(&shell).meter(Target::Output);
+    assert!(near(shown, (0.7 / 1.5, 0.0)), "{shown:?}");
+    assert!(!showing(&shell).going_back());
+}
+
 /// The edge brings both levels out as they are, still from the start
 /// rather than moving to them.
 #[test]
