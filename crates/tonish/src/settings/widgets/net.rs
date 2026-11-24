@@ -8,15 +8,6 @@ use crate::config;
 
 const PING_STYLES: &[(&str, &str)] = &[("Below", "below"), ("Behind", "behind"), ("Bars", "bars")];
 
-/// `text` as a colour of the widget's own, or none for the scheme's;
-/// `old` where it is neither.
-fn paint(text: &str, old: Option<renderer::Rgba>) -> Option<renderer::Rgba> {
-    if text == "scheme" {
-        return None;
-    }
-    config::parse_color(text).map_or(old, Some)
-}
-
 const RULE_BAR: Row = rule("net.~bar", "Bar");
 
 const ROW_CAPSULE: Row = Row {
@@ -160,7 +151,7 @@ const ROW_COLORS_UP: Row = Row {
     path: "net.colors.up",
     about: "Upload's colour: its columns, its rate and its figures on the panel.",
     set: |c, v| {
-        c.net.colors.up = paint(v.text(), c.net.colors.up);
+        c.net.colors.up = config::parse_paint(v.text()).unwrap_or(c.net.colors.up);
         c.net.colors.custom = true;
     },
     label: "Upload",
@@ -172,7 +163,7 @@ const ROW_COLORS_DOWN: Row = Row {
     path: "net.colors.down",
     about: "Download's colour: its columns, its rate and its figures on the panel.",
     set: |c, v| {
-        c.net.colors.down = paint(v.text(), c.net.colors.down);
+        c.net.colors.down = config::parse_paint(v.text()).unwrap_or(c.net.colors.down);
         c.net.colors.custom = true;
     },
     label: "Download",
@@ -184,7 +175,7 @@ const ROW_COLORS_GOOD: Row = Row {
     path: "net.colors.good",
     about: "A quick ping's colour, under 50 ms on the panel, and a packet loss of none.",
     set: |c, v| {
-        c.net.colors.good = paint(v.text(), c.net.colors.good);
+        c.net.colors.good = config::parse_paint(v.text()).unwrap_or(c.net.colors.good);
         c.net.colors.custom = true;
     },
     label: "Good",
@@ -196,7 +187,7 @@ const ROW_COLORS_WARN: Row = Row {
     path: "net.colors.warn",
     about: "A so-so ping's colour, under 100 ms on the panel, and a packet loss under 5%.",
     set: |c, v| {
-        c.net.colors.warn = paint(v.text(), c.net.colors.warn);
+        c.net.colors.warn = config::parse_paint(v.text()).unwrap_or(c.net.colors.warn);
         c.net.colors.custom = true;
     },
     label: "Fair",
@@ -208,7 +199,7 @@ const ROW_COLORS_BAD: Row = Row {
     path: "net.colors.bad",
     about: "A slow or lost ping's colour, and a packet loss of 5% or more.",
     set: |c, v| {
-        c.net.colors.bad = paint(v.text(), c.net.colors.bad);
+        c.net.colors.bad = config::parse_paint(v.text()).unwrap_or(c.net.colors.bad);
         c.net.colors.custom = true;
     },
     label: "Bad",

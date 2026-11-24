@@ -342,7 +342,7 @@ pub(super) fn inside([p0, p1]: [Point; 2], at: Point) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Config;
+    use crate::config::{Config, Paint, Role};
     use crate::panel::Orientation;
     use crate::testing::with_pen;
     use crate::widgets::Fit;
@@ -367,11 +367,34 @@ mod tests {
             [t.primary, t.secondary, t.good, t.alert, t.bad]
         );
         c.colors.custom = true;
-        c.colors.up = Some(renderer::Rgba::from_hex(0xd9665a, 1.0));
+        let own = renderer::Rgba::from_hex(0xd9665a, 1.0);
+        c.colors.up = Paint::Own(own);
         let n =
             with_pen(|pen| Net::new(&c, Fit::new(Orientation::Horizontal, 28.0), 13.0, pen.fonts));
-        assert_eq!(Some(n.palette(&t).up), c.colors.up);
+        assert_eq!(n.palette(&t).up, own);
         assert_eq!(n.palette(&t).down, t.secondary, "one without its own");
+    }
+
+    /// A colour set to one of the scheme's by its word is that colour in
+    /// whatever scheme the traffic is drawn in, rather than a copy of it.
+    #[test]
+    fn a_role_follows_the_scheme_as_it_changes() {
+        let mut c = Config::default().net;
+        c.colors.custom = true;
+        c.colors.up = Paint::Role(Role::Bad);
+        c.colors.down = Paint::Role(Role::Accent);
+        let n =
+            with_pen(|pen| Net::new(&c, Fit::new(Orientation::Horizontal, 28.0), 13.0, pen.fonts));
+        let one = crate::theme::Theme::builtin();
+        let other = crate::theme::Theme {
+            primary: renderer::Rgba::from_hex(0x112233, 1.0),
+            bad: renderer::Rgba::from_hex(0x445566, 1.0),
+            ..one.clone()
+        };
+        for t in [one, other] {
+            let p = n.palette(&t);
+            assert_eq!((p.up, p.down), (t.bad, t.primary));
+        }
     }
 
     /// Over its last minute, then the upload and, with `ping`, the ping.

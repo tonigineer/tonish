@@ -100,6 +100,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         theme: ThemeSetting {
             scheme: "Tonish".into(),
             mode: Mode::Auto,
+            palette: Vec::new(),
         },
         launcher: LauncherSettings {
             capsule: false,
@@ -158,7 +159,21 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             capsule: false,
             label: false,
         },
-        updates: UpdatesSettings { capsule: false },
+        updates: UpdatesSettings {
+            capsule: false,
+            count: CountStyle::Corner,
+            color: Paint::Scheme,
+            news: true,
+            every: 30.0,
+            aur: true,
+            colors: UpdatesColors {
+                custom: false,
+                major: Paint::Scheme,
+                minor: Paint::Scheme,
+                patch: Paint::Scheme,
+                rebuild: Paint::Scheme,
+            },
+        },
         notifications: NotificationsSettings {
             capsule: false,
             serve: true,
@@ -242,11 +257,11 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             adapters: Vec::new(),
             colors: NetColors {
                 custom: false,
-                up: None,
-                down: None,
-                good: None,
-                warn: None,
-                bad: None,
+                up: Paint::Scheme,
+                down: Paint::Scheme,
+                good: Paint::Scheme,
+                warn: Paint::Scheme,
+                bad: Paint::Scheme,
             },
             font: Font {
                 family: "monospace".into(),
@@ -352,7 +367,8 @@ fn the_shipped_file_sets_every_setting() {
             "workspaces"
         ]
     );
-    assert_eq!(keys(&shipped.get("theme").unwrap()), ["mode", "scheme"]);
+    let theme = ["mode", "palette", "scheme"];
+    assert_eq!(keys(&shipped.get("theme").unwrap()), theme);
     let os = ["capsule", "color", "logo"];
     assert_eq!(keys(&shipped.get("os").unwrap()), os);
     let spacer = ["unused", "width"];
@@ -449,6 +465,13 @@ fn the_shipped_file_sets_every_setting() {
         keys(&net.get("font").unwrap()),
         ["family", "size", "weight"]
     );
+    let updates: Table = shipped.get("updates").unwrap();
+    let checks = [
+        "aur", "capsule", "color", "colors", "count", "every", "news",
+    ];
+    assert_eq!(keys(&updates), checks);
+    let levels = ["custom", "major", "minor", "patch", "rebuild"];
+    assert_eq!(keys(&updates.get("colors").unwrap()), levels);
     let font = ["family", "size", "weight"];
     assert_eq!(keys(&shipped.get("font").unwrap()), font);
     let clock = ["capsule", "format", "hover", "panel"];
@@ -541,6 +564,10 @@ fn the_types_name_every_setting_and_constant() {
         assert!(TYPES.contains(&format!("{constant}: PingStyle")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
+    for (constant, value) in COUNT_STYLE {
+        assert!(TYPES.contains(&format!("{constant}: CountStyle")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
     for (constant, value) in LABEL {
         assert!(TYPES.contains(&format!("{constant}: Label")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
@@ -600,6 +627,45 @@ fn every_ping_style_has_a_constant() {
         let text = format!("return {{ net = {{ ping_style = PingStyle.{constant} }} }}");
         assert_eq!(settings(&text).unwrap().net.ping_style, style);
     }
+}
+
+#[test]
+fn count_takes_its_constants() {
+    let styles = [CountStyle::Corner, CountStyle::Beside, CountStyle::Hidden];
+    assert_eq!(COUNT_STYLE.len(), styles.len());
+    for ((constant, _), style) in COUNT_STYLE.into_iter().zip(styles) {
+        let text = format!("return {{ updates = {{ count = CountStyle.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().updates.count, style);
+    }
+}
+
+#[test]
+fn every_outside_5_to_720_is_an_error_naming_it() {
+    for every in ["4", "721"] {
+        let err = settings(&format!("return {{ updates = {{ every = {every} }} }}")).unwrap_err();
+        assert!(err.starts_with("config.luau: updates.every: "), "{err}");
+        assert!(err.contains("outside 5 to 720"), "{err}");
+    }
+    let text = "return { updates = { every = 90 } }";
+    assert_eq!(settings(text).unwrap().updates.every, 90.0);
+}
+
+#[test]
+fn a_palette_of_more_than_12_or_of_no_colour_is_an_error() {
+    let text = r##"return { theme = { palette = { "#112233", "#445566ff" } } }"##;
+    let palette = settings(text).unwrap().theme.palette;
+    let want = [Rgba::from_hex(0x112233, 1.0), Rgba::from_hex(0x445566, 1.0)];
+    assert_eq!(palette, want);
+    let thirteen = vec![r##""#112233""##; 13].join(", ");
+    let err = settings(&format!(
+        "return {{ theme = {{ palette = {{ {thirteen} }} }} }}"
+    ))
+    .unwrap_err();
+    assert!(err.starts_with("config.luau: theme.palette: "), "{err}");
+    assert!(err.contains("13 colours, more than 12"), "{err}");
+    let err = settings(r#"return { theme = { palette = { "lilac" } } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: theme.palette"), "{err}");
+    assert!(err.contains("\"lilac\" is neither #rrggbb"), "{err}");
 }
 
 #[test]
@@ -877,18 +943,40 @@ fn the_script_cannot_change_what_every_run_sees() {
     );
 }
 
-/// A colour of the traffic's follows the scheme as `"scheme"`, or is its
-/// own; anything else is an error that says what it takes.
+/// A colour that may follow the scheme takes the colour its place has as
+/// `"scheme"`, another of the scheme's by its word, or one of its own, and
+/// is written back as it was set; anything else is an error that names
+/// what it takes.
 #[test]
-fn a_traffic_colour_follows_the_scheme_or_is_its_own() {
-    let text = r##"return { net = { colors = { up = "scheme", down = "#112233" } } }"##;
+fn a_colour_takes_scheme_a_role_or_hex_and_nothing_else() {
+    let text = r##"return {
+        net = { colors = { up = "scheme", down = "#112233", good = "second" } },
+        updates = { color = "bad", colors = { rebuild = "text" } },
+    }"##;
     let c = settings(text).unwrap();
-    assert_eq!(c.net.colors.up, None);
-    assert_eq!(c.net.colors.down, Some(Rgba::from_hex(0x112233, 1.0)));
-    assert_eq!(paint_text(c.net.colors.up), "scheme");
-    assert_eq!(paint_text(c.net.colors.down), "#112233");
-    let err = settings(r#"return { net = { colors = { up = "lilac" } } }"#).unwrap_err();
-    assert!(err.contains("neither \"scheme\" nor #rrggbb"), "{err}");
+    assert_eq!(c.net.colors.up, Paint::Scheme);
+    assert_eq!(c.net.colors.down, Paint::Own(Rgba::from_hex(0x112233, 1.0)));
+    assert_eq!(c.net.colors.good, Paint::Role(Role::Second));
+    assert_eq!(c.updates.color, Paint::Role(Role::Bad));
+    assert_eq!(c.updates.colors.rebuild, Paint::Role(Role::Text));
+    for (paint, text) in [
+        (c.net.colors.up, "scheme"),
+        (c.net.colors.down, "#112233"),
+        (c.net.colors.good, "second"),
+        (c.updates.color, "bad"),
+    ] {
+        assert_eq!(paint_text(paint), text);
+        assert_eq!(parse_paint(text), Some(paint));
+    }
+    for (setting, place) in [
+        ("net = { colors = { up = \"lilac\" } }", "net.colors.up"),
+        ("updates = { color = \"Accent\" }", "updates.color"),
+    ] {
+        let err = settings(&format!("return {{ {setting} }}")).unwrap_err();
+        assert!(err.starts_with(&format!("config.luau: {place}: ")), "{err}");
+        let words = r#"none of "scheme", "accent", "second", "alert", "good", "bad" and "text", nor #rrggbb"#;
+        assert!(err.contains(words), "{err}");
+    }
 }
 
 #[test]

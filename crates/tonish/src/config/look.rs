@@ -12,12 +12,15 @@ use crate::panel::Orientation;
 
 use super::*;
 
-/// The colours: a scheme by its name, in its light or its dark.
+/// The colours: a scheme by its name, in its light or its dark, and the
+/// user's own, which the settings panel offers beside the scheme's.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ThemeSetting {
     pub scheme: String,
     pub mode: Mode,
+    #[serde(deserialize_with = "palette")]
+    pub palette: Vec<Rgba>,
 }
 
 /// Light or dark, or as the desktop prefers.

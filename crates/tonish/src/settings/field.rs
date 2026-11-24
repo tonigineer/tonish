@@ -11,15 +11,45 @@ use crate::config::Config;
 use crate::fonts::Family;
 use crate::widgets::Align;
 
-/// A text field as it is typed into: its row's path, its text, which shows
-/// a line break as `\n`, where the caret is, as a number of characters, and
-/// what is wrong with the text, once Enter found it wrong.
+/// A text field as it is typed into: its row's path, which of the row's
+/// fields it is, its text, which shows a line break as `\n`, where the caret
+/// is, as a number of characters, and what is wrong with the text, once
+/// Enter found it wrong.
 #[derive(Clone, Debug)]
 pub(super) struct Edit {
     pub(super) path: &'static str,
+    pub(super) field: Field,
     pub(super) text: Vec<char>,
     pub(super) caret: usize,
     pub(super) wrong: Option<String>,
+}
+
+/// Which field of a row is typed into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Field {
+    /// The row's own, for a setting of text.
+    Row,
+    /// The hex of the picker of any colour, in the sheet of colours the
+    /// row's button opened.
+    Hex,
+}
+
+/// What a field says under it, as wide as `width`: what its text comes
+/// to, or what is wrong with it, `loud` once Enter found it wrong.
+pub(super) struct Said {
+    pub(super) text: String,
+    pub(super) loud: bool,
+    pub(super) width: f32,
+}
+
+impl Edit {
+    /// Where a press keeps it going, rather than setting what it says.
+    pub(super) fn hit(&self) -> Hit {
+        match self.field {
+            Field::Row => Hit::Field(self.path),
+            Field::Hex => Hit::HexField,
+        }
+    }
 }
 
 /// As a field shows a setting's text: a line break, which a field has no
@@ -45,44 +75,68 @@ impl Settings {
         (value, check): (&Value, Check),
         lit: bool,
     ) -> Option<Vec<f32>> {
-        let r = field_rect(p);
-        let edit = self.editing.as_ref().filter(|e| e.path == p.row.path);
-        let a = if lit || edit.is_some() { 0.1 } else { 0.06 };
-        card.fill(r, 6.0, card.ink(a));
-        let [r0, r1] = r;
-        if edit.is_some() {
-            card.ring(r, [6.0; 4], 1.2, card.accent(1.0));
-        }
+        let edit =
+            (self.editing.as_ref()).filter(|e| e.path == p.row.path && e.field == Field::Row);
         let chars: Vec<char> = match edit {
             Some(e) => e.text.clone(),
             None => escape(value),
         };
+        let (text, loud) = match (edit.and_then(|e| e.wrong.clone()), check(&unescape(&chars))) {
+            (Some(wrong), _) => (wrong, true),
+            (None, Ok(shows)) => (format!("Shows {shows}"), false),
+            (None, Err(wrong)) => (wrong, false),
+        };
+        let r = field_rect(p);
+        let said = Said {
+            text,
+            loud,
+            width: r[1].x - r[0].x,
+        };
+        self.draw_box(card, r, (&chars, edit.map(|e| e.caret)), lit, said)
+    }
+
+    /// A text field in the box `r`, with `chars` in it, and the caret at
+    /// `caret` while it is typed into; under it what it says. Returns where
+    /// the caret goes between its characters, from its text's start, while
+    /// it is typed into.
+    pub(super) fn draw_box(
+        &self,
+        card: &mut Card,
+        r: [Point; 2],
+        (chars, caret): (&[char], Option<usize>),
+        lit: bool,
+        said: Said,
+    ) -> Option<Vec<f32>> {
+        let a = if lit || caret.is_some() { 0.1 } else { 0.06 };
+        card.fill(r, 6.0, card.ink(a));
+        let [r0, r1] = r;
+        if caret.is_some() {
+            card.ring(r, [6.0; 4], 1.2, card.accent(1.0));
+        }
         // Where each gap between characters is, from the text's start, and
         // the part of a text too long for the field that shows: the caret's
         // part, typed into, or its start, with an ellipsis.
         let mut gaps = vec![0.0f32];
         let mut line = String::new();
-        for c in &chars {
+        for c in chars {
             line.push(*c);
             gaps.push(card.pen.width(&line, self.m.field_text()));
         }
         let room = r1.x - r0.x - 2.0 * self.m.field_pad();
         let n = chars.len();
-        let caret = edit.map_or(n, |e| e.caret.min(n));
-        let from = (0..=caret)
-            .find(|&s| gaps[caret] - gaps[s] <= room)
-            .unwrap_or(caret);
+        let at = caret.map_or(n, |c| c.min(n));
+        let from = (0..=at).find(|&s| gaps[at] - gaps[s] <= room).unwrap_or(at);
         let to = (from..=n)
             .rev()
             .find(|&e| gaps[e] - gaps[from] <= room)
             .unwrap_or(from);
         let mut shown: String = chars[from..to].iter().collect();
-        if edit.is_none() && to < n {
+        if caret.is_none() && to < n {
             shown.pop();
             shown.push('…');
         }
         let x = card.p0.x + r0.x + self.m.field_pad();
-        let y = card.p0.y + p.middle;
+        let y = card.p0.y + (r0.y + r1.y) / 2.0;
         card.write(
             &shown,
             Point::new(x, y),
@@ -91,8 +145,8 @@ impl Settings {
             card.ink(0.9),
         );
         let mut carets = None;
-        if edit.is_some() {
-            let cx = x + gaps[caret] - gaps[from];
+        if caret.is_some() {
+            let cx = x + gaps[at] - gaps[from];
             let h = self.m.field_text() * 0.75;
             let y = card.pen.capitals(y, self.m.field_text());
             let color = card.accent(1.0);
@@ -104,26 +158,14 @@ impl Settings {
             });
             carets = Some(gaps.iter().map(|g| g - gaps[from]).collect());
         }
-        // What it comes to, under it.
-        let typed = unescape(&chars);
-        let (said, a) = match (edit.and_then(|e| e.wrong.clone()), check(&typed)) {
-            (Some(wrong), _) => (wrong, 0.8),
-            (None, Ok(shows)) => (format!("Shows {shows}"), 0.45),
-            (None, Err(wrong)) => (wrong, 0.45),
-        };
-        let at = Point::new(
-            x - self.m.field_pad() + 2.0,
-            y + self.m.field_h() / 2.0 + self.m.result() / 2.0 + 1.0,
-        );
-        let color = if a > 0.5 {
+        let at = card.at(r0.x + 2.0, r1.y + self.m.result() / 2.0 + 1.0);
+        let color = if said.loud {
             card.accent(1.0)
         } else {
-            card.ink(a)
+            card.ink(0.45)
         };
-        let said = card
-            .pen
-            .fit_in(Family::Sans, &said, r1.x - r0.x, self.m.small());
-        card.write(&said, at, Align::Start, self.m.small(), color);
+        let text = (card.pen).fit_in(Family::Sans, &said.text, said.width, self.m.small());
+        card.write(&text, at, Align::Start, self.m.small(), color);
         carets
     }
 
@@ -190,23 +232,27 @@ impl Settings {
         let Some(p) = self.placed(size, path) else {
             return Response::Nothing;
         };
-        match &mut self.editing {
-            // Another press in it moves the caret to the gap between two
-            // characters nearest it.
-            Some(edit) => {
-                let x = local.0 - (p.track.0 + self.m.field_pad());
-                edit.caret = (0..self.carets.len())
-                    .min_by(|&a, &b| {
-                        (self.carets[a] - x)
-                            .abs()
-                            .total_cmp(&(self.carets[b] - x).abs())
-                    })
-                    .unwrap_or(edit.text.len())
-                    .min(edit.text.len());
-            }
+        match self.editing {
+            Some(_) => self.move_caret(local.0 - (p.track.0 + self.m.field_pad())),
             None => self.start(p.row, config),
         }
         Response::Redraw
+    }
+
+    /// Another press in the field typed into moves the caret to the gap
+    /// between two characters nearest `x` from its text's start.
+    pub(super) fn move_caret(&mut self, x: f32) {
+        let Some(edit) = &mut self.editing else {
+            return;
+        };
+        edit.caret = (0..self.carets.len())
+            .min_by(|&a, &b| {
+                (self.carets[a] - x)
+                    .abs()
+                    .total_cmp(&(self.carets[b] - x).abs())
+            })
+            .unwrap_or(edit.text.len())
+            .min(edit.text.len());
     }
 
     /// Types into the text field of `row`, from the end of what it says now.
@@ -215,6 +261,7 @@ impl Settings {
         self.last = Some(row.path);
         self.editing = Some(Edit {
             path: row.path,
+            field: Field::Row,
             caret: text.len(),
             text,
             wrong: None,
@@ -292,6 +339,9 @@ impl Settings {
         let Some(edit) = self.editing.take() else {
             return Response::Nothing;
         };
+        if edit.field == Field::Hex {
+            return self.commit_hex(edit, stay);
+        }
         let Some(Row {
             control: Control::Text(check),
             path,
@@ -315,9 +365,11 @@ impl Settings {
     }
 
     /// Leaves the text field being typed into as it was, and lets go of a
-    /// chip being dragged where it was, as the settings close.
+    /// chip being dragged where it was, as the settings close; and of the
+    /// picker's pixels, which its next draw works out again.
     pub fn cancel(&mut self) {
         self.editing = None;
         self.dragging = None;
+        self.swatches = None;
     }
 }

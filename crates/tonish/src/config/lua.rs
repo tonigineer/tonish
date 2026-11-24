@@ -25,6 +25,14 @@ pub(super) const ORIENTATION: [(&str, &str); 2] =
 pub(super) const PING_STYLE: [(&str, &str); 3] =
     [("Below", "below"), ("Behind", "behind"), ("Bars", "bars")];
 
+/// The global `CountStyle`, as [`ORIENTATION`] is `Orientation`, for
+/// [`CountStyle`].
+pub(super) const COUNT_STYLE: [(&str, &str); 3] = [
+    ("Corner", "corner"),
+    ("Beside", "beside"),
+    ("Hidden", "hidden"),
+];
+
 /// The global `Label`, as [`ORIENTATION`] is `Orientation`, for [`Label`].
 pub(super) const LABEL: [(&str, &str); 3] = [("Icon", "icon"), ("Text", "text"), ("None", "none")];
 
@@ -209,6 +217,7 @@ pub(super) fn state(monitor: &Output) -> mlua::Result<Lua> {
     constants(&lua, "IconSet", &ICON_SET)?;
     constants(&lua, "HoverStyle", &HOVER_STYLE)?;
     constants(&lua, "PingStyle", &PING_STYLE)?;
+    constants(&lua, "CountStyle", &COUNT_STYLE)?;
     constants(&lua, "Label", &LABEL)?;
     constants(&lua, "Meter", &METER)?;
     constants(&lua, "MeterStyle", &METER_STYLE)?;

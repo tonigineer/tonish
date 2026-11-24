@@ -1,7 +1,8 @@
 //! What there is to update, and what Arch says: the repositories' updates
 //! from checkupdates, which reads a copy of the databases rather than the
-//! system's, the AUR's from paru or yay, and the news feed. Read at start,
-//! every half hour, after an update, and when asked.
+//! system's, the AUR's from paru or yay, and the news feed, each of the
+//! last two where the settings want it. Read at start, every so many
+//! minutes as the settings say, after an update, and when asked.
 
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,10 +13,10 @@ use jiff::Zoned;
 use tracing::{debug, info};
 
 use crate::children;
+use crate::config::UpdatesSettings;
 use crate::sync::{self, lock, wait};
 use crate::widgets::markup::entities;
 
-const EVERY: Duration = Duration::from_secs(30 * 60);
 const NEWS: &str = "https://archlinux.org/feeds/news/";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -60,27 +61,66 @@ static START: Once = Once::new();
 static WAITING: Mutex<Waiting> = Mutex::new(Waiting {
     asked: false,
     wanted: false,
+    reads: Reads {
+        aur: true,
+        news: true,
+    },
+    every: Duration::from_secs(30 * 60),
 });
 static WAKE: Condvar = Condvar::new();
 
-/// What the thread waits for: a check asked for, or the next half hour,
-/// either only while a bar holds the widget.
+/// What the thread waits for: a check asked for, or the next one, `every`
+/// after the last, either only while a bar holds the widget; and what a
+/// check reads besides the repositories, as that bar's settings say.
 struct Waiting {
     asked: bool,
     wanted: bool,
+    reads: Reads,
+    every: Duration,
+}
+
+/// Whether a check asks the AUR's helper and Arch's news too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Reads {
+    aur: bool,
+    news: bool,
 }
 
 impl Waiting {
-    /// Whether to check now, with the next check of the half hour due at
-    /// `next`.
+    /// Whether to check now, with the next check due at `next`.
     fn due(&self, now: Instant, next: Instant) -> bool {
         self.wanted && (self.asked || now >= next)
     }
 
+    /// When the check after one that ended at `last` is due: at once
+    /// before the first.
+    fn next(&self, last: Option<Instant>, now: Instant) -> Instant {
+        last.map_or(now, |last| last + self.every)
+    }
+
     /// How long to wait for a check at most: for ever while no bar holds
-    /// the widget, whose `follow(true)` wakes the thread.
+    /// the widget, whose `follow` with its settings wakes the thread.
     fn timeout(&self, now: Instant, next: Instant) -> Option<Duration> {
         self.wanted.then(|| next.saturating_duration_since(now))
+    }
+
+    /// Takes the `settings` of the bar that holds the widget, or keeps the
+    /// last while none does. Returns whether what a check reads, or how
+    /// often it runs, changed.
+    fn follow(&mut self, settings: Option<&UpdatesSettings>) -> bool {
+        self.wanted = settings.is_some();
+        let Some(settings) = settings else {
+            return false;
+        };
+        let reads = Reads {
+            aur: settings.aur,
+            news: settings.news,
+        };
+        let every = Duration::from_secs_f32(settings.every * 60.0);
+        let changed = (reads, every) != (self.reads, self.every);
+        self.asked |= reads != self.reads;
+        (self.reads, self.every) = (reads, every);
+        changed
     }
 }
 
@@ -88,13 +128,21 @@ pub(super) fn updates() -> Updates {
     lock(&STATE).clone().unwrap_or_default()
 }
 
-/// Checks while a bar holds the widget, from the first time one does.
-/// While none does, no check runs: one that came due meanwhile, or was
-/// asked for, runs when a bar takes the widget again.
-pub(crate) fn follow(wanted: bool) {
-    lock(&WAITING).wanted = wanted;
+/// Checks while a bar holds the widget, as the first such bar's
+/// `settings` say, from the first time one does. While none does, no
+/// check runs: one that came due meanwhile, or was asked for, runs when a
+/// bar takes the widget again. A change to whether a check reads the AUR
+/// or the news checks again at once, so that the panel follows the
+/// switch; a new interval only moves the next check.
+pub(crate) fn follow(settings: Option<&UpdatesSettings>) {
+    let mut w = lock(&WAITING);
+    if w.follow(settings) {
+        let (every, aur, news) = (w.every, w.reads.aur, w.reads.news);
+        debug!(every = ?every, aur, news, "updates settings changed");
+    }
+    drop(w);
     WAKE.notify_one();
-    if wanted {
+    if settings.is_some() {
         START.call_once(start);
     }
 }
@@ -129,29 +177,33 @@ fn start() {
         return;
     }
     sync::spawn("updates", "checking for updates", || {
-        let mut next = Instant::now();
+        let mut last = None;
         loop {
             let mut w = lock(&WAITING);
-            while !w.due(Instant::now(), next) {
-                let timeout = w.timeout(Instant::now(), next);
+            // The next check found again at every wake, as a new interval
+            // moves it.
+            loop {
+                let now = Instant::now();
+                let next = w.next(last, now);
+                if w.due(now, next) {
+                    break;
+                }
+                let timeout = w.timeout(now, next);
                 w = wait(&WAKE, w, timeout);
             }
             w.asked = false;
+            let reads = w.reads;
             drop(w);
-            check();
-            next = Instant::now() + EVERY;
+            check(reads);
+            last = Some(Instant::now());
         }
     });
 }
 
-fn check() {
+fn check(reads: Reads) {
     lock(&STATE).get_or_insert_with(Updates::default).checking = true;
     tell();
-    let mut packages = parse(&run("checkupdates", &[]), false);
-    if let Some(aur) = aur_helper() {
-        packages.extend(parse(&run(aur, &["-Qua"]), true));
-    }
-    let news = news();
+    let (packages, news) = gather(reads, run);
     info!(updates = packages.len(), "updates checked");
     *lock(&STATE) = Some(Updates {
         packages,
@@ -162,11 +214,35 @@ fn check() {
     tell();
 }
 
+/// The repositories' updates, and the AUR's and the news as `reads`
+/// wants them, from what `run` prints for each command, which the tests
+/// stand in for.
+fn gather(reads: Reads, mut run: impl FnMut(&str, &[&str]) -> String) -> (Vec<Package>, Vec<News>) {
+    let mut packages = parse(&run("checkupdates", &[]), false);
+    if reads.aur
+        && let Some(aur) = helper(&mut run)
+    {
+        packages.extend(parse(&run(aur, &["-Qua"]), true));
+    }
+    let news = if reads.news {
+        news(&run("curl", &["-s", "--max-time", "10", NEWS]))
+    } else {
+        Vec::new()
+    };
+    (packages, news)
+}
+
 /// paru or yay, whichever is here, which the AUR's updates come from.
 pub(super) fn aur_helper() -> Option<&'static str> {
+    helper(run)
+}
+
+/// As [`aur_helper`], from what `run` prints for `which`: a program's path
+/// where it is here, and nothing where it isn't.
+fn helper(mut run: impl FnMut(&str, &[&str]) -> String) -> Option<&'static str> {
     ["paru", "yay"]
         .into_iter()
-        .find(|h| children::output(Command::new("which").arg(h)).is_ok_and(|o| o.status.success()))
+        .find(|h| !run("which", &[h]).trim().is_empty())
 }
 
 /// What `program` prints; nothing where it fails, as checkupdates does
@@ -230,9 +306,8 @@ fn parse(text: &str, aur: bool) -> Vec<Package> {
         .collect()
 }
 
-/// The newest of Arch's news, from its feed.
-fn news() -> Vec<News> {
-    let feed = run("curl", &["-s", "--max-time", "10", NEWS]);
+/// The newest of Arch's news, from its `feed`.
+fn news(feed: &str) -> Vec<News> {
     let between = |text: &str, open: &str, close: &str| -> Option<String> {
         let start = text.find(open)? + open.len();
         let end = text[start..].find(close)? + start;
@@ -422,6 +497,23 @@ pub(super) fn toggle_ignored(name: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Config;
+
+    const EVERY: Duration = Duration::from_secs(30 * 60);
+
+    /// The thread's state as at start: nothing asked for, no bar holding
+    /// the widget, and the shipped settings.
+    fn waiting() -> Waiting {
+        Waiting {
+            asked: false,
+            wanted: false,
+            reads: Reads {
+                aur: true,
+                news: true,
+            },
+            every: EVERY,
+        }
+    }
 
     #[test]
     fn no_update_check_runs_while_unwanted() {
@@ -429,13 +521,13 @@ mod tests {
         let past = now - Duration::from_secs(1);
         let unwanted = Waiting {
             asked: true,
-            wanted: false,
+            ..waiting()
         };
         assert!(!unwanted.due(now, past), "asked for, and due");
         assert_eq!(unwanted.timeout(now, past), None, "nor wakes for one");
         let wanted = Waiting {
-            asked: false,
             wanted: true,
+            ..waiting()
         };
         assert!(wanted.due(now, past), "one that came due runs once wanted");
         assert!(!wanted.due(now, now + EVERY));
@@ -443,7 +535,98 @@ mod tests {
         let asked = Waiting {
             asked: true,
             wanted: true,
+            ..waiting()
         };
         assert!(asked.due(now, now + EVERY));
+    }
+
+    /// The first check runs at once; each after it `every` minutes after
+    /// the one before ended, which a new interval moves without a check.
+    #[test]
+    fn the_next_check_is_every_minutes_after_the_last() {
+        let mut settings = Config::default().updates;
+        let mut w = waiting();
+        w.follow(Some(&settings));
+        let now = Instant::now();
+        assert_eq!(w.next(None, now), now, "the first at once");
+        let last = now - Duration::from_secs(20 * 60);
+        assert_eq!(w.next(Some(last), now), last + EVERY);
+        assert!(!w.due(now, w.next(Some(last), now)));
+        settings.every = 15.0;
+        assert!(w.follow(Some(&settings)), "a change of interval");
+        assert!(!w.asked, "only moves the next check");
+        assert_eq!(w.next(Some(last), now), last + Duration::from_secs(15 * 60));
+        assert!(w.due(now, w.next(Some(last), now)), "already past");
+    }
+
+    /// Turning the AUR or the news on or off asks for a check at once, so
+    /// that the count and the panel follow the switch; the same settings
+    /// again, or the bar letting go of the widget, ask for none.
+    #[test]
+    fn a_change_of_aur_or_news_checks_again_at_once() {
+        let mut settings = Config::default().updates;
+        let mut w = waiting();
+        assert!(!w.follow(Some(&settings)), "the shipped settings");
+        assert!(!w.asked);
+        let changes: [fn(&mut UpdatesSettings); 2] = [|s| s.aur = false, |s| s.news = false];
+        for change in changes {
+            let mut w = waiting();
+            let mut changed = settings.clone();
+            change(&mut changed);
+            assert!(w.follow(Some(&changed)));
+            assert!(w.asked, "{changed:?}");
+        }
+        settings.news = false;
+        w.follow(Some(&settings));
+        w.asked = false;
+        assert!(!w.follow(Some(&settings)));
+        assert!(!w.follow(None));
+        assert!(!w.asked);
+        assert!(!w.wanted);
+        assert!(!w.reads.news, "kept while no bar holds the widget");
+    }
+
+    /// The commands a check runs with `reads`, with paru installed and
+    /// one update of each source.
+    fn ran(reads: Reads) -> (Vec<String>, usize, usize) {
+        let mut ran = Vec::new();
+        let (packages, news) = gather(reads, |program, args| {
+            ran.push(
+                format!("{program} {}", args.join(" "))
+                    .trim_end()
+                    .to_owned(),
+            );
+            match program {
+                "checkupdates" => "mesa 1:25.2.6-1 -> 1:25.2.7-1\n".into(),
+                "which" if args == ["paru"] => "/usr/bin/paru\n".into(),
+                "paru" => "zen-browser-bin 1.17.8b-1 -> 1.17.9b-1\n".into(),
+                "curl" => "<item><title>News</title></item>".into(),
+                _ => String::new(),
+            }
+        });
+        (ran, packages.len(), news.len())
+    }
+
+    /// Without the AUR, a check asks for no helper and runs none; without
+    /// the news, it fetches no feed.
+    #[test]
+    fn without_the_aur_no_helper_runs() {
+        let curl = format!("curl -s --max-time 10 {NEWS}");
+        let both = ran(Reads {
+            aur: true,
+            news: true,
+        });
+        let want = ["checkupdates", "which paru", "paru -Qua", curl.as_str()];
+        assert_eq!(both, (want.map(String::from).to_vec(), 2, 1));
+        let repositories = ran(Reads {
+            aur: false,
+            news: true,
+        });
+        assert_eq!(repositories, (vec!["checkupdates".into(), curl], 1, 1));
+        let quiet = ran(Reads {
+            aur: false,
+            news: false,
+        });
+        assert_eq!(quiet, (vec!["checkupdates".into()], 1, 0));
     }
 }

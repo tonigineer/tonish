@@ -45,6 +45,7 @@ impl Settings {
             self.measured = measured;
         }
         self.take_parts(config);
+        self.theme = Some(pen.theme.clone());
         self.measure(size, pen);
         self.measure_widgets(config, pen.fonts);
         let moving = self.moving();

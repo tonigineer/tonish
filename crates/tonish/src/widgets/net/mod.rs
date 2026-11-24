@@ -139,11 +139,11 @@ impl Net {
         let p = &self.paints;
         if p.custom {
             Palette {
-                up: p.up.unwrap_or(t.primary),
-                down: p.down.unwrap_or(t.secondary),
-                good: p.good.unwrap_or(t.good),
-                warn: p.warn.unwrap_or(t.alert),
-                bad: p.bad.unwrap_or(t.bad),
+                up: p.up.resolve(t, t.primary),
+                down: p.down.resolve(t, t.secondary),
+                good: p.good.resolve(t, t.good),
+                warn: p.warn.resolve(t, t.alert),
+                bad: p.bad.resolve(t, t.bad),
             }
         } else {
             Palette {

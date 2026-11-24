@@ -4,7 +4,7 @@ use renderer::{Point, Rgba, Scene};
 
 use super::check::{Block, News, Package};
 use super::*;
-use crate::config::Config;
+use crate::config::{Config, CountStyle, Paint, Role, UpdatesSettings};
 use crate::fonts::SHIPPED;
 use crate::icons::symbols::drawn;
 use crate::panel::Orientation;
@@ -17,9 +17,24 @@ fn updater() -> Updater {
 }
 
 fn updater_at(size: f32) -> Updater {
-    let c = Config::default();
+    updater_as(size, |_| {})
+}
+
+/// As [`updater`], with its settings as `set` leaves the shipped ones.
+fn updater_with(set: impl FnOnce(&mut UpdatesSettings)) -> Updater {
+    updater_as(SHIPPED, set)
+}
+
+fn updater_as(size: f32, set: impl FnOnce(&mut UpdatesSettings)) -> Updater {
+    let mut c = Config::default();
+    set(&mut c.updates);
     let fit = Fit::new(Orientation::Horizontal, 100.0);
     Updater::new(&c.updates, &Symbols::from_config(&c), size, fit)
+}
+
+/// A colour of the settings' own, none of the scheme's.
+fn lilac() -> Rgba {
+    Rgba::from_hex(0xb39ddb, 1.0)
 }
 
 fn package(name: &str, old: &str, new: &str) -> Package {
@@ -142,6 +157,152 @@ fn written_in(scene: &Scene, color: Rgba) -> usize {
 /// The facts beside the count, as [`top`] gives them.
 fn facts(lines: &[&str]) -> Vec<String> {
     lines.iter().map(|l| (*l).to_owned()).collect()
+}
+
+/// The widget on the bar, its middle at the origin.
+fn bar(w: &Updater) -> Scene {
+    with_pen(|pen| {
+        let mut scene = Scene::new();
+        w.draw(&mut scene, Point::new(0.0, 0.0), pen);
+        scene
+    })
+}
+
+/// As [`bar`], with `n` packages waiting.
+fn on_bar(w: &Updater, n: usize) -> Scene {
+    checked(many(n));
+    bar(w)
+}
+
+/// Where each line of text in `color` is in `scene`, among its shapes,
+/// and the box round it.
+fn lines_in(scene: &Scene, color: Rgba) -> Vec<(usize, [Point; 2])> {
+    (scene.shapes.iter().enumerate())
+        .filter(|(_, s)| s.coverage().is_some() && s.color() == color)
+        .map(|(i, s)| (i, s.bounds()))
+        .collect()
+}
+
+/// How many lines of text `scene` holds.
+fn texts(scene: &Scene) -> usize {
+    (scene.shapes.iter())
+        .filter(|s| s.coverage().is_some())
+        .count()
+}
+
+/// The box's middle on the bar, as [`on_bar`] draws it, and half its side.
+fn box_middle(w: &Updater) -> (Point, f32) {
+    let side = w.side * w.k;
+    let x = -w.length() / 2.0 + ROOM * w.k + side / 2.0;
+    (Point::new(x, 0.0), side / 2.0)
+}
+
+// ── The bar ──────────────────────────────────────────────────────────────────
+
+/// The count is a mark on the box, as the sound's app is on its speaker:
+/// one line in the accent whose middle lies right of and below the box's,
+/// within the widget.
+#[test]
+fn the_count_sits_on_the_box_s_bottom_right_corner_in_the_accent() {
+    let w = updater();
+    let scene = on_bar(&w, 7);
+    let lines = lines_in(&scene, Theme::builtin().primary);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let [a, b] = lines[0].1;
+    let (middle, half) = box_middle(&w);
+    let at = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+    assert!(at.x > middle.x && at.y > middle.y, "{at:?} from {middle:?}");
+    assert!(
+        at.x < middle.x + half && at.y < middle.y + half,
+        "on the box"
+    );
+    assert!(b.x <= w.length() / 2.0, "within the widget");
+}
+
+/// Eight stamps of the count in the bar's colour cut the box's lines away
+/// round its digits: after the box, and just before the count itself.
+#[test]
+fn a_halo_in_the_bar_s_colour_cuts_the_count_out_of_the_box() {
+    let theme = Theme::builtin();
+    let scene = on_bar(&updater(), 7);
+    let halo: Vec<usize> = lines_in(&scene, theme.surface)
+        .iter()
+        .map(|l| l.0)
+        .collect();
+    let count = lines_in(&scene, theme.primary)[0].0;
+    assert_eq!(halo, (count - 8..count).collect::<Vec<_>>());
+    assert!(halo[0] > 0, "after the box");
+}
+
+/// A digit fits in the room round the box, so the widget is as long with
+/// one as with none; more run out past it, and grow it.
+#[test]
+fn one_digit_keeps_the_box_s_length_and_more_grow_it() {
+    let w = updater();
+    let length = |n: usize| {
+        checked(many(n));
+        w.length()
+    };
+    let (none, one, two, three) = (length(0), length(7), length(23), length(142));
+    assert_eq!(none, one);
+    assert!(two > one && three > two, "{one} {two} {three}");
+}
+
+#[test]
+fn with_nothing_waiting_no_count_is_written() {
+    for count in [CountStyle::Corner, CountStyle::Beside] {
+        let w = updater_with(|u| u.count = count);
+        assert_eq!(texts(&on_bar(&w, 0)), 0, "{count:?}");
+    }
+}
+
+/// Beside, the count follows the box as large as the bar's text, without
+/// a halo, in the colour its setting gives, and the widget is longer by it.
+#[test]
+fn beside_draws_the_count_after_the_box_in_its_colour() {
+    let w = updater_with(|u| {
+        u.count = CountStyle::Beside;
+        u.color = Paint::Own(lilac());
+    });
+    let scene = on_bar(&w, 7);
+    let lines = lines_in(&scene, lilac());
+    assert_eq!(lines.len(), 1);
+    assert_eq!(texts(&scene), 1, "no halo");
+    let (middle, half) = box_middle(&w);
+    assert!(lines[0].1[0].x > middle.x + half, "after the box");
+    let boxed = (w.side + 2.0 * ROOM) * w.k;
+    let want = boxed + (GAP + text_w("7", SHIPPED)) * w.k;
+    assert!((w.length() - want).abs() < 1e-3, "{}", w.length());
+}
+
+/// Hidden, the box alone says that some wait, in the accent, and the
+/// widget is the box's length, whatever the count.
+#[test]
+fn hidden_draws_the_box_alone_at_its_length() {
+    let w = updater_with(|u| u.count = CountStyle::Hidden);
+    let boxed = (w.side + 2.0 * ROOM) * w.k;
+    for n in [7, 142] {
+        assert_eq!(texts(&on_bar(&w, n)), 0, "{n}");
+        assert!((w.length() - boxed).abs() < 1e-3, "{n}");
+    }
+}
+
+/// The count takes the scheme's accent, another of the scheme's colours
+/// by its word, or one of its own, whichever its setting says.
+#[test]
+fn the_count_takes_the_colour_its_setting_gives() {
+    let theme = Theme::builtin();
+    for (paint, color) in [
+        (Paint::Scheme, theme.primary),
+        (Paint::Role(Role::Second), theme.secondary),
+        (Paint::Own(lilac()), lilac()),
+    ] {
+        for count in [CountStyle::Corner, CountStyle::Beside] {
+            let w = updater_with(|u| (u.count, u.color) = (count, paint));
+            let lines = lines_in(&on_bar(&w, 7), color);
+            assert_eq!(lines.len(), 1, "{paint:?} {count:?}");
+        }
+    }
 }
 
 // ── The top and the tabs ─────────────────────────────────────────────────────
@@ -281,6 +442,57 @@ fn a_press_on_a_tab_slides_to_its_page() {
     press(&w, Hit::Tab(Page::Packages));
     assert_eq!(w.page.get(), Page::Packages);
     assert!(matches!(w.turned.get(), Some((Page::News, _))));
+}
+
+/// With the news off, the panel is the packages alone, from under its
+/// top, without tabs, and the box has no dot, though news a check read for
+/// another bar is unread.
+#[test]
+fn without_news_the_panel_has_no_news_page_and_the_box_no_dot() {
+    let unread = || {
+        check::stand_in(Updates {
+            packages: every_level(),
+            news: news(3),
+            ..Updates::default()
+        });
+    };
+    unread();
+    let w = updater_with(|u| u.news = false);
+    draw(&w, None);
+    assert_eq!(w.page.get(), Page::Packages, "not opened on the news");
+    let hits = hits(&w);
+    assert!(!hits.iter().any(|(h, _)| matches!(h, Hit::Tab(_))));
+    let first = hits.iter().find(|(h, _)| matches!(h, Hit::Row(_))).unwrap();
+    assert!(first.1[1] < LIST, "{:?}", first.1);
+    let with_news = updater();
+    let shapes = |w: &Updater| bar(w).shapes.len();
+    let (dotted, plain) = (shapes(&with_news), shapes(&w));
+    check::stand_in(Updates {
+        packages: every_level(),
+        ..Updates::default()
+    });
+    assert_eq!(plain, shapes(&with_news), "as with no news at all");
+    assert!(dotted > plain);
+    unread();
+    assert_eq!(shapes(&w), plain);
+}
+
+/// The hover tells of unread news only where the widget reads them.
+#[test]
+fn the_hover_leaves_the_news_out_without_news() {
+    check::stand_in(Updates {
+        packages: every_level(),
+        news: news(3),
+        ..Updates::default()
+    });
+    let now = jiff::Zoned::now();
+    let names = |w: &Updater| -> Vec<String> {
+        let hover = <Updater as Widget>::hover(w, &now).unwrap();
+        hover.figures().iter().map(|f| f.0.to_owned()).collect()
+    };
+    assert!(names(&updater()).contains(&"News".to_owned()));
+    let quiet = updater_with(|u| u.news = false);
+    assert!(!names(&quiet).contains(&"News".to_owned()));
 }
 
 // ── Scrolling ────────────────────────────────────────────────────────────────
@@ -449,6 +661,45 @@ fn the_changed_tail_is_in_its_level_s_colour() {
         assert_eq!(written_in(&scene, color), 0, "{} left out", p.new);
         assert_eq!(written_in(&scene, faint), 3, "{} left out", p.new);
         check::toggle_ignored(&p.name);
+    }
+}
+
+/// With colours of its own, each level's new versions take the one its
+/// setting gives, by its word or its hex, or the scheme's where it says
+/// so; without, the scheme's whatever they say.
+#[test]
+fn with_colours_of_its_own_each_level_takes_its_own() {
+    let theme = Theme::builtin();
+    let deep = Rgba::from_hex(0x336699, 1.0);
+    let own = |u: &mut UpdatesSettings| {
+        u.colors.major = Paint::Own(lilac());
+        u.colors.minor = Paint::Role(Role::Second);
+        u.colors.patch = Paint::Scheme;
+        u.colors.rebuild = Paint::Own(deep);
+    };
+    let custom = updater_with(|u| {
+        own(u);
+        u.colors.custom = true;
+    });
+    let plain = updater_with(own);
+    let rebuild = theme.on_surface.alpha(0.62);
+    for (p, mine, scheme) in [
+        (package("python", "3.13.7-1", "4.0.0-1"), lilac(), theme.bad),
+        (
+            package("linux", "6.17.9.arch1-1", "6.18.arch1-1"),
+            theme.secondary,
+            theme.alert,
+        ),
+        (
+            package("mesa", "1:25.2.6-1", "1:25.2.7-1"),
+            theme.good,
+            theme.good,
+        ),
+        (package("glibc", "2.42-1", "2.42-2"), deep, rebuild),
+    ] {
+        checked(vec![p.clone()]);
+        assert_eq!(written_in(&draw(&custom, None), mine), 1, "{}", p.new);
+        assert_eq!(written_in(&draw(&plain, None), scheme), 1, "{}", p.new);
     }
 }
 

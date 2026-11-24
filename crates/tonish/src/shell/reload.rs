@@ -133,7 +133,7 @@ impl Shell {
         vpn::follow(self.holding(vpn::NAME).is_some());
         bluetooth::follow(self.holding(bluetooth::NAME).is_some());
         tray::follow(self.holding(tray::NAME).is_some());
-        updates::follow(self.holding(updates::NAME).is_some());
+        updates::follow(self.holding(updates::NAME).map(|m| &m.config.updates));
         // Whether or not a bar holds the bell, as the notifications come
         // out of a bar without one too: by the first monitor's settings.
         let mut ids: Vec<_> = self.monitors.keys().collect();

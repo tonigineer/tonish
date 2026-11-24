@@ -4,6 +4,7 @@ mod fields;
 mod fonts;
 mod metrics;
 mod pages;
+mod paints;
 mod schemes;
 mod sections;
 mod widgets;

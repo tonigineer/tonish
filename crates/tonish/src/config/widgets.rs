@@ -1,6 +1,5 @@
 //! The settings of the widgets the bar holds, and where it holds them.
 
-use renderer::Rgba;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer};
 
@@ -184,15 +183,15 @@ pub enum PingStyle {
 pub struct NetColors {
     pub custom: bool,
     #[serde(deserialize_with = "paint")]
-    pub up: Option<Rgba>,
+    pub up: Paint,
     #[serde(deserialize_with = "paint")]
-    pub down: Option<Rgba>,
+    pub down: Paint,
     #[serde(deserialize_with = "paint")]
-    pub good: Option<Rgba>,
+    pub good: Paint,
     #[serde(deserialize_with = "paint")]
-    pub warn: Option<Rgba>,
+    pub warn: Paint,
     #[serde(deserialize_with = "paint")]
-    pub bad: Option<Rgba>,
+    pub bad: Paint,
 }
 
 pub(super) fn net_seconds<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
@@ -589,6 +588,55 @@ pub struct UpdatesSettings {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
+    pub count: CountStyle,
+    /// The count's on the bar, the scheme's accent where it has none of
+    /// its own.
+    #[serde(deserialize_with = "paint")]
+    pub color: Paint,
+    /// Whether it reads Arch's news.
+    pub news: bool,
+    /// Minutes between two checks.
+    #[serde(deserialize_with = "updates_every")]
+    pub every: f32,
+    /// Whether it checks the AUR too, with paru or yay where either is
+    /// installed.
+    pub aur: bool,
+    pub colors: UpdatesColors,
+}
+
+/// The panel's colours for how much an update changes, which take the
+/// scheme's unless `custom`, and then each the scheme's where it has none
+/// of its own, as [`NetColors`] do.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdatesColors {
+    pub custom: bool,
+    #[serde(deserialize_with = "paint")]
+    pub major: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub minor: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub patch: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub rebuild: Paint,
+}
+
+/// Under five minutes, checks only load the mirrors; over twelve hours,
+/// the count is too old to go by.
+fn updates_every<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("every", 5.0, 720.0, f32::deserialize(d)?).map(f32::round)
+}
+
+/// How the bar shows how many packages have updates: small on the box's
+/// corner, after the box in the bar's text, or not at all, the box's
+/// colour alone saying that some wait.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CountStyle {
+    #[default]
+    Corner,
+    Beside,
+    Hidden,
 }
 
 /// Notifications, "notifications" in the widget lists: the bell on the

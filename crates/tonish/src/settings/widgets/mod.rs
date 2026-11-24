@@ -207,6 +207,8 @@ impl Settings {
         self.bar_thickness = config.bar.thickness;
         self.marks = config.workspaces.marks.clone();
         self.net_custom = config.net.colors.custom;
+        self.updates_custom = config.updates.colors.custom;
+        self.palette = config.theme.palette.clone();
     }
 
     /// Widget `name`'s rows as the page shows them now.
@@ -215,6 +217,8 @@ impl Settings {
             workspaces::rows(&self.marks)
         } else if name == "net" {
             net::rows(self.net_custom)
+        } else if name == crate::widgets::updates::NAME {
+            updates::rows(self.updates_custom)
         } else {
             widget_rows(name)
         }

@@ -3,6 +3,7 @@
 //! settings.
 
 use super::*;
+use crate::config::{CountStyle, Paint, Role};
 
 /// The chip of widget `name` in part `part`, as row `p` lays them out.
 fn chip_of(s: &Settings, p: &Placed, part: usize, name: &str) -> [Point; 2] {
@@ -254,7 +255,9 @@ fn a_colour_swatch_sets_its_colour_and_a_wrong_one_leaves_the_colour_as_it_was()
     (r.set)(&mut c, &Value::Text("lilac".into()));
     assert_eq!((r.get)(&c), Value::Text("#b39ddb".into()));
     (r.set)(&mut c, &Value::Text("scheme".into()));
-    assert_eq!(c.net.colors.up, None, "the scheme's again");
+    assert_eq!(c.net.colors.up, Paint::Scheme, "the scheme's again");
+    (r.set)(&mut c, &Value::Text("bad".into()));
+    assert_eq!(c.net.colors.up, Paint::Role(Role::Bad), "the scheme's bad");
 }
 
 /// The traffic's colours show only while it has colours of its own: the
@@ -280,31 +283,83 @@ fn the_traffic_s_colours_show_only_while_it_has_colours_of_its_own() {
     assert_eq!(shown(&s), [true; 5]);
 }
 
-/// A colour's row: its first swatch, the scheme's, goes back to that one;
-/// its button opens the colours over the page, one of which a press sets
-/// and closes them, and a press beside them only closes them.
+/// On the updates' settings: the count's style takes each of its choices
+/// at a press, its colour the scheme's or another, and the checks' toggles
+/// and slider their settings.
 #[test]
-fn a_colour_goes_back_to_the_scheme_s_or_takes_one_picked_from_the_colours() {
-    let mut config = Config::default();
-    config.net.colors.custom = true;
-    config.net.colors.up = Some(renderer::Rgba::from_hex(0xd9665a, 1.0));
+fn the_updates_rows_read_and_set_their_settings() {
     let mut s = Settings::default();
-    let p = show_with(&mut s, size(), "net.colors.up", &config);
-    let (scheme, button) = super::super::paints::paint_rects(&p);
-    let up = |v: &str| Response::Change(vec![("net.colors.up", Value::Text(v.into()))]);
-    assert_eq!(press(&mut s, middle(scheme), &config), up("scheme"));
-    assert_eq!(press(&mut s, middle(button), &config), Response::Redraw);
-    assert_eq!(s.painting, Some("net.colors.up"));
-    // The first, tonish's own gold.
-    let cells = super::super::paints::cells(s.sheet(size()));
-    assert_eq!(press(&mut s, middle(cells[0].1), &config), up("#c9a96e"));
-    assert_eq!(s.painting, None);
-    press(&mut s, middle(button), &config);
-    // Left of the sheet and above it, on the page.
-    let [a, _] = s.sheet(size());
-    let beside = middle(rect(a.x - 60.0, a.y - 60.0, a.x - 20.0, a.y - 20.0));
-    assert_eq!(press(&mut s, beside, &config), Response::Redraw);
-    assert_eq!(s.painting, None);
+    let mut config = Config::default();
+    let segments = targets(&show(&mut s, "updates.count"));
+    // From the shipped Corner, which a press on it leaves as it is.
+    assert_eq!(
+        press(&mut s, middle(segments[0].1), &config),
+        Response::Nothing
+    );
+    for (i, word, style) in [
+        (1, "beside", CountStyle::Beside),
+        (2, "hidden", CountStyle::Hidden),
+        (0, "corner", CountStyle::Corner),
+    ] {
+        let chosen = Response::Change(vec![("updates.count", Value::Text(word.into()))]);
+        assert_eq!(press(&mut s, middle(segments[i].1), &config), chosen);
+        (row("updates.count").set)(&mut config, &Value::Text(word.into()));
+        assert_eq!(config.updates.count, style);
+        let shown = (row("updates.count").get)(&config);
+        assert_eq!(shown, Value::Text(word.into()));
+    }
+    let color = row("updates.color");
+    for (text, paint) in [
+        ("second", Paint::Role(Role::Second)),
+        (
+            "#336699",
+            Paint::Own(renderer::Rgba::from_hex(0x336699, 1.0)),
+        ),
+        ("lilac", Paint::Own(renderer::Rgba::from_hex(0x336699, 1.0))),
+        ("scheme", Paint::Scheme),
+    ] {
+        (color.set)(&mut config, &Value::Text(text.into()));
+        assert_eq!(config.updates.color, paint, "{text}");
+    }
+    for path in ["updates.news", "updates.aur"] {
+        let at = control(&mut s, path);
+        let off = Response::Change(vec![(path, Value::Bool(false))]);
+        assert_eq!(press(&mut s, at, &config), off, "{path}");
+        (row(path).set)(&mut config, &Value::Bool(false));
+        assert_eq!((row(path).get)(&config), Value::Bool(false), "{path}");
+    }
+    assert!(!config.updates.news && !config.updates.aur);
+    let Control::Slider(every) = row("updates.every").control else {
+        panic!("not the interval");
+    };
+    assert_eq!((every.min, every.max, every.step), (5.0, 720.0, 5.0));
+    (row("updates.every").set)(&mut config, &Value::Number(90.0));
+    assert_eq!(config.updates.every, 90.0);
+}
+
+/// The updates' level colours show only while the panel has colours of
+/// its own, as the traffic's do, and picking one turns them on.
+#[test]
+fn the_updates_level_colours_show_only_while_it_has_colours_of_its_own() {
+    let mut config = Config::default();
+    let (mut s, _) = strip(&config);
+    s.selected = Some(crate::widgets::updates::NAME.into());
+    let levels = ["major", "minor", "patch", "rebuild"].map(|l| format!("updates.colors.{l}"));
+    let shown = |s: &Settings| {
+        let rows = s.rows(SCREEN);
+        levels.clone().map(|l| rows.iter().any(|p| p.row.path == l))
+    };
+    assert_eq!(shown(&s), [false; 4]);
+    let rows = s.rows(SCREEN);
+    assert!(rows.iter().any(|p| p.row.path == "updates.colors.custom"));
+    (row("updates.colors.patch").set)(&mut config, &Value::Text("accent".into()));
+    assert!(
+        config.updates.colors.custom,
+        "a colour picked is the panel's own"
+    );
+    assert_eq!(config.updates.colors.patch, Paint::Role(Role::Accent));
+    s.take_parts(&config);
+    assert_eq!(shown(&s), [true; 4]);
 }
 
 /// A widget with a panel shows it beside its settings, at the top of the
@@ -364,7 +419,7 @@ fn the_strip_draws_an_unheld_widget_from_its_sample() {
         }
         // The tests' readers read nothing.
         crate::widgets::sound::follow(crate::widgets::sound::Want::Levels);
-        crate::widgets::updates::follow(true);
+        crate::widgets::updates::follow(Some(&config.updates));
         assert_eq!(shown("sound", true), "no sound");
         assert_eq!(shown("updates", true), "up to date");
     });

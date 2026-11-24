@@ -9,6 +9,7 @@
 
 export type Orientation = "horizontal" | "vertical"
 export type PingStyle = "below" | "behind" | "bars"
+export type CountStyle = "corner" | "beside" | "hidden"
 export type Label = "icon" | "text" | "none"
 export type Meter = "beside" | "under" | "upright" | "none"
 export type MeterStyle = "slim" | "rail" | "duotone" | "broken" | "ring"
@@ -80,6 +81,7 @@ export type Settings = {
     theme: {
         scheme: string?,
         mode: Mode?,
+        palette: { string }?,
     }?,
     bar: {
         orientation: Orientation?,
@@ -178,6 +180,18 @@ export type Settings = {
     }?,
     updates: {
         capsule: boolean?,
+        count: CountStyle?,
+        color: string?,
+        news: boolean?,
+        every: number?,
+        aur: boolean?,
+        colors: {
+            custom: boolean?,
+            major: string?,
+            minor: string?,
+            patch: string?,
+            rebuild: string?,
+        }?,
     }?,
     notifications: {
         capsule: boolean?,
@@ -414,6 +428,12 @@ declare PingStyle: {
     Below: PingStyle,
     Behind: PingStyle,
     Bars: PingStyle,
+}
+
+declare CountStyle: {
+    Corner: CountStyle,
+    Beside: CountStyle,
+    Hidden: CountStyle,
 }
 
 declare Label: {

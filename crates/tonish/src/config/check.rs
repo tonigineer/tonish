@@ -8,6 +8,7 @@ use serde::de::Error;
 use serde::{Deserialize, Deserializer};
 
 use crate::panel::Orientation;
+use crate::theme::Theme;
 use crate::widgets::clock;
 
 use super::*;
@@ -164,6 +165,29 @@ pub(super) fn color<'de, D: Deserializer<'de>>(d: D) -> Result<Rgba, D::Error> {
         .ok_or_else(|| D::Error::custom(format!("color {text:?} is neither #rrggbb nor #rrggbbaa")))
 }
 
+/// The most colours of their own the settings keep, one line of the
+/// settings panel's sheet of colours, which a longer list would make
+/// taller than a column.
+pub const PALETTE: usize = 12;
+
+/// At most [`PALETTE`], each as [`color`] reads one.
+pub(super) fn palette<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Rgba>, D::Error> {
+    let texts = Vec::<String>::deserialize(d)?;
+    if texts.len() > PALETTE {
+        return Err(D::Error::custom(format!(
+            "palette has {} colours, more than {PALETTE}",
+            texts.len()
+        )));
+    }
+    (texts.iter())
+        .map(|text| {
+            parse_color(text).ok_or_else(|| {
+                D::Error::custom(format!("color {text:?} is neither #rrggbb nor #rrggbbaa"))
+            })
+        })
+        .collect()
+}
+
 /// The words `icons.color` takes besides a colour of its own, which
 /// [`crate::icons::symbols::ink`] reads, and so does every setting that
 /// takes `icons.color`'s colours.
@@ -174,30 +198,126 @@ pub(super) fn color_word<E: Error>(text: String, words: &[&str]) -> Result<Strin
     if words.contains(&text.as_str()) || parse_color(&text).is_some() {
         return Ok(text);
     }
-    let quoted: Vec<String> = words.iter().map(|w| format!("{w:?}")).collect();
-    let (last, rest) = quoted.split_last().expect("a colour names a word");
-    Err(E::custom(format!(
-        "color {text:?} is none of {} and {last}, nor #rrggbb",
-        rest.join(", ")
-    )))
+    Err(no_color(&text, words))
 }
 
-/// A colour that may follow the scheme: "scheme" for none of its own.
-pub(super) fn paint<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Rgba>, D::Error> {
-    let text = String::deserialize(d)?;
-    if text == "scheme" {
-        return Ok(None);
+/// The error for `text`, which is none of `words` and no colour of its
+/// own.
+fn no_color<E: Error>(text: &str, words: &[&str]) -> E {
+    let quoted: Vec<String> = words.iter().map(|w| format!("{w:?}")).collect();
+    let (last, rest) = quoted.split_last().expect("a colour names a word");
+    E::custom(format!(
+        "color {text:?} is none of {} and {last}, nor #rrggbb",
+        rest.join(", ")
+    ))
+}
+
+/// A colour setting that may follow the scheme, as the traffic's and the
+/// updates' colours are.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Paint {
+    /// The colour the setting's place takes from the scheme, such as the
+    /// accent for upload.
+    #[default]
+    Scheme,
+    /// One of the scheme's colours by its role, whatever the place, which
+    /// follows the scheme as it changes, as a hex copied from it wouldn't.
+    Role(Role),
+    Own(Rgba),
+}
+
+/// The scheme's colours a [`Paint`] can name, by the words the settings
+/// write: [`Theme::role`]'s, and the text's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Accent,
+    Second,
+    Alert,
+    Good,
+    Bad,
+    Text,
+}
+
+impl Role {
+    pub const ALL: [Role; 6] = [
+        Role::Accent,
+        Role::Second,
+        Role::Alert,
+        Role::Good,
+        Role::Bad,
+        Role::Text,
+    ];
+
+    /// The role `word` names, as the settings write it.
+    pub fn named(word: &str) -> Option<Role> {
+        Role::ALL.into_iter().find(|r| r.word() == word)
     }
-    parse_color(&text).map(Some).ok_or_else(|| {
-        D::Error::custom(format!(
-            "color {text:?} is neither \"scheme\" nor #rrggbb nor #rrggbbaa"
-        ))
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Role::Accent => "accent",
+            Role::Second => "second",
+            Role::Alert => "alert",
+            Role::Good => "good",
+            Role::Bad => "bad",
+            Role::Text => "text",
+        }
+    }
+
+    pub fn of(self, theme: &Theme) -> Rgba {
+        match self {
+            Role::Accent => theme.primary,
+            Role::Second => theme.secondary,
+            Role::Alert => theme.alert,
+            Role::Good => theme.good,
+            Role::Bad => theme.bad,
+            Role::Text => theme.on_surface,
+        }
+    }
+}
+
+impl Paint {
+    /// Its colour in `theme`, where the setting's place takes `scheme`
+    /// from it.
+    pub fn resolve(self, theme: &Theme, scheme: Rgba) -> Rgba {
+        match self {
+            Paint::Scheme => scheme,
+            Paint::Role(role) => role.of(theme),
+            Paint::Own(c) => c,
+        }
+    }
+}
+
+/// "scheme", a [`Role`]'s word, or a colour of its own.
+pub(super) fn paint<'de, D: Deserializer<'de>>(d: D) -> Result<Paint, D::Error> {
+    let text = String::deserialize(d)?;
+    parse_paint(&text).ok_or_else(|| {
+        let words: Vec<&str> = (["scheme"].into_iter())
+            .chain(Role::ALL.map(Role::word))
+            .collect();
+        no_color(&text, &words)
     })
 }
 
-/// A colour that may follow the scheme, as the settings write it.
-pub fn paint_text(c: Option<Rgba>) -> String {
-    c.map_or_else(|| "scheme".into(), color_text)
+/// As the settings read a [`Paint`], for the settings panel, which sets
+/// one.
+pub fn parse_paint(text: &str) -> Option<Paint> {
+    if text == "scheme" {
+        return Some(Paint::Scheme);
+    }
+    match Role::named(text) {
+        Some(role) => Some(Paint::Role(role)),
+        None => parse_color(text).map(Paint::Own),
+    }
+}
+
+/// A [`Paint`] as the settings write it.
+pub fn paint_text(p: Paint) -> String {
+    match p {
+        Paint::Scheme => "scheme".into(),
+        Paint::Role(role) => role.word().into(),
+        Paint::Own(c) => color_text(c),
+    }
 }
 
 /// As the settings read a colour, for the settings panel, which sets one.

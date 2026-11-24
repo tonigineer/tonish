@@ -27,6 +27,7 @@ mod field;
 mod fontlist;
 mod layout;
 mod metrics;
+mod mixer;
 mod pages;
 mod paints;
 mod picker;
@@ -212,9 +213,19 @@ pub struct Settings {
     schemes: bool,
     /// The sheet of colours is open, for the row of this setting.
     painting: Option<&'static str>,
-    /// Whether the traffic has colours of its own, as the parts were last
-    /// taken, which shows its colours' rows.
+    /// The colours the panel was last drawn in, and the user's own, as the
+    /// parts were last taken, which the sheet of colours offers.
+    theme: Option<crate::theme::Theme>,
+    palette: Vec<renderer::Rgba>,
+    /// The colour the picker of any colour shows, while it is open in the
+    /// sheet, the part of it held, and its pixels as last drawn.
+    mixing: Option<mixer::Hsv>,
+    held_mix: Option<mixer::Mix>,
+    swatches: Option<mixer::Swatches>,
+    /// Whether the traffic and the updates' levels have colours of their
+    /// own, as the parts were last taken, which shows their colours' rows.
     net_custom: bool,
+    updates_custom: bool,
     /// How far down each memory part's list is scrolled, in pixels.
     mem_scroll: [f32; 3],
     /// While the list of fonts is open, how far it is scrolled, and the
@@ -258,7 +269,10 @@ impl Settings {
     }
 
     pub fn holding(&self) -> bool {
-        self.held.is_some() || self.bar.is_some() || self.dragging.is_some()
+        self.held.is_some()
+            || self.bar.is_some()
+            || self.dragging.is_some()
+            || self.held_mix.is_some()
     }
 
     /// The value under the pointer while row `path`'s slider is held.
@@ -320,7 +334,7 @@ impl Settings {
         // A press elsewhere than in the field being typed into sets what it
         // says, as Enter would, or where that is wrong, leaves it as it was.
         if let Some(edit) = &self.editing
-            && hit != Some(Hit::Field(edit.path))
+            && hit != Some(edit.hit())
             && !matches!(hit, Some(Hit::Code(_)))
         {
             return self.commit(false);
@@ -332,7 +346,7 @@ impl Settings {
             return self.press_schemes(hit);
         }
         if let Some(path) = self.painting {
-            return self.press_paint(path, hit);
+            return self.press_paint(path, hit, local, size, config);
         }
         if let Some(Hit::Bar(bar)) = hit {
             self.bar = Some(bar);
@@ -355,6 +369,7 @@ impl Settings {
         match hit {
             None | Some(Hit::Sheet) | Some(Hit::Look(_)) | Some(Hit::Scheme(_))
             | Some(Hit::Paint(_)) => Response::Nothing,
+            Some(Hit::AnyColour | Hit::Mix(_) | Hit::HexField | Hit::Keep) => Response::Nothing,
             Some(Hit::SchemeButton) => {
                 self.schemes = true;
                 Response::Redraw
@@ -476,9 +491,14 @@ impl Settings {
         }
     }
 
-    /// The pointer moved to `at` while a slider is held: the value under
-    /// it shows. Returns whether that needs a frame.
+    /// The pointer moved to `at` while a slider, the picker of colours, the
+    /// scrollbar or a chip is held: what it holds follows. Returns whether
+    /// that needs a frame.
     pub fn drag(&mut self, at: (f32, f32), card: [Point; 2]) -> bool {
+        if let Some(part) = self.held_mix {
+            let (local, size) = local(at, card);
+            return self.mix_to(part, local, self.sheet(size));
+        }
         if self.dragging.is_some() {
             let (local, size) = local(at, card);
             return self.drag_chip(local, size);
@@ -499,9 +519,12 @@ impl Settings {
         now != v
     }
 
-    /// The button went up: a slider held sets its setting to where it was
-    /// let go.
+    /// The button went up: a slider or the picker of colours held sets its
+    /// setting to where it was let go.
     pub fn release(&mut self, config: &Config) -> Response {
+        if self.held_mix.is_some() {
+            return self.let_go_mix();
+        }
         if self.bar.take().is_some() {
             return Response::Redraw;
         }

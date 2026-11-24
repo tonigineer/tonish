@@ -64,6 +64,12 @@ local settings: Settings = {
         -- (its color-scheme, as the settings portal tells apps), following
         -- it when it changes.
         mode = Mode.Auto,
+
+        -- Colours of your own, up to 12, such as { "#d9665a", "#8fbf7f" },
+        -- which the settings offer beside the scheme's when you pick a
+        -- colour of the traffic's or the updates'. The settings keep a
+        -- colour among yours, and take it out again.
+        palette = {},
     },
 
     -- The bar along an edge of every monitor.
@@ -378,6 +384,43 @@ local settings: Settings = {
         -- A capsule round it on the bar, shaped as `widgets.capsule` says,
         -- whose `show` gives one to every widget.
         capsule = false,
+
+        -- How the bar shows how many packages have updates:
+        -- CountStyle.Corner, small on the box's corner; CountStyle.Beside,
+        -- after the box, as large as the bar's text; or CountStyle.Hidden,
+        -- not at all, the box in the accent alone saying that some wait.
+        count = CountStyle.Corner,
+
+        -- The count's colour: the colour scheme's accent, "scheme"; another
+        -- of the scheme's by its word, which follows the scheme as it
+        -- changes: "second", "alert", "good", "bad" or "text"; or one of
+        -- its own, "#rrggbb".
+        color = "scheme",
+
+        -- Whether it reads Arch's news, which shows as a dot on the box
+        -- and on a page of the panel of its own. It needs curl.
+        news = true,
+
+        -- Every how many minutes it checks, 5 to 720.
+        every = 30,
+
+        -- Whether it checks the AUR too, with paru or yay, whichever is
+        -- installed.
+        aur = true,
+
+        -- The panel's colours for how much an update changes: a major
+        -- version, a minor one, a patch, or a rebuild of the same version.
+        -- They follow the colour scheme: its bad, so-so and good colours,
+        -- and its text, faint, for a rebuild. With custom = true, each is
+        -- its own, "#rrggbb"; another of the scheme's by its word, as for
+        -- `color` above, or "accent"; or the scheme's still, "scheme".
+        colors = {
+            custom = false,
+            major = "scheme",
+            minor = "scheme",
+            patch = "scheme",
+            rebuild = "scheme",
+        },
     },
 
     -- Notifications, "notifications" in `widgets`: a bell on the bar with
@@ -626,7 +669,9 @@ local settings: Settings = {
         -- so-so to bad. They follow the colour scheme: its accent for
         -- upload, its second colour for download, and its good, so-so and
         -- bad colours for the ping. With custom = true, each is its own,
-        -- "#rrggbb", or the scheme's still, "scheme".
+        -- "#rrggbb"; another of the scheme's by its word, which follows the
+        -- scheme as it changes: "accent", "second", "alert", "good", "bad"
+        -- or "text"; or the scheme's still, "scheme".
         colors = {
             custom = false,
             up = "scheme",

@@ -36,15 +36,15 @@ const BAR: Rgba = Rgba {
 
 impl Theme {
     /// A colour a setting names: one of the scheme's by its role, "accent",
-    /// "second" or "alert", which follows the scheme, or its own, #rrggbb.
+    /// "second", "alert", "good" or "bad", which follows the scheme, or its
+    /// own, #rrggbb.
     pub fn role(&self, text: &str) -> Option<Rgba> {
-        match text {
-            "accent" => Some(self.primary),
-            "second" => Some(self.secondary),
-            "alert" => Some(self.alert),
-            "good" => Some(self.good),
-            "bad" => Some(self.bad),
-            hex => crate::config::parse_color(hex),
+        use crate::config::Role;
+        // Not the text's, which each caller gives in a way of its own, as
+        // `icons::symbols::ink` gives it a little faint.
+        match Role::named(text).filter(|&r| r != Role::Text) {
+            Some(role) => Some(role.of(self)),
+            None => crate::config::parse_color(text),
         }
     }
 

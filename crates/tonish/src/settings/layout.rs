@@ -54,6 +54,13 @@ pub(super) enum Hit {
     /// colour in it.
     PaintButton(&'static str),
     Paint(usize),
+    /// In the sheet of colours: the + beside Yours, which opens the picker
+    /// of any colour, a part of the picker, the field of its hex, and its
+    /// button that keeps the colour among the user's own.
+    AnyColour,
+    Mix(super::mixer::Mix),
+    HexField,
+    Keep,
     /// The open picker, between its looks.
     Sheet,
 }
@@ -668,7 +675,7 @@ impl Settings {
             (w, super::picker::picker_height(kind, column))
         } else if self.painting.is_some() {
             let w = super::paints::sheet_width().min(x1 - x0);
-            (w, super::paints::sheet_height())
+            (w, self.sheet_height())
         } else {
             (self.m.column().min(x1 - x0), self.m.sheet())
         };
@@ -678,6 +685,13 @@ impl Settings {
         };
         let left = (b1.x - w).max(x0);
         let (below, above) = (v1.y - b1.y - SHEET_GAP, b0.y - SHEET_GAP - self.m.top());
+        // The sheet of colours with its picker can be taller than either
+        // side of its row on a short monitor, and a picker cut short can't
+        // be used, so it stays whole, over the row where it must.
+        if self.painting.is_some() && h > below.max(above) {
+            let top = (b1.y + SHEET_GAP).min(v1.y - h).max(self.m.top());
+            return rect(left, top, left + w, top + h);
+        }
         if below >= h || below >= above {
             rect(
                 left,
@@ -765,7 +779,7 @@ impl Settings {
             if !contains(sheet, local) {
                 return None;
             }
-            return Some(super::paints::paint_at(sheet, local).map_or(Hit::Sheet, Hit::Paint));
+            return Some(self.paint_hit(sheet, local));
         }
         if self.schemes {
             let sheet = self.sheet(size);

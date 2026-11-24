@@ -1,12 +1,12 @@
-//! Updates: on the bar, a box, how many packages have updates, and a dot
-//! while there is news unread. On its panel, how many wait, large, beside
-//! buttons that check again and update every package but those left out,
-//! in a terminal on the panel, which takes the keys, as sudo asks for the
-//! password. Under them, two pages: the packages, grouped by how much each
-//! changes, where a hover swaps a package's versions for a pill that
-//! leaves it out or takes it back; and Arch's news, which the panel opens
-//! on while some is unread, and where a click unfolds an item under its
-//! title.
+//! Updates: on the bar, a box, with how many packages have updates on one
+//! corner or after it, and a dot on another corner while there is news
+//! unread. On its panel, how many wait, large, beside buttons that check
+//! again and update every package but those left out, in a terminal on the
+//! panel, which takes the keys, as sudo asks for the password. Under them,
+//! two pages: the packages, grouped by how much each changes, where a hover
+//! swaps a package's versions for a pill that leaves it out or takes it
+//! back; and Arch's news, which the panel opens on while some is unread,
+//! and where a click unfolds an item under its title.
 //!
 //! Its panel moves to what a click shows rather than drawing it at once:
 //! the pages slide, an item unfolds, a list glides, a row's versions and
@@ -46,10 +46,19 @@ pub fn running() -> bool {
     term::running()
 }
 
-/// Along the bar at the shipped size: the room before the count, and at
-/// either end.
+/// Along the bar at the shipped size: the room before the count beside
+/// the box, and at either end.
 const GAP: f32 = 5.0;
 const ROOM: f32 = 6.0;
+/// The count on the box's bottom-right corner, where the sound puts an app
+/// on its speaker and Bluetooth a device on its rune: where one digit's
+/// middle sits from the box's middle, as shares of the ink's height; its
+/// size to the em, as a share of the box, since it is a mark on the icon
+/// rather than text beside it, as the badges are shares of theirs; and the
+/// width of its halo, as a share of its size.
+const CORNER: (f32, f32) = (0.45, 0.34);
+const DIGITS: f32 = 8.0 / 15.0;
+const HALO: f32 = 0.11;
 /// The panel at the shipped size: its width, a button with a picture, a
 /// package's row, a group's heading over its packages and a news item's
 /// row, and the room under the list.
@@ -87,9 +96,11 @@ const TABS: f32 = 26.0;
 const TAB_MIDDLE: f32 = 11.0;
 const TAB: f32 = 10.0;
 const TAB_GAP: f32 = 18.0;
-/// Where the pages' lists start down the panel, and the room their rows
-/// keep in from its sides, at the shipped size.
+/// Where the pages' lists start down the panel, under the tabs, or under
+/// the top where the packages show alone, without the news; and the room
+/// their rows keep in from its sides, at the shipped size.
 const LIST: f32 = TOP + TABS + 6.0;
+const ALONE: f32 = TOP + 6.0;
 const ROW_PAD: f32 = 8.0;
 /// Running the update: the panel's size, a line of the terminal, and its
 /// text.
@@ -152,16 +163,23 @@ impl Group {
     }
 
     /// Its colour on `s`, faded in, which its heading's dot and its new
-    /// versions' tails take.
-    fn color(self, s: &Sheet) -> Rgba {
+    /// versions' tails take: the scheme's, or the one of `own` where the
+    /// settings give the levels colours of their own. Those left out stay
+    /// faint, whatever their level.
+    fn color(self, s: &Sheet, own: &config::UpdatesColors) -> Rgba {
         let theme = s.pen.theme;
-        match self {
-            Group::Level(Level::Major) => s.faded(theme.bad),
-            Group::Level(Level::Minor) => s.faded(theme.alert),
-            Group::Level(Level::Patch) => s.faded(theme.good),
-            Group::Level(Level::Rebuild) => s.ink(0.62),
-            Group::LeftOut => s.ink(0.32),
-        }
+        let (mine, scheme) = match self {
+            Group::Level(Level::Major) => (own.major, theme.bad),
+            Group::Level(Level::Minor) => (own.minor, theme.alert),
+            Group::Level(Level::Patch) => (own.patch, theme.good),
+            Group::Level(Level::Rebuild) => (own.rebuild, theme.on_surface.alpha(0.62)),
+            Group::LeftOut => return s.ink(0.32),
+        };
+        s.faded(if own.custom {
+            mine.resolve(theme, scheme)
+        } else {
+            scheme
+        })
     }
 }
 
@@ -180,6 +198,14 @@ pub struct Updater {
     k: f32,
     /// The icons' box, which its picture on the bar fills.
     side: f32,
+    /// How the bar shows the count, and its colour, the accent's where
+    /// none.
+    count: config::CountStyle,
+    color: config::Paint,
+    /// Whether it shows Arch's news, on a page of the panel's own and as a
+    /// dot on the bar.
+    news: bool,
+    colors: config::UpdatesColors,
     page: Cell<Page>,
     /// The page before, while the new one slides in.
     turned: Cell<Option<(Page, Instant)>>,
@@ -296,6 +322,24 @@ pub(crate) fn key(key: engine::Key) -> bool {
     };
     term::input(&text);
     true
+}
+
+/// `text` in `color` with its start at `at`, `size` to the em, inside a
+/// halo in the bar's colour that cuts what lies under it away from each
+/// letter. The halo is the same text stamped round it, since an `Outline` of
+/// a `Text` follows the coverage its distance reproduces rather than the
+/// glyph, and has no `sdf`, which would draw every frame with it on the CPU.
+/// The stamps keep to whole physical pixels, as the text does, so that no
+/// side of the halo rounds away.
+fn write_haloed(scene: &mut Scene, pen: &mut Pen, text: &str, at: Point, size: f32, color: Rgba) {
+    let (halo, scale, surface) = (HALO * size, pen.scale, pen.theme.surface);
+    let on_pixels = |v: f32| (v * scale).round() / scale;
+    for i in 0..8 {
+        let (sin, cos) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+        let off = Point::new(at.x + on_pixels(halo * cos), at.y + on_pixels(halo * sin));
+        pen.write(scene, text, off, Align::Start, size, surface);
+    }
+    pen.write(scene, text, at, Align::Start, size, color);
 }
 
 /// `text` in lines no wider than `width` in `face` at `size`.
@@ -478,15 +522,14 @@ fn draw_list(
 }
 
 /// A group's heading in the packages' list, from `top` down the panel at
-/// the shipped size: a dot in its colour, hollow for those left out, its
-/// name, and at the right how many it holds.
-fn draw_heading(s: &mut Sheet, top: f32, group: Group, count: usize) {
+/// the shipped size: a dot in its colour, `color`, hollow for those left
+/// out, its name, and at the right how many it holds.
+fn draw_heading(s: &mut Sheet, top: f32, (group, color): (Group, Rgba), count: usize) {
     let size = s.g(8.5);
     let middle = s.p0.y + s.g(top + 15.0);
     let x = s.left() + s.g(ROW_PAD);
     let r = s.g(3.0);
     let center = Point::new(x + r, middle);
-    let color = group.color(s);
     if group == Group::LeftOut {
         let ring = Circle {
             center,
@@ -556,16 +599,15 @@ fn lay_out(pen: &mut Pen, item: &check::News, g: impl Fn(f32) -> f32) -> Body {
 }
 
 impl Updater {
-    pub fn new(
-        _settings: &config::UpdatesSettings,
-        symbols: &Symbols,
-        size: f32,
-        fit: Fit,
-    ) -> Self {
+    pub fn new(settings: &config::UpdatesSettings, symbols: &Symbols, size: f32, fit: Fit) -> Self {
         Self {
             size,
             k: fit.scale(symbols.side.max(size * super::LINE)),
             side: symbols.side,
+            count: settings.count,
+            color: settings.color,
+            news: settings.news,
+            colors: settings.colors,
             page: Cell::new(Page::Packages),
             turned: Cell::new(None),
             opened: Cell::new(false),
@@ -585,16 +627,44 @@ impl Updater {
     }
 
     /// The updates as checked, or the made-up ones while it stands in for a
-    /// widget no bar holds.
+    /// widget no bar holds; without the news where it shows none, which a
+    /// check may have read for another monitor's bar, or before the
+    /// settings turned them off.
     fn updates(&self) -> Updates {
-        if self.stand_in && !check::followed() {
-            return check::sample();
+        let mut u = if self.stand_in && !check::followed() {
+            check::sample()
+        } else {
+            check::updates()
+        };
+        if !self.news {
+            u.news.clear();
         }
-        check::updates()
+        u
+    }
+
+    /// Where the pages' lists start down the panel, at the shipped size.
+    fn list(&self) -> f32 {
+        if self.news { LIST } else { ALONE }
     }
 
     pub(crate) fn across(&self) -> f32 {
         self.side.max(self.size * super::LINE) * self.k
+    }
+
+    /// How high the box's ink is, before the zoom, which the count on its
+    /// corner is placed from.
+    fn high(&self) -> f32 {
+        self.side * symbols::INK
+    }
+
+    /// Along the bar, from the widget's start and before the zoom, where
+    /// the count of `n` starts and where its halo ends: one digit centred
+    /// on the box's corner, and more running out to the right of it. It is
+    /// estimated with `text_w`, as `length` has no fonts to measure with.
+    fn corner(&self, n: usize) -> (f32, f32) {
+        let size = self.side * DIGITS;
+        let start = ROOM + self.side / 2.0 + CORNER.0 * self.high() - text_w("0", size) / 2.0;
+        (start, start + text_w(&n.to_string(), size) + HALO * size)
     }
 
     fn g(&self, v: f32) -> f32 {
@@ -693,7 +763,7 @@ impl Updater {
             .and_then(|i| u.news.get(i))
             .map_or(0.0, |n| self.body_height(&n.link) + UNFOLDED_FOOT);
         let content = u.news.len() as f32 * NEWS + open;
-        (content, content.min(TALLEST - LIST - FOOT))
+        (content, content.min(TALLEST - self.list() - FOOT))
     }
 
     /// How high the list on `page` is, and the window it scrolls in, once
@@ -703,7 +773,7 @@ impl Updater {
             Page::Packages if u.packages.is_empty() => (PACKAGE, PACKAGE),
             Page::Packages => {
                 let (_, content) = entries(u);
-                (content, content.min(TALLEST - LIST - FOOT))
+                (content, content.min(TALLEST - self.list() - FOOT))
             }
             Page::News => self.news_height(u),
         }
@@ -795,12 +865,12 @@ impl Updater {
         // Each tab as wide as its word is guessed to be, as the panel is
         // laid out without the font, and News with room for its dot.
         let mut x = INSET;
-        for p in Page::ALL {
+        for p in Page::ALL.into_iter().filter(|_| self.news) {
             let w = text_w(p.word(), TAB) + if p == Page::News { 11.0 } else { 0.0 };
             hits.push((Hit::Tab(p), [x, TOP, x + w, TOP + TABS]));
             x += w + TAB_GAP;
         }
-        let mut y = LIST;
+        let mut y = self.list();
         match page {
             Page::Packages => {
                 let (_, view) = self.list_height(u, page);
@@ -934,10 +1004,15 @@ impl Updater {
 
     fn draw_pages(&self, s: &mut Sheet, u: &Updates, lit: Option<Hit>) {
         let (hits, ..) = self.layout(u, None);
+        self.draw_top(s, u, &hits, lit);
+        if !self.news {
+            s.rule(TOP);
+            self.draw_packages(s, u, lit);
+            return;
+        }
         let page = self.page.get();
         let e = progress(self.turned.get().map(|t| t.1));
         let from = self.turned.get().map(|t| t.0).filter(|_| e < 1.0);
-        self.draw_top(s, u, &hits, lit);
         self.draw_tabs(s, u, &hits, lit, (from, e));
         // The pages under the tabs: the one before sliding out, the new one
         // in from the side of its tab, both fading at the card's sides.
@@ -1064,6 +1139,7 @@ impl Updater {
     /// Every package in a window the wheel scrolls, under the headings of
     /// their groups.
     fn draw_packages(&self, s: &mut Sheet, u: &Updates, lit: Option<Hit>) {
+        let list = self.list();
         if u.packages.is_empty() {
             let text = if u.checking {
                 "Looking for updates…"
@@ -1071,7 +1147,7 @@ impl Updater {
                 "Everything is up to date"
             };
             let small = s.g(9.5);
-            let middle = s.p0.y + s.g(LIST + PACKAGE / 2.0);
+            let middle = s.p0.y + s.g(list + PACKAGE / 2.0);
             let at = Point::new(s.left() + s.g(ROW_PAD), middle - s.pen.capitals(0.0, small));
             let ink = s.ink(0.45);
             s.pen.write(s.scene, text, at, Align::Start, small, ink);
@@ -1080,14 +1156,17 @@ impl Updater {
         let (entries, content) = entries(u);
         let (_, view) = self.list_height(u, Page::Packages);
         let scroll = self.scrolled(u, Page::Packages);
-        draw_list(s, LIST, (content, view), scroll, |s| {
+        draw_list(s, list, (content, view), scroll, |s| {
             for (row, entry) in entries {
-                let y = LIST + row - scroll;
-                if y > LIST + view || y + PACKAGE < LIST {
+                let y = list + row - scroll;
+                if y > list + view || y + PACKAGE < list {
                     continue;
                 }
                 match entry {
-                    Entry::Heading(group, count) => draw_heading(s, y, group, count),
+                    Entry::Heading(group, count) => {
+                        let color = group.color(s, &self.colors);
+                        draw_heading(s, y, (group, color), count);
+                    }
                     Entry::Package(i, group) => {
                         self.draw_package(s, &u.packages[i], (i, group), y, lit);
                     }
@@ -1190,7 +1269,7 @@ impl Updater {
                 [
                     (old.as_str(), s.ink(0.36)),
                     (same, s.ink(0.5)),
-                    (tail, group.color(s)),
+                    (tail, group.color(s, &self.colors)),
                 ]
             };
             let mut at = Point::new(versions_x - s.g(SWAP_SLIDE) * swap, middle - lift);
@@ -1475,23 +1554,29 @@ impl Widget for Updater {
         NAME
     }
 
-    /// The box, and after it how many have updates, where any have.
+    /// The box, and the count where any have updates: on its corner,
+    /// longer only by what the count reaches past the room round it, which
+    /// more than one digit does; or after it.
     fn length(&self) -> f32 {
         let n = counted(&self.updates());
-        let text = if n > 0 {
-            GAP + text_w(&n.to_string(), self.size)
-        } else {
-            0.0
+        let boxed = self.side + 2.0 * ROOM;
+        let length = match self.count {
+            _ if n == 0 => boxed,
+            config::CountStyle::Hidden => boxed,
+            // The halo's end, and the room after it that Bluetooth keeps
+            // after its badges.
+            config::CountStyle::Corner => boxed.max(self.corner(n).1 + 0.1 * self.high()),
+            config::CountStyle::Beside => boxed + GAP + text_w(&n.to_string(), self.size),
         };
-        (self.side + 2.0 * ROOM + text) * self.k
+        length * self.k
     }
 
     fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
         let u = self.updates();
         let k = self.k;
         let side = self.side * k;
-        let x0 = center.x - self.length() / 2.0 + ROOM * k;
-        let c = Point::new(x0 + side / 2.0, center.y);
+        let start = center.x - self.length() / 2.0;
+        let c = Point::new(start + ROOM * k + side / 2.0, center.y);
         let theme = pen.theme;
         let n = counted(&u);
         // In the accent while there is something to update or it updates.
@@ -1504,9 +1589,9 @@ impl Widget for Updater {
             rest
         };
         pen.icon(scene, Symbol::Package, c, side, ink);
-        // A dot on the box's corner while there is news unread.
+        // A dot on the box's top-right corner while there is news unread.
+        let high = self.high() * k;
         if unread(&u) > 0 {
-            let high = side * symbols::INK;
             let dot = Point::new(c.x + high * 0.42, c.y - high * 0.38);
             scene.push(Circle {
                 center: dot,
@@ -1519,17 +1604,23 @@ impl Widget for Updater {
                 color: theme.primary,
             });
         }
-        if n > 0 {
-            let size = self.size * k;
-            let at = Point::new(x0 + side + GAP * k, center.y - pen.capitals(0.0, size));
-            pen.write(
-                scene,
-                &n.to_string(),
-                at,
-                Align::Start,
-                size,
-                theme.on_surface.alpha(0.9),
-            );
+        let color = self.color.resolve(theme, theme.primary);
+        match self.count {
+            _ if n == 0 => {}
+            config::CountStyle::Hidden => {}
+            config::CountStyle::Corner => {
+                let size = self.side * DIGITS * k;
+                let x = start + self.corner(n).0 * k;
+                let y = c.y + CORNER.1 * high;
+                let at = Point::new(x, y - pen.capitals(0.0, size));
+                write_haloed(scene, pen, &n.to_string(), at, size, color);
+            }
+            config::CountStyle::Beside => {
+                let size = self.size * k;
+                let x = start + (ROOM + GAP) * k + side;
+                let at = Point::new(x, center.y - pen.capitals(0.0, size));
+                pen.write(scene, &n.to_string(), at, Align::Start, size, color);
+            }
         }
     }
 
