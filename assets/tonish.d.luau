@@ -202,10 +202,6 @@ export type Settings = {
         shown: number?,
         history: number?,
     }?,
-    vpn: {
-        capsule: boolean?,
-        label: boolean?,
-    }?,
     workspaces: {
         capsule: boolean?,
         marks: string?,

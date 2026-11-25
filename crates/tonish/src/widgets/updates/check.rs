@@ -415,21 +415,11 @@ fn unescape(text: &str) -> String {
 /// A list of lines kept in tonish's state, by `name`: the news read, by
 /// their links, and the packages left out of the update.
 fn kept(name: &str) -> Vec<String> {
-    let Some(path) = crate::xdg::state_home().map(|d| d.join("tonish").join(name)) else {
-        return Vec::new();
-    };
-    (std::fs::read_to_string(path).unwrap_or_default().lines())
-        .filter(|l| !l.is_empty())
-        .map(String::from)
-        .collect()
+    crate::xdg::read_state(name)
 }
 
 fn keep(name: &str, lines: &[String]) {
-    let Some(dir) = crate::xdg::state_home().map(|d| d.join("tonish")) else {
-        return;
-    };
-    let _ = std::fs::create_dir_all(&dir);
-    if let Err(e) = std::fs::write(dir.join(name), lines.join("\n") + "\n") {
+    if let Err(e) = crate::xdg::write_state(name, lines) {
         debug!(name, "cannot keep the updater's state: {e}");
     }
 }

@@ -147,8 +147,8 @@ The figures themselves don't count: they would show their own two frames a secon
 | `XDG_CONFIG_HOME`, `HOME` | Where the [settings](settings.md) are, and the [colour schemes'](settings.md#the-colours) palettes. |
 | `XDG_DATA_HOME`, `XDG_DATA_DIRS` | Where the [launcher](settings.md#apps) finds the apps' desktop files and the icon themes. |
 | `XDG_CURRENT_DESKTOP` | The desktops whose apps the launcher shows, for apps shown only on some. |
-| `XDG_STATE_HOME` | Where the launcher keeps the commands run, and the [updates](settings.md#the-updates) the packages left out and the news read. |
-| `XDG_CACHE_HOME` | Where Noctalia's community palettes for the [colours](settings.md#the-colours) are, and the list of Proton's servers for the [VPN](settings.md#the-vpn). |
+| `XDG_STATE_HOME` | Where the launcher keeps the commands run, the [updates](settings.md#the-updates) the packages left out and the news read, and [the network](settings.md#the-vpn) the countries you joined through Proton. |
+| `XDG_CACHE_HOME` | Where Noctalia's community palettes for the [colours](settings.md#the-colours) are, and the list of Proton's servers for [the network's VPN](settings.md#the-vpn). |
 | `HYPRLAND_INSTANCE_SIGNATURE` | Hyprland's, which names its sockets: tonish follows Hyprland there for the [workspaces](settings.md#the-workspaces) and the [layout](settings.md#the-layout), the monitor in focus, and the windows of the [tray's](settings.md#the-tray) apps. |
 | `DBUS_SESSION_BUS_ADDRESS` | The session's D-Bus bus, which the [tray](settings.md#the-tray) and the [notifications](settings.md#the-notifications) serve on, `$XDG_RUNTIME_DIR/bus` if unset. |
 | `TERMINAL` | What runs a command in a terminal, where [`launcher.run.terminal`](settings.md#the-settings) is blank. |

@@ -22,7 +22,6 @@ pub mod sound;
 pub mod stats;
 pub mod tray;
 pub mod updates;
-pub mod vpn;
 pub mod workspaces;
 
 use std::time::Duration;
@@ -291,7 +290,7 @@ pub const SPACER: &str = "spacer";
 /// Every widget there is, in the order the settings panel lists them. A
 /// new widget is a module here, a line here, a `Component` it makes in
 /// `panel.rs`, and its settings' rows in `settings/widgets/`.
-pub const KINDS: [Kind; 16] = [
+pub const KINDS: [Kind; 15] = [
     Kind {
         name: "os",
         title: "OS",
@@ -327,10 +326,6 @@ pub const KINDS: [Kind; 16] = [
     Kind {
         name: "network",
         title: "Network",
-    },
-    Kind {
-        name: "vpn",
-        title: "VPN",
     },
     Kind {
         name: "bluetooth",

@@ -365,9 +365,15 @@ local settings: Settings = {
     },
 
     -- The network, "network" in `widgets`: the connection in use on the
-    -- bar, wired or wireless, and a shield while a VPN is up; on its panel,
-    -- the connections, which a click brings up or down, and the Wi-Fi
-    -- networks in reach, which a click joins. It needs NetworkManager.
+    -- bar, wired or wireless, with a shield while a VPN carries your
+    -- traffic, the country of Proton's server, and a mark while Tailscale
+    -- is up. On its panel, the route your traffic takes, and three tiles,
+    -- the connection, the VPN and Tailscale, each of which opens its page:
+    -- the connections and the Wi-Fi networks in reach, which a click joins;
+    -- the VPNs NetworkManager keeps and Proton's countries, from the server
+    -- list Proton's app keeps, which a click joins the fastest server of;
+    -- and the tailnet's machines and its exit node. It needs
+    -- NetworkManager.
     network = {
         -- A capsule round it on the bar, shaped as `widgets.capsule` says,
         -- whose `show` gives one to every widget.
@@ -382,22 +388,6 @@ local settings: Settings = {
         -- stronger. tonish reads it from the kernel every 5 seconds while
         -- on Wi-Fi.
         signal = false,
-    },
-
-    -- The VPN, "vpn" in `widgets`: a shield on the bar, checked while a VPN
-    -- carries the traffic; on its panel, the VPN up, with a switch, the
-    -- other VPNs NetworkManager keeps, and Proton's countries, from the
-    -- server list Proton's app keeps, which a click joins the fastest
-    -- server of, through the connection that app made. It needs
-    -- NetworkManager.
-    vpn = {
-        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
-        -- whose `show` gives one to every widget.
-        capsule = false,
-
-        -- The server's or the connection's name after the shield, on a bar
-        -- along the top or the bottom.
-        label = false,
     },
 
     -- Updates, "updates" in `widgets`: a box on the bar with how many
@@ -605,14 +595,15 @@ local settings: Settings = {
     -- system's logo, with a panel about the system), "launcher" (apps and
     -- commands), "workspaces" (Hyprland's), "layout" (how Hyprland tiles
     -- the workspace in view), "net" (network traffic), "system" (the CPU
-    -- and the memory), "gpu", "sound", "network" (the connection), "vpn",
-    -- "bluetooth", "updates" (the packages'), "notifications" (the bell),
-    -- "tray" (the apps' icons), "clock" and "spacer", which is room and
-    -- may be there as often as you like. `left` holds those at the bar's
-    -- start, its top on a bar down a side, `center` those round its middle,
-    -- and `right` those toward its end. A widget in none of them is not on
-    -- the bar. On a bar too thin for them, they shrink to fit. The
-    -- settings' Bar page drags them between the parts.
+    -- and the memory), "gpu", "sound", "network" (the connection, the VPN
+    -- and Tailscale), "bluetooth", "updates" (the packages'),
+    -- "notifications" (the bell), "tray" (the apps' icons), "clock" and
+    -- "spacer", which is room and may be there as often as you like.
+    -- `left` holds those at the bar's start, its top on a bar down a side,
+    -- `center` those round its middle, and `right` those toward its end. A
+    -- widget in none of them is not on the bar. On a bar too thin for them,
+    -- they shrink to fit. The settings' Bar page drags them between the
+    -- parts.
     widgets = {
         left = { "os" },
         center = {},
@@ -857,10 +848,10 @@ local settings: Settings = {
     },
 
     -- The icons tonish draws: on the bar, the system's and the GPU's, the
-    -- sound's, the network's, the VPN's, Bluetooth's, the updates', the
-    -- bell, the launcher's and the workspaces', on the hovers, and on the
-    -- panels, their headings, rows and buttons, with the buttons that close
-    -- and pin them.
+    -- sound's, the network's, Bluetooth's, the updates', the bell, the
+    -- launcher's and the workspaces', on the hovers, and on the panels,
+    -- their headings, rows and buttons, with the buttons that close and
+    -- pin them.
     icons = {
         -- Who draws them all: IconSet.Tonish, tonish itself, or one of eight
         -- open sets, each in a hand of its own: IconSet.Pixelarticons,

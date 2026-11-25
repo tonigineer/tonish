@@ -61,7 +61,6 @@ pub struct Config {
     pub workspaces: WorkspacesSettings,
     pub layout: LayoutSettings,
     pub network: NetworkSettings,
-    pub vpn: VpnSettings,
     pub bluetooth: BluetoothSettings,
     pub updates: UpdatesSettings,
     pub notifications: NotificationsSettings,

@@ -590,7 +590,8 @@ fn tray_click<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     }
 }
 
-/// The network, "network" in the widget lists: the connection in use.
+/// The network, "network" in the widget lists: the connection in use, the
+/// VPN and Tailscale.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NetworkSettings {
@@ -602,18 +603,6 @@ pub struct NetworkSettings {
     /// The Wi-Fi signal in dBm after the picture on the bar, which the
     /// network reader then takes from the kernel every few seconds.
     pub signal: bool,
-}
-
-/// The VPN, "vpn" in the widget lists: NetworkManager's VPNs and Proton's
-/// servers.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct VpnSettings {
-    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
-    /// every one; `widgets.capsule.show` gives one to every widget.
-    pub capsule: bool,
-    /// The server's or the connection's name after the shield on the bar.
-    pub label: bool,
 }
 
 /// Updates, "updates" in the widget lists: the packages that have them.

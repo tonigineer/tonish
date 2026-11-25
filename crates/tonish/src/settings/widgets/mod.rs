@@ -19,7 +19,6 @@ mod spacer;
 mod stats;
 mod tray;
 mod updates;
-mod vpn;
 mod workspaces;
 
 use renderer::{Point, RoundedRect};
@@ -46,7 +45,6 @@ pub(super) fn widget_rows(name: &str) -> &'static [Row] {
         "workspaces" => workspaces::ROWS,
         "layout" => layout::ROWS,
         "network" => network::ROWS,
-        "vpn" => vpn::ROWS,
         "bluetooth" => bluetooth::ROWS,
         "updates" => updates::ROWS,
         "notifications" => notifications::ROWS,
@@ -929,17 +927,16 @@ pub(super) fn strip_component(
         return Some(crate::panel::Component::Tray(tray));
     }
     // A widget no bar holds shows a made-up sample, since its reader rests
-    // and looking at the strip should start none. The network, the VPN and
-    // Bluetooth show theirs outside NetworkManager's and BlueZ's reach too,
-    // and the workspaces and the layout outside Hyprland, so that their
-    // look can be chosen.
+    // and looking at the strip should start none. The network and Bluetooth
+    // show theirs outside NetworkManager's and BlueZ's reach too, and the
+    // workspaces and the layout outside Hyprland, so that their look can be
+    // chosen.
     use crate::panel::Component;
     let mut c = crate::panel::component(name, config, fit, fonts)?;
     match &mut c {
         Component::Sound(s) => s.stand_in(),
         Component::Updates(u) => u.stand_in(),
         Component::Network(n) => n.stand_in(),
-        Component::Vpn(v) => v.stand_in(),
         Component::Bluetooth(b) => b.stand_in(),
         Component::Workspaces(w) => w.stand_in(),
         Component::Layout(l) => l.stand_in(),

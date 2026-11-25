@@ -270,8 +270,7 @@ fn the_system_s_and_the_gpu_s_figures_follow_the_bars_that_hold_them() {
 /// scaled down to fit. Badges on them are smaller.
 #[test]
 fn every_widget_s_picture_on_the_bar_is_as_high_as_the_box() {
-    let widgets =
-        r#"{ "system", "gpu", "sound", "network", "vpn", "bluetooth", "updates", "launcher" }"#;
+    let widgets = r#"{ "system", "gpu", "sound", "network", "bluetooth", "updates", "launcher" }"#;
     for (thickness, size, room) in [(44.0, 16.0, 16.0), (14.0, 24.0, 14.0)] {
         let source = format!(
             r#"return {{ bar = {{ thickness = {thickness} }}, icons = {{ size = {size} }},

@@ -2,7 +2,7 @@
 //! file each in the XDG state folder, which the launcher reads as it opens
 //! and writes as it runs one.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use tracing::warn;
 
@@ -18,38 +18,22 @@ pub(super) struct Past {
     pub terminal: bool,
 }
 
-/// Where the commands are kept, as the XDG spec has it for state.
-#[cfg(not(test))]
-fn folder() -> Option<PathBuf> {
-    Some(crate::xdg::state_home()?.join("tonish"))
-}
-
-/// None in tests, which run commands through the shell, so that they never
-/// read or write the user's.
-#[cfg(test)]
-fn folder() -> Option<PathBuf> {
-    None
-}
-
 /// The commands kept in file `name`, oldest first.
 pub(super) fn read(name: &str) -> Vec<Past> {
-    folder().map_or_else(Vec::new, |f| read_from(&f.join(name)))
+    crate::xdg::state_file(name).map_or_else(Vec::new, |f| read_from(&f))
 }
 
 /// `list` kept in file `name`, for the next time the launcher opens.
 pub(super) fn write(name: &str, list: &[Past]) {
-    if let Some(f) = folder() {
-        write_to(&f.join(name), list);
+    if let Some(f) = crate::xdg::state_file(name) {
+        write_to(&f, list);
     }
 }
 
 /// A line each, `seconds<TAB>t or -<TAB>command`. A file broken by a hand
 /// loses the lines it cannot read, not the rest.
 fn read_from(file: &Path) -> Vec<Past> {
-    let Ok(text) = std::fs::read_to_string(file) else {
-        return Vec::new();
-    };
-    (text.lines())
+    (crate::xdg::read_lines(file).iter())
         .filter_map(|line| {
             let mut parts = line.splitn(3, '\t');
             let at = parts.next()?.parse().ok()?;
@@ -65,18 +49,14 @@ fn read_from(file: &Path) -> Vec<Past> {
 }
 
 fn write_to(file: &Path, list: &[Past]) {
-    let text: String = (list.iter())
+    let lines: Vec<String> = (list.iter())
         .map(|p| {
             let t = if p.terminal { "t" } else { "-" };
             // A line each, so a command typed with a newline keeps to one.
-            format!("{}\t{t}\t{}\n", p.at, p.command.replace('\n', " "))
+            format!("{}\t{t}\t{}", p.at, p.command.replace('\n', " "))
         })
         .collect();
-    let written = file
-        .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(file, text));
-    if let Err(e) = written {
+    if let Err(e) = crate::xdg::write_lines(file, &lines) {
         warn!(file = %file.display(), "cannot keep the commands: {e}");
     }
 }

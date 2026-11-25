@@ -33,6 +33,7 @@ use crate::config;
 use crate::fonts::{Face, Family};
 use crate::icons::symbols::{self, Symbol, Symbols};
 use crate::looks::{self, Ink};
+use crate::motion::ease;
 use check::Updates;
 pub(crate) use check::{changed, follow};
 use term::Term;
@@ -460,11 +461,6 @@ fn icon_in(s: &mut Sheet, rect: [Point; 2], symbol: Symbol, ink: Rgba) {
     let c = Point::new((rect[0].x + rect[1].x) / 2.0, (rect[0].y + rect[1].y) / 2.0);
     let side = (rect[1].y - rect[0].y) * 0.6;
     s.pen.icon(s.scene, symbol, c, side, ink);
-}
-
-/// Fast, then settling, as `t` runs from 0 to 1.
-fn ease(t: f32) -> f32 {
-    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
 }
 
 /// Eased in and out alike, so that a swap turned back midway carries on
@@ -1014,25 +1010,12 @@ impl Updater {
         let e = progress(self.turned.get().map(|t| t.1));
         let from = self.turned.get().map(|t| t.0).filter(|_| e < 1.0);
         self.draw_tabs(s, u, &hits, lit, (from, e));
-        // The pages under the tabs: the one before sliding out, the new one
-        // in from the side of its tab, both fading at the card's sides.
+        // The new page comes in from the side of its tab.
         let window = [pt(s, 0.0, TOP + TABS), pt(s, WIDTH, TALLEST.max(LIST))];
-        let before = clip(s.scene, window, [s.g(INSET), 0.0, s.g(INSET), 0.0]);
-        let (x0, fade) = (s.p0.x, s.fade);
         let way = if page == Page::News { 1.0 } else { -1.0 };
-        let slide = s.g(56.0);
-        if let Some(from) = from {
-            s.p0.x = x0 - way * slide * e;
-            // Gone well before the new one is all there, so that the two
-            // are never both half seen for long.
-            s.fade = fade * (1.0 - e).powi(2);
-            self.draw_page(s, u, from, None);
-        }
-        s.p0.x = x0 + way * slide * (1.0 - e);
-        s.fade = fade * e;
-        self.draw_page(s, u, page, lit);
-        (s.p0.x, s.fade) = (x0, fade);
-        s.scene.set_window(before);
+        let old = from.map(|from| move |s: &mut Sheet| self.draw_page(s, u, from, None));
+        let new = |s: &mut Sheet| self.draw_page(s, u, page, lit);
+        sheet::turn(s, window, (way, e), old, new);
     }
 
     /// The top: how many packages wait, large, or that none do, with what

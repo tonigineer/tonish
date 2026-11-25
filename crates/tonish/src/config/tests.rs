@@ -152,10 +152,6 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             label: false,
             signal: false,
         },
-        vpn: VpnSettings {
-            capsule: false,
-            label: false,
-        },
         bluetooth: BluetoothSettings {
             capsule: false,
             label: false,
@@ -366,7 +362,6 @@ fn the_shipped_file_sets_every_setting() {
             "theme",
             "tray",
             "updates",
-            "vpn",
             "widgets",
             "workspaces"
         ]
@@ -1250,6 +1245,33 @@ fn a_file_that_sets_the_switch_and_puts_it_on_the_bar_loads_without_it() {
     ];
     assert_eq!(retire_widgets(&mine), Ok(taken));
     let folder = Folder::new("config-retired-switch");
+    let path = folder.path().join("config.luau");
+    fs::write(&path, text).unwrap();
+    assert_eq!(read(&path).as_deref(), Ok(text));
+}
+
+/// The VPN's own widget went into the network's, so a file of an earlier
+/// tonish that sets it, or puts it on the bar, loads as the switch's does,
+/// its `capsule` and `label` with it.
+#[test]
+fn a_file_that_sets_the_vpn_and_puts_it_on_the_bar_loads_without_it() {
+    let text = r#"return {
+        vpn = { capsule = true, label = true },
+        widgets = { right = { "network", "vpn", "clock" } },
+    }"#;
+    let config = settings(text).unwrap();
+    assert_eq!(config.widgets.right, ["network", "clock"]);
+    let changes = r#"return { vpn = { label = true }, widgets = { center = { "vpn" } } }"#;
+    let config = evaluate("return {}", "=config.luau", &stand_in(), Some(changes)).unwrap();
+    assert_eq!(config.widgets.center, Vec::<String>::new());
+    let lua = state(&stand_in()).unwrap();
+    let mine = run(&lua, text, "=config.luau").unwrap();
+    assert_eq!(retire(&mine), Ok(vec!["vpn"]));
+    assert_eq!(
+        retire_widgets(&mine),
+        Ok(vec![("right", "vpn".to_string())])
+    );
+    let folder = Folder::new("config-retired-vpn");
     let path = folder.path().join("config.luau");
     fs::write(&path, text).unwrap();
     assert_eq!(read(&path).as_deref(), Ok(text));

@@ -57,6 +57,9 @@ pub enum Symbol {
     Guarded,
     Unguarded,
     Wired,
+    /// Three by three dots, for Tailscale's tailnet. No set draws one, as
+    /// none has Tailscale's mark, so every set takes tonish's own.
+    Tailnet,
     /// Wi-Fi's fan with this many of its three arcs lit, 0 to 3.
     Wifi(u8),
     Offline,
@@ -137,7 +140,7 @@ pub enum Symbol {
 }
 
 impl Symbol {
-    pub const ALL: [Symbol; 68] = [
+    pub const ALL: [Symbol; 69] = [
         Symbol::Cpu,
         Symbol::Memory,
         Symbol::Gpu,
@@ -155,6 +158,7 @@ impl Symbol {
         Symbol::Guarded,
         Symbol::Unguarded,
         Symbol::Wired,
+        Symbol::Tailnet,
         Symbol::Wifi(0),
         Symbol::Wifi(1),
         Symbol::Wifi(2),
@@ -270,6 +274,10 @@ impl Symbol {
                 shape(rect(15.0, 16.0, 6.0, 5.0, 1.0)),
                 line("M12 8v4M6 16v-4h12v4"),
             ],
+            Symbol::Tailnet => [5.0, 12.0, 19.0]
+                .into_iter()
+                .flat_map(|y| [5.0, 12.0, 19.0].map(|x| dot(Outline::Circle(x, y, 2.25))))
+                .collect(),
             Symbol::Wifi(arcs) => wifi(arcs),
             Symbol::Offline => {
                 let mut parts: Vec<Part> = wifi(0).into_iter().map(|p| p.dim(true)).collect();

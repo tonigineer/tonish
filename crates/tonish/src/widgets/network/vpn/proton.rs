@@ -13,7 +13,7 @@ use serde::Deserialize;
 const ROUNDABOUT: u32 = 1 | 2;
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Server {
+pub(in super::super) struct Server {
     /// Such as "DE#775".
     pub name: String,
     pub city: String,
@@ -28,7 +28,7 @@ pub(super) struct Server {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Country {
+pub(in super::super) struct Country {
     pub code: String,
     pub name: String,
     pub best: Server,
@@ -36,7 +36,7 @@ pub(super) struct Country {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct Proton {
+pub(in super::super) struct Proton {
     /// By name.
     pub countries: Vec<Country>,
     pub fastest: Option<Server>,
@@ -74,7 +74,7 @@ struct Logical {
     city: Option<String>,
     load: Option<u8>,
     score: Option<f64>,
-    status: u8,
+    status: Up,
     servers: Vec<Physical>,
 }
 
@@ -85,7 +85,22 @@ struct Physical {
     entry_ip: String,
     #[serde(rename = "X25519PublicKey")]
     key: Option<String>,
-    status: u8,
+    status: Up,
+}
+
+/// Whether a server is up, which Proton's list writes as 1 or 0, and since
+/// late 2026 as true or false for a logical server.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Up {
+    Flag(bool),
+    Number(u8),
+}
+
+impl Up {
+    fn up(&self) -> bool {
+        matches!(self, Up::Flag(true) | Up::Number(1))
+    }
 }
 
 fn path() -> Option<PathBuf> {
@@ -100,8 +115,12 @@ pub(super) fn modified() -> Option<SystemTime> {
 }
 
 pub(super) fn read() -> Option<Proton> {
-    let text = std::fs::read(path()?).ok()?;
-    let list: List = serde_json::from_slice(&text).ok()?;
+    parse(&std::fs::read(path()?).ok()?)
+}
+
+/// The list Proton's app wrote, `text`.
+fn parse(text: &[u8]) -> Option<Proton> {
+    let list: List = serde_json::from_slice(text).ok()?;
     let tier = list.max_tier.unwrap_or(0);
     let names = country_names();
     let mut places = HashMap::new();
@@ -116,11 +135,11 @@ pub(super) fn read() -> Option<Proton> {
                 .entry(s.entry_ip.clone())
                 .or_insert_with(|| l.name.clone());
         }
-        if l.status != 1 || l.tier > tier || l.features & ROUNDABOUT != 0 {
+        if !l.status.up() || l.tier > tier || l.features & ROUNDABOUT != 0 {
             continue;
         }
         let Some((ip, key)) = (l.servers.into_iter())
-            .filter(|s| s.status == 1)
+            .filter(|s| s.status.up())
             .find_map(|s| Some((s.entry_ip, s.key.filter(|k| !k.is_empty())?)))
         else {
             continue;
@@ -238,5 +257,56 @@ pub(super) fn sample() -> Proton {
         fastest: Some(de),
         places: HashMap::from([("DE#775".into(), ("Frankfurt".into(), "DE".into(), 41))]),
         entries: HashMap::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Proton's list as its app keeps it, cut to what is read: two servers
+    /// in Germany, up as the list writes it now and as it wrote it before,
+    /// one in the Netherlands that is down, and Secure Core's in
+    /// Switzerland.
+    const LIST: &str = r#"{
+        "MaxTier": 2,
+        "LogicalServers": [
+            {
+                "Name": "DE#775", "Tier": 2, "Features": 0, "ExitCountry": "DE",
+                "City": "Frankfurt", "Load": 41, "Score": 1.4, "Status": true,
+                "Servers": [{ "EntryIP": "185.1.1.1", "X25519PublicKey": "a=", "Status": 1 }]
+            },
+            {
+                "Name": "DE#700", "Tier": 2, "Features": 0, "ExitCountry": "DE",
+                "City": "Berlin", "Load": 20, "Score": 1.1, "Status": 1,
+                "Servers": [{ "EntryIP": "185.1.1.2", "X25519PublicKey": "b=", "Status": 1 }]
+            },
+            {
+                "Name": "NL#212", "Tier": 2, "Features": 0, "ExitCountry": "NL",
+                "City": "Amsterdam", "Load": 48, "Score": 1.0, "Status": false,
+                "Servers": [{ "EntryIP": "185.1.1.3", "X25519PublicKey": "c=", "Status": 1 }]
+            },
+            {
+                "Name": "CH-DE#1", "Tier": 2, "Features": 1, "ExitCountry": "DE",
+                "City": "Zurich", "Load": 5, "Score": 0.5, "Status": 1,
+                "Servers": [{ "EntryIP": "185.1.1.4", "X25519PublicKey": "d=", "Status": 1 }]
+            }
+        ]
+    }"#;
+
+    #[test]
+    fn a_server_is_up_whether_the_list_writes_1_or_true() {
+        let p = parse(LIST.as_bytes()).unwrap();
+        let codes: Vec<&str> = p.countries.iter().map(|c| c.code.as_str()).collect();
+        assert_eq!(codes, ["DE"], "the Netherlands' is down");
+        let de = &p.countries[0];
+        assert_eq!((de.best.name.as_str(), de.servers), ("DE#700", 2));
+        assert_eq!(p.fastest.as_ref().map(|s| s.name.as_str()), Some("DE#700"));
+        assert_eq!(p.server_at("185.1.1.1"), Some("DE#775"));
+        assert_eq!(
+            p.places.len(),
+            4,
+            "every server's place, for the one in use"
+        );
     }
 }

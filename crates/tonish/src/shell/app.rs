@@ -147,7 +147,6 @@ impl App for Shell {
                 crate::widgets::network::changed as fn() -> bool,
                 crate::widgets::network::NAME,
             ),
-            (crate::widgets::vpn::changed, crate::widgets::vpn::NAME),
             (
                 crate::widgets::bluetooth::changed,
                 crate::widgets::bluetooth::NAME,
@@ -565,11 +564,6 @@ impl App for Shell {
             && let Some(response) = self.settings.key(key)
         {
             self.respond(response);
-            return;
-        }
-        if self.content == Content::Widget(crate::widgets::vpn::NAME)
-            && crate::widgets::vpn::key(key)
-        {
             return;
         }
         if self.content == Content::Widget(crate::widgets::network::NAME)

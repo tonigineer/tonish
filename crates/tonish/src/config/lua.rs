@@ -326,14 +326,16 @@ impl Renamed {
 /// that tonish keeps working, as [`RENAMED`] keeps a renamed one working.
 /// `hover.gap` set how far the hover floated from the bar, before it hung
 /// from it. `switch` set the button that ended tonish for another shell,
-/// which went with it.
-pub const RETIRED: &[&str] = &["hover.gap", "switch"];
+/// which went with it. `vpn` set the VPN's widget, which the network's took
+/// in.
+pub const RETIRED: &[&str] = &["hover.gap", "switch", "vpn"];
 
 /// Widgets an older tonish had and this one doesn't, which a part of the
 /// bar may still name: left out of it, as [`RETIRED`] are, rather than an
 /// error that would cost the file every other setting. The shipped file
-/// had the switch on the right, so every copy of it still names one.
-pub const RETIRED_WIDGETS: &[&str] = &["switch"];
+/// had the switch on the right, so every copy of it still names one; the
+/// VPN's is the network's now.
+pub const RETIRED_WIDGETS: &[&str] = &["switch", "vpn"];
 
 /// The table at `path` in `settings`, such as `hover` or `animation.popout`,
 /// if it sets one there.

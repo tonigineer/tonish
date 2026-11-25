@@ -19,6 +19,7 @@ use crate::config;
 use crate::fonts::{Face, Family, Fonts};
 use crate::icons::symbols::{self, Symbol, Symbols};
 use crate::icons::{self, Icon};
+use crate::motion::ease;
 use crate::panel::Orientation;
 use crate::units::volume;
 use pulse::{Audio, Device, Face as InUse, Kind, Use};
@@ -169,11 +170,6 @@ impl Tiles {
         }
         rows
     }
-}
-
-/// Fast, then settling, as `t` runs from 0 to 1.
-fn ease(t: f32) -> f32 {
-    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
 }
 
 impl Sound {

@@ -62,6 +62,11 @@ impl Spring {
     }
 }
 
+/// Fast, then settling, as `t` runs from 0 to 1.
+pub(crate) fn ease(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+}
+
 /// As GLSL's, except that `b` may be below `a`, for a curve that falls,
 /// which GLSL leaves undefined and the liquid's sums rely on.
 pub(crate) fn smoothstep(a: f32, b: f32, x: f32) -> f32 {

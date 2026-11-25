@@ -360,6 +360,22 @@ mod tests {
         assert!(!c.luau().contains("switch"), "{}", c.luau());
     }
 
+    /// The VPN's widget, as an older settings panel wrote it, which the
+    /// network's took in: its section and its place on the bar left out,
+    /// the network kept.
+    #[test]
+    fn a_write_leaves_the_vpn_off_the_bar() {
+        let text = r#"return {
+            vpn = { label = true },
+            widgets = { right = { "network", "vpn", "clock" } },
+        }"#;
+        let c = Changes::parse(text).unwrap();
+        assert!(!c.sets("vpn.label"));
+        let right = ["network", "clock"].map(String::from).to_vec();
+        assert_eq!(c.0.get("widgets.right"), Some(&Value::List(right)));
+        assert!(!c.luau().contains("vpn"), "{}", c.luau());
+    }
+
     #[test]
     fn a_file_that_is_not_settings_is_an_error() {
         assert!(Changes::parse("return 3").is_err());

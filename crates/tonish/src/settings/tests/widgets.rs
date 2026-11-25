@@ -106,7 +106,6 @@ fn a_spacer_is_made_in_the_tray_and_placed_from_there() {
     let config = Config::default();
     let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
     let (mut s, p) = strip(&config);
-    let ([left, _, _], tray) = s.strip_boxes(&p);
     let spacers = |s: &Settings| s.parts[3].iter().filter(|n| *n == "spacer").count();
     assert_eq!(spacers(&s), 0, "none made as shipped");
 
@@ -119,6 +118,9 @@ fn a_spacer_is_made_in_the_tray_and_placed_from_there() {
         "{change:?}"
     );
     assert_eq!(spacers(&s), 1);
+    // Where the parts are once it is made, which may take the tray a line
+    // more and the bar under it lower.
+    let ([left, _, _], tray) = s.strip_boxes(&p);
 
     let spacer = amid(chip_of(&s, &p, 3, "spacer"));
     s.press(spacer, full, &config, SCREEN, &none());
@@ -457,7 +459,6 @@ fn the_strip_draws_an_unheld_widget_from_its_sample() {
             ("sound", "output 62% input 80%"),
             ("updates", "3 updates"),
             ("network", "Wired connection 1 on eno2, 192.168.178.50"),
-            ("vpn", "ProtonVPN DE#775 on proton0"),
             ("bluetooth", "Headphones"),
             ("layout", "master"),
         ] {
@@ -648,7 +649,6 @@ fn every_widget_s_hover_has_a_lead_and_keeps_to_the_caps() {
         ("gpu", "GPU"),
         ("sound", "Output"),
         ("network", "Wired"),
-        ("vpn", "VPN"),
         ("bluetooth", "Headphones"),
         ("updates", "Updates"),
         ("notifications", "Notifications"),

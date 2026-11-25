@@ -115,7 +115,7 @@ impl Shell {
     /// bars that hold them, and the sound the indicator too, so that a
     /// reader nothing needs rests.
     fn follow_widgets(&self) {
-        use crate::widgets::{bluetooth, network, notifications, sound, tray, updates, vpn};
+        use crate::widgets::{bluetooth, network, notifications, sound, tray, updates};
         crate::widgets::net::follow(self.traffic());
         let system = self.holding("system").map(|m| &m.config.system);
         let gpu = self.holding("gpu").map(|m| &m.config.gpu);
@@ -130,7 +130,6 @@ impl Shell {
             None => sound::Want::Nothing,
         });
         network::follow(self.holding(network::NAME).map(|m| &m.config.network));
-        vpn::follow(self.holding(vpn::NAME).is_some());
         bluetooth::follow(self.holding(bluetooth::NAME).is_some());
         tray::follow(self.holding(tray::NAME).is_some());
         updates::follow(self.holding(updates::NAME).map(|m| &m.config.updates));

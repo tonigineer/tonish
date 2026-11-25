@@ -20,6 +20,7 @@ use crate::fonts::{Face, Family};
 use crate::hyprland::{self, Desktop, short};
 use crate::icons::symbols::Symbol;
 use crate::icons::{self, Icon};
+use crate::motion::ease;
 use crate::panel::Orientation;
 use crate::sync::lock;
 
@@ -282,10 +283,6 @@ fn text_w(text: &str, size: f32) -> f32 {
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
-}
-
-fn ease(t: f32) -> f32 {
-    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
 }
 
 /// The picture of a special workspace, by what its name says it holds.

@@ -1,8 +1,9 @@
 //! The VPNs NetworkManager keeps, WireGuard's and its plugins', and which
-//! of them is up, read again at each line `nmcli monitor` prints, as the
-//! network widget does; Proton's servers, from the list its app keeps in
-//! the cache; and Proton's WireGuard files in the downloads, from Proton's
-//! account page, to import.
+//! of them is up, and Tailscale, read again at each line `nmcli monitor`
+//! prints, as the network's reader in `nm.rs` reads the network; Proton's
+//! servers, from the list its app keeps in the cache; and Proton's
+//! WireGuard files in the downloads, from Proton's account page, to
+//! import.
 //!
 //! A Proton server is joined by putting it in the peer of a WireGuard
 //! connection to Proton: one Proton's app made, or one imported from such
@@ -18,18 +19,20 @@ use std::time::{Duration, SystemTime};
 use tracing::{debug, info, warn};
 
 use super::proton::{self, Proton, Server};
+use super::used;
 use crate::children::{self, Follower};
 use crate::sync::{self, lock, wait};
+use crate::widgets::network::tailscale::{self, Tailnet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum State {
+pub(in super::super) enum State {
     Up,
     Going,
     Down,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Profile {
+pub(in super::super) struct Profile {
     pub name: String,
     pub uuid: String,
     pub wireguard: bool,
@@ -48,24 +51,17 @@ impl Profile {
 
 /// A Proton WireGuard file in the downloads, not imported yet.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct File {
+pub(in super::super) struct File {
     pub path: PathBuf,
     pub name: String,
     pub server: String,
 }
 
-/// Tailscale, which its own daemon brings up and down, not NetworkManager.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct Tailscale {
-    pub state: State,
-    /// The tailnet's name, or why it is down, as "NeedsLogin".
-    pub detail: String,
-}
-
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct Vpns {
+pub(in super::super) struct Vpns {
     pub profiles: Vec<Profile>,
-    pub tailscale: Option<Tailscale>,
+    /// Tailscale, where it is installed, read along with the VPNs.
+    pub tailscale: Option<Tailnet>,
     /// Whether Proton's own library is here, which connects with the
     /// session Proton's app keeps, renewing its key, without a file.
     pub library: bool,
@@ -108,11 +104,11 @@ static DIRTY: Mutex<bool> = Mutex::new(false);
 static WAKE: Condvar = Condvar::new();
 static FOLLOWER: Follower = Follower::new();
 
-pub(super) fn vpns() -> Option<Vpns> {
+pub(in super::super) fn vpns() -> Option<Vpns> {
     lock(&VPNS).clone()
 }
 
-/// Follows the VPNs while a bar holds the widget, from the first time one
+/// Follows the VPNs while a bar holds the network, from the first time one
 /// does. While none does, `nmcli monitor` stops and both threads rest,
 /// without the timeout the reader keeps while followed; once one does
 /// again, they are read again for what changed meanwhile.
@@ -127,8 +123,8 @@ pub(crate) fn follow(wanted: bool) {
     }
 }
 
-/// Whether a bar holds the widget, without which what was read is stale.
-pub(super) fn followed() -> bool {
+/// Whether a bar holds the network, without which what was read is stale.
+pub(in super::super) fn followed() -> bool {
     FOLLOWER.wanted()
 }
 
@@ -222,10 +218,13 @@ fn refresh(proton: Option<Arc<Proton>>) {
     profiles.sort_by_key(|p| (p.proton().is_none(), p.name.to_lowercase()));
     let files = list.map(downloads).unwrap_or_default();
     let mut kept = lock(&VPNS);
+    // The first reading finds what was up before tonish started, which
+    // it did not see joined.
+    let first = kept.is_none();
     let was = kept.take().unwrap_or_default();
     let next = Vpns {
         profiles,
-        tailscale: tailscale(),
+        tailscale: tailscale::read(),
         library: LIBRARY.load(Ordering::Relaxed),
         route: route(),
         proton,
@@ -234,11 +233,32 @@ fn refresh(proton: Option<Arc<Proton>>) {
         failed: was.failed.clone(),
     };
     let differs = next != was;
+    let joined = joined(&was, &next).filter(|_| !first);
     *kept = Some(next);
+    drop(kept);
+    if let Some(code) = joined {
+        used::count(&code);
+    }
     if differs {
         CHANGED.store(true, Ordering::Relaxed);
         engine::nudge();
     }
+}
+
+/// The country of the Proton server a connection is up on in `now`, where
+/// none was up on that server in `was`.
+fn joined(was: &Vpns, now: &Vpns) -> Option<String> {
+    let up = |v: &Vpns| {
+        (v.profiles.iter())
+            .find(|p| p.state == State::Up && p.proton().is_some())
+            .and_then(|p| p.server.clone())
+    };
+    let server = up(now)?;
+    if up(was).as_ref() == Some(&server) {
+        return None;
+    }
+    let (_, code, _) = now.proton.as_deref()?.places.get(&server)?;
+    Some(code.clone())
 }
 
 fn nmcli(args: &[&str]) -> Result<String, String> {
@@ -335,27 +355,6 @@ fn port(uuid: &str) -> Option<u16> {
     at.rsplit(':').next()?.trim().parse().ok()
 }
 
-/// Tailscale's state, from its own command, where it is here.
-fn tailscale() -> Option<Tailscale> {
-    let out = children::output(Command::new("tailscale").args(["status", "--json"])).ok()?;
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
-    let backend = v.get("BackendState")?.as_str()?.to_owned();
-    let state = match backend.as_str() {
-        "Running" => State::Up,
-        "Starting" => State::Going,
-        _ => State::Down,
-    };
-    let tailnet = (v.get("CurrentTailnet"))
-        .and_then(|t| t.get("Name"))
-        .and_then(|n| n.as_str())
-        .map(str::to_owned);
-    let detail = match (state, tailnet) {
-        (State::Up, Some(name)) => name,
-        _ => backend,
-    };
-    Some(Tailscale { state, detail })
-}
-
 /// The downloads folder, as xdg-user-dirs names it.
 fn downloads_dir() -> Option<PathBuf> {
     let named = children::output(Command::new("xdg-user-dir").arg("DOWNLOAD"))
@@ -398,9 +397,20 @@ fn downloads(list: &Proton) -> Vec<File> {
 
 // ── Acting ───────────────────────────────────────────────────────────────────
 
+/// What the tests' presses would have changed, by what each was of: a test
+/// never changes the machine's VPNs.
+static ACTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
 /// `work` on a thread, with `what` pending meanwhile; what NetworkManager
 /// said where it failed shows on the panel.
-fn act(what: String, work: impl FnOnce() -> Result<(), String> + Send + 'static) {
+pub(in super::super) fn act(
+    what: String,
+    work: impl FnOnce() -> Result<(), String> + Send + 'static,
+) {
+    if cfg!(test) {
+        lock(&ACTED).push(what);
+        return;
+    }
     if let Some(v) = lock(&VPNS).as_mut() {
         v.pending = Some(what.clone());
         v.failed = None;
@@ -477,26 +487,6 @@ pub(super) fn proton_disconnect(name: &str) {
     act(name.to_owned(), move || helper(&["disconnect"]).map(drop));
 }
 
-pub(super) fn tailscale_set(up: bool) {
-    let verb = if up { "up" } else { "down" };
-    act("Tailscale".into(), move || {
-        let out = children::output(Command::new("tailscale").arg(verb))
-            .map_err(|e| format!("cannot run tailscale: {e}"))?;
-        if out.status.success() {
-            return Ok(());
-        }
-        let text = String::from_utf8_lossy(&out.stderr);
-        // Without the right to, it says to run it with sudo, or to make the
-        // user its operator once, which only the user can do.
-        if text.contains("--operator") {
-            return Err("Run once: sudo tailscale set --operator=$USER".into());
-        }
-        Err((text.trim().lines().next())
-            .unwrap_or("tailscale failed")
-            .to_owned())
-    });
-}
-
 /// Joins Proton's `server`: with Proton's library, where it is here, or
 /// else through the connection to Proton, its peer and name changed, and
 /// brought up again, on the port it had.
@@ -563,7 +553,7 @@ pub(super) fn import(file: &File) {
 
 /// For the settings' pictures of the widget: Proton up on a server in
 /// Frankfurt, and a WireGuard connection of one's own.
-pub(super) fn sample() -> Vpns {
+pub(in super::super) fn sample() -> Vpns {
     let profile = |name: &str, device: &str, state, server: Option<&str>| Profile {
         name: name.into(),
         uuid: String::new(),
@@ -578,14 +568,61 @@ pub(super) fn sample() -> Vpns {
             profile("Office", "", State::Down, None),
         ],
         route: "proton0".into(),
-        tailscale: Some(Tailscale {
-            state: State::Up,
-            detail: "example.ts.net".into(),
-        }),
+        tailscale: Some(tailscale::sample()),
         library: true,
         proton: Some(Arc::new(proton::sample())),
         files: Vec::new(),
         pending: None,
         failed: None,
+    }
+}
+
+#[cfg(test)]
+pub(in super::super) mod tests {
+    use super::*;
+
+    /// Has the widget show `vpns` as the VPN's reader's.
+    pub(in super::super::super) fn read(vpns: Vpns) {
+        *lock(&VPNS) = Some(vpns);
+    }
+
+    /// What the presses asked of the VPNs since this was last asked, by
+    /// what each was of.
+    pub(in super::super::super) fn acted() -> Vec<String> {
+        std::mem::take(&mut lock(&ACTED))
+    }
+
+    /// The sample, with Proton's connection `state` on `server`.
+    fn on(server: &str, state: State) -> Vpns {
+        let mut v = sample();
+        v.profiles[0].server = Some(server.into());
+        v.profiles[0].state = state;
+        v
+    }
+
+    #[test]
+    fn a_join_counts_its_country_once_it_is_seen_up_on_a_server() {
+        let down = on("DE#775", State::Down);
+        let up = on("DE#775", State::Up);
+        assert_eq!(joined(&down, &up).as_deref(), Some("DE"));
+        assert_eq!(joined(&up, &up), None, "a reading of the same join");
+        let mut elsewhere = on("DE#775", State::Up);
+        let p = Arc::make_mut(elsewhere.proton.as_mut().unwrap());
+        p.places
+            .insert("NL#212".into(), ("Amsterdam".into(), "NL".into(), 48));
+        let moved = Vpns {
+            proton: elsewhere.proton.clone(),
+            ..on("NL#212", State::Up)
+        };
+        assert_eq!(joined(&elsewhere, &moved).as_deref(), Some("NL"));
+    }
+
+    #[test]
+    fn a_failed_join_counts_nothing() {
+        let down = on("DE#775", State::Down);
+        assert_eq!(joined(&down, &on("DE#775", State::Going)), None);
+        assert_eq!(joined(&down, &down), None, "refused, so never up");
+        let unknown = on("XX#1", State::Up);
+        assert_eq!(joined(&down, &unknown), None, "a server not listed");
     }
 }

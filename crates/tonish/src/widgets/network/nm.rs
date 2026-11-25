@@ -437,16 +437,6 @@ fn read() -> Result<Net, String> {
         networks.truncate(8);
         known = known_ssids();
     }
-    // Tailscale's device is its daemon's, which NetworkManager may call
-    // unmanaged while it runs: its state is what Tailscale says.
-    for d in devices.iter_mut().filter(|d| is_tailscale(d)) {
-        if let Some(state) = tailscale_state() {
-            d.state = state;
-            if d.connection.is_empty() {
-                d.connection = "Tailscale".into();
-            }
-        }
-    }
     let mut net = Net {
         devices,
         radio,
@@ -497,20 +487,6 @@ fn known_ssids() -> Vec<String> {
     kept.iter().map(|(_, ssid)| ssid.clone()).collect()
 }
 
-pub(super) fn is_tailscale(d: &Device) -> bool {
-    d.kind == Kind::Vpn && d.name.starts_with("tailscale")
-}
-
-fn tailscale_state() -> Option<State> {
-    let out = children::output(Command::new("tailscale").args(["status", "--json"])).ok()?;
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
-    Some(match v.get("BackendState")?.as_str()? {
-        "Running" => State::Connected,
-        "Starting" => State::Connecting,
-        _ => State::Disconnected,
-    })
-}
-
 /// What the tests' presses would have asked of NetworkManager: a test
 /// never changes the machine's network.
 static ACTED: Mutex<Vec<Vec<String>>> = Mutex::new(Vec::new());
@@ -544,47 +520,8 @@ fn act(args: Vec<String>) {
     });
 }
 
-/// Brings device `name` up where it is down, or down where it is up:
-/// Tailscale's with its own command, which NetworkManager cannot.
 pub(super) fn toggle(d: &Device) {
     *lock(&FAILED) = None;
-    if is_tailscale(d) {
-        let (name, verb) = (
-            d.name.clone(),
-            if d.state == State::Connected {
-                "down"
-            } else {
-                "up"
-            },
-        );
-        sync::spawn("network act", "a network change", move || {
-            let out = children::output(Command::new("tailscale").arg(verb));
-            let failed = match out {
-                Ok(o) if o.status.success() => None,
-                Ok(o) => {
-                    let text = String::from_utf8_lossy(&o.stderr).into_owned();
-                    // Without the right to, it says to make the user its
-                    // operator once, which only the user can do.
-                    Some(if text.contains("--operator") {
-                        "Run once: sudo tailscale set --operator=$USER".to_owned()
-                    } else {
-                        text.trim()
-                            .lines()
-                            .next()
-                            .unwrap_or("tailscale failed")
-                            .to_owned()
-                    })
-                }
-                Err(e) => Some(format!("cannot run tailscale: {e}")),
-            };
-            if let Some(e) = &failed {
-                warn!(verb, "Tailscale refused: {e}");
-            }
-            *lock(&FAILED) = failed.map(|e| (name, e));
-            ask();
-        });
-        return;
-    }
     let verb = if d.state == State::Connected {
         "disconnect"
     } else {

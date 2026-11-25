@@ -28,15 +28,50 @@ pub(crate) fn data_home() -> Option<PathBuf> {
     )
 }
 
-// Only the launcher's history keeps state, which tests keep out of the
-// user's.
-#[cfg_attr(test, allow(dead_code))]
 pub(crate) fn state_home() -> Option<PathBuf> {
     base(
         std::env::var_os("XDG_STATE_HOME"),
         home().as_deref(),
         ".local/state",
     )
+}
+
+/// File `name` in tonish's folder of the state folder. None in tests, which
+/// keep out of the user's.
+pub(crate) fn state_file(name: &str) -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
+    Some(state_home()?.join("tonish").join(name))
+}
+
+/// The lines of state file `name`, but the empty ones; none where it is
+/// missing or unreadable.
+pub(crate) fn read_state(name: &str) -> Vec<String> {
+    state_file(name).map_or_else(Vec::new, |f| read_lines(&f))
+}
+
+/// `lines` in state file `name`, a line each, its folder made where it is
+/// missing.
+pub(crate) fn write_state(name: &str, lines: &[String]) -> std::io::Result<()> {
+    state_file(name).map_or(Ok(()), |f| write_lines(&f, lines))
+}
+
+/// As [`read_state`], from `file`.
+pub(crate) fn read_lines(file: &Path) -> Vec<String> {
+    (std::fs::read_to_string(file).unwrap_or_default().lines())
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+/// As [`write_state`], to `file`.
+pub(crate) fn write_lines(file: &Path, lines: &[String]) -> std::io::Result<()> {
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    std::fs::write(file, text)
 }
 
 pub(crate) fn cache_home() -> Option<PathBuf> {
@@ -126,5 +161,20 @@ mod tests {
         let spec = [PathBuf::from("/usr/local/share"), "/usr/share".into()];
         assert_eq!(list(""), spec);
         assert_eq!(dirs(None), spec);
+    }
+
+    #[test]
+    fn a_state_file_s_lines_read_back_as_written() {
+        let folder = crate::testing::Folder::new("xdg-state");
+        let file = folder.path().join("tonish").join("kept");
+        assert_eq!(read_lines(&file), Vec::<String>::new(), "before any");
+        let lines = ["DE\t3\t1764000000", "NL\t1\t1763000000"].map(String::from);
+        write_lines(&file, &lines).unwrap();
+        assert_eq!(read_lines(&file), lines, "its folder made");
+        std::fs::write(&file, "a\n\nb\n").unwrap();
+        assert_eq!(read_lines(&file), ["a", "b"], "an empty line skipped");
+        assert_eq!(state_file("kept"), None, "never the user's in a test");
+        assert_eq!(read_state("kept"), Vec::<String>::new());
+        assert!(write_state("kept", &lines).is_ok());
     }
 }

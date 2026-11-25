@@ -333,6 +333,38 @@ pub(crate) fn clip(scene: &mut Scene, rect: [Point; 2], fade: [f32; 4]) -> Optio
     outer
 }
 
+/// How far a page slides as it turns, at the shipped size.
+const TURN_SLIDE: f32 = 56.0;
+
+/// Pages turning in `window`, as under the updates' tabs and the network's
+/// tiles, `e` of the way from 0 to 1: the page before, which `old` draws,
+/// sliding out to one side, and the page turned to, which `new` draws,
+/// sliding in from the other, `way` 1 for one that comes in from the right
+/// and -1 for one from the left, both fading at the window's sides.
+pub(crate) fn turn(
+    s: &mut Sheet,
+    window: [Point; 2],
+    (way, e): (f32, f32),
+    old: Option<impl FnOnce(&mut Sheet)>,
+    new: impl FnOnce(&mut Sheet),
+) {
+    let before = clip(s.scene, window, [s.g(INSET), 0.0, s.g(INSET), 0.0]);
+    let (x0, fade) = (s.p0.x, s.fade);
+    let slide = s.g(TURN_SLIDE);
+    if let Some(old) = old {
+        s.p0.x = x0 - way * slide * e;
+        // Gone well before the new one is all there, so that the two are
+        // never both half seen for long.
+        s.fade = fade * (1.0 - e).powi(2);
+        old(s);
+    }
+    s.p0.x = x0 + way * slide * (1.0 - e);
+    s.fade = fade * e;
+    new(s);
+    (s.p0.x, s.fade) = (x0, fade);
+    s.scene.set_window(before);
+}
+
 /// A card over a panel, such as a list or what the pointer rests on: `fill`
 /// with `tint` over it and a hairline of `edge` round it.
 pub(crate) fn card(
