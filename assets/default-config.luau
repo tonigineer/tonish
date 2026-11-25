@@ -17,6 +17,10 @@
 -- for a bar 300 pixels short of either end of every monitor. Only `scale`
 -- itself reads them in pixels as your compositor counts them.
 --
+-- It runs in the active profile too, a set of what the settings panel
+-- changes, whose name is `profile`, such as "Default". A setting can follow
+-- it as it follows the monitor.
+--
 -- tonish writes tonish.d.luau beside this file: load it in luau-lsp, and
 -- your editor completes the settings and marks a misspelt one.
 

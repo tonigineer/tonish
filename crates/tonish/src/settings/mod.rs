@@ -32,6 +32,7 @@ mod pages;
 mod paints;
 mod picker;
 mod presets;
+mod profiles;
 mod schemes;
 mod scroll;
 #[cfg(test)]
@@ -142,6 +143,8 @@ pub enum Response {
     /// Drop what the panel set for these settings, and what is inside each,
     /// so that the user's file decides again.
     Unset(Vec<&'static str>),
+    /// Change the profiles, which the shell owns.
+    Profile(crate::profiles::Act),
 }
 
 /// The panel's own state: the page it shows and how far each page is
@@ -211,6 +214,12 @@ pub struct Settings {
     picking: Option<Kind>,
     /// The colour schemes are open.
     schemes: bool,
+    /// The shell's profiles, as it last handed them over; none with the
+    /// built-in settings.
+    profiles: Option<crate::profiles::Profiles>,
+    /// The profiles' sheet is open, with the profiles, the active one
+    /// first, as listed when it opened or the profiles last changed.
+    profile_list: Option<Vec<String>>,
     /// The sheet of colours is open, for the row of this setting.
     painting: Option<&'static str>,
     /// The colours the panel was last drawn in, and the user's own, as the
@@ -299,6 +308,7 @@ impl Settings {
         // A slider held keeps its own, wherever the drag goes.
         if self.picking.is_none()
             && !self.schemes
+            && self.profile_list.is_none()
             && self.painting.is_none()
             && self.held.is_none()
             && let Some(row) = self.row_at(local, size)
@@ -345,6 +355,9 @@ impl Settings {
         if self.schemes {
             return self.press_schemes(hit);
         }
+        if self.profile_list.is_some() {
+            return self.press_profiles(hit, local, size);
+        }
         if let Some(path) = self.painting {
             return self.press_paint(path, hit, local, size, config);
         }
@@ -374,6 +387,17 @@ impl Settings {
                 self.schemes = true;
                 Response::Redraw
             }
+            Some(Hit::ProfilesButton) => {
+                self.open_profiles();
+                Response::Redraw
+            }
+            Some(
+                Hit::Profile(_)
+                | Hit::ProfileNew
+                | Hit::ProfileRename(_)
+                | Hit::ProfileDelete(_)
+                | Hit::ProfileField,
+            ) => Response::Nothing,
             Some(Hit::PaintButton(path)) => {
                 self.painting = Some(path);
                 Response::Redraw

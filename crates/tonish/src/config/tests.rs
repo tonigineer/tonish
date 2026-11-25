@@ -14,7 +14,7 @@ use crate::panel::Orientation;
 use crate::testing::{Folder, output};
 
 fn settings(text: &str) -> Result<Config, String> {
-    evaluate(text, "=config.luau", &stand_in(), None)
+    evaluate(text, "=config.luau", &stand_in(), DEFAULT_PROFILE, None)
 }
 
 fn on(width: f32, name: &str) -> Output {
@@ -322,7 +322,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
 /// shipped file, so it has to set every one.
 #[test]
 fn the_shipped_file_sets_every_setting() {
-    let lua = state(&stand_in()).unwrap();
+    let lua = state(&stand_in(), DEFAULT_PROFILE).unwrap();
     let shipped = run(&lua, DEFAULT, "=default-config.luau").unwrap();
     let keys = |table: &Table| -> Vec<String> {
         let mut keys: Vec<String> = table
@@ -541,7 +541,7 @@ fn the_shipped_file_sets_every_setting() {
 
 #[test]
 fn the_types_name_every_setting_and_constant() {
-    let lua = state(&stand_in()).unwrap();
+    let lua = state(&stand_in(), DEFAULT_PROFILE).unwrap();
     let shipped = run(&lua, DEFAULT, "=default-config.luau").unwrap();
     fn named(table: &Table) {
         for pair in table.pairs::<String, Value>() {
@@ -599,6 +599,10 @@ fn the_types_name_every_setting_and_constant() {
     for (constant, value) in METER_STYLE {
         assert!(TYPES.contains(&format!("{constant}: MeterStyle")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    // The globals a script reads beside the settings.
+    for global in ["declare monitor: {", "declare profile: string"] {
+        assert!(TYPES.contains(global), "{global}");
     }
 }
 
@@ -861,7 +865,14 @@ fn a_setting_left_out_takes_the_shipped_value() {
 fn the_settings_panel_s_changes_go_over_the_file() {
     let text = "return { bar = { thickness = 30, gap = 4 } }";
     let changes = "return { bar = { thickness = 50 } }";
-    let config = evaluate(text, "=config.luau", &stand_in(), Some(changes)).unwrap();
+    let config = evaluate(
+        text,
+        "=config.luau",
+        &stand_in(),
+        DEFAULT_PROFILE,
+        Some(changes),
+    )
+    .unwrap();
     assert_eq!((config.bar.thickness, config.bar.gap), (50.0, 4.0));
 }
 
@@ -870,7 +881,7 @@ fn the_settings_panel_s_changes_go_over_the_file() {
 #[test]
 fn the_old_layout_is_read_as_detail() {
     let detail = |text: &str, changes: Option<&str>| {
-        let config = evaluate(text, "=config.luau", &stand_in(), changes).unwrap();
+        let config = evaluate(text, "=config.luau", &stand_in(), DEFAULT_PROFILE, changes).unwrap();
         config.hover.detail
     };
     let row = "return { hover = { layout = \"row\" } }";
@@ -888,7 +899,14 @@ fn detail_wins_over_the_old_layout() {
     assert_eq!(settings(both).unwrap().hover.detail, HoverDetail::Detailed);
     let simple = "return { hover = { detail = \"simple\" } }";
     let column = "return { hover = { layout = \"column\" } }";
-    let config = evaluate(simple, "=config.luau", &stand_in(), Some(column)).unwrap();
+    let config = evaluate(
+        simple,
+        "=config.luau",
+        &stand_in(),
+        DEFAULT_PROFILE,
+        Some(column),
+    )
+    .unwrap();
     assert_eq!(config.hover.detail, HoverDetail::Detailed);
 }
 
@@ -921,6 +939,19 @@ fn a_motion_set_in_part_keeps_the_shipped_rest() {
     assert_eq!(config.animation.ripples, shipped.ripples);
 }
 
+/// `config.luau` runs again in each profile, with its name, so that a file
+/// written by hand can differ by profile as it does by monitor.
+#[test]
+fn the_script_sees_the_profile_s_name() {
+    let text = r#"return { bar = { thickness = if profile == "Work" then 30 else 44 } }"#;
+    let thickness = |profile| {
+        let config = evaluate(text, "=config.luau", &stand_in(), profile, None).unwrap();
+        config.bar.thickness
+    };
+    assert_eq!(thickness("Work"), 30.0);
+    assert_eq!(thickness(DEFAULT_PROFILE), 44.0);
+}
+
 #[test]
 fn a_setting_can_follow_the_monitor() {
     let text = r#"
@@ -933,10 +964,24 @@ fn a_setting_can_follow_the_monitor() {
             },
         }
     "#;
-    let config = evaluate(text, "=config.luau", &on(1920.0, "DP-1"), None).unwrap();
+    let config = evaluate(
+        text,
+        "=config.luau",
+        &on(1920.0, "DP-1"),
+        DEFAULT_PROFILE,
+        None,
+    )
+    .unwrap();
     assert_eq!((config.bar.length, config.bar.thickness), (1320.0, 30.0));
     assert_eq!(config.bar.radius, [6.0; 4]);
-    let wide = evaluate(text, "=config.luau", &on(3440.0, "HDMI-A-1"), None).unwrap();
+    let wide = evaluate(
+        text,
+        "=config.luau",
+        &on(3440.0, "HDMI-A-1"),
+        DEFAULT_PROFILE,
+        None,
+    )
+    .unwrap();
     assert_eq!((wide.bar.thickness, wide.bar.radius), (44.0, [12.0; 4]));
 }
 
@@ -948,10 +993,24 @@ fn at_a_scale_the_monitor_is_in_tonish_s_pixels_but_for_the_scale_itself() {
             bar = { length = monitor.width * 0.5 },
         }
     "#;
-    let wide = evaluate(text, "=config.luau", &on(3440.0, "DP-1"), None).unwrap();
+    let wide = evaluate(
+        text,
+        "=config.luau",
+        &on(3440.0, "DP-1"),
+        DEFAULT_PROFILE,
+        None,
+    )
+    .unwrap();
     // Read at 1720, the second run would make the scale 1.5.
     assert_eq!((wide.scale, wide.bar.length), (2.0, 860.0));
-    let narrow = evaluate(text, "=config.luau", &on(1920.0, "DP-1"), None).unwrap();
+    let narrow = evaluate(
+        text,
+        "=config.luau",
+        &on(1920.0, "DP-1"),
+        DEFAULT_PROFILE,
+        None,
+    )
+    .unwrap();
     assert_eq!((narrow.scale, narrow.bar.length), (1.5, 640.0));
 }
 
@@ -1234,9 +1293,16 @@ fn a_file_that_sets_the_switch_and_puts_it_on_the_bar_loads_without_it() {
     assert_eq!(config.widgets.left, ["os"]);
     assert_eq!(config.widgets.right, ["clock"]);
     let changes = r#"return { widgets = { right = { "net", "switch" } } }"#;
-    let config = evaluate("return {}", "=config.luau", &stand_in(), Some(changes)).unwrap();
+    let config = evaluate(
+        "return {}",
+        "=config.luau",
+        &stand_in(),
+        DEFAULT_PROFILE,
+        Some(changes),
+    )
+    .unwrap();
     assert_eq!(config.widgets.right, ["net"]);
-    let lua = state(&stand_in()).unwrap();
+    let lua = state(&stand_in(), DEFAULT_PROFILE).unwrap();
     let mine = run(&lua, text, "=config.luau").unwrap();
     assert_eq!(retire(&mine), Ok(vec!["switch"]));
     let taken = vec![
@@ -1262,9 +1328,16 @@ fn a_file_that_sets_the_vpn_and_puts_it_on_the_bar_loads_without_it() {
     let config = settings(text).unwrap();
     assert_eq!(config.widgets.right, ["network", "clock"]);
     let changes = r#"return { vpn = { label = true }, widgets = { center = { "vpn" } } }"#;
-    let config = evaluate("return {}", "=config.luau", &stand_in(), Some(changes)).unwrap();
+    let config = evaluate(
+        "return {}",
+        "=config.luau",
+        &stand_in(),
+        DEFAULT_PROFILE,
+        Some(changes),
+    )
+    .unwrap();
     assert_eq!(config.widgets.center, Vec::<String>::new());
-    let lua = state(&stand_in()).unwrap();
+    let lua = state(&stand_in(), DEFAULT_PROFILE).unwrap();
     let mine = run(&lua, text, "=config.luau").unwrap();
     assert_eq!(retire(&mine), Ok(vec!["vpn"]));
     assert_eq!(
@@ -1285,9 +1358,16 @@ fn a_file_that_sets_the_hover_s_old_gap_loads_without_it() {
     let gap = "return { hover = { gap = 6 } }";
     assert_eq!(settings(gap), Ok(Config::default()));
     let changes = "return { hover = { gap = 6, size = 1.2 } }";
-    let config = evaluate(gap, "=config.luau", &stand_in(), Some(changes)).unwrap();
+    let config = evaluate(
+        gap,
+        "=config.luau",
+        &stand_in(),
+        DEFAULT_PROFILE,
+        Some(changes),
+    )
+    .unwrap();
     assert_eq!(config.hover.size, 1.2);
-    let lua = state(&stand_in()).unwrap();
+    let lua = state(&stand_in(), DEFAULT_PROFILE).unwrap();
     let mine = run(&lua, changes, "=config.luau").unwrap();
     assert_eq!(retire(&mine), Ok(vec!["hover.gap"]));
     let hover: Table = mine.get("hover").unwrap();
@@ -1395,7 +1475,14 @@ fn wrong_values_are_errors() {
 fn errors_name_the_file() {
     let err = read(Path::new("/nonexistent/tonish.luau")).unwrap_err();
     assert!(err.starts_with("/nonexistent/tonish.luau: "), "{err}");
-    let err = evaluate("return 5", "@/x/config.luau", &stand_in(), None).unwrap_err();
+    let err = evaluate(
+        "return 5",
+        "@/x/config.luau",
+        &stand_in(),
+        DEFAULT_PROFILE,
+        None,
+    )
+    .unwrap_err();
     assert!(err.starts_with("/x/config.luau: "), "{err}");
 }
 

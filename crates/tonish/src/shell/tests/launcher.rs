@@ -64,6 +64,28 @@ fn a_command_sets_a_setting_as_the_settings_do() {
     assert_eq!(bar, crate::panel::Orientation::Vertical);
 }
 
+/// The command line offers a switch to each profile but the one active as
+/// it opens, which Tab completes alone, and Enter switches.
+#[test]
+fn there_is_a_command_for_each_profile_but_the_active_one() {
+    let _alone = alone();
+    let saved = Saved::new("profile-command", LAUNCHER);
+    saved.put("profiles/Work.luau", "return { bar = { thickness = 30 } }");
+    let mut shell = saved.shell_with_profiles();
+    let complete = |shell: &mut Shell| {
+        shell.message("vim");
+        typing(shell, "profile ");
+        shell.key(Key::Tab);
+        shell.message("launcher").text
+    };
+    assert_eq!(complete(&mut shell), ":profile Work");
+    shell.key(Key::Enter);
+    assert_eq!(shell.message("profile").text, "Work (active)\nDefault");
+    let bar = shell.monitors[&OutputId(1)].config.bar.thickness;
+    assert_eq!(bar, 30.0);
+    assert_eq!(complete(&mut shell), ":profile Default");
+}
+
 /// Used from the keyboard, it stays wherever the pointer goes, until it is
 /// closed.
 #[test]

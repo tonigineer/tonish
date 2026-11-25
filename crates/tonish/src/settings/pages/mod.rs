@@ -40,6 +40,9 @@ pub(super) enum Control {
     Font,
     /// The colour scheme, picked from every one there is.
     Scheme,
+    /// The active profile, picked from the profiles, which a sheet also
+    /// makes, renames and deletes.
+    Profiles,
     /// A block of figures on how tonish runs, as they are now, which sets
     /// nothing.
     Board(Board),

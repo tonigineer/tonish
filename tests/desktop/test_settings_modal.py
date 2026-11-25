@@ -204,15 +204,15 @@ def test_a_press_on_a_tab_unfolds_its_section_and_scrolls_it_to_the_top(desktop)
     # Controls, Frame and Panels unfolded, which makes the page longer than
     # the settings, turned to its end, and back by a press on the first tab,
     # General, which starts the strip at 160 in, whatever the font. In
-    # General at the top, the scale, the first row of the second column,
-    # beside the colour scheme, 174 down, at the end of its track, 1367 in.
+    # General at the top, the scale, in the second column under the
+    # profile's group, 324 down, at the end of its track, 1367 in.
     for i in (4, 2, 1):
         unfold(desktop, i)
     desktop.scroll(300, 300, notches=40)
     desktop.wait_until_still()
     desktop.click(160 + 12, 64 + 14, "BTN_LEFT")
     desktop.wait_until_still()
-    desktop.click(1367 - 1, 174, "BTN_LEFT")
+    desktop.click(1367 - 1, 324, "BTN_LEFT")
     wait_for_changes(desktop, "scale = 2")
 
 
@@ -220,12 +220,12 @@ def test_a_family_picked_from_the_list_of_fonts_sets_the_font(desktop):
     opened(desktop)
     desktop.wait_until_still()
     # General unfolded, and in it the button at the end of the font's row,
-    # in the second column under the Scale group, 1324 in and 324 down,
-    # which opens the list below it, from 428 down, the family set,
+    # in the first column under the colour scheme's group, 680 in and 449
+    # down, which opens the list below it, from 553 down, the family set,
     # sans-serif, first, and serif second, 26 each.
     unfold(desktop, 0)
-    desktop.click(1324, 324, "BTN_LEFT")
-    desktop.click(1134, 428 + 26 + 13, "BTN_LEFT")
+    desktop.click(680, 449, "BTN_LEFT")
+    desktop.click(489, 553 + 26 + 13, "BTN_LEFT")
     wait_for_changes(desktop, 'family = "serif"')
 
 
@@ -291,16 +291,16 @@ def test_sweeping_the_list_of_fonts_gives_its_memory_back(desktops):
     opened(desktop)
     desktop.wait_until_still()
     # The list of fonts, opened as by a family picked from it, every family
-    # in it under the pointer in turn, from its first line at 441 down,
+    # in it under the pointer in turn, from its first line at 566 down,
     # eight lines at a time and six scrolled by each two notches.
     unfold(desktop, 0)
-    desktop.click(1324, 324, "BTN_LEFT")
+    desktop.click(680, 449, "BTN_LEFT")
     desktop.wait_until_still()
     for _ in range(12):
         for line in range(8):
-            desktop.move(1134, 441 + 26 * line)
+            desktop.move(489, 566 + 26 * line)
             time.sleep(0.05)
-        desktop.scroll(1134, 517, notches=2)
+        desktop.scroll(489, 642, notches=2)
         time.sleep(0.1)
     desktop.key("Escape")
     desktop.wait_for_log("popup closed", count=2)

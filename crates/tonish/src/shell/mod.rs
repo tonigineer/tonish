@@ -10,6 +10,7 @@ mod indicator;
 mod layout;
 mod notifications;
 mod place;
+mod profile;
 mod reload;
 mod screen;
 #[cfg(test)]
@@ -28,6 +29,7 @@ use crate::fonts::Fonts;
 use crate::hud::Hud;
 use crate::liquid;
 use crate::panel::{Component, Panel};
+use crate::profiles::Profiles;
 use crate::restart::Rebuild;
 use crate::settings;
 use crate::theme::{Theme, schemes};
@@ -76,8 +78,12 @@ pub struct Shell {
     fold_after: Vec<u64>,
     /// The settings panel's page and held slider, kept between openings.
     settings: settings::Settings,
-    /// What the settings panel changed, over the settings.
+    /// What the settings panel changed, over the settings: the active
+    /// profile's changes.
     changes: Changes,
+    /// The profiles beside the settings file; none with the built-in
+    /// settings, which have no file.
+    profiles: Option<Profiles>,
     hud: Hud,
     fonts: Fonts,
     /// When a widget next shows something else, which the engine wakes
@@ -250,6 +256,7 @@ impl Shell {
             fold_after: Vec::new(),
             settings: settings::Settings::default(),
             changes: Changes::default(),
+            profiles: None,
             hud: Hud::default(),
             fonts: Fonts::default(),
             tick: None,
@@ -279,18 +286,25 @@ impl Shell {
     pub fn read(path: PathBuf) -> Result<Self, String> {
         let source = config::read(&path)?;
         info!(file = %path.display(), "settings read");
+        // Before the changes are read, which a switch cut short may yet
+        // bring in.
+        let profiles = Profiles::open(&path);
+        info!(profile = %profiles.active(), "profile active");
         // The panel's changes are its own: broken by a hand, they go, and
         // the settings come up without them, rather than not at all.
         let changes = Changes::read(&path.with_file_name(changes::FILE)).unwrap_or_else(|e| {
             warn!("leaving out the settings panel's changes: {e}");
             Changes::default()
         });
-        Ok(Self {
+        let mut shell = Self {
             chunk: config::chunk(&path),
             file: Some(path),
             changes,
+            profiles: Some(profiles),
             ..Self::new(source)
-        })
+        };
+        shell.profiles_changed();
+        Ok(shell)
     }
 
     /// Restarts into a new build of `program`, the one tonish runs from,

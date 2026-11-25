@@ -770,6 +770,7 @@ impl App for Shell {
             Some(Message::Vim) => reply(self.vim()),
             Some(Message::Notifications { action }) => reply(self.notifications_message(action)),
             Some(Message::Layout) => reply(self.layout_message()),
+            Some(Message::Profile { name }) => reply(self.profile_message(&name.join(" "))),
             None => reply(format!("error: unknown message {text:?}")),
         }
     }

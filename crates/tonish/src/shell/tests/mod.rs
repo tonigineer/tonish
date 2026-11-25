@@ -12,6 +12,7 @@ mod messages;
 mod modal;
 mod notifications;
 mod panel;
+mod profiles;
 mod reload;
 mod scale;
 mod theme;
@@ -25,6 +26,7 @@ use renderer::Scene;
 
 use super::*;
 use crate::hyprland::{self, Desktop};
+use crate::profiles::Profiles;
 use crate::testing::{Folder, output};
 
 fn bar() -> On {
@@ -257,6 +259,25 @@ impl Saved {
         let mut shell = Shell::read(self.path.clone()).unwrap();
         shell.surfaces(&output(1, "DP-1"));
         shell
+    }
+
+    /// As [`Saved::shell`], with the active profile kept in the test's
+    /// folder too, where outside the tests the state folder keeps it, which
+    /// the tests have none of.
+    fn shell_with_profiles(&self) -> Shell {
+        let mut shell = self.shell();
+        let folder = self.path.parent().unwrap().to_path_buf();
+        let state = folder.join("state");
+        shell.profiles = Some(Profiles::at(folder, Some(state)));
+        shell.profiles_changed();
+        shell
+    }
+
+    /// Writes `text` to `file`, a path beside the settings.
+    fn put(&self, file: &str, text: &str) {
+        let path = self.path.with_file_name(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
     }
 
     /// Saves `text` over the settings, and returns whether that changed

@@ -9,6 +9,7 @@ use crate::changes::{self, Changes};
 use crate::config::{self, Config};
 use crate::hud;
 use crate::liquid;
+use crate::profiles::{self, Profiles};
 use crate::settings;
 
 /// Where open cards hang, by their ids, as [`Shell::hangs`] records it: the
@@ -23,11 +24,12 @@ impl Shell {
         Some(self.file.as_ref()?.with_file_name(changes::FILE))
     }
 
-    /// The settings `source`, run for `out`, with the panel's changes over
-    /// them.
+    /// The settings `source`, run for `out` in the active profile, with its
+    /// changes over them.
     fn evaluate(&self, source: &str, chunk: &str, out: &Output) -> Result<Config, String> {
         let changes = (!self.changes.is_empty()).then(|| self.changes.luau());
-        config::evaluate(source, chunk, out, changes.as_deref())
+        let profile = (self.profiles.as_ref()).map_or(profiles::DEFAULT, Profiles::active);
+        config::evaluate(source, chunk, out, profile, changes.as_deref())
     }
 
     /// Runs the settings for a monitor, one it doesn't know yet or one that
@@ -192,7 +194,7 @@ impl Shell {
 
     /// As [`Shell::apply`], with the script it has, for when only the
     /// settings panel's changes changed.
-    fn apply_again(&mut self, file: &Path) -> bool {
+    pub(super) fn apply_again(&mut self, file: &Path) -> bool {
         self.apply(self.source.clone(), self.chunk.clone(), file)
     }
 
@@ -388,6 +390,7 @@ impl Shell {
                 }
             }
             settings::Response::Unset(paths) => self.unset(&paths),
+            settings::Response::Profile(act) => self.profile_act(act),
         }
     }
 }

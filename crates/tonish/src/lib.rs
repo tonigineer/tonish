@@ -21,6 +21,7 @@ pub mod logging;
 pub mod looks;
 pub mod motion;
 pub mod panel;
+pub mod profiles;
 pub mod restart;
 pub mod settings;
 pub mod shell;

@@ -1,4 +1,5 @@
 use engine::{Button, OutputId, PopupSpec, Side, SurfaceId};
+use tracing::warn;
 
 use super::{Content, Shell, Spot};
 use crate::config::HoverLook;
@@ -269,7 +270,8 @@ impl Shell {
         }
         let (mut size, mut at) = (size, at);
         if name == launcher::NAME {
-            launcher::open(at.output);
+            let profiles = (self.profiles.as_ref()).map(|p| p.others());
+            launcher::open(at.output, profiles.unwrap_or_default());
             // Its middle with the field shut, which the offset below is
             // from: opened again as it closes, it was found still pushed
             // along by the field.
@@ -393,6 +395,11 @@ impl Shell {
                     self.settings.show_about();
                 }
                 self.draw_popup_again();
+            }
+            launcher::Act::Profile(name) => {
+                if let Err(e) = self.switch_profile(&name) {
+                    warn!(profile = %name, "cannot switch the profile: {e}");
+                }
             }
         }
     }

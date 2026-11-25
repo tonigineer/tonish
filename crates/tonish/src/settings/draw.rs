@@ -161,6 +161,7 @@ impl Settings {
         let sheet = self.picking.is_some()
             || self.font_list.is_some()
             || self.schemes
+            || self.profile_list.is_some()
             || self.painting.is_some();
         if let Some((a, b)) = self.rows_thumb(size).filter(|_| !sheet) {
             let [_, v1] = self.view(size);
@@ -179,6 +180,7 @@ impl Settings {
         if self.schemes {
             self.draw_schemes(card, size, config);
         }
+        self.draw_profiles(card, size);
         self.draw_paints(card, size, config);
         match self.font_list {
             Some(top) => self.draw_fonts(card, size, top, config),
@@ -363,6 +365,7 @@ impl Settings {
             Control::Picker(kind) => self.draw_picker_button(card, p, kind, config),
             Control::Font => self.draw_font_button(card, p, config),
             Control::Scheme => self.draw_scheme_button(card, p, config),
+            Control::Profiles => self.draw_profiles_button(card, p),
             Control::Board(b) => self.draw_board(card, p, b, config),
             Control::Rule => {}
             Control::Colors(colors) => self.draw_colors(card, p, colors, &value),

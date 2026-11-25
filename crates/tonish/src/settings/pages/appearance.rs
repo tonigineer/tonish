@@ -67,6 +67,17 @@ pub(in crate::settings) const PAGE: Page = Page {
                     ],
                 },
                 Group {
+                    title: "Profile",
+                    rows: &[Row {
+                        path: "profile",
+                        about: "Which of your profiles applies: each its own set of what this panel changes, over config.luau, which sees its name as profile. The button lists them; a click switches to one at once, and New makes a copy of the active one to change.",
+                        set: |_, _| {},
+                        label: "Profile",
+                        control: Control::Profiles,
+                        get: |_| Value::Text(String::new()),
+                    }],
+                },
+                Group {
                     title: "Scale",
                     rows: &[Row {
                         path: "scale",

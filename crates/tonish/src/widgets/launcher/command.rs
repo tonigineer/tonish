@@ -16,6 +16,8 @@ pub enum Act {
     CpuOnly,
     Settings,
     About,
+    /// Switches to the profile of this name.
+    Profile(String),
 }
 
 /// A command the command line offers, with what it does, and when it was
@@ -46,8 +48,9 @@ fn text(t: &str) -> Value {
 }
 
 /// Every command, for a bar down a side where `vertical`, with a scheme
-/// command for each of `schemes`.
-pub(super) fn commands(vertical: bool, schemes: &[&str]) -> Vec<Hint> {
+/// command for each of `schemes`, and one for each of `profiles` to switch
+/// to.
+pub(super) fn commands(vertical: bool, schemes: &[&str], profiles: &[String]) -> Vec<Hint> {
     let mut all = vec![
         hint(
             "theme light",
@@ -123,6 +126,13 @@ pub(super) fn commands(vertical: bool, schemes: &[&str]) -> Vec<Hint> {
             format!("scheme {s}"),
             "The colours of this scheme",
             set("theme.scheme", text(s)),
+        )
+    }));
+    all.extend(profiles.iter().map(|p| {
+        hint(
+            format!("profile {p}"),
+            format!("Switch to the profile {p}"),
+            Act::Profile(p.clone()),
         )
     }));
     all
@@ -223,7 +233,7 @@ mod tests {
 
     #[test]
     fn a_word_typed_finds_the_commands_that_start_with_it_then_those_with_such_a_word() {
-        let all = commands(false, &["Catppuccin", "Nord"]);
+        let all = commands(false, &["Catppuccin", "Nord"], &[]);
         let found = hints("the", 20, &[], &all);
         assert_eq!(texts(&found), ["theme light", "theme dark", "theme auto"]);
         let found = hints("sch cat", 20, &[], &all);
@@ -234,7 +244,7 @@ mod tests {
 
     #[test]
     fn those_used_before_come_first_newest_first_with_when() {
-        let all = commands(false, &[]);
+        let all = commands(false, &[], &[]);
         let before = used(&["hud", "theme dark", "gone away"]);
         let found = hints("", 4, &before, &all);
         assert_eq!(
@@ -247,7 +257,7 @@ mod tests {
 
     #[test]
     fn a_number_after_fps_or_scale_is_a_command_of_its_own() {
-        let all = commands(false, &[]);
+        let all = commands(false, &[], &[]);
         let found = hints("fps 75", 5, &[], &all);
         assert_eq!(found[0].text, "fps 75");
         assert_eq!(
@@ -262,13 +272,13 @@ mod tests {
 
     #[test]
     fn a_bar_down_a_side_offers_no_field_on_the_bar() {
-        let side = commands(true, &[]);
+        let side = commands(true, &[], &[]);
         assert!(!texts(&side).contains(&"launcher bar"));
         let top = side.iter().find(|h| h.text == "launcher top").unwrap();
         assert_eq!(
             top.act,
             Act::Set(vec![("launcher.position.vertical", text("top"))])
         );
-        assert!(texts(&commands(false, &[])).contains(&"launcher bar"));
+        assert!(texts(&commands(false, &[], &[])).contains(&"launcher bar"));
     }
 }

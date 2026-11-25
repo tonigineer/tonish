@@ -75,6 +75,9 @@ pub(super) struct State {
     /// for what is typed.
     pub used: Vec<Past>,
     pub hints: Vec<Hint>,
+    /// The profiles but the active one, as the field opened, which the
+    /// command line switches to.
+    pub profiles: Vec<String>,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::new()));
@@ -100,12 +103,15 @@ pub fn placement() -> Placement {
 }
 
 /// Opens the field on the bar of monitor `output`, empty, with the apps and
-/// the commands kept read again where they changed.
-pub fn open(output: OutputId) {
+/// the commands kept read again where they changed, and `profiles`, but the
+/// active one, to switch to.
+pub fn open(output: OutputId, profiles: Vec<String>) {
     let apps = apps::all();
     let history = history::read(history::RUN);
     let used = history::read(history::USED);
-    state().open(output, apps, history, used);
+    let mut s = state();
+    s.profiles = profiles;
+    s.open(output, apps, history, used);
 }
 
 pub fn close() {
@@ -225,6 +231,7 @@ impl State {
             lines: Vec::new(),
             used: Vec::new(),
             hints: Vec::new(),
+            profiles: Vec::new(),
         }
     }
 
@@ -306,7 +313,7 @@ impl State {
             Mode::Command => {
                 let schemes = crate::theme::schemes::all();
                 let names: Vec<&str> = schemes.iter().map(|s| s.name.as_str()).collect();
-                let all = command::commands(self.vertical, &names);
+                let all = command::commands(self.vertical, &names, &self.profiles);
                 self.hints = command::hints(&query[1..], self.limits[2], &self.used, &all);
             }
         }

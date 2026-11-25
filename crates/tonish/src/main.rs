@@ -12,7 +12,7 @@ fn main() -> ExitCode {
     let done = match &args.command {
         Some(Command::Msg { message }) => ipc::socket_from_env()
             .ok_or_else(|| "XDG_RUNTIME_DIR is not set, so there is no socket to send to".into())
-            .and_then(|socket| ipc::send(&socket, *message))
+            .and_then(|socket| ipc::send(&socket, message))
             .map(|answer| {
                 if let Some(answer) = answer {
                     println!("{answer}");

@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use renderer::Point;
 
-use super::pages::{ABOUT, Control, Kind, PAGES, Row, Tab};
+use super::pages::{ABOUT, Control, Group, Kind, PAGES, Row, Tab};
 use super::picker::look_rect;
 use super::scroll::{Run, slide};
 use super::*;
@@ -50,6 +50,15 @@ pub(super) enum Hit {
     /// The button that opens the colour schemes, and a scheme in them.
     SchemeButton,
     Scheme(usize),
+    /// The button that opens the profiles; in them, a profile by its line,
+    /// the button that makes a new one, a line's Rename and Delete, and
+    /// the field its name is typed into.
+    ProfilesButton,
+    Profile(usize),
+    ProfileNew,
+    ProfileRename(usize),
+    ProfileDelete(usize),
+    ProfileField,
     /// The button that opens the sheet of colours for a setting, and a
     /// colour in it.
     PaintButton(&'static str),
@@ -277,6 +286,7 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
         Control::Picker(kind) => vec![(Hit::Picker(kind), picker_rect(p))],
         Control::Font => vec![(Hit::FontButton(path), picker_rect(p))],
         Control::Scheme => vec![(Hit::SchemeButton, picker_rect(p))],
+        Control::Profiles => vec![(Hit::ProfilesButton, picker_rect(p))],
         Control::Board(super::pages::Board::Memory) => {
             // As `draw_board` places the block.
             let k = p.m.small() / 10.5;
@@ -440,6 +450,7 @@ impl Settings {
                 }
             }
             let shown = (tab.groups.iter())
+                .filter(|g| shows(g, self.has_profiles()))
                 .map(|g| (g.title, g.rows))
                 .chain(self.widget_group(i));
             let mut bottoms = vec![y; columns.len()];
@@ -666,6 +677,7 @@ impl Settings {
             (Some(kind), Control::Picker(k)) => kind == k,
             (None, Control::Font) => self.font_list.is_some() && self.font_row() == row.path,
             (None, Control::Scheme) => self.schemes,
+            (None, Control::Profiles) => self.profile_list.is_some(),
             (None, Control::Paint(_)) => self.painting == Some(row.path),
             _ => false,
         };
@@ -676,6 +688,8 @@ impl Settings {
         } else if self.painting.is_some() {
             let w = super::paints::sheet_width().min(x1 - x0);
             (w, self.sheet_height())
+        } else if self.profile_list.is_some() {
+            (self.m.column().min(x1 - x0), self.profiles_height())
         } else {
             (self.m.column().min(x1 - x0), self.m.sheet())
         };
@@ -734,15 +748,17 @@ impl Settings {
         self.page_rows().find(animated).map(|row| (row, None))
     }
 
-    /// Every row of the page, in every section, and of the widget whose
+    /// Every row the page shows, in every section, and of the widget whose
     /// settings show.
     pub(super) fn page_rows(&self) -> impl Iterator<Item = &'static Row> + use<> {
         let widget = self
             .selected
             .as_deref()
             .map_or(&[][..], |n| self.rows_of(n));
+        let profiles = self.has_profiles();
         (self.tabs().iter())
             .flat_map(|t| t.groups)
+            .filter(move |g| shows(g, profiles))
             .flat_map(|g| g.rows)
             .chain(widget)
     }
@@ -788,6 +804,13 @@ impl Settings {
             }
             let card = super::schemes::card_at(sheet, local);
             return Some(card.map_or(Hit::Sheet, Hit::Scheme));
+        }
+        if self.profile_list.is_some() {
+            let sheet = self.sheet(size);
+            if !contains(sheet, local) {
+                return None;
+            }
+            return Some(self.profile_hit(sheet, local));
         }
         if let Some(kind) = self.picking {
             let sheet = self.sheet(size);
@@ -879,6 +902,12 @@ pub(super) fn heading_rect(m: Metrics, x0: f32, x1: f32, y: f32) -> [Point; 2] {
 /// Whether section `tab` holds motions, whose animation it shows.
 fn animated(tab: &Tab) -> bool {
     (tab.groups.iter()).any(|g| g.rows.iter().any(|r| demo::shows(r.path)))
+}
+
+/// Whether group `g` shows: the profiles' only where there are `profiles`,
+/// which only a settings file has beside it.
+fn shows(g: &Group, profiles: bool) -> bool {
+    profiles || !(g.rows.iter()).any(|r| matches!(r.control, Control::Profiles))
 }
 
 fn first_row(tabs: &'static [Tab], tab: usize) -> Option<&'static Row> {

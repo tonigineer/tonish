@@ -18,6 +18,8 @@ mod widgets;
 use engine::{Output, OutputId};
 use serde::Deserialize;
 
+use crate::profiles::DEFAULT as DEFAULT_PROFILE;
+
 pub use animation::*;
 pub use check::*;
 pub use look::*;
@@ -90,7 +92,13 @@ pub fn stand_in() -> Output {
 /// The shipped file's settings, for the stand-in monitor.
 impl Default for Config {
     fn default() -> Self {
-        evaluate(DEFAULT, "=default-config.luau", &stand_in(), None)
-            .expect("the shipped default-config.luau runs")
+        evaluate(
+            DEFAULT,
+            "=default-config.luau",
+            &stand_in(),
+            DEFAULT_PROFILE,
+            None,
+        )
+        .expect("the shipped default-config.luau runs")
     }
 }

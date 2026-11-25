@@ -362,6 +362,8 @@ declare monitor: {
     scale: number,
 }
 
+declare profile: string
+
 declare Look: {
     Soft: Look,
     Bold: Look,

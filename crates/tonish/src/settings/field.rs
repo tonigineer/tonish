@@ -32,6 +32,8 @@ pub(super) enum Field {
     /// The hex of the picker of any colour, in the sheet of colours the
     /// row's button opened.
     Hex,
+    /// The name of the profile on line `usize` of the profiles' sheet.
+    Profile(usize),
 }
 
 /// What a field says under it, as wide as `width`: what its text comes
@@ -48,6 +50,7 @@ impl Edit {
         match self.field {
             Field::Row => Hit::Field(self.path),
             Field::Hex => Hit::HexField,
+            Field::Profile(_) => Hit::ProfileField,
         }
     }
 }
@@ -341,6 +344,9 @@ impl Settings {
         };
         if edit.field == Field::Hex {
             return self.commit_hex(edit, stay);
+        }
+        if let Field::Profile(i) = edit.field {
+            return self.commit_profile(edit, i, stay);
         }
         let Some(Row {
             control: Control::Text(check),

@@ -14,7 +14,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 /// One enum for both ends, so that the words `tonish msg` sends and the
 /// words the shell understands cannot drift apart: the shell parses a line
 /// with clap too.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Subcommand)]
+#[derive(Clone, Debug, PartialEq, Eq, Subcommand)]
 pub enum Message {
     /// Close all panels and end tonish
     Quit,
@@ -66,6 +66,12 @@ pub enum Message {
     },
     /// How Hyprland tiles the workspace in view on the focused monitor: read it again and print the layout, which shows a change on the bar at once, as Hyprland tells none
     Layout,
+    /// Switch to the profile NAME, or print the active profile and the others
+    Profile {
+        /// The profile's name, which may have spaces in it
+        #[arg(value_name = "NAME")]
+        name: Vec<String>,
+    },
 }
 
 /// What every widget on the bar answers to, as in `tonish msg clock toggle`
@@ -131,7 +137,7 @@ struct Line {
 
 impl Message {
     /// The line that carries it: its words, as `tonish msg` takes them.
-    pub fn line(self) -> String {
+    pub fn line(&self) -> String {
         match self {
             Message::Quit => "quit".into(),
             Message::Redraw => "redraw".into(),
@@ -146,6 +152,8 @@ impl Message {
             Message::Vim => "vim".into(),
             Message::Notifications { action } => format!("notifications {}", action.name()),
             Message::Layout => "layout".into(),
+            Message::Profile { name } if name.is_empty() => "profile".into(),
+            Message::Profile { name } => format!("profile {}", name.join(" ")),
         }
     }
 
@@ -182,7 +190,7 @@ pub fn socket_from_env() -> Option<PathBuf> {
 /// `tonish msg quit && tonish` starts the new one after the old is gone.
 /// The shell's answer, unless it is just `ok`. An answer that starts with
 /// `error:` is an error.
-pub fn send(socket: &Path, message: Message) -> Result<Option<String>, String> {
+pub fn send(socket: &Path, message: &Message) -> Result<Option<String>, String> {
     let mut stream = UnixStream::connect(socket)
         .map_err(|e| format!("no tonish answers at {}: {e}", socket.display()))?;
     writeln!(stream, "{}", message.line()).map_err(|e| e.to_string())?;
@@ -210,6 +218,10 @@ mod tests {
             Message::Hud,
             Message::Vim,
             Message::Layout,
+            Message::Profile { name: Vec::new() },
+            Message::Profile {
+                name: vec!["Profile".into(), "2".into()],
+            },
         ];
         for &action in Action::value_variants() {
             messages.push(Message::Clock { action });
@@ -268,7 +280,7 @@ mod tests {
 
     #[test]
     fn sending_without_a_tonish_names_the_socket() {
-        let err = send(Path::new("/nonexistent/tonish.sock"), Message::Quit).unwrap_err();
+        let err = send(Path::new("/nonexistent/tonish.sock"), &Message::Quit).unwrap_err();
         assert!(
             err.starts_with("no tonish answers at /nonexistent/tonish.sock"),
             "{err}"

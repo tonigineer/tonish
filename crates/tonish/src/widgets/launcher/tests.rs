@@ -119,6 +119,21 @@ fn tab_completes_a_command_with_its_mark() {
     assert_eq!(s.typed(), ":hud");
 }
 
+/// A profile's name, which the shell hands over as the field opens, as
+/// the end of its command.
+#[test]
+fn tab_completes_a_profile_s_name() {
+    let mut s = opened(&[], &[]);
+    s.profiles = vec!["Home".into(), "Work".into()];
+    typing(&mut s, ":profile w");
+    s.edit(Key::Tab);
+    assert_eq!(s.typed(), ":profile Work");
+    match s.choose(0, Some(false)) {
+        Some(Choice::Shell(h)) => assert_eq!(h.act, Act::Profile("Work".into())),
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
 fn a_row_chosen_is_an_app_a_command_or_one_for_the_shell() {
     let mut s = opened(&["Files"], &[past("htop", true)]);

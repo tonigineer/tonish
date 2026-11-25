@@ -234,6 +234,7 @@ mod tests {
                 "return {}",
                 "=config.luau",
                 &config::stand_in(),
+                crate::profiles::DEFAULT,
                 Some(&written.luau()),
             )
             .unwrap_or_else(|e| panic!("{}: {e}", p.name));

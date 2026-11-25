@@ -132,7 +132,8 @@ pub(super) const TIME: Duration = Duration::from_millis(500);
 /// The same, for a script that keeps allocating.
 pub(super) const MEMORY: usize = 64 << 20;
 
-/// Runs the script for `monitor`. `name` is the chunk name its errors
+/// Runs the script for `monitor`, in the profile named `profile`, whose
+/// changes, `changes`, go over it. `name` is the chunk name its errors
 /// start with, `@` and a path for a file.
 ///
 /// At a scale other than 1 it runs twice, the second time with the monitor
@@ -145,9 +146,10 @@ pub fn evaluate(
     text: &str,
     name: &str,
     monitor: &Output,
+    profile: &str,
     changes: Option<&str>,
 ) -> Result<Config, String> {
-    let config = evaluate_once(text, name, monitor, changes)?;
+    let config = evaluate_once(text, name, monitor, profile, changes)?;
     if config.scale == 1.0 {
         return Ok(config);
     }
@@ -157,7 +159,7 @@ pub fn evaluate(
     };
     Ok(Config {
         scale: config.scale,
-        ..evaluate_once(text, name, &monitor, changes)?
+        ..evaluate_once(text, name, &monitor, profile, changes)?
     })
 }
 
@@ -170,9 +172,10 @@ pub(super) fn evaluate_once(
     text: &str,
     name: &str,
     monitor: &Output,
+    profile: &str,
     changes: Option<&str>,
 ) -> Result<Config, String> {
-    let lua = state(monitor).map_err(|e| format!("cannot run the settings: {e}"))?;
+    let lua = state(monitor, profile).map_err(|e| format!("cannot run the settings: {e}"))?;
     let shipped = run(&lua, DEFAULT, "=default-config.luau")?;
     let mine = run(&lua, text, name)?;
     rename(&mine, name)?;
@@ -207,7 +210,7 @@ pub(super) fn evaluate_once(
 
 /// A fresh state for every run, so that nothing one run leaves behind
 /// reaches the next.
-pub(super) fn state(monitor: &Output) -> mlua::Result<Lua> {
+pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     let lua = Lua::new();
     let m = lua.create_table()?;
     m.set("name", monitor.name.clone())?;
@@ -216,6 +219,7 @@ pub(super) fn state(monitor: &Output) -> mlua::Result<Lua> {
     m.set("scale", monitor.scale)?;
     // Before the sandbox, which makes the globals read-only.
     lua.globals().set("monitor", m)?;
+    lua.globals().set("profile", profile)?;
     constants(&lua, "Orientation", &ORIENTATION)?;
     constants(&lua, "Look", &LOOK)?;
     constants(&lua, "IconStyle", &ICON_STYLE)?;
@@ -471,8 +475,9 @@ pub(super) fn message(e: mlua::Error) -> String {
 pub fn read(path: &Path) -> Result<String, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let name = chunk(path);
-    evaluate(&text, &name, &stand_in(), None)?;
-    let lua = state(&stand_in()).map_err(|e| format!("cannot run the settings: {e}"))?;
+    evaluate(&text, &name, &stand_in(), DEFAULT_PROFILE, None)?;
+    let lua =
+        state(&stand_in(), DEFAULT_PROFILE).map_err(|e| format!("cannot run the settings: {e}"))?;
     let mine = run(&lua, &text, &name)?;
     for setting in retire(&mine)? {
         warn!(setting = %setting, file = %path.display(), "a setting tonish no longer has is left out");
