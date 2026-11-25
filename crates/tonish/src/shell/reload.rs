@@ -129,7 +129,7 @@ impl Shell {
             None if indicator => sound::Want::Volumes,
             None => sound::Want::Nothing,
         });
-        network::follow(self.holding(network::NAME).is_some());
+        network::follow(self.holding(network::NAME).map(|m| &m.config.network));
         vpn::follow(self.holding(vpn::NAME).is_some());
         bluetooth::follow(self.holding(bluetooth::NAME).is_some());
         tray::follow(self.holding(tray::NAME).is_some());

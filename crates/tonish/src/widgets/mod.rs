@@ -66,6 +66,14 @@ pub(crate) const LINE: f32 = 1.3;
 /// The least a widget keeps from either side of its room.
 const MARGIN: f32 = 2.0;
 
+/// `color` lit `amount` of the way toward the bar's text, as a wave running
+/// through a widget lights what it passes. The text's colour rather than
+/// white, which would vanish on a scheme's light side: the text stands out
+/// from the bar on either.
+pub(crate) fn toward_text(color: Rgba, amount: f32, theme: &Theme) -> Rgba {
+    color.mix(theme.on_surface, amount)
+}
+
 impl Fit {
     pub fn new(orientation: Orientation, room: f32) -> Self {
         Self {
@@ -410,6 +418,15 @@ pub trait Widget {
     /// How long from `now` until what it shows changes by itself, so that
     /// the shell draws it again then. `None` for never.
     fn next_change(&self, now: &Zoned) -> Option<Duration>;
+
+    /// Whether what it draws on the bar is in motion, which has the bar
+    /// drawn at the compositor's frames, as `animation.max_fps` caps them,
+    /// until no widget on it is. Asked after every draw of the bar, so it
+    /// is to cost no more than a look at a clock. A motion of its panel
+    /// comes through [`Widget::next_change`] instead.
+    fn moving(&self) -> bool {
+        false
+    }
 
     /// A press of `button` on it on the bar, `along` from its middle along
     /// the bar, for a widget whose parts each do something of their own.

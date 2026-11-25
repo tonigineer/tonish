@@ -11,8 +11,9 @@ use super::{Net, Reading};
 use crate::config::PingStyle;
 use crate::fonts::Face;
 use crate::panel::Orientation;
+use crate::theme::Theme;
 use crate::units::short;
-use crate::widgets::{Align, Fit, Pen};
+use crate::widgets::{Align, Fit, Pen, toward_text};
 
 /// Along a bar on the top or the bottom: the room at either end and between
 /// two pieces, and a column's step and width.
@@ -36,6 +37,21 @@ const BAR_STEP: f32 = 3.5;
 const BAR_W: f32 = 2.0;
 const BARS_W: f32 = (BARS - 1) as f32 * BAR_STEP + BAR_W;
 const BARS_H: f32 = 10.0;
+/// The sweep up a signal's lit bars at each answer, its figures picked by
+/// eye beside other looks: its crest crosses this many bars a second,
+/// lights those within this many bars of it, and at its height takes a bar
+/// this far toward the text's colour. It has passed the last bar within
+/// this many seconds.
+const SWEEP_SPEED: f32 = 9.0;
+const SWEEP_CREST: f32 = 1.2;
+const SWEEP_LIGHT: f32 = 0.55;
+pub(super) const SWEEP: f32 = 0.6;
+/// Behind a ping that went unanswered: how opaque its red is, and how
+/// opaque a signal's bars blink it first, fading to that in `BLINK`
+/// seconds.
+const LOST: f32 = 0.45;
+const LOST_BLINK: f32 = 0.8;
+const BLINK: f32 = 0.5;
 /// Down a side: how wide the histogram is at most, and how high each of
 /// its halves.
 pub(super) const ACROSS: f32 = 36.0;
@@ -199,7 +215,7 @@ impl Net {
     /// Behind a ping's bar: red while it goes unanswered.
     fn ping_back(&self, ping: Option<Option<f32>>, ink: Rgba) -> Rgba {
         if ping == Some(None) {
-            self.colors.get().bad.alpha(0.45)
+            self.colors.get().bad.alpha(LOST)
         } else {
             ink.alpha(0.09)
         }
@@ -226,29 +242,42 @@ impl Net {
         }
     }
 
-    /// The ping as a signal's bars from `(x, bottom)`, `h` high at the
-    /// most, `unit` their scale: the more lit, the quicker.
+    /// The ping of `r` as a signal's bars from `(x, bottom)`, `h` high at
+    /// the most, `unit` their scale: the more lit, the quicker. Each answer
+    /// sweeps up the lit bars and each loss blinks the rest, since a ping
+    /// as quick as the one before lights the same bars, and would not be
+    /// seen to come back.
     fn ping_bars(
         &self,
         scene: &mut Scene,
-        ping: Option<Option<f32>>,
+        r: &Reading,
         (x, bottom): (f32, f32),
         h: f32,
         unit: f32,
-        ink: Rgba,
+        theme: &Theme,
     ) {
-        let (lit, color) = match ping {
+        let ink = theme.on_surface;
+        let (lit, color) = match r.ping {
             Some(Some(ms)) => (signal(quality(ms)), self.ping_color(ms)),
             _ => (0, ink),
         };
-        let unlit = if ping == Some(None) {
-            self.colors.get().bad.alpha(0.45)
+        let unlit = if r.ping == Some(None) {
+            let blink = r.answered.map_or(0.0, |s| (1.0 - s / BLINK).max(0.0));
+            self.colors
+                .get()
+                .bad
+                .alpha(LOST + (LOST_BLINK - LOST) * blink)
         } else {
             ink.alpha(0.15)
         };
         for i in 0..BARS {
             let bh = h * (i + 1) as f32 / BARS as f32;
-            let c = if i < lit { color } else { unlit };
+            let c = if i < lit {
+                let crest = r.answered.map_or(0.0, |s| sweep(s, i));
+                toward_text(color, SWEEP_LIGHT * crest, theme)
+            } else {
+                unlit
+            };
             let x = x + i as f32 * BAR_STEP * unit;
             scene.push(bar(x, bottom - bh, BAR_W * unit, bh, c));
         }
@@ -333,7 +362,7 @@ impl Net {
                     self.ping_upright(scene, r.ping, [start + x, top, BESIDE_W * k, h], ink);
                 }
                 if let Some(x) = a.bars {
-                    self.ping_bars(scene, r.ping, (start + x, top + h), h, k, ink);
+                    self.ping_bars(scene, r, (start + x, top + h), h, k, pen.theme);
                 }
             }
             Orientation::Vertical => {
@@ -374,7 +403,7 @@ impl Net {
                 if let Some(y) = d.bars {
                     let x = center.x - BARS_W * u / 2.0;
                     let h = BARS_H * u;
-                    self.ping_bars(scene, r.ping, (x, top + y + h), h, u, ink);
+                    self.ping_bars(scene, r, (x, top + y + h), h, u, pen.theme);
                 }
             }
         }
@@ -385,6 +414,12 @@ impl Net {
 /// least, for an answer.
 fn signal(quality: f32) -> usize {
     1 + (quality * BARS as f32).min(BARS as f32 - 1.0) as usize
+}
+
+/// How far the sweep `since` seconds after an answer lights bar `i`, from
+/// 0 to 1 at its crest.
+fn sweep(since: f32, i: usize) -> f32 {
+    (1.0 - (since * SWEEP_SPEED - i as f32 - 0.5).abs() / SWEEP_CREST).max(0.0)
 }
 
 /// A box from `(x, y)`, `w` by `h`, with round ends.
@@ -462,9 +497,11 @@ impl Columns {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Palette;
     use super::*;
     use crate::config::Config;
     use crate::testing::with_pen;
+    use crate::widgets::Widget;
 
     fn net(orientation: Orientation, room: f32, style: PingStyle) -> Net {
         let mut c = Config::default().net;
@@ -538,6 +575,93 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A ping that lights all four bars.
+    const QUICK: Option<Option<f32>> = Some(Some(5.0));
+
+    /// The colours of the signal's bars, from the left, for `ping` answered
+    /// `since` seconds before.
+    fn bars(ping: Option<Option<f32>>, since: Option<f32>) -> Vec<Rgba> {
+        let n = net(Orientation::Horizontal, 28.0, PingStyle::Bars);
+        let r = Reading {
+            ping,
+            answered: since,
+            ..Reading::default()
+        };
+        let mut scene = Scene::new();
+        n.ping_bars(&mut scene, &r, (0.0, 10.0), 10.0, 1.0, &Theme::builtin());
+        scene.shapes.iter().map(|s| s.color()).collect()
+    }
+
+    /// How far `c` is from the text's colour, which the sweep lights a bar
+    /// toward.
+    fn from_text(c: Rgba) -> u32 {
+        let t = Theme::builtin().on_surface;
+        [(c.r, t.r), (c.g, t.g), (c.b, t.b), (c.a, t.a)]
+            .iter()
+            .map(|&(a, b)| u32::from(a.abs_diff(b)))
+            .sum()
+    }
+
+    #[test]
+    fn an_answer_sweeps_the_lit_bars_from_the_left() {
+        let rest = bars(QUICK, None);
+        assert_eq!(rest, [rest[0]; BARS], "all four lit, in one colour");
+        let early = bars(QUICK, Some(0.05));
+        assert!(from_text(early[0]) < from_text(rest[0]), "{early:?}");
+        assert!(from_text(early[0]) < from_text(early[3]), "{early:?}");
+        let late = bars(QUICK, Some(0.35));
+        assert!(from_text(late[3]) < from_text(late[0]), "{late:?}");
+        assert_eq!(late[0], rest[0], "the first is behind it");
+    }
+
+    #[test]
+    fn the_sweep_is_gone_after_0_6_s() {
+        let rest = bars(QUICK, None);
+        for since in [SWEEP, 0.7, 5.0] {
+            assert_eq!(bars(QUICK, Some(since)), rest, "{since}");
+        }
+        let n = net(Orientation::Horizontal, 28.0, PingStyle::Bars);
+        super::super::traffic::pinged(Some(5.0));
+        assert!(n.moving());
+        let start = std::time::Instant::now();
+        assert!(crate::testing::until(|| !n.moving()));
+        // Give or take the waits between two looks.
+        let over = start.elapsed().as_secs_f32();
+        assert!((SWEEP - 0.05..SWEEP + 0.2).contains(&over), "{over}");
+    }
+
+    #[test]
+    fn a_lost_ping_blinks_the_bars_red_and_leaves_them_faint() {
+        let bad = Palette::default().bad;
+        let alphas = |since| -> Vec<u8> {
+            let colors = bars(Some(None), since);
+            assert!(colors.iter().all(|c| c.alpha(1.0) == bad), "{colors:?}");
+            colors.iter().map(|c| c.a).collect()
+        };
+        assert_eq!(alphas(Some(0.0)), [bad.alpha(LOST_BLINK).a; BARS]);
+        let fading = alphas(Some(BLINK / 2.0))[0];
+        assert!(fading < bad.alpha(LOST_BLINK).a && fading > bad.alpha(LOST).a);
+        for since in [Some(BLINK), Some(3.0), None] {
+            assert_eq!(alphas(since), [bad.alpha(LOST).a; BARS], "{since:?}");
+        }
+    }
+
+    /// The thin bar and the upright one show no answer coming back, and
+    /// without the ping, nothing shows it.
+    #[test]
+    fn only_bars_move() {
+        let nets = STYLES.map(|style| net(Orientation::Horizontal, 28.0, style));
+        let mut c = Config::default().net;
+        (c.ping, c.ping_style) = (false, PingStyle::Bars);
+        let fit = Fit::new(Orientation::Horizontal, 28.0);
+        let unpinged = with_pen(|pen| Net::new(&c, fit, 12.0, pen.fonts));
+        super::super::traffic::pinged(Some(5.0));
+        for (style, n) in STYLES.iter().zip(&nets) {
+            assert_eq!(n.moving(), *style == PingStyle::Bars, "{style:?}");
+        }
+        assert!(!unpinged.moving());
     }
 
     #[test]

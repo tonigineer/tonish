@@ -112,6 +112,9 @@ struct Traffic {
     /// pings kept, which were answered.
     ping: Option<Option<f32>>,
     answers: VecDeque<bool>,
+    /// When the last ping was answered or given up on, which a signal's
+    /// bars sweep or blink from.
+    answered_at: Option<Instant>,
 }
 
 /// What the widget draws: the figures at one moment.
@@ -131,6 +134,9 @@ pub(crate) struct Reading {
     pub(crate) down: f32,
     pub(crate) totals: (u64, u64),
     pub(crate) ping: Option<Option<f32>>,
+    /// How many seconds before the reading the last ping was answered or
+    /// given up on.
+    pub(crate) answered: Option<f32>,
     /// Of the pings kept, how many were sent and how many went unanswered.
     pub(crate) asked: usize,
     pub(crate) lost: usize,
@@ -232,6 +238,7 @@ impl Traffic {
 
     fn answered(&mut self, ms: Option<f32>) {
         self.ping = Some(ms);
+        self.answered_at = Some(Instant::now());
         if self.answers.len() == PINGS {
             self.answers.pop_front();
         }
@@ -258,6 +265,7 @@ impl Traffic {
             down: self.down,
             totals: self.totals,
             ping: self.ping,
+            answered: (self.answered_at).map(|at| now.saturating_duration_since(at).as_secs_f32()),
             asked: self.answers.len(),
             lost: self.answers.iter().filter(|a| !**a).count(),
             every: self.every.clone(),
@@ -273,6 +281,17 @@ impl Traffic {
 /// The figures now, with the last `n` seconds.
 pub(super) fn reading(n: usize) -> Reading {
     lock(state()).reading(n, Instant::now())
+}
+
+/// When the last ping was answered or given up on, if one was.
+pub(super) fn answered_at() -> Option<Instant> {
+    lock(state()).answered_at
+}
+
+/// Has a ping answered in `ms`, or given up on for `None`, now.
+#[cfg(test)]
+pub(super) fn pinged(ms: Option<f32>) {
+    lock(state()).answered(ms);
 }
 
 /// Every interface there is, as last read.
@@ -529,6 +548,18 @@ vethab12: 70     1    0    0    0     0          0         0       80       1   
         assert_eq!(t.seconds.len(), KEPT);
         assert_eq!(t.taken, KEPT as u64 + 5);
         assert_eq!(t.reading(60, at(KEPT as u64 + 6)).taken, t.taken);
+    }
+
+    #[test]
+    fn an_answer_or_a_loss_marks_its_time() {
+        for ms in [Some(12.0), None] {
+            let mut t = Traffic::default();
+            assert_eq!(t.reading(1, Instant::now()).answered, None, "before any");
+            t.answered(ms);
+            let at = t.answered_at.expect("marked");
+            let r = t.reading(1, at + Duration::from_millis(250));
+            assert_eq!((r.ping, r.answered), (Some(ms), Some(0.25)), "{ms:?}");
+        }
     }
 
     #[test]

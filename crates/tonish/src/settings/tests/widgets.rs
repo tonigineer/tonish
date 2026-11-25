@@ -528,6 +528,22 @@ fn the_layout_s_rows_set_what_they_show() {
     );
 }
 
+/// On the network's settings: each toggle turns its setting on at a press.
+#[test]
+fn the_network_s_rows_read_and_set_what_they_show() {
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    for path in ["network.capsule", "network.label", "network.signal"] {
+        let at = control(&mut s, path);
+        let on = Response::Change(vec![(path, Value::Bool(true))]);
+        assert_eq!(press(&mut s, at, &config), on, "{path}");
+        (row(path).set)(&mut config, &Value::Bool(true));
+        assert_eq!((row(path).get)(&config), Value::Bool(true), "{path}");
+    }
+    let n = &config.network;
+    assert!(n.capsule && n.label && n.signal);
+}
+
 /// On the notifications' settings: each toggle turns its setting at a
 /// press, and each slider sets its number, which it shows in its unit.
 #[test]

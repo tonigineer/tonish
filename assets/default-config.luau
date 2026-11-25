@@ -376,6 +376,12 @@ local settings: Settings = {
         -- The connection's name after its picture, on a bar along the top
         -- or the bottom.
         label = false,
+
+        -- The Wi-Fi network's signal in dBm, such as -56 dBm, after the
+        -- picture, on a bar along the top or the bottom: the nearer 0, the
+        -- stronger. tonish reads it from the kernel every 5 seconds while
+        -- on Wi-Fi.
+        signal = false,
     },
 
     -- The VPN, "vpn" in `widgets`: a shield on the bar, checked while a VPN

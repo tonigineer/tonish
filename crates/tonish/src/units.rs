@@ -76,6 +76,11 @@ pub(crate) fn millis(ms: f32) -> String {
     }
 }
 
+/// A radio's signal, in dBm: "-56 dBm".
+pub(crate) fn dbm(dbm: i32) -> String {
+    format!("{dbm} dBm")
+}
+
 /// How long `secs` is, in its two largest units: "42 s", "3 min 5 s",
 /// "2 h 7 min", "3 d 4 h".
 pub(crate) fn duration(secs: u64) -> String {

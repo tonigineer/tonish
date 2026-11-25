@@ -150,6 +150,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         network: NetworkSettings {
             capsule: false,
             label: false,
+            signal: false,
         },
         vpn: VpnSettings {
             capsule: false,
@@ -374,6 +375,8 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&shipped.get("theme").unwrap()), theme);
     let os = ["capsule", "color", "logo"];
     assert_eq!(keys(&shipped.get("os").unwrap()), os);
+    let network = ["capsule", "label", "signal"];
+    assert_eq!(keys(&shipped.get("network").unwrap()), network);
     let spacer = ["unused", "width"];
     assert_eq!(keys(&shipped.get("spacer").unwrap()), spacer);
     let hover = [

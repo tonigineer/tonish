@@ -89,6 +89,14 @@ impl Shell {
         true
     }
 
+    /// Whether a widget on the bar that is surface `surface` of monitor
+    /// `output` is in motion.
+    pub(super) fn widgets_moving(&self, output: OutputId, surface: SurfaceId) -> bool {
+        (self.monitors.get(&output))
+            .and_then(|m| m.panel(surface))
+            .is_some_and(|p| p.components.iter().any(Component::moving))
+    }
+
     /// Every bar that holds widget `name` draws again, and its panel, where
     /// it shows.
     pub(super) fn redraw_widget(&mut self, name: &'static str) {

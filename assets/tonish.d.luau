@@ -174,6 +174,7 @@ export type Settings = {
     network: {
         capsule: boolean?,
         label: boolean?,
+        signal: boolean?,
     }?,
     bluetooth: {
         capsule: boolean?,

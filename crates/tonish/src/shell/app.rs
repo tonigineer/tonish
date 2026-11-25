@@ -632,13 +632,16 @@ impl App for Shell {
                         && (self.demo()
                             || (self.content == Content::Settings && self.settings.moving())))
             }
-            On::Surface(output, _) => match self.extra(on) {
+            On::Surface(output, surface) => match self.extra(on) {
                 Some(Extra::Hud) => true,
                 Some(Extra::Tab) => self.tab_moving(output),
                 Some(Extra::Indicator) => self.indicator_moving(),
                 Some(Extra::Notifications) => self.column_moving(),
                 Some(Extra::Edge) => false,
-                None => launcher::moving() && launcher::output() == Some(output),
+                None => {
+                    (launcher::moving() && launcher::output() == Some(output))
+                        || self.widgets_moving(output, surface)
+                }
             },
         }
     }

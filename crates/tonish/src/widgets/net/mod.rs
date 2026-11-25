@@ -280,4 +280,11 @@ impl Widget for Net {
     fn next_change(&self, _now: &Zoned) -> Option<Duration> {
         Some(Duration::from_millis(100))
     }
+
+    /// While a signal's bars sweep or blink after a ping, which at ten
+    /// frames a second would be a jerk of five steps.
+    fn moving(&self) -> bool {
+        self.style() == Some(PingStyle::Bars)
+            && traffic::answered_at().is_some_and(|at| at.elapsed().as_secs_f32() < bar::SWEEP)
+    }
 }

@@ -21,4 +21,12 @@ pub(in crate::settings) const ROWS: &[Row] = &[
         control: Control::Toggle,
         get: |c| Value::Bool(c.network.label),
     },
+    Row {
+        path: "network.signal",
+        about: "The Wi-Fi network's signal in dBm after its picture on a bar along the top or the bottom, such as -56 dBm: the nearer 0, the stronger. It is read from the kernel every 5 seconds while on Wi-Fi.",
+        set: |c, v| c.network.signal = *v == Value::Bool(true),
+        label: "Signal",
+        control: Control::Toggle,
+        get: |c| Value::Bool(c.network.signal),
+    },
 ];

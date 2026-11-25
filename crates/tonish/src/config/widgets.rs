@@ -599,6 +599,9 @@ pub struct NetworkSettings {
     pub capsule: bool,
     /// The connection's name after its picture on the bar.
     pub label: bool,
+    /// The Wi-Fi signal in dBm after the picture on the bar, which the
+    /// network reader then takes from the kernel every few seconds.
+    pub signal: bool,
 }
 
 /// The VPN, "vpn" in the widget lists: NetworkManager's VPNs and Proton's

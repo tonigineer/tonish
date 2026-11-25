@@ -2,6 +2,7 @@ use super::*;
 use crate::icons::symbols::{Symbol, drawn};
 use crate::panel::Component;
 use crate::shell::hover::HOVER;
+use crate::widgets::network;
 
 /// Where on DP-1's bar the component `is` picks sits, and how long it is.
 fn placed(shell: &Shell, is: impl Fn(&Component) -> bool) -> Option<((f32, f32), f32)> {
@@ -207,6 +208,42 @@ fn the_traffic_is_gathered_only_for_a_bar_that_holds_its_widget() {
         None,
         "not on the shipped bar"
     );
+}
+
+/// The network in the middle of the bar, beside the traffic without its
+/// ping, which would reach the network, and the clock, drawn on Wi-Fi at
+/// `signal`.
+fn network_on_wifi(signal: u8) -> (Shell, On) {
+    let source = r#"return { widgets = { left = {}, center = { "network", "net", "clock" }, right = {} },
+        net = { ping = false } }"#;
+    let mut shell = shell_on_dp1(source);
+    let on = panel_on(&mut shell);
+    network::show_wifi(signal);
+    paint(&mut shell, on);
+    (shell, on)
+}
+
+/// The network's sonar sends a wave out as the signal moves by an arc.
+#[test]
+fn a_bar_draws_frames_while_a_widget_on_it_moves() {
+    let (mut shell, on) = network_on_wifi(82);
+    network::show_wifi(30);
+    paint(&mut shell, on);
+    assert!(shell.animating(on), "while the wave runs");
+    let start = Instant::now();
+    assert!(crate::testing::until(|| !shell.animating(on)));
+    let over = start.elapsed();
+    assert!(over < std::time::Duration::from_secs(1), "{over:?}");
+}
+
+#[test]
+fn a_bar_at_rest_asks_for_no_frames() {
+    let (mut shell, on) = network_on_wifi(82);
+    assert!(!shell.animating(on), "a first draw");
+    // As many arcs as before.
+    network::show_wifi(70);
+    paint(&mut shell, on);
+    assert!(!shell.animating(on), "a reading with no change to show");
 }
 
 #[test]

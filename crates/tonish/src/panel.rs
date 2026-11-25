@@ -731,6 +731,10 @@ impl Component {
         }
     }
 
+    pub fn moving(&self) -> bool {
+        self.widget().is_some_and(Widget::moving)
+    }
+
     pub fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
         match self {
             Component::Clock(c) => c.draw(scene, center, pen),

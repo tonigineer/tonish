@@ -1,7 +1,9 @@
 //! NetworkManager, through nmcli: the wired, wireless and VPN devices with
 //! their connections and addresses, the Wi-Fi radio and the networks in
 //! reach. `nmcli monitor` prints a line at every change, after which all of
-//! it is read again, as the sound follows `pactl subscribe`.
+//! it is read again, as the sound follows `pactl subscribe`. The Wi-Fi
+//! signal in dBm, which NetworkManager gives only as a percentage, comes
+//! from the kernel instead, on a timer, since no change is told of it.
 
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -12,6 +14,7 @@ use std::time::Duration;
 use tracing::{debug, info, warn};
 
 use crate::children::{self, Follower};
+use crate::config::NetworkSettings;
 use crate::sync::{self, lock, wait};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +67,9 @@ pub(super) struct Net {
     /// The interface the internet's traffic goes out of, which a VPN's is
     /// only while it carries it, as a mesh such as Tailscale's does not.
     pub route: String,
+    /// The signal of the Wi-Fi card in use, in dBm, while the bar shows it
+    /// and the kernel tells it.
+    pub dbm: Option<i32>,
 }
 
 impl Net {
@@ -100,6 +106,11 @@ impl Net {
     pub fn signal(&self) -> Option<u8> {
         self.networks.iter().find(|n| n.in_use).map(|n| n.signal)
     }
+
+    /// The Wi-Fi card that is the connection the bar shows, where one is.
+    pub fn wifi_in_use(&self) -> Option<&Device> {
+        self.primary().filter(|d| d.kind == Kind::Wifi)
+    }
 }
 
 /// None until first read; then what was read, or why nothing could be.
@@ -110,16 +121,31 @@ static START: Once = Once::new();
 static DIRTY: Mutex<bool> = Mutex::new(false);
 static WAKE: Condvar = Condvar::new();
 static FOLLOWER: Follower = Follower::new();
+/// Whether the bar shows the Wi-Fi signal in dBm, which the reader then
+/// takes from the kernel every [`SIGNAL_EVERY`] while on Wi-Fi.
+static SIGNAL: AtomicBool = AtomicBool::new(false);
+/// A signal drifts, and reading it more often would show its noise as
+/// change.
+const SIGNAL_EVERY: Duration = Duration::from_secs(5);
+/// What the kernel knows of each wireless card, the signal among it: one
+/// read of a small file, with no program started. nl80211 would tell it
+/// too, but through a netlink crate tonish would take for this one figure,
+/// and so would `iw`, which few machines have.
+const WIRELESS: &str = "/proc/net/wireless";
 
 pub(super) fn net() -> Option<Result<Net, String>> {
     lock(&NET).clone()
 }
 
-/// Follows the network while a bar holds the widget, from the first time
-/// one does. While none does, `nmcli monitor` stops and both threads rest;
-/// once one does again, it is read again for what changed meanwhile.
-pub(crate) fn follow(wanted: bool) {
-    if FOLLOWER.want(wanted) {
+/// Follows the network as `settings` say, the settings of a bar that holds
+/// the widget, from the first time one does. While none does, `nmcli
+/// monitor` stops and both threads rest; once one does again, it is read
+/// again for what changed meanwhile, as it is for the signal once the bar
+/// shows it.
+pub(crate) fn follow(settings: Option<&NetworkSettings>) {
+    let signal = settings.is_some_and(|s| s.signal);
+    let shown = SIGNAL.swap(signal, Ordering::Relaxed) != signal && signal;
+    if FOLLOWER.want(settings.is_some()) || shown {
         if START.is_completed() {
             ask();
         }
@@ -164,7 +190,13 @@ fn start() {
         loop {
             let mut dirty = lock(&DIRTY);
             while !*dirty {
-                dirty = wait(&WAKE, dirty, None);
+                let every = signal_followed().then_some(SIGNAL_EVERY);
+                dirty = wait(&WAKE, dirty, every);
+                if !*dirty && every.is_some() {
+                    drop(dirty);
+                    resignal();
+                    dirty = lock(&DIRTY);
+                }
             }
             *dirty = false;
             drop(dirty);
@@ -187,6 +219,72 @@ fn start() {
             }
         }
     });
+}
+
+/// Whether the reader takes the signal on a timer: the bar shows it, a bar
+/// holds the widget, and Wi-Fi is the connection in use.
+fn signal_followed() -> bool {
+    SIGNAL.load(Ordering::Relaxed)
+        && FOLLOWER.wanted()
+        && (lock(&NET).as_ref())
+            .is_some_and(|n| n.as_ref().is_ok_and(|n| n.wifi_in_use().is_some()))
+}
+
+/// Takes the signal of the Wi-Fi card in use from the kernel again, and has
+/// the widget drawn again where it changed.
+fn resignal() {
+    let device = lock(&NET)
+        .as_ref()
+        .and_then(|n| n.as_ref().ok())
+        .and_then(Net::wifi_in_use)
+        .map(|d| d.name.clone());
+    let Some(device) = device else {
+        return;
+    };
+    // Read outside the lock, which every draw takes.
+    let dbm = dbm(&device);
+    let mut kept = lock(&NET);
+    // NetworkManager may have been read again meanwhile, off this card.
+    let Some(Ok(n)) = kept
+        .as_mut()
+        .filter(|n| (n.as_ref().ok().and_then(Net::wifi_in_use)).is_some_and(|d| d.name == device))
+    else {
+        return;
+    };
+    if n.dbm != dbm {
+        n.dbm = dbm;
+        drop(kept);
+        debug!(dbm = ?dbm, "wi-fi signal");
+        tell();
+    }
+}
+
+/// The signal of Wi-Fi card `device` in dBm, as the kernel last heard it,
+/// where it tells it.
+fn dbm(device: &str) -> Option<i32> {
+    wireless_dbm(&std::fs::read_to_string(WIRELESS).ok()?, device)
+}
+
+/// The signal of Wi-Fi card `device` in dBm, from `text` as
+/// `/proc/net/wireless` has it, for a card that is associated to a network
+/// and whose driver gives its signal in dBm.
+///
+/// The kernel prints a line for each card: its name and status, then its
+/// link's quality, level and noise, each with a mark after it
+/// (`net/wireless/wext-proc.c`). The mark after the level is a dot only
+/// where the level was heard, which it never is for a card that is not
+/// associated (`cfg80211_wireless_stats`). The level comes out below 0
+/// only where it is in dBm, which it is printed less 256 for: a driver
+/// that gives its signal in units of its own prints it from 0 up.
+pub(super) fn wireless_dbm(text: &str, device: &str) -> Option<i32> {
+    // Two lines of headings, then one a card.
+    let fields = (text.lines().skip(2))
+        .filter_map(|l| l.split_once(':'))
+        .find(|(name, _)| name.trim() == device)?
+        .1;
+    let level = fields.split_whitespace().nth(2)?;
+    let dbm: i32 = level.strip_suffix('.')?.parse().ok()?;
+    (dbm < 0).then_some(dbm)
 }
 
 fn refresh() {
@@ -349,13 +447,18 @@ fn read() -> Result<Net, String> {
             }
         }
     }
-    Ok(Net {
+    let mut net = Net {
         devices,
         radio,
         networks,
         known,
         route: route(),
-    })
+        dbm: None,
+    };
+    if SIGNAL.load(Ordering::Relaxed) {
+        net.dbm = net.wifi_in_use().and_then(|d| dbm(&d.name));
+    }
+    Ok(net)
 }
 
 /// The SSIDs of the Wi-Fi connections NetworkManager keeps. A connection's
@@ -643,6 +746,7 @@ pub(super) fn sample() -> Net {
         radio: true,
         networks: vec![network("Home", 82, false), network("Neighbours", 40, false)],
         route: "eno2".into(),
+        dbm: None,
     }
 }
 
@@ -657,6 +761,81 @@ pub(super) mod tests {
     /// Has the widget show `net` as NetworkManager's.
     pub(in super::super) fn read(net: Net) {
         *lock(&NET) = Some(Ok(net));
+    }
+
+    /// The sample on Wi-Fi rather than the wire: wlan0 connected to Home at
+    /// `signal`, which the traffic goes out of.
+    pub(in super::super) fn on_wifi(signal: u8) -> Net {
+        let mut n = sample();
+        n.devices[0].state = State::Disconnected;
+        n.devices[1].state = State::Connected;
+        n.devices[1].connection = "Home".into();
+        n.networks[0].in_use = true;
+        n.networks[0].signal = signal;
+        n.route = "wlan0".into();
+        n
+    }
+
+    /// `/proc/net/wireless` with wlan0 associated, its level heard at -56
+    /// dBm, and wlp2s0 not, whose driver gave nothing, as
+    /// `net/wireless/wext-proc.c` prints them.
+    const WIRELESS: &str = "\
+Inter-| sta-|   Quality        |   Discarded packets               | Missed | WE
+ face | tus | link level noise |  nwid  crypt   frag  retry   misc | beacon | 22
+ wlan0: 0000   54.  -56.  -256        0      0      0      0      0        0
+wlp2s0: 0000    0     0     0         0      0      0      0      0        0
+";
+
+    #[test]
+    fn the_level_of_an_associated_card_is_its_dbm() {
+        assert_eq!(wireless_dbm(WIRELESS, "wlan0"), Some(-56));
+        // A level not heard since the last reading keeps no dot.
+        let stale = WIRELESS.replace("-56.", "-56 ");
+        assert_eq!(wireless_dbm(&stale, "wlan0"), None);
+    }
+
+    #[test]
+    fn a_card_not_associated_gives_no_dbm() {
+        assert_eq!(wireless_dbm(WIRELESS, "wlp2s0"), None);
+        // A driver that gives its signal in units of its own, from 0 up.
+        let own = WIRELESS.replace("-56.", " 60.");
+        assert_eq!(wireless_dbm(&own, "wlan0"), None);
+    }
+
+    #[test]
+    fn no_line_for_the_device_gives_no_dbm() {
+        assert_eq!(wireless_dbm(WIRELESS, "wlan1"), None);
+        assert_eq!(wireless_dbm(WIRELESS, "lan0"), None);
+        let headings: String = WIRELESS
+            .lines()
+            .take(2)
+            .map(|l| l.to_owned() + "\n")
+            .collect();
+        assert_eq!(wireless_dbm(&headings, "wlan0"), None);
+        assert_eq!(wireless_dbm("", "wlan0"), None);
+    }
+
+    /// The kernel is read on a timer only while all three hold: a bar shows
+    /// the signal, a bar holds the widget, and Wi-Fi is in use.
+    #[test]
+    fn the_signal_is_read_on_a_timer_only_on_wi_fi_with_its_setting_on_a_bar() {
+        let off = crate::config::Config::default().network;
+        let on = NetworkSettings {
+            signal: true,
+            ..off.clone()
+        };
+        read(on_wifi(82));
+        follow(None);
+        assert!(!signal_followed(), "on no bar");
+        follow(Some(&off));
+        assert!(!signal_followed(), "without its setting");
+        follow(Some(&on));
+        assert!(signal_followed());
+        read(sample());
+        assert!(!signal_followed(), "on a wire");
+        read(on_wifi(82));
+        follow(None);
+        assert!(!signal_followed(), "on no bar again");
     }
 
     /// What the presses asked NetworkManager for since this was last asked.
