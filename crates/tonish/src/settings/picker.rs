@@ -209,7 +209,7 @@ pub(super) fn preview(
                 set,
                 style,
                 side: SAMPLE,
-                color: config.icons.color.clone(),
+                ..Symbols::from_config(config)
             };
             let color = symbols.rest(pen.theme).faded(fade);
             let n = ((width + SAMPLE_GAP) / (SAMPLE + SAMPLE_GAP)).floor() as usize;

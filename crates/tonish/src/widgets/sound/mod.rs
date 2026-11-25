@@ -13,11 +13,12 @@ use std::time::{Duration, Instant};
 use jiff::Zoned;
 use renderer::{Bitmap, Point, Rgba, RoundedRect, Scene, Shape, Window};
 
+use super::icon_badge::{self, Corner, Inside};
 use super::sheet::{self, HEADER, INSET, PAD, SPACE, Sheet};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
 use crate::fonts::{Face, Family, Fonts};
-use crate::icons::symbols::{self, Symbol, Symbols};
+use crate::icons::symbols::{Symbol, Symbols};
 use crate::icons::{self, Icon};
 use crate::motion::ease;
 use crate::panel::Orientation;
@@ -38,9 +39,6 @@ const ROOM: f32 = 6.0;
 /// scheme; and the room after it.
 const HEARS: u32 = 0xe8894f;
 const MIC_ROOM: f32 = 8.0;
-/// The icon of an app in use on the corner of the speaker or the
-/// microphone, as a share of their size.
-const BADGE: f32 = 0.5;
 /// The most apps shown on the speaker or the microphone, each after the
 /// first peeking out to the right of the one before it, by this share of
 /// its size.
@@ -72,6 +70,10 @@ pub struct Sound {
     k: f32,
     /// The box the speaker and the microphone fill.
     side: f32,
+    /// Along the bar, before the zoom, what the first app's badge on their
+    /// corner reaches past them, and what each after it adds as it peeks
+    /// out.
+    badges: (f32, f32),
     length: f32,
     orientation: Orientation,
     percent: bool,
@@ -198,6 +200,10 @@ impl Sound {
             size,
             k,
             side: symbols.side,
+            badges: (
+                icon_badge::overhang(symbols, speaker),
+                icon_badge::size(symbols, speaker) * PEEK,
+            ),
             length,
             orientation: fit.orientation,
             percent: settings.percent,
@@ -375,17 +381,9 @@ impl Sound {
         if apps == 0 || self.orientation != Orientation::Horizontal {
             return 0.0;
         }
-        // The first's overhang past the icon's corner, and the room after.
-        let overhang = 0.44 + BADGE / 2.0 - 0.5 + 0.1;
+        let (overhang, peek) = self.badges;
         let behind = apps.min(MOST_BADGES) as f32 - 1.0;
-        (overhang + behind * BADGE * PEEK) * self.badged() * self.k
-    }
-
-    /// The side the badges on the speaker and the microphone are a share
-    /// of, and placed by: a square of which the symbol's ink spans 0.85, so
-    /// that they sit on the symbol's corner.
-    fn badged(&self) -> f32 {
-        self.side * symbols::INK / 0.85
+        (overhang + behind * peek) * self.k
     }
 
     /// The apps in `faces` doing what `doing` keeps, as many as show.
@@ -398,44 +396,26 @@ impl Sound {
     }
 
     /// The apps of `stack` on the corner of the speaker or the microphone
-    /// whose middle is `c`: the first on the corner, on top, and each after
-    /// it peeking out to the right of the one before.
+    /// whose middle is `c` and whose box is `side` square: the first on the
+    /// corner, on top, and each after it peeking out to the right of the
+    /// one before. Each is its own icon, or its first letter on a disc of a
+    /// colour from its name where the theme has no icon.
     fn draw_stack(scene: &mut Scene, pen: &mut Pen, stack: &[&InUse], c: Point, side: f32) {
-        for (i, f) in stack.iter().enumerate().rev() {
-            Self::draw_badge(scene, pen, f, c, side, i as f32);
-        }
-    }
-
-    /// An app's icon, small, on the corner of the speaker or the microphone
-    /// whose middle is `c` and whose side is `side`, cut out of it by a ring
-    /// in the bar's colour; `nth` places the ones after the first in a stack.
-    /// Its first letter on a tile where the theme has no icon.
-    fn draw_badge(scene: &mut Scene, pen: &mut Pen, f: &InUse, c: Point, side: f32, nth: f32) {
-        let theme = pen.theme;
-        let size = side * BADGE;
-        let m = Point::new(c.x + side * 0.44 + nth * size * PEEK, c.y + side * 0.36);
-        let cut = size / 2.0 + side * 0.06;
-        scene.push(RoundedRect {
-            p0: Point::new(m.x - cut, m.y - cut),
-            p1: Point::new(m.x + cut, m.y + cut),
-            radii: [cut * 0.45; 4],
-            color: theme.surface,
-        });
+        let size = icon_badge::size(&pen.icons, side);
+        let corner = icon_badge::corner(c, side, Corner::BottomRight);
         let px = (size * pen.scale).round() as u32;
-        let p0 = Point::new(m.x - size / 2.0, m.y - size / 2.0);
-        match icons::icon(&f.icon, px) {
-            Icon::Ready(pixmap) => scene.push(Bitmap::new(pixmap, p0, pen.scale, 1.0)),
-            Icon::Coming => {}
-            Icon::Missing => {
-                scene.push(RoundedRect {
-                    p0,
-                    p1: Point::new(m.x + size / 2.0, m.y + size / 2.0),
-                    radii: [size * 0.28; 4],
-                    color: theme.on_surface.alpha(0.25),
-                });
-                let letter: String = f.app.chars().take(1).flat_map(char::to_uppercase).collect();
-                pen.text(scene, &letter, m, size * 0.62, theme.on_surface);
-            }
+        for (i, f) in stack.iter().enumerate().rev() {
+            let at = Point::new(corner.x + i as f32 * size * PEEK, corner.y);
+            let (inside, color) = match icons::icon(&f.icon, px) {
+                Icon::Ready(pixmap) => (Inside::Bitmap(pixmap), pen.theme.surface),
+                // For the moment it takes to draw.
+                Icon::Coming => continue,
+                Icon::Missing => {
+                    let letter = f.app.chars().next().unwrap_or(' ');
+                    (Inside::Letter(letter), icon_badge::hue(&f.app))
+                }
+            };
+            icon_badge::draw(scene, pen, at, side, inside, color);
         }
     }
 
@@ -830,7 +810,6 @@ impl Widget for Sound {
         let audio = self.audio().and_then(Result::ok);
         let d = audio.as_ref().and_then(|a| a.device(true));
         let side = self.side * self.k;
-        let badged = self.badged() * self.k;
         let ink = pen.theme.on_surface;
         let rest = pen.icons.rest(pen.theme);
         let horizontal = self.orientation == Orientation::Horizontal;
@@ -846,7 +825,7 @@ impl Widget for Sound {
                 (Symbol::MicMuted, rest.faded(0.5))
             };
             pen.icon(scene, symbol, m, side, ink);
-            Self::draw_stack(scene, pen, &recording, m, badged);
+            Self::draw_stack(scene, pen, &recording, m, side);
         }
         let c = if horizontal {
             let x = start + self.mic_length(&faces) + side / 2.0;
@@ -858,7 +837,7 @@ impl Widget for Sound {
         pen.icon(scene, symbol, c, side, color);
         let playing = Self::stack(&faces, |u| u == Use::Plays);
         if horizontal {
-            Self::draw_stack(scene, pen, &playing, c, badged);
+            Self::draw_stack(scene, pen, &playing, c, side);
         }
         if !horizontal || !self.percent {
             return;
@@ -1035,8 +1014,53 @@ impl Widget for Sound {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::icons::symbols::{IconStyle, drawn};
+    use crate::icons::symbols::{self, IconStyle, drawn};
     use crate::testing::with_pen;
+
+    /// The sound on a bar along the top, its badges `share` of the speaker
+    /// across.
+    fn badged(share: f32) -> Sound {
+        let config = config::Config::default();
+        let mut symbols = Symbols::from_config(&config);
+        symbols.badge_size = share;
+        let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
+        let size = config.font.size;
+        with_pen(|pen| Sound::new(&config.sound, &symbols, size, fit, pen.fonts))
+    }
+
+    /// The sound leaves room along the bar for its apps' badges, and the
+    /// last of them ends a tenth of the speaker's ink short of it.
+    #[test]
+    fn a_larger_badge_reaches_further_past_the_icon() {
+        for apps in [1, 3] {
+            let reach = |share| badged(share).stack_length(apps);
+            let (small, shipped, large) = (reach(0.3), reach(0.5), reach(0.7));
+            assert!(0.0 < small && small < shipped && shipped < large, "{apps}");
+        }
+        let app = |name: &str| InUse {
+            app: name.into(),
+            icon: String::new(),
+            doing: Use::Plays,
+        };
+        let apps = [app("mpv"), app("Firefox"), app("Zoom")];
+        let stack: Vec<&InUse> = apps.iter().collect();
+        for share in [0.3, 0.7] {
+            let s = badged(share);
+            let side = s.side * s.k;
+            let scene = with_pen(|pen| {
+                pen.icons.badge_size = share;
+                let mut scene = Scene::new();
+                Sound::draw_stack(&mut scene, pen, &stack, Point::new(0.0, 0.0), side);
+                scene
+            });
+            let end = (scene.shapes.iter())
+                .map(|s| s.bounds()[1].x)
+                .fold(f32::MIN, f32::max);
+            let room = side / 2.0 + s.stack_length(stack.len()) - end;
+            let after = 0.1 * side * symbols::INK;
+            assert!((room - after).abs() < 1e-3, "{share}: {room} after");
+        }
+    }
 
     /// Whatever the icons' colour and style: only Glow's halo takes the
     /// accent, under the speaker's alert.

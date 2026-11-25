@@ -105,14 +105,6 @@ pub(super) fn country(v: &Vpns, name: &str) -> Option<String> {
     )
 }
 
-/// The two letters of the country Proton's server carrying the traffic is
-/// in, such as "DE", while one does.
-pub(super) fn country_code(v: &Vpns) -> Option<&str> {
-    let p = v.active().filter(|_| v.carries())?;
-    let (_, code, _) = v.proton.as_deref()?.places.get(p.proton()?)?;
-    Some(code)
-}
-
 /// What refused the last change said, where it was not Tailscale's.
 fn failed(v: &Vpns) -> Option<String> {
     (v.failed.as_ref())

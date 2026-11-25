@@ -10,13 +10,14 @@ use std::cell::Cell;
 use std::time::Duration;
 
 use jiff::Zoned;
-use renderer::{Point, RoundedRect, Scene};
+use renderer::{Point, Scene};
 
+use super::icon_badge::{self, Corner, Inside};
 use super::lines::{self, Line, ROW};
 use super::sheet::{self, HEADER, SPACE, Sheet};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
-use crate::icons::symbols::{self, Symbol, Symbols};
+use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
 use bluez::Bt;
 pub(crate) use bluez::{changed, follow};
@@ -27,11 +28,9 @@ pub const NAME: &str = "bluetooth";
 /// and at either end.
 const GAP: f32 = 5.0;
 const ROOM: f32 = 6.0;
-/// A connected device's badge on the rune's corner, as a share of the
-/// rune's height, as the sound puts an app on its speaker; the most shown,
-/// each after the first peeking out to the right of the one before it, by
-/// this share of its size.
-const BADGE: f32 = 0.62;
+/// The most connected devices' badges on the rune's corner, as the sound
+/// puts the apps on its speaker, each after the first peeking out to the
+/// right of the one before it, by this share of its size.
 const MOST_BADGES: usize = 3;
 const PEEK: f32 = 0.72;
 /// The panel at the shipped size: its width; a tile's title, and the room
@@ -47,6 +46,10 @@ pub struct Bluetooth {
     k: f32,
     /// The icons' box, which its picture on the bar fills.
     side: f32,
+    /// Along the bar, before the zoom, what the first device's badge on the
+    /// rune's corner reaches past it, and what each after it adds as it
+    /// peeks out.
+    badges: (f32, f32),
     /// The connected device's name after the rune on the bar.
     label: bool,
     /// In the settings, a made-up adapter where BlueZ has none, so that the
@@ -102,6 +105,10 @@ impl Bluetooth {
             size,
             k: fit.scale(symbols.side.max(size * super::LINE)),
             side: symbols.side,
+            badges: (
+                icon_badge::overhang(symbols, symbols.side),
+                icon_badge::size(symbols, symbols.side) * PEEK,
+            ),
             label: settings.label && fit.orientation == Orientation::Horizontal,
             stand_in: false,
             looking: Cell::new(false),
@@ -114,11 +121,6 @@ impl Bluetooth {
 
     pub(crate) fn across(&self) -> f32 {
         self.side.max(self.size * super::LINE) * self.k
-    }
-
-    /// How high the rune's ink stands, which its badges are sized from.
-    fn high(&self) -> f32 {
-        self.side * symbols::INK
     }
 
     fn g(&self, v: f32) -> f32 {
@@ -149,9 +151,8 @@ impl Bluetooth {
         if n == 0 {
             return 0.0;
         }
-        let high = self.high();
-        let overhang = (0.42 + BADGE / 2.0) * high - self.side / 2.0 + 0.1 * high;
-        overhang.max(0.0) + (n - 1) as f32 * BADGE * PEEK * high
+        let (overhang, peek) = self.badges;
+        overhang + (n - 1) as f32 * peek
     }
 
     /// The name the bar shows after the rune: the connected device's.
@@ -326,21 +327,14 @@ impl Widget for Bluetooth {
         };
         pen.icon(scene, symbol, c, side, ink);
         // Each connected device on the rune's corner, by its kind, the first
-        // on top: its symbol in the accent, on a patch of the bar's colour
-        // that keeps the rune's strokes out of it.
-        let high = self.high() * k;
-        let size = high * BADGE;
+        // on top.
+        let size = icon_badge::size(&pen.icons, side);
+        let corner = icon_badge::corner(c, side, Corner::BottomRight);
+        let color = icon_badge::color(pen, icon_badge::Kind::Device);
         let shown: Vec<&bluez::Device> = b.connected().take(MOST_BADGES).collect();
         for (i, d) in shown.iter().enumerate().rev() {
-            let m = Point::new(c.x + high * 0.42 + i as f32 * size * PEEK, c.y + high * 0.3);
-            let cut = size / 2.0 + high * 0.07;
-            scene.push(RoundedRect {
-                p0: Point::new(m.x - cut, m.y - cut),
-                p1: Point::new(m.x + cut, m.y + cut),
-                radii: [cut * 0.45; 4],
-                color: theme.surface,
-            });
-            pen.icon(scene, kind(&d.icon), m, size * 1.2, theme.primary);
+            let at = Point::new(corner.x + i as f32 * size * PEEK, corner.y);
+            icon_badge::draw(scene, pen, at, side, Inside::Symbol(kind(&d.icon)), color);
         }
         if let Some(name) = name {
             let size = self.size * k;
@@ -474,6 +468,53 @@ impl Widget for Bluetooth {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Config;
+    use crate::icons::symbols::{self, drawn};
+    use crate::testing::with_pen;
+
+    /// Standing in, on a bar along the top, its badges `share` of the rune
+    /// across.
+    fn badged(share: f32) -> Bluetooth {
+        let config = Config::default();
+        let mut symbols = Symbols::from_config(&config);
+        symbols.badge_size = share;
+        let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
+        let mut b = Bluetooth::new(&config.bluetooth, &symbols, config.font.size, fit);
+        b.stand_in();
+        b
+    }
+
+    /// The widget leaves room along the bar for its devices' badges, and the
+    /// first of them ends a tenth of the rune's ink short of it.
+    #[test]
+    fn a_larger_badge_reaches_further_past_the_icon() {
+        let mut two = bluez::sample();
+        two.devices[1].connected = true;
+        let one = bluez::sample();
+        for bt in [&one, &two] {
+            let reach = |share| badged(share).stack(bt);
+            let (small, shipped, large) = (reach(0.3), reach(0.5), reach(0.7));
+            assert!(0.0 < small && small < shipped && shipped < large);
+        }
+        for share in [0.3, 0.7] {
+            let b = badged(share);
+            let (ring, icons) = drawn(|| {
+                with_pen(|pen| {
+                    pen.icons.badge_size = share;
+                    b.draw(&mut Scene::new(), Point::new(200.0, 20.0), pen);
+                    let side = b.side * b.k;
+                    icon_badge::size(&pen.icons, side) / 2.0 + icon_badge::border(&pen.icons, side)
+                })
+            });
+            let (rune, device) = (icons[0], icons[1]);
+            assert_eq!(rune.symbol, Symbol::Bluetooth);
+            assert_eq!(device.symbol, Symbol::Headphones);
+            let reach = rune.center.x + rune.side / 2.0 + b.stack(&one) * b.k;
+            let room = reach - (device.center.x + ring);
+            let after = 0.1 * rune.side * symbols::INK;
+            assert!((room - after).abs() < 1e-3, "{share}: {room} after");
+        }
+    }
 
     /// By the icon BlueZ names, which the panel's rows and the bar's badges
     /// both draw.

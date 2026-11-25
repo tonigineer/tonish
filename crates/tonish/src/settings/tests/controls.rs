@@ -486,6 +486,35 @@ fn choosing_an_icon_colour_writes_it() {
     assert_eq!(accent.icons.color, "accent");
 }
 
+/// The badges' size, a share of their icon, and their ring, in pixels,
+/// each a slider that lets go at its end.
+#[test]
+fn the_icons_rows_read_and_set_the_badges() {
+    let shipped = Config::default();
+    let mut config = shipped.clone();
+    for (path, range, at, text) in [
+        ("icons.badge_size", (0.3, 0.7, 0.05), 0.5, "0.50 ×"),
+        ("icons.badge_border", (0.0, 3.0, 0.1), 1.3, "1.3 px"),
+    ] {
+        let mut s = Settings::default();
+        let Control::Slider(slider) = row(path).control else {
+            panic!("{path} is no slider");
+        };
+        assert_eq!((slider.min, slider.max, slider.step), range, "{path}");
+        assert_eq!((row(path).get)(&shipped), Value::Number(at), "{path}");
+        assert_eq!(slider.show(at), text);
+        let at = control(&mut s, path);
+        press(&mut s, at, &shipped);
+        assert!(s.drag((at.0 + 1000.0, at.1), card()));
+        let most = Response::Change(vec![(path, Value::Number(range.1))]);
+        assert_eq!(s.release(&shipped), most, "{path}");
+        (row(path).set)(&mut config, &Value::Number(range.1));
+        assert_eq!((row(path).get)(&config), Value::Number(range.1), "{path}");
+    }
+    let icons = &config.icons;
+    assert_eq!((icons.badge_size, icons.badge_border), (0.7, 3.0));
+}
+
 #[test]
 fn the_icon_picker_is_no_wider_than_its_boxes() {
     for kind in [Kind::Icons, Kind::IconSet] {

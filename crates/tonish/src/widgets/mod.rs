@@ -9,6 +9,7 @@ pub mod bluetooth;
 pub mod clock;
 pub(crate) mod graph;
 pub(crate) mod hover;
+pub(crate) mod icon_badge;
 pub mod launcher;
 pub mod layout;
 pub(crate) mod lines;

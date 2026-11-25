@@ -9,6 +9,7 @@ use super::{Launcher, Mode, SIDE};
 use crate::fonts::Family;
 use crate::icons::symbols::Symbol;
 use crate::icons::{self, Icon};
+use crate::widgets::icon_badge::hue;
 use crate::widgets::{Align, Pen};
 
 /// What stands before a row's name: an app's icon, by its name, with its
@@ -29,15 +30,6 @@ struct Lit {
     chosen: bool,
     hovered: bool,
     fade: f32,
-}
-
-/// A colour of its own for each app's tile, from its name.
-fn hue(name: &str) -> Rgba {
-    const HUES: [u32; 8] = [
-        0xd98c7a, 0xc9a96e, 0x86bf94, 0x8fb4c9, 0xb49ad9, 0xd9b45a, 0x7fc9c0, 0xd97fa8,
-    ];
-    let h = (name.bytes()).fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
-    Rgba::from_hex(HUES[h as usize % HUES.len()], 1.0)
 }
 
 /// What a mode's empty field says after its mark.

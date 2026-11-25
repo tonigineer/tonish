@@ -304,6 +304,17 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             style: IconStyle::Line,
             size: 0.0,
             color: "text".into(),
+            badge_size: 0.5,
+            badge_border: 1.3,
+            badge_colors: BadgeColors {
+                vpn: Paint::Own(Rgba::from_hex(0x8fbf7f, 1.0)),
+                tailnet: Paint::Own(Rgba::from_hex(0x7fc9c0, 1.0)),
+                device: Paint::Own(Rgba::from_hex(0x7fa7d9, 1.0)),
+                news: Paint::Own(Rgba::from_hex(0xd9b45a, 1.0)),
+                unseen: Paint::Own(Rgba::from_hex(0xd9665a, 1.0)),
+                power_under: Paint::Own(Rgba::from_hex(0xe6c150, 1.0)),
+                power_over: Paint::Own(Rgba::from_hex(0xe0524f, 1.0)),
+            },
         },
         frame: Frame {
             width: 0.0,
@@ -494,8 +505,27 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&shipped.get("clock").unwrap()), clock);
     let controls = ["choice", "slider", "toggle"];
     assert_eq!(keys(&shipped.get("controls").unwrap()), controls);
-    let icons = ["color", "set", "size", "style"];
-    assert_eq!(keys(&shipped.get("icons").unwrap()), icons);
+    let icons: Table = shipped.get("icons").unwrap();
+    let looks = [
+        "badge_border",
+        "badge_colors",
+        "badge_size",
+        "color",
+        "set",
+        "size",
+        "style",
+    ];
+    assert_eq!(keys(&icons), looks);
+    let badges = [
+        "device",
+        "news",
+        "power_over",
+        "power_under",
+        "tailnet",
+        "unseen",
+        "vpn",
+    ];
+    assert_eq!(keys(&icons.get("badge_colors").unwrap()), badges);
     assert_eq!(keys(&shipped.get("corners").unwrap()), ["color", "radius"]);
     let frame = ["color", "inverse_radius", "width"];
     assert_eq!(keys(&shipped.get("frame").unwrap()), frame);
@@ -1083,8 +1113,13 @@ fn a_colour_takes_scheme_a_role_or_hex_and_nothing_else() {
     let text = r##"return {
         net = { colors = { up = "scheme", down = "#112233", good = "second" } },
         updates = { color = "bad", colors = { rebuild = "text" } },
+        icons = { badge_colors = { vpn = "scheme", news = "good", unseen = "#445566" } },
     }"##;
     let c = settings(text).unwrap();
+    let badges = c.icons.badge_colors;
+    assert_eq!(badges.vpn, Paint::Scheme);
+    assert_eq!(badges.news, Paint::Role(Role::Good));
+    assert_eq!(badges.unseen, Paint::Own(Rgba::from_hex(0x445566, 1.0)));
     assert_eq!(c.net.colors.up, Paint::Scheme);
     assert_eq!(c.net.colors.down, Paint::Own(Rgba::from_hex(0x112233, 1.0)));
     assert_eq!(c.net.colors.good, Paint::Role(Role::Second));
@@ -1102,6 +1137,10 @@ fn a_colour_takes_scheme_a_role_or_hex_and_nothing_else() {
     for (setting, place) in [
         ("net = { colors = { up = \"lilac\" } }", "net.colors.up"),
         ("updates = { color = \"Accent\" }", "updates.color"),
+        (
+            "icons = { badge_colors = { power_over = \"hot\" } }",
+            "icons.badge_colors.power_over",
+        ),
     ] {
         let err = settings(&format!("return {{ {setting} }}")).unwrap_err();
         assert!(err.starts_with(&format!("config.luau: {place}: ")), "{err}");
@@ -1119,6 +1158,37 @@ fn an_icon_size_past_its_range_is_an_error_naming_it() {
     }
     let text = "return { icons = { size = 48 } }";
     assert_eq!(settings(text).unwrap().icons.size, 48.0);
+}
+
+#[test]
+fn badge_size_outside_0_3_to_0_7_is_an_error_naming_it() {
+    for size in ["0.29", "0.71"] {
+        let text = format!("return {{ icons = {{ badge_size = {size} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(err.starts_with("config.luau: icons.badge_size: "), "{err}");
+        assert!(err.contains("outside 0.3 to 0.7"), "{err}");
+    }
+    for size in [0.3, 0.7] {
+        let text = format!("return {{ icons = {{ badge_size = {size} }} }}");
+        assert_eq!(settings(&text).unwrap().icons.badge_size, size);
+    }
+}
+
+#[test]
+fn badge_border_outside_0_to_3_is_an_error_naming_it() {
+    for border in ["-0.1", "3.1"] {
+        let text = format!("return {{ icons = {{ badge_border = {border} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(
+            err.starts_with("config.luau: icons.badge_border: "),
+            "{err}"
+        );
+        assert!(err.contains("outside 0 to 3"), "{err}");
+    }
+    for border in [0.0, 3.0] {
+        let text = format!("return {{ icons = {{ badge_border = {border} }} }}");
+        assert_eq!(settings(&text).unwrap().icons.badge_border, border);
+    }
 }
 
 #[test]

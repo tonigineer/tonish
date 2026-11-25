@@ -4,7 +4,7 @@
 //! side. A meter can be under the number instead, stand upright after it,
 //! or, as a ring, go round the picture.
 
-use renderer::{Circle, Point, Rgba, Scene};
+use renderer::{Point, Rgba, Scene};
 
 use super::meter::{self, RING_PICTURE, RING_ROOM};
 use super::{Kind, Stats, power};
@@ -13,7 +13,7 @@ use crate::fonts::{Face, Family, Fonts};
 use crate::icons::symbols::{INK, Symbol};
 use crate::panel::Orientation;
 use crate::units::percent;
-use crate::widgets::{Align, Fit, Pen, grown};
+use crate::widgets::{Align, Fit, Pen, grown, icon_badge};
 
 /// The room at either end, between two figures, and between a figure's
 /// parts, which grow with the bar's zoom but not its text.
@@ -265,7 +265,9 @@ impl Stats {
         let under = self.under();
         let (style, ring, thick) = (self.style(), self.ring(), self.thick() * k);
         let lines = (self.line * k, self.unit * k);
-        let boosted = self.kind == Kind::Gpu && power::changed(self.device);
+        let shift = (self.kind == Kind::Gpu)
+            .then(|| power::shift(self.device))
+            .flatten();
         let draw =
             |scene: &mut Scene, pen: &mut Pen, part: Part, i: usize, [p0, p1]: [Point; 2]| {
                 let share = shares.map(|s| s[i].clamp(0.0, 1.0));
@@ -281,21 +283,19 @@ impl Stats {
                             p1.y - p0.y
                         };
                         pen.icon(scene, symbols[i], mid, side, paints.icon);
-                        // A power limit raised: a bolt on the picture's
-                        // corner, on a disc of the bar's colour that keeps
-                        // it apart from the picture.
-                        if boosted && i == 0 {
-                            let s = side * 0.75;
-                            let (right, top) = (mid.x + side / 2.0, mid.y - side / 2.0);
-                            let c = Point::new(right - s * 0.05, top + s * 0.3);
-                            let r = s * 0.4;
-                            let color = pen.theme.surface;
-                            scene.push(Circle {
-                                center: c,
-                                r,
-                                color,
-                            });
-                            pen.icon(scene, Symbol::Bolt, c, s, pen.theme.alert);
+                        // A power limit away from its default: a bolt on the
+                        // chip's top corner, under it in one colour and over
+                        // it in another, so that a raised limit, which heats
+                        // the card, never reads as a lowered one.
+                        if let (Some(shift), 0) = (shift, i) {
+                            let kind = match shift {
+                                power::Shift::Under => icon_badge::Kind::PowerUnder,
+                                power::Shift::Over => icon_badge::Kind::PowerOver,
+                            };
+                            let at = icon_badge::corner(mid, side, icon_badge::Corner::TopRight);
+                            let color = icon_badge::color(pen, kind);
+                            let inside = icon_badge::Inside::Symbol(Symbol::Bolt);
+                            icon_badge::draw(scene, pen, at, side, inside, color);
                         }
                     }
                     Part::Text => {

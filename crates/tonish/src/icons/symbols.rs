@@ -20,7 +20,7 @@ use renderer::{Bitmap, Pixmap, Point, Rgba, Scene};
 use serde::Deserialize;
 
 use super::sets::{Drawing, IconSet};
-use crate::config::Config;
+use crate::config::{BadgeColors, Config};
 use crate::sync::lock;
 use crate::theme::Theme;
 use crate::widgets::Pen;
@@ -1231,6 +1231,12 @@ pub struct Symbols {
     pub side: f32,
     /// As `icons.color` has it.
     pub color: String,
+    /// A badge on a corner of the bar's icons across, as a share of the
+    /// icon's box.
+    pub badge_size: f32,
+    /// The ring round a badge, in tonish's pixels at `side`.
+    pub badge_border: f32,
+    pub badge_colors: BadgeColors,
 }
 
 impl Symbols {
@@ -1247,6 +1253,9 @@ impl Symbols {
                 config.font.size
             },
             color: icons.color.clone(),
+            badge_size: icons.badge_size,
+            badge_border: icons.badge_border,
+            badge_colors: icons.badge_colors,
         }
     }
 
@@ -1625,7 +1634,7 @@ mod tests {
             set,
             style,
             side: 24.0,
-            color: "text".into(),
+            ..Symbols::from_config(&Config::default())
         };
         (symbols.line(24.0), symbols.line(12.0))
     }

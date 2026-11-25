@@ -42,8 +42,8 @@ pub struct Controls {
     pub choice: Look,
 }
 
-/// Who draws tonish's icons and in which style, and the box and the colour
-/// of those on the bar.
+/// Who draws tonish's icons and in which style, and the box, the colour and
+/// the badges of those on the bar.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Icons {
@@ -57,6 +57,39 @@ pub struct Icons {
     /// scheme's colours by its role, or one of its own.
     #[serde(deserialize_with = "icon_color")]
     pub color: String,
+    /// A badge on an icon's corner across, as a share of the icon's box,
+    /// from 0.3 to 0.7.
+    #[serde(deserialize_with = "badge_size")]
+    pub badge_size: f32,
+    /// The ring of the bar's colour round each badge, in tonish's pixels at
+    /// the icons' size, from 0 to 3; 0 leaves it out.
+    #[serde(deserialize_with = "badge_border")]
+    pub badge_border: f32,
+    pub badge_colors: BadgeColors,
+}
+
+/// Each badge's colour by what it means, "scheme" taking the scheme's colour
+/// of that meaning, as `widgets::icon_badge::color` has it. The shipped
+/// file gives them tonish's own colours rather than "scheme": on a scheme
+/// whose colours lie near one another, the scheme's would make every badge
+/// alike.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BadgeColors {
+    #[serde(deserialize_with = "paint")]
+    pub vpn: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub tailnet: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub device: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub news: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub unseen: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub power_under: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub power_over: Paint,
 }
 
 fn icon_color<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {

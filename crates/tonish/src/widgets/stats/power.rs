@@ -87,10 +87,17 @@ struct Kept {
 /// By the GPU's number.
 static KEPT: Mutex<BTreeMap<usize, Kept>> = Mutex::new(BTreeMap::new());
 
-/// Whether GPU number `device`'s limit is other than its default, as last
-/// read. The bar asks at every draw, so it reads again only once a minute,
-/// rather than as often as the panel does.
-pub(super) fn changed(device: usize) -> bool {
+/// Which way a limit lies from its default, a watt or more away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Shift {
+    Under,
+    Over,
+}
+
+/// Which way GPU number `device`'s limit lies from its default, as last
+/// read, or `None` at its default. The bar asks at every draw, so it reads
+/// again only once a minute, rather than as often as the panel does.
+pub(super) fn shift(device: usize) -> Option<Shift> {
     let mut kept = lock(&KEPT);
     let k = kept.entry(device).or_default();
     let stale = Duration::from_secs(60);
@@ -101,7 +108,11 @@ pub(super) fn changed(device: usize) -> bool {
             lock(&KEPT).entry(device).or_default().read = Some(read);
         });
     }
-    matches!(&k.read, Some(Ok((l, ..))) if (l.limit - l.default).abs() >= 1.0)
+    match &k.read {
+        Some(Ok((l, ..))) if l.limit <= l.default - 1.0 => Some(Shift::Under),
+        Some(Ok((l, ..))) if l.limit >= l.default + 1.0 => Some(Shift::Over),
+        _ => None,
+    }
 }
 
 /// The limit of GPU number `device` as last read, reading it again where it
@@ -313,7 +324,7 @@ fn read(device: usize) -> Read {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::testing::Folder;
+    use crate::testing::{Folder, until};
 
     #[test]
     fn nvidia_smi_s_line_gives_all_four_limits_or_none() {
@@ -390,6 +401,37 @@ pub(super) mod tests {
         assert_eq!(told, Some(Ok(550.0)), "held to the cap");
         let args = std::fs::read_to_string(folder.path().join("args")).unwrap();
         assert_eq!(args, "-i 91 -pl 550\n", "once");
+    }
+
+    /// Which way the bar sees GPU number `device`'s limit lie, once read, at
+    /// `limit` watts of a default of 500.
+    fn shifted(device: usize, limit: f32) -> Option<Shift> {
+        let limits = Limits {
+            limit,
+            min: 150.0,
+            max: 600.0,
+            default: 500.0,
+        };
+        pretend(device, limits, Path::new("nvidia-smi"));
+        shift(device);
+        let read = || lock(&KEPT).get(&device).is_some_and(|k| k.read.is_some());
+        assert!(until(read), "{device} read");
+        shift(device)
+    }
+
+    #[test]
+    fn a_limit_under_its_default_shifts_under_and_over_it_over() {
+        assert_eq!(shifted(94, 499.0), Some(Shift::Under));
+        assert_eq!(shifted(95, 350.0), Some(Shift::Under));
+        assert_eq!(shifted(96, 501.0), Some(Shift::Over));
+        assert_eq!(shifted(97, 550.0), Some(Shift::Over));
+    }
+
+    #[test]
+    fn within_a_watt_of_the_default_there_is_no_shift() {
+        for (device, limit) in [(98, 500.0), (99, 499.5), (100, 500.5)] {
+            assert_eq!(shifted(device, limit), None, "{limit}");
+        }
     }
 
     #[test]

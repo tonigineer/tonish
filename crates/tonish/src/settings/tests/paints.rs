@@ -8,7 +8,9 @@ use super::super::mixer::{Hsv, Mix};
 use super::super::paints::{Sheet, paint_rects};
 use super::*;
 use crate::config::{PALETTE, Paint, Role, color_text};
+use crate::icons::symbols::Symbols;
 use crate::theme::Theme;
+use crate::widgets::icon_badge::{Kind, color};
 
 const ROW: &str = "net.colors.up";
 
@@ -394,4 +396,60 @@ fn escape_drops_the_hex_typed() {
     assert!(!s.editing());
     assert_eq!(s.mixing, Some(Hsv::of(lilac())));
     assert_eq!(s.painting, Some(ROW));
+}
+
+/// On the Icons tab, each badge's colour, each row its own badge's.
+#[test]
+fn the_badge_colour_rows_set_their_colours() {
+    let rows = [
+        ("vpn", Kind::Vpn),
+        ("tailnet", Kind::Tailnet),
+        ("device", Kind::Device),
+        ("news", Kind::News),
+        ("unseen", Kind::Unseen),
+        ("power_under", Kind::PowerUnder),
+        ("power_over", Kind::PowerOver),
+    ];
+    let shipped = Config::default();
+    let mut config = shipped.clone();
+    let own = |i: u8| Rgba::from_rgb(i * 30, 40, 50, 1.0);
+    let mut s = Settings::default();
+    for (i, (name, kind)) in (1..).zip(rows) {
+        let path = format!("icons.badge_colors.{name}");
+        let r = row(&path);
+        assert_eq!(place(r.path), place("icons.color"), "{path}");
+        let p = show(&mut s, r.path);
+        // Its first swatch is the scheme's colour its badge takes at
+        // "scheme", which a press goes back to.
+        let Control::Paint(word) = r.control else {
+            panic!("{path} is no colour");
+        };
+        let mut scheme = shipped.clone();
+        (r.set)(&mut scheme, &Value::Text("scheme".into()));
+        let (badge, theme) = with_pen(|pen| {
+            pen.icons = Symbols::from_config(&scheme);
+            (color(pen, kind), pen.theme.clone())
+        });
+        let swatch = Role::named(word).map(|role| role.of(&theme));
+        assert_eq!(swatch, Some(badge), "{path}");
+        let (first, _) = paint_rects(&p);
+        let back = Response::Change(vec![(r.path, Value::Text("scheme".into()))]);
+        assert_eq!(press(&mut s, middle(first), &shipped), back, "{path}");
+        let hex = color_text(own(i));
+        (r.set)(&mut config, &Value::Text(hex.clone()));
+        assert_eq!((r.get)(&config), Value::Text(hex.clone()), "{path}");
+        (r.set)(&mut config, &Value::Text("lilac".into()));
+        assert_eq!((r.get)(&config), Value::Text(hex), "{path}: left as it was");
+    }
+    let c = config.icons.badge_colors;
+    let set = [
+        c.vpn,
+        c.tailnet,
+        c.device,
+        c.news,
+        c.unseen,
+        c.power_under,
+        c.power_over,
+    ];
+    assert_eq!(set, [1, 2, 3, 4, 5, 6, 7].map(|i| Paint::Own(own(i))));
 }

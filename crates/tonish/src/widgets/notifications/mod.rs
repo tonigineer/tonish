@@ -20,9 +20,10 @@ use std::time::Duration;
 use jiff::{SignedDuration, Zoned};
 use renderer::{Bitmap, Circle, Point, Rgba, RoundedRect, Scene};
 
+use super::icon_badge::{self, Corner, Inside};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
-use crate::icons::symbols::{self, Symbol, Symbols};
+use crate::icons::symbols::{Symbol, Symbols};
 use crate::icons::{self, Icon};
 use crate::sync::lock;
 use server::Serving;
@@ -199,36 +200,17 @@ impl Widget for Bell {
         if unseen == 0 {
             return;
         }
-        let high = side * symbols::INK;
         let text = if unseen > 9 {
             "9+".to_owned()
         } else {
             unseen.to_string()
         };
-        let size = high * 0.42;
-        let h = high * 0.5;
-        let w = (pen.width(&text, size) + h * 0.5).max(h);
-        let c = Point::new(center.x + high * 0.38, center.y - high * 0.3);
-        let fill = if dnd {
-            theme.on_surface.alpha(0.35)
-        } else {
-            theme.primary
-        };
-        let ring = h * 0.16;
-        scene.push(RoundedRect {
-            p0: Point::new(c.x - w / 2.0 - ring, c.y - h / 2.0 - ring),
-            p1: Point::new(c.x + w / 2.0 + ring, c.y + h / 2.0 + ring),
-            radii: [h / 2.0 + ring; 4],
-            color: theme.surface,
-        });
-        scene.push(RoundedRect {
-            p0: Point::new(c.x - w / 2.0, c.y - h / 2.0),
-            p1: Point::new(c.x + w / 2.0, c.y + h / 2.0),
-            radii: [h / 2.0; 4],
-            color: fill,
-        });
-        let at = Point::new(c.x, c.y - pen.capitals(0.0, size));
-        pen.write(scene, &text, at, Align::Middle, size, theme.surface);
+        let at = icon_badge::corner(center, side, Corner::TopRight);
+        let mut color = icon_badge::color(pen, icon_badge::Kind::Unseen);
+        if dnd {
+            color = icon_badge::faint(pen, color);
+        }
+        icon_badge::draw(scene, pen, at, side, Inside::Digits(text), color);
     }
 
     fn show(&self, now: &Zoned) -> String {
@@ -403,12 +385,13 @@ mod tests {
         stand_in(0, n)
     }
 
-    /// In the accent on its corner, wider past nine, and none once they
-    /// have been seen.
+    /// In its badge's colour on its corner, wider past nine, and none once
+    /// they have been seen.
     #[test]
     fn the_bell_counts_the_unseen() {
         let b = bell();
         let theme = crate::theme::Theme::builtin();
+        let unseen = with_pen(|pen| icon_badge::color(pen, icon_badge::Kind::Unseen));
         let now = Zoned::now();
         serve_as(Serving::Yes);
         assert_eq!(drawing(&b), (vec![Symbol::Bell], vec![], vec![]));
@@ -418,7 +401,7 @@ mod tests {
         }
         let (symbols, boxes, texts) = drawing(&b);
         assert_eq!(symbols, [Symbol::Bell]);
-        assert_eq!(boxes, [theme.surface, theme.primary]);
+        assert_eq!(boxes, [theme.surface, unseen]);
         assert_eq!(texts.len(), 1);
         assert_eq!(b.show(&now), "3 new");
         for _ in 0..9 {
@@ -436,13 +419,16 @@ mod tests {
     fn do_not_disturb_shows_a_moon_and_its_count_faint() {
         let b = bell();
         let theme = crate::theme::Theme::builtin();
+        let faint = with_pen(|pen| {
+            icon_badge::faint(pen, icon_badge::color(pen, icon_badge::Kind::Unseen))
+        });
         let now = Zoned::now();
         sent("Mail", server::Urgency::Normal);
         sent("Chat", server::Urgency::Normal);
         set_dnd(Some(Quiet::Off.from(&now)));
         let (symbols, boxes, texts) = drawing(&b);
         assert_eq!(symbols, [Symbol::Moon]);
-        assert_eq!(boxes, [theme.surface, theme.on_surface.alpha(0.35)]);
+        assert_eq!(boxes, [theme.surface, faint]);
         assert_eq!(texts.len(), 1);
         assert_eq!(b.show(&now), "do not disturb, 2 waiting");
         set_dnd(None);

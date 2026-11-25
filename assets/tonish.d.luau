@@ -352,6 +352,17 @@ export type Settings = {
         style: IconStyle?,
         size: number?,
         color: string?,
+        badge_size: number?,
+        badge_border: number?,
+        badge_colors: {
+            vpn: string?,
+            tailnet: string?,
+            device: string?,
+            news: string?,
+            unseen: string?,
+            power_under: string?,
+            power_over: string?,
+        }?,
     }?,
 }
 

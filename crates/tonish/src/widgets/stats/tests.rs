@@ -659,3 +659,51 @@ fn the_alert_colour_wins_from_the_alert_share() {
     let own = Rgba::from_hex(0x3080c0, 1.0);
     assert_eq!(colors, [rest.faded(0.3), own, t.alert.faded(0.3), t.alert]);
 }
+
+/// The GPU, GPU number `device`, its power limit read as `limit` watts of
+/// a default of 500.
+fn gpu_at_limit(device: usize, limit: f32) -> Stats {
+    use super::power::{Limits, pretend, tests::ready};
+    let limits = Limits {
+        limit,
+        min: 150.0,
+        max: 600.0,
+        default: 500.0,
+    };
+    pretend(device, limits, std::path::Path::new("nvidia-smi"));
+    ready(device);
+    let mut c = Config::default();
+    c.gpu.device = device as f32;
+    gpu_of(
+        &c,
+        Fit::new(crate::panel::Orientation::Horizontal, 28.0),
+        13.0,
+    )
+}
+
+#[test]
+fn the_gpu_s_badge_takes_the_colour_of_its_shift() {
+    use crate::widgets::icon_badge::{Corner, Kind, color, corner};
+    let [under, over] = with_pen(|pen| [Kind::PowerUnder, Kind::PowerOver].map(|k| color(pen, k)));
+    assert_ne!(under, over);
+    for (device, limit, want, not) in [(101, 350.0, under, over), (102, 550.0, over, under)] {
+        let (scene, icons) = bar_of(&gpu_at_limit(device, limit), None);
+        let chip = icons[0];
+        let bolt = icons.iter().find(|d| d.symbol == Symbol::Bolt);
+        let bolt = bolt.unwrap_or_else(|| panic!("{limit} W"));
+        let at = corner(chip.center, chip.side, Corner::TopRight);
+        assert_eq!(bolt.center, at, "on the chip's top right");
+        let colors: Vec<Rgba> = scene.shapes.iter().map(|s| s.color()).collect();
+        assert!(
+            colors.contains(&want) && !colors.contains(&not),
+            "{limit} W"
+        );
+    }
+}
+
+#[test]
+fn at_its_default_the_gpu_shows_no_badge() {
+    let (_, icons) = bar_of(&gpu_at_limit(103, 500.0), None);
+    assert!(!icons.is_empty());
+    assert!(!icons.iter().any(|d| d.symbol == Symbol::Bolt));
+}

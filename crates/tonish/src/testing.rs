@@ -8,6 +8,7 @@ use engine::{Output, OutputId};
 use jiff::Zoned;
 use renderer::{Point, Scene};
 
+use crate::config::Config;
 use crate::fonts::Fonts;
 use crate::icons::symbols::Symbols;
 use crate::theme::Theme;
@@ -67,11 +68,15 @@ pub(crate) fn covered(scene: &Scene, x: f32, y: f32) -> bool {
 thread_local! {
     /// Loaded once a thread, since fontconfig runs as a program of its own.
     static FONTS: RefCell<Fonts> = RefCell::new(Fonts::default());
+    /// Once a thread, since the shipped file runs in Luau.
+    static SHIPPED_ICONS: Symbols = Symbols::from_config(&Config::default());
 }
 
 /// `draw` with a pen in the built-in theme at the time now, in the fonts of
-/// the tests on its thread, which a test that chooses a font leaves chosen.
+/// the tests on its thread, which a test that chooses a font leaves chosen,
+/// and with the shipped badges.
 pub(crate) fn with_pen<R>(draw: impl FnOnce(&mut Pen) -> R) -> R {
+    let shipped = SHIPPED_ICONS.with(Symbols::clone);
     FONTS.with_borrow_mut(|fonts| {
         let theme = Theme::builtin();
         let now = Zoned::now();
@@ -90,6 +95,7 @@ pub(crate) fn with_pen<R>(draw: impl FnOnce(&mut Pen) -> R) -> R {
                 style: crate::icons::symbols::IconStyle::Line,
                 side: crate::fonts::SHIPPED,
                 color: "text".into(),
+                ..shipped
             },
         })
     })

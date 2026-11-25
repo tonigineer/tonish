@@ -104,19 +104,36 @@ fn appearance_holds_the_looks_and_the_bar_its_parts_and_their_widgets() {
 }
 
 /// After the bar's appearance, in both of the Bar page's layouts, and on
-/// no other page.
+/// no other page, the badges' rows after the icons' colour.
 #[test]
 fn the_icons_rows_are_on_the_bar_page() {
-    let holds = |page: &Page, path: &str| {
+    let rows = |page: &'static Page| {
         (page.tabs.iter().flat_map(|t| t.groups))
             .flat_map(|g| g.rows)
-            .any(|r| r.path == path)
+            .map(|r| r.path)
     };
+    let holds = |page: &'static Page, path: &str| rows(page).any(|p| p == path);
     let tabs = |page: &Page| page.tabs.iter().map(|t| t.name).collect::<Vec<_>>();
     let bar = PAGES.iter().position(|p| p.name == "Bar").unwrap();
     assert_eq!(tabs(BAR)[..2], ["Appearance", "Icons"]);
     assert_eq!(tabs(&PAGES[bar])[..2], ["Appearance", "Icons"]);
-    for path in ["icons.set", "icons.style", "icons.size", "icons.color"] {
+    let badges = [
+        "icons.color",
+        "icons.badge_size",
+        "icons.badge_border",
+        "icons.badge_colors.vpn",
+        "icons.badge_colors.tailnet",
+        "icons.badge_colors.device",
+        "icons.badge_colors.news",
+        "icons.badge_colors.unseen",
+        "icons.badge_colors.power_under",
+        "icons.badge_colors.power_over",
+    ];
+    let order: Vec<&str> = rows(BAR).collect();
+    let at = badges.map(|path| order.iter().position(|p| *p == path).unwrap());
+    assert!(at.windows(2).all(|w| w[1] == w[0] + 1), "{at:?}");
+    let icons = ["icons.set", "icons.style", "icons.size"];
+    for path in icons.into_iter().chain(badges) {
         assert!(holds(BAR, path), "{path}");
         let on: Vec<_> = (0..PAGES.len())
             .filter(|&p| holds(&PAGES[p], path))

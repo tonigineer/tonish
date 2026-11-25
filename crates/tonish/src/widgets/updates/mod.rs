@@ -27,6 +27,7 @@ use jiff::Zoned;
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape};
 use tracing::warn;
 
+use super::icon_badge::{self, Corner, Inside};
 use super::sheet::{self, HEADER, INSET, PAD, SPACE, Sheet, clip};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
@@ -1572,21 +1573,12 @@ impl Widget for Updater {
             rest
         };
         pen.icon(scene, Symbol::Package, c, side, ink);
-        // A dot on the box's top-right corner while there is news unread.
-        let high = self.high() * k;
         if unread(&u) > 0 {
-            let dot = Point::new(c.x + high * 0.42, c.y - high * 0.38);
-            scene.push(Circle {
-                center: dot,
-                r: high * 0.2,
-                color: theme.surface,
-            });
-            scene.push(Circle {
-                center: dot,
-                r: high * 0.13,
-                color: theme.primary,
-            });
+            let at = icon_badge::corner(c, side, Corner::TopRight);
+            let color = icon_badge::color(pen, icon_badge::Kind::News);
+            icon_badge::draw(scene, pen, at, side, Inside::Nothing, color);
         }
+        let high = self.high() * k;
         let color = self.color.resolve(theme, theme.primary);
         match self.count {
             _ if n == 0 => {}

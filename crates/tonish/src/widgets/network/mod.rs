@@ -1,10 +1,10 @@
 //! The network: on the bar, the connection in use, wired or wireless with
-//! its signal, or none, a shield while a VPN is up, the VPN's country and a
-//! mark while Tailscale is up; on its panel, the route the internet's
-//! traffic takes, and three tiles, the connection, the VPN and Tailscale,
-//! each of which opens its page under them: the wired and wireless devices
-//! and the networks in reach; the VPNs NetworkManager keeps and Proton's
-//! countries; and the tailnet with its machines.
+//! its signal, or none, with a badge of a shield while a VPN is up and one
+//! of Tailscale's mark while Tailscale is up; on its panel, the route the
+//! internet's traffic takes, and three tiles, the connection, the VPN and
+//! Tailscale, each of which opens its page under them: the wired and
+//! wireless devices and the networks in reach; the VPNs NetworkManager
+//! keeps and Proton's countries; and the tailnet with its machines.
 //!
 //! Two readers follow it, each with its own `nmcli monitor`: the network's
 //! in `nm.rs` and the VPN's in `vpn/link.rs`, which reads Tailscale too.

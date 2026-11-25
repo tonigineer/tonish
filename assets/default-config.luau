@@ -369,8 +369,8 @@ local settings: Settings = {
     },
 
     -- The network, "network" in `widgets`: the connection in use on the
-    -- bar, wired or wireless, with a shield while a VPN carries your
-    -- traffic, the country of Proton's server, and a mark while Tailscale
+    -- bar, wired or wireless, with a shield on its corner while a VPN
+    -- carries your traffic, and Tailscale's mark on another while Tailscale
     -- is up. On its panel, the route your traffic takes, and three tiles,
     -- the connection, the VPN and Tailscale, each of which opens its page:
     -- the connections and the Wi-Fi networks in reach, which a click joins;
@@ -891,6 +891,42 @@ local settings: Settings = {
         -- speaker, a connected device, updates waiting and the workspaces
         -- keep their own, and IconSet.FluentEmoji and Kameleon keep theirs.
         color = "text",
+
+        -- The badges on the corners of the icons on the bar: the apps that
+        -- play on the speaker, the connected devices on Bluetooth's rune,
+        -- the VPN and Tailscale on the network, a power limit away from its
+        -- default on the GPU's chip, unread news on the updates' box and the
+        -- count of unseen notifications on the bell. Each is a disc in its
+        -- colour, its symbol cut out of it, with a ring of the bar's colour
+        -- round it. How large one is across, as a share of its icon, from
+        -- 0.3 to 0.7.
+        badge_size = 0.5,
+
+        -- How thick the ring round each badge is, in pixels, from 0 to 3: 0
+        -- leaves it out, and the badge lies straight on its icon.
+        badge_border = 1.3,
+
+        -- Each badge's colour: a VPN that carries your traffic, Tailscale
+        -- up, a connected device, unread news, unseen notifications, and the
+        -- GPU's power limit set under its default or over it. Each is its
+        -- own, "#rrggbb"; one of the scheme's by its word, which follows the
+        -- scheme as it changes: "accent", "second", "alert", "good", "bad"
+        -- or "text"; or "scheme", the scheme's colour for what it means: its
+        -- good colour for the VPN, its second for Tailscale, its accent for
+        -- a device, its alert colour for news and a limit under, and its bad
+        -- colour for notifications and a limit over. They ship as colours of
+        -- their own, which tell apart on a scheme whose colours lie near
+        -- each other. An app on the speaker keeps its own icon, or a colour
+        -- from its name.
+        badge_colors = {
+            vpn = "#8fbf7f",
+            tailnet = "#7fc9c0",
+            device = "#7fa7d9",
+            news = "#d9b45a",
+            unseen = "#d9665a",
+            power_under = "#e6c150",
+            power_over = "#e0524f",
+        },
     },
 
     -- What a widget shows while the pointer rests on it: its most important

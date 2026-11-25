@@ -277,6 +277,106 @@ const ICONS: Tab = Tab {
                     control: Control::Choice(ICON_COLORS),
                     get: |c| Value::Text(c.icons.color.clone()),
                 },
+                Row {
+                    path: "icons.badge_size",
+                    about: "How large the badges on the corners of the icons on the bar are, as a share of their icon: an app that plays on the speaker, a connected device on Bluetooth, the VPN and Tailscale on the network, the power limit on the GPU, unread news on the updates and the count of unseen notifications on the bell.",
+                    set: |c, v| c.icons.badge_size = v.number(),
+                    label: "Badge Size",
+                    control: slider(0.3, 0.7, 0.05, "×"),
+                    get: |c| Value::Number(c.icons.badge_size),
+                },
+                Row {
+                    path: "icons.badge_border",
+                    about: "How thick the ring of the bar's colour round each badge is, in pixels, which keeps the icon's lines apart from it. 0 leaves it out, and the badge lies straight on its icon.",
+                    set: |c, v| c.icons.badge_border = v.number(),
+                    label: "Badge Ring",
+                    control: slider(0.0, 3.0, 0.1, "px"),
+                    get: |c| Value::Number(c.icons.badge_border),
+                },
+            ],
+        },
+        Group {
+            title: "Badge Colours",
+            rows: &[
+                Row {
+                    path: "icons.badge_colors.vpn",
+                    about: "The colour of the shield on the network while a VPN carries the traffic: the scheme's good colour first, which a click goes back to, then a button that opens colours to pick its own from.",
+                    set: |c, v| {
+                        let colors = &mut c.icons.badge_colors;
+                        colors.vpn = config::parse_paint(v.text()).unwrap_or(colors.vpn);
+                    },
+                    label: "VPN",
+                    control: Control::Paint("good"),
+                    get: |c| Value::Text(config::paint_text(c.icons.badge_colors.vpn)),
+                },
+                Row {
+                    path: "icons.badge_colors.tailnet",
+                    about: "The colour of Tailscale's mark on the network while Tailscale is up, as the VPN's, from the scheme's second colour.",
+                    set: |c, v| {
+                        let colors = &mut c.icons.badge_colors;
+                        colors.tailnet = config::parse_paint(v.text()).unwrap_or(colors.tailnet);
+                    },
+                    label: "Tailscale",
+                    control: Control::Paint("second"),
+                    get: |c| Value::Text(config::paint_text(c.icons.badge_colors.tailnet)),
+                },
+                Row {
+                    path: "icons.badge_colors.device",
+                    about: "The colour of each device connected over Bluetooth, on its rune, as the VPN's, from the scheme's accent.",
+                    set: |c, v| {
+                        let colors = &mut c.icons.badge_colors;
+                        colors.device = config::parse_paint(v.text()).unwrap_or(colors.device);
+                    },
+                    label: "Device",
+                    control: Control::Paint("accent"),
+                    get: |c| Value::Text(config::paint_text(c.icons.badge_colors.device)),
+                },
+                Row {
+                    path: "icons.badge_colors.news",
+                    about: "The colour of the dot on the updates' box while some news is unread, as the VPN's, from the scheme's alert colour.",
+                    set: |c, v| {
+                        let colors = &mut c.icons.badge_colors;
+                        colors.news = config::parse_paint(v.text()).unwrap_or(colors.news);
+                    },
+                    label: "News",
+                    control: Control::Paint("alert"),
+                    get: |c| Value::Text(config::paint_text(c.icons.badge_colors.news)),
+                },
+                Row {
+                    path: "icons.badge_colors.unseen",
+                    about: "The colour of the count of unseen notifications on the bell, as the VPN's, from the scheme's bad colour. Under Do not disturb, it fades toward the bar's colour.",
+                    set: |c, v| {
+                        let colors = &mut c.icons.badge_colors;
+                        colors.unseen = config::parse_paint(v.text()).unwrap_or(colors.unseen);
+                    },
+                    label: "Notifications",
+                    control: Control::Paint("bad"),
+                    get: |c| Value::Text(config::paint_text(c.icons.badge_colors.unseen)),
+                },
+                Row {
+                    path: "icons.badge_colors.power_under",
+                    about: "The colour of the bolt on the GPU's chip while its power limit is set under its default, as the VPN's, from the scheme's alert colour.",
+                    set: |c, v| {
+                        let colors = &mut c.icons.badge_colors;
+                        colors.power_under =
+                            config::parse_paint(v.text()).unwrap_or(colors.power_under);
+                    },
+                    label: "Power Limit Under",
+                    control: Control::Paint("alert"),
+                    get: |c| Value::Text(config::paint_text(c.icons.badge_colors.power_under)),
+                },
+                Row {
+                    path: "icons.badge_colors.power_over",
+                    about: "The colour of the bolt on the GPU's chip while its power limit is set over its default, as the VPN's, from the scheme's bad colour.",
+                    set: |c, v| {
+                        let colors = &mut c.icons.badge_colors;
+                        colors.power_over =
+                            config::parse_paint(v.text()).unwrap_or(colors.power_over);
+                    },
+                    label: "Power Limit Over",
+                    control: Control::Paint("bad"),
+                    get: |c| Value::Text(config::paint_text(c.icons.badge_colors.power_over)),
+                },
             ],
         },
     ],
