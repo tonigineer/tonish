@@ -18,7 +18,7 @@ use renderer::{Circle, Point, Rgba, Scene};
 
 use super::lines::{self, Line, ROW};
 use super::sheet::{self, HEADER, SPACE, Sheet};
-use super::{Align, Fit, Pen, Pressed, Widget, grown, toward_text};
+use super::{Align, Fit, Pen, Pressed, Widget, grown, toward_light};
 use crate::config;
 use crate::icons::symbols::{self, Symbol, Symbols};
 use crate::panel::Orientation;
@@ -266,14 +266,14 @@ impl Network {
         scene.push(Circle {
             center: pivot,
             r: DOT_R * u,
-            color: toward_text(ink, WAVE_LIT * crest(0.0), theme),
+            color: toward_light(ink, WAVE_LIT * crest(0.0), theme),
         });
         let line = pen.icons.line(side);
         for (i, r) in RADII.into_iter().enumerate() {
             let color = if i < usize::from(arcs) {
-                toward_text(ink, WAVE_LIT * crest(r), theme)
+                toward_light(ink, WAVE_LIT * crest(r), theme)
             } else {
-                toward_text(ink.faded(UNLIT), WAVE_UNLIT * crest(r), theme)
+                toward_light(ink.faded(UNLIT), WAVE_UNLIT * crest(r), theme)
             };
             let r = r * u;
             let circle = [

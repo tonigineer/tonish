@@ -74,6 +74,33 @@ pub(crate) fn toward_text(color: Rgba, amount: f32, theme: &Theme) -> Rgba {
     color.mix(theme.on_surface, amount)
 }
 
+/// `color` lit `amount` of the way toward whichever of the scheme's accent
+/// and its text stands further from it on the bar, as the sonar's wave lights
+/// what it passes. The accent where it stands out, as on icons in the text's
+/// own colour, which a light toward the text would hardly change; the text
+/// where the accent is near the icons' colour, as in a scheme whose accent
+/// is a grey, such as gta-vi's.
+pub(crate) fn toward_light(color: Rgba, amount: f32, theme: &Theme) -> Rgba {
+    // As each shows over the bar: the colours keep their opacity apart.
+    let shown = |c: Rgba| {
+        let a = f32::from(c.a) / 255.0;
+        let ground = theme.surface;
+        [(c.r, ground.r), (c.g, ground.g), (c.b, ground.b)]
+            .map(|(v, g)| f32::from(v) * a + f32::from(g) * (1.0 - a))
+    };
+    let here = shown(color);
+    let far = |to: Rgba| {
+        let there = shown(to);
+        (0..3).map(|i| (there[i] - here[i]).powi(2)).sum::<f32>()
+    };
+    let to = if far(theme.primary) > far(theme.on_surface) {
+        theme.primary
+    } else {
+        theme.on_surface
+    };
+    color.mix(to, amount)
+}
+
 impl Fit {
     pub fn new(orientation: Orientation, room: f32) -> Self {
         Self {
@@ -467,6 +494,21 @@ pub trait Widget {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Icons in the text's own colour light toward the accent, which shows
+    /// on them; dimmed icons in a scheme whose accent is a grey, as gta-vi's
+    /// dark side is, light toward the text, which the accent would hardly
+    /// change.
+    #[test]
+    fn a_wave_lights_toward_whichever_of_the_accent_and_the_text_stands_out() {
+        let mut t = Theme::builtin();
+        assert_eq!(toward_light(t.on_surface.alpha(0.9), 1.0, &t), t.primary);
+        t.primary = Rgba::from_hex(0x9998b3, 1.0);
+        t.surface = Rgba::from_hex(0x1c1c21, 1.0);
+        t.on_surface = Rgba::from_hex(0xf2f2f3, 1.0);
+        let dimmed = t.on_surface.alpha(0.62);
+        assert_eq!(toward_light(dimmed, 1.0, &t), t.on_surface);
+    }
 
     #[test]
     fn a_widget_shrinks_to_a_thin_bar_but_never_grows_on_a_thick_one() {
