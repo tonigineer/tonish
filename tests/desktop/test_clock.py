@@ -8,9 +8,10 @@ from harness import OUTLINE, SURFACE, near
 # below it, 280 wide, which docks no nearer the bar's end than 1766.
 ON_CLOCK = (1880, 22)
 IN_PANEL = (1750, 300)
-# The clock's hover, a badge from 1717 to 1912 hanging from the bar's edge
-# at 44 down to 110, its concave corners curving out of the edge 8 either
-# side of it: just under the edge, above its text.
+# The clock's hover, a badge ending at 1912 and as wide as what it says,
+# today's date among it, hanging from the bar's edge at 44 down to 110, its
+# concave corners curving out of the edge 8 either side of it: just under
+# the edge, above its text.
 IN_HOVER = (1850, 47)
 
 
@@ -64,11 +65,20 @@ def test_resting_on_the_clock_hangs_a_badge_from_the_bar(desktop):
     desktop.move(*ON_CLOCK)
     desktop.wait_for_color(IN_HOVER, SURFACE)
     desktop.wait_until_still()
+    # Its side is read from the screenshot, walked out from inside it along
+    # a row under the corner and above its text, rather than taken as a
+    # fixed pixel: the badge is as wide as today's date makes it.
+    px = desktop.pixels()
+    side = IN_HOVER[0]
+    while side > 1600 and near(px.at(side - 1, 50), SURFACE):
+        side -= 1
+    assert side > 1600, "no side to the badge under the bar's edge"
     # From the bar's edge on, with no gap, and its concave corner filled
     # where the edge meets its side, but not a few pixels further along.
     desktop.assert_color((1880, 44), SURFACE)
-    desktop.assert_color((1720, 44), SURFACE)
-    desktop.assert_color((1705, 46), SURFACE, present=False)
+    desktop.assert_color((side + 5, 44), SURFACE)
+    desktop.assert_color((side - 3, 44), SURFACE)
+    desktop.assert_color((side - 10, 46), SURFACE, present=False)
 
 
 @pytest.mark.local
