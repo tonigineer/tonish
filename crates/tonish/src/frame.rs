@@ -11,11 +11,12 @@
 //! windows along every edge, because a surface that keeps room is moved by
 //! the room the others keep, in an order compositors differ on, while one
 //! that keeps none stays where it is put. The corners are surfaces of their
-//! own, on the overlay layer, the one compositors show over fullscreen
-//! windows too, and just as large as a corner. All of these are drawn once,
-//! and stay on the CPU. The popup, made after them on the overlay layer,
-//! lies over them on sway and on Hyprland, so it lays them again over
-//! whatever it draws into them, with [`corners_over`].
+//! own, just as large as a corner, on the top layer after the rest, which a
+//! fullscreen window covers, or with `corners.over_fullscreen` on the
+//! overlay layer, which shows over it. All of these are drawn once, and stay on the
+//! CPU. The popup, on the overlay layer and made after them, lies over them
+//! on sway and on Hyprland, so it lays them again over whatever it draws
+//! into them, with [`corners_over`].
 
 use engine::Side;
 use renderer::shapes::Joined;

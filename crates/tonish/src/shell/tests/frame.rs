@@ -119,16 +119,23 @@ fn with_a_gap_the_bar_sits_inside_the_frame() {
     assert_eq!((room.anchor, room.exclusive), (engine::Anchor::TOP, 58));
 }
 
+/// On the top layer, which a fullscreen window covers, so that Hyprland
+/// can pass the window straight to the monitor; on the overlay layer when
+/// they are to show over it.
 #[test]
-fn the_corners_are_on_the_overlay_layer_and_as_large_as_a_corner() {
+fn the_corners_are_on_the_top_layer_and_as_large_as_a_corner() {
     let mut shell = shell_on_dp1("return { corners = { radius = 12 } }");
     let specs = shell.surfaces(&output(1, "DP-1"));
     let corners: Vec<_> = specs.iter().filter(|s| s.name == "corner").collect();
     assert_eq!(corners.len(), 4);
     for c in &corners {
         let got = (c.layer, c.size, c.exclusive, c.input, c.gpu);
-        assert_eq!(got, (Layer::Overlay, (12, 12), -1, false, false));
+        assert_eq!(got, (Layer::Top, (12, 12), -1, false, false));
     }
+    let settings = "return { corners = { radius = 12, over_fullscreen = true } }";
+    let specs = shell_on_dp1(settings).surfaces(&output(1, "DP-1"));
+    let over = specs.iter().filter(|s| s.name == "corner");
+    assert!(over.map(|c| c.layer).eq([Layer::Overlay; 4]));
     // Without a frame, the bar keeps its room itself, and draws itself.
     assert_eq!((specs[0].name, specs[0].exclusive), ("panel", 44));
     // The corner at the top left: black at the monitor's corner, nothing
@@ -315,4 +322,47 @@ fn the_settings_get_no_second_corner_over_their_own() {
         popup_pixels(&mut shell, &[(0, 0), (1919, 1079)]),
         [NOTHING; 2]
     );
+}
+
+/// On a monitor that shows a window in fullscreen, the frame's tiles and
+/// the corners draw nothing, rather than go, which would make the surfaces
+/// after them anew, over the window on Hyprland; they are drawn again as
+/// the window comes and goes, and with `over_fullscreen` they stay.
+#[test]
+fn a_fullscreen_window_leaves_out_the_frame_and_the_corners() {
+    let frame_on = |over: bool| {
+        format!(
+            "return {{ frame = {{ width = 8 }}, \
+             corners = {{ radius = 12, over_fullscreen = {over} }} }}"
+        )
+    };
+    let mut shell = shell_on_dp1(&frame_on(false));
+    shell.to_redraw();
+    let specs = shell.surfaces(&output(1, "DP-1"));
+    let frame: Vec<On> = (specs.iter().enumerate())
+        .filter(|(_, s)| s.name == "frame" || s.name == "corner")
+        .map(|(si, _)| On::Surface(OutputId(1), SurfaceId(si)))
+        .collect();
+    assert!(frame.len() > 4);
+    let drawn = |shell: &mut Shell| -> Vec<bool> {
+        (frame.iter())
+            .map(|&on| !paint(shell, on).shapes.is_empty())
+            .collect()
+    };
+    let asked = |shell: &mut Shell| match shell.to_redraw() {
+        Redraw::Surfaces(ons) => frame.iter().all(|on| ons.contains(on)),
+        Redraw::Everything => true,
+        Redraw::Nothing => false,
+    };
+    assert!(drawn(&mut shell).iter().all(|&d| d));
+    hyprland("DP-1", &["DP-1"]);
+    assert!(asked(&mut shell));
+    assert!(drawn(&mut shell).iter().all(|&d| !d));
+    hyprland("DP-1", &[]);
+    assert!(asked(&mut shell));
+    assert!(drawn(&mut shell).iter().all(|&d| d));
+    let mut shell = shell_on_dp1(&frame_on(true));
+    hyprland("DP-1", &["DP-1"]);
+    shell.to_redraw();
+    assert!(drawn(&mut shell).iter().all(|&d| d));
 }

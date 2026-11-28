@@ -155,12 +155,20 @@ impl Shell {
     }
 
     /// After Hyprland's desktop changed: a monitor whose fullscreen window
-    /// came or went gains or loses its edge.
+    /// came or went gains or loses its edge, and its frame and corners.
     pub(super) fn fullscreen_changed(&mut self) {
         let fullscreen = self.fullscreen_monitors();
         if fullscreen != self.fullscreen {
+            let changed: Vec<OutputId> = (fullscreen.iter())
+                .chain(&self.fullscreen)
+                .filter(|o| fullscreen.contains(o) != self.fullscreen.contains(o))
+                .copied()
+                .collect();
             self.fullscreen = fullscreen;
             self.reshape = true;
+            for output in changed {
+                self.redraw_frame(output);
+            }
         }
     }
 
@@ -351,10 +359,10 @@ impl Shell {
         };
         indicator::draw(paint.scene, &mut pen, s, &look, paint.size, &edge);
         // The line is on the overlay layer, the one layer over a fullscreen
-        // window, as the corners' surfaces are, and made after them, so it
-        // lies over them: it lays the corners over its own ends.
+        // window, which lies over the corners' surfaces on either layer: it
+        // lays the corners over its own ends.
         let corners = m.config.corners;
-        if form == Form::Line && corners.radius > 0.0 {
+        if form == Form::Line && corners.radius > 0.0 && !self.bare(out) {
             let screen = m.size();
             frame::corners_over(
                 paint.scene,

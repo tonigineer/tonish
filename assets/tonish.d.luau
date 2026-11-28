@@ -151,6 +151,7 @@ export type Settings = {
     corners: {
         radius: number?,
         color: string?,
+        over_fullscreen: boolean?,
     }?,
     clock: {
         capsule: boolean?,

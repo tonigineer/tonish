@@ -19,6 +19,35 @@ const ZOOM_FROM: f32 = 0.96;
 const HOLDS_FROM: f32 = 0.4;
 
 impl Shell {
+    /// Whether monitor `output` leaves out its frame and its corners, for a
+    /// window in fullscreen on it. They draw nothing then, rather than go:
+    /// without them, every surface after them in the list would be made
+    /// anew, and Hyprland shows a top-layer surface made while a window is
+    /// fullscreen over that window, the bar too, as its
+    /// `layers:allow_new_top_layers_over_existing_fullscreen` does by
+    /// default.
+    pub(super) fn bare(&self, output: OutputId) -> bool {
+        let over = (self.monitors.get(&output)).is_some_and(|m| m.config.corners.over_fullscreen);
+        !over && self.fullscreen.contains(&output)
+    }
+
+    /// Its frame's tiles and its corners, which a reshape that keeps their
+    /// surfaces doesn't draw again.
+    pub(super) fn redraw_frame(&mut self, output: OutputId) {
+        let Some(monitor) = self.monitors.get(&output) else {
+            return;
+        };
+        let size = monitor.size();
+        let frame: Vec<SurfaceId> = (monitor.screen.pieces(size).iter())
+            .enumerate()
+            .filter(|(_, p)| matches!(p, Piece::Tile(_) | Piece::Corner(..)))
+            .map(|(i, _)| SurfaceId(i))
+            .collect();
+        for surface in frame {
+            self.redraw_also(On::Surface(output, surface));
+        }
+    }
+
     pub(super) fn draw_surface(&mut self, out: OutputId, surface: SurfaceId, paint: &mut Paint) {
         let Some(monitor) = self.monitors.get(&out) else {
             return;
@@ -28,6 +57,7 @@ impl Shell {
         let screen = &monitor.screen;
         let size = monitor.size();
         if let Some(piece) = screen.pieces(size).get(surface.0) {
+            let bare = self.bare(out);
             let layout = screen.layout(size);
             let frame = |scene: &mut Scene, tiles: &[Tile], origin: Point| {
                 if let (Some(l), Some(f)) = (&layout, &screen.frame) {
@@ -35,6 +65,7 @@ impl Shell {
                 }
             };
             match piece {
+                Piece::Tile(_) | Piece::Corner(..) if bare => {}
                 Piece::Tile(tile) => frame(paint.scene, &[*tile], tile.rect[0]),
                 Piece::Panel(_) if self.carried(out, surface) => {}
                 Piece::Panel(p) => {
@@ -267,7 +298,7 @@ impl Shell {
         // colour twice.
         let corners = m.config.corners;
         self.draw_indicator_beside(output, paint);
-        if corners.radius > 0.0 {
+        if corners.radius > 0.0 && !self.bare(output) {
             let color = self.theme.or_surface(corners.color);
             frame::corners_over(
                 paint.scene,

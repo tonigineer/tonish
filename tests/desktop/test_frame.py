@@ -1,5 +1,7 @@
 from harness import PRIMARY, SURFACE, near, wait_for
 
+MAGENTA = (0xFF, 0x00, 0xFF)
+
 
 def test_windows_stay_inside_the_frame_and_below_the_bar(desktop):
     desktop.configure("return { frame = { width = 8 } }")
@@ -47,6 +49,21 @@ def test_the_screen_corners_are_round(desktop):
     desktop.wait_for_color((1918, 1), (0, 0, 0))
     desktop.assert_color((1908, 8), SURFACE)
     desktop.assert_color((1918, 1078), (0, 0, 0))
+
+
+def test_a_fullscreen_window_covers_the_screen_corners(desktop):
+    """They are on the top layer, which sway puts under a fullscreen window,
+    as Hyprland does, so that nothing of tonish's lies over it; with
+    over_fullscreen, on the overlay layer, over it."""
+    desktop.configure("return { corners = { radius = 20 } }")
+    desktop.wait_for_color((1918, 1), (0, 0, 0))
+    desktop.open_window(MAGENTA)
+    desktop.swaymsg("fullscreen", "enable")
+    desktop.wait_for_color((1918, 1), MAGENTA)
+    desktop.assert_color((1, 1078), MAGENTA)
+    desktop.configure("return { corners = { radius = 20, over_fullscreen = true } }")
+    desktop.wait_for_color((1918, 1), (0, 0, 0))
+    desktop.assert_color((1, 1078), (0, 0, 0))
 
 
 def test_an_open_panel_keeps_the_screen_corners_round(desktop):

@@ -225,6 +225,13 @@ local settings: Settings = {
         -- What shows outside the curve, as #rrggbb, or #rrggbbaa with its
         -- opacity: black, as the screen's edge is.
         color = "#000000",
+
+        -- Whether they stay over a window that is fullscreen on the
+        -- monitor, such as a game or a video. false leaves the whole
+        -- picture to it, as it does the frame and the bar: the compositor
+        -- puts them under the window, and Hyprland can then pass it
+        -- straight to the monitor.
+        over_fullscreen = false,
     },
 
     -- The clock at the end of the bar. A left click on it opens its panel,

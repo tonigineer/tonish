@@ -38,7 +38,8 @@ pub struct Monitor {
     /// its full name, as Hyprland gives no id for it.
     pub special: Option<String>,
     /// Its workspace, or the special workspace shown over it, has a
-    /// fullscreen window.
+    /// window in fullscreen, covering the monitor, rather than one
+    /// maximized into the room the bars and the frame keep.
     pub fullscreen: bool,
     /// Where it is in the layout, and how large, in logical pixels.
     pub x: f32,
@@ -259,8 +260,8 @@ pub fn focused_monitor() -> Option<String> {
     Some(desktop.as_ref()?.focused()?.name.clone())
 }
 
-/// Whether monitor `name`, by its connector's name, shows a fullscreen
-/// window; never outside Hyprland.
+/// Whether monitor `name`, by its connector's name, shows a window in
+/// fullscreen, as [`Monitor::fullscreen`] has it; never outside Hyprland.
 pub fn fullscreen(name: &str) -> bool {
     let desktop = lock(&DESKTOP);
     (desktop.as_ref()).is_some_and(|d| d.monitors.iter().any(|m| m.name == name && m.fullscreen))
@@ -545,6 +546,27 @@ struct RawClient {
     pid: i64,
     #[serde(default = "never", rename = "focusHistoryID")]
     focus: i64,
+    #[serde(default)]
+    fullscreen: Option<FullscreenMode>,
+}
+
+/// A window's `fullscreen`: since Hyprland v0.42 its mode, 1 maximized and
+/// 2 fullscreen, which v0.42's bits could make both at once, as 3; before
+/// v0.42, whether it is either.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(untagged)]
+enum FullscreenMode {
+    Mode(u8),
+    Either(bool),
+}
+
+impl FullscreenMode {
+    fn covers(self) -> bool {
+        match self {
+            FullscreenMode::Mode(mode) => mode & 2 != 0,
+            FullscreenMode::Either(on) => on,
+        }
+    }
 }
 
 fn never() -> i64 {
@@ -584,8 +606,19 @@ fn desktop_of(
     let clients: Vec<RawClient> = parse(clients)?;
     let rules: Vec<RawRule> = rules.and_then(|t| parse(t).ok()).unwrap_or_default();
     // By the workspace, rather than a window's own state, which a window
-    // left fullscreen on a workspace not shown keeps too.
-    let full = |name: &str| (workspaces.iter()).any(|w| w.name == name && w.hasfullscreen);
+    // left fullscreen on a workspace not shown keeps too. A workspace
+    // counts a maximized window too, which covers nothing, so its windows'
+    // modes have the last word, where they give one.
+    let covered = |name: &str| {
+        let mut modes = (clients.iter())
+            .filter(|c| c.workspace.name == name)
+            .filter_map(|c| c.fullscreen)
+            .peekable();
+        modes.peek().is_none() || modes.any(FullscreenMode::covers)
+    };
+    let full = |name: &str| {
+        (workspaces.iter()).any(|w| w.name == name && w.hasfullscreen) && covered(name)
+    };
     let monitors: Vec<Monitor> = (monitors.into_iter())
         .map(|m| {
             // A turned monitor is as high as it is wide unturned.
@@ -876,6 +909,25 @@ mod tests {
     #[test]
     fn a_special_workspace_with_a_fullscreen_window_makes_its_monitor_fullscreen() {
         assert_eq!(full("special:music", &["special:music"]), ["DP-1"]);
+    }
+
+    /// Hyprland's workspaces count a maximized window as fullscreen too,
+    /// which keeps to the room the bars and the frame keep; the window's own
+    /// mode tells the two apart, as v0.57 gives it (2 fullscreen), as v0.42
+    /// did in bits (3 both at once), and before v0.42 as a yes or a no.
+    #[test]
+    fn only_a_window_that_covers_the_monitor_makes_it_fullscreen() {
+        let on_2 = |fullscreen: &str| {
+            let client = format!(
+                r#"[{{ "address": "0x1", "at": [0, 0], "size": [10, 10],
+                    "workspace": {{ "id": 2, "name": "2" }}, "class": "game",
+                    "title": "game", "fullscreen": {fullscreen} }}]"#
+            );
+            let d = desktop_of(&monitors(""), &workspaces(&["2"]), &client, None).unwrap();
+            d.monitors.iter().any(|m| m.name == "DP-3" && m.fullscreen)
+        };
+        assert!(on_2("2") && on_2("3") && on_2("true"));
+        assert!(!on_2("1") && !on_2("0") && !on_2("false"));
     }
 
     /// Workspaces from a Hyprland that says nothing of fullscreen windows.

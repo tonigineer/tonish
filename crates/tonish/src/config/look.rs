@@ -124,6 +124,9 @@ pub struct Corners {
     pub radius: f32,
     #[serde(deserialize_with = "color")]
     pub color: Rgba,
+    /// On the overlay layer, over a fullscreen window, rather than the top
+    /// layer, under it.
+    pub over_fullscreen: bool,
 }
 
 /// Logical pixels. Both at 0 leave the frame out, whatever its colour.

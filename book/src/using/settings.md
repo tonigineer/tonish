@@ -175,8 +175,9 @@ With `width` and `inverse_radius` both at 0 there is no frame. With either set, 
 
 | `corners` | Values | Default |
 |---|---|---|
-| `radius` | How round the monitor's own corners are, in pixels, over everything on it: the frame, the bar, and fullscreen windows too. `0` leaves them square. | `0` |
+| `radius` | How round the monitor's own corners are, in pixels, over everything on it: the frame, the bar, and with `over_fullscreen` fullscreen windows too. `0` leaves them square. | `0` |
 | `color` | What shows outside the curve, as `"#rrggbb"` or `"#rrggbbaa"`. | `"#000000"` |
+| `over_fullscreen` | Whether the corners stay over a window that is fullscreen on the monitor, such as a game or a video. `false` leaves the whole picture to the window, as the frame and the bar always do: the compositor puts them under it, and Hyprland can then pass the window straight to the monitor, which anything of tonish's over it keeps it from. A maximized window keeps to the room the bar and the frame keep, and they stay beside it. | `false` |
 
 | `controls` | Values | Default |
 |---|---|---|
@@ -679,7 +680,7 @@ With `indicator`, a change of the volume or the mute of the output or the input 
 
 With `edge`, resting the pointer on the monitor's right edge for 150 ms, below the bar and above the corner, brings the indicator out there, with both levels at full strength. It stays while the pointer is on it, and goes 0.6 seconds after the pointer leaves it. The wheel over a level turns it by `step` per cent a notch, up to `most`, and a click on a level's icon mutes it or unmutes it. The edge is a strip 2 pixels wide, under fullscreen windows, so that a game or a video never catches the pointer there.
 
-Over a fullscreen window on Hyprland, a change shows a line along the monitor's whole bottom edge instead, under its corners: the level that changed, in its colour, the accent for the output and the second colour for the input, moving as the meters do and fading to faint as it is muted, with the same mark at 100 % and `amplified_color` past it. `line` sets its look:
+Over a fullscreen window on Hyprland, a change shows a line along the monitor's whole bottom edge instead, under its corners where [`corners.over_fullscreen`](#the-settings) keeps them: the level that changed, in its colour, the accent for the output and the second colour for the input, moving as the meters do and fading to faint as it is muted, with the same mark at 100 % and `amplified_color` past it. `line` sets its look:
 
 - Glow, a thin line under a soft halo of its colour, `amplified_color` past the mark as the line is, which flares while the level moves and settles to a faint glow;
 - Segments, a segment for each `step`, the one the level is in filled partly, which light one after another from the left as the line comes, and go from the right as it goes;

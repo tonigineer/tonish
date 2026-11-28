@@ -70,7 +70,7 @@ test:
 [group("check")]
 check: lint test
 
-[doc("Run the desktop tests: tonish on a headless sway. ARGS go to pytest, such as -k redraw or --lf. Needs sway, grim, Mesa and uv, and a monospace font for the test of the figures' text.")]
+[doc("Run the desktop tests: tonish on a headless sway. ARGS go to pytest, such as -k redraw or --lf. Needs sway, grim, Mesa and uv, a monospace font for the test of the figures' text, and foot or kitty for the test of a fullscreen window.")]
 [group("check")]
 [positional-arguments]
 desktop *args:

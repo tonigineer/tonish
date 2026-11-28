@@ -117,6 +117,7 @@ impl Engine {
             let kept = specs.len();
             let mut old = std::mem::take(&mut self.outs[oi].surfaces).into_iter();
             let mut surfaces = Vec::with_capacity(specs.len());
+            let mut fresh = Vec::new();
             // The popup is a surface of its own and outlives the one it hangs
             // from, which holds only the grab: the grab goes before that
             // surface does, and is taken again from where the app hangs the
@@ -125,7 +126,9 @@ impl Engine {
             for (si, spec) in specs.into_iter().enumerate() {
                 let spec = zoom::surface(spec, zoom);
                 let surf = match old.next() {
-                    Some(surf) if surf.keeps(&spec) => self.reshape_one(surf, spec),
+                    Some(surf) if stays(surf.keeps(&spec), spec.layer, &mut fresh) => {
+                        self.reshape_one(surf, spec)
+                    }
                     _ => {
                         if parent == Some((id, SurfaceId(si))) {
                             self.drop_grab();
@@ -165,6 +168,20 @@ impl Engine {
         surf.commit();
         surf
     }
+}
+
+/// Whether a surface stays at its place in the list, where it `keeps` to
+/// its new spec, `fresh` holding the layers a surface before it was made
+/// anew on. Surfaces on one layer stack in the order they were made, so
+/// once one is made anew, those after it on its layer are too: the list's
+/// order stays the stacking order, which keeps the monitor's corners over a
+/// bar whose surface a failed GPU replaced.
+fn stays(keeps: bool, layer: Layer, fresh: &mut Vec<Layer>) -> bool {
+    let stays = keeps && !fresh.contains(&layer);
+    if !stays {
+        fresh.push(layer);
+    }
+    stays
 }
 
 /// The monitor as the app sees it, from what sctk has gathered of it.
@@ -322,6 +339,19 @@ delegate_layer!(Engine);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_surface_made_anew_makes_those_after_it_on_its_layer_anew_too() {
+        let mut fresh = Vec::new();
+        let places = [
+            (true, Layer::Top),
+            (false, Layer::Top),
+            (true, Layer::Overlay),
+            (true, Layer::Top),
+        ];
+        let kept = places.map(|(keeps, layer)| stays(keeps, layer, &mut fresh));
+        assert_eq!(kept, [true, false, true, false]);
+    }
 
     #[test]
     fn a_length_left_to_the_compositor_counts_as_staying() {

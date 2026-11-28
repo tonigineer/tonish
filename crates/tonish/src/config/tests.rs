@@ -358,6 +358,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         corners: Corners {
             radius: 0.0,
             color: Rgba::from_hex(0x000000, 1.0),
+            over_fullscreen: false,
         },
     };
     assert_eq!(Config::default(), want);
@@ -568,7 +569,10 @@ fn the_shipped_file_sets_every_setting() {
         "vpn",
     ];
     assert_eq!(keys(&icons.get("badge_colors").unwrap()), badges);
-    assert_eq!(keys(&shipped.get("corners").unwrap()), ["color", "radius"]);
+    assert_eq!(
+        keys(&shipped.get("corners").unwrap()),
+        ["color", "over_fullscreen", "radius"]
+    );
     let frame = ["color", "inverse_radius", "width"];
     assert_eq!(keys(&shipped.get("frame").unwrap()), frame);
     let animation: Table = shipped.get("animation").unwrap();

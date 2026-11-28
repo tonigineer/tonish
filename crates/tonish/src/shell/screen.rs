@@ -168,12 +168,21 @@ impl Piece<'_> {
                 input: false,
                 gpu: false,
             },
-            // Above fullscreen windows too, which only the overlay layer is.
+            // On the top layer, which goes under a fullscreen window by
+            // itself, made after the frame and the panels so that they lie
+            // over them. The overlay layer shows over such a window, and a
+            // surface there that shows even nothing keeps Hyprland from
+            // passing the window straight to the monitor (its
+            // `solitaryBlockedBy` says "other overlays").
             Piece::Corner((x, y), c) => {
                 let side = c.radius.ceil() as u32;
                 SurfaceSpec {
                     name: "corner",
-                    layer: Layer::Overlay,
+                    layer: if c.over_fullscreen {
+                        Layer::Overlay
+                    } else {
+                        Layer::Top
+                    },
                     anchor: (if x > 0.0 { l } else { r }) | (if y > 0.0 { t } else { b }),
                     size: (side, side),
                     exclusive: -1,

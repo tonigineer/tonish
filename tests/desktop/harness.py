@@ -21,6 +21,8 @@ import time
 from pathlib import Path
 from types import MappingProxyType
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 # Linux's input-event-codes.h.
 BTN_LEFT = 0x110
@@ -511,6 +513,23 @@ class Desktop:
 
     def at(self, x, y):
         return self.pixels().at(x, y)
+
+    def open_window(self, color):
+        """A terminal's window, filled with `color`, as (r, g, b), from foot
+        or kitty, whichever is installed, since sway brings no app of its
+        own; skips the test without either."""
+        hex_color = "".join(f"{c:02x}" for c in color)
+        if shutil.which("foot"):
+            command = f"foot -o colors.background={hex_color}"
+        elif shutil.which("kitty"):
+            command = (
+                f"kitty --config NONE -o background=#{hex_color}"
+                " -o linux_display_server=wayland"
+            )
+        else:
+            pytest.skip("needs foot or kitty for a window")
+        self.swaymsg("exec", command)
+        self.wait_for_color((960, 540), color, seconds=15)
 
     def wait_for_color(self, point, color, present=True, seconds=3.0):
         """A failure names the pixel this saw last, rather than one from a new

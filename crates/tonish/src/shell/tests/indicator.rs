@@ -425,12 +425,14 @@ fn the_edge_comes_back_as_the_fullscreen_ends() {
 /// The monitor's corners, 16 round, over the line's ends in every look,
 /// which runs on under them: the corner's colour to where its curve leaves
 /// a row, and the line's from there, further in at the bottom than at the
-/// line's top.
+/// line's top. Only where they are to stay over a fullscreen window, as the
+/// line is shown only beside one.
 #[test]
 fn the_monitor_s_corners_lie_over_the_line_s_ends() {
     for (look, thick) in [("Glow", 3), ("Segments", 5), ("Sink", 6)] {
         let source = format!(
-            "return {{ corners = {{ radius = 16 }}, sound = {{ line = SoundLine.{look} }} }}"
+            "return {{ corners = {{ radius = 16, over_fullscreen = true }}, \
+             sound = {{ line = SoundLine.{look} }} }}"
         );
         let mut shell = fullscreen_on_dp1(&source);
         turned_up(&mut shell);
@@ -456,6 +458,18 @@ fn the_monitor_s_corners_lie_over_the_line_s_ends() {
             "{look}: the line's track, under no corner: {track:?}"
         );
     }
+    let mut shell = fullscreen_on_dp1("return { corners = { radius = 16 } }");
+    turned_up(&mut shell);
+    let (scene, size) = play_indicator(&mut shell, DP1, 1.0);
+    let p = Picture::paint(size, 1.0, &scene.shapes);
+    let i = ((p.h as usize - 1) * p.w as usize + 2) * 4;
+    let t = &shell.theme;
+    let line = [t.primary.r, t.primary.g, t.primary.b, 255];
+    assert_eq!(
+        p.px[i..i + 4],
+        line,
+        "the line runs on to the monitor's edge"
+    );
 }
 
 /// How many frames at `hz` the indicator on monitor `id` draws while it
