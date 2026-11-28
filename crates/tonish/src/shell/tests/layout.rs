@@ -208,6 +208,20 @@ fn switching_to_a_workspace_that_tiles_differently_announces_it() {
     assert_eq!(pictures, [Symbol::LayoutMaster, Symbol::LayoutScrolling]);
 }
 
+/// Its bar is under the window, and the hover would come over a game or a
+/// video.
+#[test]
+fn switching_to_a_workspace_with_a_window_in_fullscreen_says_nothing() {
+    let mut shell = tiling(&layout_and(""), 1, &[]);
+    hyprland(2, TILES, &[]);
+    let mut desktop = hyprland::desktop().unwrap();
+    desktop.monitors[0].fullscreen = true;
+    hyprland::stand_in(desktop);
+    shell.to_redraw();
+    assert_eq!(shell.announced, None);
+    assert!(shell.popup.is_none());
+}
+
 #[test]
 fn switching_to_one_that_tiles_the_same_says_nothing() {
     let mut shell = tiling(&layout_and(""), 1, &[]);

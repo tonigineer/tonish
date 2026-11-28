@@ -188,9 +188,15 @@ impl Shell {
     /// [`Widget::announcement`](crate::widgets::Widget::announcement) has it, to
     /// say that what the widget shows changed. It takes the place of
     /// another hover, but never comes over a card the user opened, which
-    /// matters more, as [`Shell::show_hover`] waits for one.
+    /// matters more, as [`Shell::show_hover`] waits for one, nor over a
+    /// window in fullscreen, whose bar is under it: switching to such a
+    /// window's workspace changes the layout too, which said so over a game
+    /// or a video.
     pub(super) fn announce(&mut self, output: OutputId, name: &'static str) {
         if self.loose() && !matches!(self.content, Content::Hover(_)) {
+            return;
+        }
+        if self.fullscreen.contains(&output) {
             return;
         }
         let Some(at) = self.widget_on(output, name) else {
