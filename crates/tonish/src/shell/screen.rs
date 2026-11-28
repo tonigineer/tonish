@@ -4,13 +4,19 @@ use renderer::Point;
 use crate::config::{self, Config};
 use crate::fonts::Fonts;
 use crate::frame::{self, Frame, Tile};
-use crate::panel::{self, Anchor, Panel};
+use crate::icons::symbols::Symbols;
+use crate::panel::{self, Anchor, Component, Panel};
+use crate::widgets::Fit;
+use crate::widgets::power::{self, Power};
 
 pub struct Screen {
     /// Drawn in tiles on surfaces of their own, under the panels, with the
     /// bar's body.
     pub frame: Option<Frame>,
     pub panels: Vec<Panel>,
+    /// The power menu where the bar holds no power widget, which a message
+    /// opens all the same. Its symbol shows nowhere.
+    pub power: Option<Power>,
     pub corners: config::Corners,
 }
 
@@ -31,9 +37,22 @@ impl Screen {
     /// What the settings make of a monitor `screen` large, in logical
     /// pixels.
     pub fn new(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Self {
+        let panels = panel::layout(config, screen, fonts);
+        let held =
+            (panels.iter().flat_map(|p| &p.components)).any(|c| matches!(c, Component::Power(_)));
+        // Made with the bar, as the widget would be, so that logind is
+        // asked what the machine can do before the key that opens it is
+        // pressed, and the menu opens with the entries logind keeps.
+        let power = (!held).then(|| {
+            let fit = Fit::new(config.bar.orientation, config.bar.thickness);
+            let symbols = Symbols::from_config(config);
+            let least = power::least_height(config, fonts);
+            Power::new(&config.power, &symbols, config.font.size, fit, least)
+        });
         Screen {
             frame: Frame::new(config),
-            panels: panel::layout(config, screen, fonts),
+            panels,
+            power,
             corners: config.corners,
         }
     }

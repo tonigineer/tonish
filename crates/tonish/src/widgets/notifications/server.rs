@@ -113,6 +113,9 @@ pub(crate) struct Notification {
     pub timeout: Timeout,
     pub came: Instant,
     pub seen: bool,
+    /// Kept quiet as it came, by Do not disturb or a fullscreen window,
+    /// rather than shown on the column.
+    pub held: bool,
     /// On the column, or on its way there, which keeps it whatever the
     /// history's cap.
     out: bool,
@@ -210,6 +213,15 @@ impl Store {
             n.out = false;
         }
         self.trim();
+    }
+
+    /// Notification `id` was kept quiet rather than shown on the column:
+    /// it goes to the history held back.
+    fn hold(&mut self, id: u32) {
+        if let Some(n) = self.list.iter_mut().find(|n| n.id == id) {
+            n.held = true;
+        }
+        self.shelve(id);
     }
 
     /// Past the history's cap, the oldest go, as do the transient ones
@@ -360,6 +372,11 @@ pub(crate) fn mark_seen() {
 /// Notification `id` went off the column, or never went on it.
 pub(crate) fn shelve(id: u32) {
     act(|s| s.shelve(id));
+}
+
+/// Notification `id` was kept quiet rather than shown on the column.
+pub(crate) fn hold(id: u32) {
+    act(|s| s.hold(id));
 }
 
 pub(crate) fn close(id: u32, reason: Reason) {
@@ -688,6 +705,7 @@ fn read(
         timeout,
         came: Instant::now(),
         seen: false,
+        held: false,
         out: false,
     };
     (n, text(&["desktop-entry"]))

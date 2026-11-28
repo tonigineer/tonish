@@ -14,6 +14,7 @@ mod net;
 mod network;
 mod notifications;
 mod os;
+mod power;
 mod sound;
 mod spacer;
 mod stats;
@@ -38,6 +39,7 @@ pub(super) fn widget_rows(name: &str) -> &'static [Row] {
         "net" => net::ROWS,
         "system" => stats::SYSTEM,
         "gpu" => stats::GPU,
+        "disks" => stats::DISKS,
         "launcher" => launcher::ROWS,
         "os" => os::ROWS,
         "sound" => sound::ROWS,
@@ -48,6 +50,7 @@ pub(super) fn widget_rows(name: &str) -> &'static [Row] {
         "bluetooth" => bluetooth::ROWS,
         "updates" => updates::ROWS,
         "notifications" => notifications::ROWS,
+        "power" => power::ROWS,
         SPACER => spacer::ROWS,
         _ => &[],
     }
@@ -922,7 +925,8 @@ pub(super) fn strip_component(
     // The tray's panel is the menu of an icon clicked: the preview shows
     // the first one's.
     if name == crate::widgets::tray::NAME {
-        let mut tray = crate::widgets::tray::Tray::new(&config.tray, config.font.size, fit);
+        let size = config.font.size;
+        let mut tray = crate::widgets::tray::Tray::new(&config.tray, &symbols, size, fit);
         tray.preview();
         return Some(crate::panel::Component::Tray(tray));
     }

@@ -1,10 +1,11 @@
 //! The network: on the bar, the connection in use, wired or wireless with
 //! its signal, or none, with a badge of a shield while a VPN is up and one
 //! of Tailscale's mark while Tailscale is up; on its panel, the route the
-//! internet's traffic takes, and three tiles, the connection, the VPN and
-//! Tailscale, each of which opens its page under them: the wired and
-//! wireless devices and the networks in reach; the VPNs NetworkManager
-//! keeps and Proton's countries; and the tailnet with its machines.
+//! internet's traffic takes, the connection's signal and the traffic's
+//! ping, and three tiles, the connection, the VPN and Tailscale, each of
+//! which opens its page under them: the wired and wireless devices and the
+//! networks in reach; the VPNs NetworkManager keeps and Proton's
+//! countries; and the tailnet with its machines.
 //!
 //! Two readers follow it, each with its own `nmcli monitor`: the network's
 //! in `nm.rs` and the VPN's in `vpn/link.rs`, which reads Tailscale too.
@@ -24,9 +25,10 @@ use std::time::{Duration, Instant};
 use jiff::Zoned;
 use renderer::{Point, Scene};
 
-use super::sheet::{HEADER, Sheet};
+use super::sheet::{self, Sheet};
 use super::{Fit, Pen, Pressed, Widget, grown};
 use crate::config;
+use crate::fonts::Family;
 use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
 use crate::units;
@@ -227,9 +229,16 @@ impl Widget for Network {
         }
     }
 
+    /// Where the other panels with two figures have it, grown as the panel
+    /// is.
+    fn panel_button(&self) -> (f32, f32) {
+        let (x, y) = sheet::PAIR_BUTTON;
+        (self.g(x), self.g(y))
+    }
+
     /// As high whichever page is open, so that a turn never resizes it.
     fn panel_size(&self) -> (f32, f32) {
-        let h = self.net().map_or(HEADER, |_| panel::HEIGHT);
+        let h = self.net().map_or(sheet::BAND_ALONE, |_| panel::HEIGHT);
         (self.g(WIDTH), self.g(h))
     }
 
@@ -299,14 +308,15 @@ impl Widget for Network {
             vpn::opened();
         }
         let mut s = Sheet::new(scene, pen, p0, self.size, fade).wide(WIDTH);
-        let accent = s.pen.theme.primary;
         let Some(seen) = self.seen() else {
             let why = match self.read() {
                 Some(Err(e)) if e.starts_with("cannot run nmcli") => "nmcli is missing",
                 Some(Err(_)) => "No NetworkManager",
                 _ => "Looking for NetworkManager…",
             };
-            s.header(Symbol::Offline, "Network", why, accent);
+            let big = s.g(sheet::PAIR_BIG);
+            let title = (Symbol::Offline, "Network", Some(why));
+            s.band(title, &[], Family::Sans.into(), big);
             return;
         };
         let lit = pointer.and_then(|at| {
@@ -316,7 +326,10 @@ impl Widget for Network {
         self.draw_card(&mut s, &seen, lit);
     }
 
-    fn press_panel(&self, at: Point, [p0, _]: [Point; 2]) -> Pressed {
+    fn press_panel(&self, at: Point, [p0, _]: [Point; 2], button: engine::Button) -> Pressed {
+        if button != engine::Button::Left {
+            return Pressed::Nothing;
+        }
         let Some(Ok(net)) = nm::net() else {
             return Pressed::Nothing;
         };
@@ -430,7 +443,7 @@ mod tests {
     /// A press on `hit` of the panel of `w`, which has to show it.
     pub(super) fn press(w: &Network, hit: Hit) -> Pressed {
         let at = spot(w, hit).unwrap_or_else(|| panic!("no {hit:?} on the panel"));
-        w.press_panel(at, panel(w))
+        w.press_panel(at, panel(w), engine::Button::Left)
     }
 
     #[test]

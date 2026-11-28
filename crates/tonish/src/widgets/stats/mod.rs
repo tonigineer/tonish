@@ -1,16 +1,18 @@
-//! The system's and the GPU's figures, two widgets of one kind: on the bar,
-//! the share in use of the CPU and the memory, or of the GPU and its
-//! memory, each with a small picture or its name, a meter and its number,
-//! as the settings choose; on their panels, the same large with a graph of
-//! the last while, and what else there is to know, such as the cores, the
-//! load, the clocks, the temperature, and the programs on the GPU and its
-//! power limit.
+//! The system's, the GPU's and the disks' figures, three widgets of one
+//! kind: on the bar, two shares, of the CPU and the memory in use, of the
+//! GPU and its memory, or of the fullest filesystem's space and of the time
+//! the busiest drive was busy, each with a small picture or its name, a
+//! meter and its number, as the settings choose; on their panels, the same
+//! large with a graph of the last while, and what else there is to know,
+//! such as the cores, the load, the clocks, the temperature, the programs on
+//! the GPU and its power limit, and each drive with its filesystems.
 //!
 //! What they show comes from the thread in `sample.rs`, as a reading,
 //! which the tests make up instead.
 
 mod bar;
 mod card;
+mod disks;
 mod gpus;
 #[cfg(test)]
 mod made_up;
@@ -19,12 +21,14 @@ mod power;
 pub(crate) mod proc;
 mod sample;
 
-use std::cell::Cell;
-use std::time::Duration;
+use std::cell::{Cell, RefCell};
+use std::time::{Duration, Instant};
 
 use jiff::Zoned;
 use renderer::{Point, Scene};
 
+use super::graph::{self, End, Zoom};
+use super::sheet::{inside, pair_graph};
 use super::{Fit, Pen, Pressed, Widget};
 use crate::config::{self, Label, Meter};
 use crate::fonts::Fonts;
@@ -33,7 +37,10 @@ use crate::panel::Orientation;
 use crate::units::percent;
 
 pub use meter::Meters;
-pub(crate) use sample::{GpuReading, SystemReading};
+pub(crate) use sample::{DisksReading, GpuReading, SystemReading};
+
+/// The disks widget's name, in the settings and in messages.
+pub(crate) const DISKS: &str = "disks";
 
 /// Which figures a widget shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +49,20 @@ pub enum Kind {
     System,
     /// The GPU and its memory: `gpu`.
     Gpu,
+    /// The fullest filesystem's space and the busiest drive's activity:
+    /// `disks`.
+    Disks,
+}
+
+impl Kind {
+    /// In the settings and in messages.
+    fn name(self) -> &'static str {
+        match self {
+            Kind::System => "system",
+            Kind::Gpu => "gpu",
+            Kind::Disks => DISKS,
+        }
+    }
 }
 
 /// How the bar shows each figure.
@@ -61,7 +82,7 @@ pub struct Stats {
     kind: Kind,
     orientation: Orientation,
     /// Which of its two figures the bar shows: the CPU's or the GPU's use,
-    /// and the memory's.
+    /// or the space, and the memory's or the activity.
     shows: [bool; 2],
     look: Look,
     meters: Meters,
@@ -89,6 +110,11 @@ pub struct Stats {
     /// and whether the track is held, so that a drag picks too.
     pending: Cell<Option<f32>>,
     dragging: Cell<bool>,
+    /// Whether its panel shows, while which it is drawn as often as its
+    /// graph slides, and only at each reading otherwise.
+    shown: Cell<bool>,
+    /// The panel's graph's.
+    zoom: RefCell<Zoom>,
 }
 
 /// What a press on the GPU panel's power limit lands on.
@@ -154,6 +180,32 @@ impl Stats {
             fonts,
         );
         Self { device, ..gpu }
+    }
+
+    pub fn disks(
+        d: &config::DiskStats,
+        symbols: &Symbols,
+        meters: &Meters,
+        fit: Fit,
+        size: f32,
+        fonts: &mut Fonts,
+    ) -> Self {
+        let look = Look {
+            label: d.label,
+            meter: d.meter,
+            values: d.values,
+            meter_length: d.meter_length,
+            alert: d.alert / 100.0,
+        };
+        Self::new(
+            Kind::Disks,
+            [d.space, d.activity],
+            (look, symbols, meters),
+            ((d.duration / d.sample).round(), d.sample),
+            fit,
+            size,
+            fonts,
+        )
     }
 
     /// What a press at `at` on the panel whose top left is `p0` lands on of
@@ -228,6 +280,8 @@ impl Stats {
             device: 0,
             pending: Cell::new(None),
             dragging: Cell::new(false),
+            shown: Cell::new(false),
+            zoom: RefCell::new(Zoom::new(kind.name(), graph as usize, sample, sample::KEPT)),
         };
         out.measure(fit, fonts);
         out
@@ -238,6 +292,7 @@ impl Stats {
         match self.kind {
             Kind::System => ["CPU", "MEM"],
             Kind::Gpu => ["GPU", "VRAM"],
+            Kind::Disks => ["DISK", "I/O"],
         }
     }
 
@@ -246,6 +301,7 @@ impl Stats {
         match self.kind {
             Kind::System => [Symbol::Cpu, Symbol::Memory],
             Kind::Gpu => [Symbol::Gpu, Symbol::Memory],
+            Kind::Disks => [Symbol::Drive, Symbol::Activity],
         }
     }
 
@@ -257,10 +313,30 @@ impl Stats {
     /// The latest reading of its kind, with the last `history` of them for
     /// the graphs.
     fn reading(&self, history: usize) -> Reading {
+        self.reading_to(history, End::Behind(0))
+    }
+
+    /// The latest reading of its kind, with the `history` of them that end
+    /// at `end`, for its panel's graph.
+    fn reading_to(&self, history: usize, end: End) -> Reading {
         match self.kind {
-            Kind::System => Reading::System(sample::system(history)),
-            Kind::Gpu => Reading::Gpu(sample::gpu(history)),
+            Kind::System => Reading::System(sample::system(history, end)),
+            Kind::Gpu => Reading::Gpu(sample::gpu(history, end)),
+            Kind::Disks => Reading::Disks(sample::disks(history, end)),
         }
+    }
+
+    /// Its panel's graph's frame, on the panel whose top left corner is
+    /// `p0`.
+    fn graph_frame(&self, p0: Point) -> [Point; 2] {
+        pair_graph(p0, self.size)
+    }
+
+    /// Whether `at` is on its graph's Live button, which shows while the
+    /// graph doesn't follow now, on the panel whose top left corner is `p0`.
+    fn on_live(&self, at: Point, p0: Point) -> bool {
+        !self.zoom.borrow().following()
+            && inside(graph::live_button(self.graph_frame(p0), self.size), at)
     }
 
     /// How many readings at its pace make the minute a hover's columns
@@ -272,7 +348,7 @@ impl Stats {
     /// The hover of `r`, a reading with the last minute's history.
     pub(crate) fn hover_of(&self, r: Reading) -> Option<super::Hover> {
         use super::hover::{Mark, Tone};
-        use crate::units::gib_of;
+        use crate::units::{binary_of, short};
         // In the bar's colours: the accent, the second for memory, and the
         // alert colour from the settings' share on.
         let tone = |share: f32, base: Tone| {
@@ -281,6 +357,12 @@ impl Stats {
             } else {
                 base
             }
+        };
+        // How full something is that may fill, as the panel's facts say it.
+        let filling = |share: f32| match share {
+            s if s >= 1.0 => Tone::Bad,
+            s if s >= self.look.alert => Tone::Alert,
+            _ => Tone::Good,
         };
         let [label, _] = self.labels();
         let [symbol, _] = self.symbols();
@@ -314,7 +396,7 @@ impl Stats {
                             Mark::Symbol(Symbol::Memory),
                             tone(m.share(), Tone::Second),
                             "Memory",
-                            gib_of(m.used(), m.total),
+                            binary_of(m.used(), m.total),
                         )
                         .fact(
                             Mark::Dot,
@@ -333,7 +415,7 @@ impl Stats {
                     Mark::Symbol(Symbol::Memory),
                     tone(memory, Tone::Second),
                     "VRAM",
-                    gib_of(f.used, f.total),
+                    binary_of(f.used, f.total),
                 );
                 if let Some(t) = d.temperature {
                     let hot = if t >= 80.0 {
@@ -360,6 +442,68 @@ impl Stats {
                 }
                 Some(h)
             }
+            Reading::Disks(r) => {
+                let Some(fullest) = r.fullest().filter(|_| r.read) else {
+                    let said = if no_disks(&r) {
+                        "no disks"
+                    } else {
+                        "reading…"
+                    };
+                    return Some(super::Hover::lead(
+                        Mark::Symbol(symbol),
+                        Tone::Faint,
+                        label,
+                        said,
+                    ));
+                };
+                // No trend under the lead: space hardly moves in a minute,
+                // and its columns would be a flat line.
+                let space = fullest.space.share();
+                let busy = r.busiest();
+                let read: f32 = r.drives.iter().map(|d| d.read).sum();
+                let written: f32 = r.drives.iter().map(|d| d.written).sum();
+                let mut h = super::Hover::lead(
+                    Mark::Symbol(symbol),
+                    tone(space, Tone::Accent),
+                    &fullest.point,
+                    percent(space),
+                )
+                .fact(
+                    Mark::Symbol(Symbol::Activity),
+                    tone(busy, Tone::Second),
+                    "Activity",
+                    percent(busy),
+                )
+                // In four characters each, as the bar writes a rate: the
+                // hover keeps the width it opened with, and words that grow
+                // from "0 B/s" to "120 MB/s" would run into the label.
+                .fact(
+                    Mark::Dot,
+                    Tone::Second,
+                    "Read · write",
+                    format!("{} · {}/s", short(read), short(written)),
+                );
+                let mut others: Vec<_> = (r.filesystems.iter())
+                    .filter(|f| f.point != fullest.point)
+                    .collect();
+                others.sort_by(|a, b| b.space.share().total_cmp(&a.space.share()));
+                for f in others {
+                    let share = f.space.share();
+                    h = h.fact(Mark::Dot, filling(share), &f.point, percent(share));
+                }
+                let hottest = (r.drives.iter())
+                    .filter_map(|d| Some((d.temperature?, d.limit)))
+                    .max_by(|a, b| a.0.total_cmp(&b.0));
+                if let Some((t, limit)) = hottest {
+                    h = h.fact(
+                        Mark::Symbol(Symbol::Thermometer),
+                        filling(heat(t, limit)),
+                        "Hottest",
+                        format!("{t:.0} °C"),
+                    );
+                }
+                Some(h)
+            }
         }
     }
 
@@ -379,6 +523,7 @@ impl Stats {
         match self.kind {
             Kind::System => Reading::System(SystemReading::made_up(t, self.graph, apart)),
             Kind::Gpu => Reading::Gpu(GpuReading::made_up(t, self.graph, apart)),
+            Kind::Disks => Reading::Disks(DisksReading::made_up(t, self.graph, apart)),
         }
     }
 
@@ -390,15 +535,29 @@ impl Stats {
                 .figures
                 .as_ref()
                 .map(|f| [f.usage, share(f.used, f.total)]),
+            Reading::Disks(d) => (d.fullest())
+                .filter(|_| d.read)
+                .map(|f| [f.space.share(), d.busiest()]),
         }
     }
 }
 
-/// A widget's reading, of either kind.
+/// A widget's reading, of any kind.
 pub(crate) enum Reading {
     System(SystemReading),
     Gpu(GpuReading),
+    Disks(DisksReading),
 }
+
+/// How hot a drive at `t` °C is, as a share of the heat it warns from,
+/// `limit`, or where it gives none, of [`WARM`].
+fn heat(t: f32, limit: Option<f32>) -> f32 {
+    t / limit.unwrap_or(WARM)
+}
+
+/// The heat a drive's temperature is measured against where the drive
+/// gives no limit of its own, in °C.
+const WARM: f32 = 70.0;
 
 /// `used` of `total`, from 0 to 1.
 fn share(used: u64, total: u64) -> f32 {
@@ -409,24 +568,36 @@ fn share(used: u64, total: u64) -> f32 {
     }
 }
 
+/// Whether `r` was read and found no filesystem on a drive.
+fn no_disks(r: &DisksReading) -> bool {
+    r.tried && r.filesystems.is_empty()
+}
+
 /// The GPU's name, as its readings have it while a widget on a bar follows
 /// them, and none otherwise.
 pub(crate) fn gpu_name() -> Option<String> {
-    sample::gpu(0).figures.map(|f| f.name)
+    sample::gpu(0, End::Behind(0)).figures.map(|f| f.name)
 }
 
-/// Has the readings follow `system` and `gpu`, the settings of the first
-/// bars that hold each widget, or rest for none.
-pub fn follow(system: Option<&config::SystemStats>, gpu: Option<&config::GpuStats>) {
-    sample::follow(system, gpu);
+/// Has the readings follow `system`, `gpu` and `disks`, the settings of the
+/// first bars that hold each widget, or rest for none.
+pub fn follow(
+    system: Option<&config::SystemStats>,
+    gpu: Option<&config::GpuStats>,
+    disks: Option<&config::DiskStats>,
+) {
+    sample::follow(system, gpu, disks);
+}
+
+/// Whether the drives or the filesystems listed changed since this was
+/// last asked, which the disks' open panel grows or shrinks with.
+pub(crate) fn disks_changed() -> bool {
+    sample::disks_changed()
 }
 
 impl Widget for Stats {
     fn name(&self) -> &'static str {
-        match self.kind {
-            Kind::System => "system",
-            Kind::Gpu => "gpu",
-        }
+        self.kind.name()
     }
 
     fn length(&self) -> f32 {
@@ -447,13 +618,18 @@ impl Widget for Stats {
                 b.to_lowercase(),
                 percent(y)
             ),
-            None if self.kind == Kind::Gpu && sample::gpu(0).tried => "no figures".into(),
+            None if self.kind == Kind::Gpu && sample::gpu(0, End::Behind(0)).tried => {
+                "no figures".into()
+            }
+            None if self.kind == Kind::Disks && no_disks(&sample::disks(0, End::Behind(0))) => {
+                "no disks".into()
+            }
             None => "reading".into(),
         }
     }
 
     fn panel_button(&self) -> (f32, f32) {
-        let (x, y) = crate::widgets::sheet::BUTTON;
+        let (x, y) = crate::widgets::sheet::PAIR_BUTTON;
         (self.grown(x), self.grown(y))
     }
 
@@ -465,9 +641,17 @@ impl Widget for Stats {
         self.hover_of(self.reading(self.minute()))
     }
 
-    /// A press on the GPU's power limit's track picks a limit there, and
-    /// holds the track for a drag; only Set sets it.
-    fn press_panel(&self, at: Point, [p0, _]: [Point; 2]) -> Pressed {
+    /// A press on the graph's Live button has it follow now again. One on
+    /// the GPU's power limit's track picks a limit there, and holds the
+    /// track for a drag; only Set sets it.
+    fn press_panel(&self, at: Point, [p0, _]: [Point; 2], button: engine::Button) -> Pressed {
+        if button != engine::Button::Left {
+            return Pressed::Nothing;
+        }
+        if self.on_live(at, p0) {
+            self.zoom.borrow_mut().live();
+            return Pressed::Redraw;
+        }
         match self.power_hit(at, p0) {
             Some(PowerHit::Track(watts)) => {
                 self.pending.set(Some(watts));
@@ -493,12 +677,26 @@ impl Widget for Stats {
     }
 
     fn pressable(&self, at: Point, [p0, _]: [Point; 2]) -> bool {
-        self.power_hit(at, p0).is_some()
+        self.on_live(at, p0) || self.power_hit(at, p0).is_some()
+    }
+
+    fn zoom_panel(&self, at: Point, [p0, _]: [Point; 2], notches: f32) -> bool {
+        let over = inside(self.graph_frame(p0), at);
+        if over {
+            self.zoom.borrow_mut().wheel(notches, at.x);
+        }
+        over
+    }
+
+    fn panel_moving(&self) -> bool {
+        self.zoom.borrow().moving()
     }
 
     fn panel_closed(&self) {
         self.pending.set(None);
         self.dragging.set(false);
+        self.shown.set(false);
+        self.zoom.borrow_mut().reset();
     }
 
     fn draw_panel(
@@ -512,9 +710,12 @@ impl Widget for Stats {
         if let Some(at) = pointer {
             self.drag_power(at, rect[0]);
         }
-        sample::want_details(self.kind == Kind::Gpu);
-        let reading = self.reading(self.graph);
-        self.draw_card(scene, rect, fade, pen, &reading, pointer);
+        sample::want_details(self.kind);
+        self.shown.set(true);
+        // The reading sliding out of the graph too, as the newest slides in.
+        let window = self.zoom.borrow_mut().window(Instant::now());
+        let reading = self.reading_to(window.places + 1, window.end);
+        self.draw_card(scene, rect, fade, pen, (&reading, window), pointer);
     }
 
     /// For the graphs' lit column.
@@ -522,9 +723,18 @@ impl Widget for Stats {
         true
     }
 
-    /// At every reading.
+    /// At every reading, and while its panel shows a graph that follows
+    /// now, as often as its graph slides. A window zoomed into the past
+    /// has its columns standing, so the panel is drawn at each reading
+    /// then, as the bar is; its times step a reading's width at a time
+    /// rather than glide.
     fn next_change(&self, _now: &Zoned) -> Option<Duration> {
-        Some(self.sample)
+        let sliding = self.shown.get() && self.zoom.borrow().following();
+        Some(if sliding {
+            crate::widgets::graph::SLIDE_EVERY
+        } else {
+            self.sample
+        })
     }
 }
 

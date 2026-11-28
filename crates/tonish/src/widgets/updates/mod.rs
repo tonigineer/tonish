@@ -14,6 +14,7 @@
 //! grows or shrinks to fit.
 
 mod check;
+mod history;
 mod term;
 #[cfg(test)]
 mod tests;
@@ -61,10 +62,11 @@ const ROOM: f32 = 6.0;
 const CORNER: (f32, f32) = (0.45, 0.34);
 const DIGITS: f32 = 8.0 / 15.0;
 const HALO: f32 = 0.11;
-/// The panel at the shipped size: its width, a button with a picture, a
+/// The panel at the shipped size: its width, as the other panels with two
+/// figures have it, a button with a picture while the update runs, a
 /// package's row, a group's heading over its packages and a news item's
 /// row, and the room under the list.
-const WIDTH: f32 = 360.0;
+const WIDTH: f32 = sheet::PAIR_WIDTH;
 const BUTTON: f32 = 30.0;
 const PACKAGE: f32 = 27.0;
 const HEADING: f32 = 24.0;
@@ -79,40 +81,43 @@ const PILL: (f32, f32) = (70.0, 18.0);
 /// its versions, and how far either slides as it does, at the shipped size.
 const SWAP: Duration = Duration::from_millis(160);
 const SWAP_SLIDE: f32 = 6.0;
-/// The top at the shipped size: where it ends, and the line down it that
-/// the count, its buttons and the panel's × share. The line is where every
-/// panel has its ×, since the shell sizes the × by how far down it is.
-const TOP: f32 = 64.0;
-const MIDDLE: f32 = sheet::BUTTON.1;
-/// At the shipped size: the count's size, and the words' in its place
-/// where none wait; the size and the line of what it says beside it;
-/// Update's width; and the room at the top's right that the × takes.
-const COUNT: (f32, f32) = (26.0, 18.0);
-const FACTS: (f32, f32) = (9.0, 13.0);
+/// At the shipped size: the strip of the days' upgrades under the band at
+/// the top, which holds the title and the figures as the other panels with
+/// two figures have it, its top and its bottom; and where the line under
+/// it starts that holds the tabs at its left and the buttons that check
+/// again and update at its right, which the band leaves no room for.
+const STRIP: (f32, f32) = (75.0, 97.0);
+const TOP: f32 = 104.0;
+/// A day's column on the strip, as a share of its place, how deep the area
+/// under the columns is tinted, and how far the days the pointer is not on
+/// are dimmed while it is on one.
+const STRIP_COLUMN: f32 = 0.62;
+const STRIP_WASH: f32 = 0.13;
+const STRIP_DIM: f32 = 0.4;
+/// At the shipped size: the button that checks again, and Update's width.
+const CHECK: f32 = 24.0;
 const UPDATE: f32 = 70.0;
-const CLOSE: f32 = 48.0;
-/// The tabs under the top at the shipped size: how high they are, down to
-/// the line under them, the middle of their words down from their top,
-/// their words' size, and the room between two.
-const TABS: f32 = 26.0;
-const TAB_MIDDLE: f32 = 11.0;
+/// The tabs' line at the shipped size: how high it is, down to the line
+/// under it, the middle of its words and buttons down from its top, the
+/// tabs' words' size, and the room between two.
+const TABS: f32 = 28.0;
+const TAB_MIDDLE: f32 = 13.0;
 const TAB: f32 = 10.0;
 const TAB_GAP: f32 = 18.0;
-/// Where the pages' lists start down the panel, under the tabs, or under
-/// the top where the packages show alone, without the news; and the room
-/// their rows keep in from its sides, at the shipped size.
+/// Where the pages' lists start down the panel, under the tabs' line, and
+/// the room their rows keep in from its sides, at the shipped size.
 const LIST: f32 = TOP + TABS + 6.0;
-const ALONE: f32 = TOP + 6.0;
 const ROW_PAD: f32 = 8.0;
 /// Running the update: the panel's size, a line of the terminal, and its
 /// text.
 const TERM: (f32, f32) = (620.0, 460.0);
 const LINE: f32 = 14.0;
 const MONO: f32 = 10.5;
-/// The lists at the shipped size: the panel's height at most, how far a
-/// notch of the wheel scrolls, and how far a list fades at its top and at
-/// its bottom where more of it lies beyond.
-const TALLEST: f32 = 600.0;
+/// The lists at the shipped size: the panel's height at most, the GPU's
+/// panel's, so that it stays wider than it is tall as the others do; how
+/// far a notch of the wheel scrolls; and how far a list fades at its top
+/// and at its bottom where more of it lies beyond.
+const TALLEST: f32 = 358.0;
 const NOTCH: f32 = 48.0;
 const EDGE: (f32, f32) = (14.0, 18.0);
 /// The news at the shipped size: the room under an item unfolded, and an
@@ -295,6 +300,9 @@ enum Hit {
     Browser(usize),
     Stop,
     Back,
+    /// A day's place on the strip, which tells of that day while the
+    /// pointer is on it, and does nothing pressed.
+    Day(usize),
 }
 
 /// How long a line of `text` is at `size`, guessed without the font, as
@@ -406,37 +414,71 @@ fn left_out(u: &Updates) -> usize {
     u.packages.len() - counted(u)
 }
 
-/// What the top says: how many packages wait, or that none do, and the
-/// lines beside it, of which there are as many as apply.
-fn top(u: &Updates) -> (String, Vec<String>) {
+/// What the top says: under the title, when the packages were checked; the
+/// packages' figure, how many wait or that none do, with how many of them
+/// the AUR's are and how many are left out under it; and the history's,
+/// how many were upgraded in the strip's days, in how many runs, or on the
+/// day `lit` the pointer is on.
+struct Top {
+    checked: String,
+    packages: (String, String),
+    history: (String, String),
+}
+
+fn top(u: &Updates, lit: Option<usize>) -> Top {
     let n = counted(u);
     let count = match (n, &u.checked) {
         (0, Some(_)) => "Up to date".to_owned(),
-        (0, None) => "Not checked yet".to_owned(),
+        (0, None) => "–".to_owned(),
         (n, _) => n.to_string(),
     };
-    let mut facts = Vec::new();
-    if n > 0 {
-        facts.push(if n == 1 { "update" } else { "updates" }.to_owned());
-    }
     let aur = waiting(u).iter().filter(|p| p.aur).count();
     let out = left_out(u);
-    let parts: Vec<String> = [
-        (aur > 0).then(|| format!("{aur} from the AUR")),
-        (out > 0).then(|| format!("{out} left out")),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    if !parts.is_empty() {
-        facts.push(parts.join(" · "));
+    // In few words, as a figure's line has the room of its column, which a
+    // monospaced font fills at about 20 letters.
+    let under = match (aur, out) {
+        _ if n == 0 && u.checked.is_none() => "not checked yet".to_owned(),
+        (0, 0) if n == 0 => "nothing waits".to_owned(),
+        (0, 0) => "none from the AUR".to_owned(),
+        (aur, 0) => format!("{aur} from the AUR"),
+        (0, out) => format!("{out} left out"),
+        (aur, out) => format!("{aur} AUR · {out} left out"),
+    };
+    let checked = match (u.checking, &u.checked) {
+        (true, _) => "checking…".to_owned(),
+        (false, Some(at)) => format!("checked {at}"),
+        (false, None) => "not checked yet".to_owned(),
+    };
+    let runs = |n: u32| {
+        if n == 1 {
+            "1 run".to_owned()
+        } else {
+            format!("{n} runs")
+        }
+    };
+    let history = match (&u.history, lit) {
+        (None, _) => ("–".to_owned(), "no pacman log".to_owned()),
+        (Some(h), Some(k)) if k < h.days.len() => {
+            let (date, packages, started) = h.days[k];
+            let day = date.strftime("%-d %b").to_string();
+            // A day's upgrades may belong to a run that began the day
+            // before, which counts there.
+            let under = match started {
+                0 => day,
+                n => format!("{day} · {}", runs(n)),
+            };
+            (packages.to_string(), under)
+        }
+        (Some(h), _) => {
+            let under = format!("{} · {} days", runs(h.runs()), h.days.len());
+            (h.packages().to_string(), under)
+        }
+    };
+    Top {
+        checked,
+        packages: (count, under),
+        history,
     }
-    match (u.checking, &u.checked) {
-        (true, _) => facts.push("checking…".to_owned()),
-        (false, Some(at)) => facts.push(format!("checked {at}")),
-        (false, None) => {}
-    }
-    (count, facts)
 }
 
 /// The news items not read yet.
@@ -641,7 +683,7 @@ impl Updater {
 
     /// Where the pages' lists start down the panel, at the shipped size.
     fn list(&self) -> f32 {
-        if self.news { LIST } else { ALONE }
+        LIST
     }
 
     pub(crate) fn across(&self) -> f32 {
@@ -841,24 +883,31 @@ impl Updater {
             return (vec![(hit, [INSET, y, INSET + BUTTON, y + BUTTON])], w, h);
         }
         let right = WIDTH - INSET;
-        let update = WIDTH - CLOSE - UPDATE;
-        let check = update - 6.0 - BUTTON;
-        let half = looks::CHOICE / 2.0;
+        let update = right - UPDATE;
+        let check = update - 6.0 - CHECK;
+        let (middle, half) = (TOP + TAB_MIDDLE, looks::CHOICE / 2.0);
         let mut hits = vec![
             (
                 Hit::Check,
                 [
                     check,
-                    MIDDLE - BUTTON / 2.0,
-                    check + BUTTON,
-                    MIDDLE + BUTTON / 2.0,
+                    middle - CHECK / 2.0,
+                    check + CHECK,
+                    middle + CHECK / 2.0,
                 ],
             ),
             (
                 Hit::Update,
-                [update, MIDDLE - half, update + UPDATE, MIDDLE + half],
+                [update, middle - half, update + UPDATE, middle + half],
             ),
         ];
+        // Each day's place on the strip, from the oldest at the left.
+        let days = u.history.as_ref().map_or(0, |h| h.days.len());
+        let step = (right - INSET) / days.max(1) as f32;
+        for k in 0..days {
+            let x = INSET + step * k as f32;
+            hits.push((Hit::Day(k), [x, STRIP.0, x + step, STRIP.1]));
+        }
         // Each tab as wide as its word is guessed to be, as the panel is
         // laid out without the font, and News with room for its dot.
         let mut x = INSET;
@@ -1001,9 +1050,15 @@ impl Updater {
 
     fn draw_pages(&self, s: &mut Sheet, u: &Updates, lit: Option<Hit>) {
         let (hits, ..) = self.layout(u, None);
-        self.draw_top(s, u, &hits, lit);
+        let day = match lit {
+            Some(Hit::Day(k)) => Some(k),
+            _ => None,
+        };
+        self.draw_top(s, u, day);
+        self.draw_history(s, u, day);
+        self.draw_buttons(s, u, &hits, lit);
         if !self.news {
-            s.rule(TOP);
+            s.rule(TOP + TABS);
             self.draw_packages(s, u, lit);
             return;
         }
@@ -1019,38 +1074,70 @@ impl Updater {
         sheet::turn(s, window, (way, e), old, new);
     }
 
-    /// The top: how many packages wait, large, or that none do, with what
-    /// is worth knowing about them beside it, and the buttons that check
-    /// again and update.
-    fn draw_top(&self, s: &mut Sheet, u: &Updates, hits: &[(Hit, [f32; 4])], lit: Option<Hit>) {
-        let n = counted(u);
-        let (count, facts) = top(u);
-        let (size, ink) = if n > 0 {
-            (COUNT.0, 0.95)
-        } else {
-            (COUNT.1, 0.8)
+    /// The band at the top, as the other panels with two figures have it:
+    /// the title, with when the packages were checked under it, and beside
+    /// it the packages' figure and the history's, of the day `lit` while
+    /// the pointer is on it.
+    fn draw_top(&self, s: &mut Sheet, u: &Updates, lit: Option<usize>) {
+        let top = top(u, lit);
+        let theme = s.pen.theme;
+        let figures: [sheet::PairFigure; 2] = [
+            ("Packages", &top.packages.0, &top.packages.1, theme.primary),
+            ("Upgraded", &top.history.0, &top.history.1, theme.secondary),
+        ];
+        let title = (Symbol::Package, "Updates", Some(top.checked.as_str()));
+        let big = s.g(sheet::PAIR_BIG);
+        s.band(title, &figures, Family::Sans.into(), big);
+    }
+
+    /// The strip: a column for each day, as high as the packages upgraded
+    /// on it, the busiest day the strip's height, over a faint area as the
+    /// graphs have, in the history's colour; the day `lit` the pointer is
+    /// on bright and the others dimmed, as the graphs light a column.
+    fn draw_history(&self, s: &mut Sheet, u: &Updates, lit: Option<usize>) {
+        let Some(h) = &u.history else {
+            return;
         };
-        let left = s.left();
-        let size = s.g(size);
-        let middle = s.p0.y + s.g(MIDDLE);
-        let at = Point::new(left, middle - s.pen.capitals(0.0, size));
-        let ink = s.ink(ink);
-        s.pen.write(s.scene, &count, at, Align::Start, size, ink);
-        let check = rect_of(hits, Hit::Check);
-        let x = left + s.pen.width(&count, size) + s.g(10.0);
-        let room = s.p0.x + s.g(check[0] - 10.0) - x;
-        let (small, line) = (s.g(FACTS.0), FACTS.1);
-        let first = MIDDLE - line * (facts.len() as f32 - 1.0) / 2.0;
-        for (i, fact) in facts.iter().enumerate() {
-            let text = s.pen.fit_in(Family::Sans, fact, room, small);
-            let middle = s.p0.y + s.g(first + i as f32 * line);
-            let at = Point::new(x, middle - s.pen.capitals(0.0, small));
-            let ink = s.ink(0.45);
-            s.pen.write(s.scene, &text, at, Align::Start, small, ink);
+        let most = h.days.iter().map(|d| d.1).max().unwrap_or(0).max(1) as f32;
+        let (left, right) = (s.left(), s.right());
+        let step = (right - left) / h.days.len().max(1) as f32;
+        let w = (step * STRIP_COLUMN).max(1.0);
+        let (top, bottom) = (s.p0.y + s.g(STRIP.0), s.p0.y + s.g(STRIP.1));
+        let color = s.pen.theme.secondary;
+        for (k, &(_, packages, _)) in h.days.iter().enumerate() {
+            if packages == 0 {
+                continue;
+            }
+            let fade = if lit.is_some_and(|l| l != k) {
+                STRIP_DIM
+            } else {
+                1.0
+            };
+            let height = ((bottom - top) * packages as f32 / most).max(s.g(1.5));
+            let x = left + step * k as f32;
+            s.scene.push(RoundedRect {
+                p0: Point::new(x, bottom - height),
+                p1: Point::new(x + step, bottom),
+                radii: [0.0; 4],
+                color: color.faded(STRIP_WASH * fade * s.fade),
+            });
+            let x = x + (step - w) / 2.0;
+            s.scene.push(RoundedRect {
+                p0: Point::new(x, bottom - height),
+                p1: Point::new(x + w, bottom),
+                radii: [(w / 2.0).min(1.0); 4],
+                color: color.faded(fade * s.fade),
+            });
         }
+    }
+
+    /// The buttons that check again and update, at the right of the tabs'
+    /// line, Update faded while none wait, when a press on it does nothing.
+    fn draw_buttons(&self, s: &mut Sheet, u: &Updates, hits: &[(Hit, [f32; 4])], lit: Option<Hit>) {
+        let n = counted(u);
         let is = |h: Hit| lit == Some(h);
+        let check = rect_of(hits, Hit::Check);
         self.button(s, check, Symbol::Refresh, None, is(Hit::Check), u.checking);
-        // Faded while none wait, when a press on it does nothing.
         let [x0, y0, x1, y1] = rect_of(hits, Hit::Update);
         let at = s.control_at(x0, (y0 + y1) / 2.0);
         let width = s.g(x1 - x0);
@@ -1607,9 +1694,11 @@ impl Widget for Updater {
         }
     }
 
-    /// On the top's line, grown as the panel is.
+    /// Where the other panels with two figures have it, grown as the panel
+    /// is.
     fn panel_button(&self) -> (f32, f32) {
-        (self.g(sheet::BUTTON.0), self.g(MIDDLE))
+        let (x, y) = sheet::PAIR_BUTTON;
+        (self.g(x), self.g(y))
     }
 
     fn panel_size(&self) -> (f32, f32) {
@@ -1667,7 +1756,10 @@ impl Widget for Updater {
         self.draw_card(scene, rect, fade, pointer, pen);
     }
 
-    fn press_panel(&self, at: Point, [p0, _]: [Point; 2]) -> Pressed {
+    fn press_panel(&self, at: Point, [p0, _]: [Point; 2], button: engine::Button) -> Pressed {
+        if button != engine::Button::Left {
+            return Pressed::Nothing;
+        }
         match self.hit(at, p0) {
             Some(Hit::Tab(page)) => self.turn(page),
             Some(Hit::Check) => check::ask(),
@@ -1725,7 +1817,7 @@ impl Widget for Updater {
     }
 
     fn pressable(&self, at: Point, [p0, _]: [Point; 2]) -> bool {
-        !matches!(self.hit(at, p0), None | Some(Hit::Row(_)))
+        !matches!(self.hit(at, p0), None | Some(Hit::Row(_) | Hit::Day(_)))
     }
 
     fn follows_pointer(&self) -> bool {

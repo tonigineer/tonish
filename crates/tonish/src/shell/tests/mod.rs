@@ -12,10 +12,12 @@ mod messages;
 mod modal;
 mod notifications;
 mod panel;
+mod power;
 mod profiles;
 mod reload;
 mod scale;
 mod theme;
+mod zoom;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -74,6 +76,27 @@ fn pin(shell: &mut Shell, grip: (f32, f32)) {
     }
     shell.released(POPUP, (178.0, 509.0), Button::Left);
     play(shell, 1.5);
+}
+
+/// A frame round the monitor, and on the bar the system's and the GPU's
+/// figures at its start, whose panels are 440 wide and 246 and 354 deep,
+/// and the clock at its end, whose panel is 440 wide too and 295 deep.
+const FRAMED: &str = r#"return { frame = { width = 8 },
+    widgets = { left = { "system", "gpu" }, center = {}, right = { "clock" } } }"#;
+
+/// In [`FRAMED`], widget `name`'s panel opened from a click on it, 440
+/// wide, pinned to the frame's left side, from 8 to 448, its top at 500
+/// and its bottom where its height puts it; with the bar's surface.
+fn pinned(name: &str) -> (Shell, On) {
+    let mut shell = shell_on_dp1(FRAMED);
+    let bar = panel_on(&mut shell);
+    let at = widget_on_bar(&mut shell, name);
+    shell.pressed(bar, at, Button::Left);
+    play(&mut shell, 1.5);
+    let grip = grip(&shell);
+    pin(&mut shell, grip);
+    assert!(shell.popup.as_ref().is_some_and(liquid::Card::pinned));
+    (shell, bar)
 }
 
 /// The grip of the active card, 9 below the middle of its top.
@@ -140,8 +163,8 @@ fn panel_opening_on(source: &str) -> Shell {
 }
 
 /// The clock alone in the middle of the bar along the top, its panel
-/// opening from a click on it: 280 wide and 384 deep, from 820 to 1100
-/// and from the bar's edge at 44 down to 428.
+/// opening from a click on it: 440 wide and 295 deep, from 740 to 1180
+/// and from the bar's edge at 44 down to 339.
 fn panel_opening() -> Shell {
     panel_opening_on(&clock_and(""))
 }
@@ -212,6 +235,16 @@ fn paint(shell: &mut Shell, on: On) -> Scene {
         On::Popup(o) => shell.draw_popup(o, &mut paint),
     }
     scene
+}
+
+/// Asks the shell, which takes its answer, so that a second ask sees only
+/// what changed since.
+fn redraws(shell: &mut Shell, on: On) -> bool {
+    match shell.to_redraw() {
+        Redraw::Everything => true,
+        Redraw::Surfaces(ons) => ons.contains(&on),
+        Redraw::Nothing => false,
+    }
 }
 
 fn names(shell: &mut Shell) -> Vec<&'static str> {

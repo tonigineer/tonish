@@ -117,22 +117,26 @@ If EGL or OpenGL fails, or the thread panics, every window is gone before the th
    - `File("name")`, the set's drawing of it;
    - `Slash("name")`, one of the set's drawings faded, with tonish's slash over it, for an "off" the set doesn't draw;
    - `Dim("name", alpha)`, one of the set's drawings at a lower alpha, for a weaker Wi-Fi or a quieter speaker;
-   - `Own`, tonish's own icon, where the set has nothing near.
+   - `From("folder", "name")`, a drawing from another folder of `assets/icons/`, for a drawing made for tonish in the set's manner, which goes in `tonish/`, named after the set's own, as Solar's memory module is `From("tonish", "memory-broken")`;
+   - `Own`, tonish's own icon, where the set has nothing near and tonish's icon doesn't stand out among the set's.
 
-   A name is a file's in the set's folder of `assets/icons/`, without `.svg`, and a name with no file fails the build too.
-4. Copy each new drawing into its set's folder from the set's Iconify package:
+   A name is a file's in the set's folder of `assets/icons/`, or for `From`, in the folder it names, without `.svg`, and a name with no file fails the build too.
+4. Copy each new drawing of the set's own into its set's folder from the set's Iconify package:
 
    ```sh
    just fetch-icons solar battery-full-broken
    ```
 
    `assets/icons/fetch.py` takes the package and its version from the table in `assets/icons/README.md`, so that the drawing comes from the version the set's others came from, and writes the package's own drawing as a whole SVG, with only its `style` attributes dropped. It refuses a drawing with anything but shapes, paints and masks in it, or with a link to anything outside it, rather than change it.
+
+   A drawing in `tonish/` is drawn by hand instead, on the set's square and in its line width, caps and corners, and `assets/icons/README.md` says what of the set it follows. `fetch.py` never writes there.
 5. Credit a new drawing of Game Icons by its author in `assets/icons/README.md`, as its licence, CC BY 3.0, asks: the author whose folder of the set's repository holds it.
 6. Run the tests, which catch a slip:
    - `all_holds_every_symbol` finds a symbol missing from `Symbol::ALL`;
    - `every_symbol_draws_in_every_style` draws each symbol in each style and finds ink;
    - `every_set_draws_every_symbol` does the same for every set;
-   - `every_vendored_file_is_named_in_a_table` finds a file in `assets/icons/` that no table names;
+   - `every_vendored_file_is_named_in_a_table` finds a file in `assets/icons/` that no table names, those in `tonish/` too;
+   - `every_stroked_set_s_line_is_its_drawings_stroke_width` finds a stroked set's drawing, one in `tonish/` too, whose line is not the set's;
    - `every_game_icons_drawing_is_credited_to_its_author` finds a drawing of Game Icons the README doesn't credit.
 
 ## Measuring

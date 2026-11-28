@@ -14,9 +14,10 @@ use renderer::{Point, Scene};
 
 use super::icon_badge::{self, Corner, Inside};
 use super::lines::{self, Line, ROW};
-use super::sheet::{self, HEADER, SPACE, Sheet};
+use super::sheet::{self, BAND, SPACE, Sheet};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
+use crate::fonts::Family;
 use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
 use bluez::Bt;
@@ -33,9 +34,10 @@ const ROOM: f32 = 6.0;
 /// right of the one before it, by this share of its size.
 const MOST_BADGES: usize = 3;
 const PEEK: f32 = 0.72;
-/// The panel at the shipped size: its width; a tile's title, and the room
-/// under its last row; and under the last tile.
-const WIDTH: f32 = 340.0;
+/// The panel at the shipped size: its width, as the other panels with two
+/// figures have it; a tile's title, and the room under its last row; and
+/// under the last tile.
+const WIDTH: f32 = sheet::PAIR_WIDTH;
 const TITLE: f32 = 30.0;
 const TILE_FOOT: f32 = 6.0;
 const FOOT: f32 = 16.0;
@@ -182,7 +184,7 @@ impl Bluetooth {
             }
             (top, y + TILE_FOOT)
         };
-        let paired = tile(&mut rows, HEADER, Hit::Power, &paired);
+        let paired = tile(&mut rows, BAND, Hit::Power, &paired);
         let nearby = tile(&mut rows, paired.1 + SPACE, Hit::Look, &near);
         Layout {
             paired,
@@ -213,6 +215,7 @@ impl Bluetooth {
         let mut s = Sheet::new(scene, pen, p0, self.size, fade).wide(WIDTH);
         let accent = s.pen.theme.primary;
         let (left, right) = (s.left(), s.right());
+        let (face, big) = (Family::Sans.into(), s.g(sheet::PAIR_BIG));
         let b = match (self.read(), self.stand_in) {
             (Some(Ok(b)), _) => b,
             (_, true) => bluez::sample(),
@@ -221,7 +224,12 @@ impl Bluetooth {
                     Some(Err(_)) => "No Bluetooth service",
                     _ => "Looking for Bluetooth…",
                 };
-                s.header(Symbol::BluetoothOff, "Bluetooth", why, accent);
+                s.band(
+                    (Symbol::BluetoothOff, "Bluetooth", Some(why)),
+                    &[],
+                    face,
+                    big,
+                );
                 return;
             }
         };
@@ -230,7 +238,22 @@ impl Bluetooth {
             Some(a) if !a.powered => (Symbol::BluetoothOff, format!("{} · off", a.name)),
             Some(a) => (Symbol::Bluetooth, format!("{} · on", a.name)),
         };
-        s.header(symbol, "Bluetooth", &subtitle, accent);
+        let title = (symbol, "Bluetooth", Some(subtitle.as_str()));
+        match figures(&b) {
+            Some([(count, names), (battery, whose)]) => {
+                let pair = [
+                    ("Connected", count.as_str(), names.as_str(), accent),
+                    (
+                        "Battery",
+                        battery.as_str(),
+                        whose.as_str(),
+                        s.pen.theme.secondary,
+                    ),
+                ];
+                s.band(title, &pair, face, big);
+            }
+            None => s.band(title, &[], face, big),
+        }
         let lit = pointer.and_then(|at| self.hit(&b, at, p0));
         let l = self.layout(&b);
         let looking = b.adapter.as_ref().is_some_and(|a| a.discovering);
@@ -290,6 +313,34 @@ impl Bluetooth {
             lines::draw(&mut s, top, h, &line, accent, lit == Some(hit));
         }
     }
+}
+
+/// The band's figures, each with what says more under it: how many devices
+/// are connected, over their names, or how many are paired where none is,
+/// and the lowest battery among them, over whose it is. `None` without an
+/// adapter, which the line under the title says.
+fn figures(b: &Bt) -> Option<[(String, String); 2]> {
+    if !b.adapter.as_ref()?.powered {
+        let off = || ("–".to_owned(), "Bluetooth is off".to_owned());
+        return Some([off(), off()]);
+    }
+    let connected: Vec<&bluez::Device> = b.connected().collect();
+    let paired = b.devices.iter().filter(|d| d.paired).count();
+    let names = match (connected.len(), paired) {
+        (0, 0) => "none paired".to_owned(),
+        (0, paired) => format!("{paired} paired"),
+        _ => (connected.iter().map(|d| d.name.as_str()))
+            .collect::<Vec<_>>()
+            .join(", "),
+    };
+    let lowest = (connected.iter())
+        .filter_map(|d| Some((d.battery?, d)))
+        .min_by_key(|&(battery, _)| battery);
+    let battery = match lowest {
+        Some((battery, d)) => (format!("{battery}%"), d.name.clone()),
+        None => ("–".to_owned(), "none reported".to_owned()),
+    };
+    Some([(connected.len().to_string(), names), battery])
 }
 
 impl Widget for Bluetooth {
@@ -366,8 +417,15 @@ impl Widget for Bluetooth {
         }
     }
 
+    /// Where the other panels with two figures have it, grown as the panel
+    /// is.
+    fn panel_button(&self) -> (f32, f32) {
+        let (x, y) = sheet::PAIR_BUTTON;
+        (self.g(x), self.g(y))
+    }
+
     fn panel_size(&self) -> (f32, f32) {
-        let h = self.bt().map_or(HEADER, |b| self.layout(&b).bottom + FOOT);
+        let h = (self.bt()).map_or(sheet::BAND_ALONE, |b| self.layout(&b).bottom + FOOT);
         (self.g(WIDTH), self.g(h))
     }
 
@@ -422,7 +480,10 @@ impl Widget for Bluetooth {
         self.draw_card(scene, p0, fade, pointer, pen);
     }
 
-    fn press_panel(&self, at: Point, [p0, _]: [Point; 2]) -> Pressed {
+    fn press_panel(&self, at: Point, [p0, _]: [Point; 2], button: engine::Button) -> Pressed {
+        if button != engine::Button::Left {
+            return Pressed::Nothing;
+        }
         let Some(Ok(b)) = bluez::bt() else {
             return Pressed::Nothing;
         };
@@ -482,6 +543,80 @@ mod tests {
         let mut b = Bluetooth::new(&config.bluetooth, &symbols, config.font.size, fit);
         b.stand_in();
         b
+    }
+
+    fn figure(figure: &str, under: &str) -> (String, String) {
+        (figure.to_owned(), under.to_owned())
+    }
+
+    /// Their names under the count, and under the lowest battery whose it
+    /// is; with none connected, how many are paired.
+    #[test]
+    fn bluetooth_s_band_counts_the_connected_devices_and_their_lowest_battery() {
+        let mut b = bluez::sample();
+        let one = [figure("1", "Headphones"), figure("80%", "Headphones")];
+        assert_eq!(figures(&b), Some(one));
+        b.devices[1].connected = true;
+        b.devices[1].battery = Some(35);
+        let two = [
+            figure("2", "Headphones, Wireless Controller"),
+            figure("35%", "Wireless Controller"),
+        ];
+        assert_eq!(figures(&b), Some(two));
+        for d in &mut b.devices {
+            d.connected = false;
+        }
+        let none = [figure("0", "2 paired"), figure("–", "none reported")];
+        assert_eq!(figures(&b), Some(none));
+    }
+
+    #[test]
+    fn a_device_without_a_battery_reports_none() {
+        let mut b = bluez::sample();
+        b.devices[0].battery = None;
+        let [_, battery] = figures(&b).unwrap();
+        assert_eq!(battery, figure("–", "none reported"));
+        b.devices[1].connected = true;
+        b.devices[1].battery = Some(60);
+        let [_, battery] = figures(&b).unwrap();
+        assert_eq!(
+            battery,
+            figure("60%", "Wireless Controller"),
+            "the one that does"
+        );
+    }
+
+    /// Without an adapter, the line under the title says so, and there are
+    /// no figures.
+    #[test]
+    fn with_the_adapter_off_the_figures_say_so() {
+        let mut b = bluez::sample();
+        b.adapter.as_mut().unwrap().powered = false;
+        let off = figure("–", "Bluetooth is off");
+        assert_eq!(figures(&b), Some([off.clone(), off]));
+        b.adapter = None;
+        assert_eq!(figures(&b), None);
+    }
+
+    /// The band alone, with nothing under it.
+    #[test]
+    fn without_bluez_the_band_says_why() {
+        let config = Config::default();
+        let symbols = Symbols::from_config(&config);
+        let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
+        let w = Bluetooth::new(&config.bluetooth, &symbols, config.font.size, fit);
+        for (failed, why) in [
+            (None, "Looking for Bluetooth…"),
+            (
+                Some("org.freedesktop.DBus.Error.ServiceUnknown"),
+                "No Bluetooth service",
+            ),
+        ] {
+            if let Some(e) = failed {
+                bluez::read_as(Err(e.into()));
+            }
+            sheet::assert_band_alone(&w, why);
+        }
     }
 
     /// The widget leaves room along the bar for its devices' badges, and the

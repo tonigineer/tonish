@@ -4,17 +4,17 @@ import pytest
 from harness import SURFACE
 
 # The clock alone in the middle of the bar along the top, 44 high, and its
-# panel below it, 280 wide and 384 deep, centred on the clock: from 820 to
-# 1100 and down to 428. Inside it, the room at its left side, 10 in from it
+# panel below it, 440 wide and 295 deep, centred on the clock: from 740 to
+# 1180 and down to 339. Inside it, the room at its left side, 10 in from it
 # and 200 down from its top.
 CLOCK = 'return { widgets = { left = {}, center = { "clock" }, right = {} } }'
 ON_CLOCK = (960, 22)
 EMPTY = (10, 200)
-INSIDE = (820 + EMPTY[0], 44 + EMPTY[1])
-# Pulled off by its grip to (960, 450), 9 below its top: from 441 to 825, out
+INSIDE = (740 + EMPTY[0], 44 + EMPTY[1])
+# Pulled off by its grip to (960, 450), 9 below its top: from 441 to 736, out
 # of a neck's reach of the bar and of the monitor's bottom edge, which it
 # would dock to.
-PULLED = (820 + EMPTY[0], 441 + EMPTY[1])
+PULLED = (740 + EMPTY[0], 441 + EMPTY[1])
 # The grip lies along the middle of the card's edge at the bar, 9 px below it.
 GRIP = (960, 53)
 # The clock's panel as in CLOCK, closing 300 ms after the pointer has gone
@@ -89,16 +89,16 @@ def test_a_panel_curves_out_of_the_bar_and_rounds_its_free_corners(desktop):
     desktop.wait_until_still()
     # The concave corner left of the card, below the bar: filled where the
     # bar's edge meets the card's side, empty further out.
-    desktop.assert_color((818, 45), SURFACE)
-    desktop.assert_color((808, 56), SURFACE, present=False)
+    desktop.assert_color((738, 45), SURFACE)
+    desktop.assert_color((728, 56), SURFACE, present=False)
     # The card's bottom-left corner, rounded with a radius of 14.
-    desktop.assert_color((821, 427), SURFACE, present=False)
-    desktop.assert_color((834, 424), SURFACE)
+    desktop.assert_color((741, 338), SURFACE, present=False)
+    desktop.assert_color((754, 335), SURFACE)
 
 
 # A bar from 860 to 1060, with the clock at its start, 30 in, and too short
 # for the clock's panel, which hangs from the bar's middle rather than from
-# the clock, from 820 to 1100, and from the bar's edge at 44 down to 428, the
+# the clock, from 740 to 1180, and from the bar's edge at 44 down to 339, the
 # bar stretched to it.
 ON_SHORT_CLOCK = (860 + 30, 22)
 
@@ -115,28 +115,28 @@ def stretched(desktop, text=""):
 def test_on_a_bar_shorter_than_a_panel_it_hangs_from_its_middle(desktop):
     stretched(desktop)
     x, y = INSIDE
-    desktop.assert_color((824, y), SURFACE)
-    desktop.assert_color((816, y), SURFACE, present=False)
-    desktop.assert_color((1096, y), SURFACE)
-    desktop.assert_color((1104, y), SURFACE, present=False)
-    desktop.assert_color((x, 424), SURFACE)
-    desktop.assert_color((x, 432), SURFACE, present=False)
+    desktop.assert_color((744, y), SURFACE)
+    desktop.assert_color((736, y), SURFACE, present=False)
+    desktop.assert_color((1176, y), SURFACE)
+    desktop.assert_color((1184, y), SURFACE, present=False)
+    desktop.assert_color((x, 335), SURFACE)
+    desktop.assert_color((x, 343), SURFACE, present=False)
 
 
 @pytest.mark.local
 def test_on_a_bar_shorter_than_a_panel_the_bar_stretches_to_it(desktop):
     stretched(desktop, "radius = { bottom_left = 12, bottom_right = 12 }")
     # The bar runs on past its ends to the card's sides, and no further.
-    for x in (824, 840, 1080, 1096):
+    for x in (744, 760, 1160, 1176):
         desktop.assert_color((x, 22), SURFACE)
-    for x in (816, 1104):
+    for x in (736, 1184):
         desktop.assert_color((x, 22), SURFACE, present=False)
     # Its corners at its old ends, round (872, 32) and (1048, 32), squared
     # off, and the card's sides straight on down from its new ends.
     desktop.assert_color((862, 42), SURFACE)
     desktop.assert_color((1058, 42), SURFACE)
-    desktop.assert_color((824, 60), SURFACE)
-    desktop.assert_color((816, 60), SURFACE, present=False)
+    desktop.assert_color((744, 60), SURFACE)
+    desktop.assert_color((736, 60), SURFACE, present=False)
 
 
 def test_a_short_bar_and_its_panel_are_one_shape_inside_one_line(desktop):
@@ -152,7 +152,7 @@ def test_a_short_bar_and_its_panel_are_one_shape_inside_one_line(desktop):
         " panel = { radius = 0, inverse_radius = 35 },"
         " frame = { width = 0, inverse_radius = 33 } }",
         (ON_SHORT_CLOCK[0], 17),
-        (820 + EMPTY[0], 35 + EMPTY[1]),
+        (740 + EMPTY[0], 35 + EMPTY[1]),
     )
     desktop.wait_until_still()
     # Where the bar's line ran along its bottom, from 32 down to 35.
@@ -161,8 +161,8 @@ def test_a_short_bar_and_its_panel_are_one_shape_inside_one_line(desktop):
             desktop.assert_color((x, y), SURFACE)
     # The line down the stretched bar's side runs on down the card's.
     for y in (20, 34, 60):
-        desktop.assert_color((821, y), SURFACE, present=False)
-        desktop.assert_color((826, y), SURFACE)
+        desktop.assert_color((741, y), SURFACE, present=False)
+        desktop.assert_color((746, y), SURFACE)
     desktop.key("Escape")
     desktop.wait_for_log("popup closed", seconds=5)
     desktop.assert_color((960, 33), SURFACE, present=False)

@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use jiff::Zoned;
 use tracing::{debug, info};
 
+use super::history::{self, History};
 use crate::children;
 use crate::config::UpdatesSettings;
 use crate::sync::{self, lock, wait};
@@ -50,6 +51,9 @@ pub(super) enum Block {
 pub(super) struct Updates {
     pub packages: Vec<Package>,
     pub news: Vec<News>,
+    /// What was upgraded lately, read with every check, as an update
+    /// changes it; none without pacman's log.
+    pub history: Option<History>,
     /// When last read, as "10:32".
     pub checked: Option<String>,
     pub checking: bool,
@@ -204,10 +208,12 @@ fn check(reads: Reads) {
     lock(&STATE).get_or_insert_with(Updates::default).checking = true;
     tell();
     let (packages, news) = gather(reads, run);
+    let history = history::read(Zoned::now().date());
     info!(updates = packages.len(), "updates checked");
     *lock(&STATE) = Some(Updates {
         packages,
         news,
+        history,
         checked: Some(Zoned::now().strftime("%H:%M").to_string()),
         checking: false,
     });
@@ -278,6 +284,7 @@ pub(super) fn sample() -> Updates {
             link: String::new(),
             body: vec![Block::Text("What the news says.".into())],
         }],
+        history: Some(history::sample(Zoned::now().date())),
         checked: Some("10:32".into()),
         checking: false,
     }

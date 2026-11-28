@@ -74,11 +74,18 @@ impl Shell {
                     self.close();
                 }
             }
+            crate::widgets::BarPress::Redraw => {
+                if self.loose() {
+                    self.close();
+                }
+                self.redraw_bar(output, surface);
+            }
             crate::widgets::BarPress::Close => {
                 if self.shows(Content::Widget(name)) {
                     self.close();
                 }
             }
+            crate::widgets::BarPress::Hold => self.hold(output, surface, name),
             crate::widgets::BarPress::Panel => {
                 let size = (self.monitors.get(&output))
                     .and_then(|m| m.widget(surface, name))
@@ -87,6 +94,22 @@ impl Shell {
             }
         }
         true
+    }
+
+    /// The bar that is surface `surface` of monitor `output` draws again,
+    /// on the popup too while a card hanging from it has the popup draw it.
+    pub(super) fn redraw_bar(&mut self, output: OutputId, surface: SurfaceId) {
+        self.redraw_also(On::Surface(output, surface));
+        if self.carried(output, surface) {
+            self.redraw_also(On::Popup(output));
+        }
+    }
+
+    /// Whether a widget is in motion on a bar the popup of monitor `output`
+    /// draws in its place.
+    pub(super) fn carried_moving(&self, output: OutputId) -> bool {
+        (self.carrying.iter())
+            .any(|&(o, s)| o == output && self.carried(o, s) && self.widgets_moving(o, s))
     }
 
     /// Whether a widget on the bar that is surface `surface` of monitor
@@ -213,16 +236,28 @@ impl Shell {
             (_, None) => return format!("error: the {name} on the bar has no panel"),
             (_, Some(panel)) => panel,
         };
+        self.panel_message(name, action, panel, at)
+    }
+
+    /// The answer to a message that opens, closes or toggles the panel,
+    /// `size` large, of the widget named `name`, hanging from `at`.
+    pub(super) fn panel_message(
+        &mut self,
+        name: &'static str,
+        action: Action,
+        size: (f32, f32),
+        at: Spot,
+    ) -> String {
         let showing = self.shows(Content::Widget(name));
         match action {
-            Action::Open if !showing => self.open(name, panel, at),
+            Action::Open if !showing => self.open(name, size, at),
             Action::Close if showing => self.close(),
             Action::Toggle if showing => {
                 self.close();
                 return "closed".into();
             }
             Action::Toggle => {
-                self.open(name, panel, at);
+                self.open(name, size, at);
                 return "opened".into();
             }
             Action::Show | Action::Open | Action::Close => {}

@@ -59,7 +59,7 @@ def test_an_open_panel_keeps_the_screen_corners_round(desktop):
     )
     desktop.wait_for_color((1908, 1), (0, 0, 0))
     desktop.click(960, 22, "BTN_LEFT")
-    desktop.wait_for_color((830, 244), SURFACE)
+    desktop.wait_for_color((750, 244), SURFACE)
     desktop.wait_until_still()
     for corner in [(11, 1), (1908, 1)]:
         desktop.assert_color(corner, (0, 0, 0))
@@ -97,33 +97,33 @@ def test_a_card_pulled_off_the_bar_docks_to_the_frame_s_side_pinned(desktop):
     )
     desktop.click(960, 20, "BTN_LEFT")
     desktop.wait_for_log("popup grabbed")
-    # The clock's panel, 280 by 384, from 820: off the bar by the grip, 9
+    # The clock's panel, 440 by 295, from 740: off the bar by the grip, 9
     # below its top, and over to the left, its left side 30 from the frame's
-    # and its middle 183 below the grip, out of a neck's reach of the
-    # frame's bottom on its way. The room at its left side, 10 in and 200
-    # down, shows the card.
+    # and its middle at 638, out of a neck's reach of the frame's bottom on
+    # its way. The room at its left side, 10 in and 200 down, shows the
+    # card.
     desktop.drag([(960, 53), (960, 250), (960, 450)], seconds=0.6)
-    desktop.wait_for_color((820 + 10, 441 + 200), SURFACE)
-    desktop.drag([(960, 450), (600, 470), (8 + 140 + 30, 500)], seconds=0.8)
+    desktop.wait_for_color((740 + 10, 441 + 200), SURFACE)
+    desktop.drag([(960, 450), (600, 470), (8 + 220 + 30, 500)], seconds=0.8)
 
-    # Docked, from the frame's side at 8 to 288, and from 491 to 875; let
-    # go free, it would run from 38 to 318. All three at once, since the
+    # Docked, from the frame's side at 8 to 448, and from 491 to 786; let
+    # go free, it would run from 38 to 478. All three at once, since the
     # card springs past its place on its way into it.
     def docked():
         shot = desktop.pixels()
         return (
-            not near(shot.at(300, 683), SURFACE)
-            and near(shot.at(12, 683), SURFACE)
-            and near(shot.at(4, 683), (0xFF, 0x13, 0x18))
+            not near(shot.at(460, 638), SURFACE)
+            and near(shot.at(12, 638), SURFACE)
+            and near(shot.at(4, 638), (0xFF, 0x13, 0x18))
         )
 
-    assert wait_for(docked), [desktop.at(x, 683) for x in (300, 12, 4)]
-    # Pinned there: the pin in place of the cross at its heading's end, 26
-    # in from its right side and 36 down, in the accent, and it stays on a
-    # click elsewhere, the bar too. An icon's lines are thinner than two
-    # pixels, which the screenshot scaled down from scale 2 blends with the
-    # card's, so the pin is looked for over its whole box.
-    pin = (288 - 26, 491 + 36)
+    assert wait_for(docked), [desktop.at(x, 638) for x in (460, 12, 4)]
+    # Pinned there: the pin in place of the cross, level with its band's
+    # title, 26 in from its right side and 23 down, in the accent, and it
+    # stays on a click elsewhere, the bar too. An icon's lines are thinner
+    # than two pixels, which the screenshot scaled down from scale 2 blends
+    # with the card's, so the pin is looked for over its whole box.
+    pin = (448 - 26, 491 + 23)
 
     def pinned():
         shot = desktop.pixels()
@@ -134,7 +134,7 @@ def test_a_card_pulled_off_the_bar_docks_to_the_frame_s_side_pinned(desktop):
     desktop.click(1500, 400, "BTN_LEFT")
     desktop.click(600, 20, "BTN_LEFT")
     desktop.assert_not_logged("popup dismissed", seconds=0.5)
-    desktop.assert_color((12, 683), SURFACE)
+    desktop.assert_color((12, 638), SURFACE)
     # A click on the pin closes it.
     desktop.click(*pin, "BTN_LEFT")
     desktop.wait_for_log("popup closed")

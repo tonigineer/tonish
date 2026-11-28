@@ -21,7 +21,7 @@ fn a_save_that_moves_the_bar_moves_the_open_card_with_it() {
     // Up with the bar's edge, where it was along it.
     assert_eq!(
         (card(&shell).0, card(&shell).1),
-        (820, 30),
+        (740, 30),
         "{:?}",
         card(&shell)
     );

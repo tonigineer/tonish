@@ -15,7 +15,11 @@ use crate::liquid;
 use crate::restart::{self, Rebuild};
 use crate::settings;
 use crate::theme::schemes;
-use crate::widgets::{launcher, notifications};
+use crate::widgets::{launcher, notifications, power};
+
+/// A touchpad's pixels to a notch of the wheel where they zoom a graph:
+/// about as far as a flick of two fingers takes.
+const ZOOM_PIXELS: f32 = 40.0;
 
 fn reply(text: impl Into<String>) -> Reply {
     Reply {
@@ -155,6 +159,11 @@ impl App for Shell {
                 crate::widgets::updates::changed,
                 crate::widgets::updates::NAME,
             ),
+            (power::changed, power::NAME),
+            (
+                crate::widgets::stats::disks_changed,
+                crate::widgets::stats::DISKS,
+            ),
         ] {
             if changed() {
                 self.redraw_widget(name);
@@ -193,6 +202,7 @@ impl App for Shell {
             self.tick = None;
         }
         self.step_column();
+        self.step_power();
         match self.tick {
             None => self.tick(false),
             Some(due) if due <= Instant::now() => self.tick(true),
@@ -214,6 +224,10 @@ impl App for Shell {
         std::mem::take(&mut self.redraw)
     }
 
+    fn awake(&self) -> bool {
+        power::awake::on()
+    }
+
     fn wake(&self) -> Option<Instant> {
         let restart = self.rebuild.as_ref().and_then(Rebuild::due);
         let handing_back = self.handing_back.iter().map(|&(_, until)| until).min();
@@ -230,6 +244,7 @@ impl App for Shell {
             self.announce_due(),
             self.indicator_due(),
             self.column_due(),
+            self.power_due(),
             restart,
             self.live_due.filter(|_| self.live()),
             self.away
@@ -250,6 +265,7 @@ impl App for Shell {
         // A card opened from here on takes the grab, as a press lets it.
         self.from_key = false;
         self.pointer_moved(on);
+        self.end_hold();
         if self.indicator_pressed(on, at, button) || self.column_pressed(on, at, button) {
             return;
         }
@@ -332,6 +348,9 @@ impl App for Shell {
 
     fn moved(&mut self, on: On, at: (f32, f32)) {
         self.pointer_moved(on);
+        if self.held_moved(on, at) {
+            return;
+        }
         if self.indicator_moved(on, at) || self.column_moved(on, at) {
             return;
         }
@@ -381,7 +400,7 @@ impl App for Shell {
     }
 
     /// Over the settings, the wheel scrolls their page.
-    fn scrolled(&mut self, on: On, at: (f32, f32), scroll: Scroll) {
+    fn scrolled(&mut self, on: On, at: (f32, f32), scroll: Scroll, shift: Option<bool>) {
         if self.indicator_scrolled(on, at, scroll) || self.column_scrolled(on) {
             return;
         }
@@ -390,7 +409,7 @@ impl App for Shell {
         if let On::Popup(output) = on
             && let Some((surface, local)) = self.bar_under(output, at)
         {
-            self.scrolled(On::Surface(output, surface), local, scroll);
+            self.scrolled(On::Surface(output, surface), local, scroll, shift);
             return;
         }
         // A wheel over a widget on the bar, such as the sound's volume.
@@ -407,6 +426,26 @@ impl App for Shell {
         }
         if let On::Popup(output) = on {
             self.activate(output, at, false);
+        }
+        // Shift and the wheel over a graph on a widget's panel zoom it, and
+        // the wheel alone where Shift can't be known, as on a card that
+        // doesn't have the keyboard. A touchpad's pixels zoom too, as
+        // notches: a zoom has no rows for the fingers to follow.
+        let notches = match scroll {
+            Scroll::Steps(steps) => steps,
+            Scroll::Pixels(pixels) => pixels / ZOOM_PIXELS,
+        };
+        if self.on_active(on)
+            && matches!(self.content, Content::Widget(_))
+            && shift != Some(false)
+            && notches != 0.0
+            && let Some(rect) = self.popup.as_ref().map(|p| p.rect())
+            && (self.panel_widget())
+                .is_some_and(|w| w.zoom_panel(renderer::Point::new(at.0, at.1), rect, notches))
+        {
+            self.draw_popup_again();
+            self.tick = None;
+            return;
         }
         // A wheel on a widget's panel, such as on one of the sound's volumes.
         if self.on_active(on)
@@ -473,6 +512,9 @@ impl App for Shell {
     /// A click on the pin of a card docked away from the bar closes it,
     /// which nothing else outside the bar does.
     fn released(&mut self, on: On, at: (f32, f32), button: Button) {
+        if button == Button::Left && self.released_held(on, at) {
+            return;
+        }
         if self.on_active(on)
             && button == Button::Left
             && let Some(w) = self.panel_widget()
@@ -507,6 +549,9 @@ impl App for Shell {
     }
 
     fn cursor(&self, on: On, at: (f32, f32)) -> Cursor {
+        if self.holding.is_some() {
+            return Cursor::Grabbing;
+        }
         if self.indicator_pressable(on, at) || self.column_pressable(on, at) {
             return Cursor::Pointer;
         }
@@ -577,6 +622,16 @@ impl App for Shell {
         {
             return;
         }
+        if self.content == Content::Widget(power::NAME)
+            && let Some(settings) = self.power_settings()
+            && let Some(typed) = power::key(key, settings)
+        {
+            match typed {
+                power::Typed::Redraw => self.draw_popup_again(),
+                power::Typed::Ran => self.close(),
+            }
+            return;
+        }
         if key == Key::Escape {
             self.close();
         }
@@ -622,6 +677,10 @@ impl App for Shell {
         match on {
             On::Popup(output) => {
                 self.cards_on(output).any(liquid::Card::moving)
+                    || self.carried_moving(output)
+                    || (self.on_active(on) && self.power_moving())
+                    || (self.on_active(on) && self.panel_widget().is_some_and(|w| w.panel_moving()))
+                    || self.indicator_moving_beside(output)
                     || (self.on_active(on)
                         && (self.demo()
                             || (self.content == Content::Settings && self.settings.moving())))
@@ -755,6 +814,9 @@ impl App for Shell {
             Some(Message::Net { action }) => reply(self.widget_message("net", action)),
             Some(Message::System { action }) => reply(self.widget_message("system", action)),
             Some(Message::Gpu { action }) => reply(self.widget_message("gpu", action)),
+            Some(Message::Disks { action }) => {
+                reply(self.widget_message(crate::widgets::stats::DISKS, action))
+            }
             Some(Message::Os { action }) => reply(self.widget_message("os", action)),
             Some(Message::Sound { action }) => reply(self.widget_message("sound", action)),
             Some(Message::Hud) => {
@@ -771,6 +833,8 @@ impl App for Shell {
             Some(Message::Notifications { action }) => reply(self.notifications_message(action)),
             Some(Message::Layout) => reply(self.layout_message()),
             Some(Message::Profile { name }) => reply(self.profile_message(&name.join(" "))),
+            Some(Message::Power { action }) => reply(self.power_message(action)),
+            Some(Message::Awake { action }) => reply(super::power::awake_message(action)),
             None => reply(format!("error: unknown message {text:?}")),
         }
     }

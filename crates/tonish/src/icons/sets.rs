@@ -11,8 +11,10 @@
 //! it in the same way for every set, rather than leaving the icon out: an
 //! "off" is the set's own icon faded, with a slash over it; a weaker Wi-Fi
 //! or a quieter speaker is its strongest, dimmed; and where it has nothing
-//! near, tonish's own icon stands in. The user chose the sets with each of
-//! these in view.
+//! near, tonish's own icon stands in, or a drawing of tonish's in the set's
+//! manner, where tonish's own would stand out among the set's: Solar's
+//! memory, which the user asked to look like a memory module. The user chose
+//! the sets with each of these in view.
 
 use serde::Deserialize;
 
@@ -29,7 +31,7 @@ pub enum IconSet {
     Pixelarticons,
     /// A pencil's line, by CyCraft.
     Pepicons,
-    /// Silhouettes, by Lorc, Delapouite, Sbed and Skoll.
+    /// Silhouettes, by Lorc, Delapouite, Sbed, Skoll and Lord Berandas.
     GameIcons,
     /// Microsoft's emoji, in their own colours.
     FluentEmoji,
@@ -178,12 +180,17 @@ impl Drawing {
 use Drawing::{Dim, File, Own, Slash};
 
 /// A set's table from each symbol to its drawing, each file named as in
-/// the set's folder of `assets/icons/`. The files are built into tonish, so
-/// that a name with no file fails the build rather than the drawing, and a
-/// symbol with no line in a table fails it too.
+/// the set's folder of `assets/icons/`, or as `From("folder", "name")` in
+/// another folder, as tonish's own drawings in a set's manner are. The
+/// files are built into tonish, so that a name with no file fails the
+/// build rather than the drawing, and a symbol with no line in a table
+/// fails it too.
 macro_rules! table {
     (@drawing $folder:literal, Own) => {
         Own
+    };
+    (@drawing $folder:literal, From($other:literal, $file:literal)) => {
+        File(include_str!(concat!("../../../../assets/icons/", $other, "/", $file, ".svg")))
     };
     (@drawing $folder:literal, $how:ident($file:literal $(, $alpha:literal)?)) => {
         $how(
@@ -207,6 +214,8 @@ fn pixelarticons(symbol: Symbol) -> Drawing {
         Symbol::Cpu => File("cpu"),
         Symbol::Memory => File("memory-stick"),
         Symbol::Gpu => File("gpu"),
+        Symbol::Drive => File("server"),
+        Symbol::Activity => File("audio-waveform"),
         Symbol::Package => File("package"),
         Symbol::Search => File("search"),
         Symbol::Bluetooth => File("bluetooth"),
@@ -222,6 +231,7 @@ fn pixelarticons(symbol: Symbol) -> Drawing {
         Symbol::Unguarded => File("shield-off"),
         Symbol::Wired => File("plug"),
         Symbol::Tailnet => Own,
+        Symbol::Logo(_) | Symbol::Tile => Own,
         Symbol::Wifi(0) => Dim("wifi", 0.3),
         Symbol::Wifi(1) => Dim("wifi", 0.55),
         Symbol::Wifi(2) => Dim("wifi", 0.8),
@@ -268,6 +278,14 @@ fn pixelarticons(symbol: Symbol) -> Drawing {
         Symbol::Check => File("check"),
         Symbol::Plus => File("plus"),
         Symbol::Undo => File("undo"),
+        Symbol::Power => File("power"),
+        Symbol::LogOut => File("logout"),
+        Symbol::Restart => File("refresh"),
+        Symbol::Hibernate => File("snowflake"),
+        Symbol::Firmware => File("cpu"),
+        Symbol::HybridSleep => Own,
+        Symbol::SleepThenHibernate => Own,
+        Symbol::Cup => File("coffee-alt"),
         Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
         Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
@@ -278,6 +296,8 @@ fn pepicons(symbol: Symbol) -> Drawing {
         Symbol::Cpu => Own,
         Symbol::Memory => Own,
         Symbol::Gpu => Own,
+        Symbol::Drive => File("database"),
+        Symbol::Activity => Own,
         Symbol::Package => File("gift"),
         Symbol::Search => File("loop"),
         Symbol::Bluetooth => File("bluetooth"),
@@ -293,6 +313,7 @@ fn pepicons(symbol: Symbol) -> Drawing {
         Symbol::Unguarded => File("shield-off"),
         Symbol::Wired => File("internet"),
         Symbol::Tailnet => Own,
+        Symbol::Logo(_) | Symbol::Tile => Own,
         Symbol::Wifi(0) => Dim("wifi", 0.3),
         Symbol::Wifi(1) => Dim("wifi", 0.55),
         Symbol::Wifi(2) => Dim("wifi", 0.8),
@@ -339,6 +360,14 @@ fn pepicons(symbol: Symbol) -> Drawing {
         Symbol::Check => File("checkmark"),
         Symbol::Plus => File("plus"),
         Symbol::Undo => Own,
+        Symbol::Power => File("power"),
+        Symbol::LogOut => File("leave"),
+        Symbol::Restart => File("repeat"),
+        Symbol::Hibernate => Own,
+        Symbol::Firmware => Own,
+        Symbol::HybridSleep => Own,
+        Symbol::SleepThenHibernate => Own,
+        Symbol::Cup => File("cup"),
         Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
         Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
@@ -349,6 +378,8 @@ fn game_icons(symbol: Symbol) -> Drawing {
         Symbol::Cpu => File("processor"),
         Symbol::Memory => File("ram"),
         Symbol::Gpu => File("computer-fan"),
+        Symbol::Drive => File("database"),
+        Symbol::Activity => File("heart-beats"),
         Symbol::Package => File("cardboard-box"),
         Symbol::Search => File("magnifying-glass"),
         Symbol::Bluetooth => Own,
@@ -364,6 +395,7 @@ fn game_icons(symbol: Symbol) -> Drawing {
         Symbol::Unguarded => Slash("shield"),
         Symbol::Wired => File("jack-plug"),
         Symbol::Tailnet => Own,
+        Symbol::Logo(_) | Symbol::Tile => Own,
         Symbol::Wifi(0) => Dim("network-bars", 0.3),
         Symbol::Wifi(1) => Dim("network-bars", 0.55),
         Symbol::Wifi(2) => Dim("network-bars", 0.8),
@@ -410,6 +442,14 @@ fn game_icons(symbol: Symbol) -> Drawing {
         Symbol::Check => File("check-mark"),
         Symbol::Plus => File("health-normal"),
         Symbol::Undo => File("anticlockwise-rotation"),
+        Symbol::Power => File("power-button"),
+        Symbol::LogOut => File("exit-door"),
+        Symbol::Restart => File("cycle"),
+        Symbol::Hibernate => File("snowing"),
+        Symbol::Firmware => File("processor"),
+        Symbol::HybridSleep => Own,
+        Symbol::SleepThenHibernate => Own,
+        Symbol::Cup => File("coffee-cup"),
         Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
         Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
@@ -418,8 +458,10 @@ fn game_icons(symbol: Symbol) -> Drawing {
 fn fluent_emoji(symbol: Symbol) -> Drawing {
     table!("fluent-emoji-flat", symbol, {
         Symbol::Cpu => File("brain"),
-        Symbol::Memory => File("floppy-disk"),
+        Symbol::Memory => Own,
         Symbol::Gpu => File("video-game"),
+        Symbol::Drive => File("computer-disk"),
+        Symbol::Activity => File("chart-increasing"),
         Symbol::Package => File("package"),
         Symbol::Search => File("magnifying-glass-tilted-left"),
         Symbol::Bluetooth => Own,
@@ -435,6 +477,7 @@ fn fluent_emoji(symbol: Symbol) -> Drawing {
         Symbol::Unguarded => File("unlocked"),
         Symbol::Wired => File("electric-plug"),
         Symbol::Tailnet => Own,
+        Symbol::Logo(_) | Symbol::Tile => Own,
         Symbol::Wifi(0) => Dim("antenna-bars", 0.3),
         Symbol::Wifi(1) => Dim("antenna-bars", 0.55),
         Symbol::Wifi(2) => Dim("antenna-bars", 0.8),
@@ -481,6 +524,14 @@ fn fluent_emoji(symbol: Symbol) -> Drawing {
         Symbol::Check => File("check-mark"),
         Symbol::Plus => File("plus"),
         Symbol::Undo => File("right-arrow-curving-left"),
+        Symbol::Power => Own,
+        Symbol::LogOut => File("door"),
+        Symbol::Restart => File("repeat-button"),
+        Symbol::Hibernate => File("snowflake"),
+        Symbol::Firmware => Own,
+        Symbol::HybridSleep => File("zzz"),
+        Symbol::SleepThenHibernate => Own,
+        Symbol::Cup => File("hot-beverage"),
         Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
         Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
@@ -489,8 +540,10 @@ fn fluent_emoji(symbol: Symbol) -> Drawing {
 fn icon_park(symbol: Symbol) -> Drawing {
     table!("icon-park-twotone", symbol, {
         Symbol::Cpu => File("cpu"),
-        Symbol::Memory => File("memory-one"),
+        Symbol::Memory => Own,
         Symbol::Gpu => File("chip"),
+        Symbol::Drive => File("hard-disk"),
+        Symbol::Activity => File("electrocardiogram"),
         Symbol::Package => File("box"),
         Symbol::Search => File("search"),
         Symbol::Bluetooth => Own,
@@ -506,6 +559,7 @@ fn icon_park(symbol: Symbol) -> Drawing {
         Symbol::Unguarded => Slash("shield"),
         Symbol::Wired => File("ethernet-on"),
         Symbol::Tailnet => Own,
+        Symbol::Logo(_) | Symbol::Tile => Own,
         Symbol::Wifi(0) => Dim("signal-strength", 0.3),
         Symbol::Wifi(1) => Dim("signal-strength", 0.55),
         Symbol::Wifi(2) => Dim("signal-strength", 0.8),
@@ -552,6 +606,14 @@ fn icon_park(symbol: Symbol) -> Drawing {
         Symbol::Check => File("correct"),
         Symbol::Plus => File("plus-cross"),
         Symbol::Undo => File("back"),
+        Symbol::Power => File("power-supply"),
+        Symbol::LogOut => File("open-door"),
+        Symbol::Restart => File("rotate"),
+        Symbol::Hibernate => Own,
+        Symbol::Firmware => File("chip"),
+        Symbol::HybridSleep => File("sleep"),
+        Symbol::SleepThenHibernate => Own,
+        Symbol::Cup => File("tea"),
         Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
         Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
@@ -560,8 +622,10 @@ fn icon_park(symbol: Symbol) -> Drawing {
 fn solar(symbol: Symbol) -> Drawing {
     table!("solar", symbol, {
         Symbol::Cpu => File("cpu-broken"),
-        Symbol::Memory => File("ssd-square-broken"),
+        Symbol::Memory => From("tonish", "memory-broken"),
         Symbol::Gpu => File("cpu-bolt-broken"),
+        Symbol::Drive => File("ssd-round-broken"),
+        Symbol::Activity => File("pulse-broken"),
         Symbol::Package => File("box-broken"),
         Symbol::Search => File("magnifer-broken"),
         Symbol::Bluetooth => File("bluetooth-broken"),
@@ -577,6 +641,7 @@ fn solar(symbol: Symbol) -> Drawing {
         Symbol::Unguarded => File("shield-cross-broken"),
         Symbol::Wired => File("wi-fi-router-broken"),
         Symbol::Tailnet => Own,
+        Symbol::Logo(_) | Symbol::Tile => Own,
         Symbol::Wifi(0) => File("wi-fi-none-broken"),
         Symbol::Wifi(1) => File("wi-fi-low-broken"),
         Symbol::Wifi(2) => File("wi-fi-high-broken"),
@@ -623,6 +688,14 @@ fn solar(symbol: Symbol) -> Drawing {
         Symbol::Check => File("check-broken"),
         Symbol::Plus => File("add-broken"),
         Symbol::Undo => File("undo-left-broken"),
+        Symbol::Power => File("power-broken"),
+        Symbol::LogOut => File("logout-2-broken"),
+        Symbol::Restart => File("restart-broken"),
+        Symbol::Hibernate => File("snowflake-broken"),
+        Symbol::Firmware => File("cpu-broken"),
+        Symbol::HybridSleep => File("moon-sleep-broken"),
+        Symbol::SleepThenHibernate => Own,
+        Symbol::Cup => File("cup-hot-broken"),
         Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
         Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
@@ -633,6 +706,8 @@ fn kameleon(symbol: Symbol) -> Drawing {
         Symbol::Cpu => File("servers"),
         Symbol::Memory => Own,
         Symbol::Gpu => Own,
+        Symbol::Drive => Own,
+        Symbol::Activity => Own,
         Symbol::Package => File("box-open"),
         Symbol::Search => File("graph-magnifier"),
         Symbol::Bluetooth => File("bluetooth"),
@@ -648,6 +723,7 @@ fn kameleon(symbol: Symbol) -> Drawing {
         Symbol::Unguarded => Slash("captain-shield"),
         Symbol::Wired => File("plug"),
         Symbol::Tailnet => Own,
+        Symbol::Logo(_) | Symbol::Tile => Own,
         Symbol::Wifi(0) => Dim("antenna", 0.3),
         Symbol::Wifi(1) => Dim("antenna", 0.55),
         Symbol::Wifi(2) => Dim("antenna", 0.8),
@@ -694,6 +770,14 @@ fn kameleon(symbol: Symbol) -> Drawing {
         Symbol::Check => Own,
         Symbol::Plus => Own,
         Symbol::Undo => Own,
+        Symbol::Power => File("power"),
+        Symbol::LogOut => Own,
+        Symbol::Restart => Own,
+        Symbol::Hibernate => Own,
+        Symbol::Firmware => Own,
+        Symbol::HybridSleep => Own,
+        Symbol::SleepThenHibernate => Own,
+        Symbol::Cup => File("tea-cup"),
         Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
         Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
@@ -704,6 +788,8 @@ fn plump(symbol: Symbol) -> Drawing {
         Symbol::Cpu => File("computer-pc-desktop"),
         Symbol::Memory => Own,
         Symbol::Gpu => Own,
+        Symbol::Drive => File("hard-drive-2"),
+        Symbol::Activity => File("wave-signal-square"),
         Symbol::Package => File("archive-box"),
         Symbol::Search => File("zoom-in"),
         Symbol::Bluetooth => File("bluetooth"),
@@ -719,6 +805,7 @@ fn plump(symbol: Symbol) -> Drawing {
         Symbol::Unguarded => Slash("shield-1"),
         Symbol::Wired => Own,
         Symbol::Tailnet => Own,
+        Symbol::Logo(_) | Symbol::Tile => Own,
         Symbol::Wifi(0) => Dim("wifi", 0.3),
         Symbol::Wifi(1) => Dim("wifi", 0.55),
         Symbol::Wifi(2) => Dim("wifi", 0.8),
@@ -765,6 +852,14 @@ fn plump(symbol: Symbol) -> Drawing {
         Symbol::Check => File("check-thick"),
         Symbol::Plus => Own,
         Symbol::Undo => File("rotate-left"),
+        Symbol::Power => File("button-power-1"),
+        Symbol::LogOut => File("door"),
+        Symbol::Restart => File("rotate-left"),
+        Symbol::Hibernate => Own,
+        Symbol::Firmware => Own,
+        Symbol::HybridSleep => Own,
+        Symbol::SleepThenHibernate => Own,
+        Symbol::Cup => File("coffee-mug"),
         Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
         Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })

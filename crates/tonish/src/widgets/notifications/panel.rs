@@ -1,34 +1,39 @@
-//! The bell's panel, on two tiles, its controls in the looks the settings
-//! chose for them, as the network's and Bluetooth's are. Do not disturb's
-//! has a switch and a choice of how long. The history's lists the
-//! notifications by app, the app with the newest first and its newest at
-//! the top: each with how long ago it came, its summary, its body up to
-//! four lines and its actions as buttons, a dot on those unseen as the
-//! panel opened, and × under the pointer; with Clear for each app, and
-//! Clear all. Opening it marks every notification seen. Past the most a
-//! panel grows to, the history scrolls inside its tile.
+//! The bell's panel: its band, with how many notifications ask for an
+//! answer and how long since the last came, over two tiles, their buttons
+//! in the look the settings chose for choices. Do not disturb's starts it
+//! for one of three lengths, and while it holds, says until when and how
+//! many it held back, with +1 hour and End in place of the lengths. The
+//! history's lists the notifications by app, the app with the newest first
+//! and its newest at the top: each with how long ago it came, its summary,
+//! its body up to four lines and its actions as buttons, a dot on those
+//! unseen as the panel opened, and × under the pointer; with Clear for
+//! each app, and Clear all. Opening it marks every notification seen. Past
+//! the most a panel grows to, the history scrolls inside its tile.
 
 use std::cell::{Cell, RefCell};
+use std::time::Instant;
 
+use jiff::Zoned;
 use renderer::{Point, RoundedRect, Scene};
 
-use super::server::{self, Notification, Reason, Serving};
-use super::{Bodies, Quiet, dnd, dot, draw_icon, set_dnd, until_text};
+use super::server::{self, Notification, Reason, Serving, Urgency};
+use super::{Bodies, Dnd, Quiet, dnd, dot, draw_icon, set_dnd, until_text};
 use crate::fonts::{self, Family};
 use crate::icons::symbols::Symbol;
 use crate::looks::{self, Ink};
-use crate::units::ago;
+use crate::units::{ago, minutes};
 use crate::widgets::lines;
-use crate::widgets::sheet::{HEADER, INSET, PAD, SPACE, Sheet, clip};
+use crate::widgets::sheet::{self, BAND, INSET, PAD, SPACE, Sheet, clip};
 use crate::widgets::{Align, Pen, Pressed, grown};
 
-/// At the shipped size: the panel's width; a tile's title row, and the
-/// room under its last row; the room under Do not disturb's choice; an
-/// app's heading; and the room under the last tile.
-const WIDTH: f32 = 380.0;
+/// At the shipped size: the panel's width, as the other panels with a band
+/// have it; a tile's title row, and the room under its last row; the room
+/// under Do not disturb's buttons; an app's heading; and the room under the
+/// last tile.
+const WIDTH: f32 = sheet::PAIR_WIDTH;
 const TITLE: f32 = 30.0;
 const TILE_FOOT: f32 = 8.0;
-const CHOICE_FOOT: f32 = 12.0;
+const DND_FOOT: f32 = 12.0;
 const GROUP: f32 = 30.0;
 const FOOT: f32 = 16.0;
 /// Where a tile's rows start and end across, at the shipped size.
@@ -40,6 +45,10 @@ const END: f32 = WIDTH - INSET - PAD;
 const CLEAR_ALL: f32 = 78.0;
 const CLEAR: f32 = 58.0;
 const ACTION: f32 = 120.0;
+/// At the shipped size: the width of +1 hour and of End, and the room
+/// between two of Do not disturb's buttons.
+const DND_BUTTON: f32 = 64.0;
+const DND_APART: f32 = 8.0;
 /// An item at the shipped size: the room above and under it; where its
 /// text starts, after its dot, and the room its time and × keep at the
 /// end of its first line; its summary's and its body's size and line, and
@@ -67,9 +76,11 @@ const TEXT_W: f32 = END - TEXT_X;
 /// What a press on the panel does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Hit {
-    /// Do not disturb's switch, on its tile's title row.
-    Dnd,
-    Quiet(Quiet),
+    /// Do not disturb's buttons: one for each length while it is off, and
+    /// +1 hour and End while it holds.
+    Start(Quiet),
+    Extend,
+    End,
     ClearAll,
     /// The Clear on the heading of the app in that place.
     Clear(usize),
@@ -103,8 +114,6 @@ struct Layout<'a> {
     /// Do not disturb's tile and the history's, each from its top down.
     dnd: (f32, f32),
     history: (f32, f32),
-    /// Do not disturb's choice of how long.
-    choice: [f32; 4],
     /// The history's window down the panel.
     view: (f32, f32),
     /// How high the whole history is, of which the window shows a part.
@@ -124,8 +133,18 @@ pub(super) struct State {
 
 impl State {
     pub(super) fn size(&self, list: &[Notification]) -> (f32, f32) {
-        let layout = self.layout(list);
+        let layout = self.layout(list, dnd(&Zoned::now()).as_ref());
         (WIDTH, layout.height)
+    }
+
+    /// How many of those unseen as the panel opened were kept quiet as
+    /// they came. Opening it marks every one seen, and once seen, one no
+    /// longer waits for anyone.
+    fn held(&self, list: &[Notification]) -> usize {
+        let fresh = self.fresh.borrow();
+        (list.iter())
+            .filter(|n| n.held && fresh.contains(&n.id))
+            .count()
     }
 
     /// How many of `n`'s body's lines show: as laid out with the fonts,
@@ -154,21 +173,35 @@ impl State {
         h
     }
 
-    fn layout<'a>(&self, list: &'a [Notification]) -> Layout<'a> {
+    fn layout<'a>(&self, list: &'a [Notification], quiet: Option<&Dnd>) -> Layout<'a> {
         let mut hits = Vec::new();
-        // Do not disturb: its title row works its switch, as the network's
-        // and Bluetooth's do, and its choice takes a third each.
-        let top = HEADER;
-        hits.push((Hit::Dnd, [INSET, top, WIDTH - INSET, top + TITLE]));
-        let y0 = top + TITLE;
-        let choice = [ROW_X, y0, END, y0 + looks::CHOICE];
-        let third = (END - ROW_X) / Quiet::ALL.len() as f32;
-        for (i, quiet) in Quiet::ALL.into_iter().enumerate() {
-            let x = ROW_X + i as f32 * third;
-            hits.push((Hit::Quiet(quiet), [x, choice[1], x + third, choice[3]]));
+        // Do not disturb's buttons in the row under its title, either way,
+        // so that its tile keeps its height: off, a length in each third;
+        // on, +1 hour and End at the right, and the rest takes no press.
+        let top = BAND;
+        let (y0, y1) = (top + TITLE, top + TITLE + looks::CHOICE);
+        match quiet {
+            None => {
+                let n = Quiet::ALL.len() as f32;
+                let w = (END - ROW_X - DND_APART * (n - 1.0)) / n;
+                for (i, quiet) in Quiet::ALL.into_iter().enumerate() {
+                    let x = ROW_X + i as f32 * (w + DND_APART);
+                    hits.push((Hit::Start(quiet), [x, y0, x + w, y1]));
+                }
+            }
+            Some(d) => {
+                let x = END - DND_BUTTON;
+                // Until I stop has no end to move.
+                if d.quiet != Quiet::Stopped {
+                    let x = x - DND_APART - DND_BUTTON;
+                    hits.push((Hit::Extend, [x, y0, x + DND_BUTTON, y1]));
+                }
+                hits.push((Hit::End, [x, y0, END, y1]));
+            }
         }
-        let dnd = (top, choice[3] + CHOICE_FOOT);
-        // The history, with Clear all where a switch would be.
+        let dnd = (top, y1 + DND_FOOT);
+        // The history, with Clear all at its title's right, where other
+        // panels' tiles have their switch.
         let top = dnd.1 + SPACE;
         if !list.is_empty() {
             let middle = top + TITLE / 2.0;
@@ -255,7 +288,6 @@ impl State {
             rows,
             dnd,
             history,
-            choice,
             view,
             content: y,
             height: history.1 + FOOT,
@@ -266,33 +298,30 @@ impl State {
         let g1 = grown(size, 1.0);
         let (x, y) = ((at.x - p0.x) / g1, (at.y - p0.y) / g1);
         let list = server::history();
-        let layout = self.layout(&list);
+        let layout = self.layout(&list, dnd(&Zoned::now()).as_ref());
         (layout.hits.into_iter())
             .find(|&(_, [x0, y0, x1, y1])| x >= x0 && x <= x1 && y >= y0 && y <= y1)
             .map(|(hit, _)| hit)
     }
 
     pub(super) fn press(&self, at: Point, [p0, _]: [Point; 2], size: f32) -> Pressed {
-        let now = jiff::Zoned::now();
+        let now = Zoned::now();
         match self.hit(at, p0, size) {
-            Some(Hit::Dnd) if dnd(&now).is_some() => set_dnd(None),
-            // Turned on by its switch, until turned off, as `tonish msg
-            // notifications dnd` turns it on.
-            Some(Hit::Dnd) => set_dnd(Some(Quiet::Off.from(&now))),
-            Some(Hit::Quiet(quiet)) => set_dnd(Some(quiet.from(&now))),
+            Some(Hit::Start(quiet)) => set_dnd(Some(quiet.from(&now))),
+            Some(Hit::Extend) => {
+                if let Some(mut d) = dnd(&now) {
+                    d.extend();
+                    set_dnd(Some(d));
+                }
+            }
+            Some(Hit::End) => set_dnd(None),
             Some(Hit::ClearAll) => {
                 server::clear(None);
                 self.scroll.set(0.0);
             }
             Some(Hit::Clear(index)) => {
                 let list = server::history();
-                let mut apps: Vec<&str> = Vec::new();
-                for n in &list {
-                    if !apps.contains(&n.app.as_str()) {
-                        apps.push(&n.app);
-                    }
-                }
-                if let Some(app) = apps.get(index) {
+                if let Some(app) = apps(&list).get(index) {
                     server::clear(Some(app));
                 }
             }
@@ -323,7 +352,7 @@ impl State {
     /// The history, a notch of the wheel at a time, as far as its end.
     pub(super) fn scroll(&self, steps: f32) -> bool {
         let list = server::history();
-        let layout = self.layout(&list);
+        let layout = self.layout(&list, dnd(&Zoned::now()).as_ref());
         let most = (layout.content - (layout.view.1 - layout.view.0)).max(0.0);
         let to = (self.scroll.get() + steps * NOTCH).clamp(0.0, most);
         if to == self.scroll.get() {
@@ -389,28 +418,35 @@ impl State {
         let lit = pointer.and_then(|at| self.hit(at, p0, size));
         let before = clip(scene, [p0, p1], [0.0, 0.0, 0.0, grown(size, 14.0)]);
         let mut s = Sheet::new(scene, pen, p0, size, fade).wide(WIDTH);
-        let now = jiff::Zoned::now();
+        let now = Zoned::now();
         let quiet = dnd(&now);
-        let unseen = self.fresh.borrow().len();
-        let subtitle = match (&quiet, unseen) {
-            (Some(d), _) => format!("Do not disturb {}", until_text(d, &now)),
-            (None, 0) => "Nothing new".to_owned(),
-            (None, n) => format!("{n} new"),
+        let theme = s.pen.theme;
+        let [(asks, who), (when, app)] = figures(&list, Instant::now());
+        // Nothing waiting needs no colour.
+        let asking = match waiting(&list).len() {
+            0 => theme.on_surface.alpha(0.6),
+            _ => theme.alert,
         };
-        let (symbol, accent) = match quiet {
-            Some(_) => (Symbol::Moon, s.pen.theme.secondary),
-            None => (Symbol::Bell, s.pen.theme.primary),
+        let pair = [
+            ("Waiting", asks.as_str(), who.as_str(), asking),
+            // The second colour, as the panels of two figures give their
+            // second: in most schemes the accent is too near the alert
+            // colour that Waiting takes for the two to tell apart.
+            ("Last", when.as_str(), app.as_str(), theme.secondary),
+        ];
+        let symbol = match quiet {
+            Some(_) => Symbol::Moon,
+            None => Symbol::Bell,
         };
-        s.header(symbol, "Notifications", &subtitle, accent);
-        let layout = self.layout(&list);
+        let subtitle = kept(&list);
+        let big = s.g(sheet::PAIR_BIG);
+        let title = (symbol, "Notifications", Some(subtitle.as_str()));
+        s.band(title, &pair, Family::Sans.into(), big);
+        let layout = self.layout(&list, quiet.as_ref());
         let (left, right) = (s.left(), s.right());
 
-        let (top, bottom) = layout.dnd;
-        s.tile(left, right, top, bottom);
-        s.tile_title(left, right, top, "Do not disturb", "");
-        lines::draw_switch(&mut s, top, quiet.is_some(), lit == Some(Hit::Dnd));
-        let chosen = quiet.as_ref().map(|d| d.quiet);
-        draw_choice(&mut s, layout.choice, chosen, lit);
+        let held = self.held(&list);
+        draw_dnd(&mut s, &layout, quiet.as_ref(), held, &now, lit);
 
         let (top, bottom) = layout.history;
         s.tile(left, right, top, bottom);
@@ -518,6 +554,163 @@ impl State {
     }
 }
 
+/// The apps the history holds notifications from, in the order their
+/// headings have in it: that of each app's newest.
+fn apps<'a>(list: impl IntoIterator<Item = &'a Notification>) -> Vec<&'a str> {
+    let mut apps: Vec<&str> = Vec::new();
+    for n in list {
+        if !apps.contains(&n.app.as_str()) {
+            apps.push(&n.app);
+        }
+    }
+    apps
+}
+
+/// What the band says under its title: how many the history keeps, and
+/// from how many apps.
+fn kept(list: &[Notification]) -> String {
+    let apps = match apps(list).len() {
+        1 => "1 app".to_owned(),
+        n => format!("{n} apps"),
+    };
+    match list.len() {
+        0 => "Nothing kept".to_owned(),
+        n => format!("{n} kept from {apps}"),
+    }
+}
+
+/// The notifications that ask for an answer, newest first: those with an
+/// action of their own, past the click on the notification itself, and
+/// the critical ones, which ask for attention.
+fn waiting(list: &[Notification]) -> Vec<&Notification> {
+    (list.iter())
+        .filter(|n| !n.actions.is_empty() || n.urgency == Urgency::Critical)
+        .collect()
+}
+
+/// How long before `now` the newest came, and its app, or a dash with
+/// nothing kept. A replacement keeps its place in the history, but came
+/// again.
+fn last(list: &[Notification], now: Instant) -> (String, String) {
+    let newest = (list.iter()).reduce(|a, b| if b.came > a.came { b } else { a });
+    match newest {
+        Some(n) => {
+            let secs = now.saturating_duration_since(n.came).as_secs();
+            (ago(secs), n.app.clone())
+        }
+        None => ("–".to_owned(), "nothing kept".to_owned()),
+    }
+}
+
+/// The band's figures, each with what says more under it: how many ask
+/// for an answer, over their apps, and how long since the last came, over
+/// its app.
+fn figures(list: &[Notification], now: Instant) -> [(String, String); 2] {
+    let waiting = waiting(list);
+    let asks = match waiting.len() {
+        0 => ("0".to_owned(), "nothing to answer".to_owned()),
+        n => (n.to_string(), apps(waiting).join(", ")),
+    };
+    [asks, last(list, now)]
+}
+
+/// What Do not disturb's tile says under until when, while it holds: the
+/// time left, where it ends, and how many it held back.
+fn quiet_note(d: &Dnd, held: usize, now: &Zoned) -> String {
+    let held = match held {
+        0 => "nothing held back".to_owned(),
+        n => format!("{n} held back"),
+    };
+    match &d.until {
+        Some(u) => {
+            let secs = u64::try_from(now.duration_until(u).as_secs()).unwrap_or(0);
+            format!("{} left · {held}", minutes(secs))
+        }
+        None => held,
+    }
+}
+
+/// Do not disturb's tile, where `layout` has it and its buttons. Off: its
+/// title, and a button for each length. On: tinted in the second colour,
+/// the moon, until when, and under it [`quiet_note`] with `held`, beside
+/// +1 hour and End.
+fn draw_dnd(
+    s: &mut Sheet,
+    layout: &Layout,
+    quiet: Option<&Dnd>,
+    held: usize,
+    now: &Zoned,
+    lit: Option<Hit>,
+) {
+    let ((top, bottom), hits) = (layout.dnd, &layout.hits);
+    let (left, right) = (s.left(), s.right());
+    let Some(d) = quiet else {
+        s.tile(left, right, top, bottom);
+        let note = "pop-ups wait in the history";
+        s.tile_title(left, right, top, "Do not disturb", note);
+        for &(hit, rect) in hits {
+            if let Hit::Start(quiet) = hit {
+                button(s, rect, &quiet.label(), lit == Some(hit));
+            }
+        }
+        return;
+    };
+    let second = s.pen.theme.secondary;
+    s.tinted_tile(left, right, top, bottom, second);
+    let row = top + TITLE + looks::CHOICE / 2.0;
+    let first = top + 18.0;
+    let moon = s.at(s.p0.x + s.g(ROW_X + 8.0), (first + row) / 2.0);
+    let ink = s.faded(second);
+    s.pen.icon(s.scene, Symbol::Moon, moon, s.g(16.0), ink);
+    let x = s.p0.x + s.g(ROW_X + 26.0);
+    let size = s.g(12.0);
+    let until = format!("Quiet {}", until_text(d, now));
+    let until = s
+        .pen
+        .fit_in(Family::Sans, &until, s.p0.x + s.g(END) - x, size);
+    let (at, ink) = (s.at(x, first), s.ink(0.92));
+    s.pen.write(s.scene, &until, at, Align::Start, size, ink);
+    let buttons = (hits.iter()).filter(|(hit, _)| matches!(hit, Hit::Extend | Hit::End));
+    let start = buttons.map(|&(_, [x0, ..])| x0).fold(END, f32::min);
+    let size = s.g(9.5);
+    let room = s.p0.x + s.g(start - DND_APART) - x;
+    let note = s
+        .pen
+        .fit_in(Family::Sans, &quiet_note(d, held, now), room, size);
+    let (at, ink) = (s.at(x, row), s.ink(0.55));
+    s.pen.write(s.scene, &note, at, Align::Start, size, ink);
+    for &(hit, rect) in hits {
+        match hit {
+            Hit::Extend => button(s, rect, "+1 hour", lit == Some(hit)),
+            Hit::End => {
+                // A choice of one, chosen, in the second colour, as the
+                // tile is: every look marks a chosen segment, where a
+                // button shows its accent only in some, so that End stands
+                // apart from +1 hour in each.
+                let mut theme = s.pen.theme.clone();
+                theme.primary = second;
+                let ink = Ink::new(&theme, s.fade);
+                let [x0, y0, x1, y1] = rect;
+                let at = s.control_at(x0, (y0 + y1) / 2.0);
+                let (width, look) = (s.g(x1 - x0), s.pen.controls.choice);
+                let hover = (lit == Some(hit)).then_some(0);
+                looks::choice(
+                    s.scene,
+                    s.pen,
+                    look,
+                    at,
+                    width,
+                    &["End"],
+                    Some(0),
+                    hover,
+                    ink,
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
 /// An app's heading in the history: its icon and its name, and its Clear.
 fn draw_group(s: &mut Sheet, index: usize, app: &str, icon: &str, top: f32, lit: Option<Hit>) {
     let middle = top + GROUP / 2.0;
@@ -542,30 +735,17 @@ fn draw_group(s: &mut Sheet, index: usize, app: &str, icon: &str, top: f32, lit:
     button(s, rect, "Clear", lit == Some(Hit::Clear(index)));
 }
 
-/// Do not disturb's choice of how long, in `[x0, y0, x1, y1]` at the
-/// shipped size: `chosen` while it holds, none while it is off.
-fn draw_choice(s: &mut Sheet, [x0, y0, x1, y1]: [f32; 4], chosen: Option<Quiet>, lit: Option<Hit>) {
-    let labels = Quiet::ALL.map(Quiet::label);
-    let words: Vec<&str> = labels.iter().map(String::as_str).collect();
-    let index = |q: Quiet| Quiet::ALL.iter().position(|&a| a == q);
-    let hover = match lit {
-        Some(Hit::Quiet(q)) => index(q),
-        _ => None,
-    };
-    let at = s.control_at(x0, (y0 + y1) / 2.0);
-    let width = s.g(x1 - x0);
-    let ink = Ink::new(s.pen.theme, s.fade);
-    let look = s.pen.controls.choice;
-    let chosen = chosen.and_then(index);
-    looks::choice(s.scene, s.pen, look, at, width, &words, chosen, hover, ink);
-}
-
 /// A button that says `word` in `[x0, y0, x1, y1]` at the shipped size, in
 /// the choice's look the settings chose, as [`looks::button`] draws it.
-fn button(s: &mut Sheet, [x0, y0, x1, y1]: [f32; 4], word: &str, lit: bool) {
+fn button(s: &mut Sheet, rect: [f32; 4], word: &str, lit: bool) {
+    let ink = Ink::new(s.pen.theme, s.fade);
+    button_in(s, rect, word, lit, ink);
+}
+
+/// As [`button`], in `ink`.
+fn button_in(s: &mut Sheet, [x0, y0, x1, y1]: [f32; 4], word: &str, lit: bool, ink: Ink) {
     let at = s.control_at(x0, (y0 + y1) / 2.0);
     let width = s.g(x1 - x0);
-    let ink = Ink::new(s.pen.theme, s.fade);
     let look = s.pen.controls.choice;
     looks::button(s.scene, s.pen, look, at, width, word, lit, ink);
 }
@@ -590,6 +770,8 @@ fn buttons(n: &Notification) -> Vec<[f32; 2]> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use jiff::Zoned;
     use renderer::snapshot::Picture;
 
@@ -603,11 +785,27 @@ mod tests {
         [Point::new(0.0, 0.0), Point::new(WIDTH, TALLEST)]
     }
 
+    /// The panel laid out for `list`, with Do not disturb as it is now.
+    fn laid<'a>(state: &State, list: &'a [Notification]) -> Layout<'a> {
+        state.layout(list, dnd(&Zoned::now()).as_ref())
+    }
+
+    /// What takes a press, in the panel showing the history and Do not
+    /// disturb as they are.
+    fn hits(state: &State) -> Vec<Hit> {
+        let list = server::history();
+        laid(state, &list)
+            .hits
+            .into_iter()
+            .map(|(h, _)| h)
+            .collect()
+    }
+
     /// The box of what `hit` takes a press on, in the panel showing the
-    /// history as it is, at the shipped size.
+    /// history and Do not disturb as they are, at the shipped size.
     fn hit_box(state: &State, hit: Hit) -> [f32; 4] {
         let list = server::history();
-        let layout = state.layout(&list);
+        let layout = laid(state, &list);
         let found = layout.hits.iter().find(|(h, _)| *h == hit);
         found.unwrap_or_else(|| panic!("no {hit:?}")).1
     }
@@ -683,7 +881,7 @@ mod tests {
         three();
         let list = server::history();
         let state = State::default();
-        let rows: Vec<String> = (state.layout(&list).rows.iter())
+        let rows: Vec<String> = (laid(&state, &list).rows.iter())
             .map(|r| match r {
                 Row::Group { app, .. } => format!("{app}:"),
                 Row::Item { n, .. } => n.summary.clone(),
@@ -780,96 +978,313 @@ mod tests {
         assert!(state.fresh.borrow().is_empty());
     }
 
-    /// As `tonish msg notifications dnd` turns it on.
-    #[test]
-    fn the_switch_turns_do_not_disturb_on_until_off_and_off_again() {
-        let state = State::default();
-        let now = Zoned::now();
-        assert_eq!(press(&state, Hit::Dnd), Pressed::Redraw);
-        let on = dnd(&now).unwrap();
-        assert_eq!((on.until, on.quiet), (None, Quiet::Off));
-        assert_eq!(press(&state, Hit::Dnd), Pressed::Redraw);
-        assert_eq!(dnd(&now), None);
+    fn figure(figure: &str, under: &str) -> (String, String) {
+        (figure.to_owned(), under.to_owned())
     }
 
-    /// In its own third of the choice, and only there.
+    fn with_a_button(app: &str, summary: &str) -> Notification {
+        let mut n = sample(app, summary);
+        n.actions = vec![("reply".into(), "Reply".into())];
+        n
+    }
+
+    fn critical(app: &str, summary: &str) -> Notification {
+        let mut n = sample(app, summary);
+        n.urgency = Urgency::Critical;
+        n
+    }
+
+    /// The panel drawn at the shipped size.
+    fn scene(state: &State) -> Scene {
+        with_pen(|pen| {
+            let mut scene = Scene::new();
+            state.draw(&mut scene, rect(), 1.0, None, pen, SHIPPED);
+            scene
+        })
+    }
+
+    /// The colours of the texts the panel draws.
+    fn inks(state: &State) -> Vec<renderer::Rgba> {
+        (scene(state).shapes.iter())
+            .filter(|s| s.coverage().is_some())
+            .map(|s| s.color())
+            .collect()
+    }
+
+    /// Newest first, each app once; one with a click on itself alone, or
+    /// a low one, asks for nothing.
     #[test]
-    fn a_choice_turns_do_not_disturb_on_for_as_long_and_shows_it() {
+    fn waiting_counts_those_with_buttons_or_critical_and_names_their_apps() {
+        kept(with_a_button("Chat", "Call"));
+        let mut click = sample("Mail", "Plain");
+        click.default = true;
+        kept(click);
+        let mut low = sample("Updates", "Done");
+        low.urgency = Urgency::Low;
+        kept(low);
+        kept(critical("Backup", "Disk full"));
+        kept(with_a_button("Chat", "Again"));
+        let [waiting, _] = figures(&server::history(), Instant::now());
+        assert_eq!(waiting, figure("3", "Chat, Backup"));
+    }
+
+    /// And in the alert colour where one does.
+    #[test]
+    fn nothing_waiting_shows_a_faint_zero() {
         let state = State::default();
-        let now = Zoned::now();
-        let off = painted(&state, soft());
+        let alert = crate::theme::Theme::builtin().alert;
+        kept(sample("Mail", "Plain"));
+        let [waiting, _] = figures(&server::history(), Instant::now());
+        assert_eq!(waiting, figure("0", "nothing to answer"));
+        assert!(!inks(&state).contains(&alert));
+        kept(critical("Backup", "Disk full"));
+        assert!(inks(&state).contains(&alert));
+    }
+
+    /// The newest by when it came: a replacement keeps its place in the
+    /// history, but came again.
+    #[test]
+    fn last_says_how_long_since_the_newest_and_its_app() {
+        let start = Instant::now();
+        let came = |app: &str, summary: &str, secs: u64| {
+            let mut n = sample(app, summary);
+            n.came = start + Duration::from_secs(secs);
+            n
+        };
+        let mail = kept(came("Mail", "First", 0));
+        kept(came("Chat", "Hello", 60));
+        let last = |secs: u64| {
+            let [_, last] = figures(&server::history(), start + Duration::from_secs(secs));
+            last
+        };
+        assert_eq!(last(90), figure("now", "Chat"));
+        assert_eq!(last(60 + 4 * 60 + 30), figure("4 min", "Chat"));
+        assert_eq!(last(60 + 3 * 3600), figure("3 h", "Chat"));
+        let again = stand_in(mail, came("Mail", "Again", 600));
+        server::shelve(again);
+        assert_eq!(summaries(), ["Hello", "Again"]);
+        assert_eq!(last(600), figure("now", "Mail"));
+    }
+
+    #[test]
+    fn an_empty_history_has_a_dash_for_last() {
+        assert_eq!(
+            figures(&[], Instant::now()),
+            [
+                figure("0", "nothing to answer"),
+                figure("–", "nothing kept")
+            ]
+        );
+    }
+
+    /// Until when, over the time left, rounded up to the minute, and how
+    /// many were held back; until I stop, which has no time left, the count
+    /// alone. The tile is tinted in the second colour, with the moon, as
+    /// the band's chip has it.
+    #[test]
+    fn on_the_tile_says_until_when_and_the_time_left() {
+        let at = |hour: i8, minute: i8| {
+            (jiff::civil::date(2026, 11, 2).at(hour, minute, 0, 0))
+                .in_tz("UTC")
+                .unwrap()
+        };
+        let start = at(14, 30);
+        let says = |quiet: Quiet, now: &Zoned, held: usize| {
+            let d = quiet.from(&start);
+            (until_text(&d, now), quiet_note(&d, held, now))
+        };
+        assert_eq!(
+            says(Quiet::Hour, &start, 0),
+            figure("until 15:30", "1 h left · nothing held back")
+        );
+        assert_eq!(
+            says(Quiet::Hour, &at(14, 43), 3),
+            figure("until 15:30", "47 min left · 3 held back")
+        );
+        assert_eq!(
+            says(Quiet::Morning, &start, 1),
+            figure("until 08:00 tomorrow", "17 h 30 min left · 1 held back")
+        );
+        assert_eq!(
+            says(Quiet::Stopped, &start, 2),
+            figure("until you end it", "2 held back")
+        );
+        let state = State::default();
+        let tint = crate::theme::Theme::builtin().secondary.faded(0.09);
+        let drawing = || {
+            let (scene, icons) = crate::icons::symbols::drawn(|| scene(&state));
+            let moons = icons.iter().filter(|i| i.symbol == Symbol::Moon).count();
+            (moons, scene.shapes.iter().any(|s| s.color() == tint))
+        };
+        assert_eq!(drawing(), (0, false));
+        set_dnd(Some(Quiet::Hour.from(&Zoned::now())));
+        assert_eq!(drawing(), (2, true));
+    }
+
+    #[test]
+    fn the_subtitle_counts_what_the_history_keeps_and_its_apps() {
+        assert_eq!(super::kept(&server::history()), "Nothing kept");
+        kept(sample("Mail", "First"));
+        assert_eq!(super::kept(&server::history()), "1 kept from 1 app");
+        kept(sample("Chat", "Hello"));
+        kept(sample("Mail", "Second"));
+        assert_eq!(super::kept(&server::history()), "3 kept from 2 apps");
+    }
+
+    /// Each as wide as the others across the tile's row, the room between
+    /// them taking no press; a press starts it for as long as its button
+    /// says, and the tile keeps its height.
+    #[test]
+    fn off_the_tile_offers_three_lengths_and_a_press_starts_one() {
+        let labels = Quiet::ALL.map(Quiet::label);
+        assert_eq!(labels, ["For 1 hour", "Until 08:00", "Until I stop"]);
+        let state = State::default();
+        let starts = Quiet::ALL.map(Hit::Start);
+        assert_eq!(hits(&state), starts);
+        let boxes = starts.map(|hit| hit_box(&state, hit));
+        assert_eq!(boxes[0][0], ROW_X);
+        assert!((boxes[2][2] - END).abs() < 1e-3, "{boxes:?}");
+        for pair in boxes.windows(2) {
+            let [a, b] = [pair[0], pair[1]];
+            assert!((b[0] - a[2] - DND_APART).abs() < 1e-3, "{a:?} {b:?}");
+            assert!(((a[2] - a[0]) - (b[2] - b[0])).abs() < 1e-3, "{a:?} {b:?}");
+            let between = Point::new((a[2] + b[0]) / 2.0, (a[1] + a[3]) / 2.0);
+            assert_eq!(state.hit(between, rect()[0], SHIPPED), None);
+        }
         let list = server::history();
-        let [x0, y0, x1, y1] = state.layout(&list).choice;
-        let third = (x1 - x0) / 3.0;
-        for (i, quiet) in Quiet::ALL.into_iter().enumerate() {
-            assert_eq!(press(&state, Hit::Quiet(quiet)), Pressed::Redraw);
-            let d = dnd(&now).unwrap();
-            assert_eq!(d.quiet, quiet);
-            if quiet == Quiet::Hour {
-                let left = now.duration_until(d.until.as_ref().unwrap());
-                let hour = jiff::SignedDuration::from_hours(1);
-                assert!((left - hour).abs() < jiff::SignedDuration::from_secs(5));
-            }
-            let shown = painted(&state, soft());
-            let changed: Vec<_> = (differ(&off, &shown).into_iter())
-                .filter(|&p| within(p, [x0, y0, x1, y1]))
-                .collect();
-            let own = [x0 + i as f32 * third, y0, x0 + (i + 1) as f32 * third, y1];
-            assert!(!changed.is_empty(), "{quiet:?}");
-            assert!(changed.iter().all(|&p| within(p, own)), "{quiet:?}");
+        let tile = laid(&state, &list).dnd;
+        for quiet in Quiet::ALL {
+            let now = Zoned::now();
+            assert_eq!(press(&state, Hit::Start(quiet)), Pressed::Redraw);
+            let left = |d: Dnd| (d.quiet, d.until.map(|u| now.duration_until(&u).as_secs()));
+            assert_eq!(left(dnd(&now).unwrap()), left(quiet.from(&now)));
+            assert_eq!(laid(&state, &list).dnd, tile, "{quiet:?}");
+            set_dnd(None);
         }
     }
 
-    /// The switch in the toggles' look and the choice and every button in
-    /// the choices', each changing nothing but its own.
+    /// From where it would have ended, however long is left; and from the
+    /// tile's +1 hour.
+    #[test]
+    fn plus_one_hour_moves_the_end_an_hour_later() {
+        let now = (jiff::civil::date(2026, 11, 2).at(23, 30, 0, 0))
+            .in_tz("UTC")
+            .unwrap();
+        let later = |d: Dnd| {
+            let mut d = d;
+            d.extend();
+            d.until.map(|u| u.strftime("%d %H:%M").to_string())
+        };
+        assert_eq!(later(Quiet::Hour.from(&now)).as_deref(), Some("03 01:30"));
+        assert_eq!(
+            later(Quiet::Morning.from(&now)).as_deref(),
+            Some("03 09:00")
+        );
+        let state = State::default();
+        let start = Zoned::now();
+        set_dnd(Some(Quiet::Hour.from(&start)));
+        let before = dnd(&start).unwrap().until.unwrap();
+        assert_eq!(press(&state, Hit::Extend), Pressed::Redraw);
+        assert_eq!(press(&state, Hit::Extend), Pressed::Redraw);
+        let after = dnd(&start).unwrap();
+        let two = jiff::SignedDuration::from_hours(2);
+        assert_eq!(after.until, Some(before.checked_add(two).unwrap()));
+        assert_eq!(after.quiet, Quiet::Hour);
+    }
+
+    /// Whichever length started it, the tile offers the lengths again.
+    #[test]
+    fn end_turns_it_off() {
+        let state = State::default();
+        for quiet in Quiet::ALL {
+            set_dnd(Some(quiet.from(&Zoned::now())));
+            assert!(!hits(&state).contains(&Hit::Start(quiet)), "{quiet:?}");
+            assert_eq!(press(&state, Hit::End), Pressed::Redraw);
+            assert_eq!(dnd(&Zoned::now()), None, "{quiet:?}");
+            assert_eq!(hits(&state), Quiet::ALL.map(Hit::Start));
+        }
+    }
+
+    /// At the tile's right, where +1 hour is beside it for the others:
+    /// until you end it has no end to move.
+    #[test]
+    fn until_i_stop_has_end_alone() {
+        let state = State::default();
+        let mut d = Quiet::Stopped.from(&Zoned::now());
+        d.extend();
+        assert_eq!(d.until, None);
+        set_dnd(Some(d));
+        assert_eq!(hits(&state), [Hit::End]);
+        let end = hit_box(&state, Hit::End);
+        assert_eq!((end[0], end[2]), (END - DND_BUTTON, END));
+        set_dnd(Some(Quiet::Hour.from(&Zoned::now())));
+        assert_eq!(hits(&state), [Hit::Extend, Hit::End]);
+        assert_eq!(hit_box(&state, Hit::End), end);
+        let extend = hit_box(&state, Hit::Extend);
+        assert_eq!(extend[2], END - DND_BUTTON - DND_APART);
+    }
+
+    /// While the panel shows after it came: once seen, it waits for no
+    /// one, and the next time the panel opens, it counts no more. One
+    /// that went to the history off the column was never held back.
+    #[test]
+    fn a_notification_kept_quiet_counts_as_held_back_until_seen() {
+        server::follow(true, 50);
+        let held = stand_in(0, sample("Mail", "Quiet"));
+        server::hold(held);
+        kept(sample("Chat", "Shown"));
+        assert!(server::get(held).unwrap().held);
+        let state = State::default();
+        painted(&state, soft());
+        let list = server::history();
+        assert_eq!(state.held(&list), 1);
+        state.closed();
+        painted(&state, soft());
+        assert_eq!(state.held(&server::history()), 0);
+    }
+
+    /// Every button in the choices' look, with Do not disturb off and on,
+    /// each changing nothing but its own; and the toggles' look changes
+    /// nothing, with no switch on the panel.
     #[test]
     fn the_controls_take_the_looks_the_settings_chose() {
-        let mut n = sample("Mail", "Hi");
-        n.actions = vec![("reply".into(), "Reply".into())];
-        let id = kept(n);
+        let id = kept(with_a_button("Mail", "Hi"));
         let state = State::default();
-        let list = server::history();
-        let layout = state.layout(&list);
-        let plain = painted(&state, soft());
-        let toggled = painted(
-            &state,
-            crate::config::Controls {
-                toggle: looks::Look::Brutal,
-                ..soft()
-            },
-        );
-        let (top, _) = layout.dnd;
-        let switch = [WIDTH / 2.0, top, WIDTH, top + TITLE];
-        let changed = differ(&plain, &toggled);
-        assert!(!changed.is_empty());
-        assert!(
-            changed.iter().all(|&p| within(p, switch)),
-            "the switch's alone"
-        );
-        let chosen = painted(
-            &state,
-            crate::config::Controls {
-                choice: looks::Look::Brutal,
-                ..soft()
-            },
-        );
-        let changed = differ(&plain, &chosen);
-        let grown = |[x0, y0, x1, y1]: [f32; 4]| [x0 - 3.0, y0 - 3.0, x1 + 3.0, y1 + 3.0];
-        let controls = [
-            layout.choice,
-            hit_box(&state, Hit::ClearAll),
-            hit_box(&state, Hit::Clear(0)),
-            hit_box(&state, Hit::Action(id, 0)),
-        ]
-        .map(grown);
-        for control in controls {
-            assert!(changed.iter().any(|&p| within(p, control)), "{control:?}");
+        for quiet in [None, Some(Quiet::Hour)] {
+            set_dnd(quiet.map(|q| q.from(&Zoned::now())));
+            let plain = painted(&state, soft());
+            let toggled = painted(
+                &state,
+                crate::config::Controls {
+                    toggle: looks::Look::Brutal,
+                    ..soft()
+                },
+            );
+            assert!(differ(&plain, &toggled).is_empty(), "{quiet:?}");
+            let chosen = painted(
+                &state,
+                crate::config::Controls {
+                    choice: looks::Look::Brutal,
+                    ..soft()
+                },
+            );
+            let changed = differ(&plain, &chosen);
+            let grown = |[x0, y0, x1, y1]: [f32; 4]| [x0 - 3.0, y0 - 3.0, x1 + 3.0, y1 + 3.0];
+            let dnd = match quiet {
+                None => Quiet::ALL.map(Hit::Start).to_vec(),
+                Some(_) => vec![Hit::Extend, Hit::End],
+            };
+            let rest = [Hit::ClearAll, Hit::Clear(0), Hit::Action(id, 0)];
+            let controls: Vec<[f32; 4]> = (dnd.into_iter().chain(rest))
+                .map(|hit| grown(hit_box(&state, hit)))
+                .collect();
+            for control in &controls {
+                let changes = changed.iter().any(|&p| within(p, *control));
+                assert!(changes, "{quiet:?} {control:?}");
+            }
+            let inside = |p| controls.iter().any(|&c| within(p, c));
+            assert!(changed.iter().all(|&p| inside(p)), "{quiet:?}");
         }
-        assert!(
-            changed
-                .iter()
-                .all(|&p| controls.iter().any(|&c| within(p, c)))
-        );
     }
 
     /// Inside the history's tile, past the most the panel grows to, a notch
@@ -888,7 +1303,7 @@ mod tests {
         assert!(state.scroll(1.0));
         assert_eq!(state.scroll.get(), NOTCH);
         assert!(state.scroll(1000.0));
-        let layout = state.layout(&list);
+        let layout = laid(&state, &list);
         let end = layout.content - (layout.view.1 - layout.view.0);
         assert_eq!(state.scroll.get(), end);
         assert!(!state.scroll(1.0), "at the end");

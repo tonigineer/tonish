@@ -229,6 +229,29 @@ pub(super) fn within(range: (f32, f32), along: f32) -> f32 {
     along.clamp(range.0, range.1.max(range.0))
 }
 
+/// Along an edge whose `corners` are the edges across its ends, where the
+/// middle of a card `half` long either side of it sits in the corner at
+/// the start and at the end, against the edge across.
+pub(crate) fn flush_at(corners: &[Option<Edge>; 2], half: f32) -> [Option<f32>; 2] {
+    [
+        corners[0].map(|c| c.edge + half),
+        corners[1].map(|c| c.edge - half),
+    ]
+}
+
+/// Where a card's middle comes to rest headed for `along`: in a corner,
+/// against the edge across too, from within `snap` of where it sits there,
+/// `flush`; else as near as `range` lets it hang. The same for a card let
+/// go near a corner and for a panel that opens near one, so that the two
+/// never come to rest apart.
+pub(crate) fn rest(along: f32, range: (f32, f32), flush: [Option<f32>; 2], snap: f32) -> f32 {
+    match flush {
+        [Some(f), _] if along - f <= snap => f,
+        [_, Some(f)] if f - along <= snap => f,
+        _ => within(range, along),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -18,7 +18,7 @@ fn a_click_on_a_widget_on_a_bar_along_the_top_hangs_its_panel_below_it() {
         size: (1920, 1080),
         grab: true,
         on_demand: false,
-        input: vec![(820, 44, 280, 384)],
+        input: vec![(740, 44, 440, 295)],
         parent_at: (0, 0),
     };
     assert_eq!(shell.popup(), Some(want));
@@ -29,7 +29,9 @@ fn a_click_on_a_widget_on_a_bar_down_the_left_hangs_its_panel_right_of_it() {
     let shell = panel_opening_on(&clock_and(
         "bar = { orientation = Orientation.Vertical, thickness = 30 }",
     ));
-    assert_eq!(card(&shell), (30, 540 - 192, 280, 384));
+    // 295 deep from 392.5, centred down the monitor, which the input
+    // covers to the whole pixel at either end.
+    assert_eq!(card(&shell), (30, 392, 440, 296));
 }
 
 #[test]
@@ -48,16 +50,20 @@ fn a_bar_along_the_bottom_has_its_panels_above_it() {
 fn a_hanging_card_covers_the_bars_border() {
     let mut shell = panel_opening_on(&clock_and("border = 1.5"));
     let scene = play(&mut shell, 1.0);
-    // The line's liquid reaches up over the bar's own line.
-    assert_eq!(scene.shapes[0].bounds()[0].y, 44.0 - 2.0);
+    // The line's liquid reaches up as far as the bar's own line, and the
+    // fill over it to the whole pixel past it, the edge's overlap.
+    assert_eq!(scene.shapes[0].bounds()[0].y, 44.0 - 1.5);
+    assert_eq!(scene.shapes[1].bounds()[0].y, 44.0 - 2.0);
 }
 
+/// Against the monitor's side, as a card let go there settles, rather than
+/// kept off it by its concave corner's room of 14, which left a sliver of
+/// the bar beside it.
 #[test]
-fn near_the_panels_start_a_card_stays_on_it() {
+fn near_the_panels_start_a_card_sits_flush_against_the_monitor_s_side() {
     let source = r#"return { widgets = { left = { "clock" }, center = {}, right = {} } }"#;
     let shell = panel_opening_on(source);
-    // Clear of the concave corner's room of 14 beside the card.
-    assert_eq!(card(&shell).0, 14);
+    assert_eq!(card(&shell).0, 0);
 }
 
 /// On a bar 1000 long, with its concave corners and rounded ends, and
@@ -74,7 +80,7 @@ fn near_a_shorter_bars_end_a_card_stays_under_its_straight_edge() {
     // The bar's surface is 1040 long, in the middle of the monitor from
     // 440: 20 of room at each end, then 12 of rounded corner, so its
     // straight inner edge runs from 32 to 1008 on it.
-    assert_eq!(at_the("right") - 440, 1008 - 14 - 280);
+    assert_eq!(at_the("right") - 440, 1008 - 14 - 440);
     assert_eq!(at_the("left") - 440, 32 + 14);
 }
 
@@ -83,13 +89,13 @@ fn on_a_bar_too_short_for_it_a_card_hangs_from_its_middle() {
     let source = r#"return { widgets = { left = { "clock" }, center = {}, right = {} },
         bar = { length = 200 } }"#;
     let shell = panel_opening_on(source);
-    assert_eq!(card(&shell), ((1920 - 280) / 2, 44, 280, 384));
+    assert_eq!(card(&shell), ((1920 - 440) / 2, 44, 440, 295));
 }
 
 #[test]
 fn a_click_beside_the_card_folds_it_back() {
     let mut shell = panel_opening();
-    // Left of the card, which runs from 820.
+    // Left of the card, which runs from 740.
     shell.pressed(POPUP, (100.0, 100.0), Button::Left);
     assert!(folding(&shell));
 }
@@ -173,10 +179,10 @@ fn opened_the_card_fills_its_part_of_the_popup() {
     let mut shell = panel_opening();
     let scene = play(&mut shell, 1.0);
     let card = &scene.shapes[0];
-    // From the bar's edge at 44, 384 deep.
+    // From the bar's edge at 44, 295 deep.
     assert!(card.distance(Point::new(960.0, 244.0)) < 0.0);
-    assert!(card.distance(Point::new(960.0, 427.5)) < 0.0);
-    assert!(card.distance(Point::new(960.0, 428.5)) > 0.0);
+    assert!(card.distance(Point::new(960.0, 338.5)) < 0.0);
+    assert!(card.distance(Point::new(960.0, 339.5)) > 0.0);
 }
 
 #[test]

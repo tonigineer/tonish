@@ -153,11 +153,7 @@ impl Pose {
     /// Along the edge, where its middle is when it sits in the corner at
     /// its start and at its end, against the edge across it there.
     pub fn flush(&self, side: Side) -> [Option<f32>; 2] {
-        let half = self.length(side) / 2.0;
-        [
-            self.corners[0].map(|c| c.edge + half),
-            self.corners[1].map(|c| c.edge - half),
-        ]
+        super::edge::flush_at(&self.corners, self.length(side) / 2.0)
     }
 
     /// How far it has left the edge: as [`Pose::pulled`], and free too

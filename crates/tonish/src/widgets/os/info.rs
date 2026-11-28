@@ -7,7 +7,7 @@ use std::path::Path;
 use engine::Output;
 use renderer::Rgba;
 
-use crate::units::{duration, gib_of};
+use crate::units::{binary_of, duration};
 use crate::widgets::stats::proc::{self, Memory};
 
 /// What os-release says of the system.
@@ -174,7 +174,7 @@ impl Info {
             ("Machine".into(), or_dash(&self.machine)),
             ("CPU".into(), cpu),
             ("GPU".into(), gpu),
-            ("Memory".into(), gib_of(m.used(), m.total)),
+            ("Memory".into(), binary_of(m.used(), m.total)),
         ];
         if monitors.is_empty() {
             rows.push(("Monitors".into(), "–".into()));

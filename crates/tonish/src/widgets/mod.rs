@@ -18,6 +18,8 @@ pub mod net;
 pub mod network;
 pub mod notifications;
 pub mod os;
+pub mod power;
+pub(crate) mod rates;
 pub(crate) mod sheet;
 pub mod sound;
 pub mod stats;
@@ -127,15 +129,20 @@ impl Fit {
     /// ends: its scale, and its length along the bar. Down a side, the
     /// line's width is across the bar and its height along it.
     pub fn text(self, width: f32, size: f32, pad: f32) -> (f32, f32) {
-        let line = size * 1.3;
+        self.block(width, size * LINE, pad)
+    }
+
+    /// As [`Fit::text`], for lines of text `width` long at the longest and
+    /// `height` high together.
+    pub fn block(self, width: f32, height: f32, pad: f32) -> (f32, f32) {
         match self.orientation {
             Orientation::Horizontal => {
-                let k = self.scale(line);
+                let k = self.scale(height);
                 (k, (width.ceil() + 2.0 * pad) * k)
             }
             Orientation::Vertical => {
                 let k = self.scale(width);
-                (k, (line + 2.0 * pad) * k)
+                (k, (height + 2.0 * pad) * k)
             }
         }
     }
@@ -259,10 +266,17 @@ pub enum BarPress {
     Usual,
     /// The widget answered it itself, and nothing opens.
     Done,
+    /// As `Done`, and what the widget shows on the bar changed with it, as
+    /// the tray's chevron slides what it hides out.
+    Redraw,
     /// Its panel opens, as the widget has it now.
     Panel,
     /// Its panel closes.
     Close,
+    /// The widget holds on to the press, as the tray's icons do to be
+    /// dragged: [`Widget::held`] hears where the pointer goes, and
+    /// [`Widget::let_go`] where the button goes up.
+    Hold,
 }
 
 /// What a press on a widget's panel does.
@@ -272,10 +286,29 @@ pub enum Pressed {
     Redraw,
     /// Sets settings, as the settings panel does, and draws again.
     Change(Vec<(&'static str, crate::changes::Value)>),
+    /// Closes the panel and sets settings, as the tray's switch does,
+    /// which moves the icon the panel hangs from.
+    ChangeAndClose(Vec<(&'static str, crate::changes::Value)>),
     /// Closes the panel, as after the launcher started an app.
     Close,
     /// Closes the panel and does what the launcher's command line asks.
     Shell(launcher::Act),
+    /// The widget holds on to the press, as [`BarPress::Hold`] has it.
+    Hold,
+}
+
+/// Where the pointer is while a widget holds on to a press, in logical
+/// pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Held {
+    /// Over the bar the widget is on, this far along it from the widget's
+    /// middle, wherever on the bar that is.
+    Bar(f32),
+    /// Over the widget's panel: at this point on the card, and the card's
+    /// rect.
+    Panel(Point, [Point; 2]),
+    /// Anywhere else.
+    Away,
 }
 
 /// A kind of widget the bar can hold: the name the settings give it, and
@@ -291,7 +324,7 @@ pub const SPACER: &str = "spacer";
 /// Every widget there is, in the order the settings panel lists them. A
 /// new widget is a module here, a line here, a `Component` it makes in
 /// `panel.rs`, and its settings' rows in `settings/widgets/`.
-pub const KINDS: [Kind; 15] = [
+pub const KINDS: [Kind; 17] = [
     Kind {
         name: "os",
         title: "OS",
@@ -321,6 +354,10 @@ pub const KINDS: [Kind; 15] = [
         title: "GPU",
     },
     Kind {
+        name: "disks",
+        title: "Disks",
+    },
+    Kind {
         name: "sound",
         title: "Sound",
     },
@@ -347,6 +384,10 @@ pub const KINDS: [Kind; 15] = [
     Kind {
         name: "clock",
         title: "Clock",
+    },
+    Kind {
+        name: "power",
+        title: "Power",
     },
     Kind {
         name: SPACER,
@@ -414,8 +455,10 @@ pub trait Widget {
         pen: &mut Pen,
     );
 
-    /// A left press at `at` on its panel, the card `rect`.
-    fn press_panel(&self, _at: Point, _rect: [Point; 2]) -> Pressed {
+    /// A press of `button` at `at` on its panel, the card `rect`: the left
+    /// button's, and the right's, which only the tray answers, for an app's
+    /// menu.
+    fn press_panel(&self, _at: Point, _rect: [Point; 2], _button: engine::Button) -> Pressed {
         Pressed::Nothing
     }
 
@@ -446,7 +489,8 @@ pub trait Widget {
     /// drawn at the compositor's frames, as `animation.max_fps` caps them,
     /// until no widget on it is. Asked after every draw of the bar, so it
     /// is to cost no more than a look at a clock. A motion of its panel
-    /// comes through [`Widget::next_change`] instead.
+    /// comes through [`Widget::panel_moving`] or [`Widget::next_change`]
+    /// instead.
     fn moving(&self) -> bool {
         false
     }
@@ -455,6 +499,19 @@ pub trait Widget {
     /// the bar, for a widget whose parts each do something of their own.
     fn press_bar(&self, _along: f32, _button: engine::Button) -> BarPress {
         BarPress::Usual
+    }
+
+    /// The pointer went to `held` while it holds on to a press. Returns
+    /// whether what it shows changed with that.
+    fn held(&self, _held: Held) -> bool {
+        false
+    }
+
+    /// The button it holds on to went up at `held`; or another press came
+    /// first, with `held` [`Held::Away`], as where a compositor lost the
+    /// release, which ends the hold all the same.
+    fn let_go(&self, _held: Held) -> Pressed {
+        Pressed::Nothing
     }
 
     /// A wheel's `steps` over it on the bar, down being positive.
@@ -470,6 +527,23 @@ pub trait Widget {
     /// A wheel's `steps` at `at` on its panel, the card `rect`. Returns
     /// whether the panel changed.
     fn scroll_panel(&self, _at: Point, _rect: [Point; 2], _steps: f32) -> bool {
+        false
+    }
+
+    /// The wheel's `notches` at `at` on its panel, the card `rect`, which
+    /// zoom a graph there, down being positive, which widens it: asked
+    /// before [`Widget::scroll_panel`], with Shift held or where Shift
+    /// can't be known. Returns whether a graph was under the pointer,
+    /// which keeps the wheel from scrolling the panel too.
+    fn zoom_panel(&self, _at: Point, _rect: [Point; 2], _notches: f32) -> bool {
+        false
+    }
+
+    /// Whether its panel is in motion by itself, as a graph's zoom is,
+    /// which has the panel drawn at the compositor's frames until it isn't.
+    /// Asked after every draw of the panel, so it is to cost as little as
+    /// [`Widget::moving`].
+    fn panel_moving(&self) -> bool {
         false
     }
 

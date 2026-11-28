@@ -12,6 +12,7 @@ use super::{Content, Extra, Piece, Shell};
 use crate::hud;
 use crate::icons::symbols::Symbols;
 use crate::ipc::{Action, NotificationAction};
+use crate::liquid;
 use crate::widgets::Pen;
 use crate::widgets::notifications::column::{self, Column, Hang, Hit, Look};
 use crate::widgets::notifications::server::{self, Event, Notification, Reason, Urgency};
@@ -39,8 +40,17 @@ impl Shell {
     }
 
     /// Where the column hangs on monitor `output`: from the bar under the
-    /// bell, or from the middle of the monitor's first bar.
+    /// bell, or from the middle of the monitor's first bar, or out of the
+    /// way of the open cards that cover that place.
     pub(super) fn column_hang(&self, output: OutputId) -> Option<Hang> {
+        let hang = self.bar_hang(output)?;
+        let below = self.column.as_ref().and_then(|c| c.below);
+        Some(below.map_or(hang, |by| hang.below(by)))
+    }
+
+    /// Where the column would hang on monitor `output` with nothing in its
+    /// way.
+    fn bar_hang(&self, output: OutputId) -> Option<Hang> {
         let c = self.column.as_ref().filter(|c| c.output == output)?;
         let m = self.monitors.get(&output)?;
         let bell = self.widget_on(output, NAME);
@@ -59,6 +69,36 @@ impl Shell {
             None => (edge.straight.0 + edge.straight.1) / 2.0,
         };
         Some(Hang::round(edge, middle, look, rest))
+    }
+
+    /// How far the column moves out of the way of the open panels that
+    /// cover its place on monitor `output`, as [`Hang::below`] takes it.
+    fn column_below(&self, output: OutputId) -> Option<f32> {
+        let c = self.column.as_ref().filter(|c| c.output == output)?;
+        let hang = self.bar_hang(output)?;
+        let cards: Vec<_> = (self.every())
+            .filter(|p| p.spec.parent.0 == output)
+            .filter(|p| !p.closing() && !p.is_modal() && !p.is_passive())
+            .map(liquid::Card::rect)
+            .collect();
+        hang.out_of_way(c.look(), c.rest(), &cards)
+    }
+
+    /// The column moved out of the way of the open panels, or back where
+    /// it was, as they open, close and move, with a new surface where it
+    /// goes.
+    fn column_aside(&mut self) {
+        let Some(output) = self.column.as_ref().map(|c| c.output) else {
+            return;
+        };
+        let below = self.column_below(output);
+        let Some(c) = self.column.as_mut() else {
+            return;
+        };
+        if c.below != below {
+            c.below = below;
+            self.reshape = true;
+        }
     }
 
     pub(super) fn column_spec(&self, output: OutputId) -> SurfaceSpec {
@@ -82,13 +122,12 @@ impl Shell {
         }
     }
 
-    /// Whether notification `n` stays in, going to the history and the
-    /// count alone: one that isn't critical while Do not disturb holds or
-    /// a fullscreen window covers the monitor, and any while the bell's
-    /// panel shows, which lists it already.
-    fn stays_in(&self, n: &Notification, output: OutputId) -> bool {
+    /// Whether notification `n` is kept quiet, going to the history and
+    /// the count alone, held back: one that isn't critical while Do not
+    /// disturb holds or a fullscreen window covers the monitor.
+    fn kept_quiet(&self, n: &Notification, output: OutputId) -> bool {
         let quiet = dnd(&Zoned::now()).is_some() || self.fullscreen.contains(&output);
-        (quiet && n.urgency != Urgency::Critical) || self.shows(Content::Widget(NAME))
+        quiet && n.urgency != Urgency::Critical
     }
 
     /// Its surface changes with its depth at rest.
@@ -114,8 +153,15 @@ impl Shell {
                         continue;
                     };
                     let shown = self.column.as_ref().is_some_and(|c| c.has(id));
-                    if !shown && self.stays_in(&n, output) {
+                    // While the bell's panel shows, it lists any that come
+                    // already, and they are seen there rather than held
+                    // back.
+                    if !shown && self.shows(Content::Widget(NAME)) {
                         server::shelve(id);
+                        continue;
+                    }
+                    if !shown && self.kept_quiet(&n, output) {
+                        server::hold(id);
                         continue;
                     }
                     let Some(m) = self.monitors.get(&output) else {
@@ -138,6 +184,7 @@ impl Shell {
             }
         }
         self.column_resized();
+        self.column_aside();
         self.redraw_column();
     }
 
@@ -145,6 +192,7 @@ impl Shell {
     /// sections whose time is up go, unless the pointer holds them, and
     /// they all go once the bell's panel shows, which lists them.
     pub(super) fn step_column(&mut self) {
+        self.column_aside();
         let panel = self.shows(Content::Widget(NAME));
         let Some(c) = &mut self.column else {
             return;
@@ -355,11 +403,11 @@ impl Shell {
                 "off"
             }
             NotificationAction::Dnd => {
-                set_dnd(Some(Quiet::Off.from(&now)));
+                set_dnd(Some(Quiet::Stopped.from(&now)));
                 "on"
             }
             NotificationAction::DndOn => {
-                set_dnd(Some(Quiet::Off.from(&now)));
+                set_dnd(Some(Quiet::Stopped.from(&now)));
                 "ok"
             }
             NotificationAction::DndOff => {

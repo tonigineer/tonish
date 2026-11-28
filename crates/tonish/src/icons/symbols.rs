@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use renderer::{Bitmap, Pixmap, Point, Rgba, Scene};
 use serde::Deserialize;
 
+use super::logos::Logo;
 use super::sets::{Drawing, IconSet};
 use crate::config::{BadgeColors, Config};
 use crate::sync::lock;
@@ -40,6 +41,10 @@ pub enum Symbol {
     Cpu,
     Memory,
     Gpu,
+    /// A drive with a line across and a light, for the disks, and a pulse,
+    /// for how busy they are.
+    Drive,
+    Activity,
     /// A box, for packages to update.
     Package,
     /// A magnifying glass, for the launcher.
@@ -137,13 +142,37 @@ pub enum Symbol {
     Plus,
     /// An arrow back, which drops a change.
     Undo,
+    /// The power menu's entries, beside the padlock and the moon, which
+    /// lock and sleep: the power symbol, a door with an arrow out of it, an
+    /// arrow round the other way from [`Symbol::Refresh`], a snowflake for
+    /// hibernating, a chip for the firmware's setup, and the moon with a
+    /// snowflake beside it, and with an arrow on to one, for sleeping that
+    /// hibernates too, at once and later.
+    Power,
+    LogOut,
+    Restart,
+    Hibernate,
+    Firmware,
+    HybridSleep,
+    SleepThenHibernate,
+    /// A cup with steam over it, for staying awake.
+    Cup,
+    /// An app's logo, for its icon in the tray. No set draws one, so every
+    /// set takes tonish's own.
+    Logo(Logo),
+    /// A rounded square, for the tray's icon of an app it has no logo
+    /// for, which the app's first letter is written on, apart from it,
+    /// since a letter is no part.
+    Tile,
 }
 
 impl Symbol {
-    pub const ALL: [Symbol; 69] = [
+    pub const ALL: [Symbol; 88] = [
         Symbol::Cpu,
         Symbol::Memory,
         Symbol::Gpu,
+        Symbol::Drive,
+        Symbol::Activity,
         Symbol::Package,
         Symbol::Search,
         Symbol::Bluetooth,
@@ -210,11 +239,28 @@ impl Symbol {
         Symbol::Check,
         Symbol::Plus,
         Symbol::Undo,
+        Symbol::Power,
+        Symbol::LogOut,
+        Symbol::Restart,
+        Symbol::Hibernate,
+        Symbol::Firmware,
+        Symbol::HybridSleep,
+        Symbol::SleepThenHibernate,
+        Symbol::Cup,
+        Symbol::Logo(Logo::Nextcloud),
+        Symbol::Logo(Logo::Steam),
+        Symbol::Logo(Logo::AusweisApp),
+        Symbol::Logo(Logo::Vesktop),
+        Symbol::Logo(Logo::Signal),
+        Symbol::Logo(Logo::Spotify),
+        Symbol::Logo(Logo::ProtonVpn),
+        Symbol::Logo(Logo::Blueman),
+        Symbol::Tile,
     ];
 
     fn parts(self) -> Vec<Part> {
         match self {
-            Symbol::Cpu => vec![
+            Symbol::Cpu | Symbol::Firmware => vec![
                 shape(rect(6.0, 6.0, 12.0, 12.0, 2.0)),
                 cut(rect(9.75, 9.75, 4.5, 4.5, 0.8), true),
                 line(
@@ -234,6 +280,13 @@ impl Symbol {
                 dot(Outline::Circle(14.25, 11.75, 0.9)),
                 line("M2.75 5h2.25v14.5M8.5 19.5h5.5"),
             ],
+            Symbol::Drive => vec![
+                shape(rect(3.0, 6.25, 18.0, 11.5, 2.25)),
+                cut(Outline::Path("M3 13.25h18"), false),
+                cut(Outline::Path("M6.5 15.5h4"), false),
+                cut(Outline::Circle(17.0, 15.5, 0.85), true),
+            ],
+            Symbol::Activity => vec![line("M2.75 12h4l2.5-6.5 5 13 2.5-6.5h4.5")],
             Symbol::Package => vec![
                 shape(rect(3.0, 4.5, 18.0, 4.5, 1.2)),
                 shape(Outline::Path(
@@ -458,6 +511,38 @@ impl Symbol {
             Symbol::Undo => vec![line(
                 "M9 4.5L4.75 8.75 9 13M4.75 8.75h9.5a5.75 5.75 0 0 1 0 11.5H9.5",
             )],
+            Symbol::Power => vec![line("M12 3.75v8M7.02 6.81A7.75 7.75 0 1 0 16.98 6.81")],
+            // The door open on its left, which the solid styles fill shut.
+            Symbol::LogOut => vec![
+                shape(Outline::Path(
+                    "M13.75 3.25h4.5a2.5 2.5 0 0 1 2.5 2.5v12.5a2.5 2.5 0 0 1-2.5 2.5h-4.5",
+                )),
+                line("M16 12H4.25M8.25 8l-4 4 4 4"),
+            ],
+            Symbol::Restart => vec![line("M4.25 12a7.75 7.75 0 1 0 2.27-5.48L4 9M4 4.25V9h4.75")],
+            Symbol::Hibernate => vec![line(SNOWFLAKE)],
+            Symbol::HybridSleep => vec![
+                shape(Outline::Path(
+                    "M16.6 12.3A7 7 0 1 1 8.8 3.6a6 6 0 0 0 7.8 8.7Z",
+                )),
+                line("M18.25 15v6M15.65 16.5l5.2 3M15.65 19.5l5.2-3"),
+            ],
+            Symbol::SleepThenHibernate => vec![
+                shape(Outline::Path(
+                    "M13.14 9.91A5.25 5.25 0 1 1 7.29 3.39a4.5 4.5 0 0 0 5.85 6.53Z",
+                )),
+                line("M4.75 17.75h7.75M10.25 15.25l2.5 2.5-2.5 2.5"),
+                line("M18 14.5v6.5M15.19 16.13l5.62 3.25M15.19 19.38l5.62-3.25"),
+            ],
+            Symbol::Cup => vec![
+                shape(Outline::Path(
+                    "M3.75 9.5h12.5v6.25a4.75 4.75 0 0 1-4.75 4.75h-3a4.75 4.75 0 0 1-4.75-4.75Z",
+                )),
+                line("M16.25 11.25h1.5a2.75 2.75 0 0 1 0 5.5h-1.5"),
+                line("M7.75 6.75c-1-1.1 1-2.15 0-3.5M12.25 6.75c-1-1.1 1-2.15 0-3.5"),
+            ],
+            Symbol::Logo(logo) => logo.parts(),
+            Symbol::Tile => vec![shape(rect(3.25, 3.25, 17.5, 17.5, 4.5))],
         }
     }
 }
@@ -479,6 +564,9 @@ const ARC: [&str; 3] = [
 /// The microphone's holder, its stem and its foot.
 const HOLDER: &str = "M5.75 11a6.25 6.25 0 0 0 12.5 0M12 17.25V21M9 21h6";
 const SLASH: &str = "M3.75 3.75l16.5 16.5";
+/// Three arms through the middle, 8.75 units long either way, each with a
+/// chevron 5.5 units out.
+const SNOWFLAKE: &str = "M12 3.25V20.75M19.58 7.62L4.42 16.38M19.58 16.38L4.42 7.63M14.12 4.38L12 6.5L9.88 4.38M19.66 10.03L16.76 9.25L17.54 6.35M17.54 17.65L16.76 14.75L19.66 13.97M9.88 19.62L12 17.5L14.12 19.62M4.34 13.97L7.24 14.75L6.46 17.65M6.46 6.35L7.24 9.25L4.34 10.03";
 /// Eight teeth, between a root circle of 7 units and the teeth's ends at
 /// 9.25.
 const GEAR: &str = "M10.31 5.21L10.47 2.88A9.25 9.25 0 0 1 13.53 2.88L13.69 5.21A7 7 0 0 1 15.61 6L17.37 4.47A9.25 9.25 0 0 1 19.53 6.63L18 8.39A7 7 0 0 1 18.79 10.31L21.12 10.47A9.25 9.25 0 0 1 21.12 13.53L18.79 13.69A7 7 0 0 1 18 15.61L19.53 17.37A9.25 9.25 0 0 1 17.37 19.53L15.61 18A7 7 0 0 1 13.69 18.79L13.53 21.12A9.25 9.25 0 0 1 10.47 21.12L10.31 18.79A7 7 0 0 1 8.39 18L6.63 19.53A9.25 9.25 0 0 1 4.47 17.37L6 15.61A7 7 0 0 1 5.21 13.69L2.88 13.53A9.25 9.25 0 0 1 2.88 10.47L5.21 10.31A7 7 0 0 1 6 8.39L4.47 6.63A9.25 9.25 0 0 1 6.63 4.47L8.39 6A7 7 0 0 1 10.31 5.21Z";
@@ -507,7 +595,7 @@ enum Role {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Outline {
+pub(super) enum Outline {
     Path(&'static str),
     /// Its left, top, width, height and corner radius.
     Rect(f32, f32, f32, f32, f32),
@@ -516,7 +604,7 @@ enum Outline {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Part {
+pub(super) struct Part {
     role: Role,
     outline: Outline,
     /// Shown faintly, as a Wi-Fi arc the signal doesn't reach.
@@ -540,11 +628,11 @@ pub fn ink(color: &str, theme: &Theme) -> Rgba {
     }
 }
 
-fn rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Outline {
+pub(super) fn rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Outline {
     Outline::Rect(x, y, w, h, r)
 }
 
-fn shape(outline: Outline) -> Part {
+pub(super) fn shape(outline: Outline) -> Part {
     Part {
         role: Role::Shape,
         outline,
@@ -552,14 +640,14 @@ fn shape(outline: Outline) -> Part {
     }
 }
 
-fn cut(outline: Outline, closed: bool) -> Part {
+pub(super) fn cut(outline: Outline, closed: bool) -> Part {
     Part {
         role: Role::Cut { closed },
         ..shape(outline)
     }
 }
 
-fn line(d: &'static str) -> Part {
+pub(super) fn line(d: &'static str) -> Part {
     Part {
         role: Role::Line,
         ..shape(Outline::Path(d))
@@ -643,6 +731,13 @@ impl IconStyle {
 
     pub fn from_value(value: &str) -> Option<IconStyle> {
         IconStyle::ALL.into_iter().find(|s| s.value() == value)
+    }
+
+    /// Whether it draws a symbol's shapes solid, so that what lies on one,
+    /// as an app's letter on its [`Symbol::Tile`], is cut out of it in the
+    /// bar's colour rather than written in the icon's.
+    pub fn fills(self) -> bool {
+        matches!(self.manner().fill, Fill::Solid { .. })
     }
 
     fn manner(self) -> Manner {
@@ -1495,14 +1590,20 @@ mod tests {
         }
     }
 
+    /// The firmware's setup is a chip, as the CPU is, in most sets too.
     #[test]
-    fn no_two_symbols_are_drawn_alike() {
+    fn no_two_symbols_are_drawn_alike_but_the_firmware_and_the_cpu() {
+        let alike = [(Symbol::Cpu, Symbol::Firmware)];
         let masks: Vec<_> = (Symbol::ALL.iter())
             .map(|&s| mask(tonish(s, IconStyle::Line), Layer::Ink, 24).unwrap())
             .collect();
         for (i, a) in masks.iter().enumerate() {
             for (j, b) in masks.iter().enumerate().skip(i + 1) {
                 let (s, t) = (Symbol::ALL[i], Symbol::ALL[j]);
+                if alike.contains(&(s, t)) {
+                    assert_eq!(a, b, "{s:?} and {t:?}");
+                    continue;
+                }
                 assert_ne!(a, b, "{s:?} and {t:?}");
             }
         }

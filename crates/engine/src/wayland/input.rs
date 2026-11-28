@@ -278,8 +278,9 @@ impl PointerHandler for Engine {
                     if let Some(on) = on
                         && let Some(scroll) = scroll(&vertical, source, zoom)
                     {
-                        trace!(on = ?on, at = ?at, scroll = ?scroll, "scrolled");
-                        self.app.scrolled(on, at, scroll);
+                        let shift = self.shift();
+                        trace!(on = ?on, at = ?at, scroll = ?scroll, shift = ?shift, "scrolled");
+                        self.app.scrolled(on, at, scroll, shift);
                     }
                 }
                 PointerEventKind::Leave { .. } => {
@@ -350,6 +351,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Engine {
                 group,
                 ..
             } => {
+                engine.modifiers.told();
                 if let Some(k) = &mut engine.keymap {
                     k.modifiers(mods_depressed, mods_latched, mods_locked, group);
                 }
@@ -383,15 +385,27 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Engine {
                 }
             }
             wl_keyboard::Event::Enter { surface, .. } => {
+                engine.modifiers.entered();
                 debug!(on = ?engine.on(&surface), "keyboard entered");
             }
-            wl_keyboard::Event::Leave { .. } => engine.stop_repeat(),
+            wl_keyboard::Event::Leave { .. } => {
+                engine.modifiers.left();
+                engine.stop_repeat();
+            }
             _ => {}
         }
     }
 }
 
 impl Engine {
+    /// Whether Shift is held, or none where the engine can't know: while
+    /// no surface of the app has the keyboard and the compositor tells no
+    /// modifiers, or without libxkbcommon, which names them.
+    fn shift(&self) -> Option<bool> {
+        let keymap = self.keymap.as_ref().filter(|_| self.modifiers.known())?;
+        Some(keymap.shift())
+    }
+
     /// The keys pressed with evdev code `code` again while it is held, as
     /// the compositor's rate of repeat has it: after its delay, then that
     /// many times a second. A rate of 0 repeats none.

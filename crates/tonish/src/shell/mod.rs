@@ -5,11 +5,13 @@ mod app;
 mod bar;
 mod cards;
 mod draw;
+mod hold;
 mod hover;
 mod indicator;
 mod layout;
 mod notifications;
 mod place;
+mod power;
 mod profile;
 mod reload;
 mod screen;
@@ -116,6 +118,11 @@ pub struct Shell {
     indicator: Option<Showing>,
     /// The right edge the pointer rests on, which brings the indicator out.
     edge: Option<EdgeRest>,
+    /// The monitor the power menu is out on, whose indicator hangs from
+    /// the menu's side, on the popup, rather than from the monitor's edge
+    /// on a surface of its own. It changes only with `reshape`, as the
+    /// extras do, which leave that surface out meanwhile.
+    power_out: Option<OutputId>,
     /// The notifications' column, from when the first comes out until the
     /// last has gone back into the bar.
     column: Option<Column>,
@@ -146,6 +153,8 @@ pub struct Shell {
     /// when that surface has drawn, and then at the latest, for one that
     /// never draws.
     handing_back: Vec<((OutputId, SurfaceId), Instant)>,
+    /// The press a widget holds on to, until the button goes up.
+    holding: Option<hold::Holding>,
 }
 
 /// How long one scheme takes to cross over into another, as in pleama.
@@ -187,6 +196,17 @@ impl Monitor {
         (self.panel(surface)?.components.iter())
             .filter_map(Component::widget)
             .find(|w| w.name() == name)
+    }
+
+    /// The widget named `name` whose panel a card hanging from the panel
+    /// that is surface `surface` shows: the one on that panel, or the power
+    /// menu where the bar holds no power widget, which a message opens from
+    /// the bar all the same.
+    pub fn panel_widget(&self, surface: SurfaceId, name: &str) -> Option<&dyn Widget> {
+        self.widget(surface, name).or_else(|| {
+            let power = self.screen.power.as_ref()?;
+            (name == crate::widgets::power::NAME).then_some(power as &dyn Widget)
+        })
     }
 }
 
@@ -269,6 +289,7 @@ impl Shell {
             levels: Levels::default(),
             indicator: None,
             edge: None,
+            power_out: None,
             column: None,
             fullscreen: Vec::new(),
             pressed_at: None,
@@ -277,6 +298,7 @@ impl Shell {
             rebuild: None,
             carrying: Vec::new(),
             handing_back: Vec::new(),
+            holding: None,
         }
     }
 
@@ -401,7 +423,8 @@ impl Shell {
         if self.tab_listed(monitor.output.id) {
             extras.push(Extra::Tab);
         }
-        if (self.indicator.as_ref()).is_some_and(|s| s.output == monitor.output.id) {
+        let id = monitor.output.id;
+        if (self.indicator.as_ref()).is_some_and(|s| s.output == id) && !self.indicator_beside(id) {
             extras.push(Extra::Indicator);
         }
         if self.column_hang(monitor.output.id).is_some() {

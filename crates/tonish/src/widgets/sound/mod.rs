@@ -14,7 +14,7 @@ use jiff::Zoned;
 use renderer::{Bitmap, Point, Rgba, RoundedRect, Scene, Shape, Window};
 
 use super::icon_badge::{self, Corner, Inside};
-use super::sheet::{self, HEADER, INSET, PAD, SPACE, Sheet};
+use super::sheet::{self, BAND, INSET, PAD, SPACE, Sheet};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
 use crate::fonts::{Face, Family, Fonts};
@@ -44,10 +44,10 @@ const MIC_ROOM: f32 = 8.0;
 /// its size.
 const MOST_BADGES: usize = 3;
 const PEEK: f32 = 0.78;
-/// The panel at the shipped size: its width; a volume's row; a device's;
-/// the room for a tile's title above its rows, and under its last; and
-/// under the last tile.
-const WIDTH: f32 = 340.0;
+/// The panel at the shipped size: its width, as the other panels with two
+/// figures have it; a volume's row; a device's; the room for a tile's title
+/// above its rows, and under its last; and under the last tile.
+const WIDTH: f32 = sheet::PAIR_WIDTH;
 const VOLUME: f32 = 44.0;
 const TITLE: f32 = 30.0;
 const TILE_FOOT: f32 = 6.0;
@@ -123,7 +123,7 @@ struct Tiles {
 impl Tiles {
     fn of(a: &Audio, sound: &Sound) -> Self {
         let rows = if sound.input { 2.0 } else { 1.0 };
-        let volume = (HEADER, HEADER + rows * VOLUME + 2.0 * TILE_FOOT);
+        let volume = (BAND, BAND + rows * VOLUME + 2.0 * TILE_FOOT);
         let apps = (sound.apps).then(|| {
             let top = volume.1 + SPACE;
             let n = a.streams.len().max(1) as f32;
@@ -464,8 +464,8 @@ impl Sound {
     ) {
         let audio = self.audio();
         let mut s = Sheet::new(scene, pen, p0, self.size, fade).wide(WIDTH);
-        let accent = s.pen.theme.primary;
         let (left, right) = (s.left(), s.right());
+        let (face, big) = (Family::Sans.into(), s.g(sheet::PAIR_BIG));
         let a = match &audio {
             Some(Ok(a)) => a.clone(),
             other => {
@@ -475,13 +475,20 @@ impl Sound {
                     Some(Err(_)) => "No sound server",
                     _ => "Listening for the sound server…",
                 };
-                s.header(Symbol::Speaker(2), "Sound", why, accent);
+                s.band((Symbol::Speaker(2), "Sound", Some(why)), &[], face, big);
                 return;
             }
         };
         let output = a.device(true);
         let subtitle = output.map_or("No output", |d| d.label.as_str());
-        s.header(Self::symbol(output, true), "Sound", subtitle, accent);
+        let theme = s.pen.theme;
+        let figures = figures(&a, self.input);
+        let pair: Vec<sheet::PairFigure> = (figures.iter())
+            .zip([("Output", theme.primary), ("Input", theme.secondary)])
+            .map(|((figure, under), (name, color))| (name, figure.as_str(), under.as_str(), color))
+            .collect();
+        let title = (Self::symbol(output, true), "Sound", Some(subtitle));
+        s.band(title, &pair, face, big);
 
         let lit = pointer.and_then(|at| self.hit(&a, at, p0));
         let tiles = Tiles::of(&a, self);
@@ -727,7 +734,7 @@ impl Sound {
         // The rest of the panel steps back.
         let (l, r) = (s.left(), s.right());
         s.scene.push(RoundedRect {
-            p0: Point::new(l - s.g(4.0), s.p0.y + s.g(HEADER - 4.0)),
+            p0: Point::new(l - s.g(4.0), s.p0.y + s.g(BAND - 4.0)),
             p1: Point::new(r + s.g(4.0), s.p0.y + s.g(tiles.bottom() + 4.0)),
             radii: [s.g(12.0); 4],
             color: theme.surface.alpha(0.6 * grown * s.fade),
@@ -791,6 +798,24 @@ impl Sound {
         s.fade = fade;
         s.scene.set_window(before);
     }
+}
+
+/// The band's figures, each with what says more under it: the output's
+/// volume over the output's name, and with `input`, the input's over the
+/// input's. A muted device's says so in place of its volume, which would
+/// tell of a sound nobody hears.
+fn figures(a: &Audio, input: bool) -> Vec<(String, String)> {
+    let sides: &[bool] = if input { &[true, false] } else { &[true] };
+    (sides.iter())
+        .map(|&output| match a.device(output) {
+            Some(d) if d.muted => ("Muted".to_owned(), d.label.clone()),
+            Some(d) => (volume(d.volume), d.label.clone()),
+            None => {
+                let none = if output { "no output" } else { "no input" };
+                ("–".to_owned(), none.to_owned())
+            }
+        })
+        .collect()
 }
 
 impl Widget for Sound {
@@ -871,15 +896,17 @@ impl Widget for Sound {
         )
     }
 
+    /// Where the other panels with two figures have it, grown as the panel
+    /// is.
     fn panel_button(&self) -> (f32, f32) {
-        let (x, y) = sheet::BUTTON;
+        let (x, y) = sheet::PAIR_BUTTON;
         (self.g(x), self.g(y))
     }
 
     fn panel_size(&self) -> (f32, f32) {
         let height = match self.audio() {
             Some(Ok(a)) => Tiles::of(&a, self).bottom() + FOOT,
-            _ => HEADER,
+            _ => sheet::BAND_ALONE,
         };
         (self.g(WIDTH), self.g(height))
     }
@@ -934,7 +961,10 @@ impl Widget for Sound {
         }
     }
 
-    fn press_panel(&self, at: Point, [p0, _]: [Point; 2]) -> Pressed {
+    fn press_panel(&self, at: Point, [p0, _]: [Point; 2], button: engine::Button) -> Pressed {
+        if button != engine::Button::Left {
+            return Pressed::Nothing;
+        }
         let Some(Ok(a)) = self.audio() else {
             return Pressed::Nothing;
         };
@@ -1026,6 +1056,74 @@ mod tests {
         let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
         let size = config.font.size;
         with_pen(|pen| Sound::new(&config.sound, &symbols, size, fit, pen.fonts))
+    }
+
+    /// The sound's widget on a bar along the top, with the input on its
+    /// panel or without it.
+    fn sound(input: bool) -> Sound {
+        let mut config = config::Config::default();
+        config.sound.input = input;
+        let symbols = Symbols::from_config(&config);
+        let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
+        let size = config.font.size;
+        with_pen(|pen| Sound::new(&config.sound, &symbols, size, fit, pen.fonts))
+    }
+
+    fn figure(figure: &str, under: &str) -> (String, String) {
+        (figure.to_owned(), under.to_owned())
+    }
+
+    /// Each over its device's name, the device in use's.
+    #[test]
+    fn the_sound_s_band_shows_the_output_s_and_the_input_s_volume() {
+        let mut a = pulse::sample();
+        let both = [figure("62%", "Speakers"), figure("80%", "Microphone")];
+        assert_eq!(figures(&a, true), both);
+        a.output = "headphones".into();
+        a.inputs.clear();
+        let other = [figure("40%", "Headphones"), figure("–", "no input")];
+        assert_eq!(figures(&a, true), other);
+    }
+
+    #[test]
+    fn a_muted_device_s_figure_says_muted() {
+        let mut a = pulse::sample();
+        a.outputs[0].muted = true;
+        assert_eq!(figures(&a, true)[0], figure("Muted", "Speakers"));
+        a.inputs[0].muted = true;
+        assert_eq!(figures(&a, true)[1], figure("Muted", "Microphone"));
+    }
+
+    /// As the panel then shows no input at all.
+    #[test]
+    fn without_the_input_the_band_shows_the_output_alone() {
+        assert_eq!(
+            figures(&pulse::sample(), false),
+            [figure("62%", "Speakers")]
+        );
+    }
+
+    /// The band alone, with nothing under it, says why under its title:
+    /// the log has pactl's own words.
+    #[test]
+    fn without_a_sound_server_the_band_says_why() {
+        let w = sound(true);
+        for (failed, why) in [
+            (None, "Listening for the sound server…"),
+            (
+                Some("cannot run pactl: No such file or directory (os error 2)"),
+                "pactl is missing",
+            ),
+            (
+                Some("Connection failure: Connection refused"),
+                "No sound server",
+            ),
+        ] {
+            if let Some(e) = failed {
+                pulse::failed(e);
+            }
+            sheet::assert_band_alone(&w, why);
+        }
     }
 
     /// The sound leaves room along the bar for its apps' badges, and the

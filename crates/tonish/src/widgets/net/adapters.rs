@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape};
 
 use super::bar::bar;
-use super::card::{HEADING, INSET, WIDTH, inside};
+use super::card::{INSET, PAIR_UNDER, PAIR_WIDTH, inside};
 use super::{Net, Reading};
 use crate::changes::Value;
 use crate::fonts::{Face, Family};
@@ -23,6 +23,18 @@ use crate::icons::symbols::Symbol;
 use crate::units::human;
 use crate::widgets::sheet::card;
 use crate::widgets::{Align, Pen, Pressed};
+
+/// At the shipped size, the list: its width, its lines' depth, and the
+/// least they shrink to so that every line fits above the panel's foot,
+/// `LIST_FOOT` deep, where it ends whatever it holds; and the room between
+/// it and the card beside it that tells of the line under the pointer,
+/// which is as deep as the list, so that the two stand alike and the card
+/// keeps its place from line to line.
+const LIST_W: f32 = 168.0;
+const LIST_LINE: f32 = 24.0;
+const LIST_LEAST: f32 = 18.0;
+const LIST_FOOT: f32 = 8.0;
+const TIP_APART: f32 = 8.0;
 
 /// Whether the list is open: shared by every monitor's widget, and kept
 /// here rather than in the widget, which the settings make anew at each
@@ -77,8 +89,9 @@ impl Kind {
         matches!(self, Kind::Wired | Kind::Wireless)
     }
 
-    /// Its picture on the list's lines.
-    fn symbol(self) -> Symbol {
+    /// Its picture on the list's lines, and before its name under the
+    /// panel's title.
+    pub(super) fn symbol(self) -> Symbol {
         match self {
             Kind::Wired => Symbol::Wired,
             Kind::Wireless => Symbol::Wifi(2),
@@ -294,19 +307,24 @@ fn picked(adapters: &[String], item: &Item, every: &[Interface]) -> Option<Vec<S
 }
 
 impl Net {
-    /// The list, under the interfaces counted on the heading, from where
-    /// they start: its rect and each line's.
+    /// The list, under the interfaces counted, at the panel's left, its
+    /// lines as deep as the panel leaves room for: its rect and each line's.
+    /// The panel is wider than it is tall, so the list keeps to its left
+    /// and leaves the right to the card that tells of a line.
     fn menu(
         &self,
-        [p0, _]: [Point; 2],
+        [p0, p1]: [Point; 2],
         every: &[Interface],
     ) -> ([Point; 2], Vec<([Point; 2], Item)>) {
         let g = |v| self.grown(v);
-        let (w, line) = (g(196.0), g(24.0));
-        let top = p0.y + g(HEADING + 14.0);
-        let x0 = p0.x + g(INSET + 36.0 + 12.0 - 6.0);
-        let right = x0 + w;
-        let lines: Vec<_> = (items(every).into_iter().enumerate())
+        let items = items(every);
+        let top = p0.y + g(PAIR_UNDER + 12.0);
+        let bottom = p1.y - g(LIST_FOOT);
+        let room = bottom - top - g(12.0);
+        let line = (room / items.len().max(1) as f32).clamp(g(LIST_LEAST), g(LIST_LINE));
+        let x0 = p0.x + g(INSET);
+        let right = x0 + g(LIST_W);
+        let lines: Vec<_> = (items.into_iter().enumerate())
             .map(|(k, item)| {
                 let y = top + g(6.0) + line * k as f32;
                 let r = [
@@ -316,7 +334,7 @@ impl Net {
                 (r, item)
             })
             .collect();
-        let bottom = top + g(12.0) + line * lines.len() as f32;
+        let bottom = bottom.max(top + g(12.0) + line * lines.len() as f32);
         ([Point::new(x0, top), Point::new(right, bottom)], lines)
     }
 
@@ -343,7 +361,7 @@ impl Net {
         let mut hovered = None;
         for (r @ [r0, r1], item) in &lines {
             if pointer.is_some_and(|p| inside(*r, p)) {
-                hovered = Some((*r, item.clone()));
+                hovered = Some(item.clone());
                 scene.push(RoundedRect {
                     p0: *r0,
                     p1: *r1,
@@ -415,20 +433,23 @@ impl Net {
                 pen.write(scene, &text, n, Align::End, g(9.5), ink(0.4));
             }
         }
-        if let Some((row, item)) = hovered {
-            self.draw_tip(scene, pen, rect, row, &item, every, details, fade);
+        if let Some(item) = hovered {
+            let beside = [
+                Point::new(frame[1].x + g(TIP_APART), frame[0].y),
+                Point::new(rect[0].x + g(PAIR_WIDTH - INSET), frame[1].y),
+            ];
+            self.draw_tip(scene, pen, beside, &item, every, details, fade);
         }
     }
 
-    /// What the line `row` stands for, on a card under it, or over it where
-    /// there is no room below.
+    /// What a line of the list stands for, on the card `frame` beside it,
+    /// its lines from the top, those that don't fit left out.
     #[allow(clippy::too_many_arguments)]
     fn draw_tip(
         &self,
         scene: &mut Scene,
         pen: &mut Pen,
-        [p0, p1]: [Point; 2],
-        [r0, r1]: [Point; 2],
+        frame @ [Point { x: x0, y: y0 }, Point { x: x1, y: y1 }]: [Point; 2],
         item: &Item,
         every: &[Interface],
         details: &HashMap<String, Details>,
@@ -437,52 +458,44 @@ impl Net {
         let g = |v: f32| self.grown(v);
         let on = pen.theme.on_surface;
         let ink = |a: f32| on.alpha(a * fade);
-        let (title, note, mut lines) = tip(item, every, details);
-        let (pad, line, head) = (g(10.0), g(15.0), g(20.0));
+        let (title, note, lines) = tip(item, every, details);
+        let (pad, line, head) = (g(8.0), g(13.0), g(18.0));
         let height = |n: usize| 2.0 * pad + head + line * n as f32;
-        let (x0, x1) = (p0.x + g(INSET), p0.x + g(WIDTH - INSET));
-        // Below the line, or over it where there is more room, with the
-        // lines that don't fit either way left out.
-        let (below, above) = (
-            p1.y - g(6.0) - (r1.y + g(4.0)),
-            r0.y - g(4.0) - (p0.y + g(6.0)),
-        );
-        let room = below.max(above);
-        while lines.len() > 1 && height(lines.len()) > room {
+        // The values in a column after the widest label, in the plain
+        // monospace, each on as many lines as it takes: an IPv6 address
+        // and its label are wider than the card.
+        let (small, face) = (g(9.5), Face::Of(Family::Sans));
+        let labels = (lines.iter())
+            .map(|(label, _)| pen.width(label, small))
+            .fold(0.0, f32::max);
+        let x = x0 + pad + labels + g(12.0);
+        let room = x1 - pad - x;
+        let mut lines: Vec<(String, String)> = (lines.into_iter())
+            .flat_map(|(label, value)| {
+                let pieces = broken(pen, face, &value, small, room);
+                (pieces.into_iter().enumerate()).map(move |(k, piece)| {
+                    (if k == 0 { label.clone() } else { String::new() }, piece)
+                })
+            })
+            .collect();
+        while lines.len() > 1 && height(lines.len()) > y1 - y0 {
             lines.pop();
         }
-        let h = height(lines.len());
-        let y0 = if h <= below {
-            r1.y + g(4.0)
-        } else {
-            r0.y - g(4.0) - h
-        };
-        let frame = [Point::new(x0, y0), Point::new(x1, y0 + h)];
         let surface = pen.theme.surface.alpha(fade);
-        card(scene, frame, g(10.0), surface, ink(0.1), ink(0.16));
+        card(scene, frame, g(10.0), surface, ink(0.06), ink(0.1));
         let y = y0 + pad + head / 2.0 - g(2.0);
         let at = Point::new(x0 + pad, y);
         pen.write(scene, &title, at, Align::Start, g(11.5), ink(0.95));
         let at = Point::new(x1 - pad, y);
         pen.write(scene, &note, at, Align::End, g(9.5), ink(0.45));
-        // The values in a column after the widest label, in the plain
-        // monospace, cut short with an ellipsis where they run past the card.
-        let small = g(9.5);
-        let labels = (lines.iter())
-            .map(|(label, _)| pen.width(label, small))
-            .fold(0.0, f32::max);
-        let x = x0 + pad + labels + g(12.0);
-        let face = Face::Of(Family::Sans);
-        let room = x1 - pad - x;
         for (k, (label, value)) in lines.iter().enumerate() {
             let y = y0 + pad + head + line * (k as f32 + 0.5);
             let at = Point::new(x0 + pad, y);
             pen.write(scene, label, at, Align::Start, small, ink(0.45));
-            let value = fitted(pen, face, value, small, room);
             pen.write_in(
                 face,
                 scene,
-                &value,
+                value,
                 Point::new(x, y),
                 Align::Start,
                 small,
@@ -514,6 +527,32 @@ impl Net {
     }
 }
 
+/// `text` on as many lines as it takes in `room` at `size`, each broken
+/// after a colon, a comma or a space, as addresses and lists break, and cut
+/// short with an ellipsis only where a piece has none of them.
+fn broken(pen: &mut Pen, face: Face, text: &str, size: f32, room: f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        if pen.width_in(face, rest, size) <= room {
+            lines.push(rest.to_owned());
+            break;
+        }
+        let cut = (rest.char_indices())
+            .filter(|&(_, c)| matches!(c, ':' | ',' | ' '))
+            .map(|(i, c)| i + c.len_utf8())
+            .rev()
+            .find(|&end| pen.width_in(face, rest[..end].trim_end(), size) <= room);
+        let Some(end) = cut else {
+            lines.push(fitted(pen, face, rest, size, room));
+            break;
+        };
+        lines.push(rest[..end].trim_end().to_owned());
+        rest = rest[end..].trim_start();
+    }
+    lines
+}
+
 /// `text` as it fits in `room` at `size`: whole, or cut short with an
 /// ellipsis.
 fn fitted(pen: &mut Pen, face: Face, text: &str, size: f32, room: f32) -> String {
@@ -529,6 +568,16 @@ fn fitted(pen: &mut Pen, face: Face, text: &str, size: f32, room: f32) -> String
         }
     }
     "…".into()
+}
+
+/// What an interface or a group received and sent since boot, on one line,
+/// in the words of the panel's figures.
+fn since_boot(rx: u64, tx: u64) -> String {
+    format!(
+        "{} down, {} up",
+        human(rx as f32, "B"),
+        human(tx as f32, "B")
+    )
 }
 
 /// The hover's title, what it says beside the title, and its lines, each
@@ -591,8 +640,7 @@ fn tip(
                 mtu += &format!(", driver {driver}");
             }
             push("MTU", mtu);
-            push("Received", human(i.rx as f32, "B"));
-            push("Sent", human(i.tx as f32, "B"));
+            push("Since boot", since_boot(i.rx, i.tx));
             (name.clone(), i.kind.word().into(), lines)
         }
         Item::Group(kind) => {
@@ -610,8 +658,7 @@ fn tip(
             let (rx, tx) = members
                 .iter()
                 .fold((0, 0), |(r, t), i| (r + i.rx, t + i.tx));
-            push("Received", human(rx as f32, "B"));
-            push("Sent", human(tx as f32, "B"));
+            push("Since boot", since_boot(rx, tx));
             let note = format!("{} of them, {up} up", members.len());
             (kind.group_name().into(), note, lines)
         }

@@ -11,6 +11,8 @@ export type Orientation = "horizontal" | "vertical"
 export type PingStyle = "below" | "behind" | "bars"
 export type CountStyle = "corner" | "beside" | "hidden"
 export type SoundLine = "glow" | "segments" | "sink"
+export type TrayLook = "logos" | "own" | "mono"
+export type Overflow = "panel" | "bar"
 export type Label = "icon" | "text" | "none"
 export type Meter = "beside" | "under" | "upright" | "none"
 export type MeterStyle = "slim" | "rail" | "duotone" | "broken" | "ring"
@@ -163,12 +165,25 @@ export type Settings = {
     }?,
     tray: {
         capsule: boolean?,
+        look: TrayLook?,
         size: number?,
         gap: number?,
+        padding: number?,
+        order: { string }?,
+        overflow: {
+            apps: { string }?,
+            opens: Overflow?,
+            chevron_gap: number?,
+            columns: number?,
+            tile: number?,
+            gap: number?,
+            padding: number?,
+        }?,
         spacing: number?,
+        menu_width: number?,
+        menu_padding: number?,
         click: string?,
         passive: boolean?,
-        mono: boolean?,
         hide: string?,
     }?,
     network: {
@@ -179,6 +194,13 @@ export type Settings = {
     bluetooth: {
         capsule: boolean?,
         label: boolean?,
+    }?,
+    power: {
+        capsule: boolean?,
+        entries: { string }?,
+        countdown: number?,
+        lock: string?,
+        logout: string?,
     }?,
     updates: {
         capsule: boolean?,
@@ -308,6 +330,18 @@ export type Settings = {
         duration: number?,
         device: number?,
     }?,
+    disks: {
+        capsule: boolean?,
+        space: boolean?,
+        activity: boolean?,
+        label: Label?,
+        meter: Meter?,
+        meter_length: number?,
+        values: boolean?,
+        alert: number?,
+        sample: number?,
+        duration: number?,
+    }?,
     launcher: {
         capsule: boolean?,
         icon: boolean?,
@@ -362,6 +396,7 @@ export type Settings = {
             unseen: string?,
             power_under: string?,
             power_over: string?,
+            awake: string?,
         }?,
     }?,
 }
@@ -454,6 +489,17 @@ declare SoundLine: {
     Glow: SoundLine,
     Segments: SoundLine,
     Sink: SoundLine,
+}
+
+declare TrayLook: {
+    Logos: TrayLook,
+    Own: TrayLook,
+    Mono: TrayLook,
+}
+
+declare Overflow: {
+    Panel: Overflow,
+    Bar: Overflow,
 }
 
 declare Label: {

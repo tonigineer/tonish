@@ -52,7 +52,7 @@ pub(in crate::settings) const ROWS: &[Row] = &[
     rule("clock.~panel", "Panel"),
     Row {
         path: "clock.panel",
-        about: "What the clock's panel shows above the month, which a click on the clock opens, as on the bar: a line after each \\n, the first large, such as {:%H:%M}\\n{:%A, %-d %B %Y}.",
+        about: "What the clock's panel shows, which a click on the clock opens, as on the bar: a line after each \\n, the first large at its top beside the week, the second under it, the others above the month, such as {:%H:%M}\\n{:%A, %-d %B %Y}.",
         set: |c, v| c.clock.panel = v.text().into(),
         label: "Format",
         control: Control::Text(clock::shows),

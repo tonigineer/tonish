@@ -228,9 +228,9 @@ local settings: Settings = {
     },
 
     -- The clock at the end of the bar. A left click on it opens its panel,
-    -- with the time, the date and the month; `tonish msg clock` prints the
-    -- time. Each of its texts puts times in braces, each as strftime writes
-    -- one: {:%H:%M} is 14:05, {:%-I:%M %p} is 2:05 PM, and
+    -- with the time, the date, the week and the month; `tonish msg clock`
+    -- prints the time. Each of its texts puts times in braces, each as
+    -- strftime writes one: {:%H:%M} is 14:05, {:%-I:%M %p} is 2:05 PM, and
     -- {:%H:%M %a, %d. %b} is 14:05 Wed, 04. Nov. With seconds, as
     -- {:%H:%M:%S}, it changes every second rather than every minute. {{ and
     -- }} stand for the braces themselves.
@@ -242,8 +242,9 @@ local settings: Settings = {
         -- On the bar.
         format = "{:%H:%M}",
 
-        -- In its panel, a line after each \n: the first large, the others
-        -- under it, above the month.
+        -- In its panel, a line after each \n: the first large at its top,
+        -- beside the week, with the second under it, and the others under
+        -- them, above the month.
         panel = "{:%H:%M}\n{:%A, %-d %B %Y}",
 
         -- On the badge that hangs from the bar under the clock while the
@@ -342,14 +343,71 @@ local settings: Settings = {
         -- whose `show` gives one to every widget.
         capsule = false,
 
-        -- An icon's size across the bar, from 6 to 24 pixels, and the room
-        -- between two, from 0 to 24.
-        size = 15,
+        -- How each app's icon looks: TrayLook.Logos, the app's logo drawn in
+        -- the style, the set and the colour of the bar's other icons, or its
+        -- first letter on a tile for an app tonish has no logo for;
+        -- TrayLook.Own, the app's own icon, in its own colours; or
+        -- TrayLook.Mono, the app's own icon in the colour scheme's text
+        -- colour.
+        look = TrayLook.Logos,
+
+        -- An icon's size across the bar, from 0 to 24 pixels, where 0 makes
+        -- it as large as the bar's other icons, as `icons.size` has them;
+        -- and the room between two, from 0 to 24.
+        size = 0,
         gap = 8,
+
+        -- The room at either end of the tray, from 0 to 24 pixels, inside
+        -- its capsule where it has one.
+        padding = 6,
+
+        -- The apps on the bar, by the name their menu shows, in the order
+        -- they show there, such as { "Nextcloud", "Steam" }. Dragging an
+        -- icon along the bar sets it. Those it doesn't name come after
+        -- them, in the order they came.
+        order = {},
+
+        -- The apps that wait under a chevron at the tray's start, and the
+        -- panel a click on the chevron opens them in. With no app here,
+        -- there is no chevron.
+        overflow = {
+            -- The apps under the chevron, by the name their menu shows, in
+            -- the order they show there, such as { "Steam" }. The switch
+            -- at the top of each app's menu puts it here or takes it out,
+            -- as dragging its icon onto the chevron or off it does. An app
+            -- named nowhere shows on the bar.
+            apps = {},
+
+            -- Where a click on the chevron shows them: Overflow.Panel, in a
+            -- panel hanging from it; or Overflow.Bar, on the bar beside it,
+            -- sliding out and pushing the widgets beside the tray along.
+            opens = Overflow.Panel,
+
+            -- The room between the chevron and the first icon after it,
+            -- from 0 to 24 pixels.
+            chevron_gap = 8,
+
+            -- How many icons a row of the panel holds before it starts
+            -- another, from 1 to 8.
+            columns = 4,
+
+            -- The room round each icon in the panel, which lights under
+            -- the pointer, from 0 to 16 pixels; between two of those, from
+            -- 0 to 16; and between them and the panel's edges, from 0 to
+            -- 24.
+            tile = 7,
+            gap = 4,
+            padding = 10,
+        },
 
         -- The room between two entries of an app's menu, from -12 to 16
         -- pixels: below 0, the entries sit closer than they are high.
         spacing = 0,
+
+        -- How wide an app's menu is, from 200 to 400 pixels, and the room
+        -- between its entries and its edges, from 0 to 16.
+        menu_width = 270,
+        menu_padding = 8,
 
         -- What a click on an icon does: "activate", which mostly shows the
         -- app's window, or "menu", which opens its menu as a right-click
@@ -359,12 +417,9 @@ local settings: Settings = {
         -- The icons of apps that rest, which most trays leave out.
         passive = false,
 
-        -- Every icon in the colour scheme's text colour, as a symbolic
-        -- icon is, rather than in its own colours.
-        mono = false,
-
-        -- The apps whose icons stay off the bar, by the name their menu
-        -- shows, apart by commas, such as "Nextcloud, Steam".
+        -- The apps whose icons never show, not even under the chevron, by
+        -- the name their menu shows, apart by commas, such as
+        -- "Nextcloud, Steam".
         hide = "",
     },
 
@@ -484,6 +539,56 @@ local settings: Settings = {
         label = false,
     },
 
+    -- The power menu, "power" in `widgets`: its symbol on the bar, which a
+    -- click opens the menu at, out of the monitor's right edge, as
+    -- `tonish msg power toggle` does from a key. In the menu, each entry's
+    -- letter picks it, the arrows or J and K move to one and Enter picks
+    -- it, as a click does, and Escape closes it. The entries logind says
+    -- the machine can't do, such as Hibernate without swap, are left out.
+    -- Over them, Stay awake keeps the screens from dimming, locking or
+    -- blanking and the machine from sleeping while you are away, until it
+    -- is turned off: A or a click turns it on or off, as
+    -- `tonish msg awake toggle` does, and a cup on the power symbol shows
+    -- it is on.
+    power = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- The menu's entries, in the order it lists them: "lock",
+        -- "logout", "sleep", "hybrid_sleep", "sleep_then_hibernate",
+        -- "hibernate", "restart", "firmware" (restart into the firmware's
+        -- setup) and "power_off". A divider goes between two of different
+        -- groups: the session's, the sleeps and the rest.
+        entries = {
+            "lock",
+            "logout",
+            "sleep",
+            "hybrid_sleep",
+            "sleep_then_hibernate",
+            "hibernate",
+            "restart",
+            "firmware",
+            "power_off",
+        },
+
+        -- How many seconds every entry counts down once picked before it
+        -- runs, from 0 to 60, a line under its row filling and its letter's
+        -- cap showing the seconds left. Its letter or Enter again runs it
+        -- at once; a click on its row, the Stop button or Escape stops it.
+        -- 0 runs them at once.
+        countdown = 5,
+
+        -- A command that locks the screen, which sh runs, such as
+        -- "hyprlock". Empty asks logind to lock the session, which only a
+        -- locker that listens to logind does, as hypridle's lock_cmd does.
+        lock = "",
+
+        -- A command that logs out, which sh runs. Empty ends Hyprland where
+        -- it runs, and else asks logind to end the session.
+        logout = "",
+    },
+
     -- Hyprland's workspaces, "workspaces" in `widgets`: a mark for each,
     -- which a click goes to and the wheel steps through, and its special
     -- workspaces, which a click shows or hides. Outside Hyprland it shows
@@ -599,9 +704,11 @@ local settings: Settings = {
     -- system's logo, with a panel about the system), "launcher" (apps and
     -- commands), "workspaces" (Hyprland's), "layout" (how Hyprland tiles
     -- the workspace in view), "net" (network traffic), "system" (the CPU
-    -- and the memory), "gpu", "sound", "network" (the connection, the VPN
+    -- and the memory), "gpu", "disks" (the filesystems' space and the
+    -- drives' activity), "sound", "network" (the connection, the VPN
     -- and Tailscale), "bluetooth", "updates" (the packages'),
-    -- "notifications" (the bell), "tray" (the apps' icons), "clock" and
+    -- "notifications" (the bell), "tray" (the apps' icons), "clock",
+    -- "power" (the menu that locks, logs out, sleeps and powers off) and
     -- "spacer", which is room and may be there as often as you like.
     -- `left` holds those at the bar's start, its top on a bar down a side,
     -- `center` those round its middle, and `right` those toward its end. A
@@ -625,9 +732,9 @@ local settings: Settings = {
             padding = 6,
         },
 
-        -- How the system's and the GPU's meters look, sized from the icons
-        -- beside them: MeterStyle.Slim, a pill three of the icons' lines
-        -- thick; MeterStyle.Rail, a line as thin as the icons' with the
+        -- How the system's, the GPU's and the disks' meters look, sized from
+        -- the icons beside them: MeterStyle.Slim, a pill three of the icons'
+        -- lines thick; MeterStyle.Rail, a line as thin as the icons' with the
         -- reading over it a little bolder; MeterStyle.Duotone, an outline in
         -- the icons' line, filled faintly as the Duotone icons are, with the
         -- reading inside; MeterStyle.Broken, that outline without its fill,
@@ -637,11 +744,11 @@ local settings: Settings = {
         -- `meter` says where its meter goes.
         meter_style = MeterStyle.Slim,
 
-        -- The colour of a meter's reading: "accent", the scheme's accent
-        -- for the CPU and the GPU and its second colour for the memory;
-        -- "text", "dimmed", "second" or "alert" as in `icons.color`; or one
-        -- of your own as #rrggbb. From a widget's `alert` share, it is the
-        -- scheme's alert colour.
+        -- The colour of a meter's reading: "accent", the scheme's accent for
+        -- the CPU, the GPU and the space, and its second colour for the
+        -- memory and the activity; "text", "dimmed", "second" or "alert" as
+        -- in `icons.color`; or one of your own as #rrggbb. From a widget's
+        -- `alert` share, it is the scheme's alert colour.
         meter_color = "accent",
     },
 
@@ -659,7 +766,9 @@ local settings: Settings = {
         seconds = 12,
         rates = true,
 
-        -- On its panel, a graph of the last `graph` seconds, 20 to 300.
+        -- On its panel, a graph of the last `graph` seconds as it opens,
+        -- 20 to 300. Shift and the wheel over the graph zoom it round the
+        -- moment under the pointer, from 30 seconds out to the last hour.
         graph = 60,
 
         -- Seconds between two readings of the counters, 0.25 to 2, and the
@@ -745,8 +854,11 @@ local settings: Settings = {
         -- whose `show` gives one to every widget.
         capsule = false,
 
-        -- How many seconds the panel's graphs span, 20 to 3600, and how
-        -- many seconds apart the readings are, 0.5 to 5.
+        -- How many seconds the panel's graph spans as it opens, 20 to
+        -- 3600, and how many seconds apart the readings are, 0.5 to 5.
+        -- Shift and the wheel over the graph zoom it round the moment
+        -- under the pointer, from 30 seconds out to the last 7200
+        -- readings, two hours at a reading a second.
         duration = 60,
         sample = 1,
     },
@@ -771,6 +883,31 @@ local settings: Settings = {
         -- Which GPU, by its place among them, NVIDIA's first: 0 for the
         -- first, up to 7.
         device = 0,
+    },
+
+    -- The disks widget, "disks" in `widgets`: how full the fullest
+    -- filesystem is and how busy the busiest drive was, as the system
+    -- widget shows the CPU and the memory. Its panel has both large, a
+    -- graph of what the drives read above its middle line and wrote below,
+    -- and a line for each drive, with its temperature and its rates, and
+    -- under it one for each of its filesystems, with a meter of its space.
+    -- It counts the filesystems on drives alone, never a network one, and
+    -- reads the temperatures only while its panel shows. The rest is as
+    -- the system widget's.
+    disks = {
+        -- Which of the two the bar shows: the fullest filesystem's share
+        -- used, as df counts it, and the share of the last reading the
+        -- busiest drive was busy.
+        space = true,
+        activity = true,
+        label = Label.Icon,
+        meter = Meter.Beside,
+        meter_length = 28,
+        values = true,
+        alert = 90,
+        capsule = false,
+        duration = 60,
+        sample = 1,
     },
 
     -- The launcher, "launcher" in `widgets`: a click on it opens a field to
@@ -895,8 +1032,9 @@ local settings: Settings = {
         -- The badges on the corners of the icons on the bar: the apps that
         -- play on the speaker, the connected devices on Bluetooth's rune,
         -- the VPN and Tailscale on the network, a power limit away from its
-        -- default on the GPU's chip, unread news on the updates' box and the
-        -- count of unseen notifications on the bell. Each is a disc in its
+        -- default on the GPU's chip, unread news on the updates' box, the
+        -- count of unseen notifications on the bell and a cup on the power
+        -- symbol while tonish keeps the machine awake. Each is a disc in its
         -- colour, its symbol cut out of it, with a ring of the bar's colour
         -- round it. How large one is across, as a share of its icon, from
         -- 0.3 to 0.7.
@@ -907,17 +1045,18 @@ local settings: Settings = {
         badge_border = 1.3,
 
         -- Each badge's colour: a VPN that carries your traffic, Tailscale
-        -- up, a connected device, unread news, unseen notifications, and the
-        -- GPU's power limit set under its default or over it. Each is its
-        -- own, "#rrggbb"; one of the scheme's by its word, which follows the
-        -- scheme as it changes: "accent", "second", "alert", "good", "bad"
-        -- or "text"; or "scheme", the scheme's colour for what it means: its
-        -- good colour for the VPN, its second for Tailscale, its accent for
-        -- a device, its alert colour for news and a limit under, and its bad
-        -- colour for notifications and a limit over. They ship as colours of
-        -- their own, which tell apart on a scheme whose colours lie near
-        -- each other. An app on the speaker keeps its own icon, or a colour
-        -- from its name.
+        -- up, a connected device, unread news, unseen notifications, the
+        -- GPU's power limit set under its default or over it, and the cup
+        -- on the power symbol while tonish keeps the machine awake. Each is
+        -- its own, "#rrggbb"; one of the scheme's by its word, which follows
+        -- the scheme as it changes: "accent", "second", "alert", "good",
+        -- "bad" or "text"; or "scheme", the scheme's colour for what it
+        -- means: its good colour for the VPN, its second for Tailscale, its
+        -- accent for a device, its alert colour for news, a limit under and
+        -- staying awake, and its bad colour for notifications and a limit
+        -- over. They ship as colours of their own, which tell apart on a
+        -- scheme whose colours lie near each other. An app on the speaker
+        -- keeps its own icon, or a colour from its name.
         badge_colors = {
             vpn = "#8fbf7f",
             tailnet = "#7fc9c0",
@@ -926,6 +1065,7 @@ local settings: Settings = {
             unseen = "#d9665a",
             power_under = "#e6c150",
             power_over = "#e0524f",
+            awake = "#c99a6e",
         },
     },
 

@@ -411,6 +411,7 @@ pub fn add(
         // there is room for a corner at all: where the edge's straight part
         // ends at the card's side, the round union would bulge the two out
         // over the line where they lie side by side.
+        let deep = if fill { f32::INFINITY } else { b };
         let shore = EdgeLiquid {
             edge,
             inset,
@@ -419,6 +420,7 @@ pub fn add(
             wave,
             bulge,
             corners: card.corners,
+            deep,
         };
         if joined {
             // One liquid: the card, its neck, and the edge.
@@ -439,6 +441,7 @@ pub fn add(
                     wave: None,
                     bulge: None,
                     corners: j.corners,
+                    deep,
                 };
                 let reach = shore.reach(Some(&j.card), j.neck.as_ref());
                 shapes.push(Box::new(shore.liquid(&j.card, j.neck, reach, color)));
@@ -762,6 +765,13 @@ struct EdgeLiquid<'a> {
     /// The edges across its ends, past which nothing of it shows but over
     /// their borders.
     corners: [Option<Edge>; 2],
+    /// How far into the edge it shows at most. The fill reaches as far as
+    /// the edge's overlap, over the edge's line where the card joins it;
+    /// the line only as far as the edge's own, which it runs on into at the
+    /// concave corners. From the fill's depth, the line's antialiased side
+    /// showed through the fill's where both stop between two pixels, as a
+    /// faint line across the card at a scale such as 1.35.
+    deep: f32,
 }
 
 impl EdgeLiquid<'_> {
@@ -855,7 +865,7 @@ impl EdgeLiquid<'_> {
             lo.map_or(along.0, |c| along.0.max(c.edge - c.overlap)),
             hi.map_or(along.1, |c| along.1.min(c.edge + c.overlap)),
         );
-        let bounds = f.rect((along.0, -f.overlap), (along.1, out));
+        let bounds = f.rect((along.0, -self.deep.min(f.overlap)), (along.1, out));
         Liquid {
             p0,
             p1,
@@ -1125,6 +1135,7 @@ mod tests {
                     wave: None,
                     bulge: None,
                     corners: [None, None],
+                    deep: f32::INFINITY,
                 };
                 let reach = shore.reach(Some(&card), None);
                 shore.liquid(&card, None, reach, Rgba::from_hex(0, 1.0))
@@ -1164,6 +1175,7 @@ mod tests {
                     wave: None,
                     bulge: None,
                     corners: [None, None],
+                    deep: f32::INFINITY,
                 };
                 let reach = shore.reach(Some(&card), Some(&neck));
                 shore.liquid(&card, Some(neck), reach, Rgba::from_hex(0, 1.0))

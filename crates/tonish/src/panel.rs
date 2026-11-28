@@ -127,6 +127,7 @@ pub enum Component {
     Bluetooth(crate::widgets::bluetooth::Bluetooth),
     Updates(crate::widgets::updates::Updater),
     Notifications(crate::widgets::notifications::Bell),
+    Power(crate::widgets::power::Power),
     /// Room along the bar, this long.
     Spacer(f32),
 }
@@ -226,6 +227,7 @@ fn own_capsule(name: &str, config: &Config) -> bool {
         "net" => config.net.capsule,
         "system" => config.system.capsule,
         "gpu" => config.gpu.capsule,
+        "disks" => config.disks.capsule,
         "launcher" => config.launcher.capsule,
         "clock" => config.clock.capsule,
         "os" => config.os.capsule,
@@ -237,6 +239,7 @@ fn own_capsule(name: &str, config: &Config) -> bool {
         "bluetooth" => config.bluetooth.capsule,
         "updates" => config.updates.capsule,
         "notifications" => config.notifications.capsule,
+        "power" => config.power.capsule,
         _ => false,
     }
 }
@@ -251,6 +254,7 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
         "os" => Some(Component::Os(Os::new(&config.os, &symbols, size, fit))),
         "tray" => Some(Component::Tray(crate::widgets::tray::Tray::new(
             &config.tray,
+            &symbols,
             size,
             fit,
         ))),
@@ -272,6 +276,13 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
         "notifications" => Some(Component::Notifications(
             crate::widgets::notifications::Bell::new(&config.notifications, &symbols, size, fit),
         )),
+        "power" => Some(Component::Power(crate::widgets::power::Power::new(
+            &config.power,
+            &symbols,
+            size,
+            fit,
+            crate::widgets::power::least_height(config, fonts),
+        ))),
         "workspaces" => Some(Component::Workspaces(
             crate::widgets::workspaces::Workspaces::new(&config.workspaces, size, fit),
         )),
@@ -300,6 +311,14 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
         ))),
         "gpu" => Some(Component::Stats(Stats::gpu(
             &config.gpu,
+            &symbols,
+            &Meters::from_config(&config.widgets),
+            fit,
+            size,
+            fonts,
+        ))),
+        "disks" => Some(Component::Stats(Stats::disks(
+            &config.disks,
             &symbols,
             &Meters::from_config(&config.widgets),
             fit,
@@ -678,6 +697,7 @@ impl Component {
             Component::Bluetooth(b) => b.across(),
             Component::Updates(u) => u.across(),
             Component::Notifications(b) => b.across(),
+            Component::Power(p) => p.across(),
             Component::Spacer(_) => 0.0,
         }
     }
@@ -697,6 +717,7 @@ impl Component {
             Component::Bluetooth(b) => b.length(),
             Component::Updates(u) => u.length(),
             Component::Notifications(b) => b.length(),
+            Component::Power(p) => p.length(),
             Component::Spacer(length) => *length,
         }
     }
@@ -717,6 +738,7 @@ impl Component {
             Component::Bluetooth(b) => Some(b),
             Component::Updates(u) => Some(u),
             Component::Notifications(b) => Some(b),
+            Component::Power(p) => Some(p),
         }
     }
 
@@ -739,6 +761,7 @@ impl Component {
             Component::Bluetooth(b) => b.draw(scene, center, pen),
             Component::Updates(u) => u.draw(scene, center, pen),
             Component::Notifications(b) => b.draw(scene, center, pen),
+            Component::Power(p) => p.draw(scene, center, pen),
             Component::Spacer(_) => {}
         }
     }

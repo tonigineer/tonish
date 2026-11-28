@@ -16,12 +16,14 @@ mod card;
 mod figures;
 mod traffic;
 
-use std::cell::Cell;
-use std::time::Duration;
+use std::cell::{Cell, RefCell};
+use std::time::{Duration, Instant};
 
 use jiff::Zoned;
 use renderer::{Point, Rgba, Scene};
 
+use super::graph::Zoom;
+use super::sheet::inside;
 use super::{Fit, Pen, Pressed, Widget};
 use crate::config::{self, PingStyle};
 use crate::fonts::{self, Face, Fonts};
@@ -94,6 +96,8 @@ pub struct Net {
     /// How wide the names of the interfaces counted are on the panel, as
     /// it was drawn last, for a press on them, which has no font.
     names_w: Cell<f32>,
+    /// The panel's graph's.
+    zoom: RefCell<Zoom>,
 }
 
 impl Net {
@@ -129,6 +133,7 @@ impl Net {
             across: bar::ACROSS * fit.zoom,
             unit: fit.zoom,
             names_w: Cell::new(0.0),
+            zoom: RefCell::new(Zoom::new("net", net.graph as usize, 1.0, traffic::KEPT)),
         };
         out.fit(fit);
         out
@@ -206,6 +211,14 @@ pub fn follow(net: Option<&config::Net>) {
     traffic::follow(net);
 }
 
+/// The traffic's last ping, as its panel writes it, with its rating, or
+/// `None` while the traffic doesn't ping, as while no bar holds it or
+/// `net.ping` is off.
+pub(crate) fn ping() -> Option<(String, &'static str)> {
+    let ping = traffic::last_ping()?;
+    Some((card::ping_text(ping, "–", "–"), card::rate(ping).0))
+}
+
 /// Whether the panel's list of adapters is open, for the shell's tests.
 #[cfg(test)]
 pub(crate) fn listing() -> bool {
@@ -232,7 +245,7 @@ impl Widget for Net {
     }
 
     fn panel_button(&self) -> (f32, f32) {
-        let (x, y) = crate::widgets::sheet::BUTTON;
+        let (x, y) = crate::widgets::sheet::PAIR_BUTTON;
         (self.grown(x), self.grown(y))
     }
 
@@ -254,17 +267,38 @@ impl Widget for Net {
         pen: &mut Pen,
     ) {
         self.colors.set(self.palette(pen.theme));
-        let reading = traffic::reading(self.graph);
+        let window = self.zoom.borrow_mut().window(Instant::now());
+        let reading = traffic::reading_to(window.places, window.end);
         let open = adapters::is_open();
-        self.draw_card(scene, rect, fade, pointer, pen, &reading, open);
+        self.draw_card(scene, rect, fade, pointer, pen, &reading, open, window);
     }
 
-    fn press_panel(&self, at: Point, rect: [Point; 2]) -> Pressed {
+    fn press_panel(&self, at: Point, rect: [Point; 2], button: engine::Button) -> Pressed {
+        if button != engine::Button::Left {
+            return Pressed::Nothing;
+        }
+        if self.on_live(at, rect) {
+            self.zoom.borrow_mut().live();
+            return Pressed::Redraw;
+        }
         self.press_card(at, rect, &traffic::interfaces())
     }
 
     fn pressable(&self, at: Point, rect: [Point; 2]) -> bool {
-        self.card_pressable(at, rect, &traffic::interfaces())
+        self.on_live(at, rect) || self.card_pressable(at, rect, &traffic::interfaces())
+    }
+
+    /// Over the graph, while the list of adapters is closed.
+    fn zoom_panel(&self, at: Point, rect: [Point; 2], notches: f32) -> bool {
+        let over = !adapters::is_open() && inside(self.graph_frame(rect), at);
+        if over {
+            self.zoom.borrow_mut().wheel(notches, at.x);
+        }
+        over
+    }
+
+    fn panel_moving(&self) -> bool {
+        self.zoom.borrow().moving()
     }
 
     /// For the graph's lit column and the list's lines under the pointer.
@@ -274,11 +308,12 @@ impl Widget for Net {
 
     fn panel_closed(&self) {
         adapters::close();
+        self.zoom.borrow_mut().reset();
     }
 
     /// Every tenth of a second, for the columns to scroll smoothly.
     fn next_change(&self, _now: &Zoned) -> Option<Duration> {
-        Some(Duration::from_millis(100))
+        Some(super::graph::SLIDE_EVERY)
     }
 
     /// While a signal's bars sweep or blink after a ping, which at ten

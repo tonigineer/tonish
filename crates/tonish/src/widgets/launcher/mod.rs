@@ -394,7 +394,10 @@ impl Widget for Launcher {
         scene.set_window(before);
     }
 
-    fn press_panel(&self, at: Point, rect: [Point; 2]) -> Pressed {
+    fn press_panel(&self, at: Point, rect: [Point; 2], button: engine::Button) -> Pressed {
+        if button != engine::Button::Left {
+            return Pressed::Nothing;
+        }
         let rows = state().rows();
         self.row_at(rows, at, rect)
             .map_or(Pressed::Nothing, state::press)

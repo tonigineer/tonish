@@ -727,6 +727,7 @@ const CLASSIC: u8 = 2;
 /// Shows workspace `id` on its monitor, and moves the focus there.
 pub fn go(id: i64) {
     dispatch(
+        "a workspace switch",
         format!("hl.dsp.focus({{ workspace = {id} }})"),
         format!("workspace {id}"),
     );
@@ -736,6 +737,7 @@ pub fn go(id: i64) {
 pub fn toggle_special(name: &str) {
     let short = short(name).to_owned();
     dispatch(
+        "a workspace switch",
         format!("hl.dsp.workspace.toggle_special({short:?})"),
         format!("togglespecialworkspace {short}"),
     );
@@ -759,6 +761,7 @@ pub fn show_window(c: &Client) {
         None => {
             let address = &c.address;
             dispatch(
+                "a workspace switch",
                 format!("hl.dsp.focus({{ window = \"address:0x{address}\" }})"),
                 format!("focuswindow address:0x{address}"),
             );
@@ -766,13 +769,23 @@ pub fn show_window(c: &Client) {
     }
 }
 
+/// Ends Hyprland, and the session with it, as its own `exit` does. Returns
+/// whether there was a Hyprland to ask.
+pub fn exit() -> bool {
+    if folder().is_none() {
+        return false;
+    }
+    dispatch("logging out", "hl.dsp.exit()".into(), "exit".into());
+    true
+}
+
 /// On a thread, as Hyprland answers once it has switched, which a frame
-/// should not wait for.
-fn dispatch(lua: String, classic: String) {
+/// should not wait for. `what` names it for the log.
+fn dispatch(what: &'static str, lua: String, classic: String) {
     let Some(dir) = folder() else {
         return;
     };
-    crate::sync::spawn("hyprland-dispatch", "a workspace switch", move || {
+    crate::sync::spawn("hyprland-dispatch", what, move || {
         let form = FORM.load(Ordering::Relaxed);
         let mut reply = String::new();
         for (kind, text) in [(LUA, &lua), (CLASSIC, &classic)] {
@@ -788,7 +801,7 @@ fn dispatch(lua: String, classic: String) {
                 Err(e) => reply = e,
             }
         }
-        warn!(reply = %reply.trim(), "Hyprland refused a workspace switch");
+        warn!(what, reply = %reply.trim(), "Hyprland refused a dispatch");
     });
 }
 

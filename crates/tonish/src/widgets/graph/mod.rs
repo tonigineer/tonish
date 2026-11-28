@@ -14,18 +14,32 @@
 //! different paces look alike: its while in as many columns as fit at the
 //! traffic's step, each standing for an equal stretch of it and as high as
 //! the highest reading in it, so that a long while keeps its peaks.
+//!
+//! A panel's graph zooms, through its [`Zoom`]: the window of what its
+//! widget keeps that it shows, which [`window`] reads.
 
+mod zoom;
+
+use std::collections::VecDeque;
 use std::ops::Range;
+use std::time::Duration;
 
 use renderer::{Point, Rgba, RoundedRect, Scene};
 
-use super::sheet::Sheet;
+use super::sheet::{Sheet, inside};
 use super::{Align, grown};
 use crate::fonts::Face;
+
+pub(crate) use zoom::{End, Span, View, Zoom};
 
 /// At the shipped size, the least distance between two columns: the
 /// traffic's, whose minute fits its frame a second a column.
 const STEP: f32 = 3.5;
+/// How deep the area under the columns is tinted, where a graph has one.
+const WASH: f32 = 0.13;
+/// How often a panel whose graph slides is drawn again: often enough that
+/// its columns glide rather than step, as the traffic's do, and no more.
+pub(crate) const SLIDE_EVERY: Duration = Duration::from_millis(100);
 /// A column's width as a share of the distance between two.
 const WIDTH: f32 = 0.6;
 /// At the shipped size, the roundest a column's corners are: a narrow
@@ -53,6 +67,14 @@ const TINY: f32 = 7.5;
 const SMALL: f32 = 9.5;
 /// The share of its colour a column keeps while another is lit.
 const DIM: f32 = 0.4;
+/// At the shipped size, the strip that shows a zoomed graph's window in
+/// what is kept: how far down from the frame's top it is, in the room the
+/// columns keep from the frame, and how thick.
+const STRIP: (f32, f32) = (1.5, 2.0);
+/// At the shipped size, the Live button: how far in from the frame's right
+/// and down from its top, and how wide and high.
+const LIVE: (f32, f32) = (4.0, 8.0);
+const LIVE_SIZE: (f32, f32) = (38.0, 16.0);
 
 /// What a graph shows, oldest first, as shares of its height from 0 to 1,
 /// which the caller has scaled; `None` where there was no reading.
@@ -91,9 +113,9 @@ impl Series<'_> {
 /// What a graph has under its frame.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Under<'a> {
-    /// The seconds the series spans, marked at round seconds, now at the
-    /// right.
-    Times { span: f32 },
+    /// The seconds the series spans, and how long before now its newest
+    /// reading was, marked at round times before now.
+    Times { span: f32, ago: f32 },
     /// A letter under each column, bright where it is `true` and under the
     /// lit column.
     Letters(&'a [(char, bool)]),
@@ -116,16 +138,21 @@ pub(crate) struct Graph<'a> {
     /// graph, as the settings or the scheme give them.
     pub colors: [Rgba; 2],
     /// How far into the newest reading's while it is, from 0 to 1, on a
-    /// graph whose columns slide a place a reading, as the traffic's do a
-    /// second; none on one whose columns stand. Only a graph whose readings
-    /// come every second slides: the system's come every `sample` seconds
-    /// and the boots' a day apart, and a slide would draw frames for all
-    /// the time between. It slides only while each column is a reading,
-    /// since a column of several fills in place.
+    /// graph whose columns slide, as the traffic's and the system's do while
+    /// their panels show; none on one whose columns stand, as the boots',
+    /// a day apart, and a zoomed window in the past. A column of several
+    /// readings slides once over the while they take.
     pub shift: Option<f32>,
+    /// A faint area under the columns, each as wide as its place, so that
+    /// the graph's shape shows as a whole as well as column by column.
+    pub wash: bool,
     /// The readings counted since they started, the newest the last of
     /// the series, which puts each reading in its column.
     pub taken: u64,
+    /// Where a zoomed graph's window is in what its widget keeps: the strip
+    /// along its top shows it while the panel has zoomed, and the Live
+    /// button while it doesn't follow now.
+    pub view: Option<View>,
 }
 
 /// Which of a graph's readings each of its columns stands for: `count`
@@ -168,6 +195,24 @@ impl Stretches {
         }
     }
 
+    /// How far the newest stretch has come, `reading` of the way from its
+    /// newest reading to the next: from 0 as its first reading is taken to 1
+    /// as the next stretch starts. A sliding graph slides a column over that
+    /// while, so that each column moves once, as a graph of a reading a
+    /// column moves one over a reading's while; at each reading, it would
+    /// move as many times as its column holds readings.
+    fn slide(&self, reading: f32) -> f32 {
+        let (n, c) = (self.places as i64, self.count as i64);
+        if c >= n {
+            return reading;
+        }
+        // The first count in stretch `s`, as in `readings`.
+        let start = |s: i64| -(-s * n).div_euclid(c);
+        let (first, next) = (start(self.newest), start(self.newest + 1));
+        let newest = self.first + n - 1;
+        (((newest - first) as f32 + reading) / (next - first).max(1) as f32).clamp(0.0, 1.0)
+    }
+
     /// The places of the series that column `k` from the left stands for.
     fn readings(&self, k: usize) -> Range<usize> {
         let (n, c) = (self.places as i64, self.count as i64);
@@ -206,11 +251,11 @@ impl Plot {
         let room = (right - left).max(0.0);
         let places = graph.series.len();
         let stretches = Stretches::new(places, graph.taken, (room / s.g(STEP)) as usize);
-        let shift = graph.shift.filter(|_| stretches.count == places);
+        let shift = graph.shift.map(|reading| stretches.slide(reading));
         let step = match shift {
-            // Every place, the one sliding out too, and a column's width
+            // Every column, the one sliding out too, and a column's width
             // more, so that both ends stay inside the frame as they slide.
-            Some(_) => room / (places as f32 + WIDTH),
+            Some(_) => room / (stretches.count as f32 + WIDTH),
             None => room / stretches.count.max(1) as f32,
         };
         Self {
@@ -250,17 +295,18 @@ impl Plot {
         Some(k as usize)
     }
 
-    /// Where the time `ago` seconds before now is across, on a graph whose
-    /// series spans `span` seconds. On a sliding graph, under the middle of
-    /// the column that old as it stands once its second has begun, so that
-    /// the times stay put as the columns slide past them.
+    /// Where the time `ago` seconds before the series' newest reading is
+    /// across, on a graph whose series spans `span` seconds. On a sliding
+    /// graph, under the middle of the column that old as it stands once its
+    /// second has begun, so that the times stay put as the columns slide
+    /// past them.
     fn time_x(&self, ago: f32, span: f32) -> f32 {
         match self.shift {
             Some(_) => {
-                let readings = self.stretches.places;
-                let every = span / readings.saturating_sub(1).max(1) as f32;
-                let places = readings as f32 - ago / every;
-                self.left + places * self.step + self.w / 2.0
+                let columns = self.stretches.count;
+                let every = span / columns.saturating_sub(1).max(1) as f32;
+                let at = columns as f32 - ago / every;
+                self.left + at * self.step + self.w / 2.0
             }
             None => self.right - ago / span * (self.right - self.left),
         }
@@ -306,26 +352,46 @@ impl Graph<'_> {
             }
         }
 
-        if let Under::Times { span } = self.under
+        if let Under::Times { span, ago } = self.under
             && span > 0.0
             && p.stretches.places > 0
         {
-            let whole = span.round() as usize;
             let room = ((p.right - p.left) / s.g(APART)) as usize;
-            for ago in (0..=whole).step_by(tick(whole, room)) {
-                let x = p.time_x(ago as f32, span);
-                if ago > 0 {
+            let every = tick(span.round() as usize, room);
+            let first = (ago / every as f32).ceil() as usize * every;
+            let last = (ago + span).round() as usize;
+            for t in (first..=last).step_by(every) {
+                let back = t as f32 - ago;
+                let x = p.time_x(back, span);
+                let right = back < 0.5;
+                if !right {
                     let (y, h) = (f0.y + s.g(4.0), f1.y - f0.y - s.g(8.0));
                     s.scene.push(rect(x - 0.5, y, 1.0, h, hair));
                 }
-                let align = if ago == 0 { Align::End } else { Align::Middle };
+                let align = if right { Align::End } else { Align::Middle };
                 let at = Point::new(x, f1.y + s.g(TIMES));
-                s.pen.write(s.scene, &time(ago), at, align, tiny, faint);
+                s.pen.write(s.scene, &time(t), at, align, tiny, faint);
             }
         }
 
+        if let Some(view) = self.view.filter(|v| v.moved) {
+            let (y, h) = (f0.y + s.g(STRIP.0), s.g(STRIP.1));
+            let track = s.ink(0.06);
+            s.scene.push(rect(p.left, y, p.right - p.left, h, track));
+            let [a, b] = (view.within).map(|w| p.left + (p.right - p.left) * w.clamp(0.0, 1.0));
+            // So that a short window of a long while still shows.
+            let a = a.min(b - 2.0 * h).max(p.left);
+            let shown = s.faded(s.pen.theme.primary);
+            s.scene.push(column([a, y], [b - a, h], h, shown));
+        }
+
+        let live = self
+            .view
+            .filter(|v| !v.live)
+            .map(|_| live_at(self.frame, |v| s.g(v)));
         let lit = pointer
             .filter(|at| (f0.x..f1.x).contains(&at.x) && (f0.y..f1.y).contains(&at.y))
+            .filter(|&at| !live.is_some_and(|button| inside(button, at)))
             .and_then(|at| p.column_at(at.x))
             .filter(|&k| self.series.highest(p.stretches.readings(k)).is_some());
         if let Some(k) = lit {
@@ -349,8 +415,10 @@ impl Graph<'_> {
                 fade *= DIM;
             }
             // So that a column neither pops in at the right nor out at the
-            // left as they slide.
-            if let Some(shift) = self.shift {
+            // left as they slide: by how far they have slid, which for a
+            // column of several readings is not how far the next reading
+            // has come, or the newest would fade in again at each of them.
+            if let Some(shift) = p.shift {
                 fade *= match k {
                     k if k == last => shift,
                     0 => 1.0 - shift,
@@ -360,6 +428,18 @@ impl Graph<'_> {
             let [upper, lower] = self.colors.map(|c| c.faded(fade));
             let x = p.x(k);
             let (w, round) = (p.w, p.round);
+            if self.wash {
+                let [up, down] = self.colors.map(|c| c.faded(WASH * fade));
+                let wx = x - (p.step - w) / 2.0;
+                if mirrored {
+                    let (ha, hb) = (half * a, half * b);
+                    s.scene.push(rect(wx, middle - 0.5 - ha, p.step, ha, up));
+                    s.scene.push(rect(wx, middle + 0.5, p.step, hb, down));
+                } else {
+                    let h = (p.bottom - p.top) * a;
+                    s.scene.push(rect(wx, p.bottom - h, p.step, h, up));
+                }
+            }
             if mirrored {
                 if a > 0.0 {
                     let h = half * a;
@@ -383,8 +463,43 @@ impl Graph<'_> {
                     .write(s.scene, &letter.to_string(), at, Align::Middle, tiny, ink);
             }
         }
+
+        if let Some([b0, b1]) = live {
+            let fill = s.faded(s.pen.theme.primary);
+            s.scene.push(RoundedRect {
+                p0: b0,
+                p1: b1,
+                radii: [(b1.y - b0.y) / 2.0; 4],
+                color: fill,
+            });
+            let middle = Point::new((b0.x + b1.x) / 2.0, (b0.y + b1.y) / 2.0);
+            let on = s.faded(s.pen.theme.surface);
+            (s.pen).write(s.scene, "Live", middle, Align::Middle, s.g(9.5), on);
+        }
         lit.map(|k| p.stretches.readings(k))
     }
+
+    /// Where its columns go across, from the left to the right, which a
+    /// zoom finds the moment under the pointer by.
+    pub(crate) fn across(&self, s: &mut Sheet) -> [f32; 2] {
+        let p = Plot::new(s, self);
+        [p.left, p.right]
+    }
+}
+
+/// The Live button on a zoomed graph's `frame`, at the bar's text `size`,
+/// a pill at its top right, as both the graph draws it and a press finds
+/// it.
+pub(crate) fn live_button(frame: [Point; 2], size: f32) -> [Point; 2] {
+    live_at(frame, |v| grown(size, v))
+}
+
+fn live_at([f0, f1]: [Point; 2], g: impl Fn(f32) -> f32) -> [Point; 2] {
+    let (x1, y0) = (f1.x - g(LIVE.0), f0.y + g(LIVE.1));
+    [
+        Point::new(x1 - g(LIVE_SIZE.0), y0),
+        Point::new(x1, y0 + g(LIVE_SIZE.1)),
+    ]
 }
 
 /// The line under the graph on `frame`, [`UNDER`] under it: `said` at its
@@ -427,6 +542,47 @@ pub(crate) fn readout(
     if peak {
         s.pen
             .write(s.scene, "peak", Point::new(x, y), Align::End, small, faint);
+    }
+}
+
+/// The `places` readings that end at the `end`th counted, oldest first, of
+/// `kept`, whose newest is the `taken`th: `None` for those before the first
+/// and those let go of, and for any past the newest.
+pub(crate) fn window<T: Copy>(
+    kept: &VecDeque<T>,
+    taken: u64,
+    places: usize,
+    end: u64,
+) -> Vec<Option<T>> {
+    let oldest = (taken + 1).saturating_sub(kept.len() as u64);
+    let first = end as i64 + 1 - places as i64;
+    (first..first + places as i64)
+        .map(|count| {
+            let at = u64::try_from(count).ok()?.checked_sub(oldest)?;
+            kept.get(at as usize).copied()
+        })
+        .collect()
+}
+
+/// The while a graph's window spans, `span` seconds that end `ago` seconds
+/// before now, as the line under it tells it: "last 5 min", or "12 min to
+/// 7 min ago".
+pub(crate) fn spanned(span: f32, ago: f32) -> String {
+    if ago < 0.5 {
+        format!("last {}", lasting(span))
+    } else {
+        format!("{} to {} ago", lasting(ago + span), lasting(ago))
+    }
+}
+
+/// `seconds` as a while: "60 s", "2.5 min", "15 min". Under ten minutes
+/// to the half minute, so that a notch of the zoom changes what it says.
+fn lasting(seconds: f32) -> String {
+    let minutes = seconds / 60.0;
+    match seconds.round() as u64 {
+        s if s < 120 => format!("{s} s"),
+        s if s < 600 => format!("{} min", (minutes * 2.0).round() / 2.0),
+        _ => format!("{} min", minutes.round()),
     }
 }
 
@@ -493,11 +649,14 @@ fn tick(span: usize, room: usize) -> usize {
         .unwrap_or(1800)
 }
 
-/// A time under a graph, `ago` seconds before now: "now", "15s", "5m".
+/// A time under a graph, `ago` seconds before now: "now", "15s", "5m",
+/// "50m15s". A window zoomed in far back marks every few seconds of a time
+/// long ago, which in seconds alone would read as "3015s".
 fn time(ago: usize) -> String {
     match ago {
         0 => "now".to_owned(),
         a if a >= 120 && a % 60 == 0 => format!("{}m", a / 60),
+        a if a >= 120 => format!("{}m{}s", a / 60, a % 60),
         a => format!("{a}s"),
     }
 }
@@ -545,10 +704,13 @@ mod tests {
             marks: &SHARES,
             under: Under::Times {
                 span: series.len() as f32,
+                ago: 0.0,
             },
             colors: colors(),
             shift: None,
+            wash: false,
             taken,
+            view: None,
         }
     }
 
@@ -739,9 +901,10 @@ mod tests {
     }
 
     /// While a column is a second, they slide a place a second; once each
-    /// stands for several, they stand, as the system's do.
+    /// stands for several, a place over the seconds those take, so that a
+    /// column moves once over its while rather than once a reading.
     #[test]
-    fn the_traffic_slides_only_while_each_column_is_a_second() {
+    fn a_column_slides_a_place_over_the_while_its_readings_take() {
         let at = |g: Graph| -> Vec<f32> {
             let (scene, ..) = drawn(&g, None);
             columns_of(&scene).iter().map(|c| c.at[0].x).collect()
@@ -751,9 +914,14 @@ mod tests {
         let (_, _, plot) = drawn(&traffic(&minute, 0.2), None);
         assert_eq!(plot.shift, Some(0.2));
         let longer = vec![Some((0.5, 0.5)); 301];
-        assert_eq!(at(traffic(&longer, 0.2)), at(traffic(&longer, 0.7)));
-        let (_, _, plot) = drawn(&traffic(&longer, 0.2), None);
-        assert_eq!(plot.shift, None);
+        assert_ne!(at(traffic(&longer, 0.2)), at(traffic(&longer, 0.7)));
+        let plot = |reading| drawn(&traffic(&longer, reading), None).2;
+        let (a, b) = (plot(0.2).shift.unwrap(), plot(0.7).shift.unwrap());
+        let per_column = 301.0 / plot(0.2).stretches.count as f32;
+        assert!(per_column > 2.0, "{per_column}");
+        // Half a reading takes it half a reading's share of its while on.
+        let moved = (b - a) * per_column;
+        assert!((moved - 0.5).abs() < 0.2, "{a} {b} {per_column}");
     }
 
     /// On a band as wide as its step and as high as the frame inside.
@@ -811,8 +979,8 @@ mod tests {
         }
         assert_eq!(tick(60, 2), 30, "fewer, where their labels would meet");
         assert_eq!(
-            [0, 15, 90, 120, 300].map(time),
-            ["now", "15s", "90s", "2m", "5m"]
+            [0, 15, 90, 120, 300, 3015].map(time),
+            ["now", "15s", "90s", "2m", "5m", "50m15s"]
         );
     }
 
@@ -885,6 +1053,148 @@ mod tests {
         assert_eq!(ago(12.0), "12 s ago");
         assert_eq!(ago(119.0), "119 s ago");
         assert_eq!(ago(300.0), "5 min ago");
+    }
+
+    /// Under ten minutes to the half minute, so that a notch of the zoom
+    /// changes what it says.
+    #[test]
+    fn the_line_under_tells_the_window_s_while_counted_from_now() {
+        assert_eq!(spanned(60.0, 0.0), "last 60 s");
+        assert_eq!(spanned(300.0, 0.2), "last 5 min");
+        assert_eq!(spanned(150.0, 0.0), "last 2.5 min");
+        assert_eq!(spanned(300.0, 420.0), "12 min to 7 min ago");
+        assert_eq!(spanned(44.0, 30.0), "74 s to 30 s ago");
+        assert_eq!(spanned(1800.0, 1800.0), "60 min to 30 min ago");
+    }
+
+    /// Readings that are their own counts, from the 11th to the 100th, as
+    /// a widget keeps them once it has let go of the first ten.
+    fn kept() -> VecDeque<u64> {
+        (11..=100).collect()
+    }
+
+    /// As a graph that follows now shows them.
+    #[test]
+    fn a_window_that_ends_at_the_newest_holds_the_last_readings_and_pads_the_start() {
+        assert_eq!(
+            window(&kept(), 100, 3, 100),
+            [Some(98), Some(99), Some(100)]
+        );
+        let first: VecDeque<u64> = [1].into();
+        assert_eq!(window(&first, 1, 3, 1), [None, None, Some(1)]);
+    }
+
+    #[test]
+    fn a_window_in_the_past_ends_at_its_count() {
+        assert_eq!(window(&kept(), 100, 3, 50), [Some(48), Some(49), Some(50)]);
+        assert_eq!(window(&kept(), 100, 2, 11), [None, Some(11)]);
+    }
+
+    /// As a window frozen for longer than its widget keeps shows it.
+    #[test]
+    fn a_window_older_than_what_is_kept_is_empty_there() {
+        assert_eq!(
+            window(&kept(), 100, 4, 12),
+            [None, None, Some(11), Some(12)]
+        );
+        assert_eq!(window(&kept(), 100, 3, 5), [None; 3]);
+    }
+
+    /// At round times before now rather than before the window's newest
+    /// reading: a window that ends 290 s ago marks 300 s, 315 s and on,
+    /// its newest reading 10 s short of the first mark.
+    #[test]
+    fn the_times_under_a_window_in_the_past_count_from_now() {
+        let values = vec![Some(0.5); 60];
+        let marked = |ago: f32| {
+            let g = Graph {
+                under: Under::Times { span: 60.0, ago },
+                ..graph(300.0, Series::Single(&values), 1000)
+            };
+            let (scene, _, plot) = drawn(&g, None);
+            let hair = Theme::builtin().on_surface.alpha(0.045);
+            let mut lines: Vec<f32> = (scene.shapes.iter())
+                .filter(|s| s.color() == hair)
+                .map(|s| s.bounds())
+                .filter(|[a, b]| b.y - a.y > 1.0)
+                .map(|[a, b]| (a.x + b.x) / 2.0)
+                .collect();
+            lines.sort_by(f32::total_cmp);
+            let labels = (texts(&scene).iter())
+                .filter(|(_, [a, _])| a.y > 80.0)
+                .count();
+            let at = move |back: f32| plot.right - back / 60.0 * (plot.right - plot.left);
+            (lines, labels, at)
+        };
+        let (lines, labels, at) = marked(290.0);
+        assert_eq!(labels, 4);
+        let want = [55.0, 40.0, 25.0, 10.0].map(at);
+        assert_eq!(lines.len(), 4, "{lines:?}");
+        for (x, want) in lines.iter().zip(want) {
+            assert!(near(*x, want), "{lines:?} {want}");
+        }
+        // Following now, "now" at the right takes no line.
+        let (lines, labels, at) = marked(0.0);
+        assert_eq!(labels, 5);
+        let want = [60.0, 45.0, 30.0, 15.0].map(at);
+        assert_eq!(lines.len(), 4, "{lines:?}");
+        for (x, want) in lines.iter().zip(want) {
+            assert!(near(*x, want), "{lines:?} {want}");
+        }
+    }
+
+    /// In the accent: the strip, only while the view isn't the one the
+    /// panel opened with, at least twice as long as it is thick; and the
+    /// Live button, only while the view doesn't follow now, which lights
+    /// no column under it.
+    #[test]
+    fn the_strip_shows_the_window_in_what_is_kept() {
+        let values = vec![Some(0.5); 60];
+        let accent = Theme::builtin().primary;
+        let frame = [Point::new(0.0, 0.0), Point::new(300.0, 80.0)];
+        let shown = |within, live, moved, pointer| {
+            let view = Some(View {
+                within,
+                live,
+                moved,
+            });
+            let g = Graph {
+                view,
+                ..graph(300.0, Series::Single(&values), 1000)
+            };
+            let (scene, lit, plot) = drawn(&g, pointer);
+            let boxes: Vec<[Point; 2]> = (scene.shapes.iter())
+                .filter(|s| s.color() == accent)
+                .map(|s| s.bounds())
+                .collect();
+            (boxes, lit, plot)
+        };
+        let (boxes, ..) = drawn(&graph(300.0, Series::Single(&values), 1000), None);
+        assert!(!boxes.shapes.iter().any(|s| s.color() == accent));
+        let (boxes, ..) = shown([0.99, 1.0], true, false, None);
+        assert!(boxes.is_empty(), "as it opened");
+
+        let (boxes, _, plot) = shown([0.25, 0.5], false, true, None);
+        let room = plot.right - plot.left;
+        let strip = [
+            Point::new(plot.left + 0.25 * room, STRIP.0),
+            Point::new(plot.left + 0.5 * room, STRIP.0 + STRIP.1),
+        ];
+        let live = live_button(frame, SHIPPED);
+        assert_eq!(boxes, [strip, live]);
+
+        let (boxes, ..) = shown([0.9999, 1.0], true, true, None);
+        assert_eq!(boxes.len(), 1, "no Live button while it follows now");
+        let [a, b] = boxes[0];
+        assert!(
+            near(b.x, plot.right) && near(b.x - a.x, 2.0 * STRIP.1),
+            "{a:?} {b:?}"
+        );
+
+        let [b0, b1] = live;
+        let on = Point::new((b0.x + b1.x) / 2.0, (b0.y + b1.y) / 2.0);
+        assert_eq!(shown([0.25, 0.5], false, true, Some(on)).1, None);
+        assert!(shown([0.25, 0.5], true, true, Some(on)).1.is_some());
     }
 
     /// The first series rises from the middle line and the second hangs

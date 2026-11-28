@@ -83,7 +83,7 @@ const RULE_PANEL: Row = rule("net.~panel", "Panel");
 
 const ROW_GRAPH: Row = Row {
     path: "net.graph",
-    about: "How many seconds the graph on the widget's panel shows.",
+    about: "How many seconds the graph on the widget's panel shows as it opens; Shift and the wheel over it zoom it, out to the last hour.",
     set: |c, v| c.net.graph = v.number(),
     label: "Graph Seconds",
     control: slider(20.0, 300.0, 10.0, "s"),

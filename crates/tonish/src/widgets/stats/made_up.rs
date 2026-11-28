@@ -3,11 +3,14 @@
 //! long to load. Smooth waves, so that they move as figures do, the same
 //! at the same time.
 
+use super::disks::Space;
 use super::gpus::{Details, Figures};
 use super::proc::Memory;
-use super::{GpuReading, SystemReading};
+use super::sample::{Drive, Filesystem, Program};
+use super::{DisksReading, GpuReading, SystemReading};
 
 const GIB: u64 = 1 << 30;
+const MIB: f32 = (1 << 20) as f32;
 
 /// A share between `low` and `high`, waving with time `t` at `rate`.
 fn wave(t: f32, rate: f32, low: f32, high: f32) -> f32 {
@@ -57,6 +60,7 @@ impl SystemReading {
             temperature: Some(wave(t, 0.4, 48.0, 71.0)),
             history: history(t, n, apart, at),
             taken: taken(t, apart),
+            at: None,
         }
     }
 }
@@ -89,6 +93,97 @@ impl GpuReading {
             tried: true,
             history: history(t, n, apart, at),
             taken: taken(t, apart),
+            at: None,
+        }
+    }
+}
+
+impl DisksReading {
+    /// This machine's three drives as they were when the widget was
+    /// planned, `/` on the first 91% full, with a copy's burst of reads and
+    /// writes every half minute.
+    pub(crate) fn made_up(t: f32, n: usize, apart: f32) -> Self {
+        let burst = |t: f32| (wave(t, 0.21, -8.0, 1.0)).max(0.0);
+        let at = |t: f32| {
+            let b = burst(t);
+            (
+                b * 180.0 * MIB + 40_000.0,
+                b * 90.0 * MIB + wave(t, 1.7, 8_000.0, 60_000.0),
+            )
+        };
+        let (read, written) = at(t);
+        let space = |used: u64, available: u64| Space {
+            used: used << 20,
+            available: available << 20,
+        };
+        let filesystem = |point: &str, drive: &str, space| Filesystem {
+            point: point.into(),
+            drive: drive.into(),
+            space,
+        };
+        let drive = |name: &str, model: &str, size: u64, share: f32, temperature: f32| Drive {
+            name: name.into(),
+            model: Some(model.into()),
+            size,
+            read: read * share,
+            written: written * share,
+            busy: (burst(t) * 0.8 + 0.01) * share,
+            temperature: Some(temperature),
+            limit: Some(80.85),
+        };
+        Self {
+            read: true,
+            tried: true,
+            // In the order a reading has them: the drive holding `/` first,
+            // and each drive's filesystems as they lie on it.
+            filesystems: vec![
+                filesystem("/boot", "nvme2n1", space(356, 4_753)),
+                filesystem("/home", "nvme2n1", space(337_550, 139_700)),
+                filesystem("/", "nvme2n1", space(1_183_550, 112_490)),
+                filesystem("/data", "nvme0n1", space(460_350, 429_740)),
+                filesystem("/scratch", "nvme1n1", space(432_150, 926_300)),
+            ],
+            drives: vec![
+                drive(
+                    "nvme2n1",
+                    "Samsung SSD 990 EVO Plus 2TB",
+                    2_000_398_934_016,
+                    0.5,
+                    37.85,
+                ),
+                Drive {
+                    limit: None,
+                    ..drive(
+                        "nvme0n1",
+                        "Samsung SSD 990 PRO 1TB",
+                        1_000_204_886_016,
+                        0.2,
+                        36.85,
+                    )
+                },
+                drive(
+                    "nvme1n1",
+                    "Samsung SSD 980 PRO 2TB",
+                    2_000_398_934_016,
+                    0.3,
+                    46.85,
+                ),
+            ],
+            programs: Some(vec![
+                Program {
+                    name: "cargo".into(),
+                    read: read * 0.6,
+                    written: written * 0.7,
+                },
+                Program {
+                    name: "firefox".into(),
+                    read: read * 0.1,
+                    written: written * 0.2,
+                },
+            ]),
+            history: history(t, n, apart, at),
+            taken: taken(t, apart),
+            at: None,
         }
     }
 }

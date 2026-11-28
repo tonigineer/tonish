@@ -2,7 +2,7 @@ use engine::Cursor;
 
 use super::{Card, MOVED, SAG, SLIDE, aim};
 use crate::liquid::Pose;
-use crate::liquid::edge::within;
+use crate::liquid::edge::{rest, within};
 use crate::motion::Spring;
 
 impl Card {
@@ -52,6 +52,15 @@ impl Card {
 
     pub fn is_passive(&self) -> bool {
         self.passive
+    }
+
+    /// With `true`, it takes the pointer over the whole monitor, as while
+    /// its grip is held, while the shell holds on to a press elsewhere: at
+    /// once, in the batch of the press, so that the first motion of a drag
+    /// already lands on it.
+    pub fn cover(&mut self, cover: bool) {
+        self.covers = cover;
+        self.step(0.0);
     }
 
     /// Makes it a modal card, `size` large, resting at once with its middle
@@ -212,13 +221,8 @@ impl Card {
     /// Docks where it is headed along its edge, within where it may, or
     /// near a corner, in the corner, against the edge across too.
     pub(super) fn dock(&mut self) {
-        let along = self.along.target;
-        let snap = self.snap();
-        let along = match self.pose().flush(self.edge.side) {
-            [Some(f), _] if along - f <= snap => f,
-            [_, Some(f)] if f - along <= snap => f,
-            _ => within(self.dock, along),
-        };
+        let flush = self.pose().flush(self.edge.side);
+        let along = rest(self.along.target, self.dock, flush, self.snap());
         self.hang_at(along);
     }
 

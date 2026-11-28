@@ -177,7 +177,18 @@ impl Shell {
             });
             if let Some(h) = h {
                 let (rest, grow) = (p.rest_rect(), p.pose().grow);
-                hover::draw_badge(&h, paint.scene, &mut pen, &p.edge, rest, grow, em, &look);
+                let border = m.config.border;
+                hover::draw_badge(
+                    &h,
+                    paint.scene,
+                    &mut pen,
+                    &p.edge,
+                    rest,
+                    grow,
+                    em,
+                    &look,
+                    border,
+                );
             }
         }
         layers.draw(paint.scene);
@@ -190,6 +201,10 @@ impl Shell {
         let waiting = (self.others.iter()).map(|o| (&o.card, o.content, None));
         let pointer = self.panel_pointer.map(|(x, y)| Point::new(x, y));
         let mut settings_sheet = 0..0;
+        // The soonest a panel drawn here changes by itself, which may be
+        // sooner than the tick worked out before it showed: the system's
+        // graph slides only while its panel shows.
+        let mut soonest: Option<std::time::Duration> = None;
         let active = (self.popup.iter()).map(|p| (p, self.content, pointer));
         for (p, content, pointer) in waiting.chain(active) {
             if p.spec.parent.0 != output {
@@ -203,7 +218,9 @@ impl Shell {
             // through it rather than fading out and in again; a widget that
             // moves its own panel to its new size does as well.
             let own = match content {
-                Content::Widget(name) => m.widget(surface, name).is_some_and(|w| w.draws_resize()),
+                Content::Widget(name) => {
+                    (m.panel_widget(surface, name)).is_some_and(|w| w.draws_resize())
+                }
                 _ => false,
             };
             if content == Content::Widget(launcher::NAME) || own {
@@ -211,8 +228,11 @@ impl Shell {
             }
             match content {
                 Content::Widget(name) => {
-                    if let Some(w) = m.widget(surface, name) {
+                    if let Some(w) = m.panel_widget(surface, name) {
                         w.draw_panel(paint.scene, rect, fade, pointer, &mut pen);
+                        if let Some(d) = w.next_change(&now) {
+                            soonest = Some(soonest.map_or(d, |s| s.min(d)));
+                        }
                     }
                 }
                 // Drawn before the liquid, above.
@@ -239,13 +259,14 @@ impl Shell {
                 let [p0, p1] = rect;
                 let at = Point::new(p1.x - p.button.0, p0.y + p.button.1);
                 let lit = p.button_lit();
-                sheet::button(paint.scene, &mut pen, at, p.button.1, pose.pin, lit, fade);
+                sheet::button(paint.scene, &mut pen, at, p.button.0, pose.pin, lit, fade);
             }
         }
         // The settings' sheet rounds itself as the monitor's corners are, and
         // a corner laid over what it rounds off would lay a translucent
         // colour twice.
         let corners = m.config.corners;
+        self.draw_indicator_beside(output, paint);
         if corners.radius > 0.0 {
             let color = self.theme.or_surface(corners.color);
             frame::corners_over(
@@ -257,6 +278,12 @@ impl Shell {
                 paint.scale,
                 color,
             );
+        }
+        if let Some(d) = soonest {
+            let due = std::time::Instant::now() + d;
+            if self.tick.is_none_or(|t| due < t) {
+                self.tick = Some(due);
+            }
         }
         self.reap();
     }

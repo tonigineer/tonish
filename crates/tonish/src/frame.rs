@@ -35,6 +35,9 @@ pub struct Frame {
     pub inverse_radius: f32,
     pub color: Rgba,
     pub border: f32,
+    /// The logical pixels each of the app's takes, `scale`, at which the
+    /// engine lands every surface's edges.
+    pub zoom: f32,
 }
 
 impl Frame {
@@ -46,7 +49,17 @@ impl Frame {
             inverse_radius: f.inverse_radius,
             color: f.color,
             border: c.border,
+            zoom: c.scale,
         })
+    }
+
+    /// Where a surface's edge at `v`, in the app's pixels, lands on the
+    /// monitor: the shell places surfaces on whole pixels of its own, and
+    /// the engine rounds each edge to a whole logical pixel at the zoom
+    /// (`engine`'s `wayland/zoom.rs`). At 1.35, an edge at 22 lands on 30
+    /// logical pixels, 22.22 of the app's.
+    fn landed(&self, v: f32) -> f32 {
+        (v.round() * self.zoom).round() / self.zoom
     }
 }
 
@@ -207,10 +220,21 @@ impl Layout {
         for i in hang::near(side) {
             radii[i] = near_radius;
         }
+        // Its edges where the tiles' surfaces land, which the tiles are
+        // clipped to and the cards hang from: an edge between two pixels of
+        // the surface it is drawn on put the line inside it partly past
+        // the surface, and a card hung from the landed edge a fraction of a
+        // pixel off the shape's, which the line showed as a step.
+        let land = |p: Point| Point::new(f.landed(p.x), f.landed(p.y));
+        let joined = joined.map(|j| Joined {
+            p0: land(j.p0),
+            p1: land(j.p1),
+            ..j
+        });
         Self {
             rim: Rim {
                 outer: [Point::new(-past, -past), Point::new(sw + past, sh + past)],
-                inner: rect((w, inner_near), (length - w, depth - w)),
+                inner: rect((w, inner_near), (length - w, depth - w)).map(land),
                 radii,
                 joined: joined.map(|j| reach_past(j, screen, past)),
                 inset: 0.0,
@@ -284,6 +308,8 @@ pub fn edges(
             let side = if o.x > p.x { Side::Right } else { Side::Left };
             (side, p.x, (p.y.min(q.y), p.y.max(q.y)))
         };
+        // Where the frame's shape has its edge, as `Layout` lands it.
+        let edge = f.map_or(edge, |f| f.landed(edge));
         liquid::Edge {
             side,
             edge,
@@ -428,8 +454,14 @@ impl Axes {
 
 /// The parts of `rim` within `tiles`, on a surface whose top-left corner
 /// is `origin` on the monitor. With a border, a line inside the shape's edge
-/// and the fill inside that, which never overlap.
+/// and the fill inside that.
 pub fn draw(scene: &mut Scene, rim: &Rim, tiles: &[Tile], origin: Point, f: &Frame, t: &Theme) {
+    // Each tile is clipped where its surface's edges land rather than
+    // where the shell asked for them, which differ at a zoom: clipped at
+    // the shell's edges, a sliver of each surface stayed bare, and what is
+    // under it showed through as a line where two surfaces meet.
+    let land = |p: Point| Point::new(f.landed(p.x), f.landed(p.y));
+    let origin = land(origin);
     let shift = |p: Point| Point::new(p.x - origin.x, p.y - origin.y);
     let joined = rim.joined.map(|j| Joined {
         p0: shift(j.p0),
@@ -444,16 +476,27 @@ pub fn draw(scene: &mut Scene, rim: &Rim, tiles: &[Tile], origin: Point, f: &Fra
     };
     let b = f.border;
     for tile in tiles {
-        let clip = tile.rect.map(shift);
+        let clip = tile.rect.map(land).map(shift);
         let color = if tile.bar {
             t.surface
         } else {
             t.or_surface(f.color)
         };
         if b > 0.0 {
+            // Under an opaque fill, the line is the whole shape, which the
+            // fill covers but for the line, as round a card: a band inside
+            // the edge and the fill inside that share an antialiased edge,
+            // through which what is under both showed, a pixel's row darker
+            // than either. A translucent fill keeps the band, which would
+            // show through it otherwise.
+            let (inset, stroke) = if color.a == 255 {
+                (0.0, 0.0)
+            } else {
+                (b / 2.0, b)
+            };
             scene.push(Rim {
-                inset: b / 2.0,
-                stroke: b,
+                inset,
+                stroke,
                 clip,
                 color: t.outline,
                 ..base

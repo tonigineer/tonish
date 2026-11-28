@@ -20,13 +20,19 @@ PATH = "/org/freedesktop/Notifications"
 # left monitor, and the column hanging from the bar's edge under it, 380
 # wide, from 770 to 1150: inside it, under a section's text, and beside it,
 # where only the desktop shows; its × at the end of its head; and the
-# bell's panel, deeper than one section.
+# bell's panel, deeper than one section, in its margin beside its tiles,
+# which shows the panel's own colour whatever the tiles hold.
 BELL = 'return { widgets = { left = {}, center = { "notifications" }, right = { "clock" } } }'
 ON_BELL = (960, 22)
 IN_COLUMN = (800, 100)
 BESIDE_COLUMN = (740, 100)
 ON_X = (1128, 64)
-IN_PANEL = (960, 200)
+IN_PANEL = (750, 200)
+# Do not disturb's buttons on the bell's panel, 440 wide from 740 and from
+# the bar down: For 1 hour, the first of the three while it is off, and
+# End, at the tile's right while it is on.
+FOR_AN_HOUR = (833, 159)
+END = (1114, 159)
 
 
 def call(desktop, method, *args):
@@ -135,6 +141,16 @@ def test_a_click_on_the_bell_opens_its_panel_with_the_notification(desktops):
     d.wait_for_color(IN_COLUMN, SURFACE)
     d.click(*ON_BELL, "BTN_LEFT")
     d.wait_for_color(IN_PANEL, SURFACE)
+    assert wait_for(lambda: d.msg("notifications") == "nothing new")
+
+
+def test_a_press_on_the_panel_starts_do_not_disturb_and_end_ends_it(desktops):
+    d = serving(desktops, BELL)
+    d.click(*ON_BELL, "BTN_LEFT")
+    d.wait_until_still()
+    d.click(*FOR_AN_HOUR, "BTN_LEFT")
+    assert wait_for(lambda: d.msg("notifications") == "do not disturb, 0 held back")
+    d.click(*END, "BTN_LEFT")
     assert wait_for(lambda: d.msg("notifications") == "nothing new")
 
 

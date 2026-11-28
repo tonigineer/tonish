@@ -293,8 +293,11 @@ pub trait App {
     fn moved(&mut self, _on: On, _at: (f32, f32)) {}
 
     /// The wheel turned, or fingers moved on a touchpad, with the pointer
-    /// over `on` at `at`. Up and down only.
-    fn scrolled(&mut self, _on: On, _at: (f32, f32), _scroll: Scroll) {}
+    /// over `on` at `at`. Up and down only. `shift` is whether Shift is
+    /// held, none where the engine can't know: while no surface of the app
+    /// has the keyboard, unless the compositor tells the modifiers anyway,
+    /// and without libxkbcommon.
+    fn scrolled(&mut self, _on: On, _at: (f32, f32), _scroll: Scroll, _shift: Option<bool>) {}
 
     /// The pointer left `on`, so that what lit up under it can go dark: no
     /// motion over it follows until the pointer comes back.
@@ -391,6 +394,19 @@ pub trait App {
     /// ends the engine, as a quit message does, for an app that ends
     /// itself, as at a click.
     fn to_quit(&mut self) -> bool {
+        false
+    }
+
+    /// Asked after every batch of events, like [`App::to_redraw`]: whether
+    /// the monitors are kept from idling. While `true`, each surface of
+    /// [`App::surfaces`] has an idle inhibitor, which keeps the monitor it
+    /// shows on from dimming, locking or blanking for want of input, and an
+    /// idle daemon that hears of idleness through ext-idle-notify from
+    /// acting. The compositor honours one only while its surface is
+    /// visible, so a monitor whose every surface a window covers may still
+    /// idle. A compositor without idle-inhibit-unstable-v1 keeps nothing
+    /// awake.
+    fn awake(&self) -> bool {
         false
     }
 

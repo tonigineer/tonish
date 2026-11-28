@@ -194,6 +194,12 @@ impl Keymap {
             .collect()
     }
 
+    /// Whether Shift is held, as the last modifiers the compositor sent
+    /// have it, which [`Modifiers`] says whether to believe.
+    pub(super) fn shift(&self) -> bool {
+        self.held(c"Shift")
+    }
+
     fn held(&self, modifier: &CStr) -> bool {
         // SAFETY: the name is a C string, and the state lives as long as
         // `self`.
@@ -211,6 +217,40 @@ impl Keymap {
     pub(super) fn repeats(&self, code: u32) -> bool {
         // SAFETY: the keymap lives as long as `self`.
         unsafe { (self.lib.xkb_keymap_key_repeats)(self.keymap, code + XKB_OFFSET) != 0 }
+    }
+}
+
+/// Whether the modifiers the keymap holds are the ones held now, kept apart
+/// from libxkbcommon so that it is tested without a keymap.
+///
+/// wl_keyboard promises them only while a surface of the app has the
+/// keyboard: the compositor must send them right after `enter`, and `leave`
+/// resets them to their defaults, which says nothing of the keys still
+/// held. It may send them without the keyboard too, tied to the pointer,
+/// and the app may then take them as true until the next.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Modifiers {
+    known: bool,
+}
+
+impl Modifiers {
+    /// The keyboard entered one of the app's surfaces.
+    pub(super) fn entered(&mut self) {
+        self.known = true;
+    }
+
+    /// The compositor sent the modifiers, with the keyboard or without it.
+    pub(super) fn told(&mut self) {
+        self.known = true;
+    }
+
+    /// The keyboard left the app's surfaces.
+    pub(super) fn left(&mut self) {
+        self.known = false;
+    }
+
+    pub(super) fn known(self) -> bool {
+        self.known
     }
 }
 
@@ -245,6 +285,43 @@ mod tests {
         assert_eq!(raw(UP), Some(Key::Up));
         assert_eq!(raw(DOWN), Some(Key::Down));
         assert_eq!(raw(TAB), Some(Key::Tab));
+    }
+
+    #[test]
+    fn shift_is_unknown_until_the_keyboard_enters_or_the_compositor_says() {
+        assert!(!Modifiers::default().known());
+        let mut entered = Modifiers::default();
+        entered.entered();
+        assert!(entered.known());
+        let mut told = Modifiers::default();
+        told.told();
+        assert!(told.known());
+    }
+
+    /// wl_keyboard.leave resets the modifiers to their defaults, which
+    /// says nothing of the keys held after it.
+    #[test]
+    fn leaving_the_keyboard_forgets_shift() {
+        let mut m = Modifiers::default();
+        m.entered();
+        m.told();
+        m.left();
+        assert!(!m.known());
+        m.entered();
+        assert!(m.known(), "until it enters again");
+    }
+
+    /// As the compositor may send them tied to the pointer, after the
+    /// keyboard has left.
+    #[test]
+    fn modifiers_without_the_keyboard_tell_shift_until_the_next_modifiers() {
+        let mut m = Modifiers::default();
+        m.entered();
+        m.left();
+        m.told();
+        assert!(m.known());
+        m.told();
+        assert!(m.known());
     }
 
     #[test]

@@ -13,6 +13,7 @@ use super::nm::{self, Kind, Net, State};
 use super::panel::{BOTTOM, FIELD, List, TILE_FOOT, TITLE, TOP};
 use crate::icons::symbols::Symbol;
 use crate::sync::lock;
+use crate::units;
 use crate::widgets::lines::{self, Line, ROW};
 use crate::widgets::sheet::{SPACE, Sheet};
 
@@ -189,8 +190,7 @@ fn draw_device(s: &mut Sheet, n: &Net, i: usize, top: f32, h: f32, lit: bool) {
     };
     let detail = nm::failed(&d.name).unwrap_or(detail);
     let figure = match (d.state, d.speed) {
-        (State::Connected, Some(s)) if s >= 1000 => format!("{} Gb/s", s / 1000),
-        (State::Connected, Some(s)) => format!("{s} Mb/s"),
+        (State::Connected, Some(s)) => units::speed(s),
         (State::Connected, None) => "up".into(),
         _ => "down".into(),
     };

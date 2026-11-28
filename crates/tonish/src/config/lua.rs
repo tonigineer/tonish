@@ -33,6 +33,15 @@ pub(super) const COUNT_STYLE: [(&str, &str); 3] = [
     ("Hidden", "hidden"),
 ];
 
+/// The global `TrayLook`, as [`ORIENTATION`] is `Orientation`, for
+/// [`TrayLook`].
+pub(super) const TRAY_LOOK: [(&str, &str); 3] =
+    [("Logos", "logos"), ("Own", "own"), ("Mono", "mono")];
+
+/// The global `Overflow`, as [`ORIENTATION`] is `Orientation`, for
+/// [`Overflow`].
+pub(super) const OVERFLOW: [(&str, &str); 2] = [("Panel", "panel"), ("Bar", "bar")];
+
 /// The global `SoundLine`, as [`ORIENTATION`] is `Orientation`, for
 /// [`SoundLine`].
 pub(super) const SOUND_LINE: [(&str, &str); 3] =
@@ -228,6 +237,8 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     constants(&lua, "PingStyle", &PING_STYLE)?;
     constants(&lua, "CountStyle", &COUNT_STYLE)?;
     constants(&lua, "SoundLine", &SOUND_LINE)?;
+    constants(&lua, "TrayLook", &TRAY_LOOK)?;
+    constants(&lua, "Overflow", &OVERFLOW)?;
     constants(&lua, "Label", &LABEL)?;
     constants(&lua, "Meter", &METER)?;
     constants(&lua, "MeterStyle", &METER_STYLE)?;
@@ -331,8 +342,10 @@ impl Renamed {
 /// `hover.gap` set how far the hover floated from the bar, before it hung
 /// from it. `switch` set the button that ended tonish for another shell,
 /// which went with it. `vpn` set the VPN's widget, which the network's took
-/// in.
-pub const RETIRED: &[&str] = &["hover.gap", "switch", "vpn"];
+/// in. `tray.mono` drew the tray's icons in the text's colour, which
+/// `tray.look` does now: a renamed setting would take it, but `RENAMED`
+/// maps texts, and `mono` was a boolean.
+pub const RETIRED: &[&str] = &["hover.gap", "switch", "vpn", "tray.mono"];
 
 /// Widgets an older tonish had and this one doesn't, which a part of the
 /// bar may still name: left out of it, as [`RETIRED`] are, rather than an

@@ -26,9 +26,11 @@ use crate::sync::{self, lock};
 
 use super::adapters::{self, Details, Interface, Kind};
 use crate::config;
+use crate::widgets::graph::{self, End};
 
-/// The seconds kept, as many as the panel's graph shows at the most.
-pub(super) const KEPT: usize = 300;
+/// The seconds kept, as many as the panel's graph zooms out to: an hour,
+/// as the system's keep, so that the graphs zoom out alike.
+pub(super) const KEPT: usize = 3600;
 /// The pings kept for the share of them lost.
 const PINGS: usize = 60;
 /// How long the details of the interfaces stay fresh while their list is
@@ -98,9 +100,6 @@ struct Traffic {
     /// The seconds counted into `seconds` since the thread started, those
     /// it let go of too.
     taken: u64,
-    /// The fastest second seen, down and up, which fills a column on the
-    /// bar.
-    peaks: (f32, f32),
     /// Bytes since boot, down and up.
     totals: (u64, u64),
     /// Every interface, and while the list of them is open, the details
@@ -127,9 +126,9 @@ pub(crate) struct Reading {
     /// columns scroll by.
     pub(crate) shift: f32,
     /// The seconds counted since the thread started, the newest the last
-    /// of `seconds`, which a graph puts each second in its column by.
+    /// of `seconds` but in a window of the past, which a graph puts each
+    /// second in its column by.
     pub(crate) taken: u64,
-    pub(crate) peaks: (f32, f32),
     pub(crate) up: f32,
     pub(crate) down: f32,
     pub(crate) totals: (u64, u64),
@@ -172,7 +171,6 @@ impl Reading {
             seconds,
             shift: t.fract(),
             taken: now.max(0) as u64 + 1,
-            peaks: (2.0e6, 9.0e4),
             up: up * (1.0 + 0.2 * (t * 5.0).sin()),
             down: down * (1.0 + 0.2 * (t * 4.0).cos()),
             totals: (14_600_000_000, 1_200_000_000),
@@ -191,10 +189,9 @@ impl Reading {
     }
 
     /// The interfaces counted that are up, by name.
-    pub(super) fn counted_up(&self, adapters: &[String]) -> Vec<&str> {
+    pub(super) fn counted_up(&self, adapters: &[String]) -> Vec<&Interface> {
         (self.every.iter())
             .filter(|i| i.up && adapters::counted(adapters, i))
-            .map(|i| i.name.as_str())
             .collect()
     }
 }
@@ -222,7 +219,6 @@ impl Traffic {
                 }
                 self.seconds.push_back((down, up));
                 self.taken += 1;
-                self.peaks = (self.peaks.0.max(down), self.peaks.1.max(up));
                 self.second = Some((now, rx, tx));
             }
             Some(_) => {}
@@ -245,14 +241,9 @@ impl Traffic {
         self.answers.push_back(ms.is_some());
     }
 
-    fn reading(&self, n: usize, now: Instant) -> Reading {
-        let have = self.seconds.len().min(n + 1);
-        let mut seconds = vec![None; n + 1 - have];
-        seconds.extend(
-            (self.seconds.iter())
-                .skip(self.seconds.len() - have)
-                .map(|s| Some(*s)),
-        );
+    /// With the `n` seconds that end at `end` and the one before.
+    fn reading(&self, n: usize, end: End, now: Instant) -> Reading {
+        let seconds = graph::window(&self.seconds, self.taken, n + 1, end.of(self.taken));
         let shift = self.second.map_or(1.0, |(at, ..)| {
             now.duration_since(at).as_secs_f32().clamp(0.0, 1.0)
         });
@@ -260,7 +251,6 @@ impl Traffic {
             seconds,
             shift,
             taken: self.taken,
-            peaks: self.peaks,
             up: self.up,
             down: self.down,
             totals: self.totals,
@@ -280,7 +270,19 @@ impl Traffic {
 
 /// The figures now, with the last `n` seconds.
 pub(super) fn reading(n: usize) -> Reading {
-    lock(state()).reading(n, Instant::now())
+    reading_to(n, End::Behind(0))
+}
+
+/// The figures now, with the `n` seconds that end at `end`.
+pub(super) fn reading_to(n: usize, end: End) -> Reading {
+    lock(state()).reading(n, end, Instant::now())
+}
+
+/// The last ping, while the traffic pings, or `None` while it doesn't,
+/// without starting the threads for a widget no bar holds.
+pub(super) fn last_ping() -> Option<Option<Option<f32>>> {
+    lock(&FOLLOWED).ping.as_ref()?;
+    Some(lock(state()).ping)
 }
 
 /// When the last ping was answered or given up on, if one was.
@@ -525,12 +527,12 @@ vethab12: 70     1    0    0    0     0          0         0       80       1   
         for k in 0..4u64 {
             t.feed(start + Duration::from_secs(k), 1000 * k, 0);
         }
-        let r = t.reading(5, start + Duration::from_millis(3250));
+        let r = t.reading(5, End::Behind(0), start + Duration::from_millis(3250));
         assert_eq!(r.seconds.len(), 6);
         assert_eq!(&r.seconds[..3], &[None, None, None]);
         assert_eq!(r.seconds[5], Some((1000.0, 0.0)));
         assert_eq!(r.shift, 0.25);
-        let r = t.reading(1, start + Duration::from_secs(9));
+        let r = t.reading(1, End::Behind(0), start + Duration::from_secs(9));
         assert_eq!((r.seconds.len(), r.shift), (2, 1.0));
     }
 
@@ -547,17 +549,45 @@ vethab12: 70     1    0    0    0     0          0         0       80       1   
         t.feed(at(KEPT as u64 + 5) + Duration::from_millis(500), 0, 0);
         assert_eq!(t.seconds.len(), KEPT);
         assert_eq!(t.taken, KEPT as u64 + 5);
-        assert_eq!(t.reading(60, at(KEPT as u64 + 6)).taken, t.taken);
+        assert_eq!(
+            t.reading(60, End::Behind(0), at(KEPT as u64 + 6)).taken,
+            t.taken
+        );
+    }
+
+    /// So that its graph zooms out as far as the system's does at a
+    /// reading a second: the hour before the newest second, and nothing
+    /// before it.
+    #[test]
+    fn the_traffic_keeps_an_hour_of_seconds() {
+        let mut t = Traffic::default();
+        let start = Instant::now();
+        let hour = 3600;
+        for k in 0..=hour + 10 {
+            t.feed(start + Duration::from_secs(k), 1000 * k, 0);
+        }
+        let r = t.reading(
+            hour as usize,
+            End::Behind(0),
+            start + Duration::from_secs(hour + 10),
+        );
+        assert_eq!(r.seconds.len(), hour as usize + 1);
+        assert_eq!(r.seconds[0], None);
+        assert!(r.seconds[1..].iter().all(Option::is_some));
     }
 
     #[test]
     fn an_answer_or_a_loss_marks_its_time() {
         for ms in [Some(12.0), None] {
             let mut t = Traffic::default();
-            assert_eq!(t.reading(1, Instant::now()).answered, None, "before any");
+            assert_eq!(
+                t.reading(1, End::Behind(0), Instant::now()).answered,
+                None,
+                "before any"
+            );
             t.answered(ms);
             let at = t.answered_at.expect("marked");
-            let r = t.reading(1, at + Duration::from_millis(250));
+            let r = t.reading(1, End::Behind(0), at + Duration::from_millis(250));
             assert_eq!((r.ping, r.answered), (Some(ms), Some(0.25)), "{ms:?}");
         }
     }
@@ -568,7 +598,7 @@ vethab12: 70     1    0    0    0     0          0         0       80       1   
         for k in 0..PINGS + 10 {
             t.answered((k % 4 != 0).then_some(12.0));
         }
-        let r = t.reading(1, Instant::now());
+        let r = t.reading(1, End::Behind(0), Instant::now());
         assert_eq!((r.asked, r.lost), (PINGS, PINGS / 4));
         assert_eq!(r.ping, Some(Some(12.0)));
     }

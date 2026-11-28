@@ -700,6 +700,12 @@ pub(super) mod tests {
         *lock(&NET) = Some(Ok(net));
     }
 
+    /// Has the widget show that NetworkManager could not be read, for
+    /// `why`, as nmcli said.
+    pub(in super::super) fn failed(why: &str) {
+        *lock(&NET) = Some(Err(why.to_owned()));
+    }
+
     /// The sample on Wi-Fi rather than the wire: wlan0 connected to Home at
     /// `signal`, which the traffic goes out of.
     pub(in super::super) fn on_wifi(signal: u8) -> Net {

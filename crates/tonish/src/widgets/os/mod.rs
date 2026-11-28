@@ -482,12 +482,7 @@ fn uptime_stats(
     pointer: Option<Point>,
 ) {
     let (left, right) = (s.left(), s.right());
-    s.scene.push(RoundedRect {
-        p0: s.at(left, top),
-        p1: s.at(right, bottom),
-        radii: [s.g(10.0); 4],
-        color: color.faded(0.09 * s.fade),
-    });
+    s.tinted_tile(left, right, top, bottom, color);
     let pad = s.g(PAD);
     let (x0, x1) = (left + pad, right - pad);
     let small = s.g(9.5);
@@ -520,9 +515,11 @@ fn uptime_stats(
         under: Under::Letters(&letters),
         colors: [color; 2],
         shift: None,
+        wash: false,
         // The fortnight counted as all the readings there are, so that its
         // stretches start at its first day.
         taken: hours.len() as u64,
+        view: None,
     };
     let lit = graph.draw(s, pointer).map(|r| r.start);
     let (said, value) = readout(&stats, lit);

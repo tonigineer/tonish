@@ -121,7 +121,8 @@ impl Shell {
         crate::widgets::net::follow(self.traffic());
         let system = self.holding("system").map(|m| &m.config.system);
         let gpu = self.holding("gpu").map(|m| &m.config.gpu);
-        crate::widgets::stats::follow(system, gpu);
+        let disks = self.holding(crate::widgets::stats::DISKS);
+        crate::widgets::stats::follow(system, gpu, disks.map(|m| &m.config.disks));
         // The faces on the bar want what each app plays, while the
         // indicator wants the devices' volumes alone, which takes no
         // `parec` for every stream.

@@ -681,6 +681,14 @@ pub(crate) fn stand_in(output: (f32, bool), input: (f32, bool)) {
     tell();
 }
 
+/// The read failed for `why`, as pactl or the sound server said, for the
+/// tests.
+#[cfg(test)]
+pub(crate) fn failed(why: &str) {
+    *lock(&AUDIO) = Some(Err(why.to_owned()));
+    tell();
+}
+
 /// `t`'s volume and whether it is muted, as last read or set, for the
 /// tests.
 #[cfg(test)]

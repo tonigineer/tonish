@@ -5,7 +5,7 @@ import pytest
 from harness import OUTLINE, SURFACE, near
 
 # The clock at the end of the bar along the top, 44 high, and its panel
-# below it, 280 wide, which docks no nearer the bar's end than 1766.
+# below it, 440 wide, which docks no nearer the bar's end than 1766.
 ON_CLOCK = (1880, 22)
 IN_PANEL = (1750, 300)
 # The clock's hover, a badge ending at 1912 and as wide as what it says,

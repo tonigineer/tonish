@@ -82,6 +82,13 @@ pub(super) fn bt() -> Option<Result<Bt, String>> {
     lock(&BT).clone()
 }
 
+/// Has the widget show `bt` as BlueZ's, or why it could not be read, for
+/// the tests, whose thread never starts.
+#[cfg(test)]
+pub(super) fn read_as(bt: Result<Bt, String>) {
+    *lock(&BT) = Some(bt);
+}
+
 /// Follows BlueZ while a bar holds the widget, from the first time one
 /// does. While none does, the thread rests; it keeps its connection, whose
 /// signals it reads all at once when a bar takes the widget again. A

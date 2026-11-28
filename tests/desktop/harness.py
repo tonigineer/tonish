@@ -5,6 +5,7 @@ monitors or with scaling show up.
 """
 
 import array
+import contextlib
 import dataclasses
 import datetime
 import itertools
@@ -255,16 +256,56 @@ class VirtualKeyboard(Client):
             self._press(*self.CHARS[c])
         list(self.roundtrip())
 
+    def hold(self, mods):
+        """`mods` held from now on, such as `SHIFT`, or 0 for none."""
+        self._modifiers(mods)
+        list(self.roundtrip())
+
     def _press(self, code, shift, control=False):
-        # Modifiers as the compositor passes them on, which is what tonish's
-        # layout state reads, rather than as keys of their own.
         mods = (self.SHIFT if shift else 0) | (self.CONTROL if control else 0)
         if mods:
-            self.request(self.device, 2, u32(mods, 0, 0, 0))  # modifiers
+            self._modifiers(mods)
         for state in (1, 0):
             self.request(self.device, 1, u32(0, code, state))  # key
         if mods:
-            self.request(self.device, 2, u32(0, 0, 0, 0))
+            self._modifiers(0)
+
+    def _modifiers(self, mods):
+        # Modifiers as the compositor passes them on, which is what tonish's
+        # layout state reads, rather than as keys of their own.
+        self.request(self.device, 2, u32(mods, 0, 0, 0))
+
+
+class IdleNotification(Client):
+    """The seat's idleness as an idle daemon such as swayidle hears of it,
+    through ext-idle-notify: idle `timeout` milliseconds after the last
+    input, unless an idle inhibitor holds it awake."""
+
+    def __init__(self, env, timeout):
+        super().__init__(env)
+        seat = self.bind("wl_seat", 1)
+        notifier = self.bind("ext_idle_notifier_v1", 1)
+        self.notification = next(self.ids)
+        # get_idle_notification, which honours inhibitors, as
+        # get_input_idle_notification would not.
+        self.request(notifier, 1, u32(self.notification, timeout, seat))
+        list(self.roundtrip())
+
+    def told(self, seconds):
+        """What sway tells within `seconds`, in order: "idled" and
+        "resumed"."""
+        told = []
+        deadline = time.monotonic() + seconds
+        while (left := deadline - time.monotonic()) > 0:
+            self.sock.settimeout(left)
+            try:
+                sender, opcode, _ = self.read()
+            except TimeoutError:
+                break
+            if sender == self.notification:
+                told.append(("idled", "resumed")[opcode])
+        self.sock.settimeout(None)
+        return told
 
 
 @dataclasses.dataclass(frozen=True)
@@ -597,6 +638,16 @@ class Desktop:
         """`text` typed on a US layout, Shift held for the characters that
         need it."""
         self.keyboard.type(text)
+
+    @contextlib.contextmanager
+    def holding_shift(self):
+        """Shift held, without a key, for what the pointer does meanwhile,
+        as a hand holds it while it turns the wheel."""
+        self.keyboard.hold(VirtualKeyboard.SHIFT)
+        try:
+            yield
+        finally:
+            self.keyboard.hold(0)
 
     def wait_for_gpu(self):
         """Until the GPU has taken over the bars of both monitors, which it

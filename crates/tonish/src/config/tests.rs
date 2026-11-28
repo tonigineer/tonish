@@ -12,6 +12,7 @@ use crate::icons::symbols::IconStyle;
 use crate::looks::Look;
 use crate::panel::Orientation;
 use crate::testing::{Folder, output};
+use crate::widgets::power::Entry;
 
 fn settings(text: &str) -> Result<Config, String> {
     evaluate(text, "=config.luau", &stand_in(), DEFAULT_PROFILE, None)
@@ -203,12 +204,25 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         },
         tray: TraySettings {
             capsule: false,
-            size: 15.0,
+            look: TrayLook::Logos,
+            size: 0.0,
             gap: 8.0,
+            padding: 6.0,
+            order: Vec::new(),
+            overflow: TrayOverflow {
+                apps: Vec::new(),
+                opens: Overflow::Panel,
+                chevron_gap: 8.0,
+                columns: 4.0,
+                tile: 7.0,
+                gap: 4.0,
+                padding: 10.0,
+            },
             spacing: 0.0,
+            menu_width: 270.0,
+            menu_padding: 8.0,
             click: "activate".into(),
             passive: false,
-            mono: false,
             hide: String::new(),
         },
         sound: SoundSettings {
@@ -294,6 +308,25 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             duration: 60.0,
             device: 0.0,
         },
+        disks: DiskStats {
+            capsule: false,
+            space: true,
+            activity: true,
+            label: Label::Icon,
+            meter: Meter::Beside,
+            values: true,
+            meter_length: 28.0,
+            alert: 90.0,
+            sample: 1.0,
+            duration: 60.0,
+        },
+        power: PowerSettings {
+            capsule: false,
+            entries: Entry::ALL.to_vec(),
+            countdown: 5.0,
+            lock: String::new(),
+            logout: String::new(),
+        },
         controls: Controls {
             slider: Look::Soft,
             toggle: Look::Soft,
@@ -314,6 +347,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
                 unseen: Paint::Own(Rgba::from_hex(0xd9665a, 1.0)),
                 power_under: Paint::Own(Rgba::from_hex(0xe6c150, 1.0)),
                 power_over: Paint::Own(Rgba::from_hex(0xe0524f, 1.0)),
+                awake: Paint::Own(Rgba::from_hex(0xc99a6e, 1.0)),
             },
         },
         frame: Frame {
@@ -353,6 +387,7 @@ fn the_shipped_file_sets_every_setting() {
             "clock",
             "controls",
             "corners",
+            "disks",
             "font",
             "frame",
             "gpu",
@@ -366,6 +401,7 @@ fn the_shipped_file_sets_every_setting() {
             "notifications",
             "os",
             "panel",
+            "power",
             "scale",
             "sound",
             "spacer",
@@ -415,6 +451,11 @@ fn the_shipped_file_sets_every_setting() {
     .concat();
     gpu.sort();
     assert_eq!(keys(&shipped.get("gpu").unwrap()), gpu);
+    let mut disks = [&bar[..], &["activity", "duration", "sample", "space"]].concat();
+    disks.sort();
+    assert_eq!(keys(&shipped.get("disks").unwrap()), disks);
+    let power = ["capsule", "countdown", "entries", "lock", "logout"];
+    assert_eq!(keys(&shipped.get("power").unwrap()), power);
     let launcher: Table = shipped.get("launcher").unwrap();
     let looks = [
         "apps",
@@ -517,6 +558,7 @@ fn the_shipped_file_sets_every_setting() {
     ];
     assert_eq!(keys(&icons), looks);
     let badges = [
+        "awake",
         "device",
         "news",
         "power_over",

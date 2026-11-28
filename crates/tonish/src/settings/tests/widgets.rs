@@ -647,6 +647,7 @@ fn every_widget_s_hover_has_a_lead_and_keeps_to_the_caps() {
         ("net", "Download"),
         ("system", "CPU"),
         ("gpu", "GPU"),
+        ("disks", "/"),
         ("sound", "Output"),
         ("network", "Wired"),
         ("bluetooth", "Headphones"),

@@ -1,5 +1,6 @@
-//! The network's panel: its heading, with the route the internet's traffic
-//! takes, three tiles under it, the connection, the VPN and Tailscale, each
+//! The network's panel: its band, with the route the internet's traffic
+//! takes under the title and the connection's signal and the ping beside
+//! it, three tiles under it, the connection, the VPN and Tailscale, each
 //! lit while it is up, and under them the page of the tile last pressed,
 //! which slides in from the side of its tile.
 //!
@@ -12,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use renderer::{Point, Rgba, RoundedRect, Shape};
 
-use super::nm::Net;
+use super::nm::{Kind, Net};
 use super::tailscale::{self, Tailnet};
 use super::vpn::{self, State, Vpns};
 use super::{Network, connection};
@@ -20,14 +21,16 @@ use crate::fonts::Family;
 use crate::icons::symbols::Symbol;
 use crate::motion::ease;
 use crate::sync::lock;
+use crate::units;
 use crate::widgets::Align;
 use crate::widgets::lines::ROW;
-use crate::widgets::sheet::{self, HEADER, INSET, PAD, SPACE, Sheet};
+use crate::widgets::sheet::{self, BAND, INSET, PAD, SPACE, Sheet};
 
-/// The panel at the shipped size: its width; the tiles' height; a tile's
-/// title, and the room under its last row; a line typed on, the VPN's
-/// search and the Wi-Fi password alike; and the room under the page.
-pub(super) const WIDTH: f32 = 360.0;
+/// The panel at the shipped size: its width, as the other panels with two
+/// figures have it; the tiles' height; a tile's title, and the room under
+/// its last row; a line typed on, the VPN's search and the Wi-Fi password
+/// alike; and the room under the page.
+pub(super) const WIDTH: f32 = sheet::PAIR_WIDTH;
 const TILES: f32 = 66.0;
 pub(super) const TITLE: f32 = 30.0;
 pub(super) const TILE_FOOT: f32 = 6.0;
@@ -38,7 +41,7 @@ const FOOT: f32 = 16.0;
 /// height.
 const SEEN: f32 = 5.5;
 /// Where a page starts and ends down the panel, at the shipped size.
-pub(super) const TOP: f32 = HEADER + TILES + SPACE;
+pub(super) const TOP: f32 = BAND + TILES + SPACE;
 pub(super) const BOTTOM: f32 =
     TOP + TITLE + ROW + TILE_FOOT + SPACE + TITLE + FIELD + SEEN * ROW + TILE_FOOT;
 /// How long a page takes to slide in.
@@ -94,7 +97,7 @@ fn tile_span(page: Page) -> (f32, f32) {
 
 /// The tile at `x`, `y` across and down the panel at the shipped size.
 pub(super) fn tile_at(x: f32, y: f32) -> Option<Page> {
-    if !(HEADER..HEADER + TILES).contains(&y) {
+    if !(BAND..BAND + TILES).contains(&y) {
         return None;
     }
     (Page::ALL.into_iter()).find(|&p| {
@@ -123,6 +126,35 @@ pub(super) fn route(seen: &Seen) -> String {
     }
     hops.push("internet".into());
     hops.join(" → ")
+}
+
+/// The band's figures, each its name, the figure and what says more under
+/// it: the connection's signal, Wi-Fi's in dBm, or as a share where the
+/// kernel's dBm isn't read, over the network's name, or a wired link's
+/// speed over its interface's; and `ping`, the traffic's last ping with its
+/// rating, over the rating.
+pub(super) fn figures(
+    n: &Net,
+    ping: Option<(String, &str)>,
+) -> [(&'static str, String, String); 2] {
+    let none = || "–".to_owned();
+    let signal = match n.primary() {
+        Some(d) if d.kind == Kind::Wired => {
+            let speed = d.speed.map_or_else(none, units::speed);
+            ("Link", speed, d.name.clone())
+        }
+        Some(_) => {
+            let share = || n.signal().map(|s| format!("{s}%"));
+            let signal = n.dbm.map(units::dbm).or_else(share).unwrap_or_else(none);
+            ("Signal", signal, Network::name(n))
+        }
+        None => ("Signal", none(), "no connection".to_owned()),
+    };
+    let (ping, rating) = match ping {
+        Some((ping, rating)) => (ping, rating.to_owned()),
+        None => (none(), "the traffic's ping is off".to_owned()),
+    };
+    [signal, ("Ping", ping, rating)]
 }
 
 impl Network {
@@ -167,8 +199,22 @@ impl Network {
     }
 
     pub(super) fn draw_card(&self, s: &mut Sheet, seen: &Seen, lit: Option<Hit>) {
-        let accent = s.pen.theme.primary;
-        s.header(Self::symbol(&seen.net), "Network", &route(seen), accent);
+        // The traffic's ping rather than one of the panel's own: the traffic
+        // pings already, to the host and at the pace the settings give it,
+        // and a ping the user turned off stays off. It needs no wake of its
+        // own either: the traffic pings only while a bar holds it, and its
+        // slide on the bar draws every open panel again each tenth of a
+        // second.
+        let figures = figures(&seen.net, crate::widgets::net::ping());
+        let colors = [s.pen.theme.primary, s.pen.theme.secondary];
+        let pair = [0, 1].map(|i| {
+            let (name, figure, under) = &figures[i];
+            (*name, figure.as_str(), under.as_str(), colors[i])
+        });
+        let route = route(seen);
+        let title = (Self::symbol(&seen.net), "Network", Some(route.as_str()));
+        let big = s.g(sheet::PAIR_BIG);
+        s.band(title, &pair, Family::Sans.into(), big);
         let (from, e) = self.turning();
         let page = page();
         for p in Page::ALL {
@@ -230,7 +276,7 @@ fn tile_of(seen: &Seen, page: Page) -> (Symbol, &'static str, String, bool) {
         Page::Connection => {
             let n = &seen.net;
             let word = match n.primary().map(|d| d.kind) {
-                Some(super::nm::Kind::Wired) => "Wired",
+                Some(Kind::Wired) => "Wired",
                 Some(_) => "Wi-Fi",
                 None => "Offline",
             };
@@ -276,7 +322,7 @@ fn tile_of(seen: &Seen, page: Page) -> (Symbol, &'static str, String, bool) {
     }
 }
 
-/// `page`'s tile in the row under the heading: in the accent while what it
+/// `page`'s tile in the row under the band: in the accent while what it
 /// stands for is up, ringed `shown` of the way while its page is open, and
 /// lit under the pointer.
 fn draw_tile(s: &mut Sheet, seen: &Seen, page: Page, shown: f32, lit: bool) {
@@ -284,7 +330,7 @@ fn draw_tile(s: &mut Sheet, seen: &Seen, page: Page, shown: f32, lit: bool) {
     let accent = s.pen.theme.primary;
     let (x0, x1) = tile_span(page);
     let (x0, x1) = (s.p0.x + s.g(x0), s.p0.x + s.g(x1));
-    let (p0, p1) = (s.at(x0, HEADER), s.at(x1, HEADER + TILES));
+    let (p0, p1) = (s.at(x0, BAND), s.at(x1, BAND + TILES));
     let radii = [s.g(10.0); 4];
     let fill = match (up, lit) {
         (true, _) => accent.faded((if lit { 0.22 } else { 0.16 }) * s.fade),
@@ -310,17 +356,17 @@ fn draw_tile(s: &mut Sheet, seen: &Seen, page: Page, shown: f32, lit: bool) {
     let pad = s.g(12.0);
     let ink = if up { s.faded(accent) } else { s.ink(0.55) };
     let side = s.g(18.0);
-    let c = Point::new(x0 + pad + side / 2.0, s.p0.y + s.g(HEADER + 21.0));
+    let c = Point::new(x0 + pad + side / 2.0, s.p0.y + s.g(BAND + 21.0));
     s.pen.icon(s.scene, picture, c, side, ink);
     let room = x1 - x0 - 2.0 * pad;
     let size = s.g(11.5);
     let word = s.pen.fit_in(Family::Sans, word, room, size);
-    let at = s.at(x0 + pad, HEADER + 41.0);
+    let at = s.at(x0 + pad, BAND + 41.0);
     let ink = if up { s.faded(accent) } else { s.ink(0.92) };
     s.pen.write(s.scene, &word, at, Align::Start, size, ink);
     let small = s.g(9.5);
     let state = s.pen.fit_in(Family::Sans, &state, room, small);
-    let at = s.at(x0 + pad, HEADER + 54.0);
+    let at = s.at(x0 + pad, BAND + 54.0);
     let ink = s.ink(0.5);
     s.pen.write(s.scene, &state, at, Align::Start, small, ink);
 }
@@ -652,6 +698,90 @@ mod tests {
         (v.tailscale.as_mut().unwrap()).machines[0].exit = true;
         let exit = seen(nm::sample(), Some(v));
         assert_eq!(route(&exit), "eno2 → laptop → internet");
+    }
+
+    /// Wi-Fi's in dBm where the kernel's are read, or else as
+    /// NetworkManager's share, over the network's name; a wired link's
+    /// speed over its interface's; and offline, none.
+    #[test]
+    fn the_network_s_band_shows_wi_fi_s_signal_in_dbm_and_a_wired_link_s_speed() {
+        let signal = |n: &Net| {
+            let [signal, _] = figures(n, None);
+            signal
+        };
+        let words = |name, figure: &str, under: &str| (name, figure.to_owned(), under.to_owned());
+        let mut wired = nm::sample();
+        assert_eq!(signal(&wired), words("Link", "1 Gb/s", "eno2"));
+        wired.devices[0].speed = None;
+        assert_eq!(signal(&wired), words("Link", "–", "eno2"));
+        let mut wifi = on_wifi(60);
+        assert_eq!(signal(&wifi), words("Signal", "60%", "Home"));
+        wifi.dbm = Some(-56);
+        assert_eq!(signal(&wifi), words("Signal", "-56 dBm", "Home"));
+        let mut offline = nm::sample();
+        offline.devices[0].state = Link::Disconnected;
+        assert_eq!(signal(&offline), words("Signal", "–", "no connection"));
+    }
+
+    /// The network starts no ping of its own: it shows the traffic's, which
+    /// pings only while a bar holds the traffic with `net.ping` on.
+    #[test]
+    fn the_ping_is_the_traffic_s_or_says_it_is_off() {
+        let ping = |ping| {
+            let [_, ping] = figures(&nm::sample(), ping);
+            ping
+        };
+        let words = |figure: &str, under: &str| ("Ping", figure.to_owned(), under.to_owned());
+        let answered = Some(("12 ms".to_owned(), "good"));
+        assert_eq!(ping(answered), words("12 ms", "good"));
+        let traffic = crate::widgets::net::ping();
+        assert_eq!(traffic, None, "no bar holds the traffic");
+        assert_eq!(ping(traffic), words("–", "the traffic's ping is off"));
+    }
+
+    /// Where it needs them, the rest cut short on the second.
+    #[test]
+    fn the_route_takes_two_lines_under_the_title() {
+        read(nm::sample());
+        let mut v = vpn::sample();
+        v.profiles[0].server = None;
+        vpn::tests::read(v);
+        let w = network();
+        let now = seen(nm::net().unwrap().unwrap(), vpn::vpns());
+        let route = route(&now);
+        assert_eq!(route, "eno2 → ProtonVPN DE#775 → internet");
+        let (said, lines) = with_pen(|pen| {
+            let mut scene = Scene::new();
+            w.draw_panel(&mut scene, panel(&w), 1.0, None, pen);
+            (
+                sheet::says(&scene, pen, &route),
+                sheet::subtitle(&scene).len(),
+            )
+        });
+        assert!(said);
+        assert_eq!(lines, 2);
+    }
+
+    /// The band alone, with nothing under it.
+    #[test]
+    fn without_networkmanager_the_band_says_why() {
+        let w = network();
+        for (failed, why) in [
+            (None, "Looking for NetworkManager…"),
+            (
+                Some("cannot run nmcli: No such file or directory (os error 2)"),
+                "nmcli is missing",
+            ),
+            (
+                Some("Error: NetworkManager is not running."),
+                "No NetworkManager",
+            ),
+        ] {
+            if let Some(e) = failed {
+                nm::tests::failed(e);
+            }
+            sheet::assert_band_alone(&w, why);
+        }
     }
 
     #[test]

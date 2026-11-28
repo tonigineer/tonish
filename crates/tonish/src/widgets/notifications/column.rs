@@ -60,6 +60,9 @@ const CLOSE: f32 = 14.0;
 const MORE: (f32, f32) = (34.0, 22.0);
 const TIME_LINE: f32 = 1.5;
 const CRITICAL_LINE: f32 = 2.0;
+/// At the shipped size, the room between the column and the cards it moves
+/// out of the way of.
+const APART: f32 = 8.0;
 /// How long the column stays once the pointer has left it, at least.
 pub(crate) const LINGER: Duration = Duration::from_secs(1);
 
@@ -149,6 +152,10 @@ pub(crate) struct Column {
     /// How deep its surface was last made, which [`Column::resized`] tells
     /// a change of.
     listed: f32,
+    /// How far it moves out of the way of the open cards that cover its
+    /// place, as [`Hang::below`] takes it, which the shell sets together
+    /// with a new surface.
+    pub(crate) below: Option<f32>,
 }
 
 impl Column {
@@ -162,6 +169,7 @@ impl Column {
             pointer: None,
             drawn: None,
             listed: 0.0,
+            below: None,
         }
     }
 
@@ -455,6 +463,9 @@ fn text_across(n: &Notification, look: &Look) -> (f32, f32) {
 pub(crate) struct Hang {
     pub edge: Edge,
     pub start: f32,
+    /// Below an open card rather than out of the bar: a box of its own,
+    /// with no concave corners to join it to an edge it doesn't touch.
+    pub free: bool,
 }
 
 impl Hang {
@@ -479,7 +490,83 @@ impl Hang {
             let top = middle - look.g(TOP + HEAD / 2.0);
             top.clamp(lo + inv, (hi - inv - rest).max(lo + inv))
         };
-        Hang { edge, start }
+        Hang {
+            edge,
+            start,
+            free: false,
+        }
+    }
+
+    /// Moved `by` out of the way of the cards that hang where it would:
+    /// along a bar on the top or bottom, out from the bar, under them and
+    /// free of it; down a bar on the side, further down it, still out of
+    /// it, since the column runs down such a bar as the cards do.
+    pub(crate) fn below(self, by: f32) -> Hang {
+        if self.flat() {
+            let edge = Edge {
+                overlap: 0.0,
+                ..self.edge.moved(by)
+            };
+            Hang {
+                edge,
+                free: true,
+                ..self
+            }
+        } else {
+            Hang {
+                start: self.start + by,
+                ..self
+            }
+        }
+    }
+
+    /// How far it moves out of the way of `cards`, boxes on the monitor,
+    /// `rest` deep, as [`Hang::below`] takes it: past the furthest that
+    /// covers its place, and past any it would cover there. None where none
+    /// covers it, or where it wouldn't fit past them, where it comes out
+    /// over them as it would without them.
+    pub(crate) fn out_of_way(&self, look: &Look, rest: f32, cards: &[[Point; 2]]) -> Option<f32> {
+        let (flat, edge) = (self.flat(), &self.edge);
+        // Each as the way the column moves, then the other way: across a
+        // flat bar, along a side one.
+        let ways = |[a, c]: [(f32, f32); 2]| if flat { [c, a] } else { [a, c] };
+        let boxes: Vec<_> = (cards.iter())
+            .map(|[p0, p1]| {
+                let (a0, c0) = edge.local((p0.x, p0.y));
+                let (a1, c1) = edge.local((p1.x, p1.y));
+                ways([(a0.min(a1), a0.max(a1)), (c0.min(c1), c0.max(c1))])
+            })
+            .collect();
+        let (s, w) = (self.start, look.width());
+        let room = if flat {
+            [(s, s + w), (0.0, rest)]
+        } else {
+            [(s, s + rest), (0.0, w)]
+        };
+        let [mut way, other] = ways(room);
+        let start = way.0;
+        let overlaps = |a: (f32, f32), b: (f32, f32)| a.0 < b.1 && b.0 < a.1;
+        while let Some(far) = (boxes.iter())
+            .filter(|[w, o]| overlaps(*w, way) && overlaps(*o, other))
+            .map(|[w, _]| w.1)
+            .reduce(f32::max)
+        {
+            let by = (far + look.g(APART) - way.0).round();
+            way = (way.0 + by, way.1 + by);
+        }
+        // The monitor's far side across a flat bar; along a side one, the
+        // end of its straight part, where the column's concave corner must
+        // still fit.
+        let end = if flat {
+            let (w, h) = edge.screen;
+            ([(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)].into_iter())
+                .map(|p| edge.local(p).1)
+                .fold(0.0, f32::max)
+        } else {
+            edge.straight.1 - look.inverse
+        };
+        let by = way.0 - start;
+        (by > 0.0 && way.1 <= end).then_some(by)
     }
 
     fn flat(&self) -> bool {
@@ -548,6 +635,7 @@ impl Hang {
                 ..*e
             },
             start: self.start - along,
+            free: self.free,
         }
     }
 }
@@ -683,9 +771,19 @@ pub(crate) fn draw(
     let look = &column.look;
     let hang = local(column, hang, size);
     let deep = column.depth();
-    let into = look.radius + 1.0;
-    let badge = hang.badge(look, deep, into);
-    scene.push(badge.liquid(&hang.edge, 0.0, -hang.edge.overlap, fill));
+    if hang.free {
+        let [p0, p1] = hang.stack(look, 0.0, deep);
+        scene.push(RoundedRect {
+            p0,
+            p1,
+            radii: [look.radius.min(deep / 2.0).max(0.0); 4],
+            color: fill,
+        });
+    } else {
+        let into = look.radius + 1.0;
+        let badge = hang.badge(look, deep, into);
+        scene.push(badge.liquid(&hang.edge, 0.0, -hang.edge.overlap, fill));
+    }
     let lit = (column.pointer).and_then(|at| hit_on(column, &hang, at));
     let clock = column.held.unwrap_or(now);
     let mut y = 0.0;

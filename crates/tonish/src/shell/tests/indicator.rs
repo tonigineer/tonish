@@ -83,8 +83,8 @@ fn out_on_dp1(source: &str) -> Shell {
 
 /// The middle of `target`'s icon on the indicator on monitor `id`.
 fn icon(shell: &Shell, id: OutputId, target: Target) -> (f32, f32) {
-    let (s, look, size, right) = shell.indicator_place(id).unwrap();
-    indicator::icon(s, &look, size, &right, target)
+    let (s, look, edge) = shell.indicator_place(id).unwrap();
+    indicator::icon(s, &look, &edge, target)
 }
 
 fn showing(shell: &Shell) -> &crate::widgets::sound::indicator::Showing {
@@ -328,7 +328,7 @@ fn the_wheel_over_the_input_s_column_turns_the_input() {
     let (x, y) = icon(&shell, DP1, Target::Input);
     let meter = (x, y + 30.0);
     shell.moved(on, meter);
-    shell.scrolled(on, meter, Scroll::Steps(-1.0));
+    shell.scrolled(on, meter, Scroll::Steps(-1.0), None);
     let (volume, muted) = sound::level(Target::Input).unwrap();
     assert!((volume - 0.85).abs() < 1e-4 && !muted, "{volume}");
     assert_eq!(sound::level(Target::Output), Some((0.7, false)));

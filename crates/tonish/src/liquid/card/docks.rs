@@ -1,7 +1,7 @@
 use super::{Card, RESIZE, aim};
 use engine::Side;
 
-use crate::liquid::edge::within;
+use crate::liquid::edge::{flush_at, within};
 use renderer::Point;
 
 use crate::liquid::{Dock, Edge, Pose};
@@ -55,6 +55,7 @@ impl Card {
     /// wherever it was, as close to `along` it as it may hang, or else to
     /// where it hangs now.
     pub fn resize(&mut self, size: (f32, f32), docks: Vec<Dock>, along: Option<f32>) {
+        let cornered = self.cornered();
         self.size = size;
         aim(&mut self.sized.0, size.0, RESIZE);
         aim(&mut self.sized.1, size.1, RESIZE);
@@ -62,7 +63,14 @@ impl Card {
         self.docks = docks;
         let dock = self.docks[0];
         self.switch(dock);
-        let along = within(dock.range, along.unwrap_or(self.along.target));
+        // In the corner it sat in, it stays there, against the edge across at
+        // its new length: within its range it would leave the corner at every
+        // change of what it holds.
+        let half = Pose::hanging(0.0, size, self.edge.side).length(self.edge.side) / 2.0;
+        let along = match cornered.and_then(|k| flush_at(&dock.corners, half)[k]) {
+            Some(f) => f,
+            None => within(dock.range, along.unwrap_or(self.along.target)),
+        };
         let hang = Pose::hanging(along, size, self.edge.side);
         self.out = false;
         self.aim_middle((hang.along, hang.across), RESIZE);

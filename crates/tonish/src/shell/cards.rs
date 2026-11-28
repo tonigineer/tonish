@@ -44,10 +44,11 @@ impl Shell {
     /// its bar: only a loose card, opened by a press, as one opened from a
     /// key is used from the keyboard, where the settings close it at all.
     /// The settings, which take the pointer over the whole monitor, are
-    /// always under it there, and wait to be closed.
+    /// always under it there, and wait to be closed. The power menu stays
+    /// while it counts down, for Escape to stop it.
     pub(super) fn close_after(&self) -> Option<std::time::Duration> {
         let p = self.popup.as_ref()?;
-        if !self.loose() || self.from_key || p.is_modal() {
+        if !self.loose() || self.from_key || p.is_modal() || self.power_counting() {
             return None;
         }
         let ms = self.monitor(p.spec.parent.0)?.config.panel.close_after;
@@ -209,7 +210,9 @@ impl Shell {
     pub(super) fn specs(&self) -> Vec<PopupSpec> {
         let mut specs: Vec<PopupSpec> = Vec::new();
         if let Some(p) = &self.popup {
-            specs.push(p.spec.clone());
+            let mut spec = p.spec.clone();
+            spec.input.extend(self.indicator_input(spec.parent.0));
+            specs.push(spec);
         }
         for o in &self.others {
             let output = o.card.spec.parent.0;
@@ -251,7 +254,7 @@ impl Shell {
         p.sides(round, m.config.border.ceil())
     }
 
-    fn every(&self) -> impl Iterator<Item = &liquid::Card> {
+    pub(super) fn every(&self) -> impl Iterator<Item = &liquid::Card> {
         (self.others.iter().map(|o| &o.card)).chain(&self.popup)
     }
 
@@ -449,7 +452,7 @@ impl Shell {
                 if let Some(w) = self
                     .monitors
                     .get(&output)
-                    .and_then(|m| m.widget(surface, name))
+                    .and_then(|m| m.panel_widget(surface, name))
                 {
                     w.panel_closed();
                 }
@@ -487,7 +490,7 @@ impl Shell {
         match content {
             Content::Settings => self.settings.button(p.size.0),
             Content::Widget(name) => (self.monitors.get(&output))
-                .and_then(|m| m.widget(surface, name))
+                .and_then(|m| m.panel_widget(surface, name))
                 .map_or(sheet::BUTTON, |w| w.panel_button()),
             Content::Hover(_) => sheet::BUTTON,
         }

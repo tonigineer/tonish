@@ -279,7 +279,7 @@ const ICONS: Tab = Tab {
                 },
                 Row {
                     path: "icons.badge_size",
-                    about: "How large the badges on the corners of the icons on the bar are, as a share of their icon: an app that plays on the speaker, a connected device on Bluetooth, the VPN and Tailscale on the network, the power limit on the GPU, unread news on the updates and the count of unseen notifications on the bell.",
+                    about: "How large the badges on the corners of the icons on the bar are, as a share of their icon: an app that plays on the speaker, a connected device on Bluetooth, the VPN and Tailscale on the network, the power limit on the GPU, unread news on the updates, the count of unseen notifications on the bell and the cup on the power symbol while tonish keeps the machine awake.",
                     set: |c, v| c.icons.badge_size = v.number(),
                     label: "Badge Size",
                     control: slider(0.3, 0.7, 0.05, "×"),
@@ -376,6 +376,17 @@ const ICONS: Tab = Tab {
                     label: "Power Limit Over",
                     control: Control::Paint("bad"),
                     get: |c| Value::Text(config::paint_text(c.icons.badge_colors.power_over)),
+                },
+                Row {
+                    path: "icons.badge_colors.awake",
+                    about: "The colour of the cup on the power symbol while tonish keeps the machine awake, as the VPN's, from the scheme's alert colour.",
+                    set: |c, v| {
+                        let colors = &mut c.icons.badge_colors;
+                        colors.awake = config::parse_paint(v.text()).unwrap_or(colors.awake);
+                    },
+                    label: "Staying Awake",
+                    control: Control::Paint("alert"),
+                    get: |c| Value::Text(config::paint_text(c.icons.badge_colors.awake)),
                 },
             ],
         },

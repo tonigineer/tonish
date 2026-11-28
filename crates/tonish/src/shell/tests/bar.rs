@@ -140,7 +140,7 @@ fn a_click_on_the_clock_opens_its_panel_in_its_hover_s_place() {
     assert!(!p.is_passive() && p.spec.grab && !p.closing());
     play(&mut shell, 1.5);
     let (x0, y0, x1, y1) = card_rect(&shell);
-    assert_eq!((x1 - x0, y1 - y0), (280.0, 384.0));
+    assert_eq!((x1 - x0, y1 - y0), (440.0, 295.0));
     assert_eq!(y0, 44.0);
 }
 
@@ -187,7 +187,9 @@ fn a_widget_s_panel_is_drawn_again_as_the_pointer_moves_only_where_it_follows_it
 fn a_press_on_the_traffic_s_interfaces_opens_their_list_until_the_panel_closes() {
     let (mut shell, [p0, _]) = showing("net");
     let g = |v: f32| v * shell.monitors[&OutputId(1)].config.font.size / 13.0;
-    let names = (p0.x + g(78.0), p0.y + g(46.0));
+    // Under the title, at its start, as the panels of two figures have it.
+    use crate::widgets::sheet::{INSET, PAIR_UNDER};
+    let names = (p0.x + g(INSET + 10.0), p0.y + g(PAIR_UNDER));
     assert_eq!(shell.cursor(POPUP, names), engine::Cursor::Pointer);
     shell.to_redraw();
     shell.pressed(POPUP, names, Button::Left);
@@ -332,7 +334,7 @@ fn the_wheel_over_the_bar_through_the_popup_reaches_its_widget() {
     let mut shell = workspaces_beside_an_open_panel();
     let at = widget_on_bar(&mut shell, "workspaces");
     let at = on_popup(&mut shell, at);
-    shell.scrolled(POPUP, at, engine::Scroll::Steps(0.25));
+    shell.scrolled(POPUP, at, engine::Scroll::Steps(0.25), None);
     assert_eq!(workspaces_wheel(&shell), 0.25);
 }
 

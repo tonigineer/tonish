@@ -11,14 +11,6 @@ const FRAME: Drawn = Drawn {
     gpu: false,
 };
 
-fn redraws(shell: &mut Shell, on: On) -> bool {
-    match shell.to_redraw() {
-        Redraw::Everything => true,
-        Redraw::Surfaces(ons) => ons.contains(&on),
-        Redraw::Nothing => false,
-    }
-}
-
 #[test]
 fn while_a_card_is_out_its_surface_draws_the_bar_in_the_bar_s_place() {
     let mut shell = shell_on_dp1("return { bar = { length = 400 } }");

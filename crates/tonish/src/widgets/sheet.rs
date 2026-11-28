@@ -1,8 +1,9 @@
 //! What the widgets' panels share, so that they read as one family and a
 //! new widget's panel needs nothing of its own for it: their width and the
 //! room in from their sides at the shipped size, the sizes and shades of
-//! their text, and the pieces they are built of: a heading, rows, tiles
-//! that group what belongs together, and the shadow under a card.
+//! their text, and the pieces they are built of: a heading or a band at
+//! their top, rows, tiles that group what belongs together, and the shadow
+//! under a card.
 
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape, Window};
 
@@ -34,6 +35,76 @@ const BUTTON_ROOM: f32 = 18.0;
 pub(crate) const FACT: f32 = 50.0;
 pub(crate) const PAD: f32 = 14.0;
 pub(crate) const SPACE: f32 = 10.0;
+
+// ── Panels of two figures ────────────────────────────────────────────────────
+
+/// At the shipped size, a panel of two figures, as the traffic's, the
+/// system's and the sound's are: its width, and across the band at its
+/// top, its title's column and each figure's, and the room after each. The
+/// band holds the title beside the figures rather than a heading over them,
+/// so that a panel over a graph stays wider than it is tall.
+pub(crate) const PAIR_WIDTH: f32 = 440.0;
+pub(crate) const PAIR_TITLE_W: f32 = 146.0;
+const PAIR_FIGURE_W: f32 = 110.0;
+const PAIR_APART: f32 = 10.0;
+/// The title's picture, on a chip at the left of its column, and how far in
+/// the title and what is under it start, past the chip: beside it rather
+/// than under it, which the chip would reach into.
+const PAIR_CHIP: f32 = 20.0;
+const PAIR_TITLE_IN: f32 = 27.0;
+/// The figures' size on the band, at the shipped size, as the traffic's
+/// are at its font's shipped size.
+pub(crate) const PAIR_BIG: f32 = 17.0;
+/// At the shipped size, where what is under the band starts: the graph of
+/// a panel of two figures, or the tiles of one without a graph, such as the
+/// sound's, so that both start their body on one line.
+pub(crate) const BAND: f32 = 74.0;
+/// At the shipped size, how high a panel is that has its band alone, with
+/// no figures, as where its service is missing: the title and two lines
+/// under it, with as much room under them as over the chip.
+pub(crate) const BAND_ALONE: f32 = 64.0;
+/// Down a panel of two figures, the middles of its lines: the title's, the
+/// first of what it is under the title, which takes two at most, `PAIR_LINE`
+/// apart, a figure's name's, the figure's and what says more under it; the
+/// graph's frame, which leaves the room under it for its times and its
+/// readout; the rule under them; and the first row under the rule, each
+/// line of rows `PAIR_ROW` after the one before, with `PAIR_FOOT` under the
+/// last.
+pub(crate) const PAIR_TITLE: f32 = 24.0;
+pub(crate) const PAIR_SUBTITLE: f32 = 39.0;
+const PAIR_LINE: f32 = 12.0;
+const PAIR_NAME: f32 = 24.0;
+const PAIR_FIGURE: f32 = 44.0;
+pub(crate) const PAIR_UNDER: f32 = 61.0;
+pub(crate) const PAIR_GRAPH: (f32, f32) = (BAND, 142.0);
+pub(crate) const PAIR_RULE: f32 = 180.0;
+pub(crate) const PAIR_ROWS: f32 = 200.0;
+pub(crate) const PAIR_ROW: f32 = 24.0;
+pub(crate) const PAIR_FOOT: f32 = 22.0;
+/// Where a panel of two figures has its button, in from its right side and
+/// down from its top: level with its title, as it has no heading.
+pub(crate) const PAIR_BUTTON: (f32, f32) = (BUTTON.0, 23.0);
+/// The room between the two columns its rows take.
+const PAIR_COLUMNS_APART: f32 = 28.0;
+
+/// The graph's frame on a panel of two figures whose top left corner is
+/// `p0`, grown with the bar's text `size`.
+pub(crate) fn pair_graph(p0: Point, size: f32) -> [Point; 2] {
+    let g = |v| grown(size, v);
+    [
+        Point::new(p0.x + g(INSET), p0.y + g(PAIR_GRAPH.0)),
+        Point::new(p0.x + g(PAIR_WIDTH - INSET), p0.y + g(PAIR_GRAPH.1)),
+    ]
+}
+
+/// Whether `at` is on `rect`.
+pub(crate) fn inside([p0, p1]: [Point; 2], at: Point) -> bool {
+    (p0.x..p1.x).contains(&at.x) && (p0.y..p1.y).contains(&at.y)
+}
+
+/// A figure of a panel of two figures: its name, its figure, what says more
+/// under it, and its colour.
+pub(crate) type PairFigure<'a> = (&'a str, &'a str, &'a str, Rgba);
 
 /// A panel as it is drawn: on the card whose top-left corner is `p0`,
 /// grown with the bar's text `size`, faded in by `fade`.
@@ -109,8 +180,9 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
         color.faded(self.fade)
     }
 
-    /// A figure's name at `x` on line `y`, a dot in its `color` before it.
-    pub fn named(&mut self, x: f32, y: f32, name: &str, color: Rgba) {
+    /// A figure's name at `x` on line `y` in `ink`, a dot in its `color`
+    /// before it.
+    fn named(&mut self, x: f32, y: f32, name: &str, color: Rgba, ink: Rgba) {
         let size = self.g(NAME);
         let middle = self.pen.capitals(self.p0.y + self.g(y), size);
         self.scene.push(Circle {
@@ -118,7 +190,7 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
             r: self.g(3.0),
             color: self.faded(color),
         });
-        let (at, ink) = (self.at(x + self.g(11.0), y), self.ink(0.55));
+        let at = self.at(x + self.g(11.0), y);
         self.pen
             .write(self.scene, name, at, Align::Start, size, ink);
     }
@@ -130,15 +202,6 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
         let (at, ink) = (self.at(x, y), self.ink(0.4));
         self.pen
             .write(self.scene, &text, at, Align::Start, size, ink);
-    }
-
-    /// A row's name at the left of line `y`. Returns how long it is.
-    pub fn row_name(&mut self, y: f32, name: &str) -> f32 {
-        let size = self.g(ROW);
-        let (at, ink) = (self.at(self.left(), y), self.ink(0.55));
-        self.pen
-            .write(self.scene, name, at, Align::Start, size, ink);
-        self.pen.width(name, size)
     }
 
     /// The faint rule across the panel at `y`, between its parts.
@@ -166,6 +229,119 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
         );
     }
 
+    /// The band at the top of a panel of two figures: `symbol` and `title`
+    /// at the left, `subtitle` under the title on two lines at most, where
+    /// there is one, and beside them each of `figures`, its name with a dot
+    /// in its colour, the figure `big` in `face`, and what says more under
+    /// it.
+    pub fn band(
+        &mut self,
+        (symbol, title, subtitle): (Symbol, &str, Option<&str>),
+        figures: &[PairFigure],
+        face: crate::fonts::Face,
+        big: f32,
+    ) {
+        let left = self.left();
+        let room = self.g(PAIR_TITLE_W);
+        let size = self.g(12.5);
+        let middle = self.p0.y + self.g(PAIR_TITLE);
+        // The picture on a chip in the accent, as the other panels' headings
+        // have it on a badge, smaller.
+        let (chip, side) = (self.g(PAIR_CHIP), self.g(13.0));
+        let primary = self.pen.theme.primary;
+        let centre = Point::new(left + chip / 2.0, self.pen.capitals(middle, size));
+        self.scene.push(RoundedRect {
+            p0: Point::new(centre.x - chip / 2.0, centre.y - chip / 2.0),
+            p1: Point::new(centre.x + chip / 2.0, centre.y + chip / 2.0),
+            radii: [self.g(6.0); 4],
+            color: primary.faded(0.16 * self.fade),
+        });
+        self.pen
+            .icon(self.scene, symbol, centre, side, self.faded(primary));
+        let x = left + self.g(PAIR_TITLE_IN);
+        let text = self.pen.fit_in(Family::Sans, title, left + room - x, size);
+        let ink = self.ink(0.92);
+        self.pen.write(
+            self.scene,
+            &text,
+            Point::new(x, middle),
+            Align::Start,
+            size,
+            ink,
+        );
+        if let Some(subtitle) = subtitle {
+            let size = self.g(9.5);
+            let room = left + room - x;
+            let pen = &mut *self.pen;
+            let mut lines = crate::fonts::wrap(subtitle, room, |l| pen.width(l, size));
+            // A third line and past it go into the second, cut short.
+            if lines.len() > 2 {
+                let rest = lines[1..].join(" ");
+                lines.truncate(1);
+                lines.push(rest);
+            }
+            for (k, line) in lines.iter().enumerate() {
+                let line = self.pen.fit_in(Family::Sans, line, room, size);
+                let y = PAIR_SUBTITLE + k as f32 * PAIR_LINE;
+                let (at, ink) = (self.at(x, y), self.ink(0.5));
+                self.pen
+                    .write(self.scene, &line, at, Align::Start, size, ink);
+            }
+        }
+        let wide = self.g(PAIR_FIGURE_W);
+        for (i, &(name, figure, under, color)) in figures.iter().enumerate() {
+            let x = left + room + self.g(PAIR_APART) + (wide + self.g(PAIR_APART)) * i as f32;
+            self.named(x, PAIR_NAME, name, color, self.faded(color));
+            let text = self.pen.fit_in(face, figure, wide, big);
+            let at = self.at(x, PAIR_FIGURE);
+            let ink = self.faded(color);
+            self.pen
+                .write_in(face, self.scene, &text, at, Align::Start, big, ink);
+            self.under(x, PAIR_UNDER, under, wide);
+        }
+    }
+
+    /// Row cell `k` under the rule of a panel of two figures, from line
+    /// `from` down: two to a line, the first at the left, line after line
+    /// `PAIR_ROW` apart. Its left and right across, and its line's middle.
+    pub fn pair_cell(&self, k: usize, from: f32) -> ([f32; 2], f32) {
+        let (left, right) = (self.left(), self.right());
+        let wide = (right - left - self.g(PAIR_COLUMNS_APART)) / 2.0;
+        let x0 = left + (wide + self.g(PAIR_COLUMNS_APART)) * (k % 2) as f32;
+        let y = from + (k / 2) as f32 * PAIR_ROW;
+        ([x0, x0 + wide], y)
+    }
+
+    /// A row's name at `x` on line `y`. Returns how long it is.
+    pub fn cell_name(&mut self, x: f32, y: f32, name: &str) -> f32 {
+        let size = self.g(ROW);
+        let (at, ink) = (self.at(x, y), self.ink(0.55));
+        self.pen
+            .write(self.scene, name, at, Align::Start, size, ink);
+        self.pen.width(name, size)
+    }
+
+    /// A row in a cell from `x0` to `x1` on line `y`: its name at the left
+    /// and `value` at the right, cut to the room the name leaves it, in
+    /// `tone`, the colour of what it says, where it has one.
+    pub fn cell(
+        &mut self,
+        [x0, x1]: [f32; 2],
+        y: f32,
+        name: &str,
+        value: &str,
+        tone: Option<Rgba>,
+    ) {
+        let w = self.cell_name(x0, y, name);
+        let size = self.g(ROW);
+        let room = x1 - x0 - w - self.g(8.0);
+        let value = self.pen.fit_in(Family::Sans, value, room, size);
+        let ink = tone.map_or_else(|| self.ink(0.92), |c| self.faded(c));
+        let at = self.at(x1, y);
+        self.pen
+            .write(self.scene, &value, at, Align::End, size, ink);
+    }
+
     /// A tile, a faint rounded box that groups what is drawn on it, from
     /// `x0` to `x1` across and from `y0` to `y1` down the layout.
     pub fn tile(&mut self, x0: f32, x1: f32, y0: f32, y1: f32) {
@@ -175,6 +351,17 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
             p1: self.at(x1, y1),
             radii: [self.g(10.0); 4],
             color,
+        });
+    }
+
+    /// A tile tinted in `color`, a setting's or the scheme's, as a fact's
+    /// is, from `x0` to `x1` across and from `y0` to `y1` down the layout.
+    pub fn tinted_tile(&mut self, x0: f32, x1: f32, y0: f32, y1: f32, color: Rgba) {
+        self.scene.push(RoundedRect {
+            p0: self.at(x0, y0),
+            p1: self.at(x1, y1),
+            radii: [self.g(10.0); 4],
+            color: color.faded(0.09 * self.fade),
         });
     }
 
@@ -230,23 +417,8 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
         self.pen.write(self.scene, note, at, Align::End, size, ink);
     }
 
-    /// A fact on a tile of its own from `x0` to `x1` whose top is `y`: its
-    /// name, small, its value under it, and under that a meter at a share
-    /// in a colour, where it has one.
-    pub fn fact(
-        &mut self,
-        xs: [f32; 2],
-        y: f32,
-        name: &str,
-        value: &str,
-        meter: Option<(f32, Rgba)>,
-    ) {
-        self.tile(xs[0], xs[1], y, y + FACT);
-        let ink = self.ink(0.5);
-        self.fact_on_tile(xs, y, (name, ink), value, meter);
-    }
-
-    /// As [`Sheet::fact`], on a tile tinted in `color`, its name in it and
+    /// A fact on a tile of its own from `x0` to `x1` whose top is `y`,
+    /// tinted in `color`: its name in it, small, its value under it, and
     /// a note beside the name at the tile's right, faint.
     pub fn colored_fact(
         &mut self,
@@ -256,12 +428,7 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
         value: &str,
         color: Rgba,
     ) {
-        self.scene.push(RoundedRect {
-            p0: self.at(xs[0], y),
-            p1: self.at(xs[1], y + FACT),
-            radii: [self.g(10.0); 4],
-            color: color.faded(0.09 * self.fade),
-        });
+        self.tinted_tile(xs[0], xs[1], y, y + FACT, color);
         let ink = color.faded(0.95 * self.fade);
         self.fact_on_tile(xs, y, (name, ink), value, None);
         // The note in the room the name leaves it, cut short, or left out
@@ -539,21 +706,26 @@ pub(crate) fn marked_heading(
     }
 }
 
-/// The button on a panel's heading, its middle `at` on the monitor, grown
-/// as far as its panel's heading, which has it [`BUTTON`]'s second down at
-/// the shipped size: a cross, which closes the panel, turning into the pin
-/// as the panel is `pinned`, from 0 to 1 and past as it pops, which closes
-/// it too. `lit` while the pointer is on it.
+/// The button on a panel's heading, its middle `at` on the monitor,
+/// `from_right` in from the panel's right side: a cross, which closes the
+/// panel, turning into the pin as the panel is `pinned`, from 0 to 1 and
+/// past as it pops, which closes it too. `lit` while the pointer is on it.
+///
+/// Every panel keeps it [`BUTTON`]'s first in from its right side at the
+/// shipped size, a panel of two figures too, which has it higher, level
+/// with its title: so how far in it is tells how far the panel has grown,
+/// wherever it is down. Grown by how far down it is, a panel of two
+/// figures' cross would be two thirds the size of the others'.
 pub(crate) fn button(
     scene: &mut Scene,
     pen: &mut Pen,
     at: Point,
-    down: f32,
+    from_right: f32,
     pinned: f32,
     lit: bool,
     fade: f32,
 ) {
-    let side = BUTTON_ROOM * down / BUTTON.1;
+    let side = BUTTON_ROOM * from_right / BUTTON.0;
     let cross = (1.0 - pinned).clamp(0.0, 1.0) * fade;
     if cross > 0.01 {
         let a = if lit { 0.95 } else { 0.6 };
@@ -566,12 +738,126 @@ pub(crate) fn button(
     }
 }
 
+/// The lines a band wrote under its title in `scene`, on a card whose top
+/// left corner is the origin, at the shipped size: each line's middle down
+/// and how wide it is, from the top. A line is drawn as the coverage of its
+/// letters, which keeps no text, so a test tells one by its width.
+#[cfg(test)]
+pub(crate) fn subtitle(scene: &Scene) -> Vec<(f32, f32)> {
+    let column = (INSET + PAIR_TITLE_IN - 1.0)..(INSET + PAIR_TITLE_W + 1.0);
+    let mut lines: Vec<(f32, f32)> = (scene.shapes.iter())
+        .filter(|s| s.coverage().is_some())
+        .map(|s| s.bounds())
+        .filter(|[a, b]| column.contains(&a.x) && column.contains(&b.x))
+        .map(|[a, b]| ((a.y + b.y) / 2.0, b.x - a.x))
+        .filter(|&(middle, _)| middle > PAIR_TITLE + 6.0 && middle < BAND)
+        .collect();
+    lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+    lines
+}
+
+/// Whether the band in `scene`, on a card whose top left corner is the
+/// origin, at the shipped size, says `text` under its title, line for line
+/// as a band of its own would.
+#[cfg(test)]
+pub(crate) fn says(scene: &Scene, pen: &mut Pen, text: &str) -> bool {
+    let mut alone = Scene::new();
+    let size = crate::fonts::SHIPPED;
+    let mut s = Sheet::new(&mut alone, pen, Point::new(0.0, 0.0), size, 1.0).wide(PAIR_WIDTH);
+    s.band(
+        (Symbol::Cpu, "", Some(text)),
+        &[],
+        Family::Sans.into(),
+        PAIR_BIG,
+    );
+    let (seen, meant) = (subtitle(scene), subtitle(&alone));
+    let near = |a: f32, b: f32| (a - b).abs() < 0.5;
+    seen.len() == meant.len()
+        && (seen.iter().zip(&meant)).all(|(a, b)| near(a.0, b.0) && near(a.1, b.1))
+}
+
+/// Checks that `w`'s panel, at the shipped size, is its band alone, as wide
+/// as a band's and with nothing under it, saying `why` under its title, as
+/// where the widget's service is missing.
+#[cfg(test)]
+pub(crate) fn assert_band_alone(w: &dyn super::Widget, why: &str) {
+    let (width, height) = w.panel_size();
+    assert_eq!((width, height), (PAIR_WIDTH, BAND_ALONE), "{why}");
+    let rect = [Point::new(0.0, 0.0), Point::new(width, height)];
+    crate::testing::with_pen(|pen| {
+        let mut scene = Scene::new();
+        w.draw_panel(&mut scene, rect, 1.0, None, pen);
+        let lowest = (scene.shapes.iter()).fold(0.0f32, |y, s| y.max(s.bounds()[1].y));
+        assert!(lowest <= height, "{why}: {lowest} under {height}");
+        assert!(says(&scene, pen, why), "{why}");
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Config;
     use crate::icons::sets::IconSet;
     use crate::icons::symbols::drawn;
+    use crate::panel::Orientation;
     use crate::testing::with_pen;
+    use crate::widgets::Fit;
+
+    /// Every panel with a band, as wide as the others at every size, with
+    /// its button where they have it, level with its title.
+    #[test]
+    fn every_panel_with_a_band_is_as_wide_with_its_button_level_with_its_title() {
+        let banded = [
+            "net",
+            "system",
+            "gpu",
+            "disks",
+            "updates",
+            "sound",
+            "bluetooth",
+            "network",
+            "clock",
+            "notifications",
+        ];
+        for size in [crate::fonts::SHIPPED, 1.5 * crate::fonts::SHIPPED] {
+            let mut config = Config::default();
+            config.font.size = size;
+            let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
+            let g = |v| grown(size, v);
+            for name in banded {
+                let c = with_pen(|pen| crate::panel::component(name, &config, fit, pen.fonts));
+                let c = c.unwrap_or_else(|| panic!("no {name}"));
+                let w = c.widget().unwrap();
+                assert_eq!(w.panel_size().0, g(PAIR_WIDTH), "{name} at {size}");
+                let button = (g(PAIR_BUTTON.0), g(PAIR_BUTTON.1));
+                assert_eq!(w.panel_button(), button, "{name} at {size}");
+            }
+        }
+    }
+
+    /// Past two lines, the rest goes on the second, cut short, and never
+    /// past the title's column, which the figures start after.
+    #[test]
+    fn a_band_s_subtitle_takes_two_lines_at_most() {
+        let lines = |under: &str| {
+            with_pen(|pen| {
+                let mut scene = Scene::new();
+                let mut s =
+                    Sheet::new(&mut scene, pen, Point::new(0.0, 0.0), 13.0, 1.0).wide(PAIR_WIDTH);
+                let title = (Symbol::Cpu, "System", Some(under));
+                s.band(title, &[], Family::Sans.into(), PAIR_BIG);
+                subtitle(&scene)
+            })
+        };
+        assert_eq!(lines("AMD Ryzen 7").len(), 1);
+        let long = "AMD Ryzen 9 7950X3D 16-Core Processor with a great deal more past it";
+        let two = lines(long);
+        assert_eq!(two.len(), 2, "{two:?}");
+        for (k, (middle, _)) in two.iter().enumerate() {
+            let line = PAIR_SUBTITLE + k as f32 * PAIR_LINE;
+            assert!((middle - line).abs() < 2.0, "{k}: {middle} for {line}");
+        }
+    }
 
     /// Every panel's heading, which each draws through [`heading`]: its
     /// widget's symbol on the badge, in the set and in the badge's colour.
@@ -595,21 +881,26 @@ mod tests {
         assert_eq!((badge.side, badge.color), (20.0, accent));
     }
 
+    /// On a panel with a heading and on one of two figures alike, though
+    /// the latter has it higher, level with its title.
     #[test]
-    fn the_close_button_fills_the_room_the_heading_keeps_for_it() {
-        let ((), icons) = with_pen(|pen| {
-            drawn(|| {
-                let mut scene = Scene::new();
-                let at = Point::new(WIDTH - BUTTON.0, BUTTON.1);
-                button(&mut scene, pen, at, BUTTON.1, 0.0, false, 1.0);
-                button(&mut scene, pen, at, BUTTON.1, 1.0, false, 1.0);
-            })
-        });
-        let sides: Vec<_> = icons.iter().map(|i| (i.symbol, i.side)).collect();
-        assert_eq!(
-            sides,
-            [(Symbol::Close, BUTTON_ROOM), (Symbol::Pin, BUTTON_ROOM)]
-        );
+    fn the_close_button_fills_the_room_the_heading_keeps_for_it_on_every_panel() {
+        for (from_right, down) in [BUTTON, PAIR_BUTTON] {
+            let ((), icons) = with_pen(|pen| {
+                drawn(|| {
+                    let mut scene = Scene::new();
+                    let at = Point::new(WIDTH - from_right, down);
+                    button(&mut scene, pen, at, from_right, 0.0, false, 1.0);
+                    button(&mut scene, pen, at, from_right, 1.0, false, 1.0);
+                })
+            });
+            let sides: Vec<_> = icons.iter().map(|i| (i.symbol, i.side)).collect();
+            assert_eq!(
+                sides,
+                [(Symbol::Close, BUTTON_ROOM), (Symbol::Pin, BUTTON_ROOM)],
+                "{down} down"
+            );
+        }
     }
 
     /// A note too long for the room its name leaves is cut short, or left

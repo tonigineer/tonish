@@ -29,6 +29,7 @@ use crate::socket::{self, Socket};
 
 mod draw;
 mod gpu;
+mod idle;
 mod input;
 mod keys;
 mod outputs;
@@ -146,9 +147,11 @@ pub fn run(app: Box<dyn App>, options: Options) -> Result<(), String> {
         cursor_shapes: CursorShapeManager::bind(&globals, &qh).ok(),
         viewporter: globals.bind(&qh, 1..=1, ()).ok(),
         fractional_scales: globals.bind(&qh, 1..=1, ()).ok(),
+        idle: idle::Idle::bind(&globals, &qh),
         pointers: Vec::new(),
         keyboards: Vec::new(),
         keymap: None,
+        modifiers: keys::Modifiers::default(),
         // wl_keyboard's version 4 sends its own, and before, these are
         // what compositors commonly use.
         repeat_info: (25, 600),
@@ -194,6 +197,7 @@ pub fn run(app: Box<dyn App>, options: Options) -> Result<(), String> {
             engine.reshape(false);
         }
         engine.follow_app();
+        engine.follow_awake();
         engine.update_popups();
         engine.redraw();
         // Once more for what the app changed in answer to the frames the
@@ -245,6 +249,7 @@ struct Engine {
     /// The layout of the keyboard last given one, which says what keys
     /// type. `None` without libxkbcommon, or before the compositor sends it.
     keymap: Option<keys::Keymap>,
+    modifiers: keys::Modifiers,
     /// How many times a second a held key repeats, and after how many
     /// milliseconds, as the compositor has it, and the key repeating now.
     repeat_info: (i32, i32),
@@ -265,6 +270,9 @@ struct Engine {
     grab_failed: bool,
     /// [`App::wake`]'s answer, and the timer set for it.
     wake: Option<(Instant, RegistrationToken)>,
+    /// Before `outs`, so that the inhibitors are destroyed before their
+    /// surfaces as the engine ends.
+    idle: idle::Idle,
     outs: Vec<Out>,
     app: Box<dyn App>,
     scene: Scene,

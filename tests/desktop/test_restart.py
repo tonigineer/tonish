@@ -33,6 +33,20 @@ def children(pid):
     return found
 
 
+def inhibitors(pid):
+    """The files of logind's inhibitors that `pid` holds open, which hold
+    until they are closed; none without logind."""
+    found = []
+    for fd in Path(f"/proc/{pid}/fd").iterdir():
+        try:
+            target = os.readlink(fd)
+        except OSError:
+            continue
+        if target.startswith("/run/systemd/inhibit/"):
+            found.append(target)
+    return found
+
+
 def installed_over(desktop, program):
     """As just install does: a new file over the one running, which the
     kernel then names deleted for the process that runs it; once the new
@@ -80,6 +94,27 @@ def test_a_restart_leaves_no_child_of_the_old_build():
         assert wait_for(lambda: set(children(pid)) - set(before)), desktop.logged()
         assert not set(before) & set(children(pid)), (before, children(pid))
         assert wait_for(lambda: "Z" not in children(pid).values()), children(pid)
+    finally:
+        desktop.close()
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_staying_awake_lasts_across_a_restart():
+    folder = Path(tempfile.mkdtemp(prefix="tonish-program-"))
+    program = folder / "tonish"
+    shutil.copy(TONISH, program)
+    desktop = Desktop(program=program)
+    try:
+        desktop.wait_for_panels()
+        desktop.msg("awake", "on")
+        installed_over(desktop, program)
+        desktop.wait_for_log("staying awake kept=true")
+        assert desktop.msg("awake") == "on"
+        # The old build's inhibitor went with it, rather than staying
+        # open in the new one.
+        desktop.msg("awake", "off")
+        pid = desktop.tonish.pid
+        assert wait_for(lambda: not inhibitors(pid)), inhibitors(pid)
     finally:
         desktop.close()
         shutil.rmtree(folder, ignore_errors=True)

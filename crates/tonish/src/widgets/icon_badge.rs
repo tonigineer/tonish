@@ -1,7 +1,8 @@
 //! The badges on the corners of the bar's icons: an app that plays on the
 //! speaker, a device on Bluetooth's rune, the VPN and Tailscale on the
 //! network's picture, a power limit on the GPU's chip, unread news on the
-//! updates' box and the count of unseen notifications on the bell. Each is
+//! updates' box, the count of unseen notifications on the bell and a cup on
+//! the power symbol while tonish keeps the machine awake. Each is
 //! a disc in the colour of what it means, what it holds cut out of it in
 //! the bar's colour, ringed by the bar's colour, so that the icon's lines
 //! stop short of it rather than run into it.
@@ -53,6 +54,8 @@ pub(crate) enum Kind {
     PowerUnder,
     /// The GPU's power limit set over its default.
     PowerOver,
+    /// tonish keeping the machine awake.
+    Awake,
 }
 
 /// What a badge holds.
@@ -112,6 +115,7 @@ pub(crate) fn color(pen: &Pen, kind: Kind) -> Rgba {
         Kind::Unseen => (colors.unseen, Role::Bad),
         Kind::PowerUnder => (colors.power_under, Role::Alert),
         Kind::PowerOver => (colors.power_over, Role::Bad),
+        Kind::Awake => (colors.awake, Role::Alert),
     };
     paint.resolve(pen.theme, role.of(pen.theme))
 }
@@ -446,6 +450,7 @@ mod tests {
                 Kind::Unseen,
                 Kind::PowerUnder,
                 Kind::PowerOver,
+                Kind::Awake,
             ]
             .map(|kind| color(pen, kind))
             .to_vec()
@@ -462,6 +467,7 @@ mod tests {
             unseen: paint,
             power_under: paint,
             power_over: paint,
+            awake: paint,
         }
     }
 
@@ -476,10 +482,11 @@ mod tests {
             unseen: Paint::Own(own(5)),
             power_under: Paint::Own(own(6)),
             power_over: Paint::Own(own(7)),
+            awake: Paint::Own(own(8)),
         };
-        assert_eq!(kinds(colors), (1..=7).map(own).collect::<Vec<_>>());
+        assert_eq!(kinds(colors), (1..=8).map(own).collect::<Vec<_>>());
         let text = Theme::builtin().on_surface;
-        assert_eq!(kinds(every(Paint::Role(Role::Text))), [text; 7]);
+        assert_eq!(kinds(every(Paint::Role(Role::Text))), [text; 8]);
     }
 
     #[test]
@@ -493,6 +500,7 @@ mod tests {
             Role::Bad,
             Role::Alert,
             Role::Bad,
+            Role::Alert,
         ];
         let want: Vec<Rgba> = roles.iter().map(|r| r.of(&t)).collect();
         assert_eq!(kinds(every(Paint::Scheme)), want);

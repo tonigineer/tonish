@@ -7,6 +7,7 @@ use crate::icons::sets::IconSet;
 use crate::icons::symbols::{Drawn, INK, drawn};
 use crate::testing::with_pen;
 use crate::theme::Theme;
+use crate::widgets::graph::{Span, View};
 
 fn system(fit: Fit) -> Stats {
     system_of(&Config::default(), fit, 13.0)
@@ -25,6 +26,15 @@ fn system_of(c: &Config, fit: Fit, size: f32) -> Stats {
 fn gpu_of(c: &Config, fit: Fit, size: f32) -> Stats {
     let (symbols, meters) = (Symbols::from_config(c), Meters::from_config(&c.widgets));
     with_pen(|pen| Stats::gpu(&c.gpu, &symbols, &meters, fit, size, pen.fonts))
+}
+
+fn disks(fit: Fit) -> Stats {
+    disks_of(&Config::default(), fit, 13.0)
+}
+
+fn disks_of(c: &Config, fit: Fit, size: f32) -> Stats {
+    let (symbols, meters) = (Symbols::from_config(c), Meters::from_config(&c.widgets));
+    with_pen(|pen| Stats::disks(&c.disks, &symbols, &meters, fit, size, pen.fonts))
 }
 
 /// Every shape `draw` pushes, inside `[p0, p1]` to within half a pixel.
@@ -60,10 +70,12 @@ fn every_look(fit: Fit) -> Vec<Stats> {
                     let mut c = Config::default();
                     (c.system.label, c.system.meter, c.system.values) = (label, meter, values);
                     (c.gpu.label, c.gpu.meter, c.gpu.values) = (label, meter, values);
+                    (c.disks.label, c.disks.meter, c.disks.values) = (label, meter, values);
                     c.gpu.meter_length = 60.0;
                     c.widgets.meter_style = style;
                     all.push(system_of(&c, fit, 13.0));
                     all.push(gpu_of(&c, fit, 13.0));
+                    all.push(disks_of(&c, fit, 13.0));
                 }
             }
         }
@@ -185,21 +197,186 @@ fn each_panel_draws_inside_its_card_with_figures_or_without() {
         tried: true,
         ..GpuReading::default()
     });
+    let no_disks = Reading::Disks(DisksReading {
+        tried: true,
+        ..DisksReading::default()
+    });
     let cases = [
         (system(fit), system(fit).made_up(100.0)),
         (system(fit), Reading::System(SystemReading::default())),
         (gpu(fit), gpu(fit).made_up(100.0)),
         (gpu(fit), no_gpu),
+        (disks(fit), disks(fit).made_up(100.0)),
+        (disks(fit), Reading::Disks(DisksReading::default())),
+        (disks(fit), no_disks),
     ];
     for (stats, reading) in cases {
+        // The disks' panel is as tall as the reading's lines.
+        if let Reading::Disks(r) = &reading {
+            disks_reading(r.clone());
+        }
         let (w, h) = stats.panel_size();
         let rect = [Point::new(50.0, 60.0), Point::new(50.0 + w, 60.0 + h)];
-        let n = drawn_inside(
-            |scene| with_pen(|pen| stats.draw_card(scene, rect, 1.0, pen, &reading, None)),
-            rect,
-        );
-        assert!(n >= 2);
+        // Zoomed into the past too, with its strip and its Live button.
+        for window in [opening(&stats), past(&reading)] {
+            let n = drawn_inside(
+                |scene| {
+                    with_pen(|pen| stats.draw_card(scene, rect, 1.0, pen, (&reading, window), None))
+                },
+                rect,
+            );
+            assert!(n >= 2);
+        }
     }
+}
+
+/// The window `stats`'s panel opens with, which follows now.
+fn opening(stats: &Stats) -> Span {
+    stats.zoom.borrow_mut().window(Instant::now())
+}
+
+/// A window of 40 readings that ends 30 before the newest of `r`, the
+/// strip from a tenth to a fifth of what is kept.
+fn past(r: &Reading) -> Span {
+    let taken = match r {
+        Reading::System(s) => s.taken,
+        Reading::Gpu(g) => g.taken,
+        Reading::Disks(d) => d.taken,
+    };
+    Span {
+        places: 40,
+        end: End::At(taken.saturating_sub(30)),
+        view: View {
+            within: [0.1, 0.2],
+            live: false,
+            moved: true,
+        },
+    }
+}
+
+/// The system's panel on its card at the corner, drawn once as the shell
+/// draws it, with a made-up reading 1000 s in, which tells its zoom how
+/// many readings there are and where the graph's columns are.
+fn system_panel() -> (Stats, [Point; 2]) {
+    let stats = system(Fit::new(Orientation::Horizontal, 40.0));
+    let (w, h) = stats.panel_size();
+    let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
+    let window = opening(&stats);
+    let reading = stats.made_up(1000.0);
+    let mut scene = Scene::new();
+    with_pen(|pen| stats.draw_card(&mut scene, rect, 1.0, pen, (&reading, window), None));
+    (stats, rect)
+}
+
+/// The middle of `[p0, p1]`.
+fn middle([p0, p1]: [Point; 2]) -> Point {
+    Point::new((p0.x + p1.x) / 2.0, (p0.y + p1.y) / 2.0)
+}
+
+/// On the band above the graph, and on the line under it, the wheel
+/// zooms nothing.
+#[test]
+fn the_wheel_over_the_graph_zooms_it_and_elsewhere_does_not() {
+    let (stats, rect) = system_panel();
+    let frame @ [f0, f1] = stats.graph_frame(rect[0]);
+    let x = middle(frame).x;
+    for at in [Point::new(x, f0.y - 10.0), Point::new(x, f1.y + 20.0)] {
+        assert!(!stats.zoom_panel(at, rect, -1.0), "{at:?}");
+        assert!(!stats.panel_moving());
+    }
+    assert!(stats.zoom_panel(middle(frame), rect, -1.0));
+    assert!(stats.panel_moving(), "on its way to the narrower span");
+    assert!(!stats.zoom.borrow().following(), "into the past");
+    assert_eq!(stats.zoom.borrow_mut().rest().places, 44);
+}
+
+#[test]
+fn a_press_on_live_follows_now_again() {
+    let (stats, rect) = system_panel();
+    let frame = stats.graph_frame(rect[0]);
+    let live = middle(graph::live_button(frame, stats.size));
+    assert!(!stats.pressable(live, rect), "none while it follows now");
+    let left = engine::Button::Left;
+    assert_eq!(stats.press_panel(live, rect, left), Pressed::Nothing);
+    stats.zoom_panel(middle(frame), rect, -1.0);
+    assert!(stats.pressable(live, rect));
+    assert_eq!(stats.press_panel(live, rect, left), Pressed::Redraw);
+    assert!(stats.zoom.borrow().following());
+    let w = stats.zoom.borrow_mut().rest();
+    assert_eq!((w.places, w.end), (44, End::Behind(0)), "at the same span");
+}
+
+/// Ten times a second while its graph follows now, so that its columns
+/// glide; at each reading once it shows a window in the past, whose
+/// columns stand; and at each reading with the panel shut.
+#[test]
+fn a_panel_zoomed_into_the_past_is_drawn_at_each_reading() {
+    let (stats, rect) = system_panel();
+    let now = jiff::Zoned::now();
+    assert_eq!(stats.next_change(&now), Some(stats.sample), "shut");
+    stats.shown.set(true);
+    assert_eq!(stats.next_change(&now), Some(graph::SLIDE_EVERY));
+    stats.zoom_panel(middle(stats.graph_frame(rect[0])), rect, -1.0);
+    assert_eq!(stats.next_change(&now), Some(stats.sample), "in the past");
+}
+
+/// So that the panel opens at `duration`, following now.
+#[test]
+fn closing_the_panel_forgets_the_zoom() {
+    let (stats, rect) = system_panel();
+    let frame = stats.graph_frame(rect[0]);
+    stats.zoom_panel(middle(frame), rect, -2.0);
+    stats.panel_closed();
+    assert!(!stats.panel_moving());
+    let w = stats.zoom.borrow_mut().window(Instant::now());
+    assert_eq!((w.places, w.end), (60, End::Behind(0)));
+    assert!(w.view.live && !w.view.moved);
+}
+
+/// Between two readings, a graph that follows now slides its columns
+/// along, and one in the past keeps them where they are.
+#[test]
+fn a_window_in_the_past_draws_its_columns_standing() {
+    let stats = system(Fit::new(Orientation::Horizontal, 40.0));
+    let (w, h) = stats.panel_size();
+    let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
+    let theme = Theme::builtin();
+    let hue = |c: Rgba| (c.r, c.g, c.b);
+    let hues = [hue(theme.primary), hue(theme.secondary)];
+    let columns = |window: Span, since: f32| {
+        let reading = Reading::System(SystemReading {
+            at: Some(Instant::now() - Duration::from_secs_f32(since)),
+            ..SystemReading::made_up(100.0, 61, 1.0)
+        });
+        let mut scene = Scene::new();
+        with_pen(|pen| stats.draw_card(&mut scene, rect, 1.0, pen, (&reading, window), None));
+        let frame = stats.graph_frame(rect[0]);
+        (scene.shapes.iter())
+            .filter(|s| hues.contains(&hue(s.color())) && inside(frame, s.bounds()[0]))
+            .map(|s| s.bounds())
+            .collect::<Vec<_>>()
+    };
+    let following = Span {
+        places: 60,
+        end: End::Behind(0),
+        view: View {
+            within: [0.99, 1.0],
+            live: true,
+            moved: false,
+        },
+    };
+    let standing = Span {
+        end: End::At(71),
+        view: View {
+            within: [0.98, 0.99],
+            live: false,
+            moved: true,
+        },
+        ..following
+    };
+    assert!(!columns(following, 0.2).is_empty());
+    assert_ne!(columns(following, 0.2), columns(following, 0.7), "sliding");
+    assert_eq!(columns(standing, 0.2), columns(standing, 0.7), "standing");
 }
 
 #[test]
@@ -210,6 +387,10 @@ fn a_panel_grows_with_the_bar_s_text() {
     let large = system_of(&c, fit, 26.0);
     let (w, h) = small.panel_size();
     assert_eq!(large.panel_size(), (2.0 * w, 2.0 * h));
+    let small = disks(fit);
+    disks_reading(DisksReading::made_up(100.0, small.graph, 1.0));
+    let (w, h) = small.panel_size();
+    assert_eq!(disks_of(&c, fit, 26.0).panel_size(), (2.0 * w, 2.0 * h));
 }
 
 #[test]
@@ -233,7 +414,7 @@ fn the_system_s_hover_leads_with_the_cpu_and_its_last_minute() {
     assert_eq!(stats.minute(), 30);
     let r = SystemReading::made_up(100.0, 30, 2.0);
     let (cpu, history, taken) = (r.cpu, r.history.clone(), r.taken);
-    let memory = crate::units::gib_of(r.memory.used(), r.memory.total);
+    let memory = crate::units::binary_of(r.memory.used(), r.memory.total);
     let h = stats.hover_of(Reading::System(r)).unwrap();
     let [(_, lead), (_, mem), _] = h.figures()[..] else {
         panic!("{:?}", h.figures());
@@ -331,7 +512,7 @@ fn a_made_up_reading_follows_the_pace_it_is_read_at() {
     assert_ne!(shares(10.1), shares(12.1));
     match stats.made_up(10.0) {
         Reading::System(s) => assert_eq!(s.history.len(), stats.graph),
-        Reading::Gpu(_) => unreachable!(),
+        Reading::Gpu(_) | Reading::Disks(_) => unreachable!(),
     }
     // As many readings as the graphs' duration holds at that pace.
     assert_eq!(stats.graph as f32, c.system.duration / 2.0);
@@ -400,7 +581,7 @@ fn the_alert_colour_starts_at_the_settings_share() {
 }
 
 #[test]
-fn a_long_history_draws_a_column_for_every_pixel_and_a_half_at_most() {
+fn a_long_history_draws_no_more_columns_than_the_traffic_s_step_leaves_room_for() {
     let fit = Fit::new(Orientation::Horizontal, 40.0);
     let shapes = |duration: f32| {
         let mut c = Config::default();
@@ -410,11 +591,15 @@ fn a_long_history_draws_a_column_for_every_pixel_and_a_half_at_most() {
         let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
         let mut scene = Scene::new();
         let reading = stats.made_up(100.0);
-        with_pen(|pen| stats.draw_card(&mut scene, rect, 1.0, pen, &reading, None));
+        let window = opening(&stats);
+        with_pen(|pen| stats.draw_card(&mut scene, rect, 1.0, pen, (&reading, window), None));
         scene.shapes.len()
     };
-    // Two graphs about a hundred pixels wide, two shapes a column.
-    assert!(shapes(300.0) - shapes(20.0) < 2 * 2 * 70);
+    // One graph 400 pixels wide, a column at most every 3.5 of them, each
+    // up to four shapes: its halves above and below the middle line, and
+    // the wash behind each.
+    let most = 4 * (400.0 / 3.5) as usize;
+    assert!(shapes(3600.0) - shapes(20.0) < most);
     assert!(shapes(300.0) > shapes(20.0));
 }
 
@@ -448,7 +633,10 @@ fn the_power_limit_picked_on_its_track_is_set_only_by_set() {
     let at = |watts: f32| Point::new(t0.x + (t1.x - t0.x) * (watts - 150.0) / 400.0, mid);
     let ran = || std::fs::read_to_string(folder.path().join("args")).unwrap_or_default();
 
-    assert_eq!(g.press_panel(at(300.0), rect), Pressed::Redraw);
+    assert_eq!(
+        g.press_panel(at(300.0), rect, engine::Button::Left),
+        Pressed::Redraw
+    );
     assert_eq!(g.pending.get(), Some(300.0));
     g.drag_power(at(350.0), rect[0]);
     assert_eq!(g.pending.get(), Some(350.0), "a drag picks too");
@@ -459,24 +647,30 @@ fn the_power_limit_picked_on_its_track_is_set_only_by_set() {
 
     let [cancel, set] = g.power_buttons(rect[0]);
     let middle = |[a, b]: [Point; 2]| Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
-    assert_eq!(g.press_panel(middle(cancel), rect), Pressed::Redraw);
+    assert_eq!(
+        g.press_panel(middle(cancel), rect, engine::Button::Left),
+        Pressed::Redraw
+    );
     assert_eq!(g.pending.get(), None);
     assert!(
         !g.pressable(middle(set), rect),
         "no buttons without a limit picked"
     );
 
-    g.press_panel(at(450.0), rect);
+    g.press_panel(at(450.0), rect, engine::Button::Left);
     g.release_panel();
-    assert_eq!(g.press_panel(middle(set), rect), Pressed::Redraw);
+    assert_eq!(
+        g.press_panel(middle(set), rect, engine::Button::Left),
+        Pressed::Redraw
+    );
     assert_eq!(g.pending.get(), None);
     ready(92);
     assert_eq!(ran(), "-i 92 -pl 450\n");
 }
 
-/// The heading and the two tiles' marks, the CPU's and the memory's.
+/// The band's picture, the panel's one icon.
 #[test]
-fn the_stats_tiles_take_the_set() {
+fn the_stats_panel_s_picture_takes_the_set() {
     let fit = Fit::new(Orientation::Horizontal, 40.0);
     let stats = system(fit);
     let (w, h) = stats.panel_size();
@@ -484,11 +678,12 @@ fn the_stats_tiles_take_the_set() {
     let reading = stats.made_up(100.0);
     let ((), icons) = with_pen(|pen| {
         pen.icons.set = IconSet::Plump;
-        drawn(|| stats.draw_card(&mut Scene::new(), rect, 1.0, pen, &reading, None))
+        let window = opening(&stats);
+        drawn(|| stats.draw_card(&mut Scene::new(), rect, 1.0, pen, (&reading, window), None))
     });
     assert!(icons.iter().all(|d| d.set == IconSet::Plump));
     let symbols: Vec<_> = icons.iter().map(|d| d.symbol).collect();
-    assert_eq!(symbols[..3], [Symbol::Cpu, Symbol::Cpu, Symbol::Memory]);
+    assert_eq!(symbols, [Symbol::Cpu]);
 }
 
 /// The box is what the settings make it, and the picture fills it on a
@@ -706,4 +901,72 @@ fn at_its_default_the_gpu_shows_no_badge() {
     let (_, icons) = bar_of(&gpu_at_limit(103, 500.0), None);
     assert!(!icons.is_empty());
     assert!(!icons.iter().any(|d| d.symbol == Symbol::Bolt));
+}
+
+/// The disks, a reading of them as `r`, which the thread would give them.
+fn disks_reading(r: DisksReading) {
+    sample::pretend_disks(r);
+}
+
+/// `tonish msg disks`: before two readings, that it reads, and on a
+/// machine without disks, so.
+#[test]
+fn msg_disks_prints_the_fullest_filesystem_s_share_and_the_busiest_drive_s_activity() {
+    let stats = disks(Fit::new(Orientation::Horizontal, 40.0));
+    let now = Zoned::now();
+    disks_reading(DisksReading::default());
+    assert_eq!(stats.show(&now), "reading");
+    let r = DisksReading::made_up(100.0, 60, 1.0);
+    let (space, busy) = (r.fullest().unwrap().space.share(), r.busiest());
+    disks_reading(r);
+    let said = format!("disk {} i/o {}", percent(space), percent(busy));
+    assert_eq!(stats.show(&now), said);
+    disks_reading(DisksReading {
+        tried: true,
+        ..DisksReading::default()
+    });
+    assert_eq!(stats.show(&now), "no disks");
+}
+
+/// By its mount point, with no trend under it, as space hardly moves in a
+/// minute; then the activity, the rates, the other filesystems, the
+/// fullest first, and once a panel has read them, the hottest drive.
+#[test]
+fn the_disks_hover_leads_with_the_fullest_filesystem() {
+    let stats = disks(Fit::new(Orientation::Horizontal, 40.0));
+    let r = DisksReading::made_up(100.0, stats.minute(), 1.0);
+    let fullest = r.fullest().unwrap().clone();
+    let mut others: Vec<_> = (r.filesystems.iter())
+        .filter(|f| f.point != fullest.point)
+        .collect();
+    others.sort_by(|a, b| b.space.share().total_cmp(&a.space.share()));
+    let others: Vec<String> = others.iter().map(|f| f.point.clone()).collect();
+    let hottest = (r.drives.iter().filter_map(|d| d.temperature)).fold(f32::MIN, f32::max);
+    let busy = percent(r.busiest());
+    let h = stats.hover_of(Reading::Disks(r.clone())).unwrap();
+    let figures: Vec<(String, String)> = (h.figures().iter())
+        .map(|(label, value)| ((*label).to_owned(), (*value).to_owned()))
+        .collect();
+    let n = figures.len();
+    assert_eq!(figures[0], (fullest.point, percent(fullest.space.share())));
+    assert_eq!(figures[1], ("Activity".to_owned(), busy));
+    assert_eq!(figures[2].0, "Read · write");
+    let rest: Vec<&String> = figures[3..n - 1].iter().map(|(label, _)| label).collect();
+    assert_eq!(rest, others.iter().collect::<Vec<_>>());
+    let last = ("Hottest".to_owned(), format!("{hottest:.0} °C"));
+    assert_eq!(figures[n - 1], last);
+    assert!(h.minute().is_none(), "no trend");
+    let mut cold = r.clone();
+    cold.drives.iter_mut().for_each(|d| d.temperature = None);
+    let h = stats.hover_of(Reading::Disks(cold)).unwrap();
+    assert!(h.figures().iter().all(|(label, _)| *label != "Hottest"));
+    let unread = DisksReading { read: false, ..r };
+    let h = stats.hover_of(Reading::Disks(unread)).unwrap();
+    assert_eq!(h.figures(), [("DISK", "reading…")]);
+    let none = DisksReading {
+        tried: true,
+        ..DisksReading::default()
+    };
+    let h = stats.hover_of(Reading::Disks(none)).unwrap();
+    assert_eq!(h.figures(), [("DISK", "no disks")]);
 }

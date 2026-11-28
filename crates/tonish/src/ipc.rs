@@ -42,6 +42,11 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: Action,
     },
+    /// The disks on the bar: print the fullest filesystem's share and the busiest drive's activity, or open, close or toggle its panel
+    Disks {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
     /// The operating system's logo on the bar: print the system's name, or open, close or toggle its panel
     Os {
         #[arg(value_enum, default_value_t)]
@@ -66,6 +71,16 @@ pub enum Message {
     },
     /// How Hyprland tiles the workspace in view on the focused monitor: read it again and print the layout, which shows a change on the bar at once, as Hyprland tells none
     Layout,
+    /// The power menu: print the entries the machine can do, open, close or toggle the menu, or run an entry at once, without the menu or its countdown
+    Power {
+        #[arg(value_enum, default_value_t)]
+        action: PowerAction,
+    },
+    /// Stay awake: print whether tonish keeps the machine awake, or turn it on, off or over
+    Awake {
+        #[arg(value_enum, default_value_t)]
+        action: Switch,
+    },
     /// Switch to the profile NAME, or print the active profile and the others
     Profile {
         /// The profile's name, which may have spaces in it
@@ -110,7 +125,92 @@ pub enum NotificationAction {
     DndOff,
 }
 
+/// What the power menu answers to, as in `tonish msg power toggle`, and its
+/// entries, as in `tonish msg power sleep`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+#[value(rename_all = "snake_case")]
+pub enum PowerAction {
+    /// Print the entries the machine can do, by name
+    #[default]
+    Show,
+    /// Open the menu, out of the right edge of the monitor the pointer was last on
+    Open,
+    /// Close the menu
+    Close,
+    /// Open the menu, or close it if it is open
+    Toggle,
+    /// Lock the screen
+    Lock,
+    /// Log out
+    Logout,
+    /// Sleep
+    Sleep,
+    /// Sleep, with what runs kept on the disk too, should the power go
+    HybridSleep,
+    /// Sleep, and hibernate after a while
+    SleepThenHibernate,
+    /// Hibernate
+    Hibernate,
+    /// Restart
+    Restart,
+    /// Restart into the firmware's setup
+    Firmware,
+    /// Power off
+    PowerOff,
+}
+
+/// What a switch of the shell's answers to, as in `tonish msg awake toggle`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum Switch {
+    /// Print whether it is on or off
+    #[default]
+    Show,
+    /// Turn it on
+    On,
+    /// Turn it off
+    Off,
+    /// Turn it on if it is off, or off if it is on, and print which
+    Toggle,
+}
+
+impl PowerAction {
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .expect("no action is hidden from clap")
+            .get_name()
+            .to_owned()
+    }
+
+    /// The menu's entry it runs, if it runs one.
+    pub fn entry(self) -> Option<crate::widgets::power::Entry> {
+        use crate::widgets::power::Entry;
+        match self {
+            PowerAction::Show | PowerAction::Open | PowerAction::Close | PowerAction::Toggle => {
+                None
+            }
+            PowerAction::Lock => Some(Entry::Lock),
+            PowerAction::Logout => Some(Entry::Logout),
+            PowerAction::Sleep => Some(Entry::Sleep),
+            PowerAction::HybridSleep => Some(Entry::HybridSleep),
+            PowerAction::SleepThenHibernate => Some(Entry::SleepThenHibernate),
+            PowerAction::Hibernate => Some(Entry::Hibernate),
+            PowerAction::Restart => Some(Entry::Restart),
+            PowerAction::Firmware => Some(Entry::Firmware),
+            PowerAction::PowerOff => Some(Entry::PowerOff),
+        }
+    }
+}
+
 impl NotificationAction {
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .expect("no action is hidden from clap")
+            .get_name()
+            .to_owned()
+    }
+}
+
+impl Switch {
     pub fn name(self) -> String {
         self.to_possible_value()
             .expect("no action is hidden from clap")
@@ -146,12 +246,15 @@ impl Message {
             Message::Net { action } => format!("net {}", action.name()),
             Message::System { action } => format!("system {}", action.name()),
             Message::Gpu { action } => format!("gpu {}", action.name()),
+            Message::Disks { action } => format!("disks {}", action.name()),
             Message::Os { action } => format!("os {}", action.name()),
             Message::Sound { action } => format!("sound {}", action.name()),
             Message::Launcher { action } => format!("launcher {}", action.name()),
             Message::Vim => "vim".into(),
             Message::Notifications { action } => format!("notifications {}", action.name()),
             Message::Layout => "layout".into(),
+            Message::Power { action } => format!("power {}", action.name()),
+            Message::Awake { action } => format!("awake {}", action.name()),
             Message::Profile { name } if name.is_empty() => "profile".into(),
             Message::Profile { name } => format!("profile {}", name.join(" ")),
         }
@@ -234,6 +337,9 @@ mod tests {
         }
         for &action in NotificationAction::value_variants() {
             messages.push(Message::Notifications { action });
+        }
+        for &action in Switch::value_variants() {
+            messages.push(Message::Awake { action });
         }
         for message in messages {
             assert_eq!(Message::parse(&message.line()), Some(message));

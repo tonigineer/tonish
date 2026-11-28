@@ -513,6 +513,29 @@ impl Look {
     fn fitted(&self, depth: f32) -> Edges {
         self.edges.fit(depth, Side::Left)
     }
+
+    /// How long a box `columns` large is along its edge with the concave
+    /// corners it hangs by.
+    fn hung(&self, (depth, length): (f32, f32)) -> f32 {
+        length + 2.0 * self.fitted(depth).inverse_radius
+    }
+
+    /// As it hangs from a card rather than from the monitor's edge: one
+    /// with the card in the card's colour, whatever the frame's.
+    pub(crate) fn on_card(self) -> Self {
+        Self {
+            frame: None,
+            ..self
+        }
+    }
+}
+
+/// How long the levels' box is along its edge, with the concave corners it
+/// hangs by, as `config` has it, with `fonts` set to the bar's font: the
+/// least room a card's straight side gives it, to hang from there.
+pub(crate) fn hung_length(config: &Config, fonts: &mut Fonts) -> f32 {
+    let look = Look::new(config);
+    look.hung(look.measure(fonts))
 }
 
 /// The indicator's surface as `showing` has it, on a monitor whose right
@@ -521,12 +544,9 @@ impl Look {
 pub(crate) fn surface(showing: &Showing, look: &Look, right: &Edge) -> SurfaceSpec {
     match showing.form {
         Form::Columns => {
-            let (depth, length) = showing.columns;
+            let (depth, _) = showing.columns;
             let inset = right.screen.0 - right.edge;
-            let (w, h) = (
-                inset + depth + 1.0,
-                length + 2.0 * look.fitted(depth).inverse_radius,
-            );
+            let (w, h) = (inset + depth + 1.0, look.hung(showing.columns));
             let middle = (right.straight.0 + right.straight.1) / 2.0;
             SurfaceSpec {
                 name: "indicator",
@@ -554,6 +574,22 @@ pub(crate) fn surface(showing: &Showing, look: &Look, right: &Edge) -> SurfaceSp
     }
 }
 
+/// The edge the levels hang from on their own surface `size` large, as
+/// [`surface`] lays it on a monitor whose right edge is `right`: the
+/// surface's right side is the monitor's, so the edge is as far in from it
+/// as `right` is from the monitor's, and runs straight the whole surface
+/// long.
+pub(crate) fn surface_edge(size: (f32, f32), right: &Edge) -> Edge {
+    Edge {
+        side: Side::Left,
+        edge: size.0 - (right.screen.0 - right.edge),
+        overlap: right.overlap,
+        screen: size,
+        straight: (0.0, size.1),
+        bar: None,
+    }
+}
+
 /// The strip along the monitor's right edge that brings the indicator
 /// out, beside `right`'s straight part: off the monitor's corners, and off
 /// the end of a bar along the top, so that a pointer pushed into the corner
@@ -574,10 +610,9 @@ pub(crate) fn edge_surface(right: &Edge) -> SurfaceSpec {
     }
 }
 
-/// The levels laid out on a surface `size` large, out of the monitor's
-/// right edge `right`.
+/// The levels laid out out of an edge, in the coordinates they are drawn
+/// in, centred along its straight part.
 struct Columns {
-    /// The edge, on the surface.
     edge: Edge,
     depth: f32,
     /// The box's ends along the edge.
@@ -593,24 +628,16 @@ struct Columns {
 }
 
 impl Columns {
-    /// In a box `columns` large, across and along the edge.
-    fn new(look: &Look, columns: (f32, f32), size: (f32, f32), right: &Edge) -> Self {
+    /// In a box `columns` large, across and along `edge`.
+    fn new(look: &Look, columns: (f32, f32), edge: &Edge) -> Self {
         let (depth, length) = columns;
         let (em, padding) = (look.em, look.padding);
-        let edge = Edge {
-            side: Side::Left,
-            edge: size.0 - (right.screen.0 - right.edge),
-            overlap: right.overlap,
-            screen: size,
-            straight: (0.0, size.1),
-            bar: None,
-        };
-        let start = (size.1 - length) / 2.0;
+        let start = (edge.straight.0 + edge.straight.1 - length) / 2.0;
         let column = COLUMN * em;
         let first = start + padding;
         let second = first + column + 2.0 * padding;
         Self {
-            edge,
+            edge: *edge,
             depth,
             along: (start, start + length),
             edges: look.fitted(depth),
@@ -667,18 +694,17 @@ impl Columns {
 
 // ── Pointer ─────────────────────────────────────────────────────────────────
 
-/// The wheel at `at` on the indicator as `showing` has it, `size` large on
-/// a monitor whose right edge is `right`: the level under it turns `steps`
+/// The wheel at `at` on the indicator as `showing` has it, hanging from
+/// `edge`, in the coordinates `at` is in: the level under it turns `steps`
 /// notches, as the widget's wheel turns it. Returns whether one did.
 pub(crate) fn scroll(
     showing: &Showing,
     look: &Look,
-    size: (f32, f32),
-    right: &Edge,
+    edge: &Edge,
     at: (f32, f32),
     steps: f32,
 ) -> bool {
-    let Some((t, _)) = Columns::new(look, showing.columns, size, right).hit(at) else {
+    let Some((t, _)) = Columns::new(look, showing.columns, edge).hit(at) else {
         return false;
     };
     pulse::step(t, -steps.signum() * look.step, look.most);
@@ -687,14 +713,8 @@ pub(crate) fn scroll(
 
 /// A click at `at`: on a level's icon, it mutes the level, or unmutes it.
 /// Returns whether it did.
-pub(crate) fn press(
-    showing: &Showing,
-    look: &Look,
-    size: (f32, f32),
-    right: &Edge,
-    at: (f32, f32),
-) -> bool {
-    match Columns::new(look, showing.columns, size, right).hit(at) {
+pub(crate) fn press(showing: &Showing, look: &Look, edge: &Edge, at: (f32, f32)) -> bool {
+    match Columns::new(look, showing.columns, edge).hit(at) {
         Some((t, true)) => {
             pulse::toggle_mute(t);
             true
@@ -704,31 +724,26 @@ pub(crate) fn press(
 }
 
 /// Whether a click at `at` does something.
-pub(crate) fn pressable(
-    showing: &Showing,
-    look: &Look,
-    size: (f32, f32),
-    right: &Edge,
-    at: (f32, f32),
-) -> bool {
+pub(crate) fn pressable(showing: &Showing, look: &Look, edge: &Edge, at: (f32, f32)) -> bool {
     matches!(
-        Columns::new(look, showing.columns, size, right).hit(at),
+        Columns::new(look, showing.columns, edge).hit(at),
         Some((_, true))
     )
 }
 
+/// The levels' box as far as it has come out of `edge`, which takes the
+/// pointer where no surface of its own bounds it.
+pub(crate) fn bounds(showing: &Showing, look: &Look, edge: &Edge) -> [Point; 2] {
+    let c = Columns::new(look, showing.columns, edge);
+    let deep = c.depth * showing.spring.value.clamp(0.0, 1.0);
+    c.edge.rect((c.along.0, 0.0), (c.along.1, deep))
+}
+
 /// The middle of `target`'s icon on the indicator as `showing` has it,
-/// `size` large on a monitor whose right edge is `right`, for the shell's
-/// tests.
+/// hanging from `edge`, for the shell's tests.
 #[cfg(test)]
-pub(crate) fn icon(
-    showing: &Showing,
-    look: &Look,
-    size: (f32, f32),
-    right: &Edge,
-    target: Target,
-) -> (f32, f32) {
-    let c = Columns::new(look, showing.columns, size, right);
+pub(crate) fn icon(showing: &Showing, look: &Look, edge: &Edge, target: Target) -> (f32, f32) {
+    let c = Columns::new(look, showing.columns, edge);
     let (_, top) = c.tops.into_iter().find(|(t, _)| *t == target).unwrap();
     let at = c.icon(top);
     (at.x, at.y)
@@ -736,22 +751,22 @@ pub(crate) fn icon(
 
 // ── Drawing ─────────────────────────────────────────────────────────────────
 
-/// The indicator as `showing` has it now, on a surface `size` large, on a
-/// monitor whose right edge is `right`. Nothing while the sound is not to
-/// be read.
+/// The indicator as `showing` has it now: the levels hanging from `edge`,
+/// or the line along the bottom of a surface `size` large. Nothing while
+/// the sound is not to be read.
 pub(crate) fn draw(
     scene: &mut Scene,
     pen: &mut Pen,
     showing: &Showing,
     look: &Look,
     size: (f32, f32),
-    right: &Edge,
+    edge: &Edge,
 ) {
     let Some(Ok(a)) = pulse::audio() else {
         return;
     };
     match showing.form {
-        Form::Columns => draw_columns(scene, pen, &a, showing, look, size, right),
+        Form::Columns => draw_columns(scene, pen, &a, showing, look, edge),
         Form::Line => draw_line(scene, pen.theme, &a, showing, look, size),
     }
 }
@@ -765,11 +780,10 @@ fn draw_columns(
     a: &Audio,
     showing: &Showing,
     look: &Look,
-    size: (f32, f32),
-    right: &Edge,
+    edge: &Edge,
 ) {
     let t = pen.theme.clone();
-    let c = Columns::new(look, showing.columns, size, right);
+    let c = Columns::new(look, showing.columns, edge);
     let grow = showing.spring.value;
     let deep = c.depth * grow.max(0.0);
     let radius = c.edges.radii[0];
@@ -1282,9 +1296,10 @@ mod tests {
     /// drawn.
     fn columns(a: &Audio, s: &Showing, look: &Look) -> (Picture, Vec<Drawn>, Scene) {
         let size = size(s, look);
+        let edge = surface_edge(size, &right());
         let mut scene = Scene::new();
         let ((), icons) =
-            with_pen(|pen| drawn(|| draw_columns(&mut scene, pen, a, s, look, size, &right())));
+            with_pen(|pen| drawn(|| draw_columns(&mut scene, pen, a, s, look, &edge)));
         (Picture::paint(size, 1.0, &scene.shapes), icons, scene)
     }
 
@@ -1298,7 +1313,7 @@ mod tests {
 
     /// The levels' layout on the surface `s` and `look` give.
     fn laid(s: &Showing, look: &Look) -> Columns {
-        Columns::new(look, s.columns, size(s, look), &right())
+        Columns::new(look, s.columns, &surface_edge(size(s, look), &right()))
     }
 
     fn pixel(p: &Picture, x: f32, y: f32) -> [u8; 4] {

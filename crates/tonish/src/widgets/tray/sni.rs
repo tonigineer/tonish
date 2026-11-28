@@ -89,8 +89,26 @@ struct State {
     updates: Option<mpsc::Sender<Update>>,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The items a test gives its tray in place of those read, per thread,
+    /// so that tests running beside it don't see them.
+    static PRETENDED: std::cell::RefCell<Option<Vec<Item>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Has [`items`] give `items` on this thread, as if the tray's thread had
+/// read them.
+#[cfg(test)]
+pub(super) fn pretend(items: Vec<Item>) {
+    PRETENDED.set(Some(items));
+}
+
 /// The items as last read.
 pub(super) fn items() -> Vec<Item> {
+    #[cfg(test)]
+    if let Some(items) = PRETENDED.with_borrow(Clone::clone) {
+        return items;
+    }
     lock(&ITEMS).clone()
 }
 
@@ -632,8 +650,10 @@ mod tests {
     use engine::Button;
 
     use super::super::Tray;
+    use super::super::view::{Showing, view};
     use super::*;
     use crate::config::Config;
+    use crate::icons::symbols::Symbols;
     use crate::panel::Orientation;
     use crate::widgets::{BarPress, Fit, Widget};
 
@@ -655,7 +675,7 @@ mod tests {
     #[test]
     fn the_tray_s_menu_is_never_fetched_on_the_drawing_thread() {
         let key = "org.example.App/StatusNotifierItem";
-        *lock(&ITEMS) = vec![Item {
+        pretend(vec![Item {
             key: key.into(),
             title: "App".into(),
             status: "Active".into(),
@@ -663,15 +683,19 @@ mod tests {
             menu: true,
             is_menu: false,
             tooltip: String::new(),
-        }];
+        }]);
         let config = Config::default();
         let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
-        let tray = Tray::new(&config.tray, config.font.size, fit);
+        let symbols = Symbols::from_config(&config);
+        let tray = Tray::new(&config.tray, &symbols, config.font.size, fit);
         assert_eq!(tray.press_bar(0.0, Button::Right), BarPress::Panel);
-        let open = |tray: &Tray| (tray.open.borrow().as_ref()).map(|o| (o.read, o.entries.clone()));
-        assert_eq!(open(&tray), Some((None, Vec::new())), "asking the app");
+        let open = || match &view().showing {
+            Some(Showing::Menu(o)) => Some((o.read, o.entries.clone())),
+            _ => None,
+        };
+        assert_eq!(open(), Some((None, Vec::new())), "asking the app");
         keep_menu(key.into(), Ok(vec![entry("Quit")]));
         tray.panel_size();
-        assert_eq!(open(&tray), Some((Some(0), vec![entry("Quit")])));
+        assert_eq!(open(), Some((Some(0), vec![entry("Quit")])));
     }
 }

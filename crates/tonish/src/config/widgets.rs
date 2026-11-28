@@ -259,6 +259,30 @@ pub struct GpuStats {
     pub device: f32,
 }
 
+/// The disks widget's, as the system's: which of the fullest filesystem's
+/// space and the busiest drive's activity the bar shows and how, and the
+/// panel's graph.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiskStats {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
+    pub capsule: bool,
+    pub space: bool,
+    pub activity: bool,
+    pub label: Label,
+    pub meter: Meter,
+    pub values: bool,
+    #[serde(deserialize_with = "stats_meter_length")]
+    pub meter_length: f32,
+    #[serde(deserialize_with = "stats_alert")]
+    pub alert: f32,
+    #[serde(deserialize_with = "stats_duration")]
+    pub duration: f32,
+    #[serde(deserialize_with = "stats_sample")]
+    pub sample: f32,
+}
+
 /// What names a figure on the bar: a small picture of what it measures,
 /// its name in short, or nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -549,35 +573,130 @@ pub struct TraySettings {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
-    /// An icon's size across the bar, and the room between two, in pixels.
+    pub look: TrayLook,
+    /// An icon's size across the bar, in pixels, 0 for the bar's icons'
+    /// size, and the room between two.
     #[serde(deserialize_with = "tray_size")]
     pub size: f32,
     #[serde(deserialize_with = "tray_gap")]
     pub gap: f32,
+    /// The room at either end of it along the bar, in pixels, inside its
+    /// capsule where it has one.
+    #[serde(deserialize_with = "tray_padding")]
+    pub padding: f32,
+    /// The apps on the bar, by name, in the order they show there; those
+    /// it doesn't name come after them, in the order they came.
+    pub order: Vec<String>,
+    pub overflow: TrayOverflow,
     /// The room between two entries of a menu, in pixels.
     #[serde(deserialize_with = "tray_spacing")]
     pub spacing: f32,
+    /// How wide an app's menu is, and the room between its entries and its
+    /// edges, in pixels.
+    #[serde(deserialize_with = "tray_menu_width")]
+    pub menu_width: f32,
+    #[serde(deserialize_with = "tray_menu_padding")]
+    pub menu_padding: f32,
     /// What a click does: "activate", the app's window showing, or "menu".
     #[serde(deserialize_with = "tray_click")]
     pub click: String,
     /// The icons of apps that rest, which most trays leave out.
     pub passive: bool,
-    /// Every icon in the scheme's text colour, as a symbolic icon is.
-    pub mono: bool,
     /// The apps whose icons stay off the bar, by name, apart by commas.
     pub hide: String,
 }
 
+/// The apps that wait under the tray's chevron, and the panel a click on
+/// it opens them in. The room is in pixels.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrayOverflow {
+    /// By name, in the order they show there. An app named nowhere shows
+    /// on the bar, where its arrival is seen.
+    pub apps: Vec<String>,
+    pub opens: Overflow,
+    /// Between the chevron and the first icon after it.
+    #[serde(deserialize_with = "overflow_chevron_gap")]
+    pub chevron_gap: f32,
+    /// How many icons a row of the panel holds, a whole number.
+    #[serde(deserialize_with = "overflow_columns")]
+    pub columns: f32,
+    /// Round each icon in the panel, which lights under the pointer.
+    #[serde(deserialize_with = "overflow_tile")]
+    pub tile: f32,
+    /// Between two tiles.
+    #[serde(deserialize_with = "overflow_gap")]
+    pub gap: f32,
+    /// Between the tiles and the panel's edges.
+    #[serde(deserialize_with = "overflow_padding")]
+    pub padding: f32,
+}
+
+/// Where a click on the tray's chevron shows the apps under it: in a panel
+/// hanging from it, or on the bar beside it, sliding out and pushing the
+/// widgets beside the tray along.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Overflow {
+    #[default]
+    Panel,
+    Bar,
+}
+
+fn overflow_chevron_gap<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("chevron_gap", 0.0, 24.0, f32::deserialize(d)?)
+}
+
+fn overflow_columns<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("columns", 1.0, 8.0, f32::deserialize(d)?).map(f32::round)
+}
+
+fn overflow_tile<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("tile", 0.0, 16.0, f32::deserialize(d)?)
+}
+
+fn overflow_gap<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("gap", 0.0, 16.0, f32::deserialize(d)?)
+}
+
+fn overflow_padding<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("padding", 0.0, 24.0, f32::deserialize(d)?)
+}
+
+/// How the tray draws an app's icon: its logo, traced into tonish and
+/// drawn as the bar's other icons are, or its first letter on a tile where
+/// tonish has none; the app's own icon; or that in the text's colour.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TrayLook {
+    #[default]
+    Logos,
+    Own,
+    Mono,
+}
+
 fn tray_size<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    within("size", 6.0, 24.0, f32::deserialize(d)?)
+    within("size", 0.0, 24.0, f32::deserialize(d)?)
 }
 
 fn tray_gap<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("gap", 0.0, 24.0, f32::deserialize(d)?)
 }
 
+fn tray_padding<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("padding", 0.0, 24.0, f32::deserialize(d)?)
+}
+
 fn tray_spacing<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("spacing", -12.0, 16.0, f32::deserialize(d)?)
+}
+
+fn tray_menu_width<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("menu_width", 200.0, 400.0, f32::deserialize(d)?)
+}
+
+fn tray_menu_padding<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("menu_padding", 0.0, 16.0, f32::deserialize(d)?)
 }
 
 fn tray_click<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
@@ -708,6 +827,61 @@ pub struct BluetoothSettings {
     pub capsule: bool,
     /// The connected device's name after the rune on the bar.
     pub label: bool,
+}
+
+/// The power menu, "power" in the widget lists: Lock, Log out, the sleeps,
+/// Restart, Firmware and Power off, which `tonish msg power` opens too.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PowerSettings {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
+    pub capsule: bool,
+    /// The menu's entries, by their names, in the order it lists them, a
+    /// divider between two of different groups.
+    #[serde(deserialize_with = "power_entries")]
+    pub entries: Vec<crate::widgets::power::Entry>,
+    /// How many seconds every entry counts down before it runs, 0 to 60; 0
+    /// runs them at once.
+    #[serde(deserialize_with = "power_countdown")]
+    pub countdown: f32,
+    /// A line `sh` runs to lock the screen; empty asks logind to lock the
+    /// session, which only a locker that listens to logind answers.
+    pub lock: String,
+    /// A line `sh` runs to log out; empty ends Hyprland where it runs, and
+    /// else asks logind to end the session.
+    pub logout: String,
+}
+
+fn power_entries<'de, D: Deserializer<'de>>(
+    d: D,
+) -> Result<Vec<crate::widgets::power::Entry>, D::Error> {
+    use crate::widgets::power::Entry;
+    let names = Vec::<String>::deserialize(d)?;
+    let mut entries = Vec::new();
+    for name in &names {
+        let Some(entry) = Entry::from_name(name) else {
+            let names: Vec<_> = (Entry::ALL.iter())
+                .map(|e| format!("{:?}", e.name()))
+                .collect();
+            return Err(D::Error::custom(format!(
+                "there is no power entry {name:?}, only {}",
+                names.join(", ")
+            )));
+        };
+        if entries.contains(&entry) {
+            return Err(D::Error::custom(format!("{name:?} is there twice")));
+        }
+        entries.push(entry);
+    }
+    if entries.is_empty() {
+        return Err(D::Error::custom("the menu needs at least one entry"));
+    }
+    Ok(entries)
+}
+
+fn power_countdown<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("countdown", 0.0, 60.0, f32::deserialize(d)?)
 }
 
 /// The workspaces, "workspaces" in the widget lists: Hyprland's workspaces

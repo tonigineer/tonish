@@ -6,7 +6,7 @@ use crate::config::HoverLook;
 use crate::frame;
 use crate::liquid;
 use crate::panel::{Anchor, Orientation};
-use crate::widgets::{Pressed, Widget, hover, launcher};
+use crate::widgets::{Pressed, Widget, hover, launcher, power};
 
 /// Where a card hangs from a panel, as [`Shell::place`] finds it.
 pub(super) struct Place {
@@ -30,8 +30,13 @@ impl Shell {
         let (x, y) = place.spec.parent_at;
         let bar = place.docks[0];
         let home = bar.edge.local((x as f32 + at.0, y as f32 + at.1)).0;
-        let home = home.clamp(bar.range.0, bar.range.1);
         let anim = self.monitors.get(&output)?.config.animation;
+        // Near a corner, in it, against the frame's side too, as a card let
+        // go there settles: kept off the side by its concave corners alone,
+        // it left a sliver of the bar beside it that looked like a gap.
+        let half = liquid::along_across(bar.edge.side, size).0 / 2.0;
+        let flush = liquid::flush_at(&bar.corners, half);
+        let home = liquid::rest(home, bar.range, flush, anim.detaching.distance);
         let mut card = liquid::Card::new(place.spec, place.docks, size, home, anim);
         // A step of no time, for the input region the engine needs before
         // the first frame.
@@ -57,7 +62,8 @@ impl Shell {
         let bar = place.docks[0].edge;
         let (along, _) = bar.local((x as f32 + at.middle.0, y as f32 + at.middle.1));
         let (length, depth) = liquid::along_across(bar.side, size);
-        let half = length / 2.0 + hover::inverse_radius(look, depth, bar.side);
+        let border = self.monitors.get(&at.output)?.config.border;
+        let half = length / 2.0 + hover::inverse_radius(look, border, depth, bar.side);
         let (first, last) = (bar.straight.0 + half, bar.straight.1 - half);
         let along = if first <= last {
             along.clamp(first, last)
@@ -250,7 +256,7 @@ impl Shell {
             return None;
         };
         let (output, surface) = self.popup.as_ref()?.spec.parent;
-        self.monitors.get(&output)?.widget(surface, name)
+        self.monitors.get(&output)?.panel_widget(surface, name)
     }
 
     /// Whether the popup on monitor `output` draws the bar that is surface
@@ -268,6 +274,9 @@ impl Shell {
         if self.without_panel(at.output, at.surface, name) {
             return;
         }
+        if name == power::NAME {
+            power::reset();
+        }
         let (mut size, mut at) = (size, at);
         if name == launcher::NAME {
             let profiles = (self.profiles.as_ref()).map(|p| p.others());
@@ -282,7 +291,7 @@ impl Shell {
         // Its size and where it hangs as the widget has them now, which for
         // the launcher are those of its field, opened.
         if let Some(m) = self.monitors.get(&at.output)
-            && let Some(w) = m.widget(at.surface, name)
+            && let Some(w) = m.panel_widget(at.surface, name)
         {
             size = w.panel_size();
             let d = w.panel_offset();
@@ -294,6 +303,9 @@ impl Shell {
         let card = match (name == launcher::NAME).then(launcher::placement) {
             Some(launcher::Placement::Top) => self.hang_top(at, size),
             Some(launcher::Placement::Center) => self.hang_center(at, size),
+            // From the bar where the right edge is too short for it.
+            _ if name == power::NAME => (self.hang_right(at, size))
+                .or_else(|| self.hang(at.output, at.surface, at.middle, size)),
             _ => self.hang(at.output, at.surface, at.middle, size),
         };
         match card {
@@ -306,8 +318,9 @@ impl Shell {
                     card.tuck(launcher::tucks());
                     card.bare(true);
                 }
-                // A tray menu is a menu: it stays where it opens.
-                if name == crate::widgets::tray::NAME {
+                // A tray menu is a menu, and so is the power menu: they
+                // stay where they open.
+                if name == crate::widgets::tray::NAME || name == power::NAME {
                     card.bare(true);
                 }
                 self.redraw_also(engine::On::Surface(at.output, at.surface));
@@ -334,6 +347,33 @@ impl Shell {
         let home = dock.edge.local((width / 2.0, 0.0)).0;
         let home = home.clamp(dock.range.0, dock.range.1);
         let anim = m.config.animation;
+        let mut card = liquid::Card::new(place.spec, place.docks, size, home, anim);
+        card.step(0.0);
+        Some(card)
+    }
+
+    /// As [`Shell::place`], with the monitor's right edge first, the one
+    /// the sound's indicator comes out of, for a card that grows out of it
+    /// rather than out of the panel. None where the card is too long for
+    /// that edge.
+    fn place_right(&self, output: OutputId, surface: SurfaceId, size: (f32, f32)) -> Option<Place> {
+        let mut place = self.place(output, surface, size)?;
+        let right = super::indicator::right_edge(self.monitors.get(&output)?);
+        let i = place.docks.iter().position(|d| d.edge == right)?;
+        place.docks.swap(0, i);
+        Some(place)
+    }
+
+    /// A card `size` large out of the monitor's right edge, as
+    /// [`Shell::place_right`] has it, halfway along its straight part:
+    /// between the bar and the bottom corner, where the bar runs along the
+    /// top. The bar's surface holds its grab, as any card's.
+    fn hang_right(&self, at: Spot, size: (f32, f32)) -> Option<liquid::Card> {
+        let place = self.place_right(at.output, at.surface, size)?;
+        let dock = place.docks[0];
+        let home = (dock.edge.straight.0 + dock.edge.straight.1) / 2.0;
+        let home = home.clamp(dock.range.0, dock.range.1);
+        let anim = self.monitors.get(&at.output)?.config.animation;
         let mut card = liquid::Card::new(place.spec, place.docks, size, home, anim);
         card.step(0.0);
         Some(card)
@@ -429,7 +469,13 @@ impl Shell {
             return;
         }
         let on_bar = !p.out() && !p.pinned();
-        let place = on_bar.then(|| self.place(output, surface, size)).flatten();
+        let place = match on_bar {
+            true if self.content == Content::Widget(power::NAME) => {
+                self.place_right(output, surface, size)
+            }
+            true => self.place(output, surface, size),
+            false => None,
+        };
         let Some(p) = &mut self.popup else {
             return;
         };
@@ -514,6 +560,31 @@ impl Shell {
         Some(((w, h), (w / 2.0, h / 2.0)))
     }
 
+    /// Does what a press on the active card's widget's panel asked for.
+    pub(super) fn answer(&mut self, pressed: Pressed) {
+        match pressed {
+            Pressed::Change(change) => {
+                self.set(change);
+                self.draw_popup_again();
+            }
+            // A press may change what the panel holds, such as the sound's
+            // list unrolling.
+            Pressed::Redraw => {
+                self.draw_popup_again();
+                self.panel_resized();
+                // And it may start to move by itself, as the list does.
+                self.tick = None;
+            }
+            Pressed::Close => self.close(),
+            Pressed::ChangeAndClose(change) => {
+                self.close();
+                self.set(change);
+            }
+            Pressed::Shell(act) => self.shell_act(act),
+            Pressed::Nothing | Pressed::Hold => {}
+        }
+    }
+
     /// A press at `at` on the card's surface. `pinned` is whether the card
     /// was before the press, which letting go of a held grip changes.
     pub(super) fn press_card(&mut self, at: (f32, f32), button: Button, pinned: bool) {
@@ -545,30 +616,19 @@ impl Shell {
         // has opened enough to show them, at the size they are laid out
         // for.
         let pose = p.pose();
-        if let Content::Widget(_) = self.content
-            && button == Button::Left
+        if let Content::Widget(name) = self.content
+            && matches!(button, Button::Left | Button::Right)
             && !p.closing()
             && pose.opened() >= 0.5
         {
             let rect = p.rect();
+            let (output, surface) = p.spec.parent;
             let pressed = (self.panel_widget())
-                .map(|w| w.press_panel(renderer::Point::new(at.0, at.1), rect));
+                .map(|w| w.press_panel(renderer::Point::new(at.0, at.1), rect, button));
             match pressed {
-                Some(Pressed::Change(change)) => {
-                    self.set(change);
-                    self.draw_popup_again();
-                }
-                // A press may change what the panel holds, such as the
-                // sound's list unrolling.
-                Some(Pressed::Redraw) => {
-                    self.draw_popup_again();
-                    self.panel_resized();
-                    // And it may start to move by itself, as the list does.
-                    self.tick = None;
-                }
-                Some(Pressed::Close) => self.close(),
-                Some(Pressed::Shell(act)) => self.shell_act(act),
-                _ => {}
+                Some(Pressed::Hold) => self.hold(output, surface, name),
+                Some(pressed) => self.answer(pressed),
+                None => {}
             }
             return;
         }

@@ -40,12 +40,24 @@ const MORNING: i8 = 8;
 // ── Do not disturb ───────────────────────────────────────────────────────────
 
 /// Do not disturb, while it holds: until when, `None` meaning until it is
-/// turned off, and how long it was asked for, which the panel's choice
-/// shows. Kept in memory only, as the notifications are.
+/// stopped, and how long it was asked for. Kept in memory only, as the
+/// notifications are.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Dnd {
     pub until: Option<Zoned>,
     pub quiet: Quiet,
+}
+
+impl Dnd {
+    /// An hour later than it would have ended. It never ends sooner for
+    /// it, and until it is stopped, it has no end to move.
+    pub(crate) fn extend(&mut self) {
+        let later =
+            (self.until.as_ref()).and_then(|u| u.checked_add(SignedDuration::from_hours(1)).ok());
+        if later.is_some() {
+            self.until = later;
+        }
+    }
 }
 
 /// How long Do not disturb holds, as its panel offers.
@@ -53,18 +65,19 @@ pub(crate) struct Dnd {
 pub(crate) enum Quiet {
     Hour,
     Morning,
-    Off,
+    Stopped,
 }
 
 impl Quiet {
-    pub(crate) const ALL: [Quiet; 3] = [Quiet::Hour, Quiet::Morning, Quiet::Off];
+    pub(crate) const ALL: [Quiet; 3] = [Quiet::Hour, Quiet::Morning, Quiet::Stopped];
 
-    /// As the panel's choice says it, short enough for a third of it.
+    /// As its button on the panel says it, short enough for a third of the
+    /// tile.
     fn label(self) -> String {
         match self {
             Quiet::Hour => "For 1 hour".into(),
             Quiet::Morning => format!("Until {MORNING:02}:00"),
-            Quiet::Off => "Until off".into(),
+            Quiet::Stopped => "Until I stop".into(),
         }
     }
 
@@ -73,7 +86,7 @@ impl Quiet {
         let until = match self {
             Quiet::Hour => now.checked_add(SignedDuration::from_hours(1)).ok(),
             Quiet::Morning => morning(now),
-            Quiet::Off => None,
+            Quiet::Stopped => None,
         };
         Dnd { until, quiet: self }
     }
@@ -112,11 +125,11 @@ pub(crate) fn set_dnd(dnd: Option<Dnd>) {
     server::tell();
 }
 
-/// Until when Do not disturb holds, as the panel's heading and the hover
-/// say it.
+/// Until when Do not disturb holds, as the panel's tile and the hover say
+/// it.
 fn until_text(dnd: &Dnd, now: &Zoned) -> String {
     match &dnd.until {
-        None => "until turned off".into(),
+        None => "until you end it".into(),
         Some(u) if u.date() == now.date() => format!("until {}", u.strftime("%H:%M")),
         Some(u) => format!("until {} tomorrow", u.strftime("%H:%M")),
     }
@@ -133,7 +146,7 @@ pub(crate) fn summary(now: &Zoned) -> String {
     }
     let (unseen, _) = server::unseen();
     match (dnd(now), unseen) {
-        (Some(_), n) => format!("do not disturb, {n} waiting"),
+        (Some(_), n) => format!("do not disturb, {n} held back"),
         (None, 0) => "nothing new".into(),
         (None, n) => format!("{n} new"),
     }
@@ -218,7 +231,7 @@ impl Widget for Bell {
     }
 
     /// How many are new and how many of them critical, or that Do not
-    /// disturb holds, with how many wait, or why there are none.
+    /// disturb holds, with how many it held back, or why there are none.
     fn hover(&self, now: &Zoned) -> Option<super::Hover> {
         use super::hover::{Mark, Tone};
         let (unseen, critical) = server::unseen();
@@ -235,7 +248,7 @@ impl Widget for Bell {
                     "Do not disturb",
                     until_text(&d, now),
                 )
-                .fact(bell, Tone::Faint, "Waiting", unseen.to_string()),
+                .fact(bell, Tone::Faint, "Held back", unseen.to_string()),
                 None if unseen == 0 => lead(Tone::Faint, "Nothing new".into()),
                 None => lead(Tone::Accent, format!("{unseen} new")),
             },
@@ -246,6 +259,12 @@ impl Widget for Bell {
             h
         };
         Some(h)
+    }
+
+    /// Where the other panels with a band have it, grown as the panel is.
+    fn panel_button(&self) -> (f32, f32) {
+        let (x, y) = super::sheet::PAIR_BUTTON;
+        (self.g(x), self.g(y))
     }
 
     fn panel_size(&self) -> (f32, f32) {
@@ -264,7 +283,10 @@ impl Widget for Bell {
         self.panel.draw(scene, rect, fade, pointer, pen, self.size);
     }
 
-    fn press_panel(&self, at: Point, rect: [Point; 2]) -> Pressed {
+    fn press_panel(&self, at: Point, rect: [Point; 2], button: engine::Button) -> Pressed {
+        if button != engine::Button::Left {
+            return Pressed::Nothing;
+        }
         self.panel.press(at, rect, self.size)
     }
 
@@ -425,12 +447,12 @@ mod tests {
         let now = Zoned::now();
         sent("Mail", server::Urgency::Normal);
         sent("Chat", server::Urgency::Normal);
-        set_dnd(Some(Quiet::Off.from(&now)));
+        set_dnd(Some(Quiet::Stopped.from(&now)));
         let (symbols, boxes, texts) = drawing(&b);
         assert_eq!(symbols, [Symbol::Moon]);
         assert_eq!(boxes, [theme.surface, faint]);
         assert_eq!(texts.len(), 1);
-        assert_eq!(b.show(&now), "do not disturb, 2 waiting");
+        assert_eq!(b.show(&now), "do not disturb, 2 held back");
         set_dnd(None);
         assert_eq!(drawing(&b).0, [Symbol::Bell]);
     }
@@ -491,12 +513,12 @@ mod tests {
         sent("Mail", server::Urgency::Low);
         sent("Backup", server::Urgency::Critical);
         assert_eq!(said(&b), ["Notifications: 3 new", "Critical: 1"]);
-        set_dnd(Some(Quiet::Off.from(&now)));
+        set_dnd(Some(Quiet::Stopped.from(&now)));
         assert_eq!(
             said(&b),
             [
-                "Do not disturb: until turned off",
-                "Waiting: 3",
+                "Do not disturb: until you end it",
+                "Held back: 3",
                 "Critical: 1"
             ]
         );

@@ -1603,7 +1603,10 @@ impl Widget for Workspaces {
         self.draw_panel_now(scene, rect, fade, pointer, pen);
     }
 
-    fn press_panel(&self, at: Point, rect: [Point; 2]) -> Pressed {
+    fn press_panel(&self, at: Point, rect: [Point; 2], button: Button) -> Pressed {
+        if button != Button::Left {
+            return Pressed::Nothing;
+        }
         self.press_panel_at(at, rect)
     }
 

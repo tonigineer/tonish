@@ -4,14 +4,15 @@ use engine::{Button, On, OutputId, Paint, Scroll, Side, SurfaceId, SurfaceSpec};
 use jiff::Zoned;
 use tracing::debug;
 
-use super::{Extra, Monitor, Shell};
+use super::{Content, Extra, Monitor, Shell};
 use crate::frame;
+use crate::hang;
 use crate::hud;
 use crate::icons::symbols::Symbols;
-use crate::liquid::Edge;
-use crate::widgets::Pen;
+use crate::liquid::{self, Edge};
 use crate::widgets::sound::Target;
 use crate::widgets::sound::indicator::{self, EDGE_REST, Form, LINGER, Levels, Look, Showing};
+use crate::widgets::{Pen, power};
 
 /// The monitor whose right edge the pointer is on, since when, and
 /// whether it has brought the indicator out there, which it does once
@@ -78,9 +79,68 @@ impl Shell {
     }
 
     fn redraw_indicator(&mut self, output: OutputId) {
-        if let Some(si) = self.extra_surface(output, Extra::Indicator) {
+        if self.indicator_beside(output) {
+            self.redraw_also(On::Popup(output));
+        } else if let Some(si) = self.extra_surface(output, Extra::Indicator) {
             self.redraw_also(On::Surface(output, si));
         }
+    }
+
+    /// Whether the indicator on monitor `output` hangs from the power
+    /// menu's side, on the popup, while the menu is out there: drawn with
+    /// the menu, it meets it without a seam, which two surfaces never quite
+    /// do. The line over a fullscreen window stays along the bottom.
+    pub(super) fn indicator_beside(&self, output: OutputId) -> bool {
+        self.power_out == Some(output)
+            && (self.indicator.as_ref())
+                .is_some_and(|s| s.output == output && s.form == Form::Columns)
+    }
+
+    /// The power menu's left side on monitor `output`, which the indicator
+    /// hangs from beside it, on the popup: straight between the menu's
+    /// corners, over its line, as the frame's edges are.
+    fn menu_side(&self, output: OutputId) -> Option<Edge> {
+        let p = (self.popup.as_ref()).filter(|p| {
+            p.spec.parent.0 == output && self.content == Content::Widget(power::NAME)
+        })?;
+        let m = self.monitors.get(&output)?;
+        let [p0, p1] = p.rect();
+        let radii = liquid::Look::new(&m.config)
+            .edges(p.edge.side, p.size)
+            .radii;
+        let round = hang::far(p.edge.side).map(|i| radii[i]);
+        let round = round[0].max(round[1]);
+        Some(Edge {
+            side: Side::Left,
+            edge: p0.x,
+            overlap: m.config.border.ceil(),
+            screen: m.size(),
+            straight: (p0.y + round, p1.y - round),
+            bar: None,
+        })
+    }
+
+    /// Whether `at` on the popup of monitor `output` is on the indicator
+    /// beside the power menu there.
+    fn on_beside(&self, output: OutputId, at: (f32, f32)) -> bool {
+        self.indicator_beside(output)
+            && (self.indicator_place(output)).is_some_and(|(s, look, edge)| {
+                let [p0, p1] = indicator::bounds(s, &look, &edge);
+                (p0.x..p1.x).contains(&at.0) && (p0.y..p1.y).contains(&at.1)
+            })
+    }
+
+    /// The indicator's box beside the power menu on monitor `output`, as the
+    /// popup's input takes it, so that its wheel and clicks reach it there
+    /// as on its own surface.
+    pub(super) fn indicator_input(&self, output: OutputId) -> Option<(i32, i32, i32, i32)> {
+        if !self.indicator_beside(output) {
+            return None;
+        }
+        let (s, look, edge) = self.indicator_place(output)?;
+        let [p0, p1] = indicator::bounds(s, &look, &edge);
+        let (x0, y0) = (p0.x.floor() as i32, p0.y.floor() as i32);
+        Some((x0, y0, p1.x.ceil() as i32 - x0, p1.y.ceil() as i32 - y0))
     }
 
     /// The monitors that show a fullscreen window, which only Hyprland
@@ -246,17 +306,19 @@ impl Shell {
         rest.into_iter().chain(back).min()
     }
 
-    /// The indicator, its look, its surface's size, and the right edge it
-    /// comes out of, on monitor `output`, where it shows.
-    pub(super) fn indicator_place(
-        &self,
-        output: OutputId,
-    ) -> Option<(&Showing, Look, (f32, f32), Edge)> {
+    /// The indicator, its look, and the edge it hangs from, on monitor
+    /// `output`, where it shows: on its own surface, or on the popup beside
+    /// the power menu.
+    pub(super) fn indicator_place(&self, output: OutputId) -> Option<(&Showing, Look, Edge)> {
         let m = self.monitors.get(&output)?;
         let s = self.indicator.as_ref().filter(|s| s.output == output)?;
+        if self.indicator_beside(output) {
+            return Some((s, Look::new(&m.config).on_card(), self.menu_side(output)?));
+        }
         let (look, right) = (Look::new(&m.config), right_edge(m));
         let spec = indicator::surface(s, &look, &right);
-        Some((s, look, (spec.size.0 as f32, spec.size.1 as f32), right))
+        let size = (spec.size.0 as f32, spec.size.1 as f32);
+        Some((s, look, indicator::surface_edge(size, &right)))
     }
 
     /// Its frame, stepped to the frame's time first. Once it has gone back
@@ -276,7 +338,8 @@ impl Shell {
         }
         let form = s.form;
         self.fonts.choose(&m.config.font);
-        let (look, right) = (Look::new(&m.config), right_edge(m));
+        let look = Look::new(&m.config);
+        let edge = indicator::surface_edge(paint.size, &right_edge(m));
         let now = Zoned::now();
         let mut pen = Pen {
             fonts: &mut self.fonts,
@@ -286,7 +349,7 @@ impl Shell {
             controls: m.config.controls,
             icons: Symbols::from_config(&m.config),
         };
-        indicator::draw(paint.scene, &mut pen, s, &look, paint.size, &right);
+        indicator::draw(paint.scene, &mut pen, s, &look, paint.size, &edge);
         // The line is on the overlay layer, the one layer over a fullscreen
         // window, as the corners' surfaces are, and made after them, so it
         // lies over them: it lays the corners over its own ends.
@@ -305,9 +368,67 @@ impl Shell {
         }
     }
 
+    /// Its frame beside the power menu on the popup of monitor `out`, over
+    /// the menu's side, stepped to the frame's time first, as on its own
+    /// surface.
+    pub(super) fn draw_indicator_beside(&mut self, out: OutputId, paint: &mut Paint) {
+        let Some((_, look, edge)) = self
+            .indicator_place(out)
+            .filter(|_| self.indicator_beside(out))
+        else {
+            return;
+        };
+        let Some(m) = self.monitors.get(&out) else {
+            return;
+        };
+        let Some(s) = self.indicator.as_mut() else {
+            return;
+        };
+        s.step(paint.time);
+        if s.gone() {
+            self.indicator = None;
+            self.reshape = true;
+            return;
+        }
+        let now = Zoned::now();
+        let mut pen = Pen {
+            fonts: &mut self.fonts,
+            theme: &self.theme,
+            scale: paint.scale,
+            now: &now,
+            controls: m.config.controls,
+            icons: Symbols::from_config(&m.config),
+        };
+        indicator::draw(paint.scene, &mut pen, s, &look, paint.size, &edge);
+    }
+
     /// Whether the indicator moves, for its frames.
     pub(super) fn indicator_moving(&self) -> bool {
         self.indicator.as_ref().is_some_and(Showing::moving)
+    }
+
+    /// Whether the indicator beside the power menu on monitor `output`
+    /// moves, for the popup's frames.
+    pub(super) fn indicator_moving_beside(&self, output: OutputId) -> bool {
+        self.indicator_beside(output) && self.indicator_moving()
+    }
+
+    /// The pointer is off the indicator, which [`Shell::linger`]s.
+    fn indicator_off(&mut self) {
+        if let Some(s) = &mut self.indicator {
+            s.pointer = None;
+        }
+        self.linger();
+    }
+
+    /// The pointer has gone from the edge or the indicator: unless the
+    /// other holds it, the indicator stays [`LINGER`] longer at least.
+    fn linger(&mut self) {
+        if !self.indicator_held()
+            && let Some(s) = &mut self.indicator
+        {
+            s.until = s.until.max(Instant::now() + LINGER);
+        }
     }
 
     // ── Pointer ─────────────────────────────────────────────────────────────
@@ -315,10 +436,24 @@ impl Shell {
     /// The pointer moved to `at` on `on`. Returns whether `on` is the edge
     /// or the indicator, which nothing else hears of.
     pub(super) fn indicator_moved(&mut self, on: On, at: (f32, f32)) -> bool {
-        let On::Surface(output, _) = on else {
-            return false;
+        let output = match on {
+            On::Surface(output, _) => output,
+            On::Popup(output) if self.on_beside(output, at) => output,
+            // Off the indicator beside the power menu, onto the rest of the
+            // popup, which hears of the pointer from there on.
+            On::Popup(output) => {
+                let on_it = (self.indicator.as_ref()).is_some_and(|s| s.pointer.is_some());
+                if on_it && self.indicator_beside(output) {
+                    self.indicator_off();
+                }
+                return false;
+            }
         };
-        match self.extra(on) {
+        let extra = match on {
+            On::Popup(_) => Some(Extra::Indicator),
+            On::Surface(..) => self.extra(on),
+        };
+        match extra {
             Some(Extra::Edge) => {
                 if self.edge.is_none_or(|e| e.output != output) {
                     self.edge = Some(EdgeRest {
@@ -348,37 +483,40 @@ impl Shell {
     }
 
     /// The pointer left `on`: off the edge and the indicator both, the
-    /// indicator stays [`LINGER`] longer at least.
+    /// indicator stays [`LINGER`] longer at least. Off the popup, from the
+    /// indicator beside the power menu or not, the popup hears of it too.
     pub(super) fn indicator_left(&mut self, on: On) -> bool {
-        match self.extra(on) {
-            Some(Extra::Edge) => self.edge = None,
-            Some(Extra::Indicator) => {
-                if let Some(s) = &mut self.indicator {
-                    s.pointer = None;
+        match (on, self.extra(on)) {
+            (On::Popup(output), _) => {
+                if self.indicator_beside(output) {
+                    self.indicator_off();
                 }
+                return false;
             }
+            (_, Some(Extra::Edge)) => {
+                self.edge = None;
+                self.linger();
+            }
+            (_, Some(Extra::Indicator)) => self.indicator_off(),
             _ => return false,
-        }
-        if !self.indicator_held()
-            && let Some(s) = &mut self.indicator
-        {
-            s.until = s.until.max(Instant::now() + LINGER);
         }
         true
     }
 
     /// The wheel over `on`: over a level on the indicator, it turns it.
     pub(super) fn indicator_scrolled(&mut self, on: On, at: (f32, f32), scroll: Scroll) -> bool {
-        let On::Surface(output, _) = on else {
-            return false;
+        let (output, extra) = match on {
+            On::Surface(output, _) => (output, self.extra(on)),
+            On::Popup(output) if self.on_beside(output, at) => (output, Some(Extra::Indicator)),
+            On::Popup(_) => return false,
         };
-        match self.extra(on) {
+        match extra {
             Some(Extra::Indicator) => {
                 if let Scroll::Steps(steps) = scroll
                     && steps != 0.0
-                    && let Some((s, look, size, right)) = self.indicator_place(output)
+                    && let Some((s, look, edge)) = self.indicator_place(output)
                 {
-                    indicator::scroll(s, &look, size, &right, at, steps);
+                    indicator::scroll(s, &look, &edge, at, steps);
                 }
                 true
             }
@@ -388,22 +526,25 @@ impl Shell {
     }
 
     /// A press on `on`: on a level's icon on the indicator, it mutes it. As
-    /// any other press on tonish's surfaces, it folds the loose card.
+    /// any other press on tonish's surfaces, it folds the loose card, but
+    /// for the power menu the indicator hangs from beside it.
     pub(super) fn indicator_pressed(&mut self, on: On, at: (f32, f32), button: Button) -> bool {
-        let On::Surface(output, _) = on else {
-            return false;
+        let (output, extra) = match on {
+            On::Surface(output, _) => (output, self.extra(on)),
+            On::Popup(output) if self.on_beside(output, at) => (output, Some(Extra::Indicator)),
+            On::Popup(_) => return false,
         };
-        match self.extra(on) {
+        match extra {
             Some(Extra::Indicator | Extra::Edge) => {}
             _ => return false,
         }
-        if self.extra(on) == Some(Extra::Indicator)
+        if extra == Some(Extra::Indicator)
             && button == Button::Left
-            && let Some((s, look, size, right)) = self.indicator_place(output)
+            && let Some((s, look, edge)) = self.indicator_place(output)
         {
-            indicator::press(s, &look, size, &right, at);
+            indicator::press(s, &look, &edge, at);
         }
-        if self.loose() {
+        if self.loose() && !matches!(on, On::Popup(_)) {
             self.close();
         }
         true
@@ -412,12 +553,12 @@ impl Shell {
     /// Whether a click at `at` on `on`, where it is the indicator, does
     /// something.
     pub(super) fn indicator_pressable(&self, on: On, at: (f32, f32)) -> bool {
-        let On::Surface(output, _) = on else {
-            return false;
+        let (output, on_it) = match on {
+            On::Surface(output, _) => (output, self.extra(on) == Some(Extra::Indicator)),
+            On::Popup(output) => (output, self.on_beside(output, at)),
         };
-        self.extra(on) == Some(Extra::Indicator)
-            && (self.indicator_place(output)).is_some_and(|(s, look, size, right)| {
-                indicator::pressable(s, &look, size, &right, at)
-            })
+        on_it
+            && (self.indicator_place(output))
+                .is_some_and(|(s, look, edge)| indicator::pressable(s, &look, &edge, at))
     }
 }

@@ -163,6 +163,10 @@ pub struct Card {
     /// it keeps the grab and the keyboard, as the launcher's list is before
     /// anything matches.
     tucked: bool,
+    /// The whole monitor's input while the shell holds on to a press on a
+    /// widget, as a tray icon's that is dragged, for the reason a held grip
+    /// has it.
+    covers: bool,
     /// The settings' animation section, which a save changes in the middle
     /// of a motion.
     pub anim: Animation,
@@ -269,6 +273,7 @@ impl Card {
             modal: false,
             bare: false,
             tucked: false,
+            covers: false,
             anim,
             dock,
             corners,
@@ -630,7 +635,7 @@ impl Card {
         }
         self.spec.input = if self.closing() || self.passive || self.tucked {
             Vec::new()
-        } else if self.held.is_some() || self.modal {
+        } else if self.held.is_some() || self.covers || self.modal {
             // The whole monitor while the grip is held, so that the pointer
             // can't leave the popup during the drag: during the grab sway
             // holds on to no surface for a held button. A modal card takes

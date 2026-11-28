@@ -334,29 +334,34 @@ fn pair(fonts: &mut Fonts, label: &str, value: &str, size: f32) -> f32 {
 }
 
 /// The badge's corners and line, as `look` has them, before they are cut
-/// to its depth: a line only round an outlined badge.
-fn edges(look: &HoverLook) -> Edges {
+/// to its depth. Its line is the bar's, `border`, as round a panel's card,
+/// since its fill covers the bar's line where they join, and without a line
+/// of its own the bar's would stop at it; an outlined badge's is its own,
+/// but never thinner than the bar's.
+fn edges(look: &HoverLook, border: f32) -> Edges {
     Edges {
         radii: [look.radius; 4],
         inverse_radius: look.inverse_radius,
         border: match look.style {
-            HoverStyle::Outlined => look.border,
-            HoverStyle::Drop | HoverStyle::Underlined => 0.0,
+            HoverStyle::Outlined => look.border.max(border),
+            HoverStyle::Drop | HoverStyle::Underlined => border,
         },
     }
 }
 
 /// The radius of the concave corners of a badge `depth` deep, hanging from
-/// an edge on `side` of it, which takes that much room beside it along the
-/// edge: the shell hangs it no nearer the bar's ends.
-pub(crate) fn inverse_radius(look: &HoverLook, depth: f32, side: Side) -> f32 {
-    edges(look).fit(depth, side).inverse_radius
+/// an edge on `side` of it, under a bar with a line `border` wide, which
+/// takes that much room beside it along the edge: the shell hangs it no
+/// nearer the bar's ends.
+pub(crate) fn inverse_radius(look: &HoverLook, border: f32, depth: f32, side: Side) -> f32 {
+    edges(look, border).fit(depth, side).inverse_radius
 }
 
 /// The hover `h` on its badge, which hangs from `edge` and is `rest` at
 /// rest, its near side on the edge. `grow` is how far it has come out of
 /// the bar, from 0 to 1 and past 1 while it overshoots: a drop swells to
-/// it, and the other styles slide out from behind the edge by it.
+/// it, and the other styles slide out from behind the edge by it. `border`
+/// is the width of the bar's line, which runs on round it.
 ///
 /// Its fill covers the bar's line where they join, by the edge's overlap,
 /// and nothing it draws reaches further into the bar, where the bar's own
@@ -371,19 +376,26 @@ pub(crate) fn draw_badge(
     grow: f32,
     em: f32,
     look: &HoverLook,
+    border: f32,
 ) {
     let t = pen.theme.clone();
     let [a, b] = rest.map(|p| edge.local((p.x, p.y)));
     let (start, end) = (a.0.min(b.0), a.0.max(b.0));
     let (near, depth) = (a.1.min(b.1), (a.1 - b.1).abs());
     let room = (start - edge.straight.0).min(edge.straight.1 - end);
-    let e = edges(look).fit(depth, edge.side);
+    let e = edges(look, border).fit(depth, edge.side);
     let (radius, line) = (e.radii[0], e.border);
     let curves = e.inverse_radius.min(room).max(0.0);
     // Deep enough into the bar that the box's corners there hide in it,
     // and that the fill a line's width in still reaches past the line, as
     // a panel's card reaches into the bar.
     let into = radius.max(line) + line + 1.0;
+    // The fill covers the bar's line where they join, from as deep in the
+    // bar as the edge's overlap. The line round the badge reaches in only
+    // as deep as the bar's line, which it joins at the concave corners:
+    // from the fill's depth, its antialiased edge showed through the
+    // fill's where both stop between two pixels, as a faint line across
+    // the badge at a scale such as 1.35.
     let (cover, fill) = (-edge.overlap, t.surface);
     // What it says, laid out at its full size, so that it never reflows,
     // and cut to where the badge shows.
@@ -400,7 +412,10 @@ pub(crate) fn draw_badge(
                 radius,
                 blend: curves.min(deep),
             };
-            scene.push(badge.liquid(edge, 0.0, cover, fill));
+            if line > 0.0 {
+                scene.push(badge.liquid(edge, 0.0, -line, t.outline));
+            }
+            scene.push(badge.liquid(edge, line, cover, fill));
             let shows = edge.rect((start, near), (end, near + deep));
             (shows, rest, smoothstep(DROP_TEXT.0, DROP_TEXT.1, grow))
         }
@@ -420,13 +435,24 @@ pub(crate) fn draw_badge(
                 blend: curves,
             };
             if look.style == HoverStyle::Underlined {
+                // Inside the line, where there is one: the stripe along the
+                // far side, then the fill short of it.
+                if line > 0.0 {
+                    scene.push(badge.liquid(edge, 0.0, -line, t.outline));
+                }
                 let ink = opaque(figure_color(h.lead.tone, &t, look), fill);
-                underline(scene, edge, &badge, ink);
+                let inside = Badge {
+                    along: (start + line, end - line),
+                    across: (near - into, far - line),
+                    radius: (radius - line).max(0.0),
+                    ..badge
+                };
+                underline(scene, edge, &inside, ink);
                 let filled = Badge {
                     across: (near - into, far - UNDERLINE),
                     ..badge
                 };
-                scene.push(filled.liquid(edge, 0.0, cover, fill));
+                scene.push(filled.liquid(edge, line, cover, fill));
             } else {
                 let drop = edge.local_vector((0.0, sheet::SHADOW_DROP));
                 for (by, a) in sheet::SHADOW_ROUNDS {
@@ -434,7 +460,12 @@ pub(crate) fn draw_badge(
                     // From the edge out, so that no shadow falls on the bar.
                     scene.push(badge.grown(by, drop).liquid(edge, 0.0, 0.0, shade));
                 }
-                scene.push(badge.liquid(edge, 0.0, cover, t.outline));
+                // Its own line may be thicker than the bar's, but reaches
+                // into the bar no deeper than the fill does, or it would
+                // cover the bar's widgets where the bar has a thinner line
+                // or none, as the shipped bar has.
+                let reach = edge.overlap.min(line);
+                scene.push(badge.liquid(edge, 0.0, -reach, t.outline));
                 scene.push(badge.liquid(edge, line, cover, fill));
             }
             // Cut at the edge, so that it comes out from behind the bar.
@@ -983,7 +1014,7 @@ mod tests {
         let mut scene = Scene::new();
         with_pen(|pen| {
             pen.scale = scale;
-            draw_badge(h, &mut scene, pen, edge, rest, grow, EM, look);
+            draw_badge(h, &mut scene, pen, edge, rest, grow, EM, look, 0.0);
         });
         scene
     }

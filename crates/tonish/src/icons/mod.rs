@@ -14,10 +14,11 @@
 //! The theme is the one the desktop had when the first icon was asked for:
 //! a theme changed while tonish runs shows after a restart.
 //!
-//! The icons tonish draws itself are in [`symbols`], and the sets others
-//! drew of them in [`sets`]. They share the SVG drawing here with the apps'
+//! The icons tonish draws itself are in [`symbols`], the apps' logos among
+//! them in [`logos`], and the sets others drew of them in [`sets`]. They share the SVG drawing here with the apps'
 //! icons, so that resvg is set up in one place.
 
+pub mod logos;
 pub mod pixels;
 pub mod sets;
 pub mod symbols;

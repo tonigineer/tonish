@@ -93,7 +93,7 @@ fn notifications_clear_empties_the_history() {
     assert_eq!(shell.message("notifications").text, "nothing new");
 }
 
-/// Until it is turned off, as the switch on the bell's panel turns it on.
+/// Until it is stopped, as Until I stop on the bell's panel starts it.
 #[test]
 fn notifications_dnd_toggles_and_dnd_on_turns_it_on() {
     use crate::widgets::notifications::server::{self, Serving};
@@ -102,14 +102,14 @@ fn notifications_dnd_toggles_and_dnd_on_turns_it_on() {
     server::serve_as(Serving::Yes);
     let quiet = || dnd(&jiff::Zoned::now()).map(|d| (d.until, d.quiet));
     assert_eq!(shell.message("notifications dnd").text, "on");
-    assert_eq!(quiet(), Some((None, Quiet::Off)));
-    let waiting = shell.message("notifications").text;
-    assert_eq!(waiting, "do not disturb, 0 waiting");
+    assert_eq!(quiet(), Some((None, Quiet::Stopped)));
+    let held = shell.message("notifications").text;
+    assert_eq!(held, "do not disturb, 0 held back");
     assert_eq!(shell.message("notifications dnd").text, "off");
     assert_eq!(quiet(), None);
     for _ in 0..2 {
         assert_eq!(shell.message("notifications dnd-on").text, "ok");
-        assert_eq!(quiet(), Some((None, Quiet::Off)));
+        assert_eq!(quiet(), Some((None, Quiet::Stopped)));
     }
     assert_eq!(shell.message("notifications dnd-off").text, "ok");
     assert_eq!(quiet(), None);

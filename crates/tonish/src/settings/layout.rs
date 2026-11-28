@@ -466,7 +466,11 @@ impl Settings {
             }
             // A widget's settings keep to the first column, and its panel
             // to the second, level with them.
-            let panel_beside = self.preview_size.is_some() && self.strip_of(i) && columns.len() > 1;
+            // Beside the widget's settings only where its panel fits the
+            // second column: wider, as the system's and the GPU's are on a
+            // narrow sheet, it would reach past the sheet's edge.
+            let fits = |(w, _): (f32, f32)| columns.get(1).is_some_and(|&(x0, x1)| w <= x1 - x0);
+            let panel_beside = self.preview_size.is_some_and(fits) && self.strip_of(i);
             for (title, group_rows) in shown {
                 // The strip runs across both columns, under all before it.
                 if group_rows

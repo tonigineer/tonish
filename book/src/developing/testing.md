@@ -65,6 +65,7 @@ The fixture is a `Desktop` from `harness.py`, with what tests need to look at to
 - `move(x, y)` to move the pointer without a button, as a hand does: sway tells no surface of a warp;
 - `drag(points, seconds)` to press the left button at the first point, move through the others and let go at the last, with the virtual pointer's own motion: sway passes no motion on for its `seat - cursor` commands while a button is held;
 - `key(name)` to press a key, such as `Escape`, and let it go;
+- `holding_shift()`, a `with` block in which Shift is held without a key, as the compositor passes modifiers on, for what the pointer does meanwhile, such as Shift and the wheel;
 - `bus_has(name)` for whether a name has an owner on the desktop's session bus.
 
 `Desktop(setup=...)` calls `setup` with the desktop before tonish starts, for what tonish should find as it starts, and the harness has three: `session_bus`, a D-Bus session bus of the desktop's own, which `dbus-daemon` runs, for the tray; `hyprland`, Hyprland's two sockets and the variable that names them, enough for tonish to follow it, every request answered with an empty list; and `stand_in(desktop, name, script)`, a shell script first on tonish's `PATH` in place of a program, such as an `nmcli monitor` that needs no NetworkManager.

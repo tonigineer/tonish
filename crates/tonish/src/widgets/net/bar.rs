@@ -6,13 +6,14 @@
 
 use renderer::{Point, Rgba, RoundedRect, Scene};
 
-use super::figures::{level, quality};
+use super::figures::{MIN_FULL, quality};
 use super::{Net, Reading};
 use crate::config::PingStyle;
 use crate::fonts::Face;
 use crate::panel::Orientation;
 use crate::theme::Theme;
 use crate::units::short;
+use crate::widgets::rates::{full, level};
 use crate::widgets::{Align, Fit, Pen, toward_text};
 
 /// Along a bar on the top or the bottom: the room at either end and between
@@ -33,7 +34,7 @@ const BESIDE_GAP: f32 = 3.5;
 /// A signal's bars: how many, how far apart and how wide, and how high
 /// down a side, where nothing sets their height.
 const BARS: usize = 4;
-const BAR_STEP: f32 = 3.5;
+const BAR_STEP: f32 = 3.0;
 const BAR_W: f32 = 2.0;
 const BARS_W: f32 = (BARS - 1) as f32 * BAR_STEP + BAR_W;
 const BARS_H: f32 = 10.0;
@@ -308,6 +309,7 @@ impl Net {
         let rate = |v: f32, c: Rgba| (short(v), c.faded(if v >= self.floor { 1.0 } else { 0.5 }));
         let up = rate(r.up, self.colors.get().up);
         let down = rate(r.down, self.colors.get().down);
+        let full = full(&r.seconds, MIN_FULL);
         match self.orientation {
             Orientation::Horizontal => {
                 let (a, k) = (self.along(), self.k);
@@ -330,7 +332,7 @@ impl Net {
                         stub: Some(ink.alpha(0.12)),
                         unit: k,
                     };
-                    columns.draw(scene, r, r.peaks, self.floor, colors, 1.0);
+                    columns.draw(scene, r, full, self.floor, colors, 1.0);
                     if self.below() {
                         let y = middle + half + BELOW_GAP * k;
                         let at = [
@@ -382,7 +384,7 @@ impl Net {
                         stub: Some(ink.alpha(0.12)),
                         unit: u,
                     };
-                    columns.draw(scene, r, r.peaks, self.floor, colors, 1.0);
+                    columns.draw(scene, r, full, self.floor, colors, 1.0);
                 }
                 if let Some(y) = d.alone {
                     let at = [left + 3.0 * u, top + y, across - 6.0 * u, 2.5 * u];
@@ -454,13 +456,13 @@ impl Columns {
         self.x + (k as f32 + 1.0 - shift) * self.step
     }
 
-    /// The seconds of `r`, filled to `full`, down and up, from `floor`, in
-    /// `colors`, down and up, at `fade`.
+    /// The seconds of `r`, upload and download alike filled to `full`, from
+    /// `floor`, in `colors`, down and up, at `fade`.
     pub(super) fn draw(
         &self,
         scene: &mut Scene,
         r: &Reading,
-        full: (f32, f32),
+        full: f32,
         floor: f32,
         colors: (Rgba, Rgba),
         fade: f32,
@@ -482,7 +484,7 @@ impl Columns {
             let Some((down, up)) = *second else {
                 continue;
             };
-            let (lu, ld) = (level(up, full.1, floor), level(down, full.0, floor));
+            let (lu, ld) = (level(up, full, floor), level(down, full, floor));
             if lu > 0.0 {
                 let h = self.half * lu;
                 scene.push(column(self.middle - 0.5 * u - h, h, colors.1.faded(f)));

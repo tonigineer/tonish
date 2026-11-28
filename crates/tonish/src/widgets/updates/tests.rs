@@ -61,14 +61,14 @@ fn every_level() -> Vec<Package> {
     ]
 }
 
-/// `n` patches, more than the panel holds at once from 18 on.
+/// `n` patches, more than the panel holds at once from 7 on.
 fn many(n: usize) -> Vec<Package> {
     (0..n)
         .map(|i| package(&format!("python-{i}"), "1.2.3-1", "1.2.4-1"))
         .collect()
 }
 
-/// `n` news items, none read, more than the panel holds at once from 12
+/// `n` news items, none read, more than the panel holds at once from 5
 /// on.
 fn news(n: usize) -> Vec<News> {
     (0..n)
@@ -86,6 +86,7 @@ fn checked(packages: Vec<Package>) {
     check::stand_in(Updates {
         packages,
         news: Vec::new(),
+        history: None,
         checked: Some("10:32".into()),
         checking: false,
     });
@@ -111,7 +112,7 @@ fn middle([x0, y0, x1, y1]: [f32; 4]) -> Point {
 }
 
 fn press(w: &Updater, hit: Hit) -> Pressed {
-    w.press_panel(middle(box_of(w, hit)), rect())
+    w.press_panel(middle(box_of(w, hit)), rect(), engine::Button::Left)
 }
 
 /// The panel drawn at the shipped size with the pointer at `pointer`,
@@ -147,16 +148,13 @@ fn settle(w: &Updater) {
         .set(w.unhovered.get().map(|(i, _)| (i, ago(SWAP))));
 }
 
-/// How many lines of text are in `color`.
+/// How many lines of text in the list are in `color`, under the band,
+/// whose figures are in colours too.
 fn written_in(scene: &Scene, color: Rgba) -> usize {
     (scene.shapes.iter())
         .filter(|s| s.coverage().is_some() && s.color() == color)
+        .filter(|s| s.bounds()[0].y >= LIST)
         .count()
-}
-
-/// The facts beside the count, as [`top`] gives them.
-fn facts(lines: &[&str]) -> Vec<String> {
-    lines.iter().map(|l| (*l).to_owned()).collect()
 }
 
 /// The widget on the bar, its middle at the origin.
@@ -307,22 +305,19 @@ fn the_count_takes_the_colour_its_setting_gives() {
 
 // ── The top and the tabs ─────────────────────────────────────────────────────
 
-/// Its heading's badge is gone with the heading, and the tabs are words:
-/// the check's picture is the panel's one icon.
+/// The band's picture and the check's are the panel's icons: the tabs
+/// are words.
 #[test]
-fn the_panel_opens_on_the_count_without_a_heading() {
+fn the_panel_opens_on_the_band_with_the_count() {
     checked(every_level());
     let w = updater();
     let (_, icons) = drawn(|| draw(&w, None));
     let symbols: Vec<Symbol> = icons.iter().map(|d| d.symbol).collect();
-    assert_eq!(symbols, [Symbol::Refresh]);
+    assert_eq!(symbols, [Symbol::Package, Symbol::Refresh]);
     assert_eq!(w.page.get(), Page::Packages);
-    let (count, beside) = top(&check::updates());
-    assert_eq!(count, "5");
-    assert_eq!(
-        beside,
-        facts(&["updates", "1 from the AUR", "checked 10:32"])
-    );
+    let t = top(&check::updates(), None);
+    assert_eq!(t.packages, ("5".to_owned(), "1 from the AUR".to_owned()));
+    assert_eq!(t.checked, "checked 10:32");
 }
 
 #[test]
@@ -330,23 +325,18 @@ fn the_count_leaves_out_the_packages_left_out() {
     checked(every_level());
     check::toggle_ignored("mesa");
     let w = updater();
+    let packages = || top(&check::updates(), None).packages;
     assert_eq!(
-        top(&check::updates()),
-        (
-            "4".to_owned(),
-            facts(&["updates", "1 from the AUR · 1 left out", "checked 10:32"])
-        )
+        packages(),
+        ("4".to_owned(), "1 AUR · 1 left out".to_owned())
     );
     assert_eq!(w.show(&jiff::Zoned::now()), "4 updates");
     for name in ["linux", "glibc", "python"] {
         check::toggle_ignored(name);
     }
     assert_eq!(
-        top(&check::updates()),
-        (
-            "1".to_owned(),
-            facts(&["update", "1 from the AUR · 4 left out", "checked 10:32"])
-        )
+        packages(),
+        ("1".to_owned(), "1 AUR · 4 left out".to_owned())
     );
 }
 
@@ -355,30 +345,28 @@ fn the_count_leaves_out_the_packages_left_out() {
 #[test]
 fn up_to_date_says_so_in_the_count_s_place() {
     checked(Vec::new());
-    let top_now = || top(&check::updates());
+    let top_now = || {
+        let t = top(&check::updates(), None);
+        (t.packages.0, t.packages.1, t.checked)
+    };
+    let said = |count: &str, under: &str, checked: &str| {
+        (count.to_owned(), under.to_owned(), checked.to_owned())
+    };
     assert_eq!(
         top_now(),
-        ("Up to date".to_owned(), facts(&["checked 10:32"]))
+        said("Up to date", "nothing waits", "checked 10:32")
     );
     checked(vec![package("mesa", "1:25.2.6-1", "1:25.2.7-1")]);
     check::toggle_ignored("mesa");
-    assert_eq!(
-        top_now(),
-        (
-            "Up to date".to_owned(),
-            facts(&["1 left out", "checked 10:32"])
-        )
-    );
+    assert_eq!(top_now(), said("Up to date", "1 left out", "checked 10:32"));
     check::stand_in(Updates::default());
-    assert_eq!(top_now(), ("Not checked yet".to_owned(), Vec::new()));
+    let unchecked = said("–", "not checked yet", "not checked yet");
+    assert_eq!(top_now(), unchecked);
     check::stand_in(Updates {
         checking: true,
         ..Updates::default()
     });
-    assert_eq!(
-        top_now(),
-        ("Not checked yet".to_owned(), facts(&["checking…"]))
-    );
+    assert_eq!(top_now(), said("–", "not checked yet", "checking…"));
 }
 
 /// Faded, and a press on it starts no update, with every package left
@@ -406,21 +394,20 @@ fn update_does_nothing_while_none_wait() {
     assert_eq!(w.viewed.get(), None);
 }
 
-/// The count, Check and Update share the line of the ×, which the shell
-/// puts where `panel_button` says, grown as the panel is.
+/// The ×, which the shell puts where `panel_button` says, is where the
+/// other panels with two figures have it, grown as the panel is; Check and
+/// Update keep to the tabs' line, which the band leaves no room for them.
 #[test]
-fn the_close_button_sits_on_the_count_s_line() {
+fn the_close_button_sits_where_the_other_panels_with_two_figures_have_it() {
     checked(every_level());
     let w = updater();
     let (from_right, down) = w.panel_button();
-    assert_eq!(down, MIDDLE);
+    assert_eq!((from_right, down), sheet::PAIR_BUTTON);
     for hit in [Hit::Check, Hit::Update] {
         let [_, y0, _, y1] = box_of(&w, hit);
-        assert!(((y0 + y1) / 2.0 - down).abs() < 1e-3, "{hit:?}");
+        let middle = (y0 + y1) / 2.0;
+        assert!((middle - (TOP + TAB_MIDDLE)).abs() < 1e-3, "{hit:?}");
     }
-    // The × is as wide as the room the heading's words keep for it.
-    let [.., x1, _] = box_of(&w, Hit::Update);
-    assert!(x1 + 9.0 < WIDTH - from_right, "Update reaches the ×");
     let big = updater_at(SHIPPED * 1.5);
     assert_eq!(big.panel_button(), (from_right * 1.5, down * 1.5));
 }
@@ -444,9 +431,9 @@ fn a_press_on_a_tab_slides_to_its_page() {
     assert!(matches!(w.turned.get(), Some((Page::News, _))));
 }
 
-/// With the news off, the panel is the packages alone, from under its
-/// top, without tabs, and the box has no dot, though news a check read for
-/// another bar is unread.
+/// With the news off, the panel is the packages alone, without tabs,
+/// under the line that holds Check and Update all the same, and the box
+/// has no dot, though news a check read for another bar is unread.
 #[test]
 fn without_news_the_panel_has_no_news_page_and_the_box_no_dot() {
     let unread = || {
@@ -463,7 +450,7 @@ fn without_news_the_panel_has_no_news_page_and_the_box_no_dot() {
     let hits = hits(&w);
     assert!(!hits.iter().any(|(h, _)| matches!(h, Hit::Tab(_))));
     let first = hits.iter().find(|(h, _)| matches!(h, Hit::Row(_))).unwrap();
-    assert!(first.1[1] < LIST, "{:?}", first.1);
+    assert!(first.1[1] >= LIST, "{:?}", first.1);
     let with_news = updater();
     let shapes = |w: &Updater| bar(w).shapes.len();
     let (dotted, plain) = (shapes(&with_news), shapes(&w));
@@ -500,7 +487,7 @@ fn the_hover_leaves_the_news_out_without_news() {
 #[test]
 fn the_news_scroll_a_notch_at_a_time_as_far_as_their_end() {
     check::stand_in(Updates {
-        news: news(14),
+        news: news(7),
         ..Updates::default()
     });
     let w = updater();
@@ -531,6 +518,7 @@ fn each_page_keeps_its_own_scroll() {
     check::stand_in(Updates {
         packages: many(40),
         news: news(14),
+        history: None,
         checked: Some("10:32".into()),
         checking: false,
     });
@@ -712,7 +700,7 @@ fn a_list_that_fits_has_no_thumb() {
             .filter(|s| s.bounds()[0].x > WIDTH - INSET + 1.0)
             .count()
     };
-    checked(every_level());
+    checked(many(2));
     assert_eq!(thumbs(), 0);
     checked(many(40));
     assert_eq!(thumbs(), 1);
@@ -776,7 +764,7 @@ fn a_press_on_leave_out_moves_it_to_left_out_and_the_count_drops() {
     let groups = groups(&u, &check::ignored());
     assert_eq!(groups.last(), Some(&(Group::LeftOut, vec![3])));
     assert!(!groups.iter().any(|(g, _)| *g == Group::Level(Level::Major)));
-    assert_eq!(top(&u).0, "4");
+    assert_eq!(top(&u, None).packages.0, "4");
     assert_eq!((w.hovered.get(), w.unhovered.get()), (None, None));
 }
 
@@ -785,6 +773,10 @@ fn take_back_returns_it_to_its_group() {
     checked(every_level());
     check::toggle_ignored("python");
     let w = updater();
+    // Left out comes last, past the list's end.
+    draw(&w, None);
+    w.scroll_panel(Point::new(0.0, 0.0), rect(), 5.0);
+    settle(&w);
     point_at(&w, 3);
     assert_eq!(press(&w, Hit::Exclude(3)), Pressed::Redraw);
     assert!(check::ignored().is_empty());
@@ -792,7 +784,7 @@ fn take_back_returns_it_to_its_group() {
     let groups = groups(&u, &check::ignored());
     assert_eq!(groups.first(), Some(&(Group::Level(Level::Major), vec![3])));
     assert!(!groups.iter().any(|(g, _)| *g == Group::LeftOut));
-    assert_eq!(top(&u).0, "5");
+    assert_eq!(top(&u, None).packages.0, "5");
 }
 
 /// A press where the pill would be, on a row the pointer has yet to be
@@ -805,10 +797,16 @@ fn the_pill_does_nothing_until_it_shows() {
     let pill = middle(box_of(&shown, Hit::Exclude(0)));
     let w = updater();
     assert!(!w.pressable(pill, rect()));
-    assert_eq!(w.press_panel(pill, rect()), Pressed::Nothing);
+    assert_eq!(
+        w.press_panel(pill, rect(), engine::Button::Left),
+        Pressed::Nothing
+    );
     assert!(check::ignored().is_empty());
     assert!(shown.pressable(pill, rect()));
-    assert_eq!(shown.press_panel(pill, rect()), Pressed::Redraw);
+    assert_eq!(
+        shown.press_panel(pill, rect(), engine::Button::Left),
+        Pressed::Redraw
+    );
     assert_eq!(check::ignored(), ["mesa"]);
 }
 

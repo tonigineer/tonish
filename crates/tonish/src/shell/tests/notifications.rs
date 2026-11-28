@@ -408,29 +408,32 @@ fn a_replacement_changes_its_section_in_place() {
     assert!(!shell.to_reshape());
 }
 
-/// Into the bell's panel and its count, out of sight.
+/// Into the bell's panel and its count, out of sight, held back.
 #[test]
 fn do_not_disturb_keeps_a_normal_one_in_and_lets_a_critical_one_out() {
     let mut shell = serving(BELL);
-    set_dnd(Some(Quiet::Off.from(&Zoned::now())));
+    set_dnd(Some(Quiet::Stopped.from(&Zoned::now())));
     let normal = sent(&mut shell, note("Hi"));
     assert!(shell.column.is_none());
-    assert!(server::get(normal).is_some());
+    assert!(server::get(normal).is_some_and(|n| n.held));
     assert_eq!(server::unseen(), (1, 0));
     let mut n = note("Disk full");
     n.urgency = Urgency::Critical;
     let critical = sent(&mut shell, n);
     assert_eq!(column(&mut shell).ids(), [critical]);
+    assert!(server::get(critical).is_some_and(|n| !n.held));
 }
 
-/// On the monitor in focus, which shows a game or a video.
+/// On the monitor in focus, which shows a game or a video; those kept in
+/// are held back, as under Do not disturb.
 #[test]
 fn over_a_fullscreen_window_only_critical_ones_come_out() {
     let mut shell = serving(BELL);
     hyprland("DP-1", &["DP-1"]);
     shell.to_redraw();
-    sent(&mut shell, note("Hi"));
+    let normal = sent(&mut shell, note("Hi"));
     assert!(shell.column.is_none());
+    assert!(server::get(normal).is_some_and(|n| n.held));
     let mut n = note("Disk full");
     n.urgency = Urgency::Critical;
     let critical = sent(&mut shell, n);
@@ -448,6 +451,18 @@ fn with_the_panel_open_nothing_comes_out() {
     let id = sent(&mut shell, n);
     assert!(shell.column.is_none());
     assert!(server::get(id).is_some());
+}
+
+/// Under Do not disturb too: the panel shows it as it comes, so that it
+/// waits for no one.
+#[test]
+fn one_kept_in_while_the_panel_shows_is_not_held_back() {
+    let mut shell = serving(BELL);
+    set_dnd(Some(Quiet::Stopped.from(&Zoned::now())));
+    assert_eq!(shell.message("notifications open").text, "ok");
+    let id = sent(&mut shell, note("Hi"));
+    assert!(shell.column.is_none());
+    assert!(server::get(id).is_some_and(|n| !n.held));
 }
 
 /// So that no frame shows it cut short: as deep as both at once, before
