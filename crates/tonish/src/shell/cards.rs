@@ -170,6 +170,7 @@ impl Shell {
     }
 
     pub(super) fn set_aside(&mut self) {
+        self.drop_leaving();
         if let Some(card) = self.popup.take() {
             self.others.push(Open {
                 card,

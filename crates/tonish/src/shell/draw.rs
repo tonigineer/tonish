@@ -1,6 +1,6 @@
 use engine::{On, OutputId, Paint, SurfaceId};
 use jiff::Zoned;
-use renderer::{Point, RoundedRect, Scene};
+use renderer::{Point, RoundedRect, Scene, Window};
 use tracing::debug;
 
 use super::{Content, Extra, Piece, Shell};
@@ -8,6 +8,7 @@ use crate::config::Config;
 use crate::frame::{self, Tile};
 use crate::icons::symbols::Symbols;
 use crate::liquid;
+use crate::motion::smoothstep;
 use crate::theme::Theme;
 use crate::widgets::{Pen, hover, launcher, sheet};
 
@@ -17,6 +18,13 @@ use crate::widgets::{Pen, hover, launcher, sheet};
 /// columns and its measured text never reflow as it grows.
 const ZOOM_FROM: f32 = 0.96;
 const HOLDS_FROM: f32 = 0.4;
+
+/// A card going to another widget's place: what it held fades out over the
+/// first of these shares of the way, and what it holds now fades in from
+/// the second, so that the two never show over each other. They are the
+/// timings of the animated sketch the user chose the move from.
+const FADED_OUT: f32 = 0.35;
+const FADES_IN: f32 = 0.55;
 
 impl Shell {
     /// Whether monitor `output` leaves out its frame and its corners, for a
@@ -231,6 +239,7 @@ impl Shell {
         }
         let waiting = (self.others.iter()).map(|o| (&o.card, o.content, None));
         let pointer = self.panel_pointer.map(|(x, y)| Point::new(x, y));
+        let leaving = self.leaving;
         let mut settings_sheet = 0..0;
         // The soonest a panel drawn here changes by itself, which may be
         // sooner than the tick worked out before it showed: the system's
@@ -257,9 +266,33 @@ impl Shell {
             if content == Content::Widget(launcher::NAME) || own {
                 fade = pose.opened();
             }
+            // Going to another widget's place, what it holds fades in by how
+            // far it has gone rather than by its size, and what it held
+            // fades out, both clipped to it, as one or the other is larger
+            // than it for part of the way.
+            let arrived = p.arrived();
+            let moving = arrived < 1.0;
+            if moving {
+                fade = pose.opened();
+            }
+            let window = moving.then(|| paint.scene.set_window(Some(Window::new(rect))));
             match content {
                 Content::Widget(name) => {
+                    let left = leaving.filter(|&(_, id)| moving && id == p.id());
+                    if let Some((Content::Widget(from), _)) = left
+                        && let Some(w) = m.panel_widget(surface, from)
+                    {
+                        let out = fade * (1.0 - smoothstep(0.0, FADED_OUT, arrived));
+                        if out > 0.0 {
+                            w.draw_panel(paint.scene, rect, out, None, &mut pen);
+                        }
+                    }
                     if let Some(w) = m.panel_widget(surface, name) {
+                        let fade = if moving {
+                            fade * smoothstep(FADES_IN, 1.0, arrived)
+                        } else {
+                            fade
+                        };
                         w.draw_panel(paint.scene, rect, fade, pointer, &mut pen);
                         if let Some(d) = w.next_change(&now) {
                             soonest = Some(soonest.map_or(d, |s| s.min(d)));
@@ -285,6 +318,9 @@ impl Shell {
                         paint.time,
                     );
                 }
+            }
+            if let Some(before) = window {
+                paint.scene.set_window(before);
             }
             if !p.is_passive() && !p.is_bare() {
                 let [p0, p1] = rect;
@@ -315,6 +351,11 @@ impl Shell {
             if self.tick.is_none_or(|t| due < t) {
                 self.tick = Some(due);
             }
+        }
+        if let Some((_, id)) = self.leaving
+            && !(self.popup.as_ref()).is_some_and(|p| p.id() == id && p.arrived() < FADED_OUT)
+        {
+            self.drop_leaving();
         }
         self.reap();
     }

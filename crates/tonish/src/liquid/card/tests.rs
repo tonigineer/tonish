@@ -5,6 +5,11 @@ use engine::{Cursor, OutputId, Side, SurfaceId};
 
 /// Below a bar 44 high along the top of a monitor 1920 × 1080, at 400.
 fn hanging() -> Card {
+    hanging_at(400.0, SIZE)
+}
+
+/// `size` large, below that bar at `home`.
+fn hanging_at(home: f32, size: (f32, f32)) -> Card {
     let spec = PopupSpec {
         parent: (OutputId(1), SurfaceId(0)),
         at: (0, 0),
@@ -19,7 +24,7 @@ fn hanging() -> Card {
         range: (154.0, 1766.0),
         corners: [None, None],
     };
-    Card::new(spec, vec![dock], SIZE, 400.0, animation())
+    Card::new(spec, vec![dock], size, home, animation())
 }
 
 /// The shipped motions, but for a neck that breaks 140 pixels out and a
@@ -517,6 +522,48 @@ fn what_it_holds_arrives_after_a_quick_drop_too() {
         frames += 1;
     }
     assert_eq!(p.pose().opened(), 1.0);
+}
+
+/// Sent from 400 to where a card 440 by 300 hangs at 1200, it goes there
+/// along the bar and grows to that size, its middle never going back on
+/// its way, and it stays open all the way, rather than folding.
+#[test]
+fn a_rehung_card_slides_and_resizes_without_folding() {
+    let mut p = opened();
+    p.rehang(hanging_at(1200.0, (440.0, 300.0)));
+    let mut along = p.pose().along;
+    for _ in 0..30 {
+        p.step(1.0 / 60.0);
+        let pose = p.pose();
+        assert!(!p.closing() && pose.grow > 0.99, "{pose:?}");
+        assert!(pose.along >= along, "{pose:?}");
+        along = pose.along;
+    }
+    run(&mut p, 1.0);
+    assert!(!p.moving());
+    let mut there = hanging_at(1200.0, (440.0, 300.0));
+    run(&mut there, 1.5);
+    assert_eq!(p.rect(), there.rect());
+    assert!(p.spec.grab, "still loose, with the grab");
+}
+
+#[test]
+fn arrived_runs_from_0_to_1_over_the_move() {
+    let mut p = opened();
+    assert_eq!(p.arrived(), 1.0, "going nowhere");
+    p.rehang(hanging_at(1200.0, (440.0, 300.0)));
+    let mut arrived = vec![p.arrived()];
+    while p.moving() && arrived.len() < 120 {
+        p.step(1.0 / 60.0);
+        arrived.push(p.arrived());
+    }
+    assert_eq!(arrived[0], 0.0);
+    assert!(arrived.windows(2).all(|a| a[1] >= a[0]), "{arrived:?}");
+    assert!(arrived[10] > 0.5 && arrived[10] < 1.0, "{arrived:?}");
+    assert_eq!(arrived.last(), Some(&1.0));
+    // A resize once it is there is no move of its own.
+    p.regrow((300.0, 200.0));
+    assert_eq!(p.arrived(), 1.0);
 }
 
 #[test]

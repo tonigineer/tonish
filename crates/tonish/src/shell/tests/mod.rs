@@ -100,6 +100,16 @@ fn pinned(name: &str) -> (Shell, On) {
     (shell, bar)
 }
 
+/// In [`FRAMED`], the system's panel opened from a click on it, at rest.
+fn system_opened() -> Shell {
+    let mut shell = shell_on_dp1(FRAMED);
+    let bar = panel_on(&mut shell);
+    let at = widget_on_bar(&mut shell, "system");
+    shell.pressed(bar, at, Button::Left);
+    play(&mut shell, 1.5);
+    shell
+}
+
 /// The grip of the active card, 9 below the middle of its top.
 fn grip(shell: &Shell) -> (f32, f32) {
     let [p0, p1] = shell.popup.as_ref().unwrap().rect();
@@ -138,6 +148,14 @@ fn widget_on_bar(shell: &mut Shell, name: &str) -> (f32, f32) {
         .position(|c| c.widget().is_some_and(|w| w.name() == name))
         .unwrap();
     p.middle(k, p.size(m.size()))
+}
+
+/// Presses widget `name` on DP-1's bar and lets go, as a click does.
+fn click_on_bar(shell: &mut Shell, name: &str) {
+    let bar = panel_on(shell);
+    let at = widget_on_bar(shell, name);
+    shell.pressed(bar, at, Button::Left);
+    shell.released(bar, at, Button::Left);
 }
 
 /// Where the clock's middle is on DP-1's bar, on the bar's surface.

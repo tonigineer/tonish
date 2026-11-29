@@ -7,16 +7,6 @@ use engine::Scroll;
 
 use super::*;
 
-/// In [`FRAMED`], the system's panel opened from a click on it, at rest.
-fn system_opened() -> Shell {
-    let mut shell = shell_on_dp1(FRAMED);
-    let bar = panel_on(&mut shell);
-    let at = widget_on_bar(&mut shell, "system");
-    shell.pressed(bar, at, Button::Left);
-    play(&mut shell, 1.5);
-    shell
-}
-
 /// The middle of the graph on the active card, a panel of two figures at
 /// the shipped size, as the system's is.
 fn on_active_graph(shell: &Shell) -> (f32, f32) {

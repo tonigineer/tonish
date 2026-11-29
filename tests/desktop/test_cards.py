@@ -197,3 +197,30 @@ def test_a_click_while_the_hover_shows_opens_the_panel_and_keeps_it(desktop):
     desktop.wait_for_log("popup grabbed")
     desktop.assert_not_logged("popup dismissed", seconds=0.5)
     desktop.assert_color(INSIDE, SURFACE)
+
+
+# The clock in the middle of the bar and the traffic at its end, without its
+# ping: the clock's panel as in CLOCK, and the traffic's 440 wide, from 1480
+# to the monitor's side. Inside the traffic's panel, the room at its left
+# side, 10 in from it and 150 down from its top.
+CLOCK_AND_NET = (
+    'return { widgets = { left = {}, center = { "clock" }, right = { "net" } },'
+    " net = { ping = false } }"
+)
+ON_NET = (1880, 22)
+IN_NET = (1480 + 10, 44 + 150)
+
+
+def test_a_click_on_another_widget_moves_the_open_panel_there(desktops, monkeypatch):
+    """On sway, the press reaches the bar's own surface while the popup
+    keeps the grab, which the card goes on holding. A screenshot takes a
+    third of a second here, as long as the move, so the move is told by
+    its log line rather than caught on its way."""
+    monkeypatch.setenv("TONISH_LOG", "engine=debug,tonish::shell::place=debug,info")
+    desktop = desktops()
+    opened(desktop, CLOCK_AND_NET)
+    desktop.click(*ON_NET, "BTN_LEFT")
+    desktop.wait_for_log("panel moved to another widget")
+    desktop.wait_for_color(IN_NET, SURFACE)
+    desktop.wait_for_color(INSIDE, SURFACE, present=False)
+    desktop.assert_not_logged("popup dismissed", seconds=0.3)

@@ -148,6 +148,10 @@ pub struct Card {
     pub size: (f32, f32),
     /// Its width and height now.
     sized: (Spring, Spring),
+    /// How far its last [`Card::rehang`] had it go, along its edge and in
+    /// size, in logical pixels, which [`Card::arrived`] measures from: 0
+    /// once it is there, so that a later drag or resize is no move.
+    rehung: f32,
     /// Shown while the pointer rests on what it hangs from, it takes no
     /// pointer, which stays on the bar, and has no grip.
     passive: bool,
@@ -269,6 +273,7 @@ impl Card {
             docks,
             size,
             sized: (Spring::new(size.0), Spring::new(size.1)),
+            rehung: 0.0,
             passive: false,
             modal: false,
             bare: false,
@@ -538,6 +543,9 @@ impl Card {
         aim(&mut self.squash.1, across, a.wobble.motion());
         for s in self.springs_mut() {
             s.step(dt);
+        }
+        if self.arrived() >= 1.0 {
+            self.rehung = 0.0;
         }
         if self.modal {
             // What a modal card holds fades in with its zoom, which the shell

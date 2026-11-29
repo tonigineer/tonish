@@ -399,3 +399,262 @@ fn a_press_on_another_widget_through_the_grab_opens_its_panel_in_one_click() {
     shell.popup_dismissed();
     assert!(folding(&shell));
 }
+
+// ── To another widget ────────────────────────────────────────────────────────
+
+/// The popup drawn a frame at a time, 60 a second, for `seconds`, with
+/// `each` told after every frame of the icons drawn below the bar, where
+/// the panels draw theirs.
+fn frames(shell: &mut Shell, seconds: f32, mut each: impl FnMut(&Shell, Vec<Drawn>)) {
+    let start = Instant::now();
+    for i in 1..=(seconds * 60.0) as u32 {
+        let mut scene = Scene::new();
+        let mut paint = Paint {
+            scene: &mut scene,
+            size: (1920.0, 1080.0),
+            scale: 1.0,
+            time: start + std::time::Duration::from_secs_f32(i as f32 / 60.0),
+        };
+        let ((), icons) = drawn(|| shell.draw_popup(OutputId(1), &mut paint));
+        each(
+            shell,
+            icons.into_iter().filter(|d| d.center.y > 44.0).collect(),
+        );
+    }
+}
+
+/// How strongly `symbol` is drawn among `icons`, if it is.
+fn alpha(icons: &[Drawn], symbol: Symbol) -> Option<u8> {
+    (icons.iter().filter(|d| d.symbol == symbol))
+        .map(|d| d.color.a)
+        .max()
+}
+
+fn active_id(shell: &Shell) -> u64 {
+    shell.popup.as_ref().unwrap().id()
+}
+
+fn arrived(shell: &Shell) -> f32 {
+    shell.popup.as_ref().unwrap().arrived()
+}
+
+/// Whether widget `name` takes its panel for shown, its graph sliding, as
+/// it does from a draw of the panel until it hears that the panel closed.
+fn slides(shell: &mut Shell, name: &str) -> bool {
+    let surface = panel_surface(shell);
+    let w = shell.monitors[&OutputId(1)].panel_widget(surface, name);
+    let now = jiff::Zoned::now();
+    w.unwrap().next_change(&now) == Some(crate::widgets::graph::SLIDE_EVERY)
+}
+
+/// From the system's panel in the bar's first corner to the clock in its
+/// last: the same card, open all the way, and at the clock's panel's place
+/// and size once there, as if the clock's had opened alone.
+#[test]
+fn a_click_on_another_widget_moves_the_open_panel_there() {
+    let mut shell = system_opened();
+    let id = active_id(&shell);
+    click_on_bar(&mut shell, "clock");
+    assert_eq!(shell.content, Content::Widget("clock"));
+    frames(&mut shell, 1.0, |shell, _| {
+        let p = shell.popup.as_ref().unwrap();
+        assert_eq!(p.id(), id);
+        assert!(!p.closing() && p.pose().grow > 0.99, "{:?}", p.pose());
+        assert!(shell.others.is_empty(), "nothing folds beside it");
+    });
+    assert!(shell.loose());
+    let mut alone = shell_on_dp1(FRAMED);
+    click_on_bar(&mut alone, "clock");
+    play(&mut alone, 1.5);
+    assert_eq!(card_rect(&shell), card_rect(&alone));
+}
+
+/// As from a key bound to `tonish msg clock open`.
+#[test]
+fn a_message_opening_another_panel_moves_the_open_one() {
+    let mut shell = system_opened();
+    let id = active_id(&shell);
+    assert_eq!(shell.message("clock open").text, "ok");
+    assert_eq!(shell.content, Content::Widget("clock"));
+    assert_eq!(active_id(&shell), id);
+    assert!(shell.others.is_empty());
+    assert!(arrived(&shell) < 0.01, "on its way");
+}
+
+/// The clock's panel pulled along the bar by its grip and let go there is
+/// pinned under the bar, where the user put it.
+#[test]
+fn a_pinned_panel_stays_and_the_next_one_opens_beside_it() {
+    let mut shell = shell_on_dp1(FRAMED);
+    click_on_bar(&mut shell, "clock");
+    play(&mut shell, 1.5);
+    let grip = grip(&shell);
+    shell.pressed(POPUP, grip, Button::Left);
+    for x in [grip.0 - 100.0, grip.0 - 200.0] {
+        shell.moved(POPUP, (x, grip.1 + 20.0));
+        play(&mut shell, 0.2);
+    }
+    shell.released(POPUP, (grip.0 - 200.0, grip.1 + 20.0), Button::Left);
+    play(&mut shell, 1.5);
+    let clock = clock_card(&shell);
+    assert!(clock.pinned() && !clock.out(), "{:?}", clock.rect());
+    let (id, rect) = (clock.id(), clock.rect());
+    click_on_bar(&mut shell, "system");
+    play(&mut shell, 1.5);
+    assert_eq!(shell.content, Content::Widget("system"));
+    assert_ne!(active_id(&shell), id);
+    let clock = clock_card(&shell);
+    assert_eq!((clock.id(), clock.rect()), (id, rect));
+    assert!(clock.pinned());
+}
+
+/// The power menu comes out of the monitor's right edge, round a corner
+/// from the bar, which no card turns: either way, one card folds while the
+/// other grows.
+#[test]
+fn the_power_menu_out_of_the_right_edge_folds_and_grows_as_before() {
+    use crate::widgets::power;
+    let mut shell = shell_on_dp1(
+        r#"return { widgets = { left = { "clock" }, center = {}, right = { "power" } } }"#,
+    );
+    click_on_bar(&mut shell, "clock");
+    play(&mut shell, 1.5);
+    let clock = active_id(&shell);
+    click_on_bar(&mut shell, power::NAME);
+    assert_eq!(shell.content, Content::Widget(power::NAME));
+    assert_ne!(active_id(&shell), clock);
+    assert!(clock_card(&shell).closing());
+    play(&mut shell, 1.5);
+    let menu = active_id(&shell);
+    click_on_bar(&mut shell, "clock");
+    assert_eq!(shell.content, Content::Widget("clock"));
+    assert_ne!(active_id(&shell), menu);
+    assert!(card_of(&shell, power::NAME).closing());
+}
+
+/// Already on its way back into the bar, the system's panel folds on, and
+/// the clock's grows beside it.
+#[test]
+fn a_click_while_the_panel_folds_opens_a_new_one() {
+    let mut shell = system_opened();
+    let id = active_id(&shell);
+    shell.popup_dismissed();
+    play(&mut shell, 0.05);
+    click_on_bar(&mut shell, "clock");
+    assert_eq!(shell.content, Content::Widget("clock"));
+    assert_ne!(active_id(&shell), id);
+    assert!(system_card(&shell).closing());
+}
+
+/// The system's panel is drawn as the card starts on its way, fainter at
+/// each frame, and is gone before the clock's panel shows.
+#[test]
+fn the_old_panel_fades_out_as_the_card_starts_to_move() {
+    let mut shell = system_opened();
+    let (_, icons) = drawn(|| paint(&mut shell, POPUP));
+    let full = alpha(&icons, Symbol::Cpu).expect("the system's panel draws its CPU");
+    click_on_bar(&mut shell, "clock");
+    let mut out = Vec::new();
+    frames(&mut shell, 1.0, |shell, icons| {
+        let (old, new) = (alpha(&icons, Symbol::Cpu), alpha(&icons, Symbol::Clock));
+        assert!(old.is_none() || new.is_none(), "both at {}", arrived(shell));
+        out.push((arrived(shell), old));
+    });
+    let shown: Vec<_> = out.iter().map_while(|&(_, a)| a).collect();
+    assert!(shown.len() >= 2, "{out:?}");
+    assert!(shown[0] < full, "{out:?}");
+    assert!(shown.windows(2).all(|a| a[1] < a[0]), "{out:?}");
+    let (gone, _) = out[shown.len()];
+    assert!(gone < 0.5, "{out:?}");
+    assert!(
+        out[shown.len()..].iter().all(|&(_, a)| a.is_none()),
+        "{out:?}"
+    );
+}
+
+/// The clock's panel shows only in the second half of the way, stronger
+/// at each frame, and as strongly as it shows opened alone once there.
+#[test]
+fn the_new_panel_fades_in_as_the_card_settles() {
+    let mut alone = shell_on_dp1(FRAMED);
+    click_on_bar(&mut alone, "clock");
+    play(&mut alone, 1.5);
+    let (_, icons) = drawn(|| paint(&mut alone, POPUP));
+    let full = alpha(&icons, Symbol::Clock).expect("the clock's panel draws its clock");
+    let mut shell = system_opened();
+    click_on_bar(&mut shell, "clock");
+    let mut came = Vec::new();
+    frames(&mut shell, 1.0, |shell, icons| {
+        came.push((arrived(shell), alpha(&icons, Symbol::Clock)));
+    });
+    let first = came.iter().position(|(_, a)| a.is_some()).unwrap();
+    assert!(came[first].0 > 0.5, "{came:?}");
+    let shown: Vec<_> = came[first..].iter().map(|&(_, a)| a.unwrap()).collect();
+    assert!(shown.windows(2).all(|a| a[1] >= a[0]), "{came:?}");
+    assert!(shown[0] < full && shown.last() == Some(&full), "{came:?}");
+}
+
+/// The system's widget hears that its panel closed only once the panel
+/// has faded out: told while the panel was still drawn, it would take it
+/// for shown again, and keep its graph sliding with nothing to show.
+#[test]
+fn the_old_panel_goes_once_it_has_faded_out() {
+    let mut shell = system_opened();
+    assert!(slides(&mut shell, "system"));
+    let id = active_id(&shell);
+    click_on_bar(&mut shell, "clock");
+    assert_eq!(shell.leaving, Some((Content::Widget("system"), id)));
+    frames(&mut shell, 1.0, |_, _| {});
+    assert_eq!(shell.leaving, None);
+    assert!(!slides(&mut shell, "system"));
+}
+
+#[test]
+fn a_fold_while_moving_drops_the_old_panel() {
+    let mut shell = system_opened();
+    click_on_bar(&mut shell, "clock");
+    frames(&mut shell, 2.0 / 60.0, |_, _| {});
+    assert!(shell.leaving.is_some());
+    shell.popup_dismissed();
+    assert_eq!(shell.leaving, None);
+    frames(&mut shell, 1.0, |_, icons| {
+        assert_eq!(alpha(&icons, Symbol::Cpu), None);
+    });
+    assert!(!slides(&mut shell, "system"));
+}
+
+/// Sent on to the clock before the system's panel has faded out, the card
+/// goes on fading that one out, and the GPU's, which it was going to show,
+/// never shows.
+#[test]
+fn moved_on_before_the_old_panel_has_faded_the_card_fades_that_one_out() {
+    let mut shell = system_opened();
+    let id = active_id(&shell);
+    click_on_bar(&mut shell, "gpu");
+    frames(&mut shell, 1.0 / 60.0, |_, _| {});
+    click_on_bar(&mut shell, "clock");
+    assert_eq!(shell.content, Content::Widget("clock"));
+    assert_eq!(shell.leaving, Some((Content::Widget("system"), id)));
+    let mut old = Vec::new();
+    frames(&mut shell, 1.0, |_, icons| {
+        assert_eq!(alpha(&icons, Symbol::Gpu), None);
+        old.push(alpha(&icons, Symbol::Cpu));
+    });
+    assert!(old[0].is_some(), "{old:?}");
+}
+
+/// Sent back to the system's widget before its panel has faded out, the
+/// card shows it again, and the widget never hears that it closed.
+#[test]
+fn sent_back_on_its_way_the_card_shows_the_first_panel_again() {
+    let mut shell = system_opened();
+    let (id, rect) = (active_id(&shell), card_rect(&shell));
+    click_on_bar(&mut shell, "clock");
+    frames(&mut shell, 2.0 / 60.0, |_, _| {});
+    click_on_bar(&mut shell, "system");
+    assert_eq!(shell.content, Content::Widget("system"));
+    assert_eq!(shell.leaving, None);
+    frames(&mut shell, 1.0, |_, _| {});
+    assert_eq!((active_id(&shell), card_rect(&shell)), (id, rect));
+    assert!(slides(&mut shell, "system"));
+}

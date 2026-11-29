@@ -77,6 +77,50 @@ impl Card {
         self.step(0.0);
     }
 
+    /// Whether it may go where `to`, a card just made, hangs, in its place:
+    /// it hangs where it opened, unheld, and `to` opens from the same edge
+    /// of the same panel, along which it slides there.
+    pub fn rehangs_to(&self, to: &Card) -> bool {
+        let line = |c: &Card| (c.docks[0].edge.side, c.docks[0].edge.edge);
+        !self.out
+            && self.held.is_none()
+            && self.edge == self.docks[0].edge
+            && self.spec.parent == to.spec.parent
+            && line(self) == line(to)
+    }
+
+    /// Goes where `to` hangs, at its size, on its docks, in its place: along
+    /// the edge and to the new size as one motion, the one [`Card::resize`]
+    /// takes, without folding, as the open panel does to another widget's
+    /// on its bar.
+    pub fn rehang(&mut self, to: Card) {
+        let along = to.along.target;
+        self.resize(to.size, to.docks, Some(along));
+        // Where `to` hangs already takes the corner its widget is in, and
+        // the one this card sat in would keep it there.
+        let hang = Pose::hanging(along, self.size, self.edge.side);
+        self.aim_middle((hang.along, hang.across), RESIZE);
+        self.bare = to.bare;
+        self.rehung = self.left();
+    }
+
+    /// From 0 as it starts to go where [`Card::rehang`] sent it to 1 once
+    /// it is there, by what is left of the way, for what it held to fade
+    /// out and what it holds now to fade in. 1 while it goes nowhere.
+    pub fn arrived(&self) -> f32 {
+        if self.rehung <= 0.0 {
+            return 1.0;
+        }
+        1.0 - (self.left() / self.rehung).clamp(0.0, 1.0)
+    }
+
+    /// How far it has yet to go, along its edge and in size.
+    fn left(&self) -> f32 {
+        (self.along.value - self.along.target).abs()
+            + (self.sized.0.value - self.size.0).abs()
+            + (self.sized.1.value - self.size.1).abs()
+    }
+
     /// Its sides, but the one it hangs by, as edges another card may dock
     /// to, where it is now: running straight between its corners, which are
     /// `round` at the most, and covering a line of `overlap` along them, as

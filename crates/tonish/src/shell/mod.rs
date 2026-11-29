@@ -76,6 +76,10 @@ pub struct Shell {
     /// has it.
     popup: Option<liquid::Card>,
     content: Content,
+    /// What the active card showed before it went to another widget's
+    /// place, and that card's id, until it has faded out, as
+    /// [`Shell::move_to`] has it.
+    leaving: Option<(Content, u64)>,
     /// The cards waiting beside it: pinned, free, or folding away.
     others: Vec<cards::Open>,
     /// Cards to fold once the cards docked to them have folded.
@@ -284,6 +288,7 @@ impl Shell {
             redraw: Redraw::Nothing,
             popup: None,
             content: Content::Settings,
+            leaving: None,
             others: Vec::new(),
             fold_after: Vec::new(),
             settings: settings::Settings::default(),

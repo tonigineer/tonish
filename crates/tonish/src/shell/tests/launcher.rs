@@ -177,6 +177,30 @@ fn the_open_field_moves_the_widgets_after_it_out_of_its_way() {
     assert_eq!(shut(&shell, DP1), [launcher, os]);
 }
 
+/// Its field opens on the bar, and its list folds into the bar, in ways
+/// of their own, so that neither the clock's panel goes to it nor it to
+/// the clock's: one card folds while the other grows.
+#[test]
+fn the_launcher_never_moves() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1("return { widgets = { left = { \"launcher\", \"clock\" } } }");
+    let folding = |shell: &Shell, id| {
+        let o = shell.others.iter().find(|o| o.card.id() == id);
+        o.is_some_and(|o| o.card.closing())
+    };
+    click_on_bar(&mut shell, "clock");
+    play(&mut shell, 1.5);
+    let clock = shell.popup.as_ref().unwrap().id();
+    click_on_bar(&mut shell, launcher::NAME);
+    assert_eq!(shell.content, Content::Widget(launcher::NAME));
+    assert!(folding(&shell, clock));
+    play(&mut shell, 1.5);
+    let field = shell.popup.as_ref().unwrap().id();
+    click_on_bar(&mut shell, "clock");
+    assert_eq!(shell.content, Content::Widget("clock"));
+    assert!(folding(&shell, field));
+}
+
 #[test]
 fn vim_says_what_keeps_it_from_opening() {
     let _alone = alone();

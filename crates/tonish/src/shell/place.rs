@@ -1,9 +1,10 @@
 use engine::{Button, OutputId, PopupSpec, Side, SurfaceId};
-use tracing::warn;
+use tracing::{debug, warn};
 
 use super::{Content, Shell, Spot};
 use crate::config::HoverLook;
 use crate::frame;
+use crate::hud;
 use crate::liquid;
 use crate::panel::{Anchor, Orientation};
 use crate::widgets::{Pressed, Widget, brightness, hover, launcher, power};
@@ -199,9 +200,14 @@ impl Shell {
     }
 
     /// `card`, showing `content`, as the active card: in place of a loose
-    /// card, which folds away beside it, and beside one that stays, which
+    /// card, which folds away beside it, or goes where `card` hangs instead
+    /// where it may ([`Shell::moves_to`]), and beside one that stays, which
     /// waits.
     pub(super) fn show(&mut self, card: liquid::Card, content: Content) -> &mut liquid::Card {
+        if self.moves_to(&card, content) {
+            self.move_to(card, content);
+            return (self.popup.as_mut()).expect("moves_to holds only with an active card");
+        }
         if self.loose() {
             self.close();
         }
@@ -216,6 +222,76 @@ impl Shell {
         // elsewhere, so it rather overlaps one than leaves the bar.
         self.keep_apart(id, true, false);
         self.popup.as_mut().unwrap()
+    }
+
+    /// Whether the active card goes where `card`, to show `content`, hangs,
+    /// rather than fold while `card` grows: a loose card with a widget's
+    /// panel, for another widget's panel from the same edge of the same
+    /// bar. One pinned or free stays where the user put it, one folding is
+    /// on its way back already, and from another edge, as the power menu's
+    /// right one, it would turn a corner, which no card does. The launcher
+    /// folds into the bar in a way of its own ([`liquid::Card::tuck`]).
+    fn moves_to(&self, card: &liquid::Card, content: Content) -> bool {
+        let panel = |c: Content| matches!(c, Content::Widget(n) if n != launcher::NAME);
+        self.loose()
+            && panel(self.content)
+            && panel(content)
+            && (self.popup.as_ref()).is_some_and(|p| p.rehangs_to(card))
+    }
+
+    /// The active card goes where `card` hangs, in its place, to show
+    /// `content`, which fades in as it gets there while what it showed
+    /// fades out, in `leaving` until then.
+    fn move_to(&mut self, card: liquid::Card, content: Content) {
+        let from = self.content;
+        let id = self.popup.as_ref().map(liquid::Card::id);
+        match self.leaving.take().filter(|&(_, l)| Some(l) == id) {
+            // Sent on before what it showed has faded out, it goes on fading
+            // that out: the panel it was on its way to has yet to show. Sent
+            // back to what it showed, that panel never closed.
+            Some(left) => {
+                if let Some(w) = self.panel_widget() {
+                    w.panel_closed();
+                }
+                self.leaving = Some(left).filter(|&(c, _)| c != content);
+            }
+            None => self.leaving = id.map(|id| (from, id)),
+        }
+        self.content = content;
+        self.panel_pointer = None;
+        self.away = None;
+        let Some(p) = &mut self.popup else {
+            return;
+        };
+        p.rehang(card);
+        let (id, output) = (p.id(), p.spec.parent.0);
+        if let (Content::Widget(from), Content::Widget(to), Some(m)) =
+            (from, content, self.monitors.get(&output))
+        {
+            let monitor = hud::name(&m.output);
+            debug!(from = %from, to = %to, monitor = %monitor, "panel moved to another widget");
+        }
+        // Where it goes, as any card that grows or shrinks there, not at
+        // once as a card yet to grow out: it is out already.
+        self.keep_apart(id, false, false);
+        self.draw_popup_again();
+    }
+
+    /// What the active card showed before it moved has gone, and its
+    /// widget hears only now that its panel closed: it draws its panel as
+    /// open, as the system's graph slides on, and drawn after closing, it
+    /// would take it for open again.
+    pub(super) fn drop_leaving(&mut self) {
+        let Some((Content::Widget(name), id)) = self.leaving.take() else {
+            return;
+        };
+        let parent = self.every().find(|p| p.id() == id).map(|p| p.spec.parent);
+        if let Some((output, surface)) = parent
+            && let Some(w) =
+                (self.monitors.get(&output)).and_then(|m| m.panel_widget(surface, name))
+        {
+            w.panel_closed();
+        }
     }
 
     /// Folds the active card back into the edge it hangs from, once the
@@ -233,6 +309,7 @@ impl Shell {
         if let Some(w) = self.panel_widget() {
             w.panel_closed();
         }
+        self.drop_leaving();
         // The bar's own surface draws the field as it closes, a frame at a
         // time once it draws the first.
         if self.content == Content::Widget(launcher::NAME)
