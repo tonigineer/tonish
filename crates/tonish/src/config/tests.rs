@@ -117,6 +117,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
                 horizontal: LauncherPosition::Bar,
                 vertical: LauncherPosition::Top,
             },
+            room: LauncherRoom::Rest,
             apps: AppsMode {
                 label: "APPS".into(),
                 color: "accent".into(),
@@ -477,6 +478,7 @@ fn the_shipped_file_sets_every_setting() {
         "icon",
         "placeholder",
         "position",
+        "room",
         "run",
         "tiles",
         "width",
@@ -686,6 +688,10 @@ fn the_types_name_every_setting_and_constant() {
         assert!(TYPES.contains(&format!("{constant}: MeterStyle")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
+    for (constant, value) in ROOM {
+        assert!(TYPES.contains(&format!("{constant}: Room")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
     // The globals a script reads beside the settings.
     for global in ["declare monitor: {", "declare profile: string"] {
         assert!(TYPES.contains(global), "{global}");
@@ -877,6 +883,24 @@ fn a_palette_of_more_than_12_or_of_no_colour_is_an_error() {
     let err = settings(r#"return { theme = { palette = { "lilac" } } }"#).unwrap_err();
     assert!(err.starts_with("config.luau: theme.palette"), "{err}");
     assert!(err.contains("\"lilac\" is neither #rrggbb"), "{err}");
+}
+
+#[test]
+fn the_room_is_one_of_its_constants() {
+    let rooms = [LauncherRoom::Over, LauncherRoom::Rest, LauncherRoom::Part];
+    assert_eq!(ROOM.len(), rooms.len());
+    for ((constant, _), room) in ROOM.into_iter().zip(rooms) {
+        let text = format!("return {{ launcher = {{ room = Room.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().launcher.room, room);
+    }
+    let err = settings("return { launcher = { room = Room.All } }").unwrap_err();
+    assert!(
+        err.contains("Room has no All, only Over, Rest, Part"),
+        "{err}"
+    );
+    let err = settings(r#"return { launcher = { room = "all" } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: launcher.room: "), "{err}");
+    assert!(err.contains("`over`, `rest`, `part`"), "{err}");
 }
 
 #[test]

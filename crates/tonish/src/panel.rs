@@ -6,11 +6,12 @@ use engine::{Layer, Side, SurfaceSpec};
 use renderer::{Point, Rgba, RoundedRect, Scene, Shape};
 use serde::Deserialize;
 
-use crate::config::{self, Config};
+use crate::config::{self, Config, LauncherRoom};
 use crate::fonts::Fonts;
 use crate::frame::Frame;
 use crate::hang::{self, Edges};
 use crate::icons::symbols::Symbols;
+use crate::motion::smoothstep;
 use crate::widgets::stats::Meters;
 use crate::widgets::{Clock, Fit, Launcher, Net, Os, Pen, Stats, Widget, launcher};
 
@@ -51,8 +52,9 @@ pub struct Panel {
 }
 
 /// Where along the panel a component goes: in from its start, round its
-/// middle, or in from its end, each part in the order its components come.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// middle, or in from its end, each part in the order its components come,
+/// and the parts in the order they come along the panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Part {
     Start,
     Middle,
@@ -208,8 +210,7 @@ pub fn layout(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Vec<Pan
                 && (widgets.capsule.show || own_capsule(name, config));
             if let Some(mut c) = component(name, config, fit, fonts) {
                 if let Component::Launcher(l) = &mut c {
-                    l.toward = part;
-                    l.takes_room = true;
+                    l.room = Some(config.launcher.room);
                     launcher::configure(&config.launcher, fit);
                 }
                 panel.components.push(c);
@@ -610,17 +611,143 @@ impl Panel {
     /// What it holds, on a surface `size` large, its own at `origin` on
     /// the one drawn on.
     pub fn draw_contents(&self, scene: &mut Scene, size: (f32, f32), origin: Point, pen: &mut Pen) {
-        for (k, c) in self.components.iter().enumerate() {
+        let field = self.open_field(size);
+        // What the field covers fades out early in its opening, and in again
+        // late in its closing, so that the field's edge never runs into a
+        // widget at its full strength.
+        let shown = field.map_or(1.0, |f| 1.0 - smoothstep(0.05, 0.45, f.opened));
+        // The field last, so that it lies over what it covers.
+        let order = (0..self.components.len())
+            .filter(|&k| field.is_none_or(|f| f.k != k))
+            .chain(field.map(|f| f.k));
+        for k in order {
+            let c = &self.components[k];
             let (x, y) = self.middle(k, size);
             let center = Point::new(origin.x + x, origin.y + y);
+            let from = scene.shapes.len();
             // A launcher without its icon takes no room, and has nothing
             // to hold.
-            let shown = c.length() > 0.0;
-            if let Some(capsule) = self.capsule.filter(|_| self.capsuled[k] && shown) {
+            let held = c.length() > 0.0;
+            if let Some(capsule) = self.capsule.filter(|_| self.capsuled[k] && held) {
                 self.draw_capsule(scene, center, (self.span(k), c.across()), capsule, pen);
             }
-            c.draw(scene, center, pen);
+            match (c, field) {
+                // Its capsule, which the field takes the place of, fades
+                // with what the field covers.
+                (Component::Launcher(l), Some(f)) if f.k == k => {
+                    scene.fade(from, shown);
+                    l.draw_on_bar(scene, center, f.room, f.opened, pen);
+                }
+                _ => {
+                    c.draw(scene, center, pen);
+                    if field.is_some_and(|f| self.covered(k, f, size)) {
+                        scene.fade(from, shown);
+                    }
+                }
+            }
         }
+    }
+
+    /// The bar's own launcher, while its field is open along the panel.
+    fn open_field(&self, size: (f32, f32)) -> Option<Field> {
+        let (k, l) = self
+            .components
+            .iter()
+            .enumerate()
+            .find_map(|(k, c)| match c {
+                Component::Launcher(l) => Some((k, l)),
+                _ => None,
+            })?;
+        let opened = l.opened();
+        if opened <= 0.0 {
+            return None;
+        }
+        let room = self.field_room(k, size)?;
+        Some(Field { k, room, opened })
+    }
+
+    /// The ends of the field of component `k`, the bar's own launcher,
+    /// fully open, in logical pixels along the panel from the launcher's
+    /// middle, on a surface `size` large; none where the field doesn't open
+    /// along the panel.
+    ///
+    /// Worked out from where everything is now rather than once with the
+    /// layout, since the workspaces, the tray and the updates change their
+    /// lengths as they go, and the parts' ends with them.
+    pub fn field_room(&self, k: usize, size: (f32, f32)) -> Option<(f32, f32)> {
+        let Component::Launcher(l) = self.components.get(k)? else {
+            return None;
+        };
+        let room = l.room_on_bar()?;
+        let o = self.orientation;
+        let middle = o.along(self.middle(k, size));
+        let half = l.length() / 2.0;
+        let (a, b) = (middle - half, middle + half);
+        let length = o.along(size);
+        let (start, end) = (self.room() + END, length - self.room() - END);
+        // Spacers count among what the other parts hold, since the room one
+        // keeps at a part's edge is room the user asked for; what takes no
+        // room doesn't.
+        let part = self.part(k);
+        let others = (0..self.components.len()).filter(|&i| self.span(i) > 0.0);
+        let (mut before, mut after) = (start, end);
+        for i in others {
+            let m = o.along(self.middle(i, size));
+            let h = self.span(i) / 2.0;
+            match self.part(i).cmp(&part) {
+                std::cmp::Ordering::Less => before = before.max(m + h + GAP),
+                std::cmp::Ordering::Greater => after = after.min(m - h - GAP),
+                std::cmp::Ordering::Equal => {}
+            }
+        }
+        let reach = l.reach();
+        // In the middle part, round its middle where it fits, and otherwise
+        // moved toward the room there is rather than cut short on one side.
+        let centred = |lo: f32, hi: f32| {
+            let w = reach.min(hi - lo).max(0.0);
+            let s = (middle - w / 2.0).clamp(lo, (hi - w).max(lo));
+            (s, s + w)
+        };
+        let (r0, r1) = match (room, part) {
+            (LauncherRoom::Over, Part::Start) => (a, (a + reach).min(end)),
+            (LauncherRoom::Over, Part::End) => ((b - reach).max(start), b),
+            (LauncherRoom::Over, Part::Middle) => centred(start, end),
+            (LauncherRoom::Rest, Part::Start) => (a, (a + reach).min(after)),
+            (LauncherRoom::Rest, Part::End) => ((b - reach).max(before), b),
+            (LauncherRoom::Rest, Part::Middle) => centred(before, after),
+            (LauncherRoom::Part, Part::Start) => (start, after),
+            (LauncherRoom::Part, Part::End) => (before, end),
+            (LauncherRoom::Part, Part::Middle) => (before, after),
+        };
+        // Never shorter than the widget, even where the next part leaves no
+        // room: the field opens out of the glass, so it covers that at
+        // least.
+        Some((r0.min(a) - middle, r1.max(b) - middle))
+    }
+
+    /// Whether the open `field` covers component `k`, which then fades out
+    /// under it and takes no clicks.
+    fn covered(&self, k: usize, field: Field, size: (f32, f32)) -> bool {
+        if k == field.k || self.span(k) <= 0.0 {
+            return false;
+        }
+        let o = self.orientation;
+        let at = o.along(self.middle(field.k, size));
+        let (r0, r1) = (at + field.room.0, at + field.room.1);
+        let m = o.along(self.middle(k, size));
+        let h = self.span(k) / 2.0;
+        m + h > r0 && m - h < r1
+    }
+
+    /// How far along the panel from the middle of the widget named `name`
+    /// the middle of its field's room is, on a surface `size` large. Only
+    /// the bar's own launcher has a field, and only where it opens along
+    /// the panel.
+    pub fn field_middle(&self, name: &str, size: (f32, f32)) -> Option<f32> {
+        let k =
+            (self.components.iter()).position(|c| c.widget().is_some_and(|w| w.name() == name))?;
+        let (r0, r1) = self.field_room(k, size)?;
+        Some((r0 + r1) / 2.0)
     }
 
     /// How much of the panel's length component `k` takes: its own, and the
@@ -680,15 +807,35 @@ impl Panel {
         self.parts.get(k).copied().unwrap_or(Part::End)
     }
 
-    /// The component at `at` on the panel's surface, `size` large.
+    /// The component at `at` on the panel's surface, `size` large: the
+    /// launcher anywhere on its open field, and none on a widget the field
+    /// covers, which shows faded or not at all.
     pub fn component_at(&self, at: (f32, f32), size: (f32, f32)) -> Option<usize> {
-        (0..self.components.len()).find(|&k| {
+        let o = self.orientation;
+        let field = self.open_field(size);
+        if let Some(f) = field {
+            let d = o.along(at) - o.along(self.middle(f.k, size));
+            if (f.room.0..=f.room.1).contains(&d) {
+                return Some(f.k);
+            }
+        }
+        let k = (0..self.components.len()).find(|&k| {
             let middle = self.middle(k, size);
             let half = self.span(k) / 2.0;
-            let o = self.orientation;
             (o.along(at) - o.along(middle)).abs() <= half
-        })
+        })?;
+        (!field.is_some_and(|f| self.covered(k, f, size))).then_some(k)
     }
+}
+
+/// The bar's own launcher with its field open along the panel.
+#[derive(Clone, Copy, Debug)]
+struct Field {
+    k: usize,
+    /// As [`Panel::field_room`] gives it.
+    room: (f32, f32),
+    /// From 0, shut, to 1.
+    opened: f32,
 }
 
 impl Component {

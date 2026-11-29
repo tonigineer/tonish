@@ -3,7 +3,7 @@
 
 use super::super::pages::{Control, Row, rule, slider};
 use crate::changes::Value;
-use crate::config::LauncherPosition;
+use crate::config::{LauncherPosition, LauncherRoom};
 
 const POSITIONS: &[(&str, &str)] = &[("Bar", "bar"), ("Top", "top"), ("Center", "center")];
 const SIDE_POSITIONS: &[(&str, &str)] = &[("Top", "top"), ("Center", "center")];
@@ -21,6 +21,24 @@ fn position_text(p: LauncherPosition) -> &'static str {
         LauncherPosition::Bar => "bar",
         LauncherPosition::Top => "top",
         LauncherPosition::Center => "center",
+    }
+}
+
+const ROOMS: &[(&str, &str)] = &[("Over", "over"), ("Rest", "rest"), ("Part", "part")];
+
+fn room(v: &Value) -> LauncherRoom {
+    match v.text() {
+        "over" => LauncherRoom::Over,
+        "part" => LauncherRoom::Part,
+        _ => LauncherRoom::Rest,
+    }
+}
+
+fn room_text(r: LauncherRoom) -> &'static str {
+    match r {
+        LauncherRoom::Over => "over",
+        LauncherRoom::Rest => "rest",
+        LauncherRoom::Part => "part",
     }
 }
 
@@ -89,8 +107,16 @@ pub(in crate::settings) const ROWS: &[Row] = &[
     },
     rule("launcher.~field", "Field"),
     Row {
+        path: "launcher.room",
+        about: "How far the field grows as it opens on the bar, over the widgets in its way, which fade out under it while nothing moves: its full width over whatever comes after it, over the rest of its own part up to the next, or over the whole of its part.",
+        set: |c, v| c.launcher.room = room(v),
+        label: "Room",
+        control: Control::Choice(ROOMS),
+        get: |c| Value::Text(room_text(c.launcher.room).into()),
+    },
+    Row {
         path: "launcher.width",
-        about: "How long the field is, and how wide the list of what matches.",
+        about: "How long the field is, where its room doesn't make it shorter or longer, and how wide the list of what matches.",
         set: |c, v| c.launcher.width = v.number(),
         label: "Width",
         control: slider(160.0, 800.0, 10.0, "px"),

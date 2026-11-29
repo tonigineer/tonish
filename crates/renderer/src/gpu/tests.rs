@@ -200,6 +200,32 @@ fn the_gpu_cuts_and_fades_text_as_the_cpu_does() {
     }
 }
 
+/// Text and pictures, which the random scenes hold none of, since the GPU
+/// draws them from their coverage and their pixels rather than from a
+/// distance. A widget the launcher's field covers fades both.
+#[test]
+fn the_gpu_fades_text_and_bitmaps_as_the_cpu_does() {
+    let Some(mut gpu) = target((64, 48)) else {
+        return;
+    };
+    for scale in [1.0, 2.0] {
+        let size = (20, 14);
+        let rgba = (0..size.0 * size.1 * 4)
+            .map(|i| (i * 53 % 256) as u8)
+            .collect();
+        let pixmap = crate::shapes::Pixmap::new(size, rgba);
+        let at = crate::scene::Point::new(30.0 / scale, 20.0 / scale);
+        let bitmap = crate::shapes::Bitmap::new(pixmap, at, scale, 0.8);
+        for share in [0.0, 0.3, 0.7] {
+            let shapes: [Box<dyn Shape>; 2] = [
+                Box::new(text_at(scale).faded(share)),
+                Box::new(bitmap.clone().faded(share)),
+            ];
+            gpu.assert_close(scale, &shapes);
+        }
+    }
+}
+
 #[test]
 fn the_gpu_draws_bitmaps_where_the_cpu_does_between_other_shapes() {
     let Some(mut gpu) = target((64, 48)) else {

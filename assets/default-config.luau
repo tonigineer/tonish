@@ -978,8 +978,8 @@ local settings: Settings = {
         -- it: on the bar, its field unrolls from the left.
         icon = true,
 
-        -- How long the field is, and how wide the list, in pixels, 160 to
-        -- 800.
+        -- How long the field is, where `room` doesn't make it shorter or
+        -- longer, and how wide the list, in pixels, 160 to 800.
         width = 340,
 
         -- What the empty field says.
@@ -1002,6 +1002,16 @@ local settings: Settings = {
         -- or Position.Center, a card in its middle. A bar down a side has
         -- no room along it, and takes Position.Top for Position.Bar.
         position = { horizontal = Position.Bar, vertical = Position.Top },
+
+        -- How far the field grows as it opens on the bar: rightward from
+        -- `left`, leftward from `right`, and both ways from `center`.
+        -- Nothing on the bar moves; the widgets it grows over fade out
+        -- under it until it closes. Room.Over, its full `width`, over
+        -- whatever is in its way, the next part's widgets too; Room.Rest,
+        -- over the rest of its own part, stopping short of the next, and
+        -- at most `width` long; or Room.Part, over the whole of its part,
+        -- up to the next, however long `width` is.
+        room = Room.Rest,
 
         -- Each mode: what the field's tag says ("" for none), its colour,
         -- "accent", "second" or "alert", the scheme's, or one as #rrggbb,

@@ -189,33 +189,20 @@ fn the_hover_tells_the_three_ways_in() {
     assert!(h.minute().is_none());
 }
 
-/// The field is the room the widget takes, round its middle wherever the
-/// bar lays it out, and the card hangs from the field's middle: from the
-/// widget's shut middle, half the field toward the bar's middle.
+/// The field grows over the bar rather than take room on it, so the
+/// launcher's length is its icon's alone, and without the icon nothing,
+/// while the field still opens its full width.
 #[test]
-fn without_its_icon_it_takes_no_room_until_its_field_opens() {
+fn without_its_icon_it_takes_no_room_on_the_bar() {
     let c = Config::default();
     let mut settings = c.launcher.clone();
     let symbols = Symbols::from_config(&c);
     let fit = crate::widgets::Fit::new(crate::panel::Orientation::Horizontal, 28.0);
     assert!(Launcher::new(&settings, &symbols, 13.0, fit).length() > 0.0);
     settings.icon = false;
-    let mut l = Launcher::new(&settings, &symbols, 13.0, fit);
+    let l = Launcher::new(&settings, &symbols, 13.0, fit);
     assert_eq!(l.length(), 0.0);
-    let w = settings.width;
-    for (part, offset) in [
-        (Part::Start, w / 2.0),
-        (Part::Middle, 0.0),
-        (Part::End, -w / 2.0),
-    ] {
-        l.toward = part;
-        assert_eq!(l.field(100.0, 0.0), (100.0, 100.0), "{part:?}");
-        let half = (100.0 - w / 4.0, 100.0 + w / 4.0);
-        assert_eq!(l.field(100.0, 0.5), half, "{part:?}");
-        let open = (100.0 - w / 2.0, 100.0 + w / 2.0);
-        assert_eq!(l.field(100.0, 1.0), open, "{part:?}");
-        assert_eq!(l.panel_offset(), offset, "{part:?}");
-    }
+    assert_eq!(l.reach(), settings.width);
 }
 
 #[test]

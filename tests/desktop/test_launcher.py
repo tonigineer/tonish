@@ -1,7 +1,7 @@
 """The launcher on the bar: apps found by their names, commands after a !,
 and the shell's command line after a :, which `tonish msg vim` opens."""
 
-from harness import SURFACE, wait_for
+from harness import SURFACE, near, wait_for
 
 LAUNCHER = 'return { widgets = { left = { "launcher", "os" } } }'
 # The Tonish scheme's light surface, as `tonish_light` has it.
@@ -11,6 +11,19 @@ BAR = (900, 30)
 # In the brightness's panel, which opens from the bar's middle without its
 # widget, inside its edge and clear of its tile.
 IN_BRIGHTNESS = (1172, 150)
+# The launcher at the bar's start, the sound's speaker a spacer after it,
+# where the middle of the field comes once it opens, clear of what the field
+# says, and the system's chips, the CPU's and the memory's, at the bar's end,
+# as pictures alone, so that each stretch of ink along the bar is one
+# picture.
+COVERED = """return {
+    system = { label = Label.Icon, meter = Meter.None, values = false },
+    sound = { percent = false },
+    spacer = { width = 120 },
+    widgets = { left = { "launcher", "spacer", "sound" }, center = {}, right = { "system" } },
+}"""
+# The shipped `launcher.width`.
+WIDTH = 340
 
 
 def home(desktop):
@@ -152,3 +165,43 @@ def test_vim_without_a_launcher_says_so(desktop):
     sent = desktop.run_tonish("msg", "vim")
     assert sent.returncode == 1
     assert "there is no launcher on the bar" in sent.stderr
+
+
+def inks(desktop):
+    """The first and last column of each stretch of ink along the bar, 44
+    high, split where two lie more than a column apart. The field's fill, a
+    tint of the bar's colour, counts as none."""
+    shot = desktop.pixels()
+    runs = []
+    for x in range(1920):
+        if all(near(shot.at(x, y), SURFACE, by=40) for y in range(44)):
+            continue
+        if runs and x - runs[-1][1] <= 2:
+            runs[-1] = (runs[-1][0], x)
+        else:
+            runs.append((x, x))
+    return runs
+
+
+def test_the_open_field_hides_the_widget_after_it_rather_than_pushing_it(desktop):
+    desktop.configure(COVERED)
+    assert wait_for(lambda: len(inks(desktop)) == 4), inks(desktop)
+    glass, speaker, *system = inks(desktop)
+    assert desktop.msg("launcher", "toggle") == "opened"
+    has_keys(desktop)
+
+    def covered():
+        found = inks(desktop)
+        # Pushed, the speaker would show past the field's end, `width` from
+        # the launcher's start, a little before the glass's ink.
+        shown = found[:-2]
+        return (
+            found[-2:] == system
+            and all(x1 < glass[0] + WIDTH for _, x1 in shown)
+            and all(x1 < speaker[0] or x0 > speaker[1] for x0, x1 in shown)
+        )
+
+    assert wait_for(covered), (glass, speaker, system, inks(desktop))
+    desktop.key("Escape")
+    desktop.wait_for_log("popup closed")
+    assert wait_for(lambda: inks(desktop) == [glass, speaker, *system]), inks(desktop)

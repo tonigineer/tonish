@@ -118,6 +118,23 @@ impl Scene {
     pub fn set_window(&mut self, window: Option<Window>) -> Option<Window> {
         std::mem::replace(&mut self.window, window)
     }
+
+    /// Fades to `share` of their opacity the shapes pushed since
+    /// `shapes.len()` gave `from`, so that whatever drew them fades as a
+    /// whole without knowing it. Those it fades to nothing go, as
+    /// [`Scene::push`] drops them, and a share of 1 or more wraps nothing,
+    /// so that what never fades costs nothing.
+    pub fn fade(&mut self, from: usize, share: f32) {
+        if share >= 1.0 || from >= self.shapes.len() {
+            return;
+        }
+        let shapes = self.shapes.split_off(from);
+        self.shapes.extend(
+            (shapes.into_iter())
+                .map(|shape| Box::new(shape.faded(share)) as Box<dyn Shape>)
+                .filter(|shape| shape.color().a > 0),
+        );
+    }
 }
 
 #[cfg(test)]
@@ -232,6 +249,56 @@ mod tests {
         s.push(square());
         let windows: Vec<_> = s.shapes.iter().map(|shape| shape.window()).collect();
         assert_eq!(windows, [None, Some(window), None]);
+    }
+
+    #[test]
+    fn fading_from_a_point_leaves_what_came_before() {
+        let mut s = Scene::new();
+        s.push(square());
+        let from = s.shapes.len();
+        s.push(circle());
+        s.push(square().outline(2.0, white()));
+        s.fade(from, 0.5);
+        let alphas: Vec<u8> = s.shapes.iter().map(|shape| shape.color().a).collect();
+        assert_eq!(alphas, [255, 128, 128]);
+        let corners: Vec<Point> = s.shapes.iter().map(|shape| shape.bounds()[0]).collect();
+        assert_eq!(
+            corners,
+            [
+                Point::new(0.0, 0.0),
+                Point::new(2.0, 2.0),
+                Point::new(-1.0, -1.0)
+            ]
+        );
+    }
+
+    /// The boxes the shapes were pushed in, which a wrapper would replace.
+    #[test]
+    fn a_share_of_1_wraps_nothing() {
+        let mut s = Scene::new();
+        s.push(square());
+        s.push(circle());
+        let boxes = |s: &Scene| -> Vec<*const ()> {
+            (s.shapes.iter())
+                .map(|shape| (&**shape as *const dyn Shape).cast())
+                .collect()
+        };
+        let pushed = boxes(&s);
+        s.fade(0, 1.0);
+        assert_eq!(boxes(&s), pushed);
+        s.fade(0, 0.5);
+        assert_ne!(boxes(&s), pushed);
+    }
+
+    #[test]
+    fn what_fades_to_nothing_goes() {
+        let mut s = Scene::new();
+        s.push(square());
+        s.push(circle());
+        s.fade(1, 0.001);
+        assert_eq!(s.shapes.len(), 1);
+        s.fade(0, 0.0);
+        assert!(s.shapes.is_empty());
     }
 
     #[test]

@@ -9,7 +9,7 @@ A shape in tonish isn't a set of pixels or a path. It's a function that gives th
 
 The GPU's fragment shader works with the same number, so the CPU and the GPU draw the same scenes, see [The GPU](#the-gpu).
 
-The shapes so far are `Rect`, `RoundedRect`, with a radius of its own at each corner, and `Circle`; `Fillet`, a concave corner, which laid between two shapes of the same colour joins them in a curve; `Liquid`, a rounded box melted into an edge, straight or with waves on it, as a panel into the bar; `Rim`, the space between a rectangle's edge and a rounded rectangle inside it with a box joined into it, as the frame round the monitor with the bar; `Text`, a line of text; `Bitmap`, a picture in pixels of their own colours, such as an app's icon; `Outline`, which draws any shape as a band around its edge; `Arc`, part of the outline of a pill or a circle with round ends, as the bar's meters draw a ring's reading and a line that stops short; and `Clip`, which shows any shape only inside a `Window`. Every shape implements the `Shape` trait in `crates/renderer/src/shapes/`, one file per shape:
+The shapes so far are `Rect`, `RoundedRect`, with a radius of its own at each corner, and `Circle`; `Fillet`, a concave corner, which laid between two shapes of the same colour joins them in a curve; `Liquid`, a rounded box melted into an edge, straight or with waves on it, as a panel into the bar; `Rim`, the space between a rectangle's edge and a rounded rectangle inside it with a box joined into it, as the frame round the monitor with the bar; `Text`, a line of text; `Bitmap`, a picture in pixels of their own colours, such as an app's icon; `Outline`, which draws any shape as a band around its edge; `Arc`, part of the outline of a pill or a circle with round ends, as the bar's meters draw a ring's reading and a line that stops short; `Clip`, which shows any shape only inside a `Window`; and `Faded`, which draws any shape at a share of its opacity. Every shape implements the `Shape` trait in `crates/renderer/src/shapes/`, one file per shape:
 
 | Method | What it gives |
 |---|---|
@@ -20,13 +20,17 @@ The shapes so far are `Rect`, `RoundedRect`, with a radius of its own at each co
 | `hole` | On one row, the stretch inside the bounds that is at least a given depth outside the shape, such as the middle of an outline. |
 | `sdf` | The shape in the one form the GPU's shader knows. `None` leaves frames with the shape to the CPU. |
 | `window` | The box the shape shows in, if it is clipped. A wrapper, such as `Outline`, passes on the window of the shape it wraps. |
-| `pixels` | For a picture, its pixels, which both backends draw as they are instead of the distance; see [Pictures](#pictures). `None` for every other shape. A wrapper passes on the pixels of the shape it wraps. |
+| `pixels` | For a picture, its pixels, which both backends draw as they are instead of the distance; see [Pictures](#pictures). `None` for every other shape. A wrapper passes on the pixels of the shape it wraps, and `Faded` their opacity at its share. |
 
 ## Windows
 
 A `Window` is a box with a fade at each of its edges: from the edge, what is drawn fades in over that many pixels, eased, or with no fade is cut as a shape's own edge is, across one physical pixel. The settings' rows show in one, fading where more of them lie beyond, as do its tabs, where the strip runs past its room. `Scene::set_window` clips every shape pushed after it, so that whatever draws a part of a surface needs no window of its own, and gives back the window before, to put back after.
 
 The window isn't part of a shape's distance. Both backends multiply a pixel's coverage by `Window::coverage`, which `shape.frag` and `text.frag` have again as `window_coverage`, so it cuts text too, which has coverage rather than a distance, and an outline of a clipped shape follows the shape rather than the cut. A clipped shape's bounds, and its `inside`, stop where the window does not show it whole, so the rasteriser's solid stretches need no look at the window, and the GPU's quad stops at the window.
+
+## Fading
+
+`Scene::fade` wraps every shape pushed since a point in the scene, which `shapes.len()` gave before them, in a `Faded`, so that whatever drew them fades as a whole without knowing it: the bar fades the widgets the launcher's field covers this way. A wrapper rather than a faded colour reaches every shape alike, a widget's own colours, text, and pictures, whose opacity is in their pixels rather than their colour, at no cost to the shapes themselves, and the backends need nothing new: they draw the colour `color` gives, and the opacity `pixels` gives. Each shape fades on its own, so where two shapes of one widget overlap, the lower shows through the upper as they fade. A share of 1 wraps nothing, and the shapes it fades to nothing go, as `Scene::push` drops them. `the_gpu_fades_text_and_bitmaps_as_the_cpu_does` holds the GPU to the CPU for the two whose opacity isn't a distance's, and `random_shape` fades some of the shapes of the random scenes.
 
 ## The CPU rasteriser
 

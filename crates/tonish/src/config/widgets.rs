@@ -17,7 +17,8 @@ pub struct LauncherSettings {
     /// Without it, the widget takes no room on the bar, and only a
     /// message opens it.
     pub icon: bool,
-    /// The field's length along the bar, and the list's width.
+    /// The field's length along the bar, where `room` doesn't make it
+    /// shorter or longer, and the list's width.
     #[serde(deserialize_with = "launcher_width")]
     pub width: f32,
     pub placeholder: String,
@@ -29,6 +30,7 @@ pub struct LauncherSettings {
     #[serde(deserialize_with = "launcher_fill")]
     pub fill: f32,
     pub position: Positions,
+    pub room: LauncherRoom,
     pub apps: AppsMode,
     pub run: RunMode,
     pub command: CommandMode,
@@ -52,6 +54,20 @@ pub enum LauncherPosition {
     Bar,
     Top,
     Center,
+}
+
+/// How far the field grows over the bar as it opens there, toward the
+/// bar's middle, over the widgets it covers, which fade out under it:
+/// `width` long over whatever comes after it, the next part too; over the
+/// rest of its own part, at most `width` long; or over the whole of its
+/// part, whatever `width` is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LauncherRoom {
+    Over,
+    #[default]
+    Rest,
+    Part,
 }
 
 /// Finding apps, what is typed without a `!` or a `:`.

@@ -18,6 +18,7 @@ export type Meter = "beside" | "under" | "upright" | "none"
 export type MeterStyle = "slim" | "rail" | "duotone" | "broken" | "ring"
 export type Mode = "auto" | "light" | "dark"
 export type Position = "bar" | "top" | "center"
+export type Room = "over" | "rest" | "part"
 export type HoverStyle = "drop" | "underlined" | "outlined"
 export type Look =
     "soft"
@@ -363,6 +364,7 @@ export type Settings = {
             horizontal: Position?,
             vertical: Position?,
         }?,
+        room: Room?,
         apps: {
             label: string?,
             color: string?,
@@ -473,6 +475,12 @@ declare Position: {
     Bar: Position,
     Top: Position,
     Center: Position,
+}
+
+declare Room: {
+    Over: Room,
+    Rest: Room,
+    Part: Room,
 }
 
 declare Mode: {

@@ -24,9 +24,9 @@ use jiff::Zoned;
 use renderer::{Point, Rgba, Scene, Window};
 
 use super::{Fit, Pen, Pressed, Widget};
-use crate::config::{self, LauncherPosition};
+use crate::config::{self, LauncherPosition, LauncherRoom};
 use crate::icons::symbols::Symbols;
-use crate::panel::{Orientation, Part};
+use crate::panel::Orientation;
 use crate::theme::Theme;
 pub use command::Act;
 use state::state;
@@ -89,7 +89,7 @@ struct Look {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Launcher {
-    /// Its length with the field shut: none without its icon.
+    /// Its length on the bar: none without its icon.
     length: f32,
     /// The icon's scale to fit the bar.
     k: f32,
@@ -100,18 +100,12 @@ pub struct Launcher {
     /// The room across the bar.
     across: f32,
     orientation: Orientation,
-    /// The part of the bar it is in, which the field opens away from the
-    /// end of: from the start toward the middle, from the end toward it,
-    /// and from the middle both ways.
-    pub toward: Part,
-    /// Without it, the widget takes no room on the bar until the field
-    /// opens.
+    /// Without it, the widget takes no room on the bar.
     icon: bool,
-    /// Whether the field takes its room on the bar as it opens, so that the
-    /// widgets beside it move out of its way rather than lie under it. Only
-    /// the bar's own launcher does: the settings' strip makes launchers of
-    /// its own, which stay shut.
-    pub takes_room: bool,
+    /// How far the field grows over the bar as it opens. Only the bar's own
+    /// launcher has one: the settings' strip makes launchers of its own,
+    /// which stay shut.
+    pub room: Option<LauncherRoom>,
     width: f32,
     placeholder: String,
     descriptions: bool,
@@ -165,9 +159,8 @@ impl Launcher {
             side: symbols.side,
             across: fit.inner(),
             orientation: fit.orientation,
-            toward: Part::Start,
             icon: settings.icon,
-            takes_room: false,
+            room: None,
             width: settings.width,
             placeholder: settings.placeholder.clone(),
             descriptions: settings.descriptions,
@@ -205,19 +198,48 @@ impl Launcher {
         !self.inline() && self.orientation == Orientation::Horizontal
     }
 
-    /// The field's length along the bar, opened by `g`.
-    fn reach(&self, g: f32) -> f32 {
-        self.length + (self.width - self.length).max(0.0) * g
+    /// Its room where the bar holds the field: none where the card does.
+    pub(crate) fn room_on_bar(&self) -> Option<LauncherRoom> {
+        self.room.filter(|_| self.along())
     }
 
-    /// The field's ends along the bar, opened by `g`, around the widget
-    /// whose middle is at `c` along it. The field is the room the widget
-    /// takes, so it grows away from whatever the bar keeps in place: the
-    /// start of the bar in the first part, its end in the last, and the
-    /// widget's middle in the middle part, which stays centred.
-    fn field(&self, c: f32, g: f32) -> (f32, f32) {
-        let half = self.reach(g) / 2.0;
-        (c - half, c + half)
+    /// The field's length along the bar fully open, where its room allows:
+    /// its width, or the widget's own length where that is longer.
+    pub(crate) fn reach(&self) -> f32 {
+        self.width.max(self.length)
+    }
+
+    /// How far the field has opened on the bar being drawn or pressed, from
+    /// 0 to 1: shut on another monitor's, on the settings' strip, and
+    /// wherever the card holds it.
+    pub(crate) fn opened(&self) -> f32 {
+        if self.room_on_bar().is_none() {
+            return 0.0;
+        }
+        let s = state();
+        if s.here() { s.openness() } else { 0.0 }
+    }
+
+    /// The field on the bar, opened by `g`, from the widget's own place
+    /// round `center` to `room`, its ends fully open from `center` along
+    /// the bar, which the panel works out from what else the bar holds.
+    pub(crate) fn draw_on_bar(
+        &self,
+        scene: &mut Scene,
+        center: Point,
+        (r0, r1): (f32, f32),
+        g: f32,
+        pen: &mut Pen,
+    ) {
+        let half = self.length / 2.0;
+        let x0 = center.x - half + (r0 + half) * g;
+        let x1 = center.x + half + (r1 - half) * g;
+        let h = self.across.min(self.grown(26.0)).max(12.0);
+        // Unrolling from nothing, it fades in faster than it opens, or it
+        // would read as a fade rather than a movement.
+        let fade = if self.icon { g } else { (g * 2.0).min(1.0) };
+        let s = state();
+        self.draw_field(scene, pen, &s, (x0, x1), center.y, h, fade);
     }
 
     /// Mode `mode`'s colour: one of the scheme's, by its role, or its own,
@@ -273,53 +295,27 @@ impl Widget for Launcher {
         )
     }
 
-    /// On the bar it was opened on, the field as far as it has opened.
+    /// The glass's, or none without it, however far the field has opened:
+    /// the field grows over the widgets beside it rather than pushing them.
     fn length(&self) -> f32 {
-        if !(self.takes_room && self.along()) {
-            return self.length;
-        }
-        let s = state();
-        self.reach(if s.here() { s.openness() } else { 0.0 })
+        self.length
     }
 
-    /// The icon, and on a bar along the top that holds the field, the
-    /// field as it opens along it. Where the card holds the field, the icon
-    /// takes the mode's colour while it is open.
+    /// The icon, which takes the mode's colour while it is open where the
+    /// card holds the field. The field on the bar is `draw_on_bar`'s, since
+    /// its room depends on what else the bar holds.
     fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
+        if !self.icon {
+            return;
+        }
         let t = pen.theme;
         let s = state();
-        let here = s.here();
-        if !self.along() {
-            if !self.icon {
-                return;
-            }
-            let color = if here && s.opened.is_some() {
-                self.color(t, s.mode())
-            } else {
-                pen.icons.rest(t)
-            };
-            self.icon(scene, pen, center, color);
-            return;
-        }
-        // As `length` has it, or the field would not fill the room the bar
-        // made for it.
-        let g = if here && self.takes_room {
-            s.openness()
+        let color = if !self.along() && s.here() && s.opened.is_some() {
+            self.color(t, s.mode())
         } else {
-            0.0
+            pen.icons.rest(t)
         };
-        if g <= 0.0 {
-            if self.icon {
-                self.icon(scene, pen, center, pen.icons.rest(t));
-            }
-            return;
-        }
-        let (x0, x1) = self.field(center.x, g);
-        let h = self.across.min(self.grown(26.0)).max(12.0);
-        // Unrolling from nothing, it fades in faster than it opens, or it
-        // would read as a fade rather than a movement.
-        let fade = if self.icon { g } else { (g * 2.0).min(1.0) };
-        self.draw_field(scene, pen, &s, (x0, x1), center.y, h, fade);
+        self.icon(scene, pen, center, color);
     }
 
     /// What is typed, `open` while the field is empty, or `closed`: a
@@ -352,20 +348,6 @@ impl Widget for Launcher {
         } else {
             let h = self.grown(TOP + BOTTOM) + rows.max(1) as f32 * self.row();
             (self.width, h)
-        }
-    }
-
-    /// From its middle with the field shut, where the card is hung from, to
-    /// the field's middle once it has opened.
-    fn panel_offset(&self) -> f32 {
-        if !self.along() {
-            return 0.0;
-        }
-        let grown = (self.reach(1.0) - self.length) / 2.0;
-        match self.toward {
-            Part::Start => grown,
-            Part::End => -grown,
-            Part::Middle => 0.0,
         }
     }
 

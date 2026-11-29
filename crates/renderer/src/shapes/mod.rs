@@ -10,6 +10,7 @@ mod arc;
 mod bitmap;
 mod circle;
 mod clip;
+mod faded;
 mod fillet;
 #[cfg(test)]
 pub(crate) mod fixtures;
@@ -25,6 +26,7 @@ pub use arc::Arc;
 pub use bitmap::{Bitmap, Pixmap};
 pub use circle::Circle;
 pub use clip::{Clip, Window};
+pub use faded::Faded;
 pub use fillet::Fillet;
 pub use liquid::Liquid;
 pub use outline::Outline;
@@ -126,6 +128,56 @@ pub trait Shape: Send {
     {
         Outline::new(self, width, color)
     }
+
+    /// Wrapping a shape, as [`Shape::outline`] does, so that what draws in
+    /// colours of its own, and icons, which keep their opacity in their
+    /// pixels, fade alike, to `share` of their opacity, from 0 to 1.
+    fn faded(self, share: f32) -> Faded<Self>
+    where
+        Self: Sized,
+    {
+        Faded::new(self, share)
+    }
+}
+
+/// So that a shape in a [`Scene`](crate::Scene), of whatever kind, can be
+/// wrapped again, as [`Scene::fade`](crate::Scene::fade) wraps it.
+impl Shape for Box<dyn Shape> {
+    fn bounds(&self) -> [Point; 2] {
+        (**self).bounds()
+    }
+
+    fn color(&self) -> Rgba {
+        (**self).color()
+    }
+
+    fn distance(&self, p: Point) -> f32 {
+        (**self).distance(p)
+    }
+
+    fn inside(&self, y: f32, depth: f32) -> Option<[f32; 2]> {
+        (**self).inside(y, depth)
+    }
+
+    fn hole(&self, y: f32, depth: f32) -> Option<[f32; 2]> {
+        (**self).hole(y, depth)
+    }
+
+    fn sdf(&self) -> Option<Sdf> {
+        (**self).sdf()
+    }
+
+    fn coverage(&self) -> Option<Coverage<'_>> {
+        (**self).coverage()
+    }
+
+    fn pixels(&self) -> Option<Pixels<'_>> {
+        (**self).pixels()
+    }
+
+    fn window(&self) -> Option<Window> {
+        (**self).window()
+    }
 }
 
 /// What [`Shape::coverage`] gives: from 0 to 255 for each physical pixel,
@@ -223,14 +275,25 @@ mod tests {
             ("clipped square", Box::new(square().clip(cut()))),
             ("clipped text", Box::new(text().clip(cut()))),
             ("clipped bitmap", Box::new(bitmap().clip(cut()))),
-            ("faded rounded", Box::new(rounded().clip(faded()))),
+            ("softly clipped rounded", Box::new(rounded().clip(soft()))),
             (
                 "outlined clipped circle",
                 Box::new(circle().clip(cut()).outline(2.0, white())),
             ),
             (
                 "clipped clipped liquid",
-                Box::new(liquid().clip(faded()).clip(cut())),
+                Box::new(liquid().clip(soft()).clip(cut())),
+            ),
+            ("faded circle", Box::new(circle().faded(0.5))),
+            ("faded text", Box::new(text().faded(0.5))),
+            ("faded bitmap", Box::new(bitmap().faded(0.5))),
+            (
+                "faded clipped square",
+                Box::new(square().clip(cut()).faded(0.5)),
+            ),
+            (
+                "outlined faded rounded",
+                Box::new(rounded().faded(0.5).outline(2.0, white())),
             ),
         ]
     }
@@ -241,7 +304,7 @@ mod tests {
     }
 
     /// One that fades in from two of its edges, and is cut at the others.
-    fn faded() -> Window {
+    fn soft() -> Window {
         Window {
             rect: [Point::new(1.0, -2.0), Point::new(12.5, 9.0)],
             fade: [4.0, 0.0, 2.5, 0.0],
@@ -382,6 +445,10 @@ mod tests {
         // As its pixels, each of its own colour, through a window too.
         assert!(bitmap().sdf().is_none() && bitmap().pixels().is_some());
         assert!(bitmap().clip(cut()).pixels().is_some());
+        // Faded as they are, each in its own form.
+        assert!(rounded().faded(0.5).sdf().is_some());
+        assert!(text().faded(0.5).coverage().is_some());
+        assert!(bitmap().faded(0.5).pixels().is_some());
         // Drawn on surfaces that are drawn once, for which the CPU is the
         // cheaper.
         assert!(rim().sdf().is_none());

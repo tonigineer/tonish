@@ -73,6 +73,10 @@ pub(super) const METER_STYLE: [(&str, &str); 5] = [
 pub(super) const POSITION: [(&str, &str); 3] =
     [("Bar", "bar"), ("Top", "top"), ("Center", "center")];
 
+/// The global `Room`, as [`ORIENTATION`] is `Orientation`, for
+/// [`LauncherRoom`].
+pub(super) const ROOM: [(&str, &str); 3] = [("Over", "over"), ("Rest", "rest"), ("Part", "part")];
+
 /// The global `Mode`, as [`ORIENTATION`] is `Orientation`, for [`Mode`].
 pub(super) const MODE: [(&str, &str); 3] = [("Auto", "auto"), ("Light", "light"), ("Dark", "dark")];
 
@@ -244,6 +248,7 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     constants(&lua, "MeterStyle", &METER_STYLE)?;
     constants(&lua, "Mode", &MODE)?;
     constants(&lua, "Position", &POSITION)?;
+    constants(&lua, "Room", &ROOM)?;
     lua.sandbox(true)?;
     lua.set_memory_limit(MEMORY)?;
     let started = Instant::now();

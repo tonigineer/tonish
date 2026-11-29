@@ -162,9 +162,6 @@ impl Shell {
     /// The widget named `name` on monitor `output`'s bar, where it holds
     /// one.
     pub(super) fn widget_on(&self, output: OutputId, name: &str) -> Option<Spot> {
-        // The launcher's field moves the widgets after it on its own
-        // monitor's bar alone.
-        launcher::on_monitor(output);
         let m = self.monitors.get(&output)?;
         let size = m.size();
         let pieces = m.screen.pieces(size);

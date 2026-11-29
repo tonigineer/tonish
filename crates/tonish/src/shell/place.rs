@@ -364,12 +364,6 @@ impl Shell {
         if name == launcher::NAME {
             let profiles = (self.profiles.as_ref()).map(|p| p.others());
             launcher::open(at.output, profiles.unwrap_or_default());
-            // Its middle with the field shut, which the offset below is
-            // from: opened again as it closes, it was found still pushed
-            // along by the field.
-            if let Some(shut) = self.widget_on(at.output, name) {
-                at = shut;
-            }
         }
         // Its size and where it hangs as the widget has them now, which for
         // the launcher are those of its field, opened.
@@ -377,7 +371,10 @@ impl Shell {
             && let Some(w) = m.panel_widget(at.surface, name)
         {
             size = w.panel_size();
-            let d = w.panel_offset();
+            // The launcher's list hangs under the middle of the room its
+            // field opens into, which only the bar knows.
+            let field = (m.panel(at.surface)).and_then(|p| p.field_middle(name, p.size(m.size())));
+            let d = field.unwrap_or_else(|| w.panel_offset());
             match m.config.bar.orientation {
                 Orientation::Horizontal => at.middle.0 += d,
                 Orientation::Vertical => at.middle.1 += d,

@@ -83,8 +83,8 @@ pub(super) struct State {
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::new()));
 
 thread_local! {
-    /// The monitor whose surfaces are being drawn or measured: the field
-    /// shows, and takes its room on the bar, only where it was opened.
+    /// The monitor whose surfaces are being drawn or pressed: the field
+    /// shows, and covers the widgets in its room, only where it was opened.
     static ON_MONITOR: Cell<Option<OutputId>> = const { Cell::new(None) };
 }
 
@@ -92,7 +92,7 @@ pub(super) fn state() -> MutexGuard<'static, State> {
     lock(&STATE)
 }
 
-/// What is drawn or measured next is on monitor `output`.
+/// What is drawn or pressed next is on monitor `output`.
 pub fn on_monitor(output: OutputId) {
     ON_MONITOR.with(|d| d.set(Some(output)));
 }

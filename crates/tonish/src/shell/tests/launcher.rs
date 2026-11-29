@@ -3,6 +3,7 @@ use std::sync::{Mutex, MutexGuard};
 use engine::Key;
 
 use super::*;
+use crate::panel::{GAP, Part};
 use crate::widgets::{brightness, launcher};
 
 /// The launcher's state is the process's, so these tests, which open it,
@@ -146,44 +147,14 @@ fn the_command_line_s_brightness_opens_its_panel_on_the_launcher_s_monitor() {
     assert!(!shell.popup_grab(), "opened from a key");
 }
 
-/// On a bar along the top, the field takes its room on the bar as it
-/// opens, on its own monitor's bar alone: the widget after it moves along
-/// by as far as the field is longer than the glass, twice as far as the
-/// launcher's middle, and back once it has closed.
-#[test]
-fn the_open_field_moves_the_widgets_after_it_out_of_its_way() {
-    let _alone = alone();
-    let mut shell = Shell::new(LAUNCHER.into());
-    shell.surfaces(&output(1, "DP-1"));
-    shell.surfaces(&output(2, "DP-3"));
-    let along =
-        |shell: &Shell, id: OutputId, name: &str| shell.widget_on(id, name).unwrap().middle.0;
-    let shut = |shell: &Shell, id| [along(shell, id, "launcher"), along(shell, id, "os")];
-    let [launcher, os] = shut(&shell, DP1);
-    let other = shut(&shell, DP3);
-    assert_eq!(shell.message("launcher open").text, "ok");
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    let pushed = along(&shell, DP1, "os") - os;
-    let width = shell.monitors[&DP1].config.launcher.width;
-    assert!(
-        pushed > width / 2.0 && pushed < width,
-        "{pushed} of {width}"
-    );
-    let grown = along(&shell, DP1, "launcher") - launcher;
-    assert!((pushed - 2.0 * grown).abs() < 0.01, "{pushed}, {grown}");
-    assert_eq!(shut(&shell, DP3), other, "the other monitor's bar");
-    shell.key(Key::Escape);
-    std::thread::sleep(std::time::Duration::from_millis(250));
-    assert_eq!(shut(&shell, DP1), [launcher, os]);
-}
-
 /// Its field opens on the bar, and its list folds into the bar, in ways
 /// of their own, so that neither the clock's panel goes to it nor it to
-/// the clock's: one card folds while the other grows.
+/// the clock's: one card folds while the other grows. The clock is at the
+/// bar's end, where the field doesn't cover it.
 #[test]
 fn the_launcher_never_moves() {
     let _alone = alone();
-    let mut shell = shell_on_dp1("return { widgets = { left = { \"launcher\", \"clock\" } } }");
+    let mut shell = shell_on_dp1("return { widgets = { left = { \"launcher\" } } }");
     let folding = |shell: &Shell, id| {
         let o = shell.others.iter().find(|o| o.card.id() == id);
         o.is_some_and(|o| o.card.closing())
@@ -213,5 +184,326 @@ fn vim_says_what_keeps_it_from_opening() {
     assert_eq!(
         reply,
         "error: the command line is off in the launcher's settings"
+    );
+}
+
+// ── The field's room ─────────────────────────────────────────────────────────
+
+/// The bar the user reported the field pushing its widgets into the middle
+/// part on, its launcher in the first part with `room`, and more `settings`
+/// for the launcher.
+fn users_bar(room: &str, settings: &str) -> String {
+    format!(
+        r#"return {{ widgets = {{
+            left = {{ "os", "spacer", "system", "gpu", "disks", "spacer", "launcher", "layout" }},
+            center = {{ "spacer", "updates", "workspaces", "spacer" }},
+            right = {{ "tray", "spacer", "bluetooth", "sound", "network", "net", "notifications",
+                "clock", "power" }},
+        }}, launcher = {{ room = Room.{room}, {settings} }} }}"#
+    )
+}
+
+/// DP-1's bar in `shell`, its surface's size, and the place of its
+/// launcher on it.
+fn bar_in(shell: &Shell) -> (&Panel, (f32, f32), usize) {
+    let m = &shell.monitors[&DP1];
+    let p = &m.screen.panels[0];
+    let k = (p.components.iter())
+        .position(|c| matches!(c, Component::Launcher(_)))
+        .unwrap();
+    (p, p.size(m.size()), k)
+}
+
+/// Where component `k` starts and ends along the bar, which has no
+/// capsules.
+fn ends(p: &Panel, k: usize, size: (f32, f32)) -> (f32, f32) {
+    let (middle, half) = (p.middle(k, size).0, p.components[k].length() / 2.0);
+    (middle - half, middle + half)
+}
+
+/// Where launcher `k`'s field, fully open, starts and ends along the bar.
+fn field(p: &Panel, k: usize, size: (f32, f32)) -> (f32, f32) {
+    let middle = p.middle(k, size).0;
+    let (r0, r1) = p.field_room(k, size).unwrap();
+    (middle + r0, middle + r1)
+}
+
+/// The first component of part `part`, a spacer too.
+fn first_of(p: &Panel, part: Part) -> usize {
+    p.parts.iter().position(|&q| q == part).unwrap()
+}
+
+fn width() -> f32 {
+    Config::default().launcher.width
+}
+
+/// From the launcher's start, over the layout after it, and no further than
+/// a gap short of the middle part's first spacer, though `width` would reach
+/// past it; and `width` long where that is shorter.
+#[test]
+fn with_room_rest_the_field_stops_short_of_the_next_part() {
+    let shell = shell_on_dp1(&users_bar("Rest", ""));
+    let (p, size, k) = bar_in(&shell);
+    let (start, _) = ends(p, k, size);
+    let (next, _) = ends(p, first_of(p, Part::Middle), size);
+    assert!(start + width() > next - GAP, "{start} {next}");
+    assert_eq!(field(p, k, size), (start, next - GAP));
+    let shell = shell_on_dp1(&users_bar("Rest", "width = 160"));
+    let (p, size, k) = bar_in(&shell);
+    assert_eq!(field(p, k, size), (start, start + 160.0));
+}
+
+#[test]
+fn with_room_over_the_field_is_its_full_width_over_the_next_part() {
+    let shell = shell_on_dp1(&users_bar("Over", ""));
+    let (p, size, k) = bar_in(&shell);
+    let (start, _) = ends(p, k, size);
+    let (_, updates) = ends(p, first_of(p, Part::Middle) + 1, size);
+    let (f0, f1) = field(p, k, size);
+    assert_eq!((f0, f1), (start, start + width()));
+    assert!(f1 > updates, "{f1} {updates}");
+}
+
+/// From where the bar's first widget starts, over the whole first part,
+/// whatever `width` is.
+#[test]
+fn with_room_part_the_field_runs_from_its_part_s_start_to_the_next() {
+    for width in ["", "width = 160"] {
+        let shell = shell_on_dp1(&users_bar("Part", width));
+        let (p, size, k) = bar_in(&shell);
+        let (first, _) = ends(p, 0, size);
+        let (next, _) = ends(p, first_of(p, Part::Middle), size);
+        assert_eq!(field(p, k, size), (first, next - GAP), "{width}");
+    }
+}
+
+/// From the launcher's end, toward the bar's middle, the end part's own
+/// widgets in its way.
+#[test]
+fn from_the_end_part_the_field_grows_left() {
+    let bar = |room: &str| {
+        format!(
+            r#"return {{ widgets = {{ left = {{}}, center = {{ "os" }},
+                right = {{ "sound", "launcher", "clock" }} }},
+                launcher = {{ room = Room.{room} }} }}"#
+        )
+    };
+    let shell = shell_on_dp1(&bar("Rest"));
+    let (p, size, k) = bar_in(&shell);
+    let (_, end) = ends(p, k, size);
+    assert_eq!(field(p, k, size), (end - width(), end));
+    let shell = shell_on_dp1(&bar("Part"));
+    let (p, size, k) = bar_in(&shell);
+    let (_, os) = ends(p, first_of(p, Part::Middle), size);
+    let (_, last) = ends(p, p.components.len() - 1, size);
+    assert_eq!(field(p, k, size), (os + GAP, last));
+}
+
+/// Round its middle while it fits between the parts on either side, and
+/// moved off the start part's widgets where it doesn't, still `width` long.
+#[test]
+fn from_the_middle_part_the_field_grows_both_ways_and_keeps_off_the_other_parts() {
+    let bar = |left: &str, settings: &str| {
+        format!(
+            r#"return {{ widgets = {{ left = {{ {left} }}, center = {{ "launcher" }},
+                right = {{ "clock" }} }}, launcher = {{ {settings} }} }}"#
+        )
+    };
+    let shell = shell_on_dp1(&bar(r#""os""#, ""));
+    let (p, size, k) = bar_in(&shell);
+    let middle = p.middle(k, size).0;
+    let half = width() / 2.0;
+    assert_eq!(field(p, k, size), (middle - half, middle + half));
+    let wide = r#""os", "system", "gpu", "disks""#;
+    let shell = shell_on_dp1(&bar(wide, "width = 800"));
+    let (p, size, k) = bar_in(&shell);
+    let (_, disks) = ends(p, first_of(p, Part::Middle) - 1, size);
+    let (f0, f1) = field(p, k, size);
+    assert!(
+        p.middle(k, size).0 - 400.0 < disks,
+        "the field fits round its middle"
+    );
+    assert_eq!((f0, f1), (disks + GAP, disks + GAP + 800.0));
+    let shell = shell_on_dp1(&bar(wide, "room = Room.Part"));
+    let (p, size, k) = bar_in(&shell);
+    let (clock, _) = ends(p, k + 1, size);
+    assert_eq!(field(p, k, size), (disks + GAP, clock - GAP));
+}
+
+/// Where each component's middle is on the bars of DP-1 and DP-3.
+fn middles(shell: &Shell) -> Vec<(f32, f32)> {
+    [DP1, DP3]
+        .into_iter()
+        .flat_map(|id| {
+            let m = &shell.monitors[&id];
+            let p = &m.screen.panels[0];
+            let size = p.size(m.size());
+            (0..p.components.len()).map(move |k| p.middle(k, size))
+        })
+        .collect()
+}
+
+/// Neither on the monitor it opens on nor on the other, opening, open or
+/// closed again.
+#[test]
+fn an_open_field_moves_no_widget() {
+    let _alone = alone();
+    let mut shell = Shell::new(users_bar("Rest", ""));
+    shell.surfaces(&output(1, "DP-1"));
+    shell.surfaces(&output(2, "DP-3"));
+    let shut = middles(&shell);
+    assert_eq!(shell.message("launcher open").text, "ok");
+    for _ in 0..30 {
+        // As drawing DP-1's bar does, so that a field that took room on the
+        // bar would take it here.
+        launcher::on_monitor(DP1);
+        assert_eq!(middles(&shell), shut);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    shell.key(Key::Escape);
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    assert_eq!(middles(&shell), shut);
+}
+
+/// The launcher, then the OS and the power button, which its field covers,
+/// and the updates and the notifications, which it doesn't, all of which
+/// draw the same at every frame, so that a shape is found again at every
+/// frame by where it is.
+const COVERING: &str = r#"return { widgets = { left = { "launcher", "os", "power" },
+    center = { "updates" }, right = { "notifications" } } }"#;
+
+/// The opacity of the shapes `shut` holds that `open` holds again, where
+/// they are, in their colour: none for a shape it doesn't.
+fn again(shut: &Scene, open: &Scene) -> Vec<Option<u8>> {
+    (shut.shapes.iter())
+        .map(|s| {
+            let (bounds, c) = (s.bounds(), s.color());
+            (open.shapes.iter())
+                .find(|o| {
+                    let d = o.color();
+                    o.bounds() == bounds && (d.r, d.g, d.b) == (c.r, c.g, c.b)
+                })
+                .map(|o| o.color().a)
+        })
+        .collect()
+}
+
+/// Out as it opens and in again as it closes, a frame at a time, while
+/// every other widget stays as it was. The launcher's own glass gives way
+/// to the field.
+#[test]
+fn the_widgets_the_field_covers_fade_as_it_opens_and_no_other() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(COVERING);
+    let on = panel_on(&mut shell);
+    let ((f0, f1), glass) = {
+        let (p, size, k) = bar_in(&shell);
+        (field(p, k, size), ends(p, k, size))
+    };
+    let shut = paint(&mut shell, on);
+    let mid: Vec<f32> = (shut.shapes.iter())
+        .map(|s| {
+            let [a, b] = s.bounds();
+            (a.x + b.x) / 2.0
+        })
+        .collect();
+    assert_eq!(f0, glass.0, "the field starts at the glass");
+    let covered: Vec<bool> = mid.iter().map(|&x| x > glass.1 && x < f1).collect();
+    assert!(
+        covered.iter().any(|&c| c),
+        "the OS and the power button draw"
+    );
+    let others: Vec<usize> = (0..mid.len())
+        .filter(|&i| !covered[i] && !(glass.0..=glass.1).contains(&mid[i]))
+        .collect();
+    assert!(!others.is_empty(), "the updates and the notifications draw");
+    let alpha: Vec<u8> = shut.shapes.iter().map(|s| s.color().a).collect();
+    // The covered shapes' opacity at each frame, as a share of their own.
+    let frames = |shell: &mut Shell, until: std::time::Duration| {
+        let start = Instant::now();
+        let mut shares = Vec::new();
+        while start.elapsed() < until {
+            let found = again(&shut, &paint(shell, on));
+            for &i in &others {
+                assert_eq!(found[i], Some(alpha[i]), "shape {i}, not covered");
+            }
+            let share = (0..mid.len())
+                .filter(|&i| covered[i])
+                .map(|i| found[i].map_or(0.0, |a| a as f32 / alpha[i] as f32))
+                .fold(0.0, f32::max);
+            shares.push(share);
+        }
+        shares
+    };
+    assert_eq!(shell.message("launcher open").text, "ok");
+    let opening = frames(&mut shell, std::time::Duration::from_millis(300));
+    shell.key(Key::Escape);
+    let closing = frames(&mut shell, std::time::Duration::from_millis(250));
+    let steady = |shares: &[f32], rising: bool| {
+        (shares.windows(2)).all(|w| if rising { w[1] >= w[0] } else { w[1] <= w[0] })
+    };
+    assert!(steady(&opening, false), "{opening:?}");
+    assert_eq!(opening.last(), Some(&0.0), "{opening:?}");
+    assert!(steady(&closing, true), "{closing:?}");
+    assert_eq!(closing.last(), Some(&1.0), "{closing:?}");
+    let partly = |shares: &[f32]| shares.iter().any(|&s| s > 0.0 && s < 1.0);
+    assert!(
+        partly(&opening) || partly(&closing),
+        "{opening:?} {closing:?}"
+    );
+}
+
+/// The launcher, whose field, as short as it can be, ends over the
+/// system's figures after it, and the clock at the bar's end.
+const OVER_THE_SYSTEM: &str = r#"return { widgets = { left = { "launcher", "system" },
+    center = {}, right = { "clock" } }, launcher = { room = Room.Over, width = 160 } }"#;
+
+/// Anywhere on the open field a press is the launcher's, and on what the
+/// field covers past its end, nobody's; once the field has closed, each
+/// widget's again.
+#[test]
+fn a_click_on_a_hidden_widget_finds_nothing_and_on_the_field_the_launcher() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(OVER_THE_SYSTEM);
+    let surface = panel_surface(&mut shell);
+    let (f1, system, clock) = {
+        let (p, size, k) = bar_in(&shell);
+        let (_, f1) = field(p, k, size);
+        (f1, ends(p, k + 1, size), p.middle(k + 2, size))
+    };
+    assert!(system.0 < f1 && f1 < system.1, "{system:?} {f1}");
+    let y = clock.1;
+    let on = |shell: &Shell, x: f32| (shell.widget_at(DP1, surface, (x, y))).map(|(name, ..)| name);
+    let (under, past) = ((system.0 + f1) / 2.0, (f1 + system.1) / 2.0);
+    assert_eq!(on(&shell, under), Some("system"));
+    assert_eq!(on(&shell, past), Some("system"));
+    assert_eq!(shell.message("launcher open").text, "ok");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(on(&shell, under), Some(launcher::NAME));
+    assert_eq!(on(&shell, f1 - 0.5), Some(launcher::NAME));
+    assert_eq!(on(&shell, past), None);
+    assert_eq!(on(&shell, clock.0), Some("clock"));
+    shell.key(Key::Escape);
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    assert_eq!(on(&shell, under), Some("system"));
+    assert_eq!(on(&shell, past), Some("system"));
+}
+
+/// Hung from the launcher, its card's middle is the field's, a gap short of
+/// the middle part on the user's bar rather than under the glass.
+#[test]
+fn the_list_hangs_under_the_middle_of_the_field_s_room() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(&users_bar("Rest", ""));
+    let (f0, f1) = {
+        let (p, size, k) = bar_in(&shell);
+        field(p, k, size)
+    };
+    assert_eq!(shell.message("launcher open").text, "ok");
+    play(&mut shell, 1.0);
+    let (x0, _, x1, _) = card_rect(&shell);
+    assert!(
+        ((x0 + x1) / 2.0 - (f0 + f1) / 2.0).abs() <= 1.0,
+        "{x0} {x1}, {f0} {f1}"
     );
 }

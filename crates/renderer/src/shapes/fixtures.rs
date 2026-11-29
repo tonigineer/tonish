@@ -5,8 +5,8 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use super::{
-    Arc, Bitmap, Circle, Coverage, Fillet, Joined, Liquid, Pixmap, Rect, Rim, RoundedRect, Sdf,
-    Shape, Sweep, Text, Window,
+    Arc, Bitmap, Circle, Fillet, Joined, Liquid, Pixmap, Rect, Rim, RoundedRect, Shape, Sweep,
+    Text, Window,
 };
 use crate::scene::{Point, Rgba};
 
@@ -421,7 +421,7 @@ pub fn random_shape(dice: &mut Dice, (w, h): (f32, f32)) -> Box<dyn Shape> {
     };
     // Rolled after the shape, so that the shapes stay those the seeds gave
     // before there were windows.
-    if dice.roll() < 0.3 {
+    let shape: Box<dyn Shape> = if dice.roll() < 0.3 {
         let (cx, cy) = (dice.coordinate(0.0, w), dice.coordinate(0.0, h));
         let (hx, hy) = (dice.coordinate(0.5, w / 2.0), dice.coordinate(0.5, h / 2.0));
         let fade = [(); 4].map(|()| {
@@ -435,46 +435,14 @@ pub fn random_shape(dice: &mut Dice, (w, h): (f32, f32)) -> Box<dyn Shape> {
             rect: [Point::new(cx - hx, cy - hy), Point::new(cx + hx, cy + hy)],
             fade,
         };
-        return Box::new(shape.clip(window));
+        Box::new(shape.clip(window))
+    } else {
+        shape
+    };
+    // Last, so that the shape and its window stay those the seeds gave
+    // before there were fades.
+    if dice.roll() < 0.25 {
+        return Box::new(shape.faded(dice.between(0.0, 1.0)));
     }
     shape
-}
-
-/// So that a random shape of any kind can be clipped.
-impl Shape for Box<dyn Shape> {
-    fn bounds(&self) -> [Point; 2] {
-        (**self).bounds()
-    }
-
-    fn color(&self) -> Rgba {
-        (**self).color()
-    }
-
-    fn distance(&self, p: Point) -> f32 {
-        (**self).distance(p)
-    }
-
-    fn inside(&self, y: f32, depth: f32) -> Option<[f32; 2]> {
-        (**self).inside(y, depth)
-    }
-
-    fn hole(&self, y: f32, depth: f32) -> Option<[f32; 2]> {
-        (**self).hole(y, depth)
-    }
-
-    fn sdf(&self) -> Option<Sdf> {
-        (**self).sdf()
-    }
-
-    fn coverage(&self) -> Option<Coverage<'_>> {
-        (**self).coverage()
-    }
-
-    fn pixels(&self) -> Option<super::Pixels<'_>> {
-        (**self).pixels()
-    }
-
-    fn window(&self) -> Option<Window> {
-        (**self).window()
-    }
 }

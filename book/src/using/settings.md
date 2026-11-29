@@ -298,13 +298,14 @@ The badges ship in tonish's own colours rather than the scheme's, since on a sch
 |---|---|---|
 | `capsule` | As the clock's. | `false` |
 | `icon` | `false` leaves the glass off the bar: the launcher takes no room there, and only [`tonish msg launcher open`](running.md#messages), such as from a key binding, opens it. | `true` |
-| `width` | How long [the launcher's](#the-launcher) field is, and how wide its list, in pixels, from 160 to 800. | `340` |
+| `width` | How long [the launcher's](#the-launcher) field is, where `room` doesn't make it shorter or longer, and how wide its list, in pixels, from 160 to 800. | `340` |
 | `placeholder` | What the empty field says while it finds apps. | `"Search apps"` |
 | `descriptions` | `true` shows under each row's name what it is: an app's generic name or comment, or when a command last ran. Every row is taller with it. | `true` |
 | `tiles` | `true` puts each app's icon before its name, from your desktop's icon theme, or where the theme has none, a tile with its first letter in a colour of its own. | `true` |
 | `border` | The line round the field, in pixels, from 0 to 4, in the mode's colour. `0` draws none. | `0` |
 | `fill` | How much of the mode's colour fills the field, from 0, none, to 1. | `0.08` |
 | `position` | Where it opens: see below. | `{ horizontal = Position.Bar, vertical = Position.Top }` |
+| `room` | How far the field grows along the bar, over the widgets in its way: `Room.Rest`, `Room.Over` or `Room.Part`, as [the launcher](#the-launcher) tells. | `Room.Rest` |
 | `apps`, `run`, `command` | Each of its three modes: see below. | |
 
 | `launcher.position` | Values | Default |
@@ -614,7 +615,12 @@ The launcher, `"launcher"` in [`widgets`](#the-bars-widgets), is a magnifying gl
 
 Its [hover](#hovers) leads with the apps, then names the other two modes by their signs.
 
-Each mode has a colour and a tag at the field's end, which [`launcher.apps`, `.run` and `.command`](#the-settings) set, and the `!` or the `:` stays in the field in the mode's colour. On a bar along the top, the field opens along the bar from the glass, toward the bar's middle, or both ways from a widget in its middle part, and the list hangs from it below the bar. The field takes its room on the bar as it opens, on the monitor it opens on: the widgets beside it move out of its way, and back as it closes. Without its glass, with [`icon`](#the-settings) set to `false`, the launcher takes no room on the bar until its field opens, which then opens the same way from where the launcher is, and the list hangs from it as before; a card that holds the field keeps the glass in it. On a bar down a side, or with [`position`](#the-settings) set to `Position.Top` or `Position.Center`, a card holds the field and the list: it drops from the top of the monitor, in its middle, from the bar where the bar runs along the top, or floats in the middle of the monitor, its top three tenths of the way down, so that it grows downwards with the list. The glass takes the mode's colour while it is open.
+Each mode has a colour and a tag at the field's end, which [`launcher.apps`, `.run` and `.command`](#the-settings) set, and the `!` or the `:` stays in the field in the mode's colour. On a bar along the top, the field opens along the bar from the glass, toward the bar's middle, or both ways from a widget in its middle part, and the list hangs from the field's middle below the bar. Nothing on the bar moves for it: the field grows over the widgets in its way, on the monitor it opens on, and they fade out under it as it opens and back in as it closes. While it is open, a click on the field is the launcher's, and a click on a widget it covers does nothing. How far it grows, [`room`](#the-settings) says:
+- **`Room.Rest`**, as shipped: over the rest of its own part, at most [`width`](#the-settings) long, and stopping short of the next part, which keeps all its widgets.
+- **`Room.Over`**: its full `width`, over whatever is in its way, the next part's widgets too.
+- **`Room.Part`**: over the whole of its part, from the part's start to the next part, however long `width` is.
+
+The start part starts at the bar's start, and the end part ends at its end. Where the next part leaves the field no room at all, it opens no longer than the glass. Without its glass, with [`icon`](#the-settings) set to `false`, the launcher takes no room on the bar, and its field opens the same way from where the launcher is; a card that holds the field keeps the glass in it. On a bar down a side, or with [`position`](#the-settings) set to `Position.Top` or `Position.Center`, a card holds the field and the list: it drops from the top of the monitor, in its middle, from the bar where the bar runs along the top, or floats in the middle of the monitor, its top three tenths of the way down, so that it grows downwards with the list. The glass takes the mode's colour while it is open.
 
 | Key | What it does |
 |---|---|
