@@ -39,7 +39,7 @@ Four kinds of tests deserve a mention:
 | `test_power.py` | The power menu opened by `tonish msg power open`, as a key binding opens it: a click on the other monitor closes it, through a grab named on the keyboard's entry into it, which shows that wlroots takes one; and with `power.idle` at 1, it closes by itself once idle |
 | `test_icons.py` | On a bar of icons alone, the system's, the sound's and the launcher's, at `icons.size` 16 and 24, every icon lies inside its box on the bar's middle, and the CPU's chip, the tallest, is as high as the box's ink |
 | `test_stats.py` | The system tells its CPU and memory once it has read them twice, the GPU its figures or that it has none, a message opens and closes the system's panel, and neither answers without a bar that holds it |
-| `test_sound_indicator.py` | With a stand-in `pactl`, resting the pointer on the monitor's right edge brings the sound's indicator out, and a pointer pushed into the top right corner stays on the bar and brings nothing out |
+| `test_sound_indicator.py` | With a stand-in `pactl`, resting the pointer on the monitor's right edge brings the sound's indicator out, a pointer pushed into the top right corner stays on the bar and brings nothing out, and a drag on the output's meter that goes far off the indicator still sets the volume, which pactl hears in the server's own steps |
 | `test_hud.py` | The figures in the corner show text without taking room from windows, `tonish msg hud` hides and shows them, `hud.show = false` hides them until `tonish msg hud`, and they draw a few times a second |
 | `test_timing.py` | How long drawing takes on this machine's GPU: warm and cold redraws, and resizes, each within a budget |
 

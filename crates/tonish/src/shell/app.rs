@@ -516,7 +516,7 @@ impl App for Shell {
     /// A click on the pin of a card docked away from the bar closes it,
     /// which nothing else outside the bar does.
     fn released(&mut self, on: On, at: (f32, f32), button: Button) {
-        if button == Button::Left && self.released_held(on, at) {
+        if button == Button::Left && (self.indicator_released() || self.released_held(on, at)) {
             return;
         }
         if self.on_active(on)

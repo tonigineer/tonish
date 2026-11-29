@@ -8,14 +8,17 @@ pub mod indicator;
 mod pulse;
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use jiff::Zoned;
 use renderer::{Bitmap, Point, Rgba, RoundedRect, Scene, Shape, Window};
+use tracing::info;
 
 use super::icon_badge::{self, Corner, Inside};
 use super::sheet::{self, BAND, INSET, PAD, SPACE, Sheet};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
+use crate::changes::Value;
 use crate::config;
 use crate::fonts::{Face, Family, Fonts};
 use crate::icons::symbols::{Symbol, Symbols};
@@ -24,7 +27,7 @@ use crate::motion::ease;
 use crate::panel::Orientation;
 use crate::units::volume;
 use pulse::{Audio, Device, Face as InUse, Kind, Use};
-pub(crate) use pulse::{Target, Want, changed, follow};
+pub(crate) use pulse::{Target, Want, ceilings, changed, follow};
 #[cfg(test)]
 pub(crate) use pulse::{level, stand_in, wanted};
 
@@ -58,6 +61,11 @@ const FIELD_ROW: f32 = 46.0;
 const FIELD: f32 = 38.0;
 const OPTION: f32 = 32.0;
 const LIST_PAD: f32 = 5.0;
+/// A volume's row at the shipped size: the room its figure takes at the
+/// right; and the button at the right of the output's that sets its
+/// ceiling, as wide as "Set as 100%" needs, with the room before it.
+const FIGURE: f32 = 44.0;
+const CEILING: (f32, f32) = (84.0, 10.0);
 /// How long the menu takes to grow out of its field, and back into it.
 const UNROLL: Duration = Duration::from_millis(220);
 const ROLL_UP: Duration = Duration::from_millis(150);
@@ -99,6 +107,8 @@ enum Hit {
     Mute(Target),
     /// A volume's track, at a share of full.
     Track(Target, f32),
+    /// The button that sets the output's ceiling, or resets it.
+    Ceiling,
     /// The output's field, or the input's.
     Field(bool),
     /// An output, or an input, by its place in the menu.
@@ -281,11 +291,11 @@ impl Sound {
         grown(self.size, v)
     }
 
-    /// The track of a volume's row, across, on the panel whose top left is
-    /// `p0`.
-    fn track(&self, p0: Point) -> (f32, f32) {
+    /// The track of `t`'s volume row, across, on the panel whose top left
+    /// is `p0`.
+    fn track(&self, p0: Point, t: Target) -> (f32, f32) {
         let left = p0.x + self.g(INSET + PAD + 34.0);
-        let right = p0.x + self.g(WIDTH - INSET - PAD - 44.0);
+        let right = p0.x + self.g(figure_end(t) - FIGURE);
         (left, right)
     }
 
@@ -307,7 +317,11 @@ impl Sound {
             if at.x < left + self.g(PAD + 26.0) {
                 return Some(Hit::Mute(t));
             }
-            let (t0, t1) = self.track(p0);
+            let (c0, c1) = ceiling_button();
+            if t == Target::Output && at.x >= p0.x + self.g(c0) && at.x <= p0.x + self.g(c1) {
+                return Some(Hit::Ceiling);
+            }
+            let (t0, t1) = self.track(p0, t);
             if at.x >= t0 - self.g(6.0) && at.x <= t1 + self.g(6.0) {
                 let share = ((at.x - t0) / (t1 - t0)).clamp(0.0, 1.0) * self.most;
                 return Some(Hit::Track(t, share));
@@ -633,7 +647,7 @@ impl Sound {
             }
         };
 
-        let (t0, t1) = self.track(s.p0);
+        let (t0, t1) = self.track(s.p0, t);
         // The name over the track, and the device or what plays after it,
         // fainter.
         let small = s.g(9.5);
@@ -673,13 +687,25 @@ impl Sound {
             volume(share)
         };
         let lift = s.pen.capitals(0.0, size);
-        let at = Point::new(s.right() - s.g(PAD), middle - lift);
+        let at = Point::new(s.p0.x + s.g(figure_end(t)), middle - lift);
         let ink = if muted {
             s.faded(theme.alert)
         } else {
             s.ink(0.9)
         };
         s.pen.write(s.scene, &figure, at, Align::End, size, ink);
+        if t == Target::Output
+            && let Some(d) = a.device(true)
+        {
+            let (x0, x1) = ceiling_button();
+            let at = Point::new(s.p0.x + s.g(x0), middle - crate::looks::CHOICE / 2.0);
+            let width = s.g(x1 - x0);
+            let (word, _) = ceiling_offer(d);
+            let ink = crate::looks::Ink::new(s.pen.theme, s.fade);
+            let look = s.pen.controls.choice;
+            let lit = lit == Some(Hit::Ceiling);
+            crate::looks::button(s.scene, s.pen, look, at, width, word, lit, ink);
+        }
     }
 
     /// An app's icon from the theme, dimmed while it is muted, or the
@@ -797,6 +823,37 @@ impl Sound {
         }
         s.fade = fade;
         s.scene.set_window(before);
+    }
+}
+
+/// Where the figure at the right of `t`'s volume row ends, across, at the
+/// shipped size: the output's and the input's before the output's ceiling
+/// button, so that the two still line up, and an app's at the panel's
+/// right.
+fn figure_end(t: Target) -> f32 {
+    let end = WIDTH - INSET - PAD;
+    match t {
+        Target::Output | Target::Input => end - CEILING.0 - CEILING.1,
+        Target::Stream(_) => end,
+    }
+}
+
+/// The output's ceiling button, across, at the shipped size.
+fn ceiling_button() -> (f32, f32) {
+    let end = WIDTH - INSET - PAD;
+    (end - CEILING.0, end)
+}
+
+/// What the ceiling button says for output `d`, and the ceiling a press on
+/// it sets, in per cent of the device's own full volume: its volume now,
+/// which tonish then shows as 100 %; or under a ceiling, 100, its whole
+/// range again. Reset writes 100 rather than taking the name out, which
+/// `changes.luau` can't do for a name `config.luau` sets.
+fn ceiling_offer(d: &Device) -> (&'static str, f32) {
+    if pulse::ceiling(&d.name) < 1.0 {
+        ("Reset", 100.0)
+    } else {
+        ("Set as 100%", pulse::own_percent(d))
     }
 }
 
@@ -952,7 +1009,7 @@ impl Widget for Sound {
         pen: &mut Pen,
     ) {
         if let (Some(t), Some(at)) = (self.held.get(), pointer) {
-            let (t0, t1) = self.track(p0);
+            let (t0, t1) = self.track(p0, t);
             let share = ((at.x - t0) / (t1 - t0)).clamp(0.0, 1.0) * self.most;
             pulse::set_volume(t, share);
         }
@@ -973,6 +1030,15 @@ impl Widget for Sound {
             Some(Hit::Track(t, share)) => {
                 self.held.set(Some(t));
                 pulse::set_volume(t, share);
+            }
+            Some(Hit::Ceiling) => {
+                let Some(d) = a.device(true) else {
+                    return Pressed::Nothing;
+                };
+                let (_, percent) = ceiling_offer(d);
+                info!(device = %d.name, percent, "sound ceiling set");
+                let ceiling = BTreeMap::from([(d.name.clone(), percent)]);
+                return Pressed::Change(vec![("sound.ceilings", Value::Map(ceiling))]);
             }
             Some(Hit::Field(side)) => self.toggle(side),
             Some(Hit::Away) => self.roll_up(),
@@ -1158,6 +1224,76 @@ mod tests {
             let after = 0.1 * side * symbols::INK;
             assert!((room - after).abs() < 1e-3, "{share}: {room} after");
         }
+    }
+
+    // ── The ceiling ─────────────────────────────────────────────────────────
+
+    /// The panel's top left.
+    const P0: Point = Point { x: 0.0, y: 0.0 };
+
+    /// The middle of the output's ceiling button on `w`'s panel, with the
+    /// sound as the reader has it.
+    fn ceiling_at(w: &Sound) -> Point {
+        let a = pulse::audio().unwrap().unwrap();
+        let (_, middle) = Tiles::of(&a, w).levels(&a)[0];
+        let (x0, x1) = ceiling_button();
+        Point::new(w.g((x0 + x1) / 2.0), w.g(middle))
+    }
+
+    /// The change a press at `at` on `w`'s panel makes to the settings.
+    fn pressed(w: &Sound, at: Point) -> Pressed {
+        let rect = [P0, Point::new(w.g(WIDTH), 600.0)];
+        w.press_panel(at, rect, engine::Button::Left)
+    }
+
+    fn ceiling_of(name: &str, percent: f32) -> Pressed {
+        let ceiling = BTreeMap::from([(name.to_owned(), percent)]);
+        Pressed::Change(vec![("sound.ceilings", Value::Map(ceiling))])
+    }
+
+    /// The speakers at 62 % of their own: their ceiling becomes 62, and
+    /// the button says Set as 100% until it is.
+    #[test]
+    fn set_as_100_sets_the_output_s_ceiling_to_its_volume_now() {
+        pulse::stand_in((0.62, false), (0.8, false));
+        let w = sound(true);
+        let at = ceiling_at(&w);
+        assert!(w.pressable(at, [P0, P0]));
+        assert_eq!(pressed(&w, at), ceiling_of("speakers", 62.0));
+        let a = pulse::audio().unwrap().unwrap();
+        assert_eq!(ceiling_offer(a.device(true).unwrap()).0, "Set as 100%");
+        assert_eq!(pulse::level(Target::Output), Some((0.62, false)));
+    }
+
+    /// Under a ceiling of 40, the button says Reset, and a press sets the
+    /// ceiling to 100, the speakers' whole range, at the volume they have.
+    #[test]
+    fn reset_gives_the_output_its_full_range_back() {
+        pulse::stand_in((0.3, false), (0.8, false));
+        pulse::ceilings(&BTreeMap::from([("speakers".to_owned(), 40.0)]));
+        let w = sound(true);
+        let a = pulse::audio().unwrap().unwrap();
+        assert_eq!(ceiling_offer(a.device(true).unwrap()).0, "Reset");
+        assert_eq!(pressed(&w, ceiling_at(&w)), ceiling_of("speakers", 100.0));
+        pulse::ceilings(&BTreeMap::from([("speakers".to_owned(), 100.0)]));
+        let a = pulse::audio().unwrap().unwrap();
+        let d = a.device(true).unwrap();
+        assert_eq!(ceiling_offer(d), ("Set as 100%", 30.0));
+    }
+
+    /// The output's and the input's, before the output's button and its
+    /// figure, so that the two still line up; an app's runs on to the
+    /// panel's end, where it has no button.
+    #[test]
+    fn the_two_tracks_end_together_beside_the_button() {
+        let w = sound(true);
+        let (_, output) = w.track(P0, Target::Output);
+        let (_, input) = w.track(P0, Target::Input);
+        let (_, app) = w.track(P0, Target::Stream(7));
+        let (button, _) = ceiling_button();
+        assert_eq!(output, input);
+        assert!(output + w.g(FIGURE) <= w.g(button), "{output}");
+        assert!(app > w.g(button), "{app}");
     }
 
     /// Whatever the icons' colour and style: only Glow's halo takes the

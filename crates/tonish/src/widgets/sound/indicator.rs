@@ -198,6 +198,9 @@ pub(crate) struct Showing {
     pub(crate) until: Instant,
     /// Where the pointer is on it, which keeps it out.
     pub(crate) pointer: Option<(f32, f32)>,
+    /// The level whose bar the pointer holds, which follows the pointer
+    /// until the button goes up, and keeps it out.
+    pub(crate) held: Option<Target>,
     /// How far it is out, from 0 to 1, and past 1 as it overshoots.
     spring: Spring,
     /// The output's level and the input's, as their meters show them.
@@ -254,12 +257,17 @@ impl Meter {
 
     /// Aims it at `level` where it moved by [`MOVED`] or more from where it
     /// aims, or its mute changed, so that the server's echo of what tonish
-    /// set moves nothing. Returns whether it aimed.
-    fn aim(&mut self, level: &Level, most: f32, length: f32, m: Motion) -> bool {
+    /// set moves nothing. Returns whether it aimed. A `held` meter is put
+    /// at the level at once rather than aimed: it is under the pointer,
+    /// which a spring would leave behind.
+    fn aim(&mut self, level: &Level, most: f32, length: f32, m: Motion, held: bool) -> bool {
         let (along, muted) = Self::aims(level, most, length);
         let moved = (along - self.along.target).abs() >= MOVED / most * length;
         let muting = muted != self.muted.target;
-        if moved {
+        if moved && held {
+            self.along = Spring::new(along);
+            self.volume = Spring::new(level.volume);
+        } else if moved {
             self.along.aim(along, m.stiffness, m.damping);
             self.volume.aim(level.volume, m.stiffness, m.damping);
         }
@@ -306,7 +314,7 @@ impl Showing {
         let meter = |from: &Option<Level>, to: &Option<Level>| {
             let mut m = Meter::at(from.as_ref().or(to.as_ref()), look.most, length);
             if let Some(to) = to {
-                m.aim(to, look.most, length, level);
+                m.aim(to, look.most, length, level, false);
             }
             m
         };
@@ -317,6 +325,7 @@ impl Showing {
             columns,
             until: now + SHOWN,
             pointer: None,
+            held: None,
             spring: Spring::new(0.0),
             meters: [
                 meter(&before.output, &levels.output),
@@ -339,9 +348,13 @@ impl Showing {
     pub(crate) fn follow(&mut self, levels: &Levels) -> bool {
         let (most, length, m) = (self.most, self.length, self.level);
         let mut aimed = false;
-        for (meter, level) in self.meters.iter_mut().zip([&levels.output, &levels.input]) {
+        let levels = [
+            (Target::Output, &levels.output),
+            (Target::Input, &levels.input),
+        ];
+        for (meter, (target, level)) in self.meters.iter_mut().zip(levels) {
             if let Some(level) = level {
-                aimed |= meter.aim(level, most, length, m);
+                aimed |= meter.aim(level, most, length, m, self.held == Some(target));
             }
         }
         aimed
@@ -454,7 +467,8 @@ pub(crate) struct Look {
     /// The bar's text size, which the indicator is laid out in.
     em: f32,
     /// Its far corners and the concave ones it hangs from the edge with, as
-    /// the hovers' badges have them, before they are cut to its depth.
+    /// the hovers' badges have them, and its line, the frame's and the
+    /// bar's, before they are cut to its depth.
     edges: Edges,
     /// The most a volume goes to, 1 at full, which the meters run to.
     most: f32,
@@ -477,7 +491,7 @@ impl Look {
             edges: Edges {
                 radii: [c.hover.radius; 4],
                 inverse_radius: c.hover.inverse_radius,
-                border: 0.0,
+                border: c.border,
             },
             most: c.sound.most / 100.0,
             step: c.sound.step / 100.0,
@@ -521,7 +535,8 @@ impl Look {
     }
 
     /// As it hangs from a card rather than from the monitor's edge: one
-    /// with the card in the card's colour, whatever the frame's.
+    /// with the card in the card's colour, whatever the frame's, and with
+    /// the card's line, which is the frame's.
     pub(crate) fn on_card(self) -> Self {
         Self {
             frame: None,
@@ -674,8 +689,8 @@ impl Columns {
         self.middle(top + (ICON + GAP + METER.0 + GAP + FIGURE.1 / 2.0) * self.em)
     }
 
-    /// The level whose column `at` is on, and whether `at` is on its icon.
-    fn hit(&self, at: (f32, f32)) -> Option<(Target, bool)> {
+    /// What `at` is on, with volumes up to `most`, 1 at full.
+    fn hit(&self, at: (f32, f32), most: f32) -> Option<Hit> {
         let (along, across) = self.edge.local(at);
         if across < 0.0 || across > self.depth || along < self.along.0 || along > self.along.1 {
             return None;
@@ -687,8 +702,50 @@ impl Columns {
         };
         let c = self.icon(top);
         let reach = (ICON / 2.0 + GAP / 2.0) * self.em;
-        let on_icon = (at.0 - c.x).abs() <= reach && (at.1 - c.y).abs() <= reach;
-        Some((target, on_icon))
+        if (at.0 - c.x).abs() <= reach && (at.1 - c.y).abs() <= reach {
+            return Some(Hit::Icon(target));
+        }
+        // The column's whole depth across, rather than the thin meter
+        // alone, which is hard to hit; and along, half the room past either
+        // end, to the icon's reach and toward the figure.
+        let [p0, p1] = self.meter(top);
+        let past = GAP / 2.0 * self.em;
+        if at.1 >= p0.y - past && at.1 <= p1.y + past {
+            return Some(Hit::Meter(target, self.share(top, at) * most));
+        }
+        Some(Hit::Column(target))
+    }
+
+    /// How far `at` is up the meter of the column that starts at `top`,
+    /// from 0 at its bottom to 1 at its top, as [`draw_upright_meter`]
+    /// fills it.
+    fn share(&self, top: f32, at: (f32, f32)) -> f32 {
+        let [p0, p1] = self.meter(top);
+        ((p1.y - at.1) / (p1.y - p0.y)).clamp(0.0, 1.0)
+    }
+
+    /// Where the column of `target`'s level starts along the edge.
+    fn top(&self, target: Target) -> f32 {
+        self.tops[usize::from(target != Target::Output)].1
+    }
+}
+
+/// What a point on the levels is on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hit {
+    /// A level's icon, which mutes it.
+    Icon(Target),
+    /// A level's meter, at a share of full, where a press sets the level.
+    Meter(Target, f32),
+    /// The rest of a level's column, which only the wheel turns.
+    Column(Target),
+}
+
+impl Hit {
+    fn target(self) -> Target {
+        match self {
+            Hit::Icon(t) | Hit::Meter(t, _) | Hit::Column(t) => t,
+        }
     }
 }
 
@@ -704,39 +761,56 @@ pub(crate) fn scroll(
     at: (f32, f32),
     steps: f32,
 ) -> bool {
-    let Some((t, _)) = Columns::new(look, showing.columns, edge).hit(at) else {
+    let Some(hit) = Columns::new(look, showing.columns, edge).hit(at, look.most) else {
         return false;
     };
-    pulse::step(t, -steps.signum() * look.step, look.most);
+    pulse::step(hit.target(), -steps.signum() * look.step, look.most);
     true
 }
 
-/// A click at `at`: on a level's icon, it mutes the level, or unmutes it.
-/// Returns whether it did.
-pub(crate) fn press(showing: &Showing, look: &Look, edge: &Edge, at: (f32, f32)) -> bool {
-    match Columns::new(look, showing.columns, edge).hit(at) {
-        Some((t, true)) => {
-            pulse::toggle_mute(t);
-            true
+/// A click at `at`: on a level's icon, it mutes the level, or unmutes it,
+/// and on its meter, it sets the level there. Returns the level whose
+/// meter it landed on, which the pointer holds until the button goes up.
+pub(crate) fn press(showing: &Showing, look: &Look, edge: &Edge, at: (f32, f32)) -> Option<Target> {
+    match Columns::new(look, showing.columns, edge).hit(at, look.most)? {
+        Hit::Icon(t) => pulse::toggle_mute(t),
+        Hit::Meter(t, share) => {
+            pulse::set_volume(t, share);
+            return Some(t);
         }
-        _ => false,
+        Hit::Column(_) => {}
     }
+    None
+}
+
+/// The pointer at `at` while it holds `target`'s meter: the level follows
+/// it along the meter, wherever it is across.
+pub(crate) fn drag(showing: &Showing, look: &Look, edge: &Edge, target: Target, at: (f32, f32)) {
+    let c = Columns::new(look, showing.columns, edge);
+    pulse::set_volume(target, c.share(c.top(target), at) * look.most);
 }
 
 /// Whether a click at `at` does something.
 pub(crate) fn pressable(showing: &Showing, look: &Look, edge: &Edge, at: (f32, f32)) -> bool {
     matches!(
-        Columns::new(look, showing.columns, edge).hit(at),
-        Some((_, true))
+        Columns::new(look, showing.columns, edge).hit(at, look.most),
+        Some(Hit::Icon(_) | Hit::Meter(..))
     )
 }
 
-/// The levels' box as far as it has come out of `edge`, which takes the
-/// pointer where no surface of its own bounds it.
+/// The levels' box as far as it has come out of `edge`: what takes the
+/// pointer beside the power menu, where no surface of its own bounds it,
+/// and as it folds, where its surface keeps its size.
 pub(crate) fn bounds(showing: &Showing, look: &Look, edge: &Edge) -> [Point; 2] {
     let c = Columns::new(look, showing.columns, edge);
     let deep = c.depth * showing.spring.value.clamp(0.0, 1.0);
     c.edge.rect((c.along.0, 0.0), (c.along.1, deep))
+}
+
+/// Whether `at` is on the levels' box as far as it has come out of `edge`.
+pub(crate) fn within(showing: &Showing, look: &Look, edge: &Edge, at: (f32, f32)) -> bool {
+    let [p0, p1] = bounds(showing, look, edge);
+    (p0.x..p1.x).contains(&at.0) && (p0.y..p1.y).contains(&at.1)
 }
 
 /// The middle of `target`'s icon on the indicator as `showing` has it,
@@ -744,9 +818,24 @@ pub(crate) fn bounds(showing: &Showing, look: &Look, edge: &Edge) -> [Point; 2] 
 #[cfg(test)]
 pub(crate) fn icon(showing: &Showing, look: &Look, edge: &Edge, target: Target) -> (f32, f32) {
     let c = Columns::new(look, showing.columns, edge);
-    let (_, top) = c.tops.into_iter().find(|(t, _)| *t == target).unwrap();
-    let at = c.icon(top);
+    let at = c.icon(c.top(target));
     (at.x, at.y)
+}
+
+/// The point `share` of the way up `target`'s meter on the indicator as
+/// `showing` has it, hanging from `edge`, in the middle of the meter across,
+/// for the tests.
+#[cfg(test)]
+pub(crate) fn on_meter(
+    showing: &Showing,
+    look: &Look,
+    edge: &Edge,
+    target: Target,
+    share: f32,
+) -> (f32, f32) {
+    let c = Columns::new(look, showing.columns, edge);
+    let [p0, p1] = c.meter(c.top(target));
+    ((p0.x + p1.x) / 2.0, p1.y - (p1.y - p0.y) * share)
 }
 
 // ── Drawing ─────────────────────────────────────────────────────────────────
@@ -786,16 +875,24 @@ fn draw_columns(
     let c = Columns::new(look, showing.columns, edge);
     let grow = showing.spring.value;
     let deep = c.depth * grow.max(0.0);
-    let radius = c.edges.radii[0];
+    let (radius, line) = (c.edges.radii[0], c.edges.border);
     let fill = look.frame.map_or(t.surface, |f| t.or_surface(f));
     let badge = Badge {
         along: c.along,
-        // Deep enough into the edge that its corners there hide in it.
-        across: (-(radius + 1.0), deep),
+        // Deep enough into the edge that its corners there hide in it, and
+        // that the fill a line's width in still covers the frame's line
+        // where they join, as a hover's drop reaches into the bar.
+        across: (-(radius.max(line) + line + 1.0), deep),
         radius,
         blend: c.edges.inverse_radius.min(deep),
     };
-    scene.push(badge.liquid(&c.edge, 0.0, -c.edge.overlap, fill));
+    // The line reaches in only as deep as the frame's or the card's, which
+    // it joins at the concave corners, as a hover's joins the bar's: without
+    // one of its own, theirs stopped where the indicator met them.
+    if line > 0.0 {
+        scene.push(badge.liquid(&c.edge, 0.0, -line, t.outline));
+    }
+    scene.push(badge.liquid(&c.edge, line, -c.edge.overlap, fill));
     let fade = smoothstep(DROP_TEXT.0, DROP_TEXT.1, grow);
     if fade <= 0.0 {
         return;
@@ -1427,34 +1524,100 @@ mod tests {
         assert!(shows(pixel(&p, x, y), t.secondary), "{:?}", pixel(&p, x, y));
     }
 
+    /// [`settings`] with the line round the bar, the frame and the panels
+    /// `border` wide.
+    fn bordered(border: f32) -> Config {
+        let mut c = settings(100.0, 6.0);
+        c.border = border;
+        c
+    }
+
+    /// How many shapes in `scene` are melted into an edge.
+    fn melted(scene: &Scene) -> usize {
+        (scene.shapes.iter())
+            .filter(|s| s.sdf().is_some_and(|d| d.melt.is_some()))
+            .count()
+    }
+
     /// Its concave corners are arcs of one shape with the box, so that the
     /// column along the edge shows no seam where they meet it: as opaque
     /// beside the box as at its middle, and fading only toward the
-    /// corners' tips.
+    /// corners' tips. With a line, the line is one such shape and the fill
+    /// inside it another.
     #[test]
     fn the_indicator_is_one_shape_with_the_edge() {
-        let c = settings(100.0, 6.0);
+        for (border, shapes) in [(0.0, 1), (1.0, 2)] {
+            let c = bordered(border);
+            let look = Look::new(&c);
+            let a = audio((0.6, false), (0.8, false));
+            let s = out(&c, &a, Form::Columns, None);
+            let (p, _, scene) = columns(&a, &s, &look);
+            assert_eq!(melted(&scene), shapes, "{border}");
+            let c = laid(&s, &look);
+            let blend = c.edges.inverse_radius;
+            assert!(blend > 0.0);
+            let x = p.w as f32 - 1.0;
+            for y in c.along.0 as usize..c.along.1 as usize {
+                let alpha = pixel(&p, x, y as f32)[3];
+                assert_eq!(alpha, 255, "beside the box at {y}, {border}");
+            }
+            let fading = |ys: Vec<usize>| {
+                let alphas: Vec<_> = ys.iter().map(|&y| pixel(&p, x, y as f32)[3]).collect();
+                let fades = alphas.windows(2).all(|w| w[0] >= w[1]);
+                assert!(fades, "{border}: {alphas:?}");
+                assert!(alphas[alphas.len() / 2] > 0, "{border}: {alphas:?}");
+            };
+            let (start, end) = (c.along.0 as usize, c.along.1 as usize);
+            fading((start - blend as usize..start).rev().collect());
+            fading((end..end + blend as usize).collect());
+        }
+    }
+
+    /// The colour of the pixel at `along` and `across` on the layout `c`
+    /// of `p`.
+    fn at(p: &Picture, c: &Columns, along: f32, across: f32) -> [u8; 4] {
+        let q = c.edge.at(along, across);
+        pixel(p, q.x, q.y)
+    }
+
+    /// The frame's and the bar's line, 2 wide so that a pixel lies wholly
+    /// on it wherever it falls: across the box's far side and down both
+    /// its sides, round the fill, which shows inside it.
+    #[test]
+    fn the_indicator_has_the_line_of_the_frame_round_it() {
+        let t = Theme::builtin();
+        let c = bordered(2.0);
+        let look = Look::new(&c);
+        let a = audio((0.6, false), (0.8, false));
+        let s = out(&c, &a, Form::Columns, None);
+        let (p, ..) = columns(&a, &s, &look);
+        let c = laid(&s, &look);
+        let ((start, end), middle) = (c.along, c.depth / 2.0);
+        // Along the rule between the levels, which reaches no nearer the
+        // far side than the padding.
+        assert!(shows(at(&p, &c, c.rule, c.depth - 1.0), t.outline));
+        assert!(shows(at(&p, &c, c.rule, c.depth - 3.0), t.surface));
+        for (on, inside) in [(start + 1.0, start + 3.0), (end - 1.0, end - 3.0)] {
+            assert!(shows(at(&p, &c, on, middle), t.outline), "{on}");
+            assert!(shows(at(&p, &c, inside, middle), t.surface), "{inside}");
+        }
+    }
+
+    #[test]
+    fn without_a_border_the_indicator_draws_no_line() {
+        let t = Theme::builtin();
+        let c = bordered(0.0);
         let look = Look::new(&c);
         let a = audio((0.6, false), (0.8, false));
         let s = out(&c, &a, Form::Columns, None);
         let (p, _, scene) = columns(&a, &s, &look);
-        let melted = (scene.shapes.iter()).filter(|s| s.sdf().is_some_and(|d| d.melt.is_some()));
-        assert_eq!(melted.count(), 1);
+        assert_eq!(melted(&scene), 1, "the fill alone");
         let c = laid(&s, &look);
-        let blend = c.edges.inverse_radius;
-        assert!(blend > 0.0);
-        let x = p.w as f32 - 1.0;
-        for y in c.along.0 as usize..c.along.1 as usize {
-            assert_eq!(pixel(&p, x, y as f32)[3], 255, "beside the box at {y}");
+        let ((start, end), middle) = (c.along, c.depth / 2.0);
+        assert!(shows(at(&p, &c, c.rule, c.depth - 1.0), t.surface));
+        for along in [start + 1.0, end - 1.0] {
+            assert!(shows(at(&p, &c, along, middle), t.surface), "{along}");
         }
-        let fading = |ys: Vec<usize>| {
-            let alphas: Vec<_> = ys.iter().map(|&y| pixel(&p, x, y as f32)[3]).collect();
-            assert!(alphas.windows(2).all(|w| w[0] >= w[1]), "{alphas:?}");
-            assert!(alphas[alphas.len() / 2] > 0, "{alphas:?}");
-        };
-        let (start, end) = (c.along.0 as usize, c.along.1 as usize);
-        fading((start - blend as usize..start).rev().collect());
-        fading((end..end + blend as usize).collect());
     }
 
     // ── Moving to a change ──────────────────────────────────────────────────
@@ -2184,5 +2347,108 @@ mod tests {
             }
             assert!(holds >= ICON * look.em && holds >= (METER.1 + 2.0 * MARK.0) * look.em);
         }
+    }
+
+    // ── Pointer ─────────────────────────────────────────────────────────────
+
+    /// Out at rest up to `most` per cent, on the sound as the reader has
+    /// it, the output at 60 % and the input at 80 %, with the edge it hangs
+    /// from.
+    fn pressing(most: f32) -> (Showing, Look, Edge) {
+        pulse::stand_in((0.6, false), (0.8, false));
+        let c = settings(most, 6.0);
+        let look = Look::new(&c);
+        let s = out(&c, &audio((0.6, false), (0.8, false)), Form::Columns, None);
+        let edge = surface_edge(size(&s, &look), &right());
+        (s, look, edge)
+    }
+
+    fn volume_of(target: Target) -> f32 {
+        pulse::level(target).unwrap().0
+    }
+
+    /// A quarter of the way up the output's bar, up to 150 %, is 37.5 %,
+    /// and halfway up the input's, 75 %; and the bar pressed is held, for
+    /// a drag.
+    #[test]
+    fn a_press_on_a_bar_sets_its_level_where_it_lands() {
+        let (s, look, edge) = pressing(150.0);
+        let output = on_meter(&s, &look, &edge, Target::Output, 0.25);
+        assert!(pressable(&s, &look, &edge, output));
+        assert_eq!(press(&s, &look, &edge, output), Some(Target::Output));
+        assert!(near(volume_of(Target::Output), 0.375));
+        assert!(near(volume_of(Target::Input), 0.8));
+        let input = on_meter(&s, &look, &edge, Target::Input, 0.5);
+        assert_eq!(press(&s, &look, &edge, input), Some(Target::Input));
+        assert!(near(volume_of(Target::Input), 0.75));
+    }
+
+    /// Within half the room past either end: nothing below the bar, and the
+    /// most above it, toward the icon. Further down, on the figure, a press
+    /// sets nothing, and gets no hand.
+    #[test]
+    fn a_press_just_past_a_bar_s_ends_sets_0_or_the_most() {
+        let (s, look, edge) = pressing(150.0);
+        let past = GAP / 4.0 * look.em;
+        let (x, top) = on_meter(&s, &look, &edge, Target::Output, 1.0);
+        let (_, bottom) = on_meter(&s, &look, &edge, Target::Output, 0.0);
+        let below = (x, bottom + past);
+        assert_eq!(press(&s, &look, &edge, below), Some(Target::Output));
+        assert_eq!(volume_of(Target::Output), 0.0);
+        press(&s, &look, &edge, (x, top - past));
+        assert!(near(volume_of(Target::Output), 1.5));
+        let c = laid(&s, &look);
+        let figure = c.figure(c.tops[0].1);
+        let figure = (figure.x, figure.y);
+        assert!(!pressable(&s, &look, &edge, figure));
+        assert_eq!(press(&s, &look, &edge, figure), None);
+        assert!(near(volume_of(Target::Output), 1.5));
+    }
+
+    /// Across the column's whole depth, so that the thin bar is easy to
+    /// hit: by the box's far side, and by the edge it hangs from.
+    #[test]
+    fn a_press_beside_the_thin_bar_in_its_column_counts() {
+        let (s, look, edge) = pressing(100.0);
+        let c = laid(&s, &look);
+        let (along, _) = c
+            .edge
+            .local(on_meter(&s, &look, &edge, Target::Output, 0.5));
+        for across in [1.0, c.depth - 1.0] {
+            pulse::stand_in((0.6, false), (0.8, false));
+            let at = c.edge.at(along, across);
+            let pressed = press(&s, &look, &edge, (at.x, at.y));
+            assert_eq!(pressed, Some(Target::Output), "{across}");
+            assert!(near(volume_of(Target::Output), 0.5), "{across}");
+        }
+    }
+
+    /// Muted and unmuted, its volume kept, and nothing held.
+    #[test]
+    fn the_icon_still_mutes() {
+        let (s, look, edge) = pressing(100.0);
+        let at = icon(&s, &look, &edge, Target::Output);
+        assert_eq!(press(&s, &look, &edge, at), None);
+        assert_eq!(pulse::level(Target::Output), Some((0.6, true)));
+        press(&s, &look, &edge, at);
+        assert_eq!(pulse::level(Target::Output), Some((0.6, false)));
+        assert_eq!(pulse::level(Target::Input), Some((0.8, false)));
+    }
+
+    /// Under the pointer that holds it, rather than eased behind it; and
+    /// once let go, a change eases it again.
+    #[test]
+    fn a_held_meter_is_put_at_its_level_at_once() {
+        let c = settings(100.0, 6.0);
+        let still = [&speakers(0.5), &speakers(0.5)];
+        let mut s = changing(&c, Form::Columns, None, still);
+        s.held = Some(Target::Output);
+        assert!(s.follow(&speakers(0.3)));
+        assert!(near(s.meter(Target::Output).0, 0.3));
+        assert!(!s.moving());
+        s.held = None;
+        assert!(s.follow(&speakers(0.6)));
+        assert!(near(s.meter(Target::Output).0, 0.3));
+        assert!(s.moving());
     }
 }

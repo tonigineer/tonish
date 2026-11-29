@@ -341,6 +341,18 @@ local settings: Settings = {
         -- which follows the scheme as it changes: "accent", "second",
         -- "good", "bad" or "text"; or one of its own, "#rrggbb".
         amplified_color = "scheme",
+
+        -- Each device's loudest, which tonish shows and sets as 100 %, in
+        -- per cent of the device's own full volume, from 1 to 100, by the
+        -- sound server's name for it, as `pactl list short sinks` gives it:
+        -- for a device that is loud at its lowest settings, so that the
+        -- whole of every slider and the wheel's every step is for volumes
+        -- that are of use. Every figure in tonish, the indicator's too, is a
+        -- share of it, while other apps show the device's own. The sound
+        -- panel's "Set as 100%" by the output sets the output's to its
+        -- volume now, and Reset gives it back its full range. For example:
+        -- ceilings = { ["alsa_output.usb-Soundbar-00.analog-stereo"] = 40 },
+        ceilings = {},
     },
 
     -- The monitors' brightness, "brightness" in `widgets`: a sun and its

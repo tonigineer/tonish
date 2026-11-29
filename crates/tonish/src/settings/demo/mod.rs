@@ -348,5 +348,9 @@ pub(super) fn shown(row: &Row, screen: (f32, f32), c: &Config, v: &Value) -> Str
             .map_or_else(|| t.clone(), |(w, _)| w.into()),
         (_, Value::Number(n)) => format!("{n}"),
         (_, Value::List(items)) => items.join(", "),
+        (_, Value::Map(numbers)) => (numbers.iter())
+            .map(|(name, n)| format!("{name} {n}"))
+            .collect::<Vec<_>>()
+            .join(", "),
     }
 }

@@ -336,18 +336,22 @@ fn the_wheel_over_the_input_s_column_turns_the_input() {
     assert!(shell.indicator.is_some(), "still out");
 }
 
-/// On the output's icon, and not elsewhere on its column.
+/// On the output's icon; on its meter, a click sets its level instead.
 #[test]
 fn a_click_on_the_output_s_icon_mutes_the_output() {
     let mut shell = out_on_dp1(SHIPPED);
     let on = on(&mut shell, DP1, "indicator");
+    let low = meter(&shell, DP1, Target::Output, 0.25);
+    shell.moved(on, low);
+    shell.pressed(on, low, Button::Left);
+    shell.released(on, low, Button::Left);
+    let (volume, muted) = sound::level(Target::Output).unwrap();
+    assert!((volume - 0.25).abs() < 1e-5 && !muted, "{volume}");
     let (x, y) = icon(&shell, DP1, Target::Output);
-    shell.moved(on, (x, y + 30.0));
-    shell.pressed(on, (x, y + 30.0), Button::Left);
-    assert_eq!(sound::level(Target::Output), Some((0.7, false)));
     assert_eq!(shell.cursor(on, (x, y)), engine::Cursor::Pointer);
     shell.pressed(on, (x, y), Button::Left);
-    assert_eq!(sound::level(Target::Output), Some((0.7, true)));
+    let (volume, muted) = sound::level(Target::Output).unwrap();
+    assert!((volume - 0.25).abs() < 1e-5 && muted, "{volume}");
     assert_eq!(sound::level(Target::Input), Some((0.8, false)));
 }
 
@@ -362,6 +366,143 @@ fn with_the_edge_off_no_edge_is_listed() {
             assert_eq!(spec(&mut shell, id, "indicator-edge"), None, "{source}");
         }
     }
+}
+
+// ── Going back in ───────────────────────────────────────────────────────────
+
+/// Out and at rest on DP-1, then going back in, frame by frame, until the
+/// output's icon, in the middle of the box across, is no longer on it.
+fn folding_on_dp1() -> Shell {
+    let mut shell = out_on_dp1(SHIPPED);
+    shell.indicator.as_mut().unwrap().until -= SHOWN;
+    shell.to_redraw();
+    let shown = |shell: &Shell, at| {
+        let (s, look, edge) = shell.indicator_place(DP1).unwrap();
+        indicator::within(s, &look, &edge, at)
+    };
+    let (start, mut scene) = (Instant::now(), Scene::new());
+    let icon = icon(&shell, DP1, Target::Output);
+    for i in 1..60 {
+        if !shown(&shell, icon) {
+            break;
+        }
+        let time = start + Duration::from_secs_f32(i as f32 / 60.0);
+        indicator_frame(&mut shell, DP1, &mut scene, time).unwrap();
+    }
+    assert!(!shown(&shell, icon) && showing(&shell).going_back());
+    shell
+}
+
+/// Where the box has already gone, though its surface is there for the
+/// rest of the fold: the pointer brings it not back and gets no hand,
+/// and neither a click nor the wheel there changes the level.
+#[test]
+fn the_pointer_where_the_folding_indicator_has_gone_brings_it_not_back() {
+    let mut shell = folding_on_dp1();
+    let on = on(&mut shell, DP1, "indicator");
+    let gone = icon(&shell, DP1, Target::Output);
+    shell.moved(on, gone);
+    shell.to_redraw();
+    assert!(showing(&shell).going_back());
+    assert_eq!(showing(&shell).pointer, None);
+    assert_ne!(shell.cursor(on, gone), engine::Cursor::Pointer);
+    shell.pressed(on, gone, Button::Left);
+    shell.scrolled(on, gone, Scroll::Steps(-1.0), None);
+    assert_eq!(sound::level(Target::Output), Some((0.7, false)));
+}
+
+/// Nearer the edge, in the middle of what is still out.
+#[test]
+fn the_pointer_on_what_still_shows_of_a_folding_indicator_brings_it_back() {
+    let mut shell = folding_on_dp1();
+    let on = on(&mut shell, DP1, "indicator");
+    let shown = {
+        let (s, look, edge) = shell.indicator_place(DP1).unwrap();
+        let [p0, p1] = indicator::bounds(s, &look, &edge);
+        ((p0.x + p1.x) / 2.0, (p0.y + p1.y) / 2.0)
+    };
+    shell.moved(on, shown);
+    shell.to_redraw();
+    assert!(!showing(&shell).going_back());
+    assert_eq!(showing(&shell).pointer, Some(shown));
+}
+
+/// Out and not going back, the pointer anywhere on its surface holds it,
+/// beside the box too, where its concave corners curve into the edge.
+#[test]
+fn while_out_the_whole_indicator_holds_it() {
+    let mut shell = out_on_dp1(SHIPPED);
+    let on = on(&mut shell, DP1, "indicator");
+    let (w, _) = spec(&mut shell, DP1, "indicator").unwrap().size;
+    let beside = (w as f32 - 1.0, 1.0);
+    let (s, look, edge) = shell.indicator_place(DP1).unwrap();
+    assert!(!indicator::within(s, &look, &edge, beside), "off the box");
+    shell.moved(on, beside);
+    shell.indicator.as_mut().unwrap().until -= SHOWN + SHOWN;
+    shell.to_redraw();
+    assert!(!showing(&shell).going_back());
+    assert_eq!(showing(&shell).pointer, Some(beside));
+}
+
+// ── A level's bar ───────────────────────────────────────────────────────────
+
+/// The point `share` of the way up `target`'s meter on the indicator on
+/// monitor `id`.
+fn meter(shell: &Shell, id: OutputId, target: Target, share: f32) -> (f32, f32) {
+    let (s, look, edge) = shell.indicator_place(id).unwrap();
+    indicator::on_meter(s, &look, &edge, target, share)
+}
+
+fn output_volume() -> f32 {
+    sound::level(Target::Output).unwrap().0
+}
+
+/// Up to 100 %: pressed halfway up the output's bar, then dragged three
+/// quarters of the way up beside it, then past the indicator's top, where
+/// a held button keeps the pointer on its surface; once let go, the
+/// pointer sets nothing. The meter is under the pointer at once, with no
+/// frame to ease it there.
+#[test]
+fn a_drag_along_a_bar_follows_the_pointer_until_the_release() {
+    let mut shell = out_on_dp1(SHIPPED);
+    let on = on(&mut shell, DP1, "indicator");
+    let half = meter(&shell, DP1, Target::Output, 0.5);
+    shell.moved(on, half);
+    shell.pressed(on, half, Button::Left);
+    assert!((output_volume() - 0.5).abs() < 1e-5, "{}", output_volume());
+    let (x, y) = meter(&shell, DP1, Target::Output, 0.75);
+    shell.moved(on, (x - 15.0, y));
+    assert!((output_volume() - 0.75).abs() < 1e-5, "{}", output_volume());
+    shell.to_redraw();
+    let shown = showing(&shell).meter(Target::Output);
+    assert!(near(shown, (0.75, 0.0)), "{shown:?}");
+    assert!(!shell.indicator_moving());
+    shell.moved(on, (x, -40.0));
+    assert_eq!(output_volume(), 1.0);
+    shell.released(on, (x, -40.0), Button::Left);
+    shell.moved(on, half);
+    assert_eq!(output_volume(), 1.0);
+    assert_eq!(sound::level(Target::Input), Some((0.8, false)));
+}
+
+/// Off it and past its time, while the button holds its bar; once let go,
+/// it goes as it would have.
+#[test]
+fn a_held_bar_keeps_the_indicator_out() {
+    let mut shell = out_on_dp1(SHIPPED);
+    let on = on(&mut shell, DP1, "indicator");
+    let half = meter(&shell, DP1, Target::Output, 0.5);
+    shell.moved(on, half);
+    shell.pressed(on, half, Button::Left);
+    shell.to_redraw();
+    shell.left(on);
+    shell.indicator.as_mut().unwrap().until -= SHOWN + SHOWN;
+    shell.to_redraw();
+    assert!(!showing(&shell).going_back());
+    assert_eq!(shell.indicator_due(), None);
+    shell.released(on, half, Button::Left);
+    shell.to_redraw();
+    assert!(showing(&shell).going_back());
 }
 
 // ── Over a fullscreen window ────────────────────────────────────────────────

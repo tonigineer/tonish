@@ -262,6 +262,7 @@ export type Settings = {
         line: SoundLine?,
         level_stiffness: number?,
         amplified_color: string?,
+        ceilings: { [string]: number }?,
     }?,
     brightness: {
         capsule: boolean?,

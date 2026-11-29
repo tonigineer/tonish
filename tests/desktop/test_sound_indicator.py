@@ -56,3 +56,42 @@ def test_the_pointer_in_the_corner_stays_on_the_bar_and_brings_nothing_out(deskt
     assert not wait_for(out, 0.6), desktop.at(*IN_INDICATOR)
     desktop.move(*ON_EDGE)
     desktop.wait_for_color(IN_INDICATOR, SURFACE)
+
+
+# Along the output's meter, which runs from 471 at its top, full, to 536 at
+# its bottom, empty, on the indicator that comes out of the edge; and far
+# off the indicator to its left.
+LOW_ON_THE_METER = (1899, 520)
+OFF_IT = 1500
+
+
+def heard(desktop):
+    """The stand-in pactl, which also writes down each volume it is told to
+    set, in `pactl.log`."""
+    log = desktop.dir / "pactl.log"
+    sets = f'set-sink-volume*)\n    echo "$*" >> {log} ;;\nesac\n'
+    stand_in(desktop, "pactl", PACTL.replace("esac\n", sets))
+
+
+def test_a_drag_on_the_indicator_s_bar_follows_the_pointer_off_it(desktops):
+    """The held button keeps the pointer on the indicator's surface, so the
+    level follows it up while it is far to the left; and pactl hears the
+    level in the server's own steps, of which 65536 are full."""
+    desktop = desktops(setup=heard)
+    desktop.wait_for_panels()
+    desktop.wait_for_log("sound found")
+    desktop.move(*ON_EDGE)
+    desktop.wait_for_color(IN_INDICATOR, SURFACE)
+    x, y = LOW_ON_THE_METER
+    desktop.drag([(x, y), (OFF_IT, y), (OFF_IT, y - 33)])
+    log = desktop.dir / "pactl.log"
+
+    def volumes():
+        lines = log.read_text().splitlines() if log.exists() else []
+        return [int(line.split()[-1]) for line in lines]
+
+    def three_quarters():
+        return volumes() and 0.6 * 65536 < volumes()[-1] < 0.9 * 65536
+
+    assert wait_for(three_quarters), volumes()
+    assert volumes()[0] < 0.4 * 65536, volumes()

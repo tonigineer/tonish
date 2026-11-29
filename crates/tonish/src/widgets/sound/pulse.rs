@@ -36,7 +36,9 @@ pub(super) struct Device {
     pub name: String,
     pub index: u32,
     pub label: String,
-    /// 1 at full volume, past it where something raised it so.
+    /// 1 at full volume, past it where something raised it so: the
+    /// server's own in what the reader keeps, and a share of the device's
+    /// ceiling in what [`audio`] gives.
     pub volume: f32,
     pub muted: bool,
     pub kind: Kind,
@@ -137,6 +139,16 @@ impl Audio {
         }
     }
 
+    /// Its devices' volumes as shares of their `ceilings`.
+    fn under(mut self, ceilings: &BTreeMap<String, f32>) -> Self {
+        for d in self.outputs.iter_mut().chain(&mut self.inputs) {
+            if let Some(ceiling) = ceilings.get(&d.name) {
+                d.volume /= ceiling;
+            }
+        }
+        self
+    }
+
     pub fn level(&self, t: Target) -> Option<(f32, bool)> {
         match t {
             Target::Output => self.device(true).map(|d| (d.volume, d.muted)),
@@ -180,9 +192,37 @@ static FOLLOWER: Follower = Follower::new();
 /// show.
 static LEVELS: AtomicBool = AtomicBool::new(false);
 
-/// The sound as last read.
+/// Each device's ceiling, by its name, as a share of its own full volume:
+/// the volume tonish shows and sets as full.
+static CEILINGS: Mutex<BTreeMap<String, f32>> = Mutex::new(BTreeMap::new());
+
+/// The sound as last read, each device's volume a share of its ceiling.
+/// The ceilings convert here and in [`set_volume`] alone, which every
+/// figure, meter and step in tonish goes through, so that none of them can
+/// show a volume another doesn't.
 pub(super) fn audio() -> Option<Result<Audio, String>> {
-    lock(&AUDIO).clone()
+    let audio = lock(&AUDIO).clone()?;
+    Some(audio.map(|a| a.under(&lock(&CEILINGS))))
+}
+
+/// The ceilings as the settings have them, in per cent of each device's
+/// own full volume, by its name.
+pub(crate) fn ceilings(percent: &BTreeMap<String, f32>) {
+    let shares = (percent.iter()).map(|(name, p)| (name.clone(), p / 100.0));
+    *lock(&CEILINGS) = shares.collect();
+}
+
+/// Device `name`'s ceiling, a share of its own full volume: 1 without one.
+pub(super) fn ceiling(name: &str) -> f32 {
+    lock(&CEILINGS).get(name).copied().unwrap_or(1.0)
+}
+
+/// Device `d`'s volume, as [`audio`] gives it, in per cent of its own full
+/// volume: the ceiling that makes its volume now tonish's 100 %, within
+/// the ceilings' range of 1 to 100, to a tenth.
+pub(super) fn own_percent(d: &Device) -> f32 {
+    let percent = d.volume * ceiling(&d.name) * 100.0;
+    ((percent * 10.0).round() / 10.0).clamp(1.0, 100.0)
 }
 
 /// Follows the sound as far as `want` asks, from the first time anything
@@ -589,12 +629,16 @@ fn identify(p: &Value, apps: &[crate::widgets::launcher::apps::App]) -> (String,
     }
 }
 
+/// A volume at full, in the server's own steps, as pactl writes a channel's
+/// and takes a whole number.
+const FULL: f32 = 65536.0;
+
 /// The mean of a volume's channels, 1 at full.
 fn volume(v: &Value) -> f32 {
     let channels: Vec<f32> = (v.as_object().into_iter())
         .flat_map(|o| o.values())
         .filter_map(|c| c["value"].as_f64())
-        .map(|v| v as f32 / 65536.0)
+        .map(|v| v as f32 / FULL)
         .collect();
     channels.iter().sum::<f32>() / channels.len().max(1) as f32
 }
@@ -802,10 +846,10 @@ fn meter(streams: &[Stream]) {
 static WANTED: Mutex<Option<(Target, String, f32)>> = Mutex::new(None);
 static SETTING: AtomicBool = AtomicBool::new(false);
 
-/// `t`'s volume at `share` of full.
+/// `t`'s volume at `share` of full, of its ceiling's for a device.
 pub(super) fn set_volume(t: Target, share: f32) {
     let share = share.clamp(0.0, 1.5);
-    let name = {
+    let (name, own) = {
         let mut audio = lock(&AUDIO);
         let Some(Ok(a)) = audio.as_mut() else {
             return;
@@ -813,17 +857,22 @@ pub(super) fn set_volume(t: Target, share: f32) {
         let Some((name, volume, _)) = a.level_mut(t) else {
             return;
         };
+        // An app's volume is a share of its device's already.
+        let own = match t {
+            Target::Output | Target::Input => share * ceiling(&name),
+            Target::Stream(_) => share,
+        };
         // A held slider asks at every frame, each of which this would
         // otherwise draw again.
-        if (*volume - share).abs() < 0.0005 {
+        if (*volume - own).abs() < 0.0005 {
             return;
         }
-        *volume = share;
-        name
+        *volume = own;
+        (name, own)
     };
     tell();
     let mut wanted = lock(&WANTED);
-    *wanted = Some((t, name, share));
+    *wanted = Some((t, name, own));
     if SETTING.swap(true, Ordering::Relaxed) {
         return;
     }
@@ -838,15 +887,22 @@ pub(super) fn set_volume(t: Target, share: f32) {
                 }
                 next
             };
-            let Some((t, name, share)) = next else {
+            let Some((t, name, own)) = next else {
                 break;
             };
-            let percent = format!("{}%", (share * 100.0).round());
-            if let Err(e) = pactl(&[t.commands().0, &name, &percent]) {
+            if let Err(e) = pactl(&[t.commands().0, &name, &pactl_volume(own)]) {
                 warn!("cannot set the volume: {e}");
             }
         }
     });
+}
+
+/// The volume `own`, 1 at the device's full, as pactl takes it: in the
+/// server's own steps rather than whole per cent, since under a ceiling of
+/// 40 %, a step of 1 % is 0.4 % of the device's, which whole per cent
+/// would round away.
+fn pactl_volume(own: f32) -> String {
+    (own * FULL).round().to_string()
 }
 
 /// `t`'s volume `by` a share of full from where it is, as a wheel turns
@@ -931,5 +987,80 @@ mod tests {
             assert_eq!(wanted(), want);
             assert_eq!(metered(&streams).len(), meters, "{want:?}");
         }
+    }
+
+    // ── Ceilings ────────────────────────────────────────────────────────────
+
+    /// The sample's speakers at `own` of their full volume, the microphone
+    /// at 80 %, under the ceilings in per cent by name `percent`.
+    fn under(own: f32, percent: &[(&str, f32)]) {
+        stand_in((own, false), (0.8, false));
+        ceilings(
+            &(percent.iter())
+                .map(|&(name, p)| (name.to_owned(), p))
+                .collect(),
+        );
+    }
+
+    /// The speakers' volume as the reader keeps it, the server's own.
+    fn kept() -> f32 {
+        match lock(&AUDIO).as_ref() {
+            Some(Ok(a)) => a.device(true).unwrap().volume,
+            _ => panic!("the stand-in's sound is read"),
+        }
+    }
+
+    fn volume_of(t: Target) -> f32 {
+        level(t).unwrap().0
+    }
+
+    fn near(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-5
+    }
+
+    /// At 40 % of their own under a ceiling of 40: tonish's 100 %, and its
+    /// Set as 100% sets the ceiling they have.
+    #[test]
+    fn a_ceiling_makes_its_device_s_volume_tonish_s_100_percent() {
+        under(0.4, &[("speakers", 40.0)]);
+        assert!(near(volume_of(Target::Output), 1.0));
+        let a = audio().unwrap().unwrap();
+        assert_eq!(own_percent(a.device(true).unwrap()), 40.0);
+        assert!(near(volume_of(Target::Input), 0.8));
+    }
+
+    /// Under a ceiling of 40, half is 20 % of their own, and a notch of
+    /// the wheel 1 % of tonish's, 0.4 % of their own, which reaches pactl
+    /// as the server's own steps rather than rounded to whole per cent.
+    #[test]
+    fn a_level_set_is_scaled_by_the_ceiling_before_pactl() {
+        under(0.4, &[("speakers", 40.0)]);
+        set_volume(Target::Output, 0.5);
+        assert!(near(kept(), 0.2), "{}", kept());
+        assert!(near(volume_of(Target::Output), 0.5));
+        step(Target::Output, 0.01, 1.0);
+        assert!(near(kept(), 0.204), "{}", kept());
+        assert!(near(volume_of(Target::Output), 0.51));
+        assert_eq!(pactl_volume(0.2), "13107");
+        assert_eq!(pactl_volume(0.204), "13369");
+    }
+
+    /// A ceiling named for another device changes nothing of theirs.
+    #[test]
+    fn a_device_without_a_ceiling_keeps_its_full_range() {
+        under(0.62, &[("headphones", 40.0)]);
+        assert!(near(volume_of(Target::Output), 0.62));
+        set_volume(Target::Output, 0.5);
+        assert!(near(kept(), 0.5));
+        let a = audio().unwrap().unwrap();
+        assert_eq!(own_percent(a.device(true).unwrap()), 50.0);
+    }
+
+    /// As pavucontrol or the device's own buttons may raise it: 60 % of
+    /// their own under a ceiling of 40 is 150 % in tonish.
+    #[test]
+    fn a_device_raised_past_its_ceiling_shows_over_100() {
+        under(0.6, &[("speakers", 40.0)]);
+        assert!(near(volume_of(Target::Output), 1.5));
     }
 }

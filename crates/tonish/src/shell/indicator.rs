@@ -124,10 +124,21 @@ impl Shell {
     /// beside the power menu there.
     fn on_beside(&self, output: OutputId, at: (f32, f32)) -> bool {
         self.indicator_beside(output)
-            && (self.indicator_place(output)).is_some_and(|(s, look, edge)| {
-                let [p0, p1] = indicator::bounds(s, &look, &edge);
-                (p0.x..p1.x).contains(&at.0) && (p0.y..p1.y).contains(&at.1)
-            })
+            && (self.indicator_place(output))
+                .is_some_and(|(s, look, edge)| indicator::within(s, &look, &edge, at))
+    }
+
+    /// Whether `at` on the indicator on monitor `output` is on what shows
+    /// of it: while it goes back in, the box as far as it is still out, and
+    /// otherwise all of its surface. Its surface keeps its size as it
+    /// folds, since a surface takes the pointer all over or nowhere, and one
+    /// resized at every frame of the fold would flicker; without this, the
+    /// pointer coming where the box has already gone would bring it out.
+    fn on_shown(&self, output: OutputId, at: (f32, f32)) -> bool {
+        match self.indicator_place(output) {
+            Some((s, look, edge)) if s.going_back() => indicator::within(s, &look, &edge, at),
+            _ => true,
+        }
     }
 
     /// The indicator's box beside the power menu on monitor `output`, as the
@@ -212,7 +223,10 @@ impl Shell {
     /// After the settings changed: the indicator that is out takes those of
     /// its monitor. It asks for no frame of its own, since a change of the
     /// settings draws every surface again, which starts its meters moving.
+    /// The levels are read again first: a new ceiling makes them other
+    /// shares of it, which is no change of a level for it to come out for.
     pub(super) fn retune_indicator(&mut self) {
+        self.levels = Levels::read();
         if let Some(s) = &mut self.indicator
             && let Some(m) = self.monitors.get(&s.output)
         {
@@ -269,13 +283,15 @@ impl Shell {
         self.reshape = true;
     }
 
-    /// Whether the pointer keeps the indicator out: on it, or on the edge
-    /// that brought it out.
+    /// Whether the pointer keeps the indicator out: on it, holding one of
+    /// its levels' meters, or on the edge that brought it out.
     fn indicator_held(&self) -> bool {
         let Some(s) = &self.indicator else {
             return false;
         };
-        s.pointer.is_some() || self.edge.is_some_and(|e| e.output == s.output && e.brought)
+        s.pointer.is_some()
+            || s.held.is_some()
+            || self.edge.is_some_and(|e| e.output == s.output && e.brought)
     }
 
     /// Asked with every [`App::to_redraw`](engine::App::to_redraw): the
@@ -455,6 +471,9 @@ impl Shell {
     /// The pointer moved to `at` on `on`. Returns whether `on` is the edge
     /// or the indicator, which nothing else hears of.
     pub(super) fn indicator_moved(&mut self, on: On, at: (f32, f32)) -> bool {
+        if self.indicator_dragged(on, at) {
+            return true;
+        }
         let output = match on {
             On::Surface(output, _) => output,
             On::Popup(output) if self.on_beside(output, at) => output,
@@ -483,6 +502,9 @@ impl Shell {
                 }
                 true
             }
+            // Where it has already gone as it folds, the pointer is
+            // nothing to it, but nothing under it hears of it either.
+            Some(Extra::Indicator) if !self.on_shown(output, at) => true,
             Some(Extra::Indicator) => {
                 if let Some(s) = &mut self.indicator {
                     let came = s.pointer.is_none();
@@ -499,6 +521,32 @@ impl Shell {
             }
             _ => false,
         }
+    }
+
+    /// The pointer moved to `at` on `on` while it holds a level's meter on
+    /// the indicator: the level follows it, off the indicator too, since a
+    /// held button keeps the pointer on the surface it was pressed on.
+    /// Returns whether it holds one there.
+    fn indicator_dragged(&mut self, on: On, at: (f32, f32)) -> bool {
+        let Some((output, target)) =
+            (self.indicator.as_ref()).and_then(|s| s.held.map(|t| (s.output, t)))
+        else {
+            return false;
+        };
+        let on_it = match on {
+            On::Surface(o, _) => o == output && self.extra(on) == Some(Extra::Indicator),
+            On::Popup(o) => o == output && self.indicator_beside(o),
+        };
+        if on_it && let Some((s, look, edge)) = self.indicator_place(output) {
+            indicator::drag(s, &look, &edge, target, at);
+        }
+        on_it
+    }
+
+    /// The left button went up: a level's meter held on the indicator is
+    /// let go. Returns whether one was, which then takes the release.
+    pub(super) fn indicator_released(&mut self) -> bool {
+        (self.indicator.as_mut()).is_some_and(|s| s.held.take().is_some())
     }
 
     /// The pointer left `on`: off the edge and the indicator both, the
@@ -533,6 +581,7 @@ impl Shell {
             Some(Extra::Indicator) => {
                 if let Scroll::Steps(steps) = scroll
                     && steps != 0.0
+                    && self.on_shown(output, at)
                     && let Some((s, look, edge)) = self.indicator_place(output)
                 {
                     indicator::scroll(s, &look, &edge, at, steps);
@@ -544,10 +593,16 @@ impl Shell {
         }
     }
 
-    /// A press on `on`: on a level's icon on the indicator, it mutes it. As
-    /// any other press on tonish's surfaces, it folds the loose card, but
-    /// for the power menu the indicator hangs from beside it.
+    /// A press on `on`: on a level's icon on the indicator, it mutes it,
+    /// and on its meter, it sets it and holds it. As any other press on
+    /// tonish's surfaces, it folds the loose card, but for the power menu
+    /// the indicator hangs from beside it.
     pub(super) fn indicator_pressed(&mut self, on: On, at: (f32, f32), button: Button) -> bool {
+        // Any press lets a held meter go: where the compositor lost a
+        // drag's release, the meter would otherwise stay held for good.
+        if let Some(s) = &mut self.indicator {
+            s.held = None;
+        }
         let (output, extra) = match on {
             On::Surface(output, _) => (output, self.extra(on)),
             On::Popup(output) if self.on_beside(output, at) => (output, Some(Extra::Indicator)),
@@ -559,9 +614,12 @@ impl Shell {
         }
         if extra == Some(Extra::Indicator)
             && button == Button::Left
+            && self.on_shown(output, at)
             && let Some((s, look, edge)) = self.indicator_place(output)
+            && let Some(held) = indicator::press(s, &look, &edge, at)
+            && let Some(s) = &mut self.indicator
         {
-            indicator::press(s, &look, &edge, at);
+            s.held = Some(held);
         }
         if self.loose() && !matches!(on, On::Popup(_)) {
             self.close();
@@ -577,6 +635,7 @@ impl Shell {
             On::Popup(output) => (output, self.on_beside(output, at)),
         };
         on_it
+            && self.on_shown(output, at)
             && (self.indicator_place(output))
                 .is_some_and(|(s, look, edge)| indicator::pressable(s, &look, &edge, at))
     }

@@ -17,6 +17,10 @@ pub enum Value {
     Text(String),
     /// Texts in order, as the widgets in a part of the bar.
     List(Vec<String>),
+    /// Numbers by name, as the sound's ceilings by device, at one of
+    /// [`MAPS`](crate::config::MAPS): a table whose keys are names rather
+    /// than settings, which may hold any character.
+    Map(BTreeMap<String, f32>),
 }
 
 impl Value {
@@ -68,8 +72,17 @@ const HEADER: &str = "\
 impl Changes {
     /// Over what it set inside `path` or around it, as `bar.radius.top_left`
     /// goes over `bar.radius = 0`: the file can hold a table or a value
-    /// there, not both.
+    /// there, not both. A map goes over the names it holds and keeps the
+    /// others, so that setting one device's ceiling leaves the rest set.
     pub fn set(&mut self, path: &str, value: Value) {
+        let value = match (value, self.0.get(path)) {
+            (Value::Map(new), Some(Value::Map(old))) => {
+                let mut map = old.clone();
+                map.extend(new);
+                Value::Map(map)
+            }
+            (value, _) => value,
+        };
         self.0.retain(|k, _| !inside(k, path) && !inside(path, k));
         self.0.insert(path.to_owned(), value);
     }
@@ -196,6 +209,12 @@ fn flatten(table: &Table, prefix: &str, into: &mut Changes) -> Result<(), String
             format!("{prefix}.{key}")
         };
         let value = match value {
+            LuaValue::Table(t) if crate::config::MAPS.contains(&path.as_str()) => {
+                let numbers = (t.pairs::<String, f32>())
+                    .collect::<mlua::Result<BTreeMap<_, _>>>()
+                    .map_err(|e| format!("{path}: {e}"))?;
+                Value::Map(numbers)
+            }
             // A list, or an empty table, which as a section would set
             // nothing, as an empty part of the bar.
             LuaValue::Table(t)
@@ -235,6 +254,15 @@ fn literal(value: &Value) -> String {
         Value::List(items) => {
             let items: Vec<_> = items.iter().map(|s| quoted(s)).collect();
             format!("{{ {} }}", items.join(", "))
+        }
+        Value::Map(numbers) if numbers.is_empty() => "{}".to_owned(),
+        // Each name quoted in brackets, as a bare key takes no dots or
+        // dashes, which a device's name has.
+        Value::Map(numbers) => {
+            let pairs: Vec<_> = (numbers.iter())
+                .map(|(name, n)| format!("[{}] = {}", quoted(name), literal(&Value::Number(*n))))
+                .collect();
+            format!("{{ {} }}", pairs.join(", "))
         }
     }
 }
@@ -374,6 +402,54 @@ mod tests {
         let right = ["network", "clock"].map(String::from).to_vec();
         assert_eq!(c.0.get("widgets.right"), Some(&Value::List(right)));
         assert!(!c.luau().contains("vpn"), "{}", c.luau());
+    }
+
+    /// A device's name as the sound server has it, with dots and dashes,
+    /// which a bare key can't hold.
+    const SOUNDBAR: &str = "alsa_output.usb-Razer_Leviathan-01.analog-stereo";
+
+    fn ceilings(pairs: &[(&str, f32)]) -> Value {
+        Value::Map(
+            (pairs.iter())
+                .map(|&(name, n)| (name.to_owned(), n))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn a_table_of_names_is_written_with_its_names_quoted_and_read_back() {
+        let mut c = Changes::default();
+        c.set(
+            "sound.ceilings",
+            ceilings(&[(SOUNDBAR, 40.0), ("speakers", 62.5)]),
+        );
+        let text = c.luau();
+        let table = format!("ceilings = {{ [\"{SOUNDBAR}\"] = 40, [\"speakers\"] = 62.5 }},");
+        assert!(text.contains(&table), "{text}");
+        assert_eq!(Changes::parse(&text), Ok(c));
+    }
+
+    /// So that a press sets one device's ceiling and leaves the others the
+    /// file holds.
+    #[test]
+    fn setting_one_name_in_a_table_keeps_the_others() {
+        let text = format!(
+            "return {{ sound = {{ ceilings = {{ [\"{SOUNDBAR}\"] = 40, speakers = 50 }} }} }}"
+        );
+        let mut c = Changes::parse(&text).unwrap();
+        c.set("sound.ceilings", ceilings(&[("speakers", 100.0)]));
+        let both = ceilings(&[(SOUNDBAR, 40.0), ("speakers", 100.0)]);
+        assert_eq!(c.0.get("sound.ceilings"), Some(&both));
+    }
+
+    /// Where any other empty table is a list, as an empty part of the bar.
+    #[test]
+    fn an_empty_table_of_names_reads_as_a_table_not_a_list() {
+        let text = "return { sound = { ceilings = {} }, widgets = { left = {} } }";
+        let c = Changes::parse(text).unwrap();
+        assert_eq!(c.0.get("sound.ceilings"), Some(&ceilings(&[])));
+        assert_eq!(c.0.get("widgets.left"), Some(&Value::List(Vec::new())));
+        assert_eq!(Changes::parse(&c.luau()), Ok(c));
     }
 
     #[test]

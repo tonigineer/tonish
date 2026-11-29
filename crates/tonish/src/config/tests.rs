@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -238,6 +239,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             line: SoundLine::Glow,
             level_stiffness: 300.0,
             amplified_color: Paint::Scheme,
+            ceilings: BTreeMap::new(),
         },
         brightness: BrightnessSettings {
             capsule: false,
@@ -537,6 +539,7 @@ fn the_shipped_file_sets_every_setting() {
         "amplified_color",
         "apps",
         "capsule",
+        "ceilings",
         "edge",
         "indicator",
         "indicator_padding",
@@ -759,6 +762,25 @@ fn line_takes_its_constants() {
         err.contains("SoundLine has no Glowing, only Glow, Segments, Sink"),
         "{err}"
     );
+}
+
+/// By the sound server's name for a device, which has dots and dashes in
+/// it; and a ceiling outside its range is an error naming the device.
+#[test]
+fn a_ceiling_runs_from_1_to_100() {
+    let name = "alsa_output.usb-Soundbar-00.analog-stereo";
+    for percent in [1.0, 40.5, 100.0] {
+        let text = format!("return {{ sound = {{ ceilings = {{ [\"{name}\"] = {percent} }} }} }}");
+        let ceilings = settings(&text).unwrap().sound.ceilings;
+        assert_eq!(ceilings, BTreeMap::from([(name.to_owned(), percent)]));
+    }
+    for percent in ["0.5", "101"] {
+        let text = format!("return {{ sound = {{ ceilings = {{ [\"{name}\"] = {percent} }} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(err.starts_with("config.luau: sound.ceilings: "), "{err}");
+        let outside = format!("{name} {percent} is outside 1 to 100");
+        assert!(err.contains(&outside), "{err}");
+    }
 }
 
 #[test]

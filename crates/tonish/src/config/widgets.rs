@@ -1,5 +1,7 @@
 //! The settings of the widgets the bar holds, and where it holds them.
 
+use std::collections::BTreeMap;
+
 use serde::de::Error;
 use serde::{Deserialize, Deserializer};
 
@@ -530,6 +532,10 @@ pub struct SoundSettings {
     /// alert where it has none of its own.
     #[serde(deserialize_with = "paint")]
     pub amplified_color: Paint,
+    /// Each device's loudest, by the sound server's name for it, in per
+    /// cent of its own full volume: what tonish shows and sets as 100 %.
+    #[serde(deserialize_with = "sound_ceilings")]
+    pub ceilings: BTreeMap<String, f32>,
 }
 
 /// How the line along the bottom edge shows the level that changed, over
@@ -552,6 +558,14 @@ fn sound_step<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
 
 fn sound_most<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("most", 100.0, 150.0, f32::deserialize(d)?)
+}
+
+fn sound_ceilings<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, f32>, D::Error> {
+    let ceilings = BTreeMap::<String, f32>::deserialize(d)?;
+    for (name, &percent) in &ceilings {
+        within(name, 1.0, 100.0, percent)?;
+    }
+    Ok(ceilings)
 }
 
 fn sound_indicator_padding<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {

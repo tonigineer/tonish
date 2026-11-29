@@ -347,6 +347,12 @@ impl Renamed {
 /// maps texts, and `mono` was a boolean.
 pub const RETIRED: &[&str] = &["hover.gap", "switch", "vpn", "tray.mono"];
 
+/// The settings that are tables of numbers by name, which `changes.luau`
+/// holds whole, as [`Value::Map`](crate::changes::Value::Map)s: their keys
+/// are names, which may hold any character, rather than settings to read as
+/// a section, and an empty one is a table rather than an empty list.
+pub const MAPS: &[&str] = &["sound.ceilings"];
+
 /// Widgets an older tonish had and this one doesn't, which a part of the
 /// bar may still name: left out of it, as [`RETIRED`] are, rather than an
 /// error that would cost the file every other setting. The shipped file

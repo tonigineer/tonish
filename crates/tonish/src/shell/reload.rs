@@ -126,12 +126,22 @@ impl Shell {
         // The faces on the bar want what each app plays, while the
         // indicator wants the devices' volumes alone, which takes no
         // `parec` for every stream.
-        let indicator = self.monitors.values().any(|m| m.config.sound.indicator);
-        sound::follow(match self.holding(sound::NAME) {
+        let mut ids: Vec<_> = self.monitors.keys().collect();
+        ids.sort_by_key(|id| id.0);
+        let indicator = (ids.iter())
+            .map(|id| &self.monitors[id])
+            .find(|m| m.config.sound.indicator);
+        let holding = self.holding(sound::NAME);
+        sound::follow(match holding {
             Some(_) => sound::Want::Levels,
-            None if indicator => sound::Want::Volumes,
+            None if indicator.is_some() => sound::Want::Volumes,
             None => sound::Want::Nothing,
         });
+        // As the reader is chosen, the settings of the bar that holds the
+        // widget, or else of the first monitor with the indicator.
+        if let Some(m) = holding.or(indicator) {
+            sound::ceilings(&m.config.sound.ceilings);
+        }
         network::follow(self.holding(network::NAME).map(|m| &m.config.network));
         bluetooth::follow(self.holding(bluetooth::NAME).is_some());
         tray::follow(self.holding(tray::NAME).is_some());
@@ -142,8 +152,6 @@ impl Shell {
         updates::follow(self.holding(updates::NAME).map(|m| &m.config.updates));
         // Whether or not a bar holds the bell, as the notifications come
         // out of a bar without one too: by the first monitor's settings.
-        let mut ids: Vec<_> = self.monitors.keys().collect();
-        ids.sort_by_key(|id| id.0);
         if let Some(m) = ids.first().map(|id| &self.monitors[id]) {
             let n = &m.config.notifications;
             notifications::follow(n.serve, n.history as usize);
