@@ -162,12 +162,6 @@ pub(crate) fn follow(held: bool, mut names: Vec<String>) {
     }
 }
 
-/// Whether a bar holds the widget, without which the state may never have
-/// been read.
-pub(super) fn followed() -> bool {
-    HELD.load(Ordering::Relaxed)
-}
-
 /// Starts the thread, for a message that needs the levels.
 pub(crate) fn want() {
     start();
@@ -179,29 +173,6 @@ pub(crate) fn ask() {
     lock(&JOBS).read = true;
     WAKE.notify_one();
     start();
-}
-
-/// Made-up monitors for the settings' strip, which then starts no reader.
-pub(super) fn sample() -> Vec<Monitor> {
-    let level = |current| {
-        Ok(Level {
-            current,
-            most: 100,
-            least: 0,
-        })
-    };
-    vec![
-        Monitor {
-            name: "DP-1".into(),
-            model: "Monitor".into(),
-            level: level(80),
-        },
-        Monitor {
-            name: "DP-2".into(),
-            model: "Monitor".into(),
-            level: level(65),
-        },
-    ]
 }
 
 /// Sets monitor `name` to `share` of its most, or to its least where that

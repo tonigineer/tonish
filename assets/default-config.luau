@@ -17,7 +17,7 @@
 -- for a bar 300 pixels short of either end of every monitor. Only `scale`
 -- itself reads them in pixels as your compositor counts them.
 --
--- It runs in the active profile too, a set of what the settings panel
+-- It runs in the active profile too, a set of what the settings' window
 -- changes, whose name is `profile`, such as "Default". A setting can follow
 -- it as it follows the monitor.
 --
@@ -60,8 +60,8 @@ local settings: Settings = {
         -- "Rosé Pine" or "Tokyo Night", or a palette in Noctalia's format
         -- by its file's name, from ~/.config/noctalia/palettes or
         -- ~/.cache/noctalia/community-palettes. The settings' Appearance
-        -- page shows them all. A name there is none of gives
-        -- tonish's own.
+        -- area shows them all, under Colours & Text. A name there is none
+        -- of gives tonish's own.
         scheme = "Tonish",
 
         -- Mode.Light or Mode.Dark, or Mode.Auto, as your desktop prefers
@@ -133,12 +133,12 @@ local settings: Settings = {
         inverse_radius = 14,
 
         -- How long a panel hanging from the bar stays once the pointer has
-        -- gone from it and from the bar without a click, in milliseconds,
-        -- from 0 to 10000; then it closes. 0 keeps it open until a click
-        -- elsewhere. A panel pulled off the bar, or opened from a key,
-        -- stays either way, and the power menu closes after its own
-        -- `power.idle` instead.
-        close_after = 1000,
+        -- gone from it and from the bar without a click, in seconds, from
+        -- 0 to 10; then it closes. 0 keeps it open until a click elsewhere.
+        -- A panel pulled off the bar, or opened from a key, stays either
+        -- way, and the power menu closes after its own `power.idle`
+        -- instead.
+        close_after = 1,
     },
 
     -- How panels move as they open, close and are pulled off the bar. The
@@ -554,10 +554,10 @@ local settings: Settings = {
         -- Off, tonish leaves them to other programs.
         serve = true,
 
-        -- How long a notification shows, from 1000 to 30000 milliseconds,
-        -- where its app leaves that to tonish. A critical one stays until
-        -- you close it, and the pointer on them holds them all.
-        timeout = 5000,
+        -- How long a notification shows, from 1 to 30 seconds, where its
+        -- app leaves that to tonish. A critical one stays until you close
+        -- it, and the pointer on them holds them all.
+        timeout = 5,
 
         -- How many show at once, from 1 to 5: past them, "+N more" opens
         -- the bell's panel.
@@ -745,8 +745,8 @@ local settings: Settings = {
         -- Along the bar, in pixels, from 1 to 400.
         width = 16,
 
-        -- How many spacers the settings' Bar page has made that are on no
-        -- part of the bar, which its tray holds until they are placed.
+        -- How many spacers the settings hold that are on no part of the
+        -- bar, in their list Not on the bar, until they are placed.
         unused = 0,
     },
 
@@ -764,7 +764,7 @@ local settings: Settings = {
     -- `left` holds those at the bar's start, its top on a bar down a side,
     -- `center` those round its middle, and `right` those toward its end. A
     -- widget in none of them is not on the bar. On a bar too thin for them,
-    -- they shrink to fit. The settings' Bar page drags them between the
+    -- they shrink to fit. The settings' Bar area drags them between the
     -- parts.
     widgets = {
         left = { "os" },
@@ -1041,8 +1041,8 @@ local settings: Settings = {
     -- eighteen families, the same for all three giving one design:
     -- Look.Soft, Bold, Material, Square, Line, Field, Dots, Labels, Glow,
     -- Hardware, Outline, Brutal, Retro, Terminal, Neumorph, Bars, Capsule
-    -- or Minimal. The Controls section of the settings' Appearance page
-    -- shows them all.
+    -- or Minimal. The settings' Appearance area shows them all, under
+    -- Controls.
     controls = {
         slider = Look.Soft,
         toggle = Look.Soft,
@@ -1073,8 +1073,8 @@ local settings: Settings = {
         -- Soft, solid shapes, Soft's with every corner rounded off; or
         -- IconStyle.Glow, a thin line with a halo in the accent. A set
         -- keeps its own drawing, but takes Glow's halo unless it keeps its
-        -- own colours. The Icons section of the settings' Bar page shows
-        -- them all.
+        -- own colours. The settings' Appearance area shows them all, under
+        -- Icons.
         style = IconStyle.Line,
 
         -- The box the icons on the bar fit, in pixels, from 0 to 48: 0
@@ -1134,9 +1134,9 @@ local settings: Settings = {
     -- figure and a few more, each by a picture or a colour, on a small badge
     -- that hangs from the bar under it.
     hover = {
-        -- How long the pointer rests on a widget first, in milliseconds,
-        -- from 0 to 3000.
-        delay = 500,
+        -- How long the pointer rests on a widget first, in seconds, from
+        -- 0 to 3.
+        delay = 0.5,
 
         -- "detailed" shows its lead figure under a heading, with its last
         -- minute where the widget keeps one, and a few facts under it;

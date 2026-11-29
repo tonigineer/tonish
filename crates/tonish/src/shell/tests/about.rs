@@ -3,7 +3,7 @@ use crate::about;
 use crate::changes::Value;
 
 #[test]
-fn the_about_page_s_switches_hold_for_this_run_and_go_to_no_file() {
+fn the_about_area_s_switches_hold_for_this_run_and_go_to_no_file() {
     let saved = Saved::new("session", "return {}");
     let mut shell = saved.shell();
     let on = |path| settings::Response::Change(vec![(path, Value::Bool(true))]);

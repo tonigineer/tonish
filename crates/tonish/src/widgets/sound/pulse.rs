@@ -249,12 +249,6 @@ pub(crate) fn follow(want: Want) {
     }
 }
 
-/// Whether anything follows the sound, without which what was read is
-/// stale.
-pub(super) fn followed() -> bool {
-    FOLLOWER.wanted()
-}
-
 /// How much of the sound is followed now, for the tests.
 #[cfg(test)]
 pub(crate) fn wanted() -> Want {
@@ -688,8 +682,9 @@ fn trimmed(description: &str, profile: &str) -> String {
         .to_owned()
 }
 
-/// For the settings' pictures of the widget: speakers and headphones, the
-/// speakers in use, and a microphone.
+/// For the tests: speakers and headphones, the speakers in use, and a
+/// microphone.
+#[cfg(test)]
 pub(super) fn sample() -> Audio {
     let device = |name: &str, index, label: &str, volume, kind| Device {
         name: name.into(),
@@ -989,7 +984,7 @@ mod tests {
         }
     }
 
-    // ── Ceilings ────────────────────────────────────────────────────────────
+    // ── Ceilings ─────────────────────────────────────────────────────────────
 
     /// The sample's speakers at `own` of their full volume, the microphone
     /// at 80 %, under the ceilings in per cent by name `percent`.

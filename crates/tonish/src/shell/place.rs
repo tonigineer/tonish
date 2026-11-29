@@ -305,7 +305,6 @@ impl Shell {
         {
             return;
         }
-        self.settings.cancel();
         if let Some(w) = self.panel_widget() {
             w.panel_closed();
         }
@@ -507,14 +506,11 @@ impl Shell {
             }
             launcher::Act::CpuOnly => crate::about::set_cpu_only(!crate::about::cpu_only()),
             launcher::Act::Settings | launcher::Act::About => {
-                let Some(at) = self.find_widget(launcher::NAME) else {
-                    return;
-                };
-                self.open_settings(at.output, at.surface);
+                self.open_window(launcher::output());
                 if act == launcher::Act::About {
                     self.settings.show_about();
                 }
-                self.draw_popup_again();
+                self.redraw_window();
             }
             launcher::Act::Brightness => {
                 let spot = launcher::output().and_then(|o| self.message_spot(o, brightness::NAME));
@@ -619,36 +615,6 @@ impl Shell {
         }
     }
 
-    /// Opens the settings as the active card, a modal one over the whole of
-    /// monitor `output`, from the panel that is surface `surface` there, in
-    /// place of a loose card. Returns whether they could open.
-    pub(super) fn open_settings(&mut self, output: OutputId, surface: SurfaceId) -> bool {
-        let Some((size, middle)) = self.modal_place(output) else {
-            return false;
-        };
-        let (Some(place), Some(m)) = (
-            self.place(output, surface, size),
-            self.monitors.get(&output),
-        ) else {
-            return false;
-        };
-        // Any place along the edge does, since `Card::modal` floats it free
-        // of every edge at once.
-        let along = place.docks[0].range.0;
-        let mut card = liquid::Card::new(place.spec, place.docks, size, along, m.config.animation);
-        card.modal(size, middle);
-        self.show(card, Content::Settings);
-        true
-    }
-
-    /// Where the settings sit on monitor `output`: their size and their
-    /// middle, which are the monitor's, the bar's place included, so that
-    /// nothing shows round them once they have opened.
-    pub(super) fn modal_place(&self, output: OutputId) -> Option<((f32, f32), (f32, f32))> {
-        let (w, h) = self.monitors.get(&output)?.size();
-        Some(((w, h), (w / 2.0, h / 2.0)))
-    }
-
     /// Does what a press on the active card's widget's panel asked for.
     pub(super) fn answer(&mut self, pressed: Pressed) {
         match pressed {
@@ -701,9 +667,8 @@ impl Shell {
             self.draw_popup_again();
             return;
         }
-        // A widget's panel, or the settings panel's own controls, once it
-        // has opened enough to show them, at the size they are laid out
-        // for.
+        // A widget's panel, once it has opened enough to show its controls,
+        // at the size they are laid out for.
         let pose = p.pose();
         if let Content::Widget(name) = self.content
             && matches!(button, Button::Left | Button::Right)
@@ -719,23 +684,6 @@ impl Shell {
                 Some(pressed) => self.answer(pressed),
                 None => {}
             }
-            return;
         }
-        if self.content != Content::Settings
-            || button != Button::Left
-            || p.closing()
-            || pose.opened() < 0.5
-            || p.resized() < 0.5
-        {
-            return;
-        }
-        let rect = p.rect();
-        let Some(m) = self.monitors.get(&p.spec.parent.0) else {
-            return;
-        };
-        let response = self
-            .settings
-            .press(at, rect, &m.config, m.size(), &self.changes);
-        self.respond(response);
     }
 }

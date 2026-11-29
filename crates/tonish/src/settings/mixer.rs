@@ -11,10 +11,10 @@ use std::sync::Arc;
 
 use renderer::{Bitmap, Circle, Pixmap, Point, Rgba};
 
+use super::areas::{Control, row_of};
 use super::draw::Card;
 use super::field::{Edit, Field, Said};
 use super::layout::{Hit, contains, rect};
-use super::pages::{Control, row_of};
 use super::*;
 use crate::changes::Value;
 use crate::config::{self, Config, PALETTE, color_text, parse_paint};
@@ -485,7 +485,7 @@ fn hex(text: &str) -> Result<Rgba, String> {
     config::parse_color(text.trim()).ok_or_else(|| "a colour is #rrggbb, or #rrggbbaa".to_owned())
 }
 
-/// A knob in `color` at `at` on the card, ringed in white with a dark
+/// A knob in `color` at `at` in the window, ringed in white with a dark
 /// edge, which shows on any colour under it.
 fn draw_knob(card: &mut Card, at: Point, color: Rgba) {
     let (center, fade) = (card.at(at.x, at.y), card.fade);

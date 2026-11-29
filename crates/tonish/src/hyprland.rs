@@ -181,8 +181,9 @@ impl Desktop {
         })
     }
 
-    /// For the settings' pictures of the widget outside Hyprland: four
+    /// For the tests, which follow no Hyprland of the machine's: four
     /// workspaces on one monitor, the second in use, and two special ones.
+    #[cfg(test)]
     pub fn sample() -> Desktop {
         let monitor = Monitor {
             id: 0,

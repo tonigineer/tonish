@@ -65,9 +65,6 @@ pub struct Brightness {
     /// The monitor whose track is being dragged, by its name, which stays
     /// the same should the rows change under the drag.
     held: RefCell<Option<String>>,
-    /// Drawn on the settings, where a widget no bar holds shows made-up
-    /// monitors while its reader rests.
-    stand_in: bool,
 }
 
 /// What a press or the wheel on the panel lands on, by the monitor's place
@@ -146,33 +143,16 @@ impl Brightness {
             step: settings.step / 100.0,
             monitor: String::new(),
             held: RefCell::new(None),
-            stand_in: false,
         }
-    }
-
-    pub(crate) fn stand_in(&mut self) {
-        self.stand_in = true;
     }
 
     pub(crate) fn set_monitor(&mut self, name: &str) {
         self.monitor = name.to_owned();
     }
 
-    /// The monitors as read, or made-up ones while it stands in on the
-    /// settings and no bar holds the widget.
-    fn monitors(&self) -> Vec<Monitor> {
-        if self.stand_in && !reader::followed() {
-            return reader::sample();
-        }
-        monitors()
-    }
-
-    /// The monitor the bar is on: its own, or the first made-up one while
-    /// it stands in.
+    /// The monitor the bar is on.
     fn own<'m>(&self, monitors: &'m [Monitor]) -> Option<&'m Monitor> {
-        (monitors.iter())
-            .find(|m| m.name == self.monitor)
-            .or_else(|| monitors.first().filter(|_| self.stand_in))
+        monitors.iter().find(|m| m.name == self.monitor)
     }
 
     pub(crate) fn across(&self) -> f32 {
@@ -221,7 +201,7 @@ impl Brightness {
         pointer: Option<Point>,
         pen: &mut Pen,
     ) {
-        let monitors = self.monitors();
+        let monitors = monitors();
         let mut s = Sheet::new(scene, pen, p0, self.size, fade).wide(WIDTH);
         let (left, right) = (s.left(), s.right());
         let (face, big) = (Family::Sans.into(), s.g(sheet::PAIR_BIG));
@@ -346,7 +326,7 @@ impl Widget for Brightness {
     }
 
     fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
-        let monitors = self.monitors();
+        let monitors = monitors();
         let level = self.own(&monitors).and_then(|m| m.level.ok());
         let side = self.side * self.k;
         let rest = pen.icons.rest(pen.theme);
@@ -377,7 +357,7 @@ impl Widget for Brightness {
     }
 
     fn show(&self, _now: &Zoned) -> String {
-        show(&self.monitors())
+        show(&monitors())
     }
 
     /// Where the other panels with two figures have it, grown as the panel
@@ -388,14 +368,14 @@ impl Widget for Brightness {
     }
 
     fn panel_size(&self) -> (f32, f32) {
-        let layout = Layout::of(self.monitors().len());
+        let layout = Layout::of(monitors().len());
         (self.g(WIDTH), self.g(layout.bottom()))
     }
 
     /// Its own monitor's level, then the others'.
     fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
         use super::hover::{Mark, Tone};
-        let monitors = self.monitors();
+        let monitors = monitors();
         let figure = |m: &Monitor| match m.level {
             Ok(l) => percent(l.share()),
             Err(_) => "none".to_owned(),
@@ -439,7 +419,7 @@ impl Widget for Brightness {
         if button != engine::Button::Left {
             return Pressed::Nothing;
         }
-        let monitors = self.monitors();
+        let monitors = monitors();
         let Some(Hit::Track(i, share)) = self.hit(&monitors, at, p0) else {
             return Pressed::Nothing;
         };
@@ -450,7 +430,7 @@ impl Widget for Brightness {
     }
 
     fn pressable(&self, at: Point, [p0, _]: [Point; 2]) -> bool {
-        matches!(self.hit(&self.monitors(), at, p0), Some(Hit::Track(..)))
+        matches!(self.hit(&monitors(), at, p0), Some(Hit::Track(..)))
     }
 
     fn release_panel(&self) {
@@ -468,7 +448,7 @@ impl Widget for Brightness {
 
     /// Over a monitor's row, that monitor, a step a notch, as on the bar.
     fn scroll_panel(&self, at: Point, [p0, _]: [Point; 2], steps: f32) -> bool {
-        let monitors = self.monitors();
+        let monitors = monitors();
         let (Some(Hit::Track(i, _)) | Some(Hit::Row(i))) = self.hit(&monitors, at, p0) else {
             return false;
         };

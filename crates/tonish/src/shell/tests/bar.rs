@@ -302,13 +302,8 @@ fn every_widget_s_picture_on_the_bar_is_as_high_as_the_box() {
 fn workspaces_beside_an_open_panel() -> Shell {
     let source =
         "return { widgets = { left = { \"clock\" }, center = { \"workspaces\" }, right = {} } }";
+    crate::hyprland::stand_in(crate::hyprland::Desktop::sample());
     let mut shell = shell_on_dp1(source);
-    let m = shell.monitors.get_mut(&OutputId(1)).unwrap();
-    for c in m.screen.panels.iter_mut().flat_map(|p| &mut p.components) {
-        if let Component::Workspaces(w) = c {
-            w.stand_in();
-        }
-    }
     assert_eq!(shell.message("clock open").text, "ok");
     play(&mut shell, 1.0);
     shell

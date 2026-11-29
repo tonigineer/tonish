@@ -146,6 +146,21 @@ def test_vim_opens_the_command_line_whose_command_changes_the_shell(desktop):
     )
 
 
+def test_the_command_line_s_settings_opens_their_window(desktop):
+    desktop.configure(LAUNCHER)
+    desktop.wait_for_color(BAR, SURFACE)
+    assert desktop.msg("vim") == ""
+    has_keys(desktop)
+    assert desktop.msg("settings") == "closed"
+    desktop.type("settings")
+    desktop.key("Return")
+    # The keyboard goes from the launcher's popup, which closes, to the
+    # window, which sway gives it as to any new one.
+    desktop.settings_ready()
+    assert typed(desktop) == "closed"
+    assert desktop.msg("settings") == "open"
+
+
 def test_the_command_line_s_brightness_opens_its_panel(desktop):
     desktop.configure(LAUNCHER)
     desktop.wait_for_color(BAR, SURFACE)

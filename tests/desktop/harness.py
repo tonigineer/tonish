@@ -32,6 +32,10 @@ OUT = Path(__file__).resolve().parent / "out"
 SURFACE = (0x11, 0x13, 0x18)
 PRIMARY = (0xC9, 0xA9, 0x6E)
 OUTLINE = (0x3A, 0x3E, 0x48)
+# The class of the settings' window, as `shell/window.rs` names it behind the
+# engine's prefix: users' window rules match it, so a test that finds the
+# window by it also holds the name still.
+SETTINGS = "tonish-settings"
 
 SWAY = """\
 output HEADLESS-2 mode 3840x2160@60Hz scale 2 position 0 0
@@ -531,6 +535,70 @@ class Desktop:
         self.swaymsg("exec", command)
         self.wait_for_color((960, 540), color, seconds=15)
 
+    def window(self, app_id):
+        """The window of class `app_id` as sway's tree has it, which holds a
+        window once it has drawn its first frame; None while there is none."""
+        tree = subprocess.run(
+            ["swaymsg", "-t", "get_tree", "-r"],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+        nodes = [json.loads(tree or "{}")]
+        while nodes:
+            node = nodes.pop()
+            if node.get("app_id") == app_id:
+                return node
+            nodes += node.get("nodes", []) + node.get("floating_nodes", [])
+        return None
+
+    def within(self, app_id, x, y):
+        """Where `x`, `y` from the top-left corner of what the window of
+        class `app_id` draws are in the layout, wherever sway has put the
+        window: tiled, floating, or under a title bar, should sway be set
+        to draw one, which is no part of what the window draws."""
+        node = self.window(app_id)
+        assert node is not None, f"no window {app_id}"
+        rect, inner = node["rect"], node["window_rect"]
+        return rect["x"] + inner["x"] + x, rect["y"] + inner["y"] + y
+
+    def open_settings(self, at=(800, 20)):
+        """A right-click on the bar at `at`, which on the shipped bar of
+        the left monitor is clear of its widgets, and the settings' window
+        ready for a click or a key."""
+        self.wait_for_panels()
+        seen = len(self.logged())
+        self.click(*at, "BTN_RIGHT")
+        self.settings_ready(seen)
+
+    def settings_ready(self, seen=0):
+        """Until the settings' window is there, has the keyboard, which sway
+        gives a new window a moment after it shows, so that a key before
+        that goes elsewhere, and is drawn at the size sway gave it: its
+        first frame is at a size of its own. `seen` is how much of the log
+        was there before the settings were asked for, where a window before
+        this one logged the same."""
+        assert wait_for(lambda: self.window(SETTINGS) is not None), self.logged()
+        entered = "keyboard entered on=Some(Window)"
+        assert wait_for(lambda: entered in self.logged()[seen:]), self.logged()
+        size = self.window(SETTINGS)["window_rect"]
+        self.settings_sized(size["width"], size["height"], seen)
+
+    def settings_sized(self, width, height, seen=0):
+        """Until the settings' window has heard, after `seen` of the log,
+        that it is `width` by `height`, and has drawn itself at that size
+        and come to rest, which is the size a click then lands in."""
+        told = f"window configured size=({width}, {height})"
+
+        def drawn():
+            log = self.logged()[seen:]
+            at = log.rfind(told)
+            return at >= 0 and self.drew_lines("window", text=log[at:])
+
+        assert wait_for(drawn), self.logged()
+        self.wait_until_still("window")
+
     def wait_for_color(self, point, color, present=True, seconds=3.0):
         """A failure names the pixel this saw last, rather than one from a new
         screenshot, which may show another frame."""
@@ -560,9 +628,9 @@ class Desktop:
 
     def drew_lines(self, surface=None, on=None, gpu_thread=False, text=None):
         """The draws in the log, or in `text`, a part of it: of every surface
-        or of one, such as "0" for the bar or "popup", and drawn `on` "cpu"
-        or "gpu". With `gpu_thread`, only those the GPU's thread shows,
-        without the frames drawn into shared memory."""
+        or of one, such as "0" for the bar, "popup" or "window", and drawn
+        `on` "cpu" or "gpu". With `gpu_thread`, only those the GPU's thread
+        shows, without the frames drawn into shared memory."""
         parts = ["engine::gles: drew monitor=" if gpu_thread else "drew monitor="]
         if surface is not None:
             parts.append(f" surface={surface} ")

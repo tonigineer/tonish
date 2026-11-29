@@ -1,7 +1,8 @@
-//! The About page, the last, which the sidebar shows at its foot: how this
-//! tonish runs, and the switches for how it draws.
+//! The About area, the last: how this tonish runs, and the switches for
+//! how it draws.
 
 use super::*;
+use crate::icons::symbols::Symbol;
 
 /// A row that is a block of figures on how tonish runs, drawn whole.
 const fn board(path: &'static str, b: Board) -> Row {
@@ -9,16 +10,19 @@ const fn board(path: &'static str, b: Board) -> Row {
         path,
         label: "",
         about: "",
+        when: None,
         control: Control::Board(b),
         get: |_| Value::Text(String::new()),
         set: |_, _| {},
     }
 }
 
-pub(in crate::settings) const PAGE: Page = Page {
+pub(in crate::settings) const AREA: Area = Area {
     name: "About",
-    tabs: &[Tab {
+    symbol: Symbol::Info,
+    parts: &[Part {
         name: "About",
+        widget: None,
         groups: &[
             Group {
                 title: "Build",
@@ -37,7 +41,8 @@ pub(in crate::settings) const PAGE: Page = Page {
                 rows: &[
                     Row {
                         path: "session.draw_always",
-                        about: "Draws every surface again and again, as fast as tonish can, or as often as the frame limit lets it, to see how many frames a second it reaches. As --draw-always does, until tonish ends.",
+                        about: "To see how many frames a second tonish reaches. Until it ends.",
+                        when: None,
                         set: |_, _| {},
                         label: "Draw Always",
                         control: Control::Toggle,
@@ -45,27 +50,12 @@ pub(in crate::settings) const PAGE: Page = Page {
                     },
                     Row {
                         path: "session.cpu_only",
-                        about: "Draws every surface on the CPU and stops the GPU, which frees the memory its driver takes. Turned off, the GPU starts again. As --disable-gpu does, until tonish ends.",
+                        about: "Stops the GPU and frees its driver's memory. Until tonish ends.",
+                        when: None,
                         set: |_, _| {},
                         label: "CPU Only",
                         control: Control::Toggle,
                         get: |_| Value::Bool(crate::about::cpu_only()),
-                    },
-                    Row {
-                        path: "animation.max_fps",
-                        about: "The most frames a second any surface draws, the bars, the panels and their animations, drawing always too. All draws every frame the monitor shows, or as fast as tonish can while it draws always.",
-                        set: |c, v| c.animation.max_fps = v.number(),
-                        label: "Frame Limit",
-                        control: Control::Slider(Slider {
-                            min: 0.0,
-                            max: 240.0,
-                            step: 10.0,
-                            unit: "fps",
-                            zero: Some("All"),
-                            fills: false,
-                            corners: None,
-                        }),
-                        get: |c| Value::Number(c.animation.max_fps),
                     },
                 ],
             },

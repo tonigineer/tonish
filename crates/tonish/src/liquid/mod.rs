@@ -3,7 +3,7 @@
 //! again, to the bar or to any other straight edge it is given, such as the
 //! frame's, and folds back into the edge it hangs from, as pleama's cards
 //! do. Any panel that opens from the bar can be one, with a size of its
-//! own; the settings are one with no liquid, over the whole monitor.
+//! own.
 //!
 //! [`Edge`] is where an edge runs, and a [`Dock`] where along it a card may
 //! hang. [`Card`] is a card's life on springs and under the pointer, [`Pose`]

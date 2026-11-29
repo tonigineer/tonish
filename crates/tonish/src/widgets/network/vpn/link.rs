@@ -123,11 +123,6 @@ pub(crate) fn follow(wanted: bool) {
     }
 }
 
-/// Whether a bar holds the network, without which what was read is stale.
-pub(in super::super) fn followed() -> bool {
-    FOLLOWER.wanted()
-}
-
 pub(crate) fn changed() -> bool {
     CHANGED.swap(false, Ordering::Relaxed)
 }
@@ -551,8 +546,9 @@ pub(super) fn import(file: &File) {
     });
 }
 
-/// For the settings' pictures of the widget: Proton up on a server in
-/// Frankfurt, and a WireGuard connection of one's own.
+/// For the tests: Proton up on a server in Frankfurt, and a WireGuard
+/// connection of one's own.
+#[cfg(test)]
 pub(in super::super) fn sample() -> Vpns {
     let profile = |name: &str, device: &str, state, server: Option<&str>| Profile {
         name: name.into(),

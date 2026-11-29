@@ -1,5 +1,5 @@
-//! The panel's sizes, which grow with the font, and its labels, which keep
-//! clear of their controls whatever the font.
+//! The settings' sizes, which grow with the font, and their labels, which
+//! keep clear of their controls whatever the font.
 
 use super::*;
 use crate::config::Font;
@@ -12,33 +12,35 @@ fn font(family: &str, size: f32) -> Font {
     }
 }
 
-/// Drawn once, which measures the names and labels in `font`, on a card
-/// over the whole monitor, every section unfolded.
-fn drawn(font: &Font) -> (Settings, (f32, f32)) {
+/// Part `part` of area `area` drawn once in `font`, which measures the
+/// names and the lines in it, in a window `size` large.
+fn drawn_at(font: &Font, (area, part): (usize, usize), size: (f32, f32)) -> Settings {
     let config = Config {
         font: font.clone(),
         ..Config::default()
     };
-    let mut s = Settings::default();
-    for tab in 0..PAGES[0].tabs.len() {
-        s.open.insert((0, tab));
-    }
-    let card = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
+    let mut s = showing(area, part, &config);
     let mut scene = Scene::new();
     with_pen(|pen| {
         pen.fonts.choose(&config.font);
+        let now = Instant::now();
         s.draw(
             &mut scene,
-            card,
+            window(size),
             1.0,
             &config,
             SCREEN,
             &none(),
             pen,
-            Instant::now(),
+            now,
         )
     });
-    (s, SCREEN)
+    s
+}
+
+/// As [`drawn_at`], the first part, in a window as large as the monitor.
+fn drawn(font: &Font) -> (Settings, (f32, f32)) {
+    (drawn_at(font, (0, 0), SCREEN), SCREEN)
 }
 
 #[test]
@@ -55,29 +57,45 @@ fn the_sizes_grow_with_the_font_within_half_and_twice_its_size() {
     );
 }
 
+/// Every row of every part, in a window as large as the monitor, and at
+/// the shipped size in the window as it opens.
 #[test]
 fn a_label_never_reaches_its_control_whatever_the_font_and_its_size() {
     for family in ["sans-serif", "serif", "monospace"] {
         for size in [8.0, 13.0, 18.0, 24.0] {
-            let (s, card) = drawn(&font(family, size));
-            for p in s.rows(card) {
-                let label = s.labels[p.row.path];
-                if label == 0.0 {
-                    // No font to measure in.
-                    return;
+            let font = font(family, size);
+            for (a, area) in AREAS.iter().enumerate() {
+                for part in 0..area.parts.len() {
+                    // As it opens, at the shipped size alone: a larger font
+                    // wants a wider window.
+                    let floating = (size == 13.0).then_some(FLOATING);
+                    for window in [SCREEN].into_iter().chain(floating) {
+                        let s = drawn_at(&font, (a, part), window);
+                        for p in s.rows(window) {
+                            let label = with_pen(|pen| pen.width(p.row.label, s.m.label()));
+                            if label == 0.0 {
+                                // A block, or no font to measure in.
+                                continue;
+                            }
+                            let end = p.group[0].x + s.m.lead() + p.indent + label;
+                            let control = match p.row.control {
+                                Control::Slider(sl) if sl.corners.is_some() => {
+                                    corners_rect(&p)[0].x
+                                }
+                                Control::Slider(_) => p.track.0,
+                                Control::Text(_) => continue,
+                                _ => {
+                                    (targets(&p).iter()).fold(f32::MAX, |x, (_, [a, _])| x.min(a.x))
+                                }
+                            };
+                            assert!(
+                                end < control,
+                                "{} in {family} at {size} in {window:?}: label to {end}, control from {control}",
+                                p.row.path
+                            );
+                        }
+                    }
                 }
-                let end = p.group[0].x + s.m.lead() + label;
-                let control = match p.row.control {
-                    Control::Slider(sl) if sl.corners.is_some() => corners_rect(&p)[0].x,
-                    Control::Slider(_) => p.track.0,
-                    Control::Text(_) => continue,
-                    _ => (targets(&p).iter()).fold(f32::MAX, |x, (_, [a, _])| x.min(a.x)),
-                };
-                assert!(
-                    end < control,
-                    "{} in {family} at {size}: label to {end}, control from {control}",
-                    p.row.path
-                );
             }
         }
     }
@@ -86,33 +104,38 @@ fn a_label_never_reaches_its_control_whatever_the_font_and_its_size() {
 /// Whatever their labels, so that they read down the column as one.
 #[test]
 fn the_sliders_tracks_in_a_column_start_together() {
-    let mut s = Settings::default();
-    for tab in 0..PAGES[0].tabs.len() {
-        s.open.insert((0, tab));
+    let config = Config::default();
+    let mut columns = 0;
+    for (a, area) in AREAS.iter().enumerate() {
+        for part in 0..area.parts.len() {
+            let s = showing(a, part, &config);
+            let rows = s.rows(size());
+            let mut tracks: HashMap<(u32, u32), Vec<f32>> = HashMap::new();
+            for p in &rows {
+                if matches!(p.row.control, Control::Slider(_)) {
+                    let across = (p.group[0].x.to_bits(), p.group[1].x.to_bits());
+                    tracks.entry(across).or_default().push(p.track.0);
+                }
+            }
+            for tracks in tracks.values() {
+                assert!(tracks.iter().all(|&t| t == tracks[0]), "{tracks:?}");
+                columns += 1;
+            }
+        }
     }
-    s.labels.insert("animation.max_fps", 150.0);
-    let rows = s.rows(size());
-    for (x0, _) in s.columns(size()) {
-        let tracks: Vec<_> = (rows.iter())
-            .filter(|p| matches!(p.row.control, Control::Slider(_)) && p.group[0].x == x0)
-            .map(|p| p.track.0)
-            .collect();
-        assert!(
-            !tracks.is_empty() && tracks.iter().all(|&t| t == tracks[0]),
-            "{tracks:?}"
-        );
-    }
+    assert!(columns > 10);
 }
 
 #[test]
 fn what_was_measured_is_measured_again_in_a_new_font() {
     let (mut s, size) = drawn(&font("sans-serif", 13.0));
-    let general = s.widths["General"];
+    let name = AREAS[0].parts[0].name;
+    let general = s.widths[name];
     let config = Config {
         font: font("monospace", 13.0),
         ..Config::default()
     };
-    let card = [Point::new(0.0, 0.0), Point::new(size.0, size.1)];
+    let card = window(size);
     let mut scene = Scene::new();
     let mono = with_pen(|pen| {
         pen.fonts.choose(&config.font);
@@ -126,9 +149,9 @@ fn what_was_measured_is_measured_again_in_a_new_font() {
             pen,
             Instant::now(),
         );
-        pen.width("General", m().label())
+        pen.width(name, m().label())
     });
-    assert_eq!(s.widths["General"], mono);
+    assert_eq!(s.widths[name], mono);
     if general > 0.0 && mono > 0.0 {
         assert_ne!(general, mono, "sans-serif and monospace differ");
     }

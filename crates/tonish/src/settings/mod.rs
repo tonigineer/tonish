@@ -1,25 +1,28 @@
-//! The settings, which a right-click on the bar opens in the middle of the
-//! monitor: a modal [card](crate::liquid::Card), laid out as pleama's
-//! settings are: a sidebar of pages, and a page of several tabs as one
-//! column of their sections, folded until unfolded, under a strip of the
-//! tabs, which scrolls, in `scroll.rs`. In each section, groups of rows,
-//! each a setting with a slider, a toggle, a choice, a field, or a picker of
-//! how the controls look or of the font, in `fontlist.rs`, from the tables
-//! in `pages/`, and under each row what its setting does. The groups fill
-//! two columns where the card is wide enough, and beside the motions'
-//! settings is an animation of what the one under the pointer changes, from
-//! `demo/`, which runs only while it is in sight. They grow with the font,
-//! by the sizes in `metrics.rs`.
+//! The settings, in a window of their own, which the shell opens at a
+//! right-click on the bar. They take the box they are laid out in, the
+//! window, and know nothing of windows: a sidebar with the profile, a
+//! field that finds a setting, and the areas, from `areas/`; and beside it
+//! the area that shows, one of its parts at a time under a strip of tabs,
+//! which scrolls, in `scroll.rs`. A part is groups of rows, each a setting
+//! with a slider, a toggle, a choice, a field, or a picker of how the
+//! controls look or of the font, in `fontlist.rs`. A row shows only where
+//! it applies, and says what it does only where its label can't. The
+//! groups fill two columns where the window is wide enough, and narrow, the
+//! sidebar folds behind a button. Beside the motions' settings is an
+//! animation of what the one under the pointer changes, from `demo/`,
+//! which runs only while it is in sight. They grow with the font, by the
+//! sizes in `metrics.rs`.
 //!
-//! What it changes goes to [`Changes`], over the user's file, and applies at
-//! once: toggles, choices and picks as they are pressed, sliders as they are
-//! let go, so that the bar is not built again at every pixel of a drag. An
-//! arrow before a setting it changed drops that change again.
+//! What they change goes to [`Changes`], over the user's file, and applies
+//! at once: toggles, choices and picks as they are pressed, sliders as they
+//! are let go, so that the bar is not built again at every pixel of a drag.
+//! An arrow before a setting they changed drops that change again.
 //!
-//! One layout, in `layout.rs`, the rows of a page and the rectangles beside
-//! them, both draws the panel, in `draw.rs`, and finds what the pointer is
-//! on, so that the two never drift apart.
+//! One layout, in `layout.rs`, the rows that show and the rectangles
+//! beside them, both draws the window, in `draw.rs`, and finds what the
+//! pointer is on, so that the two never drift apart.
 
+mod areas;
 mod board;
 mod demo;
 mod draw;
@@ -28,34 +31,34 @@ mod fontlist;
 mod layout;
 mod metrics;
 mod mixer;
-mod pages;
 mod paints;
 mod picker;
 mod presets;
 mod profiles;
 mod schemes;
 mod scroll;
+mod search;
 #[cfg(test)]
 mod tests;
 
 #[cfg(test)]
 impl Settings {
     /// For the shell's tests, which press it: the middle of row `path`'s
-    /// text field on the card `card`, shown and scrolled to as the settings'
-    /// own tests show a row.
+    /// text field in the window `card`, shown and scrolled to as the
+    /// settings' own tests show a row.
     pub(crate) fn field_on(&mut self, path: &str, card: [Point; 2]) -> (f32, f32) {
         let size = (card[1].x - card[0].x, card[1].y - card[0].y);
         let [a, b] = layout::field_rect(&tests::show_on(self, size, path));
         (card[0].x + (a.x + b.x) / 2.0, card[0].y + (a.y + b.y) / 2.0)
     }
 
-    /// For the shell's tests: row `path` on a card `size` large, its
-    /// section unfolded and scrolled to.
+    /// For the shell's tests: row `path` in a window `size` large, on its
+    /// part and scrolled to.
     pub(crate) fn show(&mut self, path: &str, size: (f32, f32)) {
         tests::show_on(self, size, path);
     }
 
-    /// For the shell's tests: how many columns the groups fill on a card
+    /// For the shell's tests: how many columns the groups fill in a window
     /// `size` large.
     pub(crate) fn columns_on(&self, size: (f32, f32)) -> usize {
         self.columns(size).len()
@@ -68,8 +71,8 @@ impl Settings {
         (card[0].x + (a.x + b.x) / 2.0, card[0].y + (a.y + b.y) / 2.0)
     }
 
-    /// As [`Settings::field_on`], the middle of the dot before row `path`,
-    /// which the panel shows once it set the row.
+    /// As [`Settings::field_on`], the middle of the arrow before row
+    /// `path`, which the window shows once it set the row.
     pub(crate) fn unset_on(&mut self, path: &str, card: [Point; 2]) -> (f32, f32) {
         let size = (card[1].x - card[0].x, card[1].y - card[0].y);
         let [a, b] = layout::dot_rect(&tests::show_on(self, size, path));
@@ -84,8 +87,8 @@ impl Settings {
         (card[0].x + (a.x + b.x) / 2.0, card[0].y + (a.y + b.y) / 2.0)
     }
 
-    /// The middle of family `i`'s line in the open list of fonts, on the
-    /// card `card`.
+    /// The middle of family `i`'s line in the open list of fonts, in the
+    /// window `card`.
     pub(crate) fn font_item_on(&self, i: usize, card: [Point; 2]) -> (f32, f32) {
         let size = (card[1].x - card[0].x, card[1].y - card[0].y);
         let top = self.font_list.unwrap_or(0.0);
@@ -102,9 +105,9 @@ use renderer::Point;
 
 use crate::changes::{Changes, Value};
 use crate::config::Config;
+use areas::{AREAS, CORNER, Control, Kind, Row, Slider, largest, round_corners, row_of};
 use field::Edit;
 use layout::{Hit, local};
-use pages::{CORNER, Control, Kind, PAGES, Row, Slider, largest, round_corners, row_of};
 use scroll::Scroll;
 
 pub use metrics::Metrics;
@@ -119,6 +122,9 @@ const STRIP_FADE: f32 = 28.0;
 /// the controls do.
 const TWO_COLUMNS: f32 = 520.0;
 const STAGE: f32 = 640.0;
+/// Narrower than this, the window has no room for the sidebar beside a
+/// column of groups with their controls, and folds it behind a button.
+const FOLD: f32 = 640.0;
 /// A choice's segment, the small bar of corners before a radius's slider
 /// and the room between it and the track, and a colour's swatch, its
 /// radius and the room each takes along its row: controls, which keep their
@@ -131,54 +137,68 @@ const SWATCH_R: f32 = 8.0;
 /// Between an open picker and the button it hangs from.
 const SHEET_GAP: f32 = 6.0;
 
-/// What a press on the panel does.
+/// What a press on the window asks of the shell.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Response {
     Nothing,
-    /// Something on the panel changed, and only on it.
+    /// Something in the window changed, and only in it.
     Redraw,
-    Close,
     /// Set these settings, together.
     Change(Vec<(&'static str, Value)>),
-    /// Drop what the panel set for these settings, and what is inside each,
-    /// so that the user's file decides again.
+    /// Drop what the window set for these settings, and what is inside
+    /// each, so that the user's file decides again.
     Unset(Vec<&'static str>),
     /// Change the profiles, which the shell owns.
     Profile(crate::profiles::Act),
 }
 
-/// The panel's own state: the page it shows and how far each page is
-/// scrolled, a slider while it is held, a picker while it is open, and what
-/// the pointer is on.
+/// The window's own state: the area and the part of it that show and how
+/// far each is scrolled, what the search holds, a slider while it is held,
+/// a picker while it is open, and what the pointer is on.
 #[derive(Debug, Default)]
 pub struct Settings {
-    page: usize,
-    /// The sizes the panel was last drawn at, which a press lands on.
+    area: usize,
+    /// The part of each area that shows while the area does, kept while
+    /// another area shows.
+    part: [usize; AREAS.len()],
+    /// The sizes the window was last drawn at, which a press lands on.
     m: Metrics,
-    /// Each page's, kept while another page shows.
-    scroll: [Scroll; PAGES.len()],
+    /// How far each part is scrolled, by its area and its place in it, kept
+    /// while another shows; what the search found; and the areas, in a
+    /// window too short for them all.
+    scroll: HashMap<(usize, usize), Scroll>,
+    found_scroll: Scroll,
+    side_scroll: f32,
     /// The time the scroll last moved at, for its next step.
     stepped: Option<Instant>,
-    /// The width of each tab's name, measured as the panel is drawn.
+    /// What the search's field holds, which the main column shows the rows
+    /// found by while it is not blank.
+    query: String,
+    /// The sidebar, folded behind its button in a narrow window, is out
+    /// over the part.
+    drawer: bool,
+    /// The width of each part's name, for its tab, measured as the window
+    /// is drawn.
     widths: HashMap<&'static str, f32>,
-    /// The width of each row's label, by its path, measured likewise.
-    labels: HashMap<&'static str, f32>,
     /// The font, its weight and its size, that the names' widths and the
     /// lines of what each setting does were measured in.
     measured: Option<(String, u16, u32)>,
-    /// The sections unfolded, by page and tab; all are folded at first.
-    open: HashSet<(usize, usize)>,
+    /// The rows that don't apply with the settings the window was last
+    /// drawn with, by their paths, which the layout leaves out: it has no
+    /// settings to ask a row's `when` with, as finding what a press is on
+    /// has none.
+    left_out: HashSet<&'static str>,
     /// The motion whose animation shows, by its path, and since when: the last
     /// one the pointer was on, which stays as the pointer goes to read about
     /// it.
     focus: Option<(&'static str, Instant)>,
-    /// Whether the motions' animation was in sight as the panel was last
+    /// Whether the motions' animation was in sight as the window was last
     /// drawn.
     staged: bool,
     /// The lines what each row does takes, by its path and the width it is
-    /// set in, measured as the rows are drawn, so that
-    /// the layout, which hit-testing needs without a font, gives each row
-    /// the room its words take.
+    /// set in, measured as the rows are drawn, so that the layout, which
+    /// hit-testing needs without a font, gives each row the room its words
+    /// take.
     lines: HashMap<(&'static str, u32), usize>,
     /// The text field being typed into, if one is, and the one typed into
     /// last, which a click on a code types into.
@@ -193,24 +213,6 @@ pub struct Settings {
     held: Option<(&'static Row, Slider, f32)>,
     /// The setting last changed with a slider, and what it was before.
     changed: Option<(&'static str, Value)>,
-    /// On the Bar page: how long each widget is in the strip, which draws it as
-    /// the bar does, measured as the panel was drawn.
-    widget_lengths: HashMap<String, f32>,
-    /// The bar's thickness, as the parts were last taken, which the strip
-    /// draws the bar at.
-    bar_thickness: f32,
-    /// The workspaces' kind of mark, as the parts were last taken, which
-    /// picks the one of their looks' rows that shows.
-    marks: String,
-    /// The chip last clicked, by its part and its place there, which a
-    /// name can't tell among spacers of one width.
-    chosen: Option<(usize, usize)>,
-    /// The size of the panel of the widget whose settings show, measured as
-    /// it was drawn.
-    preview_size: Option<(f32, f32)>,
-    /// Whether it shows a widget's panel, whose figures change as it is
-    /// drawn.
-    previewing: bool,
     picking: Option<Kind>,
     /// The colour schemes are open.
     schemes: bool,
@@ -222,8 +224,8 @@ pub struct Settings {
     profile_list: Option<Vec<String>>,
     /// The sheet of colours is open, for the row of this setting.
     painting: Option<&'static str>,
-    /// The colours the panel was last drawn in, and the user's own, as the
-    /// parts were last taken, which the sheet of colours offers.
+    /// The colours the window was last drawn in, and the user's own, as
+    /// the settings were last taken, which the sheet of colours offers.
     theme: Option<crate::theme::Theme>,
     palette: Vec<renderer::Rgba>,
     /// The colour the picker of any colour shows, while it is open in the
@@ -231,10 +233,6 @@ pub struct Settings {
     mixing: Option<mixer::Hsv>,
     held_mix: Option<mixer::Mix>,
     swatches: Option<mixer::Swatches>,
-    /// Whether the traffic and the updates' levels have colours of their
-    /// own, as the parts were last taken, which shows their colours' rows.
-    net_custom: bool,
-    updates_custom: bool,
     /// How far down each memory part's list is scrolled, in pixels.
     mem_scroll: [f32; 3],
     /// While the list of fonts is open, how far it is scrolled, and the
@@ -243,33 +241,25 @@ pub struct Settings {
     font_row: Option<&'static str>,
     /// The scrollbar held, while its thumb is dragged.
     bar: Option<layout::Bar>,
-    /// The widgets in the bar's parts, as the panel was last drawn, the
-    /// widget whose settings show, by its name, and a chip while dragged.
-    /// The fourth, the widgets on no part.
-    parts: [Vec<String>; 4],
-    selected: Option<String>,
+    /// The widgets in the bar's parts, as the window was last drawn, and in
+    /// the fourth, those on no part; and a chip while it is dragged.
+    lists: [Vec<String>; 4],
     dragging: Option<widgets::Drag>,
     hovered: Option<Hit>,
-    /// Where the pointer is on the monitor, while it is on the card.
+    /// Where the pointer is on the window, while it is on it.
     pointer: Option<(f32, f32)>,
 }
 
 impl Settings {
     pub fn show_about(&mut self) {
-        self.page = pages::ABOUT;
+        self.area = areas::ABOUT;
+        self.clear_search();
     }
 
-    /// Whether it shows the About page, whose figures change as it is
+    /// Whether it shows the About area, whose figures change as it is
     /// drawn.
     pub fn live(&self) -> bool {
-        self.page == pages::ABOUT || self.previewing
-    }
-
-    /// Where their heading has the button that closes them, from the top
-    /// right corner of their card, `width` wide.
-    pub fn button(&self, width: f32) -> (f32, f32) {
-        let [c0, c1] = layout::close_rect(self.m, width);
-        (width - (c0.x + c1.x) / 2.0, (c0.y + c1.y) / 2.0)
+        self.area == areas::ABOUT && !self.searching()
     }
 
     /// The motions' animation runs while it is in sight.
@@ -291,14 +281,15 @@ impl Settings {
             .map(|(_, _, v)| v)
     }
 
-    /// Whether a press at `at`, on the card `card`, does something, for the
-    /// cursor that says so.
+    /// Whether a press at `at`, on the window `card`, does something, for
+    /// the cursor that says so.
     pub fn pressable(&self, at: (f32, f32), card: [Point; 2], changes: &Changes) -> bool {
         let (local, size) = local(at, card);
         !matches!(self.hit(local, size, changes), None | Some(Hit::Sheet))
     }
 
-    /// The pointer moved to `at` on the card `card`, or with `None` left it.
+    /// The pointer moved to `at` on the window `card`, or with `None` left
+    /// it.
     /// Returns whether what lights up under it changed, which needs a frame.
     pub fn hover(&mut self, at: Option<(f32, f32)>, card: [Point; 2], changes: &Changes) -> bool {
         self.pointer = at;
@@ -306,10 +297,7 @@ impl Settings {
         let hit = at.and_then(|_| self.hit(local, size, changes));
         let mut changed = std::mem::replace(&mut self.hovered, hit) != hit;
         // A slider held keeps its own, wherever the drag goes.
-        if self.picking.is_none()
-            && !self.schemes
-            && self.profile_list.is_none()
-            && self.painting.is_none()
+        if !self.sheet_open()
             && self.held.is_none()
             && let Some(row) = self.row_at(local, size)
             && demo::shows(row.path)
@@ -329,8 +317,7 @@ impl Settings {
         changed
     }
 
-    /// A press at `at` on the monitor, `screen` large, on the card
-    /// `[p0, _]`.
+    /// A press at `at` on the window `card`, on a monitor `screen` large.
     pub fn press(
         &mut self,
         at: (f32, f32),
@@ -347,7 +334,18 @@ impl Settings {
             && hit != Some(edit.hit())
             && !matches!(hit, Some(Hit::Code(_)))
         {
-            return self.commit(false);
+            if edit.field != field::Field::Search {
+                return self.commit(false);
+            }
+            // The search has taken every key already, so the press only
+            // leaves its field, and does what it lands on besides.
+            self.editing = None;
+        }
+        // Folded out over the part, the sidebar goes back at a press beside
+        // it, which does no more than that.
+        if self.drawer && self.folded(size) && !self.sheet_open() && hit.is_none() {
+            self.drawer = false;
+            return Response::Redraw;
         }
         if let Some(kind) = self.picking {
             return self.press_picker(kind, hit);
@@ -366,15 +364,15 @@ impl Settings {
             self.drag_bar(bar, local, size);
             return Response::Redraw;
         }
-        if let Some(Hit::Chip(part, i)) = hit {
-            self.press_chip(part, i, local, size);
+        if let Some(Hit::Chip(list, i)) = hit {
+            self.press_chip(list, i, local, size);
             return Response::Redraw;
         }
-        if let Some(Hit::AddSpacer) = hit {
-            return self.add_spacer();
+        if let Some(Hit::AddSpacer(list)) = hit {
+            return self.add_spacer(list);
         }
-        if let Some(Hit::RemoveSpacer) = hit {
-            return self.remove_spacer();
+        if let Some(Hit::RemoveSpacer(list, i)) = hit {
+            return self.remove_spacer(list, i);
         }
         if self.font_list.is_some() {
             return self.press_fonts(hit);
@@ -409,16 +407,27 @@ impl Settings {
                 }
                 Response::Unset(row_of(path).map_or(vec![path], Row::paths))
             }
-            Some(Hit::Page(i)) if i == self.page => Response::Nothing,
-            Some(Hit::Page(i)) => {
-                self.page = i;
-                self.refocus(self.tab(size));
+            Some(Hit::Area(i)) => {
+                self.area = i;
+                // An area picked shows itself, in place of what the search
+                // found and without the sidebar over it.
+                self.clear_search();
+                self.drawer = false;
+                self.refocus();
                 Response::Redraw
             }
-            Some(Hit::Tab(i)) if self.show_section(i, size) => Response::Redraw,
-            Some(Hit::Tab(_)) => Response::Nothing,
-            Some(Hit::Heading(i)) => {
-                self.fold(i, size);
+            Some(Hit::Tab(i)) if i == self.part_index() => Response::Nothing,
+            Some(Hit::Tab(i)) => {
+                self.part[self.area] = i;
+                self.refocus();
+                Response::Redraw
+            }
+            Some(Hit::Menu) => {
+                self.drawer = !self.drawer;
+                Response::Redraw
+            }
+            Some(Hit::Search) => {
+                self.press_search(local.0);
                 Response::Redraw
             }
             Some(Hit::Span(i)) => {
@@ -439,7 +448,7 @@ impl Settings {
                 Response::Redraw
             }
             Some(Hit::FontItem(_)) | Some(Hit::Bar(_)) | Some(Hit::Chip(..)) => Response::Nothing,
-            Some(Hit::AddSpacer | Hit::RemoveSpacer) => Response::Nothing,
+            Some(Hit::AddSpacer(_) | Hit::RemoveSpacer(..)) => Response::Nothing,
             Some(Hit::Code(i)) => self.press_code(i, size, config),
             Some(Hit::Field(path)) => self.press_field(path, local, size, config),
             Some(Hit::Slider(path)) => {
@@ -481,6 +490,9 @@ impl Settings {
                 let Some(p) = self.placed(size, path) else {
                     return Response::Nothing;
                 };
+                if let Control::Place(widget) = p.row.control {
+                    return self.set_place(widget, i);
+                }
                 let Some(&(_, value)) = p.row.control.options().get(i) else {
                     return Response::Nothing;
                 };
@@ -498,7 +510,7 @@ impl Settings {
         }
     }
 
-    /// The scrollbar `bar` held with the pointer at `local` on a card
+    /// The scrollbar `bar` held with the pointer at `local` in a window
     /// `size` large: what it scrolls follows the thumb. Returns whether it
     /// moved.
     fn drag_bar(&mut self, bar: layout::Bar, (_, y): (f32, f32), size: (f32, f32)) -> bool {

@@ -2,9 +2,9 @@ use engine::Key;
 use jiff::fmt::strtime;
 use renderer::{Point, RoundedRect};
 
+use super::areas::{Check, Control, Row, row_of};
 use super::draw::Card;
-use super::layout::{Hit, Placed, field_rect, rect};
-use super::pages::{Check, Control, Row, row_of};
+use super::layout::{Hit, Placed, field_rect};
 use super::*;
 use crate::changes::Value;
 use crate::config::Config;
@@ -34,6 +34,8 @@ pub(super) enum Field {
     Hex,
     /// The name of the profile on line `usize` of the profiles' sheet.
     Profile(usize),
+    /// The sidebar's, which finds a setting.
+    Search,
 }
 
 /// What a field says under it, as wide as `width`: what its text comes
@@ -51,6 +53,7 @@ impl Edit {
             Field::Row => Hit::Field(self.path),
             Field::Hex => Hit::HexField,
             Field::Profile(_) => Hit::ProfileField,
+            Field::Search => Hit::Search,
         }
     }
 }
@@ -68,9 +71,8 @@ fn unescape(chars: &[char]) -> String {
 impl Settings {
     /// A text field, with `value` in it or what is being typed into it, and
     /// under it what `check` says of that: what it shows, or what is wrong
-    /// with it.
-    /// Returns where the caret goes between its characters, from its
-    /// text's start, while it is typed into.
+    /// with it. Returns where the caret goes between its characters, from
+    /// its text's start, while it is typed into.
     pub(super) fn draw_field(
         &self,
         card: &mut Card,
@@ -112,10 +114,21 @@ impl Settings {
     ) -> Option<Vec<f32>> {
         let a = if lit || caret.is_some() { 0.1 } else { 0.06 };
         card.fill(r, 6.0, card.ink(a));
-        let [r0, r1] = r;
         if caret.is_some() {
             card.ring(r, [6.0; 4], 1.2, card.accent(1.0));
         }
+        self.draw_text(card, r, (chars, caret), said)
+    }
+
+    /// What a text field in the box `r` holds, without the box, as
+    /// [`Settings::draw_box`] draws it in one.
+    pub(super) fn draw_text(
+        &self,
+        card: &mut Card,
+        [r0, r1]: [Point; 2],
+        (chars, caret): (&[char], Option<usize>),
+        said: Said,
+    ) -> Option<Vec<f32>> {
         // Where each gap between characters is, from the text's start, and
         // the part of a text too long for the field that shows: the caret's
         // part, typed into, or its start, with an ellipsis.
@@ -161,6 +174,9 @@ impl Settings {
             });
             carets = Some(gaps.iter().map(|g| g - gaps[from]).collect());
         }
+        if said.text.is_empty() {
+            return carets;
+        }
         let at = card.at(r0.x + 2.0, r1.y + self.m.result() / 2.0 + 1.0);
         let color = if said.loud {
             card.accent(1.0)
@@ -172,26 +188,11 @@ impl Settings {
         carets
     }
 
-    /// The codes the page's text fields take, each with what it shows now,
-    /// in a column beside the clock's panel.
-    pub(super) fn draw_codes(&self, card: &mut Card, size: (f32, f32)) {
-        let codes = self.codes();
-        let rects = self.code_rects(size);
-        let (Some(&[c0, _]), Some(&[_, last])) = (rects.first(), rects.last()) else {
-            return;
-        };
-        let x0 = c0.x - 6.0;
-        let top = c0.y - self.m.codes_title();
-        let rule = rect(x0, top + 2.0, x0 + 1.0, last.y);
-        card.fill(rule, 0.5, card.ink(0.06));
-        let title = Point::new(
-            card.p0.x + x0 + 10.0,
-            card.p0.y + top + self.m.codes_title() / 2.0,
-        );
-        card.write("Codes, now", title, Align::Start, 10.0, card.ink(0.35));
+    /// The codes a part's text fields take, each with what it shows now,
+    /// in row `p`.
+    pub(super) fn draw_codes(&self, card: &mut Card, p: &Placed, codes: &[(&str, &str)]) {
         let now = card.pen.now.clone();
-        for (i, (code, _)) in codes.iter().enumerate() {
-            let [a, b] = rects[i];
+        for (i, ([a, b], (code, _))) in self.code_rects(p).into_iter().zip(codes).enumerate() {
             if self.lit(Hit::Code(i)) {
                 card.fill([a, b], 5.0, card.accent(0.16));
             }
@@ -204,10 +205,13 @@ impl Settings {
         }
     }
 
-    /// A press on code `i`, on a card `size` large: into the field typed
-    /// into, or else the one typed into last, or the tab's first, at the end
-    /// of what it says.
+    /// A press on code `i`, in a window `size` large: into the field typed
+    /// into, or else the one typed into last, or the part's first, at the
+    /// end of what it says.
     pub(super) fn press_code(&mut self, i: usize, size: (f32, f32), config: &Config) -> Response {
+        let Some(&(code, _)) = self.codes().get(i) else {
+            return Response::Nothing;
+        };
         if self.editing.is_none() {
             let rows = self.rows(size);
             let text = |p: &&Placed| matches!(p.row.control, Control::Text(_));
@@ -220,7 +224,7 @@ impl Settings {
             };
             self.start(p.row, config);
         }
-        self.insert(self.codes()[i].0);
+        self.insert(code);
         Response::Redraw
     }
 
@@ -301,10 +305,15 @@ impl Settings {
         self.editing.is_some()
     }
 
-    /// A key, for the text field being typed into: `None` where none is,
-    /// and the key is the panel's to handle, as Escape closes it.
+    /// A key, for the text field being typed into; and where none is,
+    /// Escape for what is open: a list or a sheet, the sidebar folded out,
+    /// or what the search found. `None` for a key that does nothing here,
+    /// as Escape with nothing open: it never closes the window.
     pub fn key(&mut self, key: Key) -> Option<Response> {
-        let edit = self.editing.as_mut()?;
+        let Some(edit) = self.editing.as_mut() else {
+            return (key == Key::Escape && self.close_one()).then_some(Response::Redraw);
+        };
+        let search = edit.field == Field::Search;
         let n = edit.text.len();
         match key {
             Key::Char(c) => {
@@ -323,8 +332,13 @@ impl Settings {
             Key::Home => edit.caret = 0,
             Key::End => edit.caret = n,
             Key::Enter | Key::ShiftEnter => return Some(self.commit(true)),
+            // Escape leaves a field as it was, and the search's empty, with
+            // the part back in place of what it found.
             Key::Escape => {
                 self.editing = None;
+                if search {
+                    self.clear_search();
+                }
                 return Some(Response::Redraw);
             }
             Key::Backspace | Key::Delete | Key::Up | Key::Down | Key::Tab | Key::ShiftTab => {
@@ -332,7 +346,29 @@ impl Settings {
             }
         }
         edit.wrong = None;
+        // The search finds as it is typed.
+        self.take_query();
         Some(Response::Redraw)
+    }
+
+    /// Closes what is open over the part, the nearest first: a sheet or a
+    /// list, then the sidebar folded out over it, then what the search
+    /// found. Returns whether anything was.
+    fn close_one(&mut self) -> bool {
+        if self.painting.is_some() {
+            self.close_paints();
+            return true;
+        }
+        let over = self.picking.take().is_some()
+            || std::mem::take(&mut self.schemes)
+            || self.profile_list.take().is_some()
+            || self.font_list.take().is_some()
+            || std::mem::take(&mut self.drawer);
+        if !over && self.searching() {
+            self.clear_search();
+            return true;
+        }
+        over
     }
 
     /// The text field being typed into sets its setting, if its text passes
@@ -347,6 +383,12 @@ impl Settings {
         }
         if let Field::Profile(i) = edit.field {
             return self.commit_profile(edit, i, stay);
+        }
+        // The search has taken every key already; what it found shows
+        // without the sidebar over it.
+        if edit.field == Field::Search {
+            self.drawer = false;
+            return Response::Redraw;
         }
         let Some(Row {
             control: Control::Text(check),
@@ -370,12 +412,16 @@ impl Settings {
         }
     }
 
-    /// Leaves the text field being typed into as it was, and lets go of a
-    /// chip being dragged where it was, as the settings close; and of the
-    /// picker's pixels, which its next draw works out again.
+    /// As the window closes: leaves the text field being typed into as it
+    /// was, lets go of what is held where it was, and closes what is open
+    /// over the part, so that the settings open again on the part alone.
+    /// The picker's pixels go too, which its next draw works out again.
     pub fn cancel(&mut self) {
         self.editing = None;
         self.dragging = None;
+        self.held = None;
+        self.bar = None;
+        while self.close_one() {}
         self.swatches = None;
     }
 }

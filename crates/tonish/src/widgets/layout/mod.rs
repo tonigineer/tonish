@@ -21,7 +21,7 @@ use super::hover::{Mark, Tone};
 use super::{Align, Fit, Hover, Pen, Widget};
 use crate::config;
 use crate::fonts::{Family, Fonts};
-use crate::hyprland::{self, Columns, Desktop, short};
+use crate::hyprland::{self, Columns, short};
 use crate::icons::symbols::{Symbol, Symbols, ink};
 use crate::panel::Orientation;
 
@@ -68,9 +68,6 @@ pub struct Layout {
     /// The monitor whose bar it is on, by its connector's name, which the
     /// shell gives it once the bar is laid out.
     monitor: String,
-    /// In the settings, a made-up desktop where there is no Hyprland, so
-    /// that the widget has a look to show.
-    stand_in: bool,
     /// The layout shown before the last change, which the shell tells it,
     /// as Hyprland tells no change.
     was: RefCell<Option<String>>,
@@ -150,17 +147,12 @@ impl Layout {
             widths,
             letter: widths.iter().sum::<f32>() / letters as f32,
             monitor: String::new(),
-            stand_in: false,
             was: RefCell::new(None),
         }
     }
 
     pub(crate) fn set_monitor(&mut self, name: &str) {
         self.monitor = name.into();
-    }
-
-    pub(crate) fn stand_in(&mut self) {
-        self.stand_in = true;
     }
 
     pub(crate) fn across(&self) -> f32 {
@@ -173,14 +165,10 @@ impl Layout {
         *self.was.borrow_mut() = Some(was.to_owned());
     }
 
-    fn desktop(&self) -> Option<Desktop> {
-        hyprland::desktop().or_else(|| self.stand_in.then(Desktop::sample))
-    }
-
     /// What its monitor shows, or where Hyprland has no monitor by that
-    /// name, as in the settings, the focused one.
+    /// name, the focused one.
     fn shown(&self) -> Option<Shown> {
-        let d = self.desktop()?;
+        let d = hyprland::desktop()?;
         let monitor = (d.monitors.iter())
             .find(|m| m.name == self.monitor)
             .or_else(|| d.focused())
@@ -302,7 +290,7 @@ mod tests {
 
     use super::*;
     use crate::config::Config;
-    use crate::hyprland::Client;
+    use crate::hyprland::{Client, Desktop};
     use crate::icons::symbols::{Drawn, drawn};
     use crate::testing::with_pen;
     use crate::theme::Theme;
@@ -396,7 +384,7 @@ mod tests {
         drawing_with(l, |_| {})
     }
 
-    // ── On the bar ──────────────────────────────────────────────────────────
+    // ── On the bar ───────────────────────────────────────────────────────────
 
     /// Each of Hyprland's own by a picture of its own, in the box of the
     /// bar's icons, in the middle of the widget.
@@ -473,7 +461,7 @@ mod tests {
         assert!(l.hover(&Zoned::now()).is_none());
     }
 
-    // ── Its hover ───────────────────────────────────────────────────────────
+    // ── Its hover ────────────────────────────────────────────────────────────
 
     /// The tiled ones alone, and a special workspace shown over the
     /// monitor's by its name without "special:".
@@ -530,7 +518,7 @@ mod tests {
         assert_eq!(fact(&SIDE_BY_SIDE), None);
     }
 
-    // ── Its own size and colours ────────────────────────────────────────────
+    // ── Its own size and colours ─────────────────────────────────────────────
 
     /// Over the bar's icons' box, and on a bar too thin for it, shrunk with
     /// the widget.
@@ -615,7 +603,7 @@ mod tests {
         }
     }
 
-    // ── Columns ─────────────────────────────────────────────────────────────
+    // ── Columns ──────────────────────────────────────────────────────────────
 
     /// The dashes are on the tab, under the bar, so that nothing on the bar
     /// moves as they come and go.

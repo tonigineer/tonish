@@ -1,5 +1,5 @@
 //! The profiles as the shell changes them: from `tonish msg profile`, the
-//! command line and the settings panel, each change applied at once.
+//! command line and the settings' window, each change applied at once.
 
 use tracing::warn;
 
@@ -49,7 +49,7 @@ impl Shell {
         Ok(to)
     }
 
-    /// What the settings panel asked of the profiles. New switches to the
+    /// What the settings asked of the profiles. New switches to the
     /// copy it makes, so that what is changed next is the new profile, not
     /// the one copied.
     pub(super) fn profile_act(&mut self, act: Act) {
@@ -79,10 +79,10 @@ impl Shell {
             self.reshape = true;
         }
         self.profiles_changed();
-        self.draw_popup_again();
+        self.redraw_window();
     }
 
-    /// The settings panel shows the profiles as they are now.
+    /// The settings' window shows the profiles as they are now.
     pub(super) fn profiles_changed(&mut self) {
         self.settings.take_profiles(self.profiles.clone());
     }

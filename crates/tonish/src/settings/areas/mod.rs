@@ -1,19 +1,33 @@
-//! The settings panel's pages, a module each, and the rows they are
-//! tables of: a row names its setting's path, its control, the functions
-//! that read and set its value, and what the panel says of it, so that a
-//! new setting on the panel is a row and nothing more.
+//! The settings' areas, a module each, by what a setting is about rather
+//! than by the widget that shows it. An area has parts, which the window
+//! shows one at a time under a strip of tabs; a part has groups, and a
+//! group is a table of rows: a row names its setting's path, its control,
+//! the functions that read and set its value, and what the window says of
+//! it, so that a new setting in the window is a row and nothing more.
+//!
+//! A widget's part comes from its module in `settings/widgets/`, and the
+//! area only names it.
 
 use super::presets::{self, Preset};
 use crate::changes::{Changes, Value};
 use crate::config::{self, Config};
 use crate::icons::sets::IconSet;
-use crate::icons::symbols::IconStyle;
+use crate::icons::symbols::{IconStyle, Symbol};
 use crate::looks::Look;
 use crate::panel::{Orientation, SHORTEST, SPANS_WITHIN};
 
 mod about;
 mod appearance;
+mod apps;
 mod bar;
+mod clock;
+mod network;
+mod panels;
+mod power;
+mod screens;
+mod sound;
+mod system;
+mod workspaces;
 
 /// How a row sets its setting.
 #[derive(Clone, Copy, Debug)]
@@ -40,22 +54,19 @@ pub(super) enum Control {
     Font,
     /// The colour scheme, picked from every one there is.
     Scheme,
-    /// The active profile, picked from the profiles, which a sheet also
-    /// makes, renames and deletes.
-    Profiles,
     /// A block of figures on how tonish runs, as they are now, which sets
     /// nothing.
     Board(Board),
-    /// The widgets in part `usize` of the bar, left, center or right, each
-    /// a chip that shows its settings at a click and can be dragged.
-    Widgets(usize),
-    /// The bar's three parts side by side as one bar, and the widgets on
-    /// none in a tray above it, each a chip that shows its settings at a
-    /// click and can be dragged to another part.
-    Strip,
-    /// A line across the group that starts a part of it, its label a
-    /// caption before the line. It sets nothing.
-    Rule,
+    /// The bar's three parts and the widgets on none, as four lists of the
+    /// widgets' names, each a chip that is dragged within its list or to
+    /// another, and that opens its widget's part at a click.
+    Arrange,
+    /// Which part of the bar holds the widget named, or none: a segment
+    /// each, which sets the bar's three lists together.
+    Place(&'static str),
+    /// The codes a part's text fields take, by what each is, with what
+    /// each shows now. A click on one types it into the field typed into.
+    Codes(&'static [(&'static str, &'static str)]),
 }
 
 /// What a text field's text shows, or what is wrong with it.
@@ -69,12 +80,13 @@ impl Control {
             Control::Choice(options) | Control::Colors(options) => options.to_vec(),
             Control::Presets(presets) => presets.iter().map(|p| (p.name, p.name)).collect(),
             Control::Paint(_) => vec![("Scheme", "scheme")],
+            Control::Place(_) => super::widgets::places(),
             _ => Vec::new(),
         }
     }
 }
 
-/// The About page's blocks.
+/// The About area's blocks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Board {
     /// tonish's name in bold type, the version, the commit and the build.
@@ -87,7 +99,7 @@ pub(super) enum Board {
 }
 
 impl Board {
-    /// Its height at the panel's sizes `m`.
+    /// Its height at the window's sizes `m`.
     pub(super) fn height(self, m: super::Metrics) -> f32 {
         let k = m.small() / 10.5;
         match self {
@@ -275,7 +287,7 @@ impl Slider {
         if self.fills && v >= self.max { 0.0 } else { v }
     }
 
-    /// As the panel shows it beside the slider.
+    /// As the window shows it beside the slider.
     pub(super) fn show(&self, v: f32) -> String {
         let v = self.value(v);
         if (v == 0.0 || (self.fills && v >= self.max))
@@ -319,7 +331,7 @@ impl Slider {
 }
 
 /// The four corners a radius slider rounds, top left first as CSS orders
-/// them: their paths in the settings, which the panel sets together, and
+/// them: their paths in the settings, which the window sets together, and
 /// their radii now. The slider's value goes to the round ones, and a corner
 /// at 0 stays square.
 #[derive(Clone, Copy, Debug)]
@@ -347,14 +359,20 @@ pub(super) fn round_corners(radii: [f32; 4], r: f32) -> [f32; 4] {
 /// is square, and the slider at 0 has no radius to give it.
 pub(super) const CORNER: f32 = 12.0;
 
-/// One setting on the panel.
+/// One setting in the window.
 #[derive(Clone, Copy)]
 pub(super) struct Row {
     /// In the settings, as in `changes.luau`.
     pub(super) path: &'static str,
     pub(super) label: &'static str,
-    /// What it does, which the settings show under its label.
+    /// What it does, in a line under its label, where the label can't say
+    /// it; empty for most.
     pub(super) about: &'static str,
+    /// Whether it applies with the settings as they are, for a row that
+    /// hangs on another setting, as the ping's host on the ping: it shows
+    /// only then, set in under the row it hangs on, so that a part holds
+    /// no control that changes nothing. None for a row that always applies.
+    pub(super) when: Option<fn(&Config) -> bool>,
     pub(super) control: Control,
     pub(super) get: fn(&Config) -> Value,
     /// For a motion's animation, which shows the settings with other
@@ -369,20 +387,30 @@ impl std::fmt::Debug for Row {
 }
 
 impl Row {
-    /// What it sets: its setting, or each setting its presets set.
+    /// What its arrow drops: its setting, each setting its presets set, or
+    /// the bar's lists. None for a widget's part of the bar, whose arrow
+    /// would drop every widget's with it, and for what sets nothing.
     pub(super) fn paths(&self) -> Vec<&'static str> {
         match self.control {
             Control::Presets(_) => presets::paths(),
+            Control::Arrange => super::widgets::list_paths(),
+            Control::Place(_) | Control::Board(_) | Control::Codes(_) => Vec::new(),
             _ => vec![self.path],
         }
     }
 
-    /// Whether the panel set anything it sets, which its dot drops.
+    /// Whether the window set anything it sets, which its arrow drops.
     pub(super) fn set_here(&self, changes: &Changes) -> bool {
-        if matches!(self.control, Control::Rule) {
-            return false;
-        }
         self.paths().iter().any(|p| changes.sets(p))
+    }
+
+    /// Whether it is a setting to find by its words, rather than a block
+    /// that belongs to its part alone.
+    pub(super) fn found(&self) -> bool {
+        !matches!(
+            self.control,
+            Control::Arrange | Control::Place(_) | Control::Board(_) | Control::Codes(_)
+        )
     }
 }
 
@@ -391,15 +419,35 @@ pub(super) struct Group {
     pub(super) rows: &'static [Row],
 }
 
-pub(super) struct Tab {
-    pub(super) name: &'static str,
-    pub(super) groups: &'static [Group],
+/// The groups every widget's part has alike, by the one name each goes by,
+/// in the order they come in a part. What is a widget's own comes between
+/// the panel's and the readings'.
+pub(super) const GROUPS: [&str; 4] = ["On the bar", "Panel", "Readings", "Wheel and clicks"];
+
+/// [`GROUPS`] by name, for the tables.
+pub(super) mod group {
+    use super::GROUPS;
+
+    pub(in crate::settings) const ON_THE_BAR: &str = GROUPS[0];
+    pub(in crate::settings) const PANEL: &str = GROUPS[1];
+    pub(in crate::settings) const READINGS: &str = GROUPS[2];
+    pub(in crate::settings) const WHEEL_AND_CLICKS: &str = GROUPS[3];
 }
 
-/// A page with a single tab shows no tabs.
-pub(super) struct Page {
+/// A part of an area, which a tab shows.
+pub(super) struct Part {
     pub(super) name: &'static str,
-    pub(super) tabs: &'static [Tab],
+    pub(super) groups: &'static [Group],
+    /// The widget it holds the settings of, by its name, which a click on
+    /// the widget's name among the bar's opens it for.
+    pub(super) widget: Option<&'static str>,
+}
+
+/// An area with a single part shows no tabs.
+pub(super) struct Area {
+    pub(super) name: &'static str,
+    pub(super) symbol: Symbol,
+    pub(super) parts: &'static [Part],
 }
 
 /// A slider from `min` to `max` in `step`s, with the `unit` it shows.
@@ -415,14 +463,16 @@ pub(super) const fn slider(min: f32, max: f32, step: f32, unit: &'static str) ->
     })
 }
 
-/// A line that starts a part of a group, `label` before it. `path` only
-/// tells it apart from the other rows.
-pub(super) const fn rule(path: &'static str, label: &'static str) -> Row {
+/// Which part of the bar holds `widget`, the row every widget's part
+/// starts with. `path` only tells it apart from the other rows: the three
+/// lists it sets are settings of the bar's.
+pub(super) const fn place(path: &'static str, widget: &'static str) -> Row {
     Row {
         path,
-        label,
+        label: "Part of the Bar",
         about: "",
-        control: Control::Rule,
+        when: None,
+        control: Control::Place(widget),
         get: |_| Value::Text(String::new()),
         set: |_, _| {},
     }
@@ -435,24 +485,41 @@ pub(super) fn largest(radii: [f32; 4]) -> f32 {
     radii.iter().fold(0.0f32, |m, &r| m.max(r))
 }
 
-/// The About page, the last, which the sidebar shows at its foot.
-pub(super) const ABOUT: usize = PAGES.len() - 1;
+/// The About area, the last.
+pub(super) const ABOUT: usize = AREAS.len() - 1;
 
-pub(super) const PAGES: &[Page] = &[appearance::PAGE, bar::PAGE, about::PAGE];
+pub(super) const AREAS: [Area; 12] = [
+    appearance::AREA,
+    bar::AREA,
+    screens::AREA,
+    panels::AREA,
+    sound::AREA,
+    network::AREA,
+    system::AREA,
+    workspaces::AREA,
+    apps::AREA,
+    clock::AREA,
+    power::AREA,
+    about::AREA,
+];
 
-/// The Bar page as it shows, with its parts as one strip.
-pub(super) const BAR: &Page = &bar::SHOWN;
-
-/// Every row, on every page, and of every widget.
+/// Every row, of every part of every area.
 pub(super) fn rows() -> impl Iterator<Item = &'static Row> {
-    (PAGES.iter())
-        .flat_map(|p| p.tabs)
-        .flat_map(|t| t.groups)
+    (AREAS.iter())
+        .flat_map(|a| a.parts)
+        .flat_map(|p| p.groups)
         .flat_map(|g| g.rows)
-        .chain(super::widgets::all_rows())
 }
 
-/// The row of setting `path`, on any page.
+/// The row of setting `path`, in any area.
 pub(super) fn row_of(path: &str) -> Option<&'static Row> {
     rows().find(|r| r.path == path)
+}
+
+/// Where widget `name`'s settings are: the area and its part.
+pub(super) fn part_of(name: &str) -> Option<(usize, usize)> {
+    AREAS.iter().enumerate().find_map(|(a, area)| {
+        let p = (area.parts.iter()).position(|p| p.widget == Some(name))?;
+        Some((a, p))
+    })
 }

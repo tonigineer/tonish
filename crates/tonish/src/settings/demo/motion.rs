@@ -6,8 +6,8 @@ use super::{Ctx, View};
 use crate::liquid;
 use crate::motion::{Spring, smoothstep};
 use crate::panel::Orientation;
+use crate::settings::areas::largest;
 use crate::settings::layout::rect;
-use crate::settings::pages::largest;
 use crate::widgets::Align;
 
 /// The panel on its journey, as wide as panels are for their size, which

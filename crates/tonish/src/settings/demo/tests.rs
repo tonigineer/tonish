@@ -1,5 +1,5 @@
 use super::*;
-use crate::settings::pages::rows;
+use crate::settings::areas::rows;
 use crate::testing::with_pen;
 
 const SCREEN: (f32, f32) = (1920.0, 1080.0);
@@ -89,15 +89,10 @@ fn extremes(row: &Row) -> [Config; 2] {
 }
 
 #[test]
-fn only_the_motions_but_the_frames_have_an_animation_and_every_setting_says_what_it_does() {
+fn only_the_motions_but_the_frames_have_an_animation() {
     for row in rows() {
         let motion = row.path.starts_with("animation") && row.path != "animation.max_fps";
         assert_eq!(shows(row.path), motion, "{}", row.path);
-        // The About page's figures are no setting, and say nothing, and
-        // neither does a rule, which only starts a part of a group.
-        if !matches!(row.control, Control::Board(_) | Control::Rule) {
-            assert!(row.about.ends_with('.'), "{}: {:?}", row.path, row.about);
-        }
     }
     let paths: std::collections::HashSet<_> = demoed().map(|r| r.path).collect();
     assert_eq!(paths.len(), 5);

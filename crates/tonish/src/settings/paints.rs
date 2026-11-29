@@ -43,7 +43,7 @@ struct Section {
 }
 
 /// The scheme's colours the sheet offers: those it colours things with,
-/// not the text's, which every grey on the panel already is.
+/// not the text's, which every grey in the window already is.
 const ROLES: [Role; 5] = [
     Role::Accent,
     Role::Second,
@@ -173,7 +173,7 @@ pub(super) fn paint_rects(p: &Placed) -> ([Point; 2], [Point; 2]) {
 }
 
 impl Settings {
-    /// The colours the panel was last drawn in, which most of the sheet's
+    /// The colours the window was last drawn in, which most of the sheet's
     /// are made from, for a press, which has no pen.
     pub(super) fn scheme(&self) -> Theme {
         self.theme.clone().unwrap_or_else(Theme::builtin)
@@ -204,13 +204,13 @@ impl Settings {
     }
 
     /// Closes the sheet, and the picker in it.
-    fn close_paints(&mut self) {
+    pub(super) fn close_paints(&mut self) {
         self.painting = None;
         self.close_mixer();
     }
 
-    /// A press on `hit` at `local`, on a card `size` large, while the sheet
-    /// for row `path` is open.
+    /// A press on `hit` at `local`, in a window `size` large, while the
+    /// sheet for row `path` is open.
     pub(super) fn press_paint(
         &mut self,
         path: &'static str,
@@ -306,7 +306,7 @@ impl Settings {
         card.icon(Symbol::ChevronsUpDown, c, 14.0, ink);
     }
 
-    /// The open sheet of colours, over the page, the one set ringed.
+    /// The open sheet of colours, over the part, the one set ringed.
     pub(super) fn draw_paints(&mut self, card: &mut Card, size: (f32, f32), config: &Config) {
         let Some(path) = self.painting else {
             return;

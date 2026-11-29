@@ -106,9 +106,6 @@ pub struct Workspaces {
     /// The monitor whose bar it is on, by its connector's name, which the
     /// shell gives it once the bar is laid out.
     monitor: String,
-    /// In the settings, a made-up desktop where there is no Hyprland, so
-    /// that the widget has a look to show.
-    stand_in: bool,
     glide: RefCell<Glide>,
     /// The desktop's generation last drawn.
     seen: Cell<u64>,
@@ -549,7 +546,6 @@ impl Workspaces {
                 _ => Motion::Stretch,
             },
             monitor: String::new(),
-            stand_in: false,
             glide: RefCell::new(Glide::default()),
             seen: Cell::new(0),
             wheel: Cell::new(0.0),
@@ -559,10 +555,6 @@ impl Workspaces {
 
     pub(crate) fn set_monitor(&mut self, name: &str) {
         self.monitor = name.into();
-    }
-
-    pub(crate) fn stand_in(&mut self) {
-        self.stand_in = true;
     }
 
     /// The part of a step the wheel has turned short of a whole one, for
@@ -580,11 +572,7 @@ impl Workspaces {
         self.orientation == Orientation::Vertical
     }
 
-    fn desktop(&self) -> Option<Desktop> {
-        hyprland::desktop().or_else(|| self.stand_in.then(Desktop::sample))
-    }
-
-    // ── What shows ──────────────────────────────────────────────────────────
+    // ── What shows ───────────────────────────────────────────────────────────
 
     fn view(&self, d: &Desktop) -> View {
         let mine = (d.monitors.iter())
@@ -841,7 +829,7 @@ impl Workspaces {
         }
     }
 
-    // ── The motion ──────────────────────────────────────────────────────────
+    // ── The motion ───────────────────────────────────────────────────────────
 
     fn span(&self) -> Duration {
         match self.motion {
@@ -906,7 +894,7 @@ impl Workspaces {
         }
     }
 
-    // ── Drawing ─────────────────────────────────────────────────────────────
+    // ── Drawing ──────────────────────────────────────────────────────────────
 
     /// How the workspace in use is lit, which glides from one to the next.
     fn lit(&self, gold: Rgba) -> Option<Lit> {
@@ -1526,7 +1514,7 @@ impl Workspaces {
         }
     }
 
-    // ── Moving between them ─────────────────────────────────────────────────
+    // ── Moving between them ──────────────────────────────────────────────────
 
     /// What lies at `along` from the widget's middle.
     fn at(&self, v: &View, along: f32) -> Option<What> {
@@ -1544,7 +1532,7 @@ impl Widget for Workspaces {
     }
 
     fn length(&self) -> f32 {
-        let Some(d) = self.desktop() else {
+        let Some(d) = hyprland::desktop() else {
             return 0.0;
         };
         let v = self.view(&d);
@@ -1556,7 +1544,7 @@ impl Widget for Workspaces {
 
     fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
         self.seen.set(hyprland::generation());
-        let Some(d) = self.desktop() else {
+        let Some(d) = hyprland::desktop() else {
             return;
         };
         let v = self.view(&d);
@@ -1564,7 +1552,7 @@ impl Widget for Workspaces {
     }
 
     fn show(&self, _now: &Zoned) -> String {
-        let Some(d) = self.desktop() else {
+        let Some(d) = hyprland::desktop() else {
             return "no Hyprland".into();
         };
         let v = self.view(&d);
@@ -1640,7 +1628,7 @@ impl Widget for Workspaces {
             Button::Left => {}
             _ => return BarPress::Usual,
         }
-        let Some(d) = self.desktop() else {
+        let Some(d) = hyprland::desktop() else {
             return BarPress::Usual;
         };
         let v = self.view(&d);
@@ -1673,7 +1661,7 @@ impl Widget for Workspaces {
         if whole == 0.0 {
             return;
         }
-        let Some(d) = self.desktop() else {
+        let Some(d) = hyprland::desktop() else {
             return;
         };
         let v = self.view(&d);

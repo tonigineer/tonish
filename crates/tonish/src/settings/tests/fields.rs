@@ -30,15 +30,15 @@ fn a_text_field_takes_what_is_typed_and_sets_it_at_enter() {
 fn a_click_on_a_code_types_it_into_the_field_in_braces_of_its_own_or_not() {
     let config = Config::default();
     let mut s = Settings::default();
-    // The clock's settings shown, with their codes beside its panel, which
-    // a frame measures.
+    // The clock's part shown, with the codes its texts take in a group of
+    // their own.
     show(&mut s, "clock.format");
-    with_pen(|pen| s.measure_widgets(&config, pen.fonts));
     let code = |s: &Settings, code: &str| {
-        let i = CODES.iter().position(|(c, _)| *c == code).unwrap();
-        middle(s.code_rects(size())[i])
+        let i = s.codes().iter().position(|(c, _)| *c == code).unwrap();
+        let codes = s.placed(size(), "clock.~codes").unwrap();
+        middle(s.code_rects(&codes)[i])
     };
-    // No field typed into: the tab's first, the bar's, at its end.
+    // No field typed into: the part's first, the bar's, at its end.
     let at = code(&s, "%a");
     assert_eq!(press(&mut s, at, &config), Response::Redraw);
     let text = |s: &Settings| s.editing.as_ref().unwrap().text.iter().collect::<String>();
@@ -56,8 +56,8 @@ fn a_click_on_a_code_types_it_into_the_field_in_braces_of_its_own_or_not() {
     let at = code(&s, "%V");
     press(&mut s, at, &config);
     assert_eq!(s.editing.as_ref().unwrap().path, "clock.hover");
-    // Only the clock's settings take them.
-    s.selected = Some("net".into());
+    // Only the clock's part lists them.
+    turn_to(&mut s, area("Network"), 2, &config);
     assert!(s.codes().is_empty());
 }
 

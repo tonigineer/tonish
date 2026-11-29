@@ -133,9 +133,9 @@ pub(super) fn pull<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("pull", 0.0, 0.9, f32::deserialize(d)?)
 }
 
-/// Below a half, the settings panel's text gets too small to read, and at 3
-/// its card is already 1680 by 1200 pixels, more than a 1920 by 1080
-/// monitor holds.
+/// Below a half, the text of the settings' window gets too small to read,
+/// and at 3 the least that window lays out for, 420 by 360, is already
+/// 1260 by 1080 pixels, as high as a 1920 by 1080 monitor.
 pub(super) fn scale<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("scale", 0.5, 3.0, f32::deserialize(d)?)
 }
@@ -167,8 +167,8 @@ pub(super) fn color<'de, D: Deserializer<'de>>(d: D) -> Result<Rgba, D::Error> {
         .ok_or_else(|| D::Error::custom(format!("color {text:?} is neither #rrggbb nor #rrggbbaa")))
 }
 
-/// The most colours of their own the settings keep, one line of the
-/// settings panel's sheet of colours, which a longer list would make
+/// The most colours of their own the settings keep, one line of the sheet
+/// of colours in the settings' window, which a longer list would make
 /// taller than a column.
 pub const PALETTE: usize = 12;
 
@@ -301,7 +301,7 @@ pub(super) fn paint<'de, D: Deserializer<'de>>(d: D) -> Result<Paint, D::Error> 
     })
 }
 
-/// As the settings read a [`Paint`], for the settings panel, which sets
+/// As the settings read a [`Paint`], for the settings' window, which sets
 /// one.
 pub fn parse_paint(text: &str) -> Option<Paint> {
     if text == "scheme" {
@@ -322,7 +322,8 @@ pub fn paint_text(p: Paint) -> String {
     }
 }
 
-/// As the settings read a colour, for the settings panel, which sets one.
+/// As the settings read a colour, for the settings' window, which sets
+/// one.
 pub fn parse_color(text: &str) -> Option<Rgba> {
     let hex = text.strip_prefix('#')?;
     if !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
@@ -383,6 +384,50 @@ pub(super) fn within<E: Error>(name: &str, least: f32, most: f32, value: f32) ->
             "{name} {value} is outside {least} to {most}"
         )))
     }
+}
+
+/// A time that an older tonish took in milliseconds and this one takes in
+/// seconds, by its path, with the range it keeps to in seconds. No time in
+/// milliseconds that was of any use lies within its range in seconds, so a
+/// value past the range is taken for one from then: the settings name it
+/// as that, and [`Changes`](crate::changes::Changes) reads what the
+/// settings' window wrote in seconds.
+pub struct Seconds {
+    pub path: &'static str,
+    pub least: f32,
+    pub most: f32,
+}
+
+pub const SECONDS: &[Seconds] = &[
+    Seconds {
+        path: "panel.close_after",
+        least: 0.0,
+        most: 10.0,
+    },
+    Seconds {
+        path: "hover.delay",
+        least: 0.0,
+        most: 3.0,
+    },
+    Seconds {
+        path: "notifications.timeout",
+        least: 1.0,
+        most: 30.0,
+    },
+];
+
+/// The time at `path`, one of [`SECONDS`], within its range.
+pub(super) fn seconds<E: Error>(path: &str, value: f32) -> Result<f32, E> {
+    let s = (SECONDS.iter().find(|s| s.path == path))
+        .expect("only the times in SECONDS are checked as seconds");
+    let name = path.rsplit('.').next().unwrap_or(path);
+    if value > s.most {
+        return Err(E::custom(format!(
+            "{name} {value} is outside {} to {}: it is in seconds now, not in milliseconds",
+            s.least, s.most
+        )));
+    }
+    within(name, s.least, s.most, value)
 }
 
 pub(super) fn not_negative<E: Error>(name: &str, value: f32) -> Result<f32, E> {

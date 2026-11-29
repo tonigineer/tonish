@@ -17,11 +17,11 @@ INSIDE = (740 + EMPTY[0], 44 + EMPTY[1])
 PULLED = (740 + EMPTY[0], 441 + EMPTY[1])
 # The grip lies along the middle of the card's edge at the bar, 9 px below it.
 GRIP = (960, 53)
-# The clock's panel as in CLOCK, closing 300 ms after the pointer has gone
+# The clock's panel as in CLOCK, closing 0.3 s after the pointer has gone
 # from it and from the bar.
 CLOSING = (
     'return { widgets = { left = {}, center = { "clock" }, right = {} },'
-    " panel = { close_after = 300 } }"
+    " panel = { close_after = 0.3 } }"
 )
 
 
@@ -182,12 +182,25 @@ def test_a_panel_closes_once_the_pointer_has_gone_from_it_and_the_bar(desktop):
     desktop.wait_for_log("popup closed")
 
 
+def test_max_fps_caps_the_frames_of_a_panel_as_it_opens(desktop):
+    # Without a wobble, so that the count depends on the cap alone.
+    opened(
+        desktop,
+        'return { widgets = { left = {}, center = { "clock" }, right = {} },'
+        " animation = { max_fps = 10, wobble = { amount = 0 } } }",
+    )
+    desktop.wait_until_still(seconds=5)
+    # A second as the panel grows out and comes to rest: some 30 frames
+    # at 60 Hz, 10 at 10 a second.
+    assert 3 <= desktop.draws("popup") <= 15, desktop.logged()
+
+
 def test_a_click_while_the_hover_shows_opens_the_panel_and_keeps_it(desktop):
     """The popup that showed the hover takes the keyboard for the panel,
     and the grab waits until the compositor has that change."""
     desktop.configure(
         'return { widgets = { left = {}, center = { "clock" }, right = {} },'
-        " hover = { delay = 100 } }"
+        " hover = { delay = 0.1 } }"
     )
     desktop.move(*ON_CLOCK)
     desktop.wait_for_log("popup opened")

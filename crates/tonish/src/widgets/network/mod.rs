@@ -34,7 +34,7 @@ use crate::panel::Orientation;
 use crate::units;
 use nm::{Kind, Net};
 use panel::{Hit, Page, Seen, WIDTH};
-use vpn::{State, Vpns};
+use vpn::State;
 
 pub const NAME: &str = "network";
 
@@ -50,10 +50,6 @@ pub struct Network {
     /// The Wi-Fi signal in dBm after the picture on the bar, before the
     /// name.
     signal: bool,
-    /// In the settings, a made-up network where NetworkManager has none,
-    /// and made-up VPNs and a tailnet, so that the widget has a look to
-    /// show.
-    stand_in: bool,
     /// Whether the panel asked the Wi-Fi cards to look for networks, and
     /// the VPNs to be read again, since it opened, which it does once each
     /// time.
@@ -119,16 +115,11 @@ impl Network {
             orientation: fit.orientation,
             label: settings.label && fit.orientation == Orientation::Horizontal,
             signal: settings.signal && fit.orientation == Orientation::Horizontal,
-            stand_in: false,
             opened: Cell::new(false),
             turned: Cell::new(None),
             lit: Cell::new(None),
             wave: Cell::new(None),
         }
-    }
-
-    pub(crate) fn stand_in(&mut self) {
-        self.stand_in = true;
     }
 
     pub(crate) fn across(&self) -> f32 {
@@ -139,35 +130,15 @@ impl Network {
         grown(self.size, v)
     }
 
-    /// The network as read; standing in, the made-up one where none was,
-    /// and for a widget no bar holds, whose reader rests.
+    /// The network, where it was read.
     fn net(&self) -> Option<Net> {
-        match self.read() {
-            Some(Ok(n)) => Some(n),
-            _ => self.stand_in.then(nm::sample),
-        }
-    }
-
-    fn read(&self) -> Option<Result<Net, String>> {
-        if self.stand_in && !nm::followed() {
-            return None;
-        }
-        nm::net()
-    }
-
-    /// The VPNs and Tailscale as read, and standing in, as [`Network::net`]
-    /// has the network.
-    fn vpns(&self) -> Option<Vpns> {
-        match vpn::vpns().filter(|_| !self.stand_in || vpn::followed()) {
-            Some(v) => Some(v),
-            None => self.stand_in.then(vpn::sample),
-        }
+        nm::net()?.ok()
     }
 
     fn seen(&self) -> Option<Seen> {
         Some(Seen {
             net: self.net()?,
-            vpns: self.vpns(),
+            vpns: vpn::vpns(),
         })
     }
 
@@ -260,7 +231,7 @@ impl Widget for Network {
             }
             None => super::Hover::lead(mark, Tone::Faint, "Network", Self::name(&n)),
         };
-        if let Some(v) = self.vpns() {
+        if let Some(v) = vpn::vpns() {
             let (tone, place) = match v.active() {
                 Some(p) => {
                     let name = p.proton().unwrap_or(&p.name);
@@ -303,13 +274,13 @@ impl Widget for Network {
         // The networks in reach, and a file downloaded since, or a change
         // NetworkManager has not told of, looked for once each time it
         // opens.
-        if !self.opened.replace(true) && !self.stand_in {
+        if !self.opened.replace(true) {
             nm::rescan();
             vpn::opened();
         }
         let mut s = Sheet::new(scene, pen, p0, self.size, fade).wide(WIDTH);
         let Some(seen) = self.seen() else {
-            let why = match self.read() {
+            let why = match nm::net() {
                 Some(Err(e)) if e.starts_with("cannot run nmcli") => "nmcli is missing",
                 Some(Err(_)) => "No NetworkManager",
                 _ => "Looking for NetworkManager…",

@@ -1,18 +1,19 @@
-//! The Profile row: a button with the active profile's name, which opens a
-//! sheet of the profiles over the page. A click on one switches to it; New
-//! makes a copy of the active one and switches to that; and on the profile
-//! under the pointer, Rename opens a field in its place, and Delete, for
-//! any but the active one, deletes it.
+//! The profile, at the sidebar's top, since it changes every area: a
+//! button with the active profile's name, which opens a sheet of the
+//! profiles over the window. A click on one switches to it; New makes a
+//! copy of the active one and switches to that; and on the profile under
+//! the pointer, Rename opens a field in its place, and Delete, for any but
+//! the active one, deletes it.
 //!
-//! The panel holds a copy of the shell's profiles, which the shell hands it
-//! after every change, and asks the shell for every change, in
+//! The settings hold a copy of the shell's profiles, which the shell hands
+//! them after every change, and ask the shell for every change, in
 //! [`Response::Profile`].
 
 use renderer::{Circle, Point};
 
 use super::draw::Card;
 use super::field::{Edit, Field, Said};
-use super::layout::{Hit, Placed, contains, picker_rect, rect};
+use super::layout::{Hit, contains, rect};
 use super::*;
 use crate::icons::symbols::Symbol;
 use crate::profiles::{self, Act, Profiles};
@@ -96,7 +97,7 @@ impl Settings {
         self.profiles = profiles;
     }
 
-    /// Whether the profiles' row shows, which it does only beside a
+    /// Whether the profiles' button shows, which it does only beside a
     /// settings file, with the profiles it holds.
     pub(super) fn has_profiles(&self) -> bool {
         self.profiles.is_some()
@@ -147,7 +148,7 @@ impl Settings {
         Hit::Sheet
     }
 
-    /// A press on `hit` at `local`, on a card `size` large, while the
+    /// A press on `hit` at `local`, in a window `size` large, while the
     /// profiles are open.
     pub(super) fn press_profiles(
         &mut self,
@@ -223,9 +224,11 @@ impl Settings {
         }
     }
 
-    /// Row `p`'s button, with the active profile's name.
-    pub(super) fn draw_profiles_button(&self, card: &mut Card, p: &Placed) {
-        let r = picker_rect(p);
+    /// The sidebar's button, with the active profile's name.
+    pub(super) fn draw_profiles_button(&self, card: &mut Card) {
+        let Some(r) = self.profile_rect() else {
+            return;
+        };
         let open = self.profile_list.is_some();
         let a = if self.lit(Hit::ProfilesButton) || open {
             0.1
@@ -238,14 +241,23 @@ impl Settings {
             .profiles
             .as_ref()
             .map_or(profiles::DEFAULT, Profiles::active);
-        let at = card.at(b0.x + 10.0, p.middle);
-        card.write(name, at, Align::Start, self.m.small(), card.ink(0.85));
-        let arrow = card.at(b1.x - 12.0, p.middle);
+        let middle = (b0.y + b1.y) / 2.0;
+        // The name, cut short where it is longer than the button, before
+        // what it is, which says so where no row's label does.
+        let word = "profile";
+        let small = self.m.small();
+        let room = b1.x - b0.x - 46.0 - card.pen.width(word, small);
+        let name = (card.pen).fit_in(crate::fonts::Family::Sans, name, room, self.m.label());
+        let at = card.at(b0.x + 10.0, middle);
+        card.write(&name, at, Align::Start, self.m.label(), card.ink(0.9));
+        let end = card.at(b1.x - 24.0, middle);
+        card.write(word, end, Align::End, small, card.ink(0.45));
+        let arrow = card.at(b1.x - 12.0, middle);
         let ink = card.ink(0.5);
-        card.icon(Symbol::ChevronDown, arrow, self.m.small() + 1.0, ink);
+        card.icon(Symbol::ChevronDown, arrow, small + 1.0, ink);
     }
 
-    /// The open sheet, over the page.
+    /// The open sheet, over the window.
     pub(super) fn draw_profiles(&mut self, card: &mut Card, size: (f32, f32)) {
         let Some(names) = self.profile_list.clone() else {
             return;

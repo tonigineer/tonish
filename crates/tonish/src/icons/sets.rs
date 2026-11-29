@@ -58,7 +58,7 @@ impl IconSet {
         IconSet::Plump,
     ];
 
-    /// As its author names it, which the panel shows.
+    /// As its author names it, which the settings' window shows.
     pub fn name(self) -> &'static str {
         match self {
             IconSet::Tonish => "tonish",
@@ -287,6 +287,9 @@ fn pixelarticons(symbol: Symbol) -> Drawing {
         Symbol::HybridSleep => Own,
         Symbol::SleepThenHibernate => Own,
         Symbol::Cup => File("coffee-alt"),
+        Symbol::Palette => File("colors-swatch"),
+        Symbol::Bar => File("layout-header"),
+        Symbol::Info => File("circle-info"),
         Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
         Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
@@ -370,6 +373,9 @@ fn pepicons(symbol: Symbol) -> Drawing {
         Symbol::HybridSleep => Own,
         Symbol::SleepThenHibernate => Own,
         Symbol::Cup => File("cup"),
+        Symbol::Palette => File("paint-pallet"),
+        Symbol::Bar => Own,
+        Symbol::Info => File("info-circle"),
         Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
         Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
@@ -453,6 +459,9 @@ fn game_icons(symbol: Symbol) -> Drawing {
         Symbol::HybridSleep => Own,
         Symbol::SleepThenHibernate => Own,
         Symbol::Cup => File("coffee-cup"),
+        Symbol::Palette => File("large-paint-brush"),
+        Symbol::Bar => Own,
+        Symbol::Info => File("info"),
         Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
         Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
@@ -536,6 +545,9 @@ fn fluent_emoji(symbol: Symbol) -> Drawing {
         Symbol::HybridSleep => File("zzz"),
         Symbol::SleepThenHibernate => Own,
         Symbol::Cup => File("hot-beverage"),
+        Symbol::Palette => File("artist-palette"),
+        Symbol::Bar => Own,
+        Symbol::Info => File("information"),
         Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
         Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
@@ -619,6 +631,9 @@ fn icon_park(symbol: Symbol) -> Drawing {
         Symbol::HybridSleep => File("sleep"),
         Symbol::SleepThenHibernate => Own,
         Symbol::Cup => File("tea"),
+        Symbol::Palette => File("color-filter"),
+        Symbol::Bar => File("top-bar"),
+        Symbol::Info => File("info"),
         Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
         Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
@@ -702,6 +717,9 @@ fn solar(symbol: Symbol) -> Drawing {
         Symbol::HybridSleep => File("moon-sleep-broken"),
         Symbol::SleepThenHibernate => Own,
         Symbol::Cup => File("cup-hot-broken"),
+        Symbol::Palette => File("palette-broken"),
+        Symbol::Bar => File("panel-top-broken"),
+        Symbol::Info => File("info-circle-broken"),
         Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
         Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
@@ -785,6 +803,9 @@ fn kameleon(symbol: Symbol) -> Drawing {
         Symbol::HybridSleep => Own,
         Symbol::SleepThenHibernate => Own,
         Symbol::Cup => File("tea-cup"),
+        Symbol::Palette => Own,
+        Symbol::Bar => Own,
+        Symbol::Info => Own,
         Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
         Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })
@@ -868,6 +889,9 @@ fn plump(symbol: Symbol) -> Drawing {
         Symbol::HybridSleep => Own,
         Symbol::SleepThenHibernate => Own,
         Symbol::Cup => File("coffee-mug"),
+        Symbol::Palette => File("paint-palette"),
+        Symbol::Bar => File("browser-website-1"),
+        Symbol::Info => File("information-circle"),
         Symbol::LayoutMaster | Symbol::LayoutScrolling | Symbol::LayoutDwindle => Own,
         Symbol::LayoutMonocle | Symbol::LayoutOther => Own,
     })

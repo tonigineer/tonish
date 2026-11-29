@@ -1,0 +1,302 @@
+//! The settings' window: when it opens and closes, what it draws, and the
+//! events on it, which all go to [`Settings`](crate::settings::Settings)
+//! with the window as the box they are laid out in. The compositor places
+//! and sizes it as any window, so nothing here knows where it is, only how
+//! large it was last drawn and which monitor it is on.
+
+use std::collections::HashMap;
+
+use engine::{Button, Cursor, Key, On, OutputId, Paint, Scroll, WindowSpec};
+use jiff::Zoned;
+use renderer::{Point, Rect};
+use tracing::info;
+
+use super::{DEMO_FPS, Monitor, Shell};
+use crate::icons::symbols::Symbols;
+use crate::ipc::SettingsAction;
+use crate::settings;
+use crate::widgets::Pen;
+
+/// The window's class behind the engine's prefix, `tonish-settings`, which
+/// a compositor's window rules name, such as one that floats it.
+const NAME: &str = "settings";
+const TITLE: &str = "tonish settings";
+/// How large it opens where the compositor leaves that to it, as for a
+/// floating window, with room for the sidebar beside one column of groups,
+/// and the least it lays out for, one column with its controls. In tonish's
+/// pixels.
+const SIZE: (u32, u32) = (980, 700);
+const LEAST: (u32, u32) = (420, 360);
+
+/// The settings' window while it is open.
+pub(super) struct Window {
+    /// The monitor it is on, whose settings it shows, since they may differ
+    /// by monitor: where it was asked for until the engine says where the
+    /// compositor put it.
+    output: Option<OutputId>,
+    /// How large it was last drawn, in tonish's pixels, which a press
+    /// lands on.
+    size: (f32, f32),
+}
+
+/// The monitor a window on `output` shows the settings of, or the first
+/// where that one is gone or unknown. A function of the monitors alone, so
+/// that drawing can borrow the fonts and the settings beside them.
+fn monitor_of(monitors: &HashMap<OutputId, Monitor>, output: Option<OutputId>) -> Option<&Monitor> {
+    (output.and_then(|o| monitors.get(&o)))
+        .or_else(|| monitors.iter().min_by_key(|(id, _)| id.0).map(|(_, m)| m))
+}
+
+impl Shell {
+    pub(super) fn window_spec(&self) -> Option<WindowSpec> {
+        self.window.as_ref().map(|_| WindowSpec {
+            name: NAME,
+            title: TITLE.into(),
+            size: SIZE,
+            least: LEAST,
+        })
+    }
+
+    /// The monitor whose settings the window shows.
+    fn window_monitor(&self) -> Option<&Monitor> {
+        monitor_of(&self.monitors, self.window.as_ref()?.output)
+    }
+
+    /// The monitor the window is on, for a message that follows the
+    /// pointer onto it.
+    pub(super) fn window_output(&self) -> Option<OutputId> {
+        self.window_monitor().map(|m| m.output.id)
+    }
+
+    /// The window as the box the settings are laid out in.
+    fn window_rect(&self) -> Option<[Point; 2]> {
+        let (w, h) = self.window.as_ref()?.size;
+        Some([Point::new(0.0, 0.0), Point::new(w, h)])
+    }
+
+    /// Opens the settings, on monitor `output` as far as tonish can tell
+    /// before the compositor places them. Open already, they stay as they
+    /// are: only the compositor can bring a window to the front.
+    pub(super) fn open_window(&mut self, output: Option<OutputId>) {
+        if self.window.is_some() {
+            return;
+        }
+        info!("settings opened");
+        self.window = Some(Window {
+            output,
+            size: (SIZE.0 as f32, SIZE.1 as f32),
+        });
+    }
+
+    /// Closes the settings, with what is open in them.
+    pub(super) fn close_window(&mut self) {
+        if self.window.take().is_none() {
+            return;
+        }
+        info!("settings closed");
+        self.settings.cancel();
+    }
+
+    /// The answer to a message to the settings.
+    pub(super) fn settings_message(&mut self, action: SettingsAction) -> String {
+        let open = self.window.is_some();
+        match action {
+            SettingsAction::Show => return if open { "open" } else { "closed" }.into(),
+            SettingsAction::Open => self.open_window(self.focused_monitor()),
+            SettingsAction::Close => self.close_window(),
+            SettingsAction::Toggle if open => {
+                self.close_window();
+                return "closed".into();
+            }
+            SettingsAction::Toggle => {
+                self.open_window(self.focused_monitor());
+                return "opened".into();
+            }
+        }
+        "ok".into()
+    }
+
+    /// The compositor put the window on monitor `output`, whose settings
+    /// it shows from now.
+    pub(super) fn window_on(&mut self, output: OutputId) {
+        if let Some(w) = &mut self.window
+            && w.output != Some(output)
+        {
+            w.output = Some(output);
+            self.redraw_also(On::Window);
+        }
+    }
+
+    pub(super) fn redraw_window(&mut self) {
+        if self.window.is_some() {
+            self.redraw_also(On::Window);
+        }
+    }
+
+    /// The settings over the whole window, at full strength: a window has
+    /// no opening of tonish's own to fade through.
+    pub(super) fn draw_settings(&mut self, paint: &mut Paint) {
+        let Some(w) = &mut self.window else {
+            return;
+        };
+        w.size = paint.size;
+        let Some(m) = monitor_of(&self.monitors, w.output) else {
+            return;
+        };
+        self.fonts.choose(&m.config.font);
+        let now = Zoned::now();
+        let mut pen = Pen {
+            fonts: &mut self.fonts,
+            theme: &self.theme,
+            scale: paint.scale,
+            now: &now,
+            controls: m.config.controls,
+            icons: Symbols::from_config(&m.config),
+        };
+        let rect = [Point::new(0.0, 0.0), Point::new(w.size.0, w.size.1)];
+        paint.scene.push(Rect {
+            p0: rect[0],
+            p1: rect[1],
+            color: self.theme.surface,
+        });
+        self.settings.draw(
+            paint.scene,
+            rect,
+            1.0,
+            &m.config,
+            m.size(),
+            &self.changes,
+            &mut pen,
+            paint.time,
+        );
+    }
+
+    pub(super) fn window_pressed(&mut self, at: (f32, f32), button: Button) {
+        if button != Button::Left {
+            return;
+        }
+        let Some(rect) = self.window_rect() else {
+            return;
+        };
+        let output = self.window.as_ref().and_then(|w| w.output);
+        let Some(m) = monitor_of(&self.monitors, output) else {
+            return;
+        };
+        let response = self
+            .settings
+            .press(at, rect, &m.config, m.size(), &self.changes);
+        self.respond(response);
+    }
+
+    pub(super) fn window_moved(&mut self, at: (f32, f32)) {
+        let Some(rect) = self.window_rect() else {
+            return;
+        };
+        let dragged = self.settings.drag(at, rect);
+        if self.settings.hover(Some(at), rect, &self.changes) || dragged {
+            self.redraw_also(On::Window);
+        }
+    }
+
+    pub(super) fn window_left(&mut self) {
+        let Some(rect) = self.window_rect() else {
+            return;
+        };
+        if self.settings.hover(None, rect, &self.changes) {
+            self.redraw_also(On::Window);
+        }
+    }
+
+    pub(super) fn window_released(&mut self, button: Button) {
+        if button != Button::Left {
+            return;
+        }
+        let output = self.window.as_ref().and_then(|w| w.output);
+        let Some(m) = monitor_of(&self.monitors, output) else {
+            return;
+        };
+        let response = self.settings.release(&m.config);
+        self.respond(response);
+    }
+
+    pub(super) fn window_scrolled(&mut self, at: (f32, f32), scroll: Scroll) {
+        let Some(rect) = self.window_rect() else {
+            return;
+        };
+        if self.settings.scroll(at, rect, scroll, &self.changes) {
+            self.redraw_also(On::Window);
+        }
+    }
+
+    pub(super) fn window_cursor(&self, at: (f32, f32)) -> Cursor {
+        match self.window_rect() {
+            Some(rect) if self.settings.pressable(at, rect, &self.changes) => Cursor::Pointer,
+            _ => Cursor::Default,
+        }
+    }
+
+    /// A key typed on the window goes to what is open in the settings: the
+    /// field typed into, or with Escape a list or a sheet, which it closes.
+    /// With nothing open, Escape does nothing: the window is no dialog, and
+    /// closes as the compositor's other windows do.
+    pub(super) fn window_key(&mut self, key: Key) {
+        if let Some(response) = self.settings.key(key) {
+            self.respond(response);
+        }
+    }
+
+    /// Whether the settings move by themselves: a part that eases to where
+    /// it was scrolled, or a setting's animation.
+    pub(super) fn window_moving(&self) -> bool {
+        self.window.is_some() && (self.settings.moving() || self.settings.animating())
+    }
+
+    /// The most frames a second the window draws while it moves.
+    pub(super) fn window_fps(&self) -> Option<f32> {
+        let fps = (self.window_monitor())
+            .map(|m| m.config.animation.max_fps)
+            .filter(|fps| *fps > 0.0);
+        // A setting's animation alone looks no smoother at more, and a
+        // window may be as large as the monitor, which at a fast monitor's
+        // rate costs the GPU.
+        if self.settings.animating() && !self.settings.moving() {
+            return Some(fps.map_or(DEMO_FPS, |f| f.min(DEMO_FPS)));
+        }
+        fps
+    }
+
+    /// What the settings ask for, at a press or a key.
+    pub(super) fn respond(&mut self, response: settings::Response) {
+        match response {
+            settings::Response::Nothing => {}
+            settings::Response::Redraw => self.redraw_window(),
+            settings::Response::Change(change) => {
+                // The About area's switches hold while tonish runs, as the
+                // command line's do, and go to no file.
+                let (session, change): (Vec<_>, Vec<_>) = change
+                    .into_iter()
+                    .partition(|(p, _)| p.starts_with("session."));
+                for (path, value) in session {
+                    let on = value == crate::changes::Value::Bool(true);
+                    match path {
+                        "session.draw_always" => crate::about::set_draw_always(on),
+                        "session.cpu_only" => crate::about::set_cpu_only(on),
+                        _ => {}
+                    }
+                    self.redraw_window();
+                }
+                if !change.is_empty() {
+                    self.set(change);
+                }
+                // A change that comes to what the settings were already
+                // draws nothing by itself, but may add or drop a row's arrow.
+                self.redraw_window();
+            }
+            settings::Response::Unset(paths) => {
+                self.unset(&paths);
+                self.redraw_window();
+            }
+            settings::Response::Profile(act) => self.profile_act(act),
+        }
+    }
+}

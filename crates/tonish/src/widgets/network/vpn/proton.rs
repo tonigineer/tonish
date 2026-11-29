@@ -220,6 +220,7 @@ fn country_names() -> HashMap<String, String> {
     names
 }
 
+#[cfg(test)]
 pub(super) fn sample() -> Proton {
     let server = |name: &str, city: &str, country: &str, load| Server {
         name: name.into(),

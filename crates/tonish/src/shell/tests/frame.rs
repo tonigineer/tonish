@@ -310,20 +310,6 @@ fn a_panel_away_from_the_corners_adds_nothing_to_them() {
     assert_eq!(count(&mut shell), count(&mut square), "no shape at all");
 }
 
-/// They round their sheet as the monitor's corners are, and a corner laid
-/// over what that leaves out would show a translucent colour twice there.
-#[test]
-fn the_settings_get_no_second_corner_over_their_own() {
-    let mut shell = shell_on_dp1("return { corners = { radius = 20, color = \"#ff000080\" } }");
-    shell.pressed(bar(), (800.0, 20.0), Button::Right);
-    play(&mut shell, 1.5);
-    assert!(shell.popup.as_ref().unwrap().is_modal());
-    assert_eq!(
-        popup_pixels(&mut shell, &[(0, 0), (1919, 1079)]),
-        [NOTHING; 2]
-    );
-}
-
 /// On a monitor that shows a window in fullscreen, the frame's tiles and
 /// the corners draw nothing, rather than go, which would make the surfaces
 /// after them anew, over the window on Hyprland; they are drawn again as

@@ -234,6 +234,7 @@ impl Shell {
         self.pointer_on = match on {
             On::Surface(output, _) => Some(output),
             On::Popup(output) => Some(output),
+            On::Window => self.window_output(),
         };
     }
 

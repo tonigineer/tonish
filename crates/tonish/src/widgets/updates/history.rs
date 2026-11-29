@@ -75,18 +75,3 @@ pub(super) fn parse(text: &str, today: Date) -> History {
     }
     History { days }
 }
-
-/// A made-up history for the settings' preview, as [`sample`] there.
-///
-/// [`sample`]: super::check::sample
-pub(super) fn sample(today: Date) -> History {
-    let mut h = parse("", today);
-    for (k, day) in h.days.iter_mut().enumerate() {
-        let n = ((k * 37 + 11) % 23) as u32;
-        if n > 4 {
-            day.1 = n * 3;
-            day.2 = 1 + n / 9;
-        }
-    }
-    h
-}

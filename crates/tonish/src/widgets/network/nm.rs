@@ -153,11 +153,6 @@ pub(crate) fn follow(settings: Option<&NetworkSettings>) {
     }
 }
 
-/// Whether a bar holds the widget, without which what was read is stale.
-pub(super) fn followed() -> bool {
-    FOLLOWER.wanted()
-}
-
 fn ask() {
     *lock(&DIRTY) = true;
     WAKE.notify_one();
@@ -644,8 +639,9 @@ pub(super) fn rescan() {
     act(vec!["device".into(), "wifi".into(), "rescan".into()]);
 }
 
-/// For the settings' pictures of the widget: a wired connection up, a VPN,
-/// and a Wi-Fi card in reach of a few networks.
+/// For the tests: a wired connection up, a VPN, and a Wi-Fi card in reach
+/// of a few networks.
+#[cfg(test)]
 pub(super) fn sample() -> Net {
     let device = |name: &str, kind, state, connection: &str, address: &str| Device {
         name: name.into(),

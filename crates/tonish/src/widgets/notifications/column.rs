@@ -88,7 +88,7 @@ impl Look {
             em: c.font.size,
             radius: c.hover.radius,
             inverse: c.hover.inverse_radius,
-            timeout: Duration::from_millis(c.notifications.timeout as u64),
+            timeout: Duration::from_secs_f32(c.notifications.timeout),
             shown: c.notifications.shown as usize,
             popout: c.animation.popout,
             fold: c.animation.fold,
@@ -453,7 +453,7 @@ fn text_across(n: &Notification, look: &Look) -> (f32, f32) {
     (look.g(start), look.g(WIDTH - PAD))
 }
 
-// ── Where it hangs ──────────────────────────────────────────────────────────
+// ── Where it hangs ───────────────────────────────────────────────────────────
 
 /// Where the column hangs: from the bar's inner edge, starting `start`
 /// along it. From a bar along the top or the bottom, its sections stack
@@ -663,7 +663,7 @@ fn local(column: &Column, hang: &Hang, size: (f32, f32)) -> Hang {
     hang.on_surface(p0, size)
 }
 
-// ── Layout ──────────────────────────────────────────────────────────────────
+// ── Layout ───────────────────────────────────────────────────────────────────
 
 /// Each section's place down the stack, as far as it has come out: its
 /// top, and how much of it shows.
@@ -755,7 +755,7 @@ fn hit_on(column: &Column, hang: &Hang, at: (f32, f32)) -> Option<Hit> {
     (column.waiting() > 0 && inside(more)).then_some(Hit::More)
 }
 
-// ── Drawing ─────────────────────────────────────────────────────────────────
+// ── Drawing ──────────────────────────────────────────────────────────────────
 
 /// The column as it is now, on its surface `size` large, in `fill`, the
 /// colour of the bar it hangs from.

@@ -46,8 +46,8 @@ pub use os::Os;
 pub use stats::Stats;
 
 /// The room a widget has across its bar, which it shrinks to fit, on a bar
-/// along any edge, and how much larger it is drawn than on the bar: the
-/// settings' demos show widgets close up.
+/// along any edge, and how much larger it is drawn than on the bar, for a
+/// widget shown close up. On a bar that is 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fit {
     pub orientation: Orientation,
@@ -285,7 +285,7 @@ pub enum BarPress {
 pub enum Pressed {
     Nothing,
     Redraw,
-    /// Sets settings, as the settings panel does, and draws again.
+    /// Sets settings, as the settings' window does, and draws again.
     Change(Vec<(&'static str, crate::changes::Value)>),
     /// Closes the panel and sets settings, as the tray's switch does,
     /// which moves the icon the panel hangs from.
@@ -312,91 +312,112 @@ pub enum Held {
     Away,
 }
 
-/// A kind of widget the bar can hold: the name the settings give it, and
-/// the one the settings panel shows.
+/// A kind of widget the bar can hold: the name the settings file gives it,
+/// and the name and the symbol the settings' window shows it by, among the
+/// bar's widgets. The spacer has no symbol: it is room, and shows nothing.
 pub struct Kind {
     pub name: &'static str,
     pub title: &'static str,
+    pub symbol: Option<Symbol>,
 }
 
 /// Room on the bar, which the lists may name as often as they like.
 pub const SPACER: &str = "spacer";
 
-/// Every widget there is, in the order the settings panel lists them. A
-/// new widget is a module here, a line here, a `Component` it makes in
-/// `panel.rs`, and its settings' rows in `settings/widgets/`.
+/// Every widget there is, in the order the settings' window lists those
+/// on no part of the bar. A new widget is a module here, a line here, a
+/// `Component` it makes in `panel.rs`, and its settings' groups in
+/// `settings/widgets/`, which a part of an area in `settings/areas/` names.
 pub const KINDS: [Kind; 18] = [
     Kind {
         name: "os",
         title: "OS",
+        symbol: Some(Symbol::Terminal),
     },
     Kind {
         name: "launcher",
         title: "Launcher",
+        symbol: Some(Symbol::Search),
     },
     Kind {
         name: "workspaces",
         title: "Workspaces",
+        symbol: Some(Symbol::Layers),
     },
     Kind {
         name: "layout",
         title: "Layout",
+        symbol: Some(Symbol::LayoutMaster),
     },
     Kind {
         name: "net",
         title: "Traffic",
+        symbol: Some(Symbol::Download),
     },
     Kind {
         name: "system",
         title: "System",
+        symbol: Some(Symbol::Cpu),
     },
     Kind {
         name: "gpu",
         title: "GPU",
+        symbol: Some(Symbol::Gpu),
     },
     Kind {
         name: "disks",
         title: "Disks",
+        symbol: Some(Symbol::Drive),
     },
     Kind {
         name: "sound",
         title: "Sound",
+        symbol: Some(Symbol::Speaker(2)),
     },
     Kind {
         name: "brightness",
         title: "Brightness",
+        symbol: Some(Symbol::Sun),
     },
     Kind {
         name: "network",
         title: "Network",
+        symbol: Some(Symbol::Wifi(3)),
     },
     Kind {
         name: "bluetooth",
         title: "Bluetooth",
+        symbol: Some(Symbol::Bluetooth),
     },
     Kind {
         name: "updates",
         title: "Updates",
+        symbol: Some(Symbol::Package),
     },
     Kind {
         name: "notifications",
         title: "Notifications",
+        symbol: Some(Symbol::Bell),
     },
     Kind {
         name: "tray",
         title: "Tray",
+        symbol: Some(Symbol::Container),
     },
     Kind {
         name: "clock",
         title: "Clock",
+        symbol: Some(Symbol::Clock),
     },
     Kind {
         name: "power",
         title: "Power",
+        symbol: Some(Symbol::Power),
     },
     Kind {
         name: SPACER,
         title: "Spacer",
+        symbol: None,
     },
 ];
 
@@ -583,6 +604,98 @@ mod tests {
         t.on_surface = Rgba::from_hex(0xf2f2f3, 1.0);
         let dimmed = t.on_surface.alpha(0.62);
         assert_eq!(toward_light(dimmed, 1.0, &t), t.on_surface);
+    }
+
+    /// Each widget with a hover, with a reading stood in for it where its
+    /// reader reads nothing in the tests, and the system, the GPU and the
+    /// disks with made-up readings: it leads with the figure its widget
+    /// names first, which has a value for the simple form to show, and
+    /// however much the widget knows, its hover is one line simple and no
+    /// taller detailed than the caps let any be, which the GPU's three
+    /// facts under its line would pass.
+    #[test]
+    fn every_widget_s_hover_has_a_lead_and_keeps_to_the_caps() {
+        use crate::config::{Config, HoverDetail, HoverLook};
+        use crate::testing::with_pen;
+        use hover::{Mark, Tone};
+        crate::hyprland::stand_in(crate::hyprland::Desktop::sample());
+        sound::stand_in((0.62, false), (0.8, false));
+        brightness::stand_in(&[("DP-1", Some(50))]);
+        network::show_wifi(70);
+        bluetooth::stand_in();
+        let config = Config::default();
+        let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
+        let now = Zoned::now();
+        let em = config.font.size * config.hover.size;
+        let size = |h: &Hover, detail| {
+            let look = HoverLook {
+                detail,
+                ..config.hover
+            };
+            with_pen(|pen| hover::size(h, pen.fonts, em, &look).1)
+        };
+        // As many facts as the caps let show, two under a line and three
+        // without.
+        let with_facts = |mut h: Hover, n| {
+            for k in 0..n {
+                h = h.fact(Mark::Dot, Tone::Second, format!("Fact {k}"), "1");
+            }
+            h
+        };
+        let lead = Hover::lead(Mark::Dot, Tone::Accent, "Lead", "1");
+        let fullest = with_facts(lead.clone(), 3);
+        let minute = vec![Some(0.0), Some(1.0)];
+        let lined = with_facts(lead.trend(minute, 2, crate::units::percent), 2);
+        let hovers: Vec<_> = (KINDS.iter())
+            .filter_map(|k| {
+                let mut c =
+                    with_pen(|pen| crate::panel::component(k.name, &config, fit, pen.fonts))?;
+                if let crate::panel::Component::Brightness(b) = &mut c {
+                    b.set_monitor("DP-1");
+                }
+                let h = match &c {
+                    crate::panel::Component::Stats(s) => s.hover_of(s.made_up(100.0)),
+                    c => c.widget()?.hover(&now),
+                };
+                Some((k.name, h?))
+            })
+            .collect();
+        for (name, h) in &hovers {
+            assert!(!h.figures()[0].1.is_empty(), "{name}");
+            let tallest = if h.minute().is_some() {
+                &lined
+            } else {
+                &fullest
+            };
+            let tall = size(h, HoverDetail::Detailed);
+            assert!(
+                tall <= size(tallest, HoverDetail::Detailed),
+                "{name}: {tall}"
+            );
+            let line = size(&fullest, HoverDetail::Simple);
+            assert_eq!(size(h, HoverDetail::Simple), line, "{name}");
+        }
+        let leads: Vec<_> = (hovers.iter())
+            .map(|(name, h)| (*name, h.figures()[0].0.to_owned()))
+            .collect();
+        let want = [
+            ("os", "Uptime"),
+            ("launcher", "Launcher"),
+            ("layout", "Layout"),
+            ("net", "Download"),
+            ("system", "CPU"),
+            ("gpu", "GPU"),
+            ("disks", "/"),
+            ("sound", "Output"),
+            ("brightness", "DP-1"),
+            ("network", "Wi-Fi"),
+            ("bluetooth", "Headphones"),
+            ("updates", "Updates"),
+            ("notifications", "Notifications"),
+            ("clock", ""),
+        ]
+        .map(|(name, lead)| (name, lead.to_owned()));
+        assert_eq!(leads, want);
     }
 
     #[test]

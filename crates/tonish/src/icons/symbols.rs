@@ -157,6 +157,12 @@ pub enum Symbol {
     Firmware,
     HybridSleep,
     SleepThenHibernate,
+    /// The settings' areas that no widget's symbol stands for: a painter's
+    /// palette for how tonish looks, a monitor with a bar along its top for
+    /// the bar, and an i in a circle for what tonish says of itself.
+    Palette,
+    Bar,
+    Info,
     /// A cup with steam over it, for staying awake.
     Cup,
     /// An app's logo, for its icon in the tray. No set draws one, so every
@@ -169,7 +175,7 @@ pub enum Symbol {
 }
 
 impl Symbol {
-    pub const ALL: [Symbol; 89] = [
+    pub const ALL: [Symbol; 92] = [
         Symbol::Cpu,
         Symbol::Memory,
         Symbol::Gpu,
@@ -250,6 +256,9 @@ impl Symbol {
         Symbol::HybridSleep,
         Symbol::SleepThenHibernate,
         Symbol::Cup,
+        Symbol::Palette,
+        Symbol::Bar,
+        Symbol::Info,
         Symbol::Logo(Logo::Nextcloud),
         Symbol::Logo(Logo::Steam),
         Symbol::Logo(Logo::AusweisApp),
@@ -408,6 +417,23 @@ impl Symbol {
                 line("M9 17.5V5.75l11.25-2.5V15"),
                 shape(Outline::Circle(6.25, 17.5, 2.75)),
                 shape(Outline::Circle(17.5, 15.0, 2.75)),
+            ],
+            Symbol::Palette => vec![
+                shape(Outline::Path(
+                    "M12 21.25a9.25 9.25 0 0 1 0-18.5a9.25 8.3 0 0 1 9.25 8.3a4.65 4.65 0 0 1-4.65 4.65h-2.1a1.6 1.6 0 0 0-1.3 2.6l.3.35a1.6 1.6 0 0 1-1.5 2.6Z",
+                )),
+                cut(
+                    Outline::Path("M13.4 6.9h.01M17.1 10.6h.01M6.9 12.5h.01M8.75 7.85h.01"),
+                    false,
+                ),
+            ],
+            Symbol::Bar => vec![
+                shape(rect(2.75, 4.75, 18.5, 14.5, 2.5)),
+                cut(Outline::Path("M2.75 9.5h18.5"), false),
+            ],
+            Symbol::Info => vec![
+                shape(Outline::Circle(12.0, 12.0, 9.25)),
+                cut(Outline::Path("M12 11.25v5.25M12 7.75h.01"), false),
             ],
             Symbol::Layers => vec![
                 shape(Outline::Path("M12 3l9 4.75-9 4.75-9-4.75Z")),
@@ -705,7 +731,7 @@ impl IconStyle {
         IconStyle::Glow,
     ];
 
-    /// As the panel shows it.
+    /// As the settings' window shows it.
     pub fn name(self) -> &'static str {
         match self {
             IconStyle::Thin => "Thin",
@@ -1776,7 +1802,7 @@ mod tests {
         }
     }
 
-    // ── Glow's halo ─────────────────────────────────────────────────────────
+    // ── Glow's halo ──────────────────────────────────────────────────────────
 
     /// Glow's halo, `px` across, blurred by resvg's own `feGaussianBlur`
     /// rather than by [`blur`].

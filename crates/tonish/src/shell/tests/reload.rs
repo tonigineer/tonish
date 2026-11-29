@@ -96,8 +96,7 @@ fn a_shell_told_its_program_watches_it_for_a_new_build() {
     assert!(!shell.to_quit(), "not before it has stayed as it is");
 }
 
-/// The settings, opened over the monitor, with the capsules' toggle shown,
-/// on the Bar page.
+/// The settings, open in their window, with the capsules' toggle shown.
 #[test]
 fn a_toggle_on_the_settings_applies_at_once_and_is_kept() {
     let saved = Saved::new("panel", config::DEFAULT);
@@ -112,15 +111,15 @@ fn a_toggle_on_the_settings_applies_at_once_and_is_kept() {
             .show
     };
     shell.pressed(bar(), (960.0, 20.0), Button::Right);
-    play(&mut shell, 1.0);
-    let card = shell.popup.as_ref().unwrap().rect();
-    // Drawn on its page first, which measures what each row does in the
+    let size = window_size(&shell);
+    let window = window_box(size);
+    // Drawn on its part first, which measures what each row says in the
     // font, and moves the rows below to make room for the lines.
-    shell.settings.toggle_on("widgets.capsule.show", card);
-    play(&mut shell, 1.0);
-    let toggle = shell.settings.toggle_on("widgets.capsule.show", card);
+    shell.settings.toggle_on("widgets.capsule.show", window);
+    draw_window(&mut shell, size);
+    let toggle = shell.settings.toggle_on("widgets.capsule.show", window);
     assert!(!capsules(&shell));
-    shell.pressed(POPUP, toggle, Button::Left);
+    shell.pressed(WINDOW, toggle, Button::Left);
     let changes = saved.path().with_file_name(changes::FILE);
     let kept = fs::read_to_string(&changes);
     // The write comes back as a change of the file, which changes nothing.
@@ -128,14 +127,14 @@ fn a_toggle_on_the_settings_applies_at_once_and_is_kept() {
     assert!(capsules(&shell));
     assert!(kept.unwrap().contains("show = true"));
     assert!(!again);
-    // The dot before it, in its group's inset, drops it again.
-    let dot = shell.settings.unset_on("widgets.capsule.show", card);
-    shell.pressed(POPUP, dot, Button::Left);
+    // The arrow before it, in its group's inset, drops it again.
+    let arrow = shell.settings.unset_on("widgets.capsule.show", window);
+    shell.pressed(WINDOW, arrow, Button::Left);
     assert!(!capsules(&shell));
 }
 
 #[test]
-fn the_settings_panel_s_changes_are_read_with_the_settings() {
+fn the_changes_the_settings_made_are_read_with_the_settings() {
     let saved = Saved::new("changes", config::DEFAULT);
     let changes = "return { bar = { thickness = 50 } }";
     fs::write(saved.path().with_file_name(changes::FILE), changes).unwrap();
@@ -144,7 +143,7 @@ fn the_settings_panel_s_changes_are_read_with_the_settings() {
 }
 
 /// A `changes.luau` written before `hover.detail` keeps its choice, and
-/// the next write of the panel's changes leaves the old name out.
+/// the next write of the settings' changes leaves the old name out.
 #[test]
 fn setting_the_detail_removes_the_old_layout() {
     let saved = Saved::new("detail", config::DEFAULT);

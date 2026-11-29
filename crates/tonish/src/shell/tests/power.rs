@@ -41,9 +41,9 @@ fn the_power_menu_is_drawn_at_every_frame_while_it_moves_or_counts_down() {
     play(&mut shell, 0.0);
     assert!(shell.animating(POPUP), "its rows rise");
     assert!(rests(&mut shell), "in their places");
-    shell.key(Key::Char('L'));
+    shell.key(POPUP, Key::Char('L'));
     assert!(shell.animating(POPUP), "counting");
-    shell.key(Key::Escape);
+    shell.key(POPUP, Key::Escape);
     assert!(rests(&mut shell), "stopped");
 }
 
@@ -126,7 +126,7 @@ fn a_key_starts_the_idle_time_again() {
     let mut shell = opened_by_message();
     let opened = shell.power_due().unwrap();
     std::thread::sleep(Duration::from_millis(50));
-    shell.key(Key::Down);
+    shell.key(POPUP, Key::Down);
     let keyed = shell.power_due().unwrap();
     assert!(keyed >= opened + Duration::from_millis(50));
     past_100_ms(&mut shell);
@@ -143,7 +143,7 @@ fn the_pointer_resting_on_the_menu_holds_it_open() {
     past_100_ms(&mut shell);
     assert!(open(&shell));
     // A key with the pointer on it holds it too.
-    shell.key(Key::Down);
+    shell.key(POPUP, Key::Down);
     past_100_ms(&mut shell);
     assert!(open(&shell));
 }
@@ -192,10 +192,10 @@ fn the_pointer_on_its_bar_is_not_on_the_menu() {
 #[test]
 fn a_countdown_holds_the_menu_open_past_the_idle_time() {
     let mut shell = opened_by_message();
-    shell.key(Key::Char('L'));
+    shell.key(POPUP, Key::Char('L'));
     past_100_ms(&mut shell);
     assert!(open(&shell));
-    shell.key(Key::Escape);
+    shell.key(POPUP, Key::Escape);
     shell.to_redraw();
     assert!(open(&shell), "stopped");
     past_100_ms(&mut shell);
@@ -215,7 +215,7 @@ fn an_idle_time_of_0_keeps_the_menu_open() {
 /// at 0 nothing does.
 #[test]
 fn panel_close_after_leaves_the_power_menu_alone() {
-    let (mut shell, _, _) = opened_by_click(&idle_after(0.0, "panel = { close_after = 50 }"));
+    let (mut shell, _, _) = opened_by_click(&idle_after(0.0, "panel = { close_after = 0.05 }"));
     assert_eq!(shell.close_after(), None);
     play(&mut shell, 0.5);
     let at = on_menu(&shell);

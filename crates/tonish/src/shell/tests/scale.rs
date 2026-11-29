@@ -39,21 +39,6 @@ fn a_new_scale_asks_for_the_surfaces_again_at_their_new_zoom() {
     assert_eq!(shell.monitor(OutputId(1)).unwrap().size(), (960.0, 540.0));
 }
 
-/// The settings cover the monitor again at a new scale, of its size in
-/// tonish's pixels now.
-#[test]
-fn the_settings_cover_the_monitor_again_at_a_new_scale() {
-    let saved = Saved::new("rescaled", "return {}");
-    let mut shell = saved.shell();
-    shell.pressed(bar(), (800.0, 20.0), Button::Right);
-    play(&mut shell, 1.0);
-    assert_eq!(card_rect(&shell), (0.0, 0.0, 1920.0, 1080.0));
-    assert!(saved.save(&mut shell, "return { scale = 1.5 }"));
-    play(&mut shell, 1.5);
-    assert_eq!(card_rect(&shell), (0.0, 0.0, 1280.0, 720.0));
-    assert_eq!(shell.popup().unwrap().size, (1280, 720));
-}
-
 #[test]
 fn a_card_hung_again_at_a_new_scale_gets_a_popup_of_the_new_size() {
     let saved = Saved::new("rehung", &clock_and(""));

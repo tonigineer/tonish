@@ -151,11 +151,6 @@ pub(crate) fn follow(settings: Option<&UpdatesSettings>) {
     }
 }
 
-/// Whether a bar holds the widget, without which what was read is stale.
-pub(super) fn followed() -> bool {
-    lock(&WAITING).wanted
-}
-
 /// Whether they or the update's output changed since this was last asked,
 /// which the shell asks after each nudge, to draw the widget again.
 pub(crate) fn changed() -> bool {
@@ -260,33 +255,6 @@ fn run(program: &str, args: &[&str]) -> String {
             debug!(program, "cannot check for updates: {e}");
             String::new()
         }
-    }
-}
-
-/// For the settings' pictures of the widget: three updates, one of them
-/// the AUR's, and a news item.
-pub(super) fn sample() -> Updates {
-    let package = |name: &str, old: &str, new: &str, aur| Package {
-        name: name.into(),
-        old: old.into(),
-        new: new.into(),
-        aur,
-    };
-    Updates {
-        packages: vec![
-            package("linux", "6.17.8.arch1-1", "6.17.9.arch1-1", false),
-            package("mesa", "1:25.2.6-1", "1:25.2.7-1", false),
-            package("zen-browser-bin", "1.17.8b-1", "1.17.9b-1", true),
-        ],
-        news: vec![News {
-            title: "Arch Linux news".into(),
-            date: "21 Nov".into(),
-            link: String::new(),
-            body: vec![Block::Text("What the news says.".into())],
-        }],
-        history: Some(history::sample(Zoned::now().date())),
-        checked: Some("10:32".into()),
-        checking: false,
     }
 }
 

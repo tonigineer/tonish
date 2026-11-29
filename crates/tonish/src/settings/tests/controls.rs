@@ -168,11 +168,9 @@ fn the_pointer_lights_what_it_is_on_and_only_a_change_needs_a_frame() {
 
 #[test]
 fn every_look_fits_in_the_picker() {
-    let mut s = Settings {
-        picking: Some(Kind::Family),
-        ..Settings::default()
-    };
-    scroll_to(&mut s, size(), 4);
+    let mut s = Settings::default();
+    show(&mut s, "controls");
+    s.picking = Some(Kind::Family);
     let sheet @ [s0, s1] = s.sheet(size());
     for i in 0..Look::ALL.len() {
         let [a, b] = look_rect(sheet, Kind::Family, i);

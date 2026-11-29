@@ -76,7 +76,7 @@ impl Network {
         let Some(n) = self.net() else {
             return;
         };
-        let v = self.vpns();
+        let v = super::vpn::vpns();
         let after = self.after(&n);
         let k = self.k;
         let slot = self.side * k;

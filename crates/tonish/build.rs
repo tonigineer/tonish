@@ -1,5 +1,5 @@
 //! The commit tonish was built from, when and in which profile, for the
-//! settings' About page.
+//! settings' About area.
 
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};

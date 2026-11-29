@@ -7,7 +7,7 @@
 
 use smithay_client_toolkit::shell::wlr_layer::Anchor;
 
-use crate::app::{PopupSpec, SurfaceSpec};
+use crate::app::{PopupSpec, SurfaceSpec, WindowSpec};
 
 fn edge(at: i32, zoom: f32) -> i32 {
     (at as f32 * zoom).round() as i32
@@ -102,6 +102,25 @@ pub(super) fn popup(spec: PopupSpec, zoom: f32) -> PopupSpec {
             })
             .collect(),
         parent_at: on(spec.parent_at),
+        ..spec
+    }
+}
+
+/// A window has no place of its own, so only its lengths round, and none
+/// to nothing.
+pub(super) fn window(spec: WindowSpec, zoom: f32) -> WindowSpec {
+    if zoom == 1.0 {
+        return spec;
+    }
+    let on = |(w, h): (u32, u32)| {
+        (
+            edge(w as i32, zoom).max(1) as u32,
+            edge(h as i32, zoom).max(1) as u32,
+        )
+    };
+    WindowSpec {
+        size: on(spec.size),
+        least: on(spec.least),
         ..spec
     }
 }
@@ -203,6 +222,21 @@ mod tests {
         };
         let zoomed = surface(room, 0.4);
         assert_eq!((zoomed.size, zoomed.exclusive), ((1, 1), 1));
+    }
+
+    #[test]
+    fn a_window_s_size_and_its_least_grow_with_the_zoom_and_never_to_nothing() {
+        let window = WindowSpec {
+            name: "settings",
+            title: "settings".into(),
+            size: (980, 700),
+            least: (420, 1),
+        };
+        assert_eq!(super::window(window.clone(), 1.0), window);
+        let zoomed = super::window(window.clone(), 1.5);
+        assert_eq!((zoomed.size, zoomed.least), ((1470, 1050), (630, 2)));
+        assert_eq!((zoomed.name, &zoomed.title), (window.name, &window.title));
+        assert_eq!(super::window(window, 0.4).least, (168, 1));
     }
 
     #[test]

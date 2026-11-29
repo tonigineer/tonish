@@ -29,13 +29,8 @@ impl Card {
         self.grow = Spring::new(0.0);
     }
 
-    /// A modal card has no grip to pull it by.
     pub fn on_grip(&self, at: (f32, f32)) -> bool {
-        !self.closing()
-            && !self.modal
-            && !self.passive
-            && !self.bare
-            && self.pose().on_grip(&self.edge, at)
+        !self.closing() && !self.passive && !self.bare && self.pose().on_grip(&self.edge, at)
     }
 
     pub fn bare(&mut self, bare: bool) {
@@ -68,22 +63,6 @@ impl Card {
     pub fn cover(&mut self, cover: bool) {
         self.covers = cover;
         self.step(0.0);
-    }
-
-    /// Makes it a modal card, `size` large, resting at once with its middle
-    /// at `middle` on the monitor, free of every edge: as it opens, or again
-    /// where the room it sits in has changed. The shell draws its zoom from
-    /// how far it has grown.
-    pub fn modal(&mut self, size: (f32, f32), middle: (f32, f32)) {
-        self.modal = true;
-        self.held = None;
-        self.size = size;
-        self.sized = (Spring::new(size.0), Spring::new(size.1));
-        self.float(middle, true);
-    }
-
-    pub fn is_modal(&self) -> bool {
-        self.modal
     }
 
     /// Over the button that closes it, or its pin while pinned, which

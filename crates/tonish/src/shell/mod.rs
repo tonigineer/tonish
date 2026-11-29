@@ -18,6 +18,7 @@ mod reload;
 mod screen;
 #[cfg(test)]
 mod tests;
+mod window;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -53,7 +54,8 @@ pub struct Shell {
     /// The desktop's light or dark preference, read the first time a mode
     /// of Auto needs it, and again whenever dconf's database changes.
     desktop_light: Option<bool>,
-    /// When the About page's figures are next taken, while it shows.
+    /// When tonish's own figures are next taken, while the settings' About
+    /// area or the OS widget's panel shows them.
     live_due: Option<Instant>,
     /// The card open now was opened by a key, as `tonish msg vim` does: it
     /// has the keyboard without the grab, until a press, and stays until
@@ -84,9 +86,12 @@ pub struct Shell {
     others: Vec<cards::Open>,
     /// Cards to fold once the cards docked to them have folded.
     fold_after: Vec<u64>,
-    /// The settings panel's page and held slider, kept between openings.
+    /// What the settings show and how far each part is scrolled, kept
+    /// between openings.
     settings: settings::Settings,
-    /// What the settings panel changed, over the settings: the active
+    /// The settings' window, while they are open.
+    window: Option<window::Window>,
+    /// What the settings changed, over the settings file: the active
     /// profile's changes.
     changes: Changes,
     /// The profiles beside the settings file; none with the built-in
@@ -179,13 +184,13 @@ const THEME_FADE: Duration = Duration::from_millis(300);
 /// The longest a folded card waits for its bar's surface.
 const HANDING_BACK: Duration = Duration::from_millis(250);
 
-/// How often the settings' About page takes its figures again, on a timer
-/// of its own rather than by drawing the card that often, which would hold
-/// back every other frame of it.
+/// How often tonish's own figures are taken again while they show, on a
+/// timer of its own rather than by drawing what shows them that often,
+/// which would hold back every other frame of it.
 const LIVE_EVERY: Duration = Duration::from_millis(500);
 
 /// The most frames a second for a setting's animation on the settings,
-/// which are large, while nothing else on them moves.
+/// whose window may be large, while nothing else on them moves.
 const DEMO_FPS: f32 = 60.0;
 
 /// What the settings made of a monitor, kept to tell a save that changes
@@ -255,8 +260,6 @@ enum Extra {
 /// What the open card shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Content {
-    /// The settings, which a right-click on the bar opens.
-    Settings,
     /// A widget's panel, by the widget's name.
     Widget(&'static str),
     /// What a widget shows while the pointer rests on it, on a card that
@@ -287,11 +290,13 @@ impl Shell {
             monitors: HashMap::new(),
             redraw: Redraw::Nothing,
             popup: None,
-            content: Content::Settings,
+            // No widget's, until the first card opens.
+            content: Content::Widget(""),
             leaving: None,
             others: Vec::new(),
             fold_after: Vec::new(),
             settings: settings::Settings::default(),
+            window: None,
             changes: Changes::default(),
             profiles: None,
             hud: Hud::default(),
@@ -334,7 +339,7 @@ impl Shell {
         // The panel's changes are its own: broken by a hand, they go, and
         // the settings come up without them, rather than not at all.
         let changes = Changes::read(&path.with_file_name(changes::FILE)).unwrap_or_else(|e| {
-            warn!("leaving out the settings panel's changes: {e}");
+            warn!("leaving out the settings' changes: {e}");
             Changes::default()
         });
         let mut shell = Self {
@@ -366,31 +371,21 @@ impl Shell {
             .map(|(id, _)| *id)
     }
 
-    /// Whether the settings run a setting's animation.
-    fn demo(&self) -> bool {
-        self.content == Content::Settings
-            && self.settings.animating()
-            && self
-                .popup
-                .as_ref()
-                .is_some_and(|p| p.is_modal() && !p.gone())
+    /// Whether the OS widget's panel shows, which tells of tonish from the
+    /// figures the settings' About area shows.
+    fn os_panel(&self) -> bool {
+        self.content == Content::Widget(crate::widgets::os::NAME)
+            && self.popup.as_ref().is_some_and(|p| !p.closing())
     }
 
-    /// Whether the settings show the About page, whose figures change as
-    /// they are drawn.
-    /// While the About page shows, or the OS widget's panel, which tells
-    /// of tonish from the same figures.
+    /// Whether tonish's own figures show, which change as they are drawn:
+    /// on the settings' About area, or on the OS widget's panel.
     fn live(&self) -> bool {
-        let shows = match self.content {
-            Content::Settings => self.settings.live(),
-            Content::Widget(name) => name == crate::widgets::os::NAME,
-            _ => false,
-        };
-        shows && self.popup.as_ref().is_some_and(|p| !p.closing())
+        (self.window.is_some() && self.settings.live()) || self.os_panel()
     }
 
-    /// The About page's figures again, and the card drawn with them, when
-    /// they are due.
+    /// Tonish's own figures again, and what shows them drawn with them,
+    /// when they are due.
     fn refresh_about(&mut self) {
         if !self.live() {
             self.live_due = None;
@@ -421,7 +416,12 @@ impl Shell {
             crate::widgets::stats::own_gpu()
         };
         crate::about::set_figures(figures);
-        self.draw_popup_again();
+        if self.os_panel() {
+            self.draw_popup_again();
+        }
+        if self.settings.live() {
+            self.redraw_window();
+        }
     }
 
     /// The surfaces of the shell's own on `monitor`, in the order they come

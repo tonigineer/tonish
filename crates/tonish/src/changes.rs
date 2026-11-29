@@ -1,7 +1,7 @@
-//! What the settings panel changes, in a file of its own beside the user's,
-//! `changes.luau`, which goes over it. The user's file is a script that may
-//! work a setting out, such as a length from the monitor's width, which no
-//! panel could write back into it; a value set beside it can.
+//! What the settings' window changes, in a file of its own beside the
+//! user's, `changes.luau`, which goes over it. The user's file is a script
+//! that may work a setting out, such as a length from the monitor's width,
+//! which no window could write back into it; a value set beside it can.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -9,7 +9,7 @@ use std::path::Path;
 
 use mlua::{Lua, Table, Value as LuaValue};
 
-/// A setting's value, as the panel sets it.
+/// A setting's value, as the window sets it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Number(f32),
@@ -63,10 +63,10 @@ fn inside(key: &str, path: &str) -> bool {
 pub const FILE: &str = "changes.luau";
 
 const HEADER: &str = "\
--- The settings panel writes this file, and tonish reads it after config.luau
--- beside it: what it sets goes over what config.luau sets. Delete a line, or
--- press the dot before its setting on the panel, to let config.luau decide
--- again.
+-- The settings' window writes this file, and tonish reads it after
+-- config.luau beside it: what it sets goes over what config.luau sets. Delete
+-- a line, or press the arrow before its setting in the window, to let
+-- config.luau decide again.
 ";
 
 impl Changes {
@@ -122,7 +122,7 @@ impl Changes {
     /// Its settings without the [`RETIRED`](crate::config::RETIRED) ones,
     /// and its parts of the bar without the
     /// [`RETIRED_WIDGETS`](crate::config::RETIRED_WIDGETS), which an older
-    /// settings panel wrote, so that the next write leaves them out.
+    /// tonish's settings wrote, so that the next write leaves them out.
     fn retire(&mut self) {
         for path in crate::config::RETIRED {
             self.unset(path);
@@ -130,6 +130,19 @@ impl Changes {
         for part in ["widgets.left", "widgets.center", "widgets.right"] {
             if let Some(Value::List(names)) = self.0.get_mut(part) {
                 names.retain(|n| !crate::config::RETIRED_WIDGETS.contains(&n.as_str()));
+            }
+        }
+    }
+
+    /// Its times that an older tonish's settings wrote in milliseconds, in
+    /// seconds, as [`SECONDS`](crate::config::SECONDS) tells them apart, so
+    /// that they keep working, and the next write holds them in seconds.
+    fn in_seconds(&mut self) {
+        for s in crate::config::SECONDS {
+            if let Some(Value::Number(n)) = self.0.get_mut(s.path)
+                && *n > s.most
+            {
+                *n /= 1000.0;
             }
         }
     }
@@ -183,6 +196,7 @@ impl Changes {
         flatten(&table, "", &mut changes)?;
         changes.rename();
         changes.retire();
+        changes.in_seconds();
         Ok(changes)
     }
 
@@ -241,7 +255,7 @@ fn flatten(table: &Table, prefix: &str, into: &mut Changes) -> Result<(), String
 }
 
 /// As Luau writes it: a whole number without a point, and a fraction to at
-/// most three places, as the panel's steps are.
+/// most three places, as the sliders' steps are.
 fn literal(value: &Value) -> String {
     match value {
         Value::Number(n) if n.fract() == 0.0 => format!("{n:.0}"),
@@ -291,6 +305,27 @@ mod tests {
         c.set("bar.radius", Value::Number(4.0));
         assert_eq!(c.0.len(), 2, "{:?}", c.0);
         assert!(c.sets("bar.thickness"));
+    }
+
+    /// As the settings of a tonish wrote them that took the three times in
+    /// milliseconds.
+    #[test]
+    fn a_time_the_settings_wrote_in_milliseconds_is_read_in_seconds() {
+        let old = "return { panel = { close_after = 2500 }, hover = { delay = 500 },
+            notifications = { timeout = 8000 } }";
+        let c = Changes::parse(old).unwrap();
+        let times = |c: &Changes| {
+            ["panel.close_after", "hover.delay", "notifications.timeout"]
+                .map(|path| c.0.get(path).cloned())
+                .map(|v| v.map_or(f32::NAN, |v| v.number()))
+        };
+        assert_eq!(times(&c), [2.5, 0.5, 8.0]);
+        // Written again they are in seconds, which reads as it is, at the
+        // ends of their ranges too.
+        assert_eq!(times(&Changes::parse(&c.luau()).unwrap()), [2.5, 0.5, 8.0]);
+        let ends = "return { panel = { close_after = 10 }, hover = { delay = 3 },
+            notifications = { timeout = 30 } }";
+        assert_eq!(times(&Changes::parse(ends).unwrap()), [10.0, 3.0, 30.0]);
     }
 
     fn some() -> Changes {
@@ -343,7 +378,7 @@ mod tests {
         );
     }
 
-    /// So that the settings panel's row finds it, and writes it back by
+    /// So that the settings' row finds it, and writes it back by
     /// the new name alone; but a value the old name can't have stays, for
     /// the settings to name as wrong.
     #[test]
@@ -363,7 +398,7 @@ mod tests {
         assert!(wrong.sets("hover.layout") && !wrong.sets("hover.detail"));
     }
 
-    /// A setting an older settings panel wrote, which this tonish lacks:
+    /// A setting an older tonish's settings wrote, which this tonish lacks:
     /// left out, and the rest kept.
     #[test]
     fn a_write_leaves_a_retired_setting_out() {
@@ -373,7 +408,7 @@ mod tests {
         assert!(!c.luau().contains("gap"), "{}", c.luau());
     }
 
-    /// The switch, as an older settings panel wrote it: its section and its
+    /// The switch, as an older tonish's settings wrote it: its section and its
     /// place on the bar left out, and the rest of the bar kept.
     #[test]
     fn a_write_leaves_a_retired_widget_off_the_bar() {
@@ -388,7 +423,7 @@ mod tests {
         assert!(!c.luau().contains("switch"), "{}", c.luau());
     }
 
-    /// The VPN's widget, as an older settings panel wrote it, which the
+    /// The VPN's widget, as an older tonish's settings wrote it, which the
     /// network's took in: its section and its place on the bar left out,
     /// the network kept.
     #[test]

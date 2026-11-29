@@ -14,7 +14,9 @@ use std::sync::Mutex;
 
 use renderer::Point;
 
-pub(super) use link::{Profile, State, Vpns, act, changed, follow, followed, sample, vpns};
+#[cfg(test)]
+pub(super) use link::sample;
+pub(super) use link::{Profile, State, Vpns, act, changed, follow, vpns};
 use proton::Country;
 
 use super::panel::{BOTTOM, FIELD, List, TILE_FOOT, TITLE, TOP, draw_group};

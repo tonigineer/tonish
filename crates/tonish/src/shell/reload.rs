@@ -10,7 +10,6 @@ use crate::config::{self, Config};
 use crate::hud;
 use crate::liquid;
 use crate::profiles::{self, Profiles};
-use crate::settings;
 
 /// Where open cards hang, by their ids, as [`Shell::hangs`] records it: the
 /// monitor and the panel's place among its panels, or `None` for a card
@@ -18,7 +17,7 @@ use crate::settings;
 pub(super) struct Hangs(HashMap<u64, Option<(OutputId, usize)>>);
 
 impl Shell {
-    /// The changes file beside the settings, where the settings panel
+    /// The changes file beside the settings, where the settings' window
     /// writes. None with the built-in settings, which have no file.
     pub(super) fn changes_file(&self) -> Option<PathBuf> {
         Some(self.file.as_ref()?.with_file_name(changes::FILE))
@@ -190,7 +189,7 @@ impl Shell {
                 Ok(changes) if changes == self.changes => return false,
                 Ok(changes) => self.changes = changes,
                 Err(e) => {
-                    warn!("keeping the settings panel's changes from before: {e}");
+                    warn!("keeping the settings' changes from before: {e}");
                     return false;
                 }
             }
@@ -206,12 +205,12 @@ impl Shell {
     }
 
     /// As [`Shell::apply`], with the script it has, for when only the
-    /// settings panel's changes changed.
+    /// changes of the settings' window changed.
     pub(super) fn apply_again(&mut self, file: &Path) -> bool {
         self.apply(self.source.clone(), self.chunk.clone(), file)
     }
 
-    /// The settings `source`, with the panel's changes over them, for every
+    /// The settings `source`, with the window's changes over them, for every
     /// monitor: kept only if they run for all of them, so that none is
     /// left with the settings from before while the others take the new
     /// ones. Returns whether anything changed, after which the surfaces are
@@ -307,7 +306,7 @@ impl Shell {
         }
     }
 
-    /// Sets what the settings panel changed.
+    /// Sets what the settings' window changed.
     pub(super) fn set(&mut self, change: Vec<(&'static str, changes::Value)>) {
         for (path, value) in change {
             self.changes.set(path, value);
@@ -315,16 +314,16 @@ impl Shell {
         self.keep();
     }
 
-    /// Drops what the settings panel set for `paths`, and inside each, with
-    /// one write of the file.
-    fn unset(&mut self, paths: &[&str]) {
+    /// Drops what the settings' window set for `paths`, and inside each,
+    /// with one write of the file.
+    pub(super) fn unset(&mut self, paths: &[&str]) {
         for path in paths {
             self.changes.unset(path);
         }
         self.keep();
     }
 
-    /// Writes what the settings panel changed beside the settings, and
+    /// Writes what the settings' window changed beside the settings, and
     /// applies it at once, rather than when the write comes back as a change
     /// of the file. The engine asks for the surfaces again, as after any
     /// change.
@@ -332,7 +331,7 @@ impl Shell {
         if let Some(file) = self.changes_file()
             && let Err(e) = self.changes.write(&file)
         {
-            warn!(file = %file.display(), "cannot keep the settings panel's changes: {e}");
+            warn!(file = %file.display(), "cannot keep the settings' changes: {e}");
         }
         let file = self
             .changes_file()
@@ -367,43 +366,6 @@ impl Shell {
         // new scale changes as a new monitor does.
         p.spec.size = place.spec.size;
         p.reframe(place.docks);
-        // `reframe` leaves a free card where it is, and the settings are
-        // free of every edge.
-        if p.is_modal()
-            && let Some((size, middle)) = self.modal_place(output)
-        {
-            p.modal(size, middle);
-        }
         true
-    }
-
-    /// What the settings panel asks for, at a press or a key.
-    pub(super) fn respond(&mut self, response: settings::Response) {
-        match response {
-            settings::Response::Nothing => {}
-            settings::Response::Redraw => self.draw_popup_again(),
-            settings::Response::Close => self.close(),
-            settings::Response::Change(change) => {
-                // The About page's switches hold while tonish runs, as the
-                // command line's do, and go to no file.
-                let (session, change): (Vec<_>, Vec<_>) = change
-                    .into_iter()
-                    .partition(|(p, _)| p.starts_with("session."));
-                for (path, value) in session {
-                    let on = value == changes::Value::Bool(true);
-                    match path {
-                        "session.draw_always" => crate::about::set_draw_always(on),
-                        "session.cpu_only" => crate::about::set_cpu_only(on),
-                        _ => {}
-                    }
-                    self.draw_popup_again();
-                }
-                if !change.is_empty() {
-                    self.set(change);
-                }
-            }
-            settings::Response::Unset(paths) => self.unset(&paths),
-            settings::Response::Profile(act) => self.profile_act(act),
-        }
     }
 }

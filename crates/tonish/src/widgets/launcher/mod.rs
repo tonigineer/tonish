@@ -102,9 +102,9 @@ pub struct Launcher {
     orientation: Orientation,
     /// Without it, the widget takes no room on the bar.
     icon: bool,
-    /// How far the field grows over the bar as it opens. Only the bar's own
-    /// launcher has one: the settings' strip makes launchers of its own,
-    /// which stay shut.
+    /// How far the field grows over the bar as it opens, which the bar
+    /// gives the launcher it holds. One no bar holds has none, and stays
+    /// shut.
     pub room: Option<LauncherRoom>,
     width: f32,
     placeholder: String,
@@ -132,10 +132,9 @@ impl Launcher {
         self.side.max(self.size * super::LINE) * self.k
     }
 
-    /// One drawn as `settings` have it. What it finds and runs follows
-    /// the bar's, which [`configure`] sets, since the settings panel draws
-    /// launchers of its own, on a bar that runs along the top wherever the
-    /// real one runs.
+    /// One drawn as `settings` have it. What it finds and runs is not its
+    /// own: every monitor's bar makes a launcher, and they share the one
+    /// state that [`configure`] sets.
     pub fn new(
         settings: &config::LauncherSettings,
         symbols: &Symbols,
@@ -210,8 +209,7 @@ impl Launcher {
     }
 
     /// How far the field has opened on the bar being drawn or pressed, from
-    /// 0 to 1: shut on another monitor's, on the settings' strip, and
-    /// wherever the card holds it.
+    /// 0 to 1: shut on another monitor's, and wherever the card holds it.
     pub(crate) fn opened(&self) -> f32 {
         if self.room_on_bar().is_none() {
             return 0.0;

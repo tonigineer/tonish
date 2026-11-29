@@ -529,8 +529,7 @@ pub fn corner(scene: &mut Scene, toward: (f32, f32), radius: f32, color: Rgba) {
 /// whose top left lies at `origin` on a monitor `screen` large, both in
 /// logical pixels, at `scale` physical pixels to one: at the monitor's top
 /// left for the popup, which covers it, and above its bottom edge for the
-/// sound's line along it. The shapes in `keep` round their own corners, and
-/// are left out.
+/// sound's line along it.
 ///
 /// Each corner is laid over the box of what reaches into it alone: one in a
 /// translucent `color` laid where the surface shows nothing would lie over
@@ -540,7 +539,6 @@ pub fn corner(scene: &mut Scene, toward: (f32, f32), radius: f32, color: Rgba) {
 /// neither the CPU rasteriser nor the GPU has.
 pub fn corners_over(
     scene: &mut Scene,
-    keep: std::ops::Range<usize>,
     screen: (f32, f32),
     origin: (f32, f32),
     radius: f32,
@@ -552,9 +550,8 @@ pub fn corners_over(
             let at = corner_at(toward, screen);
             let at = Point::new(at.x - origin.0, at.y - origin.1);
             let ([s0, s1], _) = corner_square(at, toward, radius);
-            let [r0, r1] = (scene.shapes.iter().enumerate())
-                .filter(|(i, _)| !keep.contains(i))
-                .map(|(_, shape)| shape.bounds())
+            let [r0, r1] = (scene.shapes.iter())
+                .map(|shape| shape.bounds())
                 .filter(|[b0, b1]| b0.x < s1.x && s0.x < b1.x && b0.y < s1.y && s0.y < b1.y)
                 .reduce(|[a0, a1], [b0, b1]| {
                     [
@@ -659,7 +656,7 @@ mod tests {
     fn a_corner_over_part_of_its_square_covers_only_that_part() {
         let mut scene = Scene::new();
         scene.push(rect((0.0, 0.0), (5.5, 3.2)));
-        corners_over(&mut scene, 0..0, (64.0, 48.0), (0.0, 0.0), 12.0, 1.0, BLACK);
+        corners_over(&mut scene, (64.0, 48.0), (0.0, 0.0), 12.0, 1.0, BLACK);
         assert_eq!(scene.shapes.len(), 2, "the one corner it reaches");
         let laid = &scene.shapes[1..];
         // Out to whole pixels.
@@ -682,7 +679,7 @@ mod tests {
         let mut scene = Scene::new();
         scene.push(rect((0.0, 0.0), (64.0, depth)));
         let origin = (0.0, screen.1 - depth);
-        corners_over(&mut scene, 0..0, screen, origin, radius, 1.0, BLACK);
+        corners_over(&mut scene, screen, origin, radius, 1.0, BLACK);
         assert_eq!(scene.shapes.len(), 3, "the two bottom corners");
         let (px, w) = pixels(&scene.shapes[1..], (64.0, depth), 1.0);
         let at = |x: usize, y: usize| &px[(y * w + x) * 4..][..4];
@@ -699,7 +696,7 @@ mod tests {
         for scale in [1.0, 2.0] {
             let mut scene = Scene::new();
             scene.push(rect((0.0, 0.0), size));
-            corners_over(&mut scene, 0..0, size, (0.0, 0.0), radius, scale, BLACK);
+            corners_over(&mut scene, size, (0.0, 0.0), radius, scale, BLACK);
             let (px, w) = pixels(&scene.shapes[1..], size, scale);
             for toward in CORNERS {
                 let mut own = Scene::new();

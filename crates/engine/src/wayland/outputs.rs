@@ -9,7 +9,7 @@ use tracing::{debug, info};
 use wayland_client::protocol::wl_output;
 use wayland_client::{Connection, QueueHandle};
 
-use super::surface::{Out, Role, Surface, Target, name, surface};
+use super::surface::{Out, Role, Surface, Target, name, namespace, surface};
 use super::{Engine, zoom};
 use crate::app::{Layer, Output, OutputId, SurfaceId, SurfaceSpec};
 
@@ -47,6 +47,7 @@ impl Engine {
     fn remove_output(&mut self, oi: usize) -> Out {
         let id = self.outs[oi].info.id;
         self.lose_popup(id);
+        self.window_lost(id);
         let out = self.outs.remove(oi);
         self.app.output_removed(id);
         out
@@ -67,7 +68,7 @@ impl Engine {
             &self.qh,
             surface,
             level,
-            Some(format!("tonish-{}", spec.name)),
+            Some(namespace(spec.name)),
             Some(wl),
         );
         let fractional = self.fractional(layer.wl_surface(), wl);
@@ -287,7 +288,7 @@ impl LayerShellHandler for Engine {
                 let out = self.remove_output(oi);
                 info!(monitor = %name(&out.info), "surface closed, monitor dropped");
             }
-            None => {}
+            Some(Target::Window) | None => {}
         }
     }
 
@@ -306,7 +307,7 @@ impl LayerShellHandler for Engine {
         let Some(t) = self.target_of(layer.wl_surface()) else {
             return;
         };
-        let Some(surf) = surface(&mut self.outs, &mut self.popups, t) else {
+        let Some(surf) = surface(&mut self.outs, &mut self.popups, &mut self.window, t) else {
             return;
         };
         let size = match &surf.role {
@@ -322,7 +323,7 @@ impl LayerShellHandler for Engine {
                     spec.size.1
                 },
             ),
-            Role::Popup { .. } => c.new_size,
+            Role::Popup { .. } | Role::Window { .. } => c.new_size,
         };
         if surf.configured && surf.size == size {
             return;

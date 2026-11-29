@@ -13,7 +13,7 @@ use crate::panel::Orientation;
 use super::*;
 
 /// The colours: a scheme by its name, in its light or its dark, and the
-/// user's own, which the settings panel offers beside the scheme's.
+/// user's own, which the settings' window offers beside the scheme's.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ThemeSetting {
@@ -33,7 +33,8 @@ pub enum Mode {
     Dark,
 }
 
-/// How the settings panel's controls look, each in one of the families.
+/// How the controls in the settings' window look, each in one of the
+/// families.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Controls {
@@ -163,7 +164,7 @@ pub struct Hud {
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HoverLook {
-    /// In milliseconds, how long the pointer rests before it shows.
+    /// In seconds, how long the pointer rests before it shows.
     #[serde(deserialize_with = "hover_delay")]
     pub delay: f32,
     pub detail: HoverDetail,
@@ -212,7 +213,7 @@ pub enum HoverStyle {
 }
 
 fn hover_delay<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    within("delay", 0.0, 3000.0, f32::deserialize(d)?)
+    seconds("hover.delay", f32::deserialize(d)?)
 }
 
 fn hover_size<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
@@ -269,17 +270,12 @@ pub struct Panels {
     #[serde(deserialize_with = "inverse_radius")]
     pub inverse_radius: f32,
     /// How long a panel hanging from the bar stays once the pointer has
-    /// gone from it and from the bar, in milliseconds; 0 keeps it until a
-    /// click elsewhere.
+    /// gone from it and from the bar, in seconds; 0 keeps it until a click
+    /// elsewhere.
     #[serde(deserialize_with = "close_after")]
     pub close_after: f32,
 }
 
 fn close_after<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    within(
-        "close_after",
-        0.0,
-        10000.0,
-        <f32 as serde::Deserialize>::deserialize(d)?,
-    )
+    seconds("panel.close_after", f32::deserialize(d)?)
 }

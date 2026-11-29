@@ -329,7 +329,7 @@ impl Drop for Nvml {
 
 // ── tonish's own use ─────────────────────────────────────────────────────────
 
-/// What tonish's own process takes of the GPU, for the About page: its
+/// What tonish's own process takes of the GPU, for the About area: its
 /// share of the GPU's time since the last reading, and its memory there.
 pub(crate) struct Own {
     nvml: Option<(Nvml, Device)>,

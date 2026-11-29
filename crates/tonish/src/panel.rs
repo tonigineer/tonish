@@ -1,6 +1,7 @@
 //! A panel on a monitor, such as the bar, and what it holds. Apart from the
-//! shell, so that the frame and the settings, which lay out the bar too,
-//! need nothing of the shell.
+//! shell, so that the frame, which is shaped round the bar, and the
+//! settings' window, whose sliders keep to the bar's lengths, need nothing
+//! of the shell.
 
 use engine::{Layer, Side, SurfaceSpec};
 use renderer::{Point, Rgba, RoundedRect, Scene, Shape};

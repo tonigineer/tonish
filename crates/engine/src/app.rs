@@ -82,6 +82,8 @@ pub enum On {
     Surface(OutputId, SurfaceId),
     /// The popup on this monitor.
     Popup(OutputId),
+    /// The app's window.
+    Window,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,6 +179,27 @@ pub struct PopupSpec {
     /// Where the surface it opens from is on the popup, for the grab's
     /// surface, which hangs from it.
     pub parent_at: (i32, i32),
+}
+
+/// A window as the compositor's other windows are, an xdg_toplevel, which
+/// the compositor places, sizes, decorates and closes, rather than a layer
+/// surface, which the app places. A window cannot ask to float: a rule by
+/// its class does that in the compositor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WindowSpec {
+    /// Becomes the window's class, its app_id, behind a prefix the engine
+    /// adds, as a surface's namespace does. Compositors match it in their
+    /// window rules, so renaming it breaks those rules in users' configs.
+    pub name: &'static str,
+    pub title: String,
+    /// Its size where the compositor leaves that to it, as for a floating
+    /// window. This and `least` are in the app's pixels, which [`App::zoom`]
+    /// sets for the monitor the window is on.
+    pub size: (u32, u32),
+    /// The least it is drawn at, which a compositor that tiles need not
+    /// honour: narrower than this, the window is drawn this large and the
+    /// compositor cuts it off.
+    pub least: (u32, u32),
 }
 
 /// Where something is from what it opens out of: a panel below a bar along
@@ -310,10 +333,10 @@ pub trait App {
         Cursor::Default
     }
 
-    /// Only a popup gets the keyboard: the one that holds the grab, or one
-    /// that takes it on demand, once clicked. The keys don't say which,
-    /// which the app knows from where it was last clicked.
-    fn key(&mut self, _key: Key) {}
+    /// A key typed on `on`, the surface the compositor gave the keyboard:
+    /// the window, or a popup, the one that holds the grab or one that
+    /// takes it on demand, once clicked. The other surfaces never get it.
+    fn key(&mut self, _on: On, _key: Key) {}
 
     /// Asked after every batch of events, like [`App::to_redraw`]: the
     /// popups, at most one on each monitor, the monitor of its `parent`, and
@@ -335,6 +358,24 @@ pub trait App {
     /// away. It does not open again until [`App::popups`] asks for something
     /// else there.
     fn popup_closed(&mut self, _output: OutputId) {}
+
+    /// Asked after every batch of events, like [`App::popups`]: the window,
+    /// which opens when one is asked for, takes a new title or least size
+    /// as it is, and closes when none is. One at most, since nothing needs
+    /// a second.
+    fn window(&self) -> Option<WindowSpec> {
+        None
+    }
+
+    /// The compositor asked for the window to close, as at a click on its
+    /// title bar's button, or it could not open. It stays until
+    /// [`App::window`] leaves it out.
+    fn window_closed(&mut self) {}
+
+    /// The window is on this monitor now, the one it entered last, whose
+    /// [`App::zoom`] it is drawn at. Until it has entered any, it is drawn
+    /// at the first monitor's.
+    fn window_entered(&mut self, _output: OutputId) {}
 
     /// The monitor went away, after its popup, as when it was unplugged, or
     /// its surfaces were closed. One plugged in again comes as a new
@@ -430,6 +471,9 @@ pub trait App {
 
     /// [`App::draw`] for the popup on this monitor.
     fn draw_popup(&mut self, _output: OutputId, _paint: &mut Paint) {}
+
+    /// [`App::draw`] for the window, at every size the compositor gives it.
+    fn draw_window(&mut self, _paint: &mut Paint) {}
 
     /// One line from a client, already trimmed. The engine owns the socket
     /// and the app the meaning of the messages, so that the protocol can grow

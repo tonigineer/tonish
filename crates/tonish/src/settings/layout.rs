@@ -2,9 +2,9 @@ use std::time::Instant;
 
 use renderer::Point;
 
-use super::pages::{ABOUT, Control, Group, Kind, PAGES, Row, Tab};
+use super::areas::{AREAS, Area, Board, Control, Kind, Part, Row};
 use super::picker::look_rect;
-use super::scroll::{Run, slide};
+use super::scroll::{Run, Scroll, slide};
 use super::*;
 use crate::changes::Changes;
 use crate::looks;
@@ -12,40 +12,43 @@ use crate::looks;
 /// What the pointer is on: what a press does, and what lights up under it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Hit {
-    Page(usize),
+    /// An area in the sidebar, a part's tab over its rows, and the button
+    /// the sidebar folds behind in a narrow window.
+    Area(usize),
     Tab(usize),
-    /// The heading over a section, which folds or unfolds it.
-    Heading(usize),
+    Menu,
+    /// The field that finds a setting.
+    Search,
     /// The button that opens the list of fonts, and a family in it.
     FontButton(&'static str),
     FontItem(usize),
-    /// A scrollbar, the page's or the list of fonts'.
+    /// A scrollbar, the part's or the list of fonts'.
     Bar(Bar),
-    /// Widget `usize` of the bar's part `usize`, as a chip on the Bar page.
+    /// Widget `usize` of list `usize` among the bar's widgets, as a chip;
+    /// the button that adds a spacer to a list; and the cross on a spacer,
+    /// by its list and its place there.
     Chip(usize, usize),
-    /// The strip's buttons that add a spacer to the bar, and take the one
-    /// last clicked off it.
-    AddSpacer,
-    RemoveSpacer,
+    AddSpacer(usize),
+    RemoveSpacer(usize, usize),
     Slider(&'static str),
     Toggle(&'static str),
     Segment(&'static str, usize),
     Picker(Kind),
-    /// The arrow before a setting the panel changed.
+    /// The arrow before a setting the window changed.
     Unset(&'static str),
     /// Corner `usize`, top left first, of the small bar before a radius's
     /// slider.
     Corner(&'static str, usize),
     /// A text field.
     Field(&'static str),
-    /// One of the codes beside a tab's text fields.
+    /// One of the codes a part's text fields take.
     Code(usize),
     /// One of the looks in the open picker.
     Look(usize),
-    /// A part of the memory on the About page, which a press opens and
+    /// A part of the memory in the About area, which a press opens and
     /// closes.
     MemPart(usize),
-    /// A span the About page's bars can show, by its place.
+    /// A span the About area's bars can show, by its place.
     Span(usize),
     /// The button that opens the colour schemes, and a scheme in them.
     SchemeButton,
@@ -82,7 +85,7 @@ pub(super) enum Bar {
 }
 
 /// A row as laid out: its group's box, the middle of its first line, where
-/// its label and its control are, its height with the lines of what it does
+/// its label and its control are, its height with the line of what it does
 /// below, and its slider's track, if it has one.
 pub(super) struct Placed {
     pub(super) row: &'static Row,
@@ -91,8 +94,10 @@ pub(super) struct Placed {
     pub(super) height: f32,
     pub(super) lines: usize,
     pub(super) track: (f32, f32),
+    /// How far its label is set in, for a row that hangs on another.
+    pub(super) indent: f32,
     top_y: f32,
-    /// The panel's sizes it was laid out at.
+    /// The window's sizes it was laid out at.
     pub(super) m: Metrics,
 }
 
@@ -110,40 +115,21 @@ impl Placed {
     }
 }
 
-/// The page as laid out from the card's top-left corner, scrolled as far
-/// as it is: each tab's heading, where the page has several, by its name
-/// and the top of its line; the groups, by their titles; the rows; the
-/// animation and the widget's panel; and the sections unscrolled, for the
-/// scroll.
-pub(super) struct Laid {
-    pub(super) headings: Vec<(&'static str, f32)>,
-    pub(super) groups: Vec<(&'static str, [Point; 2])>,
-    pub(super) rows: Vec<Placed>,
-    /// Where the motions' section shows their animation, while it is
-    /// unfolded.
-    pub(super) stage: Option<[Point; 2]>,
-    /// Where the panel of the widget whose settings show is, beside them.
-    pub(super) preview: Option<[Point; 2]>,
-    /// The strip's group, among the groups, where the page has one.
-    pub(super) strip: Option<usize>,
-    /// Where the strip ends while it stays at the top of the room, the
-    /// page scrolling on beneath it: what lies above shows nowhere.
-    pub(super) pin: Option<f32>,
-    pub(super) run: Run,
+/// A group as it shows: under its title, the rows of it that apply.
+pub(super) struct Shown {
+    pub(super) title: String,
+    pub(super) rows: Vec<&'static Row>,
 }
 
-/// A row's height, with `lines` of what it does under its label, and with
-/// room under a text field for what its text comes to; the strip's, with
-/// `tray_lines` of chips in its tray.
-fn row_height(m: Metrics, row: &Row, lines: usize, tray_lines: usize) -> f32 {
-    let height = m.row() + lines as f32 * m.about_line() + if lines > 0 { 6.0 } else { 0.0 };
-    match row.control {
-        Control::Text(_) => height.max(m.row() + m.result() + 4.0),
-        Control::Board(b) => b.height(m) + 4.0,
-        Control::Strip => super::widgets::strip_height(height, tray_lines) + 6.0,
-        Control::Rule => m.label_line() + 12.0,
-        _ => height,
-    }
+/// What shows in the window's main column, laid out from the window's
+/// top-left corner and scrolled as far as it is: the groups, by their
+/// titles, their rows, and the motions' animation.
+pub(super) struct Laid {
+    pub(super) groups: Vec<(String, [Point; 2])>,
+    pub(super) rows: Vec<Placed>,
+    /// Where the motions' part shows their animation.
+    pub(super) stage: Option<[Point; 2]>,
+    pub(super) run: Run,
 }
 
 pub(super) fn rect(x0: f32, y0: f32, x1: f32, y1: f32) -> [Point; 2] {
@@ -154,26 +140,10 @@ pub(super) fn contains([p0, p1]: [Point; 2], (x, y): (f32, f32)) -> bool {
     (p0.x..p1.x).contains(&x) && (p0.y..p1.y).contains(&y)
 }
 
-/// `at` on the monitor from the card's top-left corner, and the card's
-/// size, which the layout follows.
+/// `at` from the top-left corner of the window `[p0, p1]`, and the
+/// window's size, which the layout follows.
 pub(super) fn local(at: (f32, f32), [p0, p1]: [Point; 2]) -> ((f32, f32), (f32, f32)) {
     ((at.0 - p0.x, at.1 - p0.y), (p1.x - p0.x, p1.y - p0.y))
-}
-
-/// Page `i`'s button in the sidebar of a card `h` high: About at its foot,
-/// the rest from its top.
-pub(super) fn page_rect(m: Metrics, i: usize, h: f32) -> [Point; 2] {
-    let y = if i == ABOUT {
-        h - m.margin() - m.item()
-    } else {
-        m.top() + i as f32 * m.item()
-    };
-    rect(m.sidebar().0, y, m.sidebar().1, y + m.item() - 2.0)
-}
-
-/// The header's buttons, from the card's right side `w` in.
-pub(super) fn close_rect(m: Metrics, w: f32) -> [Point; 2] {
-    rect(w - 40.0, m.header() - 12.0, w - 12.0, m.header() + 12.0)
 }
 
 /// The arrow before a changed setting's label, between its group's side
@@ -270,7 +240,7 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
                 .collect()
         }
         Control::Toggle => vec![(Hit::Toggle(path), toggle_rect(p))],
-        Control::Choice(_) | Control::Presets(_) => (0..n)
+        Control::Choice(_) | Control::Presets(_) | Control::Place(_) => (0..n)
             .map(|i| (Hit::Segment(path, i), segment_rect(p, i, n)))
             .collect(),
         Control::Colors(_) => (0..n)
@@ -286,8 +256,7 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
         Control::Picker(kind) => vec![(Hit::Picker(kind), picker_rect(p))],
         Control::Font => vec![(Hit::FontButton(path), picker_rect(p))],
         Control::Scheme => vec![(Hit::SchemeButton, picker_rect(p))],
-        Control::Profiles => vec![(Hit::ProfilesButton, picker_rect(p))],
-        Control::Board(super::pages::Board::Memory) => {
+        Control::Board(Board::Memory) => {
             // As `draw_board` places the block.
             let k = p.m.small() / 10.5;
             let (x0, x1) = (p.group[0].x + p.m.inset(), p.group[1].x - p.m.inset());
@@ -304,7 +273,7 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
                 })
                 .collect()
         }
-        Control::Board(super::pages::Board::Now) => {
+        Control::Board(Board::Now) => {
             let k = p.m.small() / 10.5;
             let x1 = p.group[1].x - p.m.inset();
             (super::board::span_rects(x1, p.top() + 2.0, k)
@@ -313,35 +282,208 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
             .map(|(i, r)| (Hit::Span(i), r))
             .collect()
         }
-        Control::Board(_) | Control::Rule => Vec::new(),
+        Control::Board(_) => Vec::new(),
         // What a chip is depends on the widgets the bar has, which the
-        // panel, not the row, knows.
-        Control::Widgets(_) | Control::Strip => Vec::new(),
+        // window, not the row, knows; the codes are laid out with it too.
+        Control::Arrange | Control::Codes(_) => Vec::new(),
         Control::Text(_) => vec![(Hit::Field(path), field_rect(p))],
     }
 }
 
 impl Settings {
-    /// The page's sections: the Bar page's parts are one strip, in a
-    /// section of their own.
-    pub(super) fn tabs(&self) -> &'static [Tab] {
-        match PAGES[self.page].name {
-            "Bar" => super::pages::BAR.tabs,
-            _ => PAGES[self.page].tabs,
+    // ── What shows ───────────────────────────────────────────────────────────
+
+    pub(super) fn area(&self) -> &'static Area {
+        &AREAS[self.area.min(AREAS.len() - 1)]
+    }
+
+    /// The part of the area that shows, by its place among the area's.
+    pub(super) fn part_index(&self) -> usize {
+        let parts = self.area().parts.len();
+        self.part[self.area.min(AREAS.len() - 1)].min(parts.saturating_sub(1))
+    }
+
+    pub(super) fn part(&self) -> &'static Part {
+        &self.area().parts[self.part_index()]
+    }
+
+    /// The area's parts as tabs: none for an area of one part, and none
+    /// over what the search found, which is of every area.
+    pub(super) fn tabs(&self) -> &'static [Part] {
+        let parts = self.area().parts;
+        if parts.len() > 1 && !self.searching() {
+            parts
+        } else {
+            &[]
         }
     }
 
     pub(super) fn tabbed(&self) -> bool {
-        self.tabs().len() > 1
+        !self.tabs().is_empty()
     }
 
-    /// The tab whose section is read now, on a card `size` large.
-    pub(super) fn tab(&self, size: (f32, f32)) -> usize {
-        self.lay(size).run.section(self.scroll[self.page].at)
+    /// Keeps what laying out and finding a press need of the settings the
+    /// window is drawn with, since neither has them: the bar's lists, the
+    /// user's own colours, and the rows that don't apply, which the layout
+    /// leaves out.
+    pub(super) fn take(&mut self, config: &Config) {
+        self.take_lists(config);
+        self.palette = config.theme.palette.clone();
+        self.left_out = (areas::rows())
+            .filter(|r| r.when.is_some_and(|applies| !applies(config)))
+            .map(|r| r.path)
+            .collect();
     }
 
-    /// Where the rows show from, down the card: below the tabs where the
-    /// page has them.
+    /// The rows of `rows` that apply with the settings as they were last
+    /// drawn with.
+    pub(super) fn applying(&self, rows: &'static [Row]) -> Vec<&'static Row> {
+        (rows.iter())
+            .filter(|r| !self.left_out.contains(r.path))
+            .collect()
+    }
+
+    /// The groups in the main column: what the search found, while it
+    /// holds text, and else the part's, each with the rows that apply. A
+    /// group none of whose rows applies is left out with them.
+    pub(super) fn shown(&self) -> Vec<Shown> {
+        if self.searching() {
+            return self.found();
+        }
+        (self.part().groups.iter())
+            .map(|g| Shown {
+                title: g.title.to_owned(),
+                rows: self.applying(g.rows),
+            })
+            .filter(|s| !s.rows.is_empty())
+            .collect()
+    }
+
+    /// Every row in the main column.
+    pub(super) fn shown_rows(&self) -> Vec<&'static Row> {
+        self.shown().into_iter().flat_map(|s| s.rows).collect()
+    }
+
+    /// How far what shows is scrolled: the part, each of which keeps its
+    /// own, or what the search found.
+    pub(super) fn scrolled(&self) -> Scroll {
+        if self.searching() {
+            return self.found_scroll;
+        }
+        let key = (self.area, self.part_index());
+        self.scroll.get(&key).copied().unwrap_or_default()
+    }
+
+    pub(super) fn scrolled_mut(&mut self) -> &mut Scroll {
+        if self.searching() {
+            return &mut self.found_scroll;
+        }
+        let key = (self.area, self.part_index());
+        self.scroll.entry(key).or_default()
+    }
+
+    /// Whether a sheet or a list is open over the part: a picker, the
+    /// colour schemes, the profiles, the sheet of colours or the list of
+    /// fonts, which then alone takes the pointer.
+    pub(super) fn sheet_open(&self) -> bool {
+        self.picking.is_some()
+            || self.schemes
+            || self.profile_list.is_some()
+            || self.painting.is_some()
+            || self.font_list.is_some()
+    }
+
+    // ── The sidebar ──────────────────────────────────────────────────────────
+
+    /// Whether a window `size` large is too narrow for the sidebar beside
+    /// the part, which then folds behind a button.
+    pub(super) fn folded(&self, (w, _): (f32, f32)) -> bool {
+        w < FOLD
+    }
+
+    /// Whether the sidebar shows: beside the part, or, folded, over it
+    /// while its button has brought it out.
+    pub(super) fn sidebar(&self, size: (f32, f32)) -> bool {
+        !self.folded(size) || self.drawer
+    }
+
+    /// The sidebar's own box, which lies over the part while it is folded
+    /// and out.
+    pub(super) fn side_rect(&self, (_, h): (f32, f32)) -> [Point; 2] {
+        rect(0.0, 0.0, self.m.sidebar().1 + self.m.margin(), h)
+    }
+
+    /// The profiles' button at the sidebar's top, since a profile changes
+    /// every area: only beside a settings file, which alone has profiles.
+    pub(super) fn profile_rect(&self) -> Option<[Point; 2]> {
+        let (x0, x1) = self.m.sidebar();
+        let top = self.m.margin();
+        (self.has_profiles()).then(|| rect(x0, top, x1, top + self.m.picker().1))
+    }
+
+    pub(super) fn search_rect(&self) -> [Point; 2] {
+        let (x0, x1) = self.m.sidebar();
+        let top = (self.profile_rect()).map_or(self.m.margin(), |[_, b]| b.y + 8.0);
+        rect(x0, top, x1, top + self.m.field_h())
+    }
+
+    /// The room the areas show in, down to the window's margin, which in a
+    /// short window is less than they take, so that they scroll.
+    pub(super) fn areas_view(&self, (_, h): (f32, f32)) -> [Point; 2] {
+        let (x0, x1) = self.m.sidebar();
+        let [_, s1] = self.search_rect();
+        let top = s1.y + 10.0;
+        rect(x0, top, x1, (h - self.m.margin()).max(top))
+    }
+
+    /// How far the areas scroll in a window `size` large.
+    pub(super) fn areas_most(&self, size: (f32, f32)) -> f32 {
+        let [v0, v1] = self.areas_view(size);
+        (AREAS.len() as f32 * self.m.item() - (v1.y - v0.y)).max(0.0)
+    }
+
+    pub(super) fn area_rect(&self, i: usize, size: (f32, f32)) -> [Point; 2] {
+        let [v0, v1] = self.areas_view(size);
+        let at = self.side_scroll.clamp(0.0, self.areas_most(size));
+        let y = v0.y + i as f32 * self.m.item() - at;
+        rect(v0.x, y, v1.x, y + self.m.item() - 2.0)
+    }
+
+    /// What of the sidebar is at `local`.
+    fn side_hit(&self, local: (f32, f32), size: (f32, f32)) -> Option<Hit> {
+        if self.profile_rect().is_some_and(|r| contains(r, local)) {
+            return Some(Hit::ProfilesButton);
+        }
+        if contains(self.search_rect(), local) {
+            return Some(Hit::Search);
+        }
+        if !contains(self.areas_view(size), local) {
+            return None;
+        }
+        (0..AREAS.len())
+            .find(|&i| contains(self.area_rect(i, size), local))
+            .map(Hit::Area)
+    }
+
+    // ── The main column ──────────────────────────────────────────────────────
+
+    /// The button the folded sidebar comes out at, before the area's name.
+    pub(super) fn menu_rect(&self) -> [Point; 2] {
+        let (x, y) = (self.m.margin(), self.m.header());
+        rect(x, y - 14.0, x + 30.0, y + 14.0)
+    }
+
+    /// Where the area's name starts across, in a window `size` large.
+    pub(super) fn title_at(&self, size: (f32, f32)) -> f32 {
+        if self.folded(size) {
+            self.menu_rect()[1].x + 10.0
+        } else {
+            self.m.content()
+        }
+    }
+
+    /// Where the rows show from, down the window: below the tabs where the
+    /// area has them.
     pub(super) fn top(&self) -> f32 {
         if self.tabbed() {
             self.m.top() + self.m.tabs() + self.m.below_tabs()
@@ -350,24 +492,31 @@ impl Settings {
         }
     }
 
-    /// The room the rows show in, on a card `size` large: the column, down
-    /// to the card's margin.
+    /// The room the rows show in, in a window `size` large: the column,
+    /// down to the window's margin.
     pub(super) fn view(&self, size: (f32, f32)) -> [Point; 2] {
         let (x0, x1) = self.column(size);
-        rect(x0, self.top(), x1, size.1 - self.m.margin())
+        let top = self.top();
+        rect(x0, top, x1, (size.1 - self.m.margin()).max(top))
     }
 
-    /// Where the rows run across, on a card `w` wide: to its margin, or
-    /// as far as the page runs at the most.
-    pub(super) fn column(&self, (w, _): (f32, f32)) -> (f32, f32) {
-        let x0 = self.m.content();
-        (x0, (w - self.m.margin()).min(x0 + self.m.content_max()))
+    /// Where the rows run across, in a window `size` large: from past the
+    /// sidebar, or from the window's margin where the sidebar is folded, to
+    /// the window's other margin, or as far as a part runs at the most.
+    pub(super) fn column(&self, size: (f32, f32)) -> (f32, f32) {
+        let x0 = if self.folded(size) {
+            self.m.margin()
+        } else {
+            self.m.content()
+        };
+        let x1 = (size.0 - self.m.margin()).min(x0 + self.m.content_max());
+        (x0, x1.max(x0))
     }
 
-    /// The columns the groups fill, on a card `size` large: two side by side
-    /// where each is at least [`TWO_COLUMNS`] wide, which keeps the lines of
-    /// what a row does short enough to read with its control in sight;
-    /// otherwise the column alone.
+    /// The columns the groups fill, in a window `size` large: two side by
+    /// side where each is at least [`TWO_COLUMNS`] wide, which keeps a
+    /// row's label and its control near enough to read together; otherwise
+    /// the column alone.
     pub(super) fn columns(&self, size: (f32, f32)) -> Vec<(f32, f32)> {
         let (x0, x1) = self.column(size);
         let half = (x1 - x0 - self.m.gap()) / 2.0;
@@ -384,51 +533,28 @@ impl Settings {
         self.m.tabs() + self.m.below_tabs() + demo::height(w)
     }
 
-    /// The codes the text fields take, by what each is, which a column
-    /// beside the clock's panel lists with what each shows now: the
-    /// clock's while its settings show, and none otherwise.
-    pub(super) fn codes(&self) -> &'static [(&'static str, &'static str)] {
-        if self.selected.as_deref() == Some("clock") {
-            return super::widgets::clock::CODES;
+    /// A row's height in a group that runs `across`, with `lines` of what
+    /// it does under its label, and with room under a text field for what
+    /// its text comes to. A block's is its own: it has no label's line.
+    fn row_height(&self, row: &Row, lines: usize, across: (f32, f32)) -> f32 {
+        let m = self.m;
+        let about = lines as f32 * m.about_line() + if lines > 0 { 6.0 } else { 0.0 };
+        let height = m.row() + about;
+        match row.control {
+            Control::Text(_) => height.max(m.row() + m.result() + 4.0),
+            Control::Board(b) => b.height(m) + 4.0,
+            Control::Arrange => about + self.lists_height(across) + 6.0,
+            Control::Codes(codes) => self.codes_height(codes.len(), across),
+            _ => height,
         }
-        &[]
     }
 
-    /// Where the column of codes starts across and down, on a card `size`
-    /// large: beside the clock's panel and level with its top, which stay in
-    /// sight as the settings scroll. None without room there, where the
-    /// column would lie over the strip.
-    fn codes_at(&self, size: (f32, f32)) -> Option<(f32, f32)> {
-        let right = size.0 - self.m.margin() - self.m.codes_w();
-        let [a, b] = self.lay(size).preview?;
-        let x = b.x + self.m.codes_gap();
-        (x <= right).then_some((x, a.y))
-    }
-
-    /// Each code's box in the column of codes, on a card `size` large.
-    pub(super) fn code_rects(&self, size: (f32, f32)) -> Vec<[Point; 2]> {
-        let Some((x0, top)) = self.codes_at(size) else {
-            return Vec::new();
-        };
-        (0..self.codes().len())
-            .map(|i| {
-                let y = top + self.m.codes_title() + i as f32 * self.m.code_row();
-                rect(x0 + 6.0, y, x0 + self.m.codes_w(), y + self.m.code_row())
-            })
-            .collect()
-    }
-
-    /// The page on a card `size` large: its sections one under the other,
-    /// each under its tab's name, moved up by the scroll. On a wide card, a
-    /// section's groups fill two columns, each group the shorter
-    /// one so far: a section of motions has their animation at the top of
-    /// the second, the strip runs across both, and a widget's settings keep
-    /// to the first, beside its panel in the second.
+    /// What shows, laid out in a window `size` large and moved up by the
+    /// scroll. In a wide window the groups fill two columns, each group the
+    /// shorter one so far: the motions have their animation at the top of
+    /// the second, and the bar's widgets run across both.
     pub(super) fn lay(&self, size: (f32, f32)) -> Laid {
-        let (mut headings, mut groups, mut rows) = (Vec::new(), Vec::new(), Vec::new());
-        let mut stage = None;
-        let mut preview = None;
-        let mut strip = None;
+        let (mut groups, mut rows) = (Vec::new(), Vec::new());
         let columns = self.columns(size);
         // Where the tracks run in a column from `x0` to `x1`.
         let tracks = |(x0, x1): (f32, f32)| {
@@ -436,229 +562,136 @@ impl Settings {
             (self.controls((x0, x1)), end)
         };
         let words = self.words(size);
-        let tabbed = self.tabbed();
-        // From the top of the page, and moved by the scroll once the page's
+        let shown = self.shown();
+        // From the top of what shows, and moved by the scroll once its
         // height, and so how far it scrolls, is known.
-        let (mut y, mut starts) = (0.0, Vec::new());
-        for (i, tab) in self.tabs().iter().enumerate() {
-            starts.push(y);
-            if tabbed {
-                headings.push((tab.name, y));
-                y += self.m.heading();
-                if !self.unfolded(i) {
-                    continue;
-                }
-            }
-            let shown = (tab.groups.iter())
-                .filter(|g| shows(g, self.has_profiles()))
-                .map(|g| (g.title, g.rows))
-                .chain(self.widget_group(i));
-            let mut bottoms = vec![y; columns.len()];
-            // The motions' animation at the top of the last column, no wider
-            // than its pictures read well side by side.
-            if animated(tab) {
-                let last = columns.len() - 1;
-                let (sx0, sx1) = columns[last];
-                let w = (sx1 - sx0).min(STAGE);
-                let h = self.stage_height(w);
-                stage = Some(rect(sx0, y, sx0 + w, y + h));
-                bottoms[last] = y + h + self.m.gap();
-            }
-            // A widget's settings keep to the first column, and its panel
-            // to the second, level with them.
-            // Beside the widget's settings only where its panel fits the
-            // second column: wider, as the system's and the GPU's are on a
-            // narrow sheet, it would reach past the sheet's edge.
-            let fits = |(w, _): (f32, f32)| columns.get(1).is_some_and(|&(x0, x1)| w <= x1 - x0);
-            let panel_beside = self.preview_size.is_some_and(fits) && self.strip_of(i);
-            for (title, group_rows) in shown {
-                // The strip runs across both columns, under all before it.
-                if group_rows
-                    .iter()
-                    .any(|r| matches!(r.control, Control::Strip))
-                {
-                    let top = bottoms.iter().copied().fold(y, f32::max);
-                    let (x0, x1) = (columns[0].0, columns[columns.len() - 1].1);
-                    let first = rows.len();
-                    let mut row_top = top + self.m.title();
-                    let tray_lines = self.tray_lines((x0, x1));
-                    for row in group_rows {
-                        let lines = self.lines_of(row, words);
-                        let height = row_height(self.m, row, lines, tray_lines);
-                        rows.push(Placed {
-                            row,
-                            group: rect(x0, top, x1, top),
-                            middle: row_top + self.m.row() / 2.0,
-                            height,
-                            lines,
-                            track: tracks((x0, x1)),
-                            top_y: row_top,
-                            m: self.m,
-                        });
-                        row_top += height;
-                    }
-                    let g = rect(x0, top, x1, row_top + 6.0);
-                    for p in &mut rows[first..] {
-                        p.group = g;
-                    }
-                    strip = Some(groups.len());
-                    groups.push((title, g));
-                    bottoms.iter_mut().for_each(|b| *b = g[1].y + self.m.gap());
-                    continue;
-                }
-                if let Some((pw, ph)) = self.preview_size.filter(|_| panel_beside)
-                    && preview.is_none()
-                {
-                    let (px0, _) = columns[1];
-                    let top = bottoms[1];
-                    preview = Some(rect(px0, top, px0 + pw, top + ph));
-                    bottoms[1] = top + ph + self.m.gap();
-                }
-                let k = if panel_beside {
-                    0
-                } else {
-                    (0..columns.len())
-                        .min_by(|&a, &b| bottoms[a].total_cmp(&bottoms[b]))
-                        .unwrap_or(0)
-                };
-                let (x0, x1) = columns[k];
-                let track = tracks((x0, x1));
-                let top = bottoms[k];
-                let first = rows.len();
-                let mut row_top = top + self.m.title();
-                for row in group_rows {
-                    let lines = self.lines_of(row, words);
-                    let height = row_height(self.m, row, lines, 1);
-                    rows.push(Placed {
-                        row,
-                        group: rect(x0, top, x1, top),
-                        middle: row_top + self.m.row() / 2.0,
-                        height,
-                        lines,
-                        track,
-                        top_y: row_top,
-                        m: self.m,
-                    });
-                    row_top += height;
-                }
-                let g = rect(x0, top, x1, row_top + 6.0);
-                for p in &mut rows[first..] {
-                    p.group = g;
-                }
-                groups.push((title, g));
-                bottoms[k] = g[1].y + self.m.gap();
-            }
-            y = bottoms.into_iter().fold(y, f32::max);
+        let mut bottoms = vec![0.0; columns.len()];
+        let mut stage = None;
+        // The motions' animation at the top of the last column, no wider
+        // than its pictures read well side by side.
+        if !self.searching() && animated(&shown) {
+            let last = columns.len() - 1;
+            let (sx0, sx1) = columns[last];
+            let w = (sx1 - sx0).min(STAGE);
+            let h = self.stage_height(w);
+            stage = Some(rect(sx0, 0.0, sx0 + w, h));
+            bottoms[last] = h + self.m.gap();
         }
+        for s in shown {
+            let whole = (s.rows.iter()).any(|r| matches!(r.control, Control::Arrange));
+            let k = (0..columns.len())
+                .min_by(|&a, &b| bottoms[a].total_cmp(&bottoms[b]))
+                .unwrap_or(0);
+            // The bar's widgets run across every column, under all before
+            // them.
+            let ((x0, x1), top) = if whole {
+                let top = bottoms.iter().copied().fold(0.0, f32::max);
+                ((columns[0].0, columns[columns.len() - 1].1), top)
+            } else {
+                (columns[k], bottoms[k])
+            };
+            let track = tracks((x0, x1));
+            let first = rows.len();
+            let mut row_top = top + self.m.title();
+            for row in s.rows {
+                let lines = self.lines_of(row, words);
+                let height = self.row_height(row, lines, (x0, x1));
+                rows.push(Placed {
+                    row,
+                    group: rect(x0, top, x1, top),
+                    middle: row_top + self.m.row() / 2.0,
+                    height,
+                    lines,
+                    track,
+                    indent: row.when.map_or(0.0, |_| self.m.indent()),
+                    top_y: row_top,
+                    m: self.m,
+                });
+                row_top += height;
+            }
+            let g = rect(x0, top, x1, row_top + 6.0);
+            for p in &mut rows[first..] {
+                p.group = g;
+            }
+            groups.push((s.title, g));
+            let bottom = g[1].y + self.m.gap();
+            if whole {
+                bottoms.iter_mut().for_each(|b| *b = bottom);
+            } else {
+                bottoms[k] = bottom;
+            }
+        }
+        let height = bottoms.into_iter().fold(0.0, f32::max);
         let [v0, v1] = self.view(size);
         let run = Run {
-            starts,
-            height: (y - self.m.gap()).max(0.0),
+            height: (height - self.m.gap()).max(0.0),
             view: (v1.y - v0.y).max(0.0),
         };
-        let s = self.scroll[self.page];
-        let dy = v0.y - s.at.clamp(0.0, s.most(&run));
+        let dy = v0.y - self.scrolled().at.clamp(0.0, run.most());
         let moved = |[a, b]: [Point; 2]| rect(a.x, a.y + dy, b.x, b.y + dy);
-        let mut groups: Vec<_> = (groups.into_iter()).map(|(t, g)| (t, moved(g))).collect();
-        let mut rows: Vec<_> = rows.into_iter().map(|p| p.moved(dy)).collect();
-        let mut preview = preview.map(moved);
-        // The strip stays at the top of the room once it gets there, and the
-        // panel beside a widget's settings under it, so that both stay in sight
-        // while the settings scroll beneath.
-        let mut pin = None;
-        if let Some(i) = strip {
-            let g = groups[i].1;
-            let by = v0.y - g[0].y;
-            if by > 0.0 {
-                let stuck = rect(g[0].x, g[0].y + by, g[1].x, g[1].y + by);
-                rows = (rows.into_iter())
-                    .map(|p| if p.group == g { p.moved(by) } else { p })
-                    .collect();
-                groups[i].1 = stuck;
-                pin = Some(stuck[1].y);
-                if let Some([a, b]) = preview {
-                    let top = a.y.max(stuck[1].y + self.m.gap());
-                    preview = Some(rect(a.x, top, b.x, top + (b.y - a.y)));
-                }
-            }
-        }
         Laid {
-            headings: (headings.into_iter()).map(|(n, y)| (n, y + dy)).collect(),
-            groups,
-            rows,
+            groups: (groups.into_iter()).map(|(t, g)| (t, moved(g))).collect(),
+            rows: rows.into_iter().map(|p| p.moved(dy)).collect(),
             stage: stage.map(moved),
-            preview,
-            strip,
-            pin,
             run,
         }
     }
 
-    /// The page's scrollbar's room, in the card's margin beside the rows,
-    /// wider than it is drawn, for a hand to find.
+    /// The scrollbar's room, in the window's margin beside the rows, wider
+    /// than it is drawn, for a hand to find.
     pub(super) fn rows_bar(&self, size: (f32, f32)) -> [Point; 2] {
         let [v0, v1] = self.view(size);
         rect(v1.x + 1.0, v0.y, v1.x + 12.0, v1.y)
     }
 
-    /// The page's scrollbar's thumb, down the card, while the page scrolls.
+    /// The scrollbar's thumb, down the window, while what shows scrolls.
     pub(super) fn rows_thumb(&self, size: (f32, f32)) -> Option<(f32, f32)> {
         let run = self.lay(size).run;
-        let s = self.scroll[self.page];
-        let most = s.most(&run);
+        let most = run.most();
         let [v0, v1] = self.view(size);
-        let length = run.height + s.slack;
-        super::scroll::thumb((v0.y, v1.y), run.view, length, s.at.clamp(0.0, most), most)
-    }
-
-    /// Whether section `i` of the page shows its rows: a part of the bar's
-    /// does until folded, as it holds a row and no more, and the rest only
-    /// once unfolded.
-    pub(super) fn unfolded(&self, i: usize) -> bool {
-        let open = self.part_of(i).is_some() || self.strip_of(i);
-        !self.tabbed() || self.open.contains(&(self.page, i)) != open
+        let at = self.scrolled().at.clamp(0.0, most);
+        super::scroll::thumb((v0.y, v1.y), run.view, run.height, at, most)
     }
 
     pub(super) fn rows(&self, size: (f32, f32)) -> Vec<Placed> {
         self.lay(size).rows
     }
 
-    /// Row `path`, where the page has it, scrolled out of sight or not.
+    /// Row `path`, where what shows has it, scrolled out of sight or not.
     pub(super) fn placed(&self, size: (f32, f32), path: &str) -> Option<Placed> {
         self.rows(size).into_iter().find(|p| p.row.path == path)
     }
 
     /// Each tab's start and end along the strip, from its start: as wide as
-    /// its name, measured as the panel was drawn, or reckoned before.
+    /// its part's name, measured as the window was drawn, or reckoned
+    /// before, with room before the name for the mark of a widget's part.
     pub(super) fn spans(&self) -> Vec<(f32, f32)> {
         let mut x = 0.0;
         (self.tabs().iter())
             .map(|t| {
                 let name = (self.widths.get(t.name).copied())
                     .unwrap_or(t.name.chars().count() as f32 * self.m.tab_char());
-                let span = (x, x + name + 2.0 * self.m.tab_pad());
+                let mark = if marked(t) { TAB_MARK } else { 0.0 };
+                let span = (x, x + mark + name + 2.0 * self.m.tab_pad());
                 x = span.1 + self.m.tab_gap();
                 span
             })
             .collect()
     }
 
-    /// How far the strip of tabs slides, and where it is read, on a card
-    /// `size` large, the page laid out as `run`.
-    pub(super) fn strip(&self, size: (f32, f32), run: &Run) -> (f32, f32) {
+    /// How far the strip of tabs slides in a window `size` large, for the
+    /// part that shows to stay in sight where the tabs are wider than their
+    /// room.
+    pub(super) fn strip(&self, size: (f32, f32)) -> f32 {
         let (x0, x1) = self.column(size);
-        let reading = run.reading(self.scroll[self.page].at);
-        (slide(&self.spans(), reading, x1 - x0), reading)
+        slide(&self.spans(), self.part_index(), x1 - x0)
     }
 
-    /// Where the page's tabs are, in a strip over its rows, each as far as
+    /// Where the area's tabs are, in a strip over its rows, each as far as
     /// it is in the strip's room.
     pub(super) fn tab_rects(&self, size: (f32, f32)) -> Vec<(usize, [Point; 2])> {
-        if !self.tabbed() {
-            return Vec::new();
-        }
         let (x0, x1) = self.column(size);
-        let (slid, _) = self.strip(size, &self.lay(size).run);
+        let slid = self.strip(size);
         (self.spans().into_iter().enumerate())
             .map(|(i, (a, b))| {
                 let (a, b) = ((x0 + a - slid).max(x0), (x0 + b - slid).min(x1));
@@ -675,13 +708,19 @@ impl Settings {
     /// icons' is only as wide as its boxes; the others keep a size of their
     /// own, so that what they hold keeps its size.
     pub(super) fn sheet(&self, size: (f32, f32)) -> [Point; 2] {
-        let (x0, x1) = self.column(size);
+        // The profiles' hangs from their button in the sidebar, and may run
+        // on over the part.
+        let profiles = self.profile_list.is_some();
+        let (x0, x1) = if profiles {
+            (self.m.sidebar().0, size.0 - self.m.margin())
+        } else {
+            self.column(size)
+        };
         let [_, v1] = self.view(size);
         let opener = |row: &Row| match (self.picking, row.control) {
             (Some(kind), Control::Picker(k)) => kind == k,
             (None, Control::Font) => self.font_list.is_some() && self.font_row() == row.path,
             (None, Control::Scheme) => self.schemes,
-            (None, Control::Profiles) => self.profile_list.is_some(),
             (None, Control::Paint(_)) => self.painting == Some(row.path),
             _ => false,
         };
@@ -697,14 +736,20 @@ impl Settings {
         } else {
             (self.m.column().min(x1 - x0), self.m.sheet())
         };
-        let button = (self.rows(size).into_iter()).find(|p| opener(p.row));
-        let Some([b0, b1]) = button.map(|p| picker_rect(&p)) else {
+        let button = if profiles {
+            self.profile_rect()
+        } else {
+            (self.rows(size).into_iter())
+                .find(|p| opener(p.row))
+                .map(|p| picker_rect(&p))
+        };
+        let Some([b0, b1]) = button else {
             return rect(x0, self.m.top(), x0 + w, self.m.top() + h);
         };
-        let left = (b1.x - w).max(x0);
+        let left = if profiles { x0 } else { (b1.x - w).max(x0) };
         let (below, above) = (v1.y - b1.y - SHEET_GAP, b0.y - SHEET_GAP - self.m.top());
         // The sheet of colours with its picker can be taller than either
-        // side of its row on a short monitor, and a picker cut short can't
+        // side of its row in a short window, and a picker cut short can't
         // be used, so it stays whole, over the row where it must.
         if self.painting.is_some() && h > below.max(above) {
             let top = (b1.y + SHEET_GAP).min(v1.y - h).max(self.m.top());
@@ -741,43 +786,36 @@ impl Settings {
     }
 
     /// The setting whose animation shows, and since when: the motion the
-    /// pointer was last on, or else the first of the page's.
+    /// pointer was last on, or else the first of the part's.
     pub(super) fn focused(&self) -> Option<(&'static Row, Option<Instant>)> {
-        let animated = |r: &&Row| demo::shows(r.path);
-        if let Some((path, since)) = self.focus
-            && let Some(row) = self.page_rows().filter(animated).find(|r| r.path == path)
-        {
-            return Some((row, Some(since)));
+        let rows = self.shown_rows();
+        let mut animated = rows.into_iter().filter(|r| demo::shows(r.path));
+        let first = animated.next()?;
+        let Some((path, since)) = self.focus else {
+            return Some((first, None));
+        };
+        if first.path == path {
+            return Some((first, Some(since)));
         }
-        self.page_rows().find(animated).map(|row| (row, None))
+        Some(match animated.find(|r| r.path == path) {
+            Some(row) => (row, Some(since)),
+            None => (first, None),
+        })
     }
 
-    /// Every row the page shows, in every section, and of the widget whose
-    /// settings show.
-    pub(super) fn page_rows(&self) -> impl Iterator<Item = &'static Row> + use<> {
-        let widget = self
-            .selected
-            .as_deref()
-            .map_or(&[][..], |n| self.rows_of(n));
-        let profiles = self.has_profiles();
-        (self.tabs().iter())
-            .flat_map(|t| t.groups)
-            .filter(move |g| shows(g, profiles))
-            .flat_map(|g| g.rows)
-            .chain(widget)
-    }
-
-    /// Show what tab `tab`'s first setting does, from now, where that is a
+    /// Show what the part's first setting does, from now, where that is a
     /// motion.
-    pub(super) fn refocus(&mut self, tab: usize) {
-        if let Some(row) = first_row(self.tabs(), tab).filter(|r| demo::shows(r.path)) {
+    pub(super) fn refocus(&mut self) {
+        let first = (self.shown_rows().into_iter()).find(|r| r.found());
+        if let Some(row) = first.filter(|r| demo::shows(r.path)) {
             self.focus = Some((row.path, Instant::now()));
         }
     }
 
-    /// What is at `local`, from the top-left corner of a card `size` large,
-    /// with the panel's `changes`. Over an open picker only the picker is,
-    /// and of the rows only those in sight.
+    /// What is at `local`, from the top-left corner of a window `size`
+    /// large, with the window's `changes`. Over an open picker only the
+    /// picker is; over the sidebar folded out, only the sidebar; and of the
+    /// rows only those in sight.
     pub(super) fn hit(
         &self,
         local: (f32, f32),
@@ -824,15 +862,17 @@ impl Settings {
             let look = (0..kind.count()).find(|&i| contains(look_rect(sheet, kind, i), local));
             return Some(look.map_or(Hit::Sheet, Hit::Look));
         }
-        if let Some(i) = (0..PAGES.len()).find(|&i| contains(page_rect(self.m, i, size.1), local)) {
-            return Some(Hit::Page(i));
+        if self.sidebar(size) {
+            let side = self.side_hit(local, size);
+            if side.is_some() || self.folded(size) {
+                return side;
+            }
+        } else if contains(self.menu_rect(), local) {
+            return Some(Hit::Menu);
         }
         if let Some((i, _)) = (self.tab_rects(size).into_iter()).find(|&(_, r)| contains(r, local))
         {
             return Some(Hit::Tab(i));
-        }
-        if let Some(i) = (self.code_rects(size).into_iter()).position(|r| contains(r, local)) {
-            return Some(Hit::Code(i));
         }
         if self.rows_thumb(size).is_some() && contains(self.rows_bar(size), local) {
             return Some(Hit::Bar(Bar::Rows));
@@ -840,24 +880,12 @@ impl Settings {
         if !contains(self.view(size), local) {
             return None;
         }
-        let laid = self.lay(size);
-        let (x0, x1) = self.column(size);
-        // What scrolled under the strip, where it stays at the top, is out
-        // of reach as it is out of sight.
-        let under = laid.pin.is_some_and(|pin| local.1 < pin);
-        let strip = laid.strip.map(|i| laid.groups[i].1);
-        if let Some(i) = (laid.headings.iter())
-            .position(|&(_, y)| contains(heading_rect(self.m, x0, x1, y), local))
-            .filter(|_| !under)
-        {
-            return Some(Hit::Heading(i));
-        }
-        for p in laid.rows {
-            if under && Some(p.group) != strip {
-                continue;
+        for p in self.lay(size).rows {
+            if let Some(hit) = self.chip_at(&p, local) {
+                return Some(hit);
             }
-            if let Some(chip) = self.chip_at(&p, local) {
-                return Some(chip);
+            if let Some(i) = (self.code_rects(&p).iter()).position(|r| contains(*r, local)) {
+                return Some(Hit::Code(i));
             }
             if p.row.set_here(changes) && contains(dot_rect(&p), local) {
                 return Some(Hit::Unset(p.row.path));
@@ -869,8 +897,8 @@ impl Settings {
         None
     }
 
-    /// How wide the lines of what a row does are: short of the controls,
-    /// and no wider than a line reads well.
+    /// How wide the line of what a row does is: short of the controls, and
+    /// no wider than a line reads well.
     pub(super) fn words(&self, size: (f32, f32)) -> f32 {
         let (x0, x1) = self.columns(size)[0];
         let controls = self.controls((x0, x1));
@@ -878,7 +906,7 @@ impl Settings {
     }
 
     /// Where a slider's track starts in rows from `x0` to `x1`:
-    /// [`Metrics::track`] from the end, or on a narrow monitor less, which
+    /// [`Metrics::track`] from the end, or in a narrow window less, which
     /// leaves the words beside it the room for fewer lines.
     fn controls(&self, (x0, x1): (f32, f32)) -> f32 {
         let track = self.m.track().min(0.3 * (x1 - x0));
@@ -895,26 +923,61 @@ impl Settings {
             }
         }
     }
+
+    // ── A part's codes ───────────────────────────────────────────────────────
+
+    /// How many of a part's codes fit a line in a group that runs `across`.
+    fn codes_across(&self, (x0, x1): (f32, f32)) -> usize {
+        let room = x1 - x0 - 2.0 * self.m.inset();
+        ((room / self.m.code_w()).floor() as usize).max(1)
+    }
+
+    fn codes_height(&self, count: usize, across: (f32, f32)) -> f32 {
+        count.div_ceil(self.codes_across(across)) as f32 * self.m.code_row() + 6.0
+    }
+
+    /// Each code's box in row `p`, where it holds a part's codes: as many
+    /// to a line as fit at their narrowest, each line across the group.
+    pub(super) fn code_rects(&self, p: &Placed) -> Vec<[Point; 2]> {
+        let Control::Codes(codes) = p.row.control else {
+            return Vec::new();
+        };
+        let (g0, g1) = (p.group[0].x, p.group[1].x);
+        let per = self.codes_across((g0, g1));
+        let (x0, x1) = (g0 + self.m.inset(), g1 - self.m.inset());
+        let w = (x1 - x0) / per as f32;
+        (0..codes.len())
+            .map(|i| {
+                let x = x0 + (i % per) as f32 * w;
+                let y = p.top() + (i / per) as f32 * self.m.code_row();
+                rect(x, y, x + w - 6.0, y + self.m.code_row())
+            })
+            .collect()
+    }
+
+    /// The codes the part's text fields take, where it lists any.
+    pub(super) fn codes(&self) -> &'static [(&'static str, &'static str)] {
+        (self.shown_rows().into_iter())
+            .find_map(|r| match r.control {
+                Control::Codes(codes) => Some(codes),
+                _ => None,
+            })
+            .unwrap_or(&[])
+    }
 }
 
-/// The heading over a section whose line starts `y` down, across the column
-/// from `x0` to `x1`.
-pub(super) fn heading_rect(m: Metrics, x0: f32, x1: f32, y: f32) -> [Point; 2] {
-    rect(x0, y + 2.0, x1, y + m.heading() - 2.0)
+/// Whether what shows holds motions, whose animation shows with them.
+fn animated(shown: &[Shown]) -> bool {
+    (shown.iter()).any(|s| s.rows.iter().any(|r| demo::shows(r.path)))
 }
 
-/// Whether section `tab` holds motions, whose animation it shows.
-fn animated(tab: &Tab) -> bool {
-    (tab.groups.iter()).any(|g| g.rows.iter().any(|r| demo::shows(r.path)))
-}
+/// The room a tab keeps before its name for the mark of a widget's part.
+pub(super) const TAB_MARK: f32 = 12.0;
 
-/// Whether group `g` shows: the profiles' only where there are `profiles`,
-/// which only a settings file has beside it.
-fn shows(g: &Group, profiles: bool) -> bool {
-    profiles || !(g.rows.iter()).any(|r| matches!(r.control, Control::Profiles))
-}
-
-fn first_row(tabs: &'static [Tab], tab: usize) -> Option<&'static Row> {
-    let tab: &Tab = tabs.get(tab)?;
-    tab.groups.iter().flat_map(|g| g.rows).next()
+/// Whether `part` is a widget's whole, whose tab is marked by whether the
+/// bar holds the widget: one that starts with the widget's place on the
+/// bar. Scale & Brightness, the scale's too, starts with the scale.
+pub(super) fn marked(part: &Part) -> bool {
+    part.widget.is_some()
+        && (part.groups.first()).is_some_and(|g| g.title == super::areas::group::ON_THE_BAR)
 }

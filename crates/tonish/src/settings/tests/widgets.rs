@@ -1,67 +1,70 @@
-//! The Bar page's widgets: chips that show a widget's settings at a click,
-//! and move between the bar's parts by dragging; and the widgets' own
-//! settings.
+//! The Bar's widgets as four lists of chips, dragged within a list and
+//! between them, Part of the Bar on each widget's part, and the widgets'
+//! own settings.
 
 use super::*;
 use crate::config::{self, CountStyle, Paint, Role, SoundLine};
+use crate::icons::symbols::Symbol;
+use crate::widgets::{KINDS, SPACER};
 
-/// The chip of widget `name` in part `part`, as row `p` lays them out.
-fn chip_of(s: &Settings, p: &Placed, part: usize, name: &str) -> [Point; 2] {
-    let i = s.parts[part].iter().position(|n| n == name).unwrap();
-    s.chips(p, part)[i]
-}
+/// The list of the widgets on no part of the bar, after the bar's three.
+const OFF: usize = 3;
 
-/// A click on a widget's chip in the strip shows its settings, and another
-/// hides them.
-#[test]
-fn a_click_on_a_chip_shows_its_widget_s_settings_and_another_hides_them() {
-    let config = Config::default();
-    let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
-    let (mut s, _) = strip(&config);
-    let click = |s: &mut Settings| {
-        let p = s.placed(SCREEN, "widgets").unwrap();
-        let clock = amid(chip_of(s, &p, 2, "clock"));
-        assert_eq!(
-            s.press(clock, full, &config, SCREEN, &none()),
-            Response::Redraw
-        );
-        assert_eq!(s.release(&config), Response::Redraw);
-    };
-    click(&mut s);
-    assert_eq!(s.selected.as_deref(), Some("clock"));
-    assert!(s.rows(SCREEN).iter().any(|p| p.row.path == "clock.format"));
-    click(&mut s);
-    assert_eq!(s.selected, None);
-    assert!(!s.rows(SCREEN).iter().any(|p| p.row.path == "clock.format"));
-}
-
-/// The middle of `[a, b]` on a card at the monitor's top left corner.
-fn amid([a, b]: [Point; 2]) -> (f32, f32) {
-    ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0)
-}
-
-/// The settings on the Bar page, scrolled to the strip, with the shipped
-/// settings' parts, and the strip's row.
-fn strip(config: &Config) -> (Settings, Placed) {
+/// The settings on the Bar's widgets, with the widgets as `config` has
+/// them, in a window as large as the monitor, and the lists' row.
+fn lists(config: &Config) -> (Settings, Placed) {
     let mut s = Settings::default();
-    let p = show_on(&mut s, SCREEN, "widgets");
-    s.take_parts(config);
+    let p = show_with(&mut s, SCREEN, "widgets", config);
     (s, p)
 }
 
+/// The chip of widget `name` in list `list`, as row `p` lays them out.
+fn chip_of(s: &Settings, p: &Placed, list: usize, name: &str) -> [Point; 2] {
+    let i = s.lists[list].iter().position(|n| n == name).unwrap();
+    s.chips(p, list)[i]
+}
+
+/// Below every chip of list `list`, which is where one dropped comes last.
+fn end_of(s: &Settings, p: &Placed, list: usize) -> (f32, f32) {
+    let [a, b] = s.boxes(p)[list];
+    ((a.x + b.x) / 2.0, b.y - 2.0)
+}
+
+/// `config` with the bar's parts, and the spacers on none, as `change`
+/// sets them, as the shell applies a change.
+fn applied(config: &Config, change: &Response) -> Config {
+    let Response::Change(change) = change else {
+        panic!("no change: {change:?}");
+    };
+    let mut config = config.clone();
+    for (path, value) in change {
+        match (*path, value) {
+            ("widgets.left", Value::List(l)) => config.widgets.left = l.clone(),
+            ("widgets.center", Value::List(l)) => config.widgets.center = l.clone(),
+            ("widgets.right", Value::List(l)) => config.widgets.right = l.clone(),
+            ("spacer.unused", Value::Number(n)) => config.spacer.unused = *n,
+            other => panic!("not of the lists: {other:?}"),
+        }
+    }
+    config
+}
+
+fn names(names: &[&str]) -> Vec<String> {
+    names.iter().map(|n| (*n).to_owned()).collect()
+}
+
 #[test]
-fn a_chip_dragged_to_another_part_moves_its_widget_there() {
+fn a_chip_dragged_to_another_list_moves_its_widget_there() {
     let config = Config::default();
-    let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
-    let (mut s, p) = strip(&config);
+    let full = window(SCREEN);
+    let (mut s, p) = lists(&config);
     let clock = amid(chip_of(&s, &p, 2, "clock"));
     assert_eq!(
         s.press(clock, full, &config, SCREEN, &none()),
         Response::Redraw
     );
-    // Past the left part's last widget, at its end.
-    let ([left, _, _], _) = s.strip_boxes(&p);
-    assert!(s.drag((left[1].x - 2.0, amid(left).1), full));
+    assert!(s.holding());
+    assert!(s.drag(end_of(&s, &p, 0), full));
     let mut right = config.widgets.right.clone();
     right.retain(|n| n != "clock");
     let mut moved = config.widgets.left.clone();
@@ -74,17 +77,45 @@ fn a_chip_dragged_to_another_part_moves_its_widget_there() {
             ("widgets.right", Value::List(right)),
         ])
     );
+    assert!(!s.holding());
 }
 
 #[test]
-fn a_chip_dropped_in_the_tray_takes_its_widget_off_the_bar() {
+fn a_chip_dragged_within_its_list_changes_the_order() {
+    let mut config = Config::default();
+    config.widgets.left = names(&["os", "launcher", "workspaces"]);
+    let full = window(SCREEN);
+    let (mut s, p) = lists(&config);
+    let chips = s.chips(&p, 0);
+    let first = amid(chips[0]);
+    s.press(first, full, &config, SCREEN, &none());
+    // Past the middle of the second, which it then comes after.
+    assert!(s.drag((first.0, amid(chips[1]).1 + 3.0), full));
+    let change = s.release(&config);
+    let after = applied(&config, &change);
+    assert_eq!(after.widgets.left, names(&["launcher", "os", "workspaces"]));
+    assert_eq!(
+        (&after.widgets.center, &after.widgets.right),
+        (&config.widgets.center, &config.widgets.right)
+    );
+    // Moved, but let go in its own place, it changes nothing.
+    let (mut s, p) = lists(&config);
+    let first = amid(s.chips(&p, 0)[0]);
+    s.press(first, full, &config, SCREEN, &none());
+    assert!(s.drag((first.0 + 9.0, first.1 + 2.0), full));
+    assert_eq!(s.release(&config), Response::Redraw);
+    assert_eq!((s.area().name, s.part().name), ("Bar", "Widgets"));
+}
+
+#[test]
+fn a_chip_dropped_on_not_on_the_bar_takes_its_widget_off_it() {
     let config = Config::default();
-    let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
-    let (mut s, p) = strip(&config);
+    let full = window(SCREEN);
+    let (mut s, p) = lists(&config);
+    assert!(!s.lists[OFF].iter().any(|n| n == "clock"));
     let clock = amid(chip_of(&s, &p, 2, "clock"));
     s.press(clock, full, &config, SCREEN, &none());
-    let (_, tray) = s.strip_boxes(&p);
-    assert!(s.drag(amid(tray), full));
+    assert!(s.drag(end_of(&s, &p, OFF), full));
     let mut right = config.widgets.right.clone();
     right.retain(|n| n != "clock");
     assert_eq!(
@@ -95,115 +126,247 @@ fn a_chip_dropped_in_the_tray_takes_its_widget_off_the_bar() {
             ("widgets.right", Value::List(right)),
         ])
     );
-    assert!(s.parts[3].iter().any(|n| n == "clock"));
+    assert_eq!(s.lists[OFF].last().map(String::as_str), Some("clock"));
 }
 
-/// The tray's button makes a spacer there, from which a drag puts it on
-/// the bar, and one back there takes it off, the settings counting the
-/// tray's.
+/// Every widget's chip, in whichever list: a press let go where it was
+/// opens the part that starts with the widget's Part of the Bar.
 #[test]
-fn a_spacer_is_made_in_the_tray_and_placed_from_there() {
+fn a_click_on_a_chip_s_name_opens_its_widget_s_part() {
     let config = Config::default();
-    let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
-    let (mut s, p) = strip(&config);
-    let spacers = |s: &Settings| s.parts[3].iter().filter(|n| *n == "spacer").count();
-    assert_eq!(spacers(&s), 0, "none made as shipped");
+    let full = window(SCREEN);
+    let (lists_now, _) = lists(&config);
+    let mut clicked = 0;
+    for list in 0..4 {
+        for name in &lists_now.lists[list] {
+            let (mut s, p) = lists(&config);
+            let at = amid(chip_of(&s, &p, list, name));
+            assert_eq!(
+                s.press(at, full, &config, SCREEN, &none()),
+                Response::Redraw
+            );
+            assert_eq!(s.release(&config), Response::Redraw);
+            assert_eq!(s.part().widget, Some(name.as_str()), "{name}");
+            let place = (s.part().groups.iter().flat_map(|g| g.rows))
+                .find(|r| matches!(r.control, Control::Place(w) if w == name));
+            assert!(place.is_some(), "{name}");
+            clicked += 1;
+        }
+    }
+    assert_eq!(clicked, KINDS.len() - 1, "every widget but the spacer");
+    // A spacer has no part: its one setting is under the lists.
+    let mut config = Config::default();
+    config.widgets.left = names(&["os", SPACER]);
+    let (mut s, p) = lists(&config);
+    let [a, b] = chip_of(&s, &p, 0, SPACER);
+    let name = (a.x + 30.0, (a.y + b.y) / 2.0);
+    assert_eq!(s.hit(name, SCREEN, &none()), Some(Hit::Chip(0, 1)));
+    s.press(name, full, &config, SCREEN, &none());
+    assert_eq!(s.release(&config), Response::Redraw);
+    assert_eq!((s.area().name, s.part().name), ("Bar", "Widgets"));
+    assert!(s.placed(SCREEN, "spacer.width").is_some());
+}
 
-    let add = amid(s.add_button(&p));
-    let Response::Change(change) = s.press(add, full, &config, SCREEN, &none()) else {
+/// Part of the Bar on the clock's part, which the bar holds on the right
+/// as shipped: each segment by its place, Off first.
+#[test]
+fn part_of_the_bar_puts_a_widget_on_takes_it_off_and_moves_it() {
+    let mut config = Config::default();
+    let full = window(SCREEN);
+    let mut s = Settings::default();
+    let row = "clock.~place";
+    let segment = |s: &mut Settings, config: &Config, i: usize| {
+        let p = show_with(s, SCREEN, row, config);
+        let segments = targets(&p);
+        assert_eq!(segments.len(), 4);
+        assert_eq!(segments[i].0, Hit::Segment(row, i));
+        amid(segments[i].1)
+    };
+    let (off, left, center, right) = (0, 1, 2, 3);
+    let at = segment(&mut s, &config, right);
+    assert_eq!(s.place_of("clock"), right);
+    assert_eq!(
+        s.press(at, full, &config, SCREEN, &none()),
+        Response::Nothing,
+        "where it is already"
+    );
+    // To the end of the left part, in one change of the three lists.
+    let at = segment(&mut s, &config, left);
+    let change = s.press(at, full, &config, SCREEN, &none());
+    let was = config.clone();
+    config = applied(&config, &change);
+    let mut moved = was.widgets.left.clone();
+    moved.push("clock".into());
+    assert_eq!(config.widgets.left, moved);
+    assert!(!config.widgets.right.iter().any(|n| n == "clock"));
+    assert_eq!(config.widgets.center, was.widgets.center);
+    // Off the bar.
+    let at = segment(&mut s, &config, off);
+    assert_eq!(s.place_of("clock"), left);
+    let change = s.press(at, full, &config, SCREEN, &none());
+    config = applied(&config, &change);
+    assert!(
+        !config
+            .widgets
+            .parts()
+            .iter()
+            .any(|p| p.iter().any(|n| n == "clock"))
+    );
+    assert_eq!(config.widgets.left, was.widgets.left);
+    // And on again, in the middle.
+    let at = segment(&mut s, &config, center);
+    assert_eq!(s.place_of("clock"), off);
+    let change = s.press(at, full, &config, SCREEN, &none());
+    config = applied(&config, &change);
+    assert_eq!(
+        config.widgets.center.last().map(String::as_str),
+        Some("clock")
+    );
+    segment(&mut s, &config, center);
+    assert_eq!(s.place_of("clock"), center);
+}
+
+#[test]
+fn a_spacer_is_added_and_removed_in_its_list() {
+    let config = Config::default();
+    let full = window(SCREEN);
+    let (mut s, p) = lists(&config);
+    assert!(
+        s.add_button(&p, OFF).is_none(),
+        "none for the widgets off the bar"
+    );
+    let add = amid(s.add_button(&p, 1).unwrap());
+    assert_eq!(s.hit(add, SCREEN, &none()), Some(Hit::AddSpacer(1)));
+    let change = s.press(add, full, &config, SCREEN, &none());
+    let added = applied(&config, &change);
+    let mut center = config.widgets.center.clone();
+    center.push(SPACER.into());
+    assert_eq!(added.widgets.center, center);
+    assert_eq!(added.spacer.unused, config.spacer.unused);
+    assert!(!s.holding(), "a press on the button drags nothing");
+    // Its cross takes it away again, and it alone.
+    let (mut s, p) = lists(&added);
+    let last = center.len() - 1;
+    let cross = amid(Settings::cross(s.chips(&p, 1)[last]));
+    assert_eq!(
+        s.hit(cross, SCREEN, &none()),
+        Some(Hit::RemoveSpacer(1, last))
+    );
+    let change = s.press(cross, full, &added, SCREEN, &none());
+    assert_eq!(applied(&added, &change).widgets, config.widgets);
+    // No other widget's chip has one.
+    let (s, p) = lists(&config);
+    let [_, end] = chip_of(&s, &p, 2, "clock");
+    assert_eq!(
+        s.hit((end.x - 6.0, end.y - 6.0), SCREEN, &none()),
+        Some(Hit::Chip(
+            2,
+            s.lists[2].iter().position(|n| n == "clock").unwrap()
+        ))
+    );
+}
+
+/// A spacer is no widget the bar has one of: off the bar it is kept in
+/// the list of those on no part, which `spacer.unused` counts, since no
+/// list of the bar's holds it there.
+#[test]
+fn a_spacer_dragged_off_the_bar_is_kept_and_counted() {
+    let mut config = Config::default();
+    config.widgets.left = names(&["os", SPACER]);
+    let full = window(SCREEN);
+    let (mut s, p) = lists(&config);
+    let spacer = amid(chip_of(&s, &p, 0, SPACER));
+    // By its name, clear of its cross.
+    let [a, _] = chip_of(&s, &p, 0, SPACER);
+    let by_name = (a.x + 30.0, spacer.1);
+    s.press(by_name, full, &config, SCREEN, &none());
+    assert!(s.drag(end_of(&s, &p, OFF), full));
+    let change = s.release(&config);
+    let Response::Change(set) = &change else {
         panic!("no change");
     };
     assert!(
-        change.contains(&("spacer.unused", Value::Number(1.0))),
-        "{change:?}"
+        set.contains(&("spacer.unused", Value::Number(1.0))),
+        "{set:?}"
     );
-    assert_eq!(spacers(&s), 1);
-    // Where the parts are once it is made, which may take the tray a line
-    // more and the bar under it lower.
-    let ([left, _, _], tray) = s.strip_boxes(&p);
-
-    let spacer = amid(chip_of(&s, &p, 3, "spacer"));
-    s.press(spacer, full, &config, SCREEN, &none());
-    assert!(s.drag((left[1].x - 2.0, amid(left).1), full));
-    let Response::Change(change) = s.release(&config) else {
-        panic!("no change");
-    };
-    let mut want = config.widgets.left.clone();
-    want.push("spacer".into());
-    assert_eq!(change[0], ("widgets.left", Value::List(want.clone())));
-    assert!(change.contains(&("spacer.unused", Value::Number(0.0))));
-    assert_eq!(spacers(&s), 0, "moved, not copied");
-
-    let placed = amid(s.chips(&p, 0)[want.len() - 1]);
-    s.press(placed, full, &config, SCREEN, &none());
-    assert!(s.drag(amid(tray), full));
-    let Response::Change(change) = s.release(&config) else {
-        panic!("no change");
-    };
-    want.pop();
-    assert_eq!(change[0], ("widgets.left", Value::List(want)));
-    assert_eq!(spacers(&s), 1, "back in the tray");
+    let off = applied(&config, &change);
+    assert_eq!(
+        (off.widgets.left.clone(), off.spacer.unused),
+        (names(&["os"]), 1.0)
+    );
+    // And back from there, which counts it off again.
+    let (mut s, p) = lists(&off);
+    assert_eq!(s.lists[OFF].last().map(String::as_str), Some(SPACER));
+    let [a, b] = chip_of(&s, &p, OFF, SPACER);
+    s.press((a.x + 30.0, (a.y + b.y) / 2.0), full, &off, SCREEN, &none());
+    assert!(s.drag(end_of(&s, &p, 0), full));
+    let back = applied(&off, &s.release(&off));
+    assert_eq!(
+        (back.widgets.left, back.spacer.unused),
+        (names(&["os", SPACER]), 0.0)
+    );
 }
 
-/// Every widget on no part of the bar has its chip in the tray, on as many
-/// lines as they take, clear of the button that makes a spacer, however
-/// wide the page.
+/// Side by side where the window has the room, and two by two in a narrow
+/// one: every chip in its list, every list in the row, and none over
+/// another.
 #[test]
-fn the_tray_holds_every_chip_on_as_many_lines_as_they_take() {
+fn the_four_lists_hold_every_chip_whatever_the_window_s_width() {
     let config = Config::default();
-    for screen in [SCREEN, (1280.0, 720.0), (3840.0, 2160.0)] {
-        let mut s = Settings::default();
-        show_on(&mut s, screen, "widgets");
-        s.take_parts(&config);
-        let p = s.placed(screen, "widgets").unwrap();
-        let ([left, ..], [t0, t1]) = s.strip_boxes(&p);
-        let [add, _] = s.add_button(&p);
-        let chips = s.chips(&p, 3);
-        assert_eq!(chips.len(), s.parts[3].len());
-        for [a, b] in chips {
-            let inside = a.x >= t0.x && b.x <= add.x && a.y >= t0.y && b.y <= t1.y;
-            assert!(inside, "{screen:?}: {a:?} {b:?} in {t0:?} {t1:?}");
+    for (size, beside) in [
+        ((3840.0, 2160.0), 4),
+        (SCREEN, 4),
+        (FLOATING, 4),
+        (NARROW, 2),
+        ((420.0, 700.0), 2),
+    ] {
+        let mut s = showing(area("Bar"), 0, &config);
+        let p = s.placed(size, "widgets").unwrap();
+        let boxes = s.boxes(&p);
+        let lefts: std::collections::BTreeSet<_> = boxes.iter().map(|b| b[0].x as i32).collect();
+        assert_eq!(lefts.len(), beside, "{size:?}");
+        let [g0, g1] = p.group;
+        for (k, [a, b]) in boxes.iter().enumerate() {
+            assert!(a.x >= g0.x && b.x <= g1.x, "{size:?}: list {k} across");
+            assert!(
+                a.y >= p.top() && b.y <= p.top() + p.height,
+                "{size:?}: list {k} in its row"
+            );
+            let chips = s.chips(&p, k);
+            assert_eq!(chips.len(), s.lists[k].len());
+            let button = s.add_button(&p, k);
+            for [c0, c1] in chips.into_iter().chain(button) {
+                let inside = c0.x >= a.x && c1.x <= b.x && c0.y >= a.y && c1.y <= b.y;
+                assert!(inside, "{size:?}: {c0:?} {c1:?} in list {k}");
+            }
+            for [c, d] in &boxes[k + 1..] {
+                let apart = b.x <= c.x || d.x <= a.x || b.y <= c.y || d.y <= a.y;
+                assert!(apart, "{size:?}: list {k} over another");
+            }
         }
-        assert!(left[0].y > t1.y, "{screen:?}: the bar's parts under it");
-        assert!(left[1].y <= p.top() + p.height, "{screen:?}: in the row");
+        // The spacers' width comes under them, in the same group.
+        let width = s.placed(size, "spacer.width").unwrap();
+        assert!(width.top() >= p.top() + p.height);
+        s.take(&config);
     }
 }
 
-/// The spacers share their width, so a click on one selects them all, and
-/// the badge over the one clicked deletes it alone.
+/// The widgets are their names, each with its symbol, and nothing of the
+/// bar itself is drawn.
 #[test]
-fn a_click_on_a_spacer_selects_every_one_and_its_badge_deletes_it() {
-    let mut config = Config::default();
-    config.widgets.left = ["spacer", "os", "spacer"].map(String::from).to_vec();
-    let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
-    let (mut s, p) = strip(&config);
-    assert_eq!(s.delete_badge(&p), None, "nothing clicked");
-    let second = amid(s.chips(&p, 0)[2]);
-    s.press(second, full, &config, SCREEN, &none());
-    assert_eq!(s.release(&config), Response::Redraw);
-    assert_eq!(s.selected.as_deref(), Some("spacer"));
-    assert!(s.rows(SCREEN).iter().any(|p| p.row.path == "spacer.width"));
-    let badge = s.delete_badge(&p).unwrap();
-    let [_, corner] = s.chips(&p, 0)[2];
-    assert!((badge.x - corner.x).abs() < 4.0, "on the one clicked");
-    let Response::Change(change) = s.press((badge.x, badge.y), full, &config, SCREEN, &none())
-    else {
-        panic!("no change");
-    };
-    let left = ["spacer", "os"].map(String::from).to_vec();
-    assert_eq!(change[0], ("widgets.left", Value::List(left)));
-    assert_eq!(s.delete_badge(&p), None);
-}
-
-#[test]
-fn a_chip_let_go_where_it_was_shows_its_widget_s_settings() {
+fn a_chip_is_its_widget_s_symbol_and_name() {
     let config = Config::default();
-    let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
-    let (mut s, p) = strip(&config);
-    let at = amid(chip_of(&s, &p, 2, "clock"));
-    s.press(at, full, &config, SCREEN, &none());
-    assert_eq!(s.release(&config), Response::Redraw);
-    assert_eq!(s.selected.as_deref(), Some("clock"));
+    let (mut s, _) = lists(&config);
+    let (_, icons) = drawn_on(&mut s, &config, &none(), IconSet::Solar);
+    let shown: Vec<_> = (s.lists.iter().flatten())
+        .filter_map(|name| KINDS.iter().find(|k| k.name == name)?.symbol)
+        .collect();
+    assert!(shown.len() >= KINDS.len() - 2);
+    for symbol in shown {
+        assert!(icons.iter().any(|d| d.symbol == symbol), "{symbol:?}");
+    }
+    let adds = icons.iter().filter(|d| d.symbol == Symbol::Plus).count();
+    assert_eq!(adds, 3, "a button for a spacer under each part of the bar");
 }
 
 #[test]
@@ -314,21 +477,17 @@ fn a_colour_swatch_sets_its_colour_and_a_wrong_one_leaves_the_colour_as_it_was()
 #[test]
 fn the_traffic_s_colours_show_only_while_it_has_colours_of_its_own() {
     let mut config = Config::default();
-    let (mut s, _) = strip(&config);
-    s.selected = Some("net".into());
+    let (area, part) = place("net.colors.custom");
+    let mut s = showing(area, part, &config);
     let shown = |s: &Settings| {
         let rows = s.rows(SCREEN);
         let colours = ["up", "down", "good", "warn", "bad"].map(|c| format!("net.colors.{c}"));
         colours.map(|c| rows.iter().any(|p| p.row.path == c))
     };
     assert_eq!(shown(&s), [false; 5]);
-    assert!(
-        s.rows(SCREEN)
-            .iter()
-            .any(|p| p.row.path == "net.colors.custom")
-    );
+    assert!(s.placed(SCREEN, "net.colors.custom").is_some());
     config.net.colors.custom = true;
-    s.take_parts(&config);
+    s.take(&config);
     assert_eq!(shown(&s), [true; 5]);
 }
 
@@ -391,86 +550,23 @@ fn the_updates_rows_read_and_set_their_settings() {
 #[test]
 fn the_updates_level_colours_show_only_while_it_has_colours_of_its_own() {
     let mut config = Config::default();
-    let (mut s, _) = strip(&config);
-    s.selected = Some(crate::widgets::updates::NAME.into());
+    let (area, part) = place("updates.colors.custom");
+    let mut s = showing(area, part, &config);
     let levels = ["major", "minor", "patch", "rebuild"].map(|l| format!("updates.colors.{l}"));
     let shown = |s: &Settings| {
         let rows = s.rows(SCREEN);
         levels.clone().map(|l| rows.iter().any(|p| p.row.path == l))
     };
     assert_eq!(shown(&s), [false; 4]);
-    let rows = s.rows(SCREEN);
-    assert!(rows.iter().any(|p| p.row.path == "updates.colors.custom"));
+    assert!(s.placed(SCREEN, "updates.colors.custom").is_some());
     (row("updates.colors.patch").set)(&mut config, &Value::Text("accent".into()));
     assert!(
         config.updates.colors.custom,
         "a colour picked is the panel's own"
     );
     assert_eq!(config.updates.colors.patch, Paint::Role(Role::Accent));
-    s.take_parts(&config);
+    s.take(&config);
     assert_eq!(shown(&s), [true; 4]);
-}
-
-/// A widget with a panel shows it beside its settings, at the top of the
-/// second column, which leaves the first to them.
-#[test]
-fn a_widget_s_panel_shows_beside_its_settings() {
-    let config = Config::default();
-    let (mut s, _) = strip(&config);
-    s.selected = Some("clock".into());
-    with_pen(|pen| s.measure_widgets(&config, pen.fonts));
-    let laid = s.lay(SCREEN);
-    let [p0, p1] = laid.preview.unwrap();
-    let columns = s.columns(SCREEN);
-    assert_eq!((p0.x, p1.x <= columns[1].1), (columns[1].0, true));
-    let clock = (s.rows(SCREEN).into_iter())
-        .filter(|p| p.row.path.starts_with("clock."))
-        .collect::<Vec<_>>();
-    assert!(!clock.is_empty());
-    assert!(clock.iter().all(|p| p.group[0].x == columns[0].0));
-    // The launcher's card is no panel it could show, and the layout has
-    // none.
-    for name in ["launcher", "layout"] {
-        s.selected = Some(name.into());
-        with_pen(|pen| s.measure_widgets(&config, pen.fonts));
-        assert!(s.lay(SCREEN).preview.is_none(), "{name}");
-    }
-}
-
-/// A widget whose reader rests, as for one no bar holds, shows a made-up
-/// sample in the strip rather than starting its reader; once a bar holds
-/// it, what its reader read.
-#[test]
-fn the_strip_draws_an_unheld_widget_from_its_sample() {
-    use crate::settings::widgets::{strip_component, strip_fit};
-    let config = Config::default();
-    let fit = strip_fit(&config);
-    let now = jiff::Zoned::now();
-    with_pen(|pen| {
-        let mut shown = |name: &str, strip: bool| {
-            let c = if strip {
-                strip_component(name, &config, fit, pen.fonts)
-            } else {
-                crate::panel::component(name, &config, fit, pen.fonts)
-            };
-            c.unwrap().widget().unwrap().show(&now)
-        };
-        for (name, sample) in [
-            ("sound", "output 62% input 80%"),
-            ("updates", "3 updates"),
-            ("network", "Wired connection 1 on eno2, 192.168.178.50"),
-            ("bluetooth", "Headphones"),
-            ("layout", "master"),
-        ] {
-            assert_eq!(shown(name, true), sample, "{name}");
-            assert_ne!(shown(name, false), sample, "{name} on the bar");
-        }
-        // The tests' readers read nothing.
-        crate::widgets::sound::follow(crate::widgets::sound::Want::Levels);
-        crate::widgets::updates::follow(Some(&config.updates));
-        assert_eq!(shown("sound", true), "no sound");
-        assert_eq!(shown("updates", true), "up to date");
-    });
 }
 
 /// On the layout's settings: each toggle turns its setting at a press, the
@@ -563,7 +659,7 @@ fn the_notifications_rows_set_what_they_show() {
     }
     assert!(config.notifications.capsule && !config.notifications.serve);
     for (path, value, shown) in [
-        ("notifications.timeout", 8000.0, "8000 ms"),
+        ("notifications.timeout", 8.5, "8.5 s"),
         ("notifications.shown", 4.0, "4"),
         ("notifications.history", 100.0, "100"),
     ] {
@@ -575,87 +671,5 @@ fn the_notifications_rows_set_what_they_show() {
         assert_eq!((row(path).get)(&config), Value::Number(value), "{path}");
     }
     let n = &config.notifications;
-    assert_eq!((n.timeout, n.shown, n.history), (8000.0, 4.0, 100.0));
-}
-
-/// Each widget with a hover, as the strip makes it from its made-up sample,
-/// and the system and the GPU with made-up readings: it leads with the
-/// figure its widget names first, which has a value for the simple form to
-/// show, and however much the widget knows, its hover is one line simple
-/// and no taller detailed than the caps let any be, which the GPU's three
-/// facts under its line would pass.
-#[test]
-fn every_widget_s_hover_has_a_lead_and_keeps_to_the_caps() {
-    use crate::config::{HoverDetail, HoverLook};
-    use crate::settings::widgets::{strip_component, strip_fit};
-    use crate::widgets::hover::{self, Hover, Mark, Tone};
-    let config = Config::default();
-    let fit = strip_fit(&config);
-    let now = jiff::Zoned::now();
-    let em = config.font.size * config.hover.size;
-    let size = |h: &Hover, detail| {
-        let look = HoverLook {
-            detail,
-            ..config.hover
-        };
-        with_pen(|pen| hover::size(h, pen.fonts, em, &look).1)
-    };
-    // As many facts as the caps let show, two under a line and three
-    // without.
-    let with_facts = |mut h: Hover, n| {
-        for k in 0..n {
-            h = h.fact(Mark::Dot, Tone::Second, format!("Fact {k}"), "1");
-        }
-        h
-    };
-    let lead = Hover::lead(Mark::Dot, Tone::Accent, "Lead", "1");
-    let fullest = with_facts(lead.clone(), 3);
-    let minute = vec![Some(0.0), Some(1.0)];
-    let lined = with_facts(lead.trend(minute, 2, crate::units::percent), 2);
-    let hovers: Vec<_> = (crate::widgets::KINDS.iter())
-        .filter_map(|k| {
-            let c = with_pen(|pen| strip_component(k.name, &config, fit, pen.fonts))?;
-            let h = match &c {
-                crate::panel::Component::Stats(s) => s.hover_of(s.made_up(100.0)),
-                c => c.widget()?.hover(&now),
-            };
-            Some((k.name, h?))
-        })
-        .collect();
-    for (name, h) in &hovers {
-        assert!(!h.figures()[0].1.is_empty(), "{name}");
-        let tallest = if h.minute().is_some() {
-            &lined
-        } else {
-            &fullest
-        };
-        let tall = size(h, HoverDetail::Detailed);
-        assert!(
-            tall <= size(tallest, HoverDetail::Detailed),
-            "{name}: {tall}"
-        );
-        let line = size(&fullest, HoverDetail::Simple);
-        assert_eq!(size(h, HoverDetail::Simple), line, "{name}");
-    }
-    let leads: Vec<_> = (hovers.iter())
-        .map(|(name, h)| (*name, h.figures()[0].0.to_owned()))
-        .collect();
-    let want = [
-        ("os", "Uptime"),
-        ("launcher", "Launcher"),
-        ("layout", "Layout"),
-        ("net", "Download"),
-        ("system", "CPU"),
-        ("gpu", "GPU"),
-        ("disks", "/"),
-        ("sound", "Output"),
-        ("brightness", "DP-1"),
-        ("network", "Wired"),
-        ("bluetooth", "Headphones"),
-        ("updates", "Updates"),
-        ("notifications", "Notifications"),
-        ("clock", ""),
-    ]
-    .map(|(name, lead)| (name, lead.to_owned()));
-    assert_eq!(leads, want);
+    assert_eq!((n.timeout, n.shown, n.history), (8.5, 4.0, 100.0));
 }

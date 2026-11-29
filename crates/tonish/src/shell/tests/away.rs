@@ -6,7 +6,7 @@ use super::*;
 /// The clock's panel opened by a click on the clock, at rest, closing
 /// 100 ms after the pointer has gone, with the clock's middle on the bar.
 fn opened_on_clock() -> (Shell, (f32, f32)) {
-    let mut shell = panel_opening_on(&clock_and("panel = { close_after = 100 }"));
+    let mut shell = panel_opening_on(&clock_and("panel = { close_after = 0.1 }"));
     play(&mut shell, 1.0);
     let at = clock(&mut shell);
     (shell, at)

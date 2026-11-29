@@ -845,7 +845,7 @@ pub struct NotificationsSettings {
     /// does.
     pub serve: bool,
     /// How long a notification shows when its app leaves that to tonish,
-    /// in milliseconds.
+    /// in seconds.
     #[serde(deserialize_with = "notifications_timeout")]
     pub timeout: f32,
     /// How many show at once.
@@ -857,7 +857,7 @@ pub struct NotificationsSettings {
 }
 
 fn notifications_timeout<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    within("timeout", 1000.0, 30000.0, f32::deserialize(d)?)
+    seconds("notifications.timeout", f32::deserialize(d)?)
 }
 
 fn notifications_shown<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
@@ -1075,8 +1075,8 @@ pub struct Spacer {
     /// the room.
     #[serde(deserialize_with = "spacer_width")]
     pub width: f32,
-    /// How many spacers the Bar page has made that are on no part of the
-    /// bar, which its tray holds until they are placed.
+    /// How many spacers the settings' window holds that are on no part of
+    /// the bar, in its list of the widgets on none, until they are placed.
     #[serde(deserialize_with = "spacers_unused")]
     pub unused: f32,
 }
@@ -1085,8 +1085,8 @@ fn spacer_width<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("width", 1.0, 400.0, f32::deserialize(d)?)
 }
 
-/// A number, or a list of spacers' names, as the Bar page wrote it for a
-/// while, which counts as its length, so that such a file still loads. An
+/// A number, or a list of spacers' names, as an older tonish's settings
+/// wrote it, which counts as its length, so that such a file still loads. An
 /// empty list comes from Luau as an empty table, which reads as a map.
 fn spacers_unused<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     #[derive(Deserialize)]

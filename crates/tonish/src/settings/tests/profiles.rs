@@ -1,5 +1,5 @@
-//! The Profile row and the sheet of the profiles its button opens: a click
-//! on one, New, Delete, and the field Rename opens.
+//! The profile's button at the sidebar's top and the sheet of the profiles
+//! it opens: a click on one, New, Delete, and the field Rename opens.
 
 use std::fs;
 
@@ -25,16 +25,16 @@ fn three(name: &str) -> (Folder, Profiles) {
     (folder, profiles)
 }
 
-/// The settings with `profiles`, the Profile row shown, and its sheet
-/// opened.
+/// The settings with `profiles`, and their sheet opened from the sidebar's
+/// button.
 fn opened(s: &mut Settings, profiles: Profiles) -> Sheet {
     s.take_profiles(Some(profiles));
-    let button = control(s, "profile");
+    let button = middle(s.profile_rect().unwrap());
     assert_eq!(press(s, button, &Config::default()), Response::Redraw);
     laid(s)
 }
 
-/// The open sheet as laid out on the card now.
+/// The open sheet as laid out in the window now.
 fn laid(s: &Settings) -> Sheet {
     s.laid_profiles(s.sheet(size()))
 }
@@ -51,36 +51,55 @@ fn names(s: &Settings) -> Vec<&str> {
     list.iter().map(String::as_str).collect()
 }
 
-/// Beside a settings file, the button names the active profile, and opens
-/// the profiles, the active one first; with the built-in settings, which
-/// have none, there is no row.
+/// Beside a settings file, the button over the search names the active
+/// profile, and opens the profiles, the active one first, whichever area
+/// shows; with the built-in settings, which have none, there is no button,
+/// and the search takes its place.
 #[test]
-fn the_row_shows_the_active_profile_and_opens_the_sheet() {
-    let (_folder, mut profiles) = three("settings-profile-row");
+fn the_profile_s_sheet_opens_from_the_sidebar() {
+    let (_folder, mut profiles) = three("settings-profile-button");
     profiles.switch("Work").unwrap();
     let mut s = Settings::default();
-    let (page, tab) = place("profile");
-    s.page = page;
-    unfold(&mut s, tab);
-    assert!(s.placed(size(), "profile").is_none());
+    assert_eq!(s.profile_rect(), None);
+    let alone = s.search_rect();
+    assert_eq!(alone[0].y, m().margin());
     s.take_profiles(Some(profiles.clone()));
-    let p = show(&mut s, "profile");
+    let button @ [b0, b1] = s.profile_rect().unwrap();
+    assert_eq!(b0.y, m().margin());
+    assert!(s.search_rect()[0].y >= b1.y, "the search comes under it");
+    assert_eq!(
+        s.hit(amid(button), size(), &none()),
+        Some(Hit::ProfilesButton)
+    );
     // Its name as the button writes it, at the start of the button.
-    let [b0, _] = picker_rect(&p);
     let mut want = Scene::new();
     with_pen(|pen| {
-        let ink = Theme::builtin().on_surface.alpha(0.85);
-        let at = Point::new(b0.x + 10.0, p.middle);
-        pen.write(&mut want, "Work", at, Align::Start, m().small(), ink);
+        let ink = Theme::builtin().on_surface.alpha(0.9);
+        let at = Point::new(b0.x + 10.0, (b0.y + b1.y) / 2.0);
+        pen.write(&mut want, "Work", at, Align::Start, m().label(), ink);
     });
     let (scene, _) = drawn_on(&mut s, &Config::default(), &none(), IconSet::Tonish);
     for name in &want.shapes {
         let written = (scene.shapes.iter()).any(|s| s.bounds() == name.bounds());
         assert!(written, "the button names Work");
     }
+    turn_to(&mut s, area("Clock"), 0, &Config::default());
     let sheet = opened(&mut s, profiles);
     assert_eq!(names(&s), ["Work", "Default", "Home"]);
     assert_eq!(sheet.lines.len(), 3);
+    // It hangs from the button, and holds every line inside the window.
+    let [s0, s1] = s.sheet(size());
+    assert!(s0.y >= b1.y && s0.x == b0.x);
+    assert!(s1.x <= size().0 && s1.y <= size().1);
+    // Folded behind its button, the sidebar brings the profiles with it.
+    let mut s = Settings::default();
+    s.take_profiles(Some(Profiles::at(_folder.path().into(), None)));
+    assert_eq!(s.hit(amid(button), NARROW, &none()), None);
+    s.drawer = true;
+    assert_eq!(
+        s.hit(amid(button), NARROW, &none()),
+        Some(Hit::ProfilesButton)
+    );
 }
 
 /// A click on another profile asks the shell to switch, and closes the

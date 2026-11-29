@@ -14,7 +14,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tracing::{debug, info, warn};
 use zbus::MatchRule;
@@ -545,21 +545,6 @@ fn node(v: &zbus::zvariant::Value) -> Option<Entry> {
         icon: text("icon-name").unwrap_or_default(),
         children: children.iter().filter_map(node).collect(),
     })
-}
-
-/// Item `key`'s menu for the settings' preview of the panel, which draws
-/// it at every frame: as last read, and read again only after a while, so
-/// that the app is not asked at every frame.
-pub(super) fn kept_menu(key: &str) -> Vec<Entry> {
-    static ASKED: Mutex<Option<(String, Instant)>> = Mutex::new(None);
-    let mut asked = lock(&ASKED);
-    let fresh =
-        (asked.as_ref()).is_some_and(|(k, at)| k == key && at.elapsed() < Duration::from_secs(5));
-    if !fresh {
-        ask_menu(key);
-        *asked = Some((key.to_owned(), Instant::now()));
-    }
-    (read_menu(key).and_then(|(_, read)| read.ok())).unwrap_or_default()
 }
 
 /// Item `key`'s menu, its root's children. Many fill their menu in only as

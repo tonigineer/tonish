@@ -425,7 +425,6 @@ impl Shell {
             let screen = m.size();
             frame::corners_over(
                 paint.scene,
-                0..0,
                 screen,
                 (0.0, screen.1 - paint.size.1),
                 corners.radius,
@@ -498,7 +497,7 @@ impl Shell {
         }
     }
 
-    // ── Pointer ─────────────────────────────────────────────────────────────
+    // ── Pointer ──────────────────────────────────────────────────────────────
 
     /// The pointer moved to `at` on `on`. Returns whether `on` is the edge
     /// or the indicator, which nothing else hears of.
@@ -518,10 +517,11 @@ impl Shell {
                 }
                 return false;
             }
+            On::Window => return false,
         };
         let extra = match on {
             On::Popup(_) => Some(Extra::Indicator),
-            On::Surface(..) => self.extra(on),
+            On::Surface(..) | On::Window => self.extra(on),
         };
         match extra {
             Some(Extra::Edge) => {
@@ -568,6 +568,7 @@ impl Shell {
         let on_it = match on {
             On::Surface(o, _) => o == output && self.extra(on) == Some(Extra::Indicator),
             On::Popup(o) => o == output && self.indicator_beside(o),
+            On::Window => false,
         };
         if on_it && let Some((s, look, edge)) = self.indicator_place(output) {
             indicator::drag(s, &look, &edge, target, at);
@@ -607,7 +608,7 @@ impl Shell {
         let (output, extra) = match on {
             On::Surface(output, _) => (output, self.extra(on)),
             On::Popup(output) if self.on_beside(output, at) => (output, Some(Extra::Indicator)),
-            On::Popup(_) => return false,
+            On::Popup(_) | On::Window => return false,
         };
         match extra {
             Some(Extra::Indicator) => {
@@ -638,7 +639,7 @@ impl Shell {
         let (output, extra) = match on {
             On::Surface(output, _) => (output, self.extra(on)),
             On::Popup(output) if self.on_beside(output, at) => (output, Some(Extra::Indicator)),
-            On::Popup(_) => return false,
+            On::Popup(_) | On::Window => return false,
         };
         match extra {
             Some(Extra::Indicator | Extra::Edge) => {}
@@ -665,6 +666,7 @@ impl Shell {
         let (output, on_it) = match on {
             On::Surface(output, _) => (output, self.extra(on) == Some(Extra::Indicator)),
             On::Popup(output) => (output, self.on_beside(output, at)),
+            On::Window => return false,
         };
         on_it
             && self.on_shown(output, at)

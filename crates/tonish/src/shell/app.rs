@@ -3,17 +3,16 @@ use std::time::Instant;
 
 use engine::{
     App, Button, Cursor, Drawn, Key, On, Output, OutputId, Paint, PopupSpec, Redraw, Reply, Scroll,
-    SurfaceId, SurfaceSpec,
+    SurfaceId, SurfaceSpec, WindowSpec,
 };
 use tracing::{debug, info};
 
-use super::{Content, DEMO_FPS, Extra, Shell};
+use super::{Content, Extra, Shell};
 use crate::about;
 use crate::hud;
 use crate::ipc::{self, Message};
 use crate::liquid;
 use crate::restart::{self, Rebuild};
-use crate::settings;
 use crate::theme::schemes;
 use crate::widgets::{launcher, notifications, power};
 
@@ -116,34 +115,19 @@ impl App for Shell {
             self.redraw_column();
         }
         // Settings closed with the list of fonts open never draw a frame
-        // without it, which would let its line's face go, so it goes once
-        // they have folded away.
-        let settings = (self.popup.iter())
-            .filter(|_| self.content == Content::Settings)
-            .chain(
-                (self.others.iter())
-                    .filter(|o| o.content == Content::Settings)
-                    .map(|o| &o.card),
-            )
-            .map(|p| p.spec.parent.0)
-            .next();
-        match settings {
-            Some(output) => {
-                if self.fonts.arrived() {
-                    self.redraw_also(On::Popup(output));
-                }
-            }
-            None => self.fonts.end_preview(),
+        // without it, which would let its line's face go, so it goes with
+        // their window.
+        if self.window.is_none() {
+            self.fonts.end_preview();
+        } else if self.fonts.arrived() {
+            self.redraw_window();
         }
         self.refresh_about();
         if crate::widgets::tray::changed() {
             self.redraw_widget(crate::widgets::tray::NAME);
-            // A menu the tray's thread read, for the panel or the settings'
-            // preview of it.
-            match self.content {
-                Content::Widget(crate::widgets::tray::NAME) => self.panel_resized(),
-                Content::Settings => self.draw_popup_again(),
-                _ => {}
+            // A menu the tray's thread read, for the panel.
+            if self.content == Content::Widget(crate::widgets::tray::NAME) {
+                self.panel_resized();
             }
         }
         for (changed, name) in [
@@ -267,9 +251,15 @@ impl App for Shell {
     /// stays for every click but one on its pin, or on the widget it opened
     /// from.
     fn pressed(&mut self, on: On, at: (f32, f32), button: Button) {
+        self.pointer_moved(on);
+        // The settings' window is beside the cards, as any window: a press
+        // on it leaves them as they are.
+        if on == On::Window {
+            self.window_pressed(at, button);
+            return;
+        }
         // A card opened from here on takes the grab, as a press lets it.
         self.from_key = false;
-        self.pointer_moved(on);
         self.end_hold();
         if self.indicator_pressed(on, at, button) || self.column_pressed(on, at, button) {
             return;
@@ -291,16 +281,13 @@ impl App for Shell {
             return;
         }
         match on {
-            On::Surface(..) if button == Button::Right && self.stays_open(Content::Settings) => {
-                self.bring(Content::Settings);
-                self.close();
-            }
-            On::Surface(output, surface) if button == Button::Right => {
-                // In place of the loose card even where they cannot open,
-                // unlike a widget's panel.
-                if !self.open_settings(output, surface) && self.loose() {
+            // The settings, in a window of their own beside the bar. The
+            // loose card folds, as at any click on the bar elsewhere.
+            On::Surface(output, _) if button == Button::Right => {
+                if self.loose() {
                     self.close();
                 }
+                self.open_window(Some(output));
             }
             // A widget's panel opens from it, and closes at a click on it
             // too, as any other click on the bar closes a card.
@@ -348,12 +335,19 @@ impl App for Shell {
                 let pinned = self.popup.as_ref().is_some_and(liquid::Card::pinned);
                 self.press_card(at, button, pinned);
             }
+            On::Window => {}
         }
     }
 
     fn moved(&mut self, on: On, at: (f32, f32)) {
         self.pointer_moved(on);
         if self.held_moved(on, at) {
+            return;
+        }
+        if on == On::Window {
+            // Off the loose card and its bar, as over any other window.
+            self.pointer_home(false);
+            self.window_moved(at);
             return;
         }
         if self.indicator_moved(on, at) || self.column_moved(on, at) {
@@ -364,12 +358,10 @@ impl App for Shell {
         if let On::Surface(output, surface) = on {
             self.rest(output, surface, Some(at));
         }
-        if let On::Popup(output) = on
-            && !self.modal_on(output)
-        {
+        if let On::Popup(output) = on {
             self.activate(output, at, false);
             // Waiting cards hear of the pointer only here, for their grips
-            // and pins to light under it, but not under the settings.
+            // and pins to light under it.
             let lit = (self.others.iter_mut())
                 .filter(|o| o.card.spec.parent.0 == output)
                 .fold(false, |lit, o| o.card.drag(at) | lit);
@@ -387,16 +379,6 @@ impl App for Shell {
             }
         }
         if self.on_active(on)
-            && self.content == Content::Settings
-            && let Some(p) = &self.popup
-        {
-            let rect = p.rect();
-            let dragged = self.settings.drag(at, rect);
-            if self.settings.hover(Some(at), rect, &self.changes) || dragged {
-                self.draw_popup_again();
-            }
-        }
-        if self.on_active(on)
             && let Some(p) = &mut self.popup
             && p.drag(at)
         {
@@ -404,8 +386,11 @@ impl App for Shell {
         }
     }
 
-    /// Over the settings, the wheel scrolls their page.
     fn scrolled(&mut self, on: On, at: (f32, f32), scroll: Scroll, shift: Option<bool>) {
+        if on == On::Window {
+            self.window_scrolled(at, scroll);
+            return;
+        }
         if self.indicator_scrolled(on, at, scroll) || self.column_scrolled(on) {
             return;
         }
@@ -465,16 +450,13 @@ impl App for Shell {
             // A scroll may glide, a frame at a time.
             self.tick = None;
         }
-        if self.on_active(on)
-            && self.content == Content::Settings
-            && let Some(p) = &self.popup
-            && self.settings.scroll(at, p.rect(), scroll, &self.changes)
-        {
-            self.draw_popup_again();
-        }
     }
 
     fn left(&mut self, on: On) {
+        if on == On::Window {
+            self.window_left();
+            return;
+        }
         if self.indicator_left(on) || self.column_left(on) {
             return;
         }
@@ -507,9 +489,7 @@ impl App for Shell {
         let Some(p) = self.popup.as_mut() else {
             return;
         };
-        let grip = p.leave();
-        let rect = p.rect();
-        if self.settings.hover(None, rect, &self.changes) || grip {
+        if p.leave() {
             self.draw_popup_again();
         }
     }
@@ -518,6 +498,10 @@ impl App for Shell {
     /// which nothing else outside the bar does.
     fn released(&mut self, on: On, at: (f32, f32), button: Button) {
         if button == Button::Left && (self.indicator_released() || self.released_held(on, at)) {
+            return;
+        }
+        if on == On::Window {
+            self.window_released(button);
             return;
         }
         if self.on_active(on)
@@ -533,7 +517,7 @@ impl App for Shell {
             let unpinned = p.release_button(at);
             let carried = p.held();
             p.release();
-            let (parent, id) = (p.spec.parent.0, p.id());
+            let id = p.id();
             if unpinned {
                 self.close();
             } else {
@@ -544,18 +528,15 @@ impl App for Shell {
                 }
                 self.draw_popup_again();
             }
-            let config = self.monitors.get(&parent).map(|m| &m.config);
-            if let Some(config) = config
-                && let settings::Response::Change(change) = self.settings.release(config)
-            {
-                self.set(change);
-            }
         }
     }
 
     fn cursor(&self, on: On, at: (f32, f32)) -> Cursor {
         if self.holding.is_some() {
             return Cursor::Grabbing;
+        }
+        if on == On::Window {
+            return self.window_cursor(at);
         }
         if self.indicator_pressable(on, at) || self.column_pressable(on, at) {
             return Cursor::Pointer;
@@ -568,21 +549,12 @@ impl App for Shell {
             let On::Popup(output) = on else {
                 return Cursor::Default;
             };
-            if self.modal_on(output) {
-                return Cursor::Default;
-            }
             return (self.others.iter().rev())
                 .find(|o| o.card.spec.parent.0 == output && o.card.on_card(at))
                 .map_or(Cursor::Default, |o| o.card.cursor(at));
         };
         let rect = p.rect();
         match p.cursor(at) {
-            Cursor::Default
-                if self.content == Content::Settings
-                    && self.settings.pressable(at, rect, &self.changes) =>
-            {
-                Cursor::Pointer
-            }
             Cursor::Default
                 if self
                     .panel_widget()
@@ -594,9 +566,14 @@ impl App for Shell {
         }
     }
 
-    /// A text field on the settings, while one is typed into, takes every
-    /// key, Escape too, which then leaves the field rather than the panel.
-    fn key(&mut self, key: Key) {
+    /// The compositor gives the keyboard to the settings' window or to a
+    /// popup, and with both open, `on` tells whose a key is: what is typed
+    /// into the launcher must not land in a field of the settings.
+    fn key(&mut self, on: On, key: Key) {
+        if on == On::Window {
+            self.window_key(key);
+            return;
+        }
         if self.content == Content::Widget(launcher::NAME)
             && self.popup.as_ref().is_some_and(|p| !p.closing())
             && let Some(typed) = launcher::key(key)
@@ -608,12 +585,6 @@ impl App for Shell {
                 launcher::Typed::Shell(act) => self.shell_act(act),
                 launcher::Typed::Nothing => {}
             }
-            return;
-        }
-        if self.content == Content::Settings
-            && let Some(response) = self.settings.key(key)
-        {
-            self.respond(response);
             return;
         }
         if self.content == Content::Widget(crate::widgets::network::NAME)
@@ -666,6 +637,18 @@ impl App for Shell {
         self.drop_cards(output);
     }
 
+    fn window(&self) -> Option<WindowSpec> {
+        self.window_spec()
+    }
+
+    fn window_closed(&mut self) {
+        self.close_window();
+    }
+
+    fn window_entered(&mut self, output: OutputId) {
+        self.window_on(output);
+    }
+
     fn output_removed(&mut self, output: OutputId) {
         self.remove_monitor(output);
     }
@@ -687,10 +670,8 @@ impl App for Shell {
                     || (self.on_active(on) && self.power_moving())
                     || (self.on_active(on) && self.panel_widget().is_some_and(|w| w.panel_moving()))
                     || self.indicator_moving_beside(output)
-                    || (self.on_active(on)
-                        && (self.demo()
-                            || (self.content == Content::Settings && self.settings.moving())))
             }
+            On::Window => self.window_moving(),
             On::Surface(output, surface) => match self.extra(on) {
                 Some(Extra::Hud) => true,
                 Some(Extra::Tab) => self.tab_moving(output),
@@ -709,15 +690,9 @@ impl App for Shell {
         match on {
             On::Popup(output) => {
                 let fps = self.monitors.get(&output)?.config.animation.max_fps;
-                let fps = (fps > 0.0).then_some(fps);
-                // A setting's animation alone looks no smoother at more, and
-                // a surface the monitor's size at a fast monitor's rate costs
-                // the GPU.
-                if self.on_active(on) && self.demo() && !self.cards_on(output).any(|p| p.moving()) {
-                    return Some(fps.map_or(DEMO_FPS, |f| f.min(DEMO_FPS)));
-                }
-                fps
+                (fps > 0.0).then_some(fps)
             }
+            On::Window => self.window_fps(),
             on if self.extra(on) == Some(Extra::Hud) => Some(hud::FPS),
             On::Surface(output, _) if self.extra(on) == Some(Extra::Notifications) => {
                 let fps = (self.monitors.get(&output))
@@ -775,6 +750,7 @@ impl App for Shell {
                     self.reap();
                 }
             }
+            On::Window => {}
         }
     }
 
@@ -804,6 +780,10 @@ impl App for Shell {
 
     fn draw_popup(&mut self, output: OutputId, paint: &mut Paint) {
         self.draw_cards(output, paint);
+    }
+
+    fn draw_window(&mut self, paint: &mut Paint) {
+        self.draw_settings(paint);
     }
 
     fn socket(&self) -> Option<PathBuf> {
@@ -845,6 +825,7 @@ impl App for Shell {
             Some(Message::Power { action }) => reply(self.power_message(action)),
             Some(Message::Brightness { action }) => reply(self.brightness_message(action)),
             Some(Message::Awake { action }) => reply(super::power::awake_message(action)),
+            Some(Message::Settings { action }) => reply(self.settings_message(action)),
             None => reply(format!("error: unknown message {text:?}")),
         }
     }

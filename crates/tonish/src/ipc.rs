@@ -86,6 +86,11 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: Switch,
     },
+    /// The settings: print whether their window is open, or open, close or toggle it
+    Settings {
+        #[arg(value_enum, default_value_t)]
+        action: SettingsAction,
+    },
     /// Switch to the profile NAME, or print the active profile and the others
     Profile {
         /// The profile's name, which may have spaces in it
@@ -182,6 +187,20 @@ pub enum BrightnessAction {
     Down,
 }
 
+/// What the settings answer to, as in `tonish msg settings toggle`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum SettingsAction {
+    /// Print whether their window is open or closed
+    #[default]
+    Show,
+    /// Open their window, where the compositor places it
+    Open,
+    /// Close their window
+    Close,
+    /// Open their window, or close it if it is open, and print which
+    Toggle,
+}
+
 /// What a switch of the shell's answers to, as in `tonish msg awake toggle`
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum Switch {
@@ -242,6 +261,15 @@ impl BrightnessAction {
     }
 }
 
+impl SettingsAction {
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .expect("no action is hidden from clap")
+            .get_name()
+            .to_owned()
+    }
+}
+
 impl Switch {
     pub fn name(self) -> String {
         self.to_possible_value()
@@ -288,6 +316,7 @@ impl Message {
             Message::Power { action } => format!("power {}", action.name()),
             Message::Brightness { action } => format!("brightness {}", action.name()),
             Message::Awake { action } => format!("awake {}", action.name()),
+            Message::Settings { action } => format!("settings {}", action.name()),
             Message::Profile { name } if name.is_empty() => "profile".into(),
             Message::Profile { name } => format!("profile {}", name.join(" ")),
         }
@@ -401,6 +430,24 @@ mod tests {
 
     /// Alone, it prints the levels, as a widget's message shows what the
     /// widget shows.
+    #[test]
+    fn settings_parses_its_actions() {
+        let settings = |action| Some(Message::Settings { action });
+        assert_eq!(Message::parse("settings"), settings(SettingsAction::Show));
+        for (text, action) in [
+            ("settings show", SettingsAction::Show),
+            ("settings open", SettingsAction::Open),
+            ("settings close", SettingsAction::Close),
+            ("settings toggle", SettingsAction::Toggle),
+        ] {
+            assert_eq!(Message::parse(text), settings(action), "{text}");
+            // As `tonish msg` sends it.
+            let sent = Message::Settings { action }.line();
+            assert_eq!(Message::parse(&sent), settings(action), "{sent}");
+        }
+        assert_eq!(Message::parse("settings float"), None);
+    }
+
     #[test]
     fn brightness_parses_its_actions() {
         let brightness = |action| Some(Message::Brightness { action });

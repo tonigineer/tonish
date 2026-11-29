@@ -1,12 +1,12 @@
-//! The About page's blocks, each drawn whole across its group rather than
+//! The About area's blocks, each drawn whole across its group rather than
 //! as a row of a label and a control: the build, the figures as tiles with
 //! the span chosen of their past as bars, and the memory in its parts.
 
 use renderer::{Circle, Point, Rgba, RoundedRect, Shape, Window};
 
+use super::areas::{Board, Control};
 use super::draw::Card;
 use super::layout::{Placed, rect};
-use super::pages::{Board, Control};
 use super::*;
 use crate::about::{self, Sample};
 use crate::fonts::{Face, Family};
@@ -252,7 +252,7 @@ fn now(
     lit: Option<usize>,
 ) {
     let f = about::figures();
-    // The span's selector, in the panel's own choices.
+    // The span's selector, in the window's own choices.
     let spans = span_rects(b.x, a.y, k);
     let [s0, _] = spans[0];
     let words: Vec<&str> = about::SPANS.iter().map(|(_, w)| *w).collect();
@@ -638,8 +638,8 @@ fn memory(
 pub(super) const SHOWN: usize = 5;
 
 impl Settings {
-    /// The opened part whose list, longer than it shows, is at `local` on a
-    /// card `size` large, and how far down it scrolls at most.
+    /// The opened part whose list, longer than it shows, is at `local` in a
+    /// window `size` large, and how far down it scrolls at most.
     pub(super) fn memory_list_at(
         &self,
         local: (f32, f32),

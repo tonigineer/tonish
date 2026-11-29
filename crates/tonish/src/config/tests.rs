@@ -48,7 +48,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         panel: Panels {
             radius: [14.0; 4],
             inverse_radius: 14.0,
-            close_after: 1000.0,
+            close_after: 1.0,
         },
         animation: Animation {
             max_fps: 0.0,
@@ -89,7 +89,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         },
         hud: Hud { show: true },
         hover: HoverLook {
-            delay: 500.0,
+            delay: 0.5,
             detail: HoverDetail::Detailed,
             style: HoverStyle::Drop,
             size: 0.9,
@@ -177,7 +177,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         notifications: NotificationsSettings {
             capsule: false,
             serve: true,
-            timeout: 5000.0,
+            timeout: 5.0,
             shown: 3.0,
             history: 50.0,
         },
@@ -1035,7 +1035,7 @@ fn the_settings_panel_s_changes_go_over_the_file() {
     assert_eq!((config.bar.thickness, config.bar.gap), (50.0, 4.0));
 }
 
-/// From the user's file and from the settings panel's alike, over the
+/// From the user's file and from the settings' own alike, over the
 /// shipped `detail`, which sets the new name.
 #[test]
 fn the_old_layout_is_read_as_detail() {
@@ -1334,12 +1334,58 @@ fn an_icon_colour_that_is_no_role_nor_hex_is_an_error() {
     }
 }
 
+/// As shipped, and as a script sets them, each to both ends of its range.
+#[test]
+fn the_three_times_are_in_seconds() {
+    let c = Config::default();
+    let times = |c: &Config| (c.panel.close_after, c.hover.delay, c.notifications.timeout);
+    assert_eq!(times(&c), (1.0, 0.5, 5.0));
+    let text = "return { panel = { close_after = 2.5 }, hover = { delay = 0 },
+        notifications = { timeout = 30 } }";
+    assert_eq!(times(&settings(text).unwrap()), (2.5, 0.0, 30.0));
+    let paths: Vec<_> = SECONDS.iter().map(|s| s.path).collect();
+    assert_eq!(
+        paths,
+        ["panel.close_after", "hover.delay", "notifications.timeout"]
+    );
+    for s in SECONDS {
+        let (table, key) = s.path.split_once('.').unwrap();
+        for end in [s.least, s.most] {
+            let text = format!("return {{ {table} = {{ {key} = {end} }} }}");
+            assert!(settings(&text).is_ok(), "{text}");
+        }
+    }
+}
+
+/// A value past its range is taken for one an older tonish read in
+/// milliseconds; one under it is only out of range.
+#[test]
+fn a_time_in_milliseconds_is_an_error_that_says_it_is_seconds_now() {
+    for (table, key, value, range) in [
+        ("panel", "close_after", 1000, "0 to 10"),
+        ("hover", "delay", 500, "0 to 3"),
+        ("notifications", "timeout", 5000, "1 to 30"),
+    ] {
+        let text = format!("return {{ {table} = {{ {key} = {value} }} }}");
+        let err = settings(&text).unwrap_err();
+        let at = format!("config.luau: {table}.{key}: {key} {value} is outside {range}");
+        assert!(err.starts_with(&at), "{err}");
+        assert!(
+            err.ends_with("it is in seconds now, not in milliseconds"),
+            "{err}"
+        );
+    }
+    let err = settings("return { notifications = { timeout = 0.5 } }").unwrap_err();
+    assert!(err.contains("timeout 0.5 is outside 1 to 30"), "{err}");
+    assert!(!err.contains("milliseconds"), "{err}");
+}
+
 /// `shown` and `history` count, so that a part of one rounds to a whole.
 #[test]
 fn notifications_numbers_outside_their_ranges_are_errors_naming_them() {
     for (key, value, range) in [
-        ("timeout", "999", "1000 to 30000"),
-        ("timeout", "30001", "1000 to 30000"),
+        ("timeout", "0.5", "1 to 30"),
+        ("timeout", "30.5", "1 to 30"),
         ("shown", "0", "1 to 5"),
         ("shown", "6", "1 to 5"),
         ("history", "-1", "0 to 200"),
@@ -1352,9 +1398,9 @@ fn notifications_numbers_outside_their_ranges_are_errors_naming_them() {
         let outside = format!("{key} {value} is outside {range}");
         assert!(err.contains(&outside), "{err}");
     }
-    let text = "return { notifications = { timeout = 1000, shown = 2.4, history = 0 } }";
+    let text = "return { notifications = { timeout = 1, shown = 2.4, history = 0 } }";
     let n = settings(text).unwrap().notifications;
-    assert_eq!((n.timeout, n.shown, n.history), (1000.0, 2.0, 0.0));
+    assert_eq!((n.timeout, n.shown, n.history), (1.0, 2.0, 0.0));
 }
 
 #[test]
@@ -1480,7 +1526,7 @@ fn the_indicator_s_padding_is_checked_from_0_to_24() {
 
 /// The switch's section and its name in a part of the bar, left out rather
 /// than an error that would cost the file every other setting, from the
-/// user's file and the settings panel's alike; and named as a file is
+/// user's file and the settings' own alike; and named as a file is
 /// read, for the warnings.
 #[test]
 fn a_file_that_sets_the_switch_and_puts_it_on_the_bar_loads_without_it() {
@@ -1606,7 +1652,7 @@ fn wrong_values_are_errors() {
         ),
         ("hover = { detail = \"grid\" }", "`simple` or `detailed`"),
         ("hover = { size = 3 }", "size 3 is outside 0.6 to 1.5"),
-        ("hover = { delay = -10 }", "delay -10 is outside 0 to 3000"),
+        ("hover = { delay = -10 }", "delay -10 is outside 0 to 3"),
         ("hover = { shadow = 2 }", "shadow 2 is outside 0 to 1"),
         ("spacer = { unused = 60 }", "unused 60 is outside 0 to 50"),
         ("bar = { thickness = \"wide\" }", "thickness"),

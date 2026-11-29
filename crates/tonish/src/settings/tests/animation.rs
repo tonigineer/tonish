@@ -1,22 +1,23 @@
-//! The settings' columns, beside the animation of what the setting under
-//! the pointer does.
+//! The motions' part, beside the animation of what the motion under the
+//! pointer does, and what the window draws at every size.
 
 use super::*;
 
+const MOTION: &str = "Motion";
+
+/// The settings on the motions' part, as drawn with the shipped settings.
+fn motions() -> Settings {
+    let (area, part) = place("animation.wobble.amount");
+    assert_eq!(AREAS[area].parts[part].name, MOTION);
+    showing(area, part, &Config::default())
+}
+
 #[test]
-fn it_shows_the_page_and_what_the_setting_under_the_pointer_does() {
-    let mut s = Settings::default();
+fn it_shows_the_motions_and_what_the_one_under_the_pointer_does() {
+    let mut s = motions();
     let config = Config::default();
-    // Its sections folded, it shows their headings only, and no animation
-    // runs; unfolded, the page's rows, with room for their labels and
-    // controls.
-    assert!(!s.animating());
-    assert!(s.rows(SCREEN).is_empty());
-    for tab in 0..PAGES[0].tabs.len() {
-        s.open.insert((0, tab));
-    }
     let rows = s.rows(SCREEN);
-    assert_eq!(rows.len(), s.page_rows().count());
+    assert_eq!(rows.len(), s.shown_rows().len());
     for p in &rows {
         let start = p.group[0].x + m().inset() + 80.0;
         let control = match p.row.control {
@@ -25,97 +26,103 @@ fn it_shows_the_page_and_what_the_setting_under_the_pointer_does() {
             _ => (targets(p).iter()).fold(f32::MAX, |x, (_, [a, _])| x.min(a.x)),
         };
         assert!(control >= start, "{} starts at {control}", p.row.path);
-        assert!(p.lines > 0 && p.height > m().row(), "{}", p.row.path);
     }
     // The groups fill two columns, side by side, the gap between them as
     // between two groups down a column.
     let columns = s.columns(SCREEN);
     let (left, right) = (columns[0], columns[1]);
     assert_eq!(left.1 + m().gap(), right.0);
-    for (_, [g0, g1]) in s.lay(SCREEN).groups {
-        assert!((g0.x, g1.x) == left || (g0.x, g1.x) == right);
-    }
-    assert!((rows.iter()).any(|p| p.group[0].x == right.0));
-    // The motions' rows are in the first column, and their animation in the
-    // second, at the top of their section.
-    let stage = s.lay(SCREEN).stage.unwrap();
+    let laid = s.lay(SCREEN);
+    // The animation is at the top of the second, and no group lies over
+    // it.
+    let stage = laid.stage.unwrap();
     assert!(stage[0].x == right.0 && stage[1].x <= right.1);
-    let motions: Vec<&Placed> = (rows.iter())
-        .filter(|p| p.row.path.starts_with("animation"))
-        .collect();
-    assert!(motions.iter().all(|p| p.group[0].x == left.0));
-    let tops = (s.lay(SCREEN).groups.into_iter()).map(|(_, g)| g[0].y);
-    assert!(tops.into_iter().any(|y| y == stage[0].y));
+    assert_eq!(stage[0].y, s.view(SCREEN)[0].y);
+    for (title, [g0, g1]) in &laid.groups {
+        assert!((g0.x, g1.x) == left || (g0.x, g1.x) == right, "{title}");
+        let apart = g1.x <= stage[0].x || g0.y >= stage[1].y;
+        assert!(apart, "{title} over the animation");
+    }
     // It follows the pointer from motion to motion, and stays as the
     // pointer goes to read about it or to a setting with no animation.
-    let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
+    let full = window(SCREEN);
     let focused = |s: &Settings| s.focused().unwrap().0.path;
     assert_eq!(focused(&s), "animation");
-    let animated = (motions.iter()).filter(|p| crate::settings::demo::shows(p.row.path));
-    let second = show_on(&mut s, SCREEN, animated.map(|p| p.row.path).nth(1).unwrap());
-    let stage = s.lay(SCREEN).stage.unwrap();
+    let second = s.placed(SCREEN, "animation.wobble.amount").unwrap();
     let on = (second.group[0].x + m().inset() + 10.0, second.middle);
     assert!(s.hover(Some(on), full, &none()));
     assert_eq!(focused(&s), second.row.path);
     s.hover(Some((stage[0].x + 10.0, stage[0].y + 10.0)), full, &none());
     assert_eq!(focused(&s), second.row.path);
-    let still = (s.rows(SCREEN).into_iter())
-        .find(|p| !p.row.path.starts_with("animation") && p.group[0].x == right.0)
-        .unwrap();
-    s.hover(Some((still.group[0].x + 20.0, still.middle)), full, &none());
+    let frames = s.placed(SCREEN, "animation.max_fps").unwrap();
+    s.hover(
+        Some((frames.group[0].x + 20.0, frames.middle)),
+        full,
+        &none(),
+    );
     assert_eq!(focused(&s), second.row.path);
-    // A press on its tab shows the motions' section, and what its first
-    // motion does.
-    let (i, [t0, t1]) = (s.tab_rects(SCREEN).into_iter())
-        .find(|(i, _)| PAGES[0].tabs[*i].name == "Animations")
+    // A press on the part's tab from another shows what its first motion
+    // does, from then.
+    let mut s = showing(place("animation").0, 0, &config);
+    assert!(s.lay(SCREEN).stage.is_none(), "{}", s.part().name);
+    let (_, tab) = (s.tab_rects(SCREEN).into_iter())
+        .find(|(i, _)| s.area().parts[*i].name == MOTION)
         .unwrap();
-    let tab = ((t0.x + t1.x) / 2.0, (t0.y + t1.y) / 2.0);
     assert_eq!(
-        s.press(tab, full, &config, SCREEN, &none()),
+        s.press(amid(tab), full, &config, SCREEN, &none()),
         Response::Redraw
     );
-    assert_eq!(s.scroll[0].to, s.lay(SCREEN).run.target(i));
-    assert_eq!(focused(&s), PAGES[0].tabs[i].groups[0].rows[0].path);
+    let (row, since) = s.focused().unwrap();
+    assert!(row.path == "animation" && since.is_some());
 }
 
 #[test]
 fn the_motions_animation_runs_only_while_in_sight() {
     let config = Config::default();
-    let mut s = Settings::default();
-    let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
+    let short = (980.0, 360.0);
     let draw = |s: &mut Settings| {
-        let mut scene = Scene::new();
-        let now = Instant::now();
-        with_pen(|pen| s.draw(&mut scene, full, 1.0, &config, SCREEN, &none(), pen, now));
+        drawn_in(s, short, &config, &none(), IconSet::Solar);
     };
-    // Its section folded, there is none.
+    // No other part has one.
+    let mut s = Settings::default();
     draw(&mut s);
     assert!(!s.animating());
-    show_on(&mut s, SCREEN, "animation.wobble.amount");
+    let mut s = motions();
     draw(&mut s);
     assert!(s.animating());
-    // Folded again, it stops.
-    s.open.clear();
+    // Scrolled up out of the window, it stops.
+    let most = s.lay(short).run.most();
+    let [stage, _] = [s.lay(short).stage.unwrap(), s.view(short)];
+    assert!(most >= stage[1].y - stage[0].y, "it scrolls out of sight");
+    *s.scrolled_mut() = still(most);
+    draw(&mut s);
+    assert!(!s.animating());
+    *s.scrolled_mut() = Scroll::default();
+    draw(&mut s);
+    assert!(s.animating());
+    // And under what the search found.
+    s.query = "scale".into();
     draw(&mut s);
     assert!(!s.animating());
 }
 
 #[test]
-fn on_a_narrow_monitor_the_groups_take_one_column_under_the_animation() {
+fn in_one_column_the_groups_come_under_the_animation() {
     let mut s = Settings::default();
-    let screen = (1080.0, 1920.0);
-    let wobble = show_on(&mut s, screen, "animation.wobble.amount");
-    assert_eq!(s.columns(screen).len(), 1);
-    let stage = s.lay(screen).stage.unwrap();
+    let wobble = show_on(&mut s, FLOATING, "animation.wobble.amount");
+    assert_eq!(s.columns(FLOATING).len(), 1);
+    *s.scrolled_mut() = Scroll::default();
+    let wobble_top = s.placed(FLOATING, wobble.row.path).unwrap().group[0].y;
+    let stage = s.lay(FLOATING).stage.unwrap();
     assert!(stage[1].x - stage[0].x <= STAGE);
-    assert!(stage[1].y <= wobble.group[0].y);
+    assert!(stage[1].y <= wobble_top);
 }
 
 #[test]
 fn a_slider_held_keeps_its_animation_as_the_drag_goes() {
     let config = Config::default();
     let mut s = Settings::default();
-    let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
+    let full = window(SCREEN);
     let distance = show_on(&mut s, SCREEN, "animation.detaching.distance");
     let below = s.placed(SCREEN, "animation.detaching.pull").unwrap();
     let (x0, _) = distance.track;
@@ -132,36 +139,37 @@ fn a_slider_held_keeps_its_animation_as_the_drag_goes() {
     assert_eq!(s.focused().unwrap().0.path, "animation.detaching.pull");
 }
 
+/// Every part of every area, with each of its motions shown in turn,
+/// from a window as large as the monitor down to the least the settings
+/// lay out for: nothing is drawn past the window's sides.
 #[test]
-fn what_a_setting_does_stays_on_the_monitor() {
+fn what_the_settings_draw_stays_in_the_window() {
     let config = Config::default();
-    for screen in [SCREEN, (1280.0, 720.0), (1080.0, 1920.0)] {
-        for (page, p) in PAGES.iter().enumerate() {
-            for (tab, t) in p.tabs.iter().enumerate() {
-                let mut s = Settings {
-                    page,
-                    ..Settings::default()
-                };
-                scroll_to(&mut s, screen, tab);
-                s.open.insert((page, tab));
-                for row in t.groups.iter().flat_map(|g| g.rows) {
+    for size in [SCREEN, FLOATING, NARROW, (420.0, 360.0)] {
+        for (a, area) in AREAS.iter().enumerate() {
+            for part in 0..area.parts.len() {
+                let mut s = showing(a, part, &config);
+                let motions: Vec<_> = (s.shown_rows().into_iter())
+                    .filter(|r| crate::settings::demo::shows(r.path))
+                    .map(|r| Some(r.path))
+                    .collect();
+                for motion in motions.into_iter().chain([None]) {
                     let start = Instant::now();
-                    s.focus = Some((row.path, start));
+                    s.focus = motion.map(|path| (path, start));
                     let mut scene = Scene::new();
-                    let card = [Point::new(0.0, 0.0), Point::new(screen.0, screen.1)];
                     let later = start + std::time::Duration::from_millis(1500);
                     with_pen(|pen| {
-                        s.draw(&mut scene, card, 1.0, &config, screen, &none(), pen, later)
+                        let card = window(size);
+                        s.draw(&mut scene, card, 1.0, &config, SCREEN, &none(), pen, later)
                     });
                     for shape in &scene.shapes {
-                        let [a, b] = shape.bounds();
-                        // The page's scrollbar is in the margin at the
-                        // side.
-                        let on = a.x >= -2.0
-                            && a.y >= -2.0
-                            && b.x <= screen.0
-                            && b.y <= screen.1 - m().margin() + 2.0;
-                        assert!(on, "{} on {screen:?}: {a:?} {b:?}", row.path);
+                        let [p0, p1] = shape.bounds();
+                        let on = p0.x >= -2.0
+                            && p0.y >= -2.0
+                            && p1.x <= size.0 + 2.0
+                            && p1.y <= size.1 + 2.0;
+                        let of = (area.name, area.parts[part].name, motion);
+                        assert!(on, "{of:?} in {size:?}: {p0:?} {p1:?}");
                     }
                 }
             }
@@ -174,7 +182,7 @@ fn what_a_setting_does_stays_on_the_monitor() {
 #[test]
 fn a_motion_let_go_is_compared_with_what_it_was_until_reset_or_another_is_looked_at() {
     let config = Config::default();
-    let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
+    let full = window(SCREEN);
     let mut s = Settings::default();
     let wobble = "animation.wobble.amount";
     let was = Value::Number(config.animation.wobble.amount);

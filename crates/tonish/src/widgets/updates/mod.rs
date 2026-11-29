@@ -235,9 +235,6 @@ pub struct Updater {
     viewed: Cell<Option<Instant>>,
     /// Each news item's text in lines, by its link, laid out once.
     bodies: RefCell<HashMap<String, Body>>,
-    /// Drawn on the settings, where a widget no bar holds shows made-up
-    /// updates, its reader resting.
-    stand_in: bool,
 }
 
 /// How far a page's list is scrolled, at the shipped size, and where from
@@ -657,24 +654,14 @@ impl Updater {
             unhovered: Cell::new(None),
             viewed: Cell::new(None),
             bodies: RefCell::new(HashMap::new()),
-            stand_in: false,
         }
     }
 
-    pub(crate) fn stand_in(&mut self) {
-        self.stand_in = true;
-    }
-
-    /// The updates as checked, or the made-up ones while it stands in for a
-    /// widget no bar holds; without the news where it shows none, which a
-    /// check may have read for another monitor's bar, or before the
+    /// The updates as checked, without the news where it shows none, which
+    /// a check may have read for another monitor's bar, or before the
     /// settings turned them off.
     fn updates(&self) -> Updates {
-        let mut u = if self.stand_in && !check::followed() {
-            check::sample()
-        } else {
-            check::updates()
-        };
+        let mut u = check::updates();
         if !self.news {
             u.news.clear();
         }

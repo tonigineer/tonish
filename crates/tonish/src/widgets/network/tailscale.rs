@@ -498,8 +498,9 @@ pub(super) fn closed() {
     *lock(&SCROLL) = 0.0;
 }
 
-/// For the settings' pictures of the widget: a tailnet of four machines,
-/// one of them offline and one offering to be an exit node.
+/// For the tests: a tailnet of four machines, one of them offline and one
+/// offering to be an exit node.
+#[cfg(test)]
 pub(super) fn sample() -> Tailnet {
     let machine = |name: &str, os: &str, online, address: &str| Machine {
         name: name.into(),

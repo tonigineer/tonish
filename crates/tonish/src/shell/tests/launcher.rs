@@ -18,7 +18,7 @@ const LAUNCHER: &str = "return { widgets = { left = { \"launcher\", \"os\" } } }
 
 fn typing(shell: &mut Shell, text: &str) {
     for c in text.chars() {
-        shell.key(Key::Char(c));
+        shell.key(POPUP, Key::Char(c));
     }
 }
 
@@ -36,7 +36,7 @@ fn the_launcher_answers_to_a_widget_s_actions_and_opens_ready_to_type() {
     assert_eq!(shell.message("launcher toggle").text, "closed");
     // Escape closes it too, as any card.
     shell.message("launcher open");
-    shell.key(Key::Escape);
+    shell.key(POPUP, Key::Escape);
     assert!(!shell.shows(Content::Widget(launcher::NAME)));
 }
 
@@ -49,7 +49,7 @@ fn vim_opens_the_command_line_whose_command_the_shell_carries_out() {
     assert_eq!(shell.message("launcher").text, ":");
     assert!(!shell.popup_grab(), "opened from a key");
     typing(&mut shell, "hud");
-    shell.key(Key::Enter);
+    shell.key(POPUP, Key::Enter);
     assert!(!shell.shows(Content::Widget(launcher::NAME)));
     assert!(shell.to_reshape());
     assert_eq!(figures(&mut shell), !shown);
@@ -61,7 +61,7 @@ fn a_command_sets_a_setting_as_the_settings_do() {
     let mut shell = shell_on_dp1(LAUNCHER);
     shell.message("vim");
     typing(&mut shell, "bar left");
-    shell.key(Key::Enter);
+    shell.key(POPUP, Key::Enter);
     let bar = shell.monitors[&OutputId(1)].config.bar.orientation;
     assert_eq!(bar, crate::panel::Orientation::Vertical);
 }
@@ -77,11 +77,11 @@ fn there_is_a_command_for_each_profile_but_the_active_one() {
     let complete = |shell: &mut Shell| {
         shell.message("vim");
         typing(shell, "profile ");
-        shell.key(Key::Tab);
+        shell.key(POPUP, Key::Tab);
         shell.message("launcher").text
     };
     assert_eq!(complete(&mut shell), ":profile Work");
-    shell.key(Key::Enter);
+    shell.key(POPUP, Key::Enter);
     assert_eq!(shell.message("profile").text, "Work (active)\nDefault");
     let bar = shell.monitors[&OutputId(1)].config.bar.thickness;
     assert_eq!(bar, 30.0);
@@ -93,7 +93,7 @@ fn there_is_a_command_for_each_profile_but_the_active_one() {
 #[test]
 fn a_panel_opened_from_a_key_never_closes_by_itself() {
     let _alone = alone();
-    let text = "return { widgets = { left = { \"launcher\" } }, panel = { close_after = 100 } }";
+    let text = "return { widgets = { left = { \"launcher\" } }, panel = { close_after = 0.1 } }";
     let mut shell = shell_on_dp1(text);
     assert_eq!(shell.message("launcher open").text, "ok");
     play(&mut shell, 1.0);
@@ -102,29 +102,24 @@ fn a_panel_opened_from_a_key_never_closes_by_itself() {
     std::thread::sleep(std::time::Duration::from_millis(150));
     shell.to_redraw();
     assert!(!shell.popup.as_ref().unwrap().closing());
-    shell.key(Key::Escape);
+    shell.key(POPUP, Key::Escape);
 }
 
-/// In the middle of the monitor, as a right-click opens them, `about` on
-/// their About page.
+/// In their window, as a right-click on the bar opens them, `about` on
+/// the About area; and the command line folds as it carries either out.
 #[test]
-fn the_launcher_s_settings_open_in_the_middle() {
+fn the_command_line_s_settings_and_about_open_the_window() {
     let _alone = alone();
-    let mut shell = shell_on_dp1(LAUNCHER);
-    let mut right_click = shell_on_dp1(LAUNCHER);
-    right_click.pressed(bar(), (800.0, 20.0), Button::Right);
-    play(&mut right_click, 1.0);
     for (command, about) in [("settings", false), ("about", true)] {
+        let mut shell = shell_on_dp1(LAUNCHER);
         shell.message("vim");
         typing(&mut shell, command);
-        shell.key(Key::Enter);
-        assert_eq!(shell.content, Content::Settings, "{command}");
-        play(&mut shell, 1.0);
-        assert!(shell.popup.as_ref().unwrap().is_modal(), "{command}");
-        assert_eq!(card_rect(&shell), card_rect(&right_click), "{command}");
+        assert_eq!(shell.window(), None, "{command}");
+        shell.key(POPUP, Key::Enter);
+        assert!(shell.window().is_some(), "{command}");
+        assert!(!shell.shows(Content::Widget(launcher::NAME)), "{command}");
         assert_eq!(shell.settings.live(), about, "{command}");
-        shell.key(Key::Escape);
-        play(&mut shell, 2.0);
+        assert!(redraws(&mut shell, WINDOW) || !about, "{command}");
     }
 }
 
@@ -140,7 +135,7 @@ fn the_command_line_s_brightness_opens_its_panel_on_the_launcher_s_monitor() {
     assert_eq!(shell.message("vim").text, "ok");
     typing(&mut shell, "brightness");
     hyprland("DP-1", &[]);
-    shell.key(Key::Enter);
+    shell.key(POPUP, Key::Enter);
     assert!(!shell.shows(Content::Widget(launcher::NAME)));
     assert!(shell.shows(Content::Widget(brightness::NAME)));
     assert!(shell.popups().iter().all(|p| p.parent.0 == DP3));
@@ -360,7 +355,7 @@ fn an_open_field_moves_no_widget() {
         assert_eq!(middles(&shell), shut);
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    shell.key(Key::Escape);
+    shell.key(POPUP, Key::Escape);
     std::thread::sleep(std::time::Duration::from_millis(250));
     assert_eq!(middles(&shell), shut);
 }
@@ -437,7 +432,7 @@ fn the_widgets_the_field_covers_fade_as_it_opens_and_no_other() {
     };
     assert_eq!(shell.message("launcher open").text, "ok");
     let opening = frames(&mut shell, std::time::Duration::from_millis(300));
-    shell.key(Key::Escape);
+    shell.key(POPUP, Key::Escape);
     let closing = frames(&mut shell, std::time::Duration::from_millis(250));
     let steady = |shares: &[f32], rising: bool| {
         (shares.windows(2)).all(|w| if rising { w[1] >= w[0] } else { w[1] <= w[0] })
@@ -483,7 +478,7 @@ fn a_click_on_a_hidden_widget_finds_nothing_and_on_the_field_the_launcher() {
     assert_eq!(on(&shell, f1 - 0.5), Some(launcher::NAME));
     assert_eq!(on(&shell, past), None);
     assert_eq!(on(&shell, clock.0), Some("clock"));
-    shell.key(Key::Escape);
+    shell.key(POPUP, Key::Escape);
     std::thread::sleep(std::time::Duration::from_millis(250));
     assert_eq!(on(&shell, under), Some("system"));
     assert_eq!(on(&shell, past), Some("system"));

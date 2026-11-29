@@ -81,7 +81,7 @@ impl Look {
         Look::Minimal,
     ];
 
-    /// As the panel shows it.
+    /// As the settings' window shows it.
     pub fn name(self) -> &'static str {
         match self {
             Look::Soft => "Soft",

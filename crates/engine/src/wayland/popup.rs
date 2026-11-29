@@ -1,26 +1,21 @@
 use std::time::Instant;
 
 use smithay_client_toolkit::compositor::Region;
-use smithay_client_toolkit::delegate_xdg_popup;
-use smithay_client_toolkit::globals::GlobalData;
 use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::wp_viewport::WpViewport;
 pub(super) use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
-use smithay_client_toolkit::reexports::protocols::xdg::decoration::zv1::client::zxdg_decoration_manager_v1::{
-    self, ZxdgDecorationManagerV1,
-};
 use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_positioner::{
     Anchor as PopupAnchor, Gravity,
 };
-use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_wm_base::XdgWmBase;
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
+use smithay_client_toolkit::shell::xdg::XdgPositioner;
 use smithay_client_toolkit::shell::xdg::popup::{Popup, PopupConfigure, PopupHandler};
-use smithay_client_toolkit::shell::xdg::{XdgPositioner, XdgShell};
+use smithay_client_toolkit::{delegate_xdg_popup, delegate_xdg_shell};
 use tracing::{debug, warn};
 use wayland_client::protocol::wl_shm;
-use wayland_client::{Connection, Dispatch, QueueHandle, delegate_dispatch, delegate_noop};
+use wayland_client::{Connection, QueueHandle, delegate_noop};
 
-use super::surface::{Role, Surface, Target, name};
+use super::surface::{Role, Surface, Target, name, namespace};
 use super::{Engine, zoom};
 use crate::app::{OutputId, PopupSpec, SurfaceId};
 
@@ -233,7 +228,7 @@ impl Engine {
             &self.qh,
             surface,
             Layer::Overlay,
-            Some("tonish-popup"),
+            Some(namespace("popup")),
             Some(&out.wl),
         );
         // From the monitor's own corner, past the room other surfaces keep.
@@ -478,26 +473,10 @@ impl PopupHandler for Engine {
     }
 }
 
-// By hand rather than with sctk's delegate_xdg_shell, whose dispatch for
-// the decoration manager asks for a window handler, though tonish makes no
-// windows.
-delegate_dispatch!(Engine: [XdgWmBase: GlobalData] => XdgShell);
+delegate_xdg_shell!(Engine);
 delegate_xdg_popup!(Engine);
 delegate_noop!(Engine: ignore WpViewporter);
 delegate_noop!(Engine: ignore WpViewport);
-
-/// `XdgShell::bind` binds the decoration manager too, which has no events.
-impl Dispatch<ZxdgDecorationManagerV1, GlobalData> for Engine {
-    fn event(
-        _: &mut Self,
-        _: &ZxdgDecorationManagerV1,
-        _: zxdg_decoration_manager_v1::Event,
-        _: &GlobalData,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
-}
 
 #[cfg(test)]
 mod tests {

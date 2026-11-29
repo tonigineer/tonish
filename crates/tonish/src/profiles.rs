@@ -1,7 +1,7 @@
-//! Profiles: sets of what the settings panel changes, each over the one
+//! Profiles: sets of what the settings' window changes, each over the one
 //! `config.luau` written by hand, one of them active at a time.
 //!
-//! The active profile's changes are `changes.luau`, where the panel writes
+//! The active profile's changes are `changes.luau`, where the window writes
 //! and where an edit by hand applies at once, and the others wait in
 //! `profiles/` beside it, a file each. The engine watches a set of files
 //! fixed for the whole run, `changes.luau` among them, so a switch moves
@@ -20,7 +20,7 @@ use tracing::{info, warn};
 use crate::changes::{self, Changes};
 
 /// The profile there is before any other, which takes the changes the
-/// panel made before there were profiles.
+/// settings made before there were profiles.
 pub const DEFAULT: &str = "Default";
 /// Beside the settings, the profiles that wait.
 const FOLDER: &str = "profiles";
@@ -31,7 +31,7 @@ const STATE: &str = "profile";
 const LONGEST: usize = 32;
 const NO_STATE: &str = "there is no state folder to keep the active profile in";
 
-/// What the settings panel asks of the profiles.
+/// What the settings' window asks of the profiles.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Act {
     Switch(String),
@@ -56,7 +56,7 @@ pub struct Profiles {
 }
 
 /// Whether `name` can name a profile, or what is wrong with it, as the
-/// panel says it under the field.
+/// settings' window says it under the field.
 ///
 /// `tonish msg` and the command line take a name as words, so a name with
 /// a space at an end or two in a row would never reach the shell as it is,
@@ -299,7 +299,7 @@ impl Profiles {
 
     /// Deletes profile `name`, which may not be the active one: its file
     /// goes, and with it its changes, while the active one's are what the
-    /// panel shows.
+    /// settings' window shows.
     pub fn delete(&self, name: &str) -> Result<(), String> {
         let name = self.find(name).ok_or_else(|| self.missing(name))?;
         if name == self.active {

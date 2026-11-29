@@ -78,7 +78,7 @@ impl Shell {
         let hang = self.bar_hang(output)?;
         let cards: Vec<_> = (self.every())
             .filter(|p| p.spec.parent.0 == output)
-            .filter(|p| !p.closing() && !p.is_modal() && !p.is_passive())
+            .filter(|p| !p.closing() && !p.is_passive())
             .map(liquid::Card::rect)
             .collect();
         hang.out_of_way(c.look(), c.rest(), &cards)
@@ -284,7 +284,7 @@ impl Shell {
         );
     }
 
-    // ── Pointer ─────────────────────────────────────────────────────────────
+    // ── Pointer ──────────────────────────────────────────────────────────────
 
     fn on_column(&self, on: On) -> Option<OutputId> {
         match (on, self.extra(on)) {
@@ -378,7 +378,7 @@ impl Shell {
         self.column_hit(output, at).is_some()
     }
 
-    // ── Messages ────────────────────────────────────────────────────────────
+    // ── Messages ─────────────────────────────────────────────────────────────
 
     /// The answer to `tonish msg notifications`. Its panel needs the bell
     /// on a bar, but the rest answers without one.

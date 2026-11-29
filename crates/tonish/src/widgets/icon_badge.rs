@@ -90,7 +90,7 @@ pub(crate) fn size(icons: &Symbols, side: f32) -> f32 {
 
 /// The ring round a badge on an icon in a box `side` square, as drawn:
 /// the setting's pixels are at the icons' size, and grow with the icon as
-/// a widget is scaled to fit its bar or zoomed on the settings.
+/// a widget is scaled to fit its bar or zoomed.
 pub(crate) fn border(icons: &Symbols, side: f32) -> f32 {
     icons.badge_border * side / icons.side
 }

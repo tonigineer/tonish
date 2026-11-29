@@ -9,7 +9,7 @@ use crate::changes::Value;
 /// What the command line asks of the shell.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
-    /// Sets settings, as the settings panel does.
+    /// Sets settings, as the settings' window does.
     Set(Vec<(&'static str, Value)>),
     Hud,
     DrawAlways,
@@ -83,7 +83,7 @@ pub(super) fn commands(vertical: bool, schemes: &[&str], profiles: &[String]) ->
         hint("settings", "Open the settings", Act::Settings),
         hint(
             "about",
-            "Open the About page: the build, frames and memory",
+            "Open the settings on About: the build, frames and memory",
             Act::About,
         ),
         hint(

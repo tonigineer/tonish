@@ -32,7 +32,7 @@ pub enum Family {
 }
 
 /// The text size the settings ship with, `font.size`, which every panel
-/// is laid out at and grows with as a whole, and the settings panel too.
+/// is laid out at and grows with as a whole, and the settings' window too.
 pub const SHIPPED: f32 = 13.0;
 
 /// What a line of text is set in: one of tonish's families, the font
@@ -580,7 +580,7 @@ pub fn pattern(family: &str, weight: u16) -> String {
 /// What fontconfig shows for `family`: the family of the font it picks,
 /// or, where it has none called so and picks another, what is wrong.
 /// Generic names, such as sans-serif, are always some font. Kept, since the
-/// settings panel asks again at every frame it draws the family's field.
+/// settings' window asks again at every frame it draws the family's field.
 pub fn shows(family: &str) -> Result<String, String> {
     static SHOWN: Mutex<Option<HashMap<String, Result<String, String>>>> = Mutex::new(None);
     let mut shown = lock(&SHOWN);

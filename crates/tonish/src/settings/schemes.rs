@@ -1,5 +1,5 @@
 //! The colour scheme's picker, laid out as pleama's: every scheme a card
-//! drawn in its own colours, on the side the panel is on, light or dark,
+//! drawn in its own colours, on the side the window is on, light or dark,
 //! with the user's own palettes in a section of their own first.
 
 use renderer::{Circle, Point, Rgba};
@@ -128,7 +128,7 @@ impl Settings {
         }
     }
 
-    /// The open picker, over the page.
+    /// The open picker, over the part.
     pub(super) fn draw_schemes(&self, card: &mut Card, size: (f32, f32), config: &Config) {
         let s = self.sheet(size);
         card.fill(s, 10.0, card.pen.theme.surface.alpha(card.fade));

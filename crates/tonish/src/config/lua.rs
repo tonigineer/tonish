@@ -195,7 +195,7 @@ pub(super) fn evaluate_once(
     retire(&mine)?;
     retire_widgets(&mine)?;
     merge(&shipped, &mine).map_err(message)?;
-    // The settings panel's, over the user's.
+    // What the settings' window changed, over the user's.
     if let Some(changes) = changes {
         let theirs = run(&lua, changes, "=changes.luau")?;
         rename(&theirs, "=changes.luau")?;

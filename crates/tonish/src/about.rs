@@ -1,7 +1,7 @@
-//! What the settings' About page shows of tonish as it runs: how it was
+//! What the settings' About area shows of tonish as it runs: how it was
 //! built, its frames, CPU and memory, and the switches for drawing always
 //! and the CPU alone. They live in statics, as the command line, the shell,
-//! the launcher and the page all set or read them.
+//! the launcher and the area all set or read them.
 
 use std::collections::VecDeque;
 use std::fs;
@@ -154,7 +154,7 @@ fn tops(text: &str) -> [Vec<(String, u64)>; 3] {
     })
 }
 
-/// A mapping's name as the page shows it, and its part: 0 the heap, 1 the
+/// A mapping's name as the area shows it, and its part: 0 the heap, 1 the
 /// files, 2 shared.
 fn classify(path: &str) -> (String, usize) {
     let path = path.trim_end_matches(" (deleted)");
@@ -176,7 +176,7 @@ fn classify(path: &str) -> (String, usize) {
     }
     let base = path.rsplit('/').next().unwrap_or(path);
     // Libraries carry their version after .so, as libLLVM.so.21.1, or
-    // before it after a dash, as libgallium-26.2.6-arch1.1.so, and the page
+    // before it after a dash, as libgallium-26.2.6-arch1.1.so, and the area
     // names them without it.
     let name = match base.find(".so") {
         Some(i) if base.starts_with("lib") => &base[..i],
@@ -198,11 +198,11 @@ pub struct Sample {
     pub gpu: f32,
 }
 
-/// Five minutes of samples, two a second, of which the page draws the
+/// Five minutes of samples, two a second, of which the area draws the
 /// span chosen as [`BARS`] bars.
 pub const KEPT: usize = 600;
 pub const BARS: usize = 24;
-/// The spans the page's bars can show, in seconds, by their names.
+/// The spans the area's bars can show, in seconds, by their names.
 pub const SPANS: [(usize, &str); 4] = [(10, "10 s"), (30, "30 s"), (60, "1 min"), (300, "5 min")];
 static SPAN: AtomicUsize = AtomicUsize::new(0);
 
@@ -275,9 +275,9 @@ pub fn figures() -> Figures {
     lock(&FIGURES).clone().unwrap_or_default()
 }
 
-/// A bit for each memory part the page shows opened. It is a static rather
-/// than the panel's state, as the page's layout reads it where it has no
-/// panel.
+/// A bit for each memory part the area shows opened. It is a static rather
+/// than state of the settings' window, as the layout reads it where it has
+/// a row alone to lay out.
 static MEM_OPEN: AtomicU8 = AtomicU8::new(0);
 
 pub fn mem_open(part: usize) -> bool {

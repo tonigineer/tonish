@@ -110,6 +110,7 @@ impl Shell {
             On::Popup(output) => {
                 (self.bar_under(output, at)).map(|(surface, local)| (output, surface, local))
             }
+            On::Window => None,
         };
         if on_bar.is_some_and(|(output, surface, at)| !self.at_press(output, surface, at)) {
             self.pressed_at = None;
@@ -126,9 +127,8 @@ impl Shell {
     /// How long the pointer rests on a widget on monitor `output` before
     /// its hover shows, as the monitor's settings say.
     fn hover_delay(&self, output: OutputId) -> Duration {
-        (self.monitors.get(&output)).map_or(HOVER, |m| {
-            Duration::from_secs_f32(m.config.hover.delay / 1000.0)
-        })
+        (self.monitors.get(&output))
+            .map_or(HOVER, |m| Duration::from_secs_f32(m.config.hover.delay))
     }
 
     /// The hover, once it is due, of the widget the pointer rests on, on a

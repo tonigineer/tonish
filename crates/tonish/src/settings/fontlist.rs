@@ -41,7 +41,7 @@ impl List {
         rect(l0.x, y, l1.x, y + self.item - 2.0)
     }
 
-    /// The family at `local` on the card, the list scrolled `top`.
+    /// The family at `local` in the window, the list scrolled `top`.
     pub(super) fn item_at(self, (x, y): (f32, f32), top: f32) -> Option<usize> {
         let [l0, l1] = self.rect;
         if !(l0.x..l1.x).contains(&x) || !(l0.y..l1.y).contains(&y) {
@@ -86,7 +86,7 @@ impl List {
 }
 
 impl Settings {
-    /// The list in its sheet, on a card `size` large.
+    /// The list in its sheet, in a window `size` large.
     pub(super) fn list(&self, size: (f32, f32)) -> List {
         let [s0, s1] = self.sheet(size);
         List {
@@ -173,7 +173,7 @@ impl Settings {
         card.icon(Symbol::ChevronDown, arrow, self.m.small() + 1.0, ink);
     }
 
-    /// The open list, over the page: a line in the family under the
+    /// The open list, over the part: a line in the family under the
     /// pointer, or else the one set, and the families, the one set marked.
     /// The line's face loads on a thread, and until it has, the line stays
     /// in the family it showed before.

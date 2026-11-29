@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 import timing
-from harness import SURFACE, wait_for
+from harness import wait_for
 
 
 def drawn(desktop):
@@ -117,24 +117,23 @@ def faults(desktop):
     return int(stat.rsplit(")", 1)[1].split()[7])
 
 
-def test_on_the_cpu_the_first_panel_touches_no_new_memory(desktops):
-    # Without the pool warmed, the settings' first opening wrote to some
-    # 25,000 fresh pages, three frames of the monitor, and its first frames
-    # waited for them.
+def test_on_the_cpu_the_settings_window_touches_no_new_memory(desktops):
+    # Without the pool warmed, the settings' first opening, then over the
+    # whole monitor, wrote to some 25,000 fresh pages, three frames of the
+    # monitor, and its first frames waited for them. Their window's two
+    # first frames, at its own size and at the one sway tiles it to, are
+    # some 10,000 pages.
     d = desktops("--disable-gpu")
     d.wait_for_panels()
     d.wait_for_log("pool warmed")
     before = faults(d)
-    d.click(800, 20, "BTN_RIGHT")
-    d.wait_for_color((40, 360), SURFACE)
-    d.wait_until_still()
+    d.open_settings()
     assert faults(d) - before < 2000, (before, faults(d))
 
 
 def test_with_the_gpu_the_pool_is_not_warmed(desktop):
     # EGL draws into buffers of its own.
     desktop.wait_for_gpu()
-    desktop.click(800, 20, "BTN_RIGHT")
-    desktop.wait_for_color((40, 360), SURFACE)
-    desktop.wait_until_still()
+    desktop.open_settings()
+    assert desktop.drew_lines("window", on="gpu"), desktop.logged()
     assert "pool warmed" not in desktop.logged(), desktop.logged()

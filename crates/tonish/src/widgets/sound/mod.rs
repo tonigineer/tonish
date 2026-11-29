@@ -96,9 +96,6 @@ pub struct Sound {
     /// The devices' menu open, or closing: the outputs' or the inputs',
     /// since when, and whether opening.
     dropdown: Cell<Option<(bool, Instant, bool)>>,
-    /// Drawn on the settings, where a widget no bar holds shows a made-up
-    /// sound while its reader rests.
-    stand_in: bool,
 }
 
 /// What a press on the panel lands on.
@@ -223,29 +220,7 @@ impl Sound {
             input: settings.input,
             held: Cell::new(None),
             dropdown: Cell::new(None),
-            stand_in: false,
         }
-    }
-
-    pub(crate) fn stand_in(&mut self) {
-        self.stand_in = true;
-    }
-
-    /// The sound as read, or the made-up one while it stands in on the
-    /// settings and nothing follows the sound, neither a bar nor the
-    /// indicator.
-    fn audio(&self) -> Option<Result<Audio, String>> {
-        if self.stand_in && !pulse::followed() {
-            return Some(Ok(pulse::sample()));
-        }
-        pulse::audio()
-    }
-
-    fn faces(&self) -> Vec<InUse> {
-        if self.stand_in && !pulse::followed() {
-            return pulse::faces_of(&pulse::sample());
-        }
-        pulse::faces()
     }
 
     /// The menu open now, and how far, from 0 to 1.
@@ -476,7 +451,7 @@ impl Sound {
         pointer: Option<Point>,
         pen: &mut Pen,
     ) {
-        let audio = self.audio();
+        let audio = pulse::audio();
         let mut s = Sheet::new(scene, pen, p0, self.size, fade).wide(WIDTH);
         let (left, right) = (s.left(), s.right());
         let (face, big) = (Family::Sans.into(), s.g(sheet::PAIR_BIG));
@@ -883,19 +858,19 @@ impl Widget for Sound {
     /// The speaker's and the volume's, and the faces' before them while
     /// apps play or hear, which slides the widgets beside it along.
     fn length(&self) -> f32 {
-        let faces = self.faces();
+        let faces = pulse::faces();
         let playing = faces.iter().filter(|f| f.doing == Use::Plays).count();
         self.length + self.mic_length(&faces) + self.stack_length(playing)
     }
 
     fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
-        let audio = self.audio().and_then(Result::ok);
+        let audio = pulse::audio().and_then(Result::ok);
         let d = audio.as_ref().and_then(|a| a.device(true));
         let side = self.side * self.k;
         let ink = pen.theme.on_surface;
         let rest = pen.icons.rest(pen.theme);
         let horizontal = self.orientation == Orientation::Horizontal;
-        let faces = self.faces();
+        let faces = pulse::faces();
         let start = center.x - self.length() / 2.0 + ROOM * self.k;
         let recording = Self::stack(&faces, |u| u != Use::Plays);
         if horizontal && !recording.is_empty() {
@@ -938,7 +913,7 @@ impl Widget for Sound {
 
     /// The output's volume and the input's, or that one is muted.
     fn show(&self, _now: &Zoned) -> String {
-        let Some(Ok(a)) = self.audio() else {
+        let Some(Ok(a)) = pulse::audio() else {
             return "no sound".into();
         };
         let figure = |t: Target| match a.level(t) {
@@ -961,7 +936,7 @@ impl Widget for Sound {
     }
 
     fn panel_size(&self) -> (f32, f32) {
-        let height = match self.audio() {
+        let height = match pulse::audio() {
             Some(Ok(a)) => Tiles::of(&a, self).bottom() + FOOT,
             _ => sheet::BAND_ALONE,
         };
@@ -973,7 +948,7 @@ impl Widget for Sound {
     /// long as its maker likes.
     fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
         use super::hover::{Mark, Tone};
-        let Some(Ok(a)) = self.audio() else {
+        let Some(Ok(a)) = pulse::audio() else {
             return None;
         };
         let level = |output: bool, tone: Tone| {
@@ -989,7 +964,7 @@ impl Widget for Sound {
         let mut h = super::Hover::lead(mark, tone, "Output", value);
         let (mark, tone, value) = level(false, Tone::Second);
         h = h.fact(mark, tone, "Input", value);
-        for f in self.faces() {
+        for f in pulse::faces() {
             let (tone, doing) = match f.doing {
                 Use::Hears => (Tone::Own(Rgba::from_hex(HEARS, 1.0)), "hears you"),
                 Use::Muted => (Tone::Faint, "muted"),
@@ -1022,7 +997,7 @@ impl Widget for Sound {
         if button != engine::Button::Left {
             return Pressed::Nothing;
         }
-        let Some(Ok(a)) = self.audio() else {
+        let Some(Ok(a)) = pulse::audio() else {
             return Pressed::Nothing;
         };
         match self.hit(&a, at, p0) {
@@ -1055,7 +1030,7 @@ impl Widget for Sound {
     }
 
     fn pressable(&self, at: Point, [p0, _]: [Point; 2]) -> bool {
-        matches!(self.audio(), Some(Ok(a)) if self.hit(&a, at, p0).is_some())
+        matches!(pulse::audio(), Some(Ok(a)) if self.hit(&a, at, p0).is_some())
     }
 
     fn release_panel(&self) {
@@ -1076,7 +1051,7 @@ impl Widget for Sound {
     /// Over a volume's row, that volume, a step a notch, as on the bar;
     /// nothing while the devices' menu is open over the rows.
     fn scroll_panel(&self, at: Point, [p0, _]: [Point; 2], steps: f32) -> bool {
-        let Some(Ok(a)) = self.audio() else {
+        let Some(Ok(a)) = pulse::audio() else {
             return false;
         };
         if self.unrolling().is_some() {
@@ -1226,7 +1201,7 @@ mod tests {
         }
     }
 
-    // ── The ceiling ─────────────────────────────────────────────────────────
+    // ── The ceiling ──────────────────────────────────────────────────────────
 
     /// The panel's top left.
     const P0: Point = Point { x: 0.0, y: 0.0 };

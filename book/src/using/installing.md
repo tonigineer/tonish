@@ -44,7 +44,7 @@ Start tonish from your compositor's configuration, for example:
 
 The compositor has to find `tonish` on its own `PATH`, which isn't always the one your shell has. If it doesn't start, give the full path, such as `~/.local/bin/tonish`.
 
-tonish animates its own panels: they grow out of the bar and fold back into it, and the settings zoom in and out in the middle of the monitor. Hyprland animates every layer surface as it appears and goes, which plays on top of that, so turn its animation off for tonish's surfaces, whose namespaces all start with `tonish-`. In a Lua configuration:
+tonish animates its own panels: they grow out of the bar and fold back into it. Hyprland animates every layer surface as it appears and goes, which plays on top of that, so turn its animation off for tonish's surfaces, whose namespaces all start with `tonish-`. In a Lua configuration:
 
 ```lua
 hl.layer_rule({

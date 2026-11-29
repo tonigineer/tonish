@@ -134,8 +134,9 @@ impl Engine {
         self.app.gpu_stopped();
     }
 
-    /// Replaces every surface with an EGL window by a new one, which the CPU
-    /// draws once the compositor configures it: a compositor with explicit
+    /// Replaces every layer surface that has an EGL window by a new one,
+    /// which the CPU draws once the compositor configures it, and closes
+    /// the app's window for it to open again: a compositor with explicit
     /// sync ends the connection for a shared-memory buffer on a surface EGL
     /// has drawn into.
     fn replace_gpu_surfaces(&mut self) {
@@ -152,6 +153,7 @@ impl Engine {
                 self.outs[oi].surfaces[si] = self.layer(&wl, spec);
             }
         }
+        self.replace_gpu_window();
     }
 
     fn stop_gpu(&mut self, e: &str) {

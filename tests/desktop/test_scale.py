@@ -10,7 +10,7 @@ moves out of their way first.
 import re
 
 import pytest
-from harness import SURFACE, wait_for
+from harness import PRIMARY, SETTINGS, SURFACE, wait_for
 
 SIZE = re.compile(r" size=\((\d+), (\d+)\)")
 
@@ -54,25 +54,24 @@ def test_the_settings_are_drawn_at_the_fractional_scale_from_their_start(desktop
     desktop.wait_for_panels()
     at_one_and_a_half(desktop)
     desktop.wait_for_log("scale changed monitor=HEADLESS-2 surface=0 scale=1.5")
-    desktop.click(800, 20, "BTN_RIGHT")
-    desktop.wait_for_log("popup grabbed")
-    opened = re.search(r"popup opened monitor=HEADLESS-2 .*", desktop.logged())
-    assert opened, desktop.logged()
-    # Over the monitor's 2560 by 1440 logical pixels, and from its first
-    # frame at 1.5: a new surface starts at the scale its monitor has,
-    # rather than at 2 until sway tells it.
-    assert SIZE.search(opened.group(0)).groups() == ("2560", "1440"), opened
-    drawn = sizes(desktop, "popup")
+    desktop.open_settings()
+    # Their window opens 980 by 700 logical pixels, and sway tiles it under
+    # the bar over the monitor's 2560 by 1440. From its first frame at 1.5:
+    # a new surface starts at the scale its monitor has, rather than at 2
+    # until sway tells it.
+    drawn = sizes(desktop, "window")
     assert drawn, desktop.logged()
-    assert set(drawn) == {(3840, 2160)}, desktop.logged()
-    covering(desktop)
+    assert set(drawn) <= {(1470, 1050), (3840, 2094)}, desktop.logged()
+    assert drawn[-1] == (3840, 2094), desktop.logged()
+    filling(desktop)
 
 
-def covering(desktop):
-    """The settings over the whole of HEADLESS-2 at 1.5, 2560 by 1440
-    logical pixels: the empty part of their sidebar, 40 in and 360 down,
-    and near the far corner."""
-    desktop.wait_for_color((40, 360), SURFACE)
+def filling(desktop):
+    """The settings' window in the room the bar leaves on HEADLESS-2 at
+    1.5, 2560 by 1396 logical pixels: the empty part of its sidebar, 40 in
+    and 600 down, and near its far corner."""
+    assert desktop.within(SETTINGS, 0, 0) == (0, 44), desktop.window(SETTINGS)
+    desktop.wait_for_color((40, 44 + 600), SURFACE)
     desktop.assert_color((2520, 1400), SURFACE)
 
 
@@ -92,18 +91,16 @@ def test_after_a_change_of_scale_the_settings_run_again_for_the_new_size(desktop
     desktop.assert_color((1280, 22), SURFACE)
 
 
-def test_settings_open_before_a_change_of_scale_cover_the_monitor_after_it(desktop):
-    desktop.wait_for_panels()
-    desktop.click(800, 20, "BTN_RIGHT")
-    desktop.wait_for_log("popup grabbed")
-    desktop.wait_until_still()
+def test_settings_open_before_a_change_of_scale_fill_their_room_after_it(desktop):
+    desktop.open_settings()
     at_one_and_a_half(desktop)
     desktop.wait_for_log("monitor changed monitor=HEADLESS-2")
-    assert wait_for(lambda: sizes(desktop, "popup")[-1:] == [(3840, 2160)]), (
+    assert wait_for(lambda: sizes(desktop, "window")[-1:] == [(3840, 2094)]), (
         desktop.logged()
     )
-    covering(desktop)
-    assert "popup closed" not in desktop.logged(), desktop.logged()
+    filling(desktop)
+    assert desktop.logged().count("window opened") == 1, desktop.logged()
+    assert "settings closed" not in desktop.logged(), desktop.logged()
 
 
 def test_the_scale_setting_grows_the_bar_and_the_settings(desktop):
@@ -113,16 +110,18 @@ def test_the_scale_setting_grows_the_bar_and_the_settings(desktop):
     desktop.wait_for_workspaces([(0, 66, 1920, 1014)] * 2)
     assert wait_for(lambda: sizes(desktop, "0")[-1:] == [(3840, 132)]), desktop.logged()
     desktop.wait_for_color((960, 60), SURFACE)
-    # A right-click opens the settings over the monitor, 1280 by 720 of
-    # tonish's pixels, laid out half as large again: the empty part of
-    # their sidebar, 40 and 360 of their pixels in, and the shade behind
-    # the page they show, Appearance, from 64 to 92 of them down, which 20
-    # in reaches 117 of the monitor's pixels down but not 144.
-    desktop.click(800, 20, "BTN_RIGHT")
-    desktop.wait_for_log("popup grabbed")
-    desktop.wait_for_color((60, 540), SURFACE)
-    desktop.wait_for_color((30, 117), SURFACE, present=False)
-    desktop.assert_color((30, 144), SURFACE)
+    # A right-click opens the settings in a window, which sway tiles under
+    # the bar: 1280 by 676 of tonish's pixels, laid out half as large
+    # again. The mark of the area they show, Appearance, 14 to 17 of their
+    # pixels in and 93 to 107 down, is 21 to 25 and 140 to 160 of the
+    # monitor's from the window's corner, and no longer where it would be
+    # at a scale of 1. Without the figures in the corner, which grow too,
+    # over it.
+    desktop.hide_hud()
+    desktop.open_settings()
+    assert desktop.within(SETTINGS, 0, 0) == (0, 66), desktop.window(SETTINGS)
+    desktop.wait_for_color((23, 66 + 150), PRIMARY)
+    desktop.assert_color((15, 66 + 100), PRIMARY, present=False)
 
 
 @pytest.mark.parametrize("scale", [1.25, 1.35])

@@ -1,8 +1,8 @@
 //! The settings' sizes, which grow with the font's size, so that a larger
 //! font makes larger settings rather than crowding the same ones, as the
-//! `scale` setting grows all of tonish. In logical pixels, from the card's
-//! top-left corner, at the size the settings were drawn for last, which is
-//! what a press then lands on.
+//! `scale` setting grows all of tonish. In tonish's pixels, from the
+//! window's top-left corner, at the size the settings were drawn for last,
+//! which is what a press then lands on.
 //!
 //! What draws a control in its look, from `looks.rs`, and the motions'
 //! animation keep their own sizes.
@@ -36,16 +36,17 @@ macro_rules! sizes {
 
 impl Metrics {
     /// For text `font` large, within a half and twice the shipped size,
-    /// beyond which the settings would leave the monitor or their controls.
+    /// beyond which the settings would outgrow a monitor, or fall short of
+    /// their controls, which keep their own size.
     pub fn new(font: &Font) -> Self {
         Self {
             k: (font.size / SHIPPED).clamp(0.5, 2.0),
         }
     }
 
-    /// Where the sidebar starts and ends across.
+    /// Where what the sidebar holds starts and ends across.
     pub(super) fn sidebar(self) -> (f32, f32) {
-        (14.0 * self.k, 146.0 * self.k)
+        (14.0 * self.k, 178.0 * self.k)
     }
 
     /// A picker's button, at the end of its row.
@@ -55,20 +56,19 @@ impl Metrics {
 }
 
 sizes! {
-    /// The middle of the header's line, where the widgets' panels have
-    /// their headings', below their grip.
-    header = 36.0;
-    /// Where the sidebar and the page start, and the room they keep from
-    /// the card's bottom and right side.
-    top = 64.0;
+    /// The middle of the line of the area's name, over its part.
+    header = 28.0;
+    /// Where the part starts, under that line, and the room everything
+    /// keeps from the window's sides.
+    top = 52.0;
     margin = 14.0;
-    /// Where the page starts across, and the widest it runs from there: on
-    /// a wide monitor, rows across the whole of it would put a setting's
-    /// control too far from its label to read the two together. Two columns
-    /// of about 630 each fit, beside the sidebar where the page starts, so
-    /// that it stays where it is as the monitor grows, rather than moving
-    /// as it would centred.
-    content = 160.0;
+    /// Where the part starts across, past the sidebar, and the widest it
+    /// runs from there: in a wide window, rows across the whole of it would
+    /// put a setting's control too far from its label to read the two
+    /// together. Two columns of about 630 each fit, beside the sidebar
+    /// where the part starts, so that it stays where it is as the window
+    /// grows, rather than moving as it would centred.
+    content = 196.0;
     content_max = 1280.0;
     /// The tabs' strip, and the room below it.
     tabs = 28.0;
@@ -79,8 +79,6 @@ sizes! {
     tab_pad = 7.0;
     tab_gap = 2.0;
     tab_char = 7.0;
-    /// The line of a tab's name over its section, on a page of several.
-    heading = 32.0;
     /// An open picker's width, and a slider's track, at the end of its row as
     /// the other controls are, rather than across the whole row.
     column = 440.0;
@@ -97,8 +95,8 @@ sizes! {
     about_char = 6.6;
     /// An open picker's height.
     sheet = 322.0;
-    /// A page's line in the sidebar, a group's title above its rows, a row,
-    /// and the room between two groups.
+    /// An area's line in the sidebar, a group's title above its rows, a
+    /// row, and the room between two groups.
     item = 30.0;
     title = 26.0;
     row = 34.0;
@@ -106,8 +104,10 @@ sizes! {
     /// In from a group's sides.
     inset = 14.0;
     /// Where a row's label starts, from its group's side, with room before
-    /// it for the arrow that drops a change, as much on either side.
+    /// it for the arrow that drops a change, as much on either side, and
+    /// how much further in the label of a row is that hangs on another.
     lead = 30.0;
+    indent = 14.0;
     /// Where the sliders' tracks start at the least, from the group's side,
     /// and the room a slider's value takes at its end.
     slider = 132.0;
@@ -119,14 +119,10 @@ sizes! {
     field_pad = 8.0;
     field_text = 11.5;
     result = 16.0;
-    /// The line of a rule's caption, a label with no control beside it.
-    label_line = 18.0;
-    /// The column of codes beside the clock's panel: its width, the room
-    /// between it and the rows, its title's line, and each code's line.
-    codes_w = 112.0;
-    codes_gap = 12.0;
-    codes_title = 22.0;
-    code_row = 20.0;
+    /// A code among a part's codes: the narrowest its box is, and its
+    /// line.
+    code_w = 132.0;
+    code_row = 22.0;
     /// The text of labels, and of what is smaller.
     label = 12.0;
     small = 10.5;
@@ -140,8 +136,8 @@ sizes! {
     name_size = 15.0;
     sample_size = 12.0;
     list_top = 86.0;
-    /// A widget's chip on the Bar page: the room either side of its name,
-    /// and between two chips.
-    chip_pad = 12.0;
-    chip_gap = 8.0;
+    /// A widget's chip among the bar's: the room before its symbol, and
+    /// between two chips.
+    chip_pad = 10.0;
+    chip_gap = 6.0;
 }

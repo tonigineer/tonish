@@ -24,7 +24,7 @@ use wayland_client::{
     protocol::{wl_keyboard, wl_seat},
 };
 
-use crate::app::{App, PopupSpec, Redraw};
+use crate::app::{App, On, PopupSpec, Redraw};
 use crate::socket::{self, Socket};
 
 mod draw;
@@ -37,6 +37,7 @@ mod popup;
 mod scale;
 mod surface;
 mod watch;
+mod window;
 mod zoom;
 
 use gpu::GlesState;
@@ -159,7 +160,9 @@ pub fn run(app: Box<dyn App>, options: Options) -> Result<(), String> {
         pressed: None,
         pressed_now: false,
         keyed: None,
+        keys_on: None,
         grab: None,
+        window: None,
         popups: Vec::new(),
         wanted: Vec::new(),
         grab_failed: false,
@@ -202,6 +205,7 @@ pub fn run(app: Box<dyn App>, options: Options) -> Result<(), String> {
         engine.follow_app();
         engine.follow_awake();
         engine.update_popups();
+        engine.update_window();
         engine.redraw();
         // Once more for what the app changed in answer to the frames the
         // CPU drew just now, which it hears of in the middle of drawing,
@@ -236,7 +240,8 @@ struct Engine {
     /// thread starts.
     handle: LoopHandle<'static, Engine>,
     seat_state: SeatState,
-    /// `None` on a compositor without xdg-shell, where no popup opens.
+    /// `None` on a compositor without xdg-shell, where no popup takes a
+    /// grab and no window opens.
     xdg_shell: Option<XdgShell>,
     /// `None` on a compositor without cursor-shape-v1, which then shows
     /// whatever cursor it likes over the surfaces.
@@ -268,10 +273,16 @@ struct Engine {
     /// The keyboard's last entry into a surface of the app, or its last key
     /// press, which a grab the app asked for without a press names.
     keyed: Option<(wl_seat::WlSeat, u32)>,
+    /// The surface of the app's the keyboard last entered, until it leaves,
+    /// which every key is typed on.
+    keys_on: Option<On>,
     /// The invisible xdg_popup over one popup that holds the grab. Before
     /// `outs`, so that it is dropped first: an xdg_popup has to go before the
     /// surface it hangs from.
     grab: Option<popup::Grab>,
+    /// Before `gles`, as `outs` is, so that its EGL window goes while the
+    /// GPU's thread still runs.
+    window: Option<window::Open>,
     /// At most one on each monitor.
     popups: Vec<popup::Shown>,
     /// [`App::popups`]'s answer when last asked, so that a popup opens or

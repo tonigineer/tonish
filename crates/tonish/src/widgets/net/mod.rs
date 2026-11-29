@@ -8,7 +8,7 @@
 //! which a click on them picks from a list.
 //!
 //! What it shows comes from the threads in `traffic.rs`, as a `Reading`,
-//! which the settings' demos make up instead.
+//! which the tests make up instead.
 
 mod adapters;
 mod bar;
@@ -103,8 +103,8 @@ pub struct Net {
 impl Net {
     /// Measures its rates in the values' font, `size` the bar's text. What
     /// it shows follows the settings [`follow`] was given, which the shell
-    /// gives it, rather than `net`: a widget is made for the settings'
-    /// demos too, which must not ping.
+    /// gives it, rather than `net`: every monitor's bar makes a widget, and
+    /// the one reader serves them all.
     pub fn new(net: &config::Net, fit: Fit, size: f32, fonts: &mut Fonts) -> Self {
         let face = fonts::pattern(&net.font.family, net.font.weight);
         let rate_w = (WIDEST.iter())

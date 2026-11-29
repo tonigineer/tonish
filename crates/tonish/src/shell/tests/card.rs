@@ -124,7 +124,7 @@ fn a_click_inside_the_card_keeps_it_open() {
 #[test]
 fn escape_and_a_click_outside_tonish_fold_the_card_back() {
     let mut shell = panel_opening();
-    shell.key(Key::Escape);
+    shell.key(POPUP, Key::Escape);
     assert!(folding(&shell));
     let at = clock(&mut shell);
     shell.pressed(bar(), at, Button::Left);
@@ -137,14 +137,14 @@ fn folding_back_draws_its_first_frame_at_once() {
     let mut shell = panel_opened();
     // The bar the clock is on, drawn as the panel opened.
     shell.to_redraw();
-    shell.key(Key::Escape);
+    shell.key(POPUP, Key::Escape);
     assert_eq!(shell.to_redraw(), Redraw::Surfaces(vec![POPUP]));
 }
 
 #[test]
 fn folding_back_leaves_waves_before_the_card_is_gone() {
     let mut shell = panel_opened();
-    shell.key(Key::Escape);
+    shell.key(POPUP, Key::Escape);
     // Some 0.15 s after the card went in: the bar's edge rises in crests
     // a pixel out of it, beside where the card was.
     let scene = play(&mut shell, 0.35);

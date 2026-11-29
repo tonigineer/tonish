@@ -106,11 +106,6 @@ pub(crate) fn follow(wanted: bool) {
     }
 }
 
-/// Whether a bar holds the widget, without which what was read is stale.
-pub(super) fn followed() -> bool {
-    lock(&WAITING).wanted
-}
-
 fn signalled() {
     lock(&WAITING).dirty = true;
     WAKE.notify_one();
@@ -300,8 +295,9 @@ pub(super) fn toggle(d: &Device) {
     });
 }
 
-/// For the settings' pictures of the widget: an adapter that is on, a pad
-/// and headphones paired, one of them connected, and a keyboard in reach.
+/// For the tests: an adapter that is on, a pad and headphones paired, one
+/// of them connected, and a keyboard in reach.
+#[cfg(test)]
 pub(super) fn sample() -> Bt {
     let device = |name: &str, icon: &str, paired, connected, battery| Device {
         path: String::new(),

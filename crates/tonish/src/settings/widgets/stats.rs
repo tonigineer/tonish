@@ -1,8 +1,8 @@
-//! The system widget's, the GPU widget's and the disks widget's settings,
-//! which a click on one on the Bar page shows: which figures the bar shows
-//! and how, the panel's graph, and for the GPU, which one.
+//! The system widget's, the GPU widget's and the disks widget's parts of
+//! the System area: which figures the bar shows and how, the panel's
+//! graph, and how often each reads, and for the GPU, which one.
 
-use super::super::pages::{Control, Row, rule, slider};
+use super::super::areas::{Control, Group, Row, group, place, slider};
 use crate::changes::Value;
 use crate::config::{Label, Meter};
 
@@ -54,18 +54,19 @@ fn meter_value(m: Meter) -> Value {
     )
 }
 
-/// The widget's rows, in the sections every widget's page has: on the bar,
-/// its capsule, `$first`, then how the bar shows its figures, the same for
-/// every one and so written once; then the panel's `$panel`, and the
-/// readings' `$readings`. `$w` is its section, as a field of the settings
-/// and as their path.
-macro_rules! rows {
+/// The widget's groups, as every widget's part has them: on the bar, its
+/// part of the bar, its capsule, `$first`, then how the bar shows its
+/// figures, the same for every one and so written once; then the panel's
+/// `$panel`, and the readings' `$readings`. `$w` is its section, as a field
+/// of the settings and as their path.
+macro_rules! groups {
     ($w:ident, [$($first:expr),* $(,)?], [$($panel:expr),* $(,)?], [$($readings:expr),* $(,)?]) => {
-        &[
-            rule(concat!(stringify!($w), ".~bar"), "Bar"),
+        &[Group { title: group::ON_THE_BAR, rows: &[
+            place(concat!(stringify!($w), ".~place"), stringify!($w)),
             Row {
                 path: concat!(stringify!($w), ".capsule"),
-                about: "A capsule round this widget on the bar, in the border, radius and padding the Capsules settings give every one. Capsules on there gives one to every widget.",
+                about: "",
+                when: None,
                 set: |c, v| c.$w.capsule = *v == Value::Bool(true),
                 label: "Capsule",
                 control: Control::Toggle,
@@ -74,7 +75,8 @@ macro_rules! rows {
             $($first,)*
             Row {
                 path: concat!(stringify!($w), ".label"),
-                about: "What names each figure on the bar: a small picture of what it measures, its name in short, or nothing.",
+                about: "",
+                when: None,
                 set: |c, v| c.$w.label = label(v),
                 label: "Label",
                 control: Control::Choice(LABELS),
@@ -82,7 +84,8 @@ macro_rules! rows {
             },
             Row {
                 path: concat!(stringify!($w), ".meter"),
-                about: "Where each figure's meter is: beside its label, under its number, upright after it, or nowhere. The Meters settings on the Bar page's Appearance say how it looks.",
+                about: "",
+                when: None,
                 set: |c, v| c.$w.meter = meter(v),
                 label: "Meter",
                 control: Control::Choice(METERS),
@@ -90,7 +93,8 @@ macro_rules! rows {
             },
             Row {
                 path: concat!(stringify!($w), ".meter_length"),
-                about: "How long a meter beside its label is, at the shipped text size; it grows with the text.",
+                about: "",
+                when: Some(|c| c.$w.meter == Meter::Beside),
                 set: |c, v| c.$w.meter_length = v.number(),
                 label: "Meter Length",
                 control: slider(12.0, 80.0, 1.0, "px"),
@@ -98,34 +102,36 @@ macro_rules! rows {
             },
             Row {
                 path: concat!(stringify!($w), ".values"),
-                about: "Whether the bar shows each figure's number, as 42%.",
+                about: "",
+                when: None,
                 set: |c, v| c.$w.values = *v == Value::Bool(true),
-                label: "Values",
+                label: "Figures",
                 control: Control::Toggle,
                 get: |c| Value::Bool(c.$w.values),
             },
             Row {
                 path: concat!(stringify!($w), ".alert"),
-                about: "From what share a figure's picture, meter and number show in the scheme's alert colour, on the bar and on the panel.",
+                about: "From this share, a figure shows in the alert colour.",
+                when: None,
                 set: |c, v| c.$w.alert = v.number(),
                 label: "Alert",
                 control: slider(50.0, 100.0, 5.0, "%"),
                 get: |c| Value::Number(c.$w.alert),
             },
-            rule(concat!(stringify!($w), ".~panel"), "Panel"),
-            $($panel,)*
-            rule(concat!(stringify!($w), ".~readings"), "Readings"),
-            $($readings,)*
+            ] },
+            Group { title: group::PANEL, rows: &[$($panel,)*] },
+            Group { title: group::READINGS, rows: &[$($readings,)*] },
         ]
     };
 }
 
-pub(in crate::settings) const SYSTEM: &[Row] = rows!(
+pub(in crate::settings) const SYSTEM: &[Group] = groups!(
     system,
     [
         Row {
             path: "system.cpu",
-            about: "Whether the bar shows how much of the CPU is in use, all its cores together.",
+            about: "",
+            when: None,
             set: |c, v| c.system.cpu = *v == Value::Bool(true),
             label: "CPU",
             control: Control::Toggle,
@@ -133,7 +139,8 @@ pub(in crate::settings) const SYSTEM: &[Row] = rows!(
         },
         Row {
             path: "system.memory",
-            about: "Whether the bar shows how much of the memory is in use: what programs hold, not the cache the kernel gives back.",
+            about: "",
+            when: None,
             set: |c, v| c.system.memory = *v == Value::Bool(true),
             label: "Memory",
             control: Control::Toggle,
@@ -142,28 +149,31 @@ pub(in crate::settings) const SYSTEM: &[Row] = rows!(
     ],
     [Row {
         path: "system.duration",
-        about: "How many seconds the panel's graph spans as it opens, from 20 seconds to an hour; Shift and the wheel over it zoom it from there. Where there are more readings than the graph has room for, a column shows the highest of several.",
+        about: "",
+        when: None,
         set: |c, v| c.system.duration = v.number(),
-        label: "Duration",
+        label: "Graph Span",
         control: slider(20.0, 3600.0, 10.0, "s"),
         get: |c| Value::Number(c.system.duration),
     },],
     [Row {
         path: "system.sample",
-        about: "How many seconds pass between two readings. The figures change as often, and the graphs show as many readings as fit in their duration.",
+        about: "",
+        when: None,
         set: |c, v| c.system.sample = v.number(),
-        label: "Reading",
+        label: "Read Every",
         control: slider(0.5, 5.0, 0.5, "s"),
         get: |c| Value::Number(c.system.sample),
     },]
 );
 
-pub(in crate::settings) const GPU: &[Row] = rows!(
+pub(in crate::settings) const GPU: &[Group] = groups!(
     gpu,
     [
         Row {
             path: "gpu.usage",
-            about: "Whether the bar shows how busy the GPU was over the last reading.",
+            about: "",
+            when: None,
             set: |c, v| c.gpu.usage = *v == Value::Bool(true),
             label: "Use",
             control: Control::Toggle,
@@ -171,7 +181,8 @@ pub(in crate::settings) const GPU: &[Row] = rows!(
         },
         Row {
             path: "gpu.memory",
-            about: "Whether the bar shows how much of the GPU's own memory is in use.",
+            about: "",
+            when: None,
             set: |c, v| c.gpu.memory = *v == Value::Bool(true),
             label: "Memory",
             control: Control::Toggle,
@@ -180,24 +191,27 @@ pub(in crate::settings) const GPU: &[Row] = rows!(
     ],
     [Row {
         path: "gpu.duration",
-        about: "How many seconds the panel's graph spans as it opens, from 20 seconds to an hour; Shift and the wheel over it zoom it from there. Where there are more readings than the graph has room for, a column shows the highest of several.",
+        about: "",
+        when: None,
         set: |c, v| c.gpu.duration = v.number(),
-        label: "Duration",
+        label: "Graph Span",
         control: slider(20.0, 3600.0, 10.0, "s"),
         get: |c| Value::Number(c.gpu.duration),
     },],
     [
         Row {
             path: "gpu.sample",
-            about: "How many seconds pass between two readings of the GPU.",
+            about: "",
+            when: None,
             set: |c, v| c.gpu.sample = v.number(),
-            label: "Reading",
+            label: "Read Every",
             control: slider(0.5, 5.0, 0.5, "s"),
             get: |c| Value::Number(c.gpu.sample),
         },
         Row {
             path: "gpu.device",
-            about: "Which GPU, by its place among them as their drivers count them, NVIDIA's first: 0 for the first.",
+            about: "By its place among the GPUs, 0 for the first.",
+            when: None,
             set: |c, v| c.gpu.device = v.number(),
             label: "Device",
             control: slider(0.0, 7.0, 1.0, ""),
@@ -206,12 +220,13 @@ pub(in crate::settings) const GPU: &[Row] = rows!(
     ]
 );
 
-pub(in crate::settings) const DISKS: &[Row] = rows!(
+pub(in crate::settings) const DISKS: &[Group] = groups!(
     disks,
     [
         Row {
             path: "disks.space",
-            about: "Whether the bar shows how full the fullest filesystem on a drive is: its space used, of used and available, as df counts it.",
+            about: "",
+            when: None,
             set: |c, v| c.disks.space = *v == Value::Bool(true),
             label: "Space",
             control: Control::Toggle,
@@ -219,7 +234,8 @@ pub(in crate::settings) const DISKS: &[Row] = rows!(
         },
         Row {
             path: "disks.activity",
-            about: "Whether the bar shows how busy the busiest drive was over the last reading.",
+            about: "",
+            when: None,
             set: |c, v| c.disks.activity = *v == Value::Bool(true),
             label: "Activity",
             control: Control::Toggle,
@@ -228,17 +244,19 @@ pub(in crate::settings) const DISKS: &[Row] = rows!(
     ],
     [Row {
         path: "disks.duration",
-        about: "How many seconds the panel's graph of the drives' reads and writes spans as it opens, from 20 seconds to an hour; Shift and the wheel over it zoom it from there. Where there are more readings than the graph has room for, a column shows the highest of several.",
+        about: "",
+        when: None,
         set: |c, v| c.disks.duration = v.number(),
-        label: "Duration",
+        label: "Graph Span",
         control: slider(20.0, 3600.0, 10.0, "s"),
         get: |c| Value::Number(c.disks.duration),
     },],
     [Row {
         path: "disks.sample",
-        about: "How many seconds pass between two readings of the disks. The temperatures are read only while the panel shows.",
+        about: "",
+        when: None,
         set: |c, v| c.disks.sample = v.number(),
-        label: "Reading",
+        label: "Read Every",
         control: slider(0.5, 5.0, 0.5, "s"),
         get: |c| Value::Number(c.disks.sample),
     },]

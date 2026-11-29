@@ -2,8 +2,8 @@ use std::time::Instant;
 
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape, Window};
 
+use super::areas::{AREAS, Control, Kind, MIXED, Slider};
 use super::layout::*;
-use super::pages::{Control, Kind, MIXED, PAGES, Slider};
 use super::picker::preview;
 use super::scroll::{Run, mark};
 use super::*;
@@ -13,12 +13,13 @@ use crate::fonts::Family;
 use crate::icons::symbols::Symbol;
 use crate::looks::{self, Ink};
 use crate::motion::smoothstep;
-use crate::widgets::{Align, Pen, sheet};
+use crate::widgets::{Align, Pen};
 
 impl Settings {
-    /// On the card `card`, `fade` from 0 to 1 as it opens, on a monitor
-    /// `screen` large in logical pixels, with the panel's `changes`, `now`
-    /// being the frame's time, which the animations run by.
+    /// On the window `card`, `fade` from 0 to 1, with the settings `config`
+    /// of a monitor `screen` large in tonish's pixels, and the window's
+    /// `changes`, `now` being the frame's time, which the animations run
+    /// by.
     pub fn draw(
         &mut self,
         scene: &mut Scene,
@@ -40,14 +41,12 @@ impl Settings {
         let measured = Some((font.family.clone(), font.weight, font.size.to_bits()));
         if self.measured != measured {
             self.widths.clear();
-            self.labels.clear();
             self.lines.clear();
             self.measured = measured;
         }
-        self.take_parts(config);
+        self.take(config);
         self.theme = Some(pen.theme.clone());
         self.measure(size, pen);
-        self.measure_widgets(config, pen.fonts);
         let moving = self.moving();
         self.advance(now, size);
         // The rows move under a pointer at rest, which sends no motion.
@@ -62,118 +61,59 @@ impl Settings {
             fade,
             m: self.m,
         };
-        self.draw_header(card, size);
-        self.draw_pages(card, size.1);
+        self.draw_title(card, size);
         let laid = self.lay(size);
-        self.draw_tabs(card, size, &laid.run);
-        // Where the strip stays at the top of the room, what scrolls on
-        // shows only beneath it, fading in there as it does at the room's
-        // top; the strip and the panel are drawn after, over the room.
+        self.draw_tabs(card, size);
         let room = self.rows_window(card, size, &laid.run);
-        let strip = laid.strip.map(|i| laid.groups[i].1);
-        let beneath = laid.pin.map(|pin| Window {
-            rect: [
-                Point::new(room.rect[0].x, card.at(0.0, pin).y),
-                room.rect[1],
-            ],
-            fade: [0.0, ROWS_FADE, 0.0, room.fade[3]],
-        });
-        let shown = card.scene.set_window(Some(beneath.unwrap_or(room)));
-        let (x0, _) = self.column(size);
-        // What lies wholly beyond the room is left out, which on a long page
-        // is most of it.
+        let shown = card.scene.set_window(Some(room));
+        // What lies wholly beyond the room is left out, which of a long
+        // part is most of it.
         let [v0, v1] = self.view(size);
         let seen = |y0: f32, y1: f32| y1 >= v0.y && y0 <= v1.y;
-        let (_, x1) = self.column(size);
-        for (i, &(name, y)) in laid.headings.iter().enumerate() {
-            if !seen(y, y + self.m.heading()) {
-                continue;
-            }
-            let open = self.unfolded(i);
-            let shade = match (open, self.lit(Hit::Heading(i))) {
-                (_, true) => 0.07,
-                (false, false) => 0.035,
-                (true, false) => 0.0,
-            };
-            if shade > 0.0 {
-                card.fill(heading_rect(self.m, x0, x1, y), 8.0, card.ink(shade));
-            }
-            let middle = y + self.m.heading() / 2.0;
-            let theme = card.pen.theme;
-            let arrow = theme.surface.mix(theme.on_surface, 0.6).alpha(card.fade);
-            card.icon(chevron(open), card.at(x0 + 15.0, middle), CHEVRON, arrow);
-            let at = card.at(x0 + 27.0, middle + 1.0);
-            card.write(name, at, Align::Start, self.m.label() + 1.0, card.ink(0.92));
-        }
         let m = self.m;
-        let group = move |card: &mut Card, title: &str, g: [Point; 2]| {
-            card.fill(g, 10.0, card.ink(0.035));
-            let y = g[0].y + m.title() / 2.0 + 2.0;
-            let at = card.at(g[0].x + m.inset(), y);
-            card.write(title, at, Align::Start, m.small(), card.ink(0.45));
-        };
-        for &(title, g) in &laid.groups {
-            if !seen(g[0].y, g[1].y) || Some(g) == strip {
+        for (title, g) in &laid.groups {
+            if !seen(g[0].y, g[1].y) {
                 continue;
             }
-            group(card, title, g);
+            card.fill(*g, 10.0, card.ink(0.035));
+            let at = card.at(g[0].x + m.inset(), g[0].y + m.title() / 2.0 + 2.0);
+            card.write(title, at, Align::Start, m.small(), card.ink(0.45));
+        }
+        if laid.groups.is_empty() && self.searching() {
+            let at = card.at(v0.x + m.inset(), v0.y + m.row() / 2.0);
+            let none = "No setting by that name.";
+            card.write(none, at, Align::Start, m.label(), card.ink(0.5));
         }
         let stage = laid.stage.filter(|[a, b]| seen(a.y, b.y));
         let focused = stage.and(self.focused()).map(|(row, _)| row.path);
         let mut carets = None;
-        let (stuck, rows): (Vec<_>, Vec<_>) =
-            (laid.rows.into_iter()).partition(|p| Some(p.group) == strip);
-        for p in rows {
+        for p in &laid.rows {
             if !seen(p.top(), p.top() + p.height) {
                 continue;
             }
-            self.draw_row(card, &p, focused == Some(p.row.path), changes, size);
-            carets = carets.or(self.draw_control(card, &p, config, screen));
+            self.draw_row(card, p, focused == Some(p.row.path), changes, size);
+            carets = carets.or(self.draw_control(card, p, config, screen));
         }
         // The motions' animation runs its frames only while it is in sight.
         self.staged = stage.is_some();
         if let Some(stage) = stage {
             self.draw_stage(card, stage, (config, screen, changes), now);
         }
-        card.scene.set_window(Some(room));
-        if let Some(i) = laid
-            .strip
-            .filter(|_| strip.is_some_and(|[a, b]| seen(a.y, b.y)))
-        {
-            let (title, g) = laid.groups[i];
-            group(card, title, g);
-        }
-        for p in stuck {
-            if !seen(p.top(), p.top() + p.height) {
-                continue;
-            }
-            self.draw_row(card, &p, focused == Some(p.row.path), changes, size);
-            carets = carets.or(self.draw_control(card, &p, config, screen));
-        }
-        // A widget's panel keeps the settings live, for its figures, only
-        // while it is in sight.
-        let preview = laid.preview.filter(|[a, b]| seen(a.y, b.y));
-        self.previewing = preview.is_some();
-        if let Some(r) = preview {
-            self.draw_preview(card, r, config);
-        }
         card.scene.set_window(shown);
-        let sheet = self.picking.is_some()
-            || self.font_list.is_some()
-            || self.schemes
-            || self.profile_list.is_some()
-            || self.painting.is_some();
-        if let Some((a, b)) = self.rows_thumb(size).filter(|_| !sheet) {
-            let [_, v1] = self.view(size);
+        if let Some((a, b)) = self.rows_thumb(size).filter(|_| !self.sheet_open()) {
             let lit = self.lit(Hit::Bar(Bar::Rows)) || self.bar == Some(Bar::Rows);
             let x = v1.x + 6.0;
             let alpha = if lit { 0.5 } else { 0.28 };
             card.fill(rect(x - 1.5, a, x + 1.5, b), 1.5, card.ink(alpha));
         }
+        // After the part, which the sidebar lies over while it is folded
+        // out.
+        if self.sidebar(size) {
+            carets = self.draw_side(card, size).or(carets);
+        }
         if let Some(carets) = carets {
             self.carets = carets;
         }
-        self.draw_codes(card, size);
         if let Some(kind) = self.picking {
             self.draw_picker(card, size, kind, config);
         }
@@ -186,72 +126,96 @@ impl Settings {
             Some(top) => self.draw_fonts(card, size, top, config),
             None => card.pen.fonts.end_preview(),
         }
-        self.draw_drag(card, Some(config));
+        self.draw_drag(card);
     }
 
     pub(super) fn lit(&self, hit: Hit) -> bool {
         self.hovered == Some(hit)
     }
 
-    /// The heading every panel has, which ends before the button that
-    /// closes them, which the card draws as every card's.
-    fn draw_header(&self, card: &mut Card, size: (f32, f32)) {
-        let k = self.m.header() / sheet::BUTTON.1;
-        let [c0, _] = close_rect(self.m, size.0);
-        let across = (card.p0.x + sheet::INSET * k, card.p0.x + c0.x);
-        let color = card.pen.theme.primary;
-        let (p0, fade) = (card.p0, card.fade);
-        let words = ("Settings", "");
-        let g = |v: f32| v * k;
-        sheet::heading(
-            card.scene,
-            card.pen,
-            p0,
-            g,
-            across,
-            Symbol::Gear,
-            words,
-            color,
-            fade,
-        );
+    /// The line over the part: the area's name, or what the search looks
+    /// for, and before it, in a window too narrow for the sidebar, the
+    /// button that brings the sidebar out.
+    fn draw_title(&self, card: &mut Card, size: (f32, f32)) {
+        if self.folded(size) {
+            let r @ [a, b] = self.menu_rect();
+            let lit = self.lit(Hit::Menu) || self.drawer;
+            card.fill(r, 7.0, card.ink(if lit { 0.12 } else { 0.06 }));
+            // Three bars, which no symbol of tonish's draws: a menu's mark
+            // would need a drawing in every icon set for this one button.
+            let (cx, cy) = ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+            for dy in [-4.5, 0.0, 4.5] {
+                let bar = rect(cx - 7.0, cy + dy - 0.75, cx + 7.0, cy + dy + 0.75);
+                card.fill(bar, 0.75, card.ink(0.8));
+            }
+        }
+        let title = if self.searching() {
+            format!("“{}”", self.query.trim())
+        } else {
+            self.area().name.to_owned()
+        };
+        let x = self.title_at(size);
+        let size_of = self.m.label() + 4.0;
+        let room = size.0 - self.m.margin() - x;
+        let title = card.pen.fit_in(Family::Sans, &title, room, size_of);
+        let at = card.at(x, self.m.header());
+        card.write(&title, at, Align::Start, size_of, card.ink(0.95));
     }
 
-    fn draw_pages(&self, card: &mut Card, h: f32) {
-        for (i, page) in PAGES.iter().enumerate() {
-            let r = page_rect(self.m, i, h);
-            let chosen = i == self.page;
+    /// The sidebar: the profile, the search and the areas, the one that
+    /// shows marked in the accent. Folded out over the part, it has a
+    /// ground of its own. Returns where the caret goes in the search's
+    /// field while it is typed into, as [`Settings::draw_box`] does.
+    fn draw_side(&self, card: &mut Card, size: (f32, f32)) -> Option<Vec<f32>> {
+        if self.folded(size) {
+            let side @ [_, b] = self.side_rect(size);
+            card.fill(side, 0.0, card.pen.theme.surface.alpha(card.fade));
+            card.fill(side, 0.0, card.ink(0.03));
+            card.fill(rect(b.x - 1.0, 0.0, b.x, b.y), 0.0, card.ink(0.1));
+        }
+        self.draw_profiles_button(card);
+        let carets = self.draw_search(card);
+        // In a window too short for them all, the areas scroll, and fade
+        // where more of them lie beyond.
+        let [v0, v1] = self.areas_view(size);
+        let most = self.areas_most(size);
+        let at = self.side_scroll.clamp(0.0, most);
+        let window = Window {
+            rect: [card.at(v0.x, v0.y), card.at(v1.x, v1.y)],
+            fade: [0.0, at.min(ROWS_FADE), 0.0, (most - at).min(ROWS_FADE)],
+        };
+        let shown = card.scene.set_window(Some(window));
+        for (i, area) in AREAS.iter().enumerate() {
+            let r @ [a, b] = self.area_rect(i, size);
+            // What the search found is of every area, and so of none.
+            let chosen = i == self.area && !self.searching();
+            let lit = self.lit(Hit::Area(i));
             if chosen {
                 card.fill(r, 7.0, card.ink(0.06));
-                let [a, b] = r;
                 let bar = rect(a.x, a.y + 7.0, a.x + 3.0, b.y - 7.0);
                 card.fill(bar, 1.5, card.accent(1.0));
+            } else if lit {
+                card.fill(r, 7.0, card.ink(0.035));
             }
-            let middle = (r[0].y + r[1].y) / 2.0;
-            let ink = card.ink(emphasis(chosen, self.lit(Hit::Page(i))));
-            let at = card.at(r[0].x + 16.0, middle);
-            card.write(page.name, at, Align::Start, self.m.label(), ink);
+            let middle = (a.y + b.y) / 2.0;
+            let ink = card.ink(emphasis(chosen, lit));
+            let side = self.m.label() + 4.0;
+            card.icon(
+                area.symbol,
+                card.at(a.x + 12.0 + side / 2.0, middle),
+                side,
+                ink,
+            );
+            let at = card.at(a.x + 20.0 + side, middle);
+            card.write(area.name, at, Align::Start, self.m.label(), ink);
         }
-    }
-
-    /// A rule: its caption, written as a group's title is, and a line from
-    /// it to the group's far side.
-    fn draw_rule(&self, card: &mut Card, p: &Placed) {
-        let [g0, g1] = p.group;
-        let size = self.m.small();
-        let y = p.top() + p.height / 2.0 + 2.0;
-        let (x0, x1) = (g0.x + self.m.inset(), g1.x - self.m.inset());
-        let ink = card.ink(0.45);
-        card.write(p.row.label, card.at(x0, y), Align::Start, size, ink);
-        let w = card.pen.width(p.row.label, size);
-        let mid = card.pen.capitals(card.p0.y + y, size) - card.p0.y;
-        let line = rect(x0 + w + 10.0, mid - 0.5, x1, mid + 0.5);
-        let ink = card.ink(0.12);
-        card.fill(line, 0.5, ink);
+        card.scene.set_window(shown);
+        carets
     }
 
     /// Row `p` but for its control: lit while its motion's animation shows,
-    /// the dot before it while the settings set what it sets, its label,
-    /// and what it does.
+    /// the arrow before it while the window set what it sets, its label,
+    /// set in where it hangs on another row, and what it does.
     fn draw_row(
         &self,
         card: &mut Card,
@@ -260,10 +224,6 @@ impl Settings {
         changes: &Changes,
         size: (f32, f32),
     ) {
-        if matches!(p.row.control, Control::Rule) {
-            self.draw_rule(card, p);
-            return;
-        }
         if focused {
             let [g0, g1] = p.group;
             let lit = rect(
@@ -290,7 +250,14 @@ impl Settings {
             let color = card.accent(if hover { 1.0 } else { 0.8 });
             card.icon(Symbol::Undo, center, 15.0, color);
         }
-        let label = card.at(p.group[0].x + self.m.lead(), p.middle);
+        let x = p.group[0].x + self.m.lead() + p.indent;
+        // A block has no label, and what it says leads it.
+        if p.row.label.is_empty() {
+            let top = card.at(x, p.top());
+            draw_said(card, p, top, self.words(size));
+            return;
+        }
+        let label = card.at(x, p.middle);
         card.write(
             p.row.label,
             label,
@@ -298,19 +265,14 @@ impl Settings {
             self.m.label(),
             card.ink(0.85),
         );
-        if p.lines > 0 {
-            // Where the control starts, which the path beside the label
-            // stops short of.
-            let control = match p.row.control {
-                // Its chips start where the label would.
-                Control::Widgets(_) => p.group[0].x + self.m.lead(),
-                Control::Strip => p.group[1].x,
-                _ => (targets(p).iter())
-                    .map(|(_, [a, _])| a.x)
-                    .fold(p.track.0, f32::min),
-            };
-            draw_about(card, p, label, self.words(size), card.p0.x + control);
-        }
+        // Where the control starts, which the path beside the label stops
+        // short of.
+        let control = (targets(p).iter())
+            .map(|(_, [a, _])| a.x)
+            .fold(p.track.0, f32::min);
+        draw_path(card, p, label, card.p0.x + control);
+        let under = Point::new(label.x, label.y + card.m.row() / 2.0 + 2.0);
+        draw_said(card, p, under, self.words(size));
     }
 
     /// Row `p`'s control, in the looks `config` gives the controls, on a
@@ -330,8 +292,8 @@ impl Settings {
                 let s = s.on(screen, config.bar.orientation);
                 self.draw_slider(card, p, s, &value, config);
             }
-            Control::Widgets(part) => self.draw_widgets(card, p, part),
-            Control::Strip => self.draw_strip(card, p, config),
+            Control::Arrange => self.draw_lists(card, p),
+            Control::Codes(codes) => self.draw_codes(card, p, codes),
             Control::Toggle => {
                 let [a, _] = toggle_rect(p);
                 let (at, c) = (card.at(a.x, a.y), card.looks());
@@ -346,14 +308,17 @@ impl Settings {
                     c,
                 );
             }
-            Control::Choice(_) | Control::Presets(_) => {
+            Control::Choice(_) | Control::Presets(_) | Control::Place(_) => {
                 let (words, values): (Vec<&str>, Vec<&str>) =
                     p.row.control.options().into_iter().unzip();
                 let n = words.len();
                 let [a, _] = segment_rect(p, 0, n);
-                let chosen = values
-                    .iter()
-                    .position(|v| value == Value::Text((*v).into()));
+                // A widget's part of the bar is no value of its row's: the
+                // bar's lists hold it.
+                let chosen = match p.row.control {
+                    Control::Place(widget) => Some(self.place_of(widget)),
+                    _ => (values.iter()).position(|v| value == Value::Text((*v).into())),
+                };
                 let hover = (0..n).find(|&i| self.lit(Hit::Segment(path, i)));
                 let width = n as f32 * SEGMENT;
                 let (at, c) = (card.at(a.x, a.y), card.looks());
@@ -365,9 +330,7 @@ impl Settings {
             Control::Picker(kind) => self.draw_picker_button(card, p, kind, config),
             Control::Font => self.draw_font_button(card, p, config),
             Control::Scheme => self.draw_scheme_button(card, p, config),
-            Control::Profiles => self.draw_profiles_button(card, p),
             Control::Board(b) => self.draw_board(card, p, b, config),
-            Control::Rule => {}
             Control::Colors(colors) => self.draw_colors(card, p, colors, &value),
             Control::Paint(role) => self.draw_paint(card, p, role, &value),
             Control::Text(check) => {
@@ -437,7 +400,7 @@ impl Settings {
             let (middle, _) = swatch(p, i, n);
             let center = card.at(middle.x, middle.y);
             let color = card.pen.theme.role(hex).unwrap_or(card.pen.theme.surface);
-            // A ring round each, which keeps a colour as dark as the panel
+            // A ring round each, which keeps a colour as dark as the window
             // in sight on it.
             let dot = Circle {
                 center,
@@ -461,35 +424,29 @@ impl Settings {
         }
     }
 
-    /// For the layout, on a card `size` large: the width of each tab's
-    /// name, and how many lines what each row of the page does takes, in
-    /// the font.
+    /// For the layout, in a window `size` large: the width of each part's
+    /// name, and how many lines what each row that shows does takes, in the
+    /// font.
     fn measure(&mut self, size: (f32, f32), pen: &mut Pen) {
-        let widgets = crate::widgets::KINDS.map(|k| k.title);
-        for name in self.tabs().iter().map(|t| t.name).chain(widgets) {
+        for part in self.area().parts {
             (self.widths)
-                .entry(name)
-                .or_insert_with(|| pen.width(name, self.m.label()));
-        }
-        for row in self.page_rows() {
-            (self.labels)
-                .entry(row.path)
-                .or_insert_with(|| pen.width(row.label, self.m.label()));
+                .entry(part.name)
+                .or_insert_with(|| pen.width(part.name, self.m.label()));
         }
         let words = self.words(size);
-        for row in self.page_rows() {
+        for row in self.shown_rows() {
             self.lines
                 .entry((row.path, words as u32))
                 .or_insert_with(|| wrap(pen, row.about, words, self.m.about_size()).len());
         }
     }
 
-    /// The room the rows show in, on the monitor, fading at its top while
+    /// The room the rows show in, in the window, fading at its top while
     /// rows lie above it, and at its bottom while rows lie below, as far in
-    /// as they do, so that the fade comes as the page leaves its ends.
+    /// as they do, so that the fade comes as the part leaves its ends.
     fn rows_window(&self, card: &Card, size: (f32, f32), run: &Run) -> Window {
         let [a, b] = self.view(size);
-        let at = self.scroll[self.page].at.clamp(0.0, run.most());
+        let at = self.scrolled().at.clamp(0.0, run.most());
         // Wide enough for the groups' rounded boxes, which reach the
         // column's ends.
         Window {
@@ -503,8 +460,8 @@ impl Settings {
         }
     }
 
-    /// In the motions' section, on `[d0, d1]`: the animation of the motion
-    /// the pointer was last on, under its name, and what it is set to and
+    /// In the motions' part, on `[d0, d1]`: the animation of the motion the
+    /// pointer was last on, under its name, and what it is set to and
     /// where. It fades in as another motion takes its place.
     fn draw_stage(
         &mut self,
@@ -560,58 +517,68 @@ impl Settings {
         );
     }
 
-    /// A strip of the page's tabs over the rows, the one read marked in the
-    /// accent and brighter, both moving on to the next as the rows scroll
-    /// past the end of its section. A strip wider than its room slides with
-    /// the mark and fades where it runs on.
-    fn draw_tabs(&self, card: &mut Card, size: (f32, f32), run: &Run) {
+    /// A strip of the area's parts over the rows, the one that shows marked
+    /// in the accent and brighter, and a widget's part by a dot, in the
+    /// accent while the bar holds the widget. A strip wider than its room
+    /// slides to keep the part that shows in sight, and fades where it runs
+    /// on.
+    fn draw_tabs(&self, card: &mut Card, size: (f32, f32)) {
         if !self.tabbed() {
             return;
         }
         let (x0, x1) = self.column(size);
         let spans = self.spans();
-        let (slid, reading) = self.strip(size, run);
-        let line = rect(
-            x0,
-            self.m.top() + self.m.tabs() - 1.0,
-            x1,
-            self.m.top() + self.m.tabs(),
-        );
+        let slid = self.strip(size);
+        let top = self.m.top();
+        let line = rect(x0, top + self.m.tabs() - 1.0, x1, top + self.m.tabs());
         card.fill(line, 0.0, card.ink(0.08));
         let total = spans.last().map_or(0.0, |s| s.1);
         let beyond = (total - (x1 - x0) - slid).max(0.0);
         let window = Window {
-            rect: [
-                card.at(x0, self.m.top()),
-                card.at(x1, self.m.top() + self.m.tabs()),
-            ],
+            rect: [card.at(x0, top), card.at(x1, top + self.m.tabs())],
             fade: [slid.min(STRIP_FADE), 0.0, beyond.min(STRIP_FADE), 0.0],
         };
         let shown = card.scene.set_window(Some(window));
-        let middle = self.m.top() + self.m.tabs() / 2.0 - 1.0;
-        for (i, (tab, &(a, b))) in self.tabs().iter().zip(&spans).enumerate() {
-            // As near as the mark is, so that a name brightens as the mark
-            // comes under it.
-            let near = (1.0 - (reading - i as f32).abs()).clamp(0.0, 1.0);
-            let lit = if self.lit(Hit::Tab(i)) { 0.25 } else { 0.0 };
-            let ink = card.ink((0.55 + 0.4 * near).max(0.55 + lit));
-            let at = card.at(x0 + (a + b) / 2.0 - slid, middle);
-            card.text(tab.name, at, self.m.label(), ink);
+        let middle = top + self.m.tabs() / 2.0 - 1.0;
+        let part = self.part_index();
+        for (i, (tab, &(a, _))) in self.tabs().iter().zip(&spans).enumerate() {
+            let ink = card.ink(emphasis(i == part, self.lit(Hit::Tab(i))));
+            let mut x = x0 + a - slid + self.m.tab_pad();
+            if let Some(widget) = tab.widget.filter(|_| marked(tab)) {
+                let color = if self.place_of(widget) > 0 {
+                    card.accent(1.0)
+                } else {
+                    card.ink(0.25)
+                };
+                card.scene.push(Circle {
+                    center: card.at(x + 3.0, middle),
+                    r: 3.0,
+                    color,
+                });
+                x += TAB_MARK;
+            }
+            card.write(
+                tab.name,
+                card.at(x, middle),
+                Align::Start,
+                self.m.label(),
+                ink,
+            );
         }
-        let (a, b) = mark(&spans, reading);
+        let (a, b) = mark(&spans, part);
         let under = rect(
             x0 + a + self.m.tab_pad() - slid,
-            self.m.top() + self.m.tabs() - 2.0,
+            top + self.m.tabs() - 2.0,
             x0 + b - self.m.tab_pad() - slid,
-            self.m.top() + self.m.tabs(),
+            top + self.m.tabs(),
         );
         card.fill(under, 1.0, card.accent(1.0));
         card.scene.set_window(shown);
     }
 }
 
-/// Draws on the card whose top-left corner is `p0`, in logical pixels from
-/// that corner, as it fades in by `fade`.
+/// Draws on the window, whose top-left corner is `p0`, in tonish's pixels
+/// from that corner, at the strength `fade`.
 pub(super) struct Card<'a, 'b> {
     pub(super) scene: &'a mut Scene,
     pub(super) pen: &'a mut Pen<'b>,
@@ -675,16 +642,12 @@ impl Card<'_, '_> {
         (self.pen).write_in(Family::Light, self.scene, text, at, align, size, color);
     }
 
-    pub(super) fn text(&mut self, text: &str, center: Point, size: f32, color: Rgba) {
-        self.pen.text(self.scene, text, center, size, color);
-    }
-
     pub(super) fn icon(&mut self, symbol: Symbol, center: Point, side: f32, color: Rgba) {
         self.pen.icon(self.scene, symbol, center, side, color);
     }
 }
 
-/// How strongly the name of a page or a tab shows: chosen, under the
+/// How strongly the name of an area or a tab shows: chosen, under the
 /// pointer, or neither.
 fn emphasis(chosen: bool, lit: bool) -> f32 {
     match (chosen, lit) {
@@ -694,35 +657,48 @@ fn emphasis(chosen: bool, lit: bool) -> f32 {
     }
 }
 
-/// Beside a row's label its name in `config.luau`, as code in a pill, and
-/// under them what it does, lighter than the label, from its label at
-/// `label`, in lines `words` wide.
-fn draw_about(card: &mut Card, p: &Placed, label: Point, words: f32, control: f32) {
+/// Beside a row's label at `label`, its name in `config.luau`, as code in
+/// a pill, where it fits before the row's control, which starts at
+/// `control`. A row that stands for no setting of the file's has none: a
+/// widget's part of the bar, and the About area's switches, which hold
+/// only while tonish runs.
+fn draw_path(card: &mut Card, p: &Placed, label: Point, control: f32) {
+    let path = p.row.path;
+    if path.contains('~') || path.starts_with("session.") {
+        return;
+    }
     let after = label.x + card.pen.width(p.row.label, card.m.label()) + 10.0;
     let size = card.m.about_size() - 1.5;
-    let long = card.pen.width(p.row.path, size);
+    let long = card.pen.width(path, size);
     let pad = 6.0;
-    // A row without a label, the strip's, names no path either.
-    let named = !p.row.label.is_empty();
-    if named && after + long + 2.0 * pad + 12.0 <= control && !p.row.path.starts_with("about.") {
-        let (h, y) = (size * 1.7, label.y);
-        let pill = [
-            Point::new(after - card.p0.x, y - h / 2.0 - card.p0.y),
-            Point::new(
-                after + long + 2.0 * pad - card.p0.x,
-                y + h / 2.0 - card.p0.y,
-            ),
-        ];
-        card.fill(pill, h / 2.0, card.ink(0.06));
-        let at = Point::new(after + pad, y);
-        let ink = card.ink(0.5);
-        card.pen
-            .write(card.scene, p.row.path, at, Align::Start, size, ink);
+    if after + long + 2.0 * pad + 12.0 > control {
+        return;
+    }
+    let (h, y) = (size * 1.7, label.y);
+    let pill = [
+        Point::new(after - card.p0.x, y - h / 2.0 - card.p0.y),
+        Point::new(
+            after + long + 2.0 * pad - card.p0.x,
+            y + h / 2.0 - card.p0.y,
+        ),
+    ];
+    card.fill(pill, h / 2.0, card.ink(0.06));
+    let at = Point::new(after + pad, y);
+    let ink = card.ink(0.5);
+    card.pen
+        .write(card.scene, path, at, Align::Start, size, ink);
+}
+
+/// What row `p` does, lighter than its label, in lines `words` wide from
+/// `top` down.
+fn draw_said(card: &mut Card, p: &Placed, top: Point, words: f32) {
+    if p.lines == 0 {
+        return;
     }
     let lines = wrap(card.pen, p.row.about, words, card.m.about_size());
     for (k, line) in lines.iter().take(p.lines).enumerate() {
-        let y = label.y + card.m.row() / 2.0 + 2.0 + (k as f32 + 0.5) * card.m.about_line();
-        let at = Point::new(label.x, y);
+        let y = top.y + (k as f32 + 0.5) * card.m.about_line();
+        let at = Point::new(top.x, y);
         card.write_light(line, at, Align::Start, card.m.about_size(), card.ink(0.42));
     }
 }
@@ -765,11 +741,11 @@ fn draw_corners(card: &mut Card, p: &Placed, radii: [f32; 4], lit: Option<usize>
     }
 }
 
-/// The side of a section's fold arrow's box.
+/// The side of a fold arrow's box.
 pub(super) const CHEVRON: f32 = 14.0;
 
-/// A section's fold arrow: pointing right while it is folded and down
-/// while open.
+/// A fold arrow, as before a part of the memory in the About area: pointing
+/// right while it is folded and down while open.
 pub(super) fn chevron(open: bool) -> Symbol {
     if open {
         Symbol::ChevronDown

@@ -10,7 +10,6 @@ mod indicator;
 mod launcher;
 mod layout;
 mod messages;
-mod modal;
 mod notifications;
 mod panel;
 mod power;
@@ -18,6 +17,7 @@ mod profiles;
 mod reload;
 mod scale;
 mod theme;
+mod window;
 mod zoom;
 
 use std::fs;
@@ -116,18 +116,46 @@ fn grip(shell: &Shell) -> (f32, f32) {
     ((p0.x + p1.x) / 2.0, p0.y + 9.0)
 }
 
-/// The shipped settings, opening from a right-click at `x` on the bar along
-/// the top.
-fn settings_opening(x: f32) -> Shell {
-    let mut shell = shell_on_dp1(SHIPPED);
-    shell.pressed(bar(), (x, 20.0), Button::Right);
-    shell
+/// The settings' window.
+const WINDOW: On = On::Window;
+
+/// The size the settings' window asks for, which a compositor that leaves
+/// the size to it gives it, as the tests do.
+fn window_size(shell: &Shell) -> (f32, f32) {
+    let spec = shell.window().expect("the settings are open");
+    (spec.size.0 as f32, spec.size.1 as f32)
 }
 
-/// As [`settings_opening`], a second and a half later, open and at rest.
+/// A window `size` large as the box the settings are laid out in, from the
+/// corner the pointer is measured from.
+fn window_box(size: (f32, f32)) -> [renderer::Point; 2] {
+    [
+        renderer::Point::new(0.0, 0.0),
+        renderer::Point::new(size.0, size.1),
+    ]
+}
+
+/// The settings' window drawn `size` large, as the engine draws it at the
+/// size the compositor gave it.
+fn draw_window(shell: &mut Shell, size: (f32, f32)) -> Scene {
+    let mut scene = Scene::new();
+    let mut paint = Paint {
+        scene: &mut scene,
+        size,
+        scale: 1.0,
+        time: Instant::now(),
+    };
+    shell.draw_window(&mut paint);
+    scene
+}
+
+/// The shipped settings, with the settings' window opened by a right-click
+/// at `x` on the bar along the top, and drawn at the size it asks for.
 fn settings_opened(x: f32) -> Shell {
-    let mut shell = settings_opening(x);
-    play(&mut shell, 1.5);
+    let mut shell = shell_on_dp1(SHIPPED);
+    shell.pressed(bar(), (x, 20.0), Button::Right);
+    let size = window_size(&shell);
+    draw_window(&mut shell, size);
     shell
 }
 
@@ -239,7 +267,8 @@ fn card_rect(shell: &Shell) -> (f32, f32, f32, f32) {
     (r(a.x), r(a.y), r(b.x), r(b.y))
 }
 
-/// What `on`, the card's surface or one of DP-1's at its size, draws now.
+/// What `on`, the card's surface, the settings' window or one of DP-1's
+/// surfaces at its size, draws now.
 fn paint(shell: &mut Shell, on: On) -> Scene {
     let size = match on {
         On::Surface(_, SurfaceId(si)) => match shell.surfaces(&output(1, "DP-1"))[si].size {
@@ -248,6 +277,7 @@ fn paint(shell: &mut Shell, on: On) -> Scene {
             (w, h) => (w as f32, h as f32),
         },
         On::Popup(_) => (1920.0, 1080.0),
+        On::Window => window_size(shell),
     };
     let mut scene = Scene::new();
     let mut paint = Paint {
@@ -259,6 +289,7 @@ fn paint(shell: &mut Shell, on: On) -> Scene {
     match on {
         On::Surface(output, surface) => shell.draw(output, surface, &mut paint),
         On::Popup(o) => shell.draw_popup(o, &mut paint),
+        On::Window => shell.draw_window(&mut paint),
     }
     scene
 }
@@ -292,7 +323,7 @@ fn figures(shell: &mut Shell) -> bool {
 }
 
 /// Settings in a file of their own, in a folder of their own, where the
-/// settings panel's changes beside them are the test's own too.
+/// changes the settings' window makes beside them are the test's own too.
 struct Saved {
     _folder: Folder,
     path: PathBuf,

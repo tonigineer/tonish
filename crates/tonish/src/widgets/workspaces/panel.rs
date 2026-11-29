@@ -177,12 +177,12 @@ impl Workspaces {
     }
 
     pub(super) fn panel_size_now(&self) -> (f32, f32) {
-        let h = self.desktop().map_or(HEADER + 40.0, |d| self.height(&d));
+        let h = hyprland::desktop().map_or(HEADER + 40.0, |d| self.height(&d));
         (self.g(self.width()), self.g(h))
     }
 
     pub(super) fn target_at(&self, at: Point, [p0, _]: [Point; 2]) -> Option<Target> {
-        let d = self.desktop()?;
+        let d = hyprland::desktop()?;
         let (x, y) = ((at.x - p0.x) / self.g(1.0), (at.y - p0.y) / self.g(1.0));
         (self.placed(&d).into_iter())
             .find(|p| x >= p.x0 && x <= p.x1 && y >= p.y0 && y <= p.y1)
@@ -215,7 +215,7 @@ impl Workspaces {
         pointer: Option<Point>,
         pen: &mut Pen,
     ) {
-        let Some(d) = self.desktop() else {
+        let Some(d) = hyprland::desktop() else {
             return;
         };
         let theme = pen.theme;

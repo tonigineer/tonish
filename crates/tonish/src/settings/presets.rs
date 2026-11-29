@@ -1,5 +1,5 @@
 //! Presets for the animation settings, each a way for every motion to feel,
-//! which the panel sets all at once. A preset writes each of its values to
+//! which the window sets all at once. A preset writes each of its values to
 //! `changes.luau`, rather than being a setting of its own that the springs
 //! fall back to: `config.luau` sets every spring, as the shipped file does,
 //! and would hide it.
@@ -148,7 +148,7 @@ pub(super) const PRESETS: &[Preset] = &[
     },
 ];
 
-/// What the panel writes for `a`, as `changes.luau` names each setting.
+/// What the window writes for `a`, as `changes.luau` names each setting.
 pub(super) fn changes(a: &Animation) -> Vec<(&'static str, Value)> {
     let n = Value::Number;
     vec![
@@ -175,7 +175,7 @@ pub(super) fn changes(a: &Animation) -> Vec<(&'static str, Value)> {
     ]
 }
 
-/// Every setting a preset sets, which the dot before the presets drops.
+/// Every setting a preset sets, which the arrow before the presets drops.
 pub(super) fn paths() -> Vec<&'static str> {
     changes(&PRESETS[0].animation)
         .into_iter()

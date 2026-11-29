@@ -1,25 +1,24 @@
 mod animation;
+mod areas;
 mod controls;
 mod fields;
 mod fonts;
 mod metrics;
-mod pages;
 mod paints;
 mod profiles;
+mod rows;
 mod schemes;
-mod sections;
+mod search;
 mod widgets;
 
 use engine::Key;
 use engine::Scroll as Wheel;
 use renderer::Scene;
 
+use super::areas::*;
 use super::layout::*;
-use super::pages::*;
 use super::picker::look_rect;
-use super::scroll::{self, NOTCH, Scroll};
-use super::widgets::clock::CODES;
-use super::widgets::widget_rows;
+use super::scroll::{NOTCH, Scroll};
 use super::*;
 use crate::config::PingStyle;
 use crate::icons::sets::IconSet;
@@ -28,23 +27,26 @@ use crate::looks::Look;
 use crate::panel::Orientation;
 use crate::testing::with_pen;
 
-/// The panel's sizes at the shipped font.
+/// The window's sizes at the shipped font.
 fn m() -> Metrics {
     Metrics::default()
 }
 
-/// The card, which covers the monitor.
+/// The window, as large as the monitor, as one maximized is: wide enough
+/// for the sidebar beside two columns of groups.
 fn size() -> (f32, f32) {
     SCREEN
 }
 
+/// A window as it opens where the compositor leaves its size to it: the
+/// sidebar beside one column.
+const FLOATING: (f32, f32) = (980.0, 700.0);
+/// A window tiled in a narrow column, whose sidebar folds.
+const NARROW: (f32, f32) = (560.0, 700.0);
+
 /// Scrolled `at`, still.
 fn still(at: f32) -> Scroll {
-    Scroll {
-        at,
-        to: at,
-        slack: 0.0,
-    }
+    Scroll { at, to: at }
 }
 
 /// A monitor's logical size.
@@ -54,30 +56,43 @@ fn none() -> Changes {
     Changes::default()
 }
 
-/// Capsules round the widgets, on the panel.
+/// Capsules round the widgets, set in the window.
 fn some() -> Changes {
     let mut c = Changes::default();
     c.set("widgets.capsule.show", Value::Bool(true));
     c
 }
 
-/// The card, a little way in from the monitor's corner, so that a test
-/// tells where on the card from where on the monitor.
+/// The window's box, a little way in from the corner the pointer is
+/// measured from, so that a test tells where in the window from where on
+/// the surface.
 fn card() -> [Point; 2] {
     let (w, h) = size();
     [Point::new(100.0, 50.0), Point::new(100.0 + w, 50.0 + h)]
 }
 
-/// The settings drawn over the whole monitor, from its corner, over
-/// `config` with `changes` made on the panel and the pen's icons in `set`,
+/// The box of a window `size` large whose corner is the surface's, as the
+/// shell hands it over, so that a place in the window is one on the surface.
+fn window(size: (f32, f32)) -> [Point; 2] {
+    [Point::new(0.0, 0.0), Point::new(size.0, size.1)]
+}
+
+/// The middle of `r`, in the window.
+fn amid([a, b]: [Point; 2]) -> (f32, f32) {
+    ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0)
+}
+
+/// The settings drawn in a window `size` large, from its corner, over
+/// `config` with `changes` made in the window and the pen's icons in `set`,
 /// and every icon they drew.
-fn drawn_on(
+fn drawn_in(
     s: &mut Settings,
+    size: (f32, f32),
     config: &Config,
     changes: &Changes,
     set: IconSet,
 ) -> (Scene, Vec<Drawn>) {
-    let full = [Point::new(0.0, 0.0), Point::new(SCREEN.0, SCREEN.1)];
+    let full = window(size);
     let mut scene = Scene::new();
     let ((), icons) = with_pen(|pen| {
         pen.icons.set = set;
@@ -89,107 +104,92 @@ fn drawn_on(
     (scene, icons)
 }
 
-/// A press at `at` on the card, which has changed nothing.
+/// As [`drawn_in`], in a window as large as the monitor.
+fn drawn_on(
+    s: &mut Settings,
+    config: &Config,
+    changes: &Changes,
+    set: IconSet,
+) -> (Scene, Vec<Drawn>) {
+    drawn_in(s, SCREEN, config, changes, set)
+}
+
+/// A press at `at` on the window, which has changed nothing.
 fn press(s: &mut Settings, at: (f32, f32), config: &Config) -> Response {
     s.press(at, card(), config, SCREEN, &none())
 }
 
-/// The page and the tab row `path` is on.
+/// The area and the part of it that row `path` is in.
 fn place(path: &str) -> (usize, usize) {
-    let on = |t: &Tab| (t.groups.iter()).any(|g| g.rows.iter().any(|r| r.path == path));
-    (PAGES.iter().enumerate())
-        .find_map(|(page, p)| Some((page, p.tabs.iter().position(on)?)))
-        .unwrap()
+    let holds = |p: &Part| (p.groups.iter()).any(|g| g.rows.iter().any(|r| r.path == path));
+    (AREAS.iter().enumerate())
+        .find_map(|(a, area)| Some((a, area.parts.iter().position(holds)?)))
+        .unwrap_or_else(|| panic!("no row {path}"))
+}
+
+/// The area called `name`, by its place in the sidebar.
+fn area(name: &str) -> usize {
+    (AREAS.iter().position(|a| a.name == name)).unwrap_or_else(|| panic!("no area {name}"))
 }
 
 fn row(path: &str) -> &'static Row {
     row_of(path).unwrap()
 }
 
-/// Section `tab` of the page shown, unfolded, whether it starts folded or
-/// not.
-fn unfold(s: &mut Settings, tab: usize) {
-    if !s.unfolded(tab) {
-        s.flip(tab);
-    }
+/// The settings showing part `part` of area `area`, as they are once drawn
+/// with `config`.
+fn showing(area: usize, part: usize, config: &Config) -> Settings {
+    let mut s = Settings::default();
+    turn_to(&mut s, area, part, config);
+    s
 }
 
-/// The page and the tab row `path` is on, as [`place`] finds it, or for a
-/// widget's row, the Bar page and its strip's section, with the widget
-/// shown there.
-fn place_in(s: &mut Settings, path: &str, config: &Config) -> (usize, usize) {
-    let on = |t: &Tab| (t.groups.iter()).any(|g| g.rows.iter().any(|r| r.path == path));
-    if PAGES.iter().any(|p| p.tabs.iter().any(on)) {
-        return place(path);
-    }
-    let name = (crate::widgets::KINDS.iter())
-        .find(|k| widget_rows(k.name).iter().any(|r| r.path == path))
-        .unwrap()
-        .name;
-    s.take_parts(config);
-    s.selected = Some(name.into());
-    let page = PAGES.iter().position(|p| p.name == "Bar").unwrap();
-    s.page = page;
-    let tab = (0..s.tabs().len()).find(|&t| s.strip_of(t)).unwrap();
-    (page, tab)
+/// As [`showing`], for settings that show something else.
+fn turn_to(s: &mut Settings, area: usize, part: usize, config: &Config) {
+    s.clear_search();
+    s.area = area;
+    s.part[area] = part;
+    s.take(config);
 }
 
-/// Row `path`, the panel on its page and scrolled to it, on a card `size`
-/// large.
+/// Row `path`, the window on its part and scrolled to it, in a window
+/// `size` large.
 pub(super) fn show_on(s: &mut Settings, size: (f32, f32), path: &str) -> Placed {
     show_with(s, size, path, &Config::default())
 }
 
 /// As [`show_on`], with the widgets and their settings as `config` has
-/// them, which decide what a widget's settings show.
+/// them, which decide the rows that apply.
 fn show_with(s: &mut Settings, size: (f32, f32), path: &str, config: &Config) -> Placed {
-    let (page, tab) = place_in(s, path, config);
-    s.page = page;
-    unfold(s, tab);
-    s.scroll[page] = Scroll::default();
-    let top = s.placed(size, path).unwrap().group[0].y;
+    let (area, part) = place(path);
+    turn_to(s, area, part, config);
+    *s.scrolled_mut() = Scroll::default();
+    let shown =
+        |s: &Settings| (s.placed(size, path)).unwrap_or_else(|| panic!("{path} does not apply"));
+    let top = shown(s).group[0].y;
     let [v0, v1] = s.view(size);
-    // Its group's top at the top of the room, as far as the page scrolls,
+    // Its group's top at the top of the room, as far as the part scrolls,
     // or in a group taller than the room, its own.
     let most = s.lay(size).run.most();
-    s.scroll[page] = still((top - v0.y).clamp(0.0, most));
-    let mut p = s.placed(size, path).unwrap();
+    *s.scrolled_mut() = still((top - v0.y).clamp(0.0, most));
+    let mut p = shown(s);
     if p.top() + p.height > v1.y {
-        let at = s.scroll[page].at + p.top() - v0.y;
-        s.scroll[page] = still(at.clamp(0.0, most));
-        p = s.placed(size, path).unwrap();
+        let at = s.scrolled().at + p.top() - v0.y;
+        *s.scrolled_mut() = still(at.clamp(0.0, most));
+        p = shown(s);
     }
-    // Under the strip, where it stays at the top of the room, back down to
-    // where it ends.
-    if let Some(pin) = s.lay(size).pin.filter(|&pin| p.top() < pin) {
-        let at = s.scroll[page].at - (pin - p.top());
-        s.scroll[page] = still(at.clamp(0.0, most));
-        p = s.placed(size, path).unwrap();
-    }
-    let floor = s.lay(size).pin.unwrap_or(v0.y);
-    assert!(
-        p.top() >= floor && p.top() + p.height <= v1.y,
-        "{path} is out of sight"
-    );
+    // A row taller than the room shows from its top.
+    let whole = p.top() + p.height <= v1.y + 0.5 || (p.top() - v0.y).abs() < 0.5;
+    assert!(p.top() >= v0.y - 0.5 && whole, "{path} is out of sight");
     p
 }
 
-/// Row `path` on the card, scrolled to.
+/// Row `path` in the window, scrolled to.
 fn show(s: &mut Settings, path: &str) -> Placed {
     show_on(s, size(), path)
 }
 
-/// The page scrolled to where a press on tab `tab` takes it, its section
-/// unfolded, there now.
-fn scroll_to(s: &mut Settings, size: (f32, f32), tab: usize) {
-    unfold(s, tab);
-    let run = s.lay(size).run;
-    let page = &mut s.scroll[s.page];
-    let at = page.bring(&run, tab);
-    page.jump(at);
-}
-
-/// The middle of row `path`'s control on the monitor, as [`show`] shows
+/// The middle of row `path`'s control on the surface, as [`show`] shows
 /// it: of its second option, where it has several, and of a slider's
 /// track rather than of the corners before it.
 fn control(s: &mut Settings, path: &str) -> (f32, f32) {
@@ -199,12 +199,12 @@ fn control(s: &mut Settings, path: &str) -> (f32, f32) {
     middle(targets[1.min(targets.len() - 1)].1)
 }
 
-/// The middle of row `path`'s text field on the monitor.
+/// The middle of row `path`'s text field on the surface.
 fn field(s: &mut Settings, path: &str) -> (f32, f32) {
     middle(field_rect(&show(s, path)))
 }
 
-/// The middle of `r` on the card.
+/// The middle of `r` in the window, on the surface.
 fn middle([a, b]: [Point; 2]) -> (f32, f32) {
     let [p0, _] = card();
     (p0.x + (a.x + b.x) / 2.0, p0.y + (a.y + b.y) / 2.0)

@@ -19,7 +19,7 @@ mod tests;
 
 use renderer::{Point, Rect, Rgba, RoundedRect, Scene, Shape};
 
-use super::pages::{Control, Row};
+use super::areas::{Control, Row};
 use crate::changes::Value;
 use crate::config::Config;
 use crate::panel::Orientation;

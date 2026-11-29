@@ -9,7 +9,7 @@ use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
 
 use super::Engine;
-use super::surface::{name, surface};
+use super::surface::{Target, name, surface};
 
 /// wp_fractional_scale_v1 sends its scales in 120ths.
 const DENOMINATOR: u32 = 120;
@@ -123,10 +123,14 @@ impl Engine {
         let Some(oi) = self.output_of(t) else {
             return;
         };
-        self.outs[oi].preferred = Some(n);
+        // The window may lie mostly on another monitor than the one it
+        // entered last, whose scale its own then is not.
+        if t != Target::Window {
+            self.outs[oi].preferred = Some(n);
+        }
         let whole = self.outs[oi].info.scale;
-        let Some(f) =
-            surface(&mut self.outs, &mut self.popups, t).and_then(|s| s.fractional.as_mut())
+        let Some(f) = surface(&mut self.outs, &mut self.popups, &mut self.window, t)
+            .and_then(|s| s.fractional.as_mut())
         else {
             return;
         };

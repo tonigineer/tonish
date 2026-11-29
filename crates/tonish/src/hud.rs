@@ -82,13 +82,14 @@ impl Hud {
         self.gpu = None;
     }
 
-    /// The figures the settings' About page shows, of every surface but
-    /// the card the page is on, which draws only to show them.
+    /// The figures the settings' About area and the OS widget's panel
+    /// show, of every surface but the window and the popups they are on,
+    /// which draw only to show them.
     pub fn figures(&mut self, now: Instant) -> crate::about::Figures {
         self.forget(now);
         self.cpu.update(now);
         let frames: Vec<_> = (self.frames.iter())
-            .filter(|(_, on, _)| !matches!(on, On::Popup(_)))
+            .filter(|(_, on, _)| !matches!(on, On::Popup(_) | On::Window))
             .collect();
         let mut counts: Vec<(On, usize)> = Vec::new();
         for (_, on, _) in &frames {
@@ -282,6 +283,26 @@ mod tests {
         assert_eq!(hud.fps(), 30);
         hud.forget(start + Duration::from_millis(2000));
         assert_eq!(hud.fps(), 0);
+    }
+
+    /// The window and a popup that show the figures draw every time the
+    /// figures are taken, which would make themselves the busiest surface.
+    #[test]
+    fn the_figures_on_show_leave_out_the_frames_of_what_shows_them() {
+        let mut hud = Hud::default();
+        let start = Instant::now();
+        let bar = On::Surface(OutputId(1), SurfaceId(0));
+        for i in 0..30 {
+            let t = start + Duration::from_millis(i * 33);
+            hud.drew(On::Window, drawn(9), t);
+            hud.drew(On::Popup(OutputId(1)), drawn(7), t);
+            if i % 3 == 0 {
+                hud.drew(bar, drawn(1), t);
+            }
+        }
+        let figures = hud.figures(start + Duration::from_millis(990));
+        assert_eq!((figures.fps, figures.max_ms), (10, 1.0));
+        assert_eq!(hud.fps(), 30, "the figures in the corner count them all");
     }
 
     #[test]

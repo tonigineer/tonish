@@ -390,12 +390,17 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Engine {
                     Some(k) => (k.press(key), k.repeats(key)),
                     None => (keys::raw(key).into_iter().collect(), false),
                 };
+                // A key for a surface that went as it was typed is no one's.
+                let Some(on) = engine.keys_on else {
+                    trace!("dropped a key typed on no surface");
+                    return;
+                };
                 for &k in &keys {
-                    debug!(key = ?k, "key");
-                    engine.app.key(k);
+                    debug!(on = ?on, key = ?k, "key");
+                    engine.app.key(on, k);
                 }
                 if repeats && !keys.is_empty() {
-                    engine.repeat(key, keys);
+                    engine.repeat(key, on, keys);
                 }
             }
             wl_keyboard::Event::Enter {
@@ -403,10 +408,12 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Engine {
             } => {
                 engine.keyboard_event(keyboard, serial);
                 engine.modifiers.entered();
-                debug!(on = ?engine.on(&surface), "keyboard entered");
+                engine.keys_on = engine.on(&surface);
+                debug!(on = ?engine.keys_on, "keyboard entered");
             }
             wl_keyboard::Event::Leave { .. } => {
                 engine.modifiers.left();
+                engine.keys_on = None;
                 engine.stop_repeat();
             }
             _ => {}
@@ -432,10 +439,10 @@ impl Engine {
         Some(keymap.shift())
     }
 
-    /// The keys pressed with evdev code `code` again while it is held, as
-    /// the compositor's rate of repeat has it: after its delay, then that
-    /// many times a second. A rate of 0 repeats none.
-    fn repeat(&mut self, code: u32, keys: Vec<Key>) {
+    /// The keys pressed on `on` with evdev code `code` again while it is
+    /// held, as the compositor's rate of repeat has it: after its delay,
+    /// then that many times a second. A rate of 0 repeats none.
+    fn repeat(&mut self, code: u32, on: On, keys: Vec<Key>) {
         let (rate, delay) = self.repeat_info;
         if rate <= 0 {
             return;
@@ -446,7 +453,7 @@ impl Engine {
             self.handle
                 .insert_source(Timer::from_duration(first), move |_, _, e: &mut Engine| {
                     for &k in &keys {
-                        e.app.key(k);
+                        e.app.key(on, k);
                     }
                     TimeoutAction::ToDuration(every)
                 });

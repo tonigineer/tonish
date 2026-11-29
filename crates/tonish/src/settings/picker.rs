@@ -1,8 +1,8 @@
 use renderer::Point;
 
+use super::areas::Kind;
 use super::draw::Card;
 use super::layout::{Hit, rect};
-use super::pages::Kind;
 use super::*;
 use crate::config::Config;
 use crate::icons::sets::IconSet;
@@ -65,7 +65,7 @@ fn across(kind: Kind, w: f32) -> usize {
 
 /// How many of `kind`'s options the picker `[s0, s1]` has in a line: as
 /// many as fit across, and for the controls more while its lines are too
-/// short for a look's name over its sample, as on a narrow monitor, as
+/// short for a look's name over its sample, as in a narrow window, as
 /// long as they stay wide enough for the sample.
 fn per_line([s0, s1]: [Point; 2], kind: Kind) -> usize {
     let count = kind.count();
@@ -138,7 +138,7 @@ impl Settings {
         }
     }
 
-    /// The open picker, over the page: every look drawn as it is, the
+    /// The open picker, over the part: every look drawn as it is, the
     /// chosen one ringed in the accent.
     pub(super) fn draw_picker(
         &self,

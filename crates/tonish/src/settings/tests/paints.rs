@@ -285,7 +285,7 @@ fn keep_adds_the_colour_to_yours_and_again_takes_it_out() {
     };
     assert_eq!(press(&mut s, middle(keep), &config), palette(&["#b39ddb"]));
     config.theme.palette = vec![lilac()];
-    s.take_parts(&config);
+    s.take(&config);
     // Lower, under a line of yours now.
     let lower = laid(&s).picker.unwrap().keep;
     assert!(lower[0].y > keep[0].y);

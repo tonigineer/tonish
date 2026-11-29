@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use engine::Button;
 use jiff::Zoned;
-use renderer::{Bitmap, Circle, Pixmap, Point, Rgba, RoundedRect, Scene, Shape};
+use renderer::{Bitmap, Pixmap, Point, Rgba, Scene};
 
 use super::icon_badge::{self, Corner, Inside, Kind};
 use super::{BarPress, Fit, Held, Pen, Pressed, Widget, grown};
@@ -53,12 +53,6 @@ pub struct Tray {
     click_menu: bool,
     look: TrayLook,
     rules: Rules,
-    /// In the settings' strip: with no app in the tray, the widget still
-    /// shows a place, or it could not be clicked or dragged there.
-    stand_in: bool,
-    /// What the settings' preview of its panel shows, in place of what
-    /// every tray's panel shows.
-    preview: Option<Showing>,
 }
 
 /// What shows where: each place an app, or the room a dragged icon would
@@ -170,49 +164,11 @@ impl Tray {
             click_menu: settings.click == "menu",
             look: settings.look,
             rules: Rules::new(settings),
-            stand_in: false,
-            preview: None,
         }
     }
 
     pub(crate) fn across(&self) -> f32 {
         self.icon * self.k
-    }
-
-    /// For the settings' preview of its panel: the menu of the first icon
-    /// that has one, as a right-click on it would open it.
-    pub(crate) fn preview(&mut self) {
-        self.stand_in = true;
-        let a = self.arranged();
-        let open = match (a.bar.iter().chain(&a.hidden)).find(|i| i.menu) {
-            Some(item) => Open::kept(item, sni::kept_menu(&item.key), self.menu),
-            None => Open::empty(self.menu),
-        };
-        self.preview = Some(Showing::Menu(open));
-    }
-
-    /// An empty slot where icons come: a rounded square's edge round three
-    /// dots, in the text colour, faint.
-    fn draw_stand_in(&self, scene: &mut Scene, c: Point, side: f32, pen: &Pen) {
-        let ink = pen.theme.on_surface.alpha(0.55);
-        let h = side / 2.0;
-        scene.push(
-            RoundedRect {
-                p0: Point::new(c.x - h, c.y - h),
-                p1: Point::new(c.x + h, c.y + h),
-                radii: [side * 0.28; 4],
-                color: ink,
-            }
-            .outline((side * 0.09).max(1.0), ink),
-        );
-        let r = (side * 0.08).max(0.8);
-        for dx in [-1.0, 0.0, 1.0] {
-            scene.push(Circle {
-                center: Point::new(c.x + dx * side * 0.24, c.y),
-                r,
-                color: ink,
-            });
-        }
     }
 
     fn g(&self, v: f32) -> f32 {
@@ -293,15 +249,8 @@ impl Tray {
                 x - self.icon / 2.0
             })
             .collect();
-        let shows = chevron.is_some() || !a.bar.is_empty() || self.stand_in;
-        let length = if shows {
-            if chevron.is_none() && a.bar.is_empty() {
-                x += self.icon;
-            }
-            x + self.padding
-        } else {
-            0.0
-        };
+        let shows = chevron.is_some() || !a.bar.is_empty();
+        let length = if shows { x + self.padding } else { 0.0 };
         Places {
             chevron,
             hidden,
@@ -525,9 +474,6 @@ impl Widget for Tray {
         let shown = self.shown(&a, &view);
         let places = self.places(&shown, &view);
         let side = self.icon * self.k;
-        if a.bar.is_empty() && a.hidden.is_empty() && self.stand_in {
-            self.draw_stand_in(scene, center, side, pen);
-        }
         if let Some(x) = places.chevron {
             let c = self.on_bar(center, self.along(x, &places));
             let rest = pen.icons.rest(pen.theme);
@@ -644,9 +590,6 @@ impl Widget for Tray {
     /// What shows, or, while another waits to take its place, that.
     fn panel_size(&self) -> (f32, f32) {
         let a = self.arranged();
-        if let Some(preview) = &self.preview {
-            return self.size_of(Some(preview), &self.shown(&a, &View::default()));
-        }
         let mut view = view();
         view.catch_up();
         self.size_of(view.shown(), &self.shown(&a, &view))
@@ -675,8 +618,7 @@ impl Widget for Tray {
     ) {
         let mut view = view();
         view.catch_up();
-        let showing = self.preview.clone().or_else(|| view.showing.clone());
-        match showing {
+        match view.showing.clone() {
             Some(Showing::Grid) => {
                 let a = self.arranged();
                 let shown = self.shown(&a, &view);

@@ -150,7 +150,7 @@ impl Info {
     }
 
     /// The hardware's rows, a row for each monitor last, with the GL
-    /// renderer the About page's figures have, which names the GPU where
+    /// renderer the About area's figures have, which names the GPU where
     /// neither the GPU's readings nor NVIDIA's driver do.
     pub(super) fn hardware(
         &self,

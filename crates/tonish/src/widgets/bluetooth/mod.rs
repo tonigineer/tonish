@@ -54,9 +54,6 @@ pub struct Bluetooth {
     badges: (f32, f32),
     /// The connected device's name after the rune on the bar.
     label: bool,
-    /// In the settings, a made-up adapter where BlueZ has none, so that the
-    /// widget has a look to show.
-    stand_in: bool,
     /// Whether the panel started looking for devices, which it stops as it
     /// closes.
     looking: Cell<bool>,
@@ -112,13 +109,8 @@ impl Bluetooth {
                 icon_badge::size(symbols, symbols.side) * PEEK,
             ),
             label: settings.label && fit.orientation == Orientation::Horizontal,
-            stand_in: false,
             looking: Cell::new(false),
         }
-    }
-
-    pub(crate) fn stand_in(&mut self) {
-        self.stand_in = true;
     }
 
     pub(crate) fn across(&self) -> f32 {
@@ -129,20 +121,9 @@ impl Bluetooth {
         grown(self.size, v)
     }
 
-    /// BlueZ as read; standing in, the made-up adapter where none was, and
-    /// for a widget no bar holds, whose reader rests.
+    /// BlueZ, where it was read.
     fn bt(&self) -> Option<Bt> {
-        match self.read() {
-            Some(Ok(b)) => Some(b),
-            _ => self.stand_in.then(bluez::sample),
-        }
-    }
-
-    fn read(&self) -> Option<Result<Bt, String>> {
-        if self.stand_in && !bluez::followed() {
-            return None;
-        }
-        bluez::bt()
+        bluez::bt()?.ok()
     }
 
     /// Along the bar, before the zoom, what the badges of the connected
@@ -216,10 +197,9 @@ impl Bluetooth {
         let accent = s.pen.theme.primary;
         let (left, right) = (s.left(), s.right());
         let (face, big) = (Family::Sans.into(), s.g(sheet::PAIR_BIG));
-        let b = match (self.read(), self.stand_in) {
-            (Some(Ok(b)), _) => b,
-            (_, true) => bluez::sample(),
-            (other, false) => {
+        let b = match bluez::bt() {
+            Some(Ok(b)) => b,
+            other => {
                 let why = match other {
                     Some(Err(_)) => "No Bluetooth service",
                     _ => "Looking for Bluetooth…",
@@ -526,6 +506,13 @@ impl Widget for Bluetooth {
     }
 }
 
+/// Has the widget show the tests' devices as BlueZ's, for the tests, whose
+/// thread never starts.
+#[cfg(test)]
+pub(crate) fn stand_in() {
+    bluez::read_as(Ok(bluez::sample()));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -533,16 +520,15 @@ mod tests {
     use crate::icons::symbols::{self, drawn};
     use crate::testing::with_pen;
 
-    /// Standing in, on a bar along the top, its badges `share` of the rune
-    /// across.
+    /// On a bar along the top, its badges `share` of the rune across, with
+    /// the tests' devices as BlueZ's.
     fn badged(share: f32) -> Bluetooth {
         let config = Config::default();
         let mut symbols = Symbols::from_config(&config);
         symbols.badge_size = share;
         let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
-        let mut b = Bluetooth::new(&config.bluetooth, &symbols, config.font.size, fit);
-        b.stand_in();
-        b
+        stand_in();
+        Bluetooth::new(&config.bluetooth, &symbols, config.font.size, fit)
     }
 
     fn figure(figure: &str, under: &str) -> (String, String) {

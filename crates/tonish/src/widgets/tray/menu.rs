@@ -69,42 +69,19 @@ impl Open {
         if item.menu {
             sni::ask_menu(&item.key);
         }
-        let mut open = Self::kept(item, Vec::new(), room);
-        open.along = along;
-        open.in_grid = in_grid;
-        open.catch_up();
-        open
-    }
-
-    /// `item`'s menu with `entries`, as the tray's thread read them a
-    /// while ago, for the settings' preview.
-    pub(super) fn kept(item: &Item, entries: Vec<Entry>, room: Room) -> Self {
-        Self {
+        let mut open = Self {
             key: item.key.clone(),
             title: item.title.clone(),
-            along: 0.0,
-            in_grid: false,
+            along,
+            in_grid,
             asks: item.menu,
-            read: (!entries.is_empty()).then_some(0),
-            entries,
-            path: Vec::new(),
-            room,
-        }
-    }
-
-    /// For the settings' preview with no app in the tray.
-    pub(super) fn empty(room: Room) -> Self {
-        Self {
-            key: String::new(),
-            title: String::new(),
-            along: 0.0,
-            in_grid: false,
-            asks: false,
-            entries: Vec::new(),
             read: None,
+            entries: Vec::new(),
             path: Vec::new(),
             room,
-        }
+        };
+        open.catch_up();
+        open
     }
 
     /// The entries of the tray thread's last read, where it is newer.
