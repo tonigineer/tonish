@@ -65,6 +65,13 @@ impl Engine {
             .collect();
         if wanted != self.wanted {
             self.grab_failed = false;
+            // Whether a press asked for the grab can be told only in the
+            // batch the app asks for it in: the grab starts frames later,
+            // after the keyboard's entry into the popup.
+            let grab_on = |specs: &[PopupSpec]| specs.iter().find(|s| s.grab).map(|s| s.parent.0);
+            if grab_on(&wanted).is_some() && grab_on(&wanted) != grab_on(&self.wanted) {
+                self.grab_pressed = self.pressed_now;
+            }
             let before = std::mem::replace(&mut self.wanted, wanted.clone());
             let gone: Vec<_> = (self.popups.iter())
                 .map(|p| p.output)
@@ -109,8 +116,16 @@ impl Engine {
     /// surface take it while the grab lasts, so a grab taken before the
     /// popup could take the keyboard leaves Escape with some window, and
     /// on Hyprland, the keyboard taken after the grab began ends the grab
-    /// (see [`Shown::waits`]). It still names the press the popup opened
-    /// for, which wlroots and Hyprland accept a few frames late.
+    /// (see [`Shown::waits`]).
+    ///
+    /// It names the press the popup opened for, a few frames old by then,
+    /// or for a popup opened without one, the keyboard's entry into it as it
+    /// mapped. xdg-shell asks for a press or a key, and neither compositor
+    /// reads the serial: Hyprland's grab request starts the grab
+    /// (<https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/protocols/XDGShell.cpp#L83-L86>),
+    /// and wlroots refuses only a popup already mapped, another seat, or
+    /// one not on top
+    /// (<https://sources.debian.org/data/main/w/wlroots/0.20.2-1/types/xdg_shell/wlr_xdg_popup.c>).
     fn take_grab(&mut self) {
         let Some(spec) = self.wanted.iter().find(|s| s.grab).cloned() else {
             return;
@@ -128,7 +143,8 @@ impl Engine {
             self.grab_failed = true;
             return;
         }
-        debug!("popup grabbed");
+        let on = if self.grab_pressed { "press" } else { "key" };
+        debug!(on = %on, "popup grabbed");
         self.popup_input(&spec);
     }
 
@@ -254,10 +270,13 @@ impl Engine {
     /// surface, holding on to no surface during a grab.
     fn open_grab(&mut self, spec: &PopupSpec) -> Result<(), String> {
         let (w, h) = (spec.size.0 as i32, spec.size.1 as i32);
-        let (seat, serial) = self
-            .pressed
-            .clone()
-            .ok_or("no button press to take it from")?;
+        let pressed = self.grab_pressed;
+        let named = if pressed {
+            self.pressed.clone()
+        } else {
+            self.keyed.clone().or_else(|| self.pressed.clone())
+        };
+        let (seat, serial) = named.ok_or("no press or key to take it from")?;
         let xdg = self
             .xdg_shell
             .as_ref()
@@ -296,6 +315,7 @@ impl Engine {
             popup,
             size: (w.max(1), h.max(1)),
             mapped: false,
+            pressed,
         });
         Ok(())
     }
@@ -389,6 +409,8 @@ pub(super) struct Grab {
     size: (i32, i32),
     /// It has a buffer, so that it takes the pointer.
     pub(super) mapped: bool,
+    /// A press took it, rather than the keyboard.
+    pub(super) pressed: bool,
 }
 
 impl Drop for Grab {

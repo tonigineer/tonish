@@ -145,7 +145,7 @@ pub(in crate::settings) const PAGE: Page = Page {
                         },
                         Row {
                             path: "panel.close_after",
-                            about: "How long a panel hanging from the bar stays once the pointer has gone from it and from the bar without a click, before it closes. 0 keeps it open until a click elsewhere; a panel pulled off the bar stays either way.",
+                            about: "How long a panel hanging from the bar stays once the pointer has gone from it and from the bar without a click, before it closes. 0 keeps it open until a click elsewhere; a panel pulled off the bar stays either way, and the power menu closes after its own Idle time instead.",
                             set: |c, v| c.panel.close_after = v.number(),
                             label: "Close After",
                             control: slider(0.0, 5000.0, 100.0, "ms"),

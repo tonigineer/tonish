@@ -157,10 +157,13 @@ pub fn run(app: Box<dyn App>, options: Options) -> Result<(), String> {
         repeat_info: (25, 600),
         repeating: None,
         pressed: None,
+        pressed_now: false,
+        keyed: None,
         grab: None,
         popups: Vec::new(),
         wanted: Vec::new(),
         grab_failed: false,
+        grab_pressed: false,
         wake: None,
         outs: Vec::new(),
         app,
@@ -207,6 +210,7 @@ pub fn run(app: Box<dyn App>, options: Options) -> Result<(), String> {
         engine.update_popups();
         engine.redraw();
         engine.set_wake();
+        engine.pressed_now = false;
     }
     // Destroys the surfaces and sends that, so the panels are gone before a
     // client waiting for the end hears about it.
@@ -254,8 +258,16 @@ struct Engine {
     /// milliseconds, as the compositor has it, and the key repeating now.
     repeat_info: (i32, i32),
     repeating: Option<(u32, RegistrationToken)>,
-    /// The last button press, which a popup's grab has to name.
+    /// The last button press, which a grab the app asked for in the
+    /// press's batch of events names, as [`PopupSpec::grab`] asks, and any
+    /// other grab where the keyboard has given no serial.
     pressed: Option<(wl_seat::WlSeat, u32)>,
+    /// A button press came in this batch of events, so that a grab the app
+    /// asks for in it names the press.
+    pressed_now: bool,
+    /// The keyboard's last entry into a surface of the app, or its last key
+    /// press, which a grab the app asked for without a press names.
+    keyed: Option<(wl_seat::WlSeat, u32)>,
     /// The invisible xdg_popup over one popup that holds the grab. Before
     /// `outs`, so that it is dropped first: an xdg_popup has to go before the
     /// surface it hangs from.
@@ -268,6 +280,10 @@ struct Engine {
     /// Taking the grab failed for this answer of [`App::popups`], so that it
     /// isn't tried again at every batch.
     grab_failed: bool,
+    /// The grab the app asks for now was first asked for in the batch of a
+    /// button press, so that it names the press rather than the keyboard's
+    /// event.
+    grab_pressed: bool,
     /// [`App::wake`]'s answer, and the timer set for it.
     wake: Option<(Instant, RegistrationToken)>,
     /// Before `outs`, so that the inhibitors are destroyed before their

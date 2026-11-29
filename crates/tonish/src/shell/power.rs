@@ -1,8 +1,11 @@
 //! The power menu's side of the shell: its messages, the menu's and
-//! staying awake's, and its countdown, which runs its entry when it ends
-//! whatever the pointer and the frames do.
+//! staying awake's, its countdown, which runs its entry when it ends
+//! whatever the pointer and the frames do, and its idle time, after which
+//! it closes.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+use tracing::debug;
 
 use super::{Content, Shell};
 use crate::config::PowerSettings;
@@ -52,8 +55,7 @@ impl Shell {
         let Some((at, size)) = at else {
             return "error: there is no monitor".into();
         };
-        // No press opens it, for a grab to name, and its keys need the
-        // keyboard.
+        // No press opens it: its grab names the keyboard's entry into it.
         self.from_key = true;
         self.panel_message(power::NAME, action, size, at)
     }
@@ -68,11 +70,6 @@ impl Shell {
         Some(&self.monitors.get(&p.spec.parent.0)?.config.power)
     }
 
-    /// Whether the open power menu counts down, which keeps it open.
-    pub(super) fn power_counting(&self) -> bool {
-        self.power_settings().is_some() && power::counting()
-    }
-
     /// Whether the open power menu moves or counts down, which draws it at
     /// every frame.
     pub(super) fn power_moving(&self) -> bool {
@@ -80,13 +77,21 @@ impl Shell {
     }
 
     /// Asked with every [`App::to_redraw`](engine::App::to_redraw): the
-    /// countdown's end runs its entry, and the menu closes. The indicator
-    /// goes over to the menu's side as the menu comes out, and back to its
-    /// own surface as the menu folds, with the surfaces that change.
+    /// countdown's end runs its entry, and the menu closes, as it does once
+    /// it has been idle for `power.idle`. The indicator goes over to the
+    /// menu's side as the menu comes out, and back to its own surface as
+    /// the menu folds, with the surfaces that change.
     pub(super) fn step_power(&mut self) {
         if let Some(settings) = self.power_settings()
             && power::step(settings)
         {
+            self.close();
+        }
+        let idle = self.power_idle_due();
+        if let Some(settings) = self.power_settings()
+            && idle.is_some_and(|due| due <= Instant::now())
+        {
+            debug!(seconds = settings.idle, "power menu closed when idle");
             self.close();
         }
         let out = (self.power_settings().is_some())
@@ -101,8 +106,42 @@ impl Shell {
         }
     }
 
-    /// When the countdown ends, if one runs.
+    /// When the countdown ends, if one runs, or else when the open menu
+    /// closes as idle.
     pub(super) fn power_due(&self) -> Option<Instant> {
-        power::due(self.power_settings()?)
+        let due = [power::due(self.power_settings()?), self.power_idle_due()];
+        due.into_iter().flatten().min()
+    }
+
+    /// When the open menu has been idle for its `power.idle`. Never while
+    /// it counts down, for Escape to stop it, nor while the pointer rests on
+    /// it, so that an entry never goes from under a pointer reading it.
+    fn power_idle_due(&self) -> Option<Instant> {
+        let settings = self.power_settings()?;
+        if settings.idle == 0.0 || power::counting() {
+            return None;
+        }
+        Some(self.power_idle? + Duration::from_secs_f32(settings.idle))
+    }
+
+    /// A key on the open menu starts its idle time again, unless the
+    /// pointer rests on it.
+    pub(super) fn power_key(&mut self) {
+        if self.power_settings().is_some() && self.power_idle.is_some() {
+            self.power_idle = Some(Instant::now());
+        }
+    }
+
+    /// The pointer has come `on` the open menu's card, or gone off it,
+    /// which starts its idle time from then.
+    pub(super) fn power_pointer(&mut self, on: bool) {
+        if self.power_settings().is_none() {
+            return;
+        }
+        if on {
+            self.power_idle = None;
+        } else if self.power_idle.is_none() {
+            self.power_idle = Some(Instant::now());
+        }
     }
 }

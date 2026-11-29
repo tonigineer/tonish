@@ -48,6 +48,22 @@ pub(in crate::settings) const ROWS: &[Row] = &[
         get: |c| Value::Number(c.power.countdown),
     },
     Row {
+        path: "power.idle",
+        about: "How many seconds the menu stays open without a key and with the pointer off it, before it closes. The time starts again at each key and as the pointer leaves the menu; while the pointer rests on it, or an entry counts down, it stays. 0 keeps it open until a click outside it, Escape or an entry.",
+        set: |c, v| c.power.idle = v.number(),
+        label: "Idle",
+        control: Control::Slider(Slider {
+            min: 0.0,
+            max: 60.0,
+            step: 1.0,
+            unit: "s",
+            zero: Some("Off"),
+            fills: false,
+            corners: None,
+        }),
+        get: |c| Value::Number(c.power.idle),
+    },
+    Row {
         path: "power.lock",
         about: "A command that locks the screen, which sh runs, such as hyprlock. Blank asks logind to lock the session, which only a locker that listens to logind does, as hypridle's lock_cmd does. Enter sets it, Escape leaves it as it was.",
         set: |c, v| c.power.lock = v.text().into(),

@@ -200,6 +200,7 @@ export type Settings = {
         capsule: boolean?,
         entries: { string }?,
         countdown: number?,
+        idle: number?,
         lock: string?,
         logout: string?,
     }?,

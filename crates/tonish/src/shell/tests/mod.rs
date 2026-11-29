@@ -198,6 +198,13 @@ fn play(shell: &mut Shell, seconds: f32) -> Scene {
     scene
 }
 
+/// Past a timer of 100 ms, and asked what to draw, as the engine asks once
+/// `wake` has woken it.
+fn past_100_ms(shell: &mut Shell) {
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    shell.to_redraw();
+}
+
 fn folding(shell: &Shell) -> bool {
     shell.popup().is_some_and(|p| !p.grab && p.input.is_empty())
 }

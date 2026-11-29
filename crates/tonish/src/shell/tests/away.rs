@@ -12,13 +12,6 @@ fn opened_on_clock() -> (Shell, (f32, f32)) {
     (shell, at)
 }
 
-/// Past `close_after`, and asked what to draw, as the engine asks once
-/// `wake` has woken it.
-fn past_close_after(shell: &mut Shell) {
-    std::thread::sleep(std::time::Duration::from_millis(150));
-    shell.to_redraw();
-}
-
 fn closing(shell: &Shell) -> bool {
     shell.popup.as_ref().is_none_or(|p| p.closing())
 }
@@ -28,7 +21,7 @@ fn a_panel_closes_once_the_pointer_has_been_away_from_it_and_its_bar() {
     let (mut shell, _) = opened_on_clock();
     shell.moved(POPUP, (960.0, 900.0));
     assert!(shell.wake().is_some(), "woken to close it");
-    past_close_after(&mut shell);
+    past_100_ms(&mut shell);
     assert!(closing(&shell));
 }
 
@@ -40,7 +33,7 @@ fn a_panel_stays_while_the_pointer_rests_on_its_bar() {
     shell.moved(POPUP, (960.0, 900.0));
     shell.left(POPUP);
     shell.moved(on, at);
-    past_close_after(&mut shell);
+    past_100_ms(&mut shell);
     assert!(!closing(&shell));
 }
 
@@ -53,6 +46,6 @@ fn a_panel_stays_while_the_pointer_rests_on_its_bar_through_the_popup() {
     shell.left(on);
     let at = on_popup(&mut shell, at);
     shell.moved(POPUP, at);
-    past_close_after(&mut shell);
+    past_100_ms(&mut shell);
     assert!(!closing(&shell));
 }

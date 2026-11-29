@@ -17,7 +17,7 @@ use super::{Content, Shell};
 use renderer::Point;
 
 use crate::liquid::{self, Edge};
-use crate::widgets::{launcher, sheet};
+use crate::widgets::{launcher, power, sheet};
 
 /// A card waiting beside the active one, and what it shows.
 pub(super) struct Open {
@@ -44,11 +44,13 @@ impl Shell {
     /// its bar: only a loose card, opened by a press, as one opened from a
     /// key is used from the keyboard, where the settings close it at all.
     /// The settings, which take the pointer over the whole monitor, are
-    /// always under it there, and wait to be closed. The power menu stays
-    /// while it counts down, for Escape to stop it.
+    /// always under it there, and wait to be closed. The power menu closes
+    /// when idle instead ([`Shell::power_due`]): two timers on one card
+    /// would race.
     pub(super) fn close_after(&self) -> Option<std::time::Duration> {
         let p = self.popup.as_ref()?;
-        if !self.loose() || self.from_key || p.is_modal() || self.power_counting() {
+        let power = self.content == Content::Widget(power::NAME);
+        if !self.loose() || self.from_key || p.is_modal() || power {
             return None;
         }
         let ms = self.monitor(p.spec.parent.0)?.config.panel.close_after;
@@ -56,7 +58,9 @@ impl Shell {
     }
 
     /// Whether the pointer at `at` on `on` is on the active card or on the
-    /// bar it hangs from.
+    /// bar it hangs from. The power menu's home is its card alone: it opens
+    /// from a key too, and the pointer resting on its widget on the bar is
+    /// not at the menu.
     ///
     /// The bar counts on the popup too, where no card is. As the grab
     /// starts, Hyprland gives the pointer to the grab's surface, the whole
@@ -69,10 +73,11 @@ impl Shell {
             return false;
         };
         let (output, surface) = p.spec.parent;
+        let bar = self.content != Content::Widget(power::NAME);
         match on {
-            engine::On::Surface(o, s) => (o, s) == (output, surface),
+            engine::On::Surface(o, s) => bar && (o, s) == (output, surface),
             engine::On::Popup(o) if o == output => {
-                p.on_card(at) || self.bar_under(o, at).is_some_and(|(s, _)| s == surface)
+                p.on_card(at) || bar && self.bar_under(o, at).is_some_and(|(s, _)| s == surface)
             }
             engine::On::Popup(_) => false,
         }
@@ -86,6 +91,7 @@ impl Shell {
         } else if self.away.is_none() && self.close_after().is_some() {
             self.away = Some(std::time::Instant::now());
         }
+        self.power_pointer(home);
     }
 
     /// Makes the card at `at` on the popup of monitor `output` the active

@@ -136,7 +136,8 @@ local settings: Settings = {
         -- gone from it and from the bar without a click, in milliseconds,
         -- from 0 to 10000; then it closes. 0 keeps it open until a click
         -- elsewhere. A panel pulled off the bar, or opened from a key,
-        -- stays either way.
+        -- stays either way, and the power menu closes after its own
+        -- `power.idle` instead.
         close_after = 1000,
     },
 
@@ -607,6 +608,14 @@ local settings: Settings = {
         -- at once; a click on its row, the Stop button or Escape stops it.
         -- 0 runs them at once.
         countdown = 5,
+
+        -- How many seconds the menu stays open without a key and with the
+        -- pointer off it, from 0 to 60; then it closes. The time starts
+        -- again at each key and as the pointer leaves the menu, and the menu
+        -- stays while the pointer rests on it or an entry counts down. 0
+        -- keeps it open until a click outside it, Escape or an entry. The
+        -- panels' `panel.close_after` leaves the menu alone.
+        idle = 5,
 
         -- A command that locks the screen, which sh runs, such as
         -- "hyprlock". Empty asks logind to lock the session, which only a

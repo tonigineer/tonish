@@ -329,6 +329,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             capsule: false,
             entries: Entry::ALL.to_vec(),
             countdown: 5.0,
+            idle: 5.0,
             lock: String::new(),
             logout: String::new(),
         },
@@ -461,7 +462,7 @@ fn the_shipped_file_sets_every_setting() {
     let mut disks = [&bar[..], &["activity", "duration", "sample", "space"]].concat();
     disks.sort();
     assert_eq!(keys(&shipped.get("disks").unwrap()), disks);
-    let power = ["capsule", "countdown", "entries", "lock", "logout"];
+    let power = ["capsule", "countdown", "entries", "idle", "lock", "logout"];
     assert_eq!(keys(&shipped.get("power").unwrap()), power);
     let launcher: Table = shipped.get("launcher").unwrap();
     let looks = [
@@ -789,6 +790,21 @@ fn the_brightness_step_runs_from_1_to_25() {
         let err = settings(&text).unwrap_err();
         assert!(err.starts_with("config.luau: brightness.step: "), "{err}");
         let outside = format!("step {step} is outside 1 to 25");
+        assert!(err.contains(&outside), "{err}");
+    }
+}
+
+#[test]
+fn the_power_menu_s_idle_time_runs_from_0_to_60_seconds() {
+    for idle in [0.0, 60.0] {
+        let text = format!("return {{ power = {{ idle = {idle} }} }}");
+        assert_eq!(settings(&text).unwrap().power.idle, idle);
+    }
+    for idle in ["-1", "61"] {
+        let text = format!("return {{ power = {{ idle = {idle} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(err.starts_with("config.luau: power.idle: "), "{err}");
+        let outside = format!("idle {idle} is outside 0 to 60");
         assert!(err.contains(&outside), "{err}");
     }
 }

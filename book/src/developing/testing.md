@@ -36,6 +36,7 @@ Four kinds of tests deserve a mention:
 | `test_fonts.py` | A large font costs tonish about its file's size |
 | `test_os.py` | The OS tells the system's name as os-release gives it, and a message opens and closes its panel |
 | `test_brightness.py` | The brightness names sway's headless monitors, which have no DDC/CI, `tonish msg brightness toggle` opens and closes its panel without the widget on the bar, and a click on the widget opens and closes it |
+| `test_power.py` | The power menu opened by `tonish msg power open`, as a key binding opens it: a click on the other monitor closes it, through a grab named on the keyboard's entry into it, which shows that wlroots takes one; and with `power.idle` at 1, it closes by itself once idle |
 | `test_icons.py` | On a bar of icons alone, the system's, the sound's and the launcher's, at `icons.size` 16 and 24, every icon lies inside its box on the bar's middle, and the CPU's chip, the tallest, is as high as the box's ink |
 | `test_stats.py` | The system tells its CPU and memory once it has read them twice, the GPU its figures or that it has none, a message opens and closes the system's panel, and neither answers without a bar that holds it |
 | `test_sound_indicator.py` | With a stand-in `pactl`, resting the pointer on the monitor's right edge brings the sound's indicator out, and a pointer pushed into the top right corner stays on the bar and brings nothing out |

@@ -160,9 +160,10 @@ pub struct PopupSpec {
     /// While `true`, it holds the grab: it gets the keyboard, and a click
     /// outside every surface of the app reaches [`App::popup_dismissed`]
     /// instead of the window under it. The grab starts once the popup shows
-    /// with the keyboard, a frame or so later, naming the last button press,
-    /// so turn it on in the batch of a press: compositors accept a grab only
-    /// shortly after one.
+    /// with the keyboard, a frame or so later. Turned on in the batch of a
+    /// button press, it names that press; otherwise it names the keyboard's
+    /// entry into the popup as it maps, or its last key, as xdg-shell takes
+    /// either, and without a keyboard it starts on the last press, if any.
     pub grab: bool,
     /// Without the grab, it still takes the keyboard when it is clicked,
     /// and gives it up when another window is, as a window does.
@@ -367,9 +368,8 @@ pub trait App {
     fn gpu_stopped(&mut self) {}
 
     /// Whether the popup that asks for the grab takes it, which a click
-    /// outside ends: one opened from the keyboard, with no button press
-    /// shortly before, which the grab has to name, has the keyboard without
-    /// it.
+    /// outside ends. One that doesn't still has the keyboard, and stays
+    /// through a click outside it.
     fn popup_grab(&self) -> bool {
         true
     }

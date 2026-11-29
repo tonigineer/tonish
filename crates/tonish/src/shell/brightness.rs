@@ -32,7 +32,7 @@ impl Shell {
             let Some((at, size)) = self.message_spot(output, brightness::NAME) else {
                 return "error: there is no monitor".into();
             };
-            // No press opens it, for a grab to name.
+            // No press opens it: a message does, from a key or a script.
             self.from_key = true;
             return self.panel_message(brightness::NAME, action, size, at);
         }

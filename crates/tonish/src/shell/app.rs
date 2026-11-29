@@ -626,6 +626,7 @@ impl App for Shell {
         {
             return;
         }
+        self.power_key();
         if self.content == Content::Widget(power::NAME)
             && let Some(settings) = self.power_settings()
             && let Some(typed) = power::key(key, settings)
@@ -780,8 +781,12 @@ impl App for Shell {
         self.hud.gpu_started(device);
     }
 
+    /// The power menu takes the grab opened from a key too, naming the
+    /// keyboard's entry into it, so that a click outside closes it however
+    /// it opened. Any other card opened from a key goes without, so that the
+    /// launcher and the command line stay until Escape or a choice.
     fn popup_grab(&self) -> bool {
-        !self.from_key
+        !self.from_key || self.content == Content::Widget(power::NAME)
     }
 
     fn draw_always(&self) -> Option<bool> {
@@ -828,8 +833,7 @@ impl App for Shell {
                 reply(if show { "shown" } else { "hidden" })
             }
             Some(Message::Launcher { action }) => {
-                // No press opens it, for a grab to name, and typing into it
-                // needs the keyboard.
+                // No press opens it, and typing into it needs the keyboard.
                 self.from_key = true;
                 reply(self.widget_message(launcher::NAME, action))
             }

@@ -72,25 +72,26 @@ impl Engine {
     }
 
     /// Where `pointer`, entering `wl` at `at` on it, is, in the
-    /// compositor's logical pixels.
+    /// compositor's logical pixels, or none where the entry says nothing of
+    /// that.
     ///
     /// As the grab starts, Hyprland gives the pointer to the grab's surface,
     /// at (0, 0) while it has no buffer, which the engine's has none of
     /// until its first configure
     /// (<https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/managers/SeatManager.cpp#L645-L677>),
-    /// though the pointer is still where it was on the surface the grab
-    /// hangs from. sway enters a surface only once it has a buffer.
+    /// wherever the pointer is. sway enters a surface only once it has a
+    /// buffer.
     fn entered_at(
         &self,
         pointer: &wl_pointer::WlPointer,
         wl: &wl_surface::WlSurface,
         at: (f64, f64),
-    ) -> (f64, f64) {
+    ) -> Option<(f64, f64)> {
         let Some(g) = self.grab.as_ref().filter(|g| g.popup.wl_surface() == wl) else {
-            return at;
+            return Some(at);
         };
         let Some(spec) = self.spec(g.output) else {
-            return at;
+            return Some(at);
         };
         let parent = On::Surface(spec.parent.0, spec.parent.1);
         let last = (self.pointers.iter())
@@ -98,25 +99,31 @@ impl Engine {
             .and_then(|p| p.last)
             .filter(|&(on, _)| on == parent)
             .map(|(_, at)| at);
-        grab_entry(at, g.mapped, last, spec.parent_at)
+        grab_entry(at, g.mapped, g.pressed, last, spec.parent_at)
     }
 }
 
 /// Where an entry at `at` into the grab's surface is, where `last` is the
 /// pointer's last place on the surface the grab hangs from, and `parent_at`
 /// that surface's place on the grab's, all in the compositor's logical
-/// pixels. Only an entry
-/// before the grab's surface has a buffer is moved: the compositor can't
-/// have placed that one where the pointer is.
+/// pixels, or none where it says nothing of that. Only an entry before the
+/// grab's surface has a buffer changes: the compositor can't have placed
+/// that one where the pointer is. A grab a press took starts with the
+/// pointer where the press left it. One the keyboard took starts with the
+/// pointer anywhere, and `last` may be from long before, so the app hears
+/// of the pointer only once it moves.
 fn grab_entry(
     at: (f64, f64),
     mapped: bool,
+    pressed: bool,
     last: Option<(f64, f64)>,
     parent_at: (i32, i32),
-) -> (f64, f64) {
+) -> Option<(f64, f64)> {
     match last {
-        Some((x, y)) if !mapped => (x + f64::from(parent_at.0), y + f64::from(parent_at.1)),
-        _ => at,
+        _ if mapped => Some(at),
+        _ if !pressed => None,
+        Some((x, y)) => Some((x + f64::from(parent_at.0), y + f64::from(parent_at.1))),
+        None => Some(at),
     }
 }
 
@@ -210,13 +217,17 @@ impl PointerHandler for Engine {
             other => Button::Other(other),
         };
         for event in events {
-            let on = self.on(&event.surface);
-            let position = match event.kind {
-                PointerEventKind::Enter { .. } => {
-                    self.entered_at(pointer, &event.surface, event.position)
+            let mut on = self.on(&event.surface);
+            let mut position = event.position;
+            if let PointerEventKind::Enter { .. } = event.kind {
+                match self.entered_at(pointer, &event.surface, event.position) {
+                    Some(at) => position = at,
+                    None => {
+                        trace!("dropped an entry into the grab before it has a buffer");
+                        on = None;
+                    }
                 }
-                _ => event.position,
-            };
+            }
             if matches!(
                 event.kind,
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. }
@@ -251,6 +262,7 @@ impl PointerHandler for Engine {
                 } => {
                     if let Some(data) = pointer.data::<PointerData>() {
                         self.pressed = Some((data.seat().clone(), serial));
+                        self.pressed_now = true;
                     }
                     let Some(on) = on else {
                         continue;
@@ -326,7 +338,7 @@ fn scroll(axis: &AxisScroll, source: Option<wl_pointer::AxisSource>, zoom: f32) 
 impl Dispatch<wl_keyboard::WlKeyboard, ()> for Engine {
     fn event(
         engine: &mut Self,
-        _: &wl_keyboard::WlKeyboard,
+        keyboard: &wl_keyboard::WlKeyboard,
         event: wl_keyboard::Event,
         _: &(),
         _: &Connection,
@@ -360,6 +372,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Engine {
                 engine.repeat_info = (rate, delay);
             }
             wl_keyboard::Event::Key {
+                serial,
                 key,
                 state: WEnum::Value(state),
                 ..
@@ -372,6 +385,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Engine {
                 if !pressed {
                     return;
                 }
+                engine.keyboard_event(keyboard, serial);
                 let (keys, repeats) = match &engine.keymap {
                     Some(k) => (k.press(key), k.repeats(key)),
                     None => (keys::raw(key).into_iter().collect(), false),
@@ -384,7 +398,10 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Engine {
                     engine.repeat(key, keys);
                 }
             }
-            wl_keyboard::Event::Enter { surface, .. } => {
+            wl_keyboard::Event::Enter {
+                serial, surface, ..
+            } => {
+                engine.keyboard_event(keyboard, serial);
                 engine.modifiers.entered();
                 debug!(on = ?engine.on(&surface), "keyboard entered");
             }
@@ -398,6 +415,15 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Engine {
 }
 
 impl Engine {
+    /// The keyboard's event with `serial`, which a grab may name: xdg-shell
+    /// takes a key press for one, and a popup that takes the keyboard as it
+    /// maps has its entry before its grab starts.
+    fn keyboard_event(&mut self, keyboard: &wl_keyboard::WlKeyboard, serial: u32) {
+        if let Some((seat, _)) = self.keyboards.iter().find(|(_, k)| k == keyboard) {
+            self.keyed = Some((seat.clone(), serial));
+        }
+    }
+
     /// Whether Shift is held, or none where the engine can't know: while
     /// no surface of the app has the keyboard and the compositor tells no
     /// modifiers, or without libxkbcommon, which names them.
@@ -496,25 +522,40 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_into_the_grab_before_it_maps_is_where_the_pointer_was_on_the_bar() {
+    fn an_entry_into_a_grab_a_press_took_before_it_maps_is_where_the_pointer_was_on_the_bar() {
         let on_bar = (165.36, 9.02);
-        let entry = grab_entry(CORNER, false, Some(on_bar), zoomed().parent_at);
+        let entry = grab_entry(CORNER, false, true, Some(on_bar), zoomed().parent_at);
         // The bar's corner, rounded at the zoom as the compositor places
         // the bar.
-        assert_eq!(entry, (on_bar.0 + 7.0, on_bar.1 + 5.0));
+        assert_eq!(entry, Some((on_bar.0 + 7.0, on_bar.1 + 5.0)));
+    }
+
+    /// Opened from a key, the pointer may be anywhere, and its last place
+    /// on the bar from long before.
+    #[test]
+    fn an_entry_into_a_grab_the_keyboard_took_before_it_maps_is_dropped() {
+        let parent_at = zoomed().parent_at;
+        assert_eq!(
+            grab_entry(CORNER, false, false, Some((10.0, 9.0)), parent_at),
+            None
+        );
+        assert_eq!(grab_entry(CORNER, false, false, None, parent_at), None);
     }
 
     #[test]
     fn an_entry_into_the_grab_once_it_maps_keeps_its_own_position() {
         let at = (172.4, 14.0);
-        assert_eq!(
-            grab_entry(at, true, Some((10.0, 9.0)), zoomed().parent_at),
-            at
-        );
+        for pressed in [true, false] {
+            assert_eq!(
+                grab_entry(at, true, pressed, Some((10.0, 9.0)), zoomed().parent_at),
+                Some(at)
+            );
+        }
     }
 
     #[test]
     fn with_the_pointer_last_elsewhere_the_entry_keeps_its_own_position() {
-        assert_eq!(grab_entry(CORNER, false, None, zoomed().parent_at), CORNER);
+        let entry = grab_entry(CORNER, false, true, None, zoomed().parent_at);
+        assert_eq!(entry, Some(CORNER));
     }
 }

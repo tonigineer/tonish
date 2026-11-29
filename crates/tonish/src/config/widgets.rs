@@ -865,6 +865,10 @@ pub struct PowerSettings {
     /// runs them at once.
     #[serde(deserialize_with = "power_countdown")]
     pub countdown: f32,
+    /// How many seconds the menu stays open without a key and with the
+    /// pointer off it, 0 to 60; 0 keeps it open.
+    #[serde(deserialize_with = "power_idle")]
+    pub idle: f32,
     /// A line `sh` runs to lock the screen; empty asks logind to lock the
     /// session, which only a locker that listens to logind answers.
     pub lock: String,
@@ -902,6 +906,10 @@ fn power_entries<'de, D: Deserializer<'de>>(
 
 fn power_countdown<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("countdown", 0.0, 60.0, f32::deserialize(d)?)
+}
+
+fn power_idle<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("idle", 0.0, 60.0, f32::deserialize(d)?)
 }
 
 /// The workspaces, "workspaces" in the widget lists: Hyprland's workspaces

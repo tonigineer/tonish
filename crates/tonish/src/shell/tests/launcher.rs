@@ -29,7 +29,7 @@ fn the_launcher_answers_to_a_widget_s_actions_and_opens_ready_to_type() {
     assert_eq!(shell.message("launcher toggle").text, "opened");
     assert_eq!(shell.message("launcher").text, "open");
     assert!(shell.shows(Content::Widget(launcher::NAME)));
-    assert!(!shell.popup_grab(), "no press for a grab to name");
+    assert!(!shell.popup_grab(), "opened from a key");
     typing(&mut shell, "fi");
     assert_eq!(shell.message("launcher").text, "fi");
     assert_eq!(shell.message("launcher toggle").text, "closed");
@@ -46,6 +46,7 @@ fn vim_opens_the_command_line_whose_command_the_shell_carries_out() {
     let shown = figures(&mut shell);
     assert_eq!(shell.message("vim").text, "ok");
     assert_eq!(shell.message("launcher").text, ":");
+    assert!(!shell.popup_grab(), "opened from a key");
     typing(&mut shell, "hud");
     shell.key(Key::Enter);
     assert!(!shell.shows(Content::Widget(launcher::NAME)));
@@ -142,7 +143,7 @@ fn the_command_line_s_brightness_opens_its_panel_on_the_launcher_s_monitor() {
     assert!(!shell.shows(Content::Widget(launcher::NAME)));
     assert!(shell.shows(Content::Widget(brightness::NAME)));
     assert!(shell.popups().iter().all(|p| p.parent.0 == DP3));
-    assert!(!shell.popup_grab(), "no press for a grab to name");
+    assert!(!shell.popup_grab(), "opened from a key");
 }
 
 /// On a bar along the top, the field takes its room on the bar as it

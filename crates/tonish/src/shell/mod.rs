@@ -55,9 +55,10 @@ pub struct Shell {
     desktop_light: Option<bool>,
     /// When the About page's figures are next taken, while it shows.
     live_due: Option<Instant>,
-    /// The card open now was opened by a key, as `tonish msg vim` does,
-    /// with no button press for a grab to name: it has the keyboard
-    /// without one, until a press.
+    /// The card open now was opened by a key, as `tonish msg vim` does: it
+    /// has the keyboard without the grab, until a press, and stays until
+    /// Escape or a choice. The power menu takes the grab all the same
+    /// (`App::popup_grab`).
     from_key: bool,
     /// When a press on the popup went to the bar under it, whose grab the
     /// compositor ends just after: that end folds nothing the press opened.
@@ -124,6 +125,9 @@ pub struct Shell {
     /// on a surface of its own. It changes only with `reshape`, as the
     /// extras do, which leave that surface out meanwhile.
     power_out: Option<OutputId>,
+    /// Since when the open power menu has been idle, without a key and with
+    /// the pointer off it, or none while the pointer is on it.
+    power_idle: Option<Instant>,
     /// The notifications' column, from when the first comes out until the
     /// last has gone back into the bar.
     column: Option<Column>,
@@ -291,6 +295,7 @@ impl Shell {
             indicator: None,
             edge: None,
             power_out: None,
+            power_idle: None,
             column: None,
             fullscreen: Vec::new(),
             pressed_at: None,

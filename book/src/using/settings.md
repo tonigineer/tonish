@@ -125,7 +125,7 @@ The rest come in thirty sections: `theme` for the [colours](#the-colours), `font
 |---|---|---|
 | `radius` | How round a panel's corners away from the bar are, in pixels, as for the bar. The corners at the bar follow `inverse_radius` instead. | `14` |
 | `inverse_radius` | A panel is part of the bar it opens from, and curves out of it at its corners there with this radius, in pixels. `0` meets the bar in a sharp corner. | `14` |
-| `close_after` | How long a panel hanging from the bar stays once the pointer has gone from it and from the bar without a click, in milliseconds, from 0 to 10000; then it closes, as a click elsewhere closes it. `0` keeps it open until a click elsewhere. A panel pulled off the bar, or opened from a key, stays either way. | `1000` |
+| `close_after` | How long a panel hanging from the bar stays once the pointer has gone from it and from the bar without a click, in milliseconds, from 0 to 10000; then it closes, as a click elsewhere closes it. `0` keeps it open until a click elsewhere. A panel pulled off the bar, or opened from a key, stays either way, and the [power menu](#the-power-menu) closes after its own `power.idle` instead. | `1000` |
 
 | `animation` | Values | Default |
 |---|---|---|
@@ -353,6 +353,7 @@ The badges ship in tonish's own colours rather than the scheme's, since on a sch
 | `capsule` | As the clock's. | `false` |
 | `entries` | The [menu's](#the-power-menu) entries, by name, in the order it lists them: `"lock"`, `"logout"`, `"sleep"`, `"hybrid_sleep"`, `"sleep_then_hibernate"`, `"hibernate"`, `"restart"`, `"firmware"`, which restarts into the firmware's setup, and `"power_off"`. A divider goes between two of different groups: the session's, Lock and Log out, the sleeps, and the rest. A name no entry has, a name twice, or no entry at all, is an error. | every entry, in that order |
 | `countdown` | How many seconds every entry counts down once picked before it runs, from 0 to 60. `0` runs them at once. | `5` |
+| `idle` | How many seconds the [menu](#the-power-menu) stays open with no key pressed and the pointer off it, from 0 to 60; then it closes. `0` keeps it open until a click outside it, Escape or an entry. | `5` |
 | `lock` | A command that locks the screen, which `sh` runs, such as `"hyprlock"`. Empty asks logind to lock the session, which only a locker that listens to logind answers, as hypridle's `lock_cmd` does. | `""` |
 | `logout` | A command that logs out, which `sh` runs. Empty ends Hyprland where it runs, and else asks logind to end the session. | `""` |
 
@@ -671,7 +672,7 @@ bind = SUPER, space, exec, tonish msg launcher toggle
 bind = SUPER SHIFT, semicolon, exec, tonish msg vim
 ```
 
-A compositor started outside your login shell may not have `~/.local/bin` in its `PATH`: give tonish's full path there. Opened from a key, the launcher has the keyboard but no grab, which only a click can start, so a click beside it doesn't close it; Escape does, and so does `tonish msg launcher close`.
+A compositor started outside your login shell may not have `~/.local/bin` in its `PATH`: give tonish's full path there. Opened from a key, the launcher has the keyboard but takes no grab, so a click beside it doesn't close it; Escape does, and so does `tonish msg launcher close`.
 
 ## The sound
 
@@ -783,7 +784,9 @@ A left click on it opens its panel. At its top, as on the clock's, are its rune 
 
 The power menu, `"power"` in [`widgets`](#the-bars-widgets), shows the power symbol on the bar. A left click on it, or [`tonish msg power toggle`](running.md#messages), such as from a key, opens the menu out of the monitor's right edge, halfway between the bar and the bottom corner, or out of the bar where that edge is too short for it, and it stays where it opens, as a menu does. While it is out, the sound's [indicator](#the-indicator) comes out of its left side. Under a line that says how long the machine has been up, it shows the switch that [keeps the machine awake](#staying-awake), and under that it lists `power.entries`, each its name, its letter on a cap and its symbol, but those logind says the machine can't do at all, such as Hibernate without swap.
 
-A letter picks its entry; the arrows or J and K move the mark, round from either end and over the switch's line too, and Enter picks the entry marked; a click picks the one under the pointer, which marks the row it moves onto. A picked entry counts `countdown` seconds down before it runs: its row turns to the scheme's alert colour, a line under it fills as the seconds pass, its cap shows the seconds left, each rolling over the one before, and the line at the top says what runs in how many seconds, with a Stop button at its right. Its letter or Enter again runs it at once; a click on its row, the Stop button or Escape stops it; and the arrows, J and K leave the mark on it. While an entry counts down, the menu stays open; Escape with no countdown, or a click outside, closes it, and a menu closed some other way, as by `tonish msg power close`, stops its countdown. Once an entry runs, the menu folds, with that row still lit and its line full. As the menu opens, the line at the top and then each row rise into place one after another, the mark fades in where it is, and nothing overshoots.
+A letter picks its entry; the arrows or J and K move the mark, round from either end and over the switch's line too, and Enter picks the entry marked; a click picks the one under the pointer, which marks the row it moves onto. A picked entry counts `countdown` seconds down before it runs: its row turns to the scheme's alert colour, a line under it fills as the seconds pass, its cap shows the seconds left, each rolling over the one before, and the line at the top says what runs in how many seconds, with a Stop button at its right. Its letter or Enter again runs it at once; a click on its row, the Stop button or Escape stops it; and the arrows, J and K leave the mark on it. Escape with no countdown closes the menu, and a menu closed some other way, as by `tonish msg power close`, stops its countdown. Once an entry runs, the menu folds, with that row still lit and its line full. As the menu opens, the line at the top and then each row rise into place one after another, the mark fades in where it is, and nothing overshoots.
+
+A click outside the menu closes it, however it opened, from a key too, and as with [any panel](#panels), the click doesn't reach the window under it. The menu also closes once it has been idle for [`power.idle`](#the-settings) seconds, with no key pressed and the pointer off it: each key starts the time again, and so does the pointer leaving the menu. While the pointer rests on the menu, or an entry counts down, it stays, so that an entry never goes from under the pointer, and Escape can stop a countdown; the pointer on the power symbol on the bar doesn't hold it. [`panel.close_after`](#the-settings) leaves the menu alone.
 
 Lock and Log out run the commands `lock` and `logout` where they are set; Log out ends Hyprland where it runs; the rest, and Lock and Log out without a command, go to logind, on the system bus, where polkit may ask for your password first. Firmware has logind restart into the firmware's setup.
 

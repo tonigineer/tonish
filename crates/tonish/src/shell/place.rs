@@ -276,6 +276,7 @@ impl Shell {
         }
         if name == power::NAME {
             power::reset();
+            self.power_idle = Some(std::time::Instant::now());
         }
         // A change made with a monitor's own buttons shows at each opening,
         // as nothing polls the monitors.
@@ -446,7 +447,7 @@ impl Shell {
                 let Some((at, size)) = spot else {
                     return;
                 };
-                // Enter opened it, which is no press for a grab to name.
+                // Enter opened it, not a press.
                 self.from_key = true;
                 self.open(brightness::NAME, size, at);
             }
