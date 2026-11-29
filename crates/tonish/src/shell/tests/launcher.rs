@@ -3,7 +3,7 @@ use std::sync::{Mutex, MutexGuard};
 use engine::Key;
 
 use super::*;
-use crate::widgets::launcher;
+use crate::widgets::{brightness, launcher};
 
 /// The launcher's state is the process's, so these tests, which open it,
 /// would type into each other's field if they ran side by side.
@@ -124,6 +124,25 @@ fn the_launcher_s_settings_open_in_the_middle() {
         shell.key(Key::Escape);
         play(&mut shell, 2.0);
     }
+}
+
+/// On the monitor the command line was on, though the focus has moved
+/// since, from the middle of its bar, which holds no brightness widget.
+#[test]
+fn the_command_line_s_brightness_opens_its_panel_on_the_launcher_s_monitor() {
+    let _alone = alone();
+    let mut shell = Shell::new(LAUNCHER.into());
+    shell.surfaces(&output(1, "DP-1"));
+    shell.surfaces(&output(2, "DP-3"));
+    hyprland("DP-3", &[]);
+    assert_eq!(shell.message("vim").text, "ok");
+    typing(&mut shell, "brightness");
+    hyprland("DP-1", &[]);
+    shell.key(Key::Enter);
+    assert!(!shell.shows(Content::Widget(launcher::NAME)));
+    assert!(shell.shows(Content::Widget(brightness::NAME)));
+    assert!(shell.popups().iter().all(|p| p.parent.0 == DP3));
+    assert!(!shell.popup_grab(), "no press for a grab to name");
 }
 
 /// On a bar along the top, the field takes its room on the bar as it

@@ -18,6 +18,7 @@ pub mod icons;
 pub mod ipc;
 pub mod liquid;
 pub mod logging;
+mod logind;
 pub mod looks;
 pub mod motion;
 pub mod panel;

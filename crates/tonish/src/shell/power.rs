@@ -4,7 +4,7 @@
 
 use std::time::Instant;
 
-use super::{Content, Shell, Spot};
+use super::{Content, Shell};
 use crate::config::PowerSettings;
 use crate::ipc::{Action, PowerAction, Switch};
 use crate::widgets::power::{self, awake};
@@ -46,33 +46,16 @@ impl Shell {
             (PowerAction::Close, None) => Action::Close,
             (_, None) => Action::Toggle,
         };
-        let Some((at, size)) = self.power_spot() else {
+        let at = self
+            .focused_monitor()
+            .and_then(|o| self.message_spot(o, power::NAME));
+        let Some((at, size)) = at else {
             return "error: there is no monitor".into();
         };
         // No press opens it, for a grab to name, and its keys need the
         // keyboard.
         self.from_key = true;
         self.panel_message(power::NAME, action, size, at)
-    }
-
-    /// Where a message opens the power menu, and how large: from the power
-    /// widget on the focused monitor's bar, or from the middle of that bar
-    /// where it holds none. It grows out of the right edge either way, and
-    /// out of the bar only where that edge is too short for it.
-    fn power_spot(&self) -> Option<(Spot, (f32, f32))> {
-        let output = self.focused_monitor()?;
-        let m = self.monitors.get(&output)?;
-        let at = self.widget_on(output, power::NAME).or_else(|| {
-            let surface = m.screen.panel_surface(m.size(), 0)?;
-            let (w, h) = m.panel(surface)?.size(m.size());
-            Some(Spot {
-                output,
-                surface,
-                middle: (w / 2.0, h / 2.0),
-            })
-        })?;
-        let size = m.panel_widget(at.surface, power::NAME)?.panel_size();
-        Some((at, size))
     }
 
     /// The settings of the monitor the open power menu is on, while it is

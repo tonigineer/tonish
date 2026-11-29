@@ -98,7 +98,7 @@ Two settings stand above the sections and apply to the whole shell:
 | `scale` | How large tonish draws everything, from 0.5 to 3, on top of the monitor's own scale: at 1.5, the bar, the panels, the frame, the figures in the corner and all their text are half as large again, and so is the room the bar keeps from windows. Every other size in the file is in tonish's pixels, which this sets, and so are `monitor.width` and `monitor.height`. | `1` |
 | `border` | The width of the line around the bar and every panel, in pixels. `0` draws none. One width for all of them, so that the bar's line always runs on round the panels that open from it: no line runs between a panel and the bar, and the bar's line turns into the panel's where they meet, round its concave corners or at a sharp one. On a bar that curves out into its edge, the line keeps its width round the curve and runs out into the edge. No line runs along the monitor's own edges: not along a bar's side against its edge without a `gap`, nor at the ends of a bar that spans the monitor. | `0` |
 
-The rest come in twenty-nine sections: `theme` for the [colours](#the-colours), `font` for the text, `bar` for the bar along the edge of the monitor, `panel` for every [panel](#panels) that opens from the bar, `animation` for how panels move, `hud` for the [figures in the corner](running.md#the-figures-in-the-corner), `hover` for [what a widget shows under the pointer](#hovers), `frame` for a frame round the monitor, `corners` for the monitor's own corners, `controls` for how the [settings'](#changing-settings-in-tonish) controls look, `icons` for [the icons](#icons), `clock` for [the clock](#the-clock), `os` for [the OS](#the-os), `spacer` for [room on the bar](#the-bars-widgets), `widgets` for [which widgets the bar holds](#the-bars-widgets) and where, `net` for [the traffic](#the-traffic), `system` and `gpu` for [the system and the GPU](#the-system-and-the-gpu), `disks` for [the disks](#the-disks), `launcher` for [the launcher](#the-launcher), `sound` for [the sound](#the-sound), `network` for [the network](#the-network), `bluetooth` for [Bluetooth](#bluetooth), `power` for [the power menu](#the-power-menu), `tray` for [the tray](#the-tray), `updates` for [the updates](#the-updates), `notifications` for [the notifications](#the-notifications), `workspaces` for [the workspaces](#the-workspaces), and `layout` for [the layout](#the-layout).
+The rest come in thirty sections: `theme` for the [colours](#the-colours), `font` for the text, `bar` for the bar along the edge of the monitor, `panel` for every [panel](#panels) that opens from the bar, `animation` for how panels move, `hud` for the [figures in the corner](running.md#the-figures-in-the-corner), `hover` for [what a widget shows under the pointer](#hovers), `frame` for a frame round the monitor, `corners` for the monitor's own corners, `controls` for how the [settings'](#changing-settings-in-tonish) controls look, `icons` for [the icons](#icons), `clock` for [the clock](#the-clock), `os` for [the OS](#the-os), `spacer` for [room on the bar](#the-bars-widgets), `widgets` for [which widgets the bar holds](#the-bars-widgets) and where, `net` for [the traffic](#the-traffic), `system` and `gpu` for [the system and the GPU](#the-system-and-the-gpu), `disks` for [the disks](#the-disks), `launcher` for [the launcher](#the-launcher), `sound` for [the sound](#the-sound), `brightness` for [the brightness](#the-brightness), `network` for [the network](#the-network), `bluetooth` for [Bluetooth](#bluetooth), `power` for [the power menu](#the-power-menu), `tray` for [the tray](#the-tray), `updates` for [the updates](#the-updates), `notifications` for [the notifications](#the-notifications), `workspaces` for [the workspaces](#the-workspaces), and `layout` for [the layout](#the-layout).
 
 | `theme` | Values | Default |
 |---|---|---|
@@ -336,6 +336,12 @@ The badges ship in tonish's own colours rather than the scheme's, since on a sch
 | `level_stiffness` | How fast the indicator's levels move to a change, from 100, slowest, to 800: the stiffness of the spring they move on, which never overshoots, so that it never shows a level that wasn't set. | `300` |
 | `amplified_color` | The colour of a level past 100 % on the indicator, on its meters and its line: `"scheme"` for the colour scheme's alert, another of the scheme's colours by its word, as [`net.colors`](#the-settings) takes them, or one of its own, `"#rrggbb"`. | `"scheme"` |
 
+| `brightness` | Values | Default |
+|---|---|---|
+| `capsule` | As the clock's. | `false` |
+| `percent` | `true` shows the level of the monitor the bar is on as a figure after the sun on the bar. | `true` |
+| `step` | How far a notch of the wheel over [the brightness](#the-brightness), and `tonish msg brightness up` and `down`, turn a monitor, in per cent of its most, from 1 to 25. | `5` |
+
 | `network`, `bluetooth` | Values | Default |
 |---|---|---|
 | `capsule` | As the clock's. | `false` |
@@ -438,7 +444,7 @@ Any change of colours, of the scheme, its side or the desktop's preference, cros
 
 ## The bar's widgets
 
-The bar holds widgets: [the OS](#the-os), [the launcher](#the-launcher), [the workspaces](#the-workspaces), [the layout](#the-layout), [the traffic](#the-traffic), [the system and the GPU](#the-system-and-the-gpu), [the sound](#the-sound), [the network](#the-network), [Bluetooth](#bluetooth), [the updates](#the-updates), [the notifications](#the-notifications), [the tray](#the-tray) and [the clock](#the-clock). `widgets` puts them in its three parts: `left` from the bar's start, `center` round its middle, and `right` toward its end, each part in the order its list gives, from left to right, or from top to bottom on a bar down a side. A widget in none of the lists is not on the bar. As shipped, the OS sits at the start, and the clock at the end. The other widgets are on no part, the traffic among them, since it pings a host outside your machine every few seconds; to have one, put it in a part, and since a list replaces the shipped one whole, name the others that part keeps too:
+The bar holds widgets: [the OS](#the-os), [the launcher](#the-launcher), [the workspaces](#the-workspaces), [the layout](#the-layout), [the traffic](#the-traffic), [the system and the GPU](#the-system-and-the-gpu), [the sound](#the-sound), [the brightness](#the-brightness), [the network](#the-network), [Bluetooth](#bluetooth), [the updates](#the-updates), [the notifications](#the-notifications), [the tray](#the-tray) and [the clock](#the-clock). `widgets` puts them in its three parts: `left` from the bar's start, `center` round its middle, and `right` toward its end, each part in the order its list gives, from left to right, or from top to bottom on a bar down a side. A widget in none of the lists is not on the bar. As shipped, the OS sits at the start, and the clock at the end. The other widgets are on no part, the traffic among them, since it pings a host outside your machine every few seconds; to have one, put it in a part, and since a list replaces the shipped one whole, name the others that part keeps too:
 
 ```lua
 return { widgets = { right = { "net", "clock" } } }
@@ -646,6 +652,7 @@ After a `:`, the list holds tonish's own commands:
 | `hud` | Hides or shows the figures in the corner, as `tonish msg hud` does. |
 | `draw always`, `cpu only` | Turns drawing always, or drawing on the CPU alone, on or off, as the [About page's](#the-about-page) toggles do. |
 | `settings`, `about` | Opens the settings, or their About page. |
+| `brightness` | Opens [the brightness's](#the-brightness) panel on the launcher's monitor, from the widget on its bar, or from the bar's middle without one. |
 | `profile NAME`, for each profile but the active one | Switches to that [profile](#profiles). |
 
 A setting that a command sets is kept in `changes.luau`, as one set in the settings is. The commands you used come first, the newest first, with how long ago, then those that start with what you type, then those with a word that starts with each word you type, as `sch cat` finds `scheme Catppuccin`. A number after `fps` or `scale` makes a command of its own, such as `:fps 75`. tonish keeps the commands used in `~/.local/state/tonish/command-line`, as many as `command.history` keeps.
@@ -691,6 +698,47 @@ A line already out keeps its look until it goes. The line takes no clicks, and t
 A change of the settings reaches the indicator while it is out: a new `most` eases its meters to their new share, and a new `level_stiffness` moves the next change. Only the size of its box and the line's look wait until it comes out again.
 
 A change of the device in use, such as headphones plugged in, shows nothing, though an indicator already out moves to the new device's level, and neither does a change of an app's own volume.
+
+## The brightness
+
+The brightness, `"brightness"` in [`widgets`](#the-bars-widgets), sets each monitor's brightness on its own. It is on no part of the bar as shipped, and its panel opens without it too. On the bar, it shows a sun, an [icon](#icons), and with `percent`, on a bar along the top or the bottom, the level of the monitor the bar is on after it; the sun is faint, and a dash stands for the level, while that monitor has no level tonish can set. The wheel over it turns that monitor by `step` per cent a notch, to the nearest whole step, so that its figure reads round. Its [hover](#hovers) leads with that monitor's level, by the monitor's name, then the others', or `none` for a monitor without one.
+
+A left click on it opens its panel, which hangs from the bar as the clock's does. At its top are the sun, its title and how many monitors there are, and beside them the first two monitors' levels, large, each under the monitor's name and over its model, or a dash over why it has none. Under them is a row for each monitor, in the order of their names: a monitor's picture, its name, such as `DP-1`, and its model, such as `PG27UQR`, after it, fainter, over a slider, and its level at the right. A press on a slider sets that monitor there, and a drag moves it as you go; the wheel over a row turns that monitor as over the bar. A set took about 72 ms on the monitors tonish was tried on, so during a drag the monitor trails the slider a little. The panel is as deep as the monitors need, whether their levels have come or not.
+
+The monitors are those the compositor has, so one that it has turned off has no row. tonish sets an external monitor's brightness over DDC/CI, which the monitor speaks on its I²C bus, the bus that also carries its EDID, without `ddcutil` or any other program. It finds which bus is which monitor's from the link to its bus that amdgpu's and i915's connectors have in `/sys/class/drm`, or, as NVIDIA's have none, by the EDID each bus carries, read only on the buses of a display controller, never on another bus, such as the SMBus, which holds the memory's chips. A monitor on USB, as Apple's are, takes no DDC/CI over I²C. tonish needs two things for it:
+
+- the `i2c-dev` module, which makes a file for each bus, `/dev/i2c-N`: `sudo modprobe i2c-dev` loads it until the machine starts again, and a line `i2c-dev` in a file in `/etc/modules-load.d/` loads it at every start;
+- access to those files, which only root has unless a udev rule gives it: ddcutil's rule, `60-ddcutil-i2c.rules`, gives it to the user at the seat for the buses of display controllers, and i2c-tools' gives it to the `i2c` group, which you can join.
+
+ddcutil's package brings both, the rule and a file in `/usr/lib/modules-load.d/` that loads `i2c-dev`, though tonish runs nothing of ddcutil's.
+
+On a laptop, the built-in screen, whose connector is `eDP`, `LVDS` or `DSI`, goes by its backlight in `/sys/class/backlight` instead, which tonish sets through logind, as logind lets the user of a session do without root. Where there are several, it takes the firmware's, then the platform's, then a raw one, as the kernel's documentation asks. A backlight goes no lower than 1 % of its most, since on many laptops 0 turns it off and leaves the screen black. This has been tried in tonish's tests only, on no laptop.
+
+A monitor whose level tonish can't set keeps its row, greyed, without a slider, and says why where the slider would be:
+
+| The row says | Why |
+|---|---|
+| Finding… | tonish has yet to find how to reach it. |
+| No DDC/CI | No bus is the monitor's, as none is for sway's headless monitors, or the monitor doesn't answer DDC/CI, as one with DDC/CI turned off in its own menu doesn't. |
+| No access to I²C | The bus's file refuses you; see above. The [log](logging.md) warns once. |
+| i2c-dev isn't loaded | There are no `/dev/i2c-*` files to try. The log warns once. |
+| No logind to set its backlight | A laptop's built-in screen, without logind to set its backlight. The log warns once. |
+
+A set that fails leaves a warning in the log, and the slider stays where you left it until tonish next reads the levels.
+
+tonish reads the levels as it finds the monitors and as the panel opens, and polls nothing: a change made with a monitor's own buttons shows the next time the panel opens. It does this on a thread of its own, from the first time a bar holds the widget, a message needs the levels or the command line opens its panel, which waits between jobs with no bus open; it finds the monitors again whenever one comes or goes. [`tonish msg brightness`](running.md#messages) prints every monitor's level, such as `DP-1 80% DP-3 75%`, waiting up to a second for the monitors to be found; `open`, `close` and `toggle` open and close its panel on the monitor in focus, which outside Hyprland is the one the pointer was last on, below the widget on its bar or below the bar's middle without one; and `up` and `down` turn the monitor in focus by `step` per cent, for the keys that set the brightness:
+
+```text
+# sway
+bindsym XF86MonBrightnessUp exec tonish msg brightness up
+bindsym XF86MonBrightnessDown exec tonish msg brightness down
+
+# Hyprland
+bindel = , XF86MonBrightnessUp, exec, tonish msg brightness up
+bindel = , XF86MonBrightnessDown, exec, tonish msg brightness down
+```
+
+`:brightness` on the launcher's [command line](#the-command-line-after-a-) opens the panel too, on the launcher's monitor.
 
 ## The network
 

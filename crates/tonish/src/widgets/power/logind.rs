@@ -10,15 +10,11 @@ use std::time::Duration;
 
 use tracing::{info, warn};
 use zbus::blocking::{Connection, Proxy};
-use zbus::zvariant::{OwnedFd, OwnedObjectPath};
+use zbus::zvariant::OwnedFd;
 
 use super::entries::Entry;
+use crate::logind::{self, LOGIND, MANAGER, PATH};
 use crate::sync::{self, lock, wait};
-
-const LOGIND: &str = "org.freedesktop.login1";
-const PATH: &str = "/org/freedesktop/login1";
-const MANAGER: &str = "org.freedesktop.login1.Manager";
-const SESSION: &str = "org.freedesktop.login1.Session";
 
 /// The entries logind answered `na` for, once it has answered; none
 /// without logind, where every entry shows.
@@ -161,16 +157,10 @@ fn call(c: &Connection, e: Entry) -> zbus::Result<()> {
     manager.call_method(method, &(true,)).map(|_| ())
 }
 
-/// Locks the session tonish runs in, or ends it. `auto` is tonish's own
-/// session, or the user's graphical one where tonish runs outside any, as
-/// when started from a terminal, whose scope belongs to no session.
+/// Locks the session tonish runs in, or ends it.
 fn end_session(c: &Connection, e: Entry) {
-    let manager = match Proxy::new(c, LOGIND, PATH, MANAGER) {
-        Ok(m) => m,
-        Err(err) => return warn!(entry = %e.name(), "logind refused the power entry: {err}"),
-    };
-    let path: OwnedObjectPath = match manager.call("GetSession", &("auto",)) {
-        Ok(path) => path,
+    let session = match logind::session(c) {
+        Ok(s) => s,
         Err(err) => return warn!("cannot find tonish's session to lock or end: {err}"),
     };
     let method = if e == Entry::Lock {
@@ -178,8 +168,7 @@ fn end_session(c: &Connection, e: Entry) {
     } else {
         "Terminate"
     };
-    let done = Proxy::new(c, LOGIND, path, SESSION).and_then(|s| s.call_method(method, &()));
-    if let Err(err) = done {
+    if let Err(err) = session.call_method(method, &()) {
         warn!(entry = %e.name(), "logind refused the power entry: {err}");
     }
 }

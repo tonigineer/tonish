@@ -16,6 +16,8 @@ pub enum Act {
     CpuOnly,
     Settings,
     About,
+    /// Opens the brightness's panel.
+    Brightness,
     /// Switches to the profile of this name.
     Profile(String),
 }
@@ -83,6 +85,11 @@ pub(super) fn commands(vertical: bool, schemes: &[&str], profiles: &[String]) ->
             "about",
             "Open the About page: the build, frames and memory",
             Act::About,
+        ),
+        hint(
+            "brightness",
+            "Set each monitor's brightness",
+            Act::Brightness,
         ),
         hint(
             "bar top",
@@ -268,6 +275,14 @@ mod tests {
         let again = hints("fps", 5, &used(&["fps 75"]), &all);
         assert_eq!(again[0].text, "fps 75");
         assert_eq!(again[0].used, Some(100));
+    }
+
+    #[test]
+    fn brightness_is_a_command_that_opens_its_panel() {
+        let all = commands(false, &[], &[]);
+        let found = hints("bri", 5, &[], &all);
+        assert_eq!(texts(&found), ["brightness"]);
+        assert_eq!(found[0].act, Act::Brightness);
     }
 
     #[test]

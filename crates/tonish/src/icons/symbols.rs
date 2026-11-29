@@ -113,6 +113,8 @@ pub enum Symbol {
     /// A bell, for notifications, and a crescent moon, for Do not disturb.
     Bell,
     Moon,
+    /// A sun, for the monitors' brightness.
+    Sun,
     /// A square, to stop.
     Stop,
     /// A circle struck through, to leave a package out, and one with a
@@ -167,7 +169,7 @@ pub enum Symbol {
 }
 
 impl Symbol {
-    pub const ALL: [Symbol; 88] = [
+    pub const ALL: [Symbol; 89] = [
         Symbol::Cpu,
         Symbol::Memory,
         Symbol::Gpu,
@@ -221,6 +223,7 @@ impl Symbol {
         Symbol::News,
         Symbol::Bell,
         Symbol::Moon,
+        Symbol::Sun,
         Symbol::Stop,
         Symbol::Exclude,
         Symbol::Include,
@@ -459,6 +462,7 @@ impl Symbol {
             Symbol::Moon => vec![shape(Outline::Path(
                 "M20 14.5A8.5 8.5 0 1 1 9.5 4a8 8 0 0 0 10.5 10.5Z",
             ))],
+            Symbol::Sun => vec![shape(Outline::Circle(12.0, 12.0, 4.25)), line(RAYS)],
             Symbol::Stop => vec![shape(rect(5.0, 5.0, 14.0, 14.0, 2.5))],
             Symbol::Exclude => vec![
                 shape(Outline::Circle(12.0, 12.0, 9.0)),
@@ -567,6 +571,8 @@ const SLASH: &str = "M3.75 3.75l16.5 16.5";
 /// Three arms through the middle, 8.75 units long either way, each with a
 /// chevron 5.5 units out.
 const SNOWFLAKE: &str = "M12 3.25V20.75M19.58 7.62L4.42 16.38M19.58 16.38L4.42 7.63M14.12 4.38L12 6.5L9.88 4.38M19.66 10.03L16.76 9.25L17.54 6.35M17.54 17.65L16.76 14.75L19.66 13.97M9.88 19.62L12 17.5L14.12 19.62M4.34 13.97L7.24 14.75L6.46 17.65M6.46 6.35L7.24 9.25L4.34 10.03";
+/// Eight rays round the sun's disc, from 7 units out to 9.25.
+const RAYS: &str = "M12 2.75V5M12 19v2.25M2.75 12H5M19 12h2.25M5.46 5.46l1.59 1.59M16.95 16.95l1.59 1.59M5.46 18.54l1.59-1.59M16.95 7.05l1.59-1.59";
 /// Eight teeth, between a root circle of 7 units and the teeth's ends at
 /// 9.25.
 const GEAR: &str = "M10.31 5.21L10.47 2.88A9.25 9.25 0 0 1 13.53 2.88L13.69 5.21A7 7 0 0 1 15.61 6L17.37 4.47A9.25 9.25 0 0 1 19.53 6.63L18 8.39A7 7 0 0 1 18.79 10.31L21.12 10.47A9.25 9.25 0 0 1 21.12 13.53L18.79 13.69A7 7 0 0 1 18 15.61L19.53 17.37A9.25 9.25 0 0 1 17.37 19.53L15.61 18A7 7 0 0 1 13.69 18.79L13.53 21.12A9.25 9.25 0 0 1 10.47 21.12L10.31 18.79A7 7 0 0 1 8.39 18L6.63 19.53A9.25 9.25 0 0 1 4.47 17.37L6 15.61A7 7 0 0 1 5.21 13.69L2.88 13.53A9.25 9.25 0 0 1 2.88 10.47L5.21 10.31A7 7 0 0 1 6 8.39L4.47 6.63A9.25 9.25 0 0 1 6.63 4.47L8.39 6A7 7 0 0 1 10.31 5.21Z";

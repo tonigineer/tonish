@@ -76,6 +76,11 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: PowerAction,
     },
+    /// The monitors' brightness: print every monitor's level, open, close or toggle its panel, or turn the focused monitor up or down a step
+    Brightness {
+        #[arg(value_enum, default_value_t)]
+        action: BrightnessAction,
+    },
     /// Stay awake: print whether tonish keeps the machine awake, or turn it on, off or over
     Awake {
         #[arg(value_enum, default_value_t)]
@@ -159,6 +164,24 @@ pub enum PowerAction {
     PowerOff,
 }
 
+/// What the brightness answers to, as in `tonish msg brightness up`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum BrightnessAction {
+    /// Print every monitor's level, by its name
+    #[default]
+    Show,
+    /// Open the panel on the focused monitor, below the widget on its bar, or below the bar's middle without one
+    Open,
+    /// Close the panel
+    Close,
+    /// Open the panel, or close it if it is open
+    Toggle,
+    /// Turn the focused monitor up a step
+    Up,
+    /// Turn the focused monitor down a step
+    Down,
+}
+
 /// What a switch of the shell's answers to, as in `tonish msg awake toggle`
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum Switch {
@@ -202,6 +225,15 @@ impl PowerAction {
 }
 
 impl NotificationAction {
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .expect("no action is hidden from clap")
+            .get_name()
+            .to_owned()
+    }
+}
+
+impl BrightnessAction {
     pub fn name(self) -> String {
         self.to_possible_value()
             .expect("no action is hidden from clap")
@@ -254,6 +286,7 @@ impl Message {
             Message::Notifications { action } => format!("notifications {}", action.name()),
             Message::Layout => "layout".into(),
             Message::Power { action } => format!("power {}", action.name()),
+            Message::Brightness { action } => format!("brightness {}", action.name()),
             Message::Awake { action } => format!("awake {}", action.name()),
             Message::Profile { name } if name.is_empty() => "profile".into(),
             Message::Profile { name } => format!("profile {}", name.join(" ")),
@@ -341,6 +374,9 @@ mod tests {
         for &action in Switch::value_variants() {
             messages.push(Message::Awake { action });
         }
+        for &action in BrightnessAction::value_variants() {
+            messages.push(Message::Brightness { action });
+        }
         for message in messages {
             assert_eq!(Message::parse(&message.line()), Some(message));
         }
@@ -361,6 +397,27 @@ mod tests {
             Message::parse("notifications dnd-on"),
             notifications(NotificationAction::DndOn)
         );
+    }
+
+    /// Alone, it prints the levels, as a widget's message shows what the
+    /// widget shows.
+    #[test]
+    fn brightness_parses_its_actions() {
+        let brightness = |action| Some(Message::Brightness { action });
+        assert_eq!(
+            Message::parse("brightness"),
+            brightness(BrightnessAction::Show)
+        );
+        for (text, action) in [
+            ("brightness open", BrightnessAction::Open),
+            ("brightness close", BrightnessAction::Close),
+            ("brightness toggle", BrightnessAction::Toggle),
+            ("brightness up", BrightnessAction::Up),
+            ("brightness down", BrightnessAction::Down),
+        ] {
+            assert_eq!(Message::parse(text), brightness(action), "{text}");
+        }
+        assert_eq!(Message::parse("brightness 50"), None);
     }
 
     #[test]

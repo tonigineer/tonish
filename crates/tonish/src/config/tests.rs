@@ -239,6 +239,11 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             level_stiffness: 300.0,
             amplified_color: Paint::Scheme,
         },
+        brightness: BrightnessSettings {
+            capsule: false,
+            percent: true,
+            step: 5.0,
+        },
         spacer: Spacer {
             width: 16.0,
             unused: 0.0,
@@ -385,6 +390,7 @@ fn the_shipped_file_sets_every_setting() {
             "bar",
             "bluetooth",
             "border",
+            "brightness",
             "clock",
             "controls",
             "corners",
@@ -768,6 +774,21 @@ fn level_stiffness_outside_100_to_800_is_an_error_naming_it() {
             "{err}"
         );
         let outside = format!("level_stiffness {stiffness} is outside 100 to 800");
+        assert!(err.contains(&outside), "{err}");
+    }
+}
+
+#[test]
+fn the_brightness_step_runs_from_1_to_25() {
+    for step in [1.0, 25.0] {
+        let text = format!("return {{ brightness = {{ step = {step} }} }}");
+        assert_eq!(settings(&text).unwrap().brightness.step, step);
+    }
+    for step in ["0.5", "26"] {
+        let text = format!("return {{ brightness = {{ step = {step} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(err.starts_with("config.luau: brightness.step: "), "{err}");
+        let outside = format!("step {step} is outside 1 to 25");
         assert!(err.contains(&outside), "{err}");
     }
 }

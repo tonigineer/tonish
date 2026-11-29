@@ -3,6 +3,7 @@
 
 mod app;
 mod bar;
+mod brightness;
 mod cards;
 mod draw;
 mod hold;
@@ -199,13 +200,13 @@ impl Monitor {
     }
 
     /// The widget named `name` whose panel a card hanging from the panel
-    /// that is surface `surface` shows: the one on that panel, or the power
-    /// menu where the bar holds no power widget, which a message opens from
-    /// the bar all the same.
+    /// that is surface `surface` shows: the one on that panel, or one of
+    /// [`Screen::unheld`], which a message opens from the bar all the same.
     pub fn panel_widget(&self, surface: SurfaceId, name: &str) -> Option<&dyn Widget> {
         self.widget(surface, name).or_else(|| {
-            let power = self.screen.power.as_ref()?;
-            (name == crate::widgets::power::NAME).then_some(power as &dyn Widget)
+            (self.screen.unheld.iter())
+                .filter_map(Component::widget)
+                .find(|w| w.name() == name)
         })
     }
 }

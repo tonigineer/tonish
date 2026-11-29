@@ -342,6 +342,28 @@ local settings: Settings = {
         amplified_color = "scheme",
     },
 
+    -- The monitors' brightness, "brightness" in `widgets`: a sun and its
+    -- monitor's level on the bar, which the wheel over it turns, and on its
+    -- panel a slider for each monitor. A click on the sun opens the panel,
+    -- and so does `tonish msg brightness toggle`, with the sun on the bar
+    -- or not. `tonish msg brightness up` and `down` turn the focused
+    -- monitor, for the brightness keys. tonish sets an external monitor's
+    -- over DDC/CI on its I²C bus, which needs the i2c-dev module and access
+    -- to the bus: ddcutil's package brings both, or the i2c group gives the
+    -- access. A laptop's own screen's goes through logind.
+    brightness = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its monitor's level as a figure after the sun on the bar.
+        percent = true,
+
+        -- How far a notch of the wheel, and `tonish msg brightness up` and
+        -- `down`, turn a monitor, in per cent, from 1 to 25.
+        step = 5,
+    },
+
     -- The system tray, "tray" in `widgets`: the icons apps leave on the bar,
     -- such as a chat's or a cloud's, and their menus, which a right-click
     -- opens under the icon.
@@ -712,11 +734,12 @@ local settings: Settings = {
     -- commands), "workspaces" (Hyprland's), "layout" (how Hyprland tiles
     -- the workspace in view), "net" (network traffic), "system" (the CPU
     -- and the memory), "gpu", "disks" (the filesystems' space and the
-    -- drives' activity), "sound", "network" (the connection, the VPN
-    -- and Tailscale), "bluetooth", "updates" (the packages'),
-    -- "notifications" (the bell), "tray" (the apps' icons), "clock",
-    -- "power" (the menu that locks, logs out, sleeps and powers off) and
-    -- "spacer", which is room and may be there as often as you like.
+    -- drives' activity), "sound", "brightness" (the monitors'), "network"
+    -- (the connection, the VPN and Tailscale), "bluetooth", "updates" (the
+    -- packages'), "notifications" (the bell), "tray" (the apps' icons),
+    -- "clock", "power" (the menu that locks, logs out, sleeps and powers
+    -- off) and "spacer", which is room and may be there as often as you
+    -- like.
     -- `left` holds those at the bar's start, its top on a bar down a side,
     -- `center` those round its middle, and `right` those toward its end. A
     -- widget in none of them is not on the bar. On a bar too thin for them,

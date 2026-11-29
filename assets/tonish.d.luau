@@ -262,6 +262,11 @@ export type Settings = {
         level_stiffness: number?,
         amplified_color: string?,
     }?,
+    brightness: {
+        capsule: boolean?,
+        percent: boolean?,
+        step: number?,
+    }?,
     spacer: {
         width: number?,
         unused: number?,

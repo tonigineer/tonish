@@ -6,7 +6,7 @@ use crate::config::HoverLook;
 use crate::frame;
 use crate::liquid;
 use crate::panel::{Anchor, Orientation};
-use crate::widgets::{Pressed, Widget, hover, launcher, power};
+use crate::widgets::{Pressed, Widget, brightness, hover, launcher, power};
 
 /// Where a card hangs from a panel, as [`Shell::place`] finds it.
 pub(super) struct Place {
@@ -277,6 +277,11 @@ impl Shell {
         if name == power::NAME {
             power::reset();
         }
+        // A change made with a monitor's own buttons shows at each opening,
+        // as nothing polls the monitors.
+        if name == brightness::NAME {
+            brightness::ask();
+        }
         let (mut size, mut at) = (size, at);
         if name == launcher::NAME {
             let profiles = (self.profiles.as_ref()).map(|p| p.others());
@@ -435,6 +440,15 @@ impl Shell {
                     self.settings.show_about();
                 }
                 self.draw_popup_again();
+            }
+            launcher::Act::Brightness => {
+                let spot = launcher::output().and_then(|o| self.message_spot(o, brightness::NAME));
+                let Some((at, size)) = spot else {
+                    return;
+                };
+                // Enter opened it, which is no press for a grab to name.
+                self.from_key = true;
+                self.open(brightness::NAME, size, at);
             }
             launcher::Act::Profile(name) => {
                 if let Err(e) = self.switch_profile(&name) {

@@ -182,6 +182,25 @@ impl Shell {
         })
     }
 
+    /// Where a message opens the panel of the widget named `name` on monitor
+    /// `output`, and how large: from the widget on that monitor's bar, or
+    /// from the middle of that bar where it holds none, as one of
+    /// [`Screen::unheld`](super::Screen::unheld).
+    pub(super) fn message_spot(&self, output: OutputId, name: &str) -> Option<(Spot, (f32, f32))> {
+        let m = self.monitors.get(&output)?;
+        let at = self.widget_on(output, name).or_else(|| {
+            let surface = m.screen.panel_surface(m.size(), 0)?;
+            let (w, h) = m.panel(surface)?.size(m.size());
+            Some(Spot {
+                output,
+                surface,
+                middle: (w / 2.0, h / 2.0),
+            })
+        })?;
+        let size = m.panel_widget(at.surface, name)?.panel_size();
+        Some((at, size))
+    }
+
     /// The widget at `at` on surface `surface` of monitor `output`, with
     /// its panel's size, and its middle on the surface.
     pub(super) fn widget_at(

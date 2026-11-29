@@ -59,6 +59,7 @@ pub struct Config {
     pub clock: Clock,
     pub os: Os,
     pub sound: SoundSettings,
+    pub brightness: BrightnessSettings,
     pub tray: TraySettings,
     pub workspaces: WorkspacesSettings,
     pub layout: LayoutSettings,

@@ -8,6 +8,9 @@ LAUNCHER = 'return { widgets = { left = { "launcher", "os" } } }'
 LIGHT = (0xF1, 0xEE, 0xE8)
 # On the bar along the top of the left monitor, clear of its widgets.
 BAR = (900, 30)
+# In the brightness's panel, which opens from the bar's middle without its
+# widget, inside its edge and clear of its tile.
+IN_BRIGHTNESS = (1172, 150)
 
 
 def home(desktop):
@@ -128,6 +131,20 @@ def test_vim_opens_the_command_line_whose_command_changes_the_shell(desktop):
     assert wait_for(
         lambda: kept.exists() and kept.read_text().endswith("\t-\ttheme light\n")
     )
+
+
+def test_the_command_line_s_brightness_opens_its_panel(desktop):
+    desktop.configure(LAUNCHER)
+    desktop.wait_for_color(BAR, SURFACE)
+    assert desktop.msg("vim") == ""
+    has_keys(desktop)
+    desktop.assert_color(IN_BRIGHTNESS, SURFACE, present=False)
+    desktop.type("brightness")
+    desktop.key("Return")
+    desktop.wait_for_color(IN_BRIGHTNESS, SURFACE)
+    assert typed(desktop) == "closed"
+    assert desktop.msg("brightness", "close") == ""
+    desktop.wait_for_color(IN_BRIGHTNESS, SURFACE, present=False)
 
 
 def test_vim_without_a_launcher_says_so(desktop):

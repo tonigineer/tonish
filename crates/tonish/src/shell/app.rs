@@ -161,6 +161,10 @@ impl App for Shell {
             ),
             (power::changed, power::NAME),
             (
+                crate::widgets::brightness::changed,
+                crate::widgets::brightness::NAME,
+            ),
+            (
                 crate::widgets::stats::disks_changed,
                 crate::widgets::stats::DISKS,
             ),
@@ -834,6 +838,7 @@ impl App for Shell {
             Some(Message::Layout) => reply(self.layout_message()),
             Some(Message::Profile { name }) => reply(self.profile_message(&name.join(" "))),
             Some(Message::Power { action }) => reply(self.power_message(action)),
+            Some(Message::Brightness { action }) => reply(self.brightness_message(action)),
             Some(Message::Awake { action }) => reply(super::power::awake_message(action)),
             None => reply(format!("error: unknown message {text:?}")),
         }

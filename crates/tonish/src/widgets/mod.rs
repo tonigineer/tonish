@@ -6,6 +6,7 @@
 //! the shell.
 
 pub mod bluetooth;
+pub mod brightness;
 pub mod clock;
 pub(crate) mod graph;
 pub(crate) mod hover;
@@ -324,7 +325,7 @@ pub const SPACER: &str = "spacer";
 /// Every widget there is, in the order the settings panel lists them. A
 /// new widget is a module here, a line here, a `Component` it makes in
 /// `panel.rs`, and its settings' rows in `settings/widgets/`.
-pub const KINDS: [Kind; 17] = [
+pub const KINDS: [Kind; 18] = [
     Kind {
         name: "os",
         title: "OS",
@@ -360,6 +361,10 @@ pub const KINDS: [Kind; 17] = [
     Kind {
         name: "sound",
         title: "Sound",
+    },
+    Kind {
+        name: "brightness",
+        title: "Brightness",
     },
     Kind {
         name: "network",

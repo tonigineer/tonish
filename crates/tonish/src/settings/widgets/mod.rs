@@ -7,6 +7,7 @@
 //! Each widget's settings are in a module of its own here.
 
 mod bluetooth;
+mod brightness;
 pub(super) mod clock;
 mod launcher;
 mod layout;
@@ -43,6 +44,7 @@ pub(super) fn widget_rows(name: &str) -> &'static [Row] {
         "launcher" => launcher::ROWS,
         "os" => os::ROWS,
         "sound" => sound::ROWS,
+        "brightness" => brightness::ROWS,
         "tray" => tray::ROWS,
         "workspaces" => workspaces::ROWS,
         "layout" => layout::ROWS,
@@ -939,6 +941,7 @@ pub(super) fn strip_component(
     let mut c = crate::panel::component(name, config, fit, fonts)?;
     match &mut c {
         Component::Sound(s) => s.stand_in(),
+        Component::Brightness(b) => b.stand_in(),
         Component::Updates(u) => u.stand_in(),
         Component::Network(n) => n.stand_in(),
         Component::Bluetooth(b) => b.stand_in(),

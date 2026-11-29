@@ -117,7 +117,7 @@ impl Shell {
     /// bars that hold them, and the sound the indicator too, so that a
     /// reader nothing needs rests.
     fn follow_widgets(&self) {
-        use crate::widgets::{bluetooth, network, notifications, sound, tray, updates};
+        use crate::widgets::{bluetooth, brightness, network, notifications, sound, tray, updates};
         crate::widgets::net::follow(self.traffic());
         let system = self.holding("system").map(|m| &m.config.system);
         let gpu = self.holding("gpu").map(|m| &m.config.gpu);
@@ -135,6 +135,10 @@ impl Shell {
         network::follow(self.holding(network::NAME).map(|m| &m.config.network));
         bluetooth::follow(self.holding(bluetooth::NAME).is_some());
         tray::follow(self.holding(tray::NAME).is_some());
+        // Every monitor, whether a bar holds the widget or not, as a message
+        // opens the panel on any.
+        let names = (self.monitors.values()).map(|m| crate::hud::name(&m.output).to_owned());
+        brightness::follow(self.holding(brightness::NAME).is_some(), names.collect());
         updates::follow(self.holding(updates::NAME).map(|m| &m.config.updates));
         // Whether or not a bar holds the bell, as the notifications come
         // out of a bar without one too: by the first monitor's settings.

@@ -566,6 +566,26 @@ fn sound_level_stiffness<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Erro
     within("level_stiffness", 100.0, 800.0, f32::deserialize(d)?)
 }
 
+/// The monitors' brightness: a sun and its monitor's level on the bar,
+/// and on its panel a slider for each monitor.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrightnessSettings {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
+    pub capsule: bool,
+    /// Its monitor's level as a figure after the sun on the bar.
+    pub percent: bool,
+    /// How far a wheel's notch over it, and `tonish msg brightness up` and
+    /// `down`, turn a monitor, in per cent of its most.
+    #[serde(deserialize_with = "brightness_step")]
+    pub step: f32,
+}
+
+fn brightness_step<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("step", 1.0, 25.0, f32::deserialize(d)?)
+}
+
 /// The system tray: the icons apps leave on the bar, and their menus.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]

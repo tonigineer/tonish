@@ -4,21 +4,24 @@ use renderer::Point;
 use crate::config::{self, Config};
 use crate::fonts::Fonts;
 use crate::frame::{self, Frame, Tile};
-use crate::icons::symbols::Symbols;
 use crate::panel::{self, Anchor, Component, Panel};
-use crate::widgets::Fit;
-use crate::widgets::power::{self, Power};
+use crate::widgets::{Fit, brightness, power};
 
 pub struct Screen {
     /// Drawn in tiles on surfaces of their own, under the panels, with the
     /// bar's body.
     pub frame: Option<Frame>,
     pub panels: Vec<Panel>,
-    /// The power menu where the bar holds no power widget, which a message
-    /// opens all the same. Its symbol shows nowhere.
-    pub power: Option<Power>,
+    /// The widgets whose panels a message opens without them on the bar,
+    /// the power menu and the brightness, where the bar holds none of them.
+    /// Their symbols show nowhere.
+    pub unheld: Vec<Component>,
     pub corners: config::Corners,
 }
+
+/// The widgets whose panels a message opens whether the bar holds them or
+/// not.
+const UNHELD: [&str; 2] = [power::NAME, brightness::NAME];
 
 /// What one of a monitor's surfaces shows.
 #[derive(Clone, Copy)]
@@ -38,34 +41,35 @@ impl Screen {
     /// pixels.
     pub fn new(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Self {
         let panels = panel::layout(config, screen, fonts);
-        let held =
-            (panels.iter().flat_map(|p| &p.components)).any(|c| matches!(c, Component::Power(_)));
-        // Made with the bar, as the widget would be, so that logind is
-        // asked what the machine can do before the key that opens it is
-        // pressed, and the menu opens with the entries logind keeps.
-        let power = (!held).then(|| {
-            let fit = Fit::new(config.bar.orientation, config.bar.thickness);
-            let symbols = Symbols::from_config(config);
-            let least = power::least_height(config, fonts);
-            Power::new(&config.power, &symbols, config.font.size, fit, least)
-        });
+        let held: Vec<_> = (panels.iter().flat_map(|p| &p.components))
+            .filter_map(Component::widget)
+            .map(|w| w.name())
+            .collect();
+        // Made with the bar, as the widgets would be, so that logind is
+        // asked what the machine can do before the key that opens the power
+        // menu is pressed, and the menu opens with the entries logind keeps.
+        let fit = Fit::new(config.bar.orientation, config.bar.thickness);
+        let unheld = (UNHELD.into_iter())
+            .filter(|name| !held.contains(name))
+            .filter_map(|name| panel::component(name, config, fit, fonts))
+            .collect();
         Screen {
             frame: Frame::new(config),
             panels,
-            power,
+            unheld,
             corners: config.corners,
         }
     }
 
     /// Tells the widgets that show what is on one monitor which it is.
     pub fn on_monitor(&mut self, name: &str) {
-        for p in &mut self.panels {
-            for c in &mut p.components {
-                match c {
-                    crate::panel::Component::Workspaces(w) => w.set_monitor(name),
-                    crate::panel::Component::Layout(l) => l.set_monitor(name),
-                    _ => {}
-                }
+        let held = self.panels.iter_mut().flat_map(|p| &mut p.components);
+        for c in held.chain(&mut self.unheld) {
+            match c {
+                Component::Workspaces(w) => w.set_monitor(name),
+                Component::Layout(l) => l.set_monitor(name),
+                Component::Brightness(b) => b.set_monitor(name),
+                _ => {}
             }
         }
     }
