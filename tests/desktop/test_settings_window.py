@@ -44,6 +44,10 @@ SEARCH = (96, 63)
 # middle of the first row of a part's first groups, under tabs.
 TAB_MARK = 78
 FIRST_ROW = 131
+# The middle of the About area's first graph, of the frames a second: in
+# Now, the first group of the second column, on the first of its two tiles,
+# 866 to 1143 across and 144 to 204 down.
+ON_GRAPH = (1005, 174)
 # sway's criteria for the window.
 WINDOW = f'[app_id="{SETTINGS}"]'
 # Off the window, on the other monitor.
@@ -79,6 +83,13 @@ def show(desktop, area):
     click(desktop, 80, 100 + 30 * AREAS.index(area))
     assert wait_for(lambda: marked(desktop, area)), f"{area} does not show"
     desktop.wait_until_still("window")
+
+
+def show_about(desktop):
+    """Turns to About, whose graphs keep the window drawing, so that it
+    never comes to rest as `show` waits for."""
+    click(desktop, 80, 100 + 30 * AREAS.index("About"))
+    assert wait_for(lambda: marked(desktop, "About")), "About does not show"
 
 
 def tab_mark(desktop):
@@ -430,6 +441,35 @@ def test_max_fps_caps_the_frames_of_the_motions_animation(desktop):
     before = desktop.draws("window")
     time.sleep(2.0)
     assert 10 <= desktop.draws("window") - before <= 30, desktop.logged()
+
+
+def test_the_about_area_s_graphs_slide_between_its_figures(desktop):
+    opened(desktop)
+    assert desktop.still("window"), desktop.logged()
+    show_about(desktop)
+    # Ten draws a second while a graph follows now, where the figures alone
+    # would draw the window twice: 20 in two seconds, not 4.
+    time.sleep(0.5)
+    before = desktop.draws("window")
+    time.sleep(2.0)
+    assert 12 <= desktop.draws("window") - before <= 30, desktop.logged()
+
+
+def test_shift_and_the_wheel_zoom_a_graph_of_the_about_area(desktops, monkeypatch):
+    # The zoom's lines, which are the graph's module's.
+    monkeypatch.setenv("TONISH_LOG", "engine=debug,tonish::widgets::graph=debug,info")
+    desktop = desktops()
+    opened(desktop)
+    # The press gives the window the keyboard, and with it the modifiers,
+    # which say Shift isn't held.
+    show_about(desktop)
+    desktop.wait_for_log("keyboard entered")
+    desktop.scroll(*desktop.within(SETTINGS, *ON_GRAPH), notches=-1)
+    desktop.assert_not_logged("graph zoomed", seconds=0.5)
+    with desktop.holding_shift():
+        desktop.scroll(*desktop.within(SETTINGS, *ON_GRAPH), notches=-1)
+    desktop.wait_for_log("graph zoomed")
+    assert "widget=about" in desktop.logged(), desktop.logged()
 
 
 def lighter_family(desktop):

@@ -478,24 +478,6 @@ fn about_is_drawn_live_while_it_shows_and_the_search_does_not() {
     assert!(s.live() && s.area == ABOUT);
 }
 
-#[test]
-fn a_press_on_a_span_over_the_now_block_chooses_what_its_bars_span() {
-    let mut s = Settings::default();
-    let config = Config::default();
-    let p = show(&mut s, "about.now");
-    let spans = targets(&p);
-    assert_eq!(spans.len(), crate::about::SPANS.len());
-    let (hit, five_minutes) = spans[3];
-    assert_eq!(hit, Hit::Span(3));
-    assert_eq!(
-        press(&mut s, middle(five_minutes), &config),
-        Response::Redraw
-    );
-    assert_eq!(crate::about::span(), 3);
-    press(&mut s, middle(spans[0].1), &config);
-    assert_eq!(crate::about::span(), 0);
-}
-
 /// Each of the About area's blocks draws inside its group, in a large
 /// window and a small one: what starts in it ends in it.
 #[test]

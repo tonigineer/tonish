@@ -1,3 +1,4 @@
+mod about;
 mod animation;
 mod areas;
 mod controls;

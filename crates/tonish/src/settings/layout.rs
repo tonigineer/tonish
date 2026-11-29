@@ -48,8 +48,11 @@ pub(super) enum Hit {
     /// A part of the memory in the About area, which a press opens and
     /// closes.
     MemPart(usize),
-    /// A span the About area's bars can show, by its place.
-    Span(usize),
+    /// A figure's graph in the About area, by its place, which lights the
+    /// column under the pointer and zooms at the wheel; and the Live button
+    /// of one zoomed into the past.
+    Plot(usize),
+    Live(usize),
     /// The button that opens the colour schemes, and a scheme in them.
     SchemeButton,
     Scheme(usize),
@@ -273,15 +276,11 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
                 })
                 .collect()
         }
-        Control::Board(Board::Now) => {
-            let k = p.m.small() / 10.5;
-            let x1 = p.group[1].x - p.m.inset();
-            (super::board::span_rects(x1, p.top() + 2.0, k)
-                .into_iter()
-                .enumerate())
-            .map(|(i, r)| (Hit::Span(i), r))
-            .collect()
-        }
+        // Without the plots' Live buttons, which show only on a plot zoomed
+        // into the past: `Settings::live_at` finds those.
+        Control::Board(Board::Now) => (super::board::plot_frames(p).into_iter().enumerate())
+            .map(|(i, frame)| (Hit::Plot(i), frame))
+            .collect(),
         Control::Board(_) => Vec::new(),
         // What a chip is depends on the widgets the bar has, which the
         // window, not the row, knows; the codes are laid out with it too.
@@ -542,7 +541,10 @@ impl Settings {
         let height = m.row() + about;
         match row.control {
             Control::Text(_) => height.max(m.row() + m.result() + 4.0),
-            Control::Board(b) => b.height(m) + 4.0,
+            Control::Board(b) => {
+                let (x0, x1) = across;
+                b.height(m, x1 - x0 - 2.0 * m.inset()) + 4.0
+            }
             Control::Arrange => about + self.lists_height(across) + 6.0,
             Control::Codes(codes) => self.codes_height(codes.len(), across),
             _ => height,
@@ -889,6 +891,9 @@ impl Settings {
             }
             if p.row.set_here(changes) && contains(dot_rect(&p), local) {
                 return Some(Hit::Unset(p.row.path));
+            }
+            if let Some(i) = self.live_at(&p, local) {
+                return Some(Hit::Live(i));
             }
             if let Some((hit, _)) = targets(&p).into_iter().find(|&(_, r)| contains(r, local)) {
                 return Some(hit);

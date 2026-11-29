@@ -741,7 +741,8 @@ impl Widget for Stats {
 #[cfg(test)]
 mod tests;
 
-/// tonish's own reader of its GPU use, while the About area shows it.
+/// tonish's own reader of its GPU use, while the shell takes the figures
+/// tonish shows of itself.
 static OWN: std::sync::Mutex<Option<gpus::Own>> = std::sync::Mutex::new(None);
 
 /// tonish's own share of the GPU, from 0 to 1, and its bytes there; none

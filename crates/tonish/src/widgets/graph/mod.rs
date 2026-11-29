@@ -17,7 +17,11 @@
 //!
 //! A panel's graph zooms, through its [`Zoom`]: the window of what its
 //! widget keeps that it shows, which [`window`] reads.
+//!
+//! A graph takes shares of its height. A figure with no top of its own to
+//! be a share of, as a time has none, gets a round one from [`ceiling`].
 
+mod scale;
 mod zoom;
 
 use std::collections::VecDeque;
@@ -30,6 +34,7 @@ use super::sheet::{Sheet, inside};
 use super::{Align, grown};
 use crate::fonts::Face;
 
+pub(crate) use scale::ceiling;
 pub(crate) use zoom::{End, Span, View, Zoom};
 
 /// At the shipped size, the least distance between two columns: the

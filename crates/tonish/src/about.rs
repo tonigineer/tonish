@@ -1,13 +1,13 @@
 //! What the settings' About area shows of tonish as it runs: how it was
-//! built, its frames, CPU and memory, and the switches for drawing always
+//! built, its frames and its memory, and the switches for drawing always
 //! and the CPU alone. They live in statics, as the command line, the shell,
 //! the launcher and the area all set or read them.
 
 use std::collections::VecDeque;
 use std::fs;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::sync::lock;
 use jiff::Timestamp;
@@ -52,7 +52,6 @@ pub struct Figures {
     pub max_ms: f64,
     pub on: &'static str,
     pub gpu: Option<String>,
-    pub cpu: f32,
     /// tonish's own share of the GPU, from 0 to 1, and its bytes there.
     pub gpu_own: Option<(f32, u64)>,
     pub monitors: Vec<String>,
@@ -194,81 +193,52 @@ static FIGURES: Mutex<Option<Figures>> = Mutex::new(None);
 pub struct Sample {
     pub fps: f32,
     pub frame_ms: f32,
-    pub cpu: f32,
-    pub gpu: f32,
 }
 
-/// Five minutes of samples, two a second, of which the area draws the
-/// span chosen as [`BARS`] bars.
+/// How often a sample is taken while the figures show, and how many are
+/// kept: five minutes of them.
+pub const EVERY: Duration = Duration::from_millis(500);
 pub const KEPT: usize = 600;
-pub const BARS: usize = 24;
-/// The spans the area's bars can show, in seconds, by their names.
-pub const SPANS: [(usize, &str); 4] = [(10, "10 s"), (30, "30 s"), (60, "1 min"), (300, "5 min")];
-static SPAN: AtomicUsize = AtomicUsize::new(0);
 
-/// The span the bars show, by its place in [`SPANS`].
-pub fn span() -> usize {
-    SPAN.load(Ordering::Relaxed).min(SPANS.len() - 1)
+/// The samples so far, kept as a reader keeps its readings, for the graphs
+/// of the settings' About area.
+#[derive(Clone, Debug, Default)]
+pub struct Readings {
+    /// Oldest first, [`KEPT`] at the most.
+    pub kept: VecDeque<Sample>,
+    /// The samples taken since tonish started, those let go of too, the
+    /// newest the last of `kept`: a graph puts each in its column by its
+    /// count.
+    pub taken: u64,
+    /// When the newest was taken, which a sliding graph slides its columns
+    /// along from.
+    pub at: Option<Instant>,
 }
 
-pub fn set_span(i: usize) {
-    SPAN.store(i.min(SPANS.len() - 1), Ordering::Relaxed);
-}
-
-/// The span chosen, back from now, as [`BARS`] bars at most, oldest first.
-pub fn bars() -> Vec<Option<Sample>> {
-    let mut h = lock(&HISTORY);
-    bars_of(h.make_contiguous(), SPANS[span()].0)
-}
-
-/// The last `seconds` of `history` as [`BARS`] bars at most: each an equal
-/// stretch of it, the highest of the samples in that stretch, so that a
-/// short peak shows over five minutes as over ten seconds, and none for a
-/// stretch before the first sample, so that the bars span the span however
-/// little has been kept.
-fn bars_of(history: &[Sample], seconds: usize) -> Vec<Option<Sample>> {
-    // Two samples a second, and a bar for each where that is fewer than
-    // `BARS`.
-    let spanned = seconds * 2;
-    let n = BARS.min(spanned);
-    let first = history.len() as isize - spanned as isize;
-    (0..n)
-        .map(|j| {
-            let from = first + (j * spanned / n) as isize;
-            let to = first + ((j + 1) * spanned / n) as isize;
-            let stretch = &history[from.max(0) as usize..to.max(0) as usize];
-            let most = |f: fn(&Sample) -> f32| stretch.iter().map(f).fold(0.0, f32::max);
-            (!stretch.is_empty()).then(|| Sample {
-                fps: most(|s| s.fps),
-                frame_ms: most(|s| s.frame_ms),
-                cpu: most(|s| s.cpu),
-                gpu: most(|s| s.gpu),
-            })
-        })
-        .collect()
-}
-
-static HISTORY: Mutex<VecDeque<Sample>> = Mutex::new(VecDeque::new());
+static READINGS: Mutex<Readings> = Mutex::new(Readings {
+    kept: VecDeque::new(),
+    taken: 0,
+    at: None,
+});
 
 pub fn set_figures(f: Figures) {
     {
-        let mut h = lock(&HISTORY);
-        h.push_back(Sample {
+        let mut r = lock(&READINGS);
+        r.kept.push_back(Sample {
             fps: f.fps as f32,
             frame_ms: if f.fps > 0 { f.frame_ms as f32 } else { 0.0 },
-            cpu: f.cpu,
-            gpu: f.gpu_own.map_or(0.0, |(s, _)| s * 100.0),
         });
-        while h.len() > KEPT {
-            h.pop_front();
+        r.taken += 1;
+        r.at = Some(Instant::now());
+        while r.kept.len() > KEPT {
+            r.kept.pop_front();
         }
     }
     *lock(&FIGURES) = Some(f);
 }
 
-/// The samples come oldest first, at most [`KEPT`] of them.
-pub fn history() -> Vec<Sample> {
-    lock(&HISTORY).iter().copied().collect()
+pub fn readings() -> Readings {
+    lock(&READINGS).clone()
 }
 
 pub fn figures() -> Figures {
@@ -370,32 +340,6 @@ Anonymous:             0 kB
 ";
 
     #[test]
-    fn the_bars_span_the_span_chosen_each_the_highest_of_its_stretch() {
-        let at = |cpu: f32| Sample {
-            cpu,
-            ..Sample::default()
-        };
-        // Two and a half seconds kept, over ten: a bar for each half second,
-        // the first fifteen before anything was kept.
-        let short: Vec<_> = (0..5).map(|i| at(i as f32)).collect();
-        let bars = bars_of(&short, 10);
-        assert_eq!(bars.len(), 20);
-        assert!(bars[..15].iter().all(Option::is_none));
-        assert_eq!(bars[15].unwrap().cpu, 0.0);
-        assert_eq!(bars[19].unwrap().cpu, 4.0);
-        // Five minutes, as many bars as fit, each of 25 samples, and one
-        // sample's peak in the stretch it falls in.
-        let mut long = vec![at(10.0); KEPT];
-        long[KEPT - 30] = at(95.0);
-        let bars = bars_of(&long, 300);
-        assert_eq!(bars.len(), BARS);
-        assert_eq!(bars[BARS - 2].unwrap().cpu, 95.0);
-        assert!(bars.iter().flatten().filter(|b| b.cpu == 95.0).count() == 1);
-        // Ten seconds of five minutes: the last twenty samples only.
-        assert!(bars_of(&long, 10).iter().all(|b| b.unwrap().cpu == 10.0));
-    }
-
-    #[test]
     fn the_memory_s_parts_come_from_status_and_its_pieces_from_smaps() {
         let m = Mem::of(STATUS, SMAPS);
         assert_eq!((m.rss, m.anon, m.file, m.shmem), (30000, 20000, 8000, 2000));
@@ -430,16 +374,24 @@ Anonymous:             0 kB
         assert_eq!(classify("/usr/bin/tonish"), ("tonish".into(), 1));
     }
 
+    /// Counted from wherever the tests before left the count, which share
+    /// the samples where they run in one process.
     #[test]
-    fn the_page_keeps_only_the_samples_its_bars_show() {
+    fn the_samples_are_counted_and_the_oldest_go() {
+        let before = readings().taken;
         for fps in 0..KEPT + 5 {
             set_figures(Figures {
                 fps,
+                frame_ms: 2.5,
                 ..Figures::default()
             });
         }
-        let kept = history();
-        assert_eq!(kept.len(), KEPT);
-        assert_eq!(kept.last().unwrap().fps, (KEPT + 4) as f32);
+        let r = readings();
+        assert_eq!(r.taken, before + (KEPT + 5) as u64);
+        assert_eq!(r.kept.len(), KEPT);
+        let (oldest, newest) = (r.kept[0], r.kept[KEPT - 1]);
+        assert_eq!((oldest.fps, newest.fps), (5.0, (KEPT + 4) as f32));
+        assert_eq!(newest.frame_ms, 2.5);
+        assert!(r.at.is_some_and(|at| at.elapsed() < Duration::from_secs(10)));
     }
 }

@@ -20,6 +20,15 @@ use crate::widgets::{launcher, notifications, power};
 /// about as far as a flick of two fingers takes.
 const ZOOM_PIXELS: f32 = 40.0;
 
+/// `scroll` as the notches that zoom a graph. A touchpad's pixels zoom too,
+/// as notches: a zoom has no rows for the fingers to follow.
+pub(super) fn zoom_notches(scroll: Scroll) -> f32 {
+    match scroll {
+        Scroll::Steps(steps) => steps,
+        Scroll::Pixels(pixels) => pixels / ZOOM_PIXELS,
+    }
+}
+
 fn reply(text: impl Into<String>) -> Reply {
     Reply {
         text: text.into(),
@@ -123,6 +132,7 @@ impl App for Shell {
             self.redraw_window();
         }
         self.refresh_about();
+        self.slide_window();
         if crate::widgets::tray::changed() {
             self.redraw_widget(crate::widgets::tray::NAME);
             // A menu the tray's thread read, for the panel.
@@ -236,6 +246,7 @@ impl App for Shell {
             self.power_due(),
             restart,
             self.live_due.filter(|_| self.live()),
+            self.slide_due,
             self.away
                 .zip(self.close_after())
                 .map(|(since, after)| since + after),
@@ -388,7 +399,7 @@ impl App for Shell {
 
     fn scrolled(&mut self, on: On, at: (f32, f32), scroll: Scroll, shift: Option<bool>) {
         if on == On::Window {
-            self.window_scrolled(at, scroll);
+            self.window_scrolled(at, scroll, shift);
             return;
         }
         if self.indicator_scrolled(on, at, scroll) || self.column_scrolled(on) {
@@ -419,12 +430,8 @@ impl App for Shell {
         }
         // Shift and the wheel over a graph on a widget's panel zoom it, and
         // the wheel alone where Shift can't be known, as on a card that
-        // doesn't have the keyboard. A touchpad's pixels zoom too, as
-        // notches: a zoom has no rows for the fingers to follow.
-        let notches = match scroll {
-            Scroll::Steps(steps) => steps,
-            Scroll::Pixels(pixels) => pixels / ZOOM_PIXELS,
-        };
+        // doesn't have the keyboard.
+        let notches = zoom_notches(scroll);
         if self.on_active(on)
             && matches!(self.content, Content::Widget(_))
             && shift != Some(false)

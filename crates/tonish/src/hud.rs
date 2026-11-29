@@ -87,7 +87,6 @@ impl Hud {
     /// which draw only to show them.
     pub fn figures(&mut self, now: Instant) -> crate::about::Figures {
         self.forget(now);
-        self.cpu.update(now);
         let frames: Vec<_> = (self.frames.iter())
             .filter(|(_, on, _)| !matches!(on, On::Popup(_) | On::Window))
             .collect();
@@ -111,7 +110,6 @@ impl Hud {
                 None => "nothing yet",
             },
             gpu: self.gpu.clone(),
-            cpu: self.cpu.percent,
             gpu_own: None,
             monitors: Vec::new(),
             mem: crate::about::Mem::read(),

@@ -5,17 +5,20 @@
 //! large it was last drawn and which monitor it is on.
 
 use std::collections::HashMap;
+use std::time::Instant;
 
-use engine::{Button, Cursor, Key, On, OutputId, Paint, Scroll, WindowSpec};
+use engine::{Button, Cursor, Key, On, OutputId, Paint, Redraw, Scroll, WindowSpec};
 use jiff::Zoned;
 use renderer::{Point, Rect};
 use tracing::info;
 
+use super::app::zoom_notches;
 use super::{DEMO_FPS, Monitor, Shell};
 use crate::icons::symbols::Symbols;
 use crate::ipc::SettingsAction;
 use crate::settings;
 use crate::widgets::Pen;
+use crate::widgets::graph::SLIDE_EVERY;
 
 /// The window's class behind the engine's prefix, `tonish-settings`, which
 /// a compositor's window rules name, such as one that floats it.
@@ -219,11 +222,18 @@ impl Shell {
         self.respond(response);
     }
 
-    pub(super) fn window_scrolled(&mut self, at: (f32, f32), scroll: Scroll) {
+    /// Shift and the wheel over a graph of the About area zoom it, and the
+    /// wheel alone where Shift can't be known, as on a widget's panel; any
+    /// other wheel scrolls.
+    pub(super) fn window_scrolled(&mut self, at: (f32, f32), scroll: Scroll, shift: Option<bool>) {
         let Some(rect) = self.window_rect() else {
             return;
         };
-        if self.settings.scroll(at, rect, scroll, &self.changes) {
+        let notches = zoom_notches(scroll);
+        let zoomed = shift != Some(false)
+            && notches != 0.0
+            && self.settings.zoom(at, rect, notches, &self.changes);
+        if zoomed || self.settings.scroll(at, rect, scroll, &self.changes) {
             self.redraw_also(On::Window);
         }
     }
@@ -245,8 +255,33 @@ impl Shell {
         }
     }
 
+    /// The window again once the About area's graphs have slid on, as
+    /// often as a panel's graph slides, while one of them follows now. On a
+    /// timer rather than at the compositor's frames: the window may be as
+    /// large as the monitor, and a graph glides at ten draws a second.
+    pub(super) fn slide_window(&mut self) {
+        if self.window.is_none() || !self.settings.sliding() {
+            self.slide_due = None;
+            return;
+        }
+        let now = Instant::now();
+        // A draw for another reason, as at each of tonish's figures, slides
+        // them too, and the next is due a slide after it, rather than just
+        // after it as well.
+        let drawing = match &self.redraw {
+            Redraw::Everything => true,
+            Redraw::Surfaces(ons) => ons.contains(&On::Window),
+            Redraw::Nothing => false,
+        };
+        if !drawing && self.slide_due.is_some_and(|due| due > now) {
+            return;
+        }
+        self.slide_due = Some(now + SLIDE_EVERY);
+        self.redraw_window();
+    }
+
     /// Whether the settings move by themselves: a part that eases to where
-    /// it was scrolled, or a setting's animation.
+    /// it was scrolled, a setting's animation, or a graph that zooms.
     pub(super) fn window_moving(&self) -> bool {
         self.window.is_some() && (self.settings.moving() || self.settings.animating())
     }
@@ -258,7 +293,7 @@ impl Shell {
             .filter(|fps| *fps > 0.0);
         // A setting's animation alone looks no smoother at more, and a
         // window may be as large as the monitor, which at a fast monitor's
-        // rate costs the GPU.
+        // rate costs the GPU. A graph's zoom is held to it for that cost.
         if self.settings.animating() && !self.settings.moving() {
             return Some(fps.map_or(DEMO_FPS, |f| f.min(DEMO_FPS)));
         }

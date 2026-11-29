@@ -1,9 +1,13 @@
 //! The settings' window: what opens and closes it, the monitor whose
 //! settings it shows, and the events on it.
 
+use std::time::Duration;
+
 use engine::{Cursor, Key, Scroll};
 
 use super::*;
+use crate::about::{self, Figures};
+use crate::widgets::graph::SLIDE_EVERY;
 use crate::widgets::launcher;
 
 /// DP-1 with the shipped font, and DP-3 with one twice as large, which the
@@ -23,6 +27,21 @@ fn on_two_monitors() -> Shell {
 fn columns(shell: &mut Shell) -> usize {
     draw_window(shell, BETWEEN);
     shell.settings.columns_on(BETWEEN)
+}
+
+/// The samples a graph of the About area opens on: a minute's, two a
+/// second.
+const MINUTE: usize = 120;
+
+/// The settings on their About area, its graphs in sight and drawn, in a
+/// window of the size it asks for; and the middle of each graph on it, of
+/// the frames a second and of the frame time.
+fn about_opened() -> (Shell, [(f32, f32); 2]) {
+    let mut shell = settings_opened(800.0);
+    let size = window_size(&shell);
+    let graphs = [0, 1].map(|i| shell.settings.plot_on(i, window_box(size)));
+    draw_window(&mut shell, size);
+    (shell, graphs)
 }
 
 #[test]
@@ -208,6 +227,93 @@ fn the_wheel_over_the_window_scrolls_the_part_it_shows() {
     assert!(shell.animating(WINDOW));
     shell.scrolled(WINDOW, over, Scroll::Pixels(-10_000.0), None);
     assert!(!shell.animating(WINDOW), "at its top, at once");
+}
+
+/// As on a widget's panel. The wheel alone scrolls the part, over a graph
+/// as anywhere on the window.
+#[test]
+fn shift_and_the_wheel_over_a_plot_zoom_it_and_the_wheel_alone_scrolls() {
+    let (mut shell, [fps, _]) = about_opened();
+    assert!(!shell.animating(WINDOW), "at rest");
+    shell.scrolled(WINDOW, fps, Scroll::Steps(-1.0), Some(true));
+    assert!(shell.animating(WINDOW), "its springs on their way");
+    assert_eq!(shell.settings.plot_span(0).0, 89, "a notch in");
+    assert_eq!(shell.settings.plot_span(1).0, MINUTE, "the other as it was");
+    // A touchpad's fingers zoom as notches do.
+    shell.scrolled(WINDOW, fps, Scroll::Pixels(40.0), Some(true));
+    assert_eq!(shell.settings.plot_span(0).0, MINUTE, "a notch out again");
+    assert!(!shell.animating(WINDOW));
+    shell.scrolled(WINDOW, fps, Scroll::Steps(-1.0), Some(false));
+    assert_eq!(shell.settings.plot_span(0).0, MINUTE, "not zoomed");
+    assert!(shell.animating(WINDOW), "the part eases up instead");
+}
+
+/// As in a window that doesn't have the keyboard. Beside the graphs, that
+/// wheel scrolls.
+#[test]
+fn where_shift_cannot_be_known_the_wheel_over_a_plot_zooms() {
+    let (mut shell, [_, time]) = about_opened();
+    shell.scrolled(WINDOW, time, Scroll::Steps(-1.0), None);
+    assert!(shell.animating(WINDOW));
+    assert_eq!(shell.settings.plot_span(1).0, 89);
+    let (mut shell, [_, time]) = about_opened();
+    shell.scrolled(WINDOW, (time.0, 30.0), Scroll::Steps(-1.0), None);
+    assert_eq!(shell.settings.plot_span(1).0, MINUTE, "over the title");
+}
+
+/// Until its springs rest, and no longer, as the frames step them: at 60
+/// frames a second at the most, as for a setting's animation, since the
+/// window may be as large as the monitor.
+#[test]
+fn the_window_draws_at_every_frame_while_a_plot_zooms() {
+    let (mut shell, [fps, _]) = about_opened();
+    shell.scrolled(WINDOW, fps, Scroll::Steps(-1.0), Some(true));
+    assert_eq!(shell.max_fps(WINDOW), Some(DEMO_FPS));
+    let start = Instant::now();
+    let mut drawn = 0;
+    while shell.animating(WINDOW) {
+        assert!(start.elapsed() < Duration::from_secs(3), "never at rest");
+        std::thread::sleep(Duration::from_millis(16));
+        paint(&mut shell, WINDOW);
+        drawn += 1;
+    }
+    assert!(drawn > 10, "{drawn}");
+}
+
+/// Ten times a second, as a panel with a graph is, between the figures
+/// taken twice a second, so that the columns glide; and no more often than
+/// the figures once every graph stands in the past, or the window closed.
+#[test]
+fn the_window_is_drawn_again_as_the_about_area_s_plots_slide() {
+    for fps in 0..300 {
+        about::set_figures(Figures {
+            fps,
+            ..Figures::default()
+        });
+    }
+    let (mut shell, graphs) = about_opened();
+    shell.to_redraw();
+    let due = shell.slide_due.expect("a slide is due");
+    assert!(due <= Instant::now() + SLIDE_EVERY);
+    assert!(shell.wake().is_some_and(|wake| wake <= due));
+    std::thread::sleep(SLIDE_EVERY + Duration::from_millis(50));
+    assert!(redraws(&mut shell, WINDOW), "slid on");
+    // Into the past, round the middle of the minute: one stands, the other
+    // still slides.
+    shell.scrolled(WINDOW, graphs[0], Scroll::Steps(-1.0), Some(true));
+    assert!(!shell.settings.plot_span(0).1);
+    shell.to_redraw();
+    assert!(shell.slide_due.is_some());
+    shell.scrolled(WINDOW, graphs[1], Scroll::Steps(-1.0), Some(true));
+    shell.to_redraw();
+    assert_eq!(shell.slide_due, None, "both stand");
+    // Following now again, and the window closed.
+    shell.scrolled(WINDOW, graphs[1], Scroll::Steps(20.0), Some(true));
+    shell.to_redraw();
+    assert!(shell.slide_due.is_some());
+    shell.message("settings close");
+    shell.to_redraw();
+    assert_eq!(shell.slide_due, None);
 }
 
 #[test]

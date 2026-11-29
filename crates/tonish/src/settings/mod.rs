@@ -87,6 +87,22 @@ impl Settings {
         (card[0].x + (a.x + b.x) / 2.0, card[0].y + (a.y + b.y) / 2.0)
     }
 
+    /// As [`Settings::field_on`], the middle of the graph of the About
+    /// area's figure `i`.
+    pub(crate) fn plot_on(&mut self, i: usize, card: [Point; 2]) -> (f32, f32) {
+        let size = (card[1].x - card[0].x, card[1].y - card[0].y);
+        let [a, b] = board::plot_frames(&tests::show_on(self, size, "about.now"))[i];
+        (card[0].x + (a.x + b.x) / 2.0, card[0].y + (a.y + b.y) / 2.0)
+    }
+
+    /// For the shell's tests: how many samples the graph of the About
+    /// area's figure `i` spans once its zoom has come to rest, and whether
+    /// it follows now.
+    pub(crate) fn plot_span(&mut self, i: usize) -> (usize, bool) {
+        let zoom = &mut self.plots.0[i];
+        (zoom.rest().places, zoom.following())
+    }
+
     /// The middle of family `i`'s line in the open list of fonts, in the
     /// window `card`.
     pub(crate) fn font_item_on(&self, i: usize, card: [Point; 2]) -> (f32, f32) {
@@ -248,6 +264,10 @@ pub struct Settings {
     hovered: Option<Hit>,
     /// Where the pointer is on the window, while it is on it.
     pointer: Option<(f32, f32)>,
+    /// The zooms of the About area's graphs, and whether the graphs were in
+    /// sight as the window was last drawn.
+    plots: board::Plots,
+    plotted: bool,
 }
 
 impl Settings {
@@ -262,9 +282,17 @@ impl Settings {
         self.area == areas::ABOUT && !self.searching()
     }
 
-    /// The motions' animation runs while it is in sight.
+    /// The motions' animation runs while it is in sight, and a graph of
+    /// the About area zooms until it has come to rest.
     pub fn animating(&self) -> bool {
-        self.staged
+        self.staged || (self.plotted && self.plots.moving())
+    }
+
+    /// Whether a graph of the About area slides as time passes: one in
+    /// sight that follows now, which has the window drawn as often as a
+    /// panel's graph slides.
+    pub fn sliding(&self) -> bool {
+        self.live() && self.plotted && self.plots.following()
     }
 
     pub fn holding(&self) -> bool {
@@ -285,7 +313,10 @@ impl Settings {
     /// the cursor that says so.
     pub fn pressable(&self, at: (f32, f32), card: [Point; 2], changes: &Changes) -> bool {
         let (local, size) = local(at, card);
-        !matches!(self.hit(local, size, changes), None | Some(Hit::Sheet))
+        !matches!(
+            self.hit(local, size, changes),
+            None | Some(Hit::Sheet | Hit::Plot(_))
+        )
     }
 
     /// The pointer moved to `at` on the window `card`, or with `None` left
@@ -296,6 +327,8 @@ impl Settings {
         let (local, size) = local(at.unwrap_or((-1.0, -1.0)), card);
         let hit = at.and_then(|_| self.hit(local, size, changes));
         let mut changed = std::mem::replace(&mut self.hovered, hit) != hit;
+        // A graph lights the column under the pointer, another as it moves.
+        changed |= matches!(hit, Some(Hit::Plot(_)));
         // A slider held keeps its own, wherever the drag goes.
         if !self.sheet_open()
             && self.held.is_none()
@@ -315,6 +348,26 @@ impl Settings {
             changed = true;
         }
         changed
+    }
+
+    /// The wheel's `notches` at `at` on the window `card`, down being
+    /// positive, zoom the graph of the About area under the pointer, as
+    /// [`Widget::zoom_panel`](crate::widgets::Widget::zoom_panel) zooms a
+    /// panel's. Returns whether a graph was there, which keeps the wheel
+    /// from scrolling the part too.
+    pub fn zoom(
+        &mut self,
+        at: (f32, f32),
+        card: [Point; 2],
+        notches: f32,
+        changes: &Changes,
+    ) -> bool {
+        let (local, size) = local(at, card);
+        let Some(Hit::Plot(i) | Hit::Live(i)) = self.hit(local, size, changes) else {
+            return false;
+        };
+        self.plots.0[i].wheel(notches, at.0);
+        true
     }
 
     /// A press at `at` on the window `card`, on a monitor `screen` large.
@@ -408,6 +461,11 @@ impl Settings {
                 Response::Unset(row_of(path).map_or(vec![path], Row::paths))
             }
             Some(Hit::Area(i)) => {
+                // The About area left, its graphs open as they first did
+                // once it shows again, as a panel's does once it closed.
+                if i != self.area {
+                    self.plots.reset();
+                }
                 self.area = i;
                 // An area picked shows itself, in place of what the search
                 // found and without the sidebar over it.
@@ -430,8 +488,9 @@ impl Settings {
                 self.press_search(local.0);
                 Response::Redraw
             }
-            Some(Hit::Span(i)) => {
-                crate::about::set_span(i);
+            Some(Hit::Plot(_)) => Response::Nothing,
+            Some(Hit::Live(i)) => {
+                self.plots.0[i].live();
                 Response::Redraw
             }
             Some(Hit::MemPart(i)) => {

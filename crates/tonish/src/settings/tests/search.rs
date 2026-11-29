@@ -3,7 +3,7 @@
 use super::*;
 
 /// Typed into the search's field, pressed first, in a window as it opens.
-fn search(s: &mut Settings, words: &str) {
+pub(super) fn search(s: &mut Settings, words: &str) {
     let config = Config::default();
     let field = amid(s.search_rect());
     assert_eq!(s.hit(field, FLOATING, &none()), Some(Hit::Search));

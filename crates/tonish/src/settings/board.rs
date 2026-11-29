@@ -1,29 +1,28 @@
 //! The About area's blocks, each drawn whole across its group rather than
-//! as a row of a label and a control: the build, the figures as tiles with
-//! the span chosen of their past as bars, and the memory in its parts.
+//! as a row of a label and a control: the build, the figures as tiles, each
+//! over a graph of its past as the widgets' panels draw theirs, and the
+//! memory in its parts.
+
+use std::time::Instant;
 
 use renderer::{Circle, Point, Rgba, RoundedRect, Shape, Window};
 
 use super::areas::{Board, Control};
 use super::draw::Card;
-use super::layout::{Placed, rect};
+use super::layout::{Hit, Placed, contains, rect};
 use super::*;
-use crate::about::{self, Sample};
-use crate::fonts::{Face, Family};
+use crate::about::{self, Readings, Sample};
+use crate::fonts::{Face, Family, SHIPPED};
 use crate::widgets::Align;
+use crate::widgets::graph::{self, Graph, Series, Under, Zoom};
+use crate::widgets::sheet::Sheet;
 
 impl Settings {
-    pub(super) fn draw_board(
-        &self,
-        card: &mut Card,
-        p: &Placed,
-        b: Board,
-        config: &crate::config::Config,
-    ) {
+    pub(super) fn draw_board(&mut self, card: &mut Card, p: &Placed, b: Board, now: Instant) {
         let k = self.m.small() / 10.5;
         let (x0, x1) = (p.group[0].x + self.m.inset(), p.group[1].x - self.m.inset());
         let y0 = p.top() + 2.0;
-        let r = rect(x0, y0, x1, y0 + b.height(self.m));
+        let r = rect(x0, y0, x1, y0 + b.height(self.m, x1 - x0));
         let m = self.m;
         let family = self
             .measured
@@ -32,16 +31,10 @@ impl Settings {
         let bold = crate::fonts::pattern(family, 800);
         match b {
             Board::Build => build(card, r, k, m, &bold),
-            Board::Now => {
-                let lit = match self.hovered {
-                    Some(super::layout::Hit::Span(i)) => Some(i),
-                    _ => None,
-                };
-                now(card, r, k, m, config.controls.choice, lit)
-            }
+            Board::Now => self.draw_now(card, p, k, now),
             Board::Memory => {
                 let lit = match self.hovered {
-                    Some(super::layout::Hit::MemPart(i)) => Some(i),
+                    Some(Hit::MemPart(i)) => Some(i),
                     _ => None,
                 };
                 memory(card, r, k, &bold, lit, self.mem_scroll)
@@ -49,6 +42,8 @@ impl Settings {
         }
     }
 }
+
+// ── The build ────────────────────────────────────────────────────────────────
 
 /// A pill with `text` in it, whose left end is at `x` and middle at `y`.
 /// Returns its right end.
@@ -217,146 +212,220 @@ fn github_mark(side: f32, scale: f32, color: Rgba) -> Option<std::sync::Arc<rend
     Some(p)
 }
 
+// ── The figures ──────────────────────────────────────────────────────────────
+
+/// A tile of the Now block, before scaling by `k`: its height, the room
+/// it keeps inside its sides, how far down its graph's frame starts, under
+/// its name, its number and the line under them, and the room under the
+/// frame, which the graph's times and the line under them take. And the
+/// room between two tiles.
+const TILE: f32 = 160.0;
+const TILE_PAD: f32 = 11.0;
+const TILE_HEAD: f32 = 64.0;
+const TILE_FOOT: f32 = 36.0;
+const TILE_GAP: f32 = 8.0;
+/// The narrowest a tile is beside another, before scaling by `k`. In a
+/// narrower one the scale's marks would leave the graph too few columns to
+/// tell a minute's moments apart, so the tiles lie one under the other.
+const TILE_LEAST: f32 = 240.0;
+/// The seconds a plot opens with: the last minute, as the system's panel's
+/// graph does as shipped.
+const OPENING: f32 = 60.0;
+
+/// A figure's past, as the graph on its tile shows it.
+#[derive(Clone, Copy)]
+struct Plot {
+    pick: fn(&Sample) -> f32,
+    /// The least the top of its scale is, in the figure's unit: at rest
+    /// the figure's noise would fill the graph otherwise.
+    least: f32,
+    /// How many places its values are written to, and their unit.
+    places: usize,
+    unit: &'static str,
+}
+
+impl Plot {
+    fn write(&self, value: f32) -> String {
+        let places = self.places;
+        format!("{value:.places$}")
+    }
+}
+
+/// The figures' plots, in the order of their tiles and their zooms: frames
+/// a second and frame time.
+const PLOTS: [Plot; 2] = [
+    Plot {
+        pick: |s| s.fps,
+        least: 50.0,
+        places: 0,
+        unit: "fps",
+    },
+    Plot {
+        pick: |s| s.frame_ms,
+        least: 1.0,
+        places: 2,
+        unit: "ms",
+    },
+];
+
+/// The plots' zooms, each figure's its own, in the order of [`PLOTS`].
+#[derive(Debug)]
+pub(super) struct Plots(pub(super) [Zoom; PLOTS.len()]);
+
+impl Default for Plots {
+    fn default() -> Self {
+        let every = about::EVERY.as_secs_f32();
+        let opening = (OPENING / every).round() as usize;
+        Self(PLOTS.map(|_| Zoom::new("about", opening, every, about::KEPT)))
+    }
+}
+
+impl Plots {
+    /// Back to the span they open with, following now, as a panel's graph
+    /// is once its panel has closed.
+    pub(super) fn reset(&mut self) {
+        self.0.iter_mut().for_each(Zoom::reset);
+    }
+
+    pub(super) fn moving(&self) -> bool {
+        self.0.iter().any(Zoom::moving)
+    }
+
+    /// Whether any follows now, whose columns then slide as time passes.
+    pub(super) fn following(&self) -> bool {
+        self.0.iter().any(Zoom::following)
+    }
+}
+
+/// How many of the Now block's tiles lie side by side in a block `width`
+/// wide.
+fn tiles_across(width: f32, k: f32) -> usize {
+    if (width - TILE_GAP * k) / 2.0 >= TILE_LEAST * k {
+        2
+    } else {
+        1
+    }
+}
+
+/// The Now block's height, `width` wide.
+pub(super) fn now_height(width: f32, k: f32) -> f32 {
+    let rows = PLOTS.len().div_ceil(tiles_across(width, k)) as f32;
+    (rows * TILE + (rows - 1.0) * TILE_GAP + 4.0) * k
+}
+
+/// The Now block's tiles in row `p`, in the order of [`PLOTS`]: side by
+/// side, or one under the other in a narrow block.
+fn tiles(p: &Placed) -> [[Point; 2]; PLOTS.len()] {
+    // As `draw_board` places the block.
+    let k = p.m.small() / 10.5;
+    let (x0, x1) = (p.group[0].x + p.m.inset(), p.group[1].x - p.m.inset());
+    let y0 = p.top() + 2.0;
+    let across = tiles_across(x1 - x0, k);
+    let gap = TILE_GAP * k;
+    let w = (x1 - x0 - gap * (across - 1) as f32) / across as f32;
+    let h = TILE * k;
+    std::array::from_fn(|i| {
+        let x = x0 + (i % across) as f32 * (w + gap);
+        let y = y0 + (i / across) as f32 * (h + gap);
+        rect(x, y, x + w, y + h)
+    })
+}
+
+/// The frame of the graph on `tile`, which the drawing, the pointer and
+/// the wheel all take from here, so that they agree on where it is.
+fn plot_frame([a, b]: [Point; 2], k: f32) -> [Point; 2] {
+    let pad = TILE_PAD * k;
+    rect(
+        a.x + pad,
+        a.y + TILE_HEAD * k,
+        b.x - pad,
+        b.y - TILE_FOOT * k,
+    )
+}
+
+/// Each plot's frame in row `p`, in the order of [`PLOTS`].
+pub(super) fn plot_frames(p: &Placed) -> [[Point; 2]; PLOTS.len()] {
+    let k = p.m.small() / 10.5;
+    tiles(p).map(|tile| plot_frame(tile, k))
+}
+
+/// What a tile says over its graph.
 struct Tile<'a> {
     label: &'a str,
     value: String,
     unit: &'a str,
     under: String,
-    /// A bar for each stretch of the span, none where nothing was kept.
-    bars: Option<Vec<Option<f32>>>,
 }
 
-/// How high the row of the span's selector is over the Now block's tiles.
-pub(super) const SPAN_ROW: f32 = 30.0;
-
-/// The boxes of the span's choices in a Now block that ends at `x1` and
-/// whose top is `y0`, at its top right.
-pub(super) fn span_rects(x1: f32, y0: f32, k: f32) -> Vec<[Point; 2]> {
-    let seg = 52.0 * k;
-    let n = about::SPANS.len();
-    let start = x1 - seg * n as f32;
-    (0..n)
-        .map(|i| {
-            let x = start + i as f32 * seg;
-            rect(x, y0, x + seg, y0 + crate::looks::CHOICE)
+impl Settings {
+    /// The plot whose Live button is at `local` in row `p`: the button
+    /// shows only on a plot that no longer follows now, which the window,
+    /// not the row, knows.
+    pub(super) fn live_at(&self, p: &Placed, local: (f32, f32)) -> Option<usize> {
+        if !matches!(p.row.control, Control::Board(Board::Now)) {
+            return None;
+        }
+        let size = p.m.small() / 10.5 * SHIPPED;
+        (plot_frames(p).into_iter().enumerate()).find_map(|(i, frame)| {
+            let button = graph::live_button(frame, size);
+            (!self.plots.0[i].following() && contains(button, local)).then_some(i)
         })
-        .collect()
-}
+    }
 
-fn now(
-    card: &mut Card,
-    [a, b]: [Point; 2],
-    k: f32,
-    _m: Metrics,
-    look: crate::looks::Look,
-    lit: Option<usize>,
-) {
-    let f = about::figures();
-    // The span's selector, in the window's own choices.
-    let spans = span_rects(b.x, a.y, k);
-    let [s0, _] = spans[0];
-    let words: Vec<&str> = about::SPANS.iter().map(|(_, w)| *w).collect();
-    let width = 52.0 * k * words.len() as f32;
-    let ink = card.looks();
-    crate::looks::choice(
-        card.scene,
-        card.pen,
-        look,
-        card.at(s0.x, s0.y),
-        width,
-        &words,
-        Some(about::span()),
-        lit,
-        ink,
-    );
-    let at = card.at(a.x, a.y + crate::looks::CHOICE / 2.0);
-    card.write("The last", at, Align::Start, 10.0 * k, card.ink(0.45));
-    let a = Point::new(a.x, a.y + SPAN_ROW * k);
-    let history = about::bars();
-    let series = |pick: fn(&Sample) -> f32| {
-        Some(
-            history
-                .iter()
-                .map(|s| s.as_ref().map(pick))
-                .collect::<Vec<_>>(),
-        )
-    };
-    // NVIDIA's renderer names end in the bus and the instruction set after
-    // slashes, and Mesa's in the driver, LLVM and DRM versions in brackets,
-    // none of which a tile has room for.
-    let gpu = (f.gpu.as_deref()).map(|g| g.split(['/', '(']).next().unwrap_or(g).trim());
-    let on = match (f.fps, f.on, gpu) {
-        (0, _, Some(g)) => format!("idle · {g}"),
-        (0, _, None) => "idle · no GPU".into(),
-        (_, "GPU", Some(g)) => format!("on the GPU · {g}"),
-        _ => "on the CPU".into(),
-    };
-    let tiles = [
-        Tile {
-            label: "FRAMES A SECOND",
-            value: f.fps.to_string(),
-            unit: "fps",
-            under: on,
-            bars: series(|s| s.fps),
-        },
-        Tile {
-            label: "FRAME TIME",
-            value: if f.fps == 0 {
-                "–".into()
-            } else {
-                format!("{:.2}", f.frame_ms)
+    fn draw_now(&mut self, card: &mut Card, p: &Placed, k: f32, now: Instant) {
+        let f = about::figures();
+        // NVIDIA's renderer names end in the bus and the instruction set after
+        // slashes, and Mesa's in the driver, LLVM and DRM versions in brackets,
+        // none of which a tile has room for.
+        let gpu = (f.gpu.as_deref()).map(|g| g.split(['/', '(']).next().unwrap_or(g).trim());
+        let on = match (f.fps, f.on, gpu) {
+            (0, _, Some(g)) => format!("idle · {g}"),
+            (0, _, None) => "idle · no GPU".into(),
+            (_, "GPU", Some(g)) => format!("on the GPU · {g}"),
+            _ => "on the CPU".into(),
+        };
+        let [fps, frame] = PLOTS;
+        let heads = [
+            Tile {
+                label: "FRAMES A SECOND",
+                value: fps.write(f.fps as f32),
+                unit: fps.unit,
+                under: on,
             },
-            unit: if f.fps == 0 { "" } else { "ms" },
-            under: if f.fps == 0 {
-                "nothing drawn".into()
-            } else {
-                format!("at most {:.2} ms", f.max_ms)
-            },
-            bars: series(|s| s.frame_ms),
-        },
-        Tile {
-            label: "CPU",
-            value: format!("{:.1}", f.cpu),
-            unit: "%",
-            under: "of one core, every thread".into(),
-            bars: series(|s| s.cpu),
-        },
-        match f.gpu_own {
-            Some((share, bytes)) => Tile {
-                label: "GPU",
-                value: format!("{:.1}", share * 100.0),
-                unit: "%",
-                under: format!("{} on the GPU", crate::units::mib(bytes / 1024)),
-                bars: series(|s| s.gpu),
-            },
-            None => Tile {
-                label: "GPU",
-                value: "–".into(),
-                unit: "",
-                under: if about::cpu_only() {
-                    "none, drawing on the CPU".into()
+            Tile {
+                label: "FRAME TIME",
+                value: if f.fps == 0 {
+                    "–".into()
                 } else {
-                    "nothing counts its use".into()
+                    frame.write(f.frame_ms as f32)
                 },
-                bars: None,
+                unit: if f.fps == 0 { "" } else { frame.unit },
+                under: if f.fps == 0 {
+                    "nothing drawn".into()
+                } else {
+                    format!("at most {} {}", frame.write(f.max_ms as f32), frame.unit)
+                },
             },
-        },
-    ];
-    let gap = 8.0 * k;
-    let w = (b.x - a.x - gap) / 2.0;
-    let h = 84.0 * k;
-    for (i, tile) in tiles.iter().enumerate() {
-        let x = a.x + (i % 2) as f32 * (w + gap);
-        let y = a.y + (i / 2) as f32 * (h + gap);
-        draw_tile(card, rect(x, y, x + w, y + h), tile, k);
+        ];
+        let readings = about::readings();
+        let pointer = match self.hovered {
+            Some(Hit::Plot(_)) => self.pointer.map(|(x, y)| Point::new(x, y)),
+            _ => None,
+        };
+        self.plotted = true;
+        let frames = plot_frames(p);
+        for (i, (tile, r)) in heads.iter().zip(tiles(p)).enumerate() {
+            draw_head(card, r, tile, k);
+            let plot = (PLOTS[i], &mut self.plots.0[i]);
+            draw_plot(card, frames[i], k, plot, &readings, (pointer, now));
+        }
     }
 }
 
-fn draw_tile(card: &mut Card, r: [Point; 2], tile: &Tile, k: f32) {
+fn draw_head(card: &mut Card, r: [Point; 2], tile: &Tile, k: f32) {
     let [a, b] = r;
-    let (t, fade) = (card.pen.theme.clone(), card.fade);
     card.fill(r, 10.0 * k, card.ink(0.045));
-    let pad = 11.0 * k;
+    let pad = TILE_PAD * k;
     let x = a.x + pad;
     let label = card.at(x, a.y + 14.0 * k);
     card.write(tile.label, label, Align::Start, 8.5 * k, card.ink(0.45));
@@ -373,37 +442,81 @@ fn draw_tile(card: &mut Card, r: [Point; 2], tile: &Tile, k: f32) {
     let under = card.pen.fit_in(Family::Sans, &tile.under, room, size);
     let at = card.at(x, a.y + 54.0 * k);
     card.write(&under, at, Align::Start, size, card.ink(0.5));
-    let Some(bars) = &tile.bars else {
-        return;
-    };
-    let (y0, y1) = (a.y + 63.0 * k, b.y - 9.0 * k);
-    // As many slots as the span has bars, the whole span across the tile.
-    let n = bars.len().max(1);
-    let step = room / n as f32;
-    let most = bars.iter().flatten().copied().fold(0.0f32, f32::max);
-    for slot in 0..n {
-        let bx = x + slot as f32 * step;
-        let v = bars.get(slot).copied().flatten();
-        let share = match v {
-            Some(v) if most > 0.0 => (v / most).clamp(0.0, 1.0),
-            _ => 0.0,
-        };
-        let top = y1 - (y1 - y0) * share;
-        let latest = slot == n - 1 && v.is_some();
-        let color = match (v, latest) {
-            (None, _) => t.on_surface.alpha(0.05 * fade),
-            (Some(_), true) => t.primary.alpha(fade),
-            (Some(_), false) => t.primary.alpha(0.45 * fade),
-        };
-        let w = (step - 1.6 * k).max(1.0);
-        card.scene.push(RoundedRect {
-            p0: card.at(bx, top.min(y1 - 1.5 * k)),
-            p1: card.at(bx + w, y1),
-            radii: [w.min(2.0 * k) / 2.0; 4],
-            color,
-        });
-    }
 }
+
+/// `plot`'s graph on `frame`, as the system's panel draws its own: the
+/// window its `zoom` shows of `readings` at `now`, sliding along while it
+/// follows now, with the column under `pointer` lit, and the line under it.
+fn draw_plot(
+    card: &mut Card,
+    frame: [Point; 2],
+    k: f32,
+    (plot, zoom): (Plot, &mut Zoom),
+    readings: &Readings,
+    (pointer, now): (Option<Point>, Instant),
+) {
+    let every = about::EVERY.as_secs_f32();
+    let shift = readings.at.map_or(1.0, |at| {
+        (now.saturating_duration_since(at).as_secs_f32() / every).clamp(0.0, 1.0)
+    });
+    let span = zoom.window(now);
+    let (taken, n) = (readings.taken, span.places);
+    let end = span.end.of(taken);
+    // The sample sliding out of the graph too, as the newest slides in.
+    let values: Vec<Option<f32>> = (graph::window(&readings.kept, taken, n + 1, end).iter())
+        .map(|s| s.as_ref().map(plot.pick))
+        .collect();
+    let highest = |values: &[Option<f32>]| values.iter().flatten().copied().fold(0.0, f32::max);
+    // Of the samples the window shows, without the one sliding out, so
+    // that the scale holds still for as long as they do.
+    let top = graph::ceiling(highest(&values[1..]), plot.least);
+    let shares: Vec<Option<f32>> = values.iter().map(|v| v.map(|v| v / top)).collect();
+    let labels = [top / 2.0, top].map(|v| v.to_string());
+    let marks = [(0.0, "0"), (0.5, &*labels[0]), (1.0, &*labels[1])];
+    let (behind, ago) = span.behind(taken, shift);
+    let ago = ago * every;
+    let frame = frame.map(|p| card.at(p.x, p.y));
+    let primary = card.pen.theme.primary;
+    let mut s = Sheet::new(card.scene, card.pen, card.p0, k * SHIPPED, card.fade);
+    let graph = Graph {
+        frame,
+        series: Series::Single(&shares),
+        marks: &marks,
+        under: Under::Times {
+            span: n as f32 * every,
+            ago,
+        },
+        colors: [primary; 2],
+        shift: span.view.live.then_some(shift),
+        wash: true,
+        taken: end,
+        view: Some(span.view),
+    };
+    let across = graph.across(&mut s);
+    zoom.drawn(taken, across);
+    let lit = graph.draw(&mut s, pointer);
+    // The line under the graph tells what the lit column was, so that the
+    // large figure above stays the one now.
+    let (said, value) = match &lit {
+        Some(lit) => {
+            let ago = ((n + 1 - lit.end) as f32 + behind + shift) * every;
+            (graph::ago(ago), highest(&values[lit.clone()]))
+        }
+        None => (graph::spanned(n as f32 * every, ago), highest(&values[1..])),
+    };
+    let value = format!("{} {}", plot.write(value), plot.unit);
+    let face = Family::Sans.into();
+    graph::readout(
+        &mut s,
+        frame,
+        &said,
+        &[(value, primary)],
+        face,
+        lit.is_none(),
+    );
+}
+
+// ── The memory ───────────────────────────────────────────────────────────────
 
 fn memory(
     card: &mut Card,

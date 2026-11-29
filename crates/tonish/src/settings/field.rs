@@ -415,7 +415,8 @@ impl Settings {
     /// As the window closes: leaves the text field being typed into as it
     /// was, lets go of what is held where it was, and closes what is open
     /// over the part, so that the settings open again on the part alone.
-    /// The picker's pixels go too, which its next draw works out again.
+    /// The picker's pixels go too, which its next draw works out again, and
+    /// the About area's graphs forget their zooms, as a panel's does.
     pub fn cancel(&mut self) {
         self.editing = None;
         self.dragging = None;
@@ -423,5 +424,6 @@ impl Settings {
         self.bar = None;
         while self.close_one() {}
         self.swatches = None;
+        self.plots.reset();
     }
 }

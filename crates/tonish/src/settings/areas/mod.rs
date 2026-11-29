@@ -91,20 +91,20 @@ impl Control {
 pub(super) enum Board {
     /// tonish's name in bold type, the version, the commit and the build.
     Build,
-    /// Frames, frame time, CPU and how long tonish has run, with their
-    /// last seconds as bars.
+    /// Frames a second and frame time, each on a tile over a graph of its
+    /// past.
     Now,
     /// The memory in use, as a bar of its parts against the most so far.
     Memory,
 }
 
 impl Board {
-    /// Its height at the window's sizes `m`.
-    pub(super) fn height(self, m: super::Metrics) -> f32 {
+    /// Its height at the window's sizes `m`, `width` wide.
+    pub(super) fn height(self, m: super::Metrics, width: f32) -> f32 {
         let k = m.small() / 10.5;
         match self {
             Board::Build => 92.0 * k,
-            Board::Now => (super::board::SPAN_ROW + 2.0 * 84.0 + 8.0 + 4.0) * k,
+            Board::Now => super::board::now_height(width, k),
             Board::Memory => super::board::memory_height(k),
         }
     }

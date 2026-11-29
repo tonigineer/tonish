@@ -87,12 +87,15 @@ impl Settings {
         let stage = laid.stage.filter(|[a, b]| seen(a.y, b.y));
         let focused = stage.and(self.focused()).map(|(row, _)| row.path);
         let mut carets = None;
+        // Until the About area's Now block draws them: its graphs slide
+        // and zoom only while they are in sight.
+        self.plotted = false;
         for p in &laid.rows {
             if !seen(p.top(), p.top() + p.height) {
                 continue;
             }
             self.draw_row(card, p, focused == Some(p.row.path), changes, size);
-            carets = carets.or(self.draw_control(card, p, config, screen));
+            carets = carets.or(self.draw_control(card, p, config, screen, now));
         }
         // The motions' animation runs its frames only while it is in sight.
         self.staged = stage.is_some();
@@ -276,14 +279,16 @@ impl Settings {
     }
 
     /// Row `p`'s control, in the looks `config` gives the controls, on a
-    /// monitor `screen` large. Returns where the caret goes in a text field
-    /// while it is typed into, as [`Settings::draw_field`] does.
+    /// monitor `screen` large, at the frame's time `now`. Returns where the
+    /// caret goes in a text field while it is typed into, as
+    /// [`Settings::draw_field`] does.
     fn draw_control(
-        &self,
+        &mut self,
         card: &mut Card,
         p: &Placed,
         config: &Config,
         screen: (f32, f32),
+        now: Instant,
     ) -> Option<Vec<f32>> {
         let value = (p.row.get)(config);
         let path = p.row.path;
@@ -330,7 +335,7 @@ impl Settings {
             Control::Picker(kind) => self.draw_picker_button(card, p, kind, config),
             Control::Font => self.draw_font_button(card, p, config),
             Control::Scheme => self.draw_scheme_button(card, p, config),
-            Control::Board(b) => self.draw_board(card, p, b, config),
+            Control::Board(b) => self.draw_board(card, p, b, now),
             Control::Colors(colors) => self.draw_colors(card, p, colors, &value),
             Control::Paint(role) => self.draw_paint(card, p, role, &value),
             Control::Text(check) => {

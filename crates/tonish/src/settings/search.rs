@@ -98,6 +98,9 @@ impl Settings {
         if query != self.query {
             self.query = query;
             self.found_scroll = Default::default();
+            // What it found shows in place of the area's part, the About
+            // area's too, whose graphs then open as they first did.
+            self.plots.reset();
         }
     }
 

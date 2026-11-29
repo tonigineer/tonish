@@ -55,8 +55,13 @@ pub struct Shell {
     /// of Auto needs it, and again whenever dconf's database changes.
     desktop_light: Option<bool>,
     /// When tonish's own figures are next taken, while the settings' About
-    /// area or the OS widget's panel shows them.
+    /// area or the OS widget's panel shows them: on a timer of its own
+    /// rather than by drawing what shows them that often, which would hold
+    /// back every other frame of it.
     live_due: Option<Instant>,
+    /// When the settings' window is next drawn for its graphs to slide,
+    /// while the About area shows one that follows now.
+    slide_due: Option<Instant>,
     /// The card open now was opened by a key, as `tonish msg vim` does: it
     /// has the keyboard without the grab, until a press, and stays until
     /// Escape or a choice. The power menu takes the grab all the same
@@ -184,13 +189,9 @@ const THEME_FADE: Duration = Duration::from_millis(300);
 /// The longest a folded card waits for its bar's surface.
 const HANDING_BACK: Duration = Duration::from_millis(250);
 
-/// How often tonish's own figures are taken again while they show, on a
-/// timer of its own rather than by drawing what shows them that often,
-/// which would hold back every other frame of it.
-const LIVE_EVERY: Duration = Duration::from_millis(500);
-
-/// The most frames a second for a setting's animation on the settings,
-/// whose window may be large, while nothing else on them moves.
+/// The most frames a second for a setting's animation or a graph's zoom on
+/// the settings, whose window may be large, while nothing else on them
+/// moves.
 const DEMO_FPS: f32 = 60.0;
 
 /// What the settings made of a monitor, kept to tell a save that changes
@@ -282,6 +283,7 @@ impl Shell {
             theme_from: None,
             desktop_light: None,
             live_due: None,
+            slide_due: None,
             from_key: false,
             passed_on: None,
             source,
@@ -396,7 +398,7 @@ impl Shell {
         if self.live_due.is_some_and(|due| due > now) {
             return;
         }
-        self.live_due = Some(now + LIVE_EVERY);
+        self.live_due = Some(now + crate::about::EVERY);
         let mut figures = self.hud.figures(now);
         let mut ids: Vec<_> = self.monitors.keys().copied().collect();
         ids.sort_by_key(|id| id.0);
