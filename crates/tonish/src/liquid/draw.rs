@@ -222,113 +222,24 @@ pub fn add(
     card: &Pose,
     t: &Theme,
 ) {
-    let side = edge.side;
-    let e = look.edges(side, card.size);
-    let b = e.border;
-    let g = card.grow.max(0.0);
-    let det = card.detached(side);
-    // Deep enough into the edge that its corners there hide in it, and that
-    // its fill, a border's width in, reaches past the edge's line, which
-    // only a concave corner would bridge otherwise, and a card exactly as
-    // long as the edge runs straight has none.
-    let into = e.radii.iter().fold(b, |m, &r| m.max(r)) + b + 1.0;
-    let (l, a) = (card.length(side), card.depth(side));
-    let bell = 4.0 * g.min(1.0) * (1.0 - g.min(1.0));
-    let (sa, sc) = card.stretch;
-
-    let length = l
-        * (0.3 + 0.7 * smoothstep(0.0, 0.9, g))
-        * (1.0 + (g - 1.0).max(0.0) * 0.5)
-        * (1.0 + sa - 0.5 * sc);
-    let ends = (card.along - length / 2.0, card.along + length / 2.0);
-    // A bar too short for the card stretches out with it as it widens past
-    // where its concave corners need more of the bar's edge than there is,
-    // as far as it has widened toward its full length, which leaves those
-    // corners room to shrink to nothing at the card's sides; and draws back
-    // as it narrows, or as the card leaves the bar.
-    let leave = (2.5 * det).min(1.0);
-    let straight = match edge.bar {
-        Some(s) => {
-            let ri = e.inverse_radius;
-            let bar = (s.ends.0 + s.rounded.0, s.ends.1 - s.rounded.1);
-            let full = ((l + 2.0 * ri - (bar.1 - bar.0)) / 2.0).max(1.0);
-            let reach = (ends.1 + ri - bar.1).max(bar.0 - ends.0 + ri);
-            let k = (reach / full).clamp(0.0, 1.0) * (1.0 - leave);
-            let straight = (
-                mix(bar.0, edge.straight.0, k),
-                mix(bar.1, edge.straight.1, k),
-            );
-            // Stretched, its ends follow the card's sides out as far as the
-            // card overshoots, so that the two keep one side, rather than
-            // the card's sticking out below the bar's.
-            if edge.straight == bar {
-                straight
-            } else {
-                let w = 1.0 - leave;
-                (
-                    straight.0.min(mix(straight.0, ends.0, w)),
-                    straight.1.max(mix(straight.1, ends.1, w)),
-                )
-            }
-        }
-        None => edge.straight,
-    };
-    // Across: hanging, from inside the edge out to the card's far side,
-    // grown out of the edge by `g`; free, its own box, grown about its
-    // middle. In between, its near side slides from one to the other. Past
-    // an end of the straight edge it is its own box at once, round at its
-    // corners there: the part of it in the edge's row past its end would be
-    // cut off square. Toward a corner, the edge across clips it and melts
-    // it in instead, however far it stretches into it: lifted out of its own
-    // edge there, it would bare that edge's line.
-    let past = |end: f32, corner: Option<Edge>| corner.map_or(end, |_| f32::NEG_INFINITY);
-    let over =
-        past(straight.0 - ends.0, card.corners[0]).max(past(ends.1 - straight.1, card.corners[1]));
-    let shown = g >= 0.002;
-    let joined = shown && card.joined && det < 0.995;
-    // Pulled off its edge, it is the edge's as Vitreus's Desk is its
-    // frame's: its side at the edge stays in the edge and peels out of it,
-    // the card stretching to it, and the edge swells toward it, Vitreus's
-    // way, of which its break is 0.7. A short neck of goo joins the swelling
-    // to the side, which comes out no further than `HOLD` past the swelling,
-    // so that the neck is all there is of the join, thinning as it
-    // stretches. The side stays in the edge for the first fifth of the pull,
-    // the card stretching with its corners curving into the edge, and the
-    // curves flatten as the side rises to the edge's line: a curve that
-    // bridged the two once apart would leave them about as far apart as it
-    // bridges, all along the card, where the distance runs flat and blurs.
-    // Broken, the edge springs back and the side follows the card, as the
-    // drop the neck left shrinks away.
-    let attach = if card.joined && det < 0.995 {
-        card.neck
-    } else {
-        card.collapse.map_or(0.0, |c| c.left)
-    };
-    let pulled = (det / BREAKS).min(1.0);
-    let own_near = card.across - a / 2.0 * g;
-    let (sag, peeled) = peel(det, into, own_near, look.thickness, attach);
-    let off = smoothstep(0.0, 8.0, over);
-    let own = (1.0 - attach * (1.0 - pulled)).max(off);
-    let hang_far = -into + (card.across + a / 2.0 + into) * g + card.landing.max(0.0);
-    let near = mix(peeled, own_near, (1.0 - attach).max(off));
-    let far = mix(hang_far, card.across + a / 2.0 * g, own);
-    // Squashed and stretched about its middle while free, and while it
-    // hangs, about its side in the edge, which stays there, its far side
-    // moving as far as before: lifted out of the edge, the side would bare
-    // the edge's line beside it where no concave corner bridges the gap,
-    // as toward a corner, past where the edge runs straight.
-    let squash = 1.0 + sc - 0.5 * sa - 0.06 * bell;
-    let anchor = mix(near, (near + far) / 2.0, own);
-    let squash = mix(1.0 + (squash - 1.0) / 2.0, squash, own);
-    let radii = free(side, e.radii);
-    let card_box = Blob {
-        along: ends,
-        across: (
-            anchor + (near - anchor) * squash,
-            anchor + (far - anchor) * squash,
-        ),
-        radii,
-    };
+    let Laid {
+        e,
+        b,
+        g,
+        det,
+        into,
+        l,
+        ends,
+        straight,
+        shown,
+        joined,
+        sag,
+        own_near,
+        near,
+        far,
+        pulled,
+        card_box,
+    } = laid(edge, look, card);
     // Forming again, the neck grows out of both, its ends reaching them until
     // it has its thickness, so that it never shows in the air first. Broken,
     // it leaves Vitreus's stray drop on the edge where it hung, rather than
@@ -491,6 +402,164 @@ pub fn add(
             radii: [GRIP.1 / 2.0; 4],
             color: t.on_surface.alpha(fade * (0.25 + 0.35 * card.grip)),
         });
+    }
+}
+
+/// What a card's shape is worked out from at one moment: its corners and
+/// line, how far it has grown and come off its edge, and its box along and
+/// across the edge, which [`add`] draws and [`drawn_box`] gives the shell.
+struct Laid {
+    e: Edges,
+    b: f32,
+    g: f32,
+    det: f32,
+    into: f32,
+    l: f32,
+    ends: (f32, f32),
+    straight: (f32, f32),
+    shown: bool,
+    joined: bool,
+    sag: f32,
+    own_near: f32,
+    near: f32,
+    far: f32,
+    pulled: f32,
+    card_box: Blob,
+}
+
+/// The card's box on the monitor as it is drawn now, out of `edge` as far
+/// as it has grown, rather than its box at rest: what hangs beside it, as
+/// the sound's indicator does beside the power menu, moves with it as it
+/// opens and folds.
+pub(crate) fn drawn_box(edge: &Edge, look: &Look, card: &Pose) -> [Point; 2] {
+    laid(edge, look, card).card_box.rect(edge)
+}
+
+fn laid(edge: &Edge, look: &Look, card: &Pose) -> Laid {
+    let side = edge.side;
+    let e = look.edges(side, card.size);
+    let b = e.border;
+    let g = card.grow.max(0.0);
+    let det = card.detached(side);
+    // Deep enough into the edge that its corners there hide in it, and that
+    // its fill, a border's width in, reaches past the edge's line, which
+    // only a concave corner would bridge otherwise, and a card exactly as
+    // long as the edge runs straight has none.
+    let into = e.radii.iter().fold(b, |m, &r| m.max(r)) + b + 1.0;
+    let (l, a) = (card.length(side), card.depth(side));
+    let bell = 4.0 * g.min(1.0) * (1.0 - g.min(1.0));
+    let (sa, sc) = card.stretch;
+
+    let length = l
+        * (0.3 + 0.7 * smoothstep(0.0, 0.9, g))
+        * (1.0 + (g - 1.0).max(0.0) * 0.5)
+        * (1.0 + sa - 0.5 * sc);
+    let ends = (card.along - length / 2.0, card.along + length / 2.0);
+    // A bar too short for the card stretches out with it as it widens past
+    // where its concave corners need more of the bar's edge than there is,
+    // as far as it has widened toward its full length, which leaves those
+    // corners room to shrink to nothing at the card's sides; and draws back
+    // as it narrows, or as the card leaves the bar.
+    let leave = (2.5 * det).min(1.0);
+    let straight = match edge.bar {
+        Some(s) => {
+            let ri = e.inverse_radius;
+            let bar = (s.ends.0 + s.rounded.0, s.ends.1 - s.rounded.1);
+            let full = ((l + 2.0 * ri - (bar.1 - bar.0)) / 2.0).max(1.0);
+            let reach = (ends.1 + ri - bar.1).max(bar.0 - ends.0 + ri);
+            let k = (reach / full).clamp(0.0, 1.0) * (1.0 - leave);
+            let straight = (
+                mix(bar.0, edge.straight.0, k),
+                mix(bar.1, edge.straight.1, k),
+            );
+            // Stretched, its ends follow the card's sides out as far as the
+            // card overshoots, so that the two keep one side, rather than
+            // the card's sticking out below the bar's.
+            if edge.straight == bar {
+                straight
+            } else {
+                let w = 1.0 - leave;
+                (
+                    straight.0.min(mix(straight.0, ends.0, w)),
+                    straight.1.max(mix(straight.1, ends.1, w)),
+                )
+            }
+        }
+        None => edge.straight,
+    };
+    // Across: hanging, from inside the edge out to the card's far side,
+    // grown out of the edge by `g`; free, its own box, grown about its
+    // middle. In between, its near side slides from one to the other. Past
+    // an end of the straight edge it is its own box at once, round at its
+    // corners there: the part of it in the edge's row past its end would be
+    // cut off square. Toward a corner, the edge across clips it and melts
+    // it in instead, however far it stretches into it: lifted out of its own
+    // edge there, it would bare that edge's line.
+    let past = |end: f32, corner: Option<Edge>| corner.map_or(end, |_| f32::NEG_INFINITY);
+    let over =
+        past(straight.0 - ends.0, card.corners[0]).max(past(ends.1 - straight.1, card.corners[1]));
+    let shown = g >= 0.002;
+    let joined = shown && card.joined && det < 0.995;
+    // Pulled off its edge, it is the edge's as Vitreus's Desk is its
+    // frame's: its side at the edge stays in the edge and peels out of it,
+    // the card stretching to it, and the edge swells toward it, Vitreus's
+    // way, of which its break is 0.7. A short neck of goo joins the swelling
+    // to the side, which comes out no further than `HOLD` past the swelling,
+    // so that the neck is all there is of the join, thinning as it
+    // stretches. The side stays in the edge for the first fifth of the pull,
+    // the card stretching with its corners curving into the edge, and the
+    // curves flatten as the side rises to the edge's line: a curve that
+    // bridged the two once apart would leave them about as far apart as it
+    // bridges, all along the card, where the distance runs flat and blurs.
+    // Broken, the edge springs back and the side follows the card, as the
+    // drop the neck left shrinks away.
+    let attach = if card.joined && det < 0.995 {
+        card.neck
+    } else {
+        card.collapse.map_or(0.0, |c| c.left)
+    };
+    let pulled = (det / BREAKS).min(1.0);
+    let own_near = card.across - a / 2.0 * g;
+    let (sag, peeled) = peel(det, into, own_near, look.thickness, attach);
+    let off = smoothstep(0.0, 8.0, over);
+    let own = (1.0 - attach * (1.0 - pulled)).max(off);
+    let hang_far = -into + (card.across + a / 2.0 + into) * g + card.landing.max(0.0);
+    let near = mix(peeled, own_near, (1.0 - attach).max(off));
+    let far = mix(hang_far, card.across + a / 2.0 * g, own);
+    // Squashed and stretched about its middle while free, and while it
+    // hangs, about its side in the edge, which stays there, its far side
+    // moving as far as before: lifted out of the edge, the side would bare
+    // the edge's line beside it where no concave corner bridges the gap,
+    // as toward a corner, past where the edge runs straight.
+    let squash = 1.0 + sc - 0.5 * sa - 0.06 * bell;
+    let anchor = mix(near, (near + far) / 2.0, own);
+    let squash = mix(1.0 + (squash - 1.0) / 2.0, squash, own);
+    let radii = free(side, e.radii);
+    let card_box = Blob {
+        along: ends,
+        across: (
+            anchor + (near - anchor) * squash,
+            anchor + (far - anchor) * squash,
+        ),
+        radii,
+    };
+    Laid {
+        e,
+        b,
+        g,
+        det,
+        into,
+        l,
+        ends,
+        straight,
+        shown,
+        joined,
+        sag,
+        own_near,
+        near,
+        far,
+        pulled,
+        card_box,
     }
 }
 
@@ -888,6 +957,28 @@ mod tests {
     use super::*;
     use crate::liquid::fixtures::{SIZE, bar, bottom, left};
     use crate::testing::covered;
+
+    /// What hangs beside a card follows its box as drawn, rather than its
+    /// box at rest: in the edge as it starts to open, narrow early in its
+    /// opening, and out as far as it is deep once open.
+    #[test]
+    fn a_card_s_drawn_box_grows_out_of_its_edge_as_it_opens() {
+        let (edge, look) = (bar(), Look::new(&Config::default()));
+        let at = |grow: f32| {
+            let card = Pose {
+                grow,
+                ..Pose::hanging(960.0, SIZE, edge.side)
+            };
+            drawn_box(&edge, &look, &card)
+        };
+        let [_, shut] = at(0.0);
+        assert!(shut.y <= edge.edge, "{shut:?}");
+        let [o0, o1] = at(1.0);
+        assert!((o1.y - (edge.edge + SIZE.1)).abs() < 1.0, "{o1:?}");
+        assert!(((o1.x - o0.x) - SIZE.0).abs() < 1.0, "{o0:?} {o1:?}");
+        let [e0, e1] = at(0.2);
+        assert!(e1.x - e0.x < 0.6 * SIZE.0 && e1.y < o1.y, "{e0:?} {e1:?}");
+    }
 
     #[test]
     fn the_waves_rise_run_apart_and_die_away() {

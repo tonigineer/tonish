@@ -739,3 +739,107 @@ fn with_a_frame_the_indicator_comes_out_of_its_inside_edge() {
     let framed = spec(&mut shell, DP1, "indicator").unwrap().size.0;
     assert_eq!(framed, plain + 8, "across the frame to the monitor's edge");
 }
+
+// ── Beside the power menu ───────────────────────────────────────────────────
+
+/// Out and at rest on DP-1, with the power menu then opened there by a
+/// message, before any of its frames: Lock and Log out through commands that
+/// do nothing, so that no test locks the screen it runs on.
+fn menu_opening() -> Shell {
+    let mut shell = out_on_dp1(r#"return { power = { lock = "true", logout = "true" } }"#);
+    assert_eq!(shell.message("power open").text, "ok");
+    shell.to_redraw();
+    shell
+}
+
+/// The popup's frame on DP-1 at `time`, and what the engine asks after it.
+fn popup_frame(shell: &mut Shell, time: Instant) {
+    let Some(spec) = shell.popup() else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let mut paint = Paint {
+        scene: &mut scene,
+        size: (spec.size.0 as f32, spec.size.1 as f32),
+        scale: 1.0,
+        time,
+    };
+    shell.draw_popup(DP1, &mut paint);
+    shell.to_redraw();
+}
+
+/// Where the indicator hangs from on DP-1, across, and whether its own
+/// surface is listed there.
+fn hung(shell: &mut Shell) -> (f32, bool) {
+    let (_, _, edge) = shell.indicator_place(DP1).unwrap();
+    let listed = specs(shell, DP1).iter().any(|s| s.name == "indicator");
+    (edge.edge, listed)
+}
+
+/// It waits where it is until the menu's side reaches it, rather than
+/// jumping to where the menu will rest, and its own surface draws it there
+/// too, so that the popup's first frame need not come before it goes.
+#[test]
+fn as_the_power_menu_opens_the_indicator_waits_at_the_edge_on_both_surfaces() {
+    let mut shell = menu_opening();
+    let right = right_edge(&shell.monitors[&DP1]).edge;
+    assert!(shell.indicator_beside(DP1));
+    assert_eq!(hung(&mut shell), (right, true));
+}
+
+#[test]
+fn the_indicator_moves_out_with_the_menu_s_side_and_its_surface_goes() {
+    let mut shell = menu_opening();
+    let right = right_edge(&shell.monitors[&DP1]).edge;
+    let start = Instant::now();
+    let mut out = Vec::new();
+    for i in 0..60 {
+        popup_frame(&mut shell, start + Duration::from_secs_f32(i as f32 / 60.0));
+        out.push(hung(&mut shell).0);
+    }
+    let [side, _] = shell.popup.as_ref().unwrap().rect();
+    let (edge, listed) = hung(&mut shell);
+    assert!(
+        (edge - side.x).abs() < 1.0,
+        "on the menu's side: {edge} {}",
+        side.x
+    );
+    assert!(!listed, "its own surface gone");
+    // From the edge to the menu's side through the frames between, rather
+    // than in one jump.
+    let between = out.iter().filter(|&&x| x < right - 1.0 && x > side.x + 1.0);
+    assert!(between.count() >= 3, "{out:?}");
+}
+
+/// Beside the menu while it folds, back into the edge with its side, and on
+/// its own surface again where that side has come back in, before the menu
+/// has gone, so that no frame shows it nowhere.
+#[test]
+fn the_indicator_folds_back_with_the_menu_and_its_surface_comes_back_first() {
+    let mut shell = menu_opening();
+    let right = right_edge(&shell.monitors[&DP1]).edge;
+    let start = Instant::now();
+    let at = |i: u32| start + Duration::from_secs_f32(i as f32 / 60.0);
+    for i in 0..60 {
+        popup_frame(&mut shell, at(i));
+    }
+    shell.message("power close");
+    shell.to_redraw();
+    assert!(shell.indicator_beside(DP1), "beside the menu as it folds");
+    let mut back_first = false;
+    for i in 60..240 {
+        popup_frame(&mut shell, at(i));
+        if shell.popup.is_none() {
+            break;
+        }
+        let (edge, listed) = hung(&mut shell);
+        back_first |= listed && edge == right;
+    }
+    assert!(shell.popup.is_none(), "the menu has gone");
+    assert!(
+        back_first,
+        "its own surface back while the menu still showed"
+    );
+    assert!(!shell.indicator_beside(DP1));
+    assert!(specs(&mut shell, DP1).iter().any(|s| s.name == "indicator"));
+}

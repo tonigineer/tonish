@@ -25,6 +25,7 @@ pub(crate) use card::{
     ARRIVE, ARRIVE_AFTER, BREAK_WOBBLE, HANG, HANG_KICK, LANDED, LANDING_WOBBLE, LEAVE, shake,
     squash,
 };
+pub(crate) use draw::drawn_box;
 pub use draw::{Layers, Look, add, draw};
 pub(crate) use draw::{SHORT, STRAY, goo, peel, wave};
 pub use edge::{Bar, Dock, Edge};

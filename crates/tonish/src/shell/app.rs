@@ -207,6 +207,7 @@ impl App for Shell {
         }
         self.step_column();
         self.step_power();
+        self.step_beside();
         match self.tick {
             None => self.tick(false),
             Some(due) if due <= Instant::now() => self.tick(true),

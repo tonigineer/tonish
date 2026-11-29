@@ -120,11 +120,18 @@ pub struct Shell {
     indicator: Option<Showing>,
     /// The right edge the pointer rests on, which brings the indicator out.
     edge: Option<EdgeRest>,
-    /// The monitor the power menu is out on, whose indicator hangs from
-    /// the menu's side, on the popup, rather than from the monitor's edge
-    /// on a surface of its own. It changes only with `reshape`, as the
-    /// extras do, which leave that surface out meanwhile.
+    /// The monitor the power menu is out on, folding or not, whose
+    /// indicator hangs from the menu's side, on the popup, rather than from
+    /// the monitor's edge on a surface of its own. It changes only with
+    /// `reshape`, as the extras do, which leave that surface out meanwhile.
     power_out: Option<OutputId>,
+    /// The monitor whose popup draws the indicator beside the power menu
+    /// with the menu's side out past the monitor's edge, which leaves the
+    /// indicator's own surface out. Until the side is past it, as the menu
+    /// starts to grow and once it has folded back in, both draw the
+    /// indicator in the same place, so that neither hands over a frame
+    /// that shows none. It changes only with `reshape`, as the extras do.
+    indicator_carried: Option<OutputId>,
     /// Since when the open power menu has been idle, without a key and with
     /// the pointer off it, or none while the pointer is on it.
     power_idle: Option<Instant>,
@@ -295,6 +302,7 @@ impl Shell {
             indicator: None,
             edge: None,
             power_out: None,
+            indicator_carried: None,
             power_idle: None,
             column: None,
             fullscreen: Vec::new(),
@@ -430,7 +438,9 @@ impl Shell {
             extras.push(Extra::Tab);
         }
         let id = monitor.output.id;
-        if (self.indicator.as_ref()).is_some_and(|s| s.output == id) && !self.indicator_beside(id) {
+        if (self.indicator.as_ref()).is_some_and(|s| s.output == id)
+            && self.indicator_carried != Some(id)
+        {
             extras.push(Extra::Indicator);
         }
         if self.column_hang(monitor.output.id).is_some() {

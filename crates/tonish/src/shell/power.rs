@@ -94,9 +94,12 @@ impl Shell {
             debug!(seconds = settings.idle, "power menu closed when idle");
             self.close();
         }
-        let out = (self.power_settings().is_some())
-            .then(|| self.popup.as_ref().map(|p| p.spec.parent.0))
-            .flatten();
+        // Folding too, until it has gone: the indicator beside it folds back
+        // with its side, and goes back to its own surface only where that
+        // side has reached the monitor's edge.
+        let out = (self.popup.as_ref())
+            .filter(|p| self.content == Content::Widget(power::NAME) && !p.gone())
+            .map(|p| p.spec.parent.0);
         if out != self.power_out {
             let before = self.power_out.is_some_and(|o| self.indicator_beside(o));
             self.power_out = out;

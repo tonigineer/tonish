@@ -6,7 +6,6 @@ use tracing::debug;
 
 use super::{Content, Extra, Monitor, Shell};
 use crate::frame;
-use crate::hang;
 use crate::hud;
 use crate::icons::symbols::Symbols;
 use crate::liquid::{self, Edge};
@@ -96,28 +95,54 @@ impl Shell {
                 .is_some_and(|s| s.output == output && s.form == Form::Columns)
     }
 
-    /// The power menu's left side on monitor `output`, which the indicator
-    /// hangs from beside it, on the popup: straight between the menu's
-    /// corners, over its line, as the frame's edges are.
+    /// What the indicator hangs from beside the power menu on monitor
+    /// `output`, on the popup: the menu's left side as the menu is drawn
+    /// now, over its line, as the frame's edges are, or the monitor's own
+    /// right edge while the menu's side has yet to come out past it.
+    ///
+    /// The side moves as the menu grows out and folds, so the indicator
+    /// moves with it rather than jumping to where the menu will rest. Never
+    /// further in than the monitor's edge, where it hangs on its own surface:
+    /// it stays where it is until the menu's side reaches it, and goes back
+    /// to its own surface in the same place once the menu has folded. Along
+    /// the edge it keeps the monitor's straight part, whose middle the menu
+    /// grows from, so that it never moves along it either, even early in
+    /// the opening, while the menu is still shorter than it.
     fn menu_side(&self, output: OutputId) -> Option<Edge> {
         let p = (self.popup.as_ref()).filter(|p| {
             p.spec.parent.0 == output && self.content == Content::Widget(power::NAME)
         })?;
         let m = self.monitors.get(&output)?;
-        let [p0, p1] = p.rect();
-        let radii = liquid::Look::new(&m.config)
-            .edges(p.edge.side, p.size)
-            .radii;
-        let round = hang::far(p.edge.side).map(|i| radii[i]);
-        let round = round[0].max(round[1]);
+        let right = right_edge(m);
+        let look = liquid::Look::new(&m.config);
+        let [p0, _] = liquid::drawn_box(&p.edge, &look, &p.pose());
+        if p0.x >= right.edge {
+            return Some(right);
+        }
         Some(Edge {
             side: Side::Left,
             edge: p0.x,
             overlap: m.config.border.ceil(),
-            screen: m.size(),
-            straight: (p0.y + round, p1.y - round),
-            bar: None,
+            ..right
         })
+    }
+
+    /// Asked with every [`App::to_redraw`](engine::App::to_redraw): once
+    /// the power menu's side has come out past the monitor's edge, the
+    /// popup alone draws the indicator beside it, and the indicator's own
+    /// surface goes; once the side is back in, the surface comes back
+    /// before the menu has gone.
+    pub(super) fn step_beside(&mut self) {
+        let carried = self.power_out.filter(|&o| {
+            self.indicator_beside(o)
+                && (self.monitors.get(&o))
+                    .zip(self.menu_side(o))
+                    .is_some_and(|(m, side)| side.edge < right_edge(m).edge)
+        });
+        if carried != self.indicator_carried {
+            self.indicator_carried = carried;
+            self.reshape = true;
+        }
     }
 
     /// Whether `at` on the popup of monitor `output` is on the indicator
@@ -348,7 +373,14 @@ impl Shell {
         let m = self.monitors.get(&output)?;
         let s = self.indicator.as_ref().filter(|s| s.output == output)?;
         if self.indicator_beside(output) {
-            return Some((s, Look::new(&m.config).on_card(), self.menu_side(output)?));
+            let side = self.menu_side(output)?;
+            // One with the menu in the menu's colour once it hangs from the
+            // menu's side; at the monitor's edge, as on its own surface.
+            let look = match side.edge < right_edge(m).edge {
+                true => Look::new(&m.config).on_card(),
+                false => Look::new(&m.config),
+            };
+            return Some((s, look, side));
         }
         let (look, right) = (Look::new(&m.config), right_edge(m));
         let spec = indicator::surface(s, &look, &right);
