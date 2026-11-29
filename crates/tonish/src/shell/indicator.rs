@@ -169,6 +169,17 @@ impl Shell {
             for output in changed {
                 self.redraw_frame(output);
             }
+            // An announced hover still out goes at once, without folding
+            // back, on a monitor that now shows a window in fullscreen: it
+            // is drawn from what its widget shows now, and so said the
+            // switch to the window's workspace over the window.
+            let over = (self.announced).is_some_and(|a| self.fullscreen.contains(&a.at.output));
+            if over && self.announcing() {
+                self.close();
+                if let Some(p) = &mut self.popup {
+                    p.vanish();
+                }
+            }
         }
     }
 

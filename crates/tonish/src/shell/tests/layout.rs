@@ -222,6 +222,26 @@ fn switching_to_a_workspace_with_a_window_in_fullscreen_says_nothing() {
     assert!(shell.popup.is_none());
 }
 
+/// A hover still out from a switch just before, which would say the
+/// switch to the window's workspace over the window, goes back in.
+#[test]
+fn a_window_in_fullscreen_sends_a_hover_still_out_back_in() {
+    let mut shell = tiling(&layout_and(""), 1, &[]);
+    read(&mut shell, 2, TILES, &[]);
+    assert!(shell.announcing());
+    hyprland(1, TILES, &[]);
+    let mut desktop = hyprland::desktop().unwrap();
+    desktop.monitors[0].fullscreen = true;
+    hyprland::stand_in(desktop);
+    shell.to_redraw();
+    assert!(!shell.announcing());
+    let card = shell.popup.as_ref();
+    assert!(
+        card.is_none_or(|p| p.closing() && p.pose().grow == 0.0),
+        "at once"
+    );
+}
+
 #[test]
 fn switching_to_one_that_tiles_the_same_says_nothing() {
     let mut shell = tiling(&layout_and(""), 1, &[]);

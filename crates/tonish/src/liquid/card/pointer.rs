@@ -22,6 +22,13 @@ impl Card {
         self.held = None;
     }
 
+    /// Closes it without folding: it draws nothing from the next frame, for
+    /// a card that must not show over what came in front of its edge.
+    pub fn vanish(&mut self) {
+        self.close();
+        self.grow = Spring::new(0.0);
+    }
+
     /// A modal card has no grip to pull it by.
     pub fn on_grip(&self, at: (f32, f32)) -> bool {
         !self.closing()
