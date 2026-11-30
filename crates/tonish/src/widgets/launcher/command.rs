@@ -349,9 +349,13 @@ fn next_word(typed: &str, with: &With) -> Option<Vec<Hint>> {
                 let Some(o) = with.settings.iter().find(|o| o.path == path) else {
                     return Some(Vec::new());
                 };
-                (o.values(value.trim()).into_iter())
-                    .map(|e| {
-                        hint(
+                let value = value.trim();
+                // Found by the value typed too, so that the row a number out
+                // of range gets, its value now and its range, stays listed.
+                (o.values(value).into_iter())
+                    .map(|e| Hint {
+                        words: value.to_owned(),
+                        ..hint(
                             format!("set {path} {}", e.text),
                             e.about,
                             set(o.path, e.value),
@@ -453,7 +457,9 @@ fn profile(rest: &str, with: &With) -> Vec<Hint> {
 }
 
 /// The commands of `all` that match `typed`, best first: what is typed as
-/// it runs, as a number after fps, then those of `used`, newest first, as
+/// it runs, as a number after fps, or as a word that takes another, as
+/// `set`, which Enter then completes, so that `settings` doesn't open the
+/// window over it; then those of `used`, newest first, as
 /// `again` has them run now, then those that start with it, then those
 /// with a word starting with each of its words, as "sch cat" is "scheme
 /// Catppuccin", where a word is also a part of one between dots and
@@ -477,7 +483,7 @@ pub(super) fn hints(
         words.iter().all(|w| tw.iter().any(|x| x.starts_with(w)))
     };
     let mut out: Vec<Hint> = (all.iter())
-        .filter(|h| !q.is_empty() && h.text.to_lowercase() == q && !h.more)
+        .filter(|h| !q.is_empty() && h.text.to_lowercase() == q)
         .cloned()
         .collect();
     for p in used.iter().rev() {
@@ -711,13 +717,29 @@ mod tests {
 
     /// Nor anything for a setting that is none, so that Enter does nothing.
     #[test]
-    fn a_number_out_of_its_range_is_not_offered() {
+    fn a_number_out_of_its_range_offers_the_value_now_and_the_range() {
         let with = shipped();
-        assert!(found("set bar.thickness 30", &with).len() == 1);
-        assert!(found("set bar.thickness 9", &with).is_empty());
-        assert!(found("set bar.thickness 41", &with).is_empty());
-        assert!(found("set bar.thickness thick", &with).is_empty());
+        assert_eq!(
+            found_texts("set bar.thickness 30", &with),
+            ["set bar.thickness 30"]
+        );
+        // Below, past and on the way into the range, as the 3 of a 30.
+        for typed in ["9", "65", "3", "thick"] {
+            let found = found(&format!("set bar.thickness {typed}"), &with);
+            assert_eq!(texts(&found), ["set bar.thickness 44"], "{typed}");
+            assert_eq!(found[0].about, "Now · From 10 to 64 px", "{typed}");
+        }
         assert!(found("set bar.thicknes 30", &with).is_empty());
+    }
+
+    /// So that `:set` and Enter go on to the settings rather than open the
+    /// window, as `settings`, which starts with it, would.
+    #[test]
+    fn a_command_typed_whole_comes_first_though_it_takes_another_word() {
+        let with = shipped();
+        let found = found("set", &with);
+        assert_eq!((found[0].text.as_str(), found[0].more), ("set", true));
+        assert_eq!(found[1].text, "settings");
     }
 
     #[test]

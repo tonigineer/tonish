@@ -88,9 +88,9 @@ fn a_slider_shows_its_value_while_held_and_sets_it_let_go() {
     let at = control(&mut s, "bar.thickness");
     assert_eq!(press(&mut s, at, &config), Response::Redraw);
     // Half way along, from 10 to 40, and then to the end.
-    assert_eq!(s.held.map(|(_, _, v)| v), Some(25.0));
+    assert_eq!(s.held.map(|(_, _, v)| v), Some(37.0));
     assert!(s.drag((at.0 + 500.0, at.1 + 40.0), card()));
-    let thickest = Response::Change(vec![("bar.thickness", Value::Number(40.0))]);
+    let thickest = Response::Change(vec![("bar.thickness", Value::Number(64.0))]);
     assert_eq!(s.release(&config), thickest);
     assert!(!s.holding());
 }

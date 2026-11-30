@@ -1137,7 +1137,8 @@ local settings: Settings = {
         -- typed, and the keys that take it: Ctrl+F, the right arrow at the
         -- end of the line, and Tab, which otherwise steps through the rows.
         -- On the command line, a command that takes another word takes a
-        -- space with it, and the list moves on to that word.
+        -- space with it, and the list moves on to that word. Where none
+        -- shows, Ctrl+F takes the row chosen, as Tab does.
         suggest = true,
         accept = { ctrl_f = true, right = true, tab = false },
 

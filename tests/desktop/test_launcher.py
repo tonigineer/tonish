@@ -139,6 +139,12 @@ def test_control_f_accepts_the_suggestion(desktop):
     desktop.key("f", control=True)
     desktop.type("x")
     assert wait_for(lambda: typed(desktop) == ":toggle x"), typed(desktop)
+    # A row found by a word inside it shows no suggestion: Ctrl+F takes it.
+    for _ in "toggle x":
+        desktop.key("BackSpace")
+    desktop.type("set thick")
+    desktop.key("f", control=True)
+    assert wait_for(lambda: typed(desktop) == ":set bar.thickness"), typed(desktop)
 
 
 def test_vim_opens_the_command_line_whose_command_changes_the_shell(desktop):

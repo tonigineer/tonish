@@ -236,11 +236,12 @@ impl Offer {
             (true, "") => "Now".to_owned(),
             (true, _) => format!("{about} · now"),
         };
+        let current = || {
+            let about = format!("Now · {}", self.takes());
+            vec![entry(&self.now, self.value.clone(), about)]
+        };
         match &self.takes {
-            Takes::Number(_) | Takes::Text(_) if typed.is_empty() => {
-                let about = format!("Now · {}", self.takes());
-                vec![entry(&self.now, self.value.clone(), about)]
-            }
+            Takes::Number(_) | Takes::Text(_) if typed.is_empty() => current(),
             Takes::Number(s) => match self.read(typed) {
                 Ok(v) => {
                     let n = v.number();
@@ -251,7 +252,9 @@ impl Offer {
                     };
                     vec![entry(typed, v, shown)]
                 }
-                Err(_) => Vec::new(),
+                // Out of range, or on the way into it, as the 3 of a 30 is:
+                // the range, rather than a list gone empty under the typing.
+                Err(_) => current(),
             },
             Takes::Text(check) => match self.read(typed) {
                 Ok(v) => {

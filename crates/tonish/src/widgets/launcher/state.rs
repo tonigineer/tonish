@@ -475,7 +475,7 @@ impl State {
                 Typed::Moved
             }
             Key::Right if self.accept.right => self.accept(),
-            Key::Ctrl('f') if self.accept.ctrl_f => self.accept(),
+            Key::Ctrl('f') if self.accept.ctrl_f => self.take(),
             Key::Home => {
                 self.caret = 0;
                 Typed::Moved
@@ -513,6 +513,23 @@ impl State {
         self.query = c.chars().collect();
         self.caret = self.query.len();
         Typed::Text
+    }
+
+    /// The suggestion where one shows, or else the row chosen, as Tab
+    /// fills it in: a row found by its words shows no suggestion, and
+    /// Ctrl+F doing nothing on it read as broken.
+    fn take(&mut self) -> Typed {
+        if self.suggestion().is_some() {
+            return self.accept();
+        }
+        match self.completion(self.selected) {
+            Some(c) if c != self.typed() => {
+                self.query = c.chars().collect();
+                self.caret = self.query.len();
+                Typed::Text
+            }
+            _ => Typed::Nothing,
+        }
     }
 
     /// What is typed becomes the row chosen; again, the next row, as a

@@ -317,7 +317,7 @@ The badges ship in tonish's own colours rather than the scheme's, since on a sch
 | `fill` | How much of the mode's colour fills the field, from 0, none, to 1. | `0.08` |
 | `position` | Where it opens: see below. | `{ horizontal = Position.Bar, vertical = Position.Top }` |
 | `room` | How far the field grows along the bar, over the widgets in its way: `Room.Rest`, `Room.Over` or `Room.Part`, as [the launcher](#the-launcher) tells. | `Room.Rest` |
-| `suggest` | `true` shows the rest of the row chosen faintly after what is typed, the suggestion, which the keys `accept` turns on take. `false` shows none, and no key takes it. | `true` |
+| `suggest` | `true` shows the rest of the row chosen faintly after what is typed, the suggestion, which the keys `accept` turns on take. `false` shows none, and only Ctrl+F takes anything: the row chosen, as Tab does. | `true` |
 | `accept` | Which keys take the suggestion: see below. | `{ ctrl_f = true, right = true, tab = false }` |
 | `apps`, `run`, `command` | Each of its three modes: see below. | |
 
@@ -664,7 +664,7 @@ The start part starts at the bar's start, and the end part ends at its end. Wher
 |---|---|
 | Typing, Backspace, Delete, Left, Right, Home, End | Edit what is typed, as in any field. |
 | Up, Down, Ctrl+P, Ctrl+N | Choose a row. Typing chooses the first. |
-| Ctrl+F, Right at the end of the line | Takes the suggestion: what is typed goes on to the end of the row chosen. On the command line, a command that takes another word takes a space with it, and the list moves on to that word. |
+| Ctrl+F, Right at the end of the line | Takes the suggestion: what is typed goes on to the end of the row chosen. On the command line, a command that takes another word takes a space with it, and the list moves on to that word. Where no suggestion shows, as for a row found by a word inside it or with [`suggest`](#the-settings) off, Ctrl+F takes the row chosen, as Tab does, and Right does nothing. |
 | Tab, Shift+Tab | Completes what is typed to the row chosen; pressed again, to the next row or the one before, as a shell completes. With [`accept.tab`](#the-settings), Tab takes the suggestion instead, where there is one. |
 | Enter | Starts the app chosen, or runs the command. A command that still lacks a word, such as `set` alone, is completed instead, for the next word. |
 | Shift+Enter | Runs a command after a `!` in a terminal. |
@@ -688,7 +688,7 @@ After a `!`, the list holds the command typed, then those run before that hold i
 
 ### The command line after a `:`
 
-After a `:`, the list holds the commands for tonish itself, a word at a time: after a word that takes another, such as `set`, the list holds the words that can follow it, and so on to the end of the line.
+After a `:`, the list holds the commands for tonish itself, a word at a time: after a word that takes another, such as `set`, the list holds the words that can follow it, and so on to the end of the line. A command typed whole comes first, even one that takes another word, so that `:set` and Enter go on to the settings rather than open the window, as `settings` would.
 
 | Command | What it does |
 |---|---|
@@ -718,7 +718,7 @@ After a `:`, the list holds the commands for tonish itself, a word at a time: af
 - a colour, `scheme`, a role of the scheme such as `accent`, or one of its own as `#rrggbb`;
 - a font, a family fontconfig has; the scheme, a scheme's name.
 
-A value it doesn't take, such as a number out of its range, has no row, and Enter does nothing. `toggle` lists only the on-or-off settings, and `reset` only those the settings or the command line set, with everything a row sets, as all of a preset's springs. The Bar's lists, which are dragged, and the About area's figures have no value to type, and are left out. A message that only prints, such as `clock` alone or `power show`, is left out too, and so are `vim` and `launcher`, which are the command line itself: the launcher closes as a command runs, and has nowhere to show an answer. A message that fails, such as `clock open` without a clock on the bar, logs a warning.
+A number out of its range, or on its way into it, as the 3 of a 30, shows the setting's value now and its range, such as `Now · From 10 to 64 px`, and Enter sets it as it is. Any other value the setting doesn't take has no row, and Enter does nothing. `toggle` lists only the on-or-off settings, and `reset` only those the settings or the command line set, with everything a row sets, as all of a preset's springs. The Bar's lists, which are dragged, and the About area's figures have no value to type, and are left out. A message that only prints, such as `clock` alone or `power show`, is left out too, and so are `vim` and `launcher`, which are the command line itself: the launcher closes as a command runs, and has nowhere to show an answer. A message that fails, such as `clock open` without a clock on the bar, logs a warning.
 
 A setting that a command sets is kept in `changes.luau`, as one set in the settings is. The commands you used come first, the newest first, with how long ago, then those that start with what you type, then those with a word that starts with each word you type, as `sch cat` finds `scheme Catppuccin`. A number after `fps` or `scale` makes a command of its own, such as `:fps 75`. tonish keeps the commands used in `~/.local/state/tonish/command-line`, as many as `command.history` keeps.
 

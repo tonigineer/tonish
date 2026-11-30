@@ -185,7 +185,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
             },
             Row {
                 path: "launcher.accept.ctrl_f",
-                about: "Takes the suggestion.",
+                about: "Takes the suggestion, or the row chosen where none shows.",
                 when: Some(|c| c.launcher.suggest),
                 set: |c, v| c.launcher.accept.ctrl_f = *v == Value::Bool(true),
                 label: "Ctrl+F",

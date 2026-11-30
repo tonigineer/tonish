@@ -163,3 +163,28 @@ fn no_two_rows_of_a_group_share_a_label() {
         }
     }
 }
+
+/// So that a slider can set its setting back: the shipped thickness, 44,
+/// was once past its slider's end, 40, which neither the window nor the
+/// command line could then reach.
+#[test]
+fn every_slider_reaches_its_shipped_value() {
+    let config = Config::default();
+    for row in rows() {
+        let Control::Slider(s) = &row.control else {
+            continue;
+        };
+        let Value::Number(v) = (row.get)(&config) else {
+            panic!("{}: not a number", row.path);
+        };
+        // 0 stands for something of its own there, as a full length.
+        let own = v == 0.0 && (s.zero.is_some() || s.fills);
+        assert!(
+            own || (s.min..=s.max).contains(&v),
+            "{}: {v} outside {}..={}",
+            row.path,
+            s.min,
+            s.max
+        );
+    }
+}

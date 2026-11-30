@@ -97,7 +97,8 @@ pub(in crate::settings) const AREA: Area = Area {
                             when: None,
                             set: |c, v| c.bar.thickness = v.number(),
                             label: "Thickness",
-                            control: slider(10.0, 40.0, 1.0, "px"),
+                            // Past the shipped 44, so that it can be set back.
+                            control: slider(10.0, 64.0, 1.0, "px"),
                             get: |c| Value::Number(c.bar.thickness),
                         },
                         Row {

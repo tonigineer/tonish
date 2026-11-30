@@ -211,17 +211,29 @@ fn tab_steps_through_the_rows_unless_it_is_set_to_accept() {
 /// Nor does anything show faint, and Tab steps through the rows, though it
 /// is set to accept.
 #[test]
-fn with_the_suggestion_off_nothing_accepts() {
+fn with_the_suggestion_off_the_arrow_takes_nothing_and_tab_steps() {
     let mut s = opened(&["Firefox", "Files"], &[]);
     s.suggest = false;
     s.accept.tab = true;
     typing(&mut s, "fir");
     assert_eq!(s.suggestion(), None);
-    assert_eq!(s.edit(Key::Ctrl('f')), Some(Typed::Nothing));
     assert_eq!(s.edit(Key::Right), Some(Typed::Nothing));
     assert_eq!(s.typed(), "fir");
     assert_eq!(s.edit(Key::Tab), Some(Typed::Moved));
     assert_eq!(s.typed(), "Firefox");
+}
+
+/// Ctrl+F doing nothing where no suggestion shows read as broken: a row
+/// found by its words shows none, nor does any with the suggestion off.
+#[test]
+fn without_a_suggestion_control_f_takes_the_row_chosen() {
+    let mut s = opened(&["Firefox", "Files"], &[]);
+    s.suggest = false;
+    typing(&mut s, "fir");
+    assert_eq!(s.edit(Key::Ctrl('f')), Some(Typed::Text));
+    assert_eq!(s.typed(), "Firefox");
+    // Taken already, it has nothing more to take.
+    assert_eq!(s.edit(Key::Ctrl('f')), Some(Typed::Nothing));
 }
 
 // ── The apps' use ────────────────────────────────────────────────────────────
