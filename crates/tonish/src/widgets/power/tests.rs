@@ -1,7 +1,7 @@
-//! The menu's countdown, its keys and clicks, its switch, its motion, and
-//! the cup on the bar. Only Lock ever runs here, through a command that
-//! does nothing, so that no test sleeps or powers off the machine it runs
-//! on.
+//! The menu's countdown, its keys and clicks, its switch, its motion, the
+//! line at its top, and the cup on the bar. Only Lock ever runs here,
+//! through a command that does nothing, so that no test sleeps or powers
+//! off the machine it runs on.
 
 use std::time::{Duration, Instant};
 
@@ -415,6 +415,111 @@ fn the_seconds_left_round_up_to_one_at_the_least() {
     assert_eq!(seconds_left(5.0, 0.5), 3);
     assert_eq!(seconds_left(5.0, 0.99), 1);
     assert_eq!(seconds_left(5.0, 1.0), 1);
+}
+
+// ── The line at the top ──────────────────────────────────────────────────────
+
+/// Where the line at the top has its middle, at the shipped size.
+const MIDDLE: f32 = 20.0;
+const DAY: u64 = 86_400;
+
+/// What the line at the top draws for `secs` up, across the menu's lines,
+/// and the scheme's primary.
+fn uptime_line(secs: u64) -> (Scene, Rgba) {
+    with_pen(|pen| {
+        let mut scene = Scene::new();
+        let primary = pen.theme.primary;
+        let mut s = Sheet::new(&mut scene, pen, Point::new(0.0, 0.0), 13.0, 1.0).wide(WIDTH);
+        draw_uptime(&mut s, secs, (INSET, WIDTH - INSET), MIDDLE, 1.0);
+        (scene, primary)
+    })
+}
+
+/// The ticks' tracks and what fills them, each by its left side, its top
+/// and its bottom, from the left.
+type Ticks = (Vec<[f32; 3]>, Vec<[f32; 3]>);
+
+fn ticks(secs: u64) -> Ticks {
+    let (scene, primary) = uptime_line(secs);
+    let mut tracks = Vec::new();
+    let mut fills = Vec::new();
+    for shape in scene.shapes.iter().filter(|s| s.coverage().is_none()) {
+        let [a, b] = shape.bounds();
+        let tick = [a.x, a.y, b.y];
+        if shape.color() == primary {
+            fills.push(tick);
+        } else {
+            tracks.push(tick);
+        }
+    }
+    (tracks, fills)
+}
+
+/// The line's text, each line of it by its left and right sides and its
+/// colour, from the left.
+fn words(secs: u64) -> Vec<(f32, f32, Rgba)> {
+    let (scene, _) = uptime_line(secs);
+    let mut words: Vec<_> = (scene.shapes.iter())
+        .filter(|s| s.coverage().is_some())
+        .map(|s| {
+            let [a, b] = s.bounds();
+            (a.x, b.x, s.color())
+        })
+        .collect();
+    words.sort_by(|a, b| a.0.total_cmp(&b.0));
+    words
+}
+
+#[test]
+fn the_line_at_the_top_says_up_faintly_and_how_long_in_the_primary() {
+    let (_, primary) = uptime_line(0);
+    let words = words(2 * DAY + 4 * 3600);
+    let [(_, up_ends, up), (figure_starts, _, figure)] = words[..] else {
+        panic!("{words:?}");
+    };
+    assert!(up_ends <= figure_starts, "{words:?}");
+    assert!(up != primary && up.a < 255, "{up:?}");
+    assert_eq!(figure, primary);
+}
+
+/// A week of ticks at the line's right end, a tick filled for each whole
+/// day up, and the day under way as far as it has gone, from the bottom.
+#[test]
+fn a_tick_fills_for_each_day_up_the_day_under_way_from_the_bottom() {
+    let (tracks, fills) = ticks(2 * DAY + DAY / 2);
+    assert_eq!(tracks.len(), WEEK);
+    let right = tracks.iter().map(|t| t[0]).fold(f32::MIN, f32::max) + TICK.0;
+    assert!((right - (WIDTH - INSET)).abs() < 0.01, "{right}");
+    let (top, bottom) = (MIDDLE - TICK.1 / 2.0, MIDDLE + TICK.1 / 2.0);
+    assert!(tracks.iter().all(|t| t[1] == top && t[2] == bottom));
+    let filled: Vec<f32> = fills.iter().map(|f| f[2] - f[1]).collect();
+    assert_eq!(filled, [TICK.1, TICK.1, TICK.1 / 2.0]);
+    assert!(fills.iter().all(|f| f[2] == bottom), "{fills:?}");
+    let firsts = |v: &[[f32; 3]]| v.iter().map(|t| t[0]).take(3).collect::<Vec<_>>();
+    assert_eq!(firsts(&fills), firsts(&tracks), "from the first");
+    assert!(ticks(0).1.is_empty(), "none just up");
+}
+
+/// Past a week every tick is full, and `7+` stands before them, faint, as
+/// the ticks stop at seven.
+#[test]
+fn past_a_week_the_ticks_are_full_and_7_plus_stands_before_them() {
+    let first = |secs| ticks(secs).0.iter().map(|t| t[0]).fold(f32::MAX, f32::min);
+    let before_ticks = |secs| {
+        let x = first(secs);
+        (words(secs).into_iter()).filter(move |&(a, b, _)| a > x - 20.0 && b < x)
+    };
+    assert_eq!(before_ticks(6 * DAY + DAY / 2).count(), 0);
+    let secs = 7 * DAY + DAY / 2;
+    let (_, fills) = ticks(secs);
+    assert_eq!(fills.len(), WEEK);
+    assert!(fills.iter().all(|f| f[2] - f[1] == TICK.1), "{fills:?}");
+    let (_, primary) = uptime_line(0);
+    let said: Vec<_> = before_ticks(secs).collect();
+    let [(_, _, ink)] = said[..] else {
+        panic!("{said:?}");
+    };
+    assert!(ink != primary && ink.a < 255, "{ink:?}");
 }
 
 // ── On the bar ───────────────────────────────────────────────────────────────

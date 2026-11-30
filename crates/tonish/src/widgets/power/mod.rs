@@ -2,13 +2,14 @@
 //! while the machine stays awake; the menu, which a click on it or
 //! `tonish msg power` opens out of the monitor's right edge, a list of the
 //! entries, each its name, its key on a cap and its symbol at the edge,
-//! under a line that says how long the machine has been up and the switch
-//! that keeps it awake. A letter picks its entry, the arrows or J and K
-//! move the mark, Enter picks the marked entry, and a click picks the one
-//! under the pointer. A picked entry counts `power.countdown` seconds down
-//! before it runs, a line under its row filling, which the same key or
-//! Enter again cuts short, and Escape, the Stop button or a click on the
-//! row stops. The switch never counts down, as it ends nothing.
+//! under a line that says how long the machine has been up, with a tick
+//! for each day of its first week, and the switch that keeps it awake. A
+//! letter picks its entry, the arrows or J and K move the mark, Enter picks
+//! the marked entry, and a click picks the one under the pointer. A picked
+//! entry counts `power.countdown` seconds down before it runs, a line under
+//! its row filling, which the same key or Enter again cuts short, and
+//! Escape, the Stop button or a click on the row stops. The switch never
+//! counts down, as it ends nothing.
 //!
 //! The menu moves as the user picked from a mockup of several, the quietest
 //! of them: the line at the top and then each row rise into place one after
@@ -63,6 +64,13 @@ const CAP: f32 = 13.0;
 const LINE: (f32, f32) = (2.0, 3.0);
 const STOP: (f32, f32) = (50.0, 15.0);
 const STOP_RIGHT: f32 = 10.0;
+/// The days up at the right of the line at the top, at the shipped size: a
+/// tick's width and height, and from one tick's left side to the next's.
+/// A week of them, as the user picked from a mockup of several, past which
+/// the line says so beside them.
+const TICK: (f32, f32) = (3.4, 9.0);
+const TICK_STEP: f32 = 6.0;
+const WEEK: usize = 7;
 /// The letter that turns staying awake on or off while the menu is out:
 /// awake's first, which no entry's key is.
 const AWAKE_KEY: char = 'A';
@@ -624,10 +632,71 @@ fn draw_awake(s: &mut Sheet, a: &SwitchMotion, top: f32) {
     s.pen.icon(s.scene, Symbol::Cup, icon, s.g(ICON), ink);
 }
 
-/// How long the machine has been up, as the menu's first line says.
-fn uptime() -> String {
+/// How long the machine has been up, in seconds.
+fn uptime() -> u64 {
     let text = std::fs::read_to_string("/proc/uptime").unwrap_or_default();
-    crate::units::duration(super::stats::proc::uptime(&text))
+    super::stats::proc::uptime(&text)
+}
+
+/// The line at the top, its middle `middle` down, between `left` and
+/// `right`, `shown` as far as it has risen in and not given way to a
+/// countdown: how long the machine has been up, the figure in the scheme's
+/// primary, and at the right a tick for each day up, the day under way
+/// filling from the bottom.
+fn draw_uptime(s: &mut Sheet, secs: u64, (left, right): (f32, f32), middle: f32, shown: f32) {
+    let small = s.g(9.0);
+    let y = middle - s.pen.capitals(0.0, small);
+    let faint = s.ink(0.45 * shown);
+    let primary = s.faded(s.pen.theme.primary).faded(shown);
+    s.pen.write(
+        s.scene,
+        "up ",
+        Point::new(left, y),
+        Align::Start,
+        small,
+        faint,
+    );
+    let after = left + s.pen.width("up ", small);
+    let figure = crate::units::duration(secs);
+    s.pen.write(
+        s.scene,
+        &figure,
+        Point::new(after, y),
+        Align::Start,
+        small,
+        primary,
+    );
+
+    let days = secs as f32 / 86_400.0;
+    let (w, h, step) = (s.g(TICK.0), s.g(TICK.1), s.g(TICK_STEP));
+    let first = right - WEEK as f32 * step + (step - w);
+    let track = s.ink(0.12 * shown);
+    for i in 0..WEEK {
+        let x0 = first + i as f32 * step;
+        let (top, bottom) = (middle - h / 2.0, middle + h / 2.0);
+        s.scene.push(RoundedRect {
+            p0: Point::new(x0, top),
+            p1: Point::new(x0 + w, bottom),
+            radii: [w / 2.0; 4],
+            color: track,
+        });
+        let full = (days - i as f32).clamp(0.0, 1.0) * h;
+        if full > 0.0 {
+            // A sliver keeps its ends round without them crossing.
+            s.scene.push(RoundedRect {
+                p0: Point::new(x0, bottom - full),
+                p1: Point::new(x0 + w, bottom),
+                radii: [(w / 2.0).min(full / 2.0); 4],
+                color: primary,
+            });
+        }
+    }
+    if days > WEEK as f32 {
+        let size = s.g(8.0);
+        let at = Point::new(first - s.g(4.0), middle - s.pen.capitals(0.0, size));
+        s.pen
+            .write(s.scene, &format!("{WEEK}+"), at, Align::End, size, faint);
+    }
 }
 
 impl Power {
@@ -761,16 +830,7 @@ impl Widget for Power {
         let small = s.g(9.0);
         if swap < 1.0 {
             let y = middle - s.g(SWAP) * swap;
-            let at = Point::new(left, y - s.pen.capitals(0.0, small));
-            let ink = s.ink(0.45 * head * (1.0 - swap));
-            s.pen.write(
-                s.scene,
-                &format!("up {}", uptime()),
-                at,
-                Align::Start,
-                small,
-                ink,
-            );
+            draw_uptime(&mut s, uptime(), (left, right), y, head * (1.0 - swap));
         }
         if let Some((e, left_s)) = m.told.filter(|_| swap > 0.0) {
             let y = middle + s.g(SWAP) * (1.0 - swap);
