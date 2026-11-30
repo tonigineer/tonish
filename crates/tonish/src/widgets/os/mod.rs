@@ -1,13 +1,14 @@
 //! The operating system's logo on the bar, and its panel, which tells of the
-//! system, its hardware and tonish, as a fetch program would, in tiles as
-//! the system's and the GPU's panels have them.
+//! system and its hardware, as a fetch program would, under a band as the
+//! other panels have it.
 //!
 //! The logo is the icon os-release names, from the icon theme, so that every
 //! distribution brings its own, drawn in its colour or one of the scheme's
 //! by its shape, or in its own colours. What the panel tells is read from
 //! `/etc`, `/proc` and `/sys` at most every few seconds while it shows, and
-//! what it tells of tonish from the About page's figures, which the shell
-//! keeps up while the panel shows as it does while the page shows.
+//! the GPU's name, where nothing else names it, from the About area's
+//! figures, which the shell keeps up while the panel shows as it does while
+//! the area shows.
 
 mod boots;
 mod info;
@@ -21,7 +22,7 @@ use jiff::Zoned;
 use renderer::{Bitmap, Circle, Pixmap, Point, Rgba, RoundedRect, Scene, Shape};
 
 use super::graph::{self, Graph, Series, Under};
-use super::sheet::{self, FACT, HEADER, PAD, SPACE, Sheet};
+use super::sheet::{self, PAD, SPACE, Sheet};
 use super::{Align, Fit, Pen, Widget};
 use crate::about;
 use crate::config;
@@ -30,8 +31,8 @@ use crate::icons::symbols::Symbols;
 use crate::icons::{self, Icon};
 use crate::sync::lock;
 use crate::theme::Theme;
-use crate::units::duration;
-use info::{Info, os_release, short_gpu};
+use crate::units::{duration, minutes};
+use info::{Fact, Info, os_release};
 
 pub(crate) use info::monitor_row;
 
@@ -39,28 +40,27 @@ pub const NAME: &str = "os";
 
 /// The room on either side of the logo along the bar, at the shipped size.
 const ROOM: f32 = 6.0;
-/// The panel's width, as wide as the system's, for the names of the
-/// hardware.
-const WIDTH: f32 = 380.0;
-/// The facts on their tiles, two to a row, and the uptime's place among
-/// them, which shows the boots' statistics under the pointer.
-const FACTS: usize = 8;
-const UPTIME: usize = 1;
+const WIDTH: f32 = sheet::PAIR_WIDTH;
+/// The facts the band shows as its figures; the system's tile has the
+/// rest, two to a line, in as many lines as `SYSTEM_LINES`.
+const BAND_FACTS: [&str; 2] = ["Uptime", "Packages"];
+const SYSTEM_LINES: usize = 3;
 /// A tile of rows: where its first row's line is on it, how far apart the
-/// rows are, and the room under the last.
+/// rows are, and the room under the last; and the room under the last
+/// tile, as the sound's panel has it.
 const FIRST: f32 = 40.0;
 const ROW: f32 = 24.0;
 const UNDER: f32 = 18.0;
-const FOOT: f32 = 20.0;
-/// The rows on the tile of tonish's figures, and those on the hardware's
-/// before the monitors', which have a row each.
-const TONISH_ROWS: usize = 5;
+const FOOT: f32 = 16.0;
+/// The rows on the hardware's tile before the monitors', which have a row
+/// each.
 const HARDWARE_ROWS: usize = 4;
-/// The boots' statistics, on a tile in place of the facts' under the
-/// uptime's row, three rows of them, 170 high: its name's line, as a
-/// fact's; its graph's frame, which leaves the room under it for the days'
-/// letters and the line under them; and its three figures' values and what
-/// they are, under them, with the rules between them from and to.
+/// The boots' statistics, 170 high, in the middle of the tile that takes
+/// the place of the system's and the hardware's: its name's line; its
+/// graph's frame, which leaves the room under it for the days' letters and
+/// the line under them; and its three figures' values and what they are,
+/// under them, with the rules between them from and to.
+const STATS: f32 = 170.0;
 const STATS_NAME: f32 = 15.0;
 const CHART: (f32, f32) = (25.0, 72.0);
 const FIGURES: (f32, f32) = (122.0, 140.0);
@@ -79,7 +79,7 @@ const FRESH: Duration = Duration::from_secs(5);
 const COMING: Duration = Duration::from_millis(100);
 
 /// Each monitor's row on the panel, as the shell last knew its monitors,
-/// for the panel's size before it opens, which the About page's figures
+/// for the panel's size before it opens, which the About area's figures
 /// tell only once it shows.
 static MONITORS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
@@ -257,9 +257,8 @@ impl Os {
     }
 
     pub(super) fn card_size(&self) -> (f32, f32) {
-        let hardware = HARDWARE_ROWS + monitors().len().max(1);
-        let height = facts_bottom() + tile_height(hardware) + SPACE + tile_height(TONISH_ROWS);
-        (self.grown(WIDTH), self.grown(height + FOOT))
+        let [_, hardware] = tiles(HARDWARE_ROWS + monitors().len().max(1));
+        (self.grown(WIDTH), self.grown(hardware.1 + FOOT))
     }
 
     fn draw_card(
@@ -274,29 +273,44 @@ impl Os {
         let figures = about::figures();
         let mut s = Sheet::new(scene, pen, p0, self.size, fade).wide(WIDTH);
         let color = self.hue(s.pen.theme);
-        let (left, right) = (s.left(), s.right());
-        let size = self.size;
-        let g = |v| super::grown(size, v);
-        let mark = |scene: &mut Scene, pen: &Pen, middle: Point, side: f32| {
-            self.draw_logo(scene, middle, side * 1.1, (pen.scale, pen.theme), fade);
+        let second = s.pen.theme.secondary;
+        let (band, system): (Vec<Fact>, Vec<Fact>) =
+            (info.facts().into_iter()).partition(|(name, ..)| BAND_FACTS.contains(name));
+        let fact = |name: &str| {
+            (band.iter())
+                .find(|(n, ..)| *n == name)
+                .map_or(("–", ""), |(_, value, note)| {
+                    (value.as_str(), note.as_str())
+                })
         };
-        let words = (info.name.as_str(), info.user_host.as_str());
-        sheet::marked_heading(
-            s.scene,
-            s.pen,
-            p0,
-            g,
-            (left, right),
-            mark,
-            words,
-            color,
-            fade,
+        let since = since(info.uptime, s.pen.now);
+        // In minutes, as what the panel tells is read only every few
+        // seconds, and its seconds would stand still between.
+        let uptime = minutes(info.uptime);
+        let (packages, managers) = fact("Packages");
+        let pair = [
+            ("Uptime", uptime.as_str(), since.as_str(), color),
+            ("Packages", packages, managers, second),
+        ];
+        let mark = |scene: &mut Scene, pen: &mut Pen, centre: Point, side: f32| {
+            self.draw_logo(scene, centre, side * 1.1, (pen.scale, pen.theme), fade);
+        };
+        let host = Some(info.user_host.as_str()).filter(|h| !h.is_empty());
+        let big = s.g(sheet::PAIR_BIG);
+        s.marked_band(
+            (mark, color),
+            (&info.name, host),
+            &pair,
+            Family::Sans.into(),
+            big,
         );
 
-        // The boots' statistics take the place of the facts under the
-        // uptime's row while the pointer is on the uptime, or on them.
-        let ([u0, u1], uy) = fact_at(&s, UPTIME);
-        let below = (uy + FACT + SPACE, facts_bottom() - SPACE);
+        let hardware = info.hardware(&monitors(), figures.gpu.as_deref());
+        let [system_tile, hardware_tile] = tiles(hardware.len());
+        // The boots' statistics take the place of both tiles while the
+        // pointer is on the uptime, or on them.
+        let (left, right) = (s.left(), s.right());
+        let below = (system_tile.0, hardware_tile.1);
         let within = |x: (f32, f32), y: (f32, f32)| {
             pointer.is_some_and(|at| {
                 (x.0..x.1).contains(&at.x) && (p0.y + s.g(y.0)..p0.y + s.g(y.1)).contains(&at.y)
@@ -304,36 +318,31 @@ impl Os {
         };
         // Only the uptime brings them up; once up, they keep for as long as
         // the pointer is on them too.
+        let [u0, u1] = s.pair_figure(0);
         let on_them = self.stats.get() && within((left, right), below);
-        let hot = within((u0, u1), (uy, uy + FACT)) || on_them;
+        let hot = within((u0, u1), (0.0, sheet::BAND)) || on_them;
         let now = Instant::now();
         if hot {
             self.stats_until.set(Some(now + GRACE));
         }
         let stats = hot || self.stats_until.get().is_some_and(|t| now < t);
         self.stats.set(stats);
-        for (k, (name, value, note)) in info.facts().into_iter().enumerate() {
-            let (xs, y) = fact_at(&s, k);
-            if stats && y >= below.0 {
-                continue;
-            }
-            s.colored_fact(xs, y, (name, &note), &value, color);
-        }
         if stats {
             let now = s.pen.now.clone();
             uptime_stats(&mut s, below, color, &now, pointer);
+            return;
         }
-
-        let top = facts_bottom();
-        let arch = std::env::consts::ARCH;
-        let hardware = info.hardware(&monitors(), figures.gpu.as_deref());
+        cells(&mut s, system_tile.0, "System", &system, color);
         let memory = info.memory.share();
-        let heading = ("Hardware", arch, s.ink(0.35));
-        rows(&mut s, top, heading, &hardware, color, Some((3, memory)));
-        let top = top + tile_height(hardware.len()) + SPACE;
-        let version = format!("{} · {}", about::version(), build_profile());
-        let heading = ("tonish", version.as_str(), s.faded(color));
-        rows(&mut s, top, heading, &tonish(&figures), color, None);
+        let heading = ("Hardware", std::env::consts::ARCH);
+        rows(
+            &mut s,
+            hardware_tile.0,
+            heading,
+            &hardware,
+            color,
+            Some((3, memory)),
+        );
     }
 }
 
@@ -342,34 +351,37 @@ fn tile_height(rows: usize) -> f32 {
     FIRST + rows.saturating_sub(1) as f32 * ROW + UNDER
 }
 
-/// Where the facts' tiles end, down the layout.
-fn facts_bottom() -> f32 {
-    HEADER + FACTS.div_ceil(2) as f32 * (FACT + SPACE)
+/// The system's tile and the hardware's, with `hardware` rows, each its top
+/// and its bottom down the layout.
+fn tiles(hardware: usize) -> [(f32, f32); 2] {
+    let system = (sheet::BAND, sheet::BAND + tile_height(SYSTEM_LINES));
+    let top = system.1 + SPACE;
+    [system, (top, top + tile_height(hardware))]
 }
 
-/// Fact `k`'s tile on `s`: from where to where across, and its top down
-/// the layout.
-fn fact_at(s: &Sheet, k: usize) -> ([f32; 2], f32) {
-    let (left, right) = (s.left(), s.right());
-    let half = (right - left - s.g(SPACE)) / 2.0;
-    let x0 = left + (half + s.g(SPACE)) * (k % 2) as f32;
-    ([x0, x0 + half], HEADER + (k / 2) as f32 * (FACT + SPACE))
+/// When the machine started, `uptime` seconds before `now`: the time on
+/// the same day, the weekday and the time within six days, and the date
+/// before that.
+fn since(uptime: u64, now: &Zoned) -> String {
+    let back = jiff::SignedDuration::from_secs(i64::try_from(uptime).unwrap_or(i64::MAX));
+    let Ok(at) = now.checked_sub(back) else {
+        return String::new();
+    };
+    let format = if at.date() == now.date() {
+        "since %H:%M"
+    } else if uptime < 6 * 86_400 {
+        "since %a %H:%M"
+    } else {
+        "since %-d %b"
+    };
+    at.strftime(format).to_string()
 }
 
-/// A tile whose top is `top`, its title after a dot in `color` and a note
-/// in its ink, and a row for each of `lines`, its name at the left and its
-/// value at the right, a faint rule between two, or under row `meter.0` a
-/// meter of its share `meter.1` in `color`.
-fn rows(
-    s: &mut Sheet,
-    top: f32,
-    (title, note, note_ink): (&str, &str, Rgba),
-    lines: &[(String, String)],
-    color: Rgba,
-    meter: Option<(usize, f32)>,
-) {
+/// The heading of a tile whose top is `top`: its title after a dot in
+/// `color`, and a note, faint, at its right. Returns where the lines on the
+/// tile start and end across.
+fn tile_heading(s: &mut Sheet, top: f32, (title, note): (&str, &str), color: Rgba) -> (f32, f32) {
     let (left, right) = (s.left(), s.right());
-    s.tile(left, right, top, top + tile_height(lines.len()));
     let pad = s.g(PAD);
     let (size, line) = (s.g(10.0), s.p0.y + s.g(top + 17.0));
     let middle = s.pen.capitals(line, size);
@@ -381,9 +393,62 @@ fn rows(
     s.scene.push(dot);
     let (at, ink) = (s.at(left + pad + s.g(11.0), top + 17.0), s.ink(0.75));
     s.pen.write(s.scene, title, at, Align::Start, size, ink);
-    let (at, small) = (s.at(right - pad, top + 17.0), s.g(9.0));
-    s.pen.write(s.scene, note, at, Align::End, small, note_ink);
-    let (x0, x1) = (left + pad, right - pad);
+    let (at, small, ink) = (s.at(right - pad, top + 17.0), s.g(9.0), s.ink(0.35));
+    s.pen.write(s.scene, note, at, Align::End, small, ink);
+    (left + pad, right - pad)
+}
+
+/// A faint rule across from `x0` to `x1` under the line whose middle is
+/// `y` down the layout.
+fn rule_under(s: &mut Sheet, x0: f32, x1: f32, y: f32) {
+    let line = s.p0.y + s.g(y + ROW / 2.0);
+    let color = s.ink(0.05);
+    s.scene.push(RoundedRect {
+        p0: Point::new(x0, line),
+        p1: Point::new(x1, line + 1.0),
+        radii: [0.0; 4],
+        color,
+    });
+}
+
+/// A tile whose top is `top`, titled `title`, with `facts` two to a line, a
+/// fact's note after its value, and a faint rule between two lines.
+fn cells(s: &mut Sheet, top: f32, title: &str, facts: &[Fact], color: Rgba) {
+    let lines = facts.len().div_ceil(2);
+    let (left, right) = (s.left(), s.right());
+    s.tile(left, right, top, top + tile_height(lines));
+    let (x0, x1) = tile_heading(s, top, (title, ""), color);
+    let gap = s.g(PAD * 2.0);
+    let half = (x1 - x0 - gap) / 2.0;
+    for (k, (name, value, note)) in facts.iter().enumerate() {
+        let y = top + FIRST + (k / 2) as f32 * ROW;
+        let a = x0 + (half + gap) * (k % 2) as f32;
+        let value = match note.as_str() {
+            "" => value.clone(),
+            note => format!("{value} {note}"),
+        };
+        s.cell([a, a + half], y, name, &value, None);
+        if k % 2 == 0 && k / 2 + 1 < lines {
+            rule_under(s, x0, x1, y);
+        }
+    }
+}
+
+/// A tile whose top is `top`, its title and a note, and a row for each of
+/// `lines`, its name at the left and its value at the right, a faint rule
+/// between two, or under row `meter.0` a meter of its share `meter.1` in
+/// `color`.
+fn rows(
+    s: &mut Sheet,
+    top: f32,
+    heading: (&str, &str),
+    lines: &[(String, String)],
+    color: Rgba,
+    meter: Option<(usize, f32)>,
+) {
+    let (left, right) = (s.left(), s.right());
+    s.tile(left, right, top, top + tile_height(lines.len()));
+    let (x0, x1) = tile_heading(s, top, heading, color);
     let (size, gap) = (s.g(10.5), s.g(12.0));
     for (k, (name, value)) in lines.iter().enumerate() {
         let y = top + FIRST + k as f32 * ROW;
@@ -393,69 +458,15 @@ fn rows(
         let value = s.pen.fit_in(Family::Sans, value, room, size);
         let (at, ink) = (s.at(x1, y), s.ink(0.92));
         s.pen.write(s.scene, &value, at, Align::End, size, ink);
-        let under = s.p0.y + s.g(y + ROW / 2.0);
         if let Some((_, share)) = meter.filter(|(row, _)| *row == k) {
+            let under = s.p0.y + s.g(y + ROW / 2.0);
             let room = [Point::new(x0, under - 1.0), Point::new(x1, under + 1.0)];
             let (track, fill) = (s.ink(0.06), s.faded(color));
             sheet::draw_meter(s.scene, room, Some(share), track, fill);
         } else if k + 1 < lines.len() {
-            let line = under;
-            let color = s.ink(0.05);
-            s.scene.push(renderer::RoundedRect {
-                p0: Point::new(x0, line),
-                p1: Point::new(x1, line + 1.0),
-                radii: [0.0; 4],
-                color,
-            });
+            rule_under(s, x0, x1, y);
         }
     }
-}
-
-fn build_profile() -> &'static str {
-    if env!("TONISH_PROFILE") == "release" {
-        "release"
-    } else {
-        "debug"
-    }
-}
-
-/// What the panel tells of tonish, from the About page's figures.
-fn tonish(f: &about::Figures) -> Vec<(String, String)> {
-    let (hash, dirty) = about::commit_hash();
-    let built = match (hash.is_empty(), dirty) {
-        (true, _) => about::built(),
-        (false, false) => format!("{} · {hash}", about::built()),
-        (false, true) => format!("{} · {hash}, changed", about::built()),
-    };
-    let monitors = match f.monitors.len() {
-        0 => String::new(),
-        1 => " on 1 monitor".to_owned(),
-        n => format!(" on {n} monitors"),
-    };
-    let drawing = match &f.gpu {
-        Some(gpu) if f.on == "gpu" => format!("on the GPU, {}", short_gpu(gpu)),
-        _ => "on the CPU".to_owned(),
-    };
-    let memory = match f.gpu_own {
-        Some((_, bytes)) if bytes > 0 => format!(
-            "{:.0} MiB, {:.0} MiB on the GPU",
-            f.mem.rss as f64 / 1024.0,
-            bytes as f64 / (1u64 << 20) as f64
-        ),
-        _ => format!("{:.0} MiB", f.mem.rss as f64 / 1024.0),
-    };
-    [
-        ("Built", built),
-        ("Running", format!("{}{monitors}", about::running_for())),
-        ("Drawing", drawing),
-        (
-            "Frames",
-            format!("{} a second, {:.1} ms each", f.fps, f.frame_ms),
-        ),
-        ("Memory", memory),
-    ]
-    .map(|(name, value)| (name.to_owned(), value))
-    .to_vec()
 }
 
 /// `from`'s shape in `color`: its alpha, and the colour for the rest, so
@@ -471,9 +482,9 @@ fn tint(from: &Pixmap, color: Rgba) -> Arc<Pixmap> {
 }
 
 /// The boots' statistics on a tile from `top` to `bottom` down the layout,
-/// tinted in `color` as the facts' are: the hours up on each of the last
-/// two weeks' days, how long a boot lasted on average, the longest uptime,
-/// and how far back the journal goes.
+/// tinted in `color`: the hours up on each of the last two weeks' days, how
+/// long a boot lasted on average, the longest uptime, and how far back the
+/// journal goes.
 fn uptime_stats(
     s: &mut Sheet,
     (top, bottom): (f32, f32),
@@ -483,6 +494,9 @@ fn uptime_stats(
 ) {
     let (left, right) = (s.left(), s.right());
     s.tinted_tile(left, right, top, bottom, color);
+    let middle = (top + bottom) / 2.0;
+    // The two tiles leave the statistics more room than they need.
+    let top = top + ((bottom - top - STATS) / 2.0).max(0.0);
     let pad = s.g(PAD);
     let (x0, x1) = (left + pad, right - pad);
     let small = s.g(9.5);
@@ -497,7 +511,7 @@ fn uptime_stats(
     let stats = match stats {
         Ok(stats) => stats,
         Err(why) => {
-            let (at, ink) = (s.at(x0, (top + bottom) / 2.0), s.ink(0.5));
+            let (at, ink) = (s.at(x0, middle), s.ink(0.5));
             s.pen.write(s.scene, why, at, Align::Start, small, ink);
             return;
         }
@@ -614,7 +628,7 @@ impl Widget for Os {
     }
 
     fn panel_button(&self) -> (f32, f32) {
-        let (x, y) = sheet::BUTTON;
+        let (x, y) = sheet::PAIR_BUTTON;
         (self.grown(x), self.grown(y))
     }
 
@@ -753,24 +767,24 @@ mod tests {
         assert_eq!((own.tint(&t), own.hue(&t)), (None, arch));
     }
 
-    /// The statistics take the place of the facts under the uptime's row
-    /// once the pointer is on the uptime, and only the uptime brings them
-    /// up. They stay while it is on them, and a grace after it leaves both,
-    /// for it to cross the gap between the two.
+    /// The statistics take the place of the system's and the hardware's
+    /// tiles once the pointer is on the uptime's figure on the band, and
+    /// only the uptime brings them up. They stay while it is on them, and a
+    /// grace after it leaves both, for it to cross the gap between the two.
     #[test]
-    fn the_uptime_s_statistics_replace_the_facts_under_it_under_the_pointer() {
+    fn the_uptime_s_statistics_replace_the_tiles_under_the_pointer() {
         let os = os("accent");
         let (w, h) = os.panel_size();
         let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
-        let ((xs, y), (left, right)) = with_pen(|pen| {
+        let (figures, (left, right)) = with_pen(|pen| {
             let mut scene = Scene::new();
             let s = Sheet::new(&mut scene, pen, rect[0], os.size, 1.0).wide(WIDTH);
-            (fact_at(&s, UPTIME), (s.left(), s.right()))
+            ([s.pair_figure(0), s.pair_figure(1)], (s.left(), s.right()))
         });
-        let below = (y + FACT + SPACE, facts_bottom() - SPACE);
+        let [system, hardware] = tiles(HARDWARE_ROWS + monitors().len().max(1));
+        let below = (system.0, hardware.1);
         // The tile in their place, as wide as the panel's lines and as high
-        // as the three rows of facts it stands for, and whether the fact
-        // under the uptime shows.
+        // as both tiles it stands for, and whether the system's tile shows.
         let stats = |pointer| {
             let mut scene = Scene::new();
             with_pen(|pen| os.draw_panel(&mut scene, rect, 1.0, pointer, pen));
@@ -780,14 +794,14 @@ mod tests {
                     near_tile(a, b, xs, ys)
                 })
             };
-            let fact_below = (below.0, below.0 + FACT);
-            (any([left, right], below), any(xs, fact_below))
+            (any([left, right], below), any([left, right], system))
         };
         let shown = (true, false);
         let facts = (false, true);
-        let on = Point::new((xs[0] + xs[1]) / 2.0, y + FACT / 2.0);
+        let middle = |[x0, x1]: [f32; 2]| Point::new((x0 + x1) / 2.0, sheet::BAND / 2.0);
+        let on = middle(figures[0]);
         let on_them = Point::new(on.x, below.1 - 4.0);
-        assert_eq!(stats(Some(on_them)), facts, "not from the facts below");
+        assert_eq!(stats(Some(on_them)), facts, "not from the tiles");
         assert_eq!(stats(Some(on)), shown);
         assert_eq!(stats(Some(on_them)), shown, "the pointer moved onto them");
         assert_eq!(stats(None), shown, "the grace");
@@ -801,7 +815,111 @@ mod tests {
             next.is_none_or(|d| d == COMING),
             "the logo's, if any: {next:?}"
         );
-        assert_eq!(stats(Some(Point::new(on.x, 10.0))), facts);
+        assert_eq!(stats(Some(middle(figures[1]))), facts, "the packages");
+    }
+
+    /// The panel's tiles, by their tops and bottoms down it, drawn with the
+    /// pointer at `pointer`: every shape as wide as the panel's lines.
+    fn tiles_drawn(os: &Os, pointer: Option<Point>) -> (Vec<(f32, f32)>, Scene) {
+        let (w, h) = os.panel_size();
+        let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
+        let mut scene = Scene::new();
+        let (left, right) = with_pen(|pen| {
+            os.draw_panel(&mut scene, rect, 1.0, pointer, pen);
+            let mut none = Scene::new();
+            let s = Sheet::new(&mut none, pen, rect[0], os.size, 1.0).wide(WIDTH);
+            (s.left(), s.right())
+        });
+        let near = |a: f32, b: f32| (a - b).abs() < 0.5;
+        let mut tiles: Vec<(f32, f32)> = (scene.shapes.iter())
+            .map(|s| s.bounds())
+            .filter(|[a, b]| near(a.x, left) && near(b.x, right))
+            .map(|[a, b]| (a.y, b.y))
+            .collect();
+        tiles.sort_by(|a, b| a.0.total_cmp(&b.0));
+        (tiles, scene)
+    }
+
+    /// Every fact the band leaves, two to a line, in the system's tile
+    /// under the band, and the hardware's tile a space under it, at the
+    /// panel's foot: a fact more than the system's lines hold would push
+    /// its tile into the hardware's.
+    #[test]
+    fn the_system_s_tile_holds_the_facts_the_band_leaves_and_the_hardware_s_follows() {
+        let os = os("accent");
+        let (tiles, _) = tiles_drawn(&os, None);
+        let [system, hardware] = tiles[..] else {
+            panic!("{tiles:?}")
+        };
+        assert_eq!(system.0, sheet::BAND, "under the band");
+        assert_eq!(hardware.0, system.1 + SPACE, "{tiles:?}");
+        assert_eq!(hardware.1 + FOOT, os.panel_size().1);
+    }
+
+    /// The statistics' tile, drawn with the pointer on the uptime, by its
+    /// top and its bottom, and the shapes on it, each by its top and its
+    /// bottom, from the top down.
+    fn on_the_statistics(os: &Os) -> ((f32, f32), Vec<(f32, f32)>) {
+        let on = with_pen(|pen| {
+            let mut none = Scene::new();
+            let s = Sheet::new(&mut none, pen, Point::new(0.0, 0.0), os.size, 1.0).wide(WIDTH);
+            let [x0, x1] = s.pair_figure(0);
+            Point::new((x0 + x1) / 2.0, sheet::BAND / 2.0)
+        });
+        let (tiles, scene) = tiles_drawn(os, Some(on));
+        let [tile] = tiles[..] else {
+            panic!("{tiles:?}")
+        };
+        let mut on_it: Vec<(f32, f32)> = (scene.shapes.iter())
+            .map(|s| s.bounds())
+            .filter(|[a, b]| a.y > tile.0 + 0.5 && b.y < tile.1 - 0.5)
+            .map(|[a, b]| (a.y, b.y))
+            .collect();
+        on_it.sort_by(|a, b| a.0.total_cmp(&b.0));
+        (tile, on_it)
+    }
+
+    /// The tile in the place of both is higher than the statistics, which
+    /// stand in its middle, and what the journal says in their place where
+    /// it lists no boots stands in its middle too.
+    #[test]
+    fn the_statistics_and_what_stands_for_them_keep_to_their_tile_s_middle() {
+        let os = os("accent");
+        let now = jiff::Timestamp::now().as_microsecond();
+        let hour = 3_600_000_000;
+        boots::answered(Some(vec![
+            (now - 30 * hour, now - 20 * hour),
+            (now - hour, now),
+        ]));
+        let (tile, on_it) = on_the_statistics(&os);
+        let middle = (tile.0 + tile.1) / 2.0;
+        let top = on_it.iter().map(|s| s.0).fold(f32::MAX, f32::min);
+        let bottom = on_it.iter().map(|s| s.1).fold(f32::MIN, f32::max);
+        let drawn = (top + bottom) / 2.0;
+        assert!((middle - drawn).abs() < 10.0, "{drawn} for {middle}");
+        boots::answered(None);
+        let (tile, on_it) = on_the_statistics(&os);
+        let middle = (tile.0 + tile.1) / 2.0;
+        // Under the statistics' name, which keeps its place.
+        let said = on_it.last().map(|s| (s.0 + s.1) / 2.0);
+        assert!(
+            said.is_some_and(|y| (middle - y).abs() < 6.0),
+            "{said:?} for {middle}"
+        );
+    }
+
+    /// The time alone on the day of the boot, its weekday within six days,
+    /// and its date before that.
+    #[test]
+    fn the_uptime_says_since_when_by_the_time_the_weekday_or_the_date() {
+        // A Sunday.
+        let now: Zoned = "2026-11-29T12:22:00+00:00[UTC]".parse().unwrap();
+        let hours = |h: u64| h * 3600;
+        assert_eq!(since(hours(2), &now), "since 10:22");
+        assert_eq!(since(hours(13), &now), "since Sat 23:22", "yesterday");
+        assert_eq!(since(hours(5 * 24 + 20), &now), "since Mon 16:22");
+        assert_eq!(since(hours(6 * 24), &now), "since 23 Nov");
+        assert_eq!(since(u64::MAX, &now), "", "before time began");
     }
 
     /// On the line under the graph, as the system's graphs tell theirs.

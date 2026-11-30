@@ -55,7 +55,7 @@ pub struct Shell {
     /// of Auto needs it, and again whenever dconf's database changes.
     desktop_light: Option<bool>,
     /// When tonish's own figures are next taken, while the settings' About
-    /// area or the OS widget's panel shows them: on a timer of its own
+    /// area or the OS widget's panel reads them: on a timer of its own
     /// rather than by drawing what shows them that often, which would hold
     /// back every other frame of it.
     live_due: Option<Instant>,
@@ -379,15 +379,17 @@ impl Shell {
             .map(|(id, _)| *id)
     }
 
-    /// Whether the OS widget's panel shows, which tells of tonish from the
-    /// figures the settings' About area shows.
+    /// Whether the OS widget's panel shows. It names the GPU from the
+    /// figures the settings' About area shows, where nothing else names it,
+    /// and has no timer of its own for its uptime and its memory, which the
+    /// figures' turn draws again.
     fn os_panel(&self) -> bool {
         self.content == Content::Widget(crate::widgets::os::NAME)
             && self.popup.as_ref().is_some_and(|p| !p.closing())
     }
 
-    /// Whether tonish's own figures show, which change as they are drawn:
-    /// on the settings' About area, or on the OS widget's panel.
+    /// Whether tonish's own figures are read: for the settings' About area,
+    /// where they change as they are drawn, or for the OS widget's panel.
     fn live(&self) -> bool {
         (self.window.is_some() && self.settings.live()) || self.os_panel()
     }
@@ -397,7 +399,6 @@ impl Shell {
     fn refresh_about(&mut self) {
         if !self.live() {
             self.live_due = None;
-            crate::widgets::stats::release_own();
             return;
         }
         let now = Instant::now();
@@ -415,14 +416,6 @@ impl Shell {
                 format!("{} {w}×{h} at {}", crate::hud::name(o), o.scale)
             })
             .collect();
-        // Drawing on the CPU, tonish uses no GPU, and holds no library to
-        // ask with.
-        figures.gpu_own = if crate::about::cpu_only() {
-            crate::widgets::stats::release_own();
-            None
-        } else {
-            crate::widgets::stats::own_gpu()
-        };
         crate::about::set_figures(figures);
         if self.os_panel() {
             self.draw_popup_again();

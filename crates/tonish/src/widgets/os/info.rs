@@ -63,7 +63,8 @@ pub(super) fn ansi_color(code: &str) -> Option<Rgba> {
     (codes.iter().rev().find_map(|&c| named(c))).map(|h| Rgba::from_hex(h, 1.0))
 }
 
-/// A fact on a tile: its name, its value, and a note beside its name.
+/// A fact: its name, its value, and a note, which follows the value on the
+/// system's tile and stands under it on the band.
 pub(super) type Fact = (&'static str, String, String);
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -335,7 +336,7 @@ fn nvidia(root: &Path) -> Option<String> {
 
 /// A GL renderer's name without what it adds after the GPU's, such as
 /// "/PCIe/SSE2" or the driver in brackets.
-pub(super) fn short_gpu(renderer: &str) -> String {
+fn short_gpu(renderer: &str) -> String {
     let cut = renderer.find(['/', '(']).unwrap_or(renderer.len());
     renderer[..cut].trim().to_owned()
 }

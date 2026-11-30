@@ -82,9 +82,9 @@ impl Hud {
         self.gpu = None;
     }
 
-    /// The figures the settings' About area and the OS widget's panel
-    /// show, of every surface but the window and the popups they are on,
-    /// which draw only to show them.
+    /// The figures the settings' About area shows, of every surface but
+    /// the window, which draws only to show them, and the popups, which the
+    /// OS widget's panel draws again at each turn of the figures.
     pub fn figures(&mut self, now: Instant) -> crate::about::Figures {
         self.forget(now);
         let frames: Vec<_> = (self.frames.iter())
@@ -110,7 +110,6 @@ impl Hud {
                 None => "nothing yet",
             },
             gpu: self.gpu.clone(),
-            gpu_own: None,
             monitors: Vec::new(),
             mem: crate::about::Mem::read(),
         }

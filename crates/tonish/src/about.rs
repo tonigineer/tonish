@@ -52,8 +52,6 @@ pub struct Figures {
     pub max_ms: f64,
     pub on: &'static str,
     pub gpu: Option<String>,
-    /// tonish's own share of the GPU, from 0 to 1, and its bytes there.
-    pub gpu_own: Option<(f32, u64)>,
     pub monitors: Vec<String>,
     pub mem: Mem,
 }

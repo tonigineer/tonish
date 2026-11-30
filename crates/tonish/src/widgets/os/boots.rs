@@ -63,6 +63,16 @@ pub(super) fn boots() -> Result<Option<Spans>, ()> {
     }
 }
 
+/// Keeps `spans` as if the journal had just answered with them, or had
+/// failed for none, so that a test draws the statistics without asking it.
+#[cfg(test)]
+pub(super) fn answered(spans: Option<Spans>) {
+    let mut kept = lock(&KEPT);
+    kept.asked = Some(Instant::now());
+    kept.failed = spans.is_none();
+    kept.spans = spans;
+}
+
 fn read() -> Option<Spans> {
     let out = children::output(Command::new("journalctl").args([
         "--list-boots",
