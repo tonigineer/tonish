@@ -102,26 +102,49 @@ fn a_picker_hangs_from_the_button_that_opened_it() {
     }
 }
 
+/// The list opened from the row of `path`, a family's.
+fn opened_at(s: &mut Settings, path: &str, config: &Config) -> List {
+    let button = middle(picker_rect(&show(s, path)));
+    assert_eq!(press(s, button, config), Response::Redraw);
+    assert_eq!(s.font_row(), path);
+    s.list(size())
+}
+
+/// The middle of line `i` of `list`, scrolled to its start.
+fn line(list: &List, i: usize) -> (f32, f32) {
+    let [a, b] = list.rect;
+    let top = a.y + i as f32 * list.item;
+    middle(rect(a.x, top, b.x, top + list.item))
+}
+
 #[test]
 fn a_widget_s_own_font_opens_the_list_at_its_family_and_a_pick_sets_that_one() {
     let mut s = Settings::default();
     let mut config = Config::default();
-    config.net.font.family = "serif".into();
-    let button = middle(picker_rect(&show(&mut s, "net.font.family")));
-    assert_eq!(press(&mut s, button, &config), Response::Redraw);
-    assert_eq!(s.font_row(), "net.font.family");
-    // Scrolled for serif, the second, which shows where the list starts.
+    config.net.look.font.family = "serif".into();
+    let list = opened_at(&mut s, "net.look.font.family", &config);
+    // Scrolled for serif, the third, which shows where the list starts.
     assert_eq!(s.font_list, Some(0.0));
-    let list = s.list(size());
-    let first = middle(rect(
-        list.rect[0].x,
-        list.rect[0].y,
-        list.rect[1].x,
-        list.rect[0].y + list.item,
-    ));
     let family = crate::fonts::families()[0].clone();
     assert_eq!(
-        press(&mut s, first, &config),
-        Response::Change(vec![("net.font.family", Value::Text(family))])
+        press(&mut s, line(&list, 1), &config),
+        Response::Change(vec![("net.look.font.family", Value::Text(family))])
     );
+}
+
+/// Before every family, for a widget's list alone, as a blank family, which
+/// the shell's own font has no use for.
+#[test]
+fn the_shell_s_is_the_list_s_first_entry() {
+    let mut s = Settings::default();
+    let config = Config::default();
+    let shell = opened_at(&mut s, "font.family", &config);
+    assert_eq!(shell.count, crate::fonts::families().len());
+    let first = crate::fonts::families()[0].clone();
+    let set = Response::Change(vec![("font.family", Value::Text(first))]);
+    assert_eq!(press(&mut s, line(&shell, 0), &config), set);
+    let own = opened_at(&mut s, "clock.look.font.family", &config);
+    assert_eq!(own.count, shell.count + 1);
+    let blank = Response::Change(vec![("clock.look.font.family", Value::Text(String::new()))]);
+    assert_eq!(press(&mut s, line(&own, 0), &config), blank);
 }

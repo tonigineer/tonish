@@ -14,6 +14,7 @@ use crate::looks::Look;
 use crate::panel::Orientation;
 use crate::testing::{Folder, output};
 use crate::widgets::power::Entry;
+use crate::widgets::{KINDS, SPACER};
 
 fn settings(text: &str) -> Result<Config, String> {
     evaluate(text, "=config.luau", &stand_in(), DEFAULT_PROFILE, None)
@@ -29,6 +30,18 @@ fn on(width: f32, name: &str) -> Output {
 
 #[test]
 fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
+    let look = WidgetLook {
+        color: Paint::Scheme,
+        scale: 1.0,
+        font: WidgetFont {
+            family: String::new(),
+            weight: 0,
+        },
+        icons: WidgetIcons {
+            set: None,
+            style: None,
+        },
+    };
     let want = Config {
         scale: 1.0,
         border: 0.0,
@@ -106,6 +119,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         },
         launcher: LauncherSettings {
             capsule: false,
+            look: look.clone(),
             icon: true,
             width: 340.0,
             placeholder: "Search apps".into(),
@@ -149,26 +163,31 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         },
         clock: Clock {
             capsule: false,
+            look: look.clone(),
             format: "{:%H:%M}".into(),
             panel: "{:%H:%M}\n{:%A, %-d %B %Y}".into(),
             hover: "{:%A, %-d %B %Y}".into(),
         },
         os: Os {
             capsule: false,
+            look: look.clone(),
             logo: String::new(),
             color: "distro".into(),
         },
         network: NetworkSettings {
             capsule: false,
+            look: look.clone(),
             label: false,
             signal: false,
         },
         bluetooth: BluetoothSettings {
             capsule: false,
+            look: look.clone(),
             label: false,
         },
         updates: UpdatesSettings {
             capsule: false,
+            look: look.clone(),
             count: CountStyle::Corner,
             color: Paint::Scheme,
             news: true,
@@ -184,6 +203,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         },
         notifications: NotificationsSettings {
             capsule: false,
+            look: look.clone(),
             serve: true,
             timeout: 5.0,
             shown: 3.0,
@@ -191,6 +211,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         },
         workspaces: WorkspacesSettings {
             capsule: false,
+            look: look.clone(),
             marks: "names".into(),
             dots: "pill".into(),
             names: "tiles".into(),
@@ -204,18 +225,15 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         },
         layout: LayoutSettings {
             capsule: false,
+            look: look.clone(),
             label: false,
             announce: true,
             columns: true,
-            icon_size: 0.0,
-            text_size: 1.0,
-            color: "icons".into(),
-            label_color: "faint".into(),
         },
         tray: TraySettings {
             capsule: false,
-            look: TrayLook::Logos,
-            size: 0.0,
+            look: look.clone(),
+            app_icons: TrayLook::Logos,
             gap: 8.0,
             padding: 6.0,
             order: Vec::new(),
@@ -237,6 +255,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         },
         sound: SoundSettings {
             capsule: false,
+            look: look.clone(),
             percent: true,
             step: 5.0,
             most: 100.0,
@@ -252,6 +271,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         },
         brightness: BrightnessSettings {
             capsule: false,
+            look: look.clone(),
             percent: true,
             step: 5.0,
         },
@@ -274,6 +294,13 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         },
         net: Net {
             capsule: false,
+            look: WidgetLook {
+                font: WidgetFont {
+                    family: "monospace".into(),
+                    weight: 600,
+                },
+                ..look.clone()
+            },
             histogram: true,
             seconds: 12.0,
             rates: true,
@@ -293,14 +320,10 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
                 warn: Paint::Scheme,
                 bad: Paint::Scheme,
             },
-            font: Font {
-                family: "monospace".into(),
-                size: 8.5,
-                weight: 600,
-            },
         },
         system: SystemStats {
             capsule: false,
+            look: look.clone(),
             cpu: true,
             memory: true,
             label: Label::Icon,
@@ -313,6 +336,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         },
         gpu: GpuStats {
             capsule: false,
+            look: look.clone(),
             usage: true,
             memory: true,
             label: Label::Icon,
@@ -326,6 +350,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         },
         disks: DiskStats {
             capsule: false,
+            look: look.clone(),
             space: true,
             activity: true,
             label: Label::Icon,
@@ -338,6 +363,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         },
         power: PowerSettings {
             capsule: false,
+            look: look.clone(),
             entries: Entry::ALL.to_vec(),
             countdown: 5.0,
             idle: 5.0,
@@ -434,9 +460,9 @@ fn the_shipped_file_sets_every_setting() {
     );
     let theme = ["mode", "palette", "scheme"];
     assert_eq!(keys(&shipped.get("theme").unwrap()), theme);
-    let os = ["capsule", "color", "logo"];
+    let os = ["capsule", "color", "logo", "look"];
     assert_eq!(keys(&shipped.get("os").unwrap()), os);
-    let network = ["capsule", "label", "signal"];
+    let network = ["capsule", "label", "look", "signal"];
     assert_eq!(keys(&shipped.get("network").unwrap()), network);
     let spacer = ["unused", "width"];
     assert_eq!(keys(&shipped.get("spacer").unwrap()), spacer);
@@ -456,6 +482,7 @@ fn the_shipped_file_sets_every_setting() {
         "alert",
         "capsule",
         "label",
+        "look",
         "meter",
         "meter_length",
         "values",
@@ -473,7 +500,15 @@ fn the_shipped_file_sets_every_setting() {
     let mut disks = [&bar[..], &["activity", "duration", "sample", "space"]].concat();
     disks.sort();
     assert_eq!(keys(&shipped.get("disks").unwrap()), disks);
-    let power = ["capsule", "countdown", "entries", "idle", "lock", "logout"];
+    let power = [
+        "capsule",
+        "countdown",
+        "entries",
+        "idle",
+        "lock",
+        "logout",
+        "look",
+    ];
     assert_eq!(keys(&shipped.get("power").unwrap()), power);
     let launcher: Table = shipped.get("launcher").unwrap();
     let looks = [
@@ -485,6 +520,7 @@ fn the_shipped_file_sets_every_setting() {
         "descriptions",
         "fill",
         "icon",
+        "look",
         "placeholder",
         "position",
         "room",
@@ -524,9 +560,9 @@ fn the_shipped_file_sets_every_setting() {
         "capsule",
         "colors",
         "floor",
-        "font",
         "graph",
         "histogram",
+        "look",
         "ping",
         "ping_every",
         "ping_host",
@@ -538,13 +574,9 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&net), figures);
     let colors = ["bad", "custom", "down", "good", "up", "warn"];
     assert_eq!(keys(&net.get("colors").unwrap()), colors);
-    assert_eq!(
-        keys(&net.get("font").unwrap()),
-        ["family", "size", "weight"]
-    );
     let updates: Table = shipped.get("updates").unwrap();
     let checks = [
-        "aur", "capsule", "color", "colors", "count", "every", "news",
+        "aur", "capsule", "color", "colors", "count", "every", "look", "news",
     ];
     assert_eq!(keys(&updates), checks);
     let levels = ["custom", "major", "minor", "patch", "rebuild"];
@@ -560,6 +592,7 @@ fn the_shipped_file_sets_every_setting() {
         "input",
         "level_stiffness",
         "line",
+        "look",
         "most",
         "percent",
         "step",
@@ -567,7 +600,17 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&shipped.get("sound").unwrap()), sound);
     let font = ["family", "size", "weight"];
     assert_eq!(keys(&shipped.get("font").unwrap()), font);
-    let clock = ["capsule", "format", "hover", "panel"];
+    for kind in KINDS.iter().filter(|k| k.name != SPACER) {
+        let section: Table = shipped.get(kind.name).unwrap();
+        let look: Table = section.get("look").unwrap();
+        let parts = ["color", "font", "icons", "scale"];
+        assert_eq!(keys(&look), parts, "{}", kind.name);
+        let font = ["family", "weight"];
+        assert_eq!(keys(&look.get("font").unwrap()), font, "{}", kind.name);
+        let icons = ["set", "style"];
+        assert_eq!(keys(&look.get("icons").unwrap()), icons, "{}", kind.name);
+    }
+    let clock = ["capsule", "format", "hover", "look", "panel"];
     assert_eq!(keys(&shipped.get("clock").unwrap()), clock);
     let controls = ["choice", "slider", "toggle"];
     assert_eq!(keys(&shipped.get("controls").unwrap()), controls);
@@ -704,6 +747,9 @@ fn the_types_name_every_setting_and_constant() {
         assert!(TYPES.contains(&format!("{constant}: Room")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
+    // The shell's, which a widget's look takes besides the sets and styles.
+    let shell = format!("Shell: {SHELL:?}");
+    assert_eq!(TYPES.matches(&shell).count(), 2, "{shell}");
     // The globals a script reads beside the settings.
     for global in ["declare monitor: {", "declare profile: string"] {
         assert!(TYPES.contains(global), "{global}");
@@ -1415,67 +1461,254 @@ fn notifications_numbers_outside_their_ranges_are_errors_naming_them() {
     assert_eq!((n.timeout, n.shown, n.history), (1.0, 2.0, 0.0));
 }
 
-#[test]
-fn layout_icon_size_past_48_is_an_error_naming_it() {
-    for size in ["-1", "49"] {
-        let text = format!("return {{ layout = {{ icon_size = {size} }} }}");
-        let err = settings(&text).unwrap_err();
-        assert!(err.starts_with("config.luau: layout.icon_size: "), "{err}");
-        assert!(
-            err.contains(&format!("icon_size {size} is outside 0 to 48")),
-            "{err}"
-        );
-    }
-    let text = "return { layout = { icon_size = 48 } }";
-    assert_eq!(settings(text).unwrap().layout.icon_size, 48.0);
+// ── A widget's own look ──────────────────────────────────────────────────────
+
+/// Every widget's settings with `look` set to `look`, a Luau table.
+fn every_look(look: &str) -> String {
+    let sections: Vec<String> = (KINDS.iter())
+        .filter(|k| k.name != SPACER)
+        .map(|k| format!("{} = {{ look = {look} }}", k.name))
+        .collect();
+    format!("return {{ {} }}", sections.join(", "))
 }
 
 #[test]
-fn layout_text_size_outside_0_6_to_1_5_is_an_error_naming_it() {
-    for size in [0.6, 1.5] {
-        let text = format!("return {{ layout = {{ text_size = {size} }} }}");
-        assert_eq!(settings(&text).unwrap().layout.text_size, size);
+fn a_scale_runs_from_a_half_to_two() {
+    for scale in [0.5, 2.0] {
+        let config = settings(&every_look(&format!("{{ scale = {scale} }}"))).unwrap();
+        for kind in KINDS.iter().filter(|k| k.name != SPACER) {
+            assert_eq!(
+                config.look(kind.name).unwrap().scale,
+                scale,
+                "{}",
+                kind.name
+            );
+        }
     }
-    for size in ["0.5", "1.6"] {
-        let text = format!("return {{ layout = {{ text_size = {size} }} }}");
-        let err = settings(&text).unwrap_err();
-        assert!(err.starts_with("config.luau: layout.text_size: "), "{err}");
-        let outside = format!("text_size {size} is outside 0.6 to 1.5");
-        assert!(err.contains(&outside), "{err}");
+    for kind in KINDS.iter().filter(|k| k.name != SPACER) {
+        for scale in ["0.45", "2.1"] {
+            let text = format!(
+                "return {{ {} = {{ look = {{ scale = {scale} }} }} }}",
+                kind.name
+            );
+            let err = settings(&text).unwrap_err();
+            let at = format!("config.luau: {}.look.scale: ", kind.name);
+            assert!(err.starts_with(&at), "{err}");
+            let outside = format!("scale {scale} is outside 0.5 to 2");
+            assert!(err.contains(&outside), "{err}");
+        }
     }
 }
 
-/// The picture's take `icons.color`'s colours and the icons' own, and the
-/// name's the same but faint for the icons'.
+/// 0 for the shell's, as the slider has it at its start, or a weight a
+/// font can have.
 #[test]
-fn a_layout_colour_that_is_no_word_nor_hex_is_an_error_naming_the_words() {
-    let set = |key: &str, color: &str| {
-        settings(&format!(r#"return {{ layout = {{ {key} = "{color}" }} }}"#))
-    };
-    for color in [
-        "icons", "text", "dimmed", "accent", "second", "alert", "#3080c0",
-    ] {
-        assert_eq!(set("color", color).unwrap().layout.color, color);
+fn a_look_s_weight_is_the_shell_s_or_from_100_to_900() {
+    for (weight, want) in [("0", 0), ("100", 100), ("650", 650), ("900", 900)] {
+        let text =
+            format!("return {{ clock = {{ look = {{ font = {{ weight = {weight} }} }} }} }}");
+        assert_eq!(settings(&text).unwrap().clock.look.font.weight, want);
     }
-    for color in [
-        "faint", "text", "dimmed", "accent", "second", "alert", "#3080c0",
-    ] {
-        assert_eq!(set("label_color", color).unwrap().layout.label_color, color);
-    }
-    let words = r#""text", "dimmed", "accent", "second" and "alert", nor #rrggbb"#;
-    for (key, color, first) in [
-        ("color", "faint", "icons"),
-        ("color", "#30c", "icons"),
-        ("label_color", "icons", "faint"),
-        ("label_color", "lilac", "faint"),
-    ] {
-        let err = set(key, color).unwrap_err();
+    for weight in ["50", "950", "-1"] {
+        let text =
+            format!("return {{ clock = {{ look = {{ font = {{ weight = {weight} }} }} }} }}");
+        let err = settings(&text).unwrap_err();
         assert!(
-            err.starts_with(&format!("config.luau: layout.{key}: ")),
+            err.starts_with("config.luau: clock.look.font.weight: "),
             "{err}"
         );
-        let named = format!(r#"color "{color}" is none of "{first}", {words}"#);
+        let named = format!("weight {weight} is neither 0 nor from 100 to 900");
         assert!(err.contains(&named), "{err}");
+    }
+}
+
+/// `Shell` stands for the shell's own in a widget's look, and for nothing
+/// in the shell's, which has no other to follow.
+#[test]
+fn the_shell_s_set_and_style_are_a_look_s_alone() {
+    let text = every_look("{ icons = { set = IconSet.Solar, style = IconStyle.Glow } }");
+    let config = settings(&text).unwrap();
+    for kind in KINDS.iter().filter(|k| k.name != SPACER) {
+        let icons = config.look(kind.name).unwrap().icons;
+        assert_eq!(icons.set, Some(IconSet::Solar), "{}", kind.name);
+        assert_eq!(icons.style, Some(IconStyle::Glow), "{}", kind.name);
+    }
+    let shell = Config::default().clock.look.icons;
+    assert_eq!((shell.set, shell.style), (None, None));
+    for (key, constant) in [("set", "IconSet"), ("style", "IconStyle")] {
+        let text = format!("return {{ icons = {{ {key} = {constant}.Shell }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(
+            err.starts_with(&format!("config.luau: icons.{key}: ")),
+            "{err}"
+        );
+        let text = format!(r#"return {{ os = {{ look = {{ icons = {{ {key} = "lines" }} }} }} }}"#);
+        let err = settings(&text).unwrap_err();
+        let at = format!("config.luau: os.look.icons.{key}: ");
+        assert!(err.starts_with(&at), "{err}");
+        assert!(err.contains(r#""shell""#), "{err}");
+    }
+}
+
+/// The settings as `text` and `changes` have them, a settings file and the
+/// settings' window's.
+fn over(text: &str, changes: Option<&str>) -> Config {
+    evaluate(text, "=config.luau", &stand_in(), DEFAULT_PROFILE, changes).unwrap()
+}
+
+/// A colour of its own or one of the scheme's by its role, from the file
+/// and from the window's alike, which its look takes over; while the
+/// distribution's colour and the logo's own stay its logo's.
+#[test]
+fn the_os_s_role_colours_become_its_look_s() {
+    let red = Paint::Own(Rgba::from_hex(0xff0000, 1.0));
+    for (color, want) in [
+        ("accent", Paint::Role(Role::Accent)),
+        ("second", Paint::Role(Role::Second)),
+        ("alert", Paint::Role(Role::Alert)),
+        ("#ff0000", red),
+    ] {
+        let text = format!(r#"return {{ os = {{ color = "{color}" }} }}"#);
+        for config in [over(&text, None), over("return {}", Some(&text))] {
+            assert_eq!(config.os.look.color, want, "{color}");
+            assert_eq!(config.os.color, "distro", "{color}");
+        }
+    }
+    let own = r#"return { os = { color = "own" } }"#;
+    for config in [over(own, None), over("return {}", Some(own))] {
+        assert_eq!(
+            (config.os.color.as_str(), config.os.look.color),
+            ("own", Paint::Scheme)
+        );
+    }
+    let both = r#"return { os = { color = "second", look = { color = "alert" } } }"#;
+    let config = over(both, None);
+    assert_eq!(
+        config.os.look.color,
+        Paint::Role(Role::Alert),
+        "the new name wins"
+    );
+    let err = settings(r#"return { os = { color = "lilac" } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: os.look.color: "), "{err}");
+}
+
+/// The old `look`, a constant, in the file and in the window's, while the
+/// tray's `look` is now a table, which is read as the look it is.
+#[test]
+fn the_tray_s_look_reads_as_its_app_icons() {
+    let old = "return { tray = { look = TrayLook.Own } }";
+    for config in [over(old, None), over("return {}", Some(old))] {
+        assert_eq!(config.tray.app_icons, TrayLook::Own);
+        assert_eq!(config.tray.look, Config::default().tray.look);
+    }
+    let new = "return { tray = { app_icons = TrayLook.Mono, look = { scale = 1.5 } } }";
+    for config in [over(new, None), over("return {}", Some(new))] {
+        assert_eq!(config.tray.app_icons, TrayLook::Mono);
+        assert_eq!(config.tray.look.scale, 1.5);
+    }
+    let both = "return { tray = { app_icons = TrayLook.Mono } }";
+    let config = over(both, Some(old));
+    assert_eq!(
+        config.tray.app_icons,
+        TrayLook::Own,
+        "the window's over the file"
+    );
+}
+
+/// The name's size is the scale of the picture and the name both, and the
+/// picture's colour the look's, where it was a colour of its own; its
+/// picture's size and its name's colour are gone, which a file may still
+/// set.
+#[test]
+fn the_layout_s_sizes_and_colours_become_its_look_s() {
+    let old = r#"return { layout = { text_size = 1.25, color = "second",
+        icon_size = 20, label_color = "accent", label = true } }"#;
+    for config in [over(old, None), over("return {}", Some(old))] {
+        let l = &config.layout;
+        assert_eq!(
+            (l.look.scale, l.look.color),
+            (1.25, Paint::Role(Role::Second))
+        );
+        assert!(l.label);
+    }
+    for color in ["icons", "dimmed"] {
+        let text = format!(r#"return {{ layout = {{ color = "{color}" }} }}"#);
+        assert_eq!(
+            over(&text, None).layout.look.color,
+            Paint::Scheme,
+            "{color}"
+        );
+    }
+}
+
+/// Its family and its weight, and its size as the share of the rates'
+/// shipped size it was, of the text size the same file sets, or else the
+/// shipped one: as large as before.
+#[test]
+fn the_traffic_s_font_becomes_its_look_s() {
+    let old = r#"return { font = { size = 12 },
+        net = { font = { family = "serif", size = 7, weight = 500 } } }"#;
+    let shipped_rates = 12.0 * crate::widgets::net::RATES;
+    for config in [over(old, None), over("return {}", Some(old))] {
+        let look = &config.net.look;
+        assert_eq!(
+            (look.font.family.as_str(), look.font.weight),
+            ("serif", 500)
+        );
+        assert!(
+            (look.scale * shipped_rates - 7.0).abs() < 0.05,
+            "{}",
+            look.scale
+        );
+    }
+    let alone = "return { net = { font = { size = 17 } } }";
+    assert_eq!(
+        over(alone, None).net.look.scale,
+        2.0,
+        "17 is twice the shipped 8.5"
+    );
+    let none = "return { net = { font = { size = 8.5 } } }";
+    let look = over(none, None).net.look;
+    assert_eq!(look, Config::default().net.look, "the shipped font stays");
+}
+
+/// Of the sizes the window's file sets, or else the shipped ones, as the
+/// window reads its file, which knows nothing of the user's: so that its
+/// next write of the scale changes nothing.
+#[test]
+fn the_window_s_old_sizes_become_the_scales_its_next_write_keeps() {
+    let mine = "return { font = { size = 12 }, icons = { size = 18 } }";
+    let theirs = "return { net = { font = { size = 7 } }, tray = { size = 12 } }";
+    let config = over(mine, Some(theirs));
+    let read = crate::changes::Changes::parse(theirs).unwrap().luau();
+    let written = over(mine, Some(&read));
+    assert_eq!(config.net.look.scale, written.net.look.scale);
+    assert_eq!(config.tray.look.scale, written.tray.look.scale);
+    assert_eq!(
+        (config.net.look.scale, config.tray.look.scale),
+        (0.82, 0.92)
+    );
+}
+
+/// As a share of the bar's icons' box, which the text's size is where the
+/// icons have none of their own, as the tray's 0 was.
+#[test]
+fn the_tray_s_size_becomes_its_scale() {
+    for (text, scale) in [
+        ("return { tray = { size = 0 } }", 1.0),
+        ("return { tray = { size = 26 } }", 2.0),
+        (
+            "return { icons = { size = 18 }, tray = { size = 12 } }",
+            0.67,
+        ),
+        ("return { font = { size = 12 }, tray = { size = 18 } }", 1.5),
+    ] {
+        assert_eq!(over(text, None).tray.look.scale, scale, "{text}");
+        assert_eq!(
+            over("return {}", Some(text)).tray.look.scale,
+            scale,
+            "{text}"
+        );
     }
 }
 

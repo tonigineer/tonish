@@ -14,6 +14,7 @@ pub(crate) mod icon_badge;
 pub mod launcher;
 pub mod layout;
 pub(crate) mod lines;
+pub mod look;
 pub(crate) mod markup;
 pub mod net;
 pub mod network;
@@ -46,13 +47,12 @@ pub use os::Os;
 pub use stats::Stats;
 
 /// The room a widget has across its bar, which it shrinks to fit, on a bar
-/// along any edge, and how much larger it is drawn than on the bar, for a
-/// widget shown close up. On a bar that is 1.
+/// along any edge, and how much larger than at the shell's size it is
+/// drawn: its look's scale, which the room still bounds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fit {
     pub orientation: Orientation,
-    /// Across the bar, inside a capsule where the widgets have one, in the
-    /// zoomed pixels.
+    /// Across the bar, inside a capsule where the widgets have one.
     pub room: f32,
     pub zoom: f32,
 }
@@ -115,13 +115,13 @@ impl Fit {
 
     /// The room inside the margins.
     pub fn inner(self) -> f32 {
-        (self.room - 2.0 * MARGIN * self.zoom).max(1.0)
+        (self.room - 2.0 * MARGIN).max(1.0)
     }
 
     /// What a widget `across` large across the bar, before the zoom, is
     /// scaled by to fit it: the zoom at most, so that a thick bar doesn't
-    /// blow it up, and a fifth of it at the least, past which nothing
-    /// reads.
+    /// blow it up past its scale, and a fifth of it at the least, past
+    /// which nothing reads.
     pub fn scale(self, across: f32) -> f32 {
         (self.inner() / (across * self.zoom)).clamp(0.2, 1.0) * self.zoom
     }
@@ -326,8 +326,10 @@ pub const SPACER: &str = "spacer";
 
 /// Every widget there is, in the order the settings' window lists those
 /// on no part of the bar. A new widget is a module here, a line here, a
-/// `Component` it makes in `panel.rs`, and its settings' groups in
-/// `settings/widgets/`, which a part of an area in `settings/areas/` names.
+/// `Component` it makes in `panel.rs`, a `look` among its settings that
+/// [`Config::look`](crate::config::Config::look) names, and its settings'
+/// groups in `settings/widgets/`, which a part of an area in
+/// `settings/areas/` names.
 pub const KINDS: [Kind; 18] = [
     Kind {
         name: "os",
@@ -616,13 +618,9 @@ mod tests {
     #[test]
     fn every_widget_s_hover_has_a_lead_and_keeps_to_the_caps() {
         use crate::config::{Config, HoverDetail, HoverLook};
-        use crate::testing::with_pen;
+        use crate::testing::{stand_in_readings, with_pen};
         use hover::{Mark, Tone};
-        crate::hyprland::stand_in(crate::hyprland::Desktop::sample());
-        sound::stand_in((0.62, false), (0.8, false));
-        brightness::stand_in(&[("DP-1", Some(50))]);
-        network::show_wifi(70);
-        bluetooth::stand_in();
+        stand_in_readings();
         let config = Config::default();
         let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
         let now = Zoned::now();
@@ -710,16 +708,17 @@ mod tests {
         );
     }
 
+    /// Its look's scale times as large where the bar has the room, and as
+    /// large as the room inside the bar's margins, which stay as they are,
+    /// where it has not.
     #[test]
-    fn a_zoomed_widget_fits_its_zoomed_room_alike() {
-        let fit = Fit::new(Orientation::Horizontal, 14.0);
-        let zoomed = Fit {
-            room: 14.0 * 3.0,
-            zoom: 3.0,
-            ..fit
-        };
-        assert_eq!(zoomed.scale(20.0), 3.0 * fit.scale(20.0));
-        assert_eq!(zoomed.inner(), 3.0 * fit.inner());
+    fn a_zoomed_widget_grows_as_far_as_its_room_lets_it() {
+        let fit = Fit::new(Orientation::Horizontal, 44.0);
+        let twice = Fit { zoom: 2.0, ..fit };
+        assert_eq!((fit.scale(13.0), twice.scale(13.0)), (1.0, 2.0));
+        assert_eq!(twice.inner(), fit.inner());
+        let filled = 30.0 * twice.scale(30.0);
+        assert!((filled - twice.inner()).abs() < 1e-3, "{filled}");
     }
 
     #[test]

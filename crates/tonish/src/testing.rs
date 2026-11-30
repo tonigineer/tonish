@@ -65,6 +65,17 @@ pub(crate) fn covered(scene: &Scene, x: f32, y: f32) -> bool {
     (scene.shapes.iter()).any(|s| s.distance(Point::new(x, y)) < 0.0)
 }
 
+/// The readings the widgets show in the tests in place of their readers',
+/// whose threads never start there: Hyprland's sample desktop, the sound
+/// and the brightness of DP-1, Wi-Fi, and BlueZ's sample devices.
+pub(crate) fn stand_in_readings() {
+    crate::hyprland::stand_in(crate::hyprland::Desktop::sample());
+    crate::widgets::sound::stand_in((0.62, false), (0.8, false));
+    crate::widgets::brightness::stand_in(&[("DP-1", Some(50))]);
+    crate::widgets::network::show_wifi(70);
+    crate::widgets::bluetooth::stand_in();
+}
+
 thread_local! {
     /// Loaded once a thread, since fontconfig runs as a program of its own.
     static FONTS: RefCell<Fonts> = RefCell::new(Fonts::default());

@@ -3,6 +3,7 @@
 //! reads.
 
 use super::super::areas::{Control, Group, Row, Slider, group, place, slider};
+use super::look::look_group;
 use crate::changes::Value;
 use crate::config;
 
@@ -51,6 +52,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
             },
         ],
     },
+    look_group!(net),
     Group {
         title: group::PANEL,
         rows: &[Row {
@@ -198,38 +200,6 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
                 label: "Bad",
                 control: Control::Paint("bad"),
                 get: |c| Value::Text(config::paint_text(c.net.colors.bad)),
-            },
-        ],
-    },
-    Group {
-        title: "Text",
-        rows: &[
-            Row {
-                path: "net.font.family",
-                about: "",
-                when: None,
-                set: |c, v| c.net.font.family = v.text().into(),
-                label: "Value Font",
-                control: Control::Font,
-                get: |c| Value::Text(c.net.font.family.clone()),
-            },
-            Row {
-                path: "net.font.size",
-                about: "",
-                when: None,
-                set: |c, v| c.net.font.size = v.number(),
-                label: "Value Size",
-                control: slider(6.0, 16.0, 0.5, "px"),
-                get: |c| Value::Number(c.net.font.size),
-            },
-            Row {
-                path: "net.font.weight",
-                about: "",
-                when: None,
-                set: |c, v| c.net.font.weight = v.number().round().clamp(1.0, 1000.0) as u16,
-                label: "Value Weight",
-                control: slider(100.0, 900.0, 100.0, ""),
-                get: |c| Value::Number(f32::from(c.net.font.weight)),
             },
         ],
     },

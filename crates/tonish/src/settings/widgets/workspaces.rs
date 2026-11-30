@@ -3,6 +3,7 @@
 //! special workspaces show.
 
 use super::super::areas::{Control, Group, Row, group, place};
+use super::look::look_group;
 use crate::changes::Value;
 
 const MARKS: &[(&str, &str)] = &[("Dots", "dots"), ("Names", "names"), ("Apps", "apps")];
@@ -110,6 +111,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
             },
         ],
     },
+    look_group!(workspaces),
     Group {
         title: group::PANEL,
         rows: &[Row {

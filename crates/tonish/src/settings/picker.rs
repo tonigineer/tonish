@@ -4,7 +4,7 @@ use super::areas::Kind;
 use super::draw::Card;
 use super::layout::{Hit, rect};
 use super::*;
-use crate::config::Config;
+use crate::config::{self, Config};
 use crate::icons::sets::IconSet;
 use crate::icons::symbols::{IconStyle, Symbol, Symbols};
 use crate::looks::{self, Look};
@@ -26,7 +26,7 @@ const SAMPLE_GAP: f32 = 8.0;
 /// as its samples, where the controls' pickers span the column to give
 /// theirs the room they need.
 fn of_icons(kind: Kind) -> bool {
-    matches!(kind, Kind::Icons | Kind::IconSet)
+    matches!(kind, Kind::Icons(_) | Kind::IconSet(_))
 }
 
 /// The narrowest an option's box is, and how high one is in a picker sized
@@ -182,6 +182,16 @@ impl Settings {
     }
 }
 
+/// The style the settings write as `value`.
+fn style_of(value: &str) -> Option<IconStyle> {
+    IconStyle::ALL.into_iter().find(|s| s.value() == value)
+}
+
+/// The set the settings write as `value`.
+fn set_of(value: &str) -> Option<IconSet> {
+    IconSet::ALL.into_iter().find(|s| s.value() == value)
+}
+
 /// What option `i` makes of what `kind` picks for, as a picker shows it:
 /// `width` wide from `at`, its middle across, aligned at its start or its
 /// end.
@@ -198,12 +208,15 @@ pub(super) fn preview(
     let (scene, pen) = (&mut *card.scene, &mut *card.pen);
     let x = |w: f32| if align == Align::End { at.x - w } else { at.x };
     match kind {
-        Kind::Icons | Kind::IconSet => {
+        Kind::Icons(_) | Kind::IconSet(_) => {
             // A set shows every style alike but Glow, so the styles show in
-            // tonish's own icons, and the sets in the style chosen.
-            let (set, style) = match kind {
-                Kind::Icons => (IconSet::Tonish, IconStyle::ALL[i]),
-                _ => (IconSet::ALL[i], config.icons.style),
+            // tonish's own icons, and the sets in the style chosen. The
+            // shell's, a widget's first option, shows as the shell has it.
+            let (set, style) = kind.icons(config);
+            let (set, style) = match (kind, kind.option_value(i)) {
+                (_, config::SHELL) => (config.icons.set, config.icons.style),
+                (Kind::Icons(_), value) => (IconSet::Tonish, style_of(value).unwrap_or(style)),
+                (_, value) => (set_of(value).unwrap_or(set), style),
             };
             let symbols = Symbols {
                 set,

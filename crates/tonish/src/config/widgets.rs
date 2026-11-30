@@ -6,6 +6,134 @@ use serde::de::Error;
 use serde::{Deserialize, Deserializer};
 
 use super::*;
+use crate::icons::sets::IconSet;
+use crate::icons::symbols::IconStyle;
+
+/// A widget's own look, each part of which is the shell's until it is set.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WidgetLook {
+    /// On the bar, its icons' and its text's colour; on its hover and its
+    /// panel, the accent's, which tells its figures from their labels
+    /// there, as one colour for all would not.
+    #[serde(deserialize_with = "paint")]
+    pub color: Paint,
+    /// Its icons, its text and its room on the bar, as a share of the
+    /// shell's, from 0.5 to 2. Its hover and its panel keep the shell's
+    /// size, since a panel twice as large as the others, hanging from it,
+    /// would look broken.
+    #[serde(deserialize_with = "look_scale")]
+    pub scale: f32,
+    pub font: WidgetFont,
+    pub icons: WidgetIcons,
+}
+
+/// A widget's family and weight, the shell's where blank or 0.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WidgetFont {
+    pub family: String,
+    #[serde(deserialize_with = "look_weight")]
+    pub weight: u16,
+}
+
+/// A widget's icon set and style, the shell's where `None`.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WidgetIcons {
+    #[serde(deserialize_with = "look_set")]
+    pub set: Option<IconSet>,
+    #[serde(deserialize_with = "look_style")]
+    pub style: Option<IconStyle>,
+}
+
+/// The word `look.icons` takes for the shell's set or style, which the
+/// globals `IconSet` and `IconStyle` name `Shell`.
+pub const SHELL: &str = "shell";
+
+fn look_scale<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("scale", 0.5, 2.0, f32::deserialize(d)?)
+}
+
+/// From 100 to 900, as the settings' slider has it, or 0 for the shell's.
+fn look_weight<'de, D: Deserializer<'de>>(d: D) -> Result<u16, D::Error> {
+    let w = f32::deserialize(d)?;
+    if w == 0.0 || (100.0..=900.0).contains(&w) {
+        Ok(w.round() as u16)
+    } else {
+        Err(D::Error::custom(format!(
+            "weight {w} is neither 0 nor from 100 to 900"
+        )))
+    }
+}
+
+/// `value` as one of `all` writes it, or [`SHELL`] for none.
+fn own_or_shell<E: Error, T: Copy>(
+    name: &str,
+    value: &str,
+    all: &[T],
+    word: fn(T) -> &'static str,
+) -> Result<Option<T>, E> {
+    if value == SHELL {
+        return Ok(None);
+    }
+    if let Some(&t) = all.iter().find(|&&t| word(t) == value) {
+        return Ok(Some(t));
+    }
+    let words: Vec<String> = (all.iter().map(|&t| word(t)))
+        .chain([SHELL])
+        .map(|w| format!("{w:?}"))
+        .collect();
+    Err(E::custom(format!(
+        "{name} {value:?} is none of {}",
+        words.join(", ")
+    )))
+}
+
+fn look_set<'de, D: Deserializer<'de>>(d: D) -> Result<Option<IconSet>, D::Error> {
+    own_or_shell(
+        "set",
+        &String::deserialize(d)?,
+        &IconSet::ALL,
+        IconSet::value,
+    )
+}
+
+fn look_style<'de, D: Deserializer<'de>>(d: D) -> Result<Option<IconStyle>, D::Error> {
+    own_or_shell(
+        "style",
+        &String::deserialize(d)?,
+        &IconStyle::ALL,
+        IconStyle::value,
+    )
+}
+
+impl Config {
+    /// Widget `name`'s own look; none for the spacer, which shows nothing,
+    /// nor for a name that is no widget.
+    pub fn look(&self, name: &str) -> Option<&WidgetLook> {
+        Some(match name {
+            "os" => &self.os.look,
+            "launcher" => &self.launcher.look,
+            "workspaces" => &self.workspaces.look,
+            "layout" => &self.layout.look,
+            "net" => &self.net.look,
+            "system" => &self.system.look,
+            "gpu" => &self.gpu.look,
+            "disks" => &self.disks.look,
+            "sound" => &self.sound.look,
+            "brightness" => &self.brightness.look,
+            "network" => &self.network.look,
+            "bluetooth" => &self.bluetooth.look,
+            "updates" => &self.updates.look,
+            "notifications" => &self.notifications.look,
+            "tray" => &self.tray.look,
+            "clock" => &self.clock.look,
+            "power" => &self.power.look,
+            _ => return None,
+        })
+    }
+}
 
 /// The launcher: its field on the bar and the list of apps under it.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -14,6 +142,7 @@ pub struct LauncherSettings {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
+    pub look: WidgetLook,
     /// Without it, the widget takes no room on the bar, and only a
     /// message opens it.
     pub icon: bool,
@@ -166,13 +295,14 @@ pub(super) fn launcher_fill<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::E
 }
 
 /// The traffic widget: what it shows on the bar, how often it reads the
-/// counters, its panel's graph, its ping, and its colours and font.
+/// counters, its panel's graph, its ping, and its colours.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Net {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
+    pub look: WidgetLook,
     pub histogram: bool,
     /// The seconds the histogram on the bar shows.
     #[serde(deserialize_with = "net_seconds")]
@@ -197,8 +327,6 @@ pub struct Net {
     /// behind it.
     pub adapters: Vec<String>,
     pub colors: NetColors,
-    /// The values': the rates on the bar and the figures on the panel.
-    pub font: Font,
 }
 
 /// How the bar shows the ping: as a thin bar under the histogram, as an
@@ -252,6 +380,7 @@ pub struct SystemStats {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
+    pub look: WidgetLook,
     pub cpu: bool,
     pub memory: bool,
     pub label: Label,
@@ -279,6 +408,7 @@ pub struct GpuStats {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
+    pub look: WidgetLook,
     pub usage: bool,
     pub memory: bool,
     pub label: Label,
@@ -306,6 +436,7 @@ pub struct DiskStats {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
+    pub look: WidgetLook,
     pub space: bool,
     pub activity: bool,
     pub label: Label,
@@ -484,6 +615,7 @@ pub struct Clock {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
+    pub look: WidgetLook,
     /// On the bar. Text with times in braces, `{:%H:%M}`, as
     /// [`clock::render`](crate::widgets::clock::render) reads it, with
     /// strftime's formats as jiff reads them.
@@ -506,12 +638,13 @@ pub struct Os {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
+    pub look: WidgetLook,
     /// An icon's name in the icon theme, or blank for the one os-release
     /// names, which is the distribution's own.
     pub logo: String,
-    /// One of the scheme's colours by its role, one of its own, or
-    /// "distro" for the one os-release gives, which the logo and the
-    /// panel's marks are drawn in, or "own" for the logo's own colours.
+    /// The logo's colours while its look has none of its own: "distro"
+    /// for the one os-release gives, which the panel's marks take too, or
+    /// "own" for the logo's own.
     #[serde(deserialize_with = "logo_color")]
     pub color: String,
 }
@@ -519,10 +652,9 @@ pub struct Os {
 fn logo_color<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let text = String::deserialize(d)?;
     match text.as_str() {
-        "own" | "distro" | "accent" | "second" | "alert" => Ok(text),
-        hex if parse_color(hex).is_some() => Ok(text),
+        "own" | "distro" => Ok(text),
         _ => Err(D::Error::custom(format!(
-            "color {text:?} is none of \"own\", \"distro\", \"accent\", \"second\" and \"alert\", nor #rrggbb"
+            "color {text:?} is neither \"distro\" nor \"own\""
         ))),
     }
 }
@@ -535,6 +667,7 @@ pub struct SoundSettings {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
+    pub look: WidgetLook,
     /// The volume as a figure after the speaker on the bar.
     pub percent: bool,
     /// How far a wheel's notch over it turns the volume, in per cent.
@@ -624,6 +757,7 @@ pub struct BrightnessSettings {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
+    pub look: WidgetLook,
     /// Its monitor's level as a figure after the sun on the bar.
     pub percent: bool,
     /// How far a wheel's notch over it, and `tonish msg brightness up` and
@@ -643,11 +777,9 @@ pub struct TraySettings {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
-    pub look: TrayLook,
-    /// An icon's size across the bar, in pixels, 0 for the bar's icons'
-    /// size, and the room between two.
-    #[serde(deserialize_with = "tray_size")]
-    pub size: f32,
+    pub look: WidgetLook,
+    pub app_icons: TrayLook,
+    /// The room between two icons, in pixels.
     #[serde(deserialize_with = "tray_gap")]
     pub gap: f32,
     /// The room at either end of it along the bar, in pixels, inside its
@@ -745,10 +877,6 @@ pub enum TrayLook {
     Mono,
 }
 
-fn tray_size<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    within("size", 0.0, 24.0, f32::deserialize(d)?)
-}
-
 fn tray_gap<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("gap", 0.0, 24.0, f32::deserialize(d)?)
 }
@@ -787,6 +915,7 @@ pub struct NetworkSettings {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
+    pub look: WidgetLook,
     /// The connection's name after its picture on the bar.
     pub label: bool,
     /// The Wi-Fi signal in dBm after the picture on the bar, which the
@@ -801,6 +930,7 @@ pub struct UpdatesSettings {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
+    pub look: WidgetLook,
     pub count: CountStyle,
     /// The count's on the bar, the scheme's accent where it has none of
     /// its own.
@@ -861,6 +991,7 @@ pub struct NotificationsSettings {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
+    pub look: WidgetLook,
     /// tonish serves the session's notifications, once no other program
     /// does.
     pub serve: bool,
@@ -895,6 +1026,7 @@ pub struct BluetoothSettings {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
+    pub look: WidgetLook,
     /// The connected device's name after the rune on the bar.
     pub label: bool,
 }
@@ -907,6 +1039,7 @@ pub struct PowerSettings {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
+    pub look: WidgetLook,
     /// The menu's entries, by their names, in the order it lists them, a
     /// divider between two of different groups.
     #[serde(deserialize_with = "power_entries")]
@@ -970,6 +1103,7 @@ pub struct WorkspacesSettings {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
+    pub look: WidgetLook,
     /// Which kind of mark a workspace has, each kind in the look its own
     /// setting picks: "dots", "names" or "apps".
     #[serde(deserialize_with = "workspaces_marks")]
@@ -1005,6 +1139,7 @@ pub struct LayoutSettings {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
+    pub look: WidgetLook,
     /// The layout's name after its picture on the bar.
     pub label: bool,
     /// A change of the layout in view brings its hover out of the bar for a
@@ -1014,39 +1149,6 @@ pub struct LayoutSettings {
     /// from the bar under the picture, with a dash for each column, those
     /// in view in the accent.
     pub columns: bool,
-    /// The picture's box, in tonish's pixels, from 0 to 48; 0 for the bar's
-    /// icons' box, which `icons.size` gives.
-    #[serde(deserialize_with = "layout_icon_size")]
-    pub icon_size: f32,
-    /// The name's size, as a share of the bar's text.
-    #[serde(deserialize_with = "layout_text_size")]
-    pub text_size: f32,
-    /// The picture's colour: "icons" for the one `icons.color` gives the
-    /// bar's icons, or as `icons.color` has it.
-    #[serde(deserialize_with = "layout_color")]
-    pub color: String,
-    /// The name's colour: "faint", the text's at its faintest, or as
-    /// `icons.color` has it.
-    #[serde(deserialize_with = "layout_label_color")]
-    pub label_color: String,
-}
-
-fn layout_icon_size<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    within("icon_size", 0.0, 48.0, f32::deserialize(d)?)
-}
-
-fn layout_text_size<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    within("text_size", 0.6, 1.5, f32::deserialize(d)?)
-}
-
-fn layout_color<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let words = [&["icons"][..], &ICON_COLORS].concat();
-    color_word(String::deserialize(d)?, &words)
-}
-
-fn layout_label_color<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let words = [&["faint"][..], &ICON_COLORS].concat();
-    color_word(String::deserialize(d)?, &words)
 }
 
 /// A deserializer of a word that is one of `words`, for setting `name`.

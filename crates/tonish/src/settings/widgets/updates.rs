@@ -2,6 +2,7 @@
 //! panel's colours, and what the widget reads and how often.
 
 use super::super::areas::{Control, Group, Row, group, place, slider};
+use super::look::look_group;
 use crate::changes::Value;
 use crate::config::{self, CountStyle};
 
@@ -62,6 +63,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
             },
         ],
     },
+    look_group!(updates),
     Group {
         title: group::PANEL,
         rows: &[

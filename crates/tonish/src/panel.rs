@@ -11,8 +11,8 @@ use crate::config::{self, Config, LauncherRoom};
 use crate::fonts::Fonts;
 use crate::frame::Frame;
 use crate::hang::{self, Edges};
-use crate::icons::symbols::Symbols;
 use crate::motion::smoothstep;
+use crate::widgets::look::Own;
 use crate::widgets::stats::Meters;
 use crate::widgets::{Clock, Fit, Launcher, Net, Os, Pen, Stats, Widget, launcher};
 
@@ -47,6 +47,9 @@ pub struct Panel {
     pub capsule: Option<config::Capsule>,
     /// Whether each component has a capsule round it, one for each.
     pub capsuled: Vec<bool>,
+    /// What each component draws with, one for each; one without draws
+    /// with the shell's pen, as in a panel made by hand.
+    pub looks: Vec<Own>,
     /// The frame it sits inside, which draws its body and keeps its room,
     /// so that the two curve into each other.
     pub frame: Option<Frame>,
@@ -194,6 +197,7 @@ pub fn layout(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Vec<Pan
         parts: Vec::new(),
         capsule: Some(config.widgets.capsule),
         capsuled: Vec::new(),
+        looks: Vec::new(),
         frame,
     };
     let widgets = &config.widgets;
@@ -217,6 +221,7 @@ pub fn layout(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Vec<Pan
                 panel.components.push(c);
                 panel.parts.push(part);
                 panel.capsuled.push(capsuled);
+                panel.looks.push(Own::of(name, config));
             }
         }
     }
@@ -249,40 +254,47 @@ fn own_capsule(name: &str, config: &Config) -> bool {
 }
 
 /// Widget `name` as `config` has it, fitted to `fit`, or none for a name
-/// that is no widget.
+/// that is no widget. Made in its own look, in its font, since it measures
+/// its text as it is made, so that laying out the bar needs none.
 pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Option<Component> {
+    let own = Own::of(name, config);
+    own.measure(fonts, |fonts| made(name, config, &own, fonts, own.fit(fit)))
+}
+
+/// As [`component`], once its look's font is chosen and its fit scaled.
+fn made(name: &str, config: &Config, own: &Own, fonts: &mut Fonts, fit: Fit) -> Option<Component> {
     let size = config.font.size;
-    let symbols = Symbols::from_config(config);
+    let symbols = &own.symbols;
     match name {
         crate::widgets::SPACER => Some(Component::Spacer(config.spacer.width * fit.zoom)),
-        "os" => Some(Component::Os(Os::new(&config.os, &symbols, size, fit))),
+        "os" => Some(Component::Os(Os::new(&config.os, symbols, size, fit))),
         "tray" => Some(Component::Tray(crate::widgets::tray::Tray::new(
             &config.tray,
-            &symbols,
+            symbols,
             size,
             fit,
         ))),
         "network" => Some(Component::Network(crate::widgets::network::Network::new(
             &config.network,
-            &symbols,
+            symbols,
             size,
             fit,
         ))),
         "bluetooth" => Some(Component::Bluetooth(
-            crate::widgets::bluetooth::Bluetooth::new(&config.bluetooth, &symbols, size, fit),
+            crate::widgets::bluetooth::Bluetooth::new(&config.bluetooth, symbols, size, fit),
         )),
         "updates" => Some(Component::Updates(crate::widgets::updates::Updater::new(
             &config.updates,
-            &symbols,
+            symbols,
             size,
             fit,
         ))),
         "notifications" => Some(Component::Notifications(
-            crate::widgets::notifications::Bell::new(&config.notifications, &symbols, size, fit),
+            crate::widgets::notifications::Bell::new(&config.notifications, symbols, size, fit),
         )),
         "power" => Some(Component::Power(crate::widgets::power::Power::new(
             &config.power,
-            &symbols,
+            symbols,
             size,
             fit,
             crate::widgets::power::least_height(config, fonts),
@@ -292,14 +304,14 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
         )),
         "layout" => Some(Component::Layout(crate::widgets::layout::Layout::new(
             &config.layout,
-            &symbols,
+            symbols,
             size,
             fit,
             fonts,
         ))),
         "sound" => Some(Component::Sound(crate::widgets::sound::Sound::new(
             &config.sound,
-            &symbols,
+            symbols,
             size,
             fit,
             fonts,
@@ -307,7 +319,7 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
         "brightness" => Some(Component::Brightness(
             crate::widgets::brightness::Brightness::new(
                 &config.brightness,
-                &symbols,
+                symbols,
                 size,
                 fit,
                 fonts,
@@ -316,7 +328,7 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
         "net" => Some(Component::Net(Net::new(&config.net, fit, size, fonts))),
         "system" => Some(Component::Stats(Stats::system(
             &config.system,
-            &symbols,
+            symbols,
             &Meters::from_config(&config.widgets),
             fit,
             size,
@@ -324,7 +336,7 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
         ))),
         "gpu" => Some(Component::Stats(Stats::gpu(
             &config.gpu,
-            &symbols,
+            symbols,
             &Meters::from_config(&config.widgets),
             fit,
             size,
@@ -332,7 +344,7 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
         ))),
         "disks" => Some(Component::Stats(Stats::disks(
             &config.disks,
-            &symbols,
+            symbols,
             &Meters::from_config(&config.widgets),
             fit,
             size,
@@ -340,7 +352,7 @@ pub fn component(name: &str, config: &Config, fit: Fit, fonts: &mut Fonts) -> Op
         ))),
         "launcher" => Some(Component::Launcher(Launcher::new(
             &config.launcher,
-            &symbols,
+            symbols,
             size,
             fit,
         ))),
@@ -632,7 +644,7 @@ impl Panel {
             if let Some(capsule) = self.capsule.filter(|_| self.capsuled[k] && held) {
                 self.draw_capsule(scene, center, (self.span(k), c.across()), capsule, pen);
             }
-            match (c, field) {
+            self.as_own(k, pen, |pen| match (c, field) {
                 // Its capsule, which the field takes the place of, fades
                 // with what the field covers.
                 (Component::Launcher(l), Some(f)) if f.k == k => {
@@ -645,7 +657,15 @@ impl Panel {
                         scene.fade(from, shown);
                     }
                 }
-            }
+            });
+        }
+    }
+
+    /// Runs `draw` with the pen component `k` draws with on the bar.
+    fn as_own(&self, k: usize, pen: &mut Pen, draw: impl FnOnce(&mut Pen)) {
+        match self.looks.get(k) {
+            Some(own) => own.on_bar(pen, draw),
+            None => draw(pen),
         }
     }
 

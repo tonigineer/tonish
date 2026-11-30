@@ -8,6 +8,7 @@ use crate::frame::{self, Tile};
 use crate::icons::symbols::Symbols;
 use crate::liquid;
 use crate::motion::smoothstep;
+use crate::widgets::look::Own;
 use crate::widgets::{Pen, hover, launcher, sheet};
 
 /// A card going to another widget's place: what it held fades out over the
@@ -207,17 +208,9 @@ impl Shell {
             if let Some(h) = h {
                 let (rest, grow) = (p.rest_rect(), p.pose().grow);
                 let border = m.config.border;
-                hover::draw_badge(
-                    &h,
-                    paint.scene,
-                    &mut pen,
-                    &p.edge,
-                    rest,
-                    grow,
-                    em,
-                    &look,
-                    border,
-                );
+                Own::of(name, &m.config).on_card(&mut pen, |pen| {
+                    hover::draw_badge(&h, paint.scene, pen, &p.edge, rest, grow, em, &look, border);
+                });
             }
         }
         layers.draw(paint.scene);
@@ -273,7 +266,9 @@ impl Shell {
                     {
                         let out = fade * (1.0 - smoothstep(0.0, FADED_OUT, arrived));
                         if out > 0.0 {
-                            w.draw_panel(paint.scene, rect, out, None, &mut pen);
+                            Own::of(from, &m.config).on_card(&mut pen, |pen| {
+                                w.draw_panel(paint.scene, rect, out, None, pen);
+                            });
                         }
                     }
                     if let Some(w) = m.panel_widget(surface, name) {
@@ -282,7 +277,9 @@ impl Shell {
                         } else {
                             fade
                         };
-                        w.draw_panel(paint.scene, rect, fade, pointer, &mut pen);
+                        Own::of(name, &m.config).on_card(&mut pen, |pen| {
+                            w.draw_panel(paint.scene, rect, fade, pointer, pen);
+                        });
                         if let Some(d) = w.next_change(&now) {
                             soonest = Some(soonest.map_or(d, |s| s.min(d)));
                         }

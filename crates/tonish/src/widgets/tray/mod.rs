@@ -51,7 +51,7 @@ pub struct Tray {
     overflow: config::TrayOverflow,
     /// Whether a click opens the menu rather than activating the app.
     click_menu: bool,
-    look: TrayLook,
+    app_icons: TrayLook,
     rules: Rules,
 }
 
@@ -140,14 +140,11 @@ fn descends(mut pid: i64, ancestor: i64) -> bool {
 }
 
 impl Tray {
-    /// A `size` of 0 in the settings is the bar's icons' box, so that the
-    /// apps' logos are as large as the icons beside them.
+    /// Its icons in the bar's icons' box, so that the apps' logos are as
+    /// large as the icons beside them, but for its look's scale, which
+    /// `fit` brings.
     pub fn new(settings: &config::TraySettings, symbols: &Symbols, size: f32, fit: Fit) -> Self {
-        let icon = if settings.size > 0.0 {
-            settings.size
-        } else {
-            symbols.side
-        };
+        let icon = symbols.side;
         Self {
             size,
             k: fit.scale(icon),
@@ -162,7 +159,7 @@ impl Tray {
             },
             overflow: settings.overflow.clone(),
             click_menu: settings.click == "menu",
-            look: settings.look,
+            app_icons: settings.app_icons,
             rules: Rules::new(settings),
         }
     }
@@ -318,8 +315,8 @@ impl Tray {
         shows || dropped
     }
 
-    /// An item's icon, `side` long, its middle at `c`, as the settings'
-    /// look has it: its logo, or its first letter on a tile; or its own
+    /// An item's icon, `side` long, its middle at `c`, as `tray.app_icons`
+    /// has it: its logo, or its first letter on a tile; or its own
     /// icon, by its name from the theme or from its own pixels, in one
     /// colour where the look asks, or its letter on a tile where it has
     /// none that can be shown.
@@ -335,7 +332,7 @@ impl Tray {
     ) {
         let theme = pen.theme;
         let rest = pen.icons.rest(theme).faded(fade);
-        let pixmap = match (self.look, look) {
+        let pixmap = match (self.app_icons, look) {
             (TrayLook::Logos, _) => {
                 if let Some(logo) = logos::logo(title) {
                     pen.icon(scene, Symbol::Logo(logo), c, side, rest);
@@ -351,7 +348,7 @@ impl Tray {
             (_, Look::Nothing) => None,
         };
         if let Some(p) = pixmap {
-            let p = if self.look == TrayLook::Mono {
+            let p = if self.app_icons == TrayLook::Mono {
                 tinted(&p, theme.on_surface.alpha(0.9))
             } else {
                 p
@@ -715,4 +712,20 @@ impl Widget for Tray {
     fn moving(&self) -> bool {
         self.overflow.opens == Overflow::Bar && view().slide.is_some_and(|s| s.moving())
     }
+}
+
+/// Has the widget show an app for each of `titles` on this thread, as if
+/// its thread had read them, for the tests, whose thread never starts.
+#[cfg(test)]
+pub(crate) fn stand_in(titles: &[&str]) {
+    let item = |title: &&str| Item {
+        key: format!("org.example.{title}/StatusNotifierItem"),
+        title: (*title).into(),
+        status: "Active".into(),
+        look: Look::Nothing,
+        menu: true,
+        is_menu: false,
+        tooltip: String::new(),
+    };
+    sni::pretend(titles.iter().map(item).collect());
 }

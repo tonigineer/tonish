@@ -74,6 +74,21 @@ export type Motion = {
     damping: number?,
 }
 
+-- A widget's own look, each part the shell's until it is set: "scheme",
+-- "", 0, IconSet.Shell and IconStyle.Shell keep the shell's.
+export type WidgetLook = {
+    color: string?,
+    scale: number?,
+    font: {
+        family: string?,
+        weight: number?,
+    }?,
+    icons: {
+        set: (IconSet | "shell")?,
+        style: (IconStyle | "shell")?,
+    }?,
+}
+
 export type Settings = {
     scale: number?,
     border: number?,
@@ -156,19 +171,21 @@ export type Settings = {
     }?,
     clock: {
         capsule: boolean?,
+        look: WidgetLook?,
         format: string?,
         panel: string?,
         hover: string?,
     }?,
     os: {
         capsule: boolean?,
+        look: WidgetLook?,
         logo: string?,
         color: string?,
     }?,
     tray: {
         capsule: boolean?,
-        look: TrayLook?,
-        size: number?,
+        look: WidgetLook?,
+        app_icons: TrayLook?,
         gap: number?,
         padding: number?,
         order: { string }?,
@@ -190,15 +207,18 @@ export type Settings = {
     }?,
     network: {
         capsule: boolean?,
+        look: WidgetLook?,
         label: boolean?,
         signal: boolean?,
     }?,
     bluetooth: {
         capsule: boolean?,
+        look: WidgetLook?,
         label: boolean?,
     }?,
     power: {
         capsule: boolean?,
+        look: WidgetLook?,
         entries: { string }?,
         countdown: number?,
         idle: number?,
@@ -207,6 +227,7 @@ export type Settings = {
     }?,
     updates: {
         capsule: boolean?,
+        look: WidgetLook?,
         count: CountStyle?,
         color: string?,
         news: boolean?,
@@ -222,6 +243,7 @@ export type Settings = {
     }?,
     notifications: {
         capsule: boolean?,
+        look: WidgetLook?,
         serve: boolean?,
         timeout: number?,
         shown: number?,
@@ -229,6 +251,7 @@ export type Settings = {
     }?,
     workspaces: {
         capsule: boolean?,
+        look: WidgetLook?,
         marks: string?,
         dots: string?,
         names: string?,
@@ -242,16 +265,14 @@ export type Settings = {
     }?,
     layout: {
         capsule: boolean?,
+        look: WidgetLook?,
         label: boolean?,
         announce: boolean?,
         columns: boolean?,
-        icon_size: number?,
-        text_size: number?,
-        color: string?,
-        label_color: string?,
     }?,
     sound: {
         capsule: boolean?,
+        look: WidgetLook?,
         percent: boolean?,
         step: number?,
         most: number?,
@@ -267,6 +288,7 @@ export type Settings = {
     }?,
     brightness: {
         capsule: boolean?,
+        look: WidgetLook?,
         percent: boolean?,
         step: number?,
     }?,
@@ -289,6 +311,7 @@ export type Settings = {
     }?,
     net: {
         capsule: boolean?,
+        look: WidgetLook?,
         histogram: boolean?,
         seconds: number?,
         rates: boolean?,
@@ -308,14 +331,10 @@ export type Settings = {
             warn: string?,
             bad: string?,
         }?,
-        font: {
-            family: string?,
-            size: number?,
-            weight: number?,
-        }?,
     }?,
     system: {
         capsule: boolean?,
+        look: WidgetLook?,
         cpu: boolean?,
         memory: boolean?,
         label: Label?,
@@ -328,6 +347,7 @@ export type Settings = {
     }?,
     gpu: {
         capsule: boolean?,
+        look: WidgetLook?,
         usage: boolean?,
         memory: boolean?,
         label: Label?,
@@ -341,6 +361,7 @@ export type Settings = {
     }?,
     disks: {
         capsule: boolean?,
+        look: WidgetLook?,
         space: boolean?,
         activity: boolean?,
         label: Label?,
@@ -353,6 +374,7 @@ export type Settings = {
     }?,
     launcher: {
         capsule: boolean?,
+        look: WidgetLook?,
         icon: boolean?,
         width: number?,
         placeholder: string?,
@@ -459,6 +481,7 @@ declare IconStyle: {
     Filled: IconStyle,
     Soft: IconStyle,
     Glow: IconStyle,
+    Shell: "shell",
 }
 
 declare IconSet: {
@@ -471,6 +494,7 @@ declare IconSet: {
     Solar: IconSet,
     Kameleon: IconSet,
     Plump: IconSet,
+    Shell: "shell",
 }
 
 declare HoverStyle: {

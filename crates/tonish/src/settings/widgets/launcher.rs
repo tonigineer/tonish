@@ -2,6 +2,7 @@
 //! opens, its field and its list, then each of its modes.
 
 use super::super::areas::{Control, Group, Row, group, place, slider};
+use super::look::look_group;
 use crate::changes::Value;
 use crate::config::{LauncherPosition, LauncherRoom};
 
@@ -90,6 +91,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
             },
         ],
     },
+    look_group!(launcher),
     Group {
         title: "Where it opens",
         rows: &[

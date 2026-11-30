@@ -9,7 +9,7 @@ use renderer::{Point, Rgba, RoundedRect, Scene};
 use super::figures::{MIN_FULL, quality};
 use super::{Net, Reading};
 use crate::config::PingStyle;
-use crate::fonts::Face;
+use crate::fonts::Family;
 use crate::panel::Orientation;
 use crate::theme::Theme;
 use crate::units::short;
@@ -294,11 +294,10 @@ impl Net {
         (x, y): (f32, f32),
         color: Rgba,
     ) {
-        let face = Face::Named(&self.face);
         let size = self.s(self.value);
-        let lift = (pen.fonts.face(face)).map_or(0.0, |f| f.capitals(size));
+        let lift = (pen.fonts.get(Family::Sans)).map_or(0.0, |f| f.capitals(size));
         let at = Point::new(x, y - lift);
-        pen.write_in(face, scene, text, at, Align::End, size, color);
+        pen.write(scene, text, at, Align::End, size, color);
     }
 
     /// The widget on the bar, its middle at `center`, as `r` has it.

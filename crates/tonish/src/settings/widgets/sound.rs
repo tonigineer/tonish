@@ -3,6 +3,7 @@
 //! wheel does.
 
 use super::super::areas::{Control, Group, Row, group, place, slider};
+use super::look::look_group;
 use crate::changes::Value;
 use crate::config::{self, SoundLine};
 
@@ -33,6 +34,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
             },
         ],
     },
+    look_group!(sound),
     Group {
         title: group::PANEL,
         rows: &[

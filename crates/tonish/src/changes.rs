@@ -107,14 +107,46 @@ impl Changes {
     /// out. A value the old name can't have stays as it is, for the
     /// settings to name as wrong.
     fn rename(&mut self) {
+        use crate::config::Moved;
         for r in crate::config::RENAMED {
-            let new = match self.0.get(r.old) {
-                Some(Value::Text(t)) => r.value(t),
+            let Some(value) = self.0.get(r.old) else {
+                continue;
+            };
+            let text = match value {
+                Value::Text(t) => Some(t.as_str()),
                 _ => None,
             };
-            if let Some(new) = new {
+            let new = match r.moved(text) {
+                Moved::As(to) => Value::Text(to.into()),
+                Moved::Carried => value.clone(),
+                Moved::Kept | Moved::Wrong => continue,
+            };
+            self.0.remove(r.old);
+            self.0.entry(r.new.to_owned()).or_insert(new);
+        }
+    }
+
+    /// Its sizes in pixels of [`RESIZED`](crate::config::RESIZED) as the
+    /// scales that take their place, each a share of `font.size` and
+    /// `icons.size` as it sets them, or as the shipped file does, which runs
+    /// in Luau, and so only for a file that has such a size.
+    fn resize(&mut self) {
+        let resized = crate::config::RESIZED;
+        if !resized.iter().any(|r| self.0.contains_key(r.old)) {
+            return;
+        }
+        let shipped = crate::config::Config::default();
+        let number = |path: &str, or: f32| match self.0.get(path) {
+            Some(Value::Number(n)) => *n,
+            _ => or,
+        };
+        let font = number("font.size", shipped.font.size);
+        let icons = number("icons.size", shipped.icons.size);
+        for r in resized {
+            if let Some(&Value::Number(size)) = self.0.get(r.old) {
                 self.0.remove(r.old);
-                (self.0.entry(r.new.to_owned())).or_insert_with(|| Value::Text(new.into()));
+                let share = Value::Number(r.share(size, font, icons));
+                self.0.entry(r.new.to_owned()).or_insert(share);
             }
         }
     }
@@ -195,6 +227,7 @@ impl Changes {
         let mut changes = Self::default();
         flatten(&table, "", &mut changes)?;
         changes.rename();
+        changes.resize();
         changes.retire();
         changes.in_seconds();
         Ok(changes)
@@ -396,6 +429,54 @@ mod tests {
         assert!(!c.sets("hover.layout"));
         let wrong = Changes::parse("return { hover = { layout = \"grid\" } }").unwrap();
         assert!(wrong.sets("hover.layout") && !wrong.sets("hover.detail"));
+    }
+
+    /// Into a widget's look, under another section too, as the tray's old
+    /// `look` goes to its `app_icons`; or kept under its old name for a
+    /// value it still takes, as the OS's colour keeps the distribution's.
+    #[test]
+    fn a_setting_moved_into_a_look_is_read_there() {
+        let text = r#"return {
+            os = { color = "second" },
+            tray = { look = "own" },
+            net = { font = { family = "serif", weight = 500 } },
+            layout = { color = "dimmed", text_size = 1.25 },
+        }"#;
+        let c = Changes::parse(text).unwrap();
+        let text = |t: &str| Some(Value::Text(t.into()));
+        for (path, value) in [
+            ("os.look.color", text("second")),
+            ("tray.app_icons", text("own")),
+            ("net.look.font.family", text("serif")),
+            ("net.look.font.weight", Some(Value::Number(500.0))),
+            ("layout.look.color", text("scheme")),
+            ("layout.look.scale", Some(Value::Number(1.25))),
+        ] {
+            assert_eq!(c.0.get(path).cloned(), value, "{path}");
+        }
+        for old in ["os.color", "tray.look", "net.font", "layout.color"] {
+            assert!(!c.sets(old), "{old}");
+        }
+        let kept = Changes::parse(r#"return { os = { color = "distro" } }"#).unwrap();
+        assert_eq!(kept.0.get("os.color").cloned(), text("distro"));
+        assert!(!kept.sets("os.look"));
+    }
+
+    /// A share of the text's or the icons' size as the same file sets them,
+    /// or else as shipped, so that the next write holds the scale alone.
+    #[test]
+    fn a_size_in_pixels_becomes_its_share() {
+        let text = "return { font = { size = 12 }, net = { font = { size = 7 } },
+            tray = { size = 18 } }";
+        let c = Changes::parse(text).unwrap();
+        assert_eq!(c.0.get("net.look.scale"), Some(&Value::Number(0.89)));
+        assert_eq!(c.0.get("tray.look.scale"), Some(&Value::Number(1.5)));
+        assert!(!c.sets("net.font") && !c.sets("tray.size"));
+        assert!(!c.luau().contains("size = 7"), "{}", c.luau());
+        let shipped = "return { net = { font = { size = 17 } }, tray = { size = 0 } }";
+        let c = Changes::parse(shipped).unwrap();
+        assert_eq!(c.0.get("net.look.scale"), Some(&Value::Number(2.0)));
+        assert_eq!(c.0.get("tray.look.scale"), Some(&Value::Number(1.0)));
     }
 
     /// A setting an older tonish's settings wrote, which this tonish lacks:

@@ -5,6 +5,7 @@ use jiff::Zoned;
 
 use super::{Content, Shell, Spot};
 use crate::widgets::Hover;
+use crate::widgets::look::Own;
 
 /// A widget the pointer rests on, since when, and whether its hover has
 /// shown, which it does once for each time the pointer comes onto it, and
@@ -175,7 +176,10 @@ impl Shell {
         let (look, font) = (c.hover, c.font.clone());
         let em = font.size * look.size;
         self.fonts.choose(&font);
-        let size = crate::widgets::hover::size(hover, &mut self.fonts, em, &look);
+        // In the widget's font, which it is drawn in.
+        let size = (Own::of(name, c)).measure(&mut self.fonts, |fonts| {
+            crate::widgets::hover::size(hover, fonts, em, &look)
+        });
         let card = self.hang_hover(at, size, &look)?;
         let id = card.id();
         self.show(card, Content::Hover(name));

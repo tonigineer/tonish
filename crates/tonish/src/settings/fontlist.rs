@@ -1,7 +1,9 @@
 //! The list of every font family fontconfig has that tonish can draw,
 //! which a family's row opens, the font's or a widget's own: the families
 //! by name, scrolled by the wheel or by their scrollbar, under a line of
-//! text set in the one under the pointer, or else in the one set.
+//! text set in the one under the pointer, or else in the one set. A
+//! widget's list has the shell's family first, which its look takes while
+//! its own is blank.
 
 use engine::Scroll as Wheel;
 use renderer::{Point, Window};
@@ -17,6 +19,10 @@ use crate::widgets::Align;
 
 /// What the list sets a family's line in.
 const SAMPLE: &str = "The quick brown fox jumps over the lazy dog 0123";
+
+/// The family's row of the shell's font, whose list has no entry for the
+/// shell's.
+const SHELL_ROW: &str = "font.family";
 
 /// Where the families scroll in an open sheet, and how high each line is.
 #[derive(Clone, Copy, Debug)]
@@ -92,23 +98,53 @@ impl Settings {
         List {
             rect: rect(s0.x + 8.0, s0.y + self.m.list_top(), s1.x - 8.0, s1.y - 8.0),
             item: self.m.list_item(),
-            count: families().len(),
+            count: families().len() + usize::from(self.offers_shell()),
         }
     }
 
     /// The family's row the list is open for, or was last.
     pub(super) fn font_row(&self) -> &'static str {
-        self.font_row.unwrap_or("font.family")
+        self.font_row.unwrap_or(SHELL_ROW)
+    }
+
+    /// Whether the list is a widget's, with the shell's family first.
+    fn offers_shell(&self) -> bool {
+        self.font_row() != SHELL_ROW
+    }
+
+    /// The family entry `i` of the list sets: blank for the shell's.
+    fn entry(&self, i: usize) -> &'static str {
+        match (self.offers_shell(), i) {
+            (true, 0) => "",
+            (true, i) => &families()[i - 1],
+            (false, i) => &families()[i],
+        }
     }
 
     /// The family and the weight of the row at `path`, a family's. The
     /// weight is its sibling's, `weight` for `family`, as every font in the
-    /// settings names them, so that a family's row needs to know no more.
+    /// settings names them, so that a family's row needs to know no more. A
+    /// widget's blank family and weight of 0 are the shell's.
     fn font_of(path: &str, config: &Config) -> (String, u16) {
         let family = row_of(path).map_or(String::new(), |r| (r.get)(config).text().to_owned());
         let weight = row_of(&path.replace("family", "weight"))
             .map_or(config.font.weight, |r| (r.get)(config).number() as u16);
+        let weight = if weight == 0 {
+            config.font.weight
+        } else {
+            weight
+        };
         (family, weight)
+    }
+
+    /// The family `family` is drawn in, the shell's for blank, and its name
+    /// as the list and the row show it.
+    fn shown_as<'a>(family: &'a str, config: &'a Config) -> (&'a str, &'a str) {
+        if family.is_empty() {
+            (&config.font.family, super::areas::SHELLS)
+        } else {
+            (family, family)
+        }
     }
 
     /// Opens the list for the family's row at `path`, scrolled for the
@@ -120,7 +156,8 @@ impl Settings {
         let list = self.list(size);
         let [l0, l1] = list.rect;
         let (family, _) = Self::font_of(path, config);
-        let i = families().iter().position(|f| *f == family);
+        let count = list.count;
+        let i = (0..count).position(|i| self.entry(i) == family);
         let top = i.map_or(0.0, |i| {
             i as f32 * list.item - (l1.y - l0.y - list.item) / 2.0
         });
@@ -133,7 +170,7 @@ impl Settings {
         match hit {
             Some(Hit::FontItem(i)) => {
                 self.font_list = None;
-                let family = families()[i].clone();
+                let family = self.entry(i).to_owned();
                 Response::Change(vec![(self.font_row(), Value::Text(family))])
             }
             Some(Hit::Sheet) => Response::Nothing,
@@ -156,13 +193,14 @@ impl Settings {
         card.fill(r, 8.0, card.ink(a));
         let [b0, b1] = r;
         let (family, weight) = Self::font_of(p.row.path, config);
-        let pattern = fonts::pattern(&family, weight);
+        let (drawn, name) = Self::shown_as(&family, config);
+        let pattern = fonts::pattern(drawn, weight);
         let at = card.at(b0.x + 10.0, p.middle);
         let ink = card.ink(0.85);
         (card.pen).write_in(
             Face::Named(&pattern),
             card.scene,
-            &family,
+            name,
             at,
             Align::Start,
             self.m.small() + 1.0,
@@ -182,15 +220,15 @@ impl Settings {
         let list = self.list(size);
         card.fill(s, 10.0, card.pen.theme.surface.alpha(card.fade));
         card.fill(s, 10.0, card.ink(0.05));
-        let all = families();
-        let title = format!("Font, {} families", all.len());
+        let title = format!("Font, {} families", families().len());
         let at = card.at(s0.x + 14.0, s0.y + self.m.list_title());
         card.write(&title, at, Align::Start, self.m.small(), card.ink(0.5));
         let (set, weight) = Self::font_of(self.font_row(), config);
         let wanted = match self.hovered {
-            Some(Hit::FontItem(i)) => &all[i],
+            Some(Hit::FontItem(i)) => self.entry(i),
             _ => &set,
         };
+        let (wanted, _) = Self::shown_as(wanted, config);
         let shown = card.pen.fonts.preview(wanted, weight).map(str::to_owned);
         let window = Window {
             rect: [card.at(s0.x + 14.0, s0.y), card.at(s1.x - 14.0, s1.y)],
@@ -233,9 +271,10 @@ impl Settings {
         let before = card.scene.set_window(Some(window));
         let first = (top / list.item) as usize;
         let count = ((l1.y - l0.y) / list.item).ceil() as usize + 1;
-        for (i, family) in all.iter().enumerate().skip(first).take(count) {
+        for i in (first..list.count).take(count) {
+            let family = self.entry(i);
             let r @ [r0, r1] = list.item_rect(i, top);
-            let chosen = *family == set;
+            let chosen = family == set;
             if self.lit(Hit::FontItem(i)) {
                 card.fill(r, 6.0, card.ink(0.07));
             }
@@ -246,7 +285,8 @@ impl Settings {
             }
             let ink = card.ink(if chosen { 0.95 } else { 0.75 });
             let at = card.at(r0.x + 14.0, middle);
-            card.write(family, at, Align::Start, self.m.label(), ink);
+            let (_, name) = Self::shown_as(family, config);
+            card.write(name, at, Align::Start, self.m.label(), ink);
         }
         card.scene.set_window(before);
         if let Some((a, b)) = list.thumb(top) {

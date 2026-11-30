@@ -67,11 +67,12 @@ fn every_widget_s_groups_come_in_one_order() {
         let widget = part.widget.unwrap();
         widgets += 1;
         // What is its own comes between the panel's and the readings'.
+        let own = rank(group::READINGS).unwrap();
         let order: Vec<usize> = (part.groups.iter())
             .map(|g| match rank(g.title) {
-                Some(i) if i < 2 => i,
+                Some(i) if i < own => i,
                 Some(i) => i + 1,
-                None => 2,
+                None => own,
             })
             .collect();
         assert!(order.is_sorted(), "{widget}: {order:?}");
@@ -84,6 +85,43 @@ fn every_widget_s_groups_come_in_one_order() {
     // All but the spacer, which has no part, and the brightness, which
     // shares the scale's.
     assert_eq!(widgets, KINDS.len() - 2);
+}
+
+/// Its colour, its scale, its font and its icons, alike in every widget's
+/// part, right after what it shows on the bar.
+#[test]
+fn every_widget_s_part_has_the_look_group_second() {
+    for kind in KINDS.iter().filter(|k| k.name != SPACER) {
+        let w = kind.name;
+        let (a, p) = part_of(w).unwrap();
+        let groups = AREAS[a].parts[p].groups;
+        // The brightness shares the scale's part, which names its groups
+        // after it.
+        let look = if w == "brightness" {
+            let title = format!("Brightness: {}", group::LOOK);
+            let at = groups.iter().position(|g| g.title == title).unwrap();
+            assert_eq!(groups[at - 1].title, "Brightness on the bar");
+            &groups[at]
+        } else {
+            let titles: Vec<_> = groups.iter().take(2).map(|g| g.title).collect();
+            assert_eq!(titles, [group::ON_THE_BAR, group::LOOK], "{w}");
+            &groups[1]
+        };
+        let paths: Vec<_> = look.rows.iter().map(|r| r.path).collect();
+        let want = [
+            "color",
+            "scale",
+            "font.family",
+            "font.weight",
+            "icons.set",
+            "icons.style",
+        ]
+        .map(|p| format!("{w}.look.{p}"));
+        assert_eq!(paths, want, "{w}");
+        let labels: Vec<_> = look.rows.iter().map(|r| r.label).collect();
+        let want = ["Colour", "Scale", "Font", "Weight", "Icons", "Style"];
+        assert_eq!(labels, want, "{w}");
+    }
 }
 
 #[test]

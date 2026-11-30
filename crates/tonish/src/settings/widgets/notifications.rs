@@ -2,6 +2,7 @@
 //! how the notifications come out.
 
 use super::super::areas::{Control, Group, Row, group, place, slider};
+use super::look::look_group;
 use crate::changes::Value;
 
 pub(in crate::settings) const GROUPS: &[Group] = &[
@@ -20,6 +21,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
             },
         ],
     },
+    look_group!(notifications),
     Group {
         title: "Notifications",
         rows: &[

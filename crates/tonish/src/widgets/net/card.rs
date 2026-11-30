@@ -11,7 +11,7 @@ use renderer::{Circle, Point, Rgba, RoundedRect, Scene};
 
 use super::adapters::{self, Interface};
 use super::figures::MIN_FULL;
-use super::{Net, Reading};
+use super::{Net, Reading, VALUE};
 use crate::fonts::{Face, Family};
 use crate::icons::symbols::Symbol;
 use crate::units::{human, millis, short};
@@ -85,7 +85,7 @@ impl Net {
         let on = pen.theme.on_surface;
         let ink = |a: f32| on.alpha(a * fade);
         let g = |v: f32| self.grown(v);
-        let face = Face::Named(&self.face);
+        let face = Face::Of(Family::Sans);
         let c = self.colors.get();
         let at = |x: f32, y: f32| Point::new(x, p0.y + g(y));
 
@@ -123,7 +123,7 @@ impl Net {
                 (Symbol::Wired, "Network", None),
                 &pair,
                 face,
-                g(2.0 * self.value),
+                g(2.0 * VALUE),
             );
 
         self.draw_names(scene, pen, rect, pointer, fade, r, open);
@@ -182,7 +182,7 @@ impl Net {
 
         // The ping and the packets lost on one line, the totals since boot
         // on the next, two to a line as the system's rows are.
-        let row = g(12.0 * self.value / 8.5).min(g(14.0));
+        let row = g(12.0);
         let cell = |scene: &mut Scene, pen: &mut Pen, k: usize, name: &str| {
             let mut s = Sheet::new(scene, pen, p0, size, fade).wide(PAIR_WIDTH);
             let (xs, y) = s.pair_cell(k, PAIR_ROWS);

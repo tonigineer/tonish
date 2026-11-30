@@ -3,6 +3,7 @@
 //! settings file sets them.
 
 use super::super::areas::{Control, Group, Row, Slider, group, place};
+use super::look::look_group;
 use crate::changes::Value;
 
 /// What a command's field shows: the command, or what runs without one.
@@ -36,6 +37,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
             },
         ],
     },
+    look_group!(power),
     Group {
         title: group::PANEL,
         rows: &[

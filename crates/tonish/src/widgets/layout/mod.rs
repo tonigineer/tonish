@@ -22,7 +22,7 @@ use super::{Align, Fit, Hover, Pen, Widget};
 use crate::config;
 use crate::fonts::{Family, Fonts};
 use crate::hyprland::{self, Columns, short};
-use crate::icons::symbols::{Symbol, Symbols, ink};
+use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
 
 pub const NAME: &str = "layout";
@@ -49,16 +49,10 @@ pub struct Layout {
     k: f32,
     /// The box its picture on the bar fills.
     side: f32,
-    /// The layout's name after the picture on the bar, and its size to
-    /// the em at the shipped size.
+    /// The layout's name after the picture on the bar.
     label: bool,
-    text: f32,
     /// The tab for the columns of a scrolling workspace.
     columns: bool,
-    /// As `layout.color` and `layout.label_color` have them, which are
-    /// read at each draw, as the scheme may have changed since.
-    color: String,
-    label_color: String,
     /// How long the bar's font writes the names in [`LAYOUTS`], and a
     /// letter of theirs on the mean, which another name is guessed from:
     /// measured as the widget is made, since the bar is laid out without
@@ -125,25 +119,15 @@ impl Layout {
         fonts: &mut Fonts,
     ) -> Self {
         let label = settings.label && fit.orientation == Orientation::Horizontal;
-        let text = size * settings.text_size;
-        let side = if settings.icon_size > 0.0 {
-            settings.icon_size
-        } else {
-            symbols.side
-        };
-        let widths = LAYOUTS.map(|(name, _)| fonts.measure(Family::Sans, name, text));
+        let side = symbols.side;
+        let widths = LAYOUTS.map(|(name, _)| fonts.measure(Family::Sans, name, size));
         let letters: usize = LAYOUTS.iter().map(|(name, _)| name.len()).sum();
         Self {
             size,
-            // From the bar's text rather than the name's, so that the name's
-            // size leaves the picture as large as the icons beside it.
             k: fit.scale(side.max(size * super::LINE)),
             side,
             label,
-            text,
             columns: settings.columns,
-            color: settings.color.clone(),
-            label_color: settings.label_color.clone(),
             widths,
             letter: widths.iter().sum::<f32>() / letters as f32,
             monitor: String::new(),
@@ -199,8 +183,8 @@ impl Layout {
         self.columns.then(|| self.shown()?.columns).flatten()
     }
 
-    /// How long the bar's font writes layout `name` at the name's size,
-    /// at the shipped size.
+    /// How long the bar's font writes layout `name`, before the widget is
+    /// scaled to fit.
     fn width(&self, name: &str) -> f32 {
         match LAYOUTS.iter().position(|(n, _)| *n == name) {
             Some(i) => self.widths[i],
@@ -230,19 +214,12 @@ impl Widget for Layout {
         let slot = self.side * k;
         let c = Point::new(center.x + self.picture_offset(), center.y);
         let theme = pen.theme;
-        let picture = match self.color.as_str() {
-            "icons" => pen.icons.rest(theme),
-            color => ink(color, theme),
-        };
-        pen.icon(scene, symbol(&s.layout), c, slot, picture);
+        pen.icon(scene, symbol(&s.layout), c, slot, pen.icons.rest(theme));
         if self.label {
-            let size = self.text * k;
+            let size = self.size * k;
             let x = c.x + slot / 2.0 + GAP * k;
             let at = Point::new(x, center.y - pen.capitals(0.0, size));
-            let name = match self.label_color.as_str() {
-                "faint" => theme.on_surface.alpha(0.55),
-                color => ink(color, theme),
-            };
+            let name = theme.on_surface.alpha(0.55);
             pen.write(scene, &s.layout, at, Align::Start, size, name);
         }
     }
@@ -518,88 +495,36 @@ mod tests {
         assert_eq!(fact(&SIDE_BY_SIDE), None);
     }
 
-    // ── Its own size and colours ─────────────────────────────────────────────
+    // ── Its size and colours ─────────────────────────────────────────────────
 
-    /// Over the bar's icons' box, and on a bar too thin for it, shrunk with
-    /// the widget.
+    /// The bar's icons' box, which the text's size stands in for at 0, as
+    /// for the icons beside it.
     #[test]
-    fn its_own_icon_size_sizes_the_picture() {
-        showing("master", &SIDE_BY_SIDE);
-        let config = with(|c| (c.layout.icon_size, c.icons.size) = (20.0, 18.0));
-        let side = |fit| drawing(&widget_in(&config, fit)).0[0].side;
-        assert_eq!(side(bar()), 20.0);
-        let thin = Fit::new(Orientation::Horizontal, 14.0);
-        assert_eq!(side(thin), 10.0, "the bar's 10 inside its margins");
-    }
-
-    #[test]
-    fn zero_takes_the_bar_s_icon_size() {
+    fn the_picture_takes_the_bar_s_icon_size() {
         showing("master", &SIDE_BY_SIDE);
         let side = |icons: f32| {
-            let config = with(|c| (c.layout.icon_size, c.icons.size) = (0.0, icons));
+            let config = with(|c| c.icons.size = icons);
             drawing(&widget(&config)).0[0].side
         };
         assert_eq!(side(18.0), 18.0);
         assert_eq!(side(0.0), Config::default().font.size, "the text's");
     }
 
-    /// The name's size alone: the picture keeps the bar's icons' box.
+    /// The picture as the bar's other icons are at rest, and the name in
+    /// the text's colour, faint, whatever colour those icons take.
     #[test]
-    fn the_text_size_sizes_the_name_and_its_room() {
-        showing("scrolling", &SIDE_BY_SIDE);
-        let sized = |size: f32| {
-            let l = widget(&with(|c| {
-                (c.layout.label, c.layout.text_size) = (true, size)
-            }));
-            let (icons, texts, _) = drawing(&l);
-            let [a, b] = texts[0];
-            (l.length(), b.x - a.x, icons[0].side)
-        };
-        let (short, narrow, side) = sized(1.0);
-        let (long, wide, larger) = sized(1.5);
-        assert!((wide / narrow - 1.5).abs() < 0.1, "{narrow} to {wide}");
-        assert!(
-            (long - short - (wide - narrow)).abs() < 2.0,
-            "{short} to {long}"
-        );
-        assert_eq!(side, larger);
-    }
-
-    #[test]
-    fn the_picture_takes_its_own_colour_or_the_icons() {
+    fn the_picture_takes_the_icons_colour_and_the_name_is_faint() {
         showing("master", &SIDE_BY_SIDE);
         let t = Theme::builtin();
-        for (color, icons, want) in [
-            ("icons", "second", t.secondary),
-            ("icons", "text", t.on_surface.alpha(0.9)),
-            ("accent", "second", t.primary),
-            ("text", "second", t.on_surface.alpha(0.9)),
-            ("dimmed", "text", t.on_surface.alpha(0.62)),
-            ("#3080c0", "text", Rgba::from_hex(0x3080c0, 1.0)),
+        for (icons, want) in [
+            ("second", t.secondary),
+            ("text", t.on_surface.alpha(0.9)),
+            ("accent", t.primary),
         ] {
-            let l = widget(&with(|c| c.layout.color = color.into()));
-            let (drawn, ..) = drawing_with(&l, |pen| pen.icons.color = icons.into());
-            assert_eq!(drawn[0].color, want, "{color} with {icons}");
-        }
-    }
-
-    /// Faint as shipped, whatever colour the picture takes.
-    #[test]
-    fn the_name_is_faint_or_takes_its_own_colour() {
-        showing("master", &SIDE_BY_SIDE);
-        let t = Theme::builtin();
-        for (color, picture, want) in [
-            ("faint", "accent", t.on_surface.alpha(0.55)),
-            ("accent", "icons", t.primary),
-            ("text", "icons", t.on_surface.alpha(0.9)),
-            ("#3080c0", "icons", Rgba::from_hex(0x3080c0, 1.0)),
-        ] {
-            let config = with(|c| {
-                c.layout.label = true;
-                (c.layout.label_color, c.layout.color) = (color.into(), picture.into());
-            });
-            let (.., colors) = drawing(&widget(&config));
-            assert_eq!(colors, [want], "{color}");
+            let l = widget(&labelled());
+            let (drawn, _, colors) = drawing_with(&l, |pen| pen.icons.color = icons.into());
+            assert_eq!(drawn[0].color, want, "{icons}");
+            assert_eq!(colors, [t.on_surface.alpha(0.55)], "{icons}");
         }
     }
 

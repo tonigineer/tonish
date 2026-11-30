@@ -190,15 +190,18 @@ pub(super) fn evaluate_once(
 ) -> Result<Config, String> {
     let lua = state(monitor, profile).map_err(|e| format!("cannot run the settings: {e}"))?;
     let shipped = run(&lua, DEFAULT, "=default-config.luau")?;
+    // Before any file goes over them, so that `changes.luau` converts its
+    // sizes as `Changes` does, which knows of no other file.
+    let sizes = Sizes::of(&shipped);
     let mine = run(&lua, text, name)?;
-    rename(&mine, name)?;
+    rename(&lua, &mine, sizes, name)?;
     retire(&mine)?;
     retire_widgets(&mine)?;
     merge(&shipped, &mine).map_err(message)?;
     // What the settings' window changed, over the user's.
     if let Some(changes) = changes {
         let theirs = run(&lua, changes, "=changes.luau")?;
-        rename(&theirs, "=changes.luau")?;
+        rename(&lua, &theirs, sizes, "=changes.luau")?;
         retire(&theirs)?;
         retire_widgets(&theirs)?;
         merge(&shipped, &theirs).map_err(message)?;
@@ -235,8 +238,11 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     lua.globals().set("profile", profile)?;
     constants(&lua, "Orientation", &ORIENTATION)?;
     constants(&lua, "Look", &LOOK)?;
-    constants(&lua, "IconStyle", &ICON_STYLE)?;
-    constants(&lua, "IconSet", &ICON_SET)?;
+    // `Shell` among them for a widget's look, which takes the shell's set
+    // or style for it, and which `icons.set` and `icons.style` don't take.
+    let shell = [("Shell", SHELL)];
+    constants(&lua, "IconStyle", &[&ICON_STYLE[..], &shell].concat())?;
+    constants(&lua, "IconSet", &[&ICON_SET[..], &shell].concat())?;
     constants(&lua, "HoverStyle", &HOVER_STYLE)?;
     constants(&lua, "PingStyle", &PING_STYLE)?;
     constants(&lua, "CountStyle", &COUNT_STYLE)?;
@@ -319,25 +325,154 @@ pub(super) fn run(lua: &Lua, text: &str, name: &str) -> Result<Table, String> {
 
 /// A setting that has a new name, which a file may still set by its old
 /// one, so that a file written for an older tonish keeps working: its old
-/// path and its new, and each old value with the new one it stands for.
+/// path and its new, and what its old values come to.
 pub struct Renamed {
     pub old: &'static str,
     pub new: &'static str,
+    /// Each old text with the new one it stands for, where they differ.
     values: &'static [(&'static str, &'static str)],
+    /// The old texts that stay under the old name, which still takes them.
+    kept: &'static [&'static str],
+    /// Whether a value the two lists don't name carries over as it is, for
+    /// the new setting's check to judge, rather than being an error that
+    /// names those `values` does.
+    carried: bool,
+}
+
+/// What a value set by a [`Renamed`] setting's old name comes to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Moved {
+    /// It goes under the new name, as this text.
+    As(&'static str),
+    /// It goes under the new name as it is.
+    Carried,
+    /// It stays under the old name.
+    Kept,
+    /// The old name never took it.
+    Wrong,
 }
 
 /// `hover.layout` said how the old hover was laid out, a column of meters
-/// or a row; `hover.detail` says how much the new one shows.
-pub const RENAMED: &[Renamed] = &[Renamed {
-    old: "hover.layout",
-    new: "hover.detail",
-    values: &[("column", "detailed"), ("row", "simple")],
-}];
+/// or a row; `hover.detail` says how much the new one shows. The others
+/// went into a widget's own look: the layout's name's size, its colour,
+/// the OS's logo's colour where it was a colour, and the traffic's font.
+/// The OS keeps `distro` and `own`, which no other widget has, and the
+/// tray's `look` gives its name to the tray's look, and says how its apps'
+/// icons look as `app_icons`.
+pub const RENAMED: &[Renamed] = &[
+    Renamed {
+        old: "hover.layout",
+        new: "hover.detail",
+        values: &[("column", "detailed"), ("row", "simple")],
+        kept: &[],
+        carried: false,
+    },
+    Renamed {
+        old: "layout.text_size",
+        new: "layout.look.scale",
+        values: &[],
+        kept: &[],
+        carried: true,
+    },
+    Renamed {
+        old: "layout.color",
+        new: "layout.look.color",
+        values: &[("icons", "scheme"), ("dimmed", "scheme")],
+        kept: &[],
+        carried: true,
+    },
+    Renamed {
+        old: "os.color",
+        new: "os.look.color",
+        values: &[],
+        kept: &["distro", "own"],
+        carried: true,
+    },
+    Renamed {
+        old: "net.font.family",
+        new: "net.look.font.family",
+        values: &[],
+        kept: &[],
+        carried: true,
+    },
+    Renamed {
+        old: "net.font.weight",
+        new: "net.look.font.weight",
+        values: &[],
+        kept: &[],
+        carried: true,
+    },
+    Renamed {
+        old: "tray.look",
+        new: "tray.app_icons",
+        values: &[],
+        kept: &[],
+        carried: true,
+    },
+];
 
 impl Renamed {
-    /// What an old value stands for under the new name.
-    pub fn value(&self, old: &str) -> Option<&'static str> {
-        (self.values.iter()).find_map(|&(from, to)| (from == old).then_some(to))
+    /// What an old value comes to under the new name, `text` where it is
+    /// a text.
+    pub fn moved(&self, text: Option<&str>) -> Moved {
+        if let Some(t) = text {
+            if self.kept.contains(&t) {
+                return Moved::Kept;
+            }
+            if let Some(&(_, to)) = self.values.iter().find(|(from, _)| *from == t) {
+                return Moved::As(to);
+            }
+        }
+        if self.carried {
+            Moved::Carried
+        } else {
+            Moved::Wrong
+        }
+    }
+
+    /// The old texts it takes, for its error.
+    fn known(&self) -> String {
+        let names: Vec<_> = (self.values.iter())
+            .map(|(from, _)| format!("{from:?}"))
+            .collect();
+        names.join(" nor ")
+    }
+}
+
+/// A size in pixels an older tonish had, which a widget's `look.scale`
+/// says now, as a share of the size it was set beside: its old path and
+/// its new, and that size, from `font.size` and `icons.size`.
+pub struct Resized {
+    pub old: &'static str,
+    pub new: &'static str,
+    of: fn(f32, f32) -> f32,
+}
+
+/// The traffic's font size, a share of the rates' at a scale of 1, and the
+/// tray's icons' size, a share of the bar's icons' box.
+pub const RESIZED: &[Resized] = &[
+    Resized {
+        old: "net.font.size",
+        new: "net.look.scale",
+        of: |font, _| font * crate::widgets::net::RATES,
+    },
+    Resized {
+        old: "tray.size",
+        new: "tray.look.scale",
+        of: |font, icons| if icons > 0.0 { icons } else { font },
+    },
+];
+
+impl Resized {
+    /// The scale `size` comes to beside `font.size` and `icons.size`, in
+    /// the scale's range and to two places, as the settings show it; 1 for
+    /// 0, which was the shell's size.
+    pub fn share(&self, size: f32, font: f32, icons: f32) -> f32 {
+        if size <= 0.0 {
+            return 1.0;
+        }
+        let share = (size / (self.of)(font, icons)).clamp(0.5, 2.0);
+        (share * 100.0).round() / 100.0
     }
 }
 
@@ -348,9 +483,18 @@ impl Renamed {
 /// from it. `switch` set the button that ended tonish for another shell,
 /// which went with it. `vpn` set the VPN's widget, which the network's took
 /// in. `tray.mono` drew the tray's icons in the text's colour, which
-/// `tray.look` does now: a renamed setting would take it, but `RENAMED`
-/// maps texts, and `mono` was a boolean.
-pub const RETIRED: &[&str] = &["hover.gap", "switch", "vpn", "tray.mono"];
+/// `tray.app_icons` does: a renamed setting would take it, but `RENAMED`
+/// maps texts, and `mono` was a boolean. `layout.icon_size` and
+/// `layout.label_color` set the layout's picture and name apart, which share
+/// the one scale and colour of its look, as every widget's do.
+pub const RETIRED: &[&str] = &[
+    "hover.gap",
+    "switch",
+    "vpn",
+    "tray.mono",
+    "layout.icon_size",
+    "layout.label_color",
+];
 
 /// The settings that are tables of numbers by name, which `changes.luau`
 /// holds whole, as [`Value::Map`](crate::changes::Value::Map)s: their keys
@@ -377,37 +521,115 @@ fn section(settings: &Table, path: &str) -> Option<Table> {
 /// its new one. Before the merge, since the shipped table sets the new
 /// name, which would win over the old one in the table merged. A file
 /// that sets both has the new one win.
-fn rename(mine: &Table, name: &str) -> Result<(), String> {
+///
+/// The sizes of [`RESIZED`] become their shares too, of `font.size` and
+/// `icons.size` as `mine` sets them, or else as `shipped` has them. A
+/// section the moves leave empty goes, as the shipped table has none by
+/// that name, and would take an empty one in and fail.
+fn rename(lua: &Lua, mine: &Table, shipped: Sizes, name: &str) -> Result<(), String> {
     let file = name.trim_start_matches(['@', '=']);
+    let mut left = Vec::new();
     for r in RENAMED {
         let (path, old) = r.old.rsplit_once('.').unwrap_or_default();
-        let (_, new) = r.new.rsplit_once('.').unwrap_or_default();
-        let Some(section) = section(mine, path) else {
+        let Some(from) = section(mine, path) else {
             continue;
         };
-        let value: Value = section.raw_get(old).map_err(message)?;
-        if value.is_nil() {
-            continue;
-        }
-        section.raw_set(old, Value::Nil).map_err(message)?;
-        if !section.raw_get::<Value>(new).map_err(message)?.is_nil() {
+        let value: Value = from.raw_get(old).map_err(message)?;
+        // A table is a section of settings by that name, as the tray's
+        // look is, rather than the old setting.
+        if value.is_nil() || value.is_table() {
             continue;
         }
         let text = value.as_string().map(|t| t.to_string_lossy());
-        let Some(to) = text.as_deref().and_then(|t| r.value(t)) else {
-            let names: Vec<_> = r
-                .values
-                .iter()
-                .map(|(from, _)| format!("{from:?}"))
-                .collect();
-            let shown = text.map_or_else(|| value.type_name().to_owned(), |t| format!("{t:?}"));
-            return Err(format!(
-                "{file}: {}: {old} {shown} is neither {}",
-                r.old,
-                names.join(" nor ")
-            ));
+        let to = match r.moved(text.as_deref()) {
+            Moved::Kept => continue,
+            Moved::As(to) => Value::String(lua.create_string(to).map_err(message)?),
+            Moved::Carried => value,
+            Moved::Wrong => {
+                let shown = text.map_or_else(|| value.type_name().to_owned(), |t| format!("{t:?}"));
+                return Err(format!(
+                    "{file}: {}: {old} {shown} is neither {}",
+                    r.old,
+                    r.known()
+                ));
+            }
         };
-        section.raw_set(new, to).map_err(message)?;
+        from.raw_set(old, Value::Nil).map_err(message)?;
+        put(lua, mine, r.new, to)?;
+        left.push(path);
+    }
+    let own = Sizes::of(mine);
+    let font = own.font.or(shipped.font).unwrap_or(0.0);
+    let icons = own.icons.or(shipped.icons).unwrap_or(0.0);
+    for r in RESIZED {
+        let (path, old) = r.old.rsplit_once('.').unwrap_or_default();
+        let Some(size) = number(mine, r.old) else {
+            continue;
+        };
+        let share = r.share(size, font, icons);
+        if let Some(from) = section(mine, path) {
+            from.raw_set(old, Value::Nil).map_err(message)?;
+        }
+        put(lua, mine, r.new, Value::Number(f64::from(share)))?;
+        left.push(path);
+    }
+    for path in left {
+        let Some((parent, key)) = path.rsplit_once('.') else {
+            continue;
+        };
+        let empty = section(mine, path).is_some_and(|t| t.pairs::<Value, Value>().next().is_none());
+        if let (true, Some(parent)) = (empty, section(mine, parent)) {
+            parent.raw_set(key, Value::Nil).map_err(message)?;
+        }
+    }
+    Ok(())
+}
+
+/// The sizes a size of [`RESIZED`] becomes a share of, as a table of
+/// settings sets them.
+#[derive(Clone, Copy)]
+struct Sizes {
+    font: Option<f32>,
+    icons: Option<f32>,
+}
+
+impl Sizes {
+    fn of(settings: &Table) -> Self {
+        Self {
+            font: number(settings, "font.size"),
+            icons: number(settings, "icons.size"),
+        }
+    }
+}
+
+fn number(settings: &Table, path: &str) -> Option<f32> {
+    let (path, key) = path.rsplit_once('.')?;
+    section(settings, path)?.raw_get::<Option<f32>>(key).ok()?
+}
+
+/// `value` at `path` in `settings`, with the sections on the way made where
+/// it sets none, unless it sets it already, which wins over an old name.
+fn put(lua: &Lua, settings: &Table, path: &str, value: Value) -> Result<(), String> {
+    let mut table = settings.clone();
+    let mut keys = path.split('.').peekable();
+    while let Some(key) = keys.next() {
+        let here: Value = table.raw_get(key).map_err(message)?;
+        if keys.peek().is_none() {
+            if here.is_nil() {
+                table.raw_set(key, value).map_err(message)?;
+            }
+            return Ok(());
+        }
+        table = match here {
+            Value::Table(t) => t,
+            Value::Nil => {
+                let t = lua.create_table().map_err(message)?;
+                table.raw_set(key, &t).map_err(message)?;
+                t
+            }
+            // Not a section, which the settings name as wrong.
+            _ => return Ok(()),
+        };
     }
     Ok(())
 }

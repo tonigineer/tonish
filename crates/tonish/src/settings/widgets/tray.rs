@@ -2,7 +2,8 @@
 //! which show, its menus' panel, the apps under its chevron, and what a
 //! click does.
 
-use super::super::areas::{Control, Group, Row, Slider, group, place, slider};
+use super::super::areas::{Control, Group, Row, group, place, slider};
+use super::look::look_group;
 use crate::changes::Value;
 use crate::config::{Overflow, TrayLook};
 
@@ -44,21 +45,21 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
                 get: |c| Value::Bool(c.tray.capsule),
             },
             Row {
-                path: "tray.look",
-                about: "Logos draws each app's logo in the bar's icon style.",
+                path: "tray.app_icons",
+                about: "Logos draws each app's logo in the tray's icon style.",
                 when: None,
                 set: |c, v| {
-                    c.tray.look = match v.text() {
+                    c.tray.app_icons = match v.text() {
                         "own" => TrayLook::Own,
                         "mono" => TrayLook::Mono,
                         _ => TrayLook::Logos,
                     }
                 },
-                label: "Icons",
+                label: "App Icons",
                 control: Control::Choice(LOOKS),
                 get: |c| {
                     Value::Text(
-                        match c.tray.look {
+                        match c.tray.app_icons {
                             TrayLook::Logos => "logos",
                             TrayLook::Own => "own",
                             TrayLook::Mono => "mono",
@@ -66,23 +67,6 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
                         .into(),
                     )
                 },
-            },
-            Row {
-                path: "tray.size",
-                about: "",
-                when: None,
-                set: |c, v| c.tray.size = v.number(),
-                label: "Icon Size",
-                control: Control::Slider(Slider {
-                    min: 0.0,
-                    max: 24.0,
-                    step: 1.0,
-                    unit: "px",
-                    zero: Some("Icons"),
-                    fills: false,
-                    corners: None,
-                }),
-                get: |c| Value::Number(c.tray.size),
             },
             Row {
                 path: "tray.gap",
@@ -122,6 +106,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
             },
         ],
     },
+    look_group!(tray),
     Group {
         title: group::PANEL,
         rows: &[

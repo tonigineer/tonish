@@ -11,6 +11,7 @@ pub(super) mod brightness;
 pub(super) mod clock;
 pub(super) mod launcher;
 pub(super) mod layout;
+mod look;
 pub(super) mod net;
 pub(super) mod network;
 pub(super) mod notifications;

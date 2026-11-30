@@ -98,7 +98,10 @@ pub struct Os {
     logo: String,
     /// The icons' box, which the logo fills on the bar.
     side: f32,
+    /// As `os.color` has it, and the look's colour, which goes over it
+    /// where it is one of its own.
     color: String,
+    look: config::Paint,
     /// How the system calls itself, for messages.
     system: String,
     /// The distribution's colour, which "distro" draws in.
@@ -139,6 +142,7 @@ impl Os {
         Self {
             logo,
             color: settings.color.clone(),
+            look: settings.look.color,
             system: release.name,
             distro: release.color,
             size,
@@ -191,12 +195,13 @@ impl Os {
         Some(pixmap)
     }
 
-    /// The colour the logo takes, none for its own.
+    /// The colour the logo takes in `t`, the theme of the bar or of the
+    /// panel it is drawn on, none for its own.
     fn tint(&self, t: &Theme) -> Option<Rgba> {
-        match self.color.as_str() {
-            "own" => None,
-            "distro" => Some(self.distro.unwrap_or(t.primary)),
-            role => Some(t.role(role).unwrap_or(t.primary)),
+        match (self.look, self.color.as_str()) {
+            (config::Paint::Scheme, "own") => None,
+            (config::Paint::Scheme, _) => Some(self.distro.unwrap_or(t.primary)),
+            (look, _) => Some(look.resolve(t, t.primary)),
         }
     }
 
@@ -646,14 +651,11 @@ impl Widget for Os {
                 .find(|(n, ..)| *n == name)
                 .map_or_else(String::new, |(_, v, _)| v.clone())
         };
-        // The logo's colour, by the role the settings name, which follows
-        // the scheme the hover is drawn in.
-        let tone = match self.color.as_str() {
-            "distro" | "own" => self.distro.map_or(Tone::Accent, Tone::Own),
-            "second" => Tone::Second,
-            "alert" => Tone::Alert,
-            "accent" => Tone::Accent,
-            hex => crate::config::parse_color(hex).map_or(Tone::Accent, Tone::Own),
+        // The logo's colour: the distribution's, or the look's own, which
+        // the hover is drawn in as its accent.
+        let tone = match self.look {
+            config::Paint::Scheme => self.distro.map_or(Tone::Accent, Tone::Own),
+            _ => Tone::Accent,
         };
         let mut h =
             super::Hover::lead(Mark::Symbol(Symbol::Clock), tone, "Uptime", value("Uptime"))
@@ -711,11 +713,15 @@ mod tests {
     }
 
     fn os(color: &str) -> Os {
-        let settings = config::Os {
-            capsule: false,
-            logo: "no-such-icon-anywhere".into(),
-            color: color.into(),
-        };
+        os_in(color, config::Paint::Scheme)
+    }
+
+    /// With `os.color` at `color`, and its look's colour at `look`.
+    fn os_in(color: &str, look: config::Paint) -> Os {
+        let mut settings = config::Config::default().os;
+        settings.logo = "no-such-icon-anywhere".into();
+        settings.color = color.into();
+        settings.look.color = look;
         let symbols = Symbols::from_config(&config::Config::default());
         Os::new(
             &settings,
@@ -735,13 +741,18 @@ mod tests {
         assert_eq!(os.length(), 18.0 + 2.0 * ROOM);
     }
 
+    /// A colour of its look's own over either of `os.color`'s.
     #[test]
-    fn the_logo_takes_the_scheme_s_colour_or_its_own() {
+    fn the_logo_takes_its_look_s_colour_or_the_distribution_s_or_its_own() {
+        use config::{Paint, Role};
         let t = Theme::builtin();
-        assert_eq!(os("accent").tint(&t), Some(t.primary));
-        assert_eq!(os("second").tint(&t), Some(t.secondary));
         let red = Rgba::from_hex(0xff0000, 1.0);
-        assert_eq!(os("#ff0000").tint(&t), Some(red));
+        for color in ["distro", "own"] {
+            let tint = |look| os_in(color, look).tint(&t);
+            assert_eq!(tint(Paint::Role(Role::Accent)), Some(t.primary));
+            assert_eq!(tint(Paint::Role(Role::Second)), Some(t.secondary));
+            assert_eq!(tint(Paint::Own(red)), Some(red));
+        }
         assert_eq!(os("own").tint(&t), None);
         // The distribution's colour where os-release gives one, and the
         // accent where it gives none, for the logo and the panel alike.
@@ -773,7 +784,7 @@ mod tests {
     /// grace after it leaves both, for it to cross the gap between the two.
     #[test]
     fn the_uptime_s_statistics_replace_the_tiles_under_the_pointer() {
-        let os = os("accent");
+        let os = os("distro");
         let (w, h) = os.panel_size();
         let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
         let (figures, (left, right)) = with_pen(|pen| {
@@ -846,7 +857,7 @@ mod tests {
     /// its tile into the hardware's.
     #[test]
     fn the_system_s_tile_holds_the_facts_the_band_leaves_and_the_hardware_s_follows() {
-        let os = os("accent");
+        let os = os("distro");
         let (tiles, _) = tiles_drawn(&os, None);
         let [system, hardware] = tiles[..] else {
             panic!("{tiles:?}")
@@ -884,7 +895,7 @@ mod tests {
     /// it lists no boots stands in its middle too.
     #[test]
     fn the_statistics_and_what_stands_for_them_keep_to_their_tile_s_middle() {
-        let os = os("accent");
+        let os = os("distro");
         let now = jiff::Timestamp::now().as_microsecond();
         let hour = 3_600_000_000;
         boots::answered(Some(vec![
@@ -947,7 +958,7 @@ mod tests {
 
     #[test]
     fn without_its_icon_the_logo_is_a_ring_and_the_panel_draws_on_its_card() {
-        let os = os("accent");
+        let os = os("distro");
         let mut scene = Scene::new();
         with_pen(|pen| os.draw(&mut scene, Point::new(20.0, 14.0), pen));
         assert!(!scene.shapes.is_empty());

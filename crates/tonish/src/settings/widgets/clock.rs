@@ -2,6 +2,7 @@
 //! panel shows, and the codes its texts take.
 
 use super::super::areas::{Control, Group, Row, group, place};
+use super::look::look_group;
 use crate::changes::Value;
 use crate::widgets::clock;
 
@@ -68,6 +69,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
             },
         ],
     },
+    look_group!(clock),
     Group {
         title: group::PANEL,
         rows: &[Row {

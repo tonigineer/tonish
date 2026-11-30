@@ -247,6 +247,27 @@ local settings: Settings = {
         -- whose `show` gives one to every widget.
         capsule = false,
 
+        -- Its own look, as every widget has one, each part of it the
+        -- shell's until it is set. `color` is its icons' and its text's
+        -- colour on the bar, and the accent's on its hover and its panel:
+        -- "scheme" keeps the shell's, "accent", "second", "alert", "good",
+        -- "bad" or "text" take the colour scheme's by its word, which
+        -- follows the scheme as it changes, and "#rrggbb" is one of your
+        -- own. `scale` makes its icons, its text and its room on the bar
+        -- larger or smaller, from 0.5 to 2, as far as the bar has room;
+        -- its hover and its panel keep their size. `font` sets its text in
+        -- a family and a weight of its own, on the bar, its hover and its
+        -- panel, as `font` above does for all: "" and 0 keep the shell's.
+        -- `icons` draws its icons in a set and a style of their own, as
+        -- `icons` below does for all: IconSet.Shell and IconStyle.Shell
+        -- keep the shell's.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
         -- On the bar.
         format = "{:%H:%M}",
 
@@ -267,15 +288,23 @@ local settings: Settings = {
         -- whose `show` gives one to every widget.
         capsule = false,
 
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
         -- An icon's name in your icon theme, such as "archlinux-logo", or ""
         -- for the logo your distribution names in /etc/os-release.
         logo = "",
 
-        -- What colour the logo and the marks on its panel take: "distro"
-        -- for the one your distribution gives in /etc/os-release, such as
-        -- Arch's blue, "accent", "second" or "alert" from the colour scheme,
-        -- one of your own as #rrggbb, or "own" for the logo's own colours,
-        -- with the distribution's on the panel.
+        -- What colour the logo and the marks on its panel take while its
+        -- `look.color` is "scheme": "distro" for the one your distribution
+        -- gives in /etc/os-release, such as Arch's blue, or "own" for the
+        -- logo's own colours, with the distribution's on the panel. A
+        -- colour of its look's own goes over both.
         color = "distro",
     },
 
@@ -287,6 +316,14 @@ local settings: Settings = {
         -- A capsule round it on the bar, shaped as `widgets.capsule` says,
         -- whose `show` gives one to every widget.
         capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
 
         -- The volume as a figure after the speaker on the bar.
         percent = true,
@@ -369,6 +406,14 @@ local settings: Settings = {
         -- whose `show` gives one to every widget.
         capsule = false,
 
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
         -- Its monitor's level as a figure after the sun on the bar.
         percent = true,
 
@@ -385,18 +430,24 @@ local settings: Settings = {
         -- whose `show` gives one to every widget.
         capsule = false,
 
-        -- How each app's icon looks: TrayLook.Logos, the app's logo drawn in
-        -- the style, the set and the colour of the bar's other icons, or its
-        -- first letter on a tile for an app tonish has no logo for;
-        -- TrayLook.Own, the app's own icon, in its own colours; or
-        -- TrayLook.Mono, the app's own icon in the colour scheme's text
-        -- colour.
-        look = TrayLook.Logos,
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
 
-        -- An icon's size across the bar, from 0 to 24 pixels, where 0 makes
-        -- it as large as the bar's other icons, as `icons.size` has them;
-        -- and the room between two, from 0 to 24.
-        size = 0,
+        -- How each app's icon looks: TrayLook.Logos, the app's logo drawn in
+        -- the style, the set and the colour of the tray's other icons, or
+        -- its first letter on a tile for an app tonish has no logo for;
+        -- TrayLook.Own, the app's own icon, in its own colours; or
+        -- TrayLook.Mono, the app's own icon in the colour of the text. Each
+        -- is as large as the bar's other icons, times the tray's
+        -- `look.scale`.
+        app_icons = TrayLook.Logos,
+
+        -- The room between two icons, from 0 to 24 pixels.
         gap = 8,
 
         -- The room at either end of the tray, from 0 to 24 pixels, inside
@@ -480,6 +531,14 @@ local settings: Settings = {
         -- whose `show` gives one to every widget.
         capsule = false,
 
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
         -- The connection's name after its picture, on a bar along the top
         -- or the bottom.
         label = false,
@@ -500,6 +559,14 @@ local settings: Settings = {
         -- A capsule round it on the bar, shaped as `widgets.capsule` says,
         -- whose `show` gives one to every widget.
         capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
 
         -- How the bar shows how many packages have updates:
         -- CountStyle.Corner, small on the box's corner; CountStyle.Beside,
@@ -549,6 +616,14 @@ local settings: Settings = {
         -- whose `show` gives one to every widget.
         capsule = false,
 
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
         -- tonish shows the desktop's notifications. While another program,
         -- such as mako or swaync, shows them, tonish waits for it to stop.
         -- Off, tonish leaves them to other programs.
@@ -576,6 +651,14 @@ local settings: Settings = {
         -- whose `show` gives one to every widget.
         capsule = false,
 
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
         -- The connected device's name after the rune, on a bar along the
         -- top or the bottom.
         label = false,
@@ -596,6 +679,14 @@ local settings: Settings = {
         -- A capsule round it on the bar, shaped as `widgets.capsule` says,
         -- whose `show` gives one to every widget.
         capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
 
         -- The menu's entries, in the order it lists them: "lock",
         -- "logout", "sleep", "hybrid_sleep", "sleep_then_hibernate",
@@ -647,6 +738,14 @@ local settings: Settings = {
         -- A capsule round it on the bar, shaped as `widgets.capsule` says,
         -- whose `show` gives one to every widget.
         capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
 
         -- What marks a workspace: "dots", "names" or "apps", each in the
         -- look its own setting below picks.
@@ -706,6 +805,14 @@ local settings: Settings = {
         -- whose `show` gives one to every widget.
         capsule = false,
 
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
         -- The layout's name after its picture, on a bar along the top or
         -- the bottom.
         label = false,
@@ -720,23 +827,6 @@ local settings: Settings = {
         -- column, those in view in the accent, so that it shows whether
         -- the view is at the start of the row, in the middle or at the end.
         columns = true,
-
-        -- The box the picture fits, in pixels, from 0 to 48: 0 makes it as
-        -- large as the other icons on the bar, `icons.size`.
-        icon_size = 0,
-
-        -- The name's size, as a share of the bar's text, from 0.6 to 1.5.
-        text_size = 1,
-
-        -- The picture's colour: "icons", the one `icons.color` gives the
-        -- other icons on the bar, "text", the text's, "dimmed", the text's
-        -- but fainter, "accent", "second" or "alert" from the colour
-        -- scheme, or one of your own as #rrggbb.
-        color = "icons",
-
-        -- The name's colour: "faint", the text's at its faintest, or one of
-        -- the colours `color` takes but "icons".
-        label_color = "faint",
     },
 
     -- Room on the bar: "spacer" may stand in `widgets` as often as you
@@ -811,6 +901,16 @@ local settings: Settings = {
         -- whose `show` gives one to every widget.
         capsule = false,
 
+        -- Its own look, as the clock's `look` describes. It ships in a
+        -- monospace font, in whose figures every digit is as wide as the
+        -- others, so that the rates keep their place as they change.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "monospace", weight = 600 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
         -- On the bar, a histogram of the last `seconds`, 4 to 30, upload
         -- above its middle line and download below, and the two rates.
         histogram = true,
@@ -860,14 +960,6 @@ local settings: Settings = {
             warn = "scheme",
             bad = "scheme",
         },
-
-        -- The font of the rates on the bar and of the figures on the
-        -- panel, whose large ones are twice `size`.
-        font = {
-            family = "monospace",
-            size = 8.5,
-            weight = 600,
-        },
     },
 
     -- The system widget, "system" in `widgets`: how much of the CPU and of
@@ -905,6 +997,14 @@ local settings: Settings = {
         -- whose `show` gives one to every widget.
         capsule = false,
 
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
         -- How many seconds the panel's graph spans as it opens, 20 to
         -- 3600, and how many seconds apart the readings are, 0.5 to 5.
         -- Shift and the wheel over the graph zoom it round the moment
@@ -928,6 +1028,12 @@ local settings: Settings = {
         values = true,
         alert = 90,
         capsule = false,
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
         duration = 60,
         sample = 1,
 
@@ -957,6 +1063,12 @@ local settings: Settings = {
         values = true,
         alert = 90,
         capsule = false,
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
         duration = 60,
         sample = 1,
     },
@@ -972,6 +1084,14 @@ local settings: Settings = {
         -- A capsule round it on the bar, shaped as `widgets.capsule` says,
         -- whose `show` gives one to every widget.
         capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
 
         -- Whether it shows its icon on the bar. Without it, it takes no room
         -- there, and `tonish msg launcher open`, from a key binding, opens

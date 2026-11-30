@@ -111,16 +111,27 @@ impl Board {
 }
 
 /// What a picker picks the look of: one kind of control, or the family,
-/// all three at once, or the icons' style or their set.
+/// all three at once, or the icons' style or their set, by the setting it
+/// sets: the shell's, `icons.style` and `icons.set`, or a widget's look's,
+/// which offers the shell's first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Family,
     Slider,
     Toggle,
     Choice,
-    Icons,
-    IconSet,
+    Icons(&'static str),
+    IconSet(&'static str),
 }
+
+/// The shell's icons' settings, which [`Kind::Icons`] and
+/// [`Kind::IconSet`] set where they are not a widget's own.
+pub(super) const ICON_STYLE: &str = "icons.style";
+pub(super) const ICON_SET: &str = "icons.set";
+
+/// What a widget's pickers and its font list call the shell's set, style
+/// or family, which its look takes while it has none of its own.
+pub(super) const SHELLS: &str = "The shell's";
 
 impl Kind {
     pub(super) fn name(self) -> &'static str {
@@ -129,47 +140,78 @@ impl Kind {
             Kind::Slider => "Slider",
             Kind::Toggle => "Toggle",
             Kind::Choice => "Choice",
-            Kind::Icons => "Style",
-            Kind::IconSet => "Set",
+            Kind::Icons(_) => "Style",
+            Kind::IconSet(_) => "Set",
         }
+    }
+
+    /// The widget whose look it sets, none for the shell's settings.
+    fn widget(self) -> Option<&'static str> {
+        match self {
+            Kind::Icons(path) | Kind::IconSet(path) => {
+                path.split_once(".look.").map(|(widget, _)| widget)
+            }
+            _ => None,
+        }
+    }
+
+    /// How many options come before its own: the shell's, for a widget's.
+    fn before(self) -> usize {
+        usize::from(self.widget().is_some())
     }
 
     /// How many options it picks from.
     pub(super) fn count(self) -> usize {
-        match self {
-            Kind::Icons => IconStyle::ALL.len(),
-            Kind::IconSet => IconSet::ALL.len(),
-            _ => Look::ALL.len(),
-        }
+        self.before()
+            + match self {
+                Kind::Icons(_) => IconStyle::ALL.len(),
+                Kind::IconSet(_) => IconSet::ALL.len(),
+                _ => Look::ALL.len(),
+            }
     }
 
     /// Option `i`'s name, as the picker shows it.
     pub(super) fn option_name(self, i: usize) -> &'static str {
+        let Some(i) = i.checked_sub(self.before()) else {
+            return SHELLS;
+        };
         match self {
-            Kind::Icons => IconStyle::ALL[i].name(),
-            Kind::IconSet => IconSet::ALL[i].name(),
+            Kind::Icons(_) => IconStyle::ALL[i].name(),
+            Kind::IconSet(_) => IconSet::ALL[i].name(),
             _ => Look::ALL[i].name(),
         }
     }
 
     /// Option `i` as the settings write it.
     pub(super) fn option_value(self, i: usize) -> &'static str {
+        let Some(i) = i.checked_sub(self.before()) else {
+            return config::SHELL;
+        };
         match self {
-            Kind::Icons => IconStyle::ALL[i].value(),
-            Kind::IconSet => IconSet::ALL[i].value(),
+            Kind::Icons(_) => IconStyle::ALL[i].value(),
+            Kind::IconSet(_) => IconSet::ALL[i].value(),
             _ => Look::ALL[i].value(),
         }
     }
 
+    /// The set and the style the icons are drawn in now where it sets
+    /// them: a widget's, or the shell's.
+    pub(super) fn icons(self, config: &Config) -> (IconSet, IconStyle) {
+        let own = self.widget().and_then(|w| config.look(w));
+        let (set, style) = (config.icons.set, config.icons.style);
+        own.map_or((set, style), |l| {
+            (l.icons.set.unwrap_or(set), l.icons.style.unwrap_or(style))
+        })
+    }
+
     /// What picking option `i` changes.
     pub(super) fn changes(self, i: usize) -> Vec<(&'static str, Value)> {
-        let paths: &[&'static str] = match self {
+        let paths: &[&'static str] = match &self {
             Kind::Family => &["controls.slider", "controls.toggle", "controls.choice"],
             Kind::Slider => &["controls.slider"],
             Kind::Toggle => &["controls.toggle"],
             Kind::Choice => &["controls.choice"],
-            Kind::Icons => &["icons.style"],
-            Kind::IconSet => &["icons.set"],
+            Kind::Icons(path) | Kind::IconSet(path) => std::slice::from_ref(path),
         };
         let value = self.option_value(i);
         (paths.iter())
@@ -191,8 +233,16 @@ impl Kind {
             Kind::Slider => Some(k.slider),
             Kind::Toggle => Some(k.toggle),
             Kind::Choice => Some(k.choice),
-            Kind::Icons => return self.find(config.icons.style.value()),
-            Kind::IconSet => return self.find(config.icons.set.value()),
+            Kind::Icons(_) | Kind::IconSet(_) => {
+                let own = self.widget().and_then(|w| config.look(w));
+                let value = match (self, own) {
+                    (Kind::Icons(_), Some(l)) => l.icons.style.map_or(config::SHELL, |s| s.value()),
+                    (Kind::IconSet(_), Some(l)) => l.icons.set.map_or(config::SHELL, |s| s.value()),
+                    (Kind::Icons(_), None) => config.icons.style.value(),
+                    _ => config.icons.set.value(),
+                };
+                return self.find(value);
+            }
         }?;
         self.find(value.value())
     }
@@ -211,11 +261,15 @@ impl Kind {
     }
 
     /// For its row's animation, which shows what it picks with other
-    /// options.
+    /// options. Only the shell's settings: a widget's rows set its look
+    /// themselves.
     fn set(self, config: &mut Config, v: &Value) {
         let Some(i) = self.find(v.text()) else {
             return;
         };
+        if self.widget().is_some() {
+            return;
+        }
         let k = &mut config.controls;
         match self {
             Kind::Family => {
@@ -225,8 +279,8 @@ impl Kind {
             Kind::Slider => k.slider = Look::ALL[i],
             Kind::Toggle => k.toggle = Look::ALL[i],
             Kind::Choice => k.choice = Look::ALL[i],
-            Kind::Icons => config.icons.style = IconStyle::ALL[i],
-            Kind::IconSet => config.icons.set = IconSet::ALL[i],
+            Kind::Icons(_) => config.icons.style = IconStyle::ALL[i],
+            Kind::IconSet(_) => config.icons.set = IconSet::ALL[i],
         }
     }
 }
@@ -422,16 +476,23 @@ pub(super) struct Group {
 /// The groups every widget's part has alike, by the one name each goes by,
 /// in the order they come in a part. What is a widget's own comes between
 /// the panel's and the readings'.
-pub(super) const GROUPS: [&str; 4] = ["On the bar", "Panel", "Readings", "Wheel and clicks"];
+pub(super) const GROUPS: [&str; 5] = [
+    "On the bar",
+    "Look",
+    "Panel",
+    "Readings",
+    "Wheel and clicks",
+];
 
 /// [`GROUPS`] by name, for the tables.
 pub(super) mod group {
     use super::GROUPS;
 
     pub(in crate::settings) const ON_THE_BAR: &str = GROUPS[0];
-    pub(in crate::settings) const PANEL: &str = GROUPS[1];
-    pub(in crate::settings) const READINGS: &str = GROUPS[2];
-    pub(in crate::settings) const WHEEL_AND_CLICKS: &str = GROUPS[3];
+    pub(in crate::settings) const LOOK: &str = GROUPS[1];
+    pub(in crate::settings) const PANEL: &str = GROUPS[2];
+    pub(in crate::settings) const READINGS: &str = GROUPS[3];
+    pub(in crate::settings) const WHEEL_AND_CLICKS: &str = GROUPS[4];
 }
 
 /// A part of an area, which a tab shows.

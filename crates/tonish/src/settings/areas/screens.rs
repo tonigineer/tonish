@@ -40,6 +40,7 @@ pub(in crate::settings) const AREA: Area = Area {
                     title: "Brightness on the bar",
                     rows: brightness::ON_THE_BAR,
                 },
+                brightness::LOOK,
                 Group {
                     title: "Brightness: Wheel and clicks",
                     rows: brightness::WHEEL_AND_CLICKS,

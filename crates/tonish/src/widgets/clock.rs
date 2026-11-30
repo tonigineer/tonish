@@ -476,10 +476,10 @@ mod tests {
 
     fn clock(format: &str) -> Clock {
         let settings = config::Clock {
-            capsule: false,
             format: format.into(),
             panel: "{:%H:%M}\n{:%A}".into(),
             hover: String::new(),
+            ..config::Config::default().clock
         };
         let fit = super::super::Fit::new(crate::panel::Orientation::Horizontal, 100.0);
         Clock::new(&settings, crate::fonts::SHIPPED, &mut Fonts::default(), fit)

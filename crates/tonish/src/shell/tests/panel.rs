@@ -154,6 +154,7 @@ fn a_panel_in_the_middle_fits_its_components() {
         parts: Vec::new(),
         capsule: None,
         capsuled: vec![false, false],
+        looks: Vec::new(),
         frame: None,
     };
     let spec = panel.surface((1920.0, 1080.0));

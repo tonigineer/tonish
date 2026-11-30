@@ -569,9 +569,7 @@ fn the_updates_level_colours_show_only_while_it_has_colours_of_its_own() {
     assert_eq!(shown(&s), [true; 4]);
 }
 
-/// On the layout's settings: each toggle turns its setting at a press, the
-/// picture's size at 0 reads Icons, the name's size takes a share, and
-/// each colour's segment sets its colour.
+/// On the layout's settings: each toggle turns its setting at a press.
 #[test]
 fn the_layout_s_rows_set_what_they_show() {
     let mut s = Settings::default();
@@ -590,39 +588,6 @@ fn the_layout_s_rows_set_what_they_show() {
     }
     let l = &config.layout;
     assert!(l.capsule && l.label && !l.announce && !l.columns);
-    let Control::Slider(slider) = row("layout.icon_size").control else {
-        panic!("not the picture's size");
-    };
-    assert_eq!(slider.show(0.0), "Icons");
-    for (path, value) in [("layout.icon_size", 20.0), ("layout.text_size", 1.25)] {
-        (row(path).set)(&mut config, &Value::Number(value));
-        assert_eq!((row(path).get)(&config), Value::Number(value), "{path}");
-    }
-    assert_eq!(
-        (config.layout.icon_size, config.layout.text_size),
-        (20.0, 1.25)
-    );
-    for (path, words) in [
-        ("layout.color", ["text", "dimmed", "accent", "second"]),
-        ("layout.label_color", ["text", "dimmed", "accent", "second"]),
-    ] {
-        let segments = targets(&show(&mut s, path));
-        assert_eq!(segments.len(), 5, "{path}");
-        for (i, word) in words.iter().enumerate() {
-            let at = middle(segments[i + 1].1);
-            let chosen = Response::Change(vec![(path, Value::Text((*word).into()))]);
-            assert_eq!(press(&mut s, at, &config), chosen, "{path}");
-        }
-        (row(path).set)(&mut config, &Value::Text("accent".into()));
-        assert_eq!((row(path).get)(&config), Value::Text("accent".into()));
-    }
-    assert_eq!(
-        (
-            config.layout.color.as_str(),
-            config.layout.label_color.as_str()
-        ),
-        ("accent", "accent")
-    );
 }
 
 /// On the network's settings: each toggle turns its setting on at a press.

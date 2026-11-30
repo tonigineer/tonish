@@ -5,8 +5,8 @@ use super::*;
 use crate::fonts::Family;
 
 /// Every value a row can be set to from the window that might turn
-/// another row on or off: both sides of a toggle, each option of a choice,
-/// and the ends of a slider.
+/// another row on or off: both sides of a toggle, each option of a choice
+/// or a picker, the ends of a slider, and a family or the shell's.
 fn settings_of(row: &Row) -> Vec<Value> {
     match row.control {
         Control::Toggle => vec![Value::Bool(false), Value::Bool(true)],
@@ -14,6 +14,10 @@ fn settings_of(row: &Row) -> Vec<Value> {
             .map(|(_, value)| Value::Text(value.into()))
             .collect(),
         Control::Slider(s) => vec![Value::Number(s.min), Value::Number(s.max)],
+        Control::Font => ["", "serif"].map(|f| Value::Text(f.into())).to_vec(),
+        Control::Picker(kind) => (0..kind.count())
+            .map(|i| Value::Text(kind.option_value(i).into()))
+            .collect(),
         _ => Vec::new(),
     }
 }

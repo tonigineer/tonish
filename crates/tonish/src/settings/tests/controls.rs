@@ -369,8 +369,11 @@ fn a_slider_shows_as_many_places_as_its_step_has() {
     assert_eq!(shown(0.05, "", 1.25), "1.25");
 }
 
-/// The picker of `kind`, opened from its row's button.
-fn picking(kind: Kind, path: &str, config: &Config) -> Settings {
+/// The icons' picker of `kind`, opened from the button of the row it sets.
+fn picking(kind: Kind, config: &Config) -> Settings {
+    let (Kind::Icons(path) | Kind::IconSet(path)) = kind else {
+        panic!("{kind:?} sets no row of its own");
+    };
     let mut s = Settings::default();
     let at = control(&mut s, path);
     assert_eq!(press(&mut s, at, config), Response::Redraw);
@@ -404,9 +407,13 @@ fn samples(s: &Settings, kind: Kind, i: usize, icons: &[Drawn]) -> Vec<Drawn> {
 #[test]
 fn picking_an_icon_style_writes_it() {
     let config = Config::default();
-    let mut s = picking(Kind::Icons, "icons.style", &config);
+    let mut s = picking(Kind::Icons(ICON_STYLE), &config);
     let glow = IconStyle::ALL.iter().position(|&st| st == IconStyle::Glow);
-    let at = middle(look_rect(s.sheet(size()), Kind::Icons, glow.unwrap()));
+    let at = middle(look_rect(
+        s.sheet(size()),
+        Kind::Icons(ICON_STYLE),
+        glow.unwrap(),
+    ));
     let glow = Response::Change(vec![("icons.style", Value::Text("glow".into()))]);
     assert_eq!(press(&mut s, at, &config), glow);
     assert_eq!(s.picking, None);
@@ -415,26 +422,71 @@ fn picking_an_icon_style_writes_it() {
 #[test]
 fn picking_an_icon_set_writes_it() {
     let config = Config::default();
-    let mut s = picking(Kind::IconSet, "icons.set", &config);
+    let mut s = picking(Kind::IconSet(ICON_SET), &config);
     let games = IconSet::ALL
         .iter()
         .position(|&set| set == IconSet::GameIcons);
-    let at = middle(look_rect(s.sheet(size()), Kind::IconSet, games.unwrap()));
+    let at = middle(look_rect(
+        s.sheet(size()),
+        Kind::IconSet(ICON_SET),
+        games.unwrap(),
+    ));
     let games = Response::Change(vec![("icons.set", Value::Text("game_icons".into()))]);
     assert_eq!(press(&mut s, at, &config), games);
     assert_eq!(s.picking, None);
+}
+
+/// The shell's first, then each of its own, by the path of the widget's
+/// look; and a row set to one sets the widget's look alone.
+#[test]
+fn a_widget_s_picker_sets_its_own_set_and_not_the_shell_s() {
+    let solar = IconSet::Solar.value();
+    let glow = IconStyle::Glow.value();
+    let set = IconSet::ALL.iter().position(|s| s.value() == solar);
+    let style = IconStyle::ALL.iter().position(|s| s.value() == glow);
+    for (path, kind, value, at) in [
+        (
+            "clock.look.icons.set",
+            Kind::IconSet("clock.look.icons.set"),
+            solar,
+            set,
+        ),
+        (
+            "clock.look.icons.style",
+            Kind::Icons("clock.look.icons.style"),
+            glow,
+            style,
+        ),
+    ] {
+        let mut config = Config::default();
+        assert_eq!(kind.option_name(0), SHELLS);
+        for (i, word) in [(0, crate::config::SHELL), (1 + at.unwrap(), value)] {
+            let mut s = picking(kind, &config);
+            let at = middle(look_rect(s.sheet(size()), kind, i));
+            let set = Response::Change(vec![(path, Value::Text(word.into()))]);
+            assert_eq!(press(&mut s, at, &config), set, "{path} {i}");
+        }
+        (row(path).set)(&mut config, &Value::Text(value.into()));
+        assert_eq!((row(path).get)(&config), Value::Text(value.into()));
+        let (shell, icons) = (Config::default().icons, &config.icons);
+        assert_eq!((icons.set, icons.style), (shell.set, shell.style), "{path}");
+    }
+    let (set, style) = (IconSet::ALL.len(), IconStyle::ALL.len());
+    assert_eq!(Kind::IconSet("clock.look.icons.set").count(), set + 1);
+    assert_eq!(Kind::IconSet(ICON_SET).count(), set);
+    assert_eq!(Kind::Icons("clock.look.icons.style").count(), style + 1);
 }
 
 #[test]
 fn the_icon_picker_rings_the_style_set() {
     let mut config = Config::default();
     config.icons.style = IconStyle::Filled;
-    let mut s = picking(Kind::Icons, "icons.style", &config);
+    let mut s = picking(Kind::Icons(ICON_STYLE), &config);
     let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
     let accent = Theme::builtin().primary.alpha(1.0);
     let sheet = s.sheet(size());
     for (i, style) in IconStyle::ALL.into_iter().enumerate() {
-        let [a, b] = look_rect(sheet, Kind::Icons, i);
+        let [a, b] = look_rect(sheet, Kind::Icons(ICON_STYLE), i);
         let ringed = (scene.shapes.iter()).any(|shape| {
             let [p, q] = shape.bounds();
             let near = |u: f32, v: f32| (u - v).abs() <= 1.0;
@@ -515,13 +567,8 @@ fn the_icons_rows_read_and_set_the_badges() {
 
 #[test]
 fn the_icon_picker_is_no_wider_than_its_boxes() {
-    for kind in [Kind::Icons, Kind::IconSet] {
-        let path = if kind == Kind::Icons {
-            "icons.style"
-        } else {
-            "icons.set"
-        };
-        let s = picking(kind, path, &Config::default());
+    for kind in [Kind::Icons(ICON_STYLE), Kind::IconSet(ICON_SET)] {
+        let s = picking(kind, &Config::default());
         let [s0, s1] = s.sheet(size());
         let (x0, x1) = s.column(size());
         assert!(s1.x - s0.x < x1 - x0, "{kind:?} spans the column");
@@ -538,9 +585,9 @@ fn the_icon_picker_is_no_wider_than_its_boxes() {
 /// box would run under.
 #[test]
 fn every_box_of_the_icon_picker_holds_its_name_and_samples() {
-    for (kind, path) in [(Kind::Icons, "icons.style"), (Kind::IconSet, "icons.set")] {
+    for kind in [Kind::Icons(ICON_STYLE), Kind::IconSet(ICON_SET)] {
         let config = Config::default();
-        let mut s = picking(kind, path, &config);
+        let mut s = picking(kind, &config);
         let shapes = on_sheet(&mut s, &config);
         let icons = on_picker(&mut s, &config);
         let sheet = s.sheet(size());
@@ -611,10 +658,10 @@ fn the_controls_pickers_keep_their_size() {
 fn the_set_picker_shows_each_set_in_its_own_hand() {
     let mut config = Config::default();
     config.icons.style = IconStyle::Glow;
-    let mut s = picking(Kind::IconSet, "icons.set", &config);
+    let mut s = picking(Kind::IconSet(ICON_SET), &config);
     let icons = on_picker(&mut s, &config);
     for (i, set) in IconSet::ALL.into_iter().enumerate() {
-        let samples = samples(&s, Kind::IconSet, i, &icons);
+        let samples = samples(&s, Kind::IconSet(ICON_SET), i, &icons);
         assert!(!samples.is_empty(), "{set:?}");
         for d in samples {
             assert_eq!((d.set, d.style), (set, IconStyle::Glow), "{set:?}");
@@ -626,10 +673,10 @@ fn the_set_picker_shows_each_set_in_its_own_hand() {
 fn the_style_picker_shows_tonish_s_icons_whatever_the_set() {
     let mut config = Config::default();
     config.icons.set = IconSet::GameIcons;
-    let mut s = picking(Kind::Icons, "icons.style", &config);
+    let mut s = picking(Kind::Icons(ICON_STYLE), &config);
     let icons = on_picker(&mut s, &config);
     for (i, style) in IconStyle::ALL.into_iter().enumerate() {
-        let samples = samples(&s, Kind::Icons, i, &icons);
+        let samples = samples(&s, Kind::Icons(ICON_STYLE), i, &icons);
         assert!(!samples.is_empty(), "{style:?}");
         for d in samples {
             assert_eq!((d.set, d.style), (IconSet::Tonish, style), "{style:?}");

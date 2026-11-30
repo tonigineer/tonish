@@ -3,6 +3,7 @@
 //! graph, and how often each reads, and for the GPU, which one.
 
 use super::super::areas::{Control, Group, Row, group, place, slider};
+use super::look::look_group;
 use crate::changes::Value;
 use crate::config::{Label, Meter};
 
@@ -119,6 +120,7 @@ macro_rules! groups {
                 get: |c| Value::Number(c.$w.alert),
             },
             ] },
+            look_group!($w),
             Group { title: group::PANEL, rows: &[$($panel,)*] },
             Group { title: group::READINGS, rows: &[$($readings,)*] },
         ]

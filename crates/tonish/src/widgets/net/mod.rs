@@ -26,7 +26,7 @@ use super::graph::Zoom;
 use super::sheet::inside;
 use super::{Fit, Pen, Pressed, Widget};
 use crate::config::{self, PingStyle};
-use crate::fonts::{self, Face, Fonts};
+use crate::fonts::{Family, Fonts};
 use crate::panel::Orientation;
 use crate::units::human;
 
@@ -62,6 +62,16 @@ const MINUTE: usize = 60;
 /// The rates the widest a rate is measured from, in four characters.
 const WIDEST: [&str; 3] = ["999K", "9.9M", "999B"];
 
+/// The rates' size on the bar, to the em, at the shipped text size and a
+/// scale of 1, which the histogram's halves are as high as, and which the
+/// panel's figures are laid out from: the size an older tonish shipped as
+/// `net.font.size`, so that the widget keeps its shape.
+const VALUE: f32 = 8.5;
+
+/// [`VALUE`] as a share of the shipped text size, which an older tonish's
+/// `net.font.size` comes to a scale of.
+pub(crate) const RATES: f32 = VALUE / crate::fonts::SHIPPED;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Net {
     orientation: Orientation,
@@ -78,9 +88,8 @@ pub struct Net {
     paints: config::NetColors,
     /// `paints` as the scheme last drawn in has them.
     colors: Cell<Palette>,
-    /// The values' fontconfig pattern and size, and the widest a rate is in
-    /// it, measured as the widget is made.
-    face: String,
+    /// The rates' size on the bar, before it is scaled to fit, and the
+    /// widest a rate is at it, measured as the widget is made.
     value: f32,
     rate_w: f32,
     /// The bar's text size, which the panel grows with, as the clock's.
@@ -101,14 +110,14 @@ pub struct Net {
 }
 
 impl Net {
-    /// Measures its rates in the values' font, `size` the bar's text. What
+    /// Measures its rates in the font chosen, `size` the bar's text. What
     /// it shows follows the settings [`follow`] was given, which the shell
     /// gives it, rather than `net`: every monitor's bar makes a widget, and
     /// the one reader serves them all.
     pub fn new(net: &config::Net, fit: Fit, size: f32, fonts: &mut Fonts) -> Self {
-        let face = fonts::pattern(&net.font.family, net.font.weight);
+        let value = size * RATES;
         let rate_w = (WIDEST.iter())
-            .map(|t| fonts.measure(Face::Named(&face), t, net.font.size))
+            .map(|t| fonts.measure(Family::Sans, t, value))
             .fold(0.0, f32::max)
             .ceil();
         let mut out = Self {
@@ -124,8 +133,7 @@ impl Net {
             adapters: net.adapters.clone(),
             paints: net.colors,
             colors: Cell::new(Palette::default()),
-            face,
-            value: net.font.size,
+            value,
             rate_w,
             size,
             length: 0.0,
