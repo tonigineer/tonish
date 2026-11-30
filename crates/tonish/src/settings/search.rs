@@ -16,11 +16,11 @@ const PROMPT: &str = "Find a setting";
 
 /// Between an area, its part and its group, in what a group found is
 /// titled by.
-const UNDER: &str = " › ";
+pub(super) const UNDER: &str = " › ";
 
 /// Where `part` of `area` is, as its groups found are titled: the area
 /// alone where it has one part, which then needs no name of its own.
-fn place(area: &Area, part: &Part) -> String {
+pub(super) fn place(area: &Area, part: &Part) -> String {
     if area.parts.len() > 1 {
         format!("{}{UNDER}{}", area.name, part.name)
     } else {

@@ -57,8 +57,8 @@ impl Launcher {
 
     /// The field, from `x0` to `x1` with its middle at `cy`, `h` high,
     /// opened by `g`, in its mode's colour: its tag at its end, the mark
-    /// the mode starts with, what is typed with the rest of the row chosen
-    /// faint after it, which Tab takes, and the caret.
+    /// the mode starts with, what is typed with the suggestion faint after
+    /// it, and the caret.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_field(
         &self,
@@ -125,17 +125,7 @@ impl Launcher {
         let window = Window::new([Point::new(t0, y0), Point::new(t1, y1)]);
         let before = scene.set_window(Some(window));
         let query = s.typed();
-        let n = s.query.len();
-        // The rest of the row chosen, where it goes on from what is typed.
-        let ghost = (s.caret == n)
-            .then(|| s.completion(s.selected))
-            .flatten()
-            .filter(|c| {
-                c.chars().count() > n
-                    && (c.chars().zip(query.chars()))
-                        .all(|(a, b)| a.to_lowercase().eq(b.to_lowercase()))
-            })
-            .map(|c| c.chars().skip(n).collect::<String>());
+        let ghost = s.suggestion();
         let wide = pen.width(&query, size);
         // What is typed scrolls left once it fills the field.
         let x = t0 - (wide - (t1 - t0 - 4.0)).max(0.0);

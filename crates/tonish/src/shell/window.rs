@@ -45,7 +45,10 @@ pub(super) struct Window {
 /// The monitor a window on `output` shows the settings of, or the first
 /// where that one is gone or unknown. A function of the monitors alone, so
 /// that drawing can borrow the fonts and the settings beside them.
-fn monitor_of(monitors: &HashMap<OutputId, Monitor>, output: Option<OutputId>) -> Option<&Monitor> {
+pub(super) fn monitor_of(
+    monitors: &HashMap<OutputId, Monitor>,
+    output: Option<OutputId>,
+) -> Option<&Monitor> {
     (output.and_then(|o| monitors.get(&o)))
         .or_else(|| monitors.iter().min_by_key(|(id, _)| id.0).map(|(_, m)| m))
 }

@@ -68,6 +68,14 @@ const CONTROL_KEYSYMS: &[(u32, Key)] = &[
     (0x0050, Key::Up),
 ];
 
+/// The letter of keysym `sym`, in lower case, for Control held with it:
+/// xkb's keysyms of the Latin letters are their ASCII codes, the capitals'
+/// with Shift.
+fn control_letter(sym: u32) -> Option<char> {
+    let c = char::from_u32(sym).filter(char::is_ascii_alphabetic)?;
+    Some(c.to_ascii_lowercase())
+}
+
 /// A key by its evdev code alone, for when there is no keymap.
 pub(super) fn raw(code: u32) -> Option<Key> {
     Some(match code {
@@ -154,16 +162,20 @@ impl Keymap {
     }
 
     /// What pressing the key with evdev code `code` does with the
-    /// modifiers as they are: a key that edits, or the characters it types.
-    /// Control characters, which Ctrl with a letter types, are left out.
+    /// modifiers as they are: a key that edits, Control with a letter, or
+    /// the characters it types. Control characters, which Ctrl with a
+    /// letter types, are left out.
     pub(super) fn press(&self, code: u32) -> Vec<Key> {
         let code = code + XKB_OFFSET;
         // SAFETY: the state lives as long as `self`.
         let sym = unsafe { (self.lib.xkb_state_key_get_one_sym)(self.state, code) };
-        if self.held(c"Control")
-            && let Some(&(_, key)) = CONTROL_KEYSYMS.iter().find(|(s, _)| *s == sym)
-        {
-            return vec![key];
+        if self.held(c"Control") {
+            if let Some(&(_, key)) = CONTROL_KEYSYMS.iter().find(|(s, _)| *s == sym) {
+                return vec![key];
+            }
+            if let Some(letter) = control_letter(sym) {
+                return vec![Key::Ctrl(letter)];
+            }
         }
         if let Some(&(_, key)) = KEYSYMS.iter().find(|(s, _)| *s == sym) {
             if key == Key::Enter && self.held(c"Shift") {
@@ -322,6 +334,95 @@ mod tests {
         assert!(m.known());
         m.told();
         assert!(m.known());
+    }
+
+    /// The keys f, n and p alone, in xkb's text form, which needs none of
+    /// xkeyboard-config's files. Each key's code is its evdev code plus 8.
+    const LETTERS: &str = r#"xkb_keymap {
+        xkb_keycodes { minimum = 8; maximum = 255; <AD10> = 33; <AC04> = 41; <AB06> = 57; };
+        xkb_types {
+            type "ALPHABETIC" {
+                modifiers = Shift + Lock;
+                map[Shift] = Level2;
+                map[Lock] = Level2;
+                level_name[Level1] = "Base";
+                level_name[Level2] = "Caps";
+            };
+        };
+        xkb_compatibility { };
+        xkb_symbols {
+            key <AD10> { type = "ALPHABETIC", [ p, P ] };
+            key <AC04> { type = "ALPHABETIC", [ f, F ] };
+            key <AB06> { type = "ALPHABETIC", [ n, N ] };
+        };
+    };"#;
+
+    const KEY_P: u32 = 25;
+    const KEY_F: u32 = 33;
+    const KEY_N: u32 = 49;
+
+    /// The masks of xkb's real modifiers, whose places every keymap shares.
+    const SHIFT: u32 = 1 << 0;
+    const LOCK: u32 = 1 << 1;
+    const CONTROL: u32 = 1 << 2;
+
+    /// `LETTERS` as a compositor sends a keymap, in a file of test `name`'s
+    /// own, since `cargo test` runs the tests side by side in one process.
+    /// `None` without libxkbcommon: the tests then pass without checking
+    /// anything, and the desktop tests check Control with a letter instead.
+    fn letters(name: &str) -> Option<Keymap> {
+        if xkbcommon_option().is_none() {
+            eprintln!("skipped: no libxkbcommon");
+            return None;
+        }
+        let path = std::env::temp_dir().join(format!("engine-{name}-{}.xkb", std::process::id()));
+        let mut text = LETTERS.as_bytes().to_vec();
+        text.push(0);
+        std::fs::write(&path, &text).unwrap();
+        let file = File::open(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let keymap = Keymap::new(file.into(), text.len() as u32);
+        Some(keymap.unwrap_or_else(|e| panic!("the keymap does not compile: {e}")))
+    }
+
+    /// One that a field ignores where it has no use for it, rather than
+    /// the control character it would type.
+    #[test]
+    fn control_with_a_letter_is_its_own_key() {
+        let Some(mut keymap) = letters("control-letter") else {
+            return;
+        };
+        assert_eq!(keymap.press(KEY_F), [Key::Char('f')]);
+        keymap.modifiers(CONTROL, 0, 0, 0);
+        assert_eq!(keymap.press(KEY_F), [Key::Ctrl('f')]);
+    }
+
+    #[test]
+    fn control_with_n_and_p_still_moves_through_a_list() {
+        let Some(mut keymap) = letters("control-n-p") else {
+            return;
+        };
+        keymap.modifiers(CONTROL, 0, 0, 0);
+        assert_eq!(keymap.press(KEY_N), [Key::Down]);
+        assert_eq!(keymap.press(KEY_P), [Key::Up]);
+        keymap.modifiers(CONTROL | SHIFT, 0, 0, 0);
+        assert_eq!(keymap.press(KEY_N), [Key::Down]);
+        assert_eq!(keymap.press(KEY_P), [Key::Up]);
+    }
+
+    /// With Shift or Caps Lock, so that neither changes what the app is
+    /// asked.
+    #[test]
+    fn a_capital_with_control_is_the_same_key() {
+        let Some(mut keymap) = letters("control-capital") else {
+            return;
+        };
+        keymap.modifiers(SHIFT, 0, 0, 0);
+        assert_eq!(keymap.press(KEY_F), [Key::Char('F')]);
+        keymap.modifiers(CONTROL | SHIFT, 0, 0, 0);
+        assert_eq!(keymap.press(KEY_F), [Key::Ctrl('f')]);
+        keymap.modifiers(CONTROL, 0, LOCK, 0);
+        assert_eq!(keymap.press(KEY_F), [Key::Ctrl('f')]);
     }
 
     #[test]

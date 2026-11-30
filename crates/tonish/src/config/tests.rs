@@ -118,10 +118,18 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
                 vertical: LauncherPosition::Top,
             },
             room: LauncherRoom::Rest,
+            suggest: true,
+            accept: Accept {
+                ctrl_f: true,
+                right: true,
+                tab: false,
+            },
             apps: AppsMode {
                 label: "APPS".into(),
                 color: "accent".into(),
                 results: 8.0,
+                frequent: true,
+                loose: true,
             },
             run: RunMode {
                 enabled: true,
@@ -469,6 +477,7 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&shipped.get("power").unwrap()), power);
     let launcher: Table = shipped.get("launcher").unwrap();
     let looks = [
+        "accept",
         "apps",
         "border",
         "capsule",
@@ -480,13 +489,16 @@ fn the_shipped_file_sets_every_setting() {
         "position",
         "room",
         "run",
+        "suggest",
         "tiles",
         "width",
     ];
     assert_eq!(keys(&launcher), looks);
     let position = ["horizontal", "vertical"];
     assert_eq!(keys(&launcher.get("position").unwrap()), position);
-    let apps = ["color", "label", "results"];
+    let accept = ["ctrl_f", "right", "tab"];
+    assert_eq!(keys(&launcher.get("accept").unwrap()), accept);
+    let apps = ["color", "frequent", "label", "loose", "results"];
     assert_eq!(keys(&launcher.get("apps").unwrap()), apps);
     let run = [
         "color", "enabled", "history", "label", "results", "terminal",

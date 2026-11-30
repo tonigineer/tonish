@@ -3,6 +3,7 @@
 //! the bar's surface and the card's both draw the field.
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -10,11 +11,12 @@ use engine::{Key, OutputId};
 use tracing::debug;
 
 use super::apps::{self, App};
-use super::command::{self, Act, Hint};
+use super::command::{self, Act, Hint, With};
 use super::history::{self, Past};
 use super::run::{self, Line};
+use super::used::Used;
 use super::{Mode, Placement};
-use crate::config::LauncherSettings;
+use crate::config::{Accept, LauncherSettings};
 use crate::sync::lock;
 use crate::widgets::Pressed;
 
@@ -55,6 +57,14 @@ pub(super) struct State {
     pub apps: Arc<[App]>,
     /// The apps that match, best first, by their place in `apps`.
     pub matches: Vec<usize>,
+    /// Each app's use, read as the field first opens, and how much each
+    /// counts as it last opened, by its id: none where the settings leave
+    /// the most used to come first as any other.
+    pub uses: Option<Used>,
+    pub counts: HashMap<String, f32>,
+    pub frequent: bool,
+    /// Whether an app matches by its name's letters in order.
+    pub loose: bool,
     /// The most rows each mode shows, apps, run and command.
     pub limits: [usize; 3],
     pub run_on: bool,
@@ -67,6 +77,10 @@ pub(super) struct State {
     /// Whether the bar it is on runs down a side, whose position the
     /// command line sets.
     pub vertical: bool,
+    /// Whether the rest of the row chosen shows faint after what is typed,
+    /// and the keys that take it.
+    pub suggest: bool,
+    pub accept: Accept,
     /// The commands run after `!`, oldest first, and the list's rows while
     /// what is typed starts with one.
     pub history: Vec<Past>,
@@ -75,9 +89,9 @@ pub(super) struct State {
     /// for what is typed.
     pub used: Vec<Past>,
     pub hints: Vec<Hint>,
-    /// The profiles but the active one, as the field opened, which the
-    /// command line switches to.
-    pub profiles: Vec<String>,
+    /// What the command line offers beyond its own commands, as the field
+    /// opened.
+    pub with: With,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::new()));
@@ -103,14 +117,19 @@ pub fn placement() -> Placement {
 }
 
 /// Opens the field on the bar of monitor `output`, empty, with the apps and
-/// the commands kept read again where they changed, and `profiles`, but the
-/// active one, to switch to.
-pub fn open(output: OutputId, profiles: Vec<String>) {
+/// the commands kept read again where they changed, and what the command
+/// line offers `with` them.
+pub fn open(output: OutputId, with: With) {
     let apps = apps::all();
     let history = history::read(history::RUN);
     let used = history::read(history::USED);
+    let first = state().uses.is_none();
+    let uses = first.then(Used::read);
     let mut s = state();
-    s.profiles = profiles;
+    s.with = with;
+    if uses.is_some() {
+        s.uses = uses;
+    }
     s.open(output, apps, history, used);
 }
 
@@ -168,6 +187,10 @@ pub fn key(key: Key) -> Option<Typed> {
     let mut s = state();
     match key {
         Key::Enter | Key::ShiftEnter => {
+            let chosen = s.selected;
+            if s.lacks_word(chosen) {
+                return Some(s.take_row(chosen));
+            }
             let choice = s.choose(s.selected, Some(key == Key::ShiftEnter));
             Some(choice.map_or(Typed::Nothing, |c| perform(&mut s, c)))
         }
@@ -178,6 +201,10 @@ pub fn key(key: Key) -> Option<Typed> {
 /// A click on row `row` of the list.
 pub(super) fn press(row: usize) -> Pressed {
     let mut s = state();
+    if s.lacks_word(row) {
+        s.take_row(row);
+        return Pressed::Redraw;
+    }
     // A command from before runs as it ran last.
     match s.choose(row, None).map(|c| perform(&mut s, c)) {
         Some(Typed::Shell(act)) => Pressed::Shell(act),
@@ -187,10 +214,14 @@ pub(super) fn press(row: usize) -> Pressed {
 }
 
 /// Runs what `choice` asks, and keeps the command where it is one.
-fn perform(s: &mut State, choice: Choice) -> Typed {
+pub(super) fn perform(s: &mut State, choice: Choice) -> Typed {
     match choice {
         Choice::App(i) => {
             run::launch(&s.apps[i], &s.terminal);
+            let id = s.apps[i].id.clone();
+            let uses = s.uses.get_or_insert_with(Used::default);
+            uses.start(&id, history::now());
+            uses.write();
             Typed::Launched
         }
         Choice::Run { command, terminal } => {
@@ -220,6 +251,10 @@ impl State {
             selected: 0,
             apps: Arc::from([]),
             matches: Vec::new(),
+            uses: None,
+            counts: HashMap::new(),
+            frequent: true,
+            loose: true,
             limits: [8; 3],
             run_on: true,
             command_on: true,
@@ -227,11 +262,17 @@ impl State {
             terminal: String::new(),
             placement: Placement::Bar,
             vertical: false,
+            suggest: true,
+            accept: Accept {
+                ctrl_f: true,
+                right: true,
+                tab: false,
+            },
             history: Vec::new(),
             lines: Vec::new(),
             used: Vec::new(),
             hints: Vec::new(),
-            profiles: Vec::new(),
+            with: With::default(),
         }
     }
 
@@ -258,6 +299,10 @@ impl State {
         self.terminal = settings.run.terminal.trim().to_owned();
         self.placement = placement;
         self.vertical = vertical;
+        self.suggest = settings.suggest;
+        self.accept = settings.accept;
+        self.frequent = settings.apps.frequent;
+        self.loose = settings.apps.loose;
     }
 
     pub(super) fn open(
@@ -270,6 +315,10 @@ impl State {
         self.apps = apps;
         self.history = history;
         self.used = used;
+        self.counts = match (&self.uses, self.frequent) {
+            (Some(uses), true) => uses.counts(history::now()),
+            _ => HashMap::new(),
+        };
         self.output = Some(output);
         self.opened = Some(Instant::now());
         self.closed = None;
@@ -305,16 +354,14 @@ impl State {
         self.hints.clear();
         match self.mode() {
             Mode::Apps => {
-                let mut m = apps::matching(&self.apps, &query);
+                let mut m = apps::matching(&self.apps, &query, &self.counts, self.loose);
                 m.truncate(self.limits[0]);
                 self.matches = m;
             }
             Mode::Run => self.lines = run::lines(&self.history, query[1..].trim(), self.limits[1]),
             Mode::Command => {
-                let schemes = crate::theme::schemes::all();
-                let names: Vec<&str> = schemes.iter().map(|s| s.name.as_str()).collect();
-                let all = command::commands(self.vertical, &names, &self.profiles);
-                self.hints = command::hints(&query[1..], self.limits[2], &self.used, &all);
+                let (limit, vertical) = (self.limits[2], self.vertical);
+                self.hints = command::offer(&query[1..], limit, &self.used, vertical, &self.with);
             }
         }
         self.selected = 0;
@@ -336,8 +383,45 @@ impl State {
             Mode::Run => (self.lines.get(i))
                 .and_then(|l| self.line_command(l))
                 .map(|(c, _)| format!("!{c}")),
-            Mode::Command => self.hints.get(i).map(|h| format!(":{}", h.text)),
+            // With the space that moves the list on to the next word.
+            Mode::Command => (self.hints.get(i)).map(|h| {
+                let space = if h.more { " " } else { "" };
+                format!(":{}{space}", h.text)
+            }),
         }
+    }
+
+    /// Whether row `i` is a command that still lacks a word, which Enter
+    /// and a click complete rather than run.
+    pub(super) fn lacks_word(&self, i: usize) -> bool {
+        self.mode() == Mode::Command && self.hints.get(i).is_some_and(|h| h.more)
+    }
+
+    /// What is typed becomes row `i`, and the list follows it.
+    fn take_row(&mut self, i: usize) -> Typed {
+        let Some(c) = self.completion(i) else {
+            return Typed::Nothing;
+        };
+        self.query = c.chars().collect();
+        self.caret = self.query.len();
+        self.refresh();
+        Typed::Text
+    }
+
+    /// The rest of the row chosen after what is typed, which shows faint
+    /// after it and which [`State::accept`] takes: none where the settings
+    /// turn it off, with the caret before the end, or where the row doesn't
+    /// go on from what is typed, as one found by its words doesn't.
+    pub(super) fn suggestion(&self) -> Option<String> {
+        let n = self.query.len();
+        if !self.suggest || self.caret != n {
+            return None;
+        }
+        let c = self.completion(self.selected)?;
+        let typed = self.typed();
+        let goes_on = c.chars().count() > n
+            && (c.chars().zip(typed.chars())).all(|(a, b)| a.to_lowercase().eq(b.to_lowercase()));
+        goes_on.then(|| c.chars().skip(n).collect())
     }
 
     /// The command of row `line`, and whether it last ran in a terminal.
@@ -390,6 +474,8 @@ impl State {
                 self.caret += 1;
                 Typed::Moved
             }
+            Key::Right if self.accept.right => self.accept(),
+            Key::Ctrl('f') if self.accept.ctrl_f => self.accept(),
             Key::Home => {
                 self.caret = 0;
                 Typed::Moved
@@ -406,6 +492,8 @@ impl State {
                 self.selected -= 1;
                 Typed::Moved
             }
+            // With nothing to take, Tab steps as it would.
+            Key::Tab if self.accept.tab && self.suggestion().is_some() => self.accept(),
             Key::Tab | Key::ShiftTab => self.complete(key == Key::Tab),
             _ => Typed::Nothing,
         };
@@ -413,6 +501,18 @@ impl State {
             self.refresh();
         }
         Some(typed)
+    }
+
+    /// What is typed goes on to the end of the row chosen, as its
+    /// suggestion shows, and the list follows it.
+    fn accept(&mut self) -> Typed {
+        let taken = self.suggestion().and(self.completion(self.selected));
+        let Some(c) = taken else {
+            return Typed::Nothing;
+        };
+        self.query = c.chars().collect();
+        self.caret = self.query.len();
+        Typed::Text
     }
 
     /// What is typed becomes the row chosen; again, the next row, as a

@@ -31,9 +31,23 @@ pub struct LauncherSettings {
     pub fill: f32,
     pub position: Positions,
     pub room: LauncherRoom,
+    /// The rest of the row chosen, faint after what is typed, which the
+    /// keys `accept` turns on take.
+    pub suggest: bool,
+    pub accept: Accept,
     pub apps: AppsMode,
     pub run: RunMode,
     pub command: CommandMode,
+}
+
+/// The keys that take the launcher's suggestion: Ctrl+F, the right arrow
+/// at the end of the line, and Tab, which otherwise steps through the rows.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Accept {
+    pub ctrl_f: bool,
+    pub right: bool,
+    pub tab: bool,
 }
 
 /// Where the launcher opens on a bar along the top, and on one down a side.
@@ -79,6 +93,12 @@ pub struct AppsMode {
     pub color: String,
     #[serde(deserialize_with = "launcher_results")]
     pub results: f32,
+    /// Among apps that match alike, those started most and most lately
+    /// first.
+    pub frequent: bool,
+    /// An app also matches by its name's letters in order, as `lw` finds
+    /// LibreOffice Writer.
+    pub loose: bool,
 }
 
 /// Running a command with bash, after a `!`.

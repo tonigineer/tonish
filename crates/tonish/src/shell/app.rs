@@ -719,6 +719,9 @@ impl App for Shell {
     }
 
     fn to_quit(&mut self) -> bool {
+        if self.quit {
+            return true;
+        }
         if let Some(r) = &mut self.rebuild
             && r.ready(Instant::now(), crate::widgets::updates::running())
         {

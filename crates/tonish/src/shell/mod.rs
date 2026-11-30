@@ -67,6 +67,11 @@ pub struct Shell {
     /// Escape or a choice. The power menu takes the grab all the same
     /// (`App::popup_grab`).
     from_key: bool,
+    /// The command line ran `quit`, which [`App::to_quit`] answers, as the
+    /// engine ends at a quit message's reply.
+    ///
+    /// [`App::to_quit`]: engine::App::to_quit
+    quit: bool,
     /// When a press on the popup went to the bar under it, whose grab the
     /// compositor ends just after: that end folds nothing the press opened.
     passed_on: Option<Instant>,
@@ -285,6 +290,7 @@ impl Shell {
             live_due: None,
             slide_due: None,
             from_key: false,
+            quit: false,
             passed_on: None,
             source,
             chunk: "=config.luau".into(),

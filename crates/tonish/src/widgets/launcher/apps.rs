@@ -210,9 +210,16 @@ fn strip_codes(exec: &str) -> String {
 }
 
 /// The apps that match `query`, best first: by their name's start, a
-/// word's start in it, anywhere in it, in what else describes them, or
-/// its letters in order. Among equals, the shorter name first.
-pub(super) fn matching(apps: &[App], query: &str) -> Vec<usize> {
+/// word's start in it, anywhere in it, in what else describes them, or,
+/// where `loose`, its letters in order. Among equals, the one that counts
+/// most in `uses`, by its id, then the shorter name: use never puts a worse
+/// match first, so that typing a name finds that name first.
+pub(super) fn matching(
+    apps: &[App],
+    query: &str,
+    uses: &HashMap<String, f32>,
+    loose: bool,
+) -> Vec<usize> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
         return Vec::new();
@@ -230,7 +237,7 @@ pub(super) fn matching(apps: &[App], query: &str) -> Vec<usize> {
                 3
             } else if a.more.split_whitespace().any(|w| w.starts_with(&q)) {
                 4
-            } else if in_order(name, &q) {
+            } else if loose && in_order(name, &q) {
                 5
             } else {
                 return None;
@@ -238,7 +245,13 @@ pub(super) fn matching(apps: &[App], query: &str) -> Vec<usize> {
             Some((score, i))
         })
         .collect();
-    scored.sort_by_key(|&(score, i)| (score, apps[i].name.len(), i));
+    let used = |i: usize| uses.get(&apps[i].id).copied().unwrap_or(0.0);
+    scored.sort_by(|&(sa, a), &(sb, b)| {
+        (sa.cmp(&sb))
+            .then(used(b).total_cmp(&used(a)))
+            .then(apps[a].name.len().cmp(&apps[b].name.len()))
+            .then(a.cmp(&b))
+    });
     scored.into_iter().map(|(_, i)| i).collect()
 }
 
@@ -271,7 +284,18 @@ mod tests {
     }
 
     fn app(name: &str) -> App {
-        parse(&entry(&format!("Name={name}\nExec={name}")), &[]).unwrap()
+        let mut app = parse(&entry(&format!("Name={name}\nExec={name}")), &[]).unwrap();
+        app.id = name.to_lowercase();
+        app
+    }
+
+    /// The names of `apps` that match `q`, best first, with these uses, by
+    /// id, and loose matching on.
+    fn found<'a>(apps: &'a [App], q: &str, uses: &[(&str, f32)]) -> Vec<&'a str> {
+        let uses = uses.iter().map(|&(id, n)| (id.to_owned(), n)).collect();
+        (matching(apps, q, &uses, true).into_iter())
+            .map(|i| apps[i].name.as_str())
+            .collect()
     }
 
     #[test]
@@ -324,11 +348,7 @@ mod tests {
         ]
         .map(app)
         .into();
-        let names = |q: &str| -> Vec<&str> {
-            (matching(&apps, q).into_iter())
-                .map(|i| apps[i].name.as_str())
-                .collect()
-        };
+        let names = |q: &str| found(&apps, q, &[]);
         assert_eq!(names("fire"), ["Fire", "Firefox", "Firewall", "Bonfire"]);
         assert_eq!(names("edit"), ["Text Editor"]);
         assert_eq!(names("lw"), ["LibreOffice Writer"]);
@@ -343,8 +363,35 @@ mod tests {
             &[],
         )
         .unwrap();
-        assert_eq!(matching(std::slice::from_ref(&a), "tty"), [0]);
-        assert_eq!(matching(&[a], "term"), [0]);
+        let none = HashMap::new();
+        assert_eq!(matching(std::slice::from_ref(&a), "tty", &none, true), [0]);
+        assert_eq!(matching(&[a], "term", &none, true), [0]);
+    }
+
+    #[test]
+    fn among_equal_matches_the_more_used_comes_first() {
+        let apps: Vec<App> = ["Firewall", "Firefox", "Fire"].map(app).into();
+        assert_eq!(found(&apps, "fi", &[]), ["Fire", "Firefox", "Firewall"]);
+        let used = [("firewall", 3.0), ("firefox", 0.5)];
+        assert_eq!(found(&apps, "fi", &used), ["Firewall", "Firefox", "Fire"]);
+    }
+
+    /// So that typing an app's name finds that app first, however much
+    /// another that only holds the word is used.
+    #[test]
+    fn use_never_puts_a_worse_match_first() {
+        let apps: Vec<App> = ["Bonfire", "Firefox"].map(app).into();
+        let used = [("bonfire", 100.0)];
+        assert_eq!(found(&apps, "fire", &used), ["Firefox", "Bonfire"]);
+    }
+
+    #[test]
+    fn without_loose_matching_letters_in_order_find_nothing() {
+        let apps: Vec<App> = ["LibreOffice Writer", "Files"].map(app).into();
+        let none = HashMap::new();
+        assert_eq!(matching(&apps, "lw", &none, true), [0]);
+        assert_eq!(matching(&apps, "lw", &none, false), Vec::<usize>::new());
+        assert_eq!(matching(&apps, "libre", &none, false), [0]);
     }
 
     #[test]

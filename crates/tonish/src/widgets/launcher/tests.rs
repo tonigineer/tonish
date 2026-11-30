@@ -4,7 +4,7 @@ use engine::{Key, OutputId};
 
 use super::apps::{App, parse};
 use super::history::Past;
-use super::state::{Choice, State, Typed};
+use super::state::{Choice, State, Typed, perform};
 use super::*;
 use crate::config::Config;
 use crate::icons::symbols::Symbol;
@@ -124,14 +124,132 @@ fn tab_completes_a_command_with_its_mark() {
 #[test]
 fn tab_completes_a_profile_s_name() {
     let mut s = opened(&[], &[]);
-    s.profiles = vec!["Home".into(), "Work".into()];
+    s.with = With {
+        active: Some("Default".into()),
+        profiles: vec!["Home".into(), "Work".into()],
+        ..With::default()
+    };
     typing(&mut s, ":profile w");
     s.edit(Key::Tab);
     assert_eq!(s.typed(), ":profile Work");
     match s.choose(0, Some(false)) {
-        Some(Choice::Shell(h)) => assert_eq!(h.act, Act::Profile("Work".into())),
+        Some(Choice::Shell(h)) => {
+            let work = crate::profiles::Act::Switch("Work".into());
+            assert_eq!(h.act, Act::Profile(work));
+        }
         other => panic!("{other:?}"),
     }
+}
+
+// ── The suggestion ───────────────────────────────────────────────────────────
+
+/// The rest of the row chosen, which the shell's settings offer the
+/// command line, as it opens.
+fn with_settings(s: &mut State) {
+    let config = Config::default();
+    s.with = With {
+        settings: crate::settings::offer(&config, &crate::changes::Changes::default()),
+        ..With::default()
+    };
+}
+
+/// And on the command line, a command that takes another word with a
+/// space, for the list to move on to that word.
+#[test]
+fn control_f_takes_the_suggestion() {
+    let mut s = opened(&["Firefox", "Files"], &[]);
+    typing(&mut s, "fir");
+    assert_eq!(s.suggestion().as_deref(), Some("efox"));
+    assert_eq!(s.edit(Key::Ctrl('f')), Some(Typed::Text));
+    assert_eq!((s.typed().as_str(), s.caret), ("Firefox", 7));
+    assert_eq!(s.suggestion(), None);
+    assert_eq!(s.edit(Key::Ctrl('g')), Some(Typed::Nothing));
+    let mut s = opened(&[], &[]);
+    with_settings(&mut s);
+    typing(&mut s, ":tog");
+    s.edit(Key::Ctrl('f'));
+    assert_eq!(s.typed(), ":toggle ");
+    assert!(!s.hints.is_empty());
+    assert!(s.hints.iter().all(|h| h.text.starts_with("toggle ")));
+}
+
+#[test]
+fn the_right_arrow_takes_it_only_at_the_line_s_end() {
+    let mut s = opened(&["Firefox"], &[]);
+    typing(&mut s, "fir");
+    s.edit(Key::Left);
+    assert_eq!(s.suggestion(), None, "shown only at the end");
+    assert_eq!(s.edit(Key::Right), Some(Typed::Moved));
+    assert_eq!(s.typed(), "fir");
+    assert_eq!(s.edit(Key::Right), Some(Typed::Text));
+    assert_eq!(s.typed(), "Firefox");
+    assert_eq!(s.edit(Key::Right), Some(Typed::Nothing));
+    let mut s = opened(&["Firefox"], &[]);
+    s.accept.right = false;
+    typing(&mut s, "fir");
+    assert_eq!(s.edit(Key::Right), Some(Typed::Nothing));
+    assert_eq!(s.typed(), "fir");
+}
+
+/// Accepting, what is typed changes as a key would change it, and the list
+/// follows it, so a second Tab has no other row to go on to.
+#[test]
+fn tab_steps_through_the_rows_unless_it_is_set_to_accept() {
+    let tabbed = |accept: bool| {
+        let mut s = opened(&["Firefox", "Files"], &[]);
+        s.accept.tab = accept;
+        typing(&mut s, "fi");
+        s.edit(Key::Tab);
+        let first = s.typed();
+        s.edit(Key::Tab);
+        (first, s.typed(), s.rows())
+    };
+    assert_eq!(tabbed(false), ("Files".into(), "Firefox".into(), 2));
+    assert_eq!(tabbed(true), ("Files".into(), "Files".into(), 1));
+}
+
+/// Nor does anything show faint, and Tab steps through the rows, though it
+/// is set to accept.
+#[test]
+fn with_the_suggestion_off_nothing_accepts() {
+    let mut s = opened(&["Firefox", "Files"], &[]);
+    s.suggest = false;
+    s.accept.tab = true;
+    typing(&mut s, "fir");
+    assert_eq!(s.suggestion(), None);
+    assert_eq!(s.edit(Key::Ctrl('f')), Some(Typed::Nothing));
+    assert_eq!(s.edit(Key::Right), Some(Typed::Nothing));
+    assert_eq!(s.typed(), "fir");
+    assert_eq!(s.edit(Key::Tab), Some(Typed::Moved));
+    assert_eq!(s.typed(), "Firefox");
+}
+
+// ── The apps' use ────────────────────────────────────────────────────────────
+
+/// Kept as the launcher stays, for the next time it opens, which puts the
+/// app first among those that match alike.
+#[test]
+fn starting_an_app_notes_its_use() {
+    let started = |name: &str| {
+        let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec=true");
+        let mut app = parse(&text, &[]).unwrap();
+        app.id = name.to_lowercase();
+        app
+    };
+    let apps: Arc<[App]> = ["Firefox", "Fire"].iter().map(|a| started(a)).collect();
+    let mut s = State::new();
+    s.open(OutputId(1), apps.clone(), Vec::new(), Vec::new());
+    typing(&mut s, "fi");
+    assert_eq!(s.matches, [1, 0]);
+    assert_eq!(perform(&mut s, Choice::App(0)), Typed::Launched);
+    s.open(OutputId(1), apps.clone(), Vec::new(), Vec::new());
+    typing(&mut s, "fi");
+    assert_eq!(s.matches, [0, 1]);
+    // Unless the settings leave it out.
+    s.frequent = false;
+    s.open(OutputId(1), apps, Vec::new(), Vec::new());
+    typing(&mut s, "fi");
+    assert_eq!(s.matches, [1, 0]);
 }
 
 #[test]

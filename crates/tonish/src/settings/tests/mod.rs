@@ -5,6 +5,7 @@ mod controls;
 mod fields;
 mod fonts;
 mod metrics;
+mod offer;
 mod paints;
 mod profiles;
 mod rows;

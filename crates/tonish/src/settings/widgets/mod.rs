@@ -93,21 +93,74 @@ pub(super) fn list_paths() -> Vec<&'static str> {
     LISTS.into_iter().chain([UNUSED]).collect()
 }
 
+/// The widgets in each part of the bar as `config` has them, and the rest,
+/// on no part, with the spacers `spacer.unused` counts, since the bar takes
+/// as many spacers as it is given.
+fn lists(config: &Config) -> [Vec<String>; 4] {
+    let w = &config.widgets;
+    let off = (KINDS.iter().map(|k| k.name))
+        .filter(|n| !is_spacer(n) && !w.parts().iter().any(|p| p.iter().any(|m| m == n)))
+        .map(String::from)
+        .chain(std::iter::repeat_n(
+            SPACER.to_owned(),
+            config.spacer.unused as usize,
+        ))
+        .collect();
+    [w.left.clone(), w.center.clone(), w.right.clone(), off]
+}
+
+/// What the lists going from `before` to `after` change: the bar's parts as
+/// `after` has them, and the spacers on no part as `spacer.unused`, only
+/// where their count changed, as every other move would write it among the
+/// changes too. The other widgets on no part are there by being in none of
+/// the parts.
+fn list_changes(before: &[Vec<String>; 4], after: [Vec<String>; 4]) -> Vec<(&'static str, Value)> {
+    let unused = |lists: &[Vec<String>; 4]| lists[OFF].iter().filter(|n| is_spacer(n)).count();
+    let spacers =
+        (unused(&after) != unused(before)).then(|| (UNUSED, Value::Number(unused(&after) as f32)));
+    (LISTS.into_iter().zip(after))
+        .map(|(path, names)| (path, Value::List(names)))
+        .chain(spacers)
+        .collect()
+}
+
+/// The list of `lists` that holds widget `name`: a part of the bar, or the
+/// one of those on none.
+fn list_of(lists: &[Vec<String>; 4], name: &str) -> usize {
+    (lists[..OFF].iter())
+        .position(|l| l.iter().any(|n| n == name))
+        .unwrap_or(OFF)
+}
+
+/// `lists` with widget `name` at the end of list `to`, out of every other.
+fn put(lists: &[Vec<String>; 4], name: &str, to: usize) -> [Vec<String>; 4] {
+    let mut lists = lists.clone();
+    for list in &mut lists {
+        list.retain(|n| n != name);
+    }
+    lists[to].push(name.to_owned());
+    lists
+}
+
+/// What Part of the Bar set to `part` changes for widget `name`, with the
+/// bar as `config` has it: the widget at the end of that part, or off the
+/// bar. `part` is one of its words, in any case. Nothing where the widget
+/// is there already, or for a word it doesn't offer.
+pub(crate) fn place(name: &str, part: &str, config: &Config) -> Vec<(&'static str, Value)> {
+    let Some(&(_, to)) = (PLACES.iter()).find(|(word, _)| word.eq_ignore_ascii_case(part)) else {
+        return Vec::new();
+    };
+    let before = lists(config);
+    if list_of(&before, name) == to {
+        return Vec::new();
+    }
+    let after = put(&before, name, to);
+    list_changes(&before, after)
+}
+
 impl Settings {
-    /// The widgets in each part of the bar as `config` has them, and the
-    /// rest, on no part, with the spacers `spacer.unused` counts, since the
-    /// bar takes as many spacers as it is given.
     pub(super) fn take_lists(&mut self, config: &Config) {
-        let w = &config.widgets;
-        let off = (KINDS.iter().map(|k| k.name))
-            .filter(|n| !is_spacer(n) && !w.parts().iter().any(|p| p.iter().any(|m| m == n)))
-            .map(String::from)
-            .chain(std::iter::repeat_n(
-                SPACER.to_owned(),
-                config.spacer.unused as usize,
-            ))
-            .collect();
-        self.lists = [w.left.clone(), w.center.clone(), w.right.clone(), off];
+        self.lists = lists(config);
     }
 
     // ── The lists ────────────────────────────────────────────────────────────
@@ -298,23 +351,14 @@ impl Settings {
         }
     }
 
-    /// The bar's parts as `lists` has them, written as the settings, and
-    /// the spacers on no part as `spacer.unused`: the other widgets there
-    /// are on no part by being in none of the lists.
+    /// The bar's parts as `lists` has them, kept here as well, since the
+    /// window reads them back from the settings only at its next draw.
     fn change_lists(&mut self, lists: [Vec<String>; 4]) -> Response {
         if lists == self.lists {
             return Response::Redraw;
         }
-        let unused = |lists: &[Vec<String>; 4]| lists[OFF].iter().filter(|n| is_spacer(n)).count();
-        // Only where the spacers on no part changed, as every other move
-        // would write the count among the changes too.
-        let spacers = (unused(&lists) != unused(&self.lists))
-            .then(|| (UNUSED, Value::Number(unused(&lists) as f32)));
-        self.lists = lists.clone();
-        let change = (LISTS.into_iter().zip(lists))
-            .map(|(path, names)| (path, Value::List(names)))
-            .chain(spacers)
-            .collect();
+        let change = list_changes(&self.lists, lists.clone());
+        self.lists = lists;
         Response::Change(change)
     }
 
@@ -340,10 +384,8 @@ impl Settings {
     /// Which of Part of the Bar's segments is lit for widget `name`: the
     /// part of the bar that holds it, or the one for none.
     pub(super) fn place_of(&self, name: &str) -> usize {
-        let list = (self.lists[..OFF].iter()).position(|l| l.iter().any(|n| n == name));
-        (PLACES.iter())
-            .position(|&(_, l)| Some(l) == list)
-            .unwrap_or(0)
+        let list = list_of(&self.lists, name);
+        (PLACES.iter()).position(|&(_, l)| l == list).unwrap_or(0)
     }
 
     /// Segment `i` of Part of the Bar pressed for widget `name`: the widget
@@ -353,11 +395,7 @@ impl Settings {
         let Some(&(_, to)) = PLACES.get(i).filter(|_| i != self.place_of(name)) else {
             return Response::Nothing;
         };
-        let mut lists = self.lists.clone();
-        for list in &mut lists {
-            list.retain(|n| n != name);
-        }
-        lists[to].push(name.to_owned());
+        let lists = put(&self.lists, name, to);
         self.change_lists(lists)
     }
 

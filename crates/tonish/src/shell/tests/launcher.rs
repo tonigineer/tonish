@@ -88,6 +88,108 @@ fn there_is_a_command_for_each_profile_but_the_active_one() {
     assert_eq!(complete(&mut shell), ":profile Default");
 }
 
+/// `line` typed on the command line, `vim` opens, and Enter.
+fn run(shell: &mut Shell, line: &str) {
+    assert_eq!(shell.message("vim").text, "ok");
+    typing(shell, line);
+    shell.key(POPUP, Key::Enter);
+}
+
+/// Its words as `tonish msg` sends them; and a panel it opens takes the
+/// keyboard without the grab, as one opened from a key, though a click
+/// opened the launcher.
+#[test]
+fn a_message_typed_runs_as_tonish_msg_runs_it() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(LAUNCHER);
+    assert_eq!(shell.message("awake").text, "off");
+    run(&mut shell, "awake on");
+    assert_eq!(shell.message("awake").text, "on");
+    click_on_bar(&mut shell, launcher::NAME);
+    assert!(shell.popup_grab(), "opened by a click");
+    typing(&mut shell, ":clock open");
+    shell.key(POPUP, Key::Enter);
+    assert!(shell.shows(Content::Widget("clock")));
+    assert!(!shell.popup_grab(), "opened from a key");
+}
+
+/// As `tonish msg quit` ends it, though the engine reads no reply.
+#[test]
+fn quit_from_the_command_line_ends_the_shell() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(LAUNCHER);
+    assert!(!shell.to_quit());
+    run(&mut shell, "quit");
+    assert!(shell.to_quit());
+}
+
+/// As the window sets it, kept among its changes, which `reset` drops.
+#[test]
+fn set_sets_and_reset_drops_it() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(LAUNCHER);
+    let thickness = |shell: &Shell| shell.monitors[&DP1].config.bar.thickness;
+    let shipped = thickness(&shell);
+    run(&mut shell, "set bar.thickness 30");
+    assert!(!shell.shows(Content::Widget(launcher::NAME)));
+    assert_eq!(thickness(&shell), 30.0);
+    assert!(shell.changes.sets("bar.thickness"));
+    run(&mut shell, "reset bar.thick");
+    assert_eq!(thickness(&shell), shipped);
+    assert!(!shell.changes.sets("bar.thickness"));
+}
+
+/// Spaces, braces and all, as the clock's format has them.
+#[test]
+fn a_text_set_takes_the_rest_of_the_line() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(LAUNCHER);
+    run(&mut shell, "set clock.format {:%H %M}");
+    assert_eq!(shell.monitors[&DP1].config.clock.format, "{:%H %M}");
+}
+
+/// With a space after it, for the list to move on to the word it lacks,
+/// and the launcher open still to type it.
+#[test]
+fn enter_on_a_line_that_lacks_a_word_completes_it() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(LAUNCHER);
+    run(&mut shell, "set bar.thick");
+    assert!(shell.shows(Content::Widget(launcher::NAME)));
+    assert_eq!(shell.message("launcher").text, ":set bar.thickness ");
+    typing(&mut shell, "30");
+    shell.key(POPUP, Key::Enter);
+    assert_eq!(shell.monitors[&DP1].config.bar.thickness, 30.0);
+}
+
+/// The clock, on the bar's right as shipped, at the end of the part it is
+/// put on, as Part of the Bar puts it.
+#[test]
+fn widget_puts_one_on_the_bar_and_takes_it_off() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(LAUNCHER);
+    let on_bar = |shell: &Shell| {
+        let parts = shell.monitors[&DP1].config.widgets.parts();
+        parts.iter().any(|p| p.iter().any(|n| n == "clock"))
+    };
+    assert!(on_bar(&shell));
+    run(&mut shell, "widget clock off");
+    assert!(!on_bar(&shell));
+    run(&mut shell, "widget clock left");
+    let left = &shell.monitors[&DP1].config.widgets.left;
+    assert_eq!(left.last().map(String::as_str), Some("clock"));
+}
+
+/// A copy of the active one, as the settings' sheet makes it.
+#[test]
+fn profile_new_makes_one_and_switches_to_it() {
+    let _alone = alone();
+    let saved = Saved::new("profile-new-command", LAUNCHER);
+    let mut shell = saved.shell_with_profiles();
+    run(&mut shell, "profile new");
+    assert_eq!(shell.message("profile").text, "Profile 2 (active)\nDefault");
+}
+
 /// Used from the keyboard, it stays wherever the pointer goes, until it is
 /// closed.
 #[test]

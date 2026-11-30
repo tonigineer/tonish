@@ -17,6 +17,7 @@ mod run;
 mod state;
 #[cfg(test)]
 mod tests;
+mod used;
 
 use std::time::Duration;
 
@@ -28,7 +29,7 @@ use crate::config::{self, LauncherPosition, LauncherRoom};
 use crate::icons::symbols::Symbols;
 use crate::panel::Orientation;
 use crate::theme::Theme;
-pub use command::Act;
+pub use command::{Act, With};
 use state::state;
 pub use state::{
     Typed, close, key, moving, on_monitor, open, output, placement, start_command, tucks,

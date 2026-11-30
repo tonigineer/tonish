@@ -1,5 +1,5 @@
 use engine::{Button, OutputId, PopupSpec, Side, SurfaceId};
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 use super::{Content, Shell, Spot};
 use crate::config::HoverLook;
@@ -7,6 +7,7 @@ use crate::frame;
 use crate::hud;
 use crate::liquid;
 use crate::panel::{Anchor, Orientation};
+use crate::settings;
 use crate::widgets::{Pressed, Widget, brightness, hover, launcher, power};
 
 /// Where a card hangs from a panel, as [`Shell::place`] finds it.
@@ -361,8 +362,7 @@ impl Shell {
         }
         let (mut size, mut at) = (size, at);
         if name == launcher::NAME {
-            let profiles = (self.profiles.as_ref()).map(|p| p.others());
-            launcher::open(at.output, profiles.unwrap_or_default());
+            launcher::open(at.output, self.launcher_with(at.output));
         }
         // Its size and where it hangs as the widget has them now, which for
         // the launcher are those of its field, opened.
@@ -493,11 +493,38 @@ impl Shell {
         "ok".into()
     }
 
+    /// What the command line offers on monitor `output` beyond its own
+    /// commands, with the settings as they are there now.
+    fn launcher_with(&self, output: OutputId) -> launcher::With {
+        let config = super::window::monitor_of(&self.monitors, Some(output)).map(|m| &m.config);
+        launcher::With {
+            settings: config.map_or_else(Vec::new, |c| settings::offer(c, &self.changes)),
+            widgets: config.map_or_else(Vec::new, settings::widgets),
+            active: (self.profiles.as_ref()).map(|p| p.active().to_owned()),
+            profiles: (self.profiles.as_ref()).map_or_else(Vec::new, |p| p.others()),
+        }
+    }
+
     /// Does what the command line asked, once it has closed.
     pub(super) fn shell_act(&mut self, act: launcher::Act) {
         self.close();
         match act {
-            launcher::Act::Set(change) => self.set(change),
+            launcher::Act::Set(change) => {
+                // As the settings' window sets a row, a radius's corners
+                // and all, with the settings of the monitor it opened on.
+                let monitor = super::window::monitor_of(&self.monitors, launcher::output());
+                let Some(config) = monitor.map(|m| &m.config) else {
+                    return;
+                };
+                let change: Vec<_> = (change.into_iter())
+                    .flat_map(|(path, value)| settings::change(path, value, config))
+                    .collect();
+                for (path, _) in &change {
+                    info!(setting = %path, "setting set from the command line");
+                }
+                self.respond(settings::Response::Change(change));
+            }
+            launcher::Act::Unset(paths) => self.respond(settings::Response::Unset(paths)),
             launcher::Act::Hud => {
                 self.toggle_hud();
             }
@@ -521,9 +548,17 @@ impl Shell {
                 self.from_key = true;
                 self.open(brightness::NAME, size, at);
             }
-            launcher::Act::Profile(name) => {
-                if let Err(e) = self.switch_profile(&name) {
-                    warn!(profile = %name, "cannot switch the profile: {e}");
+            launcher::Act::Profile(act) => self.profile_act(act),
+            launcher::Act::Message(text) => {
+                // Enter runs it, not a press, so that a panel it opens
+                // takes the keyboard without the grab, as from a key.
+                self.from_key = true;
+                let reply = engine::App::message(self, &text);
+                self.quit |= reply.quit;
+                if let Some(answer) = reply.text.strip_prefix("error:") {
+                    // Not `message`, which is tracing's own field for the
+                    // line's text.
+                    warn!(command = %text, "a command line's message failed:{answer}");
                 }
             }
         }
@@ -621,6 +656,11 @@ impl Shell {
             Pressed::Change(change) => {
                 self.set(change);
                 self.draw_popup_again();
+            }
+            // What the launcher's list holds shows in its field too, which
+            // may be on the bar.
+            Pressed::Redraw if self.content == Content::Widget(launcher::NAME) => {
+                self.launcher_changed(true);
             }
             // A press may change what the panel holds, such as the sound's
             // list unrolling.

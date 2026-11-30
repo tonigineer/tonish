@@ -123,6 +123,24 @@ def test_control_n_and_p_go_down_and_up_the_list(desktop):
     assert completed(("Down", False)) == ":theme dark"
 
 
+def test_control_f_accepts_the_suggestion(desktop):
+    """Control with a letter reaches tonish through the compositor's keymap,
+    and a command that takes another word takes a space with it."""
+    desktop.configure(LAUNCHER)
+    desktop.wait_for_color(BAR, SURFACE)
+    assert desktop.msg("vim") == ""
+    has_keys(desktop)
+    desktop.type("theme l")
+    desktop.key("f", control=True)
+    assert wait_for(lambda: typed(desktop) == ":theme light"), typed(desktop)
+    for _ in "theme light":
+        desktop.key("BackSpace")
+    desktop.type("tog")
+    desktop.key("f", control=True)
+    desktop.type("x")
+    assert wait_for(lambda: typed(desktop) == ":toggle x"), typed(desktop)
+
+
 def test_vim_opens_the_command_line_whose_command_changes_the_shell(desktop):
     desktop.configure(LAUNCHER)
     desktop.wait_for_color(BAR, SURFACE)

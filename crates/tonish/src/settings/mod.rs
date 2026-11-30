@@ -24,6 +24,7 @@
 
 mod areas;
 mod board;
+mod change;
 mod demo;
 mod draw;
 mod field;
@@ -31,6 +32,7 @@ mod fontlist;
 mod layout;
 mod metrics;
 mod mixer;
+mod offer;
 mod paints;
 mod picker;
 mod presets;
@@ -121,12 +123,14 @@ use renderer::Point;
 
 use crate::changes::{Changes, Value};
 use crate::config::Config;
-use areas::{AREAS, CORNER, Control, Kind, Row, Slider, largest, round_corners, row_of};
+use areas::{AREAS, CORNER, Control, Kind, Row, Slider, largest, row_of};
 use field::Edit;
 use layout::{Hit, local};
 use scroll::Scroll;
 
+pub(crate) use change::change;
 pub use metrics::Metrics;
+pub use offer::{Entry, Offer, PARTS, Widget, offer, widgets};
 
 /// How far in from the edges of their room the rows and the tabs fade, at
 /// most: the rows where more of them lie beyond, the tabs where the strip
@@ -543,7 +547,7 @@ impl Settings {
                     return Response::Nothing;
                 };
                 let on = (p.row.get)(config) == Value::Bool(true);
-                Response::Change(vec![(path, Value::Bool(!on))])
+                Response::Change(change::of(p.row, Value::Bool(!on), config))
             }
             Some(Hit::Segment(path, i)) => {
                 let Some(p) = self.placed(size, path) else {
@@ -556,14 +560,10 @@ impl Settings {
                     return Response::Nothing;
                 };
                 let chosen = Value::Text(value.into());
-                let change = match p.row.control {
-                    Control::Presets(presets) => presets::changes(&presets[i].animation),
-                    _ => vec![(path, chosen.clone())],
-                };
                 if (p.row.get)(config) == chosen {
                     Response::Nothing
                 } else {
-                    Response::Change(change)
+                    Response::Change(change::of(p.row, chosen, config))
                 }
             }
         }
@@ -626,24 +626,16 @@ impl Settings {
         if self.dragging.is_some() {
             return self.drop_chip();
         }
-        match self.held.take() {
-            Some((
-                _,
-                Slider {
-                    corners: Some(c), ..
-                },
-                v,
-            )) => Response::Change(c.changes(round_corners((c.get)(config), v))),
-            Some((row, s, v)) => {
-                let now = Value::Number(s.setting(v));
-                // What it was, for its animation to show beside what it is.
-                let was = (row.get)(config);
-                if was != now {
-                    self.changed = Some((row.path, was));
-                }
-                Response::Change(vec![(row.path, now)])
-            }
-            None => Response::Nothing,
+        let Some((row, s, v)) = self.held.take() else {
+            return Response::Nothing;
+        };
+        let now = Value::Number(s.setting(v));
+        // What it was, for its animation to show beside what it is. A
+        // radius has none.
+        let was = (row.get)(config);
+        if s.corners.is_none() && was != now {
+            self.changed = Some((row.path, was));
         }
+        Response::Change(change::of(row, now, config))
     }
 }

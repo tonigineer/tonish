@@ -365,10 +365,18 @@ export type Settings = {
             vertical: Position?,
         }?,
         room: Room?,
+        suggest: boolean?,
+        accept: {
+            ctrl_f: boolean?,
+            right: boolean?,
+            tab: boolean?,
+        }?,
         apps: {
             label: string?,
             color: string?,
             results: number?,
+            frequent: boolean?,
+            loose: boolean?,
         }?,
         run: {
             enabled: boolean?,

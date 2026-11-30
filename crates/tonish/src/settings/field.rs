@@ -60,11 +60,11 @@ impl Edit {
 
 /// As a field shows a setting's text: a line break, which a field has no
 /// room for, as `\n`.
-fn escape(value: &Value) -> Vec<char> {
+pub(super) fn escape(value: &Value) -> Vec<char> {
     value.text().replace('\n', "\\n").chars().collect()
 }
 
-fn unescape(chars: &[char]) -> String {
+pub(super) fn unescape(chars: &[char]) -> String {
     chars.iter().collect::<String>().replace("\\n", "\n")
 }
 
@@ -341,7 +341,13 @@ impl Settings {
                 }
                 return Some(Response::Redraw);
             }
-            Key::Backspace | Key::Delete | Key::Up | Key::Down | Key::Tab | Key::ShiftTab => {
+            Key::Backspace
+            | Key::Delete
+            | Key::Up
+            | Key::Down
+            | Key::Tab
+            | Key::ShiftTab
+            | Key::Ctrl(_) => {
                 return Some(Response::Nothing);
             }
         }

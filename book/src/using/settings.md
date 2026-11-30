@@ -306,12 +306,20 @@ The badges ship in tonish's own colours rather than the scheme's, since on a sch
 | `fill` | How much of the mode's colour fills the field, from 0, none, to 1. | `0.08` |
 | `position` | Where it opens: see below. | `{ horizontal = Position.Bar, vertical = Position.Top }` |
 | `room` | How far the field grows along the bar, over the widgets in its way: `Room.Rest`, `Room.Over` or `Room.Part`, as [the launcher](#the-launcher) tells. | `Room.Rest` |
+| `suggest` | `true` shows the rest of the row chosen faintly after what is typed, the suggestion, which the keys `accept` turns on take. `false` shows none, and no key takes it. | `true` |
+| `accept` | Which keys take the suggestion: see below. | `{ ctrl_f = true, right = true, tab = false }` |
 | `apps`, `run`, `command` | Each of its three modes: see below. | |
 
 | `launcher.position` | Values | Default |
 |---|---|---|
 | `horizontal` | Where the launcher opens on a bar along the top: `Position.Bar`, its field along the bar with the list hanging from it; `Position.Top`, a card with the field in it that drops from the bar's middle; or `Position.Center`, such a card in the middle of the monitor. | `Position.Bar` |
 | `vertical` | Where it opens on a bar down a side, which has no room for the field along it: `Position.Top` or `Position.Center`. `Position.Bar` counts as `Position.Top`. | `Position.Top` |
+
+| `launcher.accept` | Values | Default |
+|---|---|---|
+| `ctrl_f` | `true`: Ctrl+F takes the suggestion. | `true` |
+| `right` | `true`: the right arrow takes it, with the caret at the end of the line. | `true` |
+| `tab` | `true`: Tab takes it, rather than completing to the row chosen and stepping through the rows, which it still does where there is nothing to take. | `false` |
 
 | `launcher.apps`, `.run`, `.command` | Values | Default |
 |---|---|---|
@@ -321,6 +329,8 @@ The badges ship in tonish's own colours rather than the scheme's, since on a sch
 | `results` | The most rows its list shows, from 1 to 20, rounded to a whole number. | `8` |
 | `history` | `run` and `command` only: how many of the commands run are kept, from 0 to 1000, rounded to a whole number. `0` keeps none. | `200`, `50` |
 | `terminal` | `run` only: what runs a command with Shift+Enter, and an app that wants a terminal, with `-e` and the command after it, such as `"kitty"`. `""` takes `$TERMINAL`, or `xterm` without it. | `""` |
+| `frequent` | `apps` only: `true` puts the apps you start most and most lately first among those that match as well, as [Apps](#apps) tells. | `true` |
+| `loose` | `apps` only: `true` lets an app match by its name's letters in order too, as `lw` finds LibreOffice Writer. | `true` |
 
 | `sound` | Values | Default |
 |---|---|---|
@@ -627,10 +637,13 @@ The start part starts at the bar's start, and the end part ends at its end. Wher
 |---|---|
 | Typing, Backspace, Delete, Left, Right, Home, End | Edit what is typed, as in any field. |
 | Up, Down, Ctrl+P, Ctrl+N | Choose a row. Typing chooses the first. |
-| Tab, Shift+Tab | Completes what is typed to the row chosen, whose rest shows faintly after the caret; pressed again, to the next row or the one before, as a shell completes. |
-| Enter | Starts the app chosen, or runs the command. |
+| Ctrl+F, Right at the end of the line | Takes the suggestion: what is typed goes on to the end of the row chosen. On the command line, a command that takes another word takes a space with it, and the list moves on to that word. |
+| Tab, Shift+Tab | Completes what is typed to the row chosen; pressed again, to the next row or the one before, as a shell completes. With [`accept.tab`](#the-settings), Tab takes the suggestion instead, where there is one. |
+| Enter | Starts the app chosen, or runs the command. A command that still lacks a word, such as `set` alone, is completed instead, for the next word. |
 | Shift+Enter | Runs a command after a `!` in a terminal. |
 | Escape | Closes the launcher. |
+
+The suggestion is the rest of the row chosen, faint after the caret, where the caret is at the end and the row goes on from what is typed; a row found by another of its words has none. [`suggest`](#the-settings) turns it off, and [`accept`](#the-settings) says which keys take it.
 
 A click on a row does what Enter does, and runs a command from before as it ran last, in a terminal or not. A click beside the launcher, or on the glass again, closes it.
 
@@ -638,7 +651,7 @@ A click on a row does what Enter does, and runs a command from before as it ran 
 
 The apps are those your desktop files describe, in the `applications` folder of `$XDG_DATA_HOME`, `~/.local/share` by default, and of each folder in `$XDG_DATA_DIRS`, or without it, of Flatpak's, `/usr/local/share` and `/usr/share`; yours hide the system's of the same name. An app that asks not to be shown, or to be shown only on other desktops than `$XDG_CURRENT_DESKTOP`'s, is left out. tonish reads them as the launcher first opens, and again only once a folder they are in has changed, as installing or removing an app changes it.
 
-An app matches by the start of its name, then by a word in its name that starts with what you type, then anywhere in its name, then by a word of its generic name, its comment, its keywords or its command, and last by its letters in order, each at the start of a word or right after the one before, as `lw` finds LibreOffice Writer. The best come first, and among those as good, the shorter name. With `tiles`, each has its icon, from your desktop's icon theme, as `gsettings get org.gnome.desktop.interface icon-theme` names it, the themes that theme inherits from, hicolor, and `/usr/share/pixmaps`. tonish draws an icon in the background the first time a row shows it, a faint tile standing in meanwhile, and keeps the last 128 drawn; an app whose icon no theme has gets a tile with its first letter. An icon theme changed while tonish runs shows after a restart.
+An app matches by the start of its name, then by a word in its name that starts with what you type, then anywhere in its name, then by a word of its generic name, its comment, its keywords or its command, and last, with [`apps.loose`](#the-settings), by its letters in order, each at the start of a word or right after the one before, as `lw` finds LibreOffice Writer. The best come first, and among those as good, with [`apps.frequent`](#the-settings), the one you start most and most lately, then the shorter name. How much you use an app never puts it before a better match, so that typing an app's name still finds that app first. tonish keeps how much each app is used in `$XDG_STATE_HOME/tonish/apps`, `~/.local/state/tonish/apps` by default, the 500 most used: a start counts 1, and a start counts half as much for every 30 days since, so that an app used every day last year gives way to one used this week. With `tiles`, each has its icon, from your desktop's icon theme, as `gsettings get org.gnome.desktop.interface icon-theme` names it, the themes that theme inherits from, hicolor, and `/usr/share/pixmaps`. tonish draws an icon in the background the first time a row shows it, a faint tile standing in meanwhile, and keeps the last 128 drawn; an app whose icon no theme has gets a tile with its first letter. An icon theme changed while tonish runs shows after a restart.
 
 Enter starts the app with bash, on its own: from your home folder, its output gone, and apart from tonish, so that it goes on after tonish ends. An app that wants a terminal starts in [`run.terminal`](#the-settings).
 
@@ -648,10 +661,16 @@ After a `!`, the list holds the command typed, then those run before that hold i
 
 ### The command line after a `:`
 
-After a `:`, the list holds tonish's own commands:
+After a `:`, the list holds the commands for tonish itself, a word at a time: after a word that takes another, such as `set`, the list holds the words that can follow it, and so on to the end of the line.
 
 | Command | What it does |
 |---|---|
+| `set SETTING VALUE` | Sets a setting as the [settings](#changing-settings-in-tonish) set it, such as `set bar.thickness 30`, `set sound.indicator off` or `set hover.style outlined`. `SETTING=VALUE` reads the same, as vim's `:set` takes it. |
+| `toggle SETTING` | Turns an on-or-off setting over. |
+| `reset SETTING` | Drops what the settings or the command line set, so that `config.luau` decides again. |
+| `widget NAME PART` | Puts a widget at the end of the bar's `left`, `center` or `right` part, or takes it `off` the bar, as Part of the Bar does in the settings. |
+| `profile NAME`, for each profile but the active one | Switches to that [profile](#profiles). |
+| `profile new`, `profile rename NAME`, `profile delete NAME` | Makes a copy of the active profile and switches to it, gives the active profile another name, or deletes another profile. |
 | `theme light`, `theme dark`, `theme auto` | Sets [`theme.mode`](#the-colours). |
 | `scheme NAME`, for each scheme | Sets `theme.scheme`. |
 | `bar top`, `bar left` | Puts the bar along the top or down the left. |
@@ -662,7 +681,17 @@ After a `:`, the list holds tonish's own commands:
 | `draw always`, `cpu only` | Turns drawing always, or drawing on the CPU alone, on or off, as the [About area's](#the-about-area) toggles do. |
 | `settings`, `about` | Opens the [settings](#changing-settings-in-tonish), or shows their [About area](#the-about-area), opening them where they are closed. |
 | `brightness` | Opens [the brightness's](#the-brightness) panel on the launcher's monitor, from the widget on its bar, or from the bar's middle without one. |
-| `profile NAME`, for each profile but the active one | Switches to that [profile](#profiles). |
+| A message | Every [message](running.md#messages) that does something, as `tonish msg` sends it, such as `clock toggle`, `power sleep`, `notifications dnd`, `awake on`, `brightness up` or `quit`. |
+
+`set`, `toggle` and `reset` take every setting the settings have a value to type for, by its name in `config.luau`. Each row says the setting's label, where it is in the settings, and its value now. A setting is found by a word of its name, a part of it between dots and underscores too, as `thick` finds `bar.thickness`, or by a word of its label, as `used` finds `launcher.apps.frequent`, Most Used First. After a setting, the list holds the values it takes:
+- a number, within the range of its slider in the settings, which the row before anything is typed gives, with the value now;
+- `on` or `off`;
+- the words of its choices, as `config.luau` writes them, such as `outlined`;
+- a text, the rest of the line, spaces and all, such as `set clock.format {:%H:%M}`;
+- a colour, `scheme`, a role of the scheme such as `accent`, or one of its own as `#rrggbb`;
+- a font, a family fontconfig has; the scheme, a scheme's name.
+
+A value it doesn't take, such as a number out of its range, has no row, and Enter does nothing. `toggle` lists only the on-or-off settings, and `reset` only those the settings or the command line set, with everything a row sets, as all of a preset's springs. The Bar's lists, which are dragged, and the About area's figures have no value to type, and are left out. A message that only prints, such as `clock` alone or `power show`, is left out too, and so are `vim` and `launcher`, which are the command line itself: the launcher closes as a command runs, and has nowhere to show an answer. A message that fails, such as `clock open` without a clock on the bar, logs a warning.
 
 A setting that a command sets is kept in `changes.luau`, as one set in the settings is. The commands you used come first, the newest first, with how long ago, then those that start with what you type, then those with a word that starts with each word you type, as `sch cat` finds `scheme Catppuccin`. A number after `fps` or `scale` makes a command of its own, such as `:fps 75`. tonish keeps the commands used in `~/.local/state/tonish/command-line`, as many as `command.history` keeps.
 
@@ -1003,7 +1032,7 @@ Switch profiles in any of three places:
 
 - **The settings**: the profile's button at the top of the sidebar, which also makes, renames and deletes them, as [its control](#changing-settings-in-tonish) describes.
 - **A message**: `tonish msg profile NAME` switches to NAME, and `tonish msg profile` prints the active profile and the others; see [Messages](running.md#messages).
-- **The command line**: `:profile NAME` for each profile but the active one, which Tab completes; see [the command line](#the-command-line-after-a-).
+- **The command line**: `:profile NAME` for each profile but the active one, which Tab completes, and `:profile new`, `:profile rename NAME` and `:profile delete NAME`; see [the command line](#the-command-line-after-a-).
 
 A profile's name is its file's name, so it has 1 to 32 characters, letters, digits, spaces, `-` and `_`, starts and ends with a letter or a digit, has one space between its words, and is unique, ignoring case: `work` finds `Work`, and can't name a second profile. A file in `profiles/` whose name breaks these rules is no profile. A profile whose changes are broken, as a broken `changes.luau` is, becomes the active one without them, with a warning, and they wait in `changes.luau` to be mended. tonish with the built-in settings, which have no file, has no profiles.
 

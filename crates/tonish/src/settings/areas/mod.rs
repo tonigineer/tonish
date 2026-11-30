@@ -153,7 +153,7 @@ impl Kind {
     }
 
     /// Option `i` as the settings write it.
-    fn option_value(self, i: usize) -> &'static str {
+    pub(super) fn option_value(self, i: usize) -> &'static str {
         match self {
             Kind::Icons => IconStyle::ALL[i].value(),
             Kind::IconSet => IconSet::ALL[i].value(),
@@ -178,7 +178,7 @@ impl Kind {
     }
 
     /// The option the settings write as `value`.
-    fn find(self, value: &str) -> Option<usize> {
+    pub(super) fn find(self, value: &str) -> Option<usize> {
         (0..self.count()).find(|&i| self.option_value(i) == value)
     }
 

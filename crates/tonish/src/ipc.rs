@@ -5,8 +5,9 @@ use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 
 // clap turns the doc comments on the variants into `tonish msg --help`, so
 // they are written for the people running tonish.
@@ -328,6 +329,56 @@ impl Message {
     }
 }
 
+/// Every message that does something, for the launcher's command line to
+/// offer: its line, as `tonish msg` takes it, and what it does, in clap's
+/// own words, the message's and its action's. Read from clap, so that a
+/// message or an action added to [`Message`] is offered with it.
+///
+/// Left out are `vim` and `launcher`, which are the command line itself;
+/// every `show`, which only prints, where the command line has nowhere to
+/// print; and a message that takes free words, `profile`, which the
+/// command line offers by the profiles' names itself.
+pub fn commands() -> &'static [(String, String)] {
+    static COMMANDS: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
+        let line = Line::command();
+        let mut all = Vec::new();
+        for message in line.get_subcommands() {
+            let name = message.get_name();
+            if matches!(name, "vim" | "launcher") {
+                continue;
+            }
+            let about = message.get_about().map_or(String::new(), |a| a.to_string());
+            let args: Vec<_> = message
+                .get_arguments()
+                .filter(|a| a.is_positional())
+                .collect();
+            if args.is_empty() {
+                all.push((name.to_owned(), about));
+                continue;
+            }
+            // A message's help names what it is about before a colon, then
+            // all its actions at once, which each action's own help tells
+            // apart.
+            let whose = about.split_once(':').map_or(about.as_str(), |(w, _)| w);
+            let actions = (args.iter()).flat_map(|a| a.get_possible_values());
+            for action in actions.filter(|a| !a.is_hide_set() && a.get_name() != "show") {
+                let does = action.get_help().map_or(String::new(), |h| h.to_string());
+                let mut chars = does.chars();
+                let does: String = (chars.next().into_iter())
+                    .flat_map(char::to_lowercase)
+                    .chain(chars)
+                    .collect();
+                all.push((
+                    format!("{name} {}", action.get_name()),
+                    format!("{whose}: {does}"),
+                ));
+            }
+        }
+        all
+    });
+    &COMMANDS
+}
+
 /// One socket per Wayland display, because every compositor, a nested one
 /// included, runs a tonish of its own. `$XDG_RUNTIME_DIR` is private to the user
 /// and cleared at logout, which is what a socket needs; without it there is
@@ -375,8 +426,9 @@ pub fn send(socket: &Path, message: &Message) -> Result<Option<String>, String> 
 mod tests {
     use super::*;
 
-    #[test]
-    fn every_message_reads_back_from_its_name() {
+    /// Every message with every action, written out rather than read from
+    /// clap, so that what is read from clap is checked against it.
+    fn every_message() -> Vec<Message> {
         let mut messages = vec![
             Message::Quit,
             Message::Redraw,
@@ -393,6 +445,7 @@ mod tests {
             messages.push(Message::Net { action });
             messages.push(Message::System { action });
             messages.push(Message::Gpu { action });
+            messages.push(Message::Disks { action });
             messages.push(Message::Os { action });
             messages.push(Message::Sound { action });
             messages.push(Message::Launcher { action });
@@ -400,13 +453,24 @@ mod tests {
         for &action in NotificationAction::value_variants() {
             messages.push(Message::Notifications { action });
         }
+        for &action in PowerAction::value_variants() {
+            messages.push(Message::Power { action });
+        }
         for &action in Switch::value_variants() {
             messages.push(Message::Awake { action });
         }
         for &action in BrightnessAction::value_variants() {
             messages.push(Message::Brightness { action });
         }
-        for message in messages {
+        for &action in SettingsAction::value_variants() {
+            messages.push(Message::Settings { action });
+        }
+        messages
+    }
+
+    #[test]
+    fn every_message_reads_back_from_its_name() {
+        for message in every_message() {
             assert_eq!(Message::parse(&message.line()), Some(message));
         }
         assert_eq!(Message::Quit.line(), "quit");
@@ -426,6 +490,44 @@ mod tests {
             Message::parse("notifications dnd-on"),
             notifications(NotificationAction::DndOn)
         );
+    }
+
+    /// But the command line's own, `vim` and `launcher`, and a profile's
+    /// switch, which takes a name, each with what it does in clap's words.
+    #[test]
+    fn every_message_that_does_something_is_a_command() {
+        let lines: Vec<&str> = commands().iter().map(|(line, _)| line.as_str()).collect();
+        for message in every_message() {
+            let line = message.line();
+            let prints = line.ends_with(" show");
+            let left_out = matches!(
+                message,
+                Message::Vim | Message::Launcher { .. } | Message::Profile { .. }
+            );
+            let offered = lines.contains(&line.as_str());
+            assert_eq!(offered, !prints && !left_out, "{line}");
+        }
+        let about = |line: &str| (commands().iter()).find_map(|(l, a)| (l == line).then_some(a));
+        assert_eq!(
+            about("quit").map(String::as_str),
+            Some("Close all panels and end tonish")
+        );
+        assert_eq!(
+            about("clock toggle").map(String::as_str),
+            Some("The clock on the bar: open its panel, or close it if it is open")
+        );
+    }
+
+    /// The command line has nowhere to show an answer. A message that takes
+    /// an action prints alone, as `clock` does, so it is offered only with
+    /// one.
+    #[test]
+    fn what_only_prints_is_left_out() {
+        for (line, _) in commands() {
+            let message = Message::parse(line).unwrap_or_else(|| panic!("{line}"));
+            assert_eq!(&message.line(), line);
+            assert!(!line.ends_with(" show"), "{line}");
+        }
     }
 
     /// Alone, it prints the levels, as a widget's message shows what the

@@ -141,6 +141,10 @@ pub enum Key {
     Home,
     End,
     Char(char),
+    /// Control held with a letter, in lower case whatever Shift says, which
+    /// types no character. Only with a keymap, and never with n or p, which
+    /// arrive as Down and Up.
+    Ctrl(char),
 }
 
 /// A layer surface of its own over the monitor rather than an xdg_popup,
