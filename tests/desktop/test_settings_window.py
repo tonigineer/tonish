@@ -6,15 +6,17 @@ pixels from the corner of what the window draws, at the shipped font size.
 A sidebar, 14 to 178 across, holds the profile, the search's field under
 it, 50 to 76 down, and the areas from 86 down, 30 each, the one that shows
 marked by a bar in the accent 14 to 17 across. Beside it, from 196 to 1476, is
-the part of the area that shows: under the tabs of the area's parts, 52 to
-80 down, where it has several, its groups in two columns, 196 to 831 and
-841 to 1476, each group under a title 26 high and each row 34. A row's
-control ends 14 inside its group's end.
+the page of the area that shows: under the tabs of the area's parts, 52 to
+80 down, where it has several, which stay as the page scrolls, each part
+under a heading 40 high, and its groups in two columns, 196 to 831 and 841
+to 1476, each group under a title 26 high and each row 34. A row's control
+ends 14 inside its group's end.
 
 Only places that no font moves are named: a tab is as wide as its name, and
 a row with words under its label as high as their lines, so the tests keep
 to the first tab, the tab after the one marked, and rows with none of those
-words above them in their group.
+words above them in their group, in the first part or in what the search
+found.
 """
 
 import re
@@ -40,11 +42,12 @@ AREAS = (
 )
 # The middle of the search's field.
 SEARCH = (96, 63)
-# The row of pixels the mark under the tab that shows lies on, the middle
-# of the first row of a part's first groups, under tabs, and that of the
-# first row the search found, which shows no tabs.
+# The row of pixels the mark under the tab marked lies on, the middle of
+# the first row of a part's first groups, under the tabs and the part's
+# heading, at the top of the page, and that of the first row the search
+# found, which shows neither.
 TAB_MARK = 78
-FIRST_ROW = 131
+FIRST_ROW = 171
 FOUND_ROW = 95
 # The middle of the About area's first graph, of the frames a second: in
 # Now, the first group of the second column, on the first of its two tiles,
@@ -87,17 +90,18 @@ def show(desktop, area):
     desktop.wait_until_still("window")
 
 
-def show_about(desktop):
-    """Turns to About, whose graphs keep the window drawing, so that it
-    never comes to rest as `show` waits for."""
-    click(desktop, 80, 100 + 30 * AREAS.index("About"))
-    assert wait_for(lambda: marked(desktop, "About")), "About does not show"
+def show_drawing(desktop, area):
+    """Turns to `area`, whose page keeps the window drawing, as About's
+    graphs and the motions' animation do, so that it never comes to rest as
+    `show` waits for."""
+    click(desktop, 80, 100 + 30 * AREAS.index(area))
+    assert wait_for(lambda: marked(desktop, area)), f"{area} does not show"
 
 
 def tab_mark(desktop):
-    """Where the mark under the tab of the part that shows starts and ends
-    across the window, or None where no tab is marked, read with the
-    tolerance `marked` reads the sidebar's with."""
+    """Where the mark under the tab marked starts and ends across the
+    window, or None where no tab is marked, read with the tolerance
+    `marked` reads the sidebar's with."""
     x, y = desktop.within(SETTINGS, 0, TAB_MARK)
     shot = desktop.pixels()
     lit = [i for i in range(196, 1476) if near(shot.at(x + i, y), PRIMARY, by=24)]
@@ -105,7 +109,7 @@ def tab_mark(desktop):
 
 
 def next_tab(desktop):
-    """Turns to the part after the one that shows, by a press on its tab,
+    """Glides to the part after the one marked, by a press on its tab,
     which starts 9 past the mark under the one before it: found from the
     mark, since no tab but the first starts at the same place in every
     font."""
@@ -113,14 +117,14 @@ def next_tab(desktop):
     assert before is not None, "no tab is marked"
     click(desktop, before[1] + 20, 66)
     assert wait_for(lambda: tab_mark(desktop) not in (None, before)), (
-        "the same part shows"
+        "the same tab is marked"
     )
 
 
 def motions(desktop):
-    """Turns to Motion, the third part of Panels & Motion, whose animation
-    keeps the window drawing."""
-    show(desktop, "Panels & Motion")
+    """Glides to Motion, the third part of Panels & Motion, at the page's
+    end."""
+    show_drawing(desktop, "Panels & Motion")
     next_tab(desktop)
     next_tab(desktop)
 
@@ -260,7 +264,7 @@ def test_the_window_resized_lays_out_again(desktop):
     opened(desktop)
     assert marked(desktop)
     # Floating, 600 wide: narrower than 640, the sidebar folds, and the
-    # part runs in one column from the window's margin to 586. Mode, the
+    # page runs in one column from the window's margin to 586. Mode, the
     # first row, has its third segment, Dark, 502 to 572 across there,
     # where the wider window had the row's empty middle. Each size waits
     # for the one before to be drawn: sway reads a floating window's frame
@@ -275,22 +279,22 @@ def test_the_window_resized_lays_out_again(desktop):
     click(desktop, 537, FIRST_ROW)
     wait_for_changes(desktop, 'mode = "dark"')
     # The button before the area's name, 14 to 44 across and 28 down,
-    # brings the sidebar out over the part, and a press beside it sends it
+    # brings the sidebar out over the page, and a press beside it sends it
     # back.
     click(desktop, 29, 28)
     assert wait_for(lambda: marked(desktop)), "the sidebar stays folded"
     click(desktop, 400, 400)
     assert wait_for(lambda: not marked(desktop)), "the sidebar stays out"
-    # 1400 wide: the sidebar beside the part again, and two columns, the
+    # 1400 wide: the sidebar beside the page again, and two columns, the
     # second 796 to 1386, which Text heads with Font, its button 1168 to
     # 1372 across. The list of fonts hangs below it, 440 wide, its lines
-    # 26 each from 237 down: the family set first, and serif second.
+    # 26 each from 277 down: the family set first, and serif second.
     seen = len(desktop.logged())
     desktop.swaymsg(WINDOW, "resize", "set", "1400", "700")
     desktop.settings_sized(1400, 700, seen)
     assert wait_for(lambda: marked(desktop)), "the sidebar stays folded"
     click(desktop, 1270, FIRST_ROW)
-    click(desktop, 1152, 276)
+    click(desktop, 1152, 316)
     wait_for_changes(desktop, 'family = "serif"')
 
 
@@ -337,43 +341,66 @@ def test_a_family_picked_from_the_list_of_fonts_sets_the_font(desktop):
     opened(desktop)
     # Colours & Text, Appearance's first part: Text heads the second
     # column with Font, whose button ends the row, 1258 to 1462 across.
-    # The list hangs below it, 440 wide, its lines 26 each from 237 down:
+    # The list hangs below it, 440 wide, its lines 26 each from 277 down:
     # the family set, sans-serif, first, and serif second.
     click(desktop, 1360, FIRST_ROW)
-    click(desktop, 1242, 276)
+    click(desktop, 1242, 316)
     wait_for_changes(desktop, 'family = "serif"')
 
 
 def test_a_family_picked_on_the_settings_sets_all_three_looks(desktop):
     opened(desktop)
-    # Controls, Appearance's third part, starts with Family, whose button
-    # ends the row, 613 to 817 across. The picker hangs below it across
-    # both columns, five looks to a line: Bold, the second, 459 to 705
-    # across and 181 to 265 down.
-    next_tab(desktop)
-    next_tab(desktop)
-    click(desktop, 715, FIRST_ROW)
-    click(desktop, 582, 223)
+    # Controls, Appearance's third part, starts with Family, under parts
+    # whose rows' words take as many lines as the font makes them, so it is
+    # found by its group's name: the first row found, its button ending the
+    # row, 613 to 817 across. The picker hangs below it across both
+    # columns, five looks to a line: Bold, the second, 459 to 705 across
+    # and 145 to 229 down.
+    find(desktop, "this window")
+    click(desktop, 715, FOUND_ROW)
+    click(desktop, 582, 187)
     wait_for_changes(desktop, '= "bold"', count=3)
 
 
-def test_the_wheel_scrolls_a_part_down_to_its_last_rows(desktop):
+def test_the_wheel_scrolls_the_page_down_to_its_last_rows(desktop):
     opened(desktop)
     # Floating at the size of its own, 980 by 700, the window is too
-    # narrow for two columns, and the launcher's part, Apps' first, in one
-    # is longer than it. Scrolled to its end, the part ends 14 above the
-    # window's, and its last row, the command line's History, 6 above
-    # that: 663 down, its track 663 to 894 across, which ends at 1000.
+    # narrow for two columns, and Apps' page in one is longer than it.
+    # Scrolled to its end, the page ends 14 above the window's, and its
+    # last row, the notifications' Kept, 6 above that: 663 down, its track
+    # 663 to 894 across, which ends at 200.
     seen = len(desktop.logged())
     desktop.swaymsg(WINDOW, "floating", "enable")
     desktop.settings_sized(980, 700, seen)
     show(desktop, "Apps")
     drawn = desktop.draws("window")
-    desktop.scroll(*desktop.within(SETTINGS, 600, 400), notches=40)
+    desktop.scroll(*desktop.within(SETTINGS, 600, 400), notches=80)
     assert wait_for(lambda: desktop.draws("window") > drawn), "no frame since"
     desktop.wait_until_still("window")
     click(desktop, 896, 663)
-    wait_for_changes(desktop, "history = 1000")
+    wait_for_changes(desktop, "history = 200")
+
+
+def test_a_click_on_a_tab_glides_the_page_to_its_part_under_the_strip(desktop):
+    opened(desktop)
+    # System's page is longer than the window. A click on Disks' tab, the
+    # third, glides it on over several frames until Disks' heading is
+    # under the strip, which stays where it was, its mark under that tab.
+    show(desktop, "System")
+    x, y = desktop.within(SETTINGS, 0, 0)
+    page = (x + 196, y + 100, x + 1476, y + 1000)
+    before = picture(desktop, page)
+    first = tab_mark(desktop)
+    next_tab(desktop)
+    desktop.wait_until_still("window")
+    drawn = desktop.draws("window")
+    next_tab(desktop)
+    desktop.wait_until_still("window")
+    assert desktop.draws("window") - drawn > 3, "it leapt"
+    mark = tab_mark(desktop)
+    assert mark is not None, "the strip went with the page"
+    assert mark[0] > first[1], (first, mark)
+    assert picture(desktop, page) != before
 
 
 def test_the_window_stays_as_the_bar_grows_to_fill_its_frame(desktop):
@@ -433,10 +460,12 @@ def test_a_widget_dragged_from_the_palette_onto_a_part_moves_it_on_the_bar(deskt
 def test_the_motions_animation_runs_beside_their_rows(desktop):
     opened(desktop)
     motions(desktop)
-    # In the second column, beside their rows in the first, under its
-    # setting's name: its pictures from 146 to 528 down.
+    # In the second column, beside their rows in the first, under the
+    # motions' heading and its setting's name: down the column, since where
+    # the heading is depends on how many lines the words of the parts
+    # before take in the font.
     x, y = desktop.within(SETTINGS, 0, 0)
-    animation = (x + 860, y + 200, x + 1460, y + 520)
+    animation = (x + 860, y + 100, x + 1460, y + 1000)
     before = picture(desktop, animation)
     assert wait_for(lambda: picture(desktop, animation) != before), "it stands still"
     assert not desktop.still("window"), desktop.logged()
@@ -457,7 +486,7 @@ def test_max_fps_caps_the_frames_of_the_motions_animation(desktop):
 def test_the_about_area_s_graphs_slide_between_its_figures(desktop):
     opened(desktop)
     assert desktop.still("window"), desktop.logged()
-    show_about(desktop)
+    show_drawing(desktop, "About")
     # Ten draws a second while a graph follows now, where the figures alone
     # would draw the window twice: 20 in two seconds, not 4.
     time.sleep(0.5)
@@ -473,7 +502,7 @@ def test_shift_and_the_wheel_zoom_a_graph_of_the_about_area(desktops, monkeypatc
     opened(desktop)
     # The press gives the window the keyboard, and with it the modifiers,
     # which say Shift isn't held.
-    show_about(desktop)
+    show_drawing(desktop, "About")
     desktop.wait_for_log("keyboard entered")
     desktop.scroll(*desktop.within(SETTINGS, *ON_GRAPH), notches=-1)
     desktop.assert_not_logged("graph zoomed", seconds=0.5)

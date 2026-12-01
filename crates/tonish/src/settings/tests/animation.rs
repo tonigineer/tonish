@@ -33,14 +33,17 @@ fn it_shows_the_motions_and_what_the_one_under_the_pointer_does() {
     let (left, right) = (columns[0], columns[1]);
     assert_eq!(left.1 + m().gap(), right.0);
     let laid = s.lay(SCREEN);
-    // The animation is at the top of the second, and no group lies over
-    // it.
+    // The animation is at the top of the second, right under the motions'
+    // heading, past the parts before theirs, and no group lies over it.
     let stage = laid.stage.unwrap();
     assert!(stage[0].x == right.0 && stage[1].x <= right.1);
-    assert_eq!(stage[0].y, s.view(SCREEN)[0].y);
+    let (_, heading) = (laid.headings.iter())
+        .find(|&&(part, _)| part == s.part_index())
+        .unwrap();
+    assert_eq!(stage[0].y, heading[1].y);
     for (title, [g0, g1]) in &laid.groups {
         assert!((g0.x, g1.x) == left || (g0.x, g1.x) == right, "{title}");
-        let apart = g1.x <= stage[0].x || g0.y >= stage[1].y;
+        let apart = g1.x <= stage[0].x || g0.y >= stage[1].y || g1.y <= heading[0].y;
         assert!(apart, "{title} over the animation");
     }
     // It follows the pointer from motion to motion, and stays as the
@@ -64,7 +67,7 @@ fn it_shows_the_motions_and_what_the_one_under_the_pointer_does() {
     // A press on the part's tab from another shows what its first motion
     // does, from then.
     let mut s = showing(place("animation").0, 0, &config);
-    assert!(s.lay(SCREEN).stage.is_none(), "{}", s.part().name);
+    assert!(s.focused().unwrap().1.is_none(), "{}", s.part().name);
     let (_, tab) = (s.tab_rects(SCREEN).into_iter())
         .find(|(i, _)| s.area().parts[*i].name == MOTION)
         .unwrap();
@@ -90,14 +93,18 @@ fn the_motions_animation_runs_only_while_in_sight() {
     let mut s = motions();
     draw(&mut s);
     assert!(s.animating());
-    // Scrolled up out of the window, it stops.
-    let most = s.lay(short).run.most();
-    let [stage, _] = [s.lay(short).stage.unwrap(), s.view(short)];
-    assert!(most >= stage[1].y - stage[0].y, "it scrolls out of sight");
-    *s.scrolled_mut() = still(most);
-    draw(&mut s);
-    assert!(!s.animating());
-    *s.scrolled_mut() = Scroll::default();
+    // Scrolled up out of the window, or down to the parts before the
+    // motions', it stops.
+    let laid = s.lay(short);
+    let (start, [v0, _]) = (s.scrolled().at, s.view(short));
+    let below = start + laid.stage.unwrap()[1].y - v0.y;
+    assert!(laid.run.most() > below, "it scrolls out of sight");
+    for at in [laid.run.most(), 0.0] {
+        *s.scrolled_mut() = still(at);
+        draw(&mut s);
+        assert!(!s.animating(), "scrolled {at}");
+    }
+    *s.scrolled_mut() = still(start);
     draw(&mut s);
     assert!(s.animating());
     // And under what the search found.

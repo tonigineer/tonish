@@ -709,7 +709,9 @@ fn the_palette_s_spacer_adds_one_where_it_is_dropped_and_nowhere_else() {
 
 /// Every widget's row, in whichever part, and its chip in the palette: a
 /// press let go where it was opens the part that starts with the widget's
-/// Part of the Bar.
+/// Part of the Bar, its tab marked and its heading under the strip, or as
+/// near as the page's end lets it, where it stays once the area is drawn,
+/// in a larger font, which moves every heading.
 #[test]
 fn a_click_on_a_widget_opens_its_settings_from_its_row_or_its_chip() {
     let config = every_widget();
@@ -728,6 +730,8 @@ fn a_click_on_a_widget_opens_its_settings_from_its_row_or_its_chip() {
     let chips: Vec<_> = (shown.editor(&p).palette.lines.iter())
         .flat_map(|line| line.chips.iter().map(|&(n, r)| (n.to_owned(), r)))
         .collect();
+    let mut larger = config.clone();
+    larger.font.size = 19.5;
     for (name, r) in rows.collect::<Vec<_>>().into_iter().chain(chips) {
         let (mut s, _) = lists(&config);
         let at = amid(r);
@@ -739,6 +743,21 @@ fn a_click_on_a_widget_opens_its_settings_from_its_row_or_its_chip() {
         let place = (s.part().groups.iter().flat_map(|g| g.rows))
             .find(|r| matches!(r.control, Control::Place(w) if w == name));
         assert!(place.is_some(), "{name}");
+        for drawn in [false, true] {
+            if drawn {
+                drawn_on(&mut s, &larger, &none(), IconSet::Tonish);
+            }
+            let laid = s.lay(SCREEN);
+            assert_eq!(s.scrolled().at, laid.start(s.part_index()), "{name}");
+            let heading = laid.headings.iter().find(|&&(p, _)| p == s.part_index());
+            if let Some(&(_, [h0, _])) = heading {
+                let [v0, _] = s.view(SCREEN);
+                let end = s.scrolled().at == laid.run.most();
+                assert!(h0.y == v0.y || (end && h0.y > v0.y), "{name}");
+            } else {
+                assert!(!s.tabbed(), "{name}");
+            }
+        }
         clicked_on += 1;
     }
     assert_eq!(

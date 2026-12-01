@@ -26,6 +26,7 @@ fn searched(words: &str) -> Settings {
 /// What the search found: each group's title, with its rows' paths.
 fn found(s: &Settings) -> Vec<(String, Vec<&'static str>)> {
     (s.shown().into_iter())
+        .flat_map(|s| s.groups)
         .map(|g| (g.title, g.rows.iter().map(|r| r.path).collect()))
         .collect()
 }
@@ -90,13 +91,15 @@ fn only_settings_are_found() {
 }
 
 #[test]
-fn what_the_search_found_shows_in_place_of_the_part_without_its_tabs() {
+fn what_the_search_found_shows_in_place_of_the_page_without_tabs_or_headings() {
     let config = Config::default();
     let mut s = showing(area("System"), 1, &config);
     assert_eq!(s.tab_rects(FLOATING).len(), 5);
     *s.scrolled_mut() = still(40.0);
     search(&mut s, "wobble");
     assert!(s.tab_rects(FLOATING).is_empty());
+    // Its groups name their area and part, and need no headings.
+    assert!(s.lay(FLOATING).headings.is_empty());
     assert_eq!(s.top(), m().top(), "the rows start where the tabs were");
     let p = s.placed(FLOATING, "animation.wobble.amount").unwrap();
     assert_eq!(p.group[0].y, s.view(FLOATING)[0].y, "from its top");
@@ -158,7 +161,7 @@ fn a_row_that_does_not_apply_is_not_found() {
 }
 
 #[test]
-fn escape_clears_the_search_and_shows_the_part_again() {
+fn escape_clears_the_search_and_shows_the_page_again() {
     let part: Vec<_> = (showing(0, 0, &Config::default()).shown_rows().iter())
         .map(|r| r.path)
         .collect();
@@ -273,8 +276,7 @@ fn spacer_width_is_found_and_offered_but_not_in_the_part() {
     let s = showing(area("Bar"), 0, &config);
     let widgets = &s.part().groups[0];
     assert!(widgets.rows.iter().any(|r| r.path == "spacer.width"));
-    let shown = s.shown().into_iter().flat_map(|g| g.rows);
-    assert!(shown.into_iter().all(|r| r.path != "spacer.width"));
+    assert!(s.shown_rows().into_iter().all(|r| r.path != "spacer.width"));
     for size in [SCREEN, FLOATING] {
         assert!(s.placed(size, "spacer.width").is_none());
     }

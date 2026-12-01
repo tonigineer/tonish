@@ -57,6 +57,38 @@ fn the_sizes_grow_with_the_font_within_half_and_twice_its_size() {
     );
 }
 
+/// At half, once and twice the shipped size, on every part of System from
+/// its heading: the heading's line, and the room before it, as high as the
+/// font makes them, and the part's groups right under it.
+#[test]
+fn a_part_s_heading_grows_with_the_font_and_its_groups_start_under_it() {
+    let system = area("System");
+    for size in [6.5, 13.0, 26.0] {
+        let font = font("sans-serif", size);
+        let k = size / 13.0;
+        for part in 0..AREAS[system].parts.len() {
+            let s = drawn_at(&font, (system, part), SCREEN);
+            assert_eq!(s.m.heading(), k * m().heading());
+            assert_eq!(s.m.heading_text(), k * m().heading_text());
+            assert_eq!(s.m.section_gap(), k * m().section_gap());
+            let laid = s.lay(SCREEN);
+            let (_, [h0, h1]) = laid.headings[part];
+            assert_eq!(h1.y - h0.y, s.m.heading(), "{part} at {size}");
+            let top = (laid.rows.iter())
+                .filter(|p| place(p.row.path).1 == part)
+                .fold(f32::MAX, |y, p| y.min(p.group[0].y));
+            assert_eq!(top, h1.y, "{part} at {size}");
+            if part > 0 {
+                let bottom = (laid.rows.iter())
+                    .filter(|p| place(p.row.path).1 == part - 1)
+                    .fold(f32::MIN, |y, p| y.max(p.group[1].y));
+                let gap = h0.y - bottom;
+                assert!((gap - s.m.section_gap()).abs() < 0.01, "{part} at {size}");
+            }
+        }
+    }
+}
+
 /// Every row of every part, in a window as large as the monitor, and at
 /// the shipped size in the window as it opens: from the group's inset, short
 /// of the control and of the arrow before it, which shows on any row the

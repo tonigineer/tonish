@@ -56,23 +56,28 @@ impl Metrics {
 }
 
 sizes! {
-    /// The middle of the line of the area's name, over its part.
+    /// The middle of the line of the area's name, over its page.
     header = 28.0;
-    /// Where the part starts, under that line, and the room everything
+    /// Where the page starts, under that line, and the room everything
     /// keeps from the window's sides.
     top = 52.0;
     margin = 14.0;
-    /// Where the part starts across, past the sidebar, and the widest it
+    /// Where the page starts across, past the sidebar, and the widest it
     /// runs from there: in a wide window, rows across the whole of it would
     /// put a setting's control too far from its label to read the two
     /// together. Two columns of about 630 each fit, beside the sidebar
-    /// where the part starts, so that it stays where it is as the window
+    /// where the page starts, so that it stays where it is as the window
     /// grows, rather than moving as it would centred.
     content = 196.0;
     content_max = 1280.0;
     /// The tabs' strip, and the room below it.
     tabs = 28.0;
     below_tabs = 8.0;
+    /// On the page of an area with tabs: the line of a part's heading, the
+    /// size of its name, and the room above it after the part before.
+    heading = 40.0;
+    heading_text = 14.0;
+    section_gap = 24.0;
     /// A tab's room either side of its name, the room between two tabs, and
     /// how wide a character of a name is reckoned before the names are
     /// measured.

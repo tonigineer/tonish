@@ -49,7 +49,11 @@ const NARROW: (f32, f32) = (560.0, 700.0);
 
 /// Scrolled `at`, still.
 fn still(at: f32) -> Scroll {
-    Scroll { at, to: at }
+    Scroll {
+        at,
+        to: at,
+        picked: false,
+    }
 }
 
 /// A monitor's logical size.
@@ -182,8 +186,9 @@ fn row(path: &str) -> &'static Row {
     row_of(path).unwrap()
 }
 
-/// The settings showing part `part` of area `area`, as they are once drawn
-/// with `config`.
+/// The settings showing area `area` from part `part`'s heading, as
+/// [`from_heading`] leaves them in a window as large as the monitor, and
+/// as they are once drawn with `config`.
 fn showing(area: usize, part: usize, config: &Config) -> Settings {
     let mut s = Settings::default();
     turn_to(&mut s, area, part, config);
@@ -194,11 +199,47 @@ fn showing(area: usize, part: usize, config: &Config) -> Settings {
 fn turn_to(s: &mut Settings, area: usize, part: usize, config: &Config) {
     s.clear_search();
     s.area = area;
-    s.part[area] = part;
     s.take(config);
+    from_heading(s, part, size());
 }
 
-/// Row `path`, the window on its part and scrolled to it, in a window
+/// Part `part` of the area that shows, its tab marked and its heading
+/// under the strip in a window `size` large, as its tab's click leaves the
+/// page once it has glided there. Picked, it stays at its heading through a
+/// draw in a window of any size, which the tests that draw every part in
+/// several rely on.
+fn from_heading(s: &mut Settings, part: usize, size: (f32, f32)) {
+    s.part[s.area] = part;
+    let start = s.lay(size).start(part);
+    *s.scrolled_mut() = Scroll {
+        at: start,
+        to: start,
+        picked: true,
+    };
+}
+
+/// The page's glide, after a wheel's notch or a tab's click, in a window
+/// `size` large, a frame of a 60 Hz monitor at a time until it rests, with
+/// `each` called after every frame. Returns the frames it took.
+fn glide_on(s: &mut Settings, size: (f32, f32), mut each: impl FnMut(&Settings)) -> usize {
+    let mut now = Instant::now();
+    let mut frames = 0;
+    while s.moving() {
+        frames += 1;
+        assert!(frames < 120, "the page never rests");
+        now += std::time::Duration::from_micros(16_667);
+        s.advance(now, size);
+        each(s);
+    }
+    frames
+}
+
+/// As [`glide_on`], with nothing to check on the way.
+fn glided(s: &mut Settings, size: (f32, f32)) -> usize {
+    glide_on(s, size, |_| {})
+}
+
+/// Row `path`, the window on its area and scrolled to it, in a window
 /// `size` large.
 pub(super) fn show_on(s: &mut Settings, size: (f32, f32), path: &str) -> Placed {
     show_with(s, size, path, &Config::default())
@@ -214,7 +255,7 @@ fn show_with(s: &mut Settings, size: (f32, f32), path: &str, config: &Config) ->
         |s: &Settings| (s.placed(size, path)).unwrap_or_else(|| panic!("{path} does not apply"));
     let top = shown(s).group[0].y;
     let [v0, v1] = s.view(size);
-    // Its group's top at the top of the room, as far as the part scrolls,
+    // Its group's top at the top of the room, as far as the page scrolls,
     // or in a group taller than the room, its own.
     let most = s.lay(size).run.most();
     *s.scrolled_mut() = still((top - v0.y).clamp(0.0, most));

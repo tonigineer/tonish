@@ -279,6 +279,7 @@ fn keep_adds_the_colour_to_yours_and_again_takes_it_out() {
     let mut config = config_with(Paint::Own(lilac()), &[]);
     let mut s = Settings::default();
     let keep = mixing(&mut s, &config).picker.unwrap().keep;
+    let [top, _] = s.sheet(size());
     let palette = |colours: &[&str]| {
         let list = colours.iter().map(|c| (*c).to_owned()).collect();
         Response::Change(vec![("theme.palette", Value::List(list))])
@@ -286,9 +287,11 @@ fn keep_adds_the_colour_to_yours_and_again_takes_it_out() {
     assert_eq!(press(&mut s, middle(keep), &config), palette(&["#b39ddb"]));
     config.theme.palette = vec![lilac()];
     s.take(&config);
-    // Lower, under a line of yours now.
+    // Lower in the sheet, under a line of yours now. The sheet hangs above
+    // the row near the page's end, and grows up rather than down there.
     let lower = laid(&s).picker.unwrap().keep;
-    assert!(lower[0].y > keep[0].y);
+    let [grown, _] = s.sheet(size());
+    assert!(lower[0].y - grown.y > keep[0].y - top.y);
     assert_eq!(press(&mut s, middle(lower), &config), palette(&[]));
 }
 

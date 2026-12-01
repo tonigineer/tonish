@@ -82,16 +82,42 @@ fn a_row_left_out_takes_no_room_and_no_press() {
     let win = window(FLOATING);
     s.press(field, win, &off, SCREEN, &none());
     assert!(!s.editing(), "nothing of it is left to type into");
-    // A group none of whose rows applies goes with them.
-    let rows = s.part().groups.iter().map(|g| g.rows.len());
-    assert!(s.shown().len() <= rows.len());
+    // A group none of whose rows applies goes with them, and a part none
+    // of whose rows applies goes with its heading.
+    let launcher = s.part_index();
+    let section = |s: &Settings| (s.shown().into_iter()).find(|c| c.part == Some(launcher));
+    assert!(section(&s).unwrap().groups.len() <= s.part().groups.len());
     let none_apply = Settings {
         left_out: rows_of(s.part()).map(|r| r.path).collect(),
         area: s.area,
         part: s.part,
         ..Settings::default()
     };
-    assert!(none_apply.shown().is_empty() && none_apply.rows(FLOATING).is_empty());
+    assert!(section(&none_apply).is_none());
+    let laid = none_apply.lay(FLOATING);
+    assert!(laid.headings.iter().all(|&(part, _)| part != launcher));
+    let gone = |p: &Placed| rows_of(s.part()).any(|r| r.path == p.row.path);
+    assert!(!laid.rows.is_empty() && !laid.rows.iter().any(gone));
+}
+
+/// On System in one column, from Disks' heading, which its tab brought
+/// under the strip: a row of the parts above that stops applying moves the
+/// heading up the page, and the page goes with it, rather than leaving the
+/// heading scrolled up out of sight.
+#[test]
+fn a_part_its_tab_brought_up_stays_under_the_strip_as_a_row_above_it_goes() {
+    let system = area("System");
+    let mut above = (AREAS[system].parts[..2].iter()).flat_map(rows_of);
+    let row = above.find(|r| r.when.is_some()).unwrap();
+    let (on, off) = both_ways(row.path);
+    let mut s = showing(system, 2, &on);
+    drawn_in(&mut s, FLOATING, &on, &none(), IconSet::Solar);
+    let before = s.lay(FLOATING).start(2);
+    assert_eq!(s.scrolled().at, before);
+    drawn_in(&mut s, FLOATING, &off, &none(), IconSet::Solar);
+    let after = s.lay(FLOATING).start(2);
+    assert!(after < before, "{} took no room", row.path);
+    assert_eq!((s.part().name, s.scrolled().at), ("Disks", after));
 }
 
 fn rows_of(part: &'static Part) -> impl Iterator<Item = &'static Row> {

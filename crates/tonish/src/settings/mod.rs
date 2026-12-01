@@ -2,8 +2,9 @@
 //! right-click on the bar. They take the box they are laid out in, the
 //! window, and know nothing of windows: a sidebar with the profile, a
 //! field that finds a setting, and the areas, from `areas/`; and beside it
-//! the area that shows, one of its parts at a time under a strip of tabs,
-//! which scrolls, in `scroll.rs`. A part is groups of rows, each a setting
+//! the area that shows, as one page that scrolls, in `scroll.rs`, each of
+//! its parts under a heading where it has several, with a strip of tabs
+//! over the page that marks them. A part is groups of rows, each a setting
 //! with a slider, a toggle, a choice, a field, or a picker of how the
 //! controls look or of the font, in `fontlist.rs`. A row shows only where
 //! it applies, and says what it does only where its label can't. The
@@ -57,7 +58,7 @@ impl Settings {
     }
 
     /// For the shell's tests: row `path` in a window `size` large, on its
-    /// part and scrolled to.
+    /// area and scrolled to.
     pub(crate) fn show(&mut self, path: &str, size: (f32, f32)) {
         tests::show_on(self, size, path);
     }
@@ -185,21 +186,22 @@ pub enum Response {
     Profile(crate::profiles::Act),
 }
 
-/// The window's own state: the area and the part of it that show and how
-/// far each is scrolled, what the search holds, a slider while it is held,
-/// a picker while it is open, and what the pointer is on.
+/// The window's own state: the area that shows, the tab marked in each
+/// and how far each is scrolled, what the search holds, a slider while it
+/// is held, a picker while it is open, and what the pointer is on.
 #[derive(Debug, Default)]
 pub struct Settings {
     area: usize,
-    /// The part of each area that shows while the area does, kept while
-    /// another area shows.
+    /// The part of each area whose tab is marked, kept while another area
+    /// shows. It is stored rather than worked out from the scroll, which
+    /// would need the window's size wherever the part is asked for:
+    /// [`Settings::follow`] moves it as a hand scrolls the page.
     part: [usize; AREAS.len()],
     /// The sizes the window was last drawn at, which a press lands on.
     m: Metrics,
-    /// How far each part is scrolled, by its area and its place in it, kept
-    /// while another shows; what the search found; and the areas, in a
-    /// window too short for them all.
-    scroll: HashMap<(usize, usize), Scroll>,
+    /// How far each area is scrolled, kept while another shows; what the
+    /// search found; and the areas, in a window too short for them all.
+    scroll: [Scroll; AREAS.len()],
     found_scroll: Scroll,
     side_scroll: f32,
     /// The time the scroll last moved at, for its next step.
@@ -208,7 +210,7 @@ pub struct Settings {
     /// found by while it is not blank.
     query: String,
     /// The sidebar, folded behind its button in a narrow window, is out
-    /// over the part.
+    /// over the page.
     drawer: bool,
     /// The width of each part's name, for its tab, and of each row's label
     /// with its path after it, by the row's path, for the room that shows
@@ -394,7 +396,7 @@ impl Settings {
     /// positive, zoom the graph of the About area under the pointer, as
     /// [`Widget::zoom_panel`](crate::widgets::Widget::zoom_panel) zooms a
     /// panel's. Returns whether a graph was there, which keeps the wheel
-    /// from scrolling the part too.
+    /// from scrolling the page too.
     pub fn zoom(
         &mut self,
         at: (f32, f32),
@@ -434,7 +436,7 @@ impl Settings {
             // leaves its field, and does what it lands on besides.
             self.editing = None;
         }
-        // Folded out over the part, the sidebar goes back at a press beside
+        // Folded out over the page, the sidebar goes back at a press beside
         // it, which does no more than that.
         if self.drawer && self.folded(size) && !self.sheet_open() && hit.is_none() {
             self.drawer = false;
@@ -532,9 +534,13 @@ impl Settings {
                 self.refocus();
                 Response::Redraw
             }
-            Some(Hit::Tab(i)) if i == self.part_index() => Response::Nothing,
             Some(Hit::Tab(i)) => {
+                let start = self.lay(size).start(i);
+                if i == self.part_index() && self.scrolled().to == start {
+                    return Response::Nothing;
+                }
                 self.part[self.area] = i;
+                self.pick(start);
                 self.refocus();
                 Response::Redraw
             }

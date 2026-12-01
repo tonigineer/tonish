@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape, Window};
 
-use super::areas::{AREAS, Control, Kind, MIXED, Slider};
+use super::areas::{AREAS, Control, Kind, MIXED, Part, Slider};
 use super::layout::*;
 use super::picker::preview;
 use super::scroll::{Run, mark};
@@ -69,10 +69,15 @@ impl Settings {
         let room = self.rows_window(card, size, &laid.run);
         let shown = card.scene.set_window(Some(room));
         // What lies wholly beyond the room is left out, which of a long
-        // part is most of it.
+        // page is most of it.
         let [v0, v1] = self.view(size);
         let seen = |y0: f32, y1: f32| y1 >= v0.y && y0 <= v1.y;
         let m = self.m;
+        for &(part, h) in &laid.headings {
+            if seen(h[0].y, h[1].y) {
+                self.draw_section_heading(card, &self.area().parts[part], h);
+            }
+        }
         for (title, g) in &laid.groups {
             if !seen(g[0].y, g[1].y) {
                 continue;
@@ -111,7 +116,7 @@ impl Settings {
             let alpha = if lit { 0.5 } else { 0.28 };
             card.fill(rect(x - 1.5, a, x + 1.5, b), 1.5, card.ink(alpha));
         }
-        // After the part, which the sidebar lies over while it is folded
+        // After the page, which the sidebar lies over while it is folded
         // out.
         if self.sidebar(size) {
             carets = self.draw_side(card, size).or(carets);
@@ -140,7 +145,7 @@ impl Settings {
         self.hovered == Some(hit)
     }
 
-    /// The line over the part: the area's name, or what the search looks
+    /// The line over the page: the area's name, or what the search looks
     /// for, and before it, in a window too narrow for the sidebar, the
     /// button that brings the sidebar out.
     fn draw_title(&self, card: &mut Card, size: (f32, f32)) {
@@ -170,7 +175,7 @@ impl Settings {
     }
 
     /// The sidebar: the profile, the search and the areas, the one that
-    /// shows marked in the accent. Folded out over the part, it has a
+    /// shows marked in the accent. Folded out over the page, it has a
     /// ground of its own. Returns where the caret goes in the search's
     /// field while it is typed into, as [`Settings::draw_box`] does.
     fn draw_side(&self, card: &mut Card, size: (f32, f32)) -> Option<Vec<f32>> {
@@ -443,7 +448,7 @@ impl Settings {
         }
         let columns = self.columns(size);
         let mut named = Vec::new();
-        for s in self.shown() {
+        for s in self.shown().into_iter().flat_map(|s| s.groups) {
             let across = self.across(&s, &columns);
             for row in s.rows {
                 let words = self.words(row, across);
@@ -467,7 +472,7 @@ impl Settings {
 
     /// The room the rows show in, in the window, fading at its top while
     /// rows lie above it, and at its bottom while rows lie below, as far in
-    /// as they do, so that the fade comes as the part leaves its ends.
+    /// as they do, so that the fade comes as the page leaves its ends.
     fn rows_window(&self, card: &Card, size: (f32, f32), run: &Run) -> Window {
         let [a, b] = self.view(size);
         let at = self.scrolled().at.clamp(0.0, run.most());
@@ -541,11 +546,10 @@ impl Settings {
         );
     }
 
-    /// A strip of the area's parts over the rows, the one that shows marked
-    /// in the accent and brighter, and a widget's part by a dot, in the
-    /// accent while the bar holds the widget. A strip wider than its room
-    /// slides to keep the part that shows in sight, and fades where it runs
-    /// on.
+    /// A strip of the area's parts over the page, the one marked in the
+    /// accent and brighter, and a widget's part by a dot, in the accent
+    /// while the bar holds the widget. A strip wider than its room slides to
+    /// keep the tab marked in sight, and fades where it runs on.
     fn draw_tabs(&self, card: &mut Card, size: (f32, f32)) {
         if !self.tabbed() {
             return;
@@ -567,20 +571,8 @@ impl Settings {
         let part = self.part_index();
         for (i, (tab, &(a, _))) in self.tabs().iter().zip(&spans).enumerate() {
             let ink = card.ink(emphasis(i == part, self.lit(Hit::Tab(i))));
-            let mut x = x0 + a - slid + self.m.tab_pad();
-            if let Some(widget) = tab.widget.filter(|_| marked(tab)) {
-                let color = if self.place_of(widget) > 0 {
-                    card.accent(1.0)
-                } else {
-                    card.ink(0.25)
-                };
-                card.scene.push(Circle {
-                    center: card.at(x + 3.0, middle),
-                    r: 3.0,
-                    color,
-                });
-                x += TAB_MARK;
-            }
+            let x = x0 + a - slid + self.m.tab_pad();
+            let x = x + self.draw_dot(card, tab, (x, middle));
             card.write(
                 tab.name,
                 card.at(x, middle),
@@ -598,6 +590,46 @@ impl Settings {
         );
         card.fill(under, 1.0, card.accent(1.0));
         card.scene.set_window(shown);
+    }
+
+    /// Before the name of a widget's part, on its tab and on its heading, a
+    /// dot from `x` across, level with `middle`, in the accent while the bar
+    /// holds the widget. Returns the room it takes before the name: none on
+    /// another part.
+    fn draw_dot(&self, card: &mut Card, part: &Part, (x, middle): (f32, f32)) -> f32 {
+        let Some(widget) = part.widget.filter(|_| marked(part)) else {
+            return 0.0;
+        };
+        let color = if self.place_of(widget) > 0 {
+            card.accent(1.0)
+        } else {
+            card.ink(0.25)
+        };
+        card.scene.push(Circle {
+            center: card.at(x + 3.0, middle),
+            r: 3.0,
+            color,
+        });
+        TAB_MARK
+    }
+
+    /// The heading of `part`'s section of the page, in `[a, b]`: its name,
+    /// a step larger than its tab's, the dot of a widget's part before it,
+    /// and after it a faint line on to the column's end, as under the
+    /// strip.
+    fn draw_section_heading(&self, card: &mut Card, part: &Part, [a, b]: [Point; 2]) {
+        let middle = (a.y + b.y) / 2.0;
+        let x = a.x + self.draw_dot(card, part, (a.x, middle));
+        let size = self.m.heading_text();
+        let at = card.at(x, middle);
+        card.write(part.name, at, Align::Start, size, card.ink(0.9));
+        let start = x + card.pen.width(part.name, size) + self.m.tab_pad() * 2.0;
+        // Level with the middle of the name's capitals, which sit a little
+        // above the middle of its line.
+        let y = card.pen.capitals(middle, size).round();
+        if start < b.x {
+            card.fill(rect(start, y, b.x, y + 1.0), 0.0, card.ink(0.08));
+        }
     }
 }
 

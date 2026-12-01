@@ -1,5 +1,6 @@
-//! The areas in the sidebar and their parts as tabs, the sidebar folded in
-//! a narrow window, the groups' columns in a wide one, and scrolling.
+//! The areas in the sidebar, and their parts on one page, each under its
+//! heading and with a tab in the strip over it; the sidebar folded in a
+//! narrow window, the groups' columns in a wide one, and scrolling.
 
 use std::collections::HashMap;
 
@@ -151,8 +152,132 @@ fn on_the_bar_starts_with_the_widget_s_part_of_the_bar_and_its_capsule() {
     assert_eq!(placed, want);
 }
 
+/// On every area with tabs, in every window: a heading for each part, in
+/// the parts' order, across the whole column; each part's groups between
+/// its heading and the next; and more room between two parts than between
+/// two groups.
 #[test]
-fn a_click_on_an_area_shows_the_part_it_last_showed_and_on_a_tab_that_part() {
+fn every_part_of_an_area_follows_the_one_before_under_its_heading() {
+    let config = Config::default();
+    for size in [size(), FLOATING, NARROW] {
+        for (a, area) in AREAS.iter().enumerate() {
+            if area.parts.len() == 1 {
+                continue;
+            }
+            let s = showing(a, 0, &config);
+            let laid = s.lay(size);
+            let of = format!("{} in {size:?}", area.name);
+            let parts: Vec<_> = laid.headings.iter().map(|&(part, _)| part).collect();
+            assert_eq!(parts, (0..area.parts.len()).collect::<Vec<_>>(), "{of}");
+            let columns = s.columns(size);
+            let across = (columns[0].0, columns[columns.len() - 1].1);
+            let [v0, _] = s.view(size);
+            assert_eq!(laid.headings[0].1[0].y, v0.y, "{of}");
+            for (i, &(part, [h0, h1])) in laid.headings.iter().enumerate() {
+                let of = format!("{} of {of}", area.parts[part].name);
+                assert_eq!((h0.x, h1.x), across, "{of}");
+                assert_eq!(h1.y - h0.y, m().heading(), "{of}");
+                let next = laid.headings.get(i + 1).map(|(_, [n0, _])| n0.y);
+                // The part's groups, and the motions' animation in the part
+                // that holds it.
+                let mut boxes: Vec<_> = (laid.rows.iter())
+                    .filter(|p| place(p.row.path).1 == part)
+                    .map(|p| p.group)
+                    .collect();
+                boxes.extend(
+                    laid.stage
+                        .filter(|[a, b]| a.y >= h1.y && next.is_none_or(|n| b.y <= n)),
+                );
+                let top = boxes.iter().map(|[a, _]| a.y).fold(f32::MAX, f32::min);
+                let bottom = boxes.iter().map(|[_, b]| b.y).fold(f32::MIN, f32::max);
+                assert_eq!(top, h1.y, "{of} starts under its heading");
+                if let Some(n) = next {
+                    let gap = n - bottom;
+                    assert!((gap - m().section_gap()).abs() < 0.01, "{of}: {gap}");
+                    assert!(m().section_gap() > m().gap());
+                }
+            }
+        }
+    }
+}
+
+/// Its title already names its one part.
+#[test]
+fn an_area_of_one_part_has_no_heading_and_starts_at_its_top() {
+    let config = Config::default();
+    for (a, area) in AREAS.iter().enumerate() {
+        if area.parts.len() > 1 {
+            continue;
+        }
+        let s = showing(a, 0, &config);
+        let laid = s.lay(FLOATING);
+        assert!(laid.headings.is_empty(), "{}", area.name);
+        let top = (laid.groups.iter()).fold(f32::MAX, |y, (_, [g, _])| y.min(g.y));
+        assert_eq!(top, s.view(FLOATING)[0].y, "{}", area.name);
+        assert_eq!(laid.start(0), 0.0);
+    }
+}
+
+/// From the GPU's heading on System, with the GPU on the bar and the disks
+/// off it: each heading in sight has its name, a step larger than a label,
+/// after its widget's dot, in the accent while the bar holds the widget,
+/// and a faint line from past the name to the column's end.
+#[test]
+fn a_part_s_heading_is_its_name_after_its_widget_s_dot_and_a_faint_line() {
+    let mut config = Config::default();
+    config.widgets.left = vec!["gpu".into()];
+    config.widgets.center.clear();
+    config.widgets.right.clear();
+    let mut s = showing(area("System"), 1, &config);
+    let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    let theme = crate::theme::Theme::builtin();
+    let laid = s.lay(SCREEN);
+    let [v0, v1] = s.view(SCREEN);
+    let in_sight: Vec<_> = (laid.headings.iter())
+        .filter(|(_, [a, b])| a.y >= v0.y && b.y <= v1.y)
+        .collect();
+    let names: Vec<_> = in_sight
+        .iter()
+        .map(|(p, _)| s.area().parts[*p].name)
+        .collect();
+    assert_eq!(names, ["GPU", "Disks"]);
+    for &&(part, [h0, h1]) in &in_sight {
+        let name = s.area().parts[part].name;
+        let inside = |[a, b]: [Point; 2]| {
+            a.x >= h0.x - 1.0 && b.x <= h1.x + 1.0 && a.y >= h0.y && b.y <= h1.y
+        };
+        let ink = if name == "GPU" {
+            theme.primary.alpha(1.0)
+        } else {
+            theme.on_surface.alpha(0.25)
+        };
+        let dot = (scene.shapes.iter())
+            .find(|sh| sh.color() == ink && inside(sh.bounds()))
+            .unwrap_or_else(|| panic!("{name} has no dot"))
+            .bounds();
+        assert_eq!(dot[1].x - dot[0].x, 6.0, "{name}'s dot");
+        let faint = theme.on_surface.alpha(0.08);
+        let line = (scene.shapes.iter())
+            .find(|sh| sh.color() == faint && inside(sh.bounds()))
+            .unwrap_or_else(|| panic!("{name} has no line"))
+            .bounds();
+        assert!((line[1].x - h1.x).abs() <= 1.0, "{name}'s line to the end");
+        let Some(at) = written(&scene, name, m().heading_text()) else {
+            continue;
+        };
+        let [n0, n1] = *(at.iter().find(|&&r| inside(r)))
+            .unwrap_or_else(|| panic!("{name} is not written in its heading: {at:?}"));
+        assert!(n0.x >= dot[1].x && n1.x < line[0].x, "{name} between");
+    }
+    assert!(m().heading_text() > m().label());
+}
+
+/// Every tab of System in turn, back to the first and on again: the page
+/// glides to its part's heading, right under the strip, or as near as the
+/// page's end lets it, and the tab stays marked. Another area and back,
+/// the area is where it was.
+#[test]
+fn a_click_on_a_tab_brings_its_part_s_heading_under_the_strip_and_marks_it() {
     let mut s = Settings::default();
     let config = Config::default();
     assert_eq!(
@@ -164,11 +289,27 @@ fn a_click_on_an_area_shows_the_part_it_last_showed_and_on_a_tab_that_part() {
     assert_eq!((s.area().name, s.part().name), ("System", "CPU & Memory"));
     let tabs = s.tab_rects(size());
     assert_eq!(tabs.len(), 5);
-    let updates = middle(tabs[3].1);
-    assert_eq!(press(&mut s, updates, &config), Response::Redraw);
-    assert_eq!(s.part().name, "Updates");
-    // The tab of the part that shows has nothing left to do.
-    assert_eq!(press(&mut s, updates, &config), Response::Nothing);
+    let [v0, _] = s.view(size());
+    let mut short = 0;
+    for i in [1, 2, 3, 4, 0, 3] {
+        assert_eq!(press(&mut s, middle(tabs[i].1), &config), Response::Redraw);
+        let laid = s.lay(size());
+        assert_eq!((s.part_index(), s.scrolled().to), (i, laid.start(i)));
+        glided(&mut s, size());
+        let laid = s.lay(size());
+        let [h0, _] = laid.headings[i].1;
+        let at = s.scrolled().at;
+        let name = s.part().name;
+        if at < laid.run.most() {
+            assert_eq!(h0.y, v0.y, "{name}'s heading under the strip");
+        } else {
+            assert!(h0.y >= v0.y, "{name}'s heading in sight");
+            short += 1;
+        }
+        assert_eq!(s.part_index(), i, "{name} marked");
+    }
+    assert!(short > 0, "a part near the end, whose heading stays below");
+    let (part, scrolled) = (s.part_index(), s.scrolled());
     let clock = middle(s.area_rect(area("Clock"), size()));
     press(&mut s, clock, &config);
     assert_eq!(s.part().name, "Clock");
@@ -176,13 +317,223 @@ fn a_click_on_an_area_shows_the_part_it_last_showed_and_on_a_tab_that_part() {
         s.tab_rects(size()).is_empty(),
         "an area of one part shows no tabs"
     );
-    // Away and back, the area shows the part it showed.
     press(&mut s, system, &config);
-    assert_eq!((s.area().name, s.part().name), ("System", "Updates"));
+    assert_eq!(s.area().name, "System");
+    assert_eq!((s.part_index(), s.scrolled()), (part, scrolled));
+}
+
+/// On System, from the page's top on to Disks' heading, past the GPU's, a
+/// frame of a 60 Hz monitor at a time.
+#[test]
+fn a_tab_s_glide_eases_to_its_part_and_keeps_its_tab_marked_on_the_way() {
+    let config = Config::default();
+    let mut s = showing(area("System"), 0, &config);
+    let win = window(SCREEN);
+    let disks = amid(s.tab_rects(SCREEN)[2].1);
+    assert_eq!(
+        s.press(disks, win, &config, SCREEN, &none()),
+        Response::Redraw
+    );
+    let start = s.lay(SCREEN).start(2);
+    assert!(start > s.lay(SCREEN).start(1), "past the GPU's heading");
+    assert_eq!((s.scrolled().at, s.scrolled().to), (0.0, start));
+    assert!(s.moving(), "it glides");
+    let mut last = 0.0;
+    let frames = glide_on(&mut s, SCREEN, |s| {
+        let at = s.scrolled().at;
+        assert!(at > last && at <= start, "{last} to {at}");
+        assert_eq!(s.part().name, "Disks", "at {at}");
+        last = at;
+    });
+    assert!(frames > 2, "it glides rather than leaps: {frames}");
+    assert!(frames < 40, "it arrives as a notch does: {frames}");
+    assert_eq!(s.scrolled().at, start);
 }
 
 #[test]
-fn each_part_keeps_its_own_scroll() {
+fn a_click_on_the_tab_marked_brings_its_heading_back_and_else_does_nothing() {
+    let config = Config::default();
+    let mut s = showing(area(APPS), 0, &config);
+    let win = window(FLOATING);
+    let over = amid(s.view(FLOATING));
+    let tabs = s.tab_rects(FLOATING);
+    let [launcher, tray] = [0, 1].map(|i| amid(tabs[i].1));
+    let click = |s: &mut Settings, at| s.press(at, win, &config, SCREEN, &none());
+    assert_eq!(click(&mut s, launcher), Response::Nothing);
+    assert_eq!(click(&mut s, tray), Response::Redraw);
+    glided(&mut s, FLOATING);
+    let start = s.lay(FLOATING).start(1);
+    assert_eq!(s.scrolled().at, start);
+    assert_eq!(click(&mut s, tray), Response::Nothing);
+    // A little on, the tray's part still at the top, its tab glides back.
+    assert!(s.scroll(over, win, Wheel::Pixels(30.0), &none()));
+    assert_eq!(s.part().name, "Tray");
+    assert_eq!(click(&mut s, tray), Response::Redraw);
+    assert_eq!(s.scrolled().to, start);
+    glided(&mut s, FLOATING);
+    assert_eq!(s.scrolled().at, start);
+}
+
+/// Where none of a part's rows applies, the part has no heading, and its
+/// tab, which stays, goes to where the next part starts.
+#[test]
+fn a_tab_whose_part_has_no_row_that_applies_goes_to_where_the_next_part_starts() {
+    let config = Config::default();
+    let apps = showing(area(APPS), 0, &config);
+    let tray = &apps.area().parts[1];
+    let mut s = Settings {
+        left_out: (tray.groups.iter().flat_map(|g| g.rows))
+            .map(|r| r.path)
+            .collect(),
+        area: apps.area,
+        ..Settings::default()
+    };
+    let laid = s.lay(FLOATING);
+    let parts: Vec<_> = laid.headings.iter().map(|&(part, _)| part).collect();
+    assert_eq!(parts, [0, 2]);
+    let tabs = s.tab_rects(FLOATING);
+    assert_eq!(tabs.len(), 3);
+    let win = window(FLOATING);
+    let at = amid(tabs[1].1);
+    assert_eq!(s.press(at, win, &config, SCREEN, &none()), Response::Redraw);
+    let next = laid.starts[1].1.min(laid.run.most());
+    assert_eq!((s.part().name, s.scrolled().to), ("Tray", next));
+}
+
+/// The tab marked as the page shows in a window `size` large, checked to
+/// be that of the last part whose heading has come up to the strip, or
+/// once the page is at its end, the last part's.
+fn marked_at_the_top(s: &Settings, size: (f32, f32)) -> usize {
+    let laid = s.lay(size);
+    let [v0, _] = s.view(size);
+    let part = s.part_index();
+    let up = |p: usize| laid.headings[p].1[0].y <= v0.y + 1.0;
+    let at = s.scrolled().at;
+    if at >= laid.run.most() {
+        assert_eq!(part, laid.headings.len() - 1, "at the end");
+    } else {
+        assert!(up(part), "{part}'s heading below the strip at {at}");
+        let next = laid.headings.get(part + 1);
+        assert!(next.is_none() || !up(part + 1), "{part} at {at}");
+    }
+    part
+}
+
+/// `part` after the tabs marked so far, unless it is the last of them.
+fn note(seen: &mut Vec<usize>, part: usize) {
+    if seen.last() != Some(&part) {
+        seen.push(part);
+    }
+}
+
+/// By a touchpad and the scrollbar down the page, and by the wheel back
+/// up.
+#[test]
+fn the_tab_marked_follows_the_part_at_the_top_as_the_page_scrolls() {
+    let config = Config::default();
+    let mut s = showing(area("System"), 0, &config);
+    let win = window(FLOATING);
+    let over = amid(s.view(FLOATING));
+    let mut seen = vec![0];
+    while s.scroll(over, win, Wheel::Pixels(37.0), &none()) {
+        note(&mut seen, marked_at_the_top(&s, FLOATING));
+    }
+    assert_eq!(seen, [0, 1, 2, 3, 4], "by a touchpad");
+    let mut seen = vec![4];
+    while s.scrolled().at > 0.0 {
+        s.scroll(over, win, Wheel::Steps(-1.0), &none());
+        // A frame or two on between two notches, as a hand turns it.
+        let mut now = Instant::now();
+        for _ in 0..2 {
+            now += std::time::Duration::from_micros(16_667);
+            s.advance(now, FLOATING);
+            note(&mut seen, marked_at_the_top(&s, FLOATING));
+        }
+    }
+    glide_on(&mut s, FLOATING, |s| {
+        note(&mut seen, marked_at_the_top(s, FLOATING));
+    });
+    assert_eq!(seen, [4, 3, 2, 1, 0], "by the wheel");
+    let mut seen = vec![0];
+    let (a, b) = s.rows_thumb(FLOATING).unwrap();
+    let [r0, r1] = s.rows_bar(FLOATING);
+    let x = (r0.x + r1.x) / 2.0;
+    assert_eq!(
+        s.press((x, (a + b) / 2.0), win, &config, SCREEN, &none()),
+        Response::Redraw
+    );
+    for y in (r0.y as usize..r1.y as usize + 20).step_by(3) {
+        s.drag((x, y as f32), win);
+        note(&mut seen, marked_at_the_top(&s, FLOATING));
+    }
+    s.release(&config);
+    assert_eq!(seen, [0, 1, 2, 3, 4], "by the scrollbar");
+}
+
+/// Though the last part's heading never comes up to the strip, where the
+/// page's end shows more than the last part.
+#[test]
+fn scrolled_to_the_end_the_last_tab_is_marked() {
+    let config = Config::default();
+    let mut s = showing(area("System"), 0, &config);
+    let win = window(SCREEN);
+    let over = amid(s.view(SCREEN));
+    let laid = s.lay(SCREEN);
+    let most = laid.run.most();
+    let last = laid.headings.len() - 1;
+    assert!(laid.start(last) == most && laid.starts[last].1 > most);
+    s.scroll(over, win, Wheel::Pixels(most - 1.0), &none());
+    assert_ne!(s.part_index(), last);
+    s.scroll(over, win, Wheel::Pixels(1.0), &none());
+    assert_eq!(s.part().name, "OS Logo");
+    let [v0, _] = s.view(SCREEN);
+    assert!(s.lay(SCREEN).headings[last].1[0].y > v0.y);
+}
+
+/// On System, Updates, whose heading the page can't bring up to the strip,
+/// keeps its tab marked at the page's end, where a hand would mark OS Logo,
+/// until a hand scrolls the page.
+#[test]
+fn a_part_near_the_end_stays_marked_after_its_tab_s_click_until_the_page_is_scrolled() {
+    let config = Config::default();
+    let mut s = showing(area("System"), 0, &config);
+    let win = window(SCREEN);
+    let over = amid(s.view(SCREEN));
+    let tabs = s.tab_rects(SCREEN);
+    let updates = amid(tabs[3].1);
+    assert_eq!(
+        s.press(updates, win, &config, SCREEN, &none()),
+        Response::Redraw
+    );
+    glided(&mut s, SCREEN);
+    let laid = s.lay(SCREEN);
+    assert!(laid.starts[3].1 > laid.run.most());
+    assert_eq!(s.scrolled().at, laid.run.most());
+    assert_eq!(s.part().name, "Updates");
+    // A notch on at the end moves nothing, and leaves it.
+    assert!(!s.scroll(over, win, Wheel::Steps(1.0), &none()));
+    assert_eq!(s.part().name, "Updates");
+    // A notch back, and the part at the top is marked.
+    assert!(s.scroll(over, win, Wheel::Steps(-1.0), &none()));
+    glided(&mut s, SCREEN);
+    assert_eq!(s.part().name, "Disks");
+    // And OS Logo, at the same end, is marked by its own tab.
+    let logo = amid(tabs[4].1);
+    assert_eq!(
+        s.press(logo, win, &config, SCREEN, &none()),
+        Response::Redraw
+    );
+    glided(&mut s, SCREEN);
+    assert_eq!(s.part().name, "OS Logo");
+    assert_eq!(
+        s.press(updates, win, &config, SCREEN, &none()),
+        Response::Redraw
+    );
+    assert_eq!(s.part().name, "Updates");
+}
+
+#[test]
+fn each_area_keeps_its_own_scroll() {
     let config = Config::default();
     let apps = area(APPS);
     let mut s = showing(apps, 0, &config);
@@ -190,23 +541,60 @@ fn each_part_keeps_its_own_scroll() {
     let over = amid(s.view(FLOATING));
     assert!(s.scroll(over, win, Wheel::Pixels(120.0), &none()));
     assert_eq!(s.scrolled(), still(120.0));
-    // The tray's part starts at its top, and scrolls by itself.
-    let tray = amid(s.tab_rects(FLOATING)[1].1);
-    s.press(tray, win, &config, SCREEN, &none());
-    assert_eq!((s.part().name, s.scrolled()), ("Tray", Scroll::default()));
-    assert!(s.scroll(over, win, Wheel::Pixels(40.0), &none()));
-    let launcher = amid(s.tab_rects(FLOATING)[0].1);
-    s.press(launcher, win, &config, SCREEN, &none());
-    assert_eq!(s.scrolled(), still(120.0));
-    // Through another area too.
+    let click = |s: &mut Settings, at| s.press(at, win, &config, SCREEN, &none());
     let clock = amid(s.area_rect(area("Clock"), FLOATING));
-    s.press(clock, win, &config, SCREEN, &none());
+    click(&mut s, clock);
     assert_eq!(s.scrolled(), Scroll::default());
     let back = amid(s.area_rect(apps, FLOATING));
-    s.press(back, win, &config, SCREEN, &none());
+    click(&mut s, back);
     assert_eq!((s.part().name, s.scrolled()), ("Launcher", still(120.0)));
-    s.press(tray, win, &config, SCREEN, &none());
-    assert_eq!(s.scrolled(), still(40.0));
+    // A tab's part, through another area with tabs.
+    let tray = amid(s.tab_rects(FLOATING)[1].1);
+    click(&mut s, tray);
+    glided(&mut s, FLOATING);
+    let (part, scrolled) = (s.part_index(), s.scrolled());
+    assert_eq!(
+        (s.part().name, scrolled.at),
+        ("Tray", s.lay(FLOATING).start(1))
+    );
+    let system = amid(s.area_rect(area("System"), FLOATING));
+    click(&mut s, system);
+    assert_eq!((s.part_index(), s.scrolled()), (0, Scroll::default()));
+    click(&mut s, back);
+    assert_eq!((s.part_index(), s.scrolled()), (part, scrolled));
+}
+
+/// However far the page scrolls, the strip is where it was, and only its
+/// tabs take a press there, never a row scrolled up under it.
+#[test]
+fn the_tabs_stay_where_they_are_however_far_the_page_scrolls() {
+    let config = Config::default();
+    let mut s = showing(area("System"), 0, &config);
+    let win = window(FLOATING);
+    let over = amid(s.view(FLOATING));
+    assert_eq!(s.strip(FLOATING), 0.0, "the strip fits");
+    let tabs = s.tab_rects(FLOATING);
+    let (x0, x1) = s.column(FLOATING);
+    let [v0, _] = s.view(FLOATING);
+    let mut steps = 0;
+    while s.scroll(over, win, Wheel::Pixels(41.0), &none()) {
+        steps += 1;
+        assert_eq!(s.tab_rects(FLOATING), tabs);
+        for (i, r) in &tabs {
+            assert_eq!(s.hit(amid(*r), FLOATING, &none()), Some(Hit::Tab(*i)));
+        }
+        for x in (x0 as usize..x1 as usize).step_by(5) {
+            for y in [m().top() + 1.0, v0.y - 1.0] {
+                let hit = s.hit((x as f32, y), FLOATING, &none());
+                assert!(
+                    matches!(hit, None | Some(Hit::Tab(_))),
+                    "{hit:?} at {x}, {y} scrolled {}",
+                    s.scrolled().at
+                );
+            }
+        }
+    }
+    assert!(steps > 50, "{steps}");
 }
 
 #[test]
@@ -322,7 +710,7 @@ fn under_the_bar_s_widgets_the_groups_keep_their_order_down_the_columns() {
     // The split is reckoned from the heights the groups are laid at.
     for size in [SCREEN, FLOATING] {
         let laid = s.lay(size).groups;
-        let shown = s.shown();
+        let shown: Vec<_> = s.shown().into_iter().flat_map(|s| s.groups).collect();
         assert_eq!(laid.len(), shown.len());
         for (g, (title, [a, b])) in shown.iter().zip(laid).skip(1) {
             let reckoned = s.group_height(g, s.columns(size)[0]);
@@ -332,7 +720,7 @@ fn under_the_bar_s_widgets_the_groups_keep_their_order_down_the_columns() {
 }
 
 #[test]
-fn the_part_stops_at_its_width_in_a_wide_window() {
+fn the_page_stops_at_its_width_in_a_wide_window() {
     let wide = (3840.0, 2160.0);
     let config = Config::default();
     let mut seen = 0;
@@ -384,22 +772,20 @@ fn every_row_that_applies_scrolls_into_sight() {
 }
 
 #[test]
-fn the_wheel_scrolls_the_part_and_the_rows_out_of_sight_take_no_press() {
+fn the_wheel_scrolls_the_page_and_the_rows_out_of_sight_take_no_press() {
     let config = Config::default();
     let mut s = showing(area(APPS), 0, &config);
     let win = window(FLOATING);
     let over = amid(s.view(FLOATING));
     let most = s.lay(FLOATING).run.most();
-    assert!(
-        most > 2.0 * NOTCH,
-        "the launcher's part is longer than the window"
-    );
+    assert!(most > 2.0 * NOTCH, "the page is longer than the window");
     // A notch eases on, a touchpad follows the hand at once, and neither
     // goes past either end.
     assert!(s.scroll(over, win, Wheel::Steps(2.0), &none()));
     let eased = Scroll {
         at: 0.0,
         to: 2.0 * NOTCH,
+        picked: false,
     };
     assert_eq!(s.scrolled(), eased);
     assert!(s.moving());
@@ -439,8 +825,9 @@ fn in_a_window_too_short_for_them_the_areas_scroll_under_the_pointer() {
         "About is out of sight"
     );
     let over = (amid(s.areas_view(short)).0, v0.y + 20.0);
+    let page = s.scrolled();
     assert!(s.scroll(over, win, Wheel::Steps(1000.0), &none()));
-    assert_eq!(s.scrolled(), Scroll::default(), "the part stays");
+    assert_eq!(s.scrolled(), page, "the page stays");
     let about = s.area_rect(last, short);
     assert!(about[1].y <= v1.y + 0.5);
     assert_eq!(s.hit(amid(about), short, &none()), Some(Hit::Area(last)));
@@ -453,14 +840,16 @@ fn in_a_window_too_short_for_them_the_areas_scroll_under_the_pointer() {
     ));
     // Where every area fits, the wheel over them scrolls nothing.
     let mut s = showing(area(APPS), 0, &Config::default());
+    let page = s.scrolled();
     assert!(!s.scroll(over, window(FLOATING), Wheel::Steps(2.0), &none()));
-    assert_eq!(s.scrolled(), Scroll::default());
+    assert_eq!(s.scrolled(), page);
 }
 
-/// At the shipped font the tabs fit every window; at twice its size, a
-/// narrow window's strip has to slide for the later ones.
+/// Each part marked as its tab's click leaves it. At the shipped font the
+/// tabs fit every window; at twice its size, a narrow window's strip has
+/// to slide for the later ones.
 #[test]
-fn the_tab_of_the_part_that_shows_is_whole_in_the_strip_whatever_the_window() {
+fn the_tab_marked_is_whole_in_the_strip_whatever_the_window() {
     let mut slid = false;
     for font in [13.0, 26.0] {
         let mut config = Config::default();
@@ -497,10 +886,10 @@ fn the_tab_of_the_part_that_shows_is_whole_in_the_strip_whatever_the_window() {
 }
 
 #[test]
-fn the_part_s_scrollbar_shows_while_it_scrolls_and_a_drag_on_it_scrolls_the_part() {
+fn the_page_s_scrollbar_shows_while_it_scrolls_and_a_drag_on_it_scrolls_the_page() {
     let config = Config::default();
     let clock = showing(area("Clock"), 0, &config);
-    assert_eq!(clock.rows_thumb(size()), None, "the clock's part fits");
+    assert_eq!(clock.rows_thumb(size()), None, "the clock's page fits");
     let mut s = showing(area(APPS), 0, &config);
     let win = window(FLOATING);
     let (a, b) = s.rows_thumb(FLOATING).unwrap();

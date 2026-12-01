@@ -185,7 +185,7 @@ fn a_press_in_the_window_reaches_the_settings() {
     };
     shell.pressed(bar(), (960.0, 20.0), Button::Right);
     let large = (1600.0, 900.0);
-    // Drawn on its part first, which measures what each row says in the
+    // Drawn on its page first, which measures what each row says in the
     // font, and moves the rows below to make room for the lines.
     shell.settings.show("widgets.capsule.show", large);
     draw_window(&mut shell, large);
@@ -214,7 +214,7 @@ fn a_press_in_the_window_reaches_the_settings() {
 }
 
 #[test]
-fn the_wheel_over_the_window_scrolls_the_part_it_shows() {
+fn the_wheel_over_the_window_scrolls_the_page_it_shows() {
     let mut shell = settings_opened(800.0);
     let size = window_size(&shell);
     shell.settings.show("launcher.width", size);
@@ -229,7 +229,7 @@ fn the_wheel_over_the_window_scrolls_the_part_it_shows() {
     assert!(!shell.animating(WINDOW), "at its top, at once");
 }
 
-/// As on a widget's panel. The wheel alone scrolls the part, over a graph
+/// As on a widget's panel. The wheel alone scrolls the page, over a graph
 /// as anywhere on the window.
 #[test]
 fn shift_and_the_wheel_over_a_plot_zoom_it_and_the_wheel_alone_scrolls() {
@@ -245,7 +245,7 @@ fn shift_and_the_wheel_over_a_plot_zoom_it_and_the_wheel_alone_scrolls() {
     assert!(!shell.animating(WINDOW));
     shell.scrolled(WINDOW, fps, Scroll::Steps(-1.0), Some(false));
     assert_eq!(shell.settings.plot_span(0).0, MINUTE, "not zoomed");
-    assert!(shell.animating(WINDOW), "the part eases up instead");
+    assert!(shell.animating(WINDOW), "the page eases up instead");
 }
 
 /// As in a window that doesn't have the keyboard. Beside the graphs, that

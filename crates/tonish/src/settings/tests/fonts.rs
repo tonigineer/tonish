@@ -38,16 +38,16 @@ fn the_font_s_button_opens_the_list_and_a_family_in_it_sets_it() {
 }
 
 #[test]
-fn the_wheel_scrolls_the_list_while_it_is_open_and_not_the_part() {
+fn the_wheel_scrolls_the_list_while_it_is_open_and_not_the_page() {
     let mut s = Settings::default();
     let config = Config::default();
     opened(&mut s, &config);
-    let part = s.scrolled();
+    let page = s.scrolled();
     let list = s.list(size());
     let at = middle(list.rect);
     s.scroll(at, card(), Wheel::Steps(1.0), &none());
     assert_eq!(s.font_list, Some((3.0 * list.item).min(list.most())));
-    assert_eq!(s.scrolled(), part);
+    assert_eq!(s.scrolled(), page);
 }
 
 #[test]

@@ -170,11 +170,10 @@ impl Settings {
     /// where the editor shows.
     fn note_width(&self, size: (f32, f32)) -> Option<f32> {
         let columns = self.columns(size);
-        let shown = self.shown();
-        let s = shown
-            .iter()
+        let s = (self.shown().into_iter())
+            .flat_map(|s| s.groups)
             .find(|s| s.rows.iter().any(|r| matches!(r.control, Control::Arrange)))?;
-        let (x0, x1) = self.arrangement(self.across(s, &columns)).palette;
+        let (x0, x1) = self.arrangement(self.across(&s, &columns)).palette;
         Some(x1 - x0 - 2.0 * self.m.inset())
     }
 

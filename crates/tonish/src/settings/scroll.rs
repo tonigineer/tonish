@@ -1,11 +1,12 @@
-//! How far what the window shows is scrolled: the part of an area, each of
+//! How far what the window shows is scrolled: an area's page, each of
 //! which keeps its own while another shows, what the search found, and the
-//! areas in a window too short for them all. A wheel's notch eases there;
-//! a touchpad follows the fingers.
+//! areas in a window too short for them all. A wheel's notch and a tab's
+//! click ease there; a touchpad follows the fingers.
 //!
-//! The strip of tabs over a part's rows marks the part that shows, and
-//! where it is wider than its room, slides to keep that mark in the room's
-//! middle, but never past either end, so that any number of tabs fits.
+//! The strip of tabs over the page marks the part at its top, or the part
+//! a tab's click picked, and where it is wider than its room, slides to
+//! keep that mark in the room's middle, but never past either end, so that
+//! any number of tabs fits.
 
 use std::time::Instant;
 
@@ -22,11 +23,16 @@ pub(super) const NOTCH: f32 = 56.0;
 const EASE: f32 = 0.05;
 
 /// How far what shows is scrolled, from its top, and where it eases to
-/// after a wheel's notch.
+/// after a wheel's notch or a tab's click.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Scroll {
     pub(super) at: f32,
     pub(super) to: f32,
+    /// A tab's click sent it to its part, whose tab stays marked until a
+    /// hand scrolls the page, though another part shows at the top: as a
+    /// short last part does, whose heading the page never brings up to the
+    /// strip.
+    pub(super) picked: bool,
 }
 
 /// From `at`, `dt` seconds on toward `to`, slowing as it nears it, and
@@ -110,8 +116,8 @@ pub(super) fn dragged(track: (f32, f32), long: f32, y: f32, most: f32) -> f32 {
 }
 
 impl Settings {
-    /// What shows eases to where a wheel sent it, or the marker of where a
-    /// widget dragged would go eases to its gap.
+    /// What shows eases to where a wheel or a tab sent it, or the marker of
+    /// where a widget dragged would go eases to its gap.
     pub fn moving(&self) -> bool {
         self.scrolled().moving() || self.gliding()
     }
@@ -155,20 +161,27 @@ impl Settings {
             self.side_scroll = (before + dy).clamp(0.0, self.areas_most(size));
             self.side_scroll != before
         } else {
-            let run = self.lay(size).run;
-            let most = run.most();
+            let laid = self.lay(size);
+            let most = laid.run.most();
             let s = self.scrolled();
             let mut now = s;
             match by {
                 Wheel::Steps(n) => now.to = (s.to + n * NOTCH).clamp(0.0, most),
                 Wheel::Pixels(dy) => now.jump((s.at + dy).clamp(0.0, most)),
             }
-            now.settle(&run);
+            now.settle(&laid.run);
+            let moved = (now.at, now.to) != (s.at, s.to);
             if now.moving() && !s.moving() {
                 self.stepped = Some(Instant::now());
             }
+            if moved {
+                now.picked = false;
+            }
             *self.scrolled_mut() = now;
-            now != s
+            if moved {
+                self.follow(&laid);
+            }
+            moved
         };
         // What is under the pointer moved under it.
         if moved {
@@ -183,28 +196,61 @@ impl Settings {
         let Some((a, b)) = self.rows_thumb(size) else {
             return false;
         };
-        let run = self.lay(size).run;
+        let laid = self.lay(size);
         let [v0, v1] = self.view(size);
         let s = self.scrolled_mut();
-        let at = dragged((v0.y, v1.y), b - a, y, run.most());
-        let moved = s.at != at;
+        let at = dragged((v0.y, v1.y), b - a, y, laid.run.most());
+        let moved = (s.at, s.to) != (at, at);
         s.jump(at);
+        if moved {
+            s.picked = false;
+            self.follow(&laid);
+        }
         moved
+    }
+
+    /// The page eases to `start`, a tab's part's, as after a wheel's notch,
+    /// so that the way it goes shows, and that tab stays marked until a
+    /// hand scrolls the page.
+    pub(super) fn pick(&mut self, start: f32) {
+        let s = self.scrolled_mut();
+        let was = s.moving();
+        s.to = start;
+        s.picked = true;
+        if s.moving() && !was {
+            self.stepped = Some(Instant::now());
+        }
     }
 
     /// One frame on at `now`, in a window `size` large: the scroll eases
     /// on, within how far what shows scrolls, and the marker toward its gap.
     pub(super) fn advance(&mut self, now: Instant, size: (f32, f32)) {
-        let run = self.lay(size).run;
+        let laid = self.lay(size);
+        let part = self.part_index();
         let since = self.stepped.unwrap_or(now);
         // A long wait, as for a frame the compositor held back, ends the
         // way rather than leaping most of it in one step.
         let dt = now.saturating_duration_since(since).as_secs_f32().min(0.1);
         let s = self.scrolled_mut();
-        if s.moving() {
+        let eased = s.moving();
+        if eased {
             s.step(dt);
         }
-        s.settle(&run);
+        s.settle(&laid.run);
+        if s.picked {
+            // A part picked stays at its heading while the rows above it
+            // settle: they are reckoned before they are measured in the
+            // font, as they are in an area opened from the bar's editor,
+            // and a row that stops applying moves every part under it.
+            let start = laid.start(part);
+            if s.moving() {
+                s.to = start;
+            } else {
+                s.jump(start);
+            }
+        } else if eased {
+            self.follow(&laid);
+        }
         self.glide(dt);
         self.stepped = Some(now);
         self.side_scroll = self.side_scroll.clamp(0.0, self.areas_most(size));
@@ -264,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn the_mark_is_under_the_tab_of_the_part_that_shows() {
+    fn the_mark_is_under_the_tab_of_the_part_marked() {
         let spans = [(0.0, 40.0), (44.0, 64.0)];
         assert_eq!(mark(&spans, 0), (0.0, 40.0));
         assert_eq!(mark(&spans, 1), (44.0, 64.0));
@@ -310,7 +356,11 @@ mod tests {
 
     #[test]
     fn a_scroll_eases_to_where_it_goes_and_stops_there() {
-        let mut s = Scroll { at: 0.0, to: 300.0 };
+        let mut s = Scroll {
+            at: 0.0,
+            to: 300.0,
+            picked: false,
+        };
         s.step(EASE);
         assert!((s.at - 300.0 * (1.0 - (-1.0f32).exp())).abs() < 1e-3);
         for _ in 0..40 {

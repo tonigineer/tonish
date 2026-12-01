@@ -365,17 +365,23 @@ impl Settings {
             }
             _ if is_spacer(&d.name) => Response::Nothing,
             _ => {
-                self.open_widget(&d.name);
+                self.open_widget(&d.name, d.size);
                 Response::Redraw
             }
         }
     }
 
-    /// Shows the part of widget `name`, in its area.
-    fn open_widget(&mut self, name: &str) {
+    /// Shows the part of widget `name`, in its area, from its heading, in
+    /// a window `size` large. The page jumps there rather than glides, since
+    /// the area changes under it anyway.
+    fn open_widget(&mut self, name: &str, size: (f32, f32)) {
         if let Some((area, part)) = areas::part_of(name) {
             self.area = area;
             self.part[area] = part;
+            let start = self.lay(size).start(part);
+            let s = self.scrolled_mut();
+            s.jump(start);
+            s.picked = true;
             self.refocus();
         }
     }
