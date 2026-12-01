@@ -377,8 +377,13 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             style: IconStyle::Line,
             size: 0.0,
             color: "text".into(),
+            badge_corner: BadgeCorner::BottomRight,
+            badge_style: BadgeStyle::Filled,
+            badge_roundness: 1.0,
+            badge_outline: 1.2,
             badge_size: 0.5,
             badge_border: 1.3,
+            badge_offset: 0.0,
             badge_colors: BadgeColors {
                 vpn: Paint::Own(Rgba::from_hex(0x8fbf7f, 1.0)),
                 tailnet: Paint::Own(Rgba::from_hex(0x7fc9c0, 1.0)),
@@ -615,7 +620,12 @@ fn the_shipped_file_sets_every_setting() {
     let looks = [
         "badge_border",
         "badge_colors",
+        "badge_corner",
+        "badge_offset",
+        "badge_outline",
+        "badge_roundness",
         "badge_size",
+        "badge_style",
         "color",
         "set",
         "size",
@@ -716,6 +726,14 @@ fn the_types_name_every_setting_and_constant() {
         assert!(TYPES.contains(&format!("{constant}: HoverStyle")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
+    for (constant, value) in BADGE_CORNER {
+        assert!(TYPES.contains(&format!("{constant}: BadgeCorner")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in BADGE_STYLE {
+        assert!(TYPES.contains(&format!("{constant}: BadgeStyle")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
     for (constant, value) in PING_STYLE {
         assert!(TYPES.contains(&format!("{constant}: PingStyle")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
@@ -788,6 +806,27 @@ fn every_hover_style_has_a_constant() {
     for ((constant, _), style) in HOVER_STYLE.into_iter().zip(styles) {
         let text = format!("return {{ hover = {{ style = HoverStyle.{constant} }} }}");
         assert_eq!(settings(&text).unwrap().hover.style, style);
+    }
+}
+
+#[test]
+fn every_badge_corner_and_style_has_a_constant() {
+    let corners = [
+        BadgeCorner::TopLeft,
+        BadgeCorner::TopRight,
+        BadgeCorner::BottomLeft,
+        BadgeCorner::BottomRight,
+    ];
+    assert_eq!(BADGE_CORNER.len(), corners.len());
+    for ((constant, _), corner) in BADGE_CORNER.into_iter().zip(corners) {
+        let text = format!("return {{ icons = {{ badge_corner = BadgeCorner.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().icons.badge_corner, corner);
+    }
+    let styles = [BadgeStyle::Filled, BadgeStyle::Outlined, BadgeStyle::Symbol];
+    assert_eq!(BADGE_STYLE.len(), styles.len());
+    for ((constant, _), style) in BADGE_STYLE.into_iter().zip(styles) {
+        let text = format!("return {{ icons = {{ badge_style = BadgeStyle.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().icons.badge_style, style);
     }
 }
 
@@ -1376,6 +1415,51 @@ fn badge_border_outside_0_to_3_is_an_error_naming_it() {
 }
 
 #[test]
+fn badge_roundness_outside_0_to_1_is_an_error_naming_it() {
+    for roundness in ["-0.1", "1.1"] {
+        let text = format!("return {{ icons = {{ badge_roundness = {roundness} }} }}");
+        let err = settings(&text).unwrap_err();
+        let place = "config.luau: icons.badge_roundness: ";
+        assert!(err.starts_with(place), "{err}");
+        assert!(err.contains("outside 0 to 1"), "{err}");
+    }
+    for roundness in [0.0, 1.0] {
+        let text = format!("return {{ icons = {{ badge_roundness = {roundness} }} }}");
+        assert_eq!(settings(&text).unwrap().icons.badge_roundness, roundness);
+    }
+}
+
+#[test]
+fn badge_outline_outside_0_5_to_3_is_an_error_naming_it() {
+    for outline in ["0.4", "3.1"] {
+        let text = format!("return {{ icons = {{ badge_outline = {outline} }} }}");
+        let err = settings(&text).unwrap_err();
+        let place = "config.luau: icons.badge_outline: ";
+        assert!(err.starts_with(place), "{err}");
+        assert!(err.contains("outside 0.5 to 3"), "{err}");
+    }
+    for outline in [0.5, 3.0] {
+        let text = format!("return {{ icons = {{ badge_outline = {outline} }} }}");
+        assert_eq!(settings(&text).unwrap().icons.badge_outline, outline);
+    }
+}
+
+#[test]
+fn badge_offset_outside_minus_3_to_6_is_an_error_naming_it() {
+    for offset in ["-3.1", "6.1"] {
+        let text = format!("return {{ icons = {{ badge_offset = {offset} }} }}");
+        let err = settings(&text).unwrap_err();
+        let place = "config.luau: icons.badge_offset: ";
+        assert!(err.starts_with(place), "{err}");
+        assert!(err.contains("outside -3 to 6"), "{err}");
+    }
+    for offset in [-3.0, 6.0] {
+        let text = format!("return {{ icons = {{ badge_offset = {offset} }} }}");
+        assert_eq!(settings(&text).unwrap().icons.badge_offset, offset);
+    }
+}
+
+#[test]
 fn an_icon_colour_that_is_no_role_nor_hex_is_an_error() {
     for color in ["text", "dimmed", "accent", "second", "alert", "#3080c0"] {
         let text = format!(r#"return {{ icons = {{ color = "{color}" }} }}"#);
@@ -1728,6 +1812,30 @@ fn a_misspelt_hover_style_names_the_styles() {
     let err = settings(r#"return { hover = { style = "dropped" } }"#).unwrap_err();
     assert!(err.starts_with("config.luau: hover.style: "), "{err}");
     assert!(err.contains("`drop`, `underlined`, `outlined`"), "{err}");
+}
+
+#[test]
+fn a_misspelt_badge_corner_is_an_error_naming_it() {
+    let err = settings("return { icons = { badge_corner = BadgeCorner.Right } }").unwrap_err();
+    let named = "BadgeCorner has no Right, only TopLeft, TopRight, BottomLeft, BottomRight";
+    assert!(err.contains(named), "{err}");
+    let err = settings(r#"return { icons = { badge_corner = "right" } }"#).unwrap_err();
+    assert!(
+        err.starts_with("config.luau: icons.badge_corner: "),
+        "{err}"
+    );
+    let corners = "`top_left`, `top_right`, `bottom_left`, `bottom_right`";
+    assert!(err.contains(corners), "{err}");
+}
+
+#[test]
+fn a_misspelt_badge_style_is_an_error() {
+    let err = settings("return { icons = { badge_style = BadgeStyle.Filed } }").unwrap_err();
+    let named = "BadgeStyle has no Filed, only Filled, Outlined, Symbol";
+    assert!(err.contains(named), "{err}");
+    let err = settings(r#"return { icons = { badge_style = "filed" } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: icons.badge_style: "), "{err}");
+    assert!(err.contains("`filled`, `outlined`, `symbol`"), "{err}");
 }
 
 #[test]

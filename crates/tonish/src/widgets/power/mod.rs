@@ -29,7 +29,7 @@ use jiff::Zoned;
 use renderer::{Point, Rgba, RoundedRect, Scene, Shape, Window};
 use tracing::debug;
 
-use super::icon_badge::{self, Corner, Inside};
+use super::icon_badge::{self, Inside};
 use super::sheet::Sheet;
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config::{Config, PowerSettings};
@@ -772,9 +772,9 @@ impl Widget for Power {
         let side = self.side * self.k;
         pen.icon(scene, Symbol::Power, center, side, ink);
         if awake::on() {
-            let at = icon_badge::corner(center, side, Corner::BottomRight);
             let color = icon_badge::color(pen, icon_badge::Kind::Awake);
-            icon_badge::draw(scene, pen, at, side, Inside::Symbol(Symbol::Cup), color);
+            let badges = vec![(Inside::Symbol(Symbol::Cup), color)];
+            icon_badge::stack(scene, pen, center, side, badges);
         }
     }
 

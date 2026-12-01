@@ -346,6 +346,7 @@ impl Settings {
             Control::Board(b) => self.draw_board(card, p, b, now),
             Control::Colors(colors) => self.draw_colors(card, p, colors, &value),
             Control::Paint(role) => self.draw_paint(card, p, role, &value),
+            Control::Badge(kind) => self.draw_badge(card, p, kind, &value),
             Control::Text(check) => {
                 let lit = self.lit(Hit::Field(path));
                 return self.draw_field(card, p, (&value, check), lit);

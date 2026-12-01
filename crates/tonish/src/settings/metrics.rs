@@ -102,6 +102,16 @@ sizes! {
     about_char = 6.6;
     /// An open picker's height.
     sheet = 322.0;
+    /// On a badge's row, the tile before the label that shows the badge on
+    /// its icon, the room between the two, and the button at the row's end.
+    /// The button names a colour in a few words, and is narrower than a
+    /// picker's, so that it starts no further in than the sliders' tracks,
+    /// which every label stops short of, at the largest font. The tile is
+    /// no larger so that the longest label, Power Limit Lowered, still ends
+    /// short of them there in a monospace font.
+    badge_tile = 34.0;
+    badge_gap = 10.0;
+    badge_button = 172.0;
     /// An area's line in the sidebar, a group's title above its rows, a
     /// row, and the room between two groups.
     item = 30.0;

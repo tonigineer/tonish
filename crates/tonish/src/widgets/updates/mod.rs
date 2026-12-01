@@ -28,7 +28,7 @@ use jiff::Zoned;
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape};
 use tracing::warn;
 
-use super::icon_badge::{self, Corner, Inside};
+use super::icon_badge::{self, Inside};
 use super::sheet::{self, HEADER, INSET, PAD, SPACE, Sheet, clip};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
@@ -1648,9 +1648,16 @@ impl Widget for Updater {
         };
         pen.icon(scene, Symbol::Package, c, side, ink);
         if unread(&u) > 0 {
-            let at = icon_badge::corner(c, side, Corner::TopRight);
+            // Above the count where the count holds the badges' corner:
+            // the count is text, which a dot over it would hide.
+            let counted = n > 0 && self.count == config::CountStyle::Corner;
+            let corner = match pen.icons.badge_corner {
+                config::BadgeCorner::BottomRight if counted => config::BadgeCorner::TopRight,
+                corner => corner,
+            };
             let color = icon_badge::color(pen, icon_badge::Kind::News);
-            icon_badge::draw(scene, pen, at, side, Inside::Nothing, color);
+            let badges = vec![(Inside::Nothing, color)];
+            icon_badge::stack_on(scene, pen, c, side, corner, badges);
         }
         let high = self.high() * k;
         let color = self.color.resolve(theme, theme.primary);

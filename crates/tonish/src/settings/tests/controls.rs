@@ -1,7 +1,7 @@
 //! The controls on the rows, and what a press on each sets.
 
 use super::*;
-use crate::config::{HoverStyle, MeterStyle};
+use crate::config::{BadgeCorner, BadgeStyle, HoverStyle, MeterStyle};
 use crate::icons::sets::IconSet;
 use crate::icons::symbols::{Drawn, IconStyle};
 use crate::settings::picker::{picker_height, picker_width};
@@ -536,15 +536,20 @@ fn choosing_an_icon_colour_writes_it() {
     assert_eq!(accent.icons.color, "accent");
 }
 
-/// The badges' size, a share of their icon, and their ring, in pixels,
-/// each a slider that lets go at its end.
+/// The badges' roundness, a share, their outline, their size, a share of
+/// their icon, their ring and their offset, in pixels, each a slider that
+/// lets go at its end. The outline shows while the badges are outlined.
 #[test]
 fn the_icons_rows_read_and_set_the_badges() {
-    let shipped = Config::default();
+    let mut shipped = Config::default();
+    shipped.icons.badge_style = BadgeStyle::Outlined;
     let mut config = shipped.clone();
     for (path, range, at, text) in [
+        ("icons.badge_outline", (0.5, 3.0, 0.1), 1.2, "1.2 px"),
+        ("icons.badge_roundness", (0.0, 1.0, 0.05), 1.0, "1.00"),
         ("icons.badge_size", (0.3, 0.7, 0.05), 0.5, "0.50 ×"),
         ("icons.badge_border", (0.0, 3.0, 0.1), 1.3, "1.3 px"),
+        ("icons.badge_offset", (-3.0, 6.0, 0.5), 0.0, "0.0 px"),
     ] {
         let mut s = Settings::default();
         let Control::Slider(slider) = row(path).control else {
@@ -553,7 +558,8 @@ fn the_icons_rows_read_and_set_the_badges() {
         assert_eq!((slider.min, slider.max, slider.step), range, "{path}");
         assert_eq!((row(path).get)(&shipped), Value::Number(at), "{path}");
         assert_eq!(slider.show(at), text);
-        let at = control(&mut s, path);
+        let track = targets(&show_with(&mut s, size(), path, &shipped));
+        let at = middle(track[0].1);
         press(&mut s, at, &shipped);
         assert!(s.drag((at.0 + 1000.0, at.1), card()));
         let most = Response::Change(vec![(path, Value::Number(range.1))]);
@@ -562,7 +568,52 @@ fn the_icons_rows_read_and_set_the_badges() {
         assert_eq!((row(path).get)(&config), Value::Number(range.1), "{path}");
     }
     let icons = &config.icons;
-    assert_eq!((icons.badge_size, icons.badge_border), (0.7, 3.0));
+    let set = (icons.badge_outline, icons.badge_roundness, icons.badge_size);
+    assert_eq!(set, (3.0, 1.0, 0.7));
+    assert_eq!((icons.badge_border, icons.badge_offset), (3.0, 6.0));
+}
+
+/// Each segment sets its corner or its style, which the row then reads
+/// back from the settings, so that the segment chosen shows lit: the
+/// shipped one's last, which a press on changes nothing while it is the
+/// value.
+#[test]
+fn the_badges_corner_and_style_rows_set_each_corner_and_style() {
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    let corners = [
+        (0, "top_left", BadgeCorner::TopLeft),
+        (1, "top_right", BadgeCorner::TopRight),
+        (2, "bottom_left", BadgeCorner::BottomLeft),
+        (3, "bottom_right", BadgeCorner::BottomRight),
+    ];
+    let segments = targets(&show(&mut s, "icons.badge_corner"));
+    assert_eq!(segments.len(), corners.len());
+    let r = row("icons.badge_corner");
+    for (i, word, corner) in corners {
+        let value = Value::Text(word.into());
+        let set = Response::Change(vec![("icons.badge_corner", value.clone())]);
+        assert_eq!(press(&mut s, middle(segments[i].1), &config), set);
+        (r.set)(&mut config, &value);
+        assert_eq!(config.icons.badge_corner, corner);
+        assert_eq!((r.get)(&config), value);
+    }
+    let styles = [
+        (1, "outlined", BadgeStyle::Outlined),
+        (2, "symbol", BadgeStyle::Symbol),
+        (0, "filled", BadgeStyle::Filled),
+    ];
+    let segments = targets(&show(&mut s, "icons.badge_style"));
+    assert_eq!(segments.len(), styles.len());
+    let r = row("icons.badge_style");
+    for (i, word, style) in styles {
+        let value = Value::Text(word.into());
+        let set = Response::Change(vec![("icons.badge_style", value.clone())]);
+        assert_eq!(press(&mut s, middle(segments[i].1), &config), set);
+        (r.set)(&mut config, &value);
+        assert_eq!(config.icons.badge_style, style);
+        assert_eq!((r.get)(&config), value);
+    }
 }
 
 #[test]

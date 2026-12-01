@@ -125,6 +125,23 @@ pub(super) const HOVER_STYLE: [(&str, &str); 3] = [
     ("Outlined", "outlined"),
 ];
 
+/// The global `BadgeCorner`, as [`ORIENTATION`] is `Orientation`, for
+/// [`BadgeCorner`].
+pub(super) const BADGE_CORNER: [(&str, &str); 4] = [
+    ("TopLeft", "top_left"),
+    ("TopRight", "top_right"),
+    ("BottomLeft", "bottom_left"),
+    ("BottomRight", "bottom_right"),
+];
+
+/// The global `BadgeStyle`, as [`ORIENTATION`] is `Orientation`, for
+/// [`BadgeStyle`].
+pub(super) const BADGE_STYLE: [(&str, &str); 3] = [
+    ("Filled", "filled"),
+    ("Outlined", "outlined"),
+    ("Symbol", "symbol"),
+];
+
 /// The global `IconSet`, as [`ORIENTATION`] is `Orientation`, for
 /// [`IconSet`](crate::icons::sets::IconSet).
 pub(super) const ICON_SET: [(&str, &str); 9] = [
@@ -244,6 +261,8 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     constants(&lua, "IconStyle", &[&ICON_STYLE[..], &shell].concat())?;
     constants(&lua, "IconSet", &[&ICON_SET[..], &shell].concat())?;
     constants(&lua, "HoverStyle", &HOVER_STYLE)?;
+    constants(&lua, "BadgeCorner", &BADGE_CORNER)?;
+    constants(&lua, "BadgeStyle", &BADGE_STYLE)?;
     constants(&lua, "PingStyle", &PING_STYLE)?;
     constants(&lua, "CountStyle", &COUNT_STYLE)?;
     constants(&lua, "SoundLine", &SOUND_LINE)?;

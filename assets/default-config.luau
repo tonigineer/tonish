@@ -1228,16 +1228,46 @@ local settings: Settings = {
         -- play on the speaker, the connected devices on Bluetooth's rune,
         -- the VPN and Tailscale on the network, a power limit away from its
         -- default on the GPU's chip, unread news on the updates' box, the
-        -- count of unseen notifications on the bell and a cup on the power
-        -- symbol while tonish keeps the machine awake. Each is a disc in its
-        -- colour, its symbol cut out of it, with a ring of the bar's colour
-        -- round it. How large one is across, as a share of its icon, from
-        -- 0.3 to 0.7.
+        -- count of unseen notifications on the bell, an app in the tray
+        -- that asks for attention and a cup on the power symbol while
+        -- tonish keeps the machine awake. Each is in its colour, with a ring
+        -- of the bar's colour round it.
+        --
+        -- The corner every badge sits on: BadgeCorner.BottomRight,
+        -- BottomLeft, TopRight or TopLeft. Where an icon has several, as
+        -- the speaker has an app for each that plays, the first lies on top
+        -- in the corner, and each next one peeks out beside it, away from
+        -- the icon. Where the updates' count sits on the box's corner, the
+        -- bottom right is the count's, and the news dot takes the top right.
+        badge_corner = BadgeCorner.BottomRight,
+
+        -- How a badge shows its colour: BadgeStyle.Filled, a disc in it
+        -- with the symbol cut out of it; BadgeStyle.Outlined, a line in it
+        -- round the bar's colour, with the symbol in it; or
+        -- BadgeStyle.Symbol, the symbol alone in it, larger. An app on the
+        -- speaker keeps its own icon in every style.
+        badge_style = BadgeStyle.Filled,
+
+        -- How round a badge's corners are, from 0, square, to 1, round.
+        -- The count of unseen notifications, a pill, follows it.
+        badge_roundness = 1,
+
+        -- How thick the line round an outlined badge is, in pixels, from
+        -- 0.5 to 3.
+        badge_outline = 1.2,
+
+        -- How large a badge is across, as a share of its icon, from 0.3 to
+        -- 0.7.
         badge_size = 0.5,
 
-        -- How thick the ring round each badge is, in pixels, from 0 to 3: 0
+        -- How thick the ring of the bar's colour round each badge is, in
+        -- pixels, from 0 to 3, where the icon's lines stop short of it: 0
         -- leaves it out, and the badge lies straight on its icon.
         badge_border = 1.3,
+
+        -- How far past its icon's corner a badge sits, in pixels, from -3
+        -- to 6, along the bar and across it alike; below 0, onto the icon.
+        badge_offset = 0,
 
         -- Each badge's colour: a VPN that carries your traffic, Tailscale
         -- up, a connected device, unread news, unseen notifications, the

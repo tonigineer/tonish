@@ -12,7 +12,7 @@ use std::time::Duration;
 use jiff::Zoned;
 use renderer::{Point, Scene};
 
-use super::icon_badge::{self, Corner, Inside};
+use super::icon_badge::{self, Inside};
 use super::lines::{self, Line, ROW};
 use super::sheet::{self, BAND, SPACE, Sheet};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
@@ -29,11 +29,9 @@ pub const NAME: &str = "bluetooth";
 /// and at either end.
 const GAP: f32 = 5.0;
 const ROOM: f32 = 6.0;
-/// The most connected devices' badges on the rune's corner, as the sound
-/// puts the apps on its speaker, each after the first peeking out to the
-/// right of the one before it, by this share of its size.
+/// The most connected devices' badges in the stack on the rune's corner,
+/// as the sound puts the apps on its speaker.
 const MOST_BADGES: usize = 3;
-const PEEK: f32 = 0.72;
 /// The panel at the shipped size: its width, as the other panels with two
 /// figures have it; a tile's title, and the room under its last row; and
 /// under the last tile.
@@ -48,10 +46,9 @@ pub struct Bluetooth {
     k: f32,
     /// The icons' box, which its picture on the bar fills.
     side: f32,
-    /// Along the bar, before the zoom, what the first device's badge on the
-    /// rune's corner reaches past it, and what each after it adds as it
-    /// peeks out.
-    badges: (f32, f32),
+    /// Along the bar, before the zoom, how far a stack of one device's
+    /// badge, two and three reaches past the rune, before it and after it.
+    reach: [(f32, f32); MOST_BADGES],
     /// The connected device's name after the rune on the bar.
     label: bool,
     /// Whether the panel started looking for devices, which it stops as it
@@ -104,10 +101,7 @@ impl Bluetooth {
             size,
             k: fit.scale(symbols.side.max(size * super::LINE)),
             side: symbols.side,
-            badges: (
-                icon_badge::overhang(symbols, symbols.side),
-                icon_badge::size(symbols, symbols.side) * PEEK,
-            ),
+            reach: std::array::from_fn(|i| icon_badge::reach(symbols, symbols.side, i + 1)),
             label: settings.label && fit.orientation == Orientation::Horizontal,
             looking: Cell::new(false),
         }
@@ -126,16 +120,13 @@ impl Bluetooth {
         bluez::bt()?.ok()
     }
 
-    /// Along the bar, before the zoom, what the badges of the connected
-    /// devices reach past the rune: the first's overhang past its corner,
-    /// and the others peeking out after it.
-    fn stack(&self, b: &Bt) -> f32 {
-        let n = b.connected().take(MOST_BADGES).count();
-        if n == 0 {
-            return 0.0;
+    /// Along the bar, before the zoom, how far the badges of the connected
+    /// devices reach past the rune, before it and after it.
+    fn stack(&self, b: &Bt) -> (f32, f32) {
+        match b.connected().take(MOST_BADGES).count() {
+            0 => (0.0, 0.0),
+            n => self.reach[n - 1],
         }
-        let (overhang, peek) = self.badges;
-        overhang + (n - 1) as f32 * peek
     }
 
     /// The name the bar shows after the rune: the connected device's.
@@ -335,7 +326,8 @@ impl Widget for Bluetooth {
         };
         let name = (self.label).then(|| Self::name(&b)).flatten();
         let text = name.map_or(0.0, |n| GAP + text_w(&n, self.size));
-        (self.side + 2.0 * ROOM + text + self.stack(&b)) * self.k
+        let (before, after) = self.stack(&b);
+        (before + self.side + after + 2.0 * ROOM + text) * self.k
     }
 
     fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
@@ -346,8 +338,9 @@ impl Widget for Bluetooth {
         let side = self.side * k;
         let x0 = center.x - self.length() / 2.0 + ROOM * k;
         let name = (self.label).then(|| Self::name(&b)).flatten();
-        // From the start, as the badges and the name come after it.
-        let c = Point::new(x0 + side / 2.0, center.y);
+        let (before, after) = self.stack(&b);
+        // From the start, as the name comes after it.
+        let c = Point::new(x0 + before * k + side / 2.0, center.y);
         let theme = pen.theme;
         let connected = b.connected().next().is_some();
         let rest = pen.icons.rest(theme);
@@ -357,19 +350,15 @@ impl Widget for Bluetooth {
             (true, false) => (Symbol::Bluetooth, rest),
         };
         pen.icon(scene, symbol, c, side, ink);
-        // Each connected device on the rune's corner, by its kind, the first
-        // on top.
-        let size = icon_badge::size(&pen.icons, side);
-        let corner = icon_badge::corner(c, side, Corner::BottomRight);
+        // Each connected device on the rune's corner, by its kind.
         let color = icon_badge::color(pen, icon_badge::Kind::Device);
-        let shown: Vec<&bluez::Device> = b.connected().take(MOST_BADGES).collect();
-        for (i, d) in shown.iter().enumerate().rev() {
-            let at = Point::new(corner.x + i as f32 * size * PEEK, corner.y);
-            icon_badge::draw(scene, pen, at, side, Inside::Symbol(kind(&d.icon)), color);
-        }
+        let badges = (b.connected().take(MOST_BADGES))
+            .map(|d| (Inside::Symbol(kind(&d.icon)), color))
+            .collect();
+        icon_badge::stack(scene, pen, c, side, badges);
         if let Some(name) = name {
             let size = self.size * k;
-            let x = x0 + side + GAP * k + self.stack(&b) * k;
+            let x = c.x + side / 2.0 + (after + GAP) * k;
             let at = Point::new(x, center.y - pen.capitals(0.0, size));
             pen.write(
                 scene,
@@ -516,19 +505,25 @@ pub(crate) fn stand_in() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Config;
+    use crate::config::{BadgeCorner, Config};
     use crate::icons::symbols::{self, drawn};
     use crate::testing::with_pen;
+
+    /// On a bar along the top, with the shipped icons as `set` leaves them
+    /// and the tests' devices as BlueZ's.
+    fn with_icons(set: impl FnOnce(&mut Symbols)) -> Bluetooth {
+        let config = Config::default();
+        let mut symbols = Symbols::from_config(&config);
+        set(&mut symbols);
+        let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
+        stand_in();
+        Bluetooth::new(&config.bluetooth, &symbols, config.font.size, fit)
+    }
 
     /// On a bar along the top, its badges `share` of the rune across, with
     /// the tests' devices as BlueZ's.
     fn badged(share: f32) -> Bluetooth {
-        let config = Config::default();
-        let mut symbols = Symbols::from_config(&config);
-        symbols.badge_size = share;
-        let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
-        stand_in();
-        Bluetooth::new(&config.bluetooth, &symbols, config.font.size, fit)
+        with_icons(|symbols| symbols.badge_size = share)
     }
 
     fn figure(figure: &str, under: &str) -> (String, String) {
@@ -613,7 +608,7 @@ mod tests {
         two.devices[1].connected = true;
         let one = bluez::sample();
         for bt in [&one, &two] {
-            let reach = |share| badged(share).stack(bt);
+            let reach = |share| badged(share).stack(bt).1;
             let (small, shipped, large) = (reach(0.3), reach(0.5), reach(0.7));
             assert!(0.0 < small && small < shipped && shipped < large);
         }
@@ -630,10 +625,71 @@ mod tests {
             let (rune, device) = (icons[0], icons[1]);
             assert_eq!(rune.symbol, Symbol::Bluetooth);
             assert_eq!(device.symbol, Symbol::Headphones);
-            let reach = rune.center.x + rune.side / 2.0 + b.stack(&one) * b.k;
+            let reach = rune.center.x + rune.side / 2.0 + b.stack(&one).1 * b.k;
             let room = reach - (device.center.x + ring);
             let after = 0.1 * rune.side * symbols::INK;
             assert!((room - after).abs() < 1e-3, "{share}: {room} after");
+        }
+    }
+
+    /// Two devices connected, on every corner: the widget grows by what
+    /// their badges reach on the corner's side alone, the first lies on
+    /// the rune's corner and the second peeks out away from the rune, and
+    /// they keep the room at the widget's end and a tenth of the ink from
+    /// its end on that side.
+    #[test]
+    fn the_devices_stack_on_any_corner_and_the_widget_keeps_room_on_its_side() {
+        let center = Point::new(200.0, 20.0);
+        let mut two = bluez::sample();
+        two.devices[1].connected = true;
+        let mut none = bluez::sample();
+        none.devices[0].connected = false;
+        let corners = [
+            BadgeCorner::TopLeft,
+            BadgeCorner::TopRight,
+            BadgeCorner::BottomLeft,
+            BadgeCorner::BottomRight,
+        ];
+        for corner in corners {
+            let b = with_icons(|symbols| symbols.badge_corner = corner);
+            bluez::read_as(Ok(none.clone()));
+            let alone = b.length();
+            bluez::read_as(Ok(two.clone()));
+            let (before, after) = b.stack(&two);
+            let left = matches!(corner, BadgeCorner::TopLeft | BadgeCorner::BottomLeft);
+            assert_eq!((before > 0.0, after > 0.0), (left, !left), "{corner:?}");
+            assert_eq!(b.length(), alone + (before + after) * b.k, "{corner:?}");
+            let (scene, icons) = drawn(|| {
+                with_pen(|pen| {
+                    pen.icons.badge_corner = corner;
+                    let mut scene = Scene::new();
+                    b.draw(&mut scene, center, pen);
+                    scene
+                })
+            });
+            let [rune, second, first] = icons[..] else {
+                panic!("{corner:?}: {icons:?}");
+            };
+            assert_eq!(rune.symbol, Symbol::Bluetooth);
+            let at = icon_badge::corner(rune.center, rune.side, corner);
+            assert_eq!((first.symbol, first.center), (Symbol::Headphones, at));
+            assert_eq!(second.center.y, at.y, "{corner:?}");
+            let away = second.center.x - first.center.x;
+            assert!(if left { away < 0.0 } else { away > 0.0 }, "{corner:?}");
+            let surface = with_pen(|pen| pen.theme.surface);
+            let rings = (scene.shapes.iter()).filter(|shape| shape.color() == surface);
+            let (start, end) = rings.fold((f32::MAX, f32::MIN), |(a, b), shape| {
+                let [p0, p1] = shape.bounds();
+                (a.min(p0.x), b.max(p1.x))
+            });
+            let room = (ROOM + 0.1 * b.side * symbols::INK) * b.k;
+            let half = b.length() / 2.0;
+            let gap = if left {
+                start - (center.x - half)
+            } else {
+                center.x + half - end
+            };
+            assert!((gap - room).abs() < 1e-3, "{corner:?}: {gap}");
         }
     }
 

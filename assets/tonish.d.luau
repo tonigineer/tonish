@@ -20,6 +20,8 @@ export type Mode = "auto" | "light" | "dark"
 export type Position = "bar" | "top" | "center"
 export type Room = "over" | "rest" | "part"
 export type HoverStyle = "drop" | "underlined" | "outlined"
+export type BadgeCorner = "top_left" | "top_right" | "bottom_left" | "bottom_right"
+export type BadgeStyle = "filled" | "outlined" | "symbol"
 export type Look =
     "soft"
     | "bold"
@@ -425,8 +427,13 @@ export type Settings = {
         style: IconStyle?,
         size: number?,
         color: string?,
+        badge_corner: BadgeCorner?,
+        badge_style: BadgeStyle?,
+        badge_roundness: number?,
+        badge_outline: number?,
         badge_size: number?,
         badge_border: number?,
+        badge_offset: number?,
         badge_colors: {
             vpn: string?,
             tailnet: string?,
@@ -500,6 +507,19 @@ declare HoverStyle: {
     Drop: HoverStyle,
     Underlined: HoverStyle,
     Outlined: HoverStyle,
+}
+
+declare BadgeCorner: {
+    TopLeft: BadgeCorner,
+    TopRight: BadgeCorner,
+    BottomLeft: BadgeCorner,
+    BottomRight: BadgeCorner,
+}
+
+declare BadgeStyle: {
+    Filled: BadgeStyle,
+    Outlined: BadgeStyle,
+    Symbol: BadgeStyle,
 }
 
 declare Position: {

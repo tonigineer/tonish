@@ -199,10 +199,27 @@ pub(super) fn local(at: (f32, f32), [p0, p1]: [Point; 2]) -> ((f32, f32), (f32, 
     ((at.0 - p0.x, at.1 - p0.y), (p1.x - p0.x, p1.y - p0.y))
 }
 
-/// Where row `p`'s label starts across: at its group's inset, and further
-/// in for a row that hangs on another.
+/// Where row `p`'s label starts across: at its group's inset, further in
+/// for a row that hangs on another, and past a badge's tile.
 pub(super) fn label_x(p: &Placed) -> f32 {
-    p.group[0].x + p.m.inset() + p.indent
+    p.group[0].x + p.m.inset() + p.indent + tile_room(p.row, p.m)
+}
+
+/// The room a badge's row keeps before its label and its words for its
+/// tile; none on any other row.
+fn tile_room(row: &Row, m: Metrics) -> f32 {
+    match row.control {
+        Control::Badge(_) => m.badge_tile() + m.badge_gap(),
+        _ => 0.0,
+    }
+}
+
+/// Badge row `p`'s tile, at its group's inset, level with the middle of
+/// the label and its words together.
+pub(super) fn tile_rect(p: &Placed) -> [Point; 2] {
+    let (x, side) = (p.group[0].x + p.m.inset() + p.indent, p.m.badge_tile());
+    let y = p.top() + (p.height - side) / 2.0;
+    rect(x, y, x + side, y + side)
 }
 
 /// Where row `p`'s control starts across: the leftmost of what takes the
@@ -283,9 +300,15 @@ pub(super) fn field_rect(p: &Placed) -> [Point; 2] {
     )
 }
 
+/// A badge's button is narrower than the others, as [`Metrics::badge_tile`]
+/// says why.
 pub(super) fn picker_rect(p: &Placed) -> [Point; 2] {
     let x1 = p.group[1].x - p.m.inset();
     let (w, h) = p.m.picker();
+    let w = match p.row.control {
+        Control::Badge(_) => p.m.badge_button(),
+        _ => w,
+    };
     rect(x1 - w, p.middle - h / 2.0, x1, p.middle + h / 2.0)
 }
 
@@ -314,6 +337,7 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
         Control::Colors(_) => (0..n)
             .map(|i| (Hit::Segment(path, i), swatch(p, i, n).1))
             .collect(),
+        Control::Badge(_) => vec![(Hit::PaintButton(path), picker_rect(p))],
         Control::Paint(_) => {
             let (scheme, button) = super::paints::paint_rects(p);
             vec![
@@ -896,7 +920,7 @@ impl Settings {
             (Some(kind), Control::Picker(k)) => kind == k,
             (None, Control::Font) => self.font_list.is_some() && self.font_row() == row.path,
             (None, Control::Scheme) => self.schemes,
-            (None, Control::Paint(_)) => self.painting == Some(row.path),
+            (None, Control::Paint(_) | Control::Badge(_)) => self.painting == Some(row.path),
             _ => false,
         };
         let (w, h) = if let Some(kind) = self.picking {
@@ -1140,7 +1164,10 @@ impl Settings {
     /// words lead it, and stop short of its arrow; a text field's stop
     /// short of the field, whose second line says what its text comes to.
     pub(super) fn words(&self, row: &Row, (x0, x1): (f32, f32)) -> f32 {
-        let start = x0 + self.m.inset() + row.when.map_or(0.0, |_| self.m.indent());
+        let start = x0
+            + self.m.inset()
+            + row.when.map_or(0.0, |_| self.m.indent())
+            + tile_room(row, self.m);
         let end = match row.control {
             Control::Text(_) => self.controls((x0, x1)) - self.m.inset(),
             _ if row.label.is_empty() && !row.paths().is_empty() => {

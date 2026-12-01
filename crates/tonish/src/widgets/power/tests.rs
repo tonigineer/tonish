@@ -549,8 +549,9 @@ fn the_power_symbol_wears_a_cup_while_awake() {
         panic!("{icons:?}");
     };
     assert_eq!((power.symbol, cup.symbol), (Symbol::Power, Symbol::Cup));
-    let corner = icon_badge::corner(power.center, power.side, Corner::BottomRight);
-    assert_eq!(cup.center, corner);
+    let on = with_pen(|pen| pen.icons.badge_corner);
+    let corner = icon_badge::corner(power.center, power.side, on);
+    assert_eq!(cup.center, corner, "on the badges' corner");
     let (surface, color) = with_pen(|pen| {
         let kind = icon_badge::Kind::Awake;
         (pen.theme.surface, icon_badge::color(pen, kind))

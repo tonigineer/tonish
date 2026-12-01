@@ -58,6 +58,17 @@ pub struct Icons {
     /// scheme's colours by its role, or one of its own.
     #[serde(deserialize_with = "icon_color")]
     pub color: String,
+    pub badge_corner: BadgeCorner,
+    pub badge_style: BadgeStyle,
+    /// How round a badge's corners are, as a share of half its height, from
+    /// 0, square, to 1, round: a share rather than pixels, so that a badge
+    /// keeps its shape as `badge_size` and the bar change its size.
+    #[serde(deserialize_with = "badge_roundness")]
+    pub badge_roundness: f32,
+    /// The line round an outlined badge, in tonish's pixels at the icons'
+    /// size, from 0.5 to 3.
+    #[serde(deserialize_with = "badge_outline")]
+    pub badge_outline: f32,
     /// A badge on an icon's corner across, as a share of the icon's box,
     /// from 0.3 to 0.7.
     #[serde(deserialize_with = "badge_size")]
@@ -66,7 +77,34 @@ pub struct Icons {
     /// the icons' size, from 0 to 3; 0 leaves it out.
     #[serde(deserialize_with = "badge_border")]
     pub badge_border: f32,
+    /// How far past its corner a badge sits, across and down, in tonish's
+    /// pixels at the icons' size, from −3 to 6; below 0, onto the icon.
+    #[serde(deserialize_with = "badge_offset")]
+    pub badge_offset: f32,
     pub badge_colors: BadgeColors,
+}
+
+/// The corner of its icon that every badge sits on, the first of several
+/// on top.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BadgeCorner {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+/// How a badge shows its colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BadgeStyle {
+    /// A disc in the colour, what it holds cut out of it.
+    Filled,
+    /// A line in the colour round the bar's, what it holds in the colour.
+    Outlined,
+    /// What it holds alone, in the colour, as large as the disc.
+    Symbol,
 }
 
 /// Each badge's colour by what it means, "scheme" taking the scheme's colour

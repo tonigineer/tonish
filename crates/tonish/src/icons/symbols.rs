@@ -21,7 +21,7 @@ use serde::Deserialize;
 
 use super::logos::Logo;
 use super::sets::{Drawing, IconSet};
-use crate::config::{BadgeColors, Config};
+use crate::config::{BadgeColors, BadgeCorner, BadgeStyle, Config};
 use crate::sync::lock;
 use crate::theme::Theme;
 use crate::widgets::Pen;
@@ -1358,11 +1358,20 @@ pub struct Symbols {
     pub side: f32,
     /// As `icons.color` has it.
     pub color: String,
+    pub badge_corner: BadgeCorner,
+    pub badge_style: BadgeStyle,
+    /// How round a badge's corners are, as a share of half its height.
+    pub badge_roundness: f32,
+    /// The line round an outlined badge, in tonish's pixels at `side`.
+    pub badge_outline: f32,
     /// A badge on a corner of the bar's icons across, as a share of the
     /// icon's box.
     pub badge_size: f32,
     /// The ring round a badge, in tonish's pixels at `side`.
     pub badge_border: f32,
+    /// How far past its corner a badge sits, across and down, in tonish's
+    /// pixels at `side`.
+    pub badge_offset: f32,
     pub badge_colors: BadgeColors,
 }
 
@@ -1380,8 +1389,13 @@ impl Symbols {
                 config.font.size
             },
             color: icons.color.clone(),
+            badge_corner: icons.badge_corner,
+            badge_style: icons.badge_style,
+            badge_roundness: icons.badge_roundness,
+            badge_outline: icons.badge_outline,
             badge_size: icons.badge_size,
             badge_border: icons.badge_border,
+            badge_offset: icons.badge_offset,
             badge_colors: icons.badge_colors,
         }
     }

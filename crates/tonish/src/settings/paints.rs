@@ -3,20 +3,27 @@
 //! instead, which opens a sheet of colours to pick one from: the scheme's,
 //! which follow it, the same made stronger, hues that sit with it, and the
 //! user's own, with the picker of any colour under them, in `mixer.rs`.
+//!
+//! A badge's colour is one too, on a row of its own: a tile with the badge
+//! on its icon in that colour, and one button that names the colour and
+//! opens the sheet, whose first section is tonish's colour for the badge.
 
 use std::ops::Range;
+use std::sync::LazyLock;
 
 use renderer::{Circle, Point, Rgba, Shape};
 
 use super::draw::Card;
-use super::layout::{Hit, Placed, contains, rect};
+use super::layout::{Hit, Placed, contains, picker_rect, rect, tile_rect};
 use super::mixer::{self, Hsv, Picker};
 use super::*;
 use crate::changes::Value;
-use crate::config::{Config, Paint, Role, paint_text, parse_paint};
+use crate::config::{BadgeColors, Config, Paint, Role, color_text, paint_text, parse_paint};
+use crate::fonts::Family;
 use crate::icons::symbols::Symbol;
 use crate::theme::Theme;
 use crate::widgets::Align;
+use crate::widgets::icon_badge::{self, Inside};
 
 /// The button's width, beside the scheme's swatch.
 pub(super) const BUTTON_W: f32 = 64.0;
@@ -33,6 +40,36 @@ const FOOT: f32 = 10.0;
 /// The + beside Yours, and the room over the picker under Yours.
 const PLUS: f32 = 7.0;
 const GAP: f32 = 4.0;
+/// The icon on a badge's tile, as a share of the tile: as large as leaves
+/// its badge inside the tile at the shipped settings. A badge set far out
+/// reaches past the tile, as it reaches past its icon on the bar.
+const TILE_ICON: f32 = 0.6;
+
+/// Each badge's colour as the shipped file sets it, tonish's own, which a
+/// badge's row names and its sheet offers first. The file runs in Luau, so
+/// once, the first time a badge's row is drawn.
+static SHIPPED: LazyLock<BadgeColors> = LazyLock::new(|| Config::default().icons.badge_colors);
+
+/// tonish's colour for a badge of `kind`.
+fn shipped(kind: icon_badge::Kind) -> Paint {
+    icon_badge::paint(&SHIPPED, kind)
+}
+
+/// The icon a badge of `kind` sits on, and what it holds there, for its
+/// row's tile: as its widget draws it, with headphones for a device and
+/// three for the count.
+fn on_icon(kind: icon_badge::Kind) -> (Symbol, Inside) {
+    use icon_badge::Kind;
+    match kind {
+        Kind::Vpn => (Symbol::Wifi(3), Inside::Symbol(Symbol::Shield)),
+        Kind::Tailnet => (Symbol::Wifi(3), Inside::Symbol(Symbol::Tailnet)),
+        Kind::Device => (Symbol::Bluetooth, Inside::Symbol(Symbol::Headphones)),
+        Kind::News => (Symbol::Package, Inside::Nothing),
+        Kind::Unseen => (Symbol::Bell, Inside::Digits("3".into())),
+        Kind::PowerUnder | Kind::PowerOver => (Symbol::Gpu, Inside::Symbol(Symbol::Bolt)),
+        Kind::Awake => (Symbol::Power, Inside::Symbol(Symbol::Cup)),
+    }
+}
 
 /// A part of the sheet: its title, what it says of itself at the title
 /// line's end, and the colours it offers, each as a press on it sets it.
@@ -53,11 +90,12 @@ const ROLES: [Role; 5] = [
 ];
 
 /// The sheet's sections, in order, made from the scheme `theme` as it is
-/// drawn, so that a new scheme offers its own at once: its colours, which
-/// follow it; the same made stronger, which a scheme of faint or alike
-/// colours, as gta-vi's, needs; twelve hues at the accent's lightness and
-/// twelve deeper, which sit with it; and the user's own, `palette`.
-fn sections(theme: &Theme, palette: &[Rgba]) -> Vec<Section> {
+/// drawn, so that a new scheme offers its own at once: for a badge,
+/// tonish's colour for it, `shipped`; the scheme's colours, which follow
+/// it; the same made stronger, which a scheme of faint or alike colours, as
+/// gta-vi's, needs; twelve hues at the accent's lightness and twelve
+/// deeper, which sit with it; and the user's own, `palette`.
+fn sections(theme: &Theme, palette: &[Rgba], shipped: Option<Paint>) -> Vec<Section> {
     let stronger = ROLES.map(|r| {
         let (h, s, l) = Hsv::of(r.of(theme)).hsl();
         Paint::Own(Hsv::from_hsl(h, (s * 2.6 + 0.15).min(1.0), l).rgba())
@@ -68,28 +106,36 @@ fn sections(theme: &Theme, palette: &[Rgba]) -> Vec<Section> {
     let light = light.clamp(0.35, 0.75);
     let hue = |i: usize, s: f32, l: f32| Paint::Own(Hsv::from_hsl(i as f32 * 30.0, s, l).rgba());
     let hues = move |s: f32, l: f32| (0..COLUMNS).map(move |i| hue(i, s, l));
-    vec![
-        Section {
-            title: "Scheme",
-            note: "follows it",
-            paints: ROLES.map(Paint::Role).to_vec(),
-        },
-        Section {
-            title: "Stronger",
-            note: "",
-            paints: stronger.to_vec(),
-        },
-        Section {
-            title: "At the accent's lightness",
-            note: "",
-            paints: hues(0.5, light).chain(hues(0.55, light - 0.14)).collect(),
-        },
-        Section {
-            title: "Yours",
-            note: "",
-            paints: palette.iter().copied().map(Paint::Own).collect(),
-        },
-    ]
+    let tonish = shipped.map(|paint| Section {
+        title: "tonish's",
+        note: "as it ships",
+        paints: vec![paint],
+    });
+    tonish
+        .into_iter()
+        .chain([
+            Section {
+                title: "Scheme",
+                note: "follows it",
+                paints: ROLES.map(Paint::Role).to_vec(),
+            },
+            Section {
+                title: "Stronger",
+                note: "",
+                paints: stronger.to_vec(),
+            },
+            Section {
+                title: "At the accent's lightness",
+                note: "",
+                paints: hues(0.5, light).chain(hues(0.55, light - 0.14)).collect(),
+            },
+            Section {
+                title: "Yours",
+                note: "",
+                paints: palette.iter().copied().map(Paint::Own).collect(),
+            },
+        ])
+        .collect()
 }
 
 /// The open sheet as laid out in its box: each section's title, its note
@@ -107,11 +153,13 @@ pub(super) struct Sheet {
     pub(super) height: f32,
 }
 
-/// The sheet in `theme` with the user's `palette`, laid out in the box
-/// `[s0, s1]`, with the picker of any colour where `mixing`.
+/// The sheet in `theme` with the user's `palette`, and tonish's colour
+/// first for a badge, `shipped`, laid out in the box `[s0, s1]`, with the
+/// picker of any colour where `mixing`.
 pub(super) fn sheet_cells(
     theme: &Theme,
     palette: &[Rgba],
+    shipped: Option<Paint>,
     mixing: bool,
     [s0, s1]: [Point; 2],
 ) -> Sheet {
@@ -124,7 +172,7 @@ pub(super) fn sheet_cells(
         height: 0.0,
     };
     let mut y = s0.y + PAD;
-    for section in sections(theme, palette) {
+    for section in sections(theme, palette, shipped) {
         let middle = y + TITLE.0;
         laid.titles.push((
             section.title,
@@ -182,7 +230,21 @@ impl Settings {
     /// The open sheet laid out in its box `sheet`.
     pub(super) fn laid_sheet(&self, sheet: [Point; 2]) -> Sheet {
         let mixing = self.mixing.is_some();
-        sheet_cells(&self.scheme(), &self.palette, mixing, sheet)
+        sheet_cells(
+            &self.scheme(),
+            &self.palette,
+            self.badge_open().map(shipped),
+            mixing,
+            sheet,
+        )
+    }
+
+    /// The badge whose row's sheet is open; none for any other row's.
+    fn badge_open(&self) -> Option<icon_badge::Kind> {
+        match row_of(self.painting?)?.control {
+            Control::Badge(kind) => Some(kind),
+            _ => None,
+        }
     }
 
     pub(super) fn sheet_height(&self) -> f32 {
@@ -306,6 +368,76 @@ impl Settings {
         card.icon(Symbol::ChevronsUpDown, c, 14.0, ink);
     }
 
+    /// Badge row `p`'s tile and button. The tile holds the badge of `kind`
+    /// on its icon, in the colour `value` gives it and the look the icons'
+    /// settings give, drawn by `icon_badge` as the bar draws it, so that
+    /// the row can't show a badge the bar draws otherwise. The button names
+    /// the colour beside a swatch of it.
+    pub(super) fn draw_badge(
+        &self,
+        card: &mut Card,
+        p: &Placed,
+        kind: icon_badge::Kind,
+        value: &Value,
+    ) {
+        let theme = card.pen.theme;
+        let paint = parse_paint(value.text()).unwrap_or_default();
+        // As the picker moves, before it is let go and sets it.
+        let mixed = (self.mixing)
+            .filter(|_| self.painting == Some(p.row.path))
+            .map(|hsv| hsv.rgba());
+        let color = mixed.unwrap_or_else(|| paint.resolve(theme, icon_badge::role(kind).of(theme)));
+        let tile @ [t0, t1] = tile_rect(p);
+        card.fill(tile, 8.0, theme.surface.alpha(card.fade));
+        card.ring(tile, [8.0; 4], 1.0, card.ink(0.08));
+        let c = card.at((t0.x + t1.x) / 2.0, (t0.y + t1.y) / 2.0);
+        let (symbol, inside) = on_icon(kind);
+        let side = self.m.badge_tile() * TILE_ICON;
+        let from = card.scene.shapes.len();
+        let rest = card.pen.icons.rest(theme);
+        card.icon(symbol, c, side, rest);
+        icon_badge::stack(card.scene, card.pen, c, side, vec![(inside, color)]);
+        card.scene.fade(from, card.fade);
+        let button @ [b0, b1] = picker_rect(p);
+        let lit = self.lit(Hit::PaintButton(p.row.path)) || self.painting == Some(p.row.path);
+        card.fill(button, 8.0, card.ink(if lit { 0.1 } else { 0.06 }));
+        let dot = Circle {
+            center: card.at(b0.x + 16.0, p.middle),
+            r: 6.0,
+            color: color.alpha(card.fade),
+        };
+        card.scene.push(dot);
+        card.scene.push(dot.outline(1.0, card.ink(0.22)));
+        let words = mixed.map_or_else(|| self.named(paint, kind), color_text);
+        let (start, size) = (b0.x + 30.0, self.m.small());
+        // Short of the chevron: "Second, the scheme's" is wider than the
+        // room in a monospace font.
+        let words = (card.pen).fit_in(Family::Sans, &words, b1.x - 24.0 - start, size);
+        let at = card.at(start, p.middle);
+        card.write(&words, at, Align::Start, size, card.ink(0.85));
+        let arrow = card.at(b1.x - 12.0, p.middle);
+        let ink = card.ink(0.5);
+        card.icon(Symbol::ChevronDown, arrow, self.m.small() + 1.0, ink);
+    }
+
+    /// A badge of `kind`'s colour `paint`, in words: tonish's, where it is
+    /// the colour the badge ships in, whether set to it or never changed;
+    /// one of the scheme's by its role; one of the user's own colours; or
+    /// else its hex.
+    fn named(&self, paint: Paint, kind: icon_badge::Kind) -> String {
+        let scheme = |role: Role| {
+            let word = role.word();
+            format!("{}{}, the scheme's", word[..1].to_uppercase(), &word[1..])
+        };
+        match paint {
+            _ if paint == shipped(kind) => "tonish's".into(),
+            Paint::Scheme => scheme(icon_badge::role(kind)),
+            Paint::Role(role) => scheme(role),
+            Paint::Own(c) if self.palette.contains(&c) => "Yours".into(),
+            Paint::Own(c) => color_text(c),
+        }
+    }
+
     /// The open sheet of colours, over the part, the one set ringed.
     pub(super) fn draw_paints(&mut self, card: &mut Card, size: (f32, f32), config: &Config) {
         let Some(path) = self.painting else {
@@ -315,7 +447,9 @@ impl Settings {
         card.fill(s, 10.0, card.pen.theme.surface.alpha(card.fade));
         card.fill(s, 10.0, card.ink(0.05));
         let theme = card.pen.theme;
-        let laid = sheet_cells(theme, &self.palette, self.mixing.is_some(), s);
+        let badge = self.badge_open();
+        let mixing = self.mixing.is_some();
+        let laid = sheet_cells(theme, &self.palette, badge.map(shipped), mixing, s);
         let [_, s1] = s;
         for (title, note, at) in laid.titles {
             let (start, end) = (card.at(at.x, at.y), card.at(s1.x - SIDE.1, at.y));
@@ -328,6 +462,12 @@ impl Settings {
             self.draw_mixer(card, picker, config);
         }
         let set = row_of(path).and_then(|r| parse_paint((r.get)(config).text()));
+        // A badge at "scheme" takes the scheme's colour by what it means,
+        // which the scheme's section offers by its role.
+        let set = match (set, badge) {
+            (Some(Paint::Scheme), Some(kind)) => Some(Paint::Role(icon_badge::role(kind))),
+            _ => set,
+        };
         for (i, (paint, r)) in laid.cells.into_iter().enumerate() {
             let c = paint.resolve(theme, theme.on_surface);
             let [a, b] = r;

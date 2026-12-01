@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 use jiff::Zoned;
 use renderer::{Point, Scene};
 
+use super::icon_badge;
 use super::sheet::{self, Sheet};
 use super::{Fit, Pen, Pressed, Widget, grown};
 use crate::config;
@@ -44,6 +45,9 @@ pub struct Network {
     k: f32,
     /// The icons' box, which its picture on the bar fills.
     side: f32,
+    /// Along the bar, before the zoom, how far a stack of one badge and of
+    /// two reaches past the picture, before it and after it.
+    reach: [(f32, f32); 2],
     orientation: Orientation,
     /// The connection's name after the picture on the bar.
     label: bool,
@@ -112,6 +116,7 @@ impl Network {
             size,
             k: fit.scale(symbols.side.max(size * super::LINE)),
             side: symbols.side,
+            reach: std::array::from_fn(|i| icon_badge::reach(symbols, symbols.side, i + 1)),
             orientation: fit.orientation,
             label: settings.label && fit.orientation == Orientation::Horizontal,
             signal: settings.signal && fit.orientation == Orientation::Horizontal,
@@ -384,8 +389,18 @@ mod tests {
     }
 
     pub(super) fn network_with(settings: &NetworkSettings, orientation: Orientation) -> Network {
+        network_in(settings, orientation, |_| {})
+    }
+
+    /// As [`network_with`], with the shipped icons as `set` leaves them.
+    pub(super) fn network_in(
+        settings: &NetworkSettings,
+        orientation: Orientation,
+        set: impl FnOnce(&mut Symbols),
+    ) -> Network {
         let config = Config::default();
-        let symbols = Symbols::from_config(&config);
+        let mut symbols = Symbols::from_config(&config);
+        set(&mut symbols);
         let fit = Fit::new(orientation, config.bar.thickness);
         Network::new(settings, &symbols, config.font.size, fit)
     }

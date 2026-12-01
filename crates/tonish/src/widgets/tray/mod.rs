@@ -22,7 +22,7 @@ use engine::Button;
 use jiff::Zoned;
 use renderer::{Bitmap, Pixmap, Point, Rgba, Scene};
 
-use super::icon_badge::{self, Corner, Inside, Kind};
+use super::icon_badge::{self, Inside, Kind};
 use super::{BarPress, Fit, Held, Pen, Pressed, Widget, grown};
 use crate::config::{self, Overflow, TrayLook};
 use crate::icons::symbols::{Symbol, Symbols};
@@ -408,9 +408,9 @@ const LETTER: f32 = 11.0 / 24.0;
 /// that asks for attention, as a chat with a new message does: in the
 /// colour of the bell's unseen notifications, which say the same.
 fn attention(scene: &mut Scene, pen: &mut Pen, c: Point, side: f32) {
-    let at = icon_badge::corner(c, side, Corner::TopRight);
     let color = icon_badge::color(pen, Kind::Unseen);
-    icon_badge::draw(scene, pen, at, side, Inside::Nothing, color);
+    let badges = vec![(Inside::Nothing, color)];
+    icon_badge::stack(scene, pen, c, side, badges);
 }
 
 /// Shows `item`'s app: where it has a window, the workspace it is on
@@ -728,4 +728,50 @@ pub(crate) fn stand_in(titles: &[&str]) {
         tooltip: String::new(),
     };
     sni::pretend(titles.iter().map(item).collect());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{BadgeCorner, Config};
+    use crate::icons::symbols::drawn;
+    use crate::panel::Orientation;
+    use crate::testing::with_pen;
+
+    /// On its icon's corner, the one every badge takes, in the colour of
+    /// the bell's unseen notifications.
+    #[test]
+    fn an_app_that_asks_for_attention_wears_a_dot_on_the_badges_corner() {
+        sni::pretend(vec![Item {
+            key: "org.example.Chat/StatusNotifierItem".into(),
+            title: "Chat".into(),
+            status: "NeedsAttention".into(),
+            look: Look::Nothing,
+            menu: true,
+            is_menu: false,
+            tooltip: String::new(),
+        }]);
+        let config = Config::default();
+        let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
+        let symbols = Symbols::from_config(&config);
+        let tray = Tray::new(&config.tray, &symbols, config.font.size, fit);
+        let unseen = with_pen(|pen| icon_badge::color(pen, Kind::Unseen));
+        for corner in [BadgeCorner::BottomRight, BadgeCorner::TopLeft] {
+            let (scene, icons) = drawn(|| {
+                with_pen(|pen| {
+                    pen.icons.badge_corner = corner;
+                    let mut scene = Scene::new();
+                    tray.draw(&mut scene, Point::new(100.0, 20.0), pen);
+                    scene
+                })
+            });
+            let tile = icons.iter().find(|d| d.symbol == Symbol::Tile).unwrap();
+            let dot = scene.shapes.iter().find(|s| s.color() == unseen);
+            let [a, b] = dot.expect("a dot").bounds();
+            let at = icon_badge::corner(tile.center, tile.side, corner);
+            let middle = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+            let near = (middle.x - at.x).abs() < 1e-3 && (middle.y - at.y).abs() < 1e-3;
+            assert!(near, "{corner:?}: {middle:?} for {at:?}");
+        }
+    }
 }

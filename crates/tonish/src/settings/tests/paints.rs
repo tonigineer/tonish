@@ -7,10 +7,12 @@ use renderer::Rgba;
 use super::super::mixer::{Hsv, Mix};
 use super::super::paints::{Sheet, paint_rects};
 use super::*;
-use crate::config::{PALETTE, Paint, Role, color_text};
-use crate::icons::symbols::Symbols;
+use crate::config::{
+    BadgeCorner, BadgeStyle, PALETTE, Paint, Role, color_text, paint_text, parse_paint,
+};
+use crate::icons::symbols::{Symbol, Symbols};
 use crate::theme::Theme;
-use crate::widgets::icon_badge::{Kind, color};
+use crate::widgets::icon_badge::{self, Kind};
 
 const ROW: &str = "net.colors.up";
 
@@ -401,48 +403,51 @@ fn escape_drops_the_hex_typed() {
     assert_eq!(s.painting, Some(ROW));
 }
 
-/// On the Icons tab, each badge's colour, each row its own badge's.
+// ── The badges ───────────────────────────────────────────────────────────────
+
+/// Each badge's row, by its path's last word, and its badge.
+const BADGES: [(&str, Kind); 8] = [
+    ("vpn", Kind::Vpn),
+    ("tailnet", Kind::Tailnet),
+    ("device", Kind::Device),
+    ("news", Kind::News),
+    ("unseen", Kind::Unseen),
+    ("power_under", Kind::PowerUnder),
+    ("power_over", Kind::PowerOver),
+    ("awake", Kind::Awake),
+];
+
+fn badge_row(name: &str) -> &'static Row {
+    row(&format!("icons.badge_colors.{name}"))
+}
+
+/// On the Icons tab, each badge's colour, each row its own badge's, which
+/// the button opens the sheet of colours for.
 #[test]
 fn the_badge_colour_rows_set_their_colours() {
-    let rows = [
-        ("vpn", Kind::Vpn),
-        ("tailnet", Kind::Tailnet),
-        ("device", Kind::Device),
-        ("news", Kind::News),
-        ("unseen", Kind::Unseen),
-        ("power_under", Kind::PowerUnder),
-        ("power_over", Kind::PowerOver),
-    ];
     let shipped = Config::default();
     let mut config = shipped.clone();
     let own = |i: u8| Rgba::from_rgb(i * 30, 40, 50, 1.0);
     let mut s = Settings::default();
-    for (i, (name, kind)) in (1..).zip(rows) {
-        let path = format!("icons.badge_colors.{name}");
-        let r = row(&path);
-        assert_eq!(place(r.path), place("icons.color"), "{path}");
+    for (i, (name, kind)) in (1..).zip(BADGES) {
+        let r = badge_row(name);
+        assert_eq!(place(r.path), place("icons.color"), "{name}");
+        assert!(
+            matches!(r.control, Control::Badge(k) if k == kind),
+            "{name}"
+        );
         let p = show(&mut s, r.path);
-        // Its first swatch is the scheme's colour its badge takes at
-        // "scheme", which a press goes back to.
-        let Control::Paint(word) = r.control else {
-            panic!("{path} is no colour");
-        };
-        let mut scheme = shipped.clone();
-        (r.set)(&mut scheme, &Value::Text("scheme".into()));
-        let (badge, theme) = with_pen(|pen| {
-            pen.icons = Symbols::from_config(&scheme);
-            (color(pen, kind), pen.theme.clone())
-        });
-        let swatch = Role::named(word).map(|role| role.of(&theme));
-        assert_eq!(swatch, Some(badge), "{path}");
-        let (first, _) = paint_rects(&p);
-        let back = Response::Change(vec![(r.path, Value::Text("scheme".into()))]);
-        assert_eq!(press(&mut s, middle(first), &shipped), back, "{path}");
+        assert_eq!(
+            press(&mut s, middle(picker_rect(&p)), &shipped),
+            Response::Redraw
+        );
+        assert_eq!(s.painting, Some(r.path), "{name}");
+        s.close_paints();
         let hex = color_text(own(i));
         (r.set)(&mut config, &Value::Text(hex.clone()));
-        assert_eq!((r.get)(&config), Value::Text(hex.clone()), "{path}");
+        assert_eq!((r.get)(&config), Value::Text(hex.clone()), "{name}");
         (r.set)(&mut config, &Value::Text("lilac".into()));
-        assert_eq!((r.get)(&config), Value::Text(hex), "{path}: left as it was");
+        assert_eq!((r.get)(&config), Value::Text(hex), "{name}: left as it was");
     }
     let c = config.icons.badge_colors;
     let set = [
@@ -453,6 +458,209 @@ fn the_badge_colour_rows_set_their_colours() {
         c.unseen,
         c.power_under,
         c.power_over,
+        c.awake,
     ];
-    assert_eq!(set, [1, 2, 3, 4, 5, 6, 7].map(|i| Paint::Own(own(i))));
+    assert_eq!(set, [1, 2, 3, 4, 5, 6, 7, 8].map(|i| Paint::Own(own(i))));
+}
+
+/// The settings drawn as large as the monitor over `config`, with the
+/// pen's icons as `set` leaves the shipped ones, as the bar has them, and
+/// every icon they drew.
+fn drawn_with_icons(
+    s: &mut Settings,
+    config: &Config,
+    set: impl FnOnce(&mut Symbols),
+) -> (Scene, Vec<Drawn>) {
+    let mut scene = Scene::new();
+    let ((), icons) = with_pen(|pen| {
+        set(&mut pen.icons);
+        drawn(|| {
+            let now = std::time::Instant::now();
+            s.draw(
+                &mut scene,
+                window(SCREEN),
+                1.0,
+                config,
+                SCREEN,
+                &none(),
+                pen,
+                now,
+            );
+        })
+    });
+    (scene, icons)
+}
+
+/// In the tile before its label, each badge's icon, and on it the badge
+/// in the row's colour, where and as the bar draws it: on the icons'
+/// corner, in their style, which the window's pen has as the bar's has.
+#[test]
+fn a_badge_s_row_draws_its_badge_on_its_icon_in_its_colour_and_look() {
+    let icons_of = [
+        Symbol::Wifi(3),
+        Symbol::Wifi(3),
+        Symbol::Bluetooth,
+        Symbol::Package,
+        Symbol::Bell,
+        Symbol::Gpu,
+        Symbol::Gpu,
+        Symbol::Power,
+    ];
+    let surface = Theme::builtin().surface;
+    for (style, corner) in [
+        (BadgeStyle::Filled, BadgeCorner::BottomRight),
+        (BadgeStyle::Symbol, BadgeCorner::TopLeft),
+    ] {
+        for ((name, _), icon) in BADGES.into_iter().zip(icons_of) {
+            let r = badge_row(name);
+            let mut config = Config::default();
+            (r.set)(&mut config, &Value::Text(color_text(lilac())));
+            let mut s = Settings::default();
+            let p = show_with(&mut s, size(), r.path, &config);
+            let (scene, drawn) = drawn_with_icons(&mut s, &config, |icons| {
+                (icons.badge_style, icons.badge_corner) = (style, corner);
+            });
+            let of = format!("{name} {style:?}");
+            let [t0, t1] = tile_rect(&p);
+            let middle = Point::new((t0.x + t1.x) / 2.0, (t0.y + t1.y) / 2.0);
+            let on = (drawn.iter()).find(|d| d.symbol == icon && d.center == middle);
+            let on = on.unwrap_or_else(|| panic!("{of}: no {icon:?} in {drawn:?}"));
+            let at = icon_badge::corner(on.center, on.side, corner);
+            let centred = |[a, b]: [Point; 2]| {
+                ((a.x + b.x) / 2.0 - at.x).abs() < 1e-3 && ((a.y + b.y) / 2.0 - at.y).abs() < 1e-3
+            };
+            let mark = (drawn.iter()).find(|d| d.symbol != icon && d.center == at);
+            match (style, mark) {
+                (BadgeStyle::Filled, Some(mark)) => assert_eq!(mark.color, surface, "{of}"),
+                (BadgeStyle::Symbol, Some(mark)) => assert_eq!(mark.color, lilac(), "{of}"),
+                // A dot or the count: a disc, or the count's digits, in the
+                // colour.
+                (_, None) => {
+                    let holds =
+                        |[a, b]: [Point; 2]| a.x < at.x && at.x < b.x && a.y < at.y && at.y < b.y;
+                    let lit =
+                        (scene.shapes.iter()).any(|s| s.color() == lilac() && holds(s.bounds()));
+                    assert!(lit, "{of}");
+                }
+                (_, Some(_)) => unreachable!(),
+            }
+            if style == BadgeStyle::Filled {
+                let disc = (scene.shapes.iter()).find(|s| s.color() == lilac());
+                assert!(centred(disc.expect("a disc").bounds()), "{of}: its disc");
+            }
+        }
+    }
+}
+
+/// tonish's, where it is the badge's shipped colour, set or never changed;
+/// one of the scheme's by its role, the badge's own at "scheme"; yours,
+/// where it is one of the palette's; and any other by its hex. Beside a
+/// swatch of the colour.
+#[test]
+fn the_badge_s_button_names_its_colour() {
+    let shipped = config_with(Paint::Scheme, &[lilac()]);
+    let tonish = paint_text(shipped.icons.badge_colors.vpn);
+    let good = Theme::builtin().good;
+    let words = [
+        (tonish.as_str(), "tonish's"),
+        ("scheme", "Good, the scheme's"),
+        ("bad", "Bad, the scheme's"),
+        ("#b39ddb", "Yours"),
+        ("#336699", "#336699"),
+    ];
+    let r = badge_row("vpn");
+    for (value, named) in words {
+        let mut config = shipped.clone();
+        (r.set)(&mut config, &Value::Text(value.into()));
+        let mut s = Settings::default();
+        let p = show_with(&mut s, size(), r.path, &config);
+        let (scene, _) = drawn_with_icons(&mut s, &config, |_| {});
+        let button = picker_rect(&p);
+        let said = written(&scene, named, m().small()).unwrap_or_default();
+        assert!(said.iter().any(|&b| inside(b, button)), "{value}: {named}");
+        let color = match parse_paint(value).unwrap() {
+            Paint::Scheme => good,
+            paint => paint.resolve(&Theme::builtin(), good),
+        };
+        let swatch =
+            (scene.shapes.iter()).any(|s| s.color() == color && inside(s.bounds(), button));
+        assert!(swatch, "{value}: its swatch");
+    }
+}
+
+/// Short of its chevron, cut with an ellipsis where the button can't hold
+/// them, as it can't hold "Second, the scheme's" in a monospace font.
+#[test]
+fn the_badge_s_button_cuts_its_words_short_of_its_chevron() {
+    let mut config = Config::default();
+    config.font.family = "monospace".into();
+    let r = badge_row("vpn");
+    (r.set)(&mut config, &Value::Text("second".into()));
+    let mut s = Settings::default();
+    let p = show_with(&mut s, size(), r.path, &config);
+    let mut scene = Scene::new();
+    with_pen(|pen| {
+        pen.fonts.choose(&config.font);
+        let now = std::time::Instant::now();
+        s.draw(
+            &mut scene,
+            window(SCREEN),
+            1.0,
+            &config,
+            SCREEN,
+            &none(),
+            pen,
+            now,
+        );
+    });
+    let button @ [_, b1] = picker_rect(&p);
+    let words: Vec<[Point; 2]> = (scene.shapes.iter())
+        .filter(|s| s.coverage().is_some() && inside(s.bounds(), button))
+        .map(|s| s.bounds())
+        .collect();
+    assert_eq!(words.len(), 1, "{words:?}");
+    let end = words[0][1].x;
+    assert!(end <= b1.x - 24.0, "{end} past {}", b1.x - 24.0);
+}
+
+/// Its first section is tonish's colour for the badge, which a press sets
+/// as its hex, so that a badge set otherwise can go back to it.
+#[test]
+fn the_sheet_of_a_badge_s_row_offers_tonish_s_colour_first_and_a_press_sets_it() {
+    for (name, kind) in BADGES {
+        let r = badge_row(name);
+        let shipped = Config::default();
+        let tonish = icon_badge::paint(&shipped.icons.badge_colors, kind);
+        let mut config = shipped.clone();
+        (r.set)(&mut config, &Value::Text("text".into()));
+        let mut s = Settings::default();
+        let p = show_with(&mut s, size(), r.path, &config);
+        assert_eq!(
+            press(&mut s, middle(picker_rect(&p)), &config),
+            Response::Redraw
+        );
+        let sheet = laid(&s);
+        let titles: Vec<&str> = sheet.titles.iter().map(|t| t.0).collect();
+        let want = [
+            "tonish's",
+            "Scheme",
+            "Stronger",
+            "At the accent's lightness",
+            "Yours",
+        ];
+        assert_eq!(titles, want, "{name}");
+        assert_eq!(sheet.cells[0].0, tonish, "{name}");
+        assert_eq!(
+            sheet.cells[1].0,
+            Paint::Role(Role::Accent),
+            "{name}: the scheme's next"
+        );
+        let set = Response::Change(vec![(r.path, Value::Text(paint_text(tonish)))]);
+        assert_eq!(
+            press(&mut s, middle(sheet.cells[0].1), &config),
+            set,
+            "{name}"
+        );
+        assert_eq!(s.painting, None);
+    }
 }

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::icons::symbols::Symbol;
+use crate::widgets::icon_badge;
 
 const MODES: &[(&str, &str)] = &[("Auto", "auto"), ("Light", "light"), ("Dark", "dark")];
 
@@ -13,6 +14,19 @@ const ICON_COLORS: &[(&str, &str)] = &[
     ("Dimmed", "dimmed"),
     ("Accent", "accent"),
     ("Second", "second"),
+];
+
+const BADGE_CORNERS: &[(&str, &str)] = &[
+    ("Top Left", "top_left"),
+    ("Top Right", "top_right"),
+    ("Bottom Left", "bottom_left"),
+    ("Bottom Right", "bottom_right"),
+];
+
+const BADGE_STYLES: &[(&str, &str)] = &[
+    ("Filled", "filled"),
+    ("Outlined", "outlined"),
+    ("Symbol", "symbol"),
 ];
 
 pub(in crate::settings) const AREA: Area = Area {
@@ -166,6 +180,74 @@ pub(in crate::settings) const AREA: Area = Area {
                     title: "Badges",
                     rows: &[
                         Row {
+                            path: "icons.badge_corner",
+                            about: "",
+                            when: None,
+                            set: |c, v| {
+                                c.icons.badge_corner = match v.text() {
+                                    "top_left" => config::BadgeCorner::TopLeft,
+                                    "top_right" => config::BadgeCorner::TopRight,
+                                    "bottom_left" => config::BadgeCorner::BottomLeft,
+                                    _ => config::BadgeCorner::BottomRight,
+                                }
+                            },
+                            label: "Corner",
+                            control: Control::Choice(BADGE_CORNERS),
+                            get: |c| {
+                                Value::Text(
+                                    match c.icons.badge_corner {
+                                        config::BadgeCorner::TopLeft => "top_left",
+                                        config::BadgeCorner::TopRight => "top_right",
+                                        config::BadgeCorner::BottomLeft => "bottom_left",
+                                        config::BadgeCorner::BottomRight => "bottom_right",
+                                    }
+                                    .into(),
+                                )
+                            },
+                        },
+                        Row {
+                            path: "icons.badge_style",
+                            about: "",
+                            when: None,
+                            set: |c, v| {
+                                c.icons.badge_style = match v.text() {
+                                    "outlined" => config::BadgeStyle::Outlined,
+                                    "symbol" => config::BadgeStyle::Symbol,
+                                    _ => config::BadgeStyle::Filled,
+                                }
+                            },
+                            label: "Style",
+                            control: Control::Choice(BADGE_STYLES),
+                            get: |c| {
+                                Value::Text(
+                                    match c.icons.badge_style {
+                                        config::BadgeStyle::Filled => "filled",
+                                        config::BadgeStyle::Outlined => "outlined",
+                                        config::BadgeStyle::Symbol => "symbol",
+                                    }
+                                    .into(),
+                                )
+                            },
+                        },
+                        Row {
+                            path: "icons.badge_outline",
+                            about: "",
+                            when: Some(|c| c.icons.badge_style == config::BadgeStyle::Outlined),
+                            set: |c, v| c.icons.badge_outline = v.number(),
+                            label: "Outline",
+                            control: slider(0.5, 3.0, 0.1, "px"),
+                            get: |c| Value::Number(c.icons.badge_outline),
+                        },
+                        Row {
+                            path: "icons.badge_roundness",
+                            about: "",
+                            when: None,
+                            set: |c, v| c.icons.badge_roundness = v.number(),
+                            label: "Roundness",
+                            control: slider(0.0, 1.0, 0.05, ""),
+                            get: |c| Value::Number(c.icons.badge_roundness),
+                        },
+                        Row {
                             path: "icons.badge_size",
                             about: "",
                             when: None,
@@ -176,41 +258,50 @@ pub(in crate::settings) const AREA: Area = Area {
                         },
                         Row {
                             path: "icons.badge_border",
-                            about: "",
+                            about: "The bar's colour round each badge, where the icon's lines stop short of it.",
                             when: None,
                             set: |c, v| c.icons.badge_border = v.number(),
-                            label: "Badge Border",
+                            label: "Ring",
                             control: slider(0.0, 3.0, 0.1, "px"),
                             get: |c| Value::Number(c.icons.badge_border),
                         },
                         Row {
+                            path: "icons.badge_offset",
+                            about: "Past the icon's corner; below 0, onto it.",
+                            when: None,
+                            set: |c, v| c.icons.badge_offset = v.number(),
+                            label: "Offset",
+                            control: slider(-3.0, 6.0, 0.5, "px"),
+                            get: |c| Value::Number(c.icons.badge_offset),
+                        },
+                        Row {
                             path: "icons.badge_colors.vpn",
-                            about: "",
+                            about: "On the network, while a VPN or Tailscale's exit node carries your traffic.",
                             when: None,
                             set: |c, v| {
                                 let colors = &mut c.icons.badge_colors;
                                 colors.vpn = config::parse_paint(v.text()).unwrap_or(colors.vpn);
                             },
-                            label: "VPN",
-                            control: Control::Paint("good"),
+                            label: "VPN Shield",
+                            control: Control::Badge(icon_badge::Kind::Vpn),
                             get: |c| Value::Text(config::paint_text(c.icons.badge_colors.vpn)),
                         },
                         Row {
                             path: "icons.badge_colors.tailnet",
-                            about: "",
+                            about: "On the network, while Tailscale is up.",
                             when: None,
                             set: |c, v| {
                                 let colors = &mut c.icons.badge_colors;
                                 colors.tailnet =
                                     config::parse_paint(v.text()).unwrap_or(colors.tailnet);
                             },
-                            label: "Tailscale",
-                            control: Control::Paint("second"),
+                            label: "Tailscale Mark",
+                            control: Control::Badge(icon_badge::Kind::Tailnet),
                             get: |c| Value::Text(config::paint_text(c.icons.badge_colors.tailnet)),
                         },
                         Row {
                             path: "icons.badge_colors.device",
-                            about: "",
+                            about: "On Bluetooth's rune, for each device connected.",
                             when: None,
                             set: |c, v| {
                                 let colors = &mut c.icons.badge_colors;
@@ -218,67 +309,67 @@ pub(in crate::settings) const AREA: Area = Area {
                                     config::parse_paint(v.text()).unwrap_or(colors.device);
                             },
                             label: "Device",
-                            control: Control::Paint("accent"),
+                            control: Control::Badge(icon_badge::Kind::Device),
                             get: |c| Value::Text(config::paint_text(c.icons.badge_colors.device)),
                         },
                         Row {
                             path: "icons.badge_colors.news",
-                            about: "",
+                            about: "On the updates' box, while Arch's news has an item unread.",
                             when: None,
                             set: |c, v| {
                                 let colors = &mut c.icons.badge_colors;
                                 colors.news = config::parse_paint(v.text()).unwrap_or(colors.news);
                             },
-                            label: "News",
-                            control: Control::Paint("alert"),
+                            label: "News Dot",
+                            control: Control::Badge(icon_badge::Kind::News),
                             get: |c| Value::Text(config::paint_text(c.icons.badge_colors.news)),
                         },
                         Row {
                             path: "icons.badge_colors.unseen",
-                            about: "",
+                            about: "On the bell, how many notifications you haven't seen.",
                             when: None,
                             set: |c, v| {
                                 let colors = &mut c.icons.badge_colors;
                                 colors.unseen =
                                     config::parse_paint(v.text()).unwrap_or(colors.unseen);
                             },
-                            label: "Notifications",
-                            control: Control::Paint("bad"),
+                            label: "Unseen Count",
+                            control: Control::Badge(icon_badge::Kind::Unseen),
                             get: |c| Value::Text(config::paint_text(c.icons.badge_colors.unseen)),
                         },
                         Row {
                             path: "icons.badge_colors.power_under",
-                            about: "",
+                            about: "On the GPU's card, while its power limit is under its default.",
                             when: None,
                             set: |c, v| {
                                 let colors = &mut c.icons.badge_colors;
                                 colors.power_under =
                                     config::parse_paint(v.text()).unwrap_or(colors.power_under);
                             },
-                            label: "Power Limit Under",
-                            control: Control::Paint("alert"),
+                            label: "Power Limit Lowered",
+                            control: Control::Badge(icon_badge::Kind::PowerUnder),
                             get: |c| {
                                 Value::Text(config::paint_text(c.icons.badge_colors.power_under))
                             },
                         },
                         Row {
                             path: "icons.badge_colors.power_over",
-                            about: "",
+                            about: "On the GPU's card, while its power limit is over its default.",
                             when: None,
                             set: |c, v| {
                                 let colors = &mut c.icons.badge_colors;
                                 colors.power_over =
                                     config::parse_paint(v.text()).unwrap_or(colors.power_over);
                             },
-                            label: "Power Limit Over",
-                            control: Control::Paint("bad"),
+                            label: "Power Limit Raised",
+                            control: Control::Badge(icon_badge::Kind::PowerOver),
                             get: |c| {
                                 Value::Text(config::paint_text(c.icons.badge_colors.power_over))
                             },
                         },
                         Row {
                             path: "icons.badge_colors.awake",
-                            about: "",
+                            about: "On the power symbol, while tonish keeps the machine awake.",
                             when: None,
                             set: |c, v| {
                                 let colors = &mut c.icons.badge_colors;
@@ -286,7 +377,7 @@ pub(in crate::settings) const AREA: Area = Area {
                                     config::parse_paint(v.text()).unwrap_or(colors.awake);
                             },
                             label: "Staying Awake",
-                            control: Control::Paint("alert"),
+                            control: Control::Badge(icon_badge::Kind::Awake),
                             get: |c| Value::Text(config::paint_text(c.icons.badge_colors.awake)),
                         },
                     ],

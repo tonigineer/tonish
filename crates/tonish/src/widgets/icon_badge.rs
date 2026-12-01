@@ -1,22 +1,29 @@
 //! The badges on the corners of the bar's icons: an app that plays on the
 //! speaker, a device on Bluetooth's rune, the VPN and Tailscale on the
 //! network's picture, a power limit on the GPU's chip, unread news on the
-//! updates' box, the count of unseen notifications on the bell and a cup on
-//! the power symbol while tonish keeps the machine awake. Each is
-//! a disc in the colour of what it means, what it holds cut out of it in
-//! the bar's colour, ringed by the bar's colour, so that the icon's lines
-//! stop short of it rather than run into it.
+//! updates' box, the count of unseen notifications on the bell, an app in
+//! the tray that asks for attention and a cup on the power symbol while
+//! tonish keeps the machine awake. Each is in the colour of what it means,
+//! in the style `icons.badge_style` gives: a disc in the colour, what it
+//! holds cut out of it in the bar's colour; a line in the colour round the
+//! bar's, what it holds in the colour; or what it holds alone, in the
+//! colour. In every style it is ringed by the bar's colour, so that the
+//! icon's lines stop short of it rather than run into it.
 //!
-//! One function draws them all, so that they always match, and a change of
-//! their look reaches every widget at once. "Icon badge" rather than
-//! "badge", which is the hovers' in the code and the book.
+//! Every badge sits on the one corner `icons.badge_corner` gives, and
+//! several on one icon stack there, each peeking out from under the one
+//! before, away from the icon. [`stack`] places and draws them all, and
+//! [`reach`] says how far they run past the icon, so that no widget places
+//! a badge itself, they always match, and a change of their look reaches
+//! every widget at once. "Icon badge" rather than "badge", which is the
+//! hovers' in the code and the book.
 
 use std::sync::Arc;
 
-use renderer::{Bitmap, Pixmap, Point, Rgba, RoundedRect, Scene};
+use renderer::{Bitmap, Pixmap, Point, Rgba, RoundedRect, Scene, Shape};
 
 use super::Pen;
-use crate::config::Role;
+use crate::config::{BadgeColors, BadgeCorner, BadgeStyle, Paint, Role};
 use crate::icons::symbols::{self, Symbol, Symbols};
 
 /// What a disc holds, as a share of it across: a symbol's box, and the
@@ -30,12 +37,11 @@ const DOT: f32 = 0.6;
 /// count under Do not disturb: mixed rather than translucent, so that the
 /// icon's lines don't show through it where there is no ring.
 const FAINT: f32 = 0.6;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Corner {
-    BottomRight,
-    TopRight,
-}
+/// How far each badge after the first in a stack peeks out from under the
+/// one before, as a share of one across. One share for every stack, so
+/// that the apps on the speaker, the devices on Bluetooth's rune and the
+/// network's two fan out alike.
+const PEEK: f32 = 0.75;
 
 /// What a badge means, which gives it its colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,7 +66,6 @@ pub(crate) enum Kind {
 
 /// What a badge holds.
 pub(crate) enum Inside {
-    /// Cut out of the disc in the bar's colour.
     Symbol(Symbol),
     Letter(char),
     /// An app's own icon, in its own colours, drawn as large as the disc:
@@ -70,17 +75,48 @@ pub(crate) enum Inside {
     Digits(String),
     /// Nothing: a dot, smaller than a badge.
     Nothing,
+    /// An app's icon still being drawn: nothing for the moment, but its
+    /// place in the stack, so that the badges after it don't move when it
+    /// comes.
+    Coming,
 }
 
 /// The middle of a badge on `corner` of an icon in a box `side` square
 /// round `c`, by the ink's height, which every set and style spans alike.
-pub(crate) fn corner(c: Point, side: f32, corner: Corner) -> Point {
+pub(crate) fn corner(c: Point, side: f32, corner: BadgeCorner) -> Point {
     let high = side * symbols::INK;
-    let (x, y) = match corner {
-        Corner::BottomRight => (0.44, 0.32),
-        Corner::TopRight => (0.44, -0.38),
+    let y = match corner {
+        BadgeCorner::TopLeft | BadgeCorner::TopRight => -0.38,
+        BadgeCorner::BottomLeft | BadgeCorner::BottomRight => 0.32,
     };
-    Point::new(c.x + high * x, c.y + high * y)
+    Point::new(c.x + high * 0.44 * across(corner), c.y + high * y)
+}
+
+/// Which way along the bar `corner` lies from the icon's middle: 1 to the
+/// right, −1 to the left.
+fn across(corner: BadgeCorner) -> f32 {
+    match corner {
+        BadgeCorner::TopLeft | BadgeCorner::BottomLeft => -1.0,
+        BadgeCorner::TopRight | BadgeCorner::BottomRight => 1.0,
+    }
+}
+
+/// Which way across the bar `corner` lies from the icon's middle: 1 down,
+/// −1 up.
+fn down(corner: BadgeCorner) -> f32 {
+    match corner {
+        BadgeCorner::TopLeft | BadgeCorner::TopRight => -1.0,
+        BadgeCorner::BottomLeft | BadgeCorner::BottomRight => 1.0,
+    }
+}
+
+/// The middle of the first badge of a stack on `corner` of an icon in a
+/// box `side` square round `c`: the corner's, moved toward it by the
+/// offset, along the bar and across it alike.
+fn first(icons: &Symbols, c: Point, side: f32, corner: BadgeCorner) -> Point {
+    let at = self::corner(c, side, corner);
+    let out = scaled(icons, side, icons.badge_offset);
+    Point::new(at.x + out * across(corner), at.y + out * down(corner))
 }
 
 /// A badge's disc across on an icon in a box `side` square, as drawn.
@@ -88,36 +124,72 @@ pub(crate) fn size(icons: &Symbols, side: f32) -> f32 {
     icons.badge_size * side
 }
 
-/// The ring round a badge on an icon in a box `side` square, as drawn:
-/// the setting's pixels are at the icons' size, and grow with the icon as
-/// a widget is scaled to fit its bar or zoomed.
+/// The ring round a badge on an icon in a box `side` square, as drawn.
 pub(crate) fn border(icons: &Symbols, side: f32) -> f32 {
-    icons.badge_border * side / icons.side
+    scaled(icons, side, icons.badge_border)
 }
 
-/// How far past its icon's box, `side` across, a badge on its right corner
-/// reaches, ring and all, with a tenth of the ink's height for room after
-/// it: what a widget leaves after the icon.
-pub(crate) fn overhang(icons: &Symbols, side: f32) -> f32 {
-    let at = corner(Point::new(0.0, 0.0), side, Corner::BottomRight);
+/// `px` of a setting's pixels on an icon in a box `side` square, as drawn:
+/// the settings' pixels are at the icons' size, and grow with the icon as a
+/// widget is scaled to fit its bar or zoomed, so that a badge keeps its
+/// look.
+fn scaled(icons: &Symbols, side: f32, px: f32) -> f32 {
+    px * side / icons.side
+}
+
+/// How far a stack of `n` badges on the icons' corner reaches past its
+/// icon's box, `side` across, before it and after it along the bar, ring
+/// and all, with a tenth of the ink's height for room past it: what a
+/// widget leaves round the icon. A stack on a right corner reaches only
+/// after it, and on a left one only before it.
+pub(crate) fn reach(icons: &Symbols, side: f32, n: usize) -> (f32, f32) {
+    if n == 0 {
+        return (0.0, 0.0);
+    }
+    // On the bottom right, as every corner lies as far out along the bar,
+    // the left ones mirrored.
+    let at = first(icons, Point::new(0.0, 0.0), side, BadgeCorner::BottomRight);
     let room = 0.1 * side * symbols::INK;
-    (at.x + size(icons, side) / 2.0 + border(icons, side) + room - side / 2.0).max(0.0)
+    let d = size(icons, side);
+    let first = at.x + d / 2.0 + border(icons, side) + room - side / 2.0;
+    let reach = (first + (n - 1) as f32 * d * PEEK).max(0.0);
+    if across(icons.badge_corner) < 0.0 {
+        (reach, 0.0)
+    } else {
+        (0.0, reach)
+    }
 }
 
 /// The colour of a badge of `kind`, as `icons.badge_colors` has it.
 pub(crate) fn color(pen: &Pen, kind: Kind) -> Rgba {
-    let colors = &pen.icons.badge_colors;
-    let (paint, role) = match kind {
-        Kind::Vpn => (colors.vpn, Role::Good),
-        Kind::Tailnet => (colors.tailnet, Role::Second),
-        Kind::Device => (colors.device, Role::Accent),
-        Kind::News => (colors.news, Role::Alert),
-        Kind::Unseen => (colors.unseen, Role::Bad),
-        Kind::PowerUnder => (colors.power_under, Role::Alert),
-        Kind::PowerOver => (colors.power_over, Role::Bad),
-        Kind::Awake => (colors.awake, Role::Alert),
-    };
-    paint.resolve(pen.theme, role.of(pen.theme))
+    let paint = paint(&pen.icons.badge_colors, kind);
+    paint.resolve(pen.theme, role(kind).of(pen.theme))
+}
+
+/// What `colors` sets a badge of `kind` to.
+pub(crate) fn paint(colors: &BadgeColors, kind: Kind) -> Paint {
+    match kind {
+        Kind::Vpn => colors.vpn,
+        Kind::Tailnet => colors.tailnet,
+        Kind::Device => colors.device,
+        Kind::News => colors.news,
+        Kind::Unseen => colors.unseen,
+        Kind::PowerUnder => colors.power_under,
+        Kind::PowerOver => colors.power_over,
+        Kind::Awake => colors.awake,
+    }
+}
+
+/// The scheme's colour a badge of `kind` takes at "scheme", by what it
+/// means.
+pub(crate) fn role(kind: Kind) -> Role {
+    match kind {
+        Kind::Vpn => Role::Good,
+        Kind::Tailnet => Role::Second,
+        Kind::Device => Role::Accent,
+        Kind::News | Kind::PowerUnder | Kind::Awake => Role::Alert,
+        Kind::Unseen | Kind::PowerOver => Role::Bad,
+    }
 }
 
 /// `color` as a faint badge shows it, such as the bell's count under Do not
@@ -137,25 +209,67 @@ pub(crate) fn hue(name: &str) -> Rgba {
     Rgba::from_hex(HUES[h as usize % HUES.len()], 1.0)
 }
 
-/// A badge round `at` on an icon in a box `side` square, as drawn, its
-/// disc in `color`, holding `inside`.
-pub(crate) fn draw(
+/// The badges of an icon in a box `side` square round `c`, each holding
+/// what it holds in its colour, on the icons' corner.
+pub(crate) fn stack(
     scene: &mut Scene,
     pen: &mut Pen,
-    at: Point,
+    c: Point,
     side: f32,
-    inside: Inside,
-    color: Rgba,
+    badges: Vec<(Inside, Rgba)>,
 ) {
+    let corner = pen.icons.badge_corner;
+    stack_on(scene, pen, c, side, corner, badges);
+}
+
+/// [`stack`] on `corner` rather than the icons' corner, for a badge that
+/// gives way to something else of the widget's that holds that corner, as
+/// the updates' news dot gives way to their count.
+///
+/// The first lies on top in the corner, and each after it under the one
+/// before, peeking out from under it away from the icon, as a hand of
+/// cards fans out.
+pub(crate) fn stack_on(
+    scene: &mut Scene,
+    pen: &mut Pen,
+    c: Point,
+    side: f32,
+    corner: BadgeCorner,
+    badges: Vec<(Inside, Rgba)>,
+) {
+    let start = first(&pen.icons, c, side, corner);
+    let step = size(&pen.icons, side) * PEEK * across(corner);
+    for (i, (inside, color)) in badges.into_iter().enumerate().rev() {
+        let at = Point::new(start.x + i as f32 * step, start.y);
+        draw(scene, pen, at, side, inside, color);
+    }
+}
+
+/// A badge round `at` on an icon in a box `side` square, as drawn, in
+/// `color`, holding `inside`.
+fn draw(scene: &mut Scene, pen: &mut Pen, at: Point, side: f32, inside: Inside, color: Rgba) {
+    if matches!(inside, Inside::Coming) {
+        return;
+    }
     let surface = pen.theme.surface;
-    let border = border(&pen.icons, side);
-    let mut d = size(&pen.icons, side);
+    let icons = &pen.icons;
+    let border = border(icons, side);
+    let mut d = size(icons, side);
+    // A dot holds nothing to show the colour by, and an app's icon is in
+    // its own colours, so both stay as they are filled.
+    let style = match inside {
+        Inside::Nothing | Inside::Bitmap(_) => BadgeStyle::Filled,
+        _ => icons.badge_style,
+    };
     if matches!(inside, Inside::Nothing) {
         d *= DOT;
     }
     let text = d * TEXT;
-    // A pill as wide as the digits, with half its height for room, and
-    // round for one, as every other badge is.
+    // At most half the badge, where the line would close up its middle.
+    let line = scaled(icons, side, icons.badge_outline).min(d / 2.0);
+    let r = icons.badge_roundness * d / 2.0;
+    // A pill as wide as the digits, with half its height for room, and as
+    // wide as high for one, as every other badge is.
     let w = match &inside {
         Inside::Digits(n) => (pen.width(n, text) + d * 0.5).max(d),
         _ => d,
@@ -163,21 +277,41 @@ pub(crate) fn draw(
     let disc = |out: f32, color: Rgba| RoundedRect {
         p0: Point::new(at.x - w / 2.0 - out, at.y - d / 2.0 - out),
         p1: Point::new(at.x + w / 2.0 + out, at.y + d / 2.0 + out),
-        radii: [d / 2.0 + out; 4],
+        radii: [(r + out).max(0.0); 4],
         color,
     };
-    if border > 0.0 {
+    // The ring, and the bar's colour inside a badge that isn't filled, so
+    // that the icon's lines don't show through it.
+    if border > 0.0 || style != BadgeStyle::Filled {
         scene.push(disc(border, surface));
     }
-    scene.push(disc(0.0, color));
+    let ink = match style {
+        BadgeStyle::Filled => {
+            scene.push(disc(0.0, color));
+            surface
+        }
+        // Inside the badge's edge rather than centred on it, so that it is
+        // as large in every style.
+        BadgeStyle::Outlined => {
+            scene.push(disc(-line / 2.0, color).outline(line, color));
+            color
+        }
+        BadgeStyle::Symbol => color,
+    };
+    // With no disc round it, a symbol takes the disc's room.
+    let symbol_box = if style == BadgeStyle::Symbol {
+        d
+    } else {
+        d * SYMBOL
+    };
     let mut write = |scene: &mut Scene, line: &str| {
         let mid = Point::new(at.x, at.y - pen.capitals(0.0, text));
-        pen.text(scene, line, mid, text, surface);
+        pen.text(scene, line, mid, text, ink);
     };
     match inside {
         Inside::Letter(letter) => write(scene, &letter.to_uppercase().collect::<String>()),
         Inside::Digits(n) => write(scene, &n),
-        Inside::Symbol(symbol) => pen.icon(scene, symbol, at, d * SYMBOL, surface),
+        Inside::Symbol(symbol) => pen.icon(scene, symbol, at, symbol_box, ink),
         Inside::Bitmap(pixmap) => {
             let (w, h) = pixmap.size();
             let p0 = Point::new(
@@ -186,7 +320,7 @@ pub(crate) fn draw(
             );
             scene.push(Bitmap::new(pixmap, p0, pen.scale, 1.0));
         }
-        Inside::Nothing => {}
+        Inside::Nothing | Inside::Coming => {}
     }
 }
 
@@ -269,6 +403,64 @@ mod tests {
     fn across(scene: &Scene, i: usize) -> f32 {
         let [p0, p1] = scene.shapes[i].bounds();
         p1.x - p0.x
+    }
+
+    fn middle_of(scene: &Scene, i: usize) -> Point {
+        let [p0, p1] = scene.shapes[i].bounds();
+        Point::new((p0.x + p1.x) / 2.0, (p0.y + p1.y) / 2.0)
+    }
+
+    /// Whether two points are the same but for rounding.
+    fn near(a: Point, b: Point) -> bool {
+        (a.x - b.x).abs() < 1e-3 && (a.y - b.y).abs() < 1e-3
+    }
+
+    const CORNERS: [BadgeCorner; 4] = [
+        BadgeCorner::TopLeft,
+        BadgeCorner::TopRight,
+        BadgeCorner::BottomLeft,
+        BadgeCorner::BottomRight,
+    ];
+
+    const STYLES: [BadgeStyle; 3] = [BadgeStyle::Filled, BadgeStyle::Outlined, BadgeStyle::Symbol];
+
+    fn left(corner: BadgeCorner) -> bool {
+        matches!(corner, BadgeCorner::TopLeft | BadgeCorner::BottomLeft)
+    }
+
+    fn top(corner: BadgeCorner) -> bool {
+        matches!(corner, BadgeCorner::TopLeft | BadgeCorner::TopRight)
+    }
+
+    /// The stack of `badges` on an icon `SIDE` square round `at`, with the
+    /// pen's icons as `set` leaves them: its shapes, and the icons among
+    /// them.
+    fn stacked(set: impl FnOnce(&mut Symbols), badges: Vec<(Inside, Rgba)>) -> (Scene, Vec<Drawn>) {
+        with_pen(|pen| {
+            set(&mut pen.icons);
+            let mut scene = Scene::new();
+            let ((), icons) = drawn(|| stack(&mut scene, pen, at(), SIDE, badges));
+            (scene, icons)
+        })
+    }
+
+    /// An app's icon, a red square as large as the shipped disc.
+    fn app() -> Inside {
+        let (d, _) = shipped();
+        let n = d as usize;
+        Inside::Bitmap(Pixmap::new((n, n), [0xd0, 0x30, 0x30, 0xff].repeat(n * n)))
+    }
+
+    /// A badge holding each of what one can hold, but an app's icon still
+    /// coming, which draws nothing.
+    fn every_inside() -> Vec<Inside> {
+        vec![
+            Inside::Symbol(Symbol::Shield),
+            Inside::Letter('f'),
+            Inside::Digits("9+".into()),
+            app(),
+            Inside::Nothing,
+        ]
     }
 
     #[test]
@@ -393,9 +585,9 @@ mod tests {
         let near = |p: Point, (x, y): (f32, f32)| {
             (p.x - x * high).abs() <= 1.0 && (p.y - y * high).abs() <= 1.0
         };
-        assert!(near(corner(c, side, Corner::BottomRight), (0.42, 0.3)));
+        assert!(near(corner(c, side, BadgeCorner::BottomRight), (0.42, 0.3)));
         for was in [(0.42, -0.38), (0.42, -0.34), (0.38, -0.3)] {
-            assert!(near(corner(c, side, Corner::TopRight), was), "{was:?}");
+            assert!(near(corner(c, side, BadgeCorner::TopRight), was), "{was:?}");
         }
     }
 
@@ -436,6 +628,389 @@ mod tests {
             assert_eq!(border(&pen.icons, side), 2.0);
             assert_eq!(border(&pen.icons, side * 3.0), 6.0);
         });
+    }
+
+    // ── The stack ────────────────────────────────────────────────────────────
+
+    /// Left and right of the icon's middle alike, at every offset, so that a
+    /// stack looks the same on either side: the top corners above the
+    /// middle, and the bottom ones below it.
+    #[test]
+    fn each_corner_is_its_mirror_across_the_icon_s_middle() {
+        let c = at();
+        for offset in [-3.0, 0.0, 6.0] {
+            for (l, r) in [
+                (BadgeCorner::TopLeft, BadgeCorner::TopRight),
+                (BadgeCorner::BottomLeft, BadgeCorner::BottomRight),
+            ] {
+                let on = |which| {
+                    let set = |icons: &mut Symbols| {
+                        icons.badge_corner = which;
+                        icons.badge_offset = offset;
+                    };
+                    let dots = (0..2).map(|_| (Inside::Nothing, lilac())).collect();
+                    stacked(set, dots).0
+                };
+                let (left, right) = (on(l), on(r));
+                assert_eq!(left.shapes.len(), right.shapes.len());
+                for (a, b) in left.shapes.iter().zip(&right.shapes) {
+                    let ([a0, a1], [b0, b1]) = (a.bounds(), b.bounds());
+                    let mirrored = [
+                        Point::new(2.0 * c.x - a1.x, a0.y),
+                        Point::new(2.0 * c.x - a0.x, a1.y),
+                    ];
+                    assert!(same(mirrored, [b0, b1]), "{r:?} at {offset}");
+                }
+            }
+        }
+        let on = |which| corner(c, SIDE, which);
+        assert!(on(BadgeCorner::TopLeft).x < c.x && c.x < on(BadgeCorner::TopRight).x);
+        assert!(on(BadgeCorner::TopRight).y < c.y && c.y < on(BadgeCorner::BottomRight).y);
+    }
+
+    /// The first in the corner, drawn last so that it lies on top, and each
+    /// after it under the one before and a peek further from the icon: to
+    /// the right on a right corner, to the left on a left one, and neither
+    /// up nor down.
+    #[test]
+    fn a_stack_lies_first_on_top_and_peeks_out_away_from_the_icon() {
+        let (d, _) = shipped();
+        let colors = [
+            lilac(),
+            Rgba::from_hex(0xd06060, 1.0),
+            Rgba::from_hex(0x60a060, 1.0),
+        ];
+        for c in CORNERS {
+            let badges = Vec::from(colors.map(|color| (Inside::Symbol(Symbol::Shield), color)));
+            let (scene, icons) = stacked(|icons| icons.badge_corner = c, badges);
+            let discs = colors.map(|color| {
+                let disc = scene.shapes.iter().position(|s| s.color() == color);
+                disc.unwrap()
+            });
+            assert!(
+                discs[0] > discs[1] && discs[1] > discs[2],
+                "{c:?}: {discs:?}"
+            );
+            let away = if left(c) { -1.0 } else { 1.0 };
+            let first = corner(at(), SIDE, c);
+            for (i, disc) in discs.into_iter().enumerate() {
+                let want = Point::new(first.x + away * i as f32 * d * PEEK, first.y);
+                assert!(near(middle_of(&scene, disc), want), "{c:?}: {i}");
+                assert!(near(icons[2 - i].center, want), "{c:?}: its shield");
+            }
+        }
+    }
+
+    /// So that the badges after an app's icon stay where they will be once
+    /// it comes.
+    #[test]
+    fn an_icon_still_coming_draws_nothing_and_keeps_its_place() {
+        let (d, _) = shipped();
+        let badges = vec![
+            (Inside::Coming, surface()),
+            (Inside::Symbol(Symbol::Shield), lilac()),
+        ];
+        let right = |icons: &mut Symbols| icons.badge_corner = BadgeCorner::BottomRight;
+        let (scene, icons) = stacked(right, badges);
+        let colors: Vec<Rgba> = scene.shapes[..2].iter().map(|s| s.color()).collect();
+        assert_eq!(colors, [surface(), lilac()], "the shield's alone");
+        assert_eq!(icons.len(), 1);
+        let first = corner(at(), SIDE, BadgeCorner::BottomRight);
+        let second = Point::new(first.x + d * PEEK, first.y);
+        assert!(near(middle_of(&scene, 1), second));
+        let (alone, _) = stacked(right, vec![(Inside::Coming, surface())]);
+        assert!(alone.shapes.is_empty());
+    }
+
+    /// For a stack of one, two or three: after the icon on a right corner,
+    /// before it on a left one, from the icon's box to the last badge's
+    /// ring and a tenth of the ink's height past it, at every offset.
+    #[test]
+    fn reach_is_how_far_a_stack_runs_past_the_icon_on_the_corner_s_side() {
+        let room = 0.1 * SIDE * symbols::INK;
+        for c in CORNERS {
+            for offset in [-3.0, 0.0, 6.0] {
+                let set = |icons: &mut Symbols| {
+                    icons.badge_corner = c;
+                    icons.badge_offset = offset;
+                };
+                let reach_of = |n| {
+                    with_pen(|pen| {
+                        set(&mut pen.icons);
+                        reach(&pen.icons, SIDE, n)
+                    })
+                };
+                assert_eq!(reach_of(0), (0.0, 0.0), "none");
+                for n in 1..=3 {
+                    let badges = (0..n)
+                        .map(|_| (Inside::Symbol(Symbol::Shield), lilac()))
+                        .collect();
+                    let (scene, _) = stacked(set, badges);
+                    let bounds = scene.shapes.iter().map(|s| s.bounds());
+                    let start = (bounds.clone()).map(|[a, _]| a.x).fold(f32::MAX, f32::min);
+                    let end = bounds.map(|[_, b]| b.x).fold(f32::MIN, f32::max);
+                    let want = if left(c) {
+                        ((at().x - SIDE / 2.0 - start + room).max(0.0), 0.0)
+                    } else {
+                        (0.0, (end - at().x - SIDE / 2.0 + room).max(0.0))
+                    };
+                    let (before, after) = reach_of(n);
+                    assert!(
+                        (before - want.0).abs() < 1e-3 && (after - want.1).abs() < 1e-3,
+                        "{c:?} at {offset}, {n}: {:?} for {want:?}",
+                        (before, after)
+                    );
+                }
+            }
+        }
+    }
+
+    // ── The look ─────────────────────────────────────────────────────────────
+
+    /// What every badge holds in every style, square or round: the ring of
+    /// the bar's colour first, as large as a filled badge's, and nothing of
+    /// it past the ring.
+    #[test]
+    fn every_badge_is_as_large_and_ringed_alike_in_every_style() {
+        for roundness in [0.0, 1.0] {
+            let rings: Vec<[Point; 2]> = (every_inside().into_iter())
+                .map(|inside| {
+                    let set = |icons: &mut Symbols| icons.badge_roundness = roundness;
+                    badge(set, inside, lilac()).0.shapes[0].bounds()
+                })
+                .collect();
+            for style in STYLES {
+                let set = |icons: &mut Symbols| {
+                    icons.badge_style = style;
+                    icons.badge_roundness = roundness;
+                };
+                for (i, (inside, ring)) in every_inside().into_iter().zip(rings.clone()).enumerate()
+                {
+                    let (scene, _, _) = badge(set, inside, lilac());
+                    let of = format!("{style:?} at {roundness}, badge {i}");
+                    assert_eq!(scene.shapes[0].color(), surface(), "{of}");
+                    assert!(same(scene.shapes[0].bounds(), ring), "{of}");
+                    let [r0, r1] = ring;
+                    for shape in &scene.shapes[1..] {
+                        let [a, b] = shape.bounds();
+                        let within = a.x >= r0.x && a.y >= r0.y && b.x <= r1.x && b.y <= r1.y;
+                        assert!(within, "{of}: {a:?} {b:?} past the ring");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The bar's colour inside it, so that the icon's lines don't show
+    /// through; round that, a line in its colour inside its edge, so that
+    /// it is as large as a filled one; and what it holds in its colour.
+    #[test]
+    fn an_outlined_badge_is_its_colour_round_the_bar_s_with_what_it_holds_in_its_colour() {
+        let (d, ring) = shipped();
+        let outlined = |icons: &mut Symbols| icons.badge_style = BadgeStyle::Outlined;
+        let (scene, p, icons) = badge(outlined, Inside::Symbol(Symbol::Bolt), lilac());
+        let line = with_pen(|pen| scaled(&pen.icons, SIDE, pen.icons.badge_outline));
+        assert!(line > 2.0, "a line {line} pixels across");
+        let whole = d + 2.0 * ring;
+        assert_eq!(scene.shapes[0].color(), surface());
+        assert!(same(scene.shapes[0].bounds(), around(whole, whole)));
+        assert!(
+            scene.shapes[0].distance(at()) < 0.0,
+            "the bar's colour inside"
+        );
+        assert_eq!(scene.shapes[1].color(), lilac());
+        assert!(same(scene.shapes[1].bounds(), around(d, d)), "as large");
+        let r = d / 2.0;
+        let clear = scene.shapes[1].distance(at());
+        assert!(
+            (clear - (r - line)).abs() < 1e-3,
+            "{clear}: a line, no disc"
+        );
+        for (x, y) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+            let at = |out: f32| pixel(&p, x * out, y * out);
+            assert_eq!(at(r - line / 2.0), opaque(lilac()), "the line");
+            assert_eq!(at(r + ring / 2.0), opaque(surface()), "the ring");
+        }
+        let bolt: Vec<_> = (icons.iter())
+            .map(|i| (i.symbol, i.center, i.side, i.color))
+            .collect();
+        assert_eq!(bolt, [(Symbol::Bolt, at(), d * SYMBOL, lilac())]);
+        for inside in [Inside::Letter('f'), Inside::Digits("9+".into())] {
+            let (scene, _, _) = badge(outlined, inside, lilac());
+            assert!(scene.shapes.len() > 2);
+            assert!(scene.shapes[2..].iter().all(|s| s.color() == lilac()));
+        }
+    }
+
+    /// Neither a disc nor a line: what it holds alone, in its colour, on the
+    /// bar's colour that the ring lays under it, a symbol as large as the
+    /// disc would be.
+    #[test]
+    fn a_symbol_badge_is_its_symbol_in_its_colour_on_the_bar_s() {
+        let (d, ring) = shipped();
+        let alone = |icons: &mut Symbols| icons.badge_style = BadgeStyle::Symbol;
+        let (scene, _, icons) = badge(alone, Inside::Symbol(Symbol::Bolt), lilac());
+        let whole = d + 2.0 * ring;
+        assert_eq!(scene.shapes[0].color(), surface());
+        assert!(same(scene.shapes[0].bounds(), around(whole, whole)));
+        let bolt: Vec<_> = (icons.iter())
+            .map(|i| (i.symbol, i.center, i.side, i.color))
+            .collect();
+        assert_eq!(bolt, [(Symbol::Bolt, at(), d, lilac())]);
+        for text in ["f", "9+"] {
+            let inside = || match text {
+                "f" => Inside::Letter('f'),
+                n => Inside::Digits(n.into()),
+            };
+            let (filled, _, _) = badge(|_| {}, inside(), lilac());
+            let (scene, _, _) = badge(alone, inside(), lilac());
+            assert_eq!(
+                scene.shapes.len(),
+                filled.shapes.len() - 1,
+                "{text}: no disc"
+            );
+            assert!(
+                scene.shapes[1..].iter().all(|s| s.color() == lilac()),
+                "{text}"
+            );
+        }
+    }
+
+    /// As a filled one in every style, ringed or not: a dot holds nothing to
+    /// show its colour by.
+    #[test]
+    fn a_dot_is_a_dot_in_every_style() {
+        for border in [1.3, 0.0] {
+            let set = |style: BadgeStyle| {
+                move |icons: &mut Symbols| {
+                    icons.badge_style = style;
+                    icons.badge_border = border;
+                }
+            };
+            let (_, filled, _) = badge(set(BadgeStyle::Filled), Inside::Nothing, lilac());
+            for style in STYLES {
+                let (_, p, _) = badge(set(style), Inside::Nothing, lilac());
+                assert_eq!(p.px, filled.px, "{style:?} at {border}");
+            }
+        }
+    }
+
+    /// As a filled one in every style, in its own colours, inside the ring,
+    /// which takes the roundness as every badge's does.
+    #[test]
+    fn an_app_keeps_its_own_icon_in_every_style() {
+        let (d, ring) = shipped();
+        let red = [0xd0, 0x30, 0x30, 0xff];
+        for roundness in [0.0, 1.0] {
+            let set = |style: BadgeStyle| {
+                move |icons: &mut Symbols| {
+                    icons.badge_style = style;
+                    icons.badge_roundness = roundness;
+                }
+            };
+            let (_, filled, _) = badge(set(BadgeStyle::Filled), app(), surface());
+            assert_eq!(pixel(&filled, 0.0, 0.0), red);
+            let out = d / 2.0 + ring / 2.0;
+            let ring_corner = if roundness == 0.0 {
+                opaque(surface())
+            } else {
+                [0; 4]
+            };
+            assert_eq!(pixel(&filled, out, out), ring_corner, "at {roundness}");
+            for style in STYLES {
+                let (_, p, _) = badge(set(style), app(), surface());
+                assert_eq!(p.px, filled.px, "{style:?} at {roundness}");
+            }
+        }
+    }
+
+    /// Each corner's radius is the roundness's share of half the badge's
+    /// height, and the ring's that and the ring further out, so that the
+    /// ring keeps its width round the corner; the count's pill keeps the
+    /// same corners as it widens.
+    #[test]
+    fn roundness_0_is_square_and_1_round_and_the_count_s_pill_follows_it() {
+        let (d, ring) = shipped();
+        // From a box's corner in to a rounded box's edge, along the diagonal.
+        let gap = |radius: f32| radius * (std::f32::consts::SQRT_2 - 1.0);
+        for roundness in [0.0, 0.5, 1.0] {
+            let set = |icons: &mut Symbols| icons.badge_roundness = roundness;
+            for inside in [Inside::Symbol(Symbol::Shield), Inside::Digits("9+".into())] {
+                let (scene, p, _) = badge(set, inside, lilac());
+                let radius = roundness * d / 2.0;
+                let [_, b] = scene.shapes[1].bounds();
+                let disc = scene.shapes[1].distance(b);
+                assert!((disc - gap(radius)).abs() < 1e-3, "{roundness}: {disc}");
+                let [_, rb] = scene.shapes[0].bounds();
+                let outer = scene.shapes[0].distance(rb);
+                assert!(
+                    (outer - gap(radius + ring)).abs() < 1e-3,
+                    "{roundness}: {outer}"
+                );
+                let corner = pixel(&p, b.x - at().x - 1.5, b.y - at().y - 1.5);
+                if roundness == 0.0 {
+                    assert_eq!(corner, opaque(lilac()), "square");
+                } else if roundness == 1.0 {
+                    assert_ne!(corner, opaque(lilac()), "round");
+                }
+            }
+        }
+    }
+
+    /// Their pixels are at the icons' size, as the ring's are, and grow with
+    /// a widget scaled to its bar or zoomed, so that a badge keeps its look.
+    #[test]
+    fn the_outline_and_the_offset_grow_with_the_icon_as_the_ring_does() {
+        with_pen(|pen| {
+            pen.icons.badge_corner = BadgeCorner::BottomRight;
+            pen.icons.badge_style = BadgeStyle::Outlined;
+            (pen.icons.badge_outline, pen.icons.badge_offset) = (1.5, 2.0);
+            let side = pen.icons.side;
+            let c = Point::new(0.0, 0.0);
+            for k in [1.0, 3.0] {
+                let mut scene = Scene::new();
+                let badges = vec![(Inside::Symbol(Symbol::Shield), lilac())];
+                stack(&mut scene, pen, c, side * k, badges);
+                let line = &scene.shapes[1];
+                let [a, b] = line.bounds();
+                let m = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+                let width = size(&pen.icons, side * k) / 2.0 - line.distance(m);
+                assert!((width - 1.5 * k).abs() < 1e-3, "{k}: a line {width} across");
+                let at = corner(c, side * k, BadgeCorner::BottomRight);
+                let out = Point::new(at.x + 2.0 * k, at.y + 2.0 * k);
+                assert!(near(m, out), "{k}: {m:?} for {out:?}");
+            }
+        });
+    }
+
+    /// Along the bar and across it alike, away from the icon's middle on
+    /// every corner, and toward it below 0.
+    #[test]
+    fn the_offset_moves_the_badge_toward_its_corner_and_below_0_onto_the_icon() {
+        let k = with_pen(|pen| SIDE / pen.icons.side);
+        for c in CORNERS {
+            let disc = |offset: f32| {
+                let set = |icons: &mut Symbols| {
+                    icons.badge_corner = c;
+                    icons.badge_offset = offset;
+                };
+                let badges = vec![(Inside::Symbol(Symbol::Shield), lilac())];
+                middle_of(&stacked(set, badges).0, 1)
+            };
+            let none = disc(0.0);
+            assert!(near(none, corner(at(), SIDE, c)), "{c:?}");
+            let (x, y) = (
+                if left(c) { -1.0 } else { 1.0 },
+                if top(c) { -1.0 } else { 1.0 },
+            );
+            for offset in [-3.0, 4.0] {
+                let want = Point::new(none.x + x * offset * k, none.y + y * offset * k);
+                assert!(near(disc(offset), want), "{c:?} at {offset}");
+            }
+            let from_middle = |p: Point| ((p.x - at().x).abs(), (p.y - at().y).abs());
+            let (onto, out) = (from_middle(disc(-3.0)), from_middle(none));
+            assert!(onto.0 < out.0 && onto.1 < out.1, "{c:?}: onto the icon");
+        }
     }
 
     /// Each kind's colour, as `icons.badge_colors` has it in turn.

@@ -120,6 +120,45 @@ fn a_part_its_tab_brought_up_stays_under_the_strip_as_a_row_above_it_goes() {
     assert_eq!((s.part().name, s.scrolled().at), ("Disks", after));
 }
 
+/// The outline's width, which the Style row above it sets going.
+#[test]
+fn the_badges_outline_shows_only_while_they_are_outlined() {
+    let path = "icons.badge_outline";
+    let (area, part) = place(path);
+    for (style, shown) in [("filled", false), ("outlined", true), ("symbol", false)] {
+        let mut config = Config::default();
+        (row("icons.badge_style").set)(&mut config, &Value::Text(style.into()));
+        let s = showing(area, part, &config);
+        assert_eq!(s.placed(FLOATING, path).is_some(), shown, "{style}");
+    }
+}
+
+/// Each badge's colour by the badge's name, at the path it always had, so
+/// that the settings files, the search and the command line keep it, with
+/// a line that says where the badge sits and when it shows.
+#[test]
+fn every_badge_colour_row_says_where_its_badge_sits_and_when() {
+    use crate::widgets::icon_badge::Kind;
+    for (name, kind, label) in [
+        ("vpn", Kind::Vpn, "VPN Shield"),
+        ("tailnet", Kind::Tailnet, "Tailscale Mark"),
+        ("device", Kind::Device, "Device"),
+        ("news", Kind::News, "News Dot"),
+        ("unseen", Kind::Unseen, "Unseen Count"),
+        ("power_under", Kind::PowerUnder, "Power Limit Lowered"),
+        ("power_over", Kind::PowerOver, "Power Limit Raised"),
+        ("awake", Kind::Awake, "Staying Awake"),
+    ] {
+        let r = row(&format!("icons.badge_colors.{name}"));
+        assert_eq!(r.label, label, "{name}");
+        assert!(
+            matches!(r.control, Control::Badge(k) if k == kind),
+            "{name}"
+        );
+        assert!(r.about.starts_with("On "), "{name}: {}", r.about);
+    }
+}
+
 fn rows_of(part: &'static Part) -> impl Iterator<Item = &'static Row> {
     part.groups.iter().flat_map(|g| g.rows)
 }

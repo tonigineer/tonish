@@ -4,7 +4,7 @@ use renderer::{Point, Rgba, Scene};
 
 use super::check::{Block, News, Package};
 use super::*;
-use crate::config::{Config, CountStyle, Paint, Role, UpdatesSettings};
+use crate::config::{BadgeCorner, Config, CountStyle, Paint, Role, UpdatesSettings};
 use crate::fonts::SHIPPED;
 use crate::icons::symbols::drawn;
 use crate::panel::Orientation;
@@ -251,6 +251,48 @@ fn with_nothing_waiting_no_count_is_written() {
     for count in [CountStyle::Corner, CountStyle::Beside] {
         let w = updater_with(|u| u.count = count);
         assert_eq!(texts(&on_bar(&w, 0)), 0, "{count:?}");
+    }
+}
+
+/// Where the count holds the badges' corner, the bottom right, the news
+/// dot takes the corner above it, since a dot over the count, which is
+/// text, would hide it; on any other corner, and without a count there,
+/// the badges' corner.
+#[test]
+fn the_news_dot_takes_the_corner_beside_the_count_where_the_count_holds_it() {
+    let news_color = with_pen(|pen| icon_badge::color(pen, icon_badge::Kind::News));
+    let dot_on = |w: &Updater, packages: usize, corner: BadgeCorner, want: BadgeCorner| {
+        check::stand_in(Updates {
+            packages: many(packages),
+            news: news(3),
+            ..Updates::default()
+        });
+        let scene = with_pen(|pen| {
+            pen.icons.badge_corner = corner;
+            let mut scene = Scene::new();
+            w.draw(&mut scene, Point::new(0.0, 0.0), pen);
+            scene
+        });
+        let dot = scene.shapes.iter().find(|s| s.color() == news_color);
+        let [a, b] = dot.expect("a dot").bounds();
+        let (c, half) = box_middle(w);
+        let at = icon_badge::corner(c, 2.0 * half, want);
+        ((a.x + b.x) / 2.0 - at.x).abs() < 1e-3 && ((a.y + b.y) / 2.0 - at.y).abs() < 1e-3
+    };
+    let cornered = updater_with(|u| u.count = CountStyle::Corner);
+    let (right, above) = (BadgeCorner::BottomRight, BadgeCorner::TopRight);
+    assert!(dot_on(&cornered, 7, right, above), "above the count");
+    assert!(dot_on(&cornered, 0, right, right), "with no count");
+    for corner in [
+        BadgeCorner::TopLeft,
+        BadgeCorner::TopRight,
+        BadgeCorner::BottomLeft,
+    ] {
+        assert!(dot_on(&cornered, 7, corner, corner), "{corner:?}");
+    }
+    for count in [CountStyle::Beside, CountStyle::Hidden] {
+        let w = updater_with(|u| u.count = count);
+        assert!(dot_on(&w, 7, right, right), "{count:?}");
     }
 }
 

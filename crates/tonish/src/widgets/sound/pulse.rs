@@ -720,6 +720,23 @@ pub(crate) fn stand_in(output: (f32, bool), input: (f32, bool)) {
     tell();
 }
 
+/// The sample's sound with `apps` recording from its microphone, each
+/// without an icon, as though the reader had read it, for the tests.
+#[cfg(test)]
+pub(crate) fn hearing(apps: &[&str]) {
+    let mut a = sample();
+    a.recordings = (apps.iter())
+        .map(|app| Recording {
+            app: (*app).into(),
+            icon: String::new(),
+            muted: false,
+            corked: false,
+        })
+        .collect();
+    *lock(&AUDIO) = Some(Ok(a));
+    tell();
+}
+
 /// The read failed for `why`, as pactl or the sound server said, for the
 /// tests.
 #[cfg(test)]

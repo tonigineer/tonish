@@ -20,7 +20,7 @@ use std::time::Duration;
 use jiff::{SignedDuration, Zoned};
 use renderer::{Bitmap, Circle, Point, Rgba, RoundedRect, Scene};
 
-use super::icon_badge::{self, Corner, Inside};
+use super::icon_badge::{self, Inside};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
 use crate::icons::symbols::{Symbol, Symbols};
@@ -218,12 +218,12 @@ impl Widget for Bell {
         } else {
             unseen.to_string()
         };
-        let at = icon_badge::corner(center, side, Corner::TopRight);
         let mut color = icon_badge::color(pen, icon_badge::Kind::Unseen);
         if dnd {
             color = icon_badge::faint(pen, color);
         }
-        icon_badge::draw(scene, pen, at, side, Inside::Digits(text), color);
+        let badges = vec![(Inside::Digits(text), color)];
+        icon_badge::stack(scene, pen, center, side, badges);
     }
 
     fn show(&self, now: &Zoned) -> String {
@@ -367,7 +367,7 @@ mod tests {
 
     use super::server::{sample, serve_as, stand_in};
     use super::*;
-    use crate::config::Config;
+    use crate::config::{BadgeCorner, BadgeStyle, Config};
     use crate::icons::symbols::drawn;
     use crate::panel::Orientation;
     use crate::testing::with_pen;
@@ -455,6 +455,59 @@ mod tests {
         assert_eq!(b.show(&now), "do not disturb, 2 held back");
         set_dnd(None);
         assert_eq!(drawing(&b).0, [Symbol::Bell]);
+    }
+
+    /// On the badges' corner of the bell, whichever it is, as every badge
+    /// on the bar sits.
+    #[test]
+    fn the_count_sits_on_the_badges_corner() {
+        let b = bell();
+        sent("Mail", server::Urgency::Normal);
+        let center = Point::new(400.0, 22.0);
+        let unseen = with_pen(|pen| icon_badge::color(pen, icon_badge::Kind::Unseen));
+        for corner in [BadgeCorner::BottomRight, BadgeCorner::TopLeft] {
+            let scene = with_pen(|pen| {
+                pen.icons.badge_corner = corner;
+                let mut scene = Scene::new();
+                b.draw(&mut scene, center, pen);
+                scene
+            });
+            let disc = scene.shapes.iter().find(|s| s.color() == unseen);
+            let [p0, p1] = disc.expect("the count's disc").bounds();
+            let at = icon_badge::corner(center, b.side * b.k, corner);
+            let (x, y) = ((p0.x + p1.x) / 2.0, (p0.y + p1.y) / 2.0);
+            assert!(
+                (x - at.x).abs() < 1e-3 && (y - at.y).abs() < 1e-3,
+                "{corner:?}"
+            );
+        }
+    }
+
+    /// Under Do not disturb, the count in its colour mixed toward the
+    /// bar's, whether that fills its disc, draws its line or writes its
+    /// digits, and nowhere in its own.
+    #[test]
+    fn a_faint_badge_is_faint_in_every_style() {
+        let b = bell();
+        let now = Zoned::now();
+        sent("Mail", server::Urgency::Normal);
+        set_dnd(Some(Quiet::Stopped.from(&now)));
+        let (unseen, faint) = with_pen(|pen| {
+            let unseen = icon_badge::color(pen, icon_badge::Kind::Unseen);
+            (unseen, icon_badge::faint(pen, unseen))
+        });
+        assert_ne!(unseen, faint);
+        for style in [BadgeStyle::Filled, BadgeStyle::Outlined, BadgeStyle::Symbol] {
+            let colors: Vec<Rgba> = with_pen(|pen| {
+                pen.icons.badge_style = style;
+                let mut scene = Scene::new();
+                b.draw(&mut scene, Point::new(400.0, 22.0), pen);
+                scene.shapes.iter().map(|s| s.color()).collect()
+            });
+            assert!(colors.contains(&faint), "{style:?}");
+            assert!(!colors.contains(&unseen), "{style:?}");
+        }
+        set_dnd(None);
     }
 
     /// And off for good once it has, with the bell waking for its end.

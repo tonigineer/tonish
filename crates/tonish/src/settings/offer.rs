@@ -137,7 +137,7 @@ fn takes(row: &Row) -> Option<Takes> {
                 .collect(),
         ),
         Control::Text(check) => Takes::Text(check),
-        Control::Paint(_) => Takes::Paint,
+        Control::Paint(_) | Control::Badge(_) => Takes::Paint,
         Control::Font => Takes::Font,
         Control::Scheme => Takes::Scheme,
         Control::Board(_) | Control::Arrange | Control::Place(_) | Control::Codes(_) => {

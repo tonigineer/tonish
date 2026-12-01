@@ -44,6 +44,10 @@ pub(super) enum Control {
     /// A colour that follows the scheme's role named, or is one of its own
     /// picked from a sheet of colours.
     Paint(&'static str),
+    /// A badge's colour, as [`Control::Paint`] is one, shown on a tile that
+    /// holds the badge on its icon as the bar draws it, and named on one
+    /// button, which opens the sheet of colours with tonish's for it first.
+    Badge(crate::widgets::icon_badge::Kind),
     /// Text typed into a field, which the check says what it shows of,
     /// under the field, or what is wrong with.
     Text(Check),

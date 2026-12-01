@@ -284,18 +284,17 @@ impl Stats {
                         };
                         pen.icon(scene, symbols[i], mid, side, paints.icon);
                         // A power limit away from its default: a bolt on the
-                        // chip's top corner, under it in one colour and over
-                        // it in another, so that a raised limit, which heats
+                        // chip's corner, under it in one colour and over it
+                        // in another, so that a raised limit, which heats
                         // the card, never reads as a lowered one.
                         if let (Some(shift), 0) = (shift, i) {
                             let kind = match shift {
                                 power::Shift::Under => icon_badge::Kind::PowerUnder,
                                 power::Shift::Over => icon_badge::Kind::PowerOver,
                             };
-                            let at = icon_badge::corner(mid, side, icon_badge::Corner::TopRight);
                             let color = icon_badge::color(pen, kind);
-                            let inside = icon_badge::Inside::Symbol(Symbol::Bolt);
-                            icon_badge::draw(scene, pen, at, side, inside, color);
+                            let badges = vec![(icon_badge::Inside::Symbol(Symbol::Bolt), color)];
+                            icon_badge::stack(scene, pen, mid, side, badges);
                         }
                     }
                     Part::Text => {

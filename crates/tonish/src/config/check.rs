@@ -125,6 +125,11 @@ numbers! {
     fn icon_size = within("size", 0.0, 48.0);
     fn badge_size = within("badge_size", 0.3, 0.7);
     fn badge_border = within("badge_border", 0.0, 3.0);
+    fn badge_roundness = within("badge_roundness", 0.0, 1.0);
+    /// Below half a pixel, no pixel of the line is more than half covered,
+    /// and it is too faint to read as one.
+    fn badge_outline = within("badge_outline", 0.5, 3.0);
+    fn badge_offset = within("badge_offset", -3.0, 6.0);
 }
 
 /// At 1 the bar would hold the card where it hangs, and it could never be

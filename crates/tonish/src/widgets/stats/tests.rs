@@ -878,16 +878,17 @@ fn gpu_at_limit(device: usize, limit: f32) -> Stats {
 
 #[test]
 fn the_gpu_s_badge_takes_the_colour_of_its_shift() {
-    use crate::widgets::icon_badge::{Corner, Kind, color, corner};
+    use crate::widgets::icon_badge::{Kind, color, corner};
     let [under, over] = with_pen(|pen| [Kind::PowerUnder, Kind::PowerOver].map(|k| color(pen, k)));
+    let on = with_pen(|pen| pen.icons.badge_corner);
     assert_ne!(under, over);
     for (device, limit, want, not) in [(101, 350.0, under, over), (102, 550.0, over, under)] {
         let (scene, icons) = bar_of(&gpu_at_limit(device, limit), None);
         let chip = icons[0];
         let bolt = icons.iter().find(|d| d.symbol == Symbol::Bolt);
         let bolt = bolt.unwrap_or_else(|| panic!("{limit} W"));
-        let at = corner(chip.center, chip.side, Corner::TopRight);
-        assert_eq!(bolt.center, at, "on the chip's top right");
+        let at = corner(chip.center, chip.side, on);
+        assert_eq!(bolt.center, at, "on the badges' corner of the chip");
         let colors: Vec<Rgba> = scene.shapes.iter().map(|s| s.color()).collect();
         assert!(
             colors.contains(&want) && !colors.contains(&not),

@@ -1,10 +1,9 @@
 //! The network on the bar: the connection's picture, the wire, the Wi-Fi
-//! sonar or offline, with a shield on its bottom right corner while a VPN
-//! or Tailscale's exit node carries the traffic, and Tailscale's mark on
-//! its top right while Tailscale is up; then, on a bar along the top or the
-//! bottom, the Wi-Fi signal in dBm and the connection's name, as their
-//! settings say. The country of Proton's server shows in the hover and on
-//! the panel.
+//! sonar or offline, with a shield on its corner while a VPN or
+//! Tailscale's exit node carries the traffic, and Tailscale's mark while
+//! Tailscale is up; then, on a bar along the top or the bottom, the Wi-Fi
+//! signal in dBm and the connection's name, as their settings say. The
+//! country of Proton's server shows in the hover and on the panel.
 
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::time::Instant;
@@ -14,10 +13,11 @@ use renderer::{Circle, Point, Rgba, Scene};
 
 use super::nm::Net;
 use super::tailscale::Tailnet;
-use super::vpn::State;
+use super::vpn::{State, Vpns};
 use super::{Network, text_w};
 use crate::icons::symbols::Symbol;
-use crate::widgets::icon_badge::{self, Corner, Inside};
+use crate::panel::Orientation;
+use crate::widgets::icon_badge::{self, Inside};
 use crate::widgets::{Align, Pen, toward_light};
 
 /// Along the bar at the shipped size: between the picture and what follows
@@ -69,7 +69,42 @@ impl Network {
         let after = self.after(&n);
         let text = |t: &Option<String>| t.as_ref().map_or(0.0, |t| GAP + text_w(t, self.size));
         let along = text(&after.figure) + text(&after.name);
-        (self.side + 2.0 * ROOM + along) * self.k
+        let (before, past) = self.badge_room(&n, &after);
+        (before + self.side + past + 2.0 * ROOM + along) * self.k
+    }
+
+    /// The badges on the picture, the first on top: the shield while a
+    /// VPN or Tailscale's exit node carries the traffic, since the
+    /// traffic's way out matters more, then Tailscale's mark while it is
+    /// up.
+    fn badges(n: &Net, v: Option<&Vpns>) -> Vec<(icon_badge::Kind, Symbol)> {
+        let tailnet = v.and_then(|v| v.tailscale.as_ref());
+        let shield = n.vpn().is_some() || tailnet.and_then(Tailnet::exit_node).is_some();
+        let up = tailnet.is_some_and(|t| t.state == State::Up);
+        [
+            shield.then_some((icon_badge::Kind::Vpn, Symbol::Shield)),
+            up.then_some((icon_badge::Kind::Tailnet, Symbol::Tailnet)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    /// Along the bar, before the zoom, the room the badges take before the
+    /// picture and after it: none on a side where they fit in the room the
+    /// widget keeps beside the picture anyway, so that one badge at the
+    /// shipped size moves nothing as it comes and goes; and where they
+    /// reach past it, as two do, all they reach, as the sound keeps for its
+    /// apps, so that the text keeps its gap after them.
+    fn badge_room(&self, n: &Net, after: &After) -> (f32, f32) {
+        let shown = Self::badges(n, super::vpn::vpns().as_ref()).len();
+        if shown == 0 || self.orientation != Orientation::Horizontal {
+            return (0.0, 0.0);
+        }
+        let (before, past) = self.reach[shown - 1];
+        let room = |reach: f32, beside: f32| if reach > beside { reach } else { 0.0 };
+        let beside = if after.any() { GAP } else { ROOM };
+        (room(before, ROOM), room(past, beside))
     }
 
     pub(super) fn draw_bar(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
@@ -81,8 +116,9 @@ impl Network {
         let k = self.k;
         let slot = self.side * k;
         let x0 = center.x - self.bar_length() / 2.0 + ROOM * k;
-        let c = if after.any() {
-            Point::new(x0 + slot / 2.0, center.y)
+        let (before, past) = self.badge_room(&n, &after);
+        let c = if self.orientation == Orientation::Horizontal {
+            Point::new(x0 + before * k + slot / 2.0, center.y)
         } else {
             center
         };
@@ -96,21 +132,12 @@ impl Network {
             Some(arcs) => self.draw_sonar(scene, c, slot, arcs, ink, pen),
             None => pen.icon(scene, Self::symbol(&n), c, slot, ink),
         }
-        let tailnet = v.as_ref().and_then(|v| v.tailscale.as_ref());
-        if tailnet.is_some_and(|t| t.state == State::Up) {
-            let at = icon_badge::corner(c, slot, Corner::TopRight);
-            let color = icon_badge::color(pen, icon_badge::Kind::Tailnet);
-            icon_badge::draw(scene, pen, at, slot, Inside::Symbol(Symbol::Tailnet), color);
-        }
-        // Over Tailscale's, whose disc its ring meets: the traffic's way out
-        // is the one that matters more.
-        if n.vpn().is_some() || tailnet.and_then(Tailnet::exit_node).is_some() {
-            let at = icon_badge::corner(c, slot, Corner::BottomRight);
-            let color = icon_badge::color(pen, icon_badge::Kind::Vpn);
-            icon_badge::draw(scene, pen, at, slot, Inside::Symbol(Symbol::Shield), color);
-        }
+        let badges = (Self::badges(&n, v.as_ref()).into_iter())
+            .map(|(kind, symbol)| (Inside::Symbol(symbol), icon_badge::color(pen, kind)))
+            .collect();
+        icon_badge::stack(scene, pen, c, slot, badges);
         let size = self.size * k;
-        let mut x = x0 + slot;
+        let mut x = c.x + slot / 2.0 + past * k;
         if let Some(figure) = &after.figure {
             x += GAP * k;
             let at = Point::new(x, center.y - pen.capitals(0.0, size));
@@ -189,10 +216,10 @@ mod tests {
 
     use super::super::nm::tests::{on_wifi, read};
     use super::super::nm::{self, State as Link};
-    use super::super::tests::{network, network_with};
+    use super::super::tests::{network, network_in, network_with};
     use super::super::vpn::{self, Vpns};
     use super::*;
-    use crate::config::{Config, NetworkSettings};
+    use crate::config::{BadgeCorner, Config, NetworkSettings};
     use crate::icons::symbols::{self, Drawn};
     use crate::panel::Orientation;
     use crate::testing::{until, with_pen};
@@ -200,13 +227,7 @@ mod tests {
 
     /// What `w` draws on the bar round (100, 20), and the icons among it.
     fn on_bar(w: &Network) -> (Scene, Vec<Drawn>) {
-        symbols::drawn(|| {
-            with_pen(|pen| {
-                let mut scene = Scene::new();
-                w.draw(&mut scene, Point::new(100.0, 20.0), pen);
-                scene
-            })
-        })
+        on_bar_at(w, badge_corner())
     }
 
     /// The colour a picture on the bar is in at rest.
@@ -366,8 +387,13 @@ mod tests {
         with_pen(|pen| icon_badge::color(pen, kind))
     }
 
+    /// The corner the icons' settings give their badges.
+    fn badge_corner() -> BadgeCorner {
+        with_pen(|pen| pen.icons.badge_corner)
+    }
+
     #[test]
-    fn the_vpn_s_badge_sits_on_the_bottom_right() {
+    fn the_vpn_s_badge_sits_on_the_badges_corner() {
         let w = network();
         read(nm::sample());
         vpn::tests::read(proton_up());
@@ -383,7 +409,7 @@ mod tests {
             vpn::tests::read(v);
             let (scene, picture, shield) = badge(&w, Symbol::Shield);
             let shield = shield.expect(why);
-            let at = icon_badge::corner(picture.center, picture.side, Corner::BottomRight);
+            let at = icon_badge::corner(picture.center, picture.side, badge_corner());
             assert_eq!(shield.center, at, "{why}");
             assert_eq!(shield.color, surface, "{why}: cut out of its disc");
             let vpn = color(icon_badge::Kind::Vpn);
@@ -391,8 +417,9 @@ mod tests {
         }
     }
 
+    /// On a bar along the top and down a side alike.
     #[test]
-    fn tailscale_s_badge_sits_on_the_top_right() {
+    fn tailscale_s_mark_sits_on_the_badges_corner_while_it_is_up() {
         read(nm::sample());
         let tailnet = color(icon_badge::Kind::Tailnet);
         let up = tailscale_up();
@@ -403,7 +430,7 @@ mod tests {
             vpn::tests::read(up.clone());
             let (scene, picture, mark) = badge(&w, Symbol::Tailnet);
             let mark = mark.expect("up");
-            let at = icon_badge::corner(picture.center, picture.side, Corner::TopRight);
+            let at = icon_badge::corner(picture.center, picture.side, badge_corner());
             assert_eq!(mark.center, at);
             assert!(scene.shapes.iter().any(|s| s.color() == tailnet));
             assert_eq!(badge(&w, Symbol::Shield).2, None, "no exit node");
@@ -411,6 +438,35 @@ mod tests {
             let (scene, _, mark) = badge(&w, Symbol::Tailnet);
             assert_eq!(mark, None, "down");
             assert!(!scene.shapes.iter().any(|s| s.color() == tailnet));
+        }
+    }
+
+    /// Through Tailscale's exit node: the shield in the corner, drawn last
+    /// so that it lies on top, since the traffic's way out matters more,
+    /// and Tailscale's mark peeking out from under it, away from the
+    /// picture.
+    #[test]
+    fn the_shield_and_tailscale_s_mark_stack_in_the_corner_the_shield_on_top() {
+        read(nm::sample());
+        let mut exit = tailscale_up();
+        (exit.tailscale.as_mut().unwrap()).machines[0].exit = true;
+        vpn::tests::read(exit);
+        for corner in [BadgeCorner::TopLeft, BadgeCorner::BottomRight] {
+            let w = network_on(&Config::default().network, corner);
+            let (_, icons) = on_bar_at(&w, corner);
+            let [picture, mark, shield] = icons[..] else {
+                panic!("{icons:?}");
+            };
+            assert_eq!(
+                (mark.symbol, shield.symbol),
+                (Symbol::Tailnet, Symbol::Shield)
+            );
+            let at = icon_badge::corner(picture.center, picture.side, corner);
+            assert_eq!(shield.center, at, "{corner:?}");
+            assert_eq!(mark.center.y, at.y, "{corner:?}");
+            let away = mark.center.x - shield.center.x;
+            let left = corner == BadgeCorner::TopLeft;
+            assert!(if left { away < 0.0 } else { away > 0.0 }, "{corner:?}");
         }
     }
 
@@ -423,7 +479,7 @@ mod tests {
         let w = network();
         let (scene, picture, shield) = badge(&w, Symbol::Shield);
         assert!(shield.is_some());
-        let reach = with_pen(|pen| icon_badge::overhang(&pen.icons, picture.side));
+        let (_, reach) = with_pen(|pen| icon_badge::reach(&pen.icons, picture.side, 1));
         let ring = picture.center.x + picture.side / 2.0 + reach;
         let end = (scene.shapes.iter())
             .map(|s| s.bounds()[1].x)
@@ -431,15 +487,41 @@ mod tests {
         assert!(end <= ring, "{end} past {ring}");
     }
 
+    /// The network on a bar along the top with `settings`, its badges on
+    /// `corner`.
+    fn network_on(settings: &NetworkSettings, corner: BadgeCorner) -> Network {
+        network_in(settings, Orientation::Horizontal, |icons| {
+            icons.badge_corner = corner;
+        })
+    }
+
+    /// What `w` draws on the bar round (100, 20), its badges on `corner`,
+    /// and the icons among it.
+    fn on_bar_at(w: &Network, corner: BadgeCorner) -> (Scene, Vec<Drawn>) {
+        symbols::drawn(|| {
+            with_pen(|pen| {
+                pen.icons.badge_corner = corner;
+                let mut scene = Scene::new();
+                w.draw(&mut scene, Point::new(100.0, 20.0), pen);
+                scene
+            })
+        })
+    }
+
+    /// Beside the picture, on the corner's side. One badge at the shipped
+    /// size fits in the room the widget keeps there anyway, and takes
+    /// none, so that nothing moves as it comes and goes. Two reach past
+    /// it, and take all they reach, so that they stay inside the widget
+    /// and clear of the dBm after them.
     #[test]
-    fn the_badges_take_no_room_after_the_picture() {
+    fn one_badge_takes_no_room_and_two_all_they_reach_on_the_corner_s_side() {
         let shown = NetworkSettings {
             signal: true,
             ..Config::default().network
         };
         let mut wifi = on_wifi(82);
         wifi.dbm = Some(-56);
-        read(wifi.clone());
+        read(wifi);
         let none = Vpns {
             tailscale: None,
             profiles: Vec::new(),
@@ -447,18 +529,43 @@ mod tests {
         };
         let mut both = vpn::sample();
         (both.tailscale.as_mut().unwrap()).machines[0].exit = true;
-        let figure = |scene: &Scene| scene.shapes.last().map(|s| s.bounds());
-        for w in [network(), network_with(&shown, Orientation::Horizontal)] {
-            vpn::tests::read(none.clone());
-            let (plain, _) = on_bar(&w);
-            let length = w.length();
-            vpn::tests::read(both.clone());
-            let (badged, icons) = on_bar(&w);
-            let symbols: Vec<Symbol> = icons.iter().map(|d| d.symbol).collect();
-            assert!(symbols.ends_with(&[Symbol::Tailnet, Symbol::Shield]));
-            assert_eq!(w.length(), length);
-            if w.figure(&wifi).is_some() {
-                assert_eq!(figure(&badged), figure(&plain), "the dBm");
+        let surface = with_pen(|pen| pen.theme.surface);
+        let boxes = |scene: &Scene| -> Vec<[Point; 2]> {
+            scene.shapes.iter().map(|s| s.bounds()).collect()
+        };
+        let text = |scene: &Scene| -> Vec<[Point; 2]> {
+            (scene.shapes.iter())
+                .filter(|s| s.coverage().is_some())
+                .map(|s| s.bounds())
+                .collect()
+        };
+        for corner in [BadgeCorner::BottomLeft, BadgeCorner::BottomRight] {
+            for settings in [&Config::default().network, &shown] {
+                let w = network_on(settings, corner);
+                let of = format!("{corner:?}, the dBm {}", settings.signal);
+                vpn::tests::read(none.clone());
+                let (plain, _) = on_bar_at(&w, corner);
+                let length = w.length();
+                vpn::tests::read(tailscale_up());
+                let (one, _) = on_bar_at(&w, corner);
+                assert_eq!(w.length(), length, "{of}: one");
+                assert_eq!(boxes(&one)[..4], boxes(&plain)[..4], "{of}: the sonar");
+                assert_eq!(text(&one), text(&plain), "{of}: the dBm");
+                vpn::tests::read(both.clone());
+                let (two, _) = on_bar_at(&w, corner);
+                let (before, after) = w.reach[1];
+                assert!(before + after > 0.0, "{of}");
+                assert_eq!(w.length(), length + (before + after) * w.k, "{of}: two");
+                let rings = (two.shapes.iter()).filter(|s| s.color() == surface);
+                let (start, end) = rings.fold((f32::MAX, f32::MIN), |(a, b), s| {
+                    let [p0, p1] = s.bounds();
+                    (a.min(p0.x), b.max(p1.x))
+                });
+                let half = w.length() / 2.0;
+                assert!(start >= 100.0 - half && end <= 100.0 + half, "{of}");
+                if let Some([figure, _]) = text(&two).first() {
+                    assert!(figure.x > end, "{of}: {} by {end}", figure.x);
+                }
             }
         }
     }

@@ -19,6 +19,7 @@ use super::*;
 use crate::changes::Value;
 use crate::config::{self, Config, PALETTE, color_text, parse_paint};
 use crate::widgets::Align;
+use crate::widgets::icon_badge;
 
 /// The square's height, the strip's width, the room between them and under
 /// them, and the line under them: its height, the hex's field's width and
@@ -246,6 +247,7 @@ impl Settings {
         };
         let place = match row.control {
             Control::Paint(role) => theme.role(role).unwrap_or(theme.on_surface),
+            Control::Badge(kind) => icon_badge::role(kind).of(&theme),
             _ => theme.on_surface,
         };
         parse_paint((row.get)(config).text())
