@@ -369,6 +369,8 @@ impl Settings {
             || std::mem::take(&mut self.schemes)
             || self.profile_list.take().is_some()
             || self.font_list.take().is_some()
+            || self.adding.take().is_some()
+            || self.spacer_sheet.take().is_some()
             || std::mem::take(&mut self.drawer);
         if !over && self.searching() {
             self.clear_search();
@@ -426,6 +428,7 @@ impl Settings {
     pub fn cancel(&mut self) {
         self.editing = None;
         self.dragging = None;
+        self.marker = None;
         self.held = None;
         self.bar = None;
         while self.close_one() {}

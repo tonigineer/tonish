@@ -487,6 +487,10 @@ impl Resized {
 /// maps texts, and `mono` was a boolean. `layout.icon_size` and
 /// `layout.label_color` set the layout's picture and name apart, which share
 /// the one scale and colour of its look, as every widget's do.
+/// `spacer.unused` kept spacers in the settings' list of the widgets on no
+/// part, which gave way to the palette: a spacer taken off the bar is gone,
+/// as it drew nothing there. It was a count, or a list in an older tonish,
+/// which `retire` takes out alike.
 pub const RETIRED: &[&str] = &[
     "hover.gap",
     "switch",
@@ -494,6 +498,7 @@ pub const RETIRED: &[&str] = &[
     "tray.mono",
     "layout.icon_size",
     "layout.label_color",
+    "spacer.unused",
 ];
 
 /// The settings that are tables of numbers by name, which `changes.luau`

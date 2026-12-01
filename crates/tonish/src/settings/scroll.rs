@@ -29,15 +29,22 @@ pub(super) struct Scroll {
     pub(super) to: f32,
 }
 
+/// From `at`, `dt` seconds on toward `to`, slowing as it nears it, and
+/// there once it is within half a pixel: the ease of a wheel's notch, and
+/// of the marker of where a widget dragged would go.
+pub(super) fn ease(at: f32, to: f32, dt: f32) -> f32 {
+    let left = to - at;
+    if left.abs() < 0.5 {
+        to
+    } else {
+        to - left * (-dt / EASE).exp()
+    }
+}
+
 impl Scroll {
     /// `dt` seconds on toward where it goes, slowing as it nears it.
     pub(super) fn step(&mut self, dt: f32) {
-        let left = self.to - self.at;
-        if left.abs() < 0.5 {
-            self.at = self.to;
-        } else {
-            self.at = self.to - left * (-dt / EASE).exp();
-        }
+        self.at = ease(self.at, self.to, dt);
     }
 
     pub(super) fn moving(&self) -> bool {
@@ -103,9 +110,10 @@ pub(super) fn dragged(track: (f32, f32), long: f32, y: f32, most: f32) -> f32 {
 }
 
 impl Settings {
-    /// What shows eases to where a wheel sent it.
+    /// What shows eases to where a wheel sent it, or the marker of where a
+    /// widget dragged would go eases to its gap.
     pub fn moving(&self) -> bool {
-        self.scrolled().moving()
+        self.scrolled().moving() || self.gliding()
     }
 
     /// The wheel turned, or fingers moved on a touchpad, with the pointer at
@@ -185,17 +193,19 @@ impl Settings {
     }
 
     /// One frame on at `now`, in a window `size` large: the scroll eases
-    /// on, within how far what shows scrolls.
+    /// on, within how far what shows scrolls, and the marker toward its gap.
     pub(super) fn advance(&mut self, now: Instant, size: (f32, f32)) {
         let run = self.lay(size).run;
         let since = self.stepped.unwrap_or(now);
+        // A long wait, as for a frame the compositor held back, ends the
+        // way rather than leaping most of it in one step.
+        let dt = now.saturating_duration_since(since).as_secs_f32().min(0.1);
         let s = self.scrolled_mut();
         if s.moving() {
-            // A long wait, as for a frame the compositor held back, ends the
-            // way rather than leaping most of it in one step.
-            s.step(now.saturating_duration_since(since).as_secs_f32().min(0.1));
+            s.step(dt);
         }
         s.settle(&run);
+        self.glide(dt);
         self.stepped = Some(now);
         self.side_scroll = self.side_scroll.clamp(0.0, self.areas_most(size));
     }

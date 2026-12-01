@@ -16,13 +16,15 @@
 //! What they change goes to [`Changes`], over the user's file, and applies
 //! at once: toggles, choices and picks as they are pressed, sliders as they
 //! are let go, so that the bar is not built again at every pixel of a drag.
-//! An arrow before a setting they changed drops that change again.
+//! An arrow just before the control of a setting they changed drops that
+//! change again.
 //!
 //! One layout, in `layout.rs`, the rows that show and the rectangles
 //! beside them, both draws the window, in `draw.rs`, and finds what the
 //! pointer is on, so that the two never drift apart.
 
 mod areas;
+mod arrange;
 mod board;
 mod change;
 mod demo;
@@ -156,6 +158,17 @@ const SWATCH: f32 = 26.0;
 const SWATCH_R: f32 = 8.0;
 /// Between an open picker and the button it hangs from.
 const SHEET_GAP: f32 = 6.0;
+/// The box of the arrow that drops a change, which keeps its own size as
+/// the controls it stands before do, and the room it keeps from them.
+const DOT: f32 = 22.0;
+const DOT_GAP: f32 = 8.0;
+
+/// Whether a press on `hit` does something: not beside everything, not
+/// between a sheet's parts, and not on a graph, which zooms at the wheel,
+/// nor on a row's label, which only shows its path.
+fn presses(hit: Option<Hit>) -> bool {
+    !matches!(hit, None | Some(Hit::Sheet | Hit::Plot(_) | Hit::Label(_)))
+}
 
 /// What a press on the window asks of the shell.
 #[derive(Clone, Debug, PartialEq)]
@@ -197,9 +210,11 @@ pub struct Settings {
     /// The sidebar, folded behind its button in a narrow window, is out
     /// over the part.
     drawer: bool,
-    /// The width of each part's name, for its tab, measured as the window
-    /// is drawn.
+    /// The width of each part's name, for its tab, and of each row's label
+    /// with its path after it, by the row's path, for the room that shows
+    /// the path, measured as the window is drawn.
     widths: HashMap<&'static str, f32>,
+    names: HashMap<&'static str, f32>,
     /// The font, its weight and its size, that the names' widths and the
     /// lines of what each setting does were measured in.
     measured: Option<(String, u16, u32)>,
@@ -216,10 +231,13 @@ pub struct Settings {
     /// drawn.
     staged: bool,
     /// The lines what each row does takes, by its path and the width it is
-    /// set in, measured as the rows are drawn, so that the layout, which
-    /// hit-testing needs without a font, gives each row the room its words
-    /// take.
+    /// set in, and the palette's note, by its words, measured as the rows
+    /// are drawn, so that the layout, which hit-testing needs without a
+    /// font, gives each row the room its words take.
     lines: HashMap<(&'static str, u32), usize>,
+    /// The width of each widget's title in its chip in the palette, by the
+    /// widget's name, measured as the window is drawn.
+    titles: HashMap<&'static str, f32>,
     /// The text field being typed into, if one is, and the one typed into
     /// last, which a click on a code types into.
     editing: Option<Edit>,
@@ -261,10 +279,15 @@ pub struct Settings {
     font_row: Option<&'static str>,
     /// The scrollbar held, while its thumb is dragged.
     bar: Option<layout::Bar>,
-    /// The widgets in the bar's parts, as the window was last drawn, and in
-    /// the fourth, those on no part; and a chip while it is dragged.
-    lists: [Vec<String>; 4],
-    dragging: Option<widgets::Drag>,
+    /// The widgets in the bar's parts, as the window was last drawn; a
+    /// widget or a spacer while it is dragged, and the line that marks
+    /// where it would go; the part whose picker is open; and the spacer
+    /// whose sheet is, by its part and its place there.
+    lists: arrange::Lists,
+    dragging: Option<arrange::Drag>,
+    marker: Option<arrange::Marker>,
+    adding: Option<usize>,
+    spacer_sheet: Option<(usize, usize)>,
     hovered: Option<Hit>,
     /// Where the pointer is on the window, while it is on it.
     pointer: Option<(f32, f32)>,
@@ -313,14 +336,27 @@ impl Settings {
             .map(|(_, _, v)| v)
     }
 
-    /// Whether a press at `at`, on the window `card`, does something, for
-    /// the cursor that says so.
+    /// Whether a press at `at`, on the window `card`, does something, where
+    /// [`Settings::cursor`] shows a hand.
+    #[cfg(test)]
     pub fn pressable(&self, at: (f32, f32), card: [Point; 2], changes: &Changes) -> bool {
         let (local, size) = local(at, card);
-        !matches!(
-            self.hit(local, size, changes),
-            None | Some(Hit::Sheet | Hit::Plot(_))
-        )
+        presses(self.hit(local, size, changes))
+    }
+
+    /// The cursor at `at` on the window `card`: a hand that grabs over what
+    /// can be dragged, a closed one while it is, and a pointing one over
+    /// what a press does something with.
+    pub fn cursor(&self, at: (f32, f32), card: [Point; 2], changes: &Changes) -> engine::Cursor {
+        if self.dragging.as_ref().is_some_and(arrange::Drag::moved) {
+            return engine::Cursor::Grabbing;
+        }
+        let (local, size) = local(at, card);
+        match self.hit(local, size, changes) {
+            Some(Hit::Entry(..) | Hit::Palette(_) | Hit::PaletteSpacer) => engine::Cursor::Grab,
+            hit if presses(hit) => engine::Cursor::Pointer,
+            _ => engine::Cursor::Default,
+        }
     }
 
     /// The pointer moved to `at` on the window `card`, or with `None` left
@@ -416,27 +452,45 @@ impl Settings {
         if let Some(path) = self.painting {
             return self.press_paint(path, hit, local, size, config);
         }
+        if let Some(k) = self.adding {
+            return self.press_adding(k, hit);
+        }
+        if self.spacer_sheet.is_some()
+            && let Some(response) = self.press_spacer_sheet(hit)
+        {
+            return response;
+        }
         if let Some(Hit::Bar(bar)) = hit {
             self.bar = Some(bar);
             self.drag_bar(bar, local, size);
             return Response::Redraw;
         }
-        if let Some(Hit::Chip(list, i)) = hit {
-            self.press_chip(list, i, local, size);
-            return Response::Redraw;
-        }
-        if let Some(Hit::AddSpacer(list)) = hit {
-            return self.add_spacer(list);
-        }
-        if let Some(Hit::RemoveSpacer(list, i)) = hit {
-            return self.remove_spacer(list, i);
+        match hit {
+            Some(Hit::Entry(part, i)) => {
+                self.press_entry(part, i, local, size);
+                return Response::Redraw;
+            }
+            Some(Hit::Palette(name)) => {
+                self.press_chip(name, local, size);
+                return Response::Redraw;
+            }
+            Some(Hit::PaletteSpacer) => {
+                self.press_new_spacer(local, size);
+                return Response::Redraw;
+            }
+            Some(Hit::Add(part)) => {
+                self.adding = Some(part);
+                return Response::Redraw;
+            }
+            Some(Hit::RemoveSpacer(part, i)) => return self.remove_spacer(part, i),
+            _ => {}
         }
         if self.font_list.is_some() {
             return self.press_fonts(hit);
         }
         match hit {
             None | Some(Hit::Sheet) | Some(Hit::Look(_)) | Some(Hit::Scheme(_))
-            | Some(Hit::Paint(_)) => Response::Nothing,
+            | Some(Hit::Paint(_)) | Some(Hit::Label(_)) => Response::Nothing,
             Some(Hit::AnyColour | Hit::Mix(_) | Hit::HexField | Hit::Keep) => Response::Nothing,
             Some(Hit::SchemeButton) => {
                 self.schemes = true;
@@ -510,8 +564,16 @@ impl Settings {
                 self.open_fonts(size, config, path);
                 Response::Redraw
             }
-            Some(Hit::FontItem(_)) | Some(Hit::Bar(_)) | Some(Hit::Chip(..)) => Response::Nothing,
-            Some(Hit::AddSpacer(_) | Hit::RemoveSpacer(..)) => Response::Nothing,
+            Some(Hit::FontItem(_) | Hit::Bar(_)) => Response::Nothing,
+            Some(
+                Hit::Entry(..)
+                | Hit::RemoveSpacer(..)
+                | Hit::Add(_)
+                | Hit::Palette(_)
+                | Hit::PaletteSpacer
+                | Hit::Pick(_)
+                | Hit::PickSpacer,
+            ) => Response::Nothing,
             Some(Hit::Code(i)) => self.press_code(i, size, config),
             Some(Hit::Field(path)) => self.press_field(path, local, size, config),
             Some(Hit::Slider(path)) => {
@@ -587,7 +649,7 @@ impl Settings {
     }
 
     /// The pointer moved to `at` while a slider, the picker of colours, the
-    /// scrollbar or a chip is held: what it holds follows. Returns whether
+    /// scrollbar or a widget is held: what it holds follows. Returns whether
     /// that needs a frame.
     pub fn drag(&mut self, at: (f32, f32), card: [Point; 2]) -> bool {
         if let Some(part) = self.held_mix {
@@ -596,7 +658,7 @@ impl Settings {
         }
         if self.dragging.is_some() {
             let (local, size) = local(at, card);
-            return self.drag_chip(local, size);
+            return self.drag_widget(local, size);
         }
         if let Some(bar) = self.bar {
             let (local, size) = local(at, card);
@@ -624,7 +686,7 @@ impl Settings {
             return Response::Redraw;
         }
         if self.dragging.is_some() {
-            return self.drop_chip();
+            return self.drop_widget();
         }
         let Some((row, s, v)) = self.held.take() else {
             return Response::Nothing;

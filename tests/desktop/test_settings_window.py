@@ -40,10 +40,12 @@ AREAS = (
 )
 # The middle of the search's field.
 SEARCH = (96, 63)
-# The row of pixels the mark under the tab that shows lies on, and the
-# middle of the first row of a part's first groups, under tabs.
+# The row of pixels the mark under the tab that shows lies on, the middle
+# of the first row of a part's first groups, under tabs, and that of the
+# first row the search found, which shows no tabs.
 TAB_MARK = 78
 FIRST_ROW = 131
+FOUND_ROW = 95
 # The middle of the About area's first graph, of the frames a second: in
 # Now, the first group of the second column, on the first of its two tiles,
 # 866 to 1143 across and 144 to 204 down.
@@ -121,6 +123,15 @@ def motions(desktop):
     show(desktop, "Panels & Motion")
     next_tab(desktop)
     next_tab(desktop)
+
+
+def find(desktop, words):
+    """`words` typed into the search, and what it found drawn: of no one
+    area, so that none is marked."""
+    click(desktop, *SEARCH)
+    desktop.type(words)
+    assert wait_for(lambda: not marked(desktop)), "the search found nothing"
+    desktop.wait_until_still("window")
 
 
 def wait_for_changes(desktop, text, count=None):
@@ -289,12 +300,11 @@ def test_the_window_resized_lays_out_again(desktop):
 def test_a_choice_in_the_window_applies_at_once(desktop):
     opened(desktop)
     window = desktop.window(SETTINGS)["id"]
-    # Shape, the Bar's second part, starts with the bar's layout, and that
-    # with Orientation, whose second segment, Vertical, ends the row: 747
-    # to 817 across.
-    show(desktop, "Bar")
-    next_tab(desktop)
-    click(desktop, 782, FIRST_ROW)
+    # Found by its name in the settings file, Orientation is alone in what
+    # the search found, at the top of the first column, and its second
+    # segment, Vertical, ends the row: 747 to 817 across.
+    find(desktop, "bar.orientation")
+    click(desktop, 782, FOUND_ROW)
     wait_for_changes(desktop, "vertical")
     # Down the left side now, 44 wide, on both monitors, and the window,
     # the same one, in the room that leaves, laid out for it.
@@ -374,14 +384,13 @@ def test_the_window_stays_as_the_bar_grows_to_fill_its_frame(desktop):
     # The bar runs from 360 to 1560, 18 inside the frame's 16, down to 68.
     opened(desktop, at=(960, 50))
     window = desktop.window(SETTINGS)["id"]
-    # In Shape, Length, the third row, 199 down, dragged from the end of
-    # its track, 759 in, past it, where the bar fills the frame: the
-    # frame's pieces before the bar change in number, and the bar's surface
-    # is made again. Full is written as 0.
-    show(desktop, "Bar")
-    next_tab(desktop)
+    # Length, found alone by its name in the settings file, dragged from
+    # the end of its track, 759 in, past it, where the bar fills the frame:
+    # the frame's pieces before the bar change in number, and the bar's
+    # surface is made again. Full is written as 0.
+    find(desktop, "bar.length")
     made = desktop.logged().count("surface made name=panel")
-    x, y = desktop.within(SETTINGS, 759, 199)
+    x, y = desktop.within(SETTINGS, 759, FOUND_ROW)
     desktop.drag([(x - 2, y), (x + 6, y)])
     wait_for_changes(desktop, "length = 0")
     assert wait_for(lambda: desktop.logged().count("surface made name=panel") > made), (
@@ -395,19 +404,21 @@ def test_the_window_stays_as_the_bar_grows_to_fill_its_frame(desktop):
 
 
 @pytest.mark.local
-def test_a_chip_dragged_to_another_list_moves_its_widget_on_the_bar(desktop):
-    # Where the lists start depends on how many lines the words over them
-    # take in the font, two here: hence local.
+def test_a_widget_dragged_from_the_palette_onto_a_part_moves_it_on_the_bar(desktop):
+    # Where the editor starts depends on how many lines the words over it
+    # take in the font, and where a chip of the palette stands on how wide
+    # the titles before it are: hence local.
     opened(desktop)
-    # The Bar's first part: four lists side by side from 154 down, each
-    # under its name, 26 high. As shipped, the clock is the one chip of
-    # the third, Right, 846 to 1140 across and 180 to 206 down, and the
-    # second, Center, 525 to 832 across, is empty.
+    # The Bar area: its three parts side by side from 101 down, under their
+    # headings, 40 high, and the palette beside them, 1045 to 1462 across.
+    # As shipped, Center is empty, its slot 494 to 750 across and 141 to
+    # 179 down, and the clock, on the right, has its chip on Clock's line
+    # of the palette, 1173 to 1267 across and 461 to 491 down.
     in_the_middle = (940, 14, 980, 30)
     assert desktop.covered(in_the_middle, SURFACE), "a widget in the middle"
     show(desktop, "Bar")
     x, y = desktop.within(SETTINGS, 0, 0)
-    desktop.drag([(x + 993, y + 193), (x + 850, y + 250), (x + 678, y + 400)])
+    desktop.drag([(x + 1220, y + 476), (x + 900, y + 300), (x + 622, y + 160)])
     wait_for_changes(desktop, 'center = { "clock" }')
     # On the real bar, beside the window.
     assert wait_for(lambda: not desktop.covered(in_the_middle, SURFACE)), (

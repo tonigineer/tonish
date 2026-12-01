@@ -656,7 +656,10 @@ mod tests {
         let found = found("set bar.thi", &shipped());
         assert_eq!(texts(&found), ["set bar.thickness"]);
         assert!(found[0].more);
-        assert_eq!(found[0].about, "Thickness · Bar › Shape › Layout · 44 px");
+        assert_eq!(
+            found[0].about,
+            "Thickness · Bar › Size and position · 44 px"
+        );
         let with = shipped();
         let all = offer("set ", 1000, &[], false, &with);
         assert_eq!(all.len(), with.settings.len());

@@ -58,7 +58,9 @@ fn the_sizes_grow_with_the_font_within_half_and_twice_its_size() {
 }
 
 /// Every row of every part, in a window as large as the monitor, and at
-/// the shipped size in the window as it opens.
+/// the shipped size in the window as it opens: from the group's inset, short
+/// of the control and of the arrow before it, which shows on any row the
+/// window changes.
 #[test]
 fn a_label_never_reaches_its_control_whatever_the_font_and_its_size() {
     for family in ["sans-serif", "serif", "monospace"] {
@@ -77,7 +79,7 @@ fn a_label_never_reaches_its_control_whatever_the_font_and_its_size() {
                                 // A block, or no font to measure in.
                                 continue;
                             }
-                            let end = p.group[0].x + s.m.lead() + p.indent + label;
+                            let end = label_x(&p) + label;
                             let control = match p.row.control {
                                 Control::Slider(sl) if sl.corners.is_some() => {
                                     corners_rect(&p)[0].x
@@ -88,9 +90,10 @@ fn a_label_never_reaches_its_control_whatever_the_font_and_its_size() {
                                     (targets(&p).iter()).fold(f32::MAX, |x, (_, [a, _])| x.min(a.x))
                                 }
                             };
+                            let arrow = dot_rect(&p)[0].x;
                             assert!(
-                                end < control,
-                                "{} in {family} at {size} in {window:?}: label to {end}, control from {control}",
+                                end < arrow && arrow < control,
+                                "{} in {family} at {size} in {window:?}: label to {end}, arrow from {arrow}, control from {control}",
                                 p.row.path
                             );
                         }
@@ -126,11 +129,18 @@ fn the_sliders_tracks_in_a_column_start_together() {
     assert!(columns > 10);
 }
 
+/// A tab's name, a row's label with its path, and a widget's title in the
+/// palette.
 #[test]
 fn what_was_measured_is_measured_again_in_a_new_font() {
     let (mut s, size) = drawn(&font("sans-serif", 13.0));
     let name = AREAS[0].parts[0].name;
     let general = s.widths[name];
+    let path = (s.rows(size).into_iter())
+        .map(|p| p.row)
+        .find(|r| shows_path(r))
+        .unwrap();
+    let before = (s.names[path.path], s.titles["clock"]);
     let config = Config {
         font: font("monospace", 13.0),
         ..Config::default()
@@ -149,22 +159,65 @@ fn what_was_measured_is_measured_again_in_a_new_font() {
             pen,
             Instant::now(),
         );
-        pen.width(name, m().label())
+        let named = pen.width(path.label, m().label())
+            + PATH_GAP
+            + pen.width(path.path, super::super::draw::path_size(m()));
+        let title = pen.width(crate::widgets::title("clock"), m().small());
+        (pen.width(name, m().label()), named, title)
     });
-    assert_eq!(s.widths[name], mono);
-    if general > 0.0 && mono > 0.0 {
-        assert_ne!(general, mono, "sans-serif and monospace differ");
+    assert_eq!(
+        (s.widths[name], s.names[path.path], s.titles["clock"]),
+        mono
+    );
+    if general > 0.0 && mono.0 > 0.0 {
+        assert_ne!(general, mono.0, "sans-serif and monospace differ");
+        assert_ne!(before, (mono.1, mono.2));
     }
 }
 
+/// On every row with a control, in every part, on the row's first line
+/// and a gap before where its control starts, so that it is read with the
+/// value it drops; and on the editor of the bar's widgets, whose words lead
+/// it, at the end of their first line, which they stop short of.
 #[test]
-fn the_arrow_that_drops_a_change_keeps_room_on_either_side() {
+fn the_arrow_that_drops_a_change_sits_just_before_its_control() {
+    let config = Config::default();
+    let mut blocks = 0;
+    for (a, area) in AREAS.iter().enumerate() {
+        for part in 0..area.parts.len() {
+            let s = showing(a, part, &config);
+            for p in s.rows(SCREEN) {
+                let [d0, d1] = dot_rect(&p);
+                let middle = (d0.y + d1.y) / 2.0;
+                if p.row.label.is_empty() {
+                    let end = p.group[1].x - m().inset();
+                    assert_eq!(d1.x, end, "{}", p.row.path);
+                    assert_eq!(middle, p.top() + m().about_line() / 2.0);
+                    let words = s.words(p.row, (p.group[0].x, p.group[1].x));
+                    if !p.row.paths().is_empty() {
+                        assert!(label_x(&p) + words <= d0.x, "{}", p.row.path);
+                        blocks += 1;
+                    }
+                    continue;
+                }
+                let start = control_start(&p);
+                assert_eq!(d1.x, start - DOT_GAP, "{}", p.row.path);
+                assert_eq!(d1.x - d0.x, DOT, "{}", p.row.path);
+                assert_eq!(middle, p.middle, "{}", p.row.path);
+            }
+        }
+    }
+    assert!(blocks >= 1, "the editor of the bar's widgets");
+    // The control starts at what takes the pointer first: Thickness's
+    // slider, a little before its track, and Radius's corners before that.
     let mut s = Settings::default();
     let p = show(&mut s, "bar.thickness");
-    let [a, b] = dot_rect(&p);
-    let x0 = p.group[0].x;
-    let middle = (a.x + b.x) / 2.0;
-    assert_eq!(middle - x0, m().lead() / 2.0, "halfway to the label");
-    // The arrow is some 10 across.
-    assert!(middle - 5.0 - x0 >= 8.0 && x0 + m().lead() - (middle + 5.0) >= 8.0);
+    let [(Hit::Slider(_), [slider, _])] = targets(&p)[..] else {
+        panic!("Thickness is a slider");
+    };
+    assert_eq!(control_start(&p), slider.x);
+    assert!(slider.x < p.track.0);
+    let p = show(&mut s, "bar.radius");
+    assert_eq!(control_start(&p), corners_rect(&p)[0].x);
+    assert!(control_start(&p) < p.track.0);
 }

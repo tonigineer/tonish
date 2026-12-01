@@ -275,10 +275,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             percent: true,
             step: 5.0,
         },
-        spacer: Spacer {
-            width: 16.0,
-            unused: 0.0,
-        },
+        spacer: Spacer { width: 16.0 },
         widgets: Widgets {
             left: vec!["os".into()],
             center: vec![],
@@ -464,7 +461,7 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&shipped.get("os").unwrap()), os);
     let network = ["capsule", "label", "look", "signal"];
     assert_eq!(keys(&shipped.get("network").unwrap()), network);
-    let spacer = ["unused", "width"];
+    let spacer = ["width"];
     assert_eq!(keys(&shipped.get("spacer").unwrap()), spacer);
     let hover = [
         "border",
@@ -1899,7 +1896,6 @@ fn wrong_values_are_errors() {
         ("hover = { size = 3 }", "size 3 is outside 0.6 to 1.5"),
         ("hover = { delay = -10 }", "delay -10 is outside 0 to 3"),
         ("hover = { shadow = 2 }", "shadow 2 is outside 0 to 1"),
-        ("spacer = { unused = 60 }", "unused 60 is outside 0 to 50"),
         ("bar = { thickness = \"wide\" }", "thickness"),
         ("bar = { length = 0.5 }", "neither 0"),
         ("bar = { gap = -1 }", "gap -1 is negative"),
@@ -2004,13 +2000,23 @@ fn the_types_are_written_when_they_differ() {
     assert_eq!(text, TYPES);
 }
 
+/// `spacer.unused` counted the spacers in the settings' list of the
+/// widgets on no part, or listed them in an older tonish: whichever it is,
+/// from the user's file or the window's, it loads, and the window's next
+/// write leaves it out.
 #[test]
-fn unused_spacers_are_a_count_or_the_list_the_bar_page_once_wrote() {
-    let unused = |v: &str| {
-        settings(&format!("return {{ spacer = {{ unused = {v} }} }}")).map(|c| c.spacer.unused)
-    };
-    assert_eq!(unused("2"), Ok(2.0));
-    assert_eq!(unused("{}"), Ok(0.0));
-    assert_eq!(unused(r#"{ "spacer", "spacer", "spacer" }"#), Ok(3.0));
-    assert!(unused("60").is_err());
+fn a_file_that_still_counts_unused_spacers_loads() {
+    for unused in ["2", "60", "{}", r#"{ "spacer", "spacer" }"#] {
+        let text = format!("return {{ spacer = {{ width = 30, unused = {unused} }} }}");
+        for config in [over(&text, None), over("return {}", Some(&text))] {
+            assert_eq!(config.spacer.width, 30.0, "{unused}");
+        }
+        let lua = state(&stand_in(), DEFAULT_PROFILE).unwrap();
+        let mine = run(&lua, &text, "=config.luau").unwrap();
+        assert_eq!(retire(&mine), Ok(vec!["spacer.unused"]), "{unused}");
+        let changes = crate::changes::Changes::parse(&text).unwrap();
+        assert!(!changes.sets("spacer.unused"), "{unused}");
+        assert!(changes.sets("spacer.width"), "{unused}");
+        assert!(!changes.luau().contains("unused"), "{}", changes.luau());
+    }
 }

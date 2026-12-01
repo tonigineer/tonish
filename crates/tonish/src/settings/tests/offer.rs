@@ -49,6 +49,9 @@ fn every_row_with_a_value_to_type_is_on_offer() {
         (key.label, key.place.as_str()),
         ("Ctrl+F", "Apps › Launcher › Suggestion")
     );
+    // The Bar area has one part, which its place leaves out.
+    let thickness = offers.iter().find(|o| o.path == "bar.thickness").unwrap();
+    assert_eq!(thickness.place, "Bar › Size and position");
 }
 
 /// By the word the settings file writes or the one the window shows, the
@@ -118,7 +121,7 @@ fn a_value_typed_sets_what_its_control_sets() {
 /// The command line types Part of the Bar's segments in lower case.
 #[test]
 fn the_parts_a_widget_is_put_on_are_part_of_the_bar_s_segments() {
-    let segments: Vec<String> = (crate::settings::widgets::places().into_iter())
+    let segments: Vec<String> = (crate::settings::arrange::places().into_iter())
         .map(|(word, _)| word.to_lowercase())
         .collect();
     assert_eq!(segments, PARTS);

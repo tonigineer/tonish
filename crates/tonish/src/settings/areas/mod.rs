@@ -57,9 +57,9 @@ pub(super) enum Control {
     /// A block of figures on how tonish runs, as they are now, which sets
     /// nothing.
     Board(Board),
-    /// The bar's three parts and the widgets on none, as four lists of the
-    /// widgets' names, each a chip that is dragged within its list or to
-    /// another, and that opens its widget's part at a click.
+    /// The bar's three parts as lists of the widgets' names, beside the
+    /// palette of every widget: a widget is dragged within a part, to
+    /// another or off the bar, and opens its part at a click.
     Arrange,
     /// Which part of the bar holds the widget named, or none: a segment
     /// each, which sets the bar's three lists together.
@@ -80,7 +80,7 @@ impl Control {
             Control::Choice(options) | Control::Colors(options) => options.to_vec(),
             Control::Presets(presets) => presets.iter().map(|p| (p.name, p.name)).collect(),
             Control::Paint(_) => vec![("Scheme", "scheme")],
-            Control::Place(_) => super::widgets::places(),
+            Control::Place(_) => super::arrange::places(),
             _ => Vec::new(),
         }
     }
@@ -447,7 +447,7 @@ impl Row {
     pub(super) fn paths(&self) -> Vec<&'static str> {
         match self.control {
             Control::Presets(_) => presets::paths(),
-            Control::Arrange => super::widgets::list_paths(),
+            Control::Arrange => super::arrange::list_paths(),
             Control::Place(_) | Control::Board(_) | Control::Codes(_) => Vec::new(),
             _ => vec![self.path],
         }

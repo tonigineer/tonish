@@ -83,15 +83,17 @@ sizes! {
     /// the other controls are, rather than across the whole row.
     column = 440.0;
     track = 320.0;
-    /// What a setting does under its label: the size of its words, the widest
-    /// its lines get, the room they keep from the controls, and the room for
-    /// each line. Until the rows are drawn, which measures them in the font,
-    /// the layout reckons the lines from a character this wide on average, as
-    /// wide as the widest of the usual sans-serif fonts.
+    /// What a setting does under its label: the size of its words, the room
+    /// for each line, and the widest a description is written to be, which a
+    /// test holds them to, so that one takes a line in either of two columns
+    /// at the monitor's size, though the lines run as wide as their group.
+    /// Until the rows are drawn, which measures them in the font, the layout
+    /// reckons the lines from a character this wide on average, as wide as
+    /// the widest of the usual sans-serif fonts.
     about_size = 11.5;
-    about = 560.0;
-    about_gap = 40.0;
     about_line = 17.0;
+    #[cfg(test)]
+    about = 560.0;
     about_char = 6.6;
     /// An open picker's height.
     sheet = 322.0;
@@ -103,10 +105,7 @@ sizes! {
     gap = 10.0;
     /// In from a group's sides.
     inset = 14.0;
-    /// Where a row's label starts, from its group's side, with room before
-    /// it for the arrow that drops a change, as much on either side, and
-    /// how much further in the label of a row is that hangs on another.
-    lead = 30.0;
+    /// How much further in the label of a row is that hangs on another.
     indent = 14.0;
     /// Where the sliders' tracks start at the least, from the group's side,
     /// and the room a slider's value takes at its end.
@@ -136,8 +135,32 @@ sizes! {
     name_size = 15.0;
     sample_size = 12.0;
     list_top = 86.0;
-    /// A widget's chip among the bar's: the room before its symbol, and
-    /// between two chips.
-    chip_pad = 10.0;
-    chip_gap = 6.0;
+    /// The editor of the bar's widgets: the narrowest a part is, the line of
+    /// its heading, the small bar there that lights the part, and the +
+    /// at its end.
+    part_w = 180.0;
+    part_head = 40.0;
+    glyph_w = 46.0;
+    glyph_h = 12.0;
+    add = 26.0;
+    /// In a part: a widget's row and a spacer's, the room between two and
+    /// in from the part's sides, a widget's handle, and the tile its icon
+    /// stands on.
+    entry = 38.0;
+    spacer = 22.0;
+    entry_gap = 3.0;
+    entry_pad = 6.0;
+    handle = 12.0;
+    tile = 28.0;
+    /// The palette of every widget: the narrowest it is beside the parts,
+    /// the line of its heading, the column of an area's name, a widget's
+    /// chip, its tile, the room between two chips, and the widest the
+    /// picker that hangs from a part's + is.
+    palette_w = 340.0;
+    palette_head = 34.0;
+    category = 104.0;
+    chip = 30.0;
+    chip_tile = 22.0;
+    chip_gap = 5.0;
+    adding_w = 470.0;
 }

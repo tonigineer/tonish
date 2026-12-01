@@ -16,7 +16,7 @@ fn the_sidebar_holds_the_twelve_areas_and_each_its_parts() {
         .collect();
     let want = [
         ("Appearance", vec!["Colours & Text", "Icons", "Controls"]),
-        ("Bar", vec!["Widgets", "Shape"]),
+        ("Bar", vec!["Bar"]),
         ("Screens", vec!["Scale & Brightness", "Frame & Corners"]),
         ("Panels & Motion", vec!["Panels", "Hovers", "Motion"]),
         ("Sound", vec!["Sound"]),
@@ -288,6 +288,49 @@ fn wide_the_groups_run_in_two_columns() {
     assert!(badges.group[0].y >= set.group[1].y);
 }
 
+/// What every widget shares on the left, Capsules over Meters, and what is
+/// the bar's own on the right, Size and position over Corners, all under
+/// the widgets; in one column, in the table's order.
+#[test]
+fn under_the_bar_s_widgets_the_groups_keep_their_order_down_the_columns() {
+    let config = Config::default();
+    let s = showing(area("Bar"), 0, &config);
+    let group = |size, path| s.placed(size, path).unwrap().group;
+    let firsts = [
+        "widgets.capsule.show",
+        "widgets.meter_style",
+        "bar.orientation",
+        "bar.radius",
+    ];
+    let columns = s.columns(SCREEN);
+    assert_eq!(columns.len(), 2);
+    let editor = group(SCREEN, "widgets");
+    let [capsules, meters, size, corners] = firsts.map(|path| group(SCREEN, path));
+    for (left, under, x) in [
+        (capsules, meters, columns[0].0),
+        (size, corners, columns[1].0),
+    ] {
+        assert_eq!((left[0].x, under[0].x), (x, x));
+        assert!(left[0].y >= editor[1].y && under[0].y >= left[1].y);
+    }
+    assert_eq!(s.columns(FLOATING).len(), 1);
+    let groups = firsts.map(|path| group(FLOATING, path));
+    assert!(groups[0][0].y >= group(FLOATING, "widgets")[1].y);
+    for pair in groups.windows(2) {
+        assert!(pair[1][0].y >= pair[0][1].y, "{pair:?}");
+    }
+    // The split is reckoned from the heights the groups are laid at.
+    for size in [SCREEN, FLOATING] {
+        let laid = s.lay(size).groups;
+        let shown = s.shown();
+        assert_eq!(laid.len(), shown.len());
+        for (g, (title, [a, b])) in shown.iter().zip(laid).skip(1) {
+            let reckoned = s.group_height(g, s.columns(size)[0]);
+            assert_eq!(reckoned, b.y - a.y + m().gap(), "{title} in {size:?}");
+        }
+    }
+}
+
 #[test]
 fn the_part_stops_at_its_width_in_a_wide_window() {
     let wide = (3840.0, 2160.0);
@@ -310,16 +353,32 @@ fn the_part_stops_at_its_width_in_a_wide_window() {
     assert!(seen > 0);
 }
 
+/// A row its part leaves to a sheet of its own, through that sheet, which a
+/// click opens where it shows: Spacer Width, through a spacer's.
 #[test]
 fn every_row_that_applies_scrolls_into_sight() {
-    let config = Config::default();
+    let mut config = Config::default();
+    config.widgets.left.push(SPACER.into());
     for window in [size(), FLOATING, NARROW] {
         let mut s = Settings::default();
         s.take(&config);
         let applying: Vec<_> = rows().filter(|r| !s.left_out.contains(r.path)).collect();
         assert!(applying.len() > 150);
         for row in applying {
-            show_on(&mut s, window, row.path);
+            if !crate::settings::arrange::IN_SHEETS.contains(&row.path) {
+                show_with(&mut s, window, row.path, &config);
+                continue;
+            }
+            let editor = show_with(&mut s, window, "widgets", &config);
+            let [a, b] = *s.editor(&editor).parts[0].entries.last().unwrap();
+            let spacer = (a.x + 40.0, (a.y + b.y) / 2.0);
+            let card = super::window(window);
+            s.press(spacer, card, &config, SCREEN, &none());
+            assert_eq!(s.release(&config), Response::Redraw);
+            let p = (s.placed(window, row.path)).unwrap_or_else(|| panic!("{}", row.path));
+            let [v0, v1] = s.view(window);
+            assert!(p.top() >= v0.y && p.top() + p.height <= v1.y, "{window:?}");
+            assert_eq!(s.key(Key::Escape), Some(Response::Redraw));
         }
     }
 }

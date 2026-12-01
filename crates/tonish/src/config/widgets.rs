@@ -1197,31 +1197,8 @@ pub struct Spacer {
     /// the room.
     #[serde(deserialize_with = "spacer_width")]
     pub width: f32,
-    /// How many spacers the settings' window holds that are on no part of
-    /// the bar, in its list of the widgets on none, until they are placed.
-    #[serde(deserialize_with = "spacers_unused")]
-    pub unused: f32,
 }
 
 fn spacer_width<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("width", 1.0, 400.0, f32::deserialize(d)?)
-}
-
-/// A number, or a list of spacers' names, as an older tonish's settings
-/// wrote it, which counts as its length, so that such a file still loads. An
-/// empty list comes from Luau as an empty table, which reads as a map.
-fn spacers_unused<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Unused {
-        Count(f32),
-        Names(Vec<String>),
-        Empty(std::collections::BTreeMap<String, String>),
-    }
-    let n = match Unused::deserialize(d)? {
-        Unused::Count(n) => n,
-        Unused::Names(names) => names.len() as f32,
-        Unused::Empty(table) => table.len() as f32,
-    };
-    within("unused", 0.0, 50.0, n).map(f32::round)
 }

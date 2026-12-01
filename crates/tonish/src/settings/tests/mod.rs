@@ -28,6 +28,7 @@ use crate::icons::symbols::{Drawn, drawn};
 use crate::looks::Look;
 use crate::panel::Orientation;
 use crate::testing::with_pen;
+use crate::widgets::Align;
 
 /// The window's sizes at the shipped font.
 fn m() -> Metrics {
@@ -114,6 +115,49 @@ fn drawn_on(
     set: IconSet,
 ) -> (Scene, Vec<Drawn>) {
     drawn_in(s, SCREEN, config, changes, set)
+}
+
+/// Where `text` is written in `scene` in `face` at `size`, in whatever
+/// colour: the box of each line whose glyphs are the pen's for it, which
+/// they are wherever the line stands. None without a font to write in.
+fn written_in(
+    scene: &Scene,
+    face: crate::fonts::Family,
+    text: &str,
+    size: f32,
+) -> Option<Vec<[Point; 2]>> {
+    let mut want = Scene::new();
+    with_pen(|pen| {
+        let at = Point::new(0.0, 0.0);
+        pen.write_in(
+            face,
+            &mut want,
+            text,
+            at,
+            Align::Start,
+            size,
+            pen.theme.on_surface,
+        );
+    });
+    let want = want.shapes.first()?.coverage()?;
+    let same = |shape: &dyn renderer::Shape| {
+        shape
+            .coverage()
+            .is_some_and(|c| c.size == want.size && c.data == want.data)
+    };
+    Some(
+        scene
+            .shapes
+            .iter()
+            .filter(|s| same(s.as_ref()))
+            .map(|s| s.bounds())
+            .collect(),
+    )
+}
+
+/// As [`written_in`], in the sans-serif font.
+fn written(scene: &Scene, text: &str, size: f32) -> Option<Vec<[Point; 2]>> {
+    written_in(scene, crate::fonts::Family::Sans, text, size)
 }
 
 /// A press at `at` on the window, which has changed nothing.

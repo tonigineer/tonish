@@ -243,8 +243,8 @@ impl Shell {
 
     pub(super) fn window_cursor(&self, at: (f32, f32)) -> Cursor {
         match self.window_rect() {
-            Some(rect) if self.settings.pressable(at, rect, &self.changes) => Cursor::Pointer,
-            _ => Cursor::Default,
+            Some(rect) => self.settings.cursor(at, rect, &self.changes),
+            None => Cursor::Default,
         }
     }
 

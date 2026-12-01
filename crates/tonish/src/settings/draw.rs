@@ -41,7 +41,9 @@ impl Settings {
         let measured = Some((font.family.clone(), font.weight, font.size.to_bits()));
         if self.measured != measured {
             self.widths.clear();
+            self.names.clear();
             self.lines.clear();
+            self.titles.clear();
             self.measured = measured;
         }
         self.take(config);
@@ -94,7 +96,7 @@ impl Settings {
             if !seen(p.top(), p.top() + p.height) {
                 continue;
             }
-            self.draw_row(card, p, focused == Some(p.row.path), changes, size);
+            self.draw_row(card, p, focused == Some(p.row.path), changes);
             carets = carets.or(self.draw_control(card, p, config, screen, now));
         }
         // The motions' animation runs its frames only while it is in sight.
@@ -129,7 +131,9 @@ impl Settings {
             Some(top) => self.draw_fonts(card, size, top, config),
             None => card.pen.fonts.end_preview(),
         }
-        self.draw_drag(card);
+        self.draw_adding(card, size);
+        self.draw_spacer_sheet(card, size, (config, screen, changes), now);
+        self.draw_drag(card, config);
     }
 
     pub(super) fn lit(&self, hit: Hit) -> bool {
@@ -217,16 +221,9 @@ impl Settings {
     }
 
     /// Row `p` but for its control: lit while its motion's animation shows,
-    /// the arrow before it while the window set what it sets, its label,
-    /// set in where it hangs on another row, and what it does.
-    fn draw_row(
-        &self,
-        card: &mut Card,
-        p: &Placed,
-        focused: bool,
-        changes: &Changes,
-        size: (f32, f32),
-    ) {
+    /// the arrow before the control while the window set what it sets, its
+    /// label, set in where it hangs on another row, and what it does.
+    pub(super) fn draw_row(&self, card: &mut Card, p: &Placed, focused: bool, changes: &Changes) {
         if focused {
             let [g0, g1] = p.group;
             let lit = rect(
@@ -237,9 +234,16 @@ impl Settings {
             );
             card.fill(lit, 8.0, card.ink(0.045));
         }
+        // A block's words lead it, and its arrow stands on their first line.
+        let block = p.row.label.is_empty();
         if p.row.set_here(changes) {
             let [a, b] = dot_rect(p);
-            let y = card.pen.capitals(card.p0.y + p.middle, self.m.label());
+            let text = if block {
+                self.m.about_size()
+            } else {
+                self.m.label()
+            };
+            let y = card.pen.capitals(card.p0.y + (a.y + b.y) / 2.0, text);
             let center = Point::new(card.p0.x + (a.x + b.x) / 2.0, y);
             let hover = self.lit(Hit::Unset(p.row.path));
             if hover {
@@ -253,11 +257,11 @@ impl Settings {
             let color = card.accent(if hover { 1.0 } else { 0.8 });
             card.icon(Symbol::Undo, center, 15.0, color);
         }
-        let x = p.group[0].x + self.m.lead() + p.indent;
-        // A block has no label, and what it says leads it.
-        if p.row.label.is_empty() {
+        let x = label_x(p);
+        let words = self.words(p.row, (p.group[0].x, p.group[1].x));
+        if block {
             let top = card.at(x, p.top());
-            draw_said(card, p, top, self.words(size));
+            draw_said(card, p, top, words);
             return;
         }
         let label = card.at(x, p.middle);
@@ -268,21 +272,20 @@ impl Settings {
             self.m.label(),
             card.ink(0.85),
         );
-        // Where the control starts, which the path beside the label stops
-        // short of.
-        let control = (targets(p).iter())
-            .map(|(_, [a, _])| a.x)
-            .fold(p.track.0, f32::min);
-        draw_path(card, p, label, card.p0.x + control);
+        // Only while it is asked for: the pointer on the name, or a search,
+        // whose rows come from every area.
+        if self.lit(Hit::Label(p.row.path)) || self.searching() {
+            draw_path(card, p, label, card.p0.x + dot_rect(p)[0].x);
+        }
         let under = Point::new(label.x, label.y + card.m.row() / 2.0 + 2.0);
-        draw_said(card, p, under, self.words(size));
+        draw_said(card, p, under, words);
     }
 
     /// Row `p`'s control, in the looks `config` gives the controls, on a
     /// monitor `screen` large, at the frame's time `now`. Returns where the
     /// caret goes in a text field while it is typed into, as
     /// [`Settings::draw_field`] does.
-    fn draw_control(
+    pub(super) fn draw_control(
         &mut self,
         card: &mut Card,
         p: &Placed,
@@ -297,7 +300,7 @@ impl Settings {
                 let s = s.on(screen, config.bar.orientation);
                 self.draw_slider(card, p, s, &value, config);
             }
-            Control::Arrange => self.draw_lists(card, p),
+            Control::Arrange => self.draw_editor(card, p, config),
             Control::Codes(codes) => self.draw_codes(card, p, codes),
             Control::Toggle => {
                 let [a, _] = toggle_rect(p);
@@ -430,20 +433,36 @@ impl Settings {
     }
 
     /// For the layout, in a window `size` large: the width of each part's
-    /// name, and how many lines what each row that shows does takes, in the
-    /// font.
+    /// name and of each row's label with its path, and how many lines what
+    /// each row that shows does takes across its group, in the font.
     fn measure(&mut self, size: (f32, f32), pen: &mut Pen) {
         for part in self.area().parts {
             (self.widths)
                 .entry(part.name)
                 .or_insert_with(|| pen.width(part.name, self.m.label()));
         }
-        let words = self.words(size);
-        for row in self.shown_rows() {
-            self.lines
-                .entry((row.path, words as u32))
-                .or_insert_with(|| wrap(pen, row.about, words, self.m.about_size()).len());
+        let columns = self.columns(size);
+        let mut named = Vec::new();
+        for s in self.shown() {
+            let across = self.across(&s, &columns);
+            for row in s.rows {
+                let words = self.words(row, across);
+                self.lines
+                    .entry((row.path, words as u32))
+                    .or_insert_with(|| wrap(pen, row.about, words, self.m.about_size()).len());
+                named.push(row);
+            }
         }
+        // With the rows the editor's sheets show, which their part leaves
+        // out.
+        named.extend(super::arrange::IN_SHEETS.iter().filter_map(|p| row_of(p)));
+        for row in named.into_iter().filter(|r| shows_path(r)) {
+            (self.names).entry(row.path).or_insert_with(|| {
+                let path = pen.width(row.path, path_size(self.m));
+                pen.width(row.label, self.m.label()) + PATH_GAP + path
+            });
+        }
+        self.measure_editor(size, pen);
     }
 
     /// The room the rows show in, in the window, fading at its top while
@@ -662,34 +681,26 @@ fn emphasis(chosen: bool, lit: bool) -> f32 {
     }
 }
 
-/// Beside a row's label at `label`, its name in `config.luau`, as code in
-/// a pill, where it fits before the row's control, which starts at
-/// `control`. A row that stands for no setting of the file's has none: a
-/// widget's part of the bar, and the About area's switches, which hold
-/// only while tonish runs.
-fn draw_path(card: &mut Card, p: &Placed, label: Point, control: f32) {
+/// The size a row's path is written at after its label.
+pub(super) fn path_size(m: Metrics) -> f32 {
+    m.about_size() - 1.5
+}
+
+/// After a row's label at `label`, its name in `config.luau`, faint, where
+/// it ends short of `end`, the arrow's place, whether the arrow shows or
+/// not, so that the path never runs into the control.
+fn draw_path(card: &mut Card, p: &Placed, label: Point, end: f32) {
+    if !shows_path(p.row) {
+        return;
+    }
     let path = p.row.path;
-    if path.contains('~') || path.starts_with("session.") {
+    let after = label.x + card.pen.width(p.row.label, card.m.label()) + PATH_GAP;
+    let size = path_size(card.m);
+    if after + card.pen.width(path, size) > end {
         return;
     }
-    let after = label.x + card.pen.width(p.row.label, card.m.label()) + 10.0;
-    let size = card.m.about_size() - 1.5;
-    let long = card.pen.width(path, size);
-    let pad = 6.0;
-    if after + long + 2.0 * pad + 12.0 > control {
-        return;
-    }
-    let (h, y) = (size * 1.7, label.y);
-    let pill = [
-        Point::new(after - card.p0.x, y - h / 2.0 - card.p0.y),
-        Point::new(
-            after + long + 2.0 * pad - card.p0.x,
-            y + h / 2.0 - card.p0.y,
-        ),
-    ];
-    card.fill(pill, h / 2.0, card.ink(0.06));
-    let at = Point::new(after + pad, y);
-    let ink = card.ink(0.5);
+    let ink = card.ink(0.4);
+    let at = Point::new(after, label.y);
     card.pen
         .write(card.scene, path, at, Align::Start, size, ink);
 }
@@ -760,7 +771,7 @@ pub(super) fn chevron(open: bool) -> Symbol {
 }
 
 /// `text` in lines no wider than `width` at `size`, broken between words.
-fn wrap(pen: &mut Pen, text: &str, width: f32, size: f32) -> Vec<String> {
+pub(super) fn wrap(pen: &mut Pen, text: &str, width: f32, size: f32) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for word in text.split_whitespace() {
         match lines.last_mut() {

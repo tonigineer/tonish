@@ -294,7 +294,6 @@ export type Settings = {
     }?,
     spacer: {
         width: number?,
-        unused: number?,
     }?,
     widgets: {
         left: { string }?,

@@ -1,4 +1,6 @@
-//! The spacers' one setting, under the lists of the Bar area's widgets.
+//! The spacers' one setting, in the Bar area's Widgets group, which a
+//! spacer's sheet shows rather than the part, since it is the width of
+//! every spacer and is set where a spacer is.
 
 use super::super::areas::{Row, slider};
 use crate::changes::Value;

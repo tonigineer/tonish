@@ -188,3 +188,89 @@ fn every_slider_reaches_its_shipped_value() {
         );
     }
 }
+
+/// Faint after the name while the pointer is on the name, which takes the
+/// pointer for that alone: it asks for a frame as the pointer comes onto
+/// it, but a press there does nothing, and the cursor stays an arrow. Not
+/// with the pointer on the control, or off the row.
+#[test]
+fn a_row_s_path_shows_while_the_pointer_is_on_its_name() {
+    let config = Config::default();
+    let full = window(SCREEN);
+    let path = "bar.thickness";
+    let mut s = Settings::default();
+    show_on(&mut s, SCREEN, path);
+    drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    let p = s.placed(SCREEN, path).unwrap();
+    let name = s.label_rect(&p).expect("a row with a path");
+    let at = amid(name);
+    assert_eq!(s.hit(at, SCREEN, &none()), Some(Hit::Label(path)));
+    let size = super::super::draw::path_size(m());
+    let shown = |s: &mut Settings, at: Option<(f32, f32)>| {
+        s.hover(at, full, &none());
+        let (scene, _) = drawn_on(s, &config, &none(), IconSet::Tonish);
+        written(&scene, path, size).map(|at| in_name(&at, name))
+    };
+    assert_eq!(shown(&mut s, None), Some(false));
+    assert!(s.hover(Some(at), full, &none()), "a frame for the path");
+    assert!(
+        !s.hover(Some((at.0 + 3.0, at.1)), full, &none()),
+        "nothing new"
+    );
+    assert_eq!(shown(&mut s, Some(at)), Some(true));
+    assert!(!s.pressable(at, full, &none()));
+    assert_eq!(s.cursor(at, full, &none()), engine::Cursor::Default);
+    assert_eq!(
+        s.press(at, full, &config, SCREEN, &none()),
+        Response::Nothing
+    );
+    let track = (p.track.0 + 20.0, p.middle);
+    assert_eq!(shown(&mut s, Some(track)), Some(false));
+    // A row that stands for no setting of the file's has none to show.
+    let place = show_on(&mut s, SCREEN, "clock.~place");
+    assert_eq!(s.label_rect(&place), None);
+}
+
+/// Whether one of `boxes` lies inside `r`.
+fn in_name(boxes: &[[Point; 2]], [a, b]: [Point; 2]) -> bool {
+    (boxes.iter()).any(|[c, d]| c.x >= a.x && d.x <= b.x + 1.0 && c.y >= a.y && d.y <= b.y)
+}
+
+/// From the label to the group's inset end, under the controls too, which
+/// leave the first line to the label: a description longer than the room
+/// before its control takes one line, past where the control starts.
+#[test]
+fn a_description_runs_the_width_of_its_row() {
+    let config = Config::default();
+    let mut checked = 0;
+    for (a, area) in AREAS.iter().enumerate() {
+        for part in 0..area.parts.len() {
+            let mut s = showing(a, part, &config);
+            let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+            for p in s.rows(SCREEN) {
+                let row = p.row;
+                if row.about.is_empty() || row.label.is_empty() || p.lines == 0 {
+                    continue;
+                }
+                let [g0, g1] = p.group;
+                let words = s.words(row, (g0.x, g1.x));
+                if !matches!(row.control, Control::Text(_)) {
+                    assert_eq!(label_x(&p) + words, g1.x - m().inset(), "{}", row.path);
+                }
+                let long = with_pen(|pen| pen.width_in(Family::Light, row.about, m().about_size()));
+                let start = control_start(&p);
+                if long <= start - label_x(&p) || long > words || p.top() < s.view(SCREEN)[0].y {
+                    continue;
+                }
+                assert_eq!(p.lines, 1, "{}", row.path);
+                if let Some(at) = written_in(&scene, Family::Light, row.about, m().about_size()) {
+                    let line = (at.iter()).find(|[c, _]| (c.x - label_x(&p)).abs() <= 1.0);
+                    let [_, end] = line.unwrap_or_else(|| panic!("{}: {at:?}", row.path));
+                    assert!(end.x > start, "{}", row.path);
+                }
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked >= 3, "{checked}");
+}

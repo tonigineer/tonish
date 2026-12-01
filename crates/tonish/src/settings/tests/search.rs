@@ -210,3 +210,72 @@ fn the_search_finds_as_it_is_typed_and_keeps_what_it_holds() {
     }
     assert!(!s.searching() && s.editing());
 }
+
+/// Every row in sight, where its path fits short of the arrow's place,
+/// with the pointer nowhere: the rows come from every area, and the path
+/// says which setting each is. The same rows in their part show none.
+#[test]
+fn what_the_search_found_shows_every_row_s_path() {
+    let config = Config::default();
+    let mut s = searched("capsule");
+    s.hover(None, window(FLOATING), &none());
+    let paths = |s: &mut Settings| {
+        let (scene, _) = drawn_in(s, FLOATING, &config, &none(), IconSet::Tonish);
+        let size = super::super::draw::path_size(m());
+        let [v0, v1] = s.view(FLOATING);
+        (s.rows(FLOATING).into_iter())
+            .filter(|p| p.top() >= v0.y && p.middle <= v1.y)
+            .filter(|p| shows_path(p.row))
+            .filter(|p| label_x(p) + s.names[p.row.path] <= dot_rect(p)[0].x)
+            .map(|p| {
+                let name = s.label_rect(&p).unwrap();
+                let at = written(&scene, p.row.path, size);
+                (p.row.path, at.map(|at| at.iter().any(|&r| inside(r, name))))
+            })
+            .collect::<Vec<_>>()
+    };
+    let found = paths(&mut s);
+    assert!(found.len() >= 5, "{found:?}");
+    for (path, shows) in &found {
+        assert_ne!(*shows, Some(false), "{path}");
+    }
+    let mut s = showing(area("Bar"), 0, &config);
+    let shown = paths(&mut s);
+    assert!(
+        shown
+            .iter()
+            .any(|(path, _)| *path == "widgets.capsule.show")
+    );
+    for (path, shows) in shown {
+        assert_ne!(shows, Some(true), "{path}");
+    }
+}
+
+/// Whether `r` lies inside `within`, give or take a pixel at its end.
+fn inside([c, d]: [Point; 2], [a, b]: [Point; 2]) -> bool {
+    c.x >= a.x && d.x <= b.x + 1.0 && c.y >= a.y && d.y <= b.y
+}
+
+/// Spacer Width shows in a spacer's sheet rather than in its part, but it
+/// is a setting all the same: the search finds it in its group, and the
+/// command line offers it, by the same place.
+#[test]
+fn spacer_width_is_found_and_offered_but_not_in_the_part() {
+    let s = searched("spacer width");
+    let place = "Bar › Widgets".to_owned();
+    assert_eq!(found(&s), [(place.clone(), vec!["spacer.width"])]);
+    assert!(s.placed(FLOATING, "spacer.width").is_some());
+    let offers = offer(&Config::default(), &none());
+    let width = offers.iter().find(|o| o.path == "spacer.width");
+    assert_eq!(width.map(|o| o.place.clone()), Some(place));
+    let mut config = Config::default();
+    config.widgets.left.push(crate::widgets::SPACER.into());
+    let s = showing(area("Bar"), 0, &config);
+    let widgets = &s.part().groups[0];
+    assert!(widgets.rows.iter().any(|r| r.path == "spacer.width"));
+    let shown = s.shown().into_iter().flat_map(|g| g.rows);
+    assert!(shown.into_iter().all(|r| r.path != "spacer.width"));
+    for size in [SCREEN, FLOATING] {
+        assert!(s.placed(size, "spacer.width").is_none());
+    }
+}

@@ -24,18 +24,27 @@ pub(super) enum Hit {
     FontItem(usize),
     /// A scrollbar, the part's or the list of fonts'.
     Bar(Bar),
-    /// Widget `usize` of list `usize` among the bar's widgets, as a chip;
-    /// the button that adds a spacer to a list; and the cross on a spacer,
-    /// by its list and its place there.
-    Chip(usize, usize),
-    AddSpacer(usize),
+    /// In the editor of the bar's widgets: entry `usize` of part `usize`,
+    /// a widget or a spacer; the cross on a spacer, or Remove in its sheet,
+    /// by its part and its place there; a part's +; a widget's chip in the
+    /// palette, by its name, and the palette's Spacer; and in the picker a
+    /// part's + opens, a widget and Spacer.
+    Entry(usize, usize),
     RemoveSpacer(usize, usize),
+    Add(usize),
+    Palette(&'static str),
+    PaletteSpacer,
+    Pick(&'static str),
+    PickSpacer,
     Slider(&'static str),
     Toggle(&'static str),
     Segment(&'static str, usize),
     Picker(Kind),
     /// The arrow before a setting the window changed.
     Unset(&'static str),
+    /// A row's label and the path after it, which shows the path while the
+    /// pointer is on it, and does nothing at a press.
+    Label(&'static str),
     /// Corner `usize`, top left first, of the small bar before a radius's
     /// slider.
     Corner(&'static str, usize),
@@ -149,16 +158,31 @@ pub(super) fn local(at: (f32, f32), [p0, p1]: [Point; 2]) -> ((f32, f32), (f32, 
     ((at.0 - p0.x, at.1 - p0.y), (p1.x - p0.x, p1.y - p0.y))
 }
 
-/// The arrow before a changed setting's label, between its group's side
-/// and the label.
+/// Where row `p`'s label starts across: at its group's inset, and further
+/// in for a row that hangs on another.
+pub(super) fn label_x(p: &Placed) -> f32 {
+    p.group[0].x + p.m.inset() + p.indent
+}
+
+/// Where row `p`'s control starts across: the leftmost of what takes the
+/// pointer, or its track, which a control without targets of its own has.
+pub(super) fn control_start(p: &Placed) -> f32 {
+    (targets(p).iter())
+        .map(|(_, [a, _])| a.x)
+        .fold(p.track.0, f32::min)
+}
+
+/// The arrow that drops a changed setting: on the row's first line, just
+/// before its control, so that it is read with the value it drops. A
+/// block, whose words lead it, has it at the end of their first line,
+/// which they stop short of.
 pub(super) fn dot_rect(p: &Placed) -> [Point; 2] {
-    let x0 = p.group[0].x;
-    rect(
-        x0 + 4.0,
-        p.middle - 10.0,
-        x0 + p.m.lead() - 4.0,
-        p.middle + 10.0,
-    )
+    let (end, middle) = if p.row.label.is_empty() {
+        (p.group[1].x - p.m.inset(), p.top() + p.m.about_line() / 2.0)
+    } else {
+        (control_start(p) - DOT_GAP, p.middle)
+    };
+    rect(end - DOT, middle - 10.0, end, middle + 10.0)
 }
 
 pub(super) fn toggle_rect(p: &Placed) -> [Point; 2] {
@@ -349,10 +373,14 @@ impl Settings {
         if self.searching() {
             return self.found();
         }
+        // A row shown in a sheet of its own stays in its group, where the
+        // search and the command line find it, but not in the part.
         (self.part().groups.iter())
             .map(|g| Shown {
                 title: g.title.to_owned(),
-                rows: self.applying(g.rows),
+                rows: (self.applying(g.rows).into_iter())
+                    .filter(|r| !super::arrange::IN_SHEETS.contains(&r.path))
+                    .collect(),
             })
             .filter(|s| !s.rows.is_empty())
             .collect()
@@ -382,14 +410,17 @@ impl Settings {
     }
 
     /// Whether a sheet or a list is open over the part: a picker, the
-    /// colour schemes, the profiles, the sheet of colours or the list of
-    /// fonts, which then alone takes the pointer.
+    /// colour schemes, the profiles, the sheet of colours, the list of
+    /// fonts, or one of the bar's widgets' sheets, which then alone takes
+    /// the pointer.
     pub(super) fn sheet_open(&self) -> bool {
         self.picking.is_some()
             || self.schemes
             || self.profile_list.is_some()
             || self.painting.is_some()
             || self.font_list.is_some()
+            || self.adding.is_some()
+            || self.spacer_sheet.is_some()
     }
 
     // ── The sidebar ──────────────────────────────────────────────────────────
@@ -545,7 +576,7 @@ impl Settings {
                 let (x0, x1) = across;
                 b.height(m, x1 - x0 - 2.0 * m.inset()) + 4.0
             }
-            Control::Arrange => about + self.lists_height(across) + 6.0,
+            Control::Arrange => about + self.editor_height(across) + 6.0,
             Control::Codes(codes) => self.codes_height(codes.len(), across),
             _ => height,
         }
@@ -554,7 +585,8 @@ impl Settings {
     /// What shows, laid out in a window `size` large and moved up by the
     /// scroll. In a wide window the groups fill two columns, each group the
     /// shorter one so far: the motions have their animation at the top of
-    /// the second, and the bar's widgets run across both.
+    /// the second, and the bar's widgets run across both, with the groups
+    /// under them in order down the columns.
     pub(super) fn lay(&self, size: (f32, f32)) -> Laid {
         let (mut groups, mut rows) = (Vec::new(), Vec::new());
         let columns = self.columns(size);
@@ -563,7 +595,6 @@ impl Settings {
             let end = x1 - self.m.inset() - self.m.value();
             (self.controls((x0, x1)), end)
         };
-        let words = self.words(size);
         let shown = self.shown();
         // From the top of what shows, and moved by the scroll once its
         // height, and so how far it scrolls, is known.
@@ -579,11 +610,19 @@ impl Settings {
             stage = Some(rect(sx0, 0.0, sx0 + w, h));
             bottoms[last] = h + self.m.gap();
         }
-        for s in shown {
-            let whole = (s.rows.iter()).any(|r| matches!(r.control, Control::Arrange));
-            let k = (0..columns.len())
+        let under = self.under_whole(&shown, &columns);
+        for (i, s) in shown.into_iter().enumerate() {
+            let whole = whole(&s);
+            let shorter = (0..columns.len())
                 .min_by(|&a, &b| bottoms[a].total_cmp(&bottoms[b]))
                 .unwrap_or(0);
+            let k = under.map_or(shorter, |(after, first)| {
+                if i <= after {
+                    shorter
+                } else {
+                    usize::from(i > after + first).min(columns.len() - 1)
+                }
+            });
             // The bar's widgets run across every column, under all before
             // them.
             let ((x0, x1), top) = if whole {
@@ -596,7 +635,7 @@ impl Settings {
             let first = rows.len();
             let mut row_top = top + self.m.title();
             for row in s.rows {
-                let lines = self.lines_of(row, words);
+                let lines = self.lines_of(row, self.words(row, (x0, x1)));
                 let height = self.row_height(row, lines, (x0, x1));
                 rows.push(Placed {
                     row,
@@ -639,6 +678,44 @@ impl Settings {
         }
     }
 
+    /// For the groups under one that runs across every column, which keep
+    /// their order down the columns rather than each going to the shorter
+    /// column, so that a column holds what belongs together at any font:
+    /// that group's place in `shown`, and how many of those under it the
+    /// first column takes, as many as leaves the two most even. None where
+    /// no group runs across.
+    fn under_whole(&self, shown: &[Shown], columns: &[(f32, f32)]) -> Option<(usize, usize)> {
+        let after = shown.iter().position(whole)?;
+        let heights: Vec<f32> = (shown[after + 1..].iter())
+            .map(|s| self.group_height(s, columns[0]))
+            .collect();
+        let total: f32 = heights.iter().sum();
+        let first = (0..=heights.len())
+            .min_by(|&a, &b| {
+                let uneven = |n: usize| {
+                    let left: f32 = heights[..n].iter().sum();
+                    (2.0 * left - total).abs()
+                };
+                uneven(a).total_cmp(&uneven(b))
+            })
+            .unwrap_or(0);
+        Some((after, first))
+    }
+
+    /// How high group `s` is in a group that runs `across`, as [`lay`]
+    /// stacks it, with the room under it.
+    ///
+    /// [`lay`]: Settings::lay
+    pub(super) fn group_height(&self, s: &Shown, across: (f32, f32)) -> f32 {
+        let rows: f32 = (s.rows.iter())
+            .map(|row| {
+                let lines = self.lines_of(row, self.words(row, across));
+                self.row_height(row, lines, across)
+            })
+            .sum();
+        self.m.title() + rows + 6.0 + self.m.gap()
+    }
+
     /// The scrollbar's room, in the window's margin beside the rows, wider
     /// than it is drawn, for a hand to find.
     pub(super) fn rows_bar(&self, size: (f32, f32)) -> [Point; 2] {
@@ -659,8 +736,12 @@ impl Settings {
         self.lay(size).rows
     }
 
-    /// Row `path`, where what shows has it, scrolled out of sight or not.
+    /// Row `path`, where what shows has it, scrolled out of sight or not,
+    /// or in the sheet open over it.
     pub(super) fn placed(&self, size: (f32, f32), path: &str) -> Option<Placed> {
+        if let Some(p) = self.sheet_row(size).filter(|p| p.row.path == path) {
+            return Some(p);
+        }
         self.rows(size).into_iter().find(|p| p.row.path == path)
     }
 
@@ -710,6 +791,9 @@ impl Settings {
     /// icons' is only as wide as its boxes; the others keep a size of their
     /// own, so that what they hold keeps its size.
     pub(super) fn sheet(&self, size: (f32, f32)) -> [Point; 2] {
+        if let Some(r) = self.arrange_sheet(size) {
+            return r;
+        }
         // The profiles' hangs from their button in the sidebar, and may run
         // on over the part.
         let profiles = self.profile_list.is_some();
@@ -757,6 +841,21 @@ impl Settings {
             let top = (b1.y + SHEET_GAP).min(v1.y - h).max(self.m.top());
             return rect(left, top, left + w, top + h);
         }
+        self.hang(size, [b0, b1], left, (w, h))
+    }
+
+    /// A sheet `w` by `h` from `left` across, hanging from `button` in a
+    /// window `size` large: below it, or above it where there is more room
+    /// there, and cut to the room it has.
+    pub(super) fn hang(
+        &self,
+        size: (f32, f32),
+        [b0, b1]: [Point; 2],
+        left: f32,
+        (w, h): (f32, f32),
+    ) -> [Point; 2] {
+        let [_, v1] = self.view(size);
+        let (below, above) = (v1.y - b1.y - SHEET_GAP, b0.y - SHEET_GAP - self.m.top());
         if below >= h || below >= above {
             rect(
                 left,
@@ -771,6 +870,24 @@ impl Settings {
                 left + w,
                 b0.y - SHEET_GAP,
             )
+        }
+    }
+
+    /// Row `row` laid out in a sheet `[s0, s1]` from `top` down, as it would
+    /// be in a group that box wide, for a row a sheet shows in place of its
+    /// part: its control takes the pointer, draws and is held as anywhere.
+    pub(super) fn placed_in(&self, row: &'static Row, [s0, s1]: [Point; 2], top: f32) -> Placed {
+        let end = s1.x - self.m.inset() - self.m.value();
+        Placed {
+            row,
+            group: [s0, s1],
+            middle: top + self.m.row() / 2.0,
+            height: self.m.row(),
+            lines: 0,
+            track: (self.controls((s0.x, s1.x)), end),
+            indent: 0.0,
+            top_y: top,
+            m: self.m,
         }
     }
 
@@ -864,6 +981,13 @@ impl Settings {
             let look = (0..kind.count()).find(|&i| contains(look_rect(sheet, kind, i), local));
             return Some(look.map_or(Hit::Sheet, Hit::Look));
         }
+        if self.adding.is_some() || self.spacer_sheet.is_some() {
+            let sheet = self.sheet(size);
+            if !contains(sheet, local) {
+                return None;
+            }
+            return Some(self.arrange_hit(size, local, changes));
+        }
         if self.sidebar(size) {
             let side = self.side_hit(local, size);
             if side.is_some() || self.folded(size) {
@@ -883,7 +1007,7 @@ impl Settings {
             return None;
         }
         for p in self.lay(size).rows {
-            if let Some(hit) = self.chip_at(&p, local) {
+            if let Some(hit) = self.editor_at(&p, local) {
                 return Some(hit);
             }
             if let Some(i) = (self.code_rects(&p).iter()).position(|r| contains(*r, local)) {
@@ -898,16 +1022,55 @@ impl Settings {
             if let Some((hit, _)) = targets(&p).into_iter().find(|&(_, r)| contains(r, local)) {
                 return Some(hit);
             }
+            if self.label_rect(&p).is_some_and(|r| contains(r, local)) {
+                return Some(Hit::Label(p.row.path));
+            }
         }
         None
     }
 
-    /// How wide the line of what a row does is: short of the controls, and
-    /// no wider than a line reads well.
-    pub(super) fn words(&self, size: (f32, f32)) -> f32 {
-        let (x0, x1) = self.columns(size)[0];
-        let controls = self.controls((x0, x1));
-        (controls - self.m.about_gap() - (x0 + self.m.inset())).clamp(160.0, self.m.about())
+    /// Row `p`'s label and its path after it, on its first line, which
+    /// takes the pointer to show the path; none for a row that shows no
+    /// path. As wide as the two were measured in the font, or reckoned
+    /// before, as the lines of what a row says are.
+    pub(super) fn label_rect(&self, p: &Placed) -> Option<[Point; 2]> {
+        if !shows_path(p.row) {
+            return None;
+        }
+        let w = (self.names.get(p.row.path).copied()).unwrap_or_else(|| {
+            let chars = p.row.label.chars().count() + p.row.path.chars().count();
+            chars as f32 * self.m.tab_char() + PATH_GAP
+        });
+        let (x, half) = (label_x(p), self.m.row() / 2.0);
+        Some(rect(x, p.middle - half, x + w, p.middle + half))
+    }
+
+    /// How wide the lines of what `row` does are in a group that runs
+    /// `across`: from its label to the group's inset end, under the
+    /// controls too, which leave the first line to the label. A block's
+    /// words lead it, and stop short of its arrow; a text field's stop
+    /// short of the field, whose second line says what its text comes to.
+    pub(super) fn words(&self, row: &Row, (x0, x1): (f32, f32)) -> f32 {
+        let start = x0 + self.m.inset() + row.when.map_or(0.0, |_| self.m.indent());
+        let end = match row.control {
+            Control::Text(_) => self.controls((x0, x1)) - self.m.inset(),
+            _ if row.label.is_empty() && !row.paths().is_empty() => {
+                x1 - self.m.inset() - DOT - DOT_GAP
+            }
+            _ => x1 - self.m.inset(),
+        };
+        (end - start).max(160.0)
+    }
+
+    /// Where the groups of `s` run across, among `columns`: a group that
+    /// holds the bar's widgets across every column, any other in one, all of
+    /// which are as wide.
+    pub(super) fn across(&self, s: &Shown, columns: &[(f32, f32)]) -> (f32, f32) {
+        if whole(s) {
+            (columns[0].0, columns[columns.len() - 1].1)
+        } else {
+            columns[0]
+        }
     }
 
     /// Where a slider's track starts in rows from `x0` to `x1`:
@@ -970,6 +1133,23 @@ impl Settings {
             .unwrap_or(&[])
     }
 }
+
+/// Whether group `s` runs across every column: the bar's widgets, whose
+/// lists want the room.
+fn whole(s: &Shown) -> bool {
+    (s.rows.iter()).any(|r| matches!(r.control, Control::Arrange))
+}
+
+/// Whether `row` shows its path in `config.luau` after its label: not a
+/// block, and not a row that stands for no setting of the file's, a
+/// widget's part of the bar or the About area's switches, which hold only
+/// while tonish runs.
+pub(super) fn shows_path(row: &Row) -> bool {
+    !row.label.is_empty() && !row.path.contains('~') && !row.path.starts_with("session.")
+}
+
+/// Between a row's label and its path.
+pub(super) const PATH_GAP: f32 = 10.0;
 
 /// Whether what shows holds motions, whose animation shows with them.
 fn animated(shown: &[Shown]) -> bool {

@@ -13,8 +13,9 @@
 //! or a quieter speaker is its strongest, dimmed; and where it has nothing
 //! near, tonish's own icon stands in, or a drawing of tonish's in the set's
 //! manner, where tonish's own would stand out among the set's: Solar's
-//! memory, which the user asked to look like a memory module. The user chose
-//! the sets with each of these in view.
+//! memory, which the user asked to look like a memory module, and its GPU,
+//! whose only chip with a bolt read as the CPU at the bar's size. The user
+//! chose the sets with each of these in view.
 
 use serde::Deserialize;
 
@@ -643,7 +644,7 @@ fn solar(symbol: Symbol) -> Drawing {
     table!("solar", symbol, {
         Symbol::Cpu => File("cpu-broken"),
         Symbol::Memory => From("tonish", "memory-broken"),
-        Symbol::Gpu => File("cpu-bolt-broken"),
+        Symbol::Gpu => From("tonish", "gpu-broken"),
         Symbol::Drive => File("ssd-round-broken"),
         Symbol::Activity => File("pulse-broken"),
         Symbol::Package => File("box-broken"),
@@ -1138,6 +1139,30 @@ mod tests {
 
     fn folder() -> &'static Path {
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/icons"))
+    }
+
+    /// At the bar's size, the GPU's drawing differs from the CPU's in at
+    /// least a sixth of the pixels either inks: Solar's chip with a bolt,
+    /// which read as its CPU, differed in 6 of 90, and the nearest of the
+    /// others, IconPark's upright chip, differs in 36 of 148.
+    #[test]
+    fn every_set_tells_the_gpu_from_the_cpu() {
+        let px = 16.0;
+        let inked = |set, symbol| -> Vec<bool> {
+            let layers = laid(set, IconStyle::Line, symbol, px, white());
+            let side = layers[0].side;
+            (0..side * side)
+                .map(|i| (layers.iter()).any(|l| l.side == side && l.rgba[4 * i + 3] > 64))
+                .collect()
+        };
+        for set in IconSet::ALL {
+            let (cpu, gpu) = (inked(set, Symbol::Cpu), inked(set, Symbol::Gpu));
+            assert_eq!(cpu.len(), gpu.len(), "{set:?}");
+            let either = cpu.iter().zip(&gpu).filter(|(c, g)| **c || **g).count();
+            let apart = cpu.iter().zip(&gpu).filter(|(c, g)| c != g).count();
+            let share = apart as f32 / either as f32;
+            assert!(share >= 1.0 / 6.0, "{set:?}: {apart} of {either}");
+        }
     }
 
     /// A drawing copied in but named in no table is a stray, or a typo in

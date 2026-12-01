@@ -834,10 +834,6 @@ local settings: Settings = {
     spacer = {
         -- Along the bar, in pixels, from 1 to 400.
         width = 16,
-
-        -- How many spacers the settings hold that are on no part of the
-        -- bar, in their list Not on the bar, until they are placed.
-        unused = 0,
     },
 
     -- The widgets on the bar, in order, by name: "os" (the operating
