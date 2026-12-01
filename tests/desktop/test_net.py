@@ -5,11 +5,13 @@ from harness import SURFACE, wait_for
 
 # The traffic alone at the end of the bar along the top, 44 high, without
 # its ping, which would reach out of the machine; and its panel below it,
-# 300 wide and 262 deep without the ping's lines, from 1605: inside it, 230
-# down, between the rule under its graph and the line of the totals.
+# 440 wide and 222 deep without the ping's line, from 1480: inside it, 189
+# down, between the rule under its graph at 180 and the line of the totals
+# at 200. A pixel below the panel would pass only in a frame the opening
+# card overshoots in, which a screenshot may not catch.
 NET = 'return { widgets = { right = { "net" } }, net = { ping = false } }'
 ON_NET = (1880, 22)
-IN_PANEL = (1750, 44 + 230)
+IN_PANEL = (1750, 44 + 189)
 
 
 def on_the_left_monitor(desktop):
