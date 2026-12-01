@@ -682,29 +682,38 @@ fn trimmed(description: &str, profile: &str) -> String {
         .to_owned()
 }
 
-/// For the tests: speakers and headphones, the speakers in use, and a
-/// microphone.
-#[cfg(test)]
-pub(super) fn sample() -> Audio {
-    let device = |name: &str, index, label: &str, volume, kind| Device {
+/// Speakers at volume `output` and a microphone at `input`, both in use and
+/// neither muted: a sound made up for the settings' previews, which then
+/// look the same on every machine, with a sound server or without.
+pub(super) fn example(output: f32, input: f32) -> Audio {
+    Audio {
+        outputs: vec![device("speakers", 1, "Speakers", output, Kind::Speaker)],
+        inputs: vec![device("microphone", 3, "Microphone", input, Kind::Mic)],
+        streams: Vec::new(),
+        recordings: Vec::new(),
+        output: "speakers".into(),
+        input: "microphone".into(),
+    }
+}
+
+fn device(name: &str, index: u32, label: &str, volume: f32, kind: Kind) -> Device {
+    Device {
         name: name.into(),
         index,
         label: label.into(),
         volume,
         muted: false,
         kind,
-    };
-    Audio {
-        outputs: vec![
-            device("speakers", 1, "Speakers", 0.62, Kind::Speaker),
-            device("headphones", 2, "Headphones", 0.4, Kind::Headphones),
-        ],
-        inputs: vec![device("microphone", 3, "Microphone", 0.8, Kind::Mic)],
-        streams: Vec::new(),
-        recordings: Vec::new(),
-        output: "speakers".into(),
-        input: "microphone".into(),
     }
+}
+
+/// For the tests: speakers and headphones, the speakers in use, and a
+/// microphone.
+#[cfg(test)]
+pub(super) fn sample() -> Audio {
+    let mut a = example(0.62, 0.8);
+    (a.outputs).push(device("headphones", 2, "Headphones", 0.4, Kind::Headphones));
+    a
 }
 
 /// The sample's sound as though the reader had read it, its output's
@@ -1074,5 +1083,20 @@ mod tests {
     fn a_device_raised_past_its_ceiling_shows_over_100() {
         under(0.6, &[("speakers", 40.0)]);
         assert!(near(volume_of(Target::Output), 1.5));
+    }
+
+    #[test]
+    fn the_example_sound_has_speakers_and_a_microphone_at_the_volumes_given() {
+        let a = example(0.3, 0.7);
+        let (output, input) = (a.device(true).unwrap(), a.device(false).unwrap());
+        assert_eq!(
+            (output.kind, output.volume, output.muted),
+            (Kind::Speaker, 0.3, false)
+        );
+        assert_eq!(
+            (input.kind, input.volume, input.muted),
+            (Kind::Mic, 0.7, false)
+        );
+        assert_eq!((a.outputs.len(), a.inputs.len()), (1, 1));
     }
 }

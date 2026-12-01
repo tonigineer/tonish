@@ -376,6 +376,9 @@ impl Settings {
     /// the area changes under it anyway.
     fn open_widget(&mut self, name: &str, size: (f32, f32)) {
         if let Some((area, part)) = areas::part_of(name) {
+            if area != self.area {
+                self.previews.reset();
+            }
             self.area = area;
             self.part[area] = part;
             let start = self.lay(size).start(part);

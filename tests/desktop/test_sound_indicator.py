@@ -28,6 +28,9 @@ IN_INDICATOR = (1881, 562)
 # The bar's end, in the monitor's top right corner, where a pointer pushed
 # into the corner rests.
 IN_CORNER = (1919, 10)
+# Where the indicator is filled as IN_INDICATOR is, at the top of the edge
+# rather than in its middle, which starts under the bar, at 44.
+HIGH_IN_INDICATOR = (1881, 120)
 
 
 def sound(desktop):
@@ -41,6 +44,17 @@ def test_resting_on_the_right_edge_brings_the_indicator_out(desktops):
     desktop.assert_color(IN_INDICATOR, SURFACE, present=False)
     desktop.move(*ON_EDGE)
     desktop.wait_for_color(IN_INDICATOR, SURFACE)
+
+
+def test_with_its_place_at_the_top_the_edge_brings_the_indicator_out_under_the_bar(
+    desktops,
+):
+    desktop = desktops(setup=sound)
+    desktop.configure("return { sound = { indicator_place = IndicatorPlace.Top } }")
+    desktop.wait_for_log("sound found")
+    desktop.move(*ON_EDGE)
+    desktop.wait_for_color(HIGH_IN_INDICATOR, SURFACE)
+    desktop.assert_color(IN_INDICATOR, SURFACE, present=False)
 
 
 def test_the_pointer_in_the_corner_stays_on_the_bar_and_brings_nothing_out(desktops):

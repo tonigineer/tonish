@@ -73,7 +73,8 @@ pub const PARTS: [&str; 4] = ["off", "left", "center", "right"];
 /// Every setting with a value to type, with the settings as `config` has
 /// them and `changes` sets them: not the Bar's lists, which are dragged,
 /// nor a widget's Part of the Bar, which `widget` sets, nor the About
-/// area's figures and the clock's codes, which set nothing.
+/// area's figures, the sound's previews and the clock's codes, which set
+/// nothing.
 pub fn offer(config: &Config, changes: &Changes) -> Vec<Offer> {
     let mut all = Vec::new();
     for area in &AREAS {
@@ -140,7 +141,11 @@ fn takes(row: &Row) -> Option<Takes> {
         Control::Paint(_) | Control::Badge(_) => Takes::Paint,
         Control::Font => Takes::Font,
         Control::Scheme => Takes::Scheme,
-        Control::Board(_) | Control::Arrange | Control::Place(_) | Control::Codes(_) => {
+        Control::Board(_)
+        | Control::Preview(_)
+        | Control::Arrange
+        | Control::Place(_)
+        | Control::Codes(_) => {
             return None;
         }
     })

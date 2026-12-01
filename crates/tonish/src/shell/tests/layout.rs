@@ -250,9 +250,12 @@ fn switching_to_one_that_tiles_the_same_says_nothing() {
     assert!(shell.popup.is_none());
 }
 
-/// A wake at its time, and back into the bar then.
+/// A wake at its time, and back into the bar then; as long as the sound's
+/// indicator stays out after a change, as shipped.
 #[test]
 fn the_banner_goes_after_1_5_s() {
+    let shipped = Config::default().sound.indicator_duration;
+    assert_eq!(ANNOUNCE, Duration::from_secs_f32(shipped));
     let changed = Instant::now();
     let mut shell = tiling(&layout_and(""), 1, &[]);
     read(&mut shell, 2, TILES, &[]);

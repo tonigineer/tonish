@@ -263,9 +263,18 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             input: true,
             indicator: true,
             edge: true,
+            indicator_duration: 1.5,
+            indicator_place: IndicatorPlace::Middle,
+            indicator_scale: 1.0,
             indicator_padding: 6.0,
+            fullscreen: SoundFullscreen::Line,
             line: SoundLine::Glow,
+            line_thickness: 1.0,
+            line_edge: LineEdge::Bottom,
+            line_length: 100.0,
             level_stiffness: 300.0,
+            output_color: Paint::Scheme,
+            input_color: Paint::Scheme,
             amplified_color: Paint::Scheme,
             ceilings: BTreeMap::new(),
         },
@@ -589,13 +598,22 @@ fn the_shipped_file_sets_every_setting() {
         "capsule",
         "ceilings",
         "edge",
+        "fullscreen",
         "indicator",
+        "indicator_duration",
         "indicator_padding",
+        "indicator_place",
+        "indicator_scale",
         "input",
+        "input_color",
         "level_stiffness",
         "line",
+        "line_edge",
+        "line_length",
+        "line_thickness",
         "look",
         "most",
+        "output_color",
         "percent",
         "step",
     ];
@@ -746,6 +764,18 @@ fn the_types_name_every_setting_and_constant() {
         assert!(TYPES.contains(&format!("{constant}: SoundLine")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
+    for (constant, value) in INDICATOR_PLACE {
+        assert!(TYPES.contains(&format!("{constant}: IndicatorPlace")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in SOUND_FULLSCREEN {
+        assert!(TYPES.contains(&format!("{constant}: SoundFullscreen")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in LINE_EDGE {
+        assert!(TYPES.contains(&format!("{constant}: LineEdge")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
     for (constant, value) in LABEL {
         assert!(TYPES.contains(&format!("{constant}: Label")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
@@ -862,6 +892,83 @@ fn line_takes_its_constants() {
         err.contains("SoundLine has no Glowing, only Glow, Segments, Sink"),
         "{err}"
     );
+}
+
+#[test]
+fn every_indicator_place_has_a_constant() {
+    let places = [
+        IndicatorPlace::Top,
+        IndicatorPlace::Middle,
+        IndicatorPlace::Bottom,
+    ];
+    assert_eq!(INDICATOR_PLACE.len(), places.len());
+    for ((constant, _), place) in INDICATOR_PLACE.into_iter().zip(places) {
+        let text =
+            format!("return {{ sound = {{ indicator_place = IndicatorPlace.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().sound.indicator_place, place);
+    }
+}
+
+#[test]
+fn every_fullscreen_choice_and_line_edge_has_a_constant() {
+    let shows = [
+        SoundFullscreen::Line,
+        SoundFullscreen::Indicator,
+        SoundFullscreen::Nothing,
+    ];
+    assert_eq!(SOUND_FULLSCREEN.len(), shows.len());
+    for ((constant, _), show) in SOUND_FULLSCREEN.into_iter().zip(shows) {
+        let text = format!("return {{ sound = {{ fullscreen = SoundFullscreen.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().sound.fullscreen, show);
+    }
+    let edges = [LineEdge::Bottom, LineEdge::Top];
+    assert_eq!(LINE_EDGE.len(), edges.len());
+    for ((constant, _), edge) in LINE_EDGE.into_iter().zip(edges) {
+        let text = format!("return {{ sound = {{ line_edge = LineEdge.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().sound.line_edge, edge);
+    }
+}
+
+/// Each of the sound's settings `name` at the ends of its range `inside`
+/// takes the value, and each just past them in `outside` is an error that
+/// names it and the range written `range`.
+fn checked(name: &str, inside: [f32; 2], outside: [&str; 2], range: &str) {
+    let read = |value: &str| {
+        let text = format!("return {{ sound = {{ {name} = {value} }} }}");
+        settings(&text)
+    };
+    for value in inside {
+        let sound = read(&value.to_string()).unwrap().sound;
+        let got = match name {
+            "indicator_duration" => sound.indicator_duration,
+            "indicator_scale" => sound.indicator_scale,
+            "line_thickness" => sound.line_thickness,
+            "line_length" => sound.line_length,
+            _ => unreachable!("{name} is none of the ranges tested"),
+        };
+        assert_eq!(got, value, "{name}");
+    }
+    for value in outside {
+        let err = read(value).unwrap_err();
+        assert!(
+            err.starts_with(&format!("config.luau: sound.{name}: ")),
+            "{err}"
+        );
+        let outside = format!("{name} {value} is outside {range}");
+        assert!(err.contains(&outside), "{err}");
+    }
+}
+
+#[test]
+fn the_indicator_s_duration_and_size_are_checked_against_their_ranges() {
+    checked("indicator_duration", [0.5, 5.0], ["0.4", "5.5"], "0.5 to 5");
+    checked("indicator_scale", [0.6, 2.0], ["0.5", "2.1"], "0.6 to 2");
+}
+
+#[test]
+fn the_line_s_thickness_and_length_are_checked_against_their_ranges() {
+    checked("line_thickness", [0.5, 3.0], ["0.4", "3.1"], "0.5 to 3");
+    checked("line_length", [20.0, 100.0], ["19", "101"], "20 to 100");
 }
 
 /// By the sound server's name for a device, which has dots and dashes in

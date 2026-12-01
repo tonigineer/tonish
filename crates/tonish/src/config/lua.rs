@@ -47,6 +47,23 @@ pub(super) const OVERFLOW: [(&str, &str); 2] = [("Panel", "panel"), ("Bar", "bar
 pub(super) const SOUND_LINE: [(&str, &str); 3] =
     [("Glow", "glow"), ("Segments", "segments"), ("Sink", "sink")];
 
+/// The global `IndicatorPlace`, as [`ORIENTATION`] is `Orientation`, for
+/// [`IndicatorPlace`].
+pub(super) const INDICATOR_PLACE: [(&str, &str); 3] =
+    [("Top", "top"), ("Middle", "middle"), ("Bottom", "bottom")];
+
+/// The global `SoundFullscreen`, as [`ORIENTATION`] is `Orientation`, for
+/// [`SoundFullscreen`].
+pub(super) const SOUND_FULLSCREEN: [(&str, &str); 3] = [
+    ("Line", "line"),
+    ("Indicator", "indicator"),
+    ("Nothing", "nothing"),
+];
+
+/// The global `LineEdge`, as [`ORIENTATION`] is `Orientation`, for
+/// [`LineEdge`].
+pub(super) const LINE_EDGE: [(&str, &str); 2] = [("Bottom", "bottom"), ("Top", "top")];
+
 /// The global `Label`, as [`ORIENTATION`] is `Orientation`, for [`Label`].
 pub(super) const LABEL: [(&str, &str); 3] = [("Icon", "icon"), ("Text", "text"), ("None", "none")];
 
@@ -265,7 +282,10 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     constants(&lua, "BadgeStyle", &BADGE_STYLE)?;
     constants(&lua, "PingStyle", &PING_STYLE)?;
     constants(&lua, "CountStyle", &COUNT_STYLE)?;
+    constants(&lua, "IndicatorPlace", &INDICATOR_PLACE)?;
+    constants(&lua, "SoundFullscreen", &SOUND_FULLSCREEN)?;
     constants(&lua, "SoundLine", &SOUND_LINE)?;
+    constants(&lua, "LineEdge", &LINE_EDGE)?;
     constants(&lua, "TrayLook", &TRAY_LOOK)?;
     constants(&lua, "Overflow", &OVERFLOW)?;
     constants(&lua, "Label", &LABEL)?;

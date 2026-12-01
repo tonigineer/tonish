@@ -5,7 +5,7 @@ use renderer::snapshot::Picture;
 
 use super::*;
 use crate::shell::indicator::right_edge;
-use crate::widgets::sound::indicator::{self, EDGE_REST, Form, LINGER, SHOWN};
+use crate::widgets::sound::indicator::{self, EDGE_REST, Form, LINGER};
 use crate::widgets::sound::{self, Target, Want};
 
 /// Settings `source` on DP-1 and DP-3, after the sound's first reading:
@@ -89,6 +89,12 @@ fn icon(shell: &Shell, id: OutputId, target: Target) -> (f32, f32) {
 
 fn showing(shell: &Shell) -> &crate::widgets::sound::indicator::Showing {
     shell.indicator.as_ref().unwrap()
+}
+
+/// How long the indicator stays out after a change on DP-1, as its
+/// settings have it.
+fn stays(shell: &Shell) -> Duration {
+    Duration::from_secs_f32(shell.monitors[&DP1].config.sound.indicator_duration)
 }
 
 /// Whether `at` is within `by` after `from`.
@@ -175,10 +181,12 @@ fn a_change_wakes_the_engine_at_once_for_the_indicator_s_surface() {
 fn the_indicator_goes_after_1_5_s_without_a_change() {
     let changed = Instant::now();
     let mut shell = out_on_dp1(SHIPPED);
-    assert!(soon_after(shell.indicator_due().unwrap(), changed, SHOWN));
+    let stays = stays(&shell);
+    assert_eq!(stays, Duration::from_millis(1500), "as shipped");
+    assert!(soon_after(shell.indicator_due().unwrap(), changed, stays));
     shell.to_redraw();
     assert!(!showing(&shell).going_back(), "still out");
-    shell.indicator.as_mut().unwrap().until -= SHOWN;
+    shell.indicator.as_mut().unwrap().until -= stays;
     shell.to_redraw();
     assert!(showing(&shell).going_back());
     shell.to_reshape();
@@ -193,7 +201,8 @@ fn the_indicator_goes_after_1_5_s_without_a_change() {
 #[test]
 fn another_change_keeps_it_out() {
     let mut shell = out_on_dp1(SHIPPED);
-    shell.indicator.as_mut().unwrap().until -= SHOWN;
+    let stays = stays(&shell);
+    shell.indicator.as_mut().unwrap().until -= stays;
     shell.to_redraw();
     assert!(showing(&shell).going_back());
     shell.to_reshape();
@@ -201,7 +210,7 @@ fn another_change_keeps_it_out() {
     change(&mut shell, (0.7, false), (0.8, true));
     let s = showing(&shell);
     assert!(!s.going_back());
-    assert!(soon_after(s.until, changed, SHOWN));
+    assert!(soon_after(s.until, changed, stays));
     assert_eq!((s.output, s.changed), (DP1, Some(Target::Input)));
     assert!(!shell.to_reshape(), "the same surface");
 }
@@ -297,7 +306,8 @@ fn the_pointer_on_the_indicator_keeps_it_out() {
     let on = on(&mut shell, DP1, "indicator");
     shell.moved(on, (20.0, 40.0));
     assert_eq!(showing(&shell).changed, None);
-    shell.indicator.as_mut().unwrap().until -= SHOWN + SHOWN;
+    let twice = 2 * stays(&shell);
+    shell.indicator.as_mut().unwrap().until -= twice;
     shell.to_redraw();
     assert!(!showing(&shell).going_back());
     assert_eq!(shell.indicator_due(), None);
@@ -308,7 +318,8 @@ fn it_goes_0_6_s_after_the_pointer_leaves_it() {
     let mut shell = out_on_dp1(SHIPPED);
     let on = on(&mut shell, DP1, "indicator");
     shell.moved(on, (20.0, 40.0));
-    shell.indicator.as_mut().unwrap().until -= SHOWN + SHOWN;
+    let twice = 2 * stays(&shell);
+    shell.indicator.as_mut().unwrap().until -= twice;
     let left = Instant::now();
     shell.left(on);
     assert!(soon_after(showing(&shell).until, left, LINGER));
@@ -374,7 +385,8 @@ fn with_the_edge_off_no_edge_is_listed() {
 /// output's icon, in the middle of the box across, is no longer on it.
 fn folding_on_dp1() -> Shell {
     let mut shell = out_on_dp1(SHIPPED);
-    shell.indicator.as_mut().unwrap().until -= SHOWN;
+    let stays = stays(&shell);
+    shell.indicator.as_mut().unwrap().until -= stays;
     shell.to_redraw();
     let shown = |shell: &Shell, at| {
         let (s, look, edge) = shell.indicator_place(DP1).unwrap();
@@ -438,7 +450,8 @@ fn while_out_the_whole_indicator_holds_it() {
     let (s, look, edge) = shell.indicator_place(DP1).unwrap();
     assert!(!indicator::within(s, &look, &edge, beside), "off the box");
     shell.moved(on, beside);
-    shell.indicator.as_mut().unwrap().until -= SHOWN + SHOWN;
+    let twice = 2 * stays(&shell);
+    shell.indicator.as_mut().unwrap().until -= twice;
     shell.to_redraw();
     assert!(!showing(&shell).going_back());
     assert_eq!(showing(&shell).pointer, Some(beside));
@@ -496,7 +509,8 @@ fn a_held_bar_keeps_the_indicator_out() {
     shell.pressed(on, half, Button::Left);
     shell.to_redraw();
     shell.left(on);
-    shell.indicator.as_mut().unwrap().until -= SHOWN + SHOWN;
+    let twice = 2 * stays(&shell);
+    shell.indicator.as_mut().unwrap().until -= twice;
     shell.to_redraw();
     assert!(!showing(&shell).going_back());
     assert_eq!(shell.indicator_due(), None);
@@ -533,6 +547,39 @@ fn over_a_fullscreen_window_a_change_lists_the_line_anchored_bottom() {
         );
         assert_eq!(showing(&shell).form, Form::Line);
     }
+}
+
+/// As `sound.fullscreen` says: the line along the bottom; the box out of
+/// the right edge, over the window, as anywhere else; or nothing, until
+/// the fullscreen ends.
+#[test]
+fn over_a_fullscreen_window_a_change_shows_the_line_the_box_or_nothing_as_set() {
+    for (shows, form) in [
+        ("Line", Some(Form::Line)),
+        ("Indicator", Some(Form::Columns)),
+        ("Nothing", None),
+    ] {
+        let source = format!("return {{ sound = {{ fullscreen = SoundFullscreen.{shows} }} }}");
+        let mut shell = fullscreen_on_dp1(&source);
+        turned_up(&mut shell);
+        assert_eq!(shell.indicator.as_ref().map(|s| s.form), form, "{shows}");
+        let listed = spec(&mut shell, DP1, "indicator").map(|s| (s.layer, s.anchor));
+        let anchor = match form {
+            Some(Form::Line) => Some(Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT),
+            Some(Form::Columns) => Some(Anchor::TOP | Anchor::RIGHT),
+            None => None,
+        };
+        assert_eq!(listed, anchor.map(|a| (Layer::Overlay, a)), "{shows}");
+        let edge = spec(&mut shell, DP1, "indicator-edge");
+        assert_eq!(edge, None, "{shows}: no edge over the window");
+    }
+    let mut shell =
+        fullscreen_on_dp1("return { sound = { fullscreen = SoundFullscreen.Nothing } }");
+    turned_up(&mut shell);
+    hyprland("DP-1", &[]);
+    shell.to_redraw();
+    change(&mut shell, (0.75, false), (0.8, false));
+    assert_eq!(showing(&shell).form, Form::Columns, "the fullscreen ended");
 }
 
 /// So that a game's or a video's clicks still reach it.
@@ -611,6 +658,39 @@ fn the_monitor_s_corners_lie_over_the_line_s_ends() {
         line,
         "the line runs on to the monitor's edge"
     );
+}
+
+/// Along the top, anchored there, the monitor's top corners lie over the
+/// line's ends as the bottom ones do along the bottom, the line's colour
+/// past their curve.
+#[test]
+fn the_corners_lie_over_the_line_s_ends_at_the_top_too() {
+    for (look, thick) in [("Glow", 3), ("Segments", 5), ("Sink", 6)] {
+        let source = format!(
+            "return {{ corners = {{ radius = 16, over_fullscreen = true }}, \
+             sound = {{ line = SoundLine.{look}, line_edge = LineEdge.Top }} }}"
+        );
+        let mut shell = fullscreen_on_dp1(&source);
+        turned_up(&mut shell);
+        let s = spec(&mut shell, DP1, "indicator").unwrap();
+        assert_eq!(s.anchor, Anchor::TOP | Anchor::LEFT | Anchor::RIGHT);
+        let (scene, size) = play_indicator(&mut shell, DP1, 1.0);
+        let p = Picture::paint(size, 1.0, &scene.shapes);
+        let pixel = |x: usize, y: usize| -> [u8; 4] {
+            let i = (y * p.w as usize + x) * 4;
+            p.px[i..i + 4].try_into().unwrap()
+        };
+        let t = &shell.theme;
+        let opaque = |c: renderer::Rgba| [c.r, c.g, c.b, 255];
+        let color = t.or_surface(shell.monitors[&DP1].config.corners.color);
+        let (corner, line) = (opaque(color), opaque(t.primary));
+        let (top, bottom) = (0, thick - 1);
+        assert_eq!(pixel(2, top), corner, "{look}");
+        assert_eq!(pixel(17, top), line, "{look}");
+        assert_eq!(pixel(2, bottom), corner, "{look}");
+        assert_eq!(pixel(8, bottom), line, "{look}");
+        assert_eq!(pixel(1917, top), corner, "{look}");
+    }
 }
 
 /// How many frames at `hz` the indicator on monitor `id` draws while it
@@ -809,6 +889,36 @@ fn the_indicator_moves_out_with_the_menu_s_side_and_its_surface_goes() {
     // than in one jump.
     let between = out.iter().filter(|&&x| x < right - 1.0 && x > side.x + 1.0);
     assert!(between.count() >= 3, "{out:?}");
+}
+
+/// Set to come out at the top of the edge, it hangs from the middle of the
+/// menu's side once the menu is out, as it always does there.
+#[test]
+fn beside_the_power_menu_the_box_keeps_to_the_middle_of_its_side() {
+    let mut shell = out_on_dp1(
+        r#"return { power = { lock = "true", logout = "true" },
+            sound = { indicator_place = IndicatorPlace.Top } }"#,
+    );
+    let (s, look, edge) = shell.indicator_place(DP1).unwrap();
+    let [p0, _] = indicator::bounds(s, &look, &edge);
+    assert!(p0.y < 100.0, "at the top on its own: {p0:?}");
+    assert_eq!(shell.message("power open").text, "ok");
+    shell.to_redraw();
+    let start = Instant::now();
+    for i in 0..60 {
+        popup_frame(&mut shell, start + Duration::from_secs_f32(i as f32 / 60.0));
+    }
+    let (s, look, side) = shell.indicator_place(DP1).unwrap();
+    assert!(
+        side.edge < right_edge(&shell.monitors[&DP1]).edge,
+        "out with the menu"
+    );
+    let [p0, p1] = indicator::bounds(s, &look, &side);
+    let middle = (side.straight.0 + side.straight.1) / 2.0;
+    assert!(
+        ((p0.y + p1.y) / 2.0 - middle).abs() < 0.5,
+        "{p0:?} {p1:?} by {middle}"
+    );
 }
 
 /// Beside the menu while it folds, back into the edge with its side, and on

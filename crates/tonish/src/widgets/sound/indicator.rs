@@ -2,9 +2,9 @@
 //! input in use changes, from the keys, the wheel or another app, both
 //! levels come out of the monitor's right edge for a moment, the output's
 //! above the input's, each an icon, an upright meter and its figure. Over a
-//! fullscreen window, a thin line along the bottom edge shows the level
-//! that changed instead, out of the way of a game or a video. The pointer
-//! resting on the right edge brings the levels out too.
+//! fullscreen window, a thin line along the bottom or the top edge shows
+//! the level that changed instead, out of the way of a game or a video. The
+//! pointer resting on the right edge brings the levels out too.
 //!
 //! The shell decides where and when it shows, and lists its surfaces; this
 //! module tells a change apart, lays the indicator out and draws it.
@@ -12,11 +12,11 @@
 use std::time::{Duration, Instant};
 
 use engine::{Anchor, Layer, OutputId, Side, SurfaceSpec};
-use renderer::{Point, Rgba, RoundedRect, Scene, Window};
+use renderer::{Point, Rgba, RoundedRect, Scene};
 
 use super::Sound;
 use super::pulse::{self, Audio, Device, Target};
-use crate::config::{Config, Motion, Paint, SoundLine};
+use crate::config::{Config, IndicatorPlace, LineEdge, Motion, Paint, SoundLine};
 use crate::fonts::{Family, Fonts};
 use crate::hang::Edges;
 use crate::liquid::Edge;
@@ -28,8 +28,6 @@ use crate::widgets::hover::DROP_TEXT;
 use crate::widgets::sheet::{SHADOW_ROUNDS, clip, draw_upright_meter};
 use crate::widgets::{Align, Pen};
 
-/// How long it stays out after the last change.
-pub(crate) const SHOWN: Duration = Duration::from_millis(1500);
 /// How long the pointer rests on the right edge before it comes out:
 /// enough that a pointer flung past the edge on its way to another monitor
 /// brings nothing.
@@ -57,8 +55,8 @@ const MARK: (f32, f32) = (0.25, 1.2);
 const FAINT: f32 = 0.45;
 
 /// Over a fullscreen window, in tonish's pixels: how far the mark at 100 %
-/// stands above the line, and how round the ends of a fill and a segment
-/// are.
+/// stands out past the line, and how round the ends of a fill, a segment
+/// and a line shorter than its edge are.
 const STANDS: f32 = 4.0;
 const ROUND: f32 = 1.5;
 /// Glow's thickness; its halo's strength at rest and flaring, as shares of
@@ -78,20 +76,45 @@ const STAGGER: f32 = 0.55;
 /// Sink's thickness, and how far below its place it comes from.
 const SINK: (f32, f32) = (6.0, 7.0);
 
-/// The line's surface's depth in `line`'s look: for Glow's halo, which
-/// reaches as far above it as a shadow's rounds; for the mark at 100 %
-/// over the others; and for Sink's rise past its place as it overshoots
-/// coming in, 2 px for a popout that bounces past by more than a quarter,
-/// where the shipped one bounces by a twentieth. Each has a pixel to spare
-/// at a scale.
-fn line_depth(line: SoundLine) -> u32 {
+/// The line's surface's depth as `line` has it: for Glow's halo, which
+/// reaches as far past it as a shadow's rounds; for the mark at 100 % past
+/// the others; and for Sink's rise past its place as it overshoots coming
+/// in, 2 px at its own thickness for a popout that bounces past by more
+/// than a quarter, where the shipped one bounces by a twentieth. The halo
+/// and the mark keep their sizes at any thickness. Each has a pixel to
+/// spare at a scale.
+fn line_depth(line: LineLook) -> u32 {
     let (furthest, _) = SHADOW_ROUNDS[SHADOW_ROUNDS.len() - 1];
-    let deep = match line {
-        SoundLine::Glow => GLOW + furthest,
-        SoundLine::Segments => SEGMENT.0 + STANDS,
-        SoundLine::Sink => SINK.0 + STANDS + 2.0,
+    let k = line.thickness;
+    let deep = match line.look {
+        SoundLine::Glow => GLOW * k + furthest,
+        SoundLine::Segments => SEGMENT.0 * k + STANDS,
+        SoundLine::Sink => (SINK.0 + 2.0) * k + STANDS,
     };
     deep.ceil() as u32 + 1
+}
+
+/// How the line looks, as the settings have it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LineLook {
+    look: SoundLine,
+    /// A share of the look's own thickness, and of how far Sink comes
+    /// from.
+    thickness: f32,
+    edge: LineEdge,
+    /// A share of the monitor's width.
+    length: f32,
+}
+
+impl LineLook {
+    pub(crate) fn new(c: &Config) -> Self {
+        Self {
+            look: c.sound.line,
+            thickness: c.sound.line_thickness,
+            edge: c.sound.line_edge,
+            length: c.sound.line_length / 100.0,
+        }
+    }
 }
 
 // ── Changes ─────────────────────────────────────────────────────────────────
@@ -149,6 +172,12 @@ impl Levels {
     }
 }
 
+/// The levels of the sound [`draw_example`] draws from, with the output's
+/// volume `output` and the input's `input`, each a share of full.
+pub(crate) fn example_levels(output: f32, input: f32) -> Levels {
+    Levels::of(&pulse::example(output, input))
+}
+
 /// Which of the output and the input changed from `before` to `now`, the
 /// output where both did: its volume or its mute, on the same device. A
 /// first reading changes nothing, and neither does a device coming, going
@@ -177,8 +206,8 @@ pub(crate) fn changed(before: &Levels, now: &Levels) -> Option<Target> {
 pub(crate) enum Form {
     /// Both levels, out of the monitor's right edge.
     Columns,
-    /// The level that changed, along the bottom edge, over a fullscreen
-    /// window.
+    /// The level that changed, along the bottom or the top edge, over a
+    /// fullscreen window.
     Line,
 }
 
@@ -196,6 +225,10 @@ pub(crate) struct Showing {
     columns: (f32, f32),
     /// Until when it stays out at least.
     pub(crate) until: Instant,
+    /// How long it stays out after a change. A new setting changes it but
+    /// not `until`, so that it counts from the next change, rather than
+    /// sending the indicator back the moment it is set shorter.
+    shown: Duration,
     /// Where the pointer is on it, which keeps it out.
     pub(crate) pointer: Option<(f32, f32)>,
     /// The level whose bar the pointer holds, which follows the pointer
@@ -205,13 +238,14 @@ pub(crate) struct Showing {
     spring: Spring,
     /// The output's level and the input's, as their meters show them.
     meters: [Meter; 2],
-    /// How long a meter is, in tonish's pixels, which its springs count in.
+    /// How long a meter is, in tonish's pixels, which its springs count in:
+    /// the line's length, as its look has it, over a fullscreen window.
     length: f32,
     /// The most a volume goes to, 1 at full, which the meters run to.
     most: f32,
     /// How its line looks, which it keeps while it shows, as its surface
-    /// keeps the depth the look needs.
-    line: SoundLine,
+    /// keeps the depth and the edge the look needs.
+    line: LineLook,
     /// When its last frame was drawn, while it moves.
     drawn: Option<Instant>,
     popout: Motion,
@@ -291,10 +325,10 @@ impl Meter {
 impl Showing {
     /// Coming out on monitor `output` in `form`, its levels' box as
     /// [`Look::measure`] has it, on a monitor `width` wide in tonish's
-    /// pixels, as `config` has the panels come out, for [`SHOWN`] from
-    /// `now`. Its meters start at the levels `before` the change and ease
-    /// to the levels `now`: started at the levels now, a single press, the
-    /// most common change, would show the line already at its end.
+    /// pixels, as `config` has the panels come out and how long it stays,
+    /// from `now`. Its meters start at the levels `before` the change and
+    /// ease to the levels `now`: started at the levels now, a single press,
+    /// the most common change, would show the line already at its end.
     pub(crate) fn new(
         output: OutputId,
         form: Form,
@@ -305,9 +339,10 @@ impl Showing {
         now: Instant,
         config: &Config,
     ) -> Self {
-        let look = Look::new(config);
+        let (look, line) = (Look::new(config), LineLook::new(config));
+        let shown = duration(config);
         let length = match form {
-            Form::Line => width,
+            Form::Line => width * line.length,
             Form::Columns => METER.0 * look.em,
         };
         let level = level_motion(config);
@@ -323,7 +358,8 @@ impl Showing {
             form,
             changed,
             columns,
-            until: now + SHOWN,
+            until: now + shown,
+            shown,
             pointer: None,
             held: None,
             spring: Spring::new(0.0),
@@ -333,7 +369,7 @@ impl Showing {
             ],
             length,
             most: look.most,
-            line: config.sound.line,
+            line,
             drawn: None,
             popout: config.animation.popout,
             fold: config.animation.fold,
@@ -341,6 +377,21 @@ impl Showing {
         };
         showing.out();
         showing
+    }
+
+    /// As [`Showing::new`], after a change of the output, for a preview in
+    /// the settings. Its monitor is none of the shell's, so it must never
+    /// reach the shell's indicator.
+    pub(crate) fn example(
+        form: Form,
+        columns: (f32, f32),
+        width: f32,
+        levels: [&Levels; 2],
+        now: Instant,
+        config: &Config,
+    ) -> Self {
+        let (output, changed) = (OutputId(0), Some(Target::Output));
+        Self::new(output, form, changed, columns, width, levels, now, config)
     }
 
     /// Aims the meters at `levels`, as the sound was read again while it
@@ -367,6 +418,7 @@ impl Showing {
     /// does.
     pub(crate) fn retune(&mut self, levels: &Levels, config: &Config) {
         self.most = Look::new(config).most;
+        self.shown = duration(config);
         self.level = level_motion(config);
         self.popout = config.animation.popout;
         self.fold = config.animation.fold;
@@ -399,13 +451,13 @@ impl Showing {
         &self.meters[usize::from(target != Target::Output)]
     }
 
-    /// Out again, or still, after another change, of `changed`, for
-    /// [`SHOWN`] from `now`.
+    /// Out again, or still, after another change, of `changed`, for as
+    /// long as it stays from `now`.
     pub(crate) fn again(&mut self, changed: Option<Target>, now: Instant) {
         if self.pointer.is_none() {
             self.changed = changed;
         }
-        self.until = self.until.max(now + SHOWN);
+        self.until = self.until.max(now + self.shown);
         self.out();
     }
 
@@ -428,6 +480,11 @@ impl Showing {
         self.spring.target == 0.0
     }
 
+    /// The edge its line runs along, over a fullscreen window.
+    pub(crate) fn line_edge(&self) -> LineEdge {
+        self.line.edge
+    }
+
     /// Steps it to `time`, the time of the frame it is drawn in.
     pub(crate) fn step(&mut self, time: Instant) {
         let dt = (self.drawn).map_or(1.0 / 60.0, |t| time.duration_since(t).as_secs_f32());
@@ -448,6 +505,11 @@ impl Showing {
     }
 }
 
+/// How long it stays out after a change, as `config` has it.
+fn duration(config: &Config) -> Duration {
+    Duration::from_secs_f32(config.sound.indicator_duration)
+}
+
 /// How a level's meter moves to a change, as `config` has it. Critically
 /// damped, as a card resizes, at any stiffness: an overshoot would show a
 /// level the user never set, and at 100 % flash the warning's colour.
@@ -464,7 +526,8 @@ fn level_motion(config: &Config) -> Motion {
 /// have them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Look {
-    /// The bar's text size, which the indicator is laid out in.
+    /// The bar's text size at the indicator's scale, which it is laid out
+    /// in.
     em: f32,
     /// Its far corners and the concave ones it hangs from the edge with, as
     /// the hovers' badges have them, and its line, the frame's and the
@@ -480,6 +543,11 @@ pub(crate) struct Look {
     /// The room round the levels, and on either side of the rule between
     /// them, in tonish's pixels.
     padding: f32,
+    /// Where along the edge's straight part the box hangs.
+    place: IndicatorPlace,
+    /// The output's level's colour and the input's.
+    output: Paint,
+    input: Paint,
     /// A level's colour past 100 %.
     amplified: Paint,
 }
@@ -487,7 +555,7 @@ pub(crate) struct Look {
 impl Look {
     pub(crate) fn new(c: &Config) -> Self {
         Self {
-            em: c.font.size,
+            em: c.font.size * c.sound.indicator_scale,
             edges: Edges {
                 radii: [c.hover.radius; 4],
                 inverse_radius: c.hover.inverse_radius,
@@ -497,7 +565,20 @@ impl Look {
             step: c.sound.step / 100.0,
             frame: (c.frame.width > 0.0).then_some(c.frame.color),
             padding: c.sound.indicator_padding,
+            place: c.sound.indicator_place,
+            output: c.sound.output_color,
+            input: c.sound.input_color,
             amplified: c.sound.amplified_color,
+        }
+    }
+
+    /// `target`'s colour in `t`: the output's follows the scheme's accent,
+    /// and the input's its second colour, where they have none of their
+    /// own.
+    fn tone(&self, t: &Theme, target: Target) -> Rgba {
+        match target {
+            Target::Output => self.output.resolve(t, t.primary),
+            _ => self.input.resolve(t, t.secondary),
         }
     }
 
@@ -519,8 +600,20 @@ impl Look {
             .into_iter()
             .fold(0.0, f32::max);
         let holds = (ICON * em).max((METER.1 + 2.0 * MARK.0) * em).max(figure);
-        let p = self.padding;
-        (holds + 2.0 * p, 2.0 * COLUMN * em + 4.0 * p)
+        (holds + 2.0 * self.padding, self.length())
+    }
+
+    /// The levels' box along the edge, which needs no fonts, unlike its
+    /// depth.
+    fn length(&self) -> f32 {
+        2.0 * COLUMN * self.em + 4.0 * self.padding
+    }
+
+    /// How long the box is along its edge with its concave corners as
+    /// large as they get, without the fonts that [`Look::hung`] needs for
+    /// the depth they are cut to: at least as long as it hangs.
+    pub(crate) fn most_hung(&self) -> f32 {
+        self.length() + 2.0 * self.edges.inverse_radius
     }
 
     /// The box's corners, cut to its `depth`.
@@ -536,10 +629,13 @@ impl Look {
 
     /// As it hangs from a card rather than from the monitor's edge: one
     /// with the card in the card's colour, whatever the frame's, and with
-    /// the card's line, which is the frame's.
+    /// the card's line, which is the frame's. In the middle of the card's
+    /// side, whatever its place: the power menu's side is short, and grows
+    /// and shrinks as the menu opens and folds.
     pub(crate) fn on_card(self) -> Self {
         Self {
             frame: None,
+            place: IndicatorPlace::Middle,
             ..self
         }
     }
@@ -553,33 +649,48 @@ pub(crate) fn hung_length(config: &Config, fonts: &mut Fonts) -> f32 {
     look.hung(look.measure(fonts))
 }
 
+/// Where along an edge whose straight part is `straight` something
+/// `length` long starts, at `place` on it.
+fn along(place: IndicatorPlace, (start, end): (f32, f32), length: f32) -> f32 {
+    match place {
+        IndicatorPlace::Top => start,
+        IndicatorPlace::Middle => (start + end - length) / 2.0,
+        IndicatorPlace::Bottom => end - length,
+    }
+}
+
 /// The indicator's surface as `showing` has it, on a monitor whose right
-/// edge, the frame's inside one or the monitor's own, is `right`, centred
-/// along its straight part.
+/// edge, the frame's inside one or the monitor's own, is `right`, at its
+/// place along the edge's straight part.
 pub(crate) fn surface(showing: &Showing, look: &Look, right: &Edge) -> SurfaceSpec {
     match showing.form {
         Form::Columns => {
             let (depth, _) = showing.columns;
             let inset = right.screen.0 - right.edge;
             let (w, h) = (inset + depth + 1.0, look.hung(showing.columns));
-            let middle = (right.straight.0 + right.straight.1) / 2.0;
+            let top = along(look.place, right.straight, h);
             SurfaceSpec {
                 name: "indicator",
                 layer: Layer::Overlay,
                 anchor: Anchor::TOP | Anchor::RIGHT,
                 size: (w.ceil() as u32, h.ceil() as u32),
                 exclusive: -1,
-                margin: ((middle - h / 2.0).max(0.0).round() as i32, 0, 0, 0),
+                margin: (top.max(0.0).round() as i32, 0, 0, 0),
                 input: true,
                 gpu: true,
             }
         }
-        // Taking no pointer, so that a game's or a video's clicks at the
-        // bottom of the monitor still reach it while it shows.
+        // Taking no pointer, so that a game's or a video's clicks along the
+        // edge of the monitor still reach it while it shows.
         Form::Line => SurfaceSpec {
             name: "indicator",
             layer: Layer::Overlay,
-            anchor: Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+            anchor: Anchor::LEFT
+                | Anchor::RIGHT
+                | match showing.line.edge {
+                    LineEdge::Bottom => Anchor::BOTTOM,
+                    LineEdge::Top => Anchor::TOP,
+                },
             size: (0, line_depth(showing.line)),
             exclusive: -1,
             margin: (0, 0, 0, 0),
@@ -626,7 +737,7 @@ pub(crate) fn edge_surface(right: &Edge) -> SurfaceSpec {
 }
 
 /// The levels laid out out of an edge, in the coordinates they are drawn
-/// in, centred along its straight part.
+/// in, at their place along its straight part.
 struct Columns {
     edge: Edge,
     depth: f32,
@@ -647,7 +758,10 @@ impl Columns {
     fn new(look: &Look, columns: (f32, f32), edge: &Edge) -> Self {
         let (depth, length) = columns;
         let (em, padding) = (look.em, look.padding);
-        let start = (edge.straight.0 + edge.straight.1 - length) / 2.0;
+        // Its concave corners' room before it: on its own surface, which is
+        // as long as it hangs, the place leaves it where it is.
+        let corner = look.fitted(depth).inverse_radius;
+        let start = along(look.place, edge.straight, look.hung(columns)) + corner;
         let column = COLUMN * em;
         let first = start + padding;
         let second = first + column + 2.0 * padding;
@@ -841,8 +955,8 @@ pub(crate) fn on_meter(
 // ── Drawing ─────────────────────────────────────────────────────────────────
 
 /// The indicator as `showing` has it now: the levels hanging from `edge`,
-/// or the line along the bottom of a surface `size` large. Nothing while
-/// the sound is not to be read.
+/// or the line along an edge of a surface `size` large. Nothing while the
+/// sound is not to be read.
 pub(crate) fn draw(
     scene: &mut Scene,
     pen: &mut Pen,
@@ -854,9 +968,41 @@ pub(crate) fn draw(
     let Some(Ok(a)) = pulse::audio() else {
         return;
     };
+    let area = [Point::new(0.0, 0.0), Point::new(size.0, size.1)];
+    draw_from(scene, pen, &a, showing, look, area, edge);
+}
+
+/// As [`draw`], from the made-up sound with the output's volume and the
+/// input's `levels`, as [`example_levels`] has them, rather than from the
+/// sound as it is: for the settings' previews, which then look the same on
+/// every machine. The line runs along `area`, wherever it is in the scene.
+pub(crate) fn draw_example(
+    scene: &mut Scene,
+    pen: &mut Pen,
+    (output, input): (f32, f32),
+    showing: &Showing,
+    look: &Look,
+    area: [Point; 2],
+    edge: &Edge,
+) {
+    let a = pulse::example(output, input);
+    draw_from(scene, pen, &a, showing, look, area, edge);
+}
+
+/// The scene can't be moved, so the line is given the box it runs along
+/// rather than drawn from the origin.
+fn draw_from(
+    scene: &mut Scene,
+    pen: &mut Pen,
+    a: &Audio,
+    showing: &Showing,
+    look: &Look,
+    area: [Point; 2],
+    edge: &Edge,
+) {
     match showing.form {
-        Form::Columns => draw_columns(scene, pen, &a, showing, look, edge),
-        Form::Line => draw_line(scene, pen.theme, &a, showing, look, size),
+        Form::Columns => draw_columns(scene, pen, a, showing, look, edge),
+        Form::Line => draw_line(scene, pen.theme, a, showing, look, area),
     }
 }
 
@@ -897,8 +1043,10 @@ fn draw_columns(
     if fade <= 0.0 {
         return;
     }
+    // Cut to whatever it is drawn in as well, such as the settings' page,
+    // which the preview of it scrolls in.
     let shows = c.edge.rect((c.along.0, 0.0), (c.along.1, deep));
-    let before = scene.set_window(Some(Window::new(shows)));
+    let before = clip(scene, shows, [0.0; 4]);
     for (target, top) in c.tops {
         let faint = showing.changed.is_some_and(|changed| changed != target);
         let strength = fade * if faint { FAINT } else { 1.0 };
@@ -934,7 +1082,7 @@ fn draw_column(
     let t = pen.theme.clone();
     let output = target == Target::Output;
     let d = a.device(output);
-    let tone = if output { t.primary } else { t.secondary };
+    let tone = look.tone(&t, target);
     let icon = Sound::symbol(d, output);
     pen.icon(scene, icon, c.icon(top), ICON * c.em, tone.faded(strength));
     let size = FIGURE.0 * c.em;
@@ -1002,18 +1150,19 @@ fn muted_fill(t: &Theme, strength: f32) -> Rgba {
     t.on_surface.alpha(0.35 * strength)
 }
 
-/// The level that changed, as a line along the whole bottom of a surface
-/// `size` large, in the look it came out with, faded in as far as it has
-/// come. Its colour alone tells which level it is, so that nothing over the
-/// window but the line moves. It runs under the monitor's corners, which
-/// the shell lays over its ends.
+/// The level that changed, as a line along `area`'s bottom or top, in the
+/// look it came out with, faded in as far as it has come. Its colour alone
+/// tells which level it is, so that nothing over the window but the line
+/// moves. At its full length it runs under the monitor's corners, which
+/// the shell lays over its ends; shorter, it lies in the middle of its
+/// edge, its ends round.
 fn draw_line(
     scene: &mut Scene,
     t: &Theme,
     a: &Audio,
     showing: &Showing,
     look: &Look,
-    size: (f32, f32),
+    area @ [p0, p1]: [Point; 2],
 ) {
     let Some(target) = showing.changed else {
         return;
@@ -1027,28 +1176,55 @@ fn draw_line(
         return;
     }
     let (share, muted) = showing.meter(target);
-    let tone = if output { t.primary } else { t.secondary };
+    let tone = look.tone(t, target);
     let faint = muted_fill(t, 1.0);
+    let l = showing.line;
+    let length = (p1.x - p0.x) * l.length;
+    let (edge, inward) = match l.edge {
+        LineEdge::Bottom => (p1.y, -1.0),
+        LineEdge::Top => (p0.y, 1.0),
+    };
     let line = Line {
-        size,
+        area,
+        start: (p0.x + p1.x - length) / 2.0,
+        length,
+        edge,
+        inward,
+        thick: l.thickness,
+        cap: if l.length < 1.0 { ROUND } else { 0.0 },
         share,
         most: look.most,
         fill: tone.mix(faint, muted),
         warn: look.amplified(t).mix(faint, muted),
         track: t.surface.alpha(0.6),
     };
-    match showing.line {
+    match l.look {
         SoundLine::Glow => line.glow(scene, rise.min(1.0), showing.speed(target)),
         SoundLine::Segments => line.segments(scene, rise, look.step),
         SoundLine::Sink => line.sink(scene, rise, muted),
     }
 }
 
-/// What each look of the line draws from: the level, as a share of the
-/// line, and its colours, each crossed over to the faint one as far as the
-/// level is muted.
+/// What each look of the line draws from: where it runs, the level, as a
+/// share of the line, and its colours, each crossed over to the faint one
+/// as far as the level is muted. Its looks lay it out along it from its
+/// start, and out from the edge it lies along, which [`Line::bar`] turns
+/// into the scene's, so that a line along the top is the one along the
+/// bottom turned over.
 struct Line {
-    size: (f32, f32),
+    /// What it is drawn in, which cuts Glow's halo at the mark at 100 %.
+    area: [Point; 2],
+    /// Where it starts across the scene, and how long it is.
+    start: f32,
+    length: f32,
+    /// The edge it lies along, down the scene, and which way is away from
+    /// it: 1 down from the top, -1 up from the bottom.
+    edge: f32,
+    inward: f32,
+    /// How thick it is, as a share of its look's own.
+    thick: f32,
+    /// How round its ends are, and its fill's start.
+    cap: f32,
     share: f32,
     /// The most a volume goes to, 1 at full.
     most: f32,
@@ -1064,39 +1240,57 @@ impl Line {
         1.0 / self.most
     }
 
-    fn track(&self, scene: &mut Scene, [y0, y1]: [f32; 2], strength: f32) {
-        scene.push(bar(
-            (0.0, y0),
-            (self.size.0, y1),
-            [0.0; 4],
-            self.track.faded(strength),
-        ));
-    }
-
-    /// The fill up to the level, its end rounded `round`.
-    fn fill(&self, scene: &mut Scene, [y0, y1]: [f32; 2], round: f32, strength: f32) {
-        let (x, full) = (self.size.0 * self.share, self.size.0 * self.full());
-        let end = [0.0, round, round, 0.0];
-        if self.share > self.full() {
-            let fill = self.fill.faded(strength);
-            scene.push(bar((0.0, y0), (full, y1), [0.0; 4], fill));
-            scene.push(bar((full, y0), (x, y1), end, self.warn.faded(strength)));
+    /// A box from `a0` to `a1` along the line, and from `u0` to `u1` out
+    /// from its edge, as [`bar`] rounds it, `radii` as along the bottom.
+    fn bar(
+        &self,
+        (a0, u0): (f32, f32),
+        (a1, u1): (f32, f32),
+        radii: [f32; 4],
+        color: Rgba,
+    ) -> RoundedRect {
+        let (x0, x1) = (self.start + a0, self.start + a1);
+        let (y0, y1) = (self.edge + self.inward * u0, self.edge + self.inward * u1);
+        let [tl, tr, br, bl] = radii;
+        if self.inward > 0.0 {
+            bar((x0, y0), (x1, y1), [bl, br, tr, tl], color)
         } else {
-            scene.push(bar((0.0, y0), (x, y1), end, self.fill.faded(strength)));
+            bar((x0, y1), (x1, y0), radii, color)
         }
     }
 
-    /// The mark at 100 %, from `y1` up to [`STANDS`] above `y0`, where the
+    fn track(&self, scene: &mut Scene, [u0, u1]: [f32; 2], strength: f32) {
+        let color = self.track.faded(strength);
+        scene.push(self.bar((0.0, u0), (self.length, u1), [self.cap; 4], color));
+    }
+
+    /// The fill up to the level, its end rounded `round`, and as round as
+    /// the line's own at the line's end.
+    fn fill(&self, scene: &mut Scene, [u0, u1]: [f32; 2], round: f32, strength: f32) {
+        let (x, full) = (self.length * self.share, self.length * self.full());
+        let r = if self.share >= 1.0 {
+            round.max(self.cap)
+        } else {
+            round
+        };
+        let (c, end) = (self.cap, [0.0, r, r, 0.0]);
+        if self.share > self.full() {
+            let fill = self.fill.faded(strength);
+            scene.push(self.bar((0.0, u0), (full, u1), [c, 0.0, 0.0, c], fill));
+            scene.push(self.bar((full, u0), (x, u1), end, self.warn.faded(strength)));
+        } else {
+            let fill = self.fill.faded(strength);
+            scene.push(self.bar((0.0, u0), (x, u1), [c, r, r, c], fill));
+        }
+    }
+
+    /// The mark at 100 %, from `u0` to [`STANDS`] past `u1`, where the
     /// level may go past it.
-    fn mark(&self, scene: &mut Scene, [y0, y1]: [f32; 2], strength: f32) {
+    fn mark(&self, scene: &mut Scene, [u0, u1]: [f32; 2], strength: f32) {
         if self.most > 1.0 {
-            let x = self.size.0 * self.full();
-            scene.push(bar(
-                (x - 1.0, y0 - STANDS),
-                (x + 1.0, y1),
-                [0.0; 4],
-                mark_color(strength),
-            ));
+            let x = self.length * self.full();
+            let color = mark_color(strength);
+            scene.push(self.bar((x - 1.0, u0), (x + 1.0, u1 + STANDS), [0.0; 4], color));
         }
     }
 
@@ -1107,18 +1301,18 @@ impl Line {
     /// than a motion of its own, so that it keeps no state, and at rest it is
     /// a faint glow that asks for no frames.
     fn glow(&self, scene: &mut Scene, shown: f32, (along, muted): (f32, f32)) {
-        let ys @ [y0, y1] = [self.size.1 - GLOW, self.size.1];
-        self.track(scene, ys, shown);
+        let us @ [u0, u1] = [0.0, GLOW * self.thick];
+        self.track(scene, us, shown);
         if self.share > 0.0 {
             let flare =
                 (1.0 - (-along.abs() / FLARE.0).exp()).max((muted.abs() / FLARE.1).min(1.0));
             let strength = (HALO.0 + (HALO.1 - HALO.0) * flare) * shown;
-            let x = self.size.0 * self.share;
+            let x = self.length * self.share;
             let halo = |scene: &mut Scene, color: Rgba| {
                 for (grow, a) in SHADOW_ROUNDS {
-                    scene.push(bar(
-                        (-grow, y0 - grow),
-                        (x + grow, y1 + grow),
+                    scene.push(self.bar(
+                        (-grow, u0 - grow),
+                        (x + grow, u1 + grow),
                         [ROUND + grow; 4],
                         color.faded(a * strength),
                     ));
@@ -1129,10 +1323,10 @@ impl Line {
                 // past 100 %, since every round reaches back along the whole
                 // fill. Each colour lays its rounds once, so that the
                 // translucent rounds never lie over each other at the mark.
-                let ((w, h), mark) = (self.size, self.size.0 * self.full());
+                let ([p0, p1], mark) = (self.area, self.start + self.length * self.full());
                 for (rect, color) in [
-                    ([Point::new(0.0, 0.0), Point::new(mark, h)], self.fill),
-                    ([Point::new(mark, 0.0), Point::new(w, h)], self.warn),
+                    ([p0, Point::new(mark, p1.y)], self.fill),
+                    ([Point::new(mark, p0.y), p1], self.warn),
                 ] {
                     let before = clip(scene, rect, [0.0; 4]);
                     halo(scene, color);
@@ -1142,22 +1336,22 @@ impl Line {
                 halo(scene, self.fill);
             }
         }
-        self.fill(scene, ys, ROUND, shown);
-        self.mark(scene, ys, shown);
+        self.fill(scene, us, ROUND, shown);
+        self.mark(scene, us, shown);
     }
 
     /// A segment for each wheel's `step`, the one the level is in filled
     /// partly, lit one after another from the left as it comes in, and gone
     /// from the right as it goes, `rise` as far as it has come.
     fn segments(&self, scene: &mut Scene, rise: f32, step: f32) {
-        let (thick, gap, least) = SEGMENT;
-        let (y0, y1) = (self.size.1 - thick, self.size.1);
+        let (thick, gap, least) = (SEGMENT.0 * self.thick, SEGMENT.1, SEGMENT.2);
+        let length = self.length;
         // Steps of 1 % up to 150 % on a narrow monitor would make segments
         // too narrow to tell apart, which then read as a texture: fewer of
         // them, each more than a step, keep them steps.
-        let fit = ((self.size.0 + gap) / (least + gap)).floor().max(1.0);
+        let fit = ((length + gap) / (least + gap)).floor().max(1.0);
         let n = (self.most / step).round().clamp(1.0, fit);
-        let w = (self.size.0 - gap * (n - 1.0)) / n;
+        let w = (length - gap * (n - 1.0)) / n;
         // The first segment past 100 %, where the mark stands over the gap.
         let full = (n / self.most).round();
         let level = self.share * n;
@@ -1169,18 +1363,14 @@ impl Line {
                 continue;
             }
             let x0 = i * (w + gap);
-            scene.push(bar(
-                (x0, y0),
-                (x0 + w, y1),
-                [ROUND; 4],
-                self.track.faded(lit),
-            ));
+            let track = self.track.faded(lit);
+            scene.push(self.bar((x0, 0.0), (x0 + w, thick), [ROUND; 4], track));
             let filled = (level - i).clamp(0.0, 1.0);
             if filled > 0.0 {
                 let color = if i >= full { self.warn } else { self.fill };
-                scene.push(bar(
-                    (x0, y0),
-                    (x0 + w * filled, y1),
+                scene.push(self.bar(
+                    (x0, 0.0),
+                    (x0 + w * filled, thick),
                     [ROUND; 4],
                     color.faded(lit),
                 ));
@@ -1188,29 +1378,24 @@ impl Line {
         }
         if self.most > 1.0 {
             let x = full * (w + gap) - gap / 2.0;
-            let strength = rise.clamp(0.0, 1.0);
-            scene.push(bar(
-                (x - 1.0, y0 - STANDS),
-                (x + 1.0, y0 - 1.0),
-                [0.0; 4],
-                mark_color(strength),
-            ));
+            let color = mark_color(rise.clamp(0.0, 1.0));
+            let (from, to) = ((x - 1.0, thick + 1.0), (x + 1.0, thick + STANDS));
+            scene.push(self.bar(from, to, [0.0; 4], color));
         }
     }
 
-    /// A thick line that slides up out of the bottom edge, `rise` as far as
-    /// it has come, and sinks to half its height as far as it is `muted`,
-    /// so that a mute shows by its shape as well as its colour. It fades in
-    /// over the first two thirds of its rise, so that it never shows as a
-    /// hard edge sliding in.
+    /// A thick line that slides out of its edge, `rise` as far as it has
+    /// come, and sinks to half its height as far as it is `muted`, so that
+    /// a mute shows by its shape as well as its colour. It fades in over the
+    /// first two thirds of its rise, so that it never shows as a hard edge
+    /// sliding in.
     fn sink(&self, scene: &mut Scene, rise: f32, muted: f32) {
-        let below = (1.0 - rise) * SINK.1;
-        let y1 = self.size.1 + below;
-        let ys = [y1 - SINK.0 * (1.0 - muted / 2.0), y1];
+        let below = (1.0 - rise) * SINK.1 * self.thick;
+        let us = [-below, -below + SINK.0 * self.thick * (1.0 - muted / 2.0)];
         let strength = (1.5 * rise).clamp(0.0, 1.0);
-        self.track(scene, ys, strength);
-        self.fill(scene, ys, 0.0, strength);
-        self.mark(scene, ys, strength);
+        self.track(scene, us, strength);
+        self.fill(scene, us, 0.0, strength);
+        self.mark(scene, us, strength);
     }
 }
 
@@ -1402,9 +1587,15 @@ mod tests {
 
     /// What the CPU draws of the line at a scale of 1.
     fn line(a: &Audio, s: &Showing, look: &Look) -> Picture {
-        let size = size(s, look);
+        line_on(a, s, look, size(s, look).0)
+    }
+
+    /// As [`line`], on a monitor `width` wide.
+    fn line_on(a: &Audio, s: &Showing, look: &Look, width: f32) -> Picture {
+        let size = (width, size(s, look).1);
         let mut scene = Scene::new();
-        draw_line(&mut scene, &Theme::builtin(), a, s, look, size);
+        let area = [Point::new(0.0, 0.0), Point::new(size.0, size.1)];
+        draw_line(&mut scene, &Theme::builtin(), a, s, look, area);
         Picture::paint(size, 1.0, &scene.shapes)
     }
 
@@ -1644,7 +1835,7 @@ mod tests {
         assert!(near(s.meter(Target::Output).0, 0.4));
         // 0.6 of up to 1.5, 768 px along.
         let p = line(&now, &s, &look);
-        let y = on_line(&p, s.line);
+        let y = on_line(&p, s.line.look);
         assert!(shows(pixel(&p, 760.0, y), t.primary));
         assert!(!shows(pixel(&p, 780.0, y), t.primary));
         frames(&mut s, 60.0, 1.5);
@@ -1711,7 +1902,7 @@ mod tests {
         );
         let at = |s: &Showing| {
             let p = line(&now, s, &look);
-            pixel(&p, 500.0, on_line(&p, s.line))
+            pixel(&p, 500.0, on_line(&p, s.line.look))
         };
         let unmuted = at(&s);
         assert!(shows(unmuted, t.primary));
@@ -1868,6 +2059,39 @@ mod tests {
     }
 
     // ── A change of the settings ────────────────────────────────────────────
+
+    /// Out for 3 s from its change, and from each change after; set to half
+    /// a second while it shows, it stays as long as it was to, and from the
+    /// next change on, half a second.
+    #[test]
+    fn it_goes_back_as_long_after_the_last_change_as_its_duration() {
+        let mut c = settings(100.0, 6.0);
+        c.sound.indicator_duration = 3.0;
+        let (start, secs) = (Instant::now(), Duration::from_secs_f32);
+        let levels = [&speakers(0.5), &speakers(0.55)];
+        let changed = Some(Target::Output);
+        let columns = (40.0, 100.0);
+        let mut s = Showing::new(
+            OutputId(1),
+            Form::Columns,
+            changed,
+            columns,
+            1920.0,
+            levels,
+            start,
+            &c,
+        );
+        assert_eq!(s.until, start + secs(3.0));
+        s.again(changed, start + secs(1.0));
+        assert_eq!(s.until, start + secs(4.0));
+        c.sound.indicator_duration = 0.5;
+        s.retune(&speakers(0.55), &c);
+        assert_eq!(s.until, start + secs(4.0), "as long as it was to");
+        s.again(changed, start + secs(2.0));
+        assert_eq!(s.until, start + secs(4.0), "no sooner than it was to");
+        s.again(changed, start + secs(3.75));
+        assert_eq!(s.until, start + secs(4.25));
+    }
 
     /// At 60 % up to 100 %, then up to 150 %: at first where it was, then
     /// down to 40 % of the meter, never back, while the volume and its
@@ -2199,10 +2423,7 @@ mod tests {
         let look = Look::new(&c);
         let a = audio((1.0, false), (0.8, false));
         let s = out(&c, &a, Form::Line, Some(Target::Output));
-        let size = (600.0, size(&s, &look).1);
-        let mut scene = Scene::new();
-        draw_line(&mut scene, &Theme::builtin(), &a, &s, &look, size);
-        let p = Picture::paint(size, 1.0, &scene.shapes);
+        let p = line_on(&a, &s, &look, 600.0);
         let runs = runs(&p, on_line(&p, SoundLine::Segments));
         assert!(runs.len() > 1 && runs.len() < 150, "{runs:?}");
         assert!(runs.iter().all(|(x0, x1)| x1 - x0 >= 6), "{runs:?}");
@@ -2272,6 +2493,205 @@ mod tests {
         let (x, top, bottom) = output_meter(&laid(&s, &look));
         let level = bottom - (bottom - top) * 0.8;
         assert!(shows(pixel(&p, x, level + 2.0), t.bad));
+    }
+
+    /// The output's level in the scheme's good and the input's in a colour
+    /// of its own, low on their meters and along the line.
+    #[test]
+    fn the_levels_take_their_own_colours_on_the_box_and_on_the_line() {
+        let t = Theme::builtin();
+        let own = Rgba::from_hex(0x3cb4a0, 1.0);
+        let mut c = with_line(SoundLine::Sink, 100.0);
+        (c.sound.output_color, c.sound.input_color) = (Paint::Role(Role::Good), Paint::Own(own));
+        let look = Look::new(&c);
+        let a = audio((0.6, false), (0.8, false));
+        let s = out(&c, &a, Form::Columns, None);
+        let (p, ..) = columns(&a, &s, &look);
+        let laid = laid(&s, &look);
+        for ((_, top), color) in laid.tops.into_iter().zip([t.good, own]) {
+            let [p0, p1] = laid.meter(top);
+            let at = pixel(&p, (p0.x + p1.x) / 2.0, p1.y - 6.0);
+            assert!(shows(at, color), "{at:?} for {color:?}");
+        }
+        for (target, color) in [(Target::Output, t.good), (Target::Input, own)] {
+            let s = out(&c, &a, Form::Line, Some(target));
+            let p = line(&a, &s, &look);
+            let at = pixel(&p, 100.0, on_line(&p, SoundLine::Sink));
+            assert!(shows(at, color), "{target:?}: {at:?} for {color:?}");
+        }
+    }
+
+    /// With no colour of its own, the output's level is the scheme's accent
+    /// and the input's its second colour, and one set by the scheme's word
+    /// is that colour, in whichever scheme it is drawn.
+    #[test]
+    fn a_level_with_the_scheme_s_colour_follows_the_scheme() {
+        let builtin = Theme::builtin();
+        let other = Theme {
+            primary: Rgba::from_hex(0x7aa2f7, 1.0),
+            secondary: Rgba::from_hex(0xbb9af7, 1.0),
+            bad: Rgba::from_hex(0xf7768e, 1.0),
+            ..builtin.clone()
+        };
+        let shipped = Look::new(&settings(100.0, 6.0));
+        let mut c = settings(100.0, 6.0);
+        c.sound.input_color = Paint::Role(Role::Bad);
+        let bad = Look::new(&c);
+        for t in [builtin, other] {
+            assert_eq!(shipped.tone(&t, Target::Output), t.primary);
+            assert_eq!(shipped.tone(&t, Target::Input), t.secondary);
+            assert_eq!(bad.tone(&t, Target::Input), t.bad);
+        }
+    }
+
+    /// Coming in, past its place and at rest, at the most and short of it,
+    /// at half, once and three times its thickness, along either edge:
+    /// nothing of any look reaches further from its edge than its surface
+    /// is deep.
+    #[test]
+    fn the_line_s_surface_holds_every_look_at_every_thickness() {
+        let edges = [LineEdge::Bottom, LineEdge::Top];
+        for (l, thickness, edge) in (LINES.into_iter())
+            .flat_map(|l| [0.5, 1.0, 3.0].map(|k| (l, k)))
+            .flat_map(|(l, k)| edges.map(|e| (l, k, e)))
+        {
+            for (most, volume) in [(100.0, 1.0), (150.0, 1.2)] {
+                let mut c = with_line(l, most);
+                (c.sound.line_thickness, c.sound.line_edge) = (thickness, edge);
+                let look = Look::new(&c);
+                let a = audio((volume, false), (0.8, false));
+                let levels = [&speakers(0.5), &Levels::of(&a)];
+                let mut s = Showing::new(
+                    OutputId(1),
+                    Form::Line,
+                    Some(Target::Output),
+                    (0.0, 0.0),
+                    1920.0,
+                    levels,
+                    Instant::now(),
+                    &c,
+                );
+                let deep = size(&s, &look).1;
+                // The surface 400 wide, with room on either side across.
+                let (w, room) = (400.0, 20.0);
+                let area = [Point::new(0.0, room), Point::new(w, room + deep)];
+                let beyond = match edge {
+                    LineEdge::Bottom => 0..room as usize,
+                    LineEdge::Top => (room + deep) as usize..(deep + 2.0 * room) as usize,
+                };
+                for frame in 0..45 {
+                    frames(&mut s, 60.0, 1.0 / 60.0);
+                    let mut scene = Scene::new();
+                    draw_line(&mut scene, &Theme::builtin(), &a, &s, &look, area);
+                    let p = Picture::paint((w, deep + 2.0 * room), 1.0, &scene.shapes);
+                    for y in beyond.clone() {
+                        for x in 0..p.w as usize {
+                            let alpha = pixel(&p, x as f32, y as f32)[3];
+                            assert_eq!(
+                                alpha, 0,
+                                "{l:?} ×{thickness} {edge:?} up to {most} at ({x}, {y}), frame {frame}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// At twice its thickness, each look's fill is twice as thick.
+    #[test]
+    fn a_thicker_line_is_thicker_by_the_same_share_in_every_look() {
+        let t = Theme::builtin();
+        for l in LINES {
+            let thick = |k: f32| {
+                let mut c = with_line(l, 100.0);
+                c.sound.line_thickness = k;
+                let a = audio((0.75, false), (0.8, false));
+                let s = out(&c, &a, Form::Line, Some(Target::Output));
+                let p = line(&a, &s, &Look::new(&c));
+                // In the middle of the first segment, or of the fill.
+                let (x0, x1) = runs(&p, p.h as f32 - 1.0)[0];
+                let x = (x0 + x1) as f32 / 2.0;
+                (0..p.h as usize)
+                    .filter(|&y| shows(pixel(&p, x, y as f32), t.primary))
+                    .count()
+            };
+            assert_eq!(thick(1.0), thickness(l) as usize, "{l:?}");
+            assert_eq!(thick(2.0), 2 * thick(1.0), "{l:?}");
+        }
+    }
+
+    /// Row by row from its edge, the same pixels, in every look, with the
+    /// mark at 100 % and Glow's halo.
+    #[test]
+    fn a_line_along_the_top_is_the_one_along_the_bottom_turned_over() {
+        let a = audio((1.2, false), (0.8, false));
+        for l in LINES {
+            let drawn = |edge| {
+                let mut c = with_line(l, 150.0);
+                c.sound.line_edge = edge;
+                let s = out(&c, &a, Form::Line, Some(Target::Output));
+                line_on(&a, &s, &Look::new(&c), 600.0)
+            };
+            let (bottom, top) = (drawn(LineEdge::Bottom), drawn(LineEdge::Top));
+            assert_eq!((top.w, top.h), (bottom.w, bottom.h));
+            let h = bottom.h as f32;
+            for y in 0..bottom.h {
+                for x in 0..bottom.w {
+                    let (x, y) = (x as f32, y as f32);
+                    let (down, up) = (pixel(&bottom, x, y), pixel(&top, x, h - 1.0 - y));
+                    assert_eq!(down, up, "{l:?} at ({x}, {y})");
+                }
+            }
+        }
+    }
+
+    /// At half the monitor's width, from a quarter of the way along to
+    /// three quarters, its ends round where the whole line's are square.
+    #[test]
+    fn a_shorter_line_is_centred_with_round_ends() {
+        let a = audio((0.5, false), (0.8, false));
+        let drawn = |length: f32| {
+            let mut c = with_line(SoundLine::Sink, 100.0);
+            c.sound.line_length = length;
+            let s = out(&c, &a, Form::Line, Some(Target::Output));
+            line(&a, &s, &Look::new(&c))
+        };
+        let p = drawn(50.0);
+        let (y, edge) = (on_line(&p, SoundLine::Sink), p.h as f32 - 1.0);
+        assert_eq!(runs(&p, y), [(480, 1440)]);
+        let alpha = |x: f32| pixel(&p, x, edge)[3];
+        assert!(
+            alpha(480.0) < 255 && alpha(483.0) == 255,
+            "the fill's start"
+        );
+        assert!(alpha(1439.0) < alpha(1436.0), "the track's end");
+        let whole = drawn(100.0);
+        assert_eq!(pixel(&whole, 0.0, edge)[3], 255);
+        assert_eq!(pixel(&whole, 1919.0, edge), pixel(&whole, 1910.0, edge));
+    }
+
+    /// Half as long, twenty steps of 5 % make twenty segments across the
+    /// line's half alone; and steps of 1 % up to 150 % on a line 300 long
+    /// make as many of 6 px at least as fill it.
+    #[test]
+    fn segments_fit_their_count_into_a_shorter_line() {
+        let a = audio((0.5, false), (0.8, false));
+        let mut c = with_line(SoundLine::Segments, 100.0);
+        c.sound.line_length = 50.0;
+        let s = out(&c, &a, Form::Line, Some(Target::Output));
+        let p = line(&a, &s, &Look::new(&c));
+        let runs_at = |p: &Picture| runs(p, on_line(p, SoundLine::Segments));
+        let half = runs_at(&p);
+        assert_eq!(half.len(), 20, "{half:?}");
+        assert_eq!((half[0].0, half[19].1), (480, 1440), "{half:?}");
+        (c.sound.step, c.sound.most) = (1.0, 150.0);
+        let s = out(&c, &a, Form::Line, Some(Target::Output));
+        let narrow = runs_at(&line_on(&a, &s, &Look::new(&c), 600.0));
+        assert!(narrow.len() > 1 && narrow.len() < 150, "{narrow:?}");
+        assert!(narrow.iter().all(|(x0, x1)| x1 - x0 >= 6), "{narrow:?}");
+        let (first, last) = (narrow[0].0, narrow[narrow.len() - 1].1);
+        assert!(first == 150 && last == 450, "{narrow:?}");
     }
 
     // ── The room round the levels ───────────────────────────────────────────
@@ -2347,6 +2767,87 @@ mod tests {
             }
             assert!(holds >= ICON * look.em && holds >= (METER.1 + 2.0 * MARK.0) * look.em);
         }
+    }
+
+    // ── Size and place ──────────────────────────────────────────────────────
+
+    /// At twice the size, the icons, the meters and the figures are twice
+    /// as large, and the box twice as long and deep but for the padding,
+    /// which keeps its pixels.
+    #[test]
+    fn a_larger_size_makes_everything_in_the_box_larger_but_its_padding() {
+        let at = |scale: f32| {
+            let mut c = settings(100.0, 6.0);
+            c.sound.indicator_scale = scale;
+            c
+        };
+        let (small, large) = (at(1.0), at(2.0));
+        let close = |a: f32, b: f32| (a - b).abs() < 0.01;
+        let measured = |c: &Config| with_pen(|pen| Look::new(c).measure(pen.fonts));
+        let ((d1, l1), (d2, l2)) = (measured(&small), measured(&large));
+        assert!(close(l2 - 24.0, 2.0 * (l1 - 24.0)), "{l1} {l2}");
+        // As wide as its widest figure, as the font measures it at each size.
+        assert!(((d2 - 12.0) / (d1 - 12.0) - 2.0).abs() < 0.05, "{d1} {d2}");
+        let a = audio((0.6, false), (0.8, false));
+        let drawn = |c: &Config| {
+            let look = Look::new(c);
+            let s = out(c, &a, Form::Columns, None);
+            let (_, icons, _) = columns(&a, &s, &look);
+            let c = laid(&s, &look);
+            let [p0, p1] = c.meter(c.tops[0].1);
+            (icons[0].side, p1.y - p0.y, c.tops[0].1 - c.along.0)
+        };
+        let ((icon1, meter1, room1), (icon2, meter2, room2)) = (drawn(&small), drawn(&large));
+        assert!(close(icon2, 2.0 * icon1) && close(meter2, 2.0 * meter1));
+        assert!(close(room1, 6.0) && close(room2, 6.0), "{room1} {room2}");
+    }
+
+    /// A monitor's right edge, straight from under a bar 44 high to the
+    /// bottom of a monitor 1920 × 1080.
+    fn under_a_bar() -> Edge {
+        Edge {
+            straight: (44.0, 1080.0),
+            ..right()
+        }
+    }
+
+    /// Hanging from the top of the edge's straight part, its middle or its
+    /// end, on the monitor's whole edge, as a preview draws it, and on a
+    /// surface of its own, whose margin puts it there; on that surface, as
+    /// long as it hangs, the box is laid out at its start, whatever the
+    /// place.
+    #[test]
+    fn the_box_sits_at_the_top_the_middle_or_the_bottom_of_the_edge() {
+        let a = audio((0.6, false), (0.8, false));
+        let mut on_own = Vec::new();
+        for place in [
+            IndicatorPlace::Top,
+            IndicatorPlace::Middle,
+            IndicatorPlace::Bottom,
+        ] {
+            let mut c = settings(100.0, 6.0);
+            c.sound.indicator_place = place;
+            let look = Look::new(&c);
+            let s = out(&c, &a, Form::Columns, None);
+            let hung = look.hung(s.columns);
+            let want = match place {
+                IndicatorPlace::Top => 44.0,
+                IndicatorPlace::Middle => (44.0 + 1080.0 - hung) / 2.0,
+                IndicatorPlace::Bottom => 1080.0 - hung,
+            };
+            let whole = Columns::new(&look, s.columns, &under_a_bar());
+            let corner = look.fitted(s.columns.0).inverse_radius;
+            let start = whole.along.0 - corner;
+            assert!((start - want).abs() < 0.01, "{place:?}: {start} for {want}");
+            let spec = surface(&s, &look, &under_a_bar());
+            let top = spec.margin.0 as f32;
+            assert!((top - want).abs() <= 1.0, "{place:?}: {top} for {want}");
+            on_own.push(laid(&s, &look).along.0 - corner);
+        }
+        assert!(
+            on_own.iter().all(|&start| (0.0..1.0).contains(&start)),
+            "{on_own:?}"
+        );
     }
 
     // ── Pointer ─────────────────────────────────────────────────────────────
@@ -2450,5 +2951,57 @@ mod tests {
         assert!(s.follow(&speakers(0.6)));
         assert!(near(s.meter(Target::Output).0, 0.3));
         assert!(s.moving());
+    }
+
+    // ── For the settings' previews ──────────────────────────────────────────
+
+    /// Drawn into a box further into a larger scene, as a preview draws
+    /// it, the line is the same pixels, moved with the box, along either
+    /// edge and in every look.
+    #[test]
+    fn the_line_draws_along_the_box_it_is_given_as_on_its_own_surface() {
+        let a = audio((1.2, false), (0.8, false));
+        for l in LINES {
+            for edge in [LineEdge::Bottom, LineEdge::Top] {
+                let mut c = with_line(l, 150.0);
+                c.sound.line_edge = edge;
+                let look = Look::new(&c);
+                let s = out(&c, &a, Form::Line, Some(Target::Output));
+                let own = line_on(&a, &s, &look, 600.0);
+                let (w, h) = (own.w as f32, own.h as f32);
+                let (dx, dy) = (40.0, 30.0);
+                let mut scene = Scene::new();
+                let area = [Point::new(dx, dy), Point::new(dx + w, dy + h)];
+                draw_line(&mut scene, &Theme::builtin(), &a, &s, &look, area);
+                let moved = Picture::paint((w + 2.0 * dx, h + 2.0 * dy), 1.0, &scene.shapes);
+                for y in 0..own.h {
+                    for x in 0..own.w {
+                        let (x, y) = (x as f32, y as f32);
+                        let (here, there) = (pixel(&own, x, y), pixel(&moved, x + dx, y + dy));
+                        assert_eq!(here, there, "{l:?} {edge:?} at ({x}, {y})");
+                    }
+                }
+            }
+        }
+    }
+
+    /// After a change of the output from one level to another, it comes
+    /// out and rests out at the new level for as long as it is drawn: only
+    /// the shell sends an indicator back.
+    #[test]
+    fn an_example_comes_out_and_rests_out_without_going_back() {
+        let c = settings(100.0, 6.0);
+        let columns = with_pen(|pen| Look::new(&c).measure(pen.fonts));
+        let [from, to] = [0.4, 0.65].map(|output| example_levels(output, 0.8));
+        let now = Instant::now();
+        let mut s = Showing::example(Form::Columns, columns, 1920.0, [&from, &to], now, &c);
+        assert_eq!(s.changed, Some(Target::Output));
+        assert!(near(s.meter(Target::Output).0, 0.4) && s.spring.value == 0.0);
+        let stays = Duration::from_secs_f32(c.sound.indicator_duration);
+        frames(&mut s, 60.0, 3.0 * stays.as_secs_f32());
+        assert!(!s.going_back() && !s.moving());
+        assert!((s.spring.value - 1.0).abs() < 1e-3, "{}", s.spring.value);
+        assert!(near(s.meter(Target::Output).0, 0.65));
+        assert!(near(s.meter(Target::Input).0, 0.8));
     }
 }

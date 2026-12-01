@@ -9,7 +9,11 @@ use super::*;
 fn typed(row: &Row) -> bool {
     !matches!(
         row.control,
-        Control::Board(_) | Control::Arrange | Control::Place(_) | Control::Codes(_)
+        Control::Board(_)
+            | Control::Preview(_)
+            | Control::Arrange
+            | Control::Place(_)
+            | Control::Codes(_)
     )
 }
 

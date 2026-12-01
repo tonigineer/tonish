@@ -5,8 +5,11 @@
 
 use std::time::Duration;
 
+use super::search::search;
 use super::*;
-use crate::config::{self, CountStyle, Paint, Role, SoundLine};
+use crate::config::{
+    self, CountStyle, IndicatorPlace, LineEdge, Paint, Role, SoundFullscreen, SoundLine,
+};
 use crate::icons::symbols::Symbol;
 use crate::theme::Theme;
 use crate::widgets::{KINDS, SPACER};
@@ -1130,8 +1133,8 @@ fn the_ping_s_style_reads_and_sets_its_constant_s_value() {
     }
 }
 
-/// On the sound's settings: Indicator and Right Edge turn off at a press,
-/// on as shipped, and Padding sets the room from 0 to 24.
+/// On the Indicator tab: Indicator and Right Edge turn off at a press, on
+/// as shipped, and Padding sets the room from 0 to 24.
 #[test]
 fn the_indicator_s_rows_turn_it_and_the_edge_off_and_set_its_padding() {
     let mut s = Settings::default();
@@ -1154,9 +1157,9 @@ fn the_indicator_s_rows_turn_it_and_the_edge_off_and_set_its_padding() {
     assert_eq!(config.sound.indicator_padding, 24.0);
 }
 
-/// On the sound's settings: Line takes each of its looks at a press, Level
-/// Speed sets the stiffness from 100 to 800, and Past 100 % the colour
-/// over 100 %, the scheme's alert or another.
+/// On the indicator's tabs: the line's Look takes each of its looks at a
+/// press, Level Speed sets the stiffness from 100 to 800, and Past 100 %
+/// the colour over 100 %, the scheme's alert or another.
 #[test]
 fn the_indicator_rows_read_and_set_their_settings() {
     let mut s = Settings::default();
@@ -1198,6 +1201,177 @@ fn the_indicator_rows_read_and_set_their_settings() {
         (past.set)(&mut config, &Value::Text(text.into()));
         assert_eq!(config.sound.amplified_color, paint, "{text}");
         assert_eq!((past.get)(&config), Value::Text(config::paint_text(paint)));
+    }
+}
+
+/// The indicator's rows under the Indicator tab, with its preview, and
+/// the line's under Fullscreen Line, with its own, none of them the sound
+/// widget's; found by the tab's name, as the area's are by the area's.
+#[test]
+fn the_indicator_s_rows_are_in_its_tab_and_the_line_s_in_its_own() {
+    let sound = area("Sound");
+    let tabs: Vec<_> = AREAS[sound].parts.iter().map(|p| p.name).collect();
+    assert_eq!(tabs, ["Sound", "Indicator", "Fullscreen Line"]);
+    for path in [
+        "sound.~indicator_preview",
+        "sound.indicator",
+        "sound.edge",
+        "sound.indicator_duration",
+        "sound.indicator_place",
+        "sound.indicator_scale",
+        "sound.indicator_padding",
+        "sound.level_stiffness",
+        "sound.output_color",
+        "sound.input_color",
+        "sound.amplified_color",
+    ] {
+        assert_eq!(place(path), (sound, 1), "{path}");
+    }
+    for path in [
+        "sound.fullscreen",
+        "sound.line",
+        "sound.line_thickness",
+        "sound.line_edge",
+        "sound.line_length",
+        "sound.~line_preview",
+    ] {
+        assert_eq!(place(path), (sound, 2), "{path}");
+    }
+    assert_eq!(row("sound.line").label, "Look");
+    let mut s = showing(0, 0, &Config::default());
+    search(&mut s, "indicator");
+    let found: Vec<_> = (s.shown().into_iter())
+        .flat_map(|s| s.groups)
+        .map(|g| (g.title, g.rows.len()))
+        .collect();
+    let group = ("Sound › Indicator › Indicator".to_owned(), 10);
+    assert!(found.contains(&group), "{found:?}");
+}
+
+/// Stays Out in seconds and Size in times the text size, each to its
+/// range; Place at a press on each; and Output and Input by the scheme's
+/// accent and its second colour, another of its colours or one of their
+/// own.
+#[test]
+fn the_indicator_s_rows_set_its_duration_place_size_and_colours() {
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    for (path, range, set) in [
+        ("sound.indicator_duration", (0.5, 5.0, 0.1), 3.0),
+        ("sound.indicator_scale", (0.6, 2.0, 0.05), 1.5),
+    ] {
+        let Control::Slider(slider) = row(path).control else {
+            panic!("{path} is no slider");
+        };
+        assert_eq!((slider.min, slider.max, slider.step), range, "{path}");
+        (row(path).set)(&mut config, &Value::Number(set));
+        assert_eq!((row(path).get)(&config), Value::Number(set), "{path}");
+    }
+    assert_eq!(config.sound.indicator_duration, 3.0);
+    assert_eq!(config.sound.indicator_scale, 1.5);
+    let places = targets(&show(&mut s, "sound.indicator_place"));
+    for (i, word, place) in [
+        (0, "top", IndicatorPlace::Top),
+        (2, "bottom", IndicatorPlace::Bottom),
+        (1, "middle", IndicatorPlace::Middle),
+    ] {
+        let chosen = Response::Change(vec![("sound.indicator_place", Value::Text(word.into()))]);
+        assert_eq!(press(&mut s, middle(places[i].1), &config), chosen);
+        (row("sound.indicator_place").set)(&mut config, &Value::Text(word.into()));
+        assert_eq!(config.sound.indicator_place, place);
+        let read = (row("sound.indicator_place").get)(&config);
+        assert_eq!(read, Value::Text(word.into()));
+    }
+    let own = Paint::Own(renderer::Rgba::from_hex(0x3cb4a0, 1.0));
+    for (path, role) in [
+        ("sound.output_color", "accent"),
+        ("sound.input_color", "second"),
+    ] {
+        let r = row(path);
+        assert!(
+            matches!(r.control, Control::Paint(p) if p == role),
+            "{path}"
+        );
+        for (text, paint) in [
+            ("good", Paint::Role(Role::Good)),
+            ("#3cb4a0", own),
+            ("teal", own),
+            ("scheme", Paint::Scheme),
+        ] {
+            (r.set)(&mut config, &Value::Text(text.into()));
+            let set = match path {
+                "sound.output_color" => config.sound.output_color,
+                _ => config.sound.input_color,
+            };
+            assert_eq!(set, paint, "{path} {text}");
+            assert_eq!((r.get)(&config), Value::Text(config::paint_text(paint)));
+        }
+    }
+}
+
+const LINE_ROWS: [&str; 4] = [
+    "sound.line",
+    "sound.line_thickness",
+    "sound.line_edge",
+    "sound.line_length",
+];
+
+/// As Shows sets it: set in under Shows, which shows whatever it says, so
+/// that the tab always has a row; and none of them with the indicator off.
+#[test]
+fn the_line_s_rows_show_only_while_fullscreen_shows_the_line() {
+    let (area, part) = place("sound.fullscreen");
+    let shows_row = row("sound.fullscreen");
+    for (word, shows, indicator, shown) in [
+        ("line", SoundFullscreen::Line, true, true),
+        ("indicator", SoundFullscreen::Indicator, true, false),
+        ("nothing", SoundFullscreen::Nothing, true, false),
+        ("line", SoundFullscreen::Line, false, false),
+    ] {
+        let mut config = Config::default();
+        config.sound.indicator = indicator;
+        (shows_row.set)(&mut config, &Value::Text(word.into()));
+        assert_eq!(config.sound.fullscreen, shows);
+        assert_eq!((shows_row.get)(&config), Value::Text(word.into()));
+        let s = showing(area, part, &config);
+        assert!(s.placed(FLOATING, "sound.fullscreen").is_some());
+        for path in LINE_ROWS {
+            let p = s.placed(FLOATING, path);
+            assert_eq!(p.is_some(), shown, "{path} with {shows:?}, {indicator}");
+            assert!(p.is_none_or(|p| p.indent == m().indent()), "{path}");
+        }
+    }
+}
+
+/// Thickness in times its look's own and Length in per cent of the
+/// monitor's width, each to its range, and Edge at a press on each.
+#[test]
+fn the_line_s_rows_set_its_thickness_edge_and_length() {
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    for (path, range, set) in [
+        ("sound.line_thickness", (0.5, 3.0, 0.05), 2.0),
+        ("sound.line_length", (20.0, 100.0, 5.0), 60.0),
+    ] {
+        let Control::Slider(slider) = row(path).control else {
+            panic!("{path} is no slider");
+        };
+        assert_eq!((slider.min, slider.max, slider.step), range, "{path}");
+        (row(path).set)(&mut config, &Value::Number(set));
+        assert_eq!((row(path).get)(&config), Value::Number(set), "{path}");
+    }
+    assert_eq!(config.sound.line_thickness, 2.0);
+    assert_eq!(config.sound.line_length, 60.0);
+    let edges = targets(&show(&mut s, "sound.line_edge"));
+    for (i, word, edge) in [(1, "top", LineEdge::Top), (0, "bottom", LineEdge::Bottom)] {
+        let chosen = Response::Change(vec![("sound.line_edge", Value::Text(word.into()))]);
+        assert_eq!(press(&mut s, middle(edges[i].1), &config), chosen);
+        (row("sound.line_edge").set)(&mut config, &Value::Text(word.into()));
+        assert_eq!(config.sound.line_edge, edge);
+        assert_eq!(
+            (row("sound.line_edge").get)(&config),
+            Value::Text(word.into())
+        );
     }
 }
 

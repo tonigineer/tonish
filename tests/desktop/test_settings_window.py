@@ -484,6 +484,25 @@ def test_max_fps_caps_the_frames_of_the_motions_animation(desktop):
     assert 10 <= desktop.draws("window") - before <= 30, desktop.logged()
 
 
+def test_the_sound_area_s_tabs_lead_to_the_indicator_s_and_the_line_s_previews(
+    desktop,
+):
+    opened(desktop)
+    show(desktop, "Sound")
+    # The Indicator tab glides its preview into sight, and the line's under
+    # it, which play the indicator coming out and its level moving, a second
+    # of frames past the glide's few, and then rest, the window still.
+    drawn = desktop.draws("window")
+    next_tab(desktop)
+    desktop.wait_until_still("window")
+    assert desktop.draws("window") - drawn > 30, desktop.logged()
+    # A change of what one draws from, here the line's look, plays it again.
+    drawn = desktop.draws("window")
+    desktop.configure("return { sound = { line = SoundLine.Sink } }")
+    desktop.wait_until_still("window")
+    assert desktop.draws("window") - drawn > 30, desktop.logged()
+
+
 def test_the_about_area_s_graphs_slide_between_its_figures(desktop):
     opened(desktop)
     assert desktop.still("window"), desktop.logged()

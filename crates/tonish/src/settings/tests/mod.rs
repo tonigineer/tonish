@@ -7,6 +7,7 @@ mod fonts;
 mod metrics;
 mod offer;
 mod paints;
+mod previews;
 mod profiles;
 mod rows;
 mod schemes;

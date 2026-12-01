@@ -38,9 +38,10 @@ pub(super) struct Announced {
 /// delay, long enough that passing over the bar shows none.
 pub(super) const HOVER: Duration = Duration::from_millis(500);
 
-/// How long a hover brought out to say a change shows, as long as the
-/// sound's indicator shows a change of the volume.
-pub(super) const ANNOUNCE: Duration = crate::widgets::sound::indicator::SHOWN;
+/// How long a hover brought out to say a change shows: as long as the
+/// sound's indicator shows a change of the volume at the shipped
+/// `sound.indicator_duration`, which is the indicator's alone to change.
+pub(super) const ANNOUNCE: Duration = Duration::from_millis(1500);
 
 /// How far the pointer may be from a press on a bar, in tonish's pixels,
 /// and still be where it pressed: a press passed on from the popup is

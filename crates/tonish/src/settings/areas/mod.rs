@@ -61,6 +61,9 @@ pub(super) enum Control {
     /// A block of figures on how tonish runs, as they are now, which sets
     /// nothing.
     Board(Board),
+    /// A picture of what the rows round it make, drawn whole, as a board
+    /// is, which sets nothing.
+    Preview(Preview),
     /// The bar's three parts as lists of the widgets' names, beside the
     /// palette of every widget: a widget is dragged within a part, to
     /// another or off the bar, and opens its part at a click.
@@ -112,6 +115,15 @@ impl Board {
             Board::Memory => super::board::memory_height(k),
         }
     }
+}
+
+/// The Sound area's pictures, each drawn by the indicator's own drawing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Preview {
+    /// The indicator, hanging from a stretch of the monitor's right edge.
+    Indicator,
+    /// Its line, along an edge of a monitor under a fullscreen window.
+    Line,
 }
 
 /// What a picker picks the look of: one kind of control, or the family,
@@ -452,7 +464,9 @@ impl Row {
         match self.control {
             Control::Presets(_) => presets::paths(),
             Control::Arrange => super::arrange::list_paths(),
-            Control::Place(_) | Control::Board(_) | Control::Codes(_) => Vec::new(),
+            Control::Place(_) | Control::Board(_) | Control::Preview(_) | Control::Codes(_) => {
+                Vec::new()
+            }
             _ => vec![self.path],
         }
     }
@@ -467,7 +481,11 @@ impl Row {
     pub(super) fn found(&self) -> bool {
         !matches!(
             self.control,
-            Control::Arrange | Control::Place(_) | Control::Board(_) | Control::Codes(_)
+            Control::Arrange
+                | Control::Place(_)
+                | Control::Board(_)
+                | Control::Preview(_)
+                | Control::Codes(_)
         )
     }
 }

@@ -164,11 +164,14 @@ fn rows_of(part: &'static Part) -> impl Iterator<Item = &'static Row> {
 }
 
 /// Set in under the row above it, which it hangs on: no group starts with
-/// one.
+/// one. A block may, as the indicator's preview does while the indicator
+/// is on: it is drawn across its group, never set in, and hangs on no row.
 #[test]
 fn a_row_that_hangs_on_another_is_set_in_under_it() {
     for group in AREAS.iter().flat_map(|a| a.parts).flat_map(|p| p.groups) {
-        assert!(group.rows[0].when.is_none(), "{}", group.rows[0].path);
+        let first = &group.rows[0];
+        let block = first.label.is_empty();
+        assert!(first.when.is_none() || block, "{}", first.path);
     }
     let (on, _) = both_ways("launcher.run.label");
     let (area, part) = place("launcher.run.label");
@@ -324,7 +327,11 @@ fn a_description_runs_the_width_of_its_row() {
                 }
                 let long = with_pen(|pen| pen.width_in(Family::Light, row.about, m().about_size()));
                 let start = control_start(&p);
-                if long <= start - label_x(&p) || long > words || p.top() < s.view(SCREEN)[0].y {
+                // A row of another part may lie past the room, where it
+                // is not drawn: only one wholly in sight has words to find.
+                let [v0, v1] = s.view(SCREEN);
+                let unseen = p.top() < v0.y || p.top() + p.height > v1.y;
+                if long <= start - label_x(&p) || long > words || unseen {
                     continue;
                 }
                 assert_eq!(p.lines, 1, "{}", row.path);

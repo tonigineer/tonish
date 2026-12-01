@@ -27,10 +27,23 @@ use crate::theme::Theme;
 use crate::widgets::{Align, Pen};
 
 /// The line over each picture, which names it, the one under them, which
-/// says what the setting does, and the bezel round each picture.
+/// says what the setting does, and the bezel round each picture, which the
+/// Sound area's previews have too, as round as a monitor's corners.
 const LEGEND: f32 = 22.0;
 const CAPTION: f32 = 20.0;
-const BEZEL: f32 = 6.0;
+pub(super) const BEZEL: f32 = 6.0;
+pub(super) const BEZEL_ROUND: f32 = 8.0;
+
+/// The desk a picture of the monitor lies on: opaque, so that what is
+/// drawn over it looks as it does on the monitor, not through it.
+pub(super) fn desk(t: &Theme) -> Rgba {
+    t.surface.mix(t.on_surface, 0.13)
+}
+
+/// A bezel's colour: the card's the settings are on, apart from that card.
+pub(super) fn bezel(t: &Theme) -> Rgba {
+    t.surface.mix(t.on_surface, 0.06)
+}
 
 /// How high a demo `width` wide is: two rows of two pictures, each shaped
 /// as a monitor, which the presets fill; the other motions use the first.
@@ -121,10 +134,8 @@ impl Ctx<'_, '_> {
         self.rect((a.x, a.y), (b.x, b.y), color);
     }
 
-    /// Opaque, so that what is drawn over it looks as it does on the
-    /// monitor, not through it.
     fn desk(&self) -> Rgba {
-        self.t.surface.mix(self.t.on_surface, 0.13).alpha(self.fade)
+        desk(&self.t).alpha(self.fade)
     }
 
     fn fill(&self) -> Rgba {
@@ -193,13 +204,11 @@ pub(super) fn draw(
         let bottom_here = r0.y + LEGEND + h;
         bottom = bottom.max(bottom_here);
         let bottom = bottom_here;
-        // A bezel round each picture, as round a monitor, in the colour of
-        // the card the settings are on, apart from that card.
         scene.push(RoundedRect {
             p0: Point::new(x0, r0.y + LEGEND),
             p1: Point::new(x1, bottom),
-            radii: [8.0; 4],
-            color: t.surface.mix(t.on_surface, 0.06).alpha(fade),
+            radii: [BEZEL_ROUND; 4],
+            color: bezel(&t).alpha(fade),
         });
         let y = r0.y + LEGEND / 2.0 - 2.0;
         let name = t.on_surface.alpha(0.9 * fade);

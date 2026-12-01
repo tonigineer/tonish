@@ -158,7 +158,7 @@ pub struct Shell {
     /// last has gone back into the bar.
     column: Option<Column>,
     /// The monitors Hyprland last said show a fullscreen window, which
-    /// list no edge, and show a change along their bottom edge instead.
+    /// list no edge, and show a change as `sound.fullscreen` says.
     fullscreen: Vec<OutputId>,
     /// Where the last press on a bar was, on which monitor and surface,
     /// until the pointer moves from it. Hyprland takes the pointer off the

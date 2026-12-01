@@ -10,7 +10,10 @@
 export type Orientation = "horizontal" | "vertical"
 export type PingStyle = "below" | "behind" | "bars"
 export type CountStyle = "corner" | "beside" | "hidden"
+export type IndicatorPlace = "top" | "middle" | "bottom"
+export type SoundFullscreen = "line" | "indicator" | "nothing"
 export type SoundLine = "glow" | "segments" | "sink"
+export type LineEdge = "bottom" | "top"
 export type TrayLook = "logos" | "own" | "mono"
 export type Overflow = "panel" | "bar"
 export type Label = "icon" | "text" | "none"
@@ -282,9 +285,18 @@ export type Settings = {
         input: boolean?,
         indicator: boolean?,
         edge: boolean?,
+        indicator_duration: number?,
+        indicator_place: IndicatorPlace?,
+        indicator_scale: number?,
         indicator_padding: number?,
+        fullscreen: SoundFullscreen?,
         line: SoundLine?,
+        line_thickness: number?,
+        line_edge: LineEdge?,
+        line_length: number?,
         level_stiffness: number?,
+        output_color: string?,
+        input_color: string?,
         amplified_color: string?,
         ceilings: { [string]: number }?,
     }?,
@@ -552,10 +564,27 @@ declare CountStyle: {
     Hidden: CountStyle,
 }
 
+declare IndicatorPlace: {
+    Top: IndicatorPlace,
+    Middle: IndicatorPlace,
+    Bottom: IndicatorPlace,
+}
+
+declare SoundFullscreen: {
+    Line: SoundFullscreen,
+    Indicator: SoundFullscreen,
+    Nothing: SoundFullscreen,
+}
+
 declare SoundLine: {
     Glow: SoundLine,
     Segments: SoundLine,
     Sink: SoundLine,
+}
+
+declare LineEdge: {
+    Bottom: LineEdge,
+    Top: LineEdge,
 }
 
 declare TrayLook: {

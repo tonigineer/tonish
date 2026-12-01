@@ -5,6 +5,7 @@ use jiff::Zoned;
 use tracing::debug;
 
 use super::{Content, Extra, Monitor, Shell};
+use crate::config::{LineEdge, SoundFullscreen};
 use crate::frame;
 use crate::hud;
 use crate::icons::symbols::Symbols;
@@ -88,7 +89,7 @@ impl Shell {
     /// Whether the indicator on monitor `output` hangs from the power
     /// menu's side, on the popup, while the menu is out there: drawn with
     /// the menu, it meets it without a seam, which two surfaces never quite
-    /// do. The line over a fullscreen window stays along the bottom.
+    /// do. The line over a fullscreen window stays along its edge.
     pub(super) fn indicator_beside(&self, output: OutputId) -> bool {
         self.power_out == Some(output)
             && (self.indicator.as_ref())
@@ -287,7 +288,11 @@ impl Shell {
         // The edge is never listed over a fullscreen window, so only a
         // change comes here then.
         let form = match changed {
-            Some(_) if self.fullscreen.contains(&output) => Form::Line,
+            Some(_) if self.fullscreen.contains(&output) => match m.config.sound.fullscreen {
+                SoundFullscreen::Line => Form::Line,
+                SoundFullscreen::Indicator => Form::Columns,
+                SoundFullscreen::Nothing => return,
+            },
             _ => Form::Columns,
         };
         match changed {
@@ -403,7 +408,7 @@ impl Shell {
             self.reshape = true;
             return;
         }
-        let form = s.form;
+        let (form, line_edge) = (s.form, s.line_edge());
         self.fonts.choose(&m.config.font);
         let look = Look::new(&m.config);
         let edge = indicator::surface_edge(paint.size, &right_edge(m));
@@ -423,10 +428,14 @@ impl Shell {
         let corners = m.config.corners;
         if form == Form::Line && corners.radius > 0.0 && !self.bare(out) {
             let screen = m.size();
+            let top = match line_edge {
+                LineEdge::Bottom => screen.1 - paint.size.1,
+                LineEdge::Top => 0.0,
+            };
             frame::corners_over(
                 paint.scene,
                 screen,
-                (0.0, screen.1 - paint.size.1),
+                (0.0, top),
                 corners.radius,
                 paint.scale,
                 self.theme.or_surface(corners.color),

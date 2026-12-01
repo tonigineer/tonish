@@ -687,16 +687,44 @@ pub struct SoundSettings {
     /// The pointer resting on the monitor's right edge brings the
     /// indicator out; only with `indicator`.
     pub edge: bool,
+    /// How long the indicator stays out after the last change, its line
+    /// too, in seconds.
+    #[serde(deserialize_with = "sound_indicator_duration")]
+    pub indicator_duration: f32,
+    /// Where along the monitor's right edge the indicator comes out.
+    pub indicator_place: IndicatorPlace,
+    /// How large what the indicator holds is, as a share of the bar's text
+    /// size, which it is laid out in. The padding keeps its pixels.
+    #[serde(deserialize_with = "sound_indicator_scale")]
+    pub indicator_scale: f32,
     /// The room round the indicator's levels and between the two, in
     /// pixels.
     #[serde(deserialize_with = "sound_indicator_padding")]
     pub indicator_padding: f32,
+    /// What a change shows over a fullscreen window.
+    pub fullscreen: SoundFullscreen,
     /// How the indicator's line looks, over a fullscreen window.
     pub line: SoundLine,
+    /// How thick the line is, as a share of its look's own thickness.
+    #[serde(deserialize_with = "sound_line_thickness")]
+    pub line_thickness: f32,
+    /// The edge the line runs along.
+    pub line_edge: LineEdge,
+    /// How long the line is, in per cent of the monitor's width, centred.
+    #[serde(deserialize_with = "sound_line_length")]
+    pub line_length: f32,
     /// How stiff the spring is that the indicator's levels move to a
     /// change on, which never overshoots: the stiffer, the faster.
     #[serde(deserialize_with = "sound_level_stiffness")]
     pub level_stiffness: f32,
+    /// The colour of the output's level on the indicator and its line, the
+    /// scheme's accent where it has none of its own.
+    #[serde(deserialize_with = "paint")]
+    pub output_color: Paint,
+    /// The input's, the scheme's second colour where it has none of its
+    /// own.
+    #[serde(deserialize_with = "paint")]
+    pub input_color: Paint,
     /// The colour of a level past 100 % on the indicator, the scheme's
     /// alert where it has none of its own.
     #[serde(deserialize_with = "paint")]
@@ -721,6 +749,37 @@ pub enum SoundLine {
     Sink,
 }
 
+/// Where along the monitor's right edge the indicator comes out: at the
+/// top of its straight part, in the middle or at the bottom.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IndicatorPlace {
+    Top,
+    #[default]
+    Middle,
+    Bottom,
+}
+
+/// What a change of the sound shows over a fullscreen window: the line, the
+/// indicator as anywhere else, or nothing until the fullscreen ends.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SoundFullscreen {
+    #[default]
+    Line,
+    Indicator,
+    Nothing,
+}
+
+/// The edge of the monitor the indicator's line runs along.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LineEdge {
+    #[default]
+    Bottom,
+    Top,
+}
+
 fn sound_step<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("step", 1.0, 25.0, f32::deserialize(d)?)
 }
@@ -737,8 +796,24 @@ fn sound_ceilings<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, f3
     Ok(ceilings)
 }
 
+fn sound_indicator_duration<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("indicator_duration", 0.5, 5.0, f32::deserialize(d)?)
+}
+
+fn sound_indicator_scale<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("indicator_scale", 0.6, 2.0, f32::deserialize(d)?)
+}
+
 fn sound_indicator_padding<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("indicator_padding", 0.0, 24.0, f32::deserialize(d)?)
+}
+
+fn sound_line_thickness<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("line_thickness", 0.5, 3.0, f32::deserialize(d)?)
+}
+
+fn sound_line_length<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("line_length", 20.0, 100.0, f32::deserialize(d)?)
 }
 
 /// At 100, a press of 5 % takes two thirds of a second to come within half

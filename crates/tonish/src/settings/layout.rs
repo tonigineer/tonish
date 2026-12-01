@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use renderer::Point;
 
-use super::areas::{AREAS, Area, Board, Control, Kind, Part, Row};
+use super::areas::{AREAS, Area, Board, Control, Kind, Part, Preview, Row};
 use super::picker::look_rect;
 use super::scroll::{Run, Scroll, slide};
 use super::*;
@@ -62,6 +62,8 @@ pub(super) enum Hit {
     /// of one zoomed into the past.
     Plot(usize),
     Live(usize),
+    /// One of the Sound area's previews, which a press plays again.
+    Preview(Preview),
     /// The button that opens the colour schemes, and a scheme in them.
     SchemeButton,
     Scheme(usize),
@@ -371,6 +373,7 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
             .map(|(i, frame)| (Hit::Plot(i), frame))
             .collect(),
         Control::Board(_) => Vec::new(),
+        Control::Preview(which) => vec![(Hit::Preview(which), super::preview::area(p))],
         // What a chip is depends on the widgets the bar has, which the
         // window, not the row, knows; the codes are laid out with it too.
         Control::Arrange | Control::Codes(_) => Vec::new(),
@@ -413,10 +416,11 @@ impl Settings {
 
     /// Keeps what laying out and finding a press need of the settings the
     /// window is drawn with, since neither has them: the bar's lists, the
-    /// user's own colours, and the rows that don't apply, which the layout
-    /// leaves out.
+    /// user's own colours, the length of the indicator's preview, and the
+    /// rows that don't apply, which the layout leaves out.
     pub(super) fn take(&mut self, config: &Config) {
         self.take_lists(config);
+        self.previews.take(config);
         self.palette = config.theme.palette.clone();
         self.left_out = (areas::rows())
             .filter(|r| r.when.is_some_and(|applies| !applies(config)))
@@ -671,6 +675,10 @@ impl Settings {
             Control::Board(b) => {
                 let (x0, x1) = across;
                 b.height(m, x1 - x0 - 2.0 * m.inset()) + 4.0
+            }
+            Control::Preview(which) => {
+                let (x0, x1) = across;
+                self.preview_height(which, x1 - x0 - 2.0 * m.inset()) + 4.0
             }
             Control::Arrange => about + self.editor_height(across) + 6.0,
             Control::Codes(codes) => self.codes_height(codes.len(), across),

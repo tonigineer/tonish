@@ -12,7 +12,8 @@
 //! where the window is wide enough, and narrow, the sidebar folds behind a
 //! button. Beside the motions' settings is an animation of what the one
 //! under the pointer changes, from `demo/`, which runs only while it is in
-//! sight. They grow with the font, by the sizes in `metrics.rs`.
+//! sight, and among the sound's indicator's, a preview of it, from
+//! `preview.rs`. They grow with the font, by the sizes in `metrics.rs`.
 //!
 //! What they change goes to [`Changes`], over the user's file, and applies
 //! at once: toggles, choices and picks as they are pressed, sliders as they
@@ -39,6 +40,7 @@ mod offer;
 mod paints;
 mod picker;
 mod presets;
+mod preview;
 mod profiles;
 mod schemes;
 mod scroll;
@@ -297,6 +299,7 @@ pub struct Settings {
     /// sight as the window was last drawn.
     plots: board::Plots,
     plotted: bool,
+    previews: preview::Previews,
 }
 
 impl Settings {
@@ -311,10 +314,11 @@ impl Settings {
         self.area == areas::ABOUT && !self.searching()
     }
 
-    /// The motions' animation runs while it is in sight, and a graph of
-    /// the About area zooms until it has come to rest.
+    /// The motions' animation runs while it is in sight, a graph of the
+    /// About area zooms until it has come to rest, and a preview in sight
+    /// replays until it has.
     pub fn animating(&self) -> bool {
-        self.staged || (self.plotted && self.plots.moving())
+        self.staged || (self.plotted && self.plots.moving()) || self.previews.moving()
     }
 
     /// Whether a graph of the About area slides as time passes: one in
@@ -525,6 +529,7 @@ impl Settings {
                 // once it shows again, as a panel's does once it closed.
                 if i != self.area {
                     self.plots.reset();
+                    self.previews.reset();
                 }
                 self.area = i;
                 // An area picked shows itself, in place of what the search
@@ -555,6 +560,10 @@ impl Settings {
             Some(Hit::Plot(_)) => Response::Nothing,
             Some(Hit::Live(i)) => {
                 self.plots.0[i].live();
+                Response::Redraw
+            }
+            Some(Hit::Preview(which)) => {
+                self.previews.replay(which);
                 Response::Redraw
             }
             Some(Hit::MemPart(i)) => {

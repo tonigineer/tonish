@@ -528,8 +528,8 @@ pub fn corner(scene: &mut Scene, toward: (f32, f32), radius: f32, color: Rgba) {
 /// The monitor's corners over what `scene` draws into them, on a surface
 /// whose top left lies at `origin` on a monitor `screen` large, both in
 /// logical pixels, at `scale` physical pixels to one: at the monitor's top
-/// left for the popup, which covers it, and above its bottom edge for the
-/// sound's line along it.
+/// left for the popup, which covers it, and at its bottom or its top edge
+/// for the sound's line along it.
 ///
 /// Each corner is laid over the box of what reaches into it alone: one in a
 /// translucent `color` laid where the surface shows nothing would lie over

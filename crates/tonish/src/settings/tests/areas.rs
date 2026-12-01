@@ -21,7 +21,7 @@ fn the_sidebar_holds_the_twelve_areas_and_each_its_parts() {
         ("Bar", vec!["Bar"]),
         ("Screens", vec!["Scale & Brightness", "Frame & Corners"]),
         ("Panels & Motion", vec!["Panels", "Hovers", "Motion"]),
-        ("Sound", vec!["Sound"]),
+        ("Sound", vec!["Sound", "Indicator", "Fullscreen Line"]),
         ("Network", vec!["Connection", "Bluetooth", "Traffic"]),
         (
             "System",
@@ -233,14 +233,14 @@ fn every_area_shows_its_tabs_but_over_what_the_search_found() {
             one.push(area.name);
         }
     }
-    assert_eq!(one, ["Bar", "Sound", "Clock", "Power", "About"]);
+    assert_eq!(one, ["Bar", "Clock", "Power", "About"]);
     let mut s = showing(area("Clock"), 0, &config);
     search(&mut s, "format");
     assert!(s.tabs().is_empty() && s.tab_rects(FLOATING).is_empty());
     assert_eq!(s.top(), m().top());
 }
 
-/// Bar, Sound, Clock, Power and About, though their title names their one
+/// Bar, Clock, Power and About, though their title names their one
 /// part already: the page from its top, under its part's heading, right
 /// under the strip, with the part's name written in it.
 #[test]

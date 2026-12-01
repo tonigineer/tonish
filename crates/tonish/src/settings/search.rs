@@ -99,8 +99,10 @@ impl Settings {
             self.query = query;
             self.found_scroll = Default::default();
             // What it found shows in place of the area's part, the About
-            // area's too, whose graphs then open as they first did.
+            // area's too, whose graphs then open as they first did, and the
+            // previews play again once the part shows again.
             self.plots.reset();
+            self.previews.reset();
         }
     }
 

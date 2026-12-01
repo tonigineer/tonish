@@ -345,33 +345,75 @@ local settings: Settings = {
         -- The indicator: when the volume or the mute of the output or the
         -- input changes, from the keys, the wheel or another app, it comes
         -- out of the right edge of the focused monitor, the output's level
-        -- above the input's, and goes back 1.5 seconds later. The wheel over
-        -- a level turns it, and a click on its icon mutes it. Over a
-        -- fullscreen window, on Hyprland, a line along the bottom edge shows
-        -- the level that changed instead.
+        -- above the input's, and goes back `indicator_duration` later. The
+        -- wheel over a level turns it, and a click on its icon mutes it. Over
+        -- a fullscreen window, on Hyprland, it shows what `fullscreen` says
+        -- instead.
         indicator = true,
 
         -- With the indicator, resting the pointer on the monitor's right edge
         -- brings it out too, for as long as the pointer stays on it.
         edge = true,
 
+        -- How long the indicator stays out after the last change, its line
+        -- too, in seconds, from 0.5 to 5.
+        indicator_duration = 1.5,
+
+        -- Where along the right edge it comes out: IndicatorPlace.Top, as
+        -- high as the bar and the corner above it leave room for;
+        -- IndicatorPlace.Middle; or IndicatorPlace.Bottom. Beside the power
+        -- menu, it hangs from the middle of the menu's side, wherever this
+        -- says.
+        indicator_place = IndicatorPlace.Middle,
+
+        -- How large its icons, meters and figures are, from 0.6 to 2 times
+        -- their size at the bar's text size. The padding below keeps its
+        -- pixels.
+        indicator_scale = 1,
+
         -- The room round the indicator's levels, and between the two, in
         -- pixels, from 0 to 24. The indicator is as deep as its levels and
         -- this room need.
         indicator_padding = 6,
 
+        -- What a change shows over a fullscreen window, on Hyprland, which
+        -- alone tells tonish of one: SoundFullscreen.Line, the line below,
+        -- out of the way of a game or a video; SoundFullscreen.Indicator, the
+        -- indicator as anywhere else, over the window; or
+        -- SoundFullscreen.Nothing, nothing until the fullscreen ends.
+        fullscreen = SoundFullscreen.Line,
+
         -- How the line over a fullscreen window looks: SoundLine.Glow, a
         -- thin line under a soft halo of its colour, which flares while the
         -- level moves; SoundLine.Segments, a segment for each `step`, lit
         -- from the left as it comes; or SoundLine.Sink, a thick line that
-        -- slides up out of the bottom edge, and sinks to half its height
-        -- when muted.
+        -- slides out of its edge, and sinks to half its height when muted.
         line = SoundLine.Glow,
+
+        -- How thick the line is, from 0.5 to 3 times its look's own
+        -- thickness. Glow's halo and the mark at 100 % keep their sizes.
+        line_thickness = 1,
+
+        -- The edge it runs along: LineEdge.Bottom or LineEdge.Top.
+        line_edge = LineEdge.Bottom,
+
+        -- How long it is, in per cent of the monitor's width, from 20 to
+        -- 100, in the middle of its edge. Shorter than the whole, its ends
+        -- are round.
+        line_length = 100,
 
         -- How fast the indicator's levels move to a change, from 100 to 800:
         -- the stiffness of the spring they move on, which never overshoots,
         -- so that it never shows a level that wasn't set.
         level_stiffness = 300,
+
+        -- The colours of the output's level and of the input's, on the
+        -- indicator and its line: the colour scheme's accent and its second
+        -- colour, "scheme"; another of the scheme's by its word, which
+        -- follows the scheme as it changes: "accent", "second", "alert",
+        -- "good", "bad" or "text"; or one of their own, "#rrggbb".
+        output_color = "scheme",
+        input_color = "scheme",
 
         -- The colour of a level past 100 % on the indicator: the colour
         -- scheme's alert, "scheme"; another of the scheme's by its word,
