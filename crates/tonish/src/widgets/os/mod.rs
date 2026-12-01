@@ -719,7 +719,6 @@ mod tests {
     /// With `os.color` at `color`, and its look's colour at `look`.
     fn os_in(color: &str, look: config::Paint) -> Os {
         let mut settings = config::Config::default().os;
-        settings.logo = "no-such-icon-anywhere".into();
         settings.color = color.into();
         settings.look.color = look;
         let symbols = Symbols::from_config(&config::Config::default());

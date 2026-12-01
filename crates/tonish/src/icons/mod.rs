@@ -85,7 +85,11 @@ fn icons() -> MutexGuard<'static, Icons> {
 /// Icon `name`, as a desktop file's `Icon=` names it, `px` physical pixels
 /// square: drawn, on its way, or missing from every theme.
 pub fn icon(name: &str, px: u32) -> Icon {
-    if name.is_empty() || px == 0 {
+    // The tests read no icon theme of the machine's, as they follow no
+    // Hyprland of its: an icon drawn on the thread arrived between two
+    // draws a test compared, sooner or later as the machine was loaded,
+    // and the themes differ from one machine to the next.
+    if name.is_empty() || px == 0 || cfg!(test) {
         return Icon::Missing;
     }
     let mut icons = icons();

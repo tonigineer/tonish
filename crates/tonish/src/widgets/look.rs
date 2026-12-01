@@ -189,17 +189,14 @@ mod tests {
     }
 
     /// The shipped settings but for `more`, a Luau table's fields, and
-    /// every widget's look, as `look`, a Luau table, has it. The OS's logo
-    /// is one no icon theme has, so that its ring and dot stand in for it
-    /// on every machine, and Bluetooth shows its device's name, which it
-    /// draws in the text's colour, as it draws its rune in the accent while
-    /// a device is connected.
+    /// every widget's look, as `look`, a Luau table, has it. Bluetooth
+    /// shows its device's name, which it draws in the text's colour, as it
+    /// draws its rune in the accent while a device is connected.
     fn looking(look: &str, more: &str) -> Config {
         let sections: Vec<String> = (KINDS.iter().map(|k| k.name))
             .filter(|&n| n != SPACER)
             .map(|name| {
                 let own = match name {
-                    "os" => r#"logo = "no-such-icon-anywhere","#,
                     "bluetooth" => "label = true,",
                     _ => "",
                 };
