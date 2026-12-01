@@ -3,16 +3,16 @@
 //! window, and know nothing of windows: a sidebar with the profile, a
 //! field that finds a setting, and the areas, from `areas/`; and beside it
 //! the area that shows, as one page that scrolls, in `scroll.rs`, each of
-//! its parts under a heading where it has several, with a strip of tabs
-//! over the page that marks them. A part is groups of rows, each a setting
-//! with a slider, a toggle, a choice, a field, or a picker of how the
-//! controls look or of the font, in `fontlist.rs`. A row shows only where
-//! it applies, and says what it does only where its label can't. The
-//! groups fill two columns where the window is wide enough, and narrow, the
-//! sidebar folds behind a button. Beside the motions' settings is an
-//! animation of what the one under the pointer changes, from `demo/`,
-//! which runs only while it is in sight. They grow with the font, by the
-//! sizes in `metrics.rs`.
+//! its parts under a heading, with a strip of tabs over the page that
+//! marks them, an area of one part's too, so that every area starts
+//! alike. A part is groups of rows, each a setting with a slider, a
+//! toggle, a choice, a field, or a picker of how the controls look or of
+//! the font, in `fontlist.rs`. A row shows only where it applies, and says
+//! what it does only where its label can't. The groups fill two columns
+//! where the window is wide enough, and narrow, the sidebar folds behind a
+//! button. Beside the motions' settings is an animation of what the one
+//! under the pointer changes, from `demo/`, which runs only while it is in
+//! sight. They grow with the font, by the sizes in `metrics.rs`.
 //!
 //! What they change goes to [`Changes`], over the user's file, and applies
 //! at once: toggles, choices and picks as they are pressed, sliders as they

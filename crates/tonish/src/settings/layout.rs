@@ -133,9 +133,9 @@ pub(super) struct Shown {
     pub(super) rows: Vec<&'static Row>,
 }
 
-/// A run of groups, laid out under everything before it: a part of an
-/// area with tabs, by its place among the area's, under its heading; or,
-/// with no part, all that shows where there are no tabs.
+/// A run of groups, laid out under everything before it: a part of the
+/// area, by its place among the area's, under its heading; or, with no
+/// part, what the search found.
 pub(super) struct Section {
     pub(super) part: Option<usize>,
     pub(super) groups: Vec<Shown>,
@@ -367,18 +367,19 @@ impl Settings {
         self.part[self.area.min(AREAS.len() - 1)].min(parts.saturating_sub(1))
     }
 
+    #[cfg(test)]
     pub(super) fn part(&self) -> &'static Part {
         &self.area().parts[self.part_index()]
     }
 
-    /// The area's parts as tabs: none for an area of one part, and none
-    /// over what the search found, which is of every area.
+    /// The area's parts as tabs, an area of one part's too, so that every
+    /// area starts alike; none over what the search found, which is of
+    /// every area.
     pub(super) fn tabs(&self) -> &'static [Part] {
-        let parts = self.area().parts;
-        if parts.len() > 1 && !self.searching() {
-            parts
-        } else {
+        if self.searching() {
             &[]
+        } else {
+            self.area().parts
         }
     }
 
@@ -408,20 +409,14 @@ impl Settings {
     }
 
     /// The groups in the main column: what the search found, while it
-    /// holds text, and else the area's, each with the rows that apply, in
-    /// a section for each part where the area has tabs. A group none of
-    /// whose rows applies is left out with them, and a section with no
-    /// group left, with its heading.
+    /// holds text, and else the area's, in a section for each part, each
+    /// with the rows that apply. A group none of whose rows applies is left
+    /// out with them, and a section with no group left, with its heading.
     pub(super) fn shown(&self) -> Vec<Section> {
         let sections = if self.searching() {
             vec![Section {
                 part: None,
                 groups: self.found(),
-            }]
-        } else if !self.tabbed() {
-            vec![Section {
-                part: None,
-                groups: self.groups_of(self.part()),
             }]
         } else {
             (self.area().parts.iter().enumerate())
@@ -589,8 +584,8 @@ impl Settings {
         }
     }
 
-    /// Where the rows show from, down the window: below the tabs where the
-    /// area has them.
+    /// Where the rows show from, down the window: below the tabs, or in
+    /// their room over what the search found, which has none.
     pub(super) fn top(&self) -> f32 {
         if self.tabbed() {
             self.m.top() + self.m.tabs() + self.m.below_tabs()
@@ -842,15 +837,14 @@ impl Settings {
 
     /// Each tab's start and end along the strip, from its start: as wide as
     /// its part's name, measured as the window was drawn, or reckoned
-    /// before, with room before the name for the mark of a widget's part.
+    /// before.
     pub(super) fn spans(&self) -> Vec<(f32, f32)> {
         let mut x = 0.0;
         (self.tabs().iter())
             .map(|t| {
                 let name = (self.widths.get(t.name).copied())
                     .unwrap_or(t.name.chars().count() as f32 * self.m.tab_char());
-                let mark = if marked(t) { TAB_MARK } else { 0.0 };
-                let span = (x, x + mark + name + 2.0 * self.m.tab_pad());
+                let span = (x, x + name + 2.0 * self.m.tab_pad());
                 x = span.1 + self.m.tab_gap();
                 span
             })
@@ -1243,7 +1237,8 @@ pub(super) fn shows_path(row: &Row) -> bool {
     !row.label.is_empty() && !row.path.contains('~') && !row.path.starts_with("session.")
 }
 
-/// Between a row's label and its path.
+/// Between a row's label and its path, and between a part's name in its
+/// heading and where the bar holds its widget.
 pub(super) const PATH_GAP: f32 = 10.0;
 
 /// Whether what shows holds motions, whose animation shows with them.
@@ -1251,13 +1246,12 @@ fn animated(shown: &[Shown]) -> bool {
     (shown.iter()).any(|s| s.rows.iter().any(|r| demo::shows(r.path)))
 }
 
-/// The room a tab keeps before its name for the mark of a widget's part.
-pub(super) const TAB_MARK: f32 = 12.0;
-
-/// Whether `part` is a widget's whole, whose tab is marked by whether the
-/// bar holds the widget: one that starts with the widget's place on the
-/// bar. Scale & Brightness, the scale's too, starts with the scale.
-pub(super) fn marked(part: &Part) -> bool {
-    part.widget.is_some()
-        && (part.groups.first()).is_some_and(|g| g.title == super::areas::group::ON_THE_BAR)
+/// The widget `part` is the whole of, whose heading says where the bar
+/// holds it: one that starts with the widget's place on the bar. Scale &
+/// Brightness, whose brightness comes after the scale of every surface,
+/// is none.
+pub(super) fn whole_widget(part: &Part) -> Option<&'static str> {
+    let first = part.groups.first()?;
+    part.widget
+        .filter(|_| first.title == super::areas::group::ON_THE_BAR)
 }

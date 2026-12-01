@@ -242,7 +242,8 @@ fn what_the_search_found_shows_every_row_s_path() {
     for (path, shows) in &found {
         assert_ne!(*shows, Some(false), "{path}");
     }
-    let mut s = showing(area("Bar"), 0, &config);
+    let mut s = Settings::default();
+    show_with(&mut s, FLOATING, "widgets.capsule.show", &config);
     let shown = paths(&mut s);
     assert!(
         shown
@@ -252,11 +253,6 @@ fn what_the_search_found_shows_every_row_s_path() {
     for (path, shows) in shown {
         assert_ne!(shows, Some(true), "{path}");
     }
-}
-
-/// Whether `r` lies inside `within`, give or take a pixel at its end.
-fn inside([c, d]: [Point; 2], [a, b]: [Point; 2]) -> bool {
-    c.x >= a.x && d.x <= b.x + 1.0 && c.y >= a.y && d.y <= b.y
 }
 
 /// Spacer Width shows in a spacer's sheet rather than in its part, but it

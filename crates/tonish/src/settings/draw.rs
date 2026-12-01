@@ -547,9 +547,8 @@ impl Settings {
     }
 
     /// A strip of the area's parts over the page, the one marked in the
-    /// accent and brighter, and a widget's part by a dot, in the accent
-    /// while the bar holds the widget. A strip wider than its room slides to
-    /// keep the tab marked in sight, and fades where it runs on.
+    /// accent and brighter. A strip wider than its room slides to keep the
+    /// tab marked in sight, and fades where it runs on.
     fn draw_tabs(&self, card: &mut Card, size: (f32, f32)) {
         if !self.tabbed() {
             return;
@@ -572,7 +571,6 @@ impl Settings {
         for (i, (tab, &(a, _))) in self.tabs().iter().zip(&spans).enumerate() {
             let ink = card.ink(emphasis(i == part, self.lit(Hit::Tab(i))));
             let x = x0 + a - slid + self.m.tab_pad();
-            let x = x + self.draw_dot(card, tab, (x, middle));
             card.write(
                 tab.name,
                 card.at(x, middle),
@@ -592,41 +590,27 @@ impl Settings {
         card.scene.set_window(shown);
     }
 
-    /// Before the name of a widget's part, on its tab and on its heading, a
-    /// dot from `x` across, level with `middle`, in the accent while the bar
-    /// holds the widget. Returns the room it takes before the name: none on
-    /// another part.
-    fn draw_dot(&self, card: &mut Card, part: &Part, (x, middle): (f32, f32)) -> f32 {
-        let Some(widget) = part.widget.filter(|_| marked(part)) else {
-            return 0.0;
-        };
-        let color = if self.place_of(widget) > 0 {
-            card.accent(1.0)
-        } else {
-            card.ink(0.25)
-        };
-        card.scene.push(Circle {
-            center: card.at(x + 3.0, middle),
-            r: 3.0,
-            color,
-        });
-        TAB_MARK
-    }
-
     /// The heading of `part`'s section of the page, in `[a, b]`: its name,
-    /// a step larger than its tab's, the dot of a widget's part before it,
-    /// and after it a faint line on to the column's end, as under the
-    /// strip.
+    /// a step larger than its tab's; after it, on a widget's part, where the
+    /// bar holds the widget, smaller and fainter, as a group's title; and a
+    /// faint line on to the column's end, as under the strip.
     fn draw_section_heading(&self, card: &mut Card, part: &Part, [a, b]: [Point; 2]) {
         let middle = (a.y + b.y) / 2.0;
-        let x = a.x + self.draw_dot(card, part, (a.x, middle));
         let size = self.m.heading_text();
-        let at = card.at(x, middle);
+        let at = card.at(a.x, middle);
         card.write(part.name, at, Align::Start, size, card.ink(0.9));
-        let start = x + card.pen.width(part.name, size) + self.m.tab_pad() * 2.0;
+        let mut end = a.x + card.pen.width(part.name, size);
+        if let Some(widget) = whole_widget(part) {
+            let (x, small) = (end + PATH_GAP, self.m.small());
+            let words = (card.pen).fit_in(Family::Sans, &self.whereabouts(widget), b.x - x, small);
+            let at = card.at(x, middle);
+            card.write(&words, at, Align::Start, small, card.ink(0.45));
+            end = x + card.pen.width(&words, small);
+        }
         // Level with the middle of the name's capitals, which sit a little
         // above the middle of its line.
         let y = card.pen.capitals(middle, size).round();
+        let start = end + self.m.tab_pad() * 2.0;
         if start < b.x {
             card.fill(rect(start, y, b.x, y + 1.0), 0.0, card.ink(0.08));
         }

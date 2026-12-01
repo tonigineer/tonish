@@ -495,7 +495,8 @@ pub(super) mod group {
     pub(in crate::settings) const WHEEL_AND_CLICKS: &str = GROUPS[4];
 }
 
-/// A part of an area, which a tab shows.
+/// A part of an area, on the area's page under its heading, which its tab
+/// glides to.
 pub(super) struct Part {
     pub(super) name: &'static str,
     pub(super) groups: &'static [Group],
@@ -504,7 +505,6 @@ pub(super) struct Part {
     pub(super) widget: Option<&'static str>,
 }
 
-/// An area with a single part shows no tabs.
 pub(super) struct Area {
     pub(super) name: &'static str,
     pub(super) symbol: Symbol,

@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use super::search::search;
 use super::*;
 use crate::icons::symbols::Symbol;
 use crate::widgets::{KINDS, SPACER};
@@ -64,7 +65,11 @@ fn every_setting_is_in_one_part_of_one_area() {
 fn every_widget_s_groups_come_in_one_order() {
     let rank = |title: &str| GROUPS.iter().position(|g| *g == title);
     let mut widgets = 0;
-    for part in AREAS.iter().flat_map(|a| a.parts).filter(|p| marked(p)) {
+    for part in AREAS
+        .iter()
+        .flat_map(|a| a.parts)
+        .filter(|p| whole_widget(p).is_some())
+    {
         let widget = part.widget.unwrap();
         widgets += 1;
         // What is its own comes between the panel's and the readings'.
@@ -152,18 +157,14 @@ fn on_the_bar_starts_with_the_widget_s_part_of_the_bar_and_its_capsule() {
     assert_eq!(placed, want);
 }
 
-/// On every area with tabs, in every window: a heading for each part, in
-/// the parts' order, across the whole column; each part's groups between
-/// its heading and the next; and more room between two parts than between
-/// two groups.
+/// On every area, in every window: a heading for each part, in the parts'
+/// order, across the whole column; each part's groups between its heading
+/// and the next; and more room between two parts than between two groups.
 #[test]
 fn every_part_of_an_area_follows_the_one_before_under_its_heading() {
     let config = Config::default();
     for size in [size(), FLOATING, NARROW] {
         for (a, area) in AREAS.iter().enumerate() {
-            if area.parts.len() == 1 {
-                continue;
-            }
             let s = showing(a, 0, &config);
             let laid = s.lay(size);
             let of = format!("{} in {size:?}", area.name);
@@ -201,75 +202,212 @@ fn every_part_of_an_area_follows_the_one_before_under_its_heading() {
     }
 }
 
-/// Its title already names its one part.
+/// The strip over every area, an area of one part's too, so that every
+/// area starts alike, with a tab for each part, its name written in it;
+/// and none over what the search found.
 #[test]
-fn an_area_of_one_part_has_no_heading_and_starts_at_its_top() {
+fn every_area_shows_its_tabs_but_over_what_the_search_found() {
+    let config = Config::default();
+    let below = m().top() + m().tabs() + m().below_tabs();
+    let mut one = Vec::new();
+    for (a, area) in AREAS.iter().enumerate() {
+        let mut s = showing(a, 0, &config);
+        let (scene, _) = drawn_in(&mut s, FLOATING, &config, &none(), IconSet::Tonish);
+        let names: Vec<_> = s.tabs().iter().map(|t| t.name).collect();
+        let parts: Vec<_> = area.parts.iter().map(|p| p.name).collect();
+        assert_eq!(names, parts);
+        assert_eq!(s.top(), below, "{}", area.name);
+        let tabs = s.tab_rects(FLOATING);
+        assert_eq!(tabs.len(), parts.len(), "{}", area.name);
+        for (i, r) in tabs {
+            let Some(at) = written(&scene, parts[i], m().label()) else {
+                continue;
+            };
+            assert!(
+                at.iter().any(|&w| inside(w, r)),
+                "{} is not written in its tab",
+                parts[i]
+            );
+        }
+        if area.parts.len() == 1 {
+            one.push(area.name);
+        }
+    }
+    assert_eq!(one, ["Bar", "Sound", "Clock", "Power", "About"]);
+    let mut s = showing(area("Clock"), 0, &config);
+    search(&mut s, "format");
+    assert!(s.tabs().is_empty() && s.tab_rects(FLOATING).is_empty());
+    assert_eq!(s.top(), m().top());
+}
+
+/// Bar, Sound, Clock, Power and About, though their title names their one
+/// part already: the page from its top, under its part's heading, right
+/// under the strip, with the part's name written in it.
+#[test]
+fn every_part_has_its_heading_a_one_part_area_s_too() {
     let config = Config::default();
     for (a, area) in AREAS.iter().enumerate() {
         if area.parts.len() > 1 {
             continue;
         }
-        let s = showing(a, 0, &config);
+        let mut s = showing(a, 0, &config);
+        let (scene, _) = drawn_in(&mut s, FLOATING, &config, &none(), IconSet::Tonish);
         let laid = s.lay(FLOATING);
-        assert!(laid.headings.is_empty(), "{}", area.name);
-        let top = (laid.groups.iter()).fold(f32::MAX, |y, (_, [g, _])| y.min(g.y));
-        assert_eq!(top, s.view(FLOATING)[0].y, "{}", area.name);
+        let [(0, heading)] = laid.headings[..] else {
+            panic!("{}: {:?}", area.name, laid.headings);
+        };
+        assert_eq!(heading[0].y, s.view(FLOATING)[0].y, "{}", area.name);
         assert_eq!(laid.start(0), 0.0);
+        let top = (laid.groups.iter()).fold(f32::MAX, |y, (_, [g, _])| y.min(g.y));
+        assert_eq!(top, heading[1].y, "{} starts under its heading", area.name);
+        let name = area.parts[0].name;
+        if let Some(at) = written(&scene, name, m().heading_text()) {
+            assert!(at.iter().any(|&w| inside(w, heading)), "{name}: {at:?}");
+        }
     }
 }
 
-/// From the GPU's heading on System, with the GPU on the bar and the disks
-/// off it: each heading in sight has its name, a step larger than a label,
-/// after its widget's dot, in the accent while the bar holds the widget,
-/// and a faint line from past the name to the column's end.
+/// From the GPU's heading on System, with the GPU on the left of the bar
+/// and the disks off it: each heading in sight has its name, a step larger
+/// than a label; after it, where the bar holds its widget, smaller and
+/// fainter; and a faint line from past them to the column's end. Nothing
+/// comes before the name, and on Appearance's first part, no widget's
+/// whole, nothing between the name and the line.
 #[test]
-fn a_part_s_heading_is_its_name_after_its_widget_s_dot_and_a_faint_line() {
+fn a_part_s_heading_is_its_name_where_the_bar_holds_its_widget_and_a_faint_line() {
     let mut config = Config::default();
     config.widgets.left = vec!["gpu".into()];
     config.widgets.center.clear();
     config.widgets.right.clear();
+    let theme = crate::theme::Theme::builtin();
+    let faint = theme.on_surface.alpha(0.08);
     let mut s = showing(area("System"), 1, &config);
     let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
-    let theme = crate::theme::Theme::builtin();
     let laid = s.lay(SCREEN);
     let [v0, v1] = s.view(SCREEN);
     let in_sight: Vec<_> = (laid.headings.iter())
         .filter(|(_, [a, b])| a.y >= v0.y && b.y <= v1.y)
+        .copied()
         .collect();
     let names: Vec<_> = in_sight
         .iter()
         .map(|(p, _)| s.area().parts[*p].name)
         .collect();
     assert_eq!(names, ["GPU", "Disks"]);
-    for &&(part, [h0, h1]) in &in_sight {
+    let mut colours = Settings::default();
+    let (plain, _) = drawn_on(&mut colours, &config, &none(), IconSet::Tonish);
+    let first = colours.lay(SCREEN).headings[0];
+    let headings =
+        (in_sight.into_iter().map(|h| (&scene, h, &s))).chain([(&plain, first, &colours)]);
+    for (scene, (part, heading), s) in headings {
         let name = s.area().parts[part].name;
-        let inside = |[a, b]: [Point; 2]| {
-            a.x >= h0.x - 1.0 && b.x <= h1.x + 1.0 && a.y >= h0.y && b.y <= h1.y
+        let words = match name {
+            "GPU" => Some("On the bar, left"),
+            "Disks" => Some("Not on the bar"),
+            _ => None,
         };
-        let ink = if name == "GPU" {
-            theme.primary.alpha(1.0)
-        } else {
-            theme.on_surface.alpha(0.25)
-        };
-        let dot = (scene.shapes.iter())
-            .find(|sh| sh.color() == ink && inside(sh.bounds()))
-            .unwrap_or_else(|| panic!("{name} has no dot"))
-            .bounds();
-        assert_eq!(dot[1].x - dot[0].x, 6.0, "{name}'s dot");
-        let faint = theme.on_surface.alpha(0.08);
-        let line = (scene.shapes.iter())
-            .find(|sh| sh.color() == faint && inside(sh.bounds()))
+        let shapes: Vec<_> = (scene.shapes.iter())
+            .filter(|sh| inside(sh.bounds(), heading))
+            .collect();
+        let line = (shapes.iter())
+            .find(|sh| sh.color() == faint)
             .unwrap_or_else(|| panic!("{name} has no line"))
             .bounds();
-        assert!((line[1].x - h1.x).abs() <= 1.0, "{name}'s line to the end");
-        let Some(at) = written(&scene, name, m().heading_text()) else {
+        assert!((line[1].x - heading[1].x).abs() <= 1.0, "{name}'s line");
+        let Some(at) = written(scene, name, m().heading_text()) else {
             continue;
         };
-        let [n0, n1] = *(at.iter().find(|&&r| inside(r)))
+        let texts = 1 + usize::from(words.is_some());
+        assert_eq!(shapes.len(), texts + 1, "{name}: only its words and line");
+        let [n0, n1] = *(at.iter().find(|&&r| inside(r, heading)))
             .unwrap_or_else(|| panic!("{name} is not written in its heading: {at:?}"));
-        assert!(n0.x >= dot[1].x && n1.x < line[0].x, "{name} between");
+        assert!(n0.x < heading[0].x + 2.0, "nothing before {name}");
+        let end = match words {
+            Some(words) => {
+                let at = written(scene, words, m().small()).unwrap_or_default();
+                let [w0, w1] = *(at.iter().find(|&&r| inside(r, heading)))
+                    .unwrap_or_else(|| panic!("{name} says not {words:?}: {at:?}"));
+                assert!(w0.x > n1.x, "{words:?} after {name}");
+                let fainter = theme.on_surface.alpha(0.45);
+                let shape = (shapes.iter())
+                    .find(|sh| sh.bounds() == [w0, w1])
+                    .expect("the words' shape");
+                assert_eq!(shape.color(), fainter, "{words:?}");
+                w1.x
+            }
+            None => n1.x,
+        };
+        assert!(end < line[0].x, "{name}'s line after its words");
     }
-    assert!(m().heading_text() > m().label());
+    assert!(m().small() < m().label() && m().label() < m().heading_text());
+}
+
+/// In the words the bar's parts and Part of the Bar name them by, and only
+/// on a part that is a widget's whole: not on Scale & Brightness, the
+/// brightness's, which starts with the scale of every surface.
+#[test]
+fn a_widget_s_heading_says_where_the_bar_holds_it() {
+    let mut config = Config::default();
+    config.widgets.left = vec!["gpu".into()];
+    config.widgets.center = vec!["clock".into()];
+    config.widgets.right = vec!["sound".into()];
+    let mut s = Settings::default();
+    s.take(&config);
+    let said = ["gpu", "clock", "sound", "disks"].map(|w| s.whereabouts(w));
+    assert_eq!(
+        said,
+        [
+            "On the bar, left",
+            "On the bar, center",
+            "On the bar, right",
+            "Not on the bar",
+        ]
+    );
+    let mut wholes = 0;
+    for part in AREAS.iter().flat_map(|a| a.parts) {
+        match whole_widget(part) {
+            Some(widget) => {
+                assert_eq!(part.widget, Some(widget));
+                wholes += 1;
+            }
+            None => assert!(
+                part.widget.is_none() || part.name == "Scale & Brightness",
+                "{} is a widget's whole",
+                part.name
+            ),
+        }
+    }
+    // All but the spacer, which has no part, and the brightness.
+    assert_eq!(wholes, KINDS.len() - 2);
+    let screens = &AREAS[area("Screens")].parts[0];
+    assert_eq!(
+        (screens.widget, whole_widget(screens)),
+        (Some("brightness"), None)
+    );
+}
+
+/// Each tab as wide as its name and the room either side of it, a widget's
+/// part's too, with its name from that room on.
+#[test]
+fn the_tabs_hold_no_room_but_for_their_names() {
+    let config = Config::default();
+    let mut s = showing(area("System"), 0, &config);
+    let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    assert_eq!(s.strip(SCREEN), 0.0, "the strip fits");
+    let tabs = s.tab_rects(SCREEN);
+    for ((part, (a, b)), (_, r)) in s.tabs().iter().zip(s.spans()).zip(tabs) {
+        let name = part.name;
+        assert!(part.widget.is_some(), "{name} is a widget's");
+        let want = s.widths[name] + 2.0 * m().tab_pad();
+        assert!((b - a - want).abs() < 0.01, "{name}: {} for {want}", b - a);
+        let Some(at) = written(&scene, name, m().label()) else {
+            continue;
+        };
+        let [n0, _] = *(at.iter().find(|&&w| inside(w, r)))
+            .unwrap_or_else(|| panic!("{name} is not written in its tab"));
+        let from = r[0].x + m().tab_pad();
+        assert!((n0.x - from).abs() < 2.0, "{name} at {} from {from}", n0.x);
+    }
 }
 
 /// Every tab of System in turn, back to the first and on again: the page
@@ -313,10 +451,7 @@ fn a_click_on_a_tab_brings_its_part_s_heading_under_the_strip_and_marks_it() {
     let clock = middle(s.area_rect(area("Clock"), size()));
     press(&mut s, clock, &config);
     assert_eq!(s.part().name, "Clock");
-    assert!(
-        s.tab_rects(size()).is_empty(),
-        "an area of one part shows no tabs"
-    );
+    assert_eq!(s.tab_rects(size()).len(), 1, "an area of one part, its tab");
     press(&mut s, system, &config);
     assert_eq!(s.area().name, "System");
     assert_eq!((s.part_index(), s.scrolled()), (part, scrolled));
@@ -859,10 +994,6 @@ fn the_tab_marked_is_whole_in_the_strip_whatever_the_window() {
                 for part in 0..area.parts.len() {
                     let mut s = showing(a, part, &config);
                     drawn_in(&mut s, window, &config, &none(), IconSet::Solar);
-                    if area.parts.len() == 1 {
-                        assert!(s.tab_rects(window).is_empty(), "{}", area.name);
-                        continue;
-                    }
                     let (x0, x1) = s.column(window);
                     let (start, end) = s.spans()[part];
                     let (_, [t0, t1]) = (s.tab_rects(window).into_iter())

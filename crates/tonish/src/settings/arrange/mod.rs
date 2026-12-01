@@ -443,6 +443,15 @@ impl Settings {
         (PLACES.iter()).position(|&(_, p)| p == part).unwrap_or(0)
     }
 
+    /// Where the bar holds widget `name`, in the words its part's heading
+    /// says it in.
+    pub(super) fn whereabouts(&self, name: &str) -> String {
+        match list_of(&self.lists, name) {
+            Some(k) => format!("On the bar, {}", NAMES[k].to_lowercase()),
+            None => "Not on the bar".to_owned(),
+        }
+    }
+
     /// Segment `i` of Part of the Bar pressed for widget `name`: the widget
     /// goes to the end of that part, or off the bar, which sets the bar's
     /// three lists together.

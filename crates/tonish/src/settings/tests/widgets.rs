@@ -749,14 +749,12 @@ fn a_click_on_a_widget_opens_its_settings_from_its_row_or_its_chip() {
             }
             let laid = s.lay(SCREEN);
             assert_eq!(s.scrolled().at, laid.start(s.part_index()), "{name}");
-            let heading = laid.headings.iter().find(|&&(p, _)| p == s.part_index());
-            if let Some(&(_, [h0, _])) = heading {
-                let [v0, _] = s.view(SCREEN);
-                let end = s.scrolled().at == laid.run.most();
-                assert!(h0.y == v0.y || (end && h0.y > v0.y), "{name}");
-            } else {
-                assert!(!s.tabbed(), "{name}");
-            }
+            let &(_, [h0, _]) = (laid.headings.iter())
+                .find(|&&(p, _)| p == s.part_index())
+                .unwrap_or_else(|| panic!("{name}'s part has no heading"));
+            let [v0, _] = s.view(SCREEN);
+            let end = s.scrolled().at == laid.run.most();
+            assert!(h0.y == v0.y || (end && h0.y > v0.y), "{name}");
         }
         clicked_on += 1;
     }

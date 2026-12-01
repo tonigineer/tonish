@@ -73,8 +73,8 @@ sizes! {
     /// The tabs' strip, and the room below it.
     tabs = 28.0;
     below_tabs = 8.0;
-    /// On the page of an area with tabs: the line of a part's heading, the
-    /// size of its name, and the room above it after the part before.
+    /// On an area's page: the line of a part's heading, the size of its
+    /// name, and the room above it after the part before.
     heading = 40.0;
     heading_text = 14.0;
     section_gap = 24.0;
