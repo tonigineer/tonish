@@ -148,3 +148,23 @@ fn the_shell_s_is_the_list_s_first_entry() {
     let blank = Response::Change(vec![("clock.look.font.family", Value::Text(String::new()))]);
     assert_eq!(press(&mut s, line(&own, 0), &config), blank);
 }
+
+/// Short of its chevron, cut with an ellipsis where the button can't hold
+/// it, as it can't hold a family such as "JetBrainsMono Nerd Font Propo".
+#[test]
+fn the_font_s_button_cuts_the_family_s_name_short_of_its_chevron() {
+    let mut config = Config::default();
+    config.font.family = "A Family Whose Name No Button Of The Window Holds".into();
+    let mut s = Settings::default();
+    let p = show_with(&mut s, size(), "font.family", &config);
+    let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    let [b0, b1] = picker_rect(&p);
+    let words: Vec<[Point; 2]> = (scene.shapes.iter())
+        .filter(|s| s.coverage().is_some())
+        .map(|s| s.bounds())
+        .filter(|[c, d]| (b0.x..b1.x).contains(&c.x) && c.y >= b0.y && d.y <= b1.y)
+        .collect();
+    assert_eq!(words.len(), 1, "{words:?}");
+    let end = words[0][1].x;
+    assert!(end <= b1.x - 24.0, "{end} past {}", b1.x - 24.0);
+}

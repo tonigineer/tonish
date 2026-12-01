@@ -197,13 +197,18 @@ impl Settings {
         let pattern = fonts::pattern(drawn, weight);
         let at = card.at(b0.x + 10.0, p.middle);
         let ink = card.ink(0.85);
+        let size = self.m.small() + 1.0;
+        // Short of the chevron: a family's name, as "JetBrainsMono Nerd
+        // Font Propo", is often wider than the button.
+        let room = (b1.x - 24.0) - (b0.x + 10.0);
+        let name = (card.pen).fit_in(Face::Named(&pattern), name, room, size);
         (card.pen).write_in(
             Face::Named(&pattern),
             card.scene,
-            name,
+            &name,
             at,
             Align::Start,
-            self.m.small() + 1.0,
+            size,
             ink,
         );
         let arrow = card.at(b1.x - 12.0, p.middle);
