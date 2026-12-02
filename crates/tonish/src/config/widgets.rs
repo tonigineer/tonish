@@ -717,8 +717,8 @@ pub struct SoundSettings {
     /// change on, which never overshoots: the stiffer, the faster.
     #[serde(deserialize_with = "sound_level_stiffness")]
     pub level_stiffness: f32,
-    /// The colour of the output's level on the indicator and its line, the
-    /// scheme's accent where it has none of its own.
+    /// The colour of the output's level on the indicator, the scheme's
+    /// accent where it has none of its own.
     #[serde(deserialize_with = "paint")]
     pub output_color: Paint,
     /// The input's, the scheme's second colour where it has none of its
@@ -729,6 +729,25 @@ pub struct SoundSettings {
     /// alert where it has none of its own.
     #[serde(deserialize_with = "paint")]
     pub amplified_color: Paint,
+    /// The line's own colours for the output's level, the input's and a
+    /// level past 100 %, which follow the scheme as the indicator's do.
+    #[serde(deserialize_with = "paint")]
+    pub line_output_color: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub line_input_color: Paint,
+    #[serde(deserialize_with = "paint")]
+    pub line_amplified_color: Paint,
+    /// The track behind the line's level, the scheme's surface where it has
+    /// none of its own.
+    #[serde(deserialize_with = "paint")]
+    pub line_track_color: Paint,
+    /// How strong the track is, in per cent.
+    #[serde(deserialize_with = "sound_line_track_opacity")]
+    pub line_track_opacity: f32,
+    /// The line's mark at 100 %, where `most` is past it: white where it has
+    /// none of its own, at 70 % of its own opacity.
+    #[serde(deserialize_with = "paint")]
+    pub line_mark_color: Paint,
     /// Each device's loudest, by the sound server's name for it, in per
     /// cent of its own full volume: what tonish shows and sets as 100 %.
     #[serde(deserialize_with = "sound_ceilings")]
@@ -814,6 +833,10 @@ fn sound_line_thickness<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error
 
 fn sound_line_length<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("line_length", 20.0, 100.0, f32::deserialize(d)?)
+}
+
+fn sound_line_track_opacity<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("line_track_opacity", 0.0, 100.0, f32::deserialize(d)?)
 }
 
 /// At 100, a press of 5 % takes two thirds of a second to come within half

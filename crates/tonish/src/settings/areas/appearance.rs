@@ -73,6 +73,15 @@ pub(in crate::settings) const AREA: Area = Area {
                             control: Control::Scheme,
                             get: |c| Value::Text(c.theme.scheme.clone()),
                         },
+                        Row {
+                            path: "theme.wallpaper",
+                            about: "In the pictures of the desktop here, a JPEG or a PNG. Blank for your wallpaper program's.",
+                            when: None,
+                            set: |c, v| c.theme.wallpaper = v.text().into(),
+                            label: "Wallpaper",
+                            control: Control::Text(crate::wallpaper::shows),
+                            get: |c| Value::Text(c.theme.wallpaper.clone()),
+                        },
                     ],
                 },
                 Group {

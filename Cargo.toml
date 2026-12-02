@@ -63,6 +63,11 @@ wayland-client = "0.31"
 # linked, as libEGL is, so that tonish runs, with the keys that are the same
 # on every layout, where there is no libxkbcommon.
 xkbcommon-dl = "0.4"
+# The wallpaper in the settings' pictures, mostly a JPEG and often a large
+# progressive one, which it decodes in pure Rust, without an image crate's
+# decoders for every other format. Its default features decode with SIMD on
+# x86 and ARM, which a picture of 4096 × 2404 is worth.
+zune-jpeg = "0.5.15"
 # The system tray, whose icons and menus apps publish on D-Bus, and the
 # notifications apps send there.
 zbus = "5"

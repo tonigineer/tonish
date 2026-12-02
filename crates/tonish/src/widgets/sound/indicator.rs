@@ -550,6 +550,44 @@ pub(crate) struct Look {
     input: Paint,
     /// A level's colour past 100 %.
     amplified: Paint,
+    line: LineColours,
+}
+
+/// The line's colours, as a monitor's settings have them. They are read at
+/// every draw with the rest of [`Look`], so that a change shows on a line
+/// already out, as the box's colours do, while its [`LineLook`] waits for
+/// its next coming out.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct LineColours {
+    output: Paint,
+    input: Paint,
+    amplified: Paint,
+    track: Paint,
+    /// From 0 to 1.
+    track_opacity: f32,
+    mark: Paint,
+}
+
+impl LineColours {
+    fn new(c: &Config) -> Self {
+        let s = &c.sound;
+        Self {
+            output: s.line_output_color,
+            input: s.line_input_color,
+            amplified: s.line_amplified_color,
+            track: s.line_track_color,
+            track_opacity: s.line_track_opacity / 100.0,
+            mark: s.line_mark_color,
+        }
+    }
+
+    /// The mark at 100 %'s colour in `t`, white where it has none of its
+    /// own, at 70 % of its own opacity.
+    fn mark(&self, t: &Theme) -> Rgba {
+        self.mark
+            .resolve(t, Rgba::from_rgb(255, 255, 255, 1.0))
+            .faded(0.7)
+    }
 }
 
 impl Look {
@@ -569,17 +607,31 @@ impl Look {
             output: c.sound.output_color,
             input: c.sound.input_color,
             amplified: c.sound.amplified_color,
+            line: LineColours::new(c),
         }
     }
 
-    /// `target`'s colour in `t`: the output's follows the scheme's accent,
-    /// and the input's its second colour, where they have none of their
-    /// own.
-    fn tone(&self, t: &Theme, target: Target) -> Rgba {
-        match target {
-            Target::Output => self.output.resolve(t, t.primary),
-            _ => self.input.resolve(t, t.secondary),
+    /// Only what `form` is drawn in, the other's colours left out, for what
+    /// tells a change of the box's look from a change of the line's: the box
+    /// takes none of the line's colours, nor the line the box's.
+    pub(crate) fn only(self, form: Form) -> Self {
+        match form {
+            Form::Columns => Self {
+                line: LineColours::default(),
+                ..self
+            },
+            Form::Line => Self {
+                output: Paint::Scheme,
+                input: Paint::Scheme,
+                amplified: Paint::Scheme,
+                ..self
+            },
         }
+    }
+
+    /// `target`'s colour on the box in `t`.
+    fn tone(&self, t: &Theme, target: Target) -> Rgba {
+        tone(t, target, [self.output, self.input])
     }
 
     /// A level's colour past 100 % in `t`, where the server amplifies what
@@ -638,6 +690,16 @@ impl Look {
             place: IndicatorPlace::Middle,
             ..self
         }
+    }
+}
+
+/// `target`'s colour in `t`, of the `output`'s and the `input`'s: the
+/// output's follows the scheme's accent, and the input's its second colour,
+/// where they have none of their own.
+fn tone(t: &Theme, target: Target, [output, input]: [Paint; 2]) -> Rgba {
+    match target {
+        Target::Output => output.resolve(t, t.primary),
+        _ => input.resolve(t, t.secondary),
     }
 }
 
@@ -1176,7 +1238,8 @@ fn draw_line(
         return;
     }
     let (share, muted) = showing.meter(target);
-    let tone = look.tone(t, target);
+    let colours = look.line;
+    let tone = tone(t, target, [colours.output, colours.input]);
     let faint = muted_fill(t, 1.0);
     let l = showing.line;
     let length = (p1.x - p0.x) * l.length;
@@ -1195,8 +1258,12 @@ fn draw_line(
         share,
         most: look.most,
         fill: tone.mix(faint, muted),
-        warn: look.amplified(t).mix(faint, muted),
-        track: t.surface.alpha(0.6),
+        warn: colours.amplified.resolve(t, t.alert).mix(faint, muted),
+        track: colours
+            .track
+            .resolve(t, t.surface)
+            .faded(colours.track_opacity),
+        mark: colours.mark(t),
     };
     match l.look {
         SoundLine::Glow => line.glow(scene, rise.min(1.0), showing.speed(target)),
@@ -1232,6 +1299,8 @@ struct Line {
     /// Past 100 %.
     warn: Rgba,
     track: Rgba,
+    /// At 100 %.
+    mark: Rgba,
 }
 
 impl Line {
@@ -1289,7 +1358,7 @@ impl Line {
     fn mark(&self, scene: &mut Scene, [u0, u1]: [f32; 2], strength: f32) {
         if self.most > 1.0 {
             let x = self.length * self.full();
-            let color = mark_color(strength);
+            let color = self.mark.faded(strength);
             scene.push(self.bar((x - 1.0, u0), (x + 1.0, u1 + STANDS), [0.0; 4], color));
         }
     }
@@ -1378,7 +1447,7 @@ impl Line {
         }
         if self.most > 1.0 {
             let x = full * (w + gap) - gap / 2.0;
-            let color = mark_color(rise.clamp(0.0, 1.0));
+            let color = self.mark.faded(rise.clamp(0.0, 1.0));
             let (from, to) = ((x - 1.0, thick + 1.0), (x + 1.0, thick + STANDS));
             scene.push(self.bar(from, to, [0.0; 4], color));
         }
@@ -1397,11 +1466,6 @@ impl Line {
         self.fill(scene, us, 0.0, strength);
         self.mark(scene, us, strength);
     }
-}
-
-/// The mark at 100 %'s colour, at `strength`.
-fn mark_color(strength: f32) -> Rgba {
-    Rgba::from_rgb(255, 255, 255, 0.7 * strength)
 }
 
 /// A box from `p0` to `p1`, its corners rounded `radii` as far as its sides
@@ -2351,11 +2415,11 @@ mod tests {
         assert_eq!(up[0], 0, "{up:?}");
     }
 
-    /// Glow at rest at `volume` up to `most` per cent, the colour past
-    /// 100 % the scheme's bad.
+    /// Glow at rest at `volume` up to `most` per cent, the line's colour
+    /// past 100 % the scheme's bad.
     fn glowing(volume: f32, most: f32) -> Picture {
         let mut c = with_line(SoundLine::Glow, most);
-        c.sound.amplified_color = Paint::Role(Role::Bad);
+        c.sound.line_amplified_color = Paint::Role(Role::Bad);
         let a = audio((volume, false), (0.8, false));
         let s = out(&c, &a, Form::Line, Some(Target::Output));
         line(&a, &s, &Look::new(&c))
@@ -2474,20 +2538,21 @@ mod tests {
         assert_eq!(top(&line(&muted, &s, &look)), Some(h - 3));
     }
 
-    /// Set to the scheme's bad, the line and the column take it past
-    /// 100 %, in place of the alert.
+    /// The box's set to the scheme's bad and the line's to its good, each
+    /// takes its own past 100 %, in place of the alert.
     #[test]
     fn past_100_takes_the_colour_its_setting_gives_on_the_line_and_the_columns() {
         let t = Theme::builtin();
         assert_ne!(t.bad, t.alert);
         let mut c = with_line(SoundLine::Glow, 150.0);
         c.sound.amplified_color = Paint::Role(Role::Bad);
+        c.sound.line_amplified_color = Paint::Role(Role::Good);
         let look = Look::new(&c);
         let a = audio((1.2, false), (0.8, false));
         let s = out(&c, &a, Form::Line, Some(Target::Output));
         let p = line(&a, &s, &look);
         let y = on_line(&p, SoundLine::Glow);
-        assert!(shows(pixel(&p, 1400.0, y), t.bad));
+        assert!(shows(pixel(&p, 1400.0, y), t.good));
         let s = out(&c, &a, Form::Columns, None);
         let (p, ..) = columns(&a, &s, &look);
         let (x, top, bottom) = output_meter(&laid(&s, &look));
@@ -2495,14 +2560,18 @@ mod tests {
         assert!(shows(pixel(&p, x, level + 2.0), t.bad));
     }
 
-    /// The output's level in the scheme's good and the input's in a colour
-    /// of its own, low on their meters and along the line.
+    /// On the box, the output's level in the scheme's good and the input's
+    /// in a colour of its own, low on their meters; along the line, the
+    /// output's in the scheme's bad and the input's in another of its own,
+    /// which the box's colours don't reach.
     #[test]
     fn the_levels_take_their_own_colours_on_the_box_and_on_the_line() {
         let t = Theme::builtin();
-        let own = Rgba::from_hex(0x3cb4a0, 1.0);
+        let (own, line_own) = (Rgba::from_hex(0x3cb4a0, 1.0), Rgba::from_hex(0xd08770, 1.0));
         let mut c = with_line(SoundLine::Sink, 100.0);
         (c.sound.output_color, c.sound.input_color) = (Paint::Role(Role::Good), Paint::Own(own));
+        (c.sound.line_output_color, c.sound.line_input_color) =
+            (Paint::Role(Role::Bad), Paint::Own(line_own));
         let look = Look::new(&c);
         let a = audio((0.6, false), (0.8, false));
         let s = out(&c, &a, Form::Columns, None);
@@ -2513,11 +2582,57 @@ mod tests {
             let at = pixel(&p, (p0.x + p1.x) / 2.0, p1.y - 6.0);
             assert!(shows(at, color), "{at:?} for {color:?}");
         }
-        for (target, color) in [(Target::Output, t.good), (Target::Input, own)] {
+        for (target, color) in [(Target::Output, t.bad), (Target::Input, line_own)] {
             let s = out(&c, &a, Form::Line, Some(target));
             let p = line(&a, &s, &look);
             let at = pixel(&p, 100.0, on_line(&p, SoundLine::Sink));
             assert!(shows(at, color), "{target:?}: {at:?} for {color:?}");
+        }
+    }
+
+    /// Sink at half, up to 100 %, at rest: the track's pixel past the fill,
+    /// on its own, the surface at 60 % as shipped, and a colour of its own
+    /// at its own strength, or nothing at none.
+    #[test]
+    fn the_track_is_drawn_in_its_colour_at_its_strength() {
+        let t = Theme::builtin();
+        let own = Rgba::from_hex(0x3cb4a0, 1.0);
+        let track = |color: Paint, opacity: f32| {
+            let mut c = with_line(SoundLine::Sink, 100.0);
+            (c.sound.line_track_color, c.sound.line_track_opacity) = (color, opacity);
+            let a = audio((0.5, false), (0.8, false));
+            let s = out(&c, &a, Form::Line, Some(Target::Output));
+            let p = line(&a, &s, &Look::new(&c));
+            pixel(&p, 1500.0, on_line(&p, SoundLine::Sink))
+        };
+        let shipped = track(Paint::Scheme, 60.0);
+        assert!(tinted(shipped, t.surface), "{shipped:?}");
+        assert!(shipped[3].abs_diff(153) <= 1, "{shipped:?}");
+        let set = track(Paint::Own(own), 40.0);
+        assert!(tinted(set, own), "{set:?}");
+        assert!(set[3].abs_diff(102) <= 1, "{set:?}");
+        assert_eq!(track(Paint::Own(own), 0.0)[3], 0);
+    }
+
+    /// Sink at 120 % of up to 150 %, at rest: the mark where it stands out
+    /// past the line, white as shipped and a colour of its own as set,
+    /// each at 70 %.
+    #[test]
+    fn the_mark_is_drawn_in_its_colour_at_70_per_cent() {
+        let own = Rgba::from_hex(0x3cb4a0, 1.0);
+        let mark = |color: Paint| {
+            let mut c = with_line(SoundLine::Sink, 150.0);
+            c.sound.line_mark_color = color;
+            let a = audio((1.2, false), (0.8, false));
+            let s = out(&c, &a, Form::Line, Some(Target::Output));
+            let p = line(&a, &s, &Look::new(&c));
+            pixel(&p, 1280.0, p.h as f32 - SINK.0 - STANDS / 2.0)
+        };
+        let white = Rgba::from_rgb(255, 255, 255, 1.0);
+        for (color, want) in [(Paint::Scheme, white), (Paint::Own(own), own)] {
+            let px = mark(color);
+            assert!(tinted(px, want), "{px:?} for {want:?}");
+            assert!(px[3].abs_diff(179) <= 1, "{px:?}");
         }
     }
 

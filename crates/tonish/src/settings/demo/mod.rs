@@ -17,13 +17,14 @@ mod motion;
 #[cfg(test)]
 mod tests;
 
-use renderer::{Point, Rect, Rgba, RoundedRect, Scene, Shape};
+use renderer::{Bitmap, Point, Rect, Rgba, RoundedRect, Scene, Shape};
 
 use super::areas::{Control, Row};
 use crate::changes::Value;
 use crate::config::Config;
 use crate::panel::Orientation;
 use crate::theme::Theme;
+use crate::wallpaper::{self, Piece};
 use crate::widgets::{Align, Pen};
 
 /// The line over each picture, which names it, the one under them, which
@@ -43,6 +44,33 @@ pub(super) fn desk(t: &Theme) -> Rgba {
 /// A bezel's colour: the card's the settings are on, apart from that card.
 pub(super) fn bezel(t: &Theme) -> Rgba {
     t.surface.mix(t.on_surface, 0.06)
+}
+
+/// The wallpaper's part `part` of the monitor, in tonish's pixels, over the
+/// box `[p0, p1]` on `scene`, `scale` physical pixels to one of tonish's,
+/// its corners rounded `round`, faded in by `fade`. Returns whether it was
+/// drawn: until its piece arrives, or without a wallpaper, the picture
+/// paints what it would without one. A piece appears without a cross-fade,
+/// which would ask for frames of its own for that one moment.
+pub(super) fn wallpaper(
+    scene: &mut Scene,
+    [p0, p1]: [Point; 2],
+    part: [Point; 2],
+    scale: f32,
+    round: f32,
+    fade: f32,
+) -> bool {
+    // From the box's size rather than its corners' pixels, so that the
+    // piece keeps its size as the page scrolls by parts of a pixel.
+    let px = |v: f32| (v * scale).round().max(0.0) as usize;
+    let size = (px(p1.x - p0.x), px(p1.y - p0.y));
+    match wallpaper::piece(part, size, round * scale) {
+        Piece::Ready(pixmap) => {
+            scene.push(Bitmap::new(pixmap, p0, scale, fade));
+            true
+        }
+        Piece::Coming | Piece::None => false,
+    }
 }
 
 /// How high a demo `width` wide is: two rows of two pictures, each shaped
@@ -126,12 +154,18 @@ impl Ctx<'_, '_> {
         });
     }
 
-    /// The desk over the whole stage, for a picture that is not of the
-    /// monitor.
-    fn backdrop(&mut self) {
+    /// What `v` shows of the monitor over the whole stage: the wallpaper
+    /// on the desk, which shows until it arrives, without one, and past the
+    /// monitor's edges.
+    fn backdrop(&mut self, v: View) {
         let [a, b] = self.stage;
         let color = self.desk();
         self.rect((a.x, a.y), (b.x, b.y), color);
+        let part = [
+            Point::new(0.0, 0.0),
+            Point::new((b.x - a.x) / v.s, (b.y - a.y) / v.s),
+        ];
+        wallpaper(self.scene, self.stage, part, self.pen.scale, 0.0, self.fade);
     }
 
     fn desk(&self) -> Rgba {

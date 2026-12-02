@@ -5,6 +5,7 @@
 //! large it was last drawn and which monitor it is on.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::time::Instant;
 
 use engine::{Button, Cursor, Key, On, OutputId, Paint, Redraw, Scroll, WindowSpec};
@@ -16,9 +17,9 @@ use super::app::zoom_notches;
 use super::{DEMO_FPS, Monitor, Shell};
 use crate::icons::symbols::Symbols;
 use crate::ipc::SettingsAction;
-use crate::settings;
 use crate::widgets::Pen;
 use crate::widgets::graph::SLIDE_EVERY;
+use crate::{settings, wallpaper};
 
 /// The window's class behind the engine's prefix, `tonish-settings`, which
 /// a compositor's window rules name, such as one that floats it.
@@ -101,6 +102,7 @@ impl Shell {
         }
         info!("settings closed");
         self.settings.cancel();
+        wallpaper::forget();
     }
 
     /// The answer to a message to the settings.
@@ -149,6 +151,15 @@ impl Shell {
         let Some(m) = monitor_of(&self.monitors, w.output) else {
             return;
         };
+        let screen = m.size();
+        let pixels = |v: f32| (v * paint.scale).round() as usize;
+        let folder = self.file.as_deref().and_then(Path::parent);
+        wallpaper::aim(wallpaper::Wanted {
+            monitor: m.output.name.clone(),
+            screen,
+            pixels: (pixels(screen.0), pixels(screen.1)),
+            set: wallpaper::set_path(&m.config.theme.wallpaper, folder),
+        });
         self.fonts.choose(&m.config.font);
         let now = Zoned::now();
         let mut pen = Pen {
@@ -170,7 +181,7 @@ impl Shell {
             rect,
             1.0,
             &m.config,
-            m.size(),
+            screen,
             &self.changes,
             &mut pen,
             paint.time,

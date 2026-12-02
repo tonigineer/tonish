@@ -137,7 +137,7 @@ pub(in crate::settings) const AREA: Area = Area {
                         },
                         Row {
                             path: "sound.level_stiffness",
-                            about: "On the indicator and its line.",
+                            about: "And its line's.",
                             when: Some(|c| c.sound.indicator),
                             set: |c, v| c.sound.level_stiffness = v.number(),
                             label: "Level Speed",
@@ -146,7 +146,7 @@ pub(in crate::settings) const AREA: Area = Area {
                         },
                         Row {
                             path: "sound.output_color",
-                            about: "On the indicator and its line.",
+                            about: "",
                             when: Some(|c| c.sound.indicator),
                             set: |c, v| {
                                 c.sound.output_color =
@@ -158,7 +158,7 @@ pub(in crate::settings) const AREA: Area = Area {
                         },
                         Row {
                             path: "sound.input_color",
-                            about: "On the indicator and its line.",
+                            about: "",
                             when: Some(|c| c.sound.indicator),
                             set: |c, v| {
                                 c.sound.input_color =
@@ -170,7 +170,7 @@ pub(in crate::settings) const AREA: Area = Area {
                         },
                         Row {
                             path: "sound.amplified_color",
-                            about: "On the indicator and its line.",
+                            about: "",
                             when: Some(|c| c.sound.indicator),
                             set: |c, v| {
                                 c.sound.amplified_color =
@@ -281,6 +281,75 @@ pub(in crate::settings) const AREA: Area = Area {
                             label: "Length",
                             control: slider(20.0, 100.0, 5.0, "%"),
                             get: |c| Value::Number(c.sound.line_length),
+                        },
+                        Row {
+                            path: "sound.line_output_color",
+                            about: "",
+                            when: Some(line_shows),
+                            set: |c, v| {
+                                c.sound.line_output_color = config::parse_paint(v.text())
+                                    .unwrap_or(c.sound.line_output_color)
+                            },
+                            label: "Output",
+                            control: Control::Paint("accent"),
+                            get: |c| Value::Text(config::paint_text(c.sound.line_output_color)),
+                        },
+                        Row {
+                            path: "sound.line_input_color",
+                            about: "",
+                            when: Some(line_shows),
+                            set: |c, v| {
+                                c.sound.line_input_color = config::parse_paint(v.text())
+                                    .unwrap_or(c.sound.line_input_color)
+                            },
+                            label: "Input",
+                            control: Control::Paint("second"),
+                            get: |c| Value::Text(config::paint_text(c.sound.line_input_color)),
+                        },
+                        Row {
+                            path: "sound.line_amplified_color",
+                            about: "",
+                            when: Some(line_shows),
+                            set: |c, v| {
+                                c.sound.line_amplified_color = config::parse_paint(v.text())
+                                    .unwrap_or(c.sound.line_amplified_color)
+                            },
+                            label: "Past 100 %",
+                            control: Control::Paint("alert"),
+                            get: |c| Value::Text(config::paint_text(c.sound.line_amplified_color)),
+                        },
+                        Row {
+                            path: "sound.line_track_color",
+                            about: "Behind the level.",
+                            when: Some(line_shows),
+                            set: |c, v| {
+                                c.sound.line_track_color = config::parse_paint(v.text())
+                                    .unwrap_or(c.sound.line_track_color)
+                            },
+                            label: "Track",
+                            control: Control::Paint("surface"),
+                            get: |c| Value::Text(config::paint_text(c.sound.line_track_color)),
+                        },
+                        Row {
+                            path: "sound.line_track_opacity",
+                            about: "",
+                            when: Some(line_shows),
+                            set: |c, v| c.sound.line_track_opacity = v.number(),
+                            label: "Track Strength",
+                            control: slider(0.0, 100.0, 5.0, "%"),
+                            get: |c| Value::Number(c.sound.line_track_opacity),
+                        },
+                        Row {
+                            path: "sound.line_mark_color",
+                            about: "Shows where Loudest is above 100 %.",
+                            when: Some(line_shows),
+                            set: |c, v| {
+                                c.sound.line_mark_color =
+                                    config::parse_paint(v.text()).unwrap_or(c.sound.line_mark_color)
+                            },
+                            label: "Mark at 100 %",
+                            control: Control::Paint("#ffffff"),
+                            get: |c| Value::Text(config::paint_text(c.sound.line_mark_color)),
                         },
                     ],
                 },

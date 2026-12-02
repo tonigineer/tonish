@@ -116,6 +116,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             scheme: "Tonish".into(),
             mode: Mode::Auto,
             palette: Vec::new(),
+            wallpaper: String::new(),
         },
         launcher: LauncherSettings {
             capsule: false,
@@ -276,6 +277,12 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             output_color: Paint::Scheme,
             input_color: Paint::Scheme,
             amplified_color: Paint::Scheme,
+            line_output_color: Paint::Scheme,
+            line_input_color: Paint::Scheme,
+            line_amplified_color: Paint::Scheme,
+            line_track_color: Paint::Scheme,
+            line_track_opacity: 60.0,
+            line_mark_color: Paint::Scheme,
             ceilings: BTreeMap::new(),
         },
         brightness: BrightnessSettings {
@@ -469,7 +476,7 @@ fn the_shipped_file_sets_every_setting() {
             "workspaces"
         ]
     );
-    let theme = ["mode", "palette", "scheme"];
+    let theme = ["mode", "palette", "scheme", "wallpaper"];
     assert_eq!(keys(&shipped.get("theme").unwrap()), theme);
     let os = ["capsule", "color", "logo", "look"];
     assert_eq!(keys(&shipped.get("os").unwrap()), os);
@@ -608,9 +615,15 @@ fn the_shipped_file_sets_every_setting() {
         "input_color",
         "level_stiffness",
         "line",
+        "line_amplified_color",
         "line_edge",
+        "line_input_color",
         "line_length",
+        "line_mark_color",
+        "line_output_color",
         "line_thickness",
+        "line_track_color",
+        "line_track_opacity",
         "look",
         "most",
         "output_color",
@@ -944,6 +957,7 @@ fn checked(name: &str, inside: [f32; 2], outside: [&str; 2], range: &str) {
             "indicator_scale" => sound.indicator_scale,
             "line_thickness" => sound.line_thickness,
             "line_length" => sound.line_length,
+            "line_track_opacity" => sound.line_track_opacity,
             _ => unreachable!("{name} is none of the ranges tested"),
         };
         assert_eq!(got, value, "{name}");
@@ -969,6 +983,16 @@ fn the_indicator_s_duration_and_size_are_checked_against_their_ranges() {
 fn the_line_s_thickness_and_length_are_checked_against_their_ranges() {
     checked("line_thickness", [0.5, 3.0], ["0.4", "3.1"], "0.5 to 3");
     checked("line_length", [20.0, 100.0], ["19", "101"], "20 to 100");
+}
+
+#[test]
+fn the_line_s_track_opacity_is_checked_against_its_range() {
+    checked(
+        "line_track_opacity",
+        [0.0, 100.0],
+        ["-1", "101"],
+        "0 to 100",
+    );
 }
 
 /// By the sound server's name for a device, which has dots and dashes in

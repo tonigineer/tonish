@@ -106,6 +106,7 @@ export type Settings = {
         scheme: string?,
         mode: Mode?,
         palette: { string }?,
+        wallpaper: string?,
     }?,
     bar: {
         orientation: Orientation?,
@@ -298,6 +299,12 @@ export type Settings = {
         output_color: string?,
         input_color: string?,
         amplified_color: string?,
+        line_output_color: string?,
+        line_input_color: string?,
+        line_amplified_color: string?,
+        line_track_color: string?,
+        line_track_opacity: number?,
+        line_mark_color: string?,
         ceilings: { [string]: number }?,
     }?,
     brightness: {

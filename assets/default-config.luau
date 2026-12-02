@@ -74,6 +74,15 @@ local settings: Settings = {
         -- colour of the traffic's or the updates'. The settings keep a
         -- colour among yours, and take it out again.
         palette = {},
+
+        -- The picture the settings' pictures of the desktop show, such as
+        -- "~/Pictures/wall.jpg", a JPEG or a PNG: their previews of the
+        -- sound's indicator and the animations of the panels' motions. A
+        -- path that doesn't start at / or ~ is from this file's folder.
+        -- "" shows the picture your wallpaper program shows on the
+        -- settings' monitor, where it is skwd, awww, swww, hyprpaper or
+        -- swaybg, which the settings read again each time they open.
+        wallpaper = "",
     },
 
     -- The bar along an edge of every monitor.
@@ -407,11 +416,11 @@ local settings: Settings = {
         -- so that it never shows a level that wasn't set.
         level_stiffness = 300,
 
-        -- The colours of the output's level and of the input's, on the
-        -- indicator and its line: the colour scheme's accent and its second
-        -- colour, "scheme"; another of the scheme's by its word, which
-        -- follows the scheme as it changes: "accent", "second", "alert",
-        -- "good", "bad" or "text"; or one of their own, "#rrggbb".
+        -- The colours of the output's level and of the input's on the
+        -- indicator: the colour scheme's accent and its second colour,
+        -- "scheme"; another of the scheme's by its word, which follows the
+        -- scheme as it changes: "accent", "second", "alert", "good", "bad"
+        -- or "text"; or one of their own, "#rrggbb".
         output_color = "scheme",
         input_color = "scheme",
 
@@ -420,6 +429,25 @@ local settings: Settings = {
         -- which follows the scheme as it changes: "accent", "second",
         -- "good", "bad" or "text"; or one of its own, "#rrggbb".
         amplified_color = "scheme",
+
+        -- The line's own colours, over a fullscreen window, as the
+        -- indicator's above: the output's level, the input's and a level
+        -- past 100 %, the colour scheme's accent, its second colour and its
+        -- alert for "scheme".
+        line_output_color = "scheme",
+        line_input_color = "scheme",
+        line_amplified_color = "scheme",
+
+        -- The track behind the line's level: the colour scheme's surface,
+        -- "scheme", or another colour as above; and how strong it is, in per
+        -- cent, from 0, none, to 100.
+        line_track_color = "scheme",
+        line_track_opacity = 60,
+
+        -- The line's mark at 100 %, where `most` is above 100: white,
+        -- "scheme", or another colour as above, drawn at 70 % of its
+        -- strength.
+        line_mark_color = "scheme",
 
         -- Each device's loudest, which tonish shows and sets as 100 %, in
         -- per cent of the device's own full volume, from 1 to 100, by the

@@ -41,8 +41,9 @@ pub(super) enum Control {
     /// A colour from a few, each a swatch, by its name and how the settings
     /// write it.
     Colors(&'static [(&'static str, &'static str)]),
-    /// A colour that follows the scheme's role named, or is one of its own
-    /// picked from a sheet of colours.
+    /// A colour that follows the scheme's colour named, as
+    /// [`scheme_colour`](super::paints::scheme_colour) reads the name, or
+    /// is one of its own picked from a sheet of colours.
     Paint(&'static str),
     /// A badge's colour, as [`Control::Paint`] is one, shown on a tile that
     /// holds the badge on its icon as the bar draws it, and named on one

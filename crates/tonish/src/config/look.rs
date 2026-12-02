@@ -21,6 +21,9 @@ pub struct ThemeSetting {
     pub mode: Mode,
     #[serde(deserialize_with = "palette")]
     pub palette: Vec<Rgba>,
+    /// The picture the settings' pictures of the desktop show, or blank for
+    /// the one the wallpaper program that runs shows.
+    pub wallpaper: String,
 }
 
 /// Light or dark, or as the desktop prefers.

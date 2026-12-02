@@ -588,6 +588,27 @@ fn the_badge_s_button_names_its_colour() {
     }
 }
 
+/// The line's Track and its mark at 100 % follow the scheme by colours no
+/// paint setting names, the surface and white, which their first swatch
+/// shows.
+#[test]
+fn the_track_s_scheme_swatch_is_the_surface_and_the_mark_s_white() {
+    let theme = Theme::builtin();
+    let white = Rgba::from_rgb(255, 255, 255, 1.0);
+    for (path, color) in [
+        ("sound.line_track_color", theme.surface),
+        ("sound.line_mark_color", white),
+    ] {
+        let config = Config::default();
+        let mut s = Settings::default();
+        let p = show_with(&mut s, size(), path, &config);
+        let (scene, _) = drawn_with_icons(&mut s, &config, |_| {});
+        let (swatch, _) = paint_rects(&p);
+        let shown = (scene.shapes.iter()).any(|s| s.color() == color && inside(s.bounds(), swatch));
+        assert!(shown, "{path}: {color:?}");
+    }
+}
+
 /// Short of its chevron, cut with an ellipsis where the button can't hold
 /// them, as it can't hold "Second, the scheme's" in a monospace font.
 #[test]

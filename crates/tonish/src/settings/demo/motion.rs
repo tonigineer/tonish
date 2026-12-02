@@ -85,7 +85,7 @@ fn goo(
 fn track(ctx: &mut Ctx, reach: f32) -> (View, f32) {
     let t = ctx.c.bar.thickness;
     let v = ctx.strip(t + reach + OFF.1 + 24.0, OFF.0 + 120.0);
-    ctx.backdrop();
+    ctx.backdrop(v);
     (v, t)
 }
 

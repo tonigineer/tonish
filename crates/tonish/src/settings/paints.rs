@@ -25,6 +25,17 @@ use crate::theme::Theme;
 use crate::widgets::Align;
 use crate::widgets::icon_badge::{self, Inside};
 
+/// The colour a paint row whose scheme's colour is `role` shows while it
+/// follows the scheme: the role's, a colour of its own, or the surface's,
+/// which the line's track takes and no paint setting names, since a colour
+/// set to the bar's own would not show on it.
+pub(super) fn scheme_colour(theme: &Theme, role: &str) -> Rgba {
+    match role {
+        "surface" => theme.surface,
+        _ => theme.role(role).unwrap_or(theme.on_surface),
+    }
+}
+
 /// The button's width, beside the scheme's swatch.
 pub(super) const BUTTON_W: f32 = 64.0;
 const CELL: f32 = 26.0;
@@ -320,7 +331,7 @@ impl Settings {
     /// one of the scheme's others or its own, ringed while it has one.
     pub(super) fn draw_paint(&self, card: &mut Card, p: &Placed, role: &str, value: &Value) {
         let theme = card.pen.theme;
-        let scheme = theme.role(role).unwrap_or(theme.on_surface);
+        let scheme = scheme_colour(theme, role);
         let own = match parse_paint(value.text()).unwrap_or_default() {
             Paint::Scheme => None,
             Paint::Role(role) => Some(role.of(theme)),

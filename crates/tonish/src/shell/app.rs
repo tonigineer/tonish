@@ -131,6 +131,9 @@ impl App for Shell {
         } else if self.fonts.arrived() {
             self.redraw_window();
         }
+        if crate::wallpaper::arrived() {
+            self.redraw_window();
+        }
         self.refresh_about();
         self.slide_window();
         if crate::widgets::tray::changed() {

@@ -209,3 +209,101 @@ fn the_pictures_compared_show_at_one_size_the_farthest_s() {
     let shown = pictures(wobble, &c, SCREEN, Some(1.6), None);
     assert_eq!(farthest(wobble, &c, &shown), c.animation.detaching.distance);
 }
+
+// ── The wallpaper ───────────────────────────────────────────────────────────
+
+/// Has the pictures show a wallpaper whose colour says where on the
+/// monitor each of its pixels is: red across, from 0 at the left side to
+/// 255 at the right, and green down.
+fn pretend_wallpaper() {
+    wallpaper::pretend_picture((480, 270), SCREEN, |x, y| {
+        [(x * 255 / 479) as u8, (y * 255 / 269) as u8, 0, 255]
+    });
+}
+
+/// A picture as drawn: its corner, its size in pixels, and where on the
+/// monitor of [`pretend_wallpaper`] its first and last pixels are, in
+/// tonish's pixels.
+type Shown = (Point, (usize, usize), [(f32, f32); 2]);
+
+/// Each picture larger than an icon in `scene`.
+fn wallpapers(scene: &Scene) -> Vec<Shown> {
+    (scene.shapes.iter())
+        .filter_map(|s| {
+            let px = s.pixels().filter(|px| px.size.0.min(px.size.1) > 32)?;
+            let on = |i: usize| {
+                let (r, g) = (px.rgba[i * 4], px.rgba[i * 4 + 1]);
+                (r as f32 / 255.0 * SCREEN.0, g as f32 / 255.0 * SCREEN.1)
+            };
+            let last = px.size.0 * px.size.1 - 1;
+            Some((s.bounds()[0], px.size, [on(0), on(last)]))
+        })
+        .collect()
+}
+
+/// Inside its bezel, under its bar and panel, each picture shows the part
+/// of the monitor its view holds, from its top left corner, at one scale
+/// across and down, and short of the monitor's middle, the more of it the
+/// further its panel is pulled; the presets' each the same.
+#[test]
+fn a_motion_s_picture_shows_the_part_of_the_wallpaper_its_view_holds() {
+    pretend_wallpaper();
+    let [a, b] = frame();
+    for (path, count) in [("animation.wobble.amount", 1), ("animation", 4)] {
+        let scene = drawn(row(path), &Config::default(), 1.0, None, None);
+        let shown = wallpapers(&scene);
+        assert_eq!(shown.len(), count, "{path}");
+        let (at, size, [first, last]) = shown[0];
+        let stage = Point::new(a.x + BEZEL, a.y + LEGEND + BEZEL);
+        assert!((at.x - stage.x).abs() <= 0.5 && (at.y - stage.y).abs() <= 0.5);
+        assert!(at.x + (size.0 as f32) < b.x, "{path}: {at:?} {size:?}");
+        assert!(first.0 < 8.0 && first.1 < 8.0, "{path}: {first:?}");
+        let (across, down) = (last.0 / size.0 as f32, last.1 / size.1 as f32);
+        assert!((across / down - 1.0).abs() < 0.1, "{path}: {across} {down}");
+        assert!(last.0 < SCREEN.0 / 2.0, "{path}: {last:?}");
+        let same = shown
+            .iter()
+            .all(|&(_, s, ends)| (s, ends) == (size, [first, last]));
+        assert!(same, "{path}: {shown:?}");
+    }
+    // A panel pulled further needs a view of more of the monitor.
+    let near = drawn(
+        row("animation.wobble.amount"),
+        &Config::default(),
+        1.0,
+        None,
+        None,
+    );
+    let [_, far] = extremes(row("animation.detaching.distance"));
+    let far = drawn(row("animation.wobble.amount"), &far, 1.0, None, None);
+    let [(_, _, [_, near]), (_, _, [_, far])] = [wallpapers(&near)[0], wallpapers(&far)[0]];
+    assert!(
+        far.0 > near.0 + 50.0 && far.1 > near.1 + 50.0,
+        "{near:?} {far:?}"
+    );
+}
+
+/// Without a wallpaper, each picture lies on the desk over its whole
+/// stage, with no picture over it.
+#[test]
+fn without_a_wallpaper_a_motion_s_picture_keeps_the_desk() {
+    let [a, _] = frame();
+    let desk = with_pen(|pen| desk(pen.theme));
+    let scene = drawn(
+        row("animation.wobble.amount"),
+        &Config::default(),
+        1.0,
+        None,
+        None,
+    );
+    assert!(wallpapers(&scene).is_empty());
+    let stage = Point::new(a.x + BEZEL, a.y + LEGEND + BEZEL);
+    let on_desk = (scene.shapes.iter()).any(|s| {
+        let [p0, p1] = s.bounds();
+        s.color() == desk
+            && (p0.x - stage.x).abs() < 0.5
+            && (p0.y - stage.y).abs() < 0.5
+            && p1.x > p0.x + 100.0
+    });
+    assert!(on_desk);
+}

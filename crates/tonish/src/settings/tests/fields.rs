@@ -96,3 +96,41 @@ fn a_press_elsewhere_sets_what_a_field_says_and_the_panel_s_lines_keep_their_bre
         )])
     );
 }
+
+/// Under the Wallpaper field, what the pictures show as the thread found
+/// it, whatever the field says: the picture set, one a program shows, one
+/// tonish can't read, none, or that it is still looking.
+#[test]
+fn the_wallpaper_s_field_says_what_was_found_or_that_none_was() {
+    use crate::wallpaper::{self, Found, Program, Source};
+    let config = Config::default();
+    let skwd = Source::Program(Program::Skwd);
+    for (found, said) in [
+        (
+            Found::Looking,
+            "Shows your wallpaper, once tonish has found it",
+        ),
+        (
+            Found::Picture(Source::Set, "/data/walls/a.jpg".into()),
+            "Shows /data/…/a.jpg",
+        ),
+        (
+            Found::Picture(skwd, "/data/walls/neon.jpg".into()),
+            "Shows /data/…/neon.jpg, from skwd",
+        ),
+        (
+            Found::Unreadable(Source::Set, "/data/walls/a.webp".into()),
+            "Shows plain colours: tonish can't read a.webp",
+        ),
+        (Found::None, "Shows plain colours: no wallpaper found"),
+    ] {
+        wallpaper::pretend_found(found);
+        let mut s = Settings::default();
+        let p = show(&mut s, "theme.wallpaper");
+        let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+        let [a, b] = field_rect(&p);
+        let under = rect(a.x, b.y, b.x, b.y + 30.0);
+        let at = written(&scene, said, m().small()).unwrap_or_default();
+        assert!(at.iter().any(|&r| inside(r, under)), "{said}: {at:?}");
+    }
+}

@@ -1233,6 +1233,12 @@ fn the_indicator_s_rows_are_in_its_tab_and_the_line_s_in_its_own() {
         "sound.line_thickness",
         "sound.line_edge",
         "sound.line_length",
+        "sound.line_output_color",
+        "sound.line_input_color",
+        "sound.line_amplified_color",
+        "sound.line_track_color",
+        "sound.line_track_opacity",
+        "sound.line_mark_color",
         "sound.~line_preview",
     ] {
         assert_eq!(place(path), (sound, 2), "{path}");
@@ -1309,11 +1315,17 @@ fn the_indicator_s_rows_set_its_duration_place_size_and_colours() {
     }
 }
 
-const LINE_ROWS: [&str; 4] = [
+const LINE_ROWS: [&str; 10] = [
     "sound.line",
     "sound.line_thickness",
     "sound.line_edge",
     "sound.line_length",
+    "sound.line_output_color",
+    "sound.line_input_color",
+    "sound.line_amplified_color",
+    "sound.line_track_color",
+    "sound.line_track_opacity",
+    "sound.line_mark_color",
 ];
 
 /// As Shows sets it: set in under Shows, which shows whatever it says, so
@@ -1373,6 +1385,54 @@ fn the_line_s_rows_set_its_thickness_edge_and_length() {
             Value::Text(word.into())
         );
     }
+}
+
+/// Output, Input, Past 100 %, Track and the mark's each by the scheme's
+/// colour its swatch shows, another of its colours or one of its own, a
+/// wrong one leaving it as it was; and Track Strength in per cent.
+#[test]
+fn the_line_s_colour_rows_set_its_colours_and_its_track_s_strength() {
+    let mut config = Config::default();
+    let own = Paint::Own(renderer::Rgba::from_hex(0x3cb4a0, 1.0));
+    for (path, role) in [
+        ("sound.line_output_color", "accent"),
+        ("sound.line_input_color", "second"),
+        ("sound.line_amplified_color", "alert"),
+        ("sound.line_track_color", "surface"),
+        ("sound.line_mark_color", "#ffffff"),
+    ] {
+        let r = row(path);
+        assert!(
+            matches!(r.control, Control::Paint(p) if p == role),
+            "{path}"
+        );
+        for (text, paint) in [
+            ("good", Paint::Role(Role::Good)),
+            ("#3cb4a0", own),
+            ("teal", own),
+            ("scheme", Paint::Scheme),
+        ] {
+            (r.set)(&mut config, &Value::Text(text.into()));
+            let s = &config.sound;
+            let set = match path {
+                "sound.line_output_color" => s.line_output_color,
+                "sound.line_input_color" => s.line_input_color,
+                "sound.line_amplified_color" => s.line_amplified_color,
+                "sound.line_track_color" => s.line_track_color,
+                _ => s.line_mark_color,
+            };
+            assert_eq!(set, paint, "{path} {text}");
+            assert_eq!((r.get)(&config), Value::Text(config::paint_text(paint)));
+        }
+    }
+    let strength = row("sound.line_track_opacity");
+    let Control::Slider(slider) = strength.control else {
+        panic!("Track Strength is no slider");
+    };
+    assert_eq!((slider.min, slider.max, slider.step), (0.0, 100.0, 5.0));
+    (strength.set)(&mut config, &Value::Number(35.0));
+    assert_eq!(config.sound.line_track_opacity, 35.0);
+    assert_eq!((strength.get)(&config), Value::Number(35.0));
 }
 
 #[test]

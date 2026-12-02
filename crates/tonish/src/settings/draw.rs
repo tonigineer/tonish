@@ -49,6 +49,7 @@ impl Settings {
         self.take(config);
         self.theme = Some(pen.theme.clone());
         self.measure(size, pen);
+        self.previews.measure(config, pen.fonts);
         let moving = self.moving();
         self.advance(now, size);
         // The rows move under a pointer at rest, which sends no motion.
@@ -345,7 +346,7 @@ impl Settings {
             Control::Font => self.draw_font_button(card, p, config),
             Control::Scheme => self.draw_scheme_button(card, p, config),
             Control::Board(b) => self.draw_board(card, p, b, now),
-            Control::Preview(which) => self.draw_preview(card, p, which, config, now),
+            Control::Preview(which) => self.draw_preview(card, p, which, (config, screen), now),
             Control::Colors(colors) => self.draw_colors(card, p, colors, &value),
             Control::Paint(role) => self.draw_paint(card, p, role, &value),
             Control::Badge(kind) => self.draw_badge(card, p, kind, &value),

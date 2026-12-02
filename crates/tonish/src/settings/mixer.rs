@@ -246,7 +246,7 @@ impl Settings {
             return theme.primary;
         };
         let place = match row.control {
-            Control::Paint(role) => theme.role(role).unwrap_or(theme.on_surface),
+            Control::Paint(role) => super::paints::scheme_colour(&theme, role),
             Control::Badge(kind) => icon_badge::role(kind).of(&theme),
             _ => theme.on_surface,
         };

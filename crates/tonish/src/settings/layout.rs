@@ -373,10 +373,10 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
             .map(|(i, frame)| (Hit::Plot(i), frame))
             .collect(),
         Control::Board(_) => Vec::new(),
-        Control::Preview(which) => vec![(Hit::Preview(which), super::preview::area(p))],
         // What a chip is depends on the widgets the bar has, which the
-        // window, not the row, knows; the codes are laid out with it too.
-        Control::Arrange | Control::Codes(_) => Vec::new(),
+        // window, not the row, knows; the codes are laid out with it too,
+        // and the indicator's preview with the box the window measured.
+        Control::Arrange | Control::Codes(_) | Control::Preview(_) => Vec::new(),
         Control::Text(_) => vec![(Hit::Field(path), field_rect(p))],
     }
 }
@@ -1139,6 +1139,11 @@ impl Settings {
             }
             if let Some(i) = self.live_at(&p, local) {
                 return Some(Hit::Live(i));
+            }
+            if let Control::Preview(which) = p.row.control
+                && contains(self.preview_area(&p, which), local)
+            {
+                return Some(Hit::Preview(which));
             }
             if let Some((hit, _)) = targets(&p).into_iter().find(|&(_, r)| contains(r, local)) {
                 return Some(hit);

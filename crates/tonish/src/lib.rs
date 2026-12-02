@@ -31,5 +31,6 @@ mod sync;
 pub(crate) mod testing;
 pub mod theme;
 mod units;
+mod wallpaper;
 pub mod widgets;
 mod xdg;

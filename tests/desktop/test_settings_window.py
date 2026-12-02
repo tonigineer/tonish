@@ -20,7 +20,9 @@ found.
 """
 
 import re
+import struct
 import time
+import zlib
 
 import pytest
 from harness import PRIMARY, SETTINGS, SURFACE, near, wait_for
@@ -501,6 +503,52 @@ def test_the_sound_area_s_tabs_lead_to_the_indicator_s_and_the_line_s_previews(
     desktop.configure("return { sound = { line = SoundLine.Sink } }")
     desktop.wait_until_still("window")
     assert desktop.draws("window") - drawn > 30, desktop.logged()
+
+
+def png(path, color, size=(64, 36)):
+    """A PNG of `color`, as (r, g, b), `size` large, written to `path`."""
+    w, h = size
+    rows = b"".join(b"\x00" + bytes(color) * w for _ in range(h))
+
+    def chunk(kind, data):
+        crc = zlib.crc32(kind + data)
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
+
+    header = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
+
+
+def test_the_sound_area_s_previews_lie_on_the_wallpaper_set(desktop):
+    opened(desktop)
+    show(desktop, "Sound")
+    next_tab(desktop)
+    desktop.wait_until_still("window")
+    x, y = desktop.within(SETTINGS, 0, 0)
+    # In a colour nothing of tonish's has.
+    magenta = (230, 20, 200)
+
+    def shown():
+        shot = desktop.pixels()
+        return sum(
+            near(shot.at(x + i, y + j), magenta)
+            for j in range(80, 1000, 4)
+            for i in range(196, 1476, 4)
+        )
+
+    assert shown() == 0
+    # Beside the settings file, which a relative path is from. Set once the
+    # previews rest, it is found, read and cut on the wallpaper's thread
+    # after the draw that asked for it, so that only its arrival draws the
+    # window again.
+    png(desktop.settings.with_name("wall.png"), magenta)
+    desktop.configure('return { theme = { wallpaper = "wall.png" } }')
+    assert wait_for(lambda: shown() > 500), shown()
 
 
 def test_the_about_area_s_graphs_slide_between_its_figures(desktop):
