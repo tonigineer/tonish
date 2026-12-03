@@ -3,6 +3,7 @@ name = "tonish"
 description = "A desktop shell for Wayland"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 renderer.workspace = true

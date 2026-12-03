@@ -49,7 +49,9 @@
 | `assets/tonish.d.luau` | The settings' types for luau-lsp, compiled into tonish and written beside the settings. |
 | `tests/desktop/` | The desktop tests, for pytest. |
 | `pyproject.toml`, `uv.lock` | The Python tools for the desktop tests, their versions and their settings. |
-| `book/` | This book. |
+| `book/` | This book. `src/images/` holds the pictures it and the README show. |
+| `README.md` | The front page on GitHub, with the words the book includes from it: what tonish needs from a compositor, the commands that install a release, and the lines that start tonish. |
+| `LICENSE` | The text of the GNU General Public License, version 3, tonish's licence. |
 | `.github/workflows/` | CI for pull requests, releases, and the book's site. |
 | `.cargo/config.toml` | Builds for the CPU you build on, which suits benchmarks. Releases override it. |
 | `.zed/settings.json` | Zed's settings for this repository: luau-lsp with the settings' types, so that Zed completes and checks `assets/default-config.luau`. |
