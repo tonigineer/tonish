@@ -119,6 +119,53 @@ fn with_a_gap_the_bar_sits_inside_the_frame() {
     assert_eq!((room.anchor, room.exclusive), (engine::Anchor::TOP, 58));
 }
 
+/// A shorter bar inside a frame is placed from the monitor's left rather
+/// than centred by the compositor, which at a zoom rounds a half pixel up
+/// on one monitor and down on another, so that its ends meet the tiles
+/// beside it on every monitor; one along a vertical edge, from the top.
+#[test]
+fn a_shorter_bar_inside_a_frame_is_placed_where_the_tiles_beside_it_end() {
+    let (t, l) = (engine::Anchor::TOP, engine::Anchor::LEFT);
+    for (text, anchor) in [
+        (
+            "return { bar = { length = 1001 }, frame = { width = 8 } }",
+            t | l,
+        ),
+        (
+            "return { bar = { length = 601, orientation = Orientation.Vertical }, \
+             frame = { width = 8 } }",
+            l | t,
+        ),
+    ] {
+        let mut shell = shell_on_dp1(text);
+        let specs = shell.surfaces(&output(1, "DP-1"));
+        let bar = specs.iter().find(|s| s.name == "panel").unwrap();
+        assert_eq!(bar.anchor, anchor, "{text}");
+        let vertical = text.contains("Vertical");
+        let (start, length) = if vertical {
+            (bar.margin.0, bar.size.1)
+        } else {
+            (bar.margin.3, bar.size.0)
+        };
+        let end = (start + length as i32) as f32;
+        let start = start as f32;
+        let tiles = layout(text).tiles;
+        let along = |t: &frame::Tile| {
+            if vertical {
+                (t.rect[0].y, t.rect[1].y)
+            } else {
+                (t.rect[0].x, t.rect[1].x)
+            }
+        };
+        assert!(tiles.iter().any(|t| along(t).1 == start), "{text}: {start}");
+        assert!(tiles.iter().any(|t| along(t).0 == end), "{text}: {end}");
+    }
+    let mut shell = shell_on_dp1("return { bar = { length = 1001 } }");
+    let specs = shell.surfaces(&output(1, "DP-1"));
+    let bar = specs.iter().find(|s| s.name == "panel").unwrap();
+    assert_eq!((bar.anchor, bar.margin.3), (t, 0), "without a frame");
+}
+
 /// On the top layer, which a fullscreen window covers, so that Hyprland
 /// can pass the window straight to the monitor; on the overlay layer when
 /// they are to show over it.

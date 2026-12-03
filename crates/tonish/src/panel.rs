@@ -522,10 +522,11 @@ impl Panel {
         [Point::new(x, y), Point::new(x + w, y + h)]
     }
 
-    /// Where the compositor puts the panel's surface on the monitor, as its
-    /// top-left corner: against its edge, past its gap and the frame, and
-    /// centred along it as wlroots centres a surface anchored to one edge,
-    /// in whole pixels. Another program's surface keeping room on the same
+    /// Where the panel's surface lies on the monitor, as its top-left
+    /// corner: against its edge, past its gap and the frame, and centred
+    /// along it in whole pixels, as wlroots centres a surface anchored to
+    /// one edge and as [`surface`](Self::surface) places it inside a frame.
+    /// Without a frame, another program's surface keeping room on the same
     /// edge would move the panel without this knowing.
     pub fn origin(&self, screen: (f32, f32)) -> (f32, f32) {
         let (w, h) = self.size(screen);
@@ -553,9 +554,23 @@ impl Panel {
         );
         let edge = engine::Anchor::from(self.anchor);
         let (w, h) = self.size(screen);
+        // Inside a frame, a shorter bar is placed from the monitor's start
+        // along its edge, where `origin` has it, rather than centred by the
+        // compositor, so that its ends land where the frame's tiles beside
+        // it start. At a zoom its length in logical pixels can leave half a
+        // pixel to centre, which Hyprland 0.57 rounds up on a monitor right
+        // of the origin and down on one left of it, leaving a pixel of the
+        // wallpaper between the bar and a tile. Without a frame the bar
+        // keeps room, which a surface anchored to a corner can't.
+        let placed = self.frame.is_some() && self.along_edge() && !self.spans();
+        let start = match self.orientation {
+            Orientation::Horizontal => l,
+            Orientation::Vertical => t,
+        };
         let (anchor, size) = match (self.spans(), self.orientation) {
             (true, Orientation::Horizontal) => (edge | l | r, (0, h as u32)),
             (true, Orientation::Vertical) => (edge | t | b, (w as u32, 0)),
+            (false, _) if placed => (edge | start, (w as u32, h as u32)),
             (false, _) => (edge, (w as u32, h as u32)),
         };
         // The compositor adds the margin to the room the panel reserves.
@@ -568,11 +583,17 @@ impl Panel {
         };
         let g = (self.gap + self.inset()) as i32;
         let ends = if self.spans() { self.inset() as i32 } else { 0 };
+        let (x, y) = self.origin(screen);
+        let (x, y) = if placed {
+            (x as i32, y as i32)
+        } else {
+            (ends, ends)
+        };
         let margin = match self.anchor {
-            Anchor::Top => (g, ends, 0, ends),
-            Anchor::Right => (ends, g, ends, 0),
-            Anchor::Bottom => (0, ends, g, ends),
-            Anchor::Left => (ends, 0, ends, g),
+            Anchor::Top => (g, ends, 0, x),
+            Anchor::Right => (y, g, ends, 0),
+            Anchor::Bottom => (0, ends, g, x),
+            Anchor::Left => (y, 0, ends, g),
             Anchor::Center => (0, 0, 0, 0),
         };
         SurfaceSpec {
