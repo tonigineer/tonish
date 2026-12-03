@@ -16,7 +16,7 @@ use super::edge::along_across;
 use super::pose::BREAKS;
 use super::{Collapse, Dock, Edge, Pose};
 use crate::config::{Animation, Motion, Wobble};
-use crate::motion::Spring;
+use crate::motion::{Spring, smoothstep};
 
 /// Growing or shrinking to a new size, in about a third of a second, with
 /// its side at the edge staying there, which its size and its place moving
@@ -54,6 +54,11 @@ pub(crate) const HANG_KICK: f32 = 220.0;
 pub(crate) const ARRIVE_AFTER: f32 = 0.2;
 pub(crate) const ARRIVE: Motion = Motion::within(0.3);
 pub(crate) const LEAVE: Motion = Motion::within(0.08);
+
+/// How far the bar's island is still grown as what the bar holds starts to
+/// come back: late enough that nothing shows in a shape still the panel's,
+/// and early enough that the bar is never back without its widgets.
+const BACK: f32 = 0.25;
 
 /// Vitreus's shakes, in its drawers' `wobble` a second, as [`shake`] takes
 /// them.
@@ -192,8 +197,10 @@ pub struct Card {
     /// Seconds since it last began to grow out, which what it holds waits
     /// for.
     opening: f32,
-    /// How far it had grown out at the last frame, to see it land.
+    /// How far it had grown out at the last frame, to see it land, and at
+    /// most.
     grown: f32,
+    most: f32,
     /// Seconds since the neck last broke.
     since: f32,
     /// While the grip is held: where on the card it was taken, from the
@@ -291,6 +298,7 @@ impl Card {
             island: Spring::new(if island { 1.0 } else { 0.0 }),
             opening: 0.0,
             grown: 0.0,
+            most: 0.0,
             since: f32::INFINITY,
             held: None,
             taken: None,
@@ -322,6 +330,8 @@ impl Card {
         if at_once {
             self.along = Spring::new(along);
             self.across = Spring::new(across);
+            // Free from the start, it never grew out of the bar.
+            self.island = Spring::new(0.0);
         } else {
             self.aim_middle((along, across), RESIZE);
         }
@@ -358,8 +368,9 @@ impl Card {
     }
 
     /// Never the bar's island, for a card that folds into the bar a way of
-    /// its own, as the launcher's does ([`Card::tuck`]): the island's growth
-    /// out of the bar's box would fight that fold.
+    /// its own, as the launcher's does under its field on the bar
+    /// ([`Card::tuck`]): the island's growth out of the bar's box would fight
+    /// that fold.
     pub fn apart(&mut self) {
         self.apart = true;
         self.island = Spring::new(0.0);
@@ -490,6 +501,21 @@ impl Card {
         card
     }
 
+    /// From 0 to 1, how far it hides what the bar it opened from holds. The
+    /// bar's island is the bar grown into the panel, so it hides all of it
+    /// from its first frame, and gives it back only over the last of its fold
+    /// into the bar's box, or as a hand takes it. Closed before it has grown
+    /// as far as that, it gives it back over what it had grown, rather than
+    /// part of it at once.
+    pub fn hides_bar(&self) -> f32 {
+        let pose = self.pose();
+        let grown = match self.closing() {
+            true => smoothstep(0.0, BACK.min(self.most).max(f32::EPSILON), pose.grow),
+            false => 1.0,
+        };
+        pose.island * grown
+    }
+
     /// Its corners once it is open, where it is now, as [`Pose::rect`] has
     /// them.
     pub fn rect(&self) -> [Point; 2] {
@@ -560,6 +586,7 @@ impl Card {
             self.wobble(LANDING_WOBBLE);
         }
         self.grown = self.grow.value;
+        self.most = self.most.max(self.grown);
         self.since += dt;
         if self.out && !self.closing() {
             self.nearest((self.along.value, self.across.value));

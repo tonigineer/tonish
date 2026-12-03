@@ -58,7 +58,7 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: Action,
     },
-    /// The launcher on the bar: print what is typed in it, or open, close or toggle it, ready to type into
+    /// The launcher: print what is typed in it, or open, close or toggle it, ready to type into
     Launcher {
         #[arg(value_enum, default_value_t)]
         action: Action,

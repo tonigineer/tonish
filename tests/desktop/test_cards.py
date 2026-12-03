@@ -97,46 +97,32 @@ def test_a_panel_curves_out_of_the_bar_and_rounds_its_free_corners(desktop):
 
 
 # A bar from 860 to 1060, with the clock at its start, 30 in, and too short
-# for the clock's panel, which hangs from the bar's middle rather than from
-# the clock, from 740 to 1180, and from the bar's edge at 44 down to 391, the
-# bar stretched to it.
+# for the clock's panel, which it becomes, from 740 to 1180 and 347 deep.
 ON_SHORT_CLOCK = (860 + 30, 22)
 
 
-def stretched(desktop, text=""):
-    settings = (
+@pytest.mark.parametrize("gap", [0, 8])
+def test_a_panel_takes_the_place_of_a_bar_shorter_than_it(desktop, gap):
+    """Along the monitor's edge, or where a gap has the bar float, floating
+    as far from the edge as the bar."""
+    opened(
+        desktop,
         'return { widgets = { left = { "clock" }, center = {}, right = {} },'
-        f" bar = {{ length = 200, {text} }} }}"
+        f" bar = {{ length = 200, gap = {gap} }} }}",
+        ON_SHORT_CLOCK,
     )
-    opened(desktop, settings, ON_SHORT_CLOCK)
     desktop.wait_until_still()
-
-
-def test_on_a_bar_shorter_than_a_panel_it_hangs_from_its_middle(desktop):
-    stretched(desktop)
     x, y = INSIDE
     desktop.assert_color((744, y), SURFACE)
     desktop.assert_color((736, y), SURFACE, present=False)
     desktop.assert_color((1176, y), SURFACE)
     desktop.assert_color((1184, y), SURFACE, present=False)
-    desktop.assert_color((x, 387), SURFACE)
-    desktop.assert_color((x, 395), SURFACE, present=False)
-
-
-@pytest.mark.local
-def test_on_a_bar_shorter_than_a_panel_the_bar_stretches_to_it(desktop):
-    stretched(desktop, "radius = { bottom_left = 12, bottom_right = 12 }")
-    # The bar runs on past its ends to the card's sides, and no further.
-    for x in (744, 760, 1160, 1176):
-        desktop.assert_color((x, 22), SURFACE)
-    for x in (736, 1184):
-        desktop.assert_color((x, 22), SURFACE, present=False)
-    # Its corners at its old ends, round (872, 32) and (1048, 32), squared
-    # off, and the card's sides straight on down from its new ends.
-    desktop.assert_color((862, 42), SURFACE)
-    desktop.assert_color((1058, 42), SURFACE)
-    desktop.assert_color((744, 60), SURFACE)
-    desktop.assert_color((736, 60), SURFACE, present=False)
+    # Clear of its round corners.
+    desktop.assert_color((x + 20, gap + 2), SURFACE)
+    if gap:
+        desktop.assert_color((x + 20, gap - 2), SURFACE, present=False)
+    desktop.assert_color((x + 20, gap + 345), SURFACE)
+    desktop.assert_color((x + 20, gap + 351), SURFACE, present=False)
 
 
 def test_a_short_bar_and_its_panel_are_one_shape_inside_one_line(desktop):

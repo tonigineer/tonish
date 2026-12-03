@@ -37,10 +37,10 @@ use crate::profiles::Profiles;
 use crate::restart::Rebuild;
 use crate::settings;
 use crate::theme::{Theme, schemes};
-use crate::widgets::Widget;
 use crate::widgets::layout::tab::Tab;
 use crate::widgets::notifications::column::Column;
 use crate::widgets::sound::indicator::{Levels, Showing};
+use crate::widgets::{Launcher, Widget};
 use hover::{Announced, Resting};
 use indicator::EdgeRest;
 pub use screen::{Piece, Screen};
@@ -234,6 +234,19 @@ impl Monitor {
                 .filter_map(Component::widget)
                 .find(|w| w.name() == name)
         })
+    }
+
+    /// The launcher whose card hangs from the panel that is surface
+    /// `surface`, on that panel or unheld, as [`Monitor::panel_widget`] has
+    /// it.
+    pub fn launcher(&self, surface: SurfaceId) -> Option<&Launcher> {
+        let held = self.panel(surface).map(|p| &p.components);
+        (held.into_iter().flatten())
+            .chain(&self.screen.unheld)
+            .find_map(|c| match c {
+                Component::Launcher(l) => Some(l),
+                _ => None,
+            })
     }
 }
 

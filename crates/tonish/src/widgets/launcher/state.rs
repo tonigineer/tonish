@@ -10,12 +10,12 @@ use std::time::{Duration, Instant};
 use engine::{Key, OutputId};
 use tracing::debug;
 
+use super::Mode;
 use super::apps::{self, App};
 use super::command::{self, Act, Hint, With};
 use super::history::{self, Past};
 use super::run::{self, Line};
 use super::used::Used;
-use super::{Mode, Placement};
 use crate::config::{Accept, LauncherSettings};
 use crate::sync::lock;
 use crate::widgets::Pressed;
@@ -73,7 +73,6 @@ pub(super) struct State {
     pub kept: [usize; 2],
     /// What runs what wants a terminal; blank for $TERMINAL.
     pub terminal: String,
-    pub placement: Placement,
     /// Whether the bar it is on runs down a side, whose position the
     /// command line sets.
     pub vertical: bool,
@@ -111,11 +110,6 @@ pub fn on_monitor(output: OutputId) {
     ON_MONITOR.with(|d| d.set(Some(output)));
 }
 
-/// Where the card opens, as the settings and the bar have it.
-pub fn placement() -> Placement {
-    state().placement
-}
-
 /// Opens the field on the bar of monitor `output`, empty, with the apps and
 /// the commands kept read again where they changed, and what the command
 /// line offers `with` them.
@@ -140,31 +134,9 @@ pub fn close() {
     }
 }
 
-/// Whether the card folds into the bar for now: with nothing to show, and
-/// the field on the bar, not in the card.
-pub fn tucks() -> bool {
-    let s = state();
-    s.placement == Placement::Bar && s.rows() == 0
-}
-
 /// The monitor whose bar shows the field, opened or closing.
 pub fn output() -> Option<OutputId> {
     state().output
-}
-
-/// Whether the field is opening or closing along the bar, a frame past
-/// either, so that it is drawn at its end too.
-pub fn moving() -> bool {
-    let s = state();
-    if s.placement != Placement::Bar {
-        return false;
-    }
-    let slack = Duration::from_millis(40);
-    match (s.opened, s.closed) {
-        (Some(t), _) => t.elapsed() < GROW + slack,
-        (None, Some(t)) => t.elapsed() < SHRINK + slack,
-        _ => false,
-    }
 }
 
 /// The command line: the field holds a `:`, and the list the commands used
@@ -260,7 +232,6 @@ impl State {
             command_on: true,
             kept: [200, 50],
             terminal: String::new(),
-            placement: Placement::Bar,
             vertical: false,
             suggest: true,
             accept: Accept {
@@ -279,12 +250,7 @@ impl State {
     /// What it finds and runs follows `settings` from now, the last bar's
     /// made, which every monitor's are as long as the settings ask nothing
     /// of the monitor.
-    pub(super) fn configure(
-        &mut self,
-        settings: &LauncherSettings,
-        placement: Placement,
-        vertical: bool,
-    ) {
+    pub(super) fn configure(&mut self, settings: &LauncherSettings, vertical: bool) {
         self.limits = [
             settings.apps.results as usize,
             settings.run.results as usize,
@@ -297,7 +263,6 @@ impl State {
             settings.command.history as usize,
         ];
         self.terminal = settings.run.terminal.trim().to_owned();
-        self.placement = placement;
         self.vertical = vertical;
         self.suggest = settings.suggest;
         self.accept = settings.accept;
@@ -561,6 +526,17 @@ impl State {
             (Some(t), _) => ease(t.elapsed().as_secs_f32() / GROW.as_secs_f32()),
             (None, Some(t)) => 1.0 - ease(t.elapsed().as_secs_f32() / SHRINK.as_secs_f32()),
             _ => 0.0,
+        }
+    }
+
+    /// Whether the field is opening or closing along the bar, a frame past
+    /// either, so that it is drawn at its end too.
+    pub(super) fn unrolling(&self) -> bool {
+        let slack = Duration::from_millis(40);
+        match (self.opened, self.closed) {
+            (Some(t), _) => t.elapsed() < GROW + slack,
+            (None, Some(t)) => t.elapsed() < SHRINK + slack,
+            _ => false,
         }
     }
 }

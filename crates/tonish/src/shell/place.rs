@@ -88,10 +88,10 @@ impl Shell {
     /// panel rather than covers it, and docks no nearer the panel's ends
     /// than its straight inner edge allows, with room for the concave
     /// corners: past that, they would curve out of nothing. On a panel too
-    /// short for that, it hangs from the panel's middle, and the panel
-    /// stretches to it, or where the panel hangs, becomes it, as
-    /// [`liquid::Look::bar_dock`] has it. It may dock to the other straight
-    /// edges [`frame::edges`] finds too, where it fits.
+    /// short for that, it hangs from the panel's middle, and a panel shorter
+    /// than the card becomes it, as [`liquid::Look::bar_dock`] has it. It may
+    /// dock to the other straight edges [`frame::edges`] finds too, where it
+    /// fits.
     pub(super) fn place(
         &self,
         output: OutputId,
@@ -118,17 +118,19 @@ impl Shell {
         // past its own edge where it is the thinner.
         let merged = panel.frame.filter(|_| panel.merges());
         let reach = merged.map_or(t, |f| f.width);
-        let (origin, edge) = match side {
-            Side::Below => (x, y + reach),
-            Side::Above => (x, y + t - reach),
-            Side::Right => (y, x + reach),
-            Side::Left => (y, x + t - reach),
+        let (origin, edge, back) = match side {
+            Side::Below => (x, y + reach, y),
+            Side::Above => (x, y + t - reach, y + t),
+            Side::Right => (y, x + reach, x),
+            Side::Left => (y, x + t - reach, x + t),
         };
-        // Where the bar's edge shows: the engine rounds a surface's edges to
-        // whole logical pixels at the zoom, and a card hung from the edge
-        // unrounded leaves a seam of up to half a pixel, or overlaps it.
+        // Where the bar's edge and its back show: the engine rounds a
+        // surface's edges to whole logical pixels at the zoom, and a card
+        // hung from the edge unrounded leaves a seam of up to half a pixel,
+        // or overlaps it.
         let zoom = config.scale;
-        let edge = (edge * zoom).round() / zoom;
+        let landed = |v: f32| (v * zoom).round() / zoom;
+        let (edge, back) = (landed(edge), landed(back));
         let bar_straight = (
             origin + panel.room() + first,
             origin + length - panel.room() - last,
@@ -163,6 +165,11 @@ impl Shell {
             true => [0, 1].map(|end| bar.across_end(end, &others).map(|c| (c.edge, curve))),
             false => [None, None],
         };
+        // Without a gap or concave corners, the bar hangs from what it touches
+        // too, with a radius of 0, unless round corners of its own show there,
+        // which the frame would cover.
+        let square = panel.frame.is_some() || panel.back_corners() == (0.0, 0.0);
+        let hangs = panel.hangs() || (panel.touches() && square);
         // Merged into the frame, the bar is part of the frame's shape, and
         // spanning the monitor, it runs into the monitor's rounded corners
         // all along their curves, which the card's surface would cover and
@@ -171,19 +178,20 @@ impl Shell {
         let shape = (merged.is_none() && !panel.spans()).then(|| liquid::Bar {
             ends: (bar_straight.0 - first, bar_straight.1 + last),
             rounded: (first, last),
-            back: if panel.hangs() {
+            back: if hangs {
                 (0.0, 0.0)
             } else {
                 panel.back_corners()
             },
             past: panel.back_past(),
-            thickness: t,
+            // Its back shows only where it hangs from nothing.
+            thickness: if hangs { t } else { (edge - back).abs() },
             // From the frame's inside where a frame runs along its edge.
-            hangs: panel.hangs().then(|| {
+            hangs: hangs.then(|| {
                 let from = t - panel.frame.map_or(0.0, |f| f.width);
-                (from, panel.edges.inverse_radius)
+                (from, panel.room())
             }),
-            curves: (panel.frame.filter(|_| panel.hangs())).map(|f| self.theme.or_surface(f.color)),
+            curves: (panel.frame.filter(|_| hangs)).map(|f| self.theme.or_surface(f.color)),
             reach: (0.0, 0.0),
             sides,
         });
@@ -429,7 +437,12 @@ impl Shell {
                 Orientation::Vertical => at.middle.1 += d,
             }
         }
-        let card = match (name == launcher::NAME).then(launcher::placement) {
+        let field = (self.monitors.get(&at.output))
+            .filter(|_| name == launcher::NAME)
+            .and_then(|m| m.launcher(at.surface));
+        let placement = field.map(|l| l.placement());
+        let tucks = field.is_some_and(|l| l.tucks());
+        let card = match placement {
             Some(launcher::Placement::Top) => self.hang_top(at, size),
             Some(launcher::Placement::Center) => self.hang_center(at, size),
             // From the bar where the right edge is too short for it.
@@ -439,8 +452,9 @@ impl Shell {
         };
         match card {
             Some(mut card) => {
-                // Its fold into the bar is its own.
-                if name == launcher::NAME {
+                // Its fold into the bar is its own, where the field is on
+                // the bar.
+                if placement == Some(launcher::Placement::Bar) {
                     card.apart();
                 }
                 let card = self.show(card, Content::Widget(name));
@@ -448,7 +462,7 @@ impl Shell {
                 // then its card holds the keyboard folded into the bar,
                 // where the field is on the bar.
                 if name == launcher::NAME {
-                    card.tuck(launcher::tucks());
+                    card.tuck(tucks);
                     card.bare(true);
                 }
                 // A tray menu is a menu, and so is the power menu: they
@@ -531,8 +545,8 @@ impl Shell {
     /// given one while it is open.
     pub(super) fn vim(&mut self) -> String {
         if !self.bring(Content::Widget(launcher::NAME)) {
-            let Some(at) = self.find_widget(launcher::NAME) else {
-                return "error: there is no launcher on the bar".into();
+            let Some(at) = self.find_panel(launcher::NAME) else {
+                return "error: there is no monitor".into();
             };
             self.from_key = true;
             self.open(launcher::NAME, (0.0, 0.0), at);
@@ -673,10 +687,10 @@ impl Shell {
         if !resize {
             return;
         }
-        let Some(size) = self.panel_widget().map(|w| w.panel_size()) else {
+        let Some(l) = (self.monitors.get(&output)).and_then(|m| m.launcher(surface)) else {
             return;
         };
-        let placement = launcher::placement();
+        let (size, placement, tucks) = (l.panel_size(), l.placement(), l.tucks());
         let changed = self.popup.as_ref().is_some_and(|p| p.size != size);
         let place = (changed && placement == launcher::Placement::Bar)
             .then(|| self.place(output, surface, size))
@@ -698,7 +712,7 @@ impl Shell {
                 }
                 _ => {}
             }
-            p.tuck(launcher::tucks());
+            p.tuck(tucks);
             let id = p.id();
             self.keep_apart(id, false, false);
         }

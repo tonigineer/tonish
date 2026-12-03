@@ -98,9 +98,8 @@ local settings: Settings = {
         -- monitor, and so does a length as long as the monitor along the
         -- bar, or longer, or within half a pixel of it; a shorter bar sits
         -- in the middle of the edge, and is never shorter than a twentieth
-        -- of the monitor along it. A panel longer than the bar hangs from
-        -- its middle, and the bar stretches to it while it is open; with a
-        -- gap of 0 and an inverse_radius, the bar becomes the panel instead.
+        -- of the monitor along it. The bar becomes a panel longer than it
+        -- while that is open.
         length = 0,
 
         -- How far the bar keeps from its edge, in pixels.
@@ -1266,7 +1265,9 @@ local settings: Settings = {
         -- Position.Bar, its field along the bar and the list hanging from
         -- it; Position.Top, a card that drops from the top of the monitor;
         -- or Position.Center, a card in its middle. A bar down a side has
-        -- no room along it, and takes Position.Top for Position.Bar.
+        -- no room along it, and takes Position.Top for Position.Bar. So does
+        -- a bar without the launcher, which `tonish msg launcher open` opens
+        -- all the same.
         position = { horizontal = Position.Bar, vertical = Position.Top },
 
         -- How far the field grows as it opens on the bar: rightward from

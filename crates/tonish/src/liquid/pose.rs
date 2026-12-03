@@ -91,9 +91,10 @@ pub struct Pose {
     pub shown: f32,
     /// 0 to 1, as it is the bar's island ([`Dock::island`](super::Dock::island)):
     /// the bar grown into it, out of the bar's box rather than out of its
-    /// edge, and its box hung from what the bar hangs from, where the bar
-    /// was, rather than from the bar's edge. At 0 it hangs from the bar's
-    /// edge as any card, and the bar stretches to it.
+    /// edge, and its box where the bar was, hung from what the bar hangs
+    /// from or floating as it does, rather than hung from the bar's edge. At
+    /// 0 it hangs from the bar's edge as any card, and the bar stretches to
+    /// it.
     pub island: f32,
 }
 
@@ -196,7 +197,7 @@ impl Pose {
     /// on it.
     pub fn rect(&self, edge: &Edge) -> [Point; 2] {
         let (l, a) = self.half(edge.side);
-        let across = self.across - self.island * edge.behind().unwrap_or(0.0);
+        let across = self.across - self.island * edge.behind();
         edge.rect((self.along - l, across - a), (self.along + l, across + a))
     }
 

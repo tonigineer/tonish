@@ -189,18 +189,11 @@ impl Shell {
                 bars.push(p.spec.parent.1);
             }
         }
-        // What a bar holds goes as the bar grows into its island, and comes
-        // back as the island shrinks into the bar or a hand takes it. By the
-        // island's growth rather than by what it shows, which waits for it to
-        // be on its way and goes as soon as it folds: what the bar holds
-        // stayed in the island's top while it opened, and was back in it
-        // while it shrank.
         let gone: Vec<f32> = (bars.iter())
             .map(|&s| {
                 (cards.iter())
                     .filter(|q| q.spec.parent.1 == s)
-                    .map(|q| q.pose())
-                    .map(|pose| pose.island * smoothstep(0.0, 0.5, pose.grow))
+                    .map(|q| q.hides_bar())
                     .fold(0.0, f32::max)
             })
             .collect();

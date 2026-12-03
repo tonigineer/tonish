@@ -268,6 +268,13 @@ fn card_rect(shell: &Shell) -> (f32, f32, f32, f32) {
     (r(a.x), r(a.y), r(b.x), r(b.y))
 }
 
+/// The active card's box as the popup draws it now.
+fn drawn_box(shell: &Shell) -> [renderer::Point; 2] {
+    let card = shell.popup.as_ref().unwrap();
+    let look = liquid::Look::new(&shell.monitors[&OutputId(1)].config);
+    liquid::drawn_box(&card.edge, &look, &card.pose())
+}
+
 /// What `on`, the card's surface, the settings' window or one of DP-1's
 /// surfaces at its size, draws now.
 fn paint(shell: &mut Shell, on: On) -> Scene {

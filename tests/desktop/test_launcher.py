@@ -1,6 +1,8 @@
-"""The launcher on the bar: apps found by their names, commands after a !,
-and the shell's command line after a :, which `tonish msg vim` opens."""
+"""The launcher, on the bar and off it: apps found by their names, commands
+after a !, and the shell's command line after a :, which `tonish msg vim`
+opens."""
 
+import pytest
 from harness import SURFACE, near, wait_for
 
 LAUNCHER = 'return { widgets = { left = { "launcher", "os" } } }'
@@ -199,11 +201,61 @@ def test_the_command_line_s_brightness_opens_its_panel(desktop):
     desktop.wait_for_color(IN_BRIGHTNESS, SURFACE, present=False)
 
 
-def test_vim_without_a_launcher_says_so(desktop):
+def test_vim_without_a_launcher_on_the_bar_opens_it(desktop):
     desktop.wait_for_panels()
-    sent = desktop.run_tonish("msg", "vim")
-    assert sent.returncode == 1
-    assert "there is no launcher on the bar" in sent.stderr
+    assert desktop.msg("vim") == ""
+    has_keys(desktop)
+    desktop.type("hud")
+    assert wait_for(lambda: typed(desktop) == ":hud"), typed(desktop)
+    desktop.key("Escape")
+    desktop.wait_for_log("popup closed")
+
+
+def test_off_a_short_bar_the_launcher_becomes_the_bar(desktop):
+    """The bar, from 860 to 1060 and 44 deep, grows to the launcher's card,
+    340 wide, from 790 to 1130 and 58 deep with the field alone, and on down
+    with its list."""
+    desktop.configure("return { bar = { length = 200 } }")
+    beside, below = (795, 22), (795, 200)
+    desktop.wait_for_color((1000, 5), SURFACE)
+    desktop.assert_color(beside, SURFACE, present=False)
+    assert desktop.msg("launcher", "toggle") == "opened"
+    has_keys(desktop)
+    desktop.wait_for_color(beside, SURFACE)
+    # Hung from the bar's edge, it would reach down to 102.
+    desktop.wait_for_color((795, 54), SURFACE)
+    desktop.assert_color((795, 64), SURFACE, present=False)
+    desktop.type(":")
+    desktop.wait_for_color(below, SURFACE)
+    desktop.key("Escape")
+    desktop.wait_for_color(beside, SURFACE, present=False)
+    desktop.assert_color((1000, 5), SURFACE)
+
+
+@pytest.mark.local
+def test_a_bar_shorter_than_the_list_under_its_field_stretches_to_it(desktop):
+    """The bar from 860 to 1060, its launcher's list 340 wide: from 790 to
+    1130."""
+    desktop.configure(
+        'return { widgets = { left = { "launcher" }, center = {}, right = {} },'
+        " bar = { length = 200, radius = { bottom_left = 12, bottom_right = 12 } } }"
+    )
+    desktop.wait_for_color((1000, 5), SURFACE)
+    assert desktop.msg("vim") == ""
+    has_keys(desktop)
+    desktop.wait_for_color((794, 100), SURFACE)
+    desktop.wait_until_still()
+    # The bar runs on past its ends to the list's sides, and no further.
+    for x in (794, 810, 1110, 1126):
+        desktop.assert_color((x, 22), SURFACE)
+    for x in (786, 1134):
+        desktop.assert_color((x, 22), SURFACE, present=False)
+    # Its corners at its old ends, round (872, 32) and (1048, 32), squared
+    # off, and the list's sides straight on down from its new ends.
+    desktop.assert_color((862, 42), SURFACE)
+    desktop.assert_color((1058, 42), SURFACE)
+    desktop.assert_color((794, 60), SURFACE)
+    desktop.assert_color((786, 60), SURFACE, present=False)
 
 
 def inks(desktop):

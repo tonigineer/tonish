@@ -694,10 +694,7 @@ impl App for Shell {
                 Some(Extra::Indicator) => self.indicator_moving(),
                 Some(Extra::Notifications) => self.column_moving(),
                 Some(Extra::Edge) => false,
-                None => {
-                    (launcher::moving() && launcher::output() == Some(output))
-                        || self.widgets_moving(output, surface)
-                }
+                None => self.widgets_moving(output, surface),
             },
         }
     }

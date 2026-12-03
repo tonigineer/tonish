@@ -189,7 +189,8 @@ pub struct Positions {
 
 /// Where the launcher opens: its field along the bar, or in a card that
 /// drops from the top of the monitor, or floats in its middle. A bar down a
-/// side has no room along it, and takes the top for the bar.
+/// side has no room along it, and takes the top for the bar, as a bar
+/// without the launcher does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LauncherPosition {

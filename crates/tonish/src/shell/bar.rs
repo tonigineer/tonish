@@ -115,6 +115,7 @@ impl Shell {
     /// Whether a widget on the bar that is surface `surface` of monitor
     /// `output` is in motion.
     pub(super) fn widgets_moving(&self, output: OutputId, surface: SurfaceId) -> bool {
+        launcher::on_monitor(output);
         (self.monitors.get(&output))
             .and_then(|m| m.panel(surface))
             .is_some_and(|p| p.components.iter().any(Component::moving))
@@ -198,6 +199,16 @@ impl Shell {
         Some((at, size))
     }
 
+    /// Where a message to the widget named `name` opens its panel: from the
+    /// widget, as [`Shell::find_widget`] finds it, or where no bar holds it,
+    /// from the focused monitor's bar, as [`Shell::message_spot`] has it.
+    pub(super) fn find_panel(&self, name: &str) -> Option<Spot> {
+        self.find_widget(name).or_else(|| {
+            let (at, _) = self.message_spot(self.focused_monitor()?, name)?;
+            Some(at)
+        })
+    }
+
     /// The widget at `at` on surface `surface` of monitor `output`, with
     /// its panel's size, and its middle on the surface.
     pub(super) fn widget_at(
@@ -240,8 +251,8 @@ impl Shell {
 
     /// The answer to a message to the widget named `name`.
     pub(super) fn widget_message(&mut self, name: &'static str, action: Action) -> String {
-        let found = self.find_widget(name).and_then(|at| {
-            let w = self.monitor(at.output)?.widget(at.surface, name)?;
+        let found = self.find_panel(name).and_then(|at| {
+            let w = self.monitor(at.output)?.panel_widget(at.surface, name)?;
             let panel = w.has_panel().then(|| w.panel_size());
             Some((at, panel, w.show(&Zoned::now())))
         });

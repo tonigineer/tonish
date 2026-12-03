@@ -3,6 +3,7 @@ use std::sync::{Mutex, MutexGuard};
 use engine::Key;
 
 use super::*;
+use crate::icons::symbols::{self, Symbol};
 use crate::panel::{GAP, Part};
 use crate::widgets::{brightness, launcher};
 
@@ -269,29 +270,9 @@ fn the_launcher_never_moves() {
     assert!(folding(&shell, field));
 }
 
-/// On a bar too short for its card, which hangs from the frame, its card
-/// folds into the bar its own way, and is never the bar's island.
-#[test]
-fn on_a_short_bar_the_launcher_is_never_the_bar_s_island() {
-    let _alone = alone();
-    let mut shell = shell_on_dp1(
-        r#"return { widgets = { left = { "launcher" } },
-            bar = { length = 200, inverse_radius = 14 }, frame = { width = 8 } }"#,
-    );
-    shell.message("launcher open");
-    typing(&mut shell, "fi");
-    for _ in 0..30 {
-        play(&mut shell, 0.05);
-        assert_eq!(shell.popup.as_ref().unwrap().pose().island, 0.0);
-    }
-}
-
 #[test]
 fn vim_says_what_keeps_it_from_opening() {
     let _alone = alone();
-    let mut shell = shell_on_dp1(SHIPPED);
-    let reply = shell.message("vim").text;
-    assert_eq!(reply, "error: there is no launcher on the bar");
     let off = "return { widgets = { left = { \"launcher\" } }, launcher = { command = { enabled = false } } }";
     let mut shell = shell_on_dp1(off);
     let reply = shell.message("vim").text;
@@ -299,6 +280,153 @@ fn vim_says_what_keeps_it_from_opening() {
         reply,
         "error: the command line is off in the launcher's settings"
     );
+}
+
+// ── Off the bar ──────────────────────────────────────────────────────────────
+
+/// Whether the launcher's card, at rest, holds the field, which starts with
+/// the launcher's icon, rather than the bar.
+fn card_holds_field(shell: &mut Shell) -> bool {
+    play(shell, 1.5);
+    let (_, icons) = symbols::drawn(|| play(shell, 0.0));
+    let [a, b] = shell.popup.as_ref().unwrap().rect();
+    icons.iter().any(|i| {
+        i.symbol == Symbol::Search && i.center.x > a.x && i.center.x < b.x && i.center.y > a.y
+    })
+}
+
+/// Below the middle of the bar, or of the monitor's top edge where the bar
+/// is down a side.
+#[test]
+fn without_a_launcher_on_the_bar_a_message_drops_it_from_the_bar_s_middle() {
+    let _alone = alone();
+    let side = "bar = { orientation = Orientation.Vertical }";
+    for (bar, top) in [("", 44.0), (side, 0.0)] {
+        let mut shell = shell_on_dp1(&clock_and(bar));
+        assert_eq!(shell.message("launcher").text, "closed", "{bar}");
+        assert_eq!(shell.message("launcher toggle").text, "opened", "{bar}");
+        assert!(shell.shows(Content::Widget(launcher::NAME)), "{bar}");
+        assert!(!shell.popup_grab(), "opened from a key");
+        play(&mut shell, 1.5);
+        let (x0, y0, x1, _) = card_rect(&shell);
+        assert_eq!((y0, (x0 + x1) / 2.0), (top, 960.0), "{bar}");
+        assert_eq!(shell.message("launcher toggle").text, "closed", "{bar}");
+    }
+}
+
+#[test]
+fn off_the_bar_the_launcher_s_card_holds_its_field() {
+    let _alone = alone();
+    for (source, held) in [(LAUNCHER, true), (SHIPPED, false)] {
+        let mut shell = shell_on_dp1(source);
+        shell.message("launcher open");
+        assert_eq!(card_holds_field(&mut shell), !held, "{source}");
+    }
+}
+
+/// Though the two share what is typed, and DP-3's was made last: on DP-1, the
+/// card has nothing to show yet and is folded into the bar.
+#[test]
+fn a_monitor_without_a_launcher_on_its_bar_leaves_another_s_field_on_its_own() {
+    let _alone = alone();
+    let mut shell = Shell::new(
+        r#"return { widgets = { left = monitor.name == "DP-1" and { "launcher" } or {} } }"#.into(),
+    );
+    shell.surfaces(&output(1, "DP-1"));
+    shell.surfaces(&output(2, "DP-3"));
+    shell.message("launcher open");
+    assert!(shell.popup().unwrap().input.is_empty());
+    assert!(!card_holds_field(&mut shell));
+}
+
+#[test]
+fn vim_opens_the_launcher_off_the_bar_too() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(SHIPPED);
+    assert_eq!(shell.message("vim").text, "ok");
+    assert!(shell.shows(Content::Widget(launcher::NAME)));
+    assert_eq!(shell.message("launcher").text, ":");
+}
+
+// ── A short bar ──────────────────────────────────────────────────────────────
+
+/// A bar 200 long in the middle of the monitor's top edge, too short for
+/// the launcher's card, with the widgets `left` names, and more `settings`.
+fn short_bar(left: &str, settings: &str) -> String {
+    format!(
+        r#"return {{ widgets = {{ left = {{ {left} }}, center = {{}}, right = {{}} }},
+            bar = {{ length = 200 }}, {settings} }}"#
+    )
+}
+
+/// Its list, which the commands fill, folds into the bar a way of its own.
+#[test]
+fn on_a_short_bar_the_launcher_s_field_on_the_bar_never_makes_an_island() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(&short_bar(r#""launcher""#, ""));
+    shell.message("vim");
+    for _ in 0..30 {
+        play(&mut shell, 0.05);
+        assert_eq!(shell.popup.as_ref().unwrap().pose().island, 0.0);
+    }
+}
+
+/// From its first frame, and in the bar's place rather than below it,
+/// whether no bar holds it or the settings drop it from one that does.
+#[test]
+fn dropped_from_a_short_bar_a_launcher_longer_than_it_is_the_bar_s_island() {
+    let _alone = alone();
+    let top = "launcher = { position = { horizontal = Position.Top } }";
+    for source in [short_bar("", ""), short_bar(r#""launcher""#, top)] {
+        let mut shell = shell_on_dp1(&source);
+        shell.message("launcher open");
+        for _ in 0..30 {
+            play(&mut shell, 0.05);
+            assert_eq!(shell.popup.as_ref().unwrap().pose().island, 1.0, "{source}");
+        }
+        let half = width() / 2.0;
+        let (x0, y0, x1, _) = card_rect(&shell);
+        assert_eq!((x0, y0, x1), (960.0 - half, 0.0, 960.0 + half), "{source}");
+    }
+}
+
+/// To the commands' rows after a `:`, and back to fewer as more is typed, a
+/// little at each frame and never past them, in the bar's place all the way.
+#[test]
+fn the_launcher_s_island_grows_with_its_list() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(&short_bar("", ""));
+    shell.message("launcher open");
+    play(&mut shell, 1.5);
+    let mut bottoms = |typed: &str| -> Vec<f32> {
+        typing(&mut shell, typed);
+        let frames = (0..60).map(|_| {
+            play(&mut shell, 1.0 / 60.0);
+            assert_eq!(shell.popup.as_ref().unwrap().pose().island, 1.0, "{typed}");
+            assert_eq!(card_rect(&shell).1, 0.0, "{typed}");
+            drawn_box(&shell)[1].y.round()
+        });
+        let drawn: Vec<f32> = frames.collect();
+        assert_eq!(drawn[59], card_rect(&shell).3, "{typed}");
+        drawn
+    };
+    let (longer, shorter) = (bottoms(":"), bottoms("hud"));
+    assert!(
+        longer.is_sorted() && longer[59] > 2.0 * longer[0],
+        "{longer:?}"
+    );
+    assert!(shorter.is_sorted_by(|a, b| a >= b), "{shorter:?}");
+    assert!(shorter[0] > 2.0 * shorter[59], "{shorter:?}");
+}
+
+#[test]
+fn a_dropped_launcher_shorter_than_the_bar_hangs_below_it() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(&clock_and("bar = { length = 600 }"));
+    shell.message("launcher open");
+    play(&mut shell, 1.5);
+    assert_eq!(shell.popup.as_ref().unwrap().pose().island, 0.0);
+    assert_eq!(card_rect(&shell).1, 44.0);
 }
 
 // ── The field's room ─────────────────────────────────────────────────────────

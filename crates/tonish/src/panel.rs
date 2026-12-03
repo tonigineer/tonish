@@ -14,7 +14,7 @@ use crate::hang::{self, Edges};
 use crate::motion::smoothstep;
 use crate::widgets::look::Own;
 use crate::widgets::stats::Meters;
-use crate::widgets::{Clock, Fit, Launcher, Net, Os, Pen, Stats, Widget, launcher};
+use crate::widgets::{Clock, Fit, Launcher, Net, Os, Pen, Stats, Widget};
 
 /// Logical pixels along the panel before its first component and after its
 /// last.
@@ -140,8 +140,8 @@ pub enum Component {
 }
 
 /// The shortest a bar gets, as a share of the monitor's length along it: a
-/// shorter one holds hardly anything, and every panel would stretch it far
-/// beyond what it is.
+/// shorter one holds hardly anything, and would grow far beyond what it is
+/// for every panel.
 pub const SHORTEST: f32 = 0.05;
 
 /// How far short of its room a bar may fall and still span it, in
@@ -215,8 +215,7 @@ pub fn layout(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Vec<Pan
                 && (widgets.capsule.show || own_capsule(name, config));
             if let Some(mut c) = component(name, config, fit, fonts) {
                 if let Component::Launcher(l) = &mut c {
-                    l.room = Some(config.launcher.room);
-                    launcher::configure(&config.launcher, fit);
+                    l.hold(&config.launcher);
                 }
                 panel.components.push(c);
                 panel.parts.push(part);

@@ -290,14 +290,19 @@ fn a_row_chosen_is_an_app_a_command_or_one_for_the_shell() {
 #[test]
 fn the_settings_place_the_card() {
     let mut l = Config::default().launcher;
-    let at = |l: &config::LauncherSettings, vertical| Placement::of(l, vertical);
-    assert_eq!(at(&l, false), Placement::Bar);
-    // A bar down a side has no room for the field along it.
-    assert_eq!(at(&l, true), Placement::Top);
+    let at = |l: &config::LauncherSettings, vertical, held| Placement::of(l, vertical, held);
+    assert_eq!(at(&l, false, true), Placement::Bar);
+    // The field has no room along a bar down a side, nor along one that
+    // doesn't hold the launcher.
+    assert_eq!(at(&l, true, true), Placement::Top);
+    assert_eq!(at(&l, false, false), Placement::Top);
+    assert_eq!(at(&l, true, false), Placement::Top);
     l.position.vertical = LauncherPosition::Center;
-    assert_eq!(at(&l, true), Placement::Center);
     l.position.horizontal = LauncherPosition::Top;
-    assert_eq!(at(&l, false), Placement::Top);
+    for held in [true, false] {
+        assert_eq!(at(&l, true, held), Placement::Center);
+        assert_eq!(at(&l, false, held), Placement::Top);
+    }
 }
 
 /// Leading with the apps, then the two ways in after a sign, each by its

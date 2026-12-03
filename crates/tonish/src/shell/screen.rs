@@ -5,7 +5,7 @@ use crate::config::{self, Config};
 use crate::fonts::Fonts;
 use crate::frame::{self, Frame, Tile};
 use crate::panel::{self, Anchor, Component, Panel};
-use crate::widgets::{Fit, brightness, power};
+use crate::widgets::{Fit, brightness, launcher, power};
 
 pub struct Screen {
     /// Drawn in tiles on surfaces of their own, under the panels, with the
@@ -13,15 +13,15 @@ pub struct Screen {
     pub frame: Option<Frame>,
     pub panels: Vec<Panel>,
     /// The widgets whose panels a message opens without them on the bar,
-    /// the power menu and the brightness, where the bar holds none of them.
-    /// Their symbols show nowhere.
+    /// the power menu, the brightness and the launcher, those of them the bar
+    /// doesn't hold. Their symbols show nowhere.
     pub unheld: Vec<Component>,
     pub corners: config::Corners,
 }
 
 /// The widgets whose panels a message opens whether the bar holds them or
 /// not.
-const UNHELD: [&str; 2] = [power::NAME, brightness::NAME];
+const UNHELD: [&str; 3] = [power::NAME, brightness::NAME, launcher::NAME];
 
 /// What one of a monitor's surfaces shows.
 #[derive(Clone, Copy)]
@@ -53,6 +53,7 @@ impl Screen {
             .filter(|name| !held.contains(name))
             .filter_map(|name| panel::component(name, config, fit, fonts))
             .collect();
+        launcher::configure(&config.launcher, fit);
         Screen {
             frame: Frame::new(config),
             panels,
