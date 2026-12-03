@@ -168,6 +168,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             format: "{:%H:%M}".into(),
             panel: "{:%H:%M}\n{:%A, %-d %B %Y}".into(),
             hover: "{:%A, %-d %B %Y}".into(),
+            holidays: String::new(),
         },
         os: Os {
             capsule: false,
@@ -679,7 +680,7 @@ fn the_shipped_file_sets_every_setting() {
         let icons = ["set", "style"];
         assert_eq!(keys(&look.get("icons").unwrap()), icons, "{}", kind.name);
     }
-    let clock = ["capsule", "format", "hover", "look", "panel"];
+    let clock = ["capsule", "format", "holidays", "hover", "look", "panel"];
     assert_eq!(keys(&shipped.get("clock").unwrap()), clock);
     let controls = ["choice", "slider", "toggle"];
     assert_eq!(keys(&shipped.get("controls").unwrap()), controls);
@@ -2325,6 +2326,10 @@ fn wrong_values_are_errors() {
         ),
         ("clock = { panel = \"{:%H\" }", "clock.panel"),
         ("clock = { hover = \"{%A}\" }", "clock.hover"),
+        (
+            "clock = { holidays = \"de-xx\" }",
+            "clock.holidays: holidays \"de-xx\" is neither",
+        ),
         (
             "animation = { popout = { stiffness = 0 } }",
             "animation.popout.stiffness: stiffness 0 is less than 1",

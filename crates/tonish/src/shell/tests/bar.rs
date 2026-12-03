@@ -140,7 +140,7 @@ fn a_click_on_the_clock_opens_its_panel_in_its_hover_s_place() {
     assert!(!p.is_passive() && p.spec.grab && !p.closing());
     play(&mut shell, 1.5);
     let (x0, y0, x1, y1) = card_rect(&shell);
-    assert_eq!((x1 - x0, y1 - y0), (440.0, 295.0));
+    assert_eq!((x1 - x0, y1 - y0), (440.0, 347.0));
     assert_eq!(y0, 44.0);
 }
 
@@ -167,15 +167,15 @@ fn showing(name: &str) -> (Shell, [renderer::Point; 2]) {
 }
 
 #[test]
-fn a_widget_s_panel_is_drawn_again_as_the_pointer_moves_only_where_it_follows_it() {
-    for (name, follows) in [("clock", false), ("net", true)] {
+fn a_widget_s_panel_is_drawn_again_as_the_pointer_moves_over_it() {
+    for name in ["clock", "net"] {
         let (mut shell, [p0, p1]) = showing(name);
         shell.to_redraw();
         let inside = ((p0.x + p1.x) / 2.0, (p0.y + p1.y) / 2.0);
         shell.moved(POPUP, inside);
         assert_eq!(shell.panel_pointer, Some(inside));
-        let drawn = shell.to_redraw() == Redraw::Surfaces(vec![POPUP]);
-        assert_eq!(drawn, follows, "{name}");
+        let drawn = shell.to_redraw();
+        assert_eq!(drawn, Redraw::Surfaces(vec![POPUP]), "{name}");
         shell.left(POPUP);
         assert_eq!(shell.panel_pointer, None);
     }

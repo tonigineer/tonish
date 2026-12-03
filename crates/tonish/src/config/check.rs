@@ -154,6 +154,14 @@ pub(super) fn hover_format<'de, D: Deserializer<'de>>(d: D) -> Result<String, D:
     format_checked(d, clock::check_hover)
 }
 
+pub(super) fn holidays<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let text = String::deserialize(d)?;
+    match clock::holidays::Holidays::parse(&text) {
+        Ok(_) => Ok(text),
+        Err(e) => Err(D::Error::custom(format!("holidays {text:?} {e}"))),
+    }
+}
+
 pub(super) fn format_checked<'de, D: Deserializer<'de>>(
     d: D,
     check: fn(&str) -> Result<(), String>,

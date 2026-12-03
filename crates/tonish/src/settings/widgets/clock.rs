@@ -72,15 +72,26 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
     look_group!(clock),
     Group {
         title: group::PANEL,
-        rows: &[Row {
-            path: "clock.panel",
-            about: "",
-            when: None,
-            set: |c, v| c.clock.panel = v.text().into(),
-            label: "Panel Format",
-            control: Control::Text(clock::shows),
-            get: |c| Value::Text(c.clock.panel.clone()),
-        }],
+        rows: &[
+            Row {
+                path: "clock.panel",
+                about: "",
+                when: None,
+                set: |c, v| c.clock.panel = v.text().into(),
+                label: "Panel Format",
+                control: Control::Text(clock::shows),
+                get: |c| Value::Text(c.clock.panel.clone()),
+            },
+            Row {
+                path: "clock.holidays",
+                about: "\"de\" for Germany's, \"de-by\" with Bavaria's, \"\" for none.",
+                when: None,
+                set: |c, v| c.clock.holidays = v.text().into(),
+                label: "Holidays",
+                control: Control::Text(clock::holidays::Holidays::shows),
+                get: |c| Value::Text(c.clock.holidays.clone()),
+            },
+        ],
     },
     Group {
         title: "Codes",

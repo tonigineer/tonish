@@ -9,6 +9,24 @@
 
 export type Orientation = "horizontal" | "vertical"
 export type PingStyle = "below" | "behind" | "bars"
+export type Holidays = ""
+    | "de"
+    | "de-bw"
+    | "de-by"
+    | "de-be"
+    | "de-bb"
+    | "de-hb"
+    | "de-hh"
+    | "de-he"
+    | "de-mv"
+    | "de-ni"
+    | "de-nw"
+    | "de-rp"
+    | "de-sl"
+    | "de-sn"
+    | "de-st"
+    | "de-sh"
+    | "de-th"
 export type CountStyle = "corner" | "beside" | "hidden"
 export type UpdateRun = "panel" | "terminal"
 export type UpdateEnd = "stay" | "back" | "close"
@@ -184,6 +202,7 @@ export type Settings = {
         format: string?,
         panel: string?,
         hover: string?,
+        holidays: Holidays?,
     }?,
     os: {
         capsule: boolean?,

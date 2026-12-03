@@ -142,13 +142,13 @@ fn a_click_on_a_widget_whose_panel_is_pinned_folds_it() {
 }
 
 /// The GPU's panel pinned, from 8 to 448 and 500 to 854, with the
-/// clock's panel docked on its right side: pulled off the bar and let go
-/// there. The clock's is as wide as the system's and the GPU's, which
-/// leaves it no room for its curves along their tops, and is shallower
-/// than the GPU's alone.
+/// system's panel docked on its right side: pulled off the bar and let go
+/// there. The system's is as wide as the GPU's, which leaves it no room for
+/// its curves along the GPU's top, and is the one shallow enough for them
+/// down its side.
 fn docked_on_gpu() -> Shell {
     let (mut shell, bar) = pinned("gpu");
-    let at = clock(&mut shell);
+    let at = widget_on_bar(&mut shell, "system");
     shell.pressed(bar, at, Button::Left);
     play(&mut shell, 1.5);
     let grip = grip(&shell);
@@ -185,7 +185,7 @@ fn system_card(shell: &Shell) -> &liquid::Card {
 #[test]
 fn let_go_on_a_pinned_card_s_side_a_card_docks_to_it() {
     let shell = docked_on_gpu();
-    let card = clock_card(&shell);
+    let card = system_card(&shell);
     assert!(card.on_another() && card.pinned(), "{:?}", card.rect());
     let [p0, p1] = card.rect();
     assert!(
@@ -197,7 +197,7 @@ fn let_go_on_a_pinned_card_s_side_a_card_docks_to_it() {
 #[test]
 fn a_card_docked_to_another_moves_with_it() {
     let mut shell = docked_on_gpu();
-    let before = clock_card(&shell).rect();
+    let before = system_card(&shell).rect();
     // The GPU's panel down the frame by its grip, 50 further down.
     shell.pressed(POPUP, (178.0, 509.0), Button::Left);
     for y in [520.0, 540.0, 559.0] {
@@ -207,7 +207,7 @@ fn a_card_docked_to_another_moves_with_it() {
     shell.released(POPUP, (178.0, 559.0), Button::Left);
     play(&mut shell, 1.5);
     let gpu = shell.popup.as_ref().unwrap().rect();
-    let after = clock_card(&shell).rect();
+    let after = system_card(&shell).rect();
     let moved = gpu[0].y - 500.0;
     assert!(moved > 30.0, "{gpu:?}");
     assert!((after[0].x - gpu[1].x).abs() < 0.5, "{after:?} {gpu:?}");
@@ -217,7 +217,7 @@ fn a_card_docked_to_another_moves_with_it() {
     );
 }
 
-/// Its pin closes the GPU's panel, and the clock's panel docked to it
+/// Its pin closes the GPU's panel, and the system's panel docked to it
 /// folds into it first.
 #[test]
 fn a_card_folds_after_the_cards_docked_to_it() {
@@ -225,7 +225,7 @@ fn a_card_folds_after_the_cards_docked_to_it() {
     shell.pressed(POPUP, PIN, Button::Left);
     shell.released(POPUP, PIN, Button::Left);
     play(&mut shell, 0.1);
-    assert!(clock_card(&shell).closing());
+    assert!(system_card(&shell).closing());
     assert!(shell.popup.as_ref().is_some_and(|p| !p.closing()));
     play(&mut shell, 3.0);
     assert_eq!(shell.popup(), None);

@@ -290,6 +290,16 @@ local settings: Settings = {
         -- On the badge that hangs from the bar under the clock while the
         -- pointer rests on it. "" shows none.
         hover = "{:%A, %-d %B %Y}",
+
+        -- Whose public holidays its panel's month marks, by their German
+        -- names: "" none, "de" Germany's, or Germany's and a state's own
+        -- with "de-" and its code: "de-bw" Baden-Württemberg, "de-by"
+        -- Bayern, "de-be" Berlin, "de-bb" Brandenburg, "de-hb" Bremen,
+        -- "de-hh" Hamburg, "de-he" Hessen, "de-mv" Mecklenburg-Vorpommern,
+        -- "de-ni" Niedersachsen, "de-nw" Nordrhein-Westfalen, "de-rp"
+        -- Rheinland-Pfalz, "de-sl" Saarland, "de-sn" Sachsen, "de-st"
+        -- Sachsen-Anhalt, "de-sh" Schleswig-Holstein, "de-th" Thüringen.
+        holidays = "",
     },
 
     -- The operating system's logo on the bar, whose panel tells of the

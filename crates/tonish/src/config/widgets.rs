@@ -628,6 +628,11 @@ pub struct Clock {
     /// `format`; blank for none.
     #[serde(deserialize_with = "hover_format")]
     pub hover: String,
+    /// Whose holidays its panel's month marks, as
+    /// [`Holidays::parse`](crate::widgets::clock::holidays::Holidays::parse)
+    /// reads it.
+    #[serde(deserialize_with = "holidays")]
+    pub holidays: String,
 }
 
 /// The operating system's logo on the bar, whose panel tells of the
