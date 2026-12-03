@@ -232,9 +232,9 @@ fn the_set_path_is_read_as_the_shipped_file_s_other_paths() {
     assert_eq!(set_path("/data/walls/a.jpg", Some(folder)), path);
 }
 
-/// A picture set is what the pictures show, kept at the monitor's size;
-/// one that isn't a picture tonish reads is said to be so; without one,
-/// the programs are asked, and under test none runs.
+/// A picture set is what the pictures show, kept at half the monitor's
+/// pixels across and down; one that isn't a picture tonish reads is said to
+/// be so; without one, the programs are asked, and under test none runs.
 #[test]
 fn the_set_path_comes_before_any_program_and_a_blank_one_finds_it() {
     let folder = Folder::new("wallpaper-set");
@@ -243,7 +243,7 @@ fn the_set_path_comes_before_any_program_and_a_blank_one_finds_it() {
     std::fs::write(&path, png_of((2, 2), png::ColorType::Rgba, 4, &pixels)).unwrap();
     let (found, kept) = load(&wanted("DP-1", Some(path.clone())));
     assert_eq!(found, Found::Picture(Source::Set, path));
-    assert_eq!(kept.map(|k| k.size), Some((1920, 1080)));
+    assert_eq!(kept.map(|k| k.size), Some((960, 540)));
     let text = folder.path().join("notes.txt");
     std::fs::write(&text, "not a picture").unwrap();
     let (found, kept) = load(&wanted("DP-1", Some(text.clone())));
@@ -252,6 +252,14 @@ fn the_set_path_comes_before_any_program_and_a_blank_one_finds_it() {
     let (found, kept) = load(&wanted("DP-1", None));
     assert_eq!(found, Found::None);
     assert!(kept.is_none());
+}
+
+/// A monitor of an odd number of pixels keeps a copy rounded up, so that
+/// the copy still reaches its last row and column.
+#[test]
+fn the_kept_copy_is_half_the_monitor_rounded_up() {
+    assert_eq!(half((3840, 2160)), (1920, 1080));
+    assert_eq!(half((1365, 767)), (683, 384));
 }
 
 /// No program is looked for, and without a picture pretended, nothing is

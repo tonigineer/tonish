@@ -2,9 +2,9 @@
 //! the sound's previews and the motions' animations. It is the picture
 //! `theme.wallpaper` names, or else the one the wallpaper program that runs
 //! shows on the window's monitor, as [`find`] asks it. It is decoded, scaled
-//! to cover that monitor, and cut into the pieces the pictures show, each
-//! at the size in physical pixels it is drawn at, since a bitmap is never
-//! resampled.
+//! to cover that monitor at half its pixels across and down, and cut into
+//! the pieces the pictures show, each at the size in physical pixels it is
+//! drawn at, since a bitmap is never resampled.
 //!
 //! Finding it runs programs, `hyprctl` waiting on Hyprland, and decoding a
 //! large JPEG takes a moment, so a thread of its own does both, as the
@@ -42,7 +42,7 @@ pub struct Wanted {
     /// programs name each monitor by; none where the compositor names none.
     pub monitor: Option<String>,
     /// The monitor's size in tonish's pixels, which pieces are asked in,
-    /// and in physical pixels, which the kept copy covers.
+    /// and in physical pixels, which the kept copy covers at half of them.
     pub screen: (f32, f32),
     pub pixels: (usize, usize),
     /// The picture `theme.wallpaper` names, as [`set_path`] reads it.
@@ -455,7 +455,7 @@ fn load(wanted: &Wanted) -> (Found, Option<Picture>) {
     let start = Instant::now();
     match decode(&path) {
         Ok(picture) => {
-            let kept = cover(&picture, wanted.pixels);
+            let kept = cover(&picture, half(wanted.pixels));
             let ms = start.elapsed().as_millis();
             debug!(path = %path.display(), ms, "wallpaper loaded");
             (Found::Picture(source, path), Some(kept))
@@ -523,6 +523,14 @@ fn png(data: &[u8]) -> Result<Picture, String> {
         channels,
         bytes,
     })
+}
+
+/// The size of the kept copy for a monitor `pixels` large: half across and
+/// down, since it is held as long as the window is open, 8 MB on a 4K
+/// monitor where the whole would take 33 MB. The Indicator's preview, which
+/// shows it at 1:1, doubles each of its pixels for it.
+fn half((w, h): (usize, usize)) -> (usize, usize) {
+    (w.div_ceil(2), h.div_ceil(2))
 }
 
 /// `picture` scaled to cover a monitor `pixels` large, cut to its
