@@ -6,18 +6,18 @@ just := just_executable()
 # instead of comparing as an empty string.
 read_version := "sed -n 's/^version *= *\"\\(.*\\)\"/\\1/p' | grep ."
 
-[doc("List the commands, by group.")]
+[doc("List the recipes.")]
 default:
     @just --list --unsorted
 
 # ── Develop ───────────────────────────────────────────────────────────────────
 
-[doc("Run tonish.")]
+[doc("Build and run tonish.")]
 [group("develop")]
 run *args:
     cargo run --release -- {{ args }}
 
-[doc("Build the whole workspace.")]
+[doc("Build the workspace.")]
 [group("develop")]
 build *args:
     cargo build --workspace {{ args }}
@@ -26,19 +26,19 @@ build *args:
 # right after `just desktop` compiles nothing, and the binary goes to
 # ~/.local/bin, the user's place for programs in the XDG layout, instead of
 # ~/.cargo/bin.
-[doc("Build tonish for this machine and install it to DIR, or to ~/.local/bin if not given.")]
+[doc("Install tonish to DIR, or ~/.local/bin.")]
 [group("develop")]
 install dir="":
     cargo build --release --locked -p tonish
     install -Dm755 target/release/tonish "{{ if dir == "" { home_directory() / ".local" / "bin" } else { dir } }}/tonish"
 
-[doc("Format all the code: Rust with rustfmt, Python with ruff.")]
+[doc("Format the Rust and Python code.")]
 [group("develop")]
 fmt:
     cargo fmt --all
     uv run ruff format
 
-[doc("Copy the drawings NAMES of the icon set in assets/icons/FOLDER from its Iconify package, at the version the README there gives, such as `just fetch-icons solar bolt-broken`.")]
+[doc("Copy icons NAMES into assets/icons/FOLDER.")]
 [group("develop")]
 [positional-arguments]
 fetch-icons folder +names:
@@ -52,7 +52,7 @@ clean:
 
 # ── Check ─────────────────────────────────────────────────────────────────────
 
-[doc("Check the formatting, and lint with clippy and ruff, with warnings as errors.")]
+[doc("Check formatting, clippy and ruff.")]
 [group("check")]
 lint:
     cargo fmt --all --check
@@ -60,47 +60,47 @@ lint:
     uv run ruff format --check
     uv run ruff check
 
-[doc("Run the unit tests with nextest, then the doctests.")]
+[doc("Run the unit tests and the doctests.")]
 [group("check")]
 test:
     cargo nextest run --workspace --release --no-tests=pass
     cargo test --workspace --release --doc
 
-[doc("Lint, then test: the code checks of a pull request, short of the desktop tests.")]
+[doc("Lint, then test.")]
 [group("check")]
 check: lint test
 
-[doc("Run the desktop tests: tonish on a headless sway. ARGS go to pytest, such as -k redraw or --lf. Needs sway, grim, Mesa and uv, a monospace font for the test of the figures' text, and foot or kitty for the test of a fullscreen window.")]
+[doc("Run the desktop tests; ARGS go to pytest.")]
 [group("check")]
 [positional-arguments]
 desktop *args:
     cargo build --release -p tonish
     uv run pytest "$@"
 
-[doc("All the code checks of a pull request: check, then the desktop tests.")]
+[doc("Check, then run the desktop tests.")]
 [group("check")]
 check-all: check desktop
 
 # ── Bench ─────────────────────────────────────────────────────────────────────
 
-[doc("Benchmark drawing on the CPU and the GPU, only the cases whose name holds FILTER if given, such as cpu or gpu.")]
+[doc("Benchmark drawing; FILTER picks cases.")]
 [group("bench")]
 bench filter="":
     cargo bench -p renderer --bench draw -- {{ filter }}
 
-[doc("Time drawing on this machine's GPU, warm, cold, resized and while the colour scheme crosses over, in a headless sway. ARGS go to the script, such as --idle 5. Needs sway, a GPU and uv.")]
+[doc("Time drawing on this machine's GPU.")]
 [group("bench")]
 [positional-arguments]
 bench-desktop *args:
     cargo build --release -p tonish
     uv run python tests/desktop/bench.py "$@"
 
-[doc("Benchmark and keep the results as baseline NAME, to measure a change against.")]
+[doc("Benchmark and save it as baseline NAME.")]
 [group("bench")]
 bench-save name="before":
     cargo bench -p renderer --bench draw -- --save-baseline {{ name }}
 
-[doc("Benchmark and compare with baseline NAME, saved earlier with bench-save.")]
+[doc("Benchmark against baseline NAME.")]
 [group("bench")]
 bench-compare name="before":
     cargo bench -p renderer --bench draw -- --baseline {{ name }}
@@ -109,31 +109,31 @@ bench-compare name="before":
 
 # Private items too, because most of the engine is private and that is the
 # part a developer reads the API documentation for.
-[doc("Build the API documentation into target/doc, with warnings as errors. --open shows it.")]
+[doc("Build the API documentation.")]
 [group("docs")]
 doc *args:
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items {{ args }}
 
-[doc("Build the book, with the API documentation under api/, into book/build.")]
+[doc("Build the book with the API documentation.")]
 [group("docs")]
 book: doc
     mdbook build book
     rm -rf book/build/api
     cp -r target/doc book/build/api
 
-[doc("Serve the book at http://localhost:3000 and rebuild it on every change, without the API documentation.")]
+[doc("Serve the book, rebuilt as it changes.")]
 [group("docs")]
 book-serve:
     mdbook serve book --open
 
 # ── Release ───────────────────────────────────────────────────────────────────
 
-[doc("Print the workspace version, or the one committed at REF if given.")]
+[doc("Print the version, or the one at REF.")]
 [group("release")]
 version ref="":
     @{{ if ref == "" { "cat Cargo.toml" } else { "git show " + ref + ":Cargo.toml" } }} | {{ read_version }}
 
-[doc("Raise the version (LEVEL: major, minor, patch, or X.Y.Z) and update Cargo.lock to match.")]
+[doc("Raise major, minor or patch, or set X.Y.Z.")]
 [group("release")]
 [no-exit-message]
 [script("bash", "-euo", "pipefail")]
@@ -150,14 +150,14 @@ bump level:
     sed -i "s/^version *= *\".*\"/version = \"$new\"/" Cargo.toml
     cargo update --workspace --quiet
 
-[doc("Check the version is newer than on REF, as pull requests into main must be.")]
+[doc("Check the version is newer than at REF.")]
 [group("release")]
 [no-exit-message]
 version-check ref="origin/main":
     @old=$({{ just }} version {{ ref }}) && new=$({{ just }} version) && {{ just }} _newer "$old" "$new"
 
-# sort -V orders plain X.Y.Z correctly, but would put a pre-release such as
-# 1.0.0-rc.1 after 1.0.0.
+# sort -V puts a pre-release such as 1.0.0-rc.1 after 1.0.0, so this would
+# pass 1.0.0 to 1.0.0-rc.1 as a raise: it holds for plain X.Y.Z alone.
 [private]
 [no-exit-message]
 _newer old new:
