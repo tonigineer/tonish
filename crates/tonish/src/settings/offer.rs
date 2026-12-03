@@ -5,6 +5,7 @@
 
 use super::areas::{AREAS, Check, Control, Row, Slider};
 use super::field::{escape, unescape};
+use super::paints::{self, BACKGROUNDS};
 use super::search::{UNDER, place};
 use crate::changes::{Changes, Value};
 use crate::config::{Config, Role, parse_paint};
@@ -40,8 +41,11 @@ enum Takes {
     /// wrong with.
     Text(Check),
     /// The scheme's colour for its place, one of the scheme's by its role,
-    /// or one of its own.
-    Paint,
+    /// or one of its own. The scheme's backgrounds only where the row
+    /// colours what lies `behind`, as its sheet offers them.
+    Paint {
+        behind: bool,
+    },
     Font,
     Scheme,
 }
@@ -138,7 +142,10 @@ fn takes(row: &Row) -> Option<Takes> {
                 .collect(),
         ),
         Control::Text(check) => Takes::Text(check),
-        Control::Paint(_) | Control::Badge(_) => Takes::Paint,
+        Control::Paint(role) => Takes::Paint {
+            behind: paints::behind(role),
+        },
+        Control::Badge(_) => Takes::Paint { behind: false },
         Control::Font => Takes::Font,
         Control::Scheme => Takes::Scheme,
         Control::Board(_)
@@ -217,7 +224,7 @@ impl Offer {
                 format!("One of {}", either(&values))
             }
             Takes::Text(_) => "The rest of the line".into(),
-            Takes::Paint => "scheme, a role or a colour as #rrggbb".into(),
+            Takes::Paint { .. } => "scheme, a role or a colour as #rrggbb".into(),
             Takes::Font => "A font family".into(),
             Takes::Scheme => "A colour scheme".into(),
         }
@@ -278,8 +285,9 @@ impl Offer {
                     entry(value, Value::Text((*value).into()), marked(value, word))
                 })
                 .collect(),
-            Takes::Paint => {
-                let words = std::iter::once("scheme").chain(Role::ALL.iter().map(|r| r.word()));
+            Takes::Paint { behind } => {
+                let roles = (Role::ALL.iter()).filter(|r| *behind || !BACKGROUNDS.contains(r));
+                let words = std::iter::once("scheme").chain(roles.map(|r| r.word()));
                 let mut all: Vec<Entry> = words
                     .filter(|w| starts(w))
                     .map(|w| entry(w, Value::Text(w.into()), marked(w, "")))
@@ -340,7 +348,7 @@ impl Offer {
                 let text = unescape(&text.chars().collect::<Vec<_>>());
                 check(&text).map(|_| Value::Text(text))
             }
-            Takes::Paint => match parse_paint(text) {
+            Takes::Paint { .. } => match parse_paint(text) {
                 Some(_) => Ok(Value::Text(text.into())),
                 None => wrong(),
             },

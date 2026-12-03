@@ -201,6 +201,26 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
                 patch: Paint::Scheme,
                 rebuild: Paint::Scheme,
             },
+            update: UpdateSettings {
+                command: String::new(),
+                confirm: false,
+                run: UpdateRun::Panel,
+                ended: UpdateEnd::Stay,
+                notify: false,
+            },
+            terminal: UpdateTerminal {
+                font: TerminalFont {
+                    family: "monospace".into(),
+                    size: 10.5,
+                },
+                background: Paint::Own(Rgba::from_hex(0x000000, 1.0)),
+                opacity: 35.0,
+                color: Paint::Scheme,
+                size: TerminalSize::Panel,
+                width: 620.0,
+                height: 460.0,
+                lines: 400.0,
+            },
         },
         notifications: NotificationsSettings {
             capsule: false,
@@ -594,11 +614,27 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&net.get("colors").unwrap()), colors);
     let updates: Table = shipped.get("updates").unwrap();
     let checks = [
-        "aur", "capsule", "color", "colors", "count", "every", "look", "news",
+        "aur", "capsule", "color", "colors", "count", "every", "look", "news", "terminal", "update",
     ];
     assert_eq!(keys(&updates), checks);
     let levels = ["custom", "major", "minor", "patch", "rebuild"];
     assert_eq!(keys(&updates.get("colors").unwrap()), levels);
+    let update = ["command", "confirm", "ended", "notify", "run"];
+    assert_eq!(keys(&updates.get("update").unwrap()), update);
+    let terminal: Table = updates.get("terminal").unwrap();
+    let look = [
+        "background",
+        "color",
+        "font",
+        "height",
+        "lines",
+        "opacity",
+        "size",
+        "width",
+    ];
+    assert_eq!(keys(&terminal), look);
+    let font = ["family", "size"];
+    assert_eq!(keys(&terminal.get("font").unwrap()), font);
     let sound = [
         "amplified_color",
         "apps",
@@ -771,6 +807,18 @@ fn the_types_name_every_setting_and_constant() {
     }
     for (constant, value) in COUNT_STYLE {
         assert!(TYPES.contains(&format!("{constant}: CountStyle")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in UPDATE_RUN {
+        assert!(TYPES.contains(&format!("{constant}: UpdateRun")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in UPDATE_END {
+        assert!(TYPES.contains(&format!("{constant}: UpdateEnd")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in TERMINAL_SIZE {
+        assert!(TYPES.contains(&format!("{constant}: TerminalSize")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
     for (constant, value) in SOUND_LINE {
@@ -1090,6 +1138,79 @@ fn every_outside_5_to_720_is_an_error_naming_it() {
     }
     let text = "return { updates = { every = 90 } }";
     assert_eq!(settings(text).unwrap().updates.every, 90.0);
+}
+
+/// Each at the ends of its range and just past them; the terminal's size
+/// and lines are whole pixels and lines.
+#[test]
+fn the_terminal_s_numbers_outside_their_ranges_are_errors_naming_them() {
+    let read = |path: &str, value: &str| {
+        let set = match path.split_once('.') {
+            Some((table, key)) => format!("{table} = {{ {key} = {value} }}"),
+            None => format!("{path} = {value}"),
+        };
+        settings(&format!(
+            "return {{ updates = {{ terminal = {{ {set} }} }} }}"
+        ))
+    };
+    for (path, inside, outside, range) in [
+        ("font.size", [7.0, 18.0], ["6.5", "18.5"], "7 to 18"),
+        ("opacity", [0.0, 100.0], ["-1", "101"], "0 to 100"),
+        ("width", [300.0, 1000.0], ["299", "1001"], "300 to 1000"),
+        ("height", [200.0, 800.0], ["199", "801"], "200 to 800"),
+        ("lines", [50.0, 5000.0], ["49", "5001"], "50 to 5000"),
+    ] {
+        for value in inside {
+            let t = read(path, &value.to_string()).unwrap().updates.terminal;
+            let got = match path {
+                "font.size" => t.font.size,
+                "opacity" => t.opacity,
+                "width" => t.width,
+                "height" => t.height,
+                _ => t.lines,
+            };
+            assert_eq!(got, value, "{path}");
+        }
+        let key = path.rsplit('.').next().unwrap();
+        for value in outside {
+            let err = read(path, value).unwrap_err();
+            let at = format!("config.luau: updates.terminal.{path}: ");
+            assert!(err.starts_with(&at), "{err}");
+            assert!(
+                err.contains(&format!("{key} {value} is outside {range}")),
+                "{err}"
+            );
+        }
+    }
+    let text =
+        "return { updates = { terminal = { width = 640.4, height = 479.6, lines = 99.5 } } }";
+    let t = settings(text).unwrap().updates.terminal;
+    assert_eq!((t.width, t.height, t.lines), (640.0, 480.0, 100.0));
+}
+
+#[test]
+fn the_update_s_run_and_end_and_the_terminal_s_size_take_their_constants() {
+    let runs = [UpdateRun::Panel, UpdateRun::Terminal];
+    assert_eq!(UPDATE_RUN.len(), runs.len());
+    for ((constant, _), run) in UPDATE_RUN.into_iter().zip(runs) {
+        let text =
+            format!("return {{ updates = {{ update = {{ run = UpdateRun.{constant} }} }} }}");
+        assert_eq!(settings(&text).unwrap().updates.update.run, run);
+    }
+    let ends = [UpdateEnd::Stay, UpdateEnd::Back, UpdateEnd::Close];
+    assert_eq!(UPDATE_END.len(), ends.len());
+    for ((constant, _), ended) in UPDATE_END.into_iter().zip(ends) {
+        let text =
+            format!("return {{ updates = {{ update = {{ ended = UpdateEnd.{constant} }} }} }}");
+        assert_eq!(settings(&text).unwrap().updates.update.ended, ended);
+    }
+    let sizes = [TerminalSize::Panel, TerminalSize::Own];
+    assert_eq!(TERMINAL_SIZE.len(), sizes.len());
+    for ((constant, _), size) in TERMINAL_SIZE.into_iter().zip(sizes) {
+        let text =
+            format!("return {{ updates = {{ terminal = {{ size = TerminalSize.{constant} }} }} }}");
+        assert_eq!(settings(&text).unwrap().updates.terminal.size, size);
+    }
 }
 
 #[test]
@@ -1498,8 +1619,38 @@ fn a_colour_takes_scheme_a_role_or_hex_and_nothing_else() {
     ] {
         let err = settings(&format!("return {{ {setting} }}")).unwrap_err();
         assert!(err.starts_with(&format!("config.luau: {place}: ")), "{err}");
-        let words = r#"none of "scheme", "accent", "second", "alert", "good", "bad" and "text", nor #rrggbb"#;
+        let words = r#"none of "scheme", "accent", "second", "alert", "good", "bad", "text", "surface", "raised", "shadow" and "outline", nor #rrggbb"#;
         assert!(err.contains(words), "{err}");
+    }
+}
+
+/// The scheme's backgrounds by their words, as a tile or a track takes
+/// them: each the colour of whichever scheme shows, as the other roles
+/// are.
+#[test]
+fn a_background_s_word_follows_the_scheme() {
+    let text = r#"return {
+        updates = { terminal = { background = "raised", color = "outline" } },
+        sound = { line_track_color = "shadow", line_mark_color = "surface" },
+    }"#;
+    let c = settings(text).unwrap();
+    let paints = [
+        (c.updates.terminal.background, Role::Raised),
+        (c.updates.terminal.color, Role::Outline),
+        (c.sound.line_track_color, Role::Shadow),
+        (c.sound.line_mark_color, Role::Surface),
+    ];
+    for (paint, role) in paints {
+        assert_eq!(paint, Paint::Role(role));
+        assert_eq!(paint_text(paint), role.word());
+    }
+    let tonish = crate::theme::schemes::named(crate::theme::schemes::TONISH);
+    for theme in [tonish.dark.theme, tonish.light.theme] {
+        let want = [theme.raised, theme.outline, theme.shadow, theme.surface];
+        for ((paint, role), want) in paints.into_iter().zip(want) {
+            assert_eq!(paint.resolve(&theme, theme.primary), want, "{role:?}");
+            assert_eq!(theme.role(role.word()), Some(want), "{role:?}");
+        }
     }
 }
 

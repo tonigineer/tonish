@@ -9,6 +9,7 @@ use super::search::search;
 use super::*;
 use crate::config::{
     self, CountStyle, IndicatorPlace, LineEdge, Paint, Role, SoundFullscreen, SoundLine,
+    TerminalSize, UpdateEnd, UpdateRun,
 };
 use crate::icons::symbols::Symbol;
 use crate::theme::Theme;
@@ -1523,6 +1524,123 @@ fn the_updates_rows_read_and_set_their_settings() {
     assert_eq!((every.min, every.max, every.step), (5.0, 720.0, 5.0));
     (row("updates.every").set)(&mut config, &Value::Number(90.0));
     assert_eq!(config.updates.every, 90.0);
+}
+
+/// On the update's settings: the command typed into its field, which says
+/// what the blank one runs, the toggles at a press, and each choice of Run
+/// In and When It Ends.
+#[test]
+fn the_update_s_rows_set_its_settings() {
+    let mut s = Settings::default();
+    let shipped = Config::default();
+    let mut config = Config::default();
+    let path = "updates.update.command";
+    let Control::Text(check) = row(path).control else {
+        panic!("{path} is no field");
+    };
+    assert_eq!(check(""), Ok("paru, yay or pacman -Syu".into()));
+    assert_eq!(check(" topgrade "), Ok("topgrade".into()));
+    let at = field(&mut s, path);
+    assert_eq!(press(&mut s, at, &shipped), Response::Redraw);
+    typed(&mut s, "topgrade");
+    let typed_in = Response::Change(vec![(path, Value::Text("topgrade".into()))]);
+    assert_eq!(s.key(Key::Enter), Some(typed_in));
+    (row(path).set)(&mut config, &Value::Text("topgrade".into()));
+    assert_eq!(config.updates.update.command, "topgrade");
+    assert_eq!((row(path).get)(&config), Value::Text("topgrade".into()));
+    for path in ["updates.update.confirm", "updates.update.notify"] {
+        let at = control(&mut s, path);
+        let on = Response::Change(vec![(path, Value::Bool(true))]);
+        assert_eq!(press(&mut s, at, &shipped), on, "{path}");
+        (row(path).set)(&mut config, &Value::Bool(true));
+        assert_eq!((row(path).get)(&config), Value::Bool(true), "{path}");
+    }
+    assert!(config.updates.update.confirm && config.updates.update.notify);
+    for (path, words) in [
+        ("updates.update.ended", ["stay", "back", "close"].as_slice()),
+        ("updates.update.run", &["panel", "terminal"]),
+    ] {
+        let segments = targets(&show(&mut s, path));
+        for (i, word) in words.iter().enumerate().skip(1) {
+            let chosen = Response::Change(vec![(path, Value::Text((*word).into()))]);
+            assert_eq!(press(&mut s, middle(segments[i].1), &shipped), chosen);
+            (row(path).set)(&mut config, &Value::Text((*word).into()));
+            assert_eq!((row(path).get)(&config), Value::Text((*word).into()));
+        }
+    }
+    let update = &config.updates.update;
+    assert_eq!(
+        (update.ended, update.run),
+        (UpdateEnd::Close, UpdateRun::Terminal)
+    );
+}
+
+/// On the terminal's settings: a family but never a blank one, which is a
+/// widget's look's alone, the colours by a word or a hex, the size's
+/// choice, and the sliders in whole pixels and lines.
+#[test]
+fn the_terminal_s_rows_set_its_look() {
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    let set = |config: &mut Config, path: &str, value: Value| (row(path).set)(config, &value);
+    let text = |t: &str| Value::Text(t.into());
+    set(&mut config, "updates.terminal.font.family", text("serif"));
+    set(&mut config, "updates.terminal.font.family", text(" "));
+    assert_eq!(config.updates.terminal.font.family, "serif");
+    for (path, word, paint) in [
+        (
+            "updates.terminal.background",
+            "shadow",
+            Paint::Role(Role::Shadow),
+        ),
+        (
+            "updates.terminal.color",
+            "#336699",
+            Paint::Own(renderer::Rgba::from_hex(0x336699, 1.0)),
+        ),
+    ] {
+        set(&mut config, path, text(word));
+        set(&mut config, path, text("lilac"));
+        assert_eq!((row(path).get)(&config), text(word), "{path}");
+        let t = &config.updates.terminal;
+        let now = if path.ends_with("background") {
+            t.background
+        } else {
+            t.color
+        };
+        assert_eq!(now, paint, "{path}");
+    }
+    let size = "updates.terminal.size";
+    let segments = targets(&show(&mut s, size));
+    let own = Response::Change(vec![(size, text("own"))]);
+    assert_eq!(press(&mut s, middle(segments[1].1), &config), own);
+    set(&mut config, size, text("own"));
+    assert_eq!(config.updates.terminal.size, TerminalSize::Own);
+    assert_eq!((row(size).get)(&config), text("own"));
+    for (path, range, value, kept) in [
+        ("updates.terminal.font.size", (7.0, 18.0, 0.5), 12.5, 12.5),
+        ("updates.terminal.opacity", (0.0, 100.0, 5.0), 55.0, 55.0),
+        (
+            "updates.terminal.width",
+            (300.0, 1000.0, 10.0),
+            640.4,
+            640.0,
+        ),
+        (
+            "updates.terminal.height",
+            (200.0, 800.0, 10.0),
+            479.6,
+            480.0,
+        ),
+        ("updates.terminal.lines", (50.0, 5000.0, 50.0), 99.5, 100.0),
+    ] {
+        let Control::Slider(slider) = row(path).control else {
+            panic!("{path} is no slider");
+        };
+        assert_eq!((slider.min, slider.max, slider.step), range, "{path}");
+        set(&mut config, path, Value::Number(value));
+        assert_eq!((row(path).get)(&config), Value::Number(kept), "{path}");
+    }
 }
 
 /// The updates' level colours show only while the panel has colours of

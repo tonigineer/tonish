@@ -53,6 +53,13 @@ impl Scheme {
     }
 }
 
+/// How far a palette without mSurfaceVariant raises its surface toward its
+/// text, about as far as Noctalia's own palettes raise theirs (0.07 to
+/// 0.11), and how far one without mShadow takes it toward black. tonish's
+/// own sides are made the same way.
+const RAISED: f32 = 0.1;
+const SHADOW: f32 = 0.75;
+
 fn hex(h: u32) -> Rgba {
     Rgba::from_hex(h, 1.0)
 }
@@ -61,6 +68,8 @@ pub fn tonish_dark() -> Theme {
     Theme {
         primary: hex(0xc9a96e),
         surface: hex(0x111318),
+        raised: hex(0x27282b),
+        shadow: hex(0x040506),
         on_surface: hex(0xe8e3d8),
         outline: hex(0x3a3e48),
         secondary: hex(0x7fa7d9),
@@ -77,6 +86,8 @@ fn tonish_light() -> Theme {
     Theme {
         primary: hex(0xa07c3c),
         surface: hex(0xf1eee8),
+        raised: hex(0xdcdad5),
+        shadow: hex(0x3c3c3a),
         on_surface: hex(0x22252a),
         outline: hex(0xc8c3b8),
         secondary: hex(0x3d6fa8),
@@ -120,11 +131,15 @@ fn side(file: &Value, which: &str, light: bool) -> Palette {
         term("yellow").or(get("mSecondary")).unwrap_or(fallback[1]),
         get("mError").unwrap_or(fallback[2]),
     ];
+    let surface = get("mSurface").unwrap_or(base.surface);
+    let on_surface = get("mOnSurface").unwrap_or(base.on_surface);
     Palette {
         theme: Theme {
             primary: get("mPrimary").unwrap_or(base.primary),
-            surface: get("mSurface").unwrap_or(base.surface),
-            on_surface: get("mOnSurface").unwrap_or(base.on_surface),
+            surface,
+            raised: get("mSurfaceVariant").unwrap_or_else(|| surface.mix(on_surface, RAISED)),
+            shadow: get("mShadow").unwrap_or_else(|| surface.mix(hex(0x000000), SHADOW)),
+            on_surface,
             outline: get("mOutline").unwrap_or(base.outline),
             secondary: (get("mTertiary").or(term("blue"))).unwrap_or(base.secondary),
             alert: marks[1],
@@ -281,6 +296,8 @@ mod tests {
                 "mPrimary": "#8fbcbb",
                 "mSurface": "#2e3440",
                 "mOnSurface": "#eceff4",
+                "mSurfaceVariant": "#3b4252",
+                "mShadow": "#242933",
                 "mError": "#bf616a",
                 "terminal": { "normal": { "green": "#a3be8c", "yellow": "#ebcb8b" } },
             },
@@ -294,10 +311,29 @@ mod tests {
         let t = &dark.theme;
         assert_eq!([t.good, t.alert, t.bad], dark.marks, "the theme's marks");
         assert_eq!(dark.theme.outline, tonish_dark().outline);
+        assert_eq!(dark.theme.raised, hex(0x3b4252));
+        assert_eq!(dark.theme.shadow, hex(0x242933));
         let light = side(&file, "light", true);
         assert_eq!(light.theme.surface, hex(0xeceff4));
         assert_eq!(light.theme.primary, tonish_light().primary);
         assert!(light.theme.light && !dark.theme.light);
+    }
+
+    /// From its surface, a step toward its text and most of the way to
+    /// black, as tonish's own sides are made, which the palettes' own come
+    /// close to.
+    #[test]
+    fn a_palette_without_a_raised_or_shadow_surface_makes_them_from_its_own() {
+        let file = json!({ "dark": { "mSurface": "#2e3440", "mOnSurface": "#eceff4" } });
+        let t = side(&file, "dark", false).theme;
+        let black = hex(0x000000);
+        assert_eq!(t.raised, t.surface.mix(t.on_surface, RAISED));
+        assert_eq!(t.shadow, t.surface.mix(black, SHADOW));
+        assert_eq!((t.raised, t.shadow), (hex(0x414752), hex(0x0c0d10)));
+        for t in [tonish_dark(), tonish_light()] {
+            assert_eq!(t.raised, t.surface.mix(t.on_surface, RAISED), "{}", t.light);
+            assert_eq!(t.shadow, t.surface.mix(black, SHADOW), "{}", t.light);
+        }
     }
 
     #[test]

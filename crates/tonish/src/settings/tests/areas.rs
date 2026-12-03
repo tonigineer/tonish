@@ -625,46 +625,46 @@ fn scrolled_to_the_end_the_last_tab_is_marked() {
     assert!(s.lay(SCREEN).headings[last].1[0].y > v0.y);
 }
 
-/// On System, Updates, whose heading the page can't bring up to the strip,
-/// keeps its tab marked at the page's end, where a hand would mark OS Logo,
-/// until a hand scrolls the page.
+/// On Network, Bluetooth, whose heading the page can't bring up to the
+/// strip, keeps its tab marked at the page's end, where a hand would mark
+/// Traffic, until a hand scrolls the page.
 #[test]
 fn a_part_near_the_end_stays_marked_after_its_tab_s_click_until_the_page_is_scrolled() {
     let config = Config::default();
-    let mut s = showing(area("System"), 0, &config);
+    let mut s = showing(area("Network"), 0, &config);
     let win = window(SCREEN);
     let over = amid(s.view(SCREEN));
     let tabs = s.tab_rects(SCREEN);
-    let updates = amid(tabs[3].1);
+    let bluetooth = amid(tabs[1].1);
     assert_eq!(
-        s.press(updates, win, &config, SCREEN, &none()),
+        s.press(bluetooth, win, &config, SCREEN, &none()),
         Response::Redraw
     );
     glided(&mut s, SCREEN);
     let laid = s.lay(SCREEN);
-    assert!(laid.starts[3].1 > laid.run.most());
+    assert!(laid.starts[1].1 > laid.run.most());
     assert_eq!(s.scrolled().at, laid.run.most());
-    assert_eq!(s.part().name, "Updates");
+    assert_eq!(s.part().name, "Bluetooth");
     // A notch on at the end moves nothing, and leaves it.
     assert!(!s.scroll(over, win, Wheel::Steps(1.0), &none()));
-    assert_eq!(s.part().name, "Updates");
+    assert_eq!(s.part().name, "Bluetooth");
     // A notch back, and the part at the top is marked.
     assert!(s.scroll(over, win, Wheel::Steps(-1.0), &none()));
     glided(&mut s, SCREEN);
-    assert_eq!(s.part().name, "Disks");
-    // And OS Logo, at the same end, is marked by its own tab.
-    let logo = amid(tabs[4].1);
+    assert_eq!(s.part().name, "Connection");
+    // And Traffic, at the same end, is marked by its own tab.
+    let traffic = amid(tabs[2].1);
     assert_eq!(
-        s.press(logo, win, &config, SCREEN, &none()),
+        s.press(traffic, win, &config, SCREEN, &none()),
         Response::Redraw
     );
     glided(&mut s, SCREEN);
-    assert_eq!(s.part().name, "OS Logo");
+    assert_eq!(s.part().name, "Traffic");
     assert_eq!(
-        s.press(updates, win, &config, SCREEN, &none()),
+        s.press(bluetooth, win, &config, SCREEN, &none()),
         Response::Redraw
     );
-    assert_eq!(s.part().name, "Updates");
+    assert_eq!(s.part().name, "Bluetooth");
 }
 
 #[test]

@@ -6,10 +6,12 @@ use crate::fonts::Family;
 
 /// Every value a row can be set to from the window that might turn
 /// another row on or off: both sides of a toggle, each option of a choice
-/// or a picker, the ends of a slider, and a family or the shell's.
+/// or a picker, the ends of a slider, a family or the shell's, and a text
+/// blank or not.
 fn settings_of(row: &Row) -> Vec<Value> {
     match row.control {
         Control::Toggle => vec![Value::Bool(false), Value::Bool(true)],
+        Control::Text(_) => ["", "true"].map(|t| Value::Text(t.into())).to_vec(),
         Control::Choice(_) | Control::Colors(_) => (row.control.options().into_iter())
             .map(|(_, value)| Value::Text(value.into()))
             .collect(),

@@ -204,6 +204,11 @@ impl App for Shell {
         }
         self.step_column();
         self.step_power();
+        if crate::widgets::updates::to_close()
+            && self.content == Content::Widget(crate::widgets::updates::NAME)
+        {
+            self.close();
+        }
         self.step_beside();
         match self.tick {
             None => self.tick(false),

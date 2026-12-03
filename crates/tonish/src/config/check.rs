@@ -243,16 +243,24 @@ pub enum Role {
     Good,
     Bad,
     Text,
+    Surface,
+    Raised,
+    Shadow,
+    Outline,
 }
 
 impl Role {
-    pub const ALL: [Role; 6] = [
+    pub const ALL: [Role; 10] = [
         Role::Accent,
         Role::Second,
         Role::Alert,
         Role::Good,
         Role::Bad,
         Role::Text,
+        Role::Surface,
+        Role::Raised,
+        Role::Shadow,
+        Role::Outline,
     ];
 
     /// The role `word` names, as the settings write it.
@@ -268,6 +276,10 @@ impl Role {
             Role::Good => "good",
             Role::Bad => "bad",
             Role::Text => "text",
+            Role::Surface => "surface",
+            Role::Raised => "raised",
+            Role::Shadow => "shadow",
+            Role::Outline => "outline",
         }
     }
 
@@ -279,6 +291,10 @@ impl Role {
             Role::Good => theme.good,
             Role::Bad => theme.bad,
             Role::Text => theme.on_surface,
+            Role::Surface => theme.surface,
+            Role::Raised => theme.raised,
+            Role::Shadow => theme.shadow,
+            Role::Outline => theme.outline,
         }
     }
 }

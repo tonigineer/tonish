@@ -46,3 +46,18 @@ pub(crate) fn start(command: &mut Command) -> io::Result<()> {
     std::thread::spawn(move || child.wait());
     Ok(())
 }
+
+/// What runs a command in a terminal: `setting`, the launcher's
+/// `run.terminal`, or $TERMINAL, or xterm, which X11 desktops have had
+/// longest.
+pub(crate) fn terminal(setting: &str) -> String {
+    if !setting.is_empty() {
+        return setting.into();
+    }
+    std::env::var("TERMINAL").unwrap_or_else(|_| "xterm".into())
+}
+
+/// `text` as one word for bash, whatever it holds.
+pub(crate) fn quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}

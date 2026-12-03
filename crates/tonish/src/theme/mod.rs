@@ -6,6 +6,12 @@ use renderer::Rgba;
 pub struct Theme {
     pub primary: Rgba,
     pub surface: Rgba,
+    /// A background a step from `surface` toward the text, Noctalia's
+    /// mSurfaceVariant.
+    pub raised: Rgba,
+    /// Noctalia's mShadow, which many of its palettes set to the surface
+    /// itself rather than to something darker.
+    pub shadow: Rgba,
     pub on_surface: Rgba,
     pub outline: Rgba,
     /// A second accent, which sets a mode apart, such as the launcher's
@@ -36,7 +42,8 @@ const BAR: Rgba = Rgba {
 
 impl Theme {
     /// A colour a setting names: one of the scheme's by its role, "accent",
-    /// "second", "alert", "good" or "bad", which follows the scheme, or its
+    /// "second", "alert", "good", "bad", or a background's, "surface",
+    /// "raised", "shadow" or "outline", which follows the scheme, or its
     /// own, #rrggbb.
     pub fn role(&self, text: &str) -> Option<Rgba> {
         use crate::config::Role;
@@ -63,6 +70,8 @@ impl Theme {
         Self {
             primary: self.primary.alpha(a),
             surface: self.surface.alpha(a),
+            raised: self.raised.alpha(a),
+            shadow: self.shadow.alpha(a),
             on_surface: self.on_surface.alpha(a),
             outline: self.outline.alpha(a),
             secondary: self.secondary.alpha(a),
@@ -80,6 +89,8 @@ impl Theme {
         Self {
             primary: m(self.primary, to.primary),
             surface: m(self.surface, to.surface),
+            raised: m(self.raised, to.raised),
+            shadow: m(self.shadow, to.shadow),
             on_surface: m(self.on_surface, to.on_surface),
             outline: m(self.outline, to.outline),
             secondary: m(self.secondary, to.secondary),
@@ -111,6 +122,10 @@ mod tests {
         assert_eq!(t.role("accent"), Some(t.primary));
         assert_eq!(t.role("second"), Some(t.secondary));
         assert_eq!(t.role("alert"), Some(t.alert));
+        assert_eq!(t.role("surface"), Some(t.surface));
+        assert_eq!(t.role("raised"), Some(t.raised));
+        assert_eq!(t.role("shadow"), Some(t.shadow));
+        assert_eq!(t.role("outline"), Some(t.outline));
         assert_eq!(t.role("#ff0000"), Some(Rgba::from_hex(0xff0000, 1.0)));
         assert_eq!(t.role("lilac"), None);
     }

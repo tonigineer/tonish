@@ -36,7 +36,7 @@ fn main() -> ExitCode {
                 }
                 engine::run(Box::new(shell), options)
             });
-            if tonish::widgets::updates::running() {
+            if tonish::widgets::updates::on_panel() {
                 warn!("tonish quits during an update, which stops it");
             }
             // However tonish ends: a new build started in its place would

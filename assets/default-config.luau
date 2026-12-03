@@ -439,8 +439,10 @@ local settings: Settings = {
         line_amplified_color = "scheme",
 
         -- The track behind the line's level: the colour scheme's surface,
-        -- "scheme", or another colour as above; and how strong it is, in per
-        -- cent, from 0, none, to 100.
+        -- "scheme"; another colour as above, or one of the scheme's
+        -- backgrounds by its word, "surface", "raised", "shadow" or
+        -- "outline"; and how strong it is, in per cent, from 0, none, to
+        -- 100.
         line_track_color = "scheme",
         line_track_opacity = 60,
 
@@ -623,8 +625,8 @@ local settings: Settings = {
     -- Updates, "updates" in `widgets`: a box on the bar with how many
     -- packages have updates, from the repositories and, with paru or yay,
     -- the AUR; on its panel, the packages, Arch's news, and a button that
-    -- updates them all in a terminal on the panel. It needs checkupdates,
-    -- from pacman-contrib.
+    -- updates them all, in a terminal on the panel or in a terminal app.
+    -- It needs checkupdates, from pacman-contrib.
     updates = {
         -- A capsule round it on the bar, shaped as `widgets.capsule` says,
         -- whose `show` gives one to every widget.
@@ -673,6 +675,72 @@ local settings: Settings = {
             minor = "scheme",
             patch = "scheme",
             rebuild = "scheme",
+        },
+
+        -- The update that the panel's Update button runs.
+        update = {
+            -- What it runs, with bash, such as
+            -- "paru -Syu && flatpak update". Blank runs paru's or yay's
+            -- update, whichever is installed, or else pacman's, and only
+            -- that leaves out the packages left out on the panel.
+            command = "",
+
+            -- Whether the blank command asks before it installs anything,
+            -- as pacman does on its own. You answer in the terminal, which
+            -- takes what you type.
+            confirm = false,
+
+            -- Where it runs: UpdateRun.Panel, in a terminal on the panel;
+            -- or UpdateRun.Terminal, in the terminal app that the
+            -- launcher's `run.terminal` names, or else $TERMINAL, or
+            -- xterm, which stays open until you press Enter. tonish checks
+            -- for updates again once it closes.
+            run = UpdateRun.Panel,
+
+            -- What the panel does once the update has ended well on it:
+            -- UpdateEnd.Stay, it stays on the terminal; UpdateEnd.Back, it
+            -- goes back to the packages; or UpdateEnd.Close, it closes. An
+            -- update that failed stays, so that you can read what went
+            -- wrong. Not for UpdateRun.Terminal, whose app shows its own
+            -- end.
+            ended = UpdateEnd.Stay,
+
+            -- A notification once the update has ended on the panel, well
+            -- or not, from whichever program shows your notifications:
+            -- tonish, or another, such as mako.
+            notify = false,
+        },
+
+        -- The terminal on the panel that the update runs in.
+        terminal = {
+            -- Its text's family and size, 7 to 18. The lines are a third
+            -- taller than the text.
+            font = { family = "monospace", size = 10.5 },
+
+            -- The tile behind the text: one of its own, "#rrggbb"; one of
+            -- the colour scheme's by its word, which follows the scheme as
+            -- it changes: its backgrounds, "surface", "raised", "shadow"
+            -- or "outline", or "accent", "second", "alert", "good", "bad"
+            -- or "text"; or the scheme's raised background, "scheme".
+            background = "#000000",
+
+            -- How strong the tile is, 0 to 100 per cent.
+            opacity = 35,
+
+            -- The text's colour, as for `background`: the scheme's text is
+            -- "scheme".
+            color = "scheme",
+
+            -- The panel's size while it shows the terminal:
+            -- TerminalSize.Panel keeps the size it had when you pressed
+            -- Update; TerminalSize.Own is `width` by `height`, 300 to 1000
+            -- by 200 to 800.
+            size = TerminalSize.Panel,
+            width = 620,
+            height = 460,
+
+            -- How many of the last lines it keeps, 50 to 5000.
+            lines = 400,
         },
     },
 

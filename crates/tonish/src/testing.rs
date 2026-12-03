@@ -9,10 +9,10 @@ use jiff::Zoned;
 use renderer::{Point, Scene};
 
 use crate::config::Config;
-use crate::fonts::Fonts;
+use crate::fonts::{Face, Fonts};
 use crate::icons::symbols::Symbols;
 use crate::theme::Theme;
-use crate::widgets::Pen;
+use crate::widgets::{Align, Pen};
 
 /// A folder of one test's own under the system's temp dir, so that tests
 /// running in parallel never share one, which goes when the test ends,
@@ -110,4 +110,42 @@ pub(crate) fn with_pen<R>(draw: impl FnOnce(&mut Pen) -> R) -> R {
             },
         })
     })
+}
+
+/// Where `text` is written in `scene` in `face` at `size`, in whatever
+/// colour: the box of each line whose glyphs are the pen's for it, which
+/// they are wherever the line stands. None without a font to write in.
+pub(crate) fn written_in<'f>(
+    scene: &Scene,
+    face: impl Into<Face<'f>>,
+    text: &str,
+    size: f32,
+) -> Option<Vec<[Point; 2]>> {
+    let mut want = Scene::new();
+    with_pen(|pen| {
+        let at = Point::new(0.0, 0.0);
+        pen.write_in(
+            face,
+            &mut want,
+            text,
+            at,
+            Align::Start,
+            size,
+            pen.theme.on_surface,
+        );
+    });
+    let want = want.shapes.first()?.coverage()?;
+    let same = |shape: &dyn renderer::Shape| {
+        shape
+            .coverage()
+            .is_some_and(|c| c.size == want.size && c.data == want.data)
+    };
+    Some(
+        scene
+            .shapes
+            .iter()
+            .filter(|s| same(s.as_ref()))
+            .map(|s| s.bounds())
+            .collect(),
+    )
 }

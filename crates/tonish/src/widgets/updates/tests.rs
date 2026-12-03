@@ -4,11 +4,13 @@ use renderer::{Point, Rgba, Scene};
 
 use super::check::{Block, News, Package};
 use super::*;
-use crate::config::{BadgeCorner, Config, CountStyle, Paint, Role, UpdatesSettings};
+use crate::config::{
+    BadgeCorner, Config, CountStyle, Paint, Role, TerminalSize, UpdateEnd, UpdatesSettings,
+};
 use crate::fonts::SHIPPED;
 use crate::icons::symbols::drawn;
 use crate::panel::Orientation;
-use crate::testing::with_pen;
+use crate::testing::{self, with_pen};
 use crate::theme::Theme;
 
 /// The widget as a bar at the shipped size holds it.
@@ -29,7 +31,7 @@ fn updater_as(size: f32, set: impl FnOnce(&mut UpdatesSettings)) -> Updater {
     let mut c = Config::default();
     set(&mut c.updates);
     let fit = Fit::new(Orientation::Horizontal, 100.0);
-    Updater::new(&c.updates, &Symbols::from_config(&c), size, fit)
+    Updater::new(&c.updates, &Symbols::from_config(&c), size, fit, "")
 }
 
 /// A colour of the settings' own, none of the scheme's.
@@ -411,20 +413,24 @@ fn up_to_date_says_so_in_the_count_s_place() {
     assert_eq!(top_now(), said("–", "not checked yet", "checking…"));
 }
 
+/// How strong Update's word is on its button, which fades while a press
+/// on it does nothing.
+fn update_word(w: &Updater) -> u8 {
+    let [x0, y0, x1, y1] = box_of(w, Hit::Update);
+    let scene = draw(w, None);
+    let inside = (scene.shapes.iter()).find(|s| {
+        let [a, b] = s.bounds();
+        s.coverage().is_some() && a.x >= x0 && a.y >= y0 - 2.0 && b.x <= x1 && b.y <= y1 + 2.0
+    });
+    inside.expect("Update's word").color().a
+}
+
 /// Faded, and a press on it starts no update, with every package left
 /// out as with none at all.
 #[test]
 fn update_does_nothing_while_none_wait() {
     let w = updater();
-    let word = |w: &Updater| {
-        let [x0, y0, x1, y1] = box_of(w, Hit::Update);
-        let scene = draw(w, None);
-        let inside = (scene.shapes.iter()).find(|s| {
-            let [a, b] = s.bounds();
-            s.coverage().is_some() && a.x >= x0 && a.y >= y0 - 2.0 && b.x <= x1 && b.y <= y1 + 2.0
-        });
-        inside.expect("Update's word").color().a
-    };
+    let word = update_word;
     checked(vec![package("mesa", "1:25.2.6-1", "1:25.2.7-1")]);
     let waiting = word(&w);
     check::toggle_ignored("mesa");
@@ -867,4 +873,228 @@ fn the_swap_asks_for_frames_until_it_has_faded() {
     assert!(w.next_change(&now).is_some(), "swapping back");
     settle(&w);
     assert_eq!(w.next_change(&now), None);
+}
+
+// ── The update ───────────────────────────────────────────────────────────────
+
+/// The terminal of an update of `command` that has printed `lines`, ended
+/// as `done` says, on a panel `size` large.
+fn terminal(command: &str, lines: &[&str], done: Option<i32>, size: (f32, f32)) {
+    term::stand_in(Some(Term {
+        command: command.into(),
+        lines: lines.iter().map(|l| (*l).to_owned()).collect(),
+        done,
+        size,
+    }));
+}
+
+/// Faded, as while none wait, and a press on it starts nothing, though
+/// packages wait and the panel shows them.
+#[test]
+fn update_does_nothing_while_the_terminal_app_runs() {
+    checked(every_level());
+    let w = updater_with(|u| u.update.command = "true".into());
+    let ready = update_word(&w);
+    term::stand_in_app(true);
+    assert!(update_word(&w) < ready, "faded");
+    assert_eq!(press(&w, Hit::Update), Pressed::Nothing);
+    let shipped = Config::default().updates.update;
+    term::run("true", &shipped, (WIDTH, TALLEST), 400);
+    assert!(term::term().is_none(), "none on the panel either");
+    assert_eq!(w.viewed.get(), None);
+    term::stand_in_app(false);
+    assert_eq!(update_word(&w), ready);
+}
+
+/// The pages fade in once it has ended well, as at a press on Back; one
+/// that failed stays on the terminal, as one does with Stay.
+#[test]
+fn back_shows_the_pages_once_the_update_ends_well() {
+    checked(every_level());
+    let w = updater();
+    for (code, ended, pages) in [
+        (0, UpdateEnd::Stay, false),
+        (1, UpdateEnd::Back, false),
+        (0, UpdateEnd::Back, true),
+    ] {
+        terminal("true", &["…"], None, (WIDTH, TALLEST));
+        draw(&w, None);
+        settle(&w);
+        term::finish(code, ended);
+        draw(&w, None);
+        let why = format!("{code} with {ended:?}");
+        assert_eq!(term::term().is_none(), pages, "{why}");
+        let (hits, ..) = w.layout(&check::updates(), term::term().as_ref());
+        let shown = hits.iter().any(|(h, _)| *h == Hit::Update);
+        assert_eq!(shown, pages, "{why}");
+        assert_eq!(w.moving(), pages, "{why}: fading in");
+    }
+}
+
+// ── The terminal ─────────────────────────────────────────────────────────────
+
+/// The boxes of the shapes in `color` that are no text, as the terminal's
+/// tile.
+fn tiles(scene: &Scene, color: Rgba) -> Vec<[Point; 2]> {
+    (scene.shapes.iter())
+        .filter(|s| s.coverage().is_none() && s.color() == color)
+        .map(|s| s.bounds())
+        .collect()
+}
+
+/// What the band shows right of its title, the figures: each shape's box
+/// and colour.
+fn figures(scene: &Scene) -> Vec<([Point; 2], Rgba)> {
+    (scene.shapes.iter())
+        .map(|s| (s.bounds(), s.color()))
+        .filter(|([a, b], _)| a.x >= INSET + sheet::PAIR_TITLE_W && b.y <= sheet::BAND)
+        .collect()
+}
+
+/// How many of the band's figures are named on it.
+fn named(scene: &Scene) -> usize {
+    let size = 10.5;
+    (["Packages", "Upgraded"].into_iter())
+        .filter(|name| {
+            let at = testing::written_in(scene, Family::Sans, name, size);
+            !at.expect("a sans-serif font").is_empty()
+        })
+        .count()
+}
+
+/// The band stays as the pages had it, figures and all, with what the
+/// update does for its title and the command under it; the tile starts
+/// under it, as a panel's tiles start under a band.
+#[test]
+fn the_terminal_has_the_pages_band_with_its_command_under_the_title() {
+    checked(every_level());
+    let w = updater();
+    let pages = draw(&w, None);
+    let size = w.term_size();
+    let command = "paru -Syu --noconfirm";
+    for (done, title) in [
+        (None, "Updating"),
+        (Some(0), "Updated"),
+        (Some(1), "The update failed"),
+    ] {
+        terminal(command, &["…"], done, size);
+        draw(&w, None);
+        settle(&w);
+        let scene = draw(&w, None);
+        let at = testing::written_in(&scene, Family::Sans, title, 12.5);
+        let at = at.expect("a sans-serif font");
+        assert_eq!(at.len(), 1, "{title}");
+        assert!((at[0][0].x - INSET - 27.0).abs() < 1.0, "{title} at {at:?}");
+        assert!(with_pen(|pen| sheet::says(&scene, pen, command)), "{title}");
+        assert_eq!(named(&scene), 2, "{title}");
+        assert_eq!(figures(&scene), figures(&pages), "{title}");
+        let black = Rgba::from_hex(0x000000, 0.35);
+        let tile = tiles(&scene, black);
+        assert_eq!(tile.len(), 1, "{title}");
+        assert_eq!(tile[0][0].y, sheet::BAND, "{title}");
+    }
+}
+
+/// Each figure is left out whole rather than cut: at 320 wide the second
+/// would reach past the side, and at 300 the first would too.
+#[test]
+fn a_narrow_terminal_leaves_out_the_figures_past_its_side() {
+    checked(every_level());
+    let w = updater();
+    for (width, shown) in [(WIDTH, 2), (320.0, 1), (300.0, 0)] {
+        terminal("true", &[], None, (width, 300.0));
+        let scene = draw(&w, None);
+        assert_eq!(named(&scene), shown, "at {width}");
+        let past = figures(&scene)
+            .into_iter()
+            .find(|([_, b], _)| b.x > width - INSET);
+        assert_eq!(past, None, "at {width}");
+    }
+}
+
+/// At the size its font is set to, and each line a third taller than its
+/// text, as the shipped 10.5 has them 14 apart.
+#[test]
+fn the_terminal_draws_in_its_font_size_with_lines_4_3_apart() {
+    checked(every_level());
+    let face = crate::fonts::pattern("monospace", 400);
+    for (size, apart) in [(10.5, 14.0), (15.0, 20.0)] {
+        let w = updater_with(|u| u.terminal.font.size = size);
+        terminal("true", &["mmm"; 3], None, (WIDTH, TALLEST));
+        let scene = draw(&w, None);
+        let at = testing::written_in(&scene, Face::Named(&face), "mmm", size);
+        let at = at.expect("a monospace font");
+        assert_eq!(at.len(), 3, "at {size}");
+        for pair in at.windows(2) {
+            let gap = pair[1][0].y - pair[0][0].y;
+            assert!((gap - apart).abs() < 1e-3, "{gap} apart at {size}");
+        }
+    }
+}
+
+/// Each in a colour of its own or one of the scheme's, the tile at its
+/// opacity and the text at 85 %.
+#[test]
+fn the_terminal_s_tile_and_text_take_their_colours() {
+    checked(every_level());
+    let theme = Theme::builtin();
+    let teal = Rgba::from_hex(0x2a9d8f, 1.0);
+    for (background, color, tile, ink) in [
+        (Paint::Own(lilac()), Paint::Own(teal), lilac(), teal),
+        (
+            Paint::Role(Role::Shadow),
+            Paint::Role(Role::Good),
+            theme.shadow,
+            theme.good,
+        ),
+    ] {
+        let w = updater_with(|u| {
+            u.terminal.background = background;
+            u.terminal.opacity = 60.0;
+            u.terminal.color = color;
+        });
+        terminal("true", &["one", "two", "three"], None, (WIDTH, TALLEST));
+        let scene = draw(&w, None);
+        assert_eq!(tiles(&scene, tile.faded(0.6)).len(), 1, "{background:?}");
+        assert_eq!(lines_in(&scene, ink.faded(0.85)).len(), 3, "{color:?}");
+    }
+}
+
+/// As the shipped settings have it: the tile follows the scheme's raised
+/// background, a step from the panel's own toward the text.
+#[test]
+fn the_terminal_s_scheme_tile_is_the_raised_background() {
+    checked(every_level());
+    let theme = Theme::builtin();
+    let w = updater_with(|u| u.terminal.background = Paint::Scheme);
+    terminal("true", &["one", "two"], None, (WIDTH, TALLEST));
+    let scene = draw(&w, None);
+    assert_eq!(tiles(&scene, theme.raised.faded(0.35)).len(), 1);
+    assert_eq!(lines_in(&scene, theme.on_surface.faded(0.85)).len(), 2);
+}
+
+/// Panel keeps the pages' size at the press, though the pages grow
+/// after it, as the check after an update can make them; Own is the size
+/// the settings give.
+#[test]
+fn an_own_size_sizes_the_panel_and_panel_keeps_the_press_s() {
+    checked(many(3));
+    let w = updater();
+    let (_, width, height) = w.layout(&check::updates(), None);
+    let pressed = w.term_size();
+    assert_eq!(pressed, (width, height));
+    terminal("true", &[], None, pressed);
+    checked(many(12));
+    let (_, _, taller) = w.layout(&check::updates(), None);
+    assert!(taller > height, "the pages grew");
+    assert_eq!(w.panel_size(), pressed);
+    let own = updater_with(|u| {
+        u.terminal.size = TerminalSize::Own;
+        (u.terminal.width, u.terminal.height) = (500.0, 320.0);
+    });
+    assert_eq!(own.term_size(), (500.0, 320.0));
+    terminal("true", &[], None, own.term_size());
+    assert_eq!(own.panel_size(), (500.0, 320.0));
+    let big = updater_at(SHIPPED * 1.5);
+    assert_eq!(big.panel_size(), (750.0, 480.0), "grown as the panel is");
 }

@@ -288,6 +288,7 @@ fn made(name: &str, config: &Config, own: &Own, fonts: &mut Fonts, fit: Fit) -> 
             symbols,
             size,
             fit,
+            &config.launcher.run.terminal,
         ))),
         "notifications" => Some(Component::Notifications(
             crate::widgets::notifications::Bell::new(&config.notifications, symbols, size, fit),

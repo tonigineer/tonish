@@ -2,7 +2,8 @@
 //! corner or after it, and a dot on another corner while there is news
 //! unread. On its panel, how many wait, large, beside buttons that check
 //! again and update every package but those left out, in a terminal on the
-//! panel, which takes the keys, as sudo asks for the password. Under them,
+//! panel, which takes the keys, as sudo asks for the password, or in a
+//! terminal app. Under them,
 //! two pages: the packages, grouped by how much each changes, where a hover
 //! swaps a package's versions for a pill that leaves it out or takes it
 //! back; and Arch's news, which the panel opens on while some is unread,
@@ -29,7 +30,7 @@ use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape};
 use tracing::warn;
 
 use super::icon_badge::{self, Inside};
-use super::sheet::{self, HEADER, INSET, PAD, SPACE, Sheet, clip};
+use super::sheet::{self, INSET, PAD, SPACE, Sheet, clip};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
 use crate::fonts::{Face, Family};
@@ -43,10 +44,36 @@ use version::Level;
 
 pub const NAME: &str = "updates";
 
-/// Whether the system's update runs, which a restart waits for and a quit
-/// stops.
+/// Whether the system's update runs, on the panel or in a terminal app,
+/// which a restart waits for.
 pub fn running() -> bool {
+    term::running() || term::in_app()
+}
+
+/// Whether the system's update runs on the panel, which a quit stops; a
+/// terminal app runs on without tonish.
+pub fn on_panel() -> bool {
     term::running()
+}
+
+/// Whether an update has ended well since the shell last asked, with the
+/// settings closing its panel then: true once for each, so that the panel
+/// opened again stays. The shell asks, since it alone closes a card.
+pub(crate) fn to_close() -> bool {
+    term::to_close()
+}
+
+/// Tests' update on the panel, ended with `code` as its thread ends one,
+/// with When It Ends set to `ended`.
+#[cfg(test)]
+pub(crate) fn stand_in_end(code: i32, ended: config::UpdateEnd) {
+    term::stand_in(Some(Term {
+        command: "true".into(),
+        lines: Vec::new(),
+        done: None,
+        size: (WIDTH, TALLEST),
+    }));
+    term::finish(code, ended);
 }
 
 /// Along the bar at the shipped size: the room before the count beside
@@ -108,11 +135,8 @@ const TAB_GAP: f32 = 18.0;
 /// the room their rows keep in from its sides, at the shipped size.
 const LIST: f32 = TOP + TABS + 6.0;
 const ROW_PAD: f32 = 8.0;
-/// Running the update: the panel's size, a line of the terminal, and its
-/// text.
-const TERM: (f32, f32) = (620.0, 460.0);
-const LINE: f32 = 14.0;
-const MONO: f32 = 10.5;
+/// How high a line of the terminal is, as a share of its text's size.
+const TERM_LINE: f32 = 4.0 / 3.0;
 /// The lists at the shipped size: the panel's height at most, the GPU's
 /// panel's, so that it stays wider than it is tall as the others do; how
 /// far a notch of the wheel scrolls; and how far a list fades at its top
@@ -125,7 +149,7 @@ const EDGE: (f32, f32) = (14.0, 18.0);
 const UNFOLDED_FOOT: f32 = 12.0;
 const HEADLINE: (f32, f32) = (12.0, 17.0);
 const BODY: (f32, f32) = (11.0, 16.0);
-const CODE: f32 = 14.0;
+const CODE: (f32, f32) = (10.5, 14.0);
 const TEXT_W: f32 = WIDTH - 2.0 * INSET - 2.0 * ROW_PAD - 12.0;
 /// How long a change on the panel takes to show.
 const MOTION: Duration = Duration::from_millis(280);
@@ -213,6 +237,13 @@ pub struct Updater {
     /// dot on the bar.
     news: bool,
     colors: config::UpdatesColors,
+    /// The update that Update runs, and the terminal it shows in on the
+    /// panel.
+    update: config::UpdateSettings,
+    terminal: config::UpdateTerminal,
+    /// What runs the update in a terminal app: the launcher's
+    /// `run.terminal`, one terminal for the desktop.
+    terminal_app: String,
     page: Cell<Page>,
     /// The page before, while the new one slides in.
     turned: Cell<Option<(Page, Instant)>>,
@@ -233,6 +264,10 @@ pub struct Updater {
     unhovered: Cell<Option<(usize, Instant)>>,
     /// Since when the terminal shows, or the pages again, fading in.
     viewed: Cell<Option<Instant>>,
+    /// Whether the panel showed the terminal when it last drew, none since
+    /// it opened: the terminal comes and goes at a press, and goes at the
+    /// update's end too, which fades the pages in as a press does.
+    showed: Cell<Option<bool>>,
     /// Each news item's text in lines, by its link, laid out once.
     bodies: RefCell<HashMap<String, Body>>,
 }
@@ -364,6 +399,12 @@ fn waiting(u: &Updates) -> Vec<&check::Package> {
 
 fn counted(u: &Updates) -> usize {
     waiting(u).len()
+}
+
+/// Whether Update starts the update: some wait, and none runs already, as
+/// one in a terminal app may while the panel shows its pages.
+fn can_update(u: &Updates) -> bool {
+    counted(u) > 0 && !running()
 }
 
 /// The packages in their groups, each group with the places in
@@ -618,10 +659,10 @@ fn lay_out(pen: &mut Pen, item: &check::News, g: impl Fn(f32) -> f32) -> Body {
             }
             Block::Code(text) => {
                 let lines: Vec<&str> = text.lines().collect();
-                let h = lines.len() as f32 * CODE + 12.0;
+                let h = lines.len() as f32 * CODE.1 + 12.0;
                 marks.push((y, Mark::Block(h), String::new()));
                 for (i, line) in lines.into_iter().enumerate() {
-                    marks.push((y + 6.0 + i as f32 * CODE, Mark::Code, line.to_owned()));
+                    marks.push((y + 6.0 + i as f32 * CODE.1, Mark::Code, line.to_owned()));
                 }
                 y += h;
             }
@@ -635,7 +676,13 @@ fn lay_out(pen: &mut Pen, item: &check::News, g: impl Fn(f32) -> f32) -> Body {
 }
 
 impl Updater {
-    pub fn new(settings: &config::UpdatesSettings, symbols: &Symbols, size: f32, fit: Fit) -> Self {
+    pub fn new(
+        settings: &config::UpdatesSettings,
+        symbols: &Symbols,
+        size: f32,
+        fit: Fit,
+        terminal_app: &str,
+    ) -> Self {
         Self {
             size,
             k: fit.scale(symbols.side.max(size * super::LINE)),
@@ -644,6 +691,9 @@ impl Updater {
             color: settings.color,
             news: settings.news,
             colors: settings.colors,
+            update: settings.update.clone(),
+            terminal: settings.terminal.clone(),
+            terminal_app: terminal_app.to_owned(),
             page: Cell::new(Page::Packages),
             turned: Cell::new(None),
             opened: Cell::new(false),
@@ -653,6 +703,7 @@ impl Updater {
             hovered: Cell::new(None),
             unhovered: Cell::new(None),
             viewed: Cell::new(None),
+            showed: Cell::new(None),
             bodies: RefCell::new(HashMap::new()),
         }
     }
@@ -860,7 +911,7 @@ impl Updater {
         page: Page,
     ) -> (Vec<(Hit, [f32; 4])>, f32, f32) {
         if let Some(t) = t {
-            let (w, h) = TERM;
+            let (w, h) = t.size;
             let hit = if t.done.is_some() {
                 Hit::Back
             } else {
@@ -959,6 +1010,19 @@ impl Updater {
         (hits, WIDTH, y + FOOT)
     }
 
+    /// The panel's size while the terminal shows, at the shipped size: the
+    /// terminal's own where the settings give it one, or else the pages'
+    /// as they are at the press, so that the press doesn't resize it.
+    fn term_size(&self) -> (f32, f32) {
+        match self.terminal.size {
+            config::TerminalSize::Panel => {
+                let (_, w, h) = self.layout(&self.updates(), None);
+                (w, h)
+            }
+            config::TerminalSize::Own => (self.terminal.width, self.terminal.height),
+        }
+    }
+
     fn hit(&self, at: Point, p0: Point) -> Option<Hit> {
         let (x, y) = ((at.x - p0.x) / self.g(1.0), (at.y - p0.y) / self.g(1.0));
         let (hits, ..) = self.layout(&self.updates(), term::term().as_ref());
@@ -1015,6 +1079,10 @@ impl Updater {
         let u = self.updates();
         self.choose_page(&u);
         let t = term::term();
+        let shows = t.is_some();
+        if self.showed.replace(Some(shows)).is_some_and(|s| s != shows) {
+            self.viewed.set(Some(Instant::now()));
+        }
         let lit = pointer.and_then(|at| self.hit(at, p0));
         let under = match lit {
             Some(Hit::Row(i) | Hit::Exclude(i)) => Some(i),
@@ -1029,7 +1097,7 @@ impl Updater {
         let at = Point::new(p0.x, p0.y + self.g(10.0) * (1.0 - e));
         let mut s = Sheet::new(scene, pen, at, self.size, fade * e).wide(w);
         match &t {
-            Some(t) => self.draw_term(&mut s, t, lit),
+            Some(t) => self.draw_term(&mut s, &u, t, lit),
             None => self.draw_pages(&mut s, &u, lit),
         }
         scene.set_window(before);
@@ -1041,7 +1109,7 @@ impl Updater {
             Some(Hit::Day(k)) => Some(k),
             _ => None,
         };
-        self.draw_top(s, u, day);
+        self.draw_top(s, u, None, day);
         self.draw_history(s, u, day);
         self.draw_buttons(s, u, &hits, lit);
         if !self.news {
@@ -1061,20 +1129,34 @@ impl Updater {
         sheet::turn(s, window, (way, e), old, new);
     }
 
-    /// The band at the top, as the other panels with two figures have it:
-    /// the title, with when the packages were checked under it, and beside
-    /// it the packages' figure and the history's, of the day `lit` while
-    /// the pointer is on it.
-    fn draw_top(&self, s: &mut Sheet, u: &Updates, lit: Option<usize>) {
+    /// The band at the top, as the other panels with two figures have it,
+    /// the terminal's too, so that the top stays as it was when Update is
+    /// pressed: the title and what is under it, `words` where given, or else
+    /// "Updates" with when the packages were checked; and beside them the
+    /// packages' figure and the history's, of the day `lit` while the
+    /// pointer is on it.
+    fn draw_top(
+        &self,
+        s: &mut Sheet,
+        u: &Updates,
+        words: Option<(&str, &str)>,
+        lit: Option<usize>,
+    ) {
         let top = top(u, lit);
         let theme = s.pen.theme;
         let figures: [sheet::PairFigure; 2] = [
             ("Packages", &top.packages.0, &top.packages.1, theme.primary),
             ("Upgraded", &top.history.0, &top.history.1, theme.secondary),
         ];
-        let title = (Symbol::Package, "Updates", Some(top.checked.as_str()));
+        let (title, under) = words.unwrap_or(("Updates", &top.checked));
+        // A terminal of a size of its own may be narrower than the band,
+        // and leaves out the figures that would reach past its side.
+        let fit = (0..figures.len())
+            .take_while(|&i| s.pair_figure(i)[1] <= s.right())
+            .count();
         let big = s.g(sheet::PAIR_BIG);
-        s.band(title, &figures, Family::Sans.into(), big);
+        let title = (Symbol::Package, title, Some(under));
+        s.band(title, &figures[..fit], Family::Sans.into(), big);
     }
 
     /// The strip: a column for each day, as high as the packages upgraded
@@ -1119,18 +1201,19 @@ impl Updater {
     }
 
     /// The buttons that check again and update, at the right of the tabs'
-    /// line, Update faded while none wait, when a press on it does nothing.
+    /// line, Update faded while none wait or one runs in a terminal app,
+    /// when a press on it does nothing.
     fn draw_buttons(&self, s: &mut Sheet, u: &Updates, hits: &[(Hit, [f32; 4])], lit: Option<Hit>) {
-        let n = counted(u);
+        let can = can_update(u);
         let is = |h: Hit| lit == Some(h);
         let check = rect_of(hits, Hit::Check);
         self.button(s, check, Symbol::Refresh, None, is(Hit::Check), u.checking);
         let [x0, y0, x1, y1] = rect_of(hits, Hit::Update);
         let at = s.control_at(x0, (y0 + y1) / 2.0);
         let width = s.g(x1 - x0);
-        let ink = Ink::new(s.pen.theme, s.fade * if n > 0 { 1.0 } else { 0.45 });
+        let ink = Ink::new(s.pen.theme, s.fade * if can { 1.0 } else { 0.45 });
         let look = s.pen.controls.choice;
-        let lit = is(Hit::Update) && n > 0;
+        let lit = is(Hit::Update) && can;
         looks::button(s.scene, s.pen, look, at, width, "Update", lit, ink);
     }
 
@@ -1524,8 +1607,9 @@ impl Updater {
                     });
                 }
                 Mark::Code => {
-                    let size = s.g(MONO);
-                    let middle = pt(s, 0.0, y + CODE / 2.0).y;
+                    let (size, line) = CODE;
+                    let size = s.g(size);
+                    let middle = pt(s, 0.0, y + line / 2.0).y;
                     let room = right - x - s.g(10.0);
                     let cut = s.pen.fit_in(mono, text, room, size);
                     let ink = s.ink(0.85);
@@ -1545,36 +1629,38 @@ impl Updater {
         s.scene.set_window(before);
     }
 
-    /// The update running, or ended: what it printed, its last lines, on a
-    /// dark tile in a monospaced font, and a button that stops it, or once
-    /// it ended, goes back to the packages.
-    fn draw_term(&self, s: &mut Sheet, t: &Term, lit: Option<Hit>) {
-        let (title, ok) = match t.done {
-            None => ("Updating", true),
-            Some(0) => ("Updated", true),
-            Some(_) => ("The update failed", false),
-        };
-        let accent = s.pen.theme.primary;
-        s.header(Symbol::Package, title, &t.command, accent);
-        let (_, h) = TERM;
+    /// The update running, or ended: under the band, with the command under
+    /// its title, what it printed, its last lines, on a tile in the
+    /// terminal's font and colours, and a button that stops it, or once it
+    /// ended, goes back to the packages.
+    fn draw_term(&self, s: &mut Sheet, u: &Updates, t: &Term, lit: Option<Hit>) {
+        let ending = t.done.map(term::ending);
+        let title = ending.as_ref().map_or("Updating", |e| e.0);
+        let ok = t.done.is_none_or(|code| code == 0);
+        self.draw_top(s, u, Some((title, &t.command)), None);
+        let (_, h) = t.size;
         let (left, right) = (s.left(), s.right());
-        let top = HEADER;
+        let top = sheet::BAND;
         let bottom = h - FOOT - BUTTON - SPACE;
+        let look = &self.terminal;
+        let theme = s.pen.theme;
+        let tile = look.background.resolve(theme, theme.raised);
         s.scene.push(RoundedRect {
             p0: Point::new(left, s.p0.y + s.g(top)),
             p1: Point::new(right, s.p0.y + s.g(bottom)),
             radii: [s.g(10.0); 4],
-            color: Rgba::from_hex(0x000000, 0.35 * s.fade),
+            color: tile.faded(look.opacity / 100.0 * s.fade),
         });
-        let face = Face::Named("monospace");
-        let size = s.g(MONO);
+        let pattern = crate::fonts::pattern(&look.font.family, 400);
+        let face = Face::Named(&pattern);
+        let (size, line) = (s.g(look.font.size), look.font.size * TERM_LINE);
+        let ink = (look.color.resolve(theme, theme.on_surface)).faded(0.85 * s.fade);
         let room = (right - left) - s.g(2.0 * PAD);
-        let rows = ((bottom - top - 2.0 * 10.0) / LINE).floor().max(1.0) as usize;
+        let rows = ((bottom - top - 2.0 * 10.0) / line).floor().max(1.0) as usize;
         let shown = &t.lines[t.lines.len().saturating_sub(rows)..];
-        for (i, line) in shown.iter().enumerate() {
-            let y = s.p0.y + s.g(top + 10.0 + (i as f32 + 0.5) * LINE);
-            let text = s.pen.fit_in(face, line, room, size);
-            let ink = s.ink(0.85);
+        for (i, text) in shown.iter().enumerate() {
+            let y = s.p0.y + s.g(top + 10.0 + (i as f32 + 0.5) * line);
+            let text = s.pen.fit_in(face, text, room, size);
             let at = Point::new(left + s.g(PAD), y);
             s.pen
                 .write_in(face, s.scene, &text, at, Align::Start, size, ink);
@@ -1590,11 +1676,7 @@ impl Updater {
                 _ => self.button(s, rect, Symbol::ChevronLeft, None, is, false),
             }
         }
-        let note = match t.done {
-            None => "Type here: the keys go to the update".to_owned(),
-            Some(code) if ok => format!("Done · exit {code}"),
-            Some(code) => format!("Ended · exit {code}"),
-        };
+        let note = ending.map_or("Type here: the keys go to the update".to_owned(), |e| e.1);
         let small = s.g(9.5);
         let y = s.p0.y + s.g(h - FOOT - BUTTON / 2.0);
         let at = Point::new(left + s.g(BUTTON + 12.0), y - s.pen.capitals(0.0, small));
@@ -1639,7 +1721,7 @@ impl Widget for Updater {
         let n = counted(&u);
         // In the accent while there is something to update or it updates.
         let rest = pen.icons.rest(theme);
-        let ink = if term::running() || n > 0 {
+        let ink = if running() || n > 0 {
             theme.primary
         } else if u.checking {
             rest.faded(0.5)
@@ -1757,9 +1839,15 @@ impl Widget for Updater {
         match self.hit(at, p0) {
             Some(Hit::Tab(page)) => self.turn(page),
             Some(Hit::Check) => check::ask(),
-            Some(Hit::Update) if counted(&self.updates()) > 0 => {
-                term::run(&term::command(&check::ignored()));
-                self.viewed.set(Some(Instant::now()));
+            Some(Hit::Update) if can_update(&self.updates()) => {
+                let command = term::command(&self.update, &check::ignored());
+                match self.update.run {
+                    config::UpdateRun::Panel => {
+                        let (size, kept) = (self.term_size(), self.terminal.lines as usize);
+                        term::run(&command, &self.update, size, kept);
+                    }
+                    config::UpdateRun::Terminal => term::open(&command, &self.terminal_app),
+                }
             }
             // The package moves to its new group at once, and whichever
             // row then lies under the pointer swaps in from the start.
@@ -1801,10 +1889,7 @@ impl Widget for Updater {
                 return Pressed::Close;
             }
             Some(Hit::Stop) => term::input("\u{3}"),
-            Some(Hit::Back) => {
-                term::dismiss();
-                self.viewed.set(Some(Instant::now()));
-            }
+            Some(Hit::Back) => term::dismiss(),
             _ => return Pressed::Nothing,
         }
         Pressed::Redraw
@@ -1850,6 +1935,7 @@ impl Widget for Updater {
         self.unfolded.set(None);
         self.turned.set(None);
         self.viewed.set(None);
+        self.showed.set(None);
         self.hovered.set(None);
         self.unhovered.set(None);
         for scroll in &self.scrolls {

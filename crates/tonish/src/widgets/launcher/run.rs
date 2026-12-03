@@ -7,6 +7,7 @@ use tracing::{debug, warn};
 
 use super::apps::App;
 use super::history::Past;
+use crate::desktop::{quote, terminal};
 
 /// A row of the list for a command: the one typed, or one run before, by
 /// its place in the history.
@@ -40,15 +41,6 @@ pub(super) fn lines(history: &[Past], typed: &str, limit: usize) -> Vec<Line> {
     lines
 }
 
-/// What runs a command in a terminal: the setting, or $TERMINAL, or xterm,
-/// which X11 desktops have had longest.
-fn terminal(setting: &str) -> String {
-    if !setting.is_empty() {
-        return setting.into();
-    }
-    std::env::var("TERMINAL").unwrap_or_else(|_| "xterm".into())
-}
-
 /// The line bash runs for `app`, in a terminal where it wants one.
 pub(super) fn app_line(app: &App, setting: &str) -> String {
     if app.terminal {
@@ -80,11 +72,6 @@ pub(super) fn run(cmd: &str, in_terminal: bool, setting: &str) {
     if detach(&command_line(cmd, in_terminal, setting)) {
         debug!(command = %cmd, in_terminal, "ran");
     }
-}
-
-/// `text` as one word for bash, whatever it holds.
-fn quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "'\\''"))
 }
 
 /// Starts `line` with bash in a subshell in the background, so that bash

@@ -588,15 +588,16 @@ fn the_badge_s_button_names_its_colour() {
     }
 }
 
-/// The line's Track and its mark at 100 % follow the scheme by colours no
-/// paint setting names, the surface and white, which their first swatch
-/// shows.
+/// The line's Track follows the scheme by its surface, the terminal's tile
+/// by its raised background, and the line's mark at 100 % by white, which
+/// no paint setting names, as their first swatch shows.
 #[test]
-fn the_track_s_scheme_swatch_is_the_surface_and_the_mark_s_white() {
+fn the_scheme_swatch_is_the_track_s_surface_the_tile_s_raised_and_the_mark_s_white() {
     let theme = Theme::builtin();
     let white = Rgba::from_rgb(255, 255, 255, 1.0);
     for (path, color) in [
         ("sound.line_track_color", theme.surface),
+        ("updates.terminal.background", theme.raised),
         ("sound.line_mark_color", white),
     ] {
         let config = Config::default();
@@ -683,5 +684,60 @@ fn the_sheet_of_a_badge_s_row_offers_tonish_s_colour_first_and_a_press_sets_it()
             "{name}"
         );
         assert_eq!(s.painting, None);
+    }
+}
+
+/// The terminal's Background and the line's Track colour what lies
+/// behind, and their sheets offer the scheme's backgrounds after its
+/// colours, as the command line offers their words; a text's and a
+/// badge's offer neither, since a colour set to the bar's own would not
+/// show on it, though the command line still reads the words there.
+#[test]
+fn only_a_background_s_sheet_offers_the_scheme_s_backgrounds() {
+    let config = Config::default();
+    let backgrounds = [Role::Surface, Role::Raised, Role::Shadow, Role::Outline].map(Paint::Role);
+    let words = backgrounds.map(paint_text);
+    let offers = offer(&config, &none());
+    for (path, offered) in [
+        ("updates.terminal.background", true),
+        ("sound.line_track_color", true),
+        ("updates.terminal.color", false),
+        ("icons.badge_colors.vpn", false),
+    ] {
+        let mut s = Settings::default();
+        let p = show_with(&mut s, size(), path, &config);
+        let button = match p.row.control {
+            Control::Badge(_) => picker_rect(&p),
+            _ => paint_rects(&p).1,
+        };
+        assert_eq!(press(&mut s, middle(button), &config), Response::Redraw);
+        let sheet = laid(&s);
+        let titles: Vec<&str> = sheet.titles.iter().map(|t| t.0).collect();
+        let scheme = titles.iter().position(|t| *t == "Scheme").unwrap();
+        let after = titles.get(scheme + 1).copied();
+        assert_eq!(after == Some("Backgrounds"), offered, "{path}: {titles:?}");
+        let cells: Vec<Paint> = (sheet.cells.iter())
+            .map(|c| c.0)
+            .filter(|p| backgrounds.contains(p))
+            .collect();
+        assert_eq!(
+            cells,
+            if offered {
+                backgrounds.to_vec()
+            } else {
+                vec![]
+            },
+            "{path}"
+        );
+        if offered {
+            let raised = sheet.cells.iter().find(|c| c.0 == backgrounds[1]).unwrap();
+            let set = Response::Change(vec![(path, Value::Text("raised".into()))]);
+            assert_eq!(press(&mut s, middle(raised.1), &config), set, "{path}");
+        }
+        let o = offers.iter().find(|o| o.path == path).unwrap();
+        let typed: Vec<String> = o.values("").into_iter().map(|e| e.text).collect();
+        let named = words.iter().filter(|w| typed.contains(w)).count();
+        assert_eq!(named, if offered { 4 } else { 0 }, "{path}: {typed:?}");
+        assert_eq!(o.read("raised"), Ok(Value::Text("raised".into())), "{path}");
     }
 }

@@ -132,8 +132,9 @@ fn a_widget_s_own_font_opens_the_list_at_its_family_and_a_pick_sets_that_one() {
     );
 }
 
-/// Before every family, for a widget's list alone, as a blank family, which
-/// the shell's own font has no use for.
+/// Before every family, for a widget's look's list alone, as a blank
+/// family, which the shell's own font has no use for, nor the terminal's,
+/// which takes no blank one.
 #[test]
 fn the_shell_s_is_the_list_s_first_entry() {
     let mut s = Settings::default();
@@ -147,6 +148,12 @@ fn the_shell_s_is_the_list_s_first_entry() {
     assert_eq!(own.count, shell.count + 1);
     let blank = Response::Change(vec![("clock.look.font.family", Value::Text(String::new()))]);
     assert_eq!(press(&mut s, line(&own, 0), &config), blank);
+    let path = "updates.terminal.font.family";
+    let terminal = opened_at(&mut s, path, &config);
+    assert_eq!(terminal.count, shell.count);
+    let first = crate::fonts::families()[0].clone();
+    let set = Response::Change(vec![(path, Value::Text(first))]);
+    assert_eq!(press(&mut s, line(&terminal, 0), &config), set);
 }
 
 /// Short of its chevron, cut with an ellipsis where the button can't hold

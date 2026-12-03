@@ -17,6 +17,7 @@ mod profiles;
 mod reload;
 mod scale;
 mod theme;
+mod updates;
 mod window;
 mod zoom;
 

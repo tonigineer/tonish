@@ -215,19 +215,6 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
         });
     }
 
-    /// The heading, as [`heading`] draws every panel's: `symbol` on a badge
-    /// in `color`, the panel's `title` beside it, and `subtitle` under the
-    /// title, if there is one. What follows starts at [`HEADER`].
-    pub fn header(&mut self, symbol: Symbol, title: &str, subtitle: &str, color: Rgba) {
-        let size = self.size;
-        let across = (self.left(), self.right());
-        let words = (title, subtitle);
-        let g = |v| grown(size, v);
-        heading(
-            self.scene, self.pen, self.p0, g, across, symbol, words, color, self.fade,
-        );
-    }
-
     /// The band at the top of a panel of two figures: `symbol` and `title`
     /// at the left, `subtitle` under the title on two lines at most, where
     /// there is one, and beside them each of `figures`, its name with a dot
@@ -604,33 +591,13 @@ pub(crate) fn draw_upright_meter(
     Some(fill)
 }
 
-/// The heading every panel starts with, the settings' too, so that they
-/// read as one family: `symbol` on a badge in `color` at the top left of
-/// the panel whose top left corner is `p0`, from `across.0`, the panel's
-/// title beside it, and its subtitle under the title, both cut to end well
-/// before `across.1`, where the panel's button is, or the title alone, in
-/// the badge's middle. `g` grows a length at the shipped size to the
-/// panel's.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn heading(
-    scene: &mut Scene,
-    pen: &mut Pen,
-    p0: Point,
-    g: impl Fn(f32) -> f32,
-    across: (f32, f32),
-    symbol: Symbol,
-    words: (&str, &str),
-    color: Rgba,
-    fade: f32,
-) {
-    let mark = |scene: &mut Scene, pen: &Pen, middle: Point, side: f32| {
-        pen.icon(scene, symbol, middle, side, color.faded(fade));
-    };
-    marked_heading(scene, pen, p0, g, across, mark, words, color, fade);
-}
-
-/// As [`heading`], with `mark` drawing what the badge shows, its middle
-/// and its size given, in place of a symbol.
+/// The heading of a panel that has no band: what `mark` draws, its middle
+/// and its size given, on a badge in `color` at the top left of the panel
+/// whose top left corner is `p0`, from `across.0`, the panel's title beside
+/// it, and its subtitle under the title, both cut to end well before
+/// `across.1`, where the panel's button is, or the title alone, in the
+/// badge's middle. `g` grows a length at the shipped size to the panel's.
+/// What follows starts at [`HEADER`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn marked_heading(
     scene: &mut Scene,
@@ -830,8 +797,9 @@ mod tests {
         }
     }
 
-    /// Every panel's heading, which each draws through [`heading`]: its
-    /// widget's symbol on the badge, in the set and in the badge's colour.
+    /// Every heading of a panel without a band, which each draws through
+    /// [`marked_heading`]: its widget's symbol in the middle of the badge,
+    /// in the set, drawn with the pen the mark is given.
     #[test]
     fn every_heading_draws_its_widget_s_symbol_in_the_set() {
         let accent = Rgba::from_hex(0x3080c0, 1.0);
@@ -839,16 +807,21 @@ mod tests {
             pen.icons.set = IconSet::FluentEmoji;
             drawn(|| {
                 let mut scene = Scene::new();
-                let mut s = Sheet::new(&mut scene, pen, Point::new(0.0, 0.0), 13.0, 1.0);
-                s.header(Symbol::Package, "Updates", "3 waiting", accent);
+                let mark = |scene: &mut Scene, pen: &Pen, middle: Point, side: f32| {
+                    pen.icon(scene, Symbol::Layers, middle, side, accent);
+                };
+                let (at, across) = (Point::new(0.0, 0.0), (INSET, WIDTH - INSET));
+                let words = ("Workspaces", "3 workspaces");
+                marked_heading(&mut scene, pen, at, |v| v, across, mark, words, accent, 1.0);
             })
         });
         assert_eq!(icons.len(), 1);
         let badge = icons[0];
         assert_eq!(
             (badge.set, badge.symbol),
-            (IconSet::FluentEmoji, Symbol::Package)
+            (IconSet::FluentEmoji, Symbol::Layers)
         );
+        assert_eq!(badge.center, Point::new(INSET + 18.0, 36.0));
         assert_eq!((badge.side, badge.color), (20.0, accent));
     }
 

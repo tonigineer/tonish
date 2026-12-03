@@ -10,6 +10,9 @@
 export type Orientation = "horizontal" | "vertical"
 export type PingStyle = "below" | "behind" | "bars"
 export type CountStyle = "corner" | "beside" | "hidden"
+export type UpdateRun = "panel" | "terminal"
+export type UpdateEnd = "stay" | "back" | "close"
+export type TerminalSize = "panel" | "own"
 export type IndicatorPlace = "top" | "middle" | "bottom"
 export type SoundFullscreen = "line" | "indicator" | "nothing"
 export type SoundLine = "glow" | "segments" | "sink"
@@ -245,6 +248,26 @@ export type Settings = {
             minor: string?,
             patch: string?,
             rebuild: string?,
+        }?,
+        update: {
+            command: string?,
+            confirm: boolean?,
+            run: UpdateRun?,
+            ended: UpdateEnd?,
+            notify: boolean?,
+        }?,
+        terminal: {
+            font: {
+                family: string?,
+                size: number?,
+            }?,
+            background: string?,
+            opacity: number?,
+            color: string?,
+            size: TerminalSize?,
+            width: number?,
+            height: number?,
+            lines: number?,
         }?,
     }?,
     notifications: {
@@ -569,6 +592,22 @@ declare CountStyle: {
     Corner: CountStyle,
     Beside: CountStyle,
     Hidden: CountStyle,
+}
+
+declare UpdateRun: {
+    Panel: UpdateRun,
+    Terminal: UpdateRun,
+}
+
+declare UpdateEnd: {
+    Stay: UpdateEnd,
+    Back: UpdateEnd,
+    Close: UpdateEnd,
+}
+
+declare TerminalSize: {
+    Panel: TerminalSize,
+    Own: TerminalSize,
 }
 
 declare IndicatorPlace: {

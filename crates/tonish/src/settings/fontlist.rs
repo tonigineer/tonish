@@ -2,8 +2,8 @@
 //! which a family's row opens, the font's or a widget's own: the families
 //! by name, scrolled by the wheel or by their scrollbar, under a line of
 //! text set in the one under the pointer, or else in the one set. A
-//! widget's list has the shell's family first, which its look takes while
-//! its own is blank.
+//! widget's look's list has the shell's family first, which the look takes
+//! while its own is blank.
 
 use engine::Scroll as Wheel;
 use renderer::{Point, Window};
@@ -20,8 +20,8 @@ use crate::widgets::Align;
 /// What the list sets a family's line in.
 const SAMPLE: &str = "The quick brown fox jumps over the lazy dog 0123";
 
-/// The family's row of the shell's font, whose list has no entry for the
-/// shell's.
+/// The family's row of the shell's font, the list's until another row
+/// opens it.
 const SHELL_ROW: &str = "font.family";
 
 /// Where the families scroll in an open sheet, and how high each line is.
@@ -107,9 +107,11 @@ impl Settings {
         self.font_row.unwrap_or(SHELL_ROW)
     }
 
-    /// Whether the list is a widget's, with the shell's family first.
+    /// Whether the list is a widget's look's, with the shell's family
+    /// first. Another family of a widget's, as its terminal's, is never
+    /// blank.
     fn offers_shell(&self) -> bool {
-        self.font_row() != SHELL_ROW
+        self.font_row().ends_with(".look.font.family")
     }
 
     /// The family entry `i` of the list sets: blank for the shell's.

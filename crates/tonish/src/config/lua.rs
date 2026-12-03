@@ -33,6 +33,19 @@ pub(super) const COUNT_STYLE: [(&str, &str); 3] = [
     ("Hidden", "hidden"),
 ];
 
+/// The global `UpdateRun`, as [`ORIENTATION`] is `Orientation`, for
+/// [`UpdateRun`].
+pub(super) const UPDATE_RUN: [(&str, &str); 2] = [("Panel", "panel"), ("Terminal", "terminal")];
+
+/// The global `UpdateEnd`, as [`ORIENTATION`] is `Orientation`, for
+/// [`UpdateEnd`].
+pub(super) const UPDATE_END: [(&str, &str); 3] =
+    [("Stay", "stay"), ("Back", "back"), ("Close", "close")];
+
+/// The global `TerminalSize`, as [`ORIENTATION`] is `Orientation`, for
+/// [`TerminalSize`].
+pub(super) const TERMINAL_SIZE: [(&str, &str); 2] = [("Panel", "panel"), ("Own", "own")];
+
 /// The global `TrayLook`, as [`ORIENTATION`] is `Orientation`, for
 /// [`TrayLook`].
 pub(super) const TRAY_LOOK: [(&str, &str); 3] =
@@ -282,6 +295,9 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     constants(&lua, "BadgeStyle", &BADGE_STYLE)?;
     constants(&lua, "PingStyle", &PING_STYLE)?;
     constants(&lua, "CountStyle", &COUNT_STYLE)?;
+    constants(&lua, "UpdateRun", &UPDATE_RUN)?;
+    constants(&lua, "UpdateEnd", &UPDATE_END)?;
+    constants(&lua, "TerminalSize", &TERMINAL_SIZE)?;
     constants(&lua, "IndicatorPlace", &INDICATOR_PLACE)?;
     constants(&lua, "SoundFullscreen", &SOUND_FULLSCREEN)?;
     constants(&lua, "SoundLine", &SOUND_LINE)?;

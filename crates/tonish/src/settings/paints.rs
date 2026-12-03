@@ -26,14 +26,20 @@ use crate::widgets::Align;
 use crate::widgets::icon_badge::{self, Inside};
 
 /// The colour a paint row whose scheme's colour is `role` shows while it
-/// follows the scheme: the role's, a colour of its own, or the surface's,
-/// which the line's track takes and no paint setting names, since a colour
-/// set to the bar's own would not show on it.
+/// follows the scheme: the role's, or a colour of its own.
 pub(super) fn scheme_colour(theme: &Theme, role: &str) -> Rgba {
-    match role {
-        "surface" => theme.surface,
-        _ => theme.role(role).unwrap_or(theme.on_surface),
-    }
+    theme.role(role).unwrap_or(theme.on_surface)
+}
+
+/// Whether a paint row whose scheme's colour is `role` colours what lies
+/// behind, as a tile or a track does. Only such a row is offered
+/// [`BACKGROUNDS`]: a text or a mark set to the bar's own colour would not
+/// show on it.
+pub(super) fn behind(role: &str) -> bool {
+    matches!(
+        Role::named(role),
+        Some(Role::Surface | Role::Raised | Role::Shadow)
+    )
 }
 
 /// The button's width, beside the scheme's swatch.
@@ -100,13 +106,20 @@ const ROLES: [Role; 5] = [
     Role::Bad,
 ];
 
+/// The scheme's colours the sheet offers a row that colours what lies
+/// behind, the outline with them, which a tile's edge takes.
+pub(super) const BACKGROUNDS: [Role; 4] =
+    [Role::Surface, Role::Raised, Role::Shadow, Role::Outline];
+
 /// The sheet's sections, in order, made from the scheme `theme` as it is
 /// drawn, so that a new scheme offers its own at once: for a badge,
 /// tonish's colour for it, `shipped`; the scheme's colours, which follow
-/// it; the same made stronger, which a scheme of faint or alike colours, as
-/// gta-vi's, needs; twelve hues at the accent's lightness and twelve
-/// deeper, which sit with it; and the user's own, `palette`.
-fn sections(theme: &Theme, palette: &[Rgba], shipped: Option<Paint>) -> Vec<Section> {
+/// it; its backgrounds, which follow it too, for a row that colours what
+/// lies `behind`; the same colours made stronger, which a scheme of faint
+/// or alike colours, as gta-vi's, needs; twelve hues at the accent's
+/// lightness and twelve deeper, which sit with it; and the user's own,
+/// `palette`.
+fn sections(theme: &Theme, palette: &[Rgba], shipped: Option<Paint>, behind: bool) -> Vec<Section> {
     let stronger = ROLES.map(|r| {
         let (h, s, l) = Hsv::of(r.of(theme)).hsl();
         Paint::Own(Hsv::from_hsl(h, (s * 2.6 + 0.15).min(1.0), l).rgba())
@@ -122,14 +135,21 @@ fn sections(theme: &Theme, palette: &[Rgba], shipped: Option<Paint>) -> Vec<Sect
         note: "as it ships",
         paints: vec![paint],
     });
+    let scheme = Section {
+        title: "Scheme",
+        note: "follows it",
+        paints: ROLES.map(Paint::Role).to_vec(),
+    };
+    let backgrounds = behind.then(|| Section {
+        title: "Backgrounds",
+        note: "follows it",
+        paints: BACKGROUNDS.map(Paint::Role).to_vec(),
+    });
     tonish
         .into_iter()
+        .chain([scheme])
+        .chain(backgrounds)
         .chain([
-            Section {
-                title: "Scheme",
-                note: "follows it",
-                paints: ROLES.map(Paint::Role).to_vec(),
-            },
             Section {
                 title: "Stronger",
                 note: "",
@@ -164,13 +184,15 @@ pub(super) struct Sheet {
     pub(super) height: f32,
 }
 
-/// The sheet in `theme` with the user's `palette`, and tonish's colour
-/// first for a badge, `shipped`, laid out in the box `[s0, s1]`, with the
+/// The sheet in `theme` with the user's `palette`, tonish's colour first
+/// for a badge, `shipped`, and the scheme's backgrounds for a row that
+/// colours what lies `behind`, laid out in the box `[s0, s1]`, with the
 /// picker of any colour where `mixing`.
 pub(super) fn sheet_cells(
     theme: &Theme,
     palette: &[Rgba],
     shipped: Option<Paint>,
+    behind: bool,
     mixing: bool,
     [s0, s1]: [Point; 2],
 ) -> Sheet {
@@ -183,7 +205,7 @@ pub(super) fn sheet_cells(
         height: 0.0,
     };
     let mut y = s0.y + PAD;
-    for section in sections(theme, palette, shipped) {
+    for section in sections(theme, palette, shipped, behind) {
         let middle = y + TITLE.0;
         laid.titles.push((
             section.title,
@@ -245,6 +267,7 @@ impl Settings {
             &self.scheme(),
             &self.palette,
             self.badge_open().map(shipped),
+            self.behind_open(),
             mixing,
             sheet,
         )
@@ -256,6 +279,12 @@ impl Settings {
             Control::Badge(kind) => Some(kind),
             _ => None,
         }
+    }
+
+    /// Whether the row whose sheet is open colours what lies [`behind`].
+    fn behind_open(&self) -> bool {
+        (self.painting.and_then(row_of))
+            .is_some_and(|r| matches!(r.control, Control::Paint(role) if behind(role)))
     }
 
     pub(super) fn sheet_height(&self) -> f32 {
@@ -460,7 +489,8 @@ impl Settings {
         let theme = card.pen.theme;
         let badge = self.badge_open();
         let mixing = self.mixing.is_some();
-        let laid = sheet_cells(theme, &self.palette, badge.map(shipped), mixing, s);
+        let (shipped, behind) = (badge.map(shipped), self.behind_open());
+        let laid = sheet_cells(theme, &self.palette, shipped, behind, mixing, s);
         let [_, s1] = s;
         for (title, note, at) in laid.titles {
             let (start, end) = (card.at(at.x, at.y), card.at(s1.x - SIDE.1, at.y));

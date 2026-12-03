@@ -1043,6 +1043,116 @@ pub struct UpdatesSettings {
     /// installed.
     pub aur: bool,
     pub colors: UpdatesColors,
+    pub update: UpdateSettings,
+    pub terminal: UpdateTerminal,
+}
+
+/// The update that the panel's Update runs.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateSettings {
+    /// What bash runs; blank for the AUR helper's or pacman's own, which
+    /// alone leaves out the packages left out on the panel.
+    pub command: String,
+    /// Whether the blank command asks before it goes on, as pacman does
+    /// without `--noconfirm`.
+    pub confirm: bool,
+    pub run: UpdateRun,
+    /// What the panel does once the update has ended well there. One that
+    /// failed stays, so that what went wrong can be read.
+    pub ended: UpdateEnd,
+    /// A notification once the update has ended on the panel, through
+    /// whichever program serves them.
+    pub notify: bool,
+}
+
+/// Where the update runs: in the panel's terminal, or in the terminal app
+/// the launcher's `run.terminal` names, which shows its own end.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateRun {
+    #[default]
+    Panel,
+    Terminal,
+}
+
+/// What the panel does once the update has ended well on it: it stays on
+/// the terminal, goes back to the packages, or closes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateEnd {
+    #[default]
+    Stay,
+    Back,
+    Close,
+}
+
+/// The terminal the panel shows the update in.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateTerminal {
+    pub font: TerminalFont,
+    /// The tile behind the text, the scheme's raised background where it
+    /// has none of its own.
+    #[serde(deserialize_with = "paint")]
+    pub background: Paint,
+    /// How strong the tile is, in per cent.
+    #[serde(deserialize_with = "terminal_opacity")]
+    pub opacity: f32,
+    /// The text's, the scheme's text where it has none of its own.
+    #[serde(deserialize_with = "paint")]
+    pub color: Paint,
+    pub size: TerminalSize,
+    /// The panel's size while it shows the terminal, for
+    /// [`TerminalSize::Own`], in logical pixels before the panel grows.
+    #[serde(deserialize_with = "terminal_width")]
+    pub width: f32,
+    #[serde(deserialize_with = "terminal_height")]
+    pub height: f32,
+    /// How many of the last lines it keeps.
+    #[serde(deserialize_with = "terminal_lines")]
+    pub lines: f32,
+}
+
+/// The terminal's text, in a family as fontconfig picks a file for it.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TerminalFont {
+    #[serde(deserialize_with = "family")]
+    pub family: String,
+    /// In logical pixels to the em, before the panel grows.
+    #[serde(deserialize_with = "terminal_font_size")]
+    pub size: f32,
+}
+
+/// How large the panel is while it shows the terminal: as it was when
+/// Update was pressed, or `width` by `height`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TerminalSize {
+    #[default]
+    Panel,
+    Own,
+}
+
+fn terminal_opacity<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("opacity", 0.0, 100.0, f32::deserialize(d)?)
+}
+
+fn terminal_font_size<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("size", 7.0, 18.0, f32::deserialize(d)?)
+}
+
+fn terminal_width<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("width", 300.0, 1000.0, f32::deserialize(d)?).map(f32::round)
+}
+
+fn terminal_height<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("height", 200.0, 800.0, f32::deserialize(d)?).map(f32::round)
+}
+
+fn terminal_lines<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("lines", 50.0, 5000.0, f32::deserialize(d)?).map(f32::round)
 }
 
 /// The panel's colours for how much an update changes, which take the
