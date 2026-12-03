@@ -1,6 +1,65 @@
 //! Everything Wayland lives here, so that a shell only describes its
 //! surfaces and draws scenes through [`App`], and can be tested without a
 //! compositor.
+//!
+//! # Examples
+//!
+//! A bar along the top of every monitor, which a click ends:
+//!
+//! ```no_run
+//! use engine::renderer::{Point, Rect, Rgba};
+//! use engine::{
+//!     Anchor, App, Button, Layer, On, Options, Output, OutputId, Paint, SurfaceId, SurfaceSpec,
+//! };
+//!
+//! #[derive(Default)]
+//! struct Bar {
+//!     clicked: bool,
+//! }
+//!
+//! impl App for Bar {
+//!     fn surfaces(&mut self, _output: &Output) -> Vec<SurfaceSpec> {
+//!         vec![SurfaceSpec {
+//!             name: "bar",
+//!             layer: Layer::Top,
+//!             anchor: Anchor::TOP | Anchor::LEFT | Anchor::RIGHT,
+//!             size: (0, 32),
+//!             exclusive: 32,
+//!             margin: (0, 0, 0, 0),
+//!             input: true,
+//!             gpu: true,
+//!         }]
+//!     }
+//!
+//!     fn draw(&mut self, _output: OutputId, _surface: SurfaceId, paint: &mut Paint) {
+//!         paint.scene.push(Rect {
+//!             p0: Point::new(0.0, 0.0),
+//!             p1: Point::new(paint.size.0, paint.size.1),
+//!             color: Rgba::from_hex(0x1e1e2e, 1.0),
+//!         });
+//!     }
+//!
+//!     fn pressed(&mut self, _on: On, _at: (f32, f32), _button: Button) {
+//!         self.clicked = true;
+//!     }
+//!
+//!     fn to_quit(&mut self) -> bool {
+//!         self.clicked
+//!     }
+//! }
+//!
+//! let failed = match engine::run(Box::new(Bar::default()), Options::default()) {
+//!     Ok(()) => false,
+//!     Err(e) => {
+//!         eprintln!("bar: {e}");
+//!         true
+//!     }
+//! };
+//! if engine::left_the_gpu_behind() {
+//!     engine::leave(i32::from(failed));
+//! }
+//! std::process::exit(i32::from(failed));
+//! ```
 
 mod app;
 mod gles;

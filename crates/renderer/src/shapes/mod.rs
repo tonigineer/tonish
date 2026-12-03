@@ -41,6 +41,47 @@ use crate::scene::{Point, Rgba};
 /// Backends only ever call these methods, so a new kind of shape needs no
 /// backend changes. `Send`, because the engine hands each scene to the
 /// GPU's thread.
+///
+/// # Examples
+///
+/// A box, a colour and a distance are enough to draw. Until the shape has
+/// [`Shape::inside`], the CPU rasteriser asks for the distance at every
+/// pixel in its box, and until it has [`Shape::sdf`], every frame with it is
+/// drawn on the CPU:
+///
+/// ```
+/// use renderer::snapshot::Picture;
+/// use renderer::{Point, Rgba, Scene, Shape};
+///
+/// /// Across `width`, from `top` to `bottom`.
+/// struct Band {
+///     top: f32,
+///     bottom: f32,
+///     width: f32,
+///     color: Rgba,
+/// }
+///
+/// impl Shape for Band {
+///     fn bounds(&self) -> [Point; 2] {
+///         [Point::new(0.0, self.top), Point::new(self.width, self.bottom)]
+///     }
+///
+///     fn color(&self) -> Rgba {
+///         self.color
+///     }
+///
+///     fn distance(&self, p: Point) -> f32 {
+///         (self.top - p.y).max(p.y - self.bottom)
+///     }
+/// }
+///
+/// let mut scene = Scene::new();
+/// let white = Rgba::from_hex(0xffffff, 1.0);
+/// scene.push(Band { top: 1.0, bottom: 2.0, width: 4.0, color: white });
+/// let picture = Picture::paint((4.0, 4.0), 1.0, &scene.shapes);
+/// let alpha = |y: usize| picture.px[y * 4 * 4 + 3];
+/// assert_eq!([alpha(0), alpha(1), alpha(2)], [0, 255, 0]);
+/// ```
 pub trait Shape: Send {
     /// Backends skip every pixel outside these corners, so the box may be
     /// larger than the shape, which only costs time, but never smaller,

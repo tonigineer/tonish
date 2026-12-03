@@ -74,6 +74,19 @@ impl Changes {
     /// goes over `bar.radius = 0`: the file can hold a table or a value
     /// there, not both. A map goes over the names it holds and keeps the
     /// others, so that setting one device's ceiling leaves the rest set.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tonish::changes::{Changes, Value};
+    ///
+    /// let mut changes = Changes::default();
+    /// changes.set("bar.radius", Value::Number(0.0));
+    /// changes.set("bar.radius.top_left", Value::Number(12.0));
+    /// assert!(changes.sets("bar.radius"));
+    /// // `bar.radius = 0` is gone, and the user's settings round the rest.
+    /// assert!(!changes.sets("bar.radius.top_right"));
+    /// ```
     pub fn set(&mut self, path: &str, value: Value) {
         let value = match (value, self.0.get(path)) {
             (Value::Map(new), Some(Value::Map(old))) => {
@@ -180,6 +193,29 @@ impl Changes {
     }
 
     /// As a Luau script that returns them, nested as the settings are.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tonish::changes::{Changes, Value};
+    ///
+    /// let mut changes = Changes::default();
+    /// changes.set("bar.thickness", Value::Number(36.0));
+    /// changes.set("bar.radius.top_left", Value::Number(12.5));
+    /// let script = changes.luau();
+    /// let table = "\
+    /// return {
+    ///     bar = {
+    ///         radius = {
+    ///             top_left = 12.5,
+    ///         },
+    ///         thickness = 36,
+    ///     },
+    /// }
+    /// ";
+    /// assert!(script.ends_with(table), "{script}");
+    /// assert_eq!(Changes::parse(&script), Ok(changes));
+    /// ```
     pub fn luau(&self) -> String {
         #[derive(Default)]
         struct Node<'a> {

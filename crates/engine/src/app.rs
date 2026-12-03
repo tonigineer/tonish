@@ -231,6 +231,44 @@ pub struct Drawn {
 /// Lends the engine's one scene, cleared before every draw, so that its
 /// allocation is reused across frames and surfaces instead of every draw
 /// allocating its own.
+///
+/// # Examples
+///
+/// An app drawn as the engine would draw it, without a compositor, as a
+/// test does:
+///
+/// ```
+/// use std::time::Instant;
+///
+/// use engine::renderer::{Point, Rect, Rgba, Scene};
+/// use engine::{App, Output, OutputId, Paint, SurfaceId, SurfaceSpec};
+///
+/// struct Bar;
+///
+/// impl App for Bar {
+///     fn surfaces(&mut self, _output: &Output) -> Vec<SurfaceSpec> {
+///         Vec::new()
+///     }
+///
+///     fn draw(&mut self, _output: OutputId, _surface: SurfaceId, paint: &mut Paint) {
+///         paint.scene.push(Rect {
+///             p0: Point::new(0.0, 0.0),
+///             p1: Point::new(paint.size.0, paint.size.1),
+///             color: Rgba::from_hex(0x1e1e2e, 1.0),
+///         });
+///     }
+/// }
+///
+/// let mut scene = Scene::new();
+/// let mut paint = Paint {
+///     scene: &mut scene,
+///     size: (1920.0, 32.0),
+///     scale: 1.5,
+///     time: Instant::now(),
+/// };
+/// Bar.draw(OutputId(1), SurfaceId(0), &mut paint);
+/// assert_eq!(scene.shapes[0].bounds()[1], Point::new(1920.0, 32.0));
+/// ```
 pub struct Paint<'a> {
     pub scene: &'a mut Scene,
     /// The size the compositor configured, in the app's pixels, so that a

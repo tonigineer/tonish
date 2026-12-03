@@ -3,6 +3,26 @@
 //! instead of jumping or starting over.
 
 /// A damped spring of unit mass, stepped by real time.
+///
+/// # Examples
+///
+/// Turned round halfway, it keeps its speed, then settles on the new
+/// target:
+///
+/// ```
+/// use tonish::motion::Spring;
+///
+/// let mut x = Spring::new(0.0);
+/// x.aim(300.0, 300.0, 1.0);
+/// x.step(0.1);
+/// let speed = x.velocity;
+/// x.aim(0.0, 300.0, 1.0);
+/// assert_eq!(x.velocity, speed);
+/// while !x.settled() {
+///     x.step(1.0 / 60.0);
+/// }
+/// assert_eq!((x.value, x.velocity), (0.0, 0.0));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spring {
     pub value: f32,

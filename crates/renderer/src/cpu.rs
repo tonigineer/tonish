@@ -19,6 +19,25 @@ use crate::shapes::Shape;
 /// # Panics
 ///
 /// If `px` is shorter than `w * h * 4` bytes.
+///
+/// # Examples
+///
+/// Half-opaque orange, `ff8000`, comes out blue first, and each channel
+/// already multiplied by the opacity:
+///
+/// ```
+/// use renderer::{Point, Rect, Rgba, Scene};
+///
+/// let mut scene = Scene::new();
+/// scene.push(Rect {
+///     p0: Point::new(0.0, 0.0),
+///     p1: Point::new(1.0, 1.0),
+///     color: Rgba::from_hex(0xff8000, 0.5),
+/// });
+/// let mut px = [0; 4];
+/// renderer::cpu::draw(&mut px, 1, 1, 1.0, &scene.shapes);
+/// assert_eq!(px, [0, 64, 128, 128]);
+/// ```
 pub fn draw(px: &mut [u8], w: usize, h: usize, scale: f32, shapes: &[Box<dyn Shape>]) {
     // Whole pixels keep byte offsets out of the loops below.
     let (px, _) = px[..w * h * 4].as_chunks_mut::<4>();

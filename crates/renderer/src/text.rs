@@ -9,6 +9,22 @@ use ab_glyph::{Font as _, FontVec, OutlinedGlyph, PxScaleFont, ScaleFont as _, V
 use crate::scene::{Point, Rgba};
 use crate::shapes::Text;
 
+/// # Examples
+///
+/// Sizes are logical pixels to the em, so that a width measured at one
+/// places the text at any scale, here flush with the right edge at 40:
+///
+/// ```
+/// use renderer::{Font, Point, Rgba, Shape};
+///
+/// let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fonts/DejaVuSans.ttf");
+/// let mut font = Font::from_bytes(std::fs::read(file).unwrap(), 0, 0).unwrap();
+/// let width = font.width("12:45", 13.0);
+/// let color = Rgba::from_hex(0xcdd6f4, 1.0);
+/// let text = font.text("12:45", Point::new(40.0 - width, 4.0), 13.0, 2.0, color);
+/// let [_, end] = text.bounds();
+/// assert!((end.x - 40.0).abs() <= 1.0);
+/// ```
 pub struct Font {
     /// Holds the file's bytes and reads a glyph's outline from them only
     /// when the glyph is drawn, so that a face costs its file's size and

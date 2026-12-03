@@ -323,6 +323,19 @@ impl Message {
         }
     }
 
+    /// # Examples
+    ///
+    /// ```
+    /// use tonish::ipc::{Action, Message};
+    ///
+    /// let toggle = Message::Clock { action: Action::Toggle };
+    /// assert_eq!(Message::parse("clock  toggle"), Some(toggle.clone()));
+    /// assert_eq!(toggle.line(), "clock toggle");
+    /// // A widget's message without an action shows what it shows.
+    /// let show = Message::Clock { action: Action::Show };
+    /// assert_eq!(Message::parse("clock"), Some(show));
+    /// assert_eq!(Message::parse("clock sideways"), None);
+    /// ```
     pub fn parse(text: &str) -> Option<Self> {
         let line = Line::try_parse_from(text.split_whitespace()).ok()?;
         Some(line.message)
@@ -386,6 +399,20 @@ pub fn commands() -> &'static [(String, String)] {
 /// `$WAYLAND_DISPLAY` is unset, and so does this. The variables are passed
 /// in, as in `args::default_config`, so that tests need not change the
 /// environment.
+///
+/// # Examples
+///
+/// ```
+/// use std::path::Path;
+///
+/// use tonish::ipc::socket;
+///
+/// let path = socket(Some("/run/user/1000".into()), Some("wayland-1".into()));
+/// assert_eq!(path.as_deref(), Some(Path::new("/run/user/1000/tonish-wayland-1.sock")));
+/// let nested = socket(Some("/run/user/1000".into()), Some("/tmp/sway/wayland-2".into()));
+/// assert_eq!(nested.as_deref(), Some(Path::new("/run/user/1000/tonish-wayland-2.sock")));
+/// assert_eq!(socket(None, Some("wayland-1".into())), None);
+/// ```
 pub fn socket(runtime_dir: Option<OsString>, display: Option<OsString>) -> Option<PathBuf> {
     let dir = PathBuf::from(runtime_dir?);
     let display = display.map_or_else(|| PathBuf::from("wayland-0"), PathBuf::from);
