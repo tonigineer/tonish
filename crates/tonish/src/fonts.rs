@@ -593,13 +593,26 @@ pub fn shows(family: &str) -> Result<String, String> {
     answer
 }
 
+/// fontconfig's `program`, which under test reads only the fonts in
+/// `tests/fonts`, whatever the machine has: the sans-serif each machine
+/// picks differs in width, and a test of what fits passed on one and failed
+/// on another.
+fn fontconfig(program: &str) -> Command {
+    let mut command = Command::new(program);
+    if cfg!(test) {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fonts/fonts.conf");
+        command.env("FONTCONFIG_FILE", file);
+    }
+    command
+}
+
 /// Every family fontconfig has a font of that tonish can draw, as
 /// `fc-list` names them, after the generic names, which are always some
 /// font. Asked once: fonts installed while tonish runs show after a restart.
 pub fn families() -> &'static [String] {
     static FAMILIES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     FAMILIES.get_or_init(|| {
-        let listing = Command::new("fc-list")
+        let listing = fontconfig("fc-list")
             .args(["--format", "%{family[0]}\t%{fontformat}\n"])
             .output()
             .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
@@ -631,7 +644,7 @@ fn match_family(family: &str) -> Result<String, String> {
     if family.trim().is_empty() {
         return Err("a family needs a name".into());
     }
-    let out = Command::new("fc-match")
+    let out = fontconfig("fc-match")
         .args(["--format=%{family}", &pattern(family, 400)])
         .output()
         .map_err(|e| format!("cannot run fc-match: {e}"))?;
@@ -744,7 +757,7 @@ fn fetch(pattern: &str, held: &[File]) -> Arrival {
 fn name(pattern: &str) -> Result<File, String> {
     #[cfg(test)]
     did(|w| w.named += 1);
-    let out = Command::new("fc-match")
+    let out = fontconfig("fc-match")
         .args(["--format=%{file}\t%{index}", pattern])
         .output()
         .map_err(|e| format!("cannot run fc-match: {e}"))?;

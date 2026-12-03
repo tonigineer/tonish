@@ -821,7 +821,9 @@ mod tests {
             assert_eq!(lines.len(), 2, "the title and the note");
             let [a, b] = lines.into_iter().find(|l| *l != title[0]).unwrap();
             assert!(a.x > title[0][1].x, "{note}: {a:?} on the title");
-            assert!(b.x < end + 1.0, "{note}: {b:?} past {end}");
+            // A glyph's coverage reaches past its advance by its whole
+            // pixels and its overhang, a pixel or two as the font has it.
+            assert!(b.x < end + 2.0, "{note}: {b:?} past {end}");
         }
     }
 

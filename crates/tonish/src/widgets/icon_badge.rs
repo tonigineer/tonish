@@ -269,9 +269,10 @@ fn draw(scene: &mut Scene, pen: &mut Pen, at: Point, side: f32, inside: Inside, 
     let line = scaled(icons, side, icons.badge_outline).min(d / 2.0);
     let r = icons.badge_roundness * d / 2.0;
     // A pill as wide as the digits, with half its height for room, and as
-    // wide as high for one, as every other badge is.
+    // wide as high for one, as every other badge is, whose room a digit
+    // takes in a font with wide figures, such as DejaVu Sans.
     let w = match &inside {
-        Inside::Digits(n) => (pen.width(n, text) + d * 0.5).max(d),
+        Inside::Digits(n) if n.chars().count() > 1 => (pen.width(n, text) + d * 0.5).max(d),
         _ => d,
     };
     let disc = |out: f32, color: Rgba| RoundedRect {

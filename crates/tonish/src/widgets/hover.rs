@@ -916,7 +916,12 @@ mod tests {
         assert_eq!(texts(&scene), [heading, value, faint, faint, value]);
         let boxes = text_boxes(&scene);
         let (label, now, was) = (boxes[0], boxes[1], boxes[2]);
-        assert!(label[1].x < was[0].x && was[1].x <= now[0].x, "{was:?}");
+        // The change ends where the value starts, and each text's coverage
+        // is in whole pixels, so the two may share the one they meet in.
+        assert!(
+            label[1].x < was[0].x && was[1].x <= now[0].x + 1.0,
+            "{was:?}"
+        );
         assert!((was[0].y + was[1].y - now[0].y - now[1].y).abs() < 4.0);
         let symbols: Vec<_> = icons.iter().map(|i| i.symbol).collect();
         assert_eq!(symbols, [Symbol::LayoutMaster]);

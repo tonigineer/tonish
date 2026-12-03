@@ -477,7 +477,9 @@ fn the_line_at_the_top_says_up_faintly_and_how_long_in_the_primary() {
     let [(_, up_ends, up), (figure_starts, _, figure)] = words[..] else {
         panic!("{words:?}");
     };
-    assert!(up_ends <= figure_starts, "{words:?}");
+    // Each word's coverage is in whole pixels, so two that meet inside a
+    // pixel both take it.
+    assert!(up_ends <= figure_starts + 1.0, "{words:?}");
     assert!(up != primary && up.a < 255, "{up:?}");
     assert_eq!(figure, primary);
 }

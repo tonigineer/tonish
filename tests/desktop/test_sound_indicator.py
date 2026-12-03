@@ -22,9 +22,11 @@ esac
 
 # The left monitor's right edge, half way down beside the bar along the top,
 # 44 high: where the indicator comes out, and where it is filled, between
-# its far side, some 40 in from the edge, and its levels, 6 in from that.
+# its far side, some 40 in from the edge, and its output's meter, beside
+# the meter rather than at the middle, where the line between the meters
+# lies at a height that the font's figures decide.
 ON_EDGE = (1919, 562)
-IN_INDICATOR = (1881, 562)
+IN_INDICATOR = (1884, 520)
 # The bar's end, in the monitor's top right corner, where a pointer pushed
 # into the corner rests.
 IN_CORNER = (1919, 10)

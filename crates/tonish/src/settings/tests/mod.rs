@@ -126,10 +126,11 @@ fn written(scene: &Scene, text: &str, size: f32) -> Option<Vec<[Point; 2]>> {
     written_in(scene, crate::fonts::Family::Sans, text, size)
 }
 
-/// Whether the first box lies inside the second, give or take a pixel at
-/// its end.
+/// Whether the first box lies inside the second, give or take two pixels
+/// at its end: a text's coverage reaches past its advance by its whole
+/// pixels and its last glyph's overhang, which DejaVu Sans's "e" has.
 fn inside([c, d]: [Point; 2], [a, b]: [Point; 2]) -> bool {
-    c.x >= a.x && d.x <= b.x + 1.0 && c.y >= a.y && d.y <= b.y
+    c.x >= a.x && d.x <= b.x + 2.0 && c.y >= a.y && d.y <= b.y
 }
 
 /// A press at `at` on the window, which has changed nothing.

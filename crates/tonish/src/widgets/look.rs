@@ -421,7 +421,10 @@ mod tests {
     /// clock's own, as settings that set them; or none where fontconfig
     /// names fewer.
     fn fonts_apart() -> Option<(Config, Config, String)> {
-        let [shell, own] = families_apart::<2>()?;
+        // The first and the third, sans-serif and monospace among the
+        // tests' fonts: the second, serif, has figures as wide as the
+        // first's, which leave the clock as long in either.
+        let [shell, _, own] = families_apart::<3>()?;
         let more = format!(r#"font = {{ family = "{shell}" }},"#);
         let apart = looking("{}", &more);
         let clock = format!(r#"{{ font = {{ family = "{own}" }} }}"#);

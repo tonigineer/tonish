@@ -590,7 +590,9 @@ def lighter_family(desktop):
     """A family whose face two steps lighter than regular, in which the
     settings set what describes a setting, is a face of its own, which
     loads apart from the bar's: on sans-serif, the two are often one file.
-    None where fontconfig finds none."""
+    Neither face is one the bar has loaded already, as DejaVu Sans's are
+    where it is sans-serif, the only family with a lighter face in a
+    desktop with DejaVu alone. None where fontconfig finds none."""
     fc = desktop.fontconfig
 
     def face(family, weight):
@@ -599,9 +601,13 @@ def lighter_family(desktop):
             "fc-match", "--format=%{file}\t%{index}", f"{escaped}:weight={weight}"
         )
 
+    def faces(family):
+        return {face(family, "regular"), face(family, "light")}
+
+    loaded = faces("sans-serif")
     families = sorted(set(fc("fc-list", "--format=%{family[0]}\n").splitlines()))
     return next(
-        (f for f in families if f and face(f, "regular") != face(f, "light")),
+        (f for f in families if f and len(faces(f)) == 2 and not faces(f) & loaded),
         None,
     )
 
@@ -614,7 +620,7 @@ def test_the_settings_first_frame_with_text_loads_no_font(desktops, monkeypatch)
     desktop = desktops()
     family = lighter_family(desktop)
     if family is None:
-        pytest.skip("no family has a lighter face of its own")
+        pytest.skip("no family has a lighter face of its own, apart from the bar's")
     desktop.wait_for_log("font loaded")
     before = desktop.logged().count("font loaded")
     desktop.configure(f'return {{ font = {{ family = "{family}" }} }}')

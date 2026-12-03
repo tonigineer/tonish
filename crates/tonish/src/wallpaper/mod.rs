@@ -230,7 +230,7 @@ pub fn found() -> Found {
 /// what the pictures show as the setting is.
 pub fn shows(_: &str) -> Result<String, String> {
     Ok(match found() {
-        Found::Looking => "your wallpaper, once tonish has found it".into(),
+        Found::Looking => "your wallpaper, once it is found".into(),
         Found::Picture(Source::Set, path) => short(&path),
         Found::Picture(Source::Program(p), path) => format!("{}, from {}", short(&path), p.name()),
         Found::Unreadable(_, path) => {

@@ -196,7 +196,7 @@ pub(in crate::settings) const AREA: Area = Area {
                         // glides to nothing.
                         Row {
                             path: "sound.fullscreen",
-                            about: "What a change shows over a fullscreen window, with the indicator on. Only Hyprland tells tonish of one.",
+                            about: "What a change shows over a fullscreen window, with the indicator on. Only on Hyprland.",
                             when: None,
                             set: |c, v| {
                                 c.sound.fullscreen = match v.text() {

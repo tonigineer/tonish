@@ -106,10 +106,7 @@ fn the_wallpaper_s_field_says_what_was_found_or_that_none_was() {
     let config = Config::default();
     let skwd = Source::Program(Program::Skwd);
     for (found, said) in [
-        (
-            Found::Looking,
-            "Shows your wallpaper, once tonish has found it",
-        ),
+        (Found::Looking, "Shows your wallpaper, once it is found"),
         (
             Found::Picture(Source::Set, "/data/walls/a.jpg".into()),
             "Shows /data/…/a.jpg",
