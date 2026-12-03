@@ -256,6 +256,12 @@ def test_clicks_on_the_bar_and_the_other_monitor_leave_the_window_open(desktop):
 
 def test_the_window_draws_nothing_once_it_has_opened(desktop):
     opened(desktop)
+    # Opening ends with a frame or two still to come: the one at the size
+    # sway tiles the window to, and the first the GPU draws once the window
+    # moves to it, which Mesa's software renderer draws a few hundred
+    # milliseconds later under load. Counted from before them, they read as
+    # drawing on.
+    desktop.wait_until_still("window")
     drawn = desktop.draws("window")
     assert drawn, desktop.logged()
     time.sleep(1.0)
