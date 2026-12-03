@@ -421,14 +421,16 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
     }
 
     /// A small title at the top left of a tile from `x0` to `x1` whose top
-    /// is `y`, and `note` at its top right, faint.
+    /// is `y`, and `note` at its top right, faint, cut short of the title.
     pub fn tile_title(&mut self, x0: f32, x1: f32, y: f32, title: &str, note: &str) {
         let (pad, size) = (self.g(PAD), self.g(10.0));
         let (at, ink) = (self.at(x0 + pad, y + 17.0), self.ink(0.6));
         self.pen
             .write(self.scene, title, at, Align::Start, size, ink);
+        let room = x1 - x0 - 3.0 * pad - self.pen.width(title, size);
         let (at, size, ink) = (self.at(x1 - pad, y + 17.0), self.g(9.0), self.ink(0.35));
-        self.pen.write(self.scene, note, at, Align::End, size, ink);
+        let note = self.pen.fit_in(Family::Sans, note, room, size);
+        self.pen.write(self.scene, &note, at, Align::End, size, ink);
     }
 }
 
@@ -794,6 +796,32 @@ mod tests {
         for (k, (middle, _)) in two.iter().enumerate() {
             let line = PAIR_SUBTITLE + k as f32 * PAIR_LINE;
             assert!((middle - line).abs() < 2.0, "{k}: {middle} for {line}");
+        }
+    }
+
+    /// A note too long for the room beside the title, such as a VPN's
+    /// refusal, is cut short of the title rather than written over it.
+    #[test]
+    fn a_tile_title_s_long_note_is_cut_short_of_the_title() {
+        let long = "a refusal far too long for the room beside the title ".repeat(4);
+        for note in ["4 up", &long] {
+            let (scene, end) = with_pen(|pen| {
+                let mut scene = Scene::new();
+                let mut s = Sheet::new(&mut scene, pen, Point::new(0.0, 0.0), 13.0, 1.0);
+                let (left, right) = (s.left(), s.right());
+                s.tile_title(left, right, 0.0, "Title", note);
+                let end = right - s.g(PAD);
+                (scene, end)
+            });
+            let title = crate::testing::written_in(&scene, Family::Sans, "Title", 10.0).unwrap();
+            let lines: Vec<[Point; 2]> = (scene.shapes.iter())
+                .filter(|s| s.coverage().is_some())
+                .map(|s| s.bounds())
+                .collect();
+            assert_eq!(lines.len(), 2, "the title and the note");
+            let [a, b] = lines.into_iter().find(|l| *l != title[0]).unwrap();
+            assert!(a.x > title[0][1].x, "{note}: {a:?} on the title");
+            assert!(b.x < end + 1.0, "{note}: {b:?} past {end}");
         }
     }
 

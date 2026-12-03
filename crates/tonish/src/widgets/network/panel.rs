@@ -4,9 +4,9 @@
 //! lit while it is up, and under them the page of the tile last pressed,
 //! which slides in from the side of its tile.
 //!
-//! The three pages are one height, the VPN's, the tallest of them, so that
-//! the card never resizes as a page turns, and each page's list scrolls in
-//! the room the page leaves it.
+//! The three pages are one height, the VPN's, so that the card never
+//! resizes as a page turns, and each page's list scrolls in the room the
+//! page leaves it.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -36,14 +36,14 @@ pub(super) const TITLE: f32 = 30.0;
 pub(super) const TILE_FOOT: f32 = 6.0;
 pub(super) const FIELD: f32 = 34.0;
 const FOOT: f32 = 16.0;
-/// How many of the countries' rows the VPN's page shows at once, under its
-/// switch, the connection in use and the search, which sets every page's
-/// height.
-const SEEN: f32 = 5.5;
+/// How many rows of the VPN's list show at once, under its title and the
+/// search, which sets every page's height. The half row shows that the
+/// list goes on. Each row more makes every page a row taller, and the
+/// panel already takes almost half of a 1080 px screen at a zoom of 1.25.
+const SEEN: f32 = 3.5;
 /// Where a page starts and ends down the panel, at the shipped size.
 pub(super) const TOP: f32 = BAND + TILES + SPACE;
-pub(super) const BOTTOM: f32 =
-    TOP + TITLE + ROW + TILE_FOOT + SPACE + TITLE + FIELD + SEEN * ROW + TILE_FOOT;
+pub(super) const BOTTOM: f32 = TOP + TITLE + FIELD + SEEN * ROW + TILE_FOOT;
 /// How long a page takes to slide in.
 const TURN: Duration = Duration::from_millis(280);
 
@@ -644,9 +644,10 @@ mod tests {
         press(&w, Hit::Tile(Page::Vpn));
         let fastest = Hit::Vpn(vpn::Hit::Fastest);
         let countries = spot(&w, fastest).expect("the VPN's list at its top");
-        assert!(w.scroll_panel(countries, card, 1.0));
-        let first = Hit::Vpn(vpn::Hit::Country(0));
-        assert_eq!(on(&w, countries), Some(first));
+        // Past Fastest and the heading over the other VPNs.
+        assert!(w.scroll_panel(countries, card, 2.0));
+        let office = Hit::Vpn(vpn::Hit::Profile(1));
+        assert_eq!(on(&w, countries), Some(office));
         press(&w, Hit::Tile(Page::Tailscale));
         assert!(w.scroll_panel(countries, card, 1.0), "the machines");
         assert!(w.scroll_panel(countries, card, -5.0));
@@ -654,13 +655,15 @@ mod tests {
         press(&w, Hit::Tile(Page::Connection));
         assert_eq!(on(&w, networks), Some(third), "kept");
         press(&w, Hit::Tile(Page::Vpn));
-        assert_eq!(on(&w, countries), Some(first), "kept");
+        assert_eq!(on(&w, countries), Some(office), "kept");
         w.panel_closed();
         let top = Hit::Vpn(vpn::Hit::Fastest);
         assert_eq!(on(&w, countries), Some(top), "from the top as it opens");
-        read(nm::sample());
+        let mut n = nm::sample();
+        n.networks.truncate(1);
+        read(n);
         press(&w, Hit::Tile(Page::Connection));
-        assert!(!w.scroll_panel(networks, card, 1.0), "two networks fit");
+        assert!(!w.scroll_panel(networks, card, 1.0), "one network fits");
     }
 
     #[test]

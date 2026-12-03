@@ -225,6 +225,21 @@ fn network_on_wifi(signal: u8) -> (Shell, On) {
     (shell, on)
 }
 
+/// A picture the icons' thread has drawn, such as a VPN country's flag,
+/// shows on the network's open panel, as an app's icon does on the
+/// launcher's.
+#[test]
+fn an_icon_arriving_draws_the_network_s_panel_again() {
+    let (mut shell, _) = network_on_wifi(82);
+    click_on_bar(&mut shell, network::NAME);
+    play(&mut shell, 1.5);
+    assert_eq!(shell.content, Content::Widget(network::NAME));
+    shell.to_redraw();
+    assert_eq!(shell.to_redraw(), Redraw::Nothing, "at rest");
+    crate::icons::arrive();
+    assert_eq!(shell.to_redraw(), Redraw::Surfaces(vec![POPUP]));
+}
+
 /// The network's sonar sends a wave out as the signal moves by an arc.
 #[test]
 fn a_bar_draws_frames_while_a_widget_on_it_moves() {

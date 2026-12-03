@@ -107,6 +107,7 @@ impl App for Shell {
         self.step_theme();
         let icons_shown = [
             launcher::NAME,
+            crate::widgets::network::NAME,
             crate::widgets::sound::NAME,
             crate::widgets::workspaces::NAME,
             notifications::NAME,

@@ -23,6 +23,7 @@ pub mod pixels;
 pub mod sets;
 pub mod symbols;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, OnceLock};
@@ -112,6 +113,13 @@ pub fn icon(name: &str, px: u32) -> Icon {
 /// is drawn again for.
 pub fn arrived() -> bool {
     std::mem::take(&mut icons().arrived)
+}
+
+/// As the icons' thread tells of an icon it has drawn, which it never does
+/// in the tests, where every icon is missing.
+#[cfg(test)]
+pub(crate) fn arrive() {
+    icons().arrived = true;
 }
 
 /// The thread that looks the icons up and draws them, started at the
@@ -343,7 +351,7 @@ fn rendered(data: &[u8], (w, h): (u32, u32), long: f32, crisp: bool) -> Option<t
         },
         ..usvg::Options::default()
     };
-    let tree = usvg::Tree::from_data(data, &options).ok()?;
+    let tree = usvg::Tree::from_data(&without_auto_size(data), &options).ok()?;
     let size = tree.size();
     let mut pixmap = tiny_skia::Pixmap::new(w, h)?;
     let k = long / size.width().max(size.height());
@@ -354,6 +362,32 @@ fn rendered(data: &[u8], (w, h): (u32, u32), long: f32, crisp: bool) -> Option<t
     let transform = tiny_skia::Transform::from_scale(k, k).post_translate(dx, dy);
     resvg::render(&tree, transform, &mut pixmap.as_mut());
     Some(pixmap)
+}
+
+/// `data` without a width or a height of `auto` on its outermost element,
+/// as Proton's flags have them. SVG 2 allows `auto` there, where it means
+/// what leaving the attribute out means. usvg keeps to SVG 1.1: it reads a
+/// value it can't parse as left out too, but warns of it in the log first,
+/// a few times for each flag drawn. They go here, where every SVG tonish
+/// draws passes, rather than through a filter on the log, which would hide
+/// usvg's other warnings too, and which a `TONISH_LOG` would replace.
+fn without_auto_size(data: &[u8]) -> Cow<'_, [u8]> {
+    let Some(start) = data.windows(4).position(|w| w == b"<svg") else {
+        return Cow::Borrowed(data);
+    };
+    let Some(end) = data[start..].iter().position(|&b| b == b'>') else {
+        return Cow::Borrowed(data);
+    };
+    let Ok(tag) = std::str::from_utf8(&data[start..start + end]) else {
+        return Cow::Borrowed(data);
+    };
+    let bare = tag
+        .replace(" width=\"auto\"", "")
+        .replace(" height=\"auto\"", "");
+    if bare.len() == tag.len() {
+        return Cow::Borrowed(data);
+    }
+    Cow::Owned([&data[..start], bare.as_bytes(), &data[start + end..]].concat())
 }
 
 /// A PNG scaled to `px` square, its longer side across it, centred, each
@@ -512,6 +546,25 @@ Type=Scalable
         assert_eq!(px(0, 2), [255, 0, 0, 255]);
         assert_eq!(px(7, 5), [255, 0, 0, 255]);
         assert_eq!(px(7, 6), [0, 0, 0, 0]);
+    }
+
+    /// As Proton's flags have it: SVG 2's `auto` on the outermost element,
+    /// which usvg warns of, and an inner element's, which is left to it.
+    #[test]
+    fn an_svg_s_auto_size_is_dropped_from_its_outermost_element_alone() {
+        let flag = br##"<?xml version="1.0"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="auto" height="auto" viewBox="0 0 24 16">
+<svg width="auto" viewBox="0 0 24 16"><rect width="24" height="16" fill="#dd0000"/></svg>
+</svg>"##;
+        let bare = br##"<?xml version="1.0"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 16">
+<svg width="auto" viewBox="0 0 24 16"><rect width="24" height="16" fill="#dd0000"/></svg>
+</svg>"##;
+        assert_eq!(*without_auto_size(flag), bare[..]);
+        assert!(matches!(without_auto_size(bare), Cow::Borrowed(_)));
+        let drawn = super::svg(flag, 24).unwrap();
+        assert_eq!(drawn, super::svg(bare, 24).unwrap());
+        assert_eq!(drawn[(12 * 24 + 12) * 4..][..4], [221, 0, 0, 255]);
     }
 
     fn encode(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {

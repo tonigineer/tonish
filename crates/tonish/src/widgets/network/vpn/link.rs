@@ -96,6 +96,23 @@ impl Vpns {
     }
 }
 
+/// Imports Proton's library, which fails without it, then prints where
+/// Proton's app is. `find_spec` finds the app without importing it, and GTK
+/// with it, wherever Python would, whichever its version or its folder
+/// for packages. It raises for a missing parent package, where it returns
+/// `None` for a missing leaf, and the app missing must not fail the
+/// library's check.
+const LOOK_FOR_PROTON: &str = "\
+import importlib.util
+import proton.vpn.core.api
+try:
+    app = importlib.util.find_spec('proton.vpn.app.gtk')
+except ModuleNotFoundError:
+    app = None
+if app and app.submodule_search_locations:
+    print(app.submodule_search_locations[0])
+";
+
 static VPNS: Mutex<Option<Vpns>> = Mutex::new(None);
 static LIBRARY: AtomicBool = AtomicBool::new(false);
 static CHANGED: AtomicBool = AtomicBool::new(false);
@@ -145,14 +162,16 @@ fn start() {
     }
     sync::spawn("vpn", "following the VPNs", || {
         let mut list: Option<(SystemTime, Arc<Proton>)> = None;
-        let library = children::output(Command::new("python3").args([
-            "-I",
-            "-c",
-            "import proton.vpn.core.api",
-        ]))
-        .is_ok_and(|o| o.status.success());
+        let looked = children::output(Command::new("python3").args(["-I", "-c", LOOK_FOR_PROTON]));
+        let (library, app) = match looked {
+            Ok(o) if o.status.success() => (true, app_folder(&String::from_utf8_lossy(&o.stdout))),
+            _ => (false, None),
+        };
         LIBRARY.store(library, Ordering::Relaxed);
-        info!(library, "Proton's library looked for");
+        if let Some(folder) = &app {
+            proton::found_app(folder.clone());
+        }
+        info!(library, ?app, "Proton's library looked for");
         loop {
             FOLLOWER.wait();
             // Read below, whatever asked while it rested.
@@ -192,6 +211,12 @@ fn start() {
             }
         }
     });
+}
+
+/// Proton's app's folder, from what [`LOOK_FOR_PROTON`] printed.
+fn app_folder(printed: &str) -> Option<PathBuf> {
+    let line = printed.lines().next()?.trim();
+    (!line.is_empty()).then(|| PathBuf::from(line))
 }
 
 fn refresh(proton: Option<Arc<Proton>>) {
@@ -611,6 +636,14 @@ pub(in super::super) mod tests {
             ..on("NL#212", State::Up)
         };
         assert_eq!(joined(&elsewhere, &moved).as_deref(), Some("NL"));
+    }
+
+    #[test]
+    fn the_library_s_check_reads_where_proton_s_app_is() {
+        let gtk = "/usr/lib/python3.14/site-packages/proton/vpn/app/gtk";
+        assert_eq!(app_folder(&format!("{gtk}\n")), Some(PathBuf::from(gtk)));
+        assert_eq!(app_folder("\n"), None, "an empty line");
+        assert_eq!(app_folder(""), None, "the library without the app");
     }
 
     #[test]

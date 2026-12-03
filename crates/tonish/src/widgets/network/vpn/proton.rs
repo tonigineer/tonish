@@ -1,16 +1,21 @@
 //! Proton's servers, from the list its app keeps in `~/.cache/Proton/VPN`,
 //! fetched with the account's session, which tonish has not: the plan's
 //! servers that are up, without Secure Core's and Tor's, the best of each
-//! country by Proton's score, lowest first, as its app's "fastest" picks.
+//! country by Proton's score, lowest first, as its app's "fastest" picks;
+//! and the countries' flags, from its app's own files.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::time::SystemTime;
 
 use serde::Deserialize;
 
 /// Secure Core's and Tor's servers, which route through more than one.
 const ROUNDABOUT: u32 = 1 | 2;
+
+/// Proton's app's folder, where Python found it.
+static APP: OnceLock<PathBuf> = OnceLock::new();
 
 #[derive(Clone, Debug, PartialEq)]
 pub(in super::super) struct Server {
@@ -108,6 +113,21 @@ fn path() -> Option<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))?;
     Some(cache.join("Proton/VPN/serverlist.json"))
+}
+
+pub(super) fn found_app(folder: PathBuf) {
+    let _ = APP.set(folder);
+}
+
+/// The file of the flag of the country `code`, from Proton's app, where it
+/// is here. The countries come from Proton's app, so their flags come from
+/// it too, and tonish ships none. The files are named by Proton's codes in
+/// lower case, its own `UK` among them, so that no table maps one to the
+/// other.
+pub(super) fn flag(code: &str) -> Option<String> {
+    let file = format!("assets/icons/flags/{}.svg", code.to_lowercase());
+    APP.get()
+        .map(|app| app.join(file).to_string_lossy().into_owned())
 }
 
 pub(super) fn modified() -> Option<SystemTime> {
@@ -294,6 +314,18 @@ mod tests {
             }
         ]
     }"#;
+
+    #[test]
+    fn a_country_s_flag_is_its_code_in_lower_case_in_proton_s_app() {
+        found_app("/usr/lib/python3/site-packages/proton/vpn/app/gtk".into());
+        let flags = "/usr/lib/python3/site-packages/proton/vpn/app/gtk/assets/icons/flags";
+        assert_eq!(flag("UK"), Some(format!("{flags}/uk.svg")));
+    }
+
+    #[test]
+    fn without_proton_s_app_there_is_no_flag() {
+        assert_eq!(flag("DE"), None);
+    }
 
     #[test]
     fn a_server_is_up_whether_the_list_writes_1_or_true() {
