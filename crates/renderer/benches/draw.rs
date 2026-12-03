@@ -27,13 +27,24 @@ mod headless;
 /// Sized in logical pixels, as the shell lays it out, so that the same scene
 /// can be measured at different output scales.
 struct Case {
-    name: &'static str,
+    /// Kept as `kind/WxH@scale`, which `just bench-compare` matches against
+    /// the names a saved baseline has.
+    name: String,
     size: (f32, f32),
     scale: f32,
     scene: Scene,
 }
 
 impl Case {
+    fn new(kind: &str, size: (f32, f32), scale: f32, scene: fn(f32, f32) -> Scene) -> Self {
+        Self {
+            name: format!("{kind}/{}x{}@{scale}", size.0, size.1),
+            size,
+            scale,
+            scene: scene(size.0, size.1),
+        }
+    }
+
     fn pixels(&self) -> (usize, usize) {
         (
             (self.size.0 * self.scale) as usize,
@@ -69,12 +80,12 @@ fn bar(width: f32, thickness: f32) -> Scene {
     scene
 }
 
-fn icons(width: f32) -> Scene {
+fn icons(width: f32, height: f32) -> Scene {
     let mut scene = Scene::new();
-    scene.push(background(width, 44.0));
+    scene.push(background(width, height));
     for i in 0..64 {
         let dot = Circle {
-            center: Point::new(22.0 + i as f32 * 36.0, 22.0),
+            center: Point::new(22.0 + i as f32 * 36.0, height / 2.0),
             r: 10.0,
             color: Rgba::from_hex(0x9fb4c7, 0.6),
         };
@@ -109,42 +120,12 @@ fn overlay(width: f32, height: f32) -> Scene {
 
 fn cases() -> Vec<Case> {
     vec![
-        Case {
-            name: "bar/2560x44@1",
-            size: (2560.0, 44.0),
-            scale: 1.0,
-            scene: bar(2560.0, 44.0),
-        },
-        Case {
-            name: "bar/1920x44@2",
-            size: (1920.0, 44.0),
-            scale: 2.0,
-            scene: bar(1920.0, 44.0),
-        },
-        Case {
-            name: "bar/1920x200@2",
-            size: (1920.0, 200.0),
-            scale: 2.0,
-            scene: bar(1920.0, 200.0),
-        },
-        Case {
-            name: "icons/2560x44@1",
-            size: (2560.0, 44.0),
-            scale: 1.0,
-            scene: icons(2560.0),
-        },
-        Case {
-            name: "fullscreen/1920x1080@2",
-            size: (1920.0, 1080.0),
-            scale: 2.0,
-            scene: fullscreen(1920.0, 1080.0),
-        },
-        Case {
-            name: "overlay/1920x1080@2",
-            size: (1920.0, 1080.0),
-            scale: 2.0,
-            scene: overlay(1920.0, 1080.0),
-        },
+        Case::new("bar", (2560.0, 44.0), 1.0, bar),
+        Case::new("bar", (1920.0, 44.0), 2.0, bar),
+        Case::new("bar", (1920.0, 200.0), 2.0, bar),
+        Case::new("icons", (2560.0, 44.0), 1.0, icons),
+        Case::new("fullscreen", (1920.0, 1080.0), 2.0, fullscreen),
+        Case::new("overlay", (1920.0, 1080.0), 2.0, overlay),
     ]
 }
 
@@ -154,7 +135,7 @@ fn cpu(c: &mut Criterion) {
         let (w, h) = case.pixels();
         let mut px = vec![0u8; w * h * 4];
         group.throughput(Throughput::Elements((w * h) as u64));
-        group.bench_function(case.name, |b| {
+        group.bench_function(&case.name, |b| {
             b.iter(|| {
                 cpu::draw(
                     black_box(px.as_mut_slice()),
@@ -185,7 +166,7 @@ fn gpu(c: &mut Criterion) {
             .framebuffer((w as u32, h as u32))
             .expect("a framebuffer of the case's size");
         group.throughput(Throughput::Elements((w * h) as u64));
-        group.bench_function(case.name, |b| {
+        group.bench_function(&case.name, |b| {
             b.iter(|| {
                 gpu.draw(w as u32, h as u32, case.scale, &case.scene.shapes)
                     .expect("every shape in the cases has an sdf");

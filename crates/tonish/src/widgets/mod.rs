@@ -1,0 +1,734 @@
+//! Widgets on the bar. Each shows something there, opens a panel of its own
+//! at a left click on it where it has one, and answers the messages every
+//! widget answers to, as `tonish msg clock toggle` does for the clock:
+//! [`Widget`] is what the shell asks of each, so that a new one is a new
+//! type and a variant in [`Message`](crate::ipc::Message), not a change to
+//! the shell.
+
+pub mod bluetooth;
+pub mod brightness;
+pub mod clock;
+pub(crate) mod graph;
+pub(crate) mod hover;
+pub(crate) mod icon_badge;
+pub mod launcher;
+pub mod layout;
+pub(crate) mod lines;
+pub mod look;
+pub(crate) mod markup;
+pub mod net;
+pub mod network;
+pub mod notifications;
+pub mod os;
+pub mod power;
+pub(crate) mod rates;
+pub(crate) mod sheet;
+pub mod sound;
+pub mod stats;
+pub mod tray;
+pub mod updates;
+pub mod workspaces;
+
+use std::time::Duration;
+
+use jiff::Zoned;
+use renderer::{Point, Rgba, Scene};
+
+use crate::fonts::{Face, Family, Fonts};
+use crate::icons::symbols::{Symbol, Symbols};
+use crate::panel::Orientation;
+use crate::theme::Theme;
+
+pub use clock::Clock;
+pub use hover::Hover;
+pub use launcher::Launcher;
+pub use net::Net;
+pub use os::Os;
+pub use stats::Stats;
+
+/// The room a widget has across its bar, which it shrinks to fit, on a bar
+/// along any edge, and how much larger than at the shell's size it is
+/// drawn: its look's scale, which the room still bounds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fit {
+    pub orientation: Orientation,
+    /// Across the bar, inside a capsule where the widgets have one.
+    pub room: f32,
+    pub zoom: f32,
+}
+
+/// `v` of a panel laid out at the shipped text size, at the bar's `size`.
+pub(crate) fn grown(size: f32, v: f32) -> f32 {
+    v * size / crate::fonts::SHIPPED
+}
+
+/// How high a line of the bar's text is, as a share of its size, which a
+/// widget with a picture and a figure is scaled to fit.
+pub(crate) const LINE: f32 = 1.3;
+
+/// The least a widget keeps from either side of its room.
+const MARGIN: f32 = 2.0;
+
+/// `color` lit `amount` of the way toward the bar's text, as a wave running
+/// through a widget lights what it passes. The text's colour rather than
+/// white, which would vanish on a scheme's light side: the text stands out
+/// from the bar on either.
+pub(crate) fn toward_text(color: Rgba, amount: f32, theme: &Theme) -> Rgba {
+    color.mix(theme.on_surface, amount)
+}
+
+/// `color` lit `amount` of the way toward whichever of the scheme's accent
+/// and its text stands further from it on the bar, as the sonar's wave lights
+/// what it passes. The accent where it stands out, as on icons in the text's
+/// own colour, which a light toward the text would hardly change; the text
+/// where the accent is near the icons' colour, as in a scheme whose accent
+/// is a grey, such as gta-vi's.
+pub(crate) fn toward_light(color: Rgba, amount: f32, theme: &Theme) -> Rgba {
+    // As each shows over the bar: the colours keep their opacity apart.
+    let shown = |c: Rgba| {
+        let a = f32::from(c.a) / 255.0;
+        let ground = theme.surface;
+        [(c.r, ground.r), (c.g, ground.g), (c.b, ground.b)]
+            .map(|(v, g)| f32::from(v) * a + f32::from(g) * (1.0 - a))
+    };
+    let here = shown(color);
+    let far = |to: Rgba| {
+        let there = shown(to);
+        (0..3).map(|i| (there[i] - here[i]).powi(2)).sum::<f32>()
+    };
+    let to = if far(theme.primary) > far(theme.on_surface) {
+        theme.primary
+    } else {
+        theme.on_surface
+    };
+    color.mix(to, amount)
+}
+
+impl Fit {
+    pub fn new(orientation: Orientation, room: f32) -> Self {
+        Self {
+            orientation,
+            room,
+            zoom: 1.0,
+        }
+    }
+
+    /// The room inside the margins.
+    pub fn inner(self) -> f32 {
+        (self.room - 2.0 * MARGIN).max(1.0)
+    }
+
+    /// What a widget `across` large across the bar, before the zoom, is
+    /// scaled by to fit it: the zoom at most, so that a thick bar doesn't
+    /// blow it up past its scale, and a fifth of it at the least, past
+    /// which nothing reads.
+    pub fn scale(self, across: f32) -> f32 {
+        (self.inner() / (across * self.zoom)).clamp(0.2, 1.0) * self.zoom
+    }
+
+    /// For a line of text `width` long, `size` to the em, with `pad` at its
+    /// ends: its scale, and its length along the bar. Down a side, the
+    /// line's width is across the bar and its height along it.
+    pub fn text(self, width: f32, size: f32, pad: f32) -> (f32, f32) {
+        self.block(width, size * LINE, pad)
+    }
+
+    /// As [`Fit::text`], for lines of text `width` long at the longest and
+    /// `height` high together.
+    pub fn block(self, width: f32, height: f32, pad: f32) -> (f32, f32) {
+        match self.orientation {
+            Orientation::Horizontal => {
+                let k = self.scale(height);
+                (k, (width.ceil() + 2.0 * pad) * k)
+            }
+            Orientation::Vertical => {
+                let k = self.scale(width);
+                (k, (height + 2.0 * pad) * k)
+            }
+        }
+    }
+}
+
+/// What a widget draws with, the same for every widget in a frame.
+pub struct Pen<'a> {
+    pub fonts: &'a mut Fonts,
+    pub theme: &'a Theme,
+    /// Of the surface drawn on, for which text is rasterised.
+    pub scale: f32,
+    pub now: &'a Zoned,
+    /// The looks the settings chose for toggles, sliders and choices, which
+    /// every panel draws its own in, so that they are one design.
+    pub controls: crate::config::Controls,
+    /// The set and the style the settings chose for icons, which every icon
+    /// is drawn in, wherever it is, for the same reason.
+    pub icons: Symbols,
+}
+
+/// Where a line of text is set from, along it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    Start,
+    Middle,
+    End,
+}
+
+impl Pen<'_> {
+    /// `symbol` in a box `side` logical pixels square round `center`, in
+    /// `color`, as [`Symbols::draw`] draws it.
+    pub fn icon(&self, scene: &mut Scene, symbol: Symbol, center: Point, side: f32, color: Rgba) {
+        self.icons.draw(scene, self, symbol, center, side, color);
+    }
+
+    /// `text` in the sans-serif font, `size` to the em, its middle at
+    /// `center`. Nothing without the font.
+    pub fn text(&mut self, scene: &mut Scene, text: &str, center: Point, size: f32, color: Rgba) {
+        self.write(scene, text, center, Align::Middle, size, color);
+    }
+
+    /// As [`Pen::text`], with `at` the line's start, middle or end, and
+    /// its middle across.
+    pub fn write(
+        &mut self,
+        scene: &mut Scene,
+        text: &str,
+        at: Point,
+        align: Align,
+        size: f32,
+        color: Rgba,
+    ) {
+        self.write_in(Family::Sans, scene, text, at, align, size, color);
+    }
+
+    /// As [`Pen::write`], in `face` rather than the sans-serif font.
+    #[allow(clippy::too_many_arguments)]
+    pub fn write_in<'f>(
+        &mut self,
+        face: impl Into<Face<'f>>,
+        scene: &mut Scene,
+        text: &str,
+        at: Point,
+        align: Align,
+        size: f32,
+        color: Rgba,
+    ) {
+        let scale = self.scale;
+        let Some(font) = self.fonts.face(face.into()) else {
+            return;
+        };
+        let (w, h) = (font.width(text, size), font.height(size));
+        let x = match align {
+            Align::Start => at.x,
+            Align::Middle => at.x - w / 2.0,
+            Align::End => at.x - w,
+        };
+        scene.push(font.text(text, Point::new(x, at.y - h / 2.0), size, scale, color));
+    }
+
+    /// Where the middle of the capitals of a line [`Pen::write`] sets with
+    /// its middle at `y`, `size` to the em, is: a little above `y`.
+    pub fn capitals(&mut self, y: f32, size: f32) -> f32 {
+        y + self
+            .fonts
+            .get(Family::Sans)
+            .map_or(0.0, |font| font.capitals(size))
+    }
+
+    /// How long `text` is at `size` in the sans-serif font, 0 without it.
+    pub fn width(&mut self, text: &str, size: f32) -> f32 {
+        self.width_in(Family::Sans, text, size)
+    }
+
+    /// As [`Pen::width`], in `face`.
+    pub fn width_in<'f>(&mut self, face: impl Into<Face<'f>>, text: &str, size: f32) -> f32 {
+        self.fonts
+            .face(face.into())
+            .map_or(0.0, |font| font.width(text, size))
+    }
+
+    /// `text` in `face` at `size`, cut to `width` with an ellipsis where it
+    /// is longer.
+    pub fn fit_in<'f>(
+        &mut self,
+        face: impl Into<Face<'f>>,
+        text: &str,
+        width: f32,
+        size: f32,
+    ) -> String {
+        let face = face.into();
+        crate::fonts::fit(text, width, |line| self.width_in(face, line, size))
+    }
+}
+
+/// What a press on a widget on the bar does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarPress {
+    /// As on any widget: its panel opens at a click, and the settings at a
+    /// right-click.
+    Usual,
+    /// The widget answered it itself, and nothing opens.
+    Done,
+    /// As `Done`, and what the widget shows on the bar changed with it, as
+    /// the tray's chevron slides what it hides out.
+    Redraw,
+    /// Its panel opens, as the widget has it now.
+    Panel,
+    /// Its panel closes.
+    Close,
+    /// The widget holds on to the press, as the tray's icons do to be
+    /// dragged: [`Widget::held`] hears where the pointer goes, and
+    /// [`Widget::let_go`] where the button goes up.
+    Hold,
+}
+
+/// What a press on a widget's panel does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Pressed {
+    Nothing,
+    Redraw,
+    /// Sets settings, as the settings' window does, and draws again.
+    Change(Vec<(&'static str, crate::changes::Value)>),
+    /// Closes the panel and sets settings, as the tray's switch does,
+    /// which moves the icon the panel hangs from.
+    ChangeAndClose(Vec<(&'static str, crate::changes::Value)>),
+    /// Closes the panel, as after the launcher started an app.
+    Close,
+    /// Closes the panel and does what the launcher's command line asks.
+    Shell(launcher::Act),
+    /// The widget holds on to the press, as [`BarPress::Hold`] has it.
+    Hold,
+}
+
+/// Where the pointer is while a widget holds on to a press, in logical
+/// pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Held {
+    /// Over the bar the widget is on, this far along it from the widget's
+    /// middle, wherever on the bar that is.
+    Bar(f32),
+    /// Over the widget's panel: at this point on the card, and the card's
+    /// rect.
+    Panel(Point, [Point; 2]),
+    /// Anywhere else.
+    Away,
+}
+
+/// A kind of widget the bar can hold: the name the settings file gives it,
+/// and the name and the symbol the settings' window shows it by, among the
+/// bar's widgets. The spacer has no symbol: it is room, and shows nothing.
+pub struct Kind {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub symbol: Option<Symbol>,
+}
+
+/// Room on the bar, which the lists may name as often as they like.
+pub const SPACER: &str = "spacer";
+
+/// Every widget there is, in the order the settings' window lists those
+/// on no part of the bar. A new widget is a module here, a line here, a
+/// `Component` it makes in `panel.rs`, a `look` among its settings that
+/// [`Config::look`](crate::config::Config::look) names, and its settings'
+/// groups in `settings/widgets/`, which a part of an area in
+/// `settings/areas/` names.
+pub const KINDS: [Kind; 18] = [
+    Kind {
+        name: "os",
+        title: "OS",
+        symbol: Some(Symbol::Terminal),
+    },
+    Kind {
+        name: "launcher",
+        title: "Launcher",
+        symbol: Some(Symbol::Search),
+    },
+    Kind {
+        name: "workspaces",
+        title: "Workspaces",
+        symbol: Some(Symbol::Layers),
+    },
+    Kind {
+        name: "layout",
+        title: "Layout",
+        symbol: Some(Symbol::LayoutMaster),
+    },
+    Kind {
+        name: "net",
+        title: "Traffic",
+        symbol: Some(Symbol::Download),
+    },
+    Kind {
+        name: "system",
+        title: "System",
+        symbol: Some(Symbol::Cpu),
+    },
+    Kind {
+        name: "gpu",
+        title: "GPU",
+        symbol: Some(Symbol::Gpu),
+    },
+    Kind {
+        name: "disks",
+        title: "Disks",
+        symbol: Some(Symbol::Drive),
+    },
+    Kind {
+        name: "sound",
+        title: "Sound",
+        symbol: Some(Symbol::Speaker(2)),
+    },
+    Kind {
+        name: "brightness",
+        title: "Brightness",
+        symbol: Some(Symbol::Sun),
+    },
+    Kind {
+        name: "network",
+        title: "Network",
+        symbol: Some(Symbol::Wifi(3)),
+    },
+    Kind {
+        name: "bluetooth",
+        title: "Bluetooth",
+        symbol: Some(Symbol::Bluetooth),
+    },
+    Kind {
+        name: "updates",
+        title: "Updates",
+        symbol: Some(Symbol::Package),
+    },
+    Kind {
+        name: "notifications",
+        title: "Notifications",
+        symbol: Some(Symbol::Bell),
+    },
+    Kind {
+        name: "tray",
+        title: "Tray",
+        symbol: Some(Symbol::Container),
+    },
+    Kind {
+        name: "clock",
+        title: "Clock",
+        symbol: Some(Symbol::Clock),
+    },
+    Kind {
+        name: "power",
+        title: "Power",
+        symbol: Some(Symbol::Power),
+    },
+    Kind {
+        name: SPACER,
+        title: "Spacer",
+        symbol: None,
+    },
+];
+
+pub fn known(name: &str) -> bool {
+    KINDS.iter().any(|k| k.name == name)
+}
+
+/// The panel's name for widget `name`.
+pub fn title(name: &str) -> &'static str {
+    KINDS
+        .iter()
+        .find(|k| k.name == name)
+        .map_or("Widget", |k| k.title)
+}
+
+pub trait Widget {
+    /// In messages, as in `tonish msg clock`.
+    fn name(&self) -> &'static str;
+
+    /// Along the bar, in logical pixels, measured as the widget is made
+    /// from the settings, so that laying out the bar needs no font.
+    fn length(&self) -> f32;
+
+    /// On the bar, its middle at `center`.
+    fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen);
+
+    /// What `tonish msg <name> show` prints: what it shows on the bar.
+    fn show(&self, now: &Zoned) -> String;
+
+    /// Its panel's width and height, in logical pixels.
+    fn panel_size(&self) -> (f32, f32);
+
+    /// Whether it has a panel for a click and the messages to open. Asked
+    /// apart from [`Widget::panel_size`], since a panel of no size is still
+    /// one: the launcher's opens folded into the bar.
+    fn has_panel(&self) -> bool {
+        true
+    }
+
+    /// How far along the bar from its middle its panel hangs.
+    fn panel_offset(&self) -> f32 {
+        0.0
+    }
+
+    /// Where its panel's heading has the button that closes it, from the
+    /// panel's top right corner: as every panel has it at the shipped size,
+    /// grown as its panel is.
+    fn panel_button(&self) -> (f32, f32) {
+        sheet::BUTTON
+    }
+
+    /// What its panel holds, on the card `rect`, as it opens: `fade` runs
+    /// from 0 to 1 as the card grows to its size. `pointer` is where the
+    /// pointer is on the card, if it is.
+    fn draw_panel(
+        &self,
+        scene: &mut Scene,
+        rect: [Point; 2],
+        fade: f32,
+        pointer: Option<Point>,
+        pen: &mut Pen,
+    );
+
+    /// A press of `button` at `at` on its panel, the card `rect`: the left
+    /// button's, and the right's, which only the tray answers, for an app's
+    /// menu.
+    fn press_panel(&self, _at: Point, _rect: [Point; 2], _button: engine::Button) -> Pressed {
+        Pressed::Nothing
+    }
+
+    /// Whether a press at `at` on its panel does something, for the
+    /// pointer's shape.
+    fn pressable(&self, _at: Point, _rect: [Point; 2]) -> bool {
+        false
+    }
+
+    /// Whether its panel shows where the pointer is on it, which has it
+    /// drawn again as the pointer moves there.
+    fn follows_pointer(&self) -> bool {
+        false
+    }
+
+    /// Its panel closes, and what opened on it with it.
+    fn panel_closed(&self) {}
+
+    /// The left button goes up after a press on its panel, wherever the
+    /// pointer is then, which ends a drag that press started.
+    fn release_panel(&self) {}
+
+    /// How long from `now` until what it shows changes by itself, so that
+    /// the shell draws it again then. `None` for never.
+    fn next_change(&self, now: &Zoned) -> Option<Duration>;
+
+    /// Whether what it draws on the bar is in motion, which has the bar
+    /// drawn at the compositor's frames, as `animation.max_fps` caps them,
+    /// until no widget on it is. Asked after every draw of the bar, so it
+    /// is to cost no more than a look at a clock. A motion of its panel
+    /// comes through [`Widget::panel_moving`] or [`Widget::next_change`]
+    /// instead.
+    fn moving(&self) -> bool {
+        false
+    }
+
+    /// A press of `button` on it on the bar, `along` from its middle along
+    /// the bar, for a widget whose parts each do something of their own.
+    fn press_bar(&self, _along: f32, _button: engine::Button) -> BarPress {
+        BarPress::Usual
+    }
+
+    /// The pointer went to `held` while it holds on to a press. Returns
+    /// whether what it shows changed with that.
+    fn held(&self, _held: Held) -> bool {
+        false
+    }
+
+    /// The button it holds on to went up at `held`; or another press came
+    /// first, with `held` [`Held::Away`], as where a compositor lost the
+    /// release, which ends the hold all the same.
+    fn let_go(&self, _held: Held) -> Pressed {
+        Pressed::Nothing
+    }
+
+    /// A wheel's `steps` over it on the bar, down being positive.
+    fn scroll(&self, _steps: f32) {}
+
+    /// Whether its panel shows its own way to a new size, clipped to the
+    /// card as the card grows or shrinks, rather than fading out and in
+    /// again as the card gets there.
+    fn draws_resize(&self) -> bool {
+        false
+    }
+
+    /// A wheel's `steps` at `at` on its panel, the card `rect`. Returns
+    /// whether the panel changed.
+    fn scroll_panel(&self, _at: Point, _rect: [Point; 2], _steps: f32) -> bool {
+        false
+    }
+
+    /// The wheel's `notches` at `at` on its panel, the card `rect`, which
+    /// zoom a graph there, down being positive, which widens it: asked
+    /// before [`Widget::scroll_panel`], with Shift held or where Shift
+    /// can't be known. Returns whether a graph was under the pointer,
+    /// which keeps the wheel from scrolling the panel too.
+    fn zoom_panel(&self, _at: Point, _rect: [Point; 2], _notches: f32) -> bool {
+        false
+    }
+
+    /// Whether its panel is in motion by itself, as a graph's zoom is,
+    /// which has the panel drawn at the compositor's frames until it isn't.
+    /// Asked after every draw of the panel, so it is to cost as little as
+    /// [`Widget::moving`].
+    fn panel_moving(&self) -> bool {
+        false
+    }
+
+    /// What a small card under it shows while the pointer rests on it, if
+    /// anything.
+    fn hover(&self, _now: &Zoned) -> Option<Hover> {
+        None
+    }
+
+    /// What the same card shows as the shell brings it out without the
+    /// pointer, to say that what the widget shows changed, as the layout's
+    /// says from which layout.
+    fn announcement(&self, now: &Zoned) -> Option<Hover> {
+        self.hover(now)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Icons in the text's own colour light toward the accent, which shows
+    /// on them; dimmed icons in a scheme whose accent is a grey, as gta-vi's
+    /// dark side is, light toward the text, which the accent would hardly
+    /// change.
+    #[test]
+    fn a_wave_lights_toward_whichever_of_the_accent_and_the_text_stands_out() {
+        let mut t = Theme::builtin();
+        assert_eq!(toward_light(t.on_surface.alpha(0.9), 1.0, &t), t.primary);
+        t.primary = Rgba::from_hex(0x9998b3, 1.0);
+        t.surface = Rgba::from_hex(0x1c1c21, 1.0);
+        t.on_surface = Rgba::from_hex(0xf2f2f3, 1.0);
+        let dimmed = t.on_surface.alpha(0.62);
+        assert_eq!(toward_light(dimmed, 1.0, &t), t.on_surface);
+    }
+
+    /// Each widget with a hover, with a reading stood in for it where its
+    /// reader reads nothing in the tests, and the system, the GPU and the
+    /// disks with made-up readings: it leads with the figure its widget
+    /// names first, which has a value for the simple form to show, and
+    /// however much the widget knows, its hover is one line simple and no
+    /// taller detailed than the caps let any be, which the GPU's three
+    /// facts under its line would pass.
+    #[test]
+    fn every_widget_s_hover_has_a_lead_and_keeps_to_the_caps() {
+        use crate::config::{Config, HoverDetail, HoverLook};
+        use crate::testing::{stand_in_readings, with_pen};
+        use hover::{Mark, Tone};
+        stand_in_readings();
+        let config = Config::default();
+        let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
+        let now = Zoned::now();
+        let em = config.font.size * config.hover.size;
+        let size = |h: &Hover, detail| {
+            let look = HoverLook {
+                detail,
+                ..config.hover
+            };
+            with_pen(|pen| hover::size(h, pen.fonts, em, &look).1)
+        };
+        // As many facts as the caps let show, two under a line and three
+        // without.
+        let with_facts = |mut h: Hover, n| {
+            for k in 0..n {
+                h = h.fact(Mark::Dot, Tone::Second, format!("Fact {k}"), "1");
+            }
+            h
+        };
+        let lead = Hover::lead(Mark::Dot, Tone::Accent, "Lead", "1");
+        let fullest = with_facts(lead.clone(), 3);
+        let minute = vec![Some(0.0), Some(1.0)];
+        let lined = with_facts(lead.trend(minute, 2, crate::units::percent), 2);
+        let hovers: Vec<_> = (KINDS.iter())
+            .filter_map(|k| {
+                let mut c =
+                    with_pen(|pen| crate::panel::component(k.name, &config, fit, pen.fonts))?;
+                if let crate::panel::Component::Brightness(b) = &mut c {
+                    b.set_monitor("DP-1");
+                }
+                let h = match &c {
+                    crate::panel::Component::Stats(s) => s.hover_of(s.made_up(100.0)),
+                    c => c.widget()?.hover(&now),
+                };
+                Some((k.name, h?))
+            })
+            .collect();
+        for (name, h) in &hovers {
+            assert!(!h.figures()[0].1.is_empty(), "{name}");
+            let tallest = if h.minute().is_some() {
+                &lined
+            } else {
+                &fullest
+            };
+            let tall = size(h, HoverDetail::Detailed);
+            assert!(
+                tall <= size(tallest, HoverDetail::Detailed),
+                "{name}: {tall}"
+            );
+            let line = size(&fullest, HoverDetail::Simple);
+            assert_eq!(size(h, HoverDetail::Simple), line, "{name}");
+        }
+        let leads: Vec<_> = (hovers.iter())
+            .map(|(name, h)| (*name, h.figures()[0].0.to_owned()))
+            .collect();
+        let want = [
+            ("os", "Uptime"),
+            ("launcher", "Launcher"),
+            ("layout", "Layout"),
+            ("net", "Download"),
+            ("system", "CPU"),
+            ("gpu", "GPU"),
+            ("disks", "/"),
+            ("sound", "Output"),
+            ("brightness", "DP-1"),
+            ("network", "Wi-Fi"),
+            ("bluetooth", "Headphones"),
+            ("updates", "Updates"),
+            ("notifications", "Notifications"),
+            ("clock", ""),
+        ]
+        .map(|(name, lead)| (name, lead.to_owned()));
+        assert_eq!(leads, want);
+    }
+
+    #[test]
+    fn a_widget_shrinks_to_a_thin_bar_but_never_grows_on_a_thick_one() {
+        let thin = Fit::new(Orientation::Horizontal, 14.0);
+        assert_eq!(thin.scale(20.0), 0.5);
+        assert_eq!(Fit::new(Orientation::Horizontal, 60.0).scale(20.0), 1.0);
+        assert_eq!(
+            Fit::new(Orientation::Horizontal, 2.0).scale(20.0),
+            0.2,
+            "the least"
+        );
+    }
+
+    /// Its look's scale times as large where the bar has the room, and as
+    /// large as the room inside the bar's margins, which stay as they are,
+    /// where it has not.
+    #[test]
+    fn a_zoomed_widget_grows_as_far_as_its_room_lets_it() {
+        let fit = Fit::new(Orientation::Horizontal, 44.0);
+        let twice = Fit { zoom: 2.0, ..fit };
+        assert_eq!((fit.scale(13.0), twice.scale(13.0)), (1.0, 2.0));
+        assert_eq!(twice.inner(), fit.inner());
+        let filled = 30.0 * twice.scale(30.0);
+        assert!((filled - twice.inner()).abs() < 1e-3, "{filled}");
+    }
+
+    #[test]
+    fn a_line_lies_along_a_bar_on_the_top_and_across_one_down_a_side() {
+        let along = Fit::new(Orientation::Horizontal, 28.0);
+        let (k, length) = along.text(40.0, 12.0, 6.0);
+        assert_eq!((k, length), (1.0, 52.0));
+        let down = Fit::new(Orientation::Vertical, 28.0);
+        let (k, length) = down.text(40.0, 12.0, 6.0);
+        assert_eq!(k, 24.0 / 40.0, "as wide as the room inside the margins");
+        assert!((length - (12.0 * 1.3 + 12.0) * k).abs() < 1e-4);
+    }
+}

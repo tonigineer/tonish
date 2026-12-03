@@ -8,11 +8,20 @@ edition.workspace = true
 renderer.workspace = true
 engine.workspace = true
 clap.workspace = true
+enumflags2.workspace = true
+jiff.workspace = true
+libloading.workspace = true
 mlua.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+png.workspace = true
+resvg.workspace = true
+rustix.workspace = true
 serde_path_to_error.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+zbus.workspace = true
+zune-jpeg.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,1346 @@
+//! The notifications as they come out of the bar: one column hanging from
+//! the bar's inner edge under the bell, a section for each, the newest at
+//! the top, on a single badge joined to the bar by concave corners, as a
+//! hover hangs. A new one swells in at the top and pushes the others down,
+//! and one that goes closes up as the rest move in after it. Past
+//! `notifications.shown`, the oldest wait under the others, out of sight,
+//! and a pill says how many.
+//!
+//! The shell decides where the column hangs, when a section comes and
+//! goes, and lists its surface; this module lays the sections out, moves
+//! them, draws them and finds what a point is on, from one layout, so that
+//! what is drawn and what a press finds can't drift apart.
+
+use std::time::{Duration, Instant};
+
+use engine::{Anchor, Layer, Side, SurfaceSpec};
+use renderer::{Bitmap, Point, Rgba, RoundedRect, Scene, Window};
+
+use super::server::{Notification, Picture, Timeout, Urgency};
+use super::{draw_icon, initial};
+use crate::config::{Config, Motion};
+use crate::fonts::{self, Family, Fonts};
+use crate::icons::symbols::Symbol;
+use crate::icons::{self, Icon};
+use crate::liquid::Edge;
+use crate::liquid::badge::Badge;
+use crate::motion::{Spring, smoothstep};
+use crate::units::ago;
+use crate::widgets::hover::DROP_TEXT;
+use crate::widgets::sheet::draw_meter;
+use crate::widgets::{Align, Pen, grown};
+
+/// A section at the shipped text size: the column's width and the room in
+/// from its sides; the room above the head and under the last row; the
+/// head's height, which is its icon's side, and the room under it; the
+/// app's name's size; the summary's and the body's size and line; and how
+/// many lines of the body show.
+const WIDTH: f32 = 380.0;
+const PAD: f32 = 14.0;
+const TOP: f32 = 12.0;
+const BOTTOM: f32 = 12.0;
+const HEAD: f32 = 16.0;
+const UNDER_HEAD: f32 = 7.0;
+const NAME: f32 = 10.5;
+const SUMMARY: (f32, f32) = (12.5, 18.0);
+const BODY: (f32, f32) = (11.5, 16.0);
+const BODY_LINES: usize = 2;
+/// The picture's side and the room between it and the text.
+const PICTURE: f32 = 52.0;
+const PICTURE_GAP: f32 = 12.0;
+/// The progress's room above it and its thickness, and the actions' room
+/// above them, their height and the room between two. Past the most, the
+/// app's other actions are on the bell's panel alone.
+const PROGRESS: (f32, f32) = (10.0, 4.0);
+const ACTIONS: (f32, f32, f32) = (10.0, 26.0, 6.0);
+const MOST_ACTIONS: usize = 3;
+/// The ×'s side, the "+N more" pill's row and the pill's height, and the
+/// lines along a section's lower edge: its time's and a critical one's.
+const CLOSE: f32 = 14.0;
+const MORE: (f32, f32) = (34.0, 22.0);
+const TIME_LINE: f32 = 1.5;
+const CRITICAL_LINE: f32 = 2.0;
+/// At the shipped size, the room between the column and the cards it moves
+/// out of the way of.
+const APART: f32 = 8.0;
+/// How long the column stays once the pointer has left it, at least.
+pub(crate) const LINGER: Duration = Duration::from_secs(1);
+
+/// What the column's shape and timing come from, as the settings of the
+/// monitor it shows on have them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Look {
+    /// The bar's text size, which the column grows with.
+    em: f32,
+    /// Its far corners and the concave ones it hangs from the bar with, as
+    /// the hovers' badges have them, so that every badge hangs alike.
+    radius: f32,
+    inverse: f32,
+    timeout: Duration,
+    shown: usize,
+    popout: Motion,
+    fold: Motion,
+}
+
+impl Look {
+    pub(crate) fn new(c: &Config) -> Self {
+        Self {
+            em: c.font.size,
+            radius: c.hover.radius,
+            inverse: c.hover.inverse_radius,
+            timeout: Duration::from_secs_f32(c.notifications.timeout),
+            shown: c.notifications.shown as usize,
+            popout: c.animation.popout,
+            fold: c.animation.fold,
+        }
+    }
+
+    fn g(&self, v: f32) -> f32 {
+        grown(self.em, v)
+    }
+
+    /// The column's width, in tonish's pixels.
+    pub(crate) fn width(&self) -> f32 {
+        self.g(WIDTH)
+    }
+}
+
+/// What a point on the column is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Hit {
+    Close(u32),
+    /// An action's button, by its place among the notification's actions.
+    Action(u32, usize),
+    Section(u32),
+    More,
+}
+
+/// A notification's section, laid out once, as it came or changed, at the
+/// size it shows at, so that its text never reflows as it moves.
+#[derive(Clone, Debug)]
+struct Section {
+    note: Notification,
+    summary: String,
+    body: Vec<String>,
+    height: f32,
+    /// How much of it shows, from 0 to 1 and past while it overshoots.
+    spring: Spring,
+    /// When its time is up, `None` for never.
+    until: Option<Instant>,
+    /// How long it shows in all, for its time's line.
+    lasts: Option<Duration>,
+    /// It goes for good, rather than waiting under the others.
+    going: bool,
+}
+
+/// The column, from the moment the first notification comes out until the
+/// last has gone back into the bar.
+#[derive(Clone, Debug)]
+pub(crate) struct Column {
+    pub(crate) output: engine::OutputId,
+    /// Newest first.
+    sections: Vec<Section>,
+    /// How much of the "+N more" pill shows.
+    more: Spring,
+    look: Look,
+    /// Since when the pointer has been on the column, which holds every
+    /// section, and where it is.
+    held: Option<Instant>,
+    pub(crate) pointer: Option<(f32, f32)>,
+    /// When its last frame was drawn, while it moves.
+    drawn: Option<Instant>,
+    /// How deep its surface was last made, which [`Column::resized`] tells
+    /// a change of.
+    listed: f32,
+    /// How far it moves out of the way of the open cards that cover its
+    /// place, as [`Hang::below`] takes it, which the shell sets together
+    /// with a new surface.
+    pub(crate) below: Option<f32>,
+}
+
+impl Column {
+    pub(crate) fn new(output: engine::OutputId, look: Look) -> Self {
+        Self {
+            output,
+            sections: Vec::new(),
+            more: Spring::new(0.0),
+            look,
+            held: None,
+            pointer: None,
+            drawn: None,
+            listed: 0.0,
+            below: None,
+        }
+    }
+
+    pub(crate) fn look(&self) -> &Look {
+        &self.look
+    }
+
+    pub(crate) fn has(&self, id: u32) -> bool {
+        self.sections.iter().any(|s| s.note.id == id && !s.going)
+    }
+
+    /// Notification `n` comes out at the top, or where its section shows
+    /// already, as when it replaces an earlier one, it changes in place and
+    /// its time starts again. `fonts` are the bar's, which lay it out.
+    pub(crate) fn come(&mut self, n: Notification, fonts: &mut Fonts, now: Instant) {
+        let lasts = match n.timeout {
+            Timeout::Server => Some(self.look.timeout),
+            Timeout::After(d) => Some(d),
+            Timeout::Never => None,
+        };
+        let (summary, body, height) = lay_out(&n, &self.look, fonts);
+        let until = lasts.map(|d| now + d);
+        match (self.sections.iter_mut()).find(|s| s.note.id == n.id && !s.going) {
+            Some(s) => {
+                (s.note, s.summary, s.body, s.height) = (n, summary, body, height);
+                (s.until, s.lasts) = (until, lasts);
+            }
+            None => self.sections.insert(
+                0,
+                Section {
+                    note: n,
+                    summary,
+                    body,
+                    height,
+                    spring: Spring::new(0.0),
+                    until,
+                    lasts,
+                    going: false,
+                },
+            ),
+        }
+        self.arrange();
+    }
+
+    /// Section `id` closes up and goes.
+    pub(crate) fn go(&mut self, id: u32) {
+        for s in self.sections.iter_mut().filter(|s| s.note.id == id) {
+            s.going = true;
+        }
+        self.arrange();
+    }
+
+    /// Every section goes, as when the bell's panel opens. Returns their
+    /// ids, for the history.
+    pub(crate) fn go_all(&mut self) -> Vec<u32> {
+        let ids = self.ids();
+        for s in &mut self.sections {
+            s.going = true;
+        }
+        self.arrange();
+        ids
+    }
+
+    /// The notifications on the column, the waiting ones too.
+    pub(crate) fn ids(&self) -> Vec<u32> {
+        (self.sections.iter())
+            .filter(|s| !s.going)
+            .map(|s| s.note.id)
+            .collect()
+    }
+
+    /// The newest `shown` that stay come out, and the rest wait, out of
+    /// sight, with the pill for them.
+    fn arrange(&mut self) {
+        let (popout, fold) = (self.look.popout, self.look.fold);
+        let aim = |spring: &mut Spring, out: bool| {
+            let (target, m) = if out { (1.0, popout) } else { (0.0, fold) };
+            if spring.target != target {
+                spring.aim(target, m.stiffness, m.damping);
+            }
+        };
+        let mut shown = 0;
+        let mut waiting = 0;
+        for s in &mut self.sections {
+            let out = !s.going && shown < self.look.shown;
+            if !s.going {
+                if out {
+                    shown += 1;
+                } else {
+                    waiting += 1;
+                }
+            }
+            aim(&mut s.spring, out);
+        }
+        aim(&mut self.more, waiting > 0);
+    }
+
+    /// How many wait under those that show.
+    fn waiting(&self) -> usize {
+        let staying = self.sections.iter().filter(|s| !s.going).count();
+        staying.saturating_sub(self.look.shown)
+    }
+
+    /// The sections whose time is up at `now`, which go, unless the
+    /// pointer holds them. Returns their ids, for the history.
+    pub(crate) fn expire(&mut self, now: Instant) -> Vec<u32> {
+        if self.held.is_some() {
+            return Vec::new();
+        }
+        let ended: Vec<u32> = (self.sections.iter())
+            .filter(|s| !s.going && s.until.is_some_and(|u| u <= now))
+            .map(|s| s.note.id)
+            .collect();
+        for &id in &ended {
+            self.go(id);
+        }
+        ended
+    }
+
+    /// When a section's time is next up, while nothing holds them.
+    pub(crate) fn due(&self) -> Option<Instant> {
+        if self.held.is_some() {
+            return None;
+        }
+        (self.sections.iter())
+            .filter(|s| !s.going)
+            .filter_map(|s| s.until)
+            .min()
+    }
+
+    /// The pointer is on the column at `at`, and holds every section.
+    pub(crate) fn hold(&mut self, at: (f32, f32), now: Instant) {
+        self.pointer = Some(at);
+        self.held.get_or_insert(now);
+    }
+
+    /// The pointer left it: each section's time goes on from where it was
+    /// held, and lasts [`LINGER`] more at least, so that the column doesn't
+    /// fold the moment the pointer is off it.
+    pub(crate) fn release(&mut self, now: Instant) {
+        self.pointer = None;
+        let Some(since) = self.held.take() else {
+            return;
+        };
+        let held = now.saturating_duration_since(since);
+        for s in &mut self.sections {
+            if let Some(u) = &mut s.until {
+                *u = (*u + held).max(now + LINGER);
+            }
+        }
+    }
+
+    /// Whether its depth at rest changed since this was last asked, for
+    /// its surface to change with it.
+    pub(crate) fn resized(&mut self) -> bool {
+        let rest = self.rest();
+        rest != std::mem::replace(&mut self.listed, rest)
+    }
+
+    /// Steps it to `time`, the time of the frame it is drawn in. Sections
+    /// that have closed up go.
+    pub(crate) fn step(&mut self, time: Instant) {
+        let dt = (self.drawn).map_or(1.0 / 60.0, |t| time.duration_since(t).as_secs_f32());
+        for s in &mut self.sections {
+            s.spring.step(dt);
+        }
+        self.more.step(dt);
+        self.sections
+            .retain(|s| !(s.going && s.spring.settled() && s.spring.target == 0.0));
+        self.drawn = self.moving().then_some(time);
+    }
+
+    /// Whether a section moves, for its frames.
+    pub(crate) fn moving(&self) -> bool {
+        self.sections.iter().any(|s| !s.spring.settled()) || !self.more.settled()
+    }
+
+    /// Whether a section shows its time draining, which takes frames of
+    /// its own, fewer than a motion does.
+    pub(crate) fn draining(&self) -> bool {
+        self.held.is_none()
+            && (self.sections.iter()).any(|s| s.lasts.is_some() && s.spring.value > 0.0)
+    }
+
+    /// Back in the bar, for its surface to go.
+    pub(crate) fn gone(&self) -> bool {
+        self.sections.is_empty() && self.more.settled() && self.more.target == 0.0
+    }
+
+    /// How deep the column is at rest, as its surface is: every section
+    /// that shows or moves, at its whole height, so that the surface grows
+    /// before a section swells in, and shrinks once one has closed up,
+    /// never while a frame shows it moving.
+    pub(crate) fn rest(&self) -> f32 {
+        let shows = |s: &Spring| s.target > 0.0 || s.value > 0.0;
+        let sections: f32 = (self.sections.iter())
+            .filter(|s| shows(&s.spring))
+            .map(|s| s.height)
+            .sum();
+        sections
+            + if shows(&self.more) {
+                self.look.g(MORE.0)
+            } else {
+                0.0
+            }
+    }
+
+    /// How deep it is now, as its sections have come out.
+    fn depth(&self) -> f32 {
+        let sections: f32 = (self.sections.iter())
+            .map(|s| s.height * s.spring.value.max(0.0))
+            .sum();
+        sections + self.look.g(MORE.0) * self.more.value.max(0.0)
+    }
+}
+
+/// What the shell's tests read of the column and do to it.
+#[cfg(test)]
+impl Column {
+    /// Every section's time `by` sooner, as though that long had gone by.
+    pub(crate) fn age(&mut self, by: Duration) {
+        for u in self.sections.iter_mut().filter_map(|s| s.until.as_mut()) {
+            *u -= by;
+        }
+    }
+
+    /// What the sections that stay say, the waiting ones too, from the
+    /// top.
+    pub(crate) fn summaries(&self) -> Vec<&str> {
+        (self.sections.iter())
+            .filter(|s| !s.going)
+            .map(|s| s.note.summary.as_str())
+            .collect()
+    }
+}
+
+/// A section's summary cut to its line, its body in lines, the last cut
+/// where there is more, and its height, all at the size it shows at.
+fn lay_out(n: &Notification, look: &Look, fonts: &mut Fonts) -> (String, Vec<String>, f32) {
+    let g = |v| look.g(v);
+    let (x0, x1) = text_across(n, look);
+    let room = x1 - x0;
+    let fit = |fonts: &mut Fonts, text: &str, size: f32| {
+        fonts::fit(text, room, |t| fonts.measure(Family::Sans, t, size))
+    };
+    let summary = fit(fonts, &n.summary, g(SUMMARY.0));
+    let size = g(BODY.0);
+    let mut lines: Vec<String> = (n.body.lines())
+        .filter(|l| !l.trim().is_empty())
+        .flat_map(|l| fonts::wrap(l.trim(), room, |t| fonts.measure(Family::Sans, t, size)))
+        .collect();
+    if lines.len() > BODY_LINES {
+        let rest = lines[BODY_LINES - 1..].join(" ");
+        lines.truncate(BODY_LINES - 1);
+        lines.push(fit(fonts, &rest, size));
+    }
+    let text = if summary.is_empty() { 0.0 } else { SUMMARY.1 } + lines.len() as f32 * BODY.1;
+    let block = if n.picture.is_some() {
+        text.max(PICTURE)
+    } else {
+        text
+    };
+    let mut h = TOP + HEAD + UNDER_HEAD + block + BOTTOM;
+    if n.value.is_some() {
+        h += PROGRESS.0 + PROGRESS.1;
+    }
+    if !n.actions.is_empty() {
+        h += ACTIONS.0 + ACTIONS.1;
+    }
+    (summary, lines, g(h))
+}
+
+/// Where a section's text starts and ends across the column, after its
+/// picture where it has one.
+fn text_across(n: &Notification, look: &Look) -> (f32, f32) {
+    let start = if n.picture.is_some() {
+        PAD + PICTURE + PICTURE_GAP
+    } else {
+        PAD
+    };
+    (look.g(start), look.g(WIDTH - PAD))
+}
+
+// ── Where it hangs ───────────────────────────────────────────────────────────
+
+/// Where the column hangs: from the bar's inner edge, starting `start`
+/// along it. From a bar along the top or the bottom, its sections stack
+/// away from the bar, the newest nearest it; from one down a side, they
+/// stack down the monitor beside it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Hang {
+    pub edge: Edge,
+    pub start: f32,
+    /// Below an open card rather than out of the bar: a box of its own,
+    /// with no concave corners to join it to an edge it doesn't touch.
+    pub free: bool,
+}
+
+impl Hang {
+    /// From `edge`, round `middle` along it, as deep as `rest`: centred on
+    /// it along a bar on the top, as far from the bar's ends as its concave
+    /// corners need, or from the bar's middle where the bar is too short
+    /// for that; and down a bar on the side, its first head beside it.
+    pub(crate) fn round(edge: Edge, middle: f32, look: &Look, rest: f32) -> Hang {
+        let (lo, hi) = edge.straight;
+        let inv = look.inverse;
+        let edge = Edge { bar: None, ..edge };
+        let start = if matches!(edge.side, Side::Below | Side::Above) {
+            let half = look.width() / 2.0;
+            let (first, last) = (lo + half + inv, hi - half - inv);
+            let along = if first <= last {
+                middle.clamp(first, last)
+            } else {
+                (lo + hi) / 2.0
+            };
+            along - half
+        } else {
+            let top = middle - look.g(TOP + HEAD / 2.0);
+            top.clamp(lo + inv, (hi - inv - rest).max(lo + inv))
+        };
+        Hang {
+            edge,
+            start,
+            free: false,
+        }
+    }
+
+    /// Moved `by` out of the way of the cards that hang where it would:
+    /// along a bar on the top or bottom, out from the bar, under them and
+    /// free of it; down a bar on the side, further down it, still out of
+    /// it, since the column runs down such a bar as the cards do.
+    pub(crate) fn below(self, by: f32) -> Hang {
+        if self.flat() {
+            let edge = Edge {
+                overlap: 0.0,
+                ..self.edge.moved(by)
+            };
+            Hang {
+                edge,
+                free: true,
+                ..self
+            }
+        } else {
+            Hang {
+                start: self.start + by,
+                ..self
+            }
+        }
+    }
+
+    /// How far it moves out of the way of `cards`, boxes on the monitor,
+    /// `rest` deep, as [`Hang::below`] takes it: past the furthest that
+    /// covers its place, and past any it would cover there. None where none
+    /// covers it, or where it wouldn't fit past them, where it comes out
+    /// over them as it would without them.
+    pub(crate) fn out_of_way(&self, look: &Look, rest: f32, cards: &[[Point; 2]]) -> Option<f32> {
+        let (flat, edge) = (self.flat(), &self.edge);
+        // Each as the way the column moves, then the other way: across a
+        // flat bar, along a side one.
+        let ways = |[a, c]: [(f32, f32); 2]| if flat { [c, a] } else { [a, c] };
+        let boxes: Vec<_> = (cards.iter())
+            .map(|[p0, p1]| {
+                let (a0, c0) = edge.local((p0.x, p0.y));
+                let (a1, c1) = edge.local((p1.x, p1.y));
+                ways([(a0.min(a1), a0.max(a1)), (c0.min(c1), c0.max(c1))])
+            })
+            .collect();
+        let (s, w) = (self.start, look.width());
+        let room = if flat {
+            [(s, s + w), (0.0, rest)]
+        } else {
+            [(s, s + rest), (0.0, w)]
+        };
+        let [mut way, other] = ways(room);
+        let start = way.0;
+        let overlaps = |a: (f32, f32), b: (f32, f32)| a.0 < b.1 && b.0 < a.1;
+        while let Some(far) = (boxes.iter())
+            .filter(|[w, o]| overlaps(*w, way) && overlaps(*o, other))
+            .map(|[w, _]| w.1)
+            .reduce(f32::max)
+        {
+            let by = (far + look.g(APART) - way.0).round();
+            way = (way.0 + by, way.1 + by);
+        }
+        // The monitor's far side across a flat bar; along a side one, the
+        // end of its straight part, where the column's concave corner must
+        // still fit.
+        let end = if flat {
+            let (w, h) = edge.screen;
+            ([(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)].into_iter())
+                .map(|p| edge.local(p).1)
+                .fold(0.0, f32::max)
+        } else {
+            edge.straight.1 - look.inverse
+        };
+        let by = way.0 - start;
+        (by > 0.0 && way.1 <= end).then_some(by)
+    }
+
+    fn flat(&self) -> bool {
+        matches!(self.edge.side, Side::Below | Side::Above)
+    }
+
+    /// The column's box from `from` to `to` down its stack, across its
+    /// width.
+    fn stack(&self, look: &Look, from: f32, to: f32) -> [Point; 2] {
+        let (s, w) = (self.start, look.width());
+        if self.flat() {
+            self.edge.rect((s, from), (s + w, to))
+        } else {
+            self.edge.rect((s + from, 0.0), (s + to, w))
+        }
+    }
+
+    /// The badge `deep` down its stack, reaching `into` into the bar.
+    fn badge(&self, look: &Look, deep: f32, into: f32) -> Badge {
+        let (s, w) = (self.start, look.width());
+        let fitted = |across: f32| look.inverse.min(across).max(0.0);
+        let (along, across, blend) = if self.flat() {
+            ((s, s + w), (-into, deep), fitted(deep))
+        } else {
+            ((s, s + deep), (-into, w), fitted(deep / 2.0))
+        };
+        Badge {
+            along,
+            across,
+            radius: look.radius,
+            blend,
+        }
+    }
+
+    /// The surface's box on the monitor, at the column's depth at rest:
+    /// the column, its concave corners beside it along the bar, and the
+    /// bar's line it covers where they join.
+    fn surface_box(&self, look: &Look, rest: f32) -> [Point; 2] {
+        let (s, w, inv, o) = (self.start, look.width(), look.inverse, self.edge.overlap);
+        let [p0, p1] = if self.flat() {
+            self.edge.rect((s - inv, -o), (s + w + inv, rest))
+        } else {
+            self.edge.rect((s - inv, -o), (s + rest + inv, w))
+        };
+        [
+            Point::new(p0.x.floor(), p0.y.floor()),
+            Point::new(p1.x.ceil(), p1.y.ceil()),
+        ]
+    }
+
+    /// As it is on a surface whose top left is at `at` on the monitor and
+    /// that is `size` large.
+    fn on_surface(&self, at: Point, size: (f32, f32)) -> Hang {
+        let (along, across) = if self.flat() {
+            (at.x, at.y)
+        } else {
+            (at.y, at.x)
+        };
+        let e = &self.edge;
+        Hang {
+            edge: Edge {
+                edge: e.edge - across,
+                straight: (e.straight.0 - along, e.straight.1 - along),
+                screen: size,
+                bar: None,
+                ..*e
+            },
+            start: self.start - along,
+            free: self.free,
+        }
+    }
+}
+
+/// The column's surface on its monitor, hanging as `hang` says, as deep as
+/// it is at rest. On the overlay layer, the one over a fullscreen window,
+/// for the critical ones that come out over it.
+pub(crate) fn surface(column: &Column, hang: &Hang) -> SurfaceSpec {
+    let [p0, p1] = hang.surface_box(&column.look, column.rest());
+    SurfaceSpec {
+        name: "notifications",
+        layer: Layer::Overlay,
+        anchor: Anchor::TOP | Anchor::LEFT,
+        size: ((p1.x - p0.x) as u32, (p1.y - p0.y).max(1.0) as u32),
+        exclusive: -1,
+        margin: (p0.y as i32, 0, 0, p0.x as i32),
+        input: true,
+        gpu: true,
+    }
+}
+
+/// `hang` on the column's surface, `size` large.
+fn local(column: &Column, hang: &Hang, size: (f32, f32)) -> Hang {
+    let [p0, _] = hang.surface_box(&column.look, column.rest());
+    hang.on_surface(p0, size)
+}
+
+// ── Layout ───────────────────────────────────────────────────────────────────
+
+/// Each section's place down the stack, as far as it has come out: its
+/// top, and how much of it shows.
+fn tops(column: &Column) -> Vec<(f32, f32)> {
+    let mut y = 0.0;
+    (column.sections.iter())
+        .map(|s| {
+            let shows = s.height * s.spring.value.max(0.0);
+            let top = (y, shows);
+            y += shows;
+            top
+        })
+        .collect()
+}
+
+/// What a press does on section `s`, whose top left is at `p0`: by boxes,
+/// the first that holds a point winning.
+fn parts(s: &Section, look: &Look, p0: Point) -> Vec<(Hit, [Point; 2])> {
+    let g = |v| look.g(v);
+    let at = |x: f32, y: f32| Point::new(p0.x + x, p0.y + y);
+    let id = s.note.id;
+    let mut parts = Vec::new();
+    let close = Point::new(
+        p0.x + g(WIDTH - PAD - HEAD / 2.0),
+        p0.y + g(TOP + HEAD / 2.0),
+    );
+    let reach = g(HEAD / 2.0 + 4.0);
+    parts.push((
+        Hit::Close(id),
+        [
+            Point::new(close.x - reach, close.y - reach),
+            Point::new(close.x + reach, close.y + reach),
+        ],
+    ));
+    for (i, [x0, x1]) in buttons(&s.note, look).into_iter().enumerate() {
+        let y1 = s.height - g(BOTTOM);
+        let y0 = y1 - g(ACTIONS.1);
+        parts.push((Hit::Action(id, i), [at(x0, y0), at(x1, y1)]));
+    }
+    parts.push((Hit::Section(id), [p0, at(g(WIDTH), s.height)]));
+    parts
+}
+
+/// The actions' buttons across the column, as wide as each other and
+/// filling the row.
+fn buttons(n: &Notification, look: &Look) -> Vec<[f32; 2]> {
+    let count = n.actions.len().min(MOST_ACTIONS);
+    if count == 0 {
+        return Vec::new();
+    }
+    let g = |v| look.g(v);
+    let gap = g(ACTIONS.2);
+    let room = g(WIDTH - 2.0 * PAD) - gap * (count - 1) as f32;
+    let w = room / count as f32;
+    (0..count)
+        .map(|i| {
+            let x = g(PAD) + i as f32 * (w + gap);
+            [x, x + w]
+        })
+        .collect()
+}
+
+/// What `at`, a point on the column's surface `size` large, is on.
+pub(crate) fn hit(column: &Column, hang: &Hang, size: (f32, f32), at: (f32, f32)) -> Option<Hit> {
+    hit_on(column, &local(column, hang, size), at)
+}
+
+/// As [`hit`], with `hang` as it is on the surface.
+fn hit_on(column: &Column, hang: &Hang, at: (f32, f32)) -> Option<Hit> {
+    let look = &column.look;
+    let p = Point::new(at.0, at.1);
+    let inside = |[a, b]: [Point; 2]| p.x >= a.x && p.x <= b.x && p.y >= a.y && p.y <= b.y;
+    let mut y = 0.0;
+    for (s, (top, shows)) in column.sections.iter().zip(tops(column)) {
+        y = top + shows;
+        if shows <= 0.0 || s.going {
+            continue;
+        }
+        let [p0, _] = hang.stack(look, top, top + s.height);
+        let window = hang.stack(look, top, top + shows);
+        if !inside(window) {
+            continue;
+        }
+        return (parts(s, look, p0).into_iter())
+            .find(|&(_, r)| inside(r))
+            .map(|(hit, _)| hit);
+    }
+    let more = hang.stack(look, y, y + look.g(MORE.0) * column.more.value.max(0.0));
+    (column.waiting() > 0 && inside(more)).then_some(Hit::More)
+}
+
+// ── Drawing ──────────────────────────────────────────────────────────────────
+
+/// The column as it is now, on its surface `size` large, in `fill`, the
+/// colour of the bar it hangs from.
+pub(crate) fn draw(
+    scene: &mut Scene,
+    pen: &mut Pen,
+    column: &Column,
+    hang: &Hang,
+    size: (f32, f32),
+    fill: Rgba,
+    now: Instant,
+) {
+    let look = &column.look;
+    let hang = local(column, hang, size);
+    let deep = column.depth();
+    if hang.free {
+        let [p0, p1] = hang.stack(look, 0.0, deep);
+        scene.push(RoundedRect {
+            p0,
+            p1,
+            radii: [look.radius.min(deep / 2.0).max(0.0); 4],
+            color: fill,
+        });
+    } else {
+        let into = look.radius + 1.0;
+        let badge = hang.badge(look, deep, into);
+        scene.push(badge.liquid(&hang.edge, 0.0, -hang.edge.overlap, fill));
+    }
+    let lit = (column.pointer).and_then(|at| hit_on(column, &hang, at));
+    let clock = column.held.unwrap_or(now);
+    let mut y = 0.0;
+    for (i, (s, (top, shows))) in column.sections.iter().zip(tops(column)).enumerate() {
+        y = top + shows;
+        let fade = smoothstep(DROP_TEXT.0, DROP_TEXT.1, s.spring.value);
+        if shows <= 0.0 || fade <= 0.0 {
+            continue;
+        }
+        let window = hang.stack(look, top, top + shows);
+        let [p0, _] = hang.stack(look, top, top + s.height);
+        let before = scene.set_window(Some(Window::new(window)));
+        if i > 0 {
+            rule(scene, pen, look, p0, fade);
+        }
+        draw_section(scene, pen, s, look, p0, fade, lit, clock);
+        scene.set_window(before);
+    }
+    let waiting = column.waiting();
+    let fade = smoothstep(DROP_TEXT.0, DROP_TEXT.1, column.more.value);
+    if waiting > 0 && fade > 0.0 {
+        let [p0, p1] = hang.stack(look, y, y + look.g(MORE.0));
+        let before = scene.set_window(Some(Window::new(hang.stack(
+            look,
+            y,
+            y + look.g(MORE.0) * column.more.value.max(0.0),
+        ))));
+        draw_more(
+            scene,
+            pen,
+            look,
+            [p0, p1],
+            waiting,
+            fade,
+            lit == Some(Hit::More),
+        );
+        scene.set_window(before);
+    }
+}
+
+/// The faint rule between two sections, across the top of the one at
+/// `p0`.
+fn rule(scene: &mut Scene, pen: &Pen, look: &Look, p0: Point, fade: f32) {
+    let g = |v| look.g(v);
+    scene.push(RoundedRect {
+        p0: Point::new(p0.x + g(PAD), p0.y),
+        p1: Point::new(p0.x + g(WIDTH - PAD), p0.y + 1.0),
+        radii: [0.0; 4],
+        color: pen.theme.on_surface.alpha(0.1 * fade),
+    });
+}
+
+/// Section `s`, its top left corner at `p0`, as far as `fade` has brought
+/// it in, with what the pointer is on lit, and its time as at `now`.
+#[allow(clippy::too_many_arguments)]
+fn draw_section(
+    scene: &mut Scene,
+    pen: &mut Pen,
+    s: &Section,
+    look: &Look,
+    p0: Point,
+    fade: f32,
+    lit: Option<Hit>,
+    now: Instant,
+) {
+    let t = pen.theme.clone();
+    let g = |v| look.g(v);
+    let at = |x: f32, y: f32| Point::new(p0.x + x, p0.y + y);
+    let n = &s.note;
+    // Low urgency is drawn faint rather than shorter lived.
+    let strength = fade * if n.urgency == Urgency::Low { 0.7 } else { 1.0 };
+    let ink = |a: f32| t.on_surface.alpha(a * strength);
+
+    let middle = g(TOP + HEAD / 2.0);
+    let side = g(HEAD);
+    let icon = [at(g(PAD), g(TOP)), at(g(PAD) + side, g(TOP) + side)];
+    draw_icon(scene, pen, &n.icon, &n.app, icon, strength);
+    let name_size = g(NAME);
+    let x = g(PAD) + side + g(7.0);
+    let when = format!(
+        " · {}",
+        ago(now.saturating_duration_since(n.came).as_secs())
+    );
+    let close_room = g(HEAD + 8.0);
+    let room = g(WIDTH - PAD) - close_room - x - pen.width(&when, name_size);
+    let app = pen.fit_in(Family::Sans, &n.app, room, name_size);
+    let line = Point::new(p0.x + x, p0.y + middle - pen.capitals(0.0, name_size));
+    pen.write(scene, &app, line, Align::Start, name_size, ink(0.62));
+    let after = Point::new(line.x + pen.width(&app, name_size), line.y);
+    pen.write(scene, &when, after, Align::Start, name_size, ink(0.42));
+    let close = at(g(WIDTH - PAD - HEAD / 2.0), middle);
+    let lit_close = lit == Some(Hit::Close(n.id));
+    if lit_close {
+        scene.push(renderer::Circle {
+            center: close,
+            r: g(HEAD / 2.0 + 2.0),
+            color: ink(0.1),
+        });
+    }
+    let close_ink = ink(if lit_close { 0.9 } else { 0.5 });
+    pen.icon(scene, Symbol::Close, close, g(CLOSE), close_ink);
+
+    let top = g(TOP + HEAD + UNDER_HEAD);
+    if let Some(picture) = &n.picture {
+        let rect = [at(g(PAD), top), at(g(PAD + PICTURE), top + g(PICTURE))];
+        draw_picture(scene, pen, picture, &n.app, rect, strength);
+    }
+    let (x0, _) = text_across(n, look);
+    let mut y = top;
+    if !s.summary.is_empty() {
+        let size = g(SUMMARY.0);
+        let line = at(x0, y + g(SUMMARY.1) / 2.0);
+        pen.write(scene, &s.summary, line, Align::Start, size, ink(0.95));
+        y += g(SUMMARY.1);
+    }
+    for text in &s.body {
+        let line = at(x0, y + g(BODY.1) / 2.0);
+        pen.write(scene, text, line, Align::Start, g(BODY.0), ink(0.72));
+        y += g(BODY.1);
+    }
+    let block = if n.picture.is_some() {
+        (y - top).max(g(PICTURE))
+    } else {
+        y - top
+    };
+    let mut y = top + block;
+
+    if let Some(share) = n.value {
+        y += g(PROGRESS.0);
+        let room = [at(g(PAD), y), at(g(WIDTH - PAD), y + g(PROGRESS.1))];
+        draw_meter(
+            scene,
+            room,
+            Some(share),
+            ink(0.12),
+            t.primary.faded(strength),
+        );
+    }
+    for (i, [x0, x1]) in buttons(n, look).into_iter().enumerate() {
+        let y1 = s.height - g(BOTTOM);
+        let rect = [at(x0, y1 - g(ACTIONS.1)), at(x1, y1)];
+        let (_, label) = &n.actions[i];
+        let lit = lit == Some(Hit::Action(n.id, i));
+        draw_button(scene, pen, rect, label, g(10.5), lit, strength);
+    }
+
+    // Along its lower edge: what is left of its time, or for a critical
+    // one, the error's colour, as an underlined hover draws its line.
+    let (x0, x1) = (p0.x + g(PAD), p0.x + g(WIDTH - PAD));
+    let bottom = p0.y + s.height;
+    if n.urgency == Urgency::Critical {
+        scene.push(RoundedRect {
+            p0: Point::new(x0, bottom - CRITICAL_LINE),
+            p1: Point::new(x1, bottom),
+            radii: [CRITICAL_LINE / 2.0; 4],
+            color: t.bad.faded(fade),
+        });
+    } else if let (Some(until), Some(lasts)) = (s.until, s.lasts) {
+        let left = until.saturating_duration_since(now).as_secs_f32();
+        let share = (left / lasts.as_secs_f32().max(0.001)).clamp(0.0, 1.0);
+        if share > 0.0 {
+            scene.push(RoundedRect {
+                p0: Point::new(x0, bottom - TIME_LINE),
+                p1: Point::new(x0 + (x1 - x0) * share, bottom),
+                radii: [TIME_LINE / 2.0; 4],
+                color: t.primary.alpha(0.45 * strength),
+            });
+        }
+    }
+}
+
+/// A picture in `rect`, at the size it shows at, or the app's initial
+/// where it can't be read. One on its way leaves its room empty.
+fn draw_picture(
+    scene: &mut Scene,
+    pen: &mut Pen,
+    picture: &Picture,
+    app: &str,
+    rect: [Point; 2],
+    fade: f32,
+) {
+    let px = ((rect[1].x - rect[0].x) * pen.scale).round() as u32;
+    let pixmap = match picture {
+        Picture::Pixels(p) => Some(p.scaled(px as usize)),
+        Picture::Named(name) => match icons::icon(name, px) {
+            Icon::Ready(p) => Some(p),
+            Icon::Coming => return,
+            Icon::Missing => None,
+        },
+    };
+    match pixmap {
+        Some(p) => scene.push(Bitmap::new(p, rect[0], pen.scale, fade)),
+        None => initial(scene, pen, app, rect, fade),
+    }
+}
+
+/// A button that does what `label` says, in `rect`, lit under the pointer.
+fn draw_button(
+    scene: &mut Scene,
+    pen: &mut Pen,
+    [p0, p1]: [Point; 2],
+    label: &str,
+    size: f32,
+    lit: bool,
+    fade: f32,
+) {
+    let ink = pen.theme.on_surface;
+    let h = p1.y - p0.y;
+    scene.push(RoundedRect {
+        p0,
+        p1,
+        radii: [h * 0.35; 4],
+        color: ink.alpha((if lit { 0.16 } else { 0.09 }) * fade),
+    });
+    let room = (p1.x - p0.x) - h * 0.6;
+    let text = pen.fit_in(Family::Sans, label, room, size);
+    let c = Point::new((p0.x + p1.x) / 2.0, (p0.y + p1.y) / 2.0);
+    let at = Point::new(c.x, c.y - pen.capitals(0.0, size));
+    pen.write(
+        scene,
+        &text,
+        at,
+        Align::Middle,
+        size,
+        ink.alpha(0.88 * fade),
+    );
+}
+
+/// The pill that says how many wait under those that show, in the middle
+/// of its row `[p0, p1]`.
+fn draw_more(
+    scene: &mut Scene,
+    pen: &mut Pen,
+    look: &Look,
+    [p0, p1]: [Point; 2],
+    waiting: usize,
+    fade: f32,
+    lit: bool,
+) {
+    let g = |v| look.g(v);
+    let text = format!("+{waiting} more");
+    let size = g(10.5);
+    let w = pen.width(&text, size) + g(24.0);
+    let h = g(MORE.1);
+    let c = Point::new((p0.x + p1.x) / 2.0, p0.y + (p1.y - p0.y - g(6.0)) / 2.0);
+    let ink = pen.theme.on_surface;
+    scene.push(RoundedRect {
+        p0: Point::new(c.x - w / 2.0, c.y - h / 2.0),
+        p1: Point::new(c.x + w / 2.0, c.y + h / 2.0),
+        radii: [h / 2.0; 4],
+        color: ink.alpha((if lit { 0.14 } else { 0.08 }) * fade),
+    });
+    let at = Point::new(c.x, c.y - pen.capitals(0.0, size));
+    pen.write(scene, &text, at, Align::Middle, size, ink.alpha(0.8 * fade));
+}
+
+#[cfg(test)]
+mod tests {
+    use renderer::snapshot::Picture as Snapshot;
+
+    use super::*;
+    use crate::icons::pixels::{Format, Pixels};
+    use crate::icons::symbols::drawn;
+    use crate::testing::with_pen;
+    use crate::theme::Theme;
+    use crate::widgets::notifications::server::sample;
+
+    /// The edge of a bar 44 high along the top of a monitor 1920 × 1080.
+    fn bar() -> Edge {
+        Edge {
+            side: Side::Below,
+            edge: 44.0,
+            overlap: 0.0,
+            screen: (1920.0, 1080.0),
+            straight: (0.0, 1920.0),
+            bar: None,
+        }
+    }
+
+    /// Notification `id` from Mail, saying `summary`, which keeps to the
+    /// server's timeout.
+    fn note(id: u32, summary: &str) -> Notification {
+        let mut n = sample("Mail", summary);
+        n.id = id;
+        n
+    }
+
+    /// The column with `notes`, come out in turn, and at rest, hanging from
+    /// the middle of the bar.
+    fn column(notes: Vec<Notification>) -> (Column, Hang) {
+        let mut c = Column::new(engine::OutputId(1), Look::new(&Config::default()));
+        let now = Instant::now();
+        with_pen(|pen| {
+            for n in notes {
+                c.come(n, pen.fonts, now);
+            }
+        });
+        for i in 1..=120 {
+            c.step(now + Duration::from_secs_f32(i as f32 / 60.0));
+        }
+        assert!(!c.moving());
+        let hang = Hang::round(bar(), 960.0, &c.look, c.rest());
+        (c, hang)
+    }
+
+    /// What the column draws on its surface, in `fill`, with the size of
+    /// the surface and the icons drawn.
+    fn painted(c: &Column, hang: &Hang, fill: Rgba) -> (Scene, (f32, f32), Vec<Symbol>) {
+        let spec = surface(c, hang);
+        let size = (spec.size.0 as f32, spec.size.1 as f32);
+        with_pen(|pen| {
+            let mut scene = Scene::new();
+            let now = Instant::now();
+            let ((), icons) = drawn(|| draw(&mut scene, pen, c, hang, size, fill, now));
+            (scene, size, icons.iter().map(|i| i.symbol).collect())
+        })
+    }
+
+    /// Section `i`'s top left corner on the surface `size` large.
+    fn top_left(c: &Column, hang: &Hang, size: (f32, f32), i: usize) -> Point {
+        let tops = tops(c);
+        let (top, _) = tops[i];
+        let [p0, _] = local(c, hang, size).stack(&c.look, top, top + c.sections[i].height);
+        p0
+    }
+
+    /// The boxes of the lines of text, top to bottom, relative to `p0`.
+    fn texts(scene: &Scene, p0: Point) -> Vec<[f32; 4]> {
+        let mut boxes: Vec<[f32; 4]> = (scene.shapes.iter())
+            .filter(|s| s.coverage().is_some())
+            .map(|s| {
+                let [a, b] = s.bounds();
+                [a.x - p0.x, a.y - p0.y, b.x - p0.x, b.y - p0.y]
+            })
+            .collect();
+        boxes.sort_by(|a, b| (a[1] + a[3]).total_cmp(&(b[1] + b[3])));
+        boxes
+    }
+
+    /// The middles down the section of its rows of text, each row's once.
+    fn rows(boxes: &[[f32; 4]]) -> Vec<f32> {
+        let mut rows: Vec<f32> = Vec::new();
+        for b in boxes {
+            let middle = (b[1] + b[3]) / 2.0;
+            if rows.last().is_none_or(|&r| middle - r > 6.0) {
+                rows.push(middle);
+            }
+        }
+        rows
+    }
+
+    fn near(a: f32, b: f32, by: f32) -> bool {
+        (a - b).abs() <= by
+    }
+
+    /// The colour at `at` on `p`, as straight RGB.
+    fn pixel(p: &Snapshot, at: Point) -> [u8; 3] {
+        let i = (at.y as usize * p.w as usize + at.x as usize) * 4;
+        [p.px[i], p.px[i + 1], p.px[i + 2]]
+    }
+
+    fn rgb(c: Rgba) -> [u8; 3] {
+        [c.r, c.g, c.b]
+    }
+
+    /// A body of many words, many lines long.
+    fn long() -> String {
+        "words that run on ".repeat(20)
+    }
+
+    /// The head's row, the summary's, and the body in two lines, the last
+    /// cut, all inside the section's sides; and the × at the head's end.
+    #[test]
+    fn a_section_shows_its_head_summary_and_two_lines() {
+        let mut n = note(1, "Meeting moved");
+        n.body = long();
+        let (c, hang) = column(vec![n]);
+        let (scene, size, icons) = painted(&c, &hang, Theme::builtin().surface);
+        assert_eq!(icons, [Symbol::Close]);
+        let p0 = top_left(&c, &hang, size, 0);
+        let boxes = texts(&scene, p0);
+        let rows = rows(&boxes);
+        let body = TOP + HEAD + UNDER_HEAD + SUMMARY.1;
+        let want = [
+            TOP + HEAD / 2.0,
+            body - SUMMARY.1 / 2.0,
+            body + BODY.1 / 2.0,
+            body + BODY.1 * 1.5,
+        ];
+        assert_eq!(rows.len(), want.len(), "{rows:?}");
+        for (row, want) in rows.iter().zip(want) {
+            assert!(near(*row, want, 3.0), "{rows:?}");
+        }
+        for b in &boxes {
+            assert!(b[0] >= PAD - 1.0 && b[2] <= WIDTH - PAD + 1.0, "{b:?}");
+        }
+        let height = TOP + HEAD + UNDER_HEAD + SUMMARY.1 + 2.0 * BODY.1 + BOTTOM;
+        assert_eq!(c.sections[0].height, height);
+        assert_eq!(c.sections[0].body.len(), 2);
+        assert!(c.sections[0].body[1].ends_with('…'));
+    }
+
+    /// At the text's start, as high as the picture at least, the text after
+    /// it.
+    #[test]
+    fn a_picture_sits_beside_the_text() {
+        let mut n = note(1, "Song");
+        let bytes = vec![200; 4 * 4 * 4];
+        n.picture = Some(Picture::Pixels(
+            Pixels::new((4, 4), 16, Format::Rgba, bytes).unwrap(),
+        ));
+        let (c, hang) = column(vec![n]);
+        let (scene, size, _) = painted(&c, &hang, Theme::builtin().surface);
+        let p0 = top_left(&c, &hang, size, 0);
+        let top = TOP + HEAD + UNDER_HEAD;
+        let pictures: Vec<[Point; 2]> = (scene.shapes.iter())
+            .filter(|s| s.pixels().is_some())
+            .map(|s| s.bounds())
+            .filter(|[a, b]| b.x - a.x > 40.0)
+            .collect();
+        assert_eq!(pictures.len(), 1);
+        let [a, b] = pictures[0];
+        assert!(
+            near(a.x - p0.x, PAD, 0.5) && near(a.y - p0.y, top, 0.5),
+            "{a:?}"
+        );
+        assert!(near(b.x - a.x, PICTURE, 1.0), "{a:?} {b:?}");
+        let summary = texts(&scene, p0).into_iter().filter(|b| b[1] > top - 1.0);
+        for b in summary {
+            assert!(b[0] >= PAD + PICTURE + PICTURE_GAP - 1.0, "{b:?}");
+        }
+        assert_eq!(c.sections[0].height, top + PICTURE + BOTTOM);
+    }
+
+    /// As wide as each other across the section, under the text, each
+    /// invoking its own action; three at most.
+    #[test]
+    fn actions_are_buttons_under_the_text() {
+        let mut n = note(1, "Call");
+        n.actions = vec![
+            ("answer".into(), "Answer".into()),
+            ("decline".into(), "Decline".into()),
+        ];
+        let (c, hang) = column(vec![n.clone()]);
+        let (scene, size, _) = painted(&c, &hang, Theme::builtin().surface);
+        let p0 = top_left(&c, &hang, size, 0);
+        let fill = Theme::builtin().on_surface.alpha(0.09);
+        let drawn: Vec<[Point; 2]> = (scene.shapes.iter())
+            .filter(|s| s.coverage().is_none() && s.color() == fill)
+            .map(|s| s.bounds())
+            .collect();
+        assert_eq!(drawn.len(), 2);
+        let text = TOP + HEAD + UNDER_HEAD + SUMMARY.1;
+        assert!(drawn[0][0].y - p0.y >= text, "{drawn:?}");
+        let widths: Vec<f32> = drawn.iter().map(|[a, b]| b.x - a.x).collect();
+        assert!(near(widths[0], widths[1], 0.5), "{widths:?}");
+        assert!(near(drawn[0][0].x - p0.x, PAD, 0.5));
+        assert!(near(drawn[1][1].x - p0.x, WIDTH - PAD, 0.5));
+        for (i, [a, b]) in drawn.iter().enumerate() {
+            let middle = ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+            assert_eq!(hit(&c, &hang, size, middle), Some(Hit::Action(1, i)));
+        }
+        n.actions = (0..5).map(|i| (format!("a{i}"), format!("A{i}"))).collect();
+        assert_eq!(buttons(&n, &c.look).len(), MOST_ACTIONS);
+    }
+
+    /// Across the section under the text, filled as far as the value, in
+    /// room of its own.
+    #[test]
+    fn a_value_draws_its_progress() {
+        let theme = Theme::builtin();
+        let section = |value: Option<f32>| {
+            let mut n = note(1, "Download");
+            (n.value, n.timeout) = (value, Timeout::Never);
+            column(vec![n])
+        };
+        let (c, hang) = section(Some(0.6));
+        let (scene, size, _) = painted(&c, &hang, theme.surface);
+        let p0 = top_left(&c, &hang, size, 0);
+        let y = p0.y + TOP + HEAD + UNDER_HEAD + SUMMARY.1 + PROGRESS.0 + PROGRESS.1 / 2.0;
+        let p = Snapshot::paint(size, 1.0, &scene.shapes);
+        let along = |share: f32| Point::new(p0.x + PAD + (WIDTH - 2.0 * PAD) * share, y);
+        let [low, mid, high] = [0.3, 0.5, 0.8].map(|share| pixel(&p, along(share)));
+        assert_eq!((low, mid), (rgb(theme.primary), rgb(theme.primary)));
+        assert_ne!(high, rgb(theme.primary));
+        assert_ne!(high, rgb(theme.surface), "the track");
+        let (plain, _) = section(None);
+        let room = PROGRESS.0 + PROGRESS.1;
+        assert_eq!(c.sections[0].height, plain.sections[0].height + room);
+    }
+
+    /// Along its lower edge, where another shows its time draining, and a
+    /// section that stays shows neither.
+    #[test]
+    fn a_critical_section_has_its_line_in_the_error_colour() {
+        let theme = Theme::builtin();
+        let bottom = |urgency: Urgency, timeout: Timeout| {
+            let mut n = note(1, "Disk full");
+            (n.urgency, n.timeout) = (urgency, timeout);
+            let (c, hang) = column(vec![n]);
+            let (scene, size, _) = painted(&c, &hang, theme.surface);
+            let p0 = top_left(&c, &hang, size, 0);
+            let p = Snapshot::paint(size, 1.0, &scene.shapes);
+            let y = p0.y + c.sections[0].height - 0.5;
+            pixel(&p, Point::new(p0.x + PAD + 20.0, y))
+        };
+        assert_eq!(bottom(Urgency::Critical, Timeout::Never), rgb(theme.bad));
+        let timed = bottom(Urgency::Normal, Timeout::Server);
+        assert_ne!(timed, rgb(theme.bad));
+        assert_ne!(timed, rgb(theme.surface), "its time's line");
+        assert_eq!(bottom(Urgency::Normal, Timeout::Never), rgb(theme.surface));
+    }
+
+    /// One shape in the bar's colour, from the bar's edge down, which
+    /// curves into the edge beside it: filled along the edge just past
+    /// its sides, and clear further down.
+    #[test]
+    fn the_column_is_one_shape_with_the_bar() {
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        let (c, hang) = column(vec![note(1, "Hi"), note(2, "Again")]);
+        let (scene, size, _) = painted(&c, &hang, fill);
+        assert_eq!(
+            (scene.shapes.iter()).filter(|s| s.color() == fill).count(),
+            1
+        );
+        let p = Snapshot::paint(size, 1.0, &scene.shapes);
+        let start = top_left(&c, &hang, size, 0).x;
+        let inv = c.look.inverse;
+        assert!(inv >= 4.0, "{inv}");
+        let beside = start - inv / 4.0;
+        assert_eq!(
+            pixel(&p, Point::new(beside, 0.5)),
+            rgb(fill),
+            "joined to the bar"
+        );
+        let clear = |at: Point| p.px[(at.y as usize * p.w as usize + at.x as usize) * 4 + 3];
+        assert_eq!(clear(Point::new(beside, inv + 2.0)), 0, "beside the column");
+        assert_eq!(pixel(&p, Point::new(start + 1.0, inv + 2.0)), rgb(fill));
+        assert_eq!(size.1, c.rest().ceil());
+    }
+
+    /// Between two sections, across the lower one's top, and none above
+    /// the first.
+    #[test]
+    fn rules_part_the_sections() {
+        let (c, hang) = column(vec![note(1, "Hi"), note(2, "Again")]);
+        let (scene, size, _) = painted(&c, &hang, Theme::builtin().surface);
+        let color = Theme::builtin().on_surface.alpha(0.1);
+        let rules: Vec<[Point; 2]> = (scene.shapes.iter())
+            .filter(|s| s.coverage().is_none() && s.color() == color)
+            .map(|s| s.bounds())
+            .collect();
+        assert_eq!(rules.len(), 1);
+        let [a, b] = rules[0];
+        let second = top_left(&c, &hang, size, 1);
+        assert!(near(a.y, second.y, 1.0) && b.y - a.y <= 3.0, "{a:?} {b:?}");
+        assert!(near(a.x - second.x, PAD, 1.5) && near(b.x - second.x, WIDTH - PAD, 1.5));
+        assert_eq!(c.ids(), [2, 1], "the newest at the top");
+    }
+}

@@ -27,18 +27,35 @@ impl Edges {
     pub fn fit(self, across: f32, side: Side) -> Self {
         let radii = self.radii.map(|r| r.min(across / 2.0));
         let border = self.border.min(across / 2.0);
-        let far = match side {
-            Side::Below => [radii[3], radii[2]],
-            Side::Above => [radii[0], radii[1]],
-            Side::Right => [radii[1], radii[2]],
-            Side::Left => [radii[0], radii[3]],
-        };
+        let far = far(side).map(|i| radii[i]);
         let room = across - far[0].max(far[1]).max(border);
         Self {
             radii,
             border,
             inverse_radius: self.inverse_radius.min(room).max(0.0),
         }
+    }
+}
+
+/// Which of a rectangle's corners, in the order of [`Edges::radii`], lie on
+/// its edge, `side` being where it is from its edge: in the order along the
+/// edge, as the monitor counts along it.
+pub fn near(side: Side) -> [usize; 2] {
+    match side {
+        Side::Below => [0, 1],
+        Side::Above => [3, 2],
+        Side::Right => [0, 3],
+        Side::Left => [1, 2],
+    }
+}
+
+/// As [`near`], the corners on its far side, away from its edge.
+pub fn far(side: Side) -> [usize; 2] {
+    match side {
+        Side::Below => [3, 2],
+        Side::Above => [0, 1],
+        Side::Right => [1, 2],
+        Side::Left => [0, 3],
     }
 }
 
@@ -201,6 +218,24 @@ mod tests {
         let mut top_round = edges(0.0, 50.0, 0.0);
         top_round.radii = [20.0, 20.0, 4.0, 2.0];
         assert_eq!(fit(top_round).inverse_radius, 40.0);
+    }
+
+    #[test]
+    fn the_near_corners_lie_on_the_edge_in_order_along_it_and_the_far_ones_across() {
+        // On a unit square, in the order of the radii, along and across from
+        // the edge on `side`.
+        let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+        let local = |side: Side, (x, y): (f32, f32)| match side {
+            Side::Below => (x, y),
+            Side::Above => (x, 1.0 - y),
+            Side::Right => (y, x),
+            Side::Left => (y, 1.0 - x),
+        };
+        for side in [Side::Below, Side::Above, Side::Right, Side::Left] {
+            let at = |c: [usize; 2]| c.map(|i| local(side, corners[i]));
+            assert_eq!(at(near(side)), [(0.0, 0.0), (1.0, 0.0)], "{side:?}");
+            assert_eq!(at(far(side)), [(0.0, 1.0), (1.0, 1.0)], "{side:?}");
+        }
     }
 
     #[test]

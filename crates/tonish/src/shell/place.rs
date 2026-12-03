@@ -1,0 +1,729 @@
+use engine::{Button, OutputId, PopupSpec, Side, SurfaceId};
+use tracing::{debug, info, warn};
+
+use super::{Content, Shell, Spot};
+use crate::config::HoverLook;
+use crate::frame;
+use crate::hud;
+use crate::liquid;
+use crate::panel::{Anchor, Orientation};
+use crate::settings;
+use crate::widgets::{Pressed, Widget, brightness, hover, launcher, power};
+
+/// Where a card hangs from a panel, as [`Shell::place`] finds it.
+pub(super) struct Place {
+    /// The panel's own first, which the card opens from, then the other
+    /// edges it may dock to.
+    pub(super) docks: Vec<liquid::Dock>,
+    pub(super) spec: PopupSpec,
+}
+
+impl Shell {
+    /// A card of `size` out of the panel's inner edge at `at` on the panel,
+    /// centred there, but no nearer the panel's ends than where it may dock.
+    pub(super) fn hang(
+        &self,
+        output: OutputId,
+        surface: SurfaceId,
+        at: (f32, f32),
+        size: (f32, f32),
+    ) -> Option<liquid::Card> {
+        let place = self.place(output, surface, size)?;
+        let (x, y) = place.spec.parent_at;
+        let bar = place.docks[0];
+        let home = bar.edge.local((x as f32 + at.0, y as f32 + at.1)).0;
+        let anim = self.monitors.get(&output)?.config.animation;
+        // Near a corner, in it, against the frame's side too, as a card let
+        // go there settles: kept off the side by its concave corners alone,
+        // it left a sliver of the bar beside it that looked like a gap.
+        let half = liquid::along_across(bar.edge.side, size).0 / 2.0;
+        let flush = liquid::flush_at(&bar.corners, half);
+        let home = liquid::rest(home, bar.range, flush, anim.detaching.distance);
+        let mut card = liquid::Card::new(place.spec, place.docks, size, home, anim);
+        // A step of no time, for the input region the engine needs before
+        // the first frame.
+        card.step(0.0);
+        Some(card)
+    }
+
+    /// A hover's badge of `size`, its near side on the bar's inner edge,
+    /// under `at`, but no nearer the bar's ends than its straight edge
+    /// leaves room for the badge's concave corners: past that, they would
+    /// curve out of nothing. On a bar too short for that, it hangs from the
+    /// bar's middle, and its corners shrink to the room left beside it as
+    /// it is drawn. Its card is free and passive, so that it never docks,
+    /// moves another card or takes the pointer as a panel does.
+    pub(super) fn hang_hover(
+        &self,
+        at: Spot,
+        size: (f32, f32),
+        look: &HoverLook,
+    ) -> Option<liquid::Card> {
+        let place = self.place(at.output, at.surface, size)?;
+        let (x, y) = place.spec.parent_at;
+        let bar = place.docks[0].edge;
+        let (along, _) = bar.local((x as f32 + at.middle.0, y as f32 + at.middle.1));
+        let (length, depth) = liquid::along_across(bar.side, size);
+        let border = self.monitors.get(&at.output)?.config.border;
+        let half = length / 2.0 + hover::inverse_radius(look, border, depth, bar.side);
+        let (first, last) = (bar.straight.0 + half, bar.straight.1 - half);
+        let along = if first <= last {
+            along.clamp(first, last)
+        } else {
+            (bar.straight.0 + bar.straight.1) / 2.0
+        };
+        let anim = self.monitors.get(&at.output)?.config.animation;
+        let mut card = liquid::Card::new(place.spec, place.docks, size, along, anim);
+        let middle = bar.at(along, depth / 2.0);
+        // Passive first: floating that near the bar, a card that takes the
+        // pointer is pulled onto it, as one let go there is.
+        card.passive(true);
+        card.float((middle.x, middle.y), true);
+        Some(card)
+    }
+
+    /// Where a card of `size` hangs from a panel: out of its inner edge, on
+    /// the side away from the monitor's edge, so that it hangs from the
+    /// panel rather than covers it, and docks no nearer the panel's ends
+    /// than its straight inner edge allows, with room for the concave
+    /// corners: past that, they would curve out of nothing. On a panel too
+    /// short for that, it hangs from the panel's middle, and the panel
+    /// stretches to it, as [`liquid::Look::bar_dock`] has it. It may dock to
+    /// the other straight edges [`frame::edges`] finds too, where it fits.
+    pub(super) fn place(
+        &self,
+        output: OutputId,
+        surface: SurfaceId,
+        size: (f32, f32),
+    ) -> Option<Place> {
+        let monitor = self.monitors.get(&output)?;
+        let (area, config) = (monitor.size(), &monitor.config);
+        let screen = &monitor.screen;
+        let panel = monitor.panel(surface)?;
+        let side = match (panel.orientation, panel.anchor) {
+            (Orientation::Horizontal, Anchor::Bottom) => Side::Above,
+            (Orientation::Horizontal, _) => Side::Below,
+            (Orientation::Vertical, Anchor::Right) => Side::Left,
+            (Orientation::Vertical, _) => Side::Right,
+        };
+        let length = panel.orientation.along(panel.size(area));
+        let (first, last) = panel.far_corners();
+        // Where the panel starts along the bar, and the bar's edge across, on
+        // the monitor, which the popup covers.
+        let (x, y) = panel.origin(area);
+        let t = panel.thickness;
+        // A bar that runs on into the frame's edge hangs cards from there,
+        // past its own edge where it is the thinner.
+        let merged = panel.frame.filter(|_| panel.merges());
+        let reach = merged.map_or(t, |f| f.width);
+        let (origin, edge) = match side {
+            Side::Below => (x, y + reach),
+            Side::Above => (x, y + t - reach),
+            Side::Right => (y, x + reach),
+            Side::Left => (y, x + t - reach),
+        };
+        // Where the bar's edge shows: the engine rounds a surface's edges to
+        // whole logical pixels at the zoom, and a card hung from the edge
+        // unrounded leaves a seam of up to half a pixel, or overlaps it.
+        let zoom = config.scale;
+        let edge = (edge * zoom).round() / zoom;
+        let bar_straight = (
+            origin + panel.room() + first,
+            origin + length - panel.room() - last,
+        );
+        let mut straight = bar_straight;
+        if let Some(f) = merged {
+            let along = liquid::along_across(side, area).0;
+            let cut = frame::cut(Some(&f), screen.corners.radius);
+            straight = (cut, along - cut);
+        }
+        let bar = liquid::Edge {
+            side,
+            edge,
+            straight,
+            // Over the bar's border, so that its line runs into the
+            // card's instead of beside it.
+            overlap: panel.edges.border.ceil(),
+            screen: area,
+            bar: None,
+        };
+        let look = liquid::Look::new(config);
+        let others = frame::edges(
+            area,
+            screen.frame.as_ref(),
+            screen.corners.radius,
+            &screen.panels,
+        );
+        // Merged into the frame, the bar is part of the frame's shape, and
+        // spanning the monitor, it runs into the monitor's rounded corners
+        // all along their curves, which the card's surface would cover and
+        // lay again exactly only in an opaque colour (`frame::corners_over`):
+        // those bars draw themselves.
+        let shape = (merged.is_none() && !panel.spans()).then(|| liquid::Bar {
+            ends: (bar_straight.0 - first, bar_straight.1 + last),
+            rounded: (first, last),
+            back: if panel.hangs() {
+                (0.0, 0.0)
+            } else {
+                panel.back_corners()
+            },
+            past: panel.back_past(),
+            thickness: t,
+            // From the frame's inside where a frame runs along its edge.
+            hangs: panel.hangs().then(|| {
+                let from = t - panel.frame.map_or(0.0, |f| f.width);
+                (from, panel.edges.inverse_radius)
+            }),
+            curves: (panel.frame.filter(|_| panel.hangs())).map(|f| self.theme.or_surface(f.color)),
+        });
+        let mut docks = vec![look.bar_dock(bar, size, shape)];
+        docks.extend(
+            (others.into_iter())
+                .map(|e| look.dock(e, size))
+                .filter(|d| d.range.1 > d.range.0),
+        );
+        let edges: Vec<_> = docks.iter().map(|d| d.edge).collect();
+        for d in &mut docks {
+            d.corners = [0, 1].map(|end| d.edge.across_end(end, &edges));
+        }
+        let spec = PopupSpec {
+            parent: (output, surface),
+            at: (0, 0),
+            // Up rather than down, so that at a scale that leaves the
+            // monitor a fraction of a pixel over, the card still covers it.
+            size: (area.0.ceil() as u32, area.1.ceil() as u32),
+            grab: true,
+            on_demand: false,
+            input: Vec::new(),
+            parent_at: (x as i32, y as i32),
+        };
+        Some(Place { docks, spec })
+    }
+
+    /// `card`, showing `content`, as the active card: in place of a loose
+    /// card, which folds away beside it, or goes where `card` hangs instead
+    /// where it may ([`Shell::moves_to`]), and beside one that stays, which
+    /// waits.
+    pub(super) fn show(&mut self, card: liquid::Card, content: Content) -> &mut liquid::Card {
+        if self.moves_to(&card, content) {
+            self.move_to(card, content);
+            return (self.popup.as_mut()).expect("moves_to holds only with an active card");
+        }
+        if self.loose() {
+            self.close();
+        }
+        self.set_aside();
+        self.content = content;
+        self.panel_pointer = None;
+        self.away = None;
+        let id = card.id();
+        self.popup = Some(card);
+        // Hanging from the bar where it is asked for, as long as no card
+        // already there is in the way: it folds at the next click
+        // elsewhere, so it rather overlaps one than leaves the bar.
+        self.keep_apart(id, true, false);
+        self.popup.as_mut().unwrap()
+    }
+
+    /// Whether the active card goes where `card`, to show `content`, hangs,
+    /// rather than fold while `card` grows: a loose card with a widget's
+    /// panel, for another widget's panel from the same edge of the same
+    /// bar. One pinned or free stays where the user put it, one folding is
+    /// on its way back already, and from another edge, as the power menu's
+    /// right one, it would turn a corner, which no card does. The launcher
+    /// folds into the bar in a way of its own ([`liquid::Card::tuck`]).
+    fn moves_to(&self, card: &liquid::Card, content: Content) -> bool {
+        let panel = |c: Content| matches!(c, Content::Widget(n) if n != launcher::NAME);
+        self.loose()
+            && panel(self.content)
+            && panel(content)
+            && (self.popup.as_ref()).is_some_and(|p| p.rehangs_to(card))
+    }
+
+    /// The active card goes where `card` hangs, in its place, to show
+    /// `content`, which fades in as it gets there while what it showed
+    /// fades out, in `leaving` until then.
+    fn move_to(&mut self, card: liquid::Card, content: Content) {
+        let from = self.content;
+        let id = self.popup.as_ref().map(liquid::Card::id);
+        match self.leaving.take().filter(|&(_, l)| Some(l) == id) {
+            // Sent on before what it showed has faded out, it goes on fading
+            // that out: the panel it was on its way to has yet to show. Sent
+            // back to what it showed, that panel never closed.
+            Some(left) => {
+                if let Some(w) = self.panel_widget() {
+                    w.panel_closed();
+                }
+                self.leaving = Some(left).filter(|&(c, _)| c != content);
+            }
+            None => self.leaving = id.map(|id| (from, id)),
+        }
+        self.content = content;
+        self.panel_pointer = None;
+        self.away = None;
+        let Some(p) = &mut self.popup else {
+            return;
+        };
+        p.rehang(card);
+        let (id, output) = (p.id(), p.spec.parent.0);
+        if let (Content::Widget(from), Content::Widget(to), Some(m)) =
+            (from, content, self.monitors.get(&output))
+        {
+            let monitor = hud::name(&m.output);
+            debug!(from = %from, to = %to, monitor = %monitor, "panel moved to another widget");
+        }
+        // Where it goes, as any card that grows or shrinks there, not at
+        // once as a card yet to grow out: it is out already.
+        self.keep_apart(id, false, false);
+        self.draw_popup_again();
+    }
+
+    /// What the active card showed before it moved has gone, and its
+    /// widget hears only now that its panel closed: it draws its panel as
+    /// open, as the system's graph slides on, and drawn after closing, it
+    /// would take it for open again.
+    pub(super) fn drop_leaving(&mut self) {
+        let Some((Content::Widget(name), id)) = self.leaving.take() else {
+            return;
+        };
+        let parent = self.every().find(|p| p.id() == id).map(|p| p.spec.parent);
+        if let Some((output, surface)) = parent
+            && let Some(w) =
+                (self.monitors.get(&output)).and_then(|m| m.panel_widget(surface, name))
+        {
+            w.panel_closed();
+        }
+    }
+
+    /// Folds the active card back into the edge it hangs from, once the
+    /// cards docked to it have folded into it. It lets clicks and the
+    /// keyboard go at once, while it folds.
+    pub(super) fn close(&mut self) {
+        if let Some(id) = (self.popup.as_ref())
+            .filter(|p| !p.closing())
+            .map(liquid::Card::id)
+            && self.fold_docked(id)
+        {
+            return;
+        }
+        if let Some(w) = self.panel_widget() {
+            w.panel_closed();
+        }
+        self.drop_leaving();
+        // The bar's own surface draws the field as it closes, a frame at a
+        // time once it draws the first.
+        if self.content == Content::Widget(launcher::NAME)
+            && let Some((output, surface)) = self.popup.as_ref().map(|p| p.spec.parent)
+        {
+            self.redraw_also(engine::On::Surface(output, surface));
+        }
+        let Some(p) = &mut self.popup else {
+            return;
+        };
+        if p.closing() {
+            return;
+        }
+        p.close();
+        self.draw_popup_again();
+    }
+
+    /// The widget whose panel the card shows, if it shows one.
+    pub(super) fn panel_widget(&self) -> Option<&dyn Widget> {
+        let Content::Widget(name) = self.content else {
+            return None;
+        };
+        let (output, surface) = self.popup.as_ref()?.spec.parent;
+        self.monitors.get(&output)?.panel_widget(surface, name)
+    }
+
+    /// Whether the popup on monitor `output` draws the bar that is surface
+    /// `surface` there, in its place, with a card that hangs from it.
+    pub(super) fn carried(&self, output: OutputId, surface: SurfaceId) -> bool {
+        self.carrying.contains(&(output, surface))
+            && (self.cards_on(output))
+                .any(|p| p.spec.parent.1 == surface && p.bar().is_some() && !p.gone())
+    }
+
+    /// Hangs the panel, `size` large, of the widget named `name` from where
+    /// the widget is on the bar, in place of any card open now. Where it
+    /// cannot hang, or the widget has no panel, the card open now stays.
+    pub(super) fn open(&mut self, name: &'static str, size: (f32, f32), at: Spot) {
+        if self.without_panel(at.output, at.surface, name) {
+            return;
+        }
+        if name == power::NAME {
+            power::reset();
+            self.power_idle = Some(std::time::Instant::now());
+        }
+        // A change made with a monitor's own buttons shows at each opening,
+        // as nothing polls the monitors.
+        if name == brightness::NAME {
+            brightness::ask();
+        }
+        let (mut size, mut at) = (size, at);
+        if name == launcher::NAME {
+            launcher::open(at.output, self.launcher_with(at.output));
+        }
+        // Its size and where it hangs as the widget has them now, which for
+        // the launcher are those of its field, opened.
+        if let Some(m) = self.monitors.get(&at.output)
+            && let Some(w) = m.panel_widget(at.surface, name)
+        {
+            size = w.panel_size();
+            // The launcher's list hangs under the middle of the room its
+            // field opens into, which only the bar knows.
+            let field = (m.panel(at.surface)).and_then(|p| p.field_middle(name, p.size(m.size())));
+            let d = field.unwrap_or_else(|| w.panel_offset());
+            match m.config.bar.orientation {
+                Orientation::Horizontal => at.middle.0 += d,
+                Orientation::Vertical => at.middle.1 += d,
+            }
+        }
+        let card = match (name == launcher::NAME).then(launcher::placement) {
+            Some(launcher::Placement::Top) => self.hang_top(at, size),
+            Some(launcher::Placement::Center) => self.hang_center(at, size),
+            // From the bar where the right edge is too short for it.
+            _ if name == power::NAME => (self.hang_right(at, size))
+                .or_else(|| self.hang(at.output, at.surface, at.middle, size)),
+            _ => self.hang(at.output, at.surface, at.middle, size),
+        };
+        match card {
+            Some(card) => {
+                let card = self.show(card, Content::Widget(name));
+                // The launcher's list shows once something matches; until
+                // then its card holds the keyboard folded into the bar,
+                // where the field is on the bar.
+                if name == launcher::NAME {
+                    card.tuck(launcher::tucks());
+                    card.bare(true);
+                }
+                // A tray menu is a menu, and so is the power menu: they
+                // stay where they open.
+                if name == crate::widgets::tray::NAME || name == power::NAME {
+                    card.bare(true);
+                }
+                self.redraw_also(engine::On::Surface(at.output, at.surface));
+            }
+            None if name == launcher::NAME => launcher::close(),
+            None => {}
+        }
+    }
+
+    /// A card `size` large that drops from the top of the monitor, in its
+    /// middle across: from the bar where the bar is along the top, or else
+    /// from the monitor's top edge. The bar's surface holds its grab, as
+    /// any card's.
+    fn hang_top(&self, at: Spot, size: (f32, f32)) -> Option<liquid::Card> {
+        let mut place = self.place(at.output, at.surface, size)?;
+        let i = place
+            .docks
+            .iter()
+            .position(|d| d.edge.side == Side::Below)?;
+        place.docks.swap(0, i);
+        let dock = place.docks[0];
+        let m = self.monitors.get(&at.output)?;
+        let width = m.size().0;
+        let home = dock.edge.local((width / 2.0, 0.0)).0;
+        let home = home.clamp(dock.range.0, dock.range.1);
+        let anim = m.config.animation;
+        let mut card = liquid::Card::new(place.spec, place.docks, size, home, anim);
+        card.step(0.0);
+        Some(card)
+    }
+
+    /// As [`Shell::place`], with the monitor's right edge first, the one
+    /// the sound's indicator comes out of, for a card that grows out of it
+    /// rather than out of the panel. None where the card is too long for
+    /// that edge.
+    fn place_right(&self, output: OutputId, surface: SurfaceId, size: (f32, f32)) -> Option<Place> {
+        let mut place = self.place(output, surface, size)?;
+        let right = super::indicator::right_edge(self.monitors.get(&output)?);
+        let i = place.docks.iter().position(|d| d.edge == right)?;
+        place.docks.swap(0, i);
+        Some(place)
+    }
+
+    /// A card `size` large out of the monitor's right edge, as
+    /// [`Shell::place_right`] has it, halfway along its straight part:
+    /// between the bar and the bottom corner, where the bar runs along the
+    /// top. The bar's surface holds its grab, as any card's.
+    fn hang_right(&self, at: Spot, size: (f32, f32)) -> Option<liquid::Card> {
+        let place = self.place_right(at.output, at.surface, size)?;
+        let dock = place.docks[0];
+        let home = (dock.edge.straight.0 + dock.edge.straight.1) / 2.0;
+        let home = home.clamp(dock.range.0, dock.range.1);
+        let anim = self.monitors.get(&at.output)?.config.animation;
+        let mut card = liquid::Card::new(place.spec, place.docks, size, home, anim);
+        card.step(0.0);
+        Some(card)
+    }
+
+    /// A card `size` large free in the monitor's middle, a little above
+    /// it, as a card let go there, growing where it is.
+    fn hang_center(&self, at: Spot, size: (f32, f32)) -> Option<liquid::Card> {
+        let mut card = self.hang(at.output, at.surface, at.middle, size)?;
+        card.float(self.center_of(at.output, size)?, true);
+        Some(card)
+    }
+
+    /// Where a card `size` large floats on monitor `output`: its top a
+    /// third of the way down, so that it grows downwards as the list does.
+    fn center_of(&self, output: OutputId, size: (f32, f32)) -> Option<(f32, f32)> {
+        let (w, h) = self.monitors.get(&output)?.size();
+        Some((w / 2.0, h * 0.3 + size.1 / 2.0))
+    }
+
+    /// The command line: the launcher, opened with a `:` from a key, or
+    /// given one while it is open.
+    pub(super) fn vim(&mut self) -> String {
+        if !self.bring(Content::Widget(launcher::NAME)) {
+            let Some(at) = self.find_widget(launcher::NAME) else {
+                return "error: there is no launcher on the bar".into();
+            };
+            self.from_key = true;
+            self.open(launcher::NAME, (0.0, 0.0), at);
+            if !self.bring(Content::Widget(launcher::NAME)) {
+                return "error: the launcher cannot open there".into();
+            }
+        }
+        if !launcher::start_command() {
+            return "error: the command line is off in the launcher's settings".into();
+        }
+        self.launcher_changed(true);
+        "ok".into()
+    }
+
+    /// What the command line offers on monitor `output` beyond its own
+    /// commands, with the settings as they are there now.
+    fn launcher_with(&self, output: OutputId) -> launcher::With {
+        let config = super::window::monitor_of(&self.monitors, Some(output)).map(|m| &m.config);
+        launcher::With {
+            settings: config.map_or_else(Vec::new, |c| settings::offer(c, &self.changes)),
+            widgets: config.map_or_else(Vec::new, settings::widgets),
+            active: (self.profiles.as_ref()).map(|p| p.active().to_owned()),
+            profiles: (self.profiles.as_ref()).map_or_else(Vec::new, |p| p.others()),
+        }
+    }
+
+    /// Does what the command line asked, once it has closed.
+    pub(super) fn shell_act(&mut self, act: launcher::Act) {
+        self.close();
+        match act {
+            launcher::Act::Set(change) => {
+                // As the settings' window sets a row, a radius's corners
+                // and all, with the settings of the monitor it opened on.
+                let monitor = super::window::monitor_of(&self.monitors, launcher::output());
+                let Some(config) = monitor.map(|m| &m.config) else {
+                    return;
+                };
+                let change: Vec<_> = (change.into_iter())
+                    .flat_map(|(path, value)| settings::change(path, value, config))
+                    .collect();
+                for (path, _) in &change {
+                    info!(setting = %path, "setting set from the command line");
+                }
+                self.respond(settings::Response::Change(change));
+            }
+            launcher::Act::Unset(paths) => self.respond(settings::Response::Unset(paths)),
+            launcher::Act::Hud => {
+                self.toggle_hud();
+            }
+            launcher::Act::DrawAlways => {
+                crate::about::set_draw_always(!crate::about::draw_always())
+            }
+            launcher::Act::CpuOnly => crate::about::set_cpu_only(!crate::about::cpu_only()),
+            launcher::Act::Settings | launcher::Act::About => {
+                self.open_window(launcher::output());
+                if act == launcher::Act::About {
+                    self.settings.show_about();
+                }
+                self.redraw_window();
+            }
+            launcher::Act::Brightness => {
+                let spot = launcher::output().and_then(|o| self.message_spot(o, brightness::NAME));
+                let Some((at, size)) = spot else {
+                    return;
+                };
+                // Enter opened it, not a press.
+                self.from_key = true;
+                self.open(brightness::NAME, size, at);
+            }
+            launcher::Act::Profile(act) => self.profile_act(act),
+            launcher::Act::Message(text) => {
+                // Enter runs it, not a press, so that a panel it opens
+                // takes the keyboard without the grab, as from a key.
+                self.from_key = true;
+                let reply = engine::App::message(self, &text);
+                self.quit |= reply.quit;
+                if let Some(answer) = reply.text.strip_prefix("error:") {
+                    // Not `message`, which is tracing's own field for the
+                    // line's text.
+                    warn!(command = %text, "a command line's message failed:{answer}");
+                }
+            }
+        }
+    }
+
+    /// Shows or hides the figures in the corner, on every monitor: shown
+    /// on any counts as shown, so that the first toggle hides them
+    /// everywhere. Returns whether they show now.
+    pub(super) fn toggle_hud(&mut self) -> bool {
+        let show = !self.monitors.values().any(|m| self.hud_shown(m));
+        self.hud.toggled = Some(show);
+        self.reshape = true;
+        show
+    }
+
+    /// The open panel's widget may have changed its size, as the sound's
+    /// does as apps start and stop playing: the card follows it, along the
+    /// bar where it hangs there, or where it is where it was pulled off.
+    pub(super) fn panel_resized(&mut self) {
+        let Some(p) = &self.popup else {
+            return;
+        };
+        let (output, surface) = p.spec.parent;
+        let Some(size) = self.panel_widget().map(|w| w.panel_size()) else {
+            return;
+        };
+        if p.size == size || p.closing() {
+            return;
+        }
+        let on_bar = !p.out() && !p.pinned();
+        let place = match on_bar {
+            true if self.content == Content::Widget(power::NAME) => {
+                self.place_right(output, surface, size)
+            }
+            true => self.place(output, surface, size),
+            false => None,
+        };
+        let Some(p) = &mut self.popup else {
+            return;
+        };
+        match place {
+            Some(place) => p.resize(size, place.docks, None),
+            None => p.regrow(size),
+        }
+        let id = p.id();
+        self.keep_apart(id, false, false);
+        self.draw_popup_again();
+    }
+
+    /// The launcher's field changed: the bar it is on draws again, and the
+    /// card, which grows or shrinks to the apps that match where `resize`.
+    pub(super) fn launcher_changed(&mut self, resize: bool) {
+        let Some((output, surface)) = self.popup.as_ref().map(|p| p.spec.parent) else {
+            return;
+        };
+        self.redraw_also(engine::On::Surface(output, surface));
+        self.draw_popup_again();
+        if !resize {
+            return;
+        }
+        let Some(size) = self.panel_widget().map(|w| w.panel_size()) else {
+            return;
+        };
+        let placement = launcher::placement();
+        let changed = self.popup.as_ref().is_some_and(|p| p.size != size);
+        let place = (changed && placement == launcher::Placement::Bar)
+            .then(|| self.place(output, surface, size))
+            .flatten();
+        let middle = self.center_of(output, size);
+        if let Some(p) = &mut self.popup {
+            match placement {
+                launcher::Placement::Bar => {
+                    if let Some(place) = place {
+                        p.resize(size, place.docks, None);
+                    }
+                }
+                // Where it is, on the top edge it dropped from, or free.
+                _ if changed => {
+                    p.regrow(size);
+                    if let (launcher::Placement::Center, Some(middle)) = (placement, middle) {
+                        p.float(middle, false);
+                    }
+                }
+                _ => {}
+            }
+            p.tuck(launcher::tucks());
+            let id = p.id();
+            self.keep_apart(id, false, false);
+        }
+    }
+
+    /// Does what a press on the active card's widget's panel asked for.
+    pub(super) fn answer(&mut self, pressed: Pressed) {
+        match pressed {
+            Pressed::Change(change) => {
+                self.set(change);
+                self.draw_popup_again();
+            }
+            // What the launcher's list holds shows in its field too, which
+            // may be on the bar.
+            Pressed::Redraw if self.content == Content::Widget(launcher::NAME) => {
+                self.launcher_changed(true);
+            }
+            // A press may change what the panel holds, such as the sound's
+            // list unrolling.
+            Pressed::Redraw => {
+                self.draw_popup_again();
+                self.panel_resized();
+                // And it may start to move by itself, as the list does.
+                self.tick = None;
+            }
+            Pressed::Close => self.close(),
+            Pressed::ChangeAndClose(change) => {
+                self.close();
+                self.set(change);
+            }
+            Pressed::Shell(act) => self.shell_act(act),
+            Pressed::Nothing | Pressed::Hold => {}
+        }
+    }
+
+    /// A press at `at` on the card's surface. `pinned` is whether the card
+    /// was before the press, which letting go of a held grip changes.
+    pub(super) fn press_card(&mut self, at: (f32, f32), button: Button, pinned: bool) {
+        let Some(p) = &mut self.popup else {
+            return;
+        };
+        // A compositor that lost the release of the last drag,
+        // which would leave the card on the pointer for good.
+        if p.held() {
+            p.release();
+        }
+        if !p.on_card(at) {
+            // Hyprland sends a click outside the card to it while it
+            // holds the grab, with a point outside it.
+            if !pinned {
+                self.close();
+            }
+            return;
+        }
+        if button == Button::Left && p.press_button(at) {
+            return;
+        }
+        if button == Button::Left && p.on_grip(at) {
+            p.hold(at);
+            self.draw_popup_again();
+            return;
+        }
+        // A widget's panel, once it has opened enough to show its controls,
+        // at the size they are laid out for.
+        let pose = p.pose();
+        if let Content::Widget(name) = self.content
+            && matches!(button, Button::Left | Button::Right)
+            && !p.closing()
+            && pose.opened() >= 0.5
+        {
+            let rect = p.rect();
+            let (output, surface) = p.spec.parent;
+            let pressed = (self.panel_widget())
+                .map(|w| w.press_panel(renderer::Point::new(at.0, at.1), rect, button));
+            match pressed {
+                Some(Pressed::Hold) => self.hold(output, surface, name),
+                Some(pressed) => self.answer(pressed),
+                None => {}
+            }
+        }
+    }
+}

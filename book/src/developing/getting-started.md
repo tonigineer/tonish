@@ -10,7 +10,7 @@
 | [cargo-nextest](https://nexte.st) | `just test` |
 | sway, grim, Mesa | `just desktop`, the [tests on a headless sway](testing.md#desktop-tests). |
 | A monospace font | The desktop test of the text in the figures in the corner, which is skipped without one. |
-| [uv](https://docs.astral.sh/uv/) | The Python tools: pytest for `just desktop`, ruff for `just fmt` and `just lint`. uv installs them at the versions in `uv.lock`. |
+| [uv](https://docs.astral.sh/uv/) | The Python tools: pytest for `just desktop`, ruff for `just fmt` and `just lint`, and Python itself for `just fetch-icons`. uv installs them at the versions in `uv.lock`. |
 | [mdBook](https://rust-lang.github.io/mdBook/) 0.5 | `just book`, this book |
 
 ## Recipes
@@ -23,6 +23,7 @@
 | `just build [args]` | Builds the whole workspace. Arguments go to cargo, such as `--release`. |
 | `just fmt` | Formats all the code: Rust with rustfmt, Python with ruff. |
 | `just install [dir]` | Builds tonish for this machine and installs it to `~/.local/bin`, or to the folder you give. |
+| `just fetch-icons folder names...` | Copies the drawings `names` of the icon set in `assets/icons/folder` from the set's Iconify package, at the version the README there gives, such as `just fetch-icons solar battery-full-broken`; see [Adding an icon](drawing.md#adding-an-icon). |
 | `just clean` | Removes what building and testing left behind, the book and the Python tools included. |
 | `just lint` | Formatting, clippy and ruff, with warnings as errors. |
 | `just test` | The [unit tests](testing.md#unit-tests). |
@@ -30,7 +31,7 @@
 | `just desktop [args]` | Runs the [desktop tests](testing.md#desktop-tests). Arguments go to pytest, such as `-k redraw` or `--lf`. |
 | `just check-all` | `just check`, then the desktop tests: everything a pull request checks in code. |
 | `just bench [filter]`, `just bench-save`, `just bench-compare` | [Benchmark](drawing.md#measuring) the renderer, and compare against a saved baseline. |
-| `just bench-desktop [args]` | [Time drawing](drawing.md#on-the-gpu-in-a-compositor) on this machine's GPU in a headless sway: warm and cold redraws, and resizes. |
+| `just bench-desktop [args]` | [Time drawing](drawing.md#on-the-gpu-in-a-compositor) on this machine's GPU in a headless sway: warm and cold redraws, resizes, and crossovers of the colour scheme. |
 | `just doc` | Builds the [API documentation](api.md), private items included, with warnings as errors. |
 | `just book` | Builds this book, with the API documentation inside it, into `book/build`. |
 | `just book-serve` | Serves this book at `http://localhost:3000` and rebuilds it as you edit. The API documentation isn't part of it there. |
@@ -41,9 +42,10 @@
 | Path | What's there |
 |---|---|
 | `crates/renderer` | Shapes, scenes, the CPU rasteriser, the OpenGL ES backend with its shaders in `gpu/`, PNG snapshots, and the benchmarks in `benches/`. It knows nothing of Wayland. |
-| `crates/engine` | The Wayland side: the `App` trait, monitors, layer surfaces, the event loop, the socket, file watching, and EGL with the GPU's thread in `gles.rs`. |
-| `crates/tonish` | The shell: panels, settings, the command line, messages, logging. |
+| `crates/engine` | The Wayland side: the `App` trait, monitors, layer surfaces, the app's window, the event loop, the socket, file watching, and EGL with the GPU's thread in `gles.rs`. |
+| `crates/tonish` | The shell: panels, the widgets in `widgets/`, such as the clock, the traffic, the system, the GPU and the launcher, the colour schemes in `theme/`, settings, the settings' own window in `settings/`, the command line, messages, logging. Its `build.rs` stamps the build with its commit and time, for the settings' About area. |
 | `assets/default-config.luau` | The default settings, compiled into tonish and written on its first start. |
+| `assets/icons/` | The [icon sets](../using/settings.md#icons) tonish can draw in place of its own, one folder each, with its licence, compiled into tonish; `README.md` names where each came from, and `fetch.py` copies a drawing in. |
 | `assets/tonish.d.luau` | The settings' types for luau-lsp, compiled into tonish and written beside the settings. |
 | `tests/desktop/` | The desktop tests, for pytest. |
 | `pyproject.toml`, `uv.lock` | The Python tools for the desktop tests, their versions and their settings. |

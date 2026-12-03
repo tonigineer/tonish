@@ -1,0 +1,200 @@
+use engine::{Layer, SurfaceId, SurfaceSpec};
+use renderer::Point;
+
+use crate::config::{self, Config};
+use crate::fonts::Fonts;
+use crate::frame::{self, Frame, Tile};
+use crate::panel::{self, Anchor, Component, Panel};
+use crate::widgets::{Fit, brightness, power};
+
+pub struct Screen {
+    /// Drawn in tiles on surfaces of their own, under the panels, with the
+    /// bar's body.
+    pub frame: Option<Frame>,
+    pub panels: Vec<Panel>,
+    /// The widgets whose panels a message opens without them on the bar,
+    /// the power menu and the brightness, where the bar holds none of them.
+    /// Their symbols show nowhere.
+    pub unheld: Vec<Component>,
+    pub corners: config::Corners,
+}
+
+/// The widgets whose panels a message opens whether the bar holds them or
+/// not.
+const UNHELD: [&str; 2] = [power::NAME, brightness::NAME];
+
+/// What one of a monitor's surfaces shows.
+#[derive(Clone, Copy)]
+pub enum Piece<'a> {
+    /// A part of the frame.
+    Tile(Tile),
+    Panel(&'a Panel),
+    /// Keeps this many logical pixels along this edge free of windows, for
+    /// the frame and what sits inside it, and shows nothing.
+    Room(Anchor, f32),
+    /// One of the monitor's corners, by the way into the monitor from it.
+    Corner((f32, f32), config::Corners),
+}
+
+impl Screen {
+    /// What the settings make of a monitor `screen` large, in logical
+    /// pixels.
+    pub fn new(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Self {
+        let panels = panel::layout(config, screen, fonts);
+        let held: Vec<_> = (panels.iter().flat_map(|p| &p.components))
+            .filter_map(Component::widget)
+            .map(|w| w.name())
+            .collect();
+        // Made with the bar, as the widgets would be, so that logind is
+        // asked what the machine can do before the key that opens the power
+        // menu is pressed, and the menu opens with the entries logind keeps.
+        let fit = Fit::new(config.bar.orientation, config.bar.thickness);
+        let unheld = (UNHELD.into_iter())
+            .filter(|name| !held.contains(name))
+            .filter_map(|name| panel::component(name, config, fit, fonts))
+            .collect();
+        Screen {
+            frame: Frame::new(config),
+            panels,
+            unheld,
+            corners: config.corners,
+        }
+    }
+
+    /// Tells the widgets that show what is on one monitor which it is.
+    pub fn on_monitor(&mut self, name: &str) {
+        let held = self.panels.iter_mut().flat_map(|p| &mut p.components);
+        for c in held.chain(&mut self.unheld) {
+            match c {
+                Component::Workspaces(w) => w.set_monitor(name),
+                Component::Layout(l) => l.set_monitor(name),
+                Component::Brightness(b) => b.set_monitor(name),
+                _ => {}
+            }
+        }
+    }
+
+    /// The panel that is surface `surface`, if it is one.
+    pub fn panel(&self, screen: (f32, f32), surface: SurfaceId) -> Option<&Panel> {
+        match self.pieces(screen).get(surface.0).copied() {
+            Some(Piece::Panel(p)) => Some(p),
+            _ => None,
+        }
+    }
+
+    /// The place among the panels of the panel that is surface `surface`.
+    pub fn panel_index(&self, screen: (f32, f32), surface: SurfaceId) -> Option<usize> {
+        let p = self.panel(screen, surface)?;
+        self.panels.iter().position(|q| std::ptr::eq(q, p))
+    }
+
+    /// The surface of the panel at place `index` among the panels.
+    pub fn panel_surface(&self, screen: (f32, f32), index: usize) -> Option<SurfaceId> {
+        let panel = self.panels.get(index)?;
+        (self.pieces(screen).iter())
+            .position(|piece| matches!(piece, Piece::Panel(p) if std::ptr::eq(*p, panel)))
+            .map(SurfaceId)
+    }
+
+    /// The frame and the bar as one shape, and the tiles it is drawn in, on
+    /// a monitor `screen` large.
+    pub fn layout(&self, screen: (f32, f32)) -> Option<frame::Layout> {
+        let f = self.frame.as_ref()?;
+        Some(frame::Layout::new(screen, f, &self.panels))
+    }
+
+    /// In the order the engine makes their surfaces, which is also the
+    /// order they stack in: the frame first, under the panels. The shell's
+    /// own surfaces, such as the figures in the corner, come after these.
+    pub fn pieces(&self, screen: (f32, f32)) -> Vec<Piece<'_>> {
+        let mut pieces: Vec<_> = (self.layout(screen))
+            .map(|l| l.tiles.into_iter().map(Piece::Tile).collect())
+            .unwrap_or_default();
+        pieces.extend(self.panels.iter().map(Piece::Panel));
+        if let Some(f) = &self.frame {
+            for edge in [Anchor::Top, Anchor::Right, Anchor::Bottom, Anchor::Left] {
+                let inside: f32 = (self.panels.iter())
+                    .filter(|p| p.anchor == edge && p.along_edge())
+                    .map(|p| p.inset() + p.gap + p.thickness)
+                    .sum();
+                // At least the frame, which a panel without a gap covers.
+                let room = f.width.max(inside);
+                if room > 0.0 {
+                    pieces.push(Piece::Room(edge, room));
+                }
+            }
+        }
+        if self.corners.radius > 0.0 {
+            for toward in frame::CORNERS {
+                pieces.push(Piece::Corner(toward, self.corners));
+            }
+        }
+        pieces
+    }
+}
+
+impl Piece<'_> {
+    pub fn surface(&self, screen: (f32, f32)) -> SurfaceSpec {
+        let (t, b, l, r) = (
+            engine::Anchor::TOP,
+            engine::Anchor::BOTTOM,
+            engine::Anchor::LEFT,
+            engine::Anchor::RIGHT,
+        );
+        match *self {
+            Piece::Panel(p) => p.surface(screen),
+            // From the monitor's corner: with an exclusive zone of -1, no
+            // room another surface keeps moves it.
+            // Its edges rounded, rather than its corner and size cut short:
+            // at a scale, the monitor's far edges are a fraction, and the
+            // tiles along them would stop a pixel short of it.
+            Piece::Tile(tile) => {
+                let [p0, p1] = tile.rect.map(|p| Point::new(p.x.round(), p.y.round()));
+                SurfaceSpec {
+                    name: "frame",
+                    layer: Layer::Top,
+                    anchor: t | l,
+                    size: ((p1.x - p0.x) as u32, (p1.y - p0.y) as u32),
+                    exclusive: -1,
+                    margin: (p0.y as i32, 0, 0, p0.x as i32),
+                    input: false,
+                    gpu: false,
+                }
+            }
+            // One pixel: the room it keeps doesn't depend on its size.
+            Piece::Room(edge, room) => SurfaceSpec {
+                name: "room",
+                layer: Layer::Top,
+                anchor: edge.into(),
+                size: (1, 1),
+                exclusive: room.ceil() as i32,
+                margin: (0, 0, 0, 0),
+                input: false,
+                gpu: false,
+            },
+            // On the top layer, which goes under a fullscreen window by
+            // itself, made after the frame and the panels so that they lie
+            // over them. The overlay layer shows over such a window, and a
+            // surface there that shows even nothing keeps Hyprland from
+            // passing the window straight to the monitor (its
+            // `solitaryBlockedBy` says "other overlays").
+            Piece::Corner((x, y), c) => {
+                let side = c.radius.ceil() as u32;
+                SurfaceSpec {
+                    name: "corner",
+                    layer: if c.over_fullscreen {
+                        Layer::Overlay
+                    } else {
+                        Layer::Top
+                    },
+                    anchor: (if x > 0.0 { l } else { r }) | (if y > 0.0 { t } else { b }),
+                    size: (side, side),
+                    exclusive: -1,
+                    margin: (0, 0, 0, 0),
+                    input: false,
+                    gpu: false,
+                }
+            }
+        }
+    }
+}

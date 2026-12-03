@@ -1,4 +1,5 @@
-use super::{Shape, clipped, round_union, rounded_box};
+use super::sdf::{clipped, round_union, rounded_box};
+use super::{Shape, center_half, longer, merged, stretch};
 use crate::scene::{Point, Rgba};
 
 /// The space between a rectangle's edge and a rounded rectangle inside it,
@@ -45,24 +46,6 @@ pub struct Joined {
     pub blend: f32,
 }
 
-fn center_half([p0, p1]: [Point; 2]) -> (Point, Point) {
-    (
-        Point::new((p0.x + p1.x) / 2.0, (p0.y + p1.y) / 2.0),
-        Point::new((p1.x - p0.x) / 2.0, (p1.y - p0.y) / 2.0),
-    )
-}
-
-fn longer(a: Option<[f32; 2]>, b: Option<[f32; 2]>) -> Option<[f32; 2]> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(if a[1] - a[0] >= b[1] - b[0] { a } else { b }),
-        (a, b) => a.or(b),
-    }
-}
-
-fn stretch(a: f32, b: f32) -> Option<[f32; 2]> {
-    (a <= b).then_some([a, b])
-}
-
 impl Rim {
     fn ring(&self, p: Point) -> f32 {
         let (oc, oh) = center_half(self.outer);
@@ -92,10 +75,7 @@ impl Rim {
             }
             stretch(j.p0.x + d, j.p1.x - d)
         });
-        match (ring, joined) {
-            (Some([a, b]), Some([e, f])) if a <= f && e <= b => Some([a.min(e), b.max(f)]),
-            (s, t) => longer(s, t),
-        }
+        merged(ring, joined)
     }
 
     /// The stretch of row `y` at least `h` outside the shape before inset,

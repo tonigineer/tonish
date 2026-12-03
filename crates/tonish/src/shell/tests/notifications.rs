@@ -1,0 +1,492 @@
+//! The notifications' column as the shell shows it, on DP-1 and DP-3: on
+//! which monitor and where it hangs, its time, the pointer on it, what a
+//! press on it does, and when it lets a notification out.
+
+use std::time::Duration;
+
+use engine::{Anchor, Layer};
+use jiff::Zoned;
+
+use super::*;
+use crate::shell::hover::HOVER;
+use crate::widgets::notifications::column::{self, Hit, LINGER};
+use crate::widgets::notifications::server::{
+    self, Notification, Reason, Serving, Signal, Timeout, Urgency,
+};
+use crate::widgets::notifications::{NAME, Quiet, set_dnd};
+
+/// The bell on the bar near its end, with room to its right that keeps
+/// the column from the bar's end.
+const BELL: &str = r#"return { widgets = { left = {}, center = {}, right = { "notifications", "spacer", "clock" } },
+    spacer = { width = 300 } }"#;
+
+/// Settings `source` on DP-1 and DP-3, tonish serving the notifications.
+fn serving(source: &str) -> Shell {
+    let mut shell = Shell::new(source.into());
+    shell.surfaces(&output(1, "DP-1"));
+    shell.surfaces(&output(2, "DP-3"));
+    server::serve_as(Serving::Yes);
+    shell.to_redraw();
+    shell.to_reshape();
+    shell
+}
+
+/// From Mail, saying `summary`.
+fn note(summary: &str) -> Notification {
+    server::sample("Mail", summary)
+}
+
+/// `n` sent, as the shell hears of it at the next nudge.
+fn sent(shell: &mut Shell, n: Notification) -> u32 {
+    let id = server::stand_in(0, n);
+    shell.to_redraw();
+    id
+}
+
+fn column(shell: &mut Shell) -> &mut column::Column {
+    shell.column.as_mut().expect("the column shows")
+}
+
+/// The column's frames on monitor `id` at 60 Hz for `seconds`, for as long
+/// as it is listed there.
+fn play_column(shell: &mut Shell, id: OutputId, seconds: f32) {
+    let start = Instant::now();
+    for i in 0..=(seconds * 60.0) as u32 {
+        let specs = specs(shell, id);
+        let Some(si) = specs.iter().position(|s| s.name == "notifications") else {
+            break;
+        };
+        let size = (specs[si].size.0 as f32, specs[si].size.1 as f32);
+        let mut scene = Scene::new();
+        let mut paint = Paint {
+            scene: &mut scene,
+            size,
+            scale: 1.0,
+            time: start + Duration::from_secs_f32(i as f32 / 60.0),
+        };
+        shell.draw(id, SurfaceId(si), &mut paint);
+    }
+}
+
+/// The topmost point on the column's surface on monitor `id` that is on
+/// `hit`.
+fn point_on(shell: &mut Shell, id: OutputId, hit: Hit) -> (f32, f32) {
+    let size = spec(shell, id, "notifications").unwrap().size;
+    let c = shell.column.as_ref().unwrap();
+    let hang = shell.column_hang(id).unwrap();
+    let size = (size.0 as f32, size.1 as f32);
+    for y in (0..size.1 as u32).step_by(2) {
+        for x in (0..size.0 as u32).step_by(2) {
+            let at = (x as f32 + 0.5, y as f32 + 0.5);
+            if column::hit(c, &hang, size, at) == Some(hit) {
+                return at;
+            }
+        }
+    }
+    panic!("no {hit:?} on the column");
+}
+
+/// A left press on `hit` of the column on monitor `id`.
+fn press(shell: &mut Shell, id: OutputId, hit: Hit) {
+    let at = point_on(shell, id, hit);
+    let on = on(shell, id, "notifications");
+    shell.moved(on, at);
+    shell.pressed(on, at, Button::Left);
+    shell.to_redraw();
+}
+
+/// Where along the monitor the middle of the column's surface on `id` is.
+fn middle(shell: &mut Shell, id: OutputId) -> f32 {
+    let s = spec(shell, id, "notifications").unwrap();
+    s.margin.3 as f32 + s.size.0 as f32 / 2.0
+}
+
+fn due_in(shell: &Shell) -> Option<Duration> {
+    shell
+        .column_due()
+        .map(|at| at.saturating_duration_since(Instant::now()))
+}
+
+// ── Where it hangs ──────────────────────────────────────────────────────────
+
+/// Below the bar's edge, centred on the bell, over every window, taking
+/// the pointer.
+#[test]
+fn a_notification_lists_the_column_under_the_bell_of_the_focused_monitor() {
+    let mut shell = serving(BELL);
+    hyprland("DP-3", &[]);
+    shell.to_redraw();
+    shell.to_reshape();
+    sent(&mut shell, note("Hi"));
+    assert!(shell.to_reshape());
+    assert_eq!(spec(&mut shell, DP1, "notifications"), None);
+    let s = spec(&mut shell, DP3, "notifications").unwrap();
+    let anchor = Anchor::TOP | Anchor::LEFT;
+    assert_eq!(
+        (s.layer, s.anchor, s.margin.0),
+        (Layer::Overlay, anchor, 44)
+    );
+    assert_eq!((s.exclusive, s.input, s.gpu), (-1, true, true));
+    let bell = shell.widget_on(DP3, NAME).unwrap();
+    let bar = spec(&mut shell, DP3, "panel").unwrap();
+    let under = bar.margin.3 as f32 + bell.middle.0;
+    assert!(
+        (middle(&mut shell, DP3) - under).abs() <= 1.0,
+        "{s:?} {under}"
+    );
+    assert_eq!(column(&mut shell).output, DP3);
+}
+
+/// Of the monitor in focus, the first without Hyprland.
+#[test]
+fn without_a_bell_it_hangs_from_the_bar_s_middle() {
+    let mut shell = serving(&clock_and(""));
+    sent(&mut shell, note("Hi"));
+    assert_eq!(column(&mut shell).output, DP1);
+    assert!((middle(&mut shell, DP1) - 960.0).abs() <= 1.0);
+}
+
+#[test]
+fn the_newest_is_at_the_top() {
+    let mut shell = serving(BELL);
+    let first = sent(&mut shell, note("First"));
+    let second = sent(&mut shell, note("Second"));
+    play_column(&mut shell, DP1, 1.0);
+    assert_eq!(column(&mut shell).ids(), [second, first]);
+    let top = point_on(&mut shell, DP1, Hit::Section(second));
+    let below = point_on(&mut shell, DP1, Hit::Section(first));
+    assert!(top.1 < below.1, "{top:?} {below:?}");
+}
+
+/// The rest wait out of sight, and come out as the panel opens, which
+/// lists them all; the column goes back into the bar meanwhile.
+#[test]
+fn past_shown_a_more_pill_opens_the_panel() {
+    let source = BELL.replace("spacer = {", "notifications = { shown = 2 }, spacer = {");
+    let mut shell = serving(&source);
+    let ids: Vec<u32> = (0..3)
+        .map(|i| sent(&mut shell, note(&format!("{i}"))))
+        .collect();
+    play_column(&mut shell, DP1, 1.0);
+    assert_eq!(column(&mut shell).ids().len(), 3);
+    press(&mut shell, DP1, Hit::More);
+    assert!(shell.shows(Content::Widget(NAME)));
+    assert!(column(&mut shell).ids().is_empty());
+    let kept: Vec<u32> = server::history().iter().map(|n| n.id).collect();
+    assert_eq!(kept, [ids[2], ids[1], ids[0]]);
+}
+
+/// The column hangs where the hover would, and says more, so resting on
+/// the bell shows no hover until the column has gone back in.
+#[test]
+fn the_bell_s_hover_stays_in_while_the_column_hangs_from_it() {
+    let mut shell = serving(BELL);
+    sent(&mut shell, note("Hi"));
+    let bar = on(&mut shell, DP1, "panel");
+    let bell = widget_on_bar(&mut shell, NAME);
+    let rest = |shell: &mut Shell| {
+        shell.moved(bar, bell);
+        shell.resting.as_mut().unwrap().since -= HOVER;
+        shell.to_redraw();
+    };
+    rest(&mut shell);
+    assert!(shell.popup.is_none());
+    column(&mut shell).age(Duration::from_secs(5));
+    shell.to_redraw();
+    play_column(&mut shell, DP1, 1.5);
+    assert!(shell.column.is_none());
+    shell.left(bar);
+    rest(&mut shell);
+    assert_eq!(shell.content, Content::Hover(NAME));
+}
+
+// ── Its time ────────────────────────────────────────────────────────────────
+
+/// After `notifications.timeout`, into the bell's panel, which keeps it:
+/// the app hears nothing until it is dismissed there, as tonish keeps
+/// notifications.
+#[test]
+fn it_goes_after_its_timeout_into_the_history() {
+    let mut shell = serving(BELL);
+    let id = sent(&mut shell, note("Hi"));
+    let due = due_in(&shell).unwrap();
+    assert!(due > Duration::from_millis(4900) && due <= Duration::from_secs(5));
+    column(&mut shell).age(Duration::from_secs(5));
+    shell.to_redraw();
+    assert!(column(&mut shell).ids().is_empty());
+    assert!(server::get(id).is_some());
+    assert!(server::told().is_empty());
+    play_column(&mut shell, DP1, 1.5);
+    assert!(shell.column.is_none());
+    assert!(shell.to_reshape());
+    assert_eq!(spec(&mut shell, DP1, "notifications"), None);
+}
+
+#[test]
+fn a_zero_timeout_and_critical_ones_stay() {
+    let mut shell = serving(BELL);
+    let mut n = note("Hi");
+    n.timeout = Timeout::Never;
+    sent(&mut shell, n);
+    let mut n = note("Disk full");
+    (n.urgency, n.timeout) = (Urgency::Critical, Timeout::Never);
+    sent(&mut shell, n);
+    assert_eq!(shell.column_due(), None);
+    column(&mut shell).age(Duration::from_secs(60));
+    shell.to_redraw();
+    assert_eq!(column(&mut shell).ids().len(), 2);
+}
+
+/// Each past its time, as long as the pointer is on the column.
+#[test]
+fn the_pointer_on_the_column_holds_every_section() {
+    let mut shell = serving(BELL);
+    let first = sent(&mut shell, note("First"));
+    sent(&mut shell, note("Second"));
+    play_column(&mut shell, DP1, 1.0);
+    let at = point_on(&mut shell, DP1, Hit::Section(first));
+    let on = on(&mut shell, DP1, "notifications");
+    shell.moved(on, at);
+    column(&mut shell).age(Duration::from_secs(10));
+    shell.to_redraw();
+    assert_eq!(column(&mut shell).ids().len(), 2);
+    assert_eq!(shell.column_due(), None);
+}
+
+#[test]
+fn leaving_gives_each_a_second_at_least() {
+    let mut shell = serving(BELL);
+    let first = sent(&mut shell, note("First"));
+    sent(&mut shell, note("Second"));
+    play_column(&mut shell, DP1, 1.0);
+    let at = point_on(&mut shell, DP1, Hit::Section(first));
+    let on = on(&mut shell, DP1, "notifications");
+    shell.moved(on, at);
+    column(&mut shell).age(Duration::from_secs(10));
+    shell.left(on);
+    let due = due_in(&shell).unwrap();
+    assert!(
+        due > LINGER - Duration::from_millis(100) && due <= LINGER,
+        "{due:?}"
+    );
+    shell.to_redraw();
+    assert_eq!(column(&mut shell).ids().len(), 2);
+    column(&mut shell).age(LINGER);
+    shell.to_redraw();
+    assert!(column(&mut shell).ids().is_empty());
+}
+
+/// Thin as its line is, it drains smoothly enough at that pace, and it
+/// costs no frames once nothing drains, as for a notification that stays.
+#[test]
+fn while_only_its_time_drains_it_takes_30_frames_a_second() {
+    let mut shell = serving(BELL);
+    sent(&mut shell, note("Hi"));
+    let column_on = on(&mut shell, DP1, "notifications");
+    assert!(shell.animating(column_on));
+    assert_eq!(shell.max_fps(column_on), None, "while it swells in");
+    play_column(&mut shell, DP1, 1.0);
+    assert!(shell.animating(column_on));
+    assert_eq!(shell.max_fps(column_on), Some(30.0));
+    let mut shell = serving(BELL);
+    let mut n = note("Hi");
+    n.timeout = Timeout::Never;
+    sent(&mut shell, n);
+    play_column(&mut shell, DP1, 1.0);
+    let column_on = on(&mut shell, DP1, "notifications");
+    assert!(!shell.animating(column_on));
+}
+
+/// Kept by the first monitor's settings, whichever bars hold the bell.
+#[test]
+fn the_history_keeps_as_many_as_the_settings_say() {
+    let source = BELL.replace("spacer = {", "notifications = { history = 1 }, spacer = {");
+    let mut shell = serving(&source);
+    let first = sent(&mut shell, note("First"));
+    let second = sent(&mut shell, note("Second"));
+    column(&mut shell).age(Duration::from_secs(5));
+    shell.to_redraw();
+    let kept: Vec<u32> = server::history().iter().map(|n| n.id).collect();
+    assert_eq!(kept, [second]);
+    assert_eq!(server::told(), [Signal::Closed(first, Reason::Expired)]);
+}
+
+/// Into the history, rather than waiting for a monitor that is gone; the
+/// next comes out on another.
+#[test]
+fn a_monitor_that_goes_takes_its_column_with_it() {
+    let mut shell = serving(BELL);
+    let id = sent(&mut shell, note("Hi"));
+    assert_eq!(column(&mut shell).output, DP1);
+    shell.output_removed(DP1);
+    assert!(shell.column.is_none());
+    assert!(server::get(id).is_some());
+    sent(&mut shell, note("Again"));
+    assert_eq!(column(&mut shell).output, DP3);
+}
+
+// ── A press ─────────────────────────────────────────────────────────────────
+
+/// Its own answer, which mostly shows the app's window; without one, a
+/// click dismisses it.
+#[test]
+fn a_click_invokes_default_and_closes_it() {
+    let mut shell = serving(BELL);
+    let mut n = note("Call");
+    n.default = true;
+    let call = sent(&mut shell, n);
+    play_column(&mut shell, DP1, 1.0);
+    press(&mut shell, DP1, Hit::Section(call));
+    assert_eq!(
+        server::told(),
+        [
+            Signal::Invoked(call, "default".into()),
+            Signal::Closed(call, Reason::Dismissed)
+        ]
+    );
+    assert!(column(&mut shell).ids().is_empty());
+    let plain = sent(&mut shell, note("Hi"));
+    play_column(&mut shell, DP1, 1.0);
+    press(&mut shell, DP1, Hit::Section(plain));
+    assert_eq!(server::told(), [Signal::Closed(plain, Reason::Dismissed)]);
+}
+
+#[test]
+fn an_action_invokes_its_key_and_a_resident_one_stays() {
+    let mut shell = serving(BELL);
+    let mut n = note("Call");
+    n.actions = vec![("answer".into(), "Answer".into())];
+    let call = sent(&mut shell, n.clone());
+    play_column(&mut shell, DP1, 1.0);
+    press(&mut shell, DP1, Hit::Action(call, 0));
+    assert_eq!(
+        server::told(),
+        [
+            Signal::Invoked(call, "answer".into()),
+            Signal::Closed(call, Reason::Dismissed)
+        ]
+    );
+    assert!(column(&mut shell).ids().is_empty());
+    n.resident = true;
+    let resident = sent(&mut shell, n);
+    play_column(&mut shell, DP1, 1.0);
+    press(&mut shell, DP1, Hit::Action(resident, 0));
+    assert_eq!(server::told(), [Signal::Invoked(resident, "answer".into())]);
+    assert_eq!(column(&mut shell).ids(), [resident]);
+}
+
+/// And it is gone from the bell's panel too.
+#[test]
+fn the_x_closes_it_as_dismissed() {
+    let mut shell = serving(BELL);
+    let id = sent(&mut shell, note("Hi"));
+    play_column(&mut shell, DP1, 1.0);
+    let on = on(&mut shell, DP1, "notifications");
+    let at = point_on(&mut shell, DP1, Hit::Close(id));
+    assert_eq!(shell.cursor(on, at), engine::Cursor::Pointer);
+    press(&mut shell, DP1, Hit::Close(id));
+    assert_eq!(server::told(), [Signal::Closed(id, Reason::Dismissed)]);
+    assert!(column(&mut shell).ids().is_empty());
+    assert!(server::history().is_empty());
+}
+
+// ── What comes out ──────────────────────────────────────────────────────────
+
+/// In its place, without a surface of another size where it takes as
+/// much room.
+#[test]
+fn a_replacement_changes_its_section_in_place() {
+    let mut shell = serving(BELL);
+    let first = sent(&mut shell, note("Track 1"));
+    let second = sent(&mut shell, note("Hi"));
+    play_column(&mut shell, DP1, 1.0);
+    shell.to_reshape();
+    server::stand_in(first, note("Track 2"));
+    shell.to_redraw();
+    assert_eq!(column(&mut shell).ids(), [second, first]);
+    assert_eq!(column(&mut shell).summaries(), ["Hi", "Track 2"]);
+    assert!(!shell.to_reshape());
+}
+
+/// Into the bell's panel and its count, out of sight, held back.
+#[test]
+fn do_not_disturb_keeps_a_normal_one_in_and_lets_a_critical_one_out() {
+    let mut shell = serving(BELL);
+    set_dnd(Some(Quiet::Stopped.from(&Zoned::now())));
+    let normal = sent(&mut shell, note("Hi"));
+    assert!(shell.column.is_none());
+    assert!(server::get(normal).is_some_and(|n| n.held));
+    assert_eq!(server::unseen(), (1, 0));
+    let mut n = note("Disk full");
+    n.urgency = Urgency::Critical;
+    let critical = sent(&mut shell, n);
+    assert_eq!(column(&mut shell).ids(), [critical]);
+    assert!(server::get(critical).is_some_and(|n| !n.held));
+}
+
+/// On the monitor in focus, which shows a game or a video; those kept in
+/// are held back, as under Do not disturb.
+#[test]
+fn over_a_fullscreen_window_only_critical_ones_come_out() {
+    let mut shell = serving(BELL);
+    hyprland("DP-1", &["DP-1"]);
+    shell.to_redraw();
+    let normal = sent(&mut shell, note("Hi"));
+    assert!(shell.column.is_none());
+    assert!(server::get(normal).is_some_and(|n| n.held));
+    let mut n = note("Disk full");
+    n.urgency = Urgency::Critical;
+    let critical = sent(&mut shell, n);
+    assert_eq!(column(&mut shell).ids(), [critical]);
+    assert_eq!(column(&mut shell).output, DP1);
+}
+
+/// It lists them already, a critical one too.
+#[test]
+fn with_the_panel_open_nothing_comes_out() {
+    let mut shell = serving(BELL);
+    assert_eq!(shell.message("notifications open").text, "ok");
+    let mut n = note("Disk full");
+    n.urgency = Urgency::Critical;
+    let id = sent(&mut shell, n);
+    assert!(shell.column.is_none());
+    assert!(server::get(id).is_some());
+}
+
+/// Under Do not disturb too: the panel shows it as it comes, so that it
+/// waits for no one.
+#[test]
+fn one_kept_in_while_the_panel_shows_is_not_held_back() {
+    let mut shell = serving(BELL);
+    set_dnd(Some(Quiet::Stopped.from(&Zoned::now())));
+    assert_eq!(shell.message("notifications open").text, "ok");
+    let id = sent(&mut shell, note("Hi"));
+    assert!(shell.column.is_none());
+    assert!(server::get(id).is_some_and(|n| !n.held));
+}
+
+/// So that no frame shows it cut short: as deep as both at once, before
+/// the new one has swelled in at all, and as deep as one only once the
+/// other has closed up.
+#[test]
+fn the_surface_grows_before_a_section_comes_and_shrinks_after_it_goes() {
+    let mut shell = serving(BELL);
+    let first = sent(&mut shell, note("First"));
+    play_column(&mut shell, DP1, 1.0);
+    let one = spec(&mut shell, DP1, "notifications").unwrap().size.1;
+    let mut n = note("Second");
+    n.body = "A body of two lines, or of one at least, that the first lacks".into();
+    let second = sent(&mut shell, n);
+    assert!(shell.to_reshape());
+    let both = spec(&mut shell, DP1, "notifications").unwrap().size.1;
+    assert!(both > one + one / 2, "{one} {both}");
+    play_column(&mut shell, DP1, 1.0);
+    press(&mut shell, DP1, Hit::Close(first));
+    play_column(&mut shell, DP1, 0.05);
+    let closing = spec(&mut shell, DP1, "notifications").unwrap().size.1;
+    assert_eq!(closing, both, "while the first closes up");
+    play_column(&mut shell, DP1, 1.5);
+    let left = spec(&mut shell, DP1, "notifications").unwrap().size.1;
+    assert!((left as i64 - (both - one) as i64).abs() <= 1, "{left}");
+    assert_eq!(column(&mut shell).ids(), [second]);
+}

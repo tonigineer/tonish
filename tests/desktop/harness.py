@@ -5,6 +5,9 @@ monitors or with scaling show up.
 """
 
 import array
+import contextlib
+import dataclasses
+import datetime
 import itertools
 import json
 import os
@@ -13,15 +16,26 @@ import socket
 import struct
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 from types import MappingProxyType
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 # Linux's input-event-codes.h.
 BTN_LEFT = 0x110
 TONISH = Path(os.environ.get("TONISH", ROOT / "target/release/tonish"))
 OUT = Path(__file__).resolve().parent / "out"
+# As `Theme::builtin` has them, which no test's settings change.
+SURFACE = (0x11, 0x13, 0x18)
+PRIMARY = (0xC9, 0xA9, 0x6E)
+OUTLINE = (0x3A, 0x3E, 0x48)
+# The class of the settings' window, as `shell/window.rs` names it behind the
+# engine's prefix: users' window rules match it, so a test that finds the
+# window by it also holds the name still.
+SETTINGS = "tonish-settings"
 
 SWAY = """\
 output HEADLESS-2 mode 3840x2160@60Hz scale 2 position 0 0
@@ -35,6 +49,15 @@ exec sh -c 'printf %s "$WAYLAND_DISPLAY" > {dir}/display'
 def near(a, b, by=6):
     """Scaling blurs edges by a few steps, hence the tolerance."""
     return len(a) == len(b) and all(abs(x - y) <= by for x, y in zip(a, b, strict=True))
+
+
+def clear_of_the_minute():
+    """The clock draws the bar again at the turn of each minute, which a test
+    that counts the bar's draws would count as its own: near the turn, this
+    waits until it has passed."""
+    second = datetime.datetime.now().second
+    if second >= 55:
+        time.sleep(61 - second)
 
 
 def wait_for(cond, seconds=3.0, step=0.02):
@@ -149,6 +172,21 @@ class VirtualPointer(Client):
         self.request(self.device, 4, b"")
         list(self.roundtrip())
 
+    def scroll(self, pixels=0, notches=0):
+        """Down, or up where negative: by `pixels`, as two fingers on a
+        touchpad do, or by a wheel's `notches`, each the 15 pixels
+        compositors pass a notch on as."""
+        source, value = (1, pixels) if pixels else (0, notches * 15)  # finger, wheel
+        self.request(self.device, 5, u32(source))  # axis_source
+        fixed = struct.pack("<i", round(value * 256))
+        if notches:
+            # axis_discrete, vertical, with the notches counted
+            self.request(self.device, 7, u32(0, 0) + fixed + struct.pack("<i", notches))
+        else:
+            self.request(self.device, 3, u32(0, 0) + fixed)  # axis, vertical
+        self.request(self.device, 4, b"")  # frame
+        list(self.roundtrip())
+
 
 class VirtualKeyboard(Client):
     """A keyboard for the headless seat, with the standard evdev keymap, so
@@ -165,7 +203,38 @@ class VirtualKeyboard(Client):
         b" };\0"
     )
     # Linux's input-event-codes.h.
-    KEYS = MappingProxyType({"Escape": 1})
+    KEYS = MappingProxyType(
+        {
+            "Escape": 1,
+            "BackSpace": 14,
+            "Tab": 15,
+            "Return": 28,
+            "Up": 103,
+            "Left": 105,
+            "End": 107,
+            "Down": 108,
+        }
+    )
+    # The characters a US layout types, by their key's code, and whether
+    # with Shift: its rows from the digits down, from their first key.
+    ROWS = (
+        ("1234567890-=", "!@#$%^&*()_+", 2),
+        ("qwertyuiop", "QWERTYUIOP", 16),
+        ("asdfghjkl;", "ASDFGHJKL:", 30),
+        ("zxcvbnm,./", "ZXCVBNM<>?", 44),
+    )
+    CHARS = MappingProxyType(
+        {" ": (57, False)}
+        | {
+            c: (first + i, shift)
+            for plain, shifted, first in ROWS
+            for shift, keys in ((False, plain), (True, shifted))
+            for i, c in enumerate(keys)
+        }
+    )
+    # Shift's and Control's bits in the keymap's modifiers.
+    SHIFT = 1
+    CONTROL = 4
 
     def __init__(self, env):
         super().__init__(env)
@@ -183,22 +252,99 @@ class VirtualKeyboard(Client):
             self.request(self.device, 0, body, fds=[keymap.fileno()])
             list(self.roundtrip())
 
-    def key(self, name):
-        code = self.KEYS[name]
-        for state in (1, 0):
-            self.request(self.device, 1, u32(0, code, state))
+    def key(self, name, shift=False, control=False):
+        code = self.KEYS[name] if name in self.KEYS else self.CHARS[name][0]
+        self._press(code, shift, control)
         list(self.roundtrip())
+
+    def type(self, text):
+        for c in text:
+            self._press(*self.CHARS[c])
+        list(self.roundtrip())
+
+    def hold(self, mods):
+        """`mods` held from now on, such as `SHIFT`, or 0 for none."""
+        self._modifiers(mods)
+        list(self.roundtrip())
+
+    def _press(self, code, shift, control=False):
+        mods = (self.SHIFT if shift else 0) | (self.CONTROL if control else 0)
+        if mods:
+            self._modifiers(mods)
+        for state in (1, 0):
+            self.request(self.device, 1, u32(0, code, state))  # key
+        if mods:
+            self._modifiers(0)
+
+    def _modifiers(self, mods):
+        # Modifiers as the compositor passes them on, which is what tonish's
+        # layout state reads, rather than as keys of their own.
+        self.request(self.device, 2, u32(mods, 0, 0, 0))
+
+
+class IdleNotification(Client):
+    """The seat's idleness as an idle daemon such as swayidle hears of it,
+    through ext-idle-notify: idle `timeout` milliseconds after the last
+    input, unless an idle inhibitor holds it awake."""
+
+    def __init__(self, env, timeout):
+        super().__init__(env)
+        seat = self.bind("wl_seat", 1)
+        notifier = self.bind("ext_idle_notifier_v1", 1)
+        self.notification = next(self.ids)
+        # get_idle_notification, which honours inhibitors, as
+        # get_input_idle_notification would not.
+        self.request(notifier, 1, u32(self.notification, timeout, seat))
+        list(self.roundtrip())
+
+    def told(self, seconds):
+        """What sway tells within `seconds`, in order: "idled" and
+        "resumed"."""
+        told = []
+        deadline = time.monotonic() + seconds
+        while (left := deadline - time.monotonic()) > 0:
+            self.sock.settimeout(left)
+            try:
+                sender, opcode, _ = self.read()
+            except TimeoutError:
+                break
+            if sender == self.notification:
+                told.append(("idled", "resumed")[opcode])
+        self.sock.settimeout(None)
+        return told
+
+
+@dataclasses.dataclass(frozen=True)
+class Pixels:
+    """A screenshot, so that a test that reads several points takes one, and
+    reads them all from one frame."""
+
+    width: int
+    data: bytes
+
+    def row(self, y, x0, x1):
+        return self.data[(y * self.width + x0) * 3 : (y * self.width + x1) * 3]
+
+    def at(self, x, y):
+        return tuple(self.row(y, x, x + 1))
 
 
 class Desktop:
-    def __init__(self, *args, hardware=False):
+    def __init__(self, *args, hardware=False, program=TONISH, setup=None):
         """`args` go to tonish, such as `--disable-gpu`. With `hardware`,
         sway composites on this machine's GPU, which makes tonish draw on it
         too: EGL takes the GPU only from a compositor that shares buffers on
-        it, and Mesa's software renderer otherwise."""
+        it, and Mesa's software renderer otherwise. `program` is the tonish
+        to run, a copy for a test that installs over it. `setup` is called
+        with the desktop before tonish starts, for what tonish finds as it
+        starts, such as `session_bus` or `stand_in`."""
+        self.program = program
         self.dir = Path(tempfile.mkdtemp(prefix="tonish-test-"))
         self.pointer = None
         self.keyboard = None
+        # What ends what `setup` started, which close() calls after tonish
+        # and sway have ended.
+        self.ends = []
         home, run = self.dir / "home", self.dir / "run"
         (home / ".config").mkdir(parents=True)
         run.mkdir(mode=0o700)
@@ -242,10 +388,20 @@ class Desktop:
         # The engine at debug, so that tests can count draws and a failure
         # shows them, unless TONISH_LOG asks for another level, such as
         # engine=trace for every pointer motion.
+        # On sway's software renderer, EGL can only be Mesa's, which tonish
+        # would otherwise leave out on a machine whose GPUs are all NVIDIA's.
+        vendors = {}
+        mesa = sorted(Path("/usr/share/glvnd/egl_vendor.d").glob("*mesa*.json"))
+        if not hardware and mesa:
+            vendors["__EGL_VENDOR_LIBRARY_FILENAMES"] = str(mesa[0])
+        if setup is not None:
+            setup(self)
         self.tonish = subprocess.Popen(
-            [str(TONISH), *args],
+            [str(program), *args],
             env=dict(
-                self.env, TONISH_LOG=os.environ.get("TONISH_LOG", "engine=debug,info")
+                self.env,
+                TONISH_LOG=os.environ.get("TONISH_LOG", "engine=debug,info"),
+                **vendors,
             ),
             stdout=self.log,
             stderr=subprocess.STDOUT,
@@ -268,6 +424,24 @@ class Desktop:
             text=True,
             timeout=10,
             check=False,
+        )
+
+    def msg(self, *args):
+        """The answer to a `tonish msg` that must succeed: `run_tonish` for
+        one that may fail."""
+        sent = self.run_tonish("msg", *args)
+        assert sent.returncode == 0, sent.stderr
+        return sent.stdout.strip()
+
+    def configure(self, text):
+        """After `wait_for_panels`, so that the watch sees the write, and
+        until tonish has read it, by the count of its reloads, since an
+        earlier write in the same test logged the same line."""
+        self.wait_for_panels()
+        before = self.logged().count("settings changed")
+        self.settings.write_text(text + "\n")
+        assert wait_for(lambda: self.logged().count("settings changed") > before), (
+            self.logged()
         )
 
     def wait_for_panels(self):
@@ -300,88 +474,329 @@ class Desktop:
             out.append((r["x"] - o["x"], r["y"] - o["y"], r["width"], r["height"]))
         return out
 
-    def pixels(self):
-        """Captured at scale 1, so that tests address pixels in logical coordinates."""
-        ppm = subprocess.run(
-            ["grim", "-o", "HEADLESS-2", "-s", "1", "-t", "ppm", "-"],
+    def wait_for_workspaces(self, want):
+        assert wait_for(lambda: self.workspaces() == want), (
+            f"room for windows: {self.workspaces()}, wanted {want}"
+        )
+
+    def wait_for_exit(self, status=0):
+        """A clean one, with 0, unless the test expects another."""
+        assert wait_for(lambda: self.tonish.poll() is not None), "tonish still runs"
+        assert self.tonish.returncode == status, self.logged()
+
+    def end_sway(self):
+        """Killed, as a compositor ends when it crashes, rather than ended:
+        tonish must then end on its own, with 1 and the reason, and without
+        leaving its socket file behind."""
+        self.sway.kill()
+        self.sway.wait(5)
+        self.wait_for_exit(1)
+        logged = self.logged()
+        assert "tonish: lost the connection to the compositor" in logged, logged
+        assert not self.socket.exists(), "the socket file was left behind"
+
+    def _grim(self, *args):
+        return subprocess.run(
+            ["grim", "-o", "HEADLESS-2", *args],
             env=self.env,
             capture_output=True,
             check=False,
         ).stdout
+
+    def pixels(self, scale=1):
+        """Captured at scale 1, so that tests address pixels in logical
+        coordinates, or at another, such as the monitor's 2, for what lies
+        between two logical pixels."""
+        ppm = self._grim("-s", str(scale), "-t", "ppm", "-")
         if not ppm.startswith(b"P6"):
-            return 0, b""
+            return Pixels(0, b"")
         _, rest = ppm.split(b"\n", 1)
         size, rest = rest.split(b"\n", 1)
         _, rest = rest.split(b"\n", 1)  # grim always writes 255 as the maximum value
-        return int(size.split()[0]), rest
+        return Pixels(int(size.split()[0]), rest)
 
     def at(self, x, y):
-        w, px = self.pixels()
-        i = (y * w + x) * 3
-        return tuple(px[i : i + 3])
+        return self.pixels().at(x, y)
+
+    def open_window(self, color):
+        """A terminal's window, filled with `color`, as (r, g, b), from foot
+        or kitty, whichever is installed, since sway brings no app of its
+        own; skips the test without either."""
+        hex_color = "".join(f"{c:02x}" for c in color)
+        if shutil.which("foot"):
+            # foot 1.28 removed `[colors]`, which 1.26 replaced with
+            # `[colors-dark]`, the one a foot without a theme set shows;
+            # given the old name, it shows its own background.
+            command = f"foot -o colors-dark.background={hex_color}"
+        elif shutil.which("kitty"):
+            command = (
+                f"kitty --config NONE -o background=#{hex_color}"
+                " -o linux_display_server=wayland"
+            )
+        else:
+            pytest.skip("needs foot or kitty for a window")
+        self.swaymsg("exec", command)
+        self.wait_for_color((960, 540), color, seconds=15)
+
+    def window(self, app_id):
+        """The window of class `app_id` as sway's tree has it, which holds a
+        window once it has drawn its first frame; None while there is none."""
+        tree = subprocess.run(
+            ["swaymsg", "-t", "get_tree", "-r"],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+        nodes = [json.loads(tree or "{}")]
+        while nodes:
+            node = nodes.pop()
+            if node.get("app_id") == app_id:
+                return node
+            nodes += node.get("nodes", []) + node.get("floating_nodes", [])
+        return None
+
+    def within(self, app_id, x, y):
+        """Where `x`, `y` from the top-left corner of what the window of
+        class `app_id` draws are in the layout, wherever sway has put the
+        window: tiled, floating, or under a title bar, should sway be set
+        to draw one, which is no part of what the window draws."""
+        node = self.window(app_id)
+        assert node is not None, f"no window {app_id}"
+        rect, inner = node["rect"], node["window_rect"]
+        return rect["x"] + inner["x"] + x, rect["y"] + inner["y"] + y
+
+    def open_settings(self, at=(800, 20)):
+        """A right-click on the bar at `at`, which on the shipped bar of
+        the left monitor is clear of its widgets, and the settings' window
+        ready for a click or a key."""
+        self.wait_for_panels()
+        seen = len(self.logged())
+        self.click(*at, "BTN_RIGHT")
+        self.settings_ready(seen)
+
+    def settings_ready(self, seen=0):
+        """Until the settings' window is there, has the keyboard, which sway
+        gives a new window a moment after it shows, so that a key before
+        that goes elsewhere, and is drawn at the size sway gave it: its
+        first frame is at a size of its own. `seen` is how much of the log
+        was there before the settings were asked for, where a window before
+        this one logged the same."""
+        assert wait_for(lambda: self.window(SETTINGS) is not None), self.logged()
+        entered = "keyboard entered on=Some(Window)"
+        assert wait_for(lambda: entered in self.logged()[seen:]), self.logged()
+        size = self.window(SETTINGS)["window_rect"]
+        self.settings_sized(size["width"], size["height"], seen)
+
+    def settings_sized(self, width, height, seen=0):
+        """Until the settings' window has heard, after `seen` of the log,
+        that it is `width` by `height`, and has drawn itself at that size
+        and come to rest, which is the size a click then lands in."""
+        told = f"window configured size=({width}, {height})"
+
+        def drawn():
+            log = self.logged()[seen:]
+            at = log.rfind(told)
+            return at >= 0 and self.drew_lines("window", text=log[at:])
+
+        assert wait_for(drawn), self.logged()
+        self.wait_until_still("window")
+
+    def wait_for_color(self, point, color, present=True, seconds=3.0):
+        """A failure names the pixel this saw last, rather than one from a new
+        screenshot, which may show another frame."""
+        pixel = None
+
+        def shows():
+            nonlocal pixel
+            pixel = self.at(*point)
+            return near(pixel, color) == present
+
+        missed = "not near" if present else "near"
+        assert wait_for(shows, seconds), f"at {point}: {pixel}, {missed} {color}"
+
+    def assert_color(self, point, color, present=True):
+        self.wait_for_color(point, color, present, seconds=0)
+
+    def covered(self, box, color):
+        """Whether every pixel in `box`, from its left and top to its right
+        and bottom, is `color`: for what draws differently from one machine
+        to another, such as an icon from the icon theme, which shows in
+        some pixel there but no one pixel can be named."""
+        x0, y0, x1, y1 = box
+        px = self.pixels()
+        return all(
+            near(px.at(x, y), color) for y in range(y0, y1) for x in range(x0, x1)
+        )
+
+    def drew_lines(self, surface=None, on=None, gpu_thread=False, text=None):
+        """The draws in the log, or in `text`, a part of it: of every surface
+        or of one, such as "0" for the bar, "popup" or "window", and drawn
+        `on` "cpu" or "gpu". With `gpu_thread`, only those the GPU's thread
+        shows, without the frames drawn into shared memory."""
+        parts = ["engine::gles: drew monitor=" if gpu_thread else "drew monitor="]
+        if surface is not None:
+            parts.append(f" surface={surface} ")
+        if on is not None:
+            parts.append(f" on={on} ")
+        lines = (self.logged() if text is None else text).splitlines()
+        return [line for line in lines if all(part in line for part in parts)]
 
     def draws(self, surface=None):
-        """Of every surface, or of one, such as "0" for the bar or "popup"."""
-        lines = [line for line in self.logged().splitlines() if "drew monitor=" in line]
-        if surface is not None:
-            lines = [line for line in lines if f" surface={surface} " in line]
-        return len(lines)
+        return len(self.drew_lines(surface))
+
+    def drawing(self, surface, since):
+        """Seconds from the first of the surface's draws after its `since`th
+        to its last: how long an animation ran, which a count of its frames
+        can't tell on a runner that draws fewer of them a second."""
+        stamps = [
+            float(line.split()[0].removesuffix("s"))
+            for line in self.drew_lines(surface)[since:]
+        ]
+        return stamps[-1] - stamps[0] if stamps else 0.0
+
+    def still(self, surface="popup"):
+        """Whether the surface draws nothing for 0.3 s, longer than any pause
+        between two of its frames."""
+        before = self.draws(surface)
+        time.sleep(0.3)
+        return self.draws(surface) == before
+
+    def wait_until_still(self, surface="popup", seconds=3.0):
+        assert wait_for(lambda: self.still(surface), seconds), self.logged()
+
+    def memory(self):
+        """tonish's anonymous memory in kB, `RssAnon`, which holds what it
+        loads, such as fonts' faces, and leaves out the shared memory it
+        draws into and the files it maps."""
+        status = Path(f"/proc/{self.tonish.pid}/status").read_text()
+        line = next(line for line in status.splitlines() if line.startswith("RssAnon:"))
+        return int(line.split()[1])
+
+    def fontconfig(self, *args):
+        """What a fontconfig tool, such as `fc-list`, answers in the desktop's
+        environment, as tonish sees the fonts: its fresh `HOME` has none of
+        the user's own."""
+        return subprocess.run(
+            args, env=self.env, capture_output=True, text=True, check=False
+        ).stdout
 
     def hide_hud(self):
         """The figures in the top left corner change with every run and cover
         what is under them, which tests of how panels look must not see."""
-        sent = self.run_tonish("msg", "hud")
-        assert sent.stdout.strip() == "hidden", sent.stdout + sent.stderr
+        assert self.msg("hud") == "hidden"
 
     def swaymsg(self, *args):
         subprocess.run(
             ["swaymsg", *args], env=self.env, capture_output=True, check=True
         )
 
+    def _pointer(self):
+        if self.pointer is None:
+            self.pointer = VirtualPointer(self.env)
+            self.wait_for_log("pointer added")
+        return self.pointer
+
     def click(self, x, y, button):
         """At `x`, `y` in the layout's logical pixels, with a button as Linux
         names it, such as BTN_RIGHT."""
-        if self.pointer is None:
-            self.pointer = VirtualPointer(self.env)
-            assert wait_for(lambda: "pointer added" in self.logged()), self.logged()
+        self._pointer()
         self.swaymsg("seat", "-", "cursor", "set", str(x), str(y))
         self.swaymsg("seat", "-", "cursor", "press", button)
         self.swaymsg("seat", "-", "cursor", "release", button)
 
+    def move(self, x, y):
+        """Moves the pointer to `x`, `y` without a button, as a hand does,
+        which a warp does not: sway tells no surface of a warp."""
+        self._pointer().move_to(x, y)
+
+    def scroll(self, x, y, pixels=0, notches=0):
+        """With the pointer moved to `x`, `y` first, which a scroll goes to
+        the surface under, as `VirtualPointer.scroll` scrolls."""
+        pointer = self._pointer()
+        pointer.move_to(x, y)
+        pointer.scroll(pixels, notches)
+
     def drag(self, points, seconds=0.5):
         """Presses the left button at the first point, moves through the
         others in even steps over `seconds`, and lets go at the last."""
-        if self.pointer is None:
-            self.pointer = VirtualPointer(self.env)
-            assert wait_for(lambda: "pointer added" in self.logged()), self.logged()
-        self.pointer.move_to(*points[0])
-        self.pointer.button(BTN_LEFT, True)
+        pointer = self._pointer()
+        pointer.move_to(*points[0])
+        pointer.button(BTN_LEFT, True)
         for x, y in points[1:]:
             time.sleep(seconds / max(len(points) - 1, 1))
-            self.pointer.move_to(x, y)
-        self.pointer.button(BTN_LEFT, False)
+            pointer.move_to(x, y)
+        pointer.button(BTN_LEFT, False)
 
-    def key(self, name):
-        """A key by its xkb name, such as Escape, pressed and let go."""
-        self.keyboard.key(name)
+    def key(self, name, shift=False, control=False):
+        """A key by its xkb name, such as Escape, or by the character it
+        types on a US layout, pressed and let go, with Shift held where
+        `shift` and Control where `control`."""
+        self.keyboard.key(name, shift, control)
+
+    def type(self, text):
+        """`text` typed on a US layout, Shift held for the characters that
+        need it."""
+        self.keyboard.type(text)
+
+    @contextlib.contextmanager
+    def holding_shift(self):
+        """Shift held, without a key, for what the pointer does meanwhile,
+        as a hand holds it while it turns the wheel."""
+        self.keyboard.hold(VirtualKeyboard.SHIFT)
+        try:
+            yield
+        finally:
+            self.keyboard.hold(0)
 
     def wait_for_gpu(self):
-        """Until the GPU has taken over the panels of both monitors, which
-        it does with a draw of each."""
-        assert wait_for(lambda: self.logged().count("on=gpu") >= 2), self.logged()
+        """Until the GPU has taken over the bars of both monitors, which it
+        does with a draw of each. The bars' own draws, since the figures in
+        the corner draw on the GPU too, and may get there first."""
+        assert wait_for(lambda: len(self.drew_lines("0", on="gpu")) >= 2), self.logged()
 
     def shot(self, name):
         OUT.mkdir(exist_ok=True)
-        subprocess.run(
-            ["grim", "-o", "HEADLESS-2", "-s", "0.5", str(OUT / f"{name}.png")],
-            env=self.env,
-            capture_output=True,
-            check=False,
-        )
+        self._grim("-s", "0.5", str(OUT / f"{name}.png"))
 
     def logged(self):
         self.log.flush()
         return (self.dir / "tonish.log").read_text()
+
+    def wait_for_log(self, text, count=None, seconds=3.0):
+        """With `count`, until the log holds `text` exactly that many times,
+        since a test that counts, such as the grabs of one popup, would miss
+        one too many otherwise."""
+
+        def held():
+            log = self.logged()
+            return text in log if count is None else log.count(text) == count
+
+        assert wait_for(held, seconds), self.logged()
+
+    def assert_not_logged(self, text, seconds):
+        """Watching for `seconds`, since tonish logs what it does some time
+        after what makes it do it."""
+        assert not wait_for(lambda: text in self.logged(), seconds), self.logged()
+
+    def bus_has(self, name):
+        """Whether `name` has an owner on the session bus `session_bus` made."""
+        asked = subprocess.run(
+            [
+                "dbus-send",
+                "--session",
+                "--print-reply",
+                "--dest=org.freedesktop.DBus",
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus.NameHasOwner",
+                f"string:{name}",
+            ],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return "boolean true" in asked.stdout
 
     def close(self):
         for device in (self.pointer, self.keyboard):
@@ -394,6 +809,97 @@ class Desktop:
                     p.wait(5)
                 except subprocess.TimeoutExpired:
                     p.kill()
+        for end in self.ends:
+            end()
         if hasattr(self, "log"):
             self.log.close()
         shutil.rmtree(self.dir, ignore_errors=True)
+
+
+# ── What tonish finds as it starts ────────────────────────────────────────────
+
+
+def session_bus(desktop):
+    """A D-Bus session bus of the desktop's own, for what tonish serves on
+    one, such as the tray's watcher: the fresh runtime folder has none."""
+    path = desktop.dir / "run" / "bus"
+    address = f"unix:path={path}"
+    bus = subprocess.Popen(
+        ["dbus-daemon", "--session", "--nofork", "--nopidfile", f"--address={address}"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    desktop.ends.append(bus.kill)
+    desktop.ends.append(bus.wait)
+    desktop.env["DBUS_SESSION_BUS_ADDRESS"] = address
+    assert wait_for(path.exists), "the session bus did not start"
+
+
+def stand_in(desktop, name, script):
+    """Program `name` first on tonish's PATH, as the shell script `script`,
+    in place of the system's, which a test can't count on, or which would
+    act on the machine."""
+    folder = desktop.dir / "bin"
+    folder.mkdir(exist_ok=True)
+    program = folder / name
+    program.write_text("#!/bin/sh\n" + script)
+    program.chmod(0o755)
+    if not desktop.env["PATH"].startswith(f"{folder}:"):
+        desktop.env["PATH"] = f"{folder}:{desktop.env['PATH']}"
+
+
+class Hyprland:
+    """Hyprland's two sockets, as far as tonish needs them to follow it:
+    every request answered with an empty list, and events held open
+    without one."""
+
+    SIGNATURE = "tonish-test"
+
+    def __init__(self, run):
+        folder = run / "hypr" / self.SIGNATURE
+        folder.mkdir(parents=True)
+        self.held = []
+        self.requests = self._listen(folder / ".socket.sock")
+        self.events = self._listen(folder / ".socket2.sock")
+        threading.Thread(target=self._answer, daemon=True).start()
+        threading.Thread(target=self._hold, daemon=True).start()
+
+    @staticmethod
+    def _listen(path):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.bind(str(path))
+        s.listen()
+        return s
+
+    def _answer(self):
+        while True:
+            try:
+                connection, _ = self.requests.accept()
+            except OSError:
+                return
+            with connection:
+                connection.recv(4096)
+                connection.sendall(b"[]")
+
+    def _hold(self):
+        while True:
+            try:
+                connection, _ = self.events.accept()
+            except OSError:
+                return
+            self.held.append(connection)
+
+    def close(self):
+        # Shut down before closed, which alone leaves a thread in accept.
+        for s in (self.requests, self.events, *self.held):
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            s.close()
+
+
+def hyprland(desktop):
+    """tonish in Hyprland, as far as its environment and sockets go."""
+    desktop.ends.append(Hyprland(desktop.dir / "run").close)
+    desktop.env["HYPRLAND_INSTANCE_SIGNATURE"] = Hyprland.SIGNATURE

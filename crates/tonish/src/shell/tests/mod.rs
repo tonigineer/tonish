@@ -1,0 +1,419 @@
+mod about;
+mod away;
+mod bar;
+mod brightness;
+mod card;
+mod cards;
+mod carrying;
+mod frame;
+mod indicator;
+mod launcher;
+mod layout;
+mod messages;
+mod notifications;
+mod panel;
+mod power;
+mod profiles;
+mod reload;
+mod scale;
+mod theme;
+mod updates;
+mod window;
+mod zoom;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use engine::{App, Button, Paint, SurfaceSpec};
+use renderer::Scene;
+
+use super::*;
+use crate::hyprland::{self, Desktop};
+use crate::profiles::Profiles;
+use crate::testing::{Folder, output};
+
+fn bar() -> On {
+    On::Surface(OutputId(1), SurfaceId(0))
+}
+
+/// The two monitors of the tests with several, side by side.
+const DP1: OutputId = OutputId(1);
+const DP3: OutputId = OutputId(2);
+
+/// The popup on DP-1, the tests' monitor.
+const POPUP: On = On::Popup(OutputId(1));
+
+impl Shell {
+    /// The popup on DP-1, the tests' monitor.
+    fn popup(&self) -> Option<engine::PopupSpec> {
+        self.popups()
+            .into_iter()
+            .find(|p| p.parent.0 == OutputId(1))
+    }
+}
+
+/// With its monitor known, as after the engine asked for its surfaces.
+fn shell_on_dp1(source: &str) -> Shell {
+    let mut shell = Shell::new(source.into());
+    shell.surfaces(&output(1, "DP-1"));
+    shell
+}
+
+const SHIPPED: &str = "return {}";
+
+/// Takes the grip at `grip` and pulls the card off the bar, then docks it
+/// to the left side of a frame 8 wide, low on the monitor, where it is
+/// pinned.
+fn pin(shell: &mut Shell, grip: (f32, f32)) {
+    shell.pressed(POPUP, grip, Button::Left);
+    for (x, y) in [
+        (grip.0, 300.0),
+        (grip.0, 600.0),
+        (300.0, 550.0),
+        (178.0, 509.0),
+    ] {
+        shell.moved(POPUP, (x, y));
+        play(shell, 0.2);
+    }
+    shell.released(POPUP, (178.0, 509.0), Button::Left);
+    play(shell, 1.5);
+}
+
+/// A frame round the monitor, and on the bar the system's and the GPU's
+/// figures at its start, whose panels are 440 wide and 246 and 354 deep,
+/// and the clock at its end, whose panel is 440 wide too and 295 deep.
+const FRAMED: &str = r#"return { frame = { width = 8 },
+    widgets = { left = { "system", "gpu" }, center = {}, right = { "clock" } } }"#;
+
+/// In [`FRAMED`], widget `name`'s panel opened from a click on it, 440
+/// wide, pinned to the frame's left side, from 8 to 448, its top at 500
+/// and its bottom where its height puts it; with the bar's surface.
+fn pinned(name: &str) -> (Shell, On) {
+    let mut shell = shell_on_dp1(FRAMED);
+    let bar = panel_on(&mut shell);
+    let at = widget_on_bar(&mut shell, name);
+    shell.pressed(bar, at, Button::Left);
+    play(&mut shell, 1.5);
+    let grip = grip(&shell);
+    pin(&mut shell, grip);
+    assert!(shell.popup.as_ref().is_some_and(liquid::Card::pinned));
+    (shell, bar)
+}
+
+/// In [`FRAMED`], the system's panel opened from a click on it, at rest.
+fn system_opened() -> Shell {
+    let mut shell = shell_on_dp1(FRAMED);
+    let bar = panel_on(&mut shell);
+    let at = widget_on_bar(&mut shell, "system");
+    shell.pressed(bar, at, Button::Left);
+    play(&mut shell, 1.5);
+    shell
+}
+
+/// The grip of the active card, 9 below the middle of its top.
+fn grip(shell: &Shell) -> (f32, f32) {
+    let [p0, p1] = shell.popup.as_ref().unwrap().rect();
+    ((p0.x + p1.x) / 2.0, p0.y + 9.0)
+}
+
+/// The settings' window.
+const WINDOW: On = On::Window;
+
+/// The size the settings' window asks for, which a compositor that leaves
+/// the size to it gives it, as the tests do.
+fn window_size(shell: &Shell) -> (f32, f32) {
+    let spec = shell.window().expect("the settings are open");
+    (spec.size.0 as f32, spec.size.1 as f32)
+}
+
+/// A window `size` large as the box the settings are laid out in, from the
+/// corner the pointer is measured from.
+fn window_box(size: (f32, f32)) -> [renderer::Point; 2] {
+    [
+        renderer::Point::new(0.0, 0.0),
+        renderer::Point::new(size.0, size.1),
+    ]
+}
+
+/// The settings' window drawn `size` large, as the engine draws it at the
+/// size the compositor gave it.
+fn draw_window(shell: &mut Shell, size: (f32, f32)) -> Scene {
+    let mut scene = Scene::new();
+    let mut paint = Paint {
+        scene: &mut scene,
+        size,
+        scale: 1.0,
+        time: Instant::now(),
+    };
+    shell.draw_window(&mut paint);
+    scene
+}
+
+/// The shipped settings, with the settings' window opened by a right-click
+/// at `x` on the bar along the top, and drawn at the size it asks for.
+fn settings_opened(x: f32) -> Shell {
+    let mut shell = shell_on_dp1(SHIPPED);
+    shell.pressed(bar(), (x, 20.0), Button::Right);
+    let size = window_size(&shell);
+    draw_window(&mut shell, size);
+    shell
+}
+
+/// Settings `fields`, the fields of a Luau table, with the clock alone in
+/// the middle of the bar.
+fn clock_and(fields: &str) -> String {
+    format!(
+        r#"return {{ widgets = {{ left = {{}}, center = {{ "clock" }}, right = {{}} }}, {fields} }}"#
+    )
+}
+
+/// Where widget `name`'s middle is on DP-1's bar, on the bar's surface.
+fn widget_on_bar(shell: &mut Shell, name: &str) -> (f32, f32) {
+    let surface = panel_surface(shell);
+    let m = &shell.monitors[&OutputId(1)];
+    let p = m.panel(surface).unwrap();
+    let k = (p.components.iter())
+        .position(|c| c.widget().is_some_and(|w| w.name() == name))
+        .unwrap();
+    p.middle(k, p.size(m.size()))
+}
+
+/// Presses widget `name` on DP-1's bar and lets go, as a click does.
+fn click_on_bar(shell: &mut Shell, name: &str) {
+    let bar = panel_on(shell);
+    let at = widget_on_bar(shell, name);
+    shell.pressed(bar, at, Button::Left);
+    shell.released(bar, at, Button::Left);
+}
+
+/// Where the clock's middle is on DP-1's bar, on the bar's surface.
+fn clock(shell: &mut Shell) -> (f32, f32) {
+    widget_on_bar(shell, "clock")
+}
+
+/// Where `at` on DP-1's bar is on the popup, which covers the monitor, as
+/// Hyprland reports the pointer over the bar while a grab lasts.
+fn on_popup(shell: &mut Shell, at: (f32, f32)) -> (f32, f32) {
+    let surface = panel_surface(shell);
+    let m = &shell.monitors[&OutputId(1)];
+    let [p0, _] = m.panel(surface).unwrap().rect(m.size());
+    (p0.x + at.0, p0.y + at.1)
+}
+
+/// Settings `source`, the clock's panel opening from a click on the clock.
+fn panel_opening_on(source: &str) -> Shell {
+    let mut shell = shell_on_dp1(source);
+    let on = panel_on(&mut shell);
+    let at = clock(&mut shell);
+    shell.pressed(on, at, Button::Left);
+    shell
+}
+
+/// The clock alone in the middle of the bar along the top, its panel
+/// opening from a click on it: 440 wide and 295 deep, from 740 to 1180
+/// and from the bar's edge at 44 down to 339.
+fn panel_opening() -> Shell {
+    panel_opening_on(&clock_and(""))
+}
+
+/// As [`panel_opening`], a second and a half later, open and at rest.
+fn panel_opened() -> Shell {
+    let mut shell = panel_opening();
+    play(&mut shell, 1.5);
+    shell
+}
+
+/// The settings' frames at 60 Hz for `seconds`, the last one left in the
+/// returned scene.
+fn play(shell: &mut Shell, seconds: f32) -> Scene {
+    let mut scene = Scene::new();
+    let start = Instant::now();
+    for i in 0..=(seconds * 60.0) as u32 {
+        let Some(spec) = shell.popup() else {
+            break;
+        };
+        scene.clear();
+        let mut paint = Paint {
+            scene: &mut scene,
+            size: (spec.size.0 as f32, spec.size.1 as f32),
+            scale: 1.0,
+            time: start + std::time::Duration::from_secs_f32(i as f32 / 60.0),
+        };
+        shell.draw_popup(OutputId(1), &mut paint);
+    }
+    scene
+}
+
+/// Past a timer of 100 ms, and asked what to draw, as the engine asks once
+/// `wake` has woken it.
+fn past_100_ms(shell: &mut Shell) {
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    shell.to_redraw();
+}
+
+fn folding(shell: &Shell) -> bool {
+    shell.popup().is_some_and(|p| !p.grab && p.input.is_empty())
+}
+
+/// Where the card is on the monitor, which takes the pointer.
+fn card(shell: &Shell) -> (i32, i32, i32, i32) {
+    shell.popup().unwrap().input[0]
+}
+
+/// Where the card is on the monitor now, rounded.
+fn card_rect(shell: &Shell) -> (f32, f32, f32, f32) {
+    let [a, b] = shell.popup.as_ref().unwrap().rect();
+    let r = |v: f32| v.round();
+    (r(a.x), r(a.y), r(b.x), r(b.y))
+}
+
+/// What `on`, the card's surface, the settings' window or one of DP-1's
+/// surfaces at its size, draws now.
+fn paint(shell: &mut Shell, on: On) -> Scene {
+    let size = match on {
+        On::Surface(_, SurfaceId(si)) => match shell.surfaces(&output(1, "DP-1"))[si].size {
+            (0, h) => (1920.0, h as f32),
+            (w, 0) => (w as f32, 1080.0),
+            (w, h) => (w as f32, h as f32),
+        },
+        On::Popup(_) => (1920.0, 1080.0),
+        On::Window => window_size(shell),
+    };
+    let mut scene = Scene::new();
+    let mut paint = Paint {
+        scene: &mut scene,
+        size,
+        scale: 1.0,
+        time: Instant::now(),
+    };
+    match on {
+        On::Surface(output, surface) => shell.draw(output, surface, &mut paint),
+        On::Popup(o) => shell.draw_popup(o, &mut paint),
+        On::Window => shell.draw_window(&mut paint),
+    }
+    scene
+}
+
+/// Asks the shell, which takes its answer, so that a second ask sees only
+/// what changed since.
+fn redraws(shell: &mut Shell, on: On) -> bool {
+    match shell.to_redraw() {
+        Redraw::Everything => true,
+        Redraw::Surfaces(ons) => ons.contains(&on),
+        Redraw::Nothing => false,
+    }
+}
+
+fn names(shell: &mut Shell) -> Vec<&'static str> {
+    let specs = shell.surfaces(&output(1, "DP-1"));
+    specs.iter().map(|s| s.name).collect()
+}
+
+/// The bar's surface on DP-1, wherever the frame's tiles put it.
+fn panel_surface(shell: &mut Shell) -> SurfaceId {
+    SurfaceId(names(shell).iter().position(|n| *n == "panel").unwrap())
+}
+
+fn panel_on(shell: &mut Shell) -> On {
+    On::Surface(OutputId(1), panel_surface(shell))
+}
+
+fn figures(shell: &mut Shell) -> bool {
+    names(shell).contains(&"hud")
+}
+
+/// Settings in a file of their own, in a folder of their own, where the
+/// changes the settings' window makes beside them are the test's own too.
+struct Saved {
+    _folder: Folder,
+    path: PathBuf,
+}
+
+impl Saved {
+    fn new(name: &str, text: &str) -> Self {
+        let folder = Folder::new(name);
+        let path = folder.path().join("config.luau");
+        fs::write(&path, text).unwrap();
+        Self {
+            _folder: folder,
+            path,
+        }
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Read from the file, with DP-1 known.
+    fn shell(&self) -> Shell {
+        let mut shell = Shell::read(self.path.clone()).unwrap();
+        shell.surfaces(&output(1, "DP-1"));
+        shell
+    }
+
+    /// As [`Saved::shell`], with the active profile kept in the test's
+    /// folder too, where outside the tests the state folder keeps it, which
+    /// the tests have none of.
+    fn shell_with_profiles(&self) -> Shell {
+        let mut shell = self.shell();
+        let folder = self.path.parent().unwrap().to_path_buf();
+        let state = folder.join("state");
+        shell.profiles = Some(Profiles::at(folder, Some(state)));
+        shell.profiles_changed();
+        shell
+    }
+
+    /// Writes `text` to `file`, a path beside the settings.
+    fn put(&self, file: &str, text: &str) {
+        let path = self.path.with_file_name(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    /// Saves `text` over the settings, and returns whether that changed
+    /// `shell`'s surfaces.
+    fn save(&self, shell: &mut Shell, text: &str) -> bool {
+        fs::write(&self.path, text).unwrap();
+        shell.changed(&self.path)
+    }
+}
+
+/// What monitor `id` lists.
+fn specs(shell: &mut Shell, id: OutputId) -> Vec<SurfaceSpec> {
+    let name = if id == DP1 { "DP-1" } else { "DP-3" };
+    shell.surfaces(&output(id.0, name))
+}
+
+/// Surface `name` on monitor `id`, where it is listed.
+fn spec(shell: &mut Shell, id: OutputId, name: &str) -> Option<SurfaceSpec> {
+    specs(shell, id).into_iter().find(|s| s.name == name)
+}
+
+/// Surface `name` on monitor `id`, as the engine tells it.
+fn on(shell: &mut Shell, id: OutputId, name: &str) -> On {
+    let i = specs(shell, id).iter().position(|s| s.name == name);
+    On::Surface(id, SurfaceId(i.unwrap()))
+}
+
+/// Hyprland's desktop with DP-1 and DP-3 side by side, the focus on
+/// `focused`, and those in `fullscreen` showing a fullscreen window, read
+/// at the next nudge.
+fn hyprland(focused: &str, fullscreen: &[&str]) {
+    let monitor = |id: i64, name: &str| hyprland::Monitor {
+        id,
+        name: name.into(),
+        focused: name == focused,
+        workspace: id + 1,
+        special: None,
+        fullscreen: fullscreen.contains(&name),
+        x: id as f32 * 1920.0,
+        y: 0.0,
+        width: 1920.0,
+        height: 1080.0,
+    };
+    hyprland::stand_in(Desktop {
+        monitors: vec![monitor(0, "DP-1"), monitor(1, "DP-3")],
+        ..Desktop::default()
+    });
+}

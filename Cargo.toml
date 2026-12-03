@@ -3,41 +3,88 @@ resolver = "3"
 members = ["crates/renderer", "crates/engine", "crates/tonish"]
 
 [workspace.package]
-version = "0.0.8"
+version = "0.1.0"
 edition = "2024"
 
 [workspace.dependencies]
 renderer = { path = "crates/renderer" }
 engine = { path = "crates/engine" }
+# Pure Rust, without FreeType, and enough for text without shaping: the
+# figures and labels a panel shows. It reads each glyph's outline from the
+# font's file as the glyph is first drawn, where fontdue built every glyph as
+# the face loaded: WenQuanYi Micro Hei took 177 MB and 164 ms under fontdue,
+# against its file's 5 MB and 1 ms with ab_glyph, on an i9-13900K. swash
+# would bring hinting and scaling tonish doesn't use, and skrifa would need
+# a rasteriser of its own. Its default features read variable fonts.
+ab_glyph = "0.2.32"
 calloop = { version = "0.13", features = ["signals"] }
+# What smithay-client-toolkit brings already, for its `log` feature alone:
+# without it, a lost connection's error is printed to stderr by itself, apart
+# from tonish's log. With it, the error reaches the log through `log`, which
+# tracing-subscriber's default `tracing-log` takes in.
+calloop-wayland-source = { version = "0.3", features = ["log"] }
 clap = { version = "4.6", features = ["derive"] }
 criterion = { version = "0.8.2", default-features = false, features = [
     "cargo_bench_support",
 ] }
-# Pure Rust, without FreeType, and enough for text without shaping: the
-# figures and labels a panel shows.
-fontdue = "0.9"
 glow = "0.17"
 inotify = "0.11"
+# The local time zone, from the system's, and strftime formats, for the
+# clock.
+jiff = "0.2.39"
 mlua = { version = "0.12", features = ["luau", "serialize"] }
 # Loaded when the GPU is first needed, rather than linked, so that tonish
 # starts, and draws on the CPU, where there is no libEGL.
 khronos-egl = { version = "6", features = ["dynamic"] }
+# The GPU widget's NVML, loaded as khronos-egl loads EGL: the version it
+# brings already.
+libloading = "0.8"
 png = "0.18.1"
+# The launcher's app icons, which icon themes mostly ship as SVG; without
+# text, which icons don't need, and its fonts.
+resvg = { version = "0.48", default-features = false }
+# statvfs, for the disks' space: the version zbus and wayland-client bring
+# already.
+rustix = { version = "1.1", default-features = false, features = ["fs", "std"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 serde_path_to_error = "0.1"
 smithay-client-toolkit = { version = "0.19.2", default-features = false, features = [
     "calloop",
 ] }
 tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
+# The version ab_glyph reads fonts with, so that it is built once, for the
+# named instances of a variable font in its `fvar` table, which ttf-parser's
+# own `fvar` leaves unread.
+ttf-parser = { version = "0.25", default-features = false }
 wayland-client = "0.31"
+# The keyboard's layout, for what keys type, loaded at run time rather than
+# linked, as libEGL is, so that tonish runs, with the keys that are the same
+# on every layout, where there is no libxkbcommon.
+xkbcommon-dl = "0.4"
+# The wallpaper in the settings' pictures, mostly a JPEG and often a large
+# progressive one, which it decodes in pure Rust, without an image crate's
+# decoders for every other format. Its default features decode with SIMD on
+# x86 and ARM, which a picture of 4096 × 2404 is worth.
+zune-jpeg = "0.5.15"
+# The system tray, whose icons and menus apps publish on D-Bus, and the
+# notifications apps send there.
+zbus = "5"
+# The flags of a bus name's request, which zbus takes as enumflags2's set
+# without naming the type: the version zbus brings already.
+enumflags2 = "0.7"
 # EGL needs libwayland's own wl_display, so the connection goes through
 # libwayland instead of the pure-Rust implementation. Loaded at run time
 # rather than linked, as libwayland-egl is, so that building needs no
 # Wayland development files and a system without libwayland-egl still runs
-# tonish, on the CPU.
-wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
+# tonish, on the CPU. `log`, as for calloop-wayland-source, so that the
+# library's own errors reach tonish's log rather than stderr alone.
+wayland-backend = { version = "0.3", features = [
+    "client_system",
+    "dlopen",
+    "log",
+] }
 wayland-egl = "0.32"
 
 [workspace.lints.rust]

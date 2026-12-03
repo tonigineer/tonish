@@ -12,6 +12,24 @@ use crate::shapes::Shape;
 /// Premultiplied, because that is what the compositor shows. PNG means
 /// straight alpha, so a viewer shows translucent pixels too dark unless the
 /// picture is put [`over`](Picture::over) an opaque ground first.
+///
+/// # Examples
+///
+/// ```
+/// use renderer::snapshot::Picture;
+/// use renderer::{Point, Rect, Rgba, Scene};
+///
+/// let mut scene = Scene::new();
+/// scene.push(Rect {
+///     p0: Point::new(0.0, 0.0),
+///     p1: Point::new(1.0, 1.0),
+///     color: Rgba::from_hex(0xffffff, 0.5),
+/// });
+/// let picture = Picture::paint((1.0, 1.0), 1.0, &scene.shapes);
+/// assert_eq!(picture.px, [128, 128, 128, 128]);
+/// let picture = picture.over(Rgba::from_hex(0x000000, 1.0));
+/// assert_eq!(picture.px, [128, 128, 128, 255]);
+/// ```
 pub struct Picture {
     pub w: u32,
     pub h: u32,
@@ -93,6 +111,29 @@ impl Picture {
     /// move a channel by a step without anything looking different.
     ///
     /// `None` if the sizes differ, since then no pixel has a counterpart.
+    ///
+    /// # Examples
+    ///
+    /// A circle moved by a tenth of a pixel changes no pixel by more than a
+    /// tenth of 255, and 38 on its edge by more than 2:
+    ///
+    /// ```
+    /// use renderer::snapshot::Picture;
+    /// use renderer::{Circle, Point, Rgba, Scene};
+    ///
+    /// let at = |x: f32| {
+    ///     let mut scene = Scene::new();
+    ///     scene.push(Circle {
+    ///         center: Point::new(x, 8.0),
+    ///         r: 6.0,
+    ///         color: Rgba::from_hex(0xffffff, 1.0),
+    ///     });
+    ///     Picture::paint((16.0, 16.0), 1.0, &scene.shapes)
+    /// };
+    /// assert_eq!(at(8.0).diff(&at(8.1), 2), Some((25, 38)));
+    /// assert_eq!(at(8.0).diff(&at(8.1), 25), Some((25, 0)));
+    /// assert_eq!(at(8.0).diff(&Picture::paint((8.0, 8.0), 1.0, &[]), 2), None);
+    /// ```
     pub fn diff(&self, other: &Picture, tolerance: u8) -> Option<(u8, usize)> {
         if self.w != other.w || self.h != other.h {
             return None;
@@ -129,15 +170,8 @@ impl Picture {
 mod tests {
     use super::*;
     use crate::scene::{Point, Scene};
-    use crate::shapes::{Circle, Rect};
-
-    fn rect(x0: f32, y0: f32, x1: f32, y1: f32, color: Rgba) -> Rect {
-        Rect {
-            p0: Point::new(x0, y0),
-            p1: Point::new(x1, y1),
-            color,
-        }
-    }
+    use crate::shapes::Circle;
+    use crate::shapes::fixtures::rect;
 
     /// A 1×1 picture holding one premultiplied RGBA pixel, so that tests of
     /// `over` can state their input exactly instead of drawing it.

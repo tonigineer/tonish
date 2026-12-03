@@ -1,0 +1,440 @@
+use engine::Key;
+use jiff::fmt::strtime;
+use renderer::{Point, RoundedRect};
+
+use super::areas::{Check, Control, Row, row_of};
+use super::draw::Card;
+use super::layout::{Hit, Placed, field_rect};
+use super::*;
+use crate::changes::Value;
+use crate::config::Config;
+use crate::fonts::Family;
+use crate::widgets::Align;
+
+/// A text field as it is typed into: its row's path, which of the row's
+/// fields it is, its text, which shows a line break as `\n`, where the caret
+/// is, as a number of characters, and what is wrong with the text, once
+/// Enter found it wrong.
+#[derive(Clone, Debug)]
+pub(super) struct Edit {
+    pub(super) path: &'static str,
+    pub(super) field: Field,
+    pub(super) text: Vec<char>,
+    pub(super) caret: usize,
+    pub(super) wrong: Option<String>,
+}
+
+/// Which field of a row is typed into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Field {
+    /// The row's own, for a setting of text.
+    Row,
+    /// The hex of the picker of any colour, in the sheet of colours the
+    /// row's button opened.
+    Hex,
+    /// The name of the profile on line `usize` of the profiles' sheet.
+    Profile(usize),
+    /// The sidebar's, which finds a setting.
+    Search,
+}
+
+/// What a field says under it, as wide as `width`: what its text comes
+/// to, or what is wrong with it, `loud` once Enter found it wrong.
+pub(super) struct Said {
+    pub(super) text: String,
+    pub(super) loud: bool,
+    pub(super) width: f32,
+}
+
+impl Edit {
+    /// Where a press keeps it going, rather than setting what it says.
+    pub(super) fn hit(&self) -> Hit {
+        match self.field {
+            Field::Row => Hit::Field(self.path),
+            Field::Hex => Hit::HexField,
+            Field::Profile(_) => Hit::ProfileField,
+            Field::Search => Hit::Search,
+        }
+    }
+}
+
+/// As a field shows a setting's text: a line break, which a field has no
+/// room for, as `\n`.
+pub(super) fn escape(value: &Value) -> Vec<char> {
+    value.text().replace('\n', "\\n").chars().collect()
+}
+
+pub(super) fn unescape(chars: &[char]) -> String {
+    chars.iter().collect::<String>().replace("\\n", "\n")
+}
+
+impl Settings {
+    /// A text field, with `value` in it or what is being typed into it, and
+    /// under it what `check` says of that: what it shows, or what is wrong
+    /// with it. Returns where the caret goes between its characters, from
+    /// its text's start, while it is typed into.
+    pub(super) fn draw_field(
+        &self,
+        card: &mut Card,
+        p: &Placed,
+        (value, check): (&Value, Check),
+        lit: bool,
+    ) -> Option<Vec<f32>> {
+        let edit =
+            (self.editing.as_ref()).filter(|e| e.path == p.row.path && e.field == Field::Row);
+        let chars: Vec<char> = match edit {
+            Some(e) => e.text.clone(),
+            None => escape(value),
+        };
+        let (text, loud) = match (edit.and_then(|e| e.wrong.clone()), check(&unescape(&chars))) {
+            (Some(wrong), _) => (wrong, true),
+            (None, Ok(shows)) => (format!("Shows {shows}"), false),
+            (None, Err(wrong)) => (wrong, false),
+        };
+        let r = field_rect(p);
+        let said = Said {
+            text,
+            loud,
+            width: r[1].x - r[0].x,
+        };
+        self.draw_box(card, r, (&chars, edit.map(|e| e.caret)), lit, said)
+    }
+
+    /// A text field in the box `r`, with `chars` in it, and the caret at
+    /// `caret` while it is typed into; under it what it says. Returns where
+    /// the caret goes between its characters, from its text's start, while
+    /// it is typed into.
+    pub(super) fn draw_box(
+        &self,
+        card: &mut Card,
+        r: [Point; 2],
+        (chars, caret): (&[char], Option<usize>),
+        lit: bool,
+        said: Said,
+    ) -> Option<Vec<f32>> {
+        let a = if lit || caret.is_some() { 0.1 } else { 0.06 };
+        card.fill(r, 6.0, card.ink(a));
+        if caret.is_some() {
+            card.ring(r, [6.0; 4], 1.2, card.accent(1.0));
+        }
+        self.draw_text(card, r, (chars, caret), said)
+    }
+
+    /// What a text field in the box `r` holds, without the box, as
+    /// [`Settings::draw_box`] draws it in one.
+    pub(super) fn draw_text(
+        &self,
+        card: &mut Card,
+        [r0, r1]: [Point; 2],
+        (chars, caret): (&[char], Option<usize>),
+        said: Said,
+    ) -> Option<Vec<f32>> {
+        // Where each gap between characters is, from the text's start, and
+        // the part of a text too long for the field that shows: the caret's
+        // part, typed into, or its start, with an ellipsis.
+        let mut gaps = vec![0.0f32];
+        let mut line = String::new();
+        for c in chars {
+            line.push(*c);
+            gaps.push(card.pen.width(&line, self.m.field_text()));
+        }
+        let room = r1.x - r0.x - 2.0 * self.m.field_pad();
+        let n = chars.len();
+        let at = caret.map_or(n, |c| c.min(n));
+        let from = (0..=at).find(|&s| gaps[at] - gaps[s] <= room).unwrap_or(at);
+        let to = (from..=n)
+            .rev()
+            .find(|&e| gaps[e] - gaps[from] <= room)
+            .unwrap_or(from);
+        let mut shown: String = chars[from..to].iter().collect();
+        if caret.is_none() && to < n {
+            shown.pop();
+            shown.push('…');
+        }
+        let x = card.p0.x + r0.x + self.m.field_pad();
+        let y = card.p0.y + (r0.y + r1.y) / 2.0;
+        card.write(
+            &shown,
+            Point::new(x, y),
+            Align::Start,
+            self.m.field_text(),
+            card.ink(0.9),
+        );
+        let mut carets = None;
+        if caret.is_some() {
+            let cx = x + gaps[at] - gaps[from];
+            let h = self.m.field_text() * 0.75;
+            let y = card.pen.capitals(y, self.m.field_text());
+            let color = card.accent(1.0);
+            card.scene.push(RoundedRect {
+                p0: Point::new(cx - 0.6, y - h / 2.0 - 1.0),
+                p1: Point::new(cx + 0.6, y + h / 2.0 + 1.0),
+                radii: [0.6; 4],
+                color,
+            });
+            carets = Some(gaps.iter().map(|g| g - gaps[from]).collect());
+        }
+        if said.text.is_empty() {
+            return carets;
+        }
+        let at = card.at(r0.x + 2.0, r1.y + self.m.result() / 2.0 + 1.0);
+        let color = if said.loud {
+            card.accent(1.0)
+        } else {
+            card.ink(0.45)
+        };
+        let text = (card.pen).fit_in(Family::Sans, &said.text, said.width, self.m.small());
+        card.write(&text, at, Align::Start, self.m.small(), color);
+        carets
+    }
+
+    /// The codes a part's text fields take, each with what it shows now,
+    /// in row `p`.
+    pub(super) fn draw_codes(&self, card: &mut Card, p: &Placed, codes: &[(&str, &str)]) {
+        let now = card.pen.now.clone();
+        for (i, ([a, b], (code, _))) in self.code_rects(p).into_iter().zip(codes).enumerate() {
+            if self.lit(Hit::Code(i)) {
+                card.fill([a, b], 5.0, card.accent(0.16));
+            }
+            let y = card.p0.y + (a.y + b.y) / 2.0;
+            let at = Point::new(card.p0.x + a.x + 6.0, y);
+            card.write(code, at, Align::Start, self.m.small(), card.accent(1.0));
+            let shows = strtime::format(code, &now).unwrap_or_default();
+            let end = Point::new(card.p0.x + b.x - 6.0, y);
+            card.write(&shows, end, Align::End, self.m.small(), card.ink(0.6));
+        }
+    }
+
+    /// A press on code `i`, in a window `size` large: into the field typed
+    /// into, or else the one typed into last, or the part's first, at the
+    /// end of what it says.
+    pub(super) fn press_code(&mut self, i: usize, size: (f32, f32), config: &Config) -> Response {
+        let Some(&(code, _)) = self.codes().get(i) else {
+            return Response::Nothing;
+        };
+        if self.editing.is_none() {
+            let rows = self.rows(size);
+            let text = |p: &&Placed| matches!(p.row.control, Control::Text(_));
+            let Some(p) = (rows.iter())
+                .filter(text)
+                .find(|p| Some(p.row.path) == self.last)
+                .or_else(|| rows.iter().find(text))
+            else {
+                return Response::Nothing;
+            };
+            self.start(p.row, config);
+        }
+        self.insert(code);
+        Response::Redraw
+    }
+
+    /// A press at `local` in the text field of row `path`.
+    pub(super) fn press_field(
+        &mut self,
+        path: &str,
+        local: (f32, f32),
+        size: (f32, f32),
+        config: &Config,
+    ) -> Response {
+        let Some(p) = self.placed(size, path) else {
+            return Response::Nothing;
+        };
+        match self.editing {
+            Some(_) => self.move_caret(local.0 - (p.track.0 + self.m.field_pad())),
+            None => self.start(p.row, config),
+        }
+        Response::Redraw
+    }
+
+    /// Another press in the field typed into moves the caret to the gap
+    /// between two characters nearest `x` from its text's start.
+    pub(super) fn move_caret(&mut self, x: f32) {
+        let Some(edit) = &mut self.editing else {
+            return;
+        };
+        edit.caret = (0..self.carets.len())
+            .min_by(|&a, &b| {
+                (self.carets[a] - x)
+                    .abs()
+                    .total_cmp(&(self.carets[b] - x).abs())
+            })
+            .unwrap_or(edit.text.len())
+            .min(edit.text.len());
+    }
+
+    /// Types into the text field of `row`, from the end of what it says now.
+    pub(super) fn start(&mut self, row: &'static Row, config: &Config) {
+        let text = escape(&(row.get)(config));
+        self.last = Some(row.path);
+        self.editing = Some(Edit {
+            path: row.path,
+            field: Field::Row,
+            caret: text.len(),
+            text,
+            wrong: None,
+        });
+    }
+
+    /// `code` at the caret of the field typed into: in braces of its own,
+    /// after a space, outside braces, and as it is inside them.
+    pub(super) fn insert(&mut self, code: &str) {
+        let Some(edit) = &mut self.editing else {
+            return;
+        };
+        let before: String = edit.text[..edit.caret].iter().collect();
+        let inside = before
+            .rfind("{:")
+            .is_some_and(|open| before.rfind('}').is_none_or(|close| close < open));
+        let mut ins = if inside {
+            code.to_string()
+        } else {
+            format!("{{:{code}}}")
+        };
+        if !inside && before.chars().last().is_some_and(|c| !c.is_whitespace()) {
+            ins.insert(0, ' ');
+        }
+        for c in ins.chars() {
+            edit.text.insert(edit.caret, c);
+            edit.caret += 1;
+        }
+        edit.wrong = None;
+    }
+
+    /// Whether a text field is being typed into, which takes the keys.
+    pub fn editing(&self) -> bool {
+        self.editing.is_some()
+    }
+
+    /// A key, for the text field being typed into; and where none is,
+    /// Escape for what is open: a list or a sheet, the sidebar folded out,
+    /// or what the search found. `None` for a key that does nothing here,
+    /// as Escape with nothing open: it never closes the window.
+    pub fn key(&mut self, key: Key) -> Option<Response> {
+        let Some(edit) = self.editing.as_mut() else {
+            return (key == Key::Escape && self.close_one()).then_some(Response::Redraw);
+        };
+        let search = edit.field == Field::Search;
+        let n = edit.text.len();
+        match key {
+            Key::Char(c) => {
+                edit.text.insert(edit.caret, c);
+                edit.caret += 1;
+            }
+            Key::Backspace if edit.caret > 0 => {
+                edit.caret -= 1;
+                edit.text.remove(edit.caret);
+            }
+            Key::Delete if edit.caret < n => {
+                edit.text.remove(edit.caret);
+            }
+            Key::Left => edit.caret = edit.caret.saturating_sub(1),
+            Key::Right => edit.caret = (edit.caret + 1).min(n),
+            Key::Home => edit.caret = 0,
+            Key::End => edit.caret = n,
+            Key::Enter | Key::ShiftEnter => return Some(self.commit(true)),
+            // Escape leaves a field as it was, and the search's empty, with
+            // the part back in place of what it found.
+            Key::Escape => {
+                self.editing = None;
+                if search {
+                    self.clear_search();
+                }
+                return Some(Response::Redraw);
+            }
+            Key::Backspace
+            | Key::Delete
+            | Key::Up
+            | Key::Down
+            | Key::Tab
+            | Key::ShiftTab
+            | Key::Ctrl(_) => {
+                return Some(Response::Nothing);
+            }
+        }
+        edit.wrong = None;
+        // The search finds as it is typed.
+        self.take_query();
+        Some(Response::Redraw)
+    }
+
+    /// Closes what is open over the part, the nearest first: a sheet or a
+    /// list, then the sidebar folded out over it, then what the search
+    /// found. Returns whether anything was.
+    fn close_one(&mut self) -> bool {
+        if self.painting.is_some() {
+            self.close_paints();
+            return true;
+        }
+        let over = self.picking.take().is_some()
+            || std::mem::take(&mut self.schemes)
+            || self.profile_list.take().is_some()
+            || self.font_list.take().is_some()
+            || self.adding.take().is_some()
+            || self.spacer_sheet.take().is_some()
+            || std::mem::take(&mut self.drawer);
+        if !over && self.searching() {
+            self.clear_search();
+            return true;
+        }
+        over
+    }
+
+    /// The text field being typed into sets its setting, if its text passes
+    /// the row's check. Wrong, it says so and stays, or with `!stay`, as at a
+    /// press elsewhere, goes as it was.
+    pub(super) fn commit(&mut self, stay: bool) -> Response {
+        let Some(edit) = self.editing.take() else {
+            return Response::Nothing;
+        };
+        if edit.field == Field::Hex {
+            return self.commit_hex(edit, stay);
+        }
+        if let Field::Profile(i) = edit.field {
+            return self.commit_profile(edit, i, stay);
+        }
+        // The search has taken every key already; what it found shows
+        // without the sidebar over it.
+        if edit.field == Field::Search {
+            self.drawer = false;
+            return Response::Redraw;
+        }
+        let Some(Row {
+            control: Control::Text(check),
+            path,
+            ..
+        }) = row_of(edit.path)
+        else {
+            return Response::Redraw;
+        };
+        let text = unescape(&edit.text);
+        match check(&text) {
+            Ok(_) => Response::Change(vec![(path, Value::Text(text))]),
+            Err(wrong) if stay => {
+                self.editing = Some(Edit {
+                    wrong: Some(wrong),
+                    ..edit
+                });
+                Response::Redraw
+            }
+            Err(_) => Response::Redraw,
+        }
+    }
+
+    /// As the window closes: leaves the text field being typed into as it
+    /// was, lets go of what is held where it was, and closes what is open
+    /// over the part, so that the settings open again on the part alone.
+    /// The picker's pixels go too, which its next draw works out again, the
+    /// About area's graphs forget their zooms, as a panel's does, and the
+    /// previews play again when they next show.
+    pub fn cancel(&mut self) {
+        self.editing = None;
+        self.dragging = None;
+        self.marker = None;
+        self.held = None;
+        self.bar = None;
+        while self.close_one() {}
+        self.swatches = None;
+        self.plots.reset();
+        self.previews.reset();
+    }
+}

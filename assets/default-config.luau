@@ -6,22 +6,84 @@
 -- out takes its default.
 --
 -- The file is Luau. It runs once for every monitor, and returns that
--- monitor's settings. `monitor` describes it: its name, such as "DP-1", and
--- its width, height and scale, in pixels as your compositor counts them. A
--- setting can follow it, such as
+-- monitor's settings. `monitor` describes it: its name, such as "DP-1", its
+-- width and height, and its scale as your compositor has it. Its width and
+-- height are in tonish's pixels, as every size in this file, which `scale`
+-- below sets: at a scale of 2, a monitor 1920 pixels wide is 960 wide. A
+-- setting can follow them, such as
 --
 --     length = monitor.width - 600,
 --
--- for a bar 300 pixels short of either end of every monitor.
+-- for a bar 300 pixels short of either end of every monitor. Only `scale`
+-- itself reads them in pixels as your compositor counts them.
+--
+-- It runs in the active profile too, a set of what the settings' window
+-- changes, whose name is `profile`, such as "Default". A setting can follow
+-- it as it follows the monitor.
 --
 -- tonish writes tonish.d.luau beside this file: load it in luau-lsp, and
 -- your editor completes the settings and marks a misspelt one.
 
 local settings: Settings = {
+    -- How large tonish draws everything, on top of your monitor's own
+    -- scale: 1.5 makes the bar, the panels, the frame and their text half
+    -- as large again. From 0.5 to 3.
+    scale = 1,
+
     -- The width of the line around the bar and every panel, in pixels. 0
     -- draws none. One width for all of them, so that the bar's line runs on
     -- round the panels that open from it.
     border = 0,
+
+    -- The text on the bar and on every panel.
+    font = {
+        -- A family by the name fontconfig knows it by, such as "Inter", or
+        -- sans-serif, serif or monospace, which fontconfig picks a font for.
+        -- fc-list : family lists them.
+        family = "sans-serif",
+
+        -- How large the text is, such as the clock's, in pixels. The clock's
+        -- panel, its hover and the settings grow with it.
+        size = 13,
+
+        -- How heavy, from 100, thin, to 900, black: 400 is regular and 700
+        -- bold. What describes a setting in the settings is 200 lighter,
+        -- down to 300, light, and as heavy as the text below that. A family
+        -- without that weight shows the nearest it has.
+        weight = 400,
+    },
+
+    -- The colours of the bar, the panels and the frame.
+    theme = {
+        -- "Tonish", tonish's own, one of Noctalia's: "Ayu", "Catppuccin",
+        -- "Dracula", "Eldritch", "Gruvbox", "Kanagawa", "Noctalia", "Nord",
+        -- "Rosé Pine" or "Tokyo Night", or a palette in Noctalia's format
+        -- by its file's name, from ~/.config/noctalia/palettes or
+        -- ~/.cache/noctalia/community-palettes. The settings' Appearance
+        -- area shows them all, under Colours & Text. A name there is none
+        -- of gives tonish's own.
+        scheme = "Tonish",
+
+        -- Mode.Light or Mode.Dark, or Mode.Auto, as your desktop prefers
+        -- (its color-scheme, as the settings portal tells apps), following
+        -- it when it changes.
+        mode = Mode.Auto,
+
+        -- Colours of your own, up to 12, such as { "#d9665a", "#8fbf7f" },
+        -- which the settings offer beside the scheme's when you pick a
+        -- colour of the traffic's or the updates'. The settings keep a
+        -- colour among yours, and take it out again.
+        palette = {},
+
+        -- The picture the settings' pictures of the desktop show, such as
+        -- "~/Pictures/wall.jpg", a JPEG or a PNG: their previews of the
+        -- sound's indicator and the animations of the panels' motions. A
+        -- path that doesn't start at / or ~ is from this file's folder.
+        -- "" shows the picture your wallpaper program shows on the
+        -- settings' monitor, where it is skwd, awww, swww, hyprpaper or
+        -- swaybg, which the settings read again each time they open.
+        wallpaper = "",
+    },
 
     -- The bar along an edge of every monitor.
     bar = {
@@ -33,7 +95,11 @@ local settings: Settings = {
         thickness = 44,
 
         -- How long the bar is along its edge, in pixels. 0 spans the whole
-        -- monitor; a shorter bar sits in the middle of the edge.
+        -- monitor, and so does a length as long as the monitor along the
+        -- bar, or longer, or within half a pixel of it; a shorter bar sits
+        -- in the middle of the edge, and is never shorter than a twentieth
+        -- of the monitor along it. A panel longer than the bar hangs from
+        -- its middle, and the bar stretches to it while it is open.
         length = 0,
 
         -- How far the bar keeps from its edge, in pixels.
@@ -57,8 +123,8 @@ local settings: Settings = {
         inverse_radius = 0,
     },
 
-    -- Every panel that opens from the bar, such as the settings, which open
-    -- on a right-click on the bar.
+    -- Every panel that opens from the bar, such as the clock's, which opens
+    -- at a click on the clock.
     panel = {
         -- How round a panel's corners away from the bar are, in pixels, as
         -- for the bar. The corners at the bar follow inverse_radius instead.
@@ -74,11 +140,20 @@ local settings: Settings = {
         -- sharp corner. No line runs between a panel and the bar: the bar's
         -- line turns into the panel's where they meet.
         inverse_radius = 14,
+
+        -- How long a panel hanging from the bar stays once the pointer has
+        -- gone from it and from the bar without a click, in seconds, from
+        -- 0 to 10; then it closes. 0 keeps it open until a click elsewhere.
+        -- A panel pulled off the bar, or opened from a key, stays either
+        -- way, and the power menu closes after its own `power.idle`
+        -- instead.
+        close_after = 1,
     },
 
-    -- How panels move, such as the settings as they open, close and are
-    -- pulled off the bar. Most motions are springs: stiffness sets how fast
-    -- one moves, at least 1, and damping how it comes to rest: 1 without
+    -- How panels move as they open, close and are pulled off the bar. The
+    -- settings zoom in and out on a motion of their own, which never
+    -- overshoots. Most motions are springs: stiffness sets how fast one
+    -- moves, at least 1, and damping how it comes to rest: 1 without
     -- overshooting, lower overshoots and wobbles for longer, at least 0.05.
     animation = {
         -- The most frames a second an animation draws, such as 60 to spare
@@ -86,42 +161,47 @@ local settings: Settings = {
         max_fps = 0,
 
         -- A panel growing out of the bar.
-        popout = { stiffness = 260, damping = 0.5 },
+        popout = { stiffness = 170, damping = 0.69 },
 
         -- A panel folding back into the bar.
-        fold = { stiffness = 420, damping = 0.85 },
+        fold = { stiffness = 170, damping = 0.69 },
 
         -- A panel following the pointer while its grip is held.
-        drag = { stiffness = 420, damping = 0.6 },
+        drag = { stiffness = 300, damping = 0.58 },
 
         -- Pulling a panel off the bar by its grip.
         detaching = {
             -- How far out, in pixels, the neck between them breaks, at
             -- least 20.
-            distance = 140,
+            distance = 50,
             -- How much the bar holds the panel back while the neck holds:
             -- from 0, not at all, to 0.9.
-            pull = 0.35,
-            -- How thick the neck is: 1 as shipped, 2 twice as thick.
+            pull = 0,
+            -- How thick the neck is, and how far the bar swells toward the
+            -- panel: 1 as shipped, 2 twice as much.
             thickness = 1,
             -- How hard the bar's edge springs back as the neck breaks, in
             -- pixels a second.
-            kick = 260,
+            kick = 280,
         },
 
         -- A panel let go while a neck joins it to the bar, or to the frame
         -- or the monitor's edge, docking there, and how hard that edge
-        -- springs out as it arrives.
-        attaching = { stiffness = 320, damping = 0.45, kick = 200 },
+        -- springs back as it arrives, in pixels a second. A neck reaching
+        -- out to a panel again pulls the edge out toward it with 0.4 of
+        -- that.
+        attaching = { stiffness = 300, damping = 0.58, kick = 200 },
 
-        -- How much a panel squashes and stretches as it moves, 0 not at
-        -- all, and how it wobbles once it stops.
-        wobble = { amount = 1, stiffness = 220, damping = 0.22 },
+        -- How much a panel squashes and stretches as it moves, sags as it
+        -- lands and shakes as it breaks off and docks, 0 not at all, and
+        -- how it wobbles once it stops.
+        wobble = { amount = 1, stiffness = 420, damping = 0.32 },
 
         -- The waves on the bar's edge where a panel leaves or joins it: how
-        -- high they rise in pixels and how many seconds they run. The
+        -- high they rise in pixels, and how many seconds they run where a
+        -- panel breaks off, 0.55 of that where it docks or folds away. The
         -- spring is the bar's edge ringing when kicked.
-        ripples = { height = 7, duration = 1.5, stiffness = 400, damping = 0.25 },
+        ripples = { height = 17, duration = 1.1, stiffness = 420, damping = 0.32 },
     },
 
     -- A frame along every edge of the monitor, which the bar is part of.
@@ -141,6 +221,8 @@ local settings: Settings = {
         inverse_radius = 0,
 
         -- The frame's colour, as #rrggbb, or #rrggbbaa with its opacity.
+        -- "#111318", as shipped, takes the colour scheme's surface, the
+        -- bar's.
         color = "#111318",
     },
 
@@ -153,6 +235,1247 @@ local settings: Settings = {
         -- What shows outside the curve, as #rrggbb, or #rrggbbaa with its
         -- opacity: black, as the screen's edge is.
         color = "#000000",
+
+        -- Whether they stay over a window that is fullscreen on the
+        -- monitor, such as a game or a video. false leaves the whole
+        -- picture to it, as it does the frame and the bar: the compositor
+        -- puts them under the window, and Hyprland can then pass it
+        -- straight to the monitor.
+        over_fullscreen = false,
+    },
+
+    -- The clock at the end of the bar. A left click on it opens its panel,
+    -- with the time, the date, the week and the month; `tonish msg clock`
+    -- prints the time. Each of its texts puts times in braces, each as
+    -- strftime writes one: {:%H:%M} is 14:05, {:%-I:%M %p} is 2:05 PM, and
+    -- {:%H:%M %a, %d. %b} is 14:05 Wed, 04. Nov. With seconds, as
+    -- {:%H:%M:%S}, it changes every second rather than every minute. {{ and
+    -- }} stand for the braces themselves.
+    clock = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as every widget has one, each part of it the
+        -- shell's until it is set. `color` is its icons' and its text's
+        -- colour on the bar, and the accent's on its hover and its panel:
+        -- "scheme" keeps the shell's, "accent", "second", "alert", "good",
+        -- "bad" or "text" take the colour scheme's by its word, which
+        -- follows the scheme as it changes, and "#rrggbb" is one of your
+        -- own. `scale` makes its icons, its text and its room on the bar
+        -- larger or smaller, from 0.5 to 2, as far as the bar has room;
+        -- its hover and its panel keep their size. `font` sets its text in
+        -- a family and a weight of its own, on the bar, its hover and its
+        -- panel, as `font` above does for all: "" and 0 keep the shell's.
+        -- `icons` draws its icons in a set and a style of their own, as
+        -- `icons` below does for all: IconSet.Shell and IconStyle.Shell
+        -- keep the shell's.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
+        -- On the bar.
+        format = "{:%H:%M}",
+
+        -- In its panel, a line after each \n: the first large at its top,
+        -- beside the week, with the second under it, and the others under
+        -- them, above the month.
+        panel = "{:%H:%M}\n{:%A, %-d %B %Y}",
+
+        -- On the badge that hangs from the bar under the clock while the
+        -- pointer rests on it. "" shows none.
+        hover = "{:%A, %-d %B %Y}",
+    },
+
+    -- The operating system's logo on the bar, whose panel tells of the
+    -- system, its hardware and tonish.
+    os = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
+        -- An icon's name in your icon theme, such as "archlinux-logo", or ""
+        -- for the logo your distribution names in /etc/os-release.
+        logo = "",
+
+        -- What colour the logo and the marks on its panel take while its
+        -- `look.color` is "scheme": "distro" for the one your distribution
+        -- gives in /etc/os-release, such as Arch's blue, or "own" for the
+        -- logo's own colours, with the distribution's on the panel. A
+        -- colour of its look's own goes over both.
+        color = "distro",
+    },
+
+    -- The sound, "sound" in `widgets`: a speaker and the volume on the bar,
+    -- which the wheel over it turns, and on its panel the output's and the
+    -- input's volume, each app's, and the devices to choose from. It reads
+    -- and sets them with pactl, which PipeWire and PulseAudio both answer.
+    sound = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
+        -- The volume as a figure after the speaker on the bar.
+        percent = true,
+
+        -- How far a notch of the wheel over it turns the volume, in per
+        -- cent, from 1 to 25.
+        step = 5,
+
+        -- The most the sliders and the wheel turn a volume to, in per cent,
+        -- from 100 to 150: past 100, the sound server amplifies what plays,
+        -- for a quiet device, and may distort it.
+        most = 100,
+
+        -- Each playing app's volume on the panel, and the input's volume and
+        -- the inputs to choose from.
+        apps = true,
+        input = true,
+
+        -- The indicator: when the volume or the mute of the output or the
+        -- input changes, from the keys, the wheel or another app, it comes
+        -- out of the right edge of the focused monitor, the output's level
+        -- above the input's, and goes back `indicator_duration` later. The
+        -- wheel over a level turns it, and a click on its icon mutes it. Over
+        -- a fullscreen window, on Hyprland, it shows what `fullscreen` says
+        -- instead.
+        indicator = true,
+
+        -- With the indicator, resting the pointer on the monitor's right edge
+        -- brings it out too, for as long as the pointer stays on it.
+        edge = true,
+
+        -- How long the indicator stays out after the last change, its line
+        -- too, in seconds, from 0.5 to 5.
+        indicator_duration = 1.5,
+
+        -- Where along the right edge it comes out: IndicatorPlace.Top, as
+        -- high as the bar and the corner above it leave room for;
+        -- IndicatorPlace.Middle; or IndicatorPlace.Bottom. Beside the power
+        -- menu, it hangs from the middle of the menu's side, wherever this
+        -- says.
+        indicator_place = IndicatorPlace.Middle,
+
+        -- How large its icons, meters and figures are, from 0.6 to 2 times
+        -- their size at the bar's text size. The padding below keeps its
+        -- pixels.
+        indicator_scale = 1,
+
+        -- The room round the indicator's levels, and between the two, in
+        -- pixels, from 0 to 24. The indicator is as deep as its levels and
+        -- this room need.
+        indicator_padding = 6,
+
+        -- What a change shows over a fullscreen window, on Hyprland, which
+        -- alone tells tonish of one: SoundFullscreen.Line, the line below,
+        -- out of the way of a game or a video; SoundFullscreen.Indicator, the
+        -- indicator as anywhere else, over the window; or
+        -- SoundFullscreen.Nothing, nothing until the fullscreen ends.
+        fullscreen = SoundFullscreen.Line,
+
+        -- How the line over a fullscreen window looks: SoundLine.Glow, a
+        -- thin line under a soft halo of its colour, which flares while the
+        -- level moves; SoundLine.Segments, a segment for each `step`, lit
+        -- from the left as it comes; or SoundLine.Sink, a thick line that
+        -- slides out of its edge, and sinks to half its height when muted.
+        line = SoundLine.Glow,
+
+        -- How thick the line is, from 0.5 to 3 times its look's own
+        -- thickness. Glow's halo and the mark at 100 % keep their sizes.
+        line_thickness = 1,
+
+        -- The edge it runs along: LineEdge.Bottom or LineEdge.Top.
+        line_edge = LineEdge.Bottom,
+
+        -- How long it is, in per cent of the monitor's width, from 20 to
+        -- 100, in the middle of its edge. Shorter than the whole, its ends
+        -- are round.
+        line_length = 100,
+
+        -- How fast the indicator's levels move to a change, from 100 to 800:
+        -- the stiffness of the spring they move on, which never overshoots,
+        -- so that it never shows a level that wasn't set.
+        level_stiffness = 300,
+
+        -- The colours of the output's level and of the input's on the
+        -- indicator: the colour scheme's accent and its second colour,
+        -- "scheme"; another of the scheme's by its word, which follows the
+        -- scheme as it changes: "accent", "second", "alert", "good", "bad"
+        -- or "text"; or one of their own, "#rrggbb".
+        output_color = "scheme",
+        input_color = "scheme",
+
+        -- The colour of a level past 100 % on the indicator: the colour
+        -- scheme's alert, "scheme"; another of the scheme's by its word,
+        -- which follows the scheme as it changes: "accent", "second",
+        -- "good", "bad" or "text"; or one of its own, "#rrggbb".
+        amplified_color = "scheme",
+
+        -- The line's own colours, over a fullscreen window, as the
+        -- indicator's above: the output's level, the input's and a level
+        -- past 100 %, the colour scheme's accent, its second colour and its
+        -- alert for "scheme".
+        line_output_color = "scheme",
+        line_input_color = "scheme",
+        line_amplified_color = "scheme",
+
+        -- The track behind the line's level: the colour scheme's surface,
+        -- "scheme"; another colour as above, or one of the scheme's
+        -- backgrounds by its word, "surface", "raised", "shadow" or
+        -- "outline"; and how strong it is, in per cent, from 0, none, to
+        -- 100.
+        line_track_color = "scheme",
+        line_track_opacity = 60,
+
+        -- The line's mark at 100 %, where `most` is above 100: white,
+        -- "scheme", or another colour as above, drawn at 70 % of its
+        -- strength.
+        line_mark_color = "scheme",
+
+        -- Each device's loudest, which tonish shows and sets as 100 %, in
+        -- per cent of the device's own full volume, from 1 to 100, by the
+        -- sound server's name for it, as `pactl list short sinks` gives it:
+        -- for a device that is loud at its lowest settings, so that the
+        -- whole of every slider and the wheel's every step is for volumes
+        -- that are of use. Every figure in tonish, the indicator's too, is a
+        -- share of it, while other apps show the device's own. The sound
+        -- panel's "Set as 100%" by the output sets the output's to its
+        -- volume now, and Reset gives it back its full range. For example:
+        -- ceilings = { ["alsa_output.usb-Soundbar-00.analog-stereo"] = 40 },
+        ceilings = {},
+    },
+
+    -- The monitors' brightness, "brightness" in `widgets`: a sun and its
+    -- monitor's level on the bar, which the wheel over it turns, and on its
+    -- panel a slider for each monitor. A click on the sun opens the panel,
+    -- and so does `tonish msg brightness toggle`, with the sun on the bar
+    -- or not. `tonish msg brightness up` and `down` turn the focused
+    -- monitor, for the brightness keys. tonish sets an external monitor's
+    -- over DDC/CI on its I²C bus, which needs the i2c-dev module and access
+    -- to the bus: ddcutil's package brings both, or the i2c group gives the
+    -- access. A laptop's own screen's goes through logind.
+    brightness = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
+        -- Its monitor's level as a figure after the sun on the bar.
+        percent = true,
+
+        -- How far a notch of the wheel, and `tonish msg brightness up` and
+        -- `down`, turn a monitor, in per cent, from 1 to 25.
+        step = 5,
+    },
+
+    -- The system tray, "tray" in `widgets`: the icons apps leave on the bar,
+    -- such as a chat's or a cloud's, and their menus, which a right-click
+    -- opens under the icon.
+    tray = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
+        -- How each app's icon looks: TrayLook.Logos, the app's logo drawn in
+        -- the style, the set and the colour of the tray's other icons, or
+        -- its first letter on a tile for an app tonish has no logo for;
+        -- TrayLook.Own, the app's own icon, in its own colours; or
+        -- TrayLook.Mono, the app's own icon in the colour of the text. Each
+        -- is as large as the bar's other icons, times the tray's
+        -- `look.scale`.
+        app_icons = TrayLook.Logos,
+
+        -- The room between two icons, from 0 to 24 pixels.
+        gap = 8,
+
+        -- The room at either end of the tray, from 0 to 24 pixels, inside
+        -- its capsule where it has one.
+        padding = 6,
+
+        -- The apps on the bar, by the name their menu shows, in the order
+        -- they show there, such as { "Nextcloud", "Steam" }. Dragging an
+        -- icon along the bar sets it. Those it doesn't name come after
+        -- them, in the order they came.
+        order = {},
+
+        -- The apps that wait under a chevron at the tray's start, and the
+        -- panel a click on the chevron opens them in. With no app here,
+        -- there is no chevron.
+        overflow = {
+            -- The apps under the chevron, by the name their menu shows, in
+            -- the order they show there, such as { "Steam" }. The switch
+            -- at the top of each app's menu puts it here or takes it out,
+            -- as dragging its icon onto the chevron or off it does. An app
+            -- named nowhere shows on the bar.
+            apps = {},
+
+            -- Where a click on the chevron shows them: Overflow.Panel, in a
+            -- panel hanging from it; or Overflow.Bar, on the bar beside it,
+            -- sliding out and pushing the widgets beside the tray along.
+            opens = Overflow.Panel,
+
+            -- The room between the chevron and the first icon after it,
+            -- from 0 to 24 pixels.
+            chevron_gap = 8,
+
+            -- How many icons a row of the panel holds before it starts
+            -- another, from 1 to 8.
+            columns = 4,
+
+            -- The room round each icon in the panel, which lights under
+            -- the pointer, from 0 to 16 pixels; between two of those, from
+            -- 0 to 16; and between them and the panel's edges, from 0 to
+            -- 24.
+            tile = 7,
+            gap = 4,
+            padding = 10,
+        },
+
+        -- The room between two entries of an app's menu, from -12 to 16
+        -- pixels: below 0, the entries sit closer than they are high.
+        spacing = 0,
+
+        -- How wide an app's menu is, from 200 to 400 pixels, and the room
+        -- between its entries and its edges, from 0 to 16.
+        menu_width = 270,
+        menu_padding = 8,
+
+        -- What a click on an icon does: "activate", which mostly shows the
+        -- app's window, or "menu", which opens its menu as a right-click
+        -- does. An app may ask for its menu either way.
+        click = "activate",
+
+        -- The icons of apps that rest, which most trays leave out.
+        passive = false,
+
+        -- The apps whose icons never show, not even under the chevron, by
+        -- the name their menu shows, apart by commas, such as
+        -- "Nextcloud, Steam".
+        hide = "",
+    },
+
+    -- The network, "network" in `widgets`: the connection in use on the
+    -- bar, wired or wireless, with a shield on its corner while a VPN
+    -- carries your traffic, and Tailscale's mark on another while Tailscale
+    -- is up. On its panel, the route your traffic takes, and three tiles,
+    -- the connection, the VPN and Tailscale, each of which opens its page:
+    -- the connections and the Wi-Fi networks in reach, which a click joins;
+    -- the VPNs NetworkManager keeps and Proton's countries, from the server
+    -- list Proton's app keeps, which a click joins the fastest server of;
+    -- and the tailnet's machines and its exit node. It needs
+    -- NetworkManager.
+    network = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
+        -- The connection's name after its picture, on a bar along the top
+        -- or the bottom.
+        label = false,
+
+        -- The Wi-Fi network's signal in dBm, such as -56 dBm, after the
+        -- picture, on a bar along the top or the bottom: the nearer 0, the
+        -- stronger. tonish reads it from the kernel every 5 seconds while
+        -- on Wi-Fi.
+        signal = false,
+    },
+
+    -- Updates, "updates" in `widgets`: a box on the bar with how many
+    -- packages have updates, from the repositories and, with paru or yay,
+    -- the AUR; on its panel, the packages, Arch's news, and a button that
+    -- updates them all, in a terminal on the panel or in a terminal app.
+    -- It needs checkupdates, from pacman-contrib.
+    updates = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
+        -- How the bar shows how many packages have updates:
+        -- CountStyle.Corner, small on the box's corner; CountStyle.Beside,
+        -- after the box, as large as the bar's text; or CountStyle.Hidden,
+        -- not at all, the box in the accent alone saying that some wait.
+        count = CountStyle.Corner,
+
+        -- The count's colour: the colour scheme's accent, "scheme"; another
+        -- of the scheme's by its word, which follows the scheme as it
+        -- changes: "second", "alert", "good", "bad" or "text"; or one of
+        -- its own, "#rrggbb".
+        color = "scheme",
+
+        -- Whether it reads Arch's news, which shows as a dot on the box
+        -- and on a page of the panel of its own. It needs curl.
+        news = true,
+
+        -- Every how many minutes it checks, 5 to 720.
+        every = 30,
+
+        -- Whether it checks the AUR too, with paru or yay, whichever is
+        -- installed.
+        aur = true,
+
+        -- The panel's colours for how much an update changes: a major
+        -- version, a minor one, a patch, or a rebuild of the same version.
+        -- They follow the colour scheme: its bad, so-so and good colours,
+        -- and its text, faint, for a rebuild. With custom = true, each is
+        -- its own, "#rrggbb"; another of the scheme's by its word, as for
+        -- `color` above, or "accent"; or the scheme's still, "scheme".
+        colors = {
+            custom = false,
+            major = "scheme",
+            minor = "scheme",
+            patch = "scheme",
+            rebuild = "scheme",
+        },
+
+        -- The update that the panel's Update button runs.
+        update = {
+            -- What it runs, with bash, such as
+            -- "paru -Syu && flatpak update". Blank runs paru's or yay's
+            -- update, whichever is installed, or else pacman's, and only
+            -- that leaves out the packages left out on the panel.
+            command = "",
+
+            -- Whether the blank command asks before it installs anything,
+            -- as pacman does on its own. You answer in the terminal, which
+            -- takes what you type.
+            confirm = false,
+
+            -- Where it runs: UpdateRun.Panel, in a terminal on the panel;
+            -- or UpdateRun.Terminal, in the terminal app that the
+            -- launcher's `run.terminal` names, or else $TERMINAL, or
+            -- xterm, which stays open until you press Enter. tonish checks
+            -- for updates again once it closes.
+            run = UpdateRun.Panel,
+
+            -- What the panel does once the update has ended well on it:
+            -- UpdateEnd.Stay, it stays on the terminal; UpdateEnd.Back, it
+            -- goes back to the packages; or UpdateEnd.Close, it closes. An
+            -- update that failed stays, so that you can read what went
+            -- wrong. Not for UpdateRun.Terminal, whose app shows its own
+            -- end.
+            ended = UpdateEnd.Stay,
+
+            -- A notification once the update has ended on the panel, well
+            -- or not, from whichever program shows your notifications:
+            -- tonish, or another, such as mako.
+            notify = false,
+        },
+
+        -- The terminal on the panel that the update runs in.
+        terminal = {
+            -- Its text's family and size, 7 to 18. The lines are a third
+            -- taller than the text.
+            font = { family = "monospace", size = 10.5 },
+
+            -- The tile behind the text: one of its own, "#rrggbb"; one of
+            -- the colour scheme's by its word, which follows the scheme as
+            -- it changes: its backgrounds, "surface", "raised", "shadow"
+            -- or "outline", or "accent", "second", "alert", "good", "bad"
+            -- or "text"; or the scheme's raised background, "scheme".
+            background = "#000000",
+
+            -- How strong the tile is, 0 to 100 per cent.
+            opacity = 35,
+
+            -- The text's colour, as for `background`: the scheme's text is
+            -- "scheme".
+            color = "scheme",
+
+            -- The panel's size while it shows the terminal:
+            -- TerminalSize.Panel keeps the size it had when you pressed
+            -- Update; TerminalSize.Own is `width` by `height`, 300 to 1000
+            -- by 200 to 800.
+            size = TerminalSize.Panel,
+            width = 620,
+            height = 460,
+
+            -- How many of the last lines it keeps, 50 to 5000.
+            lines = 400,
+        },
+    },
+
+    -- Notifications, "notifications" in `widgets`: a bell on the bar with
+    -- how many notifications you haven't seen, or a moon while Do not
+    -- disturb is on; on its panel, the last ones by app, and Do not
+    -- disturb. The notifications apps send come out of the bar under the
+    -- bell, or from the bar's middle where no bar holds it.
+    notifications = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
+        -- tonish shows the desktop's notifications. While another program,
+        -- such as mako or swaync, shows them, tonish waits for it to stop.
+        -- Off, tonish leaves them to other programs.
+        serve = true,
+
+        -- How long a notification shows, from 1 to 30 seconds, where its
+        -- app leaves that to tonish. A critical one stays until you close
+        -- it, and the pointer on them holds them all.
+        timeout = 5,
+
+        -- How many show at once, from 1 to 5: past them, "+N more" opens
+        -- the bell's panel.
+        shown = 3,
+
+        -- How many the bell's panel keeps, from 0 to 200, the newest.
+        history = 50,
+    },
+
+    -- Bluetooth, "bluetooth" in `widgets`: its rune on the bar, in the
+    -- accent while a device is connected; on its panel, the paired devices,
+    -- which a click connects, and those in reach, which a click pairs. It
+    -- needs BlueZ.
+    bluetooth = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
+        -- The connected device's name after the rune, on a bar along the
+        -- top or the bottom.
+        label = false,
+    },
+
+    -- The power menu, "power" in `widgets`: its symbol on the bar, which a
+    -- click opens the menu at, out of the monitor's right edge, as
+    -- `tonish msg power toggle` does from a key. In the menu, each entry's
+    -- letter picks it, the arrows or J and K move to one and Enter picks
+    -- it, as a click does, and Escape closes it. The entries logind says
+    -- the machine can't do, such as Hibernate without swap, are left out.
+    -- Over them, Stay awake keeps the screens from dimming, locking or
+    -- blanking and the machine from sleeping while you are away, until it
+    -- is turned off: A or a click turns it on or off, as
+    -- `tonish msg awake toggle` does, and a cup on the power symbol shows
+    -- it is on.
+    power = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
+        -- The menu's entries, in the order it lists them: "lock",
+        -- "logout", "sleep", "hybrid_sleep", "sleep_then_hibernate",
+        -- "hibernate", "restart", "firmware" (restart into the firmware's
+        -- setup) and "power_off". A divider goes between two of different
+        -- groups: the session's, the sleeps and the rest.
+        entries = {
+            "lock",
+            "logout",
+            "sleep",
+            "hybrid_sleep",
+            "sleep_then_hibernate",
+            "hibernate",
+            "restart",
+            "firmware",
+            "power_off",
+        },
+
+        -- How many seconds every entry counts down once picked before it
+        -- runs, from 0 to 60, a line under its row filling and its letter's
+        -- cap showing the seconds left. Its letter or Enter again runs it
+        -- at once; a click on its row, the Stop button or Escape stops it.
+        -- 0 runs them at once.
+        countdown = 5,
+
+        -- How many seconds the menu stays open without a key and with the
+        -- pointer off it, from 0 to 60; then it closes. The time starts
+        -- again at each key and as the pointer leaves the menu, and the menu
+        -- stays while the pointer rests on it or an entry counts down. 0
+        -- keeps it open until a click outside it, Escape or an entry. The
+        -- panels' `panel.close_after` leaves the menu alone.
+        idle = 5,
+
+        -- A command that locks the screen, which sh runs, such as
+        -- "hyprlock". Empty asks logind to lock the session, which only a
+        -- locker that listens to logind does, as hypridle's lock_cmd does.
+        lock = "",
+
+        -- A command that logs out, which sh runs. Empty ends Hyprland where
+        -- it runs, and else asks logind to end the session.
+        logout = "",
+    },
+
+    -- Hyprland's workspaces, "workspaces" in `widgets`: a mark for each,
+    -- which a click goes to and the wheel steps through, and its special
+    -- workspaces, which a click shows or hides. Outside Hyprland it shows
+    -- nothing.
+    workspaces = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
+        -- What marks a workspace: "dots", "names" or "apps", each in the
+        -- look its own setting below picks.
+        marks = "names",
+
+        -- Dots: "dots", filled where windows are; "pill", the one in use
+        -- stretched long; "named", each name in a circle; or "dashes" along
+        -- the bar's edge.
+        dots = "pill",
+
+        -- Names: "plain" text; "tiles", a rounded tile each; "segments" of
+        -- one capsule; or "pips", a dot under the name for each window.
+        names = "tiles",
+
+        -- Apps: "icons", the name and an icon for each window; "faces", the
+        -- icons stacked in a square; "map", the windows drawn small as they
+        -- lie; or "active", dots but for the workspace in use, which shows
+        -- its name and icons.
+        apps = "icons",
+
+        -- Which workspaces a bar shows: "own", its monitor's; "all", every
+        -- one, the other monitors' faint; or "grouped", all by monitor.
+        monitors = "own",
+
+        -- How the special workspaces show: "chips", one each after a line;
+        -- "badge", on the workspace one covers while it shows; "one", a
+        -- single chip for them all; or "stage", in front of the faded
+        -- workspaces while one shows.
+        special = "chips",
+
+        -- What marks a special workspace: an "icon" from its name, its
+        -- "apps", its "initial", or its "name".
+        tag = "icon",
+
+        -- Special workspaces without a window, faint, where Hyprland's
+        -- rules name them.
+        empty = false,
+
+        -- What a click on the widget opens: "tiles", a small picture of
+        -- each workspace, or a "list" with the window last used on each.
+        panel = "list",
+
+        -- How the mark of the workspace in use moves to the next: "glide",
+        -- "stretch", as a drop reaching over, or "none".
+        motion = "stretch",
+    },
+
+    -- How Hyprland tiles the workspace in view, "layout" in `widgets`: a
+    -- picture of its layout on the bar, master, scrolling, dwindle,
+    -- monocle, or two windows apart for a layout from Lua or a plugin, and
+    -- in its hover the layout, the workspace and the windows it tiles.
+    -- Hyprland says nothing as a layout changes, so a key that changes one
+    -- can run `tonish msg layout` for the bar to show it at once. Outside
+    -- Hyprland it shows nothing.
+    layout = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
+        -- The layout's name after its picture, on a bar along the top or
+        -- the bottom.
+        label = false,
+
+        -- A change of the layout in view, or a switch to a workspace that
+        -- tiles another way, brings the hover out of the bar for a moment,
+        -- from the old layout to the new.
+        announce = true,
+
+        -- On a scrolling workspace with columns out of view, a low tab
+        -- hangs from the bar under the picture, with a dash for each
+        -- column, those in view in the accent, so that it shows whether
+        -- the view is at the start of the row, in the middle or at the end.
+        columns = true,
+    },
+
+    -- Room on the bar: "spacer" may stand in `widgets` as often as you
+    -- like, each as wide as the others.
+    spacer = {
+        -- Along the bar, in pixels, from 1 to 400.
+        width = 16,
+    },
+
+    -- The widgets on the bar, in order, by name: "os" (the operating
+    -- system's logo, with a panel about the system), "launcher" (apps and
+    -- commands), "workspaces" (Hyprland's), "layout" (how Hyprland tiles
+    -- the workspace in view), "net" (network traffic), "system" (the CPU
+    -- and the memory), "gpu", "disks" (the filesystems' space and the
+    -- drives' activity), "sound", "brightness" (the monitors'), "network"
+    -- (the connection, the VPN and Tailscale), "bluetooth", "updates" (the
+    -- packages'), "notifications" (the bell), "tray" (the apps' icons),
+    -- "clock", "power" (the menu that locks, logs out, sleeps and powers
+    -- off) and "spacer", which is room and may be there as often as you
+    -- like.
+    -- `left` holds those at the bar's start, its top on a bar down a side,
+    -- `center` those round its middle, and `right` those toward its end. A
+    -- widget in none of them is not on the bar. On a bar too thin for them,
+    -- they shrink to fit. The settings' Bar area drags them between the
+    -- parts.
+    widgets = {
+        left = { "os" },
+        center = {},
+        right = { "clock" },
+
+        -- A rounded box round each widget, with a line of `border` pixels
+        -- round it, `radius` round at its corners, and `padding` pixels
+        -- between it and the widget on every side, as far as the bar's
+        -- thickness leaves room. A widget's own `capsule` gives one to it
+        -- alone.
+        capsule = {
+            show = false,
+            border = 1,
+            radius = 8,
+            padding = 6,
+        },
+
+        -- How the system's, the GPU's and the disks' meters look, sized from
+        -- the icons beside them: MeterStyle.Slim, a pill three of the icons'
+        -- lines thick; MeterStyle.Rail, a line as thin as the icons' with the
+        -- reading over it a little bolder; MeterStyle.Duotone, an outline in
+        -- the icons' line, filled faintly as the Duotone icons are, with the
+        -- reading inside; MeterStyle.Broken, that outline without its fill,
+        -- stopping short at its far end as Solar's lines do; or
+        -- MeterStyle.Ring, an arc round the picture, filled clockwise from
+        -- the bottom, which with a label of text is Slim. Each widget's
+        -- `meter` says where its meter goes.
+        meter_style = MeterStyle.Slim,
+
+        -- The colour of a meter's reading: "accent", the scheme's accent for
+        -- the CPU, the GPU and the space, and its second colour for the
+        -- memory and the activity; "text", "dimmed", "second" or "alert" as
+        -- in `icons.color`; or one of your own as #rrggbb. From a widget's
+        -- `alert` share, it is the scheme's alert colour.
+        meter_color = "accent",
+    },
+
+    -- The traffic widget, "net" in `widgets`: how fast the network cards
+    -- send and receive, and how quickly a host answers a ping. It reads
+    -- and pings only while a bar holds it.
+    net = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes. It ships in a
+        -- monospace font, in whose figures every digit is as wide as the
+        -- others, so that the rates keep their place as they change.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "monospace", weight = 600 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
+        -- On the bar, a histogram of the last `seconds`, 4 to 30, upload
+        -- above its middle line and download below, and the two rates.
+        histogram = true,
+        seconds = 12,
+        rates = true,
+
+        -- On its panel, a graph of the last `graph` seconds as it opens,
+        -- 20 to 300. Shift and the wheel over the graph zoom it round the
+        -- moment under the pointer, from 30 seconds out to the last hour.
+        graph = 60,
+
+        -- Seconds between two readings of the counters, 0.25 to 2, and the
+        -- bytes a second from which a column shows.
+        sample = 0.5,
+        floor = 512,
+
+        -- The ping: whether it runs, whom it asks, by name or address, and
+        -- every how many seconds, 1 to 60. It needs the ping program.
+        ping = true,
+        ping_host = "1.1.1.1",
+        ping_every = 5,
+
+        -- How the bar shows the ping: PingStyle.Below, a thin bar under the
+        -- histogram; PingStyle.Behind, an upright bar behind the rates; or
+        -- PingStyle.Bars, a signal's bars after them.
+        ping_style = PingStyle.Below,
+
+        -- The interfaces counted, by name, such as { "enp5s0", "wlan0" },
+        -- and "bridges" and "containers" for all of those, whose names come
+        -- and go. Empty counts every one with a network card behind it,
+        -- which leaves out loopback, bridges, containers and VPN tunnels.
+        -- The widget's panel picks them at a click on their names.
+        adapters = {},
+
+        -- Upload's and download's colours, and a ping's from good through
+        -- so-so to bad. They follow the colour scheme: its accent for
+        -- upload, its second colour for download, and its good, so-so and
+        -- bad colours for the ping. With custom = true, each is its own,
+        -- "#rrggbb"; another of the scheme's by its word, which follows the
+        -- scheme as it changes: "accent", "second", "alert", "good", "bad"
+        -- or "text"; or the scheme's still, "scheme".
+        colors = {
+            custom = false,
+            up = "scheme",
+            down = "scheme",
+            good = "scheme",
+            warn = "scheme",
+            bad = "scheme",
+        },
+    },
+
+    -- The system widget, "system" in `widgets`: how much of the CPU and of
+    -- the memory is in use, each with a small picture of what it measures,
+    -- a meter and its number. Its panel has both large with a graph of the
+    -- last while, a bar for each core, and the swap, the temperature, the
+    -- CPU's clock, the time since boot, the tasks and the network's rates.
+    -- It reads them only while a bar holds it.
+    system = {
+        -- Which of the two the bar shows; with neither, only its mark.
+        cpu = true,
+        memory = true,
+
+        -- What names each on the bar: Label.Icon, a small picture of what
+        -- it measures; Label.Text, its name in short, as CPU and MEM; or
+        -- Label.None.
+        label = Label.Icon,
+
+        -- Where its meter is: Meter.Beside, after the label; Meter.Under,
+        -- under the number; Meter.Upright, upright after the number, as
+        -- tall as the icon; or Meter.None. `widgets.meter_style` says how
+        -- it looks. `meter_length` is how long a meter beside is, 12 to 80,
+        -- and grows with the text.
+        meter = Meter.Beside,
+        meter_length = 28,
+
+        -- Whether the bar shows the numbers, as 42%.
+        values = true,
+
+        -- From what share in percent, 50 to 100, a figure's picture, meter
+        -- and number show in the scheme's alert colour.
+        alert = 90,
+
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
+        -- How many seconds the panel's graph spans as it opens, 20 to
+        -- 3600, and how many seconds apart the readings are, 0.5 to 5.
+        -- Shift and the wheel over the graph zoom it round the moment
+        -- under the pointer, from 30 seconds out to the last 7200
+        -- readings, two hours at a reading a second.
+        duration = 60,
+        sample = 1,
+    },
+
+    -- The GPU widget, "gpu" in `widgets`: how much of the GPU and of its
+    -- memory is in use, from NVIDIA's driver or amdgpu, as the system
+    -- widget shows the CPU. Its panel adds the GPU's temperature, power,
+    -- clocks and fan, and the programs with the most of its memory. The
+    -- rest is as the system widget's.
+    gpu = {
+        usage = true,
+        memory = true,
+        label = Label.Icon,
+        meter = Meter.Beside,
+        meter_length = 28,
+        values = true,
+        alert = 90,
+        capsule = false,
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+        duration = 60,
+        sample = 1,
+
+        -- Which GPU, by its place among them, NVIDIA's first: 0 for the
+        -- first, up to 7.
+        device = 0,
+    },
+
+    -- The disks widget, "disks" in `widgets`: how full the fullest
+    -- filesystem is and how busy the busiest drive was, as the system
+    -- widget shows the CPU and the memory. Its panel has both large, a
+    -- graph of what the drives read above its middle line and wrote below,
+    -- and a line for each drive, with its temperature and its rates, and
+    -- under it one for each of its filesystems, with a meter of its space.
+    -- It counts the filesystems on drives alone, never a network one, and
+    -- reads the temperatures only while its panel shows. The rest is as
+    -- the system widget's.
+    disks = {
+        -- Which of the two the bar shows: the fullest filesystem's share
+        -- used, as df counts it, and the share of the last reading the
+        -- busiest drive was busy.
+        space = true,
+        activity = true,
+        label = Label.Icon,
+        meter = Meter.Beside,
+        meter_length = 28,
+        values = true,
+        alert = 90,
+        capsule = false,
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+        duration = 60,
+        sample = 1,
+    },
+
+    -- The launcher, "launcher" in `widgets`: a click on it opens a field to
+    -- type into, and what matches shows in a list under it. Enter, or a
+    -- click on one, takes it. It has three modes, by what is typed first:
+    -- apps by their names; after a !, a command for bash, which Enter runs
+    -- on its own and Shift+Enter in a terminal; and after a :, the shell's
+    -- command line, such as :theme light, which `tonish msg vim` opens.
+    -- Tab completes what is typed to the row chosen, and again to the next.
+    launcher = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
+        -- Whether it shows its icon on the bar. Without it, it takes no room
+        -- there, and `tonish msg launcher open`, from a key binding, opens
+        -- it: on the bar, its field unrolls from the left.
+        icon = true,
+
+        -- How long the field is, where `room` doesn't make it shorter or
+        -- longer, and how wide the list, in pixels, 160 to 800.
+        width = 340,
+
+        -- What the empty field says.
+        placeholder = "Search apps",
+
+        -- Whether each row shows what it is under its name, and an app its
+        -- icon before it, from the desktop's icon theme, or where the theme
+        -- has none, a tile with its first letter.
+        descriptions = true,
+        tiles = true,
+
+        -- The line round the field, in pixels: 0 draws none. And how much
+        -- of the mode's colour fills the field, from 0, none, to 1.
+        border = 0,
+        fill = 0.08,
+
+        -- Where it opens, on a bar along the top and on one down a side:
+        -- Position.Bar, its field along the bar and the list hanging from
+        -- it; Position.Top, a card that drops from the top of the monitor;
+        -- or Position.Center, a card in its middle. A bar down a side has
+        -- no room along it, and takes Position.Top for Position.Bar.
+        position = { horizontal = Position.Bar, vertical = Position.Top },
+
+        -- How far the field grows as it opens on the bar: rightward from
+        -- `left`, leftward from `right`, and both ways from `center`.
+        -- Nothing on the bar moves; the widgets it grows over fade out
+        -- under it until it closes. Room.Over, its full `width`, over
+        -- whatever is in its way, the next part's widgets too; Room.Rest,
+        -- over the rest of its own part, stopping short of the next, and
+        -- at most `width` long; or Room.Part, over the whole of its part,
+        -- up to the next, however long `width` is.
+        room = Room.Rest,
+
+        -- Whether the rest of the row chosen shows faint after what is
+        -- typed, and the keys that take it: Ctrl+F, the right arrow at the
+        -- end of the line, and Tab, which otherwise steps through the rows.
+        -- On the command line, a command that takes another word takes a
+        -- space with it, and the list moves on to that word. Where none
+        -- shows, Ctrl+F takes the row chosen, as Tab does.
+        suggest = true,
+        accept = { ctrl_f = true, right = true, tab = false },
+
+        -- Each mode: what the field's tag says ("" for none), its colour,
+        -- "accent", "second" or "alert", the scheme's, or one as #rrggbb,
+        -- and the most rows its list shows, 1 to 20. A mode turned off
+        -- takes its ! or : as text. `history` keeps that many commands, up
+        -- to 1000, shown newest first; `terminal` runs what wants one, with
+        -- -e and its command, "" for $TERMINAL. Among apps that match alike,
+        -- `frequent` puts those started most and most lately first, and
+        -- `loose` lets an app match by its name's letters in order too, as
+        -- "lw" finds LibreOffice Writer.
+        apps = {
+            label = "APPS",
+            color = "accent",
+            results = 8,
+            frequent = true,
+            loose = true,
+        },
+        run = {
+            enabled = true,
+            label = "RUN",
+            color = "alert",
+            results = 8,
+            history = 200,
+            terminal = "",
+        },
+        command = {
+            enabled = true,
+            label = "COMMAND",
+            color = "second",
+            results = 8,
+            history = 50,
+        },
+    },
+
+    -- How the settings' sliders, toggles and choices look, each in one of
+    -- eighteen families, the same for all three giving one design:
+    -- Look.Soft, Bold, Material, Square, Line, Field, Dots, Labels, Glow,
+    -- Hardware, Outline, Brutal, Retro, Terminal, Neumorph, Bars, Capsule
+    -- or Minimal. The settings' Appearance area shows them all, under
+    -- Controls.
+    controls = {
+        slider = Look.Soft,
+        toggle = Look.Soft,
+        choice = Look.Soft,
+    },
+
+    -- The icons tonish draws: on the bar, the system's and the GPU's, the
+    -- sound's, the network's, Bluetooth's, the updates', the bell, the
+    -- launcher's and the workspaces', on the hovers, and on the panels,
+    -- their headings, rows and buttons, with the buttons that close and
+    -- pin them.
+    icons = {
+        -- Who draws them all: IconSet.Tonish, tonish itself, or one of eight
+        -- open sets, each in a hand of its own: IconSet.Pixelarticons,
+        -- pixel art by Gerrit Halfmann; IconSet.Pepicons, a pencil's line
+        -- by CyCraft; IconSet.GameIcons, silhouettes from game-icons.net;
+        -- IconSet.FluentEmoji, Microsoft's emoji in their own colours;
+        -- IconSet.IconPark, a line over a fill by ByteDance;
+        -- IconSet.Solar, broken lines by 480 Design; IconSet.Kameleon,
+        -- badges in their own colours by Streamline; or IconSet.Plump,
+        -- plump outlines by Streamline. Where a set lacks an icon, tonish
+        -- makes one from the set's others, or uses its own.
+        set = IconSet.Tonish,
+
+        -- IconStyle.Thin, Line, Bold or Square, lines of four weights;
+        -- IconStyle.Duotone or AccentDuotone, a line over a fill in the
+        -- icon's colour or the colour scheme's accent; IconStyle.Filled or
+        -- Soft, solid shapes, Soft's with every corner rounded off; or
+        -- IconStyle.Glow, a thin line with a halo in the accent. A set
+        -- keeps its own drawing, but takes Glow's halo unless it keeps its
+        -- own colours. The settings' Appearance area shows them all, under
+        -- Icons.
+        style = IconStyle.Line,
+
+        -- The box the icons on the bar fit, in pixels, from 0 to 48: 0
+        -- makes it as large as the text, `font.size`. The distribution's
+        -- logo takes its size too. The workspaces and the panels keep sizes
+        -- of their own.
+        size = 0,
+
+        -- What colour those on the bar take at rest: "text", the text's,
+        -- "dimmed", the text's but fainter, "accent", "second" or "alert"
+        -- from the colour scheme, or one of your own as #rrggbb. A muted
+        -- speaker, a connected device, updates waiting and the workspaces
+        -- keep their own, and IconSet.FluentEmoji and Kameleon keep theirs.
+        color = "text",
+
+        -- The badges on the corners of the icons on the bar: the apps that
+        -- play on the speaker, the connected devices on Bluetooth's rune,
+        -- the VPN and Tailscale on the network, a power limit away from its
+        -- default on the GPU's chip, unread news on the updates' box, the
+        -- count of unseen notifications on the bell, an app in the tray
+        -- that asks for attention and a cup on the power symbol while
+        -- tonish keeps the machine awake. Each is in its colour, with a ring
+        -- of the bar's colour round it.
+        --
+        -- The corner every badge sits on: BadgeCorner.BottomRight,
+        -- BottomLeft, TopRight or TopLeft. Where an icon has several, as
+        -- the speaker has an app for each that plays, the first lies on top
+        -- in the corner, and each next one peeks out beside it, away from
+        -- the icon. Where the updates' count sits on the box's corner, the
+        -- bottom right is the count's, and the news dot takes the top right.
+        badge_corner = BadgeCorner.BottomRight,
+
+        -- How a badge shows its colour: BadgeStyle.Filled, a disc in it
+        -- with the symbol cut out of it; BadgeStyle.Outlined, a line in it
+        -- round the bar's colour, with the symbol in it; or
+        -- BadgeStyle.Symbol, the symbol alone in it, larger. An app on the
+        -- speaker keeps its own icon in every style.
+        badge_style = BadgeStyle.Filled,
+
+        -- How round a badge's corners are, from 0, square, to 1, round.
+        -- The count of unseen notifications, a pill, follows it.
+        badge_roundness = 1,
+
+        -- How thick the line round an outlined badge is, in pixels, from
+        -- 0.5 to 3.
+        badge_outline = 1.2,
+
+        -- How large a badge is across, as a share of its icon, from 0.3 to
+        -- 0.7.
+        badge_size = 0.5,
+
+        -- How thick the ring of the bar's colour round each badge is, in
+        -- pixels, from 0 to 3, where the icon's lines stop short of it: 0
+        -- leaves it out, and the badge lies straight on its icon.
+        badge_border = 1.3,
+
+        -- How far past its icon's corner a badge sits, in pixels, from -3
+        -- to 6, along the bar and across it alike; below 0, onto the icon.
+        badge_offset = 0,
+
+        -- Each badge's colour: a VPN that carries your traffic, Tailscale
+        -- up, a connected device, unread news, unseen notifications, the
+        -- GPU's power limit set under its default or over it, and the cup
+        -- on the power symbol while tonish keeps the machine awake. Each is
+        -- its own, "#rrggbb"; one of the scheme's by its word, which follows
+        -- the scheme as it changes: "accent", "second", "alert", "good",
+        -- "bad" or "text"; or "scheme", the scheme's colour for what it
+        -- means: its good colour for the VPN, its second for Tailscale, its
+        -- accent for a device, its alert colour for news, a limit under and
+        -- staying awake, and its bad colour for notifications and a limit
+        -- over. They ship as colours of their own, which tell apart on a
+        -- scheme whose colours lie near each other. An app on the speaker
+        -- keeps its own icon, or a colour from its name.
+        badge_colors = {
+            vpn = "#8fbf7f",
+            tailnet = "#7fc9c0",
+            device = "#7fa7d9",
+            news = "#d9b45a",
+            unseen = "#d9665a",
+            power_under = "#e6c150",
+            power_over = "#e0524f",
+            awake = "#c99a6e",
+        },
+    },
+
+    -- What a widget shows while the pointer rests on it: its most important
+    -- figure and a few more, each by a picture or a colour, on a small badge
+    -- that hangs from the bar under it.
+    hover = {
+        -- How long the pointer rests on a widget first, in seconds, from
+        -- 0 to 3.
+        delay = 0.5,
+
+        -- "detailed" shows its lead figure under a heading, with its last
+        -- minute where the widget keeps one, and a few facts under it;
+        -- "simple" the lead figure alone on one line, with its last minute
+        -- or the next figure. Its old name, layout, is still read:
+        -- "column" for "detailed", "row" for "simple".
+        detail = "detailed",
+
+        -- How the badge looks: HoverStyle.Drop, in the bar's colour,
+        -- swelling out of the bar as a panel does; HoverStyle.Underlined,
+        -- in the bar's colour, sliding out from behind the bar with a line
+        -- in the colour of its lead figure along its far side; or
+        -- HoverStyle.Outlined, sliding out with a line round it and a
+        -- shadow under it.
+        style = HoverStyle.Drop,
+
+        -- Its text, as a share of the bar's, from 0.6 to 1.5.
+        size = 0.9,
+
+        -- How round the badge's far corners are, in pixels, from 0 to 24,
+        -- and at most half as round as it is deep.
+        radius = 10,
+
+        -- How round the corners are where the badge curves out of the bar,
+        -- in pixels, from 0 to 24; 0 meets the bar square.
+        inverse_radius = 8,
+
+        -- The width of the line round an outlined badge, from 0 to 3; 0
+        -- draws none.
+        border = 1,
+
+        -- How dark an outlined badge's shadow is, from 0, none, to 1.
+        shadow = 0.6,
+
+        -- true shows its figures in the colour scheme's colours, false in
+        -- its text's.
+        colors = true,
     },
 
     -- Figures on how tonish runs, in the top left corner below the bar:

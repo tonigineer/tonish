@@ -19,6 +19,25 @@ use crate::shapes::Shape;
 /// # Panics
 ///
 /// If `px` is shorter than `w * h * 4` bytes.
+///
+/// # Examples
+///
+/// Half-opaque orange, `ff8000`, comes out blue first, and each channel
+/// already multiplied by the opacity:
+///
+/// ```
+/// use renderer::{Point, Rect, Rgba, Scene};
+///
+/// let mut scene = Scene::new();
+/// scene.push(Rect {
+///     p0: Point::new(0.0, 0.0),
+///     p1: Point::new(1.0, 1.0),
+///     color: Rgba::from_hex(0xff8000, 0.5),
+/// });
+/// let mut px = [0; 4];
+/// renderer::cpu::draw(&mut px, 1, 1, 1.0, &scene.shapes);
+/// assert_eq!(px, [0, 64, 128, 128]);
+/// ```
 pub fn draw(px: &mut [u8], w: usize, h: usize, scale: f32, shapes: &[Box<dyn Shape>]) {
     // Whole pixels keep byte offsets out of the loops below.
     let (px, _) = px[..w * h * 4].as_chunks_mut::<4>();
@@ -52,7 +71,7 @@ pub fn draw(px: &mut [u8], w: usize, h: usize, scale: f32, shapes: &[Box<dyn Sha
         .iter()
         .map(|s| {
             let [p0, p1] = s.bounds();
-            (span(p0.x, p1.x, w), span(p0.y, p1.y, h))
+            (span(p0.x, p1.x, w), span(p0.y, p1.y, h), s.window())
         })
         .collect();
 
@@ -67,8 +86,12 @@ pub fn draw(px: &mut [u8], w: usize, h: usize, scale: f32, shapes: &[Box<dyn Sha
         // Pixels are sampled at their centres, so edges on whole logical
         // pixels stay crisp at whole-number scales.
         let py = (y as f32 + 0.5) / scale;
-        for (s, (columns, rows)) in shapes.iter().zip(&boxes) {
+        for (s, (columns, rows, window)) in shapes.iter().zip(&boxes) {
             if !rows.contains(&y) {
+                continue;
+            }
+            if let Some(b) = s.pixels() {
+                blit(row, y, &b, columns, *window, scale);
                 continue;
             }
             let c = s.color();
@@ -77,12 +100,47 @@ pub fn draw(px: &mut [u8], w: usize, h: usize, scale: f32, shapes: &[Box<dyn Sha
             let hole = centres(s.hole(py, depth), columns);
             for x in around(columns.clone(), [solid.clone(), hole]) {
                 let p = Point::new((x as f32 + 0.5) / scale, py);
-                let alpha = cover(s.distance(p)) * opacity;
+                let shown = window.map_or(1.0, |w| w.coverage(p, scale));
+                let alpha = cover(s.distance(p)) * opacity * shown;
                 if alpha > 0.0 {
                     blend(&mut row[x], c, alpha);
                 }
             }
             fill(&mut row[solid], c);
+        }
+    }
+}
+
+/// Row `y` of a bitmap's pixels over `row`, within `columns`, each blended
+/// in its own colour, as [`blend`] blends a shape's.
+fn blit(
+    row: &mut [[u8; 4]],
+    y: usize,
+    b: &crate::shapes::Pixels<'_>,
+    columns: &Range<usize>,
+    window: Option<crate::shapes::Window>,
+    scale: f32,
+) {
+    let by = y as i32 - b.origin.1;
+    if by < 0 || by as usize >= b.size.1 {
+        return;
+    }
+    let (w, by) = (b.size.0, by as usize);
+    for x in columns.clone() {
+        let bx = x as i32 - b.origin.0;
+        if bx < 0 || bx as usize >= w {
+            continue;
+        }
+        let i = (by * w + bx as usize) * 4;
+        let [r, g, bl, a] = [b.rgba[i], b.rgba[i + 1], b.rgba[i + 2], b.rgba[i + 3]];
+        if a == 0 {
+            continue;
+        }
+        let p = Point::new((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale);
+        let shown = window.map_or(1.0, |w| w.coverage(p, scale));
+        let alpha = a as f32 / 255.0 * b.opacity * shown;
+        if alpha > 0.0 {
+            blend(&mut row[x], Rgba::from_rgb(r, g, bl, 1.0), alpha);
         }
     }
 }
@@ -146,8 +204,8 @@ fn around(row: Range<usize>, mut cuts: [Range<usize>; 2]) -> impl Iterator<Item 
 mod tests {
     use super::*;
     use crate::scene::{Rgba, Scene};
-    use crate::shapes::fixtures::{Dice, random_shape};
-    use crate::shapes::{Circle, Rect};
+    use crate::shapes::Circle;
+    use crate::shapes::fixtures::{Dice, circle, random_shape, rect, transparent, white};
 
     /// A fresh buffer for every query, so that no test can depend on what
     /// another left behind.
@@ -155,18 +213,6 @@ mod tests {
         let mut px = vec![0u8; w * h * 4];
         draw(&mut px, w, h, scale, &scene.shapes);
         px.as_chunks::<4>().0[y * w + x]
-    }
-
-    fn rect(x0: f32, y0: f32, x1: f32, y1: f32, color: Rgba) -> Rect {
-        Rect {
-            p0: Point::new(x0, y0),
-            p1: Point::new(x1, y1),
-            color,
-        }
-    }
-
-    fn white() -> Rgba {
-        Rgba::from_hex(0xffffff, 1.0)
     }
 
     /// Every pixel of the buffer through `distance`, with nothing skipped and
@@ -180,8 +226,9 @@ mod tests {
             let opacity = c.a as f32 / 255.0;
             for (i, bytes) in px.iter_mut().enumerate() {
                 let (x, y) = ((i % w) as f32 + 0.5, (i / w) as f32 + 0.5);
-                let d = s.distance(Point::new(x / scale, y / scale));
-                let alpha = (0.5 - d * scale).clamp(0.0, 1.0) * opacity;
+                let p = Point::new(x / scale, y / scale);
+                let shown = s.window().map_or(1.0, |w| w.coverage(p, scale));
+                let alpha = (0.5 - s.distance(p) * scale).clamp(0.0, 1.0) * opacity * shown;
                 if alpha <= 0.0 {
                     continue;
                 }
@@ -332,12 +379,11 @@ mod tests {
     #[test]
     fn an_outline_leaves_its_middle_empty() {
         let mut s = Scene::new();
-        let circle = Circle {
-            center: Point::new(10.0, 10.0),
-            r: 8.0,
-            color: Rgba::from_hex(0xffffff, 0.0),
+        let hidden = Circle {
+            color: transparent(),
+            ..circle()
         };
-        s.push(circle.outline(2.0, white()));
+        s.push(hidden.outline(2.0, white()));
         assert_eq!(at(&s, (20, 20), 1.0, (10, 10))[3], 0);
         assert_eq!(at(&s, (20, 20), 1.0, (10, 2))[3], 255);
     }

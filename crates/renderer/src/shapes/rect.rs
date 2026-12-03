@@ -1,4 +1,4 @@
-use super::{Sdf, Shape};
+use super::{Sdf, Shape, center_half, stretch};
 use crate::scene::{Point, Rgba};
 
 /// `p0` has to be the top-left corner and `p1` the bottom-right one. They are
@@ -24,24 +24,23 @@ impl Shape for Rect {
     fn distance(&self, p: Point) -> f32 {
         // Euclidean beyond the corners rather than the cheaper max-norm, so
         // that antialiased and outlined corners stay round.
-        let (cx, cy) = ((self.p0.x + self.p1.x) / 2.0, (self.p0.y + self.p1.y) / 2.0);
-        let (hx, hy) = ((self.p1.x - self.p0.x) / 2.0, (self.p1.y - self.p0.y) / 2.0);
-        let (qx, qy) = ((p.x - cx).abs() - hx, (p.y - cy).abs() - hy);
+        let (c, h) = center_half([self.p0, self.p1]);
+        let (qx, qy) = ((p.x - c.x).abs() - h.x, (p.y - c.y).abs() - h.y);
         qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0)
     }
 
     /// Inside, the distance is the one to the nearest side, so the points
     /// `depth` inside form the rectangle shrunk by `depth` on every side.
     fn inside(&self, y: f32, depth: f32) -> Option<[f32; 2]> {
-        let (x0, x1) = (self.p0.x + depth, self.p1.x - depth);
         let rows = self.p0.y + depth..=self.p1.y - depth;
-        (rows.contains(&y) && x0 <= x1).then_some([x0, x1])
+        stretch(self.p0.x + depth, self.p1.x - depth).filter(|_| rows.contains(&y))
     }
 
     fn sdf(&self) -> Option<Sdf> {
+        let (center, half) = center_half([self.p0, self.p1]);
         Some(Sdf {
-            center: Point::new((self.p0.x + self.p1.x) / 2.0, (self.p0.y + self.p1.y) / 2.0),
-            half: Point::new((self.p1.x - self.p0.x) / 2.0, (self.p1.y - self.p0.y) / 2.0),
+            center,
+            half,
             ..Sdf::default()
         })
     }

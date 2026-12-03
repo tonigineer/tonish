@@ -5,15 +5,17 @@ use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
-use clap::ValueEnum;
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 
 // clap turns the doc comments on the variants into `tonish msg --help`, so
 // they are written for the people running tonish.
 
-/// One enum for both ends, so that the names `tonish msg` sends and the
-/// names the shell understands cannot drift apart.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+/// One enum for both ends, so that the words `tonish msg` sends and the
+/// words the shell understands cannot drift apart: the shell parses a line
+/// with clap too.
+#[derive(Clone, Debug, PartialEq, Eq, Subcommand)]
 pub enum Message {
     /// Close all panels and end tonish
     Quit,
@@ -21,19 +23,373 @@ pub enum Message {
     Redraw,
     /// Show or hide the figures in the top left corner: frames a second, CPU, memory and the GPU
     Hud,
+    /// The clock on the bar: print the time it shows, or open, close or toggle its panel
+    Clock {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
+    /// The traffic on the bar: print the rates it shows, or open, close or toggle its panel
+    Net {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
+    /// The system on the bar: print the CPU's and the memory's use, or open, close or toggle its panel
+    System {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
+    /// The GPU on the bar: print its use and its memory's, or open, close or toggle its panel
+    Gpu {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
+    /// The disks on the bar: print the fullest filesystem's share and the busiest drive's activity, or open, close or toggle its panel
+    Disks {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
+    /// The operating system's logo on the bar: print the system's name, or open, close or toggle its panel
+    Os {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
+    /// The sound on the bar: print the output's and the input's volume, or open, close or toggle its panel
+    Sound {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
+    /// The launcher on the bar: print what is typed in it, or open, close or toggle it, ready to type into
+    Launcher {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
+    /// Open the launcher as the shell's command line, as : does in vim, with commands such as theme light
+    Vim,
+    /// The notifications: print how many are new, open, close or toggle the bell's panel, clear them, or set Do not disturb
+    Notifications {
+        #[arg(value_enum, default_value_t)]
+        action: NotificationAction,
+    },
+    /// How Hyprland tiles the workspace in view on the focused monitor: read it again and print the layout, which shows a change on the bar at once, as Hyprland tells none
+    Layout,
+    /// The power menu: print the entries the machine can do, open, close or toggle the menu, or run an entry at once, without the menu or its countdown
+    Power {
+        #[arg(value_enum, default_value_t)]
+        action: PowerAction,
+    },
+    /// The monitors' brightness: print every monitor's level, open, close or toggle its panel, or turn the focused monitor up or down a step
+    Brightness {
+        #[arg(value_enum, default_value_t)]
+        action: BrightnessAction,
+    },
+    /// Stay awake: print whether tonish keeps the machine awake, or turn it on, off or over
+    Awake {
+        #[arg(value_enum, default_value_t)]
+        action: Switch,
+    },
+    /// The settings: print whether their window is open, or open, close or toggle it
+    Settings {
+        #[arg(value_enum, default_value_t)]
+        action: SettingsAction,
+    },
+    /// Switch to the profile NAME, or print the active profile and the others
+    Profile {
+        /// The profile's name, which may have spaces in it
+        #[arg(value_name = "NAME")]
+        name: Vec<String>,
+    },
 }
 
-impl Message {
+/// What every widget on the bar answers to, as in `tonish msg clock toggle`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum Action {
+    /// Print what it shows on the bar
+    #[default]
+    Show,
+    /// Open its panel, below it on the bar of the monitor the pointer was last on
+    Open,
+    /// Close its panel
+    Close,
+    /// Open its panel, or close it if it is open
+    Toggle,
+}
+
+/// What the notifications answer to, as in `tonish msg notifications dnd`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum NotificationAction {
+    /// Print how many are new, or that Do not disturb holds
+    #[default]
+    Show,
+    /// Open the bell's panel, below it on the bar of the monitor the pointer was last on
+    Open,
+    /// Close the bell's panel
+    Close,
+    /// Open the bell's panel, or close it if it is open
+    Toggle,
+    /// Dismiss every notification
+    Clear,
+    /// Turn Do not disturb on until it is turned off, or off if it is on
+    Dnd,
+    /// Turn Do not disturb on, until it is turned off
+    DndOn,
+    /// Turn Do not disturb off
+    DndOff,
+}
+
+/// What the power menu answers to, as in `tonish msg power toggle`, and its
+/// entries, as in `tonish msg power sleep`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+#[value(rename_all = "snake_case")]
+pub enum PowerAction {
+    /// Print the entries the machine can do, by name
+    #[default]
+    Show,
+    /// Open the menu, out of the right edge of the monitor the pointer was last on
+    Open,
+    /// Close the menu
+    Close,
+    /// Open the menu, or close it if it is open
+    Toggle,
+    /// Lock the screen
+    Lock,
+    /// Log out
+    Logout,
+    /// Sleep
+    Sleep,
+    /// Sleep, with what runs kept on the disk too, should the power go
+    HybridSleep,
+    /// Sleep, and hibernate after a while
+    SleepThenHibernate,
+    /// Hibernate
+    Hibernate,
+    /// Restart
+    Restart,
+    /// Restart into the firmware's setup
+    Firmware,
+    /// Power off
+    PowerOff,
+}
+
+/// What the brightness answers to, as in `tonish msg brightness up`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum BrightnessAction {
+    /// Print every monitor's level, by its name
+    #[default]
+    Show,
+    /// Open the panel on the focused monitor, below the widget on its bar, or below the bar's middle without one
+    Open,
+    /// Close the panel
+    Close,
+    /// Open the panel, or close it if it is open
+    Toggle,
+    /// Turn the focused monitor up a step
+    Up,
+    /// Turn the focused monitor down a step
+    Down,
+}
+
+/// What the settings answer to, as in `tonish msg settings toggle`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum SettingsAction {
+    /// Print whether their window is open or closed
+    #[default]
+    Show,
+    /// Open their window, where the compositor places it
+    Open,
+    /// Close their window
+    Close,
+    /// Open their window, or close it if it is open, and print which
+    Toggle,
+}
+
+/// What a switch of the shell's answers to, as in `tonish msg awake toggle`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum Switch {
+    /// Print whether it is on or off
+    #[default]
+    Show,
+    /// Turn it on
+    On,
+    /// Turn it off
+    Off,
+    /// Turn it on if it is off, or off if it is on, and print which
+    Toggle,
+}
+
+impl PowerAction {
     pub fn name(self) -> String {
         self.to_possible_value()
-            .expect("no message is hidden from clap")
+            .expect("no action is hidden from clap")
             .get_name()
             .to_owned()
     }
 
-    pub fn parse(text: &str) -> Option<Self> {
-        Self::from_str(text, false).ok()
+    /// The menu's entry it runs, if it runs one.
+    pub fn entry(self) -> Option<crate::widgets::power::Entry> {
+        use crate::widgets::power::Entry;
+        match self {
+            PowerAction::Show | PowerAction::Open | PowerAction::Close | PowerAction::Toggle => {
+                None
+            }
+            PowerAction::Lock => Some(Entry::Lock),
+            PowerAction::Logout => Some(Entry::Logout),
+            PowerAction::Sleep => Some(Entry::Sleep),
+            PowerAction::HybridSleep => Some(Entry::HybridSleep),
+            PowerAction::SleepThenHibernate => Some(Entry::SleepThenHibernate),
+            PowerAction::Hibernate => Some(Entry::Hibernate),
+            PowerAction::Restart => Some(Entry::Restart),
+            PowerAction::Firmware => Some(Entry::Firmware),
+            PowerAction::PowerOff => Some(Entry::PowerOff),
+        }
     }
+}
+
+impl NotificationAction {
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .expect("no action is hidden from clap")
+            .get_name()
+            .to_owned()
+    }
+}
+
+impl BrightnessAction {
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .expect("no action is hidden from clap")
+            .get_name()
+            .to_owned()
+    }
+}
+
+impl SettingsAction {
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .expect("no action is hidden from clap")
+            .get_name()
+            .to_owned()
+    }
+}
+
+impl Switch {
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .expect("no action is hidden from clap")
+            .get_name()
+            .to_owned()
+    }
+}
+
+impl Action {
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .expect("no action is hidden from clap")
+            .get_name()
+            .to_owned()
+    }
+}
+
+#[derive(Parser)]
+#[command(no_binary_name = true)]
+struct Line {
+    #[command(subcommand)]
+    message: Message,
+}
+
+impl Message {
+    /// The line that carries it: its words, as `tonish msg` takes them.
+    pub fn line(&self) -> String {
+        match self {
+            Message::Quit => "quit".into(),
+            Message::Redraw => "redraw".into(),
+            Message::Hud => "hud".into(),
+            Message::Clock { action } => format!("clock {}", action.name()),
+            Message::Net { action } => format!("net {}", action.name()),
+            Message::System { action } => format!("system {}", action.name()),
+            Message::Gpu { action } => format!("gpu {}", action.name()),
+            Message::Disks { action } => format!("disks {}", action.name()),
+            Message::Os { action } => format!("os {}", action.name()),
+            Message::Sound { action } => format!("sound {}", action.name()),
+            Message::Launcher { action } => format!("launcher {}", action.name()),
+            Message::Vim => "vim".into(),
+            Message::Notifications { action } => format!("notifications {}", action.name()),
+            Message::Layout => "layout".into(),
+            Message::Power { action } => format!("power {}", action.name()),
+            Message::Brightness { action } => format!("brightness {}", action.name()),
+            Message::Awake { action } => format!("awake {}", action.name()),
+            Message::Settings { action } => format!("settings {}", action.name()),
+            Message::Profile { name } if name.is_empty() => "profile".into(),
+            Message::Profile { name } => format!("profile {}", name.join(" ")),
+        }
+    }
+
+    /// # Examples
+    ///
+    /// ```
+    /// use tonish::ipc::{Action, Message};
+    ///
+    /// let toggle = Message::Clock { action: Action::Toggle };
+    /// assert_eq!(Message::parse("clock  toggle"), Some(toggle.clone()));
+    /// assert_eq!(toggle.line(), "clock toggle");
+    /// // A widget's message without an action shows what it shows.
+    /// let show = Message::Clock { action: Action::Show };
+    /// assert_eq!(Message::parse("clock"), Some(show));
+    /// assert_eq!(Message::parse("clock sideways"), None);
+    /// ```
+    pub fn parse(text: &str) -> Option<Self> {
+        let line = Line::try_parse_from(text.split_whitespace()).ok()?;
+        Some(line.message)
+    }
+}
+
+/// Every message that does something, for the launcher's command line to
+/// offer: its line, as `tonish msg` takes it, and what it does, in clap's
+/// own words, the message's and its action's. Read from clap, so that a
+/// message or an action added to [`Message`] is offered with it.
+///
+/// Left out are `vim` and `launcher`, which are the command line itself;
+/// every `show`, which only prints, where the command line has nowhere to
+/// print; and a message that takes free words, `profile`, which the
+/// command line offers by the profiles' names itself.
+pub fn commands() -> &'static [(String, String)] {
+    static COMMANDS: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
+        let line = Line::command();
+        let mut all = Vec::new();
+        for message in line.get_subcommands() {
+            let name = message.get_name();
+            if matches!(name, "vim" | "launcher") {
+                continue;
+            }
+            let about = message.get_about().map_or(String::new(), |a| a.to_string());
+            let args: Vec<_> = message
+                .get_arguments()
+                .filter(|a| a.is_positional())
+                .collect();
+            if args.is_empty() {
+                all.push((name.to_owned(), about));
+                continue;
+            }
+            // A message's help names what it is about before a colon, then
+            // all its actions at once, which each action's own help tells
+            // apart.
+            let whose = about.split_once(':').map_or(about.as_str(), |(w, _)| w);
+            let actions = (args.iter()).flat_map(|a| a.get_possible_values());
+            for action in actions.filter(|a| !a.is_hide_set() && a.get_name() != "show") {
+                let does = action.get_help().map_or(String::new(), |h| h.to_string());
+                let mut chars = does.chars();
+                let does: String = (chars.next().into_iter())
+                    .flat_map(char::to_lowercase)
+                    .chain(chars)
+                    .collect();
+                all.push((
+                    format!("{name} {}", action.get_name()),
+                    format!("{whose}: {does}"),
+                ));
+            }
+        }
+        all
+    });
+    &COMMANDS
 }
 
 /// One socket per Wayland display, because every compositor, a nested one
@@ -43,6 +399,20 @@ impl Message {
 /// `$WAYLAND_DISPLAY` is unset, and so does this. The variables are passed
 /// in, as in `args::default_config`, so that tests need not change the
 /// environment.
+///
+/// # Examples
+///
+/// ```
+/// use std::path::Path;
+///
+/// use tonish::ipc::socket;
+///
+/// let path = socket(Some("/run/user/1000".into()), Some("wayland-1".into()));
+/// assert_eq!(path.as_deref(), Some(Path::new("/run/user/1000/tonish-wayland-1.sock")));
+/// let nested = socket(Some("/run/user/1000".into()), Some("/tmp/sway/wayland-2".into()));
+/// assert_eq!(nested.as_deref(), Some(Path::new("/run/user/1000/tonish-wayland-2.sock")));
+/// assert_eq!(socket(None, Some("wayland-1".into())), None);
+/// ```
 pub fn socket(runtime_dir: Option<OsString>, display: Option<OsString>) -> Option<PathBuf> {
     let dir = PathBuf::from(runtime_dir?);
     let display = display.map_or_else(|| PathBuf::from("wayland-0"), PathBuf::from);
@@ -63,10 +433,10 @@ pub fn socket_from_env() -> Option<PathBuf> {
 /// `tonish msg quit && tonish` starts the new one after the old is gone.
 /// The shell's answer, unless it is just `ok`. An answer that starts with
 /// `error:` is an error.
-pub fn send(socket: &Path, message: Message) -> Result<Option<String>, String> {
+pub fn send(socket: &Path, message: &Message) -> Result<Option<String>, String> {
     let mut stream = UnixStream::connect(socket)
         .map_err(|e| format!("no tonish answers at {}: {e}", socket.display()))?;
-    writeln!(stream, "{}", message.name()).map_err(|e| e.to_string())?;
+    writeln!(stream, "{}", message.line()).map_err(|e| e.to_string())?;
     let mut reply = String::new();
     stream
         .read_to_string(&mut reply)
@@ -83,13 +453,147 @@ pub fn send(socket: &Path, message: Message) -> Result<Option<String>, String> {
 mod tests {
     use super::*;
 
+    /// Every message with every action, written out rather than read from
+    /// clap, so that what is read from clap is checked against it.
+    fn every_message() -> Vec<Message> {
+        let mut messages = vec![
+            Message::Quit,
+            Message::Redraw,
+            Message::Hud,
+            Message::Vim,
+            Message::Layout,
+            Message::Profile { name: Vec::new() },
+            Message::Profile {
+                name: vec!["Profile".into(), "2".into()],
+            },
+        ];
+        for &action in Action::value_variants() {
+            messages.push(Message::Clock { action });
+            messages.push(Message::Net { action });
+            messages.push(Message::System { action });
+            messages.push(Message::Gpu { action });
+            messages.push(Message::Disks { action });
+            messages.push(Message::Os { action });
+            messages.push(Message::Sound { action });
+            messages.push(Message::Launcher { action });
+        }
+        for &action in NotificationAction::value_variants() {
+            messages.push(Message::Notifications { action });
+        }
+        for &action in PowerAction::value_variants() {
+            messages.push(Message::Power { action });
+        }
+        for &action in Switch::value_variants() {
+            messages.push(Message::Awake { action });
+        }
+        for &action in BrightnessAction::value_variants() {
+            messages.push(Message::Brightness { action });
+        }
+        for &action in SettingsAction::value_variants() {
+            messages.push(Message::Settings { action });
+        }
+        messages
+    }
+
     #[test]
     fn every_message_reads_back_from_its_name() {
-        for &message in Message::value_variants() {
-            assert_eq!(Message::parse(&message.name()), Some(message));
+        for message in every_message() {
+            assert_eq!(Message::parse(&message.line()), Some(message));
         }
-        assert_eq!(Message::Quit.name(), "quit");
+        assert_eq!(Message::Quit.line(), "quit");
         assert_eq!(Message::parse("Quit"), None, "names are exact");
+        // A widget alone shows what it shows.
+        let show = Message::Clock {
+            action: Action::Show,
+        };
+        assert_eq!(Message::parse("clock"), Some(show));
+        assert_eq!(Message::parse("clock wind"), None);
+        let notifications = |action| Some(Message::Notifications { action });
+        assert_eq!(
+            Message::parse("notifications"),
+            notifications(NotificationAction::Show)
+        );
+        assert_eq!(
+            Message::parse("notifications dnd-on"),
+            notifications(NotificationAction::DndOn)
+        );
+    }
+
+    /// But the command line's own, `vim` and `launcher`, and a profile's
+    /// switch, which takes a name, each with what it does in clap's words.
+    #[test]
+    fn every_message_that_does_something_is_a_command() {
+        let lines: Vec<&str> = commands().iter().map(|(line, _)| line.as_str()).collect();
+        for message in every_message() {
+            let line = message.line();
+            let prints = line.ends_with(" show");
+            let left_out = matches!(
+                message,
+                Message::Vim | Message::Launcher { .. } | Message::Profile { .. }
+            );
+            let offered = lines.contains(&line.as_str());
+            assert_eq!(offered, !prints && !left_out, "{line}");
+        }
+        let about = |line: &str| (commands().iter()).find_map(|(l, a)| (l == line).then_some(a));
+        assert_eq!(
+            about("quit").map(String::as_str),
+            Some("Close all panels and end tonish")
+        );
+        assert_eq!(
+            about("clock toggle").map(String::as_str),
+            Some("The clock on the bar: open its panel, or close it if it is open")
+        );
+    }
+
+    /// The command line has nowhere to show an answer. A message that takes
+    /// an action prints alone, as `clock` does, so it is offered only with
+    /// one.
+    #[test]
+    fn what_only_prints_is_left_out() {
+        for (line, _) in commands() {
+            let message = Message::parse(line).unwrap_or_else(|| panic!("{line}"));
+            assert_eq!(&message.line(), line);
+            assert!(!line.ends_with(" show"), "{line}");
+        }
+    }
+
+    /// Alone, it prints the levels, as a widget's message shows what the
+    /// widget shows.
+    #[test]
+    fn settings_parses_its_actions() {
+        let settings = |action| Some(Message::Settings { action });
+        assert_eq!(Message::parse("settings"), settings(SettingsAction::Show));
+        for (text, action) in [
+            ("settings show", SettingsAction::Show),
+            ("settings open", SettingsAction::Open),
+            ("settings close", SettingsAction::Close),
+            ("settings toggle", SettingsAction::Toggle),
+        ] {
+            assert_eq!(Message::parse(text), settings(action), "{text}");
+            // As `tonish msg` sends it.
+            let sent = Message::Settings { action }.line();
+            assert_eq!(Message::parse(&sent), settings(action), "{sent}");
+        }
+        assert_eq!(Message::parse("settings float"), None);
+    }
+
+    #[test]
+    fn brightness_parses_its_actions() {
+        let brightness = |action| Some(Message::Brightness { action });
+        assert_eq!(
+            Message::parse("brightness"),
+            brightness(BrightnessAction::Show)
+        );
+        for (text, action) in [
+            ("brightness open", BrightnessAction::Open),
+            ("brightness close", BrightnessAction::Close),
+            ("brightness toggle", BrightnessAction::Toggle),
+            ("brightness up", BrightnessAction::Up),
+            ("brightness down", BrightnessAction::Down),
+        ] {
+            assert_eq!(Message::parse(text), brightness(action), "{text}");
+        }
+        assert_eq!(Message::parse("brightness 50"), None);
     }
 
     #[test]
@@ -115,7 +619,7 @@ mod tests {
 
     #[test]
     fn sending_without_a_tonish_names_the_socket() {
-        let err = send(Path::new("/nonexistent/tonish.sock"), Message::Quit).unwrap_err();
+        let err = send(Path::new("/nonexistent/tonish.sock"), &Message::Quit).unwrap_err();
         assert!(
             err.starts_with("no tonish answers at /nonexistent/tonish.sock"),
             "{err}"

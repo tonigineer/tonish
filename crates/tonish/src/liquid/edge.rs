@@ -2,7 +2,7 @@
 //! frame's, or the monitor's own.
 
 use engine::Side;
-use renderer::Point;
+use renderer::{Point, Rgba};
 
 /// Positions on the monitor by how far along the edge, as the monitor
 /// counts along it, and how far away from the edge, so that one piece of
@@ -22,6 +22,37 @@ pub struct Edge {
     /// Where the edge runs straight, along it, before the corners at its
     /// ends round off.
     pub straight: (f32, f32),
+    /// Set on the bar's edge, where the card's surface draws the bar.
+    pub bar: Option<Bar>,
+}
+
+/// The bar, as the card's surface draws it while the card is out, together
+/// with the card as one liquid, so that the two move as one and meet without
+/// a seam, which two surfaces drawn apart never quite do. The bar's own
+/// surface draws nothing meanwhile. A card too long for the bar stretches
+/// it: its ends run on along the edge until its sides are the card's, and
+/// draw back as the card folds or leaves.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bar {
+    /// Along the edge, the bar's ends.
+    pub ends: (f32, f32),
+    /// The radii of its corners at those ends, on the edge, and on its back,
+    /// along what it is anchored to.
+    pub rounded: (f32, f32),
+    pub back: (f32, f32),
+    /// How far its back reaches past what it is anchored to, which cuts
+    /// off its line there, as [`Panel::back_past`](crate::panel::Panel::back_past)
+    /// says.
+    pub past: f32,
+    /// How far its back is from the edge, across.
+    pub thickness: f32,
+    /// What it hangs from, if it does: how far that is from the edge, short
+    /// of its back where a frame runs along the monitor's edge, and the
+    /// radius of the concave corners its back curves out into it with.
+    pub hangs: Option<(f32, f32)>,
+    /// The colour of those corners, where they belong to the frame, which
+    /// may have its own.
+    pub curves: Option<Rgba>,
 }
 
 /// An edge a card can hang from, and where along it its middle may hang:
@@ -65,13 +96,8 @@ impl Edge {
     }
 
     /// A motion along and across, on the monitor.
-    pub fn vector(&self, (along, across): (f32, f32)) -> (f32, f32) {
-        match self.side {
-            Side::Below => (along, across),
-            Side::Above => (along, -across),
-            Side::Right => (across, along),
-            Side::Left => (-across, along),
-        }
+    pub fn vector(&self, v: (f32, f32)) -> (f32, f32) {
+        vector(self.side, v)
     }
 
     /// Along and across, of a motion on the monitor.
@@ -116,12 +142,30 @@ impl Edge {
             .min_by(|a, b| gap(b).total_cmp(&gap(a)))
     }
 
+    /// Moved `by` out toward the card.
+    pub fn moved(&self, by: f32) -> Edge {
+        let edge = match self.side {
+            Side::Below | Side::Right => self.edge + by,
+            Side::Above | Side::Left => self.edge - by,
+        };
+        Edge { edge, ..*self }
+    }
+
     /// The box between two corners given along and across, in either order.
     pub fn rect(&self, (a0, c0): (f32, f32), (a1, c1): (f32, f32)) -> [Point; 2] {
         let (p, q) = (self.at(a0, c0), self.at(a1, c1));
         [
             Point::new(p.x.min(q.x), p.y.min(q.y)),
             Point::new(p.x.max(q.x), p.y.max(q.y)),
+        ]
+    }
+
+    /// Cut to the monitor, for the bounds of a [`Liquid`](renderer::Liquid),
+    /// past which the CPU computes nothing.
+    pub(super) fn clip(&self, [p0, p1]: [Point; 2]) -> [Point; 2] {
+        [
+            Point::new(p0.x.max(0.0), p0.y.max(0.0)),
+            Point::new(p1.x.min(self.screen.0), p1.y.min(self.screen.1)),
         ]
     }
 
@@ -138,10 +182,7 @@ impl Edge {
     }
 
     fn along_screen(&self) -> f32 {
-        match self.side {
-            Side::Above | Side::Below => self.screen.0,
-            Side::Left | Side::Right => self.screen.1,
-        }
+        along_across(self.side, self.screen).0
     }
 
     fn across_screen(&self) -> f32 {
@@ -163,34 +204,81 @@ impl Edge {
     }
 }
 
+/// As [`Edge::vector`], for any edge on `side`.
+pub(super) fn vector(side: Side, (along, across): (f32, f32)) -> (f32, f32) {
+    match side {
+        Side::Below => (along, across),
+        Side::Above => (along, -across),
+        Side::Right => (across, along),
+        Side::Left => (-across, along),
+    }
+}
+
+/// Of a width and a height on the monitor, the one along an edge on `side`
+/// and the one across it.
+pub(crate) fn along_across(side: Side, (w, h): (f32, f32)) -> (f32, f32) {
+    match side {
+        Side::Above | Side::Below => (w, h),
+        Side::Left | Side::Right => (h, w),
+    }
+}
+
+/// `along` moved into `range`, where a card's middle may hang, or to its
+/// start where the card is too long for it and it ends before it starts.
+pub(super) fn within(range: (f32, f32), along: f32) -> f32 {
+    along.clamp(range.0, range.1.max(range.0))
+}
+
+/// Along an edge whose `corners` are the edges across its ends, where the
+/// middle of a card `half` long either side of it sits in the corner at
+/// the start and at the end, against the edge across.
+pub(crate) fn flush_at(corners: &[Option<Edge>; 2], half: f32) -> [Option<f32>; 2] {
+    [
+        corners[0].map(|c| c.edge + half),
+        corners[1].map(|c| c.edge - half),
+    ]
+}
+
+/// Where a card's middle comes to rest headed for `along`: in a corner,
+/// against the edge across too, from within `snap` of where it sits there,
+/// `flush`; else as near as `range` lets it hang. The same for a card let
+/// go near a corner and for a panel that opens near one, so that the two
+/// never come to rest apart.
+pub(crate) fn rest(along: f32, range: (f32, f32), flush: [Option<f32>; 2], snap: f32) -> f32 {
+    match flush {
+        [Some(f), _] if along - f <= snap => f,
+        [_, Some(f)] if f - along <= snap => f,
+        _ => within(range, along),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn edge(side: Side, edge: f32, straight: (f32, f32)) -> Edge {
-        Edge {
-            side,
-            edge,
-            overlap: 0.0,
-            screen: (1920.0, 1080.0),
-            straight,
-        }
-    }
+    use crate::liquid::fixtures::{bar, bottom, left};
 
     #[test]
     fn the_frame_s_sides_meet_in_its_corners() {
-        // A frame 8 wide, with curves of 16 inside, and a bar 44 high.
-        let bar = edge(Side::Below, 44.0, (24.0, 1896.0));
-        let bottom = edge(Side::Above, 1072.0, (24.0, 1896.0));
-        let left = edge(Side::Right, 8.0, (60.0, 1056.0));
-        let right = edge(Side::Left, 1912.0, (60.0, 1056.0));
+        let bar = Edge {
+            straight: (24.0, 1896.0),
+            ..bar()
+        };
+        let (bottom, left) = (bottom(), left());
+        let right = Edge {
+            side: Side::Left,
+            edge: 1912.0,
+            ..left
+        };
         let all = [bar, bottom, left, right];
         assert_eq!(left.across_end(0, &all), Some(bar));
         assert_eq!(left.across_end(1, &all), Some(bottom));
         assert_eq!(bottom.across_end(0, &all), Some(left));
         assert_eq!(bottom.across_end(1, &all), Some(right));
         // A shorter bar, far from the corners, meets no side.
-        let short = edge(Side::Below, 44.0, (460.0, 1460.0));
+        let short = Edge {
+            straight: (460.0, 1460.0),
+            ..bar
+        };
         assert_eq!(short.across_end(0, &[short, left, right]), None);
     }
 
@@ -200,10 +288,10 @@ mod tests {
             let e = Edge {
                 side,
                 edge: 30.0,
-                overlap: 0.0,
-                screen: (1920.0, 1080.0),
                 straight: (0.0, 1080.0),
+                ..bar()
             };
+            assert_eq!(e.moved(5.0).at(100.0, 0.0), e.at(100.0, 5.0), "{side:?}");
             let p = e.at(100.0, 40.0);
             let q = e.at(103.0, 44.0);
             assert_eq!(e.vector((3.0, 4.0)), (q.x - p.x, q.y - p.y), "{side:?}");
@@ -214,13 +302,7 @@ mod tests {
 
     #[test]
     fn the_card_stays_whole_on_the_monitor() {
-        let f = Edge {
-            side: Side::Below,
-            edge: 44.0,
-            overlap: 0.0,
-            screen: (1920.0, 1080.0),
-            straight: (0.0, 1920.0),
-        };
+        let f = bar();
         assert_eq!(
             f.keep((140.0, 90.0), (0.0, 5000.0)),
             (140.0, 1080.0 - 44.0 - 90.0)

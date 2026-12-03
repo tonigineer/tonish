@@ -3,15 +3,34 @@
 //! itself, so that all of it can be tested in plain processes; `main.rs`
 //! only reads the command line and hands over.
 
+pub mod about;
 pub mod args;
+pub mod changes;
+pub mod children;
 pub mod config;
+mod desktop;
+pub mod fonts;
 pub mod frame;
 pub mod hang;
 pub mod hud;
+pub mod hyprland;
+pub mod icons;
 pub mod ipc;
 pub mod liquid;
 pub mod logging;
+mod logind;
+pub mod looks;
 pub mod motion;
+pub mod panel;
+pub mod profiles;
+pub mod restart;
 pub mod settings;
 pub mod shell;
+mod sync;
+#[cfg(test)]
+pub(crate) mod testing;
 pub mod theme;
+mod units;
+mod wallpaper;
+pub mod widgets;
+mod xdg;

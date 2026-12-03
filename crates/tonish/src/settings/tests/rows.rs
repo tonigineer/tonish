@@ -1,0 +1,350 @@
+//! The rows: those that hang on another setting show only where they
+//! apply, and what a row says of itself.
+
+use super::*;
+use crate::fonts::Family;
+
+/// Every value a row can be set to from the window that might turn
+/// another row on or off: both sides of a toggle, each option of a choice
+/// or a picker, the ends of a slider, a family or the shell's, and a text
+/// blank or not.
+fn settings_of(row: &Row) -> Vec<Value> {
+    match row.control {
+        Control::Toggle => vec![Value::Bool(false), Value::Bool(true)],
+        Control::Text(_) => ["", "true"].map(|t| Value::Text(t.into())).to_vec(),
+        Control::Choice(_) | Control::Colors(_) => (row.control.options().into_iter())
+            .map(|(_, value)| Value::Text(value.into()))
+            .collect(),
+        Control::Slider(s) => vec![Value::Number(s.min), Value::Number(s.max)],
+        Control::Font => ["", "serif"].map(|f| Value::Text(f.into())).to_vec(),
+        Control::Picker(kind) => (0..kind.count())
+            .map(|i| Value::Text(kind.option_value(i).into()))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The settings with which row `path` applies, and those with which it
+/// does not, each the shipped ones but for one row of the window set
+/// otherwise: the row it hangs on.
+fn both_ways(path: &str) -> (Config, Config) {
+    let applies = row(path).when.unwrap();
+    let shipped = Config::default();
+    let other = (rows().filter(|r| r.path != path))
+        .flat_map(|r| settings_of(r).into_iter().map(move |v| (r, v)))
+        .find_map(|(r, v)| {
+            let mut config = shipped.clone();
+            (r.set)(&mut config, &v);
+            (applies(&config) != applies(&shipped)).then_some(config)
+        })
+        .unwrap_or_else(|| panic!("no row of the window turns {path} on or off"));
+    if applies(&shipped) {
+        (shipped, other)
+    } else {
+        (other, shipped)
+    }
+}
+
+#[test]
+fn a_row_shows_only_where_it_applies() {
+    let waiting: Vec<_> = rows().filter(|r| r.when.is_some()).collect();
+    assert!(waiting.len() >= 40, "{}", waiting.len());
+    for row in waiting {
+        let (on, off) = both_ways(row.path);
+        let (area, part) = place(row.path);
+        let mut s = showing(area, part, &on);
+        assert!(s.placed(FLOATING, row.path).is_some(), "{}", row.path);
+        s.take(&off);
+        assert!(s.placed(FLOATING, row.path).is_none(), "{}", row.path);
+        // Drawn with other settings, it is back.
+        drawn_in(&mut s, FLOATING, &on, &none(), IconSet::Solar);
+        assert!(s.placed(FLOATING, row.path).is_some(), "{}", row.path);
+    }
+}
+
+/// The launcher's label for what it runs, which hangs on whether it runs
+/// anything.
+#[test]
+fn a_row_left_out_takes_no_room_and_no_press() {
+    let label = "launcher.run.label";
+    let (on, off) = both_ways(label);
+    assert!(on.launcher.run.enabled && !off.launcher.run.enabled);
+    let mut s = Settings::default();
+    let shown = show_with(&mut s, FLOATING, label, &on);
+    let field = amid(field_rect(&shown));
+    assert_eq!(s.hit(field, FLOATING, &none()), Some(Hit::Field(label)));
+    let high = shown.group[1].y - shown.group[0].y;
+    s.take(&off);
+    // Its group is the one row it hangs on, under the group's title.
+    let enabled = s.placed(FLOATING, "launcher.run.enabled").unwrap();
+    let [g0, g1] = enabled.group;
+    assert_eq!(g1.y - g0.y, m().title() + m().row() + 6.0);
+    assert!(g1.y - g0.y < high);
+    assert_ne!(s.hit(field, FLOATING, &none()), Some(Hit::Field(label)));
+    let win = window(FLOATING);
+    s.press(field, win, &off, SCREEN, &none());
+    assert!(!s.editing(), "nothing of it is left to type into");
+    // A group none of whose rows applies goes with them, and a part none
+    // of whose rows applies goes with its heading.
+    let launcher = s.part_index();
+    let section = |s: &Settings| (s.shown().into_iter()).find(|c| c.part == Some(launcher));
+    assert!(section(&s).unwrap().groups.len() <= s.part().groups.len());
+    let none_apply = Settings {
+        left_out: rows_of(s.part()).map(|r| r.path).collect(),
+        area: s.area,
+        part: s.part,
+        ..Settings::default()
+    };
+    assert!(section(&none_apply).is_none());
+    let laid = none_apply.lay(FLOATING);
+    assert!(laid.headings.iter().all(|&(part, _)| part != launcher));
+    let gone = |p: &Placed| rows_of(s.part()).any(|r| r.path == p.row.path);
+    assert!(!laid.rows.is_empty() && !laid.rows.iter().any(gone));
+}
+
+/// On System in one column, from Disks' heading, which its tab brought
+/// under the strip: a row of the parts above that stops applying moves the
+/// heading up the page, and the page goes with it, rather than leaving the
+/// heading scrolled up out of sight.
+#[test]
+fn a_part_its_tab_brought_up_stays_under_the_strip_as_a_row_above_it_goes() {
+    let system = area("System");
+    let mut above = (AREAS[system].parts[..2].iter()).flat_map(rows_of);
+    let row = above.find(|r| r.when.is_some()).unwrap();
+    let (on, off) = both_ways(row.path);
+    let mut s = showing(system, 2, &on);
+    drawn_in(&mut s, FLOATING, &on, &none(), IconSet::Solar);
+    let before = s.lay(FLOATING).start(2);
+    assert_eq!(s.scrolled().at, before);
+    drawn_in(&mut s, FLOATING, &off, &none(), IconSet::Solar);
+    let after = s.lay(FLOATING).start(2);
+    assert!(after < before, "{} took no room", row.path);
+    assert_eq!((s.part().name, s.scrolled().at), ("Disks", after));
+}
+
+/// The outline's width, which the Style row above it sets going.
+#[test]
+fn the_badges_outline_shows_only_while_they_are_outlined() {
+    let path = "icons.badge_outline";
+    let (area, part) = place(path);
+    for (style, shown) in [("filled", false), ("outlined", true), ("symbol", false)] {
+        let mut config = Config::default();
+        (row("icons.badge_style").set)(&mut config, &Value::Text(style.into()));
+        let s = showing(area, part, &config);
+        assert_eq!(s.placed(FLOATING, path).is_some(), shown, "{style}");
+    }
+}
+
+/// Each badge's colour by the badge's name, at the path it always had, so
+/// that the settings files, the search and the command line keep it, with
+/// a line that says where the badge sits and when it shows.
+#[test]
+fn every_badge_colour_row_says_where_its_badge_sits_and_when() {
+    use crate::widgets::icon_badge::Kind;
+    for (name, kind, label) in [
+        ("vpn", Kind::Vpn, "VPN Shield"),
+        ("tailnet", Kind::Tailnet, "Tailscale Mark"),
+        ("device", Kind::Device, "Device"),
+        ("news", Kind::News, "News Dot"),
+        ("unseen", Kind::Unseen, "Unseen Count"),
+        ("power_under", Kind::PowerUnder, "Power Limit Lowered"),
+        ("power_over", Kind::PowerOver, "Power Limit Raised"),
+        ("awake", Kind::Awake, "Staying Awake"),
+    ] {
+        let r = row(&format!("icons.badge_colors.{name}"));
+        assert_eq!(r.label, label, "{name}");
+        assert!(
+            matches!(r.control, Control::Badge(k) if k == kind),
+            "{name}"
+        );
+        assert!(r.about.starts_with("On "), "{name}: {}", r.about);
+    }
+}
+
+fn rows_of(part: &'static Part) -> impl Iterator<Item = &'static Row> {
+    part.groups.iter().flat_map(|g| g.rows)
+}
+
+/// Set in under the row above it, which it hangs on: no group starts with
+/// one. A block may, as the indicator's preview does while the indicator
+/// is on: it is drawn across its group, never set in, and hangs on no row.
+#[test]
+fn a_row_that_hangs_on_another_is_set_in_under_it() {
+    for group in AREAS.iter().flat_map(|a| a.parts).flat_map(|p| p.groups) {
+        let first = &group.rows[0];
+        let block = first.label.is_empty();
+        assert!(first.when.is_none() || block, "{}", first.path);
+    }
+    let (on, _) = both_ways("launcher.run.label");
+    let (area, part) = place("launcher.run.label");
+    let s = showing(area, part, &on);
+    for p in s.rows(FLOATING) {
+        let indent = if p.row.when.is_some() {
+            m().indent()
+        } else {
+            0.0
+        };
+        assert_eq!(p.indent, indent, "{}", p.row.path);
+    }
+}
+
+/// A description is a sentence, and one line where the window gives its
+/// words the room they take at the most. A block's words lead it, and
+/// may run on.
+#[test]
+fn no_description_is_longer_than_a_line() {
+    let described: Vec<_> = (rows())
+        .filter(|r| !r.about.is_empty() && !r.label.is_empty())
+        .collect();
+    assert!(
+        described.len() * 3 < rows().count(),
+        "most rows say nothing: {} do",
+        described.len()
+    );
+    with_pen(|pen| {
+        for row in described {
+            assert!(row.about.ends_with('.'), "{}: {:?}", row.path, row.about);
+            let wide = pen.width_in(Family::Light, row.about, m().about_size());
+            assert!(wide <= m().about(), "{}: {wide}", row.path);
+        }
+    });
+}
+
+#[test]
+fn no_two_rows_of_a_group_share_a_label() {
+    for area in &AREAS {
+        for part in area.parts {
+            for group in part.groups {
+                let mut labels: Vec<_> = (group.rows.iter())
+                    .map(|r| r.label)
+                    .filter(|l| !l.is_empty())
+                    .collect();
+                let rows = labels.len();
+                labels.sort_unstable();
+                labels.dedup();
+                let of = (area.name, part.name, group.title);
+                assert_eq!(labels.len(), rows, "{of:?}");
+            }
+            // No two groups of a part by one title, either.
+            let mut titles: Vec<_> = part.groups.iter().map(|g| g.title).collect();
+            titles.sort_unstable();
+            titles.dedup();
+            assert_eq!(titles.len(), part.groups.len(), "{}", part.name);
+        }
+    }
+}
+
+/// So that a slider can set its setting back: the shipped thickness, 44,
+/// was once past its slider's end, 40, which neither the window nor the
+/// command line could then reach.
+#[test]
+fn every_slider_reaches_its_shipped_value() {
+    let config = Config::default();
+    for row in rows() {
+        let Control::Slider(s) = &row.control else {
+            continue;
+        };
+        let Value::Number(v) = (row.get)(&config) else {
+            panic!("{}: not a number", row.path);
+        };
+        // 0 stands for something of its own there, as a full length.
+        let own = v == 0.0 && (s.zero.is_some() || s.fills);
+        assert!(
+            own || (s.min..=s.max).contains(&v),
+            "{}: {v} outside {}..={}",
+            row.path,
+            s.min,
+            s.max
+        );
+    }
+}
+
+/// Faint after the name while the pointer is on the name, which takes the
+/// pointer for that alone: it asks for a frame as the pointer comes onto
+/// it, but a press there does nothing, and the cursor stays an arrow. Not
+/// with the pointer on the control, or off the row.
+#[test]
+fn a_row_s_path_shows_while_the_pointer_is_on_its_name() {
+    let config = Config::default();
+    let full = window(SCREEN);
+    let path = "bar.thickness";
+    let mut s = Settings::default();
+    show_on(&mut s, SCREEN, path);
+    drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    let p = s.placed(SCREEN, path).unwrap();
+    let name = s.label_rect(&p).expect("a row with a path");
+    let at = amid(name);
+    assert_eq!(s.hit(at, SCREEN, &none()), Some(Hit::Label(path)));
+    let size = super::super::draw::path_size(m());
+    let shown = |s: &mut Settings, at: Option<(f32, f32)>| {
+        s.hover(at, full, &none());
+        let (scene, _) = drawn_on(s, &config, &none(), IconSet::Tonish);
+        written(&scene, path, size).map(|at| in_name(&at, name))
+    };
+    assert_eq!(shown(&mut s, None), Some(false));
+    assert!(s.hover(Some(at), full, &none()), "a frame for the path");
+    assert!(
+        !s.hover(Some((at.0 + 3.0, at.1)), full, &none()),
+        "nothing new"
+    );
+    assert_eq!(shown(&mut s, Some(at)), Some(true));
+    assert!(!s.pressable(at, full, &none()));
+    assert_eq!(s.cursor(at, full, &none()), engine::Cursor::Default);
+    assert_eq!(
+        s.press(at, full, &config, SCREEN, &none()),
+        Response::Nothing
+    );
+    let track = (p.track.0 + 20.0, p.middle);
+    assert_eq!(shown(&mut s, Some(track)), Some(false));
+    // A row that stands for no setting of the file's has none to show.
+    let place = show_on(&mut s, SCREEN, "clock.~place");
+    assert_eq!(s.label_rect(&place), None);
+}
+
+/// Whether one of `boxes` lies inside `r`.
+fn in_name(boxes: &[[Point; 2]], [a, b]: [Point; 2]) -> bool {
+    (boxes.iter()).any(|[c, d]| c.x >= a.x && d.x <= b.x + 1.0 && c.y >= a.y && d.y <= b.y)
+}
+
+/// From the label to the group's inset end, under the controls too, which
+/// leave the first line to the label: a description longer than the room
+/// before its control takes one line, past where the control starts.
+#[test]
+fn a_description_runs_the_width_of_its_row() {
+    let config = Config::default();
+    let mut checked = 0;
+    for (a, area) in AREAS.iter().enumerate() {
+        for part in 0..area.parts.len() {
+            let mut s = showing(a, part, &config);
+            let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+            for p in s.rows(SCREEN) {
+                let row = p.row;
+                if row.about.is_empty() || row.label.is_empty() || p.lines == 0 {
+                    continue;
+                }
+                let [g0, g1] = p.group;
+                let words = s.words(row, (g0.x, g1.x));
+                if !matches!(row.control, Control::Text(_)) {
+                    assert_eq!(label_x(&p) + words, g1.x - m().inset(), "{}", row.path);
+                }
+                let long = with_pen(|pen| pen.width_in(Family::Light, row.about, m().about_size()));
+                let start = control_start(&p);
+                // A row of another part may lie past the room, where it
+                // is not drawn: only one wholly in sight has words to find.
+                let [v0, v1] = s.view(SCREEN);
+                let unseen = p.top() < v0.y || p.top() + p.height > v1.y;
+                if long <= start - label_x(&p) || long > words || unseen {
+                    continue;
+                }
+                assert_eq!(p.lines, 1, "{}", row.path);
+                if let Some(at) = written_in(&scene, Family::Light, row.about, m().about_size()) {
+                    let line = (at.iter()).find(|[c, _]| (c.x - label_x(&p)).abs() <= 1.0);
+                    let [_, end] = line.unwrap_or_else(|| panic!("{}: {at:?}", row.path));
+                    assert!(end.x > start, "{}", row.path);
+                }
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked >= 3, "{checked}");
+}

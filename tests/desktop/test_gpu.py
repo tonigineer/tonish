@@ -1,8 +1,13 @@
 """In the headless sway, Mesa's software renderer stands in for a GPU,
 which is enough to check the shader and the engine's EGL side, though not
-how fast either is.
+how fast either is, nor what only a real driver does, which the test marked
+hardware checks on this machine's GPU.
 """
 
+from pathlib import Path
+
+import pytest
+import timing
 from harness import wait_for
 
 
@@ -18,7 +23,7 @@ def drawn(desktop):
         return shots[-1] == shots[-2]
 
     assert wait_for(settled), "the screen keeps changing"
-    return shots[-1][1]
+    return shots[-1].data
 
 
 def test_disable_gpu_never_starts_the_gpu(desktops):
@@ -26,8 +31,7 @@ def test_disable_gpu_never_starts_the_gpu(desktops):
     drawn(d)
     # A second, because starting the GPU takes Mesa's software renderer a
     # quarter of that.
-    started = wait_for(lambda: "EGL started" in d.logged(), seconds=1.0)
-    assert not started, d.logged()
+    d.assert_not_logged("EGL started", seconds=1.0)
     assert "on=gpu" not in d.logged(), d.logged()
 
 
@@ -39,14 +43,21 @@ def test_the_panels_appear_before_the_gpu_has_started(desktop):
     assert first < log.index("GPU started"), log
 
 
+# The year rather than the time on the clock, which would differ between
+# the two runs whenever a minute turns between them.
+STILL = 'return { clock = { format = "{:%Y}" } }'
+
+
 def test_the_gpu_draws_the_panels_as_the_cpu_does(desktops):
     cpu = desktops("--disable-gpu")
+    cpu.configure(STILL)
     drawn(cpu)
     cpu.hide_hud()
     want = drawn(cpu)
     cpu.close()
     gpu = desktops()
     gpu.wait_for_gpu()
+    gpu.configure(STILL)
     gpu.hide_hud()
     got = drawn(gpu)
     assert len(got) == len(want), "the screenshots differ in size"
@@ -62,8 +73,7 @@ def test_new_panels_go_to_the_gpu_after_a_settings_change(desktop):
     desktop.settings.write_text(
         "return { bar = { orientation = Orientation.Vertical, thickness = 30 } }\n"
     )
-    left = [(30, 0, 1920 - 30, 1080)] * 2
-    assert wait_for(lambda: desktop.workspaces() == left), desktop.workspaces()
+    desktop.wait_for_workspaces([(30, 0, 1920 - 30, 1080)] * 2)
     assert wait_for(lambda: desktop.logged().count("on=gpu") >= before + 2), (
         desktop.logged()
     )
@@ -71,7 +81,59 @@ def test_new_panels_go_to_the_gpu_after_a_settings_change(desktop):
 
 def test_quitting_with_the_gpu_running_ends_cleanly(desktop):
     desktop.wait_for_gpu()
-    sent = desktop.run_tonish("msg", "quit")
-    assert sent.returncode == 0, sent.stderr
-    assert wait_for(lambda: desktop.tonish.poll() is not None), "tonish still runs"
-    assert desktop.tonish.returncode == 0
+    desktop.msg("quit")
+    desktop.wait_for_exit()
+
+
+def test_with_the_gpu_tonish_ends_when_its_compositor_does(desktop):
+    desktop.wait_for_gpu()
+    desktop.end_sway()
+    # Mesa's swap returns once the compositor has gone.
+    assert "leaves it behind" not in desktop.logged(), desktop.logged()
+
+
+@pytest.mark.hardware
+def test_on_this_machine_s_gpu_tonish_ends_when_its_compositor_does_mid_frame():
+    # Drawing all the time, so that sway goes while the GPU's thread is in
+    # eglSwapBuffers, where NVIDIA's driver then waits for good, for a
+    # release point only the compositor could signal. Within its first
+    # frames on the GPU, the thread was there only one time in three, and
+    # after 200, every time in six, on an RTX 4090 with the 620 driver.
+    d = timing.gpu_desktop("--draw-always")
+    if d is None:
+        pytest.skip("sway has no GPU to composite on here")
+    try:
+        assert wait_for(lambda: len(d.drew_lines("0", on="gpu")) > 200)
+        d.end_sway()
+    finally:
+        d.close()
+
+
+def faults(desktop):
+    """The minor page faults tonish has taken, each a page of memory it
+    wrote to for the first time: `minflt`, the tenth field of
+    /proc/<pid>/stat, counted after the name, which may hold spaces."""
+    stat = Path(f"/proc/{desktop.tonish.pid}/stat").read_text()
+    return int(stat.rsplit(")", 1)[1].split()[7])
+
+
+def test_on_the_cpu_the_settings_window_touches_no_new_memory(desktops):
+    # Without the pool warmed, the settings' first opening, then over the
+    # whole monitor, wrote to some 25,000 fresh pages, three frames of the
+    # monitor, and its first frames waited for them. Their window's two
+    # first frames, at its own size and at the one sway tiles it to, are
+    # some 10,000 pages.
+    d = desktops("--disable-gpu")
+    d.wait_for_panels()
+    d.wait_for_log("pool warmed")
+    before = faults(d)
+    d.open_settings()
+    assert faults(d) - before < 2000, (before, faults(d))
+
+
+def test_with_the_gpu_the_pool_is_not_warmed(desktop):
+    # EGL draws into buffers of its own.
+    desktop.wait_for_gpu()
+    desktop.open_settings()
+    assert desktop.drew_lines("window", on="gpu"), desktop.logged()
+    assert "pool warmed" not in desktop.logged(), desktop.logged()

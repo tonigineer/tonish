@@ -1,0 +1,2412 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use mlua::{Table, Value};
+use renderer::Rgba;
+
+use super::lua::{retire, retire_widgets, run, state};
+use super::*;
+use crate::icons::sets::IconSet;
+use crate::icons::symbols::IconStyle;
+use crate::looks::Look;
+use crate::panel::Orientation;
+use crate::testing::{Folder, output};
+use crate::widgets::power::Entry;
+use crate::widgets::{KINDS, SPACER};
+
+fn settings(text: &str) -> Result<Config, String> {
+    evaluate(text, "=config.luau", &stand_in(), DEFAULT_PROFILE, None)
+}
+
+fn on(width: f32, name: &str) -> Output {
+    Output {
+        size: (width, 1080.0),
+        scale: 2,
+        ..output(1, name)
+    }
+}
+
+#[test]
+fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
+    let look = WidgetLook {
+        color: Paint::Scheme,
+        scale: 1.0,
+        font: WidgetFont {
+            family: String::new(),
+            weight: 0,
+        },
+        icons: WidgetIcons {
+            set: None,
+            style: None,
+        },
+    };
+    let want = Config {
+        scale: 1.0,
+        border: 0.0,
+        font: Font {
+            family: "sans-serif".into(),
+            size: 13.0,
+            weight: 400,
+        },
+        bar: Bar {
+            orientation: Orientation::Horizontal,
+            thickness: 44.0,
+            length: 0.0,
+            gap: 0.0,
+            radius: [0.0; 4],
+            inverse_radius: 0.0,
+        },
+        panel: Panels {
+            radius: [14.0; 4],
+            inverse_radius: 14.0,
+            close_after: 1.0,
+        },
+        animation: Animation {
+            max_fps: 0.0,
+            popout: Motion {
+                stiffness: 170.0,
+                damping: 0.69,
+            },
+            fold: Motion {
+                stiffness: 170.0,
+                damping: 0.69,
+            },
+            drag: Motion {
+                stiffness: 300.0,
+                damping: 0.58,
+            },
+            detaching: Detaching {
+                distance: 50.0,
+                pull: 0.0,
+                thickness: 1.0,
+                kick: 280.0,
+            },
+            attaching: Attaching {
+                stiffness: 300.0,
+                damping: 0.58,
+                kick: 200.0,
+            },
+            wobble: Wobble {
+                amount: 1.0,
+                stiffness: 420.0,
+                damping: 0.32,
+            },
+            ripples: Ripples {
+                height: 17.0,
+                duration: 1.1,
+                stiffness: 420.0,
+                damping: 0.32,
+            },
+        },
+        hud: Hud { show: true },
+        hover: HoverLook {
+            delay: 0.5,
+            detail: HoverDetail::Detailed,
+            style: HoverStyle::Drop,
+            size: 0.9,
+            radius: 10.0,
+            inverse_radius: 8.0,
+            border: 1.0,
+            shadow: 0.6,
+            colors: true,
+        },
+        theme: ThemeSetting {
+            scheme: "Tonish".into(),
+            mode: Mode::Auto,
+            palette: Vec::new(),
+            wallpaper: String::new(),
+        },
+        launcher: LauncherSettings {
+            capsule: false,
+            look: look.clone(),
+            icon: true,
+            width: 340.0,
+            placeholder: "Search apps".into(),
+            descriptions: true,
+            tiles: true,
+            border: 0.0,
+            fill: 0.08,
+            position: Positions {
+                horizontal: LauncherPosition::Bar,
+                vertical: LauncherPosition::Top,
+            },
+            room: LauncherRoom::Rest,
+            suggest: true,
+            accept: Accept {
+                ctrl_f: true,
+                right: true,
+                tab: false,
+            },
+            apps: AppsMode {
+                label: "APPS".into(),
+                color: "accent".into(),
+                results: 8.0,
+                frequent: true,
+                loose: true,
+            },
+            run: RunMode {
+                enabled: true,
+                label: "RUN".into(),
+                color: "alert".into(),
+                results: 8.0,
+                history: 200.0,
+                terminal: String::new(),
+            },
+            command: CommandMode {
+                enabled: true,
+                label: "COMMAND".into(),
+                color: "second".into(),
+                results: 8.0,
+                history: 50.0,
+            },
+        },
+        clock: Clock {
+            capsule: false,
+            look: look.clone(),
+            format: "{:%H:%M}".into(),
+            panel: "{:%H:%M}\n{:%A, %-d %B %Y}".into(),
+            hover: "{:%A, %-d %B %Y}".into(),
+        },
+        os: Os {
+            capsule: false,
+            look: look.clone(),
+            logo: String::new(),
+            color: "distro".into(),
+        },
+        network: NetworkSettings {
+            capsule: false,
+            look: look.clone(),
+            label: false,
+            signal: false,
+        },
+        bluetooth: BluetoothSettings {
+            capsule: false,
+            look: look.clone(),
+            label: false,
+        },
+        updates: UpdatesSettings {
+            capsule: false,
+            look: look.clone(),
+            count: CountStyle::Corner,
+            color: Paint::Scheme,
+            news: true,
+            every: 30.0,
+            aur: true,
+            colors: UpdatesColors {
+                custom: false,
+                major: Paint::Scheme,
+                minor: Paint::Scheme,
+                patch: Paint::Scheme,
+                rebuild: Paint::Scheme,
+            },
+            update: UpdateSettings {
+                command: String::new(),
+                confirm: false,
+                run: UpdateRun::Panel,
+                ended: UpdateEnd::Stay,
+                notify: false,
+            },
+            terminal: UpdateTerminal {
+                font: TerminalFont {
+                    family: "monospace".into(),
+                    size: 10.5,
+                },
+                background: Paint::Own(Rgba::from_hex(0x000000, 1.0)),
+                opacity: 35.0,
+                color: Paint::Scheme,
+                size: TerminalSize::Panel,
+                width: 620.0,
+                height: 460.0,
+                lines: 400.0,
+            },
+        },
+        notifications: NotificationsSettings {
+            capsule: false,
+            look: look.clone(),
+            serve: true,
+            timeout: 5.0,
+            shown: 3.0,
+            history: 50.0,
+        },
+        workspaces: WorkspacesSettings {
+            capsule: false,
+            look: look.clone(),
+            marks: "names".into(),
+            dots: "pill".into(),
+            names: "tiles".into(),
+            apps: "icons".into(),
+            monitors: "own".into(),
+            special: "chips".into(),
+            tag: "icon".into(),
+            empty: false,
+            panel: "list".into(),
+            motion: "stretch".into(),
+        },
+        layout: LayoutSettings {
+            capsule: false,
+            look: look.clone(),
+            label: false,
+            announce: true,
+            columns: true,
+        },
+        tray: TraySettings {
+            capsule: false,
+            look: look.clone(),
+            app_icons: TrayLook::Logos,
+            gap: 8.0,
+            padding: 6.0,
+            order: Vec::new(),
+            overflow: TrayOverflow {
+                apps: Vec::new(),
+                opens: Overflow::Panel,
+                chevron_gap: 8.0,
+                columns: 4.0,
+                tile: 7.0,
+                gap: 4.0,
+                padding: 10.0,
+            },
+            spacing: 0.0,
+            menu_width: 270.0,
+            menu_padding: 8.0,
+            click: "activate".into(),
+            passive: false,
+            hide: String::new(),
+        },
+        sound: SoundSettings {
+            capsule: false,
+            look: look.clone(),
+            percent: true,
+            step: 5.0,
+            most: 100.0,
+            apps: true,
+            input: true,
+            indicator: true,
+            edge: true,
+            indicator_duration: 1.5,
+            indicator_place: IndicatorPlace::Middle,
+            indicator_scale: 1.0,
+            indicator_padding: 6.0,
+            fullscreen: SoundFullscreen::Line,
+            line: SoundLine::Glow,
+            line_thickness: 1.0,
+            line_edge: LineEdge::Bottom,
+            line_length: 100.0,
+            level_stiffness: 300.0,
+            output_color: Paint::Scheme,
+            input_color: Paint::Scheme,
+            amplified_color: Paint::Scheme,
+            line_output_color: Paint::Scheme,
+            line_input_color: Paint::Scheme,
+            line_amplified_color: Paint::Scheme,
+            line_track_color: Paint::Scheme,
+            line_track_opacity: 60.0,
+            line_mark_color: Paint::Scheme,
+            ceilings: BTreeMap::new(),
+        },
+        brightness: BrightnessSettings {
+            capsule: false,
+            look: look.clone(),
+            percent: true,
+            step: 5.0,
+        },
+        spacer: Spacer { width: 16.0 },
+        widgets: Widgets {
+            left: vec!["os".into()],
+            center: vec![],
+            right: vec!["clock".into()],
+            capsule: Capsule {
+                show: false,
+                border: 1.0,
+                radius: 8.0,
+                padding: 6.0,
+            },
+            meter_style: MeterStyle::Slim,
+            meter_color: "accent".into(),
+        },
+        net: Net {
+            capsule: false,
+            look: WidgetLook {
+                font: WidgetFont {
+                    family: "monospace".into(),
+                    weight: 600,
+                },
+                ..look.clone()
+            },
+            histogram: true,
+            seconds: 12.0,
+            rates: true,
+            graph: 60.0,
+            sample: 0.5,
+            floor: 512.0,
+            ping: true,
+            ping_host: "1.1.1.1".into(),
+            ping_every: 5.0,
+            ping_style: PingStyle::Below,
+            adapters: Vec::new(),
+            colors: NetColors {
+                custom: false,
+                up: Paint::Scheme,
+                down: Paint::Scheme,
+                good: Paint::Scheme,
+                warn: Paint::Scheme,
+                bad: Paint::Scheme,
+            },
+        },
+        system: SystemStats {
+            capsule: false,
+            look: look.clone(),
+            cpu: true,
+            memory: true,
+            label: Label::Icon,
+            meter: Meter::Beside,
+            values: true,
+            meter_length: 28.0,
+            alert: 90.0,
+            sample: 1.0,
+            duration: 60.0,
+        },
+        gpu: GpuStats {
+            capsule: false,
+            look: look.clone(),
+            usage: true,
+            memory: true,
+            label: Label::Icon,
+            meter: Meter::Beside,
+            values: true,
+            meter_length: 28.0,
+            alert: 90.0,
+            sample: 1.0,
+            duration: 60.0,
+            device: 0.0,
+        },
+        disks: DiskStats {
+            capsule: false,
+            look: look.clone(),
+            space: true,
+            activity: true,
+            label: Label::Icon,
+            meter: Meter::Beside,
+            values: true,
+            meter_length: 28.0,
+            alert: 90.0,
+            sample: 1.0,
+            duration: 60.0,
+        },
+        power: PowerSettings {
+            capsule: false,
+            look: look.clone(),
+            entries: Entry::ALL.to_vec(),
+            countdown: 5.0,
+            idle: 5.0,
+            lock: String::new(),
+            logout: String::new(),
+        },
+        controls: Controls {
+            slider: Look::Soft,
+            toggle: Look::Soft,
+            choice: Look::Soft,
+        },
+        icons: Icons {
+            set: IconSet::Tonish,
+            style: IconStyle::Line,
+            size: 0.0,
+            color: "text".into(),
+            badge_corner: BadgeCorner::BottomRight,
+            badge_style: BadgeStyle::Filled,
+            badge_roundness: 1.0,
+            badge_outline: 1.2,
+            badge_size: 0.5,
+            badge_border: 1.3,
+            badge_offset: 0.0,
+            badge_colors: BadgeColors {
+                vpn: Paint::Own(Rgba::from_hex(0x8fbf7f, 1.0)),
+                tailnet: Paint::Own(Rgba::from_hex(0x7fc9c0, 1.0)),
+                device: Paint::Own(Rgba::from_hex(0x7fa7d9, 1.0)),
+                news: Paint::Own(Rgba::from_hex(0xd9b45a, 1.0)),
+                unseen: Paint::Own(Rgba::from_hex(0xd9665a, 1.0)),
+                power_under: Paint::Own(Rgba::from_hex(0xe6c150, 1.0)),
+                power_over: Paint::Own(Rgba::from_hex(0xe0524f, 1.0)),
+                awake: Paint::Own(Rgba::from_hex(0xc99a6e, 1.0)),
+            },
+        },
+        frame: Frame {
+            width: 0.0,
+            inverse_radius: 0.0,
+            color: Rgba::from_hex(0x111318, 1.0),
+        },
+        corners: Corners {
+            radius: 0.0,
+            color: Rgba::from_hex(0x000000, 1.0),
+            over_fullscreen: false,
+        },
+    };
+    assert_eq!(Config::default(), want);
+}
+
+/// The defaults of the settings a script leaves out come from the
+/// shipped file, so it has to set every one.
+#[test]
+fn the_shipped_file_sets_every_setting() {
+    let lua = state(&stand_in(), DEFAULT_PROFILE).unwrap();
+    let shipped = run(&lua, DEFAULT, "=default-config.luau").unwrap();
+    let keys = |table: &Table| -> Vec<String> {
+        let mut keys: Vec<String> = table
+            .pairs::<String, Value>()
+            .map(|p| p.unwrap().0)
+            .collect();
+        keys.sort();
+        keys
+    };
+    assert_eq!(
+        keys(&shipped),
+        [
+            "animation",
+            "bar",
+            "bluetooth",
+            "border",
+            "brightness",
+            "clock",
+            "controls",
+            "corners",
+            "disks",
+            "font",
+            "frame",
+            "gpu",
+            "hover",
+            "hud",
+            "icons",
+            "launcher",
+            "layout",
+            "net",
+            "network",
+            "notifications",
+            "os",
+            "panel",
+            "power",
+            "scale",
+            "sound",
+            "spacer",
+            "system",
+            "theme",
+            "tray",
+            "updates",
+            "widgets",
+            "workspaces"
+        ]
+    );
+    let theme = ["mode", "palette", "scheme", "wallpaper"];
+    assert_eq!(keys(&shipped.get("theme").unwrap()), theme);
+    let os = ["capsule", "color", "logo", "look"];
+    assert_eq!(keys(&shipped.get("os").unwrap()), os);
+    let network = ["capsule", "label", "look", "signal"];
+    assert_eq!(keys(&shipped.get("network").unwrap()), network);
+    let spacer = ["width"];
+    assert_eq!(keys(&shipped.get("spacer").unwrap()), spacer);
+    let hover = [
+        "border",
+        "colors",
+        "delay",
+        "detail",
+        "inverse_radius",
+        "radius",
+        "shadow",
+        "size",
+        "style",
+    ];
+    assert_eq!(keys(&shipped.get("hover").unwrap()), hover);
+    let bar = [
+        "alert",
+        "capsule",
+        "label",
+        "look",
+        "meter",
+        "meter_length",
+        "values",
+    ];
+    let mut system = [&bar[..], &["cpu", "duration", "memory", "sample"]].concat();
+    system.sort();
+    assert_eq!(keys(&shipped.get("system").unwrap()), system);
+    let mut gpu = [
+        &bar[..],
+        &["device", "duration", "memory", "sample", "usage"],
+    ]
+    .concat();
+    gpu.sort();
+    assert_eq!(keys(&shipped.get("gpu").unwrap()), gpu);
+    let mut disks = [&bar[..], &["activity", "duration", "sample", "space"]].concat();
+    disks.sort();
+    assert_eq!(keys(&shipped.get("disks").unwrap()), disks);
+    let power = [
+        "capsule",
+        "countdown",
+        "entries",
+        "idle",
+        "lock",
+        "logout",
+        "look",
+    ];
+    assert_eq!(keys(&shipped.get("power").unwrap()), power);
+    let launcher: Table = shipped.get("launcher").unwrap();
+    let looks = [
+        "accept",
+        "apps",
+        "border",
+        "capsule",
+        "command",
+        "descriptions",
+        "fill",
+        "icon",
+        "look",
+        "placeholder",
+        "position",
+        "room",
+        "run",
+        "suggest",
+        "tiles",
+        "width",
+    ];
+    assert_eq!(keys(&launcher), looks);
+    let position = ["horizontal", "vertical"];
+    assert_eq!(keys(&launcher.get("position").unwrap()), position);
+    let accept = ["ctrl_f", "right", "tab"];
+    assert_eq!(keys(&launcher.get("accept").unwrap()), accept);
+    let apps = ["color", "frequent", "label", "loose", "results"];
+    assert_eq!(keys(&launcher.get("apps").unwrap()), apps);
+    let run = [
+        "color", "enabled", "history", "label", "results", "terminal",
+    ];
+    assert_eq!(keys(&launcher.get("run").unwrap()), run);
+    let command = ["color", "enabled", "history", "label", "results"];
+    assert_eq!(keys(&launcher.get("command").unwrap()), command);
+    let widgets: Table = shipped.get("widgets").unwrap();
+    let parts = [
+        "capsule",
+        "center",
+        "left",
+        "meter_color",
+        "meter_style",
+        "right",
+    ];
+    assert_eq!(keys(&widgets), parts);
+    let capsule = ["border", "padding", "radius", "show"];
+    assert_eq!(keys(&widgets.get("capsule").unwrap()), capsule);
+    let net: Table = shipped.get("net").unwrap();
+    let figures = [
+        "adapters",
+        "capsule",
+        "colors",
+        "floor",
+        "graph",
+        "histogram",
+        "look",
+        "ping",
+        "ping_every",
+        "ping_host",
+        "ping_style",
+        "rates",
+        "sample",
+        "seconds",
+    ];
+    assert_eq!(keys(&net), figures);
+    let colors = ["bad", "custom", "down", "good", "up", "warn"];
+    assert_eq!(keys(&net.get("colors").unwrap()), colors);
+    let updates: Table = shipped.get("updates").unwrap();
+    let checks = [
+        "aur", "capsule", "color", "colors", "count", "every", "look", "news", "terminal", "update",
+    ];
+    assert_eq!(keys(&updates), checks);
+    let levels = ["custom", "major", "minor", "patch", "rebuild"];
+    assert_eq!(keys(&updates.get("colors").unwrap()), levels);
+    let update = ["command", "confirm", "ended", "notify", "run"];
+    assert_eq!(keys(&updates.get("update").unwrap()), update);
+    let terminal: Table = updates.get("terminal").unwrap();
+    let look = [
+        "background",
+        "color",
+        "font",
+        "height",
+        "lines",
+        "opacity",
+        "size",
+        "width",
+    ];
+    assert_eq!(keys(&terminal), look);
+    let font = ["family", "size"];
+    assert_eq!(keys(&terminal.get("font").unwrap()), font);
+    let sound = [
+        "amplified_color",
+        "apps",
+        "capsule",
+        "ceilings",
+        "edge",
+        "fullscreen",
+        "indicator",
+        "indicator_duration",
+        "indicator_padding",
+        "indicator_place",
+        "indicator_scale",
+        "input",
+        "input_color",
+        "level_stiffness",
+        "line",
+        "line_amplified_color",
+        "line_edge",
+        "line_input_color",
+        "line_length",
+        "line_mark_color",
+        "line_output_color",
+        "line_thickness",
+        "line_track_color",
+        "line_track_opacity",
+        "look",
+        "most",
+        "output_color",
+        "percent",
+        "step",
+    ];
+    assert_eq!(keys(&shipped.get("sound").unwrap()), sound);
+    let font = ["family", "size", "weight"];
+    assert_eq!(keys(&shipped.get("font").unwrap()), font);
+    for kind in KINDS.iter().filter(|k| k.name != SPACER) {
+        let section: Table = shipped.get(kind.name).unwrap();
+        let look: Table = section.get("look").unwrap();
+        let parts = ["color", "font", "icons", "scale"];
+        assert_eq!(keys(&look), parts, "{}", kind.name);
+        let font = ["family", "weight"];
+        assert_eq!(keys(&look.get("font").unwrap()), font, "{}", kind.name);
+        let icons = ["set", "style"];
+        assert_eq!(keys(&look.get("icons").unwrap()), icons, "{}", kind.name);
+    }
+    let clock = ["capsule", "format", "hover", "look", "panel"];
+    assert_eq!(keys(&shipped.get("clock").unwrap()), clock);
+    let controls = ["choice", "slider", "toggle"];
+    assert_eq!(keys(&shipped.get("controls").unwrap()), controls);
+    let icons: Table = shipped.get("icons").unwrap();
+    let looks = [
+        "badge_border",
+        "badge_colors",
+        "badge_corner",
+        "badge_offset",
+        "badge_outline",
+        "badge_roundness",
+        "badge_size",
+        "badge_style",
+        "color",
+        "set",
+        "size",
+        "style",
+    ];
+    assert_eq!(keys(&icons), looks);
+    let badges = [
+        "awake",
+        "device",
+        "news",
+        "power_over",
+        "power_under",
+        "tailnet",
+        "unseen",
+        "vpn",
+    ];
+    assert_eq!(keys(&icons.get("badge_colors").unwrap()), badges);
+    assert_eq!(
+        keys(&shipped.get("corners").unwrap()),
+        ["color", "over_fullscreen", "radius"]
+    );
+    let frame = ["color", "inverse_radius", "width"];
+    assert_eq!(keys(&shipped.get("frame").unwrap()), frame);
+    let animation: Table = shipped.get("animation").unwrap();
+    let motions = [
+        "attaching",
+        "detaching",
+        "drag",
+        "fold",
+        "max_fps",
+        "popout",
+        "ripples",
+        "wobble",
+    ];
+    assert_eq!(keys(&animation), motions);
+    let spring = ["damping", "stiffness"];
+    for motion in ["popout", "fold", "drag"] {
+        assert_eq!(keys(&animation.get(motion).unwrap()), spring, "{motion}");
+    }
+    let detaching = ["distance", "kick", "pull", "thickness"];
+    assert_eq!(keys(&animation.get("detaching").unwrap()), detaching);
+    let attaching = ["damping", "kick", "stiffness"];
+    assert_eq!(keys(&animation.get("attaching").unwrap()), attaching);
+    let wobble = ["amount", "damping", "stiffness"];
+    assert_eq!(keys(&animation.get("wobble").unwrap()), wobble);
+    let ripples = ["damping", "duration", "height", "stiffness"];
+    assert_eq!(keys(&animation.get("ripples").unwrap()), ripples);
+    assert_eq!(keys(&shipped.get("hud").unwrap()), ["show"]);
+    let bar = [
+        "gap",
+        "inverse_radius",
+        "length",
+        "orientation",
+        "radius",
+        "thickness",
+    ];
+    assert_eq!(keys(&shipped.get("bar").unwrap()), bar);
+    assert_eq!(
+        keys(&shipped.get("panel").unwrap()),
+        ["close_after", "inverse_radius", "radius"]
+    );
+}
+
+#[test]
+fn the_types_name_every_setting_and_constant() {
+    let lua = state(&stand_in(), DEFAULT_PROFILE).unwrap();
+    let shipped = run(&lua, DEFAULT, "=default-config.luau").unwrap();
+    fn named(table: &Table) {
+        for pair in table.pairs::<String, Value>() {
+            let (key, value) = pair.unwrap();
+            assert!(TYPES.contains(&format!("{key}: ")), "{key}");
+            // A list's entries are values, not settings.
+            if let Value::Table(section) = value
+                && section.raw_len() == 0
+            {
+                named(&section);
+            }
+        }
+    }
+    named(&shipped);
+    for (constant, value) in ORIENTATION {
+        assert!(TYPES.contains(&format!("{constant}: Orientation")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in LOOK {
+        assert!(TYPES.contains(&format!("{constant}: Look")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in ICON_STYLE {
+        assert!(TYPES.contains(&format!("{constant}: IconStyle")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in ICON_SET {
+        assert!(TYPES.contains(&format!("{constant}: IconSet")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in HOVER_STYLE {
+        assert!(TYPES.contains(&format!("{constant}: HoverStyle")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in BADGE_CORNER {
+        assert!(TYPES.contains(&format!("{constant}: BadgeCorner")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in BADGE_STYLE {
+        assert!(TYPES.contains(&format!("{constant}: BadgeStyle")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in PING_STYLE {
+        assert!(TYPES.contains(&format!("{constant}: PingStyle")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in COUNT_STYLE {
+        assert!(TYPES.contains(&format!("{constant}: CountStyle")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in UPDATE_RUN {
+        assert!(TYPES.contains(&format!("{constant}: UpdateRun")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in UPDATE_END {
+        assert!(TYPES.contains(&format!("{constant}: UpdateEnd")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in TERMINAL_SIZE {
+        assert!(TYPES.contains(&format!("{constant}: TerminalSize")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in SOUND_LINE {
+        assert!(TYPES.contains(&format!("{constant}: SoundLine")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in INDICATOR_PLACE {
+        assert!(TYPES.contains(&format!("{constant}: IndicatorPlace")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in SOUND_FULLSCREEN {
+        assert!(TYPES.contains(&format!("{constant}: SoundFullscreen")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in LINE_EDGE {
+        assert!(TYPES.contains(&format!("{constant}: LineEdge")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in LABEL {
+        assert!(TYPES.contains(&format!("{constant}: Label")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in METER {
+        assert!(TYPES.contains(&format!("{constant}: Meter")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in METER_STYLE {
+        assert!(TYPES.contains(&format!("{constant}: MeterStyle")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in ROOM {
+        assert!(TYPES.contains(&format!("{constant}: Room")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    // The shell's, which a widget's look takes besides the sets and styles.
+    let shell = format!("Shell: {SHELL:?}");
+    assert_eq!(TYPES.matches(&shell).count(), 2, "{shell}");
+    // The globals a script reads beside the settings.
+    for global in ["declare monitor: {", "declare profile: string"] {
+        assert!(TYPES.contains(global), "{global}");
+    }
+}
+
+#[test]
+fn every_look_has_a_constant() {
+    assert_eq!(LOOK.len(), Look::ALL.len());
+    for (constant, value) in LOOK {
+        let text = format!("return {{ controls = {{ slider = Look.{constant} }} }}");
+        let look = settings(&text).unwrap().controls.slider;
+        assert_eq!(look.value(), value);
+    }
+}
+
+#[test]
+fn every_icon_style_and_set_has_a_constant() {
+    assert_eq!(ICON_STYLE.len(), IconStyle::ALL.len());
+    for (constant, value) in ICON_STYLE {
+        let text = format!("return {{ icons = {{ style = IconStyle.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().icons.style.value(), value);
+    }
+    assert_eq!(ICON_SET.len(), IconSet::ALL.len());
+    for (constant, value) in ICON_SET {
+        let text = format!("return {{ icons = {{ set = IconSet.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().icons.set.value(), value);
+    }
+}
+
+#[test]
+fn every_hover_style_has_a_constant() {
+    let styles = [
+        HoverStyle::Drop,
+        HoverStyle::Underlined,
+        HoverStyle::Outlined,
+    ];
+    assert_eq!(HOVER_STYLE.len(), styles.len());
+    for ((constant, _), style) in HOVER_STYLE.into_iter().zip(styles) {
+        let text = format!("return {{ hover = {{ style = HoverStyle.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().hover.style, style);
+    }
+}
+
+#[test]
+fn every_badge_corner_and_style_has_a_constant() {
+    let corners = [
+        BadgeCorner::TopLeft,
+        BadgeCorner::TopRight,
+        BadgeCorner::BottomLeft,
+        BadgeCorner::BottomRight,
+    ];
+    assert_eq!(BADGE_CORNER.len(), corners.len());
+    for ((constant, _), corner) in BADGE_CORNER.into_iter().zip(corners) {
+        let text = format!("return {{ icons = {{ badge_corner = BadgeCorner.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().icons.badge_corner, corner);
+    }
+    let styles = [BadgeStyle::Filled, BadgeStyle::Outlined, BadgeStyle::Symbol];
+    assert_eq!(BADGE_STYLE.len(), styles.len());
+    for ((constant, _), style) in BADGE_STYLE.into_iter().zip(styles) {
+        let text = format!("return {{ icons = {{ badge_style = BadgeStyle.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().icons.badge_style, style);
+    }
+}
+
+#[test]
+fn every_ping_style_has_a_constant() {
+    let styles = [PingStyle::Below, PingStyle::Behind, PingStyle::Bars];
+    for ((constant, _), style) in PING_STYLE.into_iter().zip(styles) {
+        let text = format!("return {{ net = {{ ping_style = PingStyle.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().net.ping_style, style);
+    }
+}
+
+#[test]
+fn count_takes_its_constants() {
+    let styles = [CountStyle::Corner, CountStyle::Beside, CountStyle::Hidden];
+    assert_eq!(COUNT_STYLE.len(), styles.len());
+    for ((constant, _), style) in COUNT_STYLE.into_iter().zip(styles) {
+        let text = format!("return {{ updates = {{ count = CountStyle.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().updates.count, style);
+    }
+}
+
+#[test]
+fn line_takes_its_constants() {
+    let lines = [SoundLine::Glow, SoundLine::Segments, SoundLine::Sink];
+    assert_eq!(SOUND_LINE.len(), lines.len());
+    for ((constant, _), line) in SOUND_LINE.into_iter().zip(lines) {
+        let text = format!("return {{ sound = {{ line = SoundLine.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().sound.line, line);
+    }
+    let err = settings("return { sound = { line = SoundLine.Glowing } }").unwrap_err();
+    assert!(
+        err.contains("SoundLine has no Glowing, only Glow, Segments, Sink"),
+        "{err}"
+    );
+}
+
+#[test]
+fn every_indicator_place_has_a_constant() {
+    let places = [
+        IndicatorPlace::Top,
+        IndicatorPlace::Middle,
+        IndicatorPlace::Bottom,
+    ];
+    assert_eq!(INDICATOR_PLACE.len(), places.len());
+    for ((constant, _), place) in INDICATOR_PLACE.into_iter().zip(places) {
+        let text =
+            format!("return {{ sound = {{ indicator_place = IndicatorPlace.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().sound.indicator_place, place);
+    }
+}
+
+#[test]
+fn every_fullscreen_choice_and_line_edge_has_a_constant() {
+    let shows = [
+        SoundFullscreen::Line,
+        SoundFullscreen::Indicator,
+        SoundFullscreen::Nothing,
+    ];
+    assert_eq!(SOUND_FULLSCREEN.len(), shows.len());
+    for ((constant, _), show) in SOUND_FULLSCREEN.into_iter().zip(shows) {
+        let text = format!("return {{ sound = {{ fullscreen = SoundFullscreen.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().sound.fullscreen, show);
+    }
+    let edges = [LineEdge::Bottom, LineEdge::Top];
+    assert_eq!(LINE_EDGE.len(), edges.len());
+    for ((constant, _), edge) in LINE_EDGE.into_iter().zip(edges) {
+        let text = format!("return {{ sound = {{ line_edge = LineEdge.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().sound.line_edge, edge);
+    }
+}
+
+/// Each of the sound's settings `name` at the ends of its range `inside`
+/// takes the value, and each just past them in `outside` is an error that
+/// names it and the range written `range`.
+fn checked(name: &str, inside: [f32; 2], outside: [&str; 2], range: &str) {
+    let read = |value: &str| {
+        let text = format!("return {{ sound = {{ {name} = {value} }} }}");
+        settings(&text)
+    };
+    for value in inside {
+        let sound = read(&value.to_string()).unwrap().sound;
+        let got = match name {
+            "indicator_duration" => sound.indicator_duration,
+            "indicator_scale" => sound.indicator_scale,
+            "line_thickness" => sound.line_thickness,
+            "line_length" => sound.line_length,
+            "line_track_opacity" => sound.line_track_opacity,
+            _ => unreachable!("{name} is none of the ranges tested"),
+        };
+        assert_eq!(got, value, "{name}");
+    }
+    for value in outside {
+        let err = read(value).unwrap_err();
+        assert!(
+            err.starts_with(&format!("config.luau: sound.{name}: ")),
+            "{err}"
+        );
+        let outside = format!("{name} {value} is outside {range}");
+        assert!(err.contains(&outside), "{err}");
+    }
+}
+
+#[test]
+fn the_indicator_s_duration_and_size_are_checked_against_their_ranges() {
+    checked("indicator_duration", [0.5, 5.0], ["0.4", "5.5"], "0.5 to 5");
+    checked("indicator_scale", [0.6, 2.0], ["0.5", "2.1"], "0.6 to 2");
+}
+
+#[test]
+fn the_line_s_thickness_and_length_are_checked_against_their_ranges() {
+    checked("line_thickness", [0.5, 3.0], ["0.4", "3.1"], "0.5 to 3");
+    checked("line_length", [20.0, 100.0], ["19", "101"], "20 to 100");
+}
+
+#[test]
+fn the_line_s_track_opacity_is_checked_against_its_range() {
+    checked(
+        "line_track_opacity",
+        [0.0, 100.0],
+        ["-1", "101"],
+        "0 to 100",
+    );
+}
+
+/// By the sound server's name for a device, which has dots and dashes in
+/// it; and a ceiling outside its range is an error naming the device.
+#[test]
+fn a_ceiling_runs_from_1_to_100() {
+    let name = "alsa_output.usb-Soundbar-00.analog-stereo";
+    for percent in [1.0, 40.5, 100.0] {
+        let text = format!("return {{ sound = {{ ceilings = {{ [\"{name}\"] = {percent} }} }} }}");
+        let ceilings = settings(&text).unwrap().sound.ceilings;
+        assert_eq!(ceilings, BTreeMap::from([(name.to_owned(), percent)]));
+    }
+    for percent in ["0.5", "101"] {
+        let text = format!("return {{ sound = {{ ceilings = {{ [\"{name}\"] = {percent} }} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(err.starts_with("config.luau: sound.ceilings: "), "{err}");
+        let outside = format!("{name} {percent} is outside 1 to 100");
+        assert!(err.contains(&outside), "{err}");
+    }
+}
+
+#[test]
+fn level_stiffness_outside_100_to_800_is_an_error_naming_it() {
+    for stiffness in [100.0, 800.0] {
+        let text = format!("return {{ sound = {{ level_stiffness = {stiffness} }} }}");
+        assert_eq!(settings(&text).unwrap().sound.level_stiffness, stiffness);
+    }
+    for stiffness in ["99", "801"] {
+        let text = format!("return {{ sound = {{ level_stiffness = {stiffness} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(
+            err.starts_with("config.luau: sound.level_stiffness: "),
+            "{err}"
+        );
+        let outside = format!("level_stiffness {stiffness} is outside 100 to 800");
+        assert!(err.contains(&outside), "{err}");
+    }
+}
+
+#[test]
+fn the_brightness_step_runs_from_1_to_25() {
+    for step in [1.0, 25.0] {
+        let text = format!("return {{ brightness = {{ step = {step} }} }}");
+        assert_eq!(settings(&text).unwrap().brightness.step, step);
+    }
+    for step in ["0.5", "26"] {
+        let text = format!("return {{ brightness = {{ step = {step} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(err.starts_with("config.luau: brightness.step: "), "{err}");
+        let outside = format!("step {step} is outside 1 to 25");
+        assert!(err.contains(&outside), "{err}");
+    }
+}
+
+#[test]
+fn the_power_menu_s_idle_time_runs_from_0_to_60_seconds() {
+    for idle in [0.0, 60.0] {
+        let text = format!("return {{ power = {{ idle = {idle} }} }}");
+        assert_eq!(settings(&text).unwrap().power.idle, idle);
+    }
+    for idle in ["-1", "61"] {
+        let text = format!("return {{ power = {{ idle = {idle} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(err.starts_with("config.luau: power.idle: "), "{err}");
+        let outside = format!("idle {idle} is outside 0 to 60");
+        assert!(err.contains(&outside), "{err}");
+    }
+}
+
+/// The scheme's alert unless it names another of the scheme's colours or
+/// one of its own.
+#[test]
+fn the_colour_past_100_takes_a_role_or_a_colour_of_its_own() {
+    let color = |text: &str| {
+        let text = format!("return {{ sound = {{ amplified_color = {text:?} }} }}");
+        settings(&text).map(|c| c.sound.amplified_color)
+    };
+    assert_eq!(color("scheme"), Ok(Paint::Scheme));
+    assert_eq!(color("bad"), Ok(Paint::Role(Role::Bad)));
+    let own = Paint::Own(Rgba::from_hex(0xfd4663, 1.0));
+    assert_eq!(color("#fd4663"), Ok(own));
+    let err = color("loud").unwrap_err();
+    assert!(
+        err.starts_with("config.luau: sound.amplified_color: "),
+        "{err}"
+    );
+}
+
+#[test]
+fn every_outside_5_to_720_is_an_error_naming_it() {
+    for every in ["4", "721"] {
+        let err = settings(&format!("return {{ updates = {{ every = {every} }} }}")).unwrap_err();
+        assert!(err.starts_with("config.luau: updates.every: "), "{err}");
+        assert!(err.contains("outside 5 to 720"), "{err}");
+    }
+    let text = "return { updates = { every = 90 } }";
+    assert_eq!(settings(text).unwrap().updates.every, 90.0);
+}
+
+/// Each at the ends of its range and just past them; the terminal's size
+/// and lines are whole pixels and lines.
+#[test]
+fn the_terminal_s_numbers_outside_their_ranges_are_errors_naming_them() {
+    let read = |path: &str, value: &str| {
+        let set = match path.split_once('.') {
+            Some((table, key)) => format!("{table} = {{ {key} = {value} }}"),
+            None => format!("{path} = {value}"),
+        };
+        settings(&format!(
+            "return {{ updates = {{ terminal = {{ {set} }} }} }}"
+        ))
+    };
+    for (path, inside, outside, range) in [
+        ("font.size", [7.0, 18.0], ["6.5", "18.5"], "7 to 18"),
+        ("opacity", [0.0, 100.0], ["-1", "101"], "0 to 100"),
+        ("width", [300.0, 1000.0], ["299", "1001"], "300 to 1000"),
+        ("height", [200.0, 800.0], ["199", "801"], "200 to 800"),
+        ("lines", [50.0, 5000.0], ["49", "5001"], "50 to 5000"),
+    ] {
+        for value in inside {
+            let t = read(path, &value.to_string()).unwrap().updates.terminal;
+            let got = match path {
+                "font.size" => t.font.size,
+                "opacity" => t.opacity,
+                "width" => t.width,
+                "height" => t.height,
+                _ => t.lines,
+            };
+            assert_eq!(got, value, "{path}");
+        }
+        let key = path.rsplit('.').next().unwrap();
+        for value in outside {
+            let err = read(path, value).unwrap_err();
+            let at = format!("config.luau: updates.terminal.{path}: ");
+            assert!(err.starts_with(&at), "{err}");
+            assert!(
+                err.contains(&format!("{key} {value} is outside {range}")),
+                "{err}"
+            );
+        }
+    }
+    let text =
+        "return { updates = { terminal = { width = 640.4, height = 479.6, lines = 99.5 } } }";
+    let t = settings(text).unwrap().updates.terminal;
+    assert_eq!((t.width, t.height, t.lines), (640.0, 480.0, 100.0));
+}
+
+#[test]
+fn the_update_s_run_and_end_and_the_terminal_s_size_take_their_constants() {
+    let runs = [UpdateRun::Panel, UpdateRun::Terminal];
+    assert_eq!(UPDATE_RUN.len(), runs.len());
+    for ((constant, _), run) in UPDATE_RUN.into_iter().zip(runs) {
+        let text =
+            format!("return {{ updates = {{ update = {{ run = UpdateRun.{constant} }} }} }}");
+        assert_eq!(settings(&text).unwrap().updates.update.run, run);
+    }
+    let ends = [UpdateEnd::Stay, UpdateEnd::Back, UpdateEnd::Close];
+    assert_eq!(UPDATE_END.len(), ends.len());
+    for ((constant, _), ended) in UPDATE_END.into_iter().zip(ends) {
+        let text =
+            format!("return {{ updates = {{ update = {{ ended = UpdateEnd.{constant} }} }} }}");
+        assert_eq!(settings(&text).unwrap().updates.update.ended, ended);
+    }
+    let sizes = [TerminalSize::Panel, TerminalSize::Own];
+    assert_eq!(TERMINAL_SIZE.len(), sizes.len());
+    for ((constant, _), size) in TERMINAL_SIZE.into_iter().zip(sizes) {
+        let text =
+            format!("return {{ updates = {{ terminal = {{ size = TerminalSize.{constant} }} }} }}");
+        assert_eq!(settings(&text).unwrap().updates.terminal.size, size);
+    }
+}
+
+#[test]
+fn a_palette_of_more_than_12_or_of_no_colour_is_an_error() {
+    let text = r##"return { theme = { palette = { "#112233", "#445566ff" } } }"##;
+    let palette = settings(text).unwrap().theme.palette;
+    let want = [Rgba::from_hex(0x112233, 1.0), Rgba::from_hex(0x445566, 1.0)];
+    assert_eq!(palette, want);
+    let thirteen = vec![r##""#112233""##; 13].join(", ");
+    let err = settings(&format!(
+        "return {{ theme = {{ palette = {{ {thirteen} }} }} }}"
+    ))
+    .unwrap_err();
+    assert!(err.starts_with("config.luau: theme.palette: "), "{err}");
+    assert!(err.contains("13 colours, more than 12"), "{err}");
+    let err = settings(r#"return { theme = { palette = { "lilac" } } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: theme.palette"), "{err}");
+    assert!(err.contains("\"lilac\" is neither #rrggbb"), "{err}");
+}
+
+#[test]
+fn the_room_is_one_of_its_constants() {
+    let rooms = [LauncherRoom::Over, LauncherRoom::Rest, LauncherRoom::Part];
+    assert_eq!(ROOM.len(), rooms.len());
+    for ((constant, _), room) in ROOM.into_iter().zip(rooms) {
+        let text = format!("return {{ launcher = {{ room = Room.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().launcher.room, room);
+    }
+    let err = settings("return { launcher = { room = Room.All } }").unwrap_err();
+    assert!(
+        err.contains("Room has no All, only Over, Rest, Part"),
+        "{err}"
+    );
+    let err = settings(r#"return { launcher = { room = "all" } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: launcher.room: "), "{err}");
+    assert!(err.contains("`over`, `rest`, `part`"), "{err}");
+}
+
+#[test]
+fn every_label_and_meter_has_a_constant() {
+    let labels = [Label::Icon, Label::Text, Label::None];
+    for ((constant, _), label) in LABEL.into_iter().zip(labels) {
+        let text = format!("return {{ gpu = {{ label = Label.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().gpu.label, label);
+    }
+    let meters = [Meter::Beside, Meter::Under, Meter::Upright, Meter::None];
+    for ((constant, _), meter) in METER.into_iter().zip(meters) {
+        let text = format!("return {{ system = {{ meter = Meter.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().system.meter, meter);
+    }
+}
+
+#[test]
+fn meter_style_takes_the_meter_styles() {
+    let styles = [
+        MeterStyle::Slim,
+        MeterStyle::Rail,
+        MeterStyle::Duotone,
+        MeterStyle::Broken,
+        MeterStyle::Ring,
+    ];
+    assert_eq!(METER_STYLE.len(), styles.len());
+    for ((constant, _), style) in METER_STYLE.into_iter().zip(styles) {
+        let text = format!("return {{ widgets = {{ meter_style = MeterStyle.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().widgets.meter_style, style);
+    }
+    let err = settings("return { widgets = { meter_style = MeterStyle.Thin } }").unwrap_err();
+    let named = "MeterStyle has no Thin, only Slim, Rail, Duotone, Broken, Ring";
+    assert!(err.contains(named), "{err}");
+    let err = settings(r#"return { widgets = { meter_style = "thin" } }"#).unwrap_err();
+    assert!(
+        err.starts_with("config.luau: widgets.meter_style: "),
+        "{err}"
+    );
+    assert!(
+        err.contains("`slim`, `rail`, `duotone`, `broken`, `ring`"),
+        "{err}"
+    );
+}
+
+#[test]
+fn meter_color_takes_the_icons_words_and_rgb() {
+    for color in ["accent", "text", "dimmed", "second", "alert", "#3080c0"] {
+        let text = format!(r#"return {{ widgets = {{ meter_color = "{color}" }} }}"#);
+        assert_eq!(settings(&text).unwrap().widgets.meter_color, color);
+    }
+}
+
+/// Not the layout's words, `"icons"` and `"faint"`, which the meters have
+/// no use for, nor a colour CSS writes short.
+#[test]
+fn a_meter_color_that_is_neither_names_it() {
+    let words = r#""text", "dimmed", "accent", "second" and "alert", nor #rrggbb"#;
+    for color in ["lilac", "icons", "faint", "#30c"] {
+        let text = format!(r#"return {{ widgets = {{ meter_color = "{color}" }} }}"#);
+        let err = settings(&text).unwrap_err();
+        assert!(
+            err.starts_with("config.luau: widgets.meter_color: "),
+            "{err}"
+        );
+        let named = format!(r#"color "{color}" is none of {words}"#);
+        assert!(err.contains(&named), "{err}");
+    }
+}
+
+#[test]
+fn the_adapters_counted_are_a_list_of_names_that_replaces_the_shipped_one() {
+    let text = "return { net = { adapters = { \"eno2\", \"containers\" } } }";
+    assert_eq!(settings(text).unwrap().net.adapters, ["eno2", "containers"]);
+    assert!(Config::default().net.adapters.is_empty());
+}
+
+#[test]
+fn a_constant_stands_for_its_value() {
+    let vertical = "return { bar = { orientation = Orientation.Vertical } }";
+    assert_eq!(
+        settings(vertical).unwrap().bar.orientation,
+        Orientation::Vertical
+    );
+    for (constant, _) in ORIENTATION {
+        let text = format!("return {{ bar = {{ orientation = Orientation.{constant} }} }}");
+        settings(&text).unwrap();
+    }
+}
+
+#[test]
+fn a_misspelt_constant_is_an_error_naming_its_line() {
+    let text = "local wide = true\nreturn { bar = { orientation = Orientation.Horizonal } }";
+    let err = settings(text).unwrap_err();
+    assert!(err.starts_with("config.luau:2: "), "{err}");
+    assert!(
+        err.ends_with("Orientation has no Horizonal, only Horizontal, Vertical"),
+        "{err}"
+    );
+}
+
+#[test]
+fn the_spacer_may_be_in_a_part_as_often_as_it_likes_and_nothing_else_twice() {
+    let c =
+        settings(r#"return { widgets = { left = { "spacer", "clock", "spacer", "spacer" } } }"#);
+    assert_eq!(c.unwrap().widgets.left.len(), 4);
+    let err = settings(r#"return { widgets = { left = { "clock", "spacer", "clock" } } }"#);
+    assert!(err.unwrap_err().contains("\"clock\" is there twice"));
+}
+
+#[test]
+fn a_setting_left_out_takes_the_shipped_value() {
+    let config = settings("return { border = 2.5, bar = { thickness = 30 } }").unwrap();
+    let shipped = Config::default();
+    assert_eq!((config.border, config.bar.thickness), (2.5, 30.0));
+    assert_eq!(config.bar.orientation, shipped.bar.orientation);
+    assert_eq!(config.panel, shipped.panel);
+    assert_eq!(settings("return {}").unwrap(), shipped);
+}
+
+#[test]
+fn the_settings_panel_s_changes_go_over_the_file() {
+    let text = "return { bar = { thickness = 30, gap = 4 } }";
+    let changes = "return { bar = { thickness = 50 } }";
+    let config = evaluate(
+        text,
+        "=config.luau",
+        &stand_in(),
+        DEFAULT_PROFILE,
+        Some(changes),
+    )
+    .unwrap();
+    assert_eq!((config.bar.thickness, config.bar.gap), (50.0, 4.0));
+}
+
+/// From the user's file and from the settings' own alike, over the
+/// shipped `detail`, which sets the new name.
+#[test]
+fn the_old_layout_is_read_as_detail() {
+    let detail = |text: &str, changes: Option<&str>| {
+        let config = evaluate(text, "=config.luau", &stand_in(), DEFAULT_PROFILE, changes).unwrap();
+        config.hover.detail
+    };
+    let row = "return { hover = { layout = \"row\" } }";
+    let column = "return { hover = { layout = \"column\" } }";
+    assert_eq!(detail(row, None), HoverDetail::Simple);
+    assert_eq!(detail(column, None), HoverDetail::Detailed);
+    assert_eq!(detail("return {}", Some(row)), HoverDetail::Simple);
+}
+
+/// In one file, and the panel's old name over the user's new one, as any
+/// change of the panel goes over the file.
+#[test]
+fn detail_wins_over_the_old_layout() {
+    let both = "return { hover = { layout = \"row\", detail = \"detailed\" } }";
+    assert_eq!(settings(both).unwrap().hover.detail, HoverDetail::Detailed);
+    let simple = "return { hover = { detail = \"simple\" } }";
+    let column = "return { hover = { layout = \"column\" } }";
+    let config = evaluate(
+        simple,
+        "=config.luau",
+        &stand_in(),
+        DEFAULT_PROFILE,
+        Some(column),
+    )
+    .unwrap();
+    assert_eq!(config.hover.detail, HoverDetail::Detailed);
+}
+
+#[test]
+fn a_detail_that_is_neither_is_an_error_naming_both() {
+    let err = settings("return { hover = { detail = \"grid\" } }").unwrap_err();
+    assert!(err.starts_with("config.luau: hover.detail: "), "{err}");
+    assert!(err.contains("`simple` or `detailed`"), "{err}");
+    let err = settings("return { hover = { layout = \"grid\" } }").unwrap_err();
+    assert!(err.starts_with("config.luau: hover.layout: "), "{err}");
+    assert!(err.contains("\"column\" nor \"row\""), "{err}");
+    let err = settings("return { hover = { layout = 3 } }").unwrap_err();
+    assert!(err.contains("layout integer is neither"), "{err}");
+}
+
+#[test]
+fn a_colour_is_hex_as_css_writes_it() {
+    let opaque = settings("return { frame = { color = \"#C9a96e\" } }").unwrap();
+    assert_eq!(opaque.frame.color, Rgba::from_hex(0xc9a96e, 1.0));
+    let half = settings("return { frame = { color = \"#00000080\" } }").unwrap();
+    assert_eq!(half.frame.color, Rgba::from_rgb(0, 0, 0, 128.0 / 255.0));
+}
+
+#[test]
+fn a_motion_set_in_part_keeps_the_shipped_rest() {
+    let config = settings("return { animation = { popout = { damping = 0.3 } } }").unwrap();
+    let shipped = Config::default().animation;
+    assert_eq!(config.animation.popout.damping, 0.3);
+    assert_eq!(config.animation.popout.stiffness, shipped.popout.stiffness);
+    assert_eq!(config.animation.ripples, shipped.ripples);
+}
+
+/// `config.luau` runs again in each profile, with its name, so that a file
+/// written by hand can differ by profile as it does by monitor.
+#[test]
+fn the_script_sees_the_profile_s_name() {
+    let text = r#"return { bar = { thickness = if profile == "Work" then 30 else 44 } }"#;
+    let thickness = |profile| {
+        let config = evaluate(text, "=config.luau", &stand_in(), profile, None).unwrap();
+        config.bar.thickness
+    };
+    assert_eq!(thickness("Work"), 30.0);
+    assert_eq!(thickness(DEFAULT_PROFILE), 44.0);
+}
+
+#[test]
+fn a_setting_can_follow_the_monitor() {
+    let text = r#"
+        local wide = monitor.width > 3000
+        return {
+            bar = {
+                length = monitor.width - 600,
+                thickness = if monitor.name == "DP-1" then 30 else 44,
+                radius = if wide then 12 else 6,
+            },
+        }
+    "#;
+    let config = evaluate(
+        text,
+        "=config.luau",
+        &on(1920.0, "DP-1"),
+        DEFAULT_PROFILE,
+        None,
+    )
+    .unwrap();
+    assert_eq!((config.bar.length, config.bar.thickness), (1320.0, 30.0));
+    assert_eq!(config.bar.radius, [6.0; 4]);
+    let wide = evaluate(
+        text,
+        "=config.luau",
+        &on(3440.0, "HDMI-A-1"),
+        DEFAULT_PROFILE,
+        None,
+    )
+    .unwrap();
+    assert_eq!((wide.bar.thickness, wide.bar.radius), (44.0, [12.0; 4]));
+}
+
+#[test]
+fn at_a_scale_the_monitor_is_in_tonish_s_pixels_but_for_the_scale_itself() {
+    let text = r#"
+        return {
+            scale = if monitor.width > 3000 then 2 else 1.5,
+            bar = { length = monitor.width * 0.5 },
+        }
+    "#;
+    let wide = evaluate(
+        text,
+        "=config.luau",
+        &on(3440.0, "DP-1"),
+        DEFAULT_PROFILE,
+        None,
+    )
+    .unwrap();
+    // Read at 1720, the second run would make the scale 1.5.
+    assert_eq!((wide.scale, wide.bar.length), (2.0, 860.0));
+    let narrow = evaluate(
+        text,
+        "=config.luau",
+        &on(1920.0, "DP-1"),
+        DEFAULT_PROFILE,
+        None,
+    )
+    .unwrap();
+    assert_eq!((narrow.scale, narrow.bar.length), (1.5, 640.0));
+}
+
+#[test]
+fn a_radius_is_one_for_every_corner_or_a_table_of_them() {
+    let one = settings("return { bar = { radius = 6 } }").unwrap();
+    assert_eq!(one.bar.radius, [6.0; 4]);
+    let named = r#"return { panel = { radius = {
+        top_left = 1, top_right = 2, bottom_right = 3, bottom_left = 4,
+    } } }"#;
+    assert_eq!(settings(named).unwrap().panel.radius, [1.0, 2.0, 3.0, 4.0]);
+    let two = "return { panel = { radius = { bottom_left = 14, bottom_right = 14 } } }";
+    assert_eq!(settings(two).unwrap().panel.radius, [0.0, 0.0, 14.0, 14.0]);
+    let none = settings("return { panel = { radius = {} } }").unwrap();
+    assert_eq!(none.panel.radius, [0.0; 4]);
+}
+
+#[test]
+fn a_misspelt_setting_is_an_error_naming_it_and_the_right_ones() {
+    let err = settings("return { bar = { thicknes = 44 } }").unwrap_err();
+    assert!(
+        err.contains("`thicknes`") && err.contains("`thickness`"),
+        "{err}"
+    );
+    let err = settings("return { thickness = 44 }").unwrap_err();
+    assert!(err.contains("`bar`") && err.contains("`panel`"), "{err}");
+}
+
+#[test]
+fn broken_luau_is_an_error_naming_its_line() {
+    let err = settings("return {\n  bar = { thickness = }\n}").unwrap_err();
+    assert!(err.starts_with("config.luau:2"), "{err}");
+    let err = settings("local x = monitor.nope + 1\nreturn {}").unwrap_err();
+    assert!(err.starts_with("config.luau:1"), "{err}");
+    assert!(!err.contains('\n'), "{err}");
+}
+
+#[test]
+fn a_script_that_returns_no_table_is_an_error() {
+    let err = settings("return 5").unwrap_err();
+    assert!(err.contains("not a table"), "{err}");
+}
+
+#[test]
+fn a_script_that_never_ends_is_stopped() {
+    let started = Instant::now();
+    let err = settings("while true do end\nreturn {}").unwrap_err();
+    assert!(
+        err.starts_with("config.luau: ") && err.contains("longer than"),
+        "{err}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+fn the_script_cannot_change_what_every_run_sees() {
+    let err = settings("monitor.width = 1\nreturn {}").unwrap_err();
+    assert!(
+        err.contains("readonly") || err.contains("read-only"),
+        "{err}"
+    );
+}
+
+/// A colour that may follow the scheme takes the colour its place has as
+/// `"scheme"`, another of the scheme's by its word, or one of its own, and
+/// is written back as it was set; anything else is an error that names
+/// what it takes.
+#[test]
+fn a_colour_takes_scheme_a_role_or_hex_and_nothing_else() {
+    let text = r##"return {
+        net = { colors = { up = "scheme", down = "#112233", good = "second" } },
+        updates = { color = "bad", colors = { rebuild = "text" } },
+        icons = { badge_colors = { vpn = "scheme", news = "good", unseen = "#445566" } },
+    }"##;
+    let c = settings(text).unwrap();
+    let badges = c.icons.badge_colors;
+    assert_eq!(badges.vpn, Paint::Scheme);
+    assert_eq!(badges.news, Paint::Role(Role::Good));
+    assert_eq!(badges.unseen, Paint::Own(Rgba::from_hex(0x445566, 1.0)));
+    assert_eq!(c.net.colors.up, Paint::Scheme);
+    assert_eq!(c.net.colors.down, Paint::Own(Rgba::from_hex(0x112233, 1.0)));
+    assert_eq!(c.net.colors.good, Paint::Role(Role::Second));
+    assert_eq!(c.updates.color, Paint::Role(Role::Bad));
+    assert_eq!(c.updates.colors.rebuild, Paint::Role(Role::Text));
+    for (paint, text) in [
+        (c.net.colors.up, "scheme"),
+        (c.net.colors.down, "#112233"),
+        (c.net.colors.good, "second"),
+        (c.updates.color, "bad"),
+    ] {
+        assert_eq!(paint_text(paint), text);
+        assert_eq!(parse_paint(text), Some(paint));
+    }
+    for (setting, place) in [
+        ("net = { colors = { up = \"lilac\" } }", "net.colors.up"),
+        ("updates = { color = \"Accent\" }", "updates.color"),
+        (
+            "icons = { badge_colors = { power_over = \"hot\" } }",
+            "icons.badge_colors.power_over",
+        ),
+    ] {
+        let err = settings(&format!("return {{ {setting} }}")).unwrap_err();
+        assert!(err.starts_with(&format!("config.luau: {place}: ")), "{err}");
+        let words = r#"none of "scheme", "accent", "second", "alert", "good", "bad", "text", "surface", "raised", "shadow" and "outline", nor #rrggbb"#;
+        assert!(err.contains(words), "{err}");
+    }
+}
+
+/// The scheme's backgrounds by their words, as a tile or a track takes
+/// them: each the colour of whichever scheme shows, as the other roles
+/// are.
+#[test]
+fn a_background_s_word_follows_the_scheme() {
+    let text = r#"return {
+        updates = { terminal = { background = "raised", color = "outline" } },
+        sound = { line_track_color = "shadow", line_mark_color = "surface" },
+    }"#;
+    let c = settings(text).unwrap();
+    let paints = [
+        (c.updates.terminal.background, Role::Raised),
+        (c.updates.terminal.color, Role::Outline),
+        (c.sound.line_track_color, Role::Shadow),
+        (c.sound.line_mark_color, Role::Surface),
+    ];
+    for (paint, role) in paints {
+        assert_eq!(paint, Paint::Role(role));
+        assert_eq!(paint_text(paint), role.word());
+    }
+    let tonish = crate::theme::schemes::named(crate::theme::schemes::TONISH);
+    for theme in [tonish.dark.theme, tonish.light.theme] {
+        let want = [theme.raised, theme.outline, theme.shadow, theme.surface];
+        for ((paint, role), want) in paints.into_iter().zip(want) {
+            assert_eq!(paint.resolve(&theme, theme.primary), want, "{role:?}");
+            assert_eq!(theme.role(role.word()), Some(want), "{role:?}");
+        }
+    }
+}
+
+#[test]
+fn an_icon_size_past_its_range_is_an_error_naming_it() {
+    for size in ["-1", "49"] {
+        let err = settings(&format!("return {{ icons = {{ size = {size} }} }}")).unwrap_err();
+        assert!(err.starts_with("config.luau: icons.size: "), "{err}");
+        assert!(err.contains("outside 0 to 48"), "{err}");
+    }
+    let text = "return { icons = { size = 48 } }";
+    assert_eq!(settings(text).unwrap().icons.size, 48.0);
+}
+
+#[test]
+fn badge_size_outside_0_3_to_0_7_is_an_error_naming_it() {
+    for size in ["0.29", "0.71"] {
+        let text = format!("return {{ icons = {{ badge_size = {size} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(err.starts_with("config.luau: icons.badge_size: "), "{err}");
+        assert!(err.contains("outside 0.3 to 0.7"), "{err}");
+    }
+    for size in [0.3, 0.7] {
+        let text = format!("return {{ icons = {{ badge_size = {size} }} }}");
+        assert_eq!(settings(&text).unwrap().icons.badge_size, size);
+    }
+}
+
+#[test]
+fn badge_border_outside_0_to_3_is_an_error_naming_it() {
+    for border in ["-0.1", "3.1"] {
+        let text = format!("return {{ icons = {{ badge_border = {border} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(
+            err.starts_with("config.luau: icons.badge_border: "),
+            "{err}"
+        );
+        assert!(err.contains("outside 0 to 3"), "{err}");
+    }
+    for border in [0.0, 3.0] {
+        let text = format!("return {{ icons = {{ badge_border = {border} }} }}");
+        assert_eq!(settings(&text).unwrap().icons.badge_border, border);
+    }
+}
+
+#[test]
+fn badge_roundness_outside_0_to_1_is_an_error_naming_it() {
+    for roundness in ["-0.1", "1.1"] {
+        let text = format!("return {{ icons = {{ badge_roundness = {roundness} }} }}");
+        let err = settings(&text).unwrap_err();
+        let place = "config.luau: icons.badge_roundness: ";
+        assert!(err.starts_with(place), "{err}");
+        assert!(err.contains("outside 0 to 1"), "{err}");
+    }
+    for roundness in [0.0, 1.0] {
+        let text = format!("return {{ icons = {{ badge_roundness = {roundness} }} }}");
+        assert_eq!(settings(&text).unwrap().icons.badge_roundness, roundness);
+    }
+}
+
+#[test]
+fn badge_outline_outside_0_5_to_3_is_an_error_naming_it() {
+    for outline in ["0.4", "3.1"] {
+        let text = format!("return {{ icons = {{ badge_outline = {outline} }} }}");
+        let err = settings(&text).unwrap_err();
+        let place = "config.luau: icons.badge_outline: ";
+        assert!(err.starts_with(place), "{err}");
+        assert!(err.contains("outside 0.5 to 3"), "{err}");
+    }
+    for outline in [0.5, 3.0] {
+        let text = format!("return {{ icons = {{ badge_outline = {outline} }} }}");
+        assert_eq!(settings(&text).unwrap().icons.badge_outline, outline);
+    }
+}
+
+#[test]
+fn badge_offset_outside_minus_3_to_6_is_an_error_naming_it() {
+    for offset in ["-3.1", "6.1"] {
+        let text = format!("return {{ icons = {{ badge_offset = {offset} }} }}");
+        let err = settings(&text).unwrap_err();
+        let place = "config.luau: icons.badge_offset: ";
+        assert!(err.starts_with(place), "{err}");
+        assert!(err.contains("outside -3 to 6"), "{err}");
+    }
+    for offset in [-3.0, 6.0] {
+        let text = format!("return {{ icons = {{ badge_offset = {offset} }} }}");
+        assert_eq!(settings(&text).unwrap().icons.badge_offset, offset);
+    }
+}
+
+#[test]
+fn an_icon_colour_that_is_no_role_nor_hex_is_an_error() {
+    for color in ["text", "dimmed", "accent", "second", "alert", "#3080c0"] {
+        let text = format!(r#"return {{ icons = {{ color = "{color}" }} }}"#);
+        assert_eq!(settings(&text).unwrap().icons.color, color);
+    }
+    for color in ["lilac", "#30c"] {
+        let text = format!(r#"return {{ icons = {{ color = "{color}" }} }}"#);
+        let err = settings(&text).unwrap_err();
+        assert!(err.starts_with("config.luau: icons.color: "), "{err}");
+        assert!(err.contains("nor #rrggbb"), "{err}");
+    }
+}
+
+/// As shipped, and as a script sets them, each to both ends of its range.
+#[test]
+fn the_three_times_are_in_seconds() {
+    let c = Config::default();
+    let times = |c: &Config| (c.panel.close_after, c.hover.delay, c.notifications.timeout);
+    assert_eq!(times(&c), (1.0, 0.5, 5.0));
+    let text = "return { panel = { close_after = 2.5 }, hover = { delay = 0 },
+        notifications = { timeout = 30 } }";
+    assert_eq!(times(&settings(text).unwrap()), (2.5, 0.0, 30.0));
+    let paths: Vec<_> = SECONDS.iter().map(|s| s.path).collect();
+    assert_eq!(
+        paths,
+        ["panel.close_after", "hover.delay", "notifications.timeout"]
+    );
+    for s in SECONDS {
+        let (table, key) = s.path.split_once('.').unwrap();
+        for end in [s.least, s.most] {
+            let text = format!("return {{ {table} = {{ {key} = {end} }} }}");
+            assert!(settings(&text).is_ok(), "{text}");
+        }
+    }
+}
+
+/// A value past its range is taken for one an older tonish read in
+/// milliseconds; one under it is only out of range.
+#[test]
+fn a_time_in_milliseconds_is_an_error_that_says_it_is_seconds_now() {
+    for (table, key, value, range) in [
+        ("panel", "close_after", 1000, "0 to 10"),
+        ("hover", "delay", 500, "0 to 3"),
+        ("notifications", "timeout", 5000, "1 to 30"),
+    ] {
+        let text = format!("return {{ {table} = {{ {key} = {value} }} }}");
+        let err = settings(&text).unwrap_err();
+        let at = format!("config.luau: {table}.{key}: {key} {value} is outside {range}");
+        assert!(err.starts_with(&at), "{err}");
+        assert!(
+            err.ends_with("it is in seconds now, not in milliseconds"),
+            "{err}"
+        );
+    }
+    let err = settings("return { notifications = { timeout = 0.5 } }").unwrap_err();
+    assert!(err.contains("timeout 0.5 is outside 1 to 30"), "{err}");
+    assert!(!err.contains("milliseconds"), "{err}");
+}
+
+/// `shown` and `history` count, so that a part of one rounds to a whole.
+#[test]
+fn notifications_numbers_outside_their_ranges_are_errors_naming_them() {
+    for (key, value, range) in [
+        ("timeout", "0.5", "1 to 30"),
+        ("timeout", "30.5", "1 to 30"),
+        ("shown", "0", "1 to 5"),
+        ("shown", "6", "1 to 5"),
+        ("history", "-1", "0 to 200"),
+        ("history", "201", "0 to 200"),
+    ] {
+        let text = format!("return {{ notifications = {{ {key} = {value} }} }}");
+        let err = settings(&text).unwrap_err();
+        let at = format!("config.luau: notifications.{key}: ");
+        assert!(err.starts_with(&at), "{err}");
+        let outside = format!("{key} {value} is outside {range}");
+        assert!(err.contains(&outside), "{err}");
+    }
+    let text = "return { notifications = { timeout = 1, shown = 2.4, history = 0 } }";
+    let n = settings(text).unwrap().notifications;
+    assert_eq!((n.timeout, n.shown, n.history), (1.0, 2.0, 0.0));
+}
+
+// ── A widget's own look ──────────────────────────────────────────────────────
+
+/// Every widget's settings with `look` set to `look`, a Luau table.
+fn every_look(look: &str) -> String {
+    let sections: Vec<String> = (KINDS.iter())
+        .filter(|k| k.name != SPACER)
+        .map(|k| format!("{} = {{ look = {look} }}", k.name))
+        .collect();
+    format!("return {{ {} }}", sections.join(", "))
+}
+
+#[test]
+fn a_scale_runs_from_a_half_to_two() {
+    for scale in [0.5, 2.0] {
+        let config = settings(&every_look(&format!("{{ scale = {scale} }}"))).unwrap();
+        for kind in KINDS.iter().filter(|k| k.name != SPACER) {
+            assert_eq!(
+                config.look(kind.name).unwrap().scale,
+                scale,
+                "{}",
+                kind.name
+            );
+        }
+    }
+    for kind in KINDS.iter().filter(|k| k.name != SPACER) {
+        for scale in ["0.45", "2.1"] {
+            let text = format!(
+                "return {{ {} = {{ look = {{ scale = {scale} }} }} }}",
+                kind.name
+            );
+            let err = settings(&text).unwrap_err();
+            let at = format!("config.luau: {}.look.scale: ", kind.name);
+            assert!(err.starts_with(&at), "{err}");
+            let outside = format!("scale {scale} is outside 0.5 to 2");
+            assert!(err.contains(&outside), "{err}");
+        }
+    }
+}
+
+/// 0 for the shell's, as the slider has it at its start, or a weight a
+/// font can have.
+#[test]
+fn a_look_s_weight_is_the_shell_s_or_from_100_to_900() {
+    for (weight, want) in [("0", 0), ("100", 100), ("650", 650), ("900", 900)] {
+        let text =
+            format!("return {{ clock = {{ look = {{ font = {{ weight = {weight} }} }} }} }}");
+        assert_eq!(settings(&text).unwrap().clock.look.font.weight, want);
+    }
+    for weight in ["50", "950", "-1"] {
+        let text =
+            format!("return {{ clock = {{ look = {{ font = {{ weight = {weight} }} }} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(
+            err.starts_with("config.luau: clock.look.font.weight: "),
+            "{err}"
+        );
+        let named = format!("weight {weight} is neither 0 nor from 100 to 900");
+        assert!(err.contains(&named), "{err}");
+    }
+}
+
+/// `Shell` stands for the shell's own in a widget's look, and for nothing
+/// in the shell's, which has no other to follow.
+#[test]
+fn the_shell_s_set_and_style_are_a_look_s_alone() {
+    let text = every_look("{ icons = { set = IconSet.Solar, style = IconStyle.Glow } }");
+    let config = settings(&text).unwrap();
+    for kind in KINDS.iter().filter(|k| k.name != SPACER) {
+        let icons = config.look(kind.name).unwrap().icons;
+        assert_eq!(icons.set, Some(IconSet::Solar), "{}", kind.name);
+        assert_eq!(icons.style, Some(IconStyle::Glow), "{}", kind.name);
+    }
+    let shell = Config::default().clock.look.icons;
+    assert_eq!((shell.set, shell.style), (None, None));
+    for (key, constant) in [("set", "IconSet"), ("style", "IconStyle")] {
+        let text = format!("return {{ icons = {{ {key} = {constant}.Shell }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(
+            err.starts_with(&format!("config.luau: icons.{key}: ")),
+            "{err}"
+        );
+        let text = format!(r#"return {{ os = {{ look = {{ icons = {{ {key} = "lines" }} }} }} }}"#);
+        let err = settings(&text).unwrap_err();
+        let at = format!("config.luau: os.look.icons.{key}: ");
+        assert!(err.starts_with(&at), "{err}");
+        assert!(err.contains(r#""shell""#), "{err}");
+    }
+}
+
+/// The settings as `text` and `changes` have them, a settings file and the
+/// settings' window's.
+fn over(text: &str, changes: Option<&str>) -> Config {
+    evaluate(text, "=config.luau", &stand_in(), DEFAULT_PROFILE, changes).unwrap()
+}
+
+/// A colour of its own or one of the scheme's by its role, from the file
+/// and from the window's alike, which its look takes over; while the
+/// distribution's colour and the logo's own stay its logo's.
+#[test]
+fn the_os_s_role_colours_become_its_look_s() {
+    let red = Paint::Own(Rgba::from_hex(0xff0000, 1.0));
+    for (color, want) in [
+        ("accent", Paint::Role(Role::Accent)),
+        ("second", Paint::Role(Role::Second)),
+        ("alert", Paint::Role(Role::Alert)),
+        ("#ff0000", red),
+    ] {
+        let text = format!(r#"return {{ os = {{ color = "{color}" }} }}"#);
+        for config in [over(&text, None), over("return {}", Some(&text))] {
+            assert_eq!(config.os.look.color, want, "{color}");
+            assert_eq!(config.os.color, "distro", "{color}");
+        }
+    }
+    let own = r#"return { os = { color = "own" } }"#;
+    for config in [over(own, None), over("return {}", Some(own))] {
+        assert_eq!(
+            (config.os.color.as_str(), config.os.look.color),
+            ("own", Paint::Scheme)
+        );
+    }
+    let both = r#"return { os = { color = "second", look = { color = "alert" } } }"#;
+    let config = over(both, None);
+    assert_eq!(
+        config.os.look.color,
+        Paint::Role(Role::Alert),
+        "the new name wins"
+    );
+    let err = settings(r#"return { os = { color = "lilac" } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: os.look.color: "), "{err}");
+}
+
+/// The old `look`, a constant, in the file and in the window's, while the
+/// tray's `look` is now a table, which is read as the look it is.
+#[test]
+fn the_tray_s_look_reads_as_its_app_icons() {
+    let old = "return { tray = { look = TrayLook.Own } }";
+    for config in [over(old, None), over("return {}", Some(old))] {
+        assert_eq!(config.tray.app_icons, TrayLook::Own);
+        assert_eq!(config.tray.look, Config::default().tray.look);
+    }
+    let new = "return { tray = { app_icons = TrayLook.Mono, look = { scale = 1.5 } } }";
+    for config in [over(new, None), over("return {}", Some(new))] {
+        assert_eq!(config.tray.app_icons, TrayLook::Mono);
+        assert_eq!(config.tray.look.scale, 1.5);
+    }
+    let both = "return { tray = { app_icons = TrayLook.Mono } }";
+    let config = over(both, Some(old));
+    assert_eq!(
+        config.tray.app_icons,
+        TrayLook::Own,
+        "the window's over the file"
+    );
+}
+
+/// The name's size is the scale of the picture and the name both, and the
+/// picture's colour the look's, where it was a colour of its own; its
+/// picture's size and its name's colour are gone, which a file may still
+/// set.
+#[test]
+fn the_layout_s_sizes_and_colours_become_its_look_s() {
+    let old = r#"return { layout = { text_size = 1.25, color = "second",
+        icon_size = 20, label_color = "accent", label = true } }"#;
+    for config in [over(old, None), over("return {}", Some(old))] {
+        let l = &config.layout;
+        assert_eq!(
+            (l.look.scale, l.look.color),
+            (1.25, Paint::Role(Role::Second))
+        );
+        assert!(l.label);
+    }
+    for color in ["icons", "dimmed"] {
+        let text = format!(r#"return {{ layout = {{ color = "{color}" }} }}"#);
+        assert_eq!(
+            over(&text, None).layout.look.color,
+            Paint::Scheme,
+            "{color}"
+        );
+    }
+}
+
+/// Its family and its weight, and its size as the share of the rates'
+/// shipped size it was, of the text size the same file sets, or else the
+/// shipped one: as large as before.
+#[test]
+fn the_traffic_s_font_becomes_its_look_s() {
+    let old = r#"return { font = { size = 12 },
+        net = { font = { family = "serif", size = 7, weight = 500 } } }"#;
+    let shipped_rates = 12.0 * crate::widgets::net::RATES;
+    for config in [over(old, None), over("return {}", Some(old))] {
+        let look = &config.net.look;
+        assert_eq!(
+            (look.font.family.as_str(), look.font.weight),
+            ("serif", 500)
+        );
+        assert!(
+            (look.scale * shipped_rates - 7.0).abs() < 0.05,
+            "{}",
+            look.scale
+        );
+    }
+    let alone = "return { net = { font = { size = 17 } } }";
+    assert_eq!(
+        over(alone, None).net.look.scale,
+        2.0,
+        "17 is twice the shipped 8.5"
+    );
+    let none = "return { net = { font = { size = 8.5 } } }";
+    let look = over(none, None).net.look;
+    assert_eq!(look, Config::default().net.look, "the shipped font stays");
+}
+
+/// Of the sizes the window's file sets, or else the shipped ones, as the
+/// window reads its file, which knows nothing of the user's: so that its
+/// next write of the scale changes nothing.
+#[test]
+fn the_window_s_old_sizes_become_the_scales_its_next_write_keeps() {
+    let mine = "return { font = { size = 12 }, icons = { size = 18 } }";
+    let theirs = "return { net = { font = { size = 7 } }, tray = { size = 12 } }";
+    let config = over(mine, Some(theirs));
+    let read = crate::changes::Changes::parse(theirs).unwrap().luau();
+    let written = over(mine, Some(&read));
+    assert_eq!(config.net.look.scale, written.net.look.scale);
+    assert_eq!(config.tray.look.scale, written.tray.look.scale);
+    assert_eq!(
+        (config.net.look.scale, config.tray.look.scale),
+        (0.82, 0.92)
+    );
+}
+
+/// As a share of the bar's icons' box, which the text's size is where the
+/// icons have none of their own, as the tray's 0 was.
+#[test]
+fn the_tray_s_size_becomes_its_scale() {
+    for (text, scale) in [
+        ("return { tray = { size = 0 } }", 1.0),
+        ("return { tray = { size = 26 } }", 2.0),
+        (
+            "return { icons = { size = 18 }, tray = { size = 12 } }",
+            0.67,
+        ),
+        ("return { font = { size = 12 }, tray = { size = 18 } }", 1.5),
+    ] {
+        assert_eq!(over(text, None).tray.look.scale, scale, "{text}");
+        assert_eq!(
+            over("return {}", Some(text)).tray.look.scale,
+            scale,
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_misspelt_icon_style_is_an_error() {
+    let err = settings("return { icons = { style = IconStyle.Glo } }").unwrap_err();
+    assert!(
+        err.contains("IconStyle has no Glo, only Thin, Line"),
+        "{err}"
+    );
+    let err = settings(r#"return { icons = { style = "glo" } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: icons.style: "), "{err}");
+}
+
+#[test]
+fn a_misspelt_hover_style_names_the_styles() {
+    let err = settings("return { hover = { style = HoverStyle.Dropped } }").unwrap_err();
+    let named = "HoverStyle has no Dropped, only Drop, Underlined, Outlined";
+    assert!(err.contains(named), "{err}");
+    let err = settings(r#"return { hover = { style = "dropped" } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: hover.style: "), "{err}");
+    assert!(err.contains("`drop`, `underlined`, `outlined`"), "{err}");
+}
+
+#[test]
+fn a_misspelt_badge_corner_is_an_error_naming_it() {
+    let err = settings("return { icons = { badge_corner = BadgeCorner.Right } }").unwrap_err();
+    let named = "BadgeCorner has no Right, only TopLeft, TopRight, BottomLeft, BottomRight";
+    assert!(err.contains(named), "{err}");
+    let err = settings(r#"return { icons = { badge_corner = "right" } }"#).unwrap_err();
+    assert!(
+        err.starts_with("config.luau: icons.badge_corner: "),
+        "{err}"
+    );
+    let corners = "`top_left`, `top_right`, `bottom_left`, `bottom_right`";
+    assert!(err.contains(corners), "{err}");
+}
+
+#[test]
+fn a_misspelt_badge_style_is_an_error() {
+    let err = settings("return { icons = { badge_style = BadgeStyle.Filed } }").unwrap_err();
+    let named = "BadgeStyle has no Filed, only Filled, Outlined, Symbol";
+    assert!(err.contains(named), "{err}");
+    let err = settings(r#"return { icons = { badge_style = "filed" } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: icons.badge_style: "), "{err}");
+    assert!(err.contains("`filled`, `outlined`, `symbol`"), "{err}");
+}
+
+#[test]
+fn the_hover_s_inverse_radius_is_checked_from_0_to_24() {
+    for radius in [0.0, 24.0] {
+        let text = format!("return {{ hover = {{ inverse_radius = {radius} }} }}");
+        assert_eq!(settings(&text).unwrap().hover.inverse_radius, radius);
+    }
+    for radius in ["-1", "25"] {
+        let text = format!("return {{ hover = {{ inverse_radius = {radius} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(
+            err.starts_with("config.luau: hover.inverse_radius: "),
+            "{err}"
+        );
+        let outside = format!("inverse_radius {radius} is outside 0 to 24");
+        assert!(err.contains(&outside), "{err}");
+    }
+}
+
+#[test]
+fn the_indicator_s_padding_is_checked_from_0_to_24() {
+    for padding in [0.0, 24.0] {
+        let text = format!("return {{ sound = {{ indicator_padding = {padding} }} }}");
+        assert_eq!(settings(&text).unwrap().sound.indicator_padding, padding);
+    }
+    for padding in ["-1", "25"] {
+        let text = format!("return {{ sound = {{ indicator_padding = {padding} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(
+            err.starts_with("config.luau: sound.indicator_padding: "),
+            "{err}"
+        );
+        let outside = format!("indicator_padding {padding} is outside 0 to 24");
+        assert!(err.contains(&outside), "{err}");
+    }
+}
+
+/// The switch's section and its name in a part of the bar, left out rather
+/// than an error that would cost the file every other setting, from the
+/// user's file and the settings' own alike; and named as a file is
+/// read, for the warnings.
+#[test]
+fn a_file_that_sets_the_switch_and_puts_it_on_the_bar_loads_without_it() {
+    let text = r#"return {
+        switch = { command = "noctalia" },
+        widgets = { left = { "os", "switch" }, right = { "switch", "clock" } },
+    }"#;
+    let config = settings(text).unwrap();
+    assert_eq!(config.widgets.left, ["os"]);
+    assert_eq!(config.widgets.right, ["clock"]);
+    let changes = r#"return { widgets = { right = { "net", "switch" } } }"#;
+    let config = evaluate(
+        "return {}",
+        "=config.luau",
+        &stand_in(),
+        DEFAULT_PROFILE,
+        Some(changes),
+    )
+    .unwrap();
+    assert_eq!(config.widgets.right, ["net"]);
+    let lua = state(&stand_in(), DEFAULT_PROFILE).unwrap();
+    let mine = run(&lua, text, "=config.luau").unwrap();
+    assert_eq!(retire(&mine), Ok(vec!["switch"]));
+    let taken = vec![
+        ("left", "switch".to_string()),
+        ("right", "switch".to_string()),
+    ];
+    assert_eq!(retire_widgets(&mine), Ok(taken));
+    let folder = Folder::new("config-retired-switch");
+    let path = folder.path().join("config.luau");
+    fs::write(&path, text).unwrap();
+    assert_eq!(read(&path).as_deref(), Ok(text));
+}
+
+/// The VPN's own widget went into the network's, so a file of an earlier
+/// tonish that sets it, or puts it on the bar, loads as the switch's does,
+/// its `capsule` and `label` with it.
+#[test]
+fn a_file_that_sets_the_vpn_and_puts_it_on_the_bar_loads_without_it() {
+    let text = r#"return {
+        vpn = { capsule = true, label = true },
+        widgets = { right = { "network", "vpn", "clock" } },
+    }"#;
+    let config = settings(text).unwrap();
+    assert_eq!(config.widgets.right, ["network", "clock"]);
+    let changes = r#"return { vpn = { label = true }, widgets = { center = { "vpn" } } }"#;
+    let config = evaluate(
+        "return {}",
+        "=config.luau",
+        &stand_in(),
+        DEFAULT_PROFILE,
+        Some(changes),
+    )
+    .unwrap();
+    assert_eq!(config.widgets.center, Vec::<String>::new());
+    let lua = state(&stand_in(), DEFAULT_PROFILE).unwrap();
+    let mine = run(&lua, text, "=config.luau").unwrap();
+    assert_eq!(retire(&mine), Ok(vec!["vpn"]));
+    assert_eq!(
+        retire_widgets(&mine),
+        Ok(vec![("right", "vpn".to_string())])
+    );
+    let folder = Folder::new("config-retired-vpn");
+    let path = folder.path().join("config.luau");
+    fs::write(&path, text).unwrap();
+    assert_eq!(read(&path).as_deref(), Ok(text));
+}
+
+/// Left out rather than an error, from the user's file and the settings
+/// panel's alike, a `hover` that sets nothing else included; and named
+/// as a file is read, for the warning.
+#[test]
+fn a_file_that_sets_the_hover_s_old_gap_loads_without_it() {
+    let gap = "return { hover = { gap = 6 } }";
+    assert_eq!(settings(gap), Ok(Config::default()));
+    let changes = "return { hover = { gap = 6, size = 1.2 } }";
+    let config = evaluate(
+        gap,
+        "=config.luau",
+        &stand_in(),
+        DEFAULT_PROFILE,
+        Some(changes),
+    )
+    .unwrap();
+    assert_eq!(config.hover.size, 1.2);
+    let lua = state(&stand_in(), DEFAULT_PROFILE).unwrap();
+    let mine = run(&lua, changes, "=config.luau").unwrap();
+    assert_eq!(retire(&mine), Ok(vec!["hover.gap"]));
+    let hover: Table = mine.get("hover").unwrap();
+    assert_eq!(hover.get::<Option<f32>>("gap").unwrap(), None);
+    assert_eq!(hover.get::<f32>("size").unwrap(), 1.2);
+    let folder = Folder::new("config-retired");
+    let path = folder.path().join("config.luau");
+    fs::write(&path, gap).unwrap();
+    assert_eq!(read(&path).as_deref(), Ok(gap));
+}
+
+#[test]
+fn a_misspelt_icon_set_is_an_error() {
+    let err = settings("return { icons = { set = IconSet.GameIcon } }").unwrap_err();
+    assert!(err.contains("IconSet has no GameIcon, only "), "{err}");
+    let err = settings(r#"return { icons = { set = "game-icons" } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: icons.set: "), "{err}");
+}
+
+#[test]
+fn an_error_names_the_setting() {
+    let err = settings(r#"return { bar = { thickness = "wide" } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: bar.thickness: "), "{err}");
+}
+
+#[test]
+fn wrong_values_are_errors() {
+    for (text, says) in [
+        (
+            "bar = { orientation = \"diagonal\" }",
+            "Orientation.Horizontal or Orientation.Vertical",
+        ),
+        ("bar = { thickness = 0 }", "less than 1"),
+        (
+            "hover = { layout = \"grid\" }",
+            "neither \"column\" nor \"row\"",
+        ),
+        ("hover = { detail = \"grid\" }", "`simple` or `detailed`"),
+        ("hover = { size = 3 }", "size 3 is outside 0.6 to 1.5"),
+        ("hover = { delay = -10 }", "delay -10 is outside 0 to 3"),
+        ("hover = { shadow = 2 }", "shadow 2 is outside 0 to 1"),
+        ("bar = { thickness = \"wide\" }", "thickness"),
+        ("bar = { length = 0.5 }", "neither 0"),
+        ("bar = { gap = -1 }", "gap -1 is negative"),
+        ("bar = { radius = -2 }", "radius -2 is negative"),
+        (
+            "bar = { radius = { bottom_left = -4 } }",
+            "radius -4 is negative",
+        ),
+        ("bar = { radius = { 1, 2, 3, 4 } }", "a table of them"),
+        ("bar = { radius = { top = 2 } }", "no corner `top`"),
+        (
+            "bar = { inverse_radius = -3 }",
+            "inverse_radius -3 is negative",
+        ),
+        ("border = -1", "border -1 is negative"),
+        ("scale = 4", "scale 4 is outside 0.5 to 3"),
+        ("scale = 0.25", "scale 0.25 is outside 0.5 to 3"),
+        ("font = { family = \" \" }", "family is empty"),
+        ("font = { size = 0.5 }", "size 0.5 is less than 1"),
+        (
+            "font = { weight = 1200 }",
+            "weight 1200 is outside 1 to 1000",
+        ),
+        ("animation = { max_fps = -30 }", "max_fps -30 is negative"),
+        ("hud = { show = 1 }", "hud.show"),
+        ("frame = { width = -2 }", "width -2 is negative"),
+        ("frame = { color = \"red\" }", "neither #rrggbb"),
+        ("frame = { color = \"#12345\" }", "neither #rrggbb"),
+        ("frame = { color = \"#+1234567\" }", "neither #rrggbb"),
+        (
+            "clock = { format = \"{:%H:%}\" }",
+            "\"{:%H:%}\" is not text with times in braces",
+        ),
+        (
+            "clock = { format = \"%H:%M\" }",
+            "shows no time: put it in braces",
+        ),
+        ("clock = { panel = \"{:%H\" }", "clock.panel"),
+        ("clock = { hover = \"{%A}\" }", "clock.hover"),
+        (
+            "animation = { popout = { stiffness = 0 } }",
+            "animation.popout.stiffness: stiffness 0 is less than 1",
+        ),
+        ("animation = { drag = { damping = 0 } }", "less than 0.05"),
+        (
+            "animation = { detaching = { pull = 1 } }",
+            "outside 0 to 0.9",
+        ),
+        (
+            "animation = { detaching = { distance = 5 } }",
+            "less than 20",
+        ),
+        ("animation = { wobble = { amount = -1 } }", "amount -1"),
+        ("animation = { fold = { speed = 3 } }", "speed"),
+        ("panel = { gap = 4 }", "gap"),
+    ] {
+        let err = settings(&format!("return {{ {text} }}")).unwrap_err();
+        assert!(err.contains(says), "{text}: {err}");
+    }
+}
+
+#[test]
+fn errors_name_the_file() {
+    let err = read(Path::new("/nonexistent/tonish.luau")).unwrap_err();
+    assert!(err.starts_with("/nonexistent/tonish.luau: "), "{err}");
+    let err = evaluate(
+        "return 5",
+        "@/x/config.luau",
+        &stand_in(),
+        DEFAULT_PROFILE,
+        None,
+    )
+    .unwrap_err();
+    assert!(err.starts_with("/x/config.luau: "), "{err}");
+}
+
+#[test]
+fn install_writes_the_shipped_file_and_never_overwrites_one() {
+    let folder = Folder::new("install");
+    let path = folder.path().join("tonish").join("config.luau");
+    install(&path).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), DEFAULT);
+
+    fs::write(&path, "return {}").unwrap();
+    let again = install(&path).unwrap_err().kind();
+    let kept = fs::read_to_string(&path).unwrap();
+    assert_eq!(again, std::io::ErrorKind::AlreadyExists);
+    assert_eq!(kept, "return {}");
+}
+
+#[test]
+fn the_types_are_written_when_they_differ() {
+    let folder = Folder::new("types");
+    let dir = folder.path();
+    let path = dir.join("tonish.d.luau");
+    let first = write_types(dir).unwrap();
+    let unchanged = write_types(dir).unwrap();
+    fs::write(&path, "-- an older tonish's types").unwrap();
+    let older = write_types(dir).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    assert_eq!((first, unchanged, older), (true, false, true));
+    assert_eq!(text, TYPES);
+}
+
+/// `spacer.unused` counted the spacers in the settings' list of the
+/// widgets on no part, or listed them in an older tonish: whichever it is,
+/// from the user's file or the window's, it loads, and the window's next
+/// write leaves it out.
+#[test]
+fn a_file_that_still_counts_unused_spacers_loads() {
+    for unused in ["2", "60", "{}", r#"{ "spacer", "spacer" }"#] {
+        let text = format!("return {{ spacer = {{ width = 30, unused = {unused} }} }}");
+        for config in [over(&text, None), over("return {}", Some(&text))] {
+            assert_eq!(config.spacer.width, 30.0, "{unused}");
+        }
+        let lua = state(&stand_in(), DEFAULT_PROFILE).unwrap();
+        let mine = run(&lua, &text, "=config.luau").unwrap();
+        assert_eq!(retire(&mine), Ok(vec!["spacer.unused"]), "{unused}");
+        let changes = crate::changes::Changes::parse(&text).unwrap();
+        assert!(!changes.sets("spacer.unused"), "{unused}");
+        assert!(changes.sets("spacer.width"), "{unused}");
+        assert!(!changes.luau().contains("unused"), "{}", changes.luau());
+    }
+}

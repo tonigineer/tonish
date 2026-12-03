@@ -3,6 +3,26 @@
 //! instead of jumping or starting over.
 
 /// A damped spring of unit mass, stepped by real time.
+///
+/// # Examples
+///
+/// Turned round halfway, it keeps its speed, then settles on the new
+/// target:
+///
+/// ```
+/// use tonish::motion::Spring;
+///
+/// let mut x = Spring::new(0.0);
+/// x.aim(300.0, 300.0, 1.0);
+/// x.step(0.1);
+/// let speed = x.velocity;
+/// x.aim(0.0, 300.0, 1.0);
+/// assert_eq!(x.velocity, speed);
+/// while !x.settled() {
+///     x.step(1.0 / 60.0);
+/// }
+/// assert_eq!((x.value, x.velocity), (0.0, 0.0));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spring {
     pub value: f32,
@@ -60,6 +80,18 @@ impl Spring {
         (self.value - self.target).abs() < 5e-4 + 1e-5 * far
             && self.velocity.abs() < 5e-3 + 1e-4 * far
     }
+}
+
+/// Fast, then settling, as `t` runs from 0 to 1.
+pub(crate) fn ease(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+}
+
+/// As GLSL's, except that `b` may be below `a`, for a curve that falls,
+/// which GLSL leaves undefined and the liquid's sums rely on.
+pub(crate) fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 #[cfg(test)]

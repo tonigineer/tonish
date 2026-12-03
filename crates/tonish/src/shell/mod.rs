@@ -1,0 +1,590 @@
+//! What tonish shows on every monitor. The engine's questions all arrive
+//! in `app.rs`, which hands each one to the file of the shell it is about.
+
+mod app;
+mod bar;
+mod brightness;
+mod cards;
+mod draw;
+mod hold;
+mod hover;
+mod indicator;
+mod layout;
+mod notifications;
+mod place;
+mod power;
+mod profile;
+mod reload;
+mod screen;
+#[cfg(test)]
+mod tests;
+mod window;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use engine::{On, Output, OutputId, Redraw, SurfaceId};
+use tracing::{info, warn};
+
+use crate::changes::{self, Changes};
+use crate::config::{self, Config};
+use crate::fonts::Fonts;
+use crate::hud::Hud;
+use crate::liquid;
+use crate::panel::{Component, Panel};
+use crate::profiles::Profiles;
+use crate::restart::Rebuild;
+use crate::settings;
+use crate::theme::{Theme, schemes};
+use crate::widgets::Widget;
+use crate::widgets::layout::tab::Tab;
+use crate::widgets::notifications::column::Column;
+use crate::widgets::sound::indicator::{Levels, Showing};
+use hover::{Announced, Resting};
+use indicator::EdgeRest;
+pub use screen::{Piece, Screen};
+
+pub struct Shell {
+    /// The colours drawn with now, which cross over to `theme_to` from
+    /// `theme_from` as a scheme or the mode changes.
+    pub theme: Theme,
+    theme_to: Theme,
+    theme_from: Option<(Theme, Instant)>,
+    /// The desktop's light or dark preference, read the first time a mode
+    /// of Auto needs it, and again whenever dconf's database changes.
+    desktop_light: Option<bool>,
+    /// When tonish's own figures are next taken, while the settings' About
+    /// area or the OS widget's panel reads them: on a timer of its own
+    /// rather than by drawing what shows them that often, which would hold
+    /// back every other frame of it.
+    live_due: Option<Instant>,
+    /// When the settings' window is next drawn for its graphs to slide,
+    /// while the About area shows one that follows now.
+    slide_due: Option<Instant>,
+    /// The card open now was opened by a key, as `tonish msg vim` does: it
+    /// has the keyboard without the grab, until a press, and stays until
+    /// Escape or a choice. The power menu takes the grab all the same
+    /// (`App::popup_grab`).
+    from_key: bool,
+    /// The command line ran `quit`, which [`App::to_quit`] answers, as the
+    /// engine ends at a quit message's reply.
+    ///
+    /// [`App::to_quit`]: engine::App::to_quit
+    quit: bool,
+    /// When a press on the popup went to the bar under it, whose grab the
+    /// compositor ends just after: that end folds nothing the press opened.
+    passed_on: Option<Instant>,
+    /// The settings script, which runs again for every monitor.
+    source: String,
+    /// The chunk name the script's errors start with.
+    chunk: String,
+    file: Option<PathBuf>,
+    /// Every monitor the engine has asked about.
+    monitors: HashMap<OutputId, Monitor>,
+    redraw: Redraw,
+    /// The active card, from when it opens until it has folded back, and
+    /// what it shows, which events on cards and keys go to, as `cards.rs`
+    /// has it.
+    popup: Option<liquid::Card>,
+    content: Content,
+    /// What the active card showed before it went to another widget's
+    /// place, and that card's id, until it has faded out, as
+    /// [`Shell::move_to`] has it.
+    leaving: Option<(Content, u64)>,
+    /// The cards waiting beside it: pinned, free, or folding away.
+    others: Vec<cards::Open>,
+    /// Cards to fold once the cards docked to them have folded.
+    fold_after: Vec<u64>,
+    /// What the settings show and how far each part is scrolled, kept
+    /// between openings.
+    settings: settings::Settings,
+    /// The settings' window, while they are open.
+    window: Option<window::Window>,
+    /// What the settings changed, over the settings file: the active
+    /// profile's changes.
+    changes: Changes,
+    /// The profiles beside the settings file; none with the built-in
+    /// settings, which have no file.
+    profiles: Option<Profiles>,
+    hud: Hud,
+    fonts: Fonts,
+    /// When a widget next shows something else, which the engine wakes
+    /// the shell at. `None` until worked out, and where nothing changes.
+    tick: Option<Instant>,
+    /// The monitor the pointer was last on, where a widget's panel opens
+    /// for a message.
+    pointer_on: Option<OutputId>,
+    /// The surfaces changed other than through the settings, as when the
+    /// figures were hidden, and the engine has yet to ask for them.
+    reshape: bool,
+    /// The widget the pointer rests on, on the bar, which shows its hover
+    /// once it has rested there for its monitor's `hover.delay`.
+    resting: Option<Resting>,
+    /// The hover brought out without the pointer, to say that what its
+    /// widget shows changed, from when it comes out until it has gone.
+    announced: Option<Announced>,
+    /// The layout of the workspace in view on each monitor at Hyprland's
+    /// last reading, by its connector's name, which a change of one is told
+    /// from: Hyprland posts no event for it.
+    layouts: HashMap<String, String>,
+    /// The layout widget's tab on each monitor, from when columns go out of
+    /// view there until it has gone back into the bar.
+    tabs: HashMap<OutputId, Tab>,
+    /// The output's and the input's volumes as last seen, which tell a
+    /// change of either apart.
+    levels: Levels,
+    /// The sound's indicator, from when a change or the right edge brings
+    /// it out until it has gone back in.
+    indicator: Option<Showing>,
+    /// The right edge the pointer rests on, which brings the indicator out.
+    edge: Option<EdgeRest>,
+    /// The monitor the power menu is out on, folding or not, whose
+    /// indicator hangs from the menu's side, on the popup, rather than from
+    /// the monitor's edge on a surface of its own. It changes only with
+    /// `reshape`, as the extras do, which leave that surface out meanwhile.
+    power_out: Option<OutputId>,
+    /// The monitor whose popup draws the indicator beside the power menu
+    /// with the menu's side out past the monitor's edge, which leaves the
+    /// indicator's own surface out. Until the side is past it, as the menu
+    /// starts to grow and once it has folded back in, both draw the
+    /// indicator in the same place, so that neither hands over a frame
+    /// that shows none. It changes only with `reshape`, as the extras do.
+    indicator_carried: Option<OutputId>,
+    /// Since when the open power menu has been idle, without a key and with
+    /// the pointer off it, or none while the pointer is on it.
+    power_idle: Option<Instant>,
+    /// The notifications' column, from when the first comes out until the
+    /// last has gone back into the bar.
+    column: Option<Column>,
+    /// The monitors Hyprland last said show a fullscreen window, which
+    /// list no edge, and show a change as `sound.fullscreen` says.
+    fullscreen: Vec<OutputId>,
+    /// Where the last press on a bar was, on which monitor and surface,
+    /// until the pointer moves from it. Hyprland takes the pointer off the
+    /// bar as each grab starts and gives it back as the grab ends, though
+    /// it hasn't moved, so that coming back onto a widget there is no
+    /// reason to show its hover.
+    pressed_at: Option<(OutputId, SurfaceId, (f32, f32))>,
+    /// Where the pointer is on a widget's panel, while it is.
+    panel_pointer: Option<(f32, f32)>,
+    /// Since when the pointer has been gone from the loose card and the
+    /// bar it hangs from, which the card closes after a while.
+    away: Option<std::time::Instant>,
+    /// The program tonish runs from, watched for a new build, where `main`
+    /// asks for that.
+    rebuild: Option<Rebuild>,
+    /// The bars whose surfaces draw nothing, because the popup on their
+    /// monitor, which has shown a frame since a card opened from them, draws
+    /// them with their cards.
+    carrying: Vec<(OutputId, SurfaceId)>,
+    /// The bars, and until when, that the last card hanging from each, folded
+    /// back, waits for to show the bar again on their own surfaces before it
+    /// goes, so that nothing shows no bar in between. The wait ends at once
+    /// when that surface has drawn, and then at the latest, for one that
+    /// never draws.
+    handing_back: Vec<((OutputId, SurfaceId), Instant)>,
+    /// The press a widget holds on to, until the button goes up.
+    holding: Option<hold::Holding>,
+}
+
+/// How long one scheme takes to cross over into another, as in pleama.
+const THEME_FADE: Duration = Duration::from_millis(300);
+
+/// The longest a folded card waits for its bar's surface.
+const HANDING_BACK: Duration = Duration::from_millis(250);
+
+/// The most frames a second for a setting's animation or a graph's zoom on
+/// the settings, whose window may be large, while nothing else on them
+/// moves.
+const DEMO_FPS: f32 = 60.0;
+
+/// What the settings made of a monitor, kept to tell a save that changes
+/// something from one that does not.
+pub struct Monitor {
+    pub output: Output,
+    pub config: Config,
+    pub screen: Screen,
+}
+
+impl Monitor {
+    /// In tonish's pixels, which the settings' scale sets, and which the
+    /// surfaces and the card are laid out in.
+    pub fn size(&self) -> (f32, f32) {
+        config::scaled(self.output.size, self.config.scale)
+    }
+
+    pub fn panel(&self, surface: SurfaceId) -> Option<&Panel> {
+        self.screen.panel(self.size(), surface)
+    }
+
+    /// The widget named `name` on the panel that is surface `surface`.
+    pub fn widget(&self, surface: SurfaceId, name: &str) -> Option<&dyn Widget> {
+        (self.panel(surface)?.components.iter())
+            .filter_map(Component::widget)
+            .find(|w| w.name() == name)
+    }
+
+    /// The widget named `name` whose panel a card hanging from the panel
+    /// that is surface `surface` shows: the one on that panel, or one of
+    /// [`Screen::unheld`], which a message opens from the bar all the same.
+    pub fn panel_widget(&self, surface: SurfaceId, name: &str) -> Option<&dyn Widget> {
+        self.widget(surface, name).or_else(|| {
+            (self.screen.unheld.iter())
+                .filter_map(Component::widget)
+                .find(|w| w.name() == name)
+        })
+    }
+}
+
+/// Where a widget is on the bar: the monitor, the panel's surface, and the
+/// widget's middle on that surface.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Spot {
+    output: OutputId,
+    surface: SurfaceId,
+    middle: (f32, f32),
+}
+
+/// A surface of the shell's own, after a monitor's pieces, rather than one
+/// the settings lay out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Extra {
+    /// The figures in the corner.
+    Hud,
+    /// The strip along the monitor's right edge that brings the sound's
+    /// indicator out.
+    Edge,
+    /// The layout widget's tab, while it shows under the bar.
+    Tab,
+    /// The sound's indicator, while it shows on the monitor.
+    Indicator,
+    /// The notifications' column, while it shows on the monitor.
+    Notifications,
+}
+
+/// What the open card shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Content {
+    /// A widget's panel, by the widget's name.
+    Widget(&'static str),
+    /// What a widget shows while the pointer rests on it, on a card that
+    /// takes no pointer, which a click on the widget grows into its panel.
+    Hover(&'static str),
+}
+
+impl Default for Shell {
+    fn default() -> Self {
+        Self::new(config::DEFAULT.into())
+    }
+}
+
+impl Shell {
+    /// `source` is a settings script.
+    pub fn new(source: String) -> Self {
+        Self {
+            theme: Theme::builtin(),
+            theme_to: Theme::builtin(),
+            theme_from: None,
+            desktop_light: None,
+            live_due: None,
+            slide_due: None,
+            from_key: false,
+            quit: false,
+            passed_on: None,
+            source,
+            chunk: "=config.luau".into(),
+            file: None,
+            monitors: HashMap::new(),
+            redraw: Redraw::Nothing,
+            popup: None,
+            // No widget's, until the first card opens.
+            content: Content::Widget(""),
+            leaving: None,
+            others: Vec::new(),
+            fold_after: Vec::new(),
+            settings: settings::Settings::default(),
+            window: None,
+            changes: Changes::default(),
+            profiles: None,
+            hud: Hud::default(),
+            fonts: Fonts::default(),
+            tick: None,
+            pointer_on: None,
+            reshape: false,
+            resting: None,
+            announced: None,
+            layouts: HashMap::new(),
+            tabs: HashMap::new(),
+            levels: Levels::default(),
+            indicator: None,
+            edge: None,
+            power_out: None,
+            indicator_carried: None,
+            power_idle: None,
+            column: None,
+            fullscreen: Vec::new(),
+            pressed_at: None,
+            panel_pointer: None,
+            away: None,
+            rebuild: None,
+            carrying: Vec::new(),
+            handing_back: Vec::new(),
+            holding: None,
+        }
+    }
+
+    /// Watches the file it was read from, so that every edit applies without
+    /// a restart. Only the built-in settings, which have no file, go
+    /// unwatched.
+    pub fn read(path: PathBuf) -> Result<Self, String> {
+        let source = config::read(&path)?;
+        info!(file = %path.display(), "settings read");
+        // Before the changes are read, which a switch cut short may yet
+        // bring in.
+        let profiles = Profiles::open(&path);
+        info!(profile = %profiles.active(), "profile active");
+        // The panel's changes are its own: broken by a hand, they go, and
+        // the settings come up without them, rather than not at all.
+        let changes = Changes::read(&path.with_file_name(changes::FILE)).unwrap_or_else(|e| {
+            warn!("leaving out the settings' changes: {e}");
+            Changes::default()
+        });
+        let mut shell = Self {
+            chunk: config::chunk(&path),
+            file: Some(path),
+            changes,
+            profiles: Some(profiles),
+            ..Self::new(source)
+        };
+        shell.profiles_changed();
+        Ok(shell)
+    }
+
+    /// Restarts into a new build of `program`, the one tonish runs from,
+    /// once it is installed over it.
+    pub fn restart_on_rebuild(&mut self, program: PathBuf) {
+        self.rebuild = Some(Rebuild::new(program));
+    }
+
+    pub fn monitor(&self, id: OutputId) -> Option<&Monitor> {
+        self.monitors.get(&id)
+    }
+
+    /// The monitor whose connector is named `name`, as the compositor's
+    /// own messages name it.
+    fn named(&self, name: &str) -> Option<OutputId> {
+        (self.monitors.iter())
+            .find(|(_, m)| m.output.name.as_deref() == Some(name))
+            .map(|(id, _)| *id)
+    }
+
+    /// Whether the OS widget's panel shows. It names the GPU from the
+    /// figures the settings' About area shows, where nothing else names it,
+    /// and has no timer of its own for its uptime and its memory, which the
+    /// figures' turn draws again.
+    fn os_panel(&self) -> bool {
+        self.content == Content::Widget(crate::widgets::os::NAME)
+            && self.popup.as_ref().is_some_and(|p| !p.closing())
+    }
+
+    /// Whether tonish's own figures are read: for the settings' About area,
+    /// where they change as they are drawn, or for the OS widget's panel.
+    fn live(&self) -> bool {
+        (self.window.is_some() && self.settings.live()) || self.os_panel()
+    }
+
+    /// Tonish's own figures again, and what shows them drawn with them,
+    /// when they are due.
+    fn refresh_about(&mut self) {
+        if !self.live() {
+            self.live_due = None;
+            return;
+        }
+        let now = Instant::now();
+        if self.live_due.is_some_and(|due| due > now) {
+            return;
+        }
+        self.live_due = Some(now + crate::about::EVERY);
+        let mut figures = self.hud.figures(now);
+        let mut ids: Vec<_> = self.monitors.keys().copied().collect();
+        ids.sort_by_key(|id| id.0);
+        figures.monitors = (ids.iter().map(|id| &self.monitors[id]))
+            .map(|m| {
+                let o = &m.output;
+                let (w, h) = o.size;
+                format!("{} {w}×{h} at {}", crate::hud::name(o), o.scale)
+            })
+            .collect();
+        crate::about::set_figures(figures);
+        if self.os_panel() {
+            self.draw_popup_again();
+        }
+        if self.settings.live() {
+            self.redraw_window();
+        }
+    }
+
+    /// The surfaces of the shell's own on `monitor`, in the order they come
+    /// after its pieces. What they are changes only together with
+    /// `reshape`, so that the engine's surfaces and this list agree on which
+    /// is which until it asks for them again.
+    fn extras(&self, monitor: &Monitor) -> Vec<Extra> {
+        let mut extras = Vec::new();
+        if self.hud_shown(monitor) {
+            extras.push(Extra::Hud);
+        }
+        if self.edge_listed(monitor) {
+            extras.push(Extra::Edge);
+        }
+        // Before the indicator and the column, which come and go far more
+        // often: the engine matches surfaces by their place in this list,
+        // and makes again one whose place changes.
+        if self.tab_listed(monitor.output.id) {
+            extras.push(Extra::Tab);
+        }
+        let id = monitor.output.id;
+        if (self.indicator.as_ref()).is_some_and(|s| s.output == id)
+            && self.indicator_carried != Some(id)
+        {
+            extras.push(Extra::Indicator);
+        }
+        if self.column_hang(monitor.output.id).is_some() {
+            extras.push(Extra::Notifications);
+        }
+        extras
+    }
+
+    /// Which of the shell's own surfaces `on` is, if it is one.
+    fn extra(&self, on: On) -> Option<Extra> {
+        let On::Surface(out, SurfaceId(si)) = on else {
+            return None;
+        };
+        let m = self.monitors.get(&out)?;
+        let pieces = m.screen.pieces(m.size()).len();
+        self.extras(m).get(si.checked_sub(pieces)?).copied()
+    }
+
+    fn hud_shown(&self, monitor: &Monitor) -> bool {
+        self.hud.toggled.unwrap_or(monitor.config.hud.show)
+    }
+
+    /// Its next frame, after which `animating` keeps the frames coming for
+    /// as long as it moves.
+    fn draw_popup_again(&mut self) {
+        if let Some(p) = &self.popup {
+            self.redraw_also(On::Popup(p.spec.parent.0));
+        }
+    }
+
+    /// The cards that have folded back go, but the last that hangs from a
+    /// bar its popup draws waits until the bar's own surface shows the bar
+    /// again, or [`HANDING_BACK`] at the latest.
+    fn reap(&mut self) {
+        self.fold_waiting();
+        let now = Instant::now();
+        let expired: Vec<_> = (self.handing_back.iter())
+            .filter(|(_, until)| *until <= now)
+            .map(|(bar, _)| *bar)
+            .collect();
+        self.handing_back.retain(|(_, until)| *until > now);
+        let all = || (self.others.iter().map(|o| &o.card)).chain(&self.popup);
+        let gone: Vec<_> = (all().filter(|p| p.gone()))
+            .map(|p| {
+                let bar = p.spec.parent;
+                let hung = all().any(|q| q.spec.parent == bar && !q.gone() && q.bar().is_some());
+                (bar, hung)
+            })
+            .collect();
+        let mut keep = Vec::new();
+        for (bar, hung) in gone {
+            if hung || expired.contains(&bar) {
+                continue;
+            }
+            if let Some(i) = self.carrying.iter().position(|&c| c == bar) {
+                self.carrying.remove(i);
+                self.handing_back.push((bar, now + HANDING_BACK));
+                self.redraw_also(On::Surface(bar.0, bar.1));
+            }
+            if self.handing_back.iter().any(|(b, _)| *b == bar) {
+                keep.push(bar);
+            }
+        }
+        // A bar whose cards went another way, as with the monitor or the
+        // settings, draws itself again.
+        let lost: Vec<_> = (self.carrying.iter().copied())
+            .filter(|&(o, s)| !self.carried(o, s))
+            .collect();
+        for bar in lost {
+            self.carrying.retain(|&c| c != bar);
+            self.redraw_also(On::Surface(bar.0, bar.1));
+        }
+        let gone = |p: &liquid::Card| p.gone() && !keep.contains(&p.spec.parent);
+        self.others.retain(|o| !gone(&o.card));
+        if self.popup.as_ref().is_some_and(gone) {
+            self.popup = None;
+        }
+        // The waits for bars whose cards have gone end.
+        self.handing_back.retain(|(bar, _)| keep.contains(bar));
+    }
+
+    /// The theme the settings ask for, from the first monitor's: crossing
+    /// over to it with `fade`, or at once, as before the first frame.
+    fn retheme(&mut self, fade: bool) {
+        let mut ids: Vec<_> = self.monitors.keys().copied().collect();
+        ids.sort_by_key(|id| id.0);
+        let Some(m) = ids.first().map(|id| &self.monitors[id]) else {
+            return;
+        };
+        let setting = m.config.theme.clone();
+        let light = match setting.mode {
+            config::Mode::Auto => *(self.desktop_light).get_or_insert_with(schemes::desktop_light),
+            mode => {
+                // Forgotten, so that it is asked again once the scheme
+                // follows the desktop again, which may have changed since.
+                self.desktop_light = None;
+                mode == config::Mode::Light
+            }
+        };
+        let to = schemes::named(&setting.scheme).side(light).theme.clone();
+        if to == self.theme_to {
+            return;
+        }
+        info!(scheme = %setting.scheme, light, "colour scheme");
+        self.theme_from = fade.then(|| (self.theme.clone(), Instant::now()));
+        if !fade {
+            self.theme = to.clone();
+        }
+        self.theme_to = to;
+        self.redraw = Redraw::Everything;
+    }
+
+    /// Steps the crossing over from one scheme to another. The surfaces in
+    /// between are drawn at the compositor's frames, which `animating` asks
+    /// for while it lasts, rather than at every ask of `to_redraw`, which
+    /// comes two or three times a frame. Only its end asks for every
+    /// surface, for the last colours, since the last frame may have come
+    /// before it.
+    fn step_theme(&mut self) {
+        let Some((from, since)) = &self.theme_from else {
+            return;
+        };
+        let t = since.elapsed().as_secs_f32() / THEME_FADE.as_secs_f32();
+        if t >= 1.0 {
+            self.theme = self.theme_to.clone();
+            self.theme_from = None;
+            self.redraw = Redraw::Everything;
+        } else {
+            self.theme = from.toward(&self.theme_to, crate::motion::smoothstep(0.0, 1.0, t));
+        }
+    }
+
+    fn redraw_also(&mut self, on: On) {
+        match &mut self.redraw {
+            Redraw::Everything => {}
+            Redraw::Surfaces(ons) if ons.contains(&on) => {}
+            Redraw::Surfaces(ons) => ons.push(on),
+            nothing => *nothing = Redraw::Surfaces(vec![on]),
+        }
+    }
+}

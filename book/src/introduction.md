@@ -2,7 +2,7 @@
 
 tonish is a desktop shell for Wayland. It puts panels on every monitor and draws them itself, with a renderer of its own.
 
-It is early. Today there is one panel with a logo on it, and the settings file chooses its orientation and thickness. The groundwork beneath that is in place:
+It is early. Today there is a bar on every monitor, which holds the widgets you place on it: your operating system's logo with a panel about the system, a launcher for apps, commands and tonish's own command line, Hyprland's workspaces, a clock, a graph of the network's traffic, the CPU's, the memory's and the GPU's use, the sound, the network connection with its VPN and Tailscale, Bluetooth, the system's updates, the notifications, under a bell, and the apps' tray icons. Each opens a panel from the bar, and a right-click on the bar opens the settings in a window of their own, which also show how tonish runs. Its colours come from a colour scheme, tonish's own or one of Noctalia's, light or dark as your desktop prefers. The groundwork beneath that is in place:
 - settings that apply as soon as you save them;
 - a clean shutdown;
 - messages from scripts;

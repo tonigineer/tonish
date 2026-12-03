@@ -1,0 +1,138 @@
+use super::*;
+
+#[test]
+fn quit_is_answered_and_ends_the_shell() {
+    let reply = Shell::default().message("quit");
+    assert_eq!((reply.text.as_str(), reply.quit), ("ok", true));
+}
+
+#[test]
+fn redraw_is_answered_and_draws_everything_once() {
+    let mut shell = Shell::default();
+    assert_eq!(shell.to_redraw(), Redraw::Nothing);
+    let reply = shell.message("redraw");
+    assert_eq!((reply.text.as_str(), reply.quit), ("ok", false));
+    assert_eq!(shell.to_redraw(), Redraw::Everything);
+    assert_eq!(shell.to_redraw(), Redraw::Nothing, "taken by the first ask");
+}
+
+#[test]
+fn an_unknown_message_is_an_error_and_the_shell_goes_on() {
+    let reply = Shell::default().message("reboot");
+    assert!(reply.text.starts_with("error: "), "{}", reply.text);
+    assert!(!reply.quit);
+}
+
+#[test]
+fn msg_hud_goes_over_the_setting_until_a_save_changes_it() {
+    let saved = Saved::new("hud", "return { hud = { show = false } }");
+    let mut shell = saved.shell();
+    assert_eq!(shell.message("hud").text, "shown");
+    assert!(shell.to_reshape());
+    assert!(figures(&mut shell));
+    // A save of something else keeps the figures as the message left
+    // them.
+    assert!(saved.save(&mut shell, "return { hud = { show = false }, border = 2 }"));
+    assert!(figures(&mut shell));
+    assert!(saved.save(&mut shell, "return { hud = { show = true }, border = 2 }"));
+    assert_eq!(shell.message("hud").text, "hidden");
+    assert!(saved.save(&mut shell, "return { hud = { show = false } }"));
+    assert!(saved.save(&mut shell, "return { hud = { show = true } }"));
+    assert!(figures(&mut shell));
+}
+
+/// Hyprland is read again first, which in the tests is the desktop they
+/// stand in for it: DP-1 showing workspace 2, and DP-3, with the focus,
+/// showing 3, which scrolls.
+#[test]
+fn layout_prints_the_focused_monitor_s_layout() {
+    use crate::hyprland::{self, Desktop};
+    let mut d = Desktop::sample();
+    d.monitors[0].name = "DP-1".into();
+    d.monitors[0].focused = false;
+    d.monitors.push(crate::hyprland::Monitor {
+        id: 1,
+        name: "DP-3".into(),
+        focused: true,
+        workspace: 3,
+        x: 1920.0,
+        ..d.monitors[0].clone()
+    });
+    d.workspaces[2].layout = "scrolling".into();
+    hyprland::stand_in(d);
+    let reply = Shell::default().message("layout");
+    assert_eq!((reply.text.as_str(), reply.quit), ("scrolling", false));
+}
+
+#[test]
+fn layout_without_hyprland_says_so() {
+    let reply = Shell::default().message("layout");
+    assert_eq!(
+        (reply.text.as_str(), reply.quit),
+        ("error: no Hyprland", false)
+    );
+}
+
+/// Each dismissed, as its app hears, whether or not a bar holds the bell.
+#[test]
+fn notifications_clear_empties_the_history() {
+    use crate::widgets::notifications::server::{self, Reason, Signal};
+    let mut shell = Shell::default();
+    let [hi, again] = ["Hi", "Again"].map(|s| server::stand_in(0, server::sample("Mail", s)));
+    assert_eq!(shell.message("notifications").text, "2 new");
+    let reply = shell.message("notifications clear");
+    assert_eq!((reply.text.as_str(), reply.quit), ("ok", false));
+    assert!(server::history().is_empty());
+    assert_eq!(
+        server::told(),
+        [
+            Signal::Closed(again, Reason::Dismissed),
+            Signal::Closed(hi, Reason::Dismissed)
+        ]
+    );
+    assert_eq!(shell.message("notifications").text, "nothing new");
+}
+
+/// Until it is stopped, as Until I stop on the bell's panel starts it.
+#[test]
+fn notifications_dnd_toggles_and_dnd_on_turns_it_on() {
+    use crate::widgets::notifications::server::{self, Serving};
+    use crate::widgets::notifications::{Quiet, dnd};
+    let mut shell = Shell::default();
+    server::serve_as(Serving::Yes);
+    let quiet = || dnd(&jiff::Zoned::now()).map(|d| (d.until, d.quiet));
+    assert_eq!(shell.message("notifications dnd").text, "on");
+    assert_eq!(quiet(), Some((None, Quiet::Stopped)));
+    let held = shell.message("notifications").text;
+    assert_eq!(held, "do not disturb, 0 held back");
+    assert_eq!(shell.message("notifications dnd").text, "off");
+    assert_eq!(quiet(), None);
+    for _ in 0..2 {
+        assert_eq!(shell.message("notifications dnd-on").text, "ok");
+        assert_eq!(quiet(), Some((None, Quiet::Stopped)));
+    }
+    assert_eq!(shell.message("notifications dnd-off").text, "ok");
+    assert_eq!(quiet(), None);
+}
+
+/// Centred under it, as any widget's panel opens, and toggled and closed
+/// as theirs are; without the bell on a bar, there is no panel to open.
+#[test]
+fn notifications_open_opens_its_panel_under_the_bell() {
+    let source =
+        r#"return { widgets = { left = {}, center = { "notifications" }, right = { "clock" } } }"#;
+    let mut shell = shell_on_dp1(source);
+    assert_eq!(shell.message("notifications open").text, "ok");
+    assert!(shell.shows(Content::Widget("notifications")));
+    play(&mut shell, 1.5);
+    let (x0, _, x1, _) = card_rect(&shell);
+    let bell = widget_on_bar(&mut shell, "notifications");
+    let under = on_popup(&mut shell, bell).0;
+    assert!(((x0 + x1) / 2.0 - under).abs() <= 1.0, "{x0} {x1} {under}");
+    assert_eq!(shell.message("notifications toggle").text, "closed");
+    assert_eq!(shell.message("notifications toggle").text, "opened");
+    assert_eq!(shell.message("notifications close").text, "ok");
+    assert!(!shell.shows(Content::Widget("notifications")));
+    let none = Shell::default().message("notifications open").text;
+    assert_eq!(none, "error: there is no notifications on the bar");
+}

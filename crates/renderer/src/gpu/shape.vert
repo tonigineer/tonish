@@ -10,10 +10,13 @@ layout(location = 2) in vec4 a_cut;   // the circle cut out, centre and radius; 
 layout(location = 3) in vec4 a_color; // straight alpha
 layout(location = 4) in vec4 a_melt;  // the edge's normal and offset, the corners' radius; radius < 0: none
 layout(location = 5) in vec4 a_clip;  // the melted shape's clip, as its corners
-layout(location = 6) in vec4 a_wave;  // waves on the edge: centre, amplitude, group, phase
+layout(location = 6) in vec4 a_wave;  // waves on the edge: centre, amplitude, reach, and 0
 layout(location = 7) in vec4 a_neck;  // the neck's ends
-layout(location = 8) in vec4 a_more;  // the neck's half width at its ends and middle, its blend; w 0 for none, else 1 + its cut
+layout(location = 8) in vec4 a_more;  // the neck's radius, how short of its ends, its blend; w 0 for none, else 1
 layout(location = 9) in vec4 a_bulge; // the bulge's centre and height
+layout(location = 10) in vec4 a_window; // the window's corners
+layout(location = 11) in vec4 a_fade;   // its edges' fades: left, top, right, bottom
+layout(location = 12) in vec4 a_sweep;  // the outline's part kept: pivot, from, turn; turn < 0: all
 
 uniform vec2 u_size; // the framebuffer, physical pixels
 uniform float u_scale;
@@ -28,6 +31,9 @@ flat out vec4 v_wave;
 flat out vec4 v_neck;
 flat out vec4 v_more;
 flat out vec4 v_bulge;
+flat out vec4 v_window;
+flat out vec4 v_fade;
+flat out vec4 v_sweep;
 
 void main() {
     // The corners come from the vertex index, so the quad needs no vertex
@@ -38,6 +44,9 @@ void main() {
     vec2 centre = a_melt.w < 0.0 ? a_box.xy : (a_clip.xy + a_clip.zw) * 0.5;
     vec2 half_size = a_melt.w < 0.0 ? a_box.zw : (a_clip.zw - a_clip.xy) * 0.5;
     vec2 p = centre + corner * (half_size + a_cut.w * 0.5 + 1.0 / u_scale);
+    // Nothing shows outside the window but its antialiased fringe, so the
+    // quad stops there, as the CPU rasteriser's bounds do.
+    p = clamp(p, a_window.xy - 1.0 / u_scale, a_window.zw + 1.0 / u_scale);
     vec2 ndc = p * u_scale / u_size * 2.0 - 1.0;
     // Logical y grows downwards, OpenGL's upwards.
     gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0);
@@ -51,4 +60,7 @@ void main() {
     v_neck = a_neck;
     v_more = a_more;
     v_bulge = a_bulge;
+    v_window = a_window;
+    v_fade = a_fade;
+    v_sweep = a_sweep;
 }

@@ -8,6 +8,67 @@
 --     luau-lsp analyze --definitions @tonish=tonish.d.luau config.luau
 
 export type Orientation = "horizontal" | "vertical"
+export type PingStyle = "below" | "behind" | "bars"
+export type CountStyle = "corner" | "beside" | "hidden"
+export type UpdateRun = "panel" | "terminal"
+export type UpdateEnd = "stay" | "back" | "close"
+export type TerminalSize = "panel" | "own"
+export type IndicatorPlace = "top" | "middle" | "bottom"
+export type SoundFullscreen = "line" | "indicator" | "nothing"
+export type SoundLine = "glow" | "segments" | "sink"
+export type LineEdge = "bottom" | "top"
+export type TrayLook = "logos" | "own" | "mono"
+export type Overflow = "panel" | "bar"
+export type Label = "icon" | "text" | "none"
+export type Meter = "beside" | "under" | "upright" | "none"
+export type MeterStyle = "slim" | "rail" | "duotone" | "broken" | "ring"
+export type Mode = "auto" | "light" | "dark"
+export type Position = "bar" | "top" | "center"
+export type Room = "over" | "rest" | "part"
+export type HoverStyle = "drop" | "underlined" | "outlined"
+export type BadgeCorner = "top_left" | "top_right" | "bottom_left" | "bottom_right"
+export type BadgeStyle = "filled" | "outlined" | "symbol"
+export type Look =
+    "soft"
+    | "bold"
+    | "material"
+    | "square"
+    | "line"
+    | "field"
+    | "dots"
+    | "labels"
+    | "glow"
+    | "hardware"
+    | "outline"
+    | "brutal"
+    | "retro"
+    | "terminal"
+    | "neumorph"
+    | "bars"
+    | "capsule"
+    | "minimal"
+
+export type IconStyle =
+    "thin"
+    | "line"
+    | "bold"
+    | "square"
+    | "duotone"
+    | "accent_duotone"
+    | "filled"
+    | "soft"
+    | "glow"
+
+export type IconSet =
+    "tonish"
+    | "pixelarticons"
+    | "pepicons"
+    | "game_icons"
+    | "fluent_emoji"
+    | "icon_park"
+    | "solar"
+    | "kameleon"
+    | "plump"
 
 export type Radius = number | {
     top_left: number?,
@@ -21,8 +82,35 @@ export type Motion = {
     damping: number?,
 }
 
+-- A widget's own look, each part the shell's until it is set: "scheme",
+-- "", 0, IconSet.Shell and IconStyle.Shell keep the shell's.
+export type WidgetLook = {
+    color: string?,
+    scale: number?,
+    font: {
+        family: string?,
+        weight: number?,
+    }?,
+    icons: {
+        set: (IconSet | "shell")?,
+        style: (IconStyle | "shell")?,
+    }?,
+}
+
 export type Settings = {
+    scale: number?,
     border: number?,
+    font: {
+        family: string?,
+        size: number?,
+        weight: number?,
+    }?,
+    theme: {
+        scheme: string?,
+        mode: Mode?,
+        palette: { string }?,
+        wallpaper: string?,
+    }?,
     bar: {
         orientation: Orientation?,
         thickness: number?,
@@ -34,6 +122,7 @@ export type Settings = {
     panel: {
         radius: Radius?,
         inverse_radius: number?,
+        close_after: number?,
     }?,
     animation: {
         max_fps: number?,
@@ -66,6 +155,19 @@ export type Settings = {
     hud: {
         show: boolean?,
     }?,
+    hover: {
+        delay: number?,
+        detail: ("simple" | "detailed")?,
+        -- detail's old name, "column" for "detailed" and "row" for "simple".
+        layout: ("row" | "column")?,
+        style: HoverStyle?,
+        size: number?,
+        radius: number?,
+        inverse_radius: number?,
+        border: number?,
+        shadow: number?,
+        colors: boolean?,
+    }?,
     frame: {
         width: number?,
         inverse_radius: number?,
@@ -74,6 +176,316 @@ export type Settings = {
     corners: {
         radius: number?,
         color: string?,
+        over_fullscreen: boolean?,
+    }?,
+    clock: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        format: string?,
+        panel: string?,
+        hover: string?,
+    }?,
+    os: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        logo: string?,
+        color: string?,
+    }?,
+    tray: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        app_icons: TrayLook?,
+        gap: number?,
+        padding: number?,
+        order: { string }?,
+        overflow: {
+            apps: { string }?,
+            opens: Overflow?,
+            chevron_gap: number?,
+            columns: number?,
+            tile: number?,
+            gap: number?,
+            padding: number?,
+        }?,
+        spacing: number?,
+        menu_width: number?,
+        menu_padding: number?,
+        click: string?,
+        passive: boolean?,
+        hide: string?,
+    }?,
+    network: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        label: boolean?,
+        signal: boolean?,
+    }?,
+    bluetooth: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        label: boolean?,
+    }?,
+    power: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        entries: { string }?,
+        countdown: number?,
+        idle: number?,
+        lock: string?,
+        logout: string?,
+    }?,
+    updates: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        count: CountStyle?,
+        color: string?,
+        news: boolean?,
+        every: number?,
+        aur: boolean?,
+        colors: {
+            custom: boolean?,
+            major: string?,
+            minor: string?,
+            patch: string?,
+            rebuild: string?,
+        }?,
+        update: {
+            command: string?,
+            confirm: boolean?,
+            run: UpdateRun?,
+            ended: UpdateEnd?,
+            notify: boolean?,
+        }?,
+        terminal: {
+            font: {
+                family: string?,
+                size: number?,
+            }?,
+            background: string?,
+            opacity: number?,
+            color: string?,
+            size: TerminalSize?,
+            width: number?,
+            height: number?,
+            lines: number?,
+        }?,
+    }?,
+    notifications: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        serve: boolean?,
+        timeout: number?,
+        shown: number?,
+        history: number?,
+    }?,
+    workspaces: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        marks: string?,
+        dots: string?,
+        names: string?,
+        apps: string?,
+        monitors: string?,
+        special: string?,
+        tag: string?,
+        empty: boolean?,
+        panel: string?,
+        motion: string?,
+    }?,
+    layout: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        label: boolean?,
+        announce: boolean?,
+        columns: boolean?,
+    }?,
+    sound: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        percent: boolean?,
+        step: number?,
+        most: number?,
+        apps: boolean?,
+        input: boolean?,
+        indicator: boolean?,
+        edge: boolean?,
+        indicator_duration: number?,
+        indicator_place: IndicatorPlace?,
+        indicator_scale: number?,
+        indicator_padding: number?,
+        fullscreen: SoundFullscreen?,
+        line: SoundLine?,
+        line_thickness: number?,
+        line_edge: LineEdge?,
+        line_length: number?,
+        level_stiffness: number?,
+        output_color: string?,
+        input_color: string?,
+        amplified_color: string?,
+        line_output_color: string?,
+        line_input_color: string?,
+        line_amplified_color: string?,
+        line_track_color: string?,
+        line_track_opacity: number?,
+        line_mark_color: string?,
+        ceilings: { [string]: number }?,
+    }?,
+    brightness: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        percent: boolean?,
+        step: number?,
+    }?,
+    spacer: {
+        width: number?,
+    }?,
+    widgets: {
+        left: { string }?,
+        center: { string }?,
+        right: { string }?,
+        capsule: {
+            show: boolean?,
+            border: number?,
+            radius: number?,
+            padding: number?,
+        }?,
+        meter_style: MeterStyle?,
+        meter_color: string?,
+    }?,
+    net: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        histogram: boolean?,
+        seconds: number?,
+        rates: boolean?,
+        graph: number?,
+        sample: number?,
+        floor: number?,
+        ping: boolean?,
+        ping_host: string?,
+        ping_every: number?,
+        ping_style: PingStyle?,
+        adapters: { string }?,
+        colors: {
+            custom: boolean?,
+            up: string?,
+            down: string?,
+            good: string?,
+            warn: string?,
+            bad: string?,
+        }?,
+    }?,
+    system: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        cpu: boolean?,
+        memory: boolean?,
+        label: Label?,
+        meter: Meter?,
+        meter_length: number?,
+        values: boolean?,
+        alert: number?,
+        sample: number?,
+        duration: number?,
+    }?,
+    gpu: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        usage: boolean?,
+        memory: boolean?,
+        label: Label?,
+        meter: Meter?,
+        meter_length: number?,
+        values: boolean?,
+        alert: number?,
+        sample: number?,
+        duration: number?,
+        device: number?,
+    }?,
+    disks: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        space: boolean?,
+        activity: boolean?,
+        label: Label?,
+        meter: Meter?,
+        meter_length: number?,
+        values: boolean?,
+        alert: number?,
+        sample: number?,
+        duration: number?,
+    }?,
+    launcher: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        icon: boolean?,
+        width: number?,
+        placeholder: string?,
+        descriptions: boolean?,
+        tiles: boolean?,
+        border: number?,
+        fill: number?,
+        position: {
+            horizontal: Position?,
+            vertical: Position?,
+        }?,
+        room: Room?,
+        suggest: boolean?,
+        accept: {
+            ctrl_f: boolean?,
+            right: boolean?,
+            tab: boolean?,
+        }?,
+        apps: {
+            label: string?,
+            color: string?,
+            results: number?,
+            frequent: boolean?,
+            loose: boolean?,
+        }?,
+        run: {
+            enabled: boolean?,
+            label: string?,
+            color: string?,
+            results: number?,
+            history: number?,
+            terminal: string?,
+        }?,
+        command: {
+            enabled: boolean?,
+            label: string?,
+            color: string?,
+            results: number?,
+            history: number?,
+        }?,
+    }?,
+    controls: {
+        slider: Look?,
+        toggle: Look?,
+        choice: Look?,
+    }?,
+    icons: {
+        set: IconSet?,
+        style: IconStyle?,
+        size: number?,
+        color: string?,
+        badge_corner: BadgeCorner?,
+        badge_style: BadgeStyle?,
+        badge_roundness: number?,
+        badge_outline: number?,
+        badge_size: number?,
+        badge_border: number?,
+        badge_offset: number?,
+        badge_colors: {
+            vpn: string?,
+            tailnet: string?,
+            device: string?,
+            news: string?,
+            unseen: string?,
+            power_under: string?,
+            power_over: string?,
+            awake: string?,
+        }?,
     }?,
 }
 
@@ -82,6 +494,175 @@ declare monitor: {
     width: number,
     height: number,
     scale: number,
+}
+
+declare profile: string
+
+declare Look: {
+    Soft: Look,
+    Bold: Look,
+    Material: Look,
+    Square: Look,
+    Line: Look,
+    Field: Look,
+    Dots: Look,
+    Labels: Look,
+    Glow: Look,
+    Hardware: Look,
+    Outline: Look,
+    Brutal: Look,
+    Retro: Look,
+    Terminal: Look,
+    Neumorph: Look,
+    Bars: Look,
+    Capsule: Look,
+    Minimal: Look,
+}
+
+declare IconStyle: {
+    Thin: IconStyle,
+    Line: IconStyle,
+    Bold: IconStyle,
+    Square: IconStyle,
+    Duotone: IconStyle,
+    AccentDuotone: IconStyle,
+    Filled: IconStyle,
+    Soft: IconStyle,
+    Glow: IconStyle,
+    Shell: "shell",
+}
+
+declare IconSet: {
+    Tonish: IconSet,
+    Pixelarticons: IconSet,
+    Pepicons: IconSet,
+    GameIcons: IconSet,
+    FluentEmoji: IconSet,
+    IconPark: IconSet,
+    Solar: IconSet,
+    Kameleon: IconSet,
+    Plump: IconSet,
+    Shell: "shell",
+}
+
+declare HoverStyle: {
+    Drop: HoverStyle,
+    Underlined: HoverStyle,
+    Outlined: HoverStyle,
+}
+
+declare BadgeCorner: {
+    TopLeft: BadgeCorner,
+    TopRight: BadgeCorner,
+    BottomLeft: BadgeCorner,
+    BottomRight: BadgeCorner,
+}
+
+declare BadgeStyle: {
+    Filled: BadgeStyle,
+    Outlined: BadgeStyle,
+    Symbol: BadgeStyle,
+}
+
+declare Position: {
+    Bar: Position,
+    Top: Position,
+    Center: Position,
+}
+
+declare Room: {
+    Over: Room,
+    Rest: Room,
+    Part: Room,
+}
+
+declare Mode: {
+    Auto: Mode,
+    Light: Mode,
+    Dark: Mode,
+}
+
+declare PingStyle: {
+    Below: PingStyle,
+    Behind: PingStyle,
+    Bars: PingStyle,
+}
+
+declare CountStyle: {
+    Corner: CountStyle,
+    Beside: CountStyle,
+    Hidden: CountStyle,
+}
+
+declare UpdateRun: {
+    Panel: UpdateRun,
+    Terminal: UpdateRun,
+}
+
+declare UpdateEnd: {
+    Stay: UpdateEnd,
+    Back: UpdateEnd,
+    Close: UpdateEnd,
+}
+
+declare TerminalSize: {
+    Panel: TerminalSize,
+    Own: TerminalSize,
+}
+
+declare IndicatorPlace: {
+    Top: IndicatorPlace,
+    Middle: IndicatorPlace,
+    Bottom: IndicatorPlace,
+}
+
+declare SoundFullscreen: {
+    Line: SoundFullscreen,
+    Indicator: SoundFullscreen,
+    Nothing: SoundFullscreen,
+}
+
+declare SoundLine: {
+    Glow: SoundLine,
+    Segments: SoundLine,
+    Sink: SoundLine,
+}
+
+declare LineEdge: {
+    Bottom: LineEdge,
+    Top: LineEdge,
+}
+
+declare TrayLook: {
+    Logos: TrayLook,
+    Own: TrayLook,
+    Mono: TrayLook,
+}
+
+declare Overflow: {
+    Panel: Overflow,
+    Bar: Overflow,
+}
+
+declare Label: {
+    Icon: Label,
+    Text: Label,
+    None: Label,
+}
+
+declare Meter: {
+    Beside: Meter,
+    Under: Meter,
+    Upright: Meter,
+    None: Meter,
+}
+
+declare MeterStyle: {
+    Slim: MeterStyle,
+    Rail: MeterStyle,
+    Duotone: MeterStyle,
+    Broken: MeterStyle,
+    Ring: MeterStyle,
 }
 
 declare Orientation: {

@@ -1,0 +1,129 @@
+use super::*;
+
+#[test]
+fn at_a_scale_the_shell_lays_out_a_smaller_monitor_which_the_engine_zooms() {
+    let mut shell = shell_on_dp1("return { scale = 1.5 }");
+    assert_eq!(shell.zoom(OutputId(1)), 1.5);
+    assert_eq!(shell.monitor(OutputId(1)).unwrap().size(), (1280.0, 720.0));
+    let panel = &shell.surfaces(&output(1, "DP-1"))[0];
+    assert_eq!((panel.size, panel.exclusive), ((0, 44), 44));
+    let at = clock(&mut shell);
+    shell.pressed(bar(), at, Button::Left);
+    assert_eq!(shell.popup().unwrap().size, (1280, 720));
+}
+
+#[test]
+fn at_a_scale_that_leaves_the_monitor_a_fraction_the_frame_reaches_its_edges() {
+    let mut shell = shell_on_dp1("return { scale = 1.1, frame = { width = 8 } }");
+    let specs = shell.surfaces(&output(1, "DP-1"));
+    let tiles = specs.iter().filter(|s| s.name == "frame");
+    let right = tiles.clone().map(|s| s.margin.3 + s.size.0 as i32).max();
+    let bottom = tiles.map(|s| s.margin.0 + s.size.1 as i32).max();
+    // 1920 / 1.1 and 1080 / 1.1 rounded, which the engine's zoom of 1.1
+    // takes to 1920 and 1080 again: cut short, the bottom would be 981,
+    // and the frame would stop at 1079.
+    assert_eq!((right, bottom), (Some(1745), Some(982)));
+    // Up, so that it covers the last row too.
+    let (on, at) = (panel_on(&mut shell), clock(&mut shell));
+    shell.pressed(on, at, Button::Left);
+    assert_eq!(shell.popup().unwrap().size, (1746, 982));
+}
+
+#[test]
+fn a_new_scale_asks_for_the_surfaces_again_at_their_new_zoom() {
+    let saved = Saved::new("scale", "return {}");
+    let mut shell = saved.shell();
+    assert_eq!(shell.zoom(OutputId(1)), 1.0);
+    assert!(saved.save(&mut shell, "return { scale = 2 }"));
+    assert_eq!(shell.zoom(OutputId(1)), 2.0);
+    assert_eq!(shell.monitor(OutputId(1)).unwrap().size(), (960.0, 540.0));
+}
+
+#[test]
+fn a_card_hung_again_at_a_new_scale_gets_a_popup_of_the_new_size() {
+    let saved = Saved::new("rehung", &clock_and(""));
+    let mut shell = saved.shell();
+    let (on, at) = (panel_on(&mut shell), clock(&mut shell));
+    shell.pressed(on, at, Button::Left);
+    play(&mut shell, 1.5);
+    assert_eq!(shell.popup().unwrap().size, (1920, 1080));
+    assert!(saved.save(&mut shell, &clock_and("scale = 2")));
+    assert!(shell.popup.as_ref().is_some_and(|p| !p.closing()));
+    assert_eq!(shell.popup().unwrap().size, (960, 540));
+}
+
+/// The clock's panel, open on a monitor that grows: the same card, open
+/// where it hung, as after a change of the settings, with a popup over the
+/// monitor's new size.
+#[test]
+fn a_monitor_that_grows_hangs_its_open_card_again() {
+    let mut shell = panel_opened();
+    let id = shell.popup.as_ref().unwrap().id();
+    let before = card_rect(&shell);
+    let grown = engine::Output {
+        size: (2560.0, 1440.0),
+        ..output(1, "DP-1")
+    };
+    shell.surfaces(&grown);
+    assert_eq!(shell.popup().unwrap().size, (2560, 1440));
+    play(&mut shell, 1.5);
+    let p = shell.popup.as_ref().unwrap();
+    assert!(p.id() == id && !p.closing());
+    assert_eq!(card_rect(&shell), before);
+}
+
+/// The clock's panel opening on DP-1 while DP-2 grows goes on opening as it
+/// would have, step for step.
+#[test]
+fn a_monitor_that_changes_keeps_the_cards_on_others_as_they_are() {
+    let opening = |grows: bool| {
+        let mut shell = panel_opening();
+        shell.surfaces(&output(2, "DP-2"));
+        let steps = |shell: &mut Shell, frames: usize| {
+            let p = shell.popup.as_mut().unwrap();
+            (0..frames)
+                .map(|_| {
+                    p.step(1.0 / 60.0);
+                    p.rect()
+                })
+                .collect::<Vec<_>>()
+        };
+        steps(&mut shell, 6);
+        if grows {
+            shell.surfaces(&engine::Output {
+                size: (2560.0, 1440.0),
+                ..output(2, "DP-2")
+            });
+        }
+        steps(&mut shell, 30)
+    };
+    assert_eq!(opening(true), opening(false));
+}
+
+/// The engine rounds a surface's edges to whole logical pixels at the zoom,
+/// so a card hangs from the bar's edge as it shows: at 1.25 a bar 45 thick
+/// ends at 56 rather than 56.25, 44.8 in tonish's pixels, which an edge
+/// unrounded would leave a seam of half a physical pixel before.
+#[test]
+fn a_card_meets_the_bar_where_its_edge_shows_at_a_fractional_scale() {
+    for (side, text) in [
+        (
+            "left",
+            "bar = { orientation = Orientation.Vertical, thickness = 45 }",
+        ),
+        ("top", "bar = { thickness = 45 }"),
+    ] {
+        for scale in [1.25f32, 1.35] {
+            let source = format!("return {{ scale = {scale}, {text} }}");
+            let mut shell = panel_opening_on(&source);
+            play(&mut shell, 1.5);
+            let [p0, _] = shell.popup.as_ref().unwrap().rect();
+            let edge = if side == "left" { p0.x } else { p0.y };
+            let shows = (45.0 * scale).round() / scale;
+            assert!(
+                (edge - shows).abs() < 1e-3,
+                "{side} at {scale}: {edge}, not {shows}"
+            );
+        }
+    }
+}

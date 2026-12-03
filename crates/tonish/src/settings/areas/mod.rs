@@ -1,0 +1,609 @@
+//! The settings' areas, a module each, by what a setting is about rather
+//! than by the widget that shows it. An area has parts, which the window
+//! shows one at a time under a strip of tabs; a part has groups, and a
+//! group is a table of rows: a row names its setting's path, its control,
+//! the functions that read and set its value, and what the window says of
+//! it, so that a new setting in the window is a row and nothing more.
+//!
+//! A widget's part comes from its module in `settings/widgets/`, and the
+//! area only names it.
+
+use super::presets::{self, Preset};
+use crate::changes::{Changes, Value};
+use crate::config::{self, Config};
+use crate::icons::sets::IconSet;
+use crate::icons::symbols::{IconStyle, Symbol};
+use crate::looks::Look;
+use crate::panel::{Orientation, SHORTEST, SPANS_WITHIN};
+
+mod about;
+mod appearance;
+mod apps;
+mod bar;
+mod clock;
+mod network;
+mod panels;
+mod power;
+mod screens;
+mod sound;
+mod system;
+mod workspaces;
+
+/// How a row sets its setting.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Control {
+    Slider(Slider),
+    Toggle,
+    /// The labels, and the values they set.
+    Choice(&'static [(&'static str, &'static str)]),
+    /// Which look a kind of control has, picked from all of them.
+    Picker(Kind),
+    /// A colour from a few, each a swatch, by its name and how the settings
+    /// write it.
+    Colors(&'static [(&'static str, &'static str)]),
+    /// A colour that follows the scheme's colour named, as
+    /// [`scheme_colour`](super::paints::scheme_colour) reads the name, or
+    /// is one of its own picked from a sheet of colours.
+    Paint(&'static str),
+    /// A badge's colour, as [`Control::Paint`] is one, shown on a tile that
+    /// holds the badge on its icon as the bar draws it, and named on one
+    /// button, which opens the sheet of colours with tonish's for it first.
+    Badge(crate::widgets::icon_badge::Kind),
+    /// Text typed into a field, which the check says what it shows of,
+    /// under the field, or what is wrong with.
+    Text(Check),
+    /// Every animation setting at once, a segment for each preset, as a
+    /// choice is; none lit while the settings are none of them.
+    Presets(&'static [Preset]),
+    /// A font family, picked from every one fontconfig has.
+    Font,
+    /// The colour scheme, picked from every one there is.
+    Scheme,
+    /// A block of figures on how tonish runs, as they are now, which sets
+    /// nothing.
+    Board(Board),
+    /// A picture of what the rows round it make, drawn whole, as a board
+    /// is, which sets nothing.
+    Preview(Preview),
+    /// The bar's three parts as lists of the widgets' names, beside the
+    /// palette of every widget: a widget is dragged within a part, to
+    /// another or off the bar, and opens its part at a click.
+    Arrange,
+    /// Which part of the bar holds the widget named, or none: a segment
+    /// each, which sets the bar's three lists together.
+    Place(&'static str),
+    /// The codes a part's text fields take, by what each is, with what
+    /// each shows now. A click on one types it into the field typed into.
+    Codes(&'static [(&'static str, &'static str)]),
+}
+
+/// What a text field's text shows, or what is wrong with it.
+pub(super) type Check = fn(&str) -> Result<String, String>;
+
+impl Control {
+    /// What a choice, the colours or the presets offer, by the word or the
+    /// name each shows as and the value it sets.
+    pub(super) fn options(self) -> Vec<(&'static str, &'static str)> {
+        match self {
+            Control::Choice(options) | Control::Colors(options) => options.to_vec(),
+            Control::Presets(presets) => presets.iter().map(|p| (p.name, p.name)).collect(),
+            Control::Paint(_) => vec![("Scheme", "scheme")],
+            Control::Place(_) => super::arrange::places(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// The About area's blocks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Board {
+    /// tonish's name in bold type, the version, the commit and the build.
+    Build,
+    /// Frames a second and frame time, each on a tile over a graph of its
+    /// past.
+    Now,
+    /// The memory in use, as a bar of its parts against the most so far.
+    Memory,
+}
+
+impl Board {
+    /// Its height at the window's sizes `m`, `width` wide.
+    pub(super) fn height(self, m: super::Metrics, width: f32) -> f32 {
+        let k = m.small() / 10.5;
+        match self {
+            Board::Build => 92.0 * k,
+            Board::Now => super::board::now_height(width, k),
+            Board::Memory => super::board::memory_height(k),
+        }
+    }
+}
+
+/// The Sound area's pictures, each drawn by the indicator's own drawing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Preview {
+    /// The indicator, hanging from a stretch of the monitor's right edge.
+    Indicator,
+    /// Its line, along an edge of a monitor under a fullscreen window.
+    Line,
+}
+
+/// What a picker picks the look of: one kind of control, or the family,
+/// all three at once, or the icons' style or their set, by the setting it
+/// sets: the shell's, `icons.style` and `icons.set`, or a widget's look's,
+/// which offers the shell's first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    Family,
+    Slider,
+    Toggle,
+    Choice,
+    Icons(&'static str),
+    IconSet(&'static str),
+}
+
+/// The shell's icons' settings, which [`Kind::Icons`] and
+/// [`Kind::IconSet`] set where they are not a widget's own.
+pub(super) const ICON_STYLE: &str = "icons.style";
+pub(super) const ICON_SET: &str = "icons.set";
+
+/// What a widget's pickers and its font list call the shell's set, style
+/// or family, which its look takes while it has none of its own.
+pub(super) const SHELLS: &str = "The shell's";
+
+impl Kind {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Kind::Family => "Family",
+            Kind::Slider => "Slider",
+            Kind::Toggle => "Toggle",
+            Kind::Choice => "Choice",
+            Kind::Icons(_) => "Style",
+            Kind::IconSet(_) => "Set",
+        }
+    }
+
+    /// The widget whose look it sets, none for the shell's settings.
+    fn widget(self) -> Option<&'static str> {
+        match self {
+            Kind::Icons(path) | Kind::IconSet(path) => {
+                path.split_once(".look.").map(|(widget, _)| widget)
+            }
+            _ => None,
+        }
+    }
+
+    /// How many options come before its own: the shell's, for a widget's.
+    fn before(self) -> usize {
+        usize::from(self.widget().is_some())
+    }
+
+    /// How many options it picks from.
+    pub(super) fn count(self) -> usize {
+        self.before()
+            + match self {
+                Kind::Icons(_) => IconStyle::ALL.len(),
+                Kind::IconSet(_) => IconSet::ALL.len(),
+                _ => Look::ALL.len(),
+            }
+    }
+
+    /// Option `i`'s name, as the picker shows it.
+    pub(super) fn option_name(self, i: usize) -> &'static str {
+        let Some(i) = i.checked_sub(self.before()) else {
+            return SHELLS;
+        };
+        match self {
+            Kind::Icons(_) => IconStyle::ALL[i].name(),
+            Kind::IconSet(_) => IconSet::ALL[i].name(),
+            _ => Look::ALL[i].name(),
+        }
+    }
+
+    /// Option `i` as the settings write it.
+    pub(super) fn option_value(self, i: usize) -> &'static str {
+        let Some(i) = i.checked_sub(self.before()) else {
+            return config::SHELL;
+        };
+        match self {
+            Kind::Icons(_) => IconStyle::ALL[i].value(),
+            Kind::IconSet(_) => IconSet::ALL[i].value(),
+            _ => Look::ALL[i].value(),
+        }
+    }
+
+    /// The set and the style the icons are drawn in now where it sets
+    /// them: a widget's, or the shell's.
+    pub(super) fn icons(self, config: &Config) -> (IconSet, IconStyle) {
+        let own = self.widget().and_then(|w| config.look(w));
+        let (set, style) = (config.icons.set, config.icons.style);
+        own.map_or((set, style), |l| {
+            (l.icons.set.unwrap_or(set), l.icons.style.unwrap_or(style))
+        })
+    }
+
+    /// What picking option `i` changes.
+    pub(super) fn changes(self, i: usize) -> Vec<(&'static str, Value)> {
+        let paths: &[&'static str] = match &self {
+            Kind::Family => &["controls.slider", "controls.toggle", "controls.choice"],
+            Kind::Slider => &["controls.slider"],
+            Kind::Toggle => &["controls.toggle"],
+            Kind::Choice => &["controls.choice"],
+            Kind::Icons(path) | Kind::IconSet(path) => std::slice::from_ref(path),
+        };
+        let value = self.option_value(i);
+        (paths.iter())
+            .map(|p| (*p, Value::Text(value.into())))
+            .collect()
+    }
+
+    /// The option the settings write as `value`.
+    pub(super) fn find(self, value: &str) -> Option<usize> {
+        (0..self.count()).find(|&i| self.option_value(i) == value)
+    }
+
+    /// The option chosen now, which for the family is the look all three
+    /// share, and none where they differ.
+    pub(super) fn chosen(self, config: &Config) -> Option<usize> {
+        let k = config.controls;
+        let value = match self {
+            Kind::Family => (k.slider == k.toggle && k.toggle == k.choice).then_some(k.slider),
+            Kind::Slider => Some(k.slider),
+            Kind::Toggle => Some(k.toggle),
+            Kind::Choice => Some(k.choice),
+            Kind::Icons(_) | Kind::IconSet(_) => {
+                let own = self.widget().and_then(|w| config.look(w));
+                let value = match (self, own) {
+                    (Kind::Icons(_), Some(l)) => l.icons.style.map_or(config::SHELL, |s| s.value()),
+                    (Kind::IconSet(_), Some(l)) => l.icons.set.map_or(config::SHELL, |s| s.value()),
+                    (Kind::Icons(_), None) => config.icons.style.value(),
+                    _ => config.icons.set.value(),
+                };
+                return self.find(value);
+            }
+        }?;
+        self.find(value.value())
+    }
+
+    /// The name of the option the settings write as `value`, or
+    /// [`MIXED`] for none.
+    pub(super) fn shown(self, value: &str) -> &'static str {
+        self.find(value).map_or(MIXED, |i| self.option_name(i))
+    }
+
+    /// Its option as the settings write it, "mixed" for a family whose
+    /// kinds differ.
+    fn value(self, config: &Config) -> Value {
+        let chosen = self.chosen(config).map(|i| self.option_value(i));
+        Value::Text(chosen.unwrap_or("mixed").into())
+    }
+
+    /// For its row's animation, which shows what it picks with other
+    /// options. Only the shell's settings: a widget's rows set its look
+    /// themselves.
+    fn set(self, config: &mut Config, v: &Value) {
+        let Some(i) = self.find(v.text()) else {
+            return;
+        };
+        if self.widget().is_some() {
+            return;
+        }
+        let k = &mut config.controls;
+        match self {
+            Kind::Family => {
+                let look = Look::ALL[i];
+                (k.slider, k.toggle, k.choice) = (look, look, look);
+            }
+            Kind::Slider => k.slider = Look::ALL[i],
+            Kind::Toggle => k.toggle = Look::ALL[i],
+            Kind::Choice => k.choice = Look::ALL[i],
+            Kind::Icons(_) => config.icons.style = IconStyle::ALL[i],
+            Kind::IconSet(_) => config.icons.set = IconSet::ALL[i],
+        }
+    }
+}
+
+/// What a picker shows for a family whose kinds differ.
+pub(super) const MIXED: &str = "Mixed";
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Slider {
+    pub(super) min: f32,
+    pub(super) max: f32,
+    pub(super) step: f32,
+    pub(super) unit: &'static str,
+    /// Shown for 0, where 0 means something of its own, as a bar's length
+    /// of 0 spans the monitor.
+    pub(super) zero: Option<&'static str>,
+    /// From the shortest a bar gets to the monitor's length along the bar,
+    /// whatever `min` and `max` say, which it then fills, as at 0, so that
+    /// the slider never goes past what the monitor has, however it is
+    /// turned, nor below what the layout makes of it.
+    pub(super) fills: bool,
+    /// For a radius, which corners it rounds, picked beside it.
+    pub(super) corners: Option<Corners>,
+}
+
+impl Slider {
+    /// The value at `x` along `track`, on a multiple of the step, or at an
+    /// end, which need not be one, as a bar's shortest length is not.
+    pub(super) fn at(&self, x: f32, (x0, x1): (f32, f32)) -> f32 {
+        let t = ((x - x0) / (x1 - x0)).clamp(0.0, 1.0);
+        let v = self.min + t * (self.max - self.min);
+        let stepped = ((v / self.step).round() * self.step).clamp(self.min, self.max);
+        [self.min, self.max].into_iter().fold(stepped, |best, end| {
+            if (end - v).abs() < (best - v).abs() {
+                end
+            } else {
+                best
+            }
+        })
+    }
+
+    /// What `v` from the settings comes to on the slider: a bar's length
+    /// fills the monitor at 0, or as near it as spans it, and is never
+    /// shorter than the layout makes it.
+    pub(super) fn value(&self, v: f32) -> f32 {
+        match (self.fills, v) {
+            (true, _) if v == 0.0 || v >= self.max - SPANS_WITHIN => self.max,
+            (true, _) => v.clamp(self.min, self.max),
+            (false, _) => v,
+        }
+    }
+
+    /// What the slider let go at `v` sets. At its far end, a filling one
+    /// sets 0, which spans whatever monitor the settings meet: the
+    /// monitor's length is a fraction at most zooms, and written to three
+    /// places it falls short of the monitor.
+    pub(super) fn setting(&self, v: f32) -> f32 {
+        if self.fills && v >= self.max { 0.0 } else { v }
+    }
+
+    /// As the window shows it beside the slider.
+    pub(super) fn show(&self, v: f32) -> String {
+        let v = self.value(v);
+        if (v == 0.0 || (self.fills && v >= self.max))
+            && let Some(zero) = self.zero
+        {
+            return zero.into();
+        }
+        // As many places as the step has, so that a step of 0.25 shows
+        // 0.75 rather than rounding it to 0.8.
+        let places = (0..3)
+            .find(|&p| {
+                let scaled = self.step * 10f32.powi(p);
+                (scaled - scaled.round()).abs() < 1e-3
+            })
+            .unwrap_or(3) as usize;
+        let n = format!("{v:.places$}");
+        if self.unit.is_empty() {
+            n
+        } else {
+            format!("{n} {}", self.unit)
+        }
+    }
+
+    /// As it is on a monitor `screen` large, with the bar `along` it.
+    pub(super) fn on(self, screen: (f32, f32), orientation: Orientation) -> Slider {
+        if !self.fills {
+            return self;
+        }
+        let along = orientation.along(screen);
+        Slider {
+            min: SHORTEST * along,
+            max: along,
+            ..self
+        }
+    }
+
+    /// From 0 to 1 along it.
+    pub(super) fn share(&self, v: f32) -> f32 {
+        ((self.value(v) - self.min) / (self.max - self.min)).clamp(0.0, 1.0)
+    }
+}
+
+/// The four corners a radius slider rounds, top left first as CSS orders
+/// them: their paths in the settings, which the window sets together, and
+/// their radii now. The slider's value goes to the round ones, and a corner
+/// at 0 stays square.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Corners {
+    pub(super) paths: [&'static str; 4],
+    pub(super) get: fn(&Config) -> [f32; 4],
+}
+
+impl Corners {
+    pub(super) fn changes(&self, radii: [f32; 4]) -> Vec<(&'static str, Value)> {
+        (self.paths.iter().zip(radii))
+            .map(|(path, r)| (*path, Value::Number(r)))
+            .collect()
+    }
+}
+
+/// `r` for the corners of `radii` that are round, or for all four where
+/// none is, so that a slider moved from 0 rounds the whole bar.
+pub(super) fn round_corners(radii: [f32; 4], r: f32) -> [f32; 4] {
+    let any = radii.iter().any(|&q| q > 0.0);
+    radii.map(|q| if !any || q > 0.0 { r } else { 0.0 })
+}
+
+/// What a square corner picked beside its slider gets while every corner
+/// is square, and the slider at 0 has no radius to give it.
+pub(super) const CORNER: f32 = 12.0;
+
+/// One setting in the window.
+#[derive(Clone, Copy)]
+pub(super) struct Row {
+    /// In the settings, as in `changes.luau`.
+    pub(super) path: &'static str,
+    pub(super) label: &'static str,
+    /// What it does, in a line under its label, where the label can't say
+    /// it; empty for most.
+    pub(super) about: &'static str,
+    /// Whether it applies with the settings as they are, for a row that
+    /// hangs on another setting, as the ping's host on the ping: it shows
+    /// only then, set in under the row it hangs on, so that a part holds
+    /// no control that changes nothing. None for a row that always applies.
+    pub(super) when: Option<fn(&Config) -> bool>,
+    pub(super) control: Control,
+    pub(super) get: fn(&Config) -> Value,
+    /// For a motion's animation, which shows the settings with other
+    /// values, and a slider held, which shows the one under the pointer.
+    pub(super) set: fn(&mut Config, &Value),
+}
+
+impl std::fmt::Debug for Row {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.path)
+    }
+}
+
+impl Row {
+    /// What its arrow drops: its setting, each setting its presets set, or
+    /// the bar's lists. None for a widget's part of the bar, whose arrow
+    /// would drop every widget's with it, and for what sets nothing.
+    pub(super) fn paths(&self) -> Vec<&'static str> {
+        match self.control {
+            Control::Presets(_) => presets::paths(),
+            Control::Arrange => super::arrange::list_paths(),
+            Control::Place(_) | Control::Board(_) | Control::Preview(_) | Control::Codes(_) => {
+                Vec::new()
+            }
+            _ => vec![self.path],
+        }
+    }
+
+    /// Whether the window set anything it sets, which its arrow drops.
+    pub(super) fn set_here(&self, changes: &Changes) -> bool {
+        self.paths().iter().any(|p| changes.sets(p))
+    }
+
+    /// Whether it is a setting to find by its words, rather than a block
+    /// that belongs to its part alone.
+    pub(super) fn found(&self) -> bool {
+        !matches!(
+            self.control,
+            Control::Arrange
+                | Control::Place(_)
+                | Control::Board(_)
+                | Control::Preview(_)
+                | Control::Codes(_)
+        )
+    }
+}
+
+pub(super) struct Group {
+    pub(super) title: &'static str,
+    pub(super) rows: &'static [Row],
+}
+
+/// The groups every widget's part has alike, by the one name each goes by,
+/// in the order they come in a part. What is a widget's own comes between
+/// the panel's and the readings'.
+pub(super) const GROUPS: [&str; 5] = [
+    "On the bar",
+    "Look",
+    "Panel",
+    "Readings",
+    "Wheel and clicks",
+];
+
+/// [`GROUPS`] by name, for the tables.
+pub(super) mod group {
+    use super::GROUPS;
+
+    pub(in crate::settings) const ON_THE_BAR: &str = GROUPS[0];
+    pub(in crate::settings) const LOOK: &str = GROUPS[1];
+    pub(in crate::settings) const PANEL: &str = GROUPS[2];
+    pub(in crate::settings) const READINGS: &str = GROUPS[3];
+    pub(in crate::settings) const WHEEL_AND_CLICKS: &str = GROUPS[4];
+}
+
+/// A part of an area, on the area's page under its heading, which its tab
+/// glides to.
+pub(super) struct Part {
+    pub(super) name: &'static str,
+    pub(super) groups: &'static [Group],
+    /// The widget it holds the settings of, by its name, which a click on
+    /// the widget's name among the bar's opens it for.
+    pub(super) widget: Option<&'static str>,
+}
+
+pub(super) struct Area {
+    pub(super) name: &'static str,
+    pub(super) symbol: Symbol,
+    pub(super) parts: &'static [Part],
+}
+
+/// A slider from `min` to `max` in `step`s, with the `unit` it shows.
+pub(super) const fn slider(min: f32, max: f32, step: f32, unit: &'static str) -> Control {
+    Control::Slider(Slider {
+        min,
+        max,
+        step,
+        unit,
+        zero: None,
+        fills: false,
+        corners: None,
+    })
+}
+
+/// Which part of the bar holds `widget`, the row every widget's part
+/// starts with. `path` only tells it apart from the other rows: the three
+/// lists it sets are settings of the bar's.
+pub(super) const fn place(path: &'static str, widget: &'static str) -> Row {
+    Row {
+        path,
+        label: "Part of the Bar",
+        about: "",
+        when: None,
+        control: Control::Place(widget),
+        get: |_| Value::Text(String::new()),
+        set: |_, _| {},
+    }
+}
+
+/// What the presets' row is while the animation settings are none of them.
+pub(super) const CUSTOM: &str = "Custom";
+
+pub(super) fn largest(radii: [f32; 4]) -> f32 {
+    radii.iter().fold(0.0f32, |m, &r| m.max(r))
+}
+
+/// The About area, the last.
+pub(super) const ABOUT: usize = AREAS.len() - 1;
+
+pub(super) const AREAS: [Area; 12] = [
+    appearance::AREA,
+    bar::AREA,
+    screens::AREA,
+    panels::AREA,
+    sound::AREA,
+    network::AREA,
+    system::AREA,
+    workspaces::AREA,
+    apps::AREA,
+    clock::AREA,
+    power::AREA,
+    about::AREA,
+];
+
+/// Every row, of every part of every area.
+pub(super) fn rows() -> impl Iterator<Item = &'static Row> {
+    (AREAS.iter())
+        .flat_map(|a| a.parts)
+        .flat_map(|p| p.groups)
+        .flat_map(|g| g.rows)
+}
+
+/// The row of setting `path`, in any area.
+pub(super) fn row_of(path: &str) -> Option<&'static Row> {
+    rows().find(|r| r.path == path)
+}
+
+/// Where widget `name`'s settings are: the area and its part.
+pub(super) fn part_of(name: &str) -> Option<(usize, usize)> {
+    AREAS.iter().enumerate().find_map(|(a, area)| {
+        let p = (area.parts.iter()).position(|p| p.widget == Some(name))?;
+        Some((a, p))
+    })
+}

@@ -1,23 +1,33 @@
 //! OpenGL ES 3.0, on whichever context is current, so that the engine can
 //! draw into a Wayland surface and the tests into a framebuffer without a
 //! display. Every shape becomes one instance of a quad over its box, and the
-//! fragment shader evaluates its [`Sdf`](crate::shapes::Sdf) at each pixel's
+//! fragment shader evaluates its [`Sdf`] at each pixel's
 //! centre, with the same coverage as [`cpu::draw`](crate::cpu::draw), so
 //! that both backends draw the same pixels to within rounding.
 //!
-//! A scene with a shape the shader does not know is drawn by the CPU and
+//! Text, and any shape that is [`Shape::coverage`] rather than a distance,
+//! is a quad of its own between the instances, with its coverage as a
+//! texture, so that the scene keeps its order.
+//!
+//! A scene with a shape the GPU has no form for is drawn by the CPU and
 //! shown with [`Gpu::draw_image`]. Handing the surface back to the CPU
 //! instead would mean committing a shared-memory buffer to it, which a
 //! compositor with explicit sync rejects once EGL has drawn into it.
 
+use std::collections::HashMap;
 use std::ffi::c_void;
+use std::mem::offset_of;
 
 use glow::HasContext;
 
-use crate::shapes::Shape;
+use crate::scene::Rgba;
+use crate::shapes::{Coverage, Pixels, Sdf, Shape, Window};
 
 const SHAPE: [&str; 2] = [include_str!("shape.vert"), include_str!("shape.frag")];
 const IMAGE: [&str; 2] = [include_str!("image.vert"), include_str!("image.frag")];
+const TEXT: [&str; 2] = [include_str!("text.vert"), include_str!("text.frag")];
+/// A bitmap's quad is placed as text's is.
+const BITMAP: [&str; 2] = [include_str!("text.vert"), include_str!("bitmap.frag")];
 
 /// The layout of the attributes `new` declares, field by field.
 #[repr(C)]
@@ -32,21 +42,35 @@ struct Instance {
     melt: [f32; 4],
     /// The melted shape's clip, as its corners.
     clip: [f32; 4],
-    /// The waves on its edge: centre, amplitude, group and phase, with an
+    /// The waves on its edge: centre, amplitude and reach, and 0, with an
     /// amplitude of 0 for none.
     wave: [f32; 4],
     /// The neck's `from` and `to`, each as x and y.
     neck: [f32; 4],
-    /// The neck's half width at its ends and in its middle, and its blend,
-    /// with a fourth value of 0 for no neck, and for a neck 1 more than its
-    /// cut, which is never negative.
+    /// The neck's radius, how short of its ends it stops, its blend, and 0
+    /// for no neck or 1 for one.
     more: [f32; 4],
     /// The bulge's centre and height, 0 for none, and the edge's extent.
     bulge: [f32; 4],
     color: [u8; 4],
+    /// The window's corners, and its edges' fades, as [`Window`] has them.
+    window: [f32; 4],
+    fade: [f32; 4],
+    /// The sweep's pivot, from and turn, with a turn below 0 for none.
+    sweep: [f32; 4],
 }
 
-/// A shape without [`Shape::sdf`] is in the scene. Nothing was drawn, so
+/// So far out that a shape without a window shows whole.
+const NO_WINDOW: Window = Window {
+    rect: [
+        crate::scene::Point { x: -1e9, y: -1e9 },
+        crate::scene::Point { x: 1e9, y: 1e9 },
+    ],
+    fade: [0.0; 4],
+};
+
+/// A shape without [`Shape::sdf`] or [`Shape::coverage`] is in the scene.
+/// Nothing was drawn, so
 /// the caller can draw the frame on the CPU and show it with
 /// [`Gpu::draw_image`].
 #[derive(Debug, PartialEq)]
@@ -70,7 +94,34 @@ pub struct Gpu {
     texture: glow::Texture,
     /// Reallocated only when the size changes.
     texture_size: (u32, u32),
+    text: glow::Program,
+    text_rect: Option<glow::UniformLocation>,
+    text_size: Option<glow::UniformLocation>,
+    text_color: Option<glow::UniformLocation>,
+    text_scale: Option<glow::UniformLocation>,
+    text_window: Option<glow::UniformLocation>,
+    text_fade: Option<glow::UniformLocation>,
+    /// One channel, and filled again for each text.
+    coverage: glow::Texture,
+    bitmap: glow::Program,
+    bitmap_rect: Option<glow::UniformLocation>,
+    bitmap_size: Option<glow::UniformLocation>,
+    bitmap_opacity: Option<glow::UniformLocation>,
+    bitmap_scale: Option<glow::UniformLocation>,
+    bitmap_window: Option<glow::UniformLocation>,
+    bitmap_fade: Option<glow::UniformLocation>,
+    /// Each pixmap's texture by its id, and the frame it was drawn in last:
+    /// an icon shown frame after frame is uploaded once.
+    pixmaps: HashMap<u64, (glow::Texture, u64)>,
+    /// Frames drawn, by which a texture no frame has drawn for a while goes.
+    frame: u64,
 }
+
+/// How many frames a pixmap's texture stays undrawn before it goes, and the
+/// most textures kept: a list of icons scrolled through keeps those it may
+/// show again soon, and no more.
+const PIXMAP_FRAMES: u64 = 600;
+const PIXMAPS: usize = 256;
 
 /// # Safety
 ///
@@ -104,6 +155,25 @@ unsafe fn compile(
     }
 }
 
+/// # Safety
+///
+/// `gl` has to be current on this thread.
+unsafe fn nearest_texture(gl: &glow::Context) -> Result<glow::Texture, String> {
+    // SAFETY: the caller keeps the context current.
+    unsafe {
+        let texture = gl.create_texture()?;
+        gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+        // Without mipmaps a texture is only complete with a filter that
+        // needs none; `texelFetch` ignores the filter itself.
+        gl.tex_parameter_i32(
+            glow::TEXTURE_2D,
+            glow::TEXTURE_MIN_FILTER,
+            glow::NEAREST as i32,
+        );
+        Ok(texture)
+    }
+}
+
 impl Gpu {
     /// Compiles the shaders. `load` looks up a GL function by name, as
     /// `eglGetProcAddress` does.
@@ -119,43 +189,59 @@ impl Gpu {
             let gl = glow::Context::from_loader_function(load);
             let program = compile(&gl, SHAPE)?;
             let image = compile(&gl, IMAGE)?;
+            let text = compile(&gl, TEXT)?;
+            let bitmap = compile(&gl, BITMAP)?;
             let vao = gl.create_vertex_array()?;
             gl.bind_vertex_array(Some(vao));
             let buffer = gl.create_buffer()?;
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(buffer));
             let stride = size_of::<Instance>() as i32;
-            for (index, size, kind, offset) in [
-                (0, 4, glow::FLOAT, 0),
-                (1, 4, glow::FLOAT, 16),
-                (2, 4, glow::FLOAT, 32),
-                (3, 4, glow::UNSIGNED_BYTE, 144),
-                (4, 4, glow::FLOAT, 48),
-                (5, 4, glow::FLOAT, 64),
-                (6, 4, glow::FLOAT, 80),
-                (7, 4, glow::FLOAT, 96),
-                (8, 4, glow::FLOAT, 112),
-                (9, 4, glow::FLOAT, 128),
+            // The indices are the locations in `shape.vert`.
+            for (index, kind, offset) in [
+                (0, glow::FLOAT, offset_of!(Instance, rect)),
+                (1, glow::FLOAT, offset_of!(Instance, radii)),
+                (2, glow::FLOAT, offset_of!(Instance, cut)),
+                (3, glow::UNSIGNED_BYTE, offset_of!(Instance, color)),
+                (4, glow::FLOAT, offset_of!(Instance, melt)),
+                (5, glow::FLOAT, offset_of!(Instance, clip)),
+                (6, glow::FLOAT, offset_of!(Instance, wave)),
+                (7, glow::FLOAT, offset_of!(Instance, neck)),
+                (8, glow::FLOAT, offset_of!(Instance, more)),
+                (9, glow::FLOAT, offset_of!(Instance, bulge)),
+                (10, glow::FLOAT, offset_of!(Instance, window)),
+                (11, glow::FLOAT, offset_of!(Instance, fade)),
+                (12, glow::FLOAT, offset_of!(Instance, sweep)),
             ] {
                 gl.enable_vertex_attrib_array(index);
                 // Normalised, so that the colour bytes arrive as 0..1.
                 let normalised = kind == glow::UNSIGNED_BYTE;
-                gl.vertex_attrib_pointer_f32(index, size, kind, normalised, stride, offset);
+                gl.vertex_attrib_pointer_f32(index, 4, kind, normalised, stride, offset as i32);
                 gl.vertex_attrib_divisor(index, 1);
             }
             let image_vao = gl.create_vertex_array()?;
-            let texture = gl.create_texture()?;
-            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-            // Without mipmaps a texture is only complete with a filter that
-            // needs none; `texelFetch` ignores the filter itself.
-            gl.tex_parameter_i32(
-                glow::TEXTURE_2D,
-                glow::TEXTURE_MIN_FILTER,
-                glow::NEAREST as i32,
-            );
+            let texture = nearest_texture(&gl)?;
+            let coverage = nearest_texture(&gl)?;
             Ok(Self {
+                bitmap_rect: gl.get_uniform_location(bitmap, "u_rect"),
+                bitmap_size: gl.get_uniform_location(bitmap, "u_size"),
+                bitmap_opacity: gl.get_uniform_location(bitmap, "u_opacity"),
+                bitmap_scale: gl.get_uniform_location(bitmap, "u_scale"),
+                bitmap_window: gl.get_uniform_location(bitmap, "u_window"),
+                bitmap_fade: gl.get_uniform_location(bitmap, "u_fade"),
+                bitmap,
+                pixmaps: HashMap::new(),
+                frame: 0,
                 size: gl.get_uniform_location(program, "u_size"),
                 scale: gl.get_uniform_location(program, "u_scale"),
                 image_height: gl.get_uniform_location(image, "u_height"),
+                text_rect: gl.get_uniform_location(text, "u_rect"),
+                text_size: gl.get_uniform_location(text, "u_size"),
+                text_color: gl.get_uniform_location(text, "u_color"),
+                text_scale: gl.get_uniform_location(text, "u_scale"),
+                text_window: gl.get_uniform_location(text, "u_window"),
+                text_fade: gl.get_uniform_location(text, "u_fade"),
+                text,
+                coverage,
                 gl,
                 program,
                 vao,
@@ -185,48 +271,78 @@ impl Gpu {
         scale: f32,
         shapes: &[Box<dyn Shape>],
     ) -> Result<(), Unsupported> {
+        if (shapes.iter())
+            .any(|s| s.sdf().is_none() && s.coverage().is_none() && s.pixels().is_none())
+        {
+            return Err(Unsupported);
+        }
+        let gl = &self.gl;
+        // SAFETY: `new`'s caller keeps the context current.
+        unsafe {
+            gl.viewport(0, 0, w as i32, h as i32);
+            gl.clear_color(0.0, 0.0, 0.0, 0.0);
+            gl.clear(glow::COLOR_BUFFER_BIT);
+            gl.enable(glow::BLEND);
+            // Premultiplied source-over, as the CPU rasteriser blends.
+            gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+        }
         self.instances.clear();
         for shape in shapes {
-            let sdf = shape.sdf().ok_or(Unsupported)?;
-            let c = shape.color();
-            let (melt, clip, wave, neck, more, bulge) = match sdf.melt {
-                Some(m) => (
-                    [m.normal.x, m.normal.y, m.offset, m.radius],
-                    [m.clip[0].x, m.clip[0].y, m.clip[1].x, m.clip[1].y],
-                    m.wave
-                        .map_or([0.0; 4], |w| [w.center, w.amplitude, w.group, w.phase]),
-                    m.neck
-                        .map_or([0.0; 4], |n| [n.from.x, n.from.y, n.to.x, n.to.y]),
-                    m.neck.map_or([0.0; 4], |n| {
-                        [n.end, n.waist, n.blend, 1.0 + n.cut.max(0.0)]
-                    }),
-                    {
-                        let [lo, hi] = m.extent;
-                        m.bulge
-                            .map_or([0.0, 0.0, lo, hi], |b| [b.center, b.height, lo, hi])
-                    },
-                ),
-                None => (
-                    [0.0, 0.0, 0.0, -1.0],
-                    [0.0; 4],
-                    [0.0; 4],
-                    [0.0; 4],
-                    [0.0; 4],
-                    [0.0; 4],
-                ),
-            };
-            self.instances.push(Instance {
-                rect: [sdf.center.x, sdf.center.y, sdf.half.x, sdf.half.y],
-                radii: sdf.radii,
-                cut: [sdf.cut.x, sdf.cut.y, sdf.cut_radius, sdf.outline],
-                melt,
-                clip,
-                wave,
-                neck,
-                more,
-                bulge,
-                color: [c.r, c.g, c.b, c.a],
-            });
+            let window = shape.window().unwrap_or(NO_WINDOW);
+            match (shape.sdf(), shape.coverage()) {
+                (Some(sdf), _) => {
+                    self.instances.push(instance(&sdf, shape.color(), window));
+                }
+                (None, Some(coverage)) => {
+                    self.shapes(w, h, scale);
+                    self.text((w, h, scale), &coverage, shape.color(), window);
+                }
+                (None, None) => {
+                    let Some(pixels) = shape.pixels() else {
+                        unreachable!("checked above")
+                    };
+                    self.shapes(w, h, scale);
+                    self.bitmap((w, h, scale), &pixels, window);
+                }
+            }
+        }
+        self.shapes(w, h, scale);
+        self.forget_pixmaps();
+        Ok(())
+    }
+
+    /// Lets go of the textures of pixmaps no frame has drawn for a while,
+    /// and of the oldest past the most kept.
+    fn forget_pixmaps(&mut self) {
+        self.frame += 1;
+        let frame = self.frame;
+        let mut gone: Vec<u64> = (self.pixmaps.iter())
+            .filter(|(_, (_, at))| frame - at > PIXMAP_FRAMES)
+            .map(|(id, _)| *id)
+            .collect();
+        if self.pixmaps.len() - gone.len() > PIXMAPS {
+            let mut by_age: Vec<(u64, u64)> = (self.pixmaps.iter())
+                .filter(|(id, _)| !gone.contains(id))
+                .map(|(id, (_, at))| (*at, *id))
+                .collect();
+            by_age.sort_unstable();
+            let over = by_age.len() - PIXMAPS;
+            gone.extend(by_age[..over].iter().map(|(_, id)| *id));
+        }
+        for id in gone {
+            if let Some((texture, _)) = self.pixmaps.remove(&id) {
+                // SAFETY: `new`'s caller keeps the context current.
+                unsafe { self.gl.delete_texture(texture) };
+            }
+        }
+    }
+
+    /// Draws the instances gathered so far and empties them: one draw call
+    /// for them all, which OpenGL blends in order, keeping the scene's
+    /// back-to-front order.
+    fn shapes(&mut self, w: u32, h: u32, scale: f32) {
+        if self.instances.is_empty() {
+            return;
         }
         // SAFETY: `Instance` is `repr(C)` from 4-byte fields, so it has no
         // padding, and every byte of it is initialised.
@@ -239,26 +355,115 @@ impl Gpu {
         let gl = &self.gl;
         // SAFETY: `new`'s caller keeps the context current.
         unsafe {
-            gl.viewport(0, 0, w as i32, h as i32);
-            gl.clear_color(0.0, 0.0, 0.0, 0.0);
-            gl.clear(glow::COLOR_BUFFER_BIT);
-            if self.instances.is_empty() {
-                return Ok(());
-            }
-            gl.enable(glow::BLEND);
-            // Premultiplied source-over, as the CPU rasteriser blends.
-            gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
             gl.use_program(Some(self.program));
             gl.uniform_2_f32(self.size.as_ref(), w as f32, h as f32);
             gl.uniform_1_f32(self.scale.as_ref(), scale);
             gl.bind_vertex_array(Some(self.vao));
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.buffer));
             gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, bytes, glow::STREAM_DRAW);
-            // One draw call for the whole scene: OpenGL blends the instances
-            // in order, which keeps the scene's back-to-front order.
             gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, 4, self.instances.len() as i32);
         }
-        Ok(())
+        self.instances.clear();
+    }
+
+    /// One text's coverage, uploaded as a texture of one channel and drawn
+    /// over its pixels, which the quad covers whole, since the coverage
+    /// starts on a whole physical pixel.
+    fn text(
+        &mut self,
+        (w, h, scale): (u32, u32, f32),
+        c: &Coverage<'_>,
+        color: Rgba,
+        window: Window,
+    ) {
+        let (cw, ch) = (c.size.0 as i32, c.size.1 as i32);
+        if cw == 0 || ch == 0 {
+            return;
+        }
+        let gl = &self.gl;
+        // SAFETY: `new`'s caller keeps the context current, and `data`
+        // holds the cw × ch bytes the upload reads, in rows packed tight,
+        // which an unpack alignment of 1 says.
+        unsafe {
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.coverage));
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::R8 as i32,
+                cw,
+                ch,
+                0,
+                glow::RED,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(&c.data[..(cw * ch) as usize])),
+            );
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+            gl.use_program(Some(self.text));
+            let (x, y) = (c.origin.0 as f32, c.origin.1 as f32);
+            gl.uniform_4_f32(self.text_rect.as_ref(), x, y, cw as f32, ch as f32);
+            gl.uniform_2_f32(self.text_size.as_ref(), w as f32, h as f32);
+            let f = |v: u8| v as f32 / 255.0;
+            let (r, g, b, a) = (f(color.r), f(color.g), f(color.b), f(color.a));
+            gl.uniform_4_f32(self.text_color.as_ref(), r, g, b, a);
+            gl.uniform_1_f32(self.text_scale.as_ref(), scale);
+            let [p0, p1] = window.rect;
+            gl.uniform_4_f32(self.text_window.as_ref(), p0.x, p0.y, p1.x, p1.y);
+            let [left, top, right, bottom] = window.fade;
+            gl.uniform_4_f32(self.text_fade.as_ref(), left, top, right, bottom);
+            gl.bind_vertex_array(Some(self.image_vao));
+            gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
+        }
+    }
+
+    /// One bitmap's pixels, uploaded as an RGBA texture and drawn over its
+    /// pixels one to one, as text's coverage is.
+    fn bitmap(&mut self, (w, h, scale): (u32, u32, f32), b: &Pixels<'_>, window: Window) {
+        let (bw, bh) = (b.size.0 as i32, b.size.1 as i32);
+        if bw == 0 || bh == 0 {
+            return;
+        }
+        let frame = self.frame;
+        let gl = &self.gl;
+        // SAFETY: `new`'s caller keeps the context current, and `rgba`
+        // holds the bw × bh pixels the upload reads.
+        unsafe {
+            match self.pixmaps.get_mut(&b.id) {
+                Some((texture, at)) => {
+                    *at = frame;
+                    gl.bind_texture(glow::TEXTURE_2D, Some(*texture));
+                }
+                None => {
+                    let Ok(texture) = nearest_texture(gl) else {
+                        return;
+                    };
+                    gl.tex_image_2d(
+                        glow::TEXTURE_2D,
+                        0,
+                        glow::RGBA8 as i32,
+                        bw,
+                        bh,
+                        0,
+                        glow::RGBA,
+                        glow::UNSIGNED_BYTE,
+                        glow::PixelUnpackData::Slice(Some(&b.rgba[..(bw * bh * 4) as usize])),
+                    );
+                    self.pixmaps.insert(b.id, (texture, frame));
+                }
+            }
+            gl.use_program(Some(self.bitmap));
+            let (x, y) = (b.origin.0 as f32, b.origin.1 as f32);
+            gl.uniform_4_f32(self.bitmap_rect.as_ref(), x, y, bw as f32, bh as f32);
+            gl.uniform_2_f32(self.bitmap_size.as_ref(), w as f32, h as f32);
+            gl.uniform_1_f32(self.bitmap_opacity.as_ref(), b.opacity);
+            gl.uniform_1_f32(self.bitmap_scale.as_ref(), scale);
+            let [p0, p1] = window.rect;
+            gl.uniform_4_f32(self.bitmap_window.as_ref(), p0.x, p0.y, p1.x, p1.y);
+            let [left, top, right, bottom] = window.fade;
+            gl.uniform_4_f32(self.bitmap_fade.as_ref(), left, top, right, bottom);
+            gl.bind_vertex_array(Some(self.image_vao));
+            gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
+        }
     }
 
     /// Copies `px`, a frame as [`cpu::draw`](crate::cpu::draw) leaves it,
@@ -312,154 +517,57 @@ impl Gpu {
     }
 }
 
+/// A shape's form as the shader takes it.
+fn instance(sdf: &Sdf, c: Rgba, window: Window) -> Instance {
+    let (melt, clip, wave, neck, more, bulge) = match sdf.melt {
+        Some(m) => (
+            [m.normal.x, m.normal.y, m.offset, m.radius],
+            [m.clip[0].x, m.clip[0].y, m.clip[1].x, m.clip[1].y],
+            m.wave
+                .map_or([0.0; 4], |w| [w.center, w.amplitude, w.reach, 0.0]),
+            m.neck
+                .map_or([0.0; 4], |n| [n.from.x, n.from.y, n.to.x, n.to.y]),
+            m.neck
+                .map_or([0.0; 4], |n| [n.radius, n.short, n.blend, 1.0]),
+            {
+                let [lo, hi] = m.extent;
+                m.bulge
+                    .map_or([0.0, 0.0, lo, hi], |b| [b.center, b.height, lo, hi])
+            },
+        ),
+        None => (
+            [0.0, 0.0, 0.0, -1.0],
+            [0.0; 4],
+            [0.0; 4],
+            [0.0; 4],
+            [0.0; 4],
+            [0.0; 4],
+        ),
+    };
+    Instance {
+        rect: [sdf.center.x, sdf.center.y, sdf.half.x, sdf.half.y],
+        radii: sdf.radii,
+        cut: [sdf.cut.x, sdf.cut.y, sdf.cut_radius, sdf.outline],
+        melt,
+        clip,
+        wave,
+        neck,
+        more,
+        bulge,
+        color: [c.r, c.g, c.b, c.a],
+        window: {
+            let [p0, p1] = window.rect;
+            [p0.x, p0.y, p1.x, p1.y]
+        },
+        fade: window.fade,
+        sweep: sdf.sweep.map_or([0.0, 0.0, 0.0, -1.0], |s| {
+            [s.pivot.x, s.pivot.y, s.from, s.turn]
+        }),
+    }
+}
+
 #[cfg(test)]
 mod headless;
 
 #[cfg(test)]
-mod tests {
-    use super::headless::Headless;
-    use super::*;
-    use crate::cpu;
-    use crate::scene::{Point, Scene};
-    use crate::shapes::fixtures::{Dice, circle, random_shape, white};
-    use crate::shapes::{Rect, Shape};
-
-    /// A GPU that draws into a framebuffer, with no display.
-    struct Target {
-        headless: Headless,
-        gpu: Gpu,
-        size: (u32, u32),
-    }
-
-    /// `None` without an EGL that offers Mesa's surfaceless platform. The
-    /// tests then pass without checking anything, and the desktop tests,
-    /// which CI runs with Mesa, check the GPU instead. Shaders that don't
-    /// compile are a failure, not a skip, or a broken shader would pass.
-    fn target(size: (u32, u32)) -> Option<Target> {
-        let headless = Headless::new()?;
-        headless.framebuffer(size).ok()?;
-        // SAFETY: `Headless::new` made its context current, and the tests
-        // that use it run on this thread only, each in a process of its own.
-        let gpu = unsafe { Gpu::new(|name| headless.load(name)) }
-            .unwrap_or_else(|e| panic!("the shaders do not compile: {e}"));
-        Some(Target {
-            headless,
-            gpu,
-            size,
-        })
-    }
-
-    impl Target {
-        fn draw(&mut self, scale: f32, shapes: &[Box<dyn Shape>]) -> Result<Vec<u8>, Unsupported> {
-            let (w, h) = self.size;
-            self.gpu.draw(w, h, scale, shapes)?;
-            Ok(self.read())
-        }
-
-        fn show(&mut self, px: &[u8]) -> Vec<u8> {
-            let (w, h) = self.size;
-            self.gpu.draw_image(w, h, px);
-            self.read()
-        }
-
-        /// In `cpu::draw`'s layout, premultiplied BGRA from the top row
-        /// down, so that the two compare byte by byte.
-        fn read(&self) -> Vec<u8> {
-            let (w, h) = self.size;
-            let mut rgba = vec![0u8; (w * h * 4) as usize];
-            // SAFETY: the context is current, and the buffer holds w × h
-            // RGBA pixels.
-            unsafe {
-                self.headless.gl.read_pixels(
-                    0,
-                    0,
-                    w as i32,
-                    h as i32,
-                    glow::RGBA,
-                    glow::UNSIGNED_BYTE,
-                    glow::PixelPackData::Slice(Some(&mut rgba)),
-                );
-            }
-            // OpenGL's rows run bottom to top.
-            let row = (w * 4) as usize;
-            rgba.chunks_exact(row)
-                .rev()
-                .flat_map(|r| {
-                    r.as_chunks::<4>()
-                        .0
-                        .iter()
-                        .flat_map(|p| [p[2], p[1], p[0], p[3]])
-                })
-                .collect()
-        }
-    }
-
-    #[test]
-    fn the_gpu_draws_what_the_cpu_draws() {
-        let Some(mut gpu) = target((64, 48)) else {
-            eprintln!("skipped: no EGL with Mesa's surfaceless platform");
-            return;
-        };
-        let (w, h) = (64, 48);
-        let mut dice = Dice(0x51ed_270b);
-        let mut worst = 0;
-        for scale in [1.0, 1.25, 1.5, 2.0, 3.0] {
-            for _ in 0..40 {
-                let mut scene = Scene::new();
-                let logical = (w as f32 / scale, h as f32 / scale);
-                for _ in 0..1 + (dice.roll() * 6.0) as usize {
-                    scene.shapes.push(random_shape(&mut dice, logical));
-                }
-                // Without the shapes the shader has no form for: a scene with
-                // one goes to the CPU, as the engine sends it.
-                scene.shapes.retain(|s| s.sdf().is_some());
-                let mut cpu = vec![0u8; w * h * 4];
-                cpu::draw(&mut cpu, w, h, scale, &scene.shapes);
-                let gpu = gpu.draw(scale, &scene.shapes).unwrap();
-                for (i, (a, b)) in cpu.iter().zip(&gpu).enumerate() {
-                    let off = a.abs_diff(*b);
-                    worst = worst.max(off);
-                    assert!(
-                        off <= 2,
-                        "scale {scale}, pixel ({}, {}), channel {}: {a} on the CPU, {b} on the GPU",
-                        i / 4 % w,
-                        i / 4 / w,
-                        i % 4
-                    );
-                }
-            }
-        }
-        eprintln!("largest difference: {worst}, on {}", gpu.gpu.device());
-    }
-
-    #[test]
-    fn an_image_from_the_cpu_shows_unchanged() {
-        let Some(mut gpu) = target((64, 48)) else {
-            eprintln!("skipped: no EGL with Mesa's surfaceless platform");
-            return;
-        };
-        let mut dice = Dice(0x2545_f491);
-        let mut scene = Scene::new();
-        for _ in 0..8 {
-            scene.shapes.push(random_shape(&mut dice, (32.0, 24.0)));
-        }
-        let mut px = vec![0u8; 64 * 48 * 4];
-        cpu::draw(&mut px, 64, 48, 2.0, &scene.shapes);
-        assert_eq!(gpu.show(&px), px);
-    }
-
-    #[test]
-    fn a_shape_without_an_sdf_leaves_the_frame_to_the_cpu() {
-        let Some(mut gpu) = target((16, 16)) else {
-            eprintln!("skipped: no EGL with Mesa's surfaceless platform");
-            return;
-        };
-        let nested: Box<dyn Shape> = Box::new(circle().outline(2.0, white()).outline(1.0, white()));
-        let plain: Box<dyn Shape> = Box::new(Rect {
-            p0: Point::new(0.0, 0.0),
-            p1: Point::new(8.0, 8.0),
-            color: white(),
-        });
-        assert_eq!(gpu.draw(1.0, &[plain, nested]), Err(Unsupported));
-    }
-}
+mod tests;

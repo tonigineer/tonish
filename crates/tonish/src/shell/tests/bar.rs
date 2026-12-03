@@ -1,0 +1,416 @@
+use super::*;
+use crate::icons::symbols::{Symbol, drawn};
+use crate::panel::Component;
+use crate::shell::hover::HOVER;
+use crate::widgets::network;
+
+/// Where on DP-1's bar the component `is` picks sits, and how long it is.
+fn placed(shell: &Shell, is: impl Fn(&Component) -> bool) -> Option<((f32, f32), f32)> {
+    let m = &shell.monitors[&OutputId(1)];
+    let p = m.panel(SurfaceId(0))?;
+    let k = p.components.iter().position(is)?;
+    Some((p.middle(k, p.size(m.output.size)), p.components[k].length()))
+}
+
+fn is_clock(c: &Component) -> bool {
+    matches!(c, Component::Clock(_))
+}
+
+/// The pointer on the clock, rested there as long as the hover waits.
+fn rested_on_clock(shell: &mut Shell) -> (f32, f32) {
+    let (at, _) = placed(shell, is_clock).unwrap();
+    shell.moved(bar(), at);
+    assert!(shell.popup.is_none(), "not at once");
+    let r = shell.resting.as_mut().unwrap();
+    r.since = Instant::now() - HOVER;
+    shell.to_redraw();
+    at
+}
+
+#[test]
+fn resting_on_the_clock_shows_its_hover_which_takes_no_pointer() {
+    let mut shell = shell_on_dp1(SHIPPED);
+    rested_on_clock(&mut shell);
+    assert_eq!(shell.content, Content::Hover("clock"));
+    let p = shell.popup.as_ref().unwrap();
+    assert!(p.is_passive() && !p.spec.grab && p.spec.input.is_empty());
+    play(&mut shell, 1.0);
+    // Free of the bar, which it hangs from but never docks to, and staying
+    // so.
+    let p = shell.popup.as_ref().unwrap();
+    assert!(p.out(), "free of the bar");
+    let (x0, y0, x1, y1) = card_rect(&shell);
+    assert!(y1 - y0 < 90.0 && x1 - x0 < 320.0, "{:?}", card_rect(&shell));
+    // Once for each time the pointer comes onto it.
+    shell.close();
+    play(&mut shell, 2.0);
+    shell.to_redraw();
+    assert!(shell.popup.is_none() || shell.popup.as_ref().unwrap().gone());
+}
+
+/// Under the clock, alone in the middle of the bar.
+#[test]
+fn resting_on_the_clock_hangs_its_badge_from_the_bar_s_edge() {
+    let mut shell = shell_on_dp1(&clock_and(""));
+    let at = rested_on_clock(&mut shell);
+    play(&mut shell, 1.0);
+    let [a, b] = shell.popup.as_ref().unwrap().rect();
+    assert!(
+        (a.y - 44.0).abs() < 0.01,
+        "on the bar's edge, with no gap: {a:?}"
+    );
+    let middle = (a.x + b.x) / 2.0;
+    assert!((middle - at.0).abs() < 0.5, "{middle} under {at:?}");
+}
+
+/// The clock at the end of a bar 400 long, the badge as near under it as
+/// leaves its concave corners on the bar's straight edge.
+#[test]
+fn a_badge_near_the_bar_s_end_keeps_its_inverse_corners_on_the_bar() {
+    let source = r#"return { bar = { length = 400 },
+        widgets = { left = {}, center = {}, right = { "clock" } } }"#;
+    let mut shell = shell_on_dp1(source);
+    let at = rested_on_clock(&mut shell);
+    let at = on_popup(&mut shell, at);
+    play(&mut shell, 1.0);
+    let p = shell.popup.as_ref().unwrap();
+    let [a, b] = p.rect();
+    let corners = shell.monitors[&OutputId(1)].config.hover.inverse_radius;
+    let end = p.edge.straight.1;
+    assert!(
+        (b.x + corners - end).abs() < 0.5,
+        "{b:?}, {corners} before {end}"
+    );
+    assert!(
+        (a.x + b.x) / 2.0 < at.0 - 1.0,
+        "short of the clock's middle"
+    );
+}
+
+/// The bar a little longer than the badge, shorter than it with its
+/// corners: the badge from the bar's middle, its corners as round as the
+/// room left either side, 3.
+#[test]
+fn on_a_bar_too_short_for_it_a_badge_hangs_from_the_middle_with_smaller_corners() {
+    let widgets = r#"widgets = { left = {}, center = {}, right = { "clock" } }"#;
+    let length = |shell: &Shell| {
+        let [a, b] = shell.popup.as_ref().unwrap().rect();
+        b.x - a.x
+    };
+    let mut long = shell_on_dp1(&format!("return {{ {widgets} }}"));
+    rested_on_clock(&mut long);
+    play(&mut long, 1.0);
+    let room = 3.0;
+    let bar = length(&long) + 2.0 * room;
+    let mut shell = shell_on_dp1(&format!(
+        "return {{ bar = {{ length = {bar} }}, {widgets} }}"
+    ));
+    rested_on_clock(&mut shell);
+    let scene = play(&mut shell, 1.0);
+    let p = shell.popup.as_ref().unwrap();
+    let [a, b] = p.rect();
+    let (start, end) = p.edge.straight;
+    assert!(((a.x + b.x) / 2.0 - (start + end) / 2.0).abs() < 0.5);
+    let corners: Vec<f32> = (scene.shapes.iter())
+        .filter_map(|s| Some(s.sdf()?.melt?.radius))
+        .collect();
+    assert_eq!(corners.len(), 1, "a drop's one shape");
+    assert!((corners[0] - room).abs() < 0.5, "{corners:?}");
+}
+
+#[test]
+fn off_the_clock_its_hover_folds() {
+    let mut shell = shell_on_dp1(SHIPPED);
+    rested_on_clock(&mut shell);
+    play(&mut shell, 1.0);
+    shell.moved(bar(), (400.0, 20.0));
+    assert!(shell.popup.as_ref().unwrap().closing());
+    shell.left(bar());
+    assert!(shell.resting.is_none());
+}
+
+#[test]
+fn a_click_on_the_clock_opens_its_panel_in_its_hover_s_place() {
+    let mut shell = shell_on_dp1(SHIPPED);
+    let at = rested_on_clock(&mut shell);
+    play(&mut shell, 1.0);
+    shell.pressed(bar(), at, Button::Left);
+    assert_eq!(shell.content, Content::Widget("clock"));
+    let p = shell.popup.as_ref().unwrap();
+    assert!(!p.is_passive() && p.spec.grab && !p.closing());
+    play(&mut shell, 1.5);
+    let (x0, y0, x1, y1) = card_rect(&shell);
+    assert_eq!((x1 - x0, y1 - y0), (440.0, 295.0));
+    assert_eq!(y0, 44.0);
+}
+
+#[test]
+fn without_a_hover_resting_on_the_clock_shows_nothing() {
+    let mut shell = shell_on_dp1("return { clock = { hover = \"\" } }");
+    let (at, _) = placed(&shell, is_clock).unwrap();
+    shell.moved(bar(), at);
+    assert!(shell.resting.is_none());
+    shell.to_redraw();
+    assert!(shell.popup.is_none());
+}
+
+/// A bar with the traffic and the clock on it, and the panel of widget
+/// `name` open from it.
+fn showing(name: &str) -> (Shell, [renderer::Point; 2]) {
+    // Without the ping, which would reach the network.
+    let source = "return { widgets = { right = { \"net\", \"clock\" } }, net = { ping = false } }";
+    let mut shell = shell_on_dp1(source);
+    assert_eq!(shell.message(&format!("{name} open")).text, "ok");
+    play(&mut shell, 1.0);
+    let rect = shell.popup.as_ref().unwrap().rect();
+    (shell, rect)
+}
+
+#[test]
+fn a_widget_s_panel_is_drawn_again_as_the_pointer_moves_only_where_it_follows_it() {
+    for (name, follows) in [("clock", false), ("net", true)] {
+        let (mut shell, [p0, p1]) = showing(name);
+        shell.to_redraw();
+        let inside = ((p0.x + p1.x) / 2.0, (p0.y + p1.y) / 2.0);
+        shell.moved(POPUP, inside);
+        assert_eq!(shell.panel_pointer, Some(inside));
+        let drawn = shell.to_redraw() == Redraw::Surfaces(vec![POPUP]);
+        assert_eq!(drawn, follows, "{name}");
+        shell.left(POPUP);
+        assert_eq!(shell.panel_pointer, None);
+    }
+}
+
+/// The traffic's interfaces, under its panel's title, are a button, which
+/// opens their list; closing the panel closes the list.
+#[test]
+fn a_press_on_the_traffic_s_interfaces_opens_their_list_until_the_panel_closes() {
+    let (mut shell, [p0, _]) = showing("net");
+    let g = |v: f32| v * shell.monitors[&OutputId(1)].config.font.size / 13.0;
+    // Under the title, at its start, as the panels of two figures have it.
+    use crate::widgets::sheet::{INSET, PAIR_UNDER};
+    let names = (p0.x + g(INSET + 10.0), p0.y + g(PAIR_UNDER));
+    assert_eq!(shell.cursor(POPUP, names), engine::Cursor::Pointer);
+    shell.to_redraw();
+    shell.pressed(POPUP, names, Button::Left);
+    assert!(crate::widgets::net::listing());
+    assert_eq!(shell.to_redraw(), Redraw::Surfaces(vec![POPUP]));
+    shell.close();
+    assert!(!crate::widgets::net::listing());
+}
+
+#[test]
+fn the_traffic_is_gathered_only_for_a_bar_that_holds_its_widget() {
+    let source =
+        "return { widgets = { right = { \"net\" } }, net = { ping = false, ping_every = 9 } }";
+    let shell = shell_on_dp1(source);
+    assert_eq!(shell.traffic().map(|n| n.ping_every), Some(9.0));
+    assert_eq!(
+        shell_on_dp1(SHIPPED).traffic(),
+        None,
+        "not on the shipped bar"
+    );
+}
+
+/// The network in the middle of the bar, beside the traffic without its
+/// ping, which would reach the network, and the clock, drawn on Wi-Fi at
+/// `signal`.
+fn network_on_wifi(signal: u8) -> (Shell, On) {
+    let source = r#"return { widgets = { left = {}, center = { "network", "net", "clock" }, right = {} },
+        net = { ping = false } }"#;
+    let mut shell = shell_on_dp1(source);
+    let on = panel_on(&mut shell);
+    network::show_wifi(signal);
+    paint(&mut shell, on);
+    (shell, on)
+}
+
+/// A picture the icons' thread has drawn, such as a VPN country's flag,
+/// shows on the network's open panel, as an app's icon does on the
+/// launcher's.
+#[test]
+fn an_icon_arriving_draws_the_network_s_panel_again() {
+    let (mut shell, _) = network_on_wifi(82);
+    click_on_bar(&mut shell, network::NAME);
+    play(&mut shell, 1.5);
+    assert_eq!(shell.content, Content::Widget(network::NAME));
+    shell.to_redraw();
+    assert_eq!(shell.to_redraw(), Redraw::Nothing, "at rest");
+    crate::icons::arrive();
+    assert_eq!(shell.to_redraw(), Redraw::Surfaces(vec![POPUP]));
+}
+
+/// The network's sonar sends a wave out as the signal moves by an arc.
+#[test]
+fn a_bar_draws_frames_while_a_widget_on_it_moves() {
+    let (mut shell, on) = network_on_wifi(82);
+    network::show_wifi(30);
+    paint(&mut shell, on);
+    assert!(shell.animating(on), "while the wave runs");
+    let start = Instant::now();
+    assert!(crate::testing::until(|| !shell.animating(on)));
+    let over = start.elapsed();
+    assert!(over < std::time::Duration::from_secs(1), "{over:?}");
+}
+
+#[test]
+fn a_bar_at_rest_asks_for_no_frames() {
+    let (mut shell, on) = network_on_wifi(82);
+    assert!(!shell.animating(on), "a first draw");
+    // As many arcs as before.
+    network::show_wifi(70);
+    paint(&mut shell, on);
+    assert!(!shell.animating(on), "a reading with no change to show");
+}
+
+#[test]
+fn the_system_s_and_the_gpu_s_figures_follow_the_bars_that_hold_them() {
+    let source = "return { widgets = { right = { \"system\", \"gpu\" } }, gpu = { device = 2 } }";
+    let mut shell = shell_on_dp1(source);
+    assert!(shell.holding("system").is_some());
+    assert_eq!(shell.holding("gpu").map(|m| m.config.gpu.device), Some(2.0));
+    assert!(
+        shell_on_dp1(SHIPPED).holding("system").is_none(),
+        "not on the shipped bar"
+    );
+    // They answer to a widget's messages, and their panels hang from them.
+    assert_eq!(shell.message("system toggle").text, "opened");
+    assert_eq!(shell.message("gpu open").text, "ok");
+    assert_eq!(shell.content, Content::Widget("gpu"));
+    let reply = shell_on_dp1(SHIPPED).message("gpu").text;
+    assert_eq!(reply, "error: there is no gpu on the bar");
+}
+
+/// The pictures of every widget that draws one on the bar, with the box
+/// the settings give them: as high as the box where the bar has room, and
+/// as high as each other on a bar too thin for it, where each widget is
+/// scaled down to fit. Badges on them are smaller.
+#[test]
+fn every_widget_s_picture_on_the_bar_is_as_high_as_the_box() {
+    let widgets = r#"{ "system", "gpu", "sound", "network", "bluetooth", "updates", "launcher" }"#;
+    for (thickness, size, room) in [(44.0, 16.0, 16.0), (14.0, 24.0, 14.0)] {
+        let source = format!(
+            r#"return {{ bar = {{ thickness = {thickness} }}, icons = {{ size = {size} }},
+                widgets = {{ left = {widgets}, center = {{}}, right = {{}} }} }}"#
+        );
+        let mut shell = shell_on_dp1(&source);
+        let on = panel_on(&mut shell);
+        let (_, icons) = drawn(|| paint(&mut shell, on));
+        let high = icons.iter().map(|d| d.side).fold(0.0, f32::max);
+        assert!(high <= room, "{high} on a bar {thickness} thick");
+        if thickness > size {
+            assert_eq!(high, size);
+        }
+        for symbol in [Symbol::Cpu, Symbol::Memory, Symbol::Gpu, Symbol::Search] {
+            let drawn = icons.iter().find(|d| d.symbol == symbol);
+            assert_eq!(drawn.map(|d| d.side), Some(high), "{symbol:?}");
+        }
+        let speaker = icons
+            .iter()
+            .find(|d| matches!(d.symbol, Symbol::Speaker(_) | Symbol::Muted));
+        assert_eq!(speaker.map(|d| d.side), Some(high), "the speaker");
+    }
+}
+
+/// The workspaces in the middle of the bar, in a made-up desktop where
+/// Hyprland doesn't run, and the clock at its start, whose panel is open.
+fn workspaces_beside_an_open_panel() -> Shell {
+    let source =
+        "return { widgets = { left = { \"clock\" }, center = { \"workspaces\" }, right = {} } }";
+    crate::hyprland::stand_in(crate::hyprland::Desktop::sample());
+    let mut shell = shell_on_dp1(source);
+    assert_eq!(shell.message("clock open").text, "ok");
+    play(&mut shell, 1.0);
+    shell
+}
+
+/// The part of a step the workspaces on DP-1's bar have been turned.
+fn workspaces_wheel(shell: &Shell) -> f32 {
+    let m = &shell.monitors[&OutputId(1)];
+    (m.screen.panels.iter().flat_map(|p| &p.components))
+        .find_map(|c| match c {
+            Component::Workspaces(w) => Some(w.wheel()),
+            _ => None,
+        })
+        .unwrap()
+}
+
+/// Hyprland's grab keeps the wheel over the bar on the popup, as it does
+/// the pointer. A part of a step, which switches no workspace until the
+/// steps make a whole one, so that the test leaves the desktop it runs on
+/// alone.
+#[test]
+fn the_wheel_over_the_bar_through_the_popup_reaches_its_widget() {
+    let mut shell = workspaces_beside_an_open_panel();
+    let at = widget_on_bar(&mut shell, "workspaces");
+    let at = on_popup(&mut shell, at);
+    shell.scrolled(POPUP, at, engine::Scroll::Steps(0.25), None);
+    assert_eq!(workspaces_wheel(&shell), 0.25);
+}
+
+/// What Hyprland sends for a click on the clock while the pointer rests on
+/// it: the bar loses the pointer to the grab's surface as the grab starts,
+/// at the same point, and has it back as the grab ends. The first click
+/// opens the clock's panel, and the second, on the popup over the bar,
+/// closes it.
+fn clicked_twice_where_it_rests(shell: &mut Shell) -> (f32, f32) {
+    let (at, _) = placed(shell, is_clock).unwrap();
+    let over = on_popup(shell, at);
+    shell.moved(bar(), at);
+    shell.pressed(bar(), at, Button::Left);
+    assert_eq!(shell.content, Content::Widget("clock"));
+    shell.left(bar());
+    shell.moved(POPUP, over);
+    shell.pressed(POPUP, over, Button::Left);
+    shell.popup_dismissed();
+    assert!(folding(shell));
+    shell.left(POPUP);
+    shell.moved(bar(), at);
+    at
+}
+
+/// Once the panel has folded, and the pointer has rested as long as the
+/// hover waits.
+fn folded_and_rested(shell: &mut Shell) {
+    play(shell, 2.0);
+    shell.to_redraw();
+    assert!(shell.popup.is_none(), "folded");
+    if let Some(r) = &mut shell.resting {
+        r.since = Instant::now() - HOVER;
+    }
+    shell.to_redraw();
+}
+
+#[test]
+fn after_a_click_closes_its_panel_the_hover_stays_away_while_the_pointer_rests() {
+    let mut shell = shell_on_dp1(SHIPPED);
+    clicked_twice_where_it_rests(&mut shell);
+    folded_and_rested(&mut shell);
+    assert!(shell.popup.is_none(), "no hover");
+}
+
+#[test]
+fn after_a_click_the_hover_shows_again_once_the_pointer_has_moved_off_and_back() {
+    let mut shell = shell_on_dp1(SHIPPED);
+    let at = clicked_twice_where_it_rests(&mut shell);
+    shell.moved(bar(), (400.0, 20.0));
+    shell.moved(bar(), at);
+    folded_and_rested(&mut shell);
+    assert_eq!(shell.content, Content::Hover("clock"));
+}
+
+/// As sway sends it: the bar keeps the pointer through the grab.
+#[test]
+fn a_click_keeps_the_hover_away_while_the_pointer_moves_about_its_widget() {
+    let mut shell = shell_on_dp1(SHIPPED);
+    let (at, _) = placed(&shell, is_clock).unwrap();
+    shell.moved(bar(), at);
+    shell.pressed(bar(), at, Button::Left);
+    let near = (at.0 + 3.0, at.1 + 1.0);
+    shell.moved(bar(), near);
+    shell.pressed(bar(), near, Button::Left);
+    assert!(folding(&shell));
+    shell.moved(bar(), at);
+    folded_and_rested(&mut shell);
+    assert!(shell.popup.is_none(), "no hover");
+}

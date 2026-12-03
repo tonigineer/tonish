@@ -1,4 +1,4 @@
-use super::Shape;
+use super::{Coverage, Shape};
 use crate::scene::{Point, Rgba};
 
 /// A line of text, as the coverage its font gave each physical pixel, made
@@ -7,9 +7,7 @@ use crate::scene::{Point, Rgba};
 /// Its distance is not a distance: it is the one value that makes the
 /// rasteriser's coverage of each pixel the glyph's own, which keeps text as
 /// the font drew it, without a second way of drawing. So an [`Outline`] of it
-/// means nothing. The shader has no glyphs, so a frame with text is drawn on
-/// the CPU even on the GPU, which suits small surfaces such as figures in a
-/// corner, and not a large one that animates.
+/// means nothing. The GPU draws its coverage as it is, as a texture.
 ///
 /// [`Outline`]: super::Outline
 #[derive(Clone, Debug, PartialEq)]
@@ -21,16 +19,6 @@ pub struct Text {
     pub(crate) coverage: Vec<u8>,
     pub(crate) scale: f32,
     pub color: Rgba,
-}
-
-impl Text {
-    /// Its width and height in logical pixels.
-    pub fn extent(&self) -> (f32, f32) {
-        (
-            self.size.0 as f32 / self.scale,
-            self.size.1 as f32 / self.scale,
-        )
-    }
 }
 
 impl Shape for Text {
@@ -60,6 +48,14 @@ impl Shape for Text {
         }
         let c = self.coverage[(y * w + x) as usize] as f32 / 255.0;
         (0.5 - c) / self.scale
+    }
+
+    fn coverage(&self) -> Option<Coverage<'_>> {
+        Some(Coverage {
+            origin: self.origin,
+            size: self.size,
+            data: &self.coverage,
+        })
     }
 }
 

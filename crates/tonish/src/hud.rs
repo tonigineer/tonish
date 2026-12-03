@@ -4,13 +4,12 @@
 
 use std::collections::VecDeque;
 use std::fs;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use engine::{Anchor, Drawn, Layer, On, Output, SurfaceSpec};
-use renderer::{Font, Point, RoundedRect, Scene};
-use tracing::{debug, warn};
+use renderer::{Point, RoundedRect, Scene};
 
+use crate::fonts::{Family, Fonts};
 use crate::theme::Theme;
 
 /// Logical pixels.
@@ -25,9 +24,6 @@ pub struct Hud {
     /// What `tonish msg hud` last asked for, which goes over the settings'
     /// `hud.show` on every monitor until a save changes that.
     pub toggled: Option<bool>,
-    font: Option<Font>,
-    /// Asked for once, so that a system without a font warns once.
-    looked_for_font: bool,
     /// The frames of every surface but these figures' own, of the last
     /// second.
     frames: VecDeque<(Instant, On, Drawn)>,
@@ -46,8 +42,6 @@ impl Default for Hud {
     fn default() -> Self {
         Self {
             toggled: None,
-            font: None,
-            looked_for_font: false,
             frames: VecDeque::new(),
             gpu: None,
             cpu: Cpu {
@@ -84,6 +78,43 @@ impl Hud {
         self.gpu = Some(device.to_owned());
     }
 
+    pub fn gpu_stopped(&mut self) {
+        self.gpu = None;
+    }
+
+    /// The figures the settings' About area shows, of every surface but
+    /// the window, which draws only to show them, and the popups, which the
+    /// OS widget's panel draws again at each turn of the figures.
+    pub fn figures(&mut self, now: Instant) -> crate::about::Figures {
+        self.forget(now);
+        let frames: Vec<_> = (self.frames.iter())
+            .filter(|(_, on, _)| !matches!(on, On::Popup(_) | On::Window))
+            .collect();
+        let mut counts: Vec<(On, usize)> = Vec::new();
+        for (_, on, _) in &frames {
+            match counts.iter_mut().find(|(o, _)| o == on) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((*on, 1)),
+            }
+        }
+        let mut took: Vec<Duration> = frames.iter().map(|(_, _, d)| d.took).collect();
+        took.sort_unstable();
+        let ms = |d: Option<&Duration>| d.map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+        crate::about::Figures {
+            fps: counts.iter().map(|(_, n)| *n).max().unwrap_or(0),
+            frame_ms: ms(took.get(took.len() / 2)),
+            max_ms: ms(took.last()),
+            on: match self.frames.back() {
+                Some((_, _, d)) if d.gpu => "GPU",
+                Some(_) => "CPU",
+                None => "nothing yet",
+            },
+            gpu: self.gpu.clone(),
+            monitors: Vec::new(),
+            mem: crate::about::Mem::read(),
+        }
+    }
+
     fn forget(&mut self, now: Instant) {
         while self
             .frames
@@ -94,7 +125,15 @@ impl Hud {
         }
     }
 
-    pub fn draw(&mut self, scene: &mut Scene, out: &Output, scale: f32, now: Instant, t: &Theme) {
+    pub fn draw(
+        &mut self,
+        scene: &mut Scene,
+        out: &Output,
+        scale: f32,
+        now: Instant,
+        t: &Theme,
+        fonts: &mut Fonts,
+    ) {
         self.forget(now);
         self.cpu.update(now);
         scene.push(RoundedRect {
@@ -104,7 +143,7 @@ impl Hud {
             color: t.surface.alpha(0.85),
         });
         let lines = self.lines(out);
-        let Some(font) = self.font() else {
+        let Some(font) = fonts.get(Family::Sans) else {
             return;
         };
         let line = font.line_height(TEXT);
@@ -144,13 +183,7 @@ impl Hud {
                 rss_mib()
             ),
             format!("gpu {device}"),
-            format!(
-                "{} {}x{} @{}",
-                out.name.as_deref().unwrap_or("unnamed"),
-                out.size.0,
-                out.size.1,
-                out.scale
-            ),
+            format!("{} {}x{} @{}", name(out), out.size.0, out.size.1, out.scale),
         ]
     }
 
@@ -166,36 +199,11 @@ impl Hud {
         }
         counts.iter().map(|(_, n)| *n).max().unwrap_or(0)
     }
-
-    /// The system's monospace font, as fontconfig picks it, loaded at the
-    /// first draw rather than at start, so that tonish starts as fast
-    /// without the figures.
-    fn font(&mut self) -> Option<&mut Font> {
-        if !self.looked_for_font {
-            self.looked_for_font = true;
-            match monospace() {
-                Ok(font) => self.font = Some(font),
-                Err(e) => warn!("the figures show without text, for want of a font: {e}"),
-            }
-        }
-        self.font.as_mut()
-    }
 }
 
-fn monospace() -> Result<Font, String> {
-    let started = Instant::now();
-    let out = Command::new("fc-match")
-        .args(["--format=%{file}", "monospace"])
-        .output()
-        .map_err(|e| format!("cannot run fc-match: {e}"))?;
-    let path = String::from_utf8_lossy(&out.stdout).into_owned();
-    if !out.status.success() || path.is_empty() {
-        return Err("fc-match names no monospace font".into());
-    }
-    let bytes = fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
-    let font = Font::from_bytes(&bytes).map_err(|e| format!("{path}: {e}"))?;
-    debug!(file = %path, took = ?started.elapsed(), "font loaded");
-    Ok(font)
+/// As the figures name a monitor, which the log names it by too.
+pub fn name(out: &Output) -> &str {
+    out.name.as_deref().unwrap_or("unnamed")
 }
 
 impl Cpu {
@@ -246,6 +254,7 @@ fn rss_mib() -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::output;
     use engine::{OutputId, SurfaceId};
 
     fn drawn(ms: u64) -> Drawn {
@@ -263,7 +272,7 @@ mod tests {
         let a = On::Surface(OutputId(1), SurfaceId(0));
         for i in 0..30 {
             let t = start + Duration::from_millis(i * 33);
-            hud.drew(On::Popup, drawn(1), t);
+            hud.drew(On::Popup(OutputId(1)), drawn(1), t);
             if i % 3 == 0 {
                 hud.drew(a, drawn(1), t);
             }
@@ -273,16 +282,34 @@ mod tests {
         assert_eq!(hud.fps(), 0);
     }
 
+    /// The window and a popup that show the figures draw every time the
+    /// figures are taken, which would make themselves the busiest surface.
+    #[test]
+    fn the_figures_on_show_leave_out_the_frames_of_what_shows_them() {
+        let mut hud = Hud::default();
+        let start = Instant::now();
+        let bar = On::Surface(OutputId(1), SurfaceId(0));
+        for i in 0..30 {
+            let t = start + Duration::from_millis(i * 33);
+            hud.drew(On::Window, drawn(9), t);
+            hud.drew(On::Popup(OutputId(1)), drawn(7), t);
+            if i % 3 == 0 {
+                hud.drew(bar, drawn(1), t);
+            }
+        }
+        let figures = hud.figures(start + Duration::from_millis(990));
+        assert_eq!((figures.fps, figures.max_ms), (10, 1.0));
+        assert_eq!(hud.fps(), 30, "the figures in the corner count them all");
+    }
+
     #[test]
     fn the_lines_name_the_figures() {
         let mut hud = Hud::default();
         hud.gpu_started("NVIDIA GeForce RTX 4090/PCIe/SSE2");
-        hud.drew(On::Popup, drawn(2), Instant::now());
+        hud.drew(On::Popup(OutputId(1)), drawn(2), Instant::now());
         let out = Output {
-            id: OutputId(1),
-            name: Some("DP-1".into()),
-            size: (1920.0, 1080.0),
             scale: 2,
+            ..output(1, "DP-1")
         };
         let lines = hud.lines(&out);
         assert!(lines[1].starts_with("fps 1 "), "{lines:?}");
