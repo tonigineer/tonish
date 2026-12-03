@@ -498,17 +498,20 @@ def test_the_sound_area_s_tabs_lead_to_the_indicator_s_and_the_line_s_previews(
     opened(desktop)
     show(desktop, "Sound")
     # The Indicator tab glides its preview into sight, and the line's under
-    # it, which play the indicator coming out and its level moving, a second
-    # of frames past the glide's few, and then rest, the window still.
+    # it, which play the indicator coming out and its level moving for 0.9 s,
+    # and then rest, the window still. A change that plays nothing draws for
+    # a few hundredths of a second. Timed rather than counted, since the
+    # frames in those 0.9 s numbered from 29 to 46 on one machine, and 23 on
+    # CI's.
     drawn = desktop.draws("window")
     next_tab(desktop)
     desktop.wait_until_still("window")
-    assert desktop.draws("window") - drawn > 30, desktop.logged()
+    assert desktop.drawing("window", drawn) > 0.6, desktop.logged()
     # A change of what one draws from, here the line's look, plays it again.
     drawn = desktop.draws("window")
     desktop.configure("return { sound = { line = SoundLine.Sink } }")
     desktop.wait_until_still("window")
-    assert desktop.draws("window") - drawn > 30, desktop.logged()
+    assert desktop.drawing("window", drawn) > 0.6, desktop.logged()
 
 
 def png(path, color, size=(64, 36)):

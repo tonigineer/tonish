@@ -18,7 +18,7 @@ Five kinds of tests deserve a mention:
 
 ## Desktop tests
 
-`just desktop` runs tonish on a headless sway and checks what it does there, through `swaymsg` and screenshots taken with grim. The test of a fullscreen window opens one in foot or kitty, whichever is installed, since sway brings no app of its own, and is skipped without either. The tests are written for [pytest](https://docs.pytest.org) and live in `tests/desktop/`, one file per topic:
+`just desktop` runs tonish on a headless sway and checks what it does there, through `swaymsg` and screenshots taken with grim. The test of a fullscreen window opens one in foot, 1.26 or later, or kitty, whichever is installed, since sway brings no app of its own, and is skipped without either. The tests are written for [pytest](https://docs.pytest.org) and live in `tests/desktop/`, one file per topic:
 
 | File | What it tests |
 |---|---|

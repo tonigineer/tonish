@@ -524,7 +524,10 @@ class Desktop:
         own; skips the test without either."""
         hex_color = "".join(f"{c:02x}" for c in color)
         if shutil.which("foot"):
-            command = f"foot -o colors.background={hex_color}"
+            # foot 1.28 removed `[colors]`, which 1.26 replaced with
+            # `[colors-dark]`, the one a foot without a theme set shows;
+            # given the old name, it shows its own background.
+            command = f"foot -o colors-dark.background={hex_color}"
         elif shutil.which("kitty"):
             command = (
                 f"kitty --config NONE -o background=#{hex_color}"
@@ -641,6 +644,16 @@ class Desktop:
 
     def draws(self, surface=None):
         return len(self.drew_lines(surface))
+
+    def drawing(self, surface, since):
+        """Seconds from the first of the surface's draws after its `since`th
+        to its last: how long an animation ran, which a count of its frames
+        can't tell on a runner that draws fewer of them a second."""
+        stamps = [
+            float(line.split()[0].removesuffix("s"))
+            for line in self.drew_lines(surface)[since:]
+        ]
+        return stamps[-1] - stamps[0] if stamps else 0.0
 
     def still(self, surface="popup"):
         """Whether the surface draws nothing for 0.3 s, longer than any pause
