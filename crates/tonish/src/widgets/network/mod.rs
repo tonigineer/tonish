@@ -280,7 +280,9 @@ impl Widget for Network {
         // NetworkManager has not told of, looked for once each time it
         // opens.
         if !self.opened.replace(true) {
-            nm::rescan();
+            if let Some(n) = self.net() {
+                nm::rescan(&n);
+            }
             vpn::opened();
         }
         let mut s = Sheet::new(scene, pen, p0, self.size, fade).wide(WIDTH);
@@ -430,6 +432,32 @@ mod tests {
     pub(super) fn press(w: &Network, hit: Hit) -> Pressed {
         let at = spot(w, hit).unwrap_or_else(|| panic!("no {hit:?} on the panel"));
         w.press_panel(at, panel(w), engine::Button::Left)
+    }
+
+    /// A Wi-Fi card is asked to look for networks as the panel opens, unless
+    /// its radio is off, which NetworkManager refuses, or there is none.
+    #[test]
+    fn the_panel_opening_asks_wi_fi_to_scan_only_while_its_radio_is_on() {
+        let scans = |net: Net| {
+            read(net);
+            vpn::tests::read(vpn::sample());
+            let w = network();
+            crate::testing::with_pen(|pen| {
+                w.draw_panel(&mut renderer::Scene::new(), panel(&w), 1.0, None, pen);
+            });
+            (nm::tests::acted().iter())
+                .filter(|a| a.last().map(String::as_str) == Some("rescan"))
+                .count()
+        };
+        assert_eq!(scans(nm::sample()), 1);
+        let off = Net {
+            radio: false,
+            ..nm::sample()
+        };
+        assert_eq!(scans(off), 0, "with the radio off");
+        let mut wired = nm::sample();
+        wired.devices.retain(|d| d.kind != nm::Kind::Wifi);
+        assert_eq!(scans(wired), 0, "without a Wi-Fi card");
     }
 
     #[test]

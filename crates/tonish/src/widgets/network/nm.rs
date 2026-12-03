@@ -634,9 +634,14 @@ fn with_secret<T>(
     done
 }
 
-/// Asks the Wi-Fi cards to look for networks, which the monitor tells of.
-pub(super) fn rescan() {
-    act(vec!["device".into(), "wifi".into(), "rescan".into()]);
+/// Asks the Wi-Fi cards to look for networks, which the monitor tells of,
+/// where `n` has one and its radio is on: NetworkManager refuses a scan
+/// with the radio off, as it stays on a desktop whose Wi-Fi is switched off
+/// for good, and each refusal would be a warning in the log.
+pub(super) fn rescan(n: &Net) {
+    if n.radio && n.has_wifi() {
+        act(vec!["device".into(), "wifi".into(), "rescan".into()]);
+    }
 }
 
 /// For the tests: a wired connection up, a VPN, and a Wi-Fi card in reach
