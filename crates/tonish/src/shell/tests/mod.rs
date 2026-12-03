@@ -82,7 +82,7 @@ fn pin(shell: &mut Shell, grip: (f32, f32)) {
 
 /// A frame round the monitor, and on the bar the system's and the GPU's
 /// figures at its start, whose panels are 440 wide and 246 and 354 deep,
-/// and the clock at its end, whose panel is 440 wide too and 347 deep.
+/// and the clock at its end, whose panel is 440 wide too and 295 deep.
 const FRAMED: &str = r#"return { frame = { width = 8 },
     widgets = { left = { "system", "gpu" }, center = {}, right = { "clock" } } }"#;
 
@@ -211,8 +211,8 @@ fn panel_opening_on(source: &str) -> Shell {
 }
 
 /// The clock alone in the middle of the bar along the top, its panel
-/// opening from a click on it: 440 wide and 347 deep, from 740 to 1180
-/// and from the bar's edge at 44 down to 391.
+/// opening from a click on it: 440 wide and 295 deep, from 740 to 1180
+/// and from the bar's edge at 44 down to 339.
 fn panel_opening() -> Shell {
     panel_opening_on(&clock_and(""))
 }

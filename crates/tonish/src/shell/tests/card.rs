@@ -18,7 +18,7 @@ fn a_click_on_a_widget_on_a_bar_along_the_top_hangs_its_panel_below_it() {
         size: (1920, 1080),
         grab: true,
         on_demand: false,
-        input: vec![(740, 44, 440, 347)],
+        input: vec![(740, 44, 440, 295)],
         parent_at: (0, 0),
     };
     assert_eq!(shell.popup(), Some(want));
@@ -29,9 +29,9 @@ fn a_click_on_a_widget_on_a_bar_down_the_left_hangs_its_panel_right_of_it() {
     let shell = panel_opening_on(&clock_and(
         "bar = { orientation = Orientation.Vertical, thickness = 30 }",
     ));
-    // 347 deep from 366.5, centred down the monitor, which the input
+    // 295 deep from 392.5, centred down the monitor, which the input
     // covers to the whole pixel at either end.
-    assert_eq!(card(&shell), (30, 366, 440, 348));
+    assert_eq!(card(&shell), (30, 392, 440, 296));
 }
 
 #[test]
@@ -171,10 +171,10 @@ fn opened_the_card_fills_its_part_of_the_popup() {
     let mut shell = panel_opening();
     let scene = play(&mut shell, 1.0);
     let card = &scene.shapes[0];
-    // From the bar's edge at 44, 347 deep.
+    // From the bar's edge at 44, 295 deep.
     assert!(card.distance(Point::new(960.0, 244.0)) < 0.0);
-    assert!(card.distance(Point::new(960.0, 390.5)) < 0.0);
-    assert!(card.distance(Point::new(960.0, 391.5)) > 0.0);
+    assert!(card.distance(Point::new(960.0, 338.5)) < 0.0);
+    assert!(card.distance(Point::new(960.0, 339.5)) > 0.0);
 }
 
 #[test]
@@ -256,7 +256,7 @@ fn the_grip_goes_dark_as_the_pointer_leaves_the_card() {
 
 /// A bar 400 long, from 760 to 1160, which hangs from a frame 8 wide, 36
 /// behind its edge at 44, with the clock at its start and the system's
-/// figures at its end: their panels, 440 wide and 347 and 246 deep, are
+/// figures at its end: their panels, 440 wide and 295 and 246 deep, are
 /// too long for it.
 const ISLAND: &str = r#"return {
     widgets = { left = { "clock" }, center = {}, right = { "system" } },
@@ -390,7 +390,7 @@ fn a_floating_bar_becomes_a_panel_too_long_for_it() {
         let shell = panel_opening_on(&clock_and(&format!(
             "bar = {{ length = 200, gap = {gap} }}"
         )));
-        assert_eq!(card(&shell), (740, gap, 440, 347));
+        assert_eq!(card(&shell), (740, gap, 440, 295));
         assert_eq!(shell.popup.as_ref().unwrap().pose().island, 1.0);
     }
 }
@@ -443,7 +443,7 @@ fn another_panel_resizes_the_island() {
         assert_eq!(card.pose().island, 1.0);
         assert_eq!(card.rect()[0].y, 8.0);
     }
-    assert_eq!(card(&shell), (740, 8, 440, 347));
+    assert_eq!(card(&shell), (740, 8, 440, 295));
 }
 
 /// On a bar 1000 long that hangs from the frame too, the clock's panel
@@ -453,6 +453,6 @@ fn a_panel_that_fits_the_bar_hangs_below_it_as_before() {
     let shell = panel_opening_on(&clock_and(
         "bar = { length = 1000, inverse_radius = 14 }, frame = { width = 8, inverse_radius = 16 }",
     ));
-    assert_eq!(card(&shell), (740, 44, 440, 347));
+    assert_eq!(card(&shell), (740, 44, 440, 295));
     assert_eq!(shell.popup.as_ref().unwrap().pose().island, 0.0);
 }

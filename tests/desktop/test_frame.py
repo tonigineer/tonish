@@ -114,7 +114,7 @@ def test_a_card_pulled_off_the_bar_docks_to_the_frame_s_side_pinned(desktop):
     )
     desktop.click(960, 20, "BTN_LEFT")
     desktop.wait_for_log("popup grabbed")
-    # The clock's panel, 440 by 347, from 740: off the bar by the grip, 9
+    # The clock's panel, 440 by 295, from 740: off the bar by the grip, 9
     # below its top, and over to the left, its left side 30 from the frame's
     # and its middle at 638, out of a neck's reach of the frame's bottom on
     # its way. The room at its left side, 10 in and 200 down, shows the

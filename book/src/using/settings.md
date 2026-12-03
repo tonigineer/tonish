@@ -632,7 +632,7 @@ A broken `format`, `panel` or `hover`, such as one with a brace left open or a l
 
 The panel opens on today's month, today marked. The arrows beside its name go to others, a single one a month back or on and a double one a year, and so does the wheel over the month, a month a notch. A click on the name goes back to today's month, and so does closing the panel.
 
-With [`holidays`](#the-settings) set, the month's public holidays are in the accent with a dot under them, and the one under the pointer is named below the month. They are the days the states' holiday laws, the Feiertagsgesetze, make holidays in a whole state, one-off ones such as Berlin's 8 May 2025 among them. A holiday in a part of a state alone, such as Mariä Himmelfahrt in most of Bavaria's municipalities, isn't marked. Years before 1995 show the holidays of the later laws.
+With [`holidays`](#the-settings) set, the month's public holidays are in the accent with a dot under them, and the one under the pointer is named in the place of the month's name. They are the days the states' holiday laws, the Feiertagsgesetze, make holidays in a whole state, one-off ones such as Berlin's 8 May 2025 among them. A holiday in a part of a state alone, such as Mariä Himmelfahrt in most of Bavaria's municipalities, isn't marked. Years before 1995 show the holidays of the later laws.
 
 ## The OS
 

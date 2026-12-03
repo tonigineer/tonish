@@ -144,8 +144,8 @@ fn a_click_on_a_widget_whose_panel_is_pinned_folds_it() {
 /// The GPU's panel pinned, from 8 to 448 and 500 to 854, with the
 /// system's panel docked on its right side: pulled off the bar and let go
 /// there. The system's is as wide as the GPU's, which leaves it no room for
-/// its curves along the GPU's top, and is the one shallow enough for them
-/// down its side.
+/// its curves along the GPU's top, and is shallow enough for them down its
+/// side.
 fn docked_on_gpu() -> Shell {
     let (mut shell, bar) = pinned("gpu");
     let at = widget_on_bar(&mut shell, "system");

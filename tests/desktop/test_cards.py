@@ -4,14 +4,14 @@ import pytest
 from harness import SURFACE, wait_for
 
 # The clock alone in the middle of the bar along the top, 44 high, and its
-# panel below it, 440 wide and 347 deep, centred on the clock: from 740 to
-# 1180 and down to 391. Inside it, the room at its left side, 10 in from it
+# panel below it, 440 wide and 295 deep, centred on the clock: from 740 to
+# 1180 and down to 339. Inside it, the room at its left side, 10 in from it
 # and 200 down from its top.
 CLOCK = 'return { widgets = { left = {}, center = { "clock" }, right = {} } }'
 ON_CLOCK = (960, 22)
 EMPTY = (10, 200)
 INSIDE = (740 + EMPTY[0], 44 + EMPTY[1])
-# Pulled off by its grip to (960, 450), 9 below its top: from 441 to 788, out
+# Pulled off by its grip to (960, 450), 9 below its top: from 441 to 736, out
 # of a neck's reach of the bar and of the monitor's bottom edge, which it
 # would dock to.
 PULLED = (740 + EMPTY[0], 441 + EMPTY[1])
@@ -92,12 +92,12 @@ def test_a_panel_curves_out_of_the_bar_and_rounds_its_free_corners(desktop):
     desktop.assert_color((738, 45), SURFACE)
     desktop.assert_color((728, 56), SURFACE, present=False)
     # The card's bottom-left corner, rounded with a radius of 14.
-    desktop.assert_color((741, 390), SURFACE, present=False)
-    desktop.assert_color((754, 387), SURFACE)
+    desktop.assert_color((741, 338), SURFACE, present=False)
+    desktop.assert_color((754, 335), SURFACE)
 
 
 # A bar from 860 to 1060, with the clock at its start, 30 in, and too short
-# for the clock's panel, which it becomes, from 740 to 1180 and 347 deep.
+# for the clock's panel, which it becomes, from 740 to 1180 and 295 deep.
 ON_SHORT_CLOCK = (860 + 30, 22)
 
 
@@ -121,8 +121,8 @@ def test_a_panel_takes_the_place_of_a_bar_shorter_than_it(desktop, gap):
     desktop.assert_color((x + 20, gap + 2), SURFACE)
     if gap:
         desktop.assert_color((x + 20, gap - 2), SURFACE, present=False)
-    desktop.assert_color((x + 20, gap + 345), SURFACE)
-    desktop.assert_color((x + 20, gap + 351), SURFACE, present=False)
+    desktop.assert_color((x + 20, gap + 293), SURFACE)
+    desktop.assert_color((x + 20, gap + 299), SURFACE, present=False)
 
 
 def test_a_short_bar_and_its_panel_are_one_shape_inside_one_line(desktop):
