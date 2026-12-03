@@ -99,7 +99,8 @@ local settings: Settings = {
         -- bar, or longer, or within half a pixel of it; a shorter bar sits
         -- in the middle of the edge, and is never shorter than a twentieth
         -- of the monitor along it. A panel longer than the bar hangs from
-        -- its middle, and the bar stretches to it while it is open.
+        -- its middle, and the bar stretches to it while it is open; with a
+        -- gap of 0 and an inverse_radius, the bar becomes the panel instead.
         length = 0,
 
         -- How far the bar keeps from its edge, in pixels.
@@ -119,7 +120,8 @@ local settings: Settings = {
         -- out into its edge at its corners there, with this radius in
         -- pixels, up to its thickness less the radius of its far corners or
         -- the border, whichever is larger. 0 rounds those corners like the
-        -- others instead.
+        -- others instead. Such a bar runs on along its edge to a panel in
+        -- the corner past its end, leaving no gap between them.
         inverse_radius = 0,
     },
 

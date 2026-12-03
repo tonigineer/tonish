@@ -91,7 +91,9 @@ pub(crate) fn shake(w: f32, wobble: &Wobble) -> (f32, f32) {
 }
 
 /// The necks from the edges across its corners reach out to it, and go, in
-/// about a tenth of a second, without overshooting.
+/// about a tenth of a second, without overshooting. The bar's island lets
+/// go into the bar and a card on the same motion, since a hand on the grip
+/// starts both.
 const REACHING: Motion = Motion {
     stiffness: 400.0,
     damping: 1.0,
@@ -154,6 +156,8 @@ pub struct Card {
     /// it keeps the grab and the keyboard, as the launcher's list is before
     /// anything matches.
     tucked: bool,
+    /// Never the bar's island, as [`Card::apart`] has it.
+    apart: bool,
     /// The whole monitor's input while the shell holds on to a press on a
     /// widget, as a tray icon's that is dragged, for the reason a held grip
     /// has it.
@@ -181,9 +185,10 @@ pub struct Card {
     pin: Spring,
     /// As [`Pose::reaching`].
     reaching: Spring,
-    /// As [`Pose::landing`] and [`Pose::shown`].
+    /// As [`Pose::landing`], [`Pose::shown`] and [`Pose::island`].
     landing: Spring,
     shown: Spring,
+    island: Spring,
     /// Seconds since it last began to grow out, which what it holds waits
     /// for.
     opening: f32,
@@ -245,6 +250,7 @@ impl Card {
             edge,
             range: dock,
             corners,
+            island,
         } = docks[0];
         let card = Pose::hanging(home, size, edge.side);
         let mut grow = Spring::new(0.0);
@@ -264,6 +270,7 @@ impl Card {
             passive: false,
             bare: false,
             tucked: false,
+            apart: false,
             covers: false,
             anim,
             dock,
@@ -279,6 +286,9 @@ impl Card {
             reaching: Spring::new(0.0),
             landing: Spring::new(0.0),
             shown: Spring::new(0.0),
+            // The bar's island from the start, which grows out of the bar's
+            // box.
+            island: Spring::new(if island { 1.0 } else { 0.0 }),
             opening: 0.0,
             grown: 0.0,
             since: f32::INFINITY,
@@ -347,6 +357,15 @@ impl Card {
         self.step(0.0);
     }
 
+    /// Never the bar's island, for a card that folds into the bar a way of
+    /// its own, as the launcher's does ([`Card::tuck`]): the island's growth
+    /// out of the bar's box would fight that fold.
+    pub fn apart(&mut self) {
+        self.apart = true;
+        self.island = Spring::new(0.0);
+        self.step(0.0);
+    }
+
     /// The edge of the bar it opened from, where its surface draws the bar.
     /// None for a hover, which floats free and never draws the bar.
     pub fn bar(&self) -> Option<Edge> {
@@ -388,7 +407,7 @@ impl Card {
     }
 
     /// Every spring, for what each of them is asked alike.
-    fn springs(&self) -> [&Spring; 14] {
+    fn springs(&self) -> [&Spring; 15] {
         [
             &self.grow,
             &self.along,
@@ -404,10 +423,11 @@ impl Card {
             &self.reaching,
             &self.landing,
             &self.shown,
+            &self.island,
         ]
     }
 
-    fn springs_mut(&mut self) -> [&mut Spring; 14] {
+    fn springs_mut(&mut self) -> [&mut Spring; 15] {
         [
             &mut self.grow,
             &mut self.along,
@@ -423,6 +443,7 @@ impl Card {
             &mut self.reaching,
             &mut self.landing,
             &mut self.shown,
+            &mut self.island,
         ]
     }
 
@@ -454,6 +475,7 @@ impl Card {
             handle: if self.passive || self.bare { 0.0 } else { 1.0 },
             landing: self.landing.value,
             shown: self.shown.value.clamp(0.0, 1.0),
+            island: self.island.value.clamp(0.0, 1.0),
         };
         // Broken, it reaches for the card again only once the card is well
         // back inside where it would break, and the drop has gone.
@@ -496,6 +518,13 @@ impl Card {
         aim(&mut self.pin, size, PIN);
         let held = if self.held.is_some() { 1.0 } else { 0.0 };
         aim(&mut self.reaching, held, REACHING);
+        // The bar's island while it hangs at its dock; under a hand, the bar
+        // and a card again, which the hand pulls off as any card, until it
+        // hangs there again.
+        let bar = self.docks[0];
+        let island =
+            bar.island && !self.apart && self.edge == bar.edge && !self.out && self.held.is_none();
+        aim(&mut self.island, if island { 1.0 } else { 0.0 }, REACHING);
         aim(&mut self.landing, 0.0, HANG);
         // At most 0.1 s, as the springs, so that a pause doesn't count as
         // the wait.

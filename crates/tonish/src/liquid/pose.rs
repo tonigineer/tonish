@@ -89,6 +89,12 @@ pub struct Pose {
     pub landing: f32,
     /// How far what it holds shows, from 0 to 1.
     pub shown: f32,
+    /// 0 to 1, as it is the bar's island ([`Dock::island`](super::Dock::island)):
+    /// the bar grown into it, out of the bar's box rather than out of its
+    /// edge, and its box hung from what the bar hangs from, where the bar
+    /// was, rather than from the bar's edge. At 0 it hangs from the bar's
+    /// edge as any card, and the bar stretches to it.
+    pub island: f32,
 }
 
 /// Where a neck broke, along its edge and how far out from it it reached, and
@@ -140,6 +146,7 @@ impl Pose {
             handle: 1.0,
             landing: 0.0,
             shown: 0.0,
+            island: 0.0,
         }
     }
 
@@ -184,13 +191,13 @@ impl Pose {
     }
 
     /// Its corners once it is open, where it is now, which take the
-    /// pointer.
+    /// pointer. As the bar's island, they are where its box is drawn, up
+    /// over the bar, so that what it holds, the pointer and its button stay
+    /// on it.
     pub fn rect(&self, edge: &Edge) -> [Point; 2] {
         let (l, a) = self.half(edge.side);
-        edge.rect(
-            (self.along - l, self.across - a),
-            (self.along + l, self.across + a),
-        )
+        let across = self.across - self.island * edge.behind().unwrap_or(0.0);
+        edge.rect((self.along - l, across - a), (self.along + l, across + a))
     }
 
     /// Whether `at`, on the monitor, is on its button, `button` in from its

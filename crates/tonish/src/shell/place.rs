@@ -6,6 +6,7 @@ use crate::config::HoverLook;
 use crate::frame;
 use crate::hud;
 use crate::liquid;
+use crate::motion::smoothstep;
 use crate::panel::{Anchor, Orientation};
 use crate::settings;
 use crate::widgets::{Pressed, Widget, brightness, hover, launcher, power};
@@ -88,8 +89,9 @@ impl Shell {
     /// than its straight inner edge allows, with room for the concave
     /// corners: past that, they would curve out of nothing. On a panel too
     /// short for that, it hangs from the panel's middle, and the panel
-    /// stretches to it, as [`liquid::Look::bar_dock`] has it. It may dock to
-    /// the other straight edges [`frame::edges`] finds too, where it fits.
+    /// stretches to it, or where the panel hangs, becomes it, as
+    /// [`liquid::Look::bar_dock`] has it. It may dock to the other straight
+    /// edges [`frame::edges`] finds too, where it fits.
     pub(super) fn place(
         &self,
         output: OutputId,
@@ -154,6 +156,13 @@ impl Shell {
             screen.corners.radius,
             &screen.panels,
         );
+        // Only a bar that hangs closes off a pocket beside it: with a gap,
+        // the strip above it runs on round its far end.
+        let curve = screen.frame.as_ref().map_or(0.0, |f| f.inverse_radius);
+        let sides = match panel.hangs() {
+            true => [0, 1].map(|end| bar.across_end(end, &others).map(|c| (c.edge, curve))),
+            false => [None, None],
+        };
         // Merged into the frame, the bar is part of the frame's shape, and
         // spanning the monitor, it runs into the monitor's rounded corners
         // all along their curves, which the card's surface would cover and
@@ -175,6 +184,8 @@ impl Shell {
                 (from, panel.edges.inverse_radius)
             }),
             curves: (panel.frame.filter(|_| panel.hangs())).map(|f| self.theme.or_surface(f.color)),
+            reach: (0.0, 0.0),
+            sides,
         });
         let mut docks = vec![look.bar_dock(bar, size, shape)];
         docks.extend(
@@ -198,6 +209,45 @@ impl Shell {
             parent_at: (x as i32, y as i32),
         };
         Some(Place { docks, spec })
+    }
+
+    /// How far the ends of the bar whose edge is `bar` run on toward the
+    /// edges across them, as [`liquid::Bar::reach`] has it, from where the
+    /// cards on monitor `output` are drawn now: a card in a corner beside
+    /// the bar, hanging from it or from the edge across, takes that end to
+    /// its near side, and no further than the edge across. It follows the
+    /// cards rather than a spring of its own, as a stretched bar follows its
+    /// card, so that the end moves exactly as they do and never lags or
+    /// overshoots them.
+    pub(super) fn bar_reach(
+        &self,
+        output: OutputId,
+        bar: &liquid::Edge,
+        look: &liquid::Look,
+    ) -> (f32, f32) {
+        let Some(s) = bar.bar else {
+            return (0.0, 0.0);
+        };
+        let straight = s.straight();
+        let mut reach = (0.0f32, 0.0f32);
+        for p in self.cards_on(output).filter(|p| !p.is_passive()) {
+            let [p0, p1] = liquid::drawn_box(&p.edge, look, &p.pose());
+            let (u, v) = (bar.local((p0.x, p0.y)), bar.local((p1.x, p1.y)));
+            let (lo, hi) = (u.0.min(v.0), u.0.max(v.0));
+            let (near, far) = (u.1.min(v.1), u.1.max(v.1));
+            // Against the bar's edge, or over it, and grown out of it: the
+            // end draws back as the card leaves the edge, or folds into it,
+            // over as far as the bar is thick.
+            let t = s.thickness;
+            let held = (1.0 - smoothstep(0.0, t, near)) * smoothstep(0.0, t, far);
+            if let Some((side, _)) = s.sides[0] {
+                reach.0 = reach.0.max((straight.0 - lo.max(side)).max(0.0) * held);
+            }
+            if let Some((side, _)) = s.sides[1] {
+                reach.1 = reach.1.max((hi.min(side) - straight.1).max(0.0) * held);
+            }
+        }
+        reach
     }
 
     /// `card`, showing `content`, as the active card: in place of a loose
@@ -388,7 +438,11 @@ impl Shell {
             _ => self.hang(at.output, at.surface, at.middle, size),
         };
         match card {
-            Some(card) => {
+            Some(mut card) => {
+                // Its fold into the bar is its own.
+                if name == launcher::NAME {
+                    card.apart();
+                }
                 let card = self.show(card, Content::Widget(name));
                 // The launcher's list shows once something matches; until
                 // then its card holds the keyboard folded into the bar,

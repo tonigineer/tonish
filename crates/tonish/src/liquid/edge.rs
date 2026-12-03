@@ -31,7 +31,8 @@ pub struct Edge {
 /// a seam, which two surfaces drawn apart never quite do. The bar's own
 /// surface draws nothing meanwhile. A card too long for the bar stretches
 /// it: its ends run on along the edge until its sides are the card's, and
-/// draw back as the card folds or leaves.
+/// draw back as the card folds or leaves; or where the bar hangs, the bar
+/// becomes the card, as [`Dock::island`] has it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bar {
     /// Along the edge, the bar's ends.
@@ -53,6 +54,27 @@ pub struct Bar {
     /// The colour of those corners, where they belong to the frame, which
     /// may have its own.
     pub curves: Option<Rgba>,
+    /// Along the edge, how far its straight part runs on at each end past
+    /// its own, toward the edge across it there, while a card is in the
+    /// corner between the two: a bar shorter than its edge, the edge across
+    /// and the card would close off a pocket of wallpaper between them. Its
+    /// corner on the edge squares off over the first pixels, and its end
+    /// runs on from there. 0 at rest.
+    pub reach: (f32, f32),
+    /// Along the edge, where the edges across its ends are, as
+    /// [`Edge::across_end`] finds them, for a bar that hangs: as far as its
+    /// ends run on. An end that gets there runs on into that edge over its
+    /// line, one border wide, so that no line shows between the two. With
+    /// each, the radius of the frame's curve from what the bar hangs from
+    /// into it, and 0 without a frame.
+    pub sides: [Option<(f32, f32)>; 2],
+}
+
+impl Bar {
+    /// Along the edge, where its edge runs straight, between its corners.
+    pub fn straight(&self) -> (f32, f32) {
+        (self.ends.0 + self.rounded.0, self.ends.1 - self.rounded.1)
+    }
 }
 
 /// An edge a card can hang from, and where along it its middle may hang:
@@ -67,6 +89,11 @@ pub struct Dock {
     /// The edges across its start and its end, as [`Edge::across_end`]
     /// finds them.
     pub corners: [Option<Edge>; 2],
+    /// The card is longer than the bar that hangs from the frame or the
+    /// monitor's edge, which becomes the card rather than stretching to it
+    /// with the card below: one shape, hung from what the bar hangs from,
+    /// as [`Pose::island`](super::Pose::island) has it.
+    pub island: bool,
 }
 
 /// How far apart two edges may end and still meet in a corner: round the
@@ -140,6 +167,13 @@ impl Edge {
                 (-CORNER..=0.0).contains(&gap(o)) && near <= CORNER
             })
             .min_by(|a, b| gap(b).total_cmp(&gap(a)))
+    }
+
+    /// How far behind it what the bar it describes hangs from is: the
+    /// frame's inside, or the monitor's edge, which the bar's island hangs
+    /// from. None where it describes no bar, or one that doesn't hang.
+    pub(super) fn behind(&self) -> Option<f32> {
+        self.bar?.hangs.map(|(from, _)| from)
     }
 
     /// Moved `by` out toward the card.

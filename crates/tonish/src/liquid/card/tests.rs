@@ -1,7 +1,11 @@
 use super::*;
 use crate::config::Config;
 use crate::liquid::fixtures::{SIZE, bar, bottom, left};
+use crate::liquid::{Bar, Look, draw};
+use crate::testing::covered;
+use crate::theme::Theme;
 use engine::{Cursor, OutputId, Side, SurfaceId};
+use renderer::Scene;
 
 /// Below a bar 44 high along the top of a monitor 1920 × 1080, at 400.
 fn hanging() -> Card {
@@ -10,7 +14,18 @@ fn hanging() -> Card {
 
 /// `size` large, below that bar at `home`.
 fn hanging_at(home: f32, size: (f32, f32)) -> Card {
-    let spec = PopupSpec {
+    let dock = Dock {
+        edge: bar(),
+        range: (154.0, 1766.0),
+        corners: [None, None],
+        island: false,
+    };
+    Card::new(popup(), vec![dock], size, home, animation())
+}
+
+/// Over the whole monitor.
+fn popup() -> PopupSpec {
+    PopupSpec {
         parent: (OutputId(1), SurfaceId(0)),
         at: (0, 0),
         size: (1920, 1080),
@@ -18,13 +33,7 @@ fn hanging_at(home: f32, size: (f32, f32)) -> Card {
         on_demand: false,
         input: Vec::new(),
         parent_at: (0, 0),
-    };
-    let dock = Dock {
-        edge: bar(),
-        range: (154.0, 1766.0),
-        corners: [None, None],
-    };
-    Card::new(spec, vec![dock], size, home, animation())
+    }
 }
 
 /// The shipped motions, but for a neck that breaks 140 pixels out and a
@@ -235,6 +244,7 @@ fn a_free_card_docks_to_another_edge_it_is_let_go_near_without_a_jump() {
         edge: left,
         range: (150.0, 982.0),
         corners: [None, None],
+        island: false,
     });
     pull_off(&mut p);
     // The grip to where the card's left side is 40 from the frame's,
@@ -273,11 +283,13 @@ fn let_go_beside_the_left_side(to: (f32, f32), fast: bool) -> Card {
         edge: left,
         range: (164.0, 952.0),
         corners: [None, Some(bottom)],
+        island: false,
     });
     p.docks.push(Dock {
         edge: bottom,
         range: (178.0, 1742.0),
         corners: [Some(left), None],
+        island: false,
     });
     pull_off(&mut p);
     // Held by the grip on its top, 81 above its middle.
@@ -402,6 +414,7 @@ fn shorten(p: &mut Card) {
         edge: p.edge,
         range: p.dock,
         corners: [None, None],
+        island: false,
     }];
 }
 
@@ -591,4 +604,90 @@ fn the_grip_shows_the_hand() {
     assert_eq!(p.cursor((400.0, 150.0)), Cursor::Default);
     p.hold((400.0, 53.0));
     assert_eq!(p.cursor((400.0, 150.0)), Cursor::Grabbing);
+}
+
+// ── The bar's island ─────────────────────────────────────────────────────────
+
+/// Below a bar from 860 to 1060 that hangs from a frame 8 wide, 36 behind
+/// its edge at 44, too short for it: the bar's island, open.
+fn island() -> Card {
+    let edge = Edge {
+        straight: (860.0, 1060.0),
+        ..bar()
+    };
+    let shape = Bar {
+        ends: (860.0, 1060.0),
+        rounded: (0.0, 0.0),
+        back: (0.0, 0.0),
+        past: 0.0,
+        thickness: 44.0,
+        hangs: Some((36.0, 14.0)),
+        curves: None,
+        reach: (0.0, 0.0),
+        sides: [None, None],
+    };
+    let dock = Look::new(&Config::default()).bar_dock(edge, SIZE, Some(shape));
+    assert!(dock.island);
+    let mut p = Card::new(popup(), vec![dock], SIZE, 960.0, animation());
+    run(&mut p, 1.5);
+    p
+}
+
+/// Its top, where the grip is, on the frame's inside, and where it is
+/// held, 9 below that.
+const ISLAND_GRIP: (f32, f32) = (960.0, 8.0 + 9.0);
+
+/// Taken by its grip, it eases into the bar and a card hanging from the
+/// bar's edge below it, a frame at a time, and back into the island as
+/// it is let go there.
+#[test]
+fn gripped_the_island_lets_go_into_the_bar_and_the_card() {
+    let mut p = island();
+    assert_eq!(p.pose().island, 1.0);
+    assert_eq!(p.rect()[0].y, 8.0);
+    assert!(p.on_grip(ISLAND_GRIP));
+    p.hold(ISLAND_GRIP);
+    let mut tops = vec![p.rect()[0].y];
+    for _ in 0..30 {
+        p.step(1.0 / 60.0);
+        tops.push(p.rect()[0].y);
+    }
+    assert!(
+        tops.windows(2).all(|w| w[1] >= w[0] && w[1] - w[0] < 6.0),
+        "{tops:?}"
+    );
+    assert!(p.pose().island < 0.01, "{:?}", p.pose());
+    assert!((p.rect()[0].y - 44.0).abs() < 0.5, "{tops:?}");
+    p.release();
+    run(&mut p, 1.0);
+    assert_eq!(p.pose().island, 1.0);
+    assert_eq!(p.rect()[0].y, 8.0);
+}
+
+/// Pulled off by its grip, the card breaks free of the bar as any card,
+/// is never the island while it is free, and the bar draws back to its
+/// own ends behind it.
+#[test]
+fn pulled_off_the_island_breaks_free_and_the_bar_draws_back() {
+    let mut p = island();
+    p.hold(ISLAND_GRIP);
+    drag_steps(&mut p, ISLAND_GRIP, (960.0, 600.0), 30);
+    run(&mut p, 0.5);
+    assert!(p.out());
+    p.release();
+    run(&mut p, 1.5);
+    assert!(p.out() && p.pose().island == 0.0, "{:?}", p.pose());
+    assert!(p.rect()[0].y > 400.0, "{:?}", p.rect());
+    let (mut scene, look) = (Scene::new(), Look::new(&Config::default()));
+    let bar = p.bar().unwrap();
+    draw(
+        &mut scene,
+        &p.edge,
+        Some(&bar),
+        &look,
+        &p.pose(),
+        &Theme::builtin(),
+    );
+    assert!(covered(&scene, 861.0, 20.0) && covered(&scene, 1059.0, 20.0));
+    assert!(!covered(&scene, 859.0, 20.0) && !covered(&scene, 1061.0, 20.0));
 }

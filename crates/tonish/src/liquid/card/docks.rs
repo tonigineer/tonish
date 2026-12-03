@@ -331,6 +331,7 @@ impl Card {
                 edge: self.edge,
                 range: self.dock,
                 corners: self.corners,
+                island: false,
             },
             at,
         );

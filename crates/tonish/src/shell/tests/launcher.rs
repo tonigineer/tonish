@@ -269,6 +269,23 @@ fn the_launcher_never_moves() {
     assert!(folding(&shell, field));
 }
 
+/// On a bar too short for its card, which hangs from the frame, its card
+/// folds into the bar its own way, and is never the bar's island.
+#[test]
+fn on_a_short_bar_the_launcher_is_never_the_bar_s_island() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(
+        r#"return { widgets = { left = { "launcher" } },
+            bar = { length = 200, inverse_radius = 14 }, frame = { width = 8 } }"#,
+    );
+    shell.message("launcher open");
+    typing(&mut shell, "fi");
+    for _ in 0..30 {
+        play(&mut shell, 0.05);
+        assert_eq!(shell.popup.as_ref().unwrap().pose().island, 0.0);
+    }
+}
+
 #[test]
 fn vim_says_what_keeps_it_from_opening() {
     let _alone = alone();
