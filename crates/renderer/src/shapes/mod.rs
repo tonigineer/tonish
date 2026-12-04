@@ -20,6 +20,7 @@ mod rect;
 mod rim;
 mod rounded;
 mod sdf;
+mod slice;
 mod text;
 
 pub use arc::Arc;
@@ -34,6 +35,7 @@ pub use rect::Rect;
 pub use rim::{Joined, Rim};
 pub use rounded::RoundedRect;
 pub use sdf::{Bulge, Melt, Neck, Sdf, Sweep, Wave};
+pub use slice::Slice;
 pub use text::Text;
 
 use crate::scene::{Point, Rgba};
@@ -278,7 +280,7 @@ fn merged(a: Option<[f32; 2]>, b: Option<[f32; 2]>) -> Option<[f32; 2]> {
 mod tests {
     use super::fixtures::{
         arc, bitmap, broken, circle, fillet, liquid, pulled, rim, rim_line, rim_part, rounded,
-        square, text, uneven, waves, white,
+        slice, square, text, uneven, waves, white, wide_slice,
     };
     use super::*;
 
@@ -313,6 +315,9 @@ mod tests {
             ("pulled", Box::new(pulled())),
             ("arc", Box::new(arc())),
             ("broken pill", Box::new(broken())),
+            ("slice", Box::new(slice())),
+            ("wide slice", Box::new(wide_slice())),
+            ("outlined slice", Box::new(slice().outline(1.0, white()))),
             ("clipped square", Box::new(square().clip(cut()))),
             ("clipped text", Box::new(text().clip(cut()))),
             ("clipped bitmap", Box::new(bitmap().clip(cut()))),
@@ -463,7 +468,7 @@ mod tests {
     }
 
     #[test]
-    fn the_gpu_draws_every_shape_but_a_rim_and_an_outline_of_an_outline() {
+    fn the_gpu_draws_every_shape_but_a_rim_and_an_outline_of_an_outline_or_a_slice() {
         assert!(square().sdf().is_some());
         assert!(circle().sdf().is_some());
         assert!(square().outline(3.0, white()).sdf().is_some());
@@ -474,6 +479,7 @@ mod tests {
         assert!(fillet().sdf().is_some());
         assert!(liquid().sdf().is_some());
         assert!(arc().sdf().is_some() && broken().sdf().is_some());
+        assert!(slice().sdf().is_some() && wide_slice().sdf().is_some());
         assert!(
             circle()
                 .outline(2.0, white())
@@ -481,6 +487,8 @@ mod tests {
                 .sdf()
                 .is_none()
         );
+        // Whose sweep the shader would keep with round ends, as an arc's.
+        assert!(slice().outline(1.0, white()).sdf().is_none());
         // As its coverage, which no distance function describes.
         assert!(text().sdf().is_none() && text().coverage().is_some());
         // As its pixels, each of its own colour, through a window too.

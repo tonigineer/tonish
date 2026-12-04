@@ -3,7 +3,8 @@ machine, and their panels from the bar."""
 
 import re
 
-from harness import wait_for
+import pytest
+from harness import SURFACE, near, wait_for
 
 STATS = 'return { widgets = { right = { "system", "gpu", "clock" } } }'
 DISKS = 'return { widgets = { right = { "disks", "clock" } } }'
@@ -13,6 +14,12 @@ DISKS = 'return { widgets = { right = { "disks", "clock" } } }'
 SYSTEM = 'return { widgets = { left = {}, center = { "system" }, right = {} } }'
 ON_SYSTEM = (960, 22)
 ON_GRAPH = (960, 44 + 108)
+# The disks alone in the same place, the first drive's line 200 down their
+# panel, level with the button back of a page turned to from it.
+DISKS_ALONE = 'return { widgets = { left = {}, center = { "disks" }, right = {} } }'
+ON_DISKS = (960, 22)
+ON_FIRST_DRIVE = (800, 44 + 200)
+ON_BACK = (771, 44 + 200)
 
 
 def test_the_system_tells_its_cpu_and_memory_once_it_has_read_them_twice(desktop):
@@ -79,3 +86,40 @@ def test_shift_and_the_wheel_zoom_the_system_s_graph(desktops, monkeypatch):
         desktop.scroll(*ON_GRAPH, notches=-1)
     desktop.wait_for_log("graph zoomed")
     assert "widget=system" in desktop.logged(), desktop.logged()
+
+
+def card_bottom(desktop):
+    """Where the disks' card ends down the monitor, by its fill a few pixels
+    in from its left side, where nothing is drawn on it."""
+    px = desktop.pixels()
+    filled = [y for y in range(44, 1080) if near(px.at(746, y), SURFACE)]
+    return filled[-1] if filled else None
+
+
+def settled_bottom(desktop):
+    """Where the card ends once two screenshots a moment apart agree: its
+    graph slides on, so the panel is never still."""
+    seen = []
+
+    def settled():
+        seen.append(card_bottom(desktop))
+        return len(seen) > 1 and seen[-1] is not None and seen[-1] == seen[-2]
+
+    assert wait_for(settled, step=0.1), seen
+    return seen[-1]
+
+
+def test_a_click_on_a_drive_resizes_the_panel_to_what_it_holds(desktop):
+    desktop.configure(DISKS_ALONE)
+    told = re.compile(r"disk \d+% i/o \d+%|no disks")
+    assert wait_for(lambda: told.fullmatch(desktop.msg("disks")), 5)
+    if desktop.msg("disks") == "no disks":
+        pytest.skip("no filesystem on a drive here, as in a container")
+    desktop.click(*ON_DISKS, "BTN_LEFT")
+    desktop.wait_for_log("popup opened")
+    drives = settled_bottom(desktop)
+    # The count fills the pie in as it goes, and the card follows its lines.
+    desktop.click(*ON_FIRST_DRIVE, "BTN_LEFT")
+    assert wait_for(lambda: card_bottom(desktop) not in (drives, None)), drives
+    desktop.click(*ON_BACK, "BTN_LEFT")
+    assert wait_for(lambda: card_bottom(desktop) == drives), drives

@@ -7,11 +7,17 @@
 //! answers every read of it with a command to the drive, and drivetemp's
 //! reads reset some drives' timers to spin down, so that reading it every
 //! second could keep a drive from resting.
+//!
+//! The programs' reads and writes don't wait for a panel: the disks' graph
+//! names the program that read and wrote the most at each of its columns,
+//! a spike from before the panel opened too. A scan of `/proc/*/io` took
+//! about 2 ms here, with 84 of 624 processes readable as the user.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::ops::Range;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use tracing::warn;
@@ -29,7 +35,7 @@ use crate::widgets::graph::{self, End};
 pub(super) const KEPT: usize = 7200;
 /// How many of the programs that read and wrote the most the disks'
 /// panel lists.
-pub(super) const PROGRAMS: usize = 2;
+pub(super) const PROGRAMS: usize = 6;
 /// How long details stay wanted after a panel last asked for them, a
 /// little longer than the slowest pace, so that none goes missing.
 const DETAILS: Duration = Duration::from_secs(6);
@@ -340,9 +346,29 @@ struct Disks {
     /// Every drive's reads and writes together at each reading, in bytes
     /// a second, oldest first.
     history: VecDeque<(f32, f32)>,
+    /// The program that read and wrote the most at each of `history`'s
+    /// readings, where one did.
+    top_programs: VecDeque<Option<Program>>,
+    /// The programs' names that a reading kept holds, which a program
+    /// read again takes rather than a copy of its own.
+    names: HashSet<Arc<str>>,
     /// As the system's.
     taken: u64,
     at: Option<Instant>,
+}
+
+/// `name` as `names` holds it already, or held from now on. A program that
+/// stays the busiest for a while, as a build does, so takes the room of its
+/// name once rather than once a reading. The names no reading holds any
+/// longer go as a new one comes.
+fn shared_name(names: &mut HashSet<Arc<str>>, name: String) -> Arc<str> {
+    if let Some(n) = names.get(name.as_str()) {
+        return n.clone();
+    }
+    names.retain(|n| Arc::strong_count(n) > 1);
+    let n: Arc<str> = name.into();
+    names.insert(n.clone());
+    n
 }
 
 impl Disks {
@@ -405,10 +431,11 @@ impl Disks {
                 label,
             )
         });
-        let programs = seconds.zip(f.programs).map(|(s, programs)| {
+        let names = &mut self.names;
+        let programs: Option<Vec<Program>> = seconds.zip(f.programs).map(|(s, programs)| {
             (programs.into_iter().take(PROGRAMS))
                 .map(|(name, read, written)| Program {
-                    name,
+                    name: shared_name(names, name),
                     read: read as f32 / s,
                     written: written as f32 / s,
                 })
@@ -418,10 +445,13 @@ impl Disks {
             let read = drives.iter().map(|d| d.read).sum();
             let written = drives.iter().map(|d| d.written).sum();
             self.history.push_back((read, written));
+            let top = programs.as_ref().and_then(|p| p.first().cloned());
+            self.top_programs.push_back(top);
             self.taken += 1;
             self.at = Some(at);
             while self.history.len() > KEPT {
                 self.history.pop_front();
+                self.top_programs.pop_front();
             }
         }
         let fresh = DisksReading {
@@ -464,13 +494,15 @@ pub(crate) struct DisksReading {
     /// The drive holding `/` first, then by where their first filesystem
     /// is mounted, those with none last.
     pub drives: Vec<Drive>,
-    /// The programs that read and wrote the most over the last reading,
-    /// while a panel shows them; none before two readings with details,
-    /// and an empty list where none did.
+    /// The programs that read and wrote the most over the last reading;
+    /// none before two readings, and an empty list where none did.
     pub programs: Option<Vec<Program>>,
     /// Every drive's reads and writes together at the last readings, in
     /// bytes a second, `None` for those before the first, oldest first.
     pub history: Vec<Option<(f32, f32)>>,
+    /// The program that read and wrote the most at each of `history`'s
+    /// readings, `None` where none did and where `history` has none.
+    pub top_programs: Vec<Option<Program>>,
     /// As the system's.
     pub taken: u64,
     pub at: Option<Instant>,
@@ -486,6 +518,26 @@ impl DisksReading {
     pub fn busiest(&self) -> f32 {
         self.drives.iter().map(|d| d.busy).fold(0.0, f32::max)
     }
+
+    /// The program that read and wrote the most over `readings` of
+    /// `history`, as far as their top programs tell, with its highest rates
+    /// over them, as a column of the graph shows its readings' highest.
+    pub fn top_program(&self, readings: Range<usize>) -> Option<Program> {
+        // Each name's highest rates, and its bytes a second summed.
+        let mut seen: Vec<(Program, f32)> = Vec::new();
+        for p in self.top_programs.get(readings)?.iter().flatten() {
+            match seen.iter_mut().find(|(q, _)| q.name == p.name) {
+                Some((q, sum)) => {
+                    (q.read, q.written) = (q.read.max(p.read), q.written.max(p.written));
+                    *sum += p.read + p.written;
+                }
+                None => seen.push((p.clone(), p.read + p.written)),
+            }
+        }
+        (seen.into_iter())
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(p, _)| p)
+    }
 }
 
 /// A filesystem on a drive.
@@ -497,11 +549,11 @@ pub(crate) struct Filesystem {
     pub space: Space,
 }
 
-/// A program's reads and writes over the last reading, in bytes a second,
-/// all its processes' together.
+/// A program's reads and writes over a reading, in bytes a second, all its
+/// processes' together.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Program {
-    pub name: String,
+    pub name: Arc<str>,
     pub read: f32,
     pub written: f32,
 }
@@ -567,11 +619,16 @@ pub(super) fn disks(n: usize, end: End) -> DisksReading {
     if let Some(r) = PRETENDED.with_borrow(Clone::clone) {
         return r;
     }
-    with(|s| DisksReading {
-        history: graph::window(&s.disks.history, s.disks.taken, n, end.of(s.disks.taken)),
-        taken: s.disks.taken,
-        at: s.disks.at,
-        ..s.disks.now.clone()
+    with(|s| {
+        let (taken, end) = (s.disks.taken, end.of(s.disks.taken));
+        let top_programs = graph::window(&s.disks.top_programs, taken, n, end);
+        DisksReading {
+            history: graph::window(&s.disks.history, taken, n, end),
+            top_programs: top_programs.into_iter().map(Option::flatten).collect(),
+            taken,
+            at: s.disks.at,
+            ..s.disks.now.clone()
+        }
     })
 }
 
@@ -713,38 +770,137 @@ mod tests {
         assert_eq!(order, ["nvme2n1", "nvme1n1", "nvme0n1", "sda"]);
     }
 
-    /// In bytes a second over the reading's while, two at most, the most
+    /// In bytes a second over the reading's while, six at most, the most
     /// first as the reader gives them; none before two readings.
     #[test]
-    fn the_programs_bytes_become_rates_two_at_most() {
+    fn the_programs_bytes_become_rates_six_at_most() {
         let with = |programs| DiskFiles {
             programs,
             ..reading(vec![on("/", "a", 1, 1)], vec![drive("a", 0, 0, 0)])
         };
-        let named = vec![
-            ("cargo".to_owned(), 2_000, 1_000),
-            ("firefox".to_owned(), 100, 0),
-            ("rustc".to_owned(), 50, 50),
-        ];
+        let named: Vec<(String, u64, u64)> = (0..8)
+            .map(|k| (format!("p{k}"), 2_000 - 200 * k, 100))
+            .collect();
         let mut d = Disks::default();
         let t = Instant::now();
         d.feed(with(Some(named.clone())), t);
         assert_eq!(d.now.programs, None, "no while to divide by yet");
         d.feed(with(Some(named)), t + Duration::from_secs(2));
-        let program = |name: &str, read, written| Program {
-            name: name.into(),
-            read,
-            written,
+        let rates: Vec<(String, f32, f32)> = (d.now.programs.unwrap().into_iter())
+            .map(|p| (p.name.to_string(), p.read, p.written))
+            .collect();
+        let six: Vec<(String, f32, f32)> = (0..6)
+            .map(|k| (format!("p{k}"), 1_000.0 - 100.0 * k as f32, 50.0))
+            .collect();
+        assert_eq!(rates, six);
+    }
+
+    /// The disks' reading of `sectors` read since boot, and `programs` as
+    /// the reader gives them.
+    fn read_by(sectors: u64, programs: Vec<(String, u64, u64)>) -> DiskFiles {
+        DiskFiles {
+            programs: Some(programs),
+            ..reading(vec![on("/", "a", 1, 1)], vec![drive("a", sectors, 0, 0)])
+        }
+    }
+
+    /// Beside the reading it was the busiest at, as long as the history
+    /// keeps that reading, and at that reading's place in the window a
+    /// graph asks for; none where none read or wrote.
+    #[test]
+    fn the_top_program_is_kept_and_let_go_with_its_reading() {
+        let names = ["cargo", "zen", "steam"];
+        let mut d = Disks::default();
+        let t = Instant::now();
+        let mut sectors = 0;
+        for k in 0..KEPT as u64 + 30 {
+            // A program that read all the drive did, each reading another
+            // amount, so that a reading tells its own program apart.
+            let delta = k % 7 + 1;
+            sectors += delta;
+            let programs = match k % 5 {
+                4 => Vec::new(),
+                _ => vec![(names[k as usize % 3].to_owned(), delta * 512, 0)],
+            };
+            d.feed(read_by(sectors, programs), t + Duration::from_secs(k));
+        }
+        assert_eq!((d.history.len(), d.top_programs.len()), (KEPT, KEPT));
+        let aligned = |history: &[Option<(f32, f32)>], tops: &[Option<Program>]| {
+            assert_eq!(history.len(), tops.len());
+            let mut none = 0;
+            for (h, top) in history.iter().zip(tops) {
+                match top {
+                    Some(p) => assert_eq!(Some(p.read), h.map(|h| h.0)),
+                    None => none += 1,
+                }
+            }
+            assert!(none > 0 && none < history.len() / 4, "{none}");
         };
-        assert_eq!(
-            d.now.programs,
-            Some(vec![
-                program("cargo", 1_000.0, 500.0),
-                program("firefox", 50.0, 0.0)
-            ])
-        );
-        d.feed(with(None), t + Duration::from_secs(4));
-        assert_eq!(d.now.programs, None, "no panel asks for them");
+        let history: Vec<_> = d.history.iter().copied().map(Some).collect();
+        let tops: Vec<_> = d.top_programs.iter().cloned().collect();
+        aligned(&history, &tops);
+        with(|s| s.disks = d);
+        let r = disks(60, End::Behind(10));
+        aligned(&r.history, &r.top_programs);
+    }
+
+    /// One name for every reading it was the busiest at, rather than a copy
+    /// each, and let go of once no reading kept has it.
+    #[test]
+    fn a_program_busiest_at_many_readings_takes_its_name_once() {
+        let mut d = Disks::default();
+        let t = Instant::now();
+        let feed = |d: &mut Disks, k: u64, name: &str| {
+            let programs = vec![(name.to_owned(), 512, 0)];
+            d.feed(read_by(k, programs), t + Duration::from_secs(k));
+        };
+        for k in 0..10 {
+            feed(&mut d, k, "cargo");
+        }
+        let names: Vec<Arc<str>> = (d.top_programs.iter())
+            .map(|p| p.as_ref().unwrap().name.clone())
+            .collect();
+        assert_eq!(names.len(), 9);
+        assert!(names.iter().all(|n| Arc::ptr_eq(n, &names[0])));
+        drop(names);
+        assert_eq!(d.names.len(), 1);
+        for k in 10..10 + KEPT as u64 {
+            feed(&mut d, k, "zen");
+        }
+        feed(&mut d, 10 + KEPT as u64, "steam");
+        let mut kept: Vec<&str> = d.names.iter().map(|n| &**n).collect();
+        kept.sort();
+        assert_eq!(kept, ["steam", "zen"]);
+    }
+
+    /// The one whose rates at the readings it was the busiest at add up to
+    /// the most, with its highest rates among them, as a column's totals
+    /// are its readings' highest.
+    #[test]
+    fn a_column_names_the_program_with_the_most_over_its_readings() {
+        let program = |name: &str, read, written| {
+            Some(Program {
+                name: name.into(),
+                read,
+                written,
+            })
+        };
+        let r = DisksReading {
+            top_programs: vec![
+                program("cargo", 10.0, 0.0),
+                program("zen", 6.0, 0.0),
+                None,
+                program("zen", 5.0, 1.0),
+                program("cargo", 1.0, 0.0),
+            ],
+            ..DisksReading::default()
+        };
+        let named = |readings| r.top_program(readings).map(|p| (p.name, p.read, p.written));
+        // Busier than cargo at no one reading, but over them all.
+        assert_eq!(named(0..5), Some(("zen".into(), 6.0, 1.0)));
+        assert_eq!(named(0..1), Some(("cargo".into(), 10.0, 0.0)));
+        assert_eq!(named(2..3), None, "none did");
+        assert_eq!(named(4..9), None, "past what is kept");
     }
 
     #[test]

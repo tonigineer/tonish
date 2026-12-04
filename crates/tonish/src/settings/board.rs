@@ -510,6 +510,7 @@ fn draw_plot(
         &mut s,
         frame,
         &said,
+        &[],
         &[(value, primary)],
         face,
         lit.is_none(),

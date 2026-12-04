@@ -55,9 +55,13 @@ impl<S: Shape> Shape for Outline<S> {
     }
 
     /// The shader folds the distance once, so an outline of an outline is
-    /// left to the CPU.
+    /// left to the CPU, and so is one of a [`Slice`](super::Slice), which the
+    /// shader would take for an [`Arc`](super::Arc).
     fn sdf(&self) -> Option<Sdf> {
-        let sdf = self.shape.sdf().filter(|s| s.outline == 0.0)?;
+        let sdf = self
+            .shape
+            .sdf()
+            .filter(|s| s.outline == 0.0 && s.sweep.is_none())?;
         Some(Sdf {
             outline: self.width,
             ..sdf

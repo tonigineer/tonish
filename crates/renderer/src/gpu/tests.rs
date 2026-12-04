@@ -250,6 +250,11 @@ fn the_gpu_draws_bitmaps_where_the_cpu_does_between_other_shapes() {
             0.8,
         )));
         scene.shapes.push(random_shape(&mut dice, logical));
+        // As in the random scenes, where a shape the GPU has no form for
+        // sends the scene to the CPU.
+        scene
+            .shapes
+            .retain(|s| s.sdf().is_some() || s.pixels().is_some());
         gpu.assert_close(scale, &scene.shapes);
         // Again, from the texture the first frame left.
         gpu.assert_close(scale, &scene.shapes);

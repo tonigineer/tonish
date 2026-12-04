@@ -548,7 +548,15 @@ fn uptime_stats(
     } else {
         color
     };
-    graph::readout(s, frame, &said, &[(value, ink)], Family::Sans.into(), false);
+    graph::readout(
+        s,
+        frame,
+        &said,
+        &[],
+        &[(value, ink)],
+        Family::Sans.into(),
+        false,
+    );
 
     // Three figures side by side, each its value large and bold over what
     // it is, small, with a faint rule between two; the longest uptime, the

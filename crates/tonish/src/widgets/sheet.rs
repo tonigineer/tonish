@@ -5,12 +5,16 @@
 //! their top, rows, tiles that group what belongs together, and the shadow
 //! under a card.
 
+use std::cell::RefCell;
+use std::time::{Duration, Instant};
+
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape, Window};
 
 use super::{Align, Pen, grown};
 use crate::fonts::Family;
 use crate::icons::symbols::Symbol;
 use crate::looks;
+use crate::motion::ease;
 
 /// At the shipped size: a panel's width, and the room in from its sides.
 pub(crate) const WIDTH: f32 = 300.0;
@@ -19,6 +23,9 @@ pub(crate) const INSET: f32 = 20.0;
 /// name and value, at the shipped size.
 const NAME: f32 = 10.5;
 const UNDER: f32 = 9.5;
+/// How far in from a figure's left its name starts, past its dot, at the
+/// shipped size.
+const NAME_IN: f32 = 11.0;
 pub(crate) const ROW: f32 = 11.0;
 /// At the shipped size, where the heading with a badge ends.
 pub(crate) const HEADER: f32 = 64.0;
@@ -72,7 +79,7 @@ pub(crate) const BAND_ALONE: f32 = 64.0;
 pub(crate) const PAIR_TITLE: f32 = 24.0;
 pub(crate) const PAIR_SUBTITLE: f32 = 39.0;
 const PAIR_LINE: f32 = 12.0;
-const PAIR_NAME: f32 = 24.0;
+pub(crate) const PAIR_NAME: f32 = 24.0;
 const PAIR_FIGURE: f32 = 44.0;
 pub(crate) const PAIR_UNDER: f32 = 61.0;
 pub(crate) const PAIR_GRAPH: (f32, f32) = (BAND, 142.0);
@@ -94,6 +101,13 @@ pub(crate) fn pair_graph(p0: Point, size: f32) -> [Point; 2] {
         Point::new(p0.x + g(INSET), p0.y + g(PAIR_GRAPH.0)),
         Point::new(p0.x + g(PAIR_WIDTH - INSET), p0.y + g(PAIR_GRAPH.1)),
     ]
+}
+
+/// Where figure `i` on the band of a panel of two figures is across, from
+/// where to where, at the shipped size.
+pub(crate) fn pair_figure_across(i: usize) -> [f32; 2] {
+    let x = INSET + PAIR_TITLE_W + PAIR_APART + (PAIR_FIGURE_W + PAIR_APART) * i as f32;
+    [x, x + PAIR_FIGURE_W]
 }
 
 /// Whether `at` is on `rect`.
@@ -189,9 +203,21 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
             r: self.g(3.0),
             color: self.faded(color),
         });
-        let at = self.at(x + self.g(11.0), y);
+        let at = self.at(x + self.g(NAME_IN), y);
         self.pen
             .write(self.scene, name, at, Align::Start, size, ink);
+    }
+
+    /// A chevron after `name`, figure `i`'s on the band, which says that a
+    /// press on the figure turns to a page of its own, as a drive's says on
+    /// the disks' panel.
+    pub fn figure_opens(&mut self, i: usize, name: &str) {
+        let [x, _] = self.pair_figure(i);
+        let size = self.g(NAME);
+        let end = x + self.g(NAME_IN) + self.pen.width(name, size);
+        let middle = self.pen.capitals(self.p0.y + self.g(PAIR_NAME), size);
+        let (at, ink) = (Point::new(end + self.g(8.0), middle), self.ink(0.45));
+        (self.pen).icon(self.scene, Symbol::ChevronRight, at, self.g(9.0), ink);
     }
 
     /// What says more under a figure, at `x` on line `y`, cut to `room`.
@@ -306,13 +332,7 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
 
     /// Where figure `i` on the band is across, from where to where.
     pub fn pair_figure(&self, i: usize) -> [f32; 2] {
-        let (room, wide, apart) = (
-            self.g(PAIR_TITLE_W),
-            self.g(PAIR_FIGURE_W),
-            self.g(PAIR_APART),
-        );
-        let x = self.left() + room + apart + (wide + apart) * i as f32;
-        [x, x + wide]
+        pair_figure_across(i).map(|x| self.p0.x + self.g(x))
     }
 
     /// Row cell `k` under the rule of a panel of two figures, from line
@@ -461,6 +481,52 @@ pub(crate) fn clip(scene: &mut Scene, rect: [Point; 2], fade: [f32; 4]) -> Optio
 
 /// How far a page slides as it turns, at the shipped size.
 const TURN_SLIDE: f32 = 56.0;
+/// How long a page takes to turn.
+pub(crate) const TURN: Duration = Duration::from_millis(280);
+
+/// The page a panel showed before, while the one turned to slides in.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Turning<P>(RefCell<Option<(P, Instant)>>);
+
+impl<P: Clone> Turning<P> {
+    pub fn new() -> Self {
+        Self(RefCell::new(None))
+    }
+
+    /// A page slides in from now, in place of `from`.
+    pub fn start(&self, from: P) {
+        self.0.replace(Some((from, Instant::now())));
+    }
+
+    /// The page it turns from while it does, and how far the turn has come,
+    /// from 0 to 1, eased.
+    pub fn now(&self) -> (Option<P>, f32) {
+        let turned = self.0.borrow();
+        let Some((from, at)) = &*turned else {
+            return (None, 1.0);
+        };
+        let e = ease(at.elapsed().as_secs_f32() / TURN.as_secs_f32());
+        ((e < 1.0).then(|| from.clone()), e)
+    }
+
+    /// Whether a page is on its way in.
+    pub fn turns(&self) -> bool {
+        (self.0.borrow().as_ref()).is_some_and(|(_, at)| at.elapsed() < TURN)
+    }
+
+    /// The page turned to is all there at once, as once the panel closed.
+    pub fn end(&self) {
+        self.0.replace(None);
+    }
+
+    /// The turn as though `by` had passed since it started, for the tests.
+    #[cfg(test)]
+    pub fn pass(&self, by: Duration) {
+        if let Some((_, at)) = self.0.borrow_mut().as_mut() {
+            *at -= by;
+        }
+    }
+}
 
 /// Pages turning in `window`, as under the updates' tabs and the network's
 /// tiles, `e` of the way from 0 to 1: the page before, which `old` draws,
@@ -853,6 +919,30 @@ mod tests {
         );
         assert_eq!(badge.center, Point::new(INSET + 18.0, 36.0));
         assert_eq!((badge.side, badge.color), (20.0, accent));
+    }
+
+    /// The page it turns from is drawn, and frames asked for, until the
+    /// turn's time is up, and then neither, without the panel ending it.
+    #[test]
+    fn a_page_s_turn_ends_once_it_is_all_there() {
+        let turning = Turning::new();
+        assert_eq!(turning.now(), (None, 1.0));
+        assert!(!turning.turns());
+        turning.start("drives");
+        assert!(turning.turns());
+        let (from, e) = turning.now();
+        assert_eq!(from, Some("drives"));
+        assert!(e < 0.1, "{e}");
+        turning.pass(TURN / 2);
+        let (from, e) = turning.now();
+        assert_eq!(from, Some("drives"));
+        assert!(e > 0.5 && e < 1.0, "eased: {e}");
+        turning.pass(TURN / 2);
+        assert_eq!(turning.now(), (None, 1.0));
+        assert!(!turning.turns());
+        turning.start("programs");
+        turning.end();
+        assert_eq!(turning.now(), (None, 1.0), "ended as the panel closes");
     }
 
     /// On a panel with a heading and on one of two figures alike, though

@@ -139,7 +139,7 @@ fn point_at(w: &Updater, i: usize) -> Point {
 fn settle(w: &Updater) {
     let ago = |d: Duration| Instant::now().checked_sub(d).unwrap();
     let ended = |since: Option<Instant>| since.map(|_| ago(MOTION));
-    w.turned.set(w.turned.get().map(|(p, _)| (p, ago(MOTION))));
+    w.turned.pass(MOTION);
     w.viewed.set(ended(w.viewed.get()));
     for s in &w.scrolls {
         let (from, since) = s.from.get();
@@ -467,7 +467,7 @@ fn a_press_on_a_tab_slides_to_its_page() {
     draw(&w, None);
     assert_eq!(press(&w, Hit::Tab(Page::News)), Pressed::Redraw);
     assert_eq!(w.page.get(), Page::News);
-    assert!(matches!(w.turned.get(), Some((Page::Packages, _))));
+    assert_eq!(w.turned.now().0, Some(Page::Packages));
     assert!(w.moving());
     settle(&w);
     assert!(!w.moving());
@@ -476,7 +476,7 @@ fn a_press_on_a_tab_slides_to_its_page() {
     assert!(!w.moving());
     press(&w, Hit::Tab(Page::Packages));
     assert_eq!(w.page.get(), Page::Packages);
-    assert!(matches!(w.turned.get(), Some((Page::News, _))));
+    assert_eq!(w.turned.now().0, Some(Page::News));
 }
 
 /// With the news off, the panel is the packages alone, without tabs,

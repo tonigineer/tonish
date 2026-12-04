@@ -9,7 +9,6 @@
 //! page leaves it.
 
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
 
 use renderer::{Point, Rgba, RoundedRect, Shape};
 
@@ -19,7 +18,6 @@ use super::vpn::{self, State, Vpns};
 use super::{Network, connection};
 use crate::fonts::Family;
 use crate::icons::symbols::Symbol;
-use crate::motion::ease;
 use crate::sync::lock;
 use crate::units;
 use crate::widgets::Align;
@@ -44,8 +42,6 @@ const SEEN: f32 = 3.5;
 /// Where a page starts and ends down the panel, at the shipped size.
 pub(super) const TOP: f32 = BAND + TILES + SPACE;
 pub(super) const BOTTOM: f32 = TOP + TITLE + FIELD + SEEN * ROW + TILE_FOOT;
-/// How long a page takes to slide in.
-const TURN: Duration = Duration::from_millis(280);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Page {
@@ -162,23 +158,8 @@ impl Network {
     pub(super) fn turn(&self, page: Page) {
         let before = std::mem::replace(&mut *lock(&PAGE), page);
         if before != page {
-            self.turned.set(Some((before, Instant::now())));
+            self.turned.start(before);
         }
-    }
-
-    /// How far the turn to the page shown has come, from 0 to 1, and the
-    /// page it turns from while it does.
-    fn turning(&self) -> (Option<Page>, f32) {
-        let Some((from, at)) = self.turned.get() else {
-            return (None, 1.0);
-        };
-        let e = ease(at.elapsed().as_secs_f32() / TURN.as_secs_f32());
-        ((e < 1.0).then_some(from), e)
-    }
-
-    /// Whether a page is on its way in.
-    pub(super) fn turns(&self) -> bool {
-        self.turning().0.is_some()
     }
 
     /// What a press at `x`, `y` across and down the panel at the shipped
@@ -215,7 +196,7 @@ impl Network {
         let title = (Self::symbol(&seen.net), "Network", Some(route.as_str()));
         let big = s.g(sheet::PAIR_BIG);
         s.band(title, &pair, Family::Sans.into(), big);
-        let (from, e) = self.turning();
+        let (from, e) = self.turned.now();
         let page = page();
         for p in Page::ALL {
             let shown = if p == page {
@@ -538,11 +519,11 @@ mod tests {
         for p in [Page::Connection, Page::Tailscale, Page::Vpn] {
             assert_eq!(press(&w, Hit::Tile(p)), Pressed::Redraw);
             assert_eq!(page(), p);
-            assert!(w.turns(), "{p:?} slides in");
+            assert!(w.turned.turns(), "{p:?} slides in");
         }
-        w.turned.set(None);
+        w.turned.end();
         press(&w, Hit::Tile(Page::Vpn));
-        assert!(!w.turns(), "the page open stays");
+        assert!(!w.turned.turns(), "the page open stays");
         assert!(nm::tests::acted().is_empty());
         assert!(vpn::tests::acted().is_empty());
         assert!(tailscale::tests::acted().is_empty());
@@ -613,7 +594,7 @@ mod tests {
         assert_eq!(size.1, w.g(HEIGHT));
         for p in Page::ALL {
             press(&w, Hit::Tile(p));
-            w.turned.set(None);
+            w.turned.end();
             assert_eq!(w.panel_size(), size, "{p:?}");
             let lowest = with_pen(|pen| {
                 let mut scene = Scene::new();
