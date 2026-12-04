@@ -19,7 +19,7 @@ use crate::config::{Config, Motion};
 use crate::hang::Edges;
 use crate::hyprland::Columns;
 use crate::liquid::Edge;
-use crate::liquid::badge::Badge;
+use crate::liquid::badge::{Badge, into_edge};
 use crate::motion::{Spring, smoothstep};
 use crate::widgets::Pen;
 use crate::widgets::hover::DROP_TEXT;
@@ -138,7 +138,8 @@ pub(crate) struct Look {
     /// How far the picture's middle is along the bar from the widget's.
     offset: f32,
     /// Its far corners and the concave ones it hangs from the bar with, as
-    /// the hovers' badges have them, cut to its depth.
+    /// the hovers' badges have them, and the bar's line, which runs on round
+    /// it, cut to its depth.
     edges: Edges,
 }
 
@@ -148,7 +149,7 @@ impl Look {
         let edges = Edges {
             radii: [c.hover.radius; 4],
             inverse_radius: c.hover.inverse_radius,
-            border: 0.0,
+            border: c.border,
         };
         let depth = (2.0 * ACROSS + DASH) * k;
         let side = layout.side * k;
@@ -288,15 +289,14 @@ pub(crate) fn draw(
     let (a0, a1) = hang.ends(look);
     let grow = tab.spring.value;
     let deep = look.depth() * grow.max(0.0);
-    let radius = look.edges.radii[0];
+    let (radius, line) = (look.edges.radii[0], look.edges.border);
     let badge = Badge {
         along: (a0, a1),
-        // Deep enough into the bar that its corners there hide in it.
-        across: (-(radius + 1.0), deep),
+        across: (-into_edge(radius, line), deep),
         radius,
         blend: look.edges.inverse_radius.min(deep),
     };
-    scene.push(badge.liquid(edge, 0.0, -edge.overlap, fill));
+    badge.draw(scene, edge, line, -edge.overlap, fill, pen.theme.outline);
     let fade = smoothstep(DROP_TEXT.0, DROP_TEXT.1, grow);
     if fade <= 0.0 {
         return;
@@ -421,17 +421,34 @@ mod tests {
         t
     }
 
-    /// Its look, where it hangs under widget `l` in the middle of which is
-    /// [`WIDGET`] along the bar, and its surface.
+    /// [`placed_in`] under the shipped settings.
     fn placed(l: &Layout, t: &Tab) -> (Look, Hang, SurfaceSpec) {
-        let look = Look::new(&Config::default(), l, t);
-        let hang = Hang::new(edge(), WIDGET, &look);
+        placed_in(&Config::default(), l, t)
+    }
+
+    /// Its look under the settings `config`, where it hangs under widget
+    /// `l` in the middle of which is [`WIDGET`] along the bar, and its
+    /// surface. It covers the bar's line where they join, as the shell hangs
+    /// it.
+    fn placed_in(config: &Config, l: &Layout, t: &Tab) -> (Look, Hang, SurfaceSpec) {
+        let look = Look::new(config, l, t);
+        let bar = Edge {
+            overlap: config.border.ceil(),
+            ..edge()
+        };
+        let hang = Hang::new(bar, WIDGET, &look);
         (look, hang, surface(&look, &hang))
     }
 
-    /// What the tab draws on its surface, and what the CPU draws of it.
+    /// [`drawing_in`] under the shipped settings.
     fn drawing(l: &Layout, t: &Tab) -> (Scene, Picture) {
-        let (look, hang, spec) = placed(l, t);
+        drawing_in(&Config::default(), l, t)
+    }
+
+    /// What the tab draws on its surface under the settings `config`, and
+    /// what the CPU draws of it.
+    fn drawing_in(config: &Config, l: &Layout, t: &Tab) -> (Scene, Picture) {
+        let (look, hang, spec) = placed_in(config, l, t);
         let size = (spec.size.0 as f32, spec.size.1 as f32);
         let mut scene = Scene::new();
         let fill = Theme::builtin().surface;
@@ -568,6 +585,53 @@ mod tests {
         let blend = blend as usize;
         fading((start - blend..start).rev().collect());
         fading((end..end + blend).collect());
+    }
+
+    /// Across its far side and round both its ends, where its concave
+    /// corners turn into its far ones, half its depth out, round the fill,
+    /// which covers the bar's line where the tab joins the bar: with square
+    /// corners too, which leave the fill nothing to melt into the bar with,
+    /// deep as the line is.
+    #[test]
+    fn with_a_border_the_bar_s_line_runs_round_the_tab() {
+        let opaque = |c: Rgba| [c.r, c.g, c.b, 255];
+        let theme = Theme::builtin();
+        let (outline, fill) = (opaque(theme.outline), opaque(theme.surface));
+        let (l, t) = (layout(false), out(columns(4, 1, 2)));
+        let shipped = Config::default().hover;
+        for (radius, inverse) in [(shipped.radius, shipped.inverse_radius), (0.0, 0.0)] {
+            let mut c = Config {
+                border: 2.0,
+                ..Config::default()
+            };
+            (c.hover.radius, c.hover.inverse_radius) = (radius, inverse);
+            let (_, p) = drawing_in(&c, &l, &t);
+            let (look, hang, spec) = placed_in(&c, &l, &t);
+            let (a0, a1) = hang.ends(&look);
+            let (left, deep) = (spec.margin.3 as f32, look.depth());
+            // Across from the bar's edge, as far down the surface as the
+            // bar's line it covers.
+            let at = |along: f32, across: f32| {
+                let (x, y) = (
+                    (along - left) as usize,
+                    (across + hang.edge.overlap) as usize,
+                );
+                let i = (y * p.w as usize + x) * 4;
+                [p.px[i], p.px[i + 1], p.px[i + 2], p.px[i + 3]]
+            };
+            let middle = (a0 + a1) / 2.0;
+            assert_eq!(at(middle, deep - 1.0), outline, "its far side, {radius}");
+            for along in [a0 + 1.0, a1 - 1.0] {
+                let px = at(along, deep / 2.0);
+                assert_eq!(px, outline, "its end at {along}, {radius}");
+            }
+            for across in [-1.5, -0.5, 0.5] {
+                for along in [a0 + 3.0, middle, a1 - 3.0] {
+                    let px = at(along, across);
+                    assert_eq!(px, fill, "{along}, {across}, {radius}");
+                }
+            }
+        }
     }
 
     /// Its box swells out of the bar first, and the dashes fade in once it

@@ -19,7 +19,7 @@ use crate::fonts::{Family, Fonts};
 use crate::hang::Edges;
 use crate::icons::symbols::Symbol;
 use crate::liquid::Edge;
-use crate::liquid::badge::{Badge, underline};
+use crate::liquid::badge::{Badge, into_edge, underline};
 use crate::motion::smoothstep;
 use crate::theme::Theme;
 
@@ -386,16 +386,9 @@ pub(crate) fn draw_badge(
     let e = edges(look, border).fit(depth, edge.side);
     let (radius, line) = (e.radii[0], e.border);
     let curves = e.inverse_radius.min(room).max(0.0);
-    // Deep enough into the bar that the box's corners there hide in it,
-    // and that the fill a line's width in still reaches past the line, as
-    // a panel's card reaches into the bar.
-    let into = radius.max(line) + line + 1.0;
+    let into = into_edge(radius, line);
     // The fill covers the bar's line where they join, from as deep in the
-    // bar as the edge's overlap. The line round the badge reaches in only
-    // as deep as the bar's line, which it joins at the concave corners:
-    // from the fill's depth, its antialiased edge showed through the
-    // fill's where both stop between two pixels, as a faint line across
-    // the badge at a scale such as 1.35.
+    // bar as the edge's overlap.
     let (cover, fill) = (-edge.overlap, t.surface);
     // What it says, laid out at its full size, so that it never reflows,
     // and cut to where the badge shows.
@@ -412,10 +405,7 @@ pub(crate) fn draw_badge(
                 radius,
                 blend: curves.min(deep),
             };
-            if line > 0.0 {
-                scene.push(badge.liquid(edge, 0.0, -line, t.outline));
-            }
-            scene.push(badge.liquid(edge, line, cover, fill));
+            badge.draw(scene, edge, line, cover, fill, t.outline);
             let shows = edge.rect((start, near), (end, near + deep));
             (shows, rest, smoothstep(DROP_TEXT.0, DROP_TEXT.1, grow))
         }

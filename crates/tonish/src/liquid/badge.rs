@@ -1,5 +1,6 @@
-//! A box melted into an edge, without a card's life: a hover's badge under
-//! the bar, and the sound's indicator out of the monitor's right edge.
+//! A box melted into an edge, without a card's life: a hover's badge, the
+//! layout's tab and the notifications' column under the bar, and the sound's
+//! indicator out of the monitor's right edge.
 
 use renderer::{Liquid, Rgba, RoundedRect, Scene};
 
@@ -55,6 +56,28 @@ impl Badge {
         }
     }
 
+    /// Its line, `line` wide, where it has one, round its fill, which shows
+    /// from `cover` across the edge, over the line of what it hangs from.
+    /// The line reaches into what it hangs from only as deep as that one's
+    /// own line, which it joins at the concave corners: from the fill's
+    /// depth, its antialiased edge showed through the fill's where both stop
+    /// between two pixels, as a faint line across the badge at a scale such
+    /// as 1.35.
+    pub fn draw(
+        &self,
+        scene: &mut Scene,
+        edge: &Edge,
+        line: f32,
+        cover: f32,
+        fill: Rgba,
+        outline: Rgba,
+    ) {
+        if line > 0.0 {
+            scene.push(self.liquid(edge, 0.0, -line, outline));
+        }
+        scene.push(self.liquid(edge, line, cover, fill));
+    }
+
     /// Grown `by` on every side, for a round of its shadow, and moved
     /// along and across the edge, but no nearer the edge on its near side,
     /// whose corners would show out of what it hangs from.
@@ -69,6 +92,14 @@ impl Badge {
             blend: self.blend,
         }
     }
+}
+
+/// How deep a badge rounded `radius`, with a line `line` wide, reaches into
+/// what it hangs from: deep enough that its corners there hide in it, and
+/// that the fill a line's width in still reaches past that one's line, which
+/// it covers where they join, as a panel's card reaches into the bar.
+pub(crate) fn into_edge(radius: f32, line: f32) -> f32 {
+    radius.max(line) + line + 1.0
 }
 
 /// An underlined badge's line, a pixel in from its sides, from the edge to

@@ -20,7 +20,7 @@ use crate::config::{Config, IndicatorPlace, LineEdge, Motion, Paint, SoundLine};
 use crate::fonts::{Family, Fonts};
 use crate::hang::Edges;
 use crate::liquid::Edge;
-use crate::liquid::badge::Badge;
+use crate::liquid::badge::{Badge, into_edge};
 use crate::motion::{Spring, smoothstep};
 use crate::theme::Theme;
 use crate::units::volume;
@@ -1087,20 +1087,13 @@ fn draw_columns(
     let fill = look.frame.map_or(t.surface, |f| t.or_surface(f));
     let badge = Badge {
         along: c.along,
-        // Deep enough into the edge that its corners there hide in it, and
-        // that the fill a line's width in still covers the frame's line
-        // where they join, as a hover's drop reaches into the bar.
-        across: (-(radius.max(line) + line + 1.0), deep),
+        across: (-into_edge(radius, line), deep),
         radius,
         blend: c.edges.inverse_radius.min(deep),
     };
-    // The line reaches in only as deep as the frame's or the card's, which
-    // it joins at the concave corners, as a hover's joins the bar's: without
-    // one of its own, theirs stopped where the indicator met them.
-    if line > 0.0 {
-        scene.push(badge.liquid(&c.edge, 0.0, -line, t.outline));
-    }
-    scene.push(badge.liquid(&c.edge, line, -c.edge.overlap, fill));
+    // Its own line runs on into the frame's or the card's: without one, theirs
+    // stopped where the indicator met them.
+    badge.draw(scene, &c.edge, line, -c.edge.overlap, fill, t.outline);
     let fade = smoothstep(DROP_TEXT.0, DROP_TEXT.1, grow);
     if fade <= 0.0 {
         return;
