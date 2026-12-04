@@ -30,7 +30,7 @@ fn the_sidebar_holds_the_twelve_areas_and_each_its_parts() {
         ("Workspaces", vec!["Workspaces", "Layout"]),
         (APPS, vec!["Launcher", "Tray", "Notifications"]),
         ("Clock", vec!["Clock"]),
-        ("Power", vec!["Power Menu"]),
+        ("Power", vec!["Power Menu", "Power Mode"]),
         ("About", vec!["About"]),
     ];
     assert_eq!(have, want);
@@ -233,7 +233,7 @@ fn every_area_shows_its_tabs_but_over_what_the_search_found() {
             one.push(area.name);
         }
     }
-    assert_eq!(one, ["Bar", "Clock", "Power", "About"]);
+    assert_eq!(one, ["Bar", "Clock", "About"]);
     let mut s = showing(area("Clock"), 0, &config);
     search(&mut s, "format");
     assert!(s.tabs().is_empty() && s.tab_rects(FLOATING).is_empty());

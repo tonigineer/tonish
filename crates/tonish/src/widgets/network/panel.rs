@@ -764,7 +764,7 @@ mod tests {
             if let Some(e) = failed {
                 nm::tests::failed(e);
             }
-            sheet::assert_band_alone(&w, why);
+            sheet::assert_band_alone(&w, WIDTH, why);
         }
     }
 

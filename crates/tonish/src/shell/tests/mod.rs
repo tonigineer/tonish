@@ -13,10 +13,12 @@ mod messages;
 mod notifications;
 mod panel;
 mod power;
+mod powermode;
 mod profiles;
 mod reload;
 mod scale;
 mod theme;
+mod unheld;
 mod updates;
 mod window;
 mod zoom;
@@ -250,6 +252,11 @@ fn play(shell: &mut Shell, seconds: f32) -> Scene {
 fn past_100_ms(shell: &mut Shell) {
     std::thread::sleep(std::time::Duration::from_millis(150));
     shell.to_redraw();
+}
+
+/// Whether the active card folds back into the bar and has yet to go.
+fn going(shell: &Shell) -> bool {
+    (shell.popup.as_ref()).is_some_and(|card| card.closing() && !card.gone())
 }
 
 fn folding(shell: &Shell) -> bool {

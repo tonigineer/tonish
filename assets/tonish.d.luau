@@ -253,6 +253,10 @@ export type Settings = {
         lock: string?,
         logout: string?,
     }?,
+    powermode: {
+        capsule: boolean?,
+        look: WidgetLook?,
+    }?,
     updates: {
         capsule: boolean?,
         look: WidgetLook?,

@@ -404,6 +404,10 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             lock: String::new(),
             logout: String::new(),
         },
+        powermode: PowerModeSettings {
+            capsule: false,
+            look: look.clone(),
+        },
         controls: Controls {
             slider: Look::Soft,
             toggle: Look::Soft,
@@ -486,6 +490,7 @@ fn the_shipped_file_sets_every_setting() {
             "os",
             "panel",
             "power",
+            "powermode",
             "scale",
             "sound",
             "spacer",

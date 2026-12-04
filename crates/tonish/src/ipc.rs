@@ -82,6 +82,11 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: BrightnessAction,
     },
+    /// The power mode on the bar: print the active mode, open, close or toggle its panel, or switch to the next mode or to one by name, and print it
+    Powermode {
+        #[arg(value_enum, default_value_t)]
+        action: PowermodeAction,
+    },
     /// Stay awake: print whether tonish keeps the machine awake, or turn it on, off or over
     Awake {
         #[arg(value_enum, default_value_t)]
@@ -106,7 +111,7 @@ pub enum Action {
     /// Print what it shows on the bar
     #[default]
     Show,
-    /// Open its panel, below it on the bar of the monitor the pointer was last on
+    /// Open its panel, below it on the bar of the monitor the pointer was last on, or below the middle of the focused monitor's bar where no bar holds it
     Open,
     /// Close its panel
     Close,
@@ -120,7 +125,7 @@ pub enum NotificationAction {
     /// Print how many are new, or that Do not disturb holds
     #[default]
     Show,
-    /// Open the bell's panel, below it on the bar of the monitor the pointer was last on
+    /// Open the bell's panel, below it on the bar of the monitor the pointer was last on, or below the middle of the focused monitor's bar where no bar holds it
     Open,
     /// Close the bell's panel
     Close,
@@ -186,6 +191,29 @@ pub enum BrightnessAction {
     Up,
     /// Turn the focused monitor down a step
     Down,
+}
+
+/// What the power mode answers to, as in `tonish msg powermode next`, and
+/// its modes, as in `tonish msg powermode power-saver`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum PowermodeAction {
+    /// Print the active mode
+    #[default]
+    Show,
+    /// Open its panel, below it on the bar of the monitor the pointer was last on, or below the middle of the focused monitor's bar where no bar holds it
+    Open,
+    /// Close its panel
+    Close,
+    /// Open its panel, or close it if it is open
+    Toggle,
+    /// Switch to the next mode the machine offers, the first after the last
+    Next,
+    /// Switch to the power saver, the least power and slower
+    PowerSaver,
+    /// Switch to balanced, speed and power in balance
+    Balanced,
+    /// Switch to performance, the most speed and the most power
+    Performance,
 }
 
 /// What the settings answer to, as in `tonish msg settings toggle`
@@ -262,6 +290,30 @@ impl BrightnessAction {
     }
 }
 
+impl PowermodeAction {
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .expect("no action is hidden from clap")
+            .get_name()
+            .to_owned()
+    }
+
+    /// The mode it switches to, where it names one.
+    pub fn mode(self) -> Option<crate::widgets::powermode::Mode> {
+        use crate::widgets::powermode::Mode;
+        match self {
+            PowermodeAction::PowerSaver => Some(Mode::PowerSaver),
+            PowermodeAction::Balanced => Some(Mode::Balanced),
+            PowermodeAction::Performance => Some(Mode::Performance),
+            PowermodeAction::Show
+            | PowermodeAction::Open
+            | PowermodeAction::Close
+            | PowermodeAction::Toggle
+            | PowermodeAction::Next => None,
+        }
+    }
+}
+
 impl SettingsAction {
     pub fn name(self) -> String {
         self.to_possible_value()
@@ -316,6 +368,7 @@ impl Message {
             Message::Layout => "layout".into(),
             Message::Power { action } => format!("power {}", action.name()),
             Message::Brightness { action } => format!("brightness {}", action.name()),
+            Message::Powermode { action } => format!("powermode {}", action.name()),
             Message::Awake { action } => format!("awake {}", action.name()),
             Message::Settings { action } => format!("settings {}", action.name()),
             Message::Profile { name } if name.is_empty() => "profile".into(),
@@ -452,6 +505,7 @@ pub fn send(socket: &Path, message: &Message) -> Result<Option<String>, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::widgets::powermode::Mode;
 
     /// Every message with every action, written out rather than read from
     /// clap, so that what is read from clap is checked against it.
@@ -488,6 +542,9 @@ mod tests {
         }
         for &action in BrightnessAction::value_variants() {
             messages.push(Message::Brightness { action });
+        }
+        for &action in PowermodeAction::value_variants() {
+            messages.push(Message::Powermode { action });
         }
         for &action in SettingsAction::value_variants() {
             messages.push(Message::Settings { action });
@@ -594,6 +651,48 @@ mod tests {
             assert_eq!(Message::parse(text), brightness(action), "{text}");
         }
         assert_eq!(Message::parse("brightness 50"), None);
+    }
+
+    /// Alone, it prints the active mode; a mode goes by
+    /// power-profiles-daemon's name for it, which `tonish msg` sends back.
+    #[test]
+    fn powermode_messages_parse_and_print_back() {
+        let powermode = |action| Some(Message::Powermode { action });
+        assert_eq!(
+            Message::parse("powermode"),
+            powermode(PowermodeAction::Show)
+        );
+        for (text, action, mode) in [
+            ("powermode show", PowermodeAction::Show, None),
+            ("powermode open", PowermodeAction::Open, None),
+            ("powermode close", PowermodeAction::Close, None),
+            ("powermode toggle", PowermodeAction::Toggle, None),
+            ("powermode next", PowermodeAction::Next, None),
+            (
+                "powermode power-saver",
+                PowermodeAction::PowerSaver,
+                Some(Mode::PowerSaver),
+            ),
+            (
+                "powermode balanced",
+                PowermodeAction::Balanced,
+                Some(Mode::Balanced),
+            ),
+            (
+                "powermode performance",
+                PowermodeAction::Performance,
+                Some(Mode::Performance),
+            ),
+        ] {
+            assert_eq!(Message::parse(text), powermode(action), "{text}");
+            assert_eq!(Message::Powermode { action }.line(), text);
+            assert_eq!(action.mode(), mode, "{text}");
+            if let Some(mode) = mode {
+                assert_eq!(text, format!("powermode {}", mode.name()));
+            }
+        }
+        assert_eq!(Message::parse("powermode power_saver"), None);
+        assert_eq!(Message::parse("powermode turbo"), None);
     }
 
     #[test]

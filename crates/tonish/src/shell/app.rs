@@ -154,6 +154,10 @@ impl App for Shell {
                 crate::widgets::bluetooth::NAME,
             ),
             (
+                crate::widgets::powermode::changed,
+                crate::widgets::powermode::NAME,
+            ),
+            (
                 crate::widgets::updates::changed,
                 crate::widgets::updates::NAME,
             ),
@@ -229,6 +233,7 @@ impl App for Shell {
         self.step_announcement();
         self.show_hover();
         self.reap();
+        self.follow_unheld();
         std::mem::take(&mut self.redraw)
     }
 
@@ -840,6 +845,7 @@ impl App for Shell {
             Some(Message::Profile { name }) => reply(self.profile_message(&name.join(" "))),
             Some(Message::Power { action }) => reply(self.power_message(action)),
             Some(Message::Brightness { action }) => reply(self.brightness_message(action)),
+            Some(Message::Powermode { action }) => reply(self.powermode_message(action)),
             Some(Message::Awake { action }) => reply(super::power::awake_message(action)),
             Some(Message::Settings { action }) => reply(self.settings_message(action)),
             None => reply(format!("error: unknown message {text:?}")),

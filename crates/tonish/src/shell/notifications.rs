@@ -380,8 +380,8 @@ impl Shell {
 
     // ── Messages ─────────────────────────────────────────────────────────────
 
-    /// The answer to `tonish msg notifications`. Its panel needs the bell
-    /// on a bar, but the rest answers without one.
+    /// The answer to `tonish msg notifications`, with the bell on a bar or
+    /// without.
     pub(super) fn notifications_message(&mut self, action: NotificationAction) -> String {
         let now = Zoned::now();
         let panel = |action| match action {

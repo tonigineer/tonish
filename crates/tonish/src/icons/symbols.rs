@@ -102,8 +102,19 @@ pub enum Symbol {
     LayoutDwindle,
     LayoutMonocle,
     LayoutOther,
-    /// A bolt, for the fastest server, or a power limit raised.
+    /// A bolt, for the fastest server, a power limit raised, or the
+    /// performance power mode.
     Bolt,
+    /// The other power modes: a leaf, for the power saver, and a gauge with
+    /// its needle at the middle, for balanced; the gauge struck through, for
+    /// no power mode at all.
+    Leaf,
+    Gauge,
+    GaugeOff,
+    /// The bolt and the leaf struck through, for a power mode that can't be
+    /// set.
+    BoltOff,
+    LeafOff,
     /// An arrow round, to look again.
     Refresh,
     /// An arrow down into a tray, to update.
@@ -175,7 +186,7 @@ pub enum Symbol {
 }
 
 impl Symbol {
-    pub const ALL: [Symbol; 92] = [
+    pub const ALL: [Symbol; 97] = [
         Symbol::Cpu,
         Symbol::Memory,
         Symbol::Gpu,
@@ -224,6 +235,11 @@ impl Symbol {
         Symbol::LayoutMonocle,
         Symbol::LayoutOther,
         Symbol::Bolt,
+        Symbol::Leaf,
+        Symbol::Gauge,
+        Symbol::GaugeOff,
+        Symbol::BoltOff,
+        Symbol::LeafOff,
         Symbol::Refresh,
         Symbol::Install,
         Symbol::News,
@@ -344,11 +360,7 @@ impl Symbol {
                 .flat_map(|y| [5.0, 12.0, 19.0].map(|x| dot(Outline::Circle(x, y, 2.25))))
                 .collect(),
             Symbol::Wifi(arcs) => wifi(arcs),
-            Symbol::Offline => {
-                let mut parts: Vec<Part> = wifi(0).into_iter().map(|p| p.dim(true)).collect();
-                parts.push(line(SLASH));
-                parts
-            }
+            Symbol::Offline => struck(wifi(0)),
             Symbol::Gear => vec![
                 shape(Outline::Path(GEAR)),
                 cut(Outline::Circle(12.0, 12.0, 3.0), true),
@@ -466,9 +478,12 @@ impl Symbol {
                 cut(rect(9.25, 10.25, 12.0, 9.0, 2.0), false),
                 shape(rect(9.25, 10.25, 12.0, 9.0, 2.0)),
             ],
-            Symbol::Bolt => vec![shape(Outline::Path(
-                "M13.25 2.75 4.5 13.75h6.75l-1 7.5 9.25-11.25h-6.75Z",
-            ))],
+            Symbol::Bolt => bolt(),
+            Symbol::Leaf => leaf(),
+            Symbol::Gauge => gauge(),
+            Symbol::GaugeOff => struck(gauge()),
+            Symbol::BoltOff => struck(bolt()),
+            Symbol::LeafOff => struck(leaf()),
             Symbol::Refresh => vec![line(
                 "M19.75 12a7.75 7.75 0 1 1-2.27-5.48L20 9M20 4.25V9h-4.75",
             )],
@@ -603,6 +618,42 @@ const RAYS: &str = "M12 2.75V5M12 19v2.25M2.75 12H5M19 12h2.25M5.46 5.46l1.59 1.
 /// 9.25.
 const GEAR: &str = "M10.31 5.21L10.47 2.88A9.25 9.25 0 0 1 13.53 2.88L13.69 5.21A7 7 0 0 1 15.61 6L17.37 4.47A9.25 9.25 0 0 1 19.53 6.63L18 8.39A7 7 0 0 1 18.79 10.31L21.12 10.47A9.25 9.25 0 0 1 21.12 13.53L18.79 13.69A7 7 0 0 1 18 15.61L19.53 17.37A9.25 9.25 0 0 1 17.37 19.53L15.61 18A7 7 0 0 1 13.69 18.79L13.53 21.12A9.25 9.25 0 0 1 10.47 21.12L10.31 18.79A7 7 0 0 1 8.39 18L6.63 19.53A9.25 9.25 0 0 1 4.47 17.37L6 15.61A7 7 0 0 1 5.21 13.69L2.88 13.53A9.25 9.25 0 0 1 2.88 10.47L5.21 10.31A7 7 0 0 1 6 8.39L4.47 6.63A9.25 9.25 0 0 1 6.63 4.47L8.39 6A7 7 0 0 1 10.31 5.21Z";
 const GAMEPAD: &str = "M8.25 6h7.5c2.75 0 4.2 1.5 4.6 3.9l.75 5.2c.25 1.9-1.1 3.15-2.7 3.15-.95 0-1.7-.45-2.25-1.2L15 15.75H9l-1.15 1.3c-.55.75-1.3 1.2-2.25 1.2-1.6 0-2.95-1.25-2.7-3.15l.75-5.2C4.05 7.5 5.5 6 8.25 6Z";
+
+fn bolt() -> Vec<Part> {
+    vec![shape(Outline::Path(
+        "M13.25 2.75 4.5 13.75h6.75l-1 7.5 9.25-11.25h-6.75Z",
+    ))]
+}
+
+fn leaf() -> Vec<Part> {
+    vec![
+        shape(Outline::Path(
+            "M6.5 17.5C4.5 11 9 4.5 20.75 3.25C19.5 15 13 19.5 6.5 17.5Z",
+        )),
+        cut(Outline::Path("M8 16l7.5-7.5"), false),
+        line("M6.5 17.5l-3.25 3.25"),
+    ]
+}
+
+/// `parts` faint under a slash, as an "off".
+fn struck(parts: Vec<Part>) -> Vec<Part> {
+    let mut parts: Vec<Part> = parts.into_iter().map(|p| p.dim(true)).collect();
+    parts.push(line(SLASH));
+    parts
+}
+
+/// A dial three quarters round, open at its foot, with a tick at either
+/// side and its needle upright, at the middle.
+fn gauge() -> Vec<Part> {
+    vec![
+        shape(Outline::Path("M5.64 19.61A9 9 0 1 1 18.36 19.61Z")),
+        cut(
+            Outline::Path("M12 15.75V8.75M6.5 13.75H8M16 13.75h1.5"),
+            false,
+        ),
+        cut(Outline::Circle(12.0, 15.75, 1.75), true),
+    ]
+}
 
 /// Wi-Fi's dot, and its three arcs, those past `arcs` dim.
 fn wifi(arcs: u8) -> Vec<Part> {

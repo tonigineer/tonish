@@ -879,6 +879,29 @@ local settings: Settings = {
         logout = "",
     },
 
+    -- The power mode, "powermode" in `widgets`: on the bar, a leaf for
+    -- the power saver, a gauge for balanced or a bolt for performance,
+    -- which the wheel steps through; on its panel, a slider with a stop for
+    -- each mode, which a click or a drag switches to, those the machine
+    -- can't switch to now crossed out, a line on why performance is held
+    -- back or which program holds a mode, and on a laptop, whether
+    -- balanced saves more on battery. `tonish msg powermode next` steps to
+    -- the next mode from a key. It needs power-profiles-daemon, or
+    -- tuned-ppd, which answers as it does.
+    powermode = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+    },
+
     -- Hyprland's workspaces, "workspaces" in `widgets`: a mark for each,
     -- which a click goes to and the wheel steps through, and its special
     -- workspaces, which a click shows or hides. Outside Hyprland it shows
@@ -994,8 +1017,8 @@ local settings: Settings = {
     -- (the connection, the VPN and Tailscale), "bluetooth", "updates" (the
     -- packages'), "notifications" (the bell), "tray" (the apps' icons),
     -- "clock", "power" (the menu that locks, logs out, sleeps and powers
-    -- off) and "spacer", which is room and may be there as often as you
-    -- like.
+    -- off), "powermode" (power saver, balanced or performance) and
+    -- "spacer", which is room and may be there as often as you like.
     -- `left` holds those at the bar's start, its top on a bar down a side,
     -- `center` those round its middle, and `right` those toward its end. A
     -- widget in none of them is not on the bar. On a bar too thin for them,

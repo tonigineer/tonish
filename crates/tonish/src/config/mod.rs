@@ -66,6 +66,7 @@ pub struct Config {
     pub network: NetworkSettings,
     pub bluetooth: BluetoothSettings,
     pub power: PowerSettings,
+    pub powermode: PowerModeSettings,
     pub updates: UpdatesSettings,
     pub notifications: NotificationsSettings,
     pub spacer: Spacer,

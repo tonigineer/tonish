@@ -290,3 +290,18 @@ def test_a_click_on_another_widget_moves_the_open_panel_there(desktops, monkeypa
     desktop.wait_for_color(IN_NET, SURFACE)
     desktop.wait_for_color(INSIDE, SURFACE, present=False)
     desktop.assert_not_logged("popup dismissed", seconds=0.3)
+
+
+def test_a_message_hangs_a_panel_without_its_widget_from_the_bar(desktop):
+    """From the middle of the bar of the monitor the pointer is on, as it
+    would from the clock in CLOCK, and a click elsewhere folds it, as it
+    does any panel on the bar."""
+    desktop.configure(
+        'return { widgets = { left = { "os" }, center = {}, right = {} } }'
+    )
+    desktop.move(100, 22)
+    assert desktop.msg("clock", "open") == ""
+    desktop.wait_for_color(INSIDE, SURFACE)
+    desktop.wait_for_log("popup grabbed")
+    desktop.click(1500, 400, "BTN_LEFT")
+    desktop.wait_for_color(INSIDE, SURFACE, present=False)

@@ -61,6 +61,8 @@ const PAIR_TITLE_IN: f32 = 27.0;
 /// The figures' size on the band, at the shipped size, as the traffic's
 /// are at its font's shipped size.
 pub(crate) const PAIR_BIG: f32 = 17.0;
+/// The size of what is under the band's title, at the shipped size.
+pub(crate) const PAIR_SUBTITLE_SIZE: f32 = 9.5;
 /// At the shipped size, where what is under the band starts: the graph of
 /// a panel of two figures, or the tiles of one without a graph, such as the
 /// sound's, so that both start their body on one line.
@@ -299,7 +301,7 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
             ink,
         );
         if let Some(subtitle) = subtitle {
-            let size = self.g(9.5);
+            let size = self.g(PAIR_SUBTITLE_SIZE);
             let room = left + room - x;
             let pen = &mut *self.pen;
             let mut lines = crate::fonts::wrap(subtitle, room, |l| pen.width(l, size));
@@ -328,6 +330,19 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
                 .write_in(face, self.scene, &text, at, Align::Start, big, ink);
             self.under(x, PAIR_UNDER, under, wide);
         }
+    }
+
+    /// One line under the title of a band without figures, where
+    /// [`Sheet::band`] writes its subtitle, but in `ink` and as wide as the
+    /// panel, cut short where it is longer, as the power mode's says in the
+    /// alert's colour why a switch didn't happen.
+    pub fn band_line(&mut self, text: &str, ink: Rgba) {
+        let x = self.left() + self.g(PAIR_TITLE_IN);
+        let size = self.g(PAIR_SUBTITLE_SIZE);
+        let text = self.pen.fit_in(Family::Sans, text, self.right() - x, size);
+        let at = self.at(x, PAIR_SUBTITLE);
+        self.pen
+            .write(self.scene, &text, at, Align::Start, size, ink);
     }
 
     /// Where figure `i` on the band is across, from where to where.
@@ -781,13 +796,13 @@ pub(crate) fn says(scene: &Scene, pen: &mut Pen, text: &str) -> bool {
         && (seen.iter().zip(&meant)).all(|(a, b)| near(a.0, b.0) && near(a.1, b.1))
 }
 
-/// Checks that `w`'s panel, at the shipped size, is its band alone, as wide
-/// as a band's and with nothing under it, saying `why` under its title, as
+/// Checks that `w`'s panel, at the shipped size, is its band alone, `wide`
+/// across and with nothing under it, saying `why` under its title, as
 /// where the widget's service is missing.
 #[cfg(test)]
-pub(crate) fn assert_band_alone(w: &dyn super::Widget, why: &str) {
+pub(crate) fn assert_band_alone(w: &dyn super::Widget, wide: f32, why: &str) {
     let (width, height) = w.panel_size();
-    assert_eq!((width, height), (PAIR_WIDTH, BAND_ALONE), "{why}");
+    assert_eq!((width, height), (wide, BAND_ALONE), "{why}");
     let rect = [Point::new(0.0, 0.0), Point::new(width, height)];
     crate::testing::with_pen(|pen| {
         let mut scene = Scene::new();

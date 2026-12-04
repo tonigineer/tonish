@@ -14,6 +14,7 @@ pub(super) mod network;
 pub(super) mod notifications;
 pub(super) mod os;
 pub(super) mod power;
+pub(super) mod powermode;
 pub(super) mod sound;
 pub(super) mod spacer;
 pub(super) mod stats;

@@ -13,6 +13,7 @@ mod layout;
 mod notifications;
 mod place;
 mod power;
+mod powermode;
 mod profile;
 mod reload;
 mod screen;
@@ -186,6 +187,12 @@ pub struct Shell {
     handing_back: Vec<((OutputId, SurfaceId), Instant)>,
     /// The press a widget holds on to, until the button goes up.
     holding: Option<hold::Holding>,
+    /// The widgets no bar holds whose panels their threads were last told
+    /// to follow, by [`Shell::follow_unheld`].
+    unheld_followed: Vec<&'static str>,
+    /// Whether the power mode's panel showed when it was last told, by
+    /// [`Shell::follow_unheld`].
+    powermode_followed: bool,
 }
 
 /// How long one scheme takes to cross over into another, as in pleama.
@@ -344,6 +351,8 @@ impl Shell {
             carrying: Vec::new(),
             handing_back: Vec::new(),
             holding: None,
+            unheld_followed: Vec::new(),
+            powermode_followed: false,
         }
     }
 

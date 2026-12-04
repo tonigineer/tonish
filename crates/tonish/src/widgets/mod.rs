@@ -21,6 +21,7 @@ pub mod network;
 pub mod notifications;
 pub mod os;
 pub mod power;
+pub mod powermode;
 pub(crate) mod rates;
 pub(crate) mod sheet;
 pub mod sound;
@@ -330,7 +331,7 @@ pub const SPACER: &str = "spacer";
 /// [`Config::look`](crate::config::Config::look) names, and its settings'
 /// groups in `settings/widgets/`, which a part of an area in
 /// `settings/areas/` names.
-pub const KINDS: [Kind; 18] = [
+pub const KINDS: [Kind; 19] = [
     Kind {
         name: "os",
         title: "OS",
@@ -415,6 +416,11 @@ pub const KINDS: [Kind; 18] = [
         name: "power",
         title: "Power",
         symbol: Some(Symbol::Power),
+    },
+    Kind {
+        name: "powermode",
+        title: "Power mode",
+        symbol: Some(Symbol::Gauge),
     },
     Kind {
         name: SPACER,
@@ -691,6 +697,7 @@ mod tests {
             ("updates", "Updates"),
             ("notifications", "Notifications"),
             ("clock", ""),
+            ("powermode", "Power mode"),
         ]
         .map(|(name, lead)| (name, lead.to_owned()));
         assert_eq!(leads, want);

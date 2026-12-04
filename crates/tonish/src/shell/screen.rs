@@ -5,23 +5,20 @@ use crate::config::{self, Config};
 use crate::fonts::Fonts;
 use crate::frame::{self, Frame, Tile};
 use crate::panel::{self, Anchor, Component, Panel};
-use crate::widgets::{Fit, brightness, launcher, power};
+use crate::widgets::{self, Fit, launcher};
 
 pub struct Screen {
     /// Drawn in tiles on surfaces of their own, under the panels, with the
     /// bar's body.
     pub frame: Option<Frame>,
     pub panels: Vec<Panel>,
-    /// The widgets whose panels a message opens without them on the bar,
-    /// the power menu, the brightness and the launcher, those of them the bar
-    /// doesn't hold. Their symbols show nowhere.
+    /// Every widget with a panel that the bar doesn't hold, whose panel a
+    /// message opens all the same. Their symbols show nowhere, and what
+    /// gathers their figures starts only while their panels show
+    /// (`Shell::wanting`).
     pub unheld: Vec<Component>,
     pub corners: config::Corners,
 }
-
-/// The widgets whose panels a message opens whether the bar holds them or
-/// not.
-const UNHELD: [&str; 3] = [power::NAME, brightness::NAME, launcher::NAME];
 
 /// What one of a monitor's surfaces shows.
 #[derive(Clone, Copy)]
@@ -48,10 +45,12 @@ impl Screen {
         // Made with the bar, as the widgets would be, so that logind is
         // asked what the machine can do before the key that opens the power
         // menu is pressed, and the menu opens with the entries logind keeps.
+        // No other widget starts anything as it is made.
         let fit = Fit::new(config.bar.orientation, config.bar.thickness);
-        let unheld = (UNHELD.into_iter())
+        let unheld = (widgets::KINDS.iter().map(|k| k.name))
             .filter(|name| !held.contains(name))
             .filter_map(|name| panel::component(name, config, fit, fonts))
+            .filter(|c| c.widget().is_some_and(|w| w.has_panel()))
             .collect();
         launcher::configure(&config.launcher, fit);
         Screen {

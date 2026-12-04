@@ -835,6 +835,24 @@ def session_bus(desktop):
     assert wait_for(path.exists), "the session bus did not start"
 
 
+def system_bus(desktop):
+    """A D-Bus bus of the desktop's own that tonish takes for the system's,
+    for a stand-in of a system service such as power-profiles-daemon:
+    without it, tonish asks the machine's own, which a test must never
+    switch."""
+    path = desktop.dir / "run" / "system_bus"
+    address = f"unix:path={path}"
+    bus = subprocess.Popen(
+        ["dbus-daemon", "--session", "--nofork", "--nopidfile", f"--address={address}"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    desktop.ends.append(bus.kill)
+    desktop.ends.append(bus.wait)
+    desktop.env["DBUS_SYSTEM_BUS_ADDRESS"] = address
+    assert wait_for(path.exists), "the system bus did not start"
+
+
 def stand_in(desktop, name, script):
     """Program `name` first on tonish's PATH, as the shell script `script`,
     in place of the system's, which a test can't count on, or which would

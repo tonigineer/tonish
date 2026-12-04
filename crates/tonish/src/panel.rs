@@ -135,6 +135,7 @@ pub enum Component {
     Updates(crate::widgets::updates::Updater),
     Notifications(crate::widgets::notifications::Bell),
     Power(crate::widgets::power::Power),
+    PowerMode(crate::widgets::powermode::PowerMode),
     /// Room along the bar, this long.
     Spacer(f32),
 }
@@ -248,6 +249,7 @@ fn own_capsule(name: &str, config: &Config) -> bool {
         "updates" => config.updates.capsule,
         "notifications" => config.notifications.capsule,
         "power" => config.power.capsule,
+        "powermode" => config.powermode.capsule,
         _ => false,
     }
 }
@@ -299,6 +301,9 @@ fn made(name: &str, config: &Config, own: &Own, fonts: &mut Fonts, fit: Fit) -> 
             fit,
             crate::widgets::power::least_height(config, fonts),
         ))),
+        "powermode" => Some(Component::PowerMode(
+            crate::widgets::powermode::PowerMode::new(symbols, size, fit),
+        )),
         "workspaces" => Some(Component::Workspaces(
             crate::widgets::workspaces::Workspaces::new(&config.workspaces, size, fit),
         )),
@@ -899,6 +904,7 @@ impl Component {
             Component::Updates(u) => u.across(),
             Component::Notifications(b) => b.across(),
             Component::Power(p) => p.across(),
+            Component::PowerMode(p) => p.across(),
             Component::Spacer(_) => 0.0,
         }
     }
@@ -920,6 +926,7 @@ impl Component {
             Component::Updates(u) => u.length(),
             Component::Notifications(b) => b.length(),
             Component::Power(p) => p.length(),
+            Component::PowerMode(p) => p.length(),
             Component::Spacer(length) => *length,
         }
     }
@@ -942,6 +949,7 @@ impl Component {
             Component::Updates(u) => Some(u),
             Component::Notifications(b) => Some(b),
             Component::Power(p) => Some(p),
+            Component::PowerMode(p) => Some(p),
         }
     }
 
@@ -966,6 +974,7 @@ impl Component {
             Component::Updates(u) => u.draw(scene, center, pen),
             Component::Notifications(b) => b.draw(scene, center, pen),
             Component::Power(p) => p.draw(scene, center, pen),
+            Component::PowerMode(p) => p.draw(scene, center, pen),
             Component::Spacer(_) => {}
         }
     }

@@ -2,6 +2,7 @@
 machine, and their panels from the bar."""
 
 import re
+import time
 
 import pytest
 from harness import SURFACE, near, wait_for
@@ -64,11 +65,17 @@ def test_a_message_opens_the_disks_panel_and_closes_it(desktop):
     desktop.wait_for_log("popup closed")
 
 
-def test_neither_widget_reads_anything_without_a_bar_that_holds_it(desktop):
+def test_the_system_reads_nothing_without_a_bar_or_its_panel(desktop):
+    """Two of its readings a second apart, which it would have taken by
+    then, until a message opens its panel without the widget on the bar."""
     desktop.wait_for_panels()
-    sent = desktop.run_tonish("msg", "system")
-    assert sent.returncode == 1
-    assert "there is no system on the bar" in sent.stderr
+    time.sleep(2.5)
+    assert desktop.msg("system") == "reading"
+    assert desktop.msg("system", "open") == ""
+    figures = re.compile(r"cpu \d+% mem \d+%")
+    assert wait_for(lambda: figures.fullmatch(desktop.msg("system")), 5), desktop.msg(
+        "system"
+    )
 
 
 def test_shift_and_the_wheel_zoom_the_system_s_graph(desktops, monkeypatch):

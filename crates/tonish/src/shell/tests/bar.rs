@@ -277,8 +277,9 @@ fn the_system_s_and_the_gpu_s_figures_follow_the_bars_that_hold_them() {
     assert_eq!(shell.message("system toggle").text, "opened");
     assert_eq!(shell.message("gpu open").text, "ok");
     assert_eq!(shell.content, Content::Widget("gpu"));
+    // Without a bar that holds it, from what nothing has read yet.
     let reply = shell_on_dp1(SHIPPED).message("gpu").text;
-    assert_eq!(reply, "error: there is no gpu on the bar");
+    assert_eq!(reply, "no figures");
 }
 
 /// The pictures of every widget that draws one on the bar, with the box

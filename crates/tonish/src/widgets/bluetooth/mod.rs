@@ -596,7 +596,7 @@ mod tests {
             if let Some(e) = failed {
                 bluez::read_as(Err(e.into()));
             }
-            sheet::assert_band_alone(&w, why);
+            sheet::assert_band_alone(&w, WIDTH, why);
         }
     }
 
