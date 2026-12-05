@@ -174,8 +174,9 @@ def test_a_right_click_on_the_bar_opens_the_settings_in_a_window(desktop):
     assert wait_for(lambda: not desktop.covered(clock, SURFACE)), "no clock"
     assert desktop.msg("settings") == "closed"
     # A place in the room the bar leaves, which shows nothing of tonish's
-    # until the window does: 600 in and 600 down it has only its ground.
-    in_the_room = (600, 44 + 600)
+    # until the window does: 600 in and 700 down, under the Icons group, it
+    # has only its ground.
+    in_the_room = (600, 44 + 700)
     desktop.assert_color(in_the_room, SURFACE, present=False)
     opened(desktop)
     window = desktop.window(SETTINGS)

@@ -20,7 +20,7 @@ use crate::config::{Config, IndicatorPlace, LineEdge, Motion, Paint, SoundLine};
 use crate::fonts::{Family, Fonts};
 use crate::hang::Edges;
 use crate::liquid::Edge;
-use crate::liquid::badge::Badge;
+use crate::liquid::badge::{Badge, into_edge};
 use crate::motion::{Spring, smoothstep};
 use crate::theme::Theme;
 use crate::units::volume;
@@ -531,7 +531,7 @@ pub(crate) struct Look {
     em: f32,
     /// Its far corners and the concave ones it hangs from the edge with, as
     /// the hovers' badges have them, and its line, the frame's and the
-    /// bar's, before they are cut to its depth.
+    /// bar's, outside what it holds, before they are cut to its depth.
     edges: Edges,
     /// The most a volume goes to, 1 at full, which the meters run to.
     most: f32,
@@ -598,6 +598,7 @@ impl Look {
                 radii: [c.hover.radius; 4],
                 inverse_radius: c.hover.inverse_radius,
                 border: c.border,
+                border_color: c.border_color,
             },
             most: c.sound.most / 100.0,
             step: c.sound.step / 100.0,
@@ -661,22 +662,32 @@ impl Look {
         2.0 * COLUMN * self.em + 4.0 * self.padding
     }
 
-    /// How long the box is along its edge with its concave corners as
-    /// large as they get, without the fonts that [`Look::hung`] needs for
-    /// the depth they are cut to: at least as long as it hangs.
+    /// How long the box is along its edge with its line and its concave
+    /// corners as large as they get, without the fonts that [`Look::hung`]
+    /// needs for the depth they are cut to: at least as long as it hangs.
     pub(crate) fn most_hung(&self) -> f32 {
-        self.length() + 2.0 * self.edges.inverse_radius
+        let e = self.edges.outside();
+        self.length() + 2.0 * (e.border + e.inverse_radius)
     }
 
-    /// The box's corners, cut to its `depth`.
+    /// The whole shape's corners, its line round the box, cut to the box's
+    /// `depth`.
     fn fitted(&self, depth: f32) -> Edges {
-        self.edges.fit(depth, Side::Left)
+        self.edges.fit(depth, Side::Left).outside()
     }
 
-    /// How long a box `columns` large is along its edge with the concave
-    /// corners it hangs by.
+    /// How far past the box's ends along the edge a box `depth` deep takes
+    /// room: its line, and the concave corners that curve out of the line's
+    /// outside.
+    fn beside(&self, depth: f32) -> f32 {
+        let e = self.fitted(depth);
+        e.border + e.inverse_radius
+    }
+
+    /// How long a box `columns` large is along its edge with its line and
+    /// the concave corners it hangs by.
     fn hung(&self, (depth, length): (f32, f32)) -> f32 {
-        length + 2.0 * self.fitted(depth).inverse_radius
+        length + 2.0 * self.beside(depth)
     }
 
     /// As it hangs from a card rather than from the monitor's edge: one
@@ -729,7 +740,8 @@ pub(crate) fn surface(showing: &Showing, look: &Look, right: &Edge) -> SurfaceSp
         Form::Columns => {
             let (depth, _) = showing.columns;
             let inset = right.screen.0 - right.edge;
-            let (w, h) = (inset + depth + 1.0, look.hung(showing.columns));
+            let line = look.edges.border;
+            let (w, h) = (inset + depth + line + 1.0, look.hung(showing.columns));
             let top = along(look.place, right.straight, h);
             SurfaceSpec {
                 name: "indicator",
@@ -820,9 +832,10 @@ impl Columns {
     fn new(look: &Look, columns: (f32, f32), edge: &Edge) -> Self {
         let (depth, length) = columns;
         let (em, padding) = (look.em, look.padding);
-        // Its concave corners' room before it: on its own surface, which is
-        // as long as it hangs, the place leaves it where it is.
-        let corner = look.fitted(depth).inverse_radius;
+        // Its line's and its concave corners' room before it: on its own
+        // surface, which is as long as it hangs, the place leaves it where
+        // it is.
+        let corner = look.beside(depth);
         let start = along(look.place, edge.straight, look.hung(columns)) + corner;
         let column = COLUMN * em;
         let first = start + padding;
@@ -974,13 +987,15 @@ pub(crate) fn pressable(showing: &Showing, look: &Look, edge: &Edge, at: (f32, f
     )
 }
 
-/// The levels' box as far as it has come out of `edge`: what takes the
-/// pointer beside the power menu, where no surface of its own bounds it,
-/// and as it folds, where its surface keeps its size.
+/// The levels' box as far as it has come out of `edge`, its line round it:
+/// what takes the pointer beside the power menu, where no surface of its
+/// own bounds it, and as it folds, where its surface keeps its size.
 pub(crate) fn bounds(showing: &Showing, look: &Look, edge: &Edge) -> [Point; 2] {
     let c = Columns::new(look, showing.columns, edge);
     let deep = c.depth * showing.spring.value.clamp(0.0, 1.0);
-    c.edge.rect((c.along.0, 0.0), (c.along.1, deep))
+    let b = c.edges.border;
+    let out = deep + b.min(deep);
+    c.edge.rect((c.along.0 - b, 0.0), (c.along.1 + b, out))
 }
 
 /// Whether `at` is on the levels' box as far as it has come out of `edge`.
@@ -1069,8 +1084,9 @@ fn draw_from(
 }
 
 /// Both levels on a box melted into the edge, which reaches out of it by
-/// as far as it has come, as a hover's drop does, with what it holds laid
-/// out at its full size and cut to where the box shows.
+/// as far as it has come, as a hover's drop does, its line round it no
+/// wider than it is deep, with what it holds laid out at its full size and
+/// cut to where the box shows.
 fn draw_columns(
     scene: &mut Scene,
     pen: &mut Pen,
@@ -1085,22 +1101,23 @@ fn draw_columns(
     let deep = c.depth * grow.max(0.0);
     let (radius, line) = (c.edges.radii[0], c.edges.border);
     let fill = look.frame.map_or(t.surface, |f| t.or_surface(f));
+    let out = deep + line.min(deep);
     let badge = Badge {
-        along: c.along,
-        // Deep enough into the edge that its corners there hide in it, and
-        // that the fill a line's width in still covers the frame's line
-        // where they join, as a hover's drop reaches into the bar.
-        across: (-(radius.max(line) + line + 1.0), deep),
+        along: (c.along.0 - line, c.along.1 + line),
+        across: (-into_edge(radius, line), out),
         radius,
-        blend: c.edges.inverse_radius.min(deep),
+        blend: c.edges.inverse_radius.min(out),
     };
-    // The line reaches in only as deep as the frame's or the card's, which
-    // it joins at the concave corners, as a hover's joins the bar's: without
-    // one of its own, theirs stopped where the indicator met them.
-    if line > 0.0 {
-        scene.push(badge.liquid(&c.edge, 0.0, -line, t.outline));
-    }
-    scene.push(badge.liquid(&c.edge, line, -c.edge.overlap, fill));
+    // Its own line runs on into the frame's or the card's: without one, theirs
+    // stopped where the indicator met them.
+    badge.draw(
+        scene,
+        &c.edge,
+        line,
+        -c.edge.overlap,
+        fill,
+        c.edges.line_color(&t),
+    );
     let fade = smoothstep(DROP_TEXT.0, DROP_TEXT.1, grow);
     if fade <= 0.0 {
         return;
@@ -1836,8 +1853,8 @@ mod tests {
     }
 
     /// The frame's and the bar's line, 2 wide so that a pixel lies wholly
-    /// on it wherever it falls: across the box's far side and down both
-    /// its sides, round the fill, which shows inside it.
+    /// on it wherever it falls: outside the box, across its far side and
+    /// down both its sides, round the fill, which shows inside it.
     #[test]
     fn the_indicator_has_the_line_of_the_frame_round_it() {
         let t = Theme::builtin();
@@ -1850,11 +1867,28 @@ mod tests {
         let ((start, end), middle) = (c.along, c.depth / 2.0);
         // Along the rule between the levels, which reaches no nearer the
         // far side than the padding.
-        assert!(shows(at(&p, &c, c.rule, c.depth - 1.0), t.outline));
-        assert!(shows(at(&p, &c, c.rule, c.depth - 3.0), t.surface));
-        for (on, inside) in [(start + 1.0, start + 3.0), (end - 1.0, end - 3.0)] {
+        assert!(shows(at(&p, &c, c.rule, c.depth + 1.0), t.outline));
+        assert!(shows(at(&p, &c, c.rule, c.depth - 1.0), t.surface));
+        for (on, inside) in [(start - 1.0, start + 1.0), (end + 1.0, end - 1.0)] {
             assert!(shows(at(&p, &c, on, middle), t.outline), "{on}");
             assert!(shows(at(&p, &c, inside, middle), t.surface), "{inside}");
+        }
+    }
+
+    #[test]
+    fn the_indicator_s_line_takes_the_border_colour() {
+        let gold = Rgba::from_hex(0xffc40b, 1.0);
+        let mut c = bordered(2.0);
+        c.border_color = crate::config::Paint::Own(gold);
+        let look = Look::new(&c);
+        let a = audio((0.6, false), (0.8, false));
+        let s = out(&c, &a, Form::Columns, None);
+        let (p, ..) = columns(&a, &s, &look);
+        let c = laid(&s, &look);
+        let ((start, end), middle) = (c.along, c.depth / 2.0);
+        assert!(shows(at(&p, &c, c.rule, c.depth + 1.0), gold));
+        for on in [start - 1.0, end + 1.0] {
+            assert!(shows(at(&p, &c, on, middle), gold), "{on}");
         }
     }
 

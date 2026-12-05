@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use engine::{Output, OutputId, Redraw};
 use tracing::{debug, info, warn};
 
-use super::{Monitor, Screen, Shell};
+use super::{Content, Monitor, Screen, Shell};
 use crate::changes::{self, Changes};
 use crate::config::{self, Config};
 use crate::hud;
@@ -113,14 +113,22 @@ impl Shell {
     }
 
     /// Has the widgets that gather their figures on threads follow the
-    /// bars that hold them, and the sound the indicator too, so that a
-    /// reader nothing needs rests.
-    fn follow_widgets(&self) {
-        use crate::widgets::{bluetooth, brightness, network, notifications, sound, tray, updates};
+    /// bars that hold them and the panels of those no bar holds, as
+    /// [`Shell::wanting`] has them, and the sound the indicator too, so that
+    /// a reader nothing needs rests; and the game mode its settings.
+    fn follow_widgets(&mut self) {
+        self.follow_readers();
+        self.follow_gamemode();
+    }
+
+    fn follow_readers(&self) {
+        use crate::widgets::{
+            bluetooth, brightness, network, notifications, nzxt, powermode, sound, tray, updates,
+        };
         crate::widgets::net::follow(self.traffic());
-        let system = self.holding("system").map(|m| &m.config.system);
-        let gpu = self.holding("gpu").map(|m| &m.config.gpu);
-        let disks = self.holding(crate::widgets::stats::DISKS);
+        let system = self.wanting("system").map(|m| &m.config.system);
+        let gpu = self.wanting("gpu").map(|m| &m.config.gpu);
+        let disks = self.wanting(crate::widgets::stats::DISKS);
         crate::widgets::stats::follow(system, gpu, disks.map(|m| &m.config.disks));
         // The faces on the bar want what each app plays, while the
         // indicator wants the devices' volumes alone, which takes no
@@ -130,7 +138,7 @@ impl Shell {
         let indicator = (ids.iter())
             .map(|id| &self.monitors[id])
             .find(|m| m.config.sound.indicator);
-        let holding = self.holding(sound::NAME);
+        let holding = self.wanting(sound::NAME);
         sound::follow(match holding {
             Some(_) => sound::Want::Levels,
             None if indicator.is_some() => sound::Want::Volumes,
@@ -141,14 +149,24 @@ impl Shell {
         if let Some(m) = holding.or(indicator) {
             sound::ceilings(&m.config.sound.ceilings);
         }
-        network::follow(self.holding(network::NAME).map(|m| &m.config.network));
-        bluetooth::follow(self.holding(bluetooth::NAME).is_some());
-        tray::follow(self.holding(tray::NAME).is_some());
+        network::follow(self.wanting(network::NAME).map(|m| &m.config.network));
+        bluetooth::follow(self.wanting(bluetooth::NAME).is_some());
+        // Without the widget, the presets by the first monitor's settings,
+        // as the game mode follows them: the devices are one per machine.
+        let first = ids.first().map(|id| &self.monitors[id]);
+        nzxt::follow(match (self.wanting(nzxt::NAME), first) {
+            (Some(m), _) => nzxt::Want::Readings(m.config.nzxt.clone()),
+            (None, Some(m)) if m.config.nzxt.control => nzxt::Want::Presets(m.config.nzxt.clone()),
+            _ => nzxt::Want::Nothing,
+        });
+        self.follow_power_mode();
+        powermode::follow_games(first.is_some_and(|m| m.config.gamemode.games));
+        tray::follow(self.wanting(tray::NAME).is_some());
         // Every monitor, whether a bar holds the widget or not, as a message
         // opens the panel on any.
         let names = (self.monitors.values()).map(|m| crate::hud::name(&m.output).to_owned());
-        brightness::follow(self.holding(brightness::NAME).is_some(), names.collect());
-        updates::follow(self.holding(updates::NAME).map(|m| &m.config.updates));
+        brightness::follow(self.wanting(brightness::NAME).is_some(), names.collect());
+        updates::follow(self.wanting(updates::NAME).map(|m| &m.config.updates));
         // Whether or not a bar holds the bell, as the notifications come
         // out of a bar without one too: by the first monitor's settings.
         if let Some(m) = ids.first().map(|id| &self.monitors[id]) {
@@ -157,10 +175,86 @@ impl Shell {
         }
     }
 
+    /// Follows power-profiles-daemon while the power mode's widget or the
+    /// NZXT widget is wanted, or the NZXT thread found a device, whose
+    /// presets follow the active mode with or without either widget. A
+    /// device found, rather than the NZXT settings alone, so that a machine
+    /// without one doesn't follow the daemon for nothing.
+    pub(super) fn follow_power_mode(&self) {
+        use crate::widgets::{nzxt, powermode};
+        let widgets = [powermode::NAME, nzxt::NAME];
+        let wanted = widgets.iter().any(|name| self.wanting(name).is_some());
+        powermode::follow(wanted || nzxt::found());
+    }
+
     /// The traffic's settings of the first monitor whose bar holds the
-    /// traffic widget, or none where none does.
+    /// traffic widget, or else of the one its open panel is on, or none
+    /// where neither is.
     pub(super) fn traffic(&self) -> Option<&config::Net> {
-        self.holding("net").map(|m| &m.config.net)
+        self.wanting("net").map(|m| &m.config.net)
+    }
+
+    /// The monitor whose settings widget `name`'s threads follow: the
+    /// first whose bar holds it, as [`Shell::holding`] has it, or else the
+    /// one a card shows its panel on, one of [`Screen::unheld`], until that
+    /// card has gone: a reader then starts as such a panel opens, and rests
+    /// once it has folded, as it draws what the reader gathers until then.
+    pub(super) fn wanting(&self, name: &str) -> Option<&Monitor> {
+        self.holding(name).or_else(|| {
+            let (card, _) = (self.cards_showing()).find(|(card, content)| {
+                matches!(content, Content::Widget(n) if *n == name) && !card.gone()
+            })?;
+            self.monitors.get(&card.spec.parent.0)
+        })
+    }
+
+    /// Every card with what it shows, those waiting and the active one.
+    fn cards_showing(&self) -> impl Iterator<Item = (&liquid::Card, Content)> {
+        (self.others.iter().map(|o| (&o.card, o.content)))
+            .chain(self.popup.iter().map(|p| (p, self.content)))
+    }
+
+    /// The widgets no bar holds whose panels show on cards that have yet to
+    /// go, as [`Shell::wanting`] counts them.
+    fn unheld_shown(&self) -> Vec<&'static str> {
+        let mut names: Vec<_> = (self.cards_showing())
+            .filter(|(card, _)| !card.gone())
+            .filter_map(|(_, content)| match content {
+                Content::Widget(name) if self.holding(name).is_none() => Some(name),
+                _ => None,
+            })
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
+    /// Asked after every batch of events: the widgets' threads follow the
+    /// panels of widgets no bar holds as those open and go, which happens
+    /// in more places than one, as a card folds, moves to another widget or
+    /// goes with its monitor. GameMode is followed while the power mode's
+    /// panel shows, or the NZXT panel, whose chips switch the mode too,
+    /// whether a bar holds the widget or not.
+    pub(super) fn follow_unheld(&mut self) {
+        let shown = self.unheld_shown();
+        if shown != self.unheld_followed {
+            self.unheld_followed = shown;
+            self.follow_widgets();
+        }
+        use crate::widgets::{nzxt, powermode};
+        let shows = self.panel_shows(powermode::NAME) || self.panel_shows(nzxt::NAME);
+        if shows != self.powermode_followed {
+            self.powermode_followed = shows;
+            powermode::follow_panel(shows);
+        }
+    }
+
+    /// Whether a card that has yet to go shows widget `name`'s panel, as
+    /// [`Shell::wanting`] counts it.
+    fn panel_shows(&self, name: &str) -> bool {
+        (self.cards_showing()).any(|(card, content)| {
+            matches!(content, Content::Widget(n) if n == name) && !card.gone()
+        })
     }
 
     /// The first monitor, in the compositor's order, whose bar holds widget
@@ -314,6 +408,23 @@ impl Shell {
         self.keep();
     }
 
+    /// Writes the `files` the file chooser chose for setting `path`, as its
+    /// text field would, or into the list it adds to, where the setting
+    /// takes them.
+    pub(super) fn write_chosen(&mut self, path: &'static str, files: Vec<String>) {
+        // The window's monitor's, whose settings it showed; any other's once
+        // the window has closed, which a chooser still open outlives.
+        let Some(monitor) = (self.window_monitor()).or_else(|| self.monitors.values().next())
+        else {
+            return;
+        };
+        match crate::settings::chosen(path, files, &monitor.config) {
+            Ok(change) if change.is_empty() => {}
+            Ok(change) => self.set(change),
+            Err(why) => crate::chooser::refuse(path, why),
+        }
+    }
+
     /// Drops what the settings' window set for `paths`, and inside each,
     /// with one write of the file.
     pub(super) fn unset(&mut self, paths: &[&str]) {
@@ -359,7 +470,8 @@ impl Shell {
         let Some(place) = self.place(output, surface, p.size) else {
             return false;
         };
-        p.anim = self.monitors[&output].config.animation;
+        let config = &self.monitors[&output].config;
+        (p.anim, p.border) = (config.animation, config.border);
         p.spec.parent = place.spec.parent;
         p.spec.parent_at = place.spec.parent_at;
         // The popup covers the monitor in tonish's pixels, whose number a

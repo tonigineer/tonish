@@ -114,22 +114,35 @@ float rounded_box(vec2 center, vec2 half_size, vec4 radii, vec2 p) {
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
 
-// swept in shapes/sdf.rs: d kept within the sweep about its pivot, and
-// ended round, in the frame of the sweep's middle folded across it.
-float swept(float d, vec2 p) {
-    if (v_sweep.w < 0.0 || v_sweep.w >= 2.0 * PI) {
-        return d;
-    }
-    float half_turn = v_sweep.w * 0.5;
-    float mid = v_sweep.z + half_turn;
+// Sweep::folded in shapes/sdf.rs: p along the sweep's middle and to a side
+// of it, folded across it.
+vec2 folded(vec2 p) {
+    float mid = v_sweep.z + v_sweep.w * 0.5;
     vec2 q = p - v_sweep.xy;
-    float along = q.x * cos(mid) + q.y * sin(mid);
-    float side = abs(q.y * cos(mid) - q.x * sin(mid));
-    if (cos(half_turn) * side < sin(half_turn) * along) {
+    return vec2(q.x * cos(mid) + q.y * sin(mid), abs(q.y * cos(mid) - q.x * sin(mid)));
+}
+
+// swept in shapes/sdf.rs: d, an outline's, kept within the sweep about its
+// pivot, and ended round.
+float swept(float d, vec2 p) {
+    vec2 end = vec2(cos(v_sweep.w * 0.5), sin(v_sweep.w * 0.5));
+    vec2 q = folded(p);
+    if (end.x * q.y < end.y * q.x) {
         return d;
     }
-    vec2 end = v_radii.x * vec2(cos(half_turn), sin(half_turn));
-    return length(vec2(along, side) - end) - v_cut.w * 0.5;
+    return length(q - v_radii.x * end) - v_cut.w * 0.5;
+}
+
+// wedge in shapes/sdf.rs: d kept within the sweep, between straight sides
+// from its pivot.
+float wedge(float d, vec2 p) {
+    vec2 end = vec2(cos(v_sweep.w * 0.5), sin(v_sweep.w * 0.5));
+    vec2 q = folded(p);
+    float side = q.y * end.x - q.x * end.y;
+    if (dot(q, end) < 0.0) {
+        return max(d, side < 0.0 ? -length(q) : length(q));
+    }
+    return max(d, side);
 }
 
 // Sdf::distance in shapes/sdf.rs is the same function, which the tests hold
@@ -155,7 +168,10 @@ float signed_distance(vec2 p) {
     }
     d = v_cut.z > 0.0 ? max(d, v_cut.z - length(p - v_cut.xy)) : d;
     d = v_cut.w > 0.0 ? abs(d) - v_cut.w * 0.5 : d;
-    return swept(d, p);
+    if (v_sweep.w < 0.0 || v_sweep.w >= 2.0 * PI) {
+        return d;
+    }
+    return v_cut.w > 0.0 ? swept(d, p) : wedge(d, p);
 }
 
 // Window::coverage in shapes/clip.rs, which text.frag and bitmap.frag have

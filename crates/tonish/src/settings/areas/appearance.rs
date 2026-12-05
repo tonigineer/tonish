@@ -79,7 +79,10 @@ pub(in crate::settings) const AREA: Area = Area {
                             when: None,
                             set: |c, v| c.theme.wallpaper = v.text().into(),
                             label: "Wallpaper",
-                            control: Control::Text(crate::wallpaper::shows),
+                            control: Control::Path(
+                                crate::wallpaper::shows,
+                                crate::chooser::Choose::Picture,
+                            ),
                             get: |c| Value::Text(c.theme.wallpaper.clone()),
                         },
                     ],
@@ -120,15 +123,29 @@ pub(in crate::settings) const AREA: Area = Area {
                 },
                 Group {
                     title: "Lines",
-                    rows: &[Row {
-                        path: "border",
-                        about: "Round the bar, the frame and every panel.",
-                        when: None,
-                        set: |c, v| c.border = v.number(),
-                        label: "Border",
-                        control: slider(0.0, 4.0, 0.5, "px"),
-                        get: |c| Value::Number(c.border),
-                    }],
+                    rows: &[
+                        Row {
+                            path: "border",
+                            about: "Round the bar, the frame and every panel.",
+                            when: None,
+                            set: |c, v| c.border = v.number(),
+                            label: "Border",
+                            control: slider(0.0, 4.0, 0.5, "px"),
+                            get: |c| Value::Number(c.border),
+                        },
+                        Row {
+                            path: "border_color",
+                            about: "",
+                            when: None,
+                            set: |c, v| {
+                                c.border_color =
+                                    config::parse_paint(v.text()).unwrap_or(c.border_color)
+                            },
+                            label: "Colour",
+                            control: Control::Paint("outline"),
+                            get: |c| Value::Text(config::paint_text(c.border_color)),
+                        },
+                    ],
                 },
             ],
         },

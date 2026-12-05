@@ -741,3 +741,28 @@ fn only_a_background_s_sheet_offers_the_scheme_s_backgrounds() {
         assert_eq!(o.read("raised"), Ok(Value::Text("raised".into())), "{path}");
     }
 }
+
+/// Under Lines, below Border: the scheme's colour it offers first is the
+/// outline, which the line had before it had a colour of its own, and it
+/// reads and writes `border_color` as the settings file has it.
+#[test]
+fn the_border_s_colour_row_sets_its_colour_and_offers_the_outline_first() {
+    let r = row("border_color");
+    assert!(matches!(r.control, Control::Paint("outline")));
+    let t = Theme::builtin();
+    assert_eq!(
+        super::super::paints::scheme_colour(&t, "outline"),
+        t.outline
+    );
+    let mut config = Config::default();
+    for (text, paint) in [
+        ("accent", Paint::Role(Role::Accent)),
+        ("#ffc40b", Paint::Own(Rgba::from_hex(0xffc40b, 1.0))),
+        ("gold", Paint::Own(Rgba::from_hex(0xffc40b, 1.0))),
+        ("scheme", Paint::Scheme),
+    ] {
+        (r.set)(&mut config, &Value::Text(text.into()));
+        assert_eq!(config.border_color, paint, "{text}");
+        assert_eq!((r.get)(&config), Value::Text(paint_text(paint)));
+    }
+}

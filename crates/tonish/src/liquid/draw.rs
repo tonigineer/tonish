@@ -30,6 +30,7 @@ impl Look {
                 radii: c.panel.radius,
                 inverse_radius: c.panel.inverse_radius,
                 border: c.border,
+                border_color: c.border_color,
             },
             thickness: c.animation.detaching.thickness,
             ripples: c.animation.ripples,
@@ -52,18 +53,23 @@ impl Look {
     /// from the ends of the straight edge for its concave corners. Empty,
     /// with its end before its start, if the card is too long for that.
     pub fn dock(&self, edge: Edge, size: (f32, f32)) -> Dock {
-        let room = self.edges(edge.side, size).inverse_radius;
+        // Its line lies beside what it holds, and its concave corners curve
+        // out of the line's outside.
+        let e = self.edges(edge.side, size).outside();
+        let room = e.inverse_radius + e.border;
         let half = Pose::hanging(0.0, size, edge.side).length(edge.side) / 2.0;
         Dock {
             edge,
             range: (edge.straight.0 + room + half, edge.straight.1 - room - half),
             corners: [None, None],
+            island: false,
         }
     }
 
     /// As [`Look::dock`], from the bar, which `bar` describes where the
     /// card's surface draws it. A card too long for it hangs from the bar's
-    /// middle, and the bar stretches to it.
+    /// middle, and where it is longer than the bar, the bar becomes it, as
+    /// [`Dock::island`] has it.
     pub fn bar_dock(&self, edge: Edge, size: (f32, f32), bar: Option<Bar>) -> Dock {
         let edge = Edge { bar, ..edge };
         let dock = self.dock(edge, size);
@@ -73,14 +79,17 @@ impl Look {
                 ..dock
             };
         };
-        let ri = self.edges(edge.side, size).inverse_radius;
-        let half = Pose::hanging(0.0, size, edge.side).length(edge.side) / 2.0;
+        // The bar's ends are its line's outside, and so are the card's.
+        let e = self.edges(edge.side, size).outside();
+        let ri = e.inverse_radius;
+        let half = Pose::hanging(0.0, size, edge.side).length(edge.side) / 2.0 + e.border;
         let middle = (s.ends.0 + s.ends.1) / 2.0;
         let past = half - (s.ends.1 - s.ends.0) / 2.0;
-        // Longer than the bar, the card stretches it to its own length.
-        // Shorter, it squares off the bar's corners, as far as its concave
-        // corners need, so that from a card that just fits to one as long as
-        // the bar, the corners square off a little at a time.
+        // Longer than the bar, the card stretches it to its own length as it
+        // lets go of being its island. Shorter, it squares off the bar's
+        // corners, as far as its concave corners need, so that from a card
+        // that just fits to one as long as the bar, the corners square off a
+        // little at a time.
         let straight = if past > 0.0 {
             (middle - half, middle + half)
         } else {
@@ -94,6 +103,7 @@ impl Look {
             edge: Edge { straight, ..edge },
             range: (middle, middle),
             corners: [None, None],
+            island: past > 0.0,
         }
     }
 }
@@ -213,7 +223,8 @@ impl Layers {
 /// As [`draw`], into `layers`, among other cards. Two cards drawn with the
 /// same `bar` would draw its body twice, the second's line over the first's
 /// fill where the first melts into the bar: one card of those hanging from
-/// a bar draws it.
+/// a bar draws it. The bar's island draws it only as it lets go into the
+/// bar and a card: it is the bar while it is one.
 pub fn add(
     layers: &mut Layers,
     edge: &Edge,
@@ -222,8 +233,9 @@ pub fn add(
     card: &Pose,
     t: &Theme,
 ) {
+    let own = *edge;
     let Laid {
-        e,
+        edge,
         b,
         g,
         det,
@@ -231,6 +243,8 @@ pub fn add(
         l,
         ends,
         straight,
+        run,
+        curve,
         shown,
         joined,
         sag,
@@ -239,7 +253,9 @@ pub fn add(
         far,
         pulled,
         card_box,
+        island,
     } = laid(edge, look, card);
+    let edge = &edge;
     // Forming again, the neck grows out of both, its ends reaching them until
     // it has its thickness, so that it never shows in the air first. Broken,
     // it leaves Vitreus's stray drop on the edge where it hung, rather than
@@ -260,20 +276,31 @@ pub fn add(
         })
     };
     // The edge kicked as the neck breaks or joins shows only as it springs
-    // out.
-    let height = (sag + card.bounce).max(0.0);
+    // out. The bar's island has nothing between it and the bar to kick or
+    // set waves running.
+    let height = (sag + card.bounce).max(0.0) * (1.0 - island);
     let bulge = (shown && height > 0.05).then_some(Bulge {
         center: card.collapse.map_or(card.along, |c| c.along),
         height,
     });
-    let wave = card.ripple.and_then(|(at, s)| wave(at, s, &look.ripples));
+    let wave = (card.ripple.filter(|_| island < 1.0))
+        .and_then(|(at, s)| wave(at, s, &look.ripples))
+        .map(|w| Wave {
+            amplitude: w.amplitude * (1.0 - island),
+            ..w
+        });
+    // The edges across the bar's edge are no corners of what the island
+    // hangs from, which runs on past them.
+    let corners = if island >= 1.0 {
+        [None, None]
+    } else {
+        card.corners
+    };
     // The card's own corners at the edge, no wider than the straight edge
     // reaches past its sides; the neck brings its own blend. Toward a
     // corner, the edge across cuts off what would curve into nothing.
     let room = |end: f32, corner: Option<Edge>| corner.map_or(end.max(0.0), |_| f32::INFINITY);
-    let space =
-        room(ends.0 - straight.0, card.corners[0]).min(room(straight.1 - ends.1, card.corners[1]));
-    let curve = e.inverse_radius * smoothstep(0.0, 0.3, g);
+    let space = room(ends.0 - straight.0, corners[0]).min(room(straight.1 - ends.1, corners[1]));
     let blend = (curve * (1.0 - smoothstep(-into, 0.0, near))).min(space);
     // Liquid takes each edge as straight up to where its straight part
     // ends, which leaves out the frame's body round the curve between two
@@ -281,48 +308,63 @@ pub fn add(
     // draw lines over that body. Reaching into a corner, it melts into both
     // edges as if they ran straight on to each other's line instead, and
     // the curve is drawn over what that leaves on the frame's side of it.
-    let cornered = [0, 1]
-        .map(|end| joined && card.corners[end].is_some_and(|c| reaches(edge, &c, end, &card_box)));
-    let extent = [0, 1].map(|end| match (cornered[end], card.corners[end]) {
+    let cornered =
+        [0, 1].map(|end| joined && corners[end].is_some_and(|c| reaches(edge, &c, end, &card_box)));
+    let extent = [0, 1].map(|end| match (cornered[end], corners[end]) {
         (true, Some(c)) => c.edge,
         _ => [straight.0, straight.1][end],
     });
     let joins: Vec<_> = (0..2)
         .filter(|_| joined)
         .filter_map(|end| {
-            let c = card.corners[end]?;
+            let c = corners[end]?;
             join(&c, edge, &card_box, card, look, into, cornered[end])
         })
         .collect();
 
     let body = bar.and_then(|be| {
         let s = be.bar?;
-        let along = if be == edge {
-            straight
-        } else {
-            (s.ends.0 + s.rounded.0, s.ends.1 - s.rounded.1)
-        };
-        Some((be, s, along))
+        if *be != own {
+            return Some((be, s, Body::of(&s, s.straight())));
+        }
+        // Letting go into the bar and a card, the bar stretches to the card
+        // under it, and its back keeps the island's corners as far as it
+        // still is one, so that nothing of the bar shows beside the island
+        // as it starts to let go.
+        (island < 1.0).then(|| {
+            let body = Body::of(&s, run);
+            let [n0, n1] = hang::near(own.side).map(|i| card_box.radii[i].min(s.thickness));
+            let body = Body {
+                back: (mix(body.back.0, n0, island), mix(body.back.1, n1, island)),
+                blend: mix(body.blend, curve, island),
+                ..body
+            };
+            (be, s, body)
+        })
     });
 
     let layer = |inset: f32, color: Rgba, fill: bool, shapes: &mut Vec<Box<dyn Shape>>| {
-        if let Some((be, s, along)) = body {
+        let deep = if fill { f32::INFINITY } else { b };
+        if let Some((be, s, body)) = &body {
             // Its curves in their own colour, and the bar's over the rest:
             // two parts meeting along a cut would leave a seam there.
             match s.curves.filter(|&c| fill && c != color) {
                 Some(curves) => {
-                    shapes.push(Box::new(bar_body(be, &s, along, inset, None, curves)));
-                    let ends = bar_ends(&s, along);
-                    shapes.push(Box::new(bar_body(be, &s, along, inset, Some(ends), color)));
+                    shapes.push(Box::new(bar_body(be, s, body, inset, deep, false, curves)));
+                    shapes.push(Box::new(bar_body(be, s, body, inset, deep, true, color)));
                 }
-                None => shapes.push(Box::new(bar_body(be, &s, along, inset, None, color))),
+                None => shapes.push(Box::new(bar_body(be, s, body, inset, deep, false, color))),
+            }
+            if fill {
+                for curve in bar_curves(be, s, body, b) {
+                    shapes.push(Box::new(curve));
+                }
             }
         }
         // The fill's concave corners grow by the inset, but only where
         // there is room for a corner at all: where the edge's straight part
         // ends at the card's side, the round union would bulge the two out
         // over the line where they lie side by side.
-        let deep = if fill { f32::INFINITY } else { b };
         let shore = EdgeLiquid {
             edge,
             inset,
@@ -358,7 +400,7 @@ pub fn add(
                 shapes.push(Box::new(shore.liquid(&j.card, j.neck, reach, color)));
             }
             if inset >= b {
-                for (end, (&reaches, c)) in cornered.iter().zip(card.corners).enumerate() {
+                for (end, (&reaches, c)) in cornered.iter().zip(corners).enumerate() {
                     if let (true, Some(c)) = (reaches, c) {
                         shapes.push(Box::new(frame_curve(edge, &c, end, b, color)));
                     }
@@ -382,7 +424,7 @@ pub fn add(
         }
     };
     if b > 0.0 {
-        layer(0.0, t.outline, false, &mut layers.lines);
+        layer(0.0, look.edges.line_color(t), false, &mut layers.lines);
     }
     layer(b, t.surface, true, &mut layers.fills);
 
@@ -393,6 +435,13 @@ pub fn add(
     let fade = smoothstep(0.7, 1.0, g) * card.handle;
     if fade > 0.0 {
         let top = mix(near, own_near, smoothstep(0.0, 0.2, pulled)).max(0.0);
+        // Letting go, the island hangs from the bar's edge, and its top is
+        // still where the island's was as far as it is one.
+        let back = match island < 1.0 {
+            true => -own.behind(),
+            false => 0.0,
+        };
+        let top = mix(top, back, island);
         let [p0, p1] = edge.rect((ends.0, top), (ends.1, far));
         let (x, y) = ((p0.x + p1.x) / 2.0, p0.y + GRIP_IN);
         let scene = &mut layers.marks;
@@ -405,11 +454,14 @@ pub fn add(
     }
 }
 
-/// What a card's shape is worked out from at one moment: its corners and
-/// line, how far it has grown and come off its edge, and its box along and
-/// across the edge, which [`add`] draws and [`drawn_box`] gives the shell.
+/// What a card's shape is worked out from at one moment: the edge it is
+/// drawn from, its corners and line, how far it has grown and come off its
+/// edge, and its box along and across that edge, which [`add`] draws and
+/// [`drawn_box`] gives the shell.
 struct Laid {
-    e: Edges,
+    /// What it hangs from: wholly the bar's island, what the bar hangs
+    /// from, or where the bar's back was if it floats, and else its own edge.
+    edge: Edge,
     b: f32,
     g: f32,
     det: f32,
@@ -417,6 +469,11 @@ struct Laid {
     l: f32,
     ends: (f32, f32),
     straight: (f32, f32),
+    /// As `straight`, on the bar's edge, as far as the card stretches the
+    /// bar, which the bar's body runs along.
+    run: (f32, f32),
+    /// The radius of its concave corners at its edge as it grows.
+    curve: f32,
     shown: bool,
     joined: bool,
     sag: f32,
@@ -425,6 +482,9 @@ struct Laid {
     far: f32,
     pulled: f32,
     card_box: Blob,
+    /// How far it is the bar's island, as [`Pose::island`] has it, where
+    /// its edge is a bar's, and 0 elsewhere.
+    island: f32,
 }
 
 /// The card's box on the monitor as it is drawn now, out of `edge` as far
@@ -432,12 +492,16 @@ struct Laid {
 /// the sound's indicator does beside the power menu, moves with it as it
 /// opens and folds.
 pub(crate) fn drawn_box(edge: &Edge, look: &Look, card: &Pose) -> [Point; 2] {
-    laid(edge, look, card).card_box.rect(edge)
+    let laid = laid(edge, look, card);
+    laid.card_box.rect(&laid.edge)
 }
 
 fn laid(edge: &Edge, look: &Look, card: &Pose) -> Laid {
     let side = edge.side;
-    let e = look.edges(side, card.size);
+    // Its line lies outside what it holds, which `Pose::rect` is, so its
+    // shape is what it holds grown by the line, with the corners
+    // `Edges::outside` gives that, and its fill a border in.
+    let e = look.edges(side, card.size).outside();
     let b = e.border;
     let g = card.grow.max(0.0);
     let det = card.detached(side);
@@ -446,14 +510,48 @@ fn laid(edge: &Edge, look: &Look, card: &Pose) -> Laid {
     // only a concave corner would bridge otherwise, and a card exactly as
     // long as the edge runs straight has none.
     let into = e.radii.iter().fold(b, |m, &r| m.max(r)) + b + 1.0;
-    let (l, a) = (card.length(side), card.depth(side));
+    // Along, its line at either end, and across, what it holds, which its
+    // line goes round once it is laid out.
+    let (l, a) = (card.length(side) + 2.0 * b, card.depth(side));
     let bell = 4.0 * g.min(1.0) * (1.0 - g.min(1.0));
     let (sa, sc) = card.stretch;
+    // As the bar's island, it is the bar grown into the card: it hangs from
+    // what the bar hangs from, where the bar was, as a card hangs from the
+    // frame, or floats where the bar floats, and its box, its corners and
+    // its concave corners go from the bar's to its own by `g`, as far past
+    // them as `g` bounces past 1. Drawn so, it is a shape of its own,
+    // whichever card draws the bar's body, and nothing of the bar is left
+    // once it is open.
+    let island = edge.bar.filter(|_| card.island > 0.0);
+    let k = island.map_or(0.0, |_| card.island);
+    let from = island.map_or(0.0, |s| s.behind());
+    // Letting go, it hangs from the bar's edge, under the bar's body, which
+    // curves out into the frame as the island did. Hung from an edge part
+    // of the way to the frame instead, that edge ran on past its sides, over
+    // nothing, as a notch beside its corners and a line past the bar's ends.
+    let whole = island.filter(|_| k >= 1.0);
+    // The frame leaves the band behind the bar to the bar's surface, which
+    // draws it, and on the popup, the bar's body did: the island's fill
+    // reaches back over it instead, as far as the bar's body did.
+    let hung = match whole {
+        Some(s) => Edge {
+            overlap: s.thickness + 2.0 - from,
+            ..edge.moved(-from)
+        },
+        None => *edge,
+    };
 
     let length = l
         * (0.3 + 0.7 * smoothstep(0.0, 0.9, g))
         * (1.0 + (g - 1.0).max(0.0) * 0.5)
         * (1.0 + sa - 0.5 * sc);
+    let length = match island {
+        Some(s) => {
+            let bar = s.ends.1 - s.ends.0;
+            mix(length, (bar + (l - bar) * g) * (1.0 + sa - 0.5 * sc), k)
+        }
+        None => length,
+    };
     let ends = (card.along - length / 2.0, card.along + length / 2.0);
     // A bar too short for the card stretches out with it as it widens past
     // where its concave corners need more of the bar's edge than there is,
@@ -461,10 +559,10 @@ fn laid(edge: &Edge, look: &Look, card: &Pose) -> Laid {
     // corners room to shrink to nothing at the card's sides; and draws back
     // as it narrows, or as the card leaves the bar.
     let leave = (2.5 * det).min(1.0);
-    let straight = match edge.bar {
+    let stretch = match edge.bar {
         Some(s) => {
             let ri = e.inverse_radius;
-            let bar = (s.ends.0 + s.rounded.0, s.ends.1 - s.rounded.1);
+            let bar = s.straight();
             let full = ((l + 2.0 * ri - (bar.1 - bar.0)) / 2.0).max(1.0);
             let reach = (ends.1 + ri - bar.1).max(bar.0 - ends.0 + ri);
             let k = (reach / full).clamp(0.0, 1.0) * (1.0 - leave);
@@ -487,6 +585,35 @@ fn laid(edge: &Edge, look: &Look, card: &Pose) -> Laid {
         }
         None => edge.straight,
     };
+    let curve = e.inverse_radius * smoothstep(0.0, 0.3, g);
+    let curve = match island {
+        Some(s) => {
+            let hangs = (s.hangs).map_or(0.0, |(_, r)| mix(r, e.inverse_radius, g.min(1.0)));
+            mix(curve, hangs, k)
+        }
+        None => curve,
+    };
+    // Taken before it has grown out, or folding before it is wholly the
+    // island again, the island has the bar's edge run between its sides,
+    // short of the bar's corners until it is out past them: stretched as to
+    // any card, the bar stuck out beside it, and was left with square
+    // corners once it had folded.
+    let run = island.map_or(stretch, |s| {
+        let out = ((card.across + a / 2.0 - from) * g).max(0.0);
+        let corner = |r: f32| r * smoothstep(r, 0.0, out);
+        let w = smoothstep(0.0, 0.25, k) * smoothstep(1.0, 0.9, g) * (1.0 - leave);
+        (
+            mix(stretch.0, ends.0 + corner(s.rounded.0), w),
+            mix(stretch.1, ends.1 - corner(s.rounded.1), w),
+        )
+    });
+    // What the island hangs from runs on past its sides as far as its
+    // concave corners need, and no further, where the frame's own line
+    // takes over.
+    let straight = match whole {
+        Some(_) => (ends.0 - curve, ends.1 + curve),
+        None => run,
+    };
     // Across: hanging, from inside the edge out to the card's far side,
     // grown out of the edge by `g`; free, its own box, grown about its
     // middle. In between, its near side slides from one to the other. Past
@@ -497,9 +624,28 @@ fn laid(edge: &Edge, look: &Look, card: &Pose) -> Laid {
     // edge there, it would bare that edge's line.
     let past = |end: f32, corner: Option<Edge>| corner.map_or(end, |_| f32::NEG_INFINITY);
     let over =
-        past(straight.0 - ends.0, card.corners[0]).max(past(ends.1 - straight.1, card.corners[1]));
-    let shown = g >= 0.002;
-    let joined = shown && card.joined && det < 0.995;
+        past(stretch.0 - ends.0, card.corners[0]).max(past(ends.1 - stretch.1, card.corners[1]));
+    let mut radii = free(side, e.radii);
+    if let Some(s) = island {
+        // From the bar's corners to its own, of which what it hangs from
+        // hides those on the bar's back.
+        let ([f0, f1], [n0, n1]) = (hang::far(side), hang::near(side));
+        let back = s.hangs.map_or(s.back, |_| (radii[n0], radii[n1]));
+        let g = g.min(1.0);
+        for (i, r) in [
+            (f0, s.rounded.0),
+            (f1, s.rounded.1),
+            (n0, back.0),
+            (n1, back.1),
+        ] {
+            radii[i] = mix(radii[i], mix(r, radii[i], g), k);
+        }
+    }
+    // The island is the bar from its start, which is never a sliver.
+    let shown = g >= 0.002 || k > 0.0;
+    // Floating, the island hangs from nothing to be joined to.
+    let floats = whole.is_some_and(|s| s.hangs.is_none());
+    let joined = shown && card.joined && det < 0.995 && !floats;
     // Pulled off its edge, it is the edge's as Vitreus's Desk is its
     // frame's: its side at the edge stays in the edge and peels out of it,
     // the card stretching to it, and the edge swells toward it, Vitreus's
@@ -526,6 +672,21 @@ fn laid(edge: &Edge, look: &Look, card: &Pose) -> Laid {
     let hang_far = -into + (card.across + a / 2.0 + into) * g + card.landing.max(0.0);
     let near = mix(peeled, own_near, (1.0 - attach).max(off));
     let far = mix(hang_far, card.across + a / 2.0 * g, own);
+    // Out of what the island hangs from, as far as the bar is deep below it
+    // at its start, so that at its start it is the bar, and as deep as the
+    // card once open, so that what it holds fills the bar's place.
+    let (near, far) = match island {
+        Some(s) => {
+            let deep = mix(from, card.across + a / 2.0, g) + card.landing.max(0.0);
+            let back = s.hangs.map_or(0.0, |_| into);
+            (mix(near, -from - back, k), mix(far, deep - from, k))
+        }
+        None => (near, far),
+    };
+    // Across from what it hangs from, which lies `from` behind the bar's
+    // edge once it is wholly the island.
+    let by = whole.map_or(0.0, |_| from);
+    let (own_near, near, far) = (own_near + by, near + by, far + by);
     // Squashed and stretched about its middle while free, and while it
     // hangs, about its side in the edge, which stays there, its far side
     // moving as far as before: lifted out of the edge, the side would bare
@@ -534,24 +695,33 @@ fn laid(edge: &Edge, look: &Look, card: &Pose) -> Laid {
     let squash = 1.0 + sc - 0.5 * sa - 0.06 * bell;
     let anchor = mix(near, (near + far) / 2.0, own);
     let squash = mix(1.0 + (squash - 1.0) / 2.0, squash, own);
-    let radii = free(side, e.radii);
+    // Its line round what it holds, on its far side no wider than it is
+    // out of the edge, so that nothing shows past the bar's line before it
+    // has depth. The bar's island starts as the bar's shape, line and all,
+    // out of what the bar hangs from, and so has no line of its own on its
+    // near side.
+    let (from_near, to_far) = (
+        anchor + (near - anchor) * squash,
+        anchor + (far - anchor) * squash,
+    );
+    let line_far = (to_far - by).clamp(0.0, b);
     let card_box = Blob {
         along: ends,
-        across: (
-            anchor + (near - anchor) * squash,
-            anchor + (far - anchor) * squash,
-        ),
+        across: (from_near - b * (1.0 - k), to_far + line_far),
         radii,
     };
     Laid {
-        e,
+        edge: hung,
         b,
         g,
         det,
         into,
-        l,
+        // The neck's width follows what the card holds.
+        l: card.length(side),
         ends,
         straight,
+        run,
+        curve,
         shown,
         joined,
         sag,
@@ -560,6 +730,7 @@ fn laid(edge: &Edge, look: &Look, card: &Pose) -> Laid {
         far,
         pulled,
         card_box,
+        island: k,
     }
 }
 
@@ -602,39 +773,88 @@ fn frame_curve(edge: &Edge, c: &Edge, end: usize, border: f32, color: Rgba) -> F
     }
 }
 
-/// Along the edge, the ends of the bar `s` with its edge running straight
-/// along `straight`, which runs on past the bar's own as a card stretches it.
-fn bar_ends(s: &Bar, straight: (f32, f32)) -> (f32, f32) {
-    (straight.0.min(s.ends.0), straight.1.max(s.ends.1))
+/// The bar's body as it is drawn: along the edge, its ends and the radii of
+/// its corners there, on the edge and on its back, and the radius of the
+/// concave corners its back curves out into what it hangs from with.
+#[derive(Clone, Copy)]
+struct Body {
+    ends: (f32, f32),
+    rounded: (f32, f32),
+    back: (f32, f32),
+    blend: f32,
 }
 
-/// The bar `s`, whose edge is `edge`, with that edge running straight along
-/// `straight`: past an end of the bar's own, it runs on to there, square at
-/// its corner on the edge, and short of one, rounds that corner only as far
-/// as it leaves room for, so that the card's side and its concave corner run
-/// on from the bar's. Its back curves out into what it hangs from, or is
-/// rounded as its own corners there are. The layer `inset` in, and only as
-/// far along as `only` reaches, where given.
+impl Body {
+    /// The bar `s` with its edge running straight along `straight`, or
+    /// further where it reaches toward the edges across its ends
+    /// ([`Bar::reach`]): past an end of the bar's own, it runs on to there,
+    /// square at its corner on the edge, and short of one, rounds that corner
+    /// only as far as it leaves room for, so that the card's side and its
+    /// concave corner run on from the bar's.
+    fn of(s: &Bar, straight: (f32, f32)) -> Self {
+        let straight = (
+            straight.0.min(s.straight().0 - s.reach.0),
+            straight.1.max(s.straight().1 + s.reach.1),
+        );
+        Body {
+            ends: (straight.0.min(s.ends.0), straight.1.max(s.ends.1)),
+            rounded: (
+                (straight.0 - s.ends.0).clamp(0.0, s.rounded.0),
+                (s.ends.1 - straight.1).clamp(0.0, s.rounded.1),
+            ),
+            back: s.back,
+            blend: s.hangs.map_or(0.0, |(_, r)| r),
+        }
+    }
+}
+
+/// The bar `s`, whose edge is `edge`, as `body` has it. Its back curves out
+/// into what it hangs from, or is rounded as its own corners there are. The
+/// layer `inset` in, no further into what it hangs from and the edges
+/// across its ends than `deep`, as [`EdgeLiquid::deep`] has it, and with
+/// `only`, no further along than its ends, where its curves have a colour
+/// of their own.
 fn bar_body(
     edge: &Edge,
     s: &Bar,
-    straight: (f32, f32),
+    body: &Body,
     inset: f32,
-    only: Option<(f32, f32)>,
+    deep: f32,
+    only: bool,
     color: Rgba,
 ) -> Liquid {
-    let ends = bar_ends(s, straight);
-    let rounded = (
-        (straight.0 - s.ends.0).clamp(0.0, s.rounded.0),
-        (s.ends.1 - straight.1).clamp(0.0, s.rounded.1),
-    );
+    let Body {
+        ends,
+        rounded,
+        back: back_radii,
+        blend,
+    } = *body;
     let t = s.thickness;
     // Hanging, out past what it hangs from, where its corners hide.
     let (back, back_radii) = match s.hangs {
         Some(_) => (-t - 2.0, (0.0, 0.0)),
-        None => (-t - s.past + inset, s.back),
+        None => (-t - s.past + inset, back_radii),
     };
-    let [p0, p1] = edge.rect((ends.0 + inset, back), (ends.1 - inset, -inset));
+    let curve = blend + 1.0;
+    // An end that runs on to the edge across runs on into it over its last
+    // pixels, past that edge's line, and is cut off where the line ends:
+    // the bar, that edge and the card in the corner are one there, with no
+    // line between them, and neither the end's own line nor its concave
+    // corner, which would curve out of the edge, shows beside it.
+    let line = edge.overlap;
+    let into = |end: f32, side: Option<(f32, f32)>| {
+        side.map_or(0.0, |(x, _)| {
+            (2.0 * line + 1.0) * smoothstep(curve, 0.0, (end - x).abs())
+        })
+    };
+    let boxed = (
+        ends.0 - into(ends.0, s.sides[0]),
+        ends.1 + into(ends.1, s.sides[1]),
+    );
+    // An island's corners may be rounder than half the bar, which its box is
+    // deep enough for out past the edge, where the bounds cut it off.
+    let deeper = (2.0 * back_radii.0.max(back_radii.1) - t).max(0.0);
+    let [p0, p1] = edge.rect((boxed.0 + inset, back), (boxed.1 - inset, deeper - inset));
     // Across the edge from the card, its corners on the edge are those
     // `far` gives for a box on the card's side, and its back's are `near`'s.
     let ([f0, f1], [n0, n1]) = (hang::far(edge.side), hang::near(edge.side));
@@ -647,16 +867,27 @@ fn bar_body(
     ] {
         radii[i] = (r - inset).max(0.0);
     }
-    let (normal, offset, blend) = match s.hangs {
-        Some((from, r)) => {
+    let (normal, offset, blend, from) = match s.hangs {
+        Some((from, _)) => {
             let (normal, offset) = edge.moved(-from).edge();
-            (normal, offset - inset, r + inset)
+            (normal, offset - inset, blend + inset, from)
         }
-        None => (edge.edge().0, -1e6, 0.0),
+        None => (edge.edge().0, -1e6, 0.0, t),
     };
-    let curve = s.hangs.map_or(0.0, |(_, r)| r) + 1.0;
-    let (lo, hi) = only.unwrap_or((ends.0 - curve, ends.1 + curve));
-    let bounds = edge.rect((lo, -t - 1.0), (hi, 1.0));
+    // Its own colour over the edge's line too, as a card's in the corner.
+    let (lo, hi) = match only {
+        true => boxed,
+        false => (ends.0 - curve, ends.1 + curve),
+    };
+    let lo = s.sides[0].map_or(lo, |(x, _)| lo.max(x - deep.min(line)));
+    let hi = s.sides[1].map_or(hi, |(x, _)| hi.min(x + deep.min(line)));
+    // Hanging, the line goes no further into what the bar hangs from than
+    // that edge's own line: further, it lay under the fill there, the two
+    // cut off where the bounds end along it, and the line's antialiased end
+    // showed through the fill's as a short line across the frame, at a
+    // scale such as 1.25 on a monitor at scale 2.
+    let back_bound = (-from - deep).max(-t - 1.0);
+    let bounds = edge.rect((lo, back_bound), (hi, 1.0));
     Liquid {
         p0,
         p1,
@@ -671,6 +902,40 @@ fn bar_body(
         bounds: edge.clip(bounds),
         color,
     }
+}
+
+/// The frame's body round its curves into the edges across the bar's ends,
+/// inside its line `border` wide, where the bar `s`, as `body` has it, comes
+/// near enough to draw there. As its end runs on toward an edge across,
+/// short of it, the line of its concave corner into what it hangs from ran
+/// on straight over the frame's curve, and its own end's line lay in the
+/// frame's side; the frame, drawn under the card's surface, covered neither.
+fn bar_curves(edge: &Edge, s: &Bar, body: &Body, border: f32) -> Vec<Fillet> {
+    let (Some((from, _)), Some(color)) = (s.hangs, s.curves) else {
+        return Vec::new();
+    };
+    let reach = body.blend + 1.0;
+    let ends = [body.ends.0 - reach, body.ends.1 + reach];
+    (0..2)
+        .filter_map(|end| {
+            let (x, r) = s.sides[end].filter(|&(_, r)| r > 0.0)?;
+            let toward = if end == 0 { 1.0 } else { -1.0 };
+            let far = x + toward * r;
+            ((ends[end] - far) * toward <= 0.0).then(|| {
+                let [p0, p1] = edge.rect(
+                    (x - toward * edge.overlap, -from - edge.overlap),
+                    (far, r - from),
+                );
+                Fillet {
+                    p0,
+                    p1,
+                    center: edge.at(far, r - from),
+                    r: r + border,
+                    color,
+                }
+            })
+        })
+        .collect()
 }
 
 /// The card's join to an edge across a corner of the one it hangs from,
@@ -832,14 +1097,16 @@ struct EdgeLiquid<'a> {
     wave: Option<Wave>,
     bulge: Option<Bulge>,
     /// The edges across its ends, past which nothing of it shows but over
-    /// their borders.
+    /// their borders, as far as `deep` lets it.
     corners: [Option<Edge>; 2],
-    /// How far into the edge it shows at most. The fill reaches as far as
-    /// the edge's overlap, over the edge's line where the card joins it;
-    /// the line only as far as the edge's own, which it runs on into at the
-    /// concave corners. From the fill's depth, the line's antialiased side
-    /// showed through the fill's where both stop between two pixels, as a
-    /// faint line across the card at a scale such as 1.35.
+    /// How far into the edge, and into those across its ends, it shows at
+    /// most. The fill reaches as far as the edge's overlap, over the edge's
+    /// line where the card joins it; the line only as far as the edge's
+    /// own, which it runs on into at the concave corners. From the fill's
+    /// depth, the line's antialiased side showed through the fill's where
+    /// both stop between two pixels, as a faint line across the card at a
+    /// scale such as 1.35, and down the frame's side beside a card in its
+    /// corner at 1.25 on a monitor at scale 2.
     deep: f32,
 }
 
@@ -931,8 +1198,8 @@ impl EdgeLiquid<'_> {
         });
         let [lo, hi] = self.corners;
         let along = (
-            lo.map_or(along.0, |c| along.0.max(c.edge - c.overlap)),
-            hi.map_or(along.1, |c| along.1.min(c.edge + c.overlap)),
+            lo.map_or(along.0, |c| along.0.max(c.edge - self.deep.min(c.overlap))),
+            hi.map_or(along.1, |c| along.1.min(c.edge + self.deep.min(c.overlap))),
         );
         let bounds = f.rect((along.0, -self.deep.min(f.overlap)), (along.1, out));
         Liquid {
@@ -1061,6 +1328,56 @@ mod tests {
         assert_eq!(colors.iter().filter(|&&c| c == t.outline).count(), 2);
     }
 
+    /// A card of `SIZE` hanging at 960 from the bar's edge, `grow` of the
+    /// way open, under a line 3 wide in gold, which the edge's overlap
+    /// covers.
+    fn lined_at(grow: f32) -> (Scene, Rgba) {
+        let gold = Rgba::from_hex(0xffc40b, 1.0);
+        let config = Config {
+            border: 3.0,
+            border_color: crate::config::Paint::Own(gold),
+            ..Config::default()
+        };
+        let edge = Edge {
+            overlap: 3.0,
+            ..bar()
+        };
+        let card = Pose {
+            grow,
+            ..Pose::hanging(960.0, SIZE, Side::Below)
+        };
+        let mut scene = Scene::new();
+        draw(
+            &mut scene,
+            &edge,
+            None,
+            &Look::new(&config),
+            &card,
+            &Theme::builtin(),
+        );
+        (scene, gold)
+    }
+
+    /// It holds 820 to 1100, and 44 to 224, inside its line, which is in
+    /// the settings' colour.
+    #[test]
+    fn a_card_s_line_runs_round_outside_what_it_holds() {
+        let (scene, line) = lined_at(1.0);
+        let surface = Theme::builtin().surface;
+        for (x, y) in [(818.5, 120.0), (1101.5, 120.0), (960.0, 225.5)] {
+            assert_eq!(top(&scene, x, y), Some(line), "{x}, {y}");
+        }
+        for (x, y) in [
+            (820.5, 120.0),
+            (1099.5, 120.0),
+            (960.0, 223.5),
+            (960.0, 42.5),
+        ] {
+            assert_eq!(top(&scene, x, y), Some(surface), "{x}, {y}");
+        }
+        assert_eq!(top(&scene, 816.5, 120.0), None);
+    }
+
     #[test]
     fn hanging_the_card_is_one_liquid_with_the_bar() {
         let card = Pose {
@@ -1096,11 +1413,14 @@ mod tests {
             thickness: 44.0,
             hangs: None,
             curves: None,
+            reach: (0.0, 0.0),
+            sides: [None, None],
         };
         Look::new(config).bar_dock(edge, size, Some(shape))
     }
 
-    /// The card of `dock`, open, `pulled` out from where it hangs.
+    /// The card of `dock`, open, `pulled` out from where it hangs, and not the
+    /// bar's island, as in a hand.
     fn stretched_to(dock: &Dock, size: (f32, f32), pulled: f32) -> Scene {
         stretched_with(dock, size, pulled, &Config::default())
     }
@@ -1124,13 +1444,15 @@ mod tests {
     }
 
     #[test]
-    fn a_card_too_long_for_its_bar_hangs_from_its_middle_and_stretches_it() {
+    fn a_card_too_long_for_its_bar_hangs_from_its_middle_as_its_island() {
         let dock = short_bar(0.0, (560.0, 400.0));
+        assert!(dock.island);
         assert_eq!(dock.range, (960.0, 960.0));
         assert_eq!((dock.edge.edge, dock.edge.overlap), (44.0, 0.0));
         assert_eq!(dock.edge.straight, (680.0, 1240.0));
         // One that fits hangs where it may, as from any edge.
         let fits = short_bar(0.0, SIZE);
+        assert!(!fits.island);
         assert_eq!(fits.range, (760.0 + 14.0 + 140.0, 1160.0 - 14.0 - 140.0));
         assert_eq!(fits.edge.straight, (760.0, 1160.0));
     }
@@ -1205,6 +1527,244 @@ mod tests {
         let size = (560.0, 400.0);
         let scene = stretched_to(&short_bar(16.0, size), size, 120.0);
         assert!(!covered(&scene, 1200.0, 22.0) && !covered(&scene, 1158.0, 42.0));
+    }
+
+    /// A bar from 860 to 1060 along the top of the monitor, 44 thick, with
+    /// corners of 12 on its edge, hanging from a frame 8 wide, 36 behind its
+    /// edge, into which it curves with a radius of 14.
+    const HUNG: Bar = Bar {
+        ends: (860.0, 1060.0),
+        rounded: (12.0, 12.0),
+        back: (0.0, 0.0),
+        past: 0.0,
+        thickness: 44.0,
+        hangs: Some((36.0, 14.0)),
+        curves: None,
+        reach: (0.0, 0.0),
+        sides: [None, None],
+    };
+
+    /// As [`HUNG`], floating: with a gap of 8 where the frame was, and
+    /// corners of 12 on its back too.
+    const FLOATING: Bar = Bar {
+        back: (12.0, 12.0),
+        thickness: 36.0,
+        hangs: None,
+        ..HUNG
+    };
+
+    /// The dock of a card of `SIZE`, too long for `bar`.
+    fn island_dock(s: Bar, config: &Config) -> Dock {
+        let edge = Edge {
+            straight: (872.0, 1048.0),
+            overlap: config.border.ceil(),
+            ..bar()
+        };
+        Look::new(config).bar_dock(edge, SIZE, Some(s))
+    }
+
+    /// The card of `dock` with its bar, `grow` of the way open, and the
+    /// bar's island as far as `island`.
+    fn island_at(dock: &Dock, grow: f32, island: f32, config: &Config) -> Scene {
+        let card = Pose {
+            grow,
+            island,
+            straight: dock.edge.straight,
+            dock: dock.range,
+            ..Pose::hanging(dock.range.0, SIZE, Side::Below)
+        };
+        let (mut scene, look, e) = (Scene::new(), Look::new(config), &dock.edge);
+        draw(&mut scene, e, Some(e), &look, &card, &Theme::builtin());
+        scene
+    }
+
+    /// From where to where `scene` covers row `y`, by whole pixels.
+    fn row(scene: &Scene, y: f32) -> Option<(f32, f32)> {
+        let xs: Vec<_> = (0..1920)
+            .map(|x| x as f32)
+            .filter(|&x| covered(scene, x + 0.5, y))
+            .collect();
+        Some((*xs.first()?, *xs.last()? + 1.0))
+    }
+
+    /// How far down `scene` covers column `x`, by whole pixels.
+    fn bottom_of(scene: &Scene, x: f32) -> Option<f32> {
+        (0..1080)
+            .rev()
+            .map(|y| y as f32)
+            .find(|&y| covered(scene, x, y + 0.5))
+            .map(|y| y + 1.0)
+    }
+
+    #[test]
+    fn a_card_longer_than_its_bar_grows_the_bar_into_it() {
+        let config = Config::default();
+        let dock = island_dock(HUNG, &config);
+        assert!(dock.island);
+        // Shut, it is the bar, from 860 to 1060 and down to the bar's edge
+        // at 44; halfway, 240 long and 104 deep below the frame; open, the
+        // card, 280 by 180.
+        let at = |grow: f32| {
+            let scene = island_at(&dock, grow, 1.0, &config);
+            (row(&scene, 20.0), bottom_of(&scene, 960.0))
+        };
+        assert_eq!(at(0.0), (Some((860.0, 1060.0)), Some(44.0)));
+        assert_eq!(at(0.5), (Some((840.0, 1080.0)), Some(112.0)));
+        assert_eq!(at(1.0), (Some((820.0, 1100.0)), Some(8.0 + 180.0)));
+        // Round at its corners away from the edge, as the bar is shut.
+        let shut = island_at(&dock, 0.0, 1.0, &config);
+        assert!(covered(&shut, 872.0, 43.0) && !covered(&shut, 861.0, 43.0));
+    }
+
+    /// With a thick line, open: the line runs round it once, and none
+    /// crosses it where the bar's edge was.
+    #[test]
+    fn the_island_is_one_shape_inside_one_line() {
+        let t = Theme::builtin();
+        let config = Config {
+            border: 3.0,
+            ..Config::default()
+        };
+        let scene = island_at(&island_dock(HUNG, &config), 1.0, 1.0, &config);
+        let lines = scene.shapes.iter().filter(|s| s.color() == t.outline);
+        assert_eq!(lines.count(), 1);
+        for x in [840.0, 900.0, 960.0, 1020.0, 1080.0] {
+            for y in [40.0, 42.0, 44.0, 46.0, 48.0] {
+                assert_eq!(top(&scene, x, y), Some(t.surface), "{x}, {y}");
+            }
+        }
+        // Down its sides, outside what it holds, from 820 to 1100, from
+        // its concave corners into the frame, of 14, to its bottom.
+        for y in [8.0 + 15.0, 44.0, 100.0, 170.0] {
+            assert_eq!(top(&scene, 818.5, y), Some(t.outline), "{y}");
+            assert_eq!(top(&scene, 1101.5, y), Some(t.outline), "{y}");
+            assert_eq!(top(&scene, 821.0, y), Some(t.surface), "{y}");
+        }
+        // And under its bottom, at 8 + 180.
+        assert_eq!(top(&scene, 960.0, 189.5), Some(t.outline));
+    }
+
+    /// From the frame's inside, 36 behind the bar's edge, rather than from
+    /// the bar's edge as a card that fits hangs: where the bar was, rather
+    /// than below it.
+    #[test]
+    fn the_island_hangs_from_where_the_bar_hangs() {
+        let config = Config::default();
+        let dock = island_dock(HUNG, &config);
+        let open = island_at(&dock, 1.0, 1.0, &config);
+        assert!(covered(&open, 821.0, 9.0) && covered(&open, 1099.0, 9.0));
+        assert_eq!(bottom_of(&open, 960.0), Some(8.0 + 180.0));
+        // Its box, which takes the pointer and what it holds, is there too.
+        let card = Pose {
+            grow: 1.0,
+            island: 1.0,
+            ..Pose::hanging(960.0, SIZE, Side::Below)
+        };
+        let [p0, p1] = card.rect(&dock.edge);
+        assert_eq!(
+            (p0, p1),
+            (Point::new(820.0, 8.0), Point::new(1100.0, 188.0))
+        );
+        // No longer the island, it hangs below the bar's edge as any card,
+        // and the bar stretches to its sides.
+        let hangs = island_at(&dock, 1.0, 0.0, &config);
+        assert_eq!(bottom_of(&hangs, 960.0), Some(44.0 + 180.0));
+        assert_eq!(row(&hangs, 20.0), Some((820.0, 1100.0)));
+        let card = Pose {
+            island: 0.0,
+            ..card
+        };
+        assert_eq!(card.rect(&dock.edge)[0], Point::new(820.0, 44.0));
+    }
+
+    /// A card's corners of 30, rounder than the bar's, to tell them apart.
+    fn round_panels() -> Config {
+        let mut config = Config::default();
+        config.panel.radius = [30.0; 4];
+        config
+    }
+
+    /// Its outer side stays where the gap has the bar's back, at 8, and
+    /// nothing joins it to the monitor's edge.
+    #[test]
+    fn a_floating_bar_s_island_floats_where_the_bar_did() {
+        let config = Config::default();
+        let dock = island_dock(FLOATING, &config);
+        assert!(dock.island);
+        for (grow, across, bottom) in [(0.0, (860.0, 1060.0), 44.0), (1.0, (820.0, 1100.0), 188.0)]
+        {
+            let scene = island_at(&dock, grow, 1.0, &config);
+            assert_eq!(row(&scene, 26.0), Some(across), "{grow}");
+            assert_eq!(bottom_of(&scene, 960.0), Some(bottom), "{grow}");
+        }
+        for grow in [0.0, 0.5, 1.0] {
+            let scene = island_at(&dock, grow, 1.0, &config);
+            assert!(covered(&scene, 960.0, 8.5), "{grow}");
+            assert_eq!(row(&scene, 7.5), None, "{grow}");
+        }
+        let card = Pose {
+            grow: 1.0,
+            island: 1.0,
+            ..Pose::hanging(960.0, SIZE, Side::Below)
+        };
+        let place = [Point::new(820.0, 8.0), Point::new(1100.0, 188.0)];
+        assert_eq!(card.rect(&dock.edge), place);
+    }
+
+    /// Those on its back too, which a hanging bar's island has none of.
+    #[test]
+    fn a_floating_bar_s_corners_grow_into_the_panel_s() {
+        let config = round_panels();
+        let dock = island_dock(FLOATING, &config);
+        // How far a corner of the radius is in from the side, half a pixel
+        // from its end, by whole pixels.
+        let inset = |r: f32| (r - (r * r - (r - 0.5).powi(2)).sqrt()).round();
+        let corners = |grow: f32| {
+            let scene = island_at(&dock, grow, 1.0, &config);
+            let bottom = bottom_of(&scene, 960.0).unwrap();
+            let (side, _) = row(&scene, (8.0 + bottom) / 2.0).unwrap();
+            [8.5, bottom - 0.5].map(|y| row(&scene, y).unwrap().0 - side)
+        };
+        assert_eq!(corners(0.0), [inset(12.0); 2]);
+        assert_eq!(corners(1.0), [inset(30.0); 2]);
+        let [back, far] = corners(0.5);
+        let between = inset(12.0) + 1.0..inset(30.0);
+        assert!(
+            between.contains(&back) && between.contains(&far),
+            "{back} {far}"
+        );
+    }
+
+    /// Nor does it as it folds before it is wholly the island again. Shut,
+    /// the bar has its own box and its round corners; and as far as the
+    /// island has grown, the bar is as long as the island below its edge,
+    /// rather than stick out beside it.
+    #[test]
+    fn taken_before_it_has_grown_the_island_leaves_no_notch_in_the_bar() {
+        let config = Config::default();
+        for s in [HUNG, FLOATING] {
+            let dock = island_dock(s, &config);
+            for island in [0.98, 0.9] {
+                let at = |grow, y| row(&island_at(&dock, grow, island, &config), y).unwrap();
+                assert_eq!(at(0.0, 26.0), (860.0, 1060.0), "{island}");
+                assert_eq!(at(0.0, 43.5), (869.0, 1051.0), "{island}");
+                for grow in [0.2, 0.4, 0.7] {
+                    let (above, below) = (at(grow, 43.5), at(grow, 46.5));
+                    let off = (above.0 - below.0).abs().max((above.1 - below.1).abs());
+                    assert!(off <= 1.0, "{island} {grow}: {above:?} {below:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_bar_s_back_keeps_the_island_s_corners_as_it_lets_go() {
+        let config = round_panels();
+        let dock = island_dock(FLOATING, &config);
+        let back = |island| row(&island_at(&dock, 1.0, island, &config), 8.5).unwrap().0;
+        let (whole, letting_go, bar) = (back(1.0), back(0.98), back(0.0));
+        assert!((letting_go - whole).abs() <= 1.0, "{letting_go} {whole}");
+        assert!(bar < whole - 10.0, "{bar} {whole}");
     }
 
     #[test]
@@ -1394,6 +1954,113 @@ mod tests {
         // Out of its reach, nothing joins them.
         let scene = by_the_corner(700.0, 1.0, 0.0, (0.0, 0.0));
         assert!(!covered(&scene, 148.0, 1000.0));
+    }
+
+    /// The frame's colour, apart from the bar's.
+    fn frame_color() -> Rgba {
+        Rgba::from_hex(0x803030, 1.0)
+    }
+
+    /// A bar from 60 to 1860 along the top of the monitor, 44 thick, with
+    /// corners of `r` on its edge, hanging from a frame 8 wide, 36 behind
+    /// its edge, whose left side at 8 curves into its top with a radius of
+    /// 16, with its end at 60 run on `reach` toward that side.
+    fn hanging_bar(r: f32, reach: f32) -> Bar {
+        Bar {
+            ends: (60.0, 1860.0),
+            rounded: (r, r),
+            back: (0.0, 0.0),
+            past: 0.0,
+            thickness: 44.0,
+            hangs: Some((36.0, 14.0)),
+            curves: Some(frame_color()),
+            reach: (reach, 0.0),
+            sides: [Some((8.0, 16.0)), Some((1912.0, 16.0))],
+        }
+    }
+
+    /// A card of `SIZE` hanging from the bar `s` in the corner between it
+    /// and the frame's left side, from 8 to 288, drawn with the bar, with
+    /// lines `border` wide.
+    fn in_the_corner(s: Bar, border: f32) -> Scene {
+        let config = Config {
+            border,
+            ..Config::default()
+        };
+        let overlap = border.ceil();
+        let edge = Edge {
+            straight: s.straight(),
+            overlap,
+            ..bar()
+        };
+        let dock = Look::new(&config).bar_dock(edge, SIZE, Some(s));
+        let card = Pose {
+            grow: 1.0,
+            straight: dock.edge.straight,
+            corners: [Some(Edge { overlap, ..left() }), None],
+            ..Pose::hanging(8.0 + 140.0, SIZE, Side::Below)
+        };
+        let (mut scene, look, e) = (Scene::new(), Look::new(&config), &dock.edge);
+        draw(&mut scene, e, Some(e), &look, &card, &Theme::builtin());
+        scene
+    }
+
+    /// The pocket between the bar's end at 60, the frame's top at 8, its
+    /// left side at 8 and the card's top at 44: open at rest, and the
+    /// bar's once its end runs on to the side, square where it meets the
+    /// card, and no further than the side.
+    #[test]
+    fn a_card_in_the_corner_runs_the_bar_s_end_on_to_the_side() {
+        let surface = Theme::builtin().surface;
+        let pocket = [(30.0, 30.0), (9.0, 40.0), (55.0, 20.0), (30.0, 10.0)];
+        let rest = in_the_corner(hanging_bar(0.0, 0.0), 0.0);
+        for (x, y) in pocket {
+            assert!(!covered(&rest, x, y), "{x}, {y}");
+        }
+        let reached = in_the_corner(hanging_bar(0.0, 52.0), 0.0);
+        for (x, y) in pocket.into_iter().chain([(8.5, 43.5)]) {
+            assert_eq!(top(&reached, x, y), Some(surface), "{x}, {y}");
+        }
+        assert!(!covered(&reached, 7.5, 30.0));
+        // The bar's other end stays where it is.
+        assert!(covered(&reached, 1859.0, 30.0) && !covered(&reached, 1861.0, 30.0));
+    }
+
+    /// Its corner on the edge, round with a radius of 12, squares off over
+    /// the first 12 pixels of the reach, and its end runs on from there,
+    /// as far as the reach goes.
+    #[test]
+    fn the_bar_s_end_squares_off_and_runs_on_as_far_as_it_reaches() {
+        let at = |reach: f32| in_the_corner(hanging_bar(12.0, reach), 0.0);
+        let corner = |reach: f32| covered(&at(reach), 62.0, 42.0);
+        assert_eq!(
+            (corner(0.0), corner(6.0), corner(12.0)),
+            (false, true, true)
+        );
+        let end = |reach: f32| row(&at(reach), 30.0).map(|(from, _)| from);
+        assert_eq!(end(0.0), Some(60.0));
+        assert_eq!(end(12.0), Some(60.0));
+        assert_eq!(end(20.0), Some(52.0));
+        assert_eq!(end(36.0), Some(36.0));
+    }
+
+    /// Run on to the side, with lines 2 wide: round the frame's curve
+    /// between its top and its side, of 16 about (24, 24), the frame's
+    /// body to its line in the frame's colour, and the bar's inside it;
+    /// and no line between the bar's end and the side, over whose line
+    /// the bar runs on. Short of the side, the frame's curve is the
+    /// frame's still, rather than the line of the bar's concave corner.
+    #[test]
+    fn the_bar_s_reaching_end_curves_into_the_frame_as_its_edges_do() {
+        let (surface, frame) = (Theme::builtin().surface, frame_color());
+        let reached = in_the_corner(hanging_bar(0.0, 52.0), 2.0);
+        assert_eq!(top(&reached, 10.0, 10.0), Some(frame));
+        assert_eq!(top(&reached, 14.0, 14.0), Some(surface));
+        for y in [20.0, 30.0, 43.0] {
+            assert_eq!(top(&reached, 7.0, y), Some(surface), "{y}");
+        }
+        let short = in_the_corner(hanging_bar(0.0, 40.0), 2.0);
+        assert_eq!(top(&short, 10.0, 10.0), Some(frame));
     }
 
     #[test]

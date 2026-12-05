@@ -49,11 +49,16 @@ def test_messages_open_toggle_and_close_its_panel(desktop):
     desktop.wait_for_color(IN_PANEL, SURFACE, present=False)
 
 
-def test_without_the_traffic_on_the_bar_its_messages_say_so(desktop):
-    desktop.wait_for_panels()
-    sent = desktop.run_tonish("msg", "net")
-    assert sent.returncode != 0
-    assert "there is no net on the bar" in sent.stderr, sent.stderr
+def test_without_the_traffic_on_the_bar_a_message_opens_its_panel_all_the_same(desktop):
+    """From the middle of the bar, 440 wide from 740, its ping off still."""
+    desktop.configure(
+        'return { widgets = { right = { "clock" } }, net = { ping = false } }'
+    )
+    on_the_left_monitor(desktop)
+    assert desktop.msg("net", "toggle") == "opened"
+    desktop.wait_for_color((740 + 10, IN_PANEL[1]), SURFACE)
+    assert desktop.msg("net", "toggle") == "closed"
+    desktop.wait_for_color((740 + 10, IN_PANEL[1]), SURFACE, present=False)
 
 
 def test_the_traffic_draws_the_bar_ten_times_a_second_as_its_columns_scroll(desktop):

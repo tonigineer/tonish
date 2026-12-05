@@ -9,6 +9,24 @@
 
 export type Orientation = "horizontal" | "vertical"
 export type PingStyle = "below" | "behind" | "bars"
+export type Holidays = ""
+    | "de"
+    | "de-bw"
+    | "de-by"
+    | "de-be"
+    | "de-bb"
+    | "de-hb"
+    | "de-hh"
+    | "de-he"
+    | "de-mv"
+    | "de-ni"
+    | "de-nw"
+    | "de-rp"
+    | "de-sl"
+    | "de-sn"
+    | "de-st"
+    | "de-sh"
+    | "de-th"
 export type CountStyle = "corner" | "beside" | "hidden"
 export type UpdateRun = "panel" | "terminal"
 export type UpdateEnd = "stay" | "back" | "close"
@@ -25,6 +43,41 @@ export type MeterStyle = "slim" | "rail" | "duotone" | "broken" | "ring"
 export type Mode = "auto" | "light" | "dark"
 export type Position = "bar" | "top" | "center"
 export type Room = "over" | "rest" | "part"
+export type Source = "liquid" | "cpu"
+export type Turn = "none" | "right" | "over" | "left"
+export type Screen = "liquid" | "black" | "picture"
+export type Lighting =
+    "off"
+    | "fixed"
+    | "breathing"
+    | "fading"
+    | "pulse"
+    | "wave"
+    | "rainbow"
+    | "candle"
+    | "stars"
+export type Speed = "slowest" | "slower" | "normal" | "faster" | "fastest"
+export type Hold = "off" | "power-saver" | "performance"
+export type Preset = "power-saver" | "balanced" | "performance"
+export type NzxtCurves = {
+    source: Source?,
+    liquid: { { number } }?,
+    cpu: { { number } }?,
+}
+export type NzxtPreset = {
+    pump: NzxtCurves?,
+    fan: NzxtCurves?,
+    screen: {
+        show: Screen?,
+        picture: string?,
+        brightness: number?,
+    }?,
+    lighting: {
+        effect: Lighting?,
+        colors: { string }?,
+        speed: Speed?,
+    }?,
+}
 export type HoverStyle = "drop" | "underlined" | "outlined"
 export type BadgeCorner = "top_left" | "top_right" | "bottom_left" | "bottom_right"
 export type BadgeStyle = "filled" | "outlined" | "symbol"
@@ -100,6 +153,7 @@ export type WidgetLook = {
 export type Settings = {
     scale: number?,
     border: number?,
+    border_color: string?,
     font: {
         family: string?,
         size: number?,
@@ -184,6 +238,7 @@ export type Settings = {
         format: string?,
         panel: string?,
         hover: string?,
+        holidays: Holidays?,
     }?,
     os: {
         capsule: boolean?,
@@ -233,6 +288,40 @@ export type Settings = {
         idle: number?,
         lock: string?,
         logout: string?,
+    }?,
+    powermode: {
+        capsule: boolean?,
+        look: WidgetLook?,
+    }?,
+    nzxt: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        sample: number?,
+        pictures: { string }?,
+        orientation: Turn?,
+        control: boolean?,
+        power_saver: NzxtPreset?,
+        balanced: NzxtPreset?,
+        performance: NzxtPreset?,
+    }?,
+    gamemode: {
+        capsule: boolean?,
+        look: WidgetLook?,
+        power: Hold?,
+        nzxt: Preset?,
+        dnd: boolean?,
+        awake: boolean?,
+        hyprland: {
+            animations: boolean?,
+            gaps: boolean?,
+            borders: boolean?,
+            rounding: boolean?,
+            shadows: boolean?,
+            blur: boolean?,
+        }?,
+        games: boolean?,
+        on_command: string?,
+        off_command: string?,
     }?,
     updates: {
         capsule: boolean?,
@@ -574,6 +663,56 @@ declare Room: {
     Over: Room,
     Rest: Room,
     Part: Room,
+}
+
+declare Source: {
+    Liquid: Source,
+    Cpu: Source,
+}
+
+declare Turn: {
+    None: Turn,
+    Right: Turn,
+    Over: Turn,
+    Left: Turn,
+}
+
+declare Screen: {
+    Liquid: Screen,
+    Black: Screen,
+    Picture: Screen,
+}
+
+declare Lighting: {
+    Off: Lighting,
+    Fixed: Lighting,
+    Breathing: Lighting,
+    Fading: Lighting,
+    Pulse: Lighting,
+    Wave: Lighting,
+    Rainbow: Lighting,
+    Candle: Lighting,
+    Stars: Lighting,
+}
+
+declare Speed: {
+    Slowest: Speed,
+    Slower: Speed,
+    Normal: Speed,
+    Faster: Speed,
+    Fastest: Speed,
+}
+
+declare Hold: {
+    Off: Hold,
+    PowerSaver: Hold,
+    Performance: Hold,
+}
+
+declare Preset: {
+    PowerSaver: Preset,
+    Balanced: Preset,
+    Performance: Preset,
 }
 
 declare Mode: {

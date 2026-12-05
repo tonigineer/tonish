@@ -8,6 +8,7 @@
 //! hold the thread, and the system's and the GPU's figures with it.
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -27,10 +28,18 @@ const DEEPEST: usize = 8;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Mount {
     pub point: String,
+    /// The folder of its filesystem that it shows, field 4: `/` but for a
+    /// bind mount or a btrfs subvolume, as `/@home`.
+    pub root: String,
     /// Its device's major:minor, field 3.
     pub device: String,
     pub kind: String,
     pub source: String,
+}
+
+fn mountinfo(root: &Path) -> String {
+    let text = fs::read(root.join("proc/self/mountinfo")).unwrap_or_default();
+    String::from_utf8_lossy(&text).into_owned()
 }
 
 /// The mounts in `mountinfo`, with the kernel's octal escapes undone, as
@@ -40,13 +49,15 @@ pub(super) fn mounts(mountinfo: &str) -> Vec<Mount> {
         .filter_map(|line| {
             let mut fields = line.split(' ');
             let device = fields.nth(2)?;
-            let point = fields.nth(1)?;
+            let root = fields.next()?;
+            let point = fields.next()?;
             // The optional fields run up to a lone hyphen.
             let mut rest = fields.skip_while(|f| *f != "-").skip(1);
             let kind = rest.next()?;
             let source = rest.next()?;
             Some(Mount {
                 point: unescape(point),
+                root: unescape(root),
                 device: device.to_owned(),
                 kind: unescape(kind),
                 source: unescape(source),
@@ -95,16 +106,10 @@ pub(super) struct OnDrive {
 /// that a bind mount or a second subvolume doesn't show it twice. In the
 /// order they lie on their drives, as a partition table lists them, those
 /// on no partition after, by mount point.
-///
-/// FUSE's are left out, those on a block device too, as ntfs-3g's: their
-/// space is asked of a program, and one that hangs would hold the thread.
 pub(super) fn on_drives(root: &Path, mounts: &[Mount], drives: &[String]) -> Vec<OnDrive> {
     let mut found: Vec<(String, OnDrive)> = Vec::new();
-    for m in mounts.iter().filter(|m| !m.kind.starts_with("fuse")) {
-        let Some(device) = device_of(root, m) else {
-            continue;
-        };
-        let Some(drive) = drive_of(root, &device).filter(|d| drives.contains(d)) else {
+    for m in mounts {
+        let Some((device, drive)) = under(root, m).filter(|(_, d)| drives.contains(d)) else {
             continue;
         };
         match found.iter_mut().find(|(d, _)| *d == device) {
@@ -130,6 +135,91 @@ pub(super) fn on_drives(root: &Path, mounts: &[Mount], drives: &[String]) -> Vec
         at(a).cmp(&at(b)).then_with(|| a.point.cmp(&b.point))
     });
     out
+}
+
+/// The files of a drive, as the mounts lay them out.
+#[derive(Debug, Default)]
+pub(super) struct Tree {
+    /// The drive's mount points that lie under no other of them, which lead
+    /// to all its files.
+    pub tops: Vec<PathBuf>,
+    /// The names of the mount points that are not to be entered, by the
+    /// folder each is in: every other filesystem's, and a second mount of
+    /// the drive's that shows what another shows already. They are never to
+    /// be touched, not even by `stat`, which would mount an automount, and
+    /// hang on a network filesystem whose server is gone.
+    pub others: HashMap<PathBuf, HashSet<OsString>>,
+}
+
+/// The files of `drive`, under `root`.
+pub(super) fn tree(root: &Path, drive: &str) -> Tree {
+    let mounts = mounts(&mountinfo(root));
+    // Of two mounts on one point, the later covers the earlier.
+    let points: HashMap<&Path, &Mount> =
+        (mounts.iter().map(|m| (Path::new(&m.point), m))).collect();
+    let devices: HashMap<&Path, String> = (points.iter())
+        .filter_map(|(&p, m)| {
+            let (device, on) = under(root, m)?;
+            (on == drive).then_some((p, device))
+        })
+        .collect();
+    let own: HashSet<&Path> = (devices.iter())
+        .filter(|&(&p, device)| {
+            let shown_by = |(&q, other): (&&Path, &String)| {
+                q != p && other == device && shows(points[q], points[p])
+            };
+            !devices.iter().any(shown_by)
+        })
+        .map(|(&p, _)| p)
+        .collect();
+    let mut tops: Vec<PathBuf> = (own.iter())
+        .filter(|p| {
+            let above = p.ancestors().skip(1).find(|a| points.contains_key(a));
+            !above.is_some_and(|a| own.contains(a))
+        })
+        .map(|p| p.to_path_buf())
+        .collect();
+    tops.sort();
+    let mut others: HashMap<PathBuf, HashSet<OsString>> = HashMap::new();
+    for p in points.keys().filter(|p| !own.contains(*p)) {
+        if let (Some(dir), Some(name)) = (p.parent(), p.file_name()) {
+            (others.entry(dir.to_owned()).or_default()).insert(name.to_owned());
+        }
+    }
+    Tree { tops, others }
+}
+
+/// Whether `a`, a mount of the same filesystem as `m`, shows `m`'s files
+/// already, so that `m`'s are not to be counted again: its root holds `m`'s,
+/// as for a bind mount, by the shorter mount point where both are one. Not
+/// where `m` lies over the very folder it shows, as a folder bound onto
+/// itself does: what it hides there is what it shows. Two btrfs subvolumes
+/// side by side, as `/@` at `/` and `/@home` at `/home`, show none of each
+/// other's.
+fn shows(a: &Mount, m: &Mount) -> bool {
+    let (a_root, m_root) = (Path::new(&a.root), Path::new(&m.root));
+    if !m_root.starts_with(a_root) {
+        return false;
+    }
+    if a_root == m_root {
+        return (a.point.len(), &a.point) < (m.point.len(), &m.point);
+    }
+    let point = Path::new(&m.point).strip_prefix(&a.point);
+    point.ok() != m_root.strip_prefix(a_root).ok()
+}
+
+/// The block device `m` is on, and the one under that, as [`drive_of`] has
+/// it.
+///
+/// None for FUSE's, those on a block device too, as ntfs-3g's: what is asked
+/// of them is asked of a program, and one that hangs would hold the thread.
+fn under(root: &Path, m: &Mount) -> Option<(String, String)> {
+    if m.kind.starts_with("fuse") {
+        return None;
+    }
+    let device = device_of(root, m)?;
+    let drive = drive_of(root, &device)?;
+    Some((device, drive))
 }
 
 /// Where partition `device` starts on its drive, under `root`, in sectors;
@@ -329,7 +419,7 @@ pub(super) struct DiskFiles {
     pub drives: Vec<DriveFiles>,
     /// The programs that read or wrote since the reading before, by name,
     /// with the bytes each read and wrote, the most first; none until two
-    /// readings with details, which the bytes since need.
+    /// readings, which the bytes since need.
     pub programs: Option<Vec<(String, u64, u64)>>,
 }
 
@@ -417,20 +507,18 @@ pub(super) struct Reader {
     /// command to the drive.
     sensors: HashMap<String, Option<(PathBuf, Option<f32>)>>,
     unread: HashSet<String>,
-    /// Each process's I/O at the last reading with details, by pid, which
-    /// the programs' bytes since are counted from; forgotten once details
-    /// stop, so that they never count a while no panel showed.
+    /// Each process's I/O at the last reading, by pid, which the programs'
+    /// bytes since are counted from.
     io: Option<HashMap<u32, (u64, u64)>>,
 }
 
 impl Reader {
-    /// The disks under `root` now, with each drive's temperature and the
-    /// programs' I/O if `details`.
+    /// The disks under `root` now, with the programs' I/O, and each drive's
+    /// temperature if `details`.
     pub fn read(&mut self, root: &Path, details: bool) -> DiskFiles {
         let drives = drives(root);
         let names: Vec<String> = drives.iter().map(|(name, _)| name.clone()).collect();
-        let mountinfo = fs::read(root.join("proc/self/mountinfo")).unwrap_or_default();
-        let mountinfo = String::from_utf8_lossy(&mountinfo);
+        let mountinfo = mountinfo(root);
         if names != self.names {
             // A name comes back for another drive, as sda does for the next
             // stick plugged in.
@@ -439,7 +527,7 @@ impl Reader {
         }
         if mountinfo != self.mountinfo || names != self.names {
             self.on_drives = on_drives(root, &mounts(&mountinfo), &names);
-            (self.mountinfo, self.names) = (mountinfo.into_owned(), names);
+            (self.mountinfo, self.names) = (mountinfo, names);
         }
         let unread = &mut self.unread;
         let filesystems = (self.on_drives.iter())
@@ -486,18 +574,9 @@ impl Reader {
             })
             .collect();
         let proc = root.join("proc");
-        let programs = match details {
-            true => {
-                let now = processes(&proc);
-                let since = (self.io.as_ref()).map(|before| programs(&proc, &now, before));
-                self.io = Some(now);
-                since
-            }
-            false => {
-                self.io = None;
-                None
-            }
-        };
+        let now = processes(&proc);
+        let programs = (self.io.as_ref()).map(|before| programs(&proc, &now, before));
+        self.io = Some(now);
         DiskFiles {
             filesystems,
             drives,
@@ -712,6 +791,7 @@ mod tests {
             all[0],
             Mount {
                 point: "/".into(),
+                root: "/".into(),
                 device: "259:2".into(),
                 kind: "ext4".into(),
                 source: "/dev/nvme0n1p2".into(),
@@ -924,6 +1004,101 @@ mod tests {
         assert_eq!(limit(&sensor), None);
         m.write("sys/block/nvme0n1/device/hwmon1/temp1_max", "0\n");
         assert_eq!(limit(&sensor), None, "none set");
+    }
+
+    /// The mount points of `tree` that are not to be entered, each by its
+    /// path.
+    fn kept_out(tree: &Tree) -> Vec<PathBuf> {
+        let mut out: Vec<PathBuf> = (tree.others.iter())
+            .flat_map(|(dir, names)| names.iter().map(move |n| dir.join(n)))
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// `/boot`, `/home` and the encrypted `/secret` as folders of `/`, which
+    /// leads to them all, and a folder bound onto itself as the folder it
+    /// is; every other drive's mount and every other filesystem kept out.
+    #[test]
+    fn a_drive_s_filesystems_are_one_tree() {
+        let m = Machine::usual("tree");
+        m.write("proc/self/mountinfo", MOUNTINFO);
+        let tree = super::tree(m.root(), "nvme0n1");
+        assert_eq!(tree.tops, [PathBuf::from("/")]);
+        let out = kept_out(&tree);
+        for point in [
+            "/data",
+            "/mnt/sshfs",
+            "/mnt/windows",
+            "/net",
+            "/snap/core/1",
+            "/tmp",
+            "/var/lib/docker/overlay2/abc/merged",
+        ] {
+            assert!(out.contains(&PathBuf::from(point)), "{point} in {out:?}");
+        }
+        assert_eq!(out.len(), 7, "{out:?}");
+        let data = super::tree(m.root(), "sda");
+        assert_eq!(data.tops, [PathBuf::from("/data")]);
+        assert!(kept_out(&data).contains(&PathBuf::from("/home")));
+    }
+
+    /// A folder of `/home` bound elsewhere shows what `/home` shows already,
+    /// whichever is listed first, and so does the same filesystem mounted
+    /// twice, by its longer mount point.
+    #[test]
+    fn a_bind_mount_is_not_counted_twice() {
+        let m = Machine::usual("bind");
+        m.write(
+            "proc/self/mountinfo",
+            "\
+48 22 259:3 /toni/Music /mnt/music rw - ext4 /dev/nvme0n1p3 rw
+22 1 259:2 / / rw - ext4 /dev/nvme0n1p2 rw
+27 22 259:3 / /home rw - ext4 /dev/nvme0n1p3 rw
+49 22 259:3 / /mnt/home rw - ext4 /dev/nvme0n1p3 rw
+",
+        );
+        let tree = super::tree(m.root(), "nvme0n1");
+        assert_eq!(tree.tops, [PathBuf::from("/")]);
+        let twice = ["/mnt/home", "/mnt/music"].map(PathBuf::from);
+        assert_eq!(kept_out(&tree), twice);
+    }
+
+    /// btrfs mounts the subvolumes of one device side by side, `/@` at `/`
+    /// and `/@home` at `/home`, which show none of each other's files; a
+    /// folder of one bound elsewhere still shows what it does.
+    #[test]
+    fn btrfs_subvolumes_side_by_side_both_count() {
+        let m = Machine::usual("subvolumes");
+        m.write(
+            "proc/self/mountinfo",
+            "\
+45 1 0:35 /@ / rw - btrfs /dev/sda1 rw
+46 45 0:35 /@home /home rw - btrfs /dev/sda1 rw
+47 45 0:35 /@home/toni /mnt/toni rw - btrfs /dev/sda1 rw
+",
+        );
+        let tree = super::tree(m.root(), "sda");
+        assert_eq!(tree.tops, [PathBuf::from("/")]);
+        assert_eq!(kept_out(&tree), [PathBuf::from("/mnt/toni")]);
+    }
+
+    /// At every reading, so that the disks' graph can name the program of a
+    /// moment before its panel opened.
+    #[test]
+    fn the_programs_are_read_without_a_panel() {
+        let m = Machine::usual("programs-at-rest");
+        m.write("proc/400/comm", "cargo\n");
+        m.write("proc/400/io", "read_bytes: 1000\nwrite_bytes: 0\n");
+        let mut reader = Reader::default();
+        assert_eq!(
+            reader.read(m.root(), false).programs,
+            None,
+            "none before two"
+        );
+        m.write("proc/400/io", "read_bytes: 5000\nwrite_bytes: 300\n");
+        let programs = reader.read(m.root(), false).programs;
+        assert_eq!(programs, Some(vec![("cargo".to_owned(), 4000, 300)]));
     }
 
     /// Not at rest, where reading them would wake the drives: only while a

@@ -6,35 +6,89 @@
 use engine::Side;
 use renderer::{Fillet, Point, Rgba, RoundedRect, Scene};
 
-/// Logical pixels.
+use crate::config::Paint;
+use crate::theme::Theme;
+
+/// Logical pixels. The radii are the fill's, which the line runs round
+/// outside, as [`Edges::outside`] gives the whole shape's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Edges {
     /// Top left, top right, bottom right, bottom left, as CSS orders them.
     pub radii: [f32; 4],
     /// Of the concave corners where the rectangle meets its edge.
     pub inverse_radius: f32,
-    /// The width of the line around it.
+    /// The width of the line around it, outside it.
     pub border: f32,
+    /// The line's colour, as the settings give it, which
+    /// [`Edges::line_color`] resolves in the colours it is drawn in.
+    pub border_color: Paint,
 }
 
 impl Edges {
     /// Cut to what a rectangle `across` deep, from its edge to its far side,
     /// has room for, `side` being where it is from its edge. Its corners
     /// must not overlap. A concave corner has to end on the straight part of
-    /// its side, before the far corner's rounding begins, for the line and
-    /// for the fill a border's width in; past that, the two curves meet in a
-    /// spike.
+    /// its side, before the far corner's rounding begins; past that, the
+    /// two curves meet in a spike. The line lies outside the rectangle, so
+    /// that the room inside is the rectangle's whatever the line's width.
     pub fn fit(self, across: f32, side: Side) -> Self {
         let radii = self.radii.map(|r| r.min(across / 2.0));
-        let border = self.border.min(across / 2.0);
         let far = far(side).map(|i| radii[i]);
-        let room = across - far[0].max(far[1]).max(border);
+        let room = across - far[0].max(far[1]);
         Self {
             radii,
-            border,
             inverse_radius: self.inverse_radius.min(room).max(0.0),
+            ..self
         }
     }
+
+    /// The edges of the whole shape, line and all, round a fill with these:
+    /// its corners rounder by the line's width, as a line drawn outside a
+    /// box rounds them, and its concave corners, which keep their centres,
+    /// tighter by as much, so that the line keeps its width round both.
+    /// What draws the whole shape and the fill a border in, as [`draw`] and
+    /// [`Liquid`](renderer::Liquid) do, takes these.
+    pub fn outside(self) -> Self {
+        let b = self.border;
+        Self {
+            radii: self.radii.map(|r| r + b),
+            inverse_radius: (self.inverse_radius - b).max(0.0),
+            ..self
+        }
+    }
+
+    /// The line's colour in `t`, the scheme's outline where the settings
+    /// give it none of its own.
+    pub fn line_color(&self, t: &Theme) -> Rgba {
+        line_color(self.border_color, t)
+    }
+}
+
+/// The colour of the line `border` draws round the bar, the frame and
+/// everything that hangs from them, as `paint` gives it, in `t`: one rule
+/// for all of them, so that the line keeps one colour where they join.
+pub fn line_color(paint: Paint, t: &Theme) -> Rgba {
+    paint.resolve(t, t.outline)
+}
+
+/// The whole shape, line and all, round a fill whose top-left and
+/// bottom-right corners are `[p0, p1]`, `side` being where it is from its
+/// edge: grown by the line's width `by` on every side, but on its edge where
+/// it `hangs`, which its concave corners curve out of.
+pub fn grown([p0, p1]: [Point; 2], side: Side, hangs: bool, by: f32) -> [Point; 2] {
+    let (mut q0, mut q1) = (
+        Point::new(p0.x - by, p0.y - by),
+        Point::new(p1.x + by, p1.y + by),
+    );
+    if hangs {
+        match side {
+            Side::Below => q0.y = p0.y,
+            Side::Above => q1.y = p1.y,
+            Side::Right => q0.x = p0.x,
+            Side::Left => q1.x = p1.x,
+        }
+    }
+    [q0, q1]
 }
 
 /// Which of a rectangle's corners, in the order of [`Edges::radii`], lie on
@@ -59,14 +113,15 @@ pub fn far(side: Side) -> [usize; 2] {
     }
 }
 
-/// `p0` and `p1` are the rectangle's top-left and bottom-right corners, and
-/// `side` is where it is from its edge. If it `hangs`, two of its corners
-/// lie on the edge and curve out into it, which takes `inverse_radius`
-/// beside the rectangle along the edge, which the surface has to have room
-/// for; at 0 they meet the edge square. If it doesn't hang, all four corners
-/// are rounded. The fill reaches `cover` past
-/// the edge, over the line of what the rectangle hangs from, where the
-/// surface reaches there too.
+/// `p0` and `p1` are the top-left and bottom-right corners of the whole
+/// shape, line and all, as [`grown`] gives them, `e` its edges, as
+/// [`Edges::outside`] gives them, and `side` is where it is from its edge.
+/// If it `hangs`, two of its corners lie on the edge and curve out into it,
+/// which takes `inverse_radius` beside the rectangle along the edge, and the
+/// fill's a border more, which the surface has to have room for; at 0 they
+/// meet the edge square. If it doesn't hang, all four corners are rounded.
+/// The fill reaches `cover` past the edge, over the line of what the
+/// rectangle hangs from, where the surface reaches there too.
 pub fn draw(
     scene: &mut Scene,
     [p0, p1]: [Point; 2],
@@ -191,6 +246,7 @@ mod tests {
             radii: [radius; 4],
             inverse_radius,
             border,
+            border_color: Paint::Scheme,
         }
     }
 
@@ -204,12 +260,11 @@ mod tests {
         assert_eq!(fit(edges(0.0, 50.0, 0.0)), edges(0.0, 44.0, 0.0));
     }
 
+    /// The line lies outside the rectangle, and takes none of its room.
     #[test]
-    fn with_a_border_the_fill_s_concave_corner_ends_there_too() {
-        // The fill's free corner starts the border's width in, or, rounded
-        // less than the border is wide, the border's width from the far side.
+    fn with_a_border_the_concave_corner_still_ends_where_the_free_corner_begins() {
         assert_eq!(fit(edges(12.0, 50.0, 2.0)), edges(12.0, 32.0, 2.0));
-        assert_eq!(fit(edges(1.0, 50.0, 2.0)), edges(1.0, 42.0, 2.0));
+        assert_eq!(fit(edges(1.0, 50.0, 2.0)), edges(1.0, 43.0, 2.0));
     }
 
     #[test]
@@ -239,7 +294,42 @@ mod tests {
     }
 
     #[test]
-    fn corners_and_border_take_at_most_half_the_depth() {
-        assert_eq!(fit(edges(100.0, 0.0, 100.0)), edges(22.0, 0.0, 22.0));
+    fn corners_take_at_most_half_the_depth_and_the_line_outside_any_width() {
+        assert_eq!(fit(edges(100.0, 0.0, 100.0)), edges(22.0, 0.0, 100.0));
+    }
+
+    /// As a line drawn outside a box rounds its corners, and so that the
+    /// line keeps its width round a concave corner, whose centre stays.
+    #[test]
+    fn outside_the_corners_are_rounder_and_the_concave_ones_tighter_by_the_line() {
+        let mut e = edges(12.0, 14.0, 4.0);
+        e.radii[1] = 0.0;
+        let out = e.outside();
+        assert_eq!(out.radii, [16.0, 4.0, 16.0, 16.0]);
+        assert_eq!(out.inverse_radius, 10.0);
+        assert_eq!(edges(12.0, 3.0, 4.0).outside().inverse_radius, 0.0);
+    }
+
+    #[test]
+    fn the_whole_shape_grows_by_the_line_but_on_the_edge_it_hangs_from() {
+        let fill = [Point::new(10.0, 0.0), Point::new(50.0, 20.0)];
+        let (p, q) = (Point::new(6.0, -4.0), Point::new(54.0, 24.0));
+        assert_eq!(grown(fill, Side::Below, false, 4.0), [p, q]);
+        let hung = [Point::new(6.0, 0.0), q];
+        assert_eq!(grown(fill, Side::Below, true, 4.0), hung);
+        let above = [p, Point::new(54.0, 20.0)];
+        assert_eq!(grown(fill, Side::Above, true, 4.0), above);
+    }
+
+    #[test]
+    fn the_line_is_the_scheme_s_outline_unless_the_settings_colour_it() {
+        let t = Theme::builtin();
+        let mut e = edges(0.0, 0.0, 4.0);
+        assert_eq!(e.line_color(&t), t.outline);
+        e.border_color = Paint::Role(crate::config::Role::Accent);
+        assert_eq!(e.line_color(&t), t.primary);
+        let own = Rgba::from_hex(0xffc40b, 1.0);
+        e.border_color = Paint::Own(own);
+        assert_eq!(e.line_color(&t), own);
     }
 }

@@ -40,3 +40,5 @@ Keep the message a fixed text, and put what varies in fields, as in `info!(monit
 ## The book
 
 A change to anything this book describes updates the book in the same change: the command line, messages, settings, logging, recipes, CI or the release flow.
+
+The words the README and the book both show live in `README.md` alone, between the anchors `compositors`, `install` and `start`, and the book includes them with `{{#include}}`. They hold no links, since the README's links have to be the site's addresses and the book's have to be relative. mdBook builds the book without complaint when an anchor is missing, so rename one in the README and in the page that includes it together.

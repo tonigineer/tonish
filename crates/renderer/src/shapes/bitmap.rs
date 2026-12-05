@@ -4,16 +4,40 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::{Pixels, Shape};
 use crate::scene::{Point, Rgba};
 
+/// Pixmaps and reels take their ids from one counter, since a pixmap's id
+/// and a reel's both key the GPU's one map of textures: with a counter
+/// each, a pixmap and a reel could share a key, and a texture.
+static NEXT: AtomicU64 = AtomicU64::new(1);
+
 /// Pixels of their own colours, such as an app's icon, drawn once at the
 /// size they show at and shared by every frame that shows them. Each has an
-/// id of its own, by which the GPU keeps its texture from frame to frame
-/// rather than uploading it again.
+/// id of its own, and the GPU keeps its texture, or its reel's, from frame
+/// to frame rather than uploading it again.
 #[derive(Debug, PartialEq)]
 pub struct Pixmap {
     id: u64,
+    /// The texture the GPU keeps it in: its own, or its [`Reel`]'s.
+    reel: u64,
     size: (usize, usize),
     /// Straight RGBA, in rows from the top.
     rgba: Vec<u8>,
+}
+
+/// Pixmaps that show one at a time in one place, as a GIF's frames do,
+/// which the GPU keeps in one texture, filled with each as it shows. With
+/// a texture for each, its cache would keep up to 256 frames' textures,
+/// and keep them, since no frame comes to let them go once the animation
+/// has stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reel(u64);
+
+impl Reel {
+    // Each reel is a texture of its own, which a `Default` made in passing,
+    // as by `..Default::default()`, would hide.
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
 }
 
 impl Pixmap {
@@ -21,10 +45,24 @@ impl Pixmap {
     ///
     /// If `rgba` is not `size.0 * size.1 * 4` bytes long.
     pub fn new(size: (usize, usize), rgba: Vec<u8>) -> Arc<Self> {
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        Self::made(id, id, size, rgba)
+    }
+
+    /// A pixmap of `reel`, which the GPU fills the reel's texture with.
+    ///
+    /// # Panics
+    ///
+    /// If `rgba` is not `size.0 * size.1 * 4` bytes long.
+    pub fn in_reel(reel: Reel, size: (usize, usize), rgba: Vec<u8>) -> Arc<Self> {
+        Self::made(NEXT.fetch_add(1, Ordering::Relaxed), reel.0, size, rgba)
+    }
+
+    fn made(id: u64, reel: u64, size: (usize, usize), rgba: Vec<u8>) -> Arc<Self> {
         assert_eq!(rgba.len(), size.0 * size.1 * 4, "a pixmap's bytes");
-        static NEXT: AtomicU64 = AtomicU64::new(1);
         Arc::new(Self {
-            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            id,
+            reel,
             size,
             rgba,
         })
@@ -90,6 +128,7 @@ impl Shape for Bitmap {
     fn pixels(&self) -> Option<Pixels<'_>> {
         Some(Pixels {
             id: self.pixmap.id,
+            reel: self.pixmap.reel,
             origin: self.origin,
             size: self.pixmap.size,
             rgba: &self.pixmap.rgba,

@@ -118,6 +118,7 @@ impl Panel<'_> {
                 &mut sheet,
                 self.frame,
                 said,
+                &[],
                 &values,
                 Family::Sans.into(),
                 peak,

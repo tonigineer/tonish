@@ -67,6 +67,7 @@ impl Card {
         // its new length: within its range it would leave the corner at every
         // change of what it holds.
         let half = Pose::hanging(0.0, size, self.edge.side).length(self.edge.side) / 2.0;
+        let half = half + self.border;
         let along = match cornered.and_then(|k| flush_at(&dock.corners, half)[k]) {
             Some(f) => f,
             None => within(dock.range, along.unwrap_or(self.along.target)),
@@ -122,11 +123,12 @@ impl Card {
     }
 
     /// Its sides, but the one it hangs by, as edges another card may dock
-    /// to, where it is now: running straight between its corners, which are
-    /// `round` at the most, and covering a line of `overlap` along them, as
-    /// a frame's edges do.
+    /// to, where it is now: its line's outside, running straight between
+    /// its corners, which are `round` at the most inside its line, and
+    /// covering a line of `overlap` along them, as a frame's edges do.
     pub fn sides(&self, round: f32, overlap: f32) -> Vec<Edge> {
-        let [p0, p1] = self.rect();
+        let [p0, p1] = self.outline();
+        let round = round + self.border;
         let screen = self.edge.screen;
         let side = |side, edge, straight: (f32, f32)| Edge {
             side,
@@ -194,16 +196,18 @@ impl Card {
         self.reach_out = reach;
     }
 
-    /// Where it lies at its middle `at`, along and across, with the cards
-    /// docked to it.
+    /// Where it lies at its middle `at`, along and across, with its line and
+    /// the cards docked to it.
     fn reach(&self, (along, across): (f32, f32)) -> [Point; 2] {
-        let [p0, p1] = Pose {
-            along,
-            across,
-            size: self.size,
-            ..self.pose()
-        }
-        .rect(&self.edge);
+        let [p0, p1] = self.lined(
+            Pose {
+                along,
+                across,
+                size: self.size,
+                ..self.pose()
+            }
+            .rect(&self.edge),
+        );
         let [l, u, r, d] = self.reach_out;
         [
             Point::new(p0.x - l, p0.y - u),
@@ -276,6 +280,11 @@ impl Card {
         .rect(&self.edge)
     }
 
+    /// As [`Card::rest_rect`], with its line round it.
+    pub fn rest_outline(&self) -> [Point; 2] {
+        self.lined(self.rest_rect())
+    }
+
     /// Along its edge, where its middle may hang, and where it is headed.
     pub fn along(&self) -> ((f32, f32), f32) {
         (self.dock, self.along.target)
@@ -331,6 +340,7 @@ impl Card {
                 edge: self.edge,
                 range: self.dock,
                 corners: self.corners,
+                island: false,
             },
             at,
         );

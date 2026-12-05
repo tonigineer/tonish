@@ -198,13 +198,16 @@ pub(crate) fn faint(pen: &Pen, color: Rgba) -> Rgba {
     color.mix(pen.theme.surface, FAINT)
 }
 
+/// Soft colours for things without one of their own, which say nothing of
+/// what they mark, as the scheme's good, bad and alert colours would.
+pub(crate) const HUES: [u32; 8] = [
+    0xd98c7a, 0xc9a96e, 0x86bf94, 0x8fb4c9, 0xb49ad9, 0xd9b45a, 0x7fc9c0, 0xd97fa8,
+];
+
 /// A colour of its own for an app, from its name, for its letter's tile
 /// in the launcher and its badge on the speaker where its theme has no
 /// icon.
 pub(crate) fn hue(name: &str) -> Rgba {
-    const HUES: [u32; 8] = [
-        0xd98c7a, 0xc9a96e, 0x86bf94, 0x8fb4c9, 0xb49ad9, 0xd9b45a, 0x7fc9c0, 0xd97fa8,
-    ];
     let h = (name.bytes()).fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
     Rgba::from_hex(HUES[h as usize % HUES.len()], 1.0)
 }

@@ -58,7 +58,7 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: Action,
     },
-    /// The launcher on the bar: print what is typed in it, or open, close or toggle it, ready to type into
+    /// The launcher: print what is typed in it, or open, close or toggle it, ready to type into
     Launcher {
         #[arg(value_enum, default_value_t)]
         action: Action,
@@ -82,10 +82,25 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: BrightnessAction,
     },
+    /// The power mode on the bar: print the active mode, open, close or toggle its panel, or switch to the next mode or to one by name, and print it
+    Powermode {
+        #[arg(value_enum, default_value_t)]
+        action: PowermodeAction,
+    },
+    /// The NZXT cooler on the bar: print the liquid's temperature, or open, close or toggle its panel, with the readings and chips that switch the power mode
+    Nzxt {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
     /// Stay awake: print whether tonish keeps the machine awake, or turn it on, off or over
     Awake {
         #[arg(value_enum, default_value_t)]
         action: Switch,
+    },
+    /// Game mode: print whether it is on, turn it on, off or over, or set Hyprland's values for it again; what it does while it is on is set in the settings' Game Mode part
+    Gamemode {
+        #[arg(value_enum, default_value_t)]
+        action: GamemodeAction,
     },
     /// The settings: print whether their window is open, or open, close or toggle it
     Settings {
@@ -106,7 +121,7 @@ pub enum Action {
     /// Print what it shows on the bar
     #[default]
     Show,
-    /// Open its panel, below it on the bar of the monitor the pointer was last on
+    /// Open its panel, below it on the bar of the monitor the pointer was last on, or below the middle of the focused monitor's bar where no bar holds it
     Open,
     /// Close its panel
     Close,
@@ -120,7 +135,7 @@ pub enum NotificationAction {
     /// Print how many are new, or that Do not disturb holds
     #[default]
     Show,
-    /// Open the bell's panel, below it on the bar of the monitor the pointer was last on
+    /// Open the bell's panel, below it on the bar of the monitor the pointer was last on, or below the middle of the focused monitor's bar where no bar holds it
     Open,
     /// Close the bell's panel
     Close,
@@ -188,6 +203,29 @@ pub enum BrightnessAction {
     Down,
 }
 
+/// What the power mode answers to, as in `tonish msg powermode next`, and
+/// its modes, as in `tonish msg powermode power-saver`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum PowermodeAction {
+    /// Print the active mode
+    #[default]
+    Show,
+    /// Open its panel, below it on the bar of the monitor the pointer was last on, or below the middle of the focused monitor's bar where no bar holds it
+    Open,
+    /// Close its panel
+    Close,
+    /// Open its panel, or close it if it is open
+    Toggle,
+    /// Switch to the next mode that can be set, round from performance to the power saver
+    Next,
+    /// Switch to the power saver, the least power and slower
+    PowerSaver,
+    /// Switch to balanced, speed and power in balance
+    Balanced,
+    /// Switch to performance, the most speed and the most power
+    Performance,
+}
+
 /// What the settings answer to, as in `tonish msg settings toggle`
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum SettingsAction {
@@ -214,6 +252,22 @@ pub enum Switch {
     Off,
     /// Turn it on if it is off, or off if it is on, and print which
     Toggle,
+}
+
+/// What the game mode answers to, as in `tonish msg gamemode toggle`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum GamemodeAction {
+    /// Print whether it is on or off
+    #[default]
+    Show,
+    /// Turn it on
+    On,
+    /// Turn it off
+    Off,
+    /// Turn it on if it is off, or off if it is on, and print which
+    Toggle,
+    /// Read Hyprland's values again and set the game mode's over them, while it is on, as after a change of Hyprland's looks that Hyprland tells nothing of
+    Reapply,
 }
 
 impl PowerAction {
@@ -262,7 +316,40 @@ impl BrightnessAction {
     }
 }
 
+impl PowermodeAction {
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .expect("no action is hidden from clap")
+            .get_name()
+            .to_owned()
+    }
+
+    /// The mode it switches to, where it names one.
+    pub fn mode(self) -> Option<crate::widgets::powermode::Mode> {
+        use crate::widgets::powermode::Mode;
+        match self {
+            PowermodeAction::PowerSaver => Some(Mode::PowerSaver),
+            PowermodeAction::Balanced => Some(Mode::Balanced),
+            PowermodeAction::Performance => Some(Mode::Performance),
+            PowermodeAction::Show
+            | PowermodeAction::Open
+            | PowermodeAction::Close
+            | PowermodeAction::Toggle
+            | PowermodeAction::Next => None,
+        }
+    }
+}
+
 impl SettingsAction {
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .expect("no action is hidden from clap")
+            .get_name()
+            .to_owned()
+    }
+}
+
+impl GamemodeAction {
     pub fn name(self) -> String {
         self.to_possible_value()
             .expect("no action is hidden from clap")
@@ -316,7 +403,10 @@ impl Message {
             Message::Layout => "layout".into(),
             Message::Power { action } => format!("power {}", action.name()),
             Message::Brightness { action } => format!("brightness {}", action.name()),
+            Message::Powermode { action } => format!("powermode {}", action.name()),
+            Message::Nzxt { action } => format!("nzxt {}", action.name()),
             Message::Awake { action } => format!("awake {}", action.name()),
+            Message::Gamemode { action } => format!("gamemode {}", action.name()),
             Message::Settings { action } => format!("settings {}", action.name()),
             Message::Profile { name } if name.is_empty() => "profile".into(),
             Message::Profile { name } => format!("profile {}", name.join(" ")),
@@ -452,6 +542,7 @@ pub fn send(socket: &Path, message: &Message) -> Result<Option<String>, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::widgets::powermode::Mode;
 
     /// Every message with every action, written out rather than read from
     /// clap, so that what is read from clap is checked against it.
@@ -476,6 +567,7 @@ mod tests {
             messages.push(Message::Os { action });
             messages.push(Message::Sound { action });
             messages.push(Message::Launcher { action });
+            messages.push(Message::Nzxt { action });
         }
         for &action in NotificationAction::value_variants() {
             messages.push(Message::Notifications { action });
@@ -486,8 +578,14 @@ mod tests {
         for &action in Switch::value_variants() {
             messages.push(Message::Awake { action });
         }
+        for &action in GamemodeAction::value_variants() {
+            messages.push(Message::Gamemode { action });
+        }
         for &action in BrightnessAction::value_variants() {
             messages.push(Message::Brightness { action });
+        }
+        for &action in PowermodeAction::value_variants() {
+            messages.push(Message::Powermode { action });
         }
         for &action in SettingsAction::value_variants() {
             messages.push(Message::Settings { action });
@@ -594,6 +692,67 @@ mod tests {
             assert_eq!(Message::parse(text), brightness(action), "{text}");
         }
         assert_eq!(Message::parse("brightness 50"), None);
+    }
+
+    /// Alone, it prints the active mode; a mode goes by
+    /// power-profiles-daemon's name for it, which `tonish msg` sends back.
+    #[test]
+    fn powermode_messages_parse_and_print_back() {
+        let powermode = |action| Some(Message::Powermode { action });
+        assert_eq!(
+            Message::parse("powermode"),
+            powermode(PowermodeAction::Show)
+        );
+        for (text, action, mode) in [
+            ("powermode show", PowermodeAction::Show, None),
+            ("powermode open", PowermodeAction::Open, None),
+            ("powermode close", PowermodeAction::Close, None),
+            ("powermode toggle", PowermodeAction::Toggle, None),
+            ("powermode next", PowermodeAction::Next, None),
+            (
+                "powermode power-saver",
+                PowermodeAction::PowerSaver,
+                Some(Mode::PowerSaver),
+            ),
+            (
+                "powermode balanced",
+                PowermodeAction::Balanced,
+                Some(Mode::Balanced),
+            ),
+            (
+                "powermode performance",
+                PowermodeAction::Performance,
+                Some(Mode::Performance),
+            ),
+        ] {
+            assert_eq!(Message::parse(text), powermode(action), "{text}");
+            assert_eq!(Message::Powermode { action }.line(), text);
+            assert_eq!(action.mode(), mode, "{text}");
+            if let Some(mode) = mode {
+                assert_eq!(text, format!("powermode {}", mode.name()));
+            }
+        }
+        assert_eq!(Message::parse("powermode power_saver"), None);
+        assert_eq!(Message::parse("powermode turbo"), None);
+    }
+
+    /// Alone, it prints whether it is on, as `awake` does, whose actions it
+    /// has but for `reapply`.
+    #[test]
+    fn gamemode_messages_parse_and_print_back() {
+        let gamemode = |action| Some(Message::Gamemode { action });
+        assert_eq!(Message::parse("gamemode"), gamemode(GamemodeAction::Show));
+        for (text, action) in [
+            ("gamemode show", GamemodeAction::Show),
+            ("gamemode on", GamemodeAction::On),
+            ("gamemode off", GamemodeAction::Off),
+            ("gamemode toggle", GamemodeAction::Toggle),
+            ("gamemode reapply", GamemodeAction::Reapply),
+        ] {
+            assert_eq!(Message::parse(text), gamemode(action), "{text}");
+            assert_eq!(Message::Gamemode { action }.line(), text);
+        }
+        assert_eq!(Message::parse("gamemode open"), None, "it has no panel");
     }
 
     #[test]

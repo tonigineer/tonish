@@ -6,7 +6,7 @@ import shutil
 import subprocess
 
 import pytest
-from harness import SURFACE, session_bus, wait_for
+from harness import OUTLINE, SURFACE, session_bus, wait_for
 
 pytestmark = pytest.mark.skipif(
     any(shutil.which(p) is None for p in ("dbus-daemon", "dbus-test-tool", "gdbus")),
@@ -22,7 +22,8 @@ PATH = "/org/freedesktop/Notifications"
 # where only the desktop shows; its × at the end of its head; and the
 # bell's panel, deeper than one section, in its margin beside its tiles,
 # which shows the panel's own colour whatever the tiles hold.
-BELL = 'return { widgets = { left = {}, center = { "notifications" }, right = { "clock" } } }'
+WIDGETS = 'widgets = { left = {}, center = { "notifications" }, right = { "clock" } }'
+BELL = f"return {{ {WIDGETS} }}"
 ON_BELL = (960, 22)
 IN_COLUMN = (800, 100)
 BESIDE_COLUMN = (740, 100)
@@ -182,3 +183,31 @@ def test_the_x_closes_it_and_tells_the_app(desktops):
     d.wait_for_color(IN_COLUMN, SURFACE, present=False)
     closed = f"NotificationClosed (uint32 {sent}, uint32 2)"
     assert wait_for(lambda: closed in heard.read_text()), heard.read_text()
+
+
+# The bell's bar with the line round the bar and what hangs from it 3 wide,
+# so that a pixel captured at the scale of 1 lies wholly on it, outside the
+# bar's 44, from 44 down to the bar's edge at 47. One section that stays
+# holds from the edge down to 112, with no line of its time along its lower
+# edge: the line runs outside it, down its sides, from 767 to 770 and from
+# 1150 to 1153, and along its far side, from 112 to 115.
+BORDERED_SIDES = (
+    ((768, 83), (773, 83)),
+    ((1151, 83), (1147, 83)),
+    ((960, 113), (960, 109)),
+)
+
+
+@pytest.mark.local
+def test_the_bar_s_line_runs_round_the_column(desktops):
+    """Round its fill, which covers the bar's line where the two join, while
+    the bar's line runs on beside it."""
+    d = serving(desktops, f"return {{ border = 3, {WIDGETS} }}")
+    notify(d, "Hello", timeout=0)
+    d.wait_for_color(IN_COLUMN, SURFACE)
+    d.wait_until_still()
+    for line, inside in BORDERED_SIDES:
+        d.assert_color(line, OUTLINE)
+        d.assert_color(inside, SURFACE)
+    d.assert_color((900, 45), SURFACE)
+    d.assert_color((740, 45), OUTLINE)

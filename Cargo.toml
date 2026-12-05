@@ -3,8 +3,9 @@ resolver = "3"
 members = ["crates/renderer", "crates/engine", "crates/tonish"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
+license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
 renderer = { path = "crates/renderer" }
@@ -27,6 +28,10 @@ clap = { version = "4.6", features = ["derive"] }
 criterion = { version = "0.8.2", default-features = false, features = [
     "cargo_bench_support",
 ] }
+# The GIFs the NZXT Kraken's screen shows, decoded and encoded again at its
+# size, in pure Rust. Its default `color_quant` makes each scaled frame's
+# palette.
+gif = "0.14.2"
 glow = "0.17"
 inotify = "0.11"
 # The local time zone, from the system's, and strftime formats, for the
@@ -39,13 +44,22 @@ khronos-egl = { version = "6", features = ["dynamic"] }
 # The GPU widget's NVML, loaded as khronos-egl loads EGL: the version it
 # brings already.
 libloading = "0.8"
+# The NZXT Kraken's screen takes its pictures in bulk on a vendor-class
+# interface no driver binds, through usbfs, in pure Rust: rusb would link
+# libusb, which tonish would then need on every machine to start.
+nusb = "0.2.9"
 png = "0.18.1"
 # The launcher's app icons, which icon themes mostly ship as SVG; without
 # text, which icons don't need, and its fonts.
 resvg = { version = "0.48", default-features = false }
-# statvfs, for the disks' space: the version zbus and wayland-client bring
-# already.
-rustix = { version = "1.1", default-features = false, features = ["fs", "std"] }
+# statvfs, for the disks' space, and poll, for a reply from an NZXT
+# device's hidraw node within a time: the version zbus and wayland-client
+# bring already.
+rustix = { version = "1.1", default-features = false, features = [
+    "event",
+    "fs",
+    "std",
+] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_path_to_error = "0.1"

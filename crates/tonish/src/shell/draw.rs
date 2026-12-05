@@ -4,7 +4,9 @@ use renderer::{Point, Scene, Window};
 use tracing::debug;
 
 use super::{Content, Extra, Piece, Shell};
+use crate::config;
 use crate::frame::{self, Tile};
+use crate::hang::Edges;
 use crate::icons::symbols::Symbols;
 use crate::liquid;
 use crate::motion::smoothstep;
@@ -140,16 +142,33 @@ impl Shell {
         self.fonts.choose(&m.config.font);
         let look = liquid::Look::new(&m.config);
         let cards: Vec<_> = self.cards_on(output).collect();
-        // Each bar's body from one card of those hanging from it, one that
-        // hangs from the bar's own edge if any does, which the bar stretches
-        // to where it is too short for it.
+        // Each bar's body from one card of those hanging from it: one that
+        // lets go of being the bar's island, whose concave corners the bar's
+        // take on, or else one that hangs from the bar's own edge if any
+        // does, which the bar stretches to where it is too short for it. An
+        // island is the bar while it is one and draws none: given the body,
+        // as the first of two when one opens while another folds, it left
+        // the other without its bar.
         let body = |p: &liquid::Card| {
             let parent = p.spec.parent;
-            let from = |q: &&liquid::Card| q.spec.parent == parent && q.bar().is_some();
+            let from = |q: &&liquid::Card| {
+                q.spec.parent == parent && q.bar().is_some() && q.pose().island < 1.0
+            };
+            let island = |q: &&liquid::Card| q.pose().island > 0.0;
             let hangs = |q: &&liquid::Card| q.bar() == Some(q.edge);
-            let first = (cards.iter().find(|q| from(q) && hangs(q)))
+            let first = (cards.iter().find(|q| from(q) && island(q)))
+                .or_else(|| cards.iter().find(|q| from(q) && hangs(q)))
                 .or_else(|| cards.iter().find(|q| from(q)));
             first.is_some_and(|q| std::ptr::eq(*q, p))
+        };
+        // The bar with its ends run on into the corners the cards are in,
+        // which the card hanging from the bar's edge hangs from too.
+        let reaching = |e: liquid::Edge| liquid::Edge {
+            bar: (e.bar).map(|s| liquid::Bar {
+                reach: self.bar_reach(output, &e, &look),
+                ..s
+            }),
+            ..e
         };
         let mut layers = liquid::Layers::default();
         let mut bars = Vec::new();
@@ -161,19 +180,25 @@ impl Shell {
                 continue;
             }
             let pose = p.pose();
-            let bar = p.bar().filter(|_| body(p));
-            liquid::add(
-                &mut layers,
-                &p.edge,
-                bar.as_ref(),
-                &look,
-                &pose,
-                &self.theme,
-            );
-            if bar.is_some() {
+            let own = p.bar();
+            let bar = own.filter(|_| body(p)).map(reaching);
+            let edge = match bar {
+                Some(b) if own == Some(p.edge) => b,
+                _ => p.edge,
+            };
+            liquid::add(&mut layers, &edge, bar.as_ref(), &look, &pose, &self.theme);
+            if own.is_some() && !bars.contains(&p.spec.parent.1) {
                 bars.push(p.spec.parent.1);
             }
         }
+        let gone: Vec<f32> = (bars.iter())
+            .map(|&s| {
+                (cards.iter())
+                    .filter(|q| q.spec.parent.1 == s)
+                    .map(|q| q.hides_bar())
+                    .fold(0.0, f32::max)
+            })
+            .collect();
         let now = Zoned::now();
         let mut pen = Pen {
             fonts: &mut self.fonts,
@@ -207,18 +232,30 @@ impl Shell {
             });
             if let Some(h) = h {
                 let (rest, grow) = (p.rest_rect(), p.pose().grow);
-                let border = m.config.border;
+                // Its line runs on from the bar's, in the bar's colours:
+                // on its card, the widget's own colour takes the accent's
+                // place, which a line in the accent would take on too.
+                let bar = crate::panel::bar_edges(&m.config);
+                let bar = Edges {
+                    border_color: config::Paint::Own(bar.line_color(pen.theme)),
+                    ..bar
+                };
                 Own::of(name, &m.config).on_card(&mut pen, |pen| {
-                    hover::draw_badge(&h, paint.scene, pen, &p.edge, rest, grow, em, &look, border);
+                    hover::draw_badge(&h, paint.scene, pen, &p.edge, rest, grow, em, &look, bar);
                 });
             }
         }
         layers.draw(paint.scene);
         // What the bars hold, on the bars drawn here.
         let size = m.size();
-        for panel in bars.iter().filter_map(|&s| m.panel(s)) {
+        for (&s, gone) in bars.iter().zip(gone) {
+            let Some(panel) = m.panel(s) else {
+                continue;
+            };
             let (x, y) = panel.origin(size);
+            let from = paint.scene.shapes.len();
             panel.draw_contents(paint.scene, panel.size(size), Point::new(x, y), &mut pen);
+            paint.scene.fade(from, 1.0 - gone);
         }
         let waiting = (self.others.iter()).map(|o| (&o.card, o.content, None));
         let pointer = self.panel_pointer.map(|(x, y)| Point::new(x, y));

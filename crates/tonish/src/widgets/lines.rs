@@ -15,9 +15,7 @@ use crate::icons::symbols::Symbol;
 /// A row at the shipped size, and its button.
 pub(crate) const ROW: f32 = 44.0;
 const BUTTON: f32 = 26.0;
-/// How wide a badge's picture stands on the button, at the shipped size:
-/// short of its edges, so that the button's tint shows round it while its
-/// thing is in use, as it does round every other row's picture.
+/// How wide a badge's picture is in the button's place, at the shipped size.
 pub(crate) const PICTURE_WIDTH: f32 = 22.0;
 
 /// What a row shows.
@@ -30,17 +28,17 @@ pub(crate) struct Line<'a> {
     pub figure: &'a str,
 }
 
-/// What stands on a row's button.
+/// What stands on a row's button, or in its place.
 pub(crate) enum Badge<'a> {
     /// The row's picture.
     None,
     /// A short text, such as a country's code.
     Text(&'a str),
     /// A picture of its own, such as a country's flag, drawn
-    /// [`PICTURE_WIDTH`] across.
+    /// [`PICTURE_WIDTH`] across in the button's place.
     Picture(Arc<Pixmap>),
-    /// A picture on its way, which leaves the button bare: a text in its
-    /// place would jump to the picture a moment later.
+    /// A picture on its way, whose place stays empty: a text there would jump
+    /// to the picture a moment later.
     Coming,
 }
 
@@ -74,16 +72,20 @@ pub(crate) fn draw_badged(
     let side = s.g(BUTTON);
     let x = left + s.g(PAD);
     let c = Point::new(x + side / 2.0, middle);
-    s.scene.push(RoundedRect {
-        p0: Point::new(c.x - side / 2.0, c.y - side / 2.0),
-        p1: Point::new(c.x + side / 2.0, c.y + side / 2.0),
-        radii: [s.g(8.0); 4],
-        color: if line.on {
-            accent.faded(0.16 * s.fade)
-        } else {
-            s.ink(0.05)
-        },
-    });
+    // A flag has an edge of its own, which the tile would only frame, and a
+    // tile in the place of one on its way would go as the flag comes.
+    if !matches!(badge, Badge::Picture(_) | Badge::Coming) {
+        s.scene.push(RoundedRect {
+            p0: Point::new(c.x - side / 2.0, c.y - side / 2.0),
+            p1: Point::new(c.x + side / 2.0, c.y + side / 2.0),
+            radii: [s.g(8.0); 4],
+            color: if line.on {
+                accent.faded(0.16 * s.fade)
+            } else {
+                s.ink(0.05)
+            },
+        });
+    }
     let ink = if line.on {
         s.faded(accent)
     } else {
@@ -223,10 +225,20 @@ mod tests {
         (scene, icons, middle)
     }
 
-    /// The flag in place of the country's code, centred on the button, whose
-    /// tint shows round it.
+    /// The button's tiles among the shapes in `scene`, round `middle`.
+    fn tiles(scene: &Scene, middle: Point) -> usize {
+        let half = BUTTON / 2.0;
+        let tile = [
+            Point::new(middle.x - half, middle.y - half),
+            Point::new(middle.x + half, middle.y + half),
+        ];
+        scene.shapes.iter().filter(|s| s.bounds() == tile).count()
+    }
+
+    /// The flag centred where the button would be, in place of the country's
+    /// code and the code's tile.
     #[test]
-    fn a_flag_stands_on_the_button_in_place_of_the_code() {
+    fn a_flag_stands_in_the_button_s_place_without_its_tile() {
         // Drawn for two physical pixels to the logical, as `icons::icon`
         // draws it for such a surface.
         let side = (2.0 * PICTURE_WIDTH) as usize;
@@ -243,24 +255,25 @@ mod tests {
             Point::new(middle.x + half, middle.y + half),
         ];
         assert_eq!(pictures, [around], "{PICTURE_WIDTH} logical pixels across");
+        assert_eq!(tiles(&scene, middle), 0);
     }
 
-    /// The button bare, as the launcher leaves an app's icon on its way:
-    /// the code would jump to the flag a moment later.
+    /// Without the tile or the code, either of which would jump to the flag a
+    /// moment later, as the launcher leaves the place of an app's icon on its
+    /// way.
     #[test]
-    fn a_flag_on_its_way_leaves_the_button_bare() {
-        let (scene, icons, _) = badged(Badge::Coming, 1.0);
+    fn a_flag_on_its_way_leaves_its_place_empty() {
+        let (scene, icons, middle) = badged(Badge::Coming, 1.0);
         assert!(icons.is_empty());
         assert!(!scene.shapes.iter().any(|s| s.pixels().is_some()));
+        assert_eq!(tiles(&scene, middle), 0);
         let code = |scene: &Scene| {
             let at = crate::testing::written_in(scene, Family::Sans, "DE", 9.5).unwrap();
             at.len()
         };
         assert_eq!(code(&scene), 0);
-        assert_eq!(
-            code(&badged(Badge::Text("DE"), 1.0).0),
-            1,
-            "where no flag is"
-        );
+        let (scene, _, middle) = badged(Badge::Text("DE"), 1.0);
+        assert_eq!(code(&scene), 1, "where no flag is");
+        assert_eq!(tiles(&scene, middle), 1, "where no flag is");
     }
 }

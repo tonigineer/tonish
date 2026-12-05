@@ -125,9 +125,174 @@ fn the_wallpaper_s_field_says_what_was_found_or_that_none_was() {
         let mut s = Settings::default();
         let p = show(&mut s, "theme.wallpaper");
         let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
-        let [a, b] = field_rect(&p);
-        let under = rect(a.x, b.y, b.x, b.y + 30.0);
+        // A path's line runs on under its Choose button.
+        let ([a, b], [_, end]) = (field_rect(&p), choose_rect(&p));
+        let under = rect(a.x, b.y, end.x, b.y + 30.0);
         let at = written(&scene, said, m().small()).unwrap_or_default();
         assert!(at.iter().any(|&r| inside(r, under)), "{said}: {at:?}");
     }
+}
+
+/// The chooser opens for the row, its button saying so until it is
+/// answered; what it chooses is set as the field would set it typed, the
+/// first file of several.
+#[test]
+fn a_path_s_choose_button_opens_the_chooser_and_its_answer_is_typed() {
+    let config = Config::default();
+    let mut s = Settings::default();
+    let path = "theme.wallpaper";
+    let p = show(&mut s, path);
+    let says = |s: &mut Settings, word: &str| {
+        let (scene, _) = drawn_on(s, &config, &none(), IconSet::Tonish);
+        let at = written(&scene, word, m().small()).unwrap_or_default();
+        at.iter().any(|&r| inside(r, choose_rect(&p)))
+    };
+    assert!(says(&mut s, "Choose…"));
+    assert_eq!(
+        press(&mut s, middle(choose_rect(&p)), &config),
+        Response::Redraw
+    );
+    assert!(crate::chooser::choosing(path));
+    assert!(says(&mut s, "Choosing…"));
+    let files = vec!["~/walls/a.jpg".to_owned(), "~/walls/b.jpg".to_owned()];
+    let set = vec![(path, Value::Text("~/walls/a.jpg".into()))];
+    assert_eq!(super::super::field::chosen(path, files, &config), Ok(set));
+}
+
+// ── Commands ─────────────────────────────────────────────────────────────────
+
+/// The game mode's settings with `line` as the command it runs as it turns
+/// on.
+fn on_command(line: &str) -> Config {
+    let mut config = Config::default();
+    config.gamemode.on_command = line.into();
+    config
+}
+
+/// On the line under the label's, which the label has to itself: from
+/// where the label starts to the group's inset end.
+#[test]
+fn a_command_s_field_runs_under_its_label_as_wide_as_its_group() {
+    let mut s = Settings::default();
+    let p = show(&mut s, "gamemode.on_command");
+    let [a, b] = field_rect(&p);
+    assert_eq!(a.x, label_x(&p));
+    assert_eq!(b.x, p.group[1].x - m().inset());
+    assert!(
+        a.y > p.middle + m().label() / 2.0,
+        "{a:?} under {}",
+        p.middle
+    );
+    assert!(b.y < p.top() + p.height, "inside its row");
+    let field = Some(Hit::Field(p.row.path));
+    assert_eq!(s.hit(amid([a, b]), size(), &none()), field);
+    assert_ne!(s.hit((b.x - 20.0, p.middle), size(), &none()), field);
+}
+
+/// As the search's field shows what it is for, and only until it is typed
+/// into: never "Shows no command" under it.
+#[test]
+fn an_empty_command_shows_what_its_check_says_faint_in_the_field() {
+    let config = on_command("");
+    let mut s = Settings::default();
+    let p = show(&mut s, "gamemode.on_command");
+    let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    let at = written(&scene, "no command", m().field_text()).unwrap_or_default();
+    let r = field_rect(&p);
+    assert_eq!(at.iter().filter(|&&a| inside(a, r)).count(), 1, "{at:?}");
+    assert_eq!(
+        written(&scene, "Shows no command", m().small()),
+        Some(Vec::new())
+    );
+    let pressed = field(&mut s, "gamemode.on_command");
+    press(&mut s, pressed, &config);
+    let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    let at = written(&scene, "no command", m().field_text()).unwrap_or_default();
+    assert!(!at.iter().any(|&a| inside(a, r)), "typed into: {at:?}");
+}
+
+/// In the accent, where what the row does goes, which it hides. No
+/// command's check finds a line wrong yet, so the field is drawn with one
+/// that does.
+#[test]
+fn a_wrong_command_shows_loud_in_place_of_what_the_row_does() {
+    fn unread(_: &str) -> Result<String, String> {
+        Err("sh can't read it".into())
+    }
+    let mut s = Settings::default();
+    let p = show(&mut s, "gamemode.on_command");
+    let mut scene = Scene::new();
+    let accent = with_pen(|pen| {
+        let card = &mut super::super::draw::Card {
+            scene: &mut scene,
+            pen,
+            p0: Point::new(0.0, 0.0),
+            fade: 1.0,
+            m: m(),
+        };
+        let line = Value::Text("echo 'on".into());
+        s.draw_command(card, &p, (&line, unread), false);
+        card.accent(1.0)
+    });
+    let at = written(&scene, "sh can't read it", m().about_size()).unwrap_or_default();
+    let [_, field] = field_rect(&p);
+    let below = rect(
+        label_x(&p),
+        field.y,
+        field.x,
+        field.y + 2.0 * m().about_line(),
+    );
+    assert_eq!(
+        at.iter().filter(|&&r| inside(r, below)).count(),
+        1,
+        "{at:?}"
+    );
+    let loud = (scene.shapes.iter()).filter(|s| s.coverage().is_some() && s.color() == accent);
+    assert_eq!(loud.count(), 1);
+    let about = written_in(
+        &scene,
+        crate::fonts::Family::Light,
+        p.row.about,
+        m().about_size(),
+    );
+    assert_eq!(about, Some(Vec::new()), "what the row does gives way");
+}
+
+/// From the field's own start, which on a command's row is the label's,
+/// not the controls' column's.
+#[test]
+fn a_press_in_a_command_s_field_puts_the_caret_where_it_lands() {
+    let config = on_command("hyprctl dispatch");
+    let mut s = Settings::default();
+    let at = field(&mut s, "gamemode.on_command");
+    press(&mut s, at, &config);
+    drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    let p = s.placed(size(), "gamemode.on_command").unwrap();
+    let [a, b] = field_rect(&p);
+    let hyp = with_pen(|pen| pen.width("hyp", m().field_text()));
+    let x = card()[0].x + a.x + m().field_pad() + hyp;
+    press(&mut s, (x, card()[0].y + (a.y + b.y) / 2.0), &config);
+    assert_eq!(s.editing.as_ref().unwrap().caret, 3);
+}
+
+/// Of a path, its end is the file's name; of a command, what it runs.
+#[test]
+fn a_text_too_long_for_its_field_shows_its_end_after_an_ellipsis() {
+    let line = "hyprctl eval 'require(\"conf.vanity\").game_changed(true)'".repeat(3);
+    let config = on_command(&line);
+    let mut s = Settings::default();
+    let p = show(&mut s, "gamemode.on_command");
+    let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    let field = field_rect(&p);
+    let chars: Vec<char> = line.chars().collect();
+    let shown: Vec<usize> = (1..chars.len())
+        .filter(|&from| {
+            let end: String = chars[from..].iter().collect();
+            let at = written(&scene, &format!("…{end}"), m().field_text());
+            at.unwrap_or_default().iter().any(|&r| inside(r, field))
+        })
+        .collect();
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    let whole = written(&scene, &line, m().field_text()).unwrap_or_default();
+    assert!(!whole.iter().any(|&r| inside(r, field)));
 }

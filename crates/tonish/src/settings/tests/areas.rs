@@ -25,12 +25,12 @@ fn the_sidebar_holds_the_twelve_areas_and_each_its_parts() {
         ("Network", vec!["Connection", "Bluetooth", "Traffic"]),
         (
             "System",
-            vec!["CPU & Memory", "GPU", "Disks", "Updates", "OS Logo"],
+            vec!["CPU & Memory", "GPU", "Disks", "NZXT", "Updates", "OS Logo"],
         ),
         ("Workspaces", vec!["Workspaces", "Layout"]),
         (APPS, vec!["Launcher", "Tray", "Notifications"]),
         ("Clock", vec!["Clock"]),
-        ("Power", vec!["Power Menu"]),
+        ("Power", vec!["Power Menu", "Power Mode", "Game Mode"]),
         ("About", vec!["About"]),
     ];
     assert_eq!(have, want);
@@ -233,7 +233,7 @@ fn every_area_shows_its_tabs_but_over_what_the_search_found() {
             one.push(area.name);
         }
     }
-    assert_eq!(one, ["Bar", "Clock", "Power", "About"]);
+    assert_eq!(one, ["Bar", "Clock", "About"]);
     let mut s = showing(area("Clock"), 0, &config);
     search(&mut s, "format");
     assert!(s.tabs().is_empty() && s.tab_rects(FLOATING).is_empty());
@@ -426,10 +426,10 @@ fn a_click_on_a_tab_brings_its_part_s_heading_under_the_strip_and_marks_it() {
     assert_eq!(press(&mut s, system, &config), Response::Redraw);
     assert_eq!((s.area().name, s.part().name), ("System", "CPU & Memory"));
     let tabs = s.tab_rects(size());
-    assert_eq!(tabs.len(), 5);
+    assert_eq!(tabs.len(), 6);
     let [v0, _] = s.view(size());
     let mut short = 0;
-    for i in [1, 2, 3, 4, 0, 3] {
+    for i in [1, 2, 3, 4, 5, 0, 3] {
         assert_eq!(press(&mut s, middle(tabs[i].1), &config), Response::Redraw);
         let laid = s.lay(size());
         assert_eq!((s.part_index(), s.scrolled().to), (i, laid.start(i)));
@@ -573,8 +573,8 @@ fn the_tab_marked_follows_the_part_at_the_top_as_the_page_scrolls() {
     while s.scroll(over, win, Wheel::Pixels(37.0), &none()) {
         note(&mut seen, marked_at_the_top(&s, FLOATING));
     }
-    assert_eq!(seen, [0, 1, 2, 3, 4], "by a touchpad");
-    let mut seen = vec![4];
+    assert_eq!(seen, [0, 1, 2, 3, 4, 5], "by a touchpad");
+    let mut seen = vec![5];
     while s.scrolled().at > 0.0 {
         s.scroll(over, win, Wheel::Steps(-1.0), &none());
         // A frame or two on between two notches, as a hand turns it.
@@ -588,7 +588,7 @@ fn the_tab_marked_follows_the_part_at_the_top_as_the_page_scrolls() {
     glide_on(&mut s, FLOATING, |s| {
         note(&mut seen, marked_at_the_top(s, FLOATING));
     });
-    assert_eq!(seen, [4, 3, 2, 1, 0], "by the wheel");
+    assert_eq!(seen, [5, 4, 3, 2, 1, 0], "by the wheel");
     let mut seen = vec![0];
     let (a, b) = s.rows_thumb(FLOATING).unwrap();
     let [r0, r1] = s.rows_bar(FLOATING);
@@ -602,7 +602,7 @@ fn the_tab_marked_follows_the_part_at_the_top_as_the_page_scrolls() {
         note(&mut seen, marked_at_the_top(&s, FLOATING));
     }
     s.release(&config);
-    assert_eq!(seen, [0, 1, 2, 3, 4], "by the scrollbar");
+    assert_eq!(seen, [0, 1, 2, 3, 4, 5], "by the scrollbar");
 }
 
 /// Though the last part's heading never comes up to the strip, where the

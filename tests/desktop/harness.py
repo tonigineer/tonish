@@ -346,7 +346,15 @@ class Desktop:
         # and sway have ended.
         self.ends = []
         home, run = self.dir / "home", self.dir / "run"
-        (home / ".config").mkdir(parents=True)
+        # The shipped settings have tonish set the NZXT devices it finds by
+        # their presets, which would write to the cooler of the machine the
+        # tests run on. In changes.luau, which the settings' window keeps
+        # as it writes, rather than in config.luau, which tests replace and
+        # which tonish only writes where there is none.
+        (home / ".config" / "tonish").mkdir(parents=True)
+        (home / ".config" / "tonish" / "changes.luau").write_text(
+            "return { nzxt = { control = false } }\n"
+        )
         run.mkdir(mode=0o700)
         keep = ("PATH", "LANG", "USER", "LOGNAME")
         self.env = {k: v for k, v in os.environ.items() if k in keep}
@@ -833,6 +841,24 @@ def session_bus(desktop):
     desktop.ends.append(bus.wait)
     desktop.env["DBUS_SESSION_BUS_ADDRESS"] = address
     assert wait_for(path.exists), "the session bus did not start"
+
+
+def system_bus(desktop):
+    """A D-Bus bus of the desktop's own that tonish takes for the system's,
+    for a stand-in of a system service such as power-profiles-daemon:
+    without it, tonish asks the machine's own, which a test must never
+    switch."""
+    path = desktop.dir / "run" / "system_bus"
+    address = f"unix:path={path}"
+    bus = subprocess.Popen(
+        ["dbus-daemon", "--session", "--nofork", "--nopidfile", f"--address={address}"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    desktop.ends.append(bus.kill)
+    desktop.ends.append(bus.wait)
+    desktop.env["DBUS_SYSTEM_BUS_ADDRESS"] = address
+    assert wait_for(path.exists), "the system bus did not start"
 
 
 def stand_in(desktop, name, script):

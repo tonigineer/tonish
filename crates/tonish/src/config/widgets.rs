@@ -130,6 +130,9 @@ impl Config {
             "tray" => &self.tray.look,
             "clock" => &self.clock.look,
             "power" => &self.power.look,
+            "powermode" => &self.powermode.look,
+            "nzxt" => &self.nzxt.look,
+            "gamemode" => &self.gamemode.look,
             _ => return None,
         })
     }
@@ -189,7 +192,8 @@ pub struct Positions {
 
 /// Where the launcher opens: its field along the bar, or in a card that
 /// drops from the top of the monitor, or floats in its middle. A bar down a
-/// side has no room along it, and takes the top for the bar.
+/// side has no room along it, and takes the top for the bar, as a bar
+/// without the launcher does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LauncherPosition {
@@ -628,6 +632,11 @@ pub struct Clock {
     /// `format`; blank for none.
     #[serde(deserialize_with = "hover_format")]
     pub hover: String,
+    /// Whose holidays its panel's month marks, as
+    /// [`Holidays::parse`](crate::widgets::clock::holidays::Holidays::parse)
+    /// reads it.
+    #[serde(deserialize_with = "holidays")]
+    pub holidays: String,
 }
 
 /// The operating system's logo on the bar, whose panel tells of the
@@ -1237,6 +1246,17 @@ pub struct BluetoothSettings {
     pub look: WidgetLook,
     /// The connected device's name after the rune on the bar.
     pub label: bool,
+}
+
+/// The power mode, "powermode" in the widget lists: power-profiles-daemon's
+/// power saver, balanced or performance, which its panel switches.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PowerModeSettings {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
+    pub capsule: bool,
+    pub look: WidgetLook,
 }
 
 /// The power menu, "power" in the widget lists: Lock, Log out, the sleeps,

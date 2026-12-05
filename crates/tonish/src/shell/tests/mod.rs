@@ -6,17 +6,21 @@ mod card;
 mod cards;
 mod carrying;
 mod frame;
+mod gamemode;
 mod indicator;
 mod launcher;
 mod layout;
 mod messages;
 mod notifications;
+mod nzxt;
 mod panel;
 mod power;
+mod powermode;
 mod profiles;
 mod reload;
 mod scale;
 mod theme;
+mod unheld;
 mod updates;
 mod window;
 mod zoom;
@@ -252,6 +256,11 @@ fn past_100_ms(shell: &mut Shell) {
     shell.to_redraw();
 }
 
+/// Whether the active card folds back into the bar and has yet to go.
+fn going(shell: &Shell) -> bool {
+    (shell.popup.as_ref()).is_some_and(|card| card.closing() && !card.gone())
+}
+
 fn folding(shell: &Shell) -> bool {
     shell.popup().is_some_and(|p| !p.grab && p.input.is_empty())
 }
@@ -266,6 +275,13 @@ fn card_rect(shell: &Shell) -> (f32, f32, f32, f32) {
     let [a, b] = shell.popup.as_ref().unwrap().rect();
     let r = |v: f32| v.round();
     (r(a.x), r(a.y), r(b.x), r(b.y))
+}
+
+/// The active card's box as the popup draws it now.
+fn drawn_box(shell: &Shell) -> [renderer::Point; 2] {
+    let card = shell.popup.as_ref().unwrap();
+    let look = liquid::Look::new(&shell.monitors[&OutputId(1)].config);
+    liquid::drawn_box(&card.edge, &look, &card.pose())
 }
 
 /// What `on`, the card's surface, the settings' window or one of DP-1's
@@ -293,6 +309,82 @@ fn paint(shell: &mut Shell, on: On) -> Scene {
         On::Window => shell.draw_window(&mut paint),
     }
     scene
+}
+
+/// What DP-1, a monitor at scale 2, shows down column `x` of tonish's
+/// pixels, at tonish's `scale` of `zoom`, in physical pixels from its top:
+/// the surfaces `names`, "popup" for the popup, in order from the lowest,
+/// each anchored to the top left or spanning, drawn at the size and the
+/// place the engine lands it at, as premultiplied RGBA.
+fn shown_down(shell: &mut Shell, zoom: f32, names: &[&str], x: f32) -> Vec<[u8; 4]> {
+    let factor = 2.0 * zoom;
+    let screen = shell.monitors[&DP1].size();
+    let rows = (screen.1 * factor) as usize;
+    let mut shown = vec![[0u8; 4]; rows];
+    for &name in names {
+        let (on, at, size) = if name == "popup" {
+            (POPUP, (0.0, 0.0), screen)
+        } else {
+            let s = spec(shell, DP1, name).unwrap();
+            let (top, left) = (s.margin.0 as f32, s.margin.3 as f32);
+            let w = if s.size.0 == 0 {
+                screen.0
+            } else {
+                s.size.0 as f32
+            };
+            let [p0, p1] = [(left, top), (left + w, top + s.size.1 as f32)]
+                .map(|(x, y)| crate::landing::point(renderer::Point::new(x, y), zoom));
+            (
+                on(shell, DP1, name),
+                (p0.x, p0.y),
+                (p1.x - p0.x, p1.y - p0.y),
+            )
+        };
+        let mut scene = Scene::new();
+        let mut paint = Paint {
+            scene: &mut scene,
+            size,
+            scale: factor,
+            time: Instant::now(),
+        };
+        match on {
+            On::Popup(o) => shell.draw_popup(o, &mut paint),
+            On::Surface(o, s) => shell.draw(o, s, &mut paint),
+            On::Window => unreachable!("no window is named"),
+        }
+        let p = renderer::snapshot::Picture::paint(size, factor, &scene.shapes);
+        let (x0, y0) = ((at.0 * factor).round(), (at.1 * factor).round() as usize);
+        let column = (x * factor - x0).floor();
+        if column < 0.0 || column >= p.w as f32 {
+            continue;
+        }
+        for (row, dst) in shown.iter_mut().skip(y0).take(p.h as usize).enumerate() {
+            let src = crate::testing::at(&p.px, p.w as usize, (column as usize, row));
+            let under = 255 - src[3] as u16;
+            *dst = std::array::from_fn(|i| src[i] + ((dst[i] as u16 * under + 127) / 255) as u8);
+        }
+    }
+    shown
+}
+
+/// Whether `shown`, down from the bar's line at `line` in tonish's pixels to
+/// `to`, at `factor` physical pixels to one of tonish's, is the opaque
+/// `fill` alone: what hangs from the bar covers its line.
+fn fill_alone(
+    shown: &[[u8; 4]],
+    (line, to): (f32, f32),
+    factor: f32,
+    fill: renderer::Rgba,
+) -> Result<(), String> {
+    let want = [fill.r, fill.g, fill.b, 255];
+    let rows = (line * factor).floor() as usize..(to * factor).ceil() as usize;
+    match rows
+        .into_iter()
+        .find(|&r| !crate::testing::near(shown[r], want, 2))
+    {
+        Some(r) => Err(format!("row {r}: {:?}", shown[r])),
+        None => Ok(()),
+    }
 }
 
 /// Asks the shell, which takes its answer, so that a second ask sees only

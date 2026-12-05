@@ -8,6 +8,7 @@
 pub mod bluetooth;
 pub mod brightness;
 pub mod clock;
+pub mod gamemode;
 pub(crate) mod graph;
 pub(crate) mod hover;
 pub(crate) mod icon_badge;
@@ -19,8 +20,10 @@ pub(crate) mod markup;
 pub mod net;
 pub mod network;
 pub mod notifications;
+pub mod nzxt;
 pub mod os;
 pub mod power;
+pub mod powermode;
 pub(crate) mod rates;
 pub(crate) mod sheet;
 pub mod sound;
@@ -278,6 +281,14 @@ pub enum BarPress {
     /// dragged: [`Widget::held`] hears where the pointer goes, and
     /// [`Widget::let_go`] where the button goes up.
     Hold,
+    /// The shell turns over the switch of its own that the widget shows,
+    /// as the game mode's, as `tonish msg <name> toggle` does, but without
+    /// waiting for what that asks of other programs, which a frame
+    /// shouldn't.
+    Toggle,
+    /// The settings open at its part, as a panel's Settings button opens
+    /// them, for a widget whose part holds what a panel would.
+    Settings,
 }
 
 /// What a press on a widget's panel does.
@@ -294,6 +305,9 @@ pub enum Pressed {
     Close,
     /// Closes the panel and does what the launcher's command line asks.
     Shell(launcher::Act),
+    /// Closes the panel and opens the settings at the part of the widget
+    /// named, for what the panel has no room for, as the NZXT presets.
+    Settings(&'static str),
     /// The widget holds on to the press, as [`BarPress::Hold`] has it.
     Hold,
 }
@@ -330,7 +344,7 @@ pub const SPACER: &str = "spacer";
 /// [`Config::look`](crate::config::Config::look) names, and its settings'
 /// groups in `settings/widgets/`, which a part of an area in
 /// `settings/areas/` names.
-pub const KINDS: [Kind; 18] = [
+pub const KINDS: [Kind; 21] = [
     Kind {
         name: "os",
         title: "OS",
@@ -412,9 +426,24 @@ pub const KINDS: [Kind; 18] = [
         symbol: Some(Symbol::Clock),
     },
     Kind {
+        name: "nzxt",
+        title: "NZXT",
+        symbol: Some(Symbol::Droplet),
+    },
+    Kind {
         name: "power",
         title: "Power",
         symbol: Some(Symbol::Power),
+    },
+    Kind {
+        name: "powermode",
+        title: "Power mode",
+        symbol: Some(Symbol::Gauge),
+    },
+    Kind {
+        name: "gamemode",
+        title: "Game mode",
+        symbol: Some(Symbol::Gamepad),
     },
     Kind {
         name: SPACER,
@@ -691,6 +720,9 @@ mod tests {
             ("updates", "Updates"),
             ("notifications", "Notifications"),
             ("clock", ""),
+            ("nzxt", "Liquid"),
+            ("powermode", "Power mode"),
+            ("gamemode", "Game mode"),
         ]
         .map(|(name, lead)| (name, lead.to_owned()));
         assert_eq!(leads, want);

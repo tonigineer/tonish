@@ -37,9 +37,11 @@ pub(super) fn of(row: &Row, value: Value, config: &Config) -> Vec<(&'static str,
             .find(value.text())
             .map_or_else(Vec::new, |i| kind.changes(i)),
         Control::Place(widget) => super::arrange::place(widget, value.text(), config),
-        Control::Board(_) | Control::Preview(_) | Control::Arrange | Control::Codes(_) => {
-            Vec::new()
-        }
+        Control::Board(_)
+        | Control::Preview(_)
+        | Control::Arrange
+        | Control::Codes(_)
+        | Control::Nzxt(super::nzxt::Block::Modes) => Vec::new(),
         _ => vec![(row.path, value)],
     }
 }

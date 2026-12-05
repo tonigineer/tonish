@@ -7,13 +7,17 @@
 use std::num::NonZeroU32;
 
 use smithay_client_toolkit::delegate_xdg_window;
+use smithay_client_toolkit::reexports::protocols::xdg::foreign::zv2::client::zxdg_exported_v2::{
+    self, ZxdgExportedV2,
+};
+pub(super) use smithay_client_toolkit::reexports::protocols::xdg::foreign::zv2::client::zxdg_exporter_v2::ZxdgExporterV2;
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::xdg::window::{
     Window, WindowConfigure, WindowDecorations, WindowHandler,
 };
 use tracing::{debug, warn};
 use wayland_client::protocol::{wl_output, wl_surface};
-use wayland_client::{Connection, QueueHandle};
+use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
 
 use super::surface::{Role, Surface, Target, namespace};
 use super::{Engine, zoom};
@@ -21,6 +25,8 @@ use crate::app::{On, OutputId, WindowSpec};
 
 /// The window while it is open.
 pub(super) struct Open {
+    /// Before `surface`, so that the export ends before the window does.
+    exported: Option<Exported>,
     pub(super) surface: Surface,
     /// What the app last asked for, in logical pixels at `zoom`, which the
     /// window's title and least size were set from.
@@ -35,6 +41,17 @@ pub(super) struct Open {
     told: Option<OutputId>,
     /// The zoom it was last drawn at.
     zoom: f32,
+}
+
+/// The window exported with xdg-foreign, for another client's dialog to
+/// stack above it, as xdg-desktop-portal's file chooser does with the
+/// handle as its `parent_window`. Unexported as it is dropped.
+struct Exported(ZxdgExportedV2);
+
+impl Drop for Exported {
+    fn drop(&mut self) {
+        self.0.destroy();
+    }
 }
 
 /// The size a configure of `asked` comes to, in logical pixels: the spec's
@@ -78,8 +95,9 @@ impl Engine {
     /// batch as the press.
     pub(super) fn update_window(&mut self) {
         let Some(spec) = self.app.window() else {
-            if self.window.take().is_some() {
+            if let Some(open) = self.window.take() {
                 debug!("window closed");
+                self.unexported(open);
             }
             return;
         };
@@ -144,9 +162,12 @@ impl Engine {
         window.set_title(spec.title.clone());
         window.set_min_size(Some(spec.least));
         let fractional = self.fractional(window.wl_surface(), &out.wl);
+        let exported = (self.exporter.as_ref())
+            .map(|e| Exported(e.export_toplevel(window.wl_surface(), &self.qh, ())));
         window.commit();
-        debug!(name = %spec.name, "window opened");
+        debug!(name = %spec.name, exported = exported.is_some(), "window opened");
         self.window = Some(Open {
+            exported,
             surface: Surface::new(Role::Window { window }, fractional),
             spec,
             asked: (0, 0),
@@ -191,11 +212,45 @@ impl Engine {
     /// so that it opens again after the batch, as the app still asks for
     /// it: its surface can never take a buffer of shared memory again.
     pub(super) fn replace_gpu_window(&mut self) {
-        if (self.window.as_ref()).is_some_and(|w| w.surface.window.is_some()) {
-            self.window = None;
+        if (self.window.as_ref()).is_some_and(|w| w.surface.window.is_some())
+            && let Some(open) = self.window.take()
+        {
+            self.unexported(open);
+        }
+    }
+
+    /// The window `open` has gone: the app forgets its handle, which no
+    /// longer names it.
+    fn unexported(&mut self, open: Open) {
+        if open.exported.is_some() {
+            self.app.window_exported(None);
         }
     }
 }
+
+impl Dispatch<ZxdgExportedV2, ()> for Engine {
+    fn event(
+        engine: &mut Self,
+        exported: &ZxdgExportedV2,
+        event: zxdg_exported_v2::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let zxdg_exported_v2::Event::Handle { handle } = event else {
+            return;
+        };
+        let ours = (engine.window.as_ref())
+            .and_then(|w| w.exported.as_ref())
+            .is_some_and(|e| &e.0 == exported);
+        if ours {
+            debug!(handle = %handle, "window exported");
+            engine.app.window_exported(Some(&handle));
+        }
+    }
+}
+
+delegate_noop!(Engine: ignore ZxdgExporterV2);
 
 impl WindowHandler for Engine {
     fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, window: &Window) {

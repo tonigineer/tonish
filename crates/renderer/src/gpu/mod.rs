@@ -110,9 +110,10 @@ pub struct Gpu {
     bitmap_scale: Option<glow::UniformLocation>,
     bitmap_window: Option<glow::UniformLocation>,
     bitmap_fade: Option<glow::UniformLocation>,
-    /// Each pixmap's texture by its id, and the frame it was drawn in last:
-    /// an icon shown frame after frame is uploaded once.
-    pixmaps: HashMap<u64, (glow::Texture, u64)>,
+    /// Each texture by the pixmap's id or its reel's, with the frame it was
+    /// drawn in last and the pixmap it holds: an icon shown frame after
+    /// frame is uploaded once, and a reel's frames each in turn.
+    pixmaps: HashMap<u64, (glow::Texture, u64, u64)>,
     /// Frames drawn, by which a texture no frame has drawn for a while goes.
     frame: u64,
 }
@@ -317,20 +318,20 @@ impl Gpu {
         self.frame += 1;
         let frame = self.frame;
         let mut gone: Vec<u64> = (self.pixmaps.iter())
-            .filter(|(_, (_, at))| frame - at > PIXMAP_FRAMES)
+            .filter(|(_, (_, at, _))| frame - at > PIXMAP_FRAMES)
             .map(|(id, _)| *id)
             .collect();
         if self.pixmaps.len() - gone.len() > PIXMAPS {
             let mut by_age: Vec<(u64, u64)> = (self.pixmaps.iter())
                 .filter(|(id, _)| !gone.contains(id))
-                .map(|(id, (_, at))| (*at, *id))
+                .map(|(id, (_, at, _))| (*at, *id))
                 .collect();
             by_age.sort_unstable();
             let over = by_age.len() - PIXMAPS;
             gone.extend(by_age[..over].iter().map(|(_, id)| *id));
         }
         for id in gone {
-            if let Some((texture, _)) = self.pixmaps.remove(&id) {
+            if let Some((texture, ..)) = self.pixmaps.remove(&id) {
                 // SAFETY: `new`'s caller keeps the context current.
                 unsafe { self.gl.delete_texture(texture) };
             }
@@ -428,28 +429,32 @@ impl Gpu {
         // SAFETY: `new`'s caller keeps the context current, and `rgba`
         // holds the bw × bh pixels the upload reads.
         unsafe {
-            match self.pixmaps.get_mut(&b.id) {
-                Some((texture, at)) => {
+            let held = match self.pixmaps.get_mut(&b.reel) {
+                Some((texture, at, held)) => {
                     *at = frame;
                     gl.bind_texture(glow::TEXTURE_2D, Some(*texture));
+                    std::mem::replace(held, b.id) == b.id
                 }
                 None => {
                     let Ok(texture) = nearest_texture(gl) else {
                         return;
                     };
-                    gl.tex_image_2d(
-                        glow::TEXTURE_2D,
-                        0,
-                        glow::RGBA8 as i32,
-                        bw,
-                        bh,
-                        0,
-                        glow::RGBA,
-                        glow::UNSIGNED_BYTE,
-                        glow::PixelUnpackData::Slice(Some(&b.rgba[..(bw * bh * 4) as usize])),
-                    );
-                    self.pixmaps.insert(b.id, (texture, frame));
+                    self.pixmaps.insert(b.reel, (texture, frame, b.id));
+                    false
                 }
+            };
+            if !held {
+                gl.tex_image_2d(
+                    glow::TEXTURE_2D,
+                    0,
+                    glow::RGBA8 as i32,
+                    bw,
+                    bh,
+                    0,
+                    glow::RGBA,
+                    glow::UNSIGNED_BYTE,
+                    glow::PixelUnpackData::Slice(Some(&b.rgba[..(bw * bh * 4) as usize])),
+                );
             }
             gl.use_program(Some(self.bitmap));
             let (x, y) = (b.origin.0 as f32, b.origin.1 as f32);

@@ -87,9 +87,10 @@ def test_an_outlined_badge_draws_its_line_round_it(desktop):
     desktop.move(*ON_CLOCK)
     desktop.wait_for_color(IN_HOVER, SURFACE)
     desktop.wait_until_still()
-    # Along its far side, from 107 to 110, inside which it is filled.
-    desktop.assert_color((1800, 108), OUTLINE)
-    desktop.assert_color((1800, 104), SURFACE)
+    # Along its far side, outside what it holds, from 110 to 113, inside
+    # which it is filled.
+    desktop.assert_color((1800, 111), OUTLINE)
+    desktop.assert_color((1800, 108), SURFACE)
     # Round its concave corner into the bar's edge: on the row under the
     # edge, the line curves away from the side, within the corner's 8. The
     # side is read from the screenshot, on a row where it runs straight

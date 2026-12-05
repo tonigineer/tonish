@@ -3,6 +3,7 @@ name = "engine"
 description = "desktop side: layer surfaces, drawing them on the CPU or the GPU"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 # The version smithay-client-toolkit uses, so that this only adds the

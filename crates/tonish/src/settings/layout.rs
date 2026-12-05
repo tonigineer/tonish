@@ -50,6 +50,9 @@ pub(super) enum Hit {
     Corner(&'static str, usize),
     /// A text field.
     Field(&'static str),
+    /// The button beside a path's text field that opens the file chooser
+    /// for it.
+    Choose(&'static str),
     /// One of the codes a part's text fields take.
     Code(usize),
     /// One of the looks in the open picker.
@@ -89,6 +92,8 @@ pub(super) enum Hit {
     Keep,
     /// The open picker, between its looks.
     Sheet,
+    /// On one of the NZXT presets' blocks.
+    Nzxt(super::nzxt::Hit),
 }
 
 /// What a scrollbar scrolls.
@@ -227,6 +232,9 @@ pub(super) fn tile_rect(p: &Placed) -> [Point; 2] {
 /// Where row `p`'s control starts across: the leftmost of what takes the
 /// pointer, or its track, which a control without targets of its own has.
 pub(super) fn control_start(p: &Placed) -> f32 {
+    if let Control::Nzxt(block) = p.row.control {
+        return super::nzxt::control_start(p, block);
+    }
     (targets(p).iter())
         .map(|(_, [a, _])| a.x)
         .fold(p.track.0, f32::min)
@@ -237,10 +245,14 @@ pub(super) fn control_start(p: &Placed) -> f32 {
 /// block, whose words lead it, has it at the end of their first line,
 /// which they stop short of.
 pub(super) fn dot_rect(p: &Placed) -> [Point; 2] {
-    let (end, middle) = if p.row.label.is_empty() {
-        (p.group[1].x - p.m.inset(), p.top() + p.m.about_line() / 2.0)
-    } else {
-        (control_start(p) - DOT_GAP, p.middle)
+    let (end, middle) = match p.row.control {
+        _ if p.row.label.is_empty() => {
+            (p.group[1].x - p.m.inset(), p.top() + p.m.about_line() / 2.0)
+        }
+        // A command's field has a line of its own, which leaves the
+        // label's line to the arrow, at its end, over the field's end.
+        Control::Command(_) => (p.group[1].x - p.m.inset(), p.middle),
+        _ => (control_start(p) - DOT_GAP, p.middle),
     };
     rect(end - DOT, middle - 10.0, end, middle + 10.0)
 }
@@ -291,15 +303,47 @@ pub(super) fn swatch(p: &Placed, i: usize, n: usize) -> (Point, [Point; 2]) {
     )
 }
 
-/// A text field, from its start to the end of its row.
+/// A text field, from its start to the end of its row; a command's on the
+/// line under its label, from where the label starts.
 pub(super) fn field_rect(p: &Placed) -> [Point; 2] {
-    let x1 = p.group[1].x - p.m.inset();
+    let end = p.group[1].x - p.m.inset();
+    let x1 = match p.row.control {
+        Control::Path(..) => end - CHOOSE_W - CHOOSE_GAP,
+        Control::Command(_) => {
+            let (top, _) = command_lines(p.m);
+            let top = p.top() + top;
+            return rect(label_x(p), top, end, top + p.m.field_h());
+        }
+        _ => end,
+    };
     rect(
         p.track.0,
         p.middle - p.m.field_h() / 2.0,
         x1,
         p.middle + p.m.field_h() / 2.0,
     )
+}
+
+/// Down a command's row from its top: where its field starts, close under
+/// the label's line, so that the two read as one, and where what the row
+/// does starts under the field.
+fn command_lines(m: Metrics) -> (f32, f32) {
+    let field = m.row() - 2.0;
+    (field, field + m.field_h() + 4.0)
+}
+
+/// Where what command row `p` does starts down the window, under its
+/// field.
+pub(super) fn command_said(p: &Placed) -> f32 {
+    p.top() + command_lines(p.m).1
+}
+
+/// The button beside a path's field that opens the file chooser, as high
+/// as the field.
+pub(super) fn choose_rect(p: &Placed) -> [Point; 2] {
+    let x1 = p.group[1].x - p.m.inset();
+    let half = p.m.field_h() / 2.0;
+    rect(x1 - CHOOSE_W, p.middle - half, x1, p.middle + half)
 }
 
 /// A badge's button is narrower than the others, as [`Metrics::badge_tile`]
@@ -375,9 +419,14 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
         Control::Board(_) => Vec::new(),
         // What a chip is depends on the widgets the bar has, which the
         // window, not the row, knows; the codes are laid out with it too,
-        // and the indicator's preview with the box the window measured.
-        Control::Arrange | Control::Codes(_) | Control::Preview(_) => Vec::new(),
-        Control::Text(_) => vec![(Hit::Field(path), field_rect(p))],
+        // the indicator's preview with the box the window measured, and the
+        // NZXT presets' blocks with the settings it took.
+        Control::Arrange | Control::Codes(_) | Control::Preview(_) | Control::Nzxt(_) => Vec::new(),
+        Control::Text(_) | Control::Command(_) => vec![(Hit::Field(path), field_rect(p))],
+        Control::Path(..) => vec![
+            (Hit::Field(path), field_rect(p)),
+            (Hit::Choose(path), choose_rect(p)),
+        ],
     }
 }
 
@@ -416,14 +465,22 @@ impl Settings {
 
     /// Keeps what laying out and finding a press need of the settings the
     /// window is drawn with, since neither has them: the bar's lists, the
-    /// user's own colours, the length of the indicator's preview, and the
-    /// rows that don't apply, which the layout leaves out.
+    /// user's own colours, the length of the indicator's preview, the NZXT
+    /// presets', and the rows that don't apply, which the layout leaves
+    /// out, as it does those of the presets the window doesn't show and
+    /// those of what the machine lacks.
     pub(super) fn take(&mut self, config: &Config) {
         self.take_lists(config);
         self.previews.take(config);
+        self.take_presets(config);
         self.palette = config.theme.palette.clone();
         self.left_out = (areas::rows())
-            .filter(|r| r.when.is_some_and(|applies| !applies(config)))
+            .filter(|r| {
+                r.when.is_some_and(|applies| !applies(config))
+                    || self.another_preset(r.path)
+                    || super::widgets::gamemode::lacking(r.path, config)
+                    || super::widgets::nzxt::lacking(r.path)
+            })
             .map(|r| r.path)
             .collect();
     }
@@ -665,13 +722,16 @@ impl Settings {
 
     /// A row's height in a group that runs `across`, with `lines` of what
     /// it does under its label, and with room under a text field for what
-    /// its text comes to. A block's is its own: it has no label's line.
+    /// its text comes to. A command's lines are under its field, and keep
+    /// at least one, which what is wrong with its text takes the place of.
+    /// A block's is its own: it has no label's line.
     fn row_height(&self, row: &Row, lines: usize, across: (f32, f32)) -> f32 {
         let m = self.m;
         let about = lines as f32 * m.about_line() + if lines > 0 { 6.0 } else { 0.0 };
         let height = m.row() + about;
         match row.control {
-            Control::Text(_) => height.max(m.row() + m.result() + 4.0),
+            Control::Text(_) | Control::Path(..) => height.max(m.row() + m.result() + 4.0),
+            Control::Command(_) => command_lines(m).1 + lines.max(1) as f32 * m.about_line() + 6.0,
             Control::Board(b) => {
                 let (x0, x1) = across;
                 b.height(m, x1 - x0 - 2.0 * m.inset()) + 4.0
@@ -682,6 +742,7 @@ impl Settings {
             }
             Control::Arrange => about + self.editor_height(across) + 6.0,
             Control::Codes(codes) => self.codes_height(codes.len(), across),
+            Control::Nzxt(block) => self.block_height(block, lines, across),
             _ => height,
         }
     }
@@ -1137,6 +1198,9 @@ impl Settings {
             if p.row.set_here(changes) && contains(dot_rect(&p), local) {
                 return Some(Hit::Unset(p.row.path));
             }
+            if let Some(hit) = self.block_at(&p, local) {
+                return Some(hit);
+            }
             if let Some(i) = self.live_at(&p, local) {
                 return Some(Hit::Live(i));
             }
@@ -1175,19 +1239,25 @@ impl Settings {
     /// `across`: from its label to the group's inset end, under the
     /// controls too, which leave the first line to the label. A block's
     /// words lead it, and stop short of its arrow; a text field's stop
-    /// short of the field, whose second line says what its text comes to.
+    /// short of the field, whose second line says what its text comes to,
+    /// while a command's run under its field, which has a line of its own;
+    /// and an NZXT effect's and colours' short of the chips beside them.
     pub(super) fn words(&self, row: &Row, (x0, x1): (f32, f32)) -> f32 {
         let start = x0
             + self.m.inset()
             + row.when.map_or(0.0, |_| self.m.indent())
             + tile_room(row, self.m);
-        let end = match row.control {
-            Control::Text(_) => self.controls((x0, x1)) - self.m.inset(),
+        let beside = match row.control {
+            Control::Nzxt(block) => super::nzxt::words_end(block, x1 - self.m.inset(), self.m),
+            _ => None,
+        };
+        let end = beside.unwrap_or_else(|| match row.control {
+            Control::Text(_) | Control::Path(..) => self.controls((x0, x1)) - self.m.inset(),
             _ if row.label.is_empty() && !row.paths().is_empty() => {
                 x1 - self.m.inset() - DOT - DOT_GAP
             }
             _ => x1 - self.m.inset(),
-        };
+        });
         (end - start).max(160.0)
     }
 
@@ -1264,9 +1334,15 @@ impl Settings {
 }
 
 /// Whether group `s` runs across every column: the bar's widgets, whose
-/// lists want the room.
+/// lists want the room, and the NZXT presets' switch, which heads the
+/// groups of the preset it picks, kept in order under it.
 fn whole(s: &Shown) -> bool {
-    (s.rows.iter()).any(|r| matches!(r.control, Control::Arrange))
+    (s.rows.iter()).any(|r| {
+        matches!(
+            r.control,
+            Control::Arrange | Control::Nzxt(super::nzxt::Block::Modes)
+        )
+    })
 }
 
 /// Whether `row` shows its path in `config.luau` after its label: not a
@@ -1280,6 +1356,11 @@ pub(super) fn shows_path(row: &Row) -> bool {
 /// Between a row's label and its path, and between a part's name in its
 /// heading and where the bar holds its widget.
 pub(super) const PATH_GAP: f32 = 10.0;
+
+/// The file chooser's button beside a path's field, wide enough for
+/// "Choosing…", and the room between the two.
+const CHOOSE_W: f32 = 84.0;
+const CHOOSE_GAP: f32 = 8.0;
 
 /// Whether what shows holds motions, whose animation shows with them.
 fn animated(shown: &[Shown]) -> bool {

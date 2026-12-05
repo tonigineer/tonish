@@ -149,6 +149,7 @@ pub fn run(app: Box<dyn App>, options: Options) -> Result<(), String> {
         viewporter: globals.bind(&qh, 1..=1, ()).ok(),
         fractional_scales: globals.bind(&qh, 1..=1, ()).ok(),
         idle: idle::Idle::bind(&globals, &qh),
+        exporter: globals.bind(&qh, 1..=1, ()).ok(),
         pointers: Vec::new(),
         keyboards: Vec::new(),
         keymap: None,
@@ -253,6 +254,10 @@ struct Engine {
     /// `None` on a compositor without wp_fractional_scale_v1, where surfaces
     /// keep to the output's whole scale.
     fractional_scales: Option<scale::WpFractionalScaleManagerV1>,
+    /// `None` on a compositor without xdg-foreign, where another client's
+    /// dialog for the window, such as the file chooser, is stacked as the
+    /// compositor likes.
+    exporter: Option<window::ZxdgExporterV2>,
     pointers: Vec<input::Pointer>,
     keyboards: Vec<(wl_seat::WlSeat, wl_keyboard::WlKeyboard)>,
     /// The layout of the keyboard last given one, which says what keys

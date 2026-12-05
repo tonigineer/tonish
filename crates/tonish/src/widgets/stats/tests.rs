@@ -1,3 +1,6 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+
 use renderer::{Point, Rgba, Shape};
 
 use super::meter::{RING_PICTURE, RING_ROOM, across};
@@ -970,4 +973,475 @@ fn the_disks_hover_leads_with_the_fullest_filesystem() {
     };
     let h = stats.hover_of(Reading::Disks(none)).unwrap();
     assert_eq!(h.figures(), [("DISK", "no disks")]);
+}
+
+// ── The disks' pages ─────────────────────────────────────────────────────────
+
+/// The made-up drives, with models short enough to be written whole, and
+/// a stick with nothing mounted on it.
+fn drives_reading() -> DisksReading {
+    let mut r = DisksReading::made_up(100.0, 60, 1.0);
+    for (d, model) in r.drives.iter_mut().zip(["System", "Data", "Scratch"]) {
+        d.model = Some(model.into());
+    }
+    r.drives.push(sample::Drive {
+        name: "sdc".into(),
+        model: Some("Stick".into()),
+        ..sample::Drive::default()
+    });
+    r
+}
+
+/// The disks' panel on [`drives_reading`], at the shipped size.
+fn disks_panel() -> Stats {
+    disks_reading(drives_reading());
+    disks(Fit::new(Orientation::Horizontal, 40.0))
+}
+
+/// The disks' panel at the corner, as tall as the page it shows, drawn with
+/// the pointer at `pointer` once its page has slid in: the scene, the icons
+/// on it, and its rect.
+fn disks_drawn(stats: &Stats, pointer: Option<Point>) -> (Scene, Vec<Drawn>, [Point; 2]) {
+    stats.turned.end();
+    let (w, h) = stats.panel_size();
+    let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
+    let (scene, icons) = with_pen(|pen| {
+        drawn(|| {
+            let mut scene = Scene::new();
+            stats.draw_panel(&mut scene, rect, 1.0, pointer, pen);
+            scene
+        })
+    });
+    (scene, icons, rect)
+}
+
+/// The middle of the one place `text` is written on `scene`, at `size`.
+fn written_at(scene: &Scene, text: &str, size: f32) -> Point {
+    let lines = crate::testing::written_in(scene, crate::fonts::Family::Sans, text, size).unwrap();
+    assert_eq!(lines.len(), 1, "{text} at {lines:?}");
+    middle(lines[0])
+}
+
+/// A press at `at` on the disks' panel drawn now.
+fn press_disks(stats: &Stats, at: Point) -> Pressed {
+    let (w, h) = stats.panel_size();
+    let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
+    stats.press_panel(at, rect, engine::Button::Left)
+}
+
+fn chevrons(icons: &[Drawn], symbol: Symbol) -> Vec<Point> {
+    (icons.iter())
+        .filter(|d| d.symbol == symbol)
+        .map(|d| d.center)
+        .collect()
+}
+
+/// What a count found on the system's drive: `home`, which may be gone
+/// into and holds `toni`, a swap file, and `etc`, a folder too small to
+/// look into.
+fn found_on_root() -> count::Folder {
+    let entry = |name: &str, size: u64, slot, folder| count::Entry {
+        name: name.into(),
+        size,
+        slot,
+        folder,
+    };
+    let home = count::Folder {
+        size: 320 << 30,
+        largest: vec![entry("toni", 319 << 30, 0, None)],
+    };
+    count::Folder {
+        size: 700 << 30,
+        largest: vec![
+            entry("home", 320 << 30, 0, Some(Arc::new(home))),
+            entry("swapfile", 64 << 30, 1, None),
+            entry("etc", 900 << 10, 2, None),
+        ],
+    }
+}
+
+/// The page shown, the drive's chart.
+fn chart_shown() -> count::Shown {
+    match pages::Page::now() {
+        pages::Page::Chart(shown) => shown,
+        page => panic!("{page:?}"),
+    }
+}
+
+/// The panel grows or shrinks to the page that slides in, which starts
+/// with the drive's model, and what is not counted and what is free while
+/// nothing has been counted yet.
+#[test]
+fn a_click_on_a_drive_shows_what_it_holds() {
+    let stats = disks_panel();
+    let (scene, _, _) = disks_drawn(&stats, None);
+    let drives = stats.panel_size();
+    let system = written_at(&scene, "System", 11.0);
+    assert_eq!(press_disks(&stats, system), Pressed::Redraw);
+    assert_eq!(chart_shown().drive, "nvme2n1");
+    assert!(stats.panel_moving(), "it slides in");
+    assert_ne!(stats.panel_size(), drives);
+    let (scene, _, _) = disks_drawn(&stats, None);
+    written_at(&scene, "System", 11.0);
+    written_at(&scene, "Not counted", 10.5);
+    written_at(&scene, "Free", 10.5);
+    // A filesystem's line opens its drive too.
+    count::stop();
+    let (scene, _, _) = disks_drawn(&stats, None);
+    press_disks(&stats, written_at(&scene, "/scratch", 10.5));
+    assert_eq!(chart_shown().drive, "nvme1n1");
+}
+
+/// It has no chevron after its model, nor a tile under the pointer, and a
+/// press on it does nothing.
+#[test]
+fn a_drive_with_nothing_mounted_is_not_pressable() {
+    let stats = disks_panel();
+    let (scene, icons, rect) = disks_drawn(&stats, None);
+    let stick = written_at(&scene, "Stick", 11.0);
+    assert!(!stats.pressable(stick, rect));
+    assert_eq!(press_disks(&stats, stick), Pressed::Nothing);
+    assert_eq!(pages::Page::now(), pages::Page::Drives);
+    let (lit, ..) = disks_drawn(&stats, Some(stick));
+    assert_eq!(lit.shapes.len(), scene.shapes.len(), "no tile");
+    assert!(stats.pressable(written_at(&scene, "Data", 11.0), rect));
+    // The three drives' and Activity's.
+    assert_eq!(chevrons(&icons, Symbol::ChevronRight).len(), 4);
+    assert!(
+        chevrons(&icons, Symbol::ChevronRight)
+            .iter()
+            .all(|c| (c.y - stick.y).abs() > 6.0)
+    );
+}
+
+/// Everything used that the count didn't find: what only root may read,
+/// snapshots, and deleted files still open, as long as it counts, and none
+/// where it found more than is used. Inside a folder, the pie is the
+/// folder's alone.
+#[test]
+fn what_was_not_counted_makes_up_the_space_used() {
+    let r = drives_reading();
+    let space = card::space_of(&r, "nvme2n1").unwrap();
+    let parts = |done: bool, size: u64| {
+        let found = count::Folder {
+            size,
+            ..found_on_root()
+        };
+        count::pretend("nvme2n1", "/", found, done);
+        let l = chart::layout(&chart_shown(), Some(space));
+        assert_eq!(l.total, space.used.max(size) + space.available);
+        (l.parts.into_iter())
+            .map(|(part, size, _)| (part, size))
+            .filter(|(part, _)| matches!(part, chart::Part::Uncounted | chart::Part::Free))
+            .collect::<Vec<_>>()
+    };
+    let counted = 700 << 30;
+    let left = vec![
+        (chart::Part::Uncounted, space.used - counted),
+        (chart::Part::Free, space.available),
+    ];
+    assert_eq!(parts(true, counted), left);
+    assert_eq!(parts(false, counted), left);
+    let shared = vec![
+        (chart::Part::Uncounted, 0),
+        (chart::Part::Free, space.available),
+    ];
+    assert_eq!(parts(true, space.used + (1 << 30)), shared);
+    // It says it counts until the count ends.
+    disks_reading(r);
+    let stats = disks(Fit::new(Orientation::Horizontal, 40.0));
+    count::pretend("nvme2n1", "/", found_on_root(), false);
+    let (scene, ..) = disks_drawn(&stats, None);
+    written_at(&scene, "counting…", 10.0);
+    count::enter("home");
+    let l = chart::layout(&chart_shown(), Some(space));
+    assert_eq!(l.total, 320 << 30, "home's alone");
+}
+
+/// And lets go of what was counted, from the pie and from the programs.
+#[test]
+fn closed_the_panel_goes_back_to_the_drives() {
+    let stats = disks_panel();
+    let (scene, ..) = disks_drawn(&stats, None);
+    press_disks(&stats, written_at(&scene, "Data", 11.0));
+    assert!(count::shown().is_some());
+    stats.panel_closed();
+    assert_eq!(pages::Page::now(), pages::Page::Drives);
+    assert!(count::shown().is_none() && !stats.panel_moving());
+    press_disks(&stats, written_at(&scene, "Activity", 10.5));
+    assert_eq!(pages::Page::now(), pages::Page::Programs);
+    stats.panel_closed();
+    assert_eq!(pages::Page::now(), pages::Page::Drives);
+}
+
+/// Or its filesystems unmounted, which leave nothing to show of it, and
+/// the count ends.
+#[test]
+fn a_drive_pulled_out_takes_the_panel_back_to_the_drives() {
+    let stats = disks_panel();
+    count::pretend("sdc", "/run/media/stick", found_on_root(), false);
+    assert!(matches!(pages::Page::now(), pages::Page::Chart(_)));
+    disks_drawn(&stats, None);
+    assert_eq!(pages::Page::now(), pages::Page::Drives);
+    assert!(count::shown().is_none());
+}
+
+/// Its line, with a chevron, as its slice, and the button back, at the left
+/// of the top row, up a folder, then from the drive to the drives.
+#[test]
+fn a_click_on_a_folder_goes_into_it_and_the_arrow_back_up() {
+    let stats = disks_panel();
+    count::pretend("nvme2n1", "/", found_on_root(), true);
+    let (scene, ..) = disks_drawn(&stats, None);
+    assert_eq!(
+        press_disks(&stats, written_at(&scene, "home", 10.5)),
+        Pressed::Redraw
+    );
+    let shown = chart_shown();
+    assert_eq!((shown.path, shown.deep), (Some(PathBuf::from("/home")), 1));
+    assert_eq!(shown.folder.largest[0].name, "toni");
+    let (scene, icons, _) = disks_drawn(&stats, None);
+    written_at(&scene, "/home", 11.0);
+    let back = chevrons(&icons, Symbol::ChevronLeft);
+    assert_eq!(back.len(), 1);
+    assert_eq!(press_disks(&stats, back[0]), Pressed::Redraw);
+    assert_eq!((chart_shown().path, chart_shown().deep), (None, 0));
+    assert_eq!(press_disks(&stats, back[0]), Pressed::Redraw);
+    assert_eq!(pages::Page::now(), pages::Page::Drives);
+    assert!(!count::counting());
+}
+
+/// A press anywhere on a slice is on what its line stands for, and the
+/// slice is in the colour of its line's dot.
+#[test]
+fn the_slices_and_their_lines_are_pressed_where_they_are_drawn() {
+    let stats = disks_panel();
+    count::pretend("nvme2n1", "/", found_on_root(), true);
+    let (scene, ..) = disks_drawn(&stats, None);
+    let l = chart::layout(&chart_shown(), card::space_of(&drives_reading(), "nvme2n1"));
+    let on_top = |p: Point| {
+        let shape = scene.shapes.iter().rev().find(|s| s.distance(p) < 0.0);
+        shape.map(|s| s.color()).unwrap()
+    };
+    let mut from = -std::f32::consts::FRAC_PI_2;
+    let mut checked = 0;
+    for (i, (part, size, _)) in l.parts.iter().enumerate() {
+        let turn = std::f32::consts::TAU * *size as f32 / l.total as f32;
+        let middle = from + turn / 2.0;
+        from += turn;
+        // Too thin to be drawn.
+        if turn < 0.1 {
+            continue;
+        }
+        let name = match part {
+            chart::Part::Entry { name, .. } => name.as_str(),
+            chart::Part::Other => "Other",
+            chart::Part::Uncounted => "Not counted",
+            chart::Part::Free => "Free",
+        };
+        let line = written_at(&scene, name, 10.5);
+        // Well inside the pie, whose radius is larger.
+        let (sin, cos) = middle.sin_cos();
+        let slice = Point::new(l.center.0 + 30.0 * cos, l.center.1 + 30.0 * sin);
+        assert_eq!(chart::hit(&l, slice.x, slice.y), Some(chart::Hit::Part(i)));
+        assert_eq!(chart::hit(&l, line.x, line.y), Some(chart::Hit::Part(i)));
+        // The dot, ten pixels before the name.
+        let dot = Point::new(written_left(&scene, name) - 10.0, line.y);
+        assert_eq!(on_top(slice), on_top(dot), "{name}");
+        checked += 1;
+    }
+    assert_eq!(
+        checked, 5,
+        "home, the swap file, the rest, not counted and free"
+    );
+}
+
+/// Where `text`, written once at 10.5, starts across.
+fn written_left(scene: &Scene, text: &str) -> f32 {
+    let lines = crate::testing::written_in(scene, crate::fonts::Family::Sans, text, 10.5).unwrap();
+    lines[0][0].x
+}
+
+/// Nor a file, which has no chevron either.
+#[test]
+fn a_folder_too_small_to_look_into_is_not_pressable() {
+    let stats = disks_panel();
+    count::pretend("nvme2n1", "/", found_on_root(), true);
+    let (scene, icons, rect) = disks_drawn(&stats, None);
+    for small in ["etc", "swapfile"] {
+        let at = written_at(&scene, small, 10.5);
+        assert!(!stats.pressable(at, rect), "{small}");
+        assert_eq!(press_disks(&stats, at), Pressed::Nothing);
+    }
+    assert!(stats.pressable(written_at(&scene, "home", 10.5), rect));
+    // Home's and Activity's.
+    assert_eq!(chevrons(&icons, Symbol::ChevronRight).len(), 2);
+    assert_eq!(chart_shown().deep, 0);
+}
+
+/// From the drives and from a drive's pie, whose count it ends; its
+/// button back turns back to the drives.
+#[test]
+fn a_press_on_activity_turns_to_the_programs_and_back() {
+    let stats = disks_panel();
+    let (scene, ..) = disks_drawn(&stats, None);
+    let activity = written_at(&scene, "Activity", 10.5);
+    assert_eq!(press_disks(&stats, activity), Pressed::Redraw);
+    assert_eq!(pages::Page::now(), pages::Page::Programs);
+    assert!(stats.panel_moving(), "it slides in");
+    let (scene, icons, _) = disks_drawn(&stats, None);
+    written_at(&scene, "Programs", 11.0);
+    let back = chevrons(&icons, Symbol::ChevronLeft);
+    assert_eq!(press_disks(&stats, back[0]), Pressed::Redraw);
+    assert_eq!(pages::Page::now(), pages::Page::Drives);
+    count::pretend("nvme2n1", "/", found_on_root(), false);
+    assert_eq!(press_disks(&stats, activity), Pressed::Redraw);
+    assert_eq!(pages::Page::now(), pages::Page::Programs);
+    assert!(count::shown().is_none(), "the count ended");
+}
+
+/// On a tile, with the hand over it, where a press turns to the programs,
+/// and not on the programs' page, where it would only turn to it again.
+#[test]
+fn activity_lights_under_the_pointer_but_not_on_the_programs_page() {
+    let stats = disks_panel();
+    let (unlit, _, rect) = disks_drawn(&stats, None);
+    let activity = written_at(&unlit, "Activity", 10.5);
+    // Under its figure, on the line beneath, too.
+    let under = Point::new(activity.x, activity.y + 34.0);
+    for at in [activity, under] {
+        assert!(stats.pressable(at, rect), "{at:?}");
+        let (lit, ..) = disks_drawn(&stats, Some(at));
+        assert_eq!(lit.shapes.len(), unlit.shapes.len() + 1, "{at:?}");
+    }
+    programs::show(true);
+    let (unlit, _, rect) = disks_drawn(&stats, None);
+    let (lit, ..) = disks_drawn(&stats, Some(activity));
+    assert_eq!(lit.shapes.len(), unlit.shapes.len());
+    assert!(!stats.pressable(activity, rect));
+    assert_eq!(press_disks(&stats, activity), Pressed::Nothing);
+}
+
+/// However many programs read and write, so that it doesn't grow and
+/// shrink as they start and stop.
+#[test]
+fn the_programs_page_keeps_the_room_of_six() {
+    let stats = disks_panel();
+    programs::show(true);
+    let program = |name: &str| sample::Program {
+        name: name.into(),
+        read: 1000.0,
+        written: 10.0,
+    };
+    let six: Vec<_> = ["a", "b", "c", "d", "e", "f"].map(program).to_vec();
+    for programs in [None, Some(Vec::new()), Some(six[..2].to_vec()), Some(six)] {
+        disks_reading(DisksReading {
+            programs: programs.clone(),
+            ..drives_reading()
+        });
+        assert_eq!(stats.panel_size().1, 364.0, "{programs:?}");
+        let (scene, _, rect) = disks_drawn(&stats, None);
+        let lowest = (scene.shapes.iter())
+            .map(|s| s.bounds()[1].y)
+            .fold(0.0, f32::max);
+        assert!(lowest < rect[1].y, "{lowest} past {:?}", rect[1]);
+    }
+}
+
+/// So that a program that does a little still shows beside one that does
+/// much, its reads in the read colour, then its writes in the write
+/// colour, each as much of its bar as of its bytes.
+#[test]
+fn a_program_s_bar_is_the_square_root_of_its_bytes_over_the_busiest_s() {
+    let stats = disks_panel();
+    programs::show(true);
+    let program = |name: &str, read, written| sample::Program {
+        name: name.into(),
+        read,
+        written,
+    };
+    disks_reading(DisksReading {
+        programs: Some(vec![
+            program("cargo", 400e6, 0.0),
+            program("zen", 50e6, 50e6),
+        ]),
+        ..drives_reading()
+    });
+    let (scene, ..) = disks_drawn(&stats, None);
+    let theme = Theme::builtin();
+    let pieces = |color: Rgba| -> Vec<[Point; 2]> {
+        // As thick as a bar, unlike the graph's columns in the same colours.
+        let thick = |[p0, p1]: [Point; 2]| (p1.y - p0.y - 4.0).abs() < 1e-3;
+        (scene.shapes.iter())
+            .filter(|s| s.coverage().is_none() && s.color() == color)
+            .map(|s| s.bounds())
+            .filter(|b| thick(*b))
+            .collect()
+    };
+    let (read, written) = (pieces(theme.primary), pieces(theme.secondary));
+    assert_eq!((read.len(), written.len()), (2, 1), "{read:?} {written:?}");
+    let width = |[p0, p1]: [Point; 2]| p1.x - p0.x;
+    let (busiest, other) = (read[0], read[1]);
+    assert!(busiest[0].y < other[0].y, "the busiest first");
+    let zen = width(other) + width(written[0]);
+    assert!(
+        (zen / width(busiest) - 0.5).abs() < 0.01,
+        "{zen} of {}",
+        width(busiest)
+    );
+    assert!((width(other) - width(written[0])).abs() < 0.5);
+    assert_eq!(other[1].x, written[0][0].x, "the writes after the reads");
+}
+
+/// The time, a dot, the name, and its read and written rates in the
+/// graph's colours.
+#[test]
+fn the_readout_names_the_program_of_the_lit_column() {
+    let stats = disks_panel();
+    let mut r = drives_reading();
+    let top = sample::Program {
+        name: "cargo".into(),
+        read: 129.0 * 1024.0 * 1024.0,
+        written: 64.0 * 1024.0 * 1024.0,
+    };
+    r.top_programs = vec![Some(top); r.history.len()];
+    disks_reading(r);
+    let frame = stats.graph_frame(Point::new(0.0, 0.0));
+    let (scene, ..) = disks_drawn(&stats, Some(middle(frame)));
+    let theme = Theme::builtin();
+    let [name, dot, read, written] = [
+        ("cargo", None),
+        ("·", None),
+        ("129M", Some(theme.primary)),
+        ("64M", Some(theme.secondary)),
+    ]
+    .map(|(text, color)| {
+        let at = written_at(&scene, text, 9.5);
+        if let Some(color) = color {
+            let shape = scene
+                .shapes
+                .iter()
+                .find(|s| s.coverage().is_some() && s.distance(at) < 0.5 && s.color() == color);
+            assert!(shape.is_some(), "{text} in its colour");
+        }
+        at
+    });
+    assert!(dot.x < name.x && name.x < read.x && read.x < written.x);
+    assert!((dot.y - name.y).abs() < 1.0 && (read.y - name.y).abs() < 1.0);
+    assert!(name.y > frame[1].y, "under the graph");
+}
+
+/// Only its time, as before there were programs to name.
+#[test]
+fn a_column_without_a_program_reads_as_before() {
+    let stats = disks_panel();
+    let mut r = drives_reading();
+    r.top_programs = vec![None; r.history.len()];
+    disks_reading(r);
+    let frame = stats.graph_frame(Point::new(0.0, 0.0));
+    let (scene, ..) = disks_drawn(&stats, Some(middle(frame)));
+    let small = |text: &str| {
+        crate::testing::written_in(&scene, crate::fonts::Family::Sans, text, 9.5).unwrap()
+    };
+    assert!(small("·").is_empty() && small("cargo").is_empty() && small("zen").is_empty());
 }

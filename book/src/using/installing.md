@@ -4,11 +4,7 @@
 
 Every [release](https://github.com/tonigineer/tonish/releases) comes with a package for x86-64 Linux, `tonish-vX.Y.Z-x86_64-linux.tar.gz`, and a `.sha256` file to check it against:
 
-```sh
-sha256sum --check tonish-v0.0.3-x86_64-linux.tar.gz.sha256
-tar xzf tonish-v0.0.3-x86_64-linux.tar.gz
-install -Dm755 tonish-v0.0.3-x86_64-linux/tonish ~/.local/bin/tonish
-```
+{{#include ../../../README.md:install}}
 
 The release binary is built for x86-64-v2, which practically every x86-64 CPU still in use supports.
 
@@ -17,9 +13,12 @@ tonish uses these libraries and programs when it runs, and every Wayland desktop
 - `libEGL` with a GPU driver, and `libwayland-egl`, once tonish starts the [GPU](running.md#the-gpu), which `--disable-gpu` prevents. Without them, tonish draws everything on the CPU.
 - `libxkbcommon`, for the keys you type into the [settings'](settings.md#changing-settings-in-tonish) text fields as your keyboard's layout has them. Without it, the keys that edit, such as Backspace, work, and typing adds nothing.
 - `fc-match`, from fontconfig, with a font for the family and the weight the [`font`](settings.md#the-settings) settings name, sans-serif unless you set another, for the [clock](settings.md#the-clock) and the panels, and a monospace font for the [figures in the corner](running.md#the-figures-in-the-corner). Without them, they show without text.
-- `ping`, from iputils, and `ip`, from iproute2, while a bar holds the [traffic](settings.md#the-traffic): `ping` for its ping, which `net.ping = false` turns off, and `ip` for the addresses in its list of interfaces. Without `ping`, the traffic shows no ping, and tonish logs a warning; without `ip`, the list shows no addresses.
+- `ping`, from iputils, and `ip`, from iproute2, while a bar holds the [traffic](settings.md#the-traffic) or its panel shows: `ping` for its ping, which `net.ping = false` turns off, and `ip` for the addresses in its list of interfaces. Without `ping`, the traffic shows no ping, and tonish logs a warning; without `ip`, the list shows no addresses.
 
-The package also holds `config.luau`, the default settings. You don't need to copy it: tonish writes the same file on its first start (see [Settings](settings.md)).
+Beside the binary, the package holds:
+- `config.luau`, the default settings. You don't need to copy it: tonish writes the same file on its first start (see [Settings](settings.md)).
+- `LICENSE`, the text of the GNU General Public License, version 3, under which tonish is free software, in that version or any later one.
+- `icons/`, with each [icon set's](settings.md#icons) licence in its folder and a `README.md` that names its authors, since tonish draws those sets from its binary.
 
 ## From source
 
@@ -36,11 +35,7 @@ This build is tuned to the CPU it was built on, so it may not run on another mac
 
 Start tonish from your compositor's configuration, for example:
 
-| Compositor | Line |
-|---|---|
-| sway | `exec tonish` |
-| Hyprland | `exec-once = tonish` |
-| niri | `spawn-at-startup "tonish"` |
+{{#include ../../../README.md:start}}
 
 The compositor has to find `tonish` on its own `PATH`, which isn't always the one your shell has. If it doesn't start, give the full path, such as `~/.local/bin/tonish`.
 

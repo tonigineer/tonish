@@ -18,6 +18,7 @@ use super::layout::{Placed, rect};
 use super::*;
 use crate::config::{IndicatorPlace, Motion};
 use crate::fonts::Fonts;
+use crate::hang;
 use crate::liquid::Edge;
 use crate::widgets::sheet::clip;
 use crate::widgets::sound::indicator::{self, Form, LineLook, Look, Showing};
@@ -236,14 +237,15 @@ fn draw_edge(
             radii: [0.0, BEZEL_ROUND, BEZEL_ROUND, 0.0],
             color: t.or_surface(config.frame.color).faded(card.fade),
         });
-        // The frame's line runs down its inside, where the box joins it.
+        // The frame's line runs down the windows' side of its width, where
+        // the box joins it.
         card.scene.push(Rect {
-            p0: Point::new(inside, p0.y),
-            p1: Point::new(inside + line, p1.y),
-            color: t.outline.faded(card.fade),
+            p0: Point::new(inside - line, p0.y),
+            p1: Point::new(inside, p1.y),
+            color: hang::line_color(config.border_color, &t).faded(card.fade),
         });
     }
-    let edge = right_side([p0, p1], frame, line.ceil());
+    let edge = right_side([p0, p1], frame + line, line.ceil());
     let levels = (TO, INPUT);
     indicator::draw_example(card.scene, card.pen, levels, showing, look, [p0, p1], &edge);
 }

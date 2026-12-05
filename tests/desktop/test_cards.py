@@ -1,7 +1,7 @@
 import time
 
 import pytest
-from harness import SURFACE
+from harness import SURFACE, wait_for
 
 # The clock alone in the middle of the bar along the top, 44 high, and its
 # panel below it, 440 wide and 295 deep, centred on the clock: from 740 to
@@ -97,53 +97,39 @@ def test_a_panel_curves_out_of_the_bar_and_rounds_its_free_corners(desktop):
 
 
 # A bar from 860 to 1060, with the clock at its start, 30 in, and too short
-# for the clock's panel, which hangs from the bar's middle rather than from
-# the clock, from 740 to 1180, and from the bar's edge at 44 down to 339, the
-# bar stretched to it.
+# for the clock's panel, which it becomes, from 740 to 1180 and 295 deep.
 ON_SHORT_CLOCK = (860 + 30, 22)
 
 
-def stretched(desktop, text=""):
-    settings = (
+@pytest.mark.parametrize("gap", [0, 8])
+def test_a_panel_takes_the_place_of_a_bar_shorter_than_it(desktop, gap):
+    """Along the monitor's edge, or where a gap has the bar float, floating
+    as far from the edge as the bar."""
+    opened(
+        desktop,
         'return { widgets = { left = { "clock" }, center = {}, right = {} },'
-        f" bar = {{ length = 200, {text} }} }}"
+        f" bar = {{ length = 200, gap = {gap} }} }}",
+        ON_SHORT_CLOCK,
     )
-    opened(desktop, settings, ON_SHORT_CLOCK)
     desktop.wait_until_still()
-
-
-def test_on_a_bar_shorter_than_a_panel_it_hangs_from_its_middle(desktop):
-    stretched(desktop)
     x, y = INSIDE
     desktop.assert_color((744, y), SURFACE)
     desktop.assert_color((736, y), SURFACE, present=False)
     desktop.assert_color((1176, y), SURFACE)
     desktop.assert_color((1184, y), SURFACE, present=False)
-    desktop.assert_color((x, 335), SURFACE)
-    desktop.assert_color((x, 343), SURFACE, present=False)
-
-
-@pytest.mark.local
-def test_on_a_bar_shorter_than_a_panel_the_bar_stretches_to_it(desktop):
-    stretched(desktop, "radius = { bottom_left = 12, bottom_right = 12 }")
-    # The bar runs on past its ends to the card's sides, and no further.
-    for x in (744, 760, 1160, 1176):
-        desktop.assert_color((x, 22), SURFACE)
-    for x in (736, 1184):
-        desktop.assert_color((x, 22), SURFACE, present=False)
-    # Its corners at its old ends, round (872, 32) and (1048, 32), squared
-    # off, and the card's sides straight on down from its new ends.
-    desktop.assert_color((862, 42), SURFACE)
-    desktop.assert_color((1058, 42), SURFACE)
-    desktop.assert_color((744, 60), SURFACE)
-    desktop.assert_color((736, 60), SURFACE, present=False)
+    # Clear of its round corners.
+    desktop.assert_color((x + 20, gap + 2), SURFACE)
+    if gap:
+        desktop.assert_color((x + 20, gap - 2), SURFACE, present=False)
+    desktop.assert_color((x + 20, gap + 293), SURFACE)
+    desktop.assert_color((x + 20, gap + 299), SURFACE, present=False)
 
 
 def test_a_short_bar_and_its_panel_are_one_shape_inside_one_line(desktop):
     """With a thick border, square corners on the card and a frame of curves
-    alone, the bar and the card are one shape with one line round it, none
-    between them, and once the card has folded back the bar has its own
-    line again."""
+    alone, the bar, which hangs from the monitor's edge, becomes the card,
+    one shape with one line round it and none where the bar's edge was, and
+    once the card has folded back the bar has its own line again."""
     opened(
         desktop,
         "return { widgets = { left = { 'clock' }, center = {}, right = {} },"
@@ -152,21 +138,90 @@ def test_a_short_bar_and_its_panel_are_one_shape_inside_one_line(desktop):
         " panel = { radius = 0, inverse_radius = 35 },"
         " frame = { width = 0, inverse_radius = 33 } }",
         (ON_SHORT_CLOCK[0], 17),
-        (740 + EMPTY[0], 35 + EMPTY[1]),
+        (740 + EMPTY[0], 38 + EMPTY[1]),
     )
     desktop.wait_until_still()
-    # Where the bar's line ran along its bottom, from 32 down to 35.
-    for x in (840, 900, 960, 1020, 1080):
-        for y in (32, 33, 34):
+    # Where the bar's line ran along its bottom, outside its 35, from 34.5
+    # down to its surface's edge at 38, on whole pixels: clear of the
+    # panel's heading, which starts below it.
+    for x in (900, 1010, 1080):
+        for y in (35, 36, 37):
             desktop.assert_color((x, y), SURFACE)
-    # The line down the stretched bar's side runs on down the card's.
-    for y in (20, 34, 60):
-        desktop.assert_color((741, y), SURFACE, present=False)
-        desktop.assert_color((746, y), SURFACE)
+    # The line down its side, outside what it holds from 740, below its
+    # concave corner of 35 into the monitor's edge.
+    for y in (40, 60, 150):
+        desktop.assert_color((738, y), SURFACE, present=False)
+        desktop.assert_color((742, y), SURFACE)
     desktop.key("Escape")
     desktop.wait_for_log("popup closed", seconds=5)
-    desktop.assert_color((960, 33), SURFACE, present=False)
+    desktop.assert_color((960, 36), SURFACE, present=False)
     desktop.assert_color((960, 20), SURFACE)
+
+
+# A user's own bar, at a scale of 1.25 on a monitor at scale 2, where the
+# pocket showed: 1422.222 of tonish's pixels long on a monitor 1536 wide, 57
+# short of either side, 22 thick, hanging from a frame 6 wide, with the
+# system's figures at its start. Their panel opens in the corner between the
+# bar and the frame's left side, from 7.5 to 557.5 on the monitor, and down
+# from the bar's edge at 27.5. Between the bar's end at 71, the frame's top
+# and side at 7.5 and the panel's top lies a pocket of the wallpaper unless
+# the bar runs on to the side.
+SHORT_BAR = (
+    "return { scale = 1.25, border = 0.5,"
+    ' widgets = { left = { "system" }, center = {}, right = { "clock" } },'
+    " bar = { length = 1422.222, thickness = 22, inverse_radius = 10, radius = 10 },"
+    " frame = { width = 6, inverse_radius = 17 } }"
+)
+POCKET = ((12, 12), (30, 18), (50, 10), (68, 24))
+
+
+@pytest.mark.local
+def test_a_panel_docked_beside_a_short_bar_leaves_no_pocket(desktop):
+    opened(desktop, SHORT_BAR, (110, 14), (100, 250))
+    for point in POCKET:
+        desktop.wait_for_color(point, SURFACE)
+
+
+# A bar 400 long, from 760 to 1160, which hangs from a frame 8 wide, with the
+# clock at its start and the system's figures at its end, the memory's last.
+# The system's panel, 440 wide and 246 deep, is too long for the bar, which
+# becomes it: from 740 to 1180, and from the frame's inside at 8 down to 254,
+# rather than below the bar's edge at 44. Its top is empty right of its
+# heading but for its grip in the middle, where the memory's figure is on the
+# bar.
+ISLAND = (
+    'return { widgets = { left = { "clock" }, center = {}, right = { "system" } },'
+    " bar = { length = 400, inverse_radius = 14 },"
+    " frame = { width = 8, inverse_radius = 16 } }"
+)
+ON_SYSTEM = (1054, 22)
+IN_ISLAND = (740 + EMPTY[0], 8 + EMPTY[1])
+MEMORY = (1060, 14, 1120, 30)
+
+
+def test_on_a_bar_shorter_than_a_panel_the_bar_becomes_the_panel(desktop):
+    """The system's panel draws as its readings come, so it is never still:
+    each pixel is waited for, until the panel has settled."""
+    opened(desktop, ISLAND, ON_SYSTEM, IN_ISLAND)
+    # Down to 254, which hung from the bar's edge would be 290.
+    desktop.wait_for_color((960, 250), SURFACE)
+    desktop.wait_for_color((960, 262), SURFACE, present=False)
+    # Beside the bar's ends, where the frame's top runs, and down its sides.
+    for y in (20, 40, 100):
+        desktop.assert_color((744, y), SURFACE)
+        desktop.assert_color((1176, y), SURFACE)
+    desktop.assert_color((736, 100), SURFACE, present=False)
+    desktop.assert_color((1184, 100), SURFACE, present=False)
+
+
+def test_the_widgets_come_back_when_the_island_closes(desktop):
+    """What the bar holds is gone while the island is open, under the empty
+    part of the panel's top, and there again once the island has folded."""
+    opened(desktop, ISLAND, ON_SYSTEM, IN_ISLAND)
+    assert wait_for(lambda: desktop.covered(MEMORY, SURFACE)), "the memory's figure"
+    desktop.key("Escape")
+    desktop.wait_for_log("popup closed", seconds=5)
+    assert not desktop.covered(MEMORY, SURFACE)
 
 
 def test_a_panel_stays_while_the_pointer_rests_on_its_widget(desktop):
@@ -237,3 +292,18 @@ def test_a_click_on_another_widget_moves_the_open_panel_there(desktops, monkeypa
     desktop.wait_for_color(IN_NET, SURFACE)
     desktop.wait_for_color(INSIDE, SURFACE, present=False)
     desktop.assert_not_logged("popup dismissed", seconds=0.3)
+
+
+def test_a_message_hangs_a_panel_without_its_widget_from_the_bar(desktop):
+    """From the middle of the bar of the monitor the pointer is on, as it
+    would from the clock in CLOCK, and a click elsewhere folds it, as it
+    does any panel on the bar."""
+    desktop.configure(
+        'return { widgets = { left = { "os" }, center = {}, right = {} } }'
+    )
+    desktop.move(100, 22)
+    assert desktop.msg("clock", "open") == ""
+    desktop.wait_for_color(INSIDE, SURFACE)
+    desktop.wait_for_log("popup grabbed")
+    desktop.click(1500, 400, "BTN_LEFT")
+    desktop.wait_for_color(INSIDE, SURFACE, present=False)

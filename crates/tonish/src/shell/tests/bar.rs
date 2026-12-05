@@ -27,6 +27,22 @@ fn rested_on_clock(shell: &mut Shell) -> (f32, f32) {
     at
 }
 
+/// The clock's own colour takes the accent's place on its hover, but the
+/// hover's line runs on from the bar's, in the bar's accent.
+#[test]
+fn a_hover_s_line_keeps_the_bar_s_colour_whatever_the_widget_s_own() {
+    let mut shell = shell_on_dp1(
+        r##"return { border = 2, border_color = "accent",
+            clock = { look = { color = "#00ff00" } } }"##,
+    );
+    rested_on_clock(&mut shell);
+    let scene = play(&mut shell, 1.0);
+    let colors: Vec<_> = scene.shapes.iter().map(|s| s.color()).collect();
+    // On its card, the clock's green is in the accent's place, so only
+    // the line is in the accent.
+    assert!(colors.contains(&shell.theme.primary), "{colors:?}");
+}
+
 #[test]
 fn resting_on_the_clock_shows_its_hover_which_takes_no_pointer() {
     let mut shell = shell_on_dp1(SHIPPED);
@@ -167,15 +183,15 @@ fn showing(name: &str) -> (Shell, [renderer::Point; 2]) {
 }
 
 #[test]
-fn a_widget_s_panel_is_drawn_again_as_the_pointer_moves_only_where_it_follows_it() {
-    for (name, follows) in [("clock", false), ("net", true)] {
+fn a_widget_s_panel_is_drawn_again_as_the_pointer_moves_over_it() {
+    for name in ["clock", "net"] {
         let (mut shell, [p0, p1]) = showing(name);
         shell.to_redraw();
         let inside = ((p0.x + p1.x) / 2.0, (p0.y + p1.y) / 2.0);
         shell.moved(POPUP, inside);
         assert_eq!(shell.panel_pointer, Some(inside));
-        let drawn = shell.to_redraw() == Redraw::Surfaces(vec![POPUP]);
-        assert_eq!(drawn, follows, "{name}");
+        let drawn = shell.to_redraw();
+        assert_eq!(drawn, Redraw::Surfaces(vec![POPUP]), "{name}");
         shell.left(POPUP);
         assert_eq!(shell.panel_pointer, None);
     }
@@ -277,8 +293,9 @@ fn the_system_s_and_the_gpu_s_figures_follow_the_bars_that_hold_them() {
     assert_eq!(shell.message("system toggle").text, "opened");
     assert_eq!(shell.message("gpu open").text, "ok");
     assert_eq!(shell.content, Content::Widget("gpu"));
+    // Without a bar that holds it, from what nothing has read yet.
     let reply = shell_on_dp1(SHIPPED).message("gpu").text;
-    assert_eq!(reply, "error: there is no gpu on the bar");
+    assert_eq!(reply, "no figures");
 }
 
 /// The pictures of every widget that draws one on the bar, with the box

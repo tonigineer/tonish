@@ -6,6 +6,7 @@ mod bar;
 mod brightness;
 mod cards;
 mod draw;
+mod gamemode;
 mod hold;
 mod hover;
 mod indicator;
@@ -13,6 +14,7 @@ mod layout;
 mod notifications;
 mod place;
 mod power;
+mod powermode;
 mod profile;
 mod reload;
 mod screen;
@@ -37,10 +39,10 @@ use crate::profiles::Profiles;
 use crate::restart::Rebuild;
 use crate::settings;
 use crate::theme::{Theme, schemes};
-use crate::widgets::Widget;
 use crate::widgets::layout::tab::Tab;
 use crate::widgets::notifications::column::Column;
 use crate::widgets::sound::indicator::{Levels, Showing};
+use crate::widgets::{Launcher, Widget};
 use hover::{Announced, Resting};
 use indicator::EdgeRest;
 pub use screen::{Piece, Screen};
@@ -186,10 +188,14 @@ pub struct Shell {
     handing_back: Vec<((OutputId, SurfaceId), Instant)>,
     /// The press a widget holds on to, until the button goes up.
     holding: Option<hold::Holding>,
+    /// The widgets no bar holds whose panels their threads were last told
+    /// to follow, by [`Shell::follow_unheld`].
+    unheld_followed: Vec<&'static str>,
+    /// Whether a panel that switches the power mode, its own or the
+    /// NZXT one, showed when GameMode was last told, by
+    /// [`Shell::follow_unheld`].
+    powermode_followed: bool,
 }
-
-/// How long one scheme takes to cross over into another, as in pleama.
-const THEME_FADE: Duration = Duration::from_millis(300);
 
 /// The longest a folded card waits for its bar's surface.
 const HANDING_BACK: Duration = Duration::from_millis(250);
@@ -234,6 +240,19 @@ impl Monitor {
                 .filter_map(Component::widget)
                 .find(|w| w.name() == name)
         })
+    }
+
+    /// The launcher whose card hangs from the panel that is surface
+    /// `surface`, on that panel or unheld, as [`Monitor::panel_widget`] has
+    /// it.
+    pub fn launcher(&self, surface: SurfaceId) -> Option<&Launcher> {
+        let held = self.panel(surface).map(|p| &p.components);
+        (held.into_iter().flatten())
+            .chain(&self.screen.unheld)
+            .find_map(|c| match c {
+                Component::Launcher(l) => Some(l),
+                _ => None,
+            })
     }
 }
 
@@ -331,6 +350,8 @@ impl Shell {
             carrying: Vec::new(),
             handing_back: Vec::new(),
             holding: None,
+            unheld_followed: Vec::new(),
+            powermode_followed: false,
         }
     }
 
@@ -340,6 +361,7 @@ impl Shell {
     pub fn read(path: PathBuf) -> Result<Self, String> {
         let source = config::read(&path)?;
         info!(file = %path.display(), "settings read");
+        crate::xdg::settings_read_from(&path);
         // Before the changes are read, which a switch cut short may yet
         // bring in.
         let profiles = Profiles::open(&path);
@@ -569,7 +591,7 @@ impl Shell {
         let Some((from, since)) = &self.theme_from else {
             return;
         };
-        let t = since.elapsed().as_secs_f32() / THEME_FADE.as_secs_f32();
+        let t = since.elapsed().as_secs_f32() / crate::theme::FADE.as_secs_f32();
         if t >= 1.0 {
             self.theme = self.theme_to.clone();
             self.theme_from = None;

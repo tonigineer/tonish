@@ -43,8 +43,12 @@ pub struct Pose {
     /// from the edge with its middle half its depth out.
     pub along: f32,
     pub across: f32,
-    /// Its width and height on the monitor, in logical pixels.
+    /// Its width and height on the monitor, in logical pixels: what it
+    /// holds, inside its line.
     pub size: (f32, f32),
+    /// The width of its line, outside what it holds, as
+    /// [`Card::border`](super::Card::border) has it.
+    pub line: f32,
     /// 0 shut, 1 open, past 1 while it bounces.
     pub grow: f32,
     /// How much it stretches along and across, from how fast it moves.
@@ -89,6 +93,13 @@ pub struct Pose {
     pub landing: f32,
     /// How far what it holds shows, from 0 to 1.
     pub shown: f32,
+    /// 0 to 1, as it is the bar's island ([`Dock::island`](super::Dock::island)):
+    /// the bar grown into it, out of the bar's box rather than out of its
+    /// edge, and its box where the bar was, hung from what the bar hangs
+    /// from or floating as it does, rather than hung from the bar's edge. At
+    /// 0 it hangs from the bar's edge as any card, and the bar stretches to
+    /// it.
+    pub island: f32,
 }
 
 /// Where a neck broke, along its edge and how far out from it it reached, and
@@ -123,6 +134,7 @@ impl Pose {
             along,
             across: along_across(side, size).1 / 2.0,
             size,
+            line: 0.0,
             grow: 0.0,
             stretch: (0.0, 0.0),
             bounce: 0.0,
@@ -140,6 +152,7 @@ impl Pose {
             handle: 1.0,
             landing: 0.0,
             shown: 0.0,
+            island: 0.0,
         }
     }
 
@@ -151,9 +164,9 @@ impl Pose {
     }
 
     /// Along the edge, where its middle is when it sits in the corner at
-    /// its start and at its end, against the edge across it there.
+    /// its start and at its end, its line against the edge across it there.
     pub fn flush(&self, side: Side) -> [Option<f32>; 2] {
-        super::edge::flush_at(&self.corners, self.length(side) / 2.0)
+        super::edge::flush_at(&self.corners, self.length(side) / 2.0 + self.line)
     }
 
     /// How far it has left the edge: as [`Pose::pulled`], and free too
@@ -184,13 +197,13 @@ impl Pose {
     }
 
     /// Its corners once it is open, where it is now, which take the
-    /// pointer.
+    /// pointer. As the bar's island, they are where its box is drawn, up
+    /// over the bar, so that what it holds, the pointer and its button stay
+    /// on it.
     pub fn rect(&self, edge: &Edge) -> [Point; 2] {
         let (l, a) = self.half(edge.side);
-        edge.rect(
-            (self.along - l, self.across - a),
-            (self.along + l, self.across + a),
-        )
+        let across = self.across - self.island * edge.behind();
+        edge.rect((self.along - l, across - a), (self.along + l, across + a))
     }
 
     /// Whether `at`, on the monitor, is on its button, `button` in from its

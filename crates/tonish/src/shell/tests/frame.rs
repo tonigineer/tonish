@@ -399,3 +399,86 @@ fn a_fullscreen_window_leaves_out_the_frame_and_the_corners() {
     shell.to_redraw();
     assert!(drawn(&mut shell).iter().all(|&d| d));
 }
+
+/// The left side, under the bar, of the frame `text` sets: its tile, from
+/// the bar down, and what it shows across at `y` on it, pixel by pixel,
+/// `true` where the line is, in the colour `line` gives in the scheme.
+fn left_side(
+    text: &str,
+    y: f32,
+    line: impl Fn(&crate::theme::Theme) -> renderer::Rgba,
+) -> (SurfaceSpec, Vec<Option<bool>>) {
+    let mut shell = shell_on_dp1(text);
+    let specs = shell.surfaces(&output(1, "DP-1"));
+    let si = (specs.iter())
+        .position(|s| s.name == "frame" && s.margin.3 == 0 && s.size.0 < 100)
+        .unwrap();
+    let spec = specs[si].clone();
+    let scene = paint(&mut shell, On::Surface(OutputId(1), SurfaceId(si)));
+    let outline = line(&shell.theme);
+    let shows = (0..spec.size.0)
+        .map(|x| {
+            let at = Point::new(x as f32 + 0.5, y);
+            let top = scene.shapes.iter().rev().find(|s| s.distance(at) < 0.0);
+            top.map(|s| s.color() == outline)
+        })
+        .collect();
+    (spec, shows)
+}
+
+#[test]
+fn the_frame_s_line_lies_on_the_windows_side_of_its_width() {
+    let text = "return { border = 4, frame = { width = 8 } }";
+    let (spec, shows) = left_side(text, 500.0, |t| t.outline);
+    assert_eq!(spec.size.0, 12);
+    let want: Vec<_> = (0..12).map(|x| Some(x >= 8)).collect();
+    assert_eq!(shows, want);
+}
+
+#[test]
+fn the_frame_s_line_takes_the_border_colour() {
+    let text = r#"return { border = 4, border_color = "second", frame = { width = 8 } }"#;
+    let (_, shows) = left_side(text, 500.0, |t| t.secondary);
+    let want: Vec<_> = (0..12).map(|x| Some(x >= 8)).collect();
+    assert_eq!(shows, want);
+}
+
+#[test]
+fn windows_keep_clear_of_the_frame_s_line() {
+    let mut shell = shell_on_dp1("return { border = 4, frame = { width = 8 } }");
+    let specs = shell.surfaces(&output(1, "DP-1"));
+    let rooms: Vec<_> = (specs.iter())
+        .filter(|s| s.name == "room")
+        .map(|s| s.exclusive)
+        .collect();
+    // Along the top, the bar's 44 and its line.
+    assert_eq!(rooms, [48, 12, 12, 12]);
+}
+
+/// The fill curves 16 round inside, about (24, 1056) at the bottom left,
+/// and its line 12, outside the fill's curve.
+#[test]
+fn the_frame_s_inside_corners_keep_their_curve_inside_the_line() {
+    let text = "return { border = 4, frame = { width = 8, inverse_radius = 16 } }";
+    let l = layout(text);
+    let (cx, cy) = (8.0 + 4.0 + 12.0, 1080.0 - 8.0 - 4.0 - 12.0);
+    let at = |r: f32| {
+        let d = r / std::f32::consts::SQRT_2;
+        solid(&l, cx - d, cy + d)
+    };
+    assert!(at(12.5) && !at(11.5));
+    // Down the side, past the curve, out to the line's outside.
+    assert!(solid(&l, 11.5, 500.0) && !solid(&l, 12.5, 500.0));
+}
+
+/// Joined into the frame, the bar keeps its 44 for its widgets, with its
+/// line under them, and a card hangs from the line's outside.
+#[test]
+fn a_bar_joined_into_the_frame_keeps_its_thickness() {
+    let text = "return { border = 4, frame = { width = 8 } }";
+    let l = layout(text);
+    assert!(solid(&l, 500.0, 47.5) && !solid(&l, 500.0, 48.5));
+    let mut shell = panel_opening_on(text);
+    play(&mut shell, 1.0);
+    assert_eq!(shell.popup.as_ref().unwrap().rect()[0].y, 48.0);
+}
