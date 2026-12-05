@@ -45,6 +45,11 @@ struct Preview {
     /// The frame shown, of `frames`, and since when; none before the
     /// first is made.
     shown: Option<(usize, Instant)>,
+    /// A frame was made while none was shown, since the shell last asked.
+    /// The window may have drawn its last frame as the first was made: a
+    /// GIF of one frame stops playing as that frame is made, and would
+    /// never show otherwise.
+    arrived: bool,
 }
 
 impl Preview {
@@ -56,6 +61,7 @@ impl Preview {
         whole: false,
         playing_out: false,
         shown: None,
+        arrived: false,
     };
 
     /// Lets the frames go, for `wanted` or for none.
@@ -146,6 +152,12 @@ pub(crate) fn playing() -> bool {
     p.wanted.is_some() && !(p.whole && p.frames.len() <= 1)
 }
 
+/// Whether a frame arrived to show where none was shown, since this was
+/// last asked, which the window is drawn again for.
+pub(crate) fn arrived() -> bool {
+    std::mem::take(&mut lock(&PREVIEW).arrived)
+}
+
 /// No GIF is pointed at any more: its thread stops, and its frames go.
 pub(crate) fn end() {
     let mut p = lock(&PREVIEW);
@@ -202,6 +214,12 @@ fn make(path: &str, side: usize, n: u64) {
             p.bytes += pixmap.rgba().len();
             p.frames.push_back((pixmap, shown_for(delay)));
             p.playing_out |= p.bytes > KEPT;
+            let first = p.shown.is_none() && !p.arrived;
+            p.arrived |= first;
+            drop(p);
+            if first {
+                engine::nudge();
+            }
             made += 1;
             since = Instant::now();
             true
@@ -285,6 +303,20 @@ mod tests {
             ]
         );
         assert_eq!(p.bytes, 3 * 16 * 16 * 4);
+    }
+
+    /// Its one frame stops it playing as it is made, after which the
+    /// window draws again only for its arrival.
+    #[test]
+    fn a_gif_of_one_frame_arrives_once() {
+        let folder = Folder::new("nzxt-preview-one");
+        let path = gif(&folder, "one.gif", &[(RED, 10)]);
+        let t = Instant::now();
+        pointed(&path, 8, t);
+        assert!(!playing());
+        assert!(arrived());
+        assert!(!arrived(), "once");
+        assert_eq!(frame(&path, 8, t).map(|f| middle(&f)), Some(RED));
     }
 
     /// Each for as long as its delay, from when the first shows, and the

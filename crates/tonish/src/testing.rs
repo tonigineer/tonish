@@ -61,7 +61,8 @@ pub(crate) fn output(id: u32, name: &str) -> Output {
     }
 }
 
-/// The pixel at `(x, y)` of straight RGBA `bytes`, `width` pixels across.
+/// The pixel at `(x, y)` of RGBA `bytes`, straight or premultiplied,
+/// `width` pixels across.
 pub(crate) fn at(bytes: &[u8], width: usize, (x, y): (usize, usize)) -> [u8; 4] {
     let i = (y * width + x) * 4;
     bytes[i..i + 4].try_into().unwrap()

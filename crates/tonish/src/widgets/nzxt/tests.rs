@@ -9,7 +9,8 @@ use engine::Button;
 use jiff::Zoned;
 use renderer::{Point, Rgba, Scene};
 
-use super::kraken::{Speed, Status};
+use super::kraken::Status;
+use super::made_up::status_at;
 use super::*;
 use crate::config::Config;
 use crate::gamemode;
@@ -18,21 +19,6 @@ use crate::testing::{with_pen, written_in};
 use crate::theme::Theme;
 
 const KRAKEN: &str = "Kraken 2023 Elite";
-
-/// A Kraken at `liquid` °C, its pump at 60 % and its fan at 40 %.
-fn at(liquid: f32) -> Status {
-    Status {
-        liquid,
-        pump: Speed {
-            rpm: 2000,
-            duty: 60.0,
-        },
-        fan: Speed {
-            rpm: 900,
-            duty: 40.0,
-        },
-    }
-}
 
 /// The thread's state with a Kraken read as `status`, an RGB Controller
 /// where `rgb`, and `running` the preset in force.
@@ -111,7 +97,7 @@ fn the_bar_shows_the_liquid_temperature_tinted_by_its_heat() {
         (47.5, "48°", t.alert),
         (59.0, "59°", t.bad),
     ] {
-        stand_in(Some(found(Some(at(liquid)), false, None)));
+        stand_in(Some(found(Some(status_at(liquid)), false, None)));
         let (scene, icons) = on_bar(&w);
         assert_eq!(ink_of(&scene, text, w.size * w.k), Some(ink), "{liquid}");
         assert_eq!(icons.len(), 1);
@@ -158,7 +144,7 @@ fn the_droplet_takes_the_running_mode_s_colour() {
         ),
     ] {
         let w = widget();
-        stand_in(Some(found(Some(at(30.0)), false, running)));
+        stand_in(Some(found(Some(status_at(30.0)), false, running)));
         assert_eq!(on_bar(&w).1[0].color, color, "{running:?}");
         assert!(!w.moving(), "the first frame has the mode's at once");
     }
@@ -167,7 +153,7 @@ fn the_droplet_takes_the_running_mode_s_colour() {
         mode: Mode::Balanced,
         by: By::Fallback,
     });
-    stand_in(Some(found(Some(at(50.0)), false, fallback)));
+    stand_in(Some(found(Some(status_at(50.0)), false, fallback)));
     assert_eq!(on_bar(&w).1[0].color, t.alert);
 }
 
@@ -178,13 +164,13 @@ fn a_new_mode_s_colour_glides_in() {
     let t = theme();
     let w = widget();
     stand_in(Some(found(
-        Some(at(30.0)),
+        Some(status_at(30.0)),
         false,
         by_mode(Mode::PowerSaver),
     )));
     on_bar(&w);
     stand_in(Some(found(
-        Some(at(30.0)),
+        Some(status_at(30.0)),
         false,
         by_mode(Mode::Performance),
     )));
@@ -200,7 +186,7 @@ fn a_new_mode_s_colour_glides_in() {
     assert!(!w.moving());
     assert_eq!(on_bar(&w).1[0].color, t.bad);
     assert_eq!(w.glide.get().unwrap().since, None, "at rest");
-    stand_in(Some(found(Some(at(30.0)), false, None)));
+    stand_in(Some(found(Some(status_at(30.0)), false, None)));
     let rest = with_pen(|pen| pen.icons.rest(pen.theme));
     assert_eq!(on_bar(&w).1[0].color, rest);
     assert!(!w.moving());
@@ -220,7 +206,11 @@ fn the_hover_names_the_preset_and_the_game_mode() {
     let pair = |l: &str, v: &str| (l.to_owned(), v.to_owned());
     stand_in(None);
     assert_eq!(figures(), [pair("Liquid", "none")]);
-    stand_in(Some(found(Some(at(31.5)), false, by_mode(Mode::Balanced))));
+    stand_in(Some(found(
+        Some(status_at(31.5)),
+        false,
+        by_mode(Mode::Balanced),
+    )));
     let readings = [
         pair("Liquid", "31.5 °C"),
         pair("Pump", "2000 rpm · 60 %"),
@@ -234,7 +224,7 @@ fn the_hover_names_the_preset_and_the_game_mode() {
         mode: Mode::Performance,
         by: By::GameMode,
     });
-    stand_in(Some(found(Some(at(31.5)), false, game)));
+    stand_in(Some(found(Some(status_at(31.5)), false, game)));
     let preset = pair("Preset", "Performance · game mode");
     assert_eq!(figures(), [&readings[..], &[preset]].concat());
 }
@@ -320,7 +310,11 @@ fn with_no_device_the_panel_says_so_in_its_band_alone() {
 fn the_chips_switch_the_mode() {
     powermode::stand_in();
     let w = widget();
-    stand_in(Some(found(Some(at(30.0)), true, by_mode(Mode::Balanced))));
+    stand_in(Some(found(
+        Some(status_at(30.0)),
+        true,
+        by_mode(Mode::Balanced),
+    )));
     assert!(!w.pressable(chip(&w, Mode::Balanced), rect(&w)));
     assert_eq!(press(&w, chip(&w, Mode::Balanced)), Pressed::Nothing);
     let right = w.press_panel(chip(&w, Mode::Performance), rect(&w), Button::Right);
@@ -335,7 +329,7 @@ fn the_chips_switch_the_mode() {
         mode: Mode::Performance,
         by: By::GameMode,
     });
-    stand_in(Some(found(Some(at(30.0)), true, game)));
+    stand_in(Some(found(Some(status_at(30.0)), true, game)));
     assert_eq!(press(&w, chip(&w, Mode::PowerSaver)), Pressed::Redraw);
     assert_eq!(powermode::active(), Some(Mode::PowerSaver));
     assert!(sums_up(&panel(&w, None), &w, "Performance for game mode"));
@@ -350,7 +344,7 @@ fn a_mode_that_can_t_be_set_is_crossed_out_and_the_header_says_why() {
     powermode::stand_in();
     let w = widget();
     stand_in(Some(found(
-        Some(at(30.0)),
+        Some(status_at(30.0)),
         true,
         by_mode(Mode::Performance),
     )));
@@ -386,7 +380,11 @@ fn a_mode_that_can_t_be_set_is_crossed_out_and_the_header_says_why() {
 fn the_small_panel_sums_up_the_running_preset_and_opens_the_settings() {
     powermode::stand_in();
     let w = widget();
-    stand_in(Some(found(Some(at(30.0)), true, by_mode(Mode::Balanced))));
+    stand_in(Some(found(
+        Some(status_at(30.0)),
+        true,
+        by_mode(Mode::Balanced),
+    )));
     let scene = panel(&w, None);
     assert!(sums_up(&scene, &w, "Pump and fan follow the liquid"));
     assert!(sums_up(
@@ -395,7 +393,7 @@ fn the_small_panel_sums_up_the_running_preset_and_opens_the_settings() {
         "Screen shows the liquid · Fixed lighting"
     ));
     stand_in(Some(found(
-        Some(at(30.0)),
+        Some(status_at(30.0)),
         false,
         by_mode(Mode::Performance),
     )));
@@ -407,7 +405,7 @@ fn the_small_panel_sums_up_the_running_preset_and_opens_the_settings() {
     assert_eq!(right, Pressed::Nothing);
     let denied = State {
         denied: true,
-        ..found(Some(at(30.0)), true, by_mode(Mode::Balanced))
+        ..found(Some(status_at(30.0)), true, by_mode(Mode::Balanced))
     };
     stand_in(Some(denied));
     let scene = panel(&w, None);
@@ -474,7 +472,7 @@ fn while_the_game_mode_runs_a_preset_the_panel_names_its_mode_over_the_cooling()
         mode: Mode::Performance,
         by: By::GameMode,
     });
-    stand_in(Some(found(Some(at(30.0)), true, game)));
+    stand_in(Some(found(Some(status_at(30.0)), true, game)));
     let scene = panel(&w, None);
     assert!(sums_up(&scene, &w, "Performance for game mode"));
     assert!(sums_up(&scene, &w, "Pump and fan follow the liquid"));
@@ -491,7 +489,7 @@ fn with_the_presets_off_the_panel_and_the_hover_say_so() {
     let w = widget_of(&config);
     stand_in(Some(State {
         denied: true,
-        ..found(Some(at(30.0)), true, None)
+        ..found(Some(status_at(30.0)), true, None)
     }));
     let scene = panel(&w, None);
     assert!(sums_up(&scene, &w, "Presets off"));

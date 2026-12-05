@@ -200,6 +200,24 @@ fn the_wheel_steps_through_the_modes_the_service_offers() {
     assert_eq!(active(), Some(Mode::Balanced), "no power saver offered");
 }
 
+/// As the panel's slider skips them: balanced refused since the panel
+/// opened, and every mode but performance under the governor GameMode
+/// sets, which the stand-in would take.
+#[test]
+fn the_wheel_skips_the_modes_that_can_t_be_set_now() {
+    let w = widget(offering(&Mode::ALL, Mode::Performance));
+    stand_in::refuse(Some((FAILED, "No")));
+    ppd::set(&daemon(), Mode::Balanced, true);
+    stand_in::refuse(None);
+    w.scroll(1.0);
+    assert_eq!(active(), Some(Mode::PowerSaver), "balanced skipped");
+    w.scroll(-1.0);
+    assert_eq!(active(), Some(Mode::Performance));
+    governed("performance", Some(1));
+    w.scroll(1.0);
+    assert_eq!(active(), Some(Mode::Performance), "never asked");
+}
+
 // ── The slider ───────────────────────────────────────────────────────────────
 
 #[test]
@@ -463,8 +481,8 @@ fn without_the_service_the_panel_says_so() {
     assert!(matches!(press(&w, on_slider(1.0)), Pressed::Nothing));
 }
 
-/// Its tile under the slider's, a click on its title line switching it,
-/// only where the machine runs on a battery and the daemon can follow it.
+/// Its tile under the slider's, its title line pressable, only where the
+/// machine runs on a battery and the daemon can follow it.
 #[test]
 fn the_battery_switch_shows_only_with_a_battery() {
     let laptop = Service {
@@ -488,6 +506,71 @@ fn the_battery_switch_shows_only_with_a_battery() {
         let title = Point::new(WIDTH / 2.0, l.battery.map_or(0.0, |(top, _)| top) + 10.0);
         assert_eq!(w.pressable(title, rect(&w)), shown);
     }
+}
+
+/// Each press on its title line has the daemon follow the battery, or
+/// stop.
+#[test]
+fn a_press_on_the_battery_switch_s_title_turns_it() {
+    let laptop = Service {
+        battery: true,
+        ..ppd::sample()
+    };
+    let (top, _) = Layout::of(&laptop).battery.unwrap();
+    let title = Point::new(WIDTH / 2.0, top + 10.0);
+    let w = widget(laptop);
+    assert!(matches!(press(&w, title), Pressed::Redraw));
+    assert_eq!(daemon().battery_aware, Some(false));
+    press(&w, title);
+    assert_eq!(daemon().battery_aware, Some(true));
+}
+
+/// Why performance is held back, only while it is the mode, then a line
+/// for each program that holds a mode, by the last part of its ID.
+#[test]
+fn the_hover_says_what_holds_performance_back_and_who_holds_a_mode() {
+    let hold = |app: &str, profile: &str| Hold {
+        profile: profile.into(),
+        app: app.into(),
+        reason: "game running".into(),
+    };
+    let s = Service {
+        active: Some(Mode::Performance),
+        degraded: vec!["lap-detected".into(), "high-operating-temperature".into()],
+        holds: vec![
+            hold("com.valvesoftware.Steam", "performance"),
+            hold("org.example.Saver", "power-saver"),
+        ],
+        ..ppd::sample()
+    };
+    let figures = |w: &PowerMode| {
+        let hover = w.hover(&Zoned::now()).unwrap();
+        (hover.figures().into_iter())
+            .map(|(l, v)| (l.to_owned(), v.to_owned()))
+            .collect::<Vec<_>>()
+    };
+    let pair = |l: &str, v: &str| (l.to_owned(), v.to_owned());
+    let held = [pair("Steam", "Performance"), pair("Saver", "Power saver")];
+    let w = widget(s.clone());
+    assert_eq!(
+        figures(&w),
+        [
+            &[
+                pair("Power mode", "Performance"),
+                pair("Held back", "on your lap, running hot"),
+            ][..],
+            &held[..],
+        ]
+        .concat()
+    );
+    let w = widget(Service {
+        active: Some(Mode::Balanced),
+        ..s
+    });
+    assert_eq!(
+        figures(&w),
+        [&[pair("Power mode", "Balanced")][..], &held[..]].concat()
+    );
 }
 
 /// Whether the panel writes `text` as a tile's title.
@@ -533,6 +616,27 @@ fn the_governor_at_performance_crosses_out_all_but_performance() {
     assert!(crossed_out(&platform).is_empty(), "no CPU driver");
     governed("powersave", None);
     assert!(crossed_out(&s).is_empty());
+}
+
+/// As the game mode asks while a game runs: by the daemon's CPU driver as
+/// last read, and by the governor's own before the daemon is read.
+#[test]
+fn whether_the_governor_pins_the_daemon_now() {
+    governed("performance", Some(1));
+    assert!(governor_pins(), "the daemon unread");
+    ppd::read_as(Ok(ppd::sample()));
+    assert!(governor_pins());
+    ppd::read_as(Ok(Service {
+        cpu_driver: None,
+        ..ppd::sample()
+    }));
+    assert!(!governor_pins(), "a daemon that writes the CPU nothing");
+    ppd::read_as(Ok(ppd::sample()));
+    governor::read_as(Governor {
+        driver: "acpi-cpufreq".into(),
+        ..governed("performance", Some(1))
+    });
+    assert!(!governor_pins(), "a driver that takes any preference");
 }
 
 /// The knob stays, the pointer shows nothing to press, and the header says

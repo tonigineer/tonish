@@ -4,12 +4,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::{Pixels, Shape};
 use crate::scene::{Point, Rgba};
 
+/// Pixmaps and reels take their ids from one counter, since a pixmap's id
+/// and a reel's both key the GPU's one map of textures: with a counter
+/// each, a pixmap and a reel could share a key, and a texture.
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
 /// Pixels of their own colours, such as an app's icon, drawn once at the
 /// size they show at and shared by every frame that shows them. Each has an
-/// id of its own, by which the GPU keeps its texture from frame to frame
-/// rather than uploading it again.
+/// id of its own, and the GPU keeps its texture, or its reel's, from frame
+/// to frame rather than uploading it again.
 #[derive(Debug, PartialEq)]
 pub struct Pixmap {
     id: u64,

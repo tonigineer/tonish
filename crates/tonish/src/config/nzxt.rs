@@ -27,11 +27,9 @@ pub struct NzxtSettings {
     /// from the settings file's folder.
     #[serde(deserialize_with = "nzxt_pictures")]
     pub pictures: Vec<String>,
-    /// How far the Kraken is turned, in degrees clockwise: 0, 90, 180 or
-    /// 270. The Kraken's own, the same for every preset, since it follows
-    /// how the cooler is mounted.
-    #[serde(deserialize_with = "nzxt_orientation")]
-    pub orientation: f32,
+    /// The Kraken's own, the same for every preset, since it follows how
+    /// the cooler is mounted.
+    pub orientation: NzxtTurn,
     /// Whether tonish sets the devices by the presets, whether or not a bar
     /// holds the widget. Off leaves them to another program, and the widget
     /// only reads them.
@@ -195,6 +193,47 @@ impl NzxtEffect {
     }
 }
 
+/// How far the Kraken is turned clockwise, a quarter turn at a step, as
+/// its screen takes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NzxtTurn {
+    None,
+    Right,
+    Over,
+    Left,
+}
+
+impl NzxtTurn {
+    /// In the order of the quarter turns.
+    pub const ALL: [NzxtTurn; 4] = [
+        NzxtTurn::None,
+        NzxtTurn::Right,
+        NzxtTurn::Over,
+        NzxtTurn::Left,
+    ];
+
+    /// As the settings write it, under the constant `Turn.<name>`.
+    pub fn value(self) -> &'static str {
+        match self {
+            NzxtTurn::None => "none",
+            NzxtTurn::Right => "right",
+            NzxtTurn::Over => "over",
+            NzxtTurn::Left => "left",
+        }
+    }
+
+    /// Quarter turns clockwise.
+    pub fn quarters(self) -> u8 {
+        match self {
+            NzxtTurn::None => 0,
+            NzxtTurn::Right => 1,
+            NzxtTurn::Over => 2,
+            NzxtTurn::Left => 3,
+        }
+    }
+}
+
 /// How fast an effect runs, the controller's five steps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -238,14 +277,14 @@ impl NzxtSettings {
     }
 }
 
-/// The temperatures a liquid curve spans, from liquidctl's
+/// The temperatures a liquid curve spans, in °C, from liquidctl's
 /// `_CRITICAL_TEMPERATURE`, at and past which the Kraken runs both channels
 /// at full whatever its curve says; and a CPU curve's, up to where a CPU
 /// throttles.
 pub const LIQUID: (f32, f32) = (20.0, 59.0);
 pub const CPU: (f32, f32) = (20.0, 100.0);
-/// The least the pump runs at, which the Kraken holds it to anyway, and the
-/// most points a curve has, and the fewest.
+/// The least the pump runs at, in per cent, which the Kraken holds it to
+/// anyway, and the most points a curve has, and the fewest.
 pub const PUMP_LEAST: f32 = 20.0;
 pub const MOST_POINTS: usize = 8;
 pub const FEWEST_POINTS: usize = 2;
@@ -266,17 +305,6 @@ fn nzxt_pictures<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Erro
         )));
     }
     Ok(pictures)
-}
-
-fn nzxt_orientation<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    let degrees = f32::deserialize(d)?;
-    if [0.0, 90.0, 180.0, 270.0].contains(&degrees) {
-        Ok(degrees)
-    } else {
-        Err(D::Error::custom(format!(
-            "orientation {degrees} is none of 0, 90, 180 and 270"
-        )))
-    }
 }
 
 fn nzxt_brightness<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
@@ -339,7 +367,7 @@ fn pump<'de, D: Deserializer<'de>>(d: D) -> Result<NzxtCurves, D::Error> {
     Ok(curves)
 }
 
-/// 1 to 8 colours, each as [`color`] reads one.
+/// 1 to 8 colours, each as [`check::color`] reads one.
 fn palette_of_eight<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Rgba>, D::Error> {
     let texts = Vec::<String>::deserialize(d)?;
     if !(1..=8).contains(&texts.len()) {
@@ -348,13 +376,7 @@ fn palette_of_eight<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Rgba>, D::Err
             texts.len()
         )));
     }
-    (texts.iter())
-        .map(|text| {
-            parse_color(text).ok_or_else(|| {
-                D::Error::custom(format!("color {text:?} is neither #rrggbb nor #rrggbbaa"))
-            })
-        })
-        .collect()
+    check::colors(&texts)
 }
 
 /// The lighting, with no more colours than its effect takes, where it takes

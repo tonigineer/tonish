@@ -199,6 +199,11 @@ pub(crate) fn is_gif(path: &Path) -> bool {
         .is_ok_and(|()| &head == b"GIF8")
 }
 
+/// The most bytes a GIF's canvas may take, about 3600 pixels square. The
+/// GIF's header sets its size in two 16-bit numbers, which a broken file
+/// may set as high as 65535 × 65535, 17 GB of canvas.
+const GIF_CANVAS: usize = 50 << 20;
+
 /// The GIF at `path` frame by frame as it shows, each the whole of it as
 /// straight RGBA, with how long it shows in hundredths of a second, until
 /// `each` wants no more: a frame draws over what the one before left, as
@@ -209,6 +214,9 @@ pub(crate) fn gif(path: &Path, mut each: impl FnMut(Picture, u16) -> bool) -> Re
     options.set_color_output(gif::ColorOutput::RGBA);
     let mut decoder = options.read_info(file).map_err(|e| e.to_string())?;
     let (w, h) = (usize::from(decoder.width()), usize::from(decoder.height()));
+    if w * h * 4 > GIF_CANVAS {
+        return Err(format!("the GIF is {w} × {h}, too large to read"));
+    }
     let mut canvas = vec![0u8; w * h * 4];
     let mut any = false;
     while let Some(frame) = decoder.read_next_frame().map_err(|e| e.to_string())? {

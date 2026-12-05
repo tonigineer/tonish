@@ -44,6 +44,7 @@ export type Mode = "auto" | "light" | "dark"
 export type Position = "bar" | "top" | "center"
 export type Room = "over" | "rest" | "part"
 export type Source = "liquid" | "cpu"
+export type Turn = "none" | "right" | "over" | "left"
 export type Screen = "liquid" | "black" | "picture"
 export type Lighting =
     "off"
@@ -297,7 +298,7 @@ export type Settings = {
         look: WidgetLook?,
         sample: number?,
         pictures: { string }?,
-        orientation: number?,
+        orientation: Turn?,
         control: boolean?,
         power_saver: NzxtPreset?,
         balanced: NzxtPreset?,
@@ -667,6 +668,13 @@ declare Room: {
 declare Source: {
     Liquid: Source,
     Cpu: Source,
+}
+
+declare Turn: {
+    None: Turn,
+    Right: Turn,
+    Over: Turn,
+    Left: Turn,
 }
 
 declare Screen: {

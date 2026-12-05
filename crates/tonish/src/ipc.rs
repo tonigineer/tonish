@@ -216,7 +216,7 @@ pub enum PowermodeAction {
     Close,
     /// Open its panel, or close it if it is open
     Toggle,
-    /// Switch to the next mode the machine offers, the first after the last
+    /// Switch to the next mode that can be set, round from performance to the power saver
     Next,
     /// Switch to the power saver, the least power and slower
     PowerSaver,

@@ -4,7 +4,7 @@ of Hyprland's looks, and without power-profiles-daemon it holds no mode.
 The right click opens the settings, as a right click anywhere on the bar
 does, and only the unit tests tell the part it opens at."""
 
-from harness import wait_for
+from harness import system_bus, wait_for
 
 # The gamepad alone in the middle of the bar along the top, 44 high, on the
 # left monitor.
@@ -13,7 +13,10 @@ ON_WIDGET = (960, 22)
 
 def gamepad(desktop):
     """The gamepad on the bar, with commands that leave a file each as they
-    run, which the test reads them by."""
+    run, which the test reads them by. The system bus is the desktop's own,
+    with no power-profiles-daemon on it, so that the game mode never asks
+    the machine's for a hold."""
+    system_bus(desktop)
     on, off = desktop.dir / "on", desktop.dir / "off"
     desktop.configure(
         'return { widgets = { left = {}, center = { "gamemode" }, right = { "clock" } },'

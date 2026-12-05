@@ -5,49 +5,38 @@
 //! tests' stand-in daemon's, and the window is the monitor's size, its
 //! corner the surface's.
 
-use std::time::Instant;
-
 use renderer::Scene;
 
 use super::*;
 use crate::changes::Changes;
 use crate::config::Config;
 use crate::gamemode;
-use crate::settings::tests::show_on;
+use crate::icons::sets::IconSet;
+use crate::settings::tests::{amid, drawn_in, show_on, window};
 use crate::testing::{with_pen, written_in};
 use crate::widgets::powermode;
 
 const SIZE: (f32, f32) = (1920.0, 1080.0);
 
 fn card() -> [Point; 2] {
-    [Point::new(0.0, 0.0), Point::new(SIZE.0, SIZE.1)]
+    window(SIZE)
 }
 
+/// A press at `at`, which the other settings' tests make on a window a way
+/// in from the surface's corner, and these on one at the corner.
 fn press(s: &mut Settings, at: Point, config: &Config) -> Response {
     s.press((at.x, at.y), card(), config, SIZE, &Changes::default())
 }
 
-fn middle([a, b]: [Point; 2]) -> Point {
-    Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0)
+/// [`amid`] as a point, as this file's presses and pointers take it.
+fn middle(r: [Point; 2]) -> Point {
+    let (x, y) = amid(r);
+    Point::new(x, y)
 }
 
 /// The window drawn with `config`, which also takes what it shows.
 fn drawn(s: &mut Settings, config: &Config) -> Scene {
-    let mut scene = Scene::new();
-    with_pen(|pen| {
-        let changes = Changes::default();
-        s.draw(
-            &mut scene,
-            card(),
-            1.0,
-            config,
-            SIZE,
-            &changes,
-            pen,
-            Instant::now(),
-        );
-    });
-    scene
+    drawn_in(s, SIZE, config, &Changes::default(), IconSet::Tonish).0
 }
 
 /// The settings on the NZXT part's switch, with what runs as the stand-in

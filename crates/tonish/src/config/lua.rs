@@ -119,6 +119,15 @@ pub(super) const SCREEN: [(&str, &str); 3] = [
     ("Picture", "picture"),
 ];
 
+/// The global `Turn`, as [`ORIENTATION`] is `Orientation`, for
+/// [`NzxtTurn`].
+pub(super) const TURN: [(&str, &str); 4] = [
+    ("None", "none"),
+    ("Right", "right"),
+    ("Over", "over"),
+    ("Left", "left"),
+];
+
 /// The global `Lighting`, as [`ORIENTATION`] is `Orientation`, for
 /// [`NzxtEffect`].
 pub(super) const LIGHTING: [(&str, &str); 9] = [
@@ -363,6 +372,7 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     constants(&lua, "Position", &POSITION)?;
     constants(&lua, "Room", &ROOM)?;
     constants(&lua, "Source", &SOURCE)?;
+    constants(&lua, "Turn", &TURN)?;
     constants(&lua, "Screen", &SCREEN)?;
     constants(&lua, "Lighting", &LIGHTING)?;
     constants(&lua, "Speed", &SPEED)?;

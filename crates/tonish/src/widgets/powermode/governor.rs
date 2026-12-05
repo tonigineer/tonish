@@ -2,8 +2,10 @@
 //! performance, and GameMode, which sets the governor to performance while
 //! a game runs and back once the last one quits. The governor is read as
 //! the panel opens and after a refusal, and again at each change GameMode
-//! signals. GameMode is followed while the panel shows, and while its games
-//! turn tonish's game mode on (`gamemode.games`), which hears of each
+//! signals; the bar's wheel and the game mode read it afresh, from sysfs
+//! alone, as they need it. GameMode is followed while a panel that
+//! switches the power mode shows, its own or the NZXT one, and while its
+//! games turn tonish's game mode on (`gamemode.games`), which hears of each
 //! change of their count: GameMode never touches power-profiles-daemon
 //! itself (gamemoded 1.8 has no call to it).
 
@@ -40,17 +42,21 @@ pub(super) struct Governor {
 
 impl Governor {
     /// Whether it leaves the daemon, writing its modes to the CPU through
-    /// `daemon_driver`, no mode but performance. Those drivers write the
-    /// energy preference, which intel_pstate in its active mode and
-    /// amd-pstate in its EPP mode refuse with EBUSY under the performance
-    /// governor for anything but performance's:
-    /// `intel_pstate_set_energy_pref_index` and amd-pstate's
-    /// `store_energy_performance_preference` in the kernel. The other
-    /// drivers the daemon has, such as the platform's, take any mode.
+    /// `daemon_driver`, no mode but performance: those drivers write the
+    /// energy preference, which it may [refuse](Self::refuses_preferences).
+    /// The other drivers the daemon has, such as the platform's, take any
+    /// mode.
     pub fn pins(&self, daemon_driver: Option<&str>) -> bool {
-        self.performance()
-            && matches!(self.driver.as_str(), "intel_pstate" | "amd-pstate-epp")
-            && matches!(daemon_driver, Some("intel_pstate" | "amd_pstate"))
+        self.refuses_preferences() && matches!(daemon_driver, Some("intel_pstate" | "amd_pstate"))
+    }
+
+    /// Whether it refuses every energy preference but performance's, as
+    /// intel_pstate in its active mode and amd-pstate in its EPP mode do
+    /// with EBUSY under the performance governor:
+    /// `intel_pstate_set_energy_pref_index` and amd-pstate's
+    /// `store_energy_performance_preference` in the kernel.
+    pub fn refuses_preferences(&self) -> bool {
+        self.performance() && matches!(self.driver.as_str(), "intel_pstate" | "amd-pstate-epp")
     }
 
     pub fn performance(&self) -> bool {
@@ -89,7 +95,8 @@ static FOLLOWING: Mutex<Following> = Mutex::new(Following {
 });
 
 struct Following {
-    /// Whether the panel shows.
+    /// Whether a panel that switches the power mode shows, its own or the
+    /// NZXT one.
     panel: bool,
     /// Whether GameMode's games turn the game mode on.
     games: bool,
@@ -120,17 +127,18 @@ pub(super) fn read_as(governor: Governor) {
     *lock(&GOVERNOR) = governor;
 }
 
-/// Whether GameMode is to be followed, as the panel shows, for the tests,
-/// whose thread never starts.
+/// Whether GameMode is to be followed, as a panel that switches the power
+/// mode shows, its own or the NZXT one, for the tests, whose thread never
+/// starts.
 #[cfg(test)]
 pub(crate) fn followed() -> bool {
     lock(&FOLLOWING).panel
 }
 
-/// Follows GameMode while the power mode's panel shows, held on a bar or
-/// not, and reads the governor as it opens. GameMode changes the governor
-/// only as games start and quit, which the panel needn't hear of while it
-/// is closed.
+/// Follows GameMode while a panel that switches the power mode shows, its
+/// own or the NZXT one, held on a bar or not, and reads the governor as it
+/// opens. GameMode changes the governor only as games start and quit,
+/// which the panel needn't hear of while it is closed.
 pub(crate) fn follow(shows: bool) {
     lock(&FOLLOWING).panel = shows;
     if shows {
@@ -406,13 +414,18 @@ fn read(root: &Path) -> (String, String) {
     (read("scaling_governor"), read("scaling_driver"))
 }
 
-/// Whether the governor read now is performance, as GameMode sets it
-/// during a game. The tests get what they had the widget see instead.
-pub(crate) fn performance_now() -> bool {
+/// The governor read now, as GameMode sets it during a game, without
+/// GameMode's count. The tests get what they had the widget see instead.
+pub(super) fn now() -> Governor {
     if cfg!(test) {
-        return governor().performance();
+        return governor();
     }
-    read(Path::new("/")).0 == "performance"
+    let (name, driver) = read(Path::new("/"));
+    Governor {
+        name,
+        driver,
+        games: None,
+    }
 }
 
 /// The governor read now, for a message while the panel may be closed:

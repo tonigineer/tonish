@@ -35,7 +35,7 @@ mod field;
 mod fontlist;
 mod layout;
 mod metrics;
-pub(crate) mod mixer;
+mod mixer;
 mod nzxt;
 mod offer;
 mod paints;

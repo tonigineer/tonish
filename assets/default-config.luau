@@ -958,10 +958,11 @@ local settings: Settings = {
         -- file's folder.
         pictures = {},
 
-        -- How far the Kraken is turned, in degrees clockwise: 0, 90, 180 or
-        -- 270. It turns the liquid's temperature and every picture, the
-        -- same in every mode.
-        orientation = 0,
+        -- How far the Kraken is turned clockwise, as it is mounted: Turn.None,
+        -- Turn.Right a quarter turn, Turn.Over a half turn, or Turn.Left
+        -- three quarters. It turns the liquid's temperature and every
+        -- picture, the same in every mode.
+        orientation = Turn.None,
 
         -- Whether tonish sets the Kraken and the RGB Controller by the
         -- presets below, whether or not a bar holds the widget. false leaves

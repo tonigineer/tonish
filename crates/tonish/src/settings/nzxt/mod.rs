@@ -2,9 +2,9 @@
 //! over them picks the mode and marks the one that runs, and under it are
 //! the pump's and the fan's curves, what the Kraken's screen shows and the
 //! RGB Controller's lighting. The rows are the NZXT part's, in
-//! `widgets/nzxt.rs`, a set for each mode, of which the modes not picked
-//! are left out as a row that doesn't apply is, so that the search, the
-//! arrows and the command line treat each as any other setting. The
+//! `settings/widgets/nzxt.rs`, a set for each mode, of which the modes not
+//! picked are left out as a row that doesn't apply is, so that the search,
+//! the arrows and the command line treat each as any other setting. The
 //! controls no other setting has are blocks here, laid out once for both
 //! drawing them and finding what a press is on.
 

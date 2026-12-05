@@ -34,6 +34,11 @@ pub(super) const STATUS: Status = Status {
     },
 };
 
+/// [`STATUS`] with the liquid at `liquid` °C.
+pub(crate) fn status_at(liquid: f32) -> Status {
+    Status { liquid, ..STATUS }
+}
+
 /// What a made-up device answers as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -64,6 +69,8 @@ pub(super) struct Device {
     pub firmware: [u8; 3],
     /// Each bucket's start and size in KiB, none for an empty one.
     pub buckets: [Option<(u16, u16)>; 16],
+    /// Whether it refuses every switch of what the screen shows.
+    pub refusing: bool,
 }
 
 impl Device {
@@ -79,6 +86,7 @@ impl Device {
             screen: (100, 0),
             firmware: [2, 0, 1],
             buckets: [None; 16],
+            refusing: false,
         }
     }
 
@@ -144,6 +152,7 @@ impl Device {
             }
             (Kind::Rgb, [0x20, 0x03]) => Some(reply(&[0x20, 0x03])),
             (Kind::Kraken, [0x36, _]) => Some(reply(&r[..2])),
+            (Kind::Kraken, [0x38, 0x01]) if self.refusing => Some(reply(&[0x38, 0x01])),
             (Kind::Kraken, [0x38, 0x01]) => Some(done(&[0x38, 0x01])),
             (Kind::Kraken, [0x30, 0x04]) => {
                 let mut a = reply(&[0x30, 0x04]);

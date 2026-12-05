@@ -869,7 +869,7 @@ fn in_form(dir: &Path, lua: &str, classic: &str) -> Result<(), String> {
     Err(reply)
 }
 
-// ── Options ─────────────────────────────────────────────────────────────────
+// ── Options ──────────────────────────────────────────────────────────────────
 
 /// A value of one of Hyprland's options, of the kinds `j/getoption` gives
 /// for those the game mode changes.
@@ -877,7 +877,6 @@ fn in_form(dir: &Path, lua: &str, classic: &str) -> Result<(), String> {
 pub enum Value {
     Bool(bool),
     Int(i64),
-    Float(f32),
     /// A gap on each side, in Hyprland's pixels, in CSS's order: top,
     /// right, bottom, left.
     Gap([i64; 4]),
@@ -895,7 +894,6 @@ impl Value {
         match self {
             Value::Bool(b) => [f32::from(u8::from(b)); 4],
             Value::Int(n) => [n as f32; 4],
-            Value::Float(x) => [x; 4],
             Value::Gap(g) => g.map(|n| n as f32),
         }
     }
@@ -908,7 +906,6 @@ impl Value {
         match self {
             Value::Bool(b) => b.to_string(),
             Value::Int(n) => n.to_string(),
-            Value::Float(x) => format!("{x:?}"),
             Value::Gap([top, right, bottom, left]) => {
                 format!("{{ top = {top}, right = {right}, bottom = {bottom}, left = {left} }}")
             }
@@ -920,14 +917,14 @@ impl Value {
         match self {
             Value::Bool(b) => b.to_string(),
             Value::Int(n) => n.to_string(),
-            Value::Float(x) => format!("{x:?}"),
             Value::Gap(g) => g.map(|n| n.to_string()).join(" "),
         }
     }
 }
 
 /// Hyprland's answer to `j/getoption`, of a kind [`Value`] has; none for
-/// another kind, such as a gradient, or an option Hyprland doesn't have.
+/// another kind, such as a float or a gradient, or an option Hyprland
+/// doesn't have.
 /// A gap comes as `css` from Hyprland 0.57, and as `custom` before it.
 fn value_of(answer: &str) -> Option<Value> {
     #[derive(Deserialize)]
@@ -936,8 +933,6 @@ fn value_of(answer: &str) -> Option<Value> {
         bool: Option<bool>,
         #[serde(default)]
         int: Option<i64>,
-        #[serde(default)]
-        float: Option<f32>,
         #[serde(default)]
         css: Option<String>,
         #[serde(default)]
@@ -949,9 +944,6 @@ fn value_of(answer: &str) -> Option<Value> {
     }
     if let Some(n) = a.int {
         return Some(Value::Int(n));
-    }
-    if let Some(x) = a.float {
-        return Some(Value::Float(x));
     }
     let numbers: Vec<i64> = (a.css.or(a.custom)?.split([' ', ',']))
         .filter(|w| !w.is_empty())
@@ -1064,7 +1056,7 @@ fn keywords(values: &[(&str, Value)]) -> String {
     format!("[[BATCH]]{}", each.join(";"))
 }
 
-// ── A stand-in for the tests ────────────────────────────────────────────────
+// ── A stand-in for the tests ─────────────────────────────────────────────────
 
 #[cfg(test)]
 static ANSWERING: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -1162,7 +1154,6 @@ impl Answers {
             let kind = match value {
                 Value::Bool(b) => format!(r#""bool": {b}"#),
                 Value::Int(n) => format!(r#""int": {n}"#),
-                Value::Float(x) => format!(r#""float": {x:?}"#),
                 Value::Gap(g) => format!(r#""css": "{}""#, g.map(|n| n.to_string()).join(" ")),
             };
             return format!(r#"{{"option": "{name}", {kind}, "set": true}}"#);
@@ -1216,7 +1207,7 @@ fn keyword_value(value: &str) -> Value {
         ("false", _) => Value::Bool(false),
         (_, &[n]) => Value::Int(n),
         (_, &[top, right, bottom, left]) => Value::Gap([top, right, bottom, left]),
-        _ => Value::Float(value.parse().unwrap()),
+        _ => panic!("not a value the game mode sets: {value}"),
     }
 }
 
@@ -1406,7 +1397,7 @@ mod tests {
         assert!(take("configreloaded>>\n"));
     }
 
-    // ── Options ─────────────────────────────────────────────────────────────
+    // ── Options ──────────────────────────────────────────────────────────────
 
     /// As Hyprland 0.57.2 answers on this machine, with a gap as `css`, and
     /// as older ones give a gap, as `custom`.
@@ -1415,11 +1406,11 @@ mod tests {
         let read = |kind: &str| value_of(&format!(r#"{{"option": "o", {kind}, "set": true}}"#));
         assert_eq!(read(r#""bool": false"#), Some(Value::Bool(false)));
         assert_eq!(read(r#""int": 2"#), Some(Value::Int(2)));
-        assert_eq!(read(r#""float": 0.5"#), Some(Value::Float(0.5)));
         assert_eq!(read(r#""css": "10 10 10 10""#), Some(Value::Gap([10; 4])));
         assert_eq!(read(r#""css": "4 8""#), Some(Value::Gap([4, 8, 4, 8])));
         assert_eq!(read(r#""css": "1 2 3""#), Some(Value::Gap([1, 2, 3, 2])));
         assert_eq!(read(r#""custom": "5""#), Some(Value::Gap([5; 4])));
+        assert_eq!(read(r#""float": 0.5"#), None);
         assert_eq!(read(r#""gradient": "0xffffffff 45deg""#), None);
         assert_eq!(value_of("no such option"), None);
         // A classic config's bool reads as an int, an older gap as one.

@@ -14,17 +14,12 @@ const NZXT: &str = r#"return { widgets = { right = { "nzxt", "clock" } } }"#;
 
 /// A Kraken read at `liquid` °C, running balanced's preset.
 fn read_at(liquid: f32) -> State {
-    let speed = |rpm, duty| nzxt::Speed { rpm, duty };
     State {
         looked: true,
         kraken: Some(KrakenState {
             name: "Kraken 2023 Elite",
             side: 640,
-            status: Some(nzxt::Status {
-                liquid,
-                pump: speed(2000, 60.0),
-                fan: speed(900, 40.0),
-            }),
+            status: Some(nzxt::status_at(liquid)),
         }),
         running: Some(Running {
             mode: Mode::Balanced,
@@ -92,7 +87,7 @@ fn the_hover_follows_the_readings_and_grows_to_them() {
     assert_eq!(hover.figures()[0], ("Liquid", "31.5 °C"));
 }
 
-// ── What the thread follows ─────────────────────────────────────────────────
+// ── What the thread follows ──────────────────────────────────────────────────
 
 /// On DP-1 and DP-3, each with its own `nzxt.sample`, 3 and 4 seconds, and
 /// the widget on DP-3's bar where `widget` says.

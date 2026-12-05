@@ -132,14 +132,12 @@ fn state() -> MutexGuard<'static, State> {
 }
 
 /// The picture `text`, as `theme.wallpaper` holds it, names: none where it
-/// is blank, the home folder for a leading `~`, and from `folder`, the
-/// settings file's, where it is relative.
-pub fn set_path(text: &str, folder: Option<&Path>) -> Option<PathBuf> {
-    let text = text.trim();
-    if text.is_empty() {
+/// is blank, and else as [`xdg::setting`] reads every path a setting names.
+pub fn set_path(text: &str) -> Option<PathBuf> {
+    if text.trim().is_empty() {
         return None;
     }
-    xdg::in_folder(text, folder)
+    xdg::setting(text)
 }
 
 /// What the window shows the wallpaper for, as the shell draws it.

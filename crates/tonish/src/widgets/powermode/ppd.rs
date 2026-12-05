@@ -141,22 +141,6 @@ pub(super) struct Hold {
     pub reason: String,
 }
 
-impl Service {
-    /// Where `mode` is among those offered, from the least power; none for
-    /// one the machine doesn't offer, or a mode tonish doesn't know.
-    pub fn index(&self, mode: Option<Mode>) -> Option<usize> {
-        (self.modes.iter()).position(|&m| Some(m) == mode)
-    }
-
-    /// The mode `by` on from the active one among those offered, toward
-    /// performance, and no further than the ends.
-    pub fn step(&self, by: i64) -> Option<Mode> {
-        let i = self.index(self.active)?;
-        let j = (i as i64 + by).clamp(0, self.modes.len() as i64 - 1);
-        Some(self.modes[j as usize])
-    }
-}
-
 /// None until first read; then what was read, or why nothing could be.
 static SERVICE: Mutex<Option<Result<Service, String>>> = Mutex::new(None);
 static CHANGED: AtomicBool = AtomicBool::new(false);
@@ -321,11 +305,14 @@ fn start() {
                 .sender(address.name)
                 .and_then(|b| b.path(address.path))
                 .map(|b| b.build());
-            let Ok(rule) = rule else {
-                return;
-            };
-            let Ok(messages) = MessageIterator::for_match_rule(rule, &listener, Some(64)) else {
-                return;
+            let messages =
+                rule.and_then(|rule| MessageIterator::for_match_rule(rule, &listener, Some(64)));
+            let messages = match messages {
+                Ok(m) => m,
+                Err(e) => {
+                    warn!("cannot follow the power mode's changes: {e}");
+                    return;
+                }
             };
             for _ in messages {
                 signalled();
@@ -349,8 +336,11 @@ fn start() {
 /// The bus can't be reached: the thread ends, for the next `follow(true)`
 /// to start it again.
 fn unreachable(e: impl std::fmt::Display) {
+    warn!("power mode unavailable, no system bus: {e}");
     *lock(&SERVICE) = Some(Err(format!("cannot reach the system bus: {e}")));
     RUNNING.store(false, Ordering::SeqCst);
+    CHANGED.store(true, Ordering::Relaxed);
+    engine::nudge();
 }
 
 fn refresh(c: &Connection) {
@@ -598,6 +588,10 @@ fn refusal(e: &zbus::Error) -> Refusal {
 
 /// Has balanced save more on battery, or not.
 pub(super) fn set_battery_aware(s: &Service, on: bool) {
+    #[cfg(test)]
+    if stand_in::battery_aware(on) {
+        return;
+    }
     let address = s.address;
     act("following the battery", move |c| {
         if let Err(e) = write(c, address, "BatteryAware", Value::from(on)) {
@@ -856,6 +850,18 @@ pub(super) mod stand_in {
         s.active = Some(mode);
         CHANGED.store(true, Ordering::Relaxed);
         Some(Ok(()))
+    }
+
+    /// Takes `BatteryAware` set to `on` at once, as a switch; false while
+    /// the widget shows no daemon.
+    pub(in super::super) fn battery_aware(on: bool) -> bool {
+        let mut kept = lock(&SERVICE);
+        let Some(Ok(s)) = kept.as_mut() else {
+            return false;
+        };
+        s.battery_aware = Some(on);
+        CHANGED.store(true, Ordering::Relaxed);
+        true
     }
 
     /// The error a call answered with the error `name` and its `text`, as

@@ -1090,7 +1090,7 @@ mod tests {
     use super::*;
     use crate::icons::pixels::{Format, Pixels};
     use crate::icons::symbols::drawn;
-    use crate::testing::with_pen;
+    use crate::testing::{self, with_pen};
     use crate::theme::Theme;
     use crate::widgets::notifications::server::sample;
 
@@ -1210,8 +1210,8 @@ mod tests {
 
     /// The colour at `at` on `p`, as straight RGB.
     fn pixel(p: &Snapshot, at: Point) -> [u8; 3] {
-        let i = (at.y as usize * p.w as usize + at.x as usize) * 4;
-        [p.px[i], p.px[i + 1], p.px[i + 2]]
+        let [r, g, b, _] = testing::at(&p.px, p.w as usize, (at.x as usize, at.y as usize));
+        [r, g, b]
     }
 
     fn rgb(c: Rgba) -> [u8; 3] {
@@ -1388,7 +1388,7 @@ mod tests {
             rgb(fill),
             "joined to the bar"
         );
-        let clear = |at: Point| p.px[(at.y as usize * p.w as usize + at.x as usize) * 4 + 3];
+        let clear = |at: Point| testing::at(&p.px, p.w as usize, (at.x as usize, at.y as usize))[3];
         assert_eq!(clear(Point::new(beside, inv + 2.0)), 0, "beside the column");
         assert_eq!(pixel(&p, Point::new(start + 1.0, inv + 2.0)), rgb(fill));
         assert_eq!(size.1, c.rest().ceil());
@@ -1506,25 +1506,19 @@ mod tests {
         let (start, end) = (on.edge.at(a0 + 3.0, 3.0), on.edge.at(a1 - 3.0, 3.0));
         for y in 0..(end.y * scale) as usize {
             for x in (start.x * scale) as usize..(end.x * scale) as usize {
-                let i = (y * p.w as usize + x) * 4;
-                let [r, g, b, a] = p.px[i..i + 4] else {
-                    unreachable!("four channels");
-                };
+                let px = testing::at(&p.px, p.w as usize, (x, y));
                 // Premultiplied, by the share of the pixel covered.
-                let faint = rgb(fill).map(|c| (c as u16 * a as u16 / 255) as u8);
-                let alone = [r, g, b]
-                    .iter()
-                    .zip(faint)
-                    .all(|(&c, f)| c.abs_diff(f) <= 2);
-                assert!(alone, "({x}, {y}): {:?}", [r, g, b, a]);
+                let [r, g, b] = rgb(fill).map(|c| (c as u16 * px[3] as u16 / 255) as u8);
+                let alone = testing::near(px, [r, g, b, px[3]], 2);
+                assert!(alone, "({x}, {y}): {px:?}");
             }
         }
     }
 
     /// A few pixels out, as it swells in, its far corners are no rounder
     /// than half its depth, and its line runs straight along its far side,
-    /// outside it, from there: corners as round as at rest met the concave ones in a
-    /// spike, and pinched the line round them.
+    /// outside it, from there: corners as round as at rest met the concave
+    /// ones in a spike, and pinched the line round them.
     #[test]
     fn a_column_a_few_pixels_out_keeps_its_line_round_corners_that_fit() {
         let t = Theme::builtin();

@@ -415,7 +415,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             look: look.clone(),
             sample: 2.0,
             pictures: Vec::new(),
-            orientation: 0.0,
+            orientation: NzxtTurn::None,
             control: true,
             power_saver: nzxt_preset(
                 [
@@ -962,6 +962,10 @@ fn the_types_name_every_setting_and_constant() {
         assert!(TYPES.contains(&format!("{constant}: Room")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
+    for (constant, value) in TURN {
+        assert!(TYPES.contains(&format!("{constant}: Turn")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
     for (constant, value) in HOLD {
         assert!(TYPES.contains(&format!("{constant}: Hold")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
@@ -1473,6 +1477,14 @@ fn the_nzxt_settings_read_their_constants_and_ranges() {
         );
         assert_eq!(settings(&text).unwrap().nzxt.performance.fan.source, source);
     }
+    assert_eq!(TURN.len(), NzxtTurn::ALL.len());
+    for ((constant, value), turn) in TURN.into_iter().zip(NzxtTurn::ALL) {
+        assert_eq!(turn.value(), value);
+        let text = format!("return {{ nzxt = {{ orientation = Turn.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().nzxt.orientation, turn);
+    }
+    let quarters = NzxtTurn::ALL.map(NzxtTurn::quarters);
+    assert_eq!(quarters, [0, 1, 2, 3], "clockwise");
     let shows = [NzxtShows::Liquid, NzxtShows::Black, NzxtShows::Picture];
     assert_eq!(SCREEN.len(), shows.len());
     for ((constant, _), show) in SCREEN.into_iter().zip(shows) {
@@ -1505,7 +1517,10 @@ fn the_nzxt_settings_read_their_constants_and_ranges() {
     }
     for (text, setting) in [
         ("return { nzxt = { sample = 0.2 } }", "nzxt.sample"),
-        ("return { nzxt = { orientation = 45 } }", "nzxt.orientation"),
+        (
+            "return { nzxt = { orientation = 270 } }",
+            "nzxt.orientation",
+        ),
         (
             "return { nzxt = { power_saver = { screen = { brightness = 120 } } } }",
             "nzxt.power_saver.screen.brightness",
@@ -1517,11 +1532,6 @@ fn the_nzxt_settings_read_their_constants_and_ranges() {
             "{err}"
         );
     }
-    let err = settings("return { nzxt = { orientation = 45 } }").unwrap_err();
-    assert!(
-        err.contains("orientation 45 is none of 0, 90, 180 and 270"),
-        "{err}"
-    );
 }
 
 /// Files in the order written, each as it is written, which a preset's

@@ -42,10 +42,12 @@ use crate::fonts::{Face, Family, Fonts};
 use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
 use crate::widgets::powermode::{self, Mode};
-#[cfg(test)]
-pub(crate) use kraken::{Speed, Status};
 pub(crate) use kraken::{interpolate, normalize, on_line};
-pub(crate) use preview::{end as end_preview, frame as preview, playing as previewing};
+#[cfg(test)]
+pub(crate) use made_up::status_at;
+pub(crate) use preview::{
+    arrived as preview_arrived, end as end_preview, frame as preview, playing as previewing,
+};
 pub use reader::hand_back;
 pub(crate) use reader::{
     By, GAME_MODE, ROUND as THUMBNAIL_ROUND, Running, State, Thumbnail, Want, changed, follow,

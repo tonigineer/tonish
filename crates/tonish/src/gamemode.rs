@@ -175,6 +175,17 @@ pub(crate) fn wanted() -> Option<bool> {
     lock(&STATE).wanted.take()
 }
 
+/// GameMode runs `count` games, as the thread that follows it tells, and
+/// the game mode turns as they want, as the shell turns it after the
+/// nudge, for the tests that leave the shell out.
+#[cfg(test)]
+pub(crate) fn run_games(count: i32) {
+    games(Some(count), vec!["Cyberpunk2077".into(); count as usize]);
+    if let Some(on) = wanted() {
+        set(on, By::Games);
+    }
+}
+
 /// The first monitor's settings, as the shell has them after every change.
 /// Returns the settings before, where it is on and they changed, for the
 /// shell to have what it does itself follow them. A new hold is asked for
@@ -226,12 +237,12 @@ pub(crate) fn set(on: bool, by: By) -> Option<mpsc::Receiver<Result<(), String>>
         let mut held = s.held.take();
         // A release while GameMode has the CPU's governor at performance
         // leaves the daemon at performance after the game too, on the
-        // drivers that refuse another mode under that governor
-        // (`Governor::pins`): the daemon can't write the mode it goes back
-        // to, and doesn't try again once the governor is put back. The
-        // hold changes nothing until then, and goes as the games end.
+        // drivers that refuse another mode under that governor: the daemon
+        // can't write the mode it goes back to, and doesn't try again once
+        // the governor is put back. The hold changes nothing until then,
+        // and goes as the games end. On the other drivers it goes at once.
         let mut parted = None;
-        if s.games.unwrap_or(0) > 0 && powermode::governor_performance() {
+        if s.games.unwrap_or(0) > 0 && powermode::governor_pins() {
             parted = std::mem::replace(&mut s.parting, held.take().map(|(_, h)| h));
         }
         drop(s);
@@ -386,15 +397,14 @@ fn released(cookie: u32) {
     }
 }
 
-// ── Hyprland ────────────────────────────────────────────────────────────────
+// ── Hyprland ─────────────────────────────────────────────────────────────────
 
 /// Hyprland's options, as `name:inner` names them, each with a value.
 type Values = Vec<(&'static str, Value)>;
 
-/// What each of Hyprland's looks the game mode turns off sets, as the
-/// gamemode in the user's Hyprland config that it replaces set them. Not
-/// the windows' opacity, which that set to 1 as Hyprland's own settings
-/// already had it.
+/// What each of Hyprland's looks the game mode turns off sets. Not the
+/// windows' opacity, which a game mode would set to 1, as Hyprland's own
+/// settings already have it.
 fn changes(h: &GamemodeHyprland) -> Values {
     let off = Value::Bool(false);
     let none = Value::Gap([0; 4]);
@@ -555,7 +565,7 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use crate::hyprland::{Answering, Desktop};
-    use crate::testing::until;
+    use crate::testing::{Folder, until};
 
     /// Hyprland's options as the user's config sets them, a classic one,
     /// whose keywords the stand-in takes.
@@ -581,18 +591,6 @@ mod tests {
         let mut settings = Config::default().gamemode;
         change(&mut settings);
         settings
-    }
-
-    /// What the shell does after each nudge.
-    fn step() {
-        if let Some(on) = wanted() {
-            set(on, By::Games);
-        }
-    }
-
-    fn game(count: i32) {
-        games(Some(count), vec!["Cyberpunk2077".into(); count as usize]);
-        step();
     }
 
     #[test]
@@ -702,6 +700,19 @@ mod tests {
         assert_eq!(hyprland.asked(), Vec::<String>::new(), "no look chosen");
     }
 
+    /// As after any off, so that what the user's commands set goes too.
+    #[test]
+    fn ending_tonish_runs_the_off_command() {
+        let folder = Folder::new("gamemode-end");
+        let ran = folder.path().join("off");
+        let command = format!("touch {}", ran.display());
+        configure(&settings(|s| s.off_command = command));
+        set(true, By::User);
+        end();
+        assert!(!on());
+        assert!(until(|| ran.exists()));
+    }
+
     #[test]
     fn without_a_hold_chosen_nothing_is_held() {
         configure(&settings(|s| s.power = None));
@@ -716,13 +727,13 @@ mod tests {
     #[test]
     fn a_game_turns_it_on_and_its_end_off() {
         configure(&settings(|_| {}));
-        game(1);
+        run_games(1);
         assert_eq!(by(), Some(By::Games));
         assert_eq!(super::game(), Some("Cyberpunk2077".into()));
-        game(2);
-        game(1);
+        run_games(2);
+        run_games(1);
         assert_eq!(by(), Some(By::Games), "while one still runs");
-        game(0);
+        run_games(0);
         assert_eq!(by(), None);
         assert_eq!(super::game(), None);
     }
@@ -732,37 +743,37 @@ mod tests {
     fn a_game_ending_leaves_it_on_where_the_user_turned_it_on() {
         configure(&settings(|_| {}));
         set(true, By::User);
-        game(1);
-        game(0);
+        run_games(1);
+        run_games(0);
         assert_eq!(by(), Some(By::User));
         set(false, By::User);
-        game(1);
+        run_games(1);
         set(true, By::User);
         assert_eq!(by(), Some(By::User));
-        game(0);
+        run_games(0);
         assert_eq!(by(), Some(By::User));
     }
 
     #[test]
     fn turned_off_during_a_game_it_stays_off_until_the_game_ends() {
         configure(&settings(|_| {}));
-        game(1);
+        run_games(1);
         set(false, By::User);
-        game(2);
-        game(1);
+        run_games(2);
+        run_games(1);
         assert_eq!(by(), None);
-        game(0);
-        game(1);
+        run_games(0);
+        run_games(1);
         assert_eq!(by(), Some(By::Games));
     }
 
     #[test]
     fn without_games_set_a_game_changes_nothing() {
         configure(&settings(|s| s.games = false));
-        game(1);
+        run_games(1);
         assert_eq!(by(), None);
         set(true, By::User);
-        game(0);
+        run_games(0);
         assert_eq!(by(), Some(By::User));
     }
 }

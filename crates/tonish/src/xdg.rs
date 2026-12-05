@@ -24,9 +24,10 @@ pub(crate) fn expand(text: &str) -> Option<PathBuf> {
     }
 }
 
-/// The settings file's folder. The shell sets it once, as it reads the
-/// file, because the NZXT thread and the settings' window read paths the
-/// settings name and aren't told where the file is.
+/// The settings file's folder, which every relative path a setting names
+/// is read from. The shell sets it once, as it reads the file, because the
+/// NZXT thread and the settings' window read such paths and aren't told
+/// where the file is.
 static SETTINGS_FOLDER: OnceLock<PathBuf> = OnceLock::new();
 
 pub(crate) fn settings_read_from(file: &Path) {
@@ -213,6 +214,8 @@ mod tests {
         assert_eq!(in_folder(" ~/Pictures/nzxt ", Some(folder)), Some(home));
         let absolute = Some(PathBuf::from("/data/nzxt"));
         assert_eq!(in_folder("/data/nzxt", Some(folder)), absolute);
+        let unread = Some(PathBuf::from("pictures"));
+        assert_eq!(in_folder("pictures", None), unread, "no settings file");
         settings_read_from(&folder.join("config.luau"));
         assert_eq!(setting("pictures"), pictures);
     }

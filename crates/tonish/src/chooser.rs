@@ -104,13 +104,13 @@ pub(crate) fn open(path: &'static str, choose: Choose, text: &str) {
         match answer {
             Ok(texts) if !texts.is_empty() => {
                 for text in &texts {
-                    debug!(setting = path, chosen = %text, "file chosen");
+                    debug!(setting = %path, chosen = %text, "file chosen");
                 }
                 s.chosen = Some((path, texts));
             }
-            Ok(_) => debug!(setting = path, "file chooser cancelled"),
+            Ok(_) => debug!(setting = %path, "file chooser cancelled"),
             Err(why) => {
-                warn!(setting = path, "no file chooser: {why}");
+                warn!(setting = %path, "no file chooser: {why}");
                 s.failed = Some((path, why));
             }
         }

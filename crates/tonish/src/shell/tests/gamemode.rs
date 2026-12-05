@@ -75,6 +75,38 @@ fn dnd_and_awake_follow_their_settings() {
     assert!(!quiet() && !shell.awake());
 }
 
+/// As GameMode's thread tells of the games: the shell turns the game mode
+/// at its next step after the nudge, with Do not disturb and staying
+/// awake, and turns all three off as the last game ends.
+#[test]
+fn a_game_turns_it_on_at_the_next_step_and_its_end_off() {
+    let mut shell = shell_on_dp1(SHIPPED);
+    gamemode::games(Some(1), vec!["Cyberpunk2077".into()]);
+    assert!(!gamemode::on(), "until the step");
+    shell.to_redraw();
+    assert_eq!(gamemode::by(), Some(gamemode::By::Games));
+    assert!(quiet() && shell.awake());
+    gamemode::games(Some(0), Vec::new());
+    shell.to_redraw();
+    assert!(!gamemode::on());
+    assert!(!quiet() && !shell.awake());
+}
+
+/// As a saved file changes it, while the game mode is on: staying awake
+/// ends at once, and the rest stays as it is.
+#[test]
+fn staying_awake_follows_its_setting_at_once_while_on() {
+    let saved = Saved::new("gamemode-awake", SHIPPED);
+    let mut shell = saved.shell();
+    shell.message("gamemode on");
+    assert!(shell.awake());
+    saved.save(&mut shell, "return { gamemode = { awake = false } }");
+    assert!(!shell.awake(), "at once");
+    assert!(gamemode::on() && quiet());
+    saved.save(&mut shell, SHIPPED);
+    assert!(shell.awake());
+}
+
 /// As the window writes it, while the game mode is on: Do not disturb
 /// ends at once, and the rest stays as it is.
 #[test]

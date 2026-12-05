@@ -81,19 +81,19 @@ fn card() -> [Point; 2] {
 
 /// The box of a window `size` large whose corner is the surface's, as the
 /// shell hands it over, so that a place in the window is one on the surface.
-fn window(size: (f32, f32)) -> [Point; 2] {
+pub(super) fn window(size: (f32, f32)) -> [Point; 2] {
     [Point::new(0.0, 0.0), Point::new(size.0, size.1)]
 }
 
 /// The middle of `r`, in the window.
-fn amid([a, b]: [Point; 2]) -> (f32, f32) {
+pub(super) fn amid([a, b]: [Point; 2]) -> (f32, f32) {
     ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0)
 }
 
 /// The settings drawn in a window `size` large, from its corner, over
 /// `config` with `changes` made in the window and the pen's icons in `set`,
 /// and every icon they drew.
-fn drawn_in(
+pub(super) fn drawn_in(
     s: &mut Settings,
     size: (f32, f32),
     config: &Config,

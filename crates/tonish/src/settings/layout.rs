@@ -48,9 +48,10 @@ pub(super) enum Hit {
     /// Corner `usize`, top left first, of the small bar before a radius's
     /// slider.
     Corner(&'static str, usize),
-    /// A text field, and the button beside a path's that opens the file
-    /// chooser for it.
+    /// A text field.
     Field(&'static str),
+    /// The button beside a path's text field that opens the file chooser
+    /// for it.
     Choose(&'static str),
     /// One of the codes a part's text fields take.
     Code(usize),

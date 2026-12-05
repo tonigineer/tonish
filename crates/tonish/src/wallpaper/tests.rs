@@ -103,29 +103,17 @@ fn a_piece_is_the_part_of_the_monitor_asked_for_at_the_size_asked() {
 
 // ── Finding ──────────────────────────────────────────────────────────────────
 
-/// Blank is none, which the programs then answer; `~` is the home folder;
-/// a relative path is from the settings file's folder, and an absolute
-/// one stays.
+/// Blank is none, which the programs then answer; a relative path is from
+/// the settings file's folder, and an absolute one stays.
 #[test]
 fn the_set_path_is_read_as_the_shipped_file_s_other_paths() {
     let folder = Path::new("/home/someone/.config/tonish");
-    assert_eq!(set_path("", Some(folder)), None);
-    assert_eq!(set_path("  ", Some(folder)), None);
-    let home = xdg::home().unwrap();
-    assert_eq!(
-        set_path("~/walls/a.jpg", Some(folder)),
-        Some(home.join("walls/a.jpg"))
-    );
-    assert_eq!(
-        set_path("walls/a.jpg", Some(folder)),
-        Some(folder.join("walls/a.jpg"))
-    );
-    assert_eq!(
-        set_path("walls/a.jpg", None),
-        Some(PathBuf::from("walls/a.jpg"))
-    );
+    xdg::settings_read_from(&folder.join("config.luau"));
+    assert_eq!(set_path(""), None);
+    assert_eq!(set_path("  "), None);
+    assert_eq!(set_path("walls/a.jpg"), Some(folder.join("walls/a.jpg")));
     let path = Some(PathBuf::from("/data/walls/a.jpg"));
-    assert_eq!(set_path("/data/walls/a.jpg", Some(folder)), path);
+    assert_eq!(set_path("/data/walls/a.jpg"), path);
 }
 
 /// A picture set is what the pictures show, kept at half the monitor's

@@ -54,6 +54,8 @@ def test_pictures_chosen_in_the_portal_s_chooser_join_the_list(desktops):
     files = ", ".join(f'"{d.dir / c}"' for c in CHOSEN)
     wait_for_changes(d, f"pictures = {{ {files} }}")
     asked = json.loads((d.dir / "asked").read_text())
+    # The window's handle from xdg-foreign, which sway exports.
+    assert asked["parent"].startswith("wayland:"), asked
     assert asked["title"] == "Add pictures", asked
     assert asked["multiple"] is True, asked
     assert asked["directory"] is False, asked

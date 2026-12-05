@@ -381,7 +381,7 @@ mod tests {
     use crate::hyprland::{self, Desktop};
     use crate::icons::symbols::{Symbols, drawn};
     use crate::panel::Orientation;
-    use crate::testing::with_pen;
+    use crate::testing::{self, with_pen};
     use crate::theme::Theme;
     use crate::widgets::{Fit, Widget};
 
@@ -583,7 +583,7 @@ mod tests {
         let (look, hang, spec) = placed(&l, &t);
         let blend = look.edges.inverse_radius.min(look.depth());
         assert!(blend >= 2.0, "{blend}");
-        let alpha = |x: usize| p.px[x * 4 + 3];
+        let alpha = |x: usize| testing::at(&p.px, p.w as usize, (x, 0))[3];
         let (a0, a1) = hang.ends(&look);
         let left = spec.margin.3 as f32;
         let (start, end) = ((a0 - left).ceil() as usize, (a1 - left).floor() as usize);
@@ -629,8 +629,7 @@ mod tests {
                     (along - left) as usize,
                     (across + hang.edge.overlap) as usize,
                 );
-                let i = (y * p.w as usize + x) * 4;
-                [p.px[i], p.px[i + 1], p.px[i + 2], p.px[i + 3]]
+                testing::at(&p.px, p.w as usize, (x, y))
             };
             let middle = (a0 + a1) / 2.0;
             assert_eq!(at(middle, deep + 1.0), outline, "its far side, {radius}");

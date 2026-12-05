@@ -147,6 +147,26 @@ fn a_gif_s_first_frame_is_its_thumbnail() {
     assert!(first_frame(&broken).is_err());
 }
 
+/// Before its canvas is made, which at the largest size a GIF's header
+/// can say would take 17 GB: one pixel in a GIF that says it is that
+/// large.
+#[test]
+fn a_gif_too_large_to_read_says_so() {
+    let folder = Folder::new("picture-huge");
+    let path = folder.path().join("huge.gif");
+    let mut bytes = Vec::new();
+    let mut encoder = gif::Encoder::new(&mut bytes, 65535, 65535, &PALETTE.concat()).unwrap();
+    let pixel = gif::Frame::from_indexed_pixels(1, 1, vec![0], None);
+    encoder.write_frame(&pixel).unwrap();
+    drop(encoder);
+    std::fs::write(&path, bytes).unwrap();
+    let read = gif(&path, |_, _| true);
+    assert_eq!(
+        read,
+        Err("the GIF is 65535 × 65535, too large to read".into())
+    );
+}
+
 // ── Corners ──────────────────────────────────────────────────────────────────
 
 /// Clear outside the round, whole inside it and along the sides, and

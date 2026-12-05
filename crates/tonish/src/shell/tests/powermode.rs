@@ -11,7 +11,7 @@ const POWERMODE: &str = r#"return { widgets = { right = { "powermode", "clock" }
 /// widget on one, from the first frame to the card's going, and not while
 /// the card shows another panel.
 #[test]
-fn game_mode_is_followed_only_while_the_power_mode_s_panel_shows() {
+fn gamemoded_is_followed_only_while_the_power_mode_s_panel_shows() {
     powermode::stand_in();
     let mut shell = shell_on_dp1(POWERMODE);
     shell.to_redraw();

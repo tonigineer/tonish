@@ -51,11 +51,12 @@ impl Shell {
 
     /// A hover's badge of `size`, its near side on the bar's inner edge,
     /// under `at`, but no nearer the bar's ends than its straight edge
-    /// leaves room for the badge's line and concave corners: past that, they would
-    /// curve out of nothing. On a bar too short for that, it hangs from the
-    /// bar's middle, and its corners shrink to the room left beside it as
-    /// it is drawn. Its card is free and passive, so that it never docks,
-    /// moves another card or takes the pointer as a panel does.
+    /// leaves room for the badge's line and concave corners: past that,
+    /// they would curve out of nothing. On a bar too short for that, it
+    /// hangs from the bar's middle, and its corners shrink to the room left
+    /// beside it as it is drawn. Its card is free and passive, so that it
+    /// never docks, moves another card or takes the pointer as a panel
+    /// does.
     pub(super) fn hang_hover(
         &self,
         at: Spot,

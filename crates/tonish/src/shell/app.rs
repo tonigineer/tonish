@@ -132,7 +132,7 @@ impl App for Shell {
         } else if self.fonts.arrived() {
             self.redraw_window();
         }
-        if crate::wallpaper::arrived() {
+        if crate::wallpaper::arrived() || crate::widgets::nzxt::preview_arrived() {
             self.redraw_window();
         }
         if crate::chooser::changed() {

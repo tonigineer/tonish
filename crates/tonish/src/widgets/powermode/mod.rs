@@ -37,9 +37,9 @@ use crate::icons::symbols::{Symbol, Symbols};
 use crate::motion::{Spring, smoothstep};
 use governor::Governor;
 pub(crate) use governor::follow as follow_panel;
+pub(crate) use governor::follow_games;
 #[cfg(test)]
 pub(crate) use governor::followed as panel_followed;
-pub(crate) use governor::{follow_games, performance_now as governor_performance};
 pub use ppd::Mode;
 #[cfg(test)]
 pub(crate) use ppd::followed;
@@ -673,6 +673,18 @@ pub(crate) fn show_now(timeout: Duration) -> String {
     shown(ppd::read_now(timeout).as_ref())
 }
 
+/// Whether the CPU's governor read now leaves power-profiles-daemon no
+/// mode but performance, as GameMode's does during a game on some drivers.
+/// Before the daemon is read, as while nothing follows it, its CPU driver
+/// is unknown, and the governor's own driver decides.
+pub(crate) fn governor_pins() -> bool {
+    let g = governor::now();
+    match ppd::service() {
+        Some(Ok(s)) => g.pins(s.cpu_driver.as_deref()),
+        _ => g.refuses_preferences(),
+    }
+}
+
 /// The battery's switch shows only where balanced can follow a battery the
 /// machine has.
 fn battery_switch(s: &Service) -> Option<bool> {
@@ -1178,7 +1190,11 @@ impl Widget for PowerMode {
     }
 
     /// Up toward performance, down toward the power saver, a mode a notch,
-    /// and no further than the ends, as the wheel turns a volume.
+    /// and no further than the ends, as the wheel turns a volume. It skips
+    /// the modes that can't be set now, as the panel's slider does, rather
+    /// than have the daemon refuse them a notch at a time during a game.
+    /// The governor is read now, from sysfs alone, since nothing follows it
+    /// while the panel is closed.
     fn scroll(&self, steps: f32) {
         let by = -self.notches(steps);
         if by == 0 {
@@ -1187,9 +1203,8 @@ impl Widget for PowerMode {
         let Some(s) = self.service() else {
             return;
         };
-        if let Some(mode) = s.step(by)
-            && Some(mode) != s.active
-        {
+        let stops = Stops::of(&s, &governor::now(), &ppd::refusals());
+        if let Some(mode) = stops.step(by) {
             ppd::set(&s, mode, false);
         }
     }

@@ -27,15 +27,6 @@ fn on_bar() -> (Scene, Vec<Drawn>) {
     (scene, icons)
 }
 
-/// GameMode runs `count` games, as the thread that follows it tells, and
-/// the shell turns the game mode as they want.
-fn games(count: i32) {
-    gamemode::games(Some(count), vec!["Cyberpunk2077".into(); count as usize]);
-    if let Some(on) = gamemode::wanted() {
-        gamemode::set(on, By::Games);
-    }
-}
-
 /// With a dot in the second colour on its corner while a game is what keeps
 /// it on.
 #[test]
@@ -62,7 +53,7 @@ fn the_symbol_is_faint_while_off_and_in_the_accent_while_on() {
     assert_eq!(icons[0].color, accent);
     assert_eq!(dots(&scene), 0, "the user's");
     gamemode::set(false, By::User);
-    games(1);
+    gamemode::run_games(1);
     let (scene, icons) = on_bar();
     assert_eq!(icons[0].color, accent);
     assert_eq!(dots(&scene), 1, "a game's");
@@ -82,11 +73,11 @@ fn the_hover_names_the_game_that_keeps_it_on() {
     assert_eq!(figures(), [lead("off")]);
     assert_eq!(widget().show(&Zoned::now()), "off");
     gamemode::set(true, By::User);
-    games(1);
+    gamemode::run_games(1);
     assert_eq!(figures(), [lead("on")], "the user's, the game among it");
     gamemode::set(false, By::User);
-    games(0);
-    games(1);
+    gamemode::run_games(0);
+    gamemode::run_games(1);
     let game = ("For GameMode".to_owned(), "Cyberpunk2077".to_owned());
     assert_eq!(figures(), [lead("on"), game]);
     assert_eq!(widget().show(&Zoned::now()), "on");

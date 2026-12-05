@@ -16,10 +16,11 @@
 //! Kraken by itself.
 //!
 //! A device is looked for at the start, after a change, a resume or a
-//! failed write, and while the widget wants it at every reading, which is
-//! how one plugged in later or plugged in again under another node is
-//! found. The presets alone don't look on a timer, which a machine without
-//! NZXT devices would pay for in every `nzxt.sample`.
+//! failed read or write, and at every reading while the widget wants it
+//! and none is found, which is how one plugged in later or plugged in
+//! again under another node is found. The presets alone don't look on a
+//! timer, which a machine without NZXT devices would pay for in every
+//! `nzxt.sample`.
 
 use std::collections::{HashSet, VecDeque};
 use std::fs;
@@ -729,6 +730,9 @@ struct Device {
     written: Written,
     /// Whether its node refused tonish's writes.
     denied: bool,
+    /// Whether the Kraken's screen refused to show the liquid when last
+    /// asked, which is warned of once until it takes it.
+    refused_liquid: bool,
 }
 
 #[derive(Default)]
@@ -791,6 +795,7 @@ impl Devices {
                     found: f.clone(),
                     written: Written::default(),
                     denied: false,
+                    refused_liquid: false,
                 }
             });
         }
@@ -1011,7 +1016,7 @@ fn apply_kraken<N: Nodes>(
     }
     *lock(&HAND_BACK) = (!back.is_empty()).then(|| (node.clone(), back));
 
-    let turns = (settings.orientation / 90.0) as u8;
+    let turns = settings.orientation.quarters();
     // A black picture alone glows grey with the backlight on. At 0 the
     // backlight is off, as tried on a Kraken 2023 Elite.
     let black = preset.screen.show == NzxtShows::Black;
@@ -1043,9 +1048,15 @@ fn apply_kraken<N: Nodes>(
     };
     if d.written.shows.as_ref() != Some(&shows) {
         let h = opened(&mut hid, open).map_err(failed("screen"))?;
+        let mut took = true;
         match &shows {
             Shows::Liquid => {
-                kraken::show_liquid(h).map_err(failed("liquid"))?;
+                took = kraken::show_liquid(h).map_err(failed("liquid"))?;
+                // Asked again at the next reading, which would warn at every
+                // one of them.
+                if !took && !std::mem::replace(&mut d.refused_liquid, true) {
+                    warn!(model = %d.found.model.name, "nzxt screen refused the liquid");
+                }
                 *unsent = Some(None);
             }
             Shows::Black => {
@@ -1068,7 +1079,10 @@ fn apply_kraken<N: Nodes>(
                 *unsent = Some(send_picture(nodes, h, &d.found, k, &name, prepare).err());
             }
         }
-        d.written.shows = Some(shows);
+        if took {
+            d.refused_liquid = false;
+            d.written.shows = Some(shows);
+        }
     }
     if !black {
         write_screen(&mut hid, open, &mut d.written.screen, screen)?;
@@ -1722,6 +1736,25 @@ mod tests {
         let liquid = k.sent(&[0x38, 0x01]);
         assert_eq!(liquid.last().unwrap()[..4], [0x38, 0x01, 0x02, 0x00]);
         assert!(last(&k, [0x38, 0x01]) < last(&k, [0x30, 0x02]));
+    }
+
+    /// Asked again at the next reading, rather than taken for shown.
+    #[test]
+    fn a_screen_that_refuses_the_liquid_is_asked_again() {
+        powermode::stand_in();
+        let m = Machine::new("nzxt-liquid-refused");
+        let kraken = m.kraken(9, KRAKEN, Some(STATUS));
+        kraken.borrow_mut().refusing = true;
+        let mut thread = Thread::new(m.root(), &m);
+        let asked = || kraken.borrow().sent(&[0x38, 0x01, 0x02, 0x00]).len();
+        changed(&mut thread, &settings());
+        assert_eq!(asked(), 1);
+        read(&mut thread, &settings());
+        assert_eq!(asked(), 2);
+        kraken.borrow_mut().refusing = false;
+        read(&mut thread, &settings());
+        read(&mut thread, &settings());
+        assert_eq!(asked(), 3, "once taken");
     }
 
     /// As the settings ask for them, at the side they ask: a GIF's first

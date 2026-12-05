@@ -10,10 +10,16 @@ use super::super::areas::{Control, Group, Row, group, place, slider};
 use super::super::nzxt::{Block, Channel};
 use super::look::look_group;
 use crate::changes::Value;
-use crate::config::{NzxtEffect, NzxtShows, NzxtSource, NzxtSpeed, parse_color};
+use crate::config::{NzxtEffect, NzxtShows, NzxtSource, NzxtSpeed, NzxtTurn, parse_color};
 use crate::widgets::powermode::Mode;
 
 const SOURCES: &[(&str, &str)] = &[("Liquid", "liquid"), ("CPU", "cpu")];
+const TURNS: &[(&str, &str)] = &[
+    ("None", "none"),
+    ("Right", "right"),
+    ("Over", "over"),
+    ("Left", "left"),
+];
 const SPEEDS: &[(&str, &str)] = &[
     ("Slowest", "slowest"),
     ("Slower", "slower"),
@@ -69,6 +75,12 @@ fn shows_value(s: NzxtShows) -> Value {
 fn effect(v: &Value, was: NzxtEffect) -> NzxtEffect {
     (NzxtEffect::ALL.into_iter())
         .find(|e| e.value() == v.text())
+        .unwrap_or(was)
+}
+
+fn turn(v: &Value, was: NzxtTurn) -> NzxtTurn {
+    (NzxtTurn::ALL.into_iter())
+        .find(|t| t.value() == v.text())
         .unwrap_or(was)
 }
 
@@ -255,10 +267,10 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
             path: "nzxt.orientation",
             about: "As the Kraken is mounted, for every power mode.",
             when: None,
-            set: |c, v| c.nzxt.orientation = v.number(),
+            set: |c, v| c.nzxt.orientation = turn(v, c.nzxt.orientation),
             label: "Screen Turned",
-            control: slider(0.0, 270.0, 90.0, "°"),
-            get: |c| Value::Number(c.nzxt.orientation),
+            control: Control::Choice(TURNS),
+            get: |c| Value::Text(c.nzxt.orientation.value().into()),
         }],
     },
     Group {
