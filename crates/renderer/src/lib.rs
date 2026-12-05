@@ -39,6 +39,6 @@ pub mod text;
 
 pub use scene::{Point, Rgba, Scene};
 pub use shapes::{
-    Bitmap, Circle, Clip, Fillet, Liquid, Pixmap, Rect, Rim, RoundedRect, Shape, Text, Window,
+    Bitmap, Circle, Clip, Fillet, Liquid, Pixmap, Rect, Reel, Rim, RoundedRect, Shape, Text, Window,
 };
 pub use text::Font;

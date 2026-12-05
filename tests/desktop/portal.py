@@ -1,11 +1,12 @@
 """A stand-in for xdg-desktop-portal's file chooser, which test_chooser.py
 runs on the desktop's own session bus. It answers every OpenFile with the
-folder its second argument names, as a portal answers once the user has
-chosen it, and writes what it was asked, as JSON, to the file its first
-argument names, which it makes once it has taken its name.
+files its arguments after the first name, in their order, as a portal
+answers once the user has chosen them, and writes what it was asked, as
+JSON, to the file its first argument names, which it makes once it has
+taken its name.
 
 It needs PyGObject, which the system's Python has and uv's has not:
-`python3 portal.py FILE FOLDER`, with DBUS_SESSION_BUS_ADDRESS naming the
+`python3 portal.py FILE PATH...`, with DBUS_SESSION_BUS_ADDRESS naming the
 bus.
 """
 
@@ -42,7 +43,14 @@ def call(connection, sender, _path, _interface, _method, args, invocation):
         "parent": parent,
         "title": title,
         "directory": options.get("directory", False),
+        "multiple": options.get("multiple", False),
         "accept_label": options.get("accept_label"),
+        # Each filter's name and its MIME types, without the 1 that marks
+        # a type rather than a glob.
+        "filters": [
+            [name, [kind for _, kind in types]]
+            for name, types in options.get("filters", [])
+        ],
         # Bytes ended by a nul, as the portal takes a path.
         "current_folder": bytes(folder[:-1]).decode() if folder else None,
     }
@@ -52,8 +60,8 @@ def call(connection, sender, _path, _interface, _method, args, invocation):
     caller = sender.lstrip(":").replace(".", "_")
     request = f"{PATH}/request/{caller}/{options['handle_token']}"
     invocation.return_value(GLib.Variant("(o)", (request,)))
-    uri = Path(sys.argv[2]).as_uri()
-    results = {"uris": GLib.Variant("as", [uri])}
+    uris = [Path(path).as_uri() for path in sys.argv[2:]]
+    results = {"uris": GLib.Variant("as", uris)}
 
     def answer():
         connection.emit_signal(

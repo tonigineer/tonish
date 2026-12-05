@@ -1,7 +1,7 @@
-//! The NZXT widget's settings: how often it reads the Kraken, where the
-//! screen's pictures come from and how the Kraken is turned, and a preset
-//! for each power mode of the pump's and the fan's curves, what the screen
-//! shows and the RGB Controller's lighting.
+//! The NZXT widget's settings: how often it reads the Kraken, the pictures
+//! its screen can show and how the Kraken is turned, and a preset for each
+//! power mode of the pump's and the fan's curves, what the screen shows and
+//! the RGB Controller's lighting.
 
 use renderer::Rgba;
 use serde::de::Error;
@@ -22,9 +22,11 @@ pub struct NzxtSettings {
     /// curve follows it.
     #[serde(deserialize_with = "nzxt_sample")]
     pub sample: f32,
-    /// The folder the screen's pictures come from, `~` standing for the
-    /// home folder.
-    pub pictures: String,
+    /// The pictures the screen can show, files in the order the settings
+    /// show them: `~` stands for the home folder, and a relative path is
+    /// from the settings file's folder.
+    #[serde(deserialize_with = "nzxt_pictures")]
+    pub pictures: Vec<String>,
     /// How far the Kraken is turned, in degrees clockwise: 0, 90, 180 or
     /// 270. The Kraken's own, the same for every preset, since it follows
     /// how the cooler is mounted.
@@ -90,8 +92,8 @@ pub enum NzxtSource {
 #[serde(deny_unknown_fields)]
 pub struct NzxtScreen {
     pub show: NzxtShows,
-    /// A file in `nzxt.pictures`, by its name, which `show = Screen.Picture`
-    /// shows.
+    /// One of `nzxt.pictures`, as it is written there, which `show =
+    /// Screen.Picture` shows.
     pub picture: String,
     /// In per cent.
     #[serde(deserialize_with = "nzxt_brightness")]
@@ -104,6 +106,8 @@ pub struct NzxtScreen {
 pub enum NzxtShows {
     /// The liquid's temperature, as the Kraken draws it.
     Liquid,
+    /// Nothing: a black picture, with the backlight off.
+    Black,
     /// The picture `screen.picture` names, a still one or a GIF.
     Picture,
 }
@@ -245,9 +249,23 @@ pub const CPU: (f32, f32) = (20.0, 100.0);
 pub const PUMP_LEAST: f32 = 20.0;
 pub const MOST_POINTS: usize = 8;
 pub const FEWEST_POINTS: usize = 2;
+/// The most pictures `nzxt.pictures` holds, which the settings show every
+/// one of, as a cell each.
+pub const MOST_PICTURES: usize = 64;
 
 fn nzxt_sample<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("sample", 0.5, 10.0, f32::deserialize(d)?)
+}
+
+fn nzxt_pictures<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let pictures = Vec::<String>::deserialize(d)?;
+    if pictures.len() > MOST_PICTURES {
+        return Err(D::Error::custom(format!(
+            "pictures has {} files, more than {MOST_PICTURES}",
+            pictures.len()
+        )));
+    }
+    Ok(pictures)
 }
 
 fn nzxt_orientation<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {

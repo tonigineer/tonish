@@ -131,30 +131,49 @@ pub(crate) struct KrakenState {
     pub status: Option<Status>,
 }
 
-/// A picture in `nzxt.pictures`, small, for the settings.
+/// One of `nzxt.pictures`, small, for the settings.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Thumbnail {
-    /// The file's name, as `screen.picture` names it.
-    pub name: String,
+    /// As `nzxt.pictures` writes it, and `screen.picture` names it.
+    pub path: String,
+    /// From what its name ends in, so that the settings mark it before it
+    /// is read.
     pub gif: bool,
     /// None while it is being made, or where it doesn't decode.
     pub pixmap: Option<Arc<Pixmap>>,
+    /// It doesn't decode, or isn't there.
     pub broken: bool,
 }
 
-/// The settings' pictures: the folder listed, their names in it, and the
-/// side in pixels their thumbnails are made at, none before one is asked
-/// for.
+impl Thumbnail {
+    fn new(path: &str) -> Self {
+        Self {
+            path: path.to_owned(),
+            gif: path.to_lowercase().ends_with(".gif"),
+            pixmap: None,
+            broken: false,
+        }
+    }
+
+    /// Whether the thread is still to make it.
+    fn wanted(&self) -> bool {
+        self.pixmap.is_none() && !self.broken
+    }
+}
+
+/// The settings' pictures: the list they are of, as `nzxt.pictures` writes
+/// it, and the side in pixels their thumbnails are made at, none before one
+/// is asked for.
 #[derive(Default)]
 struct Thumbnails {
-    folder: Option<PathBuf>,
+    files: Vec<String>,
     side: Option<usize>,
     list: Vec<Thumbnail>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 static THUMBNAILS: Mutex<Thumbnails> = Mutex::new(Thumbnails {
-    folder: None,
+    files: Vec::new(),
     side: None,
     list: Vec::new(),
 });
@@ -323,19 +342,24 @@ fn shown() -> bool {
     PANEL.load(Ordering::Relaxed) || SETTINGS.load(Ordering::Relaxed)
 }
 
-/// The pictures in `folder`, listed when the settings first ask for that
-/// folder, so that they can lay out its cells before any is decoded: with
-/// their thumbnails `side` pixels square, where they give a side, as far as
-/// the thread has made them, which it is asked to where they are of another
-/// size.
-pub(crate) fn thumbnails(folder: &Path, side: Option<usize>) -> Vec<Thumbnail> {
+/// The thumbnails of `files`, as `nzxt.pictures` lists them, `side` pixels
+/// square where the settings give a side, as far as the thread has made
+/// them. Another list keeps those of the files it still holds, so that a
+/// picture added or taken off makes no other again; another side has the
+/// thread make them all anew.
+pub(crate) fn thumbnails(files: &[String], side: Option<usize>) -> Vec<Thumbnail> {
     let mut t = lock(&THUMBNAILS);
-    if t.folder.as_deref() != Some(folder) {
-        *t = Thumbnails {
-            folder: Some(folder.to_owned()),
-            side: None,
-            list: listed(folder),
-        };
+    let mut make = false;
+    if t.files != files {
+        let mut had = std::mem::take(&mut t.list);
+        t.list = (files.iter())
+            .map(|path| match had.iter().position(|p| p.path == *path) {
+                Some(i) => had.swap_remove(i),
+                None => Thumbnail::new(path),
+            })
+            .collect();
+        t.files = files.to_vec();
+        make = t.side.is_some();
     }
     if let Some(side) = side
         && t.side != Some(side)
@@ -344,6 +368,9 @@ pub(crate) fn thumbnails(folder: &Path, side: Option<usize>) -> Vec<Thumbnail> {
         for picture in &mut t.list {
             (picture.pixmap, picture.broken) = (None, false);
         }
+        make = true;
+    }
+    if make && t.list.iter().any(Thumbnail::wanted) {
         lock(&JOBS).thumbnails = true;
         WAKE.notify_one();
         // The settings show the pictures whether or not a bar holds the
@@ -351,30 +378,6 @@ pub(crate) fn thumbnails(folder: &Path, side: Option<usize>) -> Vec<Thumbnail> {
         start();
     }
     t.list.clone()
-}
-
-/// The pictures in `folder` by their names, in order, from what their
-/// names end in: what they hold is read on the thread.
-pub(super) fn listed(folder: &Path) -> Vec<Thumbnail> {
-    let mut names: Vec<String> = (fs::read_dir(folder).into_iter().flatten().flatten())
-        .filter(|e| e.path().is_file())
-        .filter_map(|e| e.file_name().to_str().map(str::to_owned))
-        .filter(|n| {
-            let lower = n.to_lowercase();
-            [".png", ".jpg", ".jpeg", ".gif"]
-                .iter()
-                .any(|x| lower.ends_with(x))
-        })
-        .collect();
-    names.sort();
-    (names.into_iter())
-        .map(|name| Thumbnail {
-            gif: name.to_lowercase().ends_with(".gif"),
-            name,
-            pixmap: None,
-            broken: false,
-        })
-        .collect()
 }
 
 /// The settings closed: their thumbnails go.
@@ -712,11 +715,12 @@ struct Written {
     running: Option<Running>,
 }
 
-/// What the screen shows: the liquid, or the picture at this path turned
-/// so many quarter turns.
+/// What the screen shows: the liquid, black, or the picture at this path
+/// turned so many quarter turns.
 #[derive(Clone, Debug, PartialEq)]
 enum Shows {
     Liquid,
+    Black,
     Picture(PathBuf, u8),
 }
 
@@ -1008,40 +1012,90 @@ fn apply_kraken<N: Nodes>(
     *lock(&HAND_BACK) = (!back.is_empty()).then(|| (node.clone(), back));
 
     let turns = (settings.orientation / 90.0) as u8;
-    let screen = (preset.screen.brightness as u8, turns);
+    // A black picture alone glows grey with the backlight on. At 0 the
+    // backlight is off, as tried on a Kraken 2023 Elite.
+    let black = preset.screen.show == NzxtShows::Black;
+    let brightness = if black {
+        0
+    } else {
+        preset.screen.brightness as u8
+    };
+    let screen = (brightness, turns);
     // A Kraken just found may have the screen as it is to be already, as
     // after tonish starts again: a write would flash it.
     if d.written.screen.is_none() {
         let h = opened(&mut hid, open).map_err(failed("screen"))?;
         d.written.screen = kraken::screen_info(h).ok();
     }
-    if d.written.screen != Some(screen) {
-        (opened(&mut hid, open).and_then(|h| h.write(&kraken::screen(screen.0, screen.1))))
-            .map_err(failed("screen"))?;
-        debug!(brightness = screen.0, turns, "nzxt screen written");
-        d.written.screen = Some(screen);
+    // The backlight goes down before Black's picture is sent, and comes up
+    // after another's, which takes seconds for a large GIF: lit, the black
+    // screen between them would glow grey all that time.
+    if black {
+        write_screen(&mut hid, open, &mut d.written.screen, screen)?;
     }
-    let folder = crate::xdg::setting(&settings.pictures).unwrap_or_default();
     let shows = match preset.screen.show {
         NzxtShows::Picture if !preset.screen.picture.is_empty() => {
-            Shows::Picture(folder.join(&preset.screen.picture), turns)
+            let path = crate::xdg::setting(&preset.screen.picture).unwrap_or_default();
+            Shows::Picture(path, turns)
         }
+        NzxtShows::Black => Shows::Black,
         _ => Shows::Liquid,
     };
-    if d.written.shows.as_ref() == Some(&shows) {
+    if d.written.shows.as_ref() != Some(&shows) {
+        let h = opened(&mut hid, open).map_err(failed("screen"))?;
+        match &shows {
+            Shows::Liquid => {
+                kraken::show_liquid(h).map_err(failed("liquid"))?;
+                *unsent = Some(None);
+            }
+            Shows::Black => {
+                let black = || Ok(lcd::black(k.side));
+                *unsent = Some(send_picture(nodes, h, &d.found, k, "black", black).err());
+            }
+            Shows::Picture(path, turns) => {
+                let name = path
+                    .file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                let prepare = || {
+                    // Rather than the system's "No such file or directory",
+                    // which names no file, in the settings.
+                    if !path.is_file() {
+                        let folder = path.parent().unwrap_or(path);
+                        return Err(format!("{name} isn't in {}", folder.display()));
+                    }
+                    lcd::prepare(path, k.side, *turns)
+                };
+                *unsent = Some(send_picture(nodes, h, &d.found, k, &name, prepare).err());
+            }
+        }
+        d.written.shows = Some(shows);
+    }
+    if !black {
+        write_screen(&mut hid, open, &mut d.written.screen, screen)?;
+    }
+    Ok(())
+}
+
+/// Writes the screen's brightness and quarter turns, `screen`, through the
+/// node `hid` holds or `open` opens, where they differ from what was
+/// `written`.
+fn write_screen<H: Hid>(
+    hid: &mut Option<H>,
+    open: impl FnOnce() -> io::Result<H>,
+    written: &mut Option<(u8, u8)>,
+    screen: (u8, u8),
+) -> Result<(), Failed> {
+    if *written == Some(screen) {
         return Ok(());
     }
-    let h = opened(&mut hid, open).map_err(failed("screen"))?;
-    match &shows {
-        Shows::Liquid => {
-            kraken::show_liquid(h).map_err(failed("liquid"))?;
-            *unsent = Some(None);
-        }
-        Shows::Picture(path, turns) => {
-            *unsent = Some(send_picture(nodes, h, &d.found, k, path, *turns).err());
-        }
-    }
-    d.written.shows = Some(shows);
+    (opened(hid, open).and_then(|h| h.write(&kraken::screen(screen.0, screen.1))))
+        .map_err(failed("screen"))?;
+    debug!(
+        brightness = screen.0,
+        turns = screen.1,
+        "nzxt screen written"
+    );
+    *written = Some(screen);
     Ok(())
 }
 
@@ -1053,7 +1107,7 @@ fn opened<H>(hid: &mut Option<H>, open: impl FnOnce() -> io::Result<H>) -> io::R
     })
 }
 
-/// Sends the picture at `path`, turned `turns` quarter turns, to the
+/// Sends the picture `name`, as `prepare` makes it for the screen, to the
 /// Kraken `found` through `hid`, saying how far it is as it goes. A
 /// picture that isn't sent is warned of and said in the settings, and not
 /// tried again until the preset or the Kraken changes.
@@ -1062,19 +1116,10 @@ fn send_picture<N: Nodes>(
     hid: &mut N::Hid,
     found: &Found,
     k: models::Kraken,
-    path: &Path,
-    turns: u8,
+    name: &str,
+    prepare: impl FnOnce() -> Result<lcd::Prepared, String>,
 ) -> Result<(), String> {
-    let name = path
-        .file_name()
-        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
     let tried = (|| -> Result<(), String> {
-        // Rather than the system's "No such file or directory", which names
-        // no file, in the settings.
-        if !path.is_file() {
-            let folder = path.parent().unwrap_or(path);
-            return Err(format!("{name} isn't in {}", folder.display()));
-        }
         if found.model.product == models::KRAKEN_2023 {
             let [major, ..] = kraken::firmware(hid).map_err(|e| e.to_string())?;
             if major == 2 {
@@ -1088,7 +1133,7 @@ fn send_picture<N: Nodes>(
             .as_ref()
             .ok_or("the Kraken's USB node wasn't found")?;
         let t = Instant::now();
-        let prepared = lcd::prepare(path, k.side, turns)?;
+        let prepared = prepare()?;
         let ms = t.elapsed().as_millis();
         debug!(picture = %name, bytes = prepared.len(), ms, "nzxt picture prepared");
         let mut bulk = nodes.bulk(usb).map_err(|e| e.to_string())?;
@@ -1148,31 +1193,36 @@ fn write_all(nodes: &impl Nodes, node: &Path, reports: &[Report]) -> io::Result<
     Ok(())
 }
 
-/// Makes a thumbnail of each of the settings' pictures, in their order,
-/// each shown as it is made, until the settings want others.
+/// Makes the thumbnails of the settings' pictures still to be made, in
+/// their order, each shown as it is made, until none is left: one made at
+/// a side the settings no longer want is made again at theirs.
 fn make_thumbnails() {
-    let (folder, side, names) = {
-        let t = lock(&THUMBNAILS);
-        let (Some(folder), Some(side)) = (t.folder.clone(), t.side) else {
-            return;
+    loop {
+        let (path, side) = {
+            let t = lock(&THUMBNAILS);
+            let Some(side) = t.side else {
+                return;
+            };
+            let Some(picture) = t.list.iter().find(|p| p.wanted()) else {
+                return;
+            };
+            (picture.path.clone(), side)
         };
-        let names: Vec<String> = t.list.iter().map(|p| p.name.clone()).collect();
-        (folder, side, names)
-    };
-    for name in names {
-        let made = crate::picture::first_frame(&folder.join(&name)).map(|p| {
-            let mut bytes = crate::picture::cover(&p, (side, side)).bytes;
-            crate::picture::round_corners(&mut bytes, (side, side), side as f32 * ROUND);
-            Pixmap::new((side, side), bytes)
-        });
+        let made = (crate::xdg::setting(&path).ok_or_else(|| "there is no home folder".to_owned()))
+            .and_then(|file| crate::picture::first_frame(&file))
+            .map(|p| {
+                let mut bytes = crate::picture::cover(&p, (side, side)).bytes;
+                crate::picture::round_corners(&mut bytes, (side, side), side as f32 * ROUND);
+                Pixmap::new((side, side), bytes)
+            });
         if let Err(e) = &made {
-            debug!(picture = %name, "no thumbnail: {e}");
+            debug!(picture = %path, "no thumbnail: {e}");
         }
         let mut t = lock(&THUMBNAILS);
-        if t.folder.as_ref() != Some(&folder) || t.side != Some(side) {
-            return;
-        }
-        if let Some(picture) = t.list.iter_mut().find(|p| p.name == name) {
+        // The list may name a file twice, whose thumbnails are made in turn.
+        if t.side == Some(side)
+            && let Some(picture) = (t.list.iter_mut()).find(|p| p.path == path && p.wanted())
+        {
             picture.broken = made.is_err();
             picture.pixmap = made.ok();
         }
@@ -1283,9 +1333,9 @@ mod tests {
         assert_eq!(found, Some(m.node(11)));
     }
 
-    /// Its curves, its screen's brightness after its info is read, and the
-    /// liquid on its screen; the controller initialised before its
-    /// lighting. A reading that changes nothing writes nothing.
+    /// Its curves, the liquid on its screen after the screen's info is
+    /// read, and then its brightness; the controller initialised before
+    /// its lighting. A reading that changes nothing writes nothing.
     #[test]
     fn the_active_mode_s_curves_are_written_when_the_kraken_is_found() {
         powermode::stand_in();
@@ -1312,8 +1362,8 @@ mod tests {
                 [0x72, 1],
                 [0x72, 2],
                 [0x30, 0x01],
-                [0x30, 0x02],
-                [0x38, 0x01]
+                [0x38, 0x01],
+                [0x30, 0x02]
             ]
         );
         assert_eq!(k.screen, (80, 0));
@@ -1513,13 +1563,20 @@ mod tests {
         assert!(!kraken.borrow().written.is_empty());
     }
 
-    /// Balanced showing `picture` from `folder`.
-    fn showing(folder: &crate::testing::Folder, picture: &str) -> NzxtSettings {
+    /// Balanced showing `picture`, the one file of `nzxt.pictures`.
+    fn showing(picture: &Path) -> NzxtSettings {
         let mut settings = settings();
-        settings.pictures = folder.path().display().to_string();
+        let path = picture.display().to_string();
+        settings.pictures = vec![path.clone()];
         settings.balanced.screen.show = NzxtShows::Picture;
-        settings.balanced.screen.picture = picture.into();
+        settings.balanced.screen.picture = path;
         settings
+    }
+
+    /// A PNG of `side` pixels square, all `rgba`.
+    fn png(side: u32, rgba: [u8; 4]) -> Vec<u8> {
+        let n = (side * side) as usize;
+        crate::testing::png_of((side, side), png::ColorType::Rgba, 4, &vec![rgba; n])
     }
 
     /// Over the Kraken's USB node, after its header, then the liquid again
@@ -1530,9 +1587,9 @@ mod tests {
         let m = Machine::new("nzxt-picture");
         let kraken = m.kraken(9, KRAKEN, Some(STATUS));
         let folder = crate::testing::Folder::new("nzxt-picture-folder");
-        let png = crate::testing::png_of((2, 2), png::ColorType::Rgba, 4, &[[200, 40, 40, 255]; 4]);
-        std::fs::write(folder.path().join("red.png"), png).unwrap();
-        let settings = showing(&folder, "red.png");
+        let red = folder.path().join("red.png");
+        std::fs::write(&red, png(2, [200, 40, 40, 255])).unwrap();
+        let settings = showing(&red);
         let mut thread = Thread::new(m.root(), &m);
         changed(&mut thread, &settings);
         let usb = m.root().join("dev/bus/usb/001/014");
@@ -1560,6 +1617,26 @@ mod tests {
         );
     }
 
+    /// Rather than by its name in a folder: two files of one name in two
+    /// folders are two pictures.
+    #[test]
+    fn the_picture_shown_is_read_by_its_path() {
+        powermode::stand_in();
+        let m = Machine::new("nzxt-by-path");
+        m.kraken(9, KRAKEN, Some(STATUS));
+        let folder = crate::testing::Folder::new("nzxt-by-path-folder");
+        let [red, blue] = ["red", "blue"].map(|f| folder.path().join(f).join("cat.png"));
+        for (file, rgba) in [(&red, [200, 40, 40, 255]), (&blue, [40, 80, 200, 255])] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, png(2, rgba)).unwrap();
+        }
+        let mut settings = showing(&blue);
+        settings.pictures.insert(0, red.display().to_string());
+        let mut thread = Thread::new(m.root(), &m);
+        changed(&mut thread, &settings);
+        assert_eq!(m.bulk.borrow()[1].1[..4], [40, 80, 200, 0]);
+    }
+
     /// Said in the settings until the next is sent: the Kraken 2023 whose
     /// firmware 2 takes pictures in a protocol tonish doesn't speak is
     /// sent none.
@@ -1569,10 +1646,10 @@ mod tests {
         let folder = crate::testing::Folder::new("nzxt-unsent-folder");
         let m = Machine::new("nzxt-firmware-2");
         m.kraken(9, models::KRAKEN_2023, Some(STATUS));
-        let png = crate::testing::png_of((1, 1), png::ColorType::Rgba, 4, &[[9; 4]]);
-        std::fs::write(folder.path().join("one.png"), png).unwrap();
+        let one = folder.path().join("one.png");
+        std::fs::write(&one, png(1, [9; 4])).unwrap();
         let mut thread = Thread::new(m.root(), &m);
-        changed(&mut thread, &showing(&folder, "one.png"));
+        changed(&mut thread, &showing(&one));
         let unsent = state().unwrap().unsent.unwrap();
         assert!(unsent.contains("firmware 2"), "{unsent}");
         assert!(m.bulk.borrow().is_empty());
@@ -1587,51 +1664,126 @@ mod tests {
         m.kraken(9, KRAKEN, Some(STATUS));
         let folder = crate::testing::Folder::new("nzxt-missing-folder");
         let mut thread = Thread::new(m.root(), &m);
-        changed(&mut thread, &showing(&folder, "gone.png"));
+        changed(&mut thread, &showing(&folder.path().join("gone.png")));
         let unsent = state().unwrap().unsent.unwrap();
         let want = format!("gone.png isn't in {}", folder.path().display());
         assert_eq!(unsent, want);
         assert!(m.bulk.borrow().is_empty());
     }
 
-    /// As the settings ask for them, at the side they ask: a GIF's first
-    /// frame, and a file that doesn't decode marked broken.
+    /// Balanced's screen black, at the shipped brightness of 80.
+    fn black() -> NzxtSettings {
+        let mut settings = settings();
+        settings.balanced.screen.show = NzxtShows::Black;
+        settings
+    }
+
+    /// Where request `prefix` was last written to `device`, among its
+    /// requests.
+    fn last(device: &made_up::Device, prefix: [u8; 2]) -> usize {
+        let requests = device.requests();
+        requests.iter().rposition(|&r| r == prefix).unwrap()
+    }
+
+    /// A black picture alone glows grey with the backlight on. The
+    /// backlight goes off before the picture is sent, so that the screen
+    /// doesn't glow while it is.
     #[test]
-    fn the_folder_s_pictures_become_thumbnails() {
+    fn black_sends_a_black_picture_with_the_backlight_off() {
+        powermode::stand_in();
+        let m = Machine::new("nzxt-black");
+        let kraken = m.kraken(9, KRAKEN, Some(STATUS));
+        let mut thread = Thread::new(m.root(), &m);
+        changed(&mut thread, &black());
+        let bulk = m.bulk.borrow().clone();
+        assert_eq!(bulk.len(), 2);
+        assert_eq!(bulk[1].1.len(), 640 * 640 * 4);
+        assert!(bulk[1].1.iter().all(|&b| b == 0), "black");
+        assert_eq!(state().unwrap().unsent, None);
+        let k = kraken.borrow();
+        assert_eq!(k.screen, (0, 0));
+        assert_eq!(k.sent(&[0x38, 0x01]).last().unwrap()[2], 0x04);
+        assert!(last(&k, [0x30, 0x02]) < last(&k, [0x38, 0x01]));
+    }
+
+    /// After the liquid or the picture shows, so that the black screen
+    /// doesn't glow while a picture is sent.
+    #[test]
+    fn leaving_black_writes_the_preset_s_brightness_again() {
+        powermode::stand_in();
+        let m = Machine::new("nzxt-black-left");
+        let kraken = m.kraken(9, KRAKEN, Some(STATUS));
+        let mut thread = Thread::new(m.root(), &m);
+        changed(&mut thread, &black());
+        assert_eq!(kraken.borrow().screen, (0, 0));
+        changed(&mut thread, &settings());
+        let k = kraken.borrow();
+        assert_eq!(k.screen, (80, 0));
+        let liquid = k.sent(&[0x38, 0x01]);
+        assert_eq!(liquid.last().unwrap()[..4], [0x38, 0x01, 0x02, 0x00]);
+        assert!(last(&k, [0x38, 0x01]) < last(&k, [0x30, 0x02]));
+    }
+
+    /// As the settings ask for them, at the side they ask: a GIF's first
+    /// frame, in the list's order rather than the names'. Another list
+    /// keeps those it still holds, and another side makes them anew.
+    #[test]
+    fn the_thumbnails_follow_the_list_in_its_order() {
         let m = Machine::new("nzxt-thumbnails");
         let folder = crate::testing::Folder::new("nzxt-thumbnails-folder");
-        let png = crate::testing::png_of((2, 2), png::ColorType::Rgba, 4, &[[40, 80, 200, 255]; 4]);
-        std::fs::write(folder.path().join("blue.png"), png).unwrap();
+        let blue = folder.path().join("blue.png");
+        std::fs::write(&blue, png(2, [40, 80, 200, 255])).unwrap();
+        let red = folder.path().join("red.gif");
         let gif = crate::testing::gif_of((1, 1), &[[200, 40, 40]], None, &[(vec![0], 10)]);
-        std::fs::write(folder.path().join("red.gif"), gif).unwrap();
-        std::fs::write(folder.path().join("torn.jpg"), b"not a JPEG").unwrap();
-        let listed = thumbnails(folder.path(), None);
-        let names: Vec<_> = listed.iter().map(|t| (t.name.as_str(), t.gif)).collect();
-        assert_eq!(
-            names,
-            [("blue.png", false), ("red.gif", true), ("torn.jpg", false)]
-        );
+        std::fs::write(&red, gif).unwrap();
+        let list: Vec<String> = [&red, &blue].map(|f| f.display().to_string()).into();
+        let listed = thumbnails(&list, None);
+        let paths: Vec<_> = listed.iter().map(|t| (t.path.as_str(), t.gif)).collect();
+        assert_eq!(paths, [(list[0].as_str(), true), (list[1].as_str(), false)]);
         assert!(listed.iter().all(|t| t.pixmap.is_none()));
-        thumbnails(folder.path(), Some(8));
+        thumbnails(&list, Some(8));
         let mut thread = Thread::new(m.root(), &m);
         thread.round(Round {
             thumbnails: true,
             ..nothing(Want::Nothing)
         });
-        let made = thumbnails(folder.path(), Some(8));
+        let made = thumbnails(&list, Some(8));
         let middle = |t: &Thumbnail| {
             let p = t.pixmap.as_ref().unwrap();
             assert_eq!(p.size(), (8, 8));
             p.rgba()[(4 * 8 + 4) * 4..][..4].to_vec()
         };
-        assert_eq!(middle(&made[0]), [40, 80, 200, 255]);
-        assert_eq!(middle(&made[1]), [200, 40, 40, 255]);
-        assert!(made[2].broken && made[2].pixmap.is_none());
-        let again = thumbnails(folder.path(), Some(16));
+        assert_eq!(middle(&made[0]), [200, 40, 40, 255]);
+        assert_eq!(middle(&made[1]), [40, 80, 200, 255]);
+        let blue_alone = thumbnails(&list[1..], Some(8));
+        assert_eq!(blue_alone.len(), 1);
+        assert_eq!(blue_alone[0].pixmap, made[1].pixmap, "kept");
+        let again = thumbnails(&list, Some(16));
         assert!(
             again.iter().all(|t| t.pixmap.is_none() && !t.broken),
             "another side, made anew"
         );
+    }
+
+    /// As one that doesn't decode is, rather than left out, so that the
+    /// settings show it to take off.
+    #[test]
+    fn a_file_that_isn_t_there_is_a_broken_cell() {
+        let m = Machine::new("nzxt-thumbnails-broken");
+        let folder = crate::testing::Folder::new("nzxt-thumbnails-broken-folder");
+        let torn = folder.path().join("torn.jpg");
+        std::fs::write(&torn, b"not a JPEG").unwrap();
+        let gone = folder.path().join("gone.png");
+        let list: Vec<String> = [&torn, &gone].map(|f| f.display().to_string()).into();
+        thumbnails(&list, Some(8));
+        let mut thread = Thread::new(m.root(), &m);
+        thread.round(Round {
+            thumbnails: true,
+            ..nothing(Want::Nothing)
+        });
+        let made = thumbnails(&list, Some(8));
+        assert_eq!(made.len(), 2);
+        assert!(made.iter().all(|t| t.broken && t.pixmap.is_none()));
     }
 
     /// Without power-profiles-daemon, balanced's, as a fallback.

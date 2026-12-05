@@ -1,10 +1,11 @@
-//! The desktop's file chooser, for the settings that name a file or a
-//! folder: xdg-desktop-portal's FileChooser on the session bus, which opens
-//! the dialog of the user's own desktop, whatever toolkit that is, rather
-//! than one tonish would draw. A press opens it on a thread of its own with
-//! a connection of its own, which both go once the dialog is answered, so
-//! that nothing waits on the bus while no chooser is open. What was chosen
-//! is kept for the shell, which writes it as the setting's text field would.
+//! The desktop's file chooser, for the settings that name a file or a list
+//! of them: xdg-desktop-portal's FileChooser on the session bus, which
+//! opens the dialog of the user's own desktop, whatever toolkit that is,
+//! rather than one tonish would draw. A press opens it on a thread of its
+//! own with a connection of its own, which both go once the dialog is
+//! answered, so that nothing waits on the bus while no chooser is open.
+//! What was chosen is kept for the shell, which writes it as the setting's
+//! text field would, or adds it to the list.
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -28,16 +29,25 @@ const REQUEST: &str = "org.freedesktop.portal.Request";
 /// What a setting names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Choose {
-    Folder,
     /// A still picture, as the wallpaper's decoders read: a PNG or a JPEG.
     Picture,
+    /// Pictures to add to a list, stills or GIFs, as many as the user
+    /// chooses at once.
+    Pictures,
 }
 
 impl Choose {
     fn title(self) -> &'static str {
         match self {
-            Choose::Folder => "Choose a folder",
             Choose::Picture => "Choose a picture",
+            Choose::Pictures => "Add pictures",
+        }
+    }
+
+    fn accept(self) -> &'static str {
+        match self {
+            Choose::Picture => "Choose",
+            Choose::Pictures => "Add",
         }
     }
 }
@@ -47,9 +57,9 @@ struct State {
     /// answer to one opened before it is let go.
     open: Option<(&'static str, u64)>,
     opened: u64,
-    /// What was chosen for a setting, as its field would have it typed, for
-    /// the shell to write.
-    chosen: Option<(&'static str, String)>,
+    /// What was chosen for a setting, each file as its field would have it
+    /// typed, for the shell to write.
+    chosen: Option<(&'static str, Vec<String>)>,
     /// Why the last chooser for a setting failed, until the next opens or
     /// what showed it closes.
     failed: Option<(&'static str, String)>,
@@ -92,11 +102,13 @@ pub(crate) fn open(path: &'static str, choose: Choose, text: &str) {
         }
         s.open = None;
         match answer {
-            Ok(Some(text)) => {
-                debug!(setting = path, chosen = %text, "file chosen");
-                s.chosen = Some((path, text));
+            Ok(texts) if !texts.is_empty() => {
+                for text in &texts {
+                    debug!(setting = path, chosen = %text, "file chosen");
+                }
+                s.chosen = Some((path, texts));
             }
-            Ok(None) => debug!(setting = path, "file chooser cancelled"),
+            Ok(_) => debug!(setting = path, "file chooser cancelled"),
             Err(why) => {
                 warn!(setting = path, "no file chooser: {why}");
                 s.failed = Some((path, why));
@@ -136,8 +148,9 @@ pub(crate) fn changed() -> bool {
     CHANGED.swap(false, Ordering::Relaxed)
 }
 
-/// What was chosen, and for which setting, once.
-pub(crate) fn chosen() -> Option<(&'static str, String)> {
+/// What was chosen, and for which setting, once: the files in the order
+/// the portal gave them.
+pub(crate) fn chosen() -> Option<(&'static str, Vec<String>)> {
     lock(&STATE).chosen.take()
 }
 
@@ -166,14 +179,9 @@ fn start(text: &str) -> Option<PathBuf> {
 
 /// Asks the portal for what `choose` names, from `start`, above window
 /// `parent`, as opening `n`, and waits for the user's answer: what was
-/// chosen, as its setting writes it, none where the dialog was cancelled,
-/// or why there is no chooser.
-fn ask(
-    choose: Choose,
-    start: Option<&Path>,
-    parent: &str,
-    n: u64,
-) -> Result<Option<String>, String> {
+/// chosen, each file as its setting writes it, none where the dialog was
+/// cancelled, or why there is no chooser.
+fn ask(choose: Choose, start: Option<&Path>, parent: &str, n: u64) -> Result<Vec<String>, String> {
     let c = Connection::session().map_err(|e| format!("no session bus: {e}"))?;
     // The portal answers on a request named after the caller and this
     // token, which is followed before the call, as the portal's
@@ -186,18 +194,15 @@ fn ask(
     let answers = answers(&c, &handle)?;
     let mut options: HashMap<&str, Value> = HashMap::new();
     options.insert("handle_token", Value::from(token.as_str()));
-    options.insert("accept_label", Value::from("Choose"));
-    match choose {
-        // Version 3 and later; an older portal offers files alone.
-        Choose::Folder => {
-            options.insert("directory", Value::from(true));
-        }
-        Choose::Picture => {
-            let pictures = ("Pictures", vec![(1u32, "image/png"), (1u32, "image/jpeg")]);
-            options.insert("filters", Value::from(vec![pictures.clone()]));
-            options.insert("current_filter", Value::from(pictures));
-        }
+    options.insert("accept_label", Value::from(choose.accept()));
+    let mut types = vec![(1u32, "image/png"), (1u32, "image/jpeg")];
+    if choose == Choose::Pictures {
+        types.push((1u32, "image/gif"));
+        options.insert("multiple", Value::from(true));
     }
+    let pictures = ("Pictures", types);
+    options.insert("filters", Value::from(vec![pictures.clone()]));
+    options.insert("current_filter", Value::from(pictures));
     if let Some(folder) = start {
         // A path in the file system's bytes, ended by a nul, as the portal
         // takes it.
@@ -225,12 +230,19 @@ fn ask(
             let uris = (results.get("uris"))
                 .and_then(|v| Vec::<String>::try_from(v.try_clone().ok()?).ok())
                 .unwrap_or_default();
-            let path = uris.first().and_then(|u| from_uri(u));
-            path.map(|p| written(&p)).transpose()
+            files(&uris)
         }
-        1 => Ok(None),
+        1 => Ok(Vec::new()),
         _ => Err("the chooser ended without an answer".into()),
     }
+}
+
+/// The files the portal's `uris` name, in their order, each as its setting
+/// writes it; a URI that names no file here is left out.
+fn files(uris: &[String]) -> Result<Vec<String>, String> {
+    (uris.iter().filter_map(|u| from_uri(u)))
+        .map(|p| written(&p))
+        .collect()
 }
 
 /// The portal's answers on request `handle`.
@@ -337,6 +349,24 @@ mod tests {
         );
     }
 
+    /// Every file, for a list that takes several at once, in the order the
+    /// portal gave them; what isn't a file here is left out.
+    #[test]
+    fn several_files_chosen_are_handed_back_in_order() {
+        let home = crate::xdg::home().expect("a home folder");
+        let uri = |path: &Path| format!("file://{}", path.display());
+        let uris = [
+            "file:///srv/z.gif".to_owned(),
+            "https://example.org/a.png".to_owned(),
+            uri(&home.join("Pictures/a.png")),
+        ];
+        assert_eq!(
+            files(&uris),
+            Ok(vec!["/srv/z.gif".into(), "~/Pictures/a.png".into()])
+        );
+        assert_eq!(files(&[]), Ok(Vec::new()), "cancelled");
+    }
+
     /// In the folder the setting names, or the nearest one round it that
     /// exists; the portal's own for a blank or relative setting.
     #[test]
@@ -363,10 +393,10 @@ mod tests {
             failed("theme.wallpaper").as_deref(),
             Some("no xdg-desktop-portal")
         );
-        open("nzxt.pictures", Choose::Folder, "");
+        open("nzxt.pictures", Choose::Pictures, "");
         assert!(choosing("nzxt.pictures") && !choosing("theme.wallpaper"));
         assert_eq!(failed("theme.wallpaper"), None);
-        refuse("nzxt.pictures", "there is no folder /x".into());
+        refuse("nzxt.pictures", "that makes 65 pictures".into());
         forget();
         assert_eq!(failed("nzxt.pictures"), None);
     }

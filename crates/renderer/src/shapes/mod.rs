@@ -24,7 +24,7 @@ mod slice;
 mod text;
 
 pub use arc::Arc;
-pub use bitmap::{Bitmap, Pixmap};
+pub use bitmap::{Bitmap, Pixmap, Reel};
 pub use circle::Circle;
 pub use clip::{Clip, Window};
 pub use faded::Faded;
@@ -234,11 +234,13 @@ pub struct Coverage<'a> {
 }
 
 /// What [`Shape::pixels`] gives: straight RGBA for each physical pixel, in
-/// rows from the top, at an opacity over them all, and the id of the
-/// [`Pixmap`] they are, which the GPU keeps a texture by.
+/// rows from the top, at an opacity over them all, the id of the
+/// [`Pixmap`] they are, and that of the texture the GPU keeps them in, the
+/// pixmap's own or its [`Reel`]'s.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pixels<'a> {
     pub id: u64,
+    pub reel: u64,
     pub origin: (i32, i32),
     pub size: (usize, usize),
     pub rgba: &'a [u8],

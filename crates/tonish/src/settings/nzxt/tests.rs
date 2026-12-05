@@ -1,6 +1,7 @@
 //! The NZXT part's presets: the switch of the modes and the preset it
-//! shows, the curves dragged, added to and taken from, the pictures'
-//! cells, and the lighting's effects and colours. The power mode is the
+//! shows, the curves dragged, added to and taken from, the screen's cells
+//! with the pictures added and taken off and a GIF's preview, and the
+//! lighting's effects and colours. The power mode is the
 //! tests' stand-in daemon's, and the window is the monitor's size, its
 //! corner the surface's.
 
@@ -13,7 +14,7 @@ use crate::changes::Changes;
 use crate::config::Config;
 use crate::gamemode;
 use crate::settings::tests::show_on;
-use crate::testing::{Folder, with_pen, written_in};
+use crate::testing::{with_pen, written_in};
 use crate::widgets::powermode;
 
 const SIZE: (f32, f32) = (1920.0, 1080.0);
@@ -228,91 +229,272 @@ fn a_point_is_added_on_the_line_and_taken_away_with_a_right_click() {
 
 // ── Pictures ─────────────────────────────────────────────────────────────────
 
-/// A folder with two pictures, and the settings that take their pictures
-/// from it.
-fn with_pictures(folder: &Folder) -> Config {
-    for name in ["a.png", "b.gif"] {
-        std::fs::write(folder.path().join(name), b"").unwrap();
-    }
+/// Balanced's cells of what the screen shows.
+const SHOWS: &str = "nzxt.balanced.screen.show";
+/// The pictures of [`with_pictures`], in the list's order rather than
+/// their names'. The files need not be there: their cells show broken.
+const GIF: &str = "~/Pictures/b.gif";
+const STILL: &str = "~/Pictures/a.png";
+
+/// The shipped settings with a GIF and a still picture.
+fn with_pictures() -> Config {
     let mut config = Config::default();
-    config.nzxt.pictures = folder.path().display().to_string();
+    config.nzxt.pictures = vec![GIF.into(), STILL.into()];
     config
 }
 
-/// The liquid's cell first, then the folder's pictures in order, each of
-/// which a press sets the preset's screen to.
-#[test]
-fn a_picture_s_cell_writes_the_preset() {
+/// The settings on balanced's Screen cells, laid out for `config`.
+fn on_the_cells(config: &Config) -> (Settings, Placed) {
     powermode::stand_in();
-    let folder = Folder::new("settings-nzxt-cells");
-    let config = with_pictures(&folder);
     let mut s = Settings::default();
-    show_on(&mut s, SIZE, "nzxt.balanced.screen.show");
-    s.take(&config);
-    let p = s.placed(SIZE, "nzxt.balanced.screen.show").unwrap();
-    let picture = press(&mut s, middle(cell_rect(&p, 2)), &config);
-    let want = vec![
-        ("nzxt.balanced.screen.show", Value::Text("picture".into())),
-        ("nzxt.balanced.screen.picture", Value::Text("b.gif".into())),
-    ];
-    assert_eq!(picture, Response::Change(want));
-    let liquid = press(&mut s, middle(cell_rect(&p, 0)), &config);
-    let want = vec![("nzxt.balanced.screen.show", Value::Text("liquid".into()))];
-    assert_eq!(liquid, Response::Change(want));
-    assert_eq!(
-        press(&mut s, middle(cell_rect(&p, 3)), &config),
-        Response::Nothing,
-        "no third"
-    );
+    show_on(&mut s, SIZE, SHOWS);
+    s.take(config);
+    let p = s.placed(SIZE, SHOWS).unwrap();
+    (s, p)
 }
 
-/// How a send goes before all else, then why the last failed; a picture
-/// the folder doesn't hold; and how many of the folder's show.
+/// The pointer moved to `at`, or with `None` off the window.
+fn point(s: &mut Settings, at: Option<Point>) {
+    s.hover(at.map(|a| (a.x, a.y)), card(), &Changes::default());
+}
+
+fn text(t: &str) -> Value {
+    Value::Text(t.into())
+}
+
+fn list(files: &[&str]) -> Value {
+    Value::List(files.iter().map(|&f| f.to_owned()).collect())
+}
+
+/// Liquid, Black, then the list's pictures in its order, each of which a
+/// press sets the preset's screen to, and the + last.
+#[test]
+fn the_cells_come_from_the_list() {
+    let config = with_pictures();
+    let (mut s, p) = on_the_cells(&config);
+    let mut on = |k: usize| press(&mut s, middle(cell_rect(&p, k)), &config);
+    let show = |what: &str| (SHOWS, text(what));
+    let picture = |file: &str| ("nzxt.balanced.screen.picture", text(file));
+    assert_eq!(on(0), Response::Change(vec![show("liquid")]));
+    assert_eq!(on(1), Response::Change(vec![show("black")]));
+    for (k, file) in [(2, GIF), (3, STILL)] {
+        let want = vec![show("picture"), picture(file)];
+        assert_eq!(on(k), Response::Change(want), "{file}");
+    }
+    assert_eq!(on(4), Response::Redraw, "the +");
+    assert_eq!(on(5), Response::Nothing, "none after it");
+}
+
+/// How a send goes before all else, then why the last failed, the
+/// chooser, a picture the list doesn't hold, a black screen, and how many
+/// pictures there are.
 #[test]
 fn the_line_under_the_pictures_says_what_matters_most() {
     let settings = Config::default().nzxt;
-    let folder = &settings.pictures;
     let mut screen = settings.balanced.screen.clone();
-    let listed = |names: &[&str]| -> Vec<Thumbnail> {
-        (names.iter())
-            .map(|&name| Thumbnail {
-                name: name.into(),
+    let listed = |paths: &[&str]| -> Vec<Thumbnail> {
+        (paths.iter())
+            .map(|&path| Thumbnail {
+                path: path.into(),
                 gif: false,
                 pixmap: None,
                 broken: false,
             })
             .collect()
     };
-    let two = listed(&["a.png", "b.png"]);
+    let two = listed(&["~/a.png", "~/b.png"]);
     let state = |sending, unsent: Option<&str>| devices::State {
         sending,
         unsent: unsent.map(str::to_owned),
         ..devices::State::default()
     };
     let sending = state(Some((1_500_000, 3_000_000)), Some("busy"));
-    let said = says(&settings, &screen, Some(&sending), &two, 2);
+    let said = says(&screen, Some(&sending), &two);
     assert_eq!(said, ("Sending 1.5 of 3.0 MB to the screen".into(), false));
     let failed = state(None, Some("the Kraken didn't answer"));
-    let said = says(&settings, &screen, Some(&failed), &two, 2);
+    let said = says(&screen, Some(&failed), &two);
     assert_eq!(said, ("Not sent: the Kraken didn't answer".into(), true));
     screen.show = NzxtShows::Picture;
-    screen.picture = "c.png".into();
-    let said = says(&settings, &screen, None, &two, 2);
-    assert_eq!(said, (format!("c.png isn't in {folder}"), true));
-    screen.picture = "a.png".into();
+    screen.picture = "~/elsewhere/c.png".into();
+    let said = says(&screen, None, &two);
+    assert_eq!(said, ("c.png isn't one of the pictures".into(), true));
+    screen.picture = "~/a.png".into();
+    let said = says(&screen, None, &two);
+    assert_eq!(said, ("2 pictures · PNGs, JPEGs and GIFs".into(), false));
     assert_eq!(
-        says(&settings, &screen, None, &two, 2),
-        (String::new(), false)
+        says(&screen, None, &two[..1]).0,
+        "1 picture · PNGs, JPEGs and GIFs"
     );
+    screen.show = NzxtShows::Black;
+    let said = says(&screen, None, &two);
     assert_eq!(
-        says(&settings, &screen, None, &two, 1).0,
-        format!("1 of the 2 pictures in {folder}")
+        said,
+        ("The screen is black, its backlight off".into(), false)
     );
     screen.show = NzxtShows::Liquid;
     assert_eq!(
-        says(&settings, &screen, None, &[], 0).0,
-        format!("No pictures in {folder} yet")
+        says(&screen, None, &[]).0,
+        "No pictures yet: + adds PNGs, JPEGs and GIFs"
     );
+    chooser::refuse(PICTURES, "no xdg-desktop-portal".into());
+    let said = says(&screen, None, &two);
+    assert_eq!(
+        said,
+        ("Choosing failed: no xdg-desktop-portal".into(), true)
+    );
+    chooser::open(PICTURES, Choose::Pictures, "");
+    let said = says(&screen, None, &two);
+    assert_eq!(said, ("Choosing pictures…".into(), false));
+    let said = says(&screen, Some(&failed), &two);
+    assert_eq!(said.0, "Not sent: the Kraken didn't answer");
+}
+
+/// The × of a picture's cell, as a disc at its top right, in `scene`.
+fn x_drawn(scene: &Scene, p: &Placed, k: usize) -> Option<Rgba> {
+    let disc = Circle {
+        center: x_at(p, k),
+        r: X_R,
+        color: Rgba::from_rgb(0, 0, 0, 1.0),
+    };
+    (scene.shapes.iter())
+        .find(|s| s.bounds() == disc.bounds())
+        .map(|s| s.color())
+}
+
+/// Over the picture's cell, and red while the pointer is on it; none on
+/// the liquid's cell or black's, or with the pointer off the cells.
+#[test]
+fn the_x_shows_on_the_cell_under_the_pointer() {
+    let config = with_pictures();
+    let (mut s, p) = on_the_cells(&config);
+    let pictures = [2, 3];
+    for (k, x) in [(0, None), (1, None), (2, Some(2)), (3, Some(3)), (4, None)] {
+        point(&mut s, Some(middle(cell_rect(&p, k))));
+        let scene = drawn(&mut s, &config);
+        for i in pictures {
+            let shown = x_drawn(&scene, &p, i).is_some();
+            assert_eq!(shown, x == Some(i), "the pointer on cell {k}, the × of {i}");
+        }
+    }
+    point(&mut s, Some(x_at(&p, 3)));
+    let scene = drawn(&mut s, &config);
+    let bad = with_pen(|pen| pen.theme.bad);
+    assert_eq!(x_drawn(&scene, &p, 3), Some(bad), "on the ×");
+    point(&mut s, None);
+    let scene = drawn(&mut s, &config);
+    assert!(pictures.iter().all(|&i| x_drawn(&scene, &p, i).is_none()));
+}
+
+/// Rather than choosing the picture, though it lies over its cell's
+/// corner.
+#[test]
+fn a_press_on_the_x_takes_the_picture_off_the_list() {
+    let config = with_pictures();
+    let (mut s, p) = on_the_cells(&config);
+    let gone = press(&mut s, x_at(&p, 2), &config);
+    assert_eq!(gone, Response::Change(vec![(PICTURES, list(&[STILL]))]));
+}
+
+/// Those that showed it, in the same change, and none that showed
+/// another; a picture the list holds twice stays once, and so do they.
+#[test]
+fn a_picture_taken_off_turns_its_presets_to_the_liquid() {
+    let mut config = with_pictures();
+    let nzxt = &mut config.nzxt;
+    for (screen, picture) in [
+        (&mut nzxt.power_saver.screen, STILL),
+        (&mut nzxt.balanced.screen, GIF),
+        (&mut nzxt.performance.screen, GIF),
+    ] {
+        screen.show = NzxtShows::Picture;
+        screen.picture = picture.into();
+    }
+    let liquid = text("liquid");
+    let want = vec![
+        (PICTURES, list(&[STILL])),
+        ("nzxt.balanced.screen.show", liquid.clone()),
+        ("nzxt.performance.screen.show", liquid),
+    ];
+    assert_eq!(removed(&config.nzxt, 0), Response::Change(want));
+    config.nzxt.pictures.push(GIF.into());
+    let want = vec![(PICTURES, list(&[STILL, GIF]))];
+    assert_eq!(removed(&config.nzxt, 0), Response::Change(want));
+    assert_eq!(removed(&config.nzxt, 3), Response::Nothing);
+}
+
+/// For pictures, which the line under the cells then says.
+#[test]
+fn a_press_on_the_plus_opens_the_chooser_for_pictures() {
+    let config = with_pictures();
+    let (mut s, p) = on_the_cells(&config);
+    let plus = middle(cell_rect(&p, 4));
+    assert_eq!(press(&mut s, plus, &config), Response::Redraw);
+    assert!(chooser::choosing(PICTURES));
+    let scene = drawn(&mut s, &config);
+    let size = s.m.about_size();
+    let said = written_in(&scene, Family::Sans, "Choosing pictures…", size);
+    assert!(said.is_some_and(|at| !at.is_empty()));
+}
+
+/// Its backlight is off, whatever the row would say.
+#[test]
+fn the_brightness_row_is_left_out_while_the_screen_is_black() {
+    let mut config = Config::default();
+    let (mut s, _) = on_the_cells(&config);
+    let brightness = "nzxt.balanced.screen.brightness";
+    assert!(shows(&s, brightness));
+    config.nzxt.balanced.screen.show = NzxtShows::Black;
+    s.take(&config);
+    assert!(!shows(&s, brightness));
+    assert!(shows(&s, SHOWS));
+}
+
+/// Whether `name` is written in `scene` as the preview names its GIF,
+/// right of `cell`.
+fn previewed(s: &Settings, scene: &Scene, name: &str, [_, b]: [Point; 2]) -> bool {
+    let size = s.m.small() - 0.5;
+    let at = written_in(scene, Family::Sans, name, size).unwrap_or_default();
+    at.iter().any(|[a, _]| a.x > b.x)
+}
+
+/// Beside its cell, with its name, and the window draws its frames.
+#[test]
+fn pointing_at_a_gif_shows_its_preview() {
+    let config = with_pictures();
+    let (mut s, p) = on_the_cells(&config);
+    let cell = cell_rect(&p, 2);
+    point(&mut s, Some(middle(cell)));
+    let scene = drawn(&mut s, &config);
+    assert!(previewed(&s, &scene, "b.gif", cell));
+    assert!(s.animating());
+}
+
+/// Its cell shows all there is to it.
+#[test]
+fn a_still_picture_has_no_preview() {
+    let config = with_pictures();
+    let (mut s, p) = on_the_cells(&config);
+    let cell = cell_rect(&p, 3);
+    point(&mut s, Some(middle(cell)));
+    let scene = drawn(&mut s, &config);
+    assert!(!previewed(&s, &scene, "a.png", cell));
+    assert!(!s.animating());
+}
+
+/// Before one is, and once the pointer has left the one it was on, which
+/// lets the preview go.
+#[test]
+fn nothing_animates_with_no_gif_pointed_at() {
+    let config = with_pictures();
+    let (mut s, p) = on_the_cells(&config);
+    drawn(&mut s, &config);
+    assert!(!s.animating());
+    point(&mut s, Some(middle(cell_rect(&p, 2))));
+    drawn(&mut s, &config);
+    assert!(s.animating());
+    point(&mut s, None);
+    drawn(&mut s, &config);
+    assert!(!s.animating());
 }
 
 // ── Lighting ─────────────────────────────────────────────────────────────────

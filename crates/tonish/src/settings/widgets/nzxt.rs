@@ -1,8 +1,10 @@
 //! The NZXT widget's part of the System area: what it shows on the bar,
-//! where the Kraken's screen takes its pictures from and how it is turned,
-//! each power mode's preset, and how often the cooler is read. A preset's
-//! rows come once for each mode, of which the window shows the mode's that
-//! its switch picks: `settings/nzxt/` has their blocks.
+//! how the Kraken's screen is turned, each power mode's preset, and how
+//! often the cooler is read. The screen's pictures have no row of their
+//! own: they are added and taken off among the cells of each preset's
+//! Screen group. A preset's rows come once for each mode, of which the
+//! window shows the mode's that its switch picks: `settings/nzxt/` has
+//! their blocks.
 
 use super::super::areas::{Control, Group, Row, group, place, slider};
 use super::super::nzxt::{Block, Channel};
@@ -46,6 +48,7 @@ fn source_value(s: NzxtSource) -> Value {
 
 fn shows(v: &Value) -> NzxtShows {
     match v.text() {
+        "black" => NzxtShows::Black,
         "picture" => NzxtShows::Picture,
         _ => NzxtShows::Liquid,
     }
@@ -55,6 +58,7 @@ fn shows_value(s: NzxtShows) -> Value {
     Value::Text(
         match s {
             NzxtShows::Liquid => "liquid",
+            NzxtShows::Black => "black",
             NzxtShows::Picture => "picture",
         }
         .into(),
@@ -155,13 +159,14 @@ macro_rules! cooling {
     };
 }
 
-/// The screen's rows of each mode's preset.
+/// The screen's rows of each mode's preset: the brightness only for a
+/// screen that isn't black, whose backlight is off whatever it says.
 macro_rules! screen {
     ($($m:ident: $mode:expr),*) => {
         &[$(
             Row {
                 path: concat!("nzxt.", stringify!($m), ".screen.show"),
-                about: "The liquid's temperature, as the Kraken draws it, or a picture from the Pictures folder.",
+                about: "The liquid's temperature, as the Kraken draws it, black, or one of your pictures. + adds pictures, and a picture's × takes it off the list.",
                 when: None,
                 set: |c, v| c.nzxt.$m.screen.show = shows(v),
                 label: "",
@@ -171,7 +176,7 @@ macro_rules! screen {
             Row {
                 path: concat!("nzxt.", stringify!($m), ".screen.brightness"),
                 about: "",
-                when: None,
+                when: Some(|c| c.nzxt.$m.screen.show != NzxtShows::Black),
                 set: |c, v| c.nzxt.$m.screen.brightness = v.number(),
                 label: "Brightness",
                 control: slider(0.0, 100.0, 5.0, "%"),
@@ -246,29 +251,15 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
     look_group!(nzxt),
     Group {
         title: "Kraken",
-        rows: &[
-            Row {
-                path: "nzxt.pictures",
-                about: "The folder the Kraken's screen shows pictures and GIFs from.",
-                when: None,
-                set: |c, v| c.nzxt.pictures = v.text().into(),
-                label: "Pictures",
-                control: Control::Path(
-                    crate::widgets::nzxt::pictures_shows,
-                    crate::chooser::Choose::Folder,
-                ),
-                get: |c| Value::Text(c.nzxt.pictures.clone()),
-            },
-            Row {
-                path: "nzxt.orientation",
-                about: "As the Kraken is mounted, for every power mode.",
-                when: None,
-                set: |c, v| c.nzxt.orientation = v.number(),
-                label: "Screen Turned",
-                control: slider(0.0, 270.0, 90.0, "°"),
-                get: |c| Value::Number(c.nzxt.orientation),
-            },
-        ],
+        rows: &[Row {
+            path: "nzxt.orientation",
+            about: "As the Kraken is mounted, for every power mode.",
+            when: None,
+            set: |c, v| c.nzxt.orientation = v.number(),
+            label: "Screen Turned",
+            control: slider(0.0, 270.0, 90.0, "°"),
+            get: |c| Value::Number(c.nzxt.orientation),
+        }],
     },
     Group {
         title: "Presets",

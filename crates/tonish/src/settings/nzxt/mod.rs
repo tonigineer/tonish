@@ -12,16 +12,18 @@ pub(super) mod curve;
 #[cfg(test)]
 mod tests;
 
+use std::time::Instant;
+
 use renderer::{Bitmap, Circle, Point, Rgba, RoundedRect, Shape};
 
 use super::draw::Card;
 use super::layout::{Placed, contains, rect};
 use super::{Metrics, Response, SEGMENT, Settings};
 use crate::changes::Value;
-use crate::chooser;
+use crate::chooser::{self, Choose};
 use crate::config::{
-    Config, NzxtCurves, NzxtEffect, NzxtPreset, NzxtSettings, NzxtShows, NzxtSource, PUMP_LEAST,
-    color_text,
+    Config, MOST_PICTURES, NzxtCurves, NzxtEffect, NzxtPreset, NzxtScreen, NzxtSettings, NzxtShows,
+    NzxtSource, PUMP_LEAST, color_text,
 };
 use crate::fonts::Family;
 use crate::icons::symbols::Symbol;
@@ -31,6 +33,10 @@ use crate::widgets::Align;
 use crate::widgets::nzxt::{self as devices, Thumbnail};
 use crate::widgets::powermode::Mode;
 use curve::{Drawn, Editor};
+
+/// The screen's pictures, which the + after them adds to and a picture's ×
+/// takes from.
+pub(super) const PICTURES: &str = "nzxt.pictures";
 
 /// Setting `$rest` of mode `$mode`'s preset, as a change names it: a
 /// `&'static str` for each mode, which [`Response::Change`] takes.
@@ -47,18 +53,23 @@ macro_rules! path {
 /// The switch's segments, wide enough for "Performance" at the largest
 /// font; the room the curve's frame keeps at its left for the duties'
 /// labels, its height, and the room under it for the temperatures'; a
-/// picture's cell, the room between two, and the most rows of them shown;
-/// how many of the effects' chips a line holds, which the colours line up
-/// under; and a colour's round, the rounds' spacing, a swatch's radius, the
-/// hue strip's thickness and how many pieces it is drawn in. Controls,
-/// which keep their own size as the font grows.
+/// picture's cell, and the room between two; the radius of the × that
+/// takes a picture off, and how far its middle lies in from its cell's
+/// corner; a GIF's preview, and the room between it and its cell; how many
+/// of the effects' chips a line holds, which the colours line up under;
+/// and a colour's round, the rounds' spacing, a swatch's radius, the hue
+/// strip's thickness and how many pieces it is drawn in. Controls, which
+/// keep their own size as the font grows.
 const MODE_W: f32 = 116.0;
 const CURVE_LEFT: f32 = 40.0;
 const CURVE_H: f32 = 150.0;
 const CURVE_UNDER: f32 = 26.0;
 const CELL: f32 = 64.0;
 const CELL_GAP: f32 = 8.0;
-const MOST_ROWS: usize = 4;
+const X_R: f32 = 9.0;
+const X_IN: f32 = 3.0;
+const PREVIEW: f32 = 160.0;
+const PREVIEW_GAP: f32 = 12.0;
 const CHIPS: usize = 5;
 const ROUND: f32 = 9.0;
 const ROUNDS: f32 = 24.0;
@@ -104,8 +115,8 @@ pub(super) enum Block {
     /// A channel's curve on one source, which its row shows while the
     /// channel follows it.
     Curve(Mode, Channel, NzxtSource),
-    /// What the screen shows: the liquid's cell, and a cell for each
-    /// picture in the folder.
+    /// What the screen shows: a [`Cell`] each for the liquid, black and
+    /// every one of `nzxt.pictures`, and the + after them.
     Shows(Mode),
     /// The lighting's effect, its chips on two lines.
     Effect(Mode),
@@ -130,8 +141,9 @@ pub(super) enum Hit {
     Mode(Mode),
     /// The editor of the curve of the row by this path.
     Curve(&'static str, curve::Hit),
-    /// The liquid's cell for none, or picture `usize` of the folder's.
-    Cell(Mode, Option<usize>),
+    Cell(Mode, Cell),
+    /// The × of picture `usize` of `nzxt.pictures`, which takes it off.
+    Remove(Mode, usize),
     Effect(Mode, NzxtEffect),
     /// A colour of the lighting's, which a swatch or the hue then sets.
     Slot(Mode, usize),
@@ -140,6 +152,37 @@ pub(super) enum Hit {
     Swatch(Mode, usize),
     /// The hue strip, at a hue in degrees.
     Hue(Mode, f32),
+}
+
+/// A cell of what the screen shows, in their order.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Cell {
+    Liquid,
+    Black,
+    /// Picture `usize` of `nzxt.pictures`.
+    Picture(usize),
+    /// The last, which opens the file chooser to add pictures.
+    Add,
+}
+
+impl Cell {
+    /// The cells of a list of `pictures` pictures, in their order.
+    fn all(pictures: usize) -> impl Iterator<Item = Cell> {
+        [Cell::Liquid, Cell::Black]
+            .into_iter()
+            .chain((0..pictures).map(Cell::Picture))
+            .chain([Cell::Add])
+    }
+
+    /// Where it comes among [`Cell::all`] of a list of `pictures`.
+    fn index(self, pictures: usize) -> usize {
+        match self {
+            Cell::Liquid => 0,
+            Cell::Black => 1,
+            Cell::Picture(i) => 2 + i,
+            Cell::Add => 2 + pictures,
+        }
+    }
 }
 
 /// What the presets need of the window between its draws, and what is
@@ -153,10 +196,9 @@ pub(super) struct Presets {
     /// before.
     running: Option<devices::Running>,
     /// The settings as the window was last drawn with, which a press reads
-    /// the curves and the colours from, as it has no settings.
+    /// the curves and the colours from, as it has no settings, and the
+    /// layout the pictures.
     settings: Option<NzxtSettings>,
-    /// How many pictures the folder holds, which the cells' rows follow.
-    pictures: usize,
     held: Option<Held>,
     /// The lighting's colour that a swatch or the hue sets.
     slot: usize,
@@ -183,10 +225,6 @@ fn prefix(mode: Mode) -> &'static str {
 /// preset.
 pub(super) fn preset_of(path: &str) -> Option<Mode> {
     Mode::ALL.into_iter().find(|&m| path.starts_with(prefix(m)))
-}
-
-fn folder(settings: &NzxtSettings) -> std::path::PathBuf {
-    crate::xdg::setting(&settings.pictures).unwrap_or_default()
 }
 
 /// The room what a row says takes under its label, as the layout gives it.
@@ -247,13 +285,13 @@ fn columns(width: f32) -> usize {
     (((width + CELL_GAP) / (CELL + CELL_GAP)).floor() as usize).max(1)
 }
 
-/// How many lines of cells `pictures` and the liquid's take, `columns` to
-/// a line.
+/// How many lines the cells of a list of `pictures` take, `columns` to a
+/// line: every one, which [`MOST_PICTURES`] keeps to a page.
 fn lines_of_cells(pictures: usize, columns: usize) -> usize {
-    (pictures + 1).div_ceil(columns).clamp(1, MOST_ROWS)
+    Cell::all(pictures).count().div_ceil(columns)
 }
 
-/// Cell `k` in row `p`, the liquid's first.
+/// Cell `k` in row `p`, of [`Cell::all`].
 fn cell_rect(p: &Placed, k: usize) -> [Point; 2] {
     let (x0, x1) = inner(p);
     let per = columns(x1 - x0);
@@ -261,6 +299,12 @@ fn cell_rect(p: &Placed, k: usize) -> [Point; 2] {
     let x = x0 + (k % per) as f32 * (CELL + CELL_GAP);
     let y = top + (k / per) as f32 * (CELL + CELL_GAP);
     rect(x, y, x + CELL, y + CELL)
+}
+
+/// The middle of the × at the top right of cell `k` in row `p`.
+fn x_at(p: &Placed, k: usize) -> Point {
+    let [a, b] = cell_rect(p, k);
+    Point::new(b.x - X_IN, a.y + X_IN)
 }
 
 /// The effects' chips in row `p`: the first [`CHIPS`] on its first line,
@@ -355,22 +399,23 @@ impl Settings {
             self.presets.slot = 0;
         }
         self.presets.running = running;
-        let shows = self.shows(devices::NAME);
-        devices::in_settings(shows);
-        self.presets.pictures = if shows {
-            devices::thumbnails(&folder(&config.nzxt), None).len()
-        } else {
-            0
-        };
+        devices::in_settings(self.shows(devices::NAME));
         self.presets.settings = Some(config.nzxt.clone());
     }
 
     /// The window closed: what was picked and held goes, and so do the
-    /// pictures' thumbnails.
+    /// pictures' thumbnails and a GIF's preview.
     pub(super) fn forget_presets(&mut self) {
         self.presets = Presets::default();
         devices::forget_thumbnails();
+        devices::end_preview();
         devices::in_settings(false);
+    }
+
+    /// How many pictures `nzxt.pictures` lists, as the window was last
+    /// drawn.
+    fn pictures(&self) -> usize {
+        (self.presets.settings.as_ref()).map_or(0, |s| s.pictures.len())
     }
 
     /// The height of a row with `block`, `lines` of words leading it or
@@ -383,7 +428,7 @@ impl Settings {
             Block::Curve(..) => said(lines.max(1), m) + 4.0 + CURVE_H + CURVE_UNDER,
             Block::Shows(_) => {
                 let width = x1 - x0 - 2.0 * m.inset();
-                let rows = lines_of_cells(self.presets.pictures, columns(width));
+                let rows = lines_of_cells(self.pictures(), columns(width));
                 let cells = rows as f32 * (CELL + CELL_GAP) - CELL_GAP;
                 words + 2.0 + cells + 6.0 + m.about_line() + 4.0
             }
@@ -453,13 +498,17 @@ impl Settings {
                 (editor(p, source, channel).hit(&points, at)).map(|h| Hit::Curve(p.row.path, h))
             }
             Block::Shows(mode) => {
-                let (x0, x1) = inner(p);
-                let shown = (self.presets.pictures + 1).min(
-                    lines_of_cells(self.presets.pictures, columns(x1 - x0)) * columns(x1 - x0),
-                );
-                (0..shown)
-                    .find(|&k| contains(cell_rect(p, k), local))
-                    .map(|k| Hit::Cell(mode, k.checked_sub(1)))
+                let n = self.pictures();
+                // The × first, which lies over its cell's corner. It shows
+                // as the pointer comes onto it, whether it came from its
+                // cell or not.
+                let near = |c: Point| (at.x - c.x).powi(2) + (at.y - c.y).powi(2) <= X_R.powi(2);
+                let remove = (0..n).find(|&i| near(x_at(p, Cell::Picture(i).index(n))));
+                remove.map(|i| Hit::Remove(mode, i)).or_else(|| {
+                    (Cell::all(n).enumerate())
+                        .find(|&(k, _)| contains(cell_rect(p, k), local))
+                        .map(|(_, cell)| Hit::Cell(mode, cell))
+                })
             }
             Block::Effect(mode) => (effect_rects(p).into_iter())
                 .find(|&(_, r)| contains(r, local))
@@ -526,19 +575,29 @@ impl Settings {
                 });
                 Response::Redraw
             }
-            Hit::Cell(mode, None) => {
+            Hit::Cell(mode, Cell::Liquid) => {
                 Response::Change(vec![(path!(mode, "screen.show"), text("liquid"))])
             }
-            Hit::Cell(mode, Some(i)) => {
-                let pictures = devices::thumbnails(&folder(&config.nzxt), None);
-                let Some(picture) = pictures.into_iter().nth(i) else {
+            Hit::Cell(mode, Cell::Black) => {
+                Response::Change(vec![(path!(mode, "screen.show"), text("black"))])
+            }
+            Hit::Cell(mode, Cell::Picture(i)) => {
+                let Some(picture) = config.nzxt.pictures.get(i) else {
                     return Response::Nothing;
                 };
                 Response::Change(vec![
                     (path!(mode, "screen.show"), text("picture")),
-                    (path!(mode, "screen.picture"), Value::Text(picture.name)),
+                    (path!(mode, "screen.picture"), Value::Text(picture.clone())),
                 ])
             }
+            Hit::Cell(_, Cell::Add) => {
+                // In the folder of the picture added last, where the next
+                // most likely are.
+                let last = config.nzxt.pictures.last().map_or("", String::as_str);
+                chooser::open(PICTURES, Choose::Pictures, last);
+                Response::Redraw
+            }
+            Hit::Remove(_, i) => removed(&config.nzxt, i),
             Hit::Effect(mode, effect) => {
                 let mut change = vec![(path!(mode, "lighting.effect"), text(effect.value()))];
                 // The colours an effect takes at most, which an effect that
@@ -792,8 +851,8 @@ impl Settings {
         card.write(&say, card.at(x, (a.y + b.y) / 2.0), Align::Start, size, ink);
     }
 
-    /// The cells of what the screen shows, the one it shows ringed, and
-    /// the line under them.
+    /// The cells of what the screen shows, the one it shows ringed, the ×
+    /// of the picture under the pointer, and the line under them.
     fn draw_shows(
         &self,
         card: &mut Card,
@@ -804,24 +863,38 @@ impl Settings {
     ) {
         let screen = &config.nzxt.preset(mode).screen;
         let side = (CELL * card.pen.scale).round() as usize;
-        let pictures = devices::thumbnails(&folder(&config.nzxt), Some(side));
+        let pictures = devices::thumbnails(&config.nzxt.pictures, Some(side));
+        let n = pictures.len();
         let (x0, x1) = inner(p);
-        let per = columns(x1 - x0);
-        let shown = (pictures.len() + 1).min(lines_of_cells(pictures.len(), per) * per);
-        for k in 0..shown {
-            let r = cell_rect(p, k);
-            let picture = k.checked_sub(1).map(|i| &pictures[i]);
-            let chosen = match picture {
-                None => screen.show == NzxtShows::Liquid,
-                Some(t) => screen.show == NzxtShows::Picture && screen.picture == t.name,
+        // The × lies over the gap beside its cell, which the next cell's
+        // ring reaches into: it is drawn after every cell.
+        let mut removing = None;
+        for (k, cell) in Cell::all(n).enumerate() {
+            let chosen = match cell {
+                Cell::Liquid => screen.show == NzxtShows::Liquid,
+                Cell::Black => screen.show == NzxtShows::Black,
+                Cell::Picture(i) => {
+                    screen.show == NzxtShows::Picture && screen.picture == pictures[i].path
+                }
+                Cell::Add => false,
             };
-            let lit = self.lit(Hit::Cell(mode, k.checked_sub(1)).into());
-            draw_cell(card, r, picture, chosen, lit);
+            let mut lit = self.lit(Hit::Cell(mode, cell).into());
+            if let Cell::Picture(i) = cell {
+                let on_x = self.lit(Hit::Remove(mode, i).into());
+                if lit || on_x {
+                    removing = Some((k, on_x));
+                }
+                lit |= on_x;
+            }
+            draw_cell(card, cell_rect(p, k), cell, &pictures, chosen, lit);
         }
-        let rows = shown.div_ceil(per);
+        if let Some((k, on_x)) = removing {
+            draw_x(card, x_at(p, k), on_x);
+        }
+        let rows = lines_of_cells(n, columns(x1 - x0));
         let [a, _] = cell_rect(p, 0);
         let y = a.y + rows as f32 * (CELL + CELL_GAP) - CELL_GAP + 6.0 + card.m.about_line() / 2.0;
-        let (say, alert) = says(&config.nzxt, screen, state, &pictures, shown - 1);
+        let (say, alert) = says(screen, state, &pictures);
         if say.is_empty() {
             return;
         }
@@ -833,6 +906,65 @@ impl Settings {
             card.ink(0.45)
         };
         card.write_light(&say, card.at(x0, y), Align::Start, size, ink);
+    }
+
+    /// The preview of the GIF under the pointer, beside its cell in `rows`
+    /// as laid out, where the view `[v0, v1]` has room, and over what lies
+    /// there, at `now`. With none under the pointer, the last one ends.
+    pub(super) fn draw_gif_preview(
+        &self,
+        card: &mut Card,
+        rows: &[Placed],
+        [v0, v1]: [Point; 2],
+        config: &Config,
+        now: Instant,
+    ) {
+        let pictures = &config.nzxt.pictures;
+        let pointed = match self.hovered {
+            Some(super::layout::Hit::Nzxt(Hit::Cell(mode, cell @ Cell::Picture(i)))) => {
+                let gif = devices::thumbnails(pictures, None)
+                    .get(i)
+                    .is_some_and(|t| t.gif);
+                (rows.iter())
+                    .filter(|_| gif)
+                    .find(|p| matches!(p.row.control, super::areas::Control::Nzxt(Block::Shows(m)) if m == mode))
+                    .map(|p| (cell_rect(p, cell.index(pictures.len())), &pictures[i]))
+            }
+            _ => None,
+        };
+        let Some(([a, b], path)) = pointed else {
+            devices::end_preview();
+            return;
+        };
+        let mut x = b.x + PREVIEW_GAP;
+        if x + PREVIEW > v1.x {
+            x = a.x - PREVIEW_GAP - PREVIEW;
+        }
+        let y = ((a.y + b.y - PREVIEW) / 2.0).clamp(v0.y, (v1.y - PREVIEW).max(v0.y));
+        let r = rect(x, y, x + PREVIEW, y + PREVIEW);
+        let round = PREVIEW * devices::THUMBNAIL_ROUND;
+        card.fill(r, round, card.pen.theme.raised.alpha(card.fade));
+        let side = (PREVIEW * card.pen.scale).round() as usize;
+        if let Some(frame) = devices::preview(path, side, now) {
+            let scale = card.pen.scale;
+            (card.scene).push(Bitmap::new(frame, card.at(x, y), scale, card.fade));
+        }
+        let band = 22.0;
+        card.scene.push(RoundedRect {
+            p0: card.at(x, y + PREVIEW - band),
+            p1: card.at(x + PREVIEW, y + PREVIEW),
+            radii: [0.0, 0.0, round, round],
+            color: Rgba::from_rgb(0, 0, 0, 0.55 * card.fade),
+        });
+        let size = card.m.small() - 0.5;
+        let name = devices::picture_name(path);
+        let name = card.pen.fit_in(Family::Sans, name, PREVIEW - 16.0, size);
+        let middle = y + PREVIEW - band / 2.0 - card.pen.capitals(0.0, size);
+        let at = card.at(x + 8.0, middle);
+        let white = Rgba::from_rgb(255, 255, 255, 0.95 * card.fade);
+        card.write(&name, at, Align::Start, size, white);
+        let outline = card.pen.theme.outline.alpha(card.fade);
+        card.ring(r, [round; 4], 1.0, outline);
     }
 
     /// The lighting's colours, the one a swatch or the hue sets ringed, the
@@ -945,15 +1077,59 @@ impl From<Hit> for super::layout::Hit {
     }
 }
 
-/// The line under the pictures, and whether it is a warning: how a send
-/// goes, why the last one failed or the chooser did, a picture shown that
-/// the folder doesn't hold, or how many of the folder's show.
+/// Picture `i` taken off `settings.pictures`, and the presets that showed
+/// it turned to the liquid, in one change.
+fn removed(settings: &NzxtSettings, i: usize) -> Response {
+    let mut pictures = settings.pictures.clone();
+    if i >= pictures.len() {
+        return Response::Nothing;
+    }
+    let gone = pictures.remove(i);
+    // A list written by hand may hold it twice.
+    let left = pictures.contains(&gone);
+    let mut change = vec![(PICTURES, Value::List(pictures))];
+    for mode in Mode::ALL {
+        let screen = &settings.preset(mode).screen;
+        if !left && screen.show == NzxtShows::Picture && screen.picture == gone {
+            change.push((path!(mode, "screen.show"), text("liquid")));
+        }
+    }
+    Response::Change(change)
+}
+
+/// `pictures` with every one of the `files` chosen that it doesn't hold
+/// yet after them, in one change; none where it holds them all already.
+pub(super) fn added(
+    pictures: &[String],
+    files: Vec<String>,
+) -> Result<Vec<(&'static str, Value)>, String> {
+    let mut list = pictures.to_vec();
+    for file in files {
+        if !list.contains(&file) {
+            list.push(file);
+        }
+    }
+    if list.len() == pictures.len() {
+        return Ok(Vec::new());
+    }
+    // More would break the settings file, which keeps no more.
+    if list.len() > MOST_PICTURES {
+        return Err(format!(
+            "that makes {} pictures, more than the {MOST_PICTURES} the screen keeps",
+            list.len()
+        ));
+    }
+    Ok(vec![(PICTURES, Value::List(list))])
+}
+
+/// The line under the cells, and whether it is a warning: how a send goes,
+/// why the last one failed, the chooser while it is open or why it failed,
+/// a picture shown that the list doesn't hold, a black screen, or how many
+/// pictures there are.
 fn says(
-    settings: &NzxtSettings,
-    screen: &crate::config::NzxtScreen,
+    screen: &NzxtScreen,
     state: Option<&devices::State>,
     pictures: &[Thumbnail],
-    shown: usize,
 ) -> (String, bool) {
     let mb = |bytes: usize| bytes as f32 / 1e6;
     if let Some((gone, total)) = state.and_then(|s| s.sending) {
@@ -967,29 +1143,37 @@ fn says(
     if let Some(why) = state.and_then(|s| s.unsent.as_ref()) {
         return (format!("Not sent: {why}"), true);
     }
-    if let Some(why) = chooser::failed("nzxt.pictures") {
+    if chooser::choosing(PICTURES) {
+        return ("Choosing pictures…".to_owned(), false);
+    }
+    if let Some(why) = chooser::failed(PICTURES) {
         return (format!("Choosing failed: {why}"), true);
     }
-    let folder = &settings.pictures;
-    if screen.show == NzxtShows::Picture && !pictures.iter().any(|p| p.name == screen.picture) {
-        return (format!("{} isn't in {folder}", screen.picture), true);
+    match screen.show {
+        NzxtShows::Picture if !pictures.iter().any(|p| p.path == screen.picture) => {
+            let name = devices::picture_name(&screen.picture);
+            return (format!("{name} isn't one of the pictures"), true);
+        }
+        NzxtShows::Black => return ("The screen is black, its backlight off".to_owned(), false),
+        _ => {}
     }
-    if pictures.is_empty() {
-        return (format!("No pictures in {folder} yet"), false);
-    }
-    if shown < pictures.len() {
-        let n = pictures.len();
-        return (format!("{shown} of the {n} pictures in {folder}"), false);
-    }
-    (String::new(), false)
+    let say = match pictures.len() {
+        0 => "No pictures yet: + adds PNGs, JPEGs and GIFs".to_owned(),
+        1 => "1 picture · PNGs, JPEGs and GIFs".to_owned(),
+        n => format!("{n} pictures · PNGs, JPEGs and GIFs"),
+    };
+    (say, false)
 }
 
-/// A picture's cell, or the liquid's for none: its thumbnail, a GIF's with
-/// a mark, ringed in the accent where it is the one shown.
+/// Cell `cell` in `[a, b]`, of `pictures` where it is one: the liquid's
+/// droplet, black's disc, a picture's thumbnail, a GIF's with a mark, or
+/// the + that adds pictures; ringed in the accent where it is the one
+/// shown.
 fn draw_cell(
     card: &mut Card,
     [a, b]: [Point; 2],
-    picture: Option<&Thumbnail>,
+    cell: Cell,
+    pictures: &[Thumbnail],
     chosen: bool,
     lit: bool,
 ) {
@@ -1001,33 +1185,56 @@ fn draw_cell(
         color: card.ink(if lit { 0.12 } else { 0.06 }),
     };
     let centre = card.at((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
-    match picture {
-        None => {
+    let icon = Point::new(centre.x, centre.y - 7.0);
+    let word = |card: &mut Card, word: &str| {
+        let size = 9.5;
+        let at = Point::new(centre.x, centre.y + 15.0 - card.pen.capitals(0.0, size));
+        card.write(word, at, Align::Middle, size, card.ink(0.65));
+    };
+    match cell {
+        Cell::Liquid => {
             card.scene.push(tile);
             let ink = card.accent(1.0);
-            card.icon(
-                Symbol::Droplet,
-                Point::new(centre.x, centre.y - 7.0),
-                20.0,
-                ink,
-            );
-            let size = 9.5;
-            let at = Point::new(centre.x, centre.y + 15.0 - card.pen.capitals(0.0, size));
-            card.write("Liquid", at, Align::Middle, size, card.ink(0.65));
+            card.icon(Symbol::Droplet, icon, 20.0, ink);
+            word(card, "Liquid");
         }
-        Some(t) => match &t.pixmap {
+        Cell::Black => {
+            card.scene.push(tile);
+            let disc = Circle {
+                center: icon,
+                r: 9.5,
+                color: Rgba::from_rgb(0, 0, 0, card.fade),
+            };
+            card.scene.push(disc);
+            let outline = card.pen.theme.outline.alpha(card.fade);
+            card.scene.push(disc.outline(1.0, outline));
+            word(card, "Black");
+        }
+        Cell::Add => {
+            if lit {
+                card.scene.push(RoundedRect {
+                    color: card.ink(0.06),
+                    ..tile
+                });
+            }
+            card.scene.push(tile.outline(1.0, card.ink(0.18)));
+            let ink = if lit { card.accent(1.0) } else { card.ink(0.6) };
+            card.icon(Symbol::Plus, icon, 18.0, ink);
+            word(card, "Add");
+        }
+        Cell::Picture(i) => match &pictures[i].pixmap {
             Some(pixmap) => {
                 let fade = card.fade * if lit { 0.85 } else { 1.0 };
                 let scale = card.pen.scale;
                 (card.scene).push(Bitmap::new(pixmap.clone(), card.at(a.x, a.y), scale, fade));
-                if t.gif {
+                if pictures[i].gif {
                     let corner = card.at(b.x, b.y);
                     gif_mark(card, corner);
                 }
             }
             None => {
                 card.scene.push(tile);
-                if t.broken {
+                if pictures[i].broken {
                     let ink = card.ink(0.4);
                     card.icon(Symbol::Close, centre, 12.0, ink);
                 }
@@ -1044,6 +1251,28 @@ fn draw_cell(
         };
         card.scene.push(around.outline(ring, card.accent(1.0)));
     }
+}
+
+/// The × that takes a picture off, its middle at `c`: red while the
+/// pointer is `on` it.
+fn draw_x(card: &mut Card, c: Point, on: bool) {
+    let theme = card.pen.theme;
+    let (fill, ink) = if on {
+        (theme.bad, theme.surface)
+    } else {
+        (theme.raised, theme.on_surface)
+    };
+    let disc = Circle {
+        center: card.at(c.x, c.y),
+        r: X_R,
+        color: fill.alpha(card.fade),
+    };
+    card.scene.push(disc);
+    if !on {
+        card.scene
+            .push(disc.outline(1.0, theme.outline.alpha(card.fade)));
+    }
+    card.icon(Symbol::Close, disc.center, 10.0, ink.alpha(card.fade));
 }
 
 /// "GIF" on a dark chip at the bottom right corner `b` of a picture, on

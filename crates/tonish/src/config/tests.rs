@@ -414,7 +414,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             capsule: false,
             look: look.clone(),
             sample: 2.0,
-            pictures: "~/Pictures/nzxt".into(),
+            pictures: Vec::new(),
             orientation: 0.0,
             control: true,
             power_saver: nzxt_preset(
@@ -1473,7 +1473,8 @@ fn the_nzxt_settings_read_their_constants_and_ranges() {
         );
         assert_eq!(settings(&text).unwrap().nzxt.performance.fan.source, source);
     }
-    let shows = [NzxtShows::Liquid, NzxtShows::Picture];
+    let shows = [NzxtShows::Liquid, NzxtShows::Black, NzxtShows::Picture];
+    assert_eq!(SCREEN.len(), shows.len());
     for ((constant, _), show) in SCREEN.into_iter().zip(shows) {
         let text = format!(
             "return {{ nzxt = {{ performance = {{ screen = {{ show = Screen.{constant} }} }} }} }}"
@@ -1521,6 +1522,40 @@ fn the_nzxt_settings_read_their_constants_and_ranges() {
         err.contains("orientation 45 is none of 0, 90, 180 and 270"),
         "{err}"
     );
+}
+
+/// Files in the order written, each as it is written, which a preset's
+/// screen names in the same words.
+#[test]
+fn nzxt_pictures_is_a_list_of_files() {
+    let text = r#"return { nzxt = {
+        pictures = { "~/Pictures/b.gif", "walls/a.png" },
+        balanced = { screen = { show = Screen.Picture, picture = "walls/a.png" } },
+    } }"#;
+    let nzxt = settings(text).unwrap().nzxt;
+    assert_eq!(nzxt.pictures, ["~/Pictures/b.gif", "walls/a.png"]);
+    assert_eq!(nzxt.balanced.screen.picture, nzxt.pictures[1]);
+    let err = settings(r#"return { nzxt = { pictures = "~/Pictures" } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: nzxt.pictures: "), "{err}");
+}
+
+/// The settings' window shows a cell for every one, and keeps to a page.
+#[test]
+fn a_list_of_more_than_64_pictures_is_refused() {
+    let list = |n: usize| {
+        let files: Vec<String> = (0..n).map(|i| format!("\"{i}.png\"")).collect();
+        format!(
+            "return {{ nzxt = {{ pictures = {{ {} }} }} }}",
+            files.join(", ")
+        )
+    };
+    assert_eq!(
+        settings(&list(MOST_PICTURES)).unwrap().nzxt.pictures.len(),
+        64
+    );
+    let err = settings(&list(MOST_PICTURES + 1)).unwrap_err();
+    assert!(err.starts_with("config.luau: nzxt.pictures: "), "{err}");
+    assert!(err.contains("pictures has 65 files, more than 64"), "{err}");
 }
 
 #[test]

@@ -951,11 +951,12 @@ local settings: Settings = {
         -- the CPU where a curve follows it.
         sample = 2,
 
-        -- The folder of the pictures the screen can show, PNGs, JPEGs and
-        -- GIFs, which the settings' window shows small. `~` is the home
+        -- The pictures the screen can show, up to 64 PNGs, JPEGs and GIFs,
+        -- which the settings' window shows small, in this order: the + after
+        -- them adds files, and a picture's × takes it off. `~` is the home
         -- folder, and a path that doesn't start at / or ~ is from this
         -- file's folder.
-        pictures = "~/Pictures/nzxt",
+        pictures = {},
 
         -- How far the Kraken is turned, in degrees clockwise: 0, 90, 180 or
         -- 270. It turns the liquid's temperature and every picture, the
@@ -975,14 +976,16 @@ local settings: Settings = {
         -- curve by itself; a CPU curve, tonish sets the speed from at every
         -- reading while it runs, and hands the Kraken the liquid curve as
         -- it quits. The pump never runs under 20 %. `screen` shows the
-        -- liquid's temperature or a picture from `pictures` by its file's
-        -- name, at a brightness in per cent. `lighting` sets every channel
-        -- of an RGB Controller to an effect, Lighting.Off, Fixed,
-        -- Breathing, Fading, Pulse, Wave, Rainbow, Candle or Stars, in up
-        -- to as many colours as it takes (Breathing, Fading and Wave 8,
-        -- the others 1, and Off and Rainbow none, which make their own),
-        -- at a Speed from Slowest to Fastest. Wave moves its colours along
-        -- the strips, each covering the one before.
+        -- liquid's temperature, Screen.Liquid, nothing, Screen.Black, or
+        -- one of `pictures`, Screen.Picture, as it is written there, at a
+        -- brightness in per cent: Black turns the backlight off, whatever
+        -- the brightness. `lighting` sets every channel of an RGB
+        -- Controller to an effect, Lighting.Off, Fixed, Breathing, Fading,
+        -- Pulse, Wave, Rainbow, Candle or Stars, in up to as many colours
+        -- as it takes (Breathing, Fading and Wave 8, the others 1, and Off
+        -- and Rainbow none, which make their own), at a Speed from Slowest
+        -- to Fastest. Wave moves its colours along the strips, each
+        -- covering the one before.
         power_saver = {
             pump = {
                 source = Source.Liquid,

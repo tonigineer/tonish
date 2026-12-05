@@ -65,7 +65,7 @@ impl Shell {
     }
 
     /// The monitor whose settings the window shows.
-    fn window_monitor(&self) -> Option<&Monitor> {
+    pub(super) fn window_monitor(&self) -> Option<&Monitor> {
         monitor_of(&self.monitors, self.window.as_ref()?.output)
     }
 

@@ -130,6 +130,12 @@ pub(super) fn prepare(path: &Path, side: usize, turns: u8) -> Result<Prepared, S
     }
 }
 
+/// A still all black for a screen `side` pixels square, as [`prepare`]
+/// makes one.
+pub(super) fn black(side: usize) -> Prepared {
+    Prepared::Still(vec![0; side * side * 4])
+}
+
 /// Why a GIF `len` bytes long doesn't fit, as liquidctl refuses one: from
 /// [`MEMORY`] thousand bytes on, though the memory is counted in KiB.
 fn too_large(len: usize) -> Option<String> {

@@ -408,10 +408,18 @@ impl Shell {
         self.keep();
     }
 
-    /// Writes what the file chooser chose for setting `path`, as its text
-    /// field would, where the field would take it.
-    pub(super) fn write_chosen(&mut self, path: &'static str, text: String) {
-        match crate::settings::typed(path, text) {
+    /// Writes the `files` the file chooser chose for setting `path`, as its
+    /// text field would, or into the list it adds to, where the setting
+    /// takes them.
+    pub(super) fn write_chosen(&mut self, path: &'static str, files: Vec<String>) {
+        // The window's monitor's, whose settings it showed; any other's once
+        // the window has closed, which a chooser still open outlives.
+        let Some(monitor) = (self.window_monitor()).or_else(|| self.monitors.values().next())
+        else {
+            return;
+        };
+        match crate::settings::chosen(path, files, &monitor.config) {
+            Ok(change) if change.is_empty() => {}
             Ok(change) => self.set(change),
             Err(why) => crate::chooser::refuse(path, why),
         }

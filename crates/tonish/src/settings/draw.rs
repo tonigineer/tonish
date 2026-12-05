@@ -106,6 +106,8 @@ impl Settings {
             self.draw_row(card, p, focused == Some(p.row.path), changes);
             carets = carets.or(self.draw_control(card, p, config, screen, now));
         }
+        // Over the rows round its cell, as every one is drawn before it.
+        self.draw_gif_preview(card, &laid.rows, [v0, v1], config, now);
         // The motions' animation runs its frames only while it is in sight.
         self.staged = stage.is_some();
         if let Some(stage) = stage {

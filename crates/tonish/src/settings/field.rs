@@ -68,10 +68,24 @@ pub(super) fn unescape(chars: &[char]) -> String {
     chars.iter().collect::<String>().replace("\\n", "\n")
 }
 
+/// What the file chooser's `files` for setting `path` set, with the
+/// settings `config`: a path's field takes the first, as though it were
+/// typed, and the NZXT pictures every one they don't hold yet.
+pub(crate) fn chosen(
+    path: &str,
+    files: Vec<String>,
+    config: &Config,
+) -> Result<Vec<(&'static str, Value)>, String> {
+    if path == super::nzxt::PICTURES {
+        return super::nzxt::added(&config.nzxt.pictures, files);
+    }
+    typed(path, files.into_iter().next().unwrap_or_default())
+}
+
 /// What `text` typed into the field of row `path` sets, where the row's
 /// check takes it, or what is wrong with it: the same whether it was typed
 /// or the file chooser chose it.
-pub(crate) fn typed(path: &str, text: String) -> Result<Vec<(&'static str, Value)>, String> {
+fn typed(path: &str, text: String) -> Result<Vec<(&'static str, Value)>, String> {
     let row = row_of(path).ok_or_else(|| format!("there is no setting {path}"))?;
     let check = (row.control.check()).ok_or_else(|| format!("{path} takes no text"))?;
     check(&text)?;

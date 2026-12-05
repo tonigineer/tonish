@@ -134,13 +134,13 @@ fn the_wallpaper_s_field_says_what_was_found_or_that_none_was() {
 }
 
 /// The chooser opens for the row, its button saying so until it is
-/// answered; what it chooses is set as the field would set it typed, and
-/// what the row's check refuses is not.
+/// answered; what it chooses is set as the field would set it typed, the
+/// first file of several.
 #[test]
 fn a_path_s_choose_button_opens_the_chooser_and_its_answer_is_typed() {
     let config = Config::default();
     let mut s = Settings::default();
-    let path = "nzxt.pictures";
+    let path = "theme.wallpaper";
     let p = show(&mut s, path);
     let says = |s: &mut Settings, word: &str| {
         let (scene, _) = drawn_on(s, &config, &none(), IconSet::Tonish);
@@ -154,13 +154,9 @@ fn a_path_s_choose_button_opens_the_chooser_and_its_answer_is_typed() {
     );
     assert!(crate::chooser::choosing(path));
     assert!(says(&mut s, "Choosing…"));
-    let folder = crate::testing::Folder::new("settings-chosen");
-    let chosen = folder.path().display().to_string();
-    let set = vec![(path, Value::Text(chosen.clone()))];
-    assert_eq!(super::super::field::typed(path, chosen), Ok(set));
-    let gone = folder.path().join("gone").display().to_string();
-    let refused = super::super::field::typed(path, gone.clone());
-    assert_eq!(refused, Err(format!("there is no folder {gone}")));
+    let files = vec!["~/walls/a.jpg".to_owned(), "~/walls/b.jpg".to_owned()];
+    let set = vec![(path, Value::Text("~/walls/a.jpg".into()))];
+    assert_eq!(super::super::field::chosen(path, files, &config), Ok(set));
 }
 
 // ── Commands ─────────────────────────────────────────────────────────────────

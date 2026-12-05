@@ -165,3 +165,39 @@ fn with_control_off_the_widget_still_has_the_thread_read() {
     assert!(!settings.control);
     assert_eq!(nzxt::wanted(), Want::Readings(settings));
 }
+
+/// After those listed, in the order chosen, those it holds already left
+/// out, and kept in `changes.luau`; past the most it holds, refused, with
+/// why.
+#[test]
+fn the_files_chosen_join_the_list_once() {
+    let saved = Saved::new(
+        "nzxt-chosen",
+        r#"return { nzxt = { pictures = { "~/a.png" } } }"#,
+    );
+    let mut shell = saved.shell();
+    let pictures = |shell: &Shell| {
+        shell
+            .monitor(OutputId(1))
+            .unwrap()
+            .config
+            .nzxt
+            .pictures
+            .clone()
+    };
+    let files = |names: &[&str]| names.iter().map(|&n| n.to_owned()).collect();
+    shell.write_chosen("nzxt.pictures", files(&["~/c.gif", "~/a.png", "~/b.png"]));
+    assert_eq!(pictures(&shell), ["~/a.png", "~/c.gif", "~/b.png"]);
+    let kept = fs::read_to_string(saved.path().with_file_name(changes::FILE)).unwrap();
+    assert!(
+        kept.contains(r#""~/a.png", "~/c.gif", "~/b.png""#),
+        "{kept}"
+    );
+    shell.write_chosen("nzxt.pictures", files(&["~/c.gif"]));
+    assert_eq!(pictures(&shell).len(), 3, "none new");
+    let many = (0..62).map(|i| format!("~/{i}.png")).collect();
+    shell.write_chosen("nzxt.pictures", many);
+    assert_eq!(pictures(&shell).len(), 3, "none of them");
+    let why = crate::chooser::failed("nzxt.pictures").unwrap();
+    assert!(why.contains("65 pictures, more than the 64"), "{why}");
+}

@@ -7,7 +7,8 @@ use crate::fonts::Family;
 /// Every value a row can be set to from the window that might turn
 /// another row on or off: both sides of a toggle, each option of a choice
 /// or a picker, the ends of a slider, a family or the shell's, a text
-/// blank or not, and each of the lighting's effects.
+/// blank or not, each of the lighting's effects, and each of what the
+/// screen shows.
 fn settings_of(row: &Row) -> Vec<Value> {
     match row.control {
         Control::Toggle => vec![Value::Bool(false), Value::Bool(true)],
@@ -23,6 +24,9 @@ fn settings_of(row: &Row) -> Vec<Value> {
         Control::Nzxt(Block::Effect(_)) => (crate::config::NzxtEffect::ALL.iter())
             .map(|e| Value::Text(e.value().into()))
             .collect(),
+        Control::Nzxt(Block::Shows(_)) => ["liquid", "black", "picture"]
+            .map(|s| Value::Text(s.into()))
+            .to_vec(),
         _ => Vec::new(),
     }
 }

@@ -136,8 +136,8 @@ impl App for Shell {
             self.redraw_window();
         }
         if crate::chooser::changed() {
-            if let Some((path, text)) = crate::chooser::chosen() {
-                self.write_chosen(path, text);
+            if let Some((path, files)) = crate::chooser::chosen() {
+                self.write_chosen(path, files);
             }
             // The Choose buttons say "Choosing…" until it is answered.
             self.redraw_window();

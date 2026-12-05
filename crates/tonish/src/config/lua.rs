@@ -113,7 +113,11 @@ pub(super) const SOURCE: [(&str, &str); 2] = [("Liquid", "liquid"), ("Cpu", "cpu
 
 /// The global `Screen`, as [`ORIENTATION`] is `Orientation`, for
 /// [`NzxtShows`].
-pub(super) const SCREEN: [(&str, &str); 2] = [("Liquid", "liquid"), ("Picture", "picture")];
+pub(super) const SCREEN: [(&str, &str); 3] = [
+    ("Liquid", "liquid"),
+    ("Black", "black"),
+    ("Picture", "picture"),
+];
 
 /// The global `Lighting`, as [`ORIENTATION`] is `Orientation`, for
 /// [`NzxtEffect`].

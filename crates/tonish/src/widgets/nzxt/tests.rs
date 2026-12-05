@@ -419,7 +419,8 @@ fn the_small_panel_sums_up_the_running_preset_and_opens_the_settings() {
     assert_eq!(w.panel_size().1, w.g(SUMMARY + TILE + FOOT));
 }
 
-/// Each source, a picture, the lighting off, and the controller alone.
+/// Each source, a picture by its file's name, a black screen, the lighting
+/// off, and the controller alone.
 #[test]
 fn the_summary_says_what_each_device_follows() {
     let mut preset = Config::default().nzxt.balanced;
@@ -432,7 +433,7 @@ fn the_summary_says_what_each_device_follows() {
     };
     preset.fan.source = NzxtSource::Cpu;
     preset.screen.show = NzxtShows::Picture;
-    preset.screen.picture = "cat.gif".into();
+    preset.screen.picture = "~/Pictures/cat.gif".into();
     let lines = summary(&preset, Mode::Balanced, &both, false);
     let want = [
         "Pump follows the liquid, fan the CPU",
@@ -442,6 +443,11 @@ fn the_summary_says_what_each_device_follows() {
     assert_eq!(
         summary(&preset, Mode::Balanced, &kraken, false)[1],
         "Screen shows cat.gif"
+    );
+    preset.screen.show = NzxtShows::Black;
+    assert_eq!(
+        summary(&preset, Mode::Balanced, &kraken, false)[1],
+        "Screen black"
     );
     preset.lighting.effect = NzxtEffect::Off;
     assert_eq!(
@@ -496,25 +502,4 @@ fn with_the_presets_off_the_panel_and_the_hover_say_so() {
     ));
     let hover = w.hover(&Zoned::now()).unwrap();
     assert_eq!(hover.figures().last(), Some(&("Preset", "Off")));
-}
-
-/// The settings' Pictures row, under the folder typed.
-#[test]
-fn the_pictures_row_counts_the_folder_s_pictures() {
-    let folder = crate::testing::Folder::new("nzxt-pictures-row");
-    let path = folder.path().display().to_string();
-    assert_eq!(
-        pictures_shows(&path),
-        Ok("no pictures in it yet: PNGs, JPEGs and GIFs".into())
-    );
-    for name in ["a.png", "b.jpg", "c.GIF", "notes.txt"] {
-        std::fs::write(folder.path().join(name), b"").unwrap();
-    }
-    assert_eq!(pictures_shows(&path), Ok("2 pictures and 1 GIF".into()));
-    std::fs::remove_file(folder.path().join("b.jpg")).unwrap();
-    std::fs::remove_file(folder.path().join("c.GIF")).unwrap();
-    assert_eq!(pictures_shows(&path), Ok("1 picture".into()));
-    let gone = folder.path().join("gone");
-    let err = format!("there is no folder {}", gone.display());
-    assert_eq!(pictures_shows(&gone.display().to_string()), Err(err));
 }

@@ -23,6 +23,7 @@ mod lcd;
 #[cfg(test)]
 mod made_up;
 mod models;
+mod preview;
 mod reader;
 mod rgb;
 #[cfg(test)]
@@ -44,6 +45,7 @@ use crate::widgets::powermode::{self, Mode};
 #[cfg(test)]
 pub(crate) use kraken::{Speed, Status};
 pub(crate) use kraken::{interpolate, normalize, on_line};
+pub(crate) use preview::{end as end_preview, frame as preview, playing as previewing};
 pub use reader::hand_back;
 pub(crate) use reader::{
     By, GAME_MODE, ROUND as THUMBNAIL_ROUND, Running, State, Thumbnail, Want, changed, follow,
@@ -55,26 +57,12 @@ pub(crate) use reader::{KrakenState, stand_in, wanted};
 
 pub const NAME: &str = "nzxt";
 
-/// What the settings' Pictures row says under its field: how many
-/// pictures the folder typed holds, or that there is no folder there.
-pub fn pictures_shows(text: &str) -> Result<String, String> {
-    let folder = crate::xdg::setting(text).ok_or("there is no home folder")?;
-    if !folder.is_dir() {
-        return Err(format!("there is no folder {}", folder.display()));
-    }
-    let pictures = reader::listed(&folder);
-    let gifs = pictures.iter().filter(|p| p.gif).count();
-    let stills = pictures.len() - gifs;
-    let counted = |n: usize, one: &str| match n {
-        1 => format!("1 {one}"),
-        n => format!("{n} {one}s"),
-    };
-    Ok(match (stills, gifs) {
-        (0, 0) => "no pictures in it yet: PNGs, JPEGs and GIFs".to_owned(),
-        (n, 0) => counted(n, "picture"),
-        (0, g) => counted(g, "GIF"),
-        (n, g) => format!("{} and {}", counted(n, "picture"), counted(g, "GIF")),
-    })
+/// What the panel and the settings call the picture `path`, as
+/// `nzxt.pictures` writes it: its file's name.
+pub(crate) fn picture_name(path: &str) -> &str {
+    (std::path::Path::new(path).file_name())
+        .and_then(|n| n.to_str())
+        .unwrap_or(path)
 }
 
 /// Along the bar at the shipped size: the room after the droplet, and at
@@ -393,7 +381,8 @@ fn summary(preset: &NzxtPreset, mode: Mode, state: &State, game: bool) -> [Strin
     };
     let screen = match preset.screen.show {
         NzxtShows::Liquid => "Screen shows the liquid".to_owned(),
-        NzxtShows::Picture => format!("Screen shows {}", preset.screen.picture),
+        NzxtShows::Black => "Screen black".to_owned(),
+        NzxtShows::Picture => format!("Screen shows {}", picture_name(&preset.screen.picture)),
     };
     let lighting = match preset.lighting.effect {
         NzxtEffect::Off => "lighting off".to_owned(),

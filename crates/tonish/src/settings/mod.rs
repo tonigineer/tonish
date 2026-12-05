@@ -140,7 +140,7 @@ use layout::{Hit, local};
 use scroll::Scroll;
 
 pub(crate) use change::change;
-pub(crate) use field::typed;
+pub(crate) use field::chosen;
 pub use metrics::Metrics;
 pub use offer::{Entry, Offer, PARTS, Widget, offer, widgets};
 
@@ -333,10 +333,13 @@ impl Settings {
     }
 
     /// The motions' animation runs while it is in sight, a graph of the
-    /// About area zooms until it has come to rest, and a preview in sight
-    /// replays until it has.
+    /// About area zooms until it has come to rest, a preview in sight
+    /// replays until it has, and a GIF under the pointer plays.
     pub fn animating(&self) -> bool {
-        self.staged || (self.plotted && self.plots.moving()) || self.previews.moving()
+        self.staged
+            || (self.plotted && self.plots.moving())
+            || self.previews.moving()
+            || crate::widgets::nzxt::previewing()
     }
 
     /// Whether a graph of the About area slides as time passes: one in
