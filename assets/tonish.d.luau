@@ -298,6 +298,7 @@ export type Settings = {
         sample: number?,
         pictures: string?,
         orientation: number?,
+        control: boolean?,
         power_saver: NzxtPreset?,
         balanced: NzxtPreset?,
         performance: NzxtPreset?,

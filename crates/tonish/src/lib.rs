@@ -12,7 +12,7 @@ pub mod config;
 mod desktop;
 pub mod fonts;
 pub mod frame;
-mod gamemode;
+pub mod gamemode;
 pub mod hang;
 pub mod hud;
 pub mod hyprland;

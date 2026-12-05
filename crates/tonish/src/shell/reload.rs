@@ -151,13 +151,15 @@ impl Shell {
         }
         network::follow(self.wanting(network::NAME).map(|m| &m.config.network));
         bluetooth::follow(self.wanting(bluetooth::NAME).is_some());
-        let nzxt = self.wanting(nzxt::NAME);
-        nzxt::follow(nzxt.map(|m| &m.config.nzxt));
-        // The NZXT presets follow the active mode, with or without the
-        // power mode's widget.
-        powermode::follow(self.wanting(powermode::NAME).is_some() || nzxt.is_some());
-        // By the first monitor's settings, as the game mode follows them.
+        // Without the widget, the presets by the first monitor's settings,
+        // as the game mode follows them: the devices are one per machine.
         let first = ids.first().map(|id| &self.monitors[id]);
+        nzxt::follow(match (self.wanting(nzxt::NAME), first) {
+            (Some(m), _) => nzxt::Want::Readings(m.config.nzxt.clone()),
+            (None, Some(m)) if m.config.nzxt.control => nzxt::Want::Presets(m.config.nzxt.clone()),
+            _ => nzxt::Want::Nothing,
+        });
+        self.follow_power_mode();
         powermode::follow_games(first.is_some_and(|m| m.config.gamemode.games));
         tray::follow(self.wanting(tray::NAME).is_some());
         // Every monitor, whether a bar holds the widget or not, as a message
@@ -171,6 +173,18 @@ impl Shell {
             let n = &m.config.notifications;
             notifications::follow(n.serve, n.history as usize);
         }
+    }
+
+    /// Follows power-profiles-daemon while the power mode's widget or the
+    /// NZXT widget is wanted, or the NZXT thread found a device, whose
+    /// presets follow the active mode with or without either widget. A
+    /// device found, rather than the NZXT settings alone, so that a machine
+    /// without one doesn't follow the daemon for nothing.
+    pub(super) fn follow_power_mode(&self) {
+        use crate::widgets::{nzxt, powermode};
+        let widgets = [powermode::NAME, nzxt::NAME];
+        let wanted = widgets.iter().any(|name| self.wanting(name).is_some());
+        powermode::follow(wanted || nzxt::found());
     }
 
     /// The traffic's settings of the first monitor whose bar holds the

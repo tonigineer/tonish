@@ -953,13 +953,20 @@ local settings: Settings = {
 
         -- The folder of the pictures the screen can show, PNGs, JPEGs and
         -- GIFs, which the settings' window shows small. `~` is the home
-        -- folder.
+        -- folder, and a path that doesn't start at / or ~ is from this
+        -- file's folder.
         pictures = "~/Pictures/nzxt",
 
         -- How far the Kraken is turned, in degrees clockwise: 0, 90, 180 or
         -- 270. It turns the liquid's temperature and every picture, the
         -- same in every mode.
         orientation = 0,
+
+        -- Whether tonish sets the Kraken and the RGB Controller by the
+        -- presets below, whether or not a bar holds the widget. false leaves
+        -- them to another program, such as CoolerControl or liquidctl: the
+        -- widget only reads them, and the Kraken gets its liquid curves back.
+        control = true,
 
         -- A preset for each power mode. `pump` and `fan` each have a curve
         -- of (°C, %) points, 2 to 8 with the temperatures rising, for the

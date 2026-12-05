@@ -477,7 +477,8 @@ impl Settings {
             .filter(|r| {
                 r.when.is_some_and(|applies| !applies(config))
                     || self.another_preset(r.path)
-                    || super::widgets::gamemode::lacking(r.path)
+                    || super::widgets::gamemode::lacking(r.path, config)
+                    || super::widgets::nzxt::lacking(r.path)
             })
             .map(|r| r.path)
             .collect();

@@ -109,6 +109,14 @@ fn the_switch_shows_the_rows_of_the_picked_mode_alone() {
     assert!(!shows(&s, "nzxt.performance.fan.liquid"));
 }
 
+/// Whether the switch's mark under the preset that runs says `text`, with
+/// the window drawn with `config`.
+fn marked(s: &mut Settings, config: &Config, text: &str) -> bool {
+    let scene = drawn(s, config);
+    let size = s.m.small() - 0.5;
+    written_in(&scene, Family::Sans, text, size).is_some_and(|at| !at.is_empty())
+}
+
 /// A change of what runs moves the switch to it, the power mode's or the
 /// game mode's, and a pick stays until the next change.
 #[test]
@@ -122,22 +130,30 @@ fn the_switch_follows_what_runs_and_keeps_a_pick_until_it_changes() {
     assert!(powermode::ask(Mode::Performance));
     s.take(&config);
     assert_eq!(s.preset_mode(), Mode::Performance, "moved");
-    let mark = |s: &mut Settings, text: &str| {
-        let scene = drawn(s, &config);
-        let size = s.m.small() - 0.5;
-        written_in(&scene, Family::Sans, text, size).is_some_and(|at| !at.is_empty())
-    };
-    assert!(mark(&mut s, "Running now"));
+    assert!(marked(&mut s, &config, "Running now"));
     let mut game = config.gamemode.clone();
     game.nzxt = Mode::PowerSaver;
     gamemode::configure(&game);
     gamemode::set(true, gamemode::By::User);
     s.take(&config);
     assert_eq!(s.preset_mode(), Mode::PowerSaver);
-    assert!(mark(&mut s, "Running now: game mode"));
+    assert!(marked(&mut s, &config, "Running now: game mode"));
     gamemode::set(false, gamemode::By::User);
     s.take(&config);
     assert_eq!(s.preset_mode(), Mode::Performance);
+}
+
+/// With `nzxt.control` off nothing runs the presets, though the switch
+/// still picks the one to edit.
+#[test]
+fn with_the_presets_off_no_preset_is_marked_running() {
+    let mut config = Config::default();
+    let (mut s, _) = on_the_switch(&config);
+    assert!(marked(&mut s, &config, "Running now"));
+    config.nzxt.control = false;
+    s.take(&config);
+    assert!(!marked(&mut s, &config, "Running now"));
+    assert!(shows(&s, "nzxt.balanced.pump.liquid"));
 }
 
 // ── Curves ───────────────────────────────────────────────────────────────────
@@ -351,6 +367,35 @@ fn an_effect_that_takes_no_colours_shows_no_colour_rows() {
         Value::Text("rainbow".into()),
     )];
     assert_eq!(rainbow, Response::Change(want));
+}
+
+/// A Kraken alone has nothing to light: the group goes once the thread
+/// has looked, but not before, while nothing is known of the devices.
+#[test]
+fn the_lighting_is_left_out_without_an_rgb_controller() {
+    let config = Config::default();
+    let (mut s, _) = on_the_switch(&config);
+    let effect = "nzxt.balanced.lighting.effect";
+    assert!(shows(&s, effect), "before the thread looked");
+    let kraken = devices::State {
+        looked: true,
+        kraken: Some(devices::KrakenState {
+            name: "Kraken 2023 Elite",
+            side: 640,
+            status: None,
+        }),
+        ..devices::State::default()
+    };
+    devices::stand_in(Some(kraken.clone()));
+    s.take(&config);
+    assert!(!shows(&s, effect));
+    assert!(shows(&s, "nzxt.balanced.screen.show"));
+    devices::stand_in(Some(devices::State {
+        rgb: true,
+        ..kraken
+    }));
+    s.take(&config);
+    assert!(shows(&s, effect));
 }
 
 /// A swatch, and a place on the hue strip, set the colour picked, the

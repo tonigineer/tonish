@@ -361,6 +361,7 @@ impl Shell {
     pub fn read(path: PathBuf) -> Result<Self, String> {
         let source = config::read(&path)?;
         info!(file = %path.display(), "settings read");
+        crate::xdg::settings_read_from(&path);
         // Before the changes are read, which a switch cut short may yet
         // bring in.
         let profiles = Profiles::open(&path);

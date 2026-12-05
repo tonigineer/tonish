@@ -416,6 +416,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             sample: 2.0,
             pictures: "~/Pictures/nzxt".into(),
             orientation: 0.0,
+            control: true,
             power_saver: nzxt_preset(
                 [
                     [(20.0, 30.0), (40.0, 45.0), (50.0, 70.0), (55.0, 100.0)],
@@ -621,6 +622,18 @@ fn the_shipped_file_sets_every_setting() {
         "look",
     ];
     assert_eq!(keys(&shipped.get("power").unwrap()), power);
+    let nzxt = [
+        "balanced",
+        "capsule",
+        "control",
+        "look",
+        "orientation",
+        "performance",
+        "pictures",
+        "power_saver",
+        "sample",
+    ];
+    assert_eq!(keys(&shipped.get("nzxt").unwrap()), nzxt);
     let gamemode = [
         "awake",
         "capsule",

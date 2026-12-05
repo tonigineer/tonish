@@ -59,9 +59,13 @@ fn by_mode(mode: Mode) -> Option<Running> {
 
 /// On a bar along the top at the shipped size, with the shipped presets.
 fn widget() -> Nzxt {
-    let config = Config::default();
+    widget_of(&Config::default())
+}
+
+/// As [`widget`], with `config`'s settings.
+fn widget_of(config: &Config) -> Nzxt {
     let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
-    let symbols = Symbols::from_config(&config);
+    let symbols = Symbols::from_config(config);
     with_pen(|pen| Nzxt::new(&config.nzxt, &symbols, config.font.size, fit, pen.fonts))
 }
 
@@ -334,9 +338,7 @@ fn the_chips_switch_the_mode() {
     stand_in(Some(found(Some(at(30.0)), true, game)));
     assert_eq!(press(&w, chip(&w, Mode::PowerSaver)), Pressed::Redraw);
     assert_eq!(powermode::active(), Some(Mode::PowerSaver));
-    let scene = panel(&w, None);
-    let line = "Performance for game mode: pump and fan follow the liquid";
-    assert!(sums_up(&scene, &w, line));
+    assert!(sums_up(&panel(&w, None), &w, "Performance for game mode"));
     gamemode::set(false, gamemode::By::User);
 }
 
@@ -446,12 +448,54 @@ fn the_summary_says_what_each_device_follows() {
         summary(&preset, Mode::Balanced, &rgb, false),
         ["Lighting off", ""]
     );
+}
+
+/// Which the power mode's chips don't show. The two don't fit one line
+/// beside the Settings… button at the shipped size, so the mode takes the
+/// first, and the screen and the lighting give way to the cooling.
+#[test]
+fn while_the_game_mode_runs_a_preset_the_panel_names_its_mode_over_the_cooling() {
+    let mut preset = Config::default().nzxt.power_saver;
     preset.pump.source = NzxtSource::Cpu;
-    let game = summary(&preset, Mode::PowerSaver, &both, true);
+    preset.fan.source = NzxtSource::Cpu;
     assert_eq!(
-        game[0],
-        "Power saver for game mode: pump and fan follow the CPU"
+        summary(&preset, Mode::PowerSaver, &found(None, true, None), true),
+        ["Power saver for game mode", "Pump and fan follow the CPU"]
     );
+    powermode::stand_in();
+    let w = widget();
+    let game = Some(Running {
+        mode: Mode::Performance,
+        by: By::GameMode,
+    });
+    stand_in(Some(found(Some(at(30.0)), true, game)));
+    let scene = panel(&w, None);
+    assert!(sums_up(&scene, &w, "Performance for game mode"));
+    assert!(sums_up(&scene, &w, "Pump and fan follow the liquid"));
+}
+
+/// With `nzxt.control` off, as for another program, in place of the
+/// preset, which nothing applies: and no alert for access, which reading
+/// alone doesn't need.
+#[test]
+fn with_the_presets_off_the_panel_and_the_hover_say_so() {
+    powermode::stand_in();
+    let mut config = Config::default();
+    config.nzxt.control = false;
+    let w = widget_of(&config);
+    stand_in(Some(State {
+        denied: true,
+        ..found(Some(at(30.0)), true, None)
+    }));
+    let scene = panel(&w, None);
+    assert!(sums_up(&scene, &w, "Presets off"));
+    assert!(sums_up(
+        &scene,
+        &w,
+        "The devices keep what they were last set"
+    ));
+    let hover = w.hover(&Zoned::now()).unwrap();
+    assert_eq!(hover.figures().last(), Some(&("Preset", "Off")));
 }
 
 /// The settings' Pictures row, under the folder typed.

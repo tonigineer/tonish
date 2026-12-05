@@ -46,18 +46,19 @@ pub(crate) use kraken::{Speed, Status};
 pub(crate) use kraken::{interpolate, normalize, on_line};
 pub use reader::hand_back;
 pub(crate) use reader::{
-    By, GAME_MODE, ROUND as THUMBNAIL_ROUND, Running, State, Thumbnail, changed, follow,
-    forget_thumbnails, in_settings, kraken, mode_changed, running, state, thumbnails,
+    By, GAME_MODE, ROUND as THUMBNAIL_ROUND, Running, State, Thumbnail, Want, changed, follow,
+    forget_thumbnails, found, in_settings, kraken, mode_changed, rgb_missing, running, state,
+    thumbnails,
 };
 #[cfg(test)]
-pub(crate) use reader::{KrakenState, stand_in};
+pub(crate) use reader::{KrakenState, stand_in, wanted};
 
 pub const NAME: &str = "nzxt";
 
 /// What the settings' Pictures row says under its field: how many
 /// pictures the folder typed holds, or that there is no folder there.
 pub fn pictures_shows(text: &str) -> Result<String, String> {
-    let folder = crate::xdg::expand(text.trim()).ok_or("there is no home folder")?;
+    let folder = crate::xdg::setting(text).ok_or("there is no home folder")?;
     if !folder.is_dir() {
         return Err(format!("there is no folder {}", folder.display()));
     }
@@ -330,12 +331,18 @@ impl Nzxt {
         s.tile(left, right, SUMMARY, SUMMARY + TILE);
         let [b0, _] = self.button_box(p0);
         let room = b0.x - s.g(PAD) - (left + s.g(PAD));
-        let running = found.running.or_else(running);
-        let shown = running.map_or(Mode::Balanced, |r| r.mode);
-        let game = running.is_some_and(|r| r.by == By::GameMode);
-        let lines = summary(self.settings.preset(shown), shown, found, game);
+        let lines = if self.settings.control {
+            let running = found.running.or_else(running);
+            let shown = running.map_or(Mode::Balanced, |r| r.mode);
+            let game = running.is_some_and(|r| r.by == By::GameMode);
+            summary(self.settings.preset(shown), shown, found, game)
+        } else {
+            PRESETS_OFF.map(str::to_owned)
+        };
         for (k, line) in lines.iter().enumerate() {
-            let alert = found.denied && k == 1;
+            // tonish writes nothing with the presets off, which needs no
+            // access.
+            let alert = found.denied && k == 1 && self.settings.control;
             let (text, ink) = if alert {
                 (
                     "Needs access to the devices: see the book",
@@ -357,6 +364,10 @@ impl Nzxt {
     }
 }
 
+/// The panel's two lines where `nzxt.control` is off, in place of the
+/// running preset's.
+const PRESETS_OFF: [&str; 2] = ["Presets off", "The devices keep what they were last set"];
+
 /// Whether a press on the chip of `mode` switches to it: a mode `offered`
 /// that can be set, other than the `active` one.
 fn switches(mode: Mode, offered: &powermode::Offered, active: Mode) -> bool {
@@ -365,23 +376,21 @@ fn switches(mode: Mode, offered: &powermode::Offered, active: Mode) -> bool {
 
 /// What `preset` does, in two lines, for the devices `state` found: what
 /// the pump and the fan follow, then what the screen shows and the
-/// lighting; led by the `game` mode the preset runs for, where it runs
-/// for one, which the power mode's chips don't show.
+/// lighting. While the game mode runs it, with a Kraken, the first line
+/// names the mode it runs, which the power mode's chips don't show, and
+/// the cooling takes the second: the two don't fit one line beside the
+/// Settings… button at the shipped size.
 fn summary(preset: &NzxtPreset, mode: Mode, state: &State, game: bool) -> [String; 2] {
     let of = |source: NzxtSource| match source {
         NzxtSource::Liquid => "the liquid",
         NzxtSource::Cpu => "the CPU",
     };
     let (pump, fan) = (preset.pump.source, preset.fan.source);
-    let mut cooling = if pump == fan {
+    let cooling = if pump == fan {
         format!("Pump and fan follow {}", of(pump))
     } else {
         format!("Pump follows {}, fan {}", of(pump), of(fan))
     };
-    if game {
-        cooling[..1].make_ascii_lowercase();
-        cooling = format!("{} for {GAME_MODE}: {cooling}", mode.title());
-    }
     let screen = match preset.screen.show {
         NzxtShows::Liquid => "Screen shows the liquid".to_owned(),
         NzxtShows::Picture => format!("Screen shows {}", preset.screen.picture),
@@ -391,6 +400,7 @@ fn summary(preset: &NzxtPreset, mode: Mode, state: &State, game: bool) -> [Strin
         effect => format!("{} lighting", effect.title()),
     };
     match (state.kraken.is_some(), state.rgb) {
+        (true, _) if game => [format!("{} for {GAME_MODE}", mode.title()), cooling],
         (true, true) => [cooling, format!("{screen} · {lighting}")],
         (true, false) => [cooling, screen],
         // The lighting's line starts it, without the Kraken's before it.
@@ -520,11 +530,13 @@ impl Widget for Nzxt {
         .titled(kraken.name)
         .fact(Mark::Dot, Tone::Second, "Pump", speed(st.pump))
         .fact(Mark::Dot, Tone::Second, "Fan", speed(st.fan));
-        if let Some(r) = state.as_ref().and_then(|s| s.running) {
-            let preset = match r.by {
-                By::GameMode => format!("{} · {GAME_MODE}", r.mode.title()),
-                By::PowerMode | By::Fallback => r.mode.title().to_owned(),
-            };
+        let preset = match state.as_ref().and_then(|s| s.running) {
+            _ if !self.settings.control => Some("Off".to_owned()),
+            Some(r) if r.by == By::GameMode => Some(format!("{} · {GAME_MODE}", r.mode.title())),
+            Some(r) => Some(r.mode.title().to_owned()),
+            None => None,
+        };
+        if let Some(preset) = preset {
             h = h.fact(Mark::Dot, Tone::Faint, "Preset", preset);
         }
         Some(h)

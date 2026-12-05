@@ -5,6 +5,7 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 pub(crate) fn home() -> Option<PathBuf> {
     std::env::var_os("HOME")
@@ -21,6 +22,33 @@ pub(crate) fn expand(text: &str) -> Option<PathBuf> {
         }
         _ => Some(PathBuf::from(text)),
     }
+}
+
+/// The settings file's folder. The shell sets it once, as it reads the
+/// file, because the NZXT thread and the settings' window read paths the
+/// settings name and aren't told where the file is.
+static SETTINGS_FOLDER: OnceLock<PathBuf> = OnceLock::new();
+
+pub(crate) fn settings_read_from(file: &Path) {
+    if let Some(folder) = file.parent() {
+        let _ = SETTINGS_FOLDER.set(folder.to_owned());
+    }
+}
+
+/// `text` as a setting names a path: a leading `~` the home folder, and a
+/// relative path from `folder`, the settings file's, so that it means the
+/// same whichever folder tonish was started in.
+pub(crate) fn in_folder(text: &str, folder: Option<&Path>) -> Option<PathBuf> {
+    let path = expand(text.trim())?;
+    Some(match folder {
+        Some(f) if path.is_relative() => f.join(path),
+        _ => path,
+    })
+}
+
+/// [`in_folder`], from the settings file tonish read.
+pub(crate) fn setting(text: &str) -> Option<PathBuf> {
+    in_folder(text, SETTINGS_FOLDER.get().map(PathBuf::as_path))
 }
 
 pub(crate) fn config_home() -> Option<PathBuf> {
@@ -172,6 +200,21 @@ mod tests {
         let spec = [PathBuf::from("/usr/local/share"), "/usr/share".into()];
         assert_eq!(list(""), spec);
         assert_eq!(dirs(None), spec);
+    }
+
+    /// So that it means the same whichever folder tonish was started in,
+    /// as the wallpaper's does; `~` and an absolute path stay as they are.
+    #[test]
+    fn a_relative_path_in_a_setting_is_from_the_settings_folder() {
+        let folder = Path::new("/home/u/.config/tonish");
+        let pictures = Some(folder.join("pictures"));
+        assert_eq!(in_folder("pictures", Some(folder)), pictures);
+        let home = home().unwrap().join("Pictures/nzxt");
+        assert_eq!(in_folder(" ~/Pictures/nzxt ", Some(folder)), Some(home));
+        let absolute = Some(PathBuf::from("/data/nzxt"));
+        assert_eq!(in_folder("/data/nzxt", Some(folder)), absolute);
+        settings_read_from(&folder.join("config.luau"));
+        assert_eq!(setting("pictures"), pictures);
     }
 
     #[test]

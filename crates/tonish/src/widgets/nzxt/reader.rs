@@ -1,18 +1,25 @@
-//! The NZXT devices, on a thread of its own, which starts the first time a
-//! bar holds the widget, its panel shows or the settings show its pictures.
-//! Every `nzxt.sample` seconds it reads the Kraken and has the devices
-//! follow the preset of the power mode that is active, or of the one
-//! `gamemode.nzxt` names while the game mode is on, writing only what
+//! The NZXT devices, on a thread of its own, which starts at tonish's start
+//! while `nzxt.control` is on, the first time a bar holds the widget or its
+//! panel shows otherwise, or as the settings show its pictures. It has the
+//! devices follow the preset of the power mode that is active, or of the
+//! one `gamemode.nzxt` names while the game mode is on, writing only what
 //! differs from what it last wrote: a change of the settings, of the mode
-//! or of the game mode reaches the devices at the next reading, which each
-//! wakes the thread for at once. A CPU curve's duty follows the CPU at each
-//! reading in the same way. After a resume, or once a device is found
-//! again, everything is written anew, since after a resume the kernel's
-//! driver only sets the Kraken's polling again (`kraken3_reset_resume`).
+//! or of the game mode reaches the devices at once, as it wakes the thread.
+//! After a resume, or once a device is found again, everything is written
+//! anew, since after a resume the kernel's driver only sets the Kraken's
+//! polling again (`kraken3_reset_resume`).
 //!
-//! A device is looked for while none is found, and again after a change,
-//! a resume or a failed write, which is how one plugged in later or
-//! plugged in again under another node is found.
+//! How often it reads the devices follows what wants them, as [`Want`]
+//! has it: every `nzxt.sample` seconds for the widget, and for the presets
+//! alone only where a curve follows the CPU, whose duty is set at each
+//! reading, or the settings show the readings. A liquid curve runs on the
+//! Kraken by itself.
+//!
+//! A device is looked for at the start, after a change, a resume or a
+//! failed write, and while the widget wants it at every reading, which is
+//! how one plugged in later or plugged in again under another node is
+//! found. The presets alone don't look on a timer, which a machine without
+//! NZXT devices would pay for in every `nzxt.sample`.
 
 use std::collections::{HashSet, VecDeque};
 use std::fs;
@@ -160,8 +167,9 @@ static PANEL_CHANGED: AtomicBool = AtomicBool::new(false);
 static PANEL: AtomicBool = AtomicBool::new(false);
 static SETTINGS: AtomicBool = AtomicBool::new(false);
 static START: Once = Once::new();
+static SLEEPS: Once = Once::new();
 static JOBS: Mutex<Jobs> = Mutex::new(Jobs {
-    settings: None,
+    want: Want::Nothing,
     changed: false,
     resumed: false,
     thumbnails: false,
@@ -172,11 +180,9 @@ static WAKE: Condvar = Condvar::new();
 static HAND_BACK: Mutex<Option<(PathBuf, Vec<Report>)>> = Mutex::new(None);
 
 struct Jobs {
-    /// The settings of the bar that holds the widget, or of the monitor
-    /// its panel shows on; none while nothing wants it.
-    settings: Option<NzxtSettings>,
-    /// The settings, the power mode or the game mode changed since the last
-    /// reading.
+    want: Want,
+    /// What is wanted, the settings, the power mode or the game mode
+    /// changed since the last reading.
     changed: bool,
     /// The machine woke from a sleep.
     resumed: bool,
@@ -184,20 +190,66 @@ struct Jobs {
     thumbnails: bool,
 }
 
-/// Has the thread follow `settings`, and starts it where there are some,
-/// as while a bar holds the widget or its panel shows. Without them, it
-/// hands the Kraken its liquid curves and rests.
-pub(crate) fn follow(settings: Option<&NzxtSettings>) {
+/// How much of the devices tonish follows, with the settings it follows
+/// them by, as the shell chooses.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Want {
+    /// The thread hands the Kraken its liquid curves and lets the devices
+    /// go.
+    Nothing,
+    /// The presets alone, while no bar holds the widget: applied as they,
+    /// the power mode or the game mode change, after a sleep and as a
+    /// device is found, and read only for a curve on the CPU or the
+    /// settings' NZXT part.
+    Presets(NzxtSettings),
+    /// The readings too, every `nzxt.sample` seconds, for the bar and the
+    /// panel.
+    Readings(NzxtSettings),
+}
+
+impl Want {
+    fn settings(&self) -> Option<&NzxtSettings> {
+        match self {
+            Want::Nothing => None,
+            Want::Presets(s) | Want::Readings(s) => Some(s),
+        }
+    }
+}
+
+/// How long after a reading the next is due, none where no reading is due
+/// before something changes: for the presets alone, a reading only sets a
+/// curve on the CPU, the one the Kraken can't follow by itself, or shows
+/// the settings' NZXT part the readings, and with no device `found` there
+/// is nothing to read.
+fn every(want: &Want, found: bool, follows_cpu: bool, shown: bool) -> Option<Duration> {
+    let sample = |s: &NzxtSettings| Duration::from_secs_f32(s.sample);
+    match want {
+        Want::Nothing => None,
+        Want::Presets(s) => (found && (follows_cpu || shown)).then(|| sample(s)),
+        Want::Readings(s) => Some(sample(s)),
+    }
+}
+
+/// Has the thread follow the devices as `want` says, and starts it where
+/// anything is wanted.
+pub(crate) fn follow(want: Want) {
+    let wanted = !matches!(want, Want::Nothing);
     let mut jobs = lock(&JOBS);
-    if jobs.settings.as_ref() != settings {
-        jobs.settings = settings.cloned();
+    if jobs.want != want {
+        jobs.want = want;
         jobs.changed = true;
         WAKE.notify_one();
     }
     drop(jobs);
-    if settings.is_some() {
+    if wanted {
         start();
     }
+}
+
+/// What the thread follows now, for the tests, whose thread never starts.
+#[cfg(test)]
+pub(crate) fn wanted() -> Want {
+    lock(&JOBS).want.clone()
 }
 
 /// The power mode or the game mode changed, which may change the preset
@@ -218,9 +270,25 @@ pub(crate) fn kraken() -> bool {
     lock(&STATE).as_ref().is_some_and(|s| s.kraken.is_some())
 }
 
-/// Whether what the bar shows changed since this was last asked, or what
-/// the panel and the settings show while they do, which the shell asks
-/// after each nudge, to draw the widget again.
+/// Whether the thread looked for the devices and found no RGB Controller:
+/// not while it rests, as with the presets off and no widget, when
+/// nothing is known of the devices.
+pub(crate) fn rgb_missing() -> bool {
+    lock(&STATE).as_ref().is_some_and(|s| s.looked && !s.rgb)
+}
+
+/// Whether the thread found a Kraken or an RGB Controller, whose presets
+/// follow the power mode.
+pub(crate) fn found() -> bool {
+    lock(&STATE)
+        .as_ref()
+        .is_some_and(|s| s.kraken.is_some() || s.rgb)
+}
+
+/// Whether what the bar shows or the devices found changed since this was
+/// last asked, or what the panel and the settings show while they do, which
+/// the shell asks after each nudge, to draw the widget again and follow the
+/// power mode for the devices.
 pub(crate) fn changed() -> bool {
     let bar = BAR_CHANGED.swap(false, Ordering::Relaxed);
     let panel = PANEL_CHANGED.swap(false, Ordering::Relaxed);
@@ -230,13 +298,24 @@ pub(crate) fn changed() -> bool {
 /// Whether the panel shows, for which the thread reads the CPU's
 /// temperature too.
 pub(crate) fn panel(shows: bool) {
-    PANEL.store(shows, Ordering::Relaxed);
+    shown_now(&PANEL, shows);
 }
 
 /// Whether the settings show the NZXT part, whose curves mark the CPU's
-/// temperature too.
+/// temperature too, and which the presets alone are read for.
 pub(crate) fn in_settings(shows: bool) {
-    SETTINGS.store(shows, Ordering::Relaxed);
+    shown_now(&SETTINGS, shows);
+}
+
+/// Wakes the thread only as `flag` changes, since the panel says it shows
+/// at every frame and the settings at every layout. The lock is taken
+/// before the wake, so that it can't come between the thread's look at
+/// the flags and its wait, and be lost.
+fn shown_now(flag: &AtomicBool, shows: bool) {
+    if flag.swap(shows, Ordering::Relaxed) != shows {
+        let _jobs = lock(&JOBS);
+        WAKE.notify_one();
+    }
 }
 
 /// Whether the panel or the settings' NZXT part shows.
@@ -343,6 +422,8 @@ fn publish(next: State) {
     if state.as_ref() == Some(&next) {
         return;
     }
+    // With the RGB Controller, which the bar doesn't show, but which the
+    // shell follows the power mode for, as it does a Kraken.
     let shown = |s: Option<&State>| {
         s.map(|s| {
             let kraken = s.kraken.as_ref();
@@ -350,6 +431,7 @@ fn publish(next: State) {
                 kraken.map(|k| k.status.map(|st| st.liquid.round() as i32)),
                 s.looked,
                 s.running,
+                s.rgb,
             )
         })
     };
@@ -377,8 +459,17 @@ fn start() {
     if cfg!(test) {
         return;
     }
-    START.call_once(|| {
-        sync::spawn("nzxt", "the NZXT devices", work);
+    START.call_once(|| sync::spawn("nzxt", "the NZXT devices", work));
+}
+
+/// Starts following sleeps once a device is found rather than with the
+/// thread, which runs on machines without NZXT devices too: a system-bus
+/// connection and a thread would follow sleeps there for nothing.
+fn follow_sleeps() {
+    if cfg!(test) {
+        return;
+    }
+    SLEEPS.call_once(|| {
         sync::spawn("nzxt sleep", "the NZXT presets after a sleep", follow_sleep);
     });
 }
@@ -423,26 +514,30 @@ fn follow_sleep() {
 
 /// What one round of the thread has to do.
 struct Round {
-    settings: Option<NzxtSettings>,
+    want: Want,
+    /// A reading is due, as [`every`] has it.
+    due: bool,
     changed: bool,
     resumed: bool,
     thumbnails: bool,
 }
 
-/// Waits until a reading is due, `nzxt.sample` seconds after `read_at`, or
-/// another job comes; not at all where the thread is `holding` devices that
+/// Waits until a reading is due after `read_at`, as [`every`] has it for
+/// the devices `found` and a running curve that `follows_cpu`, or another
+/// job comes; not at all where the thread holds devices `found` that
 /// nothing wants, so that it lets them go.
-fn next(read_at: Option<Instant>, holding: bool) -> Round {
+fn next(read_at: Option<Instant>, found: bool, follows_cpu: bool) -> Round {
     let mut jobs = lock(&JOBS);
     loop {
-        let every = (jobs.settings.as_ref()).map(|s| Duration::from_secs_f32(s.sample));
+        let every = every(&jobs.want, found, follows_cpu, shown());
         let left = every
             .map(|every| read_at.map_or(Duration::ZERO, |at| every.saturating_sub(at.elapsed())));
         let due = left.is_some_and(|left| left.is_zero());
-        let rest = jobs.settings.is_none() && holding;
+        let rest = matches!(jobs.want, Want::Nothing) && found;
         if due || rest || jobs.changed || jobs.resumed || jobs.thumbnails {
             return Round {
-                settings: jobs.settings.clone(),
+                want: jobs.want.clone(),
+                due,
                 changed: std::mem::take(&mut jobs.changed),
                 resumed: std::mem::take(&mut jobs.resumed),
                 thumbnails: std::mem::take(&mut jobs.thumbnails),
@@ -455,7 +550,7 @@ fn next(read_at: Option<Instant>, holding: bool) -> Round {
 fn work() {
     let mut thread = Thread::new(Path::new("/"), Machine);
     loop {
-        let round = next(thread.read_at, thread.devices.any());
+        let round = next(thread.read_at, thread.devices.any(), thread.follows_cpu);
         thread.round(round);
     }
 }
@@ -495,6 +590,9 @@ struct Thread<N> {
     cpu: Cpu,
     /// When the devices were last read, none while nothing wants them.
     read_at: Option<Instant>,
+    /// Whether the preset that ran at the last reading has a curve on the
+    /// CPU, which the presets alone are read for.
+    follows_cpu: bool,
 }
 
 impl<N: Nodes> Thread<N> {
@@ -505,6 +603,7 @@ impl<N: Nodes> Thread<N> {
             devices: Devices::default(),
             cpu: Cpu::default(),
             read_at: None,
+            follows_cpu: false,
         }
     }
 
@@ -512,7 +611,7 @@ impl<N: Nodes> Thread<N> {
         if round.thumbnails {
             make_thumbnails();
         }
-        let Some(settings) = round.settings else {
+        let Some(settings) = round.want.settings() else {
             self.devices.rest(&self.nodes);
             self.read_at = None;
             return;
@@ -522,21 +621,27 @@ impl<N: Nodes> Thread<N> {
             devices.forget();
         }
         let lost = std::mem::take(&mut devices.lost);
-        if round.changed || round.resumed || lost || !devices.any() {
+        // Not at every round while none is found, but at every reading: the
+        // presets alone have none due without a device.
+        if round.changed || round.resumed || lost || (round.due && !devices.any()) {
             devices.find(&self.root);
+            if devices.any() {
+                follow_sleeps();
+            }
         }
-        let every = Duration::from_secs_f32(settings.sample);
-        let due =
-            self.read_at.is_none_or(|at| at.elapsed() >= every) || round.changed || round.resumed;
-        if !due {
+        if !(round.due || round.changed || round.resumed) {
             return;
         }
         self.read_at = Some(Instant::now());
-        let running = running();
+        if !settings.control {
+            devices.let_go(&self.nodes);
+        }
+        let running = running().filter(|_| settings.control);
         let preset = running.map(|r| settings.preset(r.mode));
         let follows_cpu = (preset.iter())
             .flat_map(|p| [&p.pump, &p.fan])
             .any(|c| c.source == NzxtSource::Cpu);
+        self.follows_cpu = follows_cpu;
         let cpu_now = (follows_cpu || shown())
             .then(|| self.cpu.read(&self.root))
             .flatten();
@@ -564,7 +669,7 @@ impl<N: Nodes> Thread<N> {
         let (Some(running), Some(preset)) = (running, preset) else {
             return;
         };
-        let unsent = devices.apply(&self.nodes, &settings, running, preset, cpu_now);
+        let unsent = devices.apply(&self.nodes, settings, running, preset, cpu_now);
         if let Some(why) = unsent {
             state.unsent = why;
         }
@@ -694,15 +799,33 @@ impl Devices {
         }
     }
 
-    /// Nothing wants the devices: the Kraken gets its liquid curves back
-    /// where it follows the CPU, and the devices are let go.
-    fn rest(&mut self, nodes: &impl Nodes) {
+    /// The presets are off: the Kraken gets its liquid curves back where it
+    /// follows the CPU, as tonish quits, so that a flat curve can't hold
+    /// its duty while the CPU heats. Every device is written anew once they
+    /// are on again, since another program may set it meanwhile.
+    fn let_go(&mut self, nodes: &impl Nodes) {
+        for d in [&mut self.kraken, &mut self.rgb].into_iter().flatten() {
+            if d.written.running.is_some() {
+                info!(model = %d.found.model.name, "nzxt presets off");
+            }
+            d.written = Written::default();
+        }
         give_back(nodes);
+    }
+
+    /// Nothing wants the devices: the presets are off, and the devices are
+    /// let go. The shell is told, so that the power mode's reader stops
+    /// following the daemon for them.
+    fn rest(&mut self, nodes: &impl Nodes) {
+        self.let_go(nodes);
         *self = Devices {
             warned: std::mem::take(&mut self.warned),
             ..Devices::default()
         };
-        *lock(&STATE) = None;
+        let had = lock(&STATE).take().is_some();
+        if had {
+            tell(true);
+        }
     }
 
     /// The Kraken's status, from the kernel's hwmon where its driver is
@@ -898,7 +1021,7 @@ fn apply_kraken<N: Nodes>(
         debug!(brightness = screen.0, turns, "nzxt screen written");
         d.written.screen = Some(screen);
     }
-    let folder = crate::xdg::expand(&settings.pictures).unwrap_or_default();
+    let folder = crate::xdg::setting(&settings.pictures).unwrap_or_default();
     let shows = match preset.screen.show {
         NzxtShows::Picture if !preset.screen.picture.is_empty() => {
             Shows::Picture(folder.join(&preset.screen.picture), turns)
@@ -946,6 +1069,12 @@ fn send_picture<N: Nodes>(
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
     let tried = (|| -> Result<(), String> {
+        // Rather than the system's "No such file or directory", which names
+        // no file, in the settings.
+        if !path.is_file() {
+            let folder = path.parent().unwrap_or(path);
+            return Err(format!("{name} isn't in {}", folder.display()));
+        }
         if found.model.product == models::KRAKEN_2023 {
             let [major, ..] = kraken::firmware(hid).map_err(|e| e.to_string())?;
             if major == 2 {
@@ -1068,24 +1197,30 @@ mod tests {
         Config::default().nzxt
     }
 
-    /// A reading due, as every `nzxt.sample` seconds.
-    fn read(thread: &mut Thread<&Machine>, settings: &NzxtSettings) {
-        thread.read_at = None;
-        thread.round(Round {
-            settings: Some(settings.clone()),
+    /// A round for `want` with nothing to do, which a test gives its job.
+    fn nothing(want: Want) -> Round {
+        Round {
+            want,
+            due: false,
             changed: false,
             resumed: false,
             thumbnails: false,
+        }
+    }
+
+    /// A reading due, as every `nzxt.sample` seconds for the widget.
+    fn read(thread: &mut Thread<&Machine>, settings: &NzxtSettings) {
+        thread.round(Round {
+            due: true,
+            ..nothing(Want::Readings(settings.clone()))
         });
     }
 
     /// A change of the settings or of the mode.
     fn changed(thread: &mut Thread<&Machine>, settings: &NzxtSettings) {
         thread.round(Round {
-            settings: Some(settings.clone()),
             changed: true,
-            resumed: false,
-            thumbnails: false,
+            ..nothing(Want::Readings(settings.clone()))
         });
     }
 
@@ -1255,10 +1390,8 @@ mod tests {
         changed(&mut thread, &settings);
         kraken.borrow_mut().written.clear();
         thread.round(Round {
-            settings: Some(settings.clone()),
-            changed: false,
             resumed: true,
-            thumbnails: false,
+            ..nothing(Want::Readings(settings.clone()))
         });
         let k = kraken.borrow();
         let pump = kraken::duties(&settings.balanced.pump.liquid, PUMP_LEAST);
@@ -1350,10 +1483,8 @@ mod tests {
         read(&mut thread, &settings);
         kraken.borrow_mut().written.clear();
         thread.round(Round {
-            settings: None,
             changed: true,
-            resumed: false,
-            thumbnails: false,
+            ..nothing(Want::Nothing)
         });
         assert_eq!(curves(&kraken.borrow(), [1, 1, 0]), [liquid]);
         assert!(!thread.devices.any());
@@ -1429,21 +1560,13 @@ mod tests {
         );
     }
 
-    /// Said in the settings until the next is sent; the Kraken 2023 whose
+    /// Said in the settings until the next is sent: the Kraken 2023 whose
     /// firmware 2 takes pictures in a protocol tonish doesn't speak is
     /// sent none.
     #[test]
     fn a_picture_that_can_t_be_sent_says_why() {
         powermode::stand_in();
-        let m = Machine::new("nzxt-unsent");
-        m.kraken(9, KRAKEN, Some(STATUS));
         let folder = crate::testing::Folder::new("nzxt-unsent-folder");
-        let mut thread = Thread::new(m.root(), &m);
-        changed(&mut thread, &showing(&folder, "gone.png"));
-        let unsent = state().unwrap().unsent.unwrap();
-        assert!(unsent.contains("No such file"), "{unsent}");
-        assert!(m.bulk.borrow().is_empty());
-
         let m = Machine::new("nzxt-firmware-2");
         m.kraken(9, models::KRAKEN_2023, Some(STATUS));
         let png = crate::testing::png_of((1, 1), png::ColorType::Rgba, 4, &[[9; 4]]);
@@ -1452,6 +1575,22 @@ mod tests {
         changed(&mut thread, &showing(&folder, "one.png"));
         let unsent = state().unwrap().unsent.unwrap();
         assert!(unsent.contains("firmware 2"), "{unsent}");
+        assert!(m.bulk.borrow().is_empty());
+    }
+
+    /// Rather than the system's "No such file or directory", which names
+    /// neither the picture nor where it was looked for.
+    #[test]
+    fn a_missing_picture_is_named_with_its_folder() {
+        powermode::stand_in();
+        let m = Machine::new("nzxt-missing");
+        m.kraken(9, KRAKEN, Some(STATUS));
+        let folder = crate::testing::Folder::new("nzxt-missing-folder");
+        let mut thread = Thread::new(m.root(), &m);
+        changed(&mut thread, &showing(&folder, "gone.png"));
+        let unsent = state().unwrap().unsent.unwrap();
+        let want = format!("gone.png isn't in {}", folder.path().display());
+        assert_eq!(unsent, want);
         assert!(m.bulk.borrow().is_empty());
     }
 
@@ -1476,10 +1615,8 @@ mod tests {
         thumbnails(folder.path(), Some(8));
         let mut thread = Thread::new(m.root(), &m);
         thread.round(Round {
-            settings: None,
-            changed: false,
-            resumed: false,
             thumbnails: true,
+            ..nothing(Want::Nothing)
         });
         let made = thumbnails(folder.path(), Some(8));
         let middle = |t: &Thumbnail| {
@@ -1535,6 +1672,181 @@ mod tests {
         gamemode::configure(&settings);
         gamemode::set(true, gamemode::By::User);
         assert_eq!(running().map(|r| r.mode), Some(Mode::Performance));
+    }
+
+    fn sample(settings: &NzxtSettings) -> Option<Duration> {
+        Some(Duration::from_secs_f32(settings.sample))
+    }
+
+    /// For the bar and the panel, whatever the preset, and while no device
+    /// is found too, since a reading is when the widget looks for one
+    /// plugged in later.
+    #[test]
+    fn with_the_widget_the_thread_reads_every_sample() {
+        let settings = settings();
+        let want = Want::Readings(settings.clone());
+        for (found, follows_cpu, shown) in [(true, false, false), (false, false, false)] {
+            let every = every(&want, found, follows_cpu, shown);
+            assert_eq!(every, sample(&settings), "found {found}");
+        }
+    }
+
+    /// The Kraken runs a liquid curve by itself: the preset is written as
+    /// the Kraken is found, and then nothing is due until something
+    /// changes.
+    #[test]
+    fn without_the_widget_a_preset_on_the_liquid_reads_nothing_until_a_change() {
+        powermode::stand_in();
+        let m = Machine::new("nzxt-presets-liquid");
+        let kraken = m.kraken(9, KRAKEN, Some(STATUS));
+        let want = Want::Presets(settings());
+        let mut thread = Thread::new(m.root(), &m);
+        thread.round(Round {
+            changed: true,
+            ..nothing(want.clone())
+        });
+        assert!(!kraken.borrow().written.is_empty(), "applied");
+        let every = every(&want, thread.devices.any(), thread.follows_cpu, false);
+        assert_eq!(every, None);
+    }
+
+    /// Only tonish can set a CPU curve's duty, which it does at each
+    /// reading.
+    #[test]
+    fn without_the_widget_a_curve_on_the_cpu_reads_every_sample() {
+        powermode::stand_in();
+        let m = Machine::new("nzxt-presets-cpu");
+        let kraken = m.kraken(9, KRAKEN, Some(STATUS));
+        let settings = on_the_cpu();
+        let want = Want::Presets(settings.clone());
+        let mut thread = Thread::new(m.root(), &m);
+        m.cpu(50.0);
+        thread.round(Round {
+            changed: true,
+            ..nothing(want.clone())
+        });
+        let every = every(&want, thread.devices.any(), thread.follows_cpu, false);
+        assert_eq!(every, sample(&settings));
+        m.cpu(80.0);
+        thread.round(Round {
+            due: true,
+            ..nothing(want)
+        });
+        assert_eq!(flat_duty(&kraken.borrow()), [53, 67]);
+    }
+
+    /// Whose curves mark the temperatures now and the duties the Kraken
+    /// reports, while it shows alone.
+    #[test]
+    fn the_settings_nzxt_part_reads_every_sample_while_it_shows() {
+        let settings = settings();
+        let want = Want::Presets(settings.clone());
+        assert_eq!(every(&want, true, false, shown()), None);
+        in_settings(true);
+        assert_eq!(every(&want, true, false, shown()), sample(&settings));
+        in_settings(false);
+        assert_eq!(every(&want, true, false, shown()), None);
+    }
+
+    /// tonish runs on machines without NZXT devices too, which a search at
+    /// every `nzxt.sample` would cost for nothing: one plugged in later is
+    /// looked for at the next change, as a save of the settings, or a wake.
+    #[test]
+    fn without_a_device_the_presets_set_no_timer() {
+        powermode::stand_in();
+        let m = Machine::new("nzxt-presets-none");
+        let want = Want::Presets(on_the_cpu());
+        let mut thread = Thread::new(m.root(), &m);
+        thread.round(Round {
+            changed: true,
+            ..nothing(want.clone())
+        });
+        assert!(state().unwrap().looked);
+        assert_eq!(every(&want, thread.devices.any(), true, true), None);
+        m.kraken(9, KRAKEN, Some(STATUS));
+        thread.round(Round {
+            thumbnails: true,
+            ..nothing(want.clone())
+        });
+        assert!(!thread.devices.any(), "looked for on a change alone");
+        thread.round(Round {
+            resumed: true,
+            ..nothing(want)
+        });
+        assert!(thread.devices.any());
+    }
+
+    /// As a Kraken does, though the bar shows nothing of it: the shell
+    /// follows the power mode for it.
+    #[test]
+    fn an_rgb_controller_found_later_wakes_the_shell() {
+        let m = Machine::new("nzxt-rgb-later");
+        let want = Want::Presets(settings());
+        let mut thread = Thread::new(m.root(), &m);
+        thread.round(Round {
+            changed: true,
+            ..nothing(want.clone())
+        });
+        super::changed();
+        m.rgb(10, RGB);
+        thread.round(Round {
+            changed: true,
+            ..nothing(want)
+        });
+        assert!(super::changed());
+    }
+
+    /// `settings` with the presets off, as for another program.
+    fn off(settings: &NzxtSettings) -> NzxtSettings {
+        NzxtSettings {
+            control: false,
+            ..settings.clone()
+        }
+    }
+
+    /// So that the droplet rests, rather than take the colour of a preset
+    /// that nothing applies. The devices are read all the same.
+    #[test]
+    fn with_control_off_the_running_preset_is_none() {
+        powermode::stand_in();
+        let m = Machine::new("nzxt-control-off");
+        let kraken = m.kraken(9, KRAKEN, Some(STATUS));
+        let mut thread = Thread::new(m.root(), &m);
+        changed(&mut thread, &off(&settings()));
+        let state = state().unwrap();
+        assert_eq!(state.running, None);
+        assert_eq!(state.kraken.and_then(|k| k.status), Some(STATUS));
+        assert!(kraken.borrow().written.is_empty());
+    }
+
+    /// Turned off while a CPU curve runs, the Kraken gets its liquid curve
+    /// back, once, as tonish quits, and nothing more is written until the
+    /// presets are on again, when everything is written anew, since
+    /// another program may have set it meanwhile.
+    #[test]
+    fn with_control_off_nothing_is_written_and_the_liquid_curves_go_back() {
+        powermode::stand_in();
+        let m = Machine::new("nzxt-control-hand-back");
+        let kraken = m.kraken(9, KRAKEN, Some(STATUS));
+        let rgb = m.rgb(10, RGB);
+        let settings = on_the_cpu();
+        let mut thread = Thread::new(m.root(), &m);
+        m.cpu(50.0);
+        changed(&mut thread, &settings);
+        kraken.borrow_mut().written.clear();
+        rgb.borrow_mut().written.clear();
+        changed(&mut thread, &off(&settings));
+        let liquid = kraken::duties(&settings.balanced.pump.liquid, PUMP_LEAST);
+        assert_eq!(curves(&kraken.borrow(), [1, 1, 0]), [liquid]);
+        m.cpu(80.0);
+        read(&mut thread, &off(&settings));
+        assert_eq!(kraken.borrow().written.len(), 1, "once");
+        assert!(rgb.borrow().written.is_empty());
+        kraken.borrow_mut().written.clear();
+        changed(&mut thread, &settings);
+        let pump = curves(&kraken.borrow(), [1, 1, 0]);
+        assert!(pump.len() == 1 && pump[0] != liquid, "the CPU's curve");
+        assert!(!rgb.borrow().written.is_empty(), "the lighting again");
     }
 
     /// What the log is sent, kept for a test to read.

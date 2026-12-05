@@ -30,6 +30,10 @@ pub struct NzxtSettings {
     /// how the cooler is mounted.
     #[serde(deserialize_with = "nzxt_orientation")]
     pub orientation: f32,
+    /// Whether tonish sets the devices by the presets, whether or not a bar
+    /// holds the widget. Off leaves them to another program, and the widget
+    /// only reads them.
+    pub control: bool,
     pub power_saver: NzxtPreset,
     pub balanced: NzxtPreset,
     pub performance: NzxtPreset,

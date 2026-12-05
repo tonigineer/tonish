@@ -6,6 +6,7 @@
 use super::super::areas::{Board, Control, Group, Row, group, place};
 use super::look::look_group;
 use crate::changes::Value;
+use crate::config::Config;
 use crate::widgets::powermode::Mode;
 
 /// The holds power-profiles-daemon takes, by the words the chips show and
@@ -30,13 +31,14 @@ fn command(t: &str) -> Result<String, String> {
     })
 }
 
-/// Whether row `path` sets what this machine lacks: Hyprland's looks
-/// outside Hyprland, and the NZXT preset without a Kraken. The window
-/// leaves it out, as it does a row whose `when` says it doesn't apply, but
-/// it hangs on no other row, which `when` would set it in under.
-pub(in crate::settings) fn lacking(path: &str) -> bool {
+/// Whether row `path` sets what would do nothing here: Hyprland's looks
+/// outside Hyprland, and the NZXT preset without a Kraken or with
+/// `nzxt.control` off. The window leaves it out, as it does a row whose
+/// `when` says it doesn't apply, but it hangs on no other row, which
+/// `when` would set it in under.
+pub(in crate::settings) fn lacking(path: &str, config: &Config) -> bool {
     match path {
-        "gamemode.nzxt" => !crate::widgets::nzxt::kraken(),
+        "gamemode.nzxt" => !config.nzxt.control || !crate::widgets::nzxt::kraken(),
         _ => path.starts_with("gamemode.hyprland.") && !crate::hyprland::present(),
     }
 }

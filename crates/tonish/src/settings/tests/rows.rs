@@ -99,13 +99,9 @@ fn the_hyprland_rows_show_only_under_hyprland() {
     }
 }
 
-#[test]
-fn the_nzxt_row_shows_only_with_a_kraken() {
+/// A Kraken, as though the NZXT thread had found one.
+fn kraken_found() {
     use crate::widgets::nzxt::{self, KrakenState, State};
-    let config = Config::default();
-    let (area, part) = place("gamemode.nzxt");
-    let mut s = showing(area, part, &config);
-    assert!(s.placed(FLOATING, "gamemode.nzxt").is_none());
     let kraken = KrakenState {
         name: "Kraken 2023",
         side: 240,
@@ -116,9 +112,32 @@ fn the_nzxt_row_shows_only_with_a_kraken() {
         kraken: Some(kraken),
         ..State::default()
     }));
+}
+
+#[test]
+fn the_nzxt_row_shows_only_with_a_kraken() {
+    let config = Config::default();
+    let (area, part) = place("gamemode.nzxt");
+    let mut s = showing(area, part, &config);
+    assert!(s.placed(FLOATING, "gamemode.nzxt").is_none());
+    kraken_found();
     s.take(&config);
     let p = s.placed(FLOATING, "gamemode.nzxt").expect("with a Kraken");
     assert_eq!(p.indent, 0.0, "it hangs on no other row");
+}
+
+/// Where it would do nothing. The switch is in the NZXT part, and the row
+/// hangs on no row of its own part.
+#[test]
+fn the_game_mode_s_nzxt_preset_row_hides_with_control_off() {
+    kraken_found();
+    let mut config = Config::default();
+    let (area, part) = place("gamemode.nzxt");
+    let mut s = showing(area, part, &config);
+    assert!(s.placed(FLOATING, "gamemode.nzxt").is_some());
+    config.nzxt.control = false;
+    s.take(&config);
+    assert!(s.placed(FLOATING, "gamemode.nzxt").is_none());
 }
 
 /// The launcher's label for what it runs, which hangs on whether it runs

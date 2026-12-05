@@ -186,7 +186,7 @@ pub(super) fn preset_of(path: &str) -> Option<Mode> {
 }
 
 fn folder(settings: &NzxtSettings) -> std::path::PathBuf {
-    crate::xdg::expand(&settings.pictures).unwrap_or_default()
+    crate::xdg::setting(&settings.pictures).unwrap_or_default()
 }
 
 /// The room what a row says takes under its label, as the layout gives it.
@@ -673,8 +673,9 @@ impl Settings {
                     NzxtSource::Cpu => state.as_ref().and_then(|s| s.cpu),
                 };
                 // The device runs the curve of the preset in force alone, and
-                // none where it refuses tonish's writes.
+                // none where it refuses tonish's writes or the presets are off.
                 let runs = (self.presets.running).is_some_and(|r| r.mode == mode)
+                    && config.nzxt.control
                     && state.as_ref().is_some_and(|s| !s.denied);
                 let reported = status.filter(|_| runs).map(|st| match channel {
                     Channel::Pump => st.pump.duty,
@@ -764,13 +765,16 @@ impl Settings {
             Some(devices::By::GameMode) => format!("Running now: {}", devices::GAME_MODE),
             _ => "Running now".to_owned(),
         };
-        card.write(
-            &mark,
-            card.at(x, under),
-            Align::Middle,
-            size,
-            card.accent(0.9),
-        );
+        // With the presets off, none runs.
+        if config.nzxt.control {
+            card.write(
+                &mark,
+                card.at(x, under),
+                Align::Middle,
+                size,
+                card.accent(0.9),
+            );
+        }
         let (say, alert) = match state {
             Some(s) if s.denied => ("Needs access to the devices: see the book", true),
             Some(s) if s.looked && s.kraken.is_none() && !s.rgb => ("No NZXT device found", false),

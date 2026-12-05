@@ -19,6 +19,19 @@ fn a_toggle_and_a_choice_change_their_setting_at_a_press() {
     assert_eq!(press(&mut s, at, &config), vertical);
 }
 
+/// At the top of the NZXT part's Presets group, where off leaves the
+/// devices to another program.
+#[test]
+fn run_the_presets_sets_nzxt_control() {
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    let at = control(&mut s, "nzxt.control");
+    let off = Response::Change(vec![("nzxt.control", Value::Bool(false))]);
+    assert_eq!(press(&mut s, at, &config), off);
+    (row("nzxt.control").set)(&mut config, &Value::Bool(false));
+    assert!(!config.nzxt.control);
+}
+
 /// Each of its three segments sets its style, which the row then reads
 /// back from the settings, so that the segment chosen shows lit: Drop's
 /// last, which a press on changes nothing while it is the style.

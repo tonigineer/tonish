@@ -193,6 +193,11 @@ impl App for Shell {
                 // pictures as they are made, and the power mode's panel has a
                 // row for it once a Kraken is found.
                 let nzxt = name == crate::widgets::nzxt::NAME;
+                // A device found or gone, with or without the widget, which
+                // the power mode's reader follows for the presets.
+                if nzxt {
+                    self.follow_power_mode();
+                }
                 if (nzxt || name == crate::widgets::powermode::NAME)
                     && self.settings.shows(crate::widgets::nzxt::NAME)
                 {

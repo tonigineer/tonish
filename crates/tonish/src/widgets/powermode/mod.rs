@@ -41,6 +41,8 @@ pub(crate) use governor::follow as follow_panel;
 pub(crate) use governor::followed as panel_followed;
 pub(crate) use governor::{follow_games, performance_now as governor_performance};
 pub use ppd::Mode;
+#[cfg(test)]
+pub(crate) use ppd::followed;
 pub(crate) use ppd::{Held, follow, hold};
 use ppd::{Refusal, Service};
 

@@ -258,11 +258,18 @@ pub(super) fn read_as(service: Result<Service, String>) {
     *lock(&SERVICE) = Some(service);
 }
 
-/// Follows the daemon while `wanted`, as while a bar holds the widget or its
-/// panel shows without one, from the first time it is. While it isn't, the
-/// thread rests; it keeps its connection, whose signals it reads all at once
-/// when the widget is wanted again. A connection that failed is tried again
-/// then.
+/// Whether the daemon is followed, for the tests, whose thread never
+/// starts.
+#[cfg(test)]
+pub(crate) fn followed() -> bool {
+    lock(&WAITING).wanted
+}
+
+/// Follows the daemon while `wanted`, as while a bar holds the widget, its
+/// panel shows without one, or NZXT devices found follow its mode's preset,
+/// from the first time it is. While it isn't, the thread rests; it keeps its
+/// connection, whose signals it reads all at once when it is wanted again.
+/// A connection that failed is tried again then.
 pub(crate) fn follow(wanted: bool) {
     let running = RUNNING.load(Ordering::SeqCst);
     {

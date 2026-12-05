@@ -53,6 +53,7 @@ Five kinds of tests deserve a mention:
 
 A test asks for the `desktop` fixture from `conftest.py` and gets a sway of its own, which is gone again after the test:
 - a fresh `HOME`, settings folder and runtime folder, so tests can't affect each other or your desktop;
+- `nzxt.control` off in the settings folder's `changes.luau`, since the shipped settings have tonish set the NZXT devices it finds, and the tests run on your machine's;
 - two 3840×2160 monitors at scale 2, so problems with several monitors or with scaling show up.
 
 The fixture is a `Desktop` from `harness.py`, with what tests need to look at tonish:

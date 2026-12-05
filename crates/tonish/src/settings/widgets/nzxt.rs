@@ -20,6 +20,13 @@ const SPEEDS: &[(&str, &str)] = &[
     ("Fastest", "fastest"),
 ];
 
+/// Whether row `path` sets the lighting, with no RGB Controller found to
+/// show it. The window leaves it out, as [`super::gamemode::lacking`] does
+/// its rows, and its group with it.
+pub(in crate::settings) fn lacking(path: &str) -> bool {
+    path.starts_with("nzxt.") && path.contains(".lighting.") && crate::widgets::nzxt::rgb_missing()
+}
+
 fn source(v: &Value) -> NzxtSource {
     match v.text() {
         "cpu" => NzxtSource::Cpu,
@@ -265,15 +272,26 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
     },
     Group {
         title: "Presets",
-        rows: &[Row {
-            path: "nzxt.~preset",
-            about: "Each power mode has a preset, which the devices follow while the mode runs: a change to the running one shows at once.",
-            when: None,
-            set: |_, _| {},
-            label: "",
-            control: Control::Nzxt(Block::Modes),
-            get: |_| Value::Text(String::new()),
-        }],
+        rows: &[
+            Row {
+                path: "nzxt.control",
+                about: "Off leaves the devices to another program, such as CoolerControl: tonish only reads them.",
+                when: None,
+                set: |c, v| c.nzxt.control = *v == Value::Bool(true),
+                label: "Run the Presets",
+                control: Control::Toggle,
+                get: |c| Value::Bool(c.nzxt.control),
+            },
+            Row {
+                path: "nzxt.~preset",
+                about: "Each power mode has a preset, which the devices follow while the mode runs: a change to the running one shows at once.",
+                when: None,
+                set: |_, _| {},
+                label: "",
+                control: Control::Nzxt(Block::Modes),
+                get: |_| Value::Text(String::new()),
+            },
+        ],
     },
     Group {
         title: "Cooling",

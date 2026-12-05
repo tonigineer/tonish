@@ -139,11 +139,7 @@ pub fn set_path(text: &str, folder: Option<&Path>) -> Option<PathBuf> {
     if text.is_empty() {
         return None;
     }
-    let path = xdg::expand(text)?;
-    Some(match folder {
-        Some(f) if path.is_relative() => f.join(path),
-        _ => path,
-    })
+    xdg::in_folder(text, folder)
 }
 
 /// What the window shows the wallpaper for, as the shell draws it.

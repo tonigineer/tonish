@@ -281,6 +281,23 @@ pub(crate) fn set(on: bool, by: By) -> Option<mpsc::Receiver<Result<(), String>>
     }
 }
 
+/// Ends it as tonish ends, or restarts into a new build, which starts with
+/// it off. Without this, Hyprland's looks stay off, and the next game mode
+/// reads them as the values to put back, so that its end changes nothing.
+/// Hyprland's values are written here rather than on a thread, which the
+/// process would end before it wrote them. The daemon lets the mode go by
+/// itself as tonish's connection to the bus closes.
+pub fn end() {
+    if lock(&STATE).on.take().is_none() {
+        return;
+    }
+    info!("game mode off as tonish ends");
+    if hyprland::present() {
+        set_options(false);
+    }
+    run_command(false);
+}
+
 /// Through [`crate::desktop::command`], as the launcher's commands are,
 /// since a command that outlives the game mode, such as one that starts a
 /// program, is the user's rather than tonish's.
@@ -600,6 +617,32 @@ mod tests {
         for (name, value) in game {
             assert_eq!(hyprland.option(name), Some(value), "{name}");
         }
+        set(false, By::User);
+        assert!(until(|| blur() == Some(Value::Bool(true))));
+        for (name, value) in HYPRLAND {
+            assert_eq!(hyprland.option(name), Some(value), "{name}");
+        }
+    }
+
+    /// As tonish quits, or restarts into a new build, which starts with it
+    /// off and nothing kept: Hyprland's looks are back before `end`
+    /// returns, as the process may end straight after it, so that the next
+    /// game mode puts back the user's values rather than its own.
+    #[test]
+    fn ending_tonish_puts_hyprland_s_looks_back() {
+        let hyprland = hyprland();
+        configure(&settings(|_| {}));
+        set(true, By::User);
+        let blur = || hyprland.option("decoration:blur:enabled");
+        assert!(until(|| blur() == Some(Value::Bool(false))));
+        end();
+        assert!(!on());
+        for (name, value) in HYPRLAND {
+            assert_eq!(hyprland.option(name), Some(value), "{name}");
+        }
+        lock(&STATE).base.clear();
+        set(true, By::User);
+        assert!(until(|| blur() == Some(Value::Bool(false))));
         set(false, By::User);
         assert!(until(|| blur() == Some(Value::Bool(true))));
         for (name, value) in HYPRLAND {
