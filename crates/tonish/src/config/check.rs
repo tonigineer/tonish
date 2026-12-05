@@ -175,20 +175,18 @@ pub(super) fn format_checked<'de, D: Deserializer<'de>>(
 
 /// `#rrggbb`, or `#rrggbbaa` with its opacity, as CSS writes them.
 pub(super) fn color<'de, D: Deserializer<'de>>(d: D) -> Result<Rgba, D::Error> {
-    let text = String::deserialize(d)?;
-    Ok(colors(std::slice::from_ref(&text))?[0])
+    parsed_color(&String::deserialize(d)?)
 }
 
 /// Each of `texts` as [`color`] reads one, for a list whose length its
 /// setting has checked.
 pub(super) fn colors<E: Error>(texts: &[String]) -> Result<Vec<Rgba>, E> {
-    (texts.iter())
-        .map(|text| {
-            parse_color(text).ok_or_else(|| {
-                E::custom(format!("color {text:?} is neither #rrggbb nor #rrggbbaa"))
-            })
-        })
-        .collect()
+    texts.iter().map(|text| parsed_color(text)).collect()
+}
+
+fn parsed_color<E: Error>(text: &str) -> Result<Rgba, E> {
+    parse_color(text)
+        .ok_or_else(|| E::custom(format!("color {text:?} is neither #rrggbb nor #rrggbbaa")))
 }
 
 /// The most colours of their own the settings keep, one line of the sheet

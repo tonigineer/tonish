@@ -1,17 +1,19 @@
-//! The NZXT part's presets: the switch of the modes and the preset it
-//! shows, the curves dragged, added to and taken from, the screen's cells
-//! with the pictures added and taken off and a GIF's preview, and the
-//! lighting's effects and colours. The power mode is the
-//! tests' stand-in daemon's, and the window is the monitor's size, its
-//! corner the surface's.
+//! The NZXT part's Kraken and presets: how the screen is turned, the
+//! switch of the modes and the preset it shows, the curves dragged, added
+//! to and taken from, the screen's cells with the pictures added and taken
+//! off and a GIF's preview, and the lighting's effects and colours. The
+//! power mode is the tests' stand-in daemon's, and the window is the
+//! monitor's size, its corner the surface's.
 
 use renderer::Scene;
 
 use super::*;
 use crate::changes::Changes;
-use crate::config::Config;
+use crate::config::{Config, NzxtTurn};
 use crate::gamemode;
 use crate::icons::sets::IconSet;
+use crate::settings::areas::row_of;
+use crate::settings::layout::targets;
 use crate::settings::tests::{amid, drawn_in, show_on, window};
 use crate::testing::{with_pen, written_in};
 use crate::widgets::powermode;
@@ -60,6 +62,35 @@ fn segment(p: &Placed, mode: Mode) -> Point {
 /// Whether row `path` is laid out.
 fn shows(s: &Settings, path: &str) -> bool {
     s.placed(SIZE, path).is_some()
+}
+
+// ── The Kraken ───────────────────────────────────────────────────────────────
+
+/// Each turn's chip sets it, which the row then reads back from the
+/// settings, so that the chip chosen shows lit: the shipped turn's last,
+/// which a press on changes nothing while it is the turn. The chips' values
+/// are written apart from [`NzxtTurn::value`], in the order of
+/// [`NzxtTurn::ALL`].
+#[test]
+fn the_screen_turned_row_sets_each_turn() {
+    let mut config = Config::default();
+    let mut s = Settings::default();
+    let chips = targets(&show_on(&mut s, SIZE, "nzxt.orientation"));
+    let n = NzxtTurn::ALL.len();
+    assert_eq!(chips.len(), n);
+    let r = row_of("nzxt.orientation").unwrap();
+    let shipped = (NzxtTurn::ALL.iter())
+        .position(|&t| t == config.nzxt.orientation)
+        .unwrap();
+    for i in (1..=n).map(|k| (shipped + k) % n) {
+        let turn = NzxtTurn::ALL[i];
+        let value = Value::Text(turn.value().into());
+        let set = Response::Change(vec![("nzxt.orientation", value.clone())]);
+        assert_eq!(press(&mut s, middle(chips[i].1), &config), set, "{turn:?}");
+        (r.set)(&mut config, &value);
+        assert_eq!(config.nzxt.orientation, turn);
+        assert_eq!((r.get)(&config), value);
+    }
 }
 
 // ── The switch ───────────────────────────────────────────────────────────────

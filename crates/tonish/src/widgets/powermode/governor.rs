@@ -428,23 +428,16 @@ pub(super) fn now() -> Governor {
     }
 }
 
-/// The governor read now, for a message while the panel may be closed:
-/// GameMode is asked on a connection of its own, and only where the
-/// governor is performance, the only time it is named. The tests get what
-/// they had the widget see instead.
+/// [`now`], for a message while the panel may be closed: GameMode is asked
+/// on a connection of its own, and only where the governor is performance,
+/// the only time it is named. The tests keep the count they had the widget
+/// see, with no session bus to ask.
 pub(super) fn read_now() -> Governor {
-    if cfg!(test) {
-        return governor();
+    let mut g = now();
+    if g.name == "performance" && !cfg!(test) {
+        g.games = Connection::session().ok().and_then(|c| games(&c));
     }
-    let (name, driver) = read(Path::new("/"));
-    let games = (name == "performance")
-        .then(|| Connection::session().ok().and_then(|c| games(&c)))
-        .flatten();
-    Governor {
-        name,
-        driver,
-        games,
-    }
+    g
 }
 
 #[cfg(test)]

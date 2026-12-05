@@ -156,6 +156,9 @@ static WAKE: Condvar = Condvar::new();
 /// Whether the log has said the daemon is missing, which a machine without
 /// it would otherwise hear at every read.
 static SAID_MISSING: AtomicBool = AtomicBool::new(false);
+/// Whether the log has said the bus can't be reached, which every start of
+/// the thread would otherwise say again.
+static SAID_UNREACHABLE: AtomicBool = AtomicBool::new(false);
 /// What the daemon refused of the switches the panel asked for since it
 /// opened. The daemon signals nothing then, so that without it a press
 /// would seem to do nothing at all.
@@ -334,13 +337,24 @@ fn start() {
 }
 
 /// The bus can't be reached: the thread ends, for the next `follow(true)`
-/// to start it again.
-fn unreachable(e: impl std::fmt::Display) {
-    warn!("power mode unavailable, no system bus: {e}");
-    *lock(&SERVICE) = Some(Err(format!("cannot reach the system bus: {e}")));
+/// to start it again. The shell calls `follow` at every change the NZXT
+/// thread tells it of, and each start fails alike: only a new error draws
+/// the widget again, since the shell has the NZXT thread look for its
+/// devices at every change of the power mode.
+pub(super) fn unreachable(e: impl std::fmt::Display) {
+    if SAID_UNREACHABLE.swap(true, Ordering::Relaxed) {
+        debug!("power mode unavailable, no system bus: {e}");
+    } else {
+        warn!("power mode unavailable, no system bus: {e}");
+    }
     RUNNING.store(false, Ordering::SeqCst);
-    CHANGED.store(true, Ordering::Relaxed);
-    engine::nudge();
+    let read = Err(format!("cannot reach the system bus: {e}"));
+    let mut kept = lock(&SERVICE);
+    if kept.as_ref() != Some(&read) {
+        *kept = Some(read);
+        CHANGED.store(true, Ordering::Relaxed);
+        engine::nudge();
+    }
 }
 
 fn refresh(c: &Connection) {

@@ -173,6 +173,20 @@ fn without_the_service_the_gauge_is_struck_through() {
     assert_eq!(w.show(&Zoned::now()), "no power-profiles-daemon");
 }
 
+/// The thread starts again at every `follow(true)` while the bus can't be
+/// reached, and fails alike each time; a change has the NZXT thread look
+/// for its devices.
+#[test]
+fn an_unreachable_bus_draws_the_widget_again_only_for_a_new_error() {
+    ppd::unreachable("no bus");
+    assert!(ppd::changed());
+    assert!(matches!(ppd::service(), Some(Err(_))));
+    ppd::unreachable("no bus");
+    assert!(!ppd::changed(), "the same error");
+    ppd::unreachable("another");
+    assert!(ppd::changed());
+}
+
 /// Up toward performance and down toward the power saver, a mode a notch
 /// and no further than the ends, over those offered alone; a touchpad's
 /// fractions add up to a notch.

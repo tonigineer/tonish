@@ -42,7 +42,7 @@ const MOST: usize = 7;
 const ACROSS: f32 = 2.0;
 const ALONG: f32 = 2.0;
 
-// ── Showing ─────────────────────────────────────────────────────────────────
+// ── Showing ──────────────────────────────────────────────────────────────────
 
 /// The tab on a monitor, from the moment it comes out until it has gone
 /// back in.
@@ -121,7 +121,7 @@ impl Tab {
     }
 }
 
-// ── Where it hangs ──────────────────────────────────────────────────────────
+// ── Where it hangs ───────────────────────────────────────────────────────────
 
 /// What the tab's shape and size come from: the layout widget it hangs
 /// under, the settings of its monitor, and how many dashes it holds.
@@ -276,7 +276,7 @@ pub(crate) fn surface(look: &Look, hang: &Hang) -> SurfaceSpec {
     }
 }
 
-// ── Drawing ─────────────────────────────────────────────────────────────────
+// ── Drawing ──────────────────────────────────────────────────────────────────
 
 /// The tab as it is now, on its surface `size` large, in `fill`, the
 /// colour of the bar it hangs from: a box melted into the bar's edge, which

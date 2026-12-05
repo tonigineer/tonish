@@ -1738,23 +1738,36 @@ mod tests {
         assert!(last(&k, [0x38, 0x01]) < last(&k, [0x30, 0x02]));
     }
 
-    /// Asked again at the next reading, rather than taken for shown.
+    /// Asked again at the next reading, rather than taken for shown, and
+    /// warned of once until it takes the liquid, rather than at every
+    /// reading. A resume asks it again of the Kraken kept, rather than of
+    /// one found anew, which would warn in any case.
     #[test]
-    fn a_screen_that_refuses_the_liquid_is_asked_again() {
-        powermode::stand_in();
-        let m = Machine::new("nzxt-liquid-refused");
-        let kraken = m.kraken(9, KRAKEN, Some(STATUS));
-        kraken.borrow_mut().refusing = true;
-        let mut thread = Thread::new(m.root(), &m);
-        let asked = || kraken.borrow().sent(&[0x38, 0x01, 0x02, 0x00]).len();
-        changed(&mut thread, &settings());
-        assert_eq!(asked(), 1);
-        read(&mut thread, &settings());
-        assert_eq!(asked(), 2);
-        kraken.borrow_mut().refusing = false;
-        read(&mut thread, &settings());
-        read(&mut thread, &settings());
-        assert_eq!(asked(), 3, "once taken");
+    fn a_screen_that_refuses_the_liquid_is_asked_again_and_warned_of_once() {
+        let log = logged(|| {
+            powermode::stand_in();
+            let m = Machine::new("nzxt-liquid-refused");
+            let kraken = m.kraken(9, KRAKEN, Some(STATUS));
+            kraken.borrow_mut().refusing = true;
+            let mut thread = Thread::new(m.root(), &m);
+            let asked = || kraken.borrow().sent(&[0x38, 0x01, 0x02, 0x00]).len();
+            changed(&mut thread, &settings());
+            assert_eq!(asked(), 1);
+            read(&mut thread, &settings());
+            assert_eq!(asked(), 2);
+            kraken.borrow_mut().refusing = false;
+            read(&mut thread, &settings());
+            read(&mut thread, &settings());
+            assert_eq!(asked(), 3, "once taken");
+            kraken.borrow_mut().refusing = true;
+            thread.round(Round {
+                resumed: true,
+                ..nothing(Want::Readings(settings()))
+            });
+            assert_eq!(asked(), 4, "after the resume");
+        });
+        let refused = log.matches("nzxt screen refused the liquid").count();
+        assert_eq!(refused, 2, "{log}");
     }
 
     /// As the settings ask for them, at the side they ask: a GIF's first
@@ -2049,18 +2062,24 @@ mod tests {
         }
     }
 
-    /// Not at every reading, which would fill the log at info, and again
-    /// where only the cause changes, as the game mode taking over the
-    /// performance mode's preset.
-    #[test]
-    fn the_preset_applied_is_logged_once_for_each_mode_and_cause() {
+    /// What the log was sent while `run` ran.
+    fn logged(run: impl FnOnce()) -> String {
         let logged = Logged::default();
         let writer = logged.clone();
         let subscriber = tracing_subscriber::fmt()
             .with_writer(move || writer.clone())
             .with_ansi(false)
             .finish();
-        tracing::subscriber::with_default(subscriber, || {
+        tracing::subscriber::with_default(subscriber, run);
+        String::from_utf8(lock(&logged.0).clone()).unwrap()
+    }
+
+    /// Not at every reading, which would fill the log at info, and again
+    /// where only the cause changes, as the game mode taking over the
+    /// performance mode's preset.
+    #[test]
+    fn the_preset_applied_is_logged_once_for_each_mode_and_cause() {
+        let log = logged(|| {
             powermode::stand_in();
             let m = Machine::new("nzxt-applied-logged");
             m.kraken(9, KRAKEN, Some(STATUS));
@@ -2078,7 +2097,6 @@ mod tests {
             changed(&mut thread, &settings);
             read(&mut thread, &settings);
         });
-        let log = String::from_utf8(lock(&logged.0).clone()).unwrap();
         let applied: Vec<&str> = (log.lines())
             .filter(|l| l.contains("nzxt preset applied"))
             .collect();

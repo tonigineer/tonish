@@ -298,7 +298,7 @@ pub fn generation() -> u64 {
     GENERATION.load(Ordering::Relaxed)
 }
 
-// ── Following ───────────────────────────────────────────────────────────────
+// ── Following ────────────────────────────────────────────────────────────────
 
 /// The events after which the desktop is read again; the others, such as
 /// a layer surface opening, change none of it.
@@ -481,7 +481,7 @@ fn refresh_in(dir: &Path) {
     }
 }
 
-// ── Reading ─────────────────────────────────────────────────────────────────
+// ── Reading ──────────────────────────────────────────────────────────────────
 
 #[derive(Deserialize)]
 struct RawMonitor {
@@ -763,7 +763,7 @@ fn shown(d: &Desktop) -> String {
     format!("{}; {}", monitors.join(", "), workspaces.join(", "))
 }
 
-// ── Switching ───────────────────────────────────────────────────────────────
+// ── Switching ────────────────────────────────────────────────────────────────
 
 /// Which form Hyprland takes a dispatcher in: unknown yet, its Lua
 /// config's, `hl.dsp.focus({ workspace = 2 })`, or the older one's,
@@ -1325,7 +1325,7 @@ mod tests {
         assert!(!fullscreen("DP-1"));
     }
 
-    // ── Layouts ─────────────────────────────────────────────────────────────
+    // ── Layouts ──────────────────────────────────────────────────────────────
 
     /// Hyprland's answer to `j/workspaces`, as [`workspaces`] has them, with
     /// workspace 1 tiling as `first`, 2 as `second` and the special one as
@@ -1491,7 +1491,7 @@ mod tests {
         assert_eq!(refused, [("general:border_size".to_owned(), why)]);
     }
 
-    // ── Columns ─────────────────────────────────────────────────────────────
+    // ── Columns ──────────────────────────────────────────────────────────────
 
     /// A window on workspace 1, the scrolling one on DP-1, at `at`, `size`
     /// large.
