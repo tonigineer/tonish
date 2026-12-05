@@ -131,6 +131,8 @@ impl Config {
             "clock" => &self.clock.look,
             "power" => &self.power.look,
             "powermode" => &self.powermode.look,
+            "nzxt" => &self.nzxt.look,
+            "gamemode" => &self.gamemode.look,
             _ => return None,
         })
     }

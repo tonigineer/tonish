@@ -43,8 +43,12 @@ pub struct Pose {
     /// from the edge with its middle half its depth out.
     pub along: f32,
     pub across: f32,
-    /// Its width and height on the monitor, in logical pixels.
+    /// Its width and height on the monitor, in logical pixels: what it
+    /// holds, inside its line.
     pub size: (f32, f32),
+    /// The width of its line, outside what it holds, as
+    /// [`Card::border`](super::Card::border) has it.
+    pub line: f32,
     /// 0 shut, 1 open, past 1 while it bounces.
     pub grow: f32,
     /// How much it stretches along and across, from how fast it moves.
@@ -130,6 +134,7 @@ impl Pose {
             along,
             across: along_across(side, size).1 / 2.0,
             size,
+            line: 0.0,
             grow: 0.0,
             stretch: (0.0, 0.0),
             bounce: 0.0,
@@ -159,9 +164,9 @@ impl Pose {
     }
 
     /// Along the edge, where its middle is when it sits in the corner at
-    /// its start and at its end, against the edge across it there.
+    /// its start and at its end, its line against the edge across it there.
     pub fn flush(&self, side: Side) -> [Option<f32>; 2] {
-        super::edge::flush_at(&self.corners, self.length(side) / 2.0)
+        super::edge::flush_at(&self.corners, self.length(side) / 2.0 + self.line)
     }
 
     /// How far it has left the edge: as [`Pose::pulled`], and free too

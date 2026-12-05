@@ -1,20 +1,9 @@
 use super::*;
-use crate::testing::Folder;
+use crate::testing::{Folder, at, png_of};
 
 /// A picture `size` large in straight RGBA, `rgba(x, y)` at each pixel.
 fn picture(size: (usize, usize), rgba: impl Fn(usize, usize) -> [u8; 4]) -> Picture {
     Picture::from_fn(size, rgba)
-}
-
-/// The pixel at `(x, y)` of straight RGBA `bytes`, `width` pixels across.
-fn at(bytes: &[u8], width: usize, (x, y): (usize, usize)) -> [u8; 4] {
-    let i = (y * width + x) * 4;
-    bytes[i..i + 4].try_into().unwrap()
-}
-
-/// Whether `a` and `b` are within `by` of each other in every channel.
-fn near(a: [u8; 4], b: [u8; 4], by: u8) -> bool {
-    a.iter().zip(b).all(|(&a, b)| a.abs_diff(b) <= by)
 }
 
 fn key([a, b]: [Point; 2], size: (usize, usize), round: f32) -> Key {
@@ -39,100 +28,7 @@ fn wanted(monitor: &str, set: Option<PathBuf>) -> Wanted {
 const RED: [u8; 4] = [200, 40, 40, 255];
 const BLUE: [u8; 4] = [40, 80, 200, 255];
 
-// ── Decoding ────────────────────────────────────────────────────────────────
-
-/// 16 × 8 pixels, the left half red and the right half blue, progressive,
-/// as the user's wallpaper is, made by Pillow.
-const JPEG: &[u8] = include_bytes!("tiny.jpg");
-
-/// `rgba`, `size` large, as a PNG of `color` whose pixels are `channels`
-/// bytes each, the first of every pixel's in `rgba`.
-fn png_of(size: (u32, u32), color: png::ColorType, channels: usize, rgba: &[[u8; 4]]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut encoder = png::Encoder::new(&mut out, size.0, size.1);
-    encoder.set_color(color);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header().unwrap();
-    let data: Vec<u8> = (rgba.iter())
-        .flat_map(|px| px[..channels].to_vec())
-        .collect();
-    writer.write_image_data(&data).unwrap();
-    drop(writer);
-    out
-}
-
-/// A progressive JPEG, an RGBA PNG and a grey one each decode to their
-/// size and colours, the JPEG's to within its loss; a GIF, a JPEG cut
-/// short and a file that isn't there don't.
-#[test]
-fn a_jpeg_and_a_png_decode_and_anything_else_is_none() {
-    let folder = Folder::new("wallpaper-decode");
-    let file = |name: &str, bytes: &[u8]| {
-        let path = folder.path().join(name);
-        std::fs::write(&path, bytes).unwrap();
-        path
-    };
-    let jpeg = decode(&file("wall.jpg", JPEG)).unwrap();
-    assert_eq!((jpeg.size, jpeg.channels), ((16, 8), 3));
-    let rgb = |x: usize, y: usize| {
-        let i = (y * 16 + x) * 3;
-        [jpeg.bytes[i], jpeg.bytes[i + 1], jpeg.bytes[i + 2], 255]
-    };
-    assert!(near(rgb(2, 3), RED, 4), "{:?}", rgb(2, 3));
-    assert!(near(rgb(13, 3), BLUE, 4), "{:?}", rgb(13, 3));
-    let pixels = [RED, BLUE, [10, 20, 30, 128], [0, 0, 0, 0], RED, BLUE];
-    let rgba = png_of((3, 2), png::ColorType::Rgba, 4, &pixels);
-    let png = decode(&file("wall.png", &rgba)).unwrap();
-    assert_eq!((png.size, png.channels), ((3, 2), 4));
-    assert_eq!(png.bytes, pixels.concat());
-    let grey = png_of((2, 1), png::ColorType::Grayscale, 1, &[[7; 4], [250; 4]]);
-    let grey = decode(&file("grey.png", &grey)).unwrap();
-    assert_eq!(
-        (grey.size, grey.channels, grey.bytes),
-        ((2, 1), 1, vec![7, 250])
-    );
-    assert!(decode(&file("wall.gif", b"GIF89a\x01\x00\x01\x00")).is_err());
-    assert!(decode(&file("cut.jpg", &JPEG[..JPEG.len() / 3])).is_err());
-    assert!(decode(&folder.path().join("none.jpg")).is_err());
-}
-
-// ── Scaling ─────────────────────────────────────────────────────────────────
-
-/// A flat colour stays that colour at any size; a checkerboard of black
-/// and white pixels scaled to a quarter is the grey half way between, and
-/// one of red and clear blue pixels is red at half its opacity, the clear
-/// ones lending it none of their colour.
-#[test]
-fn the_box_filter_keeps_a_flat_colour_flat_and_averages_a_checkerboard() {
-    let flat = picture((40, 30), |_, _| RED);
-    let out = scale(&flat, [0.0, 0.0, 40.0, 30.0], (7, 5));
-    assert!(out.chunks(4).all(|px| px == RED), "{out:?}");
-    let checks = |a: [u8; 4], b: [u8; 4]| picture((32, 32), move |x, y| [a, b][(x + y) % 2]);
-    let out = scale(
-        &checks([0, 0, 0, 255], [255; 4]),
-        [0.0, 0.0, 32.0, 32.0],
-        (8, 8),
-    );
-    assert!(
-        out.chunks(4)
-            .all(|px| near(px.try_into().unwrap(), [128, 128, 128, 255], 1)),
-        "{out:?}"
-    );
-    let out = scale(
-        &checks(RED, [40, 80, 200, 0]),
-        [0.0, 0.0, 32.0, 32.0],
-        (8, 8),
-    );
-    assert!(
-        out.chunks(4)
-            .all(|px| near(px.try_into().unwrap(), [200, 40, 40, 128], 1)),
-        "{out:?}"
-    );
-    // Past the picture's right side, nothing.
-    let out = scale(&flat, [20.0, 0.0, 60.0, 30.0], (4, 1));
-    assert_eq!(at(&out, 4, (0, 0)), RED);
-    assert_eq!(at(&out, 4, (3, 0))[3], 0);
-}
+// ── Covering ─────────────────────────────────────────────────────────────────
 
 /// A picture wider than the monitor loses its sides, and one taller its
 /// top and bottom, as much of each, and fills the monitor at its size.
@@ -205,7 +101,7 @@ fn a_piece_is_the_part_of_the_monitor_asked_for_at_the_size_asked() {
     assert_eq!([px(10, 0)[3], px(0, 10)[3]], [255; 2], "its sides");
 }
 
-// ── Finding ─────────────────────────────────────────────────────────────────
+// ── Finding ──────────────────────────────────────────────────────────────────
 
 /// Blank is none, which the programs then answer; `~` is the home folder;
 /// a relative path is from the settings file's folder, and an absolute
@@ -272,7 +168,7 @@ fn under_test_nothing_of_the_machine_is_read() {
     assert!(matches!(piece(part, (100, 100), 0.0), Piece::None));
 }
 
-// ── The thread ──────────────────────────────────────────────────────────────
+// ── The thread ───────────────────────────────────────────────────────────────
 
 /// Nothing until a piece or the row asks; then the finding; then the
 /// pieces asked for, the first first.

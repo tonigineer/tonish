@@ -1,5 +1,5 @@
-use super::super::THEME_FADE;
 use super::*;
+use crate::theme::FADE as THEME_FADE;
 use crate::theme::schemes;
 
 #[test]
@@ -104,4 +104,30 @@ fn a_mode_of_its_own_forgets_the_desktop_s_until_it_follows_it_again() {
     shell.desktop_light = Some(true);
     assert!(saved.save(&mut shell, "return { theme = { mode = Mode.Light } }"));
     assert_eq!(shell.desktop_light, None);
+}
+
+/// Halfway through a crossover from Tonish's light to Nord's dark, a line
+/// in the scheme's accent is in the accent halfway between the two, as the
+/// rest of the bar is.
+#[test]
+fn a_border_colour_that_follows_the_scheme_crosses_over_with_it() {
+    let lined = |theme: &str| {
+        format!(
+            "return {{ border = 4, border_color = \"accent\", bar = {{ thickness = 44 }}, \
+             widgets = {{ left = {{}}, center = {{}}, right = {{}} }}, theme = {{ {theme} }} }}"
+        )
+    };
+    let saved = Saved::new("border-color", &lined("mode = Mode.Light"));
+    let mut shell = saved.shell();
+    let from = shell.theme.primary;
+    saved.save(&mut shell, &lined("scheme = \"Nord\", mode = Mode.Dark"));
+    let to = shell.theme_to.primary;
+    crossed_over_to(&mut shell, 0.5);
+    shell.to_redraw();
+    let between = shell.theme.primary;
+    assert!(between != from && between != to, "{between:?}");
+    let scene = paint(&mut shell, bar());
+    let p = renderer::snapshot::Picture::paint((1920.0, 48.0), 1.0, &scene.shapes);
+    let line = crate::testing::at(&p.px, p.w as usize, (960, 46));
+    assert_eq!(line, [between.r, between.g, between.b, 255]);
 }

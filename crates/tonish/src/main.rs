@@ -44,6 +44,8 @@ fn main() -> ExitCode {
             // the compositor's end, `nmcli monitor` would wait for its next
             // event to find nobody reading.
             children::stop_all();
+            // A CPU curve left behind would hold the last duty it set.
+            tonish::widgets::nzxt::hand_back();
             done
         }
     };

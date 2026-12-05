@@ -18,11 +18,12 @@ use renderer::{Bitmap, Point, Rgba, RoundedRect, Scene, Window};
 
 use super::server::{Notification, Picture, Timeout, Urgency};
 use super::{draw_icon, initial};
-use crate::config::{Config, Motion};
+use crate::config::{Config, Motion, Paint};
 use crate::fonts::{self, Family, Fonts};
 use crate::hang::Edges;
 use crate::icons::symbols::Symbol;
 use crate::icons::{self, Icon};
+use crate::landing;
 use crate::liquid::Edge;
 use crate::liquid::badge::{Badge, into_edge};
 use crate::motion::{Spring, smoothstep};
@@ -77,8 +78,11 @@ pub(crate) struct Look {
     /// the hovers' badges have them, so that every badge hangs alike.
     radius: f32,
     inverse: f32,
-    /// The bar's line, which runs on round it.
+    /// The bar's line, which runs on round it, and its colour.
     border: f32,
+    border_color: Paint,
+    /// `scale`, at which its surface lands.
+    zoom: f32,
     timeout: Duration,
     shown: usize,
     popout: Motion,
@@ -92,6 +96,8 @@ impl Look {
             radius: c.hover.radius,
             inverse: c.hover.inverse_radius,
             border: c.border,
+            border_color: c.border_color,
+            zoom: c.scale,
             timeout: Duration::from_secs_f32(c.notifications.timeout),
             shown: c.notifications.shown as usize,
             popout: c.animation.popout,
@@ -106,6 +112,13 @@ impl Look {
     /// The column's width, in tonish's pixels.
     pub(crate) fn width(&self) -> f32 {
         self.g(WIDTH)
+    }
+
+    /// How far past its sides along the bar it takes room: its line, which
+    /// lies outside its sections, and the concave corners that curve out
+    /// of the line's outside, keeping their centres.
+    fn beside(&self) -> f32 {
+        self.inverse.max(self.border)
     }
 }
 
@@ -479,7 +492,7 @@ impl Hang {
     /// for that; and down a bar on the side, its first head beside it.
     pub(crate) fn round(edge: Edge, middle: f32, look: &Look, rest: f32) -> Hang {
         let (lo, hi) = edge.straight;
-        let inv = look.inverse;
+        let inv = look.beside();
         let edge = Edge { bar: None, ..edge };
         let start = if matches!(edge.side, Side::Below | Side::Above) {
             let half = look.width() / 2.0;
@@ -541,11 +554,12 @@ impl Hang {
                 ways([(a0.min(a1), a0.max(a1)), (c0.min(c1), c0.max(c1))])
             })
             .collect();
-        let (s, w) = (self.start, look.width());
+        // With its line round it, which it has all round once it is free.
+        let (s, w, b) = (self.start, look.width(), look.border);
         let room = if flat {
-            [(s, s + w), (0.0, rest)]
+            [(s - b, s + w + b), (-b, rest + b)]
         } else {
-            [(s, s + rest), (0.0, w)]
+            [(s - b, s + rest + b), (-b, w + b)]
         };
         let [mut way, other] = ways(room);
         let start = way.0;
@@ -567,7 +581,7 @@ impl Hang {
                 .map(|p| edge.local(p).1)
                 .fold(0.0, f32::max)
         } else {
-            edge.straight.1 - look.inverse
+            edge.straight.1 - look.beside()
         };
         let by = way.0 - start;
         (by > 0.0 && way.1 <= end).then_some(by)
@@ -588,29 +602,34 @@ impl Hang {
         }
     }
 
-    /// Its corners and line, cut to what a column `deep` down its stack has
-    /// room for, so that a column only a few pixels out keeps its line round
-    /// its corners rather than meeting in a spike. Down a side bar, they are
-    /// cut to its length along the bar rather than to its width across,
-    /// which is whole from the start, so that it comes out of nothing there
-    /// too.
+    /// Its corners and line round what it holds, cut to what a column
+    /// `deep` down its stack has room for, so that a column only a few
+    /// pixels out keeps its line round its corners rather than meeting in a
+    /// spike. Down a side bar, they are cut to its length along the bar
+    /// rather than to its width across, which is whole from the start, so
+    /// that it comes out of nothing there too.
     fn edges(&self, look: &Look, deep: f32) -> Edges {
         Edges {
             radii: [look.radius; 4],
             inverse_radius: look.inverse,
             border: look.border,
+            border_color: look.border_color,
         }
         .fit(deep, self.edge.side)
     }
 
-    /// The badge `deep` down its stack, with the corners `e`.
+    /// The badge `deep` down its stack, its line round its sections, with
+    /// the corners `e` of the whole shape ([`Edges::outside`]). Its line
+    /// at its far end is no wider than it is deep, so that nothing shows
+    /// past the bar's line before a section has come out.
     fn badge(&self, look: &Look, deep: f32, e: &Edges) -> Badge {
-        let (s, w) = (self.start, look.width());
-        let into = into_edge(e.radii[0], e.border);
+        let (s, w, b) = (self.start, look.width(), e.border);
+        let into = into_edge(e.radii[0], b);
+        let out = deep + b.min(deep);
         let (along, across) = if self.flat() {
-            ((s, s + w), (-into, deep))
+            ((s - b, s + w + b), (-into, out))
         } else {
-            ((s, s + deep), (-into, w))
+            ((s - b, s + out), (-into, w + b))
         };
         Badge {
             along,
@@ -621,19 +640,20 @@ impl Hang {
     }
 
     /// The surface's box on the monitor, at the column's depth at rest:
-    /// the column, its concave corners beside it along the bar, and the
-    /// bar's line it covers where they join.
+    /// the column, its line round it, its concave corners beside it along
+    /// the bar, and the bar's line it covers where they join.
     fn surface_box(&self, look: &Look, rest: f32) -> [Point; 2] {
-        let (s, w, inv, o) = (self.start, look.width(), look.inverse, self.edge.overlap);
-        let [p0, p1] = if self.flat() {
-            self.edge.rect((s - inv, -o), (s + w + inv, rest))
+        let (s, w, o) = (self.start, look.width(), self.edge.overlap);
+        let (inv, b) = (look.beside(), look.border);
+        // Free of the bar, its line runs across its top too.
+        let rect = if self.flat() {
+            self.edge
+                .rect((s - inv, -o.max(b)), (s + w + inv, rest + b))
         } else {
-            self.edge.rect((s - inv, -o), (s + rest + inv, w))
+            self.edge
+                .rect((s - inv, -o.max(b)), (s + rest + inv, w + b))
         };
-        [
-            Point::new(p0.x.floor(), p0.y.floor()),
-            Point::new(p1.x.ceil(), p1.y.ceil()),
-        ]
+        landing::covering(rect, look.zoom)
     }
 
     /// As it is on a surface whose top left is at `at` on the monitor and
@@ -676,10 +696,14 @@ pub(crate) fn surface(column: &Column, hang: &Hang) -> SurfaceSpec {
     }
 }
 
-/// `hang` on the column's surface, `size` large.
+/// `hang` on the column's surface, `size` large, from where the surface's
+/// corner lands rather than where it was asked for: the bar's edge it hangs
+/// from has landed already, and from the corner asked for, the column lay
+/// up to half a pixel off it, which showed a row of the bar's line across
+/// the column at a `scale` such as 1.25.
 fn local(column: &Column, hang: &Hang, size: (f32, f32)) -> Hang {
     let [p0, _] = hang.surface_box(&column.look, column.rest());
-    hang.on_surface(p0, size)
+    hang.on_surface(landing::point(p0, column.look.zoom), size)
 }
 
 // ── Layout ───────────────────────────────────────────────────────────────────
@@ -790,12 +814,14 @@ pub(crate) fn draw(
     let look = &column.look;
     let hang = local(column, hang, size);
     let deep = column.depth();
-    let e = hang.edges(look, deep);
-    let outline = pen.theme.outline;
+    let e = hang.edges(look, deep).outside();
+    let outline = e.line_color(pen.theme);
     if hang.free {
         // Touching no edge, it has its line all round, as a pinned panel has.
         let rect = hang.stack(look, 0.0, deep);
-        crate::hang::draw(scene, rect, hang.edge.side, false, e, 0.0, fill, outline);
+        let side = hang.edge.side;
+        let rect = crate::hang::grown(rect, side, false, e.border);
+        crate::hang::draw(scene, rect, side, false, e, 0.0, fill, outline);
     } else {
         let badge = hang.badge(look, deep, &e);
         let cover = -hang.edge.overlap;
@@ -1385,29 +1411,29 @@ mod tests {
 
     /// On each side of the column hanging as `hang` says but the one on the
     /// bar, or with `all_round` on every side, at its middle: a point a
-    /// pixel in, which lies wholly on a line 2 wide wherever the column
-    /// falls, and one three pixels in, inside that line, both clear of the
+    /// pixel out, which lies wholly on a line 2 wide outside it wherever
+    /// the column falls, and one a pixel in, inside that line, clear of the
     /// sections' text.
     fn sides(c: &Column, hang: &Hang, all_round: bool) -> Vec<(Point, Point)> {
         let [(a0, a1), (c0, c1)] = reach(c, hang);
         let (along, across) = ((a0 + a1) / 2.0, (c0 + c1) / 2.0);
         let at = |along, across| hang.edge.at(along, across);
         let mut sides = vec![
-            (at(a0 + 1.0, across), at(a0 + 3.0, across)),
-            (at(a1 - 1.0, across), at(a1 - 3.0, across)),
-            (at(along, c1 - 1.0), at(along, c1 - 3.0)),
+            (at(a0 - 1.0, across), at(a0 + 1.0, across)),
+            (at(a1 + 1.0, across), at(a1 - 1.0, across)),
+            (at(along, c1 + 1.0), at(along, c1 - 1.0)),
         ];
         if all_round {
-            sides.push((at(along, c0 + 1.0), at(along, c0 + 3.0)));
+            sides.push((at(along, c0 - 1.0), at(along, c0 + 1.0)));
         }
         sides
     }
 
-    /// Down both its sides and across its far side, round the fill, which
-    /// covers the bar's line where the column joins the bar, so that no line
-    /// runs between the two: from a bar along the top and down a side, and
-    /// with square corners too, which leave the fill nothing to melt into
-    /// the bar with, deep as the line is.
+    /// Down both its sides and across its far side, outside its sections,
+    /// round the fill, which covers the bar's line where the column joins
+    /// the bar, so that no line runs between the two: from a bar along the
+    /// top and down a side, and with square corners too, which leave the
+    /// fill nothing to melt into the bar with, deep as the line is.
     #[test]
     fn with_a_border_the_bar_s_line_runs_round_the_column() {
         let t = Theme::builtin();
@@ -1438,6 +1464,24 @@ mod tests {
                         assert_eq!(pixel(&p, at), rgb(fill), "{at:?}, {case}");
                     }
                 }
+            }
+        }
+    }
+
+    /// In the settings' colour, on every side, under a card too.
+    #[test]
+    fn the_column_s_line_takes_the_border_colour() {
+        let gold = Rgba::from_hex(0xffc40b, 1.0);
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        let config = Config {
+            border_color: Paint::Own(gold),
+            ..bordered(2.0)
+        };
+        let (c, hang) = column_in(&config, vec![staying(1, "Hi")]);
+        for (hang, free) in [(hang, false), (hang.below(80.0), true)] {
+            let (_, p, on) = picture(&c, &hang, fill, 1.0);
+            for (line, _) in sides(&c, &on, free) {
+                assert_eq!(pixel(&p, line), rgb(gold), "{line:?}, free: {free}");
             }
         }
     }
@@ -1478,8 +1522,8 @@ mod tests {
     }
 
     /// A few pixels out, as it swells in, its far corners are no rounder
-    /// than half its depth, and its line runs straight along its far side
-    /// from there: corners as round as at rest met the concave ones in a
+    /// than half its depth, and its line runs straight along its far side,
+    /// outside it, from there: corners as round as at rest met the concave ones in a
     /// spike, and pinched the line round them.
     #[test]
     fn a_column_a_few_pixels_out_keeps_its_line_round_corners_that_fit() {
@@ -1492,7 +1536,7 @@ mod tests {
         let [(a0, a1), (c0, c1)] = reach(&c, &on);
         assert!(near(c1 - c0, deep, 0.01), "{c0} to {c1}");
         for along in [a0 + deep / 2.0 + 1.0, a1 - deep / 2.0 - 1.0] {
-            let (line, inside) = (on.edge.at(along, c1 - 1.0), on.edge.at(along, c1 - 3.0));
+            let (line, inside) = (on.edge.at(along, c1 + 1.0), on.edge.at(along, c1 - 1.0));
             assert_eq!(pixel(&p, line), rgb(t.outline), "{line:?}");
             assert_eq!(pixel(&p, inside), rgb(fill), "{inside:?}");
         }
@@ -1523,7 +1567,7 @@ mod tests {
             let (scene, p, on) = picture(&c, &hang, fill, 1.0);
             let outlined = scene.shapes.iter().any(|s| s.color() == t.outline);
             assert!(!outlined, "free: {free}");
-            for (side, _) in sides(&c, &on, free) {
+            for (_, side) in sides(&c, &on, free) {
                 assert_eq!(pixel(&p, side), rgb(fill), "{side:?}, free: {free}");
             }
         }

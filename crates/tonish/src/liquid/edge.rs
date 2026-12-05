@@ -236,11 +236,12 @@ impl Edge {
     }
 
     /// Where the middle of a card `half` its length and depth from it may
-    /// go: whole on the monitor, and no nearer the edge than where it
-    /// hangs.
-    pub fn keep(&self, (l, a): (f32, f32), (along, across): (f32, f32)) -> (f32, f32) {
+    /// go: whole on the monitor with its line `line` wide round it, and no
+    /// nearer the edge than where it hangs.
+    pub fn keep(&self, (l, a): (f32, f32), line: f32, (along, across): (f32, f32)) -> (f32, f32) {
+        let l = l + line;
         let along_max = (self.along_screen() - l).max(l);
-        let across_max = (self.across_screen() - a).max(a);
+        let across_max = (self.across_screen() - a - line).max(a);
         (along.clamp(l, along_max), across.clamp(a, across_max))
     }
 }
@@ -345,9 +346,9 @@ mod tests {
     fn the_card_stays_whole_on_the_monitor() {
         let f = bar();
         assert_eq!(
-            f.keep((140.0, 90.0), (0.0, 5000.0)),
+            f.keep((140.0, 90.0), 0.0, (0.0, 5000.0)),
             (140.0, 1080.0 - 44.0 - 90.0)
         );
-        assert_eq!(f.keep((140.0, 90.0), (900.0, 0.0)), (900.0, 90.0));
+        assert_eq!(f.keep((140.0, 90.0), 0.0, (900.0, 0.0)), (900.0, 90.0));
     }
 }

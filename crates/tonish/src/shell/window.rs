@@ -95,6 +95,16 @@ impl Shell {
         });
     }
 
+    /// Opens the settings on monitor `output` at widget `name`'s part, or
+    /// shows that part in them where they are open.
+    pub(super) fn open_window_at(&mut self, output: Option<OutputId>, name: &str) {
+        self.open_window(output);
+        if let Some(w) = &self.window {
+            self.settings.show_widget(name, w.size);
+        }
+        self.redraw_window();
+    }
+
     /// Closes the settings, with what is open in them.
     pub(super) fn close_window(&mut self) {
         if self.window.take().is_none() {
@@ -189,9 +199,6 @@ impl Shell {
     }
 
     pub(super) fn window_pressed(&mut self, at: (f32, f32), button: Button) {
-        if button != Button::Left {
-            return;
-        }
         let Some(rect) = self.window_rect() else {
             return;
         };
@@ -199,9 +206,11 @@ impl Shell {
         let Some(m) = monitor_of(&self.monitors, output) else {
             return;
         };
-        let response = self
-            .settings
-            .press(at, rect, &m.config, m.size(), &self.changes);
+        let response = match button {
+            Button::Left => (self.settings).press(at, rect, &m.config, m.size(), &self.changes),
+            Button::Right => self.settings.press_right(at, rect, &self.changes),
+            _ => return,
+        };
         self.respond(response);
     }
 
@@ -320,8 +329,9 @@ impl Shell {
             settings::Response::Nothing => {}
             settings::Response::Redraw => self.redraw_window(),
             settings::Response::Change(change) => {
-                // The About area's switches hold while tonish runs, as the
-                // command line's do, and go to no file.
+                // The About area's switches and the game mode hold while
+                // tonish runs, as the command line's and the messages' do,
+                // and go to no file.
                 let (session, change): (Vec<_>, Vec<_>) = change
                     .into_iter()
                     .partition(|(p, _)| p.starts_with("session."));
@@ -330,6 +340,9 @@ impl Shell {
                     match path {
                         "session.draw_always" => crate::about::set_draw_always(on),
                         "session.cpu_only" => crate::about::set_cpu_only(on),
+                        "session.gamemode" => {
+                            self.turn_gamemode(on, crate::gamemode::By::User);
+                        }
                         _ => {}
                     }
                     self.redraw_window();

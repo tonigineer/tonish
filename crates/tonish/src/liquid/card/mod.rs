@@ -170,6 +170,10 @@ pub struct Card {
     /// The settings' animation section, which a save changes in the middle
     /// of a motion.
     pub anim: Animation,
+    /// The width of its line, outside what it holds: its shape, the
+    /// pointer it takes, and the room it keeps from other cards and the
+    /// monitor's edges take it in. A save changes it, as it does `anim`.
+    pub border: f32,
     /// Along its edge, where its middle may hang.
     dock: (f32, f32),
     /// As [`Dock::corners`], of its edge.
@@ -245,13 +249,14 @@ pub struct Card {
 impl Card {
     /// A card of `size` that hangs at `home` along the edge of the first of
     /// `docks`, which must not be empty and is the bar's, and may dock to any
-    /// of them.
+    /// of them, with a line `border` wide round it.
     pub fn new(
         spec: PopupSpec,
         docks: Vec<Dock>,
         size: (f32, f32),
         home: f32,
         anim: Animation,
+        border: f32,
     ) -> Self {
         let Dock {
             edge,
@@ -280,6 +285,7 @@ impl Card {
             apart: false,
             covers: false,
             anim,
+            border,
             dock,
             corners,
             grow,
@@ -463,6 +469,7 @@ impl Card {
             along: self.along.value,
             across: self.across.value,
             size: (self.sized.0.value, self.sized.1.value),
+            line: self.border,
             grow: self.grow.value,
             stretch: (self.squash.0.value, self.squash.1.value),
             bounce: self.bounce.value,
@@ -520,6 +527,20 @@ impl Card {
     /// them.
     pub fn rect(&self) -> [Point; 2] {
         self.pose().rect(&self.edge)
+    }
+
+    /// As [`Card::rect`], with its line round it.
+    pub fn outline(&self) -> [Point; 2] {
+        self.lined(self.rect())
+    }
+
+    /// `[p0, p1]`, what it holds, grown by its line.
+    pub(super) fn lined(&self, [p0, p1]: [Point; 2]) -> [Point; 2] {
+        let b = self.border;
+        [
+            Point::new(p0.x - b, p0.y - b),
+            Point::new(p1.x + b, p1.y + b),
+        ]
     }
 
     /// Advances everything by `dt` seconds, and sees the neck break or
@@ -660,7 +681,7 @@ impl Card {
             let (w, h) = self.edge.screen;
             vec![(0, 0, w as i32, h as i32)]
         } else {
-            let [p0, p1] = self.rect();
+            let [p0, p1] = self.outline();
             let (x0, y0) = (p0.x.floor() as i32, p0.y.floor() as i32);
             vec![(x0, y0, p1.x.ceil() as i32 - x0, p1.y.ceil() as i32 - y0)]
         };

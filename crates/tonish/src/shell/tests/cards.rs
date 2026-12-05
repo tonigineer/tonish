@@ -326,6 +326,35 @@ fn a_panel_let_go_over_another_moves_off_it() {
     );
 }
 
+/// With a line 4 wide round each, as the last test lets them go: their
+/// lines keep apart too, rather than lie over each other.
+#[test]
+fn cards_at_rest_keep_their_lines_apart() {
+    let mut shell = shell_on_dp1(&FRAMED.replacen("return { ", "return { border = 4, ", 1));
+    let bar = panel_on(&mut shell);
+    let at = widget_on_bar(&mut shell, "system");
+    shell.pressed(bar, at, Button::Left);
+    play(&mut shell, 1.5);
+    let grip = grip(&shell);
+    shell.pressed(POPUP, grip, Button::Left);
+    for to in [(grip.0, 300.0), (960.0, 400.0)] {
+        shell.moved(POPUP, to);
+        play(&mut shell, 0.3);
+    }
+    shell.released(POPUP, (960.0, 400.0), Button::Left);
+    play(&mut shell, 1.5);
+    clock_to(&mut shell, (1000.0, 450.0));
+    let (clock, system) = (clock_card(&shell), system_card(&shell));
+    assert!(clock.out() && system.out());
+    let (a, b) = (clock.outline(), system.outline());
+    assert!(!overlap(a, b), "{a:?} {b:?}");
+    let [p0, p1] = a;
+    assert!(
+        p0.x >= 0.0 && p0.y >= 0.0 && p1.x <= 1920.0 && p1.y <= 1080.0,
+        "{p0:?} {p1:?}"
+    );
+}
+
 /// The system's panel opened where the clock's is pinned beside the bar
 /// hangs from the bar beside it instead.
 #[test]

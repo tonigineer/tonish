@@ -52,6 +52,16 @@ pub(super) enum Control {
     /// Text typed into a field, which the check says what it shows of,
     /// under the field, or what is wrong with.
     Text(Check),
+    /// A path to what the chooser names, typed into a field as
+    /// [`Control::Text`] is, beside a button that opens the desktop's file
+    /// chooser for it.
+    Path(Check, crate::chooser::Choose),
+    /// A command sh runs, typed into a field as [`Control::Text`] is, but
+    /// on a line of its own under the label and as wide as the group,
+    /// since a command is often longer than the room beside a label. It
+    /// shows the command alone, which is what it runs: the check says what
+    /// an empty one does, faint in the field, or what is wrong with it.
+    Command(Check),
     /// Every animation setting at once, a segment for each preset, as a
     /// choice is; none lit while the settings are none of them.
     Presets(&'static [Preset]),
@@ -75,12 +85,22 @@ pub(super) enum Control {
     /// The codes a part's text fields take, by what each is, with what
     /// each shows now. A click on one types it into the field typed into.
     Codes(&'static [(&'static str, &'static str)]),
+    /// An NZXT preset's control that no other setting has, as a curve.
+    Nzxt(super::nzxt::Block),
 }
 
 /// What a text field's text shows, or what is wrong with it.
 pub(super) type Check = fn(&str) -> Result<String, String>;
 
 impl Control {
+    /// The check of a control whose text is typed into a field.
+    pub(super) fn check(self) -> Option<Check> {
+        match self {
+            Control::Text(check) | Control::Path(check, _) | Control::Command(check) => Some(check),
+            _ => None,
+        }
+    }
+
     /// What a choice, the colours or the presets offer, by the word or the
     /// name each shows as and the value it sets.
     pub(super) fn options(self) -> Vec<(&'static str, &'static str)> {
@@ -94,7 +114,8 @@ impl Control {
     }
 }
 
-/// The About area's blocks.
+/// The blocks the About area and the game mode's part show how tonish
+/// runs in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Board {
     /// tonish's name in bold type, the version, the commit and the build.
@@ -104,6 +125,8 @@ pub(super) enum Board {
     Now,
     /// The memory in use, as a bar of its parts against the most so far.
     Memory,
+    /// Who turned the game mode on, and what Hyprland refused of it.
+    Gamemode,
 }
 
 impl Board {
@@ -114,6 +137,7 @@ impl Board {
             Board::Build => 92.0 * k,
             Board::Now => super::board::now_height(width, k),
             Board::Memory => super::board::memory_height(k),
+            Board::Gamemode => super::board::gamemode_height(m),
         }
     }
 }
@@ -465,9 +489,12 @@ impl Row {
         match self.control {
             Control::Presets(_) => presets::paths(),
             Control::Arrange => super::arrange::list_paths(),
-            Control::Place(_) | Control::Board(_) | Control::Preview(_) | Control::Codes(_) => {
-                Vec::new()
-            }
+            Control::Place(_)
+            | Control::Board(_)
+            | Control::Preview(_)
+            | Control::Codes(_)
+            | Control::Nzxt(super::nzxt::Block::Modes) => Vec::new(),
+            Control::Nzxt(block) => [self.path].into_iter().chain(block.also()).collect(),
             _ => vec![self.path],
         }
     }
@@ -487,6 +514,7 @@ impl Row {
                 | Control::Board(_)
                 | Control::Preview(_)
                 | Control::Codes(_)
+                | Control::Nzxt(super::nzxt::Block::Modes)
         )
     }
 }

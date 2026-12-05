@@ -74,6 +74,8 @@ pub enum Symbol {
     /// A leaf of a calendar, for the week.
     Calendar,
     Thermometer,
+    /// A drop of water, for a liquid cooler's liquid.
+    Droplet,
     /// Three bars rising, for a ping.
     Ping,
     /// An arrow up and one down, for what is sent and what is received.
@@ -186,7 +188,7 @@ pub enum Symbol {
 }
 
 impl Symbol {
-    pub const ALL: [Symbol; 97] = [
+    pub const ALL: [Symbol; 98] = [
         Symbol::Cpu,
         Symbol::Memory,
         Symbol::Gpu,
@@ -216,6 +218,7 @@ impl Symbol {
         Symbol::Clock,
         Symbol::Calendar,
         Symbol::Thermometer,
+        Symbol::Droplet,
         Symbol::Ping,
         Symbol::Upload,
         Symbol::Download,
@@ -379,6 +382,15 @@ impl Symbol {
                     "M10 4.75a2 2 0 0 1 4 0v8.5a4.25 4.25 0 1 1-4 0Z",
                 )),
                 cut(Outline::Path("M12 9v8"), false),
+            ],
+            Symbol::Droplet => vec![
+                shape(Outline::Path(
+                    "M12 2.75C9 6.75 5.75 10.25 5.75 14.5a6.25 6.25 0 0 0 12.5 0C18.25 10.25 15 6.75 12 2.75Z",
+                )),
+                cut(
+                    Outline::Path("M9.25 14.75a2.75 2.75 0 0 0 2.75 2.75"),
+                    false,
+                ),
             ],
             Symbol::Ping => vec![
                 shape(rect(3.25, 15.0, 3.5, 6.0, 1.0)),

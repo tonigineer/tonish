@@ -12,6 +12,17 @@ pub(crate) fn home() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// `text` as a path, a leading `~` the home folder, as the shell would
+/// have it: none for a `~` without a home.
+pub(crate) fn expand(text: &str) -> Option<PathBuf> {
+    match text.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => {
+            Some(home()?.join(rest.trim_start_matches('/')))
+        }
+        _ => Some(PathBuf::from(text)),
+    }
+}
+
 pub(crate) fn config_home() -> Option<PathBuf> {
     base(
         std::env::var_os("XDG_CONFIG_HOME"),

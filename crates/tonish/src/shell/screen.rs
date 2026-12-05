@@ -115,10 +115,11 @@ impl Screen {
             for edge in [Anchor::Top, Anchor::Right, Anchor::Bottom, Anchor::Left] {
                 let inside: f32 = (self.panels.iter())
                     .filter(|p| p.anchor == edge && p.along_edge())
-                    .map(|p| p.inset() + p.gap + p.thickness)
+                    .map(|p| p.inset() + p.gap + p.depth())
                     .sum();
-                // At least the frame, which a panel without a gap covers.
-                let room = f.width.max(inside);
+                // At least the frame and its line, which a panel without a
+                // gap covers.
+                let room = f.inner_edge().max(inside);
                 if room > 0.0 {
                     pieces.push(Piece::Room(edge, room));
                 }

@@ -22,6 +22,7 @@ use renderer::{Bitmap, Point, Rect, Rgba, RoundedRect, Scene, Shape};
 use super::areas::{Control, Row};
 use crate::changes::Value;
 use crate::config::Config;
+use crate::hang;
 use crate::panel::Orientation;
 use crate::theme::Theme;
 use crate::wallpaper::{self, Piece};
@@ -177,7 +178,7 @@ impl Ctx<'_, '_> {
     }
 
     fn line(&self) -> Rgba {
-        self.t.outline.alpha(self.fade)
+        hang::line_color(self.c.border_color, &self.t).faded(self.fade)
     }
 
     fn mark(&self, a: f32) -> Rgba {
@@ -393,6 +394,10 @@ pub(super) fn shown(row: &Row, screen: (f32, f32), c: &Config, v: &Value) -> Str
         (_, Value::List(items)) => items.join(", "),
         (_, Value::Map(numbers)) => (numbers.iter())
             .map(|(name, n)| format!("{name} {n}"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        (_, Value::Points(points)) => (points.iter())
+            .map(|(t, duty)| format!("{t} °C {duty} %"))
             .collect::<Vec<_>>()
             .join(", "),
     }

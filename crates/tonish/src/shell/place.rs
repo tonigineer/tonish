@@ -5,9 +5,10 @@ use super::{Content, Shell, Spot};
 use crate::config::HoverLook;
 use crate::frame;
 use crate::hud;
+use crate::landing;
 use crate::liquid;
 use crate::motion::smoothstep;
-use crate::panel::{Anchor, Orientation};
+use crate::panel::{Anchor, Orientation, bar_edges};
 use crate::settings;
 use crate::widgets::{Pressed, Widget, brightness, hover, launcher, power};
 
@@ -33,14 +34,15 @@ impl Shell {
         let (x, y) = place.spec.parent_at;
         let bar = place.docks[0];
         let home = bar.edge.local((x as f32 + at.0, y as f32 + at.1)).0;
-        let anim = self.monitors.get(&output)?.config.animation;
+        let config = &self.monitors.get(&output)?.config;
+        let (anim, border) = (config.animation, config.border);
         // Near a corner, in it, against the frame's side too, as a card let
         // go there settles: kept off the side by its concave corners alone,
         // it left a sliver of the bar beside it that looked like a gap.
-        let half = liquid::along_across(bar.edge.side, size).0 / 2.0;
+        let half = liquid::along_across(bar.edge.side, size).0 / 2.0 + border;
         let flush = liquid::flush_at(&bar.corners, half);
         let home = liquid::rest(home, bar.range, flush, anim.detaching.distance);
-        let mut card = liquid::Card::new(place.spec, place.docks, size, home, anim);
+        let mut card = liquid::Card::new(place.spec, place.docks, size, home, anim, border);
         // A step of no time, for the input region the engine needs before
         // the first frame.
         card.step(0.0);
@@ -49,7 +51,7 @@ impl Shell {
 
     /// A hover's badge of `size`, its near side on the bar's inner edge,
     /// under `at`, but no nearer the bar's ends than its straight edge
-    /// leaves room for the badge's concave corners: past that, they would
+    /// leaves room for the badge's line and concave corners: past that, they would
     /// curve out of nothing. On a bar too short for that, it hangs from the
     /// bar's middle, and its corners shrink to the room left beside it as
     /// it is drawn. Its card is free and passive, so that it never docks,
@@ -65,16 +67,17 @@ impl Shell {
         let bar = place.docks[0].edge;
         let (along, _) = bar.local((x as f32 + at.middle.0, y as f32 + at.middle.1));
         let (length, depth) = liquid::along_across(bar.side, size);
-        let border = self.monitors.get(&at.output)?.config.border;
-        let half = length / 2.0 + hover::inverse_radius(look, border, depth, bar.side);
+        let edges = bar_edges(&self.monitors.get(&at.output)?.config);
+        let half = length / 2.0 + hover::beside(look, edges, depth, bar.side);
         let (first, last) = (bar.straight.0 + half, bar.straight.1 - half);
         let along = if first <= last {
             along.clamp(first, last)
         } else {
             (bar.straight.0 + bar.straight.1) / 2.0
         };
-        let anim = self.monitors.get(&at.output)?.config.animation;
-        let mut card = liquid::Card::new(place.spec, place.docks, size, along, anim);
+        let config = &self.monitors.get(&at.output)?.config;
+        let (anim, border) = (config.animation, config.border);
+        let mut card = liquid::Card::new(place.spec, place.docks, size, along, anim, border);
         let middle = bar.at(along, depth / 2.0);
         // Passive first: floating that near the bar, a card that takes the
         // pointer is pulled onto it, as one let go there is.
@@ -113,11 +116,13 @@ impl Shell {
         // Where the panel starts along the bar, and the bar's edge across, on
         // the monitor, which the popup covers.
         let (x, y) = panel.origin(area);
-        let t = panel.thickness;
+        // The bar's edge is its line's outside, which cards hang from and
+        // whose line runs on round them, and its back the surface's.
+        let t = panel.depth();
         // A bar that runs on into the frame's edge hangs cards from there,
         // past its own edge where it is the thinner.
         let merged = panel.frame.filter(|_| panel.merges());
-        let reach = merged.map_or(t, |f| f.width);
+        let reach = merged.map_or(t, |f| f.inner_edge());
         let (origin, edge, back) = match side {
             Side::Below => (x, y + reach, y),
             Side::Above => (x, y + t - reach, y + t),
@@ -128,8 +133,10 @@ impl Shell {
         // surface's edges to whole logical pixels at the zoom, and a card
         // hung from the edge unrounded leaves a seam of up to half a pixel,
         // or overlaps it.
-        let zoom = config.scale;
-        let landed = |v: f32| (v * zoom).round() / zoom;
+        let landed = |v: f32| landing::landed(v, config.scale);
+        // The bar's surface draws its line from where its own top or left
+        // lands, so the line lies up to this far from the edge as it lands.
+        let moved = (landed(edge) - edge).abs() + (landed(back) - back).abs();
         let (edge, back) = (landed(edge), landed(back));
         let bar_straight = (
             origin + panel.room() + first,
@@ -146,8 +153,15 @@ impl Shell {
             edge,
             straight,
             // Over the bar's border, so that its line runs into the
-            // card's instead of beside it.
-            overlap: panel.edges.border.ceil(),
+            // card's instead of beside it, wherever the landing moved the
+            // two apart: at a `scale` of 1.25, a bar 22 thick with a border
+            // of 4 lands its edge on 33 logical pixels and draws its line
+            // from 27.5, and an overlap of the border alone left a row of
+            // the line across every card and notification. On to the whole
+            // logical pixel the line starts in: at a `scale` such as 1.4,
+            // one of tonish's pixels ends inside one, and a fill that ended
+            // where the line starts left that pixel a blend of the two.
+            overlap: ((panel.edges.border + moved) * config.scale).ceil() / config.scale,
             screen: area,
             bar: None,
         };
@@ -160,7 +174,7 @@ impl Shell {
         );
         // Only a bar that hangs closes off a pocket beside it: with a gap,
         // the strip above it runs on round its far end.
-        let curve = screen.frame.as_ref().map_or(0.0, |f| f.inverse_radius);
+        let curve = screen.frame.as_ref().map_or(0.0, |f| f.inner_radius());
         let sides = match panel.hangs() {
             true => [0, 1].map(|end| bar.across_end(end, &others).map(|c| (c.edge, curve))),
             false => [None, None],
@@ -175,21 +189,31 @@ impl Shell {
         // all along their curves, which the card's surface would cover and
         // lay again exactly only in an opaque colour (`frame::corners_over`):
         // those bars draw themselves.
+        // As the whole shape, line and all, which the popup draws with its
+        // fill a border in.
+        let outside = panel.edges.outside();
+        let b = outside.border;
         let shape = (merged.is_none() && !panel.spans()).then(|| liquid::Bar {
-            ends: (bar_straight.0 - first, bar_straight.1 + last),
-            rounded: (first, last),
+            ends: (bar_straight.0 - first - b, bar_straight.1 + last + b),
+            rounded: (first + b, last + b),
             back: if hangs {
                 (0.0, 0.0)
             } else {
-                panel.back_corners()
+                let (a, c) = panel.back_corners();
+                (a + b, c + b)
             },
             past: panel.back_past(),
             // Its back shows only where it hangs from nothing.
             thickness: if hangs { t } else { (edge - back).abs() },
             // From the frame's inside where a frame runs along its edge.
             hangs: hangs.then(|| {
-                let from = t - panel.frame.map_or(0.0, |f| f.width);
-                (from, panel.room())
+                let from = t - panel.frame.map_or(0.0, |f| f.inner_edge());
+                let curve = if panel.hangs() {
+                    outside.inverse_radius
+                } else {
+                    0.0
+                };
+                (from, curve)
             }),
             curves: (panel.frame.filter(|_| hangs)).map(|f| self.theme.or_surface(f.color)),
             reach: (0.0, 0.0),
@@ -493,8 +517,8 @@ impl Shell {
         let width = m.size().0;
         let home = dock.edge.local((width / 2.0, 0.0)).0;
         let home = home.clamp(dock.range.0, dock.range.1);
-        let anim = m.config.animation;
-        let mut card = liquid::Card::new(place.spec, place.docks, size, home, anim);
+        let (anim, border) = (m.config.animation, m.config.border);
+        let mut card = liquid::Card::new(place.spec, place.docks, size, home, anim, border);
         card.step(0.0);
         Some(card)
     }
@@ -520,8 +544,9 @@ impl Shell {
         let dock = place.docks[0];
         let home = (dock.edge.straight.0 + dock.edge.straight.1) / 2.0;
         let home = home.clamp(dock.range.0, dock.range.1);
-        let anim = self.monitors.get(&at.output)?.config.animation;
-        let mut card = liquid::Card::new(place.spec, place.docks, size, home, anim);
+        let config = &self.monitors.get(&at.output)?.config;
+        let (anim, border) = (config.animation, config.border);
+        let mut card = liquid::Card::new(place.spec, place.docks, size, home, anim, border);
         card.step(0.0);
         Some(card)
     }
@@ -744,6 +769,11 @@ impl Shell {
                 self.set(change);
             }
             Pressed::Shell(act) => self.shell_act(act),
+            Pressed::Settings(name) => {
+                let output = self.popup.as_ref().map(|p| p.spec.parent.0);
+                self.close();
+                self.open_window_at(output, name);
+            }
             Pressed::Nothing | Pressed::Hold => {}
         }
     }

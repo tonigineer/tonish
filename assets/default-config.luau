@@ -30,10 +30,19 @@ local settings: Settings = {
     -- as large again. From 0.5 to 3.
     scale = 1,
 
-    -- The width of the line around the bar and every panel, in pixels. 0
-    -- draws none. One width for all of them, so that the bar's line runs on
-    -- round the panels that open from it.
+    -- The width of the line around the bar, the frame and every panel, in
+    -- pixels. 0 draws none. It lies outside them, and adds to their size: a
+    -- bar 22 pixels thick with a border of 4 is 26 pixels deep with its
+    -- line, and windows keep clear of the line. One width for all of them,
+    -- so that the bar's line runs on round the panels that open from it.
     border = 0,
+
+    -- The colour of that line: the colour scheme's outline, "scheme";
+    -- another of the scheme's by its word, which follows the scheme as it
+    -- changes: "accent", "second", "alert", "good", "bad", "text",
+    -- "surface", "raised" or "shadow"; or one of its own, "#rrggbb", or
+    -- "#rrggbbaa" with its opacity.
+    border_color = "scheme",
 
     -- The text on the bar and on every panel.
     font = {
@@ -91,23 +100,25 @@ local settings: Settings = {
         -- monitor, Orientation.Vertical down the left.
         orientation = Orientation.Horizontal,
 
-        -- How thick the bar is, in pixels.
+        -- How thick the bar is, in pixels, inside its line.
         thickness = 44,
 
-        -- How long the bar is along its edge, in pixels. 0 spans the whole
-        -- monitor, and so does a length as long as the monitor along the
-        -- bar, or longer, or within half a pixel of it; a shorter bar sits
-        -- in the middle of the edge, and is never shorter than a twentieth
-        -- of the monitor along it. The bar becomes a panel longer than it
-        -- while that is open.
+        -- How long the bar is along its edge, in pixels, inside its line. 0
+        -- spans the whole monitor, and so does a length as long as the
+        -- monitor along the bar, or longer, or within half a pixel of it; a
+        -- shorter bar sits in the middle of the edge, and is never shorter
+        -- than a twentieth of the monitor along it. The bar becomes a panel
+        -- longer than it while that is open.
         length = 0,
 
-        -- How far the bar keeps from its edge, in pixels.
+        -- How far the outside of the bar's line keeps from its edge, in
+        -- pixels.
         gap = 0,
 
-        -- How round the bar's corners are, in pixels, up to half its
-        -- thickness. One number, such as radius = 12, rounds every corner
-        -- alike. A corner left out of the table is square.
+        -- How round the bar's corners are inside its line, in pixels, up to
+        -- half its thickness; the line round them is rounder by the border.
+        -- One number, such as radius = 12, rounds every corner alike. A
+        -- corner left out of the table is square.
         radius = {
             top_left = 0,
             top_right = 0,
@@ -117,18 +128,21 @@ local settings: Settings = {
 
         -- Only for a bar shorter than the monitor, with a gap of 0: it curves
         -- out into its edge at its corners there, with this radius in
-        -- pixels, up to its thickness less the radius of its far corners or
-        -- the border, whichever is larger. 0 rounds those corners like the
-        -- others instead. Such a bar runs on along its edge to a panel in
-        -- the corner past its end, leaving no gap between them.
+        -- pixels, up to its thickness less the radius of its far corners;
+        -- its line curves round it, tighter by the border. 0 rounds those
+        -- corners like the others instead. Such a bar runs on along its edge
+        -- to a panel in the corner past its end, leaving no gap between
+        -- them.
         inverse_radius = 0,
     },
 
     -- Every panel that opens from the bar, such as the clock's, which opens
     -- at a click on the clock.
     panel = {
-        -- How round a panel's corners away from the bar are, in pixels, as
-        -- for the bar. The corners at the bar follow inverse_radius instead.
+        -- How round a panel's corners away from the bar are inside its line,
+        -- in pixels, as for the bar. The corners at the bar follow
+        -- inverse_radius instead. What a panel holds keeps its size, and its
+        -- line lies outside it.
         radius = {
             top_left = 14,
             top_right = 14,
@@ -209,14 +223,17 @@ local settings: Settings = {
     -- Where the frame meets the bar, the two curve into each other. Both
     -- width and inverse_radius at 0 leave the frame out.
     frame = {
-        -- How wide the frame is along every edge, in pixels. A bar with no
-        -- gap takes the frame's place along its edge; with a gap, it sits
-        -- inside the frame. 0 leaves out the frame's sides, and only its
-        -- curved corners show.
+        -- How wide the frame is along every edge, in pixels, inside its
+        -- line, which lies on the windows' side of it. A bar with no gap
+        -- takes the frame's place along its edge; with a gap, it sits inside
+        -- the frame. 0 leaves out the frame's sides, and only its curved
+        -- corners show.
         width = 0,
 
-        -- How round the frame's inside corners are, in pixels: where two of
-        -- its sides meet, and where it meets a bar that spans the monitor.
+        -- How round the frame's inside corners are inside its line, in
+        -- pixels, its line curving round them tighter by the border: where
+        -- two of its sides meet, and where it meets a bar that spans the
+        -- monitor.
         -- Beside a bar with a gap, at most half the gap. A shorter bar
         -- curves into the frame with the bar's own inverse_radius.
         inverse_radius = 0,
@@ -902,6 +919,171 @@ local settings: Settings = {
         },
     },
 
+    -- The NZXT cooler, "nzxt" in `widgets`: on the bar, a drop in the
+    -- colour of the mode whose preset runs (the theme's good, accent or bad,
+    -- from the power saver up) and the Kraken's liquid temperature, warmer
+    -- as it nears 59 °C, where the Kraken runs at full; on its panel, the
+    -- pump's and the fan's speeds, chips that switch the power mode, and
+    -- what the running preset does. Each power mode has a preset of the
+    -- pump's and the fan's curves, what the Kraken's screen shows and the
+    -- lighting on an NZXT RGB Controller, which applies as
+    -- power-profiles-daemon switches to the mode, the one `gamemode.nzxt`
+    -- names while the game mode is on, and `balanced` without the daemon.
+    -- The settings' window edits every
+    -- mode's, under System, NZXT, which the panel's Settings button opens,
+    -- and writes what it sets beside this file. tonish speaks to the
+    -- devices itself, which needs write access to their nodes, as
+    -- liquidctl's udev rules give.
+    nzxt = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
+        -- Seconds between two readings of the Kraken, from 0.5 to 10, and of
+        -- the CPU where a curve follows it.
+        sample = 2,
+
+        -- The folder of the pictures the screen can show, PNGs, JPEGs and
+        -- GIFs, which the settings' window shows small. `~` is the home
+        -- folder.
+        pictures = "~/Pictures/nzxt",
+
+        -- How far the Kraken is turned, in degrees clockwise: 0, 90, 180 or
+        -- 270. It turns the liquid's temperature and every picture, the
+        -- same in every mode.
+        orientation = 0,
+
+        -- A preset for each power mode. `pump` and `fan` each have a curve
+        -- of (°C, %) points, 2 to 8 with the temperatures rising, for the
+        -- liquid, from 20 to 59 °C, and for the CPU, from 20 to 100 °C;
+        -- `source` picks the one that runs. The Kraken follows a liquid
+        -- curve by itself; a CPU curve, tonish sets the speed from at every
+        -- reading while it runs, and hands the Kraken the liquid curve as
+        -- it quits. The pump never runs under 20 %. `screen` shows the
+        -- liquid's temperature or a picture from `pictures` by its file's
+        -- name, at a brightness in per cent. `lighting` sets every channel
+        -- of an RGB Controller to an effect, Lighting.Off, Fixed,
+        -- Breathing, Fading, Pulse, Wave, Rainbow, Candle or Stars, in up
+        -- to as many colours as it takes (Breathing, Fading and Wave 8,
+        -- the others 1, and Off and Rainbow none, which make their own),
+        -- at a Speed from Slowest to Fastest. Wave moves its colours along
+        -- the strips, each covering the one before.
+        power_saver = {
+            pump = {
+                source = Source.Liquid,
+                liquid = { { 20, 30 }, { 40, 45 }, { 50, 70 }, { 55, 100 } },
+                cpu = { { 40, 30 }, { 70, 50 }, { 85, 80 }, { 95, 100 } },
+            },
+            fan = {
+                source = Source.Liquid,
+                liquid = { { 20, 20 }, { 40, 30 }, { 50, 60 }, { 55, 100 } },
+                cpu = { { 40, 20 }, { 70, 40 }, { 85, 70 }, { 95, 100 } },
+            },
+            screen = { show = Screen.Liquid, picture = "", brightness = 50 },
+            lighting = { effect = Lighting.Breathing, colors = { "#3f8f5f" }, speed = Speed.Slower },
+        },
+        balanced = {
+            pump = {
+                source = Source.Liquid,
+                liquid = { { 20, 40 }, { 35, 60 }, { 45, 80 }, { 55, 100 } },
+                cpu = { { 30, 40 }, { 60, 60 }, { 75, 80 }, { 90, 100 } },
+            },
+            fan = {
+                source = Source.Liquid,
+                liquid = { { 20, 25 }, { 35, 40 }, { 45, 70 }, { 55, 100 } },
+                cpu = { { 30, 25 }, { 60, 45 }, { 75, 75 }, { 90, 100 } },
+            },
+            screen = { show = Screen.Liquid, picture = "", brightness = 80 },
+            lighting = { effect = Lighting.Fixed, colors = { "#ffc40b" }, speed = Speed.Normal },
+        },
+        performance = {
+            pump = {
+                source = Source.Liquid,
+                liquid = { { 20, 60 }, { 30, 75 }, { 40, 90 }, { 50, 100 } },
+                cpu = { { 30, 60 }, { 50, 75 }, { 70, 90 }, { 85, 100 } },
+            },
+            fan = {
+                source = Source.Liquid,
+                liquid = { { 20, 40 }, { 30, 55 }, { 40, 80 }, { 50, 100 } },
+                cpu = { { 30, 40 }, { 50, 60 }, { 70, 85 }, { 85, 100 } },
+            },
+            screen = { show = Screen.Liquid, picture = "", brightness = 100 },
+            lighting = { effect = Lighting.Wave, colors = { "#e0362c", "#ff9f1c" }, speed = Speed.Faster },
+        },
+    },
+
+    -- The game mode, "gamemode" in `widgets`: a gamepad on the bar, faint
+    -- while it is off and in the accent while it is on, with a dot while
+    -- a game GameMode runs keeps it on. A click turns it on or off, and a
+    -- right click opens its part of the settings' window, under Power, Game
+    -- Mode. `tonish msg gamemode toggle` turns it on or off from a key, and
+    -- `tonish msg gamemode reapply` sets Hyprland's values over its settings
+    -- again after they changed while it was on. It is off at every start.
+    gamemode = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+        },
+
+        -- The power mode power-profiles-daemon holds while it is on:
+        -- Hold.PowerSaver, Hold.Performance, or Hold.Off for none. The
+        -- daemon holds no balanced. A switch of the mode by hand ends the
+        -- hold, and the game mode stays on.
+        power = Hold.Performance,
+
+        -- Whose NZXT preset the devices follow while it is on, by the power
+        -- mode it belongs to: Preset.PowerSaver, Preset.Balanced or
+        -- Preset.Performance.
+        nzxt = Preset.Performance,
+
+        -- Do not disturb while it is on, turned off again as it ends.
+        dnd = true,
+
+        -- tonish keeps the machine awake while it is on, as the power menu's
+        -- cup does.
+        awake = true,
+
+        -- Which of Hyprland's looks are off while it is on: the animations
+        -- (with those of a window dragged or resized), the gaps between and
+        -- round the windows, their borders, their rounded corners, their
+        -- shadows and the blur behind them. Each goes back to what it was as
+        -- the game mode ends, and a reload of Hyprland's settings while it is
+        -- on keeps them off. Outside Hyprland it changes none of them.
+        hyprland = {
+            animations = true,
+            gaps = true,
+            borders = true,
+            rounding = true,
+            shadows = true,
+            blur = true,
+        },
+
+        -- A game GameMode runs (`gamemoderun`) turns it on, and the game's
+        -- end turns it off again, unless you turned it on yourself. Turned off
+        -- during a game, it stays off until no game runs.
+        games = true,
+
+        -- Commands that sh runs as it turns on and as it turns off, such as
+        -- one that sets window rules of your own; empty for none.
+        on_command = "",
+        off_command = "",
+    },
+
     -- Hyprland's workspaces, "workspaces" in `widgets`: a mark for each,
     -- which a click goes to and the wheel steps through, and its special
     -- workspaces, which a click shows or hides. Outside Hyprland it shows
@@ -1017,8 +1199,10 @@ local settings: Settings = {
     -- (the connection, the VPN and Tailscale), "bluetooth", "updates" (the
     -- packages'), "notifications" (the bell), "tray" (the apps' icons),
     -- "clock", "power" (the menu that locks, logs out, sleeps and powers
-    -- off), "powermode" (power saver, balanced or performance) and
-    -- "spacer", which is room and may be there as often as you like.
+    -- off), "powermode" (power saver, balanced or performance), "nzxt"
+    -- (an NZXT Kraken's liquid, its curves, its screen and the lighting),
+    -- "gamemode" (the game mode, on or off) and "spacer", which is room and
+    -- may be there as often as you like.
     -- `left` holds those at the bar's start, its top on a bar down a side,
     -- `center` those round its middle, and `right` those toward its end. A
     -- widget in none of them is not on the bar. On a bar too thin for them,

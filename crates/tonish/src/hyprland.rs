@@ -272,6 +272,11 @@ pub fn desktop() -> Option<Desktop> {
     lock(&DESKTOP).clone()
 }
 
+/// Whether tonish runs in a Hyprland whose sockets answered.
+pub fn present() -> bool {
+    lock(&DESKTOP).is_some()
+}
+
 /// Hyprland's desktop as `desktop`, for the tests, which follow no
 /// Hyprland of the machine's.
 #[cfg(test)]
@@ -370,6 +375,7 @@ fn follow_from_now() {
 
 /// Hyprland's sockets, where its instance names them; older versions kept
 /// them under /tmp.
+#[cfg(not(test))]
 fn folder() -> Option<PathBuf> {
     let signature = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?;
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
@@ -378,6 +384,13 @@ fn folder() -> Option<PathBuf> {
         .chain([PathBuf::from("/tmp/hypr")])
         .map(|d| d.join(&signature))
         .find(|d| d.join(".socket.sock").exists())
+}
+
+/// The tests' Hyprland is the stand-in [`Answering`], or none: tests run
+/// in the user's Hyprland would otherwise change it.
+#[cfg(test)]
+fn folder() -> Option<PathBuf> {
+    lock(&ANSWERING).clone()
 }
 
 fn follow(dir: &Path, events: UnixStream) {
@@ -411,7 +424,8 @@ fn follow(dir: &Path, events: UnixStream) {
 }
 
 /// Whether event `line` asks for a read, after noting a window's call for
-/// attention, or that one was looked at.
+/// attention, or that one was looked at, and having the game mode set its
+/// values again over those a reload of Hyprland's settings set back.
 fn take(line: &str) -> bool {
     let (event, data) = line.trim_end().split_once(">>").unwrap_or((line, ""));
     let address = data
@@ -427,6 +441,7 @@ fn take(line: &str) -> bool {
             }
         }
         "activewindowv2" => lock(&URGENT).retain(|a| a != address),
+        "configreloaded" => crate::gamemode::hyprland_reloaded(),
         _ => {}
     }
     EVENTS.contains(&event)
@@ -820,23 +835,389 @@ fn dispatch(what: &'static str, lua: String, classic: String) {
         return;
     };
     crate::sync::spawn("hyprland-dispatch", what, move || {
-        let form = FORM.load(Ordering::Relaxed);
-        let mut reply = String::new();
-        for (kind, text) in [(LUA, &lua), (CLASSIC, &classic)] {
-            if form != 0 && form != kind {
-                continue;
+        if let Err(reply) = in_form(
+            &dir,
+            &format!("dispatch {lua}"),
+            &format!("dispatch {classic}"),
+        ) {
+            warn!(what, reply = %reply.trim(), "Hyprland refused a dispatch");
+        }
+    });
+}
+
+/// Asks `lua` of a Lua config and `classic` of an older one, in the form
+/// [`FORM`] has found, or each in turn until one is answered `ok`, which
+/// sets it. The last reply where neither is.
+fn in_form(dir: &Path, lua: &str, classic: &str) -> Result<(), String> {
+    let form = FORM.load(Ordering::Relaxed);
+    let mut reply = String::new();
+    for (kind, text) in [(LUA, lua), (CLASSIC, classic)] {
+        if form != 0 && form != kind {
+            continue;
+        }
+        // A batch answers each of its requests, three newlines apart
+        // (`dispatchBatch` in `HyprCtl.cpp`).
+        match ask(dir, text) {
+            Ok(r) if r.split("\n\n\n").all(|each| each.trim() == "ok") => {
+                FORM.store(kind, Ordering::Relaxed);
+                return Ok(());
             }
-            match ask(&dir, &format!("dispatch {text}")) {
-                Ok(r) if r.trim() == "ok" => {
-                    FORM.store(kind, Ordering::Relaxed);
-                    return;
-                }
-                Ok(r) => reply = r,
-                Err(e) => reply = e,
+            Ok(r) => reply = r,
+            Err(e) => reply = e,
+        }
+    }
+    Err(reply)
+}
+
+// ── Options ─────────────────────────────────────────────────────────────────
+
+/// A value of one of Hyprland's options, of the kinds `j/getoption` gives
+/// for those the game mode changes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Value {
+    Bool(bool),
+    Int(i64),
+    Float(f32),
+    /// A gap on each side, in Hyprland's pixels, in CSS's order: top,
+    /// right, bottom, left.
+    Gap([i64; 4]),
+}
+
+impl Value {
+    /// Whether it is `other`, across the kinds one option comes in from
+    /// different Hyprlands: a classic config's bool reads as an int, and an
+    /// older one's gap as one number.
+    pub fn same(self, other: Value) -> bool {
+        self.sides() == other.sides()
+    }
+
+    fn sides(self) -> [f32; 4] {
+        match self {
+            Value::Bool(b) => [f32::from(u8::from(b)); 4],
+            Value::Int(n) => [n as f32; 4],
+            Value::Float(x) => [x; 4],
+            Value::Gap(g) => g.map(|n| n as f32),
+        }
+    }
+
+    /// As a Lua config's `hl.config` takes it. A gap is a table: it refuses
+    /// the four numbers `j/getoption` gives ("css_gap type requires an
+    /// integer or a table with optional top, right, bottom, left fields",
+    /// Hyprland 0.57.2).
+    fn lua(self) -> String {
+        match self {
+            Value::Bool(b) => b.to_string(),
+            Value::Int(n) => n.to_string(),
+            Value::Float(x) => format!("{x:?}"),
+            Value::Gap([top, right, bottom, left]) => {
+                format!("{{ top = {top}, right = {right}, bottom = {bottom}, left = {left} }}")
             }
         }
-        warn!(what, reply = %reply.trim(), "Hyprland refused a dispatch");
-    });
+    }
+
+    /// As a classic config's `keyword` takes it.
+    fn keyword(self) -> String {
+        match self {
+            Value::Bool(b) => b.to_string(),
+            Value::Int(n) => n.to_string(),
+            Value::Float(x) => format!("{x:?}"),
+            Value::Gap(g) => g.map(|n| n.to_string()).join(" "),
+        }
+    }
+}
+
+/// Hyprland's answer to `j/getoption`, of a kind [`Value`] has; none for
+/// another kind, such as a gradient, or an option Hyprland doesn't have.
+/// A gap comes as `css` from Hyprland 0.57, and as `custom` before it.
+fn value_of(answer: &str) -> Option<Value> {
+    #[derive(Deserialize)]
+    struct Answer {
+        #[serde(default)]
+        bool: Option<bool>,
+        #[serde(default)]
+        int: Option<i64>,
+        #[serde(default)]
+        float: Option<f32>,
+        #[serde(default)]
+        css: Option<String>,
+        #[serde(default)]
+        custom: Option<String>,
+    }
+    let a: Answer = serde_json::from_str(answer).ok()?;
+    if let Some(b) = a.bool {
+        return Some(Value::Bool(b));
+    }
+    if let Some(n) = a.int {
+        return Some(Value::Int(n));
+    }
+    if let Some(x) = a.float {
+        return Some(Value::Float(x));
+    }
+    let numbers: Vec<i64> = (a.css.or(a.custom)?.split([' ', ',']))
+        .filter(|w| !w.is_empty())
+        .map(str::parse)
+        .collect::<Result<_, _>>()
+        .ok()?;
+    // As CSS reads one to four numbers.
+    Some(Value::Gap(match numbers[..] {
+        [all] => [all; 4],
+        [vertical, horizontal] => [vertical, horizontal, vertical, horizontal],
+        [top, horizontal, bottom] => [top, horizontal, bottom, horizontal],
+        [top, right, bottom, left] => [top, right, bottom, left],
+        _ => return None,
+    }))
+}
+
+/// The options `names`, as Hyprland's `name:inner` names them, each none
+/// where Hyprland gave none of a kind [`Value`] has. Asked one at a time on
+/// the calling thread, which is to be a thread of its own: Hyprland answers
+/// each within a millisecond, but may not at all.
+pub fn options(names: &[&str]) -> Result<Vec<Option<Value>>, String> {
+    let dir = folder().ok_or("tonish runs outside Hyprland")?;
+    (names.iter())
+        .map(|name| Ok(value_of(&ask(&dir, &format!("j/getoption {name}"))?)))
+        .collect()
+}
+
+/// Sets `values` in one request, in the form Hyprland's config takes, on
+/// the calling thread, which is to be a thread of its own: Hyprland
+/// answers once it has laid the windows out again. Where it refuses the
+/// request, each is set alone, and the options it refused come back with
+/// its reply, the rest set.
+pub fn configure(values: &[(&str, Value)]) -> Vec<(String, String)> {
+    let Some(dir) = folder() else {
+        let why = "tonish runs outside Hyprland";
+        return (values.iter())
+            .map(|(n, _)| (n.to_string(), why.into()))
+            .collect();
+    };
+    if values.is_empty() || in_form(&dir, &lua(values), &keywords(values)).is_ok() {
+        return Vec::new();
+    }
+    let mut refused = Vec::new();
+    for &one in values {
+        let one = [one];
+        if let Err(reply) = in_form(&dir, &lua(&one), &keywords(&one)) {
+            refused.push((one[0].0.to_owned(), reply.trim().to_owned()));
+        }
+    }
+    refused
+}
+
+/// `values` as one `hl.config` for a Lua config's `eval`, each option a
+/// table inside its section's, as `decoration:shadow:enabled` is
+/// `decoration = { shadow = { enabled = … } }`. The table sets only what it
+/// names: the options beside it keep their values (checked with `shadow`
+/// and `blur`, Hyprland 0.57.2).
+fn lua(values: &[(&str, Value)]) -> String {
+    #[derive(Default)]
+    struct Table(Vec<(String, Entry)>);
+    enum Entry {
+        Value(Value),
+        Table(Table),
+    }
+    impl Table {
+        fn put(&mut self, path: &[&str], value: Value) {
+            let [first, rest @ ..] = path else {
+                return;
+            };
+            if rest.is_empty() {
+                self.0.push(((*first).to_owned(), Entry::Value(value)));
+                return;
+            }
+            let at = self
+                .0
+                .iter()
+                .position(|(k, e)| k == first && matches!(e, Entry::Table(_)));
+            let at = at.unwrap_or_else(|| {
+                self.0
+                    .push(((*first).to_owned(), Entry::Table(Table::default())));
+                self.0.len() - 1
+            });
+            if let Entry::Table(t) = &mut self.0[at].1 {
+                t.put(rest, value);
+            }
+        }
+
+        fn text(&self) -> String {
+            let entries: Vec<String> = (self.0.iter())
+                .map(|(k, e)| match e {
+                    Entry::Value(v) => format!("{k} = {}", v.lua()),
+                    Entry::Table(t) => format!("{k} = {}", t.text()),
+                })
+                .collect();
+            format!("{{ {} }}", entries.join(", "))
+        }
+    }
+    let mut table = Table::default();
+    for (name, value) in values {
+        table.put(&name.split(':').collect::<Vec<_>>(), *value);
+    }
+    format!("eval hl.config({})", table.text())
+}
+
+/// `values` as `keyword`s in one batch, for a classic config.
+fn keywords(values: &[(&str, Value)]) -> String {
+    let each: Vec<String> = (values.iter())
+        .map(|(name, value)| format!("keyword {name} {}", value.keyword()))
+        .collect();
+    format!("[[BATCH]]{}", each.join(";"))
+}
+
+// ── A stand-in for the tests ────────────────────────────────────────────────
+
+#[cfg(test)]
+static ANSWERING: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Hyprland's request socket as the tests' Hyprland, which answers on a
+/// thread while it lives: `j/getoption` with its options, and `eval` as a
+/// Lua config does and a batch of `keyword`s as a classic one does, each
+/// `ok` but for the options it refuses. A classic config's keywords set its
+/// options, which an `eval`'s don't, as reading Lua is beyond it.
+#[cfg(test)]
+pub(crate) struct Answering {
+    _folder: crate::testing::Folder,
+    answers: std::sync::Arc<Mutex<Answers>>,
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct Answers {
+    lua: bool,
+    options: Vec<(String, Value)>,
+    refuses: Vec<String>,
+    asked: Vec<String>,
+}
+
+#[cfg(test)]
+impl Answering {
+    pub(crate) fn new(lua: bool, options: &[(&str, Value)]) -> Self {
+        use std::os::unix::net::UnixListener;
+        let folder = crate::testing::Folder::new("hyprland");
+        let listener = UnixListener::bind(folder.path().join(".socket.sock")).unwrap();
+        let answers = std::sync::Arc::new(Mutex::new(Answers {
+            lua,
+            ..Answers::default()
+        }));
+        let answering = answers.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().map_while(Result::ok) {
+                // A request comes in one write, which `ask` makes.
+                let mut request = vec![0; 1 << 16];
+                let n = stream.read(&mut request).unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..n]).into_owned();
+                let answer = lock(&answering).answer(&request);
+                let _ = stream.write_all(answer.as_bytes());
+            }
+        });
+        *lock(&ANSWERING) = Some(folder.path().to_owned());
+        let hyprland = Self {
+            _folder: folder,
+            answers,
+        };
+        for &(name, value) in options {
+            hyprland.set(name, value);
+        }
+        hyprland
+    }
+
+    /// The value it has of option `name`.
+    pub(crate) fn option(&self, name: &str) -> Option<Value> {
+        let answers = lock(&self.answers);
+        let found = answers.options.iter().find(|(n, _)| n == name);
+        found.map(|&(_, value)| value)
+    }
+
+    /// Sets option `name`, as its config does.
+    pub(crate) fn set(&self, name: &str, value: Value) {
+        lock(&self.answers).set(name, value);
+    }
+
+    /// Refuses every request that names option `name`.
+    pub(crate) fn refuse(&self, name: &str) {
+        lock(&self.answers).refuses.push(name.to_owned());
+    }
+
+    /// Every request, in the order it came.
+    pub(crate) fn asked(&self) -> Vec<String> {
+        lock(&self.answers).asked.clone()
+    }
+}
+
+#[cfg(test)]
+impl Drop for Answering {
+    fn drop(&mut self) {
+        *lock(&ANSWERING) = None;
+    }
+}
+
+#[cfg(test)]
+impl Answers {
+    fn answer(&mut self, request: &str) -> String {
+        self.asked.push(request.to_owned());
+        if let Some(name) = request.strip_prefix("j/getoption ") {
+            let Some(&(_, value)) = self.options.iter().find(|(n, _)| n == name) else {
+                return "no such option".into();
+            };
+            let kind = match value {
+                Value::Bool(b) => format!(r#""bool": {b}"#),
+                Value::Int(n) => format!(r#""int": {n}"#),
+                Value::Float(x) => format!(r#""float": {x:?}"#),
+                Value::Gap(g) => format!(r#""css": "{}""#, g.map(|n| n.to_string()).join(" ")),
+            };
+            return format!(r#"{{"option": "{name}", {kind}, "set": true}}"#);
+        }
+        if request.starts_with("eval ") {
+            return self.check(self.lua, request);
+        }
+        let Some(batch) = request.strip_prefix("[[BATCH]]") else {
+            return "unknown request".into();
+        };
+        let each: Vec<String> = (batch.split(';'))
+            .map(|one| {
+                let answer = self.check(!self.lua, one);
+                if answer == "ok"
+                    && let Some((name, value)) = one.trim_start_matches("keyword ").split_once(' ')
+                {
+                    self.set(name, keyword_value(value));
+                }
+                answer
+            })
+            .collect();
+        each.join("\n\n\n")
+    }
+
+    /// `ok` where Hyprland `takes` the request's form, and it names none of
+    /// the options refused.
+    fn check(&self, takes: bool, request: &str) -> String {
+        if !takes {
+            return "unknown request".into();
+        }
+        match self.refuses.iter().find(|name| request.contains(&**name)) {
+            Some(name) => format!("error: {name} can't be set"),
+            None => "ok".into(),
+        }
+    }
+
+    fn set(&mut self, name: &str, value: Value) {
+        match self.options.iter_mut().find(|(n, _)| n == name) {
+            Some((_, v)) => *v = value,
+            None => self.options.push((name.to_owned(), value)),
+        }
+    }
+}
+
+/// A keyword's value, as [`Value::keyword`] writes it.
+#[cfg(test)]
+fn keyword_value(value: &str) -> Value {
+    let numbers: Vec<i64> = (value.split(' ')).filter_map(|n| n.parse().ok()).collect();
+    match (value, &numbers[..]) {
+        ("true", _) => Value::Bool(true),
+        ("false", _) => Value::Bool(false),
+        (_, &[n]) => Value::Int(n),
+        (_, &[top, right, bottom, left]) => Value::Gap([top, right, bottom, left]),
+        _ => Value::Float(value.parse().unwrap()),
+    }
 }
 
 #[cfg(test)]
@@ -1023,6 +1404,100 @@ mod tests {
     #[test]
     fn a_reload_of_hyprland_s_settings_reads_the_desktop_again() {
         assert!(take("configreloaded>>\n"));
+    }
+
+    // ── Options ─────────────────────────────────────────────────────────────
+
+    /// As Hyprland 0.57.2 answers on this machine, with a gap as `css`, and
+    /// as older ones give a gap, as `custom`.
+    #[test]
+    fn getoption_answers_are_read_as_values() {
+        let read = |kind: &str| value_of(&format!(r#"{{"option": "o", {kind}, "set": true}}"#));
+        assert_eq!(read(r#""bool": false"#), Some(Value::Bool(false)));
+        assert_eq!(read(r#""int": 2"#), Some(Value::Int(2)));
+        assert_eq!(read(r#""float": 0.5"#), Some(Value::Float(0.5)));
+        assert_eq!(read(r#""css": "10 10 10 10""#), Some(Value::Gap([10; 4])));
+        assert_eq!(read(r#""css": "4 8""#), Some(Value::Gap([4, 8, 4, 8])));
+        assert_eq!(read(r#""css": "1 2 3""#), Some(Value::Gap([1, 2, 3, 2])));
+        assert_eq!(read(r#""custom": "5""#), Some(Value::Gap([5; 4])));
+        assert_eq!(read(r#""gradient": "0xffffffff 45deg""#), None);
+        assert_eq!(value_of("no such option"), None);
+        // A classic config's bool reads as an int, an older gap as one.
+        assert!(Value::Int(0).same(Value::Bool(false)));
+        assert!(Value::Int(10).same(Value::Gap([10; 4])));
+        assert!(!Value::Gap([10, 0, 10, 0]).same(Value::Int(10)));
+        // One request each, and none for an option Hyprland doesn't have.
+        let hyprland = Answering::new(true, &[("general:border_size", Value::Int(2))]);
+        let names = ["general:border_size", "general:no_such"];
+        assert_eq!(options(&names), Ok(vec![Some(Value::Int(2)), None]));
+        let asked = [
+            "j/getoption general:border_size",
+            "j/getoption general:no_such",
+        ];
+        assert_eq!(hyprland.asked(), asked);
+    }
+
+    const LOOKS: [(&str, Value); 3] = [
+        ("general:border_size", Value::Int(0)),
+        ("decoration:rounding", Value::Int(0)),
+        ("decoration:shadow:enabled", Value::Bool(false)),
+    ];
+
+    /// In one request, its form the one found to work, which is asked first
+    /// from then on.
+    #[test]
+    fn values_are_set_as_lua_on_a_lua_config_and_as_keywords_on_a_classic_one() {
+        let eval = "eval hl.config({ general = { border_size = 0 }, \
+            decoration = { rounding = 0, shadow = { enabled = false } } })";
+        let batch = "[[BATCH]]keyword general:border_size 0;\
+            keyword decoration:rounding 0;keyword decoration:shadow:enabled false";
+        let lua = Answering::new(true, &[]);
+        assert_eq!(configure(&LOOKS), []);
+        assert_eq!(configure(&LOOKS[..1]), []);
+        let border = "eval hl.config({ general = { border_size = 0 } })";
+        assert_eq!(lua.asked(), [eval, border]);
+        drop(lua);
+        FORM.store(0, Ordering::Relaxed);
+        let classic = Answering::new(false, &[]);
+        assert_eq!(configure(&LOOKS), []);
+        assert_eq!(configure(&LOOKS[..1]), []);
+        let border = "[[BATCH]]keyword general:border_size 0";
+        assert_eq!(classic.asked(), [eval, batch, border]);
+        assert_eq!(classic.option("decoration:rounding"), Some(Value::Int(0)));
+    }
+
+    #[test]
+    fn an_option_hyprland_refuses_is_named_with_its_reply_and_the_others_are_set() {
+        let hyprland = Answering::new(false, &[]);
+        hyprland.refuse("decoration:rounding");
+        let reply = "error: decoration:rounding can't be set";
+        let refused = vec![("decoration:rounding".to_owned(), reply.to_owned())];
+        assert_eq!(configure(&LOOKS), refused);
+        assert_eq!(hyprland.option("general:border_size"), Some(Value::Int(0)));
+        let shadow = hyprland.option("decoration:shadow:enabled");
+        assert_eq!(shadow, Some(Value::Bool(false)));
+        assert_eq!(hyprland.option("decoration:rounding"), None);
+    }
+
+    /// `hl.config` refuses the four numbers `j/getoption` gives a gap as.
+    #[test]
+    fn a_gap_is_written_as_a_table_in_lua_and_four_numbers_as_a_keyword() {
+        let gap = [("general:gaps_out", Value::Gap([5, 10, 15, 20]))];
+        let table = "{ top = 5, right = 10, bottom = 15, left = 20 }";
+        let lua_gap = format!("eval hl.config({{ general = {{ gaps_out = {table} }} }})");
+        assert_eq!(lua(&gap), lua_gap);
+        assert_eq!(
+            keywords(&gap),
+            "[[BATCH]]keyword general:gaps_out 5 10 15 20"
+        );
+    }
+
+    #[test]
+    fn outside_hyprland_nothing_is_read_and_every_option_is_refused() {
+        assert!(options(&["general:border_size"]).is_err());
+        let refused = configure(&LOOKS[..1]);
+        let why = "tonish runs outside Hyprland".to_owned();
+        assert_eq!(refused, [("general:border_size".to_owned(), why)]);
     }
 
     // ── Columns ─────────────────────────────────────────────────────────────

@@ -20,6 +20,7 @@ use renderer::Scene;
 
 use super::areas::*;
 use super::layout::*;
+use super::nzxt::{Block, preset_of};
 use super::picker::look_rect;
 use super::scroll::{NOTCH, Scroll};
 use super::*;

@@ -1,6 +1,12 @@
 pub mod schemes;
 
+use std::time::Duration;
+
 use renderer::Rgba;
+
+/// How long one scheme takes to cross over into another, as in pleama, and
+/// a colour on the bar into the next as what it shows changes.
+pub(crate) const FADE: Duration = Duration::from_millis(300);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {

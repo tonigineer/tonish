@@ -5,16 +5,18 @@ use super::*;
 
 /// Whether `row` has a value to type: not the Bar's lists, which are
 /// dragged, nor a widget's Part of the Bar, which the command line's
-/// `widget` sets, nor what sets nothing.
+/// `widget` sets, nor an NZXT preset's curves, pictures and colours, which
+/// are set where they show, nor what sets nothing.
 fn typed(row: &Row) -> bool {
-    !matches!(
-        row.control,
+    match row.control {
         Control::Board(_)
-            | Control::Preview(_)
-            | Control::Arrange
-            | Control::Place(_)
-            | Control::Codes(_)
-    )
+        | Control::Preview(_)
+        | Control::Arrange
+        | Control::Place(_)
+        | Control::Codes(_) => false,
+        Control::Nzxt(block) => matches!(block, Block::Effect(_)),
+        _ => true,
+    }
 }
 
 fn text(t: &str) -> Value {

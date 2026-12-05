@@ -667,6 +667,136 @@ fn connection() -> Result<Connection, String> {
     }
 }
 
+// ── Holding ──────────────────────────────────────────────────────────────────
+
+/// What the bus answers a call to a name that nothing owns and nothing can
+/// start, as where the daemon isn't running.
+const SERVICE_UNKNOWN: &str = "org.freedesktop.DBus.Error.ServiceUnknown";
+
+fn unknown(e: &zbus::Error) -> bool {
+    matches!(e, zbus::Error::MethodError(name, ..) if name.as_str() == SERVICE_UNKNOWN)
+}
+
+/// A mode the daemon holds for tonish, on a connection of its own. The
+/// daemon ends a hold once its holder leaves the bus, so the hold lasts no
+/// longer than the connection, and a tonish that ends or crashes leaves
+/// nothing held.
+pub(crate) struct Held {
+    connection: Connection,
+    address: Address,
+    /// The daemon's number for the hold, which its release names.
+    pub cookie: u32,
+}
+
+impl Held {
+    /// Lets the hold go, on a thread, as the daemon switches back to the
+    /// mode set by hand before it answers, then closes the connection. The
+    /// receiver hears once the daemon has answered, for a switch by hand
+    /// that has to come after the hold's end: the daemon takes a switch to
+    /// the mode held, while it holds it, for no switch at all.
+    pub fn release(self) -> mpsc::Receiver<()> {
+        let (tx, rx) = mpsc::channel();
+        sync::spawn("powermode release", "releasing the power mode", move || {
+            let Held {
+                connection,
+                address,
+                cookie,
+            } = self;
+            let asked = connection.call_method(
+                Some(address.name),
+                address.path,
+                Some(address.name),
+                "ReleaseProfile",
+                &(cookie,),
+            );
+            // The connection's end lets go of the hold where this didn't.
+            if let Err(e) = asked {
+                debug!(cookie, "power mode hold not released: {e}");
+            }
+            let _ = connection.close();
+            let _ = tx.send(());
+        });
+        rx
+    }
+
+    /// Closes the connection, which ends the thread that waits for the
+    /// hold's end, for a hold the daemon has already let go.
+    pub fn close(self) {
+        let _ = self.connection.close();
+    }
+}
+
+/// Has the daemon hold `mode` for `reason`, as the program `app`, waiting
+/// for its answer, which comes once it has switched to the mode. The
+/// daemon lets every hold go at a switch by hand (`set_active_profile`
+/// releases them all), and tells each holder alone with `ProfileReleased`,
+/// for which a thread waits while the connection is open, to run
+/// `released` with the hold's cookie.
+pub(crate) fn hold(
+    mode: Mode,
+    reason: &str,
+    app: &str,
+    released: impl FnOnce(u32) + Send + 'static,
+) -> Result<Held, String> {
+    if cfg!(test) {
+        return Err("the tests reach no system bus".into());
+    }
+    let c = Connection::system().map_err(|e| format!("cannot reach the system bus: {e}"))?;
+    // Followed before the hold is asked for, so that a release straight
+    // after it can't slip by. One iterator over every message, with the
+    // rule added apart, as `governor.rs` does: an iterator for the rule
+    // would remove it as it drops, from a connection closed by then, which
+    // zbus warns of.
+    let messages = MessageIterator::from(&c);
+    let rule = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .member("ProfileReleased")
+        .map(|b| b.build());
+    let followed = (rule.map_err(zbus::fdo::Error::from))
+        .and_then(|rule| zbus::blocking::fdo::DBusProxy::new(&c)?.add_match_rule(rule));
+    followed.map_err(|e| format!("cannot follow power-profiles-daemon: {e}"))?;
+    let ask = |address: Address| {
+        let reply = c.call_method(
+            Some(address.name),
+            address.path,
+            Some(address.name),
+            "HoldProfile",
+            &(mode.name(), reason, app),
+        )?;
+        reply.body().deserialize::<u32>()
+    };
+    // At the older name only where nothing answers at the newer one, since
+    // a daemon that has both refuses alike at either.
+    let (address, asked) = match ask(ADDRESSES[0]) {
+        Err(e) if unknown(&e) => (ADDRESSES[1], ask(ADDRESSES[1])),
+        asked => (ADDRESSES[0], asked),
+    };
+    let cookie = asked.map_err(|e| match e {
+        e if unknown(&e) => "power-profiles-daemon isn't running".to_owned(),
+        zbus::Error::MethodError(..) => {
+            format!("power-profiles-daemon refused: {}", refusal(&e).words())
+        }
+        e => e.to_string(),
+    })?;
+    sync::spawn("powermode hold", "the power mode hold's end", move || {
+        let ended = messages.flatten().any(|m| {
+            let h = m.header();
+            m.message_type() == zbus::message::Type::Signal
+                && h.member().is_some_and(|n| n.as_str() == "ProfileReleased")
+                && h.path().is_some_and(|p| p.as_str() == address.path)
+                && m.body().deserialize::<u32>().is_ok_and(|n| n == cookie)
+        });
+        if ended {
+            released(cookie);
+        }
+    });
+    Ok(Held {
+        connection: c,
+        address,
+        cookie,
+    })
+}
+
 /// For the tests: every mode offered, balanced active, nothing held back
 /// or held, and no battery.
 #[cfg(test)]

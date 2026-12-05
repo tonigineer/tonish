@@ -94,7 +94,7 @@ fn only_settings_are_found() {
 fn what_the_search_found_shows_in_place_of_the_page_without_tabs_or_headings() {
     let config = Config::default();
     let mut s = showing(area("System"), 1, &config);
-    assert_eq!(s.tab_rects(FLOATING).len(), 5);
+    assert_eq!(s.tab_rects(FLOATING).len(), 6);
     *s.scrolled_mut() = still(40.0);
     search(&mut s, "wobble");
     assert!(s.tab_rects(FLOATING).is_empty());

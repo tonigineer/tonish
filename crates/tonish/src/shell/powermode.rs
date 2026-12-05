@@ -8,8 +8,9 @@ use crate::ipc::{Action, PowermodeAction};
 use crate::widgets::powermode;
 
 /// The longest a message waits for power-profiles-daemon to answer: a
-/// switch it writes out to the CPU and the platform before it does.
-const ANSWERING: Duration = Duration::from_secs(2);
+/// switch, or a hold's, it writes out to the CPU and the platform before
+/// it does.
+pub(super) const ANSWERING: Duration = Duration::from_secs(2);
 
 impl Shell {
     /// The answer to a message to the power mode: what the widget shows,

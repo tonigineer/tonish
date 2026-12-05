@@ -138,21 +138,23 @@ def test_a_short_bar_and_its_panel_are_one_shape_inside_one_line(desktop):
         " panel = { radius = 0, inverse_radius = 35 },"
         " frame = { width = 0, inverse_radius = 33 } }",
         (ON_SHORT_CLOCK[0], 17),
-        (740 + EMPTY[0], 35 + EMPTY[1]),
+        (740 + EMPTY[0], 38 + EMPTY[1]),
     )
     desktop.wait_until_still()
-    # Where the bar's line ran along its bottom, from 32 down to 35.
-    for x in (840, 900, 960, 1020, 1080):
-        for y in (32, 33, 34):
+    # Where the bar's line ran along its bottom, outside its 35, from 34.5
+    # down to its surface's edge at 38, on whole pixels: clear of the
+    # panel's heading, which starts below it.
+    for x in (900, 1010, 1080):
+        for y in (35, 36, 37):
             desktop.assert_color((x, y), SURFACE)
-    # The line down its side, below its concave corner of 35 into the
-    # monitor's edge.
+    # The line down its side, outside what it holds from 740, below its
+    # concave corner of 35 into the monitor's edge.
     for y in (40, 60, 150):
-        desktop.assert_color((741, y), SURFACE, present=False)
-        desktop.assert_color((746, y), SURFACE)
+        desktop.assert_color((738, y), SURFACE, present=False)
+        desktop.assert_color((742, y), SURFACE)
     desktop.key("Escape")
     desktop.wait_for_log("popup closed", seconds=5)
-    desktop.assert_color((960, 33), SURFACE, present=False)
+    desktop.assert_color((960, 36), SURFACE, present=False)
     desktop.assert_color((960, 20), SURFACE)
 
 

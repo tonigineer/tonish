@@ -86,6 +86,18 @@ impl Shell {
                 }
             }
             crate::widgets::BarPress::Hold => self.hold(output, surface, name),
+            crate::widgets::BarPress::Toggle => {
+                if self.loose() {
+                    self.close();
+                }
+                self.toggle_switch(name);
+            }
+            crate::widgets::BarPress::Settings => {
+                if self.loose() {
+                    self.close();
+                }
+                self.open_window_at(Some(output), name);
+            }
             crate::widgets::BarPress::Panel => {
                 let size = (self.monitors.get(&output))
                     .and_then(|m| m.widget(surface, name))
@@ -121,8 +133,8 @@ impl Shell {
             .is_some_and(|p| p.components.iter().any(Component::moving))
     }
 
-    /// Every bar that holds widget `name` draws again, and its panel, where
-    /// it shows.
+    /// Every bar that holds widget `name` draws again, and its panel or its
+    /// hover, where either shows.
     pub(super) fn redraw_widget(&mut self, name: &'static str) {
         let mut ons = Vec::new();
         for (id, m) in &self.monitors {
@@ -140,6 +152,9 @@ impl Shell {
         }
         if self.content == Content::Widget(name) {
             self.draw_popup_again();
+        }
+        if self.content == Content::Hover(name) {
+            self.hover_changed(name);
         }
     }
 

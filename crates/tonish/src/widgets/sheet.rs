@@ -57,7 +57,7 @@ const PAIR_APART: f32 = 10.0;
 /// the title and what is under it start, past the chip: beside it rather
 /// than under it, which the chip would reach into.
 const PAIR_CHIP: f32 = 20.0;
-const PAIR_TITLE_IN: f32 = 27.0;
+pub(crate) const PAIR_TITLE_IN: f32 = 27.0;
 /// The figures' size on the band, at the shipped size, as the traffic's
 /// are at its font's shipped size.
 pub(crate) const PAIR_BIG: f32 = 17.0;
@@ -301,23 +301,8 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
             ink,
         );
         if let Some(subtitle) = subtitle {
-            let size = self.g(PAIR_SUBTITLE_SIZE);
-            let room = left + room - x;
-            let pen = &mut *self.pen;
-            let mut lines = crate::fonts::wrap(subtitle, room, |l| pen.width(l, size));
-            // A third line and past it go into the second, cut short.
-            if lines.len() > 2 {
-                let rest = lines[1..].join(" ");
-                lines.truncate(1);
-                lines.push(rest);
-            }
-            for (k, line) in lines.iter().enumerate() {
-                let line = self.pen.fit_in(Family::Sans, line, room, size);
-                let y = PAIR_SUBTITLE + k as f32 * PAIR_LINE;
-                let (at, ink) = (self.at(x, y), self.ink(0.5));
-                self.pen
-                    .write(self.scene, &line, at, Align::Start, size, ink);
-            }
+            let ink = self.ink(0.5);
+            self.band_subtitle(subtitle, ink);
         }
         let wide = self.g(PAIR_FIGURE_W);
         for (i, &(name, figure, under, color)) in figures.iter().enumerate() {
@@ -329,6 +314,29 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
             self.pen
                 .write_in(face, self.scene, &text, at, Align::Start, big, ink);
             self.under(x, PAIR_UNDER, under, wide);
+        }
+    }
+
+    /// The subtitle under a band's title, where [`Sheet::band`] writes it,
+    /// in `ink`, as the NZXT panel says in the alert's colour why its modes'
+    /// chips are locked: up to two lines beside the figures.
+    pub fn band_subtitle(&mut self, subtitle: &str, ink: Rgba) {
+        let x = self.left() + self.g(PAIR_TITLE_IN);
+        let size = self.g(PAIR_SUBTITLE_SIZE);
+        let room = self.left() + self.g(PAIR_TITLE_W) - x;
+        let pen = &mut *self.pen;
+        let mut lines = crate::fonts::wrap(subtitle, room, |l| pen.width(l, size));
+        // A third line and past it go into the second, cut short.
+        if lines.len() > 2 {
+            let rest = lines[1..].join(" ");
+            lines.truncate(1);
+            lines.push(rest);
+        }
+        for (k, line) in lines.iter().enumerate() {
+            let line = self.pen.fit_in(Family::Sans, line, room, size);
+            let at = self.at(x, PAIR_SUBTITLE + k as f32 * PAIR_LINE);
+            self.pen
+                .write(self.scene, &line, at, Align::Start, size, ink);
         }
     }
 

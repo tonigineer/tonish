@@ -31,6 +31,7 @@ use tracing::{debug, warn};
 
 pub use find::Program;
 
+use crate::picture::{Picture, cover, decode, round_corners, scale};
 use crate::sync::{self, lock};
 use crate::xdg;
 
@@ -83,14 +84,6 @@ pub enum Piece {
 /// window shows three at most at once; the rest are of sizes it had before
 /// it was resized, which it no longer asks for.
 const KEPT: usize = 8;
-
-/// A picture as decoded: `size.1` rows of `size.0` pixels from the top,
-/// each `channels` bytes, grey, grey and alpha, RGB or straight RGBA.
-struct Picture {
-    size: (usize, usize),
-    channels: usize,
-    bytes: Vec<u8>,
-}
 
 /// A piece as asked: the part of the monitor, in tonish's pixels, by the
 /// bits of its corners; its size, and how round its corners are, in
@@ -146,12 +139,7 @@ pub fn set_path(text: &str, folder: Option<&Path>) -> Option<PathBuf> {
     if text.is_empty() {
         return None;
     }
-    let path = match text.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-            xdg::home()?.join(rest.trim_start_matches('/'))
-        }
-        _ => PathBuf::from(text),
-    };
+    let path = xdg::expand(text)?;
     Some(match folder {
         Some(f) if path.is_relative() => f.join(path),
         _ => path,
@@ -302,21 +290,6 @@ pub(crate) fn pretend_picture(
     PRETENDED.with_borrow_mut(|p| p.kept = Some((picture, screen)));
 }
 
-#[cfg(test)]
-impl Picture {
-    fn from_fn(size: (usize, usize), rgba: impl Fn(usize, usize) -> [u8; 4]) -> Self {
-        let bytes = (0..size.1)
-            .flat_map(|y| (0..size.0).map(move |x| (x, y)))
-            .flat_map(|(x, y)| rgba(x, y))
-            .collect();
-        Self {
-            size,
-            channels: 4,
-            bytes,
-        }
-    }
-}
-
 impl State {
     /// A change, as the window moves to another monitor or the setting
     /// changes, lets go of what was found, which the next ask finds again.
@@ -454,6 +427,11 @@ fn load(wanted: &Wanted) -> (Found, Option<Picture>) {
     debug!(source = name, path = %path.display(), monitor = %monitor, "wallpaper found");
     let start = Instant::now();
     match decode(&path) {
+        // Cut from the middle, as every program fills by default: a fill
+        // set otherwise would have to be read from each program's own
+        // settings. The decoded picture goes once this copy is made, which
+        // at 1920 × 1080 is 8 MB, where a JPEG of 4096 × 2404 is 30 MB
+        // decoded.
         Ok(picture) => {
             let kept = cover(&picture, half(wanted.pixels));
             let ms = start.elapsed().as_millis();
@@ -471,89 +449,12 @@ fn load(wanted: &Wanted) -> (Found, Option<Picture>) {
     }
 }
 
-/// The picture in the file at `path`, a JPEG or a PNG by its first bytes.
-/// Wallpapers are nearly always one or the other, and WebP, BMP, SVG and
-/// GIF would each need another decoder.
-fn decode(path: &Path) -> Result<Picture, String> {
-    let data = std::fs::read(path).map_err(|e| e.to_string())?;
-    match data.as_slice() {
-        [0xff, 0xd8, 0xff, ..] => jpeg(data),
-        [0x89, b'P', b'N', b'G', ..] => png(&data),
-        _ => Err("it is neither a JPEG nor a PNG".into()),
-    }
-}
-
-fn jpeg(data: Vec<u8>) -> Result<Picture, String> {
-    use zune_jpeg::zune_core::bytestream::ZCursor;
-    use zune_jpeg::zune_core::colorspace::ColorSpace;
-    use zune_jpeg::zune_core::options::DecoderOptions;
-    let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB);
-    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(data), options);
-    let bytes = decoder.decode().map_err(|e| e.to_string())?;
-    let info = decoder.info().ok_or("the JPEG has no size")?;
-    let size = (usize::from(info.width), usize::from(info.height));
-    let channels = bytes.len() / (size.0 * size.1).max(1);
-    if channels != 3 {
-        return Err(format!("the JPEG decoded to {channels} bytes a pixel"));
-    }
-    Ok(Picture {
-        size,
-        channels,
-        bytes,
-    })
-}
-
-fn png(data: &[u8]) -> Result<Picture, String> {
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(data));
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
-    let mut bytes = vec![0; reader.output_buffer_size().ok_or("the PNG is too large")?];
-    let info = reader.next_frame(&mut bytes).map_err(|e| e.to_string())?;
-    let channels = match info.color_type {
-        png::ColorType::Rgba => 4,
-        png::ColorType::Rgb => 3,
-        png::ColorType::GrayscaleAlpha => 2,
-        png::ColorType::Grayscale => 1,
-        // EXPAND makes indexed colours RGB or RGBA.
-        png::ColorType::Indexed => return Err("the PNG's colours stayed indexed".into()),
-    };
-    bytes.truncate(info.buffer_size());
-    Ok(Picture {
-        size: (info.width as usize, info.height as usize),
-        channels,
-        bytes,
-    })
-}
-
 /// The size of the kept copy for a monitor `pixels` large: half across and
 /// down, since it is held as long as the window is open, 8 MB on a 4K
 /// monitor where the whole would take 33 MB. The Indicator's preview, which
 /// shows it at 1:1, doubles each of its pixels for it.
 fn half((w, h): (usize, usize)) -> (usize, usize) {
     (w.div_ceil(2), h.div_ceil(2))
-}
-
-/// `picture` scaled to cover a monitor `pixels` large, cut to its
-/// proportions from the middle, as every program fills by default: a fill
-/// set otherwise would have to be read from each program's own settings.
-/// The decoded picture goes once this copy is made, which at 1920 × 1080 is
-/// 8 MB, where a JPEG of 4096 × 2404 is 30 MB decoded.
-fn cover(picture: &Picture, pixels: (usize, usize)) -> Picture {
-    let (w, h) = (picture.size.0 as f32, picture.size.1 as f32);
-    let (mw, mh) = (pixels.0.max(1) as f32, pixels.1.max(1) as f32);
-    let k = (mw / w).max(mh / h);
-    let (cw, ch) = (mw / k, mh / k);
-    let from = [
-        (w - cw) / 2.0,
-        (h - ch) / 2.0,
-        (w + cw) / 2.0,
-        (h + ch) / 2.0,
-    ];
-    Picture {
-        size: pixels,
-        channels: 4,
-        bytes: scale(picture, from, pixels),
-    }
 }
 
 /// Piece `key` of `kept`, which covers a monitor `screen` large in tonish's
@@ -567,85 +468,4 @@ fn cut(kept: &Picture, screen: (f32, f32), key: Key) -> Arc<Pixmap> {
     let mut rgba = scale(kept, [x0 * kx, y0 * ky, x1 * kx, y1 * ky], key.size);
     round_corners(&mut rgba, key.size, f32::from_bits(key.round));
     Pixmap::new(key.size, rgba)
-}
-
-/// The part `from` of `picture`, its corners in its pixels, scaled to
-/// `size` as straight RGBA, each pixel the average of those it covers,
-/// which keeps a large picture's detail where picking one of them would
-/// lose it. What lies outside the picture is clear.
-fn scale(picture: &Picture, [x0, y0, x1, y1]: [f32; 4], size: (usize, usize)) -> Vec<u8> {
-    let (w, h) = picture.size;
-    let channels = picture.channels;
-    let (n, m) = (size.0.max(1), size.1.max(1));
-    let (sx, sy) = ((x1 - x0) / n as f32, (y1 - y0) / m as f32);
-    let (steps_x, steps_y) = (
-        sx.abs().ceil().max(1.0) as usize,
-        sy.abs().ceil().max(1.0) as usize,
-    );
-    let count = (steps_x * steps_y) as f32;
-    let at = |x: usize, y: usize| -> [f32; 4] {
-        let i = (y * w + x) * channels;
-        let b = &picture.bytes[i..i + channels];
-        let [r, g, bl, a] = match channels {
-            4 => [b[0], b[1], b[2], b[3]],
-            3 => [b[0], b[1], b[2], 255],
-            2 => [b[0], b[0], b[0], b[1]],
-            _ => [b[0], b[0], b[0], 255],
-        };
-        // Premultiplied, so that clear pixels lend the average no colour.
-        let a = f32::from(a) / 255.0;
-        [f32::from(r) * a, f32::from(g) * a, f32::from(bl) * a, a]
-    };
-    let mut out = vec![0u8; n * m * 4];
-    for ty in 0..m {
-        for tx in 0..n {
-            let mut sum = [0.0f32; 4];
-            for j in 0..steps_y {
-                let y = (y0 + (ty as f32 + (j as f32 + 0.5) / steps_y as f32) * sy).floor();
-                if y < 0.0 || y as usize >= h {
-                    continue;
-                }
-                for i in 0..steps_x {
-                    let x = (x0 + (tx as f32 + (i as f32 + 0.5) / steps_x as f32) * sx).floor();
-                    if x < 0.0 || x as usize >= w {
-                        continue;
-                    }
-                    for (s, v) in sum.iter_mut().zip(at(x as usize, y as usize)) {
-                        *s += v;
-                    }
-                }
-            }
-            let a = sum[3] / count;
-            if a > 0.0 {
-                let o = (ty * n + tx) * 4;
-                for (c, s) in out[o..o + 3].iter_mut().zip(sum) {
-                    *c = (s / count / a).round().clamp(0.0, 255.0) as u8;
-                }
-                out[o + 3] = (a * 255.0).round() as u8;
-            }
-        }
-    }
-    out
-}
-
-/// Clears straight RGBA `rgba`, `size` large, outside its corners rounded
-/// `round` pixels, each pixel at its corner as far as the round covers it:
-/// a bitmap is cut by a window's straight sides alone.
-fn round_corners(rgba: &mut [u8], (w, h): (usize, usize), round: f32) {
-    let r = round.min(w as f32 / 2.0).min(h as f32 / 2.0);
-    if r <= 0.0 {
-        return;
-    }
-    let reach = r.ceil() as usize;
-    for y in (0..reach).chain(h.saturating_sub(reach).max(reach)..h) {
-        for x in (0..reach).chain(w.saturating_sub(reach).max(reach)..w) {
-            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-            let cx = px.clamp(r, w as f32 - r);
-            let cy = py.clamp(r, h as f32 - r);
-            let out = ((px - cx).powi(2) + (py - cy).powi(2)).sqrt() - r;
-            let cover = (0.5 - out).clamp(0.0, 1.0);
-            let a = &mut rgba[(y * w + x) * 4 + 3];
-            *a = (f32::from(*a) * cover).round() as u8;
-        }
-    }
 }

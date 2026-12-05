@@ -6,6 +6,7 @@ mod bar;
 mod brightness;
 mod cards;
 mod draw;
+mod gamemode;
 mod hold;
 mod hover;
 mod indicator;
@@ -190,13 +191,11 @@ pub struct Shell {
     /// The widgets no bar holds whose panels their threads were last told
     /// to follow, by [`Shell::follow_unheld`].
     unheld_followed: Vec<&'static str>,
-    /// Whether the power mode's panel showed when it was last told, by
+    /// Whether a panel that switches the power mode, its own or the
+    /// NZXT one, showed when GameMode was last told, by
     /// [`Shell::follow_unheld`].
     powermode_followed: bool,
 }
-
-/// How long one scheme takes to cross over into another, as in pleama.
-const THEME_FADE: Duration = Duration::from_millis(300);
 
 /// The longest a folded card waits for its bar's surface.
 const HANDING_BACK: Duration = Duration::from_millis(250);
@@ -591,7 +590,7 @@ impl Shell {
         let Some((from, since)) = &self.theme_from else {
             return;
         };
-        let t = since.elapsed().as_secs_f32() / THEME_FADE.as_secs_f32();
+        let t = since.elapsed().as_secs_f32() / crate::theme::FADE.as_secs_f32();
         if t >= 1.0 {
             self.theme = self.theme_to.clone();
             self.theme_from = None;

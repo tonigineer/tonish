@@ -39,14 +39,14 @@ const KNOB: f32 = 6.0;
 /// hue of a grey: the square dragged to its bottom edge would otherwise
 /// turn the strip back to red. `h` in degrees, `s` and `v` from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Hsv {
-    pub(super) h: f32,
-    pub(super) s: f32,
-    pub(super) v: f32,
+pub(crate) struct Hsv {
+    pub(crate) h: f32,
+    pub(crate) s: f32,
+    pub(crate) v: f32,
 }
 
 impl Hsv {
-    pub(super) fn of(c: Rgba) -> Self {
+    pub(crate) fn of(c: Rgba) -> Self {
         let [r, g, b] = [c.r, c.g, c.b].map(|v| f32::from(v) / 255.0);
         let (max, min) = (r.max(g).max(b), r.min(g).min(b));
         let d = max - min;
@@ -83,7 +83,7 @@ impl Hsv {
         (self.h, s, l)
     }
 
-    pub(super) fn rgba(self) -> Rgba {
+    pub(crate) fn rgba(self) -> Rgba {
         let [r, g, b] = rgb(self.h, self.s, self.v);
         let byte = |v: f32| (v * 255.0).round().clamp(0.0, 255.0) as u8;
         Rgba::from_rgb(byte(r), byte(g), byte(b), 1.0)

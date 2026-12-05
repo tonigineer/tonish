@@ -419,6 +419,13 @@ pub trait App {
     /// at the first monitor's.
     fn window_entered(&mut self, _output: OutputId) {}
 
+    /// The window was exported with xdg-foreign under `handle`, which
+    /// another client takes to stack a dialog above the window, as
+    /// xdg-desktop-portal does with `wayland:<handle>` as its
+    /// `parent_window`; `None` once the window has gone and the handle names
+    /// nothing. Never called on a compositor without xdg-foreign.
+    fn window_exported(&mut self, _handle: Option<&str>) {}
+
     /// The monitor went away, after its popup, as when it was unplugged, or
     /// its surfaces were closed. One plugged in again comes as a new
     /// output, with an id of its own.

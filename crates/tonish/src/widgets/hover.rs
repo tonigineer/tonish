@@ -334,39 +334,44 @@ fn pair(fonts: &mut Fonts, label: &str, value: &str, size: f32) -> f32 {
 }
 
 /// The badge's corners and line, as `look` has them, before they are cut
-/// to its depth. Its line is the bar's, `border`, as round a panel's card,
+/// to its depth. Its line is the bar's, in `bar`, as round a panel's card,
 /// since its fill covers the bar's line where they join, and without a line
-/// of its own the bar's would stop at it; an outlined badge's is its own,
-/// but never thinner than the bar's.
-fn edges(look: &HoverLook, border: f32) -> Edges {
+/// of its own the bar's would stop at it; an outlined badge's is its own
+/// width, but never thinner than the bar's, in the bar's colour.
+fn edges(look: &HoverLook, bar: Edges) -> Edges {
     Edges {
         radii: [look.radius; 4],
         inverse_radius: look.inverse_radius,
         border: match look.style {
-            HoverStyle::Outlined => look.border.max(border),
-            HoverStyle::Drop | HoverStyle::Underlined => border,
+            HoverStyle::Outlined => look.border.max(bar.border),
+            HoverStyle::Drop | HoverStyle::Underlined => bar.border,
         },
+        border_color: bar.border_color,
     }
 }
 
-/// The radius of the concave corners of a badge `depth` deep, hanging from
-/// an edge on `side` of it, under a bar with a line `border` wide, which
-/// takes that much room beside it along the edge: the shell hangs it no
-/// nearer the bar's ends.
-pub(crate) fn inverse_radius(look: &HoverLook, border: f32, depth: f32, side: Side) -> f32 {
-    edges(look, border).fit(depth, side).inverse_radius
+/// How far past its sides a badge holding `depth` across, hanging from an
+/// edge on `side` of it, under a bar with the edges `bar`, takes room
+/// along the edge: its line, outside what it holds, and the concave corners
+/// that curve out of the line's outside. The shell hangs it no nearer the
+/// bar's ends.
+pub(crate) fn beside(look: &HoverLook, bar: Edges, depth: f32, side: Side) -> f32 {
+    let e = edges(look, bar).fit(depth, side).outside();
+    e.border + e.inverse_radius
 }
 
-/// The hover `h` on its badge, which hangs from `edge` and is `rest` at
-/// rest, its near side on the edge. `grow` is how far it has come out of
-/// the bar, from 0 to 1 and past 1 while it overshoots: a drop swells to
-/// it, and the other styles slide out from behind the edge by it. `border`
-/// is the width of the bar's line, which runs on round it.
+/// The hover `h` on its badge, which hangs from `edge` and holds `rest` at
+/// rest, its near side on the edge, with its line outside that. `grow` is
+/// how far it has come out of the bar, from 0 to 1 and past 1 while it
+/// overshoots: a drop swells to it, and the other styles slide out from
+/// behind the edge by it. `bar` has the bar's line, which runs on round
+/// it, its colour resolved in the colours the bar draws it in, since `pen`
+/// has the widget's own.
 ///
 /// Its fill covers the bar's line where they join, by the edge's overlap,
 /// and nothing it draws reaches further into the bar, where the bar's own
 /// surface shows the widgets. Its concave corners shrink to the room the
-/// bar's straight edge leaves beside it.
+/// bar's straight edge leaves beside its line.
 pub(crate) fn draw_badge(
     h: &Hover,
     scene: &mut Scene,
@@ -376,15 +381,18 @@ pub(crate) fn draw_badge(
     grow: f32,
     em: f32,
     look: &HoverLook,
-    border: f32,
+    bar: Edges,
 ) {
     let t = pen.theme.clone();
     let [a, b] = rest.map(|p| edge.local((p.x, p.y)));
     let (start, end) = (a.0.min(b.0), a.0.max(b.0));
     let (near, depth) = (a.1.min(b.1), (a.1 - b.1).abs());
-    let room = (start - edge.straight.0).min(edge.straight.1 - end);
-    let e = edges(look, border).fit(depth, edge.side);
+    // The whole shape, its line round what it holds, as a panel's card's.
+    let e = edges(look, bar).fit(depth, edge.side).outside();
     let (radius, line) = (e.radii[0], e.border);
+    let outline = e.line_color(&t);
+    let (start, end) = (start - line, end + line);
+    let room = (start - edge.straight.0).min(edge.straight.1 - end);
     let curves = e.inverse_radius.min(room).max(0.0);
     let into = into_edge(radius, line);
     // The fill covers the bar's line where they join, from as deep in the
@@ -398,15 +406,18 @@ pub(crate) fn draw_badge(
             // them be without the round union bridging its far side to the
             // edge, so that they go back in with the box and never ahead
             // of it.
+            // Its line no wider than it is deep, so that nothing shows past
+            // the bar's line before it has depth.
             let deep = depth * grow.max(0.0);
+            let out = deep + line.min(deep);
             let badge = Badge {
                 along: (start, end),
-                across: (near - into, near + deep),
+                across: (near - into, near + out),
                 radius,
-                blend: curves.min(deep),
+                blend: curves.min(out),
             };
-            badge.draw(scene, edge, line, cover, fill, t.outline);
-            let shows = edge.rect((start, near), (end, near + deep));
+            badge.draw(scene, edge, line, cover, fill, outline);
+            let shows = edge.rect((start + line, near), (end - line, near + deep));
             (shows, rest, smoothstep(DROP_TEXT.0, DROP_TEXT.1, grow))
         }
         HoverStyle::Underlined | HoverStyle::Outlined => {
@@ -416,11 +427,11 @@ pub(crate) fn draw_badge(
             // out.
             let hidden = into.max(curves + line);
             let out = grow.clamp(0.0, 1.0);
-            let back = (1.0 - out) * (depth + hidden);
+            let back = (1.0 - out) * (depth + line + hidden);
             let (near, far) = (near - back, near + depth - back);
             let badge = Badge {
                 along: (start, end),
-                across: (near - into, far),
+                across: (near - into, far + line),
                 radius,
                 blend: curves,
             };
@@ -428,18 +439,18 @@ pub(crate) fn draw_badge(
                 // Inside the line, where there is one: the stripe along the
                 // far side, then the fill short of it.
                 if line > 0.0 {
-                    scene.push(badge.liquid(edge, 0.0, -line, t.outline));
+                    scene.push(badge.liquid(edge, 0.0, -line, outline));
                 }
                 let ink = opaque(figure_color(h.lead.tone, &t, look), fill);
                 let inside = Badge {
                     along: (start + line, end - line),
-                    across: (near - into, far - line),
+                    across: (near - into, far),
                     radius: (radius - line).max(0.0),
                     ..badge
                 };
                 underline(scene, edge, &inside, ink);
                 let filled = Badge {
-                    across: (near - into, far - UNDERLINE),
+                    across: (near - into, far + line - UNDERLINE),
                     ..badge
                 };
                 scene.push(filled.liquid(edge, line, cover, fill));
@@ -455,11 +466,15 @@ pub(crate) fn draw_badge(
                 // cover the bar's widgets where the bar has a thinner line
                 // or none, as the shipped bar has.
                 let reach = edge.overlap.min(line);
-                scene.push(badge.liquid(edge, 0.0, -reach, t.outline));
+                scene.push(badge.liquid(edge, 0.0, -reach, outline));
                 scene.push(badge.liquid(edge, line, cover, fill));
             }
             // Cut at the edge, so that it comes out from behind the bar.
-            (rest, edge.rect((start, near), (end, far)), 1.0)
+            (
+                rest,
+                edge.rect((start + line, near), (end - line, far)),
+                1.0,
+            )
         }
     };
     let before = scene.set_window(Some(Window::new(shows)));
@@ -1009,7 +1024,8 @@ mod tests {
         let mut scene = Scene::new();
         with_pen(|pen| {
             pen.scale = scale;
-            draw_badge(h, &mut scene, pen, edge, rest, grow, EM, look, 0.0);
+            let bar = crate::panel::bar_edges(&Config::default());
+            draw_badge(h, &mut scene, pen, edge, rest, grow, EM, look, bar);
         });
         scene
     }
@@ -1193,8 +1209,51 @@ mod tests {
         }
     }
 
-    /// Its line, 2 wide, along the curve of a concave corner, with the fill
-    /// inside it and nothing past it, and on round its side and far side.
+    /// Round the badge, in the bar's line's colour and width, and outside
+    /// what it holds, from 120 to 280 and from 40 to 80, so that its text
+    /// keeps the whole of it.
+    #[test]
+    fn a_hover_s_line_lies_outside_its_text() {
+        let gold = Rgba::from_hex(0xffc40b, 1.0);
+        let bar = Edges {
+            border: 2.0,
+            border_color: crate::config::Paint::Own(gold),
+            ..crate::panel::bar_edges(&Config::default())
+        };
+        let rest = [
+            Point::new(START, EDGE),
+            Point::new(START + 160.0, EDGE + 40.0),
+        ];
+        let mut scene = Scene::new();
+        let look = styled(HoverStyle::Drop);
+        with_pen(|pen| {
+            draw_badge(
+                &quiet(),
+                &mut scene,
+                pen,
+                &bar_edge(2.0),
+                rest,
+                1.0,
+                EM,
+                &look,
+                bar,
+            );
+        });
+        let p = picture(&scene, 1.0);
+        for (x, y) in [(119, 60), (281, 60), (200, 81)] {
+            assert!(shows(pixel(&p, x, y), gold), "at ({x}, {y})");
+        }
+        for (x, y) in [(121, 60), (279, 60), (200, 79)] {
+            assert!(
+                shows(pixel(&p, x, y), Theme::builtin().surface),
+                "at ({x}, {y})"
+            );
+        }
+    }
+
+    /// Its line, 2 wide, outside what it holds, along the curve of a
+    /// concave corner, with the fill inside it and nothing past it, and on
+    /// round its side and far side.
     #[test]
     fn an_outlined_badge_s_line_runs_round_its_inverse_corners() {
         let t = Theme::builtin();
@@ -1204,12 +1263,13 @@ mod tests {
             ..styled(HoverStyle::Outlined)
         };
         let p = picture(&badge(&quiet(), &bar_edge(0.0), 1.0, &look), 1.0);
-        // The corner's curve is 8 round, about (112, 48).
-        for (x, y) in [(118, 41), (120, 60), (121, 60), (200, 78), (200, 79)] {
+        // The badge holds 120 to 280 and 40 to 80, its line round it. The
+        // corner's fill curves 8 round, about (112, 46), and its line 6.
+        for (x, y) in [(117, 41), (118, 60), (119, 60), (200, 80), (200, 81)] {
             let px = pixel(&p, x, y);
             assert!(shows(px, t.outline), "at ({x}, {y}): {px:?}");
         }
-        for (x, y) in [(125, 45), (200, 76)] {
+        for (x, y) in [(125, 45), (121, 60), (200, 78)] {
             let px = pixel(&p, x, y);
             assert!(shows(px, t.surface), "at ({x}, {y}): {px:?}");
         }

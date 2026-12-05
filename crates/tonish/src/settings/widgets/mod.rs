@@ -6,12 +6,14 @@
 pub(super) mod bluetooth;
 pub(super) mod brightness;
 pub(super) mod clock;
+pub(super) mod gamemode;
 pub(super) mod launcher;
 pub(super) mod layout;
 mod look;
 pub(super) mod net;
 pub(super) mod network;
 pub(super) mod notifications;
+pub(super) mod nzxt;
 pub(super) mod os;
 pub(super) mod power;
 pub(super) mod powermode;

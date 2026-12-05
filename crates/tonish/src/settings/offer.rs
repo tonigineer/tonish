@@ -141,18 +141,27 @@ fn takes(row: &Row) -> Option<Takes> {
                 .map(|i| (kind.option_name(i), kind.option_value(i)))
                 .collect(),
         ),
-        Control::Text(check) => Takes::Text(check),
+        Control::Text(check) | Control::Path(check, _) | Control::Command(check) => {
+            Takes::Text(check)
+        }
         Control::Paint(role) => Takes::Paint {
             behind: paints::behind(role),
         },
         Control::Badge(_) => Takes::Paint { behind: false },
         Control::Font => Takes::Font,
         Control::Scheme => Takes::Scheme,
+        Control::Nzxt(super::nzxt::Block::Effect(_)) => Takes::Options(
+            (crate::config::NzxtEffect::ALL.iter())
+                .map(|e| (e.title(), e.value()))
+                .collect(),
+        ),
+        // A curve, the colours and a picture are set where they show.
         Control::Board(_)
         | Control::Preview(_)
         | Control::Arrange
         | Control::Place(_)
-        | Control::Codes(_) => {
+        | Control::Codes(_)
+        | Control::Nzxt(_) => {
             return None;
         }
     })
@@ -166,7 +175,7 @@ fn typed(value: &Value) -> String {
         Value::Bool(false) => "off".into(),
         Value::Text(_) => escape(value).into_iter().collect(),
         Value::List(names) => names.join(" "),
-        Value::Map(_) => String::new(),
+        Value::Map(_) | Value::Points(_) => String::new(),
     }
 }
 

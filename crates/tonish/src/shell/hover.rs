@@ -4,6 +4,8 @@ use engine::{On, OutputId, SurfaceId};
 use jiff::Zoned;
 
 use super::{Content, Shell, Spot};
+use crate::config::HoverLook;
+use crate::liquid::Pose;
 use crate::widgets::Hover;
 use crate::widgets::look::Own;
 
@@ -173,7 +175,23 @@ impl Shell {
     /// on the bar, as the active card. Returns the card's id, where it can
     /// hang.
     fn hang_widget_hover(&mut self, name: &'static str, hover: &Hover, at: Spot) -> Option<u64> {
-        let c = &self.monitors.get(&at.output)?.config;
+        let (size, look) = self.hover_size(at.output, name, hover)?;
+        let card = self.hang_hover(at, size, &look)?;
+        let id = card.id();
+        self.show(card, Content::Hover(name));
+        self.draw_popup_again();
+        Some(id)
+    }
+
+    /// The badge's size for `hover`, widget `name`'s, on monitor `output`,
+    /// and the look it is drawn in.
+    fn hover_size(
+        &mut self,
+        output: OutputId,
+        name: &str,
+        hover: &Hover,
+    ) -> Option<((f32, f32), HoverLook)> {
+        let c = &self.monitors.get(&output)?.config;
         let (look, font) = (c.hover, c.font.clone());
         let em = font.size * look.size;
         self.fonts.choose(&font);
@@ -181,11 +199,41 @@ impl Shell {
         let size = (Own::of(name, c)).measure(&mut self.fonts, |fonts| {
             crate::widgets::hover::size(hover, fonts, em, &look)
         });
-        let card = self.hang_hover(at, size, &look)?;
-        let id = card.id();
-        self.show(card, Content::Hover(name));
+        Some((size, look))
+    }
+
+    /// What widget `name` shows changed while its hover is the active card:
+    /// it draws again, grown or shrunk to what it says now, still hanging
+    /// from the bar, since its words are laid out at the badge's size and
+    /// cut to it.
+    pub(super) fn hover_changed(&mut self, name: &'static str) {
+        let Some(p) = self.popup.as_ref().filter(|p| !p.closing()) else {
+            return;
+        };
+        let (output, surface) = p.spec.parent;
+        let announced = self.announced.is_some_and(|a| a.card == p.id());
+        let now = Zoned::now();
+        let hover = (self.monitor(output))
+            .and_then(|m| m.widget(surface, name))
+            .and_then(|w| {
+                if announced {
+                    w.announcement(&now)
+                } else {
+                    w.hover(&now)
+                }
+            });
+        let size = hover.and_then(|h| self.hover_size(output, name, &h));
+        if let (Some((size, _)), Some(p)) = (size, &mut self.popup)
+            && p.size != size
+        {
+            p.regrow(size);
+            // Free, a card grows about its middle, which would take a
+            // deeper badge into the bar.
+            let hang = Pose::hanging(p.pose().along, size, p.edge.side);
+            let middle = p.edge.at(hang.along, hang.across);
+            p.float((middle.x, middle.y), false);
+        }
         self.draw_popup_again();
-        Some(id)
     }
 
     /// Brings the hover of widget `name` on monitor `output`'s bar out

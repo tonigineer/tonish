@@ -680,3 +680,45 @@ fn next_skips_the_modes_that_can_t_be_set() {
     let none = "power-profiles-daemon offers no power mode";
     assert_eq!(next(&empty, &open), Err(none.into()));
 }
+
+// ── The NZXT presets ─────────────────────────────────────────────────────────
+
+/// The NZXT widget's state with a Kraken found, or with none.
+fn kraken(found: bool) {
+    let kraken = found.then_some(crate::widgets::nzxt::KrakenState {
+        name: "Kraken 2023 Elite",
+        side: 640,
+        status: None,
+    });
+    crate::widgets::nzxt::stand_in(Some(crate::widgets::nzxt::State {
+        looked: true,
+        kraken,
+        ..Default::default()
+    }));
+}
+
+/// With a Kraken, a row under the slider, whose press opens the settings
+/// at the NZXT part, where each mode's preset is set; without one, none,
+/// and the panel ends under the slider.
+#[test]
+fn the_nzxt_presets_row_shows_with_a_kraken_and_opens_the_settings() {
+    let w = widget(ppd::sample());
+    kraken(false);
+    let without = w.panel_size().1;
+    assert!(Layout::of(&ppd::sample()).nzxt.is_none());
+    kraken(true);
+    let (top, bottom) = Layout::of(&ppd::sample()).nzxt.unwrap();
+    assert_eq!(w.panel_size().1, without + w.g(SPACE + NZXT_ROW));
+    let row = Point::new(WIDTH / 2.0, (top + bottom) / 2.0);
+    let (scene, icons) = frame(&w, None, Instant::now());
+    assert!(icons.iter().any(|d| d.symbol == Symbol::Droplet));
+    let said = written_in(&scene, Family::Sans, "NZXT presets", 10.5);
+    assert!(said.is_some_and(|at| !at.is_empty()));
+    assert!(w.pressable(row, rect(&w)));
+    assert_eq!(
+        press(&w, row),
+        Pressed::Settings(crate::widgets::nzxt::NAME)
+    );
+    kraken(false);
+    assert_eq!(press(&w, row), Pressed::Nothing);
+}

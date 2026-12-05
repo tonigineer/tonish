@@ -46,14 +46,31 @@ fn a_bar_along_the_bottom_has_its_panels_above_it() {
     assert_eq!(y + h, 1080 - 44);
 }
 
+/// The bar is 44 thick, and 45 deep with its line of 1.5, on whole pixels,
+/// its line from 43.5 to its surface's edge, which the card hangs from.
 #[test]
 fn a_hanging_card_covers_the_bars_border() {
     let mut shell = panel_opening_on(&clock_and("border = 1.5"));
     let scene = play(&mut shell, 1.0);
     // The line's liquid reaches up as far as the bar's own line, and the
     // fill over it to the whole pixel past it, the edge's overlap.
-    assert_eq!(scene.shapes[0].bounds()[0].y, 44.0 - 1.5);
-    assert_eq!(scene.shapes[1].bounds()[0].y, 44.0 - 2.0);
+    assert_eq!(scene.shapes[0].bounds()[0].y, 45.0 - 1.5);
+    assert_eq!(scene.shapes[1].bounds()[0].y, 45.0 - 2.0);
+}
+
+/// Below the bar's line, which runs outside its 44, and with its own line
+/// round what it holds, 440 by 295, which takes the pointer too, from the
+/// bar's line it covers to its own line's outside.
+#[test]
+fn a_card_hangs_from_the_outside_of_the_bar_s_line() {
+    let mut shell = panel_opening_on(&clock_and("border = 4"));
+    play(&mut shell, 1.5);
+    let card_ = shell.popup.as_ref().unwrap();
+    let [p0, p1] = card_.rect();
+    assert_eq!((p0.y, p1.y - p0.y, p1.x - p0.x), (48.0, 295.0, 440.0));
+    let [q0, q1] = card_.outline();
+    assert_eq!((q0.x, q1.x, q1.y), (p0.x - 4.0, p1.x + 4.0, p1.y + 4.0));
+    assert_eq!(card(&shell), (736, 44, 448, 4 + 295 + 4));
 }
 
 /// Against the monitor's side, as a card let go there settles, rather than

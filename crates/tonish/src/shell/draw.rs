@@ -4,7 +4,9 @@ use renderer::{Point, Scene, Window};
 use tracing::debug;
 
 use super::{Content, Extra, Piece, Shell};
+use crate::config;
 use crate::frame::{self, Tile};
+use crate::hang::Edges;
 use crate::icons::symbols::Symbols;
 use crate::liquid;
 use crate::motion::smoothstep;
@@ -230,9 +232,16 @@ impl Shell {
             });
             if let Some(h) = h {
                 let (rest, grow) = (p.rest_rect(), p.pose().grow);
-                let border = m.config.border;
+                // Its line runs on from the bar's, in the bar's colours:
+                // on its card, the widget's own colour takes the accent's
+                // place, which a line in the accent would take on too.
+                let bar = crate::panel::bar_edges(&m.config);
+                let bar = Edges {
+                    border_color: config::Paint::Own(bar.line_color(pen.theme)),
+                    ..bar
+                };
                 Own::of(name, &m.config).on_card(&mut pen, |pen| {
-                    hover::draw_badge(&h, paint.scene, pen, &p.edge, rest, grow, em, &look, border);
+                    hover::draw_badge(&h, paint.scene, pen, &p.edge, rest, grow, em, &look, bar);
                 });
             }
         }

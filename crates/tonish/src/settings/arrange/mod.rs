@@ -374,7 +374,7 @@ impl Settings {
     /// Shows the part of widget `name`, in its area, from its heading, in
     /// a window `size` large. The page jumps there rather than glides, since
     /// the area changes under it anyway.
-    fn open_widget(&mut self, name: &str, size: (f32, f32)) {
+    pub(in crate::settings) fn open_widget(&mut self, name: &str, size: (f32, f32)) {
         if let Some((area, part)) = areas::part_of(name) {
             if area != self.area {
                 self.previews.reset();

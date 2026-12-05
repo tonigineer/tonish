@@ -27,6 +27,22 @@ fn rested_on_clock(shell: &mut Shell) -> (f32, f32) {
     at
 }
 
+/// The clock's own colour takes the accent's place on its hover, but the
+/// hover's line runs on from the bar's, in the bar's accent.
+#[test]
+fn a_hover_s_line_keeps_the_bar_s_colour_whatever_the_widget_s_own() {
+    let mut shell = shell_on_dp1(
+        r##"return { border = 2, border_color = "accent",
+            clock = { look = { color = "#00ff00" } } }"##,
+    );
+    rested_on_clock(&mut shell);
+    let scene = play(&mut shell, 1.0);
+    let colors: Vec<_> = scene.shapes.iter().map(|s| s.color()).collect();
+    // On its card, the clock's green is in the accent's place, so only
+    // the line is in the accent.
+    assert!(colors.contains(&shell.theme.primary), "{colors:?}");
+}
+
 #[test]
 fn resting_on_the_clock_shows_its_hover_which_takes_no_pointer() {
     let mut shell = shell_on_dp1(SHIPPED);

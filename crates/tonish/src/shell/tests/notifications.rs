@@ -200,6 +200,38 @@ fn the_bell_s_hover_stays_in_while_the_column_hangs_from_it() {
     assert_eq!(shell.content, Content::Hover(NAME));
 }
 
+/// At a `scale`, its surface lands up to half a logical pixel from where
+/// the shell asks for it, as the bar's edge does, and it hangs from the
+/// bar's edge as that landed, its surface and its fill over the bar's line
+/// wherever they land. At the user's `scale` of 1.25, with a bar 22 thick
+/// and a line of 4, a row of the line one physical pixel high ran across
+/// every notification; with a line of 2, its surface landed below the
+/// line's start.
+#[test]
+fn at_a_scale_no_line_runs_between_the_column_and_the_bar() {
+    for (scale, border) in [(1.25f32, 4.0f32), (1.25, 2.0), (1.4, 3.0), (1.75, 2.0)] {
+        let source = BELL.replacen(
+            "return {",
+            &format!(
+                r##"return {{ scale = {scale}, border = {border}, border_color = "#ffc40b",
+                bar = {{ thickness = 22 }},"##
+            ),
+            1,
+        );
+        let mut shell = serving(&source);
+        sent(&mut shell, note("Hi"));
+        play_column(&mut shell, DP1, 1.5);
+        let x = middle(&mut shell, DP1);
+        let names = ["panel", "notifications"];
+        let shown = shown_down(&mut shell, scale, &names, x);
+        let hang = shell.column_hang(DP1).unwrap();
+        let rows = (22.0, hang.edge.edge + 4.0);
+        let fill = shell.theme.surface;
+        let alone = fill_alone(&shown, rows, 2.0 * scale, fill);
+        assert_eq!(alone, Ok(()), "at {scale} with a border of {border}");
+    }
+}
+
 // ── Its time ────────────────────────────────────────────────────────────────
 
 /// After `notifications.timeout`, into the bell's panel, which keeps it:

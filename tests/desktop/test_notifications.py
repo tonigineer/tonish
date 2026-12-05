@@ -186,14 +186,15 @@ def test_the_x_closes_it_and_tells_the_app(desktops):
 
 
 # The bell's bar with the line round the bar and what hangs from it 3 wide,
-# so that a pixel captured at the scale of 1 lies wholly on it, from 41 down
-# to the bar's edge at 44. One section that stays reaches from the edge down
-# to 109, with no line of its time along its lower edge: the line runs down
-# its sides, from 770 and to 1150, and along its far side, from 106.
+# so that a pixel captured at the scale of 1 lies wholly on it, outside the
+# bar's 44, from 44 down to the bar's edge at 47. One section that stays
+# holds from the edge down to 112, with no line of its time along its lower
+# edge: the line runs outside it, down its sides, from 767 to 770 and from
+# 1150 to 1153, and along its far side, from 112 to 115.
 BORDERED_SIDES = (
-    ((771, 80), (776, 80)),
-    ((1148, 80), (1144, 80)),
-    ((960, 107), (960, 103)),
+    ((768, 83), (773, 83)),
+    ((1151, 83), (1147, 83)),
+    ((960, 113), (960, 109)),
 )
 
 
@@ -208,5 +209,5 @@ def test_the_bar_s_line_runs_round_the_column(desktops):
     for line, inside in BORDERED_SIDES:
         d.assert_color(line, OUTLINE)
         d.assert_color(inside, SURFACE)
-    d.assert_color((900, 42), SURFACE)
-    d.assert_color((740, 42), OUTLINE)
+    d.assert_color((900, 45), SURFACE)
+    d.assert_color((740, 45), OUTLINE)

@@ -79,7 +79,7 @@ impl Shell {
         let cards: Vec<_> = (self.every())
             .filter(|p| p.spec.parent.0 == output)
             .filter(|p| !p.closing() && !p.is_passive())
-            .map(liquid::Card::rect)
+            .map(liquid::Card::outline)
             .collect();
         hang.out_of_way(c.look(), c.rest(), &cards)
     }

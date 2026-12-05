@@ -127,3 +127,29 @@ fn a_card_meets_the_bar_where_its_edge_shows_at_a_fractional_scale() {
         }
     }
 }
+
+/// At a `scale`, the bar's line ends where its surface lands, up to half a
+/// logical pixel from where tonish drew it, and a card's fill reaches back
+/// over the line by that much more, to the whole logical pixel the line
+/// starts in. At 1.25, a bar 22 thick with a line of 4 lands its edge on 33
+/// logical pixels and draws its line from 27.5, and with an overlap of the
+/// line alone, a row of it ran across every card; at 1.4, with a line of 3,
+/// the line starts inside a logical pixel, which showed a blend of the two.
+#[test]
+fn the_bar_s_line_runs_into_a_card_at_any_scale() {
+    for (scale, border) in [(1.25f32, 4.0f32), (1.25, 2.0), (1.4, 3.0), (1.75, 2.0)] {
+        let source = clock_and(&format!(
+            r##"scale = {scale}, border = {border}, border_color = "#ffc40b",
+            bar = {{ thickness = 22 }}"##
+        ));
+        let mut shell = panel_opening_on(&source);
+        play(&mut shell, 1.5);
+        let [p0, p1] = shell.popup.as_ref().unwrap().rect();
+        let names = ["panel", "popup"];
+        let shown = shown_down(&mut shell, scale, &names, (p0.x + p1.x) / 2.0);
+        let rows = (22.0, p0.y + 4.0);
+        let fill = shell.theme.surface;
+        let alone = fill_alone(&shown, rows, 2.0 * scale, fill);
+        assert_eq!(alone, Ok(()), "at {scale} with a border of {border}");
+    }
+}

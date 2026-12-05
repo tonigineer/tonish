@@ -115,10 +115,15 @@ impl Shell {
     /// Has the widgets that gather their figures on threads follow the
     /// bars that hold them and the panels of those no bar holds, as
     /// [`Shell::wanting`] has them, and the sound the indicator too, so that
-    /// a reader nothing needs rests.
-    fn follow_widgets(&self) {
+    /// a reader nothing needs rests; and the game mode its settings.
+    fn follow_widgets(&mut self) {
+        self.follow_readers();
+        self.follow_gamemode();
+    }
+
+    fn follow_readers(&self) {
         use crate::widgets::{
-            bluetooth, brightness, network, notifications, powermode, sound, tray, updates,
+            bluetooth, brightness, network, notifications, nzxt, powermode, sound, tray, updates,
         };
         crate::widgets::net::follow(self.traffic());
         let system = self.wanting("system").map(|m| &m.config.system);
@@ -146,7 +151,14 @@ impl Shell {
         }
         network::follow(self.wanting(network::NAME).map(|m| &m.config.network));
         bluetooth::follow(self.wanting(bluetooth::NAME).is_some());
-        powermode::follow(self.wanting(powermode::NAME).is_some());
+        let nzxt = self.wanting(nzxt::NAME);
+        nzxt::follow(nzxt.map(|m| &m.config.nzxt));
+        // The NZXT presets follow the active mode, with or without the
+        // power mode's widget.
+        powermode::follow(self.wanting(powermode::NAME).is_some() || nzxt.is_some());
+        // By the first monitor's settings, as the game mode follows them.
+        let first = ids.first().map(|id| &self.monitors[id]);
+        powermode::follow_games(first.is_some_and(|m| m.config.gamemode.games));
         tray::follow(self.wanting(tray::NAME).is_some());
         // Every monitor, whether a bar holds the widget or not, as a message
         // opens the panel on any.
@@ -207,15 +219,16 @@ impl Shell {
     /// panels of widgets no bar holds as those open and go, which happens
     /// in more places than one, as a card folds, moves to another widget or
     /// goes with its monitor. GameMode is followed while the power mode's
-    /// panel shows, whether a bar holds the widget or not.
+    /// panel shows, or the NZXT panel, whose chips switch the mode too,
+    /// whether a bar holds the widget or not.
     pub(super) fn follow_unheld(&mut self) {
         let shown = self.unheld_shown();
         if shown != self.unheld_followed {
             self.unheld_followed = shown;
             self.follow_widgets();
         }
-        use crate::widgets::powermode;
-        let shows = self.panel_shows(powermode::NAME);
+        use crate::widgets::{nzxt, powermode};
+        let shows = self.panel_shows(powermode::NAME) || self.panel_shows(nzxt::NAME);
         if shows != self.powermode_followed {
             self.powermode_followed = shows;
             powermode::follow_panel(shows);
@@ -381,6 +394,15 @@ impl Shell {
         self.keep();
     }
 
+    /// Writes what the file chooser chose for setting `path`, as its text
+    /// field would, where the field would take it.
+    pub(super) fn write_chosen(&mut self, path: &'static str, text: String) {
+        match crate::settings::typed(path, text) {
+            Ok(change) => self.set(change),
+            Err(why) => crate::chooser::refuse(path, why),
+        }
+    }
+
     /// Drops what the settings' window set for `paths`, and inside each,
     /// with one write of the file.
     pub(super) fn unset(&mut self, paths: &[&str]) {
@@ -426,7 +448,8 @@ impl Shell {
         let Some(place) = self.place(output, surface, p.size) else {
             return false;
         };
-        p.anim = self.monitors[&output].config.animation;
+        let config = &self.monitors[&output].config;
+        (p.anim, p.border) = (config.animation, config.border);
         p.spec.parent = place.spec.parent;
         p.spec.parent_at = place.spec.parent_at;
         // The popup covers the monitor in tonish's pixels, whose number a

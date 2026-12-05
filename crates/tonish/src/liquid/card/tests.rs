@@ -20,7 +20,7 @@ fn hanging_at(home: f32, size: (f32, f32)) -> Card {
         corners: [None, None],
         island: false,
     };
-    Card::new(popup(), vec![dock], size, home, animation())
+    Card::new(popup(), vec![dock], size, home, animation(), 0.0)
 }
 
 /// Over the whole monitor.
@@ -628,7 +628,7 @@ fn island() -> Card {
     };
     let dock = Look::new(&Config::default()).bar_dock(edge, SIZE, Some(shape));
     assert!(dock.island);
-    let mut p = Card::new(popup(), vec![dock], SIZE, 960.0, animation());
+    let mut p = Card::new(popup(), vec![dock], SIZE, 960.0, animation(), 0.0);
     run(&mut p, 1.5);
     p
 }

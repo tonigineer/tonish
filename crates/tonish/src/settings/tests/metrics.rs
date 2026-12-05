@@ -118,6 +118,13 @@ fn a_label_never_reaches_its_control_whatever_the_font_and_its_size() {
                                 }
                                 Control::Slider(_) => p.track.0,
                                 Control::Text(_) => continue,
+                                // On the line under the label's, which
+                                // leaves the label the arrow alone to reach.
+                                Control::Command(_) => {
+                                    let [field, _] = field_rect(&p);
+                                    assert!(field.y > p.middle, "{}", p.row.path);
+                                    f32::MAX
+                                }
                                 _ => {
                                     (targets(&p).iter()).fold(f32::MAX, |x, (_, [a, _])| x.min(a.x))
                                 }
@@ -209,8 +216,10 @@ fn what_was_measured_is_measured_again_in_a_new_font() {
 
 /// On every row with a control, in every part, on the row's first line
 /// and a gap before where its control starts, so that it is read with the
-/// value it drops; and on the editor of the bar's widgets, whose words lead
-/// it, at the end of their first line, which they stop short of.
+/// value it drops; on a command's, whose field has a line of its own, at
+/// the end of the label's, over the field's end; and on the editor of the
+/// bar's widgets, whose words lead it, at the end of their first line,
+/// which they stop short of.
 #[test]
 fn the_arrow_that_drops_a_change_sits_just_before_its_control() {
     let config = Config::default();
@@ -232,7 +241,10 @@ fn the_arrow_that_drops_a_change_sits_just_before_its_control() {
                     }
                     continue;
                 }
-                let start = control_start(&p);
+                let start = match p.row.control {
+                    Control::Command(_) => field_rect(&p)[1].x + DOT_GAP,
+                    _ => control_start(&p),
+                };
                 assert_eq!(d1.x, start - DOT_GAP, "{}", p.row.path);
                 assert_eq!(d1.x - d0.x, DOT, "{}", p.row.path);
                 assert_eq!(middle, p.middle, "{}", p.row.path);

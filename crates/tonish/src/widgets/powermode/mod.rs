@@ -5,8 +5,9 @@
 //! those that can't be set now crossed out, under a header whose line
 //! names the mode or says in the alert's colour why the slider is locked,
 //! why a switch was refused, why performance is held back or which program
-//! holds a mode, and on a laptop, the switch that has balanced save more on
-//! battery. Not the power menu, which is `power`.
+//! holds a mode, on a laptop, the switch that has balanced save more on
+//! battery, and with a Kraken found, a row that opens the settings at the
+//! NZXT presets. Not the power menu, which is `power`.
 //!
 //! The panel is the slider the user picked from a mockup of four: a knob
 //! on a spring, which follows a drag and snaps to the nearest mode that can
@@ -38,8 +39,9 @@ use governor::Governor;
 pub(crate) use governor::follow as follow_panel;
 #[cfg(test)]
 pub(crate) use governor::followed as panel_followed;
+pub(crate) use governor::{follow_games, performance_now as governor_performance};
 pub use ppd::Mode;
-pub(crate) use ppd::follow;
+pub(crate) use ppd::{Held, follow, hold};
 use ppd::{Refusal, Service};
 
 pub const NAME: &str = "powermode";
@@ -62,6 +64,7 @@ const SYMBOLS_AT: f32 = 28.0;
 const TRACK_AT: f32 = 62.0;
 const NAMES_AT: f32 = 86.0;
 const TITLE: f32 = 30.0;
+const NZXT_ROW: f32 = 36.0;
 const NOTE: f32 = 22.0;
 const UNDER_NOTE: f32 = 8.0;
 const FOOT: f32 = 16.0;
@@ -249,6 +252,8 @@ enum Hit {
     /// Anywhere on the slider's tile, at this place along it.
     Slider(f32),
     Battery,
+    /// The row that opens the settings at the NZXT presets.
+    Nzxt,
 }
 
 /// The panel at the shipped size, which both draws it and finds what a
@@ -260,6 +265,10 @@ struct Layout {
     /// The battery's tile, from its top down to its bottom, whose title
     /// line the switch takes.
     battery: Option<(f32, f32)>,
+    /// The NZXT presets' row, from its top down to its bottom, while the
+    /// NZXT widget has found a Kraken: each mode runs one, which the
+    /// settings set.
+    nzxt: Option<(f32, f32)>,
     bottom: f32,
 }
 
@@ -276,10 +285,14 @@ impl Layout {
             let top = above + SPACE;
             (top, top + TITLE + NOTE + UNDER_NOTE)
         });
+        let above = battery.map_or(above, |(_, bottom)| bottom);
+        let nzxt =
+            crate::widgets::nzxt::kraken().then_some((above + SPACE, above + SPACE + NZXT_ROW));
         Layout {
             tile,
             battery,
-            bottom: battery.map_or(above, |(_, bottom)| bottom),
+            nzxt,
+            bottom: nzxt.map_or(above, |(_, bottom)| bottom),
         }
     }
 
@@ -308,7 +321,10 @@ impl Layout {
         let battery = (self.battery)
             .filter(|&(top, _)| within(across, x) && within([top, top + TITLE], y))
             .map(|_| Hit::Battery);
-        slider.or(battery)
+        let nzxt = (self.nzxt)
+            .filter(|&(top, bottom)| within(across, x) && within([top, bottom], y))
+            .map(|_| Hit::Nzxt);
+        slider.or(battery).or(nzxt)
     }
 }
 
@@ -504,6 +520,90 @@ pub(crate) fn switch(mode: Option<Mode>, timeout: Duration) -> Result<Mode, Stri
     })
 }
 
+/// The active mode, as the daemon last said, which the NZXT presets follow;
+/// none where it hasn't, or names a mode tonish doesn't know.
+pub(crate) fn active() -> Option<Mode> {
+    ppd::service()?.ok()?.active
+}
+
+/// Whether the daemon was read, or found missing, since it was first
+/// followed.
+pub(crate) fn known() -> bool {
+    ppd::service().is_some()
+}
+
+/// The modes as the NZXT panel's chips offer them, which switch the mode as
+/// the slider does: which can't be set now, and what the slider's header
+/// says in the alert's colour, such as why it is locked.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Offered {
+    /// In the order of [`Mode::ALL`].
+    barred: [bool; 3],
+    pub alert: Option<String>,
+}
+
+impl Offered {
+    /// Whether `mode` can't be set now.
+    pub fn barred(&self, mode: Mode) -> bool {
+        self.barred[mode.stop()]
+    }
+}
+
+/// What the NZXT panel's chips offer now. Without the daemon, every mode
+/// but balanced, which the presets follow then, is barred; before it is
+/// first read, none is, so that the chips don't flash crossed out.
+pub(crate) fn offered() -> Offered {
+    let s = match ppd::service() {
+        Some(Ok(s)) => s,
+        Some(Err(_)) => {
+            return Offered {
+                barred: Mode::ALL.map(|m| m != Mode::Balanced),
+                alert: Some("Locked: power-profiles-daemon isn't running".into()),
+            };
+        }
+        None => {
+            return Offered {
+                barred: [false; 3],
+                alert: None,
+            };
+        }
+    };
+    let stops = Stops::now(&s);
+    let locked = stops.locked();
+    let (line, alert) = header_line(&s, s.active, locked, ppd::refused().as_ref());
+    let alert = match (alert, locked) {
+        (true, _) => Some(line),
+        // Where the daemon offers no mode, the header says so plainly.
+        (false, Some(why)) => Some(format!("Locked: {}", why.words())),
+        (false, None) => None,
+    };
+    Offered {
+        barred: stops.barred.each_ref().map(Option::is_some),
+        alert,
+    }
+}
+
+/// Switches to `mode` from the NZXT panel's chips, as a release on the
+/// slider does: the daemon's refusal stays for the header to say. Returns
+/// whether it asked, which it doesn't for one that can't be set, nor for
+/// the active mode.
+pub(crate) fn ask(mode: Mode) -> bool {
+    let Some(Ok(s)) = ppd::service() else {
+        return false;
+    };
+    if s.active == Some(mode) || Stops::now(&s).barred[mode.stop()].is_some() {
+        return false;
+    }
+    ppd::set(&s, mode, true);
+    true
+}
+
+/// A panel that switches the mode closed: the next opens without the
+/// refusals, which are long past by then.
+pub(crate) fn forget_refusals() {
+    ppd::forget_refusals();
+}
+
 /// Whether the daemon or the CPU's governor changed since this was last
 /// asked, which the shell asks after each nudge, to draw the widget again.
 pub(crate) fn changed() -> bool {
@@ -579,7 +679,7 @@ fn battery_switch(s: &Service) -> Option<bool> {
 
 /// A mode's colour in `theme`, as the meters take theirs from low to high:
 /// the power saver's good, balanced's the accent and performance's bad.
-fn mode_color(theme: &crate::theme::Theme, mode: Mode) -> Rgba {
+pub(crate) fn mode_color(theme: &crate::theme::Theme, mode: Mode) -> Rgba {
     match mode {
         Mode::PowerSaver => theme.good,
         Mode::Balanced => theme.primary,
@@ -688,6 +788,9 @@ impl PowerMode {
             s.tile_title(left, right, top, "Follow the battery", "");
             lines::draw_switch(&mut s, top, on, lit == Some(Hit::Battery));
             note(&mut s, top + TITLE, "Balanced saves more power on battery");
+        }
+        if let Some((top, bottom)) = l.nzxt {
+            draw_nzxt(&mut s, (top, bottom), lit == Some(Hit::Nzxt));
         }
     }
 }
@@ -833,6 +936,47 @@ fn draw_fill(
     }
 }
 
+/// The NZXT presets' row, a tile from `top` to `bottom`, lit under the
+/// pointer: the droplet, its name and what a press does.
+fn draw_nzxt(s: &mut Sheet, (top, bottom): (f32, f32), lit: bool) {
+    let (left, right) = (s.left(), s.right());
+    s.tile(left, right, top, bottom);
+    if lit {
+        let ink = s.ink(0.04);
+        s.scene.push(RoundedRect {
+            p0: s.at(left, top),
+            p1: s.at(right, bottom),
+            radii: [s.g(10.0); 4],
+            color: ink,
+        });
+    }
+    let middle = s.p0.y + s.g((top + bottom) / 2.0);
+    let x = left + s.g(PAD);
+    let ink = s.faded(s.pen.theme.primary);
+    let side = s.g(14.0);
+    (s.pen).icon(
+        s.scene,
+        Symbol::Droplet,
+        Point::new(x + side / 2.0, middle),
+        side,
+        ink,
+    );
+    let size = s.g(10.5);
+    let y = middle - s.pen.capitals(0.0, size);
+    let ink = s.ink(0.85);
+    let at = Point::new(x + side + s.g(8.0), y);
+    s.pen
+        .write(s.scene, "NZXT presets", at, Align::Start, size, ink);
+    let chevron = Point::new(right - s.g(PAD + 4.0), middle);
+    let ink = s.ink(0.45);
+    s.pen
+        .icon(s.scene, Symbol::ChevronRight, chevron, s.g(9.0), ink);
+    let size = s.g(9.5);
+    let at = Point::new(chevron.x - s.g(10.0), middle - s.pen.capitals(0.0, size));
+    s.pen
+        .write(s.scene, "In the settings", at, Align::End, size, ink);
+}
+
 /// A faint line of what says more, in a tile, from `top` down.
 fn note(s: &mut Sheet, top: f32, text: &str) {
     let size = s.g(10.0);
@@ -947,6 +1091,7 @@ impl Widget for PowerMode {
                 let on = battery_switch(&s).unwrap_or(false);
                 ppd::set_battery_aware(&s, !on);
             }
+            Some(Hit::Nzxt) => return Pressed::Settings(crate::widgets::nzxt::NAME),
             None => return Pressed::Nothing,
         }
         Pressed::Redraw
@@ -958,7 +1103,7 @@ impl Widget for PowerMode {
         };
         match self.hit(&s, at, p0) {
             Some(Hit::Slider(_)) => Stops::now(&s).locked().is_none(),
-            Some(Hit::Battery) => true,
+            Some(Hit::Battery | Hit::Nzxt) => true,
             None => false,
         }
     }
@@ -1009,7 +1154,8 @@ impl Widget for PowerMode {
         true
     }
 
-    /// For the drag, and the battery's switch lit under the pointer.
+    /// For the drag, and the battery's switch and the NZXT row lit under
+    /// the pointer.
     fn follows_pointer(&self) -> bool {
         true
     }
@@ -1018,7 +1164,7 @@ impl Widget for PowerMode {
     /// the refusals, which are long past by then.
     fn panel_closed(&self) {
         self.slide.replace(None);
-        ppd::forget_refusals();
+        forget_refusals();
     }
 
     fn panel_moving(&self) -> bool {
@@ -1052,4 +1198,22 @@ impl Widget for PowerMode {
 #[cfg(test)]
 pub(crate) fn stand_in() {
     ppd::read_as(Ok(ppd::sample()));
+}
+
+/// Has the widget find no daemon, as on a machine without one, for the
+/// tests.
+#[cfg(test)]
+pub(crate) fn stand_in_missing() {
+    ppd::read_as(Err("no power-profiles-daemon".into()));
+}
+
+/// Has the widget see the CPU's governor at performance while a game
+/// runs, as GameMode leaves it, which locks the mode, for the tests.
+#[cfg(test)]
+pub(crate) fn stand_in_game() {
+    governor::read_as(governor::Governor {
+        name: "performance".into(),
+        driver: "intel_pstate".into(),
+        games: Some(1),
+    });
 }

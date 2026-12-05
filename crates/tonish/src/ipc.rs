@@ -87,10 +87,20 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: PowermodeAction,
     },
+    /// The NZXT cooler on the bar: print the liquid's temperature, or open, close or toggle its panel, with the readings and chips that switch the power mode
+    Nzxt {
+        #[arg(value_enum, default_value_t)]
+        action: Action,
+    },
     /// Stay awake: print whether tonish keeps the machine awake, or turn it on, off or over
     Awake {
         #[arg(value_enum, default_value_t)]
         action: Switch,
+    },
+    /// Game mode: print whether it is on, turn it on, off or over, or set Hyprland's values for it again; what it does while it is on is set in the settings' Game Mode part
+    Gamemode {
+        #[arg(value_enum, default_value_t)]
+        action: GamemodeAction,
     },
     /// The settings: print whether their window is open, or open, close or toggle it
     Settings {
@@ -244,6 +254,22 @@ pub enum Switch {
     Toggle,
 }
 
+/// What the game mode answers to, as in `tonish msg gamemode toggle`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum GamemodeAction {
+    /// Print whether it is on or off
+    #[default]
+    Show,
+    /// Turn it on
+    On,
+    /// Turn it off
+    Off,
+    /// Turn it on if it is off, or off if it is on, and print which
+    Toggle,
+    /// Read Hyprland's values again and set the game mode's over them, while it is on, as after a change of Hyprland's looks that Hyprland tells nothing of
+    Reapply,
+}
+
 impl PowerAction {
     pub fn name(self) -> String {
         self.to_possible_value()
@@ -323,6 +349,15 @@ impl SettingsAction {
     }
 }
 
+impl GamemodeAction {
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .expect("no action is hidden from clap")
+            .get_name()
+            .to_owned()
+    }
+}
+
 impl Switch {
     pub fn name(self) -> String {
         self.to_possible_value()
@@ -369,7 +404,9 @@ impl Message {
             Message::Power { action } => format!("power {}", action.name()),
             Message::Brightness { action } => format!("brightness {}", action.name()),
             Message::Powermode { action } => format!("powermode {}", action.name()),
+            Message::Nzxt { action } => format!("nzxt {}", action.name()),
             Message::Awake { action } => format!("awake {}", action.name()),
+            Message::Gamemode { action } => format!("gamemode {}", action.name()),
             Message::Settings { action } => format!("settings {}", action.name()),
             Message::Profile { name } if name.is_empty() => "profile".into(),
             Message::Profile { name } => format!("profile {}", name.join(" ")),
@@ -530,6 +567,7 @@ mod tests {
             messages.push(Message::Os { action });
             messages.push(Message::Sound { action });
             messages.push(Message::Launcher { action });
+            messages.push(Message::Nzxt { action });
         }
         for &action in NotificationAction::value_variants() {
             messages.push(Message::Notifications { action });
@@ -539,6 +577,9 @@ mod tests {
         }
         for &action in Switch::value_variants() {
             messages.push(Message::Awake { action });
+        }
+        for &action in GamemodeAction::value_variants() {
+            messages.push(Message::Gamemode { action });
         }
         for &action in BrightnessAction::value_variants() {
             messages.push(Message::Brightness { action });
@@ -693,6 +734,25 @@ mod tests {
         }
         assert_eq!(Message::parse("powermode power_saver"), None);
         assert_eq!(Message::parse("powermode turbo"), None);
+    }
+
+    /// Alone, it prints whether it is on, as `awake` does, whose actions it
+    /// has but for `reapply`.
+    #[test]
+    fn gamemode_messages_parse_and_print_back() {
+        let gamemode = |action| Some(Message::Gamemode { action });
+        assert_eq!(Message::parse("gamemode"), gamemode(GamemodeAction::Show));
+        for (text, action) in [
+            ("gamemode show", GamemodeAction::Show),
+            ("gamemode on", GamemodeAction::On),
+            ("gamemode off", GamemodeAction::Off),
+            ("gamemode toggle", GamemodeAction::Toggle),
+            ("gamemode reapply", GamemodeAction::Reapply),
+        ] {
+            assert_eq!(Message::parse(text), gamemode(action), "{text}");
+            assert_eq!(Message::Gamemode { action }.line(), text);
+        }
+        assert_eq!(Message::parse("gamemode open"), None, "it has no panel");
     }
 
     #[test]

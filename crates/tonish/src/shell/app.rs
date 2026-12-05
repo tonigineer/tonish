@@ -135,6 +135,13 @@ impl App for Shell {
         if crate::wallpaper::arrived() {
             self.redraw_window();
         }
+        if crate::chooser::changed() {
+            if let Some((path, text)) = crate::chooser::chosen() {
+                self.write_chosen(path, text);
+            }
+            // The Choose buttons say "Choosing…" until it is answered.
+            self.redraw_window();
+        }
         self.refresh_about();
         self.slide_window();
         if crate::widgets::tray::changed() {
@@ -170,8 +177,30 @@ impl App for Shell {
                 crate::widgets::stats::disks_changed,
                 crate::widgets::stats::DISKS,
             ),
+            (crate::widgets::nzxt::changed, crate::widgets::nzxt::NAME),
         ] {
             if changed() {
+                // The NZXT devices follow the active mode's preset, the NZXT
+                // panel's chips show the mode and what can be set, and the
+                // settings mark the preset that runs.
+                if name == crate::widgets::powermode::NAME {
+                    crate::widgets::nzxt::mode_changed();
+                    if self.content == Content::Widget(crate::widgets::nzxt::NAME) {
+                        self.draw_popup_again();
+                    }
+                }
+                // The NZXT part of the settings shows the readings, with the
+                // pictures as they are made, and the power mode's panel has a
+                // row for it once a Kraken is found.
+                let nzxt = name == crate::widgets::nzxt::NAME;
+                if (nzxt || name == crate::widgets::powermode::NAME)
+                    && self.settings.shows(crate::widgets::nzxt::NAME)
+                {
+                    self.redraw_window();
+                }
+                if nzxt && self.content == Content::Widget(crate::widgets::powermode::NAME) {
+                    self.panel_resized();
+                }
                 self.redraw_widget(name);
                 if self.content == Content::Widget(name) {
                     self.panel_resized();
@@ -209,6 +238,7 @@ impl App for Shell {
         }
         self.step_column();
         self.step_power();
+        self.step_gamemode();
         if crate::widgets::updates::to_close()
             && self.content == Content::Widget(crate::widgets::updates::NAME)
         {
@@ -670,6 +700,12 @@ impl App for Shell {
         self.window_on(output);
     }
 
+    /// The file chooser, which opens only from the settings, stacks its
+    /// dialog above them.
+    fn window_exported(&mut self, handle: Option<&str>) {
+        crate::chooser::parent(handle);
+    }
+
     fn output_removed(&mut self, output: OutputId) {
         self.remove_monitor(output);
     }
@@ -846,7 +882,11 @@ impl App for Shell {
             Some(Message::Power { action }) => reply(self.power_message(action)),
             Some(Message::Brightness { action }) => reply(self.brightness_message(action)),
             Some(Message::Powermode { action }) => reply(self.powermode_message(action)),
+            Some(Message::Nzxt { action }) => {
+                reply(self.widget_message(crate::widgets::nzxt::NAME, action))
+            }
             Some(Message::Awake { action }) => reply(super::power::awake_message(action)),
+            Some(Message::Gamemode { action }) => reply(self.gamemode_message(action)),
             Some(Message::Settings { action }) => reply(self.settings_message(action)),
             None => reply(format!("error: unknown message {text:?}")),
         }

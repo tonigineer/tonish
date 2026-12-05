@@ -1,8 +1,8 @@
-//! The Power area: the power menu and the power mode.
+//! The Power area: the power menu, the power mode and the game mode.
 
 use super::*;
 use crate::icons::symbols::Symbol;
-use crate::settings::widgets::{power, powermode};
+use crate::settings::widgets::{gamemode, power, powermode};
 
 pub(in crate::settings) const AREA: Area = Area {
     name: "Power",
@@ -17,6 +17,11 @@ pub(in crate::settings) const AREA: Area = Area {
             name: "Power Mode",
             widget: Some("powermode"),
             groups: powermode::GROUPS,
+        },
+        Part {
+            name: "Game Mode",
+            widget: Some("gamemode"),
+            groups: gamemode::GROUPS,
         },
     ],
 };
