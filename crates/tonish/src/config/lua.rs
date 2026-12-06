@@ -168,6 +168,19 @@ pub(super) const PRESET: [(&str, &str); 3] = [
     ("Performance", "performance"),
 ];
 
+/// The global `From`, as [`ORIENTATION`] is `Orientation`, for
+/// [`NotificationsFrom`].
+pub(super) const FROM: [(&str, &str); 4] = [
+    ("Bell", "bell"),
+    ("Middle", "middle"),
+    ("Start", "start"),
+    ("End", "end"),
+];
+
+/// The global `Rule`, as [`ORIENTATION`] is `Orientation`, for [`Rule`].
+pub(super) const RULE: [(&str, &str); 3] =
+    [("Show", "show"), ("Quietly", "quietly"), ("Never", "never")];
+
 /// The global `Mode`, as [`ORIENTATION`] is `Orientation`, for [`Mode`].
 pub(super) const MODE: [(&str, &str); 3] = [("Auto", "auto"), ("Light", "light"), ("Dark", "dark")];
 
@@ -378,6 +391,8 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     constants(&lua, "Speed", &SPEED)?;
     constants(&lua, "Hold", &HOLD)?;
     constants(&lua, "Preset", &PRESET)?;
+    constants(&lua, "From", &FROM)?;
+    constants(&lua, "Rule", &RULE)?;
     lua.sandbox(true)?;
     lua.set_memory_limit(MEMORY)?;
     let started = Instant::now();

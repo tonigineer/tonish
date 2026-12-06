@@ -1212,6 +1212,8 @@ pub struct NotificationsSettings {
     /// tonish serves the session's notifications, once no other program
     /// does.
     pub serve: bool,
+    /// Where along its bar the column comes out.
+    pub from: NotificationsFrom,
     /// How long a notification shows when its app leaves that to tonish,
     /// in seconds.
     #[serde(deserialize_with = "notifications_timeout")]
@@ -1222,6 +1224,64 @@ pub struct NotificationsSettings {
     /// How many the bell's panel keeps.
     #[serde(deserialize_with = "notifications_history")]
     pub history: f32,
+    /// What a notification of low urgency gets.
+    pub low: Rule,
+    /// How wide a notification is at the shipped text size, which it grows
+    /// with as the bar's text does, in pixels.
+    #[serde(deserialize_with = "notifications_width")]
+    pub width: f32,
+    /// How many lines of its body show at most.
+    #[serde(deserialize_with = "notifications_lines")]
+    pub lines: f32,
+    /// The picture an app sends, beside the text.
+    pub pictures: bool,
+    /// The line along its lower edge that drains as its time goes.
+    pub time_left: bool,
+    pub dnd: NotificationsDnd,
+}
+
+/// What Do not disturb holds back besides itself, and until when the bell
+/// panel's morning button holds it. Do not disturb itself is no setting:
+/// it holds while tonish runs, as the notifications are kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotificationsDnd {
+    /// A fullscreen window on the monitor holds them back too.
+    pub fullscreen: bool,
+    /// A critical one comes through both.
+    pub critical: bool,
+    #[serde(deserialize_with = "time_of_day")]
+    pub morning: jiff::civil::Time,
+}
+
+/// Where along its bar the notifications' column comes out: under the
+/// bell, or from the bar's middle, start or end. `From` in the settings,
+/// a name that here would hide the `From` trait wherever the settings'
+/// types are all brought in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NotificationsFrom {
+    /// From the bar's middle where no bar holds the bell.
+    #[default]
+    Bell,
+    Middle,
+    Start,
+    End,
+}
+
+/// What a notification gets: shown, kept quiet, going to the history and
+/// the count alone as Do not disturb keeps it, or refused. The spec leaves
+/// how low and normal ones show to the server, but has a critical one stay
+/// until it is closed, so a rule is for those below critical alone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Rule {
+    #[default]
+    Show,
+    Quietly,
+    /// Closed as dismissed the moment it comes, which tells the app it is
+    /// gone as though the user had closed it, and kept nowhere.
+    Never,
 }
 
 fn notifications_timeout<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
@@ -1234,6 +1294,14 @@ fn notifications_shown<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error>
 
 fn notifications_history<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("history", 0.0, 200.0, f32::deserialize(d)?).map(f32::round)
+}
+
+fn notifications_width<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("width", 300.0, 520.0, f32::deserialize(d)?).map(f32::round)
+}
+
+fn notifications_lines<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("lines", 1.0, 6.0, f32::deserialize(d)?).map(f32::round)
 }
 
 /// Bluetooth, "bluetooth" in the widget lists: the adapter and its devices.

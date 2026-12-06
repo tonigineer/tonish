@@ -229,9 +229,20 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             capsule: false,
             look: look.clone(),
             serve: true,
+            from: NotificationsFrom::Bell,
             timeout: 5.0,
             shown: 3.0,
             history: 50.0,
+            low: Rule::Show,
+            width: 380.0,
+            lines: 2.0,
+            pictures: true,
+            time_left: true,
+            dnd: NotificationsDnd {
+                fullscreen: true,
+                critical: true,
+                morning: jiff::civil::Time::constant(8, 0, 0, 0),
+            },
         },
         workspaces: WorkspacesSettings {
             capsule: false,
@@ -972,6 +983,14 @@ fn the_types_name_every_setting_and_constant() {
     }
     for (constant, value) in PRESET {
         assert!(TYPES.contains(&format!("{constant}: Preset")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in FROM {
+        assert!(TYPES.contains(&format!("{constant}: From")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in RULE {
+        assert!(TYPES.contains(&format!("{constant}: Rule")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
     // The shell's, which a widget's look takes besides the sets and styles.
@@ -2197,6 +2216,10 @@ fn notifications_numbers_outside_their_ranges_are_errors_naming_them() {
         ("shown", "6", "1 to 5"),
         ("history", "-1", "0 to 200"),
         ("history", "201", "0 to 200"),
+        ("width", "290", "300 to 520"),
+        ("width", "530", "300 to 520"),
+        ("lines", "0", "1 to 6"),
+        ("lines", "7", "1 to 6"),
     ] {
         let text = format!("return {{ notifications = {{ {key} = {value} }} }}");
         let err = settings(&text).unwrap_err();
@@ -2205,9 +2228,64 @@ fn notifications_numbers_outside_their_ranges_are_errors_naming_them() {
         let outside = format!("{key} {value} is outside {range}");
         assert!(err.contains(&outside), "{err}");
     }
-    let text = "return { notifications = { timeout = 1, shown = 2.4, history = 0 } }";
+    let text = "return { notifications = { timeout = 1, shown = 2.4, history = 0, lines = 3.6 } }";
     let n = settings(text).unwrap().notifications;
-    assert_eq!((n.timeout, n.shown, n.history), (1.0, 2.0, 0.0));
+    assert_eq!(
+        (n.timeout, n.shown, n.history, n.lines),
+        (1.0, 2.0, 0.0, 4.0)
+    );
+}
+
+#[test]
+fn every_place_to_come_out_from_and_rule_has_a_constant() {
+    let places = [
+        NotificationsFrom::Bell,
+        NotificationsFrom::Middle,
+        NotificationsFrom::Start,
+        NotificationsFrom::End,
+    ];
+    assert_eq!(FROM.len(), places.len());
+    for ((constant, _), from) in FROM.into_iter().zip(places) {
+        let text = format!("return {{ notifications = {{ from = From.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().notifications.from, from);
+    }
+    let rules = [Rule::Show, Rule::Quietly, Rule::Never];
+    assert_eq!(RULE.len(), rules.len());
+    for ((constant, _), rule) in RULE.into_iter().zip(rules) {
+        let text = format!("return {{ notifications = {{ low = Rule.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().notifications.low, rule);
+    }
+}
+
+/// An hour before ten may leave out its 0; anything else names the
+/// setting and the form it takes.
+#[test]
+fn a_time_is_read_as_hh_mm_and_named_when_wrong() {
+    let morning = |text: &str| {
+        let text = format!("return {{ notifications = {{ dnd = {{ morning = {text} }} }} }}");
+        settings(&text).map(|c| c.notifications.dnd.morning)
+    };
+    let time = |h, m| jiff::civil::Time::constant(h, m, 0, 0);
+    assert_eq!(morning("\"06:30\""), Ok(time(6, 30)));
+    assert_eq!(morning("\"6:30\""), Ok(time(6, 30)));
+    assert_eq!(morning("\"23:59\""), Ok(time(23, 59)));
+    assert_eq!(morning("\"00:00\""), Ok(time(0, 0)));
+    for wrong in [
+        "8", "08", "24:00", "08:60", "08:5", "008:00", "8:00 am", "-1:00", "",
+    ] {
+        let err = morning(&format!("\"{wrong}\"")).unwrap_err();
+        assert!(
+            err.starts_with("config.luau: notifications.dnd.morning: "),
+            "{err}"
+        );
+        let says = format!("\"{wrong}\" is no time of day: use \"HH:MM\"");
+        assert!(err.contains(&says), "{err}");
+    }
+    let err = morning("8").unwrap_err();
+    assert!(
+        err.starts_with("config.luau: notifications.dnd.morning: "),
+        "{err}"
+    );
 }
 
 // ── A widget's own look ──────────────────────────────────────────────────────

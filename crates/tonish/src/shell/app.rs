@@ -240,6 +240,11 @@ impl App for Shell {
             if self.content == Content::Widget(notifications::NAME) {
                 self.panel_resized();
             }
+            // The settings' switch for Do not disturb, which the bell's
+            // panel and the messages turn too.
+            if self.settings.shows(notifications::NAME) {
+                self.redraw_window();
+            }
             // Do not disturb's end, which the bell wakes for.
             self.tick = None;
         }

@@ -65,7 +65,7 @@ pub enum Message {
     },
     /// Open the launcher as the shell's command line, as : does in vim, with commands such as theme light
     Vim,
-    /// The notifications: print how many are new, open, close or toggle the bell's panel, clear them, or set Do not disturb
+    /// The notifications: print how many are new, open, close or toggle the bell's panel, clear them, set Do not disturb, or send a test
     Notifications {
         #[arg(value_enum, default_value_t)]
         action: NotificationAction,
@@ -149,6 +149,8 @@ pub enum NotificationAction {
     DndOn,
     /// Turn Do not disturb off
     DndOff,
+    /// Send a notification of tonish's own, which comes out as an app's would with the settings as they are, Do not disturb included
+    Test,
 }
 
 /// What the power menu answers to, as in `tonish msg power toggle`, and its

@@ -2,8 +2,9 @@
 //! input in use changes, from the keys, the wheel or another app, both
 //! levels come out of the monitor's right edge for a moment, the output's
 //! above the input's, each an icon, an upright meter and its figure. Over a
-//! fullscreen window, a thin line along the bottom or the top edge shows
-//! the level that changed instead, out of the way of a game or a video. The
+//! fullscreen window, as the settings shipped have it, a line along the
+//! bottom or the top edge shows the level that changed instead, out of the
+//! way of a game or a video. The
 //! pointer resting on the right edge brings the levels out too.
 //!
 //! The shell decides where and when it shows, and lists its surfaces; this
@@ -117,7 +118,7 @@ impl LineLook {
     }
 }
 
-// ── Changes ─────────────────────────────────────────────────────────────────
+// ── Changes ──────────────────────────────────────────────────────────────────
 
 /// The output's and the input's volumes as last seen, which tell a change
 /// of either apart from the rest of what the sound's reader reports, such
@@ -199,7 +200,7 @@ pub(crate) fn changed(before: &Levels, now: &Levels) -> Option<Target> {
     }
 }
 
-// ── Showing ─────────────────────────────────────────────────────────────────
+// ── Showing ──────────────────────────────────────────────────────────────────
 
 /// What the indicator shows, as it comes out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -520,7 +521,7 @@ fn level_motion(config: &Config) -> Motion {
     }
 }
 
-// ── Layout ──────────────────────────────────────────────────────────────────
+// ── Layout ───────────────────────────────────────────────────────────────────
 
 /// What the indicator's shape and size come from, as a monitor's settings
 /// have them.
@@ -722,8 +723,8 @@ pub(crate) fn hung_length(config: &Config, fonts: &mut Fonts) -> f32 {
     look.hung(look.measure(fonts))
 }
 
-/// Where along an edge whose straight part is `straight` something
-/// `length` long starts, at `place` on it.
+/// Where something `length` long starts at `place` on an edge whose
+/// straight part runs from `start` to `end`.
 fn along(place: IndicatorPlace, (start, end): (f32, f32), length: f32) -> f32 {
     match place {
         IndicatorPlace::Top => start,
@@ -938,7 +939,7 @@ impl Hit {
     }
 }
 
-// ── Pointer ─────────────────────────────────────────────────────────────────
+// ── Pointer ──────────────────────────────────────────────────────────────────
 
 /// The wheel at `at` on the indicator as `showing` has it, hanging from
 /// `edge`, in the coordinates `at` is in: the level under it turns `steps`
@@ -1029,7 +1030,7 @@ pub(crate) fn on_meter(
     ((p0.x + p1.x) / 2.0, p1.y - (p1.y - p0.y) * share)
 }
 
-// ── Drawing ─────────────────────────────────────────────────────────────────
+// ── Drawing ──────────────────────────────────────────────────────────────────
 
 /// The indicator as `showing` has it now: the levels hanging from `edge`,
 /// or the line along an edge of a surface `size` large. Nothing while the
@@ -1507,7 +1508,7 @@ mod tests {
     use crate::icons::symbols::{Drawn, Symbol, drawn};
     use crate::testing::with_pen;
 
-    // ── Changes ─────────────────────────────────────────────────────────────
+    // ── Changes ──────────────────────────────────────────────────────────────
 
     /// The output and the input, each by its device's name, its volume and
     /// whether it is muted.
@@ -1568,7 +1569,7 @@ mod tests {
         assert_eq!(changed(&gone, &before), None);
     }
 
-    // ── Drawing ─────────────────────────────────────────────────────────────
+    // ── Drawing ──────────────────────────────────────────────────────────────
 
     /// A monitor's right edge, the whole height of a monitor 1920 × 1080.
     fn right() -> Edge {
@@ -1909,7 +1910,7 @@ mod tests {
         }
     }
 
-    // ── Moving to a change ──────────────────────────────────────────────────
+    // ── Moving to a change ───────────────────────────────────────────────────
 
     /// The speakers at `volume`, not muted, beside the microphone.
     fn speakers(volume: f32) -> Levels {
@@ -2156,7 +2157,7 @@ mod tests {
         );
     }
 
-    // ── A change of the settings ────────────────────────────────────────────
+    // ── A change of the settings ─────────────────────────────────────────────
 
     /// Out for 3 s from its change, and from each change after; set to half
     /// a second while it shows, it stays as long as it was to, and from the
@@ -2274,7 +2275,7 @@ mod tests {
         assert!(!s.moving());
     }
 
-    // ── Over a fullscreen window ────────────────────────────────────────────
+    // ── Over a fullscreen window ─────────────────────────────────────────────
 
     const LINES: [SoundLine; 3] = [SoundLine::Glow, SoundLine::Segments, SoundLine::Sink];
 
@@ -2843,7 +2844,7 @@ mod tests {
         assert!(first == 150 && last == 450, "{narrow:?}");
     }
 
-    // ── The room round the levels ───────────────────────────────────────────
+    // ── The room round the levels ────────────────────────────────────────────
 
     /// Each level's icon starts `padding` in from the box's end, the rule
     /// lies `padding` from each level, and the widest figure, "muted" or
@@ -2918,7 +2919,7 @@ mod tests {
         }
     }
 
-    // ── Size and place ──────────────────────────────────────────────────────
+    // ── Size and place ───────────────────────────────────────────────────────
 
     /// At twice the size, the icons, the meters and the figures are twice
     /// as large, and the box twice as long and deep but for the padding,
@@ -2999,7 +3000,7 @@ mod tests {
         );
     }
 
-    // ── Pointer ─────────────────────────────────────────────────────────────
+    // ── Pointer ──────────────────────────────────────────────────────────────
 
     /// Out at rest up to `most` per cent, on the sound as the reader has
     /// it, the output at 60 % and the input at 80 %, with the edge it hangs
@@ -3102,7 +3103,7 @@ mod tests {
         assert!(s.moving());
     }
 
-    // ── For the settings' previews ──────────────────────────────────────────
+    // ── For the settings' previews ───────────────────────────────────────────
 
     /// Drawn into a box further into a larger scene, as a preview draws
     /// it, the line is the same pixels, moved with the box, along either

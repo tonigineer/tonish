@@ -13,12 +13,18 @@ use crate::widgets::notifications::column::{self, Hit, LINGER};
 use crate::widgets::notifications::server::{
     self, Notification, Reason, Serving, Signal, Timeout, Urgency,
 };
-use crate::widgets::notifications::{NAME, Quiet, set_dnd};
+use crate::widgets::notifications::{NAME, Quiet, dnd, set_dnd};
 
 /// The bell on the bar near its end, with room to its right that keeps
 /// the column from the bar's end.
 const BELL: &str = r#"return { widgets = { left = {}, center = {}, right = { "notifications", "spacer", "clock" } },
     spacer = { width = 300 } }"#;
+
+/// [`BELL`] with `notifications` inside its `notifications` table.
+fn bell_and(notifications: &str) -> String {
+    let rest = BELL.strip_suffix(" }").unwrap();
+    format!("{rest}, notifications = {{ {notifications} }} }}")
+}
 
 /// Settings `source` on DP-1 and DP-3, tonish serving the notifications.
 fn serving(source: &str) -> Shell {
@@ -144,6 +150,32 @@ fn without_a_bell_it_hangs_from_the_bar_s_middle() {
     sent(&mut shell, note("Hi"));
     assert_eq!(column(&mut shell).output, DP1);
     assert!((middle(&mut shell, DP1) - 960.0).abs() <= 1.0);
+}
+
+/// As near the bar's start or end as its concave corners let it come, at
+/// DP-1's sides, which the shipped bar spans, and from the bar's middle
+/// though the bar holds the bell.
+#[test]
+fn the_column_comes_out_where_from_says() {
+    let saved = Saved::new("notifications-from", BELL);
+    let mut shell = saved.shell();
+    server::serve_as(Serving::Yes);
+    shell.to_redraw();
+    sent(&mut shell, note("Hi"));
+    let bar = spec(&mut shell, DP1, "panel").unwrap();
+    let bell = bar.margin.3 as f32 + shell.widget_on(DP1, NAME).unwrap().middle.0;
+    let mut came = |from: &str| {
+        saved.save(&mut shell, &bell_and(&format!("from = From.{from}")));
+        let s = spec(&mut shell, DP1, "notifications").unwrap();
+        (s.margin.3, s.margin.3 + s.size.0 as i32)
+    };
+    let middle = |(a, b): (i32, i32)| (a + b) as f32 / 2.0;
+    let under_bell = came("Bell");
+    assert!((middle(under_bell) - bell).abs() <= 1.0, "{under_bell:?}");
+    let in_middle = came("Middle");
+    assert!((middle(in_middle) - 960.0).abs() <= 1.0, "{in_middle:?}");
+    assert_eq!(came("Start").0, 0);
+    assert_eq!(came("End").1, 1920);
 }
 
 #[test]
@@ -473,6 +505,73 @@ fn over_a_fullscreen_window_only_critical_ones_come_out() {
     assert_eq!(column(&mut shell).output, DP1);
 }
 
+/// One that isn't low comes out all the same.
+#[test]
+fn a_low_notification_kept_quiet_goes_to_the_history_alone() {
+    let mut shell = serving(&bell_and("low = Rule.Quietly"));
+    let mut n = note("Backup done");
+    n.urgency = Urgency::Low;
+    let low = sent(&mut shell, n);
+    assert!(shell.column.is_none());
+    assert!(server::get(low).is_some_and(|n| n.held));
+    assert_eq!(server::unseen(), (1, 0));
+    let normal = sent(&mut shell, note("Hi"));
+    assert_eq!(column(&mut shell).ids(), [normal]);
+}
+
+#[test]
+fn over_a_fullscreen_window_they_come_when_fullscreen_is_off() {
+    let mut shell = serving(&bell_and("dnd = { fullscreen = false }"));
+    hyprland("DP-1", &["DP-1"]);
+    shell.to_redraw();
+    let id = sent(&mut shell, note("Hi"));
+    assert_eq!(column(&mut shell).ids(), [id]);
+    assert!(server::get(id).is_some_and(|n| !n.held));
+}
+
+/// Under Do not disturb, and over a fullscreen window.
+#[test]
+fn a_critical_one_is_held_back_when_critical_is_off() {
+    let critical = || {
+        let mut n = note("Disk full");
+        n.urgency = Urgency::Critical;
+        n
+    };
+    let mut shell = serving(&bell_and("dnd = { critical = false }"));
+    set_dnd(Some(Quiet::Stopped.from(&Zoned::now())));
+    let id = sent(&mut shell, critical());
+    assert!(shell.column.is_none());
+    assert!(server::get(id).is_some_and(|n| n.held));
+    set_dnd(None);
+    hyprland("DP-1", &["DP-1"]);
+    shell.to_redraw();
+    let id = sent(&mut shell, critical());
+    assert!(shell.column.is_none());
+    assert!(server::get(id).is_some_and(|n| n.held));
+}
+
+/// The switch on the Do Not Disturb part holds while tonish runs, as the
+/// bell's panel and the messages turn it, goes to no file, and follows
+/// them.
+#[test]
+fn the_settings_switch_turns_do_not_disturb_on_and_off() {
+    let saved = Saved::new("dnd-switch", BELL);
+    let mut shell = saved.shell();
+    let size = (1600.0, 900.0);
+    shell.message("settings open");
+    shell.settings.show("session.dnd", size);
+    draw_window(&mut shell, size);
+    let switch = (shell.settings).toggle_on("session.dnd", window_box(size));
+    shell.pressed(WINDOW, switch, Button::Left);
+    assert_eq!(dnd(&Zoned::now()).map(|d| d.quiet), Some(Quiet::Stopped));
+    assert!(shell.changes.is_empty());
+    shell.pressed(WINDOW, switch, Button::Left);
+    assert_eq!(dnd(&Zoned::now()), None);
+    shell.to_redraw();
+    shell.message("notifications dnd-on");
+    assert!(redraws(&mut shell, WINDOW), "the switch, which turned on");
+}
+
 /// It lists them already, a critical one too.
 #[test]
 fn with_the_panel_open_nothing_comes_out() {
@@ -521,4 +620,23 @@ fn the_surface_grows_before_a_section_comes_and_shrinks_after_it_goes() {
     let left = spec(&mut shell, DP1, "notifications").unwrap().size.1;
     assert!((left as i64 - (both - one) as i64).abs() <= 1, "{left}");
     assert_eq!(column(&mut shell).ids(), [second]);
+}
+
+/// Wider and with more of its body, as the settings change while it shows,
+/// rather than with the next notification.
+#[test]
+fn a_new_look_shows_on_the_column_at_once() {
+    let saved = Saved::new("notifications-look", BELL);
+    let mut shell = saved.shell();
+    server::serve_as(Serving::Yes);
+    shell.to_redraw();
+    let mut n = note("Meeting moved");
+    n.body = "words that run on ".repeat(20);
+    sent(&mut shell, n);
+    play_column(&mut shell, DP1, 1.0);
+    let before = spec(&mut shell, DP1, "notifications").unwrap().size;
+    saved.save(&mut shell, &bell_and("width = 520, lines = 4"));
+    let after = spec(&mut shell, DP1, "notifications").unwrap().size;
+    assert_eq!(after.0, before.0 + 140, "{before:?} {after:?}");
+    assert_eq!(after.1, before.1 + 2 * 16, "{before:?} {after:?}");
 }

@@ -171,7 +171,7 @@ impl Shell {
         // out of a bar without one too: by the first monitor's settings.
         if let Some(m) = ids.first().map(|id| &self.monitors[id]) {
             let n = &m.config.notifications;
-            notifications::follow(n.serve, n.history as usize);
+            notifications::follow(n.serve, n.history as usize, n.low);
         }
     }
 
@@ -344,6 +344,7 @@ impl Shell {
         }
         self.follow_widgets();
         self.retune_indicator();
+        self.relook_column();
         self.retheme(true);
         self.rehang_cards(hangs);
         // `layout.columns` may have changed, or the widget have moved.

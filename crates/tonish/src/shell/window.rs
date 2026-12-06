@@ -327,9 +327,9 @@ impl Shell {
             settings::Response::Nothing => {}
             settings::Response::Redraw => self.redraw_window(),
             settings::Response::Change(change) => {
-                // The About area's switches and the game mode hold while
-                // tonish runs, as the command line's and the messages' do,
-                // and go to no file.
+                // The About area's switches, the game mode and Do not
+                // disturb hold while tonish runs, as the command line's and
+                // the messages' do, and go to no file.
                 let (session, change): (Vec<_>, Vec<_>) = change
                     .into_iter()
                     .partition(|(p, _)| p.starts_with("session."));
@@ -340,6 +340,13 @@ impl Shell {
                         "session.cpu_only" => crate::about::set_cpu_only(on),
                         "session.gamemode" => {
                             self.turn_gamemode(on, crate::gamemode::By::User);
+                        }
+                        "session.dnd" => {
+                            self.notifications_message(if on {
+                                crate::ipc::NotificationAction::DndOn
+                            } else {
+                                crate::ipc::NotificationAction::DndOff
+                            });
                         }
                         _ => {}
                     }

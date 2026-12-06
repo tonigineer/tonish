@@ -115,6 +115,52 @@ fn notifications_dnd_toggles_and_dnd_on_turns_it_on() {
     assert_eq!(quiet(), None);
 }
 
+/// From tonish, under the bell as an app's would come; while tonish
+/// doesn't serve them, the answer says why, as `notifications` does.
+#[test]
+fn test_is_answered_and_a_notification_comes() {
+    use crate::widgets::notifications::server::{self, Serving};
+    let source =
+        r#"return { widgets = { left = {}, center = { "notifications" }, right = { "clock" } } }"#;
+    let mut shell = shell_on_dp1(source);
+    server::serve_as(Serving::Yes);
+    let reply = shell.message("notifications test");
+    assert_eq!((reply.text.as_str(), reply.quit), ("sent", false));
+    let column = shell.column.as_ref().expect("it comes out");
+    let [id] = column.ids()[..] else {
+        panic!("{:?}", column.ids());
+    };
+    let n = server::get(id).unwrap();
+    assert_eq!((n.app.as_str(), n.held), ("tonish", false));
+    assert_eq!(column.summaries(), ["A test notification"]);
+    assert!(n.picture.is_some() && n.actions.len() == 1, "{n:?}");
+    server::serve_as(Serving::Waiting);
+    let reply = shell.message("notifications test").text;
+    assert_eq!(reply, "error: another program shows notifications");
+    assert_eq!(server::history().len(), 1);
+}
+
+/// It goes to the bell's panel and its count alone, as an app's would, and
+/// the answer says what keeps it there.
+#[test]
+fn a_test_under_do_not_disturb_says_it_is_kept_quiet() {
+    use crate::widgets::notifications::server::{self, Serving};
+    use crate::widgets::notifications::{Quiet, set_dnd};
+    let mut shell = shell_on_dp1(SHIPPED);
+    server::serve_as(Serving::Yes);
+    set_dnd(Some(Quiet::Stopped.from(&jiff::Zoned::now())));
+    let reply = shell.message("notifications test").text;
+    assert_eq!(reply, "sent, but Do not disturb keeps it quiet");
+    assert!(shell.column.is_none());
+    assert_eq!(server::unseen(), (1, 0));
+    set_dnd(None);
+    hyprland("DP-1", &["DP-1"]);
+    shell.to_redraw();
+    let reply = shell.message("notifications test").text;
+    assert_eq!(reply, "sent, but the fullscreen window keeps it quiet");
+    assert!(shell.column.is_none());
+}
+
 /// Centred under it, as any widget's panel opens, and toggled and closed
 /// as theirs are; without the bell on a bar, there is no panel to open.
 #[test]

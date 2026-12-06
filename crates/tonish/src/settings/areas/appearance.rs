@@ -188,6 +188,7 @@ pub(in crate::settings) const AREA: Area = Area {
                                 zero: Some("Text"),
                                 fills: false,
                                 corners: None,
+                                clock: false,
                             }),
                             get: |c| Value::Number(c.icons.size),
                         },

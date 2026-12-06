@@ -126,7 +126,7 @@ fn the_wallpaper_s_field_says_what_was_found_or_that_none_was() {
         let p = show(&mut s, "theme.wallpaper");
         let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
         // A path's line runs on under its Choose button.
-        let ([a, b], [_, end]) = (field_rect(&p), choose_rect(&p));
+        let ([a, b], [_, end]) = (field_rect(&p), button_rect(&p));
         let under = rect(a.x, b.y, end.x, b.y + 30.0);
         let at = written(&scene, said, m().small()).unwrap_or_default();
         assert!(at.iter().any(|&r| inside(r, under)), "{said}: {at:?}");
@@ -145,11 +145,11 @@ fn a_path_s_choose_button_opens_the_chooser_and_its_answer_is_typed() {
     let says = |s: &mut Settings, word: &str| {
         let (scene, _) = drawn_on(s, &config, &none(), IconSet::Tonish);
         let at = written(&scene, word, m().small()).unwrap_or_default();
-        at.iter().any(|&r| inside(r, choose_rect(&p)))
+        at.iter().any(|&r| inside(r, button_rect(&p)))
     };
     assert!(says(&mut s, "Choose…"));
     assert_eq!(
-        press(&mut s, middle(choose_rect(&p)), &config),
+        press(&mut s, middle(button_rect(&p)), &config),
         Response::Redraw
     );
     assert!(crate::chooser::choosing(path));

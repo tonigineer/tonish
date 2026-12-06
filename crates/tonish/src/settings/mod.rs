@@ -629,6 +629,16 @@ impl Settings {
                 crate::chooser::open(path, *choose, get(config).text());
                 Response::Redraw
             }
+            Some(Hit::Button(path)) => {
+                if let Some(Row {
+                    control: Control::Button(_, press),
+                    ..
+                }) = row_of(path)
+                {
+                    press();
+                }
+                Response::Nothing
+            }
             Some(Hit::Slider(path)) => {
                 let Some(p) = self.placed(size, path) else {
                     return Response::Nothing;

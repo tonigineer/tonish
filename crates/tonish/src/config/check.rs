@@ -462,6 +462,31 @@ pub(super) fn seconds<E: Error>(path: &str, value: f32) -> Result<f32, E> {
     within(name, s.least, s.most, value)
 }
 
+/// A time of day, as "HH:MM" on the 24-hour clock.
+pub(super) fn time_of_day<'de, D: Deserializer<'de>>(d: D) -> Result<jiff::civil::Time, D::Error> {
+    let text = String::deserialize(d)?;
+    parse_time(&text).ok_or_else(|| {
+        D::Error::custom(format!(
+            "\"{text}\" is no time of day: use \"HH:MM\" from \"00:00\" to \"23:59\", such as \"08:00\""
+        ))
+    })
+}
+
+/// `text` as "HH:MM", or "H:MM" for an hour before ten.
+pub fn parse_time(text: &str) -> Option<jiff::civil::Time> {
+    let (h, m) = text.split_once(':')?;
+    let digits = |t: &str| t.bytes().all(|b| b.is_ascii_digit());
+    if !(1..=2).contains(&h.len()) || m.len() != 2 || !digits(h) || !digits(m) {
+        return None;
+    }
+    jiff::civil::Time::new(h.parse().ok()?, m.parse().ok()?, 0, 0).ok()
+}
+
+/// Time of day `t` as the settings write it.
+pub fn time_text(t: jiff::civil::Time) -> String {
+    format!("{:02}:{:02}", t.hour(), t.minute())
+}
+
 pub(super) fn not_negative<E: Error>(name: &str, value: f32) -> Result<f32, E> {
     if value >= 0.0 {
         Ok(value)

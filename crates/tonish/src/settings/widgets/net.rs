@@ -124,6 +124,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
                     zero: None,
                     fills: false,
                     corners: None,
+                    clock: false,
                 }),
                 get: |c| Value::Number(c.net.ping_every),
             },

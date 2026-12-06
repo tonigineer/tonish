@@ -3,10 +3,10 @@
 //! springs, a picker's kinds and a widget's part of the bar are set one way
 //! whichever of the two sets them.
 
-use super::areas::{Control, Row, Slider, round_corners, row_of};
+use super::areas::{Control, Row, Slider, clock_time, round_corners, row_of};
 use super::presets;
 use crate::changes::Value;
-use crate::config::Config;
+use crate::config::{self, Config};
 
 /// What setting the row of `path` to `value` changes, with the settings as
 /// `config` has them, which a radius's square corners and the bar's lists
@@ -30,6 +30,10 @@ pub(super) fn of(row: &Row, value: Value, config: &Config) -> Vec<(&'static str,
         Control::Slider(Slider {
             corners: Some(c), ..
         }) => c.changes(round_corners((c.get)(config), value.number())),
+        Control::Slider(Slider { clock: true, .. }) => {
+            let time = config::time_text(clock_time(value.number()));
+            vec![(row.path, Value::Text(time))]
+        }
         Control::Presets(all) => (all.iter())
             .find(|p| p.name == value.text())
             .map_or_else(Vec::new, |p| presets::changes(&p.animation)),

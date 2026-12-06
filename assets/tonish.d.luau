@@ -59,6 +59,8 @@ export type Lighting =
 export type Speed = "slowest" | "slower" | "normal" | "faster" | "fastest"
 export type Hold = "off" | "power-saver" | "performance"
 export type Preset = "power-saver" | "balanced" | "performance"
+export type From = "bell" | "middle" | "start" | "end"
+export type Rule = "show" | "quietly" | "never"
 export type NzxtCurves = {
     source: Source?,
     liquid: { { number } }?,
@@ -363,9 +365,20 @@ export type Settings = {
         capsule: boolean?,
         look: WidgetLook?,
         serve: boolean?,
+        from: From?,
         timeout: number?,
         shown: number?,
         history: number?,
+        low: Rule?,
+        width: number?,
+        lines: number?,
+        pictures: boolean?,
+        time_left: boolean?,
+        dnd: {
+            fullscreen: boolean?,
+            critical: boolean?,
+            morning: string?,
+        }?,
     }?,
     workspaces: {
         capsule: boolean?,
@@ -713,6 +726,19 @@ declare Preset: {
     PowerSaver: Preset,
     Balanced: Preset,
     Performance: Preset,
+}
+
+declare From: {
+    Bell: From,
+    Middle: From,
+    Start: From,
+    End: From,
+}
+
+declare Rule: {
+    Show: Rule,
+    Quietly: Rule,
+    Never: Rule,
 }
 
 declare Mode: {

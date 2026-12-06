@@ -9,6 +9,7 @@ use jiff::Zoned;
 use tracing::debug;
 
 use super::{Content, Extra, Piece, Shell};
+use crate::config::{NotificationsFrom, Rule};
 use crate::hud;
 use crate::icons::symbols::Symbols;
 use crate::ipc::{Action, NotificationAction};
@@ -39,9 +40,10 @@ impl Shell {
             .or(focused)
     }
 
-    /// Where the column hangs on monitor `output`: from the bar under the
-    /// bell, or from the middle of the monitor's first bar, or out of the
-    /// way of the open cards that cover that place.
+    /// Where the column hangs on monitor `output`: from the bar that holds
+    /// the bell, or else from the monitor's first bar, where
+    /// `notifications.from` says along it, or out of the way of the open
+    /// cards that cover that place.
     pub(super) fn column_hang(&self, output: OutputId) -> Option<Hang> {
         let hang = self.bar_hang(output)?;
         let below = self.column.as_ref().and_then(|c| c.below);
@@ -64,9 +66,16 @@ impl Shell {
         let place = self.place(output, surface, (look.width(), rest.max(1.0)))?;
         let edge = place.docks[0].edge;
         let (x, y) = place.spec.parent_at;
-        let middle = match bell {
-            Some(b) => edge.local((x as f32 + b.middle.0, y as f32 + b.middle.1)).0,
-            None => (edge.straight.0 + edge.straight.1) / 2.0,
+        let (lo, hi) = edge.straight;
+        // `Hang::round` keeps the column clear of the bar's ends, so an end
+        // stands for as near it as the column comes.
+        let middle = match (m.config.notifications.from, bell) {
+            (NotificationsFrom::Bell, Some(b)) => {
+                edge.local((x as f32 + b.middle.0, y as f32 + b.middle.1)).0
+            }
+            (NotificationsFrom::Bell | NotificationsFrom::Middle, _) => (lo + hi) / 2.0,
+            (NotificationsFrom::Start, _) => lo,
+            (NotificationsFrom::End, _) => hi,
         };
         Some(Hang::round(edge, middle, look, rest))
     }
@@ -123,11 +132,33 @@ impl Shell {
     }
 
     /// Whether notification `n` is kept quiet, going to the history and
-    /// the count alone, held back: one that isn't critical while Do not
-    /// disturb holds or a fullscreen window covers the monitor.
+    /// the count alone, held back, by the settings of monitor `output`: a
+    /// low one where `notifications.low` keeps those quiet, and any while
+    /// Do not disturb holds or a fullscreen window covers the monitor, as
+    /// `notifications.dnd` has them, which let a critical one through.
     fn kept_quiet(&self, n: &Notification, output: OutputId) -> bool {
-        let quiet = dnd(&Zoned::now()).is_some() || self.fullscreen.contains(&output);
-        quiet && n.urgency != Urgency::Critical
+        let Some(m) = self.monitors.get(&output) else {
+            return false;
+        };
+        let s = &m.config.notifications;
+        let fullscreen = s.dnd.fullscreen && self.fullscreen.contains(&output);
+        let quiet = dnd(&Zoned::now()).is_some() || fullscreen;
+        let through = s.dnd.critical && n.urgency == Urgency::Critical;
+        (s.low == Rule::Quietly && n.urgency == Urgency::Low) || (quiet && !through)
+    }
+
+    /// The column takes its monitor's settings as soon as they change,
+    /// rather than with the next notification.
+    pub(super) fn relook_column(&mut self) {
+        let Some(m) = (self.column.as_ref()).and_then(|c| self.monitors.get(&c.output)) else {
+            return;
+        };
+        let look = Look::new(&m.config);
+        self.fonts.choose(&m.config.font);
+        if let Some(c) = &mut self.column {
+            c.relook(look, &mut self.fonts);
+        }
+        self.column_resized();
     }
 
     /// Its surface changes with its depth at rest.
@@ -414,8 +445,29 @@ impl Shell {
                 set_dnd(None);
                 "ok"
             }
+            NotificationAction::Test => return self.send_test(),
         };
         self.redraw_widget(NAME);
         reply.into()
+    }
+
+    /// Sends the test notification, and says what became of it. It is
+    /// shown or held back at once rather than at the next nudge, so that
+    /// the answer can say which.
+    fn send_test(&mut self) -> String {
+        let id = match server::test() {
+            Ok(id) => id,
+            Err(why) => return format!("error: {why}"),
+        };
+        self.notifications_changed();
+        let held = server::get(id).is_some_and(|n| n.held);
+        // Being of normal urgency, it is held back by Do not disturb or
+        // else by a fullscreen window, and by nothing else.
+        match (held, dnd(&Zoned::now())) {
+            (false, _) => "sent",
+            (true, Some(_)) => "sent, but Do not disturb keeps it quiet",
+            (true, None) => "sent, but the fullscreen window keeps it quiet",
+        }
+        .into()
     }
 }

@@ -22,6 +22,7 @@ mod apps;
 mod bar;
 mod clock;
 mod network;
+mod notifications;
 mod panels;
 mod power;
 mod screens;
@@ -87,6 +88,9 @@ pub(super) enum Control {
     Codes(&'static [(&'static str, &'static str)]),
     /// An NZXT preset's control that no other setting has, as a curve.
     Nzxt(super::nzxt::Block),
+    /// A button with the word given, which does what the function does at
+    /// a press and sets nothing.
+    Button(&'static str, fn()),
 }
 
 /// What a text field's text shows, or what is wrong with it.
@@ -345,6 +349,10 @@ pub(super) struct Slider {
     pub(super) fills: bool,
     /// For a radius, which corners it rounds, picked beside it.
     pub(super) corners: Option<Corners>,
+    /// For a time of day, which it holds in hours after midnight and shows
+    /// as "HH:MM", as the settings write it: hours alone would write a half
+    /// hour as 22.5, which reads badly in the file.
+    pub(super) clock: bool,
 }
 
 impl Slider {
@@ -384,6 +392,9 @@ impl Slider {
 
     /// As the window shows it beside the slider.
     pub(super) fn show(&self, v: f32) -> String {
+        if self.clock {
+            return config::time_text(clock_time(v));
+        }
         let v = self.value(v);
         if (v == 0.0 || (self.fills && v >= self.max))
             && let Some(zero) = self.zero
@@ -423,6 +434,19 @@ impl Slider {
     pub(super) fn share(&self, v: f32) -> f32 {
         ((self.value(v) - self.min) / (self.max - self.min)).clamp(0.0, 1.0)
     }
+}
+
+/// The time of day `hours` after midnight, to the minute, as a clock's
+/// slider holds it.
+pub(super) fn clock_time(hours: f32) -> jiff::civil::Time {
+    let minutes = (hours * 60.0).round().clamp(0.0, 24.0 * 60.0 - 1.0) as i32;
+    jiff::civil::Time::new((minutes / 60) as i8, (minutes % 60) as i8, 0, 0)
+        .expect("a minute within the day is a time")
+}
+
+/// Time of day `t` in hours after midnight, for a clock's slider.
+pub(super) fn clock_hours(t: jiff::civil::Time) -> f32 {
+    f32::from(t.hour()) + f32::from(t.minute()) / 60.0
 }
 
 /// The four corners a radius slider rounds, top left first as CSS orders
@@ -493,6 +517,7 @@ impl Row {
             | Control::Board(_)
             | Control::Preview(_)
             | Control::Codes(_)
+            | Control::Button(..)
             | Control::Nzxt(super::nzxt::Block::Modes) => Vec::new(),
             Control::Nzxt(block) => [self.path].into_iter().chain(block.also()).collect(),
             _ => vec![self.path],
@@ -572,6 +597,7 @@ pub(super) const fn slider(min: f32, max: f32, step: f32, unit: &'static str) ->
         zero: None,
         fills: false,
         corners: None,
+        clock: false,
     })
 }
 
@@ -600,7 +626,7 @@ pub(super) fn largest(radii: [f32; 4]) -> f32 {
 /// The About area, the last.
 pub(super) const ABOUT: usize = AREAS.len() - 1;
 
-pub(super) const AREAS: [Area; 12] = [
+pub(super) const AREAS: [Area; 13] = [
     appearance::AREA,
     bar::AREA,
     screens::AREA,
@@ -610,6 +636,7 @@ pub(super) const AREAS: [Area; 12] = [
     system::AREA,
     workspaces::AREA,
     apps::AREA,
+    notifications::AREA,
     clock::AREA,
     power::AREA,
     about::AREA,

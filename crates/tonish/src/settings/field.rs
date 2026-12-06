@@ -4,7 +4,7 @@ use renderer::{Point, RoundedRect};
 
 use super::areas::{Check, Control, Row, row_of};
 use super::draw::{Card, draw_said};
-use super::layout::{Hit, Placed, choose_rect, command_said, field_rect, label_x};
+use super::layout::{Hit, Placed, button_rect, command_said, field_rect, label_x};
 use super::*;
 use crate::changes::Value;
 use crate::config::Config;
@@ -119,7 +119,7 @@ impl Settings {
         // A path's line runs on under its button, as wide as the room the
         // field would have had without it.
         let end = match p.row.control {
-            Control::Path(..) => choose_rect(p)[1].x,
+            Control::Path(..) => button_rect(p)[1].x,
             _ => r[1].x,
         };
         let said = Said {

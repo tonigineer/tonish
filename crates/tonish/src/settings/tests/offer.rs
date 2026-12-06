@@ -13,7 +13,8 @@ fn typed(row: &Row) -> bool {
         | Control::Preview(_)
         | Control::Arrange
         | Control::Place(_)
-        | Control::Codes(_) => false,
+        | Control::Codes(_)
+        | Control::Button(..) => false,
         Control::Nzxt(block) => matches!(block, Block::Effect(_)),
         _ => true,
     }

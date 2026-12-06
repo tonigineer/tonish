@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use jiff::civil::Time;
 use jiff::{SignedDuration, Zoned};
 use renderer::{Bitmap, Circle, Point, Rgba, RoundedRect, Scene};
 
@@ -33,9 +34,6 @@ pub const NAME: &str = "notifications";
 
 /// Along the bar at the shipped size: the room at either end.
 const ROOM: f32 = 6.0;
-
-/// The hour Do not disturb's "until tomorrow" ends at.
-const MORNING: i8 = 8;
 
 // ── Do not disturb ───────────────────────────────────────────────────────────
 
@@ -64,19 +62,23 @@ impl Dnd {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Quiet {
     Hour,
-    Morning,
+    /// Until the next time of day `notifications.dnd.morning` names.
+    Morning(Time),
     Stopped,
 }
 
 impl Quiet {
-    pub(crate) const ALL: [Quiet; 3] = [Quiet::Hour, Quiet::Morning, Quiet::Stopped];
+    /// What the panel offers, its morning at `morning`.
+    pub(crate) fn offered(morning: Time) -> [Quiet; 3] {
+        [Quiet::Hour, Quiet::Morning(morning), Quiet::Stopped]
+    }
 
     /// As its button on the panel says it, short enough for a third of the
     /// tile.
     fn label(self) -> String {
         match self {
             Quiet::Hour => "For 1 hour".into(),
-            Quiet::Morning => format!("Until {MORNING:02}:00"),
+            Quiet::Morning(at) => format!("Until {}", config::time_text(at)),
             Quiet::Stopped => "Until I stop".into(),
         }
     }
@@ -85,23 +87,17 @@ impl Quiet {
     pub(crate) fn from(self, now: &Zoned) -> Dnd {
         let until = match self {
             Quiet::Hour => now.checked_add(SignedDuration::from_hours(1)).ok(),
-            Quiet::Morning => morning(now),
+            Quiet::Morning(at) => morning(now, at),
             Quiet::Stopped => None,
         };
         Dnd { until, quiet: self }
     }
 }
 
-/// The next [`MORNING`] o'clock after `now`: this morning's, before it,
-/// which is what "tomorrow" means to someone up past midnight.
-fn morning(now: &Zoned) -> Option<Zoned> {
-    let today = (now.with())
-        .hour(MORNING)
-        .minute(0)
-        .second(0)
-        .subsec_nanosecond(0)
-        .build()
-        .ok()?;
+/// The next `at` after `now`: this morning's, before it, which is what
+/// "tomorrow" means to someone up past midnight.
+fn morning(now: &Zoned, at: Time) -> Option<Zoned> {
+    let today = now.with().time(at).build().ok()?;
     if today > *now {
         Some(today)
     } else {
@@ -138,11 +134,8 @@ fn until_text(dnd: &Dnd, now: &Zoned) -> String {
 /// What `tonish msg notifications` prints, and the bell shows on its
 /// hover: how many are new, or why there are none.
 pub(crate) fn summary(now: &Zoned) -> String {
-    match server::serving() {
-        Serving::Off => return "notifications are off".into(),
-        Serving::Waiting => return "another program shows notifications".into(),
-        Serving::Unavailable => return "notifications unavailable".into(),
-        Serving::Yes => {}
+    if let Some(why) = server::serving().why_not() {
+        return why.into();
     }
     let (unseen, _) = server::unseen();
     match (dnd(now), unseen) {
@@ -165,7 +158,7 @@ pub struct Bell {
 
 impl Bell {
     pub fn new(
-        _settings: &config::NotificationsSettings,
+        settings: &config::NotificationsSettings,
         symbols: &Symbols,
         size: f32,
         fit: Fit,
@@ -174,7 +167,7 @@ impl Bell {
             size,
             k: fit.scale(symbols.side.max(size * super::LINE)),
             side: symbols.side,
-            panel: panel::State::default(),
+            panel: panel::State::new(settings.dnd.morning),
         }
     }
 
@@ -373,14 +366,19 @@ mod tests {
     use crate::testing::with_pen;
 
     fn bell() -> Bell {
-        let c = Config::default();
+        bell_in(&Config::default())
+    }
+
+    fn bell_in(c: &Config) -> Bell {
         let fit = Fit::new(Orientation::Horizontal, c.bar.thickness);
-        Bell::new(
-            &c.notifications,
-            &Symbols::from_config(&c),
-            c.font.size,
-            fit,
-        )
+        Bell::new(&c.notifications, &Symbols::from_config(c), c.font.size, fit)
+    }
+
+    /// `hour`:`minute` on November `day`, 2026, in UTC.
+    fn at(day: i8, hour: i8, minute: i8) -> Zoned {
+        (date(2026, 11, day).at(hour, minute, 0, 0))
+            .in_tz("UTC")
+            .unwrap()
     }
 
     /// What the bell draws round the middle of a bar: its icons, the
@@ -524,27 +522,40 @@ mod tests {
         assert_eq!(bell().next_change(&now), None);
     }
 
-    /// The next 08:00: the same day's before it, as for someone up past
-    /// midnight, and the next day's from it on.
+    /// With the shipped settings, the next 08:00: the same day's before
+    /// it, as for someone up past midnight, and the next day's from it on.
     #[test]
     fn until_tomorrow_ends_at_8() {
-        let at = |day: i8, hour: i8, minute: i8| {
-            (date(2026, 11, day).at(hour, minute, 0, 0))
-                .in_tz("UTC")
-                .unwrap()
-        };
+        let morning = Quiet::Morning(Config::default().notifications.dnd.morning);
         for (from, to) in [
             (at(22, 23, 30), at(23, 8, 0)),
             (at(23, 2, 0), at(23, 8, 0)),
             (at(23, 8, 0), at(24, 8, 0)),
         ] {
-            let d = Quiet::Morning.from(&from);
+            let d = morning.from(&from);
             assert_eq!(d.until, Some(to), "from {from}");
         }
-        let d = Quiet::Morning.from(&at(22, 23, 30));
+        let d = morning.from(&at(22, 23, 30));
         assert_eq!(until_text(&d, &at(22, 23, 30)), "until 08:00 tomorrow");
         assert_eq!(until_text(&d, &at(23, 2, 0)), "until 08:00");
-        assert_eq!(Quiet::Morning.label(), "Until 08:00");
+        assert_eq!(morning.label(), "Until 08:00");
+    }
+
+    /// `notifications.dnd.morning` names the bell panel's middle button,
+    /// which then lasts until that time next comes.
+    #[test]
+    fn the_morning_button_ends_at_the_hour_set() {
+        let half_past_six = Time::constant(6, 30, 0, 0);
+        let mut c = Config::default();
+        c.notifications.dnd.morning = half_past_six;
+        assert_eq!(bell_in(&c).panel, panel::State::new(half_past_six));
+        let morning = Quiet::offered(half_past_six)[1];
+        assert_eq!(morning, Quiet::Morning(half_past_six));
+        assert_eq!(morning.label(), "Until 06:30");
+        assert_eq!(morning.from(&at(22, 23, 30)).until, Some(at(23, 6, 30)));
+        assert_eq!(morning.from(&at(23, 7, 0)).until, Some(at(24, 6, 30)));
+        let d = morning.from(&at(22, 23, 30));
+        assert_eq!(until_text(&d, &at(22, 23, 30)), "until 06:30 tomorrow");
     }
 
     /// Or why there are none: another program shows them, or there is no

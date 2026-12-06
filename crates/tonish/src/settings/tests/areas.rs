@@ -12,7 +12,7 @@ use crate::widgets::{KINDS, SPACER};
 const APPS: &str = "Apps";
 
 #[test]
-fn the_sidebar_holds_the_twelve_areas_and_each_its_parts() {
+fn the_sidebar_holds_the_thirteen_areas_and_each_its_parts() {
     let have: Vec<(&str, Vec<&str>)> = (AREAS.iter())
         .map(|a| (a.name, a.parts.iter().map(|p| p.name).collect()))
         .collect();
@@ -28,13 +28,35 @@ fn the_sidebar_holds_the_twelve_areas_and_each_its_parts() {
             vec!["CPU & Memory", "GPU", "Disks", "NZXT", "Updates", "OS Logo"],
         ),
         ("Workspaces", vec!["Workspaces", "Layout"]),
-        (APPS, vec!["Launcher", "Tray", "Notifications"]),
+        (APPS, vec!["Launcher", "Tray"]),
+        ("Notifications", vec!["Notifications", "Do Not Disturb"]),
         ("Clock", vec!["Clock"]),
         ("Power", vec!["Power Menu", "Power Mode", "Game Mode"]),
         ("About", vec!["About"]),
     ];
     assert_eq!(have, want);
     assert_eq!(AREAS[ABOUT].name, "About");
+}
+
+/// After Apps, with the bell: the bell's part, which a click on its name
+/// among the bar's widgets opens, and Do not disturb's. A search for what
+/// the history keeps finds it there.
+#[test]
+fn the_notifications_have_an_area_of_their_own_with_the_bell() {
+    let notifications = area("Notifications");
+    assert_eq!(notifications, area(APPS) + 1);
+    assert_eq!(AREAS[notifications].symbol, Symbol::Bell);
+    assert_eq!(part_of("notifications"), Some((notifications, 0)));
+    assert_eq!(place("notifications.history"), (notifications, 0));
+    assert_eq!(place("notifications.dnd.morning"), (notifications, 1));
+    let mut s = showing(0, 0, &Config::default());
+    search(&mut s, "kept");
+    let titles: Vec<String> = (s.shown().into_iter())
+        .flat_map(|s| s.groups)
+        .map(|g| g.title)
+        .collect();
+    let kept = "Notifications › Notifications › Notifications".to_owned();
+    assert!(titles.contains(&kept), "{titles:?}");
 }
 
 #[test]
@@ -514,13 +536,13 @@ fn a_click_on_the_tab_marked_brings_its_heading_back_and_else_does_nothing() {
 #[test]
 fn a_tab_whose_part_has_no_row_that_applies_goes_to_where_the_next_part_starts() {
     let config = Config::default();
-    let apps = showing(area(APPS), 0, &config);
-    let tray = &apps.area().parts[1];
+    let panels = showing(area("Panels & Motion"), 0, &config);
+    let hovers = &panels.area().parts[1];
     let mut s = Settings {
-        left_out: (tray.groups.iter().flat_map(|g| g.rows))
+        left_out: (hovers.groups.iter().flat_map(|g| g.rows))
             .map(|r| r.path)
             .collect(),
-        area: apps.area,
+        area: panels.area,
         ..Settings::default()
     };
     let laid = s.lay(FLOATING);
@@ -532,7 +554,7 @@ fn a_tab_whose_part_has_no_row_that_applies_goes_to_where_the_next_part_starts()
     let at = amid(tabs[1].1);
     assert_eq!(s.press(at, win, &config, SCREEN, &none()), Response::Redraw);
     let next = laid.starts[1].1.min(laid.run.most());
-    assert_eq!((s.part().name, s.scrolled().to), ("Tray", next));
+    assert_eq!((s.part().name, s.scrolled().to), ("Hovers", next));
 }
 
 /// The tab marked as the page shows in a window `size` large, checked to

@@ -28,6 +28,7 @@ use zbus::blocking::{Connection, MessageIterator};
 use zbus::fdo::RequestNameReply;
 use zbus::zvariant::{OwnedValue, Value};
 
+use crate::config::Rule;
 use crate::icons::pixels::{Format, Pixels};
 use crate::sync::{self, lock, wait};
 use crate::widgets::markup::entities;
@@ -143,6 +144,19 @@ pub(crate) enum Serving {
     Unavailable,
 }
 
+impl Serving {
+    /// Why tonish shows no notifications, as `tonish msg notifications`
+    /// says it, or `None` while it serves them.
+    pub(crate) fn why_not(self) -> Option<&'static str> {
+        match self {
+            Serving::Off => Some("notifications are off"),
+            Serving::Waiting => Some("another program shows notifications"),
+            Serving::Unavailable => Some("notifications unavailable"),
+            Serving::Yes => None,
+        }
+    }
+}
+
 /// What the apps are told, on the server's thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Signal {
@@ -156,6 +170,8 @@ struct Store {
     serving: Serving,
     /// How many the history keeps, `notifications.history`.
     history: usize,
+    /// What a low one gets, `notifications.low`.
+    low: Rule,
     /// The id the next new notification gets: never 0, which means none
     /// to the spec, and never one given before.
     next: u32,
@@ -171,11 +187,42 @@ impl Store {
             wanted: false,
             serving: Serving::Off,
             history: 0,
+            low: Rule::Show,
             next: 1,
             list: Vec::new(),
             events: Vec::new(),
             outbox: Vec::new(),
         }
+    }
+
+    /// `n` as an app sent it, in the place of notification `replaces`:
+    /// kept, or refused where it is low and `notifications.low` refuses
+    /// those. Returns its id.
+    fn receive(&mut self, replaces: u32, n: Notification) -> u32 {
+        if n.urgency == Urgency::Low && self.low == Rule::Never {
+            let id = self.refuse(replaces);
+            debug!(app = %n.app, id, "notification refused");
+            return id;
+        }
+        self.add(replaces, n)
+    }
+
+    /// A refused notification still gets an id, which `Notify` must answer
+    /// with, and closes at once, taking `replaces` with it where that is
+    /// still kept.
+    fn refuse(&mut self, replaces: u32) -> u32 {
+        if replaces != 0 && self.close(replaces, Reason::Dismissed) {
+            return replaces;
+        }
+        let id = self.new_id();
+        self.outbox.push(Signal::Closed(id, Reason::Dismissed));
+        id
+    }
+
+    fn new_id(&mut self) -> u32 {
+        let id = self.next;
+        self.next = self.next.checked_add(1).unwrap_or(1);
+        id
     }
 
     /// `n`, in the place of notification `replaces` where that is still
@@ -194,8 +241,7 @@ impl Store {
                 replaces
             }
             None => {
-                let id = self.next;
-                self.next = self.next.checked_add(1).unwrap_or(1);
+                let id = self.new_id();
                 n.id = id;
                 self.list.insert(0, n);
                 id
@@ -300,14 +346,15 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 // ── What the shell asks ──────────────────────────────────────────────────────
 
 /// Serves the notifications while the settings say so, keeping `history`
-/// of them, from the first time they do. While they don't, the name and
-/// the connection go, for another program to take, and the thread rests.
-/// A bus that could not be reached is tried again when the settings next
-/// ask for the server.
-pub(crate) fn follow(wanted: bool, history: usize) {
+/// of them and giving the low ones what `low` says, from the first time
+/// they do. While they don't, the name and the connection go, for another
+/// program to take, and the thread rests. A bus that could not be reached
+/// is tried again when the settings next ask for the server.
+pub(crate) fn follow(wanted: bool, history: usize, low: Rule) {
     {
         let mut s = lock(&STORE);
         s.wanted = wanted;
+        s.low = low;
         if s.history != history {
             s.history = history;
             s.trim();
@@ -402,6 +449,41 @@ fn act(change: impl FnOnce(&mut Store)) {
     tell();
 }
 
+/// Sends tonish's test notification, and returns its id, or why it can't
+/// while tonish doesn't serve the notifications. It comes in through
+/// [`Store::receive`] and the shell's rules, Do not disturb's included, as
+/// an app's does, since a test is there to show what an app's would do.
+pub(crate) fn test() -> Result<u32, &'static str> {
+    let mut s = lock(&STORE);
+    if let Some(why) = s.serving.why_not() {
+        return Err(why);
+    }
+    let id = s.receive(0, test_notification());
+    drop(s);
+    debug!(id, "test notification");
+    WAKE.notify_all();
+    tell();
+    Ok(id)
+}
+
+/// The test notification: a body longer than the shipped lines, a picture
+/// and an action, so that every setting of a notification's look shows on
+/// it. A theme without the picture's icon shows tonish's initial in its
+/// place, as it does for an app's, and tonish has no icon of its own for
+/// the head, which shows the initial too.
+fn test_notification() -> Notification {
+    let actions = ["dismiss".to_owned(), "Dismiss".to_owned()];
+    let summary = "A test notification".to_owned();
+    let body = "It comes out as any app's would, with the settings as they are \
+                now: its width, how many lines of its body show, the picture \
+                beside them, and the line along its foot that drains as its \
+                time runs out.";
+    let hints = HashMap::new();
+    let (mut n, _) = read("tonish".into(), "", summary, body, &actions, &hints, -1);
+    n.picture = Some(Picture::Named("preferences-system-notifications".into()));
+    n
+}
+
 /// A notification from `app` that says `summary`, as `Notify` reads one
 /// sent without hints, for the tests to change and send with [`stand_in`].
 #[cfg(test)]
@@ -416,7 +498,7 @@ pub(crate) fn sample(app: &str, summary: &str) -> Notification {
 pub(crate) fn stand_in(replaces: u32, n: Notification) -> u32 {
     let mut s = lock(&STORE);
     s.serving = Serving::Yes;
-    let id = s.add(replaces, n);
+    let id = s.receive(replaces, n);
     drop(s);
     tell();
     id
@@ -474,8 +556,11 @@ impl Server {
             }
         }
         let (app, urgency) = (n.app.clone(), n.urgency);
-        let id = lock(&STORE).add(replaces_id, n);
+        let id = lock(&STORE).receive(replaces_id, n);
         debug!(app = %app, id, urgency = ?urgency, "notification");
+        // A refused one leaves its close, and that of the one it replaced,
+        // for the thread that sends the signals.
+        WAKE.notify_all();
         tell();
         id
     }
@@ -1013,5 +1098,37 @@ mod tests {
                 Signal::Closed(id, Reason::Dismissed),
             ]
         );
+    }
+
+    /// With `notifications.low` at `Rule::Never`: closed as dismissed, as
+    /// though the user had closed it, under an id of its own, and taking
+    /// the one it replaces with it. A normal one is kept all the same, and
+    /// so are low ones under the other rules.
+    #[test]
+    fn a_low_notification_refused_is_not_kept() {
+        let mut s = Store {
+            low: Rule::Never,
+            ..store()
+        };
+        let low = || {
+            let mut n = sample("Mail", "Hi");
+            n.urgency = Urgency::Low;
+            n
+        };
+        let normal = s.receive(0, sample("Mail", "Hi"));
+        let refused = s.receive(0, low());
+        assert_eq!(refused, normal + 1);
+        assert_eq!(ids(&s), [normal]);
+        assert_eq!(s.outbox, [Signal::Closed(refused, Reason::Dismissed)]);
+        assert_eq!(s.receive(normal, low()), normal);
+        assert!(ids(&s).is_empty());
+        let closed = Signal::Closed(normal, Reason::Dismissed);
+        assert_eq!(s.outbox.last(), Some(&closed));
+        assert_eq!(s.receive(0, sample("Mail", "Hi")), refused + 1);
+        for rule in [Rule::Show, Rule::Quietly] {
+            s.low = rule;
+            let id = s.receive(0, low());
+            assert_eq!(ids(&s)[0], id, "{rule:?}");
+        }
     }
 }

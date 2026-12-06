@@ -371,6 +371,9 @@ impl Settings {
                 let lit = self.lit(Hit::Field(path));
                 return self.draw_command(card, p, (&value, check), lit);
             }
+            Control::Button(word, _) => {
+                self.draw_button(card, p, word, self.lit(Hit::Button(path)))
+            }
         }
         None
     }
@@ -403,13 +406,17 @@ impl Settings {
     /// The button beside path `p`'s field that opens the file chooser, lit
     /// while one is open for it.
     fn draw_choose(&self, card: &mut Card, p: &Placed) {
-        let r = choose_rect(p);
         let choosing = crate::chooser::choosing(p.row.path);
         let lit = self.lit(Hit::Choose(p.row.path)) || choosing;
+        let word = if choosing { "Choosing…" } else { "Choose…" };
+        self.draw_button(card, p, word, lit);
+    }
+
+    fn draw_button(&self, card: &mut Card, p: &Placed, word: &str, lit: bool) {
+        let r = button_rect(p);
         card.fill(r, 6.0, card.ink(if lit { 0.1 } else { 0.06 }));
         let [b0, b1] = r;
         let at = card.at((b0.x + b1.x) / 2.0, p.middle);
-        let word = if choosing { "Choosing…" } else { "Choose…" };
         card.write(word, at, Align::Middle, self.m.small(), card.ink(0.85));
     }
 

@@ -53,6 +53,8 @@ pub(super) enum Hit {
     /// The button beside a path's text field that opens the file chooser
     /// for it.
     Choose(&'static str),
+    /// A button row's button.
+    Button(&'static str),
     /// One of the codes a part's text fields take.
     Code(usize),
     /// One of the looks in the open picker.
@@ -308,7 +310,7 @@ pub(super) fn swatch(p: &Placed, i: usize, n: usize) -> (Point, [Point; 2]) {
 pub(super) fn field_rect(p: &Placed) -> [Point; 2] {
     let end = p.group[1].x - p.m.inset();
     let x1 = match p.row.control {
-        Control::Path(..) => end - CHOOSE_W - CHOOSE_GAP,
+        Control::Path(..) => end - BUTTON_W - CHOOSE_GAP,
         Control::Command(_) => {
             let (top, _) = command_lines(p.m);
             let top = p.top() + top;
@@ -338,12 +340,13 @@ pub(super) fn command_said(p: &Placed) -> f32 {
     p.top() + command_lines(p.m).1
 }
 
-/// The button beside a path's field that opens the file chooser, as high
-/// as the field.
-pub(super) fn choose_rect(p: &Placed) -> [Point; 2] {
+/// The button with a word on it at the end of row `p`, as high as a text
+/// field: a button row's, or the one beside a path's field that opens the
+/// file chooser.
+pub(super) fn button_rect(p: &Placed) -> [Point; 2] {
     let x1 = p.group[1].x - p.m.inset();
     let half = p.m.field_h() / 2.0;
-    rect(x1 - CHOOSE_W, p.middle - half, x1, p.middle + half)
+    rect(x1 - BUTTON_W, p.middle - half, x1, p.middle + half)
 }
 
 /// A badge's button is narrower than the others, as [`Metrics::badge_tile`]
@@ -425,8 +428,9 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
         Control::Text(_) | Control::Command(_) => vec![(Hit::Field(path), field_rect(p))],
         Control::Path(..) => vec![
             (Hit::Field(path), field_rect(p)),
-            (Hit::Choose(path), choose_rect(p)),
+            (Hit::Choose(path), button_rect(p)),
         ],
+        Control::Button(..) => vec![(Hit::Button(path), button_rect(p))],
     }
 }
 
@@ -1357,9 +1361,9 @@ pub(super) fn shows_path(row: &Row) -> bool {
 /// heading and where the bar holds its widget.
 pub(super) const PATH_GAP: f32 = 10.0;
 
-/// The file chooser's button beside a path's field, wide enough for
-/// "Choosing…", and the room between the two.
-const CHOOSE_W: f32 = 84.0;
+/// A button with a word on it, wide enough for "Choosing…" and "Send a
+/// Test", and the room between a path's field and its button.
+const BUTTON_W: f32 = 84.0;
 const CHOOSE_GAP: f32 = 8.0;
 
 /// Whether what shows holds motions, whose animation shows with them.

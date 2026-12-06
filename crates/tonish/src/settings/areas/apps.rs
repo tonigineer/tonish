@@ -1,8 +1,8 @@
-//! The Apps area: the launcher, the tray and the notifications.
+//! The Apps area: the launcher and the tray.
 
 use super::*;
 use crate::icons::symbols::Symbol;
-use crate::settings::widgets::{launcher, notifications, tray};
+use crate::settings::widgets::{launcher, tray};
 
 pub(in crate::settings) const AREA: Area = Area {
     name: "Apps",
@@ -17,11 +17,6 @@ pub(in crate::settings) const AREA: Area = Area {
             name: "Tray",
             widget: Some("tray"),
             groups: tray::GROUPS,
-        },
-        Part {
-            name: "Notifications",
-            widget: Some("notifications"),
-            groups: notifications::GROUPS,
         },
     ],
 };

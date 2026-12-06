@@ -795,6 +795,11 @@ local settings: Settings = {
         -- Off, tonish leaves them to other programs.
         serve = true,
 
+        -- Where along the bar they come out: From.Bell, under the bell, or
+        -- from the bar's middle where no bar holds it; From.Middle;
+        -- From.Start; or From.End.
+        from = From.Bell,
+
         -- How long a notification shows, from 1 to 30 seconds, where its
         -- app leaves that to tonish. A critical one stays until you close
         -- it, and the pointer on them holds them all.
@@ -806,6 +811,45 @@ local settings: Settings = {
 
         -- How many the bell's panel keeps, from 0 to 200, the newest.
         history = 50,
+
+        -- What a notification of low urgency does: Rule.Show, it shows as
+        -- any other; Rule.Quietly, it goes to the bell's panel and count
+        -- alone, as under Do not disturb; or Rule.Never, it is closed as
+        -- though you had closed it, and not kept.
+        low = Rule.Show,
+
+        -- How wide a notification is, from 300 to 520 pixels at the bar's
+        -- shipped text size, with which it grows.
+        width = 380,
+
+        -- How many lines of a notification's text show under its summary,
+        -- from 1 to 6.
+        lines = 2,
+
+        -- The picture an app sends, such as a face or an album's cover,
+        -- beside the text.
+        pictures = true,
+
+        -- A line along a notification's lower edge that drains as its time
+        -- goes.
+        time_left = true,
+
+        -- Do not disturb, which the bell's panel, the settings and
+        -- `tonish msg notifications dnd` turn on, holds back every
+        -- notification but a critical one: it goes to the bell's panel and
+        -- count alone.
+        dnd = {
+            -- On Hyprland, a fullscreen window on the monitor holds them
+            -- back too.
+            fullscreen = true,
+
+            -- A critical one comes through all the same. Off, it is held
+            -- back with the others.
+            critical = true,
+
+            -- When the bell panel's morning button ends it, as "HH:MM".
+            morning = "08:00",
+        },
     },
 
     -- Bluetooth, "bluetooth" in `widgets`: its rune on the bar, in the

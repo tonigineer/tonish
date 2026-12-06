@@ -32,12 +32,10 @@ use crate::widgets::hover::DROP_TEXT;
 use crate::widgets::sheet::draw_meter;
 use crate::widgets::{Align, Pen, grown};
 
-/// A section at the shipped text size: the column's width and the room in
-/// from its sides; the room above the head and under the last row; the
-/// head's height, which is its icon's side, and the room under it; the
-/// app's name's size; the summary's and the body's size and line; and how
-/// many lines of the body show.
-const WIDTH: f32 = 380.0;
+/// A section at the shipped text size: the room in from the column's
+/// sides; the room above the head and under the last row; the head's
+/// height, which is its icon's side, and the room under it; the app's
+/// name's size; and the summary's and the body's size and line.
 const PAD: f32 = 14.0;
 const TOP: f32 = 12.0;
 const BOTTOM: f32 = 12.0;
@@ -46,7 +44,6 @@ const UNDER_HEAD: f32 = 7.0;
 const NAME: f32 = 10.5;
 const SUMMARY: (f32, f32) = (12.5, 18.0);
 const BODY: (f32, f32) = (11.5, 16.0);
-const BODY_LINES: usize = 2;
 /// The picture's side and the room between it and the text.
 const PICTURE: f32 = 52.0;
 const PICTURE_GAP: f32 = 12.0;
@@ -87,6 +84,12 @@ pub(crate) struct Look {
     shown: usize,
     popout: Motion,
     fold: Motion,
+    /// Its width at the shipped text size.
+    across: f32,
+    /// The most lines of a body that show.
+    lines: usize,
+    pictures: bool,
+    time_left: bool,
 }
 
 impl Look {
@@ -102,6 +105,10 @@ impl Look {
             shown: c.notifications.shown as usize,
             popout: c.animation.popout,
             fold: c.animation.fold,
+            across: c.notifications.width,
+            lines: c.notifications.lines as usize,
+            pictures: c.notifications.pictures,
+            time_left: c.notifications.time_left,
         }
     }
 
@@ -111,7 +118,7 @@ impl Look {
 
     /// The column's width, in tonish's pixels.
     pub(crate) fn width(&self) -> f32 {
-        self.g(WIDTH)
+        self.g(self.across)
     }
 
     /// How far past its sides along the bar it takes room: its line, which
@@ -192,6 +199,20 @@ impl Column {
 
     pub(crate) fn look(&self) -> &Look {
         &self.look
+    }
+
+    /// The column as `look` has it, after a change of the settings: every
+    /// section laid out again with `fonts` where it shows already, and as
+    /// many out as it says. Their times go on as they were.
+    pub(crate) fn relook(&mut self, look: Look, fonts: &mut Fonts) {
+        if look == self.look {
+            return;
+        }
+        self.look = look;
+        for s in &mut self.sections {
+            (s.summary, s.body, s.height) = lay_out(&s.note, &self.look, fonts);
+        }
+        self.arrange();
     }
 
     pub(crate) fn has(&self, id: u32) -> bool {
@@ -367,7 +388,8 @@ impl Column {
     /// Whether a section shows its time draining, which takes frames of
     /// its own, fewer than a motion does.
     pub(crate) fn draining(&self) -> bool {
-        self.held.is_none()
+        self.look.time_left
+            && self.held.is_none()
             && (self.sections.iter()).any(|s| s.lasts.is_some() && s.spring.value > 0.0)
     }
 
@@ -438,13 +460,14 @@ fn lay_out(n: &Notification, look: &Look, fonts: &mut Fonts) -> (String, Vec<Str
         .filter(|l| !l.trim().is_empty())
         .flat_map(|l| fonts::wrap(l.trim(), room, |t| fonts.measure(Family::Sans, t, size)))
         .collect();
-    if lines.len() > BODY_LINES {
-        let rest = lines[BODY_LINES - 1..].join(" ");
-        lines.truncate(BODY_LINES - 1);
+    let most = look.lines;
+    if lines.len() > most {
+        let rest = lines[most - 1..].join(" ");
+        lines.truncate(most - 1);
         lines.push(fit(fonts, &rest, size));
     }
     let text = if summary.is_empty() { 0.0 } else { SUMMARY.1 } + lines.len() as f32 * BODY.1;
-    let block = if n.picture.is_some() {
+    let block = if picture(n, look).is_some() {
         text.max(PICTURE)
     } else {
         text
@@ -460,14 +483,20 @@ fn lay_out(n: &Notification, look: &Look, fonts: &mut Fonts) -> (String, Vec<Str
 }
 
 /// Where a section's text starts and ends across the column, after its
-/// picture where it has one.
+/// picture where it shows one.
 fn text_across(n: &Notification, look: &Look) -> (f32, f32) {
-    let start = if n.picture.is_some() {
+    let start = if picture(n, look).is_some() {
         PAD + PICTURE + PICTURE_GAP
     } else {
         PAD
     };
-    (look.g(start), look.g(WIDTH - PAD))
+    (look.g(start), look.g(look.across - PAD))
+}
+
+/// The picture notification `n` shows beside its text, none while the
+/// settings show no pictures.
+fn picture<'a>(n: &'a Notification, look: &Look) -> Option<&'a Picture> {
+    n.picture.as_ref().filter(|_| look.pictures)
 }
 
 // ── Where it hangs ───────────────────────────────────────────────────────────
@@ -489,20 +518,21 @@ impl Hang {
     /// From `edge`, round `middle` along it, as deep as `rest`: centred on
     /// it along a bar on the top, as far from the bar's ends as its concave
     /// corners need, or from the bar's middle where the bar is too short
-    /// for that; and down a bar on the side, its first head beside it.
+    /// for that, though never past the monitor's sides; and down a bar on
+    /// the side, its first head beside it.
     pub(crate) fn round(edge: Edge, middle: f32, look: &Look, rest: f32) -> Hang {
         let (lo, hi) = edge.straight;
         let inv = look.beside();
         let edge = Edge { bar: None, ..edge };
         let start = if matches!(edge.side, Side::Below | Side::Above) {
-            let half = look.width() / 2.0;
+            let (w, half) = (look.width(), look.width() / 2.0);
             let (first, last) = (lo + half + inv, hi - half - inv);
             let along = if first <= last {
                 middle.clamp(first, last)
             } else {
                 (lo + hi) / 2.0
             };
-            along - half
+            (along - half).clamp(inv, (edge.screen.0 - w - inv).max(inv))
         } else {
             let top = middle - look.g(TOP + HEAD / 2.0);
             top.clamp(lo + inv, (hi - inv - rest).max(lo + inv))
@@ -730,7 +760,7 @@ fn parts(s: &Section, look: &Look, p0: Point) -> Vec<(Hit, [Point; 2])> {
     let id = s.note.id;
     let mut parts = Vec::new();
     let close = Point::new(
-        p0.x + g(WIDTH - PAD - HEAD / 2.0),
+        p0.x + g(look.across - PAD - HEAD / 2.0),
         p0.y + g(TOP + HEAD / 2.0),
     );
     let reach = g(HEAD / 2.0 + 4.0);
@@ -746,7 +776,7 @@ fn parts(s: &Section, look: &Look, p0: Point) -> Vec<(Hit, [Point; 2])> {
         let y0 = y1 - g(ACTIONS.1);
         parts.push((Hit::Action(id, i), [at(x0, y0), at(x1, y1)]));
     }
-    parts.push((Hit::Section(id), [p0, at(g(WIDTH), s.height)]));
+    parts.push((Hit::Section(id), [p0, at(g(look.across), s.height)]));
     parts
 }
 
@@ -759,7 +789,7 @@ fn buttons(n: &Notification, look: &Look) -> Vec<[f32; 2]> {
     }
     let g = |v| look.g(v);
     let gap = g(ACTIONS.2);
-    let room = g(WIDTH - 2.0 * PAD) - gap * (count - 1) as f32;
+    let room = g(look.across - 2.0 * PAD) - gap * (count - 1) as f32;
     let w = room / count as f32;
     (0..count)
         .map(|i| {
@@ -873,7 +903,7 @@ fn rule(scene: &mut Scene, pen: &Pen, look: &Look, p0: Point, fade: f32) {
     let g = |v| look.g(v);
     scene.push(RoundedRect {
         p0: Point::new(p0.x + g(PAD), p0.y),
-        p1: Point::new(p0.x + g(WIDTH - PAD), p0.y + 1.0),
+        p1: Point::new(p0.x + g(look.across - PAD), p0.y + 1.0),
         radii: [0.0; 4],
         color: pen.theme.on_surface.alpha(0.1 * fade),
     });
@@ -911,13 +941,13 @@ fn draw_section(
         ago(now.saturating_duration_since(n.came).as_secs())
     );
     let close_room = g(HEAD + 8.0);
-    let room = g(WIDTH - PAD) - close_room - x - pen.width(&when, name_size);
+    let room = g(look.across - PAD) - close_room - x - pen.width(&when, name_size);
     let app = pen.fit_in(Family::Sans, &n.app, room, name_size);
     let line = Point::new(p0.x + x, p0.y + middle - pen.capitals(0.0, name_size));
     pen.write(scene, &app, line, Align::Start, name_size, ink(0.62));
     let after = Point::new(line.x + pen.width(&app, name_size), line.y);
     pen.write(scene, &when, after, Align::Start, name_size, ink(0.42));
-    let close = at(g(WIDTH - PAD - HEAD / 2.0), middle);
+    let close = at(g(look.across - PAD - HEAD / 2.0), middle);
     let lit_close = lit == Some(Hit::Close(n.id));
     if lit_close {
         scene.push(renderer::Circle {
@@ -930,7 +960,8 @@ fn draw_section(
     pen.icon(scene, Symbol::Close, close, g(CLOSE), close_ink);
 
     let top = g(TOP + HEAD + UNDER_HEAD);
-    if let Some(picture) = &n.picture {
+    let shown = picture(n, look);
+    if let Some(picture) = shown {
         let rect = [at(g(PAD), top), at(g(PAD + PICTURE), top + g(PICTURE))];
         draw_picture(scene, pen, picture, &n.app, rect, strength);
     }
@@ -947,7 +978,7 @@ fn draw_section(
         pen.write(scene, text, line, Align::Start, g(BODY.0), ink(0.72));
         y += g(BODY.1);
     }
-    let block = if n.picture.is_some() {
+    let block = if shown.is_some() {
         (y - top).max(g(PICTURE))
     } else {
         y - top
@@ -956,7 +987,7 @@ fn draw_section(
 
     if let Some(share) = n.value {
         y += g(PROGRESS.0);
-        let room = [at(g(PAD), y), at(g(WIDTH - PAD), y + g(PROGRESS.1))];
+        let room = [at(g(PAD), y), at(g(look.across - PAD), y + g(PROGRESS.1))];
         draw_meter(
             scene,
             room,
@@ -975,7 +1006,7 @@ fn draw_section(
 
     // Along its lower edge: what is left of its time, or for a critical
     // one, the error's colour, as an underlined hover draws its line.
-    let (x0, x1) = (p0.x + g(PAD), p0.x + g(WIDTH - PAD));
+    let (x0, x1) = (p0.x + g(PAD), p0.x + g(look.across - PAD));
     let bottom = p0.y + s.height;
     if n.urgency == Urgency::Critical {
         scene.push(RoundedRect {
@@ -984,7 +1015,7 @@ fn draw_section(
             radii: [CRITICAL_LINE / 2.0; 4],
             color: t.bad.faded(fade),
         });
-    } else if let (Some(until), Some(lasts)) = (s.until, s.lasts) {
+    } else if let (true, Some(until), Some(lasts)) = (look.time_left, s.until, s.lasts) {
         let left = until.saturating_duration_since(now).as_secs_f32();
         let share = (left / lasts.as_secs_f32().max(0.001)).clamp(0.0, 1.0);
         if share > 0.0 {
@@ -1247,7 +1278,10 @@ mod tests {
             assert!(near(*row, want, 3.0), "{rows:?}");
         }
         for b in &boxes {
-            assert!(b[0] >= PAD - 1.0 && b[2] <= WIDTH - PAD + 1.0, "{b:?}");
+            assert!(
+                b[0] >= PAD - 1.0 && b[2] <= c.look.width() - PAD + 1.0,
+                "{b:?}"
+            );
         }
         let height = TOP + HEAD + UNDER_HEAD + SUMMARY.1 + 2.0 * BODY.1 + BOTTOM;
         assert_eq!(c.sections[0].height, height);
@@ -1310,7 +1344,7 @@ mod tests {
         let widths: Vec<f32> = drawn.iter().map(|[a, b]| b.x - a.x).collect();
         assert!(near(widths[0], widths[1], 0.5), "{widths:?}");
         assert!(near(drawn[0][0].x - p0.x, PAD, 0.5));
-        assert!(near(drawn[1][1].x - p0.x, WIDTH - PAD, 0.5));
+        assert!(near(drawn[1][1].x - p0.x, c.look.width() - PAD, 0.5));
         for (i, [a, b]) in drawn.iter().enumerate() {
             let middle = ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
             assert_eq!(hit(&c, &hang, size, middle), Some(Hit::Action(1, i)));
@@ -1334,7 +1368,7 @@ mod tests {
         let p0 = top_left(&c, &hang, size, 0);
         let y = p0.y + TOP + HEAD + UNDER_HEAD + SUMMARY.1 + PROGRESS.0 + PROGRESS.1 / 2.0;
         let p = Snapshot::paint(size, 1.0, &scene.shapes);
-        let along = |share: f32| Point::new(p0.x + PAD + (WIDTH - 2.0 * PAD) * share, y);
+        let along = |share: f32| Point::new(p0.x + PAD + (c.look.width() - 2.0 * PAD) * share, y);
         let [low, mid, high] = [0.3, 0.5, 0.8].map(|share| pixel(&p, along(share)));
         assert_eq!((low, mid), (rgb(theme.primary), rgb(theme.primary)));
         assert_ne!(high, rgb(theme.primary));
@@ -1364,6 +1398,103 @@ mod tests {
         assert_ne!(timed, rgb(theme.bad));
         assert_ne!(timed, rgb(theme.surface), "its time's line");
         assert_eq!(bottom(Urgency::Normal, Timeout::Never), rgb(theme.surface));
+    }
+
+    /// The shipped settings with `change` made to the notifications'.
+    fn with(change: impl FnOnce(&mut crate::config::NotificationsSettings)) -> Config {
+        let mut config = Config::default();
+        change(&mut config.notifications);
+        config
+    }
+
+    /// As many pixels as `width` at the shipped text size, and as much
+    /// wider as the text is larger; the text and the × run out to its side.
+    #[test]
+    fn the_column_is_as_wide_as_width_grown_by_the_text() {
+        let config = with(|n| n.width = 520.0);
+        assert_eq!(Look::new(&Config::default()).width(), 380.0);
+        assert_eq!(Look::new(&config).width(), 520.0);
+        let larger = Config {
+            font: crate::config::Font {
+                size: crate::fonts::SHIPPED * 1.5,
+                ..config.font.clone()
+            },
+            ..config.clone()
+        };
+        assert_eq!(Look::new(&larger).width(), 780.0);
+        let mut n = note(1, "Meeting moved");
+        n.body = long();
+        let (c, hang) = column_in(&config, vec![n]);
+        let (scene, size, _) = painted(&c, &hang, Theme::builtin().surface);
+        let p0 = top_left(&c, &hang, size, 0);
+        let right = (texts(&scene, p0).iter()).fold(0.0_f32, |r, b| r.max(b[2]));
+        assert!(right > 380.0 && right <= 520.0 - PAD + 1.0, "{right}");
+        let close = parts(&c.sections[0], &c.look, Point::new(0.0, 0.0))[0];
+        assert_eq!(close.0, Hit::Close(1));
+        assert!(near(close.1[1].x, 520.0 - PAD + 4.0, 1.0), "{close:?}");
+    }
+
+    /// The last cut short where the body runs on, and the section as deep
+    /// as its lines.
+    #[test]
+    fn the_body_shows_lines_lines() {
+        for lines in [1, 4, 6] {
+            let config = with(|n| n.lines = lines as f32);
+            let mut n = note(1, "Meeting moved");
+            n.body = long();
+            let (c, _) = column_in(&config, vec![n]);
+            let s = &c.sections[0];
+            assert_eq!(s.body.len(), lines);
+            assert!(s.body[lines - 1].ends_with('…'), "{lines}");
+            let text = SUMMARY.1 + lines as f32 * BODY.1;
+            assert_eq!(s.height, TOP + HEAD + UNDER_HEAD + text + BOTTOM);
+        }
+    }
+
+    /// Where the picture would have been, and the section no deeper than
+    /// its text.
+    #[test]
+    fn without_pictures_the_text_takes_their_room() {
+        let config = with(|n| n.pictures = false);
+        let mut n = note(1, "Song");
+        let bytes = vec![200; 4 * 4 * 4];
+        n.picture = Some(Picture::Pixels(
+            Pixels::new((4, 4), 16, Format::Rgba, bytes).unwrap(),
+        ));
+        let (c, hang) = column_in(&config, vec![n]);
+        let (scene, size, _) = painted(&c, &hang, Theme::builtin().surface);
+        let pictures = (scene.shapes.iter())
+            .filter(|s| s.pixels().is_some())
+            .filter(|s| s.bounds()[1].x - s.bounds()[0].x > 40.0);
+        assert_eq!(pictures.count(), 0);
+        let p0 = top_left(&c, &hang, size, 0);
+        let start = (texts(&scene, p0).iter()).fold(f32::MAX, |l, b| l.min(b[0]));
+        assert!(near(start, PAD, 1.0), "{start}");
+        let top = TOP + HEAD + UNDER_HEAD;
+        assert_eq!(c.sections[0].height, top + SUMMARY.1 + BOTTOM);
+    }
+
+    /// Along the lower edge of one that goes by itself, which then asks
+    /// for no frames of its own; a critical one keeps its line.
+    #[test]
+    fn without_time_left_no_line_drains() {
+        let theme = Theme::builtin();
+        let config = with(|n| n.time_left = false);
+        let bottom = |n: Notification| {
+            let (c, hang) = column_in(&config, vec![n]);
+            let (scene, size, _) = painted(&c, &hang, theme.surface);
+            let p0 = top_left(&c, &hang, size, 0);
+            let p = Snapshot::paint(size, 1.0, &scene.shapes);
+            let y = p0.y + c.sections[0].height - 0.5;
+            (pixel(&p, Point::new(p0.x + PAD + 20.0, y)), c.draining())
+        };
+        let timed = note(1, "Hi");
+        assert_eq!(bottom(timed.clone()), (rgb(theme.surface), false));
+        let mut critical = staying(1, "Disk full");
+        critical.urgency = Urgency::Critical;
+        assert_eq!(bottom(critical).0, rgb(theme.bad));
+        let (c, _) = column(vec![timed]);
+        assert!(c.draining(), "with the shipped settings");
     }
 
     /// One shape in the bar's colour, from the bar's edge down, which
@@ -1582,7 +1713,7 @@ mod tests {
         let [a, b] = rules[0];
         let second = top_left(&c, &hang, size, 1);
         assert!(near(a.y, second.y, 1.0) && b.y - a.y <= 3.0, "{a:?} {b:?}");
-        assert!(near(a.x - second.x, PAD, 1.5) && near(b.x - second.x, WIDTH - PAD, 1.5));
+        assert!(near(a.x - second.x, PAD, 1.5) && near(b.x - second.x, c.look.width() - PAD, 1.5));
         assert_eq!(c.ids(), [2, 1], "the newest at the top");
     }
 }

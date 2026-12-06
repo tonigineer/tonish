@@ -56,6 +56,40 @@ fn the_hover_s_style_row_sets_each_style() {
     }
 }
 
+/// Each chip sets the notifications' setting to its value, which the row
+/// then reads back, so that the chip chosen shows lit.
+#[test]
+fn where_they_come_out_from_and_what_low_ones_do_take_each_chip() {
+    use crate::config::{NotificationsFrom, Rule};
+    let mut config = Config::default();
+    let words = |path: &str| -> Vec<&'static str> {
+        (row(path).control.options().into_iter())
+            .map(|(_, word)| word)
+            .collect()
+    };
+    let from = row("notifications.from");
+    assert_eq!(words(from.path), ["bell", "middle", "start", "end"]);
+    let places = [
+        NotificationsFrom::Bell,
+        NotificationsFrom::Middle,
+        NotificationsFrom::Start,
+        NotificationsFrom::End,
+    ];
+    for (word, place) in words(from.path).into_iter().zip(places).rev() {
+        (from.set)(&mut config, &Value::Text(word.into()));
+        assert_eq!(config.notifications.from, place);
+        assert_eq!((from.get)(&config), Value::Text(word.into()));
+    }
+    let low = row("notifications.low");
+    assert_eq!(words(low.path), ["show", "quietly", "never"]);
+    let rules = [Rule::Show, Rule::Quietly, Rule::Never];
+    for (word, rule) in words(low.path).into_iter().zip(rules).rev() {
+        (low.set)(&mut config, &Value::Text(word.into()));
+        assert_eq!(config.notifications.low, rule);
+        assert_eq!((low.get)(&config), Value::Text(word.into()));
+    }
+}
+
 /// Each segment sets its value, which the row then reads back from the
 /// settings, so that the segment chosen shows lit: the shipped one's
 /// last, which a press on changes nothing while it is the value.
@@ -106,6 +140,64 @@ fn a_slider_shows_its_value_while_held_and_sets_it_let_go() {
     let thickest = Response::Change(vec![("bar.thickness", Value::Number(64.0))]);
     assert_eq!(s.release(&config), thickest);
     assert!(!s.holding());
+}
+
+/// Do not disturb's morning, held in half hours, shows and is written as
+/// the settings write a time of day.
+#[test]
+fn a_time_s_slider_shows_and_sets_it_as_hh_mm() {
+    let path = "notifications.dnd.morning";
+    let Control::Slider(slider) = row(path).control else {
+        panic!("{path} is no slider");
+    };
+    assert_eq!(
+        (slider.show(0.0), slider.show(6.5)),
+        ("00:00".into(), "06:30".into())
+    );
+    let mut s = Settings::default();
+    let config = Config::default();
+    assert_eq!((row(path).get)(&config), Value::Number(8.0));
+    let at = control(&mut s, path);
+    assert_eq!(press(&mut s, at, &config), Response::Redraw);
+    let held = s.held.map(|(_, _, v)| v).unwrap();
+    assert_eq!((held * 2.0).fract(), 0.0, "{held}");
+    assert!(s.drag((at.0 + 2000.0, at.1), card()));
+    let latest = Response::Change(vec![(path, Value::Text("23:30".into()))]);
+    assert_eq!(s.release(&config), latest);
+}
+
+/// Send a Test, which sends one through tonish's server and sets nothing;
+/// it shows only while tonish serves them.
+#[test]
+fn the_test_button_sends_a_test() {
+    use crate::widgets::notifications::server::{self, Serving};
+    server::serve_as(Serving::Yes);
+    let path = "notifications.~test";
+    let mut s = Settings::default();
+    let config = Config::default();
+    let p = show(&mut s, path);
+    let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    let word = written(&scene, "Send a Test", m().small()).unwrap_or_default();
+    assert!(word.iter().any(|&r| inside(r, button_rect(&p))), "{word:?}");
+    assert_eq!(
+        press(&mut s, middle(button_rect(&p)), &config),
+        Response::Nothing
+    );
+    let sent = server::history();
+    let said: Vec<_> = sent
+        .iter()
+        .map(|n| (n.app.as_str(), n.summary.as_str()))
+        .collect();
+    assert_eq!(said, [("tonish", "A test notification")]);
+    let off = Config {
+        notifications: crate::config::NotificationsSettings {
+            serve: false,
+            ..config.notifications.clone()
+        },
+        ..config.clone()
+    };
+    s.take(&off);
+    assert!(s.placed(size(), path).is_none());
 }
 
 /// The bar's Length held half way along, where it was pressed.
@@ -205,6 +297,7 @@ fn values_show_on_their_step_with_their_unit() {
         zero: Some("Full"),
         fills: true,
         corners: None,
+        clock: false,
     };
     assert_eq!(
         (s.show(0.0), s.show(1540.0)),
@@ -219,6 +312,7 @@ fn values_show_on_their_step_with_their_unit() {
         zero: None,
         fills: false,
         corners: None,
+        clock: false,
     };
     assert_eq!(pull.show(0.35), "0.35");
 }
@@ -372,6 +466,7 @@ fn a_slider_shows_as_many_places_as_its_step_has() {
             zero: None,
             fills: false,
             corners: None,
+            clock: false,
         }
         .show(v)
     };

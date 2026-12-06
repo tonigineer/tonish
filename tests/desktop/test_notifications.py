@@ -185,6 +185,44 @@ def test_the_x_closes_it_and_tells_the_app(desktops):
     assert wait_for(lambda: closed in heard.read_text()), heard.read_text()
 
 
+# A bar as short as yours may be, 1536 long from 192 to 1728, its far
+# corners rounded and curving out into the monitor's edge at its ends, with
+# the bell in its middle. From the bar's end, the column hangs short of the
+# bar's round corner, its concave corner curving into the straight edge
+# before it: inside it near its end, and past the bar's end, beside the
+# round corner, where only the desktop shows.
+SHORT_BAR = (
+    "bar = { length = 1536, radius = { bottom_left = 16, bottom_right = 16 }, "
+    "inverse_radius = 16 }"
+)
+FROM_END = f"return {{ {WIDGETS}, {SHORT_BAR}, notifications = {{ from = From.End }} }}"
+AT_THE_END = (1600, 100)
+PAST_THE_BAR = (1740, 60)
+
+
+def test_notifications_come_out_from_the_bar_s_end(desktops):
+    """However far from it the bell is."""
+    d = serving(desktops, FROM_END)
+    notify(d, "Hello", timeout=0)
+    d.wait_for_color(AT_THE_END, SURFACE)
+    d.wait_until_still()
+    d.assert_color(IN_COLUMN, SURFACE, present=False)
+    d.assert_color(PAST_THE_BAR, SURFACE, present=False)
+
+
+# In the test notification's column, in the room before its picture, which
+# covers IN_COLUMN.
+BEFORE_PICTURE = (776, 100)
+
+
+def test_a_test_notification_comes_out_of_the_bar(desktops):
+    """Sent through tonish's own server, under the bell as an app's is."""
+    d = serving(desktops, BELL)
+    assert d.msg("notifications", "test") == "sent"
+    d.wait_for_color(BEFORE_PICTURE, SURFACE)
+    assert d.msg("notifications") == "1 new"
+
+
 # The bell's bar with the line round the bar and what hangs from it 3 wide,
 # so that a pixel captured at the scale of 1 lies wholly on it, outside the
 # bar's 44, from 44 down to the bar's edge at 47. One section that stays

@@ -47,6 +47,9 @@ use hover::{Announced, Resting};
 use indicator::EdgeRest;
 pub use screen::{Piece, Screen};
 
+/// tonish as the engine's [`App`](engine::App): every monitor's settings and
+/// screen, the cards on its popup, the settings' window, and the surfaces of
+/// its own beside the bars.
 pub struct Shell {
     /// The colours drawn with now, which cross over to `theme_to` from
     /// `theme_from` as a scheme or the mode changes.
@@ -67,7 +70,7 @@ pub struct Shell {
     /// The card open now was opened by a key, as `tonish msg vim` does: it
     /// has the keyboard without the grab, until a press, and stays until
     /// Escape or a choice. The power menu takes the grab all the same
-    /// (`App::popup_grab`).
+    /// ([`App::popup_grab`](engine::App::popup_grab)).
     from_key: bool,
     /// The command line ran `quit`, which [`App::to_quit`] answers, as the
     /// engine ends at a quit message's reply.
@@ -85,10 +88,10 @@ pub struct Shell {
     /// Every monitor the engine has asked about.
     monitors: HashMap<OutputId, Monitor>,
     redraw: Redraw,
-    /// The active card, from when it opens until it has folded back, and
-    /// what it shows, which events on cards and keys go to, as `cards.rs`
-    /// has it.
+    /// The active card, from when it opens until it has folded back, which
+    /// events on cards and keys go to, as `cards.rs` has it.
     popup: Option<liquid::Card>,
+    /// What the active card shows.
     content: Content,
     /// What the active card showed before it went to another widget's
     /// place, and that card's id, until it has faded out, as
@@ -366,8 +369,9 @@ impl Shell {
         // bring in.
         let profiles = Profiles::open(&path);
         info!(profile = %profiles.active(), "profile active");
-        // The panel's changes are its own: broken by a hand, they go, and
-        // the settings come up without them, rather than not at all.
+        // The changes are the settings window's own file: one broken by hand
+        // is left out, and the settings come up without it rather than not
+        // at all.
         let changes = Changes::read(&path.with_file_name(changes::FILE)).unwrap_or_else(|e| {
             warn!("leaving out the settings' changes: {e}");
             Changes::default()
@@ -416,7 +420,7 @@ impl Shell {
         (self.window.is_some() && self.settings.live()) || self.os_panel()
     }
 
-    /// Tonish's own figures again, and what shows them drawn with them,
+    /// tonish's own figures again, and what shows them drawn with them,
     /// when they are due.
     fn refresh_about(&mut self) {
         if !self.live() {
@@ -491,8 +495,10 @@ impl Shell {
         self.hud.toggled.unwrap_or(monitor.config.hud.show)
     }
 
-    /// Its next frame, after which `animating` keeps the frames coming for
-    /// as long as it moves.
+    /// The popup's next frame, after which [`App::animating`] keeps the
+    /// frames coming for as long as it moves.
+    ///
+    /// [`App::animating`]: engine::App::animating
     fn draw_popup_again(&mut self) {
         if let Some(p) = &self.popup {
             self.redraw_also(On::Popup(p.spec.parent.0));
@@ -546,7 +552,6 @@ impl Shell {
         if self.popup.as_ref().is_some_and(gone) {
             self.popup = None;
         }
-        // The waits for bars whose cards have gone end.
         self.handing_back.retain(|(bar, _)| keep.contains(bar));
     }
 
@@ -582,11 +587,14 @@ impl Shell {
     }
 
     /// Steps the crossing over from one scheme to another. The surfaces in
-    /// between are drawn at the compositor's frames, which `animating` asks
-    /// for while it lasts, rather than at every ask of `to_redraw`, which
-    /// comes two or three times a frame. Only its end asks for every
-    /// surface, for the last colours, since the last frame may have come
-    /// before it.
+    /// between are drawn at the compositor's frames, which
+    /// [`App::animating`] asks for while it lasts, rather than at every ask
+    /// of [`App::to_redraw`], which comes two or three times a frame. Only
+    /// its end asks for every surface, for the last colours, since the last
+    /// frame may have come before it.
+    ///
+    /// [`App::animating`]: engine::App::animating
+    /// [`App::to_redraw`]: engine::App::to_redraw
     fn step_theme(&mut self) {
         let Some((from, since)) = &self.theme_from else {
             return;
