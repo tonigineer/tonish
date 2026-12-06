@@ -147,6 +147,9 @@ impl Shell {
     pub(super) fn redraw_window(&mut self) {
         if self.window.is_some() {
             self.redraw_also(On::Window);
+            // What it shows may have changed to Do not disturb's switch,
+            // whose end the tick wakes it for.
+            self.retick();
         }
     }
 

@@ -185,12 +185,14 @@ def test_the_x_closes_it_and_tells_the_app(desktops):
     assert wait_for(lambda: closed in heard.read_text()), heard.read_text()
 
 
-# A bar as short as yours may be, 1536 long from 192 to 1728, its far
-# corners rounded and curving out into the monitor's edge at its ends, with
-# the bell in its middle. From the bar's end, the column hangs short of the
-# bar's round corner, its concave corner curving into the straight edge
-# before it: inside it near its end, and past the bar's end, beside the
-# round corner, where only the desktop shows.
+# A bar 1536 long, from 192 to 1728, whose ends lie far from the bell in
+# its middle and well inside the monitor, so that the column at the bar's
+# end can't be taken for one under the bell or at the monitor's side. Its
+# far corners are rounded and curve out into the monitor's edge at its
+# ends. From the bar's end, the column hangs short of the bar's round
+# corner, its concave corner curving into the straight edge before it:
+# inside it near its end, and past the bar's end, beside the round corner,
+# where only the desktop shows.
 SHORT_BAR = (
     "bar = { length = 1536, radius = { bottom_left = 16, bottom_right = 16 }, "
     "inverse_radius = 16 }"

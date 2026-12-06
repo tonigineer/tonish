@@ -787,7 +787,7 @@ mod tests {
     use renderer::snapshot::Picture;
 
     use super::*;
-    use crate::config::{Config, Rule};
+    use crate::config::Config;
     use crate::fonts::SHIPPED;
     use crate::testing::with_pen;
     use crate::widgets::notifications::server::{Signal, sample, stand_in, told};
@@ -844,7 +844,7 @@ mod tests {
 
     /// `n` sent, and kept for the panel, as once off the column.
     fn kept(n: Notification) -> u32 {
-        server::follow(true, 50, Rule::Show);
+        server::follow(true, 50);
         let id = stand_in(0, n);
         server::shelve(id);
         told();
@@ -1249,7 +1249,7 @@ mod tests {
     /// that went to the history off the column was never held back.
     #[test]
     fn a_notification_kept_quiet_counts_as_held_back_until_seen() {
-        server::follow(true, 50, Rule::Show);
+        server::follow(true, 50);
         let held = stand_in(0, sample("Mail", "Quiet"));
         server::hold(held);
         kept(sample("Chat", "Shown"));

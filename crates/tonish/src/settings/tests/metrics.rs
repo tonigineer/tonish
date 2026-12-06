@@ -92,7 +92,7 @@ fn a_part_s_heading_grows_with_the_font_and_its_groups_start_under_it() {
 /// Every row of every part, in a window as large as the monitor, and at
 /// the shipped size in the window as it opens: from the group's inset, short
 /// of the control and of the arrow before it, which shows on any row the
-/// window changes.
+/// window changes. A button's word stays inside the button.
 #[test]
 fn a_label_never_reaches_its_control_whatever_the_font_and_its_size() {
     for family in ["sans-serif", "serif", "monospace"] {
@@ -106,6 +106,22 @@ fn a_label_never_reaches_its_control_whatever_the_font_and_its_size() {
                     for window in [SCREEN].into_iter().chain(floating) {
                         let s = drawn_at(&font, (a, part), window);
                         for p in s.rows(window) {
+                            // A button's word, which grows with the font, as
+                            // the button does.
+                            let words = match p.row.control {
+                                Control::Button(word, _) => vec![word],
+                                Control::Path(..) => vec!["Choose…", "Choosing…"],
+                                _ => Vec::new(),
+                            };
+                            let [b0, b1] = button_rect(&p);
+                            for word in words {
+                                let w = with_pen(|pen| pen.width(word, s.m.small()));
+                                assert!(
+                                    w + 8.0 <= b1.x - b0.x,
+                                    "{word} in {family} at {size}: {w} in {}",
+                                    b1.x - b0.x
+                                );
+                            }
                             let label = with_pen(|pen| pen.width(p.row.label, s.m.label()));
                             if label == 0.0 {
                                 // A block, or no font to measure in.

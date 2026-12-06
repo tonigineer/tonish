@@ -131,6 +131,13 @@ impl Shell {
         }
     }
 
+    /// Whether notification `n` is refused, by the settings of monitor
+    /// `output`: a low one where `notifications.low` refuses those.
+    fn refused(&self, n: &Notification, output: OutputId) -> bool {
+        let never = |m: &super::Monitor| m.config.notifications.low == Rule::Never;
+        n.urgency == Urgency::Low && self.monitors.get(&output).is_some_and(never)
+    }
+
     /// Whether notification `n` is kept quiet, going to the history and
     /// the count alone, held back, by the settings of monitor `output`: a
     /// low one where `notifications.low` keeps those quiet, and any while
@@ -183,6 +190,15 @@ impl Shell {
                         server::shelve(id);
                         continue;
                     };
+                    // Closed as expired, since the spec's dismissed means
+                    // dismissed by the user, who never saw it. The app has
+                    // had its id from `Notify` by then, so the close it
+                    // hears names a notification it knows of.
+                    if self.refused(&n, output) {
+                        debug!(app = %n.app, id, "notification refused");
+                        server::close(id, Reason::Expired);
+                        continue;
+                    }
                     let shown = self.column.as_ref().is_some_and(|c| c.has(id));
                     // While the bell's panel shows, it lists any that come
                     // already, and they are seen there rather than held

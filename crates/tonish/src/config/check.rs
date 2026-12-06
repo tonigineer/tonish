@@ -473,7 +473,7 @@ pub(super) fn time_of_day<'de, D: Deserializer<'de>>(d: D) -> Result<jiff::civil
 }
 
 /// `text` as "HH:MM", or "H:MM" for an hour before ten.
-pub fn parse_time(text: &str) -> Option<jiff::civil::Time> {
+pub(crate) fn parse_time(text: &str) -> Option<jiff::civil::Time> {
     let (h, m) = text.split_once(':')?;
     let digits = |t: &str| t.bytes().all(|b| b.is_ascii_digit());
     if !(1..=2).contains(&h.len()) || m.len() != 2 || !digits(h) || !digits(m) {
@@ -483,7 +483,7 @@ pub fn parse_time(text: &str) -> Option<jiff::civil::Time> {
 }
 
 /// Time of day `t` as the settings write it.
-pub fn time_text(t: jiff::civil::Time) -> String {
+pub(crate) fn time_text(t: jiff::civil::Time) -> String {
     format!("{:02}:{:02}", t.hour(), t.minute())
 }
 

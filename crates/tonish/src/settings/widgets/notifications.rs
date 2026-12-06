@@ -214,7 +214,7 @@ pub(in crate::settings) const DND_GROUPS: &[Group] = &[Group {
         },
         Row {
             path: "notifications.dnd.critical",
-            about: "They never expire, as the specification asks.",
+            about: "Critical ones come out under Do not disturb and over fullscreen windows.",
             when: None,
             set: |c, v| c.notifications.dnd.critical = *v == Value::Bool(true),
             label: "Let Critical Through",
@@ -223,7 +223,7 @@ pub(in crate::settings) const DND_GROUPS: &[Group] = &[Group {
         },
         Row {
             path: "notifications.dnd.morning",
-            about: "Where the bell panel's morning button ends it.",
+            about: "When the bell panel's morning button ends it.",
             when: None,
             set: |c, v| c.notifications.dnd.morning = clock_time(v.number()),
             label: "Morning",

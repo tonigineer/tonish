@@ -1281,8 +1281,8 @@ pub enum Rule {
     #[default]
     Show,
     Quietly,
-    /// Closed as expired the moment it comes, which tells the app it is
-    /// gone, and kept nowhere.
+    /// Closed as expired as it comes, which tells the app it is gone, and
+    /// kept nowhere.
     Never,
 }
 

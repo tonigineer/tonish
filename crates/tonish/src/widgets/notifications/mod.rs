@@ -107,13 +107,25 @@ fn morning(now: &Zoned, at: Time) -> Option<Zoned> {
 
 static DND: Mutex<Option<Dnd>> = Mutex::new(None);
 
-/// Do not disturb as it is at `now`: off once its time is up.
+/// Do not disturb as it is at `now`: off once its time is up, which the
+/// shell hears of as of any other change, since nothing else tells it.
 pub(crate) fn dnd(now: &Zoned) -> Option<Dnd> {
     let mut dnd = lock(&DND);
     if (dnd.as_ref()).is_some_and(|d| d.until.as_ref().is_some_and(|u| u <= now)) {
         *dnd = None;
+        drop(dnd);
+        server::tell();
+        return None;
     }
     dnd.clone()
+}
+
+/// How long from `now` until Do not disturb ends by itself, a little past
+/// its end, so that it has ended by then. It ends only as it is next read,
+/// so what shows it wakes for this.
+pub(crate) fn dnd_ends_in(now: &Zoned) -> Option<Duration> {
+    (dnd(now).and_then(|d| d.until))
+        .map(|u| now.duration_until(&u).unsigned_abs() + Duration::from_millis(5))
 }
 
 pub(crate) fn set_dnd(dnd: Option<Dnd>) {
@@ -303,11 +315,10 @@ impl Widget for Bell {
         self.panel.closed();
     }
 
-    /// At the end of Do not disturb, a little after, so that it has
-    /// ended by then. The server nudges the shell for the rest.
+    /// At the end of Do not disturb. The server nudges the shell for the
+    /// rest.
     fn next_change(&self, now: &Zoned) -> Option<Duration> {
-        (dnd(now).and_then(|d| d.until))
-            .map(|u| now.duration_until(&u).unsigned_abs() + Duration::from_millis(5))
+        dnd_ends_in(now)
     }
 }
 

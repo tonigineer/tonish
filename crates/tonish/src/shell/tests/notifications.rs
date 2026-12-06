@@ -13,7 +13,7 @@ use crate::widgets::notifications::column::{self, Hit, LINGER};
 use crate::widgets::notifications::server::{
     self, Notification, Reason, Serving, Signal, Timeout, Urgency,
 };
-use crate::widgets::notifications::{NAME, Quiet, dnd, set_dnd};
+use crate::widgets::notifications::{Dnd, NAME, Quiet, dnd, set_dnd};
 
 /// The bell on the bar near its end, with room to its right that keeps
 /// the column from the bar's end.
@@ -519,6 +519,68 @@ fn a_low_notification_kept_quiet_goes_to_the_history_alone() {
     assert_eq!(column(&mut shell).ids(), [normal]);
 }
 
+/// A low one, closed as expired as the shell first hears of it, before
+/// anything draws it, and kept neither in the store nor in the history; a
+/// low one in the place of one shown takes that one with it. A normal one
+/// comes out all the same.
+#[test]
+fn a_low_notification_refused_never_shows_and_is_not_kept() {
+    let low = || {
+        let mut n = note("Backup done");
+        n.urgency = Urgency::Low;
+        n
+    };
+    let mut shell = serving(&bell_and("low = Rule.Never"));
+    server::told();
+    let refused = sent(&mut shell, low());
+    assert!(shell.column.is_none());
+    assert!(!names(&mut shell).contains(&"notifications"));
+    assert!(server::get(refused).is_none());
+    assert!(server::history().is_empty());
+    assert_eq!(server::unseen(), (0, 0));
+    assert_eq!(server::told(), [Signal::Closed(refused, Reason::Expired)]);
+    let normal = sent(&mut shell, note("Hi"));
+    assert_eq!(column(&mut shell).ids(), [normal]);
+    assert_eq!(server::stand_in(normal, low()), normal);
+    shell.to_redraw();
+    shell.to_redraw();
+    assert!(server::get(normal).is_none());
+    assert!(!column(&mut shell).has(normal));
+    assert_eq!(server::told(), [Signal::Closed(normal, Reason::Expired)]);
+}
+
+/// By the settings of the monitor the notifications come out on, here the
+/// one whose bar holds the bell, rather than the first monitor's.
+#[test]
+fn what_a_low_one_gets_follows_the_monitor_it_comes_out_on() {
+    let source = |never_on: &str| {
+        format!(
+            r#"local bell = monitor.name == "DP-3"
+            return {{
+                widgets = {{ left = {{}}, center = {{}}, right = if bell then {{ "notifications" }} else {{ "clock" }} }},
+                notifications = {{ low = if monitor.name == "{never_on}" then Rule.Never else Rule.Show }},
+            }}"#
+        )
+    };
+    let low = || {
+        let mut n = note("Backup done");
+        n.urgency = Urgency::Low;
+        n
+    };
+    let mut shell = serving(&source("DP-3"));
+    let refused = sent(&mut shell, low());
+    assert!(shell.column.is_none());
+    assert!(server::get(refused).is_none(), "refused by DP-3's settings");
+    let mut shell = serving(&source("DP-1"));
+    let shown = sent(&mut shell, low());
+    assert_eq!(column(&mut shell).output, DP3);
+    assert_eq!(
+        column(&mut shell).ids(),
+        [shown],
+        "shown by DP-3's settings"
+    );
+}
+
 #[test]
 fn over_a_fullscreen_window_they_come_when_fullscreen_is_off() {
     let mut shell = serving(&bell_and("dnd = { fullscreen = false }"));
@@ -548,6 +610,32 @@ fn a_critical_one_is_held_back_when_critical_is_off() {
     let id = sent(&mut shell, critical());
     assert!(shell.column.is_none());
     assert!(server::get(id).is_some_and(|n| n.held));
+}
+
+/// The window wakes at a timed Do not disturb's end, here without the bell
+/// on a bar to wake for it, and the end, read then, nudges the shell to
+/// draw it again.
+#[test]
+fn the_settings_switch_turns_off_as_a_timed_do_not_disturb_ends() {
+    let mut shell = serving("return { widgets = { left = {}, center = {}, right = {} } }");
+    let size = (1600.0, 900.0);
+    shell.message("settings open");
+    shell.settings.show("session.dnd", size);
+    draw_window(&mut shell, size);
+    let end = Zoned::now()
+        .checked_add(jiff::SignedDuration::from_millis(200))
+        .unwrap();
+    set_dnd(Some(Dnd {
+        until: Some(end),
+        quiet: Quiet::Hour,
+    }));
+    shell.to_redraw();
+    assert!(!redraws(&mut shell, WINDOW), "before its end");
+    std::thread::sleep(Duration::from_millis(250));
+    assert!(shell.wake().is_some_and(|w| w <= Instant::now()), "woken");
+    shell.to_redraw();
+    assert_eq!(dnd(&Zoned::now()), None);
+    assert!(redraws(&mut shell, WINDOW), "the switch, which turned off");
 }
 
 /// The switch on the Do Not Disturb part holds while tonish runs, as the
