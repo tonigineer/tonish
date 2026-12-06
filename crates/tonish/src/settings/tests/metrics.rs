@@ -110,7 +110,7 @@ fn a_label_never_reaches_its_control_whatever_the_font_and_its_size() {
                             // the button does.
                             let words = match p.row.control {
                                 Control::Button(word, _) => vec![word],
-                                Control::Path(..) => vec!["Choose…", "Choosing…"],
+                                Control::Path(..) => vec![draw::CHOOSE, draw::CHOOSING],
                                 _ => Vec::new(),
                             };
                             let [b0, b1] = button_rect(&p);

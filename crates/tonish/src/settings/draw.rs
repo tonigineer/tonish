@@ -408,7 +408,7 @@ impl Settings {
     fn draw_choose(&self, card: &mut Card, p: &Placed) {
         let choosing = crate::chooser::choosing(p.row.path);
         let lit = self.lit(Hit::Choose(p.row.path)) || choosing;
-        let word = if choosing { "Choosing…" } else { "Choose…" };
+        let word = if choosing { CHOOSING } else { CHOOSE };
         self.draw_button(card, p, word, lit);
     }
 
@@ -816,6 +816,11 @@ fn draw_corners(card: &mut Card, p: &Placed, radii: [f32; 4], lit: Option<usize>
 
 /// The side of a fold arrow's box.
 pub(super) const CHEVRON: f32 = 14.0;
+
+/// What the button beside a path's field says.
+pub(super) const CHOOSE: &str = "Choose…";
+/// What it says while the file chooser is open for it.
+pub(super) const CHOOSING: &str = "Choosing…";
 
 /// A fold arrow, as before a part of the memory in the About area: pointing
 /// right while it is folded and down while open.

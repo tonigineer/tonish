@@ -3,7 +3,7 @@
 //! so that a setting in the window is one on the command line with it, and
 //! every widget's Part of the Bar, which the command line's `widget` sets.
 
-use super::areas::{AREAS, Check, Control, Row, Slider, clock_hours, clock_time};
+use super::areas::{AREAS, Check, Control, Row, Slider, clock_hours};
 use super::field::{escape, unescape};
 use super::paints::{self, BACKGROUNDS};
 use super::search::{UNDER, place};
@@ -35,7 +35,7 @@ enum Takes {
     Number(Slider),
     /// A time of day, as "HH:MM", which its slider holds in hours after
     /// midnight: typed as the settings file writes it, not as 7.5.
-    Time,
+    Time(Slider),
     Switch,
     /// Each option by the word the window shows and the value the settings
     /// write.
@@ -94,7 +94,7 @@ pub fn offer(config: &Config, changes: &Changes) -> Vec<Offer> {
                     };
                     let value = (row.get)(config);
                     let now = match takes {
-                        Takes::Time => config::time_text(clock_time(value.number())),
+                        Takes::Time(s) => s.show(value.number()),
                         _ => typed(&value),
                     };
                     all.push(Offer {
@@ -138,7 +138,7 @@ pub fn widgets(config: &Config) -> Vec<Widget> {
 
 fn takes(row: &Row) -> Option<Takes> {
     Some(match row.control {
-        Control::Slider(s) if s.clock => Takes::Time,
+        Control::Slider(s) if s.clock => Takes::Time(s),
         Control::Slider(s) => Takes::Number(s),
         Control::Toggle => Takes::Switch,
         Control::Choice(_) | Control::Colors(_) | Control::Presets(_) => {
@@ -237,7 +237,7 @@ impl Offer {
                 let zero = s.zero.map_or(String::new(), |z| format!(", 0 for {z}"));
                 format!("From {} to {}{unit}{zero}", number(s.min), number(s.max))
             }
-            Takes::Time => "A time of day as HH:MM".into(),
+            Takes::Time(_) => "A time of day as HH:MM".into(),
             Takes::Switch => "On or off".into(),
             Takes::Options(options) => {
                 let values: Vec<&str> = options.iter().map(|(_, v)| *v).collect();
@@ -273,7 +273,7 @@ impl Offer {
             vec![entry(&self.now, self.value.clone(), about)]
         };
         match &self.takes {
-            Takes::Number(_) | Takes::Time | Takes::Text(_) if typed.is_empty() => current(),
+            Takes::Number(_) | Takes::Time(_) | Takes::Text(_) if typed.is_empty() => current(),
             Takes::Number(s) => match self.read(typed) {
                 Ok(v) => {
                     let n = v.number();
@@ -288,9 +288,9 @@ impl Offer {
                 // the range, rather than a list gone empty under the typing.
                 Err(_) => current(),
             },
-            Takes::Time => match self.read(typed) {
+            Takes::Time(s) => match self.read(typed) {
                 Ok(v) => {
-                    let shown = config::time_text(clock_time(v.number()));
+                    let shown = s.show(v.number());
                     vec![entry(typed, v, shown)]
                 }
                 Err(_) => current(),
@@ -362,7 +362,7 @@ impl Offer {
                     wrong()
                 }
             }
-            Takes::Time => match config::parse_time(text) {
+            Takes::Time(_) => match config::parse_time(text) {
                 Some(t) => Ok(Value::Number(clock_hours(t))),
                 None => wrong(),
             },
