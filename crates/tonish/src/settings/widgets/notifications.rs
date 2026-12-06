@@ -8,7 +8,7 @@ use super::super::areas::{
 };
 use super::look::look_group;
 use crate::changes::Value;
-use crate::config::{NotificationsFrom, Rule};
+use crate::config::{self, Config, Drains, NotificationsFrom, Rule, TimeLeft};
 use crate::widgets::notifications::{dnd, server};
 
 const FROM: &[(&str, &str)] = &[
@@ -52,6 +52,63 @@ fn rule_text(r: Rule) -> &'static str {
         Rule::Quietly => "quietly",
         Rule::Never => "never",
     }
+}
+
+const LOOKS: &[(&str, &str)] = &[
+    ("Line", "line"),
+    ("Pill", "pill"),
+    ("Edge", "edge"),
+    ("Soft", "soft"),
+    ("Glow", "glow"),
+    ("Rim", "rim"),
+];
+
+fn time_left_look(v: &Value) -> TimeLeft {
+    match v.text() {
+        "line" => TimeLeft::Line,
+        "pill" => TimeLeft::Pill,
+        "soft" => TimeLeft::Soft,
+        "glow" => TimeLeft::Glow,
+        "rim" => TimeLeft::Rim,
+        _ => TimeLeft::Edge,
+    }
+}
+
+fn time_left_look_text(l: TimeLeft) -> &'static str {
+    match l {
+        TimeLeft::Line => "line",
+        TimeLeft::Pill => "pill",
+        TimeLeft::Edge => "edge",
+        TimeLeft::Soft => "soft",
+        TimeLeft::Glow => "glow",
+        TimeLeft::Rim => "rim",
+    }
+}
+
+const DRAINS: &[(&str, &str)] = &[("Start", "start"), ("Middle", "middle"), ("End", "end")];
+
+fn drains(v: &Value) -> Drains {
+    match v.text() {
+        "middle" => Drains::Middle,
+        "end" => Drains::End,
+        _ => Drains::Start,
+    }
+}
+
+fn drains_text(d: Drains) -> &'static str {
+    match d {
+        Drains::Start => "start",
+        Drains::Middle => "middle",
+        Drains::End => "end",
+    }
+}
+
+/// Whether the rows that shape the line draining along a notification's
+/// lower edge apply: while tonish shows the notifications, and the line
+/// drains on them. Look and Thickness shape a critical one's line too,
+/// which shows with `show` off, so they keep to `serve` alone.
+fn time_left_shows(c: &Config) -> bool {
+    c.notifications.serve && c.notifications.time_left.show
 }
 
 pub(in crate::settings) const GROUPS: &[Group] = &[
@@ -175,13 +232,79 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
                 get: |c| Value::Bool(c.notifications.pictures),
             },
             Row {
-                path: "notifications.time_left",
+                path: "notifications.time_left.show",
                 about: "A line along the bottom that drains as it goes.",
                 when: None,
-                set: |c, v| c.notifications.time_left = *v == Value::Bool(true),
+                set: |c, v| c.notifications.time_left.show = *v == Value::Bool(true),
                 label: "Time Left",
                 control: Control::Toggle,
-                get: |c| Value::Bool(c.notifications.time_left),
+                get: |c| Value::Bool(c.notifications.time_left.show),
+            },
+            Row {
+                path: "notifications.time_left.look",
+                about: "",
+                when: Some(|c| c.notifications.serve),
+                set: |c, v| c.notifications.time_left.look = time_left_look(v),
+                label: "Look",
+                control: Control::Choice(LOOKS),
+                get: |c| Value::Text(time_left_look_text(c.notifications.time_left.look).into()),
+            },
+            Row {
+                path: "notifications.time_left.color",
+                about: "",
+                when: Some(time_left_shows),
+                set: |c, v| {
+                    c.notifications.time_left.color =
+                        config::parse_paint(v.text()).unwrap_or(c.notifications.time_left.color)
+                },
+                label: "Colour",
+                control: Control::Paint("accent"),
+                get: |c| Value::Text(config::paint_text(c.notifications.time_left.color)),
+            },
+            Row {
+                path: "notifications.time_left.strength",
+                about: "",
+                when: Some(time_left_shows),
+                set: |c, v| c.notifications.time_left.strength = v.number(),
+                label: "Strength",
+                control: slider(10.0, 100.0, 5.0, "%"),
+                get: |c| Value::Number(c.notifications.time_left.strength),
+            },
+            Row {
+                path: "notifications.time_left.thickness",
+                about: "Times the look's own thickness.",
+                when: Some(|c| c.notifications.serve),
+                set: |c, v| c.notifications.time_left.thickness = v.number(),
+                label: "Thickness",
+                control: slider(0.5, 3.0, 0.05, "×"),
+                get: |c| Value::Number(c.notifications.time_left.thickness),
+            },
+            Row {
+                path: "notifications.time_left.track",
+                about: "A faint line under it where the time has gone. Pill always has one.",
+                when: Some(time_left_shows),
+                set: |c, v| c.notifications.time_left.track = *v == Value::Bool(true),
+                label: "Track",
+                control: Control::Toggle,
+                get: |c| Value::Bool(c.notifications.time_left.track),
+            },
+            Row {
+                path: "notifications.time_left.drains",
+                about: "",
+                when: Some(time_left_shows),
+                set: |c, v| c.notifications.time_left.drains = drains(v),
+                label: "Drains Toward",
+                control: Control::Choice(DRAINS),
+                get: |c| Value::Text(drains_text(c.notifications.time_left.drains).into()),
+            },
+            Row {
+                path: "notifications.time_left.warn",
+                about: "Its colour turns to the scheme's alert as its last 30 % goes.",
+                when: Some(time_left_shows),
+                set: |c, v| c.notifications.time_left.warn = *v == Value::Bool(true),
+                label: "Warns at the End",
+                control: Control::Toggle,
+                get: |c| Value::Bool(c.notifications.time_left.warn),
             },
         ],
     },

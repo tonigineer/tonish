@@ -17,8 +17,9 @@ use engine::{Anchor, Layer, Side, SurfaceSpec};
 use renderer::{Bitmap, Point, Rgba, RoundedRect, Scene, Window};
 
 use super::server::{Notification, Picture, Timeout, Urgency};
-use super::{draw_icon, initial};
-use crate::config::{Config, Motion, Paint};
+use super::time_left::{self, Bottom, Card, Corner, Fill};
+use super::{TRACK, draw_icon, initial};
+use crate::config::{Config, Motion, NotificationsTimeLeft, Paint};
 use crate::fonts::{self, Family, Fonts};
 use crate::hang::Edges;
 use crate::icons::symbols::Symbol;
@@ -38,7 +39,7 @@ use crate::widgets::{Align, Pen, grown};
 /// name's size; and the summary's and the body's size and line.
 const PAD: f32 = 14.0;
 const TOP: f32 = 12.0;
-const BOTTOM: f32 = 12.0;
+pub(super) const BOTTOM: f32 = 12.0;
 const HEAD: f32 = 16.0;
 const UNDER_HEAD: f32 = 7.0;
 const NAME: f32 = 10.5;
@@ -53,12 +54,9 @@ const PICTURE_GAP: f32 = 12.0;
 const PROGRESS: (f32, f32) = (10.0, 4.0);
 const ACTIONS: (f32, f32, f32) = (10.0, 26.0, 6.0);
 const MOST_ACTIONS: usize = 3;
-/// The ×'s side, the "+N more" pill's row and the pill's height, and the
-/// lines along a section's lower edge: its time's and a critical one's.
+/// The ×'s side, and the "+N more" pill's row and the pill's height.
 const CLOSE: f32 = 14.0;
 const MORE: (f32, f32) = (34.0, 22.0);
-const TIME_LINE: f32 = 1.5;
-const CRITICAL_LINE: f32 = 2.0;
 /// At the shipped size, the room between the column and the cards it moves
 /// out of the way of.
 const APART: f32 = 8.0;
@@ -89,7 +87,7 @@ pub(crate) struct Look {
     /// The most lines of a body that show.
     lines: usize,
     pictures: bool,
-    time_left: bool,
+    time_left: NotificationsTimeLeft,
 }
 
 impl Look {
@@ -388,7 +386,7 @@ impl Column {
     /// Whether a section shows its time draining, which takes frames of
     /// its own, fewer than a motion does.
     pub(crate) fn draining(&self) -> bool {
-        self.look.time_left
+        self.look.time_left.show
             && self.held.is_none()
             && (self.sections.iter()).any(|s| s.lasts.is_some() && s.spring.value > 0.0)
     }
@@ -669,19 +667,65 @@ impl Hang {
         }
     }
 
+    /// The card round `fill`, with the corners `e` of the whole shape
+    /// ([`Edges::outside`]), where its lower edge on the monitor is its
+    /// own: along a bar on the top, its far side; down a side bar, its end,
+    /// which curves out into the bar; free of the bar, wherever that is.
+    /// Along a bar on the bottom, the bar lies under its lower edge.
+    fn card(&self, fill: Fill, e: Edges) -> Option<Card> {
+        if !self.owns_lower_edge() {
+            return None;
+        }
+        let side = self.edge.side;
+        let radii = fill.radii();
+        let [left, right] = [Corner::Round(radii[3]), Corner::Round(radii[2])];
+        let into = Corner::Into(e.inverse_radius + e.border);
+        let corners = match (side, self.free) {
+            (Side::Right, false) => [into, right],
+            (Side::Left, false) => [left, into],
+            _ => [left, right],
+        };
+        Some(Card { fill, corners })
+    }
+
+    /// Whether the column's lower edge on the monitor is its own, rather
+    /// than the bar's, as it is along a bar on the bottom.
+    fn owns_lower_edge(&self) -> bool {
+        self.free || self.edge.side != Side::Above
+    }
+
     /// The surface's box on the monitor, at the column's depth at rest:
     /// the column, its line round it, its concave corners beside it along
     /// the bar, and the bar's line it covers where they join.
     fn surface_box(&self, look: &Look, rest: f32) -> [Point; 2] {
         let (s, w, o) = (self.start, look.width(), self.edge.overlap);
         let (inv, b) = (look.beside(), look.border);
+        // Its time's line may lie outside its fill, round its lower edge on
+        // the monitor, as its own line does. Room for it anywhere else would
+        // take the clicks of the window under the surface, and over the bar,
+        // the bar's: down a side bar, the line ends at the bar.
+        let past = time_left::outside(&look.time_left);
+        let out = |by: f32, reaches: bool| if reaches { by.max(past) } else { by };
         // Free of the bar, its line runs across its top too.
+        let near = o.max(b);
         let rect = if self.flat() {
-            self.edge
-                .rect((s - inv, -o.max(b)), (s + w + inv, rest + b))
+            // Its lower edge: the near side over a bar on the bottom, the far
+            // one under a bar on the top.
+            let own = self.owns_lower_edge();
+            let [near_side, far_side] = match self.edge.side {
+                Side::Above => [own, false],
+                _ => [false, own],
+            };
+            let inv = out(inv, own);
+            self.edge.rect(
+                (s - inv, -out(near, near_side)),
+                (s + w + inv, rest + out(b, far_side)),
+            )
         } else {
-            self.edge
-                .rect((s - inv, -o.max(b)), (s + rest + inv, w + b))
+            self.edge.rect(
+                (s - inv, -near),
+                (s + rest + out(inv, true), w + out(b, true)),
+            )
         };
         landing::covering(rect, look.zoom)
     }
@@ -844,23 +888,50 @@ pub(crate) fn draw(
     let look = &column.look;
     let hang = local(column, hang, size);
     let deep = column.depth();
-    let e = hang.edges(look, deep).outside();
+    let fitted = hang.edges(look, deep);
+    let e = fitted.outside();
     let outline = e.line_color(pen.theme);
-    if hang.free {
+    let card = if hang.free {
         // Touching no edge, it has its line all round, as a pinned panel has.
         let rect = hang.stack(look, 0.0, deep);
         let side = hang.edge.side;
-        let rect = crate::hang::grown(rect, side, false, e.border);
-        crate::hang::draw(scene, rect, side, false, e, 0.0, fill, outline);
+        let grown = crate::hang::grown(rect, side, false, e.border);
+        crate::hang::draw(scene, grown, side, false, e, 0.0, fill, outline);
+        Fill::Box {
+            rect,
+            radii: fitted.radii,
+        }
     } else {
         let badge = hang.badge(look, deep, &e);
         let cover = -hang.edge.overlap;
         badge.draw(scene, &hang.edge, e.border, cover, fill, outline);
-    }
+        Fill::Badge {
+            badge,
+            edge: hang.edge,
+            inset: e.border,
+            cover,
+        }
+    };
+    let card = hang.card(card, e);
+    let [_, end] = hang.stack(look, 0.0, deep);
+    let tops = tops(column);
+    let mut shown = (tops.iter().enumerate())
+        .filter(|(_, (_, shows))| *shows > 0.0)
+        .map(|(i, _)| i);
+    // The section whose lower edge is the card's: up from a bar on the
+    // bottom, the first; down the monitor, the last, unless the "+N more"
+    // row lies under it.
+    let lowest = if hang.edge.side == Side::Above {
+        shown.next()
+    } else if column.more.value <= 0.0 {
+        shown.next_back()
+    } else {
+        None
+    };
     let lit = (column.pointer).and_then(|at| hit_on(column, &hang, at));
     let clock = column.held.unwrap_or(now);
     let mut y = 0.0;
-    for (i, (s, (top, shows))) in column.sections.iter().zip(tops(column)).enumerate() {
+    for (i, (s, &(top, shows))) in column.sections.iter().zip(&tops).enumerate() {
         y = top + shows;
         let fade = smoothstep(DROP_TEXT.0, DROP_TEXT.1, s.spring.value);
         if shows <= 0.0 || fade <= 0.0 {
@@ -874,6 +945,23 @@ pub(crate) fn draw(
         }
         draw_section(scene, pen, s, look, p0, fade, lit, clock);
         scene.set_window(before);
+        let g = |v| look.g(v);
+        let lower = p0.y + s.height;
+        // As the lowest bounces out past its height, the card's lower edge
+        // lies below its own, and its line runs along the card's. Closing
+        // up, its own lies below the card's, out of its window.
+        let free = card.filter(|_| lowest == Some(i) && lower <= end.y + 0.5);
+        let place = time_left::Place {
+            rect: [
+                p0,
+                Point::new(p0.x + g(look.across), free.map_or(lower, |_| end.y)),
+            ],
+            inset: (p0.x + g(PAD), p0.x + g(look.across - PAD)),
+            window,
+            em: look.em,
+            bottom: free.map_or(Bottom::Inner, Bottom::Free),
+        };
+        draw_time_left(scene, pen, s, look, &place, fade, clock);
     }
     let waiting = column.waiting();
     let fade = smoothstep(DROP_TEXT.0, DROP_TEXT.1, column.more.value);
@@ -926,8 +1014,7 @@ fn draw_section(
     let g = |v| look.g(v);
     let at = |x: f32, y: f32| Point::new(p0.x + x, p0.y + y);
     let n = &s.note;
-    // Low urgency is drawn faint rather than shorter lived.
-    let strength = fade * if n.urgency == Urgency::Low { 0.7 } else { 1.0 };
+    let strength = strength(n, fade);
     let ink = |a: f32| t.on_surface.alpha(a * strength);
 
     let middle = g(TOP + HEAD / 2.0);
@@ -992,7 +1079,7 @@ fn draw_section(
             scene,
             room,
             Some(share),
-            ink(0.12),
+            ink(TRACK),
             t.primary.faded(strength),
         );
     }
@@ -1003,30 +1090,37 @@ fn draw_section(
         let lit = lit == Some(Hit::Action(n.id, i));
         draw_button(scene, pen, rect, label, g(10.5), lit, strength);
     }
+}
 
-    // Along its lower edge: what is left of its time, or for a critical
-    // one, the error's colour, as an underlined hover draws its line.
-    let (x0, x1) = (p0.x + g(PAD), p0.x + g(look.across - PAD));
-    let bottom = p0.y + s.height;
-    if n.urgency == Urgency::Critical {
-        scene.push(RoundedRect {
-            p0: Point::new(x0, bottom - CRITICAL_LINE),
-            p1: Point::new(x1, bottom),
-            radii: [CRITICAL_LINE / 2.0; 4],
-            color: t.bad.faded(fade),
-        });
-    } else if let (true, Some(until), Some(lasts)) = (look.time_left, s.until, s.lasts) {
+/// How strong section `n` is drawn, as far as `fade` has brought it in:
+/// low urgency is drawn faint rather than shorter lived.
+fn strength(n: &Notification, fade: f32) -> f32 {
+    fade * if n.urgency == Urgency::Low { 0.7 } else { 1.0 }
+}
+
+/// Along the lower edge of section `s`, at `place`: what is left of its
+/// time at `now`, or for a critical one, its line full and still. One that
+/// is not critical and stays until it is closed has none.
+fn draw_time_left(
+    scene: &mut Scene,
+    pen: &Pen,
+    s: &Section,
+    look: &Look,
+    place: &time_left::Place,
+    fade: f32,
+    now: Instant,
+) {
+    let n = &s.note;
+    let share = if n.urgency == Urgency::Critical {
+        None
+    } else if let (Some(until), Some(lasts)) = (s.until, s.lasts) {
         let left = until.saturating_duration_since(now).as_secs_f32();
-        let share = (left / lasts.as_secs_f32().max(0.001)).clamp(0.0, 1.0);
-        if share > 0.0 {
-            scene.push(RoundedRect {
-                p0: Point::new(x0, bottom - TIME_LINE),
-                p1: Point::new(x0 + (x1 - x0) * share, bottom),
-                radii: [TIME_LINE / 2.0; 4],
-                color: t.primary.alpha(0.45 * strength),
-            });
-        }
-    }
+        Some((left / lasts.as_secs_f32().max(0.001)).clamp(0.0, 1.0))
+    } else {
+        return;
+    };
+    let strength = strength(n, fade);
+    time_left::draw(scene, pen, &look.time_left, place, share, strength);
 }
 
 /// A picture in `rect`, at the size it shows at, or the app's initial
@@ -1119,6 +1213,7 @@ mod tests {
     use renderer::snapshot::Picture as Snapshot;
 
     use super::*;
+    use crate::config::{Drains, TimeLeft};
     use crate::icons::pixels::{Format, Pixels};
     use crate::icons::symbols::drawn;
     use crate::testing::{self, with_pen};
@@ -1479,7 +1574,7 @@ mod tests {
     #[test]
     fn without_time_left_no_line_drains() {
         let theme = Theme::builtin();
-        let config = with(|n| n.time_left = false);
+        let config = with(|n| n.time_left.show = false);
         let bottom = |n: Notification| {
             let (c, hang) = column_in(&config, vec![n]);
             let (scene, size, _) = painted(&c, &hang, theme.surface);
@@ -1731,5 +1826,287 @@ mod tests {
         assert!(near(a.y, second.y, 1.0) && b.y - a.y <= 3.0, "{a:?} {b:?}");
         assert!(near(a.x - second.x, PAD, 1.5) && near(b.x - second.x, c.look.width() - PAD, 1.5));
         assert_eq!(c.ids(), [2, 1], "the newest at the top");
+    }
+
+    /// The line along its lower edge, opaque magenta at full strength, in
+    /// `look`, draining toward `drains`.
+    fn magenta(look: TimeLeft, drains: Drains) -> NotificationsTimeLeft {
+        NotificationsTimeLeft {
+            look,
+            drains,
+            color: Paint::Own(Rgba::from_hex(0xff00ff, 1.0)),
+            strength: 100.0,
+            ..Config::default().notifications.time_left
+        }
+    }
+
+    /// What the column hanging as `hang` says draws in `fill`, with
+    /// `share` of its first section's time left, with a pen at `scale`,
+    /// and the size of its surface.
+    fn scene_at(
+        c: &Column,
+        hang: &Hang,
+        fill: Rgba,
+        share: f32,
+        scale: f32,
+    ) -> (Scene, (f32, f32)) {
+        let spec = surface(c, hang);
+        let size = (spec.size.0 as f32, spec.size.1 as f32);
+        let s = &c.sections[0];
+        let now = s.until.unwrap() - s.lasts.unwrap().mul_f32(share);
+        let scene = with_pen(|pen| {
+            pen.scale = scale;
+            let mut scene = Scene::new();
+            draw(&mut scene, pen, c, hang, size, fill, now);
+            scene
+        });
+        (scene, size)
+    }
+
+    /// What the CPU draws of [`scene_at`] at `scale`, and where the column
+    /// hangs on its surface.
+    fn drawn_at(c: &Column, hang: &Hang, fill: Rgba, share: f32, scale: f32) -> (Snapshot, Hang) {
+        let (scene, size) = scene_at(c, hang, fill, share, scale);
+        (
+            Snapshot::paint(size, scale, &scene.shapes),
+            local(c, hang, size),
+        )
+    }
+
+    /// The hangs the line's corners are tested on: from a bar along the
+    /// top, down a bar on either side, above a bar along the bottom, and
+    /// free of the bar under a card and over one.
+    fn hangs(c: &Column, top: Hang) -> [Hang; 6] {
+        let along = |side, edge, middle| {
+            let edge = Edge {
+                side,
+                edge,
+                straight: (0.0, if side == Side::Above { 1920.0 } else { 1080.0 }),
+                ..top.edge
+            };
+            Hang::round(edge, middle, &c.look, c.rest())
+        };
+        let above = along(Side::Above, 1036.0, 960.0);
+        [
+            top,
+            along(Side::Right, 44.0, 300.0),
+            along(Side::Left, 1876.0, 300.0),
+            above,
+            top.below(80.0),
+            above.below(80.0),
+        ]
+    }
+
+    /// The pixels, by their place in `with`, where it differs from
+    /// `without`, which is as large.
+    fn changed(with: &Snapshot, without: &Snapshot) -> Vec<(usize, usize)> {
+        let w = with.w as usize;
+        let [a, b] = [with, without].map(|p| p.px.as_chunks::<4>().0);
+        (a.iter().zip(b).enumerate())
+            .filter(|(_, (a, b))| a != b)
+            .map(|(i, _)| (i % w, i / w))
+            .collect()
+    }
+
+    /// Whether `p` covers any pixel at all no more than `out` pixels from
+    /// `(x, y)`, across or down.
+    fn covered_near(p: &Snapshot, (x, y): (usize, usize), out: usize) -> bool {
+        let (w, h) = (p.w as usize, p.h as usize);
+        let (xs, ys) = (
+            x.saturating_sub(out)..=(x + out).min(w - 1),
+            y.saturating_sub(out)..=(y + out).min(h - 1),
+        );
+        xs.into_iter()
+            .any(|x| ys.clone().any(|y| testing::at(&p.px, w, (x, y))[3] > 0))
+    }
+
+    /// Wherever its round end is on the way, past the corner too, Edge
+    /// colours only what the card covers, and Rim no more than its own
+    /// width out from it: from a bar along the top, down either side,
+    /// above a bar along the bottom and free of the bar, at the shipped
+    /// size and zoomed, and as the section bounces out past its height.
+    #[test]
+    fn edge_and_rim_keep_to_the_card_s_corners() {
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        let (mut c, top) = column(vec![note(1, "Hi")]);
+        for hang in hangs(&c, top) {
+            for look in [TimeLeft::Edge, TimeLeft::Rim] {
+                for spring in [1.0, 1.02, 1.05] {
+                    c.sections[0].spring.value = spring;
+                    for drains in [Drains::Start, Drains::Middle, Drains::End] {
+                        c.look.time_left = magenta(look, drains);
+                        for scale in [1.0, 1.25] {
+                            for share in [0.999, 0.985, 0.97, 0.5] {
+                                let case = format!(
+                                    "{:?}, free: {}, {look:?}, {spring}, {drains:?}, {share} at {scale}",
+                                    hang.edge.side, hang.free
+                                );
+                                c.look.time_left.show = true;
+                                let (with, _) = drawn_at(&c, &hang, fill, share, scale);
+                                c.look.time_left.show = false;
+                                let (without, _) = drawn_at(&c, &hang, fill, share, scale);
+                                let changed = changed(&with, &without);
+                                // Bouncing out, the card's lower edge may lie
+                                // past the surface, which is as deep as the
+                                // column at rest.
+                                assert!(!changed.is_empty() || spring > 1.0, "{case}");
+                                // Rim's own width, and a pixel and a half for
+                                // the edges both antialias.
+                                let out = match look {
+                                    TimeLeft::Rim => time_left::outside(&c.look.time_left) + 1.5,
+                                    _ => 0.0,
+                                };
+                                let out = (out * scale).ceil() as usize;
+                                for at in changed {
+                                    assert!(covered_near(&without, at, out), "{at:?}: {case}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Round the card's lower edge, from the bar along the top, down a
+    /// side, and free of the bar, under a card and over one: nothing the
+    /// card's fill covers whole changes, and the line shows just below its
+    /// lower edge.
+    #[test]
+    fn rim_lies_outside_the_fill() {
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        let (mut c, top) = column(vec![note(1, "Hi")]);
+        c.look.time_left = magenta(TimeLeft::Rim, Drains::Start);
+        let [top, side, _, _, under, over] = hangs(&c, top);
+        for hang in [top, side, under, over] {
+            let case = format!("{:?}, free: {}", hang.edge.side, hang.free);
+            c.look.time_left.show = true;
+            let (with, on) = drawn_at(&c, &hang, fill, 0.6, 1.0);
+            c.look.time_left.show = false;
+            let (without, _) = drawn_at(&c, &hang, fill, 0.6, 1.0);
+            for (x, y) in changed(&with, &without) {
+                let under = testing::at(&without.px, without.w as usize, (x, y));
+                assert!(under[3] < 255, "({x}, {y}): {case}");
+            }
+            let [p0, end] = on.stack(&c.look, 0.0, c.depth());
+            let below = Point::new(p0.x + (end.x - p0.x) * 0.3, end.y + 1.5);
+            assert_eq!(pixel(&with, below), [255, 0, 255], "{below:?}, {case}");
+        }
+    }
+
+    /// Rim's room on the surface lies round the card's lower edge alone:
+    /// never above the column, over the bar, nor along a bar on the bottom,
+    /// which lies under that edge; below it where the edge is the card's
+    /// own, across the monitor.
+    #[test]
+    fn rim_takes_room_round_the_card_s_lower_edge_alone() {
+        let (mut c, top) = column(vec![note(1, "Hi")]);
+        for hang in hangs(&c, top) {
+            let case = format!("{:?}, free: {}", hang.edge.side, hang.free);
+            c.look.time_left = magenta(TimeLeft::Line, Drains::Start);
+            let [a0, a1] = hang.surface_box(&c.look, c.rest());
+            c.look.time_left.look = TimeLeft::Rim;
+            c.look.time_left.thickness = 3.0;
+            let [b0, b1] = hang.surface_box(&c.look, c.rest());
+            assert_eq!(b0.y, a0.y, "{case}");
+            match (hang.edge.side, hang.free) {
+                (Side::Right, _) => assert_eq!(b0.x, a0.x, "{case}"),
+                (Side::Left, _) => assert_eq!(b1.x, a1.x, "{case}"),
+                (Side::Above, false) => assert_eq!([b0, b1], [a0, a1], "{case}"),
+                _ => assert!(b1.y > a1.y, "{case}"),
+            }
+        }
+    }
+
+    /// Where another section lies under a section, its line runs out to
+    /// both its sides, square, Rim's as Edge's, as the card has no corner
+    /// there; the last section's keeps inside the card's corners.
+    #[test]
+    fn above_another_section_edge_runs_square_and_rim_as_edge() {
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        let (mut c, hang) = column(vec![note(1, "Hi"), note(2, "Again")]);
+        for look in [TimeLeft::Edge, TimeLeft::Rim] {
+            c.look.time_left = magenta(look, Drains::Start);
+            let (p, on) = drawn_at(&c, &hang, fill, 1.0, 1.0);
+            let [p0, end] = on.stack(&c.look, 0.0, c.depth());
+            let upper = p0.y + c.sections[0].height;
+            for x in [p0.x + 0.5, end.x - 0.5] {
+                let at = Point::new(x, upper - 1.5);
+                assert_eq!(pixel(&p, at), [255, 0, 255], "{look:?}, {at:?}");
+                let corner = Point::new(x, end.y - 1.5);
+                assert_ne!(pixel(&p, corner), [255, 0, 255], "{look:?}, {corner:?}");
+            }
+        }
+    }
+
+    /// In a translucent colour, along the middle of the band from its
+    /// fixed end to where its round end starts to curve, at scales whose
+    /// pixels fall between the logical ones too: the two meet on a whole
+    /// pixel rather than both antialiasing the one they share.
+    #[test]
+    fn edge_shows_no_seam_where_its_round_end_meets_it() {
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        let (c, hang) = column(vec![note(1, "Hi")]);
+        assert_eq!(c.look.time_left.look, TimeLeft::Edge);
+        assert!(c.look.time_left.strength < 100.0);
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let (p, on) = drawn_at(&c, &hang, fill, 0.5, scale);
+            let [p0, end] = on.stack(&c.look, 0.0, c.depth());
+            let middle = end.y - 1.5;
+            let moving = p0.x + (end.x - p0.x) * 0.5;
+            let y = (middle * scale) as usize;
+            let from = ((p0.x + 20.0) * scale) as usize;
+            let to = ((moving - 2.0) * scale) as usize;
+            let first = testing::at(&p.px, p.w as usize, (from, y));
+            assert_ne!(first, [20, 160, 90, 255], "the band at {scale}");
+            for x in from..to {
+                let px = testing::at(&p.px, p.w as usize, (x, y));
+                assert!(
+                    testing::near(px, first, 1),
+                    "({x}, {y}) at {scale}: {px:?}, {first:?}"
+                );
+            }
+        }
+    }
+
+    /// Every shape the column draws in each look has a distance, text or
+    /// pixels the GPU draws, so that it stays on the GPU as its time
+    /// drains: on every hang, its round ends on the way or in the corners,
+    /// above another section, and critical.
+    #[test]
+    fn every_look_is_drawn_on_the_gpu() {
+        let mut critical = staying(1, "Disk full");
+        critical.urgency = Urgency::Critical;
+        for (mut c, top) in [
+            column(vec![note(2, "Hi")]),
+            column(vec![critical, note(2, "Hi")]),
+        ] {
+            for hang in hangs(&c, top) {
+                for look in [
+                    TimeLeft::Line,
+                    TimeLeft::Pill,
+                    TimeLeft::Edge,
+                    TimeLeft::Soft,
+                    TimeLeft::Glow,
+                    TimeLeft::Rim,
+                ] {
+                    for drains in [Drains::Start, Drains::Middle, Drains::End] {
+                        c.look.time_left = NotificationsTimeLeft {
+                            track: true,
+                            ..magenta(look, drains)
+                        };
+                        for share in [0.995, 0.5] {
+                            let (scene, _) =
+                                scene_at(&c, &hang, Theme::builtin().surface, share, 1.0);
+                            let drawn = (scene.shapes.iter()).all(|s| {
+                                s.sdf().is_some() || s.coverage().is_some() || s.pixels().is_some()
+                            });
+                            let case = format!("{look:?}, {drains:?}, {:?}", hang.edge.side);
+                            assert!(drawn, "{case}");
+                        }
+                    }
+                }
+            }
+        }
     }
 }

@@ -830,9 +830,48 @@ local settings: Settings = {
         -- beside the text.
         pictures = true,
 
-        -- A line along a notification's lower edge that drains as its time
-        -- goes.
-        time_left = true,
+        -- The line along a notification's lower edge that drains as its
+        -- time goes. A critical one, which stays until you close it, has it
+        -- full and still in the colour scheme's bad colour, even with `show`
+        -- off.
+        time_left = {
+            show = true,
+
+            -- TimeLeft.Line, thin, on the edge; TimeLeft.Pill, lifted off
+            -- the edge on a faint track; TimeLeft.Edge, a band along the
+            -- whole edge, filling the corner at the end it drains toward
+            -- and rounding down onto the edge at the end that moves;
+            -- TimeLeft.Soft, thin, its ends fading; TimeLeft.Glow, thin
+            -- under a soft halo of its colour; or TimeLeft.Rim, the
+            -- notification's own outline, thick round its lower corners.
+            look = TimeLeft.Edge,
+
+            -- Its colour: the colour scheme's accent, "scheme"; another of
+            -- the scheme's by its word, which follows the scheme as it
+            -- changes: "accent", "second", "alert", "good", "bad" or
+            -- "text"; or one of its own, "#rrggbb".
+            color = "scheme",
+
+            -- How strong its colour is, in per cent, from 10 to 100.
+            strength = 45,
+
+            -- How thick it is, from 0.5 to 3 times its look's own
+            -- thickness.
+            thickness = 1,
+
+            -- A faint track under the whole of it, where its time has gone.
+            -- TimeLeft.Pill always has one.
+            track = false,
+
+            -- Where it drains toward: Drains.Start, its end moves toward
+            -- its start; Drains.Middle, both ends move toward its middle;
+            -- or Drains.End, its start moves toward its end.
+            drains = Drains.Start,
+
+            -- Its colour turns to the colour scheme's alert as the last 30 %
+            -- of its time goes.
+            warn = false,
+        },
 
         -- Do not disturb, which the bell's panel, the settings and
         -- `tonish msg notifications dnd` turn on, holds back every

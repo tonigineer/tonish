@@ -628,8 +628,20 @@ pub(crate) fn shadow(scene: &mut Scene, [p0, p1]: [Point; 2], r: f32, strength: 
 /// its ends round. Without a share, the track alone.
 pub(crate) fn draw_meter(
     scene: &mut Scene,
-    [p0, p1]: [Point; 2],
+    room: [Point; 2],
     share: Option<f32>,
+    track: Rgba,
+    color: Rgba,
+) {
+    draw_meter_span(scene, room, share.map(|s| (0.0, s)), track, color);
+}
+
+/// As [`draw_meter`], filled from one share of its length to another, as a
+/// notification's time drains toward its end or its middle.
+pub(crate) fn draw_meter_span(
+    scene: &mut Scene,
+    [p0, p1]: [Point; 2],
+    span: Option<(f32, f32)>,
     track: Rgba,
     color: Rgba,
 ) {
@@ -640,17 +652,33 @@ pub(crate) fn draw_meter(
         radii: [r; 4],
         color: track,
     });
-    if let Some(s) = share.map(|s| s.clamp(0.0, 1.0)).filter(|s| *s > 0.0) {
-        // Never shorter than its own round ends, so that a little shows as
-        // a dot rather than as a sliver.
-        let x = p0.x + ((p1.x - p0.x) * s).max(2.0 * r);
-        scene.push(RoundedRect {
-            p0,
-            p1: Point::new(x.min(p1.x), p1.y),
-            radii: [r; 4],
-            color,
-        });
+    let Some((from, to)) = span
+        .map(|(a, b)| (a.clamp(0.0, 1.0), b.clamp(0.0, 1.0)))
+        .filter(|(a, b)| b > a)
+    else {
+        return;
+    };
+    let w = p1.x - p0.x;
+    let (mut x0, mut x1) = (p0.x + w * from, p0.x + w * to);
+    // Never shorter than its own round ends, so that a little shows as a
+    // dot rather than as a sliver: grown away from an end of the meter it
+    // keeps to, or round its middle.
+    if x1 - x0 < 2.0 * r {
+        if from == 0.0 {
+            x1 = x0 + 2.0 * r;
+        } else if to == 1.0 {
+            x0 = x1 - 2.0 * r;
+        } else {
+            let middle = (x0 + x1) / 2.0;
+            (x0, x1) = (middle - r, middle + r);
+        }
     }
+    scene.push(RoundedRect {
+        p0: Point::new(x0.max(p0.x), p0.y),
+        p1: Point::new(x1.min(p1.x), p1.y),
+        radii: [r; 4],
+        color,
+    });
 }
 
 /// As [`draw_meter`], upright, filled from its bottom. Returns the fill,
@@ -830,6 +858,34 @@ mod tests {
     use crate::panel::Orientation;
     use crate::testing::with_pen;
     use crate::widgets::Fit;
+
+    /// Shorter than its round ends, a fill is a dot rather than a sliver,
+    /// at the end of the meter it keeps to, or round its middle; longer,
+    /// it runs from share to share.
+    #[test]
+    fn a_short_fill_is_a_dot_at_the_end_it_keeps_to_or_round_its_middle() {
+        let room = [Point::new(0.0, 0.0), Point::new(100.0, 4.0)];
+        let fill = |span: (f32, f32)| {
+            let mut scene = Scene::new();
+            let (track, color) = (Rgba::from_hex(0, 0.2), Rgba::from_hex(0xffffff, 1.0));
+            draw_meter_span(&mut scene, room, Some(span), track, color);
+            assert_eq!(scene.shapes.len(), 2);
+            let [p0, p1] = scene.shapes[1].bounds();
+            (p0.x, p1.x)
+        };
+        for (span, want) in [
+            ((0.0, 0.01), (0.0, 4.0)),
+            ((0.99, 1.0), (96.0, 100.0)),
+            ((0.495, 0.505), (48.0, 52.0)),
+            ((0.2, 0.6), (20.0, 60.0)),
+        ] {
+            let (a, b) = fill(span);
+            assert!(
+                (a - want.0).abs() < 0.01 && (b - want.1).abs() < 0.01,
+                "{span:?}: {a} to {b}"
+            );
+        }
+    }
 
     /// Every panel with a band, as wide as the others at every size, with
     /// its button where they have it, level with its title.

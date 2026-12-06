@@ -61,6 +61,8 @@ export type Hold = "off" | "power-saver" | "performance"
 export type Preset = "power-saver" | "balanced" | "performance"
 export type From = "bell" | "middle" | "start" | "end"
 export type Rule = "show" | "quietly" | "never"
+export type TimeLeft = "line" | "pill" | "edge" | "soft" | "glow" | "rim"
+export type Drains = "start" | "middle" | "end"
 export type NzxtCurves = {
     source: Source?,
     liquid: { { number } }?,
@@ -373,7 +375,16 @@ export type Settings = {
         width: number?,
         lines: number?,
         pictures: boolean?,
-        time_left: boolean?,
+        time_left: {
+            show: boolean?,
+            look: TimeLeft?,
+            color: string?,
+            strength: number?,
+            thickness: number?,
+            track: boolean?,
+            drains: Drains?,
+            warn: boolean?,
+        }?,
         dnd: {
             fullscreen: boolean?,
             critical: boolean?,
@@ -739,6 +750,21 @@ declare Rule: {
     Show: Rule,
     Quietly: Rule,
     Never: Rule,
+}
+
+declare TimeLeft: {
+    Line: TimeLeft,
+    Pill: TimeLeft,
+    Edge: TimeLeft,
+    Soft: TimeLeft,
+    Glow: TimeLeft,
+    Rim: TimeLeft,
+}
+
+declare Drains: {
+    Start: Drains,
+    Middle: Drains,
+    End: Drains,
 }
 
 declare Mode: {

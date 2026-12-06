@@ -8,8 +8,8 @@ use std::time::Duration;
 use super::search::search;
 use super::*;
 use crate::config::{
-    self, CountStyle, IndicatorPlace, LineEdge, Paint, Role, SoundFullscreen, SoundLine,
-    TerminalSize, UpdateEnd, UpdateRun,
+    self, CountStyle, Drains, IndicatorPlace, LineEdge, Paint, Role, SoundFullscreen, SoundLine,
+    TerminalSize, TimeLeft, UpdateEnd, UpdateRun,
 };
 use crate::icons::symbols::Symbol;
 use crate::theme::Theme;
@@ -1735,4 +1735,111 @@ fn the_notifications_rows_set_what_they_show() {
     }
     let n = &config.notifications;
     assert_eq!((n.timeout, n.shown, n.history), (8.5, 4.0, 100.0));
+}
+
+/// Under Time Left: each choice's chips set its value, which the row reads
+/// back, so that the chip chosen shows lit; the colour takes the scheme's
+/// words and one of its own; the sliders show their units; the toggles
+/// turn.
+#[test]
+fn the_time_left_rows_set_what_they_show() {
+    let mut config = Config::default();
+    let words = |path: &str| -> Vec<&'static str> {
+        (row(path).control.options().into_iter())
+            .map(|(_, word)| word)
+            .collect()
+    };
+    let look = row("notifications.time_left.look");
+    let looks = [
+        TimeLeft::Line,
+        TimeLeft::Pill,
+        TimeLeft::Edge,
+        TimeLeft::Soft,
+        TimeLeft::Glow,
+        TimeLeft::Rim,
+    ];
+    assert_eq!(
+        words(look.path),
+        ["line", "pill", "edge", "soft", "glow", "rim"]
+    );
+    for (word, want) in words(look.path).into_iter().zip(looks).rev() {
+        (look.set)(&mut config, &Value::Text(word.into()));
+        assert_eq!(config.notifications.time_left.look, want);
+        assert_eq!((look.get)(&config), Value::Text(word.into()));
+    }
+    let drains = row("notifications.time_left.drains");
+    let ways = [Drains::Start, Drains::Middle, Drains::End];
+    assert_eq!(words(drains.path), ["start", "middle", "end"]);
+    for (word, want) in words(drains.path).into_iter().zip(ways).rev() {
+        (drains.set)(&mut config, &Value::Text(word.into()));
+        assert_eq!(config.notifications.time_left.drains, want);
+        assert_eq!((drains.get)(&config), Value::Text(word.into()));
+    }
+    let color = row("notifications.time_left.color");
+    for (text, paint) in [
+        ("good", Paint::Role(Role::Good)),
+        (
+            "#ff3366",
+            Paint::Own(renderer::Rgba::from_hex(0xff3366, 1.0)),
+        ),
+        ("scheme", Paint::Scheme),
+    ] {
+        (color.set)(&mut config, &Value::Text(text.into()));
+        assert_eq!(config.notifications.time_left.color, paint);
+        assert_eq!((color.get)(&config), Value::Text(text.into()));
+    }
+    (color.set)(&mut config, &Value::Text("nonsense".into()));
+    assert_eq!(config.notifications.time_left.color, Paint::Scheme, "kept");
+    for (path, value, shown) in [
+        ("notifications.time_left.strength", 60.0, "60 %"),
+        ("notifications.time_left.thickness", 2.5, "2.50 ×"),
+    ] {
+        let Control::Slider(slider) = row(path).control else {
+            panic!("{path} is no slider");
+        };
+        assert_eq!(slider.show(value), shown, "{path}");
+        (row(path).set)(&mut config, &Value::Number(value));
+        assert_eq!((row(path).get)(&config), Value::Number(value), "{path}");
+    }
+    for (path, set) in [
+        ("notifications.time_left.track", true),
+        ("notifications.time_left.warn", true),
+        ("notifications.time_left.show", false),
+    ] {
+        (row(path).set)(&mut config, &Value::Bool(set));
+        assert_eq!((row(path).get)(&config), Value::Bool(set), "{path}");
+    }
+    let t = &config.notifications.time_left;
+    assert_eq!((t.strength, t.thickness), (60.0, 2.5));
+    assert!(t.track && t.warn && !t.show);
+}
+
+/// While the line is off, those that shape it as it drains; Look and
+/// Thickness stay, as a critical one's line takes them. While another
+/// program shows the notifications, all of them. Time Left itself stays.
+#[test]
+fn the_time_left_rows_hide_while_it_is_off() {
+    let shipped = Config::default();
+    let mut off = shipped.clone();
+    off.notifications.time_left.show = false;
+    let mut elsewhere = shipped.clone();
+    elsewhere.notifications.serve = false;
+    let under: Vec<&Row> = rows()
+        .filter(|r| r.path.starts_with("notifications.time_left."))
+        .collect();
+    assert_eq!(under.len(), 8);
+    let critical = [
+        "notifications.time_left.look",
+        "notifications.time_left.thickness",
+    ];
+    for r in under {
+        if r.path == "notifications.time_left.show" {
+            assert!(r.when.is_none());
+            continue;
+        }
+        let applies = r.when.unwrap();
+        assert!(applies(&shipped), "{}", r.path);
+        assert_eq!(applies(&off), critical.contains(&r.path), "{}", r.path);
+        assert!(!applies(&elsewhere), "{}", r.path);
+    }
 }

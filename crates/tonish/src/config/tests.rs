@@ -237,7 +237,16 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             width: 380.0,
             lines: 2.0,
             pictures: true,
-            time_left: true,
+            time_left: NotificationsTimeLeft {
+                show: true,
+                look: TimeLeft::Edge,
+                color: Paint::Scheme,
+                strength: 45.0,
+                thickness: 1.0,
+                track: false,
+                drains: Drains::Start,
+                warn: false,
+            },
             dnd: NotificationsDnd {
                 fullscreen: true,
                 critical: true,
@@ -789,6 +798,36 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&shipped.get("sound").unwrap()), sound);
     let font = ["family", "size", "weight"];
     assert_eq!(keys(&shipped.get("font").unwrap()), font);
+    let notifications: Table = shipped.get("notifications").unwrap();
+    let showing = [
+        "capsule",
+        "dnd",
+        "from",
+        "history",
+        "lines",
+        "look",
+        "low",
+        "pictures",
+        "serve",
+        "shown",
+        "time_left",
+        "timeout",
+        "width",
+    ];
+    assert_eq!(keys(&notifications), showing);
+    let time_left = [
+        "color",
+        "drains",
+        "look",
+        "show",
+        "strength",
+        "thickness",
+        "track",
+        "warn",
+    ];
+    assert_eq!(keys(&notifications.get("time_left").unwrap()), time_left);
+    let dnd = ["critical", "fullscreen", "morning"];
+    assert_eq!(keys(&notifications.get("dnd").unwrap()), dnd);
     for kind in KINDS.iter().filter(|k| k.name != SPACER) {
         let section: Table = shipped.get(kind.name).unwrap();
         let look: Table = section.get("look").unwrap();
@@ -991,6 +1030,14 @@ fn the_types_name_every_setting_and_constant() {
     }
     for (constant, value) in RULE {
         assert!(TYPES.contains(&format!("{constant}: Rule")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in TIME_LEFT {
+        assert!(TYPES.contains(&format!("{constant}: TimeLeft")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in DRAINS {
+        assert!(TYPES.contains(&format!("{constant}: Drains")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
     // The shell's, which a widget's look takes besides the sets and styles.
@@ -2255,6 +2302,86 @@ fn every_place_to_come_out_from_and_rule_has_a_constant() {
         let text = format!("return {{ notifications = {{ low = Rule.{constant} }} }}");
         assert_eq!(settings(&text).unwrap().notifications.low, rule);
     }
+}
+
+#[test]
+fn every_time_left_look_and_drain_has_a_constant() {
+    let looks = [
+        TimeLeft::Line,
+        TimeLeft::Pill,
+        TimeLeft::Edge,
+        TimeLeft::Soft,
+        TimeLeft::Glow,
+        TimeLeft::Rim,
+    ];
+    let time_left = |text: &str| {
+        let text = format!("return {{ notifications = {{ time_left = {{ {text} }} }} }}");
+        settings(&text).unwrap().notifications.time_left
+    };
+    assert_eq!(TIME_LEFT.len(), looks.len());
+    for ((constant, _), look) in TIME_LEFT.into_iter().zip(looks) {
+        assert_eq!(time_left(&format!("look = TimeLeft.{constant}")).look, look);
+    }
+    let drains = [Drains::Start, Drains::Middle, Drains::End];
+    assert_eq!(DRAINS.len(), drains.len());
+    for ((constant, _), drain) in DRAINS.into_iter().zip(drains) {
+        assert_eq!(
+            time_left(&format!("drains = Drains.{constant}")).drains,
+            drain
+        );
+    }
+}
+
+/// Each of its settings read, those left out as shipped, and its numbers
+/// outside their ranges errors naming them; a switch in its place is an
+/// error too.
+#[test]
+fn time_left_is_a_table_with_its_ranges() {
+    let text = "return { notifications = { time_left = { show = false, look = TimeLeft.Glow, \
+        color = \"good\", strength = 10, thickness = 3, track = true, \
+        drains = Drains.Middle, warn = true } } }";
+    assert_eq!(
+        settings(text).unwrap().notifications.time_left,
+        NotificationsTimeLeft {
+            show: false,
+            look: TimeLeft::Glow,
+            color: Paint::Role(Role::Good),
+            strength: 10.0,
+            thickness: 3.0,
+            track: true,
+            drains: Drains::Middle,
+            warn: true,
+        }
+    );
+    let text = "return { notifications = { time_left = { thickness = 0.5, strength = 100 } } }";
+    assert_eq!(
+        settings(text).unwrap().notifications.time_left,
+        NotificationsTimeLeft {
+            thickness: 0.5,
+            strength: 100.0,
+            ..Config::default().notifications.time_left
+        }
+    );
+    for (key, value, range) in [
+        ("strength", "9", "10 to 100"),
+        ("strength", "101", "10 to 100"),
+        ("thickness", "0.4", "0.5 to 3"),
+        ("thickness", "3.5", "0.5 to 3"),
+    ] {
+        let text = format!("return {{ notifications = {{ time_left = {{ {key} = {value} }} }} }}");
+        let err = settings(&text).unwrap_err();
+        let at = format!("config.luau: notifications.time_left.{key}: ");
+        assert!(err.starts_with(&at), "{err}");
+        assert!(
+            err.contains(&format!("{key} {value} is outside {range}")),
+            "{err}"
+        );
+    }
+    let err = settings("return { notifications = { time_left = true } }").unwrap_err();
+    assert!(
+        err.starts_with("config.luau: notifications.time_left: "),
+        "{err}"
+    );
 }
 
 /// An hour before ten may leave out its 0; anything else names the

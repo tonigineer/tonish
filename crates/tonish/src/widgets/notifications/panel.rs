@@ -18,7 +18,7 @@ use jiff::civil::Time;
 use renderer::{Point, RoundedRect, Scene};
 
 use super::server::{self, Notification, Reason, Serving, Urgency};
-use super::{Bodies, Dnd, Quiet, dnd, dot, draw_icon, set_dnd, until_text};
+use super::{Bodies, Dnd, Quiet, TRACK, dnd, dot, draw_icon, set_dnd, until_text};
 use crate::fonts::{self, Family};
 use crate::icons::symbols::Symbol;
 use crate::looks::{self, Ink};
@@ -553,7 +553,7 @@ impl State {
         if let Some(share) = n.value {
             y += PROGRESS.0;
             let room = [s.at(x(TEXT_X), y), s.at(x(END), y + PROGRESS.1)];
-            let (track, fill) = (s.ink(0.12), s.faded(theme.primary));
+            let (track, fill) = (s.ink(TRACK), s.faded(theme.primary));
             crate::widgets::sheet::draw_meter(s.scene, room, Some(share), track, fill);
         }
         for (i, [x0, x1]) in buttons(n).into_iter().enumerate() {

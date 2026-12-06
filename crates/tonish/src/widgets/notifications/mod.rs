@@ -11,6 +11,7 @@
 pub(crate) mod column;
 mod panel;
 pub(crate) mod server;
+mod time_left;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -34,6 +35,11 @@ pub const NAME: &str = "notifications";
 
 /// Along the bar at the shipped size: the room at either end.
 const ROOM: f32 = 6.0;
+
+/// How strong the faint track is under a notification's progress, on the
+/// column and on the bell's panel, and under its time left, so that the
+/// three look alike.
+const TRACK: f32 = 0.12;
 
 // ── Do not disturb ───────────────────────────────────────────────────────────
 

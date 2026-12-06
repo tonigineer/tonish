@@ -181,6 +181,22 @@ pub(super) const FROM: [(&str, &str); 4] = [
 pub(super) const RULE: [(&str, &str); 3] =
     [("Show", "show"), ("Quietly", "quietly"), ("Never", "never")];
 
+/// The global `TimeLeft`, as [`ORIENTATION`] is `Orientation`, for
+/// [`TimeLeft`].
+pub(super) const TIME_LEFT: [(&str, &str); 6] = [
+    ("Line", "line"),
+    ("Pill", "pill"),
+    ("Edge", "edge"),
+    ("Soft", "soft"),
+    ("Glow", "glow"),
+    ("Rim", "rim"),
+];
+
+/// The global `Drains`, as [`ORIENTATION`] is `Orientation`, for
+/// [`Drains`].
+pub(super) const DRAINS: [(&str, &str); 3] =
+    [("Start", "start"), ("Middle", "middle"), ("End", "end")];
+
 /// The global `Mode`, as [`ORIENTATION`] is `Orientation`, for [`Mode`].
 pub(super) const MODE: [(&str, &str); 3] = [("Auto", "auto"), ("Light", "light"), ("Dark", "dark")];
 
@@ -393,6 +409,8 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     constants(&lua, "Preset", &PRESET)?;
     constants(&lua, "From", &FROM)?;
     constants(&lua, "Rule", &RULE)?;
+    constants(&lua, "TimeLeft", &TIME_LEFT)?;
+    constants(&lua, "Drains", &DRAINS)?;
     lua.sandbox(true)?;
     lua.set_memory_limit(MEMORY)?;
     let started = Instant::now();

@@ -1235,9 +1235,64 @@ pub struct NotificationsSettings {
     pub lines: f32,
     /// The picture an app sends, beside the text.
     pub pictures: bool,
-    /// The line along its lower edge that drains as its time goes.
-    pub time_left: bool,
+    pub time_left: NotificationsTimeLeft,
     pub dnd: NotificationsDnd,
+}
+
+/// The line along a notification's lower edge that drains as its time
+/// goes. A critical one, which stays until it is closed, has it full and
+/// still in the scheme's bad colour, in its `look` and `thickness`, even
+/// while `show` is off.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotificationsTimeLeft {
+    pub show: bool,
+    pub look: TimeLeft,
+    /// The scheme's accent where it has none of its own.
+    #[serde(deserialize_with = "paint")]
+    pub color: Paint,
+    /// How strong its colour is, in per cent.
+    #[serde(deserialize_with = "time_left_strength")]
+    pub strength: f32,
+    /// How thick it is, as a share of its look's own thickness.
+    #[serde(deserialize_with = "time_left_thickness")]
+    pub thickness: f32,
+    /// A faint track under the whole of it, where its time has gone.
+    pub track: bool,
+    pub drains: Drains,
+    /// Its colour turns to the scheme's alert over the last 30 % of its
+    /// time.
+    pub warn: bool,
+}
+
+/// How the line along a notification's lower edge looks: thin, on the
+/// edge; a pill lifted off the edge, on its track; a band along the whole
+/// edge, filling the card's corner at its fixed end and rounding down onto
+/// the edge at its moving one; thin, its ends fading; thin under a halo of
+/// its colour, as the sound's line glows; or the card's own line round its
+/// lower corners, thick.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TimeLeft {
+    Line,
+    Pill,
+    #[default]
+    Edge,
+    Soft,
+    Glow,
+    Rim,
+}
+
+/// Where the line along a notification's lower edge drains toward as its
+/// time goes: its end moves toward its start, both ends toward its middle,
+/// or its start toward its end.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Drains {
+    #[default]
+    Start,
+    Middle,
+    End,
 }
 
 /// What Do not disturb holds back besides itself, and until when the bell
@@ -1304,6 +1359,15 @@ fn notifications_width<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error>
 
 fn notifications_lines<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     within("lines", 1.0, 6.0, f32::deserialize(d)?).map(f32::round)
+}
+
+/// Under 10 %, the line can't be told from the card under it.
+fn time_left_strength<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("strength", 10.0, 100.0, f32::deserialize(d)?)
+}
+
+fn time_left_thickness<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("thickness", 0.5, 3.0, f32::deserialize(d)?)
 }
 
 /// Bluetooth, "bluetooth" in the widget lists: the adapter and its devices.
