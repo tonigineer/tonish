@@ -17,7 +17,7 @@ use renderer::{Point, Rgba, RoundedRect, Scene};
 
 use super::Sound;
 use super::pulse::{self, Audio, Device, Target};
-use crate::config::{Config, IndicatorPlace, LineEdge, Motion, Paint, SoundLine};
+use crate::config::{Animation, Config, IndicatorPlace, LineEdge, Motion, Paint, SoundLine};
 use crate::fonts::{Family, Fonts};
 use crate::hang::Edges;
 use crate::liquid::Edge;
@@ -326,10 +326,11 @@ impl Meter {
 impl Showing {
     /// Coming out on monitor `output` in `form`, its levels' box as
     /// [`Look::measure`] has it, on a monitor `width` wide in tonish's
-    /// pixels, as `config` has the panels come out and how long it stays,
-    /// from `now`. Its meters start at the levels `before` the change and
-    /// ease to the levels `now`: started at the levels now, a single press,
-    /// the most common change, would show the line already at its end.
+    /// pixels, as `anim`, the motion the monitor plays, has the panels come
+    /// out, and staying as long as `config` says, from `now`. Its meters
+    /// start at the levels `before` the change and ease to the levels `now`:
+    /// started at the levels now, a single press, the most common change,
+    /// would show the line already at its end.
     pub(crate) fn new(
         output: OutputId,
         form: Form,
@@ -339,6 +340,7 @@ impl Showing {
         [before, levels]: [&Levels; 2],
         now: Instant,
         config: &Config,
+        anim: &Animation,
     ) -> Self {
         let (look, line) = (Look::new(config), LineLook::new(config));
         let shown = duration(config);
@@ -372,8 +374,8 @@ impl Showing {
             most: look.most,
             line,
             drawn: None,
-            popout: config.animation.popout,
-            fold: config.animation.fold,
+            popout: anim.popout,
+            fold: anim.fold,
             level,
         };
         showing.out();
@@ -381,8 +383,8 @@ impl Showing {
     }
 
     /// As [`Showing::new`], after a change of the output, for a preview in
-    /// the settings. Its monitor is none of the shell's, so it must never
-    /// reach the shell's indicator.
+    /// the settings, which plays the settings' own springs. Its monitor is
+    /// none of the shell's, so it must never reach the shell's indicator.
     pub(crate) fn example(
         form: Form,
         columns: (f32, f32),
@@ -392,7 +394,10 @@ impl Showing {
         config: &Config,
     ) -> Self {
         let (output, changed) = (OutputId(0), Some(Target::Output));
-        Self::new(output, form, changed, columns, width, levels, now, config)
+        let anim = &config.animation;
+        Self::new(
+            output, form, changed, columns, width, levels, now, config, anim,
+        )
     }
 
     /// Aims the meters at `levels`, as the sound was read again while it
@@ -413,16 +418,16 @@ impl Showing {
     }
 
     /// Takes the settings as `config` has them after a change while it
-    /// shows, but for its look and its box, which its surface keeps. Its
-    /// meters aim again at `levels`, the last reading, so that a new `most`
-    /// eases them to their new share, as every change of what they show
-    /// does.
-    pub(crate) fn retune(&mut self, levels: &Levels, config: &Config) {
+    /// shows, but for its look and its box, which its surface keeps, and
+    /// the motion its monitor plays, `anim`. Its meters aim again at
+    /// `levels`, the last reading, so that a new `most` eases them to their
+    /// new share, as every change of what they show does.
+    pub(crate) fn retune(&mut self, levels: &Levels, config: &Config, anim: &Animation) {
         self.most = Look::new(config).most;
         self.shown = duration(config);
         self.level = level_motion(config);
-        self.popout = config.animation.popout;
-        self.fold = config.animation.fold;
+        self.popout = anim.popout;
+        self.fold = anim.fold;
         self.follow(levels);
     }
 
@@ -1625,6 +1630,7 @@ mod tests {
             levels,
             Instant::now(),
             c,
+            &c.animation,
         );
         s.spring = Spring::new(1.0);
         s
@@ -2179,12 +2185,13 @@ mod tests {
             levels,
             start,
             &c,
+            &c.animation,
         );
         assert_eq!(s.until, start + secs(3.0));
         s.again(changed, start + secs(1.0));
         assert_eq!(s.until, start + secs(4.0));
         c.sound.indicator_duration = 0.5;
-        s.retune(&speakers(0.55), &c);
+        s.retune(&speakers(0.55), &c, &c.animation);
         assert_eq!(s.until, start + secs(4.0), "as long as it was to");
         s.again(changed, start + secs(2.0));
         assert_eq!(s.until, start + secs(4.0), "no sooner than it was to");
@@ -2199,7 +2206,8 @@ mod tests {
     fn a_new_most_eases_the_meters_to_their_new_share() {
         let a = audio((0.6, false), (0.8, false));
         let mut s = out(&settings(100.0, 6.0), &a, Form::Columns, None);
-        s.retune(&Levels::of(&a), &settings(150.0, 6.0));
+        let more = settings(150.0, 6.0);
+        s.retune(&Levels::of(&a), &more, &more.animation);
         assert!(near(s.meter(Target::Output).0, 0.6));
         assert!(s.moving());
         let mut figures = Vec::new();
@@ -2231,7 +2239,8 @@ mod tests {
             line(&stiffness(100.0)),
             line(&stiffness(800.0)),
         );
-        retuned.retune(&speakers(0.5), &stiffness(800.0));
+        let stiffer = stiffness(800.0);
+        retuned.retune(&speakers(0.5), &stiffer, &stiffer.animation);
         let moved = |s: &mut Showing| {
             assert!(s.follow(&speakers(0.6)));
             frames(s, 160.0, 0.2)
@@ -2248,7 +2257,7 @@ mod tests {
         slow.animation.fold.stiffness /= 4.0;
         let a = audio((0.6, false), (0.8, false));
         let mut retuned = out(&settings(100.0, 6.0), &a, Form::Columns, None);
-        retuned.retune(&Levels::of(&a), &slow);
+        retuned.retune(&Levels::of(&a), &slow, &slow.animation);
         let mut made = out(&slow, &a, Form::Columns, None);
         let back = |s: &mut Showing| {
             s.back();
@@ -2270,7 +2279,7 @@ mod tests {
         other.sound.step = 1.0;
         other.font.size = 16.0;
         other.sound.amplified_color = Paint::Role(Role::Bad);
-        s.retune(&Levels::of(&a), &other);
+        s.retune(&Levels::of(&a), &other, &other.animation);
         assert_eq!(s.meters.map(|m| (m.along, m.volume, m.muted)), meters);
         assert!(!s.moving());
     }
@@ -2720,6 +2729,7 @@ mod tests {
                     levels,
                     Instant::now(),
                     &c,
+                    &c.animation,
                 );
                 let deep = size(&s, &look).1;
                 // The surface 400 wide, with room on either side across.

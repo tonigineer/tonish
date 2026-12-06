@@ -280,7 +280,8 @@ fn card_rect(shell: &Shell) -> (f32, f32, f32, f32) {
 /// The active card's box as the popup draws it now.
 fn drawn_box(shell: &Shell) -> [renderer::Point; 2] {
     let card = shell.popup.as_ref().unwrap();
-    let look = liquid::Look::new(&shell.monitors[&OutputId(1)].config);
+    let m = &shell.monitors[&OutputId(1)];
+    let look = liquid::Look::new(&m.config, &m.animation());
     liquid::drawn_box(&card.edge, &look, &card.pose())
 }
 

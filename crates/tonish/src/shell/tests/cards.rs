@@ -711,7 +711,8 @@ const POCKET: [(f32, f32); 3] = [(20.0, 14.0), (40.0, 9.0), (57.0, 19.0)];
 /// the frame's sides, from where the cards are drawn now.
 fn reach(shell: &Shell) -> (f32, f32) {
     let card = shell.popup.as_ref().unwrap();
-    let look = liquid::Look::new(&shell.monitors[&DP1].config);
+    let m = &shell.monitors[&DP1];
+    let look = liquid::Look::new(&m.config, &m.animation());
     shell.bar_reach(DP1, &card.bar().unwrap(), &look)
 }
 
@@ -744,7 +745,8 @@ fn the_bar_s_end_follows_the_card_into_the_corner_and_back() {
     click_on_bar(&mut shell, "system");
     let side = |shell: &Shell| {
         let card = shell.popup.as_ref().unwrap();
-        let look = liquid::Look::new(&shell.monitors[&DP1].config);
+        let m = &shell.monitors[&DP1];
+        let look = liquid::Look::new(&m.config, &m.animation());
         liquid::drawn_box(&card.edge, &look, &card.pose())[0].x
     };
     let mut ends = Vec::new();

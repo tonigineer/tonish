@@ -281,7 +281,7 @@ impl Shell {
         let Some(m) = self.monitors.get(&output) else {
             return Vec::new();
         };
-        let look = liquid::Look::new(&m.config);
+        let look = liquid::Look::new(&m.config, &m.animation());
         let on = |p: &liquid::Card| p.spec.parent.0 == output;
         let sides: Vec<_> = (self.every().filter(|p| on(p)))
             .map(|p| (p.id(), self.sides_of(p)))

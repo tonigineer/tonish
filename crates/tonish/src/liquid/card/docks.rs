@@ -57,8 +57,8 @@ impl Card {
     pub fn resize(&mut self, size: (f32, f32), docks: Vec<Dock>, along: Option<f32>) {
         let cornered = self.cornered();
         self.size = size;
-        aim(&mut self.sized.0, size.0, RESIZE);
-        aim(&mut self.sized.1, size.1, RESIZE);
+        aim(&mut self.sized.0, size.0, self.anim.paced(RESIZE));
+        aim(&mut self.sized.1, size.1, self.anim.paced(RESIZE));
         self.own = docks.len();
         self.docks = docks;
         let dock = self.docks[0];
@@ -74,7 +74,7 @@ impl Card {
         };
         let hang = Pose::hanging(along, size, self.edge.side);
         self.out = false;
-        self.aim_middle((hang.along, hang.across), RESIZE);
+        self.aim_middle((hang.along, hang.across), self.anim.paced(RESIZE));
         self.step(0.0);
     }
 
@@ -100,7 +100,7 @@ impl Card {
         // Where `to` hangs already takes the corner its widget is in, and
         // the one this card sat in would keep it there.
         let hang = Pose::hanging(along, self.size, self.edge.side);
-        self.aim_middle((hang.along, hang.across), RESIZE);
+        self.aim_middle((hang.along, hang.across), self.anim.paced(RESIZE));
         self.bare = to.bare;
         self.rehung = self.left();
     }

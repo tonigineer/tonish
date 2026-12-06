@@ -44,11 +44,17 @@ impl Spring {
     }
 
     /// `ratio` is the damping ratio: 1 settles without overshoot, below 1
-    /// bounces.
+    /// bounces. An infinite `stiffness` jumps: the spring is at `target` at
+    /// once, and stays there, for a motion that isn't played at all. A
+    /// large stiffness wouldn't do: it still takes a step to settle, and
+    /// past about 4·10⁶ the 1 ms steps are no longer stable.
     pub fn aim(&mut self, target: f32, stiffness: f32, ratio: f32) {
         self.target = target;
         self.stiffness = stiffness;
         self.damping = 2.0 * ratio * stiffness.sqrt();
+        if stiffness.is_infinite() {
+            (self.value, self.velocity) = (target, 0.0);
+        }
     }
 
     /// Semi-implicit Euler in steps of at most 1 ms, which stays stable for
@@ -56,6 +62,12 @@ impl Spring {
     /// after the compositor stopped asking for frames while the surface was
     /// hidden, counts as 0.1 s, so the motion resumes rather than jumps.
     pub fn step(&mut self, dt: f32) {
+        // The sum below would be NaN, infinity times 0, and a kick given
+        // since the aim must not move it.
+        if self.stiffness.is_infinite() {
+            (self.value, self.velocity) = (self.target, 0.0);
+            return;
+        }
         let dt = dt.clamp(0.0, 0.1);
         let n = (dt / 0.001).ceil().max(1.0) as usize;
         let h = dt / n as f32;
@@ -159,5 +171,22 @@ mod tests {
         a.step(5.0);
         b.step(0.1);
         assert_eq!(a, b);
+    }
+
+    /// Midway through a motion, and kicked after the aim, as a card's
+    /// landing is: neither the speed it had nor the kick moves it.
+    #[test]
+    fn a_spring_of_infinite_stiffness_is_at_its_target_at_once() {
+        let mut s = Spring::new(0.0);
+        s.aim(1.0, 260.0, 0.68);
+        s.step(0.05);
+        s.aim(300.0, f32::INFINITY, 0.68);
+        assert_eq!((s.value, s.velocity), (300.0, 0.0));
+        assert!(s.settled());
+        for dt in [0.0, 0.001, 1.0 / 60.0, 5.0] {
+            s.velocity += 1000.0;
+            s.step(dt);
+            assert_eq!((s.value, s.velocity), (300.0, 0.0), "{dt}");
+        }
     }
 }

@@ -334,7 +334,7 @@ impl Shell {
     /// The most frames a second the window draws while it moves.
     pub(super) fn window_fps(&self) -> Option<f32> {
         let fps = (self.window_monitor())
-            .map(|m| m.config.animation.max_fps)
+            .map(|m| m.animation().max_fps)
             .filter(|fps| *fps > 0.0);
         // A setting's animation alone looks no smoother at more, and a
         // window may be as large as the monitor, which at a fast monitor's

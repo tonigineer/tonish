@@ -30,7 +30,7 @@ use engine::{On, Output, OutputId, Redraw, SurfaceId};
 use tracing::{info, warn};
 
 use crate::changes::{self, Changes};
-use crate::config::{self, Config, Rule};
+use crate::config::{self, Animation, Config, Rule};
 use crate::fonts::Fonts;
 use crate::hud::Hud;
 use crate::liquid;
@@ -226,6 +226,15 @@ impl Monitor {
     /// surfaces and the card are laid out in.
     pub fn size(&self) -> (f32, f32) {
         config::scaled(self.output.size, self.config.scale)
+    }
+
+    /// The motion its cards, its notifications' column, its layout's tab
+    /// and its sound's indicator play, and the frames it draws them at: its
+    /// own springs, as the game mode plays them, after the first monitor's
+    /// settings, as the game mode does everything. The settings' window
+    /// shows and sets `config.animation` itself, the user's own springs.
+    pub fn animation(&self) -> Animation {
+        crate::gamemode::animation(self.config.animation)
     }
 
     pub fn panel(&self, surface: SurfaceId) -> Option<&Panel> {

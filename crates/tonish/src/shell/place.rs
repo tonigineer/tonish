@@ -34,8 +34,8 @@ impl Shell {
         let (x, y) = place.spec.parent_at;
         let bar = place.docks[0];
         let home = bar.edge.local((x as f32 + at.0, y as f32 + at.1)).0;
-        let config = &self.monitors.get(&output)?.config;
-        let (anim, border) = (config.animation, config.border);
+        let m = self.monitors.get(&output)?;
+        let (anim, border) = (m.animation(), m.config.border);
         // Near a corner, in it, against the frame's side too, as a card let
         // go there settles: kept off the side by its concave corners alone,
         // it left a sliver of the bar beside it that looked like a gap.
@@ -76,8 +76,8 @@ impl Shell {
         } else {
             (bar.straight.0 + bar.straight.1) / 2.0
         };
-        let config = &self.monitors.get(&at.output)?.config;
-        let (anim, border) = (config.animation, config.border);
+        let m = self.monitors.get(&at.output)?;
+        let (anim, border) = (m.animation(), m.config.border);
         let mut card = liquid::Card::new(place.spec, place.docks, size, along, anim, border);
         let middle = bar.at(along, depth / 2.0);
         // Passive first: floating that near the bar, a card that takes the
@@ -166,7 +166,7 @@ impl Shell {
             screen: area,
             bar: None,
         };
-        let look = liquid::Look::new(config);
+        let look = liquid::Look::new(config, &monitor.animation());
         let others = frame::edges(
             area,
             screen.frame.as_ref(),
@@ -518,7 +518,7 @@ impl Shell {
         let width = m.size().0;
         let home = dock.edge.local((width / 2.0, 0.0)).0;
         let home = home.clamp(dock.range.0, dock.range.1);
-        let (anim, border) = (m.config.animation, m.config.border);
+        let (anim, border) = (m.animation(), m.config.border);
         let mut card = liquid::Card::new(place.spec, place.docks, size, home, anim, border);
         card.step(0.0);
         Some(card)
@@ -545,8 +545,8 @@ impl Shell {
         let dock = place.docks[0];
         let home = (dock.edge.straight.0 + dock.edge.straight.1) / 2.0;
         let home = home.clamp(dock.range.0, dock.range.1);
-        let config = &self.monitors.get(&at.output)?.config;
-        let (anim, border) = (config.animation, config.border);
+        let m = self.monitors.get(&at.output)?;
+        let (anim, border) = (m.animation(), m.config.border);
         let mut card = liquid::Card::new(place.spec, place.docks, size, home, anim, border);
         card.step(0.0);
         Some(card)

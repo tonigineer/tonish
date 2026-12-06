@@ -1,7 +1,7 @@
 //! The game mode's side of the shell: its message, and what the game mode
 //! does that is the shell's, which follows its settings: Do not disturb
 //! and staying awake, as their own messages set them, the NZXT devices'
-//! preset, and the user's commands.
+//! preset, the user's commands, and tonish's own motion.
 
 use std::sync::mpsc;
 
@@ -68,6 +68,7 @@ impl Shell {
         if awake {
             super::power::awake_message(if on { Switch::On } else { Switch::Off });
         }
+        self.retune_motion();
         self.gamemode_changed();
         answer
     }
@@ -93,6 +94,9 @@ impl Shell {
             };
             super::power::awake_message(on);
         }
+        if (before.animations, before.speed) != (settings.animations, settings.speed) {
+            self.retune_motion();
+        }
         self.gamemode_changed();
     }
 
@@ -112,6 +116,31 @@ impl Shell {
     fn gamemode_settings(&self) -> Option<&GamemodeSettings> {
         let first = self.monitors.keys().min_by_key(|id| id.0)?;
         Some(&self.monitors[first].config.gamemode)
+    }
+
+    /// Everything that moves takes the motion the game mode plays now, as
+    /// [`Monitor::animation`](super::Monitor::animation) has it: the open
+    /// cards at once, since a card aims its growth again at every step, and
+    /// the notifications' column, the layout's tabs and the sound's
+    /// indicator from their next motion.
+    fn retune_motion(&mut self) {
+        let monitors = &self.monitors;
+        for card in (self.popup.iter_mut()).chain(self.others.iter_mut().map(|o| &mut o.card)) {
+            if let Some(m) = monitors.get(&card.spec.parent.0) {
+                card.anim = m.animation();
+            }
+        }
+        for (id, tab) in &mut self.tabs {
+            if let Some(m) = monitors.get(id) {
+                tab.retune(&m.animation());
+            }
+        }
+        if let Some(s) = &mut self.indicator
+            && let Some(m) = monitors.get(&s.output)
+        {
+            s.retune(&self.levels, &m.config, &m.animation());
+        }
+        self.relook_column();
     }
 
     fn gamemode_dnd(&mut self, on: bool) {

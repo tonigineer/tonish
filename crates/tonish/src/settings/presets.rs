@@ -51,6 +51,7 @@ pub(super) const PRESETS: &[Preset] = &[
                 stiffness: 500.0,
                 damping: 0.5,
             },
+            pace: 1.0,
         },
     },
     Preset {
@@ -82,6 +83,7 @@ pub(super) const PRESETS: &[Preset] = &[
                 stiffness: 300.0,
                 damping: 0.4,
             },
+            pace: 1.0,
         },
     },
     Preset {
@@ -113,6 +115,7 @@ pub(super) const PRESETS: &[Preset] = &[
                 stiffness: 420.0,
                 damping: 0.32,
             },
+            pace: 1.0,
         },
     },
     Preset {
@@ -144,6 +147,7 @@ pub(super) const PRESETS: &[Preset] = &[
                 stiffness: 350.0,
                 damping: 0.15,
             },
+            pace: 1.0,
         },
     },
 ];

@@ -19,6 +19,17 @@ pub struct Animation {
     pub attaching: Attaching,
     pub wobble: Wobble,
     pub ripples: Ripples,
+    /// How many times as fast as set the motion plays: 1 as the settings
+    /// have it, more as [`Animation::faster`] plays it, and infinite as
+    /// [`Animation::still`] plays none. Not a setting: the motions a card
+    /// has of its own, such as what it holds arriving, take no spring from
+    /// here, and play at this pace instead.
+    #[serde(skip, default = "as_set")]
+    pub pace: f32,
+}
+
+fn as_set() -> f32 {
+    1.0
 }
 
 /// A spring, as [`crate::motion::Spring::aim`] takes it.
@@ -87,7 +98,107 @@ pub struct Ripples {
     pub damping: f32,
 }
 
+impl Animation {
+    /// The same motion played `speed` times as fast, with the same bounce.
+    /// Time running `speed` times as fast turns `x'' = -k (x - t) - c x'`
+    /// into one with `k` times speed² and `c` times speed, and `c = 2 ζ √k`
+    /// keeps the damping ratio ζ, so only the stiffness changes. A kick is
+    /// a speed, which goes up with it, and the ripples' time comes down.
+    pub fn faster(self, speed: f32) -> Self {
+        let m = |m: Motion| m.faster(speed);
+        Self {
+            popout: m(self.popout),
+            fold: m(self.fold),
+            drag: m(self.drag),
+            detaching: Detaching {
+                kick: self.detaching.kick * speed,
+                ..self.detaching
+            },
+            attaching: Attaching {
+                stiffness: m(self.attaching.motion()).stiffness,
+                kick: self.attaching.kick * speed,
+                ..self.attaching
+            },
+            wobble: Wobble {
+                stiffness: m(self.wobble.motion()).stiffness,
+                ..self.wobble
+            },
+            ripples: Ripples {
+                duration: self.ripples.duration / speed,
+                stiffness: m(self.ripples.motion()).stiffness,
+                ..self.ripples
+            },
+            pace: self.pace * speed,
+            ..self
+        }
+    }
+
+    /// No motion at all: every spring jumps to where it is aimed, as
+    /// [`crate::motion::Spring::aim`] has an infinite stiffness, and nothing
+    /// wobbles, ripples or is kicked. Rather than [`Animation::faster`] at
+    /// an infinite speed, which would make every kick infinite, or NaN where
+    /// it is 0.
+    pub fn still(self) -> Self {
+        let jump = |m: Motion| Motion {
+            stiffness: f32::INFINITY,
+            ..m
+        };
+        Self {
+            popout: jump(self.popout),
+            fold: jump(self.fold),
+            drag: jump(self.drag),
+            detaching: Detaching {
+                kick: 0.0,
+                ..self.detaching
+            },
+            attaching: Attaching {
+                stiffness: f32::INFINITY,
+                kick: 0.0,
+                ..self.attaching
+            },
+            wobble: Wobble {
+                amount: 0.0,
+                stiffness: f32::INFINITY,
+                ..self.wobble
+            },
+            ripples: Ripples {
+                height: 0.0,
+                duration: 0.0,
+                stiffness: f32::INFINITY,
+                ..self.ripples
+            },
+            pace: f32::INFINITY,
+            ..self
+        }
+    }
+
+    /// `m`, a motion that takes no spring from here, such as one of a
+    /// card's own, played at [`Animation::pace`].
+    pub fn paced(&self, m: Motion) -> Motion {
+        m.faster(self.pace)
+    }
+
+    /// A kick of `v` a second, one that takes nothing from here, played at
+    /// [`Animation::pace`]: none while nothing moves, where its spring
+    /// jumps anyway and infinity times 0 would be NaN.
+    pub fn kick(&self, v: f32) -> f32 {
+        if self.pace.is_finite() {
+            v * self.pace
+        } else {
+            0.0
+        }
+    }
+}
+
 impl Motion {
+    /// Played `speed` times as fast, as [`Animation::faster`] has it.
+    pub fn faster(self, speed: f32) -> Self {
+        Self {
+            stiffness: self.stiffness * speed * speed,
+            damping: self.damping,
+        }
+    }
+
     /// As pleamar's timed springs, such as the `~300ms` Vitreus fades with:
     /// critically damped, and 99% of the way there after `seconds`, 6.64
     /// time constants.

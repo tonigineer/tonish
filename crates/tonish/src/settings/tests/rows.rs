@@ -217,6 +217,19 @@ fn the_badges_outline_shows_only_while_they_are_outlined() {
     }
 }
 
+/// The game mode's speed, which only Faster plays at.
+#[test]
+fn the_speed_row_shows_only_for_faster() {
+    let path = "gamemode.speed";
+    let (area, part) = place(path);
+    for (choice, shown) in [("as-set", false), ("faster", true), ("off", false)] {
+        let mut config = Config::default();
+        (row("gamemode.animations").set)(&mut config, &Value::Text(choice.into()));
+        let s = showing(area, part, &config);
+        assert_eq!(s.placed(FLOATING, path).is_some(), shown, "{choice}");
+    }
+}
+
 /// Each badge's colour by the badge's name, at the path it always had, so
 /// that the settings files, the search and the command line keep it, with
 /// a line that says where the badge sits and when it shows.

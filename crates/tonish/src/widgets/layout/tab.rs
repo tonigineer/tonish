@@ -15,7 +15,7 @@ use engine::{Anchor, Layer, Side, SurfaceSpec};
 use renderer::{Point, Rgba, RoundedRect, Scene, Window};
 
 use super::Layout;
-use crate::config::{Config, Motion};
+use crate::config::{Animation, Config, Motion};
 use crate::hang::Edges;
 use crate::hyprland::Columns;
 use crate::landing;
@@ -60,17 +60,24 @@ pub(crate) struct Tab {
 }
 
 impl Tab {
-    /// Coming out with `columns`, as `config` has the panels come out.
-    pub(crate) fn new(columns: Columns, config: &Config) -> Self {
+    /// Coming out with `columns`, as `anim`, the motion its monitor plays,
+    /// has the panels come out.
+    pub(crate) fn new(columns: Columns, anim: &Animation) -> Self {
         let mut tab = Self {
             columns,
             spring: Spring::new(0.0),
             drawn: None,
-            popout: config.animation.popout,
-            fold: config.animation.fold,
+            popout: anim.popout,
+            fold: anim.fold,
         };
         tab.show(columns);
         tab
+    }
+
+    /// Comes out and goes back in as `anim` has the panels do, from its
+    /// next motion on.
+    pub(crate) fn retune(&mut self, anim: &Animation) {
+        (self.popout, self.fold) = (anim.popout, anim.fold);
     }
 
     /// Out with `columns`, still or again where it was going back in.
@@ -429,7 +436,7 @@ mod tests {
 
     /// All the way out and at rest, with `columns`.
     fn out(columns: Columns) -> Tab {
-        let mut t = Tab::new(columns, &Config::default());
+        let mut t = Tab::new(columns, &Config::default().animation);
         t.spring = Spring::new(1.0);
         t
     }
@@ -726,7 +733,7 @@ mod tests {
     #[test]
     fn its_dashes_show_only_once_it_has_come_out() {
         let l = layout(false);
-        let mut t = Tab::new(columns(4, 1, 2), &Config::default());
+        let mut t = Tab::new(columns(4, 1, 2), &Config::default().animation);
         let at = |t: &mut Tab, grow: f32| {
             t.spring.value = grow;
             dashes_of(&drawing(&l, t).0)

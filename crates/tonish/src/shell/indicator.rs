@@ -115,7 +115,7 @@ impl Shell {
         })?;
         let m = self.monitors.get(&output)?;
         let right = right_edge(m);
-        let look = liquid::Look::new(&m.config);
+        let look = liquid::Look::new(&m.config, &m.animation());
         let [p0, _] = liquid::drawn_box(&p.edge, &look, &p.pose());
         if p0.x >= right.edge {
             return Some(right);
@@ -256,7 +256,7 @@ impl Shell {
         if let Some(s) = &mut self.indicator
             && let Some(m) = self.monitors.get(&s.output)
         {
-            s.retune(&self.levels, &m.config);
+            s.retune(&self.levels, &m.config, &m.animation());
         }
     }
 
@@ -308,7 +308,15 @@ impl Shell {
         let levels = [before, &self.levels];
         let width = m.size().0;
         self.indicator = Some(Showing::new(
-            output, form, changed, columns, width, levels, now, &m.config,
+            output,
+            form,
+            changed,
+            columns,
+            width,
+            levels,
+            now,
+            &m.config,
+            &m.animation(),
         ));
         self.reshape = true;
     }

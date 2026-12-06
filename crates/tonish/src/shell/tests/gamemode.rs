@@ -1,7 +1,10 @@
 //! The game mode's widget, its message, its part of the settings, and what
 //! the shell does with it: Do not disturb, staying awake, the user's
-//! commands, and Hyprland's looks, of the tests' stand-in. The tests reach
-//! no power-profiles-daemon, which never holds a mode for them.
+//! commands, tonish's own motion, and Hyprland's looks, of the tests'
+//! stand-in. The tests reach no power-profiles-daemon, which never holds a
+//! mode for them.
+
+use engine::Key;
 
 use super::*;
 use crate::gamemode;
@@ -188,4 +191,99 @@ fn the_commands_run_outside_the_process_group() {
         let group = after.split(' ').nth(2).unwrap();
         assert_eq!(group, pid, "{name}");
     }
+}
+
+// ── tonish's animations ─────────────────────────────────────────────────────
+
+/// The card on DP-1 stepped by `dt` seconds, as a frame that long after the
+/// last steps it.
+fn stepped(shell: &mut Shell, dt: f32) -> &liquid::Card {
+    let card = shell.popup.as_mut().expect("a card is open");
+    card.step(dt);
+    card
+}
+
+/// With the clock alone in the middle of the bar, its panel opening from a
+/// click on it while the game mode is `on`, whose settings are `fields`.
+fn opening_with(fields: &str, on: bool) -> Shell {
+    let mut shell = shell_on_dp1(&clock_and(fields));
+    if on {
+        shell.message("gamemode on");
+    }
+    let (bar, at) = (panel_on(&mut shell), clock(&mut shell));
+    shell.pressed(bar, at, Button::Left);
+    shell
+}
+
+/// As the game mode ships, and what the card holds with it.
+#[test]
+fn a_card_opens_at_once_while_the_game_mode_has_animations_off() {
+    let mut shell = opening_with("", true);
+    let card = stepped(&mut shell, 0.001);
+    assert_eq!((card.pose().grow, card.pose().shown), (1.0, 1.0));
+    assert!(!card.moving(), "{:?}", card.pose());
+}
+
+/// Opened before the turn, it folds as the game mode plays it from then
+/// on.
+#[test]
+fn a_card_folds_with_the_game_mode_s_motion_once_it_turns_on() {
+    let mut shell = panel_opened();
+    shell.message("gamemode on");
+    shell.key(POPUP, Key::Escape);
+    assert!(stepped(&mut shell, 0.001).gone());
+}
+
+/// Out at once while it was on, a card folds as set once it ends, and one
+/// opened after it opens as set.
+#[test]
+fn the_motion_goes_back_as_the_game_mode_ends() {
+    let mut shell = opening_with("", true);
+    stepped(&mut shell, 0.001);
+    shell.message("gamemode off");
+    shell.key(POPUP, Key::Escape);
+    let card = stepped(&mut shell, 0.001);
+    assert!(card.moving() && card.pose().grow > 0.9, "{:?}", card.pose());
+    let mut shell = opening_with("", false);
+    let card = stepped(&mut shell, 0.001);
+    assert!(card.moving() && card.pose().grow < 0.1, "{:?}", card.pose());
+}
+
+/// Each card takes steps as many times shorter as it plays faster, as in
+/// `faster_plays_the_same_motion_in_less_time`, so that the motions differ
+/// and the steps' error doesn't: the faster one grows as far in a quarter
+/// of the time.
+#[test]
+fn faster_plays_at_the_game_mode_s_speed() {
+    let fields = "gamemode = { animations = Animations.Faster, speed = 4 }";
+    let mut shell = opening_with(fields, false);
+    let set: Vec<f32> = (0..400)
+        .map(|_| stepped(&mut shell, 0.001).pose().grow)
+        .collect();
+    let mut shell = opening_with(fields, true);
+    for (i, set) in set.into_iter().enumerate() {
+        let faster = stepped(&mut shell, 0.00025).pose().grow;
+        assert!((faster - set).abs() < 1e-3, "step {i}: {faster} for {set}");
+    }
+}
+
+/// As a saved file changes it while the game mode is on, the card open
+/// already plays at the new speed.
+#[test]
+fn a_change_of_speed_while_on_applies_to_open_cards() {
+    let faster = |speed: f32| {
+        clock_and(&format!(
+            "gamemode = {{ animations = Animations.Faster, speed = {speed} }}"
+        ))
+    };
+    let saved = Saved::new("gamemode-speed", &faster(2.0));
+    let mut shell = saved.shell();
+    shell.message("gamemode on");
+    let (bar, at) = (panel_on(&mut shell), clock(&mut shell));
+    shell.pressed(bar, at, Button::Left);
+    play(&mut shell, 1.5);
+    let shipped = Config::default().animation;
+    assert_eq!(shell.popup.as_ref().unwrap().anim, shipped.faster(2.0));
+    saved.save(&mut shell, &faster(4.0));
+    assert_eq!(shell.popup.as_ref().unwrap().anim, shipped.faster(4.0));
 }

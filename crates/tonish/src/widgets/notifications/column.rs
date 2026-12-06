@@ -19,7 +19,7 @@ use renderer::{Bitmap, Point, Rgba, RoundedRect, Scene, Window};
 use super::server::{Notification, Picture, Timeout, Urgency};
 use super::time_left::{self, Bottom, Card, Corner, Fill};
 use super::{TRACK, draw_icon, initial};
-use crate::config::{Config, Motion, NotificationsTimeLeft, Paint};
+use crate::config::{Animation, Config, Motion, NotificationsTimeLeft, Paint};
 use crate::fonts::{self, Family, Fonts};
 use crate::hang::Edges;
 use crate::icons::symbols::Symbol;
@@ -91,7 +91,10 @@ pub(crate) struct Look {
 }
 
 impl Look {
-    pub(crate) fn new(c: &Config) -> Self {
+    /// Its motion is `anim`'s, the motion its monitor plays, rather than
+    /// `c.animation`'s: the game mode may play the settings' springs
+    /// faster or not at all.
+    pub(crate) fn new(c: &Config, anim: &Animation) -> Self {
         Self {
             em: c.font.size,
             radius: c.hover.radius,
@@ -101,8 +104,8 @@ impl Look {
             zoom: c.scale,
             timeout: Duration::from_secs_f32(c.notifications.timeout),
             shown: c.notifications.shown as usize,
-            popout: c.animation.popout,
-            fold: c.animation.fold,
+            popout: anim.popout,
+            fold: anim.fold,
             across: c.notifications.width,
             lines: c.notifications.lines as usize,
             pictures: c.notifications.pictures,
@@ -1265,7 +1268,7 @@ mod tests {
     /// the middle of the bar, under the settings `config`: it covers the
     /// bar's line where they join, as the shell hangs it.
     fn column_in(config: &Config, notes: Vec<Notification>) -> (Column, Hang) {
-        let mut c = Column::new(engine::OutputId(1), Look::new(config));
+        let mut c = Column::new(engine::OutputId(1), Look::new(config, &config.animation));
         let now = Instant::now();
         with_pen(|pen| {
             for n in notes {
@@ -1507,8 +1510,9 @@ mod tests {
     #[test]
     fn the_column_is_as_wide_as_width_grown_by_the_text() {
         let config = with(|n| n.width = 520.0);
-        assert_eq!(Look::new(&Config::default()).width(), 380.0);
-        assert_eq!(Look::new(&config).width(), 520.0);
+        let shipped = Config::default();
+        assert_eq!(Look::new(&shipped, &shipped.animation).width(), 380.0);
+        assert_eq!(Look::new(&config, &config.animation).width(), 520.0);
         let larger = Config {
             font: crate::config::Font {
                 size: crate::fonts::SHIPPED * 1.5,
@@ -1516,7 +1520,7 @@ mod tests {
             },
             ..config.clone()
         };
-        assert_eq!(Look::new(&larger).width(), 780.0);
+        assert_eq!(Look::new(&larger, &larger.animation).width(), 780.0);
         let mut n = note(1, "Meeting moved");
         n.body = long();
         let (c, hang) = column_in(&config, vec![n]);

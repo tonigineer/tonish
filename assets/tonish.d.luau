@@ -59,6 +59,7 @@ export type Lighting =
 export type Speed = "slowest" | "slower" | "normal" | "faster" | "fastest"
 export type Hold = "off" | "power-saver" | "performance"
 export type Preset = "power-saver" | "balanced" | "performance"
+export type Animations = "as-set" | "faster" | "off"
 export type From = "bell" | "middle" | "start" | "end"
 export type Rule = "show" | "quietly" | "never"
 export type TimeLeft = "line" | "pill" | "edge" | "soft" | "glow" | "rim"
@@ -315,6 +316,8 @@ export type Settings = {
         nzxt: Preset?,
         dnd: boolean?,
         awake: boolean?,
+        animations: Animations?,
+        speed: number?,
         hyprland: {
             animations: boolean?,
             gaps: boolean?,
@@ -737,6 +740,12 @@ declare Preset: {
     PowerSaver: Preset,
     Balanced: Preset,
     Performance: Preset,
+}
+
+declare Animations: {
+    AsSet: Animations,
+    Faster: Animations,
+    Off: Animations,
 }
 
 declare From: {

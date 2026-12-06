@@ -144,6 +144,8 @@ Most motions are springs, set by two numbers. `stiffness`, at least 1, sets how 
 
 The [settings](#changing-settings-in-tonish) set all of these but `max_fps` at once with their presets, Snappy, Calm, Default and Jelly, which they write to `changes.luau` value by value.
 
+While [the game mode](#the-game-mode) is on, [`gamemode.animations`](#the-settings) can play these springs faster or not at all.
+
 | `animation.detaching` | Values | Default |
 |---|---|---|
 | `distance` | How far out, in pixels, the neck between the panel and the bar breaks, at least 20. | `50` |
@@ -435,6 +437,8 @@ The badges ship in tonish's own colours rather than the scheme's, since on a sch
 | `nzxt` | The power mode whose [preset](#the-presets) the NZXT devices follow while it is on: `Preset.PowerSaver`, `Preset.Balanced` or `Preset.Performance`. Without a Kraken found, or with `nzxt.control` off, the settings leave its row out. | `Preset.Performance` |
 | `dnd` | `true` turns [Do not disturb](#the-notifications) on while it is on. | `true` |
 | `awake` | `true` [keeps the machine awake](#staying-awake) while it is on. | `true` |
+| `animations` | How tonish's own motion plays while it is on: the panels, the hovers, the notifications, the layout's tab and the sound's indicator. `Animations.AsSet` plays it as the [`animation`](#the-settings) settings set it, `Animations.Faster` plays the same motion `speed` times as fast, with the same bounce, and `Animations.Off` plays none: they come and go at once, without a wobble or a ripple. | `Animations.Off` |
+| `speed` | How many times as fast `Animations.Faster` plays the motion, from 1 to 4. | `2` |
 | `hyprland` | Which of Hyprland's looks are off while it is on, in a table of its own, below. | |
 | `games` | `true` has a game that GameMode runs turn it on, and the end of the last game turn it off again. | `true` |
 | `on_command` | A command that `sh` runs as it turns on, such as one that sets window rules of your own. `""` runs none. | `""` |
@@ -1071,10 +1075,11 @@ While it is on:
 - [the NZXT devices](#the-nzxt-cooler) follow the preset of the power mode `nzxt` names;
 - [Do not disturb](#the-notifications) is on, with `dnd`;
 - the machine [stays awake](#staying-awake), with `awake`;
+- tonish's own motion plays as `animations` says: the panels, the hovers, the notifications, the layout's tab and the sound's indicator come and go at once as shipped, or `speed` times as fast with `Animations.Faster`. The widgets' own small motions, such as the workspaces' pill, the sound's menu and the graphs' zoom, play as always, and so do the settings, which show your own springs;
 - under Hyprland, the looks `hyprland` names are off: the animations, the gaps, the borders, the rounded corners, the shadows and the blur;
 - `on_command` runs as it turns on, and `off_command` as it turns off, each once Hyprland's looks are set, so that a command that reads them reads the game mode's.
 
-As it turns off, the hold ends, but for one turned off during a game on a CPU whose driver, intel_pstate or amd-pstate in its EPP mode, refuses any other mode while GameMode has its governor at performance: that hold ends as the games end, since power-profiles-daemon couldn't go back to the mode before it until then, and doesn't try again later. Do not disturb and staying awake turn off, even where you had turned them on before, and Hyprland's looks go back to what they were. A change of its settings while it is on applies at once. It follows the first monitor's settings, whether or not a bar holds it, and is off at every start of tonish, a restart into a new build included.
+As it turns off, the hold ends, but for one turned off during a game on a CPU whose driver, intel_pstate or amd-pstate in its EPP mode, refuses any other mode while GameMode has its governor at performance: that hold ends as the games end, since power-profiles-daemon couldn't go back to the mode before it until then, and doesn't try again later. Do not disturb and staying awake turn off, even where you had turned them on before, tonish's motion goes back to its `animation` settings, and Hyprland's looks go back to what they were. A motion under way as it turns, or as its settings change, finishes as it began, and the next one plays the new way. A change of its settings while it is on applies at once. It follows the first monitor's settings, whether or not a bar holds it, and is off at every start of tonish, a restart into a new build included.
 
 tonish reads each of Hyprland's options before it changes it, and writes the value back as the game mode ends, rather than have Hyprland read its whole configuration again. A reload of Hyprland's settings while it is on, which sets the looks back to what the configuration says, takes those as the values to put back, and sets the game mode's over them again. A change Hyprland tells nothing of, such as a script that sets a look with `hyprctl`, needs `tonish msg gamemode reapply` after it. An option Hyprland refuses stays as it was, the [log](logging.md) warns of it, and the settings' Game Mode part says `Hyprland refused` and the option; the others change all the same. tonish sets them with `hl.config` on a Lua configuration and with `keyword` on a classic one. tonish ends the game mode as it ends, or restarts into a new build, which starts with it off: Hyprland's looks go back, `off_command` runs, and power-profiles-daemon lets the hold go as tonish's connection to it closes. A tonish that crashes, or is killed, leaves Hyprland's looks off, and a reload of Hyprland's settings puts them back. Staying awake stays on across a restart, as it always does, until `tonish msg gamemode off`. Outside Hyprland, the game mode changes none of its looks, and the settings leave out their Hyprland group.
 

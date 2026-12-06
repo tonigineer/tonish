@@ -165,7 +165,7 @@ impl Shell {
         let Some(m) = (self.column.as_ref()).and_then(|c| self.monitors.get(&c.output)) else {
             return;
         };
-        let look = Look::new(&m.config);
+        let look = Look::new(&m.config, &m.animation());
         self.fonts.choose(&m.config.font);
         if let Some(c) = &mut self.column {
             c.relook(look, &mut self.fonts);
@@ -226,7 +226,7 @@ impl Shell {
                     if self.column.is_none() {
                         debug!(monitor = %hud::name(&m.output), "notifications shown");
                     }
-                    let look = Look::new(&m.config);
+                    let look = Look::new(&m.config, &m.animation());
                     self.fonts.choose(&m.config.font);
                     let column = self.column.get_or_insert_with(|| Column::new(output, look));
                     column.come(n, &mut self.fonts, now);

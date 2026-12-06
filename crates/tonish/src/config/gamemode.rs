@@ -29,6 +29,11 @@ pub struct GamemodeSettings {
     pub dnd: bool,
     /// Staying awake while it is on.
     pub awake: bool,
+    /// How tonish's own motion plays while it is on.
+    pub animations: Animations,
+    /// How many times as fast [`Animations::Faster`] plays it.
+    #[serde(deserialize_with = "gamemode_speed")]
+    pub speed: f32,
     pub hyprland: GamemodeHyprland,
     /// A game GameMode runs turns it on, and the game's end off again
     /// where the game turned it on.
@@ -37,6 +42,21 @@ pub struct GamemodeSettings {
     /// process group, as the launcher's commands are; empty for none.
     pub on_command: String,
     pub off_command: String,
+}
+
+/// How tonish's own motion plays while the game mode is on: the panels,
+/// the hovers, the notifications, the layout's tab and the sound's
+/// indicator. The widgets' own small motions play as they always do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Animations {
+    /// As the `animation` settings have it.
+    AsSet,
+    /// `gamemode.speed` times as fast, with the same bounce.
+    Faster,
+    /// Not at all: everything is where it goes at once, without a wobble
+    /// or a ripple.
+    Off,
 }
 
 /// Which of Hyprland's looks are off while the game mode is on, each put
@@ -64,6 +84,10 @@ fn gamemode_power<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Mode>, D::Er
             ))
         }),
     }
+}
+
+fn gamemode_speed<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("speed", 1.0, 4.0, f32::deserialize(d)?)
 }
 
 fn gamemode_nzxt<'de, D: Deserializer<'de>>(d: D) -> Result<Mode, D::Error> {

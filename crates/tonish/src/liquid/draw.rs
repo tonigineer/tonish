@@ -7,7 +7,7 @@ use renderer::{Fillet, Liquid, Point, Rgba, RoundedRect, Scene, Shape};
 use super::edge::Bar;
 use super::pose::{BREAKS, GRIP, GRIP_IN};
 use super::{Dock, Edge, Pose};
-use crate::config::{Config, Ripples};
+use crate::config::{Animation, Config, Ripples};
 use crate::hang::{self, Edges};
 use crate::motion::smoothstep;
 use crate::theme::Theme;
@@ -24,7 +24,10 @@ pub struct Look {
 }
 
 impl Look {
-    pub fn new(c: &Config) -> Self {
+    /// The waves are `anim`'s, the motion played, rather than
+    /// `c.animation`'s: the game mode may play the settings' springs faster
+    /// or not at all.
+    pub fn new(c: &Config, anim: &Animation) -> Self {
         Self {
             edges: Edges {
                 radii: c.panel.radius,
@@ -32,8 +35,8 @@ impl Look {
                 border: c.border,
                 border_color: c.border_color,
             },
-            thickness: c.animation.detaching.thickness,
-            ripples: c.animation.ripples,
+            thickness: anim.detaching.thickness,
+            ripples: anim.ripples,
         }
     }
 
@@ -1225,12 +1228,17 @@ mod tests {
     use crate::liquid::fixtures::{SIZE, bar, bottom, left};
     use crate::testing::covered;
 
+    /// The look the shell draws with `config` while the game mode is off.
+    fn look_of(config: &Config) -> Look {
+        Look::new(config, &config.animation)
+    }
+
     /// What hangs beside a card follows its box as drawn, rather than its
     /// box at rest: in the edge as it starts to open, narrow early in its
     /// opening, and out as far as it is deep once open.
     #[test]
     fn a_card_s_drawn_box_grows_out_of_its_edge_as_it_opens() {
-        let (edge, look) = (bar(), Look::new(&Config::default()));
+        let (edge, look) = (bar(), look_of(&Config::default()));
         let at = |grow: f32| {
             let card = Pose {
                 grow,
@@ -1295,7 +1303,7 @@ mod tests {
             &mut scene,
             &bar(),
             None,
-            &Look::new(&Config::default()),
+            &look_of(&Config::default()),
             card,
             &Theme::builtin(),
         );
@@ -1310,7 +1318,7 @@ mod tests {
             border: 2.0,
             ..Config::default()
         };
-        let (look, t) = (Look::new(&config), Theme::builtin());
+        let (look, t) = (look_of(&config), Theme::builtin());
         let mut layers = Layers::default();
         for along in [400.0, 1200.0] {
             let card = Pose {
@@ -1351,7 +1359,7 @@ mod tests {
             &mut scene,
             &edge,
             None,
-            &Look::new(&config),
+            &look_of(&config),
             &card,
             &Theme::builtin(),
         );
@@ -1416,7 +1424,7 @@ mod tests {
             reach: (0.0, 0.0),
             sides: [None, None],
         };
-        Look::new(config).bar_dock(edge, size, Some(shape))
+        look_of(config).bar_dock(edge, size, Some(shape))
     }
 
     /// The card of `dock`, open, `pulled` out from where it hangs, and not the
@@ -1437,7 +1445,7 @@ mod tests {
             ..card
         };
         let mut scene = Scene::new();
-        let look = Look::new(config);
+        let look = look_of(config);
         let bar = Some(&dock.edge);
         draw(&mut scene, &dock.edge, bar, &look, &card, &Theme::builtin());
         scene
@@ -1560,7 +1568,7 @@ mod tests {
             overlap: config.border.ceil(),
             ..bar()
         };
-        Look::new(config).bar_dock(edge, SIZE, Some(s))
+        look_of(config).bar_dock(edge, SIZE, Some(s))
     }
 
     /// The card of `dock` with its bar, `grow` of the way open, and the
@@ -1573,7 +1581,7 @@ mod tests {
             dock: dock.range,
             ..Pose::hanging(dock.range.0, SIZE, Side::Below)
         };
-        let (mut scene, look, e) = (Scene::new(), Look::new(config), &dock.edge);
+        let (mut scene, look, e) = (Scene::new(), look_of(config), &dock.edge);
         draw(&mut scene, e, Some(e), &look, &card, &Theme::builtin());
         scene
     }
@@ -1898,7 +1906,7 @@ mod tests {
             &mut scene,
             &left,
             None,
-            &Look::new(&config),
+            &look_of(&config),
             &card,
             &Theme::builtin(),
         );
@@ -1993,14 +2001,14 @@ mod tests {
             overlap,
             ..bar()
         };
-        let dock = Look::new(&config).bar_dock(edge, SIZE, Some(s));
+        let dock = look_of(&config).bar_dock(edge, SIZE, Some(s));
         let card = Pose {
             grow: 1.0,
             straight: dock.edge.straight,
             corners: [Some(Edge { overlap, ..left() }), None],
             ..Pose::hanging(8.0 + 140.0, SIZE, Side::Below)
         };
-        let (mut scene, look, e) = (Scene::new(), Look::new(&config), &dock.edge);
+        let (mut scene, look, e) = (Scene::new(), look_of(&config), &dock.edge);
         draw(&mut scene, e, Some(e), &look, &card, &Theme::builtin());
         scene
     }

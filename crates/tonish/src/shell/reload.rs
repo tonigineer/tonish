@@ -472,8 +472,8 @@ impl Shell {
         let Some(place) = self.place(output, surface, p.size) else {
             return false;
         };
-        let config = &self.monitors[&output].config;
-        (p.anim, p.border) = (config.animation, config.border);
+        let m = &self.monitors[&output];
+        (p.anim, p.border) = (m.animation(), m.config.border);
         p.spec.parent = place.spec.parent;
         p.spec.parent_at = place.spec.parent_at;
         // The popup covers the monitor in tonish's pixels, whose number a

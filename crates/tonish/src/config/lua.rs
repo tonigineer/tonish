@@ -168,6 +168,11 @@ pub(super) const PRESET: [(&str, &str); 3] = [
     ("Performance", "performance"),
 ];
 
+/// The global `Animations`, as [`ORIENTATION`] is `Orientation`, for
+/// [`Animations`].
+pub(super) const ANIMATIONS: [(&str, &str); 3] =
+    [("AsSet", "as-set"), ("Faster", "faster"), ("Off", "off")];
+
 /// The global `From`, as [`ORIENTATION`] is `Orientation`, for
 /// [`NotificationsFrom`].
 pub(super) const FROM: [(&str, &str); 4] = [
@@ -407,6 +412,7 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     constants(&lua, "Speed", &SPEED)?;
     constants(&lua, "Hold", &HOLD)?;
     constants(&lua, "Preset", &PRESET)?;
+    constants(&lua, "Animations", &ANIMATIONS)?;
     constants(&lua, "From", &FROM)?;
     constants(&lua, "Rule", &RULE)?;
     constants(&lua, "TimeLeft", &TIME_LEFT)?;

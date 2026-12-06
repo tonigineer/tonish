@@ -1152,6 +1152,17 @@ local settings: Settings = {
         -- cup does.
         awake = true,
 
+        -- How tonish's own motion plays while it is on: the panels, the
+        -- hovers, the notifications, the layout's tab and the sound's
+        -- indicator. Animations.AsSet plays it as `animation` sets it,
+        -- Animations.Faster `speed` times as fast with the same bounce, and
+        -- Animations.Off not at all: they come and go at once. The widgets'
+        -- own small motions play as always.
+        animations = Animations.Off,
+
+        -- How many times as fast Animations.Faster plays it, from 1 to 4.
+        speed = 2,
+
         -- Which of Hyprland's looks are off while it is on: the animations
         -- (with those of a window dragged or resized), the gaps between and
         -- round the windows, their borders, their rounded corners, their

@@ -196,6 +196,19 @@ fn the_indicator_goes_after_1_5_s_without_a_change() {
     assert_eq!(spec(&mut shell, DP1, "indicator"), None);
 }
 
+/// Out before the game mode turned on, it takes the game mode's motion
+/// with the turn: with tonish's animations off, as shipped, it is back in
+/// at once.
+#[test]
+fn the_indicator_goes_back_at_once_once_the_game_mode_turns_on() {
+    let mut shell = out_on_dp1(SHIPPED);
+    shell.message("gamemode on");
+    let stays = stays(&shell);
+    shell.indicator.as_mut().unwrap().until -= stays;
+    shell.to_redraw();
+    assert!(shell.indicator.as_ref().is_none_or(|s| s.gone()));
+}
+
 /// Even on its way back in, where it comes out again; and the level at
 /// full strength is the one that changed last.
 #[test]

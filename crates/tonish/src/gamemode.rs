@@ -32,7 +32,7 @@ use std::sync::mpsc;
 
 use tracing::{info, warn};
 
-use crate::config::{GamemodeHyprland, GamemodeSettings};
+use crate::config::{Animation, Animations, GamemodeHyprland, GamemodeSettings};
 use crate::hyprland::{self, Value};
 use crate::sync::{self, lock};
 use crate::widgets::powermode::{self, Held, Mode};
@@ -119,6 +119,20 @@ pub(crate) fn preset() -> Option<Mode> {
     let s = lock(&STATE);
     s.on?;
     Some(s.settings.as_ref().map_or(Mode::Performance, |c| c.nzxt))
+}
+
+/// `anim`, the springs a monitor's settings set, as tonish plays them:
+/// as `gamemode.animations` says while the game mode is on, and as they
+/// are while it is off. Not at all, as shipped, before the shell first
+/// gave the settings, as [`preset`] takes the shipped preset then.
+pub(crate) fn animation(anim: Animation) -> Animation {
+    let s = lock(&STATE);
+    match s.settings.as_ref().map(|c| (c.animations, c.speed)) {
+        _ if s.on.is_none() => anim,
+        Some((Animations::AsSet, _)) => anim,
+        Some((Animations::Faster, speed)) => anim.faster(speed),
+        Some((Animations::Off, _)) | None => anim.still(),
+    }
 }
 
 /// The options Hyprland refused the last time the game mode set them.

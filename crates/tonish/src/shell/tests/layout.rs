@@ -395,6 +395,18 @@ fn switching_to_another_layout_takes_the_tab_in() {
     assert!(shell.tabs.is_empty());
 }
 
+/// Out before the game mode turned on, it takes the game mode's motion
+/// with the turn: with tonish's animations off, as shipped, it is back in
+/// at once.
+#[test]
+fn the_tab_goes_back_at_once_once_the_game_mode_turns_on() {
+    let mut shell = tiling(&layout_and(""), 2, &FOUR);
+    play_tab(&mut shell, 1.0);
+    shell.message("gamemode on");
+    read(&mut shell, 2, TILES, &SIDE_BY_SIDE);
+    assert!(shell.tabs[&DP1].gone());
+}
+
 #[test]
 fn with_columns_off_there_is_no_tab() {
     let mut shell = tiling(&layout_and("layout = { columns = false }"), 2, &FOUR);

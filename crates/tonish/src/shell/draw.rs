@@ -140,7 +140,7 @@ impl Shell {
             return;
         };
         self.fonts.choose(&m.config.font);
-        let look = liquid::Look::new(&m.config);
+        let look = liquid::Look::new(&m.config, &m.animation());
         let cards: Vec<_> = self.cards_on(output).collect();
         // Each bar's body from one card of those hanging from it: one that
         // lets go of being the bar's island, whose concave corners the bar's

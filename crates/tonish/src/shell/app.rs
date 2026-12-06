@@ -755,20 +755,20 @@ impl App for Shell {
     fn max_fps(&self, on: On) -> Option<f32> {
         match on {
             On::Popup(output) => {
-                let fps = self.monitors.get(&output)?.config.animation.max_fps;
+                let fps = self.monitors.get(&output)?.animation().max_fps;
                 (fps > 0.0).then_some(fps)
             }
             On::Window => self.window_fps(),
             on if self.extra(on) == Some(Extra::Hud) => Some(hud::FPS),
             On::Surface(output, _) if self.extra(on) == Some(Extra::Notifications) => {
                 let fps = (self.monitors.get(&output))
-                    .map(|m| m.config.animation.max_fps)
+                    .map(|m| m.animation().max_fps)
                     .filter(|fps| *fps > 0.0);
                 self.column_fps(fps)
             }
             // The frame limit holds for the bars too, drawing always as well.
             On::Surface(output, _) => (self.monitors.get(&output))
-                .map(|m| m.config.animation.max_fps)
+                .map(|m| m.animation().max_fps)
                 .filter(|fps| *fps > 0.0),
         }
     }

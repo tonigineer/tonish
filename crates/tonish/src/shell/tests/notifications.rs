@@ -461,6 +461,19 @@ fn the_x_closes_it_as_dismissed() {
     assert!(server::history().is_empty());
 }
 
+/// Out before the game mode turned on, the column takes the game mode's
+/// motion with the turn: with tonish's animations off, as shipped, a
+/// section closed is gone at once.
+#[test]
+fn a_section_closes_at_once_once_the_game_mode_turns_on() {
+    let mut shell = serving(BELL);
+    let id = sent(&mut shell, note("Hi"));
+    play_column(&mut shell, DP1, 1.0);
+    shell.message("gamemode on");
+    press(&mut shell, DP1, Hit::Close(id));
+    assert!(!column(&mut shell).moving());
+}
+
 // ── What comes out ──────────────────────────────────────────────────────────
 
 /// In its place, without a surface of another size where it takes as

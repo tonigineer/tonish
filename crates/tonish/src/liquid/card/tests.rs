@@ -626,7 +626,7 @@ fn island() -> Card {
         reach: (0.0, 0.0),
         sides: [None, None],
     };
-    let dock = Look::new(&Config::default()).bar_dock(edge, SIZE, Some(shape));
+    let dock = Look::new(&Config::default(), &animation()).bar_dock(edge, SIZE, Some(shape));
     assert!(dock.island);
     let mut p = Card::new(popup(), vec![dock], SIZE, 960.0, animation(), 0.0);
     run(&mut p, 1.5);
@@ -678,7 +678,7 @@ fn pulled_off_the_island_breaks_free_and_the_bar_draws_back() {
     run(&mut p, 1.5);
     assert!(p.out() && p.pose().island == 0.0, "{:?}", p.pose());
     assert!(p.rect()[0].y > 400.0, "{:?}", p.rect());
-    let (mut scene, look) = (Scene::new(), Look::new(&Config::default()));
+    let (mut scene, look) = (Scene::new(), Look::new(&Config::default(), &animation()));
     let bar = p.bar().unwrap();
     draw(
         &mut scene,

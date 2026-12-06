@@ -11,6 +11,7 @@ use super::*;
 use crate::icons::sets::IconSet;
 use crate::icons::symbols::IconStyle;
 use crate::looks::Look;
+use crate::motion::Spring;
 use crate::panel::Orientation;
 use crate::testing::{Folder, output};
 use crate::widgets::power::Entry;
@@ -101,6 +102,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
                 stiffness: 420.0,
                 damping: 0.32,
             },
+            pace: 1.0,
         },
         hud: Hud { show: true },
         hover: HoverLook {
@@ -481,6 +483,8 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             nzxt: PowerMode::Performance,
             dnd: true,
             awake: true,
+            animations: Animations::Off,
+            speed: 2.0,
             hyprland: GamemodeHyprland {
                 animations: true,
                 gaps: true,
@@ -655,6 +659,7 @@ fn the_shipped_file_sets_every_setting() {
     ];
     assert_eq!(keys(&shipped.get("nzxt").unwrap()), nzxt);
     let gamemode = [
+        "animations",
         "awake",
         "capsule",
         "dnd",
@@ -665,6 +670,7 @@ fn the_shipped_file_sets_every_setting() {
         "off_command",
         "on_command",
         "power",
+        "speed",
     ];
     let shipped_gamemode: Table = shipped.get("gamemode").unwrap();
     assert_eq!(keys(&shipped_gamemode), gamemode);
@@ -1022,6 +1028,10 @@ fn the_types_name_every_setting_and_constant() {
     }
     for (constant, value) in PRESET {
         assert!(TYPES.contains(&format!("{constant}: Preset")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in ANIMATIONS {
+        assert!(TYPES.contains(&format!("{constant}: Animations")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
     for (constant, value) in FROM {
@@ -1702,6 +1712,31 @@ fn the_game_mode_s_hold_and_preset_are_each_one_of_their_constants() {
 }
 
 #[test]
+fn every_choice_of_the_game_mode_s_animations_has_a_constant() {
+    let choices = [Animations::AsSet, Animations::Faster, Animations::Off];
+    assert_eq!(ANIMATIONS.len(), choices.len());
+    for ((constant, _), choice) in ANIMATIONS.into_iter().zip(choices) {
+        let text = format!("return {{ gamemode = {{ animations = Animations.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().gamemode.animations, choice);
+    }
+}
+
+#[test]
+fn the_game_mode_s_speed_runs_from_1_to_4() {
+    for speed in [1.0, 2.5, 4.0] {
+        let text = format!("return {{ gamemode = {{ speed = {speed} }} }}");
+        assert_eq!(settings(&text).unwrap().gamemode.speed, speed);
+    }
+    for speed in ["0.5", "4.5"] {
+        let text = format!("return {{ gamemode = {{ speed = {speed} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(err.starts_with("config.luau: gamemode.speed: "), "{err}");
+        let outside = format!("speed {speed} is outside 1 to 4");
+        assert!(err.contains(&outside), "{err}");
+    }
+}
+
+#[test]
 fn every_label_and_meter_has_a_constant() {
     let labels = [Label::Icon, Label::Text, Label::None];
     for ((constant, _), label) in LABEL.into_iter().zip(labels) {
@@ -1894,6 +1929,69 @@ fn a_motion_set_in_part_keeps_the_shipped_rest() {
     assert_eq!(config.animation.popout.damping, 0.3);
     assert_eq!(config.animation.popout.stiffness, shipped.popout.stiffness);
     assert_eq!(config.animation.ripples, shipped.ripples);
+}
+
+/// Each spring takes steps as many times shorter as it plays faster, so
+/// that the motions differ and the steps' error doesn't: at every step,
+/// the faster one is where the shipped one is after twice the time, bounce
+/// and all.
+#[test]
+fn faster_plays_the_same_motion_in_less_time() {
+    let shipped = Config::default().animation;
+    let faster = shipped.faster(2.0);
+    let aimed = |m: Motion| {
+        let mut s = Spring::new(0.0);
+        s.aim(1.0, m.stiffness, m.damping);
+        s
+    };
+    let (mut slow, mut fast) = (aimed(shipped.popout), aimed(faster.popout));
+    for i in 0..1000 {
+        slow.step(0.001);
+        fast.step(0.0005);
+        assert!(
+            (slow.value - fast.value).abs() < 1e-3,
+            "step {i}: {slow:?} {fast:?}"
+        );
+    }
+    assert!(fast.settled());
+    // A kick is a speed, and the waves' time a time.
+    assert_eq!(faster.detaching.kick, 2.0 * shipped.detaching.kick);
+    assert_eq!(faster.attaching.kick, 2.0 * shipped.attaching.kick);
+    assert_eq!(faster.ripples.duration, shipped.ripples.duration / 2.0);
+    assert_eq!(faster.max_fps, shipped.max_fps);
+}
+
+#[test]
+fn faster_by_1_changes_nothing() {
+    let shipped = Config::default().animation;
+    assert_eq!(shipped.faster(1.0), shipped);
+}
+
+/// Every spring jumps, and what only moves, such as how far a panel is
+/// pulled before it breaks off, stays as set.
+#[test]
+fn still_leaves_no_wobble_ripples_or_kicks() {
+    let shipped = Config::default().animation;
+    let still = shipped.still();
+    let springs = [
+        still.popout,
+        still.fold,
+        still.drag,
+        still.attaching.motion(),
+        still.wobble.motion(),
+        still.ripples.motion(),
+        still.paced(shipped.popout),
+    ];
+    assert!(
+        springs.iter().all(|m| m.stiffness == f32::INFINITY),
+        "{springs:?}"
+    );
+    assert_eq!(still.wobble.amount, 0.0);
+    assert_eq!((still.ripples.height, still.ripples.duration), (0.0, 0.0));
+    assert_eq!((still.detaching.kick, still.attaching.kick), (0.0, 0.0));
+    assert_eq!(still.kick(200.0), 0.0);
+    assert_eq!(still.detaching.distance, shipped.detaching.distance);
+    assert_eq!(still.max_fps, shipped.max_fps);
 }
 
 /// `config.luau` runs again in each profile, with its name, so that a file

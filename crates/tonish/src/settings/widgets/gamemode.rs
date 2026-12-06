@@ -3,10 +3,10 @@
 //! bar has no panel for. A change while it is on applies at once, as the
 //! shell follows the settings.
 
-use super::super::areas::{Board, Control, Group, Row, group, place};
+use super::super::areas::{Board, Control, Group, Row, group, place, slider};
 use super::look::look_group;
 use crate::changes::Value;
-use crate::config::Config;
+use crate::config::{Animations, Config};
 use crate::widgets::powermode::Mode;
 
 /// The holds power-profiles-daemon takes, by the words the chips show and
@@ -22,6 +22,24 @@ const PRESETS: &[(&str, &str)] = &[
     ("Balanced", "balanced"),
     ("Performance", "performance"),
 ];
+
+const ANIMATIONS: &[(&str, &str)] = &[("As Set", "as-set"), ("Faster", "faster"), ("Off", "off")];
+
+fn animations(v: &Value) -> Animations {
+    match v.text() {
+        "as-set" => Animations::AsSet,
+        "faster" => Animations::Faster,
+        _ => Animations::Off,
+    }
+}
+
+fn animations_text(a: Animations) -> &'static str {
+    match a {
+        Animations::AsSet => "as-set",
+        Animations::Faster => "faster",
+        Animations::Off => "off",
+    }
+}
 
 /// What a command's field shows: the command, or that there is none.
 fn command(t: &str) -> Result<String, String> {
@@ -149,6 +167,24 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
                 label: "Stay Awake",
                 control: Control::Toggle,
                 get: |c| Value::Bool(c.gamemode.awake),
+            },
+            Row {
+                path: "gamemode.animations",
+                about: "How panels, hovers and notifications come and go.",
+                when: None,
+                set: |c, v| c.gamemode.animations = animations(v),
+                label: "tonish's Animations",
+                control: Control::Choice(ANIMATIONS),
+                get: |c| Value::Text(animations_text(c.gamemode.animations).into()),
+            },
+            Row {
+                path: "gamemode.speed",
+                about: "How many times as fast Faster plays them.",
+                when: Some(|c| c.gamemode.animations == Animations::Faster),
+                set: |c, v| c.gamemode.speed = v.number(),
+                label: "Speed",
+                control: slider(1.0, 4.0, 0.25, "×"),
+                get: |c| Value::Number(c.gamemode.speed),
             },
         ],
     },
