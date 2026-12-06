@@ -131,11 +131,16 @@ impl Shell {
         }
     }
 
-    /// Whether notification `n` is refused, by the settings of monitor
-    /// `output`: a low one where `notifications.low` refuses those.
-    fn refused(&self, n: &Notification, output: OutputId) -> bool {
-        let never = |m: &super::Monitor| m.config.notifications.low == Rule::Never;
-        n.urgency == Urgency::Low && self.monitors.get(&output).is_some_and(never)
+    /// Whether notification `n` is refused: a low one where
+    /// `notifications.low` refuses those, by the settings of monitor
+    /// `output`, or with no monitor to come out on, by
+    /// [`Shell::last_low`].
+    fn refused(&self, n: &Notification, output: Option<OutputId>) -> bool {
+        let low = match output.and_then(|o| self.monitors.get(&o)) {
+            Some(m) => m.config.notifications.low,
+            None => self.last_low,
+        };
+        n.urgency == Urgency::Low && low == Rule::Never
     }
 
     /// Whether notification `n` is kept quiet, going to the history and
@@ -186,19 +191,22 @@ impl Shell {
                         continue;
                     };
                     let on = self.column.as_ref().map(|c| c.output);
-                    let Some(output) = on.or_else(|| self.column_monitor()) else {
-                        server::shelve(id);
-                        continue;
-                    };
+                    let output = on.or_else(|| self.column_monitor());
                     // Closed as expired, since the spec's dismissed means
-                    // dismissed by the user, who never saw it. The app has
-                    // had its id from `Notify` by then, so the close it
-                    // hears names a notification it knows of.
+                    // dismissed by the user, who never saw it. The close
+                    // goes out through the shell's thread and then the
+                    // server's, so zbus's thread has almost always sent
+                    // `Notify`'s reply, with the id the close names, by
+                    // then.
                     if self.refused(&n, output) {
                         debug!(app = %n.app, id, "notification refused");
                         server::close(id, Reason::Expired);
                         continue;
                     }
+                    let Some(output) = output else {
+                        server::shelve(id);
+                        continue;
+                    };
                     let shown = self.column.as_ref().is_some_and(|c| c.has(id));
                     // While the bell's panel shows, it lists any that come
                     // already, and they are seen there rather than held

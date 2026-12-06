@@ -30,7 +30,7 @@ use engine::{On, Output, OutputId, Redraw, SurfaceId};
 use tracing::{info, warn};
 
 use crate::changes::{self, Changes};
-use crate::config::{self, Config};
+use crate::config::{self, Config, Rule};
 use crate::fonts::Fonts;
 use crate::hud::Hud;
 use crate::liquid;
@@ -162,6 +162,11 @@ pub struct Shell {
     /// The notifications' column, from when the first comes out until the
     /// last has gone back into the bar.
     column: Option<Column>,
+    /// `notifications.low` of the first monitor, as
+    /// [`Shell::follow_readers`] last read it, by which low notifications
+    /// are refused while no monitor is left: once the monitors have all
+    /// gone, the last one's.
+    last_low: Rule,
     /// The monitors Hyprland last said show a fullscreen window, which
     /// list no edge, and show a change as `sound.fullscreen` says.
     fullscreen: Vec<OutputId>,
@@ -345,6 +350,7 @@ impl Shell {
             indicator_carried: None,
             power_idle: None,
             column: None,
+            last_low: Rule::default(),
             fullscreen: Vec::new(),
             pressed_at: None,
             panel_pointer: None,

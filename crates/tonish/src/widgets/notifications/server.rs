@@ -125,7 +125,7 @@ pub(crate) struct Notification {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Event {
     /// A notification came, or came again in an earlier one's place: the
-    /// shell shows it, or [`shelve`]s it.
+    /// shell shows it, holds it back, [`shelve`]s it, or refuses it.
     Came(u32),
     Gone(u32),
 }

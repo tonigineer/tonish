@@ -121,7 +121,7 @@ impl Shell {
         self.follow_gamemode();
     }
 
-    fn follow_readers(&self) {
+    fn follow_readers(&mut self) {
         use crate::widgets::{
             bluetooth, brightness, network, notifications, nzxt, powermode, sound, tray, updates,
         };
@@ -172,6 +172,7 @@ impl Shell {
         if let Some(m) = ids.first().map(|id| &self.monitors[id]) {
             let n = &m.config.notifications;
             notifications::follow(n.serve, n.history as usize);
+            self.last_low = n.low;
         }
     }
 

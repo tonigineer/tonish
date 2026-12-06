@@ -42,6 +42,13 @@ fn note(summary: &str) -> Notification {
     server::sample("Mail", summary)
 }
 
+/// As [`note`], of low urgency.
+fn low(summary: &str) -> Notification {
+    let mut n = note(summary);
+    n.urgency = Urgency::Low;
+    n
+}
+
 /// `n` sent, as the shell hears of it at the next nudge.
 fn sent(shell: &mut Shell, n: Notification) -> u32 {
     let id = server::stand_in(0, n);
@@ -509,11 +516,9 @@ fn over_a_fullscreen_window_only_critical_ones_come_out() {
 #[test]
 fn a_low_notification_kept_quiet_goes_to_the_history_alone() {
     let mut shell = serving(&bell_and("low = Rule.Quietly"));
-    let mut n = note("Backup done");
-    n.urgency = Urgency::Low;
-    let low = sent(&mut shell, n);
+    let quiet = sent(&mut shell, low("Backup done"));
     assert!(shell.column.is_none());
-    assert!(server::get(low).is_some_and(|n| n.held));
+    assert!(server::get(quiet).is_some_and(|n| n.held));
     assert_eq!(server::unseen(), (1, 0));
     let normal = sent(&mut shell, note("Hi"));
     assert_eq!(column(&mut shell).ids(), [normal]);
@@ -525,14 +530,9 @@ fn a_low_notification_kept_quiet_goes_to_the_history_alone() {
 /// comes out all the same.
 #[test]
 fn a_low_notification_refused_never_shows_and_is_not_kept() {
-    let low = || {
-        let mut n = note("Backup done");
-        n.urgency = Urgency::Low;
-        n
-    };
     let mut shell = serving(&bell_and("low = Rule.Never"));
     server::told();
-    let refused = sent(&mut shell, low());
+    let refused = sent(&mut shell, low("Backup done"));
     assert!(shell.column.is_none());
     assert!(!names(&mut shell).contains(&"notifications"));
     assert!(server::get(refused).is_none());
@@ -541,7 +541,7 @@ fn a_low_notification_refused_never_shows_and_is_not_kept() {
     assert_eq!(server::told(), [Signal::Closed(refused, Reason::Expired)]);
     let normal = sent(&mut shell, note("Hi"));
     assert_eq!(column(&mut shell).ids(), [normal]);
-    assert_eq!(server::stand_in(normal, low()), normal);
+    assert_eq!(server::stand_in(normal, low("Backup done")), normal);
     shell.to_redraw();
     shell.to_redraw();
     assert!(server::get(normal).is_none());
@@ -562,23 +562,40 @@ fn what_a_low_one_gets_follows_the_monitor_it_comes_out_on() {
             }}"#
         )
     };
-    let low = || {
-        let mut n = note("Backup done");
-        n.urgency = Urgency::Low;
-        n
-    };
     let mut shell = serving(&source("DP-3"));
-    let refused = sent(&mut shell, low());
+    let refused = sent(&mut shell, low("Backup done"));
     assert!(shell.column.is_none());
     assert!(server::get(refused).is_none(), "refused by DP-3's settings");
     let mut shell = serving(&source("DP-1"));
-    let shown = sent(&mut shell, low());
+    let shown = sent(&mut shell, low("Backup done"));
     assert_eq!(column(&mut shell).output, DP3);
     assert_eq!(
         column(&mut shell).ids(),
         [shown],
         "shown by DP-3's settings"
     );
+}
+
+/// With no monitor left, by the settings of the last one there was, here
+/// DP-3, which refuses them, rather than DP-1, the first, which doesn't.
+/// A normal one goes to the history.
+#[test]
+fn with_no_monitor_left_a_low_one_is_refused_by_the_last_one_s_settings() {
+    let source = r#"return {
+        widgets = { left = {}, center = {}, right = { "notifications" } },
+        notifications = { low = if monitor.name == "DP-3" then Rule.Never else Rule.Show },
+    }"#;
+    let mut shell = serving(source);
+    shell.output_removed(DP1);
+    shell.output_removed(DP3);
+    server::told();
+    let refused = sent(&mut shell, low("Backup done"));
+    assert!(server::get(refused).is_none());
+    assert_eq!(server::told(), [Signal::Closed(refused, Reason::Expired)]);
+    let normal = sent(&mut shell, note("Hi"));
+    assert!(shell.column.is_none());
+    let kept: Vec<u32> = server::history().iter().map(|n| n.id).collect();
+    assert_eq!(kept, [normal]);
 }
 
 #[test]
@@ -636,6 +653,63 @@ fn the_settings_switch_turns_off_as_a_timed_do_not_disturb_ends() {
     shell.to_redraw();
     assert_eq!(dnd(&Zoned::now()), None);
     assert!(redraws(&mut shell, WINDOW), "the switch, which turned off");
+}
+
+/// Brought into sight by a draw after the tick was worked out without it,
+/// here at the clock's next minute, the switch has the shell woken at a
+/// timed Do not disturb's end all the same.
+#[test]
+fn the_switch_brought_into_sight_wakes_the_shell_at_do_not_disturb_s_end() {
+    let clock = r#"return { widgets = { left = {}, center = { "clock" }, right = {} } }"#;
+    let mut shell = serving(clock);
+    let size = (1600.0, 900.0);
+    shell.message("settings open");
+    draw_window(&mut shell, size);
+    // The clock's next minute at least a second off, past the end.
+    let second = Instant::now() + Duration::from_secs(1);
+    if shell.wake().is_some_and(|w| w < second) {
+        std::thread::sleep(Duration::from_secs(1));
+        shell.to_redraw();
+    }
+    let ends = Instant::now() + Duration::from_millis(500);
+    let end = Zoned::now()
+        .checked_add(jiff::SignedDuration::from_millis(500))
+        .unwrap();
+    set_dnd(Some(Dnd {
+        until: Some(end),
+        quiet: Quiet::Hour,
+    }));
+    shell.to_redraw();
+    let soon = ends + Duration::from_millis(100);
+    assert!(shell.wake().is_some_and(|w| w > soon), "on another area");
+    shell.settings.show("session.dnd", size);
+    draw_window(&mut shell, size);
+    assert!(shell.wake().is_some_and(|w| w <= soon), "at the end");
+}
+
+/// Drawn after a reload, before the tick is worked out again, the switch
+/// leaves it to be worked out, rather than put the clock's next minute off
+/// until Do not disturb's end, an hour away.
+#[test]
+fn the_switch_drawn_after_a_reload_keeps_the_clock_s_next_minute() {
+    let clock = r#"return { widgets = { left = {}, center = { "clock" }, right = {} } }"#;
+    let saved = Saved::new("dnd-reload", clock);
+    let mut shell = saved.shell();
+    let size = (1600.0, 900.0);
+    shell.message("settings open");
+    shell.settings.show("session.dnd", size);
+    draw_window(&mut shell, size);
+    set_dnd(Some(Quiet::Hour.from(&Zoned::now())));
+    shell.to_redraw();
+    let scaled = clock.replace("return {", "return { scale = 1.25,");
+    assert!(saved.save(&mut shell, &scaled));
+    draw_window(&mut shell, size);
+    shell.to_redraw();
+    let minute = Instant::now() + Duration::from_secs(61);
+    assert!(
+        shell.tick.is_some_and(|t| t <= minute),
+        "at the clock's next minute"
+    );
 }
 
 /// The switch on the Do Not Disturb part holds while tonish runs, as the

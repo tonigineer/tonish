@@ -5,7 +5,7 @@
 //! large it was last drawn and which monitor it is on.
 
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use engine::{Button, Cursor, Key, On, OutputId, Paint, Redraw, Scroll, WindowSpec};
 use jiff::Zoned;
@@ -18,6 +18,7 @@ use crate::icons::symbols::Symbols;
 use crate::ipc::SettingsAction;
 use crate::widgets::Pen;
 use crate::widgets::graph::SLIDE_EVERY;
+use crate::widgets::notifications;
 use crate::{settings, wallpaper};
 
 /// The window's class behind the engine's prefix, `tonish-settings`, which
@@ -72,6 +73,15 @@ impl Shell {
     /// pointer onto it.
     pub(super) fn window_output(&self) -> Option<OutputId> {
         self.window_monitor().map(|m| m.output.id)
+    }
+
+    /// How long until Do not disturb's end while the window shows its
+    /// switch, which turns off then.
+    pub(super) fn switch_ends_in(&self, now: &Zoned) -> Option<Duration> {
+        if self.window.is_none() || !self.settings.shows(notifications::NAME) {
+            return None;
+        }
+        notifications::dnd_ends_in(now)
     }
 
     /// The window as the box the settings are laid out in.
@@ -147,9 +157,6 @@ impl Shell {
     pub(super) fn redraw_window(&mut self) {
         if self.window.is_some() {
             self.redraw_also(On::Window);
-            // What it shows may have changed to Do not disturb's switch,
-            // whose end the tick wakes it for.
-            self.retick();
         }
     }
 
@@ -197,6 +204,20 @@ impl Shell {
             &mut pen,
             paint.time,
         );
+        // Do not disturb's switch, whose end the tick leaves out where it
+        // was worked out before the switch came into sight, as when the
+        // window opens on it: every way it comes into sight draws it. A tick
+        // still to be worked out is left to `Shell::tick`, which counts the
+        // switch: set here, it would put off the widgets' next changes,
+        // which only that finds, until the switch's end. Read after the
+        // draw, which may take a while, so as to wake at the end rather than
+        // that long after it.
+        if let Some(d) = self.switch_ends_in(&Zoned::now()) {
+            let due = Instant::now() + d;
+            if self.tick.is_some_and(|t| due < t) {
+                self.tick = Some(due);
+            }
+        }
     }
 
     pub(super) fn window_pressed(&mut self, at: (f32, f32), button: Button) {

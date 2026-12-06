@@ -7,7 +7,6 @@ use super::{Content, Piece, Shell, Spot};
 use crate::ipc::Action;
 use crate::panel::Component;
 use crate::widgets::launcher;
-use crate::widgets::notifications;
 
 impl Shell {
     /// Works out when a widget next shows something else by itself, and
@@ -40,10 +39,7 @@ impl Shell {
         // The settings' switch for Do not disturb, whose end no widget wakes
         // for without the bell on a bar. The end, read then, nudges the
         // shell, which draws the window again.
-        if self.window.is_some()
-            && self.settings.shows(notifications::NAME)
-            && let Some(d) = notifications::dnd_ends_in(&now)
-        {
+        if let Some(d) = self.switch_ends_in(&now) {
             soonest = Some(soonest.map_or(d, |s| s.min(d)));
         }
         self.tick = soonest.map(|d| Instant::now() + d);
@@ -51,15 +47,6 @@ impl Shell {
             for on in ons {
                 self.redraw_also(on);
             }
-        }
-    }
-
-    /// Works the tick out again at the next ask, as after a change of what
-    /// a surface shows. One that is due already stays, since working it out
-    /// again would leave out its redraw.
-    pub(super) fn retick(&mut self) {
-        if self.tick.is_some_and(|t| t > Instant::now()) {
-            self.tick = None;
         }
     }
 
