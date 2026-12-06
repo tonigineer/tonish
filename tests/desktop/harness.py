@@ -339,6 +339,7 @@ class Desktop:
         with the desktop before tonish starts, for what tonish finds as it
         starts, such as `session_bus` or `stand_in`."""
         self.program = program
+        self.gpu = "--disable-gpu" not in args
         self.dir = Path(tempfile.mkdtemp(prefix="tonish-test-"))
         self.pointer = None
         self.keyboard = None
@@ -577,8 +578,17 @@ class Desktop:
     def open_settings(self, at=(800, 20)):
         """A right-click on the bar at `at`, which on the shipped bar of
         the left monitor is clear of its widgets, and the settings' window
-        ready for a click or a key."""
+        ready for a click or a key. With the GPU, only once it has started
+        or failed, so that the window opens on it or on the CPU for good:
+        opened before, it moves to the GPU as the GPU starts, in a frame that
+        can come well after the window has looked still. The bars' draws
+        can't tell, since with a frame they stay on the CPU."""
         self.wait_for_panels()
+        if self.gpu:
+            settled = ("GPU started", "cannot use the GPU")
+            assert wait_for(lambda: any(s in self.logged() for s in settled)), (
+                self.logged()
+            )
         seen = len(self.logged())
         self.click(*at, "BTN_RIGHT")
         self.settings_ready(seen)
