@@ -171,8 +171,12 @@ impl Shell {
         // out of a bar without one too: by the first monitor's settings.
         if let Some(m) = ids.first().map(|id| &self.monitors[id]) {
             let n = &m.config.notifications;
-            notifications::follow(n.serve, n.history as usize);
+            let dirs = crate::xdg::data_folders();
+            let sound = notifications::sound::playable(&n.sound, &dirs).is_some();
+            notifications::follow(n.serve, n.history as usize, sound);
+            notifications::follow_hours(&n.dnd.hours);
             self.last_low = n.low;
+            self.plan_quiet();
         }
     }
 

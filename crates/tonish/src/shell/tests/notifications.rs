@@ -642,6 +642,111 @@ fn a_critical_one_is_held_back_when_critical_is_off() {
     assert!(server::get(id).is_some_and(|n| n.held));
 }
 
+/// Settings on DP-1 and DP-3 with the bell, `sound` set to a file of
+/// `folder`'s, which is there, and that file.
+fn with_a_sound(folder: &Folder) -> (Shell, PathBuf) {
+    let ding = folder.path().join("ding.oga");
+    fs::write(&ding, b"").unwrap();
+    let shell = serving(&bell_and(&format!("sound = \"{}\"", ding.display())));
+    (shell, ding)
+}
+
+/// The setting's sound as one comes out, and not again as it changes in
+/// place; none for one that Do not disturb holds back.
+#[test]
+fn a_held_back_notification_plays_nothing() {
+    use crate::widgets::notifications::sound::played;
+    let folder = Folder::new("held-back-sound");
+    let (mut shell, ding) = with_a_sound(&folder);
+    set_dnd(Some(Quiet::Stopped.from(&Zoned::now())));
+    let held = sent(&mut shell, note("Quiet"));
+    assert!(server::get(held).is_some_and(|n| n.held));
+    assert_eq!(played(), Vec::<PathBuf>::new());
+    set_dnd(None);
+    shell.to_redraw();
+    let id = sent(&mut shell, note("Hi"));
+    assert_eq!(column(&mut shell).ids(), [id]);
+    assert_eq!(played(), [ding]);
+    // Past the gap between two sounds, which would keep it quiet anyway.
+    shell.last_sound = None;
+    server::stand_in(id, note("Again"));
+    shell.to_redraw();
+    assert_eq!(played(), Vec::<PathBuf>::new(), "changed in place");
+}
+
+/// A burst plays one sound rather than a player each over one another,
+/// and one a moment after it none either; past the gap, the next plays
+/// its own.
+#[test]
+fn a_burst_of_notifications_plays_one_sound() {
+    use crate::widgets::notifications::sound::played;
+    let folder = Folder::new("burst-sound");
+    let (mut shell, ding) = with_a_sound(&folder);
+    server::stand_in(0, note("One"));
+    server::stand_in(0, note("Two"));
+    shell.to_redraw();
+    assert_eq!(column(&mut shell).ids().len(), 2);
+    assert_eq!(played(), std::slice::from_ref(&ding));
+    sent(&mut shell, note("Three"));
+    assert_eq!(played(), Vec::<PathBuf>::new(), "a moment later");
+    shell.last_sound = Instant::now().checked_sub(Duration::from_secs(1));
+    sent(&mut shell, note("Four"));
+    assert_eq!(played(), [ding]);
+}
+
+/// Only while the setting finds a sound to play: a file that is there,
+/// and not one that isn't, nor none at all.
+#[test]
+fn the_apps_are_told_of_sounds_only_while_the_setting_finds_one() {
+    let folder = Folder::new("told-sound");
+    let (_shell, _) = with_a_sound(&folder);
+    assert!(server::names_sound());
+    let gone = folder.path().join("gone.oga");
+    serving(&bell_and(&format!("sound = \"{}\"", gone.display())));
+    assert!(!server::names_sound());
+    serving(BELL);
+    assert!(!server::names_sound());
+}
+
+/// Quiet hours from the next minute but one, for three hours, on or off,
+/// with the bell alone on the bar, whose clock would wake the shell.
+fn quiet_from_soon(on: bool) -> Shell {
+    let from = Zoned::now()
+        .checked_add(jiff::SignedDuration::from_mins(2))
+        .unwrap()
+        .time();
+    let to = from.wrapping_add(jiff::SignedDuration::from_hours(3));
+    let hours = format!(
+        "on = {on}, from = \"{}\", to = \"{}\"",
+        from.strftime("%H:%M"),
+        to.strftime("%H:%M")
+    );
+    serving(&format!(
+        r#"return {{ widgets = {{ left = {{}}, center = {{}}, right = {{ "notifications" }} }},
+            notifications = {{ dnd = {{ hours = {{ {hours} }} }} }} }}"#
+    ))
+}
+
+/// At their next start or end, and again for the one after once it has
+/// passed, rather than at once over and over; not for them while they are
+/// off.
+#[test]
+fn the_shell_wakes_as_quiet_hours_start_or_end() {
+    let shell = quiet_from_soon(false);
+    assert_eq!(shell.wake(), None);
+    let mut shell = quiet_from_soon(true);
+    let now = Instant::now();
+    let soon = now + Duration::from_secs(59)..now + Duration::from_secs(121);
+    assert!(shell.wake().is_some_and(|w| soon.contains(&w)), "{soon:?}");
+    assert_eq!(dnd(&Zoned::now()), None);
+    shell.quiet_due = Some(Instant::now());
+    shell.to_redraw();
+    assert!(
+        shell.wake().is_some_and(|w| soon.contains(&w)),
+        "planned again"
+    );
+}
+
 /// The window wakes at a timed Do not disturb's end, here without the bell
 /// on a bar to wake for it, and the end, read then, nudges the shell to
 /// draw it again.
@@ -725,6 +830,27 @@ fn the_switch_drawn_after_a_reload_keeps_the_clock_s_next_minute() {
     );
 }
 
+/// The settings' preview of a notification shows its picture, an icon
+/// looked up on a thread of its own, which is drawn as it arrives; on
+/// another area, the window stays as it is.
+#[test]
+fn an_icon_arriving_draws_the_notification_s_preview_again() {
+    let mut shell = serving(BELL);
+    let size = (1600.0, 900.0);
+    shell.message("settings open");
+    shell.settings.show("notifications.~preview", size);
+    draw_window(&mut shell, size);
+    shell.to_redraw();
+    assert!(!redraws(&mut shell, WINDOW), "at rest");
+    crate::icons::arrive();
+    assert!(redraws(&mut shell, WINDOW), "the preview's picture");
+    shell.settings.show("clock.format", size);
+    draw_window(&mut shell, size);
+    shell.to_redraw();
+    crate::icons::arrive();
+    assert!(!redraws(&mut shell, WINDOW), "on the clock's area");
+}
+
 /// The switch on the Do Not Disturb part holds while tonish runs, as the
 /// bell's panel and the messages turn it, goes to no file, and follows
 /// them.
@@ -757,6 +883,32 @@ fn with_the_panel_open_nothing_comes_out() {
     let id = sent(&mut shell, n);
     assert!(shell.column.is_none());
     assert!(server::get(id).is_some());
+}
+
+/// Seen there as it comes, it plays its sound as one that comes out does,
+/// a test notification too, but not again as it changes in place on the
+/// panel; one that Do not disturb would hold back plays none.
+#[test]
+fn with_the_panel_open_a_notification_plays_its_sound() {
+    use crate::widgets::notifications::sound::played;
+    let folder = Folder::new("panel-sound");
+    let (mut shell, ding) = with_a_sound(&folder);
+    assert_eq!(shell.message("notifications open").text, "ok");
+    let id = sent(&mut shell, note("Hi"));
+    assert!(shell.column.is_none());
+    assert_eq!(played(), std::slice::from_ref(&ding));
+    shell.last_sound = None;
+    server::stand_in(id, note("Again"));
+    shell.to_redraw();
+    assert_eq!(played(), Vec::<PathBuf>::new(), "changed in place");
+    let test = shell.message("notifications test").text;
+    assert_eq!(test, "sent to the open panel");
+    assert_eq!(played(), [ding]);
+    shell.last_sound = None;
+    set_dnd(Some(Quiet::Stopped.from(&Zoned::now())));
+    let id = sent(&mut shell, note("Quiet"));
+    assert!(server::get(id).is_some_and(|n| !n.held));
+    assert_eq!(played(), Vec::<PathBuf>::new());
 }
 
 /// Under Do not disturb too: the panel shows it as it comes, so that it

@@ -163,13 +163,15 @@ fn takes(row: &Row) -> Option<Takes> {
                 .map(|e| (e.title(), e.value()))
                 .collect(),
         ),
-        // A curve, the colours and a picture are set where they show, and a
-        // button sets nothing.
+        // A curve, the colours and a picture are set where they show, a few
+        // values of a setting by the setting's own row, and a button sets
+        // nothing.
         Control::Board(_)
         | Control::Preview(_)
         | Control::Arrange
         | Control::Place(_)
         | Control::Codes(_)
+        | Control::Offers(..)
         | Control::Button(..)
         | Control::Nzxt(_) => {
             return None;

@@ -5,17 +5,19 @@ use super::*;
 use crate::fonts::Family;
 
 /// Every value a row can be set to from the window that might turn
-/// another row on or off: both sides of a toggle, each option of a choice
-/// or a picker, the ends of a slider, a family or the shell's, a text
-/// blank or not, each of the lighting's effects, and each of what the
-/// screen shows.
+/// another row on or off: both sides of a toggle, each option of a choice,
+/// of a setting's few values or of a picker, the ends of a slider, a family
+/// or the shell's, a text blank or not, each of the lighting's effects, and
+/// each of what the screen shows.
 fn settings_of(row: &Row) -> Vec<Value> {
     match row.control {
         Control::Toggle => vec![Value::Bool(false), Value::Bool(true)],
         Control::Text(_) => ["", "true"].map(|t| Value::Text(t.into())).to_vec(),
-        Control::Choice(_) | Control::Colors(_) => (row.control.options().into_iter())
-            .map(|(_, value)| Value::Text(value.into()))
-            .collect(),
+        Control::Choice(_) | Control::Colors(_) | Control::Offers(..) => {
+            (row.control.options().into_iter())
+                .map(|(_, value)| Value::Text(value.into()))
+                .collect()
+        }
         Control::Slider(s) => vec![Value::Number(s.min), Value::Number(s.max)],
         Control::Font => ["", "serif"].map(|f| Value::Text(f.into())).to_vec(),
         Control::Picker(kind) => (0..kind.count())

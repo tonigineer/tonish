@@ -175,6 +175,10 @@ fn the_test_button_sends_a_test() {
     let path = "notifications.~test";
     let mut s = Settings::default();
     let config = Config::default();
+    // The preview over it is as high as the test notification, which it
+    // lays out as the window is drawn.
+    show(&mut s, path);
+    drawn_on(&mut s, &config, &none(), IconSet::Tonish);
     let p = show(&mut s, path);
     let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
     let word = written(&scene, "Send a Test", m().small()).unwrap_or_default();
@@ -198,6 +202,56 @@ fn the_test_button_sends_a_test() {
     };
     s.take(&off);
     assert!(s.placed(size(), path).is_none());
+}
+
+/// A chip sets the sound itself, by its name in the sound theme, rather
+/// than a setting of its own; Play plays the sound set, and sets nothing.
+/// Which chips there are is the machine's, so it presses the one there is
+/// after Off, with a file set that lights none.
+#[test]
+fn a_sound_s_chip_sets_it_and_play_plays_it() {
+    use crate::widgets::notifications::sound::played;
+    let folder = crate::testing::Folder::new("play-sound");
+    let ding = folder.path().join("ding.oga");
+    std::fs::write(&ding, b"").unwrap();
+    let mut config = Config::default();
+    config.notifications.sound = ding.display().to_string();
+    let mut s = Settings::default();
+    let at = control(&mut s, "notifications.~sounds");
+    let offered = row("notifications.~sounds").control.options();
+    let (_, name) = offered[1.min(offered.len() - 1)];
+    let chosen = vec![("notifications.sound", Value::Text(name.into()))];
+    assert_eq!(press(&mut s, at, &config), Response::Change(chosen));
+    let path = "notifications.~play";
+    // The preview over it is as high as the test notification, which it
+    // lays out as the window is drawn.
+    show_with(&mut s, size(), path, &config);
+    drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    let p = show_with(&mut s, size(), path, &config);
+    let pressed = press(&mut s, middle(button_rect(&p)), &config);
+    assert_eq!(pressed, Response::Nothing);
+    assert_eq!(played(), [ding]);
+}
+
+/// Off, and only those of Message, Bell and Complete that the sound theme
+/// has, in any data folder, in any of its formats.
+#[test]
+fn the_sound_s_chips_are_those_the_theme_has() {
+    use crate::settings::widgets::notifications::sounds_offered;
+    let folder = crate::testing::Folder::new("offered-sounds");
+    let (home, system) = (folder.path().join("home"), folder.path().join("system"));
+    let dirs = [home.clone(), system.clone()];
+    assert_eq!(sounds_offered(&dirs), [("Off", "")]);
+    let theme = |dir: &std::path::Path, file: &str| {
+        let stereo = dir.join("sounds/freedesktop/stereo");
+        std::fs::create_dir_all(&stereo).unwrap();
+        std::fs::write(stereo.join(file), b"").unwrap();
+    };
+    theme(&system, "complete.wav");
+    theme(&home, "bell.oga");
+    theme(&home, "dialog-warning.oga");
+    let offered = [("Off", ""), ("Bell", "bell"), ("Complete", "complete")];
+    assert_eq!(sounds_offered(&dirs), offered);
 }
 
 /// The bar's Length held half way along, where it was pressed.

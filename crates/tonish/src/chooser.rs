@@ -34,6 +34,8 @@ pub(crate) enum Choose {
     /// Pictures to add to a list, stills or GIFs, as many as the user
     /// chooses at once.
     Pictures,
+    /// A sound, as pw-play and paplay read: Ogg, WAV or FLAC.
+    Sound,
 }
 
 impl Choose {
@@ -41,14 +43,44 @@ impl Choose {
         match self {
             Choose::Picture => "Choose a picture",
             Choose::Pictures => "Add pictures",
+            Choose::Sound => "Choose a sound",
         }
     }
 
     fn accept(self) -> &'static str {
         match self {
-            Choose::Picture => "Choose",
+            Choose::Picture | Choose::Sound => "Choose",
             Choose::Pictures => "Add",
         }
+    }
+
+    /// The word the line under the setting's field starts with, before
+    /// what its check says the file does.
+    pub(crate) fn does(self) -> &'static str {
+        match self {
+            Choose::Picture | Choose::Pictures => "Shows",
+            Choose::Sound => "Plays",
+        }
+    }
+
+    /// The filter the dialog offers, by its name and the MIME types it
+    /// shows, as the portal takes them.
+    fn filter(self) -> (&'static str, Vec<(u32, &'static str)>) {
+        let types = match self {
+            Choose::Picture => vec!["image/png", "image/jpeg"],
+            Choose::Pictures => vec!["image/png", "image/jpeg", "image/gif"],
+            Choose::Sound => vec![
+                "audio/ogg",
+                "audio/x-vorbis+ogg",
+                "audio/x-wav",
+                "audio/flac",
+            ],
+        };
+        let name = match self {
+            Choose::Sound => "Sounds",
+            _ => "Pictures",
+        };
+        (name, types.into_iter().map(|t| (1u32, t)).collect())
     }
 }
 
@@ -195,14 +227,12 @@ fn ask(choose: Choose, start: Option<&Path>, parent: &str, n: u64) -> Result<Vec
     let mut options: HashMap<&str, Value> = HashMap::new();
     options.insert("handle_token", Value::from(token.as_str()));
     options.insert("accept_label", Value::from(choose.accept()));
-    let mut types = vec![(1u32, "image/png"), (1u32, "image/jpeg")];
     if choose == Choose::Pictures {
-        types.push((1u32, "image/gif"));
         options.insert("multiple", Value::from(true));
     }
-    let pictures = ("Pictures", types);
-    options.insert("filters", Value::from(vec![pictures.clone()]));
-    options.insert("current_filter", Value::from(pictures));
+    let filter = choose.filter();
+    options.insert("filters", Value::from(vec![filter.clone()]));
+    options.insert("current_filter", Value::from(filter));
     if let Some(folder) = start {
         // A path in the file system's bytes, ended by a nul, as the portal
         // takes it.
@@ -383,6 +413,23 @@ mod tests {
         );
         assert_eq!(start("  "), None);
         assert_eq!(start("walls/a.png"), None);
+    }
+
+    /// Sounds in the formats the players read, and pictures in those tonish
+    /// reads, GIFs only for a list, which can show them moving.
+    #[test]
+    fn each_chooser_offers_its_own_kind_of_file() {
+        let (name, types) = Choose::Sound.filter();
+        assert_eq!(name, "Sounds");
+        assert!(
+            types.iter().all(|(_, t)| t.starts_with("audio/")),
+            "{types:?}"
+        );
+        let gif = (1, "image/gif");
+        let (name, types) = Choose::Picture.filter();
+        assert_eq!((name, types.contains(&gif)), ("Pictures", false));
+        let (name, types) = Choose::Pictures.filter();
+        assert_eq!((name, types.contains(&gif)), ("Pictures", true));
     }
 
     /// A chooser open for one setting, and a failure, go as the next opens.

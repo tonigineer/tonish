@@ -643,8 +643,8 @@ fn quiet_note(d: &Dnd, held: usize, now: &Zoned) -> String {
 
 /// Do not disturb's tile, where `layout` has it and its buttons. Off: its
 /// title, and a button for each length. On: tinted in the second colour,
-/// the moon, until when, and under it [`quiet_note`] with `held`, beside
-/// +1 hour and End.
+/// the moon, until when, naming the quiet hours where they turned it on,
+/// and under it [`quiet_note`] with `held`, beside +1 hour and End.
 fn draw_dnd(
     s: &mut Sheet,
     layout: &Layout,
@@ -675,7 +675,11 @@ fn draw_dnd(
     s.pen.icon(s.scene, Symbol::Moon, moon, s.g(16.0), ink);
     let x = s.p0.x + s.g(ROW_X + 26.0);
     let size = s.g(12.0);
-    let until = format!("Quiet {}", until_text(d, now));
+    let quiet = match d.quiet {
+        Quiet::Hours(_) => "Quiet hours",
+        _ => "Quiet",
+    };
+    let until = format!("{quiet} {}", until_text(d, now));
     let until = s
         .pen
         .fit_in(Family::Sans, &until, s.p0.x + s.g(END) - x, size);
@@ -844,7 +848,7 @@ mod tests {
 
     /// `n` sent, and kept for the panel, as once off the column.
     fn kept(n: Notification) -> u32 {
-        server::follow(true, 50);
+        server::follow(true, 50, false);
         let id = stand_in(0, n);
         server::shelve(id);
         told();
@@ -1144,6 +1148,27 @@ mod tests {
         assert_eq!(drawing(), (2, true));
     }
 
+    /// Turned on by quiet hours, the tile names them before until when;
+    /// turned on from the panel, it says Quiet alone.
+    #[test]
+    fn on_by_quiet_hours_the_tile_names_them() {
+        let state = state();
+        let now = Zoned::now();
+        let said = |quiet: Quiet| {
+            set_dnd(Some(quiet.from(&now)));
+            let until = until_text(&dnd(&now).unwrap(), &now);
+            let scene = scene(&state);
+            ["Quiet hours", "Quiet"].map(|words| {
+                let text = format!("{words} {until}");
+                crate::testing::written_in(&scene, Family::Sans, &text, 12.0)
+                    .is_some_and(|at| at.len() == 1)
+            })
+        };
+        let seven = Time::constant(7, 0, 0, 0);
+        assert_eq!(said(Quiet::Hours(seven)), [true, false]);
+        assert_eq!(said(Quiet::Hour), [false, true]);
+    }
+
     #[test]
     fn the_subtitle_counts_what_the_history_keeps_and_its_apps() {
         assert_eq!(super::kept(&server::history()), "Nothing kept");
@@ -1249,7 +1274,7 @@ mod tests {
     /// that went to the history off the column was never held back.
     #[test]
     fn a_notification_kept_quiet_counts_as_held_back_until_seen() {
-        server::follow(true, 50);
+        server::follow(true, 50, false);
         let held = stand_in(0, sample("Mail", "Quiet"));
         server::hold(held);
         kept(sample("Chat", "Shown"));

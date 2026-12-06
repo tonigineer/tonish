@@ -1,15 +1,22 @@
-//! The parts of the Notifications area: the bell on the bar and how the
-//! notifications come out, then Do not disturb.
+//! The parts of the Notifications area: a notification as the column
+//! draws it, the bell on the bar and how the notifications come out, then
+//! Do not disturb.
+
+use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use jiff::Zoned;
 
 use super::super::areas::{
-    Control, Group, Row, Slider, clock_hours, clock_time, group, place, slider,
+    Control, Group, Preview, Row, Slider, clock_hours, clock_time, group, place, preview, slider,
 };
 use super::look::look_group;
 use crate::changes::Value;
+use crate::chooser::Choose;
 use crate::config::{self, Config, Drains, NotificationsFrom, Rule, TimeLeft};
+use crate::widgets::notifications::sound::{self, Sound};
 use crate::widgets::notifications::{dnd, server};
+use crate::xdg;
 
 const FROM: &[(&str, &str)] = &[
     ("Bell", "bell"),
@@ -52,6 +59,30 @@ fn rule_text(r: Rule) -> &'static str {
         Rule::Quietly => "quietly",
         Rule::Never => "never",
     }
+}
+
+/// The sound theme's sounds that suit a notification.
+const SOUNDS: &[(&str, &str)] = &[
+    ("Message", "message-new-instant"),
+    ("Bell", "bell"),
+    ("Complete", "complete"),
+];
+
+/// Off, and those of [`SOUNDS`] that the sound theme has in the data
+/// folders `dirs`: a chip for one it hasn't got would set a sound that
+/// plays nothing.
+pub(in crate::settings) fn sounds_offered(dirs: &[PathBuf]) -> Vec<(&'static str, &'static str)> {
+    let has = |name: &str| Sound::Named(name.into()).find(dirs).is_some();
+    let found = SOUNDS.iter().filter(|(_, name)| has(name));
+    [("Off", "")].into_iter().chain(found.copied()).collect()
+}
+
+/// [`sounds_offered`] on this machine, looked for once, as the fonts are,
+/// rather than at every draw and every move of the pointer: a sound theme
+/// installed while tonish runs is offered after a restart.
+fn offered() -> &'static [(&'static str, &'static str)] {
+    static OFFERED: OnceLock<Vec<(&str, &str)>> = OnceLock::new();
+    OFFERED.get_or_init(|| sounds_offered(&xdg::data_folders()))
 }
 
 const LOOKS: &[(&str, &str)] = &[
@@ -113,6 +144,14 @@ fn time_left_shows(c: &Config) -> bool {
 
 pub(in crate::settings) const GROUPS: &[Group] = &[
     Group {
+        title: "Preview",
+        rows: &[preview(
+            "notifications.~preview",
+            Preview::Notification,
+            |c| c.notifications.serve,
+        )],
+    },
+    Group {
         title: group::ON_THE_BAR,
         rows: &[
             place("notifications.~place", "notifications"),
@@ -149,7 +188,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
                 // The row shows only while `serve` is on, so the test fails
                 // only while another program shows them or no bus answered,
                 // which the bell's hover and `tonish msg notifications` say.
-                control: Control::Button("Send a Test", || {
+                control: Control::Button("Send a Test", |_| {
                     let _ = server::test();
                 }),
                 get: |_| Value::Text(String::new()),
@@ -198,6 +237,38 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
                 label: "Low Urgency",
                 control: Control::Choice(RULES),
                 get: |c| Value::Text(rule_text(c.notifications.low).into()),
+            },
+        ],
+    },
+    Group {
+        title: "Sound",
+        rows: &[
+            Row {
+                path: "notifications.~sounds",
+                about: "",
+                when: None,
+                set: |c, v| c.notifications.sound = v.text().into(),
+                label: "Sound",
+                control: Control::Offers("notifications.sound", offered),
+                get: |c| Value::Text(c.notifications.sound.clone()),
+            },
+            Row {
+                path: "notifications.sound",
+                about: "As one comes out or into the open panel, unless held back. An app's own sound wins.",
+                when: None,
+                set: |c, v| c.notifications.sound = v.text().into(),
+                label: "Name or File",
+                control: Control::Path(sound::shows, Choose::Sound),
+                get: |c| Value::Text(c.notifications.sound.clone()),
+            },
+            Row {
+                path: "notifications.~play",
+                about: "",
+                when: Some(|c| Sound::of_setting(&c.notifications.sound).is_some()),
+                set: |_, _| {},
+                label: "Hear It",
+                control: Control::Button("Play", |c| sound::try_setting(&c.notifications.sound)),
+                get: |_| Value::Text(String::new()),
             },
         ],
     },
@@ -310,57 +381,94 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
     },
 ];
 
-/// Do not disturb's part, which is no widget's: the switch, and what it
-/// holds back.
-pub(in crate::settings) const DND_GROUPS: &[Group] = &[Group {
-    title: "Do Not Disturb",
-    rows: &[
-        // Do not disturb itself holds while tonish runs, as the bell's panel
-        // and the messages turn it, and goes to no file.
-        Row {
-            path: "session.dnd",
-            about: "Also on the bell's panel, or tonish msg notifications dnd.",
-            when: None,
-            set: |_, _| {},
-            label: "Do Not Disturb",
-            control: Control::Toggle,
-            get: |_| Value::Bool(dnd(&Zoned::now()).is_some()),
-        },
-        Row {
-            path: "notifications.dnd.fullscreen",
-            about: "On Hyprland, holds them back while a window fills the monitor.",
-            when: None,
-            set: |c, v| c.notifications.dnd.fullscreen = *v == Value::Bool(true),
-            label: "Over Fullscreen Windows",
-            control: Control::Toggle,
-            get: |c| Value::Bool(c.notifications.dnd.fullscreen),
-        },
-        Row {
-            path: "notifications.dnd.critical",
-            about: "Critical ones come out under Do not disturb and over fullscreen windows.",
-            when: None,
-            set: |c, v| c.notifications.dnd.critical = *v == Value::Bool(true),
-            label: "Let Critical Through",
-            control: Control::Toggle,
-            get: |c| Value::Bool(c.notifications.dnd.critical),
-        },
-        Row {
-            path: "notifications.dnd.morning",
-            about: "When the bell panel's morning button ends it.",
-            when: None,
-            set: |c, v| c.notifications.dnd.morning = clock_time(v.number()),
-            label: "Morning",
-            control: Control::Slider(Slider {
-                min: 0.0,
-                max: 23.5,
-                step: 0.5,
-                unit: "",
-                zero: None,
-                fills: false,
-                corners: None,
-                clock: true,
-            }),
-            get: |c| Value::Number(clock_hours(c.notifications.dnd.morning)),
-        },
-    ],
-}];
+/// A time of day, in half hours.
+const CLOCK: Control = Control::Slider(Slider {
+    min: 0.0,
+    max: 23.5,
+    step: 0.5,
+    unit: "",
+    zero: None,
+    fills: false,
+    corners: None,
+    clock: true,
+});
+
+/// Do not disturb's part, which is no widget's: the switch, what it holds
+/// back, and the quiet hours that turn it on every day.
+pub(in crate::settings) const DND_GROUPS: &[Group] = &[
+    Group {
+        title: "Do Not Disturb",
+        rows: &[
+            // Do not disturb itself holds while tonish runs, as the bell's panel
+            // and the messages turn it, and goes to no file.
+            Row {
+                path: "session.dnd",
+                about: "Also on the bell's panel, or tonish msg notifications dnd.",
+                when: None,
+                set: |_, _| {},
+                label: "Do Not Disturb",
+                control: Control::Toggle,
+                get: |_| Value::Bool(dnd(&Zoned::now()).is_some()),
+            },
+            Row {
+                path: "notifications.dnd.fullscreen",
+                about: "On Hyprland, holds them back while a window fills the monitor.",
+                when: None,
+                set: |c, v| c.notifications.dnd.fullscreen = *v == Value::Bool(true),
+                label: "Over Fullscreen Windows",
+                control: Control::Toggle,
+                get: |c| Value::Bool(c.notifications.dnd.fullscreen),
+            },
+            Row {
+                path: "notifications.dnd.critical",
+                about: "Critical ones come out under Do not disturb and over fullscreen windows.",
+                when: None,
+                set: |c, v| c.notifications.dnd.critical = *v == Value::Bool(true),
+                label: "Let Critical Through",
+                control: Control::Toggle,
+                get: |c| Value::Bool(c.notifications.dnd.critical),
+            },
+            Row {
+                path: "notifications.dnd.morning",
+                about: "When the bell panel's morning button ends it.",
+                when: None,
+                set: |c, v| c.notifications.dnd.morning = clock_time(v.number()),
+                label: "Morning",
+                control: CLOCK,
+                get: |c| Value::Number(clock_hours(c.notifications.dnd.morning)),
+            },
+        ],
+    },
+    Group {
+        title: "Quiet Hours",
+        rows: &[
+            Row {
+                path: "notifications.dnd.hours.on",
+                about: "Do not disturb every day. Turned off during them, it stays off until they start again.",
+                when: None,
+                set: |c, v| c.notifications.dnd.hours.on = *v == Value::Bool(true),
+                label: "Quiet Hours",
+                control: Control::Toggle,
+                get: |c| Value::Bool(c.notifications.dnd.hours.on),
+            },
+            Row {
+                path: "notifications.dnd.hours.from",
+                about: "",
+                when: Some(|c| c.notifications.dnd.hours.on),
+                set: |c, v| c.notifications.dnd.hours.from = clock_time(v.number()),
+                label: "From",
+                control: CLOCK,
+                get: |c| Value::Number(clock_hours(c.notifications.dnd.hours.from)),
+            },
+            Row {
+                path: "notifications.dnd.hours.to",
+                about: "",
+                when: Some(|c| c.notifications.dnd.hours.on),
+                set: |c, v| c.notifications.dnd.hours.to = clock_time(v.number()),
+                label: "To",
+                control: CLOCK,
+                get: |c| Value::Number(clock_hours(c.notifications.dnd.hours.to)),
+            },
+        ],
+    },
+];

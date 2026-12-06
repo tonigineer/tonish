@@ -107,12 +107,16 @@ impl Settings {
         let (edit, chars) = self.field_chars(p, value);
         let failed =
             crate::chooser::failed(p.row.path).map(|why| format!("Choosing failed: {why}"));
+        let does = match p.row.control {
+            Control::Path(_, choose) => choose.does(),
+            _ => "Shows",
+        };
         let (text, loud) = match (
             edit.and_then(|e| e.wrong.clone()).or(failed),
             check(&unescape(&chars)),
         ) {
             (Some(wrong), _) => (wrong, true),
-            (None, Ok(shows)) => (format!("Shows {shows}"), false),
+            (None, Ok(shows)) => (format!("{does} {shows}"), false),
             (None, Err(wrong)) => (wrong, false),
         };
         let r = field_rect(p);

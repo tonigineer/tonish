@@ -67,7 +67,7 @@ pub(super) enum Hit {
     /// of one zoomed into the past.
     Plot(usize),
     Live(usize),
-    /// One of the Sound area's previews, which a press plays again.
+    /// One of the previews, which a press plays again.
     Preview(Preview),
     /// The button that opens the colour schemes, and a scheme in them.
     SchemeButton,
@@ -380,7 +380,8 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
                 .collect()
         }
         Control::Toggle => vec![(Hit::Toggle(path), toggle_rect(p))],
-        Control::Choice(_) | Control::Presets(_) | Control::Place(_) => (0..n)
+        Control::Choice(_) | Control::Presets(_) | Control::Place(_) | Control::Offers(..) => (0
+            ..n)
             .map(|i| (Hit::Segment(path, i), segment_rect(p, i, n)))
             .collect(),
         Control::Colors(_) => (0..n)
@@ -1338,13 +1339,16 @@ impl Settings {
 }
 
 /// Whether group `s` runs across every column: the bar's widgets, whose
-/// lists want the room, and the NZXT presets' switch, which heads the
-/// groups of the preset it picks, kept in order under it.
+/// lists want the room, the notification's preview, which shows a stretch
+/// of the bar the column hangs from, and the NZXT presets' switch, which
+/// heads the groups of the preset it picks, kept in order under it.
 fn whole(s: &Shown) -> bool {
     (s.rows.iter()).any(|r| {
         matches!(
             r.control,
-            Control::Arrange | Control::Nzxt(super::nzxt::Block::Modes)
+            Control::Arrange
+                | Control::Preview(Preview::Notification)
+                | Control::Nzxt(super::nzxt::Block::Modes)
         )
     })
 }
@@ -1370,11 +1374,11 @@ fn animated(shown: &[Shown]) -> bool {
 }
 
 /// The widget `part` is the whole of, whose heading says where the bar
-/// holds it: one that starts with the widget's place on the bar. Scale &
-/// Brightness, whose brightness comes after the scale of every surface,
-/// is none.
+/// holds it: one that starts with the widget's place on the bar, after the
+/// preview across its top where it has one. Scale & Brightness, whose
+/// brightness comes after the scale of every surface, is none.
 pub(super) fn whole_widget(part: &Part) -> Option<&'static str> {
-    let first = part.groups.first()?;
+    let first = part.groups.iter().find(|g| !g.previews())?;
     part.widget
         .filter(|_| first.title == super::areas::group::ON_THE_BAR)
 }

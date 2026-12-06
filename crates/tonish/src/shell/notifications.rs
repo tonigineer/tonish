@@ -2,14 +2,14 @@
 //! where along its bar it hangs, its surface, its time, and the pointer on
 //! it, as `indicator.rs` does for the sound's indicator.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use engine::{Button, On, OutputId, Paint, SurfaceId, SurfaceSpec};
 use jiff::Zoned;
 use tracing::debug;
 
 use super::{Content, Extra, Piece, Shell};
-use crate::config::{NotificationsFrom, Rule};
+use crate::config::Rule;
 use crate::hud;
 use crate::icons::symbols::Symbols;
 use crate::ipc::{Action, NotificationAction};
@@ -18,10 +18,16 @@ use crate::widgets::Pen;
 use crate::widgets::notifications::column::{self, Column, Hang, Hit, Look};
 use crate::widgets::notifications::server::{self, Event, Notification, Reason, Urgency};
 use crate::widgets::notifications::{self as notes, NAME, Quiet, dnd, set_dnd};
+use crate::xdg;
 
 /// The most frames a second the column takes while only its time drains,
 /// which a thin line shows smoothly enough at.
 const DRAIN_FPS: f32 = 30.0;
+
+/// How long after a notification's sound no other plays: a burst, such as
+/// a mail client's as it fetches, would otherwise start a player for each,
+/// one over another.
+const SOUND_GAP: Duration = Duration::from_millis(500);
 
 impl Shell {
     /// Where a notification comes out: Hyprland's focused monitor where
@@ -66,17 +72,8 @@ impl Shell {
         let place = self.place(output, surface, (look.width(), rest.max(1.0)))?;
         let edge = place.docks[0].edge;
         let (x, y) = place.spec.parent_at;
-        let (lo, hi) = edge.straight;
-        // `Hang::round` keeps the column clear of the bar's ends, so an end
-        // stands for as near it as the column comes.
-        let middle = match (m.config.notifications.from, bell) {
-            (NotificationsFrom::Bell, Some(b)) => {
-                edge.local((x as f32 + b.middle.0, y as f32 + b.middle.1)).0
-            }
-            (NotificationsFrom::Bell | NotificationsFrom::Middle, _) => (lo + hi) / 2.0,
-            (NotificationsFrom::Start, _) => lo,
-            (NotificationsFrom::End, _) => hi,
-        };
+        let bell = bell.map(|b| edge.local((x as f32 + b.middle.0, y as f32 + b.middle.1)).0);
+        let middle = column::along(m.config.notifications.from, bell, edge.straight);
         Some(Hang::round(edge, middle, look, rest))
     }
 
@@ -186,7 +183,7 @@ impl Shell {
         let now = Instant::now();
         for event in server::events() {
             match event {
-                Event::Came(id) => {
+                Event::Came { id, again } => {
                     let Some(n) = server::get(id) else {
                         continue;
                     };
@@ -208,14 +205,23 @@ impl Shell {
                         continue;
                     };
                     let shown = self.column.as_ref().is_some_and(|c| c.has(id));
+                    let panel = self.shows(Content::Widget(NAME));
+                    let quiet = !shown && self.kept_quiet(&n, output);
+                    // As it comes out, or into the bell's open panel, where
+                    // it is seen as it comes; not as it changes in place,
+                    // on the column or on the panel, which lists it already,
+                    // nor where it would be held back.
+                    if !shown && !(panel && again) && !quiet {
+                        self.ring(&n, output, now);
+                    }
                     // While the bell's panel shows, it lists any that come
                     // already, and they are seen there rather than held
                     // back.
-                    if !shown && self.shows(Content::Widget(NAME)) {
+                    if !shown && panel {
                         server::shelve(id);
                         continue;
                     }
-                    if !shown && self.kept_quiet(&n, output) {
+                    if quiet {
                         server::hold(id);
                         continue;
                     }
@@ -241,6 +247,22 @@ impl Shell {
         self.column_resized();
         self.column_aside();
         self.redraw_column();
+    }
+
+    /// Notification `n`'s sound, by the settings of monitor `output`,
+    /// unless one started less than [`SOUND_GAP`] before `now`.
+    fn ring(&mut self, n: &Notification, output: OutputId, now: Instant) {
+        if (self.last_sound).is_some_and(|at| now.saturating_duration_since(at) < SOUND_GAP) {
+            return;
+        }
+        let Some(m) = self.monitors.get(&output) else {
+            return;
+        };
+        let dirs = xdg::data_folders();
+        let own = notes::sound::playable(&m.config.notifications.sound, &dirs);
+        if notes::sound::play(&server::sounds(n, own), &n.app, &dirs) {
+            self.last_sound = Some(now);
+        }
     }
 
     /// Asked with every [`App::to_redraw`](engine::App::to_redraw): the
@@ -272,6 +294,26 @@ impl Shell {
             self.column_resized();
             self.redraw_column();
         }
+    }
+
+    /// When quiet hours next start or end, for the wake.
+    pub(super) fn plan_quiet(&mut self) {
+        let turn = notes::hours_turn_in(&Zoned::now());
+        self.quiet_due = turn.map(|d| Instant::now() + d);
+    }
+
+    /// Asked with every [`App::to_redraw`](engine::App::to_redraw): once
+    /// quiet hours start or end, Do not disturb is read, which turns it,
+    /// and the shell hears of that as of any other change of it.
+    pub(super) fn step_quiet(&mut self) {
+        if self.quiet_due.is_some_and(|due| due <= Instant::now()) {
+            dnd(&Zoned::now());
+            self.plan_quiet();
+        }
+    }
+
+    pub(super) fn quiet_due(&self) -> Option<Instant> {
+        self.quiet_due
     }
 
     /// When a section's time is next up.

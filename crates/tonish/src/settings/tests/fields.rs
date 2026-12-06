@@ -133,6 +133,26 @@ fn the_wallpaper_s_field_says_what_was_found_or_that_none_was() {
     }
 }
 
+/// Under a sound's field, what plays rather than what shows: as shipped,
+/// nothing of tonish's own.
+#[test]
+fn the_sound_s_field_says_what_plays() {
+    let config = Config::default();
+    let mut s = Settings::default();
+    let path = "notifications.sound";
+    // The preview over it is as high as the test notification, which it
+    // lays out as the window is drawn.
+    show(&mut s, path);
+    drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    let p = show(&mut s, path);
+    let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    let ([a, b], [_, end]) = (field_rect(&p), button_rect(&p));
+    let under = rect(a.x, b.y, end.x, b.y + 30.0);
+    let said = "Plays nothing: apps play their own sounds";
+    let at = written(&scene, said, m().small()).unwrap_or_default();
+    assert!(at.iter().any(|&r| inside(r, under)), "{at:?}");
+}
+
 /// The chooser opens for the row, its button saying so until it is
 /// answered; what it chooses is set as the field would set it typed, the
 /// first file of several.

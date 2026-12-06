@@ -41,6 +41,7 @@ pub(super) fn of(row: &Row, value: Value, config: &Config) -> Vec<(&'static str,
             .find(value.text())
             .map_or_else(Vec::new, |i| kind.changes(i)),
         Control::Place(widget) => super::arrange::place(widget, value.text(), config),
+        Control::Offers(path, _) => vec![(path, value)],
         Control::Board(_)
         | Control::Preview(_)
         | Control::Arrange

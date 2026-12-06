@@ -28,6 +28,7 @@ use zbus::blocking::{Connection, MessageIterator};
 use zbus::fdo::RequestNameReply;
 use zbus::zvariant::{OwnedValue, Value};
 
+use super::sound::Sound;
 use crate::icons::pixels::{Format, Pixels};
 use crate::sync::{self, lock, wait};
 use crate::widgets::markup::entities;
@@ -50,6 +51,11 @@ const CAPABILITIES: [&str; 5] = [
     "icon-static",
     "persistence",
 ];
+
+/// Named among the capabilities only while `notifications.sound` finds a
+/// sound to play: an app told the server plays sounds may stop playing its
+/// own, which it goes on doing while tonish plays none.
+const SOUND: &str = "sound";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Urgency {
@@ -75,6 +81,19 @@ pub(crate) enum Picture {
     Pixels(Pixels),
     /// A file's path, or an icon's name in the theme.
     Named(String),
+}
+
+/// What an app asks to hear as its notification comes, by the spec's
+/// `sound-file`, `sound-name` and `suppress-sound` hints.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Asked {
+    /// A file's path, its `file://` taken off.
+    pub file: Option<String>,
+    /// A sound of the sound theme, by its name in the sound naming
+    /// specification.
+    pub name: Option<String>,
+    /// None at all.
+    pub silent: bool,
 }
 
 /// Why a notification closed, as the spec numbers the reasons.
@@ -110,6 +129,7 @@ pub(crate) struct Notification {
     pub resident: bool,
     /// It stays out of the history.
     pub transient: bool,
+    pub sound: Asked,
     pub timeout: Timeout,
     pub came: Instant,
     pub seen: bool,
@@ -124,9 +144,13 @@ pub(crate) struct Notification {
 /// What became of the notifications, which the shell hears of in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Event {
-    /// A notification came, or came again in an earlier one's place: the
-    /// shell shows it, holds it back, [`shelve`]s it, or refuses it.
-    Came(u32),
+    /// A notification came, or with `again`, came in the place of an
+    /// earlier one still kept: the shell shows it, holds it back,
+    /// [`shelve`]s it, or refuses it.
+    Came {
+        id: u32,
+        again: bool,
+    },
     Gone(u32),
 }
 
@@ -169,6 +193,9 @@ struct Store {
     serving: Serving,
     /// How many the history keeps, `notifications.history`.
     history: usize,
+    /// Whether `notifications.sound` finds a sound to play, which names
+    /// [`SOUND`] among the capabilities.
+    sound: bool,
     /// The id the next new notification gets: never 0, which means none
     /// to the spec, and never one given before.
     next: u32,
@@ -184,6 +211,7 @@ impl Store {
             wanted: false,
             serving: Serving::Off,
             history: 0,
+            sound: false,
             next: 1,
             list: Vec::new(),
             events: Vec::new(),
@@ -196,7 +224,7 @@ impl Store {
     /// the top. Returns its id.
     fn add(&mut self, replaces: u32, mut n: Notification) -> u32 {
         n.out = true;
-        let id = match self
+        let (id, again) = match self
             .list
             .iter_mut()
             .find(|o| replaces != 0 && o.id == replaces)
@@ -204,17 +232,17 @@ impl Store {
             Some(old) => {
                 n.id = replaces;
                 *old = n;
-                replaces
+                (replaces, true)
             }
             None => {
                 let id = self.next;
                 self.next = self.next.checked_add(1).unwrap_or(1);
                 n.id = id;
                 self.list.insert(0, n);
-                id
+                (id, false)
             }
         };
-        self.events.push(Event::Came(id));
+        self.events.push(Event::Came { id, again });
         self.trim();
         id
     }
@@ -313,14 +341,15 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 // ── What the shell asks ──────────────────────────────────────────────────────
 
 /// Serves the notifications while the settings say so, keeping `history`
-/// of them, from the first time they do. While they don't, the name and
-/// the connection go, for another program to take, and the thread rests.
-/// A bus that could not be reached is tried again when the settings next
-/// ask for the server.
-pub(crate) fn follow(wanted: bool, history: usize) {
+/// of them, from the first time they do, and telling the apps it plays
+/// `sound`s or not. While they don't, the name and the connection go, for
+/// another program to take, and the thread rests. A bus that could not be
+/// reached is tried again when the settings next ask for the server.
+pub(crate) fn follow(wanted: bool, history: usize, sound: bool) {
     {
         let mut s = lock(&STORE);
         s.wanted = wanted;
+        s.sound = sound;
         if s.history != history {
             s.history = history;
             s.trim();
@@ -415,6 +444,24 @@ fn act(change: impl FnOnce(&mut Store)) {
     tell();
 }
 
+/// The sounds notification `n` may play as it comes, the first that is
+/// found playing, with `own` the sound `notifications.sound` finds, as
+/// [`sound::playable`](super::sound::playable) has it: none without it, as
+/// the apps are then told tonish plays none, nor where the app asks for
+/// silence; else the app's file and its named sound, which the spec has
+/// the server play, and `own`.
+pub(crate) fn sounds(n: &Notification, own: Option<Sound>) -> Vec<Sound> {
+    let Some(own) = own else {
+        return Vec::new();
+    };
+    if n.sound.silent {
+        return Vec::new();
+    }
+    let file = (n.sound.file.as_ref()).map(|f| Sound::File(f.into()));
+    let name = n.sound.name.clone().map(Sound::Named);
+    file.into_iter().chain(name).chain([own]).collect()
+}
+
 /// Sends tonish's test notification, and returns its id, or why it can't
 /// while tonish doesn't serve the notifications. It comes in through
 /// [`Store::add`] and the shell's rules, Do not disturb's included, as an
@@ -431,12 +478,13 @@ pub(crate) fn test() -> Result<u32, &'static str> {
     Ok(id)
 }
 
-/// The test notification: a body longer than the shipped lines, a picture
-/// and an action, so that every setting of a notification's look shows on
-/// it. A theme without the picture's icon shows tonish's initial in its
-/// place, as it does for an app's, and tonish has no icon of its own for
-/// the head, which shows the initial too.
-fn test_notification() -> Notification {
+/// The test notification, which the settings' preview shows too, so that
+/// what it shows is what a press on Send a Test sends: a body longer than
+/// the shipped lines, a picture and an action, so that every setting of a
+/// notification's look shows on it. A theme without the picture's icon
+/// shows tonish's initial in its place, as it does for an app's, and
+/// tonish has no icon of its own for the head, which shows the initial too.
+pub(crate) fn test_notification() -> Notification {
     let actions = ["dismiss".to_owned(), "Dismiss".to_owned()];
     let summary = "A test notification".to_owned();
     let body = "It comes out as any app's would, with the settings as they are \
@@ -471,6 +519,12 @@ pub(crate) fn stand_in(replaces: u32, n: Notification) -> u32 {
 
 /// Whether tonish serves, as though the server's thread had found out,
 /// for the tests.
+/// Whether the apps are told that tonish plays sounds.
+#[cfg(test)]
+pub(crate) fn names_sound() -> bool {
+    Server.get_capabilities().iter().any(|c| c == SOUND)
+}
+
 #[cfg(test)]
 pub(crate) fn serve_as(serving: Serving) {
     lock(&STORE).serving = serving;
@@ -539,7 +593,10 @@ impl Server {
     }
 
     fn get_capabilities(&self) -> Vec<String> {
-        CAPABILITIES.map(String::from).to_vec()
+        let sound = lock(&STORE).sound.then_some(SOUND);
+        (CAPABILITIES.into_iter().chain(sound))
+            .map(String::from)
+            .collect()
     }
 
     #[zbus(out_args("name", "vendor", "version", "spec_version"))]
@@ -749,6 +806,11 @@ fn read(
         value: (hint(&["value"]).and_then(number)).map(|v| (v as f32 / 100.0).clamp(0.0, 1.0)),
         resident: flag("resident"),
         transient: flag("transient"),
+        sound: Asked {
+            file: text(&["sound-file"]).map(|f| path(&f)),
+            name: text(&["sound-name"]),
+            silent: flag("suppress-sound"),
+        },
         timeout,
         came: Instant::now(),
         seen: false,
@@ -888,7 +950,7 @@ mod tests {
         assert_eq!(s.add(2, sample("Mail", "Again")), 2);
         assert_eq!(ids(&s), [3, 2, 1]);
         assert_eq!(s.list[1].summary, "Again");
-        assert_eq!(s.events, [Event::Came(2)]);
+        assert_eq!(s.events, [Event::Came { id: 2, again: true }]);
     }
 
     #[test]
@@ -897,8 +959,16 @@ mod tests {
         s.add(0, sample("Mail", "Hi"));
         s.add(0, sample("Mail", "Hi"));
         s.close(1, Reason::Dismissed);
+        s.events.clear();
         assert_eq!(s.add(1, sample("Mail", "Again")), 3);
         assert_eq!(ids(&s), [3, 2]);
+        assert_eq!(
+            s.events,
+            [Event::Came {
+                id: 3,
+                again: false
+            }]
+        );
     }
 
     /// The spec's tags, and one it doesn't name, go, but a link's words
@@ -1060,5 +1130,76 @@ mod tests {
                 Signal::Closed(id, Reason::Dismissed),
             ]
         );
+    }
+
+    /// A file by its path or its URI, a sound of the theme by its name, and
+    /// silence as a boolean or a whole number; none of them without the
+    /// hints.
+    #[test]
+    fn sound_file_and_sound_name_and_suppress_sound_are_read() {
+        let n = sent(
+            "",
+            &[],
+            hints(vec![
+                ("sound-file", Value::from("file:///srv/a%20b.oga")),
+                ("sound-name", Value::from("message-new-instant")),
+                ("suppress-sound", Value::Bool(true)),
+            ]),
+        );
+        let asked = Asked {
+            file: Some("/srv/a b.oga".into()),
+            name: Some("message-new-instant".into()),
+            silent: true,
+        };
+        assert_eq!(n.sound, asked);
+        let n = sent(
+            "",
+            &[],
+            hints(vec![
+                ("sound-file", Value::from("/srv/c.wav")),
+                ("suppress-sound", Value::U8(0)),
+            ]),
+        );
+        assert_eq!(
+            (n.sound.file.as_deref(), n.sound.silent),
+            (Some("/srv/c.wav"), false)
+        );
+        assert_eq!(sent("", &[], HashMap::new()).sound, Asked::default());
+    }
+
+    /// An app told the server plays sounds may stop playing its own, so
+    /// only while `notifications.sound` finds one to play.
+    #[test]
+    fn the_capabilities_name_sound_only_while_one_is_found() {
+        follow(true, 50, false);
+        assert!(!names_sound());
+        assert!(Server.get_capabilities().contains(&"body".to_owned()));
+        follow(true, 50, true);
+        assert!(names_sound());
+        follow(true, 50, false);
+        assert!(!names_sound());
+    }
+
+    /// The app's file, then its named sound, then the setting's, as the
+    /// spec has the server play the app's; none where the app asks for
+    /// silence, or while the setting finds no sound, which plays none of
+    /// the app's either.
+    #[test]
+    fn an_app_s_sound_wins_and_suppress_sound_silences() {
+        let mut n = sample("Chat", "Hi");
+        let bell = Sound::Named("bell".into());
+        let own = || Some(bell.clone());
+        assert_eq!(sounds(&n, own()), std::slice::from_ref(&bell));
+        n.sound.name = Some("message-new-instant".into());
+        n.sound.file = Some("/srv/ding.oga".into());
+        let all = [
+            Sound::File("/srv/ding.oga".into()),
+            Sound::Named("message-new-instant".into()),
+            bell.clone(),
+        ];
+        assert_eq!(sounds(&n, own()), all);
+        assert_eq!(sounds(&n, None), []);
+        n.sound.silent = true;
+        assert_eq!(sounds(&n, own()), []);
     }
 }

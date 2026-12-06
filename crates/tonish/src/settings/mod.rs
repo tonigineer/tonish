@@ -635,7 +635,7 @@ impl Settings {
                     ..
                 }) = row_of(path)
                 {
-                    press();
+                    press(config);
                 }
                 Response::Nothing
             }

@@ -830,6 +830,16 @@ local settings: Settings = {
         -- beside the text.
         pictures = true,
 
+        -- What plays as a notification comes out, or comes into the bell's
+        -- open panel, unless Do not disturb, a fullscreen window or `low`
+        -- would hold it back: a sound of the sound theme by its name, such
+        -- as "message-new-instant", "bell" or "complete", or a file. An
+        -- app's own sound plays in its place, and none where the app asks
+        -- for silence. A burst of notifications plays one sound. Empty, or
+        -- naming a sound that isn't there, nothing plays, and apps that play
+        -- their own sound go on doing so. It needs pw-play or paplay.
+        sound = "",
+
         -- The line along a notification's lower edge that drains as its
         -- time goes. A critical one, which stays until you close it, has it
         -- full and still in the colour scheme's bad colour, even with `show`
@@ -888,6 +898,11 @@ local settings: Settings = {
 
             -- When the bell panel's morning button ends it, as "HH:MM".
             morning = "08:00",
+
+            -- Quiet hours: Do not disturb turns on at `from` and off at `to`
+            -- every day, as "HH:MM", across midnight where `to` comes first.
+            -- Turned off during them, it stays off until they next start.
+            hours = { on = false, from = "22:00", to = "07:00" },
         },
     },
 

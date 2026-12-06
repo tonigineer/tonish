@@ -253,7 +253,13 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
                 fullscreen: true,
                 critical: true,
                 morning: jiff::civil::Time::constant(8, 0, 0, 0),
+                hours: QuietHours {
+                    on: false,
+                    from: jiff::civil::Time::constant(22, 0, 0, 0),
+                    to: jiff::civil::Time::constant(7, 0, 0, 0),
+                },
             },
+            sound: String::new(),
         },
         workspaces: WorkspacesSettings {
             capsule: false,
@@ -816,6 +822,7 @@ fn the_shipped_file_sets_every_setting() {
         "pictures",
         "serve",
         "shown",
+        "sound",
         "time_left",
         "timeout",
         "width",
@@ -832,8 +839,9 @@ fn the_shipped_file_sets_every_setting() {
         "warn",
     ];
     assert_eq!(keys(&notifications.get("time_left").unwrap()), time_left);
-    let dnd = ["critical", "fullscreen", "morning"];
-    assert_eq!(keys(&notifications.get("dnd").unwrap()), dnd);
+    let dnd: Table = notifications.get("dnd").unwrap();
+    assert_eq!(keys(&dnd), ["critical", "fullscreen", "hours", "morning"]);
+    assert_eq!(keys(&dnd.get("hours").unwrap()), ["from", "on", "to"]);
     for kind in KINDS.iter().filter(|k| k.name != SPACER) {
         let section: Table = shipped.get(kind.name).unwrap();
         let look: Table = section.get("look").unwrap();
@@ -2509,6 +2517,28 @@ fn a_time_is_read_as_hh_mm_and_named_when_wrong() {
     let err = morning("8").unwrap_err();
     assert!(
         err.starts_with("config.luau: notifications.dnd.morning: "),
+        "{err}"
+    );
+}
+
+/// Each end as Do not disturb's morning is read, and an end left out as
+/// shipped.
+#[test]
+fn quiet_hours_read_each_end_as_hh_mm() {
+    let hours = |text: &str| {
+        let text = format!("return {{ notifications = {{ dnd = {{ hours = {text} }} }} }}");
+        settings(&text).map(|c| c.notifications.dnd.hours)
+    };
+    let time = |h, m| jiff::civil::Time::constant(h, m, 0, 0);
+    let late = QuietHours {
+        on: true,
+        from: time(23, 30),
+        to: time(7, 0),
+    };
+    assert_eq!(hours(r#"{ on = true, from = "23:30" }"#), Ok(late));
+    let err = hours(r#"{ to = "7" }"#).unwrap_err();
+    assert!(
+        err.starts_with("config.luau: notifications.dnd.hours.to: "),
         "{err}"
     );
 }

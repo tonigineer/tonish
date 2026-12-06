@@ -29,8 +29,8 @@ use crate::wallpaper::{self, Piece};
 use crate::widgets::{Align, Pen};
 
 /// The line over each picture, which names it, the one under them, which
-/// says what the setting does, and the bezel round each picture, which the
-/// Sound area's previews have too, as round as a monitor's corners.
+/// says what the setting does, and the bezel round each picture, as round
+/// as a monitor's corners, which the previews take too.
 const LEGEND: f32 = 22.0;
 const CAPTION: f32 = 20.0;
 pub(super) const BEZEL: f32 = 6.0;

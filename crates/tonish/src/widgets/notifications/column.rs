@@ -14,12 +14,12 @@
 use std::time::{Duration, Instant};
 
 use engine::{Anchor, Layer, Side, SurfaceSpec};
-use renderer::{Bitmap, Point, Rgba, RoundedRect, Scene, Window};
+use renderer::{Bitmap, Point, Rgba, RoundedRect, Scene};
 
 use super::server::{Notification, Picture, Timeout, Urgency};
 use super::time_left::{self, Bottom, Card, Corner, Fill};
 use super::{TRACK, draw_icon, initial};
-use crate::config::{Animation, Config, Motion, NotificationsTimeLeft, Paint};
+use crate::config::{Animation, Config, Motion, NotificationsFrom, NotificationsTimeLeft, Paint};
 use crate::fonts::{self, Family, Fonts};
 use crate::hang::Edges;
 use crate::icons::symbols::Symbol;
@@ -30,7 +30,7 @@ use crate::liquid::badge::{Badge, into_edge};
 use crate::motion::{Spring, smoothstep};
 use crate::units::ago;
 use crate::widgets::hover::DROP_TEXT;
-use crate::widgets::sheet::draw_meter;
+use crate::widgets::sheet::{clip, draw_meter};
 use crate::widgets::{Align, Pen, grown};
 
 /// A section at the shipped text size: the room in from the column's
@@ -196,6 +196,20 @@ impl Column {
             listed: 0.0,
             below: None,
         }
+    }
+
+    /// Holding notification `n` alone, come out at `now`, for the settings'
+    /// preview, which plays the settings' own springs. Its monitor is none
+    /// of the shell's, so it must never reach the shell's column.
+    pub(crate) fn example(
+        n: Notification,
+        config: &Config,
+        fonts: &mut Fonts,
+        now: Instant,
+    ) -> Self {
+        let mut column = Column::new(engine::OutputId(0), Look::new(config, &config.animation));
+        column.come(n, fonts, now);
+        column
     }
 
     pub(crate) fn look(&self) -> &Look {
@@ -501,6 +515,20 @@ fn picture<'a>(n: &'a Notification, look: &Look) -> Option<&'a Picture> {
 }
 
 // ── Where it hangs ───────────────────────────────────────────────────────────
+
+/// Where along an edge whose straight stretch is `(lo, hi)` the column
+/// hangs round, as `from` says: under the bell, `bell` along the edge,
+/// where the bar holds one, and else from the middle. [`Hang::round`] keeps
+/// the column clear of the edge's ends, so an end stands for as near it as
+/// the column comes.
+pub(crate) fn along(from: NotificationsFrom, bell: Option<f32>, (lo, hi): (f32, f32)) -> f32 {
+    match (from, bell) {
+        (NotificationsFrom::Bell, Some(b)) => b,
+        (NotificationsFrom::Bell | NotificationsFrom::Middle, _) => (lo + hi) / 2.0,
+        (NotificationsFrom::Start, _) => lo,
+        (NotificationsFrom::End, _) => hi,
+    }
+}
 
 /// Where the column hangs: from the bar's inner edge, starting `start`
 /// along it. From a bar along the top or the bottom, its sections stack
@@ -888,8 +916,22 @@ pub(crate) fn draw(
     fill: Rgba,
     now: Instant,
 ) {
+    draw_hung(scene, pen, column, &local(column, hang, size), fill, now);
+}
+
+/// As [`draw`], with `hang` where the column hangs on `scene`, as the
+/// settings' preview draws it: the scene can't be moved, so the column is
+/// given its place on it rather than drawn from its surface's corner.
+pub(crate) fn draw_hung(
+    scene: &mut Scene,
+    pen: &mut Pen,
+    column: &Column,
+    hang: &Hang,
+    fill: Rgba,
+    now: Instant,
+) {
     let look = &column.look;
-    let hang = local(column, hang, size);
+    let hang = *hang;
     let deep = column.depth();
     let fitted = hang.edges(look, deep);
     let e = fitted.outside();
@@ -942,7 +984,7 @@ pub(crate) fn draw(
         }
         let window = hang.stack(look, top, top + shows);
         let [p0, _] = hang.stack(look, top, top + s.height);
-        let before = scene.set_window(Some(Window::new(window)));
+        let before = clip(scene, window, [0.0; 4]);
         if i > 0 {
             rule(scene, pen, look, p0, fade);
         }
@@ -970,11 +1012,8 @@ pub(crate) fn draw(
     let fade = smoothstep(DROP_TEXT.0, DROP_TEXT.1, column.more.value);
     if waiting > 0 && fade > 0.0 {
         let [p0, p1] = hang.stack(look, y, y + look.g(MORE.0));
-        let before = scene.set_window(Some(Window::new(hang.stack(
-            look,
-            y,
-            y + look.g(MORE.0) * column.more.value.max(0.0),
-        ))));
+        let shows = y + look.g(MORE.0) * column.more.value.max(0.0);
+        let before = clip(scene, hang.stack(look, y, shows), [0.0; 4]);
         draw_more(
             scene,
             pen,

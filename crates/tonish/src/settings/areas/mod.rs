@@ -88,9 +88,17 @@ pub(super) enum Control {
     Codes(&'static [(&'static str, &'static str)]),
     /// An NZXT preset's control that no other setting has, as a curve.
     Nzxt(super::nzxt::Block),
-    /// A button with the word given, which does what the function does at
-    /// a press and sets nothing.
-    Button(&'static str, fn()),
+    /// A few values of the setting at the path given, which a row of its
+    /// own sets as text, a segment each, as a choice is: none lit while the
+    /// setting is none of them. The function gives them, as the machine
+    /// has them.
+    Offers(
+        &'static str,
+        fn() -> &'static [(&'static str, &'static str)],
+    ),
+    /// A button with the word given, which does what the function does
+    /// with the settings at a press and sets nothing.
+    Button(&'static str, fn(&Config)),
 }
 
 /// What a text field's text shows, or what is wrong with it.
@@ -110,6 +118,7 @@ impl Control {
     pub(super) fn options(self) -> Vec<(&'static str, &'static str)> {
         match self {
             Control::Choice(options) | Control::Colors(options) => options.to_vec(),
+            Control::Offers(_, offered) => offered().to_vec(),
             Control::Presets(presets) => presets.iter().map(|p| (p.name, p.name)).collect(),
             Control::Paint(_) => vec![("Scheme", "scheme")],
             Control::Place(_) => super::arrange::places(),
@@ -146,13 +155,18 @@ impl Board {
     }
 }
 
-/// The Sound area's pictures, each drawn by the indicator's own drawing.
+/// The pictures of what the settings make, each drawn by the shell's own
+/// drawing of it: the Sound area's by the indicator's, and the
+/// Notifications area's by the column's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Preview {
     /// The indicator, hanging from a stretch of the monitor's right edge.
     Indicator,
     /// Its line, along an edge of a monitor under a fullscreen window.
     Line,
+    /// The test notification, hanging from a stretch of the bar, across
+    /// the top of its part.
+    Notification,
 }
 
 /// What a picker picks the look of: one kind of control, or the family,
@@ -508,7 +522,8 @@ impl std::fmt::Debug for Row {
 impl Row {
     /// What its arrow drops: its setting, each setting its presets set, or
     /// the bar's lists. None for a widget's part of the bar, whose arrow
-    /// would drop every widget's with it, and for what sets nothing.
+    /// would drop every widget's with it, for the few values of a setting
+    /// whose own row has its arrow, and for what sets nothing.
     pub(super) fn paths(&self) -> Vec<&'static str> {
         match self.control {
             Control::Presets(_) => presets::paths(),
@@ -517,6 +532,7 @@ impl Row {
             | Control::Board(_)
             | Control::Preview(_)
             | Control::Codes(_)
+            | Control::Offers(..)
             | Control::Button(..)
             | Control::Nzxt(super::nzxt::Block::Modes) => Vec::new(),
             Control::Nzxt(block) => [self.path].into_iter().chain(block.also()).collect(),
@@ -549,9 +565,18 @@ pub(super) struct Group {
     pub(super) rows: &'static [Row],
 }
 
+impl Group {
+    /// Whether it holds previews alone, as the one across the top of the
+    /// Notifications part does, which comes before [`GROUPS`].
+    pub(super) fn previews(&self) -> bool {
+        (self.rows.iter()).all(|r| matches!(r.control, Control::Preview(_)))
+    }
+}
+
 /// The groups every widget's part has alike, by the one name each goes by,
-/// in the order they come in a part. What is a widget's own comes between
-/// the panel's and the readings'.
+/// in the order they come in a part, after a group of previews where it
+/// has one. What is a widget's own comes between the panel's and the
+/// readings'.
 pub(super) const GROUPS: [&str; 5] = [
     "On the bar",
     "Look",
@@ -611,6 +636,20 @@ pub(super) const fn place(path: &'static str, widget: &'static str) -> Row {
         about: "",
         when: None,
         control: Control::Place(widget),
+        get: |_| Value::Text(String::new()),
+        set: |_, _| {},
+    }
+}
+
+/// A row that is preview `which`, drawn whole, which shows while `when`
+/// holds. Its path is no setting's.
+pub(super) const fn preview(path: &'static str, which: Preview, when: fn(&Config) -> bool) -> Row {
+    Row {
+        path,
+        label: "",
+        about: "",
+        when: Some(when),
+        control: Control::Preview(which),
         get: |_| Value::Text(String::new()),
         set: |_, _| {},
     }

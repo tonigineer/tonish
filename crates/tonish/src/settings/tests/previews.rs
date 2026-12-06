@@ -1,7 +1,8 @@
-//! The Sound area's previews of the indicator and of its line: drawn by
+//! The Sound area's previews of the indicator and of its line, drawn by
 //! the indicator's own drawing from made-up levels, over the wallpaper,
-//! played as their area opens, at a change of what they draw from and at a
-//! press, and still, asking for no frames, once they rest.
+//! and the Notifications area's of the test notification, drawn by the
+//! column's: played as their area opens, at a change of what they draw
+//! from and at a press, and still, asking for no frames, once they rest.
 
 use std::time::Duration;
 
@@ -17,6 +18,7 @@ use crate::widgets::sound::{self, indicator};
 
 const INDICATOR: &str = "sound.~indicator_preview";
 const LINE: &str = "sound.~line_preview";
+const NOTIFICATION: &str = "notifications.~preview";
 
 /// The window `size` large drawn over `config` at `now`, from its corner,
 /// and the icons it drew.
@@ -416,6 +418,200 @@ fn the_line_s_preview_replays_at_a_change_of_its_look() {
         assert!(s.animating(), "{path}");
         (.., now) = rested(&mut s, FLOATING, &config, now);
     }
+}
+
+// ── The notification's ──────────────────────────────────────────────────────
+
+/// The boxes of the texts drawn inside `[a, b]`, top to bottom and left to
+/// right, from the corner of the first.
+fn texts_in(scene: &Scene, [a, b]: [Point; 2]) -> Vec<[f32; 4]> {
+    let mut boxes: Vec<[Point; 2]> = (scene.shapes.iter())
+        .filter(|s| s.coverage().is_some())
+        .map(|s| s.bounds())
+        .filter(|&r| inside(r, [a, b]))
+        .collect();
+    boxes.sort_by(|[p, _], [q, _]| (p.y, p.x).partial_cmp(&(q.y, q.x)).unwrap());
+    let Some(&[o, _]) = boxes.first() else {
+        return Vec::new();
+    };
+    (boxes.iter())
+        .map(|[p, q]| [p.x - o.x, p.y - o.y, q.x - o.x, q.y - o.y])
+        .collect()
+}
+
+/// The test notification as the column draws it on a surface of its own
+/// under `config`, come out at `start` and at rest: the boxes of its
+/// texts, as [`texts_in`] has them.
+fn as_the_column_draws_it(config: &Config, start: Instant) -> Vec<[f32; 4]> {
+    use crate::widgets::notifications::column::{self, Column, Hang};
+    use crate::widgets::notifications::server;
+    with_pen(|pen| {
+        let n = server::test_notification();
+        let mut c = Column::example(n, config, pen.fonts, start);
+        for i in 1..=180 {
+            c.step(start + Duration::from_secs_f32(i as f32 / 60.0));
+        }
+        assert!(!c.moving());
+        let bar = crate::liquid::Edge {
+            side: engine::Side::Below,
+            edge: config.bar.thickness,
+            overlap: 0.0,
+            screen: SCREEN,
+            straight: (0.0, SCREEN.0),
+            bar: None,
+        };
+        let hang = Hang::round(bar, SCREEN.0 / 2.0, c.look(), c.rest());
+        let spec = column::surface(&c, &hang);
+        let size = (spec.size.0 as f32, spec.size.1 as f32);
+        let mut scene = Scene::new();
+        column::draw(&mut scene, pen, &c, &hang, size, pen.theme.surface, start);
+        texts_in(&scene, window(size))
+    })
+}
+
+/// Its texts where the column has them, wherever it hangs, under the
+/// shipped look and under one with every size changed: none drawn in a
+/// look of its own.
+#[test]
+fn the_notification_preview_draws_what_the_column_draws() {
+    let mut drawn = Vec::new();
+    for (width, lines) in [(380.0, 2.0), (300.0, 4.0)] {
+        let mut config = Config::default();
+        (config.notifications.width, config.notifications.lines) = (width, lines);
+        let (mut s, p) = preview_shown(FLOATING, NOTIFICATION, &config);
+        let start = Instant::now();
+        let (scene, ..) = rested(&mut s, FLOATING, &config, start);
+        let p = s.placed(FLOATING, p.row.path).unwrap();
+        let texts = texts_in(&scene, area_of(&s, &p));
+        assert!(texts.len() >= 5, "{width}: {texts:?}");
+        // Text stands on whole pixels, which the column's corner on its own
+        // surface and in the preview round to apart.
+        let column = as_the_column_draws_it(&config, start);
+        let same = (texts.iter().zip(&column))
+            .all(|(a, b)| a.iter().zip(b).all(|(a, b)| about(*a, *b, 1.0)));
+        assert!(
+            same && texts.len() == column.len(),
+            "{width}: {texts:?} {column:?}"
+        );
+        drawn.push(texts);
+    }
+    assert_ne!(drawn[0], drawn[1]);
+}
+
+/// Under the bell, right of the middle, as shipped; from the stretch's
+/// start, its middle or its end, as `from` says.
+#[test]
+fn the_notification_preview_hangs_where_from_says() {
+    let mut lefts = Vec::new();
+    for from in ["start", "middle", "bell", "end"] {
+        let mut config = Config::default();
+        (row("notifications.from").set)(&mut config, &Value::Text(from.into()));
+        let (mut s, _) = preview_shown(FLOATING, NOTIFICATION, &config);
+        let (scene, icons, _) = rested(&mut s, FLOATING, &config, Instant::now());
+        let p = s.placed(FLOATING, NOTIFICATION).unwrap();
+        let r @ [a, b] = area_of(&s, &p);
+        let left = (scene.shapes.iter())
+            .filter(|s| s.coverage().is_some() && inside(s.bounds(), r))
+            .map(|s| s.bounds()[0].x)
+            .fold(f32::INFINITY, f32::min);
+        lefts.push((left - a.x) / (b.x - a.x));
+        let bells: Vec<_> = (icons_in(&s, &p, &icons).into_iter())
+            .filter(|(symbol, _)| *symbol == Symbol::Bell)
+            .collect();
+        let [(_, bell)] = bells[..] else {
+            panic!("{from}: one bell on the bar: {bells:?}");
+        };
+        assert!(about((bell.x - a.x) / (b.x - a.x), 0.7, 0.01), "{from}");
+    }
+    assert!(lefts.is_sorted() && lefts[0] < 0.1, "{lefts:?}");
+    assert!(lefts[1] < lefts[2], "the bell is right of the middle");
+}
+
+/// As it first shows, then not at a change of nothing it draws from, but
+/// at a change of the notification's look or of where it comes out, and
+/// at a press on it; out and still in between, frame after frame.
+#[test]
+fn the_preview_plays_at_a_change_then_rests() {
+    let mut config = Config::default();
+    let (mut s, _) = preview_shown(FLOATING, NOTIFICATION, &config);
+    let start = Instant::now();
+    drawn_at(&mut s, FLOATING, &config, start);
+    assert!(s.animating(), "as it first shows");
+    let (.., mut now) = rested(&mut s, FLOATING, &config, start);
+    for i in 0..30 {
+        drawn_at(
+            &mut s,
+            FLOATING,
+            &config,
+            now + Duration::from_millis(17 * i),
+        );
+        assert!(!s.animating(), "{i}");
+    }
+    (row("clock.format").set)(&mut config, &Value::Text("%H".into()));
+    drawn_at(&mut s, FLOATING, &config, now);
+    assert!(!s.animating(), "clock.format");
+    let changes: [(&str, Value); 3] = [
+        ("notifications.width", Value::Number(300.0)),
+        ("notifications.lines", Value::Number(4.0)),
+        ("notifications.from", Value::Text("start".into())),
+    ];
+    for (path, value) in changes {
+        (row(path).set)(&mut config, &value);
+        drawn_at(&mut s, FLOATING, &config, now);
+        assert!(s.animating(), "{path}");
+        (.., now) = rested(&mut s, FLOATING, &config, now);
+    }
+    let p = s.placed(FLOATING, NOTIFICATION).unwrap();
+    let at = amid(area_of(&s, &p));
+    let hit = s.hit(at, FLOATING, &none());
+    assert_eq!(hit, Some(Hit::Preview(Preview::Notification)));
+    let card = window(FLOATING);
+    assert_eq!(
+        s.press(at, card, &config, SCREEN, &none()),
+        Response::Redraw
+    );
+    drawn_at(&mut s, FLOATING, &config, now);
+    assert!(s.animating(), "at a press");
+    rested(&mut s, FLOATING, &config, now);
+}
+
+/// With no line along it to drain, it rests once it has swelled in,
+/// rather than asking for frames while its time drains unseen.
+#[test]
+fn without_time_left_the_preview_rests_once_it_is_out() {
+    let mut rests = Vec::new();
+    for show in [true, false] {
+        let mut config = Config::default();
+        config.notifications.time_left.show = show;
+        let (mut s, _) = preview_shown(FLOATING, NOTIFICATION, &config);
+        let start = Instant::now();
+        let (.., at) = rested(&mut s, FLOATING, &config, start);
+        rests.push(at - start);
+    }
+    let [draining, out] = rests[..] else {
+        unreachable!("two settings");
+    };
+    // The shipped five seconds, drained until 0.6 of them is left.
+    assert!(draining >= Duration::from_secs(2), "{draining:?}");
+    assert!(out < Duration::from_millis(1500), "{out:?}");
+}
+
+/// Across both columns of a window wide enough for two, from the
+/// group's inset, and as high as the bar and the notification under it.
+#[test]
+fn the_notification_preview_runs_across_the_part() {
+    let config = Config::default();
+    let (mut s, _) = preview_shown(SCREEN, NOTIFICATION, &config);
+    rested(&mut s, SCREEN, &config, Instant::now());
+    assert_eq!(s.columns_on(SCREEN), 2);
+    let p = s.placed(SCREEN, NOTIFICATION).unwrap();
+    let [a, b] = area_of(&s, &p);
+    let one = s.placed(SCREEN, "notifications.capsule").unwrap().group;
+    let wide = |[a, b]: [Point; 2]| b.x - a.x;
+    assert!(wide(p.group) >= 2.0 * wide(one), "{:?} {one:?}", p.group);
+    let inset = p.m.inset();
+    assert_eq!((a.x, b.x), (p.group[0].x + inset, p.group[1].x - inset));
+    assert!(b.y - a.y > config.bar.thickness + 100.0, "{}", b.y - a.y);
 }
 
 // ── The wallpaper ───────────────────────────────────────────────────────────

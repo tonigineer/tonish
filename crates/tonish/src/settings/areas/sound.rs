@@ -25,20 +25,6 @@ fn line_shows(c: &Config) -> bool {
     c.sound.indicator && c.sound.fullscreen == SoundFullscreen::Line
 }
 
-/// A row that is preview `which`, drawn whole, which shows while `when`
-/// holds. Its path is no setting's.
-const fn preview(path: &'static str, which: Preview, when: fn(&Config) -> bool) -> Row {
-    Row {
-        path,
-        label: "",
-        about: "",
-        when: Some(when),
-        control: Control::Preview(which),
-        get: |_| Value::Text(String::new()),
-        set: |_, _| {},
-    }
-}
-
 pub(in crate::settings) const AREA: Area = Area {
     name: "Sound",
     symbol: Symbol::Speaker(2),

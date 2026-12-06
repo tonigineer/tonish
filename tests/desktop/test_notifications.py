@@ -102,6 +102,21 @@ def test_tonish_serves_notifications_on_the_session_bus(desktops):
     assert "'actions'" in call(d, "GetCapabilities")
 
 
+def test_sound_is_among_the_capabilities_only_while_one_is_found(desktops):
+    """An app told the server plays sounds may stop playing its own, so
+    only while `notifications.sound` finds one: a file that is there, and
+    not one that isn't. No notification comes, so nothing plays on the
+    machine."""
+    d = serving(desktops)
+    assert "'sound'" not in call(d, "GetCapabilities")
+    ding, gone = d.dir / "ding.oga", d.dir / "gone.oga"
+    ding.write_bytes(b"")
+    d.configure(f'return {{ notifications = {{ sound = "{ding}" }} }}')
+    assert wait_for(lambda: "'sound'" in call(d, "GetCapabilities"))
+    d.configure(f'return {{ notifications = {{ sound = "{gone}" }} }}')
+    assert wait_for(lambda: "'sound'" not in call(d, "GetCapabilities"))
+
+
 def test_a_notification_counts_as_new(desktops):
     d = serving(desktops)
     assert d.msg("notifications") == "nothing new"

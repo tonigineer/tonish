@@ -6,7 +6,8 @@ use super::*;
 /// Whether `row` has a value to type: not the Bar's lists, which are
 /// dragged, nor a widget's Part of the Bar, which the command line's
 /// `widget` sets, nor an NZXT preset's curves, pictures and colours, which
-/// are set where they show, nor what sets nothing.
+/// are set where they show, nor a few values of a setting, which its own
+/// row offers, nor what sets nothing.
 fn typed(row: &Row) -> bool {
     match row.control {
         Control::Board(_)
@@ -14,6 +15,7 @@ fn typed(row: &Row) -> bool {
         | Control::Arrange
         | Control::Place(_)
         | Control::Codes(_)
+        | Control::Offers(..)
         | Control::Button(..) => false,
         Control::Nzxt(block) => matches!(block, Block::Effect(_)),
         _ => true,

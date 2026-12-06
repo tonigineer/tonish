@@ -167,6 +167,13 @@ pub struct Shell {
     /// are refused while no monitor is left: once the monitors have all
     /// gone, the last one's.
     last_low: Rule,
+    /// When quiet hours next start or end, which the shell wakes for to
+    /// turn Do not disturb, set again as the settings change and as each
+    /// passes.
+    quiet_due: Option<Instant>,
+    /// When a notification's sound last started, which keeps a burst of
+    /// them to one sound.
+    last_sound: Option<Instant>,
     /// The monitors Hyprland last said show a fullscreen window, which
     /// list no edge, and show a change as `sound.fullscreen` says.
     fullscreen: Vec<OutputId>,
@@ -360,6 +367,8 @@ impl Shell {
             power_idle: None,
             column: None,
             last_low: Rule::default(),
+            quiet_due: None,
+            last_sound: None,
             fullscreen: Vec::new(),
             pressed_at: None,
             panel_pointer: None,

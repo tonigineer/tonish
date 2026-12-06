@@ -1237,6 +1237,12 @@ pub struct NotificationsSettings {
     pub pictures: bool,
     pub time_left: NotificationsTimeLeft,
     pub dnd: NotificationsDnd,
+    /// What plays as one comes out, or comes into the bell's open panel,
+    /// unless it would be held back, where its app names no sound of its
+    /// own: a sound of the sound theme by its name, such as
+    /// "message-new-instant", or a file, and nothing while it is empty or
+    /// names a sound that isn't there.
+    pub sound: String,
 }
 
 /// The line along a notification's lower edge that drains as its time
@@ -1295,9 +1301,10 @@ pub enum Drains {
     End,
 }
 
-/// What Do not disturb holds back besides itself, and until when the bell
-/// panel's morning button holds it. Do not disturb itself is no setting:
-/// it holds while tonish runs, as the notifications are kept.
+/// What Do not disturb holds back besides itself, until when the bell
+/// panel's morning button holds it, and when it holds every day. Do not
+/// disturb itself is no setting: it holds while tonish runs, as the
+/// notifications are kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NotificationsDnd {
@@ -1309,6 +1316,20 @@ pub struct NotificationsDnd {
     /// until, written "HH:MM" in the settings.
     #[serde(deserialize_with = "time_of_day")]
     pub morning: jiff::civil::Time,
+    pub hours: QuietHours,
+}
+
+/// Quiet hours: Do not disturb turns on at `from` and off at `to` every
+/// day, across midnight where `to` comes before `from`. Both are written
+/// "HH:MM" in the settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuietHours {
+    pub on: bool,
+    #[serde(deserialize_with = "time_of_day")]
+    pub from: jiff::civil::Time,
+    #[serde(deserialize_with = "time_of_day")]
+    pub to: jiff::civil::Time,
 }
 
 /// Where along its bar the notifications' column comes out: under the

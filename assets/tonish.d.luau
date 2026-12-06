@@ -378,6 +378,7 @@ export type Settings = {
         width: number?,
         lines: number?,
         pictures: boolean?,
+        sound: string?,
         time_left: {
             show: boolean?,
             look: TimeLeft?,
@@ -392,6 +393,11 @@ export type Settings = {
             fullscreen: boolean?,
             critical: boolean?,
             morning: string?,
+            hours: {
+                on: boolean?,
+                from: string?,
+                to: string?,
+            }?,
         }?,
     }?,
     workspaces: {

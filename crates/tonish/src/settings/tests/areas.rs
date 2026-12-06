@@ -94,9 +94,11 @@ fn every_widget_s_groups_come_in_one_order() {
     {
         let widget = part.widget.unwrap();
         widgets += 1;
-        // What is its own comes between the panel's and the readings'.
+        // What is its own comes between the panel's and the readings', and
+        // a group of previews before them all.
         let own = rank(group::READINGS).unwrap();
         let order: Vec<usize> = (part.groups.iter())
+            .skip_while(|g| g.previews())
             .map(|g| match rank(g.title) {
                 Some(i) if i < own => i,
                 Some(i) => i + 1,
@@ -116,13 +118,15 @@ fn every_widget_s_groups_come_in_one_order() {
 }
 
 /// Its colour, its scale, its font and its icons, alike in every widget's
-/// part, right after what it shows on the bar.
+/// part, right after what it shows on the bar, past the previews across
+/// the part's top where it has them.
 #[test]
 fn every_widget_s_part_has_the_look_group_second() {
     for kind in KINDS.iter().filter(|k| k.name != SPACER) {
         let w = kind.name;
         let (a, p) = part_of(w).unwrap();
         let groups = AREAS[a].parts[p].groups;
+        let groups = &groups[groups.iter().take_while(|g| g.previews()).count()..];
         // The brightness shares the scale's part, which names its groups
         // after it.
         let look = if w == "brightness" {

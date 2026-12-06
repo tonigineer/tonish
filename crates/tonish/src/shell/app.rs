@@ -123,6 +123,10 @@ impl App for Shell {
             self.redraw_widget(crate::widgets::sound::NAME);
             self.redraw_widget(crate::widgets::workspaces::NAME);
             self.redraw_column();
+            // The settings' preview of a notification shows a picture too.
+            if self.window.is_some() && self.settings.shows(notifications::NAME) {
+                self.redraw_window();
+            }
         }
         // Settings closed with the list of fonts open never draw a frame
         // without it, which would let its line's face go, so it goes with
@@ -248,6 +252,7 @@ impl App for Shell {
             // Do not disturb's end, which the bell wakes for.
             self.tick = None;
         }
+        self.step_quiet();
         self.step_column();
         self.step_power();
         self.step_gamemode();
@@ -299,6 +304,7 @@ impl App for Shell {
             self.announce_due(),
             self.indicator_due(),
             self.column_due(),
+            self.quiet_due(),
             self.power_due(),
             restart,
             self.live_due.filter(|_| self.live()),

@@ -330,7 +330,7 @@ impl Settings {
                     c,
                 );
             }
-            Control::Choice(_) | Control::Presets(_) | Control::Place(_) => {
+            Control::Choice(_) | Control::Presets(_) | Control::Place(_) | Control::Offers(..) => {
                 let (words, values): (Vec<&str>, Vec<&str>) =
                     p.row.control.options().into_iter().unzip();
                 let n = words.len();

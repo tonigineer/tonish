@@ -5,7 +5,7 @@
 //! [`TimeLeft`], in the colour, strength and thickness the settings
 //! give.
 
-use renderer::{Circle, Liquid, Point, Rgba, RoundedRect, Scene, Shape, Window};
+use renderer::{Circle, Liquid, Point, Rgba, RoundedRect, Scene, Shape};
 
 use super::TRACK;
 use super::column::BOTTOM;
@@ -237,7 +237,7 @@ pub(super) fn draw(
         }
         _ => place.window,
     };
-    let before = scene.set_window(Some(Window::new(window)));
+    let before = clip(scene, window, [0.0; 4]);
     match (look.look, &place.bottom) {
         (TimeLeft::Line, _) => at.line(scene, &line, share.is_none()),
         (TimeLeft::Pill, _) => at.pill(scene, &line),

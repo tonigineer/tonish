@@ -26,14 +26,18 @@ pub(crate) fn interface(key: &str) -> Option<String> {
 /// terminal's shell hangs up as tonish's job when the terminal closes.
 /// Without the signals tonish blocks, or an app would never hear SIGTERM.
 pub(crate) fn command(shell: &str, line: &str) -> Command {
-    let mut command = Command::new(shell);
+    let mut command = detached(shell);
+    command.args(["-c", line]);
+    command
+}
+
+/// `program`, apart from tonish, as [`command`] has a shell.
+pub(crate) fn detached(program: &str) -> Command {
+    let mut command = Command::new(program);
     if let Some(name) = engine::chosen_vendor() {
         command.env_remove(name);
     }
-    command
-        .args(["-c", line])
-        .stdin(Stdio::null())
-        .process_group(0);
+    command.stdin(Stdio::null()).process_group(0);
     crate::children::unblocked(&mut command);
     command
 }
