@@ -1497,6 +1497,22 @@ mod tests {
         assert!(c.draining(), "with the shipped settings");
     }
 
+    /// From the middle of a bar shorter than the column, but no further
+    /// out than the monitor's side, with room there for its concave corner.
+    #[test]
+    fn from_a_short_bar_at_the_monitor_s_side_the_column_stays_on_it() {
+        let (c, _) = column(vec![note(1, "Hi")]);
+        let (w, inv) = (c.look.width(), c.look.beside());
+        let start = |straight: (f32, f32)| {
+            let edge = Edge { straight, ..bar() };
+            let middle = (straight.0 + straight.1) / 2.0;
+            Hang::round(edge, middle, &c.look, c.rest()).start
+        };
+        assert_eq!(start((0.0, 200.0)), inv);
+        assert_eq!(start((1720.0, 1920.0)), 1920.0 - w - inv);
+        assert_eq!(start((860.0, 1060.0)), 960.0 - w / 2.0, "centred on it");
+    }
+
     /// One shape in the bar's colour, from the bar's edge down, which
     /// curves into the edge beside it: filled along the edge just past
     /// its sides, and clear further down.

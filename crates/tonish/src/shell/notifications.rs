@@ -461,9 +461,11 @@ impl Shell {
         };
         self.notifications_changed();
         let held = server::get(id).is_some_and(|n| n.held);
-        // Being of normal urgency, it is held back by Do not disturb or
-        // else by a fullscreen window, and by nothing else.
+        // The open panel lists it rather than the column showing it. Being
+        // of normal urgency, it is held back by Do not disturb or else by a
+        // fullscreen window, and by nothing else.
         match (held, dnd(&Zoned::now())) {
+            (false, _) if self.shows(Content::Widget(NAME)) => "sent to the open panel",
             (false, _) => "sent",
             (true, Some(_)) => "sent, but Do not disturb keeps it quiet",
             (true, None) => "sent, but the fullscreen window keeps it quiet",

@@ -209,13 +209,14 @@ impl Store {
 
     /// A refused notification still gets an id, which `Notify` must answer
     /// with, and closes at once, taking `replaces` with it where that is
-    /// still kept.
+    /// still kept. It closes as expired, since the spec's dismissed means
+    /// dismissed by the user, who never saw it.
     fn refuse(&mut self, replaces: u32) -> u32 {
-        if replaces != 0 && self.close(replaces, Reason::Dismissed) {
+        if replaces != 0 && self.close(replaces, Reason::Expired) {
             return replaces;
         }
         let id = self.new_id();
-        self.outbox.push(Signal::Closed(id, Reason::Dismissed));
+        self.outbox.push(Signal::Closed(id, Reason::Expired));
         id
     }
 
@@ -1100,10 +1101,9 @@ mod tests {
         );
     }
 
-    /// With `notifications.low` at `Rule::Never`: closed as dismissed, as
-    /// though the user had closed it, under an id of its own, and taking
-    /// the one it replaces with it. A normal one is kept all the same, and
-    /// so are low ones under the other rules.
+    /// With `notifications.low` at `Rule::Never`: closed as expired, under
+    /// an id of its own, and taking the one it replaces with it. A normal
+    /// one is kept all the same, and so are low ones under the other rules.
     #[test]
     fn a_low_notification_refused_is_not_kept() {
         let mut s = Store {
@@ -1119,10 +1119,10 @@ mod tests {
         let refused = s.receive(0, low());
         assert_eq!(refused, normal + 1);
         assert_eq!(ids(&s), [normal]);
-        assert_eq!(s.outbox, [Signal::Closed(refused, Reason::Dismissed)]);
+        assert_eq!(s.outbox, [Signal::Closed(refused, Reason::Expired)]);
         assert_eq!(s.receive(normal, low()), normal);
         assert!(ids(&s).is_empty());
-        let closed = Signal::Closed(normal, Reason::Dismissed);
+        let closed = Signal::Closed(normal, Reason::Expired);
         assert_eq!(s.outbox.last(), Some(&closed));
         assert_eq!(s.receive(0, sample("Mail", "Hi")), refused + 1);
         for rule in [Rule::Show, Rule::Quietly] {

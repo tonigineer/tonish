@@ -38,6 +38,7 @@ AREAS = (
     "System",
     "Workspaces",
     "Apps",
+    "Notifications",
     "Clock",
     "Power",
     "About",
@@ -377,8 +378,8 @@ def test_the_wheel_scrolls_the_page_down_to_its_last_rows(desktop):
     # Floating at the size of its own, 980 by 700, the window is too
     # narrow for two columns, and Apps' page in one is longer than it.
     # Scrolled to its end, the page ends 14 above the window's, and its
-    # last row, the notifications' Kept, 6 above that: 663 down, its track
-    # 663 to 894 across, which ends at 200.
+    # last row, the tray's Click, 6 above that: 663 down, with Menu at its
+    # end, by 894 across, which the shipped settings don't pick.
     seen = len(desktop.logged())
     desktop.swaymsg(WINDOW, "floating", "enable")
     desktop.settings_sized(980, 700, seen)
@@ -388,7 +389,7 @@ def test_the_wheel_scrolls_the_page_down_to_its_last_rows(desktop):
     assert wait_for(lambda: desktop.draws("window") > drawn), "no frame since"
     desktop.wait_until_still("window")
     click(desktop, 896, 663)
-    wait_for_changes(desktop, "history = 200")
+    wait_for_changes(desktop, 'click = "menu"')
 
 
 def test_a_click_on_a_tab_glides_the_page_to_its_part_under_the_strip(desktop):
@@ -450,12 +451,13 @@ def test_a_widget_dragged_from_the_palette_onto_a_part_moves_it_on_the_bar(deskt
     # headings, 40 high, and the palette beside them, 1045 to 1462 across.
     # As shipped, Center is empty, its slot 494 to 750 across and 217 to
     # 255 down, and the clock, on the right, has its chip on Clock's line
-    # of the palette, 1173 to 1267 across and 537 to 567 down.
+    # of the palette, 1173 to 1267 across and 577 to 607 down, under the
+    # line of the Notifications area.
     in_the_middle = (940, 14, 980, 30)
     assert desktop.covered(in_the_middle, SURFACE), "a widget in the middle"
     show(desktop, "Bar")
     x, y = desktop.within(SETTINGS, 0, 0)
-    desktop.drag([(x + 1220, y + 552), (x + 900, y + 376), (x + 622, y + 236)])
+    desktop.drag([(x + 1220, y + 592), (x + 900, y + 376), (x + 622, y + 236)])
     wait_for_changes(desktop, 'center = { "clock" }')
     # On the real bar, beside the window.
     assert wait_for(lambda: not desktop.covered(in_the_middle, SURFACE)), (

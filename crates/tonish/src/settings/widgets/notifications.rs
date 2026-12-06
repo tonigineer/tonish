@@ -91,7 +91,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
                 label: "Test Notification",
                 // The row shows only while `serve` is on, so the test fails
                 // only while another program shows them or no bus answered,
-                // which the bell's panel says.
+                // which the bell's hover and `tonish msg notifications` say.
                 control: Control::Button("Send a Test", || {
                     let _ = server::test();
                 }),

@@ -814,8 +814,8 @@ local settings: Settings = {
 
         -- What a notification of low urgency does: Rule.Show, it shows as
         -- any other; Rule.Quietly, it goes to the bell's panel and count
-        -- alone, as under Do not disturb; or Rule.Never, it is closed as
-        -- though you had closed it, and not kept.
+        -- alone, as under Do not disturb; or Rule.Never, it is closed at
+        -- once, as though its time had run out, and not kept.
         low = Rule.Show,
 
         -- How wide a notification is, from 300 to 520 pixels at the bar's

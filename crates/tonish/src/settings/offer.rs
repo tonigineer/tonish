@@ -3,12 +3,12 @@
 //! so that a setting in the window is one on the command line with it, and
 //! every widget's Part of the Bar, which the command line's `widget` sets.
 
-use super::areas::{AREAS, Check, Control, Row, Slider};
+use super::areas::{AREAS, Check, Control, Row, Slider, clock_hours, clock_time};
 use super::field::{escape, unescape};
 use super::paints::{self, BACKGROUNDS};
 use super::search::{UNDER, place};
 use crate::changes::{Changes, Value};
-use crate::config::{Config, Role, parse_paint};
+use crate::config::{self, Config, Role, parse_paint};
 use crate::widgets::KINDS;
 
 /// A setting the command line offers.
@@ -33,6 +33,9 @@ pub struct Offer {
 #[derive(Clone, Debug)]
 enum Takes {
     Number(Slider),
+    /// A time of day, as "HH:MM", which its slider holds in hours after
+    /// midnight: typed as the settings file writes it, not as 7.5.
+    Time,
     Switch,
     /// Each option by the word the window shows and the value the settings
     /// write.
@@ -77,8 +80,8 @@ pub const PARTS: [&str; 4] = ["off", "left", "center", "right"];
 /// Every setting with a value to type, with the settings as `config` has
 /// them and `changes` sets them: not the Bar's lists, which are dragged,
 /// nor a widget's Part of the Bar, which `widget` sets, nor the About
-/// area's figures, the sound's previews and the clock's codes, which set
-/// nothing.
+/// area's figures, the sound's previews, the clock's codes and the buttons,
+/// which set nothing.
 pub fn offer(config: &Config, changes: &Changes) -> Vec<Offer> {
     let mut all = Vec::new();
     for area in &AREAS {
@@ -90,11 +93,15 @@ pub fn offer(config: &Config, changes: &Changes) -> Vec<Offer> {
                         continue;
                     };
                     let value = (row.get)(config);
+                    let now = match takes {
+                        Takes::Time => config::time_text(clock_time(value.number())),
+                        _ => typed(&value),
+                    };
                     all.push(Offer {
                         path: row.path,
                         label: row.label,
                         place: format!("{at}{UNDER}{}", group.title),
-                        now: typed(&value),
+                        now,
                         set: row.set_here(changes),
                         paths: row.paths(),
                         value,
@@ -131,6 +138,7 @@ pub fn widgets(config: &Config) -> Vec<Widget> {
 
 fn takes(row: &Row) -> Option<Takes> {
     Some(match row.control {
+        Control::Slider(s) if s.clock => Takes::Time,
         Control::Slider(s) => Takes::Number(s),
         Control::Toggle => Takes::Switch,
         Control::Choice(_) | Control::Colors(_) | Control::Presets(_) => {
@@ -229,6 +237,7 @@ impl Offer {
                 let zero = s.zero.map_or(String::new(), |z| format!(", 0 for {z}"));
                 format!("From {} to {}{unit}{zero}", number(s.min), number(s.max))
             }
+            Takes::Time => "A time of day as HH:MM".into(),
             Takes::Switch => "On or off".into(),
             Takes::Options(options) => {
                 let values: Vec<&str> = options.iter().map(|(_, v)| *v).collect();
@@ -242,9 +251,9 @@ impl Offer {
     }
 
     /// The values it takes for `typed`, what is typed after it: those that
-    /// go on from it, or for a number or a text, it alone where it is one
-    /// to take. With nothing typed, a number's and a text's value now,
-    /// which says what it takes.
+    /// go on from it, or for a number, a time or a text, it alone where it
+    /// is one to take. With nothing typed, a number's, a time's and a
+    /// text's value now, which says what it takes.
     pub fn values(&self, typed: &str) -> Vec<Entry> {
         let lower = typed.to_lowercase();
         let starts = |text: &str| text.to_lowercase().starts_with(&lower);
@@ -264,7 +273,7 @@ impl Offer {
             vec![entry(&self.now, self.value.clone(), about)]
         };
         match &self.takes {
-            Takes::Number(_) | Takes::Text(_) if typed.is_empty() => current(),
+            Takes::Number(_) | Takes::Time | Takes::Text(_) if typed.is_empty() => current(),
             Takes::Number(s) => match self.read(typed) {
                 Ok(v) => {
                     let n = v.number();
@@ -277,6 +286,13 @@ impl Offer {
                 }
                 // Out of range, or on the way into it, as the 3 of a 30 is:
                 // the range, rather than a list gone empty under the typing.
+                Err(_) => current(),
+            },
+            Takes::Time => match self.read(typed) {
+                Ok(v) => {
+                    let shown = config::time_text(clock_time(v.number()));
+                    vec![entry(typed, v, shown)]
+                }
                 Err(_) => current(),
             },
             Takes::Text(check) => match self.read(typed) {
@@ -346,6 +362,10 @@ impl Offer {
                     wrong()
                 }
             }
+            Takes::Time => match config::parse_time(text) {
+                Some(t) => Ok(Value::Number(clock_hours(t))),
+                None => wrong(),
+            },
             Takes::Switch => match text {
                 "on" | "true" => Ok(Value::Bool(true)),
                 "off" | "false" => Ok(Value::Bool(false)),

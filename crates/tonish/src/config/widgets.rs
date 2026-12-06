@@ -1250,6 +1250,8 @@ pub struct NotificationsDnd {
     pub fullscreen: bool,
     /// A critical one comes through both.
     pub critical: bool,
+    /// The next time of day the bell panel's morning button holds it
+    /// until, written "HH:MM" in the settings.
     #[serde(deserialize_with = "time_of_day")]
     pub morning: jiff::civil::Time,
 }
@@ -1279,8 +1281,8 @@ pub enum Rule {
     #[default]
     Show,
     Quietly,
-    /// Closed as dismissed the moment it comes, which tells the app it is
-    /// gone as though the user had closed it, and kept nowhere.
+    /// Closed as expired the moment it comes, which tells the app it is
+    /// gone, and kept nowhere.
     Never,
 }
 

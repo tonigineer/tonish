@@ -161,6 +161,25 @@ fn a_test_under_do_not_disturb_says_it_is_kept_quiet() {
     assert!(shell.column.is_none());
 }
 
+/// It goes straight to the bell's open panel, which lists it, and the
+/// answer says so rather than that it came out.
+#[test]
+fn a_test_with_the_bell_s_panel_open_says_it_went_there() {
+    use crate::widgets::notifications::server::{self, Serving};
+    let source =
+        r#"return { widgets = { left = {}, center = { "notifications" }, right = { "clock" } } }"#;
+    let mut shell = shell_on_dp1(source);
+    server::serve_as(Serving::Yes);
+    assert_eq!(shell.message("notifications open").text, "ok");
+    let reply = shell.message("notifications test").text;
+    assert_eq!(reply, "sent to the open panel");
+    assert!(shell.column.is_none());
+    let listed: Vec<_> = (server::history().into_iter())
+        .map(|n| (n.summary, n.held))
+        .collect();
+    assert_eq!(listed, [("A test notification".to_owned(), false)]);
+}
+
 /// Centred under it, as any widget's panel opens, and toggled and closed
 /// as theirs are; without the bell on a bar, there is no panel to open.
 #[test]

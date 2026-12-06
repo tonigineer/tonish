@@ -2,10 +2,10 @@
 //! input in use changes, from the keys, the wheel or another app, both
 //! levels come out of the monitor's right edge for a moment, the output's
 //! above the input's, each an icon, an upright meter and its figure. Over a
-//! fullscreen window, as the settings shipped have it, a line along the
-//! bottom or the top edge shows the level that changed instead, out of the
-//! way of a game or a video. The
-//! pointer resting on the right edge brings the levels out too.
+//! fullscreen window, with the shipped settings, a line along the bottom or
+//! the top edge shows the level that changed instead, out of the way of a
+//! game or a video. The pointer resting on the right edge brings the levels
+//! out too.
 //!
 //! The shell decides where and when it shows, and lists its surfaces; this
 //! module tells a change apart, lays the indicator out and draws it.
