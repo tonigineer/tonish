@@ -186,9 +186,11 @@ def test_a_panel_docked_beside_a_short_bar_leaves_no_pocket(desktop):
 # clock at its start and the system's figures at its end, the memory's last.
 # The system's panel, 440 wide and 246 deep, is too long for the bar, which
 # becomes it: from 740 to 1180, and from the frame's inside at 8 down to 254,
-# rather than below the bar's edge at 44. Its top is empty right of its
-# heading but for its grip in the middle, where the memory's figure is on the
-# bar.
+# rather than below the bar's edge at 44. Right of its heading, its top is
+# empty down to 26 but for its grip in the middle, where the memory's icon and
+# meter are on the bar. The band's figures are named from 26 down, once the
+# system has read twice, a second after it joins the bar: MEMORY stops short
+# of them, so that it holds whether the test looks before or after.
 ISLAND = (
     'return { widgets = { left = { "clock" }, center = {}, right = { "system" } },'
     " bar = { length = 400, inverse_radius = 14 },"
@@ -196,7 +198,7 @@ ISLAND = (
 )
 ON_SYSTEM = (1054, 22)
 IN_ISLAND = (740 + EMPTY[0], 8 + EMPTY[1])
-MEMORY = (1060, 14, 1120, 30)
+MEMORY = (1060, 14, 1120, 24)
 
 
 def test_on_a_bar_shorter_than_a_panel_the_bar_becomes_the_panel(desktop):
