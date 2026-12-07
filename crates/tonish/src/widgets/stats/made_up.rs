@@ -100,8 +100,9 @@ impl GpuReading {
 
 impl DisksReading {
     /// This machine's three drives as they were when the widget was
-    /// planned, `/` on the first 91% full, with a copy's burst of reads and
-    /// writes every half minute.
+    /// planned, `/` on the first 91% full, with a build's burst of reads
+    /// and writes every half minute, which cargo reads and writes the most
+    /// of, and the browser the rest.
     pub(crate) fn made_up(t: f32, n: usize, apart: f32) -> Self {
         let burst = |t: f32| (wave(t, 0.21, -8.0, 1.0)).max(0.0);
         let at = |t: f32| {
@@ -112,6 +113,15 @@ impl DisksReading {
             )
         };
         let (read, written) = at(t);
+        let history = history(t, n, apart, at);
+        let top = |read: f32, written: f32| {
+            let name = if read > 8.0 * MIB { "cargo" } else { "zen" };
+            Program {
+                name: name.into(),
+                read: read * 0.7,
+                written: written * 0.6,
+            }
+        };
         let space = |used: u64, available: u64| Space {
             used: used << 20,
             available: available << 20,
@@ -169,19 +179,26 @@ impl DisksReading {
                     46.85,
                 ),
             ],
-            programs: Some(vec![
-                Program {
-                    name: "cargo".into(),
-                    read: read * 0.6,
-                    written: written * 0.7,
-                },
-                Program {
-                    name: "firefox".into(),
-                    read: read * 0.1,
-                    written: written * 0.2,
-                },
-            ]),
-            history: history(t, n, apart, at),
+            programs: Some(
+                [
+                    ("cargo", 0.6, 0.7),
+                    ("zen", 0.1, 0.2),
+                    ("rust-analyzer", 0.05, 0.03),
+                    ("vesktop", 0.02, 0.04),
+                    ("nextcloud", 0.002, 0.01),
+                    ("steam", 0.0, 0.008),
+                ]
+                .map(|(name, r, w)| Program {
+                    name: name.into(),
+                    read: read * r,
+                    written: written * w,
+                })
+                .to_vec(),
+            ),
+            top_programs: (history.iter())
+                .map(|h| h.map(|(read, written)| top(read, written)))
+                .collect(),
+            history,
             taken: taken(t, apart),
             at: None,
         }

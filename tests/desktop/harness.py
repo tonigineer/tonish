@@ -339,6 +339,7 @@ class Desktop:
         with the desktop before tonish starts, for what tonish finds as it
         starts, such as `session_bus` or `stand_in`."""
         self.program = program
+        self.gpu = "--disable-gpu" not in args
         self.dir = Path(tempfile.mkdtemp(prefix="tonish-test-"))
         self.pointer = None
         self.keyboard = None
@@ -346,7 +347,15 @@ class Desktop:
         # and sway have ended.
         self.ends = []
         home, run = self.dir / "home", self.dir / "run"
-        (home / ".config").mkdir(parents=True)
+        # The shipped settings have tonish set the NZXT devices it finds by
+        # their presets, which would write to the cooler of the machine the
+        # tests run on. In changes.luau, which the settings' window keeps
+        # as it writes, rather than in config.luau, which tests replace and
+        # which tonish only writes where there is none.
+        (home / ".config" / "tonish").mkdir(parents=True)
+        (home / ".config" / "tonish" / "changes.luau").write_text(
+            "return { nzxt = { control = false } }\n"
+        )
         run.mkdir(mode=0o700)
         keep = ("PATH", "LANG", "USER", "LOGNAME")
         self.env = {k: v for k, v in os.environ.items() if k in keep}
@@ -569,8 +578,17 @@ class Desktop:
     def open_settings(self, at=(800, 20)):
         """A right-click on the bar at `at`, which on the shipped bar of
         the left monitor is clear of its widgets, and the settings' window
-        ready for a click or a key."""
+        ready for a click or a key. With the GPU, only once it has started
+        or failed, so that the window opens on it or on the CPU for good:
+        opened before, it moves to the GPU as the GPU starts, in a frame that
+        can come well after the window has looked still. The bars' draws
+        can't tell, since with a frame they stay on the CPU."""
         self.wait_for_panels()
+        if self.gpu:
+            settled = ("GPU started", "cannot use the GPU")
+            assert wait_for(lambda: any(s in self.logged() for s in settled)), (
+                self.logged()
+            )
         seen = len(self.logged())
         self.click(*at, "BTN_RIGHT")
         self.settings_ready(seen)
@@ -833,6 +851,24 @@ def session_bus(desktop):
     desktop.ends.append(bus.wait)
     desktop.env["DBUS_SESSION_BUS_ADDRESS"] = address
     assert wait_for(path.exists), "the session bus did not start"
+
+
+def system_bus(desktop):
+    """A D-Bus bus of the desktop's own that tonish takes for the system's,
+    for a stand-in of a system service such as power-profiles-daemon:
+    without it, tonish asks the machine's own, which a test must never
+    switch."""
+    path = desktop.dir / "run" / "system_bus"
+    address = f"unix:path={path}"
+    bus = subprocess.Popen(
+        ["dbus-daemon", "--session", "--nofork", "--nopidfile", f"--address={address}"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    desktop.ends.append(bus.kill)
+    desktop.ends.append(bus.wait)
+    desktop.env["DBUS_SYSTEM_BUS_ADDRESS"] = address
+    assert wait_for(path.exists), "the system bus did not start"
 
 
 def stand_in(desktop, name, script):

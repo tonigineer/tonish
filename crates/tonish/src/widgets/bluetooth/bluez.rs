@@ -4,16 +4,16 @@
 //! signals a change.
 
 use std::collections::HashMap;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Condvar, Mutex, OnceLock};
-use std::time::Duration;
 
 use tracing::{debug, info, warn};
 use zbus::MatchRule;
-use zbus::blocking::{Connection, MessageIterator, Proxy};
+use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
-use crate::sync::{self, lock, wait};
+use crate::bus::{Daemon, Follower};
+use crate::sync::{self, lock};
 
 const BLUEZ: &str = "org.bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
@@ -61,22 +61,14 @@ impl Bt {
 /// None until first read; then what was read, or why nothing could be.
 static BT: Mutex<Option<Result<Bt, String>>> = Mutex::new(None);
 static CHANGED: AtomicBool = AtomicBool::new(false);
-/// Whether the thread runs: it ends where it cannot reach the bus, and
-/// starts again when a bar next takes the widget.
-static RUNNING: AtomicBool = AtomicBool::new(false);
-static CONNECTION: OnceLock<Connection> = OnceLock::new();
-static WAITING: Mutex<Waiting> = Mutex::new(Waiting {
-    dirty: false,
-    wanted: false,
+static FOLLOWER: Follower = Follower::new(Daemon {
+    name: "BlueZ",
+    thread: "bluetooth",
+    first: found,
+    read: refresh,
+    signals,
+    unreachable,
 });
-static WAKE: Condvar = Condvar::new();
-
-/// What the thread waits for: a change BlueZ signalled, which it reads
-/// only while a bar holds the widget.
-struct Waiting {
-    dirty: bool,
-    wanted: bool,
-}
 
 pub(super) fn bt() -> Option<Result<Bt, String>> {
     lock(&BT).clone()
@@ -89,26 +81,10 @@ pub(super) fn read_as(bt: Result<Bt, String>) {
     *lock(&BT) = Some(bt);
 }
 
-/// Follows BlueZ while a bar holds the widget, from the first time one
-/// does. While none does, the thread rests; it keeps its connection, whose
-/// signals it reads all at once when a bar takes the widget again. A
-/// connection that failed is tried again then.
+/// Follows BlueZ while a bar holds the widget or a card shows its panel,
+/// as [`Follower::follow`] does.
 pub(crate) fn follow(wanted: bool) {
-    let running = RUNNING.load(Ordering::SeqCst);
-    {
-        let mut w = lock(&WAITING);
-        w.dirty |= wanted && !w.wanted && running;
-        w.wanted = wanted;
-    }
-    WAKE.notify_one();
-    if wanted && !RUNNING.swap(true, Ordering::SeqCst) {
-        start();
-    }
-}
-
-fn signalled() {
-    lock(&WAITING).dirty = true;
-    WAKE.notify_one();
+    FOLLOWER.follow(wanted);
 }
 
 /// Whether it changed since this was last asked, which the shell asks
@@ -117,55 +93,21 @@ pub(crate) fn changed() -> bool {
     CHANGED.swap(false, Ordering::Relaxed)
 }
 
-/// Tests draw the widget without the machine's BlueZ. A check at run time
-/// rather than another `start` for them, which would leave the rest unused
-/// in their build.
-fn start() {
-    if cfg!(test) {
-        return;
-    }
-    sync::spawn("bluetooth", "following Bluetooth", || {
-        let c = match Connection::system() {
-            Ok(c) => c,
-            Err(e) => return unreachable(e),
-        };
-        let _ = CONNECTION.set(c.clone());
-        refresh(&c);
-        if lock(&BT).as_ref().is_some_and(Result::is_ok) {
-            info!("bluetooth found");
-        }
-        let listener = c.clone();
-        sync::spawn("bluetooth signals", "Bluetooth's changes", move || {
-            let Ok(rule) = MatchRule::builder().sender(BLUEZ).map(|b| b.build()) else {
-                return;
-            };
-            let Ok(messages) = MessageIterator::for_match_rule(rule, &listener, Some(64)) else {
-                return;
-            };
-            for _ in messages {
-                signalled();
-            }
-        });
-        loop {
-            let mut w = lock(&WAITING);
-            while !(w.dirty && w.wanted) {
-                w = wait(&WAKE, w, None);
-            }
-            w.dirty = false;
-            drop(w);
-            // A change comes as several signals: one read for them all.
-            std::thread::sleep(Duration::from_millis(120));
-            lock(&WAITING).dirty = false;
-            refresh(&c);
-        }
-    });
+fn signals() -> zbus::Result<MatchRule<'static>> {
+    MatchRule::builder().sender(BLUEZ).map(|b| b.build())
 }
 
-/// The bus can't be reached: the thread ends, for the next `follow(true)`
-/// to start it again.
-fn unreachable(e: impl std::fmt::Display) {
-    *lock(&BT) = Some(Err(format!("cannot reach the system bus: {e}")));
-    RUNNING.store(false, Ordering::SeqCst);
+fn unreachable(why: &str) {
+    *lock(&BT) = Some(Err(why.to_owned()));
+}
+
+/// Once a start of the thread, rather than at every read after one that
+/// failed, which bluetoothd's restarts would bring.
+fn found(c: &Connection) {
+    refresh(c);
+    if lock(&BT).as_ref().is_some_and(Result::is_ok) {
+        info!("bluetooth found");
+    }
 }
 
 fn refresh(c: &Connection) {
@@ -244,7 +186,7 @@ fn read(c: &Connection) -> Result<Bt, String> {
 /// connecting a device takes seconds for; what changes comes back as its
 /// signals.
 fn act(what: &'static str, f: impl FnOnce(&Connection) -> zbus::Result<()> + Send + 'static) {
-    let Some(c) = CONNECTION.get().cloned() else {
+    let Some(c) = FOLLOWER.connection() else {
         return;
     };
     sync::spawn("bluetooth act", what, move || {
@@ -319,36 +261,5 @@ pub(super) fn sample() -> Bt {
             device("Wireless Controller", "input-gaming", true, false, None),
             device("Keyboard", "input-keyboard", false, false, None),
         ],
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn running() -> bool {
-        RUNNING.load(Ordering::SeqCst)
-    }
-
-    #[test]
-    fn bluetooth_retries_its_connection_when_wanted_again() {
-        follow(true);
-        assert!(running());
-        unreachable("no bus");
-        assert!(matches!(bt(), Some(Err(_))));
-        assert!(!running());
-        follow(false);
-        assert!(!running(), "not while no bar holds it");
-        follow(true);
-        assert!(running(), "started again");
-    }
-
-    #[test]
-    fn bluetooth_reads_again_when_wanted_again() {
-        follow(true);
-        follow(false);
-        assert!(!lock(&WAITING).dirty);
-        follow(true);
-        assert!(lock(&WAITING).dirty, "for what changed while it rested");
     }
 }

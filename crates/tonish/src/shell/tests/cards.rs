@@ -1,9 +1,12 @@
 //! Several cards at once: pinned ones stay while others open, and fold
 //! only from what opened them or their pin.
 
+use engine::{Key, Side};
+
 use super::*;
 use crate::icons::sets::IconSet;
 use crate::icons::symbols::{Drawn, Symbol, drawn};
+use crate::testing::covered;
 
 /// The system's panel opened from a click on it, pinned to the frame's
 /// left side, from 8 to 448, its top at 500.
@@ -139,13 +142,13 @@ fn a_click_on_a_widget_whose_panel_is_pinned_folds_it() {
 }
 
 /// The GPU's panel pinned, from 8 to 448 and 500 to 854, with the
-/// clock's panel docked on its right side: pulled off the bar and let go
-/// there. The clock's is as wide as the system's and the GPU's, which
-/// leaves it no room for its curves along their tops, and is shallower
-/// than the GPU's alone.
+/// system's panel docked on its right side: pulled off the bar and let go
+/// there. The system's is as wide as the GPU's, which leaves it no room for
+/// its curves along the GPU's top, and is shallow enough for them down its
+/// side.
 fn docked_on_gpu() -> Shell {
     let (mut shell, bar) = pinned("gpu");
-    let at = clock(&mut shell);
+    let at = widget_on_bar(&mut shell, "system");
     shell.pressed(bar, at, Button::Left);
     play(&mut shell, 1.5);
     let grip = grip(&shell);
@@ -182,7 +185,7 @@ fn system_card(shell: &Shell) -> &liquid::Card {
 #[test]
 fn let_go_on_a_pinned_card_s_side_a_card_docks_to_it() {
     let shell = docked_on_gpu();
-    let card = clock_card(&shell);
+    let card = system_card(&shell);
     assert!(card.on_another() && card.pinned(), "{:?}", card.rect());
     let [p0, p1] = card.rect();
     assert!(
@@ -194,7 +197,7 @@ fn let_go_on_a_pinned_card_s_side_a_card_docks_to_it() {
 #[test]
 fn a_card_docked_to_another_moves_with_it() {
     let mut shell = docked_on_gpu();
-    let before = clock_card(&shell).rect();
+    let before = system_card(&shell).rect();
     // The GPU's panel down the frame by its grip, 50 further down.
     shell.pressed(POPUP, (178.0, 509.0), Button::Left);
     for y in [520.0, 540.0, 559.0] {
@@ -204,7 +207,7 @@ fn a_card_docked_to_another_moves_with_it() {
     shell.released(POPUP, (178.0, 559.0), Button::Left);
     play(&mut shell, 1.5);
     let gpu = shell.popup.as_ref().unwrap().rect();
-    let after = clock_card(&shell).rect();
+    let after = system_card(&shell).rect();
     let moved = gpu[0].y - 500.0;
     assert!(moved > 30.0, "{gpu:?}");
     assert!((after[0].x - gpu[1].x).abs() < 0.5, "{after:?} {gpu:?}");
@@ -214,7 +217,7 @@ fn a_card_docked_to_another_moves_with_it() {
     );
 }
 
-/// Its pin closes the GPU's panel, and the clock's panel docked to it
+/// Its pin closes the GPU's panel, and the system's panel docked to it
 /// folds into it first.
 #[test]
 fn a_card_folds_after_the_cards_docked_to_it() {
@@ -222,7 +225,7 @@ fn a_card_folds_after_the_cards_docked_to_it() {
     shell.pressed(POPUP, PIN, Button::Left);
     shell.released(POPUP, PIN, Button::Left);
     play(&mut shell, 0.1);
-    assert!(clock_card(&shell).closing());
+    assert!(system_card(&shell).closing());
     assert!(shell.popup.as_ref().is_some_and(|p| !p.closing()));
     play(&mut shell, 3.0);
     assert_eq!(shell.popup(), None);
@@ -317,6 +320,35 @@ fn a_panel_let_go_over_another_moves_off_it() {
         system.rect()
     );
     let [p0, p1] = clock.rect();
+    assert!(
+        p0.x >= 0.0 && p0.y >= 0.0 && p1.x <= 1920.0 && p1.y <= 1080.0,
+        "{p0:?} {p1:?}"
+    );
+}
+
+/// With a line 4 wide round each, as the last test lets them go: their
+/// lines keep apart too, rather than lie over each other.
+#[test]
+fn cards_at_rest_keep_their_lines_apart() {
+    let mut shell = shell_on_dp1(&FRAMED.replacen("return { ", "return { border = 4, ", 1));
+    let bar = panel_on(&mut shell);
+    let at = widget_on_bar(&mut shell, "system");
+    shell.pressed(bar, at, Button::Left);
+    play(&mut shell, 1.5);
+    let grip = grip(&shell);
+    shell.pressed(POPUP, grip, Button::Left);
+    for to in [(grip.0, 300.0), (960.0, 400.0)] {
+        shell.moved(POPUP, to);
+        play(&mut shell, 0.3);
+    }
+    shell.released(POPUP, (960.0, 400.0), Button::Left);
+    play(&mut shell, 1.5);
+    clock_to(&mut shell, (1000.0, 450.0));
+    let (clock, system) = (clock_card(&shell), system_card(&shell));
+    assert!(clock.out() && system.out());
+    let (a, b) = (clock.outline(), system.outline());
+    assert!(!overlap(a, b), "{a:?} {b:?}");
+    let [p0, p1] = a;
     assert!(
         p0.x >= 0.0 && p0.y >= 0.0 && p1.x <= 1920.0 && p1.y <= 1080.0,
         "{p0:?} {p1:?}"
@@ -657,4 +689,138 @@ fn sent_back_on_its_way_the_card_shows_the_first_panel_again() {
     frames(&mut shell, 1.0, |_, _| {});
     assert_eq!((active_id(&shell), card_rect(&shell)), (id, rect));
     assert!(slides(&mut shell, "system"));
+}
+
+// ── Beside a short bar ───────────────────────────────────────────────────────
+
+/// A bar 1800 long, from 60 to 1860, 22 thick, which hangs from a frame 6
+/// wide whose sides curve into its top with a radius of 10, with the
+/// system's figures at its start: their panel, 440 wide and 246 deep,
+/// opens in the corner between the bar and the frame's left side, from 6
+/// to 446. Between the bar's end, the frame's top and side and the card's
+/// top lies a pocket from 6 to 60 along and from 6 to 22 down.
+const BESIDE_A_SHORT_BAR: &str = r#"return {
+    widgets = { left = { "system" }, center = {}, right = { "clock" } },
+    bar = { length = 1800, thickness = 22, inverse_radius = 8 },
+    frame = { width = 6, inverse_radius = 10 } }"#;
+
+/// Points inside that pocket.
+const POCKET: [(f32, f32); 3] = [(20.0, 14.0), (40.0, 9.0), (57.0, 19.0)];
+
+/// How far the ends of the bar the active card opened from run on toward
+/// the frame's sides, from where the cards are drawn now.
+fn reach(shell: &Shell) -> (f32, f32) {
+    let card = shell.popup.as_ref().unwrap();
+    let m = &shell.monitors[&DP1];
+    let look = liquid::Look::new(&m.config, &m.animation());
+    shell.bar_reach(DP1, &card.bar().unwrap(), &look)
+}
+
+/// Whether the popup covers the whole pocket.
+fn pocket_filled(shell: &mut Shell) -> bool {
+    let scene = paint(shell, POPUP);
+    POCKET.iter().all(|&(x, y)| covered(&scene, x, y))
+}
+
+#[test]
+fn a_card_docked_beside_a_short_bar_leaves_no_pocket() {
+    let mut shell = shell_on_dp1(BESIDE_A_SHORT_BAR);
+    click_on_bar(&mut shell, "system");
+    play(&mut shell, 1.5);
+    assert_eq!(card_rect(&shell), (6.0, 22.0, 446.0, 268.0));
+    assert!(pocket_filled(&mut shell));
+    // To the frame's side, from the bar's end, and the bar's other end,
+    // with no card beside it, stays where it is.
+    assert_eq!(reach(&shell), (60.0 - 6.0, 0.0));
+    let scene = paint(&mut shell, POPUP);
+    assert!(covered(&scene, 1859.0, 14.0) && !covered(&scene, 1861.0, 14.0));
+}
+
+/// As the card opens into the corner, the bar's end runs on with its side,
+/// never past it, to the frame's side, and draws back as the card folds,
+/// with nothing left once the card has gone.
+#[test]
+fn the_bar_s_end_follows_the_card_into_the_corner_and_back() {
+    let mut shell = shell_on_dp1(BESIDE_A_SHORT_BAR);
+    click_on_bar(&mut shell, "system");
+    let side = |shell: &Shell| {
+        let card = shell.popup.as_ref().unwrap();
+        let m = &shell.monitors[&DP1];
+        let look = liquid::Look::new(&m.config, &m.animation());
+        liquid::drawn_box(&card.edge, &look, &card.pose())[0].x
+    };
+    let mut ends = Vec::new();
+    frames(&mut shell, 1.5, |shell, _| {
+        ends.push((60.0 - reach(shell).0, side(shell)))
+    });
+    let past = |end: f32, side: f32| end < side.clamp(6.0, 60.0) - 1e-3;
+    assert!(!ends.iter().any(|&(end, side)| past(end, side)), "{ends:?}");
+    assert!(
+        ends.iter().any(|&(end, _)| end > 6.0 && end < 60.0),
+        "{ends:?}"
+    );
+    assert_eq!(ends.last().map(|&(end, _)| end), Some(6.0), "{ends:?}");
+    shell.key(POPUP, Key::Escape);
+    let mut back = Vec::new();
+    frames(&mut shell, 2.0, |shell, _| {
+        if shell.popup.is_some() {
+            back.push(60.0 - reach(shell).0);
+        }
+    });
+    assert_eq!(shell.popup(), None);
+    assert!(back.windows(2).all(|w| w[1] >= w[0] - 1e-3), "{back:?}");
+    assert!(back.iter().any(|&end| end > 6.0 && end < 60.0), "{back:?}");
+    assert_eq!(back.last(), Some(&60.0), "{back:?}");
+}
+
+/// Docked to the frame's side below the bar, and held up its side against
+/// the bar's edge, the card fills the pocket from its own edge too.
+#[test]
+fn a_card_on_the_side_against_the_bar_fills_the_pocket_too() {
+    let mut shell = shell_on_dp1(BESIDE_A_SHORT_BAR);
+    click_on_bar(&mut shell, "system");
+    play(&mut shell, 1.5);
+    // Pulled off the bar, and let go with its top at 67 beside the side.
+    let grip = grip(&shell);
+    shell.pressed(POPUP, grip, Button::Left);
+    for to in [(grip.0 + 300.0, 500.0), (356.0, 176.0), (256.0, 76.0)] {
+        for _ in 0..10 {
+            shell.moved(POPUP, to);
+            play(&mut shell, 0.03);
+        }
+    }
+    shell.released(POPUP, (256.0, 76.0), Button::Left);
+    play(&mut shell, 1.5);
+    assert_eq!(shell.popup.as_ref().unwrap().edge.side, Side::Right);
+    assert_eq!(card_rect(&shell), (6.0, 67.0, 446.0, 313.0));
+    assert_eq!(reach(&shell), (0.0, 0.0));
+    assert!(!pocket_filled(&mut shell));
+    // Up the side by its grip, until its top is at the bar's edge.
+    let from = (256.0, 76.0);
+    shell.pressed(POPUP, from, Button::Left);
+    for k in 1..=20 {
+        shell.moved(POPUP, (from.0, from.1 - 62.0 * k as f32 / 20.0));
+        play(&mut shell, 0.03);
+    }
+    assert_eq!(shell.popup.as_ref().unwrap().edge.side, Side::Right);
+    assert_eq!(card_rect(&shell).1, 22.0);
+    assert_eq!(reach(&shell).0, 60.0 - 6.0);
+    assert!(pocket_filled(&mut shell));
+}
+
+/// With a gap, the strip above the bar runs on round its end and closes
+/// nothing off; spanning the monitor, the bar has no end beside a side,
+/// and draws itself.
+#[test]
+fn a_spanning_or_gapped_bar_never_reaches() {
+    let opened = |bar: &str| {
+        let with = format!("inverse_radius = 8, {bar}");
+        let mut shell = shell_on_dp1(&BESIDE_A_SHORT_BAR.replace("inverse_radius = 8", &with));
+        click_on_bar(&mut shell, "system");
+        play(&mut shell, 1.5);
+        assert_eq!(card_rect(&shell).0, 6.0, "{bar}");
+        shell
+    };
+    assert_eq!(reach(&opened("gap = 4")), (0.0, 0.0));
+    assert_eq!(opened("length = 0").popup.unwrap().bar(), None);
 }

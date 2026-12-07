@@ -16,7 +16,7 @@ layout(location = 8) in vec4 a_more;  // the neck's radius, how short of its end
 layout(location = 9) in vec4 a_bulge; // the bulge's centre and height
 layout(location = 10) in vec4 a_window; // the window's corners
 layout(location = 11) in vec4 a_fade;   // its edges' fades: left, top, right, bottom
-layout(location = 12) in vec4 a_sweep;  // the outline's part kept: pivot, from, turn; turn < 0: all
+layout(location = 12) in vec4 a_sweep;  // the shape's part kept: pivot, from, turn; turn < 0: all
 
 uniform vec2 u_size; // the framebuffer, physical pixels
 uniform float u_scale;

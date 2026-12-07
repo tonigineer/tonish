@@ -125,10 +125,11 @@ pub(in super::super) fn vpns() -> Option<Vpns> {
     lock(&VPNS).clone()
 }
 
-/// Follows the VPNs while a bar holds the network, from the first time one
-/// does. While none does, `nmcli monitor` stops and both threads rest,
-/// without the timeout the reader keeps while followed; once one does
-/// again, they are read again for what changed meanwhile.
+/// Follows the VPNs while a bar holds the network or a card shows its
+/// panel, from the first time either does. While neither does, `nmcli
+/// monitor` stops and both threads rest, without the timeout the reader
+/// keeps while followed; once either does again, they are read again for
+/// what changed meanwhile.
 pub(crate) fn follow(wanted: bool) {
     if FOLLOWER.want(wanted) {
         if START.is_completed() {

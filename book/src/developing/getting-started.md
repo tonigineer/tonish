@@ -10,6 +10,8 @@
 | [cargo-nextest](https://nexte.st) | `just test` |
 | sway, grim, Mesa | `just desktop`, the [tests on a headless sway](testing.md#desktop-tests). |
 | A monospace font | The desktop test of the text in the figures in the corner, which is skipped without one. |
+| foot 1.26 or later, or kitty | The desktop tests that need a window, such as a fullscreen one, which are skipped without either. |
+| `dbus-daemon`, `gdbus`, `dbus-test-tool`, and the system's Python with PyGObject | The desktop tests that speak D-Bus, each skipped without what it needs: the tray's need `dbus-daemon`, the notifications' `gdbus` and `dbus-test-tool` too, and the power mode's and the file chooser's PyGObject too, since their stand-ins run in the system's Python, and uv's has none. |
 | [uv](https://docs.astral.sh/uv/) | The Python tools: pytest for `just desktop`, ruff for `just fmt` and `just lint`, and Python itself for `just fetch-icons`. uv installs them at the versions in `uv.lock`. |
 | [mdBook](https://rust-lang.github.io/mdBook/) 0.5 | `just book`, this book |
 
@@ -49,7 +51,9 @@
 | `assets/tonish.d.luau` | The settings' types for luau-lsp, compiled into tonish and written beside the settings. |
 | `tests/desktop/` | The desktop tests, for pytest. |
 | `pyproject.toml`, `uv.lock` | The Python tools for the desktop tests, their versions and their settings. |
-| `book/` | This book. |
+| `book/` | This book. `src/images/` holds the pictures it and the README show. |
+| `README.md` | The front page on GitHub, with the words the book includes from it: what tonish needs from a compositor, the commands that install a release, and the lines that start tonish. |
+| `LICENSE` | The text of the GNU General Public License, version 3, tonish's licence. |
 | `.github/workflows/` | CI for pull requests, releases, and the book's site. |
 | `.cargo/config.toml` | Builds for the CPU you build on, which suits benchmarks. Releases override it. |
 | `.zed/settings.json` | Zed's settings for this repository: luau-lsp with the settings' types, so that Zed completes and checks `assets/default-config.luau`. |

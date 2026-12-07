@@ -130,6 +130,9 @@ impl Config {
             "tray" => &self.tray.look,
             "clock" => &self.clock.look,
             "power" => &self.power.look,
+            "powermode" => &self.powermode.look,
+            "nzxt" => &self.nzxt.look,
+            "gamemode" => &self.gamemode.look,
             _ => return None,
         })
     }
@@ -189,7 +192,8 @@ pub struct Positions {
 
 /// Where the launcher opens: its field along the bar, or in a card that
 /// drops from the top of the monitor, or floats in its middle. A bar down a
-/// side has no room along it, and takes the top for the bar.
+/// side has no room along it, and takes the top for the bar, as a bar
+/// without the launcher does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LauncherPosition {
@@ -628,6 +632,11 @@ pub struct Clock {
     /// `format`; blank for none.
     #[serde(deserialize_with = "hover_format")]
     pub hover: String,
+    /// Whose holidays its panel's month marks, as
+    /// [`Holidays::parse`](crate::widgets::clock::holidays::Holidays::parse)
+    /// reads it.
+    #[serde(deserialize_with = "holidays")]
+    pub holidays: String,
 }
 
 /// The operating system's logo on the bar, whose panel tells of the
@@ -1203,6 +1212,8 @@ pub struct NotificationsSettings {
     /// tonish serves the session's notifications, once no other program
     /// does.
     pub serve: bool,
+    /// Where along its bar the column comes out.
+    pub from: NotificationsFrom,
     /// How long a notification shows when its app leaves that to tonish,
     /// in seconds.
     #[serde(deserialize_with = "notifications_timeout")]
@@ -1213,6 +1224,143 @@ pub struct NotificationsSettings {
     /// How many the bell's panel keeps.
     #[serde(deserialize_with = "notifications_history")]
     pub history: f32,
+    /// What a notification of low urgency gets.
+    pub low: Rule,
+    /// How wide a notification is at the shipped text size, which it grows
+    /// with as the bar's text does, in pixels.
+    #[serde(deserialize_with = "notifications_width")]
+    pub width: f32,
+    /// How many lines of its body show at most.
+    #[serde(deserialize_with = "notifications_lines")]
+    pub lines: f32,
+    /// The picture an app sends, beside the text.
+    pub pictures: bool,
+    pub time_left: NotificationsTimeLeft,
+    pub dnd: NotificationsDnd,
+    /// What plays as one comes out, or comes into the bell's open panel,
+    /// unless it would be held back: a sound of the sound theme by its
+    /// name, such as "message-new-instant", or a file. The app's own sound
+    /// plays in its place, and none where the app asks for silence. While
+    /// it is empty or names a sound that isn't there, nothing plays, the
+    /// app's own included, since the apps are then told tonish plays none.
+    pub sound: String,
+}
+
+/// The line along a notification's lower edge that drains as its time
+/// goes. A critical one, which stays until it is closed, has it full and
+/// still in the scheme's bad colour, in its `look` and `thickness`, even
+/// while `show` is off.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotificationsTimeLeft {
+    pub show: bool,
+    pub look: TimeLeft,
+    /// The scheme's accent where it has none of its own.
+    #[serde(deserialize_with = "paint")]
+    pub color: Paint,
+    /// How strong its colour is, in per cent.
+    #[serde(deserialize_with = "time_left_strength")]
+    pub strength: f32,
+    /// How thick it is, as a share of its look's own thickness.
+    #[serde(deserialize_with = "time_left_thickness")]
+    pub thickness: f32,
+    /// A faint track under the whole of it, where its time has gone.
+    pub track: bool,
+    pub drains: Drains,
+    /// Its colour turns to the scheme's alert over the last 30 % of its
+    /// time.
+    pub warn: bool,
+}
+
+/// How the line along a notification's lower edge looks: thin, on the
+/// edge; a pill lifted off the edge, on its track; a band along the whole
+/// edge, filling the card's corner at its fixed end and rounding down onto
+/// the edge at its moving one; thin, its ends fading; thin under a halo of
+/// its colour, as the sound's line glows; or the card's own line round its
+/// lower corners, thick.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TimeLeft {
+    Line,
+    Pill,
+    #[default]
+    Edge,
+    Soft,
+    Glow,
+    Rim,
+}
+
+/// Where the line along a notification's lower edge drains toward as its
+/// time goes: its end moves toward its start, both ends toward its middle,
+/// or its start toward its end.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Drains {
+    #[default]
+    Start,
+    Middle,
+    End,
+}
+
+/// What Do not disturb holds back besides itself, until when the bell
+/// panel's morning button holds it, and when it holds every day. Do not
+/// disturb itself is no setting: it holds while tonish runs, as the
+/// notifications are kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotificationsDnd {
+    /// A fullscreen window on the monitor holds them back too.
+    pub fullscreen: bool,
+    /// A critical one comes through both.
+    pub critical: bool,
+    /// The next time of day the bell panel's morning button holds it
+    /// until, written "HH:MM" in the settings.
+    #[serde(deserialize_with = "time_of_day")]
+    pub morning: jiff::civil::Time,
+    pub hours: QuietHours,
+}
+
+/// Quiet hours: Do not disturb turns on at `from` and off at `to` every
+/// day, across midnight where `to` comes before `from`. Both are written
+/// "HH:MM" in the settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuietHours {
+    pub on: bool,
+    #[serde(deserialize_with = "time_of_day")]
+    pub from: jiff::civil::Time,
+    #[serde(deserialize_with = "time_of_day")]
+    pub to: jiff::civil::Time,
+}
+
+/// Where along its bar the notifications' column comes out: under the
+/// bell, or from the bar's middle, start or end. `From` in the settings,
+/// a name that here would hide the `From` trait wherever the settings'
+/// types are all brought in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NotificationsFrom {
+    /// From the bar's middle where no bar holds the bell.
+    #[default]
+    Bell,
+    Middle,
+    Start,
+    End,
+}
+
+/// What a notification gets: shown, kept quiet, going to the history and
+/// the count alone as Do not disturb keeps it, or refused. The spec leaves
+/// how low and normal ones show to the server, but has a critical one stay
+/// until it is closed, so a rule is for those below critical alone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Rule {
+    #[default]
+    Show,
+    Quietly,
+    /// Closed as expired as it comes, which tells the app it is gone, and
+    /// kept nowhere.
+    Never,
 }
 
 fn notifications_timeout<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
@@ -1227,6 +1375,23 @@ fn notifications_history<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Erro
     within("history", 0.0, 200.0, f32::deserialize(d)?).map(f32::round)
 }
 
+fn notifications_width<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("width", 300.0, 520.0, f32::deserialize(d)?).map(f32::round)
+}
+
+fn notifications_lines<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("lines", 1.0, 6.0, f32::deserialize(d)?).map(f32::round)
+}
+
+/// Under 10 %, the line can't be told from the card under it.
+fn time_left_strength<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("strength", 10.0, 100.0, f32::deserialize(d)?)
+}
+
+fn time_left_thickness<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("thickness", 0.5, 3.0, f32::deserialize(d)?)
+}
+
 /// Bluetooth, "bluetooth" in the widget lists: the adapter and its devices.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1237,6 +1402,17 @@ pub struct BluetoothSettings {
     pub look: WidgetLook,
     /// The connected device's name after the rune on the bar.
     pub label: bool,
+}
+
+/// The power mode, "powermode" in the widget lists: power-profiles-daemon's
+/// power saver, balanced or performance, which its panel switches.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PowerModeSettings {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
+    pub capsule: bool,
+    pub look: WidgetLook,
 }
 
 /// The power menu, "power" in the widget lists: Lock, Log out, the sleeps,

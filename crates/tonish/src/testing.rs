@@ -61,19 +61,74 @@ pub(crate) fn output(id: u32, name: &str) -> Output {
     }
 }
 
+/// The pixel at `(x, y)` of RGBA `bytes`, straight or premultiplied,
+/// `width` pixels across.
+pub(crate) fn at(bytes: &[u8], width: usize, (x, y): (usize, usize)) -> [u8; 4] {
+    let i = (y * width + x) * 4;
+    bytes[i..i + 4].try_into().unwrap()
+}
+
+/// Whether `a` and `b` are within `by` of each other in every channel.
+pub(crate) fn near(a: [u8; 4], b: [u8; 4], by: u8) -> bool {
+    a.iter().zip(b).all(|(&a, b)| a.abs_diff(b) <= by)
+}
+
+/// `rgba`, `size` large, as a PNG of `color` whose pixels are `channels`
+/// bytes each, the first of every pixel's in `rgba`.
+pub(crate) fn png_of(
+    size: (u32, u32),
+    color: png::ColorType,
+    channels: usize,
+    rgba: &[[u8; 4]],
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, size.0, size.1);
+    encoder.set_color(color);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    let data: Vec<u8> = (rgba.iter())
+        .flat_map(|px| px[..channels].to_vec())
+        .collect();
+    writer.write_image_data(&data).unwrap();
+    drop(writer);
+    out
+}
+
+/// A GIF `size` large that shows `frames` in turn, each the whole of it
+/// as indices into `palette`, with how long it shows in hundredths of a
+/// second; index `clear` is transparent, where it is given.
+pub(crate) fn gif_of(
+    size: (u16, u16),
+    palette: &[[u8; 3]],
+    clear: Option<u8>,
+    frames: &[(Vec<u8>, u16)],
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = gif::Encoder::new(&mut out, size.0, size.1, &palette.concat()).unwrap();
+    for (pixels, delay) in frames {
+        let mut frame = gif::Frame::from_indexed_pixels(size.0, size.1, pixels.clone(), clear);
+        frame.delay = *delay;
+        encoder.write_frame(&frame).unwrap();
+    }
+    drop(encoder);
+    out
+}
+
 pub(crate) fn covered(scene: &Scene, x: f32, y: f32) -> bool {
     (scene.shapes.iter()).any(|s| s.distance(Point::new(x, y)) < 0.0)
 }
 
 /// The readings the widgets show in the tests in place of their readers',
 /// whose threads never start there: Hyprland's sample desktop, the sound
-/// and the brightness of DP-1, Wi-Fi, and BlueZ's sample devices.
+/// and the brightness of DP-1, Wi-Fi, BlueZ's sample devices, and
+/// power-profiles-daemon at balanced.
 pub(crate) fn stand_in_readings() {
     crate::hyprland::stand_in(crate::hyprland::Desktop::sample());
     crate::widgets::sound::stand_in((0.62, false), (0.8, false));
     crate::widgets::brightness::stand_in(&[("DP-1", Some(50))]);
     crate::widgets::network::show_wifi(70);
     crate::widgets::bluetooth::stand_in();
+    crate::widgets::powermode::stand_in();
 }
 
 thread_local! {

@@ -107,7 +107,7 @@ impl Shell {
                 (None, Some(c)) => {
                     let m = &self.monitors[&id];
                     debug!(monitor = %hud::name(&m.output), "layout tab shown");
-                    self.tabs.insert(id, Tab::new(c, &m.config));
+                    self.tabs.insert(id, Tab::new(c, &m.animation()));
                     self.reshape = true;
                 }
                 (None, None) => {}

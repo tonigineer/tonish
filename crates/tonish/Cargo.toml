@@ -3,15 +3,18 @@ name = "tonish"
 description = "A desktop shell for Wayland"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 renderer.workspace = true
 engine.workspace = true
 clap.workspace = true
 enumflags2.workspace = true
+gif.workspace = true
 jiff.workspace = true
 libloading.workspace = true
 mlua.workspace = true
+nusb.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 png.workspace = true

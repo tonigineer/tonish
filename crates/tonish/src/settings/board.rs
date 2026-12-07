@@ -1,7 +1,7 @@
-//! The About area's blocks, each drawn whole across its group rather than
-//! as a row of a label and a control: the build, the figures as tiles, each
+//! The blocks, each drawn whole across its group rather than as a row of a
+//! label and a control: the About area's build, its figures as tiles, each
 //! over a graph of its past as the widgets' panels draw theirs, and the
-//! memory in its parts.
+//! memory in its parts, and the game mode's state.
 
 use std::time::Instant;
 
@@ -39,7 +39,53 @@ impl Settings {
                 };
                 memory(card, r, k, &bold, lit, self.mem_scroll)
             }
+            Board::Gamemode => gamemode(card, r, m),
         }
+    }
+}
+
+// ── The game mode ────────────────────────────────────────────────────────────
+
+/// What the game mode's block says, a line each, and whether in the alert's
+/// colour.
+fn gamemode_lines() -> Vec<(String, bool)> {
+    use crate::gamemode::{self, By};
+    let state = match gamemode::by() {
+        None => "Off".to_owned(),
+        Some(By::User) => "On until it is turned off".to_owned(),
+        Some(By::Games) => match gamemode::game() {
+            Some(game) => format!("On for {game} under GameMode, until it ends"),
+            None => "On for a game under GameMode, until it ends".to_owned(),
+        },
+    };
+    let mut lines = vec![(state, false)];
+    let refused = gamemode::refused();
+    if !refused.is_empty() {
+        lines.push((format!("Hyprland refused {}", refused.join(", ")), true));
+    }
+    lines
+}
+
+pub(super) fn gamemode_height(m: Metrics) -> f32 {
+    gamemode_lines().len() as f32 * m.about_line()
+}
+
+/// A dot in the accent while it is on, before who turned it on.
+fn gamemode(card: &mut Card, [a, _]: [Point; 2], m: Metrics) {
+    let on = crate::gamemode::on();
+    let line = m.about_line();
+    let r = 3.0 * m.about_size() / 11.5;
+    let dot = if on { card.accent(1.0) } else { card.ink(0.3) };
+    card.scene.push(Circle {
+        center: card.at(a.x + r, a.y + line / 2.0),
+        r,
+        color: dot,
+    });
+    let alert = card.pen.theme.alert.alpha(card.fade);
+    for (i, (text, alerts)) in gamemode_lines().iter().enumerate() {
+        let at = card.at(a.x + 4.0 * r, a.y + (i as f32 + 0.5) * line);
+        let ink = if *alerts { alert } else { card.ink(0.7) };
+        card.write(text, at, Align::Start, m.about_size(), ink);
     }
 }
 
@@ -510,6 +556,7 @@ fn draw_plot(
         &mut s,
         frame,
         &said,
+        &[],
         &[(value, primary)],
         face,
         lit.is_none(),

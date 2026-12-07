@@ -107,6 +107,101 @@ pub(super) const POSITION: [(&str, &str); 3] =
 /// [`LauncherRoom`].
 pub(super) const ROOM: [(&str, &str); 3] = [("Over", "over"), ("Rest", "rest"), ("Part", "part")];
 
+/// The global `Source`, as [`ORIENTATION`] is `Orientation`, for
+/// [`NzxtSource`].
+pub(super) const SOURCE: [(&str, &str); 2] = [("Liquid", "liquid"), ("Cpu", "cpu")];
+
+/// The global `Screen`, as [`ORIENTATION`] is `Orientation`, for
+/// [`NzxtShows`].
+pub(super) const SCREEN: [(&str, &str); 3] = [
+    ("Liquid", "liquid"),
+    ("Black", "black"),
+    ("Picture", "picture"),
+];
+
+/// The global `Turn`, as [`ORIENTATION`] is `Orientation`, for
+/// [`NzxtTurn`].
+pub(super) const TURN: [(&str, &str); 4] = [
+    ("None", "none"),
+    ("Right", "right"),
+    ("Over", "over"),
+    ("Left", "left"),
+];
+
+/// The global `Lighting`, as [`ORIENTATION`] is `Orientation`, for
+/// [`NzxtEffect`].
+pub(super) const LIGHTING: [(&str, &str); 9] = [
+    ("Off", "off"),
+    ("Fixed", "fixed"),
+    ("Breathing", "breathing"),
+    ("Fading", "fading"),
+    ("Pulse", "pulse"),
+    ("Wave", "wave"),
+    ("Rainbow", "rainbow"),
+    ("Candle", "candle"),
+    ("Stars", "stars"),
+];
+
+/// The global `Speed`, as [`ORIENTATION`] is `Orientation`, for
+/// [`NzxtSpeed`].
+pub(super) const SPEED: [(&str, &str); 5] = [
+    ("Slowest", "slowest"),
+    ("Slower", "slower"),
+    ("Normal", "normal"),
+    ("Faster", "faster"),
+    ("Fastest", "fastest"),
+];
+
+/// The global `Hold`, as [`ORIENTATION`] is `Orientation`, for
+/// [`GamemodeSettings::power`].
+pub(super) const HOLD: [(&str, &str); 3] = [
+    ("Off", "off"),
+    ("PowerSaver", "power-saver"),
+    ("Performance", "performance"),
+];
+
+/// The global `Preset`, as [`ORIENTATION`] is `Orientation`, for
+/// [`GamemodeSettings::nzxt`].
+pub(super) const PRESET: [(&str, &str); 3] = [
+    ("PowerSaver", "power-saver"),
+    ("Balanced", "balanced"),
+    ("Performance", "performance"),
+];
+
+/// The global `Animations`, as [`ORIENTATION`] is `Orientation`, for
+/// [`Animations`].
+pub(super) const ANIMATIONS: [(&str, &str); 3] =
+    [("AsSet", "as-set"), ("Faster", "faster"), ("Off", "off")];
+
+/// The global `From`, as [`ORIENTATION`] is `Orientation`, for
+/// [`NotificationsFrom`].
+pub(super) const FROM: [(&str, &str); 4] = [
+    ("Bell", "bell"),
+    ("Middle", "middle"),
+    ("Start", "start"),
+    ("End", "end"),
+];
+
+/// The global `Rule`, as [`ORIENTATION`] is `Orientation`, for [`Rule`].
+pub(super) const RULE: [(&str, &str); 3] =
+    [("Show", "show"), ("Quietly", "quietly"), ("Never", "never")];
+
+/// The global `TimeLeft`, as [`ORIENTATION`] is `Orientation`, for
+/// [`TimeLeft`].
+pub(super) const TIME_LEFT: [(&str, &str); 6] = [
+    ("Line", "line"),
+    ("Pill", "pill"),
+    ("Edge", "edge"),
+    ("Soft", "soft"),
+    ("Glow", "glow"),
+    ("Rim", "rim"),
+];
+
+/// The global `Drains`, as [`ORIENTATION`] is `Orientation`, for
+/// [`Drains`].
+pub(super) const DRAINS: [(&str, &str); 3] =
+    [("Start", "start"), ("Middle", "middle"), ("End", "end")];
+
 /// The global `Mode`, as [`ORIENTATION`] is `Orientation`, for [`Mode`].
 pub(super) const MODE: [(&str, &str); 3] = [("Auto", "auto"), ("Light", "light"), ("Dark", "dark")];
 
@@ -310,6 +405,18 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     constants(&lua, "Mode", &MODE)?;
     constants(&lua, "Position", &POSITION)?;
     constants(&lua, "Room", &ROOM)?;
+    constants(&lua, "Source", &SOURCE)?;
+    constants(&lua, "Turn", &TURN)?;
+    constants(&lua, "Screen", &SCREEN)?;
+    constants(&lua, "Lighting", &LIGHTING)?;
+    constants(&lua, "Speed", &SPEED)?;
+    constants(&lua, "Hold", &HOLD)?;
+    constants(&lua, "Preset", &PRESET)?;
+    constants(&lua, "Animations", &ANIMATIONS)?;
+    constants(&lua, "From", &FROM)?;
+    constants(&lua, "Rule", &RULE)?;
+    constants(&lua, "TimeLeft", &TIME_LEFT)?;
+    constants(&lua, "Drains", &DRAINS)?;
     lua.sandbox(true)?;
     lua.set_memory_limit(MEMORY)?;
     let started = Instant::now();

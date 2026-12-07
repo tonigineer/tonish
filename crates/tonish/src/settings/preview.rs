@@ -1,10 +1,12 @@
-//! The Sound area's previews of the indicator and of its line, each a row
-//! drawn whole across its group, as the About area's boards are. They draw
-//! with the indicator's own drawing, from made-up levels rather than the
-//! user's sound, so that they look the same on every machine. Each plays
-//! the indicator coming out and the output's level moving the first time
-//! it shows after its area opened, at each change of what it draws from,
-//! and at a press; then it rests out and still, and asks for no frames.
+//! The previews of what the settings make, each a row drawn whole across
+//! its group, as the About area's boards are. The Sound area's draw with
+//! the indicator's own drawing, from made-up levels rather than the user's
+//! sound, and the Notifications area's with the column's own, from the test
+//! notification, so that they look the same on every machine. Each plays
+//! what it shows coming out, and the output's level moving or the
+//! notification's time draining, the first time it shows after its area
+//! opened, at each change of what it draws from, and at a press; then it
+//! rests out and still, and asks for no frames.
 
 use std::time::Instant;
 
@@ -16,9 +18,13 @@ use super::demo::{self, BEZEL, BEZEL_ROUND};
 use super::draw::Card;
 use super::layout::{Placed, rect};
 use super::*;
-use crate::config::{IndicatorPlace, Motion};
+use crate::config::{Font, IndicatorPlace, Motion, NotificationsFrom};
 use crate::fonts::Fonts;
+use crate::hang;
+use crate::icons::symbols::{Symbol, Symbols};
 use crate::liquid::Edge;
+use crate::widgets::notifications::column::{self, Column, Hang};
+use crate::widgets::notifications::server;
 use crate::widgets::sheet::clip;
 use crate::widgets::sound::indicator::{self, Form, LineLook, Look, Showing};
 
@@ -42,6 +48,18 @@ const BESIDE: f32 = 160.0;
 /// to stay steps.
 const LINE: f32 = 320.0;
 
+/// The share of its time the test notification rests with in its
+/// preview: enough of its line left to show its look, and enough gone to
+/// show which way it drains.
+const LEFT: f32 = 0.6;
+/// Where the bell is along the stretch of bar the notification's preview
+/// shows, as a share of its length: right of its middle, as on many bars,
+/// so that coming out under it differs from coming out of the middle.
+const BELL: f32 = 0.7;
+/// The room under the notification at rest, which its spring overshoots
+/// into as it swells in.
+const UNDER: f32 = 18.0;
+
 /// The previews' replays, and what their layout needs.
 #[derive(Debug, Default)]
 pub(super) struct Previews {
@@ -55,9 +73,18 @@ pub(super) struct Previews {
     /// which the Indicator preview is as wide as with the room beside them.
     columns: (f32, f32),
     frame: f32,
-    /// Each preview's replay, in [`Preview`]'s order, from its first draw
-    /// in sight.
+    /// The bar's thickness and its line under it, as the settings were
+    /// last taken, which the Notification preview hangs the test
+    /// notification from.
+    bar: f32,
+    /// The test notification's section at rest, laid out with the fonts the
+    /// window was last drawn with, which the Notification preview is as high
+    /// as under its bar, and what it was laid out for.
+    section: Option<(NoteKey, f32)>,
+    /// The indicator's previews' replays, in [`Preview`]'s order, and the
+    /// notification's, each from its first draw in sight.
     replays: [Option<Replay>; 2],
+    notification: Option<NoteReplay>,
     /// Whether a preview drawn in sight moved as the window was last drawn.
     moving: bool,
 }
@@ -80,26 +107,66 @@ struct Key {
     level: f32,
 }
 
+#[derive(Debug)]
+struct NoteReplay {
+    key: NoteKey,
+    column: Column,
+    /// When its time stops draining, with [`LEFT`] of it left.
+    rests: Instant,
+}
+
+/// What the notification's preview draws from, a change of which plays it
+/// again: the column's look, the font its text is laid out in, and where
+/// along the bar it comes out.
+#[derive(Clone, Debug, PartialEq)]
+struct NoteKey {
+    look: column::Look,
+    font: Font,
+    from: NotificationsFrom,
+}
+
+impl NoteKey {
+    fn new(config: &Config) -> Self {
+        Self {
+            look: column::Look::new(config, &config.animation),
+            font: config.font.clone(),
+            from: config.notifications.from,
+        }
+    }
+}
+
 impl Previews {
     pub(super) fn take(&mut self, config: &Config) {
         self.length = Look::new(config).most_hung();
+        self.bar = config.bar.thickness + config.border.max(0.0);
     }
 
     /// Before the layout, which has no fonts, with `fonts` set to the bar's
-    /// font.
+    /// font. The test notification is laid out again only as what it is
+    /// laid out for changes, rather than at every frame of the window.
     pub(super) fn measure(&mut self, config: &Config, fonts: &mut Fonts) {
         self.columns = Look::new(config).measure(fonts);
         self.frame = config.frame.width.max(0.0);
+        let key = NoteKey::new(config);
+        if self.section.as_ref().is_none_or(|(k, _)| *k != key) {
+            let n = server::test_notification();
+            let rest = Column::example(n, config, fonts, Instant::now()).rest();
+            self.section = Some((key, rest));
+        }
     }
 
     /// Every preview plays again when it next shows.
     pub(super) fn reset(&mut self) {
         self.replays = [None, None];
+        self.notification = None;
     }
 
     /// Preview `which` plays again at its next draw.
     pub(super) fn replay(&mut self, which: Preview) {
-        self.replays[which as usize] = None;
+        match which {
+            Preview::Notification => self.notification = None,
+            _ => self.replays[which as usize] = None,
+        }
     }
 
     /// Before the rows are drawn, which find whether a preview moves.
@@ -116,12 +183,14 @@ impl Settings {
     /// Row `p`'s preview `which`, from its group's inset, as the motions'
     /// animation starts at its column's: the indicator's as wide as its box
     /// and the frame with room beside them, the line's no wider than
-    /// [`LINE`], and neither wider than the group.
+    /// [`LINE`], the notification's across the whole group, and none wider
+    /// than the group.
     pub(super) fn preview_area(&self, p: &Placed, which: Preview) -> [Point; 2] {
         let (x0, x1) = (p.group[0].x + p.m.inset(), p.group[1].x - p.m.inset());
         let wide = match which {
             Preview::Indicator => self.previews.frame + self.previews.columns.0 + BESIDE,
             Preview::Line => LINE,
+            Preview::Notification => x1 - x0,
         };
         rect(
             x0,
@@ -134,11 +203,16 @@ impl Settings {
     /// How high preview `which` is in a group `width` wide inside its
     /// inset: the indicator's, its box with room over and under it, at 1:1,
     /// so that its size is the one it comes out at; the line's, a monitor
-    /// sixteen by nine.
+    /// sixteen by nine; the notification's, the bar and the test
+    /// notification under it, at 1:1 too.
     pub(super) fn preview_height(&self, which: Preview, width: f32) -> f32 {
         match which {
             Preview::Indicator => self.previews.length + 2.0 * ROOM,
             Preview::Line => width.min(LINE) * 9.0 / 16.0,
+            Preview::Notification => {
+                let section = self.previews.section.as_ref().map_or(0.0, |(_, h)| *h);
+                self.previews.bar + section + UNDER
+            }
         }
     }
 
@@ -153,11 +227,16 @@ impl Settings {
         (config, screen): (&Config, (f32, f32)),
         now: Instant,
     ) {
+        let form = match which {
+            Preview::Indicator => Form::Columns,
+            Preview::Line => Form::Line,
+            Preview::Notification => return self.draw_notification(card, p, (config, screen), now),
+        };
         let r @ [a, b] = self.preview_area(p, which);
         let look = Look::new(config);
-        let (form, columns, line) = match which {
-            Preview::Indicator => (Form::Columns, self.previews.columns, None),
-            Preview::Line => (Form::Line, (0.0, 0.0), Some(LineLook::new(config))),
+        let (columns, line) = match form {
+            Form::Columns => (self.previews.columns, None),
+            Form::Line => ((0.0, 0.0), Some(LineLook::new(config))),
         };
         let key = Key {
             look: look.only(form),
@@ -179,12 +258,101 @@ impl Settings {
             return;
         };
         showing.step(now);
-        match which {
-            Preview::Indicator => draw_edge(card, r, showing, &look, (config, screen)),
-            Preview::Line => draw_fullscreen(card, r, showing, &look, screen),
+        match form {
+            Form::Columns => draw_edge(card, r, showing, &look, (config, screen)),
+            Form::Line => draw_fullscreen(card, r, showing, &look, screen),
         }
         self.previews.moving |= showing.moving();
     }
+
+    /// Row `p`'s preview of the test notification, as `config` has the
+    /// column on a monitor `screen` large, at the frame's time `now`, which
+    /// a replay is stepped to. Its time drains until [`LEFT`] of it is left,
+    /// and holds there; with no line to show it draining, it rests once it
+    /// has swelled in.
+    fn draw_notification(
+        &mut self,
+        card: &mut Card,
+        p: &Placed,
+        (config, screen): (&Config, (f32, f32)),
+        now: Instant,
+    ) {
+        let r = self.preview_area(p, Preview::Notification);
+        let key = NoteKey::new(config);
+        let slot = &mut self.previews.notification;
+        if slot.as_ref().is_none_or(|n| n.key != key) {
+            let n = server::test_notification();
+            let column = Column::example(n, config, card.pen.fonts, now);
+            let lasts = column
+                .due()
+                .map(|until| until.saturating_duration_since(now));
+            let rests = now + lasts.unwrap_or_default().mul_f32(1.0 - LEFT);
+            *slot = Some(NoteReplay { key, column, rests });
+        }
+        let Some(NoteReplay { column, rests, .. }) = slot else {
+            return;
+        };
+        column.step(now);
+        draw_bar_and_column(card, r, column, (config, screen), now.min(*rests));
+        self.previews.moving |= column.moving() || (column.draining() && now < *rests);
+    }
+}
+
+/// A stretch of the top of a monitor `screen` large: the bar along it, the
+/// bell on the bar, and `column` hanging from it as `config` says, at 1:1,
+/// so that its size, its text and its colours are the ones a notification
+/// comes out with, its time as at `clock`. Behind it, the wallpaper there,
+/// or the desk's colour, as the motions' pictures paint it without one.
+fn draw_bar_and_column(
+    card: &mut Card,
+    r @ [a, b]: [Point; 2],
+    column: &Column,
+    (config, screen): (&Config, (f32, f32)),
+    clock: Instant,
+) {
+    let t = card.pen.theme.clone();
+    let [p0, p1] = r.map(|q| card.at(q.x, q.y));
+    let (w, h) = (b.x - a.x, b.y - a.y);
+    let part = rect((screen.0 - w) / 2.0, 0.0, (screen.0 + w) / 2.0, h);
+    let (scale, fade) = (card.pen.scale, card.fade);
+    if !demo::wallpaper(card.scene, [p0, p1], part, scale, BEZEL_ROUND, fade) {
+        card.fill(r, BEZEL_ROUND, demo::desk(&t).alpha(fade));
+    }
+    let thickness = config.bar.thickness;
+    let line = config.border.max(0.0);
+    // The bar runs on past the picture both ways, so that only the
+    // picture's own corners are round.
+    card.scene.push(RoundedRect {
+        p0,
+        p1: Point::new(p1.x, p0.y + thickness),
+        radii: [BEZEL_ROUND, BEZEL_ROUND, 0.0, 0.0],
+        color: t.surface.faded(fade),
+    });
+    card.scene.push(Rect {
+        p0: Point::new(p0.x, p0.y + thickness),
+        p1: Point::new(p1.x, p0.y + thickness + line),
+        color: hang::line_color(config.border_color, &t).faded(fade),
+    });
+    let bell = p0.x + BELL * w;
+    let icons = Symbols::from_config(config);
+    let side = icons.side.min(thickness - 4.0).max(0.0);
+    let middle = Point::new(bell, p0.y + thickness / 2.0);
+    let ink = icons.rest(&t).faded(fade);
+    card.pen.icon(card.scene, Symbol::Bell, middle, side, ink);
+    // The column covers the bar's line where it hangs, as from the bar.
+    let edge = Edge {
+        side: Side::Below,
+        edge: p0.y + thickness + line,
+        overlap: line.ceil(),
+        screen: (p1.x, p1.y),
+        straight: (p0.x, p1.x),
+        bar: None,
+    };
+    let along = column::along(config.notifications.from, Some(bell), edge.straight);
+    let hang = Hang::round(edge, along, column.look(), column.rest());
+    let before = clip(card.scene, [p0, p1], [0.0; 4]);
+    column::draw_hung(card.scene, card.pen, column, &hang, t.surface, clock);
+    card.scene.set_window(before);
 }
 
 /// The edge `[p0, p1]`'s right side is, on the scene, `inset` in from it
@@ -236,14 +404,15 @@ fn draw_edge(
             radii: [0.0, BEZEL_ROUND, BEZEL_ROUND, 0.0],
             color: t.or_surface(config.frame.color).faded(card.fade),
         });
-        // The frame's line runs down its inside, where the box joins it.
+        // The frame's line runs down the windows' side of its width, where
+        // the box joins it.
         card.scene.push(Rect {
-            p0: Point::new(inside, p0.y),
-            p1: Point::new(inside + line, p1.y),
-            color: t.outline.faded(card.fade),
+            p0: Point::new(inside - line, p0.y),
+            p1: Point::new(inside, p1.y),
+            color: hang::line_color(config.border_color, &t).faded(card.fade),
         });
     }
-    let edge = right_side([p0, p1], frame, line.ceil());
+    let edge = right_side([p0, p1], frame + line, line.ceil());
     let levels = (TO, INPUT);
     indicator::draw_example(card.scene, card.pen, levels, showing, look, [p0, p1], &edge);
 }

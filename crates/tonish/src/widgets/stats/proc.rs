@@ -143,7 +143,7 @@ pub(super) fn frequency(root: &Path) -> Option<f32> {
 /// The CPU's temperature in °C, from the hwmon under `root`,
 /// `/sys/class/hwmon` but in tests, of AMD's k10temp or Intel's coretemp:
 /// their first input, Tctl or the package's.
-pub(super) fn temperature(root: &Path) -> Option<f32> {
+pub(crate) fn temperature(root: &Path) -> Option<f32> {
     let entries = std::fs::read_dir(root).ok()?;
     let mut dirs: Vec<_> = entries.flatten().map(|e| e.path()).collect();
     dirs.sort();

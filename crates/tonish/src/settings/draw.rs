@@ -106,6 +106,8 @@ impl Settings {
             self.draw_row(card, p, focused == Some(p.row.path), changes);
             carets = carets.or(self.draw_control(card, p, config, screen, now));
         }
+        // Over the rows round its cell, as every one is drawn before it.
+        self.draw_gif_preview(card, &laid.rows, [v0, v1], config, now);
         // The motions' animation runs its frames only while it is in sight.
         self.staged = stage.is_some();
         if let Some(stage) = stage {
@@ -284,6 +286,11 @@ impl Settings {
         if self.lit(Hit::Label(p.row.path)) || self.searching() {
             draw_path(card, p, label, card.p0.x + dot_rect(p)[0].x);
         }
+        // A command's words are under its field, which draws them, since
+        // what is wrong with its text takes their place.
+        if let Control::Command(_) = p.row.control {
+            return;
+        }
         let under = Point::new(label.x, label.y + card.m.row() / 2.0 + 2.0);
         draw_said(card, p, under, words);
     }
@@ -323,7 +330,7 @@ impl Settings {
                     c,
                 );
             }
-            Control::Choice(_) | Control::Presets(_) | Control::Place(_) => {
+            Control::Choice(_) | Control::Presets(_) | Control::Place(_) | Control::Offers(..) => {
                 let (words, values): (Vec<&str>, Vec<&str>) =
                     p.row.control.options().into_iter().unzip();
                 let n = words.len();
@@ -350,9 +357,22 @@ impl Settings {
             Control::Colors(colors) => self.draw_colors(card, p, colors, &value),
             Control::Paint(role) => self.draw_paint(card, p, role, &value),
             Control::Badge(kind) => self.draw_badge(card, p, kind, &value),
+            Control::Nzxt(block) => self.draw_block(card, p, block, config),
             Control::Text(check) => {
                 let lit = self.lit(Hit::Field(path));
                 return self.draw_field(card, p, (&value, check), lit);
+            }
+            Control::Path(check, _) => {
+                self.draw_choose(card, p);
+                let lit = self.lit(Hit::Field(path));
+                return self.draw_field(card, p, (&value, check), lit);
+            }
+            Control::Command(check) => {
+                let lit = self.lit(Hit::Field(path));
+                return self.draw_command(card, p, (&value, check), lit);
+            }
+            Control::Button(word, _) => {
+                self.draw_button(card, p, word, self.lit(Hit::Button(path)))
             }
         }
         None
@@ -381,6 +401,23 @@ impl Settings {
             let lit = (0..4).find(|&i| self.lit(Hit::Corner(p.row.path, i)));
             draw_corners(card, p, (corners.get)(config), lit);
         }
+    }
+
+    /// The button beside path `p`'s field that opens the file chooser, lit
+    /// while one is open for it.
+    fn draw_choose(&self, card: &mut Card, p: &Placed) {
+        let choosing = crate::chooser::choosing(p.row.path);
+        let lit = self.lit(Hit::Choose(p.row.path)) || choosing;
+        let word = if choosing { CHOOSING } else { CHOOSE };
+        self.draw_button(card, p, word, lit);
+    }
+
+    fn draw_button(&self, card: &mut Card, p: &Placed, word: &str, lit: bool) {
+        let r = button_rect(p);
+        card.fill(r, 6.0, card.ink(if lit { 0.1 } else { 0.06 }));
+        let [b0, b1] = r;
+        let at = card.at((b0.x + b1.x) / 2.0, p.middle);
+        card.write(word, at, Align::Middle, self.m.small(), card.ink(0.85));
     }
 
     fn draw_picker_button(&self, card: &mut Card, p: &Placed, kind: Kind, config: &Config) {
@@ -727,7 +764,7 @@ fn draw_path(card: &mut Card, p: &Placed, label: Point, end: f32) {
 
 /// What row `p` does, lighter than its label, in lines `words` wide from
 /// `top` down.
-fn draw_said(card: &mut Card, p: &Placed, top: Point, words: f32) {
+pub(super) fn draw_said(card: &mut Card, p: &Placed, top: Point, words: f32) {
     if p.lines == 0 {
         return;
     }
@@ -779,6 +816,11 @@ fn draw_corners(card: &mut Card, p: &Placed, radii: [f32; 4], lit: Option<usize>
 
 /// The side of a fold arrow's box.
 pub(super) const CHEVRON: f32 = 14.0;
+
+/// What the button beside a path's field says.
+pub(super) const CHOOSE: &str = "Choose…";
+/// What it says while the file chooser is open for it.
+pub(super) const CHOOSING: &str = "Choosing…";
 
 /// A fold arrow, as before a part of the memory in the About area: pointing
 /// right while it is folded and down while open.

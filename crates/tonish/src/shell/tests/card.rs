@@ -46,14 +46,31 @@ fn a_bar_along_the_bottom_has_its_panels_above_it() {
     assert_eq!(y + h, 1080 - 44);
 }
 
+/// The bar is 44 thick, and 45 deep with its line of 1.5, on whole pixels,
+/// its line from 43.5 to its surface's edge, which the card hangs from.
 #[test]
 fn a_hanging_card_covers_the_bars_border() {
     let mut shell = panel_opening_on(&clock_and("border = 1.5"));
     let scene = play(&mut shell, 1.0);
     // The line's liquid reaches up as far as the bar's own line, and the
     // fill over it to the whole pixel past it, the edge's overlap.
-    assert_eq!(scene.shapes[0].bounds()[0].y, 44.0 - 1.5);
-    assert_eq!(scene.shapes[1].bounds()[0].y, 44.0 - 2.0);
+    assert_eq!(scene.shapes[0].bounds()[0].y, 45.0 - 1.5);
+    assert_eq!(scene.shapes[1].bounds()[0].y, 45.0 - 2.0);
+}
+
+/// Below the bar's line, which runs outside its 44, and with its own line
+/// round what it holds, 440 by 295, which takes the pointer too, from the
+/// bar's line it covers to its own line's outside.
+#[test]
+fn a_card_hangs_from_the_outside_of_the_bar_s_line() {
+    let mut shell = panel_opening_on(&clock_and("border = 4"));
+    play(&mut shell, 1.5);
+    let card_ = shell.popup.as_ref().unwrap();
+    let [p0, p1] = card_.rect();
+    assert_eq!((p0.y, p1.y - p0.y, p1.x - p0.x), (48.0, 295.0, 440.0));
+    let [q0, q1] = card_.outline();
+    assert_eq!((q0.x, q1.x, q1.y), (p0.x - 4.0, p1.x + 4.0, p1.y + 4.0));
+    assert_eq!(card(&shell), (736, 44, 448, 4 + 295 + 4));
 }
 
 /// Against the monitor's side, as a card let go there settles, rather than
@@ -82,14 +99,6 @@ fn near_a_shorter_bars_end_a_card_stays_under_its_straight_edge() {
     // straight inner edge runs from 32 to 1008 on it.
     assert_eq!(at_the("right") - 440, 1008 - 14 - 440);
     assert_eq!(at_the("left") - 440, 32 + 14);
-}
-
-#[test]
-fn on_a_bar_too_short_for_it_a_card_hangs_from_its_middle() {
-    let source = r#"return { widgets = { left = { "clock" }, center = {}, right = {} },
-        bar = { length = 200 } }"#;
-    let shell = panel_opening_on(source);
-    assert_eq!(card(&shell), ((1920 - 440) / 2, 44, 440, 295));
 }
 
 #[test]
@@ -258,4 +267,209 @@ fn the_grip_goes_dark_as_the_pointer_leaves_the_card() {
     shell.left(POPUP);
     assert_eq!(shell.popup.as_ref().unwrap().pose().grip, 0.0);
     assert_eq!(shell.to_redraw(), Redraw::Surfaces(vec![POPUP]));
+}
+
+// ── The bar's island ─────────────────────────────────────────────────────────
+
+/// A bar 400 long, from 760 to 1160, which hangs from a frame 8 wide, 36
+/// behind its edge at 44, with the clock at its start and the system's
+/// figures at its end: their panels, 440 wide and 295 and 246 deep, are
+/// too long for it.
+const ISLAND: &str = r#"return {
+    widgets = { left = { "clock" }, center = {}, right = { "system" } },
+    bar = { length = 400, inverse_radius = 14 }, frame = { width = 8, inverse_radius = 16 } }"#;
+
+/// In [`ISLAND`], the system's panel opened from a click on it, at rest.
+fn island() -> Shell {
+    let mut shell = shell_on_dp1(ISLAND);
+    click_on_bar(&mut shell, "system");
+    play(&mut shell, 1.5);
+    shell
+}
+
+/// The boxes, on the monitor, of what DP-1's bar holds, as the bar draws
+/// it itself, which the popup draws in the same place over the bar while a
+/// card is out: its shapes less deep than the bar, which leaves out its
+/// body.
+fn bar_holds(shell: &mut Shell) -> Vec<[Point; 2]> {
+    let (on, surface) = (panel_on(shell), panel_surface(shell));
+    let scene = paint(shell, on);
+    let m = &shell.monitors[&OutputId(1)];
+    let panel = m.panel(surface).unwrap();
+    let (x, y) = panel.origin(m.size());
+    let moved = |p: Point| Point::new(p.x + x, p.y + y);
+    (scene.shapes.iter().map(|s| s.bounds()))
+        .filter(|[a, b]| b.y - a.y < 30.0)
+        .map(|[a, b]| [moved(a), moved(b)])
+        .collect()
+}
+
+/// How opaque `scene` draws the most opaque of the shapes at the boxes
+/// `held` gives, where it draws any.
+fn holds(scene: &Scene, held: &[[Point; 2]]) -> Option<u8> {
+    let same = |a: Point, b: Point| (a.x - b.x).abs() < 0.01 && (a.y - b.y).abs() < 0.01;
+    (scene.shapes.iter())
+        .filter(|s| {
+            let [a, b] = s.bounds();
+            held.iter().any(|h| same(h[0], a) && same(h[1], b))
+        })
+        .map(|s| s.color().a)
+        .max()
+}
+
+/// From the frame's inside at 8, where the bar was, rather than below the
+/// bar's edge at 44, from its start.
+#[test]
+fn on_a_bar_too_short_for_it_a_card_takes_the_bar_s_place() {
+    let mut shell = shell_on_dp1(ISLAND);
+    click_on_bar(&mut shell, "system");
+    assert_eq!(card(&shell), (740, 8, 440, 246));
+    play(&mut shell, 1.5);
+    assert_eq!(card(&shell), (740, 8, 440, 246));
+    assert_eq!(shell.popup.as_ref().unwrap().pose().island, 1.0);
+}
+
+/// So that the bar grows into the panel, rather than the panel over the bar.
+#[test]
+fn the_bar_s_widgets_are_gone_from_the_island_s_first_frame() {
+    let mut shell = shell_on_dp1(ISLAND);
+    let held = bar_holds(&mut shell);
+    assert!(!held.is_empty());
+    click_on_bar(&mut shell, "system");
+    for frame in 0..60 {
+        let scene = play(&mut shell, if frame == 0 { 0.0 } else { 1.0 / 60.0 });
+        assert_eq!(holds(&scene, &held), None, "{frame}");
+    }
+}
+
+/// The frames of the card as it folds at 60 Hz, until it has gone: how far
+/// it is still grown, and how opaque what the bar holds is.
+fn folded(shell: &mut Shell, held: &[[Point; 2]]) -> Vec<(f32, u8)> {
+    shell.key(POPUP, Key::Escape);
+    let mut seen = Vec::new();
+    loop {
+        let scene = play(shell, 1.0 / 60.0);
+        let Some(card) = &shell.popup else {
+            return seen;
+        };
+        seen.push((card.pose().grow, holds(&scene, held).unwrap_or(0)));
+        assert!(seen.len() < 120, "still folding: {seen:?}");
+    }
+}
+
+/// None of them while the shape is still the panel's, and then a little more
+/// at each frame.
+#[test]
+fn the_bar_s_widgets_come_back_only_as_the_island_folds_into_the_bar() {
+    let held = bar_holds(&mut shell_on_dp1(ISLAND));
+    let seen = folded(&mut island(), &held);
+    let early = |&&(grow, _): &&(f32, u8)| grow > 0.25;
+    assert!(seen.iter().filter(early).all(|s| s.1 == 0), "{seen:?}");
+    assert!(seen.is_sorted_by_key(|s| s.1), "{seen:?}");
+    let between = seen.iter().filter(|s| (1..255).contains(&s.1));
+    assert!(between.count() >= 3, "{seen:?}");
+    assert_eq!(seen.last().unwrap().1, 255);
+}
+
+/// Under the hand, the bar is a bar again, with the card below it.
+#[test]
+fn taken_by_its_grip_the_island_gives_the_bar_its_widgets_back() {
+    let held = bar_holds(&mut shell_on_dp1(ISLAND));
+    let mut shell = island();
+    assert_eq!(holds(&play(&mut shell, 0.0), &held), None);
+    let at = grip(&shell);
+    shell.pressed(POPUP, at, Button::Left);
+    let scene = play(&mut shell, 1.0);
+    assert_eq!(holds(&scene, &held), Some(255));
+}
+
+/// Closed after a frame or two, it has never grown as far as the widgets
+/// wait for, and would show most of them at once.
+#[test]
+fn closed_as_it_opens_the_island_gives_the_widgets_back_gradually() {
+    for opening in [0.0, 1.0 / 60.0] {
+        let mut shell = shell_on_dp1(ISLAND);
+        let held = bar_holds(&mut shell);
+        click_on_bar(&mut shell, "system");
+        play(&mut shell, opening);
+        let seen = folded(&mut shell, &held);
+        assert_eq!(seen[0].1, 0, "{seen:?}");
+        assert!(seen.windows(2).all(|w| w[1].1 - w[0].1 < 64), "{seen:?}");
+        assert_eq!(seen.last().unwrap().1, 255);
+    }
+}
+
+/// In the bar's place, whether the bar touches the monitor's edge or a gap
+/// keeps it off that.
+#[test]
+fn a_floating_bar_becomes_a_panel_too_long_for_it() {
+    for gap in [0, 8] {
+        let shell = panel_opening_on(&clock_and(&format!(
+            "bar = {{ length = 200, gap = {gap} }}"
+        )));
+        assert_eq!(card(&shell), (740, gap, 440, 295));
+        assert_eq!(shell.popup.as_ref().unwrap().pose().island, 1.0);
+    }
+}
+
+/// Folding, it shrinks back to the bar's box, from 760 to 1160 and down
+/// to the bar's edge, a little at each frame, and the bar's widgets are
+/// back on it before it has gone.
+#[test]
+fn the_island_shrinks_back_into_the_bar_as_it_closes() {
+    let mut shell = island();
+    let held = {
+        // What the bar holds, as it drew itself before the card opened.
+        let mut fresh = shell_on_dp1(ISLAND);
+        bar_holds(&mut fresh)
+    };
+    shell.key(POPUP, Key::Escape);
+    let mut boxes = Vec::new();
+    let mut back = None;
+    while shell.popup.as_ref().is_some_and(|p| p.pose().grow > 0.001) {
+        let scene = play(&mut shell, 1.0 / 60.0);
+        boxes.push(drawn_box(&shell));
+        back = back.or(holds(&scene, &held).filter(|&a| a == 255));
+        assert!(boxes.len() < 120, "still folding: {:?}", boxes.last());
+    }
+    let size = |[a, b]: [Point; 2]| (b.x - a.x, b.y);
+    assert!(
+        boxes
+            .windows(2)
+            .all(|w| size(w[1]).0 <= size(w[0]).0 + 1e-3 && size(w[1]).1 <= size(w[0]).1 + 1e-3),
+        "{boxes:?}"
+    );
+    let [a, b] = *boxes.last().unwrap();
+    assert!(
+        (a.x - 760.0).abs() < 0.5 && (b.x - 1160.0).abs() < 0.5,
+        "{a:?} {b:?}"
+    );
+    assert!((b.y - 44.0).abs() < 0.5, "{b:?}");
+    assert_eq!(back, Some(255));
+}
+
+/// The clock's panel in place of the system's grows the island to its
+/// depth, as the bar's island all the way.
+#[test]
+fn another_panel_resizes_the_island() {
+    let mut shell = island();
+    click_on_bar(&mut shell, "clock");
+    for _ in 0..30 {
+        play(&mut shell, 0.05);
+        let card = shell.popup.as_ref().unwrap();
+        assert_eq!(card.pose().island, 1.0);
+        assert_eq!(card.rect()[0].y, 8.0);
+    }
+    assert_eq!(card(&shell), (740, 8, 440, 295));
+}
+
+/// On a bar 1000 long that hangs from the frame too, the clock's panel
+/// hangs below the bar's edge from the clock.
+#[test]
+fn a_panel_that_fits_the_bar_hangs_below_it_as_before() {
+    let shell = panel_opening_on(&clock_and(
+        "bar = { length = 1000, inverse_radius = 14 }, frame = { width = 8, inverse_radius = 16 }",
+    ));
+    assert_eq!(card(&shell), (740, 44, 440, 295));
+    assert_eq!(shell.popup.as_ref().unwrap().pose().island, 0.0);
 }

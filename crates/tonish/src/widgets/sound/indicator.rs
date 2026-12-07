@@ -2,9 +2,10 @@
 //! input in use changes, from the keys, the wheel or another app, both
 //! levels come out of the monitor's right edge for a moment, the output's
 //! above the input's, each an icon, an upright meter and its figure. Over a
-//! fullscreen window, a thin line along the bottom or the top edge shows
-//! the level that changed instead, out of the way of a game or a video. The
-//! pointer resting on the right edge brings the levels out too.
+//! fullscreen window, with the shipped settings, a line along the bottom or
+//! the top edge shows the level that changed instead, out of the way of a
+//! game or a video. The pointer resting on the right edge brings the levels
+//! out too.
 //!
 //! The shell decides where and when it shows, and lists its surfaces; this
 //! module tells a change apart, lays the indicator out and draws it.
@@ -16,11 +17,11 @@ use renderer::{Point, Rgba, RoundedRect, Scene};
 
 use super::Sound;
 use super::pulse::{self, Audio, Device, Target};
-use crate::config::{Config, IndicatorPlace, LineEdge, Motion, Paint, SoundLine};
+use crate::config::{Animation, Config, IndicatorPlace, LineEdge, Motion, Paint, SoundLine};
 use crate::fonts::{Family, Fonts};
 use crate::hang::Edges;
 use crate::liquid::Edge;
-use crate::liquid::badge::Badge;
+use crate::liquid::badge::{self, Badge};
 use crate::motion::{Spring, smoothstep};
 use crate::theme::Theme;
 use crate::units::volume;
@@ -117,7 +118,7 @@ impl LineLook {
     }
 }
 
-// ── Changes ─────────────────────────────────────────────────────────────────
+// ── Changes ──────────────────────────────────────────────────────────────────
 
 /// The output's and the input's volumes as last seen, which tell a change
 /// of either apart from the rest of what the sound's reader reports, such
@@ -199,7 +200,7 @@ pub(crate) fn changed(before: &Levels, now: &Levels) -> Option<Target> {
     }
 }
 
-// ── Showing ─────────────────────────────────────────────────────────────────
+// ── Showing ──────────────────────────────────────────────────────────────────
 
 /// What the indicator shows, as it comes out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -325,10 +326,11 @@ impl Meter {
 impl Showing {
     /// Coming out on monitor `output` in `form`, its levels' box as
     /// [`Look::measure`] has it, on a monitor `width` wide in tonish's
-    /// pixels, as `config` has the panels come out and how long it stays,
-    /// from `now`. Its meters start at the levels `before` the change and
-    /// ease to the levels `now`: started at the levels now, a single press,
-    /// the most common change, would show the line already at its end.
+    /// pixels, as `anim`, the motion the monitor plays, has the panels come
+    /// out, and staying as long as `config` says, from `now`. Its meters
+    /// start at the levels `before` the change and ease to the levels `now`:
+    /// started at the levels now, a single press, the most common change,
+    /// would show the line already at its end.
     pub(crate) fn new(
         output: OutputId,
         form: Form,
@@ -338,6 +340,7 @@ impl Showing {
         [before, levels]: [&Levels; 2],
         now: Instant,
         config: &Config,
+        anim: &Animation,
     ) -> Self {
         let (look, line) = (Look::new(config), LineLook::new(config));
         let shown = duration(config);
@@ -371,8 +374,8 @@ impl Showing {
             most: look.most,
             line,
             drawn: None,
-            popout: config.animation.popout,
-            fold: config.animation.fold,
+            popout: anim.popout,
+            fold: anim.fold,
             level,
         };
         showing.out();
@@ -380,8 +383,8 @@ impl Showing {
     }
 
     /// As [`Showing::new`], after a change of the output, for a preview in
-    /// the settings. Its monitor is none of the shell's, so it must never
-    /// reach the shell's indicator.
+    /// the settings, which plays the settings' own springs. Its monitor is
+    /// none of the shell's, so it must never reach the shell's indicator.
     pub(crate) fn example(
         form: Form,
         columns: (f32, f32),
@@ -391,7 +394,10 @@ impl Showing {
         config: &Config,
     ) -> Self {
         let (output, changed) = (OutputId(0), Some(Target::Output));
-        Self::new(output, form, changed, columns, width, levels, now, config)
+        let anim = &config.animation;
+        Self::new(
+            output, form, changed, columns, width, levels, now, config, anim,
+        )
     }
 
     /// Aims the meters at `levels`, as the sound was read again while it
@@ -412,16 +418,16 @@ impl Showing {
     }
 
     /// Takes the settings as `config` has them after a change while it
-    /// shows, but for its look and its box, which its surface keeps. Its
-    /// meters aim again at `levels`, the last reading, so that a new `most`
-    /// eases them to their new share, as every change of what they show
-    /// does.
-    pub(crate) fn retune(&mut self, levels: &Levels, config: &Config) {
+    /// shows, but for its look and its box, which its surface keeps, and
+    /// the motion its monitor plays, `anim`. Its meters aim again at
+    /// `levels`, the last reading, so that a new `most` eases them to their
+    /// new share, as every change of what they show does.
+    pub(crate) fn retune(&mut self, levels: &Levels, config: &Config, anim: &Animation) {
         self.most = Look::new(config).most;
         self.shown = duration(config);
         self.level = level_motion(config);
-        self.popout = config.animation.popout;
-        self.fold = config.animation.fold;
+        self.popout = anim.popout;
+        self.fold = anim.fold;
         self.follow(levels);
     }
 
@@ -520,7 +526,7 @@ fn level_motion(config: &Config) -> Motion {
     }
 }
 
-// ── Layout ──────────────────────────────────────────────────────────────────
+// ── Layout ───────────────────────────────────────────────────────────────────
 
 /// What the indicator's shape and size come from, as a monitor's settings
 /// have them.
@@ -531,7 +537,7 @@ pub(crate) struct Look {
     em: f32,
     /// Its far corners and the concave ones it hangs from the edge with, as
     /// the hovers' badges have them, and its line, the frame's and the
-    /// bar's, before they are cut to its depth.
+    /// bar's, outside what it holds, before they are cut to its depth.
     edges: Edges,
     /// The most a volume goes to, 1 at full, which the meters run to.
     most: f32,
@@ -598,6 +604,7 @@ impl Look {
                 radii: [c.hover.radius; 4],
                 inverse_radius: c.hover.inverse_radius,
                 border: c.border,
+                border_color: c.border_color,
             },
             most: c.sound.most / 100.0,
             step: c.sound.step / 100.0,
@@ -661,22 +668,29 @@ impl Look {
         2.0 * COLUMN * self.em + 4.0 * self.padding
     }
 
-    /// How long the box is along its edge with its concave corners as
-    /// large as they get, without the fonts that [`Look::hung`] needs for
-    /// the depth they are cut to: at least as long as it hangs.
+    /// How long the box is along its edge with its line and its concave
+    /// corners as large as they get, without the fonts that [`Look::hung`]
+    /// needs for the depth they are cut to: at least as long as it hangs.
     pub(crate) fn most_hung(&self) -> f32 {
-        self.length() + 2.0 * self.edges.inverse_radius
+        self.length() + 2.0 * badge::beside(&self.edges.outside())
     }
 
-    /// The box's corners, cut to its `depth`.
+    /// The whole shape's corners, its line round the box, cut to the box's
+    /// `depth`.
     fn fitted(&self, depth: f32) -> Edges {
-        self.edges.fit(depth, Side::Left)
+        self.edges.fit(depth, Side::Left).outside()
     }
 
-    /// How long a box `columns` large is along its edge with the concave
-    /// corners it hangs by.
+    /// How far past the box's ends along the edge a box `depth` deep takes
+    /// room, as [`badge::beside`] has it.
+    fn beside(&self, depth: f32) -> f32 {
+        badge::beside(&self.fitted(depth))
+    }
+
+    /// How long a box `columns` large is along its edge with its line and
+    /// the concave corners it hangs by.
     fn hung(&self, (depth, length): (f32, f32)) -> f32 {
-        length + 2.0 * self.fitted(depth).inverse_radius
+        length + 2.0 * self.beside(depth)
     }
 
     /// As it hangs from a card rather than from the monitor's edge: one
@@ -711,8 +725,8 @@ pub(crate) fn hung_length(config: &Config, fonts: &mut Fonts) -> f32 {
     look.hung(look.measure(fonts))
 }
 
-/// Where along an edge whose straight part is `straight` something
-/// `length` long starts, at `place` on it.
+/// Where something `length` long starts at `place` on an edge whose
+/// straight part runs from `start` to `end`.
 fn along(place: IndicatorPlace, (start, end): (f32, f32), length: f32) -> f32 {
     match place {
         IndicatorPlace::Top => start,
@@ -729,7 +743,8 @@ pub(crate) fn surface(showing: &Showing, look: &Look, right: &Edge) -> SurfaceSp
         Form::Columns => {
             let (depth, _) = showing.columns;
             let inset = right.screen.0 - right.edge;
-            let (w, h) = (inset + depth + 1.0, look.hung(showing.columns));
+            let line = look.edges.border;
+            let (w, h) = (inset + depth + line + 1.0, look.hung(showing.columns));
             let top = along(look.place, right.straight, h);
             SurfaceSpec {
                 name: "indicator",
@@ -820,9 +835,10 @@ impl Columns {
     fn new(look: &Look, columns: (f32, f32), edge: &Edge) -> Self {
         let (depth, length) = columns;
         let (em, padding) = (look.em, look.padding);
-        // Its concave corners' room before it: on its own surface, which is
-        // as long as it hangs, the place leaves it where it is.
-        let corner = look.fitted(depth).inverse_radius;
+        // Its line's and its concave corners' room before it: on its own
+        // surface, which is as long as it hangs, the place leaves it where
+        // it is.
+        let corner = look.beside(depth);
         let start = along(look.place, edge.straight, look.hung(columns)) + corner;
         let column = COLUMN * em;
         let first = start + padding;
@@ -925,7 +941,7 @@ impl Hit {
     }
 }
 
-// ── Pointer ─────────────────────────────────────────────────────────────────
+// ── Pointer ──────────────────────────────────────────────────────────────────
 
 /// The wheel at `at` on the indicator as `showing` has it, hanging from
 /// `edge`, in the coordinates `at` is in: the level under it turns `steps`
@@ -974,13 +990,15 @@ pub(crate) fn pressable(showing: &Showing, look: &Look, edge: &Edge, at: (f32, f
     )
 }
 
-/// The levels' box as far as it has come out of `edge`: what takes the
-/// pointer beside the power menu, where no surface of its own bounds it,
-/// and as it folds, where its surface keeps its size.
+/// The levels' box as far as it has come out of `edge`, its line round it:
+/// what takes the pointer beside the power menu, where no surface of its
+/// own bounds it, and as it folds, where its surface keeps its size.
 pub(crate) fn bounds(showing: &Showing, look: &Look, edge: &Edge) -> [Point; 2] {
     let c = Columns::new(look, showing.columns, edge);
     let deep = c.depth * showing.spring.value.clamp(0.0, 1.0);
-    c.edge.rect((c.along.0, 0.0), (c.along.1, deep))
+    let badge = Badge::lined(&c.edges, c.along, 0.0, deep);
+    c.edge
+        .rect((badge.along.0, 0.0), (badge.along.1, badge.across.1))
 }
 
 /// Whether `at` is on the levels' box as far as it has come out of `edge`.
@@ -1014,7 +1032,7 @@ pub(crate) fn on_meter(
     ((p0.x + p1.x) / 2.0, p1.y - (p1.y - p0.y) * share)
 }
 
-// ── Drawing ─────────────────────────────────────────────────────────────────
+// ── Drawing ──────────────────────────────────────────────────────────────────
 
 /// The indicator as `showing` has it now: the levels hanging from `edge`,
 /// or the line along an edge of a surface `size` large. Nothing while the
@@ -1069,8 +1087,9 @@ fn draw_from(
 }
 
 /// Both levels on a box melted into the edge, which reaches out of it by
-/// as far as it has come, as a hover's drop does, with what it holds laid
-/// out at its full size and cut to where the box shows.
+/// as far as it has come, as a hover's drop does, its line round it no
+/// wider than it is deep, with what it holds laid out at its full size and
+/// cut to where the box shows.
 fn draw_columns(
     scene: &mut Scene,
     pen: &mut Pen,
@@ -1083,24 +1102,19 @@ fn draw_columns(
     let c = Columns::new(look, showing.columns, edge);
     let grow = showing.spring.value;
     let deep = c.depth * grow.max(0.0);
-    let (radius, line) = (c.edges.radii[0], c.edges.border);
+    let line = c.edges.border;
     let fill = look.frame.map_or(t.surface, |f| t.or_surface(f));
-    let badge = Badge {
-        along: c.along,
-        // Deep enough into the edge that its corners there hide in it, and
-        // that the fill a line's width in still covers the frame's line
-        // where they join, as a hover's drop reaches into the bar.
-        across: (-(radius.max(line) + line + 1.0), deep),
-        radius,
-        blend: c.edges.inverse_radius.min(deep),
-    };
-    // The line reaches in only as deep as the frame's or the card's, which
-    // it joins at the concave corners, as a hover's joins the bar's: without
-    // one of its own, theirs stopped where the indicator met them.
-    if line > 0.0 {
-        scene.push(badge.liquid(&c.edge, 0.0, -line, t.outline));
-    }
-    scene.push(badge.liquid(&c.edge, line, -c.edge.overlap, fill));
+    let badge = Badge::lined(&c.edges, c.along, 0.0, deep);
+    // Its own line runs on into the frame's or the card's: without one, theirs
+    // would stop where the indicator meets them.
+    badge.draw(
+        scene,
+        &c.edge,
+        line,
+        -c.edge.overlap,
+        fill,
+        c.edges.line_color(&t),
+    );
     let fade = smoothstep(DROP_TEXT.0, DROP_TEXT.1, grow);
     if fade <= 0.0 {
         return;
@@ -1490,7 +1504,7 @@ mod tests {
     use crate::icons::symbols::{Drawn, Symbol, drawn};
     use crate::testing::with_pen;
 
-    // ── Changes ─────────────────────────────────────────────────────────────
+    // ── Changes ──────────────────────────────────────────────────────────────
 
     /// The output and the input, each by its device's name, its volume and
     /// whether it is muted.
@@ -1551,7 +1565,7 @@ mod tests {
         assert_eq!(changed(&gone, &before), None);
     }
 
-    // ── Drawing ─────────────────────────────────────────────────────────────
+    // ── Drawing ──────────────────────────────────────────────────────────────
 
     /// A monitor's right edge, the whole height of a monitor 1920 × 1080.
     fn right() -> Edge {
@@ -1607,6 +1621,7 @@ mod tests {
             levels,
             Instant::now(),
             c,
+            &c.animation,
         );
         s.spring = Spring::new(1.0);
         s
@@ -1836,8 +1851,8 @@ mod tests {
     }
 
     /// The frame's and the bar's line, 2 wide so that a pixel lies wholly
-    /// on it wherever it falls: across the box's far side and down both
-    /// its sides, round the fill, which shows inside it.
+    /// on it wherever it falls: outside the box, across its far side and
+    /// down both its sides, round the fill, which shows inside it.
     #[test]
     fn the_indicator_has_the_line_of_the_frame_round_it() {
         let t = Theme::builtin();
@@ -1850,11 +1865,28 @@ mod tests {
         let ((start, end), middle) = (c.along, c.depth / 2.0);
         // Along the rule between the levels, which reaches no nearer the
         // far side than the padding.
-        assert!(shows(at(&p, &c, c.rule, c.depth - 1.0), t.outline));
-        assert!(shows(at(&p, &c, c.rule, c.depth - 3.0), t.surface));
-        for (on, inside) in [(start + 1.0, start + 3.0), (end - 1.0, end - 3.0)] {
+        assert!(shows(at(&p, &c, c.rule, c.depth + 1.0), t.outline));
+        assert!(shows(at(&p, &c, c.rule, c.depth - 1.0), t.surface));
+        for (on, inside) in [(start - 1.0, start + 1.0), (end + 1.0, end - 1.0)] {
             assert!(shows(at(&p, &c, on, middle), t.outline), "{on}");
             assert!(shows(at(&p, &c, inside, middle), t.surface), "{inside}");
+        }
+    }
+
+    #[test]
+    fn the_indicator_s_line_takes_the_border_colour() {
+        let gold = Rgba::from_hex(0xffc40b, 1.0);
+        let mut c = bordered(2.0);
+        c.border_color = crate::config::Paint::Own(gold);
+        let look = Look::new(&c);
+        let a = audio((0.6, false), (0.8, false));
+        let s = out(&c, &a, Form::Columns, None);
+        let (p, ..) = columns(&a, &s, &look);
+        let c = laid(&s, &look);
+        let ((start, end), middle) = (c.along, c.depth / 2.0);
+        assert!(shows(at(&p, &c, c.rule, c.depth + 1.0), gold));
+        for on in [start - 1.0, end + 1.0] {
+            assert!(shows(at(&p, &c, on, middle), gold), "{on}");
         }
     }
 
@@ -1875,7 +1907,7 @@ mod tests {
         }
     }
 
-    // ── Moving to a change ──────────────────────────────────────────────────
+    // ── Moving to a change ───────────────────────────────────────────────────
 
     /// The speakers at `volume`, not muted, beside the microphone.
     fn speakers(volume: f32) -> Levels {
@@ -2122,7 +2154,7 @@ mod tests {
         );
     }
 
-    // ── A change of the settings ────────────────────────────────────────────
+    // ── A change of the settings ─────────────────────────────────────────────
 
     /// Out for 3 s from its change, and from each change after; set to half
     /// a second while it shows, it stays as long as it was to, and from the
@@ -2144,12 +2176,13 @@ mod tests {
             levels,
             start,
             &c,
+            &c.animation,
         );
         assert_eq!(s.until, start + secs(3.0));
         s.again(changed, start + secs(1.0));
         assert_eq!(s.until, start + secs(4.0));
         c.sound.indicator_duration = 0.5;
-        s.retune(&speakers(0.55), &c);
+        s.retune(&speakers(0.55), &c, &c.animation);
         assert_eq!(s.until, start + secs(4.0), "as long as it was to");
         s.again(changed, start + secs(2.0));
         assert_eq!(s.until, start + secs(4.0), "no sooner than it was to");
@@ -2164,7 +2197,8 @@ mod tests {
     fn a_new_most_eases_the_meters_to_their_new_share() {
         let a = audio((0.6, false), (0.8, false));
         let mut s = out(&settings(100.0, 6.0), &a, Form::Columns, None);
-        s.retune(&Levels::of(&a), &settings(150.0, 6.0));
+        let more = settings(150.0, 6.0);
+        s.retune(&Levels::of(&a), &more, &more.animation);
         assert!(near(s.meter(Target::Output).0, 0.6));
         assert!(s.moving());
         let mut figures = Vec::new();
@@ -2196,7 +2230,8 @@ mod tests {
             line(&stiffness(100.0)),
             line(&stiffness(800.0)),
         );
-        retuned.retune(&speakers(0.5), &stiffness(800.0));
+        let stiffer = stiffness(800.0);
+        retuned.retune(&speakers(0.5), &stiffer, &stiffer.animation);
         let moved = |s: &mut Showing| {
             assert!(s.follow(&speakers(0.6)));
             frames(s, 160.0, 0.2)
@@ -2213,7 +2248,7 @@ mod tests {
         slow.animation.fold.stiffness /= 4.0;
         let a = audio((0.6, false), (0.8, false));
         let mut retuned = out(&settings(100.0, 6.0), &a, Form::Columns, None);
-        retuned.retune(&Levels::of(&a), &slow);
+        retuned.retune(&Levels::of(&a), &slow, &slow.animation);
         let mut made = out(&slow, &a, Form::Columns, None);
         let back = |s: &mut Showing| {
             s.back();
@@ -2235,12 +2270,12 @@ mod tests {
         other.sound.step = 1.0;
         other.font.size = 16.0;
         other.sound.amplified_color = Paint::Role(Role::Bad);
-        s.retune(&Levels::of(&a), &other);
+        s.retune(&Levels::of(&a), &other, &other.animation);
         assert_eq!(s.meters.map(|m| (m.along, m.volume, m.muted)), meters);
         assert!(!s.moving());
     }
 
-    // ── Over a fullscreen window ────────────────────────────────────────────
+    // ── Over a fullscreen window ─────────────────────────────────────────────
 
     const LINES: [SoundLine; 3] = [SoundLine::Glow, SoundLine::Segments, SoundLine::Sink];
 
@@ -2685,6 +2720,7 @@ mod tests {
                     levels,
                     Instant::now(),
                     &c,
+                    &c.animation,
                 );
                 let deep = size(&s, &look).1;
                 // The surface 400 wide, with room on either side across.
@@ -2809,7 +2845,7 @@ mod tests {
         assert!(first == 150 && last == 450, "{narrow:?}");
     }
 
-    // ── The room round the levels ───────────────────────────────────────────
+    // ── The room round the levels ────────────────────────────────────────────
 
     /// Each level's icon starts `padding` in from the box's end, the rule
     /// lies `padding` from each level, and the widest figure, "muted" or
@@ -2884,7 +2920,7 @@ mod tests {
         }
     }
 
-    // ── Size and place ──────────────────────────────────────────────────────
+    // ── Size and place ───────────────────────────────────────────────────────
 
     /// At twice the size, the icons, the meters and the figures are twice
     /// as large, and the box twice as long and deep but for the padding,
@@ -2965,7 +3001,7 @@ mod tests {
         );
     }
 
-    // ── Pointer ─────────────────────────────────────────────────────────────
+    // ── Pointer ──────────────────────────────────────────────────────────────
 
     /// Out at rest up to `most` per cent, on the sound as the reader has
     /// it, the output at 60 % and the input at 80 %, with the edge it hangs
@@ -3068,7 +3104,7 @@ mod tests {
         assert!(s.moving());
     }
 
-    // ── For the settings' previews ──────────────────────────────────────────
+    // ── For the settings' previews ───────────────────────────────────────────
 
     /// Drawn into a box further into a larger scene, as a preview draws
     /// it, the line is the same pixels, moved with the box, along either

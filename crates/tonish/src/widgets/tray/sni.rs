@@ -6,8 +6,9 @@
 //! other bar is that already, tonish is; where one is, tonish only asks it
 //! which apps there are, as a host. A thread follows the items' signals and
 //! reads them all again after each burst of them, then nudges the shell.
-//! While no bar holds the tray, it lets its names and its connection go, so
-//! that another bar on the session can be the watcher meanwhile.
+//! While no bar holds the tray and no card shows its panel, it lets its
+//! names and its connection go, so that another bar on the session can be
+//! the watcher meanwhile.
 //!
 //! Every call to an app is made on that thread, and times out soon: one
 //! that hangs must not hold the bar up, nor its menu a frame.
@@ -81,9 +82,10 @@ static STATE: Mutex<State> = Mutex::new(State {
 });
 static WAKE: Condvar = Condvar::new();
 
-/// Whether a bar holds the widget, and where the tray is served, where to
-/// tell it so. One lock for both, so that a rest can't slip in between
-/// the tray's start and its taking updates.
+/// Whether the widget is wanted, on a bar or by a card that shows its
+/// panel, and where the tray is served, where to tell it so. One lock for
+/// both, so that a rest can't slip in between the tray's start and its
+/// taking updates.
 struct State {
     wanted: bool,
     updates: Option<mpsc::Sender<Update>>,
@@ -112,10 +114,11 @@ pub(super) fn items() -> Vec<Item> {
     lock(&ITEMS).clone()
 }
 
-/// Serves the tray while a bar holds the widget, from the first time one
-/// does. While none does, it lets the watcher's or the host's name and
-/// its connection go, and its thread rests. A connection that failed is
-/// tried again when a bar next takes the widget.
+/// Serves the tray while a bar holds the widget or a card shows its panel,
+/// from the first time either does. While neither does, it lets the
+/// watcher's or the host's name and its connection go, and its thread
+/// rests. A connection that failed is tried again when the widget is next
+/// wanted.
 pub(crate) fn follow(wanted: bool) {
     {
         let mut s = lock(&STATE);
@@ -256,7 +259,7 @@ fn start() {
     });
 }
 
-/// Serves the tray until no bar holds it.
+/// Serves the tray until nothing wants it.
 fn serve() -> zbus::Result<()> {
     let registry = Arc::new(Mutex::new(Registry::default()));
     let c = zbus::blocking::connection::Builder::session()?

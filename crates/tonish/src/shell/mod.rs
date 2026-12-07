@@ -6,6 +6,7 @@ mod bar;
 mod brightness;
 mod cards;
 mod draw;
+mod gamemode;
 mod hold;
 mod hover;
 mod indicator;
@@ -13,6 +14,7 @@ mod layout;
 mod notifications;
 mod place;
 mod power;
+mod powermode;
 mod profile;
 mod reload;
 mod screen;
@@ -28,7 +30,7 @@ use engine::{On, Output, OutputId, Redraw, SurfaceId};
 use tracing::{info, warn};
 
 use crate::changes::{self, Changes};
-use crate::config::{self, Config};
+use crate::config::{self, Animation, Config, Rule};
 use crate::fonts::Fonts;
 use crate::hud::Hud;
 use crate::liquid;
@@ -37,14 +39,17 @@ use crate::profiles::Profiles;
 use crate::restart::Rebuild;
 use crate::settings;
 use crate::theme::{Theme, schemes};
-use crate::widgets::Widget;
 use crate::widgets::layout::tab::Tab;
 use crate::widgets::notifications::column::Column;
 use crate::widgets::sound::indicator::{Levels, Showing};
+use crate::widgets::{Launcher, Widget};
 use hover::{Announced, Resting};
 use indicator::EdgeRest;
 pub use screen::{Piece, Screen};
 
+/// tonish as the engine's [`App`](engine::App): every monitor's settings and
+/// screen, the cards on its popup, the settings' window, and the surfaces of
+/// its own beside the bars.
 pub struct Shell {
     /// The colours drawn with now, which cross over to `theme_to` from
     /// `theme_from` as a scheme or the mode changes.
@@ -65,7 +70,7 @@ pub struct Shell {
     /// The card open now was opened by a key, as `tonish msg vim` does: it
     /// has the keyboard without the grab, until a press, and stays until
     /// Escape or a choice. The power menu takes the grab all the same
-    /// (`App::popup_grab`).
+    /// ([`App::popup_grab`](engine::App::popup_grab)).
     from_key: bool,
     /// The command line ran `quit`, which [`App::to_quit`] answers, as the
     /// engine ends at a quit message's reply.
@@ -83,10 +88,10 @@ pub struct Shell {
     /// Every monitor the engine has asked about.
     monitors: HashMap<OutputId, Monitor>,
     redraw: Redraw,
-    /// The active card, from when it opens until it has folded back, and
-    /// what it shows, which events on cards and keys go to, as `cards.rs`
-    /// has it.
+    /// The active card, from when it opens until it has folded back, which
+    /// events on cards and keys go to, as `cards.rs` has it.
     popup: Option<liquid::Card>,
+    /// What the active card shows.
     content: Content,
     /// What the active card showed before it went to another widget's
     /// place, and that card's id, until it has faded out, as
@@ -157,6 +162,18 @@ pub struct Shell {
     /// The notifications' column, from when the first comes out until the
     /// last has gone back into the bar.
     column: Option<Column>,
+    /// `notifications.low` of the first monitor, as
+    /// [`Shell::follow_readers`] last read it, by which low notifications
+    /// are refused while no monitor is left: once the monitors have all
+    /// gone, the last one's.
+    last_low: Rule,
+    /// When quiet hours next start or end, which the shell wakes for to
+    /// turn Do not disturb, set again as the settings change and as each
+    /// passes.
+    quiet_due: Option<Instant>,
+    /// When a notification's sound last started, which keeps a burst of
+    /// them to one sound.
+    last_sound: Option<Instant>,
     /// The monitors Hyprland last said show a fullscreen window, which
     /// list no edge, and show a change as `sound.fullscreen` says.
     fullscreen: Vec<OutputId>,
@@ -186,10 +203,14 @@ pub struct Shell {
     handing_back: Vec<((OutputId, SurfaceId), Instant)>,
     /// The press a widget holds on to, until the button goes up.
     holding: Option<hold::Holding>,
+    /// The widgets no bar holds whose panels their threads were last told
+    /// to follow, by [`Shell::follow_unheld`].
+    unheld_followed: Vec<&'static str>,
+    /// Whether a panel that switches the power mode, its own or the
+    /// NZXT one, showed when GameMode was last told, by
+    /// [`Shell::follow_unheld`].
+    powermode_followed: bool,
 }
-
-/// How long one scheme takes to cross over into another, as in pleama.
-const THEME_FADE: Duration = Duration::from_millis(300);
 
 /// The longest a folded card waits for its bar's surface.
 const HANDING_BACK: Duration = Duration::from_millis(250);
@@ -214,6 +235,15 @@ impl Monitor {
         config::scaled(self.output.size, self.config.scale)
     }
 
+    /// The motion its cards, its notifications' column, its layout's tab
+    /// and its sound's indicator play, and the frames it draws them at: its
+    /// own springs, as the game mode plays them by the first monitor's
+    /// settings (`gamemode::animation`). The settings' window shows and sets
+    /// `config.animation` itself, the user's own springs.
+    pub fn animation(&self) -> Animation {
+        crate::gamemode::animation(self.config.animation)
+    }
+
     pub fn panel(&self, surface: SurfaceId) -> Option<&Panel> {
         self.screen.panel(self.size(), surface)
     }
@@ -234,6 +264,19 @@ impl Monitor {
                 .filter_map(Component::widget)
                 .find(|w| w.name() == name)
         })
+    }
+
+    /// The launcher whose card hangs from the panel that is surface
+    /// `surface`, on that panel or unheld, as [`Monitor::panel_widget`] has
+    /// it.
+    pub fn launcher(&self, surface: SurfaceId) -> Option<&Launcher> {
+        let held = self.panel(surface).map(|p| &p.components);
+        (held.into_iter().flatten())
+            .chain(&self.screen.unheld)
+            .find_map(|c| match c {
+                Component::Launcher(l) => Some(l),
+                _ => None,
+            })
     }
 }
 
@@ -323,6 +366,9 @@ impl Shell {
             indicator_carried: None,
             power_idle: None,
             column: None,
+            last_low: Rule::default(),
+            quiet_due: None,
+            last_sound: None,
             fullscreen: Vec::new(),
             pressed_at: None,
             panel_pointer: None,
@@ -331,6 +377,8 @@ impl Shell {
             carrying: Vec::new(),
             handing_back: Vec::new(),
             holding: None,
+            unheld_followed: Vec::new(),
+            powermode_followed: false,
         }
     }
 
@@ -340,12 +388,14 @@ impl Shell {
     pub fn read(path: PathBuf) -> Result<Self, String> {
         let source = config::read(&path)?;
         info!(file = %path.display(), "settings read");
+        crate::xdg::settings_read_from(&path);
         // Before the changes are read, which a switch cut short may yet
         // bring in.
         let profiles = Profiles::open(&path);
         info!(profile = %profiles.active(), "profile active");
-        // The panel's changes are its own: broken by a hand, they go, and
-        // the settings come up without them, rather than not at all.
+        // The changes are the settings window's own file: one broken by hand
+        // is left out, and the settings come up without it rather than not
+        // at all.
         let changes = Changes::read(&path.with_file_name(changes::FILE)).unwrap_or_else(|e| {
             warn!("leaving out the settings' changes: {e}");
             Changes::default()
@@ -394,7 +444,7 @@ impl Shell {
         (self.window.is_some() && self.settings.live()) || self.os_panel()
     }
 
-    /// Tonish's own figures again, and what shows them drawn with them,
+    /// tonish's own figures again, and what shows them drawn with them,
     /// when they are due.
     fn refresh_about(&mut self) {
         if !self.live() {
@@ -469,8 +519,10 @@ impl Shell {
         self.hud.toggled.unwrap_or(monitor.config.hud.show)
     }
 
-    /// Its next frame, after which `animating` keeps the frames coming for
-    /// as long as it moves.
+    /// The popup's next frame, after which [`App::animating`] keeps the
+    /// frames coming for as long as it moves.
+    ///
+    /// [`App::animating`]: engine::App::animating
     fn draw_popup_again(&mut self) {
         if let Some(p) = &self.popup {
             self.redraw_also(On::Popup(p.spec.parent.0));
@@ -524,7 +576,6 @@ impl Shell {
         if self.popup.as_ref().is_some_and(gone) {
             self.popup = None;
         }
-        // The waits for bars whose cards have gone end.
         self.handing_back.retain(|(bar, _)| keep.contains(bar));
     }
 
@@ -560,16 +611,19 @@ impl Shell {
     }
 
     /// Steps the crossing over from one scheme to another. The surfaces in
-    /// between are drawn at the compositor's frames, which `animating` asks
-    /// for while it lasts, rather than at every ask of `to_redraw`, which
-    /// comes two or three times a frame. Only its end asks for every
-    /// surface, for the last colours, since the last frame may have come
-    /// before it.
+    /// between are drawn at the compositor's frames, which
+    /// [`App::animating`] asks for while it lasts, rather than at every ask
+    /// of [`App::to_redraw`], which comes two or three times a frame. Only
+    /// its end asks for every surface, for the last colours, since the last
+    /// frame may have come before it.
+    ///
+    /// [`App::animating`]: engine::App::animating
+    /// [`App::to_redraw`]: engine::App::to_redraw
     fn step_theme(&mut self) {
         let Some((from, since)) = &self.theme_from else {
             return;
         };
-        let t = since.elapsed().as_secs_f32() / THEME_FADE.as_secs_f32();
+        let t = since.elapsed().as_secs_f32() / crate::theme::FADE.as_secs_f32();
         if t >= 1.0 {
             self.theme = self.theme_to.clone();
             self.theme_from = None;

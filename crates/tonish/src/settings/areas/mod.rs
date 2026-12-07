@@ -22,6 +22,7 @@ mod apps;
 mod bar;
 mod clock;
 mod network;
+mod notifications;
 mod panels;
 mod power;
 mod screens;
@@ -52,6 +53,16 @@ pub(super) enum Control {
     /// Text typed into a field, which the check says what it shows of,
     /// under the field, or what is wrong with.
     Text(Check),
+    /// A path to what the chooser names, typed into a field as
+    /// [`Control::Text`] is, beside a button that opens the desktop's file
+    /// chooser for it.
+    Path(Check, crate::chooser::Choose),
+    /// A command sh runs, typed into a field as [`Control::Text`] is, but
+    /// on a line of its own under the label and as wide as the group,
+    /// since a command is often longer than the room beside a label. It
+    /// shows the command alone, which is what it runs: the check says what
+    /// an empty one does, faint in the field, or what is wrong with it.
+    Command(Check),
     /// Every animation setting at once, a segment for each preset, as a
     /// choice is; none lit while the settings are none of them.
     Presets(&'static [Preset]),
@@ -75,17 +86,39 @@ pub(super) enum Control {
     /// The codes a part's text fields take, by what each is, with what
     /// each shows now. A click on one types it into the field typed into.
     Codes(&'static [(&'static str, &'static str)]),
+    /// An NZXT preset's control that no other setting has, as a curve.
+    Nzxt(super::nzxt::Block),
+    /// A few values of the setting at the path given, which a row of its
+    /// own sets as text, a segment each, as a choice is: none lit while the
+    /// setting is none of them. The function gives them, as the machine
+    /// has them.
+    Offers(
+        &'static str,
+        fn() -> &'static [(&'static str, &'static str)],
+    ),
+    /// A button with the word given, which does what the function does
+    /// with the settings at a press and sets nothing.
+    Button(&'static str, fn(&Config)),
 }
 
 /// What a text field's text shows, or what is wrong with it.
 pub(super) type Check = fn(&str) -> Result<String, String>;
 
 impl Control {
+    /// The check of a control whose text is typed into a field.
+    pub(super) fn check(self) -> Option<Check> {
+        match self {
+            Control::Text(check) | Control::Path(check, _) | Control::Command(check) => Some(check),
+            _ => None,
+        }
+    }
+
     /// What a choice, the colours or the presets offer, by the word or the
     /// name each shows as and the value it sets.
     pub(super) fn options(self) -> Vec<(&'static str, &'static str)> {
         match self {
             Control::Choice(options) | Control::Colors(options) => options.to_vec(),
+            Control::Offers(_, offered) => offered().to_vec(),
             Control::Presets(presets) => presets.iter().map(|p| (p.name, p.name)).collect(),
             Control::Paint(_) => vec![("Scheme", "scheme")],
             Control::Place(_) => super::arrange::places(),
@@ -94,7 +127,8 @@ impl Control {
     }
 }
 
-/// The About area's blocks.
+/// The blocks the About area and the game mode's part show how tonish
+/// runs in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Board {
     /// tonish's name in bold type, the version, the commit and the build.
@@ -104,6 +138,8 @@ pub(super) enum Board {
     Now,
     /// The memory in use, as a bar of its parts against the most so far.
     Memory,
+    /// Who turned the game mode on, and what Hyprland refused of it.
+    Gamemode,
 }
 
 impl Board {
@@ -114,17 +150,23 @@ impl Board {
             Board::Build => 92.0 * k,
             Board::Now => super::board::now_height(width, k),
             Board::Memory => super::board::memory_height(k),
+            Board::Gamemode => super::board::gamemode_height(m),
         }
     }
 }
 
-/// The Sound area's pictures, each drawn by the indicator's own drawing.
+/// The pictures of what the settings make, each drawn by the shell's own
+/// drawing of it: the Sound area's by the indicator's, and the
+/// Notifications area's by the column's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Preview {
     /// The indicator, hanging from a stretch of the monitor's right edge.
     Indicator,
     /// Its line, along an edge of a monitor under a fullscreen window.
     Line,
+    /// The test notification, hanging from a stretch of the bar, across
+    /// the top of its part.
+    Notification,
 }
 
 /// What a picker picks the look of: one kind of control, or the family,
@@ -321,6 +363,10 @@ pub(super) struct Slider {
     pub(super) fills: bool,
     /// For a radius, which corners it rounds, picked beside it.
     pub(super) corners: Option<Corners>,
+    /// For a time of day, which it holds in hours after midnight and shows
+    /// as "HH:MM", as the settings write it: hours alone would write a half
+    /// hour as 22.5, which reads badly in the file.
+    pub(super) clock: bool,
 }
 
 impl Slider {
@@ -360,6 +406,9 @@ impl Slider {
 
     /// As the window shows it beside the slider.
     pub(super) fn show(&self, v: f32) -> String {
+        if self.clock {
+            return config::time_text(clock_time(v));
+        }
         let v = self.value(v);
         if (v == 0.0 || (self.fills && v >= self.max))
             && let Some(zero) = self.zero
@@ -399,6 +448,19 @@ impl Slider {
     pub(super) fn share(&self, v: f32) -> f32 {
         ((self.value(v) - self.min) / (self.max - self.min)).clamp(0.0, 1.0)
     }
+}
+
+/// The time of day `hours` after midnight, to the minute, as a clock's
+/// slider holds it.
+pub(super) fn clock_time(hours: f32) -> jiff::civil::Time {
+    let minutes = (hours * 60.0).round().clamp(0.0, 24.0 * 60.0 - 1.0) as i32;
+    jiff::civil::Time::new((minutes / 60) as i8, (minutes % 60) as i8, 0, 0)
+        .expect("a minute within the day is a time")
+}
+
+/// Time of day `t` in hours after midnight, for a clock's slider.
+pub(super) fn clock_hours(t: jiff::civil::Time) -> f32 {
+    f32::from(t.hour()) + f32::from(t.minute()) / 60.0
 }
 
 /// The four corners a radius slider rounds, top left first as CSS orders
@@ -460,14 +522,20 @@ impl std::fmt::Debug for Row {
 impl Row {
     /// What its arrow drops: its setting, each setting its presets set, or
     /// the bar's lists. None for a widget's part of the bar, whose arrow
-    /// would drop every widget's with it, and for what sets nothing.
+    /// would drop every widget's with it, for the few values of a setting
+    /// whose own row has its arrow, and for what sets nothing.
     pub(super) fn paths(&self) -> Vec<&'static str> {
         match self.control {
             Control::Presets(_) => presets::paths(),
             Control::Arrange => super::arrange::list_paths(),
-            Control::Place(_) | Control::Board(_) | Control::Preview(_) | Control::Codes(_) => {
-                Vec::new()
-            }
+            Control::Place(_)
+            | Control::Board(_)
+            | Control::Preview(_)
+            | Control::Codes(_)
+            | Control::Offers(..)
+            | Control::Button(..)
+            | Control::Nzxt(super::nzxt::Block::Modes) => Vec::new(),
+            Control::Nzxt(block) => [self.path].into_iter().chain(block.also()).collect(),
             _ => vec![self.path],
         }
     }
@@ -487,6 +555,7 @@ impl Row {
                 | Control::Board(_)
                 | Control::Preview(_)
                 | Control::Codes(_)
+                | Control::Nzxt(super::nzxt::Block::Modes)
         )
     }
 }
@@ -496,9 +565,18 @@ pub(super) struct Group {
     pub(super) rows: &'static [Row],
 }
 
+impl Group {
+    /// Whether it holds previews alone, as the one across the top of the
+    /// Notifications part does, which comes before [`GROUPS`].
+    pub(super) fn previews(&self) -> bool {
+        (self.rows.iter()).all(|r| matches!(r.control, Control::Preview(_)))
+    }
+}
+
 /// The groups every widget's part has alike, by the one name each goes by,
-/// in the order they come in a part. What is a widget's own comes between
-/// the panel's and the readings'.
+/// in the order they come in a part, after a group of previews where it
+/// has one. What is a widget's own comes between the panel's and the
+/// readings'.
 pub(super) const GROUPS: [&str; 5] = [
     "On the bar",
     "Look",
@@ -544,6 +622,7 @@ pub(super) const fn slider(min: f32, max: f32, step: f32, unit: &'static str) ->
         zero: None,
         fills: false,
         corners: None,
+        clock: false,
     })
 }
 
@@ -562,6 +641,20 @@ pub(super) const fn place(path: &'static str, widget: &'static str) -> Row {
     }
 }
 
+/// A row that is preview `which`, drawn whole, which shows while `when`
+/// holds. Its path is no setting's.
+pub(super) const fn preview(path: &'static str, which: Preview, when: fn(&Config) -> bool) -> Row {
+    Row {
+        path,
+        label: "",
+        about: "",
+        when: Some(when),
+        control: Control::Preview(which),
+        get: |_| Value::Text(String::new()),
+        set: |_, _| {},
+    }
+}
+
 /// What the presets' row is while the animation settings are none of them.
 pub(super) const CUSTOM: &str = "Custom";
 
@@ -572,7 +665,7 @@ pub(super) fn largest(radii: [f32; 4]) -> f32 {
 /// The About area, the last.
 pub(super) const ABOUT: usize = AREAS.len() - 1;
 
-pub(super) const AREAS: [Area; 12] = [
+pub(super) const AREAS: [Area; 13] = [
     appearance::AREA,
     bar::AREA,
     screens::AREA,
@@ -582,6 +675,7 @@ pub(super) const AREAS: [Area; 12] = [
     system::AREA,
     workspaces::AREA,
     apps::AREA,
+    notifications::AREA,
     clock::AREA,
     power::AREA,
     about::AREA,

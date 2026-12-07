@@ -5,21 +5,30 @@ use super::*;
 use crate::fonts::Family;
 
 /// Every value a row can be set to from the window that might turn
-/// another row on or off: both sides of a toggle, each option of a choice
-/// or a picker, the ends of a slider, a family or the shell's, and a text
-/// blank or not.
+/// another row on or off: both sides of a toggle, each option of a choice,
+/// of a setting's few values or of a picker, the ends of a slider, a family
+/// or the shell's, a text blank or not, each of the lighting's effects, and
+/// each of what the screen shows.
 fn settings_of(row: &Row) -> Vec<Value> {
     match row.control {
         Control::Toggle => vec![Value::Bool(false), Value::Bool(true)],
         Control::Text(_) => ["", "true"].map(|t| Value::Text(t.into())).to_vec(),
-        Control::Choice(_) | Control::Colors(_) => (row.control.options().into_iter())
-            .map(|(_, value)| Value::Text(value.into()))
-            .collect(),
+        Control::Choice(_) | Control::Colors(_) | Control::Offers(..) => {
+            (row.control.options().into_iter())
+                .map(|(_, value)| Value::Text(value.into()))
+                .collect()
+        }
         Control::Slider(s) => vec![Value::Number(s.min), Value::Number(s.max)],
         Control::Font => ["", "serif"].map(|f| Value::Text(f.into())).to_vec(),
         Control::Picker(kind) => (0..kind.count())
             .map(|i| Value::Text(kind.option_value(i).into()))
             .collect(),
+        Control::Nzxt(Block::Effect(_)) => (crate::config::NzxtEffect::ALL.iter())
+            .map(|e| Value::Text(e.value().into()))
+            .collect(),
+        Control::Nzxt(Block::Shows(_)) => ["liquid", "black", "picture"]
+            .map(|s| Value::Text(s.into()))
+            .to_vec(),
         _ => Vec::new(),
     }
 }
@@ -52,7 +61,12 @@ fn a_row_shows_only_where_it_applies() {
     for row in waiting {
         let (on, off) = both_ways(row.path);
         let (area, part) = place(row.path);
-        let mut s = showing(area, part, &on);
+        // A preset's row shows while the switch picks its mode.
+        let mut s = Settings::default();
+        if let Some(mode) = preset_of(row.path) {
+            s.pick_preset(mode);
+        }
+        turn_to(&mut s, area, part, &on);
         assert!(s.placed(FLOATING, row.path).is_some(), "{}", row.path);
         s.take(&off);
         assert!(s.placed(FLOATING, row.path).is_none(), "{}", row.path);
@@ -60,6 +74,76 @@ fn a_row_shows_only_where_it_applies() {
         drawn_in(&mut s, FLOATING, &on, &none(), IconSet::Solar);
         assert!(s.placed(FLOATING, row.path).is_some(), "{}", row.path);
     }
+}
+
+/// Outside Hyprland the game mode changes none of its looks: their rows
+/// go, and their group with them, but nothing else of the part.
+#[test]
+fn the_hyprland_rows_show_only_under_hyprland() {
+    let looks = [
+        "animations",
+        "gaps",
+        "borders",
+        "rounding",
+        "shadows",
+        "blur",
+    ];
+    let config = Config::default();
+    let (area, part) = place("gamemode.hyprland.gaps");
+    let mut s = showing(area, part, &config);
+    for look in looks {
+        let path = format!("gamemode.hyprland.{look}");
+        assert!(s.placed(FLOATING, &path).is_none(), "{path}");
+    }
+    assert!(s.placed(FLOATING, "gamemode.dnd").is_some());
+    crate::hyprland::stand_in(crate::hyprland::Desktop::sample());
+    s.take(&config);
+    for look in looks {
+        let path = format!("gamemode.hyprland.{look}");
+        let p = (s.placed(FLOATING, &path)).unwrap_or_else(|| panic!("{path}"));
+        assert_eq!(p.indent, 0.0, "{path} hangs on no other row");
+    }
+}
+
+/// A Kraken, as though the NZXT thread had found one.
+fn kraken_found() {
+    use crate::widgets::nzxt::{self, KrakenState, State};
+    let kraken = KrakenState {
+        name: "Kraken 2023",
+        side: 240,
+        status: None,
+    };
+    nzxt::stand_in(Some(State {
+        looked: true,
+        kraken: Some(kraken),
+        ..State::default()
+    }));
+}
+
+#[test]
+fn the_nzxt_row_shows_only_with_a_kraken() {
+    let config = Config::default();
+    let (area, part) = place("gamemode.nzxt");
+    let mut s = showing(area, part, &config);
+    assert!(s.placed(FLOATING, "gamemode.nzxt").is_none());
+    kraken_found();
+    s.take(&config);
+    let p = s.placed(FLOATING, "gamemode.nzxt").expect("with a Kraken");
+    assert_eq!(p.indent, 0.0, "it hangs on no other row");
+}
+
+/// Where it would do nothing. The switch is in the NZXT part, and the row
+/// hangs on no row of its own part.
+#[test]
+fn the_game_mode_s_nzxt_preset_row_hides_with_control_off() {
+    kraken_found();
+    let mut config = Config::default();
+    let (area, part) = place("gamemode.nzxt");
+    let mut s = showing(area, part, &config);
+    assert!(s.placed(FLOATING, "gamemode.nzxt").is_some());
+    config.nzxt.control = false;
+    s.take(&config);
+    assert!(s.placed(FLOATING, "gamemode.nzxt").is_none());
 }
 
 /// The launcher's label for what it runs, which hangs on whether it runs
@@ -132,6 +216,19 @@ fn the_badges_outline_shows_only_while_they_are_outlined() {
         (row("icons.badge_style").set)(&mut config, &Value::Text(style.into()));
         let s = showing(area, part, &config);
         assert_eq!(s.placed(FLOATING, path).is_some(), shown, "{style}");
+    }
+}
+
+/// The game mode's speed, which only Faster plays at.
+#[test]
+fn the_speed_row_shows_only_for_faster() {
+    let path = "gamemode.speed";
+    let (area, part) = place(path);
+    for (choice, shown) in [("as-set", false), ("faster", true), ("off", false)] {
+        let mut config = Config::default();
+        (row("gamemode.animations").set)(&mut config, &Value::Text(choice.into()));
+        let s = showing(area, part, &config);
+        assert_eq!(s.placed(FLOATING, path).is_some(), shown, "{choice}");
     }
 }
 
@@ -210,14 +307,16 @@ fn no_description_is_longer_than_a_line() {
     });
 }
 
+/// But for the rows of the NZXT presets, of which one mode's show at a
+/// time.
 #[test]
 fn no_two_rows_of_a_group_share_a_label() {
     for area in &AREAS {
         for part in area.parts {
             for group in part.groups {
                 let mut labels: Vec<_> = (group.rows.iter())
-                    .map(|r| r.label)
-                    .filter(|l| !l.is_empty())
+                    .filter(|r| !r.label.is_empty())
+                    .map(|r| (preset_of(r.path).map(|m| m.name()), r.label))
                     .collect();
                 let rows = labels.len();
                 labels.sort_unstable();
@@ -324,7 +423,14 @@ fn a_description_runs_the_width_of_its_row() {
                 }
                 let [g0, g1] = p.group;
                 let words = s.words(row, (g0.x, g1.x));
-                if !matches!(row.control, Control::Text(_)) {
+                // A field, and the lighting's chips, end the words' lines.
+                let beside = matches!(
+                    row.control,
+                    Control::Text(_)
+                        | Control::Path(..)
+                        | Control::Nzxt(Block::Effect(_) | Block::Colours(_))
+                );
+                if !beside {
                     assert_eq!(label_x(&p) + words, g1.x - m().inset(), "{}", row.path);
                 }
                 let long = with_pen(|pen| pen.width_in(Family::Light, row.about, m().about_size()));

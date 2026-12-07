@@ -114,7 +114,7 @@ fn time_up(shell: &mut Shell) {
     a.until = a.until.map(|until| until - ANNOUNCE);
 }
 
-// ── A widget without a panel ────────────────────────────────────────────────
+// ── A widget without a panel ─────────────────────────────────────────────────
 
 /// Nor does it fold its own hover; but a panel open elsewhere folds, as at a
 /// click on the bar beside the widgets.
@@ -169,7 +169,7 @@ fn a_message_to_open_a_widget_without_a_panel_says_it_has_none() {
     assert_eq!(shell.widget_message("layout", Action::Show), "master");
 }
 
-// ── Telling a change ────────────────────────────────────────────────────────
+// ── Telling a change ─────────────────────────────────────────────────────────
 
 #[test]
 fn the_first_reading_announces_nothing() {
@@ -330,7 +330,7 @@ fn each_monitor_announces_its_own_change() {
     assert_eq!(parents, [DP3]);
 }
 
-// ── The tab ─────────────────────────────────────────────────────────────────
+// ── The tab ──────────────────────────────────────────────────────────────────
 
 /// The tab's surface on monitor `id`, where it is listed.
 fn tab(shell: &mut Shell, id: OutputId) -> Option<SurfaceSpec> {
@@ -393,6 +393,18 @@ fn switching_to_another_layout_takes_the_tab_in() {
     read(&mut shell, 1, TILES, &FOUR);
     play_tab(&mut shell, 1.5);
     assert!(shell.tabs.is_empty());
+}
+
+/// Out before the game mode turned on, it takes the game mode's motion
+/// with the turn: with tonish's animations off, as shipped, it is back in
+/// at once.
+#[test]
+fn the_tab_goes_back_at_once_once_the_game_mode_turns_on() {
+    let mut shell = tiling(&layout_and(""), 2, &FOUR);
+    play_tab(&mut shell, 1.0);
+    shell.message("gamemode on");
+    read(&mut shell, 2, TILES, &SIDE_BY_SIDE);
+    assert!(shell.tabs[&DP1].gone());
 }
 
 #[test]

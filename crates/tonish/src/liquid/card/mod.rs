@@ -16,7 +16,7 @@ use super::edge::along_across;
 use super::pose::BREAKS;
 use super::{Collapse, Dock, Edge, Pose};
 use crate::config::{Animation, Motion, Wobble};
-use crate::motion::Spring;
+use crate::motion::{Spring, smoothstep};
 
 /// Growing or shrinking to a new size, in about a third of a second, with
 /// its side at the edge staying there, which its size and its place moving
@@ -55,6 +55,11 @@ pub(crate) const ARRIVE_AFTER: f32 = 0.2;
 pub(crate) const ARRIVE: Motion = Motion::within(0.3);
 pub(crate) const LEAVE: Motion = Motion::within(0.08);
 
+/// How far the bar's island is still grown as what the bar holds starts to
+/// come back: late enough that nothing shows in a shape still the panel's,
+/// and early enough that the bar is never back without its widgets.
+const BACK: f32 = 0.25;
+
 /// Vitreus's shakes, in its drawers' `wobble` a second, as [`shake`] takes
 /// them.
 pub(crate) const LANDING_WOBBLE: f32 = -260.0;
@@ -91,7 +96,9 @@ pub(crate) fn shake(w: f32, wobble: &Wobble) -> (f32, f32) {
 }
 
 /// The necks from the edges across its corners reach out to it, and go, in
-/// about a tenth of a second, without overshooting.
+/// about a tenth of a second, without overshooting. The bar's island lets
+/// go into the bar and a card on the same motion, since a hand on the grip
+/// starts both.
 const REACHING: Motion = Motion {
     stiffness: 400.0,
     damping: 1.0,
@@ -154,13 +161,19 @@ pub struct Card {
     /// it keeps the grab and the keyboard, as the launcher's list is before
     /// anything matches.
     tucked: bool,
+    /// Never the bar's island, as [`Card::apart`] has it.
+    apart: bool,
     /// The whole monitor's input while the shell holds on to a press on a
     /// widget, as a tray icon's that is dragged, for the reason a held grip
     /// has it.
     covers: bool,
-    /// The settings' animation section, which a save changes in the middle
-    /// of a motion.
+    /// The settings' animation section as the game mode plays it, which a
+    /// save or a turn of the game mode changes in the middle of a motion.
     pub anim: Animation,
+    /// The width of its line, outside what it holds: its shape, the
+    /// pointer it takes, and the room it keeps from other cards and the
+    /// monitor's edges take it in. A save changes it, as it does `anim`.
+    pub border: f32,
     /// Along its edge, where its middle may hang.
     dock: (f32, f32),
     /// As [`Dock::corners`], of its edge.
@@ -181,14 +194,17 @@ pub struct Card {
     pin: Spring,
     /// As [`Pose::reaching`].
     reaching: Spring,
-    /// As [`Pose::landing`] and [`Pose::shown`].
+    /// As [`Pose::landing`], [`Pose::shown`] and [`Pose::island`].
     landing: Spring,
     shown: Spring,
+    island: Spring,
     /// Seconds since it last began to grow out, which what it holds waits
     /// for.
     opening: f32,
-    /// How far it had grown out at the last frame, to see it land.
+    /// How far it had grown out at the last frame, to see it land, and at
+    /// most.
     grown: f32,
+    most: f32,
     /// Seconds since the neck last broke.
     since: f32,
     /// While the grip is held: where on the card it was taken, from the
@@ -233,18 +249,20 @@ pub struct Card {
 impl Card {
     /// A card of `size` that hangs at `home` along the edge of the first of
     /// `docks`, which must not be empty and is the bar's, and may dock to any
-    /// of them.
+    /// of them, with a line `border` wide round it.
     pub fn new(
         spec: PopupSpec,
         docks: Vec<Dock>,
         size: (f32, f32),
         home: f32,
         anim: Animation,
+        border: f32,
     ) -> Self {
         let Dock {
             edge,
             range: dock,
             corners,
+            island,
         } = docks[0];
         let card = Pose::hanging(home, size, edge.side);
         let mut grow = Spring::new(0.0);
@@ -264,8 +282,10 @@ impl Card {
             passive: false,
             bare: false,
             tucked: false,
+            apart: false,
             covers: false,
             anim,
+            border,
             dock,
             corners,
             grow,
@@ -279,8 +299,12 @@ impl Card {
             reaching: Spring::new(0.0),
             landing: Spring::new(0.0),
             shown: Spring::new(0.0),
+            // The bar's island from the start, which grows out of the bar's
+            // box.
+            island: Spring::new(if island { 1.0 } else { 0.0 }),
             opening: 0.0,
             grown: 0.0,
+            most: 0.0,
             since: f32::INFINITY,
             held: None,
             taken: None,
@@ -312,8 +336,10 @@ impl Card {
         if at_once {
             self.along = Spring::new(along);
             self.across = Spring::new(across);
+            // Free from the start, it never grew out of the bar.
+            self.island = Spring::new(0.0);
         } else {
-            self.aim_middle((along, across), RESIZE);
+            self.aim_middle((along, across), self.anim.paced(RESIZE));
         }
         self.step(0.0);
     }
@@ -322,11 +348,11 @@ impl Card {
     /// or free, about its middle.
     pub fn regrow(&mut self, size: (f32, f32)) {
         self.size = size;
-        aim(&mut self.sized.0, size.0, RESIZE);
-        aim(&mut self.sized.1, size.1, RESIZE);
+        aim(&mut self.sized.0, size.0, self.anim.paced(RESIZE));
+        aim(&mut self.sized.1, size.1, self.anim.paced(RESIZE));
         if !self.out {
             let hang = Pose::hanging(self.along.target, size, self.edge.side);
-            self.aim_middle((hang.along, hang.across), RESIZE);
+            self.aim_middle((hang.along, hang.across), self.anim.paced(RESIZE));
         }
         self.step(0.0);
     }
@@ -344,6 +370,16 @@ impl Card {
             (1.0, self.anim.popout)
         };
         aim(&mut self.grow, target, m);
+        self.step(0.0);
+    }
+
+    /// Never the bar's island, for a card that folds into the bar a way of
+    /// its own, as the launcher's does under its field on the bar
+    /// ([`Card::tuck`]): the island's growth out of the bar's box would fight
+    /// that fold.
+    pub fn apart(&mut self) {
+        self.apart = true;
+        self.island = Spring::new(0.0);
         self.step(0.0);
     }
 
@@ -371,7 +407,7 @@ impl Card {
     /// card that came out quicker than [`ARRIVE_AFTER`] would stop drawing
     /// before it arrived.
     fn arriving(&self) -> bool {
-        !self.closing() && !self.tucked && self.opening < ARRIVE_AFTER
+        !self.closing() && !self.tucked && self.opening < ARRIVE_AFTER / self.anim.pace
     }
 
     pub fn gone(&self) -> bool {
@@ -388,7 +424,7 @@ impl Card {
     }
 
     /// Every spring, for what each of them is asked alike.
-    fn springs(&self) -> [&Spring; 14] {
+    fn springs(&self) -> [&Spring; 15] {
         [
             &self.grow,
             &self.along,
@@ -404,10 +440,11 @@ impl Card {
             &self.reaching,
             &self.landing,
             &self.shown,
+            &self.island,
         ]
     }
 
-    fn springs_mut(&mut self) -> [&mut Spring; 14] {
+    fn springs_mut(&mut self) -> [&mut Spring; 15] {
         [
             &mut self.grow,
             &mut self.along,
@@ -423,6 +460,7 @@ impl Card {
             &mut self.reaching,
             &mut self.landing,
             &mut self.shown,
+            &mut self.island,
         ]
     }
 
@@ -431,6 +469,7 @@ impl Card {
             along: self.along.value,
             across: self.across.value,
             size: (self.sized.0.value, self.sized.1.value),
+            line: self.border,
             grow: self.grow.value,
             stretch: (self.squash.0.value, self.squash.1.value),
             bounce: self.bounce.value,
@@ -454,11 +493,13 @@ impl Card {
             handle: if self.passive || self.bare { 0.0 } else { 1.0 },
             landing: self.landing.value,
             shown: self.shown.value.clamp(0.0, 1.0),
+            island: self.island.value.clamp(0.0, 1.0),
         };
         // Broken, it reaches for the card again only once the card is well
         // back inside where it would break, and the drop has gone.
         let det = card.detached(self.edge.side);
-        card.joined = (!self.out && det < 0.995) || (self.out && det < 0.9 && self.since > 0.45);
+        card.joined = (!self.out && det < 0.995)
+            || (self.out && det < 0.9 && self.since > 0.45 / self.anim.pace);
         let left = (1.0 - self.shrink.value).clamp(0.0, 1.0);
         card.collapse = (!card.joined && left > 0.001).then_some(Collapse {
             along: self.broke.0,
@@ -468,10 +509,35 @@ impl Card {
         card
     }
 
+    /// From 0 to 1, how far it hides what the bar it opened from holds. The
+    /// bar's island is the bar grown into the panel, so it hides all of it
+    /// from its first frame, and gives it back only over the last of its fold
+    /// into the bar's box, or as a hand takes it. Closed before it has grown
+    /// as far as that, it gives it back over what it had grown, rather than
+    /// part of it at once.
+    pub fn hides_bar(&self) -> f32 {
+        let pose = self.pose();
+        let grown = match self.closing() {
+            true => smoothstep(0.0, BACK.min(self.most).max(f32::EPSILON), pose.grow),
+            false => 1.0,
+        };
+        pose.island * grown
+    }
+
     /// Its corners once it is open, where it is now, as [`Pose::rect`] has
     /// them.
     pub fn rect(&self) -> [Point; 2] {
         self.pose().rect(&self.edge)
+    }
+
+    /// As [`Card::rect`], with its line round it.
+    pub fn outline(&self) -> [Point; 2] {
+        self.lined(self.rect())
+    }
+
+    /// `[p0, p1]`, what it holds, grown by its line.
+    pub(super) fn lined(&self, rect: [Point; 2]) -> [Point; 2] {
+        crate::hang::around(rect, self.border)
     }
 
     /// Advances everything by `dt` seconds, and sees the neck break or
@@ -493,19 +559,30 @@ impl Card {
             (true, false) => 1.0,
             (true, true) => PIN_LIT,
         };
-        aim(&mut self.pin, size, PIN);
+        aim(&mut self.pin, size, a.paced(PIN));
         let held = if self.held.is_some() { 1.0 } else { 0.0 };
-        aim(&mut self.reaching, held, REACHING);
-        aim(&mut self.landing, 0.0, HANG);
+        aim(&mut self.reaching, held, a.paced(REACHING));
+        // The bar's island while it hangs at its dock; under a hand, the bar
+        // and a card again, which the hand pulls off as any card, until it
+        // hangs there again.
+        let bar = self.docks[0];
+        let island =
+            bar.island && !self.apart && self.edge == bar.edge && !self.out && self.held.is_none();
+        aim(
+            &mut self.island,
+            if island { 1.0 } else { 0.0 },
+            a.paced(REACHING),
+        );
+        aim(&mut self.landing, 0.0, a.paced(HANG));
         // At most 0.1 s, as the springs, so that a pause doesn't count as
         // the wait.
         self.opening += dt.min(0.1);
-        let (shown, m) = if self.closing() || self.tucked || self.opening < ARRIVE_AFTER {
+        let (shown, m) = if self.closing() || self.tucked || self.opening < ARRIVE_AFTER / a.pace {
             (0.0, LEAVE)
         } else {
             (1.0, ARRIVE)
         };
-        aim(&mut self.shown, shown, m);
+        aim(&mut self.shown, shown, a.paced(m));
         if pinned {
             self.spec.grab = false;
         }
@@ -513,9 +590,11 @@ impl Card {
         // the edge stays there, which is no motion of its own to squash it.
         let sized = (self.sized.0.velocity, self.sized.1.velocity);
         let growing = along_across(self.edge.side, sized).1 / 2.0;
+        // Measured at the speed it would have as set: played faster, it
+        // would stretch further, rather than as far in less time.
         let (along, across) = (
-            squash(self.along.velocity, &a.wobble),
-            squash(self.across.velocity - growing, &a.wobble),
+            squash(self.along.velocity / a.pace, &a.wobble),
+            squash((self.across.velocity - growing) / a.pace, &a.wobble),
         );
         aim(&mut self.squash.0, along, a.wobble.motion());
         aim(&mut self.squash.1, across, a.wobble.motion());
@@ -527,10 +606,11 @@ impl Card {
         }
         self.stay_off();
         if !self.closing() && !self.tucked && self.grown < LANDED && self.grow.value >= LANDED {
-            self.landing.velocity += HANG_KICK * a.wobble.amount;
+            self.landing.velocity += a.kick(HANG_KICK * a.wobble.amount);
             self.wobble(LANDING_WOBBLE);
         }
         self.grown = self.grow.value;
+        self.most = self.most.max(self.grown);
         self.since += dt;
         if self.out && !self.closing() {
             self.nearest((self.along.value, self.across.value));
@@ -541,7 +621,7 @@ impl Card {
             *t += dt.min(0.1) * *rate;
         }
         if self.neck.target < 1.0 && self.pose().joined {
-            aim(&mut self.neck, 1.0, NECK);
+            aim(&mut self.neck, 1.0, a.paced(NECK));
             self.bounce.velocity += REJOIN_KICK * a.attaching.kick;
             self.wobble(REJOIN_WOBBLE);
         }
@@ -573,7 +653,7 @@ impl Card {
             self.since = 0.0;
             self.neck = Spring::new(0.0);
             self.shrink = Spring::new(0.0);
-            aim(&mut self.shrink, 1.0, STRAY);
+            aim(&mut self.shrink, 1.0, a.paced(STRAY));
         } else if self.held.is_none() && self.out && !self.closing() && det < 0.995 && !self.passive
         {
             // Let go free, it came near enough for a neck on its way to
@@ -604,7 +684,7 @@ impl Card {
             let (w, h) = self.edge.screen;
             vec![(0, 0, w as i32, h as i32)]
         } else {
-            let [p0, p1] = self.rect();
+            let [p0, p1] = self.outline();
             let (x0, y0) = (p0.x.floor() as i32, p0.y.floor() as i32);
             vec![(x0, y0, p1.x.ceil() as i32 - x0, p1.y.ceil() as i32 - y0)]
         };
@@ -617,7 +697,7 @@ impl Card {
 
     /// Shakes it by `w`, as [`shake`] takes it.
     fn wobble(&mut self, w: f32) {
-        let (along, across) = shake(w, &self.anim.wobble);
+        let (along, across) = shake(self.anim.kick(w), &self.anim.wobble);
         self.squash.0.velocity += along;
         self.squash.1.velocity += across;
     }

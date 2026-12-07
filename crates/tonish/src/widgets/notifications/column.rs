@@ -14,37 +14,37 @@
 use std::time::{Duration, Instant};
 
 use engine::{Anchor, Layer, Side, SurfaceSpec};
-use renderer::{Bitmap, Point, Rgba, RoundedRect, Scene, Window};
+use renderer::{Bitmap, Point, Rgba, RoundedRect, Scene};
 
 use super::server::{Notification, Picture, Timeout, Urgency};
-use super::{draw_icon, initial};
-use crate::config::{Config, Motion};
+use super::time_left::{self, Bottom, Card, Corner, Fill};
+use super::{TRACK, draw_icon, initial};
+use crate::config::{Animation, Config, Motion, NotificationsFrom, NotificationsTimeLeft, Paint};
 use crate::fonts::{self, Family, Fonts};
+use crate::hang::Edges;
 use crate::icons::symbols::Symbol;
 use crate::icons::{self, Icon};
+use crate::landing;
 use crate::liquid::Edge;
-use crate::liquid::badge::Badge;
+use crate::liquid::badge::{self, Badge, into_edge};
 use crate::motion::{Spring, smoothstep};
 use crate::units::ago;
 use crate::widgets::hover::DROP_TEXT;
-use crate::widgets::sheet::draw_meter;
+use crate::widgets::sheet::{clip, draw_meter};
 use crate::widgets::{Align, Pen, grown};
 
-/// A section at the shipped text size: the column's width and the room in
-/// from its sides; the room above the head and under the last row; the
-/// head's height, which is its icon's side, and the room under it; the
-/// app's name's size; the summary's and the body's size and line; and how
-/// many lines of the body show.
-const WIDTH: f32 = 380.0;
+/// A section at the shipped text size: the room in from the column's
+/// sides; the room above the head and under the last row; the head's
+/// height, which is its icon's side, and the room under it; the app's
+/// name's size; and the summary's and the body's size and line.
 const PAD: f32 = 14.0;
 const TOP: f32 = 12.0;
-const BOTTOM: f32 = 12.0;
+pub(super) const BOTTOM: f32 = 12.0;
 const HEAD: f32 = 16.0;
 const UNDER_HEAD: f32 = 7.0;
 const NAME: f32 = 10.5;
 const SUMMARY: (f32, f32) = (12.5, 18.0);
 const BODY: (f32, f32) = (11.5, 16.0);
-const BODY_LINES: usize = 2;
 /// The picture's side and the room between it and the text.
 const PICTURE: f32 = 52.0;
 const PICTURE_GAP: f32 = 12.0;
@@ -54,12 +54,9 @@ const PICTURE_GAP: f32 = 12.0;
 const PROGRESS: (f32, f32) = (10.0, 4.0);
 const ACTIONS: (f32, f32, f32) = (10.0, 26.0, 6.0);
 const MOST_ACTIONS: usize = 3;
-/// The ×'s side, the "+N more" pill's row and the pill's height, and the
-/// lines along a section's lower edge: its time's and a critical one's.
+/// The ×'s side, and the "+N more" pill's row and the pill's height.
 const CLOSE: f32 = 14.0;
 const MORE: (f32, f32) = (34.0, 22.0);
-const TIME_LINE: f32 = 1.5;
-const CRITICAL_LINE: f32 = 2.0;
 /// At the shipped size, the room between the column and the cards it moves
 /// out of the way of.
 const APART: f32 = 8.0;
@@ -76,22 +73,43 @@ pub(crate) struct Look {
     /// the hovers' badges have them, so that every badge hangs alike.
     radius: f32,
     inverse: f32,
+    /// The bar's line, which runs on round it, and its colour.
+    border: f32,
+    border_color: Paint,
+    /// `scale`, at which its surface lands.
+    zoom: f32,
     timeout: Duration,
     shown: usize,
     popout: Motion,
     fold: Motion,
+    /// Its width at the shipped text size.
+    across: f32,
+    /// The most lines of a body that show.
+    lines: usize,
+    pictures: bool,
+    time_left: NotificationsTimeLeft,
 }
 
 impl Look {
-    pub(crate) fn new(c: &Config) -> Self {
+    /// Its motion is `anim`'s, the motion its monitor plays, rather than
+    /// `c.animation`'s: the game mode may play the settings' springs
+    /// faster or not at all.
+    pub(crate) fn new(c: &Config, anim: &Animation) -> Self {
         Self {
             em: c.font.size,
             radius: c.hover.radius,
             inverse: c.hover.inverse_radius,
+            border: c.border,
+            border_color: c.border_color,
+            zoom: c.scale,
             timeout: Duration::from_secs_f32(c.notifications.timeout),
             shown: c.notifications.shown as usize,
-            popout: c.animation.popout,
-            fold: c.animation.fold,
+            popout: anim.popout,
+            fold: anim.fold,
+            across: c.notifications.width,
+            lines: c.notifications.lines as usize,
+            pictures: c.notifications.pictures,
+            time_left: c.notifications.time_left,
         }
     }
 
@@ -101,7 +119,25 @@ impl Look {
 
     /// The column's width, in tonish's pixels.
     pub(crate) fn width(&self) -> f32 {
-        self.g(WIDTH)
+        self.g(self.across)
+    }
+
+    /// Its corners and line round what it holds, uncut: a column only a few
+    /// pixels out has them cut to its depth ([`Hang::edges`]).
+    fn edges(&self) -> Edges {
+        Edges {
+            radii: [self.radius; 4],
+            inverse_radius: self.inverse,
+            border: self.border,
+            border_color: self.border_color,
+        }
+    }
+
+    /// How far past its sides along the bar it takes room, as
+    /// [`badge::beside`] has it, with its concave corners as large as they
+    /// get.
+    fn beside(&self) -> f32 {
+        badge::beside(&self.edges().outside())
     }
 }
 
@@ -173,8 +209,36 @@ impl Column {
         }
     }
 
+    /// Holding notification `n` alone, come out at `now`, for the settings'
+    /// preview, which plays the settings' own springs. Its monitor is none
+    /// of the shell's, so it must never reach the shell's column.
+    pub(crate) fn example(
+        n: Notification,
+        config: &Config,
+        fonts: &mut Fonts,
+        now: Instant,
+    ) -> Self {
+        let mut column = Column::new(engine::OutputId(0), Look::new(config, &config.animation));
+        column.come(n, fonts, now);
+        column
+    }
+
     pub(crate) fn look(&self) -> &Look {
         &self.look
+    }
+
+    /// The column as `look` has it, after a change of the settings: every
+    /// section laid out again with `fonts` where it shows already, and as
+    /// many out as it says. Their times go on as they were.
+    pub(crate) fn relook(&mut self, look: Look, fonts: &mut Fonts) {
+        if look == self.look {
+            return;
+        }
+        self.look = look;
+        for s in &mut self.sections {
+            (s.summary, s.body, s.height) = lay_out(&s.note, &self.look, fonts);
+        }
+        self.arrange();
     }
 
     pub(crate) fn has(&self, id: u32) -> bool {
@@ -350,7 +414,8 @@ impl Column {
     /// Whether a section shows its time draining, which takes frames of
     /// its own, fewer than a motion does.
     pub(crate) fn draining(&self) -> bool {
-        self.held.is_none()
+        self.look.time_left.show
+            && self.held.is_none()
             && (self.sections.iter()).any(|s| s.lasts.is_some() && s.spring.value > 0.0)
     }
 
@@ -421,13 +486,14 @@ fn lay_out(n: &Notification, look: &Look, fonts: &mut Fonts) -> (String, Vec<Str
         .filter(|l| !l.trim().is_empty())
         .flat_map(|l| fonts::wrap(l.trim(), room, |t| fonts.measure(Family::Sans, t, size)))
         .collect();
-    if lines.len() > BODY_LINES {
-        let rest = lines[BODY_LINES - 1..].join(" ");
-        lines.truncate(BODY_LINES - 1);
+    let most = look.lines;
+    if lines.len() > most {
+        let rest = lines[most - 1..].join(" ");
+        lines.truncate(most - 1);
         lines.push(fit(fonts, &rest, size));
     }
     let text = if summary.is_empty() { 0.0 } else { SUMMARY.1 } + lines.len() as f32 * BODY.1;
-    let block = if n.picture.is_some() {
+    let block = if picture(n, look).is_some() {
         text.max(PICTURE)
     } else {
         text
@@ -443,17 +509,37 @@ fn lay_out(n: &Notification, look: &Look, fonts: &mut Fonts) -> (String, Vec<Str
 }
 
 /// Where a section's text starts and ends across the column, after its
-/// picture where it has one.
+/// picture where it shows one.
 fn text_across(n: &Notification, look: &Look) -> (f32, f32) {
-    let start = if n.picture.is_some() {
+    let start = if picture(n, look).is_some() {
         PAD + PICTURE + PICTURE_GAP
     } else {
         PAD
     };
-    (look.g(start), look.g(WIDTH - PAD))
+    (look.g(start), look.g(look.across - PAD))
+}
+
+/// The picture notification `n` shows beside its text, none while the
+/// settings show no pictures.
+fn picture<'a>(n: &'a Notification, look: &Look) -> Option<&'a Picture> {
+    n.picture.as_ref().filter(|_| look.pictures)
 }
 
 // ── Where it hangs ───────────────────────────────────────────────────────────
+
+/// Where along an edge whose straight stretch is `(lo, hi)` the column
+/// hangs round, as `from` says: under the bell, `bell` along the edge,
+/// where the bar holds one, and else from the middle. [`Hang::round`] keeps
+/// the column clear of the edge's ends, so an end stands for as near it as
+/// the column comes.
+pub(crate) fn along(from: NotificationsFrom, bell: Option<f32>, (lo, hi): (f32, f32)) -> f32 {
+    match (from, bell) {
+        (NotificationsFrom::Bell, Some(b)) => b,
+        (NotificationsFrom::Bell | NotificationsFrom::Middle, _) => (lo + hi) / 2.0,
+        (NotificationsFrom::Start, _) => lo,
+        (NotificationsFrom::End, _) => hi,
+    }
+}
 
 /// Where the column hangs: from the bar's inner edge, starting `start`
 /// along it. From a bar along the top or the bottom, its sections stack
@@ -472,20 +558,21 @@ impl Hang {
     /// From `edge`, round `middle` along it, as deep as `rest`: centred on
     /// it along a bar on the top, as far from the bar's ends as its concave
     /// corners need, or from the bar's middle where the bar is too short
-    /// for that; and down a bar on the side, its first head beside it.
+    /// for that, though never past the monitor's sides; and down a bar on
+    /// the side, its first head beside it.
     pub(crate) fn round(edge: Edge, middle: f32, look: &Look, rest: f32) -> Hang {
         let (lo, hi) = edge.straight;
-        let inv = look.inverse;
+        let inv = look.beside();
         let edge = Edge { bar: None, ..edge };
         let start = if matches!(edge.side, Side::Below | Side::Above) {
-            let half = look.width() / 2.0;
+            let (w, half) = (look.width(), look.width() / 2.0);
             let (first, last) = (lo + half + inv, hi - half - inv);
             let along = if first <= last {
                 middle.clamp(first, last)
             } else {
                 (lo + hi) / 2.0
             };
-            along - half
+            (along - half).clamp(inv, (edge.screen.0 - w - inv).max(inv))
         } else {
             let top = middle - look.g(TOP + HEAD / 2.0);
             top.clamp(lo + inv, (hi - inv - rest).max(lo + inv))
@@ -537,11 +624,12 @@ impl Hang {
                 ways([(a0.min(a1), a0.max(a1)), (c0.min(c1), c0.max(c1))])
             })
             .collect();
-        let (s, w) = (self.start, look.width());
+        // With its line round it, which it has all round once it is free.
+        let (s, w, b) = (self.start, look.width(), look.border);
         let room = if flat {
-            [(s, s + w), (0.0, rest)]
+            [(s - b, s + w + b), (-b, rest + b)]
         } else {
-            [(s, s + rest), (0.0, w)]
+            [(s - b, s + rest + b), (-b, w + b)]
         };
         let [mut way, other] = ways(room);
         let start = way.0;
@@ -563,7 +651,7 @@ impl Hang {
                 .map(|p| edge.local(p).1)
                 .fold(0.0, f32::max)
         } else {
-            edge.straight.1 - look.inverse
+            edge.straight.1 - look.beside()
         };
         let by = way.0 - start;
         (by > 0.0 && way.1 <= end).then_some(by)
@@ -584,37 +672,96 @@ impl Hang {
         }
     }
 
-    /// The badge `deep` down its stack, reaching `into` into the bar.
-    fn badge(&self, look: &Look, deep: f32, into: f32) -> Badge {
-        let (s, w) = (self.start, look.width());
-        let fitted = |across: f32| look.inverse.min(across).max(0.0);
-        let (along, across, blend) = if self.flat() {
-            ((s, s + w), (-into, deep), fitted(deep))
-        } else {
-            ((s, s + deep), (-into, w), fitted(deep / 2.0))
-        };
+    /// Its corners and line round what it holds, cut to what a column
+    /// `deep` down its stack has room for, so that a column only a few
+    /// pixels out keeps its line round its corners rather than meeting in a
+    /// spike. Down a side bar, they are cut to its length along the bar
+    /// rather than to its width across, which is whole from the start, so
+    /// that it comes out of nothing there too.
+    fn edges(&self, look: &Look, deep: f32) -> Edges {
+        look.edges().fit(deep, self.edge.side)
+    }
+
+    /// The badge `deep` down its stack, its line round its sections, with
+    /// the corners `e` of the whole shape ([`Edges::outside`]). Its line
+    /// at its far end is no wider than it is deep, so that nothing shows
+    /// past the bar's line before a section has come out.
+    fn badge(&self, look: &Look, deep: f32, e: &Edges) -> Badge {
+        let (s, w, b) = (self.start, look.width(), e.border);
+        if self.flat() {
+            return Badge::lined(e, (s, s + w), 0.0, deep);
+        }
+        // Down a side bar, it comes out along the bar rather than across.
+        let out = badge::out(deep, b);
         Badge {
-            along,
-            across,
-            radius: look.radius,
-            blend,
+            along: (s - b, s + out),
+            across: (-into_edge(e.radii[0], b), w + b),
+            radius: e.radii[0],
+            blend: e.inverse_radius,
         }
     }
 
-    /// The surface's box on the monitor, at the column's depth at rest:
-    /// the column, its concave corners beside it along the bar, and the
-    /// bar's line it covers where they join.
-    fn surface_box(&self, look: &Look, rest: f32) -> [Point; 2] {
-        let (s, w, inv, o) = (self.start, look.width(), look.inverse, self.edge.overlap);
-        let [p0, p1] = if self.flat() {
-            self.edge.rect((s - inv, -o), (s + w + inv, rest))
-        } else {
-            self.edge.rect((s - inv, -o), (s + rest + inv, w))
+    /// The card round `fill`, with the corners `e` of the whole shape
+    /// ([`Edges::outside`]), where its lower edge on the monitor is its
+    /// own: along a bar on the top, its far side; down a side bar, its end,
+    /// which curves out into the bar; free of the bar, wherever that is.
+    /// Along a bar on the bottom, the bar lies under its lower edge.
+    fn card(&self, fill: Fill, e: Edges) -> Option<Card> {
+        if !self.owns_lower_edge() {
+            return None;
+        }
+        let side = self.edge.side;
+        let radii = fill.radii();
+        let [left, right] = [Corner::Round(radii[3]), Corner::Round(radii[2])];
+        let into = Corner::Into(e.inverse_radius + e.border);
+        let corners = match (side, self.free) {
+            (Side::Right, false) => [into, right],
+            (Side::Left, false) => [left, into],
+            _ => [left, right],
         };
-        [
-            Point::new(p0.x.floor(), p0.y.floor()),
-            Point::new(p1.x.ceil(), p1.y.ceil()),
-        ]
+        Some(Card { fill, corners })
+    }
+
+    /// Whether the column's lower edge on the monitor is its own, rather
+    /// than the bar's, as it is along a bar on the bottom.
+    fn owns_lower_edge(&self) -> bool {
+        self.free || self.edge.side != Side::Above
+    }
+
+    /// The surface's box on the monitor, at the column's depth at rest:
+    /// the column, its line round it, its concave corners beside it along
+    /// the bar, and the bar's line it covers where they join.
+    fn surface_box(&self, look: &Look, rest: f32) -> [Point; 2] {
+        let (s, w, o) = (self.start, look.width(), self.edge.overlap);
+        let (inv, b) = (look.beside(), look.border);
+        // Its time's line may lie outside its fill, round its lower edge on
+        // the monitor, as its own line does. Room for it anywhere else would
+        // take the clicks of the window under the surface, and over the bar,
+        // the bar's: down a side bar, the line ends at the bar.
+        let past = time_left::outside(&look.time_left);
+        let out = |by: f32, reaches: bool| if reaches { by.max(past) } else { by };
+        // Free of the bar, its line runs across its top too.
+        let near = o.max(b);
+        let rect = if self.flat() {
+            // Its lower edge: the near side over a bar on the bottom, the far
+            // one under a bar on the top.
+            let own = self.owns_lower_edge();
+            let [near_side, far_side] = match self.edge.side {
+                Side::Above => [own, false],
+                _ => [false, own],
+            };
+            let inv = out(inv, own);
+            self.edge.rect(
+                (s - inv, -out(near, near_side)),
+                (s + w + inv, rest + out(b, far_side)),
+            )
+        } else {
+            self.edge.rect(
+                (s - inv, -near),
+                (s + rest + out(inv, true), w + out(b, true)),
+            )
+        };
+        landing::covering(rect, look.zoom)
     }
 
     /// As it is on a surface whose top left is at `at` on the monitor and
@@ -657,10 +804,14 @@ pub(crate) fn surface(column: &Column, hang: &Hang) -> SurfaceSpec {
     }
 }
 
-/// `hang` on the column's surface, `size` large.
+/// `hang` on the column's surface, `size` large, from where the surface's
+/// corner lands rather than where it was asked for: the bar's edge it hangs
+/// from has landed already, and from the corner asked for, the column would
+/// lie up to half a pixel off it, which would show a row of the bar's line
+/// across the column at a `scale` such as 1.25.
 fn local(column: &Column, hang: &Hang, size: (f32, f32)) -> Hang {
     let [p0, _] = hang.surface_box(&column.look, column.rest());
-    hang.on_surface(p0, size)
+    hang.on_surface(landing::point(p0, column.look.zoom), size)
 }
 
 // ── Layout ───────────────────────────────────────────────────────────────────
@@ -687,7 +838,7 @@ fn parts(s: &Section, look: &Look, p0: Point) -> Vec<(Hit, [Point; 2])> {
     let id = s.note.id;
     let mut parts = Vec::new();
     let close = Point::new(
-        p0.x + g(WIDTH - PAD - HEAD / 2.0),
+        p0.x + g(look.across - PAD - HEAD / 2.0),
         p0.y + g(TOP + HEAD / 2.0),
     );
     let reach = g(HEAD / 2.0 + 4.0);
@@ -703,7 +854,7 @@ fn parts(s: &Section, look: &Look, p0: Point) -> Vec<(Hit, [Point; 2])> {
         let y0 = y1 - g(ACTIONS.1);
         parts.push((Hit::Action(id, i), [at(x0, y0), at(x1, y1)]));
     }
-    parts.push((Hit::Section(id), [p0, at(g(WIDTH), s.height)]));
+    parts.push((Hit::Section(id), [p0, at(g(look.across), s.height)]));
     parts
 }
 
@@ -716,7 +867,7 @@ fn buttons(n: &Notification, look: &Look) -> Vec<[f32; 2]> {
     }
     let g = |v| look.g(v);
     let gap = g(ACTIONS.2);
-    let room = g(WIDTH - 2.0 * PAD) - gap * (count - 1) as f32;
+    let room = g(look.across - 2.0 * PAD) - gap * (count - 1) as f32;
     let w = room / count as f32;
     (0..count)
         .map(|i| {
@@ -768,26 +919,67 @@ pub(crate) fn draw(
     fill: Rgba,
     now: Instant,
 ) {
+    draw_hung(scene, pen, column, &local(column, hang, size), fill, now);
+}
+
+/// As [`draw`], with `hang` where the column hangs on `scene`, as the
+/// settings' preview draws it: the scene can't be moved, so the column is
+/// given its place on it rather than drawn from its surface's corner.
+pub(crate) fn draw_hung(
+    scene: &mut Scene,
+    pen: &mut Pen,
+    column: &Column,
+    hang: &Hang,
+    fill: Rgba,
+    now: Instant,
+) {
     let look = &column.look;
-    let hang = local(column, hang, size);
+    let hang = *hang;
     let deep = column.depth();
-    if hang.free {
-        let [p0, p1] = hang.stack(look, 0.0, deep);
-        scene.push(RoundedRect {
-            p0,
-            p1,
-            radii: [look.radius.min(deep / 2.0).max(0.0); 4],
-            color: fill,
-        });
+    let fitted = hang.edges(look, deep);
+    let e = fitted.outside();
+    let outline = e.line_color(pen.theme);
+    let card = if hang.free {
+        // Touching no edge, it has its line all round, as a pinned panel has.
+        let rect = hang.stack(look, 0.0, deep);
+        let side = hang.edge.side;
+        let grown = crate::hang::around(rect, e.border);
+        crate::hang::draw(scene, grown, side, false, e, 0.0, fill, outline);
+        Fill::Box {
+            rect,
+            radii: fitted.radii,
+        }
     } else {
-        let into = look.radius + 1.0;
-        let badge = hang.badge(look, deep, into);
-        scene.push(badge.liquid(&hang.edge, 0.0, -hang.edge.overlap, fill));
-    }
+        let badge = hang.badge(look, deep, &e);
+        let cover = -hang.edge.overlap;
+        badge.draw(scene, &hang.edge, e.border, cover, fill, outline);
+        Fill::Badge {
+            badge,
+            edge: hang.edge,
+            inset: e.border,
+            cover,
+        }
+    };
+    let card = hang.card(card, e);
+    let [_, end] = hang.stack(look, 0.0, deep);
+    let tops = tops(column);
+    let mut shown = (tops.iter().enumerate())
+        .filter(|(_, (_, shows))| *shows > 0.0)
+        .map(|(i, _)| i);
+    // The section whose lower edge is the card's: up from a bar on the
+    // bottom, the first; down the monitor, the last, unless the "+N more"
+    // row lies under it.
+    let lowest = if hang.edge.side == Side::Above {
+        shown.next()
+    } else if column.more.value <= 0.0 {
+        shown.next_back()
+    } else {
+        None
+    };
     let lit = (column.pointer).and_then(|at| hit_on(column, &hang, at));
     let clock = column.held.unwrap_or(now);
     let mut y = 0.0;
-    for (i, (s, (top, shows))) in column.sections.iter().zip(tops(column)).enumerate() {
+    for (i, (s, &(top, shows))) in column.sections.iter().zip(&tops).enumerate() {
         y = top + shows;
         let fade = smoothstep(DROP_TEXT.0, DROP_TEXT.1, s.spring.value);
         if shows <= 0.0 || fade <= 0.0 {
@@ -795,22 +987,36 @@ pub(crate) fn draw(
         }
         let window = hang.stack(look, top, top + shows);
         let [p0, _] = hang.stack(look, top, top + s.height);
-        let before = scene.set_window(Some(Window::new(window)));
+        let before = clip(scene, window, [0.0; 4]);
         if i > 0 {
             rule(scene, pen, look, p0, fade);
         }
         draw_section(scene, pen, s, look, p0, fade, lit, clock);
         scene.set_window(before);
+        let g = |v| look.g(v);
+        let lower = p0.y + s.height;
+        // As the lowest bounces out past its height, the card's lower edge
+        // lies below its own, and its line runs along the card's. Closing
+        // up, its own lies below the card's, out of its window.
+        let free = card.filter(|_| lowest == Some(i) && lower <= end.y + 0.5);
+        let place = time_left::Place {
+            rect: [
+                p0,
+                Point::new(p0.x + g(look.across), free.map_or(lower, |_| end.y)),
+            ],
+            inset: (p0.x + g(PAD), p0.x + g(look.across - PAD)),
+            window,
+            em: look.em,
+            bottom: free.map_or(Bottom::Inner, Bottom::Free),
+        };
+        draw_time_left(scene, pen, s, look, &place, fade, clock);
     }
     let waiting = column.waiting();
     let fade = smoothstep(DROP_TEXT.0, DROP_TEXT.1, column.more.value);
     if waiting > 0 && fade > 0.0 {
         let [p0, p1] = hang.stack(look, y, y + look.g(MORE.0));
-        let before = scene.set_window(Some(Window::new(hang.stack(
-            look,
-            y,
-            y + look.g(MORE.0) * column.more.value.max(0.0),
-        ))));
+        let shows = y + look.g(MORE.0) * column.more.value.max(0.0);
+        let before = clip(scene, hang.stack(look, y, shows), [0.0; 4]);
         draw_more(
             scene,
             pen,
@@ -830,7 +1036,7 @@ fn rule(scene: &mut Scene, pen: &Pen, look: &Look, p0: Point, fade: f32) {
     let g = |v| look.g(v);
     scene.push(RoundedRect {
         p0: Point::new(p0.x + g(PAD), p0.y),
-        p1: Point::new(p0.x + g(WIDTH - PAD), p0.y + 1.0),
+        p1: Point::new(p0.x + g(look.across - PAD), p0.y + 1.0),
         radii: [0.0; 4],
         color: pen.theme.on_surface.alpha(0.1 * fade),
     });
@@ -853,8 +1059,7 @@ fn draw_section(
     let g = |v| look.g(v);
     let at = |x: f32, y: f32| Point::new(p0.x + x, p0.y + y);
     let n = &s.note;
-    // Low urgency is drawn faint rather than shorter lived.
-    let strength = fade * if n.urgency == Urgency::Low { 0.7 } else { 1.0 };
+    let strength = strength(n, fade);
     let ink = |a: f32| t.on_surface.alpha(a * strength);
 
     let middle = g(TOP + HEAD / 2.0);
@@ -868,13 +1073,13 @@ fn draw_section(
         ago(now.saturating_duration_since(n.came).as_secs())
     );
     let close_room = g(HEAD + 8.0);
-    let room = g(WIDTH - PAD) - close_room - x - pen.width(&when, name_size);
+    let room = g(look.across - PAD) - close_room - x - pen.width(&when, name_size);
     let app = pen.fit_in(Family::Sans, &n.app, room, name_size);
     let line = Point::new(p0.x + x, p0.y + middle - pen.capitals(0.0, name_size));
     pen.write(scene, &app, line, Align::Start, name_size, ink(0.62));
     let after = Point::new(line.x + pen.width(&app, name_size), line.y);
     pen.write(scene, &when, after, Align::Start, name_size, ink(0.42));
-    let close = at(g(WIDTH - PAD - HEAD / 2.0), middle);
+    let close = at(g(look.across - PAD - HEAD / 2.0), middle);
     let lit_close = lit == Some(Hit::Close(n.id));
     if lit_close {
         scene.push(renderer::Circle {
@@ -887,7 +1092,8 @@ fn draw_section(
     pen.icon(scene, Symbol::Close, close, g(CLOSE), close_ink);
 
     let top = g(TOP + HEAD + UNDER_HEAD);
-    if let Some(picture) = &n.picture {
+    let shown = picture(n, look);
+    if let Some(picture) = shown {
         let rect = [at(g(PAD), top), at(g(PAD + PICTURE), top + g(PICTURE))];
         draw_picture(scene, pen, picture, &n.app, rect, strength);
     }
@@ -904,7 +1110,7 @@ fn draw_section(
         pen.write(scene, text, line, Align::Start, g(BODY.0), ink(0.72));
         y += g(BODY.1);
     }
-    let block = if n.picture.is_some() {
+    let block = if shown.is_some() {
         (y - top).max(g(PICTURE))
     } else {
         y - top
@@ -913,12 +1119,12 @@ fn draw_section(
 
     if let Some(share) = n.value {
         y += g(PROGRESS.0);
-        let room = [at(g(PAD), y), at(g(WIDTH - PAD), y + g(PROGRESS.1))];
+        let room = [at(g(PAD), y), at(g(look.across - PAD), y + g(PROGRESS.1))];
         draw_meter(
             scene,
             room,
             Some(share),
-            ink(0.12),
+            ink(TRACK),
             t.primary.faded(strength),
         );
     }
@@ -929,30 +1135,37 @@ fn draw_section(
         let lit = lit == Some(Hit::Action(n.id, i));
         draw_button(scene, pen, rect, label, g(10.5), lit, strength);
     }
+}
 
-    // Along its lower edge: what is left of its time, or for a critical
-    // one, the error's colour, as an underlined hover draws its line.
-    let (x0, x1) = (p0.x + g(PAD), p0.x + g(WIDTH - PAD));
-    let bottom = p0.y + s.height;
-    if n.urgency == Urgency::Critical {
-        scene.push(RoundedRect {
-            p0: Point::new(x0, bottom - CRITICAL_LINE),
-            p1: Point::new(x1, bottom),
-            radii: [CRITICAL_LINE / 2.0; 4],
-            color: t.bad.faded(fade),
-        });
+/// How strong section `n` is drawn, as far as `fade` has brought it in:
+/// low urgency is drawn faint rather than shorter lived.
+fn strength(n: &Notification, fade: f32) -> f32 {
+    fade * if n.urgency == Urgency::Low { 0.7 } else { 1.0 }
+}
+
+/// Along the lower edge of section `s`, at `place`: what is left of its
+/// time at `now`, or for a critical one, its line full and still. One that
+/// is not critical and stays until it is closed has none.
+fn draw_time_left(
+    scene: &mut Scene,
+    pen: &Pen,
+    s: &Section,
+    look: &Look,
+    place: &time_left::Place,
+    fade: f32,
+    now: Instant,
+) {
+    let n = &s.note;
+    let share = if n.urgency == Urgency::Critical {
+        None
     } else if let (Some(until), Some(lasts)) = (s.until, s.lasts) {
         let left = until.saturating_duration_since(now).as_secs_f32();
-        let share = (left / lasts.as_secs_f32().max(0.001)).clamp(0.0, 1.0);
-        if share > 0.0 {
-            scene.push(RoundedRect {
-                p0: Point::new(x0, bottom - TIME_LINE),
-                p1: Point::new(x0 + (x1 - x0) * share, bottom),
-                radii: [TIME_LINE / 2.0; 4],
-                color: t.primary.alpha(0.45 * strength),
-            });
-        }
-    }
+        Some((left / lasts.as_secs_f32().max(0.001)).clamp(0.0, 1.0))
+    } else {
+        return;
+    };
+    let strength = strength(n, fade);
+    time_left::draw(scene, pen, &look.time_left, place, share, strength);
 }
 
 /// A picture in `rect`, at the size it shows at, or the app's initial
@@ -1045,9 +1258,10 @@ mod tests {
     use renderer::snapshot::Picture as Snapshot;
 
     use super::*;
+    use crate::config::{Drains, TimeLeft};
     use crate::icons::pixels::{Format, Pixels};
     use crate::icons::symbols::drawn;
-    use crate::testing::with_pen;
+    use crate::testing::{self, with_pen};
     use crate::theme::Theme;
     use crate::widgets::notifications::server::sample;
 
@@ -1071,10 +1285,32 @@ mod tests {
         n
     }
 
-    /// The column with `notes`, come out in turn, and at rest, hanging from
-    /// the middle of the bar.
+    /// Notification `id` as [`note`] has it, which stays until it is
+    /// closed, so that no line of its time runs along its lower edge.
+    fn staying(id: u32, summary: &str) -> Notification {
+        let mut n = note(id, summary);
+        n.timeout = Timeout::Never;
+        n
+    }
+
+    /// The shipped settings, with the line round the bar `border` wide.
+    fn bordered(border: f32) -> Config {
+        Config {
+            border,
+            ..Config::default()
+        }
+    }
+
+    /// [`column_in`] under the shipped settings.
     fn column(notes: Vec<Notification>) -> (Column, Hang) {
-        let mut c = Column::new(engine::OutputId(1), Look::new(&Config::default()));
+        column_in(&Config::default(), notes)
+    }
+
+    /// The column with `notes`, come out in turn, and at rest, hanging from
+    /// the middle of the bar, under the settings `config`: it covers the
+    /// bar's line where they join, as the shell hangs it.
+    fn column_in(config: &Config, notes: Vec<Notification>) -> (Column, Hang) {
+        let mut c = Column::new(engine::OutputId(1), Look::new(config, &config.animation));
         let now = Instant::now();
         with_pen(|pen| {
             for n in notes {
@@ -1085,7 +1321,11 @@ mod tests {
             c.step(now + Duration::from_secs_f32(i as f32 / 60.0));
         }
         assert!(!c.moving());
-        let hang = Hang::round(bar(), 960.0, &c.look, c.rest());
+        let bar = Edge {
+            overlap: config.border.ceil(),
+            ..bar()
+        };
+        let hang = Hang::round(bar, 960.0, &c.look, c.rest());
         (c, hang)
     }
 
@@ -1141,8 +1381,8 @@ mod tests {
 
     /// The colour at `at` on `p`, as straight RGB.
     fn pixel(p: &Snapshot, at: Point) -> [u8; 3] {
-        let i = (at.y as usize * p.w as usize + at.x as usize) * 4;
-        [p.px[i], p.px[i + 1], p.px[i + 2]]
+        let [r, g, b, _] = testing::at(&p.px, p.w as usize, (at.x as usize, at.y as usize));
+        [r, g, b]
     }
 
     fn rgb(c: Rgba) -> [u8; 3] {
@@ -1178,7 +1418,10 @@ mod tests {
             assert!(near(*row, want, 3.0), "{rows:?}");
         }
         for b in &boxes {
-            assert!(b[0] >= PAD - 1.0 && b[2] <= WIDTH - PAD + 1.0, "{b:?}");
+            assert!(
+                b[0] >= PAD - 1.0 && b[2] <= c.look.width() - PAD + 1.0,
+                "{b:?}"
+            );
         }
         let height = TOP + HEAD + UNDER_HEAD + SUMMARY.1 + 2.0 * BODY.1 + BOTTOM;
         assert_eq!(c.sections[0].height, height);
@@ -1241,7 +1484,7 @@ mod tests {
         let widths: Vec<f32> = drawn.iter().map(|[a, b]| b.x - a.x).collect();
         assert!(near(widths[0], widths[1], 0.5), "{widths:?}");
         assert!(near(drawn[0][0].x - p0.x, PAD, 0.5));
-        assert!(near(drawn[1][1].x - p0.x, WIDTH - PAD, 0.5));
+        assert!(near(drawn[1][1].x - p0.x, c.look.width() - PAD, 0.5));
         for (i, [a, b]) in drawn.iter().enumerate() {
             let middle = ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
             assert_eq!(hit(&c, &hang, size, middle), Some(Hit::Action(1, i)));
@@ -1265,7 +1508,7 @@ mod tests {
         let p0 = top_left(&c, &hang, size, 0);
         let y = p0.y + TOP + HEAD + UNDER_HEAD + SUMMARY.1 + PROGRESS.0 + PROGRESS.1 / 2.0;
         let p = Snapshot::paint(size, 1.0, &scene.shapes);
-        let along = |share: f32| Point::new(p0.x + PAD + (WIDTH - 2.0 * PAD) * share, y);
+        let along = |share: f32| Point::new(p0.x + PAD + (c.look.width() - 2.0 * PAD) * share, y);
         let [low, mid, high] = [0.3, 0.5, 0.8].map(|share| pixel(&p, along(share)));
         assert_eq!((low, mid), (rgb(theme.primary), rgb(theme.primary)));
         assert_ne!(high, rgb(theme.primary));
@@ -1297,6 +1540,120 @@ mod tests {
         assert_eq!(bottom(Urgency::Normal, Timeout::Never), rgb(theme.surface));
     }
 
+    /// The shipped settings with `change` made to the notifications'.
+    fn with(change: impl FnOnce(&mut crate::config::NotificationsSettings)) -> Config {
+        let mut config = Config::default();
+        change(&mut config.notifications);
+        config
+    }
+
+    /// As many pixels as `width` at the shipped text size, and as much
+    /// wider as the text is larger; the text and the × run out to its side.
+    #[test]
+    fn the_column_is_as_wide_as_width_grown_by_the_text() {
+        let config = with(|n| n.width = 520.0);
+        let shipped = Config::default();
+        assert_eq!(Look::new(&shipped, &shipped.animation).width(), 380.0);
+        assert_eq!(Look::new(&config, &config.animation).width(), 520.0);
+        let larger = Config {
+            font: crate::config::Font {
+                size: crate::fonts::SHIPPED * 1.5,
+                ..config.font.clone()
+            },
+            ..config.clone()
+        };
+        assert_eq!(Look::new(&larger, &larger.animation).width(), 780.0);
+        let mut n = note(1, "Meeting moved");
+        n.body = long();
+        let (c, hang) = column_in(&config, vec![n]);
+        let (scene, size, _) = painted(&c, &hang, Theme::builtin().surface);
+        let p0 = top_left(&c, &hang, size, 0);
+        let right = (texts(&scene, p0).iter()).fold(0.0_f32, |r, b| r.max(b[2]));
+        assert!(right > 380.0 && right <= 520.0 - PAD + 1.0, "{right}");
+        let close = parts(&c.sections[0], &c.look, Point::new(0.0, 0.0))[0];
+        assert_eq!(close.0, Hit::Close(1));
+        assert!(near(close.1[1].x, 520.0 - PAD + 4.0, 1.0), "{close:?}");
+    }
+
+    /// The last cut short where the body runs on, and the section as deep
+    /// as its lines.
+    #[test]
+    fn the_body_shows_lines_lines() {
+        for lines in [1, 4, 6] {
+            let config = with(|n| n.lines = lines as f32);
+            let mut n = note(1, "Meeting moved");
+            n.body = long();
+            let (c, _) = column_in(&config, vec![n]);
+            let s = &c.sections[0];
+            assert_eq!(s.body.len(), lines);
+            assert!(s.body[lines - 1].ends_with('…'), "{lines}");
+            let text = SUMMARY.1 + lines as f32 * BODY.1;
+            assert_eq!(s.height, TOP + HEAD + UNDER_HEAD + text + BOTTOM);
+        }
+    }
+
+    /// Where the picture would have been, and the section no deeper than
+    /// its text.
+    #[test]
+    fn without_pictures_the_text_takes_their_room() {
+        let config = with(|n| n.pictures = false);
+        let mut n = note(1, "Song");
+        let bytes = vec![200; 4 * 4 * 4];
+        n.picture = Some(Picture::Pixels(
+            Pixels::new((4, 4), 16, Format::Rgba, bytes).unwrap(),
+        ));
+        let (c, hang) = column_in(&config, vec![n]);
+        let (scene, size, _) = painted(&c, &hang, Theme::builtin().surface);
+        let pictures = (scene.shapes.iter())
+            .filter(|s| s.pixels().is_some())
+            .filter(|s| s.bounds()[1].x - s.bounds()[0].x > 40.0);
+        assert_eq!(pictures.count(), 0);
+        let p0 = top_left(&c, &hang, size, 0);
+        let start = (texts(&scene, p0).iter()).fold(f32::MAX, |l, b| l.min(b[0]));
+        assert!(near(start, PAD, 1.0), "{start}");
+        let top = TOP + HEAD + UNDER_HEAD;
+        assert_eq!(c.sections[0].height, top + SUMMARY.1 + BOTTOM);
+    }
+
+    /// Along the lower edge of one that goes by itself, which then asks
+    /// for no frames of its own; a critical one keeps its line.
+    #[test]
+    fn without_time_left_no_line_drains() {
+        let theme = Theme::builtin();
+        let config = with(|n| n.time_left.show = false);
+        let bottom = |n: Notification| {
+            let (c, hang) = column_in(&config, vec![n]);
+            let (scene, size, _) = painted(&c, &hang, theme.surface);
+            let p0 = top_left(&c, &hang, size, 0);
+            let p = Snapshot::paint(size, 1.0, &scene.shapes);
+            let y = p0.y + c.sections[0].height - 0.5;
+            (pixel(&p, Point::new(p0.x + PAD + 20.0, y)), c.draining())
+        };
+        let timed = note(1, "Hi");
+        assert_eq!(bottom(timed.clone()), (rgb(theme.surface), false));
+        let mut critical = staying(1, "Disk full");
+        critical.urgency = Urgency::Critical;
+        assert_eq!(bottom(critical).0, rgb(theme.bad));
+        let (c, _) = column(vec![timed]);
+        assert!(c.draining(), "with the shipped settings");
+    }
+
+    /// From the middle of a bar shorter than the column, but no further
+    /// out than the monitor's side, with room there for its concave corner.
+    #[test]
+    fn from_a_short_bar_at_the_monitor_s_side_the_column_stays_on_it() {
+        let (c, _) = column(vec![note(1, "Hi")]);
+        let (w, inv) = (c.look.width(), c.look.beside());
+        let start = |straight: (f32, f32)| {
+            let edge = Edge { straight, ..bar() };
+            let middle = (straight.0 + straight.1) / 2.0;
+            Hang::round(edge, middle, &c.look, c.rest()).start
+        };
+        assert_eq!(start((0.0, 200.0)), inv);
+        assert_eq!(start((1720.0, 1920.0)), 1920.0 - w - inv);
+        assert_eq!(start((860.0, 1060.0)), 960.0 - w / 2.0, "centred on it");
+    }
+
     /// One shape in the bar's colour, from the bar's edge down, which
     /// curves into the edge beside it: filled along the edge just past
     /// its sides, and clear further down.
@@ -1319,10 +1676,183 @@ mod tests {
             rgb(fill),
             "joined to the bar"
         );
-        let clear = |at: Point| p.px[(at.y as usize * p.w as usize + at.x as usize) * 4 + 3];
+        let clear = |at: Point| testing::at(&p.px, p.w as usize, (at.x as usize, at.y as usize))[3];
         assert_eq!(clear(Point::new(beside, inv + 2.0)), 0, "beside the column");
         assert_eq!(pixel(&p, Point::new(start + 1.0, inv + 2.0)), rgb(fill));
         assert_eq!(size.1, c.rest().ceil());
+    }
+
+    /// What the column draws hanging as `hang` says, in `fill`, what the
+    /// CPU draws of it at `scale`, and where it hangs on its surface.
+    fn picture(c: &Column, hang: &Hang, fill: Rgba, scale: f32) -> (Scene, Snapshot, Hang) {
+        let (scene, size, _) = painted(c, hang, fill);
+        let p = Snapshot::paint(size, scale, &scene.shapes);
+        (scene, p, local(c, hang, size))
+    }
+
+    /// The column's box, as deep as it is now, from where to where along
+    /// its edge and across it, hanging as `hang` says.
+    fn reach(c: &Column, hang: &Hang) -> [(f32, f32); 2] {
+        let [a, b] = (hang.stack(&c.look, 0.0, c.depth())).map(|p| hang.edge.local((p.x, p.y)));
+        [(a.0.min(b.0), a.0.max(b.0)), (a.1.min(b.1), a.1.max(b.1))]
+    }
+
+    /// On each side of the column hanging as `hang` says but the one on the
+    /// bar, or with `all_round` on every side, at its middle: a point a
+    /// pixel out, which lies wholly on a line 2 wide outside it wherever
+    /// the column falls, and one a pixel in, inside that line, clear of the
+    /// sections' text.
+    fn sides(c: &Column, hang: &Hang, all_round: bool) -> Vec<(Point, Point)> {
+        let [(a0, a1), (c0, c1)] = reach(c, hang);
+        let (along, across) = ((a0 + a1) / 2.0, (c0 + c1) / 2.0);
+        let at = |along, across| hang.edge.at(along, across);
+        let mut sides = vec![
+            (at(a0 - 1.0, across), at(a0 + 1.0, across)),
+            (at(a1 + 1.0, across), at(a1 - 1.0, across)),
+            (at(along, c1 + 1.0), at(along, c1 - 1.0)),
+        ];
+        if all_round {
+            sides.push((at(along, c0 - 1.0), at(along, c0 + 1.0)));
+        }
+        sides
+    }
+
+    /// Down both its sides and across its far side, outside its sections,
+    /// round the fill, which covers the bar's line where the column joins
+    /// the bar, so that no line runs between the two: from a bar along the
+    /// top and down a side, and with square corners too, which leave the
+    /// fill nothing to melt into the bar with, deep as the line is.
+    #[test]
+    fn with_a_border_the_bar_s_line_runs_round_the_column() {
+        let t = Theme::builtin();
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        let shipped = Config::default().hover;
+        for (radius, inverse) in [(shipped.radius, shipped.inverse_radius), (0.0, 0.0)] {
+            let mut config = bordered(2.0);
+            (config.hover.radius, config.hover.inverse_radius) = (radius, inverse);
+            let (c, top) = column_in(&config, vec![staying(1, "Hi")]);
+            let down = Edge {
+                side: Side::Right,
+                straight: (0.0, 1080.0),
+                ..top.edge
+            };
+            let side = Hang::round(down, 300.0, &c.look, c.rest());
+            for hang in [top, side] {
+                let (_, p, on) = picture(&c, &hang, fill, 1.0);
+                let case = format!("{:?}, radius {radius}", on.edge.side);
+                for (line, inside) in sides(&c, &on, false) {
+                    assert_eq!(pixel(&p, line), rgb(t.outline), "{line:?}, {case}");
+                    assert_eq!(pixel(&p, inside), rgb(fill), "{inside:?}, {case}");
+                }
+                assert_eq!(on.edge.edge, 2.0, "the bar's line on its surface");
+                let [(a0, a1), _] = reach(&c, &on);
+                for across in [-1.5, -0.5, 0.5] {
+                    for along in [a0 + 3.0, (a0 + a1) / 2.0, a1 - 3.0] {
+                        let at = on.edge.at(along, across);
+                        assert_eq!(pixel(&p, at), rgb(fill), "{at:?}, {case}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// In the settings' colour, on every side, under a card too.
+    #[test]
+    fn the_column_s_line_takes_the_border_colour() {
+        let gold = Rgba::from_hex(0xffc40b, 1.0);
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        let config = Config {
+            border_color: Paint::Own(gold),
+            ..bordered(2.0)
+        };
+        let (c, hang) = column_in(&config, vec![staying(1, "Hi")]);
+        for (hang, free) in [(hang, false), (hang.below(80.0), true)] {
+            let (_, p, on) = picture(&c, &hang, fill, 1.0);
+            for (line, _) in sides(&c, &on, free) {
+                assert_eq!(pixel(&p, line), rgb(gold), "{line:?}, free: {free}");
+            }
+        }
+    }
+
+    /// At a zoomed monitor's scale, on a bar whose edge falls between two
+    /// pixels, as a bar of a fractional thickness has it, the fill alone
+    /// shows where the column joins the bar, faint on the row it covers in
+    /// part. The column's line, cut as deep in the bar as the fill, would
+    /// show through it there, as a faint line across the column.
+    #[test]
+    fn the_column_shows_no_seam_where_it_joins_the_bar() {
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        let (c, _) = column_in(&bordered(0.5), vec![staying(1, "Hi")]);
+        let bar = Edge {
+            edge: 44.4,
+            overlap: 1.0,
+            ..bar()
+        };
+        let scale = 1.35;
+        let (_, p, on) = picture(&c, &Hang::round(bar, 960.0, &c.look, c.rest()), fill, scale);
+        let [(a0, a1), _] = reach(&c, &on);
+        let (start, end) = (on.edge.at(a0 + 3.0, 3.0), on.edge.at(a1 - 3.0, 3.0));
+        for y in 0..(end.y * scale) as usize {
+            for x in (start.x * scale) as usize..(end.x * scale) as usize {
+                let px = testing::at(&p.px, p.w as usize, (x, y));
+                // Premultiplied, by the share of the pixel covered.
+                let [r, g, b] = rgb(fill).map(|c| (c as u16 * px[3] as u16 / 255) as u8);
+                let alone = testing::near(px, [r, g, b, px[3]], 2);
+                assert!(alone, "({x}, {y}): {px:?}");
+            }
+        }
+    }
+
+    /// A few pixels out, as it swells in, its far corners are no rounder
+    /// than half its depth, and its line runs straight along its far side,
+    /// outside it, from there: corners as round as at rest would meet the
+    /// concave ones in a spike, and pinch the line round them.
+    #[test]
+    fn a_column_a_few_pixels_out_keeps_its_line_round_corners_that_fit() {
+        let t = Theme::builtin();
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        let (mut c, hang) = column_in(&bordered(2.0), vec![staying(1, "Hi")]);
+        let deep = 6.0;
+        c.sections[0].spring.value = deep / c.sections[0].height;
+        let (_, p, on) = picture(&c, &hang, fill, 1.0);
+        let [(a0, a1), (c0, c1)] = reach(&c, &on);
+        assert!(near(c1 - c0, deep, 0.01), "{c0} to {c1}");
+        for along in [a0 + deep / 2.0 + 1.0, a1 - deep / 2.0 - 1.0] {
+            let (line, inside) = (on.edge.at(along, c1 + 1.0), on.edge.at(along, c1 - 1.0));
+            assert_eq!(pixel(&p, line), rgb(t.outline), "{line:?}");
+            assert_eq!(pixel(&p, inside), rgb(fill), "{inside:?}");
+        }
+    }
+
+    /// Free of the bar under a card, it touches no edge that would carry
+    /// the line along any of its sides, the one toward the bar included.
+    #[test]
+    fn below_a_card_the_column_has_its_line_all_round() {
+        let t = Theme::builtin();
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        let (c, hang) = column_in(&bordered(2.0), vec![staying(1, "Hi")]);
+        let (_, p, on) = picture(&c, &hang.below(80.0), fill, 1.0);
+        for (line, inside) in sides(&c, &on, true) {
+            assert_eq!(pixel(&p, line), rgb(t.outline), "{line:?}");
+            assert_eq!(pixel(&p, inside), rgb(fill), "{inside:?}");
+        }
+    }
+
+    /// At the shipped `border` of 0, hanging from the bar or free of it,
+    /// nothing in the outline's colour, and the fill out to its sides.
+    #[test]
+    fn without_a_border_the_column_is_its_fill_alone() {
+        let t = Theme::builtin();
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        let (c, hang) = column_in(&bordered(0.0), vec![staying(1, "Hi")]);
+        for (hang, free) in [(hang, false), (hang.below(80.0), true)] {
+            let (scene, p, on) = picture(&c, &hang, fill, 1.0);
+            let outlined = scene.shapes.iter().any(|s| s.color() == t.outline);
+            assert!(!outlined, "free: {free}");
+            for (_, side) in sides(&c, &on, free) {
+                assert_eq!(pixel(&p, side), rgb(fill), "{side:?}, free: {free}");
+            }
+        }
     }
 
     /// Between two sections, across the lower one's top, and none above
@@ -1340,7 +1870,289 @@ mod tests {
         let [a, b] = rules[0];
         let second = top_left(&c, &hang, size, 1);
         assert!(near(a.y, second.y, 1.0) && b.y - a.y <= 3.0, "{a:?} {b:?}");
-        assert!(near(a.x - second.x, PAD, 1.5) && near(b.x - second.x, WIDTH - PAD, 1.5));
+        assert!(near(a.x - second.x, PAD, 1.5) && near(b.x - second.x, c.look.width() - PAD, 1.5));
         assert_eq!(c.ids(), [2, 1], "the newest at the top");
+    }
+
+    /// The line along its lower edge, opaque magenta at full strength, in
+    /// `look`, draining toward `drains`.
+    fn magenta(look: TimeLeft, drains: Drains) -> NotificationsTimeLeft {
+        NotificationsTimeLeft {
+            look,
+            drains,
+            color: Paint::Own(Rgba::from_hex(0xff00ff, 1.0)),
+            strength: 100.0,
+            ..Config::default().notifications.time_left
+        }
+    }
+
+    /// What the column hanging as `hang` says draws in `fill`, with
+    /// `share` of its first section's time left, with a pen at `scale`,
+    /// and the size of its surface.
+    fn scene_at(
+        c: &Column,
+        hang: &Hang,
+        fill: Rgba,
+        share: f32,
+        scale: f32,
+    ) -> (Scene, (f32, f32)) {
+        let spec = surface(c, hang);
+        let size = (spec.size.0 as f32, spec.size.1 as f32);
+        let s = &c.sections[0];
+        let now = s.until.unwrap() - s.lasts.unwrap().mul_f32(share);
+        let scene = with_pen(|pen| {
+            pen.scale = scale;
+            let mut scene = Scene::new();
+            draw(&mut scene, pen, c, hang, size, fill, now);
+            scene
+        });
+        (scene, size)
+    }
+
+    /// What the CPU draws of [`scene_at`] at `scale`, and where the column
+    /// hangs on its surface.
+    fn drawn_at(c: &Column, hang: &Hang, fill: Rgba, share: f32, scale: f32) -> (Snapshot, Hang) {
+        let (scene, size) = scene_at(c, hang, fill, share, scale);
+        (
+            Snapshot::paint(size, scale, &scene.shapes),
+            local(c, hang, size),
+        )
+    }
+
+    /// The hangs the line's corners are tested on: from a bar along the
+    /// top, down a bar on either side, above a bar along the bottom, and
+    /// free of the bar under a card and over one.
+    fn hangs(c: &Column, top: Hang) -> [Hang; 6] {
+        let along = |side, edge, middle| {
+            let edge = Edge {
+                side,
+                edge,
+                straight: (0.0, if side == Side::Above { 1920.0 } else { 1080.0 }),
+                ..top.edge
+            };
+            Hang::round(edge, middle, &c.look, c.rest())
+        };
+        let above = along(Side::Above, 1036.0, 960.0);
+        [
+            top,
+            along(Side::Right, 44.0, 300.0),
+            along(Side::Left, 1876.0, 300.0),
+            above,
+            top.below(80.0),
+            above.below(80.0),
+        ]
+    }
+
+    /// The pixels, by their place in `with`, where it differs from
+    /// `without`, which is as large.
+    fn changed(with: &Snapshot, without: &Snapshot) -> Vec<(usize, usize)> {
+        let w = with.w as usize;
+        let [a, b] = [with, without].map(|p| p.px.as_chunks::<4>().0);
+        (a.iter().zip(b).enumerate())
+            .filter(|(_, (a, b))| a != b)
+            .map(|(i, _)| (i % w, i / w))
+            .collect()
+    }
+
+    /// Whether `p` covers any pixel at all no more than `out` pixels from
+    /// `(x, y)`, across or down.
+    fn covered_near(p: &Snapshot, (x, y): (usize, usize), out: usize) -> bool {
+        let (w, h) = (p.w as usize, p.h as usize);
+        let (xs, ys) = (
+            x.saturating_sub(out)..=(x + out).min(w - 1),
+            y.saturating_sub(out)..=(y + out).min(h - 1),
+        );
+        xs.into_iter()
+            .any(|x| ys.clone().any(|y| testing::at(&p.px, w, (x, y))[3] > 0))
+    }
+
+    /// Wherever its round end is on the way, past the corner too, Edge
+    /// colours only what the card covers, and Rim no more than its own
+    /// width out from it: from a bar along the top, down either side,
+    /// above a bar along the bottom and free of the bar, at the shipped
+    /// size and zoomed, and as the section bounces out past its height.
+    #[test]
+    fn edge_and_rim_keep_to_the_card_s_corners() {
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        let (mut c, top) = column(vec![note(1, "Hi")]);
+        for hang in hangs(&c, top) {
+            for look in [TimeLeft::Edge, TimeLeft::Rim] {
+                for spring in [1.0, 1.02, 1.05] {
+                    c.sections[0].spring.value = spring;
+                    for drains in [Drains::Start, Drains::Middle, Drains::End] {
+                        c.look.time_left = magenta(look, drains);
+                        for scale in [1.0, 1.25] {
+                            for share in [0.999, 0.985, 0.97, 0.5] {
+                                let case = format!(
+                                    "{:?}, free: {}, {look:?}, {spring}, {drains:?}, {share} at {scale}",
+                                    hang.edge.side, hang.free
+                                );
+                                c.look.time_left.show = true;
+                                let (with, _) = drawn_at(&c, &hang, fill, share, scale);
+                                c.look.time_left.show = false;
+                                let (without, _) = drawn_at(&c, &hang, fill, share, scale);
+                                let changed = changed(&with, &without);
+                                // Bouncing out, the card's lower edge may lie
+                                // past the surface, which is as deep as the
+                                // column at rest.
+                                assert!(!changed.is_empty() || spring > 1.0, "{case}");
+                                // Rim's own width, and a pixel and a half for
+                                // the edges both antialias.
+                                let out = match look {
+                                    TimeLeft::Rim => time_left::outside(&c.look.time_left) + 1.5,
+                                    _ => 0.0,
+                                };
+                                let out = (out * scale).ceil() as usize;
+                                for at in changed {
+                                    assert!(covered_near(&without, at, out), "{at:?}: {case}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Round the card's lower edge, from the bar along the top, down a
+    /// side, and free of the bar, under a card and over one: nothing the
+    /// card's fill covers whole changes, and the line shows just below its
+    /// lower edge.
+    #[test]
+    fn rim_lies_outside_the_fill() {
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        let (mut c, top) = column(vec![note(1, "Hi")]);
+        c.look.time_left = magenta(TimeLeft::Rim, Drains::Start);
+        let [top, side, _, _, under, over] = hangs(&c, top);
+        for hang in [top, side, under, over] {
+            let case = format!("{:?}, free: {}", hang.edge.side, hang.free);
+            c.look.time_left.show = true;
+            let (with, on) = drawn_at(&c, &hang, fill, 0.6, 1.0);
+            c.look.time_left.show = false;
+            let (without, _) = drawn_at(&c, &hang, fill, 0.6, 1.0);
+            for (x, y) in changed(&with, &without) {
+                let under = testing::at(&without.px, without.w as usize, (x, y));
+                assert!(under[3] < 255, "({x}, {y}): {case}");
+            }
+            let [p0, end] = on.stack(&c.look, 0.0, c.depth());
+            let below = Point::new(p0.x + (end.x - p0.x) * 0.3, end.y + 1.5);
+            assert_eq!(pixel(&with, below), [255, 0, 255], "{below:?}, {case}");
+        }
+    }
+
+    /// Rim's room on the surface lies round the card's lower edge alone:
+    /// never above the column, over the bar, nor along a bar on the bottom,
+    /// which lies under that edge; below it where the edge is the card's
+    /// own, across the monitor.
+    #[test]
+    fn rim_takes_room_round_the_card_s_lower_edge_alone() {
+        let (mut c, top) = column(vec![note(1, "Hi")]);
+        for hang in hangs(&c, top) {
+            let case = format!("{:?}, free: {}", hang.edge.side, hang.free);
+            c.look.time_left = magenta(TimeLeft::Line, Drains::Start);
+            let [a0, a1] = hang.surface_box(&c.look, c.rest());
+            c.look.time_left.look = TimeLeft::Rim;
+            c.look.time_left.thickness = 3.0;
+            let [b0, b1] = hang.surface_box(&c.look, c.rest());
+            assert_eq!(b0.y, a0.y, "{case}");
+            match (hang.edge.side, hang.free) {
+                (Side::Right, _) => assert_eq!(b0.x, a0.x, "{case}"),
+                (Side::Left, _) => assert_eq!(b1.x, a1.x, "{case}"),
+                (Side::Above, false) => assert_eq!([b0, b1], [a0, a1], "{case}"),
+                _ => assert!(b1.y > a1.y, "{case}"),
+            }
+        }
+    }
+
+    /// Where another section lies under a section, its line runs out to
+    /// both its sides, square, Rim's as Edge's, as the card has no corner
+    /// there; the last section's keeps inside the card's corners.
+    #[test]
+    fn above_another_section_edge_runs_square_and_rim_as_edge() {
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        let (mut c, hang) = column(vec![note(1, "Hi"), note(2, "Again")]);
+        for look in [TimeLeft::Edge, TimeLeft::Rim] {
+            c.look.time_left = magenta(look, Drains::Start);
+            let (p, on) = drawn_at(&c, &hang, fill, 1.0, 1.0);
+            let [p0, end] = on.stack(&c.look, 0.0, c.depth());
+            let upper = p0.y + c.sections[0].height;
+            for x in [p0.x + 0.5, end.x - 0.5] {
+                let at = Point::new(x, upper - 1.5);
+                assert_eq!(pixel(&p, at), [255, 0, 255], "{look:?}, {at:?}");
+                let corner = Point::new(x, end.y - 1.5);
+                assert_ne!(pixel(&p, corner), [255, 0, 255], "{look:?}, {corner:?}");
+            }
+        }
+    }
+
+    /// In a translucent colour, along the middle of the band from its
+    /// fixed end to where its round end starts to curve, at scales whose
+    /// pixels fall between the logical ones too: the two meet on a whole
+    /// pixel rather than both antialiasing the one they share.
+    #[test]
+    fn edge_shows_no_seam_where_its_round_end_meets_it() {
+        let fill = Rgba::from_rgb(20, 160, 90, 1.0);
+        let (c, hang) = column(vec![note(1, "Hi")]);
+        assert_eq!(c.look.time_left.look, TimeLeft::Edge);
+        assert!(c.look.time_left.strength < 100.0);
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let (p, on) = drawn_at(&c, &hang, fill, 0.5, scale);
+            let [p0, end] = on.stack(&c.look, 0.0, c.depth());
+            let middle = end.y - 1.5;
+            let moving = p0.x + (end.x - p0.x) * 0.5;
+            let y = (middle * scale) as usize;
+            let from = ((p0.x + 20.0) * scale) as usize;
+            let to = ((moving - 2.0) * scale) as usize;
+            let first = testing::at(&p.px, p.w as usize, (from, y));
+            assert_ne!(first, [20, 160, 90, 255], "the band at {scale}");
+            for x in from..to {
+                let px = testing::at(&p.px, p.w as usize, (x, y));
+                assert!(
+                    testing::near(px, first, 1),
+                    "({x}, {y}) at {scale}: {px:?}, {first:?}"
+                );
+            }
+        }
+    }
+
+    /// Every shape the column draws in each look has a distance, text or
+    /// pixels the GPU draws, so that it stays on the GPU as its time
+    /// drains: on every hang, its round ends on the way or in the corners,
+    /// above another section, and critical.
+    #[test]
+    fn every_look_is_drawn_on_the_gpu() {
+        let mut critical = staying(1, "Disk full");
+        critical.urgency = Urgency::Critical;
+        for (mut c, top) in [
+            column(vec![note(2, "Hi")]),
+            column(vec![critical, note(2, "Hi")]),
+        ] {
+            for hang in hangs(&c, top) {
+                for look in [
+                    TimeLeft::Line,
+                    TimeLeft::Pill,
+                    TimeLeft::Edge,
+                    TimeLeft::Soft,
+                    TimeLeft::Glow,
+                    TimeLeft::Rim,
+                ] {
+                    for drains in [Drains::Start, Drains::Middle, Drains::End] {
+                        c.look.time_left = NotificationsTimeLeft {
+                            track: true,
+                            ..magenta(look, drains)
+                        };
+                        for share in [0.995, 0.5] {
+                            let (scene, _) =
+                                scene_at(&c, &hang, Theme::builtin().surface, share, 1.0);
+                            let drawn = (scene.shapes.iter()).all(|s| {
+                                s.sdf().is_some() || s.coverage().is_some() || s.pixels().is_some()
+                            });
+                            let case = format!("{look:?}, {drains:?}, {:?}", hang.edge.side);
+                            assert!(drawn, "{case}");
+                        }
+                    }
+                }
+            }
+        }
     }
 }

@@ -6,19 +6,25 @@
 //! column, on a surface of the shell's own rather than as cards on the
 //! popup: they must never fold an open panel nor take its grab, and they
 //! take clicks of their own, which the popup's one active card can't
-//! promise. `server.rs` serves them, and `column.rs` lays the column out.
+//! promise. `server.rs` serves them, `column.rs` lays the column out,
+//! `time_left.rs` draws the line of each one's time along it, and
+//! `sound.rs` plays a sound as one comes.
 
 pub(crate) mod column;
 mod panel;
 pub(crate) mod server;
+pub(crate) mod sound;
+mod time_left;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use jiff::civil::Time;
 use jiff::{SignedDuration, Zoned};
 use renderer::{Bitmap, Circle, Point, Rgba, RoundedRect, Scene};
+use tracing::info;
 
 use super::icon_badge::{self, Inside};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
@@ -34,8 +40,10 @@ pub const NAME: &str = "notifications";
 /// Along the bar at the shipped size: the room at either end.
 const ROOM: f32 = 6.0;
 
-/// The hour Do not disturb's "until tomorrow" ends at.
-const MORNING: i8 = 8;
+/// How strong the faint track is under a notification's progress, on the
+/// column and on the bell's panel, and under its time left, so that the
+/// three look alike.
+const TRACK: f32 = 0.12;
 
 // ── Do not disturb ───────────────────────────────────────────────────────────
 
@@ -60,23 +68,31 @@ impl Dnd {
     }
 }
 
-/// How long Do not disturb holds, as its panel offers.
+/// How long Do not disturb holds, as its panel offers, or as quiet hours
+/// turned it on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Quiet {
     Hour,
-    Morning,
+    /// Until the next time of day `notifications.dnd.morning` names.
+    Morning(Time),
     Stopped,
+    /// Until the quiet hours' end, the next time of day
+    /// `notifications.dnd.hours.to` names. The panel never offers it.
+    Hours(Time),
 }
 
 impl Quiet {
-    pub(crate) const ALL: [Quiet; 3] = [Quiet::Hour, Quiet::Morning, Quiet::Stopped];
+    /// What the panel offers, its morning at `morning`.
+    pub(crate) fn offered(morning: Time) -> [Quiet; 3] {
+        [Quiet::Hour, Quiet::Morning(morning), Quiet::Stopped]
+    }
 
     /// As its button on the panel says it, short enough for a third of the
     /// tile.
     fn label(self) -> String {
         match self {
             Quiet::Hour => "For 1 hour".into(),
-            Quiet::Morning => format!("Until {MORNING:02}:00"),
+            Quiet::Morning(at) | Quiet::Hours(at) => format!("Until {}", config::time_text(at)),
             Quiet::Stopped => "Until I stop".into(),
         }
     }
@@ -85,23 +101,17 @@ impl Quiet {
     pub(crate) fn from(self, now: &Zoned) -> Dnd {
         let until = match self {
             Quiet::Hour => now.checked_add(SignedDuration::from_hours(1)).ok(),
-            Quiet::Morning => morning(now),
+            Quiet::Morning(at) | Quiet::Hours(at) => next_time(now, at),
             Quiet::Stopped => None,
         };
         Dnd { until, quiet: self }
     }
 }
 
-/// The next [`MORNING`] o'clock after `now`: this morning's, before it,
-/// which is what "tomorrow" means to someone up past midnight.
-fn morning(now: &Zoned) -> Option<Zoned> {
-    let today = (now.with())
-        .hour(MORNING)
-        .minute(0)
-        .second(0)
-        .subsec_nanosecond(0)
-        .build()
-        .ok()?;
+/// The next `at` after `now`: this morning's, before it, which is what
+/// "tomorrow" means to someone up past midnight.
+fn next_time(now: &Zoned, at: Time) -> Option<Zoned> {
+    let today = now.with().time(at).build().ok()?;
     if today > *now {
         Some(today)
     } else {
@@ -109,20 +119,153 @@ fn morning(now: &Zoned) -> Option<Zoned> {
     }
 }
 
-static DND: Mutex<Option<Dnd>> = Mutex::new(None);
+/// Quiet hours, while `notifications.dnd.hours` has them on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Hours {
+    from: Time,
+    to: Time,
+}
 
-/// Do not disturb as it is at `now`: off once its time is up.
-pub(crate) fn dnd(now: &Zoned) -> Option<Dnd> {
-    let mut dnd = lock(&DND);
-    if (dnd.as_ref()).is_some_and(|d| d.until.as_ref().is_some_and(|u| u <= now)) {
-        *dnd = None;
+impl Hours {
+    pub(crate) fn of(hours: &config::QuietHours) -> Option<Self> {
+        hours.on.then_some(Self {
+            from: hours.from,
+            to: hours.to,
+        })
     }
-    dnd.clone()
+
+    /// Whether `now` is within them, as the next `to` coming before the
+    /// next `from`, which holds across midnight too: until when, that `to`.
+    /// Never where the two are the same time.
+    fn until(&self, now: &Zoned) -> Option<Zoned> {
+        let (from, to) = (next_time(now, self.from)?, next_time(now, self.to)?);
+        (to < from).then_some(to)
+    }
+
+    /// When they next start or end after `now`: the nearer of the next
+    /// `from` and the next `to`.
+    fn next(&self, now: &Zoned) -> Option<Zoned> {
+        let (from, to) = (next_time(now, self.from)?, next_time(now, self.to)?);
+        Some(from.min(to))
+    }
+}
+
+/// Do not disturb, and the quiet hours that turn it on and off.
+#[derive(Debug)]
+struct Quieting {
+    dnd: Option<Dnd>,
+    hours: Option<Hours>,
+    /// Turned off during quiet hours, it stays off until they next start,
+    /// at this time, rather than turning on again at the next read.
+    held_off: Option<Zoned>,
+}
+
+impl Quieting {
+    /// As it is at `now`: off once its time is up, and on where quiet hours
+    /// hold and it wasn't turned off during them.
+    fn turn(&mut self, now: &Zoned) {
+        if let Some(d) = self
+            .dnd
+            .take_if(|d| d.until.as_ref().is_some_and(|u| u <= now))
+            && matches!(d.quiet, Quiet::Hours(_))
+        {
+            info!("quiet hours off");
+        }
+        self.held_off.take_if(|from| *from <= *now);
+        if self.dnd.is_some() || self.held_off.is_some() {
+            return;
+        }
+        if let Some(h) = self.hours
+            && let Some(until) = h.until(now)
+        {
+            info!(until = %until.strftime("%H:%M"), "quiet hours on");
+            self.dnd = Some(Quiet::Hours(h.to).from(now));
+        }
+    }
+
+    /// Set to `dnd` at `now`. Turned off during quiet hours, it holds off
+    /// until they next start.
+    fn set(&mut self, dnd: Option<Dnd>, now: &Zoned) {
+        if dnd.is_none()
+            && let Some(h) = self.hours
+            && h.until(now).is_some()
+        {
+            self.held_off = next_time(now, h.from);
+        }
+        self.dnd = dnd;
+    }
+
+    /// Quiet hours as `hours` has them. Do not disturb that the old ones
+    /// turned on goes with them, and turns on again at the next read where
+    /// the new ones hold, until their own end. Returns whether they
+    /// changed, which the shell is then told of.
+    fn follow(&mut self, hours: Option<Hours>) -> bool {
+        if self.hours == hours {
+            return false;
+        }
+        self.hours = hours;
+        self.held_off = None;
+        if self
+            .dnd
+            .take_if(|d| matches!(d.quiet, Quiet::Hours(_)))
+            .is_some()
+        {
+            info!("quiet hours off");
+        }
+        true
+    }
+}
+
+static DND: Mutex<Quieting> = Mutex::new(Quieting {
+    dnd: None,
+    hours: None,
+    held_off: None,
+});
+
+/// Do not disturb as it is at `now`: off once its time is up, and on
+/// within quiet hours, which the shell hears of as of any other change,
+/// since nothing else tells it.
+pub(crate) fn dnd(now: &Zoned) -> Option<Dnd> {
+    let mut q = lock(&DND);
+    let was = q.dnd.clone();
+    q.turn(now);
+    let dnd = q.dnd.clone();
+    drop(q);
+    if dnd != was {
+        server::tell();
+    }
+    dnd
+}
+
+/// How long from `now` until Do not disturb ends by itself, a little past
+/// its end, so that it has ended by then. It ends only as it is next read,
+/// so what shows it wakes for this.
+pub(crate) fn dnd_ends_in(now: &Zoned) -> Option<Duration> {
+    (dnd(now).and_then(|d| d.until)).map(|u| a_little_past(now, &u))
+}
+
+/// How long from `now` until quiet hours next start or end, a little past,
+/// for the shell's wake, at which it reads Do not disturb and so turns it.
+pub(crate) fn hours_turn_in(now: &Zoned) -> Option<Duration> {
+    let next = lock(&DND).hours?.next(now)?;
+    Some(a_little_past(now, &next))
+}
+
+fn a_little_past(now: &Zoned, at: &Zoned) -> Duration {
+    now.duration_until(at).unsigned_abs() + Duration::from_millis(5)
 }
 
 pub(crate) fn set_dnd(dnd: Option<Dnd>) {
-    *lock(&DND) = dnd;
+    lock(&DND).set(dnd, &Zoned::now());
     server::tell();
+}
+
+/// Follows `notifications.dnd.hours`, by the first monitor's settings, as
+/// the server follows `serve`: Do not disturb is one for every monitor.
+pub(crate) fn follow_hours(hours: &config::QuietHours) {
+    if lock(&DND).follow(Hours::of(hours)) {
+        server::tell();
+    }
 }
 
 /// Until when Do not disturb holds, as the panel's tile and the hover say
@@ -138,11 +281,8 @@ fn until_text(dnd: &Dnd, now: &Zoned) -> String {
 /// What `tonish msg notifications` prints, and the bell shows on its
 /// hover: how many are new, or why there are none.
 pub(crate) fn summary(now: &Zoned) -> String {
-    match server::serving() {
-        Serving::Off => return "notifications are off".into(),
-        Serving::Waiting => return "another program shows notifications".into(),
-        Serving::Unavailable => return "notifications unavailable".into(),
-        Serving::Yes => {}
+    if let Some(why) = server::serving().why_not() {
+        return why.into();
     }
     let (unseen, _) = server::unseen();
     match (dnd(now), unseen) {
@@ -165,7 +305,7 @@ pub struct Bell {
 
 impl Bell {
     pub fn new(
-        _settings: &config::NotificationsSettings,
+        settings: &config::NotificationsSettings,
         symbols: &Symbols,
         size: f32,
         fit: Fit,
@@ -174,7 +314,7 @@ impl Bell {
             size,
             k: fit.scale(symbols.side.max(size * super::LINE)),
             side: symbols.side,
-            panel: panel::State::default(),
+            panel: panel::State::new(settings.dnd.morning),
         }
     }
 
@@ -310,11 +450,10 @@ impl Widget for Bell {
         self.panel.closed();
     }
 
-    /// At the end of Do not disturb, a little after, so that it has
-    /// ended by then. The server nudges the shell for the rest.
+    /// At the end of Do not disturb. The server nudges the shell for the
+    /// rest.
     fn next_change(&self, now: &Zoned) -> Option<Duration> {
-        (dnd(now).and_then(|d| d.until))
-            .map(|u| now.duration_until(&u).unsigned_abs() + Duration::from_millis(5))
+        dnd_ends_in(now)
     }
 }
 
@@ -373,14 +512,19 @@ mod tests {
     use crate::testing::with_pen;
 
     fn bell() -> Bell {
-        let c = Config::default();
+        bell_in(&Config::default())
+    }
+
+    fn bell_in(c: &Config) -> Bell {
         let fit = Fit::new(Orientation::Horizontal, c.bar.thickness);
-        Bell::new(
-            &c.notifications,
-            &Symbols::from_config(&c),
-            c.font.size,
-            fit,
-        )
+        Bell::new(&c.notifications, &Symbols::from_config(c), c.font.size, fit)
+    }
+
+    /// `hour`:`minute` on November `day`, 2026, in UTC.
+    fn at(day: i8, hour: i8, minute: i8) -> Zoned {
+        (date(2026, 11, day).at(hour, minute, 0, 0))
+            .in_tz("UTC")
+            .unwrap()
     }
 
     /// What the bell draws round the middle of a bar: its icons, the
@@ -524,27 +668,160 @@ mod tests {
         assert_eq!(bell().next_change(&now), None);
     }
 
-    /// The next 08:00: the same day's before it, as for someone up past
-    /// midnight, and the next day's from it on.
+    /// With the shipped settings, the next 08:00: the same day's before
+    /// it, as for someone up past midnight, and the next day's from it on.
     #[test]
     fn until_tomorrow_ends_at_8() {
-        let at = |day: i8, hour: i8, minute: i8| {
-            (date(2026, 11, day).at(hour, minute, 0, 0))
-                .in_tz("UTC")
-                .unwrap()
-        };
+        let morning = Quiet::Morning(Config::default().notifications.dnd.morning);
         for (from, to) in [
             (at(22, 23, 30), at(23, 8, 0)),
             (at(23, 2, 0), at(23, 8, 0)),
             (at(23, 8, 0), at(24, 8, 0)),
         ] {
-            let d = Quiet::Morning.from(&from);
+            let d = morning.from(&from);
             assert_eq!(d.until, Some(to), "from {from}");
         }
-        let d = Quiet::Morning.from(&at(22, 23, 30));
+        let d = morning.from(&at(22, 23, 30));
         assert_eq!(until_text(&d, &at(22, 23, 30)), "until 08:00 tomorrow");
         assert_eq!(until_text(&d, &at(23, 2, 0)), "until 08:00");
-        assert_eq!(Quiet::Morning.label(), "Until 08:00");
+        assert_eq!(morning.label(), "Until 08:00");
+    }
+
+    /// `notifications.dnd.morning` names the bell panel's middle button,
+    /// which then lasts until that time next comes.
+    #[test]
+    fn the_morning_button_ends_at_the_hour_set() {
+        let half_past_six = Time::constant(6, 30, 0, 0);
+        let mut c = Config::default();
+        c.notifications.dnd.morning = half_past_six;
+        assert_eq!(bell_in(&c).panel, panel::State::new(half_past_six));
+        let morning = Quiet::offered(half_past_six)[1];
+        assert_eq!(morning, Quiet::Morning(half_past_six));
+        assert_eq!(morning.label(), "Until 06:30");
+        assert_eq!(morning.from(&at(22, 23, 30)).until, Some(at(23, 6, 30)));
+        assert_eq!(morning.from(&at(23, 7, 0)).until, Some(at(24, 6, 30)));
+        let d = morning.from(&at(22, 23, 30));
+        assert_eq!(until_text(&d, &at(22, 23, 30)), "until 06:30 tomorrow");
+    }
+
+    fn time(hour: i8, minute: i8) -> Time {
+        Time::constant(hour, minute, 0, 0)
+    }
+
+    /// Quiet hours from 22:00 to 07:00.
+    fn night() -> Hours {
+        Hours {
+            from: time(22, 0),
+            to: time(7, 0),
+        }
+    }
+
+    /// Do not disturb under quiet hours `hours`, which nothing has turned.
+    fn quieting(hours: Hours) -> Quieting {
+        Quieting {
+            dnd: None,
+            hours: Some(hours),
+            held_off: None,
+        }
+    }
+
+    /// Do not disturb as `q` has it once read at `now`: by what, and until
+    /// when.
+    fn read(q: &mut Quieting, now: &Zoned) -> Option<(Quiet, Option<Zoned>)> {
+        q.turn(now);
+        q.dnd.as_ref().map(|d| (d.quiet, d.until.clone()))
+    }
+
+    /// From `from` on, past midnight, until `to` the next morning, and not
+    /// from `to` until `from`; within a day too, and never where both are
+    /// the same time.
+    #[test]
+    fn quiet_hours_across_midnight_hold_until_to() {
+        let mut q = quieting(night());
+        assert_eq!(read(&mut q, &at(22, 21, 59)), None);
+        let morning = Some((Quiet::Hours(time(7, 0)), Some(at(23, 7, 0))));
+        for now in [at(22, 22, 0), at(22, 23, 30), at(23, 2, 0), at(23, 6, 59)] {
+            assert_eq!(read(&mut q, &now), morning, "{now}");
+        }
+        assert_eq!(read(&mut q, &at(23, 7, 0)), None);
+        assert_eq!(read(&mut q, &at(23, 12, 0)), None);
+        let day = Hours {
+            from: time(9, 0),
+            to: time(17, 0),
+        };
+        assert_eq!(day.until(&at(23, 8, 59)), None);
+        assert_eq!(day.until(&at(23, 9, 0)), Some(at(23, 17, 0)));
+        assert_eq!(day.until(&at(23, 17, 0)), None);
+        let none = Hours {
+            from: time(7, 0),
+            to: time(7, 0),
+        };
+        assert_eq!(none.until(&at(23, 7, 0)), None);
+        assert_eq!(none.until(&at(23, 12, 0)), None);
+    }
+
+    /// Their start while they don't hold, their end while they do, and the
+    /// next night's start at the end; the shell wakes a little past it, and
+    /// for nothing with them off.
+    #[test]
+    fn the_next_boundary_is_the_nearer_of_from_and_to() {
+        let h = night();
+        assert_eq!(h.next(&at(22, 21, 0)), Some(at(22, 22, 0)));
+        assert_eq!(h.next(&at(22, 23, 0)), Some(at(23, 7, 0)));
+        assert_eq!(h.next(&at(23, 7, 0)), Some(at(23, 22, 0)));
+        let mut hours = Config::default().notifications.dnd.hours;
+        follow_hours(&hours);
+        assert_eq!(hours_turn_in(&at(22, 21, 0)), None);
+        hours.on = true;
+        follow_hours(&hours);
+        let hour = Duration::from_secs(3600) + Duration::from_millis(5);
+        assert_eq!(hours_turn_in(&at(22, 21, 0)), Some(hour));
+    }
+
+    /// Turned off at 23:30, it stays off through the night and the day
+    /// after, and turns on at 22:00 again; turned off outside them, it
+    /// holds nothing off.
+    #[test]
+    fn turned_off_in_quiet_hours_it_holds_until_the_next_from() {
+        let mut q = quieting(night());
+        assert!(read(&mut q, &at(22, 23, 0)).is_some());
+        q.set(None, &at(22, 23, 30));
+        for now in [at(22, 23, 31), at(23, 6, 0), at(23, 12, 0), at(23, 21, 59)] {
+            assert_eq!(read(&mut q, &now), None, "{now}");
+        }
+        let until = |q: &mut Quieting, now| read(q, &now).and_then(|(_, until)| until);
+        assert_eq!(until(&mut q, at(23, 22, 0)), Some(at(24, 7, 0)));
+        assert_eq!(read(&mut q, &at(24, 12, 0)), None);
+        q.set(None, &at(24, 12, 0));
+        assert_eq!(until(&mut q, at(24, 22, 0)), Some(at(25, 7, 0)));
+    }
+
+    /// What the old ones turned on, or held off, goes with them, and the
+    /// new ones turn it on at the next read where they hold; the same
+    /// hours again change nothing, and Do not disturb turned on by hand
+    /// stays as it was.
+    #[test]
+    fn new_quiet_hours_end_what_the_old_ones_turned() {
+        let mut q = quieting(night());
+        read(&mut q, &at(22, 23, 0));
+        let early = Hours {
+            from: time(21, 0),
+            to: time(6, 0),
+        };
+        assert!(q.follow(Some(early)));
+        assert_eq!(q.dnd, None);
+        let six = Some((Quiet::Hours(time(6, 0)), Some(at(23, 6, 0))));
+        assert_eq!(read(&mut q, &at(22, 23, 0)), six);
+        assert!(!q.follow(Some(early)));
+        q.set(None, &at(22, 23, 30));
+        assert!(q.follow(Some(night())));
+        assert!(read(&mut q, &at(22, 23, 31)).is_some(), "held off no more");
+        assert!(q.follow(None));
+        assert_eq!(read(&mut q, &at(22, 23, 32)), None);
+        q.set(Some(Quiet::Stopped.from(&at(22, 21, 0))), &at(22, 21, 0));
+        q.follow(Some(night()));
+        let by_hand = read(&mut q, &at(22, 23, 0)).map(|(quiet, _)| quiet);
+        assert_eq!(by_hand, Some(Quiet::Stopped));
     }
 
     /// Or why there are none: another program shows them, or there is no

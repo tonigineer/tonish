@@ -422,9 +422,9 @@ fn draw_countries(s: &mut Sheet, v: &Vpns, list: &List<Hit>, lit: Option<Hit>) {
     }
 }
 
-/// A country's row: its flag on the button, where the others have a
-/// picture, or its code without Proton's app, its name over its best
-/// server, and how busy that is.
+/// A country's row: its flag where the others have their button, or its
+/// code on one without Proton's app, its name over its best server, and how
+/// busy that is.
 fn draw_country(s: &mut Sheet, top: f32, c: &Country, on: bool, lit: bool) {
     let accent = s.pen.theme.primary;
     let px = (s.g(lines::PICTURE_WIDTH) * s.pen.scale).round() as u32;

@@ -5,8 +5,7 @@
 //! large it was last drawn and which monitor it is on.
 
 use std::collections::HashMap;
-use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use engine::{Button, Cursor, Key, On, OutputId, Paint, Redraw, Scroll, WindowSpec};
 use jiff::Zoned;
@@ -19,6 +18,7 @@ use crate::icons::symbols::Symbols;
 use crate::ipc::SettingsAction;
 use crate::widgets::Pen;
 use crate::widgets::graph::SLIDE_EVERY;
+use crate::widgets::notifications;
 use crate::{settings, wallpaper};
 
 /// The window's class behind the engine's prefix, `tonish-settings`, which
@@ -65,7 +65,7 @@ impl Shell {
     }
 
     /// The monitor whose settings the window shows.
-    fn window_monitor(&self) -> Option<&Monitor> {
+    pub(super) fn window_monitor(&self) -> Option<&Monitor> {
         monitor_of(&self.monitors, self.window.as_ref()?.output)
     }
 
@@ -73,6 +73,15 @@ impl Shell {
     /// pointer onto it.
     pub(super) fn window_output(&self) -> Option<OutputId> {
         self.window_monitor().map(|m| m.output.id)
+    }
+
+    /// How long until Do not disturb's end while the window shows its
+    /// switch, which turns off then.
+    pub(super) fn switch_ends_in(&self, now: &Zoned) -> Option<Duration> {
+        if self.window.is_none() || !self.settings.shows(notifications::NAME) {
+            return None;
+        }
+        notifications::dnd_ends_in(now)
     }
 
     /// The window as the box the settings are laid out in.
@@ -93,6 +102,16 @@ impl Shell {
             output,
             size: (SIZE.0 as f32, SIZE.1 as f32),
         });
+    }
+
+    /// Opens the settings on monitor `output` at widget `name`'s part, or
+    /// shows that part in them where they are open.
+    pub(super) fn open_window_at(&mut self, output: Option<OutputId>, name: &str) {
+        self.open_window(output);
+        if let Some(w) = &self.window {
+            self.settings.show_widget(name, w.size);
+        }
+        self.redraw_window();
     }
 
     /// Closes the settings, with what is open in them.
@@ -153,12 +172,11 @@ impl Shell {
         };
         let screen = m.size();
         let pixels = |v: f32| (v * paint.scale).round() as usize;
-        let folder = self.file.as_deref().and_then(Path::parent);
         wallpaper::aim(wallpaper::Wanted {
             monitor: m.output.name.clone(),
             screen,
             pixels: (pixels(screen.0), pixels(screen.1)),
-            set: wallpaper::set_path(&m.config.theme.wallpaper, folder),
+            set: wallpaper::set_path(&m.config.theme.wallpaper),
         });
         self.fonts.choose(&m.config.font);
         let now = Zoned::now();
@@ -186,12 +204,23 @@ impl Shell {
             &mut pen,
             paint.time,
         );
+        // Do not disturb's switch, whose end the tick leaves out where it
+        // was worked out before the switch came into sight, as when the
+        // window opens on it: every way it comes into sight draws it. A tick
+        // still to be worked out is left to `Shell::tick`, which counts the
+        // switch: set here, it would put off the widgets' next changes,
+        // which only that finds, until the switch's end. Read after the
+        // draw, which may take a while, so as to wake at the end rather than
+        // that long after it.
+        if let Some(d) = self.switch_ends_in(&Zoned::now()) {
+            let due = Instant::now() + d;
+            if self.tick.is_some_and(|t| due < t) {
+                self.tick = Some(due);
+            }
+        }
     }
 
     pub(super) fn window_pressed(&mut self, at: (f32, f32), button: Button) {
-        if button != Button::Left {
-            return;
-        }
         let Some(rect) = self.window_rect() else {
             return;
         };
@@ -199,9 +228,11 @@ impl Shell {
         let Some(m) = monitor_of(&self.monitors, output) else {
             return;
         };
-        let response = self
-            .settings
-            .press(at, rect, &m.config, m.size(), &self.changes);
+        let response = match button {
+            Button::Left => (self.settings).press(at, rect, &m.config, m.size(), &self.changes),
+            Button::Right => self.settings.press_right(at, rect, &self.changes),
+            _ => return,
+        };
         self.respond(response);
     }
 
@@ -303,7 +334,7 @@ impl Shell {
     /// The most frames a second the window draws while it moves.
     pub(super) fn window_fps(&self) -> Option<f32> {
         let fps = (self.window_monitor())
-            .map(|m| m.config.animation.max_fps)
+            .map(|m| m.animation().max_fps)
             .filter(|fps| *fps > 0.0);
         // A setting's animation alone looks no smoother at more, and a
         // window may be as large as the monitor, which at a fast monitor's
@@ -320,8 +351,9 @@ impl Shell {
             settings::Response::Nothing => {}
             settings::Response::Redraw => self.redraw_window(),
             settings::Response::Change(change) => {
-                // The About area's switches hold while tonish runs, as the
-                // command line's do, and go to no file.
+                // The About area's switches, the game mode and Do not
+                // disturb hold while tonish runs, as the command line's and
+                // the messages' do, and go to no file.
                 let (session, change): (Vec<_>, Vec<_>) = change
                     .into_iter()
                     .partition(|(p, _)| p.starts_with("session."));
@@ -330,6 +362,16 @@ impl Shell {
                     match path {
                         "session.draw_always" => crate::about::set_draw_always(on),
                         "session.cpu_only" => crate::about::set_cpu_only(on),
+                        "session.gamemode" => {
+                            self.turn_gamemode(on, crate::gamemode::By::User);
+                        }
+                        "session.dnd" => {
+                            self.notifications_message(if on {
+                                crate::ipc::NotificationAction::DndOn
+                            } else {
+                                crate::ipc::NotificationAction::DndOff
+                            });
+                        }
                         _ => {}
                     }
                     self.redraw_window();

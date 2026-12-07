@@ -2,13 +2,14 @@
 //! where along its bar it hangs, its surface, its time, and the pointer on
 //! it, as `indicator.rs` does for the sound's indicator.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use engine::{Button, On, OutputId, Paint, SurfaceId, SurfaceSpec};
 use jiff::Zoned;
 use tracing::debug;
 
 use super::{Content, Extra, Piece, Shell};
+use crate::config::Rule;
 use crate::hud;
 use crate::icons::symbols::Symbols;
 use crate::ipc::{Action, NotificationAction};
@@ -17,10 +18,16 @@ use crate::widgets::Pen;
 use crate::widgets::notifications::column::{self, Column, Hang, Hit, Look};
 use crate::widgets::notifications::server::{self, Event, Notification, Reason, Urgency};
 use crate::widgets::notifications::{self as notes, NAME, Quiet, dnd, set_dnd};
+use crate::xdg;
 
 /// The most frames a second the column takes while only its time drains,
 /// which a thin line shows smoothly enough at.
 const DRAIN_FPS: f32 = 30.0;
+
+/// How long after a notification's sound no other plays: a burst, such as
+/// a mail client's as it fetches, would otherwise start a player for each,
+/// one over another.
+const SOUND_GAP: Duration = Duration::from_millis(500);
 
 impl Shell {
     /// Where a notification comes out: Hyprland's focused monitor where
@@ -39,9 +46,10 @@ impl Shell {
             .or(focused)
     }
 
-    /// Where the column hangs on monitor `output`: from the bar under the
-    /// bell, or from the middle of the monitor's first bar, or out of the
-    /// way of the open cards that cover that place.
+    /// Where the column hangs on monitor `output`: from the bar that holds
+    /// the bell, or else from the monitor's first bar, where
+    /// `notifications.from` says along it, or out of the way of the open
+    /// cards that cover that place.
     pub(super) fn column_hang(&self, output: OutputId) -> Option<Hang> {
         let hang = self.bar_hang(output)?;
         let below = self.column.as_ref().and_then(|c| c.below);
@@ -64,10 +72,8 @@ impl Shell {
         let place = self.place(output, surface, (look.width(), rest.max(1.0)))?;
         let edge = place.docks[0].edge;
         let (x, y) = place.spec.parent_at;
-        let middle = match bell {
-            Some(b) => edge.local((x as f32 + b.middle.0, y as f32 + b.middle.1)).0,
-            None => (edge.straight.0 + edge.straight.1) / 2.0,
-        };
+        let bell = bell.map(|b| edge.local((x as f32 + b.middle.0, y as f32 + b.middle.1)).0);
+        let middle = column::along(m.config.notifications.from, bell, edge.straight);
         Some(Hang::round(edge, middle, look, rest))
     }
 
@@ -79,7 +85,7 @@ impl Shell {
         let cards: Vec<_> = (self.every())
             .filter(|p| p.spec.parent.0 == output)
             .filter(|p| !p.closing() && !p.is_passive())
-            .map(liquid::Card::rect)
+            .map(liquid::Card::outline)
             .collect();
         hang.out_of_way(c.look(), c.rest(), &cards)
     }
@@ -122,12 +128,46 @@ impl Shell {
         }
     }
 
+    /// Whether notification `n` is refused: a low one where
+    /// `notifications.low` refuses those, by the settings of monitor
+    /// `output`, or with no monitor to come out on, by
+    /// [`Shell::last_low`].
+    fn refused(&self, n: &Notification, output: Option<OutputId>) -> bool {
+        let low = match output.and_then(|o| self.monitors.get(&o)) {
+            Some(m) => m.config.notifications.low,
+            None => self.last_low,
+        };
+        n.urgency == Urgency::Low && low == Rule::Never
+    }
+
     /// Whether notification `n` is kept quiet, going to the history and
-    /// the count alone, held back: one that isn't critical while Do not
-    /// disturb holds or a fullscreen window covers the monitor.
+    /// the count alone, held back, by the settings of monitor `output`: a
+    /// low one where `notifications.low` keeps those quiet, and any while
+    /// Do not disturb holds or a fullscreen window covers the monitor, as
+    /// `notifications.dnd` has them, which let a critical one through.
     fn kept_quiet(&self, n: &Notification, output: OutputId) -> bool {
-        let quiet = dnd(&Zoned::now()).is_some() || self.fullscreen.contains(&output);
-        quiet && n.urgency != Urgency::Critical
+        let Some(m) = self.monitors.get(&output) else {
+            return false;
+        };
+        let s = &m.config.notifications;
+        let fullscreen = s.dnd.fullscreen && self.fullscreen.contains(&output);
+        let quiet = dnd(&Zoned::now()).is_some() || fullscreen;
+        let through = s.dnd.critical && n.urgency == Urgency::Critical;
+        (s.low == Rule::Quietly && n.urgency == Urgency::Low) || (quiet && !through)
+    }
+
+    /// The column takes its monitor's settings as soon as they change,
+    /// rather than with the next notification.
+    pub(super) fn relook_column(&mut self) {
+        let Some(m) = (self.column.as_ref()).and_then(|c| self.monitors.get(&c.output)) else {
+            return;
+        };
+        let look = Look::new(&m.config, &m.animation());
+        self.fonts.choose(&m.config.font);
+        if let Some(c) = &mut self.column {
+            c.relook(look, &mut self.fonts);
+        }
+        self.column_resized();
     }
 
     /// Its surface changes with its depth at rest.
@@ -143,24 +183,45 @@ impl Shell {
         let now = Instant::now();
         for event in server::events() {
             match event {
-                Event::Came(id) => {
+                Event::Came { id, again } => {
                     let Some(n) = server::get(id) else {
                         continue;
                     };
                     let on = self.column.as_ref().map(|c| c.output);
-                    let Some(output) = on.or_else(|| self.column_monitor()) else {
+                    let output = on.or_else(|| self.column_monitor());
+                    // Closed as expired, since the spec's dismissed means
+                    // dismissed by the user, who never saw it. The close
+                    // goes out through the shell's thread and then the
+                    // server's, so zbus's thread has almost always sent
+                    // `Notify`'s reply, with the id the close names, by
+                    // then.
+                    if self.refused(&n, output) {
+                        debug!(app = %n.app, id, "notification refused");
+                        server::close(id, Reason::Expired);
+                        continue;
+                    }
+                    let Some(output) = output else {
                         server::shelve(id);
                         continue;
                     };
                     let shown = self.column.as_ref().is_some_and(|c| c.has(id));
+                    let panel = self.shows(Content::Widget(NAME));
+                    let quiet = !shown && self.kept_quiet(&n, output);
+                    // As it comes out, or into the bell's open panel, where
+                    // it is seen as it comes; not as it changes in place,
+                    // on the column or on the panel, which lists it already,
+                    // nor where it would be held back.
+                    if !shown && !(panel && again) && !quiet {
+                        self.ring(&n, output, now);
+                    }
                     // While the bell's panel shows, it lists any that come
                     // already, and they are seen there rather than held
                     // back.
-                    if !shown && self.shows(Content::Widget(NAME)) {
+                    if !shown && panel {
                         server::shelve(id);
                         continue;
                     }
-                    if !shown && self.kept_quiet(&n, output) {
+                    if quiet {
                         server::hold(id);
                         continue;
                     }
@@ -171,7 +232,7 @@ impl Shell {
                     if self.column.is_none() {
                         debug!(monitor = %hud::name(&m.output), "notifications shown");
                     }
-                    let look = Look::new(&m.config);
+                    let look = Look::new(&m.config, &m.animation());
                     self.fonts.choose(&m.config.font);
                     let column = self.column.get_or_insert_with(|| Column::new(output, look));
                     column.come(n, &mut self.fonts, now);
@@ -186,6 +247,22 @@ impl Shell {
         self.column_resized();
         self.column_aside();
         self.redraw_column();
+    }
+
+    /// Notification `n`'s sound, by the settings of monitor `output`,
+    /// unless one started less than [`SOUND_GAP`] before `now`.
+    fn ring(&mut self, n: &Notification, output: OutputId, now: Instant) {
+        if (self.last_sound).is_some_and(|at| now.saturating_duration_since(at) < SOUND_GAP) {
+            return;
+        }
+        let Some(m) = self.monitors.get(&output) else {
+            return;
+        };
+        let dirs = xdg::data_folders();
+        let own = notes::sound::playable(&m.config.notifications.sound, &dirs);
+        if notes::sound::play(&server::sounds(n, own), &n.app, &dirs) {
+            self.last_sound = Some(now);
+        }
     }
 
     /// Asked with every [`App::to_redraw`](engine::App::to_redraw): the
@@ -217,6 +294,26 @@ impl Shell {
             self.column_resized();
             self.redraw_column();
         }
+    }
+
+    /// When quiet hours next start or end, for the wake.
+    pub(super) fn plan_quiet(&mut self) {
+        let turn = notes::hours_turn_in(&Zoned::now());
+        self.quiet_due = turn.map(|d| Instant::now() + d);
+    }
+
+    /// Asked with every [`App::to_redraw`](engine::App::to_redraw): once
+    /// quiet hours start or end, Do not disturb is read, which turns it,
+    /// and the shell hears of that as of any other change of it.
+    pub(super) fn step_quiet(&mut self) {
+        if self.quiet_due.is_some_and(|due| due <= Instant::now()) {
+            dnd(&Zoned::now());
+            self.plan_quiet();
+        }
+    }
+
+    pub(super) fn quiet_due(&self) -> Option<Instant> {
+        self.quiet_due
     }
 
     /// When a section's time is next up.
@@ -380,8 +477,8 @@ impl Shell {
 
     // ── Messages ─────────────────────────────────────────────────────────────
 
-    /// The answer to `tonish msg notifications`. Its panel needs the bell
-    /// on a bar, but the rest answers without one.
+    /// The answer to `tonish msg notifications`, with the bell on a bar or
+    /// without.
     pub(super) fn notifications_message(&mut self, action: NotificationAction) -> String {
         let now = Zoned::now();
         let panel = |action| match action {
@@ -414,8 +511,31 @@ impl Shell {
                 set_dnd(None);
                 "ok"
             }
+            NotificationAction::Test => return self.send_test(),
         };
         self.redraw_widget(NAME);
         reply.into()
+    }
+
+    /// Sends the test notification, and says what became of it. It is
+    /// shown or held back at once rather than at the next nudge, so that
+    /// the answer can say which.
+    fn send_test(&mut self) -> String {
+        let id = match server::test() {
+            Ok(id) => id,
+            Err(why) => return format!("error: {why}"),
+        };
+        self.notifications_changed();
+        let held = server::get(id).is_some_and(|n| n.held);
+        // The open panel lists it rather than the column showing it. Being
+        // of normal urgency, it is held back by Do not disturb or else by a
+        // fullscreen window, and by nothing else.
+        match (held, dnd(&Zoned::now())) {
+            (false, _) if self.shows(Content::Widget(NAME)) => "sent to the open panel",
+            (false, _) => "sent",
+            (true, Some(_)) => "sent, but Do not disturb keeps it quiet",
+            (true, None) => "sent, but the fullscreen window keeps it quiet",
+        }
+        .into()
     }
 }

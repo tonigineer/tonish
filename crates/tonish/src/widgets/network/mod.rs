@@ -26,7 +26,7 @@ use jiff::Zoned;
 use renderer::{Point, Scene};
 
 use super::icon_badge;
-use super::sheet::{self, Sheet};
+use super::sheet::{self, Sheet, Turning};
 use super::{Fit, Pen, Pressed, Widget, grown};
 use crate::config;
 use crate::fonts::Family;
@@ -58,8 +58,7 @@ pub struct Network {
     /// the VPNs to be read again, since it opened, which it does once each
     /// time.
     opened: Cell<bool>,
-    /// The page before, while the one turned to slides in.
-    turned: Cell<Option<(Page, Instant)>>,
+    turned: Turning<Page>,
     /// The arcs the sonar lit at its last draw on the bar, `Some(None)` for
     /// a draw off Wi-Fi, and `None` before the first. A widget made again
     /// for new settings starts at `None`, and so sends no wave for a change
@@ -86,7 +85,8 @@ fn text_w(text: &str, size: f32) -> f32 {
 }
 
 /// Follows the network, the VPNs and Tailscale as `settings` say, the
-/// settings of a bar that holds the widget, while one does.
+/// settings of a bar that holds the widget or of the monitor a card shows
+/// its panel on, while either does.
 pub(crate) fn follow(settings: Option<&config::NetworkSettings>) {
     nm::follow(settings);
     vpn::follow(settings.is_some());
@@ -121,7 +121,7 @@ impl Network {
             label: settings.label && fit.orientation == Orientation::Horizontal,
             signal: settings.signal && fit.orientation == Orientation::Horizontal,
             opened: Cell::new(false),
-            turned: Cell::new(None),
+            turned: Turning::new(),
             lit: Cell::new(None),
             wave: Cell::new(None),
         }
@@ -354,7 +354,7 @@ impl Widget for Network {
     /// scrolled on each goes.
     fn panel_closed(&self) {
         self.opened.set(false);
-        self.turned.set(None);
+        self.turned.end();
         connection::closed();
         vpn::closed();
         tailscale::closed();
@@ -362,7 +362,7 @@ impl Widget for Network {
 
     /// A frame at a time while a page slides in.
     fn next_change(&self, _now: &Zoned) -> Option<Duration> {
-        self.turns().then_some(Duration::from_millis(12))
+        self.turned.turns().then_some(Duration::from_millis(12))
     }
 
     /// While the sonar's wave runs.

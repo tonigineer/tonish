@@ -10,14 +10,15 @@ use crate::scene::Point;
 /// A box with rounded corners, which with every radius at half its size is
 /// a circle, melted into an edge if `melt` is set, as for a [`Liquid`], with a
 /// circle cut out of it if `cut_radius` is above 0, as for a [`Fillet`],
-/// folded into an outline if `outline` is above 0, and only part of that
-/// outline kept if `sweep` is set, as for an [`Arc`]. One form for every
+/// folded into an outline if `outline` is above 0, and only part of it kept
+/// if `sweep` is set, as for an [`Arc`] and a [`Slice`]. One form for every
 /// shape keeps the shader free of branches per shape, so the GPU draws all
 /// the shapes between two texts with a single draw call.
 ///
 /// [`Liquid`]: super::Liquid
 /// [`Fillet`]: super::Fillet
 /// [`Arc`]: super::Arc
+/// [`Slice`]: super::Slice
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sdf {
     pub center: Point,
@@ -31,8 +32,10 @@ pub struct Sdf {
     pub cut: Point,
     pub cut_radius: f32,
     pub melt: Option<Melt>,
-    /// Applied after the outline's fold, so it needs `outline` above 0, and
-    /// every corner of the box round to `radii[0]`.
+    /// Applied after the outline's fold. With `outline` above 0, the part of
+    /// the outline kept ends round, which needs every corner of the box round
+    /// to `radii[0]`; without one, the part of the shape kept ends in straight
+    /// sides from the pivot.
     pub sweep: Option<Sweep>,
 }
 
@@ -60,47 +63,73 @@ impl Sdf {
             d = d.abs() - self.outline / 2.0;
         }
         match self.sweep {
-            Some(s) => swept(d, s, self.radii[0], self.outline, p),
+            Some(s) if self.outline > 0.0 => swept(d, s, self.radii[0], self.outline, p),
+            Some(s) => wedge(d, s, p),
             None => d,
         }
     }
 }
 
-/// The part of an outline an [`Arc`](super::Arc) keeps: from the angle
-/// `from` about `pivot`, `turn` radians clockwise. Angles are in radians,
-/// clockwise from three o'clock, since y grows downwards.
+/// The part of an outline an [`Arc`](super::Arc) keeps, or of a circle a
+/// [`Slice`](super::Slice) does: from the angle `from` about `pivot`, `turn`
+/// radians clockwise. Angles are in radians, clockwise from three o'clock,
+/// since y grows downwards.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sweep {
-    /// The centre of the round end that both of the arc's ends lie on.
+    /// Where a slice's sides meet, and an arc's the centre of the round end
+    /// that both of its ends lie on.
     pub pivot: Point,
     pub from: f32,
-    /// A whole turn or more keeps the whole outline.
+    /// A whole turn or more keeps all of it.
     pub turn: f32,
+}
+
+impl Sweep {
+    /// `p` in the frame of the sweep's middle, along it and to a side of it,
+    /// folded across it so that only the nearer end is measured, as Inigo
+    /// Quilez's arc does.
+    fn folded(self, p: Point) -> (f32, f32) {
+        let (sin, cos) = (self.from + self.turn / 2.0).sin_cos();
+        let (x, y) = (p.x - self.pivot.x, p.y - self.pivot.y);
+        (x * cos + y * sin, (y * cos - x * sin).abs())
+    }
 }
 
 /// `d`, the distance to an outline `width` wide of a box whose corners are
 /// round to `radius`, kept only within the sweep and ended round there.
 /// Exact only while both ends and the gap between them lie on the round
 /// end about the pivot: the rays from its centre are normal to it, so a
-/// point outside the sweep is nearest to one of the ends. It turns `p` into
-/// the frame of the sweep's middle and folds it across, as Inigo Quilez's
-/// arc does, so that only the nearer end is measured. The comparison is
+/// point outside the sweep is nearest to one of the ends. The comparison is
 /// strict so that a sweep of no turn is a dot rather than a line through
 /// the pivot.
 pub(super) fn swept(d: f32, s: Sweep, radius: f32, width: f32, p: Point) -> f32 {
     if s.turn >= TAU {
         return d;
     }
-    let half = s.turn / 2.0;
-    let (sin_m, cos_m) = (s.from + half).sin_cos();
-    let (x, y) = (p.x - s.pivot.x, p.y - s.pivot.y);
-    let along = x * cos_m + y * sin_m;
-    let side = (y * cos_m - x * sin_m).abs();
-    let (sin_h, cos_h) = half.sin_cos();
-    if cos_h * side < sin_h * along {
+    let (along, side) = s.folded(p);
+    let (sin, cos) = (s.turn / 2.0).sin_cos();
+    if cos * side < sin * along {
         d
     } else {
-        (along - radius * cos_h).hypot(side - radius * sin_h) - width / 2.0
+        (along - radius * cos).hypot(side - radius * sin) - width / 2.0
+    }
+}
+
+/// `d`, the distance to a shape, kept only within the sweep, between
+/// straight sides from its pivot. Behind the pivot, the pivot itself is the
+/// nearest of a side: measured to the side's line, which goes on past it, a
+/// narrow sweep would show again across the shape.
+pub(super) fn wedge(d: f32, s: Sweep, p: Point) -> f32 {
+    if s.turn >= TAU {
+        return d;
+    }
+    let (along, side) = s.folded(p);
+    let (sin, cos) = (s.turn / 2.0).sin_cos();
+    let out = side * cos - along * sin;
+    if along * cos + side * sin < 0.0 {
+        d.max(along.hypot(side).copysign(out))
+    } else {
+        d.max(out)
     }
 }
 

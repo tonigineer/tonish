@@ -9,8 +9,10 @@
 
 mod animation;
 mod check;
+mod gamemode;
 mod look;
 mod lua;
+mod nzxt;
 #[cfg(test)]
 mod tests;
 mod widgets;
@@ -22,8 +24,10 @@ use crate::profiles::DEFAULT as DEFAULT_PROFILE;
 
 pub use animation::*;
 pub use check::*;
+pub use gamemode::*;
 pub use look::*;
 pub use lua::*;
+pub use nzxt::*;
 pub use widgets::*;
 
 pub const DEFAULT: &str = include_str!("../../../../assets/default-config.luau");
@@ -43,10 +47,16 @@ pub struct Config {
     /// so that one number grows all of them, as the engine's zoom does.
     #[serde(deserialize_with = "scale")]
     pub scale: f32,
-    /// One width for the bar and every panel, so that the bar's line always
-    /// runs on round the panels that hang from it.
+    /// One width for the line round the bar, the frame and every panel, so
+    /// that the bar's line always runs on round the panels that hang from
+    /// it. The line lies outside what it borders, and adds to its size.
     #[serde(deserialize_with = "border")]
     pub border: f32,
+    /// The colour of that line, the scheme's outline where it has none of
+    /// its own, which [`Edges::line_color`](crate::hang::Edges::line_color)
+    /// resolves.
+    #[serde(deserialize_with = "paint")]
+    pub border_color: Paint,
     pub font: Font,
     pub theme: ThemeSetting,
     pub bar: Bar,
@@ -66,6 +76,9 @@ pub struct Config {
     pub network: NetworkSettings,
     pub bluetooth: BluetoothSettings,
     pub power: PowerSettings,
+    pub powermode: PowerModeSettings,
+    pub nzxt: NzxtSettings,
+    pub gamemode: GamemodeSettings,
     pub updates: UpdatesSettings,
     pub notifications: NotificationsSettings,
     pub spacer: Spacer,

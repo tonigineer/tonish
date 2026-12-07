@@ -29,9 +29,10 @@ pub struct Edge {
 /// The bar, as the card's surface draws it while the card is out, together
 /// with the card as one liquid, so that the two move as one and meet without
 /// a seam, which two surfaces drawn apart never quite do. The bar's own
-/// surface draws nothing meanwhile. A card too long for the bar stretches
-/// it: its ends run on along the edge until its sides are the card's, and
-/// draw back as the card folds or leaves.
+/// surface draws nothing meanwhile. The bar becomes a card longer than it, as
+/// [`Dock::island`] has it, and stretches to one that isn't the island, such
+/// as one a hand took by its grip: its ends run on along the edge until its
+/// sides are the card's, and draw back as the card folds or leaves.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bar {
     /// Along the edge, the bar's ends.
@@ -46,13 +47,42 @@ pub struct Bar {
     pub past: f32,
     /// How far its back is from the edge, across.
     pub thickness: f32,
-    /// What it hangs from, if it does: how far that is from the edge, short
-    /// of its back where a frame runs along the monitor's edge, and the
-    /// radius of the concave corners its back curves out into it with.
+    /// What it hangs from, if no gap keeps it off that: how far that is from
+    /// the edge, short of its back where a frame runs along the monitor's
+    /// edge, and the radius of the concave corners its back curves out into
+    /// it with, 0 where its own corners lie on it.
     pub hangs: Option<(f32, f32)>,
     /// The colour of those corners, where they belong to the frame, which
     /// may have its own.
     pub curves: Option<Rgba>,
+    /// Along the edge, how far its straight part runs on at each end past
+    /// its own, toward the edge across it there, while a card is in the
+    /// corner between the two: a bar shorter than its edge, the edge across
+    /// and the card would close off a pocket of wallpaper between them. Its
+    /// corner on the edge squares off over the first pixels, and its end
+    /// runs on from there. 0 at rest.
+    pub reach: (f32, f32),
+    /// Along the edge, where the edges across its ends are, as
+    /// [`Edge::across_end`] finds them, for a bar that hangs: as far as its
+    /// ends run on. An end that gets there runs on into that edge over its
+    /// line, one border wide, so that no line shows between the two. With
+    /// each, the radius of the frame's curve from what the bar hangs from
+    /// into it, and 0 without a frame.
+    pub sides: [Option<(f32, f32)>; 2],
+}
+
+impl Bar {
+    /// Along the edge, where its edge runs straight, between its corners.
+    pub fn straight(&self) -> (f32, f32) {
+        (self.ends.0 + self.rounded.0, self.ends.1 - self.rounded.1)
+    }
+
+    /// How far behind its edge its island starts: at what it hangs from, the
+    /// frame's inside or the monitor's edge, or at its own back where it
+    /// floats.
+    pub(super) fn behind(&self) -> f32 {
+        self.hangs.map_or(self.thickness, |(from, _)| from)
+    }
 }
 
 /// An edge a card can hang from, and where along it its middle may hang:
@@ -67,6 +97,11 @@ pub struct Dock {
     /// The edges across its start and its end, as [`Edge::across_end`]
     /// finds them.
     pub corners: [Option<Edge>; 2],
+    /// The card is longer than the bar, which becomes the card rather than
+    /// stretching to it with the card below: one shape, hung from what the
+    /// bar hangs from, or floating where a gap has the bar float, as
+    /// [`Pose::island`](super::Pose::island) has it.
+    pub island: bool,
 }
 
 /// How far apart two edges may end and still meet in a corner: round the
@@ -142,6 +177,12 @@ impl Edge {
             .min_by(|a, b| gap(b).total_cmp(&gap(a)))
     }
 
+    /// How far behind it the island of the bar it describes starts, as
+    /// [`Bar::behind`] has it, and 0 where it describes no bar.
+    pub(super) fn behind(&self) -> f32 {
+        self.bar.map_or(0.0, |s| s.behind())
+    }
+
     /// Moved `by` out toward the card.
     pub fn moved(&self, by: f32) -> Edge {
         let edge = match self.side {
@@ -195,11 +236,12 @@ impl Edge {
     }
 
     /// Where the middle of a card `half` its length and depth from it may
-    /// go: whole on the monitor, and no nearer the edge than where it
-    /// hangs.
-    pub fn keep(&self, (l, a): (f32, f32), (along, across): (f32, f32)) -> (f32, f32) {
+    /// go: whole on the monitor with its line `line` wide round it, and no
+    /// nearer the edge than where it hangs.
+    pub fn keep(&self, (l, a): (f32, f32), line: f32, (along, across): (f32, f32)) -> (f32, f32) {
+        let l = l + line;
         let along_max = (self.along_screen() - l).max(l);
-        let across_max = (self.across_screen() - a).max(a);
+        let across_max = (self.across_screen() - a - line).max(a);
         (along.clamp(l, along_max), across.clamp(a, across_max))
     }
 }
@@ -304,9 +346,9 @@ mod tests {
     fn the_card_stays_whole_on_the_monitor() {
         let f = bar();
         assert_eq!(
-            f.keep((140.0, 90.0), (0.0, 5000.0)),
+            f.keep((140.0, 90.0), 0.0, (0.0, 5000.0)),
             (140.0, 1080.0 - 44.0 - 90.0)
         );
-        assert_eq!(f.keep((140.0, 90.0), (900.0, 0.0)), (900.0, 90.0));
+        assert_eq!(f.keep((140.0, 90.0), 0.0, (900.0, 0.0)), (900.0, 90.0));
     }
 }

@@ -250,8 +250,31 @@ fn the_gpu_draws_bitmaps_where_the_cpu_does_between_other_shapes() {
             0.8,
         )));
         scene.shapes.push(random_shape(&mut dice, logical));
+        // As in the random scenes, where a shape the GPU has no form for
+        // sends the scene to the CPU.
+        scene
+            .shapes
+            .retain(|s| s.sdf().is_some() || s.pixels().is_some());
         gpu.assert_close(scale, &scene.shapes);
         // Again, from the texture the first frame left.
         gpu.assert_close(scale, &scene.shapes);
     }
+}
+
+/// Each shows its own pixels rather than the one before's, as an
+/// animation's frames, from one texture rather than one each, which the
+/// cache would keep long after the animation stopped.
+#[test]
+fn a_reel_s_pixmaps_take_turns_in_one_texture() {
+    let Some(mut gpu) = target((32, 24)) else {
+        return;
+    };
+    let reel = crate::shapes::Reel::new();
+    let at = crate::scene::Point::new(4.0, 4.0);
+    for colour in [[200, 40, 40, 255], [40, 80, 200, 255], [40, 200, 40, 128]] {
+        let pixmap = crate::shapes::Pixmap::in_reel(reel, (10, 6), colour.repeat(60));
+        let bitmap = crate::shapes::Bitmap::new(pixmap, at, 1.0, 1.0);
+        gpu.assert_close(1.0, &[Box::new(bitmap) as Box<dyn Shape>]);
+    }
+    assert_eq!(gpu.gpu.pixmaps.len(), 1);
 }

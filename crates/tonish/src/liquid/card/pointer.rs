@@ -92,8 +92,9 @@ impl Card {
         std::mem::take(&mut self.button_pressed) && self.on_button(at)
     }
 
+    /// Whether `at`, on the monitor, is on it, its line too.
     pub fn on_card(&self, at: (f32, f32)) -> bool {
-        let [p0, p1] = self.rect();
+        let [p0, p1] = self.outline();
         (p0.x..p1.x).contains(&at.0) && (p0.y..p1.y).contains(&at.1)
     }
 
@@ -149,7 +150,7 @@ impl Card {
             }
         }
         let half = self.pose().half(self.edge.side);
-        let (along, mut across) = self.edge.keep(half, (along, across));
+        let (along, mut across) = self.edge.keep(half, self.border, (along, across));
         if !self.out {
             // Pulled by the edge while the neck holds, less as it stretches.
             let hang = Pose::hanging(along, self.size, self.edge.side).across;

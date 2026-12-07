@@ -59,6 +59,7 @@ macro_rules! look_group {
                             zero: Some($crate::settings::areas::SHELLS),
                             fills: false,
                             corners: None,
+                            clock: false,
                         },
                     ),
                     get: |c| $crate::changes::Value::Number(f32::from(c.$w.look.font.weight)),

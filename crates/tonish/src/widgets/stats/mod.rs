@@ -5,20 +5,27 @@
 //! meter and its number, as the settings choose; on their panels, the same
 //! large with a graph of the last while, and what else there is to know,
 //! such as the cores, the load, the clocks, the temperature, the programs on
-//! the GPU and its power limit, and each drive with its filesystems.
+//! the GPU and its power limit, and each drive with its filesystems, which
+//! a press opens a chart of what it holds, and behind the disks' Activity
+//! the programs that read and write the most.
 //!
 //! What they show comes from the thread in `sample.rs`, as a reading,
-//! which the tests make up instead.
+//! which the tests make up instead, and what a drive holds from the one in
+//! `count.rs`.
 
 mod bar;
 mod card;
+mod chart;
+mod count;
 mod disks;
 mod gpus;
 #[cfg(test)]
 mod made_up;
 mod meter;
+mod pages;
 mod power;
 pub(crate) mod proc;
+mod programs;
 mod sample;
 
 use std::cell::{Cell, RefCell};
@@ -28,7 +35,7 @@ use jiff::Zoned;
 use renderer::{Point, Scene};
 
 use super::graph::{self, End, Zoom};
-use super::sheet::{inside, pair_graph};
+use super::sheet::{Turning, clip, inside, pair_graph};
 use super::{Fit, Pen, Pressed, Widget};
 use crate::config::{self, Label, Meter};
 use crate::fonts::Fonts;
@@ -115,6 +122,8 @@ pub struct Stats {
     shown: Cell<bool>,
     /// The panel's graph's.
     zoom: RefCell<Zoom>,
+    /// The disks' page before, while the one turned to slides in.
+    turned: Turning<pages::Page>,
 }
 
 /// What a press on the GPU panel's power limit lands on.
@@ -282,6 +291,7 @@ impl Stats {
             dragging: Cell::new(false),
             shown: Cell::new(false),
             zoom: RefCell::new(Zoom::new(kind.name(), graph as usize, sample, sample::KEPT)),
+            turned: Turning::new(),
         };
         out.measure(fit, fonts);
         out
@@ -573,14 +583,15 @@ fn no_disks(r: &DisksReading) -> bool {
     r.tried && r.filesystems.is_empty()
 }
 
-/// The GPU's name, as its readings have it while a widget on a bar follows
-/// them, and none otherwise.
+/// The GPU's name, as its readings have it while the widget, on a bar or
+/// in a card that shows its panel, follows them, and none otherwise.
 pub(crate) fn gpu_name() -> Option<String> {
     sample::gpu(0, End::Behind(0)).figures.map(|f| f.name)
 }
 
 /// Has the readings follow `system`, `gpu` and `disks`, the settings of the
-/// first bars that hold each widget, or rest for none.
+/// first bar that holds each widget, or else of the monitor a card shows its
+/// panel on, or rest for none.
 pub fn follow(
     system: Option<&config::SystemStats>,
     gpu: Option<&config::GpuStats>,
@@ -589,10 +600,14 @@ pub fn follow(
     sample::follow(system, gpu, disks);
 }
 
-/// Whether the drives or the filesystems listed changed since this was
-/// last asked, which the disks' open panel grows or shrinks with.
+/// Whether the drives or the filesystems listed, or the lines of what a
+/// drive holds, changed since this was last asked, which the disks' open
+/// panel grows or shrinks with.
 pub(crate) fn disks_changed() -> bool {
-    sample::disks_changed()
+    // Both asked, so that neither change waits for the next.
+    let listed = sample::disks_changed();
+    let counted = count::changed();
+    listed || counted
 }
 
 impl Widget for Stats {
@@ -643,13 +658,35 @@ impl Widget for Stats {
 
     /// A press on the graph's Live button has it follow now again. One on
     /// the GPU's power limit's track picks a limit there, and holds the
-    /// track for a drag; only Set sets it.
+    /// track for a drag; only Set sets it. One on a drive shows what it
+    /// holds, and one on a folder there goes into it; one on the disks'
+    /// Activity shows the programs that read and write the most.
     fn press_panel(&self, at: Point, [p0, _]: [Point; 2], button: engine::Button) -> Pressed {
         if button != engine::Button::Left {
             return Pressed::Nothing;
         }
         if self.on_live(at, p0) {
             self.zoom.borrow_mut().live();
+            return Pressed::Redraw;
+        }
+        if let Some(hit) = (self.kind == Kind::Disks)
+            .then(|| self.disks_hit(at, p0))
+            .flatten()
+        {
+            let before = pages::Page::now();
+            match hit {
+                card::DisksHit::Drive(drive) => count::start(&drive),
+                card::DisksHit::Programs => {
+                    count::stop();
+                    programs::show(true);
+                }
+                card::DisksHit::Back if matches!(before, pages::Page::Programs) => {
+                    programs::show(false);
+                }
+                card::DisksHit::Back => count::back(),
+                card::DisksHit::Enter(name) => count::enter(&name),
+            }
+            self.turned.start(before);
             return Pressed::Redraw;
         }
         match self.power_hit(at, p0) {
@@ -677,7 +714,9 @@ impl Widget for Stats {
     }
 
     fn pressable(&self, at: Point, [p0, _]: [Point; 2]) -> bool {
-        self.on_live(at, p0) || self.power_hit(at, p0).is_some()
+        self.on_live(at, p0)
+            || self.power_hit(at, p0).is_some()
+            || (self.kind == Kind::Disks && self.disks_hit(at, p0).is_some())
     }
 
     fn zoom_panel(&self, at: Point, [p0, _]: [Point; 2], notches: f32) -> bool {
@@ -689,14 +728,27 @@ impl Widget for Stats {
     }
 
     fn panel_moving(&self) -> bool {
-        self.zoom.borrow().moving()
+        self.zoom.borrow().moving() || self.turned.turns()
     }
 
+    /// The disks' panel opens on the drives again, and what a drive holds
+    /// is let go of.
     fn panel_closed(&self) {
         self.pending.set(None);
         self.dragging.set(false);
         self.shown.set(false);
         self.zoom.borrow_mut().reset();
+        if self.kind == Kind::Disks {
+            count::stop();
+            programs::show(false);
+            self.turned.end();
+        }
+    }
+
+    /// The disks', so that what a drive holds grows or shrinks with the card
+    /// as one page turns to the other.
+    fn draws_resize(&self) -> bool {
+        self.kind == Kind::Disks
     }
 
     fn draw_panel(
@@ -715,7 +767,15 @@ impl Widget for Stats {
         // The reading sliding out of the graph too, as the newest slides in.
         let window = self.zoom.borrow_mut().window(Instant::now());
         let reading = self.reading_to(window.places + 1, window.end);
+        // As the disks' card grows or shrinks, what it holds is cut to it.
+        let before = (self.kind == Kind::Disks).then(|| {
+            let fade = [0.0, 0.0, 0.0, self.grown(14.0)];
+            clip(scene, rect, fade)
+        });
         self.draw_card(scene, rect, fade, pen, (&reading, window), pointer);
+        if let Some(before) = before {
+            scene.set_window(before);
+        }
     }
 
     /// For the graphs' lit column.
@@ -724,12 +784,13 @@ impl Widget for Stats {
     }
 
     /// At every reading, and while its panel shows a graph that follows
-    /// now, as often as its graph slides. A window zoomed into the past
-    /// has its columns standing, so the panel is drawn at each reading
-    /// then, as the bar is; its times step a reading's width at a time
-    /// rather than glide.
+    /// now, or a drive being counted, as often as its graph slides. A
+    /// window zoomed into the past has its columns standing, so the panel
+    /// is drawn at each reading then, as the bar is; its times step a
+    /// reading's width at a time rather than glide.
     fn next_change(&self, _now: &Zoned) -> Option<Duration> {
-        let sliding = self.shown.get() && self.zoom.borrow().following();
+        let counting = self.kind == Kind::Disks && count::counting();
+        let sliding = self.shown.get() && (self.zoom.borrow().following() || counting);
         Some(if sliding {
             crate::widgets::graph::SLIDE_EVERY
         } else {

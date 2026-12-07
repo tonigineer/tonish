@@ -11,9 +11,11 @@ use super::*;
 use crate::icons::sets::IconSet;
 use crate::icons::symbols::IconStyle;
 use crate::looks::Look;
+use crate::motion::Spring;
 use crate::panel::Orientation;
 use crate::testing::{Folder, output};
 use crate::widgets::power::Entry;
+use crate::widgets::powermode::Mode as PowerMode;
 use crate::widgets::{KINDS, SPACER};
 
 fn settings(text: &str) -> Result<Config, String> {
@@ -45,6 +47,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
     let want = Config {
         scale: 1.0,
         border: 0.0,
+        border_color: Paint::Scheme,
         font: Font {
             family: "sans-serif".into(),
             size: 13.0,
@@ -99,6 +102,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
                 stiffness: 420.0,
                 damping: 0.32,
             },
+            pace: 1.0,
         },
         hud: Hud { show: true },
         hover: HoverLook {
@@ -168,6 +172,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             format: "{:%H:%M}".into(),
             panel: "{:%H:%M}\n{:%A, %-d %B %Y}".into(),
             hover: "{:%A, %-d %B %Y}".into(),
+            holidays: String::new(),
         },
         os: Os {
             capsule: false,
@@ -226,9 +231,35 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             capsule: false,
             look: look.clone(),
             serve: true,
+            from: NotificationsFrom::Bell,
             timeout: 5.0,
             shown: 3.0,
             history: 50.0,
+            low: Rule::Show,
+            width: 380.0,
+            lines: 2.0,
+            pictures: true,
+            time_left: NotificationsTimeLeft {
+                show: true,
+                look: TimeLeft::Edge,
+                color: Paint::Scheme,
+                strength: 45.0,
+                thickness: 1.0,
+                track: false,
+                drains: Drains::Start,
+                warn: false,
+            },
+            dnd: NotificationsDnd {
+                fullscreen: true,
+                critical: true,
+                morning: jiff::civil::Time::constant(8, 0, 0, 0),
+                hours: QuietHours {
+                    on: false,
+                    from: jiff::civil::Time::constant(22, 0, 0, 0),
+                    to: jiff::civil::Time::constant(7, 0, 0, 0),
+                },
+            },
+            sound: String::new(),
         },
         workspaces: WorkspacesSettings {
             capsule: false,
@@ -403,6 +434,75 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             lock: String::new(),
             logout: String::new(),
         },
+        powermode: PowerModeSettings {
+            capsule: false,
+            look: look.clone(),
+        },
+        nzxt: NzxtSettings {
+            capsule: false,
+            look: look.clone(),
+            sample: 2.0,
+            pictures: Vec::new(),
+            orientation: NzxtTurn::None,
+            control: true,
+            power_saver: nzxt_preset(
+                [
+                    [(20.0, 30.0), (40.0, 45.0), (50.0, 70.0), (55.0, 100.0)],
+                    [(40.0, 30.0), (70.0, 50.0), (85.0, 80.0), (95.0, 100.0)],
+                ],
+                [
+                    [(20.0, 20.0), (40.0, 30.0), (50.0, 60.0), (55.0, 100.0)],
+                    [(40.0, 20.0), (70.0, 40.0), (85.0, 70.0), (95.0, 100.0)],
+                ],
+                50.0,
+                (NzxtEffect::Breathing, &[0x3f8f5f], NzxtSpeed::Slower),
+            ),
+            balanced: nzxt_preset(
+                [
+                    [(20.0, 40.0), (35.0, 60.0), (45.0, 80.0), (55.0, 100.0)],
+                    [(30.0, 40.0), (60.0, 60.0), (75.0, 80.0), (90.0, 100.0)],
+                ],
+                [
+                    [(20.0, 25.0), (35.0, 40.0), (45.0, 70.0), (55.0, 100.0)],
+                    [(30.0, 25.0), (60.0, 45.0), (75.0, 75.0), (90.0, 100.0)],
+                ],
+                80.0,
+                (NzxtEffect::Fixed, &[0xffc40b], NzxtSpeed::Normal),
+            ),
+            performance: nzxt_preset(
+                [
+                    [(20.0, 60.0), (30.0, 75.0), (40.0, 90.0), (50.0, 100.0)],
+                    [(30.0, 60.0), (50.0, 75.0), (70.0, 90.0), (85.0, 100.0)],
+                ],
+                [
+                    [(20.0, 40.0), (30.0, 55.0), (40.0, 80.0), (50.0, 100.0)],
+                    [(30.0, 40.0), (50.0, 60.0), (70.0, 85.0), (85.0, 100.0)],
+                ],
+                100.0,
+                (NzxtEffect::Wave, &[0xe0362c, 0xff9f1c], NzxtSpeed::Faster),
+            ),
+        },
+        gamemode: GamemodeSettings {
+            capsule: false,
+            look: look.clone(),
+            power: Some(PowerMode::Performance),
+            nzxt: PowerMode::Performance,
+            dnd: true,
+            awake: true,
+            animations: Animations::Off,
+            speed: 2.0,
+            hyprland: GamemodeHyprland {
+                animations: true,
+                gaps: true,
+                borders: true,
+                rounding: true,
+                shadows: true,
+                blur: true,
+            },
+            games: true,
+            on_command: String::new(),
+            off_command: String::new(),
+        },
         controls: Controls {
             slider: Look::Soft,
             toggle: Look::Soft,
@@ -466,6 +566,7 @@ fn the_shipped_file_sets_every_setting() {
             "bar",
             "bluetooth",
             "border",
+            "border_color",
             "brightness",
             "clock",
             "controls",
@@ -473,6 +574,7 @@ fn the_shipped_file_sets_every_setting() {
             "disks",
             "font",
             "frame",
+            "gamemode",
             "gpu",
             "hover",
             "hud",
@@ -482,9 +584,11 @@ fn the_shipped_file_sets_every_setting() {
             "net",
             "network",
             "notifications",
+            "nzxt",
             "os",
             "panel",
             "power",
+            "powermode",
             "scale",
             "sound",
             "spacer",
@@ -548,6 +652,43 @@ fn the_shipped_file_sets_every_setting() {
         "look",
     ];
     assert_eq!(keys(&shipped.get("power").unwrap()), power);
+    let nzxt = [
+        "balanced",
+        "capsule",
+        "control",
+        "look",
+        "orientation",
+        "performance",
+        "pictures",
+        "power_saver",
+        "sample",
+    ];
+    assert_eq!(keys(&shipped.get("nzxt").unwrap()), nzxt);
+    let gamemode = [
+        "animations",
+        "awake",
+        "capsule",
+        "dnd",
+        "games",
+        "hyprland",
+        "look",
+        "nzxt",
+        "off_command",
+        "on_command",
+        "power",
+        "speed",
+    ];
+    let shipped_gamemode: Table = shipped.get("gamemode").unwrap();
+    assert_eq!(keys(&shipped_gamemode), gamemode);
+    let hyprland = [
+        "animations",
+        "blur",
+        "borders",
+        "gaps",
+        "rounding",
+        "shadows",
+    ];
+    assert_eq!(keys(&shipped_gamemode.get("hyprland").unwrap()), hyprland);
     let launcher: Table = shipped.get("launcher").unwrap();
     let looks = [
         "accept",
@@ -669,6 +810,38 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&shipped.get("sound").unwrap()), sound);
     let font = ["family", "size", "weight"];
     assert_eq!(keys(&shipped.get("font").unwrap()), font);
+    let notifications: Table = shipped.get("notifications").unwrap();
+    let showing = [
+        "capsule",
+        "dnd",
+        "from",
+        "history",
+        "lines",
+        "look",
+        "low",
+        "pictures",
+        "serve",
+        "shown",
+        "sound",
+        "time_left",
+        "timeout",
+        "width",
+    ];
+    assert_eq!(keys(&notifications), showing);
+    let time_left = [
+        "color",
+        "drains",
+        "look",
+        "show",
+        "strength",
+        "thickness",
+        "track",
+        "warn",
+    ];
+    assert_eq!(keys(&notifications.get("time_left").unwrap()), time_left);
+    let dnd: Table = notifications.get("dnd").unwrap();
+    assert_eq!(keys(&dnd), ["critical", "fullscreen", "hours", "morning"]);
+    assert_eq!(keys(&dnd.get("hours").unwrap()), ["from", "on", "to"]);
     for kind in KINDS.iter().filter(|k| k.name != SPACER) {
         let section: Table = shipped.get(kind.name).unwrap();
         let look: Table = section.get("look").unwrap();
@@ -679,7 +852,7 @@ fn the_shipped_file_sets_every_setting() {
         let icons = ["set", "style"];
         assert_eq!(keys(&look.get("icons").unwrap()), icons, "{}", kind.name);
     }
-    let clock = ["capsule", "format", "hover", "look", "panel"];
+    let clock = ["capsule", "format", "holidays", "hover", "look", "panel"];
     assert_eq!(keys(&shipped.get("clock").unwrap()), clock);
     let controls = ["choice", "slider", "toggle"];
     assert_eq!(keys(&shipped.get("controls").unwrap()), controls);
@@ -851,6 +1024,38 @@ fn the_types_name_every_setting_and_constant() {
     }
     for (constant, value) in ROOM {
         assert!(TYPES.contains(&format!("{constant}: Room")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in TURN {
+        assert!(TYPES.contains(&format!("{constant}: Turn")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in HOLD {
+        assert!(TYPES.contains(&format!("{constant}: Hold")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in PRESET {
+        assert!(TYPES.contains(&format!("{constant}: Preset")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in ANIMATIONS {
+        assert!(TYPES.contains(&format!("{constant}: Animations")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in FROM {
+        assert!(TYPES.contains(&format!("{constant}: From")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in RULE {
+        assert!(TYPES.contains(&format!("{constant}: Rule")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in TIME_LEFT {
+        assert!(TYPES.contains(&format!("{constant}: TimeLeft")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
+    for (constant, value) in DRAINS {
+        assert!(TYPES.contains(&format!("{constant}: Drains")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
     // The shell's, which a widget's look takes besides the sets and styles.
@@ -1129,6 +1334,26 @@ fn the_colour_past_100_takes_a_role_or_a_colour_of_its_own() {
     );
 }
 
+/// The scheme's outline unless it names another of the scheme's colours
+/// or one of its own, with an opacity of its own too.
+#[test]
+fn a_border_colour_is_the_scheme_s_outline_a_role_or_its_own() {
+    let color = |text: &str| {
+        settings(&format!("return {{ border_color = {text:?} }}")).map(|c| c.border_color)
+    };
+    assert_eq!(color("scheme"), Ok(Paint::Scheme));
+    assert_eq!(color("accent"), Ok(Paint::Role(Role::Accent)));
+    let own = Rgba {
+        r: 0xff,
+        g: 0xc4,
+        b: 0x0b,
+        a: 0x80,
+    };
+    assert_eq!(color("#ffc40b80"), Ok(Paint::Own(own)));
+    let err = color("gold").unwrap_err();
+    assert!(err.starts_with("config.luau: border_color: "), "{err}");
+}
+
 #[test]
 fn every_outside_5_to_720_is_an_error_naming_it() {
     for every in ["4", "721"] {
@@ -1213,6 +1438,220 @@ fn the_update_s_run_and_end_and_the_terminal_s_size_take_their_constants() {
     }
 }
 
+/// Setting `rest` of the balanced NZXT preset, as Luau, and the error it
+/// is, which names the setting.
+fn nzxt_error(rest: &str, setting: &str) -> String {
+    let text = format!("return {{ nzxt = {{ balanced = {{ {rest} }} }} }}");
+    let err = settings(&text).unwrap_err();
+    let named = format!("config.luau: nzxt.balanced.{setting}: ");
+    assert!(err.starts_with(&named), "{err}");
+    err
+}
+
+#[test]
+fn a_curve_with_falling_temperatures_is_an_error() {
+    let rising = "pump = { source = Source.Cpu, liquid = { {20, 40}, {40, 60} }, cpu = { {30, 40}, {90, 100} } }";
+    let text = format!("return {{ nzxt = {{ balanced = {{ {rising} }} }} }}");
+    let pump = settings(&text).unwrap().nzxt.balanced.pump;
+    assert_eq!(pump.source, NzxtSource::Cpu);
+    assert_eq!(pump.running(), [(30.0, 40.0), (90.0, 100.0)]);
+    let falling = "fan = { source = Source.Liquid, liquid = { {20, 40}, {40, 60}, {35, 80} }, cpu = { {30, 40}, {90, 100} } }";
+    let err = nzxt_error(falling, "fan.liquid");
+    assert!(
+        err.contains("liquid's temperatures don't rise at its point 3, 35 °C"),
+        "{err}"
+    );
+    let twice = "fan = { source = Source.Liquid, liquid = { {20, 40}, {40, 60} }, cpu = { {30, 40}, {30, 100} } }";
+    let err = nzxt_error(twice, "fan.cpu");
+    assert!(
+        err.contains("cpu's temperatures don't rise at its point 2"),
+        "{err}"
+    );
+}
+
+/// 20 to 59 °C on the liquid, where the Kraken runs at full from 59, and
+/// 20 to 100 °C on the CPU; 0 to 100 % but for the pump, which never
+/// runs under 20 %; and 2 to 8 points.
+#[test]
+fn a_curve_outside_its_source_s_range_is_an_error() {
+    let curves = |liquid: &str, cpu: &str| {
+        format!("fan = {{ source = Source.Liquid, liquid = {{ {liquid} }}, cpu = {{ {cpu} }} }}")
+    };
+    let err = nzxt_error(
+        &curves("{20, 40}, {65, 100}", "{30, 40}, {90, 100}"),
+        "fan.liquid",
+    );
+    assert!(
+        err.contains("point 2 is at 65 °C, not within 20 to 59"),
+        "{err}"
+    );
+    let err = nzxt_error(
+        &curves("{20, 40}, {55, 100}", "{10, 40}, {90, 100}"),
+        "fan.cpu",
+    );
+    assert!(
+        err.contains("point 1 is at 10 °C, not within 20 to 100"),
+        "{err}"
+    );
+    let err = nzxt_error(
+        &curves("{20, 40}, {55, 120}", "{30, 40}, {90, 100}"),
+        "fan.liquid",
+    );
+    assert!(err.contains("sets 120 %, not within 0 to 100"), "{err}");
+    let err = nzxt_error(&curves("{20, 40}", "{30, 40}, {90, 100}"), "fan.liquid");
+    assert!(err.contains("liquid has 1 points, not 2 to 8"), "{err}");
+    let nine = (0..9)
+        .map(|k| format!("{{{}, 50}}", 20 + 4 * k))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let err = nzxt_error(&curves("{20, 40}, {55, 100}", &nine), "fan.cpu");
+    assert!(err.contains("cpu has 9 points, not 2 to 8"), "{err}");
+    let low = "pump = { source = Source.Liquid, liquid = { {20, 10}, {55, 100} }, cpu = { {30, 40}, {90, 100} } }";
+    let err = nzxt_error(low, "pump");
+    assert!(
+        err.contains("liquid's point 1 runs the pump under 20 %"),
+        "{err}"
+    );
+}
+
+/// As many as the effect takes; an effect that takes none keeps them
+/// for the next.
+#[test]
+fn an_effect_given_too_many_colours_is_an_error() {
+    let lighting = |effect: &str, colors: &str| {
+        format!(
+            "lighting = {{ effect = Lighting.{effect}, colors = {{ {colors} }}, speed = Speed.Normal }}"
+        )
+    };
+    let two = r##""#e0362c", "#ff9f1c""##;
+    let err = nzxt_error(&lighting("Fixed", two), "lighting");
+    assert!(err.contains("fixed takes 1 colour at most, not 2"), "{err}");
+    let text = format!(
+        "return {{ nzxt = {{ balanced = {{ {} }} }} }}",
+        lighting("Wave", two)
+    );
+    assert_eq!(
+        settings(&text).unwrap().nzxt.balanced.lighting.colors.len(),
+        2
+    );
+    let text = format!(
+        "return {{ nzxt = {{ balanced = {{ {} }} }} }}",
+        lighting("Rainbow", two)
+    );
+    let rainbow = settings(&text).unwrap().nzxt.balanced.lighting;
+    assert_eq!(
+        (rainbow.effect, rainbow.colors.len()),
+        (NzxtEffect::Rainbow, 2)
+    );
+    let nine = [r##""#112233""##; 9].join(", ");
+    let err = nzxt_error(&lighting("Wave", &nine), "lighting.colors");
+    assert!(err.contains("colors has 9 colours, not 1 to 8"), "{err}");
+    let err = nzxt_error(&lighting("Fixed", ""), "lighting.colors");
+    assert!(err.contains("colors has 0 colours, not 1 to 8"), "{err}");
+}
+
+/// Each constant of the NZXT presets reads as its value, and the
+/// numbers outside their ranges are errors naming them.
+#[test]
+fn the_nzxt_settings_read_their_constants_and_ranges() {
+    let sources = [NzxtSource::Liquid, NzxtSource::Cpu];
+    for ((constant, _), source) in SOURCE.into_iter().zip(sources) {
+        let text = format!(
+            "return {{ nzxt = {{ performance = {{ fan = {{ source = Source.{constant} }} }} }} }}"
+        );
+        assert_eq!(settings(&text).unwrap().nzxt.performance.fan.source, source);
+    }
+    assert_eq!(TURN.len(), NzxtTurn::ALL.len());
+    for ((constant, value), turn) in TURN.into_iter().zip(NzxtTurn::ALL) {
+        assert_eq!(turn.value(), value);
+        let text = format!("return {{ nzxt = {{ orientation = Turn.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().nzxt.orientation, turn);
+    }
+    let quarters = NzxtTurn::ALL.map(NzxtTurn::quarters);
+    assert_eq!(quarters, [0, 1, 2, 3], "clockwise");
+    let shows = [NzxtShows::Liquid, NzxtShows::Black, NzxtShows::Picture];
+    assert_eq!(SCREEN.len(), shows.len());
+    for ((constant, _), show) in SCREEN.into_iter().zip(shows) {
+        let text = format!(
+            "return {{ nzxt = {{ performance = {{ screen = {{ show = Screen.{constant} }} }} }} }}"
+        );
+        assert_eq!(settings(&text).unwrap().nzxt.performance.screen.show, show);
+    }
+    assert_eq!(LIGHTING.len(), NzxtEffect::ALL.len());
+    for ((constant, value), effect) in LIGHTING.into_iter().zip(NzxtEffect::ALL) {
+        assert_eq!(effect.value(), value);
+        let text = format!(
+            "return {{ nzxt = {{ performance = {{ lighting = {{ effect = Lighting.{constant}, colors = {{ \"#ffffff\" }} }} }} }} }}"
+        );
+        assert_eq!(
+            settings(&text).unwrap().nzxt.performance.lighting.effect,
+            effect
+        );
+    }
+    assert_eq!(SPEED.len(), NzxtSpeed::ALL.len());
+    for ((constant, value), speed) in SPEED.into_iter().zip(NzxtSpeed::ALL) {
+        assert_eq!(speed.value(), value);
+        let text = format!(
+            "return {{ nzxt = {{ performance = {{ lighting = {{ speed = Speed.{constant} }} }} }} }}"
+        );
+        assert_eq!(
+            settings(&text).unwrap().nzxt.performance.lighting.speed,
+            speed
+        );
+    }
+    for (text, setting) in [
+        ("return { nzxt = { sample = 0.2 } }", "nzxt.sample"),
+        (
+            "return { nzxt = { orientation = 270 } }",
+            "nzxt.orientation",
+        ),
+        (
+            "return { nzxt = { power_saver = { screen = { brightness = 120 } } } }",
+            "nzxt.power_saver.screen.brightness",
+        ),
+    ] {
+        let err = settings(text).unwrap_err();
+        assert!(
+            err.starts_with(&format!("config.luau: {setting}: ")),
+            "{err}"
+        );
+    }
+}
+
+/// Files in the order written, each as it is written, which a preset's
+/// screen names in the same words.
+#[test]
+fn nzxt_pictures_is_a_list_of_files() {
+    let text = r#"return { nzxt = {
+        pictures = { "~/Pictures/b.gif", "walls/a.png" },
+        balanced = { screen = { show = Screen.Picture, picture = "walls/a.png" } },
+    } }"#;
+    let nzxt = settings(text).unwrap().nzxt;
+    assert_eq!(nzxt.pictures, ["~/Pictures/b.gif", "walls/a.png"]);
+    assert_eq!(nzxt.balanced.screen.picture, nzxt.pictures[1]);
+    let err = settings(r#"return { nzxt = { pictures = "~/Pictures" } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: nzxt.pictures: "), "{err}");
+}
+
+/// The settings' window shows a cell for every one, and keeps to a page.
+#[test]
+fn a_list_of_more_than_64_pictures_is_refused() {
+    let list = |n: usize| {
+        let files: Vec<String> = (0..n).map(|i| format!("\"{i}.png\"")).collect();
+        format!(
+            "return {{ nzxt = {{ pictures = {{ {} }} }} }}",
+            files.join(", ")
+        )
+    };
+    assert_eq!(
+        settings(&list(MOST_PICTURES)).unwrap().nzxt.pictures.len(),
+        64
+    );
+    let err = settings(&list(MOST_PICTURES + 1)).unwrap_err();
+    assert!(err.starts_with("config.luau: nzxt.pictures: "), "{err}");
+    assert!(err.contains("pictures has 65 files, more than 64"), "{err}");
+}
+
 #[test]
 fn a_palette_of_more_than_12_or_of_no_colour_is_an_error() {
     let text = r##"return { theme = { palette = { "#112233", "#445566ff" } } }"##;
@@ -1247,6 +1686,62 @@ fn the_room_is_one_of_its_constants() {
     let err = settings(r#"return { launcher = { room = "all" } }"#).unwrap_err();
     assert!(err.starts_with("config.luau: launcher.room: "), "{err}");
     assert!(err.contains("`over`, `rest`, `part`"), "{err}");
+}
+
+#[test]
+fn the_game_mode_s_hold_and_preset_are_each_one_of_their_constants() {
+    let holds = [
+        None,
+        Some(PowerMode::PowerSaver),
+        Some(PowerMode::Performance),
+    ];
+    assert_eq!(HOLD.len(), holds.len());
+    for ((constant, _), hold) in HOLD.into_iter().zip(holds) {
+        let text = format!("return {{ gamemode = {{ power = Hold.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().gamemode.power, hold);
+    }
+    let presets = [
+        PowerMode::PowerSaver,
+        PowerMode::Balanced,
+        PowerMode::Performance,
+    ];
+    assert_eq!(PRESET.len(), presets.len());
+    for ((constant, _), preset) in PRESET.into_iter().zip(presets) {
+        let text = format!("return {{ gamemode = {{ nzxt = Preset.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().gamemode.nzxt, preset);
+    }
+    // power-profiles-daemon holds no balanced, which reads as a preset's.
+    let err = settings(r#"return { gamemode = { power = "balanced" } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: gamemode.power: "), "{err}");
+    assert!(err.contains("holds no balanced"), "{err}");
+    let err = settings(r#"return { gamemode = { nzxt = "off" } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: gamemode.nzxt: "), "{err}");
+    assert!(err.contains("\"off\" is no preset"), "{err}");
+}
+
+#[test]
+fn every_choice_of_the_game_mode_s_animations_has_a_constant() {
+    let choices = [Animations::AsSet, Animations::Faster, Animations::Off];
+    assert_eq!(ANIMATIONS.len(), choices.len());
+    for ((constant, _), choice) in ANIMATIONS.into_iter().zip(choices) {
+        let text = format!("return {{ gamemode = {{ animations = Animations.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().gamemode.animations, choice);
+    }
+}
+
+#[test]
+fn the_game_mode_s_speed_runs_from_1_to_4() {
+    for speed in [1.0, 2.5, 4.0] {
+        let text = format!("return {{ gamemode = {{ speed = {speed} }} }}");
+        assert_eq!(settings(&text).unwrap().gamemode.speed, speed);
+    }
+    for speed in ["0.5", "4.5"] {
+        let text = format!("return {{ gamemode = {{ speed = {speed} }} }}");
+        let err = settings(&text).unwrap_err();
+        assert!(err.starts_with("config.luau: gamemode.speed: "), "{err}");
+        let outside = format!("speed {speed} is outside 1 to 4");
+        assert!(err.contains(&outside), "{err}");
+    }
 }
 
 #[test]
@@ -1442,6 +1937,69 @@ fn a_motion_set_in_part_keeps_the_shipped_rest() {
     assert_eq!(config.animation.popout.damping, 0.3);
     assert_eq!(config.animation.popout.stiffness, shipped.popout.stiffness);
     assert_eq!(config.animation.ripples, shipped.ripples);
+}
+
+/// Each spring takes steps as many times shorter as it plays faster, so
+/// that the motions differ and the steps' error doesn't: at every step,
+/// the faster one is where the shipped one is after twice the time, bounce
+/// and all.
+#[test]
+fn faster_plays_the_same_motion_in_less_time() {
+    let shipped = Config::default().animation;
+    let faster = shipped.faster(2.0);
+    let aimed = |m: Motion| {
+        let mut s = Spring::new(0.0);
+        s.aim(1.0, m.stiffness, m.damping);
+        s
+    };
+    let (mut slow, mut fast) = (aimed(shipped.popout), aimed(faster.popout));
+    for i in 0..1000 {
+        slow.step(0.001);
+        fast.step(0.0005);
+        assert!(
+            (slow.value - fast.value).abs() < 1e-3,
+            "step {i}: {slow:?} {fast:?}"
+        );
+    }
+    assert!(fast.settled());
+    // A kick is a speed, and the waves' time a time.
+    assert_eq!(faster.detaching.kick, 2.0 * shipped.detaching.kick);
+    assert_eq!(faster.attaching.kick, 2.0 * shipped.attaching.kick);
+    assert_eq!(faster.ripples.duration, shipped.ripples.duration / 2.0);
+    assert_eq!(faster.max_fps, shipped.max_fps);
+}
+
+#[test]
+fn faster_by_1_changes_nothing() {
+    let shipped = Config::default().animation;
+    assert_eq!(shipped.faster(1.0), shipped);
+}
+
+/// Every spring jumps, and what only moves, such as how far a panel is
+/// pulled before it breaks off, stays as set.
+#[test]
+fn still_leaves_no_wobble_ripples_or_kicks() {
+    let shipped = Config::default().animation;
+    let still = shipped.still();
+    let springs = [
+        still.popout,
+        still.fold,
+        still.drag,
+        still.attaching.motion(),
+        still.wobble.motion(),
+        still.ripples.motion(),
+        still.paced(shipped.popout),
+    ];
+    assert!(
+        springs.iter().all(|m| m.stiffness == f32::INFINITY),
+        "{springs:?}"
+    );
+    assert_eq!(still.wobble.amount, 0.0);
+    assert_eq!((still.ripples.height, still.ripples.duration), (0.0, 0.0));
+    assert_eq!((still.detaching.kick, still.attaching.kick), (0.0, 0.0));
+    assert_eq!(still.kick(200.0), 0.0);
+    assert_eq!(still.detaching.distance, shipped.detaching.distance);
+    assert_eq!(still.max_fps, shipped.max_fps);
 }
 
 /// `config.luau` runs again in each profile, with its name, so that a file
@@ -1811,6 +2369,10 @@ fn notifications_numbers_outside_their_ranges_are_errors_naming_them() {
         ("shown", "6", "1 to 5"),
         ("history", "-1", "0 to 200"),
         ("history", "201", "0 to 200"),
+        ("width", "290", "300 to 520"),
+        ("width", "530", "300 to 520"),
+        ("lines", "0", "1 to 6"),
+        ("lines", "7", "1 to 6"),
     ] {
         let text = format!("return {{ notifications = {{ {key} = {value} }} }}");
         let err = settings(&text).unwrap_err();
@@ -1819,9 +2381,166 @@ fn notifications_numbers_outside_their_ranges_are_errors_naming_them() {
         let outside = format!("{key} {value} is outside {range}");
         assert!(err.contains(&outside), "{err}");
     }
-    let text = "return { notifications = { timeout = 1, shown = 2.4, history = 0 } }";
+    let text = "return { notifications = { timeout = 1, shown = 2.4, history = 0, lines = 3.6 } }";
     let n = settings(text).unwrap().notifications;
-    assert_eq!((n.timeout, n.shown, n.history), (1.0, 2.0, 0.0));
+    assert_eq!(
+        (n.timeout, n.shown, n.history, n.lines),
+        (1.0, 2.0, 0.0, 4.0)
+    );
+}
+
+#[test]
+fn every_place_to_come_out_from_and_rule_has_a_constant() {
+    let places = [
+        NotificationsFrom::Bell,
+        NotificationsFrom::Middle,
+        NotificationsFrom::Start,
+        NotificationsFrom::End,
+    ];
+    assert_eq!(FROM.len(), places.len());
+    for ((constant, _), from) in FROM.into_iter().zip(places) {
+        let text = format!("return {{ notifications = {{ from = From.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().notifications.from, from);
+    }
+    let rules = [Rule::Show, Rule::Quietly, Rule::Never];
+    assert_eq!(RULE.len(), rules.len());
+    for ((constant, _), rule) in RULE.into_iter().zip(rules) {
+        let text = format!("return {{ notifications = {{ low = Rule.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().notifications.low, rule);
+    }
+}
+
+#[test]
+fn every_time_left_look_and_drain_has_a_constant() {
+    let looks = [
+        TimeLeft::Line,
+        TimeLeft::Pill,
+        TimeLeft::Edge,
+        TimeLeft::Soft,
+        TimeLeft::Glow,
+        TimeLeft::Rim,
+    ];
+    let time_left = |text: &str| {
+        let text = format!("return {{ notifications = {{ time_left = {{ {text} }} }} }}");
+        settings(&text).unwrap().notifications.time_left
+    };
+    assert_eq!(TIME_LEFT.len(), looks.len());
+    for ((constant, _), look) in TIME_LEFT.into_iter().zip(looks) {
+        assert_eq!(time_left(&format!("look = TimeLeft.{constant}")).look, look);
+    }
+    let drains = [Drains::Start, Drains::Middle, Drains::End];
+    assert_eq!(DRAINS.len(), drains.len());
+    for ((constant, _), drain) in DRAINS.into_iter().zip(drains) {
+        assert_eq!(
+            time_left(&format!("drains = Drains.{constant}")).drains,
+            drain
+        );
+    }
+}
+
+/// Each of its settings read, those left out as shipped, and its numbers
+/// outside their ranges errors naming them; a switch in its place is an
+/// error too.
+#[test]
+fn time_left_is_a_table_with_its_ranges() {
+    let text = "return { notifications = { time_left = { show = false, look = TimeLeft.Glow, \
+        color = \"good\", strength = 10, thickness = 3, track = true, \
+        drains = Drains.Middle, warn = true } } }";
+    assert_eq!(
+        settings(text).unwrap().notifications.time_left,
+        NotificationsTimeLeft {
+            show: false,
+            look: TimeLeft::Glow,
+            color: Paint::Role(Role::Good),
+            strength: 10.0,
+            thickness: 3.0,
+            track: true,
+            drains: Drains::Middle,
+            warn: true,
+        }
+    );
+    let text = "return { notifications = { time_left = { thickness = 0.5, strength = 100 } } }";
+    assert_eq!(
+        settings(text).unwrap().notifications.time_left,
+        NotificationsTimeLeft {
+            thickness: 0.5,
+            strength: 100.0,
+            ..Config::default().notifications.time_left
+        }
+    );
+    for (key, value, range) in [
+        ("strength", "9", "10 to 100"),
+        ("strength", "101", "10 to 100"),
+        ("thickness", "0.4", "0.5 to 3"),
+        ("thickness", "3.5", "0.5 to 3"),
+    ] {
+        let text = format!("return {{ notifications = {{ time_left = {{ {key} = {value} }} }} }}");
+        let err = settings(&text).unwrap_err();
+        let at = format!("config.luau: notifications.time_left.{key}: ");
+        assert!(err.starts_with(&at), "{err}");
+        assert!(
+            err.contains(&format!("{key} {value} is outside {range}")),
+            "{err}"
+        );
+    }
+    let err = settings("return { notifications = { time_left = true } }").unwrap_err();
+    assert!(
+        err.starts_with("config.luau: notifications.time_left: "),
+        "{err}"
+    );
+}
+
+/// An hour before ten may leave out its 0; anything else names the
+/// setting and the form it takes.
+#[test]
+fn a_time_is_read_as_hh_mm_and_named_when_wrong() {
+    let morning = |text: &str| {
+        let text = format!("return {{ notifications = {{ dnd = {{ morning = {text} }} }} }}");
+        settings(&text).map(|c| c.notifications.dnd.morning)
+    };
+    let time = |h, m| jiff::civil::Time::constant(h, m, 0, 0);
+    assert_eq!(morning("\"06:30\""), Ok(time(6, 30)));
+    assert_eq!(morning("\"6:30\""), Ok(time(6, 30)));
+    assert_eq!(morning("\"23:59\""), Ok(time(23, 59)));
+    assert_eq!(morning("\"00:00\""), Ok(time(0, 0)));
+    for wrong in [
+        "8", "08", "24:00", "08:60", "08:5", "008:00", "8:00 am", "-1:00", "",
+    ] {
+        let err = morning(&format!("\"{wrong}\"")).unwrap_err();
+        assert!(
+            err.starts_with("config.luau: notifications.dnd.morning: "),
+            "{err}"
+        );
+        let says = format!("\"{wrong}\" is no time of day: use \"HH:MM\"");
+        assert!(err.contains(&says), "{err}");
+    }
+    let err = morning("8").unwrap_err();
+    assert!(
+        err.starts_with("config.luau: notifications.dnd.morning: "),
+        "{err}"
+    );
+}
+
+/// Each end as Do not disturb's morning is read, and an end left out as
+/// shipped.
+#[test]
+fn quiet_hours_read_each_end_as_hh_mm() {
+    let hours = |text: &str| {
+        let text = format!("return {{ notifications = {{ dnd = {{ hours = {text} }} }} }}");
+        settings(&text).map(|c| c.notifications.dnd.hours)
+    };
+    let time = |h, m| jiff::civil::Time::constant(h, m, 0, 0);
+    let late = QuietHours {
+        on: true,
+        from: time(23, 30),
+        to: time(7, 0),
+    };
+    assert_eq!(hours(r#"{ on = true, from = "23:30" }"#), Ok(late));
+    let err = hours(r#"{ to = "7" }"#).unwrap_err();
+    assert!(
+        err.starts_with("config.luau: notifications.dnd.hours.to: "),
+        "{err}"
+    );
 }
 
 // ── A widget's own look ──────────────────────────────────────────────────────
@@ -2326,6 +3045,10 @@ fn wrong_values_are_errors() {
         ("clock = { panel = \"{:%H\" }", "clock.panel"),
         ("clock = { hover = \"{%A}\" }", "clock.hover"),
         (
+            "clock = { holidays = \"de-xx\" }",
+            "clock.holidays: holidays \"de-xx\" is neither",
+        ),
+        (
             "animation = { popout = { stiffness = 0 } }",
             "animation.popout.stiffness: stiffness 0 is less than 1",
         ),
@@ -2408,5 +3131,35 @@ fn a_file_that_still_counts_unused_spacers_loads() {
         assert!(!changes.sets("spacer.unused"), "{unused}");
         assert!(changes.sets("spacer.width"), "{unused}");
         assert!(!changes.luau().contains("unused"), "{}", changes.luau());
+    }
+}
+
+/// A preset as the shipped file has it: the pump's and the fan's liquid and
+/// CPU curves, both on the liquid, the screen on the liquid at
+/// `brightness`, and the lighting.
+fn nzxt_preset(
+    [pump_liquid, pump_cpu]: [[(f32, f32); 4]; 2],
+    [fan_liquid, fan_cpu]: [[(f32, f32); 4]; 2],
+    brightness: f32,
+    (effect, colors, speed): (NzxtEffect, &[u32], NzxtSpeed),
+) -> NzxtPreset {
+    let curves = |liquid: [(f32, f32); 4], cpu: [(f32, f32); 4]| NzxtCurves {
+        source: NzxtSource::Liquid,
+        liquid: liquid.to_vec(),
+        cpu: cpu.to_vec(),
+    };
+    NzxtPreset {
+        pump: curves(pump_liquid, pump_cpu),
+        fan: curves(fan_liquid, fan_cpu),
+        screen: NzxtScreen {
+            show: NzxtShows::Liquid,
+            picture: String::new(),
+            brightness,
+        },
+        lighting: NzxtLighting {
+            effect,
+            colors: colors.iter().map(|&c| Rgba::from_hex(c, 1.0)).collect(),
+            speed,
+        },
     }
 }

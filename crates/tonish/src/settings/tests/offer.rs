@@ -5,16 +5,21 @@ use super::*;
 
 /// Whether `row` has a value to type: not the Bar's lists, which are
 /// dragged, nor a widget's Part of the Bar, which the command line's
-/// `widget` sets, nor what sets nothing.
+/// `widget` sets, nor an NZXT preset's curves, pictures and colours, which
+/// are set where they show, nor a few values of a setting, which its own
+/// row offers, nor what sets nothing.
 fn typed(row: &Row) -> bool {
-    !matches!(
-        row.control,
+    match row.control {
         Control::Board(_)
-            | Control::Preview(_)
-            | Control::Arrange
-            | Control::Place(_)
-            | Control::Codes(_)
-    )
+        | Control::Preview(_)
+        | Control::Arrange
+        | Control::Place(_)
+        | Control::Codes(_)
+        | Control::Offers(..)
+        | Control::Button(..) => false,
+        Control::Nzxt(block) => matches!(block, Block::Effect(_)),
+        _ => true,
+    }
 }
 
 fn text(t: &str) -> Value {
@@ -82,6 +87,32 @@ fn a_setting_s_values_are_those_that_go_on_from_what_is_typed() {
     assert_eq!(texts(vpn.values("#336699")), ["#336699"]);
     let corners = texts(of("icons.badge_corner").values("bottom"));
     assert_eq!(corners, ["bottom_left", "bottom_right"]);
+}
+
+/// Do not disturb's morning, as the settings file writes it rather than
+/// as hours after midnight, which its slider holds; it sets the time typed.
+#[test]
+fn a_time_of_day_is_offered_and_typed_as_hh_mm() {
+    let path = "notifications.dnd.morning";
+    let config = Config::default();
+    let offers = offer(&config, &none());
+    let morning = offers.iter().find(|o| o.path == path).unwrap();
+    assert_eq!(
+        (morning.now.as_str(), morning.shown(), morning.takes()),
+        ("08:00", "08:00".into(), "A time of day as HH:MM".into())
+    );
+    let entry = |text: &str, hours: f32, about: &str| Entry {
+        text: text.into(),
+        value: Value::Number(hours),
+        about: about.into(),
+    };
+    assert_eq!(morning.values("7:45"), [entry("7:45", 7.75, "07:45")]);
+    let now = entry("08:00", 8.0, "Now · A time of day as HH:MM");
+    for wrong in ["7.5", "24:00", "7:4"] {
+        assert_eq!(morning.values(wrong), std::slice::from_ref(&now), "{wrong}");
+    }
+    let set = change(path, morning.read("7:45").unwrap(), &config);
+    assert_eq!(set, [(path, text("07:45"))]);
 }
 
 /// As the window's controls set it: a radius's round corners alone, a

@@ -102,7 +102,7 @@ fn soon_after(at: Instant, from: Instant, by: Duration) -> bool {
     at >= from + by && at <= Instant::now() + by
 }
 
-// ── The shell's own surfaces ────────────────────────────────────────────────
+// ── The shell's own surfaces ─────────────────────────────────────────────────
 
 /// After the pieces the settings lay out, in an order of their own, which
 /// tells them apart as they come and go.
@@ -122,7 +122,7 @@ fn the_hud_is_the_first_extra_surface_after_the_pieces() {
     assert_eq!(shell.extra(On::Popup(DP1)), None);
 }
 
-// ── A change ────────────────────────────────────────────────────────────────
+// ── A change ─────────────────────────────────────────────────────────────────
 
 /// On the monitor Hyprland has the focus on, centred along the right edge
 /// below the bar, over every window.
@@ -196,6 +196,19 @@ fn the_indicator_goes_after_1_5_s_without_a_change() {
     assert_eq!(spec(&mut shell, DP1, "indicator"), None);
 }
 
+/// Out before the game mode turned on, it takes the game mode's motion
+/// with the turn: with tonish's animations off, as shipped, it is back in
+/// at once.
+#[test]
+fn the_indicator_goes_back_at_once_once_the_game_mode_turns_on() {
+    let mut shell = out_on_dp1(SHIPPED);
+    shell.message("gamemode on");
+    let stays = stays(&shell);
+    shell.indicator.as_mut().unwrap().until -= stays;
+    shell.to_redraw();
+    assert!(shell.indicator.as_ref().is_none_or(|s| s.gone()));
+}
+
 /// Even on its way back in, where it comes out again; and the level at
 /// full strength is the one that changed last.
 #[test]
@@ -250,7 +263,7 @@ fn a_monitor_that_goes_takes_its_indicator_with_it() {
     assert_eq!(showing(&shell).output, DP3);
 }
 
-// ── The right edge ──────────────────────────────────────────────────────────
+// ── The right edge ───────────────────────────────────────────────────────────
 
 /// Below the bar along the top, whose clock at its end keeps its clicks,
 /// and above the monitor's rounded corner, under every fullscreen window.
@@ -379,7 +392,7 @@ fn with_the_edge_off_no_edge_is_listed() {
     }
 }
 
-// ── Going back in ───────────────────────────────────────────────────────────
+// ── Going back in ────────────────────────────────────────────────────────────
 
 /// Out and at rest on DP-1, then going back in, frame by frame, until the
 /// output's icon, in the middle of the box across, is no longer on it.
@@ -457,7 +470,7 @@ fn while_out_the_whole_indicator_holds_it() {
     assert_eq!(showing(&shell).pointer, Some(beside));
 }
 
-// ── A level's bar ───────────────────────────────────────────────────────────
+// ── A level's bar ────────────────────────────────────────────────────────────
 
 /// The point `share` of the way up `target`'s meter on the indicator on
 /// monitor `id`.
@@ -519,7 +532,7 @@ fn a_held_bar_keeps_the_indicator_out() {
     assert!(showing(&shell).going_back());
 }
 
-// ── Over a fullscreen window ────────────────────────────────────────────────
+// ── Over a fullscreen window ─────────────────────────────────────────────────
 
 /// DP-1 focused and showing a fullscreen window, as Hyprland tells it.
 fn fullscreen_on_dp1(source: &str) -> Shell {
@@ -820,7 +833,7 @@ fn with_a_frame_the_indicator_comes_out_of_its_inside_edge() {
     assert_eq!(framed, plain + 8, "across the frame to the monitor's edge");
 }
 
-// ── Beside the power menu ───────────────────────────────────────────────────
+// ── Beside the power menu ────────────────────────────────────────────────────
 
 /// Out and at rest on DP-1, with the power menu then opened there by a
 /// message, before any of its frames: Lock and Log out through commands that

@@ -14,7 +14,7 @@ use crate::hang::{self, Edges};
 use crate::motion::smoothstep;
 use crate::widgets::look::Own;
 use crate::widgets::stats::Meters;
-use crate::widgets::{Clock, Fit, Launcher, Net, Os, Pen, Stats, Widget, launcher};
+use crate::widgets::{Clock, Fit, Launcher, Net, Os, Pen, Stats, Widget};
 
 /// Logical pixels along the panel before its first component and after its
 /// last.
@@ -31,12 +31,12 @@ pub const GAP: f32 = 4.0;
 pub struct Panel {
     pub anchor: Anchor,
     pub orientation: Orientation,
-    /// Logical pixels across the panel.
+    /// Logical pixels across the panel, inside its line.
     pub thickness: f32,
-    /// Logical pixels along the panel. `None` spans the monitor along an
-    /// edge, and fits the components anywhere else.
+    /// Logical pixels along the panel, inside its line. `None` spans the
+    /// monitor along an edge, and fits the components anywhere else.
     pub length: Option<f32>,
-    /// Logical pixels between the panel and its edge.
+    /// Logical pixels between its edge and the outside of the panel's line.
     pub gap: f32,
     pub edges: Edges,
     pub components: Vec<Component>,
@@ -135,13 +135,16 @@ pub enum Component {
     Updates(crate::widgets::updates::Updater),
     Notifications(crate::widgets::notifications::Bell),
     Power(crate::widgets::power::Power),
+    PowerMode(crate::widgets::powermode::PowerMode),
+    Nzxt(crate::widgets::nzxt::Nzxt),
+    Gamemode(crate::widgets::gamemode::Gamemode),
     /// Room along the bar, this long.
     Spacer(f32),
 }
 
 /// The shortest a bar gets, as a share of the monitor's length along it: a
-/// shorter one holds hardly anything, and every panel would stretch it far
-/// beyond what it is.
+/// shorter one holds hardly anything, and would grow far beyond what it is
+/// for every panel.
 pub const SHORTEST: f32 = 0.05;
 
 /// How far short of its room a bar may fall and still span it, in
@@ -165,6 +168,7 @@ pub(crate) fn bar_edges(config: &Config) -> Edges {
         radii: config.bar.radius,
         inverse_radius: config.bar.inverse_radius,
         border: config.border,
+        border_color: config.border_color,
     }
 }
 
@@ -184,7 +188,9 @@ pub fn layout(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Vec<Pan
     // the frame.
     let along = bar.orientation.along(screen);
     let frame = Frame::new(config);
-    let inset = frame.filter(|_| bar.gap > 0.0).map_or(0.0, |f| f.width);
+    let inset = frame
+        .filter(|_| bar.gap > 0.0)
+        .map_or(0.0, |f| f.inner_edge());
     let room = along - 2.0 * inset;
     let mut panel = Panel {
         anchor,
@@ -215,8 +221,7 @@ pub fn layout(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Vec<Pan
                 && (widgets.capsule.show || own_capsule(name, config));
             if let Some(mut c) = component(name, config, fit, fonts) {
                 if let Component::Launcher(l) = &mut c {
-                    l.room = Some(config.launcher.room);
-                    launcher::configure(&config.launcher, fit);
+                    l.hold(&config.launcher);
                 }
                 panel.components.push(c);
                 panel.parts.push(part);
@@ -249,6 +254,9 @@ fn own_capsule(name: &str, config: &Config) -> bool {
         "updates" => config.updates.capsule,
         "notifications" => config.notifications.capsule,
         "power" => config.power.capsule,
+        "powermode" => config.powermode.capsule,
+        "nzxt" => config.nzxt.capsule,
+        "gamemode" => config.gamemode.capsule,
         _ => false,
     }
 }
@@ -299,6 +307,19 @@ fn made(name: &str, config: &Config, own: &Own, fonts: &mut Fonts, fit: Fit) -> 
             size,
             fit,
             crate::widgets::power::least_height(config, fonts),
+        ))),
+        "powermode" => Some(Component::PowerMode(
+            crate::widgets::powermode::PowerMode::new(symbols, size, fit),
+        )),
+        "gamemode" => Some(Component::Gamemode(
+            crate::widgets::gamemode::Gamemode::new(symbols, size, fit),
+        )),
+        "nzxt" => Some(Component::Nzxt(crate::widgets::nzxt::Nzxt::new(
+            &config.nzxt,
+            symbols,
+            size,
+            fit,
+            fonts,
         ))),
         "workspaces" => Some(Component::Workspaces(
             crate::widgets::workspaces::Workspaces::new(&config.workspaces, size, fit),
@@ -445,12 +466,70 @@ impl Panel {
         }
     }
 
-    /// Room at each end of the surface for the concave corners.
+    /// Room at each end of the surface, beside its fill: for its line, and
+    /// where it hangs, for the concave corners, whose line lies inside the
+    /// fill's curve.
     pub fn room(&self) -> f32 {
-        if self.hangs() {
+        if self.spans() {
+            return 0.0;
+        }
+        let concave = if self.hangs() {
             self.edges.inverse_radius
         } else {
             0.0
+        };
+        concave.max(self.edges.border)
+    }
+
+    /// How far its line takes it from its edge, before its thickness: the
+    /// line's width where it shows one on its back, and 0 against its edge,
+    /// where it shows none.
+    fn back_line(&self) -> f32 {
+        if self.touches() {
+            0.0
+        } else {
+            self.edges.border
+        }
+    }
+
+    /// Across, its thickness and its line on either side where it shows
+    /// one: the surface's, and the room it keeps for windows. On whole
+    /// pixels, as the surface's size is, so that what hangs from it hangs
+    /// from where the surface ends: past a 22 px bar's line of 1.5, from
+    /// 23.5, a card's concave corners left a row bare beside the bar's
+    /// line, which the surface cut off at 23.
+    pub fn depth(&self) -> f32 {
+        (self.thickness + self.edges.border + self.back_line()).floor()
+    }
+
+    /// Where its fill starts across its surface, from the surface's top or
+    /// left, whichever side of it is on. What [`Panel::depth`] leaves off
+    /// goes from its back, where a touching bar shows no line, so that its
+    /// line on its inner side keeps its width and ends at the surface's
+    /// edge.
+    fn fill_start(&self) -> f32 {
+        match self.side() {
+            Side::Below | Side::Right => self.depth() - self.thickness - self.edges.border,
+            Side::Above | Side::Left => self.edges.border,
+        }
+    }
+
+    /// Its fill on the monitor, `screen` large, by its top-left and
+    /// bottom-right corners: its thickness and its length, inside its line.
+    pub fn fill_on(&self, screen: (f32, f32)) -> [Point; 2] {
+        let (x, y) = self.origin(screen);
+        self.fill(self.size(screen))
+            .map(|p| Point::new(x + p.x, y + p.y))
+    }
+
+    /// As [`Panel::fill_on`], on its surface, `size` large.
+    fn fill(&self, size: (f32, f32)) -> [Point; 2] {
+        let (room, start) = (self.room(), self.fill_start());
+        let length = self.orientation.along(size);
+        let (a0, a1, c0, c1) = (room, length - room, start, start + self.thickness);
+        match self.orientation {
+            Orientation::Horizontal => [Point::new(a0, c0), Point::new(a1, c1)],
+            Orientation::Vertical => [Point::new(c0, a0), Point::new(c1, a1)],
         }
     }
 
@@ -460,7 +539,7 @@ impl Panel {
     pub fn inset(&self) -> f32 {
         self.frame
             .filter(|_| self.gap > 0.0)
-            .map_or(0.0, |f| f.width)
+            .map_or(0.0, |f| f.inner_edge())
     }
 
     /// Inside a frame, without a gap, and no thicker than the frame: its
@@ -481,9 +560,9 @@ impl Panel {
             && self.spans()
         {
             let end = if self.gap > 0.0 {
-                f.inverse_radius.min(self.gap / 2.0)
+                f.inner_radius().min(self.gap / 2.0)
             } else {
-                f.inverse_radius + f.width
+                f.inner_radius() + f.inner_edge()
             };
             return (end, end);
         }
@@ -505,7 +584,8 @@ impl Panel {
         END + lengths + gaps + END
     }
 
-    /// The surface's size: the panel, and the room for its concave corners.
+    /// The surface's size: the panel, its line, and the room for its
+    /// concave corners.
     pub fn size(&self, screen: (f32, f32)) -> (f32, f32) {
         let inside = 2.0 * self.inset();
         let length = if self.spans() {
@@ -513,7 +593,7 @@ impl Panel {
         } else {
             self.length.unwrap_or_else(|| self.content()) + 2.0 * self.room()
         };
-        self.orientation.size(length, self.thickness)
+        self.orientation.size(length, self.depth())
     }
 
     /// Its surface on the monitor, by its top-left and bottom-right corners.
@@ -535,8 +615,8 @@ impl Panel {
         let (sw, sh) = (screen.0 as i32, screen.1 as i32);
         let centre = |total: i32, length: i32| ((total - length) / 2) as f32;
         let (x, y) = (centre(sw, w), centre(sh, h));
-        let (i, g) = (self.inset(), self.gap);
-        let g = i + g;
+        // On whole pixels, as `surface` gives the margin.
+        let g = (self.inset() + self.gap).floor();
         match self.anchor {
             Anchor::Top => (x, g),
             Anchor::Bottom => (x, (sh - h) as f32 - g),
@@ -579,7 +659,7 @@ impl Panel {
         // so that no room another surface keeps first can move it.
         let exclusive = match (self.frame, self.along_edge()) {
             (Some(_), _) => -1,
-            (None, true) => self.thickness as i32,
+            (None, true) => self.depth() as i32,
             (None, false) => 0,
         };
         let g = (self.gap + self.inset()) as i32;
@@ -613,31 +693,20 @@ impl Panel {
 
     pub fn draw(&self, scene: &mut Scene, size: (f32, f32), pen: &mut Pen) {
         let t = pen.theme;
-        // Spanning, its ends lie on the monitor's sides, and touching its
-        // edge, its back on that edge: past them by the line's width, the
-        // surface cuts off the line that would run along them.
-        let ends = self.room() - if self.spans() { self.edges.border } else { 0.0 };
-        let (mut p0, mut p1) = match self.orientation {
-            Orientation::Horizontal => (Point::new(ends, 0.0), Point::new(size.0 - ends, size.1)),
-            Orientation::Vertical => (Point::new(0.0, ends), Point::new(size.0, size.1 - ends)),
-        };
-        let back = self.back_past();
-        match self.side() {
-            Side::Below => p0.y -= back,
-            Side::Above => p1.y += back,
-            Side::Right => p0.x -= back,
-            Side::Left => p1.x += back,
-        }
         if self.frame.is_none() {
+            // Spanning, its ends lie on the monitor's sides, and touching its
+            // edge, its back on that edge: its line runs past them, where the
+            // surface cuts it off.
+            let (side, hangs) = (self.side(), self.hangs());
             hang::draw(
                 scene,
-                [p0, p1],
-                self.side(),
-                self.hangs(),
-                self.edges,
+                hang::grown(self.fill(size), side, hangs, self.edges.border),
+                side,
+                hangs,
+                self.edges.outside(),
                 0.0,
                 t.surface,
-                t.outline,
+                self.edges.line_color(t),
             );
         }
         self.draw_contents(scene, size, Point::new(0.0, 0.0), pen);
@@ -841,7 +910,8 @@ impl Panel {
                 length / 2.0 - all / 2.0 + taken(0..k) + half
             }
         };
-        self.orientation.size(along, self.thickness / 2.0)
+        self.orientation
+            .size(along, self.fill_start() + self.thickness / 2.0)
     }
 
     /// The part component `k` is in: one without one, as in a panel made by
@@ -900,6 +970,9 @@ impl Component {
             Component::Updates(u) => u.across(),
             Component::Notifications(b) => b.across(),
             Component::Power(p) => p.across(),
+            Component::PowerMode(p) => p.across(),
+            Component::Nzxt(n) => n.across(),
+            Component::Gamemode(g) => g.across(),
             Component::Spacer(_) => 0.0,
         }
     }
@@ -921,6 +994,9 @@ impl Component {
             Component::Updates(u) => u.length(),
             Component::Notifications(b) => b.length(),
             Component::Power(p) => p.length(),
+            Component::PowerMode(p) => p.length(),
+            Component::Nzxt(n) => n.length(),
+            Component::Gamemode(g) => g.length(),
             Component::Spacer(length) => *length,
         }
     }
@@ -943,6 +1019,9 @@ impl Component {
             Component::Updates(u) => Some(u),
             Component::Notifications(b) => Some(b),
             Component::Power(p) => Some(p),
+            Component::PowerMode(p) => Some(p),
+            Component::Nzxt(n) => Some(n),
+            Component::Gamemode(g) => Some(g),
         }
     }
 
@@ -967,6 +1046,9 @@ impl Component {
             Component::Updates(u) => u.draw(scene, center, pen),
             Component::Notifications(b) => b.draw(scene, center, pen),
             Component::Power(p) => p.draw(scene, center, pen),
+            Component::PowerMode(p) => p.draw(scene, center, pen),
+            Component::Nzxt(n) => n.draw(scene, center, pen),
+            Component::Gamemode(g) => g.draw(scene, center, pen),
             Component::Spacer(_) => {}
         }
     }

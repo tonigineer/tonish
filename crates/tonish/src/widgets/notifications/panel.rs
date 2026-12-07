@@ -14,10 +14,11 @@ use std::cell::{Cell, RefCell};
 use std::time::Instant;
 
 use jiff::Zoned;
+use jiff::civil::Time;
 use renderer::{Point, RoundedRect, Scene};
 
 use super::server::{self, Notification, Reason, Serving, Urgency};
-use super::{Bodies, Dnd, Quiet, dnd, dot, draw_icon, set_dnd, until_text};
+use super::{Bodies, Dnd, Quiet, TRACK, dnd, dot, draw_icon, set_dnd, until_text};
 use crate::fonts::{self, Family};
 use crate::icons::symbols::Symbol;
 use crate::looks::{self, Ink};
@@ -123,6 +124,8 @@ struct Layout<'a> {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct State {
+    /// When Do not disturb's morning button ends it.
+    morning: Time,
     /// Since it opened, once it has drawn.
     opened: Cell<bool>,
     /// Those unseen as it opened, which keep their dot while it shows.
@@ -132,6 +135,13 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn new(morning: Time) -> Self {
+        Self {
+            morning,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn size(&self, list: &[Notification]) -> (f32, f32) {
         let layout = self.layout(list, dnd(&Zoned::now()).as_ref());
         (WIDTH, layout.height)
@@ -182,9 +192,10 @@ impl State {
         let (y0, y1) = (top + TITLE, top + TITLE + looks::CHOICE);
         match quiet {
             None => {
-                let n = Quiet::ALL.len() as f32;
+                let offered = Quiet::offered(self.morning);
+                let n = offered.len() as f32;
                 let w = (END - ROW_X - DND_APART * (n - 1.0)) / n;
-                for (i, quiet) in Quiet::ALL.into_iter().enumerate() {
+                for (i, quiet) in offered.into_iter().enumerate() {
                     let x = ROW_X + i as f32 * (w + DND_APART);
                     hits.push((Hit::Start(quiet), [x, y0, x + w, y1]));
                 }
@@ -542,7 +553,7 @@ impl State {
         if let Some(share) = n.value {
             y += PROGRESS.0;
             let room = [s.at(x(TEXT_X), y), s.at(x(END), y + PROGRESS.1)];
-            let (track, fill) = (s.ink(0.12), s.faded(theme.primary));
+            let (track, fill) = (s.ink(TRACK), s.faded(theme.primary));
             crate::widgets::sheet::draw_meter(s.scene, room, Some(share), track, fill);
         }
         for (i, [x0, x1]) in buttons(n).into_iter().enumerate() {
@@ -632,8 +643,8 @@ fn quiet_note(d: &Dnd, held: usize, now: &Zoned) -> String {
 
 /// Do not disturb's tile, where `layout` has it and its buttons. Off: its
 /// title, and a button for each length. On: tinted in the second colour,
-/// the moon, until when, and under it [`quiet_note`] with `held`, beside
-/// +1 hour and End.
+/// the moon, until when, naming the quiet hours where they turned it on,
+/// and under it [`quiet_note`] with `held`, beside +1 hour and End.
 fn draw_dnd(
     s: &mut Sheet,
     layout: &Layout,
@@ -664,7 +675,11 @@ fn draw_dnd(
     s.pen.icon(s.scene, Symbol::Moon, moon, s.g(16.0), ink);
     let x = s.p0.x + s.g(ROW_X + 26.0);
     let size = s.g(12.0);
-    let until = format!("Quiet {}", until_text(d, now));
+    let quiet = match d.quiet {
+        Quiet::Hours(_) => "Quiet hours",
+        _ => "Quiet",
+    };
+    let until = format!("{quiet} {}", until_text(d, now));
     let until = s
         .pen
         .fit_in(Family::Sans, &until, s.p0.x + s.g(END) - x, size);
@@ -776,9 +791,21 @@ mod tests {
     use renderer::snapshot::Picture;
 
     use super::*;
+    use crate::config::Config;
     use crate::fonts::SHIPPED;
     use crate::testing::with_pen;
     use crate::widgets::notifications::server::{Signal, sample, stand_in, told};
+
+    /// The panel's state with the shipped settings.
+    fn state() -> State {
+        State::new(Config::default().notifications.dnd.morning)
+    }
+
+    /// The lengths of Do not disturb the panel offers with the shipped
+    /// settings, until 08:00 among them.
+    fn offered() -> [Quiet; 3] {
+        Quiet::offered(Config::default().notifications.dnd.morning)
+    }
 
     /// The panel at the top left of its surface, at the shipped size.
     fn rect() -> [Point; 2] {
@@ -821,7 +848,7 @@ mod tests {
 
     /// `n` sent, and kept for the panel, as once off the column.
     fn kept(n: Notification) -> u32 {
-        server::follow(true, 50);
+        server::follow(true, 50, false);
         let id = stand_in(0, n);
         server::shelve(id);
         told();
@@ -880,7 +907,7 @@ mod tests {
     fn the_panel_groups_by_app_newest_first() {
         three();
         let list = server::history();
-        let state = State::default();
+        let state = state();
         let rows: Vec<String> = (laid(&state, &list).rows.iter())
             .map(|r| match r {
                 Row::Group { app, .. } => format!("{app}:"),
@@ -895,7 +922,7 @@ mod tests {
     #[test]
     fn clear_on_an_app_clears_its_items_alone() {
         let [first, hello, second] = three();
-        let state = State::default();
+        let state = state();
         assert_eq!(press(&state, Hit::Clear(0)), Pressed::Redraw);
         assert_eq!(summaries(), ["Hello"]);
         assert_eq!(
@@ -913,7 +940,7 @@ mod tests {
     #[test]
     fn the_x_on_an_item_closes_it_as_dismissed() {
         let [_, hello, _] = three();
-        let state = State::default();
+        let state = state();
         assert!(state.pressable(middle(&state, Hit::Close(hello)), rect(), SHIPPED));
         assert_eq!(press(&state, Hit::Close(hello)), Pressed::Redraw);
         assert_eq!(told(), [Signal::Closed(hello, Reason::Dismissed)]);
@@ -931,7 +958,7 @@ mod tests {
             ("mark".into(), "Mark read".into()),
         ];
         let id = kept(n);
-        let state = State::default();
+        let state = state();
         assert_eq!(press(&state, Hit::Action(id, 1)), Pressed::Redraw);
         assert_eq!(
             told(),
@@ -965,7 +992,7 @@ mod tests {
     fn opening_the_panel_marks_everything_seen() {
         let ids = three();
         assert_eq!(server::unseen(), (3, 0));
-        let state = State::default();
+        let state = state();
         painted(&state, soft());
         assert_eq!(server::unseen(), (0, 0));
         let [first, hello, second] = ids;
@@ -1031,7 +1058,7 @@ mod tests {
     /// And in the alert colour where one does.
     #[test]
     fn nothing_waiting_shows_a_faint_zero() {
-        let state = State::default();
+        let state = state();
         let alert = crate::theme::Theme::builtin().alert;
         kept(sample("Mail", "Plain"));
         let [waiting, _] = figures(&server::history(), Instant::now());
@@ -1102,14 +1129,14 @@ mod tests {
             figure("until 15:30", "47 min left · 3 held back")
         );
         assert_eq!(
-            says(Quiet::Morning, &start, 1),
+            says(offered()[1], &start, 1),
             figure("until 08:00 tomorrow", "17 h 30 min left · 1 held back")
         );
         assert_eq!(
             says(Quiet::Stopped, &start, 2),
             figure("until you end it", "2 held back")
         );
-        let state = State::default();
+        let state = state();
         let tint = crate::theme::Theme::builtin().secondary.faded(0.09);
         let drawing = || {
             let (scene, icons) = crate::icons::symbols::drawn(|| scene(&state));
@@ -1119,6 +1146,27 @@ mod tests {
         assert_eq!(drawing(), (0, false));
         set_dnd(Some(Quiet::Hour.from(&Zoned::now())));
         assert_eq!(drawing(), (2, true));
+    }
+
+    /// Turned on by quiet hours, the tile names them before until when;
+    /// turned on from the panel, it says Quiet alone.
+    #[test]
+    fn on_by_quiet_hours_the_tile_names_them() {
+        let state = state();
+        let now = Zoned::now();
+        let said = |quiet: Quiet| {
+            set_dnd(Some(quiet.from(&now)));
+            let until = until_text(&dnd(&now).unwrap(), &now);
+            let scene = scene(&state);
+            ["Quiet hours", "Quiet"].map(|words| {
+                let text = format!("{words} {until}");
+                crate::testing::written_in(&scene, Family::Sans, &text, 12.0)
+                    .is_some_and(|at| at.len() == 1)
+            })
+        };
+        let seven = Time::constant(7, 0, 0, 0);
+        assert_eq!(said(Quiet::Hours(seven)), [true, false]);
+        assert_eq!(said(Quiet::Hour), [false, true]);
     }
 
     #[test]
@@ -1136,10 +1184,10 @@ mod tests {
     /// says, and the tile keeps its height.
     #[test]
     fn off_the_tile_offers_three_lengths_and_a_press_starts_one() {
-        let labels = Quiet::ALL.map(Quiet::label);
+        let labels = offered().map(Quiet::label);
         assert_eq!(labels, ["For 1 hour", "Until 08:00", "Until I stop"]);
-        let state = State::default();
-        let starts = Quiet::ALL.map(Hit::Start);
+        let state = state();
+        let starts = offered().map(Hit::Start);
         assert_eq!(hits(&state), starts);
         let boxes = starts.map(|hit| hit_box(&state, hit));
         assert_eq!(boxes[0][0], ROW_X);
@@ -1153,7 +1201,7 @@ mod tests {
         }
         let list = server::history();
         let tile = laid(&state, &list).dnd;
-        for quiet in Quiet::ALL {
+        for quiet in offered() {
             let now = Zoned::now();
             assert_eq!(press(&state, Hit::Start(quiet)), Pressed::Redraw);
             let left = |d: Dnd| (d.quiet, d.until.map(|u| now.duration_until(&u).as_secs()));
@@ -1176,11 +1224,8 @@ mod tests {
             d.until.map(|u| u.strftime("%d %H:%M").to_string())
         };
         assert_eq!(later(Quiet::Hour.from(&now)).as_deref(), Some("03 01:30"));
-        assert_eq!(
-            later(Quiet::Morning.from(&now)).as_deref(),
-            Some("03 09:00")
-        );
-        let state = State::default();
+        assert_eq!(later(offered()[1].from(&now)).as_deref(), Some("03 09:00"));
+        let state = state();
         let start = Zoned::now();
         set_dnd(Some(Quiet::Hour.from(&start)));
         let before = dnd(&start).unwrap().until.unwrap();
@@ -1195,13 +1240,13 @@ mod tests {
     /// Whichever length started it, the tile offers the lengths again.
     #[test]
     fn end_turns_it_off() {
-        let state = State::default();
-        for quiet in Quiet::ALL {
+        let state = state();
+        for quiet in offered() {
             set_dnd(Some(quiet.from(&Zoned::now())));
             assert!(!hits(&state).contains(&Hit::Start(quiet)), "{quiet:?}");
             assert_eq!(press(&state, Hit::End), Pressed::Redraw);
             assert_eq!(dnd(&Zoned::now()), None, "{quiet:?}");
-            assert_eq!(hits(&state), Quiet::ALL.map(Hit::Start));
+            assert_eq!(hits(&state), offered().map(Hit::Start));
         }
     }
 
@@ -1209,7 +1254,7 @@ mod tests {
     /// until you end it has no end to move.
     #[test]
     fn until_i_stop_has_end_alone() {
-        let state = State::default();
+        let state = state();
         let mut d = Quiet::Stopped.from(&Zoned::now());
         d.extend();
         assert_eq!(d.until, None);
@@ -1229,12 +1274,12 @@ mod tests {
     /// that went to the history off the column was never held back.
     #[test]
     fn a_notification_kept_quiet_counts_as_held_back_until_seen() {
-        server::follow(true, 50);
+        server::follow(true, 50, false);
         let held = stand_in(0, sample("Mail", "Quiet"));
         server::hold(held);
         kept(sample("Chat", "Shown"));
         assert!(server::get(held).unwrap().held);
-        let state = State::default();
+        let state = state();
         painted(&state, soft());
         let list = server::history();
         assert_eq!(state.held(&list), 1);
@@ -1249,7 +1294,7 @@ mod tests {
     #[test]
     fn the_controls_take_the_looks_the_settings_chose() {
         let id = kept(with_a_button("Mail", "Hi"));
-        let state = State::default();
+        let state = state();
         for quiet in [None, Some(Quiet::Hour)] {
             set_dnd(quiet.map(|q| q.from(&Zoned::now())));
             let plain = painted(&state, soft());
@@ -1271,7 +1316,7 @@ mod tests {
             let changed = differ(&plain, &chosen);
             let grown = |[x0, y0, x1, y1]: [f32; 4]| [x0 - 3.0, y0 - 3.0, x1 + 3.0, y1 + 3.0];
             let dnd = match quiet {
-                None => Quiet::ALL.map(Hit::Start).to_vec(),
+                None => offered().map(Hit::Start).to_vec(),
                 Some(_) => vec![Hit::Extend, Hit::End],
             };
             let rest = [Hit::ClearAll, Hit::Clear(0), Hit::Action(id, 0)];
@@ -1295,7 +1340,7 @@ mod tests {
         let ids: Vec<u32> = (0..30)
             .map(|i| kept(sample("Mail", &format!("Note {i}"))))
             .collect();
-        let state = State::default();
+        let state = state();
         let list = server::history();
         assert_eq!(state.size(&list), (WIDTH, TALLEST));
         let first = middle(&state, Hit::Item(ids[29]));

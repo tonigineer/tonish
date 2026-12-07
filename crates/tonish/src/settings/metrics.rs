@@ -133,6 +133,10 @@ sizes! {
     field_pad = 8.0;
     field_text = 11.5;
     result = 16.0;
+    /// A button with a word on it at the end of its row, such as a path's
+    /// Choose… or Send a Test, wide enough for "Choosing…" and "Send a
+    /// Test", whose words grow with it.
+    button_w = 84.0;
     /// A code among a part's codes: the narrowest its box is, and its
     /// line.
     code_w = 132.0;

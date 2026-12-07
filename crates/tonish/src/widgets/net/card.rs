@@ -177,7 +177,7 @@ impl Net {
             None => (graph::spanned(n as f32, ago), peak),
         };
         let values = [(human(up, "B/s"), c.up), (human(down, "B/s"), c.down)];
-        graph::readout(&mut s, frame, &said, &values, face, lit.is_none());
+        graph::readout(&mut s, frame, &said, &[], &values, face, lit.is_none());
         s.rule(PAIR_RULE);
 
         // The ping and the packets lost on one line, the totals since boot

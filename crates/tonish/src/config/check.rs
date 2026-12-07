@@ -154,6 +154,14 @@ pub(super) fn hover_format<'de, D: Deserializer<'de>>(d: D) -> Result<String, D:
     format_checked(d, clock::check_hover)
 }
 
+pub(super) fn holidays<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let text = String::deserialize(d)?;
+    match clock::holidays::Holidays::parse(&text) {
+        Ok(_) => Ok(text),
+        Err(e) => Err(D::Error::custom(format!("holidays {text:?} {e}"))),
+    }
+}
+
 pub(super) fn format_checked<'de, D: Deserializer<'de>>(
     d: D,
     check: fn(&str) -> Result<(), String>,
@@ -167,9 +175,18 @@ pub(super) fn format_checked<'de, D: Deserializer<'de>>(
 
 /// `#rrggbb`, or `#rrggbbaa` with its opacity, as CSS writes them.
 pub(super) fn color<'de, D: Deserializer<'de>>(d: D) -> Result<Rgba, D::Error> {
-    let text = String::deserialize(d)?;
-    parse_color(&text)
-        .ok_or_else(|| D::Error::custom(format!("color {text:?} is neither #rrggbb nor #rrggbbaa")))
+    parsed_color(&String::deserialize(d)?)
+}
+
+/// Each of `texts` as [`color`] reads one, for a list whose length its
+/// setting has checked.
+pub(super) fn colors<E: Error>(texts: &[String]) -> Result<Vec<Rgba>, E> {
+    texts.iter().map(|text| parsed_color(text)).collect()
+}
+
+fn parsed_color<E: Error>(text: &str) -> Result<Rgba, E> {
+    parse_color(text)
+        .ok_or_else(|| E::custom(format!("color {text:?} is neither #rrggbb nor #rrggbbaa")))
 }
 
 /// The most colours of their own the settings keep, one line of the sheet
@@ -186,13 +203,7 @@ pub(super) fn palette<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Rgba>, D::E
             texts.len()
         )));
     }
-    (texts.iter())
-        .map(|text| {
-            parse_color(text).ok_or_else(|| {
-                D::Error::custom(format!("color {text:?} is neither #rrggbb nor #rrggbbaa"))
-            })
-        })
-        .collect()
+    colors(&texts)
 }
 
 /// The words `icons.color` takes besides a colour of its own, which
@@ -449,6 +460,31 @@ pub(super) fn seconds<E: Error>(path: &str, value: f32) -> Result<f32, E> {
         )));
     }
     within(name, s.least, s.most, value)
+}
+
+/// A time of day, as "HH:MM" on the 24-hour clock.
+pub(super) fn time_of_day<'de, D: Deserializer<'de>>(d: D) -> Result<jiff::civil::Time, D::Error> {
+    let text = String::deserialize(d)?;
+    parse_time(&text).ok_or_else(|| {
+        D::Error::custom(format!(
+            "\"{text}\" is no time of day: use \"HH:MM\" from \"00:00\" to \"23:59\", such as \"08:00\""
+        ))
+    })
+}
+
+/// `text` as "HH:MM", or "H:MM" for an hour before ten.
+pub(crate) fn parse_time(text: &str) -> Option<jiff::civil::Time> {
+    let (h, m) = text.split_once(':')?;
+    let digits = |t: &str| t.bytes().all(|b| b.is_ascii_digit());
+    if !(1..=2).contains(&h.len()) || m.len() != 2 || !digits(h) || !digits(m) {
+        return None;
+    }
+    jiff::civil::Time::new(h.parse().ok()?, m.parse().ok()?, 0, 0).ok()
+}
+
+/// Time of day `t` as the settings write it.
+pub(crate) fn time_text(t: jiff::civil::Time) -> String {
+    format!("{:02}:{:02}", t.hour(), t.minute())
 }
 
 pub(super) fn not_negative<E: Error>(name: &str, value: f32) -> Result<f32, E> {

@@ -1,6 +1,7 @@
 use engine::Layer;
 
 use super::*;
+use crate::config::Paint;
 use crate::hang::Edges;
 use crate::panel::{Anchor, Component, Orientation, Panel};
 use crate::testing::with_pen;
@@ -14,21 +15,21 @@ fn panel_from(bar: &str) -> Panel {
 
 /// Against the monitor's edges, a line would only show as a stripe
 /// along them: a bar that spans its edge and touches it has one on its
-/// inner side alone, along or down the monitor.
+/// inner side alone, along or down the monitor, outside its thickness.
 #[test]
 fn a_bar_against_the_monitor_s_edges_has_no_line_along_them() {
     let bars = [
         (
             "Horizontal",
-            (1920, 40),
-            [(0, 20), (960, 0), (1919, 20)],
-            (960, 39),
+            (1920, 41),
+            [(0, 20), (960, 0), (1919, 20), (960, 39)],
+            (960, 40),
         ),
         (
             "Vertical",
-            (40, 1080),
-            [(20, 0), (0, 540), (20, 1079)],
-            (39, 540),
+            (41, 1080),
+            [(20, 0), (0, 540), (20, 1079), (39, 540)],
+            (40, 540),
         ),
     ];
     for (orientation, (w, h), edges, inner) in bars {
@@ -46,6 +47,127 @@ fn a_bar_against_the_monitor_s_edges_has_no_line_along_them() {
             assert_eq!(at(edge), fill, "{orientation} at {edge:?}");
         }
         assert_ne!(at(inner), fill, "{orientation}: no line on its inner side");
+    }
+}
+
+/// A bar 44 thick with nothing on it, a line `border` wide round it, and
+/// the bar's settings `more`: its surface on DP-1, and what it draws there.
+fn lined(border: f32, more: &str) -> (SurfaceSpec, renderer::snapshot::Picture) {
+    let mut shell = shell_on_dp1(&format!(
+        "return {{ border = {border}, widgets = {{ left = {{}}, center = {{}}, right = {{}} }}, \
+         bar = {{ thickness = 44, radius = 0, inverse_radius = 0, {more} }} }}"
+    ));
+    let spec = shell.surfaces(&output(1, "DP-1"))[0].clone();
+    let size = match spec.size {
+        (0, h) => (1920.0, h as f32),
+        (w, h) => (w as f32, h as f32),
+    };
+    let scene = paint(&mut shell, bar());
+    (
+        spec,
+        renderer::snapshot::Picture::paint(size, 1.0, &scene.shapes),
+    )
+}
+
+/// Whether row `y` of `p`, at `x`, is the line's colour or the fill's.
+fn line_at(p: &renderer::snapshot::Picture, (x, y): (usize, usize)) -> bool {
+    let t = crate::theme::Theme::builtin();
+    let px = crate::testing::at(&p.px, p.w as usize, (x, y));
+    let opaque = |c: renderer::Rgba| [c.r, c.g, c.b, 255];
+    assert!(
+        px == opaque(t.outline) || px == opaque(t.surface),
+        "{x}, {y}: {px:?}"
+    );
+    px == opaque(t.outline)
+}
+
+#[test]
+fn the_bar_s_line_lies_outside_its_thickness() {
+    let (spec, p) = lined(4.0, "");
+    assert_eq!(spec.size, (0, 48));
+    let lines: Vec<bool> = (0..48).map(|y| line_at(&p, (960, y))).collect();
+    assert!(lines[..44].iter().all(|&l| !l), "{lines:?}");
+    assert!(lines[44..].iter().all(|&l| l), "{lines:?}");
+}
+
+#[test]
+fn windows_keep_clear_of_the_bar_s_line() {
+    let (spec, _) = lined(4.0, "");
+    assert_eq!(spec.exclusive, 48);
+    let (spec, _) = lined(4.0, "gap = 8");
+    assert_eq!((spec.margin.0, spec.exclusive), (8, 52));
+}
+
+/// Off its edge, its back shows a line too, and `gap` runs from the
+/// monitor's edge to that line's outside.
+#[test]
+fn with_a_gap_the_line_runs_all_round_the_bar_and_the_gap_to_its_outside() {
+    let (spec, p) = lined(4.0, "gap = 8");
+    assert_eq!((spec.size, spec.margin.0), ((0, 52), 8));
+    let lines: Vec<bool> = (0..52).map(|y| line_at(&p, (960, y))).collect();
+    let want: Vec<bool> = (0..52).map(|y| !(4..48).contains(&y)).collect();
+    assert_eq!(lines, want);
+}
+
+#[test]
+fn a_short_bar_s_line_runs_round_its_ends() {
+    let (spec, p) = lined(4.0, "length = 600");
+    assert_eq!(spec.size, (608, 48));
+    let lines: Vec<bool> = (0..608).map(|x| line_at(&p, (x, 20))).collect();
+    let want: Vec<bool> = (0..608).map(|x| !(4..604).contains(&x)).collect();
+    assert_eq!(lines, want);
+}
+
+#[test]
+fn the_bar_s_line_takes_the_border_colour() {
+    let mut shell = shell_on_dp1(
+        r##"return { border = 4, border_color = "#ffc40b", bar = { thickness = 44 } }"##,
+    );
+    let scene = paint(&mut shell, bar());
+    let p = renderer::snapshot::Picture::paint((1920.0, 48.0), 1.0, &scene.shapes);
+    let px = |y| crate::testing::at(&p.px, p.w as usize, (960, y));
+    assert_eq!(px(46), [0xff, 0xc4, 0x0b, 255]);
+    let t = &shell.theme;
+    assert_eq!(px(42), [t.surface.r, t.surface.g, t.surface.b, 255]);
+}
+
+/// The user's own line of half a pixel: on whole pixels, the surface ends
+/// where the line does, which shows on its last row. With the surface cut
+/// off at the fill's edge, the line didn't show at all, and a card hung
+/// from half a pixel past it.
+#[test]
+fn a_line_of_half_a_pixel_ends_the_bar_on_its_last_row() {
+    let (spec, p) = lined(0.5, "");
+    assert_eq!((spec.size, spec.exclusive), ((0, 44), 44));
+    assert!(!line_at(&p, (960, 42)));
+    let t = crate::theme::Theme::builtin();
+    let last = crate::testing::at(&p.px, p.w as usize, (960, 43));
+    let fill = [t.surface.r, t.surface.g, t.surface.b, 255];
+    assert!(!crate::testing::near(last, fill, 4), "{last:?}");
+    let mut shell = panel_opening_on(&clock_and("border = 0.5"));
+    play(&mut shell, 1.0);
+    assert_eq!(shell.popup.as_ref().unwrap().rect()[0].y, 44.0);
+}
+
+/// Their middle across is the fill's, whichever side of it the line is
+/// on, and they are as large as without a line.
+#[test]
+fn the_widgets_have_the_bar_s_whole_thickness_whatever_its_border() {
+    let bar = |border: f32, anchor: Anchor| {
+        let source = format!("return {{ border = {border}, bar = {{ thickness = 44 }} }}");
+        let mut shell = shell_on_dp1(&source);
+        let monitor = shell.monitors.remove(&OutputId(1)).unwrap();
+        let panel = monitor.screen.panels.into_iter().next().unwrap();
+        Panel { anchor, ..panel }
+    };
+    for (anchor, from) in [(Anchor::Top, 0.0), (Anchor::Bottom, 4.0)] {
+        let (plain, lined) = (bar(0.0, anchor), bar(4.0, anchor));
+        let size = (1920.0, 48.0);
+        for k in 0..plain.components.len() {
+            assert_eq!(lined.middle(k, size).1, from + 22.0, "{anchor:?}, {k}");
+            let across = |p: &Panel| p.components[k].across();
+            assert_eq!(across(&lined), across(&plain), "{anchor:?}, {k}");
+        }
     }
 }
 
@@ -149,6 +271,7 @@ fn a_panel_in_the_middle_fits_its_components() {
             radii: [0.0; 4],
             inverse_radius: 0.0,
             border: 0.0,
+            border_color: Paint::Scheme,
         },
         components: vec![Component::Spacer(32.0), Component::Spacer(32.0)],
         parts: Vec::new(),

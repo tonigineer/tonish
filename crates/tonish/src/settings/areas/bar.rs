@@ -19,6 +19,7 @@ const SLIDER_PX: Slider = Slider {
     zero: None,
     fills: false,
     corners: None,
+    clock: false,
 };
 
 const METER_STYLES: &[(&str, &str)] = &[
@@ -195,6 +196,7 @@ pub(in crate::settings) const AREA: Area = Area {
                             zero: Some("Full"),
                             fills: true,
                             corners: None,
+                            clock: false,
                         }),
                         get: |c| Value::Number(c.bar.length),
                     },

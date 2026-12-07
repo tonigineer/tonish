@@ -36,6 +36,7 @@ mod fontlist;
 mod layout;
 mod metrics;
 mod mixer;
+mod nzxt;
 mod offer;
 mod paints;
 mod picker;
@@ -63,6 +64,11 @@ impl Settings {
     /// area and scrolled to.
     pub(crate) fn show(&mut self, path: &str, size: (f32, f32)) {
         tests::show_on(self, size, path);
+    }
+
+    /// For the shell's tests: the area and the part of it shown.
+    pub(crate) fn showing(&self) -> (&'static str, &'static str) {
+        (self.area().name, self.part().name)
     }
 
     /// For the shell's tests: how many columns the groups fill in a window
@@ -134,6 +140,7 @@ use layout::{Hit, local};
 use scroll::Scroll;
 
 pub(crate) use change::change;
+pub(crate) use field::chosen;
 pub use metrics::Metrics;
 pub use offer::{Entry, Offer, PARTS, Widget, offer, widgets};
 
@@ -300,12 +307,22 @@ pub struct Settings {
     plots: board::Plots,
     plotted: bool,
     previews: preview::Previews,
+    presets: nzxt::Presets,
 }
 
 impl Settings {
     pub fn show_about(&mut self) {
         self.area = areas::ABOUT;
         self.clear_search();
+    }
+
+    /// Shows widget `name`'s part, from its heading, as a click on the
+    /// widget among the bar's does, in a window `size` large: a panel's
+    /// button opens it for what the panel has no room for.
+    pub fn show_widget(&mut self, name: &str, size: (f32, f32)) {
+        self.clear_search();
+        self.drawer = false;
+        self.open_widget(name, size);
     }
 
     /// Whether it shows the About area, whose figures change as it is
@@ -315,10 +332,13 @@ impl Settings {
     }
 
     /// The motions' animation runs while it is in sight, a graph of the
-    /// About area zooms until it has come to rest, and a preview in sight
-    /// replays until it has.
+    /// About area zooms until it has come to rest, a preview in sight
+    /// replays until it has, and a GIF under the pointer plays.
     pub fn animating(&self) -> bool {
-        self.staged || (self.plotted && self.plots.moving()) || self.previews.moving()
+        self.staged
+            || (self.plotted && self.plots.moving())
+            || self.previews.moving()
+            || crate::widgets::nzxt::previewing()
     }
 
     /// Whether a graph of the About area slides as time passes: one in
@@ -333,6 +353,7 @@ impl Settings {
             || self.bar.is_some()
             || self.dragging.is_some()
             || self.held_mix.is_some()
+            || self.holding_block()
     }
 
     /// The value under the pointer while row `path`'s slider is held.
@@ -354,12 +375,15 @@ impl Settings {
     /// can be dragged, a closed one while it is, and a pointing one over
     /// what a press does something with.
     pub fn cursor(&self, at: (f32, f32), card: [Point; 2], changes: &Changes) -> engine::Cursor {
-        if self.dragging.as_ref().is_some_and(arrange::Drag::moved) {
+        if self.dragging.as_ref().is_some_and(arrange::Drag::moved) || self.holding_block() {
             return engine::Cursor::Grabbing;
         }
         let (local, size) = local(at, card);
         match self.hit(local, size, changes) {
             Some(Hit::Entry(..) | Hit::Palette(_) | Hit::PaletteSpacer) => engine::Cursor::Grab,
+            Some(Hit::Nzxt(nzxt::Hit::Curve(_, nzxt::curve::Hit::Handle(_)))) => {
+                engine::Cursor::Grab
+            }
             hit if presses(hit) => engine::Cursor::Pointer,
             _ => engine::Cursor::Default,
         }
@@ -590,7 +614,30 @@ impl Settings {
                 | Hit::PickSpacer,
             ) => Response::Nothing,
             Some(Hit::Code(i)) => self.press_code(i, size, config),
+            Some(Hit::Nzxt(hit)) => self.press_block(hit, config, size),
             Some(Hit::Field(path)) => self.press_field(path, local, size, config),
+            Some(Hit::Choose(path)) => {
+                let Some(Row {
+                    control: Control::Path(_, choose),
+                    get,
+                    ..
+                }) = row_of(path)
+                else {
+                    return Response::Nothing;
+                };
+                crate::chooser::open(path, *choose, get(config).text());
+                Response::Redraw
+            }
+            Some(Hit::Button(path)) => {
+                if let Some(Row {
+                    control: Control::Button(_, press),
+                    ..
+                }) = row_of(path)
+                {
+                    press(config);
+                }
+                Response::Nothing
+            }
             Some(Hit::Slider(path)) => {
                 let Some(p) = self.placed(size, path) else {
                     return Response::Nothing;
@@ -675,6 +722,10 @@ impl Settings {
             let (local, size) = local(at, card);
             return self.drag_widget(local, size);
         }
+        if self.holding_block() {
+            let (local, size) = local(at, card);
+            return self.drag_block(local, size);
+        }
         if let Some(bar) = self.bar {
             let (local, size) = local(at, card);
             return self.drag_bar(bar, local, size);
@@ -702,6 +753,9 @@ impl Settings {
         }
         if self.dragging.is_some() {
             return self.drop_widget();
+        }
+        if let Some(response) = self.release_block() {
+            return response;
         }
         let Some((row, s, v)) = self.held.take() else {
             return Response::Nothing;

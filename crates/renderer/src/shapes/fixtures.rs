@@ -5,8 +5,8 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use super::{
-    Arc, Bitmap, Circle, Fillet, Joined, Liquid, Pixmap, Rect, Rim, RoundedRect, Shape, Sweep,
-    Text, Window,
+    Arc, Bitmap, Circle, Fillet, Joined, Liquid, Pixmap, Rect, Rim, RoundedRect, Shape, Slice,
+    Sweep, Text, Window,
 };
 use crate::scene::{Point, Rgba};
 
@@ -99,6 +99,37 @@ pub fn broken() -> Arc {
         sweep,
         orange(),
     )
+}
+
+/// A narrow slice of [`circle`], 0.4 of a radian from twelve o'clock, its
+/// sides meeting out from the centre along its middle so that a gap of a
+/// pixel lies between them and its neighbours', as between a pie's slices.
+pub fn slice() -> Slice {
+    sliced(-FRAC_PI_2, 0.4)
+}
+
+/// Most of [`circle`], 4 radians from three o'clock, past half of it, where
+/// what lies between its sides is no longer one stretch of a row.
+pub fn wide_slice() -> Slice {
+    sliced(0.0, 4.0)
+}
+
+/// `turn` radians of [`circle`] from `from`, with a gap of 1 to its
+/// neighbours.
+fn sliced(from: f32, turn: f32) -> Slice {
+    let c = circle();
+    let (sin, cos) = (from + turn / 2.0).sin_cos();
+    let shift = 0.5 / (turn / 2.0).sin();
+    Slice {
+        center: c.center,
+        r: c.r,
+        sweep: Sweep {
+            pivot: Point::new(c.center.x + shift * cos, c.center.y + shift * sin),
+            from,
+            turn,
+        },
+        color: orange(),
+    }
 }
 
 /// Filled at (10, 0), reaching left and down, as beside the left edge of
@@ -418,6 +449,27 @@ pub fn random_shape(dice: &mut Dice, (w, h): (f32, f32)) -> Box<dyn Shape> {
         8 | 9 => Box::new(rim),
         10 => Box::new(arc),
         _ => Box::new(fillet),
+    };
+    // Rolled after the shape, so that the shapes stay those the seeds gave
+    // before there were slices. A slice of the circle, its sides meeting
+    // out from the centre as a pie's do, by no more than a pie moves them.
+    let shape: Box<dyn Shape> = if dice.roll() < 1.0 / 12.0 {
+        let (from, turn) = (dice.between(-PI, PI), dice.between(0.05, TAU));
+        let shift = dice.between(0.0, 0.2 * circle.r);
+        let (sin, cos) = (from + turn / 2.0).sin_cos();
+        let sweep = Sweep {
+            pivot: Point::new(x + shift * cos, y + shift * sin),
+            from,
+            turn,
+        };
+        Box::new(Slice {
+            center: circle.center,
+            r: circle.r,
+            sweep,
+            color,
+        })
+    } else {
+        shape
     };
     // Rolled after the shape, so that the shapes stay those the seeds gave
     // before there were windows.

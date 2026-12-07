@@ -7,12 +7,18 @@
 //! rule, for the system its cores and its facts, two to a line, for the GPU
 //! its facts, its power limit, and the programs with the most of its
 //! memory, and for the disks a line for each drive and for each of its
-//! filesystems.
+//! filesystems, or in their place, once a drive is pressed, what it holds,
+//! and once the Activity figure is, the programs that read and wrote the
+//! most.
 
 use renderer::{Point, Rgba, RoundedRect, Scene};
 
+use super::chart;
+use super::count;
 use super::disks::Space;
-use super::sample::{self, DisksReading, Drive, Filesystem, Program};
+use super::pages::{self, Page};
+use super::programs;
+use super::sample::{DisksReading, Drive, Filesystem};
 use super::{Kind, Reading, Stats, heat, no_disks, share};
 use crate::fonts::Family;
 use crate::icons::symbols::Symbol;
@@ -20,7 +26,8 @@ use crate::units::{binary, binary_of, human, percent, short};
 use crate::widgets::graph::{self, Graph, Series, Span, Under};
 use crate::widgets::rates::{full, highest, level, value_at};
 use crate::widgets::sheet::{
-    INSET, PAIR_BIG, PAIR_FOOT, PAIR_ROW, PAIR_ROWS, PAIR_RULE, PAIR_WIDTH, ROW, Sheet, draw_meter,
+    self, INSET, PAIR_BIG, PAIR_FOOT, PAIR_NAME, PAIR_ROW, PAIR_ROWS, PAIR_RULE, PAIR_UNDER,
+    PAIR_WIDTH, ROW, Sheet, draw_meter,
 };
 use crate::widgets::{Align, Pen};
 
@@ -32,8 +39,8 @@ const SHARES: [(f32, &str); 3] = [(0.0, "0"), (0.5, "50%"), (1.0, "100%")];
 const POWER_TRACK: (f32, f32) = (12.0, 18.0);
 const POWER_VALUE: f32 = 52.0;
 const POWER: f32 = 42.0;
-/// The programs: how far down from their caption the first row is, and how
-/// many are listed, two to a line.
+/// The GPU's programs: how far down from their caption the first row is, and
+/// how many are listed, two to a line.
 const PROGRAMS_FIRST: f32 = 18.0;
 const PROGRAMS: usize = 4;
 /// The cores' bars on their row, at the shipped size: how far above and
@@ -54,6 +61,12 @@ const DISKS_MIN_FULL: f32 = 1_048_576.0;
 const DRIVE_FIRST: f32 = 22.0;
 const FILESYSTEM_ROW: f32 = 20.0;
 const DRIVES_APART: f32 = 8.0;
+/// At the shipped size, how far a drive's block, which a press on opens what
+/// it holds, reaches over the middle of its line and under that of its last
+/// filesystem's, and past the lines at either side.
+const BLOCK_OVER: f32 = 12.0;
+const BLOCK_UNDER: f32 = 11.0;
+const BLOCK_OUT: f32 = 8.0;
 /// At the shipped size, a filesystem's line: how far in its mount point
 /// is, where its meter starts from the left and how far short of the right
 /// it ends, which leaves the room for how much of how much, and how thick
@@ -62,12 +75,6 @@ const MOUNT_IN: f32 = 10.0;
 const SPACE_FROM: f32 = 80.0;
 const SPACE_SHORT: f32 = 124.0;
 const SPACE_THICK: f32 = 6.0;
-/// At the shipped size, the programs under the drives: how far down past
-/// the last drive's lines their caption is, how far down from it the first
-/// program's line is, and how far apart their lines are.
-const DISK_PROGRAMS: f32 = 6.0;
-const DISK_PROGRAMS_FIRST: f32 = 20.0;
-const DISK_PROGRAM_ROW: f32 = 20.0;
 
 /// A fact: its name, its value, and what its colour says.
 type Fact = (&'static str, String, Tone);
@@ -76,22 +83,12 @@ type Fact = (&'static str, String, Tone);
 enum Line<'r> {
     Drive(&'r Drive),
     Filesystem(&'r Filesystem),
-    /// The caption over the programs.
-    Programs,
-    Program(&'r Program),
-    /// In the programs' first line, why none is listed.
-    NoProgram(&'static str),
 }
 
 /// The lines under the rule of the disks' panel as `r` has them, each with
 /// its middle down the layout at the shipped size: each drive's, and under
-/// it one for each of its filesystems; then the programs that read and
-/// wrote the most. Both the panel's height and its drawing come from here,
-/// so that the two agree.
-///
-/// The programs keep the room of all they may list, however many there
-/// are, so that the panel doesn't grow and shrink as programs start and
-/// stop writing.
+/// it one for each of its filesystems. Both the panel's height and its
+/// drawing come from here, so that the two agree.
 fn lines(r: &DisksReading) -> Vec<(Line<'_>, f32)> {
     let mut out = Vec::new();
     let mut y = PAIR_ROWS;
@@ -104,29 +101,81 @@ fn lines(r: &DisksReading) -> Vec<(Line<'_>, f32)> {
         }
         y += DRIVES_APART;
     }
-    if r.drives.is_empty() {
-        return out;
-    }
-    y += DISK_PROGRAMS;
-    out.push((Line::Programs, y));
-    y += DISK_PROGRAMS_FIRST;
-    let first = y;
-    match r.programs.as_deref() {
-        None => out.push((Line::NoProgram("reading…"), y)),
-        Some([]) => out.push((Line::NoProgram("None reading or writing"), y)),
-        Some(programs) => {
-            for p in programs {
-                out.push((Line::Program(p), y));
-                y += DISK_PROGRAM_ROW;
+    out
+}
+
+/// Each drive with a filesystem mounted, and from where to where down the
+/// layout at the shipped size its block of lines reaches, its own and its
+/// filesystems': what a press on it is on, and what the pointer lights.
+fn drive_blocks(r: &DisksReading) -> Vec<(&Drive, f32, f32)> {
+    let mut out: Vec<(&Drive, f32, f32)> = Vec::new();
+    for (line, y) in lines(r) {
+        match line {
+            Line::Drive(d) => out.push((d, y - BLOCK_OVER, y + BLOCK_UNDER)),
+            Line::Filesystem(_) => {
+                if let Some(block) = out.last_mut() {
+                    block.2 = y + BLOCK_UNDER;
+                }
             }
         }
     }
-    // The room of every program that may be listed, for the panel's height.
-    let last = first + DISK_PROGRAM_ROW * (sample::PROGRAMS - 1) as f32;
-    if out.last().is_some_and(|(_, y)| *y < last) {
-        out.push((Line::NoProgram(""), last));
-    }
+    out.retain(|(d, ..)| r.filesystems.iter().any(|f| f.drive == d.name));
     out
+}
+
+/// The drive whose block is at `x`, `y` across and down the panel at the
+/// shipped size.
+fn drive_at(r: &DisksReading, x: f32, y: f32) -> Option<&Drive> {
+    if !(INSET - BLOCK_OUT..PAIR_WIDTH - INSET + BLOCK_OUT).contains(&x) {
+        return None;
+    }
+    (drive_blocks(r).into_iter())
+        .find(|&(_, top, bottom)| (top..bottom).contains(&y))
+        .map(|(d, ..)| d)
+}
+
+/// From where to where across and down the panel at the shipped size the
+/// disks' Activity figure reaches, its name, its figure and the line under
+/// it, with the room round it that a drive's block has: what a press on it
+/// is on, which turns the page under the rule to the programs, and what the
+/// pointer lights. It reaches as far right as a drive's block, so that the
+/// two tiles end in line.
+fn activity_block() -> [[f32; 2]; 2] {
+    let [x0, _] = sheet::pair_figure_across(1);
+    [
+        [x0 - BLOCK_OUT, PAIR_WIDTH - INSET + BLOCK_OUT],
+        [PAIR_NAME - BLOCK_OVER, PAIR_UNDER + BLOCK_UNDER],
+    ]
+}
+
+/// Whether `x`, `y` across and down the panel at the shipped size is on the
+/// disks' Activity figure.
+fn on_activity(x: f32, y: f32) -> bool {
+    let [[x0, x1], [y0, y1]] = activity_block();
+    (x0..x1).contains(&x) && (y0..y1).contains(&y)
+}
+
+/// The space of the filesystems on `drive`, as `df` counts it, all of them
+/// together; none where it has none mounted.
+pub(super) fn space_of(r: &DisksReading, drive: &str) -> Option<Space> {
+    (r.filesystems.iter().filter(|f| f.drive == drive)).fold(None, |sum, f| {
+        let Space { used, available } = sum.unwrap_or_default();
+        Some(Space {
+            used: used + f.space.used,
+            available: available + f.space.available,
+        })
+    })
+}
+
+/// What a press on the disks' panel does, beside the graph's.
+pub(super) enum DisksHit {
+    /// Shows what the drive holds, by its kernel name.
+    Drive(String),
+    /// Shows the programs that read and wrote the most.
+    Programs,
+    Back,
+    /// Goes into the folder by this name.
+    Enter(String),
 }
 
 /// What a fact's colour says.
@@ -160,12 +209,54 @@ impl Stats {
                 let lines = PROGRAMS.div_ceil(2) as f32;
                 self.programs_top() + PROGRAMS_FIRST + PAIR_ROW * (lines - 1.0)
             }
-            Kind::Disks => match self.reading(0) {
-                Reading::Disks(r) => lines(&r).last().map_or(PAIR_ROWS, |(_, y)| *y),
+            Kind::Disks => match (self.reading(0), Page::now()) {
+                (Reading::Disks(r), Page::Drives) => {
+                    lines(&r).last().map_or(PAIR_ROWS, |(_, y)| *y)
+                }
+                (Reading::Disks(_), Page::Programs) => programs::height() - PAIR_FOOT,
+                (Reading::Disks(r), Page::Chart(shown)) => {
+                    let space = space_of(&r, &shown.drive);
+                    chart::layout(&shown, space).height - PAIR_FOOT
+                }
                 _ => PAIR_ROWS,
             },
         };
         (self.grown(PAIR_WIDTH), self.grown(last + PAIR_FOOT))
+    }
+
+    /// `at` on the panel whose top left corner is `p0`, at the shipped size.
+    fn local(&self, at: Point, p0: Point) -> (f32, f32) {
+        (
+            (at.x - p0.x) / self.grown(1.0),
+            (at.y - p0.y) / self.grown(1.0),
+        )
+    }
+
+    /// What a press at `at` on the disks' panel whose top left corner is `p0`
+    /// does, where it does something.
+    pub(super) fn disks_hit(&self, at: Point, p0: Point) -> Option<DisksHit> {
+        let reading = self.reading(0);
+        let Reading::Disks(r) = &reading else {
+            return None;
+        };
+        let (x, y) = self.local(at, p0);
+        let page = Page::now();
+        // Not on the programs' page, which it would only turn to again.
+        let opens = !matches!(page, Page::Programs) && self.figures(&reading).is_some();
+        if opens && on_activity(x, y) {
+            return Some(DisksHit::Programs);
+        }
+        match page {
+            Page::Drives => drive_at(r, x, y).map(|d| DisksHit::Drive(d.name.clone())),
+            Page::Programs => pages::on_back(x, y).then_some(DisksHit::Back),
+            Page::Chart(shown) => {
+                let l = chart::layout(&shown, space_of(r, &shown.drive));
+                match chart::hit(&l, x, y)? {
+                    chart::Hit::Back => Some(DisksHit::Back),
+                    hit => chart::enters(&l, hit).map(|name| DisksHit::Enter(name.to_owned())),
+                }
+            }
+        }
     }
 
     /// The power limit's track on the panel whose top left corner is `p0`.
@@ -205,7 +296,7 @@ impl Stats {
     pub(super) fn draw_card(
         &self,
         scene: &mut Scene,
-        [p0, _]: [Point; 2],
+        [p0, p1]: [Point; 2],
         fade: f32,
         pen: &mut Pen,
         (r, window): (&Reading, Span),
@@ -247,7 +338,19 @@ impl Stats {
             let (name, _, under) = &figures[i];
             (*name, shares[i].as_str(), under.as_str(), colors[i])
         });
+        let disks = matches!(r, Reading::Disks(_));
+        let on = |at: Point| {
+            let (x, y) = self.local(at, p0);
+            on_activity(x, y)
+        };
+        if disks && !programs::shown() && pointer.is_some_and(on) {
+            let [[x0, x1], [y0, y1]] = activity_block();
+            s.tile(p0.x + s.g(x0), p0.x + s.g(x1), y0, y1);
+        }
         s.band((symbol, title, Some(&name)), &pair, face, big);
+        if disks {
+            s.figure_opens(1, figures[1].0);
+        }
 
         // The first figure above the middle line and the second below, on
         // one scale, as the traffic's upload and download are, sliding along
@@ -322,7 +425,20 @@ impl Stats {
         };
         let write = |v: f32| if rated { human(v, "B/s") } else { percent(v) };
         let values = [(write(a), columns[0]), (write(b), columns[1])];
-        graph::readout(&mut s, frame, &said, &values, face, lit.is_none());
+        // Who read and wrote the most over the lit column, as the programs'
+        // page can't tell of a moment past.
+        let top = match (r, &lit) {
+            (Reading::Disks(d), Some(k)) => d.top_program(k.clone()),
+            _ => None,
+        };
+        let named = top.map_or_else(Vec::new, |p| {
+            vec![
+                (p.name.to_string(), theme.on_surface.alpha(0.92)),
+                (short(p.read), columns[0]),
+                (short(p.written), columns[1]),
+            ]
+        });
+        graph::readout(&mut s, frame, &said, &named, &values, face, lit.is_none());
 
         s.rule(PAIR_RULE);
         let mut k = 0;
@@ -361,7 +477,69 @@ impl Stats {
             self.programs(&mut s, processes);
         }
         if let Reading::Disks(d) = r {
-            self.drives(&mut s, d, columns);
+            self.disks_pages(&mut s, d, columns, pointer, p1.y);
+        }
+    }
+
+    /// Under the disks' rule, the drives' lines, the programs or what a
+    /// drive holds, turning from one page to the next, down to `bottom` on
+    /// the monitor, where the card ends as it grows or shrinks.
+    fn disks_pages(
+        &self,
+        s: &mut Sheet,
+        r: &DisksReading,
+        columns: [Rgba; 2],
+        pointer: Option<Point>,
+        bottom: f32,
+    ) {
+        // Its drive pulled out, or its filesystems unmounted.
+        if count::shown().is_some_and(|c| r.tried && space_of(r, &c.drive).is_none()) {
+            count::stop();
+        }
+        let page = Page::now();
+        let (from, e) = self.turned.now();
+        let way = match &from {
+            Some(from) if from.depth() > page.depth() => -1.0,
+            _ => 1.0,
+        };
+        // Past the card's bottom, which the panel's own clip fades out.
+        let window = [
+            s.at(s.p0.x, PAIR_RULE + 1.0),
+            Point::new(s.p0.x + s.g(PAIR_WIDTH), bottom + s.g(PAIR_FOOT)),
+        ];
+        let at = pointer.map(|at| self.local(at, s.p0));
+        let old = from.map(|from| move |s: &mut Sheet| self.disks_page(s, r, &from, columns, None));
+        let new = |s: &mut Sheet| self.disks_page(s, r, &page, columns, at);
+        sheet::turn(s, window, (way, e), old, new);
+    }
+
+    /// `page` under the disks' rule, with the pointer `at` across and down
+    /// the panel at the shipped size.
+    fn disks_page(
+        &self,
+        s: &mut Sheet,
+        r: &DisksReading,
+        page: &Page,
+        columns: [Rgba; 2],
+        at: Option<(f32, f32)>,
+    ) {
+        match page {
+            Page::Drives => {
+                let lit = at.and_then(|(x, y)| drive_at(r, x, y));
+                self.drives(s, r, columns, lit.map(|d| d.name.as_str()));
+            }
+            Page::Programs => {
+                let lit = at.is_some_and(|(x, y)| pages::on_back(x, y));
+                programs::draw(s, r.programs.as_deref(), columns, lit);
+            }
+            Page::Chart(shown) => {
+                let space = space_of(r, &shown.drive);
+                let l = chart::layout(shown, space);
+                let lit = at.and_then(|(x, y)| chart::hit(&l, x, y));
+                let drive = r.drives.iter().find(|d| d.name == shown.drive);
+                let model = drive.map_or(&shown.drive, |d| d.model.as_ref().unwrap_or(&d.name));
+                chart::draw(s, shown, &l, (model, space), lit);
+            }
         }
     }
 
@@ -369,10 +547,18 @@ impl Stats {
     /// and at the right its rates, read in the graph's upper colour and
     /// written in its lower, after its temperature in its heat's tone; and
     /// under it each of its filesystems, its mount point, a meter of its
-    /// space in its share's tone, and how much of how much.
-    fn drives(&self, s: &mut Sheet, r: &DisksReading, [up, down]: [Rgba; 2]) {
+    /// space in its share's tone, and how much of how much. A drive with a
+    /// filesystem mounted has a chevron after its model, which says that a
+    /// press opens what it holds, and the block of `lit`'s lines, under the
+    /// pointer, is on a tile.
+    fn drives(&self, s: &mut Sheet, r: &DisksReading, [up, down]: [Rgba; 2], lit: Option<&str>) {
         let (left, right) = (s.left(), s.right());
         let theme = s.pen.theme;
+        let blocks = drive_blocks(r);
+        if let Some(&(_, top, bottom)) = blocks.iter().find(|(d, ..)| Some(&*d.name) == lit) {
+            let out = s.g(BLOCK_OUT);
+            s.tile(left - out, right + out, top, bottom);
+        }
         for (line, y) in lines(r) {
             match line {
                 Line::Drive(d) => {
@@ -403,38 +589,21 @@ impl Stats {
                         x -= side;
                     }
                     let size = s.g(ROW);
+                    let opens = blocks.iter().any(|(b, ..)| b.name == d.name);
+                    let chevron = if opens { s.g(16.0) } else { 0.0 };
                     let model = d.model.as_deref().unwrap_or(&d.name);
-                    let model = s
-                        .pen
-                        .fit_in(Family::Sans, model, x - left - s.g(10.0), size);
+                    let room = x - left - s.g(10.0) - chevron;
+                    let model = s.pen.fit_in(Family::Sans, model, room, size);
                     let (at, ink) = (s.at(left, y), s.ink(0.92));
                     s.pen.write(s.scene, &model, at, Align::Start, size, ink);
-                }
-                Line::Programs => {
-                    let (at, ink) = (s.at(left, y), s.ink(0.55));
-                    s.pen
-                        .write(s.scene, "Programs", at, Align::Start, s.g(10.0), ink);
-                    let (at, ink) = (s.at(right, y), s.ink(0.35));
-                    s.pen
-                        .write(s.scene, "read · write", at, Align::End, s.g(9.0), ink);
-                }
-                Line::Program(p) => {
-                    let small = s.g(9.5);
-                    let mut x = right;
-                    for (rate, color) in [(p.written, down), (p.read, up)] {
-                        let (text, at, ink) = (short(rate), s.at(x, y), s.faded(color));
-                        s.pen.write(s.scene, &text, at, Align::End, small, ink);
-                        x -= s.pen.width(&text, small) + s.g(8.0);
+                    if opens {
+                        let middle = s.pen.capitals(s.p0.y + s.g(y), size);
+                        let x = left + s.pen.width(&model, size) + s.g(9.0);
+                        let ink = s.ink(0.45);
+                        let at = Point::new(x, middle);
+                        s.pen
+                            .icon(s.scene, Symbol::ChevronRight, at, s.g(10.0), ink);
                     }
-                    let size = s.g(ROW);
-                    let room = x - left - s.g(10.0);
-                    let name = s.pen.fit_in(Family::Sans, &p.name, room, size);
-                    let (at, ink) = (s.at(left, y), s.ink(0.92));
-                    s.pen.write(s.scene, &name, at, Align::Start, size, ink);
-                }
-                Line::NoProgram(why) => {
-                    let (at, ink) = (s.at(left, y), s.ink(0.4));
-                    s.pen.write(s.scene, why, at, Align::Start, s.g(10.0), ink);
                 }
                 Line::Filesystem(f) => {
                     let size = s.g(10.5);
@@ -842,6 +1011,29 @@ mod tests {
         with_pen(|pen| Stats::disks(&c.disks, &symbols, &meters, fit, 13.0, pen.fonts))
     }
 
+    /// Its card ends a foot under the last filesystem's line, and nothing
+    /// is drawn past it: the programs have a page of their own.
+    #[test]
+    fn the_drives_page_ends_after_the_last_drive() {
+        let r = DisksReading::made_up(100.0, 60, 1.0);
+        let stats = disks();
+        super::super::sample::pretend_disks(r.clone());
+        let last = lines(&r).last().unwrap().1;
+        let (w, h) = stats.card_size();
+        assert_eq!(h, last + PAIR_FOOT);
+        let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
+        let reading = Reading::Disks(r);
+        let window = stats.zoom.borrow_mut().window(std::time::Instant::now());
+        let lowest = with_pen(|pen| {
+            let mut scene = Scene::new();
+            stats.draw_card(&mut scene, rect, 1.0, pen, (&reading, window), None);
+            (scene.shapes.iter())
+                .map(|s| s.bounds()[1].y)
+                .fold(0.0, f32::max)
+        });
+        assert!(lowest > last && lowest < last + ROW, "{lowest} for {last}");
+    }
+
     /// Down the panel, a line for each drive and under it one for each
     /// filesystem on it; a drive with none, as a stick not mounted, keeps
     /// its line alone. The panel takes the lines of a drive plugged in.
@@ -868,7 +1060,6 @@ mod tests {
                             f.point
                         );
                     }
-                    _ => {}
                 }
             }
             (drives, filesystems)

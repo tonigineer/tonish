@@ -13,12 +13,18 @@ use crate::widgets::notifications::column::{self, Hit, LINGER};
 use crate::widgets::notifications::server::{
     self, Notification, Reason, Serving, Signal, Timeout, Urgency,
 };
-use crate::widgets::notifications::{NAME, Quiet, set_dnd};
+use crate::widgets::notifications::{Dnd, NAME, Quiet, dnd, set_dnd};
 
 /// The bell on the bar near its end, with room to its right that keeps
 /// the column from the bar's end.
 const BELL: &str = r#"return { widgets = { left = {}, center = {}, right = { "notifications", "spacer", "clock" } },
     spacer = { width = 300 } }"#;
+
+/// [`BELL`] with `notifications` inside its `notifications` table.
+fn bell_and(notifications: &str) -> String {
+    let rest = BELL.strip_suffix(" }").unwrap();
+    format!("{rest}, notifications = {{ {notifications} }} }}")
+}
 
 /// Settings `source` on DP-1 and DP-3, tonish serving the notifications.
 fn serving(source: &str) -> Shell {
@@ -34,6 +40,13 @@ fn serving(source: &str) -> Shell {
 /// From Mail, saying `summary`.
 fn note(summary: &str) -> Notification {
     server::sample("Mail", summary)
+}
+
+/// As [`note`], of low urgency.
+fn low(summary: &str) -> Notification {
+    let mut n = note(summary);
+    n.urgency = Urgency::Low;
+    n
 }
 
 /// `n` sent, as the shell hears of it at the next nudge.
@@ -107,7 +120,7 @@ fn due_in(shell: &Shell) -> Option<Duration> {
         .map(|at| at.saturating_duration_since(Instant::now()))
 }
 
-// ── Where it hangs ──────────────────────────────────────────────────────────
+// ── Where it hangs ───────────────────────────────────────────────────────────
 
 /// Below the bar's edge, centred on the bell, over every window, taking
 /// the pointer.
@@ -144,6 +157,32 @@ fn without_a_bell_it_hangs_from_the_bar_s_middle() {
     sent(&mut shell, note("Hi"));
     assert_eq!(column(&mut shell).output, DP1);
     assert!((middle(&mut shell, DP1) - 960.0).abs() <= 1.0);
+}
+
+/// As near the bar's start or end as its concave corners let it come, at
+/// DP-1's sides, which the shipped bar spans, and from the bar's middle
+/// though the bar holds the bell.
+#[test]
+fn the_column_comes_out_where_from_says() {
+    let saved = Saved::new("notifications-from", BELL);
+    let mut shell = saved.shell();
+    server::serve_as(Serving::Yes);
+    shell.to_redraw();
+    sent(&mut shell, note("Hi"));
+    let bar = spec(&mut shell, DP1, "panel").unwrap();
+    let bell = bar.margin.3 as f32 + shell.widget_on(DP1, NAME).unwrap().middle.0;
+    let mut came = |from: &str| {
+        saved.save(&mut shell, &bell_and(&format!("from = From.{from}")));
+        let s = spec(&mut shell, DP1, "notifications").unwrap();
+        (s.margin.3, s.margin.3 + s.size.0 as i32)
+    };
+    let middle = |(a, b): (i32, i32)| (a + b) as f32 / 2.0;
+    let under_bell = came("Bell");
+    assert!((middle(under_bell) - bell).abs() <= 1.0, "{under_bell:?}");
+    let in_middle = came("Middle");
+    assert!((middle(in_middle) - 960.0).abs() <= 1.0, "{in_middle:?}");
+    assert_eq!(came("Start").0, 0);
+    assert_eq!(came("End").1, 1920);
 }
 
 #[test]
@@ -200,7 +239,39 @@ fn the_bell_s_hover_stays_in_while_the_column_hangs_from_it() {
     assert_eq!(shell.content, Content::Hover(NAME));
 }
 
-// ── Its time ────────────────────────────────────────────────────────────────
+/// At a `scale`, its surface lands up to half a logical pixel from where
+/// the shell asks for it, as the bar's edge does, and it hangs from the
+/// bar's edge as that landed, its surface and its fill over the bar's line
+/// wherever they land. At the user's `scale` of 1.25, with a bar 22 thick
+/// and a line of 4, a row of the line one physical pixel high ran across
+/// every notification; with a line of 2, its surface landed below the
+/// line's start.
+#[test]
+fn at_a_scale_no_line_runs_between_the_column_and_the_bar() {
+    for (scale, border) in [(1.25f32, 4.0f32), (1.25, 2.0), (1.4, 3.0), (1.75, 2.0)] {
+        let source = BELL.replacen(
+            "return {",
+            &format!(
+                r##"return {{ scale = {scale}, border = {border}, border_color = "#ffc40b",
+                bar = {{ thickness = 22 }},"##
+            ),
+            1,
+        );
+        let mut shell = serving(&source);
+        sent(&mut shell, note("Hi"));
+        play_column(&mut shell, DP1, 1.5);
+        let x = middle(&mut shell, DP1);
+        let names = ["panel", "notifications"];
+        let shown = shown_down(&mut shell, scale, &names, x);
+        let hang = shell.column_hang(DP1).unwrap();
+        let rows = (22.0, hang.edge.edge + 4.0);
+        let fill = shell.theme.surface;
+        let alone = fill_alone(&shown, rows, 2.0 * scale, fill);
+        assert_eq!(alone, Ok(()), "at {scale} with a border of {border}");
+    }
+}
+
+// ── Its time ─────────────────────────────────────────────────────────────────
 
 /// After `notifications.timeout`, into the bell's panel, which keeps it:
 /// the app hears nothing until it is dismissed there, as tonish keeps
@@ -325,7 +396,7 @@ fn a_monitor_that_goes_takes_its_column_with_it() {
     assert_eq!(column(&mut shell).output, DP3);
 }
 
-// ── A press ─────────────────────────────────────────────────────────────────
+// ── A press ──────────────────────────────────────────────────────────────────
 
 /// Its own answer, which mostly shows the app's window; without one, a
 /// click dismisses it.
@@ -390,7 +461,20 @@ fn the_x_closes_it_as_dismissed() {
     assert!(server::history().is_empty());
 }
 
-// ── What comes out ──────────────────────────────────────────────────────────
+/// Out before the game mode turned on, the column takes the game mode's
+/// motion with the turn: with tonish's animations off, as shipped, a
+/// section closed is gone at once.
+#[test]
+fn a_section_closes_at_once_once_the_game_mode_turns_on() {
+    let mut shell = serving(BELL);
+    let id = sent(&mut shell, note("Hi"));
+    play_column(&mut shell, DP1, 1.0);
+    shell.message("gamemode on");
+    press(&mut shell, DP1, Hit::Close(id));
+    assert!(!column(&mut shell).moving());
+}
+
+// ── What comes out ───────────────────────────────────────────────────────────
 
 /// In its place, without a surface of another size where it takes as
 /// much room.
@@ -441,6 +525,354 @@ fn over_a_fullscreen_window_only_critical_ones_come_out() {
     assert_eq!(column(&mut shell).output, DP1);
 }
 
+/// One that isn't low comes out all the same.
+#[test]
+fn a_low_notification_kept_quiet_goes_to_the_history_alone() {
+    let mut shell = serving(&bell_and("low = Rule.Quietly"));
+    let quiet = sent(&mut shell, low("Backup done"));
+    assert!(shell.column.is_none());
+    assert!(server::get(quiet).is_some_and(|n| n.held));
+    assert_eq!(server::unseen(), (1, 0));
+    let normal = sent(&mut shell, note("Hi"));
+    assert_eq!(column(&mut shell).ids(), [normal]);
+}
+
+/// A low one, closed as expired as the shell first hears of it, before
+/// anything draws it, and kept neither in the store nor in the history; a
+/// low one in the place of one shown takes that one with it. A normal one
+/// comes out all the same.
+#[test]
+fn a_low_notification_refused_never_shows_and_is_not_kept() {
+    let mut shell = serving(&bell_and("low = Rule.Never"));
+    server::told();
+    let refused = sent(&mut shell, low("Backup done"));
+    assert!(shell.column.is_none());
+    assert!(!names(&mut shell).contains(&"notifications"));
+    assert!(server::get(refused).is_none());
+    assert!(server::history().is_empty());
+    assert_eq!(server::unseen(), (0, 0));
+    assert_eq!(server::told(), [Signal::Closed(refused, Reason::Expired)]);
+    let normal = sent(&mut shell, note("Hi"));
+    assert_eq!(column(&mut shell).ids(), [normal]);
+    assert_eq!(server::stand_in(normal, low("Backup done")), normal);
+    shell.to_redraw();
+    shell.to_redraw();
+    assert!(server::get(normal).is_none());
+    assert!(!column(&mut shell).has(normal));
+    assert_eq!(server::told(), [Signal::Closed(normal, Reason::Expired)]);
+}
+
+/// By the settings of the monitor the notifications come out on, here the
+/// one whose bar holds the bell, rather than the first monitor's.
+#[test]
+fn what_a_low_one_gets_follows_the_monitor_it_comes_out_on() {
+    let source = |never_on: &str| {
+        format!(
+            r#"local bell = monitor.name == "DP-3"
+            return {{
+                widgets = {{ left = {{}}, center = {{}}, right = if bell then {{ "notifications" }} else {{ "clock" }} }},
+                notifications = {{ low = if monitor.name == "{never_on}" then Rule.Never else Rule.Show }},
+            }}"#
+        )
+    };
+    let mut shell = serving(&source("DP-3"));
+    let refused = sent(&mut shell, low("Backup done"));
+    assert!(shell.column.is_none());
+    assert!(server::get(refused).is_none(), "refused by DP-3's settings");
+    let mut shell = serving(&source("DP-1"));
+    let shown = sent(&mut shell, low("Backup done"));
+    assert_eq!(column(&mut shell).output, DP3);
+    assert_eq!(
+        column(&mut shell).ids(),
+        [shown],
+        "shown by DP-3's settings"
+    );
+}
+
+/// With no monitor left, by the settings of the last one there was, here
+/// DP-3, which refuses them, rather than DP-1, the first, which doesn't.
+/// A normal one goes to the history.
+#[test]
+fn with_no_monitor_left_a_low_one_is_refused_by_the_last_one_s_settings() {
+    let source = r#"return {
+        widgets = { left = {}, center = {}, right = { "notifications" } },
+        notifications = { low = if monitor.name == "DP-3" then Rule.Never else Rule.Show },
+    }"#;
+    let mut shell = serving(source);
+    shell.output_removed(DP1);
+    shell.output_removed(DP3);
+    server::told();
+    let refused = sent(&mut shell, low("Backup done"));
+    assert!(server::get(refused).is_none());
+    assert_eq!(server::told(), [Signal::Closed(refused, Reason::Expired)]);
+    let normal = sent(&mut shell, note("Hi"));
+    assert!(shell.column.is_none());
+    let kept: Vec<u32> = server::history().iter().map(|n| n.id).collect();
+    assert_eq!(kept, [normal]);
+}
+
+#[test]
+fn over_a_fullscreen_window_they_come_when_fullscreen_is_off() {
+    let mut shell = serving(&bell_and("dnd = { fullscreen = false }"));
+    hyprland("DP-1", &["DP-1"]);
+    shell.to_redraw();
+    let id = sent(&mut shell, note("Hi"));
+    assert_eq!(column(&mut shell).ids(), [id]);
+    assert!(server::get(id).is_some_and(|n| !n.held));
+}
+
+/// Under Do not disturb, and over a fullscreen window.
+#[test]
+fn a_critical_one_is_held_back_when_critical_is_off() {
+    let critical = || {
+        let mut n = note("Disk full");
+        n.urgency = Urgency::Critical;
+        n
+    };
+    let mut shell = serving(&bell_and("dnd = { critical = false }"));
+    set_dnd(Some(Quiet::Stopped.from(&Zoned::now())));
+    let id = sent(&mut shell, critical());
+    assert!(shell.column.is_none());
+    assert!(server::get(id).is_some_and(|n| n.held));
+    set_dnd(None);
+    hyprland("DP-1", &["DP-1"]);
+    shell.to_redraw();
+    let id = sent(&mut shell, critical());
+    assert!(shell.column.is_none());
+    assert!(server::get(id).is_some_and(|n| n.held));
+}
+
+/// Settings on DP-1 and DP-3 with the bell, `sound` set to a file of
+/// `folder`'s, which is there, and that file.
+fn with_a_sound(folder: &Folder) -> (Shell, PathBuf) {
+    let ding = folder.path().join("ding.oga");
+    fs::write(&ding, b"").unwrap();
+    let shell = serving(&bell_and(&format!("sound = \"{}\"", ding.display())));
+    (shell, ding)
+}
+
+/// The setting's sound as one comes out, and not again as it changes in
+/// place; none for one that Do not disturb holds back.
+#[test]
+fn a_held_back_notification_plays_nothing() {
+    use crate::widgets::notifications::sound::played;
+    let folder = Folder::new("held-back-sound");
+    let (mut shell, ding) = with_a_sound(&folder);
+    set_dnd(Some(Quiet::Stopped.from(&Zoned::now())));
+    let held = sent(&mut shell, note("Quiet"));
+    assert!(server::get(held).is_some_and(|n| n.held));
+    assert_eq!(played(), Vec::<PathBuf>::new());
+    set_dnd(None);
+    shell.to_redraw();
+    let id = sent(&mut shell, note("Hi"));
+    assert_eq!(column(&mut shell).ids(), [id]);
+    assert_eq!(played(), [ding]);
+    // Past the gap between two sounds, which would keep it quiet anyway.
+    shell.last_sound = None;
+    server::stand_in(id, note("Again"));
+    shell.to_redraw();
+    assert_eq!(played(), Vec::<PathBuf>::new(), "changed in place");
+}
+
+/// A burst plays one sound rather than a player each over one another,
+/// and one a moment after it none either; past the gap, the next plays
+/// its own.
+#[test]
+fn a_burst_of_notifications_plays_one_sound() {
+    use crate::widgets::notifications::sound::played;
+    let folder = Folder::new("burst-sound");
+    let (mut shell, ding) = with_a_sound(&folder);
+    server::stand_in(0, note("One"));
+    server::stand_in(0, note("Two"));
+    shell.to_redraw();
+    assert_eq!(column(&mut shell).ids().len(), 2);
+    assert_eq!(played(), std::slice::from_ref(&ding));
+    sent(&mut shell, note("Three"));
+    assert_eq!(played(), Vec::<PathBuf>::new(), "a moment later");
+    shell.last_sound = Instant::now().checked_sub(Duration::from_secs(1));
+    sent(&mut shell, note("Four"));
+    assert_eq!(played(), [ding]);
+}
+
+/// Only while the setting finds a sound to play: a file that is there,
+/// and not one that isn't, nor none at all.
+#[test]
+fn the_apps_are_told_of_sounds_only_while_the_setting_finds_one() {
+    let folder = Folder::new("told-sound");
+    let (_shell, _) = with_a_sound(&folder);
+    assert!(server::names_sound());
+    let gone = folder.path().join("gone.oga");
+    serving(&bell_and(&format!("sound = \"{}\"", gone.display())));
+    assert!(!server::names_sound());
+    serving(BELL);
+    assert!(!server::names_sound());
+}
+
+/// Quiet hours from the next minute but one, for three hours, on or off,
+/// with the bell alone on the bar, whose clock would wake the shell.
+fn quiet_from_soon(on: bool) -> Shell {
+    let from = Zoned::now()
+        .checked_add(jiff::SignedDuration::from_mins(2))
+        .unwrap()
+        .time();
+    let to = from.wrapping_add(jiff::SignedDuration::from_hours(3));
+    let hours = format!(
+        "on = {on}, from = \"{}\", to = \"{}\"",
+        from.strftime("%H:%M"),
+        to.strftime("%H:%M")
+    );
+    serving(&format!(
+        r#"return {{ widgets = {{ left = {{}}, center = {{}}, right = {{ "notifications" }} }},
+            notifications = {{ dnd = {{ hours = {{ {hours} }} }} }} }}"#
+    ))
+}
+
+/// At their next start or end, and again for the one after once it has
+/// passed, rather than at once over and over; not for them while they are
+/// off.
+#[test]
+fn the_shell_wakes_as_quiet_hours_start_or_end() {
+    let shell = quiet_from_soon(false);
+    assert_eq!(shell.wake(), None);
+    let mut shell = quiet_from_soon(true);
+    let now = Instant::now();
+    let soon = now + Duration::from_secs(59)..now + Duration::from_secs(121);
+    assert!(shell.wake().is_some_and(|w| soon.contains(&w)), "{soon:?}");
+    assert_eq!(dnd(&Zoned::now()), None);
+    shell.quiet_due = Some(Instant::now());
+    shell.to_redraw();
+    assert!(
+        shell.wake().is_some_and(|w| soon.contains(&w)),
+        "planned again"
+    );
+}
+
+/// The window wakes at a timed Do not disturb's end, here without the bell
+/// on a bar to wake for it, and the end, read then, nudges the shell to
+/// draw it again.
+#[test]
+fn the_settings_switch_turns_off_as_a_timed_do_not_disturb_ends() {
+    let mut shell = serving("return { widgets = { left = {}, center = {}, right = {} } }");
+    let size = (1600.0, 900.0);
+    shell.message("settings open");
+    shell.settings.show("session.dnd", size);
+    draw_window(&mut shell, size);
+    let end = Zoned::now()
+        .checked_add(jiff::SignedDuration::from_millis(200))
+        .unwrap();
+    set_dnd(Some(Dnd {
+        until: Some(end),
+        quiet: Quiet::Hour,
+    }));
+    shell.to_redraw();
+    assert!(!redraws(&mut shell, WINDOW), "before its end");
+    std::thread::sleep(Duration::from_millis(250));
+    assert!(shell.wake().is_some_and(|w| w <= Instant::now()), "woken");
+    shell.to_redraw();
+    assert_eq!(dnd(&Zoned::now()), None);
+    assert!(redraws(&mut shell, WINDOW), "the switch, which turned off");
+}
+
+/// Brought into sight by a draw after the tick was worked out without it,
+/// here at the clock's next minute, the switch has the shell woken at a
+/// timed Do not disturb's end all the same.
+#[test]
+fn the_switch_brought_into_sight_wakes_the_shell_at_do_not_disturb_s_end() {
+    let clock = r#"return { widgets = { left = {}, center = { "clock" }, right = {} } }"#;
+    let mut shell = serving(clock);
+    let size = (1600.0, 900.0);
+    shell.message("settings open");
+    draw_window(&mut shell, size);
+    // The clock's next minute at least a second off, past the end.
+    let second = Instant::now() + Duration::from_secs(1);
+    if shell.wake().is_some_and(|w| w < second) {
+        std::thread::sleep(Duration::from_secs(1));
+        shell.to_redraw();
+    }
+    let ends = Instant::now() + Duration::from_millis(500);
+    let end = Zoned::now()
+        .checked_add(jiff::SignedDuration::from_millis(500))
+        .unwrap();
+    set_dnd(Some(Dnd {
+        until: Some(end),
+        quiet: Quiet::Hour,
+    }));
+    shell.to_redraw();
+    let soon = ends + Duration::from_millis(100);
+    assert!(shell.wake().is_some_and(|w| w > soon), "on another area");
+    shell.settings.show("session.dnd", size);
+    draw_window(&mut shell, size);
+    assert!(shell.wake().is_some_and(|w| w <= soon), "at the end");
+}
+
+/// Drawn after a reload, before the tick is worked out again, the switch
+/// leaves it to be worked out, rather than put the clock's next minute off
+/// until Do not disturb's end, an hour away.
+#[test]
+fn the_switch_drawn_after_a_reload_keeps_the_clock_s_next_minute() {
+    let clock = r#"return { widgets = { left = {}, center = { "clock" }, right = {} } }"#;
+    let saved = Saved::new("dnd-reload", clock);
+    let mut shell = saved.shell();
+    let size = (1600.0, 900.0);
+    shell.message("settings open");
+    shell.settings.show("session.dnd", size);
+    draw_window(&mut shell, size);
+    set_dnd(Some(Quiet::Hour.from(&Zoned::now())));
+    shell.to_redraw();
+    let scaled = clock.replace("return {", "return { scale = 1.25,");
+    assert!(saved.save(&mut shell, &scaled));
+    draw_window(&mut shell, size);
+    shell.to_redraw();
+    let minute = Instant::now() + Duration::from_secs(61);
+    assert!(
+        shell.tick.is_some_and(|t| t <= minute),
+        "at the clock's next minute"
+    );
+}
+
+/// The settings' preview of a notification shows its picture, an icon
+/// looked up on a thread of its own, which is drawn as it arrives; on
+/// another area, the window stays as it is.
+#[test]
+fn an_icon_arriving_draws_the_notification_s_preview_again() {
+    let mut shell = serving(BELL);
+    let size = (1600.0, 900.0);
+    shell.message("settings open");
+    shell.settings.show("notifications.~preview", size);
+    draw_window(&mut shell, size);
+    shell.to_redraw();
+    assert!(!redraws(&mut shell, WINDOW), "at rest");
+    crate::icons::arrive();
+    assert!(redraws(&mut shell, WINDOW), "the preview's picture");
+    shell.settings.show("clock.format", size);
+    draw_window(&mut shell, size);
+    shell.to_redraw();
+    crate::icons::arrive();
+    assert!(!redraws(&mut shell, WINDOW), "on the clock's area");
+}
+
+/// The switch on the Do Not Disturb part holds while tonish runs, as the
+/// bell's panel and the messages turn it, goes to no file, and follows
+/// them.
+#[test]
+fn the_settings_switch_turns_do_not_disturb_on_and_off() {
+    let saved = Saved::new("dnd-switch", BELL);
+    let mut shell = saved.shell();
+    let size = (1600.0, 900.0);
+    shell.message("settings open");
+    shell.settings.show("session.dnd", size);
+    draw_window(&mut shell, size);
+    let switch = (shell.settings).toggle_on("session.dnd", window_box(size));
+    shell.pressed(WINDOW, switch, Button::Left);
+    assert_eq!(dnd(&Zoned::now()).map(|d| d.quiet), Some(Quiet::Stopped));
+    assert!(shell.changes.is_empty());
+    shell.pressed(WINDOW, switch, Button::Left);
+    assert_eq!(dnd(&Zoned::now()), None);
+    shell.to_redraw();
+    shell.message("notifications dnd-on");
+    assert!(redraws(&mut shell, WINDOW), "the switch, which turned on");
+}
+
 /// It lists them already, a critical one too.
 #[test]
 fn with_the_panel_open_nothing_comes_out() {
@@ -451,6 +883,32 @@ fn with_the_panel_open_nothing_comes_out() {
     let id = sent(&mut shell, n);
     assert!(shell.column.is_none());
     assert!(server::get(id).is_some());
+}
+
+/// Seen there as it comes, it plays its sound as one that comes out does,
+/// a test notification too, but not again as it changes in place on the
+/// panel; one that Do not disturb would hold back plays none.
+#[test]
+fn with_the_panel_open_a_notification_plays_its_sound() {
+    use crate::widgets::notifications::sound::played;
+    let folder = Folder::new("panel-sound");
+    let (mut shell, ding) = with_a_sound(&folder);
+    assert_eq!(shell.message("notifications open").text, "ok");
+    let id = sent(&mut shell, note("Hi"));
+    assert!(shell.column.is_none());
+    assert_eq!(played(), std::slice::from_ref(&ding));
+    shell.last_sound = None;
+    server::stand_in(id, note("Again"));
+    shell.to_redraw();
+    assert_eq!(played(), Vec::<PathBuf>::new(), "changed in place");
+    let test = shell.message("notifications test").text;
+    assert_eq!(test, "sent to the open panel");
+    assert_eq!(played(), [ding]);
+    shell.last_sound = None;
+    set_dnd(Some(Quiet::Stopped.from(&Zoned::now())));
+    let id = sent(&mut shell, note("Quiet"));
+    assert!(server::get(id).is_some_and(|n| !n.held));
+    assert_eq!(played(), Vec::<PathBuf>::new());
 }
 
 /// Under Do not disturb too: the panel shows it as it comes, so that it
@@ -489,4 +947,23 @@ fn the_surface_grows_before_a_section_comes_and_shrinks_after_it_goes() {
     let left = spec(&mut shell, DP1, "notifications").unwrap().size.1;
     assert!((left as i64 - (both - one) as i64).abs() <= 1, "{left}");
     assert_eq!(column(&mut shell).ids(), [second]);
+}
+
+/// Wider and with more of its body, as the settings change while it shows,
+/// rather than with the next notification.
+#[test]
+fn a_new_look_shows_on_the_column_at_once() {
+    let saved = Saved::new("notifications-look", BELL);
+    let mut shell = saved.shell();
+    server::serve_as(Serving::Yes);
+    shell.to_redraw();
+    let mut n = note("Meeting moved");
+    n.body = "words that run on ".repeat(20);
+    sent(&mut shell, n);
+    play_column(&mut shell, DP1, 1.0);
+    let before = spec(&mut shell, DP1, "notifications").unwrap().size;
+    saved.save(&mut shell, &bell_and("width = 520, lines = 4"));
+    let after = spec(&mut shell, DP1, "notifications").unwrap().size;
+    assert_eq!(after.0, before.0 + 140, "{before:?} {after:?}");
+    assert_eq!(after.1, before.1 + 2 * 16, "{before:?} {after:?}");
 }

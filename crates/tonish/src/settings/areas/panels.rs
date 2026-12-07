@@ -252,6 +252,7 @@ pub(in crate::settings) const AREA: Area = Area {
                             zero: Some("All"),
                             fills: false,
                             corners: None,
+                            clock: false,
                         }),
                         get: |c| Value::Number(c.animation.max_fps),
                     }],

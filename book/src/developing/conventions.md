@@ -5,10 +5,11 @@
 Comments are for the developers who will change the code later, not for the reader of the moment and not for the user. The rules apply to every comment: doc comments, inline comments, and comments in the justfile, the workflows and scripts.
 
 - Say why something is done the way it is, never what it does: the code already says that.
-- Leave out what the names, the types or the code make obvious.
+- Leave out what the names, the types or the code make obvious. A comment that only restates them goes, and so does commented-out code.
 - Keep a comment for a non-obvious constraint, a trap, a rejected alternative, or a reason found outside the code, such as a spec, a compositor's behaviour or a measurement.
+- Describe the code as it is, never the change that made it so, with words such as "now" or "no longer": history belongs in git.
 - Write plain prose, in full sentences.
-- Section headers, `// ── Name ───…` filled to column 80, group long files. They are the one kind of "what" comment that stays.
+- Section headers, `// ── Name ───…` in the file's own comment syntax, with the name in sentence case and `─` (U+2500) to column 80, group long files. They are the one kind of "what" comment that stays.
 
 Some comments are for users instead, and the rules above don't apply to them:
 - the doc comments that clap turns into `--help`;
@@ -40,3 +41,5 @@ Keep the message a fixed text, and put what varies in fields, as in `info!(monit
 ## The book
 
 A change to anything this book describes updates the book in the same change: the command line, messages, settings, logging, recipes, CI or the release flow.
+
+The words the README and the book both show live in `README.md` alone, between the anchors `compositors`, `install` and `start`, and the book includes them with `{{#include}}`. They hold no links, since the README's links have to be the site's addresses and the book's have to be relative. mdBook builds the book without complaint when an anchor is missing, so rename one in the README and in the page that includes it together.

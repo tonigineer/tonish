@@ -22,14 +22,15 @@ use renderer::{Bitmap, Point, Rect, Rgba, RoundedRect, Scene, Shape};
 use super::areas::{Control, Row};
 use crate::changes::Value;
 use crate::config::Config;
+use crate::hang;
 use crate::panel::Orientation;
 use crate::theme::Theme;
 use crate::wallpaper::{self, Piece};
 use crate::widgets::{Align, Pen};
 
 /// The line over each picture, which names it, the one under them, which
-/// says what the setting does, and the bezel round each picture, which the
-/// Sound area's previews have too, as round as a monitor's corners.
+/// says what the setting does, and the bezel round each picture, as round
+/// as a monitor's corners, which the previews take too.
 const LEGEND: f32 = 22.0;
 const CAPTION: f32 = 20.0;
 pub(super) const BEZEL: f32 = 6.0;
@@ -177,7 +178,7 @@ impl Ctx<'_, '_> {
     }
 
     fn line(&self) -> Rgba {
-        self.t.outline.alpha(self.fade)
+        hang::line_color(self.c.border_color, &self.t).faded(self.fade)
     }
 
     fn mark(&self, a: f32) -> Rgba {
@@ -393,6 +394,10 @@ pub(super) fn shown(row: &Row, screen: (f32, f32), c: &Config, v: &Value) -> Str
         (_, Value::List(items)) => items.join(", "),
         (_, Value::Map(numbers)) => (numbers.iter())
             .map(|(name, n)| format!("{name} {n}"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        (_, Value::Points(points)) => (points.iter())
+            .map(|(t, duty)| format!("{t} °C {duty} %"))
             .collect::<Vec<_>>()
             .join(", "),
     }

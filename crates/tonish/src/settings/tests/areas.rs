@@ -12,7 +12,7 @@ use crate::widgets::{KINDS, SPACER};
 const APPS: &str = "Apps";
 
 #[test]
-fn the_sidebar_holds_the_twelve_areas_and_each_its_parts() {
+fn the_sidebar_holds_the_thirteen_areas_and_each_its_parts() {
     let have: Vec<(&str, Vec<&str>)> = (AREAS.iter())
         .map(|a| (a.name, a.parts.iter().map(|p| p.name).collect()))
         .collect();
@@ -25,16 +25,38 @@ fn the_sidebar_holds_the_twelve_areas_and_each_its_parts() {
         ("Network", vec!["Connection", "Bluetooth", "Traffic"]),
         (
             "System",
-            vec!["CPU & Memory", "GPU", "Disks", "Updates", "OS Logo"],
+            vec!["CPU & Memory", "GPU", "Disks", "NZXT", "Updates", "OS Logo"],
         ),
         ("Workspaces", vec!["Workspaces", "Layout"]),
-        (APPS, vec!["Launcher", "Tray", "Notifications"]),
+        (APPS, vec!["Launcher", "Tray"]),
+        ("Notifications", vec!["Notifications", "Do Not Disturb"]),
         ("Clock", vec!["Clock"]),
-        ("Power", vec!["Power Menu"]),
+        ("Power", vec!["Power Menu", "Power Mode", "Game Mode"]),
         ("About", vec!["About"]),
     ];
     assert_eq!(have, want);
     assert_eq!(AREAS[ABOUT].name, "About");
+}
+
+/// After Apps, with the bell: the bell's part, which a click on its name
+/// among the bar's widgets opens, and Do not disturb's. A search for what
+/// the history keeps finds it there.
+#[test]
+fn the_notifications_have_an_area_of_their_own_with_the_bell() {
+    let notifications = area("Notifications");
+    assert_eq!(notifications, area(APPS) + 1);
+    assert_eq!(AREAS[notifications].symbol, Symbol::Bell);
+    assert_eq!(part_of("notifications"), Some((notifications, 0)));
+    assert_eq!(place("notifications.history"), (notifications, 0));
+    assert_eq!(place("notifications.dnd.morning"), (notifications, 1));
+    let mut s = showing(0, 0, &Config::default());
+    search(&mut s, "kept");
+    let titles: Vec<String> = (s.shown().into_iter())
+        .flat_map(|s| s.groups)
+        .map(|g| g.title)
+        .collect();
+    let kept = "Notifications › Notifications › Notifications".to_owned();
+    assert!(titles.contains(&kept), "{titles:?}");
 }
 
 #[test]
@@ -72,9 +94,11 @@ fn every_widget_s_groups_come_in_one_order() {
     {
         let widget = part.widget.unwrap();
         widgets += 1;
-        // What is its own comes between the panel's and the readings'.
+        // What is its own comes between the panel's and the readings', and
+        // a group of previews before them all.
         let own = rank(group::READINGS).unwrap();
         let order: Vec<usize> = (part.groups.iter())
+            .skip_while(|g| g.previews())
             .map(|g| match rank(g.title) {
                 Some(i) if i < own => i,
                 Some(i) => i + 1,
@@ -94,13 +118,15 @@ fn every_widget_s_groups_come_in_one_order() {
 }
 
 /// Its colour, its scale, its font and its icons, alike in every widget's
-/// part, right after what it shows on the bar.
+/// part, right after what it shows on the bar, past the previews across
+/// the part's top where it has them.
 #[test]
 fn every_widget_s_part_has_the_look_group_second() {
     for kind in KINDS.iter().filter(|k| k.name != SPACER) {
         let w = kind.name;
         let (a, p) = part_of(w).unwrap();
         let groups = AREAS[a].parts[p].groups;
+        let groups = &groups[groups.iter().take_while(|g| g.previews()).count()..];
         // The brightness shares the scale's part, which names its groups
         // after it.
         let look = if w == "brightness" {
@@ -233,7 +259,7 @@ fn every_area_shows_its_tabs_but_over_what_the_search_found() {
             one.push(area.name);
         }
     }
-    assert_eq!(one, ["Bar", "Clock", "Power", "About"]);
+    assert_eq!(one, ["Bar", "Clock", "About"]);
     let mut s = showing(area("Clock"), 0, &config);
     search(&mut s, "format");
     assert!(s.tabs().is_empty() && s.tab_rects(FLOATING).is_empty());
@@ -426,10 +452,10 @@ fn a_click_on_a_tab_brings_its_part_s_heading_under_the_strip_and_marks_it() {
     assert_eq!(press(&mut s, system, &config), Response::Redraw);
     assert_eq!((s.area().name, s.part().name), ("System", "CPU & Memory"));
     let tabs = s.tab_rects(size());
-    assert_eq!(tabs.len(), 5);
+    assert_eq!(tabs.len(), 6);
     let [v0, _] = s.view(size());
     let mut short = 0;
-    for i in [1, 2, 3, 4, 0, 3] {
+    for i in [1, 2, 3, 4, 5, 0, 3] {
         assert_eq!(press(&mut s, middle(tabs[i].1), &config), Response::Redraw);
         let laid = s.lay(size());
         assert_eq!((s.part_index(), s.scrolled().to), (i, laid.start(i)));
@@ -514,13 +540,13 @@ fn a_click_on_the_tab_marked_brings_its_heading_back_and_else_does_nothing() {
 #[test]
 fn a_tab_whose_part_has_no_row_that_applies_goes_to_where_the_next_part_starts() {
     let config = Config::default();
-    let apps = showing(area(APPS), 0, &config);
-    let tray = &apps.area().parts[1];
+    let panels = showing(area("Panels & Motion"), 0, &config);
+    let hovers = &panels.area().parts[1];
     let mut s = Settings {
-        left_out: (tray.groups.iter().flat_map(|g| g.rows))
+        left_out: (hovers.groups.iter().flat_map(|g| g.rows))
             .map(|r| r.path)
             .collect(),
-        area: apps.area,
+        area: panels.area,
         ..Settings::default()
     };
     let laid = s.lay(FLOATING);
@@ -532,7 +558,7 @@ fn a_tab_whose_part_has_no_row_that_applies_goes_to_where_the_next_part_starts()
     let at = amid(tabs[1].1);
     assert_eq!(s.press(at, win, &config, SCREEN, &none()), Response::Redraw);
     let next = laid.starts[1].1.min(laid.run.most());
-    assert_eq!((s.part().name, s.scrolled().to), ("Tray", next));
+    assert_eq!((s.part().name, s.scrolled().to), ("Hovers", next));
 }
 
 /// The tab marked as the page shows in a window `size` large, checked to
@@ -573,8 +599,8 @@ fn the_tab_marked_follows_the_part_at_the_top_as_the_page_scrolls() {
     while s.scroll(over, win, Wheel::Pixels(37.0), &none()) {
         note(&mut seen, marked_at_the_top(&s, FLOATING));
     }
-    assert_eq!(seen, [0, 1, 2, 3, 4], "by a touchpad");
-    let mut seen = vec![4];
+    assert_eq!(seen, [0, 1, 2, 3, 4, 5], "by a touchpad");
+    let mut seen = vec![5];
     while s.scrolled().at > 0.0 {
         s.scroll(over, win, Wheel::Steps(-1.0), &none());
         // A frame or two on between two notches, as a hand turns it.
@@ -588,7 +614,7 @@ fn the_tab_marked_follows_the_part_at_the_top_as_the_page_scrolls() {
     glide_on(&mut s, FLOATING, |s| {
         note(&mut seen, marked_at_the_top(s, FLOATING));
     });
-    assert_eq!(seen, [4, 3, 2, 1, 0], "by the wheel");
+    assert_eq!(seen, [5, 4, 3, 2, 1, 0], "by the wheel");
     let mut seen = vec![0];
     let (a, b) = s.rows_thumb(FLOATING).unwrap();
     let [r0, r1] = s.rows_bar(FLOATING);
@@ -602,7 +628,7 @@ fn the_tab_marked_follows_the_part_at_the_top_as_the_page_scrolls() {
         note(&mut seen, marked_at_the_top(&s, FLOATING));
     }
     s.release(&config);
-    assert_eq!(seen, [0, 1, 2, 3, 4], "by the scrollbar");
+    assert_eq!(seen, [0, 1, 2, 3, 4, 5], "by the scrollbar");
 }
 
 /// Though the last part's heading never comes up to the strip, where the

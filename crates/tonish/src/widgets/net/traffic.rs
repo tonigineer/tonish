@@ -279,7 +279,7 @@ pub(super) fn reading_to(n: usize, end: End) -> Reading {
 }
 
 /// The last ping, while the traffic pings, or `None` while it doesn't,
-/// without starting the threads for a widget no bar holds.
+/// without starting the threads for a widget nothing wants.
 pub(super) fn last_ping() -> Option<Option<Option<f32>>> {
     lock(&FOLLOWED).ping.as_ref()?;
     Some(lock(state()).ping)

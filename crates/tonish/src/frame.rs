@@ -13,10 +13,10 @@
 //! that keeps none stays where it is put. The corners are surfaces of their
 //! own, just as large as a corner, on the top layer after the rest, which a
 //! fullscreen window covers, or with `corners.over_fullscreen` on the
-//! overlay layer, which shows over it. All of these are drawn once, and stay on the
-//! CPU. The popup, on the overlay layer and made after them, lies over them
-//! on sway and on Hyprland, so it lays them again over whatever it draws
-//! into them, with [`corners_over`].
+//! overlay layer, which shows over it. All of these are drawn once, and stay
+//! on the CPU. The popup, on the overlay layer and made after them, lies
+//! over them on sway and on Hyprland, so it lays them again over whatever it
+//! draws into them, with [`corners_over`].
 
 use engine::Side;
 use renderer::shapes::Joined;
@@ -24,18 +24,22 @@ use renderer::{Fillet, Point, Rgba, Rim, Scene};
 
 use crate::config;
 use crate::hang;
+use crate::landing;
 use crate::liquid;
-use crate::panel::{Orientation, Panel};
+use crate::panel::Panel;
 use crate::theme::Theme;
 
 /// The frame as the settings shape it, with the border every surface
 /// shares.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
+    /// Inside its line, which lies on the windows' side of it.
     pub width: f32,
+    /// Of its inside corners, inside its line.
     pub inverse_radius: f32,
     pub color: Rgba,
     pub border: f32,
+    pub border_color: config::Paint,
     /// The logical pixels each of the app's takes, `scale`, at which the
     /// engine lands every surface's edges.
     pub zoom: f32,
@@ -50,17 +54,29 @@ impl Frame {
             inverse_radius: f.inverse_radius,
             color: f.color,
             border: c.border,
+            border_color: c.border_color,
             zoom: c.scale,
         })
     }
 
-    /// Where a surface's edge at `v`, in the app's pixels, lands on the
-    /// monitor: the shell places surfaces on whole pixels of its own, and
-    /// the engine rounds each edge to a whole logical pixel at the zoom
-    /// (`engine`'s `wayland/zoom.rs`). At 1.35, an edge at 22 lands on 30
-    /// logical pixels, 22.22 of the app's.
-    fn landed(&self, v: f32) -> f32 {
-        (v.round() * self.zoom).round() / self.zoom
+    /// How far its line's outside is from the monitor's edges: where the
+    /// windows, the bar beside it and the cards that dock to it keep to.
+    /// Without sides, it has no line along the monitor's edges, which
+    /// would show as a stripe there, only round its corners, inside them.
+    pub fn inner_edge(&self) -> f32 {
+        if self.width > 0.0 {
+            self.width + self.border
+        } else {
+            0.0
+        }
+    }
+
+    /// The radius of its inside corners at its line's outside, which keep
+    /// their centres: tighter than its `inverse_radius` by the line's width,
+    /// so that the line keeps its width round them.
+    pub fn inner_radius(&self) -> f32 {
+        let line = self.inner_edge() - self.width;
+        (self.inverse_radius - line).max(0.0)
     }
 }
 
@@ -94,7 +110,9 @@ impl Layout {
         let (sw, sh) = screen;
         let rect = |a, b| axes.rect(a, b);
         let local = |p| axes.local(p);
-        let (w, ir) = (f.width, f.inverse_radius);
+        // The whole shape, its line and all, which the fill lies a border
+        // inside.
+        let (w, ir) = (f.inner_edge(), f.inner_radius());
         let mut tiles = Vec::new();
         let mut parts = Vec::new();
         let mut inner_near = w;
@@ -110,7 +128,7 @@ impl Layout {
         // A shorter bar's surface, which draws its own part.
         let mut hole = None;
         if let Some(p) = bar {
-            let (g, t) = (p.gap, p.thickness);
+            let (g, t) = (p.gap, p.depth());
             let surface = p.rect(screen);
             if p.spans() && g == 0.0 {
                 // The bar is the frame along its edge, and the frame's sides
@@ -154,24 +172,29 @@ impl Layout {
                 });
             } else {
                 // Shorter than its edge: its body joined into the frame,
-                // curving into it with its own inverse radius where it
-                // hangs, beside it in the frame's colour.
+                // its line outside it, curving into it with its own inverse
+                // radius where it hangs, beside it in the frame's colour.
                 let room = p.room();
-                let body = body(p, screen);
+                let fill = p.fill_on(screen);
+                let body = hang::grown(fill, side, p.touches(), p.edges.border);
+                let outside = p.edges.outside();
                 joined = Some(Joined {
                     p0: body[0],
                     p1: body[1],
-                    radii: p.edges.radii,
+                    radii: outside.radii,
                     blend: if p.hangs() {
-                        p.edges.inverse_radius
+                        outside.inverse_radius
                     } else {
                         0.0
                     },
                 });
-                let ((u0, v0), (u1, v1)) = (local(body[0]), local(body[1]));
+                // The bar's own colour over its fill, and the frame's beside
+                // it.
+                let (u0, u1) = (local(fill[0]).0, local(fill[1]).0);
                 let (a0, a1) = (u0.min(u1), u0.max(u1));
-                let (s0, s1) = (local(surface[0]).1, local(surface[1]).1);
-                let (c0, c1) = (s0.min(s1).min(v0.min(v1)), s0.max(s1).max(v0.max(v1)));
+                let across = [surface[0], surface[1], body[0], body[1]].map(|p| local(p).1);
+                let c0 = across.into_iter().fold(f32::INFINITY, f32::min);
+                let c1 = across.into_iter().fold(f32::NEG_INFINITY, f32::max);
                 hole = Some(rect((a0 - room, c0), (a1 + room, c1)));
                 for (from, to, bar) in [
                     (a0 - room, a0, false),
@@ -223,10 +246,11 @@ impl Layout {
         }
         // Its edges where the tiles' surfaces land, which the tiles are
         // clipped to and the cards hang from: an edge between two pixels of
-        // the surface it is drawn on put the line inside it partly past
-        // the surface, and a card hung from the landed edge a fraction of a
-        // pixel off the shape's, which the line showed as a step.
-        let land = |p: Point| Point::new(f.landed(p.x), f.landed(p.y));
+        // the surface it is drawn on would put the line inside it partly
+        // past the surface, and a card hung from the landed edge would hang
+        // a fraction of a pixel off the shape's, which the line would show
+        // as a step.
+        let land = |p: Point| landing::point(p, f.zoom);
         let joined = joined.map(|j| Joined {
             p0: land(j.p0),
             p1: land(j.p1),
@@ -263,7 +287,7 @@ pub fn edges(
     let Axes { length, depth, .. } = axes;
     let at = |along, across| axes.at(along, across);
     let (w, ir, overlap) = f.map_or((0.0, 0.0, 0.0), |f| {
-        (f.width, f.inverse_radius, f.border.ceil())
+        (f.inner_edge(), f.inner_radius(), f.border.ceil())
     });
     let cut = cut(f, corners);
     // Where the sides across the bar's edge start, at either end of it,
@@ -271,7 +295,7 @@ pub fn edges(
     let mut start = (cut, cut);
     let mut near = vec![(cut, length - cut)];
     if let Some(p) = bar {
-        let (g, t) = (p.gap, p.thickness);
+        let (g, t) = (p.gap, p.depth());
         if p.spans() {
             near.clear();
             let below = match f {
@@ -310,7 +334,7 @@ pub fn edges(
             (side, p.x, (p.y.min(q.y), p.y.max(q.y)))
         };
         // Where the frame's shape has its edge, as `Layout` lands it.
-        let edge = f.map_or(edge, |f| f.landed(edge));
+        let edge = f.map_or(edge, |f| landing::landed(edge, f.zoom));
         liquid::Edge {
             side,
             edge,
@@ -342,7 +366,8 @@ pub fn edges(
 /// past the frame's curved corners inside, or without a frame, past the
 /// monitor's own round corners.
 pub fn cut(f: Option<&Frame>, corners: f32) -> f32 {
-    f.map_or(0.0, |f| f.width + f.inverse_radius).max(corners)
+    f.map_or(0.0, |f| f.inner_edge() + f.inner_radius())
+        .max(corners)
 }
 
 /// On whole logical pixels, as surfaces are placed, the same way for every
@@ -386,17 +411,6 @@ fn reach_past(mut j: Joined, (sw, sh): (f32, f32), past: f32) -> Joined {
         j.p1.y = sh + past;
     }
     j
-}
-
-/// The panel's body on the monitor, without the room at its ends for its
-/// concave corners.
-fn body(p: &Panel, screen: (f32, f32)) -> [Point; 2] {
-    let [p0, p1] = p.rect(screen);
-    let room = p.room();
-    match p.orientation {
-        Orientation::Horizontal => [Point::new(p0.x + room, p0.y), Point::new(p1.x - room, p1.y)],
-        Orientation::Vertical => [Point::new(p0.x, p0.y + room), Point::new(p1.x, p1.y - room)],
-    }
 }
 
 /// Along the bar's edge and across it, away from the edge, so that one
@@ -459,9 +473,9 @@ impl Axes {
 pub fn draw(scene: &mut Scene, rim: &Rim, tiles: &[Tile], origin: Point, f: &Frame, t: &Theme) {
     // Each tile is clipped where its surface's edges land rather than
     // where the shell asked for them, which differ at a zoom: clipped at
-    // the shell's edges, a sliver of each surface stayed bare, and what is
-    // under it showed through as a line where two surfaces meet.
-    let land = |p: Point| Point::new(f.landed(p.x), f.landed(p.y));
+    // the shell's edges, a sliver of each surface would stay bare, and what
+    // is under it would show through as a line where two surfaces meet.
+    let land = |p: Point| landing::point(p, f.zoom);
     let origin = land(origin);
     let shift = |p: Point| Point::new(p.x - origin.x, p.y - origin.y);
     let joined = rim.joined.map(|j| Joined {
@@ -475,7 +489,7 @@ pub fn draw(scene: &mut Scene, rim: &Rim, tiles: &[Tile], origin: Point, f: &Fra
         joined,
         ..*rim
     };
-    let b = f.border;
+    let (b, line) = (f.border, hang::line_color(f.border_color, t));
     for tile in tiles {
         let clip = tile.rect.map(land).map(shift);
         let color = if tile.bar {
@@ -486,10 +500,10 @@ pub fn draw(scene: &mut Scene, rim: &Rim, tiles: &[Tile], origin: Point, f: &Fra
         if b > 0.0 {
             // Under an opaque fill, the line is the whole shape, which the
             // fill covers but for the line, as round a card: a band inside
-            // the edge and the fill inside that share an antialiased edge,
-            // through which what is under both showed, a pixel's row darker
-            // than either. A translucent fill keeps the band, which would
-            // show through it otherwise.
+            // the edge and the fill inside that would share an antialiased
+            // edge, through which what is under both would show, a pixel's
+            // row darker than either. A translucent fill keeps the band,
+            // which would show through it otherwise.
             let (inset, stroke) = if color.a == 255 {
                 (0.0, 0.0)
             } else {
@@ -499,7 +513,7 @@ pub fn draw(scene: &mut Scene, rim: &Rim, tiles: &[Tile], origin: Point, f: &Fra
                 inset,
                 stroke,
                 clip,
-                color: t.outline,
+                color: line,
                 ..base
             });
         }

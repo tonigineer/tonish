@@ -74,8 +74,9 @@ static WAITING: Mutex<Waiting> = Mutex::new(Waiting {
 static WAKE: Condvar = Condvar::new();
 
 /// What the thread waits for: a check asked for, or the next one, `every`
-/// after the last, either only while a bar holds the widget; and what a
-/// check reads besides the repositories, as that bar's settings say.
+/// after the last, either only while a bar holds the widget or a card shows
+/// its panel; and what a check reads besides the repositories, as that
+/// bar's or that monitor's settings say.
 struct Waiting {
     asked: bool,
     wanted: bool,
@@ -102,7 +103,7 @@ impl Waiting {
         last.map_or(now, |last| last + self.every)
     }
 
-    /// How long to wait for a check at most: for ever while no bar holds
+    /// How long to wait for a check at most: for ever while nothing wants
     /// the widget, whose `follow` with its settings wakes the thread.
     fn timeout(&self, now: Instant, next: Instant) -> Option<Duration> {
         self.wanted.then(|| next.saturating_duration_since(now))
@@ -132,10 +133,11 @@ pub(super) fn updates() -> Updates {
     lock(&STATE).clone().unwrap_or_default()
 }
 
-/// Checks while a bar holds the widget, as the first such bar's
-/// `settings` say, from the first time one does. While none does, no
-/// check runs: one that came due meanwhile, or was asked for, runs when a
-/// bar takes the widget again. A change to whether a check reads the AUR
+/// Checks while a bar holds the widget or a card shows its panel, as
+/// `settings` say, the first such bar's or the card's monitor's, from the
+/// first time either does. While neither does, no check runs: one that
+/// came due meanwhile, or was asked for, runs when the widget is next
+/// wanted. A change to whether a check reads the AUR
 /// or the news checks again at once, so that the panel follows the
 /// switch; a new interval only moves the next check.
 pub(crate) fn follow(settings: Option<&UpdatesSettings>) {
@@ -162,7 +164,7 @@ pub(super) fn tell() {
     engine::nudge();
 }
 
-/// Reads them again now, or once a bar holds the widget.
+/// Reads them again now, or once the widget is wanted.
 pub(super) fn ask() {
     lock(&WAITING).asked = true;
     WAKE.notify_one();

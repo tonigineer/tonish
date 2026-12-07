@@ -21,6 +21,9 @@ pub enum Value {
     /// [`MAPS`](crate::config::MAPS): a table whose keys are names rather
     /// than settings, which may hold any character.
     Map(BTreeMap<String, f32>),
+    /// Pairs of numbers in order, as a curve's points, each a temperature
+    /// and a duty.
+    Points(Vec<(f32, f32)>),
 }
 
 impl Value {
@@ -298,6 +301,13 @@ fn flatten(table: &Table, prefix: &str, into: &mut Changes) -> Result<(), String
                     .map_err(|e| format!("{path}: {e}"))?;
                 Value::Map(numbers)
             }
+            LuaValue::Table(t) if matches!(t.raw_get(1), Ok(LuaValue::Table(_))) => {
+                let points = (t.sequence_values::<Table>())
+                    .map(|p| p.and_then(|p| Ok((p.raw_get(1)?, p.raw_get(2)?))))
+                    .collect::<mlua::Result<Vec<_>>>()
+                    .map_err(|e| format!("{path}: {e}"))?;
+                Value::Points(points)
+            }
             // A list, or an empty table, which as a section would set
             // nothing, as an empty part of the bar.
             LuaValue::Table(t)
@@ -344,6 +354,13 @@ fn literal(value: &Value) -> String {
         Value::Map(numbers) => {
             let pairs: Vec<_> = (numbers.iter())
                 .map(|(name, n)| format!("[{}] = {}", quoted(name), literal(&Value::Number(*n))))
+                .collect();
+            format!("{{ {} }}", pairs.join(", "))
+        }
+        Value::Points(points) => {
+            let number = |n: f32| literal(&Value::Number(n));
+            let pairs: Vec<_> = (points.iter())
+                .map(|&(t, duty)| format!("{{ {}, {} }}", number(t), number(duty)))
                 .collect();
             format!("{{ {} }}", pairs.join(", "))
         }
@@ -592,6 +609,19 @@ mod tests {
         c.set("sound.ceilings", ceilings(&[("speakers", 100.0)]));
         let both = ceilings(&[(SOUNDBAR, 40.0), ("speakers", 100.0)]);
         assert_eq!(c.0.get("sound.ceilings"), Some(&both));
+    }
+
+    /// An NZXT curve, as `{ °C, % }` pairs, as the shipped file writes
+    /// one.
+    #[test]
+    fn points_are_written_as_a_luau_table_of_pairs() {
+        let mut c = Changes::default();
+        let curve = vec![(20.0, 40.0), (35.0, 62.5), (59.0, 100.0)];
+        c.set("nzxt.balanced.pump.liquid", Value::Points(curve));
+        let text = c.luau();
+        let table = "liquid = { { 20, 40 }, { 35, 62.5 }, { 59, 100 } },";
+        assert!(text.contains(table), "{text}");
+        assert_eq!(Changes::parse(&text), Ok(c));
     }
 
     /// Where any other empty table is a list, as an empty part of the bar.

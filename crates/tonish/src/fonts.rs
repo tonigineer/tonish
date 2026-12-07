@@ -510,6 +510,21 @@ pub fn fit(text: &str, width: f32, mut width_of: impl FnMut(&str) -> f32) -> Str
     format!("{}…", cut.trim_end())
 }
 
+/// `text` cut to `width` at its start, as `width_of` measures a line, with
+/// an ellipsis there where it is longer, for a path, whose end says the most.
+pub fn fit_start(text: &str, width: f32, mut width_of: impl FnMut(&str) -> f32) -> String {
+    if width_of(text) <= width {
+        return text.into();
+    }
+    let mut cut = text;
+    while !cut.is_empty() && width_of(&format!("…{cut}")) > width {
+        let mut chars = cut.chars();
+        chars.next();
+        cut = chars.as_str();
+    }
+    format!("…{}", cut.trim_start())
+}
+
 /// `text` in lines no wider than `width`, as `width_of` measures a line,
 /// broken between words, and inside a word too long for a line of its
 /// own, as a link is.
@@ -985,6 +1000,23 @@ mod tests {
         let before = work();
         assert!(fonts.get(Family::Sans).is_some());
         assert_eq!(work(), before);
+    }
+
+    /// A path keeps its end, which says the most of where it is.
+    #[test]
+    fn a_path_too_long_is_cut_at_its_start() {
+        let chars = |text: &str| text.chars().count() as f32;
+        assert_eq!(fit_start("/home/toni/Music", 8.0, chars), "…i/Music");
+        assert_eq!(
+            fit_start("/home/toni/Music", 16.0, chars),
+            "/home/toni/Music"
+        );
+        assert_eq!(
+            fit_start("/a b", 3.0, chars),
+            "…b",
+            "no space after the cut"
+        );
+        assert_eq!(fit_start("/home", 0.5, chars), "…");
     }
 
     #[test]

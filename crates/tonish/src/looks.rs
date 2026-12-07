@@ -928,6 +928,25 @@ pub fn choice(
     hover: Option<usize>,
     c: Ink,
 ) {
+    crossed_choice(scene, pen, look, at, width, words, chosen, hover, &[], c);
+}
+
+/// [`choice`] with the words that `crossed` marks faint and crossed out,
+/// as the NZXT panel's chips cross out a mode that can't be set, as the
+/// power mode's slider does. A press on one is for the caller to ignore,
+/// and the caller passes no `hover` for one, which would light it.
+pub fn crossed_choice(
+    scene: &mut Scene,
+    pen: &mut Pen,
+    look: Look,
+    at: Point,
+    width: f32,
+    words: &[&str],
+    chosen: Option<usize>,
+    hover: Option<usize>,
+    crossed: &[bool],
+    c: Ink,
+) {
     let n = words.len().max(1);
     let seg = width / n as f32;
     let any = level(chosen.is_some());
@@ -1176,7 +1195,19 @@ pub fn choice(
     }
     for (i, word) in words.iter().enumerate() {
         let middle = Point::new(at.x + seg * (i as f32 + 0.5), at.y + words_y);
-        pen.text(scene, word, middle, WORD, color(i));
+        if !crossed.get(i).copied().unwrap_or(false) {
+            pen.text(scene, word, middle, WORD, color(i));
+            continue;
+        }
+        let ink = c.at(c.faint, 0.7);
+        pen.text(scene, word, middle, WORD, ink);
+        let (half, y) = (pen.width(word, WORD) / 2.0, pen.capitals(middle.y, WORD));
+        scene.push(RoundedRect {
+            p0: Point::new(middle.x - half, y - 0.5),
+            p1: Point::new(middle.x + half, y + 0.5),
+            radii: [0.5; 4],
+            color: ink,
+        });
     }
 }
 

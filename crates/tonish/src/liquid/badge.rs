@@ -1,10 +1,11 @@
-//! A box melted into an edge, without a card's life: a hover's badge under
-//! the bar, and the sound's indicator out of the monitor's right edge.
+//! A box melted into an edge, without a card's life: a hover's badge, the
+//! layout's tab and the notifications' column under the bar, and the sound's
+//! indicator out of the monitor's right edge.
 
 use renderer::{Liquid, Rgba, RoundedRect, Scene};
 
 use super::Edge;
-use crate::hang;
+use crate::hang::{self, Edges};
 
 /// A badge's box, along and across its edge, rounded `radius`, and the
 /// radius of the concave corners that join it to the edge.
@@ -17,6 +18,24 @@ pub(crate) struct Badge {
 }
 
 impl Badge {
+    /// The badge round what lies from `along.0` to `along.1` along its edge
+    /// and `deep` out of it, from `near` across it, with the corners `e` of
+    /// the whole shape ([`Edges::outside`]): its line round it, and its
+    /// concave corners as large as `e` has them. Both are cut to how far it
+    /// has come out, the line on its far side no wider than it is deep and
+    /// the concave corners no larger than it reaches, so that nothing shows
+    /// past the line of what it hangs from before it has depth.
+    pub fn lined(e: &Edges, along: (f32, f32), near: f32, deep: f32) -> Badge {
+        let (radius, line) = (e.radii[0], e.border);
+        let out = out(deep, line);
+        Badge {
+            along: (along.0 - line, along.1 + line),
+            across: (near - into_edge(radius, line), near + out),
+            radius,
+            blend: e.inverse_radius.min(out),
+        }
+    }
+
     /// The badge as one shape with its edge, as a panel's card is with the
     /// bar's (`liquid::draw`): its concave corners are arcs of that shape,
     /// so they go wherever the box goes, and no seam shows where they meet
@@ -55,6 +74,28 @@ impl Badge {
         }
     }
 
+    /// Its line, `line` wide, where it has one, round its fill, which shows
+    /// from `cover` across the edge, over the line of what it hangs from.
+    /// The line reaches into what it hangs from only as deep as that one's
+    /// own line, which it joins at the concave corners: from the fill's
+    /// depth, its antialiased edge would show through the fill's where both
+    /// stop between two pixels, as a faint line across the badge at a scale
+    /// such as 1.35.
+    pub fn draw(
+        &self,
+        scene: &mut Scene,
+        edge: &Edge,
+        line: f32,
+        cover: f32,
+        fill: Rgba,
+        outline: Rgba,
+    ) {
+        if line > 0.0 {
+            scene.push(self.liquid(edge, 0.0, -line, outline));
+        }
+        scene.push(self.liquid(edge, line, cover, fill));
+    }
+
     /// Grown `by` on every side, for a round of its shadow, and moved
     /// along and across the edge, but no nearer the edge on its near side,
     /// whose corners would show out of what it hangs from.
@@ -69,6 +110,31 @@ impl Badge {
             blend: self.blend,
         }
     }
+}
+
+/// How far a badge `deep` out of its edge reaches with its line `line`
+/// wide: the line on its far side is no wider than the badge is deep, so
+/// that nothing shows past the line of what it hangs from before it has
+/// depth.
+pub(crate) fn out(deep: f32, line: f32) -> f32 {
+    deep + line.min(deep)
+}
+
+/// How far past its sides along its edge a badge whose whole shape has the
+/// corners `e` ([`Edges::outside`]) takes room: its line, and the concave
+/// corners that curve out of the line's outside. Whatever hangs a badge
+/// keeps it this far from the ends of its edge's straight part, where the
+/// concave corners have room.
+pub(crate) fn beside(e: &Edges) -> f32 {
+    e.border + e.inverse_radius
+}
+
+/// How deep a badge rounded `radius`, with a line `line` wide, reaches into
+/// what it hangs from: deep enough that its corners there hide in it, and
+/// that the fill a line's width in still reaches past that one's line, which
+/// it covers where they join, as a panel's card reaches into the bar.
+pub(crate) fn into_edge(radius: f32, line: f32) -> f32 {
+    radius.max(line) + line + 1.0
 }
 
 /// An underlined badge's line, a pixel in from its sides, from the edge to

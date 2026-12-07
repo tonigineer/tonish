@@ -508,13 +508,15 @@ fn live_at([f0, f1]: [Point; 2], g: impl Fn(f32) -> f32) -> [Point; 2] {
 }
 
 /// The line under the graph on `frame`, [`UNDER`] under it: `said` at its
-/// left, faint, and `values` at its right, each in its colour, as the
-/// settings or the scheme give it, and in `face`, after "peak" while
-/// `peak`, which a graph says while no column is lit.
+/// left, faint, then past a dot `after`, where there is any, as the program
+/// the disks name; and `values` at its right, after "peak" while `peak`,
+/// which a graph says while no column is lit. Each of `after` and `values`
+/// is in its colour, as the settings or the scheme give it, and in `face`.
 pub(crate) fn readout(
     s: &mut Sheet,
     [f0, f1]: [Point; 2],
     said: &str,
+    after: &[(String, Rgba)],
     values: &[(String, Rgba)],
     face: Face,
     peak: bool,
@@ -529,6 +531,24 @@ pub(crate) fn readout(
         small,
         faint,
     );
+    if !after.is_empty() {
+        let mut x = f0.x + s.pen.width(said, small) + s.g(4.0);
+        (s.pen).write(s.scene, "·", Point::new(x, y), Align::Start, small, faint);
+        x += s.pen.width("·", small) + s.g(4.0);
+        for (text, color) in after {
+            let ink = s.faded(*color);
+            (s.pen).write_in(
+                face,
+                s.scene,
+                text,
+                Point::new(x, y),
+                Align::Start,
+                small,
+                ink,
+            );
+            x += s.pen.width_in(face, text, small) + s.g(6.0);
+        }
+    }
     let mut x = f1.x;
     for (k, (text, color)) in values.iter().enumerate().rev() {
         let ink = s.faded(*color);
@@ -553,7 +573,7 @@ pub(crate) fn readout(
 /// The `places` readings that end at the `end`th counted, oldest first, of
 /// `kept`, whose newest is the `taken`th: `None` for those before the first
 /// and those let go of, and for any past the newest.
-pub(crate) fn window<T: Copy>(
+pub(crate) fn window<T: Clone>(
     kept: &VecDeque<T>,
     taken: u64,
     places: usize,
@@ -564,7 +584,7 @@ pub(crate) fn window<T: Copy>(
     (first..first + places as i64)
         .map(|count| {
             let at = u64::try_from(count).ok()?.checked_sub(oldest)?;
-            kept.get(at as usize).copied()
+            kept.get(at as usize).cloned()
         })
         .collect()
 }
@@ -1024,7 +1044,7 @@ mod tests {
             with_pen(|pen| {
                 let mut scene = Scene::new();
                 let mut s = Sheet::new(&mut scene, pen, Point::new(0.0, 0.0), SHIPPED, 1.0);
-                readout(&mut s, frame, said, &values, Family::Sans.into(), peak);
+                readout(&mut s, frame, said, &[], &values, Family::Sans.into(), peak);
                 texts(&scene)
             })
         };
@@ -1050,6 +1070,50 @@ mod tests {
             lit.iter().map(|t| t.0).collect::<Vec<_>>(),
             [faint, down, up]
         );
+    }
+
+    /// What a graph says of its lit column beyond the time, as the program
+    /// the disks name, after a faint dot, each in its colour, the column's
+    /// values staying at the right; and with nothing to say, no dot.
+    #[test]
+    fn the_line_under_names_what_follows_the_time_past_a_dot() {
+        let frame = [Point::new(0.0, 0.0), Point::new(300.0, 80.0)];
+        let [up, down] = colors();
+        let white = Rgba::from_hex(0xffffff, 1.0);
+        let values = [("1.0 MB/s".to_owned(), up), ("2.0 MB/s".to_owned(), down)];
+        let after = [
+            ("cargo".to_owned(), white),
+            ("129M".to_owned(), up),
+            ("64M".to_owned(), down),
+        ];
+        let written = |after: &[(String, Rgba)]| {
+            with_pen(|pen| {
+                let mut scene = Scene::new();
+                let mut s = Sheet::new(&mut scene, pen, Point::new(0.0, 0.0), SHIPPED, 1.0);
+                readout(
+                    &mut s,
+                    frame,
+                    "34 s ago",
+                    after,
+                    &values,
+                    Family::Sans.into(),
+                    false,
+                );
+                texts(&scene)
+            })
+        };
+        let faint = Theme::builtin().on_surface.alpha(0.4);
+        let named = written(&after);
+        let colors: Vec<_> = named.iter().map(|t| t.0).collect();
+        assert_eq!(colors, [faint, faint, white, up, down, down, up]);
+        let [said, dot, name, read, wrote] = [0, 1, 2, 3, 4].map(|k| named[k].1);
+        for [left, right] in [[said, dot], [dot, name], [name, read], [read, wrote]] {
+            assert!(left[1].x < right[0].x, "{left:?} before {right:?}");
+        }
+        assert!(wrote[1].x < named[6].1[0].x, "short of the values");
+        let bare = written(&[]);
+        assert_eq!(bare.len(), 3, "the time and the values alone");
+        assert_eq!(bare[1..], named[5..]);
     }
 
     #[test]

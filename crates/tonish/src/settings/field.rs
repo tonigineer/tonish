@@ -3,8 +3,8 @@ use jiff::fmt::strtime;
 use renderer::{Point, RoundedRect};
 
 use super::areas::{Check, Control, Row, row_of};
-use super::draw::Card;
-use super::layout::{Hit, Placed, field_rect};
+use super::draw::{Card, draw_said};
+use super::layout::{Hit, Placed, button_rect, command_said, field_rect, label_x};
 use super::*;
 use crate::changes::Value;
 use crate::config::Config;
@@ -68,6 +68,30 @@ pub(super) fn unescape(chars: &[char]) -> String {
     chars.iter().collect::<String>().replace("\\n", "\n")
 }
 
+/// What the file chooser's `files` for setting `path` set, with the
+/// settings `config`: a path's field takes the first, as though it were
+/// typed, and the NZXT pictures every one they don't hold yet.
+pub(crate) fn chosen(
+    path: &str,
+    files: Vec<String>,
+    config: &Config,
+) -> Result<Vec<(&'static str, Value)>, String> {
+    if path == super::nzxt::PICTURES {
+        return super::nzxt::added(&config.nzxt.pictures, files);
+    }
+    typed(path, files.into_iter().next().unwrap_or_default())
+}
+
+/// What `text` typed into the field of row `path` sets, where the row's
+/// check takes it, or what is wrong with it: the same whether it was typed
+/// or the file chooser chose it.
+fn typed(path: &str, text: String) -> Result<Vec<(&'static str, Value)>, String> {
+    let row = row_of(path).ok_or_else(|| format!("there is no setting {path}"))?;
+    let check = (row.control.check()).ok_or_else(|| format!("{path} takes no text"))?;
+    check(&text)?;
+    Ok(vec![(row.path, Value::Text(text))])
+}
+
 impl Settings {
     /// A text field, with `value` in it or what is being typed into it, and
     /// under it what `check` says of that: what it shows, or what is wrong
@@ -80,24 +104,91 @@ impl Settings {
         (value, check): (&Value, Check),
         lit: bool,
     ) -> Option<Vec<f32>> {
-        let edit =
-            (self.editing.as_ref()).filter(|e| e.path == p.row.path && e.field == Field::Row);
-        let chars: Vec<char> = match edit {
-            Some(e) => e.text.clone(),
-            None => escape(value),
+        let (edit, chars) = self.field_chars(p, value);
+        let failed =
+            crate::chooser::failed(p.row.path).map(|why| format!("Choosing failed: {why}"));
+        let does = match p.row.control {
+            Control::Path(_, choose) => choose.does(),
+            _ => "Shows",
         };
-        let (text, loud) = match (edit.and_then(|e| e.wrong.clone()), check(&unescape(&chars))) {
+        let (text, loud) = match (
+            edit.and_then(|e| e.wrong.clone()).or(failed),
+            check(&unescape(&chars)),
+        ) {
             (Some(wrong), _) => (wrong, true),
-            (None, Ok(shows)) => (format!("Shows {shows}"), false),
+            (None, Ok(shows)) => (format!("{does} {shows}"), false),
             (None, Err(wrong)) => (wrong, false),
         };
         let r = field_rect(p);
+        // A path's line runs on under its button, as wide as the room the
+        // field would have had without it.
+        let end = match p.row.control {
+            Control::Path(..) => button_rect(p)[1].x,
+            _ => r[1].x,
+        };
         let said = Said {
             text,
             loud,
-            width: r[1].x - r[0].x,
+            width: end - r[0].x,
         };
         self.draw_box(card, r, (&chars, edit.map(|e| e.caret)), lit, said)
+    }
+
+    /// Command row `p`'s field, with `value` in it or what is being typed
+    /// into it, and under it what the row does, or in its place, loud, what
+    /// `check` finds wrong with the text. A command shows itself alone,
+    /// which is what runs, and an empty one what `check` says of it, faint,
+    /// as the search's field shows what it is for. Returns where the caret
+    /// goes, as [`Settings::draw_field`] does.
+    pub(super) fn draw_command(
+        &self,
+        card: &mut Card,
+        p: &Placed,
+        (value, check): (&Value, Check),
+        lit: bool,
+    ) -> Option<Vec<f32>> {
+        let (edit, chars) = self.field_chars(p, value);
+        let caret = edit.map(|e| e.caret);
+        let wrong = (edit.and_then(|e| e.wrong.clone())).or_else(|| check(&unescape(&chars)).err());
+        let r @ [r0, r1] = field_rect(p);
+        let said = Said {
+            text: String::new(),
+            loud: false,
+            width: 0.0,
+        };
+        let carets = self.draw_box(card, r, (&chars, caret), lit, said);
+        if caret.is_none()
+            && chars.is_empty()
+            && let Ok(empty) = check("")
+        {
+            let at = card.at(r0.x + self.m.field_pad(), (r0.y + r1.y) / 2.0);
+            let size = self.m.field_text();
+            card.write(&empty, at, Align::Start, size, card.ink(0.4));
+        }
+        let top = card.at(label_x(p), command_said(p));
+        let words = self.words(p.row, (p.group[0].x, p.group[1].x));
+        match wrong {
+            Some(wrong) => {
+                let size = self.m.about_size();
+                let wrong = (card.pen).fit_in(Family::Sans, &wrong, words, size);
+                let at = Point::new(top.x, top.y + self.m.about_line() / 2.0);
+                card.write(&wrong, at, Align::Start, size, card.accent(1.0));
+            }
+            None => draw_said(card, p, top, words),
+        }
+        carets
+    }
+
+    /// Whether row `p`'s own field is typed into, and the characters it
+    /// holds: those typed, or `value`'s.
+    fn field_chars(&self, p: &Placed, value: &Value) -> (Option<&Edit>, Vec<char>) {
+        let edit =
+            (self.editing.as_ref()).filter(|e| e.path == p.row.path && e.field == Field::Row);
+        let chars = match edit {
+            Some(e) => e.text.clone(),
+            None => escape(value),
+        };
+        (edit, chars)
     }
 
     /// A text field in the box `r`, with `chars` in it, and the caret at
@@ -131,7 +222,8 @@ impl Settings {
     ) -> Option<Vec<f32>> {
         // Where each gap between characters is, from the text's start, and
         // the part of a text too long for the field that shows: the caret's
-        // part, typed into, or its start, with an ellipsis.
+        // part, typed into, and else its end, which of a path is the file's
+        // name, after an ellipsis that marks the cut.
         let mut gaps = vec![0.0f32];
         let mut line = String::new();
         for c in chars {
@@ -140,17 +232,22 @@ impl Settings {
         }
         let room = r1.x - r0.x - 2.0 * self.m.field_pad();
         let n = chars.len();
+        let cut = caret.is_none() && gaps[n] > room;
+        let ellipsis = if cut {
+            card.pen.width("…", self.m.field_text())
+        } else {
+            0.0
+        };
         let at = caret.map_or(n, |c| c.min(n));
-        let from = (0..=at).find(|&s| gaps[at] - gaps[s] <= room).unwrap_or(at);
+        let from = (0..=at)
+            .find(|&s| ellipsis + gaps[at] - gaps[s] <= room)
+            .unwrap_or(at);
         let to = (from..=n)
             .rev()
             .find(|&e| gaps[e] - gaps[from] <= room)
             .unwrap_or(from);
-        let mut shown: String = chars[from..to].iter().collect();
-        if caret.is_none() && to < n {
-            shown.pop();
-            shown.push('…');
-        }
+        let mut shown = String::from(if cut { "…" } else { "" });
+        shown.extend(&chars[from..to]);
         let x = card.p0.x + r0.x + self.m.field_pad();
         let y = card.p0.y + (r0.y + r1.y) / 2.0;
         card.write(
@@ -240,7 +337,7 @@ impl Settings {
             return Response::Nothing;
         };
         match self.editing {
-            Some(_) => self.move_caret(local.0 - (p.track.0 + self.m.field_pad())),
+            Some(_) => self.move_caret(local.0 - (field_rect(&p)[0].x + self.m.field_pad())),
             None => self.start(p.row, config),
         }
         Response::Redraw
@@ -398,17 +495,8 @@ impl Settings {
             self.drawer = false;
             return Response::Redraw;
         }
-        let Some(Row {
-            control: Control::Text(check),
-            path,
-            ..
-        }) = row_of(edit.path)
-        else {
-            return Response::Redraw;
-        };
-        let text = unescape(&edit.text);
-        match check(&text) {
-            Ok(_) => Response::Change(vec![(path, Value::Text(text))]),
+        match typed(edit.path, unescape(&edit.text)) {
+            Ok(change) => Response::Change(change),
             Err(wrong) if stay => {
                 self.editing = Some(Edit {
                     wrong: Some(wrong),
@@ -424,10 +512,12 @@ impl Settings {
     /// was, lets go of what is held where it was, and closes what is open
     /// over the part, so that the settings open again on the part alone.
     /// The picker's pixels go too, which its next draw works out again, the
-    /// About area's graphs forget their zooms, as a panel's does, and the
-    /// previews play again when they next show.
+    /// About area's graphs forget their zooms, as a panel's does, the
+    /// previews play again when they next show, and the NZXT presets open
+    /// on the running mode's again.
     pub fn cancel(&mut self) {
         self.editing = None;
+        crate::chooser::forget();
         self.dragging = None;
         self.marker = None;
         self.held = None;
@@ -436,5 +526,6 @@ impl Settings {
         self.swatches = None;
         self.plots.reset();
         self.previews.reset();
+        self.forget_presets();
     }
 }

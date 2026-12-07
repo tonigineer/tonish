@@ -30,11 +30,12 @@ const BEYOND: f32 = 50.0;
 const FARTHEST: f32 = 300.0;
 const STEP: f32 = 1.0 / 120.0;
 
-/// A panel off the bar, `card` on the stage, and the bar along the top of
-/// the stage, `edge` down, drawn as one liquid with `neck`, `wave` and
-/// `bulge`, as [`liquid::draw`] draws them: the line, then the fill a border
-/// in. Its corners at the edge curve into the bar while they are in it, and
-/// flatten as they rise to the bar's line, as a card's do.
+/// A panel off the bar, `card` on the stage, what it holds, and the bar
+/// along the top of the stage, its line's outside `edge` down, drawn as one
+/// liquid with `neck`, `wave` and `bulge`, as [`liquid::draw`] draws them:
+/// the line round what the panel holds, then the fill a border in. Its
+/// corners at the edge curve into the bar while they are in it, and flatten
+/// as they rise to the bar's line, as a card's do.
 fn goo(
     ctx: &mut Ctx,
     v: View,
@@ -44,14 +45,16 @@ fn goo(
 ) {
     let c = ctx.c.clone();
     let s = v.s;
+    let b = c.border * s;
     let [p0, p1] = card;
     let radii = c
         .panel
         .radius
-        .map(|r| (r * s).min((p1.x - p0.x).min(p1.y - p0.y) / 2.0));
-    let into = largest(radii) + c.border * s + 1.0;
-    let b = c.border * s;
-    let blend = c.panel.inverse_radius * s * (1.0 - smoothstep(-into, 0.0, p0.y - edge));
+        .map(|r| (r * s).min((p1.x - p0.x).min(p1.y - p0.y) / 2.0) + b);
+    let [p0, p1] = crate::hang::around(card, b);
+    let into = largest(radii) + b + 1.0;
+    let curve = (c.panel.inverse_radius * s - b).max(0.0);
+    let blend = curve * (1.0 - smoothstep(-into, 0.0, p0.y - edge));
     let [a, z] = ctx.stage;
     let shape = |inset: f32, color: Rgba| Liquid {
         p0: Point::new(p0.x + inset, p0.y + inset),
@@ -79,11 +82,11 @@ fn goo(
     ctx.push(shape(b, fill));
 }
 
-/// The stage for the motions: the bar, as thick as it is set, along its
-/// top, and the room under it for a panel `reach` out of it, in logical
-/// pixels on the monitor.
+/// The stage for the motions: the bar, as thick as it is set and its line
+/// below that, along its top, and the room under it for a panel `reach` out
+/// of it, in logical pixels on the monitor.
 fn track(ctx: &mut Ctx, reach: f32) -> (View, f32) {
-    let t = ctx.c.bar.thickness;
+    let t = ctx.c.bar.thickness + ctx.c.border;
     let v = ctx.strip(t + reach + OFF.1 + 24.0, OFF.0 + 120.0);
     ctx.backdrop(v);
     (v, t)
@@ -127,7 +130,7 @@ fn off_bar(
         (1.0 + w) * (-w).exp()
     });
     let det = ((off - 14.0) / (a.detaching.distance - 14.0)).clamp(0.0, 1.0);
-    let into = largest(ctx.c.panel.radius) + ctx.c.border + 1.0;
+    let into = largest(ctx.c.panel.radius) + 2.0 * ctx.c.border + 1.0;
     let (sag, side) = liquid::peel(det, into, off, a.detaching.thickness, attach);
     let side = side + (off - side) * (1.0 - attach);
     card[1].y = card[1].y.max(t + side + 1.0);

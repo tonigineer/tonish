@@ -3,6 +3,7 @@ name = "renderer"
 description = "drawing: shapes by signed distance, on the CPU or with OpenGL ES"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 ab_glyph.workspace = true

@@ -281,7 +281,7 @@ impl Shell {
         let Some(m) = self.monitors.get(&output) else {
             return Vec::new();
         };
-        let look = liquid::Look::new(&m.config);
+        let look = liquid::Look::new(&m.config, &m.animation());
         let on = |p: &liquid::Card| p.spec.parent.0 == output;
         let sides: Vec<_> = (self.every().filter(|p| on(p)))
             .map(|p| (p.id(), self.sides_of(p)))
@@ -333,11 +333,11 @@ impl Shell {
             return;
         };
         let group = self.with_docked(id);
-        let Some(own) = self.every().find(|p| p.id() == id).map(liquid::Card::rect) else {
+        let Some(own) = (self.every().find(|p| p.id() == id)).map(liquid::Card::outline) else {
             return;
         };
         let union = (self.every().filter(|p| group.contains(&p.id())))
-            .map(liquid::Card::rect)
+            .map(liquid::Card::outline)
             .fold(own, |a, b| {
                 [
                     Point::new(a[0].x.min(b[0].x), a[0].y.min(b[0].y)),
@@ -354,7 +354,7 @@ impl Shell {
             .filter(|p| on(p) && !group.contains(&p.id()))
             .filter(|p| !p.closing() && !p.is_passive())
             .map(|p| {
-                let [p0, p1] = p.rect();
+                let [p0, p1] = p.outline();
                 [
                     Point::new(p0.x - APART, p0.y - APART),
                     Point::new(p1.x + APART, p1.y + APART),
@@ -539,7 +539,7 @@ impl Shell {
         let base = self.base_of(id);
         let union = (self.every())
             .filter(|p| group.contains(&p.id()))
-            .map(liquid::Card::rest_rect)
+            .map(liquid::Card::rest_outline)
             .reduce(|a, b| {
                 [
                     Point::new(a[0].x.min(b[0].x), a[0].y.min(b[0].y)),
@@ -553,7 +553,7 @@ impl Shell {
             .filter(|p| p.spec.parent.0 == output && !group.contains(&p.id()))
             .filter(|p| Some(p.id()) != base && !restless(p))
             .map(|p| {
-                let [p0, p1] = p.rest_rect();
+                let [p0, p1] = p.rest_outline();
                 [
                     Point::new(p0.x - gap, p0.y - gap),
                     Point::new(p1.x + gap, p1.y + gap),

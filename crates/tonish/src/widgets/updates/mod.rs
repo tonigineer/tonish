@@ -30,7 +30,7 @@ use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape};
 use tracing::warn;
 
 use super::icon_badge::{self, Inside};
-use super::sheet::{self, INSET, PAD, SPACE, Sheet, clip};
+use super::sheet::{self, INSET, PAD, SPACE, Sheet, Turning, clip};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
 use crate::config;
 use crate::fonts::{Face, Family};
@@ -152,7 +152,7 @@ const BODY: (f32, f32) = (11.0, 16.0);
 const CODE: (f32, f32) = (10.5, 14.0);
 const TEXT_W: f32 = WIDTH - 2.0 * INSET - 2.0 * ROW_PAD - 12.0;
 /// How long a change on the panel takes to show.
-const MOTION: Duration = Duration::from_millis(280);
+const MOTION: Duration = sheet::TURN;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
@@ -245,8 +245,7 @@ pub struct Updater {
     /// `run.terminal`, one terminal for the desktop.
     terminal_app: String,
     page: Cell<Page>,
-    /// The page before, while the new one slides in.
-    turned: Cell<Option<(Page, Instant)>>,
+    turned: Turning<Page>,
     /// Whether the panel chose its page since it opened, which it does
     /// once, for the news where some is unread.
     opened: Cell<bool>,
@@ -695,7 +694,7 @@ impl Updater {
             terminal: settings.terminal.clone(),
             terminal_app: terminal_app.to_owned(),
             page: Cell::new(Page::Packages),
-            turned: Cell::new(None),
+            turned: Turning::new(),
             opened: Cell::new(false),
             article: Cell::new(None),
             unfolded: Cell::new(None),
@@ -767,7 +766,7 @@ impl Updater {
         if before == page {
             return;
         }
-        self.turned.set(Some((before, Instant::now())));
+        self.turned.start(before);
         if before == Page::News {
             check::mark_read(&self.updates().news);
         }
@@ -775,16 +774,13 @@ impl Updater {
 
     /// Whether something on the panel is on its way, for a frame at a time.
     fn moving(&self) -> bool {
-        let since = [
-            self.turned.get().map(|t| t.1),
-            self.unfolded.get().map(|u| u.1),
-            self.viewed.get(),
-        ];
+        let since = [self.unfolded.get().map(|u| u.1), self.viewed.get()];
         let scrolls = self.scrolls.iter().map(|s| s.from.get().1);
         let swaps = [self.hovered.get(), self.unhovered.get()];
-        (since.into_iter().chain(scrolls))
-            .flatten()
-            .any(|s| s.elapsed() < MOTION)
+        self.turned.turns()
+            || (since.into_iter().chain(scrolls))
+                .flatten()
+                .any(|s| s.elapsed() < MOTION)
             || (swaps.into_iter().flatten()).any(|(_, s)| s.elapsed() < SWAP)
     }
 
@@ -1118,8 +1114,7 @@ impl Updater {
             return;
         }
         let page = self.page.get();
-        let e = progress(self.turned.get().map(|t| t.1));
-        let from = self.turned.get().map(|t| t.0).filter(|_| e < 1.0);
+        let (from, e) = self.turned.now();
         self.draw_tabs(s, u, &hits, lit, (from, e));
         // The new page comes in from the side of its tab.
         let window = [pt(s, 0.0, TOP + TABS), pt(s, WIDTH, TALLEST.max(LIST))];
@@ -1933,7 +1928,7 @@ impl Widget for Updater {
         self.opened.set(false);
         self.article.set(None);
         self.unfolded.set(None);
-        self.turned.set(None);
+        self.turned.end();
         self.viewed.set(None);
         self.showed.set(None);
         self.hovered.set(None);

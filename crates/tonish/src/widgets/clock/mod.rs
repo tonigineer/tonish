@@ -1,22 +1,27 @@
 //! The clock: the time on the bar, in the settings' format, its first line
 //! large and the others small under it; in its panel the panel's lines, the
-//! first two as the band's first figure, above the month; and in a small
-//! card under it while the pointer rests on it, the hover's. Each is text
-//! with times in braces, `{:%H:%M}`, or `{accent:%a}` for one in the
-//! accent, as [`render`] reads it.
+//! first two as the band's first figure, above a month with its holidays,
+//! which arrows go through; and in a small card under it while the pointer
+//! rests on it, the hover's. Each is text with times in braces, `{:%H:%M}`,
+//! or `{accent:%a}` for one in the accent, as [`render`] reads it.
 
+pub mod holidays;
+
+use std::cell::Cell;
 use std::time::Duration;
 
+use jiff::civil::Date;
 use jiff::fmt::strtime;
 use jiff::tz::TimeZone;
-use jiff::{SignedDuration, Zoned};
+use jiff::{SignedDuration, Span, Zoned};
 use renderer::{Circle, Point, Scene};
 
 use super::sheet::{self, BAND, Sheet};
-use super::{Pen, Widget};
+use super::{Pen, Pressed, Widget};
 use crate::config;
 use crate::fonts::{Family, Fonts};
 use crate::icons::symbols::Symbol;
+use holidays::Holidays;
 
 /// The room on either side of its text on the bar.
 const PAD: f32 = 6.0;
@@ -38,18 +43,26 @@ const ACCENT: &str = "accent";
 /// At [`fonts::SHIPPED`](crate::fonts::SHIPPED): the panel's width, as the
 /// other panels with a band have it; a line of the panel's past the two the
 /// band shows, its size and the room it takes, and the room under the last
-/// of them; the weekdays' size and the room under them; a day's size, and
-/// a week's height, six of which the month always keeps room for, so that
-/// the panel is one height all year; and the room under the last week.
+/// of them; the weekdays' size and the room under them; a day's size; the
+/// height a month's weeks share, however many it has, so that the panel is
+/// one height all year and has no room left over under a short month; and
+/// the room under the last week.
 const WIDTH: f32 = sheet::PAIR_WIDTH;
 const LINE: (f32, f32) = (sheet::ROW, 20.0);
 const LINES_FOOT: f32 = 10.0;
 const WEEKDAY: f32 = 11.0;
 const WEEKDAYS_FOOT: f32 = 14.0;
 const DAY: f32 = 13.0;
-const WEEK: f32 = 30.0;
-const WEEKS: f32 = 6.0;
-const FOOT: f32 = 16.0;
+const WEEKS: f32 = 150.0;
+const FOOT: f32 = 12.0;
+/// The row above the month with its name and the arrows: the name's size
+/// and the row's height; and the room an arrow is pressed in, across, and
+/// its symbol's side.
+const TITLE: (f32, f32) = (12.5, 34.0);
+const ARROW: (f32, f32) = (26.0, 14.0);
+/// How far apart the two chevrons of a year's arrow are, as a share of
+/// their side.
+const DOUBLE: f32 = 0.2;
 
 /// Weeks start on Monday, as ISO 8601 has them.
 const WEEKDAYS: [&str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
@@ -69,6 +82,43 @@ pub struct Clock {
     /// Whether its format shows seconds, so that it changes every second
     /// rather than every minute.
     seconds: bool,
+    holidays: Holidays,
+    /// The month the panel shows, as months after the one it is now, on which
+    /// it opens again.
+    away: Cell<i32>,
+}
+
+/// What a press on the panel's month is on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hit {
+    /// An arrow, which goes this many months.
+    Arrow(i32),
+    /// The month's name, which goes back to the one it is now.
+    Title,
+    /// A day of the month shown.
+    Day(i8),
+}
+
+/// The arrows from the left: a year back, a month back, a month on and a
+/// year on.
+const ARROWS: [i32; 4] = [-12, -1, 1, 12];
+
+/// Where the month's parts are on the panel, in logical pixels.
+struct Month {
+    /// Where the row with the month's name starts down, and its middle.
+    top: f32,
+    title: f32,
+    /// The arrows' middles across, in the order of [`ARROWS`], and half the
+    /// room each is pressed in.
+    arrows: [f32; 4],
+    reach: f32,
+    left: f32,
+    column: f32,
+    /// Where the weekdays start down, where the weeks do, and how high one
+    /// is.
+    weekdays: f32,
+    weeks: f32,
+    week: f32,
 }
 
 impl Clock {
@@ -99,7 +149,72 @@ impl Clock {
             size,
             k,
             high,
+            holidays: Holidays::parse(&settings.holidays).unwrap_or_default(),
+            away: Cell::new(0),
         }
+    }
+
+    /// The first day of the month the panel shows.
+    fn shown(&self, now: &Zoned) -> Date {
+        month_after(now, self.away.get()).unwrap_or_else(|| now.date().first_of_month())
+    }
+
+    /// Goes `months` from the month the panel shows, or nowhere past the
+    /// years jiff has dates in.
+    fn go(&self, months: i32, now: &Zoned) {
+        let away = self.away.get() + months;
+        if month_after(now, away).is_some() {
+            self.away.set(away);
+        }
+    }
+
+    /// Where the parts of the month whose first day is `first` are, on a
+    /// panel whose top-left corner is `p0`.
+    fn month(&self, p0: Point, first: Date) -> Month {
+        let g = |v: f32| self.grown(v);
+        let (left, right) = (p0.x + g(sheet::INSET), p0.x + g(WIDTH - sheet::INSET));
+        let top = p0.y + g(month_top(self.panel.lines().count()));
+        let weekdays = top + g(TITLE.1);
+        let weeks = weekdays + g(WEEKDAY + WEEKDAYS_FOOT);
+        let room = g(ARROW.0);
+        Month {
+            top,
+            title: top + g(TITLE.1) / 2.0,
+            arrows: [
+                left + room / 2.0,
+                left + room * 1.5,
+                right - room * 1.5,
+                right - room / 2.0,
+            ],
+            reach: room / 2.0,
+            left,
+            column: (right - left) / 7.0,
+            weekdays,
+            weeks,
+            week: g(WEEKS) / f32::from(weeks_of(first)),
+        }
+    }
+
+    /// What `at` is on, on a panel whose top-left corner is `p0`, showing
+    /// the month whose first day is `first`.
+    fn hit(&self, at: Point, p0: Point, first: Date) -> Option<Hit> {
+        let m = self.month(p0, first);
+        if (at.y - m.title).abs() < m.reach {
+            if let Some(i) = (m.arrows.iter()).position(|x| (at.x - x).abs() < m.reach) {
+                return Some(Hit::Arrow(ARROWS[i]));
+            }
+            let (from, to) = (m.arrows[1] + m.reach, m.arrows[2] - m.reach);
+            return (from..to).contains(&at.x).then_some(Hit::Title);
+        }
+        let (column, row) = ((at.x - m.left) / m.column, (at.y - m.weeks) / m.week);
+        if !(0.0..7.0).contains(&column) || !(0.0..f32::from(weeks_of(first))).contains(&row) {
+            return None;
+        }
+        let lead = first.weekday().to_monday_zero_offset();
+        let day = row as i8 * 7 + column as i8 - lead + 1;
+        (1..=first.days_in_month())
+            .contains(&day)
+            .then_some(Hit::Day(day))
     }
 
     /// How far across the bar its lines of text reach.
@@ -263,9 +378,22 @@ fn figures(panel: &str, now: &Zoned) -> [(String, String); 2] {
     [(time, date), (week(now).to_string(), day)]
 }
 
-/// Down the panel at the shipped size, where the weekdays start: under the
-/// band, and under the panel's `lines` past the two the band shows.
-fn weekdays_top(lines: usize) -> f32 {
+/// The first day of the month `months` after the one `now` is in, in the
+/// years jiff has dates in, -9999 to 9999.
+fn month_after(now: &Zoned, months: i32) -> Option<Date> {
+    let first = now.date().first_of_month();
+    first.checked_add(Span::new().months(months)).ok()
+}
+
+/// How many weeks the month whose first day is `first` has a part in.
+fn weeks_of(first: Date) -> i8 {
+    (first.weekday().to_monday_zero_offset() + first.days_in_month() + 6) / 7
+}
+
+/// Down the panel at the shipped size, where the month starts, with the
+/// row of its name: under the band, and under the panel's `lines` past
+/// the two the band shows.
+fn month_top(lines: usize) -> f32 {
     match lines.saturating_sub(2) {
         0 => BAND,
         past => BAND + past as f32 * LINE.1 + LINES_FOOT,
@@ -305,10 +433,10 @@ impl Widget for Clock {
         self.length
     }
 
-    /// A single line about `center`, as it always was; more lines stacked
-    /// round it, each at its end, so that they end where the bar's other
-    /// widgets end, the first large and the others small and faint under
-    /// it. A time in the accent is in the scheme's accent on any line.
+    /// A single line about `center`; more lines stacked round it, each at
+    /// its end, so that they end where the bar's other widgets end, the
+    /// first large and the others small and faint under it. A time in the
+    /// accent is in the scheme's accent on any line.
     fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
         let lines = lines(&self.format, pen.now);
         let n = lines.len();
@@ -358,8 +486,8 @@ impl Widget for Clock {
 
     /// Taller for every line of the panel past the two the band shows.
     fn panel_size(&self) -> (f32, f32) {
-        let top = weekdays_top(self.panel.lines().count());
-        let height = top + WEEKDAY + WEEKDAYS_FOOT + WEEKS * WEEK + FOOT;
+        let top = month_top(self.panel.lines().count());
+        let height = top + TITLE.1 + WEEKDAY + WEEKDAYS_FOOT + WEEKS + FOOT;
         (self.grown(WIDTH), self.grown(height))
     }
 
@@ -396,13 +524,14 @@ impl Widget for Clock {
     }
 
     /// The band, with the time and the week, then the panel's lines past
-    /// the two the band shows, and the month across the panel.
+    /// the two the band shows, and the month shown across the panel, under
+    /// its name and arrows, with its holidays.
     fn draw_panel(
         &self,
         scene: &mut Scene,
         [p0, _]: [Point; 2],
         fade: f32,
-        _pointer: Option<Point>,
+        pointer: Option<Point>,
         pen: &mut Pen,
     ) {
         if fade <= 0.0 {
@@ -428,35 +557,140 @@ impl Widget for Clock {
             let (at, ink) = (s.at((left + right) / 2.0, y), s.ink(0.7));
             s.pen.text(s.scene, line, at, size, ink);
         }
-        let mut y = s.p0.y + s.g(weekdays_top(self.panel.lines().count()));
-        let (weekday, day_size, week) = (s.g(WEEKDAY), s.g(DAY), s.g(WEEK));
-        let column = (right - left) / 7.0;
-        let x = |i: usize| left + (i as f32 + 0.5) * column;
-        for (i, day) in WEEKDAYS.iter().enumerate() {
-            let (at, ink) = (Point::new(x(i), y + weekday / 2.0), s.ink(0.45));
+        let first = self.shown(now);
+        let m = self.month(s.p0, first);
+        let hit = pointer.and_then(|at| self.hit(at, s.p0, first));
+        let side = s.g(ARROW.1);
+        for (i, (&x, months)) in m.arrows.iter().zip(ARROWS).enumerate() {
+            let ink = s.ink(if hit == Some(Hit::Arrow(months)) {
+                0.95
+            } else {
+                0.5
+            });
+            let symbol = if i < 2 {
+                Symbol::ChevronLeft
+            } else {
+                Symbol::ChevronRight
+            };
+            let apart: &[f32] = if months.abs() == 12 {
+                &[-DOUBLE, DOUBLE]
+            } else {
+                &[0.0]
+            };
+            for d in apart {
+                let at = Point::new(x + d * side, m.title);
+                s.pen.icon(s.scene, symbol, at, side, ink);
+            }
+        }
+        let (weekday, day_size) = (s.g(WEEKDAY), s.g(DAY));
+        let x = |i: i8| m.left + (f32::from(i) + 0.5) * m.column;
+        for (i, day) in (0..).zip(WEEKDAYS) {
+            let (at, ink) = (Point::new(x(i), m.weekdays + weekday / 2.0), s.ink(0.45));
             s.pen.text(s.scene, day, at, weekday, ink);
         }
-        y += weekday + s.g(WEEKDAYS_FOOT);
-        let date = now.date();
-        let first = date.first_of_month().weekday().to_monday_zero_offset() as usize;
-        let today = date.day() as usize;
-        for day in 1..=date.days_in_month() as usize {
-            let cell = first + day - 1;
-            let at = Point::new(x(cell % 7), y + (cell / 7) as f32 * week + week / 2.0);
+        let lead = first.weekday().to_monday_zero_offset();
+        let today = (first == now.date().first_of_month()).then(|| now.date().day());
+        let holidays: Vec<(i8, &str)> = (self.holidays.of(first.year()).into_iter())
+            .filter(|(day, _)| day.month() == first.month())
+            .map(|(day, name)| (day.day(), name))
+            .collect();
+        let holiday = |day: i8| holidays.iter().find(|(d, _)| *d == day).map(|(_, n)| *n);
+        for day in 1..=first.days_in_month() {
+            let cell = lead + day - 1;
+            let y = m.weeks + f32::from(cell / 7) * m.week + m.week / 2.0;
+            let at = Point::new(x(cell % 7), y);
             let label = day.to_string();
-            if day == today {
+            let named = holiday(day).is_some();
+            let ink = if Some(day) == today {
                 s.scene.push(Circle {
                     center: at,
                     r: s.g(12.0),
                     color: t.primary.alpha(fade),
                 });
-                s.pen
-                    .text(s.scene, &label, at, day_size, t.surface.alpha(fade));
+                t.surface.alpha(fade)
+            } else if named {
+                if hit == Some(Hit::Day(day)) {
+                    s.scene.push(Circle {
+                        center: at,
+                        r: s.g(12.0),
+                        color: s.ink(0.08),
+                    });
+                }
+                s.faded(t.primary)
             } else {
-                let ink = s.ink(0.85);
-                s.pen.text(s.scene, &label, at, day_size, ink);
+                s.ink(0.85)
+            };
+            s.pen.text(s.scene, &label, at, day_size, ink);
+            // In the figure's ink, since it lies on today's circle where the
+            // holiday is today.
+            if named {
+                s.scene.push(Circle {
+                    center: Point::new(at.x, at.y + s.g(9.0)),
+                    r: s.g(1.5),
+                    color: ink,
+                });
             }
         }
+        // The holiday under the pointer is named in the month's place. The
+        // month itself is lit only away from the one it is now, where a press
+        // on it does something.
+        let named = match hit {
+            Some(Hit::Day(day)) => holiday(day),
+            _ => None,
+        };
+        let lit = named.is_some() || (hit == Some(Hit::Title) && self.away.get() != 0);
+        let month = || strtime::format("%B %Y", first).unwrap_or_default();
+        let name = named.map_or_else(month, str::to_owned);
+        let ink = if lit { s.faded(t.primary) } else { s.ink(0.9) };
+        let at = Point::new((left + right) / 2.0, m.title);
+        // A long holiday's name in a wide font would reach over the arrows.
+        let size = s.g(TITLE.0);
+        let room = m.arrows[2] - m.arrows[1] - 2.0 * m.reach;
+        let size = size * (room / s.pen.width(&name, size)).min(1.0);
+        s.pen.text(s.scene, &name, at, size, ink);
+    }
+
+    /// The arrows go through the months and the years, and the month's
+    /// name, away from the one it is now, back to it.
+    fn press_panel(&self, at: Point, [p0, _]: [Point; 2], button: engine::Button) -> Pressed {
+        if button != engine::Button::Left {
+            return Pressed::Nothing;
+        }
+        let now = Zoned::now();
+        match self.hit(at, p0, self.shown(&now)) {
+            Some(Hit::Arrow(months)) => self.go(months, &now),
+            Some(Hit::Title) if self.away.get() != 0 => self.away.set(0),
+            _ => return Pressed::Nothing,
+        }
+        Pressed::Redraw
+    }
+
+    fn pressable(&self, at: Point, [p0, _]: [Point; 2]) -> bool {
+        match self.hit(at, p0, self.shown(&Zoned::now())) {
+            Some(Hit::Arrow(_)) => true,
+            Some(Hit::Title) => self.away.get() != 0,
+            _ => false,
+        }
+    }
+
+    /// For the arrows lit and the holiday's name under the pointer.
+    fn follows_pointer(&self) -> bool {
+        true
+    }
+
+    fn panel_closed(&self) {
+        self.away.set(0);
+    }
+
+    /// Over the month, a month a notch, as the sound's and the brightness's
+    /// steps are, since Hyprland's `input:scroll_factor` makes one notch
+    /// several steps.
+    fn scroll_panel(&self, at: Point, [p0, _]: [Point; 2], steps: f32) -> bool {
+        if at.y < self.month(p0, self.shown(&Zoned::now())).top {
+            return false;
+        }
+        self.go(steps.signum() as i32, &Zoned::now());
+        true
     }
 
     fn next_change(&self, now: &Zoned) -> Option<Duration> {
@@ -479,6 +713,7 @@ mod tests {
             format: format.into(),
             panel: "{:%H:%M}\n{:%A}".into(),
             hover: String::new(),
+            holidays: String::new(),
             ..config::Config::default().clock
         };
         let fit = super::super::Fit::new(crate::panel::Orientation::Horizontal, 100.0);
@@ -594,7 +829,7 @@ mod tests {
         four.panel = "{:%H:%M}\n{:%A}\nlate\nand later still".into();
         let (w, h) = two.panel_size();
         assert_eq!(four.panel_size(), (w, h + 2.0 * LINE.1 + LINES_FOOT));
-        // The lines of text under the band, above the weekdays, by their
+        // The lines of text under the band, above the month, by their
         // middles and their widths, and those of the lines past the second.
         let lines = |c: &Clock| {
             let (w, h) = c.panel_size();
@@ -602,12 +837,12 @@ mod tests {
             crate::testing::with_pen(|pen| {
                 let mut scene = Scene::new();
                 c.draw_panel(&mut scene, rect, 1.0, None, pen);
-                let weekdays = c.grown(weekdays_top(c.panel.lines().count()));
+                let month = c.grown(month_top(c.panel.lines().count()));
                 let drawn: Vec<(f32, f32)> = (scene.shapes.iter())
                     .filter(|s| s.coverage().is_some())
                     .map(|s| s.bounds())
                     .map(|[a, b]| ((a.y + b.y) / 2.0, b.x - a.x))
-                    .filter(|&(y, _)| y > c.grown(BAND) && y < weekdays)
+                    .filter(|&(y, _)| y > c.grown(BAND) && y < month)
                     .collect();
                 let size = c.grown(LINE.0);
                 let past: Vec<f32> = (c.panel.lines().skip(2))
@@ -623,6 +858,215 @@ mod tests {
             let line = BAND + k as f32 * LINE.1 + LINE.1 / 2.0;
             assert!((y - line).abs() < 2.0, "{k}: {y} for {line}");
             assert!((w - past[k]).abs() < 0.5, "{k}: {w} wide for {}", past[k]);
+        }
+    }
+
+    /// The clock's panel, from the corner the pointer is measured from.
+    fn panel(c: &Clock) -> [Point; 2] {
+        let (w, h) = c.panel_size();
+        [Point::new(0.0, 0.0), Point::new(w, h)]
+    }
+
+    fn month(year: i16, month: i8) -> Date {
+        jiff::civil::date(year, month, 1)
+    }
+
+    #[test]
+    fn the_arrows_go_a_month_or_a_year_and_the_month_s_name_back_to_today() {
+        let (c, now) = (clock("{:%H:%M}"), at(9, 5, 30, 0));
+        let rect = panel(&c);
+        let m = c.month(rect[0], month(2026, 11));
+        let press = |x, button| c.press_panel(Point::new(x, m.title), rect, button);
+        let left = engine::Button::Left;
+        let name = (m.arrows[1] + m.arrows[2]) / 2.0;
+        let to = [
+            month(2025, 11),
+            month(2026, 10),
+            month(2026, 12),
+            month(2027, 11),
+        ];
+        for (arrow, to) in m.arrows.into_iter().zip(to) {
+            assert!(!c.pressable(Point::new(name, m.title), rect));
+            assert_eq!(press(name, left), Pressed::Nothing);
+            assert!(c.pressable(Point::new(arrow, m.title), rect));
+            assert_eq!(press(arrow, engine::Button::Right), Pressed::Nothing);
+            assert_eq!(c.shown(&now), month(2026, 11));
+            assert_eq!(press(arrow, left), Pressed::Redraw);
+            assert_eq!(c.shown(&now), to);
+            assert!(c.pressable(Point::new(name, m.title), rect));
+            assert_eq!(press(name, left), Pressed::Redraw);
+            assert_eq!(c.shown(&now), month(2026, 11));
+        }
+    }
+
+    #[test]
+    fn a_notch_of_the_wheel_over_the_month_goes_one_month_however_far_it_scrolls() {
+        let (c, now) = (clock("{:%H:%M}"), at(9, 5, 30, 0));
+        let rect = panel(&c);
+        let over = Point::new(100.0, c.month(rect[0], month(2026, 11)).weeks);
+        assert!(c.scroll_panel(over, rect, 3.0));
+        assert_eq!(c.shown(&now), month(2026, 12));
+        assert!(c.scroll_panel(over, rect, 0.25));
+        assert_eq!(c.shown(&now), month(2027, 1));
+        assert!(c.scroll_panel(over, rect, -5.0));
+        assert_eq!(c.shown(&now), month(2026, 12));
+        let band = Point::new(100.0, 20.0);
+        assert!(!c.scroll_panel(band, rect, 1.0));
+        assert_eq!(c.shown(&now), month(2026, 12));
+    }
+
+    #[test]
+    fn closed_the_panel_goes_back_to_today_s_month() {
+        let (c, now) = (clock("{:%H:%M}"), at(9, 5, 30, 0));
+        c.go(-12, &now);
+        c.panel_closed();
+        assert_eq!(c.shown(&now), month(2026, 11));
+    }
+
+    /// And draws the last months there are, with their holidays.
+    #[test]
+    fn the_month_stops_at_either_end_of_the_years_jiff_has_dates_in() {
+        let mut c = clock("{:%H:%M}");
+        c.holidays = Holidays::parse("de-bb").unwrap();
+        let now = Zoned::now();
+        for (step, end) in [(1, month(9999, 12)), (-1, month(-9999, 1))] {
+            for _ in 0..20_000 {
+                c.go(12 * step, &now);
+            }
+            for _ in 0..12 {
+                c.go(step, &now);
+            }
+            assert_eq!(c.shown(&now), end);
+            assert!(!drawn(&c, None).shapes.is_empty());
+        }
+    }
+
+    /// The clock's panel, with the pointer at `pointer`.
+    fn drawn(c: &Clock, pointer: Option<Point>) -> Scene {
+        let mut scene = Scene::new();
+        crate::testing::with_pen(|pen| c.draw_panel(&mut scene, panel(c), 1.0, pointer, pen));
+        scene
+    }
+
+    /// A clock that marks the holidays of `code`, its panel on the month
+    /// that starts on `first`.
+    fn showing(code: &str, first: Date) -> Clock {
+        let mut c = clock("{:%H:%M}");
+        c.holidays = Holidays::parse(code).unwrap();
+        let now = Zoned::now().date().first_of_month();
+        let away = now.until((jiff::Unit::Month, first)).unwrap();
+        c.away.set(away.get_months());
+        c
+    }
+
+    /// October 2017 has two of Germany's holidays, the 3rd and the 31st, and
+    /// never today.
+    fn in_october_2017() -> Clock {
+        showing("de", month(2017, 10))
+    }
+
+    /// Where `date` is on the panel of `c`, which shows its month.
+    fn place(c: &Clock, date: Date) -> Point {
+        let first = date.first_of_month();
+        let m = c.month(panel(c)[0], first);
+        let cell = first.weekday().to_monday_zero_offset() + date.day() - 1;
+        Point::new(
+            m.left + (f32::from(cell % 7) + 0.5) * m.column,
+            m.weeks + (f32::from(cell / 7) + 0.5) * m.week,
+        )
+    }
+
+    fn october(c: &Clock, day: i8) -> Point {
+        place(c, jiff::civil::date(2017, 10, day))
+    }
+
+    #[test]
+    fn holidays_are_in_the_accent_with_a_dot_under_them() {
+        let c = in_october_2017();
+        let (scene, accent) = (drawn(&c, None), crate::theme::Theme::builtin().primary);
+        let in_accent = |at: Point, size: f32| {
+            (scene.shapes.iter()).any(|s| {
+                let [a, b] = s.bounds();
+                let off = ((a.x + b.x) / 2.0 - at.x).hypot((a.y + b.y) / 2.0 - at.y);
+                s.color() == accent && off < 2.0 && b.x - a.x < size
+            })
+        };
+        for day in 1..=31 {
+            let at = october(&c, day);
+            let marked = [3, 31].contains(&day);
+            assert_eq!(in_accent(at, 20.0), marked, "{day}");
+            let dot = Point::new(at.x, at.y + 9.0);
+            assert_eq!(in_accent(dot, 4.0), marked, "{day}");
+        }
+        let without = clock("{:%H:%M}");
+        without.away.set(c.away.get());
+        assert!(drawn(&without, None).shapes.len() < scene.shapes.len());
+    }
+
+    #[test]
+    fn the_holiday_under_the_pointer_is_named_in_the_month_s_place() {
+        let c = in_october_2017();
+        let title = c.month(panel(&c)[0], month(2017, 10)).title;
+        let names = [
+            "October 2017",
+            "Reformationstag",
+            "Tag der Deutschen Einheit",
+        ];
+        let shown = |day| {
+            let scene = drawn(&c, Some(october(&c, day)));
+            names.map(|name| {
+                let at = crate::testing::written_in(&scene, Family::Sans, name, TITLE.0).unwrap();
+                let there = |[a, b]: &[Point; 2]| a.y < title && title < b.y;
+                assert!(at.iter().all(there), "{name}: {at:?}");
+                at.len()
+            })
+        };
+        assert_eq!(shown(31), [0, 1, 0]);
+        assert_eq!(shown(3), [0, 0, 1]);
+        assert_eq!(shown(4), [1, 0, 0]);
+    }
+
+    /// Berlin's on 17 June 2028 has the longest name of them all.
+    #[test]
+    fn a_long_holiday_s_name_stays_between_the_arrows() {
+        let c = showing("de-be", month(2028, 6));
+        let m = c.month(panel(&c)[0], month(2028, 6));
+        let pointer = place(&c, jiff::civil::date(2028, 6, 17));
+        crate::testing::with_pen(|pen| {
+            pen.fonts.choose(&config::Font {
+                family: "DejaVu Sans Mono".into(),
+                size: crate::fonts::SHIPPED,
+                weight: 400,
+            });
+            let mut scene = Scene::new();
+            c.draw_panel(&mut scene, panel(&c), 1.0, Some(pointer), pen);
+            let name: Vec<[Point; 2]> = (scene.shapes.iter())
+                .filter(|s| s.coverage().is_some() && s.color() == pen.theme.primary)
+                .map(|s| s.bounds())
+                .filter(|[a, b]| a.y < m.title && m.title < b.y)
+                .collect();
+            assert_eq!(name.len(), 1, "{name:?}");
+            let [a, b] = name[0];
+            assert!(a.x >= m.arrows[1] + m.reach - 1.0, "{a:?}");
+            assert!(b.x <= m.arrows[2] - m.reach + 1.0, "{b:?}");
+        });
+    }
+
+    #[test]
+    fn the_weeks_fill_the_panel_however_many_the_month_has() {
+        for (first, weeks) in [
+            (month(2027, 2), 4.0),
+            (month(2026, 12), 5.0),
+            (month(2026, 11), 6.0),
+        ] {
+            let c = showing("", first);
+            let [p0, p1] = panel(&c);
+            let m = c.month(p0, first);
+            let end = m.weeks + weeks * m.week;
+            assert!((p1.y - c.grown(FOOT) - end).abs() < 0.01, "{first}: {end}");
+            let last = first.last_of_month();
+            let hit = c.hit(place(&c, last), p0, first);
+            assert_eq!(hit, Some(Hit::Day(last.day())));
         }
     }
 

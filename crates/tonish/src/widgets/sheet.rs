@@ -5,12 +5,16 @@
 //! their top, rows, tiles that group what belongs together, and the shadow
 //! under a card.
 
+use std::cell::RefCell;
+use std::time::{Duration, Instant};
+
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape, Window};
 
 use super::{Align, Pen, grown};
 use crate::fonts::Family;
 use crate::icons::symbols::Symbol;
 use crate::looks;
+use crate::motion::ease;
 
 /// At the shipped size: a panel's width, and the room in from its sides.
 pub(crate) const WIDTH: f32 = 300.0;
@@ -19,6 +23,9 @@ pub(crate) const INSET: f32 = 20.0;
 /// name and value, at the shipped size.
 const NAME: f32 = 10.5;
 const UNDER: f32 = 9.5;
+/// How far in from a figure's left its name starts, past its dot, at the
+/// shipped size.
+const NAME_IN: f32 = 11.0;
 pub(crate) const ROW: f32 = 11.0;
 /// At the shipped size, where the heading with a badge ends.
 pub(crate) const HEADER: f32 = 64.0;
@@ -50,10 +57,12 @@ const PAIR_APART: f32 = 10.0;
 /// the title and what is under it start, past the chip: beside it rather
 /// than under it, which the chip would reach into.
 const PAIR_CHIP: f32 = 20.0;
-const PAIR_TITLE_IN: f32 = 27.0;
+pub(crate) const PAIR_TITLE_IN: f32 = 27.0;
 /// The figures' size on the band, at the shipped size, as the traffic's
 /// are at its font's shipped size.
 pub(crate) const PAIR_BIG: f32 = 17.0;
+/// The size of what is under the band's title, at the shipped size.
+pub(crate) const PAIR_SUBTITLE_SIZE: f32 = 9.5;
 /// At the shipped size, where what is under the band starts: the graph of
 /// a panel of two figures, or the tiles of one without a graph, such as the
 /// sound's, so that both start their body on one line.
@@ -72,7 +81,7 @@ pub(crate) const BAND_ALONE: f32 = 64.0;
 pub(crate) const PAIR_TITLE: f32 = 24.0;
 pub(crate) const PAIR_SUBTITLE: f32 = 39.0;
 const PAIR_LINE: f32 = 12.0;
-const PAIR_NAME: f32 = 24.0;
+pub(crate) const PAIR_NAME: f32 = 24.0;
 const PAIR_FIGURE: f32 = 44.0;
 pub(crate) const PAIR_UNDER: f32 = 61.0;
 pub(crate) const PAIR_GRAPH: (f32, f32) = (BAND, 142.0);
@@ -94,6 +103,13 @@ pub(crate) fn pair_graph(p0: Point, size: f32) -> [Point; 2] {
         Point::new(p0.x + g(INSET), p0.y + g(PAIR_GRAPH.0)),
         Point::new(p0.x + g(PAIR_WIDTH - INSET), p0.y + g(PAIR_GRAPH.1)),
     ]
+}
+
+/// Where figure `i` on the band of a panel of two figures is across, from
+/// where to where, at the shipped size.
+pub(crate) fn pair_figure_across(i: usize) -> [f32; 2] {
+    let x = INSET + PAIR_TITLE_W + PAIR_APART + (PAIR_FIGURE_W + PAIR_APART) * i as f32;
+    [x, x + PAIR_FIGURE_W]
 }
 
 /// Whether `at` is on `rect`.
@@ -189,9 +205,21 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
             r: self.g(3.0),
             color: self.faded(color),
         });
-        let at = self.at(x + self.g(11.0), y);
+        let at = self.at(x + self.g(NAME_IN), y);
         self.pen
             .write(self.scene, name, at, Align::Start, size, ink);
+    }
+
+    /// A chevron after `name`, figure `i`'s on the band, which says that a
+    /// press on the figure turns to a page of its own, as a drive's says on
+    /// the disks' panel.
+    pub fn figure_opens(&mut self, i: usize, name: &str) {
+        let [x, _] = self.pair_figure(i);
+        let size = self.g(NAME);
+        let end = x + self.g(NAME_IN) + self.pen.width(name, size);
+        let middle = self.pen.capitals(self.p0.y + self.g(PAIR_NAME), size);
+        let (at, ink) = (Point::new(end + self.g(8.0), middle), self.ink(0.45));
+        (self.pen).icon(self.scene, Symbol::ChevronRight, at, self.g(9.0), ink);
     }
 
     /// What says more under a figure, at `x` on line `y`, cut to `room`.
@@ -273,23 +301,8 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
             ink,
         );
         if let Some(subtitle) = subtitle {
-            let size = self.g(9.5);
-            let room = left + room - x;
-            let pen = &mut *self.pen;
-            let mut lines = crate::fonts::wrap(subtitle, room, |l| pen.width(l, size));
-            // A third line and past it go into the second, cut short.
-            if lines.len() > 2 {
-                let rest = lines[1..].join(" ");
-                lines.truncate(1);
-                lines.push(rest);
-            }
-            for (k, line) in lines.iter().enumerate() {
-                let line = self.pen.fit_in(Family::Sans, line, room, size);
-                let y = PAIR_SUBTITLE + k as f32 * PAIR_LINE;
-                let (at, ink) = (self.at(x, y), self.ink(0.5));
-                self.pen
-                    .write(self.scene, &line, at, Align::Start, size, ink);
-            }
+            let ink = self.ink(0.5);
+            self.band_subtitle(subtitle, ink);
         }
         let wide = self.g(PAIR_FIGURE_W);
         for (i, &(name, figure, under, color)) in figures.iter().enumerate() {
@@ -304,15 +317,45 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
         }
     }
 
+    /// The subtitle under a band's title, where [`Sheet::band`] writes it,
+    /// in `ink`, as the NZXT panel says in the alert's colour why its modes'
+    /// chips are locked: up to two lines beside the figures.
+    pub fn band_subtitle(&mut self, subtitle: &str, ink: Rgba) {
+        let x = self.left() + self.g(PAIR_TITLE_IN);
+        let size = self.g(PAIR_SUBTITLE_SIZE);
+        let room = self.left() + self.g(PAIR_TITLE_W) - x;
+        let pen = &mut *self.pen;
+        let mut lines = crate::fonts::wrap(subtitle, room, |l| pen.width(l, size));
+        // A third line and past it go into the second, cut short.
+        if lines.len() > 2 {
+            let rest = lines[1..].join(" ");
+            lines.truncate(1);
+            lines.push(rest);
+        }
+        for (k, line) in lines.iter().enumerate() {
+            let line = self.pen.fit_in(Family::Sans, line, room, size);
+            let at = self.at(x, PAIR_SUBTITLE + k as f32 * PAIR_LINE);
+            self.pen
+                .write(self.scene, &line, at, Align::Start, size, ink);
+        }
+    }
+
+    /// One line under the title of a band without figures, where
+    /// [`Sheet::band`] writes its subtitle, but in `ink` and as wide as the
+    /// panel, cut short where it is longer, as the power mode's says in the
+    /// alert's colour why a switch didn't happen.
+    pub fn band_line(&mut self, text: &str, ink: Rgba) {
+        let x = self.left() + self.g(PAIR_TITLE_IN);
+        let size = self.g(PAIR_SUBTITLE_SIZE);
+        let text = self.pen.fit_in(Family::Sans, text, self.right() - x, size);
+        let at = self.at(x, PAIR_SUBTITLE);
+        self.pen
+            .write(self.scene, &text, at, Align::Start, size, ink);
+    }
+
     /// Where figure `i` on the band is across, from where to where.
     pub fn pair_figure(&self, i: usize) -> [f32; 2] {
-        let (room, wide, apart) = (
-            self.g(PAIR_TITLE_W),
-            self.g(PAIR_FIGURE_W),
-            self.g(PAIR_APART),
-        );
-        let x = self.left() + room + apart + (wide + apart) * i as f32;
-        [x, x + wide]
+        pair_figure_across(i).map(|x| self.p0.x + self.g(x))
     }
 
     /// Row cell `k` under the rule of a panel of two figures, from line
@@ -461,6 +504,52 @@ pub(crate) fn clip(scene: &mut Scene, rect: [Point; 2], fade: [f32; 4]) -> Optio
 
 /// How far a page slides as it turns, at the shipped size.
 const TURN_SLIDE: f32 = 56.0;
+/// How long a page takes to turn.
+pub(crate) const TURN: Duration = Duration::from_millis(280);
+
+/// The page a panel showed before, while the one turned to slides in.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Turning<P>(RefCell<Option<(P, Instant)>>);
+
+impl<P: Clone> Turning<P> {
+    pub fn new() -> Self {
+        Self(RefCell::new(None))
+    }
+
+    /// A page slides in from now, in place of `from`.
+    pub fn start(&self, from: P) {
+        self.0.replace(Some((from, Instant::now())));
+    }
+
+    /// The page it turns from while it does, and how far the turn has come,
+    /// from 0 to 1, eased.
+    pub fn now(&self) -> (Option<P>, f32) {
+        let turned = self.0.borrow();
+        let Some((from, at)) = &*turned else {
+            return (None, 1.0);
+        };
+        let e = ease(at.elapsed().as_secs_f32() / TURN.as_secs_f32());
+        ((e < 1.0).then(|| from.clone()), e)
+    }
+
+    /// Whether a page is on its way in.
+    pub fn turns(&self) -> bool {
+        (self.0.borrow().as_ref()).is_some_and(|(_, at)| at.elapsed() < TURN)
+    }
+
+    /// The page turned to is all there at once, as once the panel closed.
+    pub fn end(&self) {
+        self.0.replace(None);
+    }
+
+    /// The turn as though `by` had passed since it started, for the tests.
+    #[cfg(test)]
+    pub fn pass(&self, by: Duration) {
+        if let Some((_, at)) = self.0.borrow_mut().as_mut() {
+            *at -= by;
+        }
+    }
+}
 
 /// Pages turning in `window`, as under the updates' tabs and the network's
 /// tiles, `e` of the way from 0 to 1: the page before, which `old` draws,
@@ -539,8 +628,20 @@ pub(crate) fn shadow(scene: &mut Scene, [p0, p1]: [Point; 2], r: f32, strength: 
 /// its ends round. Without a share, the track alone.
 pub(crate) fn draw_meter(
     scene: &mut Scene,
-    [p0, p1]: [Point; 2],
+    room: [Point; 2],
     share: Option<f32>,
+    track: Rgba,
+    color: Rgba,
+) {
+    draw_meter_span(scene, room, share.map(|s| (0.0, s)), track, color);
+}
+
+/// As [`draw_meter`], filled from one share of its length to another, as a
+/// notification's time drains toward its end or its middle.
+pub(crate) fn draw_meter_span(
+    scene: &mut Scene,
+    [p0, p1]: [Point; 2],
+    span: Option<(f32, f32)>,
     track: Rgba,
     color: Rgba,
 ) {
@@ -551,17 +652,33 @@ pub(crate) fn draw_meter(
         radii: [r; 4],
         color: track,
     });
-    if let Some(s) = share.map(|s| s.clamp(0.0, 1.0)).filter(|s| *s > 0.0) {
-        // Never shorter than its own round ends, so that a little shows as
-        // a dot rather than as a sliver.
-        let x = p0.x + ((p1.x - p0.x) * s).max(2.0 * r);
-        scene.push(RoundedRect {
-            p0,
-            p1: Point::new(x.min(p1.x), p1.y),
-            radii: [r; 4],
-            color,
-        });
+    let Some((from, to)) = span
+        .map(|(a, b)| (a.clamp(0.0, 1.0), b.clamp(0.0, 1.0)))
+        .filter(|(a, b)| b > a)
+    else {
+        return;
+    };
+    let w = p1.x - p0.x;
+    let (mut x0, mut x1) = (p0.x + w * from, p0.x + w * to);
+    // Never shorter than its own round ends, so that a little shows as a
+    // dot rather than as a sliver: grown away from an end of the meter it
+    // keeps to, or round its middle.
+    if x1 - x0 < 2.0 * r {
+        if from == 0.0 {
+            x1 = x0 + 2.0 * r;
+        } else if to == 1.0 {
+            x0 = x1 - 2.0 * r;
+        } else {
+            let middle = (x0 + x1) / 2.0;
+            (x0, x1) = (middle - r, middle + r);
+        }
     }
+    scene.push(RoundedRect {
+        p0: Point::new(x0.max(p0.x), p0.y),
+        p1: Point::new(x1.min(p1.x), p1.y),
+        radii: [r; 4],
+        color,
+    });
 }
 
 /// As [`draw_meter`], upright, filled from its bottom. Returns the fill,
@@ -715,13 +832,13 @@ pub(crate) fn says(scene: &Scene, pen: &mut Pen, text: &str) -> bool {
         && (seen.iter().zip(&meant)).all(|(a, b)| near(a.0, b.0) && near(a.1, b.1))
 }
 
-/// Checks that `w`'s panel, at the shipped size, is its band alone, as wide
-/// as a band's and with nothing under it, saying `why` under its title, as
+/// Checks that `w`'s panel, at the shipped size, is its band alone, `wide`
+/// across and with nothing under it, saying `why` under its title, as
 /// where the widget's service is missing.
 #[cfg(test)]
-pub(crate) fn assert_band_alone(w: &dyn super::Widget, why: &str) {
+pub(crate) fn assert_band_alone(w: &dyn super::Widget, wide: f32, why: &str) {
     let (width, height) = w.panel_size();
-    assert_eq!((width, height), (PAIR_WIDTH, BAND_ALONE), "{why}");
+    assert_eq!((width, height), (wide, BAND_ALONE), "{why}");
     let rect = [Point::new(0.0, 0.0), Point::new(width, height)];
     crate::testing::with_pen(|pen| {
         let mut scene = Scene::new();
@@ -741,6 +858,34 @@ mod tests {
     use crate::panel::Orientation;
     use crate::testing::with_pen;
     use crate::widgets::Fit;
+
+    /// Shorter than its round ends, a fill is a dot rather than a sliver,
+    /// at the end of the meter it keeps to, or round its middle; longer,
+    /// it runs from share to share.
+    #[test]
+    fn a_short_fill_is_a_dot_at_the_end_it_keeps_to_or_round_its_middle() {
+        let room = [Point::new(0.0, 0.0), Point::new(100.0, 4.0)];
+        let fill = |span: (f32, f32)| {
+            let mut scene = Scene::new();
+            let (track, color) = (Rgba::from_hex(0, 0.2), Rgba::from_hex(0xffffff, 1.0));
+            draw_meter_span(&mut scene, room, Some(span), track, color);
+            assert_eq!(scene.shapes.len(), 2);
+            let [p0, p1] = scene.shapes[1].bounds();
+            (p0.x, p1.x)
+        };
+        for (span, want) in [
+            ((0.0, 0.01), (0.0, 4.0)),
+            ((0.99, 1.0), (96.0, 100.0)),
+            ((0.495, 0.505), (48.0, 52.0)),
+            ((0.2, 0.6), (20.0, 60.0)),
+        ] {
+            let (a, b) = fill(span);
+            assert!(
+                (a - want.0).abs() < 0.01 && (b - want.1).abs() < 0.01,
+                "{span:?}: {a} to {b}"
+            );
+        }
+    }
 
     /// Every panel with a band, as wide as the others at every size, with
     /// its button where they have it, level with its title.
@@ -853,6 +998,30 @@ mod tests {
         );
         assert_eq!(badge.center, Point::new(INSET + 18.0, 36.0));
         assert_eq!((badge.side, badge.color), (20.0, accent));
+    }
+
+    /// The page it turns from is drawn, and frames asked for, until the
+    /// turn's time is up, and then neither, without the panel ending it.
+    #[test]
+    fn a_page_s_turn_ends_once_it_is_all_there() {
+        let turning = Turning::new();
+        assert_eq!(turning.now(), (None, 1.0));
+        assert!(!turning.turns());
+        turning.start("drives");
+        assert!(turning.turns());
+        let (from, e) = turning.now();
+        assert_eq!(from, Some("drives"));
+        assert!(e < 0.1, "{e}");
+        turning.pass(TURN / 2);
+        let (from, e) = turning.now();
+        assert_eq!(from, Some("drives"));
+        assert!(e > 0.5 && e < 1.0, "eased: {e}");
+        turning.pass(TURN / 2);
+        assert_eq!(turning.now(), (None, 1.0));
+        assert!(!turning.turns());
+        turning.start("programs");
+        turning.end();
+        assert_eq!(turning.now(), (None, 1.0), "ended as the panel closes");
     }
 
     /// On a panel with a heading and on one of two figures alike, though

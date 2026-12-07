@@ -36,6 +36,12 @@ impl Shell {
                 ons.push(on);
             }
         }
+        // The settings' switch for Do not disturb, whose end no widget wakes
+        // for without the bell on a bar. The end, read then, nudges the
+        // shell, which draws the window again.
+        if let Some(d) = self.switch_ends_in(&now) {
+            soonest = Some(soonest.map_or(d, |s| s.min(d)));
+        }
         self.tick = soonest.map(|d| Instant::now() + d);
         if redraw {
             for on in ons {
@@ -86,6 +92,18 @@ impl Shell {
                 }
             }
             crate::widgets::BarPress::Hold => self.hold(output, surface, name),
+            crate::widgets::BarPress::Toggle => {
+                if self.loose() {
+                    self.close();
+                }
+                self.toggle_switch(name);
+            }
+            crate::widgets::BarPress::Settings => {
+                if self.loose() {
+                    self.close();
+                }
+                self.open_window_at(Some(output), name);
+            }
             crate::widgets::BarPress::Panel => {
                 let size = (self.monitors.get(&output))
                     .and_then(|m| m.widget(surface, name))
@@ -115,13 +133,14 @@ impl Shell {
     /// Whether a widget on the bar that is surface `surface` of monitor
     /// `output` is in motion.
     pub(super) fn widgets_moving(&self, output: OutputId, surface: SurfaceId) -> bool {
+        launcher::on_monitor(output);
         (self.monitors.get(&output))
             .and_then(|m| m.panel(surface))
             .is_some_and(|p| p.components.iter().any(Component::moving))
     }
 
-    /// Every bar that holds widget `name` draws again, and its panel, where
-    /// it shows.
+    /// Every bar that holds widget `name` draws again, and its panel or its
+    /// hover, where either shows.
     pub(super) fn redraw_widget(&mut self, name: &'static str) {
         let mut ons = Vec::new();
         for (id, m) in &self.monitors {
@@ -139,6 +158,9 @@ impl Shell {
         }
         if self.content == Content::Widget(name) {
             self.draw_popup_again();
+        }
+        if self.content == Content::Hover(name) {
+            self.hover_changed(name);
         }
     }
 
@@ -198,6 +220,16 @@ impl Shell {
         Some((at, size))
     }
 
+    /// Where a message to the widget named `name` opens its panel: from the
+    /// widget, as [`Shell::find_widget`] finds it, or where no bar holds it,
+    /// from the focused monitor's bar, as [`Shell::message_spot`] has it.
+    pub(super) fn find_panel(&self, name: &str) -> Option<Spot> {
+        self.find_widget(name).or_else(|| {
+            let (at, _) = self.message_spot(self.focused_monitor()?, name)?;
+            Some(at)
+        })
+    }
+
     /// The widget at `at` on surface `surface` of monitor `output`, with
     /// its panel's size, and its middle on the surface.
     pub(super) fn widget_at(
@@ -240,8 +272,8 @@ impl Shell {
 
     /// The answer to a message to the widget named `name`.
     pub(super) fn widget_message(&mut self, name: &'static str, action: Action) -> String {
-        let found = self.find_widget(name).and_then(|at| {
-            let w = self.monitor(at.output)?.widget(at.surface, name)?;
+        let found = self.find_panel(name).and_then(|at| {
+            let w = self.monitor(at.output)?.panel_widget(at.surface, name)?;
             let panel = w.has_panel().then(|| w.panel_size());
             Some((at, panel, w.show(&Zoned::now())))
         });

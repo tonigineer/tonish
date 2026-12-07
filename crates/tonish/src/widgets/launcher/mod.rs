@@ -5,9 +5,9 @@
 //! own command line. Each has its colour, its tag in the field, the most
 //! rows it shows, and the commands of the last two are kept.
 //!
-//! The field lies along a bar along the top, or, on a bar down a side or
-//! where the settings ask, in the card, which then drops from the top of
-//! the monitor or floats in its middle.
+//! The field lies along a bar along the top, or, on a bar down a side, off
+//! the bar or where the settings ask, in the card, which then drops from the
+//! top of the monitor or floats in its middle.
 
 pub(crate) mod apps;
 mod command;
@@ -31,15 +31,14 @@ use crate::panel::Orientation;
 use crate::theme::Theme;
 pub use command::{Act, With};
 use state::state;
-pub use state::{
-    Typed, close, key, moving, on_monitor, open, output, placement, start_command, tucks,
-};
+pub use state::{Typed, close, key, on_monitor, open, output, start_command};
 
 pub const NAME: &str = "launcher";
 
-/// At the shipped text size, [`fonts::SHIPPED`](crate::fonts::SHIPPED): a row of the list with its description and without; the
-/// room above the rows, for the heading every panel has, below them and at
-/// their sides; and the field's band in a card that holds it.
+/// At the shipped text size, [`fonts::SHIPPED`](crate::fonts::SHIPPED): a
+/// row of the list with its description and without; the room above the
+/// rows, below them and at their sides; and the field's band in a card that
+/// holds it.
 const ROW_TALL: f32 = 44.0;
 const ROW_SHORT: f32 = 32.0;
 const TOP: f32 = 8.0;
@@ -66,17 +65,18 @@ pub enum Placement {
 
 impl Placement {
     /// Where the settings ask, on a bar down a side where `vertical`, which
-    /// has no room for the field along it.
-    fn of(settings: &config::LauncherSettings, vertical: bool) -> Self {
+    /// has no room for the field along it, as a bar has none for a launcher
+    /// not `held` on it.
+    fn of(settings: &config::LauncherSettings, vertical: bool, held: bool) -> Self {
         let position = if vertical {
             settings.position.vertical
         } else {
             settings.position.horizontal
         };
-        match (position, vertical) {
-            (LauncherPosition::Center, _) => Self::Center,
-            (LauncherPosition::Top, _) | (LauncherPosition::Bar, true) => Self::Top,
-            (LauncherPosition::Bar, false) => Self::Bar,
+        match position {
+            LauncherPosition::Center => Self::Center,
+            LauncherPosition::Bar if held && !vertical => Self::Bar,
+            LauncherPosition::Top | LauncherPosition::Bar => Self::Top,
         }
     }
 }
@@ -104,9 +104,9 @@ pub struct Launcher {
     /// Without it, the widget takes no room on the bar.
     icon: bool,
     /// How far the field grows over the bar as it opens, which the bar
-    /// gives the launcher it holds. One no bar holds has none, and stays
-    /// shut.
-    pub room: Option<LauncherRoom>,
+    /// gives the launcher it holds. One no bar holds has none, and its card
+    /// holds the field.
+    room: Option<LauncherRoom>,
     width: f32,
     placeholder: String,
     descriptions: bool,
@@ -118,12 +118,10 @@ pub struct Launcher {
     placement: Placement,
 }
 
-/// What the launcher finds and runs, and where its card opens, follows
-/// `settings` from now, on a bar fitted to `fit`.
+/// What the launcher finds and runs follows `settings` from now, on a bar
+/// fitted to `fit`.
 pub fn configure(settings: &config::LauncherSettings, fit: Fit) {
-    let vertical = fit.orientation == Orientation::Vertical;
-    let placement = Placement::of(settings, vertical);
-    state().configure(settings, placement, vertical);
+    state().configure(settings, fit.orientation == Orientation::Vertical);
 }
 
 impl Launcher {
@@ -133,9 +131,10 @@ impl Launcher {
         self.side.max(self.size * super::LINE) * self.k
     }
 
-    /// One drawn as `settings` have it. What it finds and runs is not its
-    /// own: every monitor's bar makes a launcher, and they share the one
-    /// state that [`configure`] sets.
+    /// One drawn as `settings` have it, on no bar until one
+    /// [holds](Launcher::hold) it. What it finds and runs is not its own:
+    /// every monitor makes a launcher, and they share the one state that
+    /// [`configure`] sets.
     pub fn new(
         settings: &config::LauncherSettings,
         symbols: &Symbols,
@@ -143,7 +142,7 @@ impl Launcher {
         fit: Fit,
     ) -> Self {
         let k = fit.scale(symbols.side.max(size * super::LINE));
-        let placement = Placement::of(settings, fit.orientation == Orientation::Vertical);
+        let placement = Placement::of(settings, fit.orientation == Orientation::Vertical, false);
         let look = |label: &str, color: &str| Look {
             label: label.to_owned(),
             color: color.to_owned(),
@@ -174,6 +173,25 @@ impl Launcher {
             ],
             placement,
         }
+    }
+
+    /// Puts it on the bar, which gives the field the room `settings` ask.
+    pub fn hold(&mut self, settings: &config::LauncherSettings) {
+        let vertical = self.orientation == Orientation::Vertical;
+        self.room = Some(settings.room);
+        self.placement = Placement::of(settings, vertical, true);
+    }
+
+    /// Where its card opens. Its own, not the state's that the launchers
+    /// share: one monitor's bar may hold a launcher and another's none.
+    pub fn placement(&self) -> Placement {
+        self.placement
+    }
+
+    /// Whether the card folds into the bar for now: with nothing to show,
+    /// and the field on the bar, not in the card.
+    pub fn tucks(&self) -> bool {
+        !self.inline() && state().rows() == 0
     }
 
     fn row(&self) -> f32 {
@@ -317,6 +335,12 @@ impl Widget for Launcher {
         self.icon(scene, pen, center, color);
     }
 
+    /// While the field opens or closes along the bar.
+    fn moving(&self) -> bool {
+        let s = state();
+        self.along() && s.here() && s.unrolling()
+    }
+
     /// What is typed, `open` while the field is empty, or `closed`: a
     /// message's answer is never empty, which would read as none.
     fn show(&self, _now: &Zoned) -> String {
@@ -328,13 +352,13 @@ impl Widget for Launcher {
         }
     }
 
-    /// As tall as what the list shows; on the bar, one row while it shows
-    /// nothing, folded into it; holding the field, the field alone.
     fn panel_button(&self) -> (f32, f32) {
         let (x, y) = crate::widgets::sheet::BUTTON;
         (self.grown(x), self.grown(y))
     }
 
+    /// As tall as what the list shows; on the bar, one row while it shows
+    /// nothing, folded into it; holding the field, the field alone.
     fn panel_size(&self) -> (f32, f32) {
         let rows = state().rows();
         if self.inline() {

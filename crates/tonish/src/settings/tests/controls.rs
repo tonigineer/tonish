@@ -19,6 +19,19 @@ fn a_toggle_and_a_choice_change_their_setting_at_a_press() {
     assert_eq!(press(&mut s, at, &config), vertical);
 }
 
+/// At the top of the NZXT part's Presets group, where off leaves the
+/// devices to another program.
+#[test]
+fn run_the_presets_sets_nzxt_control() {
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    let at = control(&mut s, "nzxt.control");
+    let off = Response::Change(vec![("nzxt.control", Value::Bool(false))]);
+    assert_eq!(press(&mut s, at, &config), off);
+    (row("nzxt.control").set)(&mut config, &Value::Bool(false));
+    assert!(!config.nzxt.control);
+}
+
 /// Each of its three segments sets its style, which the row then reads
 /// back from the settings, so that the segment chosen shows lit: Drop's
 /// last, which a press on changes nothing while it is the style.
@@ -40,6 +53,40 @@ fn the_hover_s_style_row_sets_each_style() {
         (r.set)(&mut config, &value);
         assert_eq!(config.hover.style, style);
         assert_eq!((r.get)(&config), value);
+    }
+}
+
+/// Each chip sets the notifications' setting to its value, which the row
+/// then reads back, so that the chip chosen shows lit.
+#[test]
+fn where_they_come_out_from_and_what_low_ones_do_take_each_chip() {
+    use crate::config::{NotificationsFrom, Rule};
+    let mut config = Config::default();
+    let words = |path: &str| -> Vec<&'static str> {
+        (row(path).control.options().into_iter())
+            .map(|(_, word)| word)
+            .collect()
+    };
+    let from = row("notifications.from");
+    assert_eq!(words(from.path), ["bell", "middle", "start", "end"]);
+    let places = [
+        NotificationsFrom::Bell,
+        NotificationsFrom::Middle,
+        NotificationsFrom::Start,
+        NotificationsFrom::End,
+    ];
+    for (word, place) in words(from.path).into_iter().zip(places).rev() {
+        (from.set)(&mut config, &Value::Text(word.into()));
+        assert_eq!(config.notifications.from, place);
+        assert_eq!((from.get)(&config), Value::Text(word.into()));
+    }
+    let low = row("notifications.low");
+    assert_eq!(words(low.path), ["show", "quietly", "never"]);
+    let rules = [Rule::Show, Rule::Quietly, Rule::Never];
+    for (word, rule) in words(low.path).into_iter().zip(rules).rev() {
+        (low.set)(&mut config, &Value::Text(word.into()));
+        assert_eq!(config.notifications.low, rule);
+        assert_eq!((low.get)(&config), Value::Text(word.into()));
     }
 }
 
@@ -93,6 +140,118 @@ fn a_slider_shows_its_value_while_held_and_sets_it_let_go() {
     let thickest = Response::Change(vec![("bar.thickness", Value::Number(64.0))]);
     assert_eq!(s.release(&config), thickest);
     assert!(!s.holding());
+}
+
+/// Do not disturb's morning, held in half hours, shows and is written as
+/// the settings write a time of day.
+#[test]
+fn a_time_s_slider_shows_and_sets_it_as_hh_mm() {
+    let path = "notifications.dnd.morning";
+    let Control::Slider(slider) = row(path).control else {
+        panic!("{path} is no slider");
+    };
+    assert_eq!(
+        (slider.show(0.0), slider.show(6.5)),
+        ("00:00".into(), "06:30".into())
+    );
+    let mut s = Settings::default();
+    let config = Config::default();
+    assert_eq!((row(path).get)(&config), Value::Number(8.0));
+    let at = control(&mut s, path);
+    assert_eq!(press(&mut s, at, &config), Response::Redraw);
+    let held = s.held.map(|(_, _, v)| v).unwrap();
+    assert_eq!((held * 2.0).fract(), 0.0, "{held}");
+    assert!(s.drag((at.0 + 2000.0, at.1), card()));
+    let latest = Response::Change(vec![(path, Value::Text("23:30".into()))]);
+    assert_eq!(s.release(&config), latest);
+}
+
+/// Send a Test, which sends one through tonish's server and sets nothing;
+/// it shows only while tonish serves them.
+#[test]
+fn the_test_button_sends_a_test() {
+    use crate::widgets::notifications::server::{self, Serving};
+    server::serve_as(Serving::Yes);
+    let path = "notifications.~test";
+    let mut s = Settings::default();
+    let config = Config::default();
+    // The preview over it is as high as the test notification, which it
+    // lays out as the window is drawn.
+    show(&mut s, path);
+    drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    let p = show(&mut s, path);
+    let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    let word = written(&scene, "Send a Test", m().small()).unwrap_or_default();
+    assert!(word.iter().any(|&r| inside(r, button_rect(&p))), "{word:?}");
+    assert_eq!(
+        press(&mut s, middle(button_rect(&p)), &config),
+        Response::Nothing
+    );
+    let sent = server::history();
+    let said: Vec<_> = sent
+        .iter()
+        .map(|n| (n.app.as_str(), n.summary.as_str()))
+        .collect();
+    assert_eq!(said, [("tonish", "A test notification")]);
+    let off = Config {
+        notifications: crate::config::NotificationsSettings {
+            serve: false,
+            ..config.notifications.clone()
+        },
+        ..config.clone()
+    };
+    s.take(&off);
+    assert!(s.placed(size(), path).is_none());
+}
+
+/// A chip sets the sound itself, by its name in the sound theme, rather
+/// than a setting of its own; Play plays the sound set, and sets nothing.
+/// Which chips there are is the machine's, so it presses the one there is
+/// after Off, with a file set that lights none.
+#[test]
+fn a_sound_s_chip_sets_it_and_play_plays_it() {
+    use crate::widgets::notifications::sound::played;
+    let folder = crate::testing::Folder::new("play-sound");
+    let ding = folder.path().join("ding.oga");
+    std::fs::write(&ding, b"").unwrap();
+    let mut config = Config::default();
+    config.notifications.sound = ding.display().to_string();
+    let mut s = Settings::default();
+    let at = control(&mut s, "notifications.~sounds");
+    let offered = row("notifications.~sounds").control.options();
+    let (_, name) = offered[1.min(offered.len() - 1)];
+    let chosen = vec![("notifications.sound", Value::Text(name.into()))];
+    assert_eq!(press(&mut s, at, &config), Response::Change(chosen));
+    let path = "notifications.~play";
+    // The preview over it is as high as the test notification, which it
+    // lays out as the window is drawn.
+    show_with(&mut s, size(), path, &config);
+    drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    let p = show_with(&mut s, size(), path, &config);
+    let pressed = press(&mut s, middle(button_rect(&p)), &config);
+    assert_eq!(pressed, Response::Nothing);
+    assert_eq!(played(), [ding]);
+}
+
+/// Off, and only those of Message, Bell and Complete that the sound theme
+/// has, in any data folder, in any of its formats.
+#[test]
+fn the_sound_s_chips_are_those_the_theme_has() {
+    use crate::settings::widgets::notifications::sounds_offered;
+    let folder = crate::testing::Folder::new("offered-sounds");
+    let (home, system) = (folder.path().join("home"), folder.path().join("system"));
+    let dirs = [home.clone(), system.clone()];
+    assert_eq!(sounds_offered(&dirs), [("Off", "")]);
+    let theme = |dir: &std::path::Path, file: &str| {
+        let stereo = dir.join("sounds/freedesktop/stereo");
+        std::fs::create_dir_all(&stereo).unwrap();
+        std::fs::write(stereo.join(file), b"").unwrap();
+    };
+    theme(&system, "complete.wav");
+    theme(&home, "bell.oga");
+    theme(&home, "dialog-warning.oga");
+    let offered = [("Off", ""), ("Bell", "bell"), ("Complete", "complete")];
+    assert_eq!(sounds_offered(&dirs), offered);
 }
 
 /// The bar's Length held half way along, where it was pressed.
@@ -192,6 +351,7 @@ fn values_show_on_their_step_with_their_unit() {
         zero: Some("Full"),
         fills: true,
         corners: None,
+        clock: false,
     };
     assert_eq!(
         (s.show(0.0), s.show(1540.0)),
@@ -206,6 +366,7 @@ fn values_show_on_their_step_with_their_unit() {
         zero: None,
         fills: false,
         corners: None,
+        clock: false,
     };
     assert_eq!(pull.show(0.35), "0.35");
 }
@@ -359,6 +520,7 @@ fn a_slider_shows_as_many_places_as_its_step_has() {
             zero: None,
             fills: false,
             corners: None,
+            clock: false,
         }
         .show(v)
     };
