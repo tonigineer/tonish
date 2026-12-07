@@ -1,6 +1,7 @@
 mod about;
 mod animation;
 mod areas;
+mod card;
 mod controls;
 mod fields;
 mod fonts;

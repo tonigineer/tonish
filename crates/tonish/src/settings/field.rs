@@ -513,8 +513,9 @@ impl Settings {
     /// over the part, so that the settings open again on the part alone.
     /// The picker's pixels go too, which its next draw works out again, the
     /// About area's graphs forget their zooms, as a panel's does, the
-    /// previews play again when they next show, and the NZXT presets open
-    /// on the running mode's again.
+    /// previews play again when they next show, the NZXT presets open
+    /// on the running mode's again, and the card and the shipped settings
+    /// it reads go.
     pub fn cancel(&mut self) {
         self.editing = None;
         crate::chooser::forget();
@@ -527,5 +528,7 @@ impl Settings {
         self.plots.reset();
         self.previews.reset();
         self.forget_presets();
+        self.described = None;
+        self.shipped = None;
     }
 }

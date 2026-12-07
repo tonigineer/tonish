@@ -204,6 +204,11 @@ pub struct WindowSpec {
     /// honour: narrower than this, the window is drawn this large and the
     /// compositor cuts it off.
     pub least: (u32, u32),
+    /// Asks to fill the monitor the compositor puts it on, which names no
+    /// monitor: the compositor picks the one, as it would place any window.
+    /// Asked before the window maps, it opens fullscreen rather than
+    /// filling the monitor a frame later, and a compositor may ignore it.
+    pub fullscreen: bool,
 }
 
 /// Where something is from what it opens out of: a panel below a bar along

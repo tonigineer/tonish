@@ -611,6 +611,22 @@ fn with_no_monitor_left_a_low_one_is_refused_by_the_last_one_s_settings() {
     assert_eq!(kept, [normal]);
 }
 
+/// tonish's own settings filling the monitor, where a Send a Test from
+/// them is to show, though they still cover the bar, as its hovers count.
+#[test]
+fn the_settings_fullscreen_holds_no_notification_back() {
+    let mut shell = serving(BELL);
+    hyprland("DP-1", &["DP-1"]);
+    let mut desktop = hyprland::desktop().unwrap();
+    desktop.monitors[0].app_fullscreen = false;
+    hyprland::stand_in(desktop);
+    shell.to_redraw();
+    let id = sent(&mut shell, note("Hi"));
+    assert_eq!(column(&mut shell).ids(), [id]);
+    assert!(server::get(id).is_some_and(|n| !n.held));
+    assert_eq!(shell.fullscreen, [DP1]);
+}
+
 #[test]
 fn over_a_fullscreen_window_they_come_when_fullscreen_is_off() {
     let mut shell = serving(&bell_and("dnd = { fullscreen = false }"));

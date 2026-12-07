@@ -596,19 +596,16 @@ fn without_time_left_the_preview_rests_once_it_is_out() {
     assert!(out < Duration::from_millis(1500), "{out:?}");
 }
 
-/// Across both columns of a window wide enough for two, from the
-/// group's inset, and as high as the bar and the notification under it.
+/// Across the column, from the group's inset, and as high as the bar and
+/// the notification under it.
 #[test]
 fn the_notification_preview_runs_across_the_part() {
     let config = Config::default();
     let (mut s, _) = preview_shown(SCREEN, NOTIFICATION, &config);
     rested(&mut s, SCREEN, &config, Instant::now());
-    assert_eq!(s.columns_on(SCREEN), 2);
     let p = s.placed(SCREEN, NOTIFICATION).unwrap();
     let [a, b] = area_of(&s, &p);
-    let one = s.placed(SCREEN, "notifications.capsule").unwrap().group;
-    let wide = |[a, b]: [Point; 2]| b.x - a.x;
-    assert!(wide(p.group) >= 2.0 * wide(one), "{:?} {one:?}", p.group);
+    assert_eq!((p.group[0].x, p.group[1].x), s.column(SCREEN));
     let inset = p.m.inset();
     assert_eq!((a.x, b.x), (p.group[0].x + inset, p.group[1].x - inset));
     assert!(b.y - a.y > config.bar.thickness + 100.0, "{}", b.y - a.y);

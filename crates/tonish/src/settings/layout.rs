@@ -115,6 +115,9 @@ pub(super) struct Placed {
     pub(super) height: f32,
     pub(super) lines: usize,
     pub(super) track: (f32, f32),
+    /// How wide each of its choice's segments is, as
+    /// [`Settings::segment`] gives it.
+    pub(super) segment: f32,
     /// How far its label is set in, for a row that hangs on another.
     pub(super) indent: f32,
     top_y: f32,
@@ -164,6 +167,44 @@ pub(super) struct Laid {
     pub(super) starts: Vec<(usize, f32)>,
     pub(super) run: Run,
 }
+
+/// The card beside the column that describes a row, laid out from the
+/// window's top-left corner: the middle of its label's line and of its
+/// path's, where the row shows one; where what the row does starts, and
+/// its lines; what the row's setting is shipped with and what it takes,
+/// where it has a value to type; and its Reset, where the window changed
+/// it.
+pub(super) struct Described {
+    pub(super) row: &'static Row,
+    pub(super) rect: [Point; 2],
+    pub(super) label: f32,
+    pub(super) path: Option<f32>,
+    pub(super) about: (f32, usize),
+    pub(super) facts: Option<Facts>,
+    pub(super) reset: Option<[Point; 2]>,
+}
+
+/// A setting's shipped value and what it takes, in words, each with where
+/// its lines start down the card and how many it takes, beside its name
+/// from `x` across.
+pub(super) struct Facts {
+    pub(super) x: f32,
+    pub(super) shipped: (String, f32, usize),
+    pub(super) takes: (String, f32, usize),
+}
+
+/// A part's mark on the scrollbar beside the column: its tick down the
+/// track, where its heading is on the page as the thumb shows the view, and
+/// the box of its name before it, which takes the pointer.
+pub(super) struct Mark {
+    pub(super) part: usize,
+    pub(super) tick: f32,
+    pub(super) name: [Point; 2],
+}
+
+/// The names of a card's facts, before each.
+pub(super) const SHIPPED: &str = "Shipped";
+pub(super) const TAKES: &str = "Takes";
 
 impl Laid {
     /// How far the page scrolls for part `part` to show from its heading,
@@ -267,9 +308,17 @@ pub(super) fn toggle_rect(p: &Placed) -> [Point; 2] {
 
 pub(super) fn segment_rect(p: &Placed, i: usize, n: usize) -> [Point; 2] {
     let x1 = p.group[1].x - p.m.inset();
-    let x0 = x1 - n as f32 * SEGMENT + i as f32 * SEGMENT;
+    let x0 = x1 - n as f32 * p.segment + i as f32 * p.segment;
     let h = looks::CHOICE / 2.0;
-    rect(x0, p.middle - h, x0 + SEGMENT, p.middle + h)
+    rect(x0, p.middle - h, x0 + p.segment, p.middle + h)
+}
+
+/// Whether `control` is a row of segments with a word each, as a choice is.
+pub(super) fn segmented(control: Control) -> bool {
+    matches!(
+        control,
+        Control::Choice(_) | Control::Presets(_) | Control::Place(_) | Control::Offers(..)
+    )
 }
 
 /// The small bar before a radius's slider, whose corners pick which of the
@@ -666,12 +715,13 @@ impl Settings {
         rect(x, y - 14.0, x + 30.0, y + 14.0)
     }
 
-    /// Where the area's name starts across, in a window `size` large.
+    /// Where the area's name starts across, in a window `size` large: over
+    /// the column, as the tabs under it are.
     pub(super) fn title_at(&self, size: (f32, f32)) -> f32 {
         if self.folded(size) {
             self.menu_rect()[1].x + 10.0
         } else {
-            self.m.content()
+            self.column(size).0
         }
     }
 
@@ -693,31 +743,42 @@ impl Settings {
         rect(x0, top, x1, (size.1 - self.m.margin()).max(top))
     }
 
-    /// Where the rows run across, in a window `size` large: from past the
-    /// sidebar, or from the window's margin where the sidebar is folded, to
-    /// the window's other margin, or as far as the page runs at the most.
+    /// Whether a window `size` large has the room beside the column for the
+    /// parts' names on the scrollbar before it and the card that describes
+    /// a row after it. Without it, each row says what it does under its
+    /// label.
+    pub(super) fn beside(&self, size: (f32, f32)) -> bool {
+        if self.folded(size) {
+            return false;
+        }
+        let m = self.m;
+        let room = size.0 - m.margin() - m.content();
+        room >= m.part_names() + m.content_max() + m.card_gap() + m.card()
+    }
+
+    /// Where the rows run across, in a window `size` large: the room from
+    /// past the sidebar, or from the window's margin where the sidebar is
+    /// folded, to the window's other margin, or as much of it as the
+    /// column runs at the most, in its middle. Where the middle leaves the
+    /// card beside the column too little room after it, the column moves
+    /// before the middle as far as the card needs, which [`beside`] keeps
+    /// clear of the parts' names.
+    ///
+    /// [`beside`]: Settings::beside
     pub(super) fn column(&self, size: (f32, f32)) -> (f32, f32) {
-        let x0 = if self.folded(size) {
+        let start = if self.folded(size) {
             self.m.margin()
         } else {
             self.m.content()
         };
-        let x1 = (size.0 - self.m.margin()).min(x0 + self.m.content_max());
-        (x0, x1.max(x0))
-    }
-
-    /// The columns the groups fill, in a window `size` large: two side by
-    /// side where each is at least [`TWO_COLUMNS`] wide, which keeps a
-    /// row's label and its control near enough to read together; otherwise
-    /// the column alone.
-    pub(super) fn columns(&self, size: (f32, f32)) -> Vec<(f32, f32)> {
-        let (x0, x1) = self.column(size);
-        let half = (x1 - x0 - self.m.gap()) / 2.0;
-        if half >= TWO_COLUMNS {
-            vec![(x0, x0 + half), (x1 - half, x1)]
-        } else {
-            vec![(x0, x1)]
+        let end = size.0 - self.m.margin();
+        let room = (end - start).max(0.0);
+        let w = room.min(self.m.content_max());
+        let mut x0 = start + (room - w) / 2.0;
+        if self.beside(size) {
+            x0 = x0.min(end - self.m.card_gap() - self.m.card() - w);
         }
+        (x0, x0 + w)
     }
 
     /// How high the animation is, `w` wide: the line that names its
@@ -754,75 +815,55 @@ impl Settings {
     }
 
     /// What shows, laid out in a window `size` large and moved up by the
-    /// scroll. In a wide window the groups fill two columns, each group the
-    /// shorter one so far: the motions have their animation at the top of
-    /// the second, and a group that runs across both, as the bar's widgets
-    /// do, has the groups under it in order down the columns. Each section
-    /// starts under everything before it.
+    /// scroll: the groups one under another down the column, with the
+    /// motions' animation at the top of their part.
     pub(super) fn lay(&self, size: (f32, f32)) -> Laid {
         let (mut groups, mut rows) = (Vec::new(), Vec::new());
-        let columns = self.columns(size);
-        // Where the tracks run in a column from `x0` to `x1`.
-        let tracks = |(x0, x1): (f32, f32)| {
-            let end = x1 - self.m.inset() - self.m.value();
-            (self.controls((x0, x1)), end)
-        };
+        let (x0, x1) = self.column(size);
+        let beside = self.beside(size);
+        let track = (
+            self.controls((x0, x1)),
+            x1 - self.m.inset() - self.m.value(),
+        );
         // From the top of what shows, and moved by the scroll once its
         // height, and so how far it scrolls, is known.
-        let mut bottoms = vec![0.0; columns.len()];
+        let mut bottom = 0.0;
         let (mut stage, mut headings, mut starts) = (None, Vec::new(), Vec::new());
         for (n, section) in self.shown().into_iter().enumerate() {
-            // The room under the tallest column holds one group's gap
-            // already, which the gap between sections takes the place of.
-            let mut top = bottoms.iter().copied().fold(0.0, f32::max);
+            // The room under the last group holds one group's gap already,
+            // which the gap between sections takes the place of.
+            let mut top = bottom;
             if n > 0 {
                 top += self.m.section_gap() - self.m.gap();
             }
             if let Some(part) = section.part {
-                let across = (columns[0].0, columns[columns.len() - 1].1);
-                headings.push((part, rect(across.0, top, across.1, top + self.m.heading())));
+                headings.push((part, rect(x0, top, x1, top + self.m.heading())));
                 starts.push((part, top));
                 top += self.m.heading();
             }
-            bottoms.iter_mut().for_each(|b| *b = top);
+            bottom = top;
             let shown = section.groups;
-            // The motions' animation at the top of the last column, no wider
-            // than its pictures read well side by side.
+            // No wider than its pictures read well side by side.
             if !self.searching() && animated(&shown) {
-                let last = columns.len() - 1;
-                let (sx0, sx1) = columns[last];
-                let w = (sx1 - sx0).min(STAGE);
+                let w = (x1 - x0).min(STAGE);
                 let h = self.stage_height(w);
-                stage = Some(rect(sx0, top, sx0 + w, top + h));
-                bottoms[last] = top + h + self.m.gap();
+                stage = Some(rect(x0, top, x0 + w, top + h));
+                bottom = top + h + self.m.gap();
             }
-            let under = self.under_whole(&shown, &columns);
-            for (i, s) in shown.into_iter().enumerate() {
-                let whole = whole(&s);
-                let shorter = (0..columns.len())
-                    .min_by(|&a, &b| bottoms[a].total_cmp(&bottoms[b]))
-                    .unwrap_or(0);
-                let k = under.map_or(shorter, |(after, first)| {
-                    if i <= after {
-                        shorter
-                    } else {
-                        usize::from(i > after + first).min(columns.len() - 1)
-                    }
-                });
-                // A group that runs across every column goes under all
-                // before it.
-                let ((x0, x1), top) = if whole {
-                    let top = bottoms.iter().copied().fold(0.0, f32::max);
-                    ((columns[0].0, columns[columns.len() - 1].1), top)
-                } else {
-                    (columns[k], bottoms[k])
-                };
-                let track = tracks((x0, x1));
+            for s in shown {
+                let top = bottom;
                 let first = rows.len();
                 let mut row_top = top + self.m.title();
                 for row in s.rows {
-                    let lines = self.lines_of(row, self.words(row, (x0, x1)));
+                    // Beside the column, the card says what a row with a
+                    // label does; a block's words lead it, and stay.
+                    let lines = if beside && !row.label.is_empty() {
+                        0
+                    } else {
+                        self.lines_of(row, self.words(row, (x0, x1)))
+                    };
                     let height = self.row_height(row, lines, (x0, x1));
+                    let indent = row.when.map_or(0.0, |_| self.m.indent());
                     rows.push(Placed {
                         row,
                         group: rect(x0, top, x1, top),
@@ -830,7 +871,8 @@ impl Settings {
                         height,
                         lines,
                         track,
-                        indent: row.when.map_or(0.0, |_| self.m.indent()),
+                        segment: self.segment(row, indent, (x0, x1)),
+                        indent,
                         top_y: row_top,
                         m: self.m,
                     });
@@ -841,15 +883,10 @@ impl Settings {
                     p.group = g;
                 }
                 groups.push((s.title, g));
-                let bottom = g[1].y + self.m.gap();
-                if whole {
-                    bottoms.iter_mut().for_each(|b| *b = bottom);
-                } else {
-                    bottoms[k] = bottom;
-                }
+                bottom = g[1].y + self.m.gap();
             }
         }
-        let height = bottoms.into_iter().fold(0.0, f32::max);
+        let height = bottom;
         let [v0, v1] = self.view(size);
         let run = Run {
             height: (height - self.m.gap()).max(0.0),
@@ -867,49 +904,63 @@ impl Settings {
         }
     }
 
-    /// For the groups under one that runs across every column, which keep
-    /// their order down the columns rather than each going to the shorter
-    /// column, so that a column holds what belongs together at any font:
-    /// that group's place in `shown`, and how many of those under it the
-    /// first column takes, as many as leaves the two most even. None where
-    /// no group runs across.
-    fn under_whole(&self, shown: &[Shown], columns: &[(f32, f32)]) -> Option<(usize, usize)> {
-        let after = shown.iter().position(whole)?;
-        let heights: Vec<f32> = (shown[after + 1..].iter())
-            .map(|s| self.group_height(s, columns[0]))
-            .collect();
-        let total: f32 = heights.iter().sum();
-        let first = (0..=heights.len())
-            .min_by(|&a, &b| {
-                let uneven = |n: usize| {
-                    let left: f32 = heights[..n].iter().sum();
-                    (2.0 * left - total).abs()
-                };
-                uneven(a).total_cmp(&uneven(b))
-            })
-            .unwrap_or(0);
-        Some((after, first))
-    }
-
-    /// How high group `s` is in a group that runs `across`, as [`lay`]
-    /// stacks it, with the room under it.
-    ///
-    /// [`lay`]: Settings::lay
-    pub(super) fn group_height(&self, s: &Shown, across: (f32, f32)) -> f32 {
-        let rows: f32 = (s.rows.iter())
-            .map(|row| {
-                let lines = self.lines_of(row, self.words(row, across));
-                self.row_height(row, lines, across)
-            })
-            .sum();
-        self.m.title() + rows + 6.0 + self.m.gap()
-    }
-
-    /// The scrollbar's room, in the window's margin beside the rows, wider
-    /// than it is drawn, for a hand to find.
+    /// The scrollbar's room, wider than it is drawn, for a hand to find: in
+    /// the window's margin beside the rows, or where the window is wide
+    /// enough, on its track before the column, with the parts' names.
     pub(super) fn rows_bar(&self, size: (f32, f32)) -> [Point; 2] {
         let [v0, v1] = self.view(size);
+        if self.beside(size) {
+            let x = self.track_x(size);
+            return rect(x - 6.0, v0.y, x + 6.0, v1.y);
+        }
         rect(v1.x + 1.0, v0.y, v1.x + 12.0, v1.y)
+    }
+
+    /// Where the scrollbar's track runs down beside the column, in a window
+    /// `size` large where it is wide enough.
+    pub(super) fn track_x(&self, size: (f32, f32)) -> f32 {
+        self.column(size).0 - TRACK_GAP
+    }
+
+    /// Each part's mark on the scrollbar beside the column, in a window
+    /// `size` large where it is wide enough: a tick where the part's
+    /// heading is along the page, the page as long as the track, or as the
+    /// view where it is shorter, so that its ticks stand by its headings;
+    /// and its name level with it, pushed apart from the names of parts
+    /// close by, so that each reads and takes a press, within the room the
+    /// marker has before the column. None while the search shows what it
+    /// found, which has no parts.
+    pub(super) fn marks(&self, size: (f32, f32)) -> Vec<Mark> {
+        if !self.beside(size) {
+            return Vec::new();
+        }
+        let laid = self.lay(size);
+        let [v0, v1] = self.view(size);
+        let room = v1.y - v0.y;
+        let length = laid.run.height.max(laid.run.view).max(1.0);
+        let track = self.track_x(size);
+        let (x0, x1) = (self.column(size).0 - self.m.part_names(), track - NAME_GAP);
+        let h = self.m.about_line();
+        let mut marks: Vec<Mark> = (laid.starts.iter())
+            .map(|&(part, start)| {
+                let tick = v0.y + room * start / length;
+                let name = rect(x0, tick - h / 2.0, x1, tick + h / 2.0);
+                Mark { part, tick, name }
+            })
+            .collect();
+        let mut floor = v0.y - h / 2.0;
+        for m in &mut marks {
+            let top = m.name[0].y.max(floor);
+            m.name = rect(x0, top, x1, top + h);
+            floor = top + h;
+        }
+        let mut ceiling = v1.y + h / 2.0;
+        for m in marks.iter_mut().rev() {
+            let bottom = m.name[1].y.min(ceiling);
+            m.name = rect(x0, bottom - h, x1, bottom);
+            ceiling = bottom - h;
+        }
+        marks
     }
 
     /// The scrollbar's thumb, down the window, while what shows scrolls.
@@ -974,7 +1025,7 @@ impl Settings {
 
     /// An open picker's box, the looks', the icons' or the fonts': hanging
     /// from the button that opened it, below it, or above it where there is
-    /// more room there. The controls' picker spans both columns, as many
+    /// more room there. The controls' picker spans the column, as many
     /// looks to a line as fit, and only as high as their lines need; the
     /// icons' is only as wide as its boxes; the others keep a size of their
     /// own, so that what they hold keeps its size.
@@ -1073,6 +1124,7 @@ impl Settings {
             height: self.m.row(),
             lines: 0,
             track: (self.controls((s0.x, s1.x)), end),
+            segment: self.segment(row, 0.0, (s0.x, s1.x)),
             indent: 0.0,
             top_y: top,
             m: self.m,
@@ -1188,20 +1240,37 @@ impl Settings {
         {
             return Some(Hit::Tab(i));
         }
+        // A part's name on the scrollbar beside the column glides there, as
+        // its tab does.
+        if let Some(m) = (self.marks(size).into_iter()).find(|m| contains(m.name, local)) {
+            return Some(Hit::Tab(m.part));
+        }
         if self.rows_thumb(size).is_some() && contains(self.rows_bar(size), local) {
             return Some(Hit::Bar(Bar::Rows));
+        }
+        if let Some(d) = self.card(size, changes) {
+            if d.reset.is_some_and(|r| contains(r, local)) {
+                return Some(Hit::Unset(d.row.path));
+            }
+            if contains(d.rect, local) {
+                return None;
+            }
         }
         if !contains(self.view(size), local) {
             return None;
         }
+        // Beside the column, a row with a label leaves its path and its
+        // Reset to the card.
+        let beside = self.beside(size);
         for p in self.lay(size).rows {
+            let carded = beside && !p.row.label.is_empty();
             if let Some(hit) = self.editor_at(&p, local) {
                 return Some(hit);
             }
             if let Some(i) = (self.code_rects(&p).iter()).position(|r| contains(*r, local)) {
                 return Some(Hit::Code(i));
             }
-            if p.row.set_here(changes) && contains(dot_rect(&p), local) {
+            if !carded && p.row.set_here(changes) && contains(dot_rect(&p), local) {
                 return Some(Hit::Unset(p.row.path));
             }
             if let Some(hit) = self.block_at(&p, local) {
@@ -1218,7 +1287,7 @@ impl Settings {
             if let Some((hit, _)) = targets(&p).into_iter().find(|&(_, r)| contains(r, local)) {
                 return Some(hit);
             }
-            if self.label_rect(&p).is_some_and(|r| contains(r, local)) {
+            if !carded && self.label_rect(&p).is_some_and(|r| contains(r, local)) {
                 return Some(Hit::Label(p.row.path));
             }
         }
@@ -1267,23 +1336,47 @@ impl Settings {
         (end - start).max(160.0)
     }
 
-    /// Where the groups of `s` run across, among `columns`: one that runs
-    /// across them all, as the bar's widgets do, across every column, any
-    /// other in one, all of which are as wide.
-    pub(super) fn across(&self, s: &Shown, columns: &[(f32, f32)]) -> (f32, f32) {
-        if whole(s) {
-            (columns[0].0, columns[columns.len() - 1].1)
-        } else {
-            columns[0]
-        }
-    }
-
     /// Where a slider's track starts in rows from `x0` to `x1`:
     /// [`Metrics::track`] from the end, or in a narrow window less, which
     /// leaves the words beside it the room for fewer lines.
     fn controls(&self, (x0, x1): (f32, f32)) -> f32 {
         let track = self.m.track().min(0.3 * (x1 - x0));
         (x1 - self.m.inset() - self.m.value() - track).max(x0 + self.m.slider())
+    }
+
+    /// How wide each segment of choice `row`, set in `indent`, is in a group
+    /// that runs from `x0` to `x1`: [`SEGMENT`], or wider where its widest
+    /// word needs more room, the control then starting further in, into
+    /// the room its label leaves free. It is no wider than lets the control
+    /// end at the group's inset with its arrow and its label before it: in
+    /// a narrow window its words come closer to its sides, and where even
+    /// [`SEGMENT_PAD_LEAST`] is too much, they are cut short, rather than
+    /// run into each other or the label.
+    pub(super) fn segment(&self, row: &Row, indent: f32, (x0, x1): (f32, f32)) -> f32 {
+        if !segmented(row.control) {
+            return SEGMENT;
+        }
+        let n = row.control.options().len().max(1) as f32;
+        let m = self.m;
+        let widest = (self.widest.get(row.path).copied()).unwrap_or_else(|| {
+            // As the lines of what a row does are reckoned before the font
+            // measures them, at the size of a choice's words.
+            let chars = (row.control.options().iter())
+                .map(|(word, _)| word.chars().count())
+                .max()
+                .unwrap_or(0);
+            chars as f32 * m.about_char() / m.about_size() * looks::WORD
+        });
+        let label = if row.label.is_empty() {
+            0.0
+        } else {
+            let w = (self.widths.get(row.label).copied())
+                .unwrap_or_else(|| row.label.chars().count() as f32 * m.tab_char());
+            w + DOT_GAP
+        };
+        let start = x0 + m.inset() + indent + tile_room(row, m) + label + DOT + DOT_GAP;
+        let room = (x1 - m.inset() - start).max(0.0);
+        SEGMENT.max(widest + 2.0 * SEGMENT_PAD).min(room / n)
     }
 
     /// How many lines what `row` does takes `words` wide: as measured in the
@@ -1295,6 +1388,140 @@ impl Settings {
                 (row.about.chars().count() as f32 * self.m.about_char() / words).ceil() as usize
             }
         }
+    }
+
+    // ── The card ─────────────────────────────────────────────────────────────
+
+    /// The card that describes the row the pointer was last on in the
+    /// column, in a window `size` large with the window's `changes`: past
+    /// the column, level with the row's top as far as the view lets it,
+    /// and only while the row is in sight.
+    pub(super) fn card(&self, size: (f32, f32), changes: &Changes) -> Option<Described> {
+        if !self.beside(size) {
+            return None;
+        }
+        let path = self.described?;
+        let p = self
+            .lay(size)
+            .rows
+            .into_iter()
+            .find(|p| p.row.path == path)?;
+        let [v0, v1] = self.view(size);
+        if p.top() + p.height <= v0.y || p.top() >= v1.y {
+            return None;
+        }
+        let m = self.m;
+        let row = p.row;
+        let x0 = self.column(size).1 + m.card_gap();
+        let (inner, width) = self.card_widths();
+        // Down the card from its top, which is known once its height is.
+        let mut y = m.gap();
+        let label = y + m.about_line() / 2.0 + 1.0;
+        y += m.about_line() + 2.0;
+        let path = shows_path(row).then(|| {
+            let middle = y + m.about_line() / 2.0;
+            y += m.about_line();
+            middle
+        });
+        let about = if row.about.is_empty() {
+            (y, 0)
+        } else {
+            y += 6.0;
+            let lines = self.said_lines(row.about, inner);
+            let at = (y, lines);
+            y += lines as f32 * m.about_line();
+            at
+        };
+        let shipped = self.shipped.as_deref().filter(|_| shows_path(row));
+        let facts = shipped
+            .and_then(|c| super::offer::Offer::of(row, c))
+            .map(|o| {
+                y += 8.0;
+                let now = o.shown();
+                let now = if now.is_empty() {
+                    "nothing".to_owned()
+                } else {
+                    now
+                };
+                let n = self.said_lines(&now, width);
+                let shipped = (now, y, n);
+                y += n as f32 * m.about_line();
+                let takes = o.takes();
+                let n = self.said_lines(&takes, width);
+                let takes = (takes, y, n);
+                y += n as f32 * m.about_line();
+                Facts {
+                    x: x0 + m.card() - m.inset() - width,
+                    shipped,
+                    takes,
+                }
+            });
+        let reset = row.set_here(changes).then(|| {
+            y += 10.0;
+            let top = y;
+            y += m.field_h();
+            (top, top + m.field_h())
+        });
+        let h = y + m.gap();
+        let top = p.top().min(v1.y - h).max(v0.y);
+        let x = x0 + m.inset();
+        Some(Described {
+            row,
+            rect: rect(x0, top, x0 + m.card(), top + h),
+            label: top + label,
+            path: path.map(|y| top + y),
+            about: (top + about.0, about.1),
+            facts: facts.map(|f| Facts {
+                shipped: (f.shipped.0, top + f.shipped.1, f.shipped.2),
+                takes: (f.takes.0, top + f.takes.1, f.takes.2),
+                ..f
+            }),
+            reset: reset.map(|(a, b)| rect(x, top + a, x + m.button_w(), top + b)),
+        })
+    }
+
+    /// How wide the card's lines run: what the row does, across the card
+    /// within its insets, and a fact's value, past the facts' names, whose
+    /// width is reckoned as the lines are before the font measures them.
+    pub(super) fn card_widths(&self) -> (f32, f32) {
+        let inner = self.m.card() - 2.0 * self.m.inset();
+        let key = SHIPPED.chars().count() as f32 * self.m.about_char() + self.m.inset();
+        (inner, inner - key)
+    }
+
+    /// How many lines `text` takes on the card `width` wide: as measured
+    /// in the font, or reckoned before it is.
+    fn said_lines(&self, text: &str, width: f32) -> usize {
+        match self.said.get(&(text.to_owned(), width as u32)) {
+            Some(&n) => n,
+            None => {
+                ((text.chars().count() as f32 * self.m.about_char() / width).ceil() as usize).max(1)
+            }
+        }
+    }
+
+    /// The row the card is to describe with the pointer at `local` in a
+    /// window `size` large: the row with a label under it in the column;
+    /// the last one while the pointer is elsewhere in the window, so that
+    /// it can cross to the card, or between the rows; and none once that
+    /// row is out of sight. A sheet open over the rows, or what the pointer
+    /// holds, keeps it on its row.
+    pub(super) fn describing(&self, local: (f32, f32), size: (f32, f32)) -> Option<&'static str> {
+        if self.sheet_open() || self.holding() {
+            return self.described;
+        }
+        if !self.beside(size) {
+            return None;
+        }
+        let under = (self.row_at(local, size)).filter(|r| !r.label.is_empty());
+        let path = under.map(|r| r.path).or(self.described)?;
+        let [v0, v1] = self.view(size);
+        let p = self
+            .lay(size)
+            .rows
+            .into_iter()
+            .find(|p| p.row.path == path)?;
+        (p.top() + p.height > v0.y && p.top() < v1.y).then_some(path)
     }
 
     // ── A part's codes ───────────────────────────────────────────────────────
@@ -1339,21 +1566,6 @@ impl Settings {
     }
 }
 
-/// Whether group `s` runs across every column: the bar's widgets, whose
-/// lists want the room, the notification's preview, which shows a stretch
-/// of the bar the column hangs from, and the NZXT presets' switch, which
-/// heads the groups of the preset it picks, kept in order under it.
-fn whole(s: &Shown) -> bool {
-    (s.rows.iter()).any(|r| {
-        matches!(
-            r.control,
-            Control::Arrange
-                | Control::Preview(Preview::Notification)
-                | Control::Nzxt(super::nzxt::Block::Modes)
-        )
-    })
-}
-
 /// Whether `row` shows its path in `config.luau` after its label: not a
 /// block, and not a row that stands for no setting of the file's, a
 /// widget's part of the bar or the About area's switches, which hold only
@@ -1368,6 +1580,11 @@ pub(super) const PATH_GAP: f32 = 10.0;
 
 /// The room between a path's field and its button.
 const CHOOSE_GAP: f32 = 8.0;
+
+/// Beside the column, how far before it the scrollbar's track runs, and
+/// how far before the track the parts' names end, clear of their ticks.
+const TRACK_GAP: f32 = 24.0;
+const NAME_GAP: f32 = 16.0;
 
 /// Whether what shows holds motions, whose animation shows with them.
 fn animated(shown: &[Shown]) -> bool {

@@ -149,6 +149,7 @@ impl App for Shell {
             self.redraw_window();
         }
         self.refresh_about();
+        self.step_window();
         self.slide_window();
         if crate::widgets::tray::changed() {
             self.redraw_widget(crate::widgets::tray::NAME);
@@ -309,6 +310,7 @@ impl App for Shell {
             restart,
             self.live_due.filter(|_| self.live()),
             self.slide_due,
+            self.window_due(),
             self.away
                 .zip(self.close_after())
                 .map(|(since, after)| since + after),

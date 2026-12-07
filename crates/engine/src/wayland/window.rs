@@ -122,6 +122,15 @@ impl Engine {
             if let Role::Window { window } = &open.surface.role {
                 window.set_title(spec.title.clone());
                 window.set_min_size(Some(spec.least));
+                // Asked only as it changes: each ask is answered with a
+                // configure, which draws the window again.
+                if spec.fullscreen != open.spec.fullscreen {
+                    if spec.fullscreen {
+                        window.set_fullscreen(None);
+                    } else {
+                        window.unset_fullscreen();
+                    }
+                }
             }
             let sized = size(open.asked, &spec);
             redraw |= open.surface.size != sized;
@@ -161,6 +170,9 @@ impl Engine {
         window.set_app_id(namespace(spec.name));
         window.set_title(spec.title.clone());
         window.set_min_size(Some(spec.least));
+        if spec.fullscreen {
+            window.set_fullscreen(None);
+        }
         let fractional = self.fractional(window.wl_surface(), &out.wl);
         let exported = (self.exporter.as_ref())
             .map(|e| Exported(e.export_toplevel(window.wl_surface(), &self.qh, ())));
@@ -311,6 +323,7 @@ mod tests {
             title: "settings".into(),
             size: (980, 700),
             least: (420, 360),
+            fullscreen: false,
         }
     }
 

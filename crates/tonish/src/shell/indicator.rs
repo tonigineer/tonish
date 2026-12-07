@@ -180,11 +180,11 @@ impl Shell {
         Some((x0, y0, p1.x.ceil() as i32 - x0, p1.y.ceil() as i32 - y0))
     }
 
-    /// The monitors that show a fullscreen window, which only Hyprland
-    /// tells.
-    fn fullscreen_monitors(&self) -> Vec<OutputId> {
+    /// The monitors that show a fullscreen window, as `covered` has it of
+    /// a monitor's name, which only Hyprland tells.
+    fn fullscreen_monitors(&self, covered: fn(&str) -> bool) -> Vec<OutputId> {
         let mut ids: Vec<_> = (self.monitors.iter())
-            .filter(|(_, m)| (m.output.name.as_deref()).is_some_and(crate::hyprland::fullscreen))
+            .filter(|(_, m)| (m.output.name.as_deref()).is_some_and(covered))
             .map(|(id, _)| *id)
             .collect();
         ids.sort_by_key(|id| id.0);
@@ -194,7 +194,8 @@ impl Shell {
     /// After Hyprland's desktop changed: a monitor whose fullscreen window
     /// came or went gains or loses its edge, and its frame and corners.
     pub(super) fn fullscreen_changed(&mut self) {
-        let fullscreen = self.fullscreen_monitors();
+        self.app_fullscreen = self.fullscreen_monitors(crate::hyprland::app_fullscreen);
+        let fullscreen = self.fullscreen_monitors(crate::hyprland::fullscreen);
         if fullscreen != self.fullscreen {
             let changed: Vec<OutputId> = (fullscreen.iter())
                 .chain(&self.fullscreen)

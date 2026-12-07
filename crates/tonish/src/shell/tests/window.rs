@@ -7,14 +7,16 @@ use engine::{Cursor, Key, Scroll};
 
 use super::*;
 use crate::about::{self, Figures};
+use crate::hyprland::{Answering, Client, Workspace};
+use crate::testing::until;
 use crate::widgets::graph::SLIDE_EVERY;
 use crate::widgets::launcher;
 
 /// DP-1 with the shipped font, and DP-3 with one twice as large, which the
-/// settings grow with: in a window 1400 wide, two columns of groups on
-/// DP-1 and one on DP-3.
+/// settings grow with: in a window 1600 wide, the card has its room beside
+/// the column on DP-1 and not on DP-3.
 const TWO_FONTS: &str = "return { font = { size = if monitor.name == \"DP-3\" then 26 else 13 } }";
-const BETWEEN: (f32, f32) = (1400.0, 900.0);
+const BETWEEN: (f32, f32) = (1600.0, 900.0);
 
 fn on_two_monitors() -> Shell {
     let mut shell = Shell::new(TWO_FONTS.into());
@@ -23,10 +25,11 @@ fn on_two_monitors() -> Shell {
     shell
 }
 
-/// How many columns the groups fill in the window drawn [`BETWEEN`] large.
-fn columns(shell: &mut Shell) -> usize {
+/// Whether the card has its room beside the column in the window drawn
+/// [`BETWEEN`] large.
+fn beside(shell: &mut Shell) -> bool {
     draw_window(shell, BETWEEN);
-    shell.settings.columns_on(BETWEEN)
+    shell.settings.beside_on(BETWEEN)
 }
 
 /// The samples a graph of the About area opens on: a minute's, two a
@@ -123,15 +126,26 @@ fn the_window_s_close_closes_the_settings() {
     assert_eq!(shell.window(), None);
 }
 
-/// The clock's format's field, which a press types into. Escape leaves the
-/// field, and then does nothing: a window is no dialog.
-#[test]
-fn escape_leaves_a_field_and_then_does_nothing() {
-    let mut shell = settings_opened(800.0);
-    let window = window_box(window_size(&shell));
-    let at = shell.settings.field_on("clock.format", window);
+/// Settings that open as a window, rather than filling the monitor.
+const WINDOWED: &str = "return { settings = { fullscreen = false } }";
+
+/// The settings opened from the bar with `source`, the clock's format's
+/// field, which a press types into, typed into.
+fn typing_in_the_settings(source: &str) -> Shell {
+    let mut shell = shell_on_dp1(source);
+    shell.pressed(bar(), (800.0, 20.0), Button::Right);
+    let size = window_size(&shell);
+    draw_window(&mut shell, size);
+    let at = shell.settings.field_on("clock.format", window_box(size));
     shell.pressed(WINDOW, at, Button::Left);
     assert!(shell.settings.editing());
+    shell
+}
+
+/// Escape leaves the field, and then does nothing: a window is no dialog.
+#[test]
+fn escape_leaves_the_windowed_settings_open() {
+    let mut shell = typing_in_the_settings(WINDOWED);
     shell.key(WINDOW, Key::Escape);
     assert!(!shell.settings.editing());
     assert!(shell.window().is_some());
@@ -139,6 +153,33 @@ fn escape_leaves_a_field_and_then_does_nothing() {
     shell.key(WINDOW, Key::Escape);
     assert!(shell.window().is_some());
     assert_eq!(shell.to_redraw(), Redraw::Nothing);
+}
+
+/// As an overlay closes, once Escape has left the field.
+#[test]
+fn escape_with_nothing_open_closes_the_fullscreen_settings() {
+    let mut shell = typing_in_the_settings(SHIPPED);
+    shell.key(WINDOW, Key::Escape);
+    assert!(!shell.settings.editing());
+    assert!(shell.window().is_some(), "the field alone is left");
+    shell.key(WINDOW, Key::Escape);
+    assert_eq!(shell.window(), None);
+    assert_eq!(shell.message("settings").text, "closed");
+}
+
+/// As the settings of the window's monitor say, at its opening and as they
+/// change while it is open.
+#[test]
+fn the_window_asks_for_fullscreen_as_the_setting_says() {
+    let saved = Saved::new("window-fullscreen", SHIPPED);
+    let mut shell = saved.shell();
+    shell.message("settings open");
+    assert!(shell.window().expect("the settings are open").fullscreen);
+    saved.save(&mut shell, WINDOWED);
+    assert!(!shell.window().unwrap().fullscreen);
+    shell.message("settings close");
+    shell.message("settings open");
+    assert!(!shell.window().unwrap().fullscreen);
 }
 
 /// With the launcher open beside the settings and a field typed into in
@@ -322,18 +363,18 @@ fn the_window_draws_the_settings_of_the_monitor_it_is_on() {
     // Where it was asked for, until the compositor says where it put it.
     let dp3 = on(&mut shell, DP3, "panel");
     shell.pressed(dp3, (800.0, 20.0), Button::Right);
-    assert_eq!(columns(&mut shell), 1);
+    assert!(!beside(&mut shell));
     shell.to_redraw();
     shell.window_entered(DP1);
     assert!(redraws(&mut shell, WINDOW));
-    assert_eq!(columns(&mut shell), 2);
+    assert!(beside(&mut shell));
     shell.window_entered(DP1);
     assert!(!redraws(&mut shell, WINDOW), "on the same monitor still");
     shell.window_entered(DP3);
-    assert_eq!(columns(&mut shell), 1);
+    assert!(!beside(&mut shell));
     // That monitor unplugged, the first one's.
     shell.output_removed(DP3);
-    assert_eq!(columns(&mut shell), 2);
+    assert!(beside(&mut shell));
 }
 
 /// The pointer in the window is on the window's monitor, for a message
@@ -444,4 +485,146 @@ fn the_about_area_keeps_the_window_drawing_its_figures() {
     assert!(shell.live());
     shell.message("settings close");
     assert!(!shell.live(), "closed, nothing shows them");
+}
+
+// ── On Hyprland ──────────────────────────────────────────────────────────────
+
+/// What Hyprland is asked to show or hide the settings' special workspace,
+/// in the form a Lua config's takes.
+const TOGGLE: &str = r#"dispatch hl.dsp.workspace.toggle_special("tonish")"#;
+
+/// How long the settings wait for Hyprland's answer at the most.
+const HALF_A_SECOND: Duration = Duration::from_millis(500);
+
+/// The tests' Hyprland with DP-1 and DP-3, the focus on DP-1, holding its
+/// answer to each dispatch until it is let go.
+fn holding_hyprland() -> Answering {
+    hyprland("DP-1", &[]);
+    let answering = Answering::new(true, &[]);
+    answering.hold(true);
+    answering
+}
+
+/// Whether Hyprland was asked to show the settings' special workspace.
+fn toggled(hyprland: &Answering) -> bool {
+    hyprland.asked().iter().any(|a| a == TOGGLE)
+}
+
+/// The window is made only once the special workspace shows over the
+/// focused monitor, which it then maps onto, as Hyprland answers; where it
+/// shows already, at once, and nothing is asked.
+#[test]
+fn on_hyprland_the_fullscreen_settings_wait_for_their_special_workspace() {
+    let mut shell = shell_on_dp1(SHIPPED);
+    let hyprland = holding_hyprland();
+    let asked = Instant::now();
+    shell.message("settings open");
+    let opened = Instant::now();
+    assert_eq!(shell.window(), None, "the window waits");
+    assert!(shell.wake().is_some_and(|w| w <= opened + HALF_A_SECOND));
+    assert!(until(|| toggled(&hyprland)));
+    hyprland.hold(false);
+    assert!(until(|| shell.window().is_some()));
+    assert!(asked.elapsed() < HALF_A_SECOND, "opened at the answer");
+    assert!(shell.window().unwrap().fullscreen);
+    shell.message("settings close");
+    let mut desktop = hyprland::desktop().unwrap();
+    desktop.monitors[0].special = Some("special:tonish".into());
+    hyprland::stand_in(desktop);
+    let before = hyprland.asked().len();
+    shell.message("settings open");
+    assert!(shell.window().is_some_and(|w| w.fullscreen));
+    assert_eq!(hyprland.asked().len(), before);
+}
+
+/// Still filling the monitor, where Hyprland puts them, as without
+/// Hyprland, without waiting out the half second.
+#[test]
+fn a_refusal_opens_the_settings_where_hyprland_puts_them() {
+    let mut shell = shell_on_dp1(SHIPPED);
+    hyprland("DP-1", &[]);
+    let hyprland = Answering::new(true, &[]);
+    hyprland.refuse("tonish");
+    let asked = Instant::now();
+    shell.message("settings open");
+    assert!(until(|| shell.window().is_some()));
+    assert!(asked.elapsed() < HALF_A_SECOND, "opened at the refusal");
+    assert!(toggled(&hyprland));
+    assert!(shell.window().unwrap().fullscreen);
+}
+
+/// A Hyprland that never answers keeps them waiting half a second at the
+/// most, which the shell wakes for.
+#[test]
+fn without_an_answer_the_settings_open_after_half_a_second() {
+    let mut shell = shell_on_dp1(SHIPPED);
+    let hyprland = holding_hyprland();
+    let asked = Instant::now();
+    shell.message("settings open");
+    let due = shell.wake().expect("a wake for the wait");
+    assert!(due > asked && due <= Instant::now() + HALF_A_SECOND);
+    assert!(until(|| toggled(&hyprland)));
+    std::thread::sleep(Duration::from_millis(100));
+    let waiting = shell.window().is_none();
+    assert!(waiting || asked.elapsed() >= HALF_A_SECOND, "opened early");
+    std::thread::sleep(due.saturating_duration_since(Instant::now()));
+    assert!(shell.window().is_some_and(|w| w.fullscreen));
+}
+
+/// Open already on their special workspace, which the user hid, the
+/// settings show it again when asked to open; shown, Hyprland focuses
+/// them.
+#[test]
+fn settings_open_on_a_hidden_special_workspace_show_it_again() {
+    let mut shell = shell_on_dp1(SHIPPED);
+    hyprland("DP-1", &[]);
+    let hyprland = Answering::new(true, &[]);
+    shell.message("settings open");
+    assert!(until(|| shell.window().is_some()));
+    let mut desktop = hyprland::desktop().unwrap();
+    desktop.workspaces.push(Workspace {
+        id: -99,
+        name: "special:tonish".into(),
+        monitor: "DP-1".into(),
+        windows: 1,
+        special: true,
+        title: "tonish settings".into(),
+        layout: "master".into(),
+    });
+    desktop.clients.push(Client {
+        address: "5e771265".into(),
+        class: "tonish-settings".into(),
+        title: "tonish settings".into(),
+        pid: i64::from(std::process::id()),
+        workspace: -99,
+        monitor: 0,
+        at: (0.0, 0.0),
+        size: (1920.0, 1080.0),
+        floating: false,
+        urgent: false,
+        focus: 1,
+    });
+    hyprland::stand_in(desktop.clone());
+    let before = hyprland.asked().len();
+    shell.message("settings open");
+    assert!(until(|| hyprland.asked().len() > before));
+    assert_eq!(hyprland.asked()[before], TOGGLE);
+    desktop.monitors[0].special = Some("special:tonish".into());
+    hyprland::stand_in(desktop);
+    shell.message("settings open");
+    let focus = r#"dispatch hl.dsp.focus({ window = "address:0x5e771265" })"#;
+    assert!(until(|| hyprland.asked().iter().any(|a| a == focus)));
+    assert!(shell.window().is_some());
+}
+
+/// They open at once, where the compositor puts them.
+#[test]
+fn windowed_settings_ask_hyprland_for_nothing() {
+    let mut shell = shell_on_dp1(WINDOWED);
+    hyprland("DP-1", &[]);
+    let hyprland = Answering::new(true, &[]);
+    shell.message("settings open");
+    assert!(shell.window().is_some_and(|w| !w.fullscreen));
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(hyprland.asked(), Vec::<String>::new());
 }

@@ -231,6 +231,7 @@ mod tests {
             title: "settings".into(),
             size: (980, 700),
             least: (420, 1),
+            fullscreen: false,
         };
         assert_eq!(super::window(window.clone(), 1.0), window);
         let zoomed = super::window(window.clone(), 1.5);

@@ -1654,6 +1654,17 @@ local settings: Settings = {
         },
     },
 
+    -- The settings' window, which a right-click on the bar opens.
+    settings = {
+        -- Whether it opens filling the monitor, and on Hyprland on a
+        -- special workspace of its own, special:tonish, shown over the
+        -- workspace you are on, so that nothing tiles round it and hiding
+        -- that workspace hides it. Escape closes it then, once nothing in
+        -- it is open. false opens it as a window the compositor tiles or
+        -- floats, as its window rules say.
+        fullscreen = true,
+    },
+
     -- How the settings' sliders, toggles and choices look, each in one of
     -- eighteen families, the same for all three giving one design:
     -- Look.Soft, Bold, Material, Square, Line, Field, Dots, Labels, Glow,

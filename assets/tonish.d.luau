@@ -581,6 +581,9 @@ export type Settings = {
             history: number?,
         }?,
     }?,
+    settings: {
+        fullscreen: boolean?,
+    }?,
     controls: {
         slider: Look?,
         toggle: Look?,

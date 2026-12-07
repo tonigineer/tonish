@@ -43,6 +43,7 @@ fn hyprland(shown: i64, layouts: [&str; 5], columns: &[f32]) {
         workspace,
         special: None,
         fullscreen: false,
+        app_fullscreen: false,
         x: id as f32 * 1920.0,
         y: 0.0,
         width: 1920.0,

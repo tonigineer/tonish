@@ -169,11 +169,13 @@ impl Settings {
     /// The width the palette's note is set in, in a window `size` large,
     /// where the editor shows.
     fn note_width(&self, size: (f32, f32)) -> Option<f32> {
-        let columns = self.columns(size);
-        let s = (self.shown().into_iter())
+        let arranged = (self.shown().into_iter())
             .flat_map(|s| s.groups)
-            .find(|s| s.rows.iter().any(|r| matches!(r.control, Control::Arrange)))?;
-        let (x0, x1) = self.arrangement(self.across(&s, &columns)).palette;
+            .any(|s| s.rows.iter().any(|r| matches!(r.control, Control::Arrange)));
+        if !arranged {
+            return None;
+        }
+        let (x0, x1) = self.arrangement(self.column(size)).palette;
         Some(x1 - x0 - 2.0 * self.m.inset())
     }
 

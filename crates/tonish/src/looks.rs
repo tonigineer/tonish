@@ -402,7 +402,7 @@ pub const TOGGLE: (f32, f32) = (36.0, 20.0);
 pub const SLIDER: f32 = 20.0;
 pub const CHOICE: f32 = 22.0;
 /// The size of a choice's words.
-const WORD: f32 = 10.5;
+pub const WORD: f32 = 10.5;
 
 /// A toggle at `at`, its box's top-left corner, `on` or off, lit by
 /// `hover`.

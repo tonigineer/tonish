@@ -177,6 +177,10 @@ pub struct Shell {
     /// The monitors Hyprland last said show a fullscreen window, which
     /// list no edge, and show a change as `sound.fullscreen` says.
     fullscreen: Vec<OutputId>,
+    /// Those of them where the window is an app's rather than tonish's own
+    /// settings, which hold notifications back as `notifications.dnd` says:
+    /// the settings' own Send a Test is to show over them.
+    app_fullscreen: Vec<OutputId>,
     /// Where the last press on a bar was, on which monitor and surface,
     /// until the pointer moves from it. Hyprland takes the pointer off the
     /// bar as each grab starts and gives it back as the grab ends, though
@@ -370,6 +374,7 @@ impl Shell {
             quiet_due: None,
             last_sound: None,
             fullscreen: Vec::new(),
+            app_fullscreen: Vec::new(),
             pressed_at: None,
             panel_pointer: None,
             away: None,

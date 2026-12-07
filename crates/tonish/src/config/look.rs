@@ -1,6 +1,6 @@
 //! The settings of how everything looks: the theme, the bar, the panels,
-//! the frame and the monitor's corners, the font, the controls, the icons
-//! and the figures in the corner.
+//! the frame and the monitor's corners, the font, the settings' window and
+//! its controls, the icons and the figures in the corner.
 
 use renderer::Rgba;
 use serde::Deserialize;
@@ -44,6 +44,16 @@ pub struct Controls {
     pub slider: Look,
     pub toggle: Look,
     pub choice: Look,
+}
+
+/// How the settings' window opens.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsSettings {
+    /// Filling the monitor, on Hyprland on a special workspace of their
+    /// own, where Escape closes them; off, a window the compositor tiles or
+    /// floats.
+    pub fullscreen: bool,
 }
 
 /// Who draws tonish's icons and in which style, and the box, the colour and

@@ -1,16 +1,20 @@
 """The settings, which a right-click on the bar opens in a window of their
-own, an xdg-toplevel that sway tiles into the room the bar leaves: on the
+own, an xdg-toplevel that sway tiles into the room the bar leaves, as the
+harness has them, rather than filling the monitor, as they ship: on the
 left monitor, 1920 wide from its side. Every place below is in tonish's
 pixels from the corner of what the window draws, at the shipped font size.
 
 A sidebar, 14 to 178 across, holds the profile, the search's field under
 it, 50 to 76 down, and the areas from 86 down, 30 each, the one that shows
-marked by a bar in the accent 14 to 17 across. Beside it, from 196 to 1476, is
-the page of the area that shows: under the tabs of the area's parts, 52 to
-80 down, one or several, which stay as the page scrolls, each part under a
-heading 40 high, and its groups in two columns, 196 to 831 and 841
-to 1476, each group under a title 26 high and each row 34. A row's control
-ends 14 inside its group's end.
+marked by a bar in the accent 14 to 17 across. In the middle of the room
+past it, from 671 to 1431, is the page of the area that shows: under the
+tabs of the area's parts, 52 to 80 down, one or several, which stay as the
+page scrolls, each part under a heading 40 high, and its groups one under
+another, each group under a title 26 high and each row 34. A row's control
+ends 14 inside its group's end. In a window this wide, a card from 1459 to
+1799 says what the row under the pointer does, which its label leaves out,
+and the page's scrollbar runs 24 before the page, with the parts' names
+before it, from 471 to 631.
 
 Only places that no font moves are named: a tab is as wide as its name, and
 a row with words under its label as high as their lines, so the tests keep
@@ -53,9 +57,9 @@ TAB_MARK = 78
 FIRST_ROW = 171
 FOUND_ROW = 95
 # The middle of the About area's first graph, of the frames a second: in
-# Now, the first group of the second column, on the first of its two tiles,
-# 866 to 1143 across and 220 to 280 down.
-ON_GRAPH = (1005, 250)
+# Now, the second group, on the first of its two tiles, 696 to 1036 across
+# and 358 to 418 down.
+ON_GRAPH = (866, 388)
 # sway's criteria for the window.
 WINDOW = f'[app_id="{SETTINGS}"]'
 # Off the window, on the other monitor.
@@ -155,6 +159,20 @@ def wait_for_changes(desktop, text, count=None):
     assert wait_for(kept), changes.read_text() if changes.exists() else "none"
 
 
+def fullscreen(desktop, on=True):
+    """The settings filling the monitor as they open, as they ship, or with
+    `on` false as the harness has them: in changes.luau, whose settings win
+    over config.luau's, and until tonish has read it."""
+    desktop.wait_for_panels()
+    before = desktop.logged().count("settings changed")
+    desktop.settings.with_name("changes.luau").write_text(
+        f"return {{ nzxt = {{ control = false }}, settings = {{ fullscreen = {str(on).lower()} }} }}\n"
+    )
+    assert wait_for(lambda: desktop.logged().count("settings changed") > before), (
+        desktop.logged()
+    )
+
+
 def picture(desktop, box):
     """Every fourth row of the box (x0, y0, x1, y1)."""
     x0, y0, x1, y1 = box
@@ -244,6 +262,43 @@ def test_escape_leaves_the_window_open(desktop):
     assert desktop.msg("settings") == "open"
 
 
+def test_the_settings_open_fullscreen_as_the_setting_says(desktop):
+    # As the harness has them, a window sway tiles.
+    opened(desktop)
+    assert desktop.window(SETTINGS)["fullscreen_mode"] == 0
+    assert desktop.msg("settings", "close") == ""
+    assert wait_for(lambda: desktop.window(SETTINGS) is None), desktop.logged()
+    # As they ship, over the bar, the whole monitor, from their first frame.
+    fullscreen(desktop)
+    desktop.open_settings()
+    window = desktop.window(SETTINGS)
+    assert window["fullscreen_mode"] == 1, window
+    assert desktop.within(SETTINGS, 0, 0) == (0, 0), window["rect"]
+    assert (window["rect"]["width"], window["rect"]["height"]) == (1920, 1080)
+    # Turned off while they are open, a window again at once.
+    fullscreen(desktop, on=False)
+    assert wait_for(lambda: desktop.window(SETTINGS)["fullscreen_mode"] == 0), (
+        desktop.window(SETTINGS)
+    )
+    assert desktop.logged().count("window opened") == 2, desktop.logged()
+
+
+def test_escape_closes_the_fullscreen_settings(desktop):
+    fullscreen(desktop)
+    opened(desktop)
+    # Once it has emptied the search's field and left it.
+    click(desktop, *SEARCH)
+    desktop.type("clock")
+    assert wait_for(lambda: not marked(desktop)), "the search found nothing"
+    desktop.key("Escape")
+    assert wait_for(lambda: marked(desktop)), "the search still shows"
+    assert desktop.msg("settings") == "open"
+    desktop.key("Escape")
+    assert wait_for(lambda: desktop.window(SETTINGS) is None), desktop.logged()
+    desktop.wait_for_log("settings closed")
+    assert desktop.msg("settings") == "closed"
+
+
 def test_clicks_on_the_bar_and_the_other_monitor_leave_the_window_open(desktop):
     opened(desktop)
     window = desktop.window(SETTINGS)["id"]
@@ -274,9 +329,9 @@ def test_the_window_resized_lays_out_again(desktop):
     opened(desktop)
     assert marked(desktop)
     # Floating, 600 wide: narrower than 640, the sidebar folds, and the
-    # page runs in one column from the window's margin to 586. Mode, the
-    # first row, has its third segment, Dark, 502 to 572 across there,
-    # where the wider window had the row's empty middle. Each size waits
+    # page runs from the window's margin to 586. Mode, the first row, has
+    # its third segment, Dark, 502 to 572 across there, where the wider
+    # window had the row's empty middle. Each size waits
     # for the one before to be drawn: sway reads a floating window's frame
     # at its old size as the window resizing itself, kitty's as much as
     # tonish's, and drops the size it was asked for meanwhile.
@@ -295,17 +350,14 @@ def test_the_window_resized_lays_out_again(desktop):
     assert wait_for(lambda: marked(desktop)), "the sidebar stays folded"
     click(desktop, 400, 400)
     assert wait_for(lambda: not marked(desktop)), "the sidebar stays out"
-    # 1400 wide: the sidebar beside the page again, and two columns, the
-    # second 796 to 1386, which Text heads with Font, its button 1168 to
-    # 1372 across. The list of fonts hangs below it, 440 wide, its lines
-    # 26 each from 277 down: the family set first, and serif second.
+    # 1400 wide: the sidebar beside the page again, which runs from 411 to
+    # 1171, where Mode's second segment, Light, is 1017 to 1087 across.
     seen = len(desktop.logged())
     desktop.swaymsg(WINDOW, "resize", "set", "1400", "700")
     desktop.settings_sized(1400, 700, seen)
     assert wait_for(lambda: marked(desktop)), "the sidebar stays folded"
-    click(desktop, 1270, FIRST_ROW)
-    click(desktop, 1152, 316)
-    wait_for_changes(desktop, 'family = "serif"')
+    click(desktop, 1052, FIRST_ROW)
+    wait_for_changes(desktop, 'mode = "light"')
 
 
 # ── What is set in it ─────────────────────────────────────────────────────────
@@ -315,10 +367,10 @@ def test_a_choice_in_the_window_applies_at_once(desktop):
     opened(desktop)
     window = desktop.window(SETTINGS)["id"]
     # Found by its name in the settings file, Orientation is alone in what
-    # the search found, at the top of the first column, and its second
-    # segment, Vertical, ends the row: 747 to 817 across.
+    # the search found, at the top of the page, and its second segment,
+    # Vertical, ends the row: 1347 to 1417 across.
     find(desktop, "bar.orientation")
-    click(desktop, 782, FOUND_ROW)
+    click(desktop, 1382, FOUND_ROW)
     wait_for_changes(desktop, "vertical")
     # Down the left side now, 44 wide, on both monitors, and the window,
     # the same one, in the room that leaves, laid out for it.
@@ -336,10 +388,10 @@ def test_a_clock_format_typed_into_its_field_is_set_at_enter(desktop):
     opened(desktop)
     # The Clock's one part, under its tab and its heading: its rows start
     # 154 down, and the third, under the clock's place on the bar and its
-    # capsule, is the bar's format, {:%H:%M}, in a field 568 to 817 across
-    # and 226 to 252 down.
+    # capsule, is the bar's format, {:%H:%M}, in a field 1131 to 1417
+    # across and 226 to 252 down.
     show(desktop, "Clock")
-    click(desktop, 656, 239)
+    click(desktop, 1219, 239)
     # Back past the brace, and the minutes and their colon gone: {:%H}.
     for key in ["End", "Left", "BackSpace", "BackSpace", "BackSpace", "Return"]:
         desktop.key(key)
@@ -350,36 +402,40 @@ def test_a_clock_format_typed_into_its_field_is_set_at_enter(desktop):
 
 def test_a_family_picked_from_the_list_of_fonts_sets_the_font(desktop):
     opened(desktop)
-    # Colours & Text, Appearance's first part: Text heads the second
-    # column with Font, whose button ends the row, 1258 to 1462 across.
-    # The list hangs below it, 440 wide, its lines 26 each from 277 down:
+    # Font, the first row the search finds by its name in the settings
+    # file, under rows whose words take as many lines as the font makes
+    # them in Appearance, its button ending the row, 1213 to 1417 across.
+    # The list hangs below it, 440 wide, its lines 26 each from 201 down:
     # the family set, sans-serif, first, and serif second.
-    click(desktop, 1360, FIRST_ROW)
-    click(desktop, 1242, 316)
+    find(desktop, "font.family")
+    click(desktop, 1315, FOUND_ROW)
+    click(desktop, 1197, 239)
     wait_for_changes(desktop, 'family = "serif"')
 
 
 def test_a_family_picked_on_the_settings_sets_all_three_looks(desktop):
     opened(desktop)
-    # Controls, Appearance's third part, starts with Family, under parts
-    # whose rows' words take as many lines as the font makes them, so it is
-    # found by its group's name: the first row found, its button ending the
-    # row, 613 to 817 across. The picker hangs below it across both
-    # columns, five looks to a line: Bold, the second, 459 to 705 across
+    # Family, in Appearance's third part, Controls, under parts whose rows'
+    # words take as many lines as the font makes them, so it is found by
+    # the end of its group's name, This window's controls, which the group
+    # above it, This window, lacks: the first row found, its button ending
+    # the row, 1213 to 1417 across. The picker hangs below it across the
+    # page, three looks to a line: Bold, the second, 930 to 1172 across
     # and 145 to 229 down.
-    find(desktop, "this window")
-    click(desktop, 715, FOUND_ROW)
-    click(desktop, 582, 187)
+    find(desktop, "s controls")
+    click(desktop, 1315, FOUND_ROW)
+    click(desktop, 1051, 187)
     wait_for_changes(desktop, '= "bold"', count=3)
 
 
 def test_the_wheel_scrolls_the_page_down_to_its_last_rows(desktop):
     opened(desktop)
     # Floating at the size of its own, 980 by 700, the window is too
-    # narrow for two columns, and Apps' page in one is longer than it.
-    # Scrolled to its end, the page ends 14 above the window's, and its
-    # last row, the tray's Click, 6 above that: 663 down, with Menu at its
-    # end, by 894 across, which the shipped settings don't pick.
+    # narrow for the card beside the page, from 201 to 961, which is longer
+    # than it on Apps. Scrolled to its end, the page ends 14 above the
+    # window's, and its last row, the tray's Click, 6 above that: 663 down,
+    # with Menu at its end, 877 to 947 across, which the shipped settings
+    # don't pick.
     seen = len(desktop.logged())
     desktop.swaymsg(WINDOW, "floating", "enable")
     desktop.settings_sized(980, 700, seen)
@@ -423,12 +479,14 @@ def test_the_window_stays_as_the_bar_grows_to_fill_its_frame(desktop):
     opened(desktop, at=(960, 50))
     window = desktop.window(SETTINGS)["id"]
     # Length, found alone by its name in the settings file, dragged from
-    # the end of its track, 759 in, past it, where the bar fills the frame:
-    # the frame's pieces before the bar change in number, and the bar's
-    # surface is made again. Full is written as 0.
+    # the end of its track, past it, where the bar fills the frame: the
+    # frame's pieces before the bar change in number, and the bar's surface
+    # is made again. Full is written as 0. In the window 1888 wide that the
+    # frame leaves, the page runs from 655 to 1415, and the track ends 1343
+    # in.
     find(desktop, "bar.length")
     made = desktop.logged().count("surface made name=panel")
-    x, y = desktop.within(SETTINGS, 759, FOUND_ROW)
+    x, y = desktop.within(SETTINGS, 1343, FOUND_ROW)
     desktop.drag([(x - 2, y), (x + 6, y)])
     wait_for_changes(desktop, "length = 0")
     assert wait_for(lambda: desktop.logged().count("surface made name=panel") > made), (
@@ -447,17 +505,17 @@ def test_a_widget_dragged_from_the_palette_onto_a_part_moves_it_on_the_bar(deskt
     # take in the font, and where a chip of the palette stands on how wide
     # the titles before it are: hence local.
     opened(desktop)
-    # The Bar area: its three parts side by side from 177 down, under their
-    # headings, 40 high, and the palette beside them, 1045 to 1462 across.
-    # As shipped, Center is empty, its slot 494 to 750 across and 217 to
-    # 255 down, and the clock, on the right, has its chip on Clock's line
-    # of the palette, 1173 to 1267 across and 577 to 607 down, under the
-    # line of the Notifications area.
+    # The Bar area: its three parts side by side from 194 down, under their
+    # headings, and the palette under them, 288 down. As shipped, Center is
+    # empty, its slot 938 to 1164 across and 234 to 272 down, and the
+    # clock, on the right, has its chip on Clock's line of the palette, 813
+    # to 910 across and 636 to 666 down, under the line of the
+    # Notifications area.
     in_the_middle = (940, 14, 980, 30)
     assert desktop.covered(in_the_middle, SURFACE), "a widget in the middle"
     show(desktop, "Bar")
     x, y = desktop.within(SETTINGS, 0, 0)
-    desktop.drag([(x + 1220, y + 592), (x + 900, y + 376), (x + 622, y + 236)])
+    desktop.drag([(x + 861, y + 651), (x + 960, y + 450), (x + 1051, y + 253)])
     wait_for_changes(desktop, 'center = { "clock" }')
     # On the real bar, beside the window.
     assert wait_for(lambda: not desktop.covered(in_the_middle, SURFACE)), (
@@ -466,18 +524,66 @@ def test_a_widget_dragged_from_the_palette_onto_a_part_moves_it_on_the_bar(deskt
     assert desktop.window(SETTINGS) is not None
 
 
+# ── Beside the page ───────────────────────────────────────────────────────────
+
+
+def test_the_card_describes_the_row_under_the_pointer(desktop):
+    fullscreen(desktop)
+    opened(desktop)
+    # Filling the monitor, the page runs from 671 to 1431, and the card
+    # beside it from 1459, level with the row under the pointer: Mode, the
+    # first, then Scheme, the one under it.
+    card = (1470, 150, 1790, 330)
+    x, y = desktop.within(SETTINGS, 0, 0)
+    box = (x + card[0], y + card[1], x + card[2], y + card[3])
+    empty = picture(desktop, box)
+    desktop.move(x + 700, y + FIRST_ROW)
+    assert wait_for(lambda: picture(desktop, box) != empty), "no card"
+    desktop.wait_until_still("window")
+    mode = picture(desktop, box)
+    desktop.move(x + 700, y + FIRST_ROW + 34)
+    assert wait_for(lambda: picture(desktop, box) not in (empty, mode)), (
+        "the card stays on Mode"
+    )
+    # Crossing to the card, it stays on the row it describes.
+    desktop.wait_until_still("window")
+    scheme = picture(desktop, box)
+    desktop.move(x + 1600, y + 200)
+    desktop.wait_until_still("window")
+    assert picture(desktop, box) == scheme
+
+
+def test_a_click_on_a_part_s_name_glides_the_page_to_it(desktop):
+    fullscreen(desktop)
+    opened(desktop)
+    # System's page is longer than the window. Before the page, the
+    # scrollbar's track has a tick where each part starts along the page,
+    # and the part's name before it, 471 to 631 across: GPU's, the second,
+    # about 222 down. A click there glides the page on over several frames
+    # until GPU's heading is under the strip, its tab marked.
+    show(desktop, "System")
+    first = tab_mark(desktop)
+    drawn = desktop.draws("window")
+    click(desktop, 551, 222)
+    assert wait_for(lambda: tab_mark(desktop) not in (None, first)), (
+        "the same tab is marked"
+    )
+    desktop.wait_until_still("window")
+    assert desktop.draws("window") - drawn > 3, "it leapt"
+    assert tab_mark(desktop)[0] > first[1], (first, tab_mark(desktop))
+
+
 # ── Its frames and its fonts ──────────────────────────────────────────────────
 
 
 def test_the_motions_animation_runs_beside_their_rows(desktop):
     opened(desktop)
     motions(desktop)
-    # In the second column, beside their rows in the first, under the
-    # motions' heading and its setting's name: down the column, since where
-    # the heading is depends on how many lines the words of the parts
-    # before take in the font.
+    # Across the page, over their rows, under the motions' heading and its
+    # setting's name: down the page, since where the heading is depends on
+    # how many lines the words of the parts before take in the font.
     x, y = desktop.within(SETTINGS, 0, 0)
-    animation = (x + 860, y + 100, x + 1460, y + 1000)
+    animation = (x + 671, y + 100, x + 1431, y + 1000)
     before = picture(desktop, animation)
     assert wait_for(lambda: picture(desktop, animation) != before), "it stands still"
     assert not desktop.still("window"), desktop.logged()
@@ -499,17 +605,23 @@ def test_the_sound_area_s_tabs_lead_to_the_indicator_s_and_the_line_s_previews(
     desktop,
 ):
     opened(desktop)
+    # Floating at the size of its own, 980 by 700, the window shows the
+    # Sound part alone as the area shows, the previews further down.
+    seen = len(desktop.logged())
+    desktop.swaymsg(WINDOW, "floating", "enable")
+    desktop.settings_sized(980, 700, seen)
     show(desktop, "Sound")
-    # The Indicator tab glides its preview into sight, and the line's under
-    # it, which play the indicator coming out and its level moving for 0.9 s,
-    # and then rest, the window still. A change that plays nothing draws for
-    # a few hundredths of a second. Timed rather than counted, since the
-    # frames in those 0.9 s numbered from 29 to 46 on one machine, and 23 on
-    # CI's.
-    drawn = desktop.draws("window")
-    next_tab(desktop)
-    desktop.wait_until_still("window")
-    assert desktop.drawing("window", drawn) > 0.6, desktop.logged()
+    # The Indicator tab glides its preview into sight, and the Fullscreen
+    # Line tab the line's, which each play the indicator coming out and its
+    # level moving for 0.9 s, and then rest, the window still. A change that
+    # plays nothing draws for a few hundredths of a second. Timed rather than
+    # counted, since the frames in those 0.9 s numbered from 29 to 46 on one
+    # machine, and 23 on CI's.
+    for _ in range(2):
+        drawn = desktop.draws("window")
+        next_tab(desktop)
+        desktop.wait_until_still("window")
+        assert desktop.drawing("window", drawn) > 0.6, desktop.logged()
     # A change of what one draws from, here the line's look, plays it again.
     drawn = desktop.draws("window")
     desktop.configure("return { sound = { line = SoundLine.Sink } }")
@@ -650,11 +762,12 @@ def test_sweeping_the_list_of_fonts_gives_its_memory_back(desktops):
     before = desktop.memory()
     desktop.open_settings()
     # The list of fonts, opened as by a family picked from it, every family
-    # in it under the pointer in turn, from its first line, 250 down, eight
+    # in it under the pointer in turn, from its first line, 213 down, eight
     # lines at a time and six scrolled by each two notches.
-    click(desktop, 1360, FIRST_ROW)
+    find(desktop, "font.family")
+    click(desktop, 1315, FOUND_ROW)
     desktop.wait_until_still("window")
-    x, y = desktop.within(SETTINGS, 1242, 250)
+    x, y = desktop.within(SETTINGS, 1197, 213)
     for _ in range(12):
         for line in range(8):
             desktop.move(x, y + 26 * line)
@@ -703,11 +816,11 @@ def test_the_settings_window_gets_a_new_surface_when_the_gpu_stops(desktop):
     before = desktop.window(SETTINGS)["id"]
     # CPU Only, a switch of the About area, alone in what the search finds
     # by its name: without tabs, the first row is 95 down, and its toggle
-    # ends it, 781 to 817 across.
+    # ends it, 1381 to 1417 across.
     click(desktop, *SEARCH)
     desktop.type("cpu only")
     seen = len(desktop.logged())
-    click(desktop, 799, 95)
+    click(desktop, 1399, 95)
     # A surface EGL has drawn into takes no buffer of shared memory again,
     # so the window is made again for the CPU, still showing the settings.
     assert wait_for(

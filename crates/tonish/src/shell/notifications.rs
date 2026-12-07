@@ -143,14 +143,15 @@ impl Shell {
     /// Whether notification `n` is kept quiet, going to the history and
     /// the count alone, held back, by the settings of monitor `output`: a
     /// low one where `notifications.low` keeps those quiet, and any while
-    /// Do not disturb holds or a fullscreen window covers the monitor, as
-    /// `notifications.dnd` has them, which let a critical one through.
+    /// Do not disturb holds or an app's fullscreen window covers the
+    /// monitor, as `notifications.dnd` has them, which let a critical one
+    /// through.
     fn kept_quiet(&self, n: &Notification, output: OutputId) -> bool {
         let Some(m) = self.monitors.get(&output) else {
             return false;
         };
         let s = &m.config.notifications;
-        let fullscreen = s.dnd.fullscreen && self.fullscreen.contains(&output);
+        let fullscreen = s.dnd.fullscreen && self.app_fullscreen.contains(&output);
         let quiet = dnd(&Zoned::now()).is_some() || fullscreen;
         let through = s.dnd.critical && n.urgency == Urgency::Critical;
         (s.low == Rule::Quietly && n.urgency == Urgency::Low) || (quiet && !through)

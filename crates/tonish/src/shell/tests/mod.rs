@@ -500,6 +500,7 @@ fn hyprland(focused: &str, fullscreen: &[&str]) {
         workspace: id + 1,
         special: None,
         fullscreen: fullscreen.contains(&name),
+        app_fullscreen: fullscreen.contains(&name),
         x: id as f32 * 1920.0,
         y: 0.0,
         width: 1920.0,

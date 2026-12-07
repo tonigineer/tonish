@@ -196,8 +196,7 @@ fn every_part_of_an_area_follows_the_one_before_under_its_heading() {
             let of = format!("{} in {size:?}", area.name);
             let parts: Vec<_> = laid.headings.iter().map(|&(part, _)| part).collect();
             assert_eq!(parts, (0..area.parts.len()).collect::<Vec<_>>(), "{of}");
-            let columns = s.columns(size);
-            let across = (columns[0].0, columns[columns.len() - 1].1);
+            let across = s.column(size);
             let [v0, _] = s.view(size);
             assert_eq!(laid.headings[0].1[0].y, v0.y, "{of}");
             for (i, &(part, [h0, h1])) in laid.headings.iter().enumerate() {
@@ -651,23 +650,24 @@ fn scrolled_to_the_end_the_last_tab_is_marked() {
     assert!(s.lay(SCREEN).headings[last].1[0].y > v0.y);
 }
 
-/// On Network, Bluetooth, whose heading the page can't bring up to the
-/// strip, keeps its tab marked at the page's end, where a hand would mark
-/// Traffic, until a hand scrolls the page.
+/// On Network, in a window as high as Bluetooth's heading can't come up to
+/// the strip in, Bluetooth keeps its tab marked at the page's end, where a
+/// hand would mark Traffic, until a hand scrolls the page.
 #[test]
 fn a_part_near_the_end_stays_marked_after_its_tab_s_click_until_the_page_is_scrolled() {
     let config = Config::default();
+    const TALL: (f32, f32) = (1920.0, 1600.0);
     let mut s = showing(area("Network"), 0, &config);
-    let win = window(SCREEN);
-    let over = amid(s.view(SCREEN));
-    let tabs = s.tab_rects(SCREEN);
+    let win = window(TALL);
+    let over = amid(s.view(TALL));
+    let tabs = s.tab_rects(TALL);
     let bluetooth = amid(tabs[1].1);
     assert_eq!(
         s.press(bluetooth, win, &config, SCREEN, &none()),
         Response::Redraw
     );
-    glided(&mut s, SCREEN);
-    let laid = s.lay(SCREEN);
+    glided(&mut s, TALL);
+    let laid = s.lay(TALL);
     assert!(laid.starts[1].1 > laid.run.most());
     assert_eq!(s.scrolled().at, laid.run.most());
     assert_eq!(s.part().name, "Bluetooth");
@@ -676,7 +676,7 @@ fn a_part_near_the_end_stays_marked_after_its_tab_s_click_until_the_page_is_scro
     assert_eq!(s.part().name, "Bluetooth");
     // A notch back, and the part at the top is marked.
     assert!(s.scroll(over, win, Wheel::Steps(-1.0), &none()));
-    glided(&mut s, SCREEN);
+    glided(&mut s, TALL);
     assert_eq!(s.part().name, "Connection");
     // And Traffic, at the same end, is marked by its own tab.
     let traffic = amid(tabs[2].1);
@@ -684,7 +684,7 @@ fn a_part_near_the_end_stays_marked_after_its_tab_s_click_until_the_page_is_scro
         s.press(traffic, win, &config, SCREEN, &none()),
         Response::Redraw
     );
-    glided(&mut s, SCREEN);
+    glided(&mut s, TALL);
     assert_eq!(s.part().name, "Traffic");
     assert_eq!(
         s.press(bluetooth, win, &config, SCREEN, &none()),
@@ -765,10 +765,12 @@ fn narrow_the_sidebar_folds_behind_its_button() {
     let win = window(NARROW);
     assert!(s.folded(NARROW) && !s.folded(FLOATING));
     assert!(!s.sidebar(NARROW) && s.sidebar(FLOATING));
-    // The part takes the room the sidebar left.
+    // The part takes the room the sidebar left, in its middle.
+    let room = FLOATING.0 - m().margin() - m().content();
+    let side = (room - m().content_max()) / 2.0;
     assert_eq!(
         s.column(FLOATING),
-        (m().content(), FLOATING.0 - m().margin())
+        (m().content() + side, FLOATING.0 - m().margin() - side)
     );
     assert_eq!(s.column(NARROW), (m().margin(), NARROW.0 - m().margin()));
     let system = area("System");
@@ -815,69 +817,66 @@ fn narrow_the_sidebar_folds_behind_its_button() {
     assert!(!s.sidebar(NARROW));
 }
 
+/// On every area, in every window: each group across the column, under
+/// the one before it, in the order the area lists them, as the bar's are,
+/// what every widget shares under its widgets and over the bar's own.
 #[test]
-fn wide_the_groups_run_in_two_columns() {
-    let mut s = Settings::default();
-    let set = show_on(&mut s, SCREEN, "icons.set");
-    let badges = s.placed(SCREEN, "icons.badge_size").unwrap();
-    let columns = s.columns(SCREEN);
-    assert_eq!(columns.len(), 2);
-    assert_eq!(set.group[0].y, badges.group[0].y);
-    assert_eq!(
-        (set.group[0].x, badges.group[0].x),
-        (columns[0].0, columns[1].0)
-    );
-    // Too narrow for two, each at least `TWO_COLUMNS` wide, one group
-    // comes under the other.
-    let mut s = Settings::default();
-    let set = show_on(&mut s, FLOATING, "icons.set");
-    let badges = s.placed(FLOATING, "icons.badge_size").unwrap();
-    assert_eq!(s.columns(FLOATING).len(), 1);
-    assert_eq!(set.group[0].x, badges.group[0].x);
-    assert!(badges.group[0].y >= set.group[1].y);
-}
-
-/// What every widget shares on the left, Capsules over Meters, and what is
-/// the bar's own on the right, Size and position over Corners, all under
-/// the widgets; in one column, in the table's order.
-#[test]
-fn under_the_bar_s_widgets_the_groups_keep_their_order_down_the_columns() {
+fn the_groups_stack_in_one_column_at_any_width() {
     let config = Config::default();
+    for size in [(3840.0, 2160.0), SCREEN, FLOATING, NARROW] {
+        for (a, area) in AREAS.iter().enumerate() {
+            let s = showing(a, 0, &config);
+            let laid = s.lay(size).groups;
+            let shown: Vec<_> = s.shown().into_iter().flat_map(|s| s.groups).collect();
+            let titles: Vec<_> = shown.iter().map(|g| g.title.as_str()).collect();
+            let laid_titles: Vec<_> = laid.iter().map(|(title, _)| title.as_str()).collect();
+            assert_eq!(laid_titles, titles, "{} in {size:?}", area.name);
+            let across = s.column(size);
+            for (title, [g0, g1]) in &laid {
+                assert_eq!((g0.x, g1.x), across, "{title} in {size:?}");
+            }
+            for pair in laid.windows(2) {
+                let ((_, [_, above]), (title, [under, _])) = (&pair[0], &pair[1]);
+                assert!(under.y >= above.y + m().gap(), "{title} in {size:?}");
+            }
+        }
+    }
     let s = showing(area("Bar"), 0, &config);
-    let group = |size, path| s.placed(size, path).unwrap().group;
-    let firsts = [
+    let top = |path| s.placed(SCREEN, path).unwrap().group[0].y;
+    let order = [
+        "widgets",
         "widgets.capsule.show",
         "widgets.meter_style",
         "bar.orientation",
         "bar.radius",
-    ];
-    let columns = s.columns(SCREEN);
-    assert_eq!(columns.len(), 2);
-    let editor = group(SCREEN, "widgets");
-    let [capsules, meters, size, corners] = firsts.map(|path| group(SCREEN, path));
-    for (left, under, x) in [
-        (capsules, meters, columns[0].0),
-        (size, corners, columns[1].0),
-    ] {
-        assert_eq!((left[0].x, under[0].x), (x, x));
-        assert!(left[0].y >= editor[1].y && under[0].y >= left[1].y);
+    ]
+    .map(top);
+    assert!(order.is_sorted(), "{order:?}");
+}
+
+/// In the room past the sidebar, or past the window's margin where the
+/// sidebar is folded, as far from either side, and as wide as the room up
+/// to [`Metrics::content_max`]: at the monitor's size and the shipped
+/// font, the card beside it has its room without moving it.
+#[test]
+fn the_column_is_centred_in_the_room_past_the_sidebar() {
+    let s = Settings::default();
+    for size in [(3840.0, 2160.0), SCREEN, FLOATING, NARROW] {
+        let start = if s.folded(size) {
+            m().margin()
+        } else {
+            m().content()
+        };
+        let end = size.0 - m().margin();
+        let (x0, x1) = s.column(size);
+        assert!(
+            (x0 - start - (end - x1)).abs() < 0.01,
+            "{size:?}: {x0} {x1}"
+        );
+        assert_eq!(x1 - x0, (end - start).min(m().content_max()), "{size:?}");
     }
-    assert_eq!(s.columns(FLOATING).len(), 1);
-    let groups = firsts.map(|path| group(FLOATING, path));
-    assert!(groups[0][0].y >= group(FLOATING, "widgets")[1].y);
-    for pair in groups.windows(2) {
-        assert!(pair[1][0].y >= pair[0][1].y, "{pair:?}");
-    }
-    // The split is reckoned from the heights the groups are laid at.
-    for size in [SCREEN, FLOATING] {
-        let laid = s.lay(size).groups;
-        let shown: Vec<_> = s.shown().into_iter().flat_map(|s| s.groups).collect();
-        assert_eq!(laid.len(), shown.len());
-        for (g, (title, [a, b])) in shown.iter().zip(laid).skip(1) {
-            let reckoned = s.group_height(g, s.columns(size)[0]);
-            assert_eq!(reckoned, b.y - a.y + m().gap(), "{title} in {size:?}");
-        }
-    }
+    assert!(s.folded(NARROW) && !s.folded(FLOATING));
+    assert!(s.beside(SCREEN));
 }
 
 #[test]
@@ -889,10 +888,7 @@ fn the_page_stops_at_its_width_in_a_wide_window() {
         for part in 0..area.parts.len() {
             let s = showing(a, part, &config);
             let (x0, x1) = s.column(wide);
-            assert_eq!((x0, x1), (m().content(), m().content() + m().content_max()));
-            let columns = s.columns(wide);
-            assert_eq!(columns.len(), 2, "two columns fit");
-            assert_eq!((columns[0].0, columns[1].1), (x0, x1));
+            assert_eq!(x1 - x0, m().content_max());
             for p in s.rows(wide) {
                 assert!(p.group[1].x <= x1, "{}", p.row.path);
                 seen += 1;
@@ -1086,14 +1082,15 @@ fn the_rows_show_only_in_their_room_and_fade_where_more_lie_beyond() {
     assert!(rows.fade[1] > 0.0 && rows.fade[3] > 0.0, "{:?}", rows.fade);
 }
 
-/// The mark before a setting the window changed, which drops the change.
+/// The mark before a setting the window changed, which drops the change,
+/// in a window without the room for the card beside the column.
 #[test]
 fn the_revert_mark_is_the_set_s_undo() {
     let mut s = Settings::default();
     let config = Config::default();
-    control(&mut s, "widgets.capsule.show");
+    show_on(&mut s, FLOATING, "widgets.capsule.show");
     let mut undo = |changes: &Changes| {
-        let (_, icons) = drawn_on(&mut s, &config, changes, IconSet::GameIcons);
+        let (_, icons) = drawn_in(&mut s, FLOATING, &config, changes, IconSet::GameIcons);
         (icons.into_iter())
             .filter(|d| d.symbol == Symbol::Undo)
             .collect::<Vec<_>>()

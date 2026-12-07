@@ -503,6 +503,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             on_command: String::new(),
             off_command: String::new(),
         },
+        settings: SettingsSettings { fullscreen: true },
         controls: Controls {
             slider: Look::Soft,
             toggle: Look::Soft,
@@ -590,6 +591,7 @@ fn the_shipped_file_sets_every_setting() {
             "power",
             "powermode",
             "scale",
+            "settings",
             "sound",
             "spacer",
             "system",

@@ -88,6 +88,7 @@ pub struct Config {
     pub gpu: GpuStats,
     pub disks: DiskStats,
     pub launcher: LauncherSettings,
+    pub settings: SettingsSettings,
     pub controls: Controls,
     pub icons: Icons,
 }

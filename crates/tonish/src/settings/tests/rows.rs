@@ -358,26 +358,27 @@ fn every_slider_reaches_its_shipped_value() {
     }
 }
 
-/// Faint after the name while the pointer is on the name, which takes the
+/// In a window without the room for the card beside the column, faint
+/// after the name while the pointer is on the name, which takes the
 /// pointer for that alone: it asks for a frame as the pointer comes onto
 /// it, but a press there does nothing, and the cursor stays an arrow. Not
 /// with the pointer on the control, or off the row.
 #[test]
 fn a_row_s_path_shows_while_the_pointer_is_on_its_name() {
     let config = Config::default();
-    let full = window(SCREEN);
+    let full = window(FLOATING);
     let path = "bar.thickness";
     let mut s = Settings::default();
-    show_on(&mut s, SCREEN, path);
-    drawn_on(&mut s, &config, &none(), IconSet::Tonish);
-    let p = s.placed(SCREEN, path).unwrap();
+    show_on(&mut s, FLOATING, path);
+    drawn_in(&mut s, FLOATING, &config, &none(), IconSet::Tonish);
+    let p = s.placed(FLOATING, path).unwrap();
     let name = s.label_rect(&p).expect("a row with a path");
     let at = amid(name);
-    assert_eq!(s.hit(at, SCREEN, &none()), Some(Hit::Label(path)));
+    assert_eq!(s.hit(at, FLOATING, &none()), Some(Hit::Label(path)));
     let size = super::super::draw::path_size(m());
     let shown = |s: &mut Settings, at: Option<(f32, f32)>| {
         s.hover(at, full, &none());
-        let (scene, _) = drawn_on(s, &config, &none(), IconSet::Tonish);
+        let (scene, _) = drawn_in(s, FLOATING, &config, &none(), IconSet::Tonish);
         written(&scene, path, size).map(|at| in_name(&at, name))
     };
     assert_eq!(shown(&mut s, None), Some(false));
@@ -396,7 +397,7 @@ fn a_row_s_path_shows_while_the_pointer_is_on_its_name() {
     let track = (p.track.0 + 20.0, p.middle);
     assert_eq!(shown(&mut s, Some(track)), Some(false));
     // A row that stands for no setting of the file's has none to show.
-    let place = show_on(&mut s, SCREEN, "clock.~place");
+    let place = show_on(&mut s, FLOATING, "clock.~place");
     assert_eq!(s.label_rect(&place), None);
 }
 
@@ -405,8 +406,9 @@ fn in_name(boxes: &[[Point; 2]], [a, b]: [Point; 2]) -> bool {
     (boxes.iter()).any(|[c, d]| c.x >= a.x && d.x <= b.x + 1.0 && c.y >= a.y && d.y <= b.y)
 }
 
-/// From the label to the group's inset end, under the controls too, which
-/// leave the first line to the label: a description longer than the room
+/// In a window without the room for the card beside the column, from the
+/// label to the group's inset end, under the controls too, which leave the
+/// first line to the label: a description longer than the room
 /// before its control takes one line, past where the control starts.
 #[test]
 fn a_description_runs_the_width_of_its_row() {
@@ -415,8 +417,8 @@ fn a_description_runs_the_width_of_its_row() {
     for (a, area) in AREAS.iter().enumerate() {
         for part in 0..area.parts.len() {
             let mut s = showing(a, part, &config);
-            let (scene, _) = drawn_on(&mut s, &config, &none(), IconSet::Tonish);
-            for p in s.rows(SCREEN) {
+            let (scene, _) = drawn_in(&mut s, FLOATING, &config, &none(), IconSet::Tonish);
+            for p in s.rows(FLOATING) {
                 let row = p.row;
                 if row.about.is_empty() || row.label.is_empty() || p.lines == 0 {
                     continue;
@@ -437,7 +439,7 @@ fn a_description_runs_the_width_of_its_row() {
                 let start = control_start(&p);
                 // A row of another part may lie past the room, where it
                 // is not drawn: only one wholly in sight has words to find.
-                let [v0, v1] = s.view(SCREEN);
+                let [v0, v1] = s.view(FLOATING);
                 let unseen = p.top() < v0.y || p.top() + p.height > v1.y;
                 if long <= start - label_x(&p) || long > words || unseen {
                     continue;

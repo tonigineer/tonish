@@ -8,8 +8,8 @@
 //! alike. A part is groups of rows, each a setting with a slider, a
 //! toggle, a choice, a field, or a picker of how the controls look or of
 //! the font, in `fontlist.rs`. A row shows only where it applies, and says
-//! what it does only where its label can't. The groups fill two columns
-//! where the window is wide enough, and narrow, the sidebar folds behind a
+//! what it does only where its label can't. The groups run in one column,
+//! centred beside the sidebar, and narrow, the sidebar folds behind a
 //! button. Beside the motions' settings is an animation of what the one
 //! under the pointer changes, from `demo/`, which runs only while it is in
 //! sight, and among the sound's indicator's, a preview of it, from
@@ -71,10 +71,11 @@ impl Settings {
         (self.area().name, self.part().name)
     }
 
-    /// For the shell's tests: how many columns the groups fill in a window
-    /// `size` large.
-    pub(crate) fn columns_on(&self, size: (f32, f32)) -> usize {
-        self.columns(size).len()
+    /// For the shell's tests: whether a window `size` large has the room
+    /// for the card beside the column, at the font the settings were last
+    /// drawn in.
+    pub(crate) fn beside_on(&self, size: (f32, f32)) -> bool {
+        self.beside(size)
     }
 
     /// As [`Settings::field_on`], the middle of the toggle of row `path`.
@@ -149,19 +150,21 @@ pub use offer::{Entry, Offer, PARTS, Widget, offer, widgets};
 /// runs on past its room.
 const ROWS_FADE: f32 = 16.0;
 const STRIP_FADE: f32 = 28.0;
-/// The narrowest each of two columns of groups is, and the widest the motions'
-/// animation is alone in a column. They keep their size as the font grows, as
-/// the controls do.
-const TWO_COLUMNS: f32 = 520.0;
+/// The widest the motions' animation is. It keeps its size as the font
+/// grows, as the controls do.
 const STAGE: f32 = 640.0;
 /// Narrower than this, the window has no room for the sidebar beside a
 /// column of groups with their controls, and folds it behind a button.
 const FOLD: f32 = 640.0;
-/// A choice's segment, the small bar of corners before a radius's slider
-/// and the room between it and the track, and a colour's swatch, its
-/// radius and the room each takes along its row: controls, which keep their
-/// own size.
+/// A choice's segment, unless its words need more room or its row has less,
+/// and the room its word keeps from either side of it, or in a row with
+/// less, at the least before the word is cut short; the small bar of
+/// corners before a radius's slider and the room between it and the track;
+/// and a colour's swatch, its radius and the room each takes along its row:
+/// controls, which keep their own size.
 const SEGMENT: f32 = 70.0;
+const SEGMENT_PAD: f32 = 8.0;
+const SEGMENT_PAD_LEAST: f32 = 2.0;
 const CORNERS_BOX: (f32, f32) = (30.0, 18.0);
 const CORNERS_GAP: f32 = 12.0;
 const SWATCH: f32 = 26.0;
@@ -221,11 +224,15 @@ pub struct Settings {
     /// The sidebar, folded behind its button in a narrow window, is out
     /// over the page.
     drawer: bool,
-    /// The width of each part's name, for its tab, and of each row's label
+    /// Measured as the window is drawn: the width of each part's name, for
+    /// its tab, and of each row's label, for the room it leaves its
+    /// control, by the text, both at the labels' size; of each row's label
     /// with its path after it, by the row's path, for the room that shows
-    /// the path, measured as the window is drawn.
+    /// the path; and of the widest word of each choice, by its row's path,
+    /// for its segments.
     widths: HashMap<&'static str, f32>,
     names: HashMap<&'static str, f32>,
+    widest: HashMap<&'static str, f32>,
     /// The font, its weight and its size, that the names' widths and the
     /// lines of what each setting does were measured in.
     measured: Option<(String, u16, u32)>,
@@ -302,6 +309,17 @@ pub struct Settings {
     hovered: Option<Hit>,
     /// Where the pointer is on the window, while it is on it.
     pointer: Option<(f32, f32)>,
+    /// The row the card beside the column describes, by its path, where
+    /// the window has room for it: the last the pointer was on in the
+    /// column, which stays while the pointer crosses to the card.
+    described: Option<&'static str>,
+    /// The shipped settings, which the card says a setting's shipped value
+    /// from: evaluated once for each opening of the window, as the card
+    /// first shows, rather than for every row it describes.
+    shipped: Option<Box<Config>>,
+    /// The lines each text on the card takes, by the text and the width it
+    /// is set in, measured as the card is drawn, as `lines` are of the rows.
+    said: HashMap<(String, u32), usize>,
     /// The zooms of the About area's graphs, and whether the graphs were in
     /// sight as the window was last drawn.
     plots: board::Plots,
@@ -395,8 +413,11 @@ impl Settings {
     pub fn hover(&mut self, at: Option<(f32, f32)>, card: [Point; 2], changes: &Changes) -> bool {
         self.pointer = at;
         let (local, size) = local(at.unwrap_or((-1.0, -1.0)), card);
+        // Before what is under the pointer, which may be the card's Reset.
+        let described = at.and_then(|_| self.describing(local, size));
+        let mut changed = std::mem::replace(&mut self.described, described) != described;
         let hit = at.and_then(|_| self.hit(local, size, changes));
-        let mut changed = std::mem::replace(&mut self.hovered, hit) != hit;
+        changed |= std::mem::replace(&mut self.hovered, hit) != hit;
         // A graph lights the column under the pointer, another as it moves.
         changed |= matches!(hit, Some(Hit::Plot(_)));
         // A slider held keeps its own, wherever the drag goes.

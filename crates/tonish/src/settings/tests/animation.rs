@@ -27,23 +27,20 @@ fn it_shows_the_motions_and_what_the_one_under_the_pointer_does() {
         };
         assert!(control >= start, "{} starts at {control}", p.row.path);
     }
-    // The groups fill two columns, side by side, the gap between them as
-    // between two groups down a column.
-    let columns = s.columns(SCREEN);
-    let (left, right) = (columns[0], columns[1]);
-    assert_eq!(left.1 + m().gap(), right.0);
+    // The animation is at the top of the column, right under the motions'
+    // heading, past the parts before theirs, and every group of theirs is
+    // under it.
+    let column = s.column(SCREEN);
     let laid = s.lay(SCREEN);
-    // The animation is at the top of the second, right under the motions'
-    // heading, past the parts before theirs, and no group lies over it.
     let stage = laid.stage.unwrap();
-    assert!(stage[0].x == right.0 && stage[1].x <= right.1);
+    assert!(stage[0].x == column.0 && stage[1].x <= column.1);
     let (_, heading) = (laid.headings.iter())
         .find(|&&(part, _)| part == s.part_index())
         .unwrap();
     assert_eq!(stage[0].y, heading[1].y);
     for (title, [g0, g1]) in &laid.groups {
-        assert!((g0.x, g1.x) == left || (g0.x, g1.x) == right, "{title}");
-        let apart = g1.x <= stage[0].x || g0.y >= stage[1].y || g1.y <= heading[0].y;
+        assert_eq!((g0.x, g1.x), column, "{title}");
+        let apart = g0.y >= stage[1].y || g1.y <= heading[0].y;
         assert!(apart, "{title} over the animation");
     }
     // It follows the pointer from motion to motion, and stays as the
@@ -114,10 +111,9 @@ fn the_motions_animation_runs_only_while_in_sight() {
 }
 
 #[test]
-fn in_one_column_the_groups_come_under_the_animation() {
+fn the_groups_come_under_the_animation() {
     let mut s = Settings::default();
     let wobble = show_on(&mut s, FLOATING, "animation.wobble.amount");
-    assert_eq!(s.columns(FLOATING).len(), 1);
     *s.scrolled_mut() = Scroll::default();
     let wobble_top = s.placed(FLOATING, wobble.row.path).unwrap().group[0].y;
     let stage = s.lay(FLOATING).stage.unwrap();
@@ -206,16 +202,17 @@ fn a_motion_let_go_is_compared_with_what_it_was_until_reset_or_another_is_looked
     // Read about, or left for a setting with no animation, it stays.
     s.hover(Some((p.group[0].x + 20.0, p.middle)), full, &none());
     assert_eq!(s.changed, Some((wobble, was.clone())));
-    // Reset, there is nothing to compare.
+    // Reset in the card, which describes the row read, there is nothing
+    // to compare.
     let changes = {
         let mut c = Changes::default();
         c.set(wobble, Value::Number(2.0));
         c
     };
-    let dot = dot_rect(&p);
-    let dot = ((dot[0].x + dot[1].x) / 2.0, (dot[0].y + dot[1].y) / 2.0);
+    let reset = (s.card(SCREEN, &changes)).and_then(|d| d.reset);
+    let reset = amid(reset.expect("Reset on the card"));
     assert!(matches!(
-        s.press(dot, full, &config, SCREEN, &changes),
+        s.press(reset, full, &config, SCREEN, &changes),
         Response::Unset(_)
     ));
     assert_eq!(s.changed, None);
