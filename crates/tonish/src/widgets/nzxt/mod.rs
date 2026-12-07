@@ -19,13 +19,13 @@
 mod find;
 mod hid;
 mod kraken;
-mod lcd;
 #[cfg(test)]
 mod made_up;
 mod models;
 mod preview;
 mod reader;
 mod rgb;
+mod screen;
 #[cfg(test)]
 mod tests;
 

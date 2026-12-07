@@ -15,9 +15,9 @@ use std::time::Duration;
 
 use super::hid::{self, Hid, Report};
 use super::kraken::{Speed, Status};
-use super::lcd::Bulk;
 use super::models::VENDOR;
 use super::reader::Nodes;
+use super::screen::Bulk;
 use crate::testing::Folder;
 
 /// A Kraken's status as the tests read it: 31.5 °C, the pump at 2000 rpm

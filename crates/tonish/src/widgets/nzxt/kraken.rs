@@ -256,7 +256,7 @@ mod tests {
     }
 
     #[test]
-    fn the_lcd_s_brightness_and_orientation_are_read_from_its_reply() {
+    fn the_screen_s_brightness_and_orientation_are_read_from_its_reply() {
         let mut kraken = Device::kraken();
         kraken.chatter = 2;
         kraken.screen = (35, 3);

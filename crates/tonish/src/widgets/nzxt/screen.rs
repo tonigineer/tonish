@@ -362,7 +362,7 @@ mod tests {
     /// Cut to a square from its middle, its colours laid over black, and
     /// a 0 in place of every pixel's alpha, as liquidctl sends one.
     #[test]
-    fn a_picture_becomes_rgba_at_the_lcd_s_size_with_alpha_zero() {
+    fn a_picture_becomes_rgba_at_the_screen_s_size_with_alpha_zero() {
         let folder = Folder::new("nzxt-still");
         let wide = png(
             &folder,
@@ -419,7 +419,7 @@ mod tests {
 
     /// Each frame scaled to the screen with its delay, looping for ever.
     #[test]
-    fn a_gif_is_encoded_again_at_the_lcd_s_size_with_every_frame() {
+    fn a_gif_is_encoded_again_at_the_screen_s_size_with_every_frame() {
         let folder = Folder::new("nzxt-gif");
         let Prepared::Gif(bytes) = prepare(&three_frames(&folder), 2, 1).unwrap() else {
             panic!("a still picture");
@@ -467,7 +467,7 @@ mod tests {
     /// From 24,320 thousand bytes on, as liquidctl refuses a GIF, though
     /// the memory is 24,320 KiB.
     #[test]
-    fn a_gif_too_large_for_the_lcd_is_refused() {
+    fn a_gif_too_large_for_the_screen_is_refused() {
         assert_eq!(too_large(24_319_999), None);
         let why = too_large(24_320_000).expect("too large");
         assert_eq!(
@@ -537,7 +537,7 @@ mod tests {
     /// With every bucket taken, the first is emptied, twice as liquidctl
     /// empties one that held a picture, and takes the new one where it was.
     #[test]
-    fn a_full_lcd_frees_a_bucket_first() {
+    fn a_full_screen_frees_a_bucket_first() {
         let mut kraken = Device::kraken();
         for (i, b) in kraken.buckets.iter_mut().enumerate() {
             *b = Some((i as u16 * 500, 500));

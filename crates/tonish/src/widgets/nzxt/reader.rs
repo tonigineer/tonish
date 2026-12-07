@@ -36,9 +36,9 @@ use tracing::{debug, error, info, warn};
 use super::find::{self, Found};
 use super::hid::{Hid, Hidraw, Report};
 use super::kraken::{self, DUTIES, Status};
-use super::lcd::{self, Bulk, Usb};
 use super::models::{self, Kind};
 use super::rgb;
+use super::screen::{self, Bulk, Usb};
 use crate::config::{NzxtCurves, NzxtPreset, NzxtSettings, NzxtShows, NzxtSource, PUMP_LEAST};
 use crate::sync::{self, lock, wait};
 use crate::widgets::powermode::{self, Mode};
@@ -193,8 +193,13 @@ static JOBS: Mutex<Jobs> = Mutex::new(Jobs {
     changed: false,
     resumed: false,
     thumbnails: false,
+    sleeps: None,
 });
 static WAKE: Condvar = Condvar::new();
+/// Wakes the sleep follower, which waits on [`JOBS`] as the thread does:
+/// with one condition variable for both, a `notify_one` could wake the one
+/// it wasn't meant for.
+static SLEEPS_WAKE: Condvar = Condvar::new();
 /// The liquid curves to hand the Kraken as tonish quits, for the channels
 /// that follow the CPU: its node, and a report for each.
 static HAND_BACK: Mutex<Option<(PathBuf, Vec<Report>)>> = Mutex::new(None);
@@ -208,6 +213,9 @@ struct Jobs {
     resumed: bool,
     /// The settings asked for thumbnails they don't have.
     thumbnails: bool,
+    /// The sleep follower's connection, which is closed to end its
+    /// messages once nothing wants the devices.
+    sleeps: Option<zbus::blocking::Connection>,
 }
 
 /// How much of the devices tonish follows, with the settings it follows
@@ -251,19 +259,35 @@ fn every(want: &Want, found: bool, follows_cpu: bool, shown: bool) -> Option<Dur
 }
 
 /// Has the thread follow the devices as `want` says, and starts it where
-/// anything is wanted.
+/// anything is wanted. The sleep follower lets go of the bus where nothing
+/// is, and reaches it again once something is.
 pub(crate) fn follow(want: Want) {
     let wanted = !matches!(want, Want::Nothing);
     let mut jobs = lock(&JOBS);
+    let mut sleeps = None;
     if jobs.want != want {
         jobs.want = want;
         jobs.changed = true;
         WAKE.notify_one();
+        SLEEPS_WAKE.notify_one();
+        if !follows_sleeps(&jobs.want) {
+            sleeps = jobs.sleeps.take();
+        }
     }
     drop(jobs);
+    if let Some(c) = sleeps {
+        let _ = c.close();
+    }
     if wanted {
         start();
     }
+}
+
+/// Whether the sleep follower holds the system bus under `want`: only
+/// while the devices are wanted, since a resume matters only to the
+/// presets the thread writes then.
+fn follows_sleeps(want: &Want) -> bool {
+    !matches!(want, Want::Nothing)
 }
 
 /// What the thread follows now, for the tests, whose thread never starts.
@@ -478,42 +502,66 @@ fn follow_sleeps() {
     });
 }
 
-/// Follows logind's `PrepareForSleep` on the system bus, whose `false`
-/// says the machine woke: a Kraken resumed by the kernel's driver has its
-/// polling set again and nothing more, and so forgets its curves.
+/// Follows sleeps while the devices are wanted, and otherwise waits for
+/// them to be, holding no connection. Ends where the bus can't be reached.
 fn follow_sleep() {
+    loop {
+        let mut jobs = lock(&JOBS);
+        while !follows_sleeps(&jobs.want) {
+            jobs = wait(&SLEEPS_WAKE, jobs, None);
+        }
+        drop(jobs);
+        if let Err(e) = follow_sleeps_on_bus() {
+            warn!("cannot follow sleeps for the NZXT presets: {e}");
+            return;
+        }
+    }
+}
+
+/// Follows logind's `PrepareForSleep` on a connection of its own until
+/// nothing wants the devices, which closes it: its `false` says the machine
+/// woke, and a Kraken resumed by the kernel's driver has its polling set
+/// again and nothing more, and so forgets its curves.
+///
+/// One iterator over every message the connection gets, with the rule added
+/// apart, as `gamemoded.rs` does: an iterator for the rule would remove it
+/// as it drops, from a connection closed by then, which zbus warns of.
+fn follow_sleeps_on_bus() -> zbus::Result<()> {
     use zbus::MatchRule;
+    use zbus::blocking::fdo::DBusProxy;
     use zbus::blocking::{Connection, MessageIterator};
-    let c = match Connection::system() {
-        Ok(c) => c,
-        Err(e) => {
-            warn!("cannot follow sleeps for the NZXT presets: {e}");
-            return;
-        }
-    };
+    use zbus::message::Type;
+    const MANAGER: &str = "org.freedesktop.login1.Manager";
+    let c = Connection::system()?;
     let rule = MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
+        .msg_type(Type::Signal)
         .sender("org.freedesktop.login1")
-        .and_then(|b| b.interface("org.freedesktop.login1.Manager"))
+        .and_then(|b| b.interface(MANAGER))
         .and_then(|b| b.member("PrepareForSleep"))
-        .map(|b| b.build());
-    let Ok(rule) = rule else {
-        return;
-    };
-    let messages = match MessageIterator::for_match_rule(rule, &c, Some(8)) {
-        Ok(m) => m,
-        Err(e) => {
-            warn!("cannot follow sleeps for the NZXT presets: {e}");
-            return;
+        .map(|b| b.build())?;
+    let messages = MessageIterator::from(&c);
+    DBusProxy::new(&c)?.add_match_rule(rule)?;
+    {
+        let mut jobs = lock(&JOBS);
+        if !follows_sleeps(&jobs.want) {
+            drop(jobs);
+            let _ = c.close();
+            return Ok(());
         }
-    };
+        jobs.sleeps = Some(c.clone());
+    }
     for m in messages.flatten() {
-        if let Ok(false) = m.body().deserialize::<bool>() {
+        let h = m.header();
+        let sleep = m.message_type() == Type::Signal
+            && h.interface().is_some_and(|i| i.as_str() == MANAGER)
+            && h.member().is_some_and(|m| m.as_str() == "PrepareForSleep");
+        if sleep && let Ok(false) = m.body().deserialize::<bool>() {
             debug!("woke from a sleep, the NZXT presets apply again");
             lock(&JOBS).resumed = true;
             WAKE.notify_one();
         }
     }
+    Ok(())
 }
 
 /// What one round of the thread has to do.
@@ -1025,7 +1073,7 @@ fn apply_kraken<N: Nodes>(
     } else {
         preset.screen.brightness as u8
     };
-    let screen = (brightness, turns);
+    let lit = (brightness, turns);
     // A Kraken just found may have the screen as it is to be already, as
     // after tonish starts again: a write would flash it.
     if d.written.screen.is_none() {
@@ -1036,7 +1084,7 @@ fn apply_kraken<N: Nodes>(
     // after another's, which takes seconds for a large GIF: lit, the black
     // screen between them would glow grey all that time.
     if black {
-        write_screen(&mut hid, open, &mut d.written.screen, screen)?;
+        write_screen(&mut hid, open, &mut d.written.screen, lit)?;
     }
     let shows = match preset.screen.show {
         NzxtShows::Picture if !preset.screen.picture.is_empty() => {
@@ -1060,7 +1108,7 @@ fn apply_kraken<N: Nodes>(
                 *unsent = Some(None);
             }
             Shows::Black => {
-                let black = || Ok(lcd::black(k.side));
+                let black = || Ok(screen::black(k.side));
                 *unsent = Some(send_picture(nodes, h, &d.found, k, "black", black).err());
             }
             Shows::Picture(path, turns) => {
@@ -1074,7 +1122,7 @@ fn apply_kraken<N: Nodes>(
                         let folder = path.parent().unwrap_or(path);
                         return Err(format!("{name} isn't in {}", folder.display()));
                     }
-                    lcd::prepare(path, k.side, *turns)
+                    screen::prepare(path, k.side, *turns)
                 };
                 *unsent = Some(send_picture(nodes, h, &d.found, k, &name, prepare).err());
             }
@@ -1085,7 +1133,7 @@ fn apply_kraken<N: Nodes>(
         }
     }
     if !black {
-        write_screen(&mut hid, open, &mut d.written.screen, screen)?;
+        write_screen(&mut hid, open, &mut d.written.screen, lit)?;
     }
     Ok(())
 }
@@ -1131,7 +1179,7 @@ fn send_picture<N: Nodes>(
     found: &Found,
     k: models::Kraken,
     name: &str,
-    prepare: impl FnOnce() -> Result<lcd::Prepared, String>,
+    prepare: impl FnOnce() -> Result<screen::Prepared, String>,
 ) -> Result<(), String> {
     let tried = (|| -> Result<(), String> {
         if found.model.product == models::KRAKEN_2023 {
@@ -1170,11 +1218,11 @@ fn send_picture<N: Nodes>(
 fn send(
     hid: &mut impl Hid,
     bulk: &mut impl Bulk,
-    prepared: &lcd::Prepared,
+    prepared: &screen::Prepared,
     chunk: usize,
     total: usize,
 ) -> io::Result<()> {
-    lcd::send(hid, bulk, prepared, chunk, |gone| {
+    screen::send(hid, bulk, prepared, chunk, |gone| {
         set_sending(Some((gone, total)));
     })
 }
@@ -1944,6 +1992,16 @@ mod tests {
         assert_eq!(every(&want, true, false, shown()), sample(&settings));
         in_settings(false);
         assert_eq!(every(&want, true, false, shown()), None);
+    }
+
+    /// A wake matters only to the presets the thread writes, which
+    /// `Nothing` lets go: the follower's connection goes with them, and
+    /// comes back with either of the others.
+    #[test]
+    fn the_sleep_follower_holds_the_bus_only_while_the_devices_are_wanted() {
+        assert!(!follows_sleeps(&Want::Nothing));
+        assert!(follows_sleeps(&Want::Presets(settings())));
+        assert!(follows_sleeps(&Want::Readings(settings())));
     }
 
     /// tonish runs on machines without NZXT devices too, which a search at
