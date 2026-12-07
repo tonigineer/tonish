@@ -122,7 +122,7 @@ fn every_widget_with_a_panel_is_unheld_and_starts_nothing() {
         assert!(shell.wanting(name).is_none(), "{name}");
     }
     assert!(shell.traffic().is_none());
-    assert!(!powermode::panel_followed());
+    assert!(!shell.powermode_followed);
 }
 
 /// The layout has no panel, and so no message opens it without the bar;

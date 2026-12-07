@@ -7,10 +7,11 @@
 use engine::Key;
 
 use super::*;
-use crate::gamemode;
 use crate::hyprland::{Answering, Value};
 use crate::testing::until;
 use crate::widgets::gamemode::NAME;
+use crate::widgets::powermode;
+use crate::{gamemode, gamemoded};
 
 /// The widget at the bar's end, before the clock.
 const GAMEMODE: &str = r#"return { widgets = { right = { "gamemode", "clock" } } }"#;
@@ -78,21 +79,44 @@ fn dnd_and_awake_follow_their_settings() {
     assert!(!quiet() && !shell.awake());
 }
 
-/// As GameMode's thread tells of the games: the shell turns the game mode
-/// at its next step after the nudge, with Do not disturb and staying
-/// awake, and turns all three off as the last game ends.
+/// As GameMode's thread hears of the games: the shell hands them to the
+/// game mode and turns it at its next step after the nudge, with Do not
+/// disturb and staying awake, and turns all three off as the last game
+/// ends.
 #[test]
 fn a_game_turns_it_on_at_the_next_step_and_its_end_off() {
     let mut shell = shell_on_dp1(SHIPPED);
-    gamemode::games(Some(1), vec!["Cyberpunk2077".into()]);
+    gamemoded::pretend_games(1, vec!["Cyberpunk2077".into()]);
     assert!(!gamemode::on(), "until the step");
     shell.to_redraw();
     assert_eq!(gamemode::by(), Some(gamemode::By::Games));
     assert!(quiet() && shell.awake());
-    gamemode::games(Some(0), Vec::new());
+    gamemoded::pretend_games(0, Vec::new());
     shell.to_redraw();
     assert!(!gamemode::on());
     assert!(!quiet() && !shell.awake());
+}
+
+/// While its games turn the game mode on, by the first monitor's
+/// settings, and otherwise while a panel that switches the power mode
+/// shows, whose governor GameMode sets.
+#[test]
+fn gamemoded_is_followed_while_its_games_or_the_power_mode_s_panel_want_it() {
+    powermode::stand_in();
+    let mut shell = shell_on_dp1(SHIPPED);
+    shell.to_redraw();
+    assert!(gamemoded::followed(), "for its games");
+    let mut shell = shell_on_dp1("return { gamemode = { games = false } }");
+    shell.to_redraw();
+    assert!(!gamemoded::followed());
+    assert_eq!(shell.message("powermode open").text, "ok");
+    shell.to_redraw();
+    assert!(gamemoded::followed(), "for the panel");
+    play(&mut shell, 1.0);
+    shell.message("powermode close");
+    play(&mut shell, 1.5);
+    shell.to_redraw();
+    assert!(!gamemoded::followed());
 }
 
 /// As a saved file changes it, while the game mode is on: staying awake
@@ -164,6 +188,25 @@ fn reapply_sets_the_game_values_again_over_hyprland_s_new_ones() {
     shell.message("gamemode off");
     assert!(until(|| rounding() == Some(Value::Int(20))));
     assert_eq!(hyprland.option("general:border_size"), Some(Value::Int(2)));
+}
+
+/// Hyprland read its settings again, which set its looks back to its
+/// config's: the shell's next step after the event sets the game mode's
+/// over them again, and the reload's are the ones put back.
+#[test]
+fn a_reload_of_hyprland_while_on_sets_the_looks_again() {
+    hyprland::stand_in(Desktop::sample());
+    let hyprland = Answering::new(false, &[("decoration:rounding", Value::Int(10))]);
+    let mut shell = shell_on_dp1(SHIPPED);
+    shell.message("gamemode on");
+    let rounding = || hyprland.option("decoration:rounding");
+    assert!(until(|| rounding() == Some(Value::Int(0))));
+    hyprland.set("decoration:rounding", Value::Int(20));
+    crate::hyprland::post("configreloaded>>");
+    shell.to_redraw();
+    assert!(until(|| rounding() == Some(Value::Int(0))));
+    shell.message("gamemode off");
+    assert!(until(|| rounding() == Some(Value::Int(20))));
 }
 
 /// Each in a process group of its own, which a terminal's hang-up of

@@ -5,6 +5,7 @@
 
 pub mod about;
 pub mod args;
+mod bus;
 pub mod changes;
 pub mod children;
 mod chooser;
@@ -13,6 +14,7 @@ mod desktop;
 pub mod fonts;
 pub mod frame;
 pub mod gamemode;
+mod gamemoded;
 pub mod hang;
 pub mod hud;
 pub mod hyprland;

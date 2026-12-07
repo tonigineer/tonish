@@ -123,7 +123,7 @@ impl Shell {
 
     fn follow_readers(&mut self) {
         use crate::widgets::{
-            bluetooth, brightness, network, notifications, nzxt, powermode, sound, tray, updates,
+            bluetooth, brightness, network, notifications, nzxt, sound, tray, updates,
         };
         crate::widgets::net::follow(self.traffic());
         let system = self.wanting("system").map(|m| &m.config.system);
@@ -160,7 +160,7 @@ impl Shell {
             _ => nzxt::Want::Nothing,
         });
         self.follow_power_mode();
-        powermode::follow_games(first.is_some_and(|m| m.config.gamemode.games));
+        self.follow_gamemoded();
         tray::follow(self.wanting(tray::NAME).is_some());
         // Every monitor, whether a bar holds the widget or not, as a message
         // opens the panel on any.
@@ -190,6 +190,14 @@ impl Shell {
         let widgets = [powermode::NAME, nzxt::NAME];
         let wanted = widgets.iter().any(|name| self.wanting(name).is_some());
         powermode::follow(wanted || nzxt::found());
+    }
+
+    /// Follows GameMode while its games turn the game mode on, by the first
+    /// monitor's settings, as the game mode follows them, or while a panel
+    /// that switches the power mode shows, whose governor GameMode sets.
+    fn follow_gamemoded(&self) {
+        let games = self.gamemode_settings().is_some_and(|c| c.games);
+        crate::gamemoded::follow(games || self.powermode_followed);
     }
 
     /// The traffic's settings of the first monitor whose bar holds the
@@ -250,7 +258,12 @@ impl Shell {
         let shows = self.panel_shows(powermode::NAME) || self.panel_shows(nzxt::NAME);
         if shows != self.powermode_followed {
             self.powermode_followed = shows;
-            powermode::follow_panel(shows);
+            // GameMode changes the governor only as games start and quit,
+            // which a closed panel needn't hear of: it reads it as it opens.
+            if shows {
+                powermode::reread_governor();
+            }
+            self.follow_gamemoded();
         }
     }
 

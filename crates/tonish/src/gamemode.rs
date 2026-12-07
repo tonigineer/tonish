@@ -15,9 +15,9 @@
 //!
 //! A game GameMode runs turns it on, where `gamemode.games` says so, and
 //! the end of the last game turns it off again, unless the user turned it
-//! on. The thread that follows GameMode tells of the games, and the shell
-//! turns it on or off after the nudge, as it does for the user, since Do
-//! not disturb is the shell's.
+//! on. The shell hands on the games that GameMode's follower
+//! (`gamemoded.rs`) heard of, and turns it on or off after the nudge, as it
+//! does for the user, since Do not disturb is the shell's.
 //!
 //! A switch of the power mode by hand ends the daemon's every hold, after
 //! which the game mode stays on for the rest: the user changed the mode
@@ -189,9 +189,9 @@ pub(crate) fn wanted() -> Option<bool> {
     lock(&STATE).wanted.take()
 }
 
-/// GameMode runs `count` games, as the thread that follows it tells, and
-/// the game mode turns as they want, as the shell turns it after the
-/// nudge, for the tests that leave the shell out.
+/// GameMode runs `count` games, as the shell hands them on, and the game
+/// mode turns as they want, as the shell turns it after the nudge, for the
+/// tests that leave the shell out.
 #[cfg(test)]
 pub(crate) fn run_games(count: i32) {
     games(Some(count), vec!["Cyberpunk2077".into(); count as usize]);

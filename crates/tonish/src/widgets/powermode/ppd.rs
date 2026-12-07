@@ -6,7 +6,7 @@
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Condvar, Mutex, OnceLock, mpsc};
+use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
 use tracing::{debug, info, warn};
@@ -14,8 +14,9 @@ use zbus::MatchRule;
 use zbus::blocking::{Connection, MessageIterator, Proxy};
 use zbus::zvariant::{DeserializeDict, Type, Value};
 
+use crate::bus::{Daemon, Follower};
 use crate::icons::symbols::Symbol;
-use crate::sync::{self, lock, wait};
+use crate::sync::{self, lock};
 
 /// Where the daemon answers: its name on the bus, which names its interface
 /// too, and its object.
@@ -144,21 +145,17 @@ pub(super) struct Hold {
 /// None until first read; then what was read, or why nothing could be.
 static SERVICE: Mutex<Option<Result<Service, String>>> = Mutex::new(None);
 static CHANGED: AtomicBool = AtomicBool::new(false);
-/// Whether the thread runs: it ends where it cannot reach the bus, and
-/// starts again when the widget is next wanted.
-static RUNNING: AtomicBool = AtomicBool::new(false);
-static CONNECTION: OnceLock<Connection> = OnceLock::new();
-static WAITING: Mutex<Waiting> = Mutex::new(Waiting {
-    dirty: false,
-    wanted: false,
+static FOLLOWER: Follower = Follower::new(Daemon {
+    name: "power-profiles-daemon",
+    thread: "powermode",
+    first: refresh,
+    read: refresh,
+    signals,
+    unreachable,
 });
-static WAKE: Condvar = Condvar::new();
 /// Whether the log has said the daemon is missing, which a machine without
 /// it would otherwise hear at every read.
 static SAID_MISSING: AtomicBool = AtomicBool::new(false);
-/// Whether the log has said the bus can't be reached, which every start of
-/// the thread would otherwise say again.
-static SAID_UNREACHABLE: AtomicBool = AtomicBool::new(false);
 /// What the daemon refused of the switches the panel asked for since it
 /// opened. The daemon signals nothing then, so that without it a press
 /// would seem to do nothing at all.
@@ -169,13 +166,6 @@ static REFUSED: Mutex<Refused> = Mutex::new(Refused {
 /// Whether a switch the panel asked for waits for the daemon's answer,
 /// which the panel's knob waits at the mode asked for while it does.
 static ASKING: AtomicBool = AtomicBool::new(false);
-
-/// What the thread waits for: a change the daemon signalled, which it reads
-/// only while the widget is wanted.
-struct Waiting {
-    dirty: bool,
-    wanted: bool,
-}
 
 struct Refused {
     /// Why the last switch was refused, until the next one.
@@ -249,30 +239,14 @@ pub(super) fn read_as(service: Result<Service, String>) {
 /// starts.
 #[cfg(test)]
 pub(crate) fn followed() -> bool {
-    lock(&WAITING).wanted
+    FOLLOWER.wanted()
 }
 
 /// Follows the daemon while `wanted`, as while a bar holds the widget, its
 /// panel shows without one, or NZXT devices found follow its mode's preset,
-/// from the first time it is. While it isn't, the thread rests; it keeps its
-/// connection, whose signals it reads all at once when it is wanted again.
-/// A connection that failed is tried again then.
+/// as [`Follower::follow`] does.
 pub(crate) fn follow(wanted: bool) {
-    let running = RUNNING.load(Ordering::SeqCst);
-    {
-        let mut w = lock(&WAITING);
-        w.dirty |= wanted && !w.wanted && running;
-        w.wanted = wanted;
-    }
-    WAKE.notify_one();
-    if wanted && !RUNNING.swap(true, Ordering::SeqCst) {
-        start();
-    }
-}
-
-fn signalled() {
-    lock(&WAITING).dirty = true;
-    WAKE.notify_one();
+    FOLLOWER.follow(wanted);
 }
 
 /// Whether it changed since this was last asked, which the shell asks
@@ -281,74 +255,26 @@ pub(crate) fn changed() -> bool {
     CHANGED.swap(false, Ordering::Relaxed)
 }
 
-/// Tests draw the widget without the machine's daemon. A check at run time
-/// rather than another `start` for them, which would leave the rest unused
-/// in their build.
-fn start() {
-    if cfg!(test) {
-        return;
-    }
-    sync::spawn("powermode", "following the power mode", || {
-        let c = match Connection::system() {
-            Ok(c) => c,
-            Err(e) => return unreachable(e),
-        };
-        let _ = CONNECTION.set(c.clone());
-        refresh(&c);
-        // Where the daemon answered, so that only its own signals count; the
-        // newer name where none did, which a daemon started later takes.
-        let address = match service() {
-            Some(Ok(s)) => s.address,
-            _ => ADDRESSES[0],
-        };
-        let listener = c.clone();
-        sync::spawn("powermode signals", "the power mode's changes", move || {
-            let rule = MatchRule::builder()
-                .msg_type(zbus::message::Type::Signal)
-                .sender(address.name)
-                .and_then(|b| b.path(address.path))
-                .map(|b| b.build());
-            let messages =
-                rule.and_then(|rule| MessageIterator::for_match_rule(rule, &listener, Some(64)));
-            let messages = match messages {
-                Ok(m) => m,
-                Err(e) => {
-                    warn!("cannot follow the power mode's changes: {e}");
-                    return;
-                }
-            };
-            for _ in messages {
-                signalled();
-            }
-        });
-        loop {
-            let mut w = lock(&WAITING);
-            while !(w.dirty && w.wanted) {
-                w = wait(&WAKE, w, None);
-            }
-            w.dirty = false;
-            drop(w);
-            // A change comes as several signals: one read for them all.
-            std::thread::sleep(Duration::from_millis(120));
-            lock(&WAITING).dirty = false;
-            refresh(&c);
-        }
-    });
+/// The daemon's signals: where it answered, so that only its own count; the
+/// newer name where none did, which a daemon started later takes.
+fn signals() -> zbus::Result<MatchRule<'static>> {
+    let address = match service() {
+        Some(Ok(s)) => s.address,
+        _ => ADDRESSES[0],
+    };
+    MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(address.name)
+        .and_then(|b| b.path(address.path))
+        .map(|b| b.build())
 }
 
-/// The bus can't be reached: the thread ends, for the next `follow(true)`
-/// to start it again. The shell calls `follow` at every change the NZXT
-/// thread tells it of, and each start fails alike: only a new error draws
-/// the widget again, since the shell has the NZXT thread look for its
-/// devices at every change of the power mode.
-pub(super) fn unreachable(e: impl std::fmt::Display) {
-    if SAID_UNREACHABLE.swap(true, Ordering::Relaxed) {
-        debug!("power mode unavailable, no system bus: {e}");
-    } else {
-        warn!("power mode unavailable, no system bus: {e}");
-    }
-    RUNNING.store(false, Ordering::SeqCst);
-    let read = Err(format!("cannot reach the system bus: {e}"));
+/// Only a new error draws the widget again: the shell calls `follow` at
+/// every change the NZXT thread tells it of, and each start of the thread
+/// fails alike, while the shell has the NZXT thread look for its devices
+/// at every change of the power mode.
+pub(super) fn unreachable(why: &str) {
+    let read = Err(why.to_owned());
     let mut kept = lock(&SERVICE);
     if kept.as_ref() != Some(&read) {
         *kept = Some(read);
@@ -521,7 +447,7 @@ fn write(c: &Connection, address: Address, property: &str, value: Value) -> zbus
 /// back as its signals. Returns whether it went, which it doesn't before
 /// the thread has reached the bus.
 fn act(what: &'static str, f: impl FnOnce(&Connection) + Send + 'static) -> bool {
-    let Some(c) = CONNECTION.get().cloned() else {
+    let Some(c) = FOLLOWER.connection() else {
         return false;
     };
     sync::spawn("powermode act", what, move || f(&c));
@@ -676,8 +602,8 @@ fn connection() -> Result<Connection, String> {
     if cfg!(test) {
         return Err("the tests reach no system bus".into());
     }
-    match CONNECTION.get() {
-        Some(c) => Ok(c.clone()),
+    match FOLLOWER.connection() {
+        Some(c) => Ok(c),
         None => Connection::system().map_err(|e| format!("cannot reach the system bus: {e}")),
     }
 }
@@ -759,7 +685,7 @@ pub(crate) fn hold(
     let c = Connection::system().map_err(|e| format!("cannot reach the system bus: {e}"))?;
     // Followed before the hold is asked for, so that a release straight
     // after it can't slip by. One iterator over every message, with the
-    // rule added apart, as `governor.rs` does: an iterator for the rule
+    // rule added apart, as `gamemoded.rs` does: an iterator for the rule
     // would remove it as it drops, from a connection closed by then, which
     // zbus warns of.
     let messages = MessageIterator::from(&c);

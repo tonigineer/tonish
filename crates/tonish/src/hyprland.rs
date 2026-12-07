@@ -253,6 +253,7 @@ static DESKTOP: Mutex<Option<Desktop>> = Mutex::new(None);
 /// by their addresses without "0x".
 static URGENT: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static CHANGED: AtomicBool = AtomicBool::new(false);
+static RELOADED: AtomicBool = AtomicBool::new(false);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 /// The monitor Hyprland has the focus on, by its connector's name.
@@ -290,6 +291,20 @@ pub fn stand_in(desktop: Desktop) {
 /// asks after each nudge, to draw the workspaces again.
 pub fn changed() -> bool {
     CHANGED.swap(false, Ordering::Relaxed)
+}
+
+/// Whether Hyprland read its settings again since this was last asked,
+/// which sets its looks back to what its config says. The shell asks after
+/// each nudge, for the game mode to set its own looks over them again.
+pub fn reloaded() -> bool {
+    RELOADED.swap(false, Ordering::Relaxed)
+}
+
+/// Event `line`, as Hyprland's socket would post it, for the tests, whose
+/// Hyprland posts nothing.
+#[cfg(test)]
+pub(crate) fn post(line: &str) {
+    take(line);
 }
 
 /// Counts the changes, so that each bar's widget can tell whether it drew
@@ -424,8 +439,8 @@ fn follow(dir: &Path, events: UnixStream) {
 }
 
 /// Whether event `line` asks for a read, after noting a window's call for
-/// attention, or that one was looked at, and having the game mode set its
-/// values again over those a reload of Hyprland's settings set back.
+/// attention, that one was looked at, or that Hyprland read its settings
+/// again.
 fn take(line: &str) -> bool {
     let (event, data) = line.trim_end().split_once(">>").unwrap_or((line, ""));
     let address = data
@@ -441,7 +456,10 @@ fn take(line: &str) -> bool {
             }
         }
         "activewindowv2" => lock(&URGENT).retain(|a| a != address),
-        "configreloaded" => crate::gamemode::hyprland_reloaded(),
+        "configreloaded" => {
+            RELOADED.store(true, Ordering::Relaxed);
+            engine::nudge();
+        }
         _ => {}
     }
     EVENTS.contains(&event)
@@ -1395,6 +1413,16 @@ mod tests {
     #[test]
     fn a_reload_of_hyprland_s_settings_reads_the_desktop_again() {
         assert!(take("configreloaded>>\n"));
+    }
+
+    /// For the game mode, which the shell hands it to after the nudge.
+    #[test]
+    fn a_reload_of_hyprland_s_settings_is_told_to_the_shell_once() {
+        take("activewindowv2>>55d1c8d8a1f0\n");
+        assert!(!reloaded(), "not for another event");
+        take("configreloaded>>\n");
+        assert!(reloaded());
+        assert!(!reloaded(), "once");
     }
 
     // ── Options ──────────────────────────────────────────────────────────────

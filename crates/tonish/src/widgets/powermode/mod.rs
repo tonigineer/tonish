@@ -36,10 +36,7 @@ use crate::fonts::Family;
 use crate::icons::symbols::{Symbol, Symbols};
 use crate::motion::{Spring, smoothstep};
 use governor::Governor;
-pub(crate) use governor::follow as follow_panel;
-pub(crate) use governor::follow_games;
-#[cfg(test)]
-pub(crate) use governor::followed as panel_followed;
+pub(crate) use governor::reread as reread_governor;
 pub use ppd::Mode;
 #[cfg(test)]
 pub(crate) use ppd::followed;

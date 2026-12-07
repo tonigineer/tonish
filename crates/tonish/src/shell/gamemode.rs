@@ -11,7 +11,8 @@ use crate::config::GamemodeSettings;
 use crate::gamemode::{self, By};
 use crate::ipc::{GamemodeAction, NotificationAction, Switch};
 use crate::widgets::gamemode as widget;
-use crate::widgets::nzxt;
+use crate::widgets::{nzxt, powermode};
+use crate::{gamemoded, hyprland};
 
 impl Shell {
     /// The answer to a message to the game mode: whether it is on, that it
@@ -100,10 +101,20 @@ impl Shell {
         self.gamemode_changed();
     }
 
-    /// Asked after every batch of events: GameMode's games turn the game
-    /// mode on or off, as they asked, without waiting for
-    /// power-profiles-daemon, which a frame shouldn't.
+    /// Asked after every batch of events: what GameMode and Hyprland said
+    /// goes to the power mode's governor and the game mode, and GameMode's
+    /// games turn the game mode on or off, as they asked, without waiting
+    /// for power-profiles-daemon, which a frame shouldn't.
     pub(super) fn step_gamemode(&mut self) {
+        if gamemoded::signalled() {
+            powermode::reread_governor();
+        }
+        for (count, names) in gamemoded::games() {
+            gamemode::games(count, names);
+        }
+        if hyprland::reloaded() {
+            gamemode::hyprland_reloaded();
+        }
         if let Some(on) = gamemode::wanted() {
             self.turn_gamemode(on, By::Games);
         }
@@ -113,7 +124,7 @@ impl Shell {
     }
 
     /// The first monitor's game mode settings, the ones it follows.
-    fn gamemode_settings(&self) -> Option<&GamemodeSettings> {
+    pub(super) fn gamemode_settings(&self) -> Option<&GamemodeSettings> {
         let first = self.monitors.keys().min_by_key(|id| id.0)?;
         Some(&self.monitors[first].config.gamemode)
     }
