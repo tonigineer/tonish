@@ -144,7 +144,7 @@ impl Fill {
                     // what Rim's window shows.
                     Some(w) => scene.push(
                         Liquid {
-                            bounds: crate::hang::grown(shape.bounds, edge.side, false, 2.0 * w),
+                            bounds: crate::hang::around(shape.bounds, 2.0 * w),
                             ..shape
                         }
                         .outline(w, color),

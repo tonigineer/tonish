@@ -20,7 +20,7 @@ use crate::hang::Edges;
 use crate::hyprland::Columns;
 use crate::landing;
 use crate::liquid::Edge;
-use crate::liquid::badge::{Badge, into_edge};
+use crate::liquid::badge::{self, Badge};
 use crate::motion::{Spring, smoothstep};
 use crate::widgets::Pen;
 use crate::widgets::hover::DROP_TEXT;
@@ -191,13 +191,10 @@ impl Look {
     /// it included.
     pub(crate) fn size(&self) -> (f32, f32) {
         let b = self.edges.border;
-        (self.length() + 2.0 * self.beside(), self.depth() + b)
-    }
-
-    /// How far past its sides along the bar it takes room: its line, and
-    /// the concave corners that curve out of the line's outside.
-    fn beside(&self) -> f32 {
-        self.edges.border + self.edges.inverse_radius
+        (
+            self.length() + 2.0 * badge::beside(&self.edges),
+            self.depth() + b,
+        )
     }
 }
 
@@ -239,7 +236,7 @@ impl Hang {
     /// they join.
     fn surface_box(&self, look: &Look) -> [Point; 2] {
         let (a0, a1) = self.ends(look);
-        let (inv, b) = (look.beside(), look.edges.border);
+        let (inv, b) = (badge::beside(&look.edges), look.edges.border);
         let rect = (self.edge).rect((a0 - inv, -self.edge.overlap), (a1 + inv, look.depth() + b));
         landing::covering(rect, look.zoom)
     }
@@ -307,16 +304,9 @@ pub(crate) fn draw(
     let (a0, a1) = hang.ends(look);
     let grow = tab.spring.value;
     let deep = look.depth() * grow.max(0.0);
-    let (radius, line) = (look.edges.radii[0], look.edges.border);
-    let out = deep + line.min(deep);
-    let badge = Badge {
-        along: (a0 - line, a1 + line),
-        across: (-into_edge(radius, line), out),
-        radius,
-        blend: look.edges.inverse_radius.min(out),
-    };
+    let badge = Badge::lined(&look.edges, (a0, a1), 0.0, deep);
     let outline = look.edges.line_color(pen.theme);
-    badge.draw(scene, edge, line, -edge.overlap, fill, outline);
+    badge.draw(scene, edge, look.edges.border, -edge.overlap, fill, outline);
     let fade = smoothstep(DROP_TEXT.0, DROP_TEXT.1, grow);
     if fade <= 0.0 {
         return;

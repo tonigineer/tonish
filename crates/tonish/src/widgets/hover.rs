@@ -19,7 +19,7 @@ use crate::fonts::{Family, Fonts};
 use crate::hang::Edges;
 use crate::icons::symbols::Symbol;
 use crate::liquid::Edge;
-use crate::liquid::badge::{Badge, into_edge, underline};
+use crate::liquid::badge::{self, Badge, into_edge, underline};
 use crate::motion::smoothstep;
 use crate::theme::Theme;
 
@@ -356,8 +356,7 @@ fn edges(look: &HoverLook, bar: Edges) -> Edges {
 /// that curve out of the line's outside. The shell hangs it no nearer the
 /// bar's ends.
 pub(crate) fn beside(look: &HoverLook, bar: Edges, depth: f32, side: Side) -> f32 {
-    let e = edges(look, bar).fit(depth, side).outside();
-    e.border + e.inverse_radius
+    badge::beside(&edges(look, bar).fit(depth, side).outside())
 }
 
 /// The hover `h` on its badge, which hangs from `edge` and holds `rest` at
@@ -385,13 +384,13 @@ pub(crate) fn draw_badge(
 ) {
     let t = pen.theme.clone();
     let [a, b] = rest.map(|p| edge.local((p.x, p.y)));
-    let (start, end) = (a.0.min(b.0), a.0.max(b.0));
+    let holds = (a.0.min(b.0), a.0.max(b.0));
     let (near, depth) = (a.1.min(b.1), (a.1 - b.1).abs());
     // The whole shape, its line round what it holds, as a panel's card's.
     let e = edges(look, bar).fit(depth, edge.side).outside();
     let (radius, line) = (e.radii[0], e.border);
     let outline = e.line_color(&t);
-    let (start, end) = (start - line, end + line);
+    let (start, end) = (holds.0 - line, holds.1 + line);
     let room = (start - edge.straight.0).min(edge.straight.1 - end);
     let curves = e.inverse_radius.min(room).max(0.0);
     let into = into_edge(radius, line);
@@ -406,16 +405,12 @@ pub(crate) fn draw_badge(
             // them be without the round union bridging its far side to the
             // edge, so that they go back in with the box and never ahead
             // of it.
-            // Its line no wider than it is deep, so that nothing shows past
-            // the bar's line before it has depth.
             let deep = depth * grow.max(0.0);
-            let out = deep + line.min(deep);
-            let badge = Badge {
-                along: (start, end),
-                across: (near - into, near + out),
-                radius,
-                blend: curves.min(out),
+            let e = Edges {
+                inverse_radius: curves,
+                ..e
             };
+            let badge = Badge::lined(&e, holds, near, deep);
             badge.draw(scene, edge, line, cover, fill, outline);
             let shows = edge.rect((start + line, near), (end - line, near + deep));
             (shows, rest, smoothstep(DROP_TEXT.0, DROP_TEXT.1, grow))

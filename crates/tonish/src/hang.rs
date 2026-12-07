@@ -76,10 +76,7 @@ pub fn line_color(paint: Paint, t: &Theme) -> Rgba {
 /// edge: grown by the line's width `by` on every side, but on its edge where
 /// it `hangs`, which its concave corners curve out of.
 pub fn grown([p0, p1]: [Point; 2], side: Side, hangs: bool, by: f32) -> [Point; 2] {
-    let (mut q0, mut q1) = (
-        Point::new(p0.x - by, p0.y - by),
-        Point::new(p1.x + by, p1.y + by),
-    );
+    let [mut q0, mut q1] = around([p0, p1], by);
     if hangs {
         match side {
             Side::Below => q0.y = p0.y,
@@ -89,6 +86,15 @@ pub fn grown([p0, p1]: [Point; 2], side: Side, hangs: bool, by: f32) -> [Point; 
         }
     }
     [q0, q1]
+}
+
+/// As [`grown`], for a shape that hangs from nothing: `[p0, p1]` grown by
+/// `by` on every side.
+pub fn around([p0, p1]: [Point; 2], by: f32) -> [Point; 2] {
+    [
+        Point::new(p0.x - by, p0.y - by),
+        Point::new(p1.x + by, p1.y + by),
+    ]
 }
 
 /// Which of a rectangle's corners, in the order of [`Edges::radii`], lie on

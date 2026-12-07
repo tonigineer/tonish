@@ -26,7 +26,7 @@ use crate::icons::symbols::Symbol;
 use crate::icons::{self, Icon};
 use crate::landing;
 use crate::liquid::Edge;
-use crate::liquid::badge::{Badge, into_edge};
+use crate::liquid::badge::{self, Badge, into_edge};
 use crate::motion::{Spring, smoothstep};
 use crate::units::ago;
 use crate::widgets::hover::DROP_TEXT;
@@ -122,11 +122,22 @@ impl Look {
         self.g(self.across)
     }
 
-    /// How far past its sides along the bar it takes room: its line, which
-    /// lies outside its sections, and the concave corners that curve out
-    /// of the line's outside, keeping their centres.
+    /// Its corners and line round what it holds, uncut: a column only a few
+    /// pixels out has them cut to its depth ([`Hang::edges`]).
+    fn edges(&self) -> Edges {
+        Edges {
+            radii: [self.radius; 4],
+            inverse_radius: self.inverse,
+            border: self.border,
+            border_color: self.border_color,
+        }
+    }
+
+    /// How far past its sides along the bar it takes room, as
+    /// [`badge::beside`] has it, with its concave corners as large as they
+    /// get.
     fn beside(&self) -> f32 {
-        self.inverse.max(self.border)
+        badge::beside(&self.edges().outside())
     }
 }
 
@@ -668,13 +679,7 @@ impl Hang {
     /// rather than to its width across, which is whole from the start, so
     /// that it comes out of nothing there too.
     fn edges(&self, look: &Look, deep: f32) -> Edges {
-        Edges {
-            radii: [look.radius; 4],
-            inverse_radius: look.inverse,
-            border: look.border,
-            border_color: look.border_color,
-        }
-        .fit(deep, self.edge.side)
+        look.edges().fit(deep, self.edge.side)
     }
 
     /// The badge `deep` down its stack, its line round its sections, with
@@ -683,16 +688,14 @@ impl Hang {
     /// past the bar's line before a section has come out.
     fn badge(&self, look: &Look, deep: f32, e: &Edges) -> Badge {
         let (s, w, b) = (self.start, look.width(), e.border);
-        let into = into_edge(e.radii[0], b);
-        let out = deep + b.min(deep);
-        let (along, across) = if self.flat() {
-            ((s - b, s + w + b), (-into, out))
-        } else {
-            ((s - b, s + out), (-into, w + b))
-        };
+        if self.flat() {
+            return Badge::lined(e, (s, s + w), 0.0, deep);
+        }
+        // Down a side bar, it comes out along the bar rather than across.
+        let out = badge::out(deep, b);
         Badge {
-            along,
-            across,
+            along: (s - b, s + out),
+            across: (-into_edge(e.radii[0], b), w + b),
             radius: e.radii[0],
             blend: e.inverse_radius,
         }
@@ -940,7 +943,7 @@ pub(crate) fn draw_hung(
         // Touching no edge, it has its line all round, as a pinned panel has.
         let rect = hang.stack(look, 0.0, deep);
         let side = hang.edge.side;
-        let grown = crate::hang::grown(rect, side, false, e.border);
+        let grown = crate::hang::around(rect, e.border);
         crate::hang::draw(scene, grown, side, false, e, 0.0, fill, outline);
         Fill::Box {
             rect,

@@ -51,10 +51,7 @@ fn goo(
         .panel
         .radius
         .map(|r| (r * s).min((p1.x - p0.x).min(p1.y - p0.y) / 2.0) + b);
-    let (p0, p1) = (
-        Point::new(p0.x - b, p0.y - b),
-        Point::new(p1.x + b, p1.y + b),
-    );
+    let [p0, p1] = crate::hang::around(card, b);
     let into = largest(radii) + b + 1.0;
     let curve = (c.panel.inverse_radius * s - b).max(0.0);
     let blend = curve * (1.0 - smoothstep(-into, 0.0, p0.y - edge));

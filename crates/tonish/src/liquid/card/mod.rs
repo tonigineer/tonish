@@ -536,12 +536,8 @@ impl Card {
     }
 
     /// `[p0, p1]`, what it holds, grown by its line.
-    pub(super) fn lined(&self, [p0, p1]: [Point; 2]) -> [Point; 2] {
-        let b = self.border;
-        [
-            Point::new(p0.x - b, p0.y - b),
-            Point::new(p1.x + b, p1.y + b),
-        ]
+    pub(super) fn lined(&self, rect: [Point; 2]) -> [Point; 2] {
+        crate::hang::around(rect, self.border)
     }
 
     /// Advances everything by `dt` seconds, and sees the neck break or

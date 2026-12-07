@@ -21,7 +21,7 @@ use crate::config::{Animation, Config, IndicatorPlace, LineEdge, Motion, Paint, 
 use crate::fonts::{Family, Fonts};
 use crate::hang::Edges;
 use crate::liquid::Edge;
-use crate::liquid::badge::{Badge, into_edge};
+use crate::liquid::badge::{self, Badge};
 use crate::motion::{Spring, smoothstep};
 use crate::theme::Theme;
 use crate::units::volume;
@@ -672,8 +672,7 @@ impl Look {
     /// corners as large as they get, without the fonts that [`Look::hung`]
     /// needs for the depth they are cut to: at least as long as it hangs.
     pub(crate) fn most_hung(&self) -> f32 {
-        let e = self.edges.outside();
-        self.length() + 2.0 * (e.border + e.inverse_radius)
+        self.length() + 2.0 * badge::beside(&self.edges.outside())
     }
 
     /// The whole shape's corners, its line round the box, cut to the box's
@@ -683,11 +682,9 @@ impl Look {
     }
 
     /// How far past the box's ends along the edge a box `depth` deep takes
-    /// room: its line, and the concave corners that curve out of the line's
-    /// outside.
+    /// room, as [`badge::beside`] has it.
     fn beside(&self, depth: f32) -> f32 {
-        let e = self.fitted(depth);
-        e.border + e.inverse_radius
+        badge::beside(&self.fitted(depth))
     }
 
     /// How long a box `columns` large is along its edge with its line and
@@ -999,9 +996,9 @@ pub(crate) fn pressable(showing: &Showing, look: &Look, edge: &Edge, at: (f32, f
 pub(crate) fn bounds(showing: &Showing, look: &Look, edge: &Edge) -> [Point; 2] {
     let c = Columns::new(look, showing.columns, edge);
     let deep = c.depth * showing.spring.value.clamp(0.0, 1.0);
-    let b = c.edges.border;
-    let out = deep + b.min(deep);
-    c.edge.rect((c.along.0 - b, 0.0), (c.along.1 + b, out))
+    let badge = Badge::lined(&c.edges, c.along, 0.0, deep);
+    c.edge
+        .rect((badge.along.0, 0.0), (badge.along.1, badge.across.1))
 }
 
 /// Whether `at` is on the levels' box as far as it has come out of `edge`.
@@ -1105,15 +1102,9 @@ fn draw_columns(
     let c = Columns::new(look, showing.columns, edge);
     let grow = showing.spring.value;
     let deep = c.depth * grow.max(0.0);
-    let (radius, line) = (c.edges.radii[0], c.edges.border);
+    let line = c.edges.border;
     let fill = look.frame.map_or(t.surface, |f| t.or_surface(f));
-    let out = deep + line.min(deep);
-    let badge = Badge {
-        along: (c.along.0 - line, c.along.1 + line),
-        across: (-into_edge(radius, line), out),
-        radius,
-        blend: c.edges.inverse_radius.min(out),
-    };
+    let badge = Badge::lined(&c.edges, c.along, 0.0, deep);
     // Its own line runs on into the frame's or the card's: without one, theirs
     // stopped where the indicator met them.
     badge.draw(

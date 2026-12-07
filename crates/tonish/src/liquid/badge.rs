@@ -5,7 +5,7 @@
 use renderer::{Liquid, Rgba, RoundedRect, Scene};
 
 use super::Edge;
-use crate::hang;
+use crate::hang::{self, Edges};
 
 /// A badge's box, along and across its edge, rounded `radius`, and the
 /// radius of the concave corners that join it to the edge.
@@ -18,6 +18,24 @@ pub(crate) struct Badge {
 }
 
 impl Badge {
+    /// The badge round what lies from `along.0` to `along.1` along its edge
+    /// and `deep` out of it, from `near` across it, with the corners `e` of
+    /// the whole shape ([`Edges::outside`]): its line round it, and its
+    /// concave corners as large as `e` has them. Both are cut to how far it
+    /// has come out, the line on its far side no wider than it is deep and
+    /// the concave corners no larger than it reaches, so that nothing shows
+    /// past the line of what it hangs from before it has depth.
+    pub fn lined(e: &Edges, along: (f32, f32), near: f32, deep: f32) -> Badge {
+        let (radius, line) = (e.radii[0], e.border);
+        let out = out(deep, line);
+        Badge {
+            along: (along.0 - line, along.1 + line),
+            across: (near - into_edge(radius, line), near + out),
+            radius,
+            blend: e.inverse_radius.min(out),
+        }
+    }
+
     /// The badge as one shape with its edge, as a panel's card is with the
     /// bar's (`liquid::draw`): its concave corners are arcs of that shape,
     /// so they go wherever the box goes, and no seam shows where they meet
@@ -92,6 +110,23 @@ impl Badge {
             blend: self.blend,
         }
     }
+}
+
+/// How far a badge `deep` out of its edge reaches with its line `line`
+/// wide: the line on its far side is no wider than the badge is deep, so
+/// that nothing shows past the line of what it hangs from before it has
+/// depth.
+pub(crate) fn out(deep: f32, line: f32) -> f32 {
+    deep + line.min(deep)
+}
+
+/// How far past its sides along its edge a badge whose whole shape has the
+/// corners `e` ([`Edges::outside`]) takes room: its line, and the concave
+/// corners that curve out of the line's outside. Whatever hangs a badge
+/// keeps it this far from the ends of its edge's straight part, where the
+/// concave corners have room.
+pub(crate) fn beside(e: &Edges) -> f32 {
+    e.border + e.inverse_radius
 }
 
 /// How deep a badge rounded `radius`, with a line `line` wide, reaches into
