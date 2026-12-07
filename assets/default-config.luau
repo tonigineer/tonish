@@ -44,6 +44,24 @@ local settings: Settings = {
     -- "#rrggbbaa" with its opacity.
     border_color = "scheme",
 
+    -- The shadow under the bar and every panel, one for all of them, so
+    -- that a panel's matches the bar it opens from.
+    shadow = {
+        -- How dark it is at its darkest, from 0, none, to 1.
+        strength = 0.35,
+
+        -- How wide its edge fades, in pixels, from 0, a sharp edge, to 32.
+        softness = 14,
+
+        -- The way it falls, in degrees: 0 straight down, 90 to the right,
+        -- -90 to the left and 180 up, from -180 to 180. One way for the bar
+        -- and every panel, as one light would cast them.
+        direction = 0,
+
+        -- How far it falls that way, in pixels, from 0 to 16.
+        distance = 4,
+    },
+
     -- The text on the bar and on every panel.
     font = {
         -- A family by the name fontconfig knows it by, such as "Inter", or

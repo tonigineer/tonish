@@ -150,6 +150,9 @@ pub(crate) struct Frame {
     pub(crate) scale: Scale,
     /// Physical pixels per one of the scene's, which are the app's.
     pub(crate) factor: f32,
+    /// The physical pixel the scene's origin is at, past a layer surface's
+    /// shade.
+    pub(crate) origin: (i32, i32),
     pub(crate) scene: Scene,
     /// The rest is for the log.
     pub(crate) monitor: String,
@@ -497,12 +500,13 @@ impl Gles {
         d.current(Some(window.surface))
             .map_err(|e| failed("cannot draw on the surface", e))?;
         let (w, h) = (size.0 as u32, size.1 as u32);
-        let (scale, shapes) = (frame.factor, &frame.scene.shapes);
-        let on = match self.gpu.draw(w, h, scale, shapes) {
+        let (scale, origin, shapes) = (frame.factor, frame.origin, &frame.scene.shapes);
+        let on = match self.gpu.draw_at(w, h, scale, origin, shapes) {
             Ok(()) => "gpu",
             Err(Unsupported) => {
                 self.pixels.resize((w * h * 4) as usize, 0);
-                renderer::cpu::draw(&mut self.pixels, w as usize, h as usize, scale, shapes);
+                let (pw, ph) = (w as usize, h as usize);
+                renderer::cpu::draw_at(&mut self.pixels, pw, ph, scale, origin, shapes);
                 self.gpu.draw_image(w, h, &self.pixels);
                 "cpu"
             }

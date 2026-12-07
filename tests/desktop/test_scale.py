@@ -37,10 +37,11 @@ def test_the_bar_is_drawn_at_its_monitors_fractional_scale(desktops, args):
         d.wait_for_gpu()
     at_one_and_a_half(d)
     d.wait_for_log("scale changed monitor=HEADLESS-2 surface=0 scale=1.5")
-    # As many pixels along it as the monitor has, and 44 × 1.5 across it,
-    # where drawn at 2 for sway to shrink it would be 5120 by 88.
+    # As many pixels along it as the monitor has, and across it 44 and the
+    # 11 of its shadow's band below it, 55 × 1.5 rounded, where drawn at 2
+    # for sway to shrink it would be 5120 by 110.
     on = "cpu" if args else "gpu"
-    assert wait_for(lambda: sizes(d, "0", on)[-1:] == [(3840, 66)]), d.logged()
+    assert wait_for(lambda: sizes(d, "0", on)[-1:] == [(3840, 83)]), d.logged()
     # Still 44 logical pixels high, both in the room it keeps and as it
     # shows, which only a viewport stretched over its logical size gives.
     assert wait_for(
@@ -105,10 +106,11 @@ def test_settings_open_before_a_change_of_scale_fill_their_room_after_it(desktop
 
 def test_the_scale_setting_grows_the_bar_and_the_settings(desktop):
     desktop.configure("return { scale = 1.5 }")
-    # The bar's 44 pixels take 66 logical ones, and the buffer twice that,
-    # at the monitors' own scale of 2.
+    # The bar's 44 pixels take 66 logical ones, and its shadow's band of 11
+    # below it 17, rounded; the buffer twice that, at the monitors' own
+    # scale of 2.
     desktop.wait_for_workspaces([(0, 66, 1920, 1014)] * 2)
-    assert wait_for(lambda: sizes(desktop, "0")[-1:] == [(3840, 132)]), desktop.logged()
+    assert wait_for(lambda: sizes(desktop, "0")[-1:] == [(3840, 166)]), desktop.logged()
     desktop.wait_for_color((960, 60), SURFACE)
     # A right-click opens the settings in a window, which sway tiles under
     # the bar: 1280 by 676 of tonish's pixels, laid out half as large

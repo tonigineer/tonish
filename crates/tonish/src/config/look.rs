@@ -2,7 +2,7 @@
 //! the frame and the monitor's corners, the font, the settings' window and
 //! its controls, the icons and the figures in the corner.
 
-use renderer::Rgba;
+use renderer::{Point, Rgba};
 use serde::Deserialize;
 
 use crate::icons::sets::IconSet;
@@ -164,6 +164,56 @@ pub struct Font {
     /// As CSS numbers weights, 400 regular and 700 bold.
     #[serde(deserialize_with = "weight")]
     pub weight: u16,
+}
+
+/// The shadow under the bar and every panel, one for all of them, as one
+/// light would cast them, so that a panel's matches the bar it opens from.
+/// Its lengths are in tonish's pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shadow {
+    /// The opacity of its black at its darkest, from 0 to 1.
+    #[serde(deserialize_with = "shadow_strength")]
+    pub strength: f32,
+    /// How wide its edge fades, centred on the edge of what casts it.
+    #[serde(deserialize_with = "shadow_softness")]
+    pub softness: f32,
+    /// The way it falls, in degrees clockwise from straight down.
+    #[serde(deserialize_with = "shadow_direction")]
+    pub direction: f32,
+    /// How far it falls that way.
+    #[serde(deserialize_with = "shadow_distance")]
+    pub distance: f32,
+}
+
+impl Shadow {
+    /// Whether it shows at all: a strength below half a step of a colour's
+    /// opacity draws nothing.
+    pub fn casts(&self) -> bool {
+        self.color().a > 0
+    }
+
+    /// How far it falls from what casts it, with y down the monitor.
+    pub fn offset(&self) -> Point {
+        let (sin, cos) = self.direction.to_radians().sin_cos();
+        Point::new(sin * self.distance, cos * self.distance)
+    }
+
+    pub fn color(&self) -> Rgba {
+        Rgba::from_hex(0x000000, self.strength)
+    }
+
+    /// How far past a box it shows on the side whose outward normal is
+    /// `side`, in whole pixels: half its softness, and as far as it falls
+    /// that way.
+    pub fn reach(&self, side: Point) -> u32 {
+        if !self.casts() {
+            return 0;
+        }
+        let o = self.offset();
+        let toward = (o.x * side.x + o.y * side.y).max(0.0);
+        (self.softness / 2.0 + toward).ceil() as u32
+    }
 }
 
 /// The monitor's own corners, rounded over everything on it, as on a

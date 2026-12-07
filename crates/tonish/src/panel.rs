@@ -39,6 +39,9 @@ pub struct Panel {
     /// Logical pixels between its edge and the outside of the panel's line.
     pub gap: f32,
     pub edges: Edges,
+    /// The one the settings give the bar and every panel, which it casts
+    /// on its own surface, past its box.
+    pub shadow: config::Shadow,
     pub components: Vec<Component>,
     /// The part of the panel each component is in, one for each.
     pub parts: Vec<Part>,
@@ -199,6 +202,7 @@ pub fn layout(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Vec<Pan
         length: bar_length(&bar, along, room),
         gap: bar.gap,
         edges: bar_edges(config),
+        shadow: config.shadow,
         components: Vec::new(),
         parts: Vec::new(),
         capsule: Some(config.widgets.capsule),
@@ -684,11 +688,58 @@ impl Panel {
             size,
             exclusive,
             margin,
+            shade: self.shade(anchor, margin),
             input: true,
             // Inside a frame, its body is part of the frame's shape, which
             // the CPU draws.
             gpu: self.frame.is_none(),
         }
+    }
+
+    /// How far its shadow falls past its surface's box on each side, in the
+    /// protocol's order, as [`SurfaceSpec::shade`] takes it, for a surface
+    /// anchored to `anchor` with `margin`. Toward an edge it is anchored to,
+    /// no further than its margin there, which the band would take below 0:
+    /// a bar against its edge gets none there, and one that spans it none at
+    /// its ends. Anchored to neither end of an axis, as a shorter bar is
+    /// along its edge, the larger of the two on both, so that the
+    /// compositor still centres its box. Inside a frame, none: the frame's
+    /// tiles draw its body under its surface, over which its shadow would
+    /// fall.
+    fn shade(&self, anchor: engine::Anchor, margin: (i32, i32, i32, i32)) -> (u32, u32, u32, u32) {
+        if self.frame.is_some() {
+            return (0, 0, 0, 0);
+        }
+        let reach = |x: f32, y: f32| self.shadow.reach(Point::new(x, y));
+        let axis = |(start, end): (engine::Anchor, engine::Anchor),
+                    (r0, r1): (u32, u32),
+                    (m0, m1): (i32, i32)| {
+            let near = |r: u32, m: i32| r.min(m.max(0) as u32);
+            match (anchor.contains(start), anchor.contains(end)) {
+                (false, false) => (r0.max(r1), r0.max(r1)),
+                (a, b) => (
+                    if a { near(r0, m0) } else { r0 },
+                    if b { near(r1, m1) } else { r1 },
+                ),
+            }
+        };
+        let (t, b, l, r) = (
+            engine::Anchor::TOP,
+            engine::Anchor::BOTTOM,
+            engine::Anchor::LEFT,
+            engine::Anchor::RIGHT,
+        );
+        let (top, bottom) = axis(
+            (t, b),
+            (reach(0.0, -1.0), reach(0.0, 1.0)),
+            (margin.0, margin.2),
+        );
+        let (left, right) = axis(
+            (l, r),
+            (reach(-1.0, 0.0), reach(1.0, 0.0)),
+            (margin.3, margin.1),
+        );
+        (top, right, bottom, left)
     }
 
     pub fn draw(&self, scene: &mut Scene, size: (f32, f32), pen: &mut Pen) {
@@ -698,12 +749,17 @@ impl Panel {
             // edge, its back on that edge: its line runs past them, where the
             // surface cuts it off.
             let (side, hangs) = (self.side(), self.hangs());
+            let whole = hang::grown(self.fill(size), side, hangs, self.edges.border);
+            let edges = self.edges.outside();
+            if self.shadow.casts() {
+                hang::shadow(scene, whole, side, hangs, edges, 0.0, &self.shadow);
+            }
             hang::draw(
                 scene,
-                hang::grown(self.fill(size), side, hangs, self.edges.border),
+                whole,
                 side,
                 hangs,
-                self.edges.outside(),
+                edges,
                 0.0,
                 t.surface,
                 self.edges.line_color(t),

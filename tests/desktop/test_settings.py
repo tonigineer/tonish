@@ -58,7 +58,9 @@ def test_an_edit_reshapes_the_panels_in_place(desktops, args):
         "return { bar = { orientation = Orientation.Horizontal, thickness = 60 } }\n"
     )
     d.wait_for_workspaces([(0, 60, 1920, 1080 - 60)] * 2)
-    assert wait_for(lambda: d.logged().count("size=(3840, 120)") >= 2), d.logged()
+    # 60 high and its shadow's band of 11 below it, at the monitors' scale
+    # of 2.
+    assert wait_for(lambda: d.logged().count("size=(3840, 142)") >= 2), d.logged()
     log = d.logged()
     assert log.count("surface made name=panel") == 2, log
     assert log.count("surface reshaped name=panel") == 2, log
@@ -69,4 +71,4 @@ def test_an_edit_reshapes_the_panels_in_place(desktops, args):
         line.split("size=")[1].split(")")[0] + ")"
         for line in d.drew_lines("0", text=after)
     ]
-    assert sizes == ["(3840, 120)"] * 2, after
+    assert sizes == ["(3840, 142)"] * 2, after

@@ -32,6 +32,8 @@ OUT = Path(__file__).resolve().parent / "out"
 SURFACE = (0x11, 0x13, 0x18)
 PRIMARY = (0xC9, 0xA9, 0x6E)
 OUTLINE = (0x3A, 0x3E, 0x48)
+# A window's colour light enough for a shadow over it to show.
+LIGHT = (0xF0, 0xF0, 0xF0)
 # The class of the settings' window, as `shell/window.rs` names it behind the
 # engine's prefix: users' window rules match it, so a test that finds the
 # window by it also holds the name still.
@@ -49,6 +51,12 @@ exec sh -c 'printf %s "$WAYLAND_DISPLAY" > {dir}/display'
 def near(a, b, by=6):
     """Scaling blurs edges by a few steps, hence the tolerance."""
     return len(a) == len(b) and all(abs(x - y) <= by for x, y in zip(a, b, strict=True))
+
+
+def shaded(pixel, ground, by=8):
+    """Whether a shadow over `ground` leaves `pixel` darker in every
+    channel, by more than the steps scaling blurs an edge by."""
+    return all(p <= g - by for p, g in zip(pixel, ground, strict=True))
 
 
 def clear_of_the_minute():
@@ -528,10 +536,11 @@ class Desktop:
     def at(self, x, y):
         return self.pixels().at(x, y)
 
-    def open_window(self, color):
+    def open_window(self, color, at=(960, 540)):
         """A terminal's window, filled with `color`, as (r, g, b), from foot
         or kitty, whichever is installed, since sway brings no app of its
-        own; skips the test without either."""
+        own; skips the test without either. `at` is a point the window
+        covers once sway has placed it, where its colour shows."""
         hex_color = "".join(f"{c:02x}" for c in color)
         if shutil.which("foot"):
             # foot 1.28 removed `[colors]`, which 1.26 replaced with
@@ -546,11 +555,19 @@ class Desktop:
         else:
             pytest.skip("needs foot or kitty for a window")
         self.swaymsg("exec", command)
-        self.wait_for_color((960, 540), color, seconds=15)
+        self.wait_for_color(at, color, seconds=15)
 
     def window(self, app_id):
         """The window of class `app_id` as sway's tree has it, which holds a
         window once it has drawn its first frame; None while there is none."""
+        return self._node(lambda node: node.get("app_id") == app_id)
+
+    def focused(self):
+        """The window sway has focused, as its tree has it, for windows of
+        one class, told apart by where they are; None while none is."""
+        return self._node(lambda node: node.get("focused") and node.get("app_id"))
+
+    def _node(self, wanted):
         tree = subprocess.run(
             ["swaymsg", "-t", "get_tree", "-r"],
             env=self.env,
@@ -561,7 +578,7 @@ class Desktop:
         nodes = [json.loads(tree or "{}")]
         while nodes:
             node = nodes.pop()
-            if node.get("app_id") == app_id:
+            if wanted(node):
                 return node
             nodes += node.get("nodes", []) + node.get("floating_nodes", [])
         return None

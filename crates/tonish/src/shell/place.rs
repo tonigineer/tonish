@@ -219,6 +219,7 @@ impl Shell {
             curves: (panel.frame.filter(|_| hangs)).map(|f| self.theme.or_surface(f.color)),
             reach: (0.0, 0.0),
             sides,
+            casts: panel.frame.is_none(),
         });
         let mut docks = vec![look.bar_dock(bar, size, shape)];
         docks.extend(

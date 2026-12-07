@@ -799,6 +799,7 @@ pub(crate) fn surface(column: &Column, hang: &Hang) -> SurfaceSpec {
         size: ((p1.x - p0.x) as u32, (p1.y - p0.y).max(1.0) as u32),
         exclusive: -1,
         margin: (p0.y as i32, 0, 0, p0.x as i32),
+        shade: (0, 0, 0, 0),
         input: true,
         gpu: true,
     }

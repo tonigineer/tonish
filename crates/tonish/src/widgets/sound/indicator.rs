@@ -753,6 +753,7 @@ pub(crate) fn surface(showing: &Showing, look: &Look, right: &Edge) -> SurfaceSp
                 size: (w.ceil() as u32, h.ceil() as u32),
                 exclusive: -1,
                 margin: (top.max(0.0).round() as i32, 0, 0, 0),
+                shade: (0, 0, 0, 0),
                 input: true,
                 gpu: true,
             }
@@ -771,6 +772,7 @@ pub(crate) fn surface(showing: &Showing, look: &Look, right: &Edge) -> SurfaceSp
             size: (0, line_depth(showing.line)),
             exclusive: -1,
             margin: (0, 0, 0, 0),
+            shade: (0, 0, 0, 0),
             input: false,
             gpu: true,
         },
@@ -808,6 +810,7 @@ pub(crate) fn edge_surface(right: &Edge) -> SurfaceSpec {
         size: (EDGE, 0),
         exclusive: -1,
         margin: (right.straight.0.ceil() as i32, 0, below.ceil() as i32, 0),
+        shade: (0, 0, 0, 0),
         input: true,
         gpu: false,
     }

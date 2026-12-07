@@ -130,6 +130,10 @@ numbers! {
     /// and it is too faint to read as one.
     fn badge_outline = within("badge_outline", 0.5, 3.0);
     fn badge_offset = within("badge_offset", -3.0, 6.0);
+    fn shadow_strength = within("strength", 0.0, 1.0);
+    fn shadow_softness = within("softness", 0.0, 32.0);
+    fn shadow_direction = within("direction", -180.0, 180.0);
+    fn shadow_distance = within("distance", 0.0, 16.0);
 }
 
 /// At 1 the bar would hold the card where it hangs, and it could never be

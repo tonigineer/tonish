@@ -66,6 +66,16 @@ pub struct SurfaceSpec {
     pub exclusive: i32,
     /// In the protocol's order: top, right, bottom, left.
     pub margin: (i32, i32, i32, i32),
+    /// How far the surface draws past the box the fields above describe, on
+    /// each side, in the protocol's order, as for a shadow. The engine grows
+    /// the layer surface by it and keeps the band from the app: [`Paint`]
+    /// and every pointer position are the box's, and the scene is drawn with
+    /// its origin at the box's corner. The band takes no clicks and keeps no
+    /// room for windows. Toward an edge the surface is anchored to, it can't
+    /// be more than the margin there. Along an axis the compositor stretches
+    /// the surface across, the band at its far end still takes clicks, since
+    /// the surface's length there is the compositor's.
+    pub shade: (u32, u32, u32, u32),
     /// `false` lets every click through to whatever is under the surface,
     /// as for figures shown over windows.
     pub input: bool,

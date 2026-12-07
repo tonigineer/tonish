@@ -1,7 +1,7 @@
 import time
 
 import pytest
-from harness import SURFACE, wait_for
+from harness import LIGHT, SURFACE, shaded, wait_for
 
 # The clock alone in the middle of the bar along the top, 44 high, and its
 # panel below it, 440 wide and 295 deep, centred on the clock: from 740 to
@@ -94,6 +94,20 @@ def test_a_panel_curves_out_of_the_bar_and_rounds_its_free_corners(desktop):
     # The card's bottom-left corner, rounded with a radius of 14.
     desktop.assert_color((741, 338), SURFACE, present=False)
     desktop.assert_color((754, 335), SURFACE)
+
+
+@pytest.mark.local
+def test_an_open_panel_casts_its_shadow(desktop):
+    """Over a window, darker than the window just past the panel's bottom
+    at 339 and its left side at 740, as at strength 0 it would not be."""
+    desktop.open_window(LIGHT)
+    opened(desktop)
+    desktop.wait_until_still()
+    shot = desktop.pixels()
+    assert shot.at(960, 800) == LIGHT
+    for point in [(960, 341), (737, 200)]:
+        pixel = shot.at(*point)
+        assert shaded(pixel, LIGHT), (point, pixel)
 
 
 # A bar from 860 to 1060, with the clock at its start, 30 in, and too short

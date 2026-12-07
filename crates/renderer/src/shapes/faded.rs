@@ -39,6 +39,10 @@ impl<S: Shape> Shape for Faded<S> {
         self.shape.hole(y, depth)
     }
 
+    fn soft(&self) -> f32 {
+        self.shape.soft()
+    }
+
     fn sdf(&self) -> Option<Sdf> {
         self.shape.sdf()
     }

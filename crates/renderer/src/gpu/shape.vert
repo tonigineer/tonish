@@ -17,9 +17,12 @@ layout(location = 9) in vec4 a_bulge; // the bulge's centre and height
 layout(location = 10) in vec4 a_window; // the window's corners
 layout(location = 11) in vec4 a_fade;   // its edges' fades: left, top, right, bottom
 layout(location = 12) in vec4 a_sweep;  // the shape's part kept: pivot, from, turn; turn < 0: all
+layout(location = 13) in vec4 a_shadow; // how far it is moved, and how wide its edge fades; 0 for neither
 
 uniform vec2 u_size; // the framebuffer, physical pixels
 uniform float u_scale;
+// Where the scene's origin is in the framebuffer, physical pixels.
+uniform vec2 u_origin;
 
 flat out vec4 v_box;
 flat out vec4 v_radii;
@@ -34,6 +37,7 @@ flat out vec4 v_bulge;
 flat out vec4 v_window;
 flat out vec4 v_fade;
 flat out vec4 v_sweep;
+flat out vec4 v_shadow;
 
 void main() {
     // The corners come from the vertex index, so the quad needs no vertex
@@ -43,11 +47,13 @@ void main() {
     // its box.
     vec2 centre = a_melt.w < 0.0 ? a_box.xy : (a_clip.xy + a_clip.zw) * 0.5;
     vec2 half_size = a_melt.w < 0.0 ? a_box.zw : (a_clip.zw - a_clip.xy) * 0.5;
-    vec2 p = centre + corner * (half_size + a_cut.w * 0.5 + 1.0 / u_scale);
+    // A shadow's quad is its shape's, moved, and grown by half its fade.
+    vec2 p = centre + a_shadow.xy
+        + corner * (half_size + a_cut.w * 0.5 + a_shadow.z * 0.5 + 1.0 / u_scale);
     // Nothing shows outside the window but its antialiased fringe, so the
     // quad stops there, as the CPU rasteriser's bounds do.
     p = clamp(p, a_window.xy - 1.0 / u_scale, a_window.zw + 1.0 / u_scale);
-    vec2 ndc = p * u_scale / u_size * 2.0 - 1.0;
+    vec2 ndc = (p * u_scale + u_origin) / u_size * 2.0 - 1.0;
     // Logical y grows downwards, OpenGL's upwards.
     gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0);
     v_box = a_box;
@@ -63,4 +69,5 @@ void main() {
     v_window = a_window;
     v_fade = a_fade;
     v_sweep = a_sweep;
+    v_shadow = a_shadow;
 }

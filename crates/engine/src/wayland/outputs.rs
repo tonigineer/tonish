@@ -2,7 +2,7 @@ use smithay_client_toolkit::compositor::Region;
 use smithay_client_toolkit::output::{OutputHandler, OutputInfo, OutputState};
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{
-    self, KeyboardInteractivity, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
+    self, Anchor, KeyboardInteractivity, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
 };
 use smithay_client_toolkit::{delegate_layer, delegate_output};
 use tracing::{debug, info};
@@ -81,19 +81,27 @@ impl Engine {
         Surface::new(Role::Layer { layer, spec }, fractional)
     }
 
-    /// The input region is the whole surface, as by default, or nothing,
-    /// which lets every click through.
     fn place(&self, layer: &LayerSurface, spec: &SurfaceSpec) {
+        let g = geometry(spec);
         layer.set_anchor(spec.anchor);
-        layer.set_size(spec.size.0, spec.size.1);
-        layer.set_exclusive_zone(spec.exclusive);
-        let m = spec.margin;
+        layer.set_size(g.size.0, g.size.1);
+        layer.set_exclusive_zone(g.exclusive);
+        let m = g.margin;
         layer.set_margin(m.0, m.1, m.2, m.3);
         let ws = layer.wl_surface();
-        if spec.input {
-            ws.set_input_region(None);
-        } else if let Ok(empty) = Region::new(&self.compositor) {
-            ws.set_input_region(Some(empty.wl_region()));
+        match g.input {
+            Clicks::Everywhere => ws.set_input_region(None),
+            Clicks::Within(x, y, w, h) => {
+                if let Ok(region) = Region::new(&self.compositor) {
+                    region.add(x, y, w, h);
+                    ws.set_input_region(Some(region.wl_region()));
+                }
+            }
+            Clicks::Nowhere => {
+                if let Ok(empty) = Region::new(&self.compositor) {
+                    ws.set_input_region(Some(empty.wl_region()));
+                }
+            }
         }
     }
 
@@ -162,12 +170,106 @@ impl Engine {
         // cut to the old size, for a frame and for nothing. One that keeps its
         // size is drawn with the redraw, since compositors such as sway send
         // no configure for a size that stays.
-        if resized(surf.size, spec.size) {
+        if resized(surf.size, geometry(&spec).size) {
             surf.configured = false;
         }
         *old = spec;
         surf.commit();
         surf
+    }
+}
+
+/// A layer surface's state as the compositor takes it, from the spec the app
+/// gave, zoomed already, with the band [`SurfaceSpec::shade`] adds.
+#[derive(Debug, PartialEq)]
+pub(super) struct Geometry {
+    pub(super) size: (u32, u32),
+    pub(super) margin: (i32, i32, i32, i32),
+    pub(super) exclusive: i32,
+    pub(super) input: Clicks,
+}
+
+/// Where a surface takes the pointer, on the surface.
+#[derive(Debug, PartialEq)]
+pub(super) enum Clicks {
+    Everywhere,
+    /// x, y, width and height, as wl_region takes them.
+    Within(i32, i32, i32, i32),
+    Nowhere,
+}
+
+/// Grown by the band on each side: its size along each axis it gives, and
+/// its margin, by as much where it is anchored, the only edges a margin
+/// moves. The protocol measures a positive exclusive zone from the anchored
+/// edge in surface-local coordinates, and adds the margin to it
+/// (wlr-layer-shell's `set_exclusive_zone` and `set_margin`), so the zone
+/// grows by the band on that edge, and the room windows keep ends where it
+/// did. The surface takes the pointer only on its box.
+pub(super) fn geometry(spec: &SurfaceSpec) -> Geometry {
+    let (st, sr, sb, sl) = spec.shade;
+    let a = spec.anchor;
+    let grown = |length: u32, near: u32, far: u32| match length {
+        0 => 0,
+        n => n + near + far,
+    };
+    let size = (grown(spec.size.0, sl, sr), grown(spec.size.1, st, sb));
+    let (mt, mr, mb, ml) = spec.margin;
+    let less = |m: i32, edge: Anchor, s: u32| if a.contains(edge) { m - s as i32 } else { m };
+    let margin = (
+        less(mt, Anchor::TOP, st),
+        less(mr, Anchor::RIGHT, sr),
+        less(mb, Anchor::BOTTOM, sb),
+        less(ml, Anchor::LEFT, sl),
+    );
+    let zone_band = zone_side(a).map_or(0, |i| [st, sr, sb, sl][i]);
+    let exclusive = match spec.exclusive {
+        e if e > 0 => e + zone_band as i32,
+        e => e,
+    };
+    // A length the compositor gives is not known yet: the region runs on
+    // past the surface's end, which the compositor cuts it to.
+    let unknown = i32::MAX / 4;
+    let length = |n: u32| if n == 0 { unknown } else { n as i32 };
+    let input = match (spec.input, spec.shade) {
+        (false, _) => Clicks::Nowhere,
+        (true, (0, 0, 0, 0)) => Clicks::Everywhere,
+        (true, _) => Clicks::Within(
+            sl as i32,
+            st as i32,
+            length(spec.size.0),
+            length(spec.size.1),
+        ),
+    };
+    Geometry {
+        size,
+        margin,
+        exclusive,
+        input,
+    }
+}
+
+/// The side of a layer surface the compositor keeps its exclusive zone
+/// along, in the protocol's order, from 0 for the top to 3 for the left:
+/// the one of an axis the surface is anchored to alone, while it spans the
+/// other axis or keeps off both its edges. None for one anchored otherwise,
+/// which keeps no zone.
+pub(super) fn zone_side(a: Anchor) -> Option<usize> {
+    let spans = |start: Anchor, end: Anchor| a.contains(start) == a.contains(end);
+    let alone = |start: Anchor, end: Anchor, (i, j): (usize, usize)| match (
+        a.contains(start),
+        a.contains(end),
+    ) {
+        (true, false) => Some(i),
+        (false, true) => Some(j),
+        _ => None,
+    };
+    match (
+        alone(Anchor::TOP, Anchor::BOTTOM, (0, 2)),
+        alone(Anchor::LEFT, Anchor::RIGHT, (3, 1)),
+    ) {
+        (Some(i), _) if spans(Anchor::LEFT, Anchor::RIGHT) => Some(i),
+        (_, Some(i)) if spans(Anchor::TOP, Anchor::BOTTOM) => Some(i),
+        _ => None,
     }
 }
 
@@ -311,18 +413,21 @@ impl LayerShellHandler for Engine {
             return;
         };
         let size = match &surf.role {
-            Role::Layer { spec, .. } => (
-                if c.new_size.0 > 0 {
-                    c.new_size.0
-                } else {
-                    spec.size.0
-                },
-                if c.new_size.1 > 0 {
-                    c.new_size.1
-                } else {
-                    spec.size.1
-                },
-            ),
+            Role::Layer { spec, .. } => {
+                let asked = geometry(spec).size;
+                (
+                    if c.new_size.0 > 0 {
+                        c.new_size.0
+                    } else {
+                        asked.0
+                    },
+                    if c.new_size.1 > 0 {
+                        c.new_size.1
+                    } else {
+                        asked.1
+                    },
+                )
+            }
             Role::Popup { .. } | Role::Window { .. } => c.new_size,
         };
         if surf.configured && surf.size == size {
@@ -340,6 +445,101 @@ delegate_layer!(Engine);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A surface keeping a room of 44, as a bar does, with `shade` round
+    /// it.
+    fn shaded(
+        anchor: Anchor,
+        size: (u32, u32),
+        margin: (i32, i32, i32, i32),
+        shade: (u32, u32, u32, u32),
+    ) -> SurfaceSpec {
+        SurfaceSpec {
+            name: "panel",
+            layer: Layer::Top,
+            anchor,
+            size,
+            exclusive: 44,
+            margin,
+            shade,
+            input: true,
+            gpu: true,
+        }
+    }
+
+    /// A bar 600 long and 44 thick, a gap of 10 off the middle of the top,
+    /// its shadow 7 past it above and at each end, and 11 below.
+    #[test]
+    fn a_shade_grows_the_surface_and_keeps_clicks_to_its_box() {
+        let bar = shaded(Anchor::TOP, (600, 44), (10, 0, 0, 0), (7, 7, 11, 7));
+        let g = geometry(&bar);
+        assert_eq!((g.size, g.margin.0), ((614, 62), 3));
+        assert_eq!(g.input, Clicks::Within(7, 7, 600, 44));
+        // Along the axis the compositor gives its length, the clicks run
+        // on to wherever the surface ends.
+        let across = Anchor::TOP | Anchor::LEFT | Anchor::RIGHT;
+        let g = geometry(&shaded(across, (0, 44), (0, 0, 0, 0), (0, 0, 11, 0)));
+        assert_eq!(g.size, (0, 55));
+        assert!(matches!(g.input, Clicks::Within(0, 0, w, 44) if w > 100_000));
+        let figures = SurfaceSpec {
+            input: false,
+            ..bar
+        };
+        assert_eq!(geometry(&figures).input, Clicks::Nowhere);
+    }
+
+    /// The protocol measures a zone from the surface's anchored edge, and
+    /// adds the margin there to it, so the zone grows by as much as that
+    /// margin shrinks, and windows keep the room they kept.
+    #[test]
+    fn a_shade_on_the_anchored_edge_moves_the_margin_and_keeps_the_room() {
+        let across = Anchor::TOP | Anchor::LEFT | Anchor::RIGHT;
+        let top = shaded(across, (0, 44), (10, 0, 0, 0), (7, 0, 11, 0));
+        let g = geometry(&top);
+        assert_eq!((g.margin.0, g.exclusive), (3, 51));
+        let down = Anchor::LEFT | Anchor::TOP | Anchor::BOTTOM;
+        let g = geometry(&shaded(down, (44, 0), (0, 0, 0, 10), (0, 11, 0, 7)));
+        assert_eq!((g.size, g.margin.3, g.exclusive), ((62, 0), 3, 51));
+        // A band on the far side leaves the zone as it was, and so does a
+        // surface that keeps no room.
+        let bottom = Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT;
+        let g = geometry(&shaded(bottom, (0, 44), (0, 0, 0, 0), (7, 0, 0, 0)));
+        assert_eq!((g.margin.2, g.exclusive), (0, 44));
+        let floating = SurfaceSpec {
+            exclusive: -1,
+            ..top
+        };
+        assert_eq!(geometry(&floating).exclusive, -1);
+    }
+
+    #[test]
+    fn without_a_shade_the_geometry_is_as_before() {
+        let surfaces = [
+            (
+                Anchor::TOP | Anchor::LEFT | Anchor::RIGHT,
+                (0, 44),
+                (4, 0, 0, 0),
+            ),
+            (Anchor::TOP, (600, 44), (10, 0, 0, 0)),
+            (Anchor::LEFT, (44, 300), (0, 0, 0, 6)),
+            (Anchor::empty(), (84, 32), (0, 0, 0, 0)),
+        ];
+        for (anchor, size, margin) in surfaces {
+            let spec = shaded(anchor, size, margin, (0, 0, 0, 0));
+            let want = Geometry {
+                size,
+                margin,
+                exclusive: 44,
+                input: Clicks::Everywhere,
+            };
+            assert_eq!(geometry(&spec), want, "{anchor:?}");
+            let figures = SurfaceSpec {
+                input: false,
+                ..spec
+            };
+            assert_eq!(geometry(&figures).input, Clicks::Nowhere);
+        }
+    }
 
     #[test]
     fn a_surface_made_anew_makes_those_after_it_on_its_layer_anew_too() {

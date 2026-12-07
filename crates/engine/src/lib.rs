@@ -26,6 +26,7 @@
 //!             size: (0, 32),
 //!             exclusive: 32,
 //!             margin: (0, 0, 0, 0),
+//!             shade: (0, 0, 0, 0),
 //!             input: true,
 //!             gpu: true,
 //!         }]

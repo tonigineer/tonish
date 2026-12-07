@@ -10,8 +10,9 @@ use crate::scene::Point;
 /// A box with rounded corners, which with every radius at half its size is
 /// a circle, melted into an edge if `melt` is set, as for a [`Liquid`], with a
 /// circle cut out of it if `cut_radius` is above 0, as for a [`Fillet`],
-/// folded into an outline if `outline` is above 0, and only part of it kept
-/// if `sweep` is set, as for an [`Arc`] and a [`Slice`]. One form for every
+/// folded into an outline if `outline` is above 0, only part of it kept
+/// if `sweep` is set, as for an [`Arc`] and a [`Slice`], and moved by
+/// `shift` and faded across `soft`, as for a [`Shadow`]. One form for every
 /// shape keeps the shader free of branches per shape, so the GPU draws all
 /// the shapes between two texts with a single draw call.
 ///
@@ -19,6 +20,7 @@ use crate::scene::Point;
 /// [`Fillet`]: super::Fillet
 /// [`Arc`]: super::Arc
 /// [`Slice`]: super::Slice
+/// [`Shadow`]: super::Shadow
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sdf {
     pub center: Point,
@@ -37,6 +39,13 @@ pub struct Sdf {
     /// to `radii[0]`; without one, the part of the shape kept ends in straight
     /// sides from the pivot.
     pub sweep: Option<Sweep>,
+    /// How far the whole shape is moved, as the point it is measured at is
+    /// moved back by it.
+    pub shift: Point,
+    /// The width of the fade across its edge, in the scene's pixels, as
+    /// [`Shape::soft`](super::Shape::soft) has it; 0 for the usual edge,
+    /// one physical pixel wide.
+    pub soft: f32,
 }
 
 impl Sdf {
@@ -48,6 +57,7 @@ impl Sdf {
     /// [`Shape::sdf`]: super::Shape::sdf
     /// [`Shape::distance`]: super::Shape::distance
     pub fn distance(&self, p: Point) -> f32 {
+        let p = Point::new(p.x - self.shift.x, p.y - self.shift.y);
         let mut d = rounded_box(self.center, self.half, self.radii, p);
         if let Some(m) = self.melt {
             let edge = edge_distance(m.normal, m.offset, m.wave, m.bulge, m.extent, p);
@@ -67,6 +77,19 @@ impl Sdf {
             Some(s) => wedge(d, s, p),
             None => d,
         }
+    }
+}
+
+/// What a shape `d` from its edge covers of a pixel, on an output at
+/// `scale`: across one physical pixel centred on the edge, or with `soft`
+/// above 0, across that width, as a smoothstep, so that a soft edge has no
+/// visible start or end. `coverage` in `shape.frag` is the same function.
+pub(crate) fn coverage(d: f32, soft: f32, scale: f32) -> f32 {
+    if soft > 0.0 {
+        let t = (d / soft + 0.5).clamp(0.0, 1.0);
+        1.0 - t * t * (3.0 - 2.0 * t)
+    } else {
+        (0.5 - d * scale).clamp(0.0, 1.0)
     }
 }
 

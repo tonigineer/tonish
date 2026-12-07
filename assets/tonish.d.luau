@@ -159,6 +159,12 @@ export type Settings = {
     scale: number?,
     border: number?,
     border_color: string?,
+    shadow: {
+        strength: number?,
+        softness: number?,
+        direction: number?,
+        distance: number?,
+    }?,
     font: {
         family: string?,
         size: number?,

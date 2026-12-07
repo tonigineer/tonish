@@ -228,6 +228,11 @@ impl PointerHandler for Engine {
                     }
                 }
             }
+            // On its box, which the app knows the surface by, and which the
+            // grab's entry adds the box's place on the popup to.
+            if let Some(on) = on {
+                position = self.on_box(on, position);
+            }
             if matches!(
                 event.kind,
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. }

@@ -17,9 +17,11 @@ flat in vec4 v_bulge;
 flat in vec4 v_window;
 flat in vec4 v_fade;
 flat in vec4 v_sweep;
+flat in vec4 v_shadow;
 
 uniform vec2 u_size;
 uniform float u_scale;
+uniform vec2 u_origin;
 
 out vec4 o_color;
 
@@ -192,12 +194,24 @@ float window_coverage(vec2 p, vec4 window, vec4 fade, float scale) {
         * window_edge(window.w - p.y, fade.w, scale);
 }
 
+// coverage in shapes/sdf.rs, which the CPU rasteriser covers a pixel with:
+// a ramp one physical pixel wide, or with a soft edge, a smoothstep across
+// it, written out as the CPU computes it.
+float coverage(float d) {
+    float soft = v_shadow.z;
+    if (soft > 0.0) {
+        float t = clamp(d / soft + 0.5, 0.0, 1.0);
+        return 1.0 - t * t * (3.0 - 2.0 * t);
+    }
+    return clamp(0.5 - d * u_scale, 0.0, 1.0);
+}
+
 void main() {
     // From the pixel's centre rather than an interpolated position, so that
     // the point is exactly the one the CPU rasteriser samples.
-    vec2 p = vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y) / u_scale;
-    // The CPU rasteriser's coverage: a ramp one physical pixel wide.
-    float alpha = clamp(0.5 - signed_distance(p) * u_scale, 0.0, 1.0) * v_color.a
+    vec2 p = (vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y) - u_origin) / u_scale;
+    // Sdf::shift moves the point the shape is measured at, not the window.
+    float alpha = coverage(signed_distance(p - v_shadow.xy)) * v_color.a
         * window_coverage(p, v_window, v_fade, u_scale);
     // Premultiplied, as the blend function and the compositor expect.
     o_color = vec4(v_color.rgb * alpha, alpha);

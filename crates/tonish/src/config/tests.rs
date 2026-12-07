@@ -48,6 +48,12 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         scale: 1.0,
         border: 0.0,
         border_color: Paint::Scheme,
+        shadow: Shadow {
+            strength: 0.35,
+            softness: 14.0,
+            direction: 0.0,
+            distance: 4.0,
+        },
         font: Font {
             family: "sans-serif".into(),
             size: 13.0,
@@ -592,6 +598,7 @@ fn the_shipped_file_sets_every_setting() {
             "powermode",
             "scale",
             "settings",
+            "shadow",
             "sound",
             "spacer",
             "system",
@@ -610,6 +617,8 @@ fn the_shipped_file_sets_every_setting() {
     assert_eq!(keys(&shipped.get("network").unwrap()), network);
     let spacer = ["width"];
     assert_eq!(keys(&shipped.get("spacer").unwrap()), spacer);
+    let shadow = ["direction", "distance", "softness", "strength"];
+    assert_eq!(keys(&shipped.get("shadow").unwrap()), shadow);
     let hover = [
         "border",
         "colors",
@@ -1354,6 +1363,71 @@ fn a_border_colour_is_the_scheme_s_outline_a_role_or_its_own() {
     assert_eq!(color("#ffc40b80"), Ok(Paint::Own(own)));
     let err = color("gold").unwrap_err();
     assert!(err.starts_with("config.luau: border_color: "), "{err}");
+}
+
+/// In degrees clockwise from straight down the monitor, whose y runs
+/// down, as far as its distance.
+#[test]
+fn a_shadow_s_direction_turns_its_offset() {
+    let offset = |direction: &str| {
+        let text = format!("return {{ shadow = {{ direction = {direction}, distance = 4 }} }}");
+        let o = settings(&text).unwrap().shadow.offset();
+        let near = |v: f32| (v * 1000.0).round() / 1000.0;
+        (near(o.x), near(o.y))
+    };
+    assert_eq!(offset("0"), (0.0, 4.0));
+    assert_eq!(offset("90"), (4.0, 0.0));
+    assert_eq!(offset("180"), (0.0, -4.0));
+    assert_eq!(offset("-90"), (-4.0, 0.0));
+}
+
+/// Half its softness on every side, and as far again as it falls that
+/// way, in whole pixels, and nowhere at a strength too faint to show.
+#[test]
+fn a_shadow_reaches_half_its_softness_and_as_far_as_it_falls() {
+    let shadow = Config::default().shadow;
+    let reach = |x: f32, y: f32| shadow.reach(renderer::Point::new(x, y));
+    assert_eq!(
+        [reach(0.0, 1.0), reach(0.0, -1.0), reach(1.0, 0.0)],
+        [11, 7, 7]
+    );
+    let askew = Shadow {
+        direction: 45.0,
+        softness: 5.0,
+        ..shadow
+    };
+    // 2.5 and 4 × cos 45°, up to a whole pixel.
+    assert_eq!(askew.reach(renderer::Point::new(1.0, 0.0)), 6);
+    let faint = Shadow {
+        strength: 0.001,
+        ..shadow
+    };
+    assert!(!faint.casts());
+    assert_eq!(faint.reach(renderer::Point::new(0.0, 1.0)), 0);
+}
+
+#[test]
+fn a_shadow_past_its_range_is_an_error() {
+    let ranges = [
+        ("strength", ["0", "1"], ["-0.1", "1.1"], "0 to 1"),
+        ("softness", ["0", "32"], ["-1", "33"], "0 to 32"),
+        ("direction", ["-180", "180"], ["-181", "181"], "-180 to 180"),
+        ("distance", ["0", "16"], ["-0.5", "16.5"], "0 to 16"),
+    ];
+    for (name, inside, outside, range) in ranges {
+        let read = |value: &str| settings(&format!("return {{ shadow = {{ {name} = {value} }} }}"));
+        for value in inside {
+            assert!(read(value).is_ok(), "{name} {value}");
+        }
+        for value in outside {
+            let err = read(value).unwrap_err();
+            assert!(
+                err.starts_with(&format!("config.luau: shadow.{name}: ")),
+                "{err}"
+            );
+            assert!(err.contains(&format!("is outside {range}")), "{err}");
+        }
+    }
 }
 
 #[test]

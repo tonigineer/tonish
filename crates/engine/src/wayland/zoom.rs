@@ -7,6 +7,7 @@
 
 use smithay_client_toolkit::shell::wlr_layer::Anchor;
 
+use super::outputs::zone_side;
 use crate::app::{PopupSpec, SurfaceSpec, WindowSpec};
 
 fn edge(at: i32, zoom: f32) -> i32 {
@@ -51,15 +52,8 @@ pub(super) fn surface(spec: SurfaceSpec, zoom: f32) -> SurfaceSpec {
     let across = near(Anchor::LEFT, Anchor::RIGHT, left, right);
     let down = near(Anchor::TOP, Anchor::BOTTOM, top, bottom);
     // The compositor adds the margin of the edge the zone is kept along to
-    // the zone, so the zone ends where the margin and it together end. That
-    // edge is the one of an axis the surface is anchored to alone, while it
-    // spans the other axis or keeps off both its edges.
-    let spans = |start: Anchor, end: Anchor| a.contains(start) == a.contains(end);
-    let zone_from = match (down, across) {
-        (Some(m), _) if spans(Anchor::LEFT, Anchor::RIGHT) => Some(m),
-        (_, Some(m)) if spans(Anchor::TOP, Anchor::BOTTOM) => Some(m),
-        _ => None,
-    };
+    // the zone, so the zone ends where the margin and it together end.
+    let zone_from = zone_side(a).map(|i| [top, right, bottom, left][i]);
     // A zone of 0 would let the surface move out of the others' zones
     // instead of keeping one.
     let exclusive = match (spec.exclusive, zone_from) {
@@ -67,6 +61,11 @@ pub(super) fn surface(spec: SurfaceSpec, zoom: f32) -> SurfaceSpec {
         (e, Some(m)) => length(m, e, zoom).max(1),
         (e, None) => edge(e, zoom).max(1),
     };
+    // Each band on its own: where it ends outside the surface's box meets
+    // nothing, and a band rounded no further than its margin never takes
+    // that below 0.
+    let (st, sr, sb, sl) = spec.shade;
+    let band = |s: u32| edge(s as i32, zoom).max(0) as u32;
     SurfaceSpec {
         size: (
             along(spec.size.0, across, zoom),
@@ -79,6 +78,7 @@ pub(super) fn surface(spec: SurfaceSpec, zoom: f32) -> SurfaceSpec {
             edge(bottom, zoom),
             edge(left, zoom),
         ),
+        shade: (band(st), band(sr), band(sb), band(sl)),
         ..spec
     }
 }
@@ -138,6 +138,7 @@ mod tests {
             size,
             exclusive: 0,
             margin,
+            shade: (0, 0, 0, 0),
             input: true,
             gpu: true,
         }
@@ -191,6 +192,19 @@ mod tests {
         assert_eq!(card.at.1, 4 + 49);
         // The bar's top left corner on the monitor, from the card's.
         assert_eq!(card.at.1 + card.parent_at.1, 4);
+    }
+
+    /// Each band by itself, as the margins round, so that one no wider
+    /// than its margin stays so.
+    #[test]
+    fn a_shade_grows_with_the_zoom() {
+        let bar = SurfaceSpec {
+            shade: (7, 7, 11, 7),
+            ..spec(Anchor::TOP, (600, 44), (7, 0, 0, 0))
+        };
+        let zoomed = surface(bar, 1.5);
+        assert_eq!(zoomed.shade, (11, 11, 17, 11));
+        assert_eq!(zoomed.margin.0, 11);
     }
 
     #[test]

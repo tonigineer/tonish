@@ -10,7 +10,7 @@
 use std::ops::Range;
 
 use crate::scene::{Point, Rgba};
-use crate::shapes::Shape;
+use crate::shapes::{Shape, coverage};
 
 /// `px` is premultiplied BGRA, because that is the byte layout of `wl_shm`'s
 /// ARGB8888 on little-endian machines: the engine draws straight into a
@@ -39,18 +39,35 @@ use crate::shapes::Shape;
 /// assert_eq!(px, [0, 64, 128, 128]);
 /// ```
 pub fn draw(px: &mut [u8], w: usize, h: usize, scale: f32, shapes: &[Box<dyn Shape>]) {
+    draw_at(px, w, h, scale, (0, 0), shapes);
+}
+
+/// As [`draw`], with the scene's origin at the physical pixel `origin`
+/// rather than at the buffer's corner, for a surface that draws past the
+/// box its scene fills. In whole pixels, so that text and icons, which are
+/// pixels already, move with the rest without being drawn again.
+///
+/// # Panics
+///
+/// If `px` is shorter than `w * h * 4` bytes.
+pub fn draw_at(
+    px: &mut [u8],
+    w: usize,
+    h: usize,
+    scale: f32,
+    origin: (i32, i32),
+    shapes: &[Box<dyn Shape>],
+) {
     // Whole pixels keep byte offsets out of the loops below.
     let (px, _) = px[..w * h * 4].as_chunks_mut::<4>();
-    // Coverage ramps across one physical pixel centred on the edge: cheap
-    // antialiasing without supersampling.
-    let cover = |d: f32| (0.5 - d * scale).clamp(0.0, 1.0);
+    let (ox, oy) = (origin.0 as f32, origin.1 as f32);
     // Padded by a pixel so the antialiased fringe just outside the bounds is
     // not cut off, and clamped so that shapes partly or wholly off the
     // buffer are clipped instead of indexing past it.
     let pad = 1.0 / scale;
-    let span = |lo: f32, hi: f32, n: usize| {
-        let end = (((hi + pad) * scale - 0.5).ceil().max(0.0) as usize).min(n);
-        let start = (((lo - pad) * scale - 0.5).ceil().max(0.0) as usize).min(end);
+    let span = |lo: f32, hi: f32, from: f32, n: usize| {
+        let end = ((((hi + pad) * scale - 0.5).ceil() + from).max(0.0) as usize).min(n);
+        let start = ((((lo - pad) * scale - 0.5).ceil() + from).max(0.0) as usize).min(end);
         start..end
     };
     // A pixel is fully covered, or not at all, once its centre is half a
@@ -60,9 +77,10 @@ pub fn draw(px: &mut [u8], w: usize, h: usize, scale: f32, shapes: &[Box<dyn Sha
     let depth = (0.5 + 1.0 / 64.0) / scale;
     let centres = |stretch: Option<[f32; 2]>, columns: &Range<usize>| match stretch {
         Some([a, b]) => {
-            let start = (a * scale - 0.5).ceil().max(columns.start as f32) as usize;
+            let start = ((a * scale - 0.5).ceil() + ox).max(columns.start as f32) as usize;
             let start = start.min(columns.end);
-            let end = ((b * scale - 0.5).floor() + 1.0).clamp(start as f32, columns.end as f32);
+            let end =
+                ((b * scale - 0.5).floor() + 1.0 + ox).clamp(start as f32, columns.end as f32);
             start..end as usize
         }
         None => columns.start..columns.start,
@@ -71,7 +89,7 @@ pub fn draw(px: &mut [u8], w: usize, h: usize, scale: f32, shapes: &[Box<dyn Sha
         .iter()
         .map(|s| {
             let [p0, p1] = s.bounds();
-            (span(p0.x, p1.x, w), span(p0.y, p1.y, h), s.window())
+            (span(p0.x, p1.x, ox, w), span(p0.y, p1.y, oy, h), s.window())
         })
         .collect();
 
@@ -85,23 +103,24 @@ pub fn draw(px: &mut [u8], w: usize, h: usize, scale: f32, shapes: &[Box<dyn Sha
         row.fill([0; 4]);
         // Pixels are sampled at their centres, so edges on whole logical
         // pixels stay crisp at whole-number scales.
-        let py = (y as f32 + 0.5) / scale;
+        let py = (y as f32 - oy + 0.5) / scale;
         for (s, (columns, rows, window)) in shapes.iter().zip(&boxes) {
             if !rows.contains(&y) {
                 continue;
             }
             if let Some(b) = s.pixels() {
-                blit(row, y, &b, columns, *window, scale);
+                blit(row, y, origin, &b, columns, *window, scale);
                 continue;
             }
             let c = s.color();
             let opacity = c.a as f32 / 255.0;
+            let soft = s.soft();
             let solid = centres(s.inside(py, depth), columns);
             let hole = centres(s.hole(py, depth), columns);
             for x in around(columns.clone(), [solid.clone(), hole]) {
-                let p = Point::new((x as f32 + 0.5) / scale, py);
+                let p = Point::new((x as f32 - ox + 0.5) / scale, py);
                 let shown = window.map_or(1.0, |w| w.coverage(p, scale));
-                let alpha = cover(s.distance(p)) * opacity * shown;
+                let alpha = coverage(s.distance(p), soft, scale) * opacity * shown;
                 if alpha > 0.0 {
                     blend(&mut row[x], c, alpha);
                 }
@@ -112,22 +131,25 @@ pub fn draw(px: &mut [u8], w: usize, h: usize, scale: f32, shapes: &[Box<dyn Sha
 }
 
 /// Row `y` of a bitmap's pixels over `row`, within `columns`, each blended
-/// in its own colour, as [`blend`] blends a shape's.
+/// in its own colour, as [`blend`] blends a shape's, with the scene's
+/// origin at `origin`, as [`draw_at`] has it.
 fn blit(
     row: &mut [[u8; 4]],
     y: usize,
+    origin: (i32, i32),
     b: &crate::shapes::Pixels<'_>,
     columns: &Range<usize>,
     window: Option<crate::shapes::Window>,
     scale: f32,
 ) {
-    let by = y as i32 - b.origin.1;
+    let (ox, oy) = (origin.0 + b.origin.0, origin.1 + b.origin.1);
+    let by = y as i32 - oy;
     if by < 0 || by as usize >= b.size.1 {
         return;
     }
     let (w, by) = (b.size.0, by as usize);
     for x in columns.clone() {
-        let bx = x as i32 - b.origin.0;
+        let bx = x as i32 - ox;
         if bx < 0 || bx as usize >= w {
             continue;
         }
@@ -136,7 +158,10 @@ fn blit(
         if a == 0 {
             continue;
         }
-        let p = Point::new((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale);
+        let p = Point::new(
+            ((x as i32 - origin.0) as f32 + 0.5) / scale,
+            ((y as i32 - origin.1) as f32 + 0.5) / scale,
+        );
         let shown = window.map_or(1.0, |w| w.coverage(p, scale));
         let alpha = a as f32 / 255.0 * b.opacity * shown;
         if alpha > 0.0 {
@@ -205,7 +230,9 @@ mod tests {
     use super::*;
     use crate::scene::{Rgba, Scene};
     use crate::shapes::Circle;
-    use crate::shapes::fixtures::{Dice, circle, random_shape, rect, transparent, white};
+    use crate::shapes::fixtures::{
+        Dice, bitmap, circle, random_shape, rect, text, transparent, white,
+    };
 
     /// A fresh buffer for every query, so that no test can depend on what
     /// another left behind.
@@ -228,7 +255,7 @@ mod tests {
                 let (x, y) = ((i % w) as f32 + 0.5, (i / w) as f32 + 0.5);
                 let p = Point::new(x / scale, y / scale);
                 let shown = s.window().map_or(1.0, |w| w.coverage(p, scale));
-                let alpha = (0.5 - s.distance(p) * scale).clamp(0.0, 1.0) * opacity * shown;
+                let alpha = coverage(s.distance(p), s.soft(), scale) * opacity * shown;
                 if alpha <= 0.0 {
                     continue;
                 }
@@ -399,6 +426,42 @@ mod tests {
         assert_eq!(at(&s, (10, 10), 1.0, (0, 0))[3], 255);
         assert_eq!(at(&s, (10, 10), 1.0, (9, 9))[3], 255);
         assert_eq!(at(&s, (10, 10), 1.0, (5, 5))[3], 0);
+    }
+
+    /// Every pixel past the origin is the one drawn without it, before it,
+    /// text and bitmaps included, and what lies before the scene's corner
+    /// shows in the band the origin leaves.
+    #[test]
+    fn a_scene_drawn_at_an_origin_is_the_scene_moved_by_it() {
+        let mut dice = Dice(0x2f6b_8a13);
+        let (w, h) = (48, 36);
+        for scale in [1.0, 1.25, 2.0] {
+            for origin in [(3, 5), (0, 7), (11, 0)] {
+                let size = (w as f32 / scale, h as f32 / scale);
+                let mut shapes: Vec<_> = (0..4).map(|_| random_shape(&mut dice, size)).collect();
+                shapes.push(Box::new(text()));
+                shapes.push(Box::new(bitmap()));
+                let (mut moved, mut still) = (vec![0; w * h * 4], vec![0; w * h * 4]);
+                draw_at(&mut moved, w, h, scale, origin, &shapes);
+                draw(&mut still, w, h, scale, &shapes);
+                let (moved, still) = (moved.as_chunks::<4>().0, still.as_chunks::<4>().0);
+                let (ox, oy) = (origin.0 as usize, origin.1 as usize);
+                for y in 0..h - oy {
+                    for x in 0..w - ox {
+                        assert_eq!(
+                            moved[(y + oy) * w + x + ox],
+                            still[y * w + x],
+                            "at {scale}, {origin:?}: ({x}, {y})"
+                        );
+                    }
+                }
+            }
+        }
+        let before: Vec<Box<dyn Shape>> = vec![Box::new(rect(-3.0, -3.0, 2.0, 2.0, white()))];
+        let mut px = vec![0u8; 10 * 10 * 4];
+        draw_at(&mut px, 10, 10, 1.0, (4, 4), &before);
+        let alpha = |x: usize, y: usize| px[(y * 10 + x) * 4 + 3];
+        assert_eq!((alpha(1, 1), alpha(5, 5), alpha(6, 6)), (255, 255, 0));
     }
 
     #[test]
