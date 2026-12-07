@@ -231,9 +231,9 @@ fn an_empty_command_shows_what_its_check_says_faint_in_the_field() {
     assert!(!at.iter().any(|&a| inside(a, r)), "typed into: {at:?}");
 }
 
-/// In the accent, where what the row does goes, which it hides. No
-/// command's check finds a line wrong yet, so the field is drawn with one
-/// that does.
+/// In the accent, where what the row does goes, which it hides. The game
+/// mode's commands take any line, so the field is drawn with a check that
+/// finds one wrong.
 #[test]
 fn a_wrong_command_shows_loud_in_place_of_what_the_row_does() {
     fn unread(_: &str) -> Result<String, String> {

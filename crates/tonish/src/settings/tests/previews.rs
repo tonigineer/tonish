@@ -116,7 +116,7 @@ fn accent() -> Rgba {
     with_pen(|pen| pen.theme.primary)
 }
 
-// ── The indicator's ─────────────────────────────────────────────────────────
+// ── The indicator's ──────────────────────────────────────────────────────────
 
 /// At rest, the speakers and the microphone, each by its icon, hang from
 /// the preview's edge, at the made-up levels rather than the sound as it
@@ -317,7 +317,7 @@ fn the_preview_hides_with_the_indicator_off() {
     }
 }
 
-// ── The line's ──────────────────────────────────────────────────────────────
+// ── The line's ───────────────────────────────────────────────────────────────
 
 /// The line's preview as `config` has it, at rest, and its box.
 fn line_preview(config: &Config) -> (Picture, [Point; 2]) {
@@ -420,7 +420,7 @@ fn the_line_s_preview_replays_at_a_change_of_its_look() {
     }
 }
 
-// ── The notification's ──────────────────────────────────────────────────────
+// ── The notification's ───────────────────────────────────────────────────────
 
 /// The boxes of the texts drawn inside `[a, b]`, top to bottom and left to
 /// right, from the corner of the first.
@@ -614,7 +614,7 @@ fn the_notification_preview_runs_across_the_part() {
     assert!(b.y - a.y > config.bar.thickness + 100.0, "{}", b.y - a.y);
 }
 
-// ── The wallpaper ───────────────────────────────────────────────────────────
+// ── The wallpaper ────────────────────────────────────────────────────────────
 
 /// Has the pictures show a wallpaper whose colour says where on the
 /// monitor each of its pixels is: red across, from 0 at the left side to

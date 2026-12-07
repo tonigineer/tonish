@@ -769,7 +769,7 @@ fn a_click_on_a_widget_opens_its_settings_from_its_row_or_its_chip() {
     );
 }
 
-// ── A part's + ──────────────────────────────────────────────────────────────
+// ── A part's + ───────────────────────────────────────────────────────────────
 
 /// Part `k`'s picker opened by a press on its +.
 fn picking(s: &mut Settings, p: &Placed, config: &Config, k: usize) -> [Point; 2] {

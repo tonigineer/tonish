@@ -41,7 +41,7 @@ pub(super) const PROGRAMS: usize = 6;
 const DETAILS: Duration = Duration::from_secs(6);
 
 /// What the thread follows: each widget's pace, and the GPU's number, or
-/// none for a widget no bar holds.
+/// none for a widget that no bar holds and no card shows the panel of.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Wanted {
     system: Option<Duration>,
@@ -76,8 +76,9 @@ fn with<R>(f: impl FnOnce(&mut Shared) -> R) -> R {
 }
 
 /// Has the thread gather what `system`, `gpu` and `disks` ask, the
-/// settings of the first bars that hold each widget, starting it the first
-/// time; for none of them, it rests.
+/// settings of the first bar that holds each widget, or else of the monitor
+/// a card shows its panel on, starting it the first time; for none of them,
+/// it rests.
 pub(super) fn follow(
     system: Option<&config::SystemStats>,
     gpu: Option<&config::GpuStats>,

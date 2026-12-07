@@ -470,7 +470,7 @@ fn the_brightness_row_is_left_out_while_the_screen_is_black() {
 }
 
 /// Whether `name` is written in `scene` as the preview names its GIF,
-/// right of `cell`.
+/// right of the cell whose bottom-right corner is `b`.
 fn previewed(s: &Settings, scene: &Scene, name: &str, [_, b]: [Point; 2]) -> bool {
     let size = s.m.small() - 0.5;
     let at = written_in(scene, Family::Sans, name, size).unwrap_or_default();

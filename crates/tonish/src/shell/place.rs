@@ -185,15 +185,15 @@ impl Shell {
         // which the frame would cover.
         let square = panel.frame.is_some() || panel.back_corners() == (0.0, 0.0);
         let hangs = panel.hangs() || (panel.touches() && square);
+        // As the whole shape, line and all, which the popup draws with its
+        // fill a border in.
+        let outside = panel.edges.outside();
+        let b = outside.border;
         // Merged into the frame, the bar is part of the frame's shape, and
         // spanning the monitor, it runs into the monitor's rounded corners
         // all along their curves, which the card's surface would cover and
         // lay again exactly only in an opaque colour (`frame::corners_over`):
         // those bars draw themselves.
-        // As the whole shape, line and all, which the popup draws with its
-        // fill a border in.
-        let outside = panel.edges.outside();
-        let b = outside.border;
         let shape = (merged.is_none() && !panel.spans()).then(|| liquid::Bar {
             ends: (bar_straight.0 - first - b, bar_straight.1 + last + b),
             rounded: (first + b, last + b),

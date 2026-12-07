@@ -3,6 +3,10 @@
 //! rests while nothing wants it. power-profiles-daemon and BlueZ are
 //! followed this way, each by a [`Follower`] of its own in a `static`, and
 //! keep only what they read.
+//!
+//! GameMode's follower in [`crate::gamemoded`] is one of its own, since
+//! GameMode is on the session bus, comes and goes on it while followed, and
+//! is followed on a connection that closes once nothing wants it.
 
 use std::fmt::Display;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,8 +26,9 @@ pub(crate) struct Daemon {
     /// The thread's name, which the thread that reads its signals takes
     /// with " signals" after it.
     pub thread: &'static str,
-    /// Reads the daemon as the thread starts, as `read` does, saying in the
-    /// log what a start finds where the daemon's log says it once a start.
+    /// Reads the daemon as the thread starts, as `read` does. A daemon whose
+    /// log says what it found says it here, once a start of the thread,
+    /// rather than at every read after one that failed.
     pub first: fn(&Connection),
     /// Reads the daemon and keeps what it read, once it is wanted and after
     /// each burst of its signals.

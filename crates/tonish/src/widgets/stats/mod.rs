@@ -583,14 +583,15 @@ fn no_disks(r: &DisksReading) -> bool {
     r.tried && r.filesystems.is_empty()
 }
 
-/// The GPU's name, as its readings have it while a widget on a bar follows
-/// them, and none otherwise.
+/// The GPU's name, as its readings have it while the widget, on a bar or
+/// in a card that shows its panel, follows them, and none otherwise.
 pub(crate) fn gpu_name() -> Option<String> {
     sample::gpu(0, End::Behind(0)).figures.map(|f| f.name)
 }
 
 /// Has the readings follow `system`, `gpu` and `disks`, the settings of the
-/// first bars that hold each widget, or rest for none.
+/// first bar that holds each widget, or else of the monitor a card shows its
+/// panel on, or rest for none.
 pub fn follow(
     system: Option<&config::SystemStats>,
     gpu: Option<&config::GpuStats>,

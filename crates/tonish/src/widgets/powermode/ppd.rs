@@ -242,9 +242,10 @@ pub(crate) fn followed() -> bool {
     FOLLOWER.wanted()
 }
 
-/// Follows the daemon while `wanted`, as while a bar holds the widget, its
-/// panel shows without one, or NZXT devices found follow its mode's preset,
-/// as [`Follower::follow`] does.
+/// Follows the daemon while `wanted`, as [`Follower::follow`] does: while
+/// a bar holds the power mode's widget or the NZXT widget, or a card shows
+/// the panel of either, or while NZXT devices found follow its mode's
+/// preset.
 pub(crate) fn follow(wanted: bool) {
     FOLLOWER.follow(wanted);
 }
@@ -269,10 +270,11 @@ fn signals() -> zbus::Result<MatchRule<'static>> {
         .map(|b| b.build())
 }
 
-/// Only a new error draws the widget again: the shell calls `follow` at
-/// every change the NZXT thread tells it of, and each start of the thread
-/// fails alike, while the shell has the NZXT thread look for its devices
-/// at every change of the power mode.
+/// Only a new error draws the widget again, since drawing it for every one
+/// would go round for ever: the shell has the NZXT thread look for its
+/// devices at every change of the power mode, and calls `follow` at every
+/// change that thread tells it of, which starts this thread again, to fail
+/// alike.
 pub(super) fn unreachable(why: &str) {
     let read = Err(why.to_owned());
     let mut kept = lock(&SERVICE);

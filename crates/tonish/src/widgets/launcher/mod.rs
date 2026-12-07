@@ -35,9 +35,10 @@ pub use state::{Typed, close, key, on_monitor, open, output, start_command};
 
 pub const NAME: &str = "launcher";
 
-/// At the shipped text size, [`fonts::SHIPPED`](crate::fonts::SHIPPED): a row of the list with its description and without; the
-/// room above the rows, for the heading every panel has, below them and at
-/// their sides; and the field's band in a card that holds it.
+/// At the shipped text size, [`fonts::SHIPPED`](crate::fonts::SHIPPED): a
+/// row of the list with its description and without; the room above the
+/// rows, below them and at their sides; and the field's band in a card that
+/// holds it.
 const ROW_TALL: f32 = 44.0;
 const ROW_SHORT: f32 = 32.0;
 const TOP: f32 = 8.0;

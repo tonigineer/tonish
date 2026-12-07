@@ -214,13 +214,14 @@ impl Net {
 }
 
 /// Has the traffic gathered as `net` says, the settings of a bar that holds
-/// the widget, or with none, for no bar holding it, not at all.
+/// the widget or of the monitor a card shows its panel on, or with none,
+/// for neither, not at all.
 pub fn follow(net: Option<&config::Net>) {
     traffic::follow(net);
 }
 
 /// The traffic's last ping, as its panel writes it, with its rating, or
-/// `None` while the traffic doesn't ping, as while no bar holds it or
+/// `None` while the traffic doesn't ping, as while nothing gathers it or
 /// `net.ping` is off.
 pub(crate) fn ping() -> Option<(String, &'static str)> {
     let ping = traffic::last_ping()?;

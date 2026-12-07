@@ -1,5 +1,6 @@
 //! The settings of how panels move: springs, and the pull of a panel off
-//! the bar.
+//! the bar; and the same played faster or not at all, as the game mode
+//! plays them.
 
 use serde::Deserialize;
 
@@ -134,10 +135,10 @@ impl Animation {
     }
 
     /// No motion at all: every spring jumps to where it is aimed, as
-    /// [`crate::motion::Spring::aim`] has an infinite stiffness, and nothing
-    /// wobbles, ripples or is kicked. Rather than [`Animation::faster`] at
-    /// an infinite speed, which would make every kick infinite, or NaN where
-    /// it is 0.
+    /// [`crate::motion::Spring::aim`] does at an infinite stiffness, and
+    /// nothing wobbles, ripples or is kicked. Rather than
+    /// [`Animation::faster`] at an infinite speed, which would make every
+    /// kick infinite, or NaN where it is 0.
     pub fn still(self) -> Self {
         let jump = |m: Motion| Motion {
             stiffness: f32::INFINITY,

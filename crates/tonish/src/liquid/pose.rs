@@ -196,10 +196,10 @@ impl Pose {
         self.shown
     }
 
-    /// Its corners once it is open, where it is now, which take the
-    /// pointer. As the bar's island, they are where its box is drawn, up
-    /// over the bar, so that what it holds, the pointer and its button stay
-    /// on it.
+    /// Its corners once it is open, where it is now, inside its line, which
+    /// takes the pointer too ([`Card::outline`](super::Card::outline)).
+    /// As the bar's island, they are where its box is drawn, up over the
+    /// bar, so that what it holds, the pointer and its button stay on it.
     pub fn rect(&self, edge: &Edge) -> [Point; 2] {
         let (l, a) = self.half(edge.side);
         let across = self.across - self.island * edge.behind();

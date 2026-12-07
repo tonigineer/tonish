@@ -102,8 +102,8 @@ pub fn broken() -> Arc {
 }
 
 /// A narrow slice of [`circle`], 0.4 of a radian from twelve o'clock, its
-/// sides meeting out from the centre along its middle so that they run
-/// half a pixel from its neighbours', as a pie's slices do.
+/// sides meeting out from the centre along its middle so that a gap of a
+/// pixel lies between them and its neighbours', as between a pie's slices.
 pub fn slice() -> Slice {
     sliced(-FRAC_PI_2, 0.4)
 }

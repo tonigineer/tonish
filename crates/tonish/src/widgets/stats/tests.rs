@@ -725,8 +725,7 @@ fn an_upright_meter_is_as_tall_as_the_icon_s_ink() {
     }
 }
 
-/// `meter_length` long, as before there were styles, and as thick as the
-/// style is.
+/// `meter_length` long, whatever the style, and as thick as the style is.
 #[test]
 fn a_meter_beside_is_meter_length_long_in_every_style() {
     for style in &STYLES[..4] {
@@ -1431,7 +1430,7 @@ fn the_readout_names_the_program_of_the_lit_column() {
     assert!(name.y > frame[1].y, "under the graph");
 }
 
-/// Only its time, as before there were programs to name.
+/// Only its time, without a dot or a program after it.
 #[test]
 fn a_column_without_a_program_reads_as_before() {
     let stats = disks_panel();

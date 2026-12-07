@@ -39,8 +39,8 @@ const SHARES: [(f32, &str); 3] = [(0.0, "0"), (0.5, "50%"), (1.0, "100%")];
 const POWER_TRACK: (f32, f32) = (12.0, 18.0);
 const POWER_VALUE: f32 = 52.0;
 const POWER: f32 = 42.0;
-/// The programs: how far down from their caption the first row is, and how
-/// many are listed, two to a line.
+/// The GPU's programs: how far down from their caption the first row is, and
+/// how many are listed, two to a line.
 const PROGRAMS_FIRST: f32 = 18.0;
 const PROGRAMS: usize = 4;
 /// The cores' bars on their row, at the shipped size: how far above and
@@ -1012,7 +1012,7 @@ mod tests {
     }
 
     /// Its card ends a foot under the last filesystem's line, and nothing
-    /// is drawn past it, now that the programs have a page of their own.
+    /// is drawn past it: the programs have a page of their own.
     #[test]
     fn the_drives_page_ends_after_the_last_drive() {
         let r = DisksReading::made_up(100.0, 60, 1.0);

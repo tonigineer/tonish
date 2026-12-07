@@ -433,10 +433,10 @@ impl Widget for Clock {
         self.length
     }
 
-    /// A single line about `center`, as it always was; more lines stacked
-    /// round it, each at its end, so that they end where the bar's other
-    /// widgets end, the first large and the others small and faint under
-    /// it. A time in the accent is in the scheme's accent on any line.
+    /// A single line about `center`; more lines stacked round it, each at
+    /// its end, so that they end where the bar's other widgets end, the
+    /// first large and the others small and faint under it. A time in the
+    /// accent is in the scheme's accent on any line.
     fn draw(&self, scene: &mut Scene, center: Point, pen: &mut Pen) {
         let lines = lines(&self.format, pen.now);
         let n = lines.len();

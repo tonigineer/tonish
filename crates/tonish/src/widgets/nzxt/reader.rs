@@ -180,11 +180,14 @@ static THUMBNAILS: Mutex<Thumbnails> = Mutex::new(Thumbnails {
 });
 /// How round a thumbnail's corners are, as a share of its side.
 pub(crate) const ROUND: f32 = 0.12;
-/// What the bar shows changed, and what the panel and the settings alone
-/// show; and whether the panel shows, and the settings' NZXT part.
+/// What the bar shows changed since [`changed`] last asked.
 static BAR_CHANGED: AtomicBool = AtomicBool::new(false);
+/// What the panel and the settings alone show changed since [`changed`]
+/// last asked.
 static PANEL_CHANGED: AtomicBool = AtomicBool::new(false);
+/// Whether the panel shows.
 static PANEL: AtomicBool = AtomicBool::new(false);
+/// Whether the settings' NZXT part shows.
 static SETTINGS: AtomicBool = AtomicBool::new(false);
 static START: Once = Once::new();
 static SLEEPS: Once = Once::new();
@@ -518,14 +521,16 @@ fn follow_sleep() {
     }
 }
 
-/// Follows logind's `PrepareForSleep` on a connection of its own until
-/// nothing wants the devices, which closes it: its `false` says the machine
-/// woke, and a Kraken resumed by the kernel's driver has its polling set
-/// again and nothing more, and so forgets its curves.
+/// Follows logind's `PrepareForSleep` on a connection of its own, until
+/// [`follow`] closes it once nothing wants the devices. The signal's `false`
+/// says the machine woke, and has the presets written again: a Kraken
+/// resumed by the kernel's driver has its polling set again and nothing
+/// more, and so forgets its curves.
 ///
 /// One iterator over every message the connection gets, with the rule added
-/// apart, as `gamemoded.rs` does: an iterator for the rule would remove it
-/// as it drops, from a connection closed by then, which zbus warns of.
+/// apart, as [`crate::gamemoded`] does: an iterator for the rule would
+/// remove it as it drops, from a connection closed by then, which zbus
+/// warns of.
 fn follow_sleeps_on_bus() -> zbus::Result<()> {
     use zbus::MatchRule;
     use zbus::blocking::fdo::DBusProxy;
@@ -541,6 +546,8 @@ fn follow_sleeps_on_bus() -> zbus::Result<()> {
         .map(|b| b.build())?;
     let messages = MessageIterator::from(&c);
     DBusProxy::new(&c)?.add_match_rule(rule)?;
+    // Asked again, since a `follow(Want::Nothing)` while the connection was
+    // made found none to close.
     {
         let mut jobs = lock(&JOBS);
         if !follows_sleeps(&jobs.want) {
@@ -857,7 +864,7 @@ impl Devices {
     }
 
     /// The presets are off: the Kraken gets its liquid curves back where it
-    /// follows the CPU, as tonish quits, so that a flat curve can't hold
+    /// follows the CPU, as when tonish quits, so that a flat curve can't hold
     /// its duty while the CPU heats. Every device is written anew once they
     /// are on again, since another program may set it meanwhile.
     fn let_go(&mut self, nodes: &impl Nodes) {
@@ -980,7 +987,7 @@ impl Devices {
 }
 
 /// The status from the kernel's hwmon at `dir`: its duties are the ones the
-/// device reports, out of 255.
+/// device reports, which hwmon gives out of 255.
 fn from_hwmon(dir: &Path) -> io::Result<Status> {
     let read = |name: &str| -> io::Result<f32> {
         let text = fs::read_to_string(dir.join(name))?;
@@ -1081,8 +1088,9 @@ fn apply_kraken<N: Nodes>(
         d.written.screen = kraken::screen_info(h).ok();
     }
     // The backlight goes down before Black's picture is sent, and comes up
-    // after another's, which takes seconds for a large GIF: lit, the black
-    // screen between them would glow grey all that time.
+    // after another's, which takes seconds for a large GIF: with the
+    // backlight on, the black screen between them would glow grey all that
+    // time.
     if black {
         write_screen(&mut hid, open, &mut d.written.screen, lit)?;
     }
@@ -1575,8 +1583,8 @@ mod tests {
         assert_eq!(curves(&kraken.borrow(), [1, 1, 0]), [liquid]);
     }
 
-    /// As tonish quits, and as the widget leaves the bar: a flat curve
-    /// left behind would hold its duty however hot the liquid ran.
+    /// As tonish quits, and as nothing wants the devices any more: a flat
+    /// curve left behind would hold its duty however hot the liquid ran.
     #[test]
     fn quitting_hands_the_kraken_its_liquid_curve() {
         powermode::stand_in();
@@ -2076,7 +2084,7 @@ mod tests {
     }
 
     /// Turned off while a CPU curve runs, the Kraken gets its liquid curve
-    /// back, once, as tonish quits, and nothing more is written until the
+    /// back, once, as when tonish quits, and nothing more is written until the
     /// presets are on again, when everything is written anew, since
     /// another program may have set it meanwhile.
     #[test]

@@ -1190,8 +1190,8 @@ impl Widget for PowerMode {
     /// and no further than the ends, as the wheel turns a volume. It skips
     /// the modes that can't be set now, as the panel's slider does, rather
     /// than have the daemon refuse them a notch at a time during a game.
-    /// The governor is read now, from sysfs alone, since nothing follows it
-    /// while the panel is closed.
+    /// The governor is read now, from sysfs alone, since the one kept may be
+    /// out of date while the panel is closed.
     fn scroll(&self, steps: f32) {
         let by = -self.notches(steps);
         if by == 0 {

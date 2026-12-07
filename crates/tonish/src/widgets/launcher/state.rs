@@ -247,9 +247,9 @@ impl State {
         }
     }
 
-    /// What it finds and runs follows `settings` from now, the last bar's
-    /// made, which every monitor's are as long as the settings ask nothing
-    /// of the monitor.
+    /// What it finds and runs follows `settings` from now, those of the
+    /// monitor whose screen was made last, which are every monitor's as long
+    /// as the settings ask nothing of the monitor.
     pub(super) fn configure(&mut self, settings: &LauncherSettings, vertical: bool) {
         self.limits = [
             settings.apps.results as usize,
@@ -529,8 +529,8 @@ impl State {
         }
     }
 
-    /// Whether the field is opening or closing along the bar, a frame past
-    /// either, so that it is drawn at its end too.
+    /// Whether the field is opening or closing, a frame past either, so
+    /// that it is drawn at its end too.
     pub(super) fn unrolling(&self) -> bool {
         let slack = Duration::from_millis(40);
         match (self.opened, self.closed) {

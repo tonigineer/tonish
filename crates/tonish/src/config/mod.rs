@@ -47,8 +47,9 @@ pub struct Config {
     /// so that one number grows all of them, as the engine's zoom does.
     #[serde(deserialize_with = "scale")]
     pub scale: f32,
-    /// One width for the bar and every panel, so that the bar's line always
-    /// runs on round the panels that hang from it.
+    /// One width for the line round the bar, the frame and every panel, so
+    /// that the bar's line always runs on round the panels that hang from
+    /// it. The line lies outside what it borders, and adds to its size.
     #[serde(deserialize_with = "border")]
     pub border: f32,
     /// The colour of that line, the scheme's outline where it has none of

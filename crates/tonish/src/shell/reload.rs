@@ -245,9 +245,10 @@ impl Shell {
     /// Asked after every batch of events: the widgets' threads follow the
     /// panels of widgets no bar holds as those open and go, which happens
     /// in more places than one, as a card folds, moves to another widget or
-    /// goes with its monitor. GameMode is followed while the power mode's
-    /// panel shows, or the NZXT panel, whose chips switch the mode too,
-    /// whether a bar holds the widget or not.
+    /// goes with its monitor. GameMode is followed, besides for its games,
+    /// while the power mode's panel shows, or the NZXT panel, whose chips
+    /// switch the mode too, whether a bar holds the widget or not, as
+    /// [`Shell::follow_gamemoded`] has it.
     pub(super) fn follow_unheld(&mut self) {
         let shown = self.unheld_shown();
         if shown != self.unheld_followed {

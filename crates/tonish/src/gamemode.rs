@@ -1,9 +1,10 @@
 //! The game mode, which the widget on the bar, `tonish msg gamemode` and
 //! the settings turn on and off. While it is on, it does what `gamemode` in
 //! the settings says: power-profiles-daemon holds a mode for tonish, the
-//! NZXT devices follow a mode's preset, Hyprland's looks named are off, and
-//! Do not disturb and staying awake are on, which the shell turns on and
-//! off with it through their own messages, as it runs the user's commands.
+//! NZXT devices follow a mode's preset, Hyprland's looks named are off,
+//! tonish's own motion plays faster or not at all, the user's commands run
+//! as it turns on and off, and Do not disturb and staying awake are on,
+//! which the shell turns on and off with it through their own messages.
 //!
 //! Hyprland's values are read before the game mode changes them and
 //! written back as it ends, rather than Hyprland's settings run again with
@@ -122,9 +123,9 @@ pub(crate) fn preset() -> Option<Mode> {
 }
 
 /// `anim`, the springs a monitor's settings set, as tonish plays them:
-/// as `gamemode.animations` says while the game mode is on, and as they
-/// are while it is off. Not at all, as shipped, before the shell first
-/// gave the settings, as [`preset`] takes the shipped preset then.
+/// as they are while the game mode is off, and as `gamemode.animations`
+/// says while it is on, which is not at all, as shipped, before the shell
+/// first gave the settings, as [`preset`] takes the shipped preset then.
 pub(crate) fn animation(anim: Animation) -> Animation {
     let s = lock(&STATE);
     match s.settings.as_ref().map(|c| (c.animations, c.speed)) {

@@ -76,7 +76,8 @@ impl Sdf {
 /// since y grows downwards.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sweep {
-    /// An arc's is the centre of the round end that both of its ends lie on.
+    /// Where a slice's sides meet, and an arc's the centre of the round end
+    /// that both of its ends lie on.
     pub pivot: Point,
     pub from: f32,
     /// A whole turn or more keeps all of it.

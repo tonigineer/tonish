@@ -423,8 +423,8 @@ pub(super) fn targets(p: &Placed) -> Vec<(Hit, [Point; 2])> {
         Control::Board(_) => Vec::new(),
         // What a chip is depends on the widgets the bar has, which the
         // window, not the row, knows; the codes are laid out with it too,
-        // the indicator's preview with the box the window measured, and the
-        // NZXT presets' blocks with the settings it took.
+        // the previews with the boxes the window measured, and the NZXT
+        // presets' blocks with the settings it took.
         Control::Arrange | Control::Codes(_) | Control::Preview(_) | Control::Nzxt(_) => Vec::new(),
         Control::Text(_) | Control::Command(_) => vec![(Hit::Field(path), field_rect(p))],
         Control::Path(..) => vec![
@@ -470,10 +470,11 @@ impl Settings {
 
     /// Keeps what laying out and finding a press need of the settings the
     /// window is drawn with, since neither has them: the bar's lists, the
-    /// user's own colours, the length of the indicator's preview, the NZXT
-    /// presets', and the rows that don't apply, which the layout leaves
-    /// out, as it does those of the presets the window doesn't show and
-    /// those of what the machine lacks.
+    /// user's own colours, the length of the indicator's preview and the
+    /// depth of the bar the notification's hangs from, the NZXT presets',
+    /// and the rows that don't apply, which the layout leaves out, as it
+    /// does those of the presets the window doesn't show and those of what
+    /// the machine lacks.
     pub(super) fn take(&mut self, config: &Config) {
         self.take_lists(config);
         self.previews.take(config);
@@ -755,9 +756,9 @@ impl Settings {
     /// What shows, laid out in a window `size` large and moved up by the
     /// scroll. In a wide window the groups fill two columns, each group the
     /// shorter one so far: the motions have their animation at the top of
-    /// the second, and the bar's widgets run across both, with the groups
-    /// under them in order down the columns. Each section starts under
-    /// everything before it.
+    /// the second, and a group that runs across both, as the bar's widgets
+    /// do, has the groups under it in order down the columns. Each section
+    /// starts under everything before it.
     pub(super) fn lay(&self, size: (f32, f32)) -> Laid {
         let (mut groups, mut rows) = (Vec::new(), Vec::new());
         let columns = self.columns(size);
@@ -808,8 +809,8 @@ impl Settings {
                         usize::from(i > after + first).min(columns.len() - 1)
                     }
                 });
-                // The bar's widgets run across every column, under all before
-                // them.
+                // A group that runs across every column goes under all
+                // before it.
                 let ((x0, x1), top) = if whole {
                     let top = bottoms.iter().copied().fold(0.0, f32::max);
                     ((columns[0].0, columns[columns.len() - 1].1), top)
@@ -1266,9 +1267,9 @@ impl Settings {
         (end - start).max(160.0)
     }
 
-    /// Where the groups of `s` run across, among `columns`: a group that
-    /// holds the bar's widgets across every column, any other in one, all of
-    /// which are as wide.
+    /// Where the groups of `s` run across, among `columns`: one that runs
+    /// across them all, as the bar's widgets do, across every column, any
+    /// other in one, all of which are as wide.
     pub(super) fn across(&self, s: &Shown, columns: &[(f32, f32)]) -> (f32, f32) {
         if whole(s) {
             (columns[0].0, columns[columns.len() - 1].1)

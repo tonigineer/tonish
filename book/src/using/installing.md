@@ -14,6 +14,7 @@ tonish uses these libraries and programs when it runs, and every Wayland desktop
 - `libxkbcommon`, for the keys you type into the [settings'](settings.md#changing-settings-in-tonish) text fields as your keyboard's layout has them. Without it, the keys that edit, such as Backspace, work, and typing adds nothing.
 - `fc-match`, from fontconfig, with a font for the family and the weight the [`font`](settings.md#the-settings) settings name, sans-serif unless you set another, for the [clock](settings.md#the-clock) and the panels, and a monospace font for the [figures in the corner](running.md#the-figures-in-the-corner). Without them, they show without text.
 - `ping`, from iputils, and `ip`, from iproute2, while a bar holds the [traffic](settings.md#the-traffic) or its panel shows: `ping` for its ping, which `net.ping = false` turns off, and `ip` for the addresses in its list of interfaces. Without `ping`, the traffic shows no ping, and tonish logs a warning; without `ip`, the list shows no addresses.
+- `pw-play`, from PipeWire, or else `paplay`, from PulseAudio, while [`notifications.sound`](settings.md#the-notifications) names a sound to play as a notification comes. Without either, no sound plays, and tonish logs a warning once.
 
 Beside the binary, the package holds:
 - `config.luau`, the default settings. You don't need to copy it: tonish writes the same file on its first start (see [Settings](settings.md)).

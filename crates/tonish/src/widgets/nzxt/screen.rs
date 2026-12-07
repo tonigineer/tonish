@@ -17,7 +17,6 @@ use crate::picture::{self, Picture};
 /// The Kraken's memory for pictures, in KiB, liquidctl's
 /// `_LCD_TOTAL_MEMORY`, which a GIF has to fit in.
 pub(super) const MEMORY: usize = 24_320;
-/// How many buckets the Kraken has.
 const BUCKETS: u8 = 16;
 /// The interface and the endpoint the pictures go to: interface 0 is of
 /// the vendor's class, with no driver bound, beside the HID interface 1.

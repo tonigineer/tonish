@@ -425,7 +425,7 @@ pub(in crate::settings) fn dragged(
 }
 
 /// `points` with `point` among them in order, and its place, while there
-/// are fewer than eight and none at its temperature.
+/// are fewer than [`MOST_POINTS`] and none at its temperature.
 pub(in crate::settings) fn added(
     points: &[(f32, f32)],
     point: (f32, f32),
@@ -441,7 +441,8 @@ pub(in crate::settings) fn added(
     Some((more, i))
 }
 
-/// `points` without point `i`, while more than two are left.
+/// `points` without point `i`, while there are more than
+/// [`FEWEST_POINTS`].
 pub(in crate::settings) fn removed(points: &[(f32, f32)], i: usize) -> Option<Vec<(f32, f32)>> {
     if points.len() <= FEWEST_POINTS || i >= points.len() {
         return None;

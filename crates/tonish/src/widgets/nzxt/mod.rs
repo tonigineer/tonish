@@ -453,7 +453,6 @@ impl Widget for Nzxt {
         } else {
             center
         };
-        // Faded while no Kraken is read.
         let color = match status {
             Some(_) => droplet,
             None => droplet.faded(0.5),

@@ -78,9 +78,9 @@ impl Badge {
     /// from `cover` across the edge, over the line of what it hangs from.
     /// The line reaches into what it hangs from only as deep as that one's
     /// own line, which it joins at the concave corners: from the fill's
-    /// depth, its antialiased edge showed through the fill's where both stop
-    /// between two pixels, as a faint line across the badge at a scale such
-    /// as 1.35.
+    /// depth, its antialiased edge would show through the fill's where both
+    /// stop between two pixels, as a faint line across the badge at a scale
+    /// such as 1.35.
     pub fn draw(
         &self,
         scene: &mut Scene,

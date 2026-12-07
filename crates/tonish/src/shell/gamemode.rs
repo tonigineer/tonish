@@ -1,7 +1,7 @@
 //! The game mode's side of the shell: its message, and what the game mode
 //! does that is the shell's, which follows its settings: Do not disturb
 //! and staying awake, as their own messages set them, the NZXT devices'
-//! preset, the user's commands, and tonish's own motion.
+//! preset, and tonish's own motion.
 
 use std::sync::mpsc;
 
@@ -101,7 +101,8 @@ impl Shell {
         self.gamemode_changed();
     }
 
-    /// Asked after every batch of events: what GameMode and Hyprland said
+    /// Asked after every batch of events: what GameMode and Hyprland said,
+    /// as [`gamemoded`] and [`hyprland::reloaded`] keep it for the shell,
     /// goes to the power mode's governor and the game mode, and GameMode's
     /// games turn the game mode on or off, as they asked, without waiting
     /// for power-profiles-daemon, which a frame shouldn't.

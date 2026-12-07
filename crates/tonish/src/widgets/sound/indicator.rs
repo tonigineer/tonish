@@ -1106,7 +1106,7 @@ fn draw_columns(
     let fill = look.frame.map_or(t.surface, |f| t.or_surface(f));
     let badge = Badge::lined(&c.edges, c.along, 0.0, deep);
     // Its own line runs on into the frame's or the card's: without one, theirs
-    // stopped where the indicator met them.
+    // would stop where the indicator meets them.
     badge.draw(
         scene,
         &c.edge,

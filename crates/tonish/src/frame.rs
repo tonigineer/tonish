@@ -13,10 +13,10 @@
 //! that keeps none stays where it is put. The corners are surfaces of their
 //! own, just as large as a corner, on the top layer after the rest, which a
 //! fullscreen window covers, or with `corners.over_fullscreen` on the
-//! overlay layer, which shows over it. All of these are drawn once, and stay on the
-//! CPU. The popup, on the overlay layer and made after them, lies over them
-//! on sway and on Hyprland, so it lays them again over whatever it draws
-//! into them, with [`corners_over`].
+//! overlay layer, which shows over it. All of these are drawn once, and stay
+//! on the CPU. The popup, on the overlay layer and made after them, lies
+//! over them on sway and on Hyprland, so it lays them again over whatever it
+//! draws into them, with [`corners_over`].
 
 use engine::Side;
 use renderer::shapes::Joined;
@@ -246,9 +246,10 @@ impl Layout {
         }
         // Its edges where the tiles' surfaces land, which the tiles are
         // clipped to and the cards hang from: an edge between two pixels of
-        // the surface it is drawn on put the line inside it partly past
-        // the surface, and a card hung from the landed edge a fraction of a
-        // pixel off the shape's, which the line showed as a step.
+        // the surface it is drawn on would put the line inside it partly
+        // past the surface, and a card hung from the landed edge would hang
+        // a fraction of a pixel off the shape's, which the line would show
+        // as a step.
         let land = |p: Point| landing::point(p, f.zoom);
         let joined = joined.map(|j| Joined {
             p0: land(j.p0),
@@ -472,8 +473,8 @@ impl Axes {
 pub fn draw(scene: &mut Scene, rim: &Rim, tiles: &[Tile], origin: Point, f: &Frame, t: &Theme) {
     // Each tile is clipped where its surface's edges land rather than
     // where the shell asked for them, which differ at a zoom: clipped at
-    // the shell's edges, a sliver of each surface stayed bare, and what is
-    // under it showed through as a line where two surfaces meet.
+    // the shell's edges, a sliver of each surface would stay bare, and what
+    // is under it would show through as a line where two surfaces meet.
     let land = |p: Point| landing::point(p, f.zoom);
     let origin = land(origin);
     let shift = |p: Point| Point::new(p.x - origin.x, p.y - origin.y);
@@ -499,10 +500,10 @@ pub fn draw(scene: &mut Scene, rim: &Rim, tiles: &[Tile], origin: Point, f: &Fra
         if b > 0.0 {
             // Under an opaque fill, the line is the whole shape, which the
             // fill covers but for the line, as round a card: a band inside
-            // the edge and the fill inside that share an antialiased edge,
-            // through which what is under both showed, a pixel's row darker
-            // than either. A translucent fill keeps the band, which would
-            // show through it otherwise.
+            // the edge and the fill inside that would share an antialiased
+            // edge, through which what is under both would show, a pixel's
+            // row darker than either. A translucent fill keeps the band,
+            // which would show through it otherwise.
             let (inset, stroke) = if color.a == 255 {
                 (0.0, 0.0)
             } else {

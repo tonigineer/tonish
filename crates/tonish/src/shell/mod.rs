@@ -237,9 +237,9 @@ impl Monitor {
 
     /// The motion its cards, its notifications' column, its layout's tab
     /// and its sound's indicator play, and the frames it draws them at: its
-    /// own springs, as the game mode plays them, after the first monitor's
-    /// settings, as the game mode does everything. The settings' window
-    /// shows and sets `config.animation` itself, the user's own springs.
+    /// own springs, as the game mode plays them by the first monitor's
+    /// settings (`gamemode::animation`). The settings' window shows and sets
+    /// `config.animation` itself, the user's own springs.
     pub fn animation(&self) -> Animation {
         crate::gamemode::animation(self.config.animation)
     }

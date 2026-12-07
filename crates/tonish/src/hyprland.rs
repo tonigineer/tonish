@@ -3,6 +3,10 @@
 //! Read from its sockets rather than with hyprctl: the event socket tells
 //! at once when any of it changes, and a request on the other answers
 //! within a millisecond, without a process for each.
+//!
+//! The game mode reads and sets Hyprland's looks here too ([`options`],
+//! [`configure`]), and hears through [`reloaded`] that Hyprland read its
+//! settings again, which sets its looks back to what its config says.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -783,10 +787,11 @@ fn shown(d: &Desktop) -> String {
 
 // ── Switching ────────────────────────────────────────────────────────────────
 
-/// Which form Hyprland takes a dispatcher in: unknown yet, its Lua
-/// config's, `hl.dsp.focus({ workspace = 2 })`, or the older one's,
-/// `workspace 2`. A Lua config refuses the older form, and the older
-/// config knows no Lua, so the first that works is kept.
+/// Which form Hyprland takes a dispatcher and a setting in: unknown yet,
+/// its Lua config's, `hl.dsp.focus({ workspace = 2 })` and
+/// `eval hl.config({ … })`, or the older one's, `workspace 2` and
+/// `keyword …`. A Lua config refuses the older form, and the older config
+/// knows no Lua, so the first that works is kept.
 static FORM: AtomicU8 = AtomicU8::new(0);
 const LUA: u8 = 1;
 const CLASSIC: u8 = 2;

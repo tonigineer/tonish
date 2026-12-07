@@ -138,10 +138,10 @@ pub(super) fn net() -> Option<Result<Net, String>> {
 }
 
 /// Follows the network as `settings` say, the settings of a bar that holds
-/// the widget, from the first time one does. While none does, `nmcli
-/// monitor` stops and both threads rest; once one does again, it is read
-/// again for what changed meanwhile, as it is for the signal once the bar
-/// shows it.
+/// the widget or of the monitor a card shows its panel on, from the first
+/// time either does. While neither does, `nmcli monitor` stops and both
+/// threads rest; once either does again, it is read again for what changed
+/// meanwhile, as it is for the signal once the bar shows it.
 pub(crate) fn follow(settings: Option<&NetworkSettings>) {
     let signal = settings.is_some_and(|s| s.signal);
     let shown = SIGNAL.swap(signal, Ordering::Relaxed) != signal && signal;
@@ -216,8 +216,8 @@ fn start() {
     });
 }
 
-/// Whether the reader takes the signal on a timer: the bar shows it, a bar
-/// holds the widget, and Wi-Fi is the connection in use.
+/// Whether the reader takes the signal on a timer: the bar shows it, the
+/// widget is wanted, and Wi-Fi is the connection in use.
 fn signal_followed() -> bool {
     SIGNAL.load(Ordering::Relaxed)
         && FOLLOWER.wanted()
@@ -760,7 +760,7 @@ wlp2s0: 0000    0     0     0         0      0      0      0      0        0
     }
 
     /// The kernel is read on a timer only while all three hold: a bar shows
-    /// the signal, a bar holds the widget, and Wi-Fi is in use.
+    /// the signal, the widget is wanted, and Wi-Fi is in use.
     #[test]
     fn the_signal_is_read_on_a_timer_only_on_wi_fi_with_its_setting_on_a_bar() {
         let off = crate::config::Config::default().network;

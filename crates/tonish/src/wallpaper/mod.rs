@@ -1,10 +1,11 @@
 //! The user's wallpaper, for the settings window's pictures of the desktop:
-//! the sound's previews and the motions' animations. It is the picture
-//! `theme.wallpaper` names, or else the one the wallpaper program that runs
-//! shows on the window's monitor, as [`find`] asks it. It is decoded, scaled
-//! to cover that monitor at half its pixels across and down, and cut into
-//! the pieces the pictures show, each at the size in physical pixels it is
-//! drawn at, since a bitmap is never resampled.
+//! the previews, the sound's and the notification's, and the motions'
+//! animations. It is the picture `theme.wallpaper` names, or else the one
+//! the wallpaper program that runs shows on the window's monitor, as
+//! [`find`] asks it. It is decoded, scaled to cover that monitor at half its
+//! pixels across and down, and cut into the pieces the pictures show, each
+//! at the size in physical pixels it is drawn at, since a bitmap is never
+//! resampled.
 //!
 //! Finding it runs programs, `hyprctl` waiting on Hyprland, and decoding a
 //! large JPEG takes a moment, so a thread of its own does both, as the
@@ -424,8 +425,7 @@ fn load(wanted: &Wanted) -> (Found, Option<Picture>) {
         // Cut from the middle, as every program fills by default: a fill
         // set otherwise would have to be read from each program's own
         // settings. The decoded picture goes once this copy is made, which
-        // at 1920 × 1080 is 8 MB, where a JPEG of 4096 × 2404 is 30 MB
-        // decoded.
+        // `half` keeps small, where a JPEG of 4096 × 2404 is 30 MB decoded.
         Ok(picture) => {
             let kept = cover(&picture, half(wanted.pixels));
             let ms = start.elapsed().as_millis();
@@ -445,8 +445,8 @@ fn load(wanted: &Wanted) -> (Found, Option<Picture>) {
 
 /// The size of the kept copy for a monitor `pixels` large: half across and
 /// down, since it is held as long as the window is open, 8 MB on a 4K
-/// monitor where the whole would take 33 MB. The Indicator's preview, which
-/// shows it at 1:1, doubles each of its pixels for it.
+/// monitor where the whole would take 33 MB. The previews, which show it at
+/// 1:1, double each of its pixels for it.
 fn half((w, h): (usize, usize)) -> (usize, usize) {
     (w.div_ceil(2), h.div_ceil(2))
 }

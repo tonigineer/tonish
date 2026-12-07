@@ -86,8 +86,9 @@ local settings: Settings = {
 
         -- The picture the settings' pictures of the desktop show, such as
         -- "~/Pictures/wall.jpg", a JPEG or a PNG: their previews of the
-        -- sound's indicator and the animations of the panels' motions. A
-        -- path that doesn't start at / or ~ is from this file's folder.
+        -- sound's indicator, its line and a notification, and the
+        -- animations of the panels' motions. A path that doesn't start at /
+        -- or ~ is from this file's folder.
         -- "" shows the picture your wallpaper program shows on the
         -- settings' monitor, where it is skwd, awww, swww, hyprpaper or
         -- swaybg, which the settings read again each time they open.
@@ -170,6 +171,7 @@ local settings: Settings = {
     -- overshoots. Most motions are springs: stiffness sets how fast one
     -- moves, at least 1, and damping how it comes to rest: 1 without
     -- overshooting, lower overshoots and wobbles for longer, at least 0.05.
+    -- While the game mode is on, `gamemode.animations` says how they play.
     animation = {
         -- The most frames a second an animation draws, such as 60 to spare
         -- the GPU on a fast monitor. 0 draws every frame the monitor shows.
@@ -263,7 +265,8 @@ local settings: Settings = {
     },
 
     -- The clock at the end of the bar. A left click on it opens its panel,
-    -- with the time, the date, the week and the month; `tonish msg clock`
+    -- with the time, the date, the week and the month, which its arrows go
+    -- through, its holidays marked as `holidays` says; `tonish msg clock`
     -- prints the time. Each of its texts puts times in braces, each as
     -- strftime writes one: {:%H:%M} is 14:05, {:%-I:%M %p} is 2:05 PM, and
     -- {:%H:%M %a, %d. %b} is 14:05 Wed, 04. Nov. With seconds, as
@@ -775,8 +778,8 @@ local settings: Settings = {
     -- Notifications, "notifications" in `widgets`: a bell on the bar with
     -- how many notifications you haven't seen, or a moon while Do not
     -- disturb is on; on its panel, the last ones by app, and Do not
-    -- disturb. The notifications apps send come out of the bar under the
-    -- bell, or from the bar's middle where no bar holds it.
+    -- disturb. The notifications apps send come out of the bar, where
+    -- `from` says.
     notifications = {
         -- A capsule round it on the bar, shaped as `widgets.capsule` says,
         -- whose `show` gives one to every widget.
@@ -1027,11 +1030,10 @@ local settings: Settings = {
     -- lighting on an NZXT RGB Controller, which applies as
     -- power-profiles-daemon switches to the mode, the one `gamemode.nzxt`
     -- names while the game mode is on, and `balanced` without the daemon.
-    -- The settings' window edits every
-    -- mode's, under System, NZXT, which the panel's Settings button opens,
-    -- and writes what it sets beside this file. tonish speaks to the
-    -- devices itself, which needs write access to their nodes, as
-    -- liquidctl's udev rules give.
+    -- The settings' window edits every mode's, under System, NZXT, which
+    -- the panel's Settings… button opens, and writes what it sets beside
+    -- this file. tonish speaks to the devices itself, which needs write
+    -- access to their nodes, as liquidctl's udev rules give.
     nzxt = {
         -- A capsule round it on the bar, shaped as `widgets.capsule` says,
         -- whose `show` gives one to every widget.
@@ -1134,8 +1136,9 @@ local settings: Settings = {
     -- a game GameMode runs keeps it on. A click turns it on or off, and a
     -- right click opens its part of the settings' window, under Power, Game
     -- Mode. `tonish msg gamemode toggle` turns it on or off from a key, and
-    -- `tonish msg gamemode reapply` sets Hyprland's values over its settings
-    -- again after they changed while it was on. It is off at every start.
+    -- `tonish msg gamemode reapply` reads Hyprland's looks again and turns
+    -- those `hyprland` names off once more, after a change of them while it
+    -- is on that Hyprland tells nothing of. It is off at every start.
     gamemode = {
         -- A capsule round it on the bar, shaped as `widgets.capsule` says,
         -- whose `show` gives one to every widget.
@@ -1520,9 +1523,11 @@ local settings: Settings = {
     -- graph of what the drives read above its middle line and wrote below,
     -- and a line for each drive, with its temperature and its rates, and
     -- under it one for each of its filesystems, with a meter of its space.
-    -- It counts the filesystems on drives alone, never a network one, and
-    -- reads the temperatures only while its panel shows. The rest is as
-    -- the system widget's.
+    -- A click on a drive shows a pie of what it holds, which a click on a
+    -- folder goes into, and a click on Activity shows the programs that read
+    -- and wrote the most. It counts the filesystems on drives alone, never a
+    -- network one, and reads the temperatures only while its panel shows.
+    -- The rest is as the system widget's.
     disks = {
         -- Which of the two the bar shows: the fullest filesystem's share
         -- used, as df counts it, and the share of the last reading the

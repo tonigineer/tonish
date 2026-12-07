@@ -307,7 +307,6 @@ pub struct Settings {
     plots: board::Plots,
     plotted: bool,
     previews: preview::Previews,
-    /// The NZXT presets' mode picked and curve held.
     presets: nzxt::Presets,
 }
 

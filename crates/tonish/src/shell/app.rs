@@ -195,15 +195,15 @@ impl App for Shell {
                         self.draw_popup_again();
                     }
                 }
-                // The NZXT part of the settings shows the readings, with the
-                // pictures as they are made, and the power mode's panel has a
-                // row for it once a Kraken is found.
                 let nzxt = name == crate::widgets::nzxt::NAME;
                 // A device found or gone, with or without the widget, which
                 // the power mode's reader follows for the presets.
                 if nzxt {
                     self.follow_power_mode();
                 }
+                // The NZXT part of the settings shows the readings, with the
+                // pictures as they are made, and the power mode's panel has a
+                // row for it once a Kraken is found.
                 if (nzxt || name == crate::widgets::powermode::NAME)
                     && self.settings.shows(crate::widgets::nzxt::NAME)
                 {

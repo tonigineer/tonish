@@ -114,7 +114,7 @@ fn time_up(shell: &mut Shell) {
     a.until = a.until.map(|until| until - ANNOUNCE);
 }
 
-// ── A widget without a panel ────────────────────────────────────────────────
+// ── A widget without a panel ─────────────────────────────────────────────────
 
 /// Nor does it fold its own hover; but a panel open elsewhere folds, as at a
 /// click on the bar beside the widgets.
@@ -169,7 +169,7 @@ fn a_message_to_open_a_widget_without_a_panel_says_it_has_none() {
     assert_eq!(shell.widget_message("layout", Action::Show), "master");
 }
 
-// ── Telling a change ────────────────────────────────────────────────────────
+// ── Telling a change ─────────────────────────────────────────────────────────
 
 #[test]
 fn the_first_reading_announces_nothing() {
@@ -330,7 +330,7 @@ fn each_monitor_announces_its_own_change() {
     assert_eq!(parents, [DP3]);
 }
 
-// ── The tab ─────────────────────────────────────────────────────────────────
+// ── The tab ──────────────────────────────────────────────────────────────────
 
 /// The tab's surface on monitor `id`, where it is listed.
 fn tab(shell: &mut Shell, id: OutputId) -> Option<SurfaceSpec> {

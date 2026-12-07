@@ -517,14 +517,14 @@ pub(crate) fn stand_in(replaces: u32, n: Notification) -> u32 {
     id
 }
 
-/// Whether tonish serves, as though the server's thread had found out,
-/// for the tests.
 /// Whether the apps are told that tonish plays sounds.
 #[cfg(test)]
 pub(crate) fn names_sound() -> bool {
     Server.get_capabilities().iter().any(|c| c == SOUND)
 }
 
+/// Whether tonish serves, as though the server's thread had found out,
+/// for the tests.
 #[cfg(test)]
 pub(crate) fn serve_as(serving: Serving) {
     lock(&STORE).serving = serving;

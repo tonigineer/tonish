@@ -743,8 +743,8 @@ fn only_a_background_s_sheet_offers_the_scheme_s_backgrounds() {
 }
 
 /// Under Lines, below Border: the scheme's colour it offers first is the
-/// outline, which the line had before it had a colour of its own, and it
-/// reads and writes `border_color` as the settings file has it.
+/// outline, the line's colour while it has none of its own, and it reads
+/// and writes `border_color` as the settings file has it.
 #[test]
 fn the_border_s_colour_row_sets_its_colour_and_offers_the_outline_first() {
     let r = row("border_color");

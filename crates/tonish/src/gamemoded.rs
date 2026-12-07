@@ -5,9 +5,10 @@
 //! a game runs and back once the last one quits. GameMode never touches
 //! power-profiles-daemon itself (gamemoded 1.8 has no call to it).
 //!
-//! What it hears is kept for the shell, which hands it on after the nudge,
-//! to the game mode and to the power mode's governor, so that GameMode's
-//! follower names neither of them.
+//! What it hears is kept for the shell, which hands it on after the nudge
+//! in [`Shell::step_gamemode`](crate::shell::Shell::step_gamemode), to the
+//! game mode and to the power mode's governor, so that GameMode's follower
+//! names neither of them.
 
 use std::fs;
 use std::path::Path;

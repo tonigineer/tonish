@@ -1238,10 +1238,11 @@ pub struct NotificationsSettings {
     pub time_left: NotificationsTimeLeft,
     pub dnd: NotificationsDnd,
     /// What plays as one comes out, or comes into the bell's open panel,
-    /// unless it would be held back, where its app names no sound of its
-    /// own: a sound of the sound theme by its name, such as
-    /// "message-new-instant", or a file, and nothing while it is empty or
-    /// names a sound that isn't there.
+    /// unless it would be held back: a sound of the sound theme by its
+    /// name, such as "message-new-instant", or a file. The app's own sound
+    /// plays in its place, and none where the app asks for silence. While
+    /// it is empty or names a sound that isn't there, nothing plays, the
+    /// app's own included, since the apps are then told tonish plays none.
     pub sound: String,
 }
 

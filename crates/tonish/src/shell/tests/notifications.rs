@@ -120,7 +120,7 @@ fn due_in(shell: &Shell) -> Option<Duration> {
         .map(|at| at.saturating_duration_since(Instant::now()))
 }
 
-// ── Where it hangs ──────────────────────────────────────────────────────────
+// ── Where it hangs ───────────────────────────────────────────────────────────
 
 /// Below the bar's edge, centred on the bell, over every window, taking
 /// the pointer.
@@ -271,7 +271,7 @@ fn at_a_scale_no_line_runs_between_the_column_and_the_bar() {
     }
 }
 
-// ── Its time ────────────────────────────────────────────────────────────────
+// ── Its time ─────────────────────────────────────────────────────────────────
 
 /// After `notifications.timeout`, into the bell's panel, which keeps it:
 /// the app hears nothing until it is dismissed there, as tonish keeps
@@ -396,7 +396,7 @@ fn a_monitor_that_goes_takes_its_column_with_it() {
     assert_eq!(column(&mut shell).output, DP3);
 }
 
-// ── A press ─────────────────────────────────────────────────────────────────
+// ── A press ──────────────────────────────────────────────────────────────────
 
 /// Its own answer, which mostly shows the app's window; without one, a
 /// click dismisses it.
@@ -474,7 +474,7 @@ fn a_section_closes_at_once_once_the_game_mode_turns_on() {
     assert!(!column(&mut shell).moving());
 }
 
-// ── What comes out ──────────────────────────────────────────────────────────
+// ── What comes out ───────────────────────────────────────────────────────────
 
 /// In its place, without a surface of another size where it takes as
 /// much room.

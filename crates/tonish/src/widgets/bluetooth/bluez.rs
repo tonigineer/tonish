@@ -81,8 +81,8 @@ pub(super) fn read_as(bt: Result<Bt, String>) {
     *lock(&BT) = Some(bt);
 }
 
-/// Follows BlueZ while a bar holds the widget, as [`Follower::follow`]
-/// does.
+/// Follows BlueZ while a bar holds the widget or a card shows its panel,
+/// as [`Follower::follow`] does.
 pub(crate) fn follow(wanted: bool) {
     FOLLOWER.follow(wanted);
 }

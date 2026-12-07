@@ -91,7 +91,8 @@ static STATE: Mutex<Vec<Monitor>> = Mutex::new(Vec::new());
 /// the monitors to be found.
 static ANSWERED: Condvar = Condvar::new();
 static CHANGED: AtomicBool = AtomicBool::new(false);
-/// Whether a bar holds the widget, as the last follow said.
+/// Whether the widget is wanted, on a bar or by a card that shows its
+/// panel, as the last follow said.
 static HELD: AtomicBool = AtomicBool::new(false);
 static START: Once = Once::new();
 static JOBS: Mutex<Jobs> = Mutex::new(Jobs {
@@ -134,9 +135,9 @@ impl Jobs {
     }
 }
 
-/// Has the thread follow the monitors `names`, and starts it if `held`,
-/// which a bar holding the widget is. Without that, it starts on the first
-/// message that needs it.
+/// Has the thread follow the monitors `names`, and starts it if `held`, as
+/// while a bar holds the widget or a card shows its panel. Without that,
+/// it starts on the first message that needs it.
 pub(crate) fn follow(held: bool, mut names: Vec<String>) {
     names.sort();
     let mut jobs = lock(&JOBS);

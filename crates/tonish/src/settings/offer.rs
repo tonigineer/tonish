@@ -79,9 +79,11 @@ pub const PARTS: [&str; 4] = ["off", "left", "center", "right"];
 
 /// Every setting with a value to type, with the settings as `config` has
 /// them and `changes` sets them: not the Bar's lists, which are dragged,
-/// nor a widget's Part of the Bar, which `widget` sets, nor the About
-/// area's figures, the sound's previews, the clock's codes and the buttons,
-/// which set nothing.
+/// nor a widget's Part of the Bar, which `widget` sets, nor an NZXT
+/// preset's curves, colours and what its screen shows, which are set where
+/// they show, nor a setting's few values, which its own row offers, nor
+/// the boards, the previews, the clock's codes, the buttons and the NZXT
+/// presets' switch, which set nothing.
 pub fn offer(config: &Config, changes: &Changes) -> Vec<Offer> {
     let mut all = Vec::new();
     for area in &AREAS {

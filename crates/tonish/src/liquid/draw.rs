@@ -530,12 +530,14 @@ fn laid(edge: &Edge, look: &Look, card: &Pose) -> Laid {
     let from = island.map_or(0.0, |s| s.behind());
     // Letting go, it hangs from the bar's edge, under the bar's body, which
     // curves out into the frame as the island did. Hung from an edge part
-    // of the way to the frame instead, that edge ran on past its sides, over
-    // nothing, as a notch beside its corners and a line past the bar's ends.
+    // of the way to the frame instead, that edge would run on past its
+    // sides, over nothing, as a notch beside its corners and a line past the
+    // bar's ends.
     let whole = island.filter(|_| k >= 1.0);
     // The frame leaves the band behind the bar to the bar's surface, which
-    // draws it, and on the popup, the bar's body did: the island's fill
-    // reaches back over it instead, as far as the bar's body did.
+    // draws it, and on the popup to the bar's body, which the whole island
+    // leaves out: the island's fill reaches back over the band instead, as
+    // far as the bar's body would.
     let hung = match whole {
         Some(s) => Edge {
             overlap: s.thickness + 2.0 - from,
@@ -599,7 +601,7 @@ fn laid(edge: &Edge, look: &Look, card: &Pose) -> Laid {
     // Taken before it has grown out, or folding before it is wholly the
     // island again, the island has the bar's edge run between its sides,
     // short of the bar's corners until it is out past them: stretched as to
-    // any card, the bar stuck out beside it, and was left with square
+    // any card, the bar would stick out beside it, and be left with square
     // corners once it had folded.
     let run = island.map_or(stretch, |s| {
         let out = ((card.across + a / 2.0 - from) * g).max(0.0);
@@ -885,10 +887,10 @@ fn bar_body(
     let lo = s.sides[0].map_or(lo, |(x, _)| lo.max(x - deep.min(line)));
     let hi = s.sides[1].map_or(hi, |(x, _)| hi.min(x + deep.min(line)));
     // Hanging, the line goes no further into what the bar hangs from than
-    // that edge's own line: further, it lay under the fill there, the two
-    // cut off where the bounds end along it, and the line's antialiased end
-    // showed through the fill's as a short line across the frame, at a
-    // scale such as 1.25 on a monitor at scale 2.
+    // that edge's own line: further, it would lie under the fill there, the
+    // two cut off where the bounds end along it, and the line's antialiased
+    // end would show through the fill's as a short line across the frame, at
+    // a scale such as 1.25 on a monitor at scale 2.
     let back_bound = (-from - deep).max(-t - 1.0);
     let bounds = edge.rect((lo, back_bound), (hi, 1.0));
     Liquid {
@@ -909,10 +911,11 @@ fn bar_body(
 
 /// The frame's body round its curves into the edges across the bar's ends,
 /// inside its line `border` wide, where the bar `s`, as `body` has it, comes
-/// near enough to draw there. As its end runs on toward an edge across,
-/// short of it, the line of its concave corner into what it hangs from ran
-/// on straight over the frame's curve, and its own end's line lay in the
-/// frame's side; the frame, drawn under the card's surface, covered neither.
+/// near enough to draw there. Without it, as its end runs on toward an edge
+/// across, short of it, the line of its concave corner into what it hangs
+/// from would run on straight over the frame's curve, and its own end's line
+/// would lie in the frame's side, since the frame, drawn under the card's
+/// surface, covers neither.
 fn bar_curves(edge: &Edge, s: &Bar, body: &Body, border: f32) -> Vec<Fillet> {
     let (Some((from, _)), Some(color)) = (s.hangs, s.curves) else {
         return Vec::new();
@@ -1106,10 +1109,10 @@ struct EdgeLiquid<'a> {
     /// most. The fill reaches as far as the edge's overlap, over the edge's
     /// line where the card joins it; the line only as far as the edge's
     /// own, which it runs on into at the concave corners. From the fill's
-    /// depth, the line's antialiased side showed through the fill's where
-    /// both stop between two pixels, as a faint line across the card at a
-    /// scale such as 1.35, and down the frame's side beside a card in its
-    /// corner at 1.25 on a monitor at scale 2.
+    /// depth, the line's antialiased side would show through the fill's
+    /// where both stop between two pixels, as a faint line across the card
+    /// at a scale such as 1.35, and down the frame's side beside a card in
+    /// its corner at 1.25 on a monitor at scale 2.
     deep: f32,
 }
 

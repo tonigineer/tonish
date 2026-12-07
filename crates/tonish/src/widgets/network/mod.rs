@@ -85,7 +85,8 @@ fn text_w(text: &str, size: f32) -> f32 {
 }
 
 /// Follows the network, the VPNs and Tailscale as `settings` say, the
-/// settings of a bar that holds the widget, while one does.
+/// settings of a bar that holds the widget or of the monitor a card shows
+/// its panel on, while either does.
 pub(crate) fn follow(settings: Option<&config::NetworkSettings>) {
     nm::follow(settings);
     vpn::follow(settings.is_some());

@@ -806,9 +806,9 @@ pub(crate) fn surface(column: &Column, hang: &Hang) -> SurfaceSpec {
 
 /// `hang` on the column's surface, `size` large, from where the surface's
 /// corner lands rather than where it was asked for: the bar's edge it hangs
-/// from has landed already, and from the corner asked for, the column lay
-/// up to half a pixel off it, which showed a row of the bar's line across
-/// the column at a `scale` such as 1.25.
+/// from has landed already, and from the corner asked for, the column would
+/// lie up to half a pixel off it, which would show a row of the bar's line
+/// across the column at a `scale` such as 1.25.
 fn local(column: &Column, hang: &Hang, size: (f32, f32)) -> Hang {
     let [p0, _] = hang.surface_box(&column.look, column.rest());
     hang.on_surface(landing::point(p0, column.look.zoom), size)
@@ -1777,8 +1777,8 @@ mod tests {
     /// At a zoomed monitor's scale, on a bar whose edge falls between two
     /// pixels, as a bar of a fractional thickness has it, the fill alone
     /// shows where the column joins the bar, faint on the row it covers in
-    /// part. The column's line, cut as deep in the bar as the fill, showed
-    /// through it there, as a faint line across the column.
+    /// part. The column's line, cut as deep in the bar as the fill, would
+    /// show through it there, as a faint line across the column.
     #[test]
     fn the_column_shows_no_seam_where_it_joins_the_bar() {
         let fill = Rgba::from_rgb(20, 160, 90, 1.0);
@@ -1805,8 +1805,8 @@ mod tests {
 
     /// A few pixels out, as it swells in, its far corners are no rounder
     /// than half its depth, and its line runs straight along its far side,
-    /// outside it, from there: corners as round as at rest met the concave
-    /// ones in a spike, and pinched the line round them.
+    /// outside it, from there: corners as round as at rest would meet the
+    /// concave ones in a spike, and pinch the line round them.
     #[test]
     fn a_column_a_few_pixels_out_keeps_its_line_round_corners_that_fit() {
         let t = Theme::builtin();

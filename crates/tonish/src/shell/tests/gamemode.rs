@@ -1,8 +1,7 @@
 //! The game mode's widget, its message, its part of the settings, and what
-//! the shell does with it: Do not disturb, staying awake, the user's
-//! commands, tonish's own motion, and Hyprland's looks, of the tests'
-//! stand-in. The tests reach no power-profiles-daemon, which never holds a
-//! mode for them.
+//! it does: Do not disturb, staying awake, the user's commands, tonish's
+//! own motion, and the looks of the tests' stand-in for Hyprland. The tests
+//! reach no power-profiles-daemon, which never holds a mode for them.
 
 use engine::Key;
 
@@ -236,7 +235,7 @@ fn the_commands_run_outside_the_process_group() {
     }
 }
 
-// ── tonish's animations ─────────────────────────────────────────────────────
+// ── tonish's animations ──────────────────────────────────────────────────────
 
 /// The card on DP-1 stepped by `dt` seconds, as a frame that long after the
 /// last steps it.

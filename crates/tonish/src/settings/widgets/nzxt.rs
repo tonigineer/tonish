@@ -1,10 +1,10 @@
 //! The NZXT widget's part of the System area: what it shows on the bar,
-//! how the Kraken's screen is turned, each power mode's preset, and how
-//! often the cooler is read. The screen's pictures have no row of their
-//! own: they are added and taken off among the cells of each preset's
-//! Screen group. A preset's rows come once for each mode, of which the
-//! window shows the mode's that its switch picks: `settings/nzxt/` has
-//! their blocks.
+//! how the Kraken's screen is turned, whether tonish runs the presets and
+//! each power mode's preset, and how often the cooler is read. The
+//! screen's pictures have no row of their own: they are added and taken
+//! off among the cells of each preset's Screen group. A preset's rows come
+//! once for each mode, of which the window shows the mode's that its
+//! switch picks: [`crate::settings::nzxt`] has their blocks.
 
 use super::super::areas::{Control, Group, Row, group, place, slider};
 use super::super::nzxt::{Block, Channel};

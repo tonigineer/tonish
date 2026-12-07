@@ -932,8 +932,9 @@ pub fn choice(
 }
 
 /// [`choice`] with the words that `crossed` marks faint and crossed out,
-/// as the power mode's slider crosses out a mode that can't be set: a
-/// press on one does nothing, and the pointer lights none.
+/// as the NZXT panel's chips cross out a mode that can't be set, as the
+/// power mode's slider does. A press on one is for the caller to ignore,
+/// and the caller passes no `hover` for one, which would light it.
 pub fn crossed_choice(
     scene: &mut Scene,
     pen: &mut Pen,

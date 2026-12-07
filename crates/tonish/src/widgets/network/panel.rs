@@ -183,9 +183,9 @@ impl Network {
         // The traffic's ping rather than one of the panel's own: the traffic
         // pings already, to the host and at the pace the settings give it,
         // and a ping the user turned off stays off. It needs no wake of its
-        // own either: the traffic pings only while a bar holds it, and its
-        // slide on the bar draws every open panel again each tenth of a
-        // second.
+        // own either: the traffic pings only while a bar holds it or a card
+        // shows its panel, and its slide, on the bar or in that panel, draws
+        // every open panel again each tenth of a second.
         let figures = figures(&seen.net, crate::widgets::net::ping());
         let colors = [s.pen.theme.primary, s.pen.theme.secondary];
         let pair = [0, 1].map(|i| {
@@ -708,7 +708,8 @@ mod tests {
     }
 
     /// The network starts no ping of its own: it shows the traffic's, which
-    /// pings only while a bar holds the traffic with `net.ping` on.
+    /// pings only while a bar holds the traffic or a card shows its panel,
+    /// with `net.ping` on.
     #[test]
     fn the_ping_is_the_traffic_s_or_says_it_is_off() {
         let ping = |ping| {

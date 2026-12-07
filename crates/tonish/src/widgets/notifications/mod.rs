@@ -6,7 +6,9 @@
 //! column, on a surface of the shell's own rather than as cards on the
 //! popup: they must never fold an open panel nor take its grab, and they
 //! take clicks of their own, which the popup's one active card can't
-//! promise. `server.rs` serves them, and `column.rs` lays the column out.
+//! promise. `server.rs` serves them, `column.rs` lays the column out,
+//! `time_left.rs` draws the line of each one's time along it, and
+//! `sound.rs` plays a sound as one comes.
 
 pub(crate) mod column;
 mod panel;

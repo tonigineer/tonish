@@ -2,11 +2,11 @@
 //! over them picks the mode and marks the one that runs, and under it are
 //! the pump's and the fan's curves, what the Kraken's screen shows and the
 //! RGB Controller's lighting. The rows are the NZXT part's, in
-//! `settings/widgets/nzxt.rs`, a set for each mode, of which the modes not
-//! picked are left out as a row that doesn't apply is, so that the search,
-//! the arrows and the command line treat each as any other setting. The
-//! controls no other setting has are blocks here, laid out once for both
-//! drawing them and finding what a press is on.
+//! [`crate::settings::widgets::nzxt`], a set for each mode, of which the
+//! modes not picked are left out as a row that doesn't apply is, so that
+//! the search, the arrows and the command line treat each as any other
+//! setting. The controls no other setting has are blocks here, laid out
+//! once for both drawing them and finding what a press is on.
 
 pub(super) mod curve;
 #[cfg(test)]
@@ -227,7 +227,8 @@ pub(super) fn preset_of(path: &str) -> Option<Mode> {
     Mode::ALL.into_iter().find(|&m| path.starts_with(prefix(m)))
 }
 
-/// The room what a row says takes under its label, as the layout gives it.
+/// The room what a row says takes under its label, which has to be the
+/// room [`Settings::row_height`] gives it.
 fn said(lines: usize, m: Metrics) -> f32 {
     lines as f32 * m.about_line() + if lines > 0 { 6.0 } else { 0.0 }
 }
@@ -539,7 +540,6 @@ impl Settings {
         contains(grown, (at.x, at.y)).then(|| Hit::Hue(mode, (at.x - a.x) / (b.x - a.x) * 360.0))
     }
 
-    /// A press on `hit`, with the settings `config`.
     pub(super) fn press_block(&mut self, hit: Hit, config: &Config, size: (f32, f32)) -> Response {
         let colors = |mode: Mode| config.nzxt.preset(mode).lighting.colors.clone();
         match hit {
@@ -718,7 +718,6 @@ impl Settings {
 
     // ── Drawing ──────────────────────────────────────────────────────────────
 
-    /// Row `p`'s `block`, with the settings `config`.
     pub(super) fn draw_block(&self, card: &mut Card, p: &Placed, block: Block, config: &Config) {
         let state = devices::state();
         match block {
@@ -1098,7 +1097,8 @@ fn removed(settings: &NzxtSettings, i: usize) -> Response {
 }
 
 /// `pictures` with every one of the `files` chosen that it doesn't hold
-/// yet after them, in one change; none where it holds them all already.
+/// yet after them, in one change; none where it holds them all already,
+/// and an error where that makes more than [`MOST_PICTURES`].
 pub(super) fn added(
     pictures: &[String],
     files: Vec<String>,
@@ -1112,7 +1112,7 @@ pub(super) fn added(
     if list.len() == pictures.len() {
         return Ok(Vec::new());
     }
-    // More would break the settings file, which keeps no more.
+    // More would leave the settings file broken: its check refuses them.
     if list.len() > MOST_PICTURES {
         return Err(format!(
             "that makes {} pictures, more than the {MOST_PICTURES} the screen keeps",

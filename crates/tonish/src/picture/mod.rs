@@ -1,8 +1,9 @@
 //! Pictures from files, decoded and scaled in pure Rust, for the
-//! wallpaper the settings window shows and the pictures the NZXT Kraken's
-//! screen shows: a JPEG or a PNG decoded as it is, a GIF frame by frame as
-//! it shows, and scaled down with a box filter, since a bitmap is never
-//! resampled once it is drawn.
+//! wallpaper the settings window shows ([`crate::wallpaper`]) and the
+//! pictures the NZXT Kraken's screen shows ([`crate::widgets::nzxt`]): a
+//! JPEG or a PNG decoded as it is, a GIF frame by frame as it shows, and
+//! scaled down with a box filter, since a bitmap is never resampled once it
+//! is drawn.
 
 use std::path::Path;
 
@@ -169,9 +170,10 @@ pub(crate) fn scale(
     out
 }
 
-/// Clears straight RGBA `rgba`, `size` large, outside its corners rounded
-/// `round` pixels, each pixel at its corner as far as the round covers it:
-/// a bitmap is cut by a window's straight sides alone.
+/// Clears straight RGBA `rgba`, `w` × `h` pixels, outside its corners
+/// rounded `round` pixels, each pixel at a corner as far as the round
+/// leaves it out: a [`renderer::Window`] cuts a bitmap by its straight sides
+/// alone.
 pub(crate) fn round_corners(rgba: &mut [u8], (w, h): (usize, usize), round: f32) {
     let r = round.min(w as f32 / 2.0).min(h as f32 / 2.0);
     if r <= 0.0 {

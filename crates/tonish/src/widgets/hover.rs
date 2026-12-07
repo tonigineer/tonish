@@ -350,11 +350,10 @@ fn edges(look: &HoverLook, bar: Edges) -> Edges {
     }
 }
 
-/// How far past its sides a badge holding `depth` across, hanging from an
-/// edge on `side` of it, under a bar with the edges `bar`, takes room
-/// along the edge: its line, outside what it holds, and the concave corners
-/// that curve out of the line's outside. The shell hangs it no nearer the
-/// bar's ends.
+/// How far past its sides along the edge a badge holding `depth` across,
+/// hanging from an edge on `side` of it, under a bar with the edges `bar`,
+/// takes room, as [`badge::beside`] has it. The shell hangs it no nearer
+/// the bar's ends.
 pub(crate) fn beside(look: &HoverLook, bar: Edges, depth: f32, side: Side) -> f32 {
     badge::beside(&edges(look, bar).fit(depth, side).outside())
 }
@@ -394,17 +393,11 @@ pub(crate) fn draw_badge(
     let room = (start - edge.straight.0).min(edge.straight.1 - end);
     let curves = e.inverse_radius.min(room).max(0.0);
     let into = into_edge(radius, line);
-    // The fill covers the bar's line where they join, from as deep in the
-    // bar as the edge's overlap.
     let (cover, fill) = (-edge.overlap, t.surface);
     // What it says, laid out at its full size, so that it never reflows,
     // and cut to where the badge shows.
     let (shows, card, fade) = match look.style {
         HoverStyle::Drop => {
-            // Its corners as round as the box's reach out of the bar lets
-            // them be without the round union bridging its far side to the
-            // edge, so that they go back in with the box and never ahead
-            // of it.
             let deep = depth * grow.max(0.0);
             let e = Edges {
                 inverse_radius: curves,

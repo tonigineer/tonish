@@ -20,18 +20,19 @@ pub(crate) fn interface(key: &str) -> Option<String> {
     Some(value.trim().trim_matches('\'').to_owned()).filter(|v| !v.is_empty())
 }
 
-/// `line` for `shell` to run as the user's, apart from tonish. Without the
-/// EGL vendor tonish chose for itself, which is no business of the
-/// programs it starts, and out of tonish's process group, which a
-/// terminal's shell hangs up as tonish's job when the terminal closes.
-/// Without the signals tonish blocks, or an app would never hear SIGTERM.
+/// `line` for `shell` to run as the user's, apart from tonish, as
+/// [`detached`] has it.
 pub(crate) fn command(shell: &str, line: &str) -> Command {
     let mut command = detached(shell);
     command.args(["-c", line]);
     command
 }
 
-/// `program`, apart from tonish, as [`command`] has a shell.
+/// `program`, to run apart from tonish. Without the EGL vendor tonish chose
+/// for itself, which is no business of the programs it starts, and out of
+/// tonish's process group, which a terminal's shell hangs up as tonish's
+/// job when the terminal closes. Without the signals tonish blocks, or an
+/// app would never hear SIGTERM.
 pub(crate) fn detached(program: &str) -> Command {
     let mut command = Command::new(program);
     if let Some(name) = engine::chosen_vendor() {

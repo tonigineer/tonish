@@ -1,6 +1,7 @@
-//! The parts of the Notifications area: a notification as the column
-//! draws it, the bell on the bar and how the notifications come out, then
-//! Do not disturb.
+//! The parts of the Notifications area: a preview of the test notification
+//! as the column draws it, the bell on the bar, how the notifications come
+//! out, their sound and how they look, then Do not disturb and its quiet
+//! hours.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -399,8 +400,8 @@ pub(in crate::settings) const DND_GROUPS: &[Group] = &[
     Group {
         title: "Do Not Disturb",
         rows: &[
-            // Do not disturb itself holds while tonish runs, as the bell's panel
-            // and the messages turn it, and goes to no file.
+            // Do not disturb itself holds while tonish runs, as the bell's
+            // panel and the messages turn it, and goes to no file.
             Row {
                 path: "session.dnd",
                 about: "Also on the bell's panel, or tonish msg notifications dnd.",
