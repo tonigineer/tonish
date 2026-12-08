@@ -110,6 +110,27 @@ def test_an_open_panel_casts_its_shadow(desktop):
         assert shaded(pixel, LIGHT), (point, pixel)
 
 
+@pytest.mark.local
+def test_a_hover_casts_its_shadow(desktop):
+    """Over a window, darker than the window just under the clock's hover,
+    which hangs from the bar's edge at 44 down to 110, filled at 47 above
+    its text, as at a `hover.shadow` of 0 it is not."""
+    desktop.open_window(LIGHT)
+    under = (960, 112)
+    for share in [1, 0]:
+        desktop.configure(
+            'return { widgets = { left = {}, center = { "clock" }, right = {} },'
+            f" hover = {{ shadow = {share} }} }}"
+        )
+        desktop.move(*ON_CLOCK)
+        desktop.wait_for_color((960, 47), SURFACE)
+        desktop.wait_until_still()
+        pixel = desktop.at(*under)
+        assert shaded(pixel, LIGHT) == (share == 1), (share, pixel)
+        desktop.move(960, 800)
+        desktop.wait_for_color((960, 47), SURFACE, present=False)
+
+
 # A bar from 860 to 1060, with the clock at its start, 30 in, and too short
 # for the clock's panel, which it becomes, from 740 to 1180 and 295 deep.
 ON_SHORT_CLOCK = (860 + 30, 22)

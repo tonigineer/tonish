@@ -180,6 +180,7 @@ impl Shell {
             now: &now,
             controls: m.config.controls,
             icons: Symbols::from_config(&m.config),
+            shadow: m.config.shadow,
         };
         let t = &self.tabs[&out];
         tab::draw(paint.scene, &pen, t, &look, &hang, paint.size, fill);

@@ -83,6 +83,7 @@ impl Shell {
                         now: &now,
                         controls: monitor.config.controls,
                         icons: Symbols::from_config(&monitor.config),
+                        shadow: monitor.config.shadow,
                     };
                     p.draw(paint.scene, paint.size, &mut pen);
                 }
@@ -207,6 +208,7 @@ impl Shell {
             now: &now,
             controls: m.config.controls,
             icons: Symbols::from_config(&m.config),
+            shadow: m.config.shadow,
         };
         // The hovers' badges before the liquid, so that the panel a click on
         // the widget opens grows out of the bar over its badge, which folds

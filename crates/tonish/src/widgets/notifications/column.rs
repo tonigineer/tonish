@@ -19,7 +19,9 @@ use renderer::{Bitmap, Point, Rgba, RoundedRect, Scene};
 use super::server::{Notification, Picture, Timeout, Urgency};
 use super::time_left::{self, Bottom, Card, Corner, Fill};
 use super::{TRACK, draw_icon, initial};
-use crate::config::{Animation, Config, Motion, NotificationsFrom, NotificationsTimeLeft, Paint};
+use crate::config::{
+    Animation, Config, Motion, NotificationsFrom, NotificationsTimeLeft, Paint, Shadow,
+};
 use crate::fonts::{self, Family, Fonts};
 use crate::hang::Edges;
 use crate::icons::symbols::Symbol;
@@ -88,6 +90,9 @@ pub(crate) struct Look {
     lines: usize,
     pictures: bool,
     time_left: NotificationsTimeLeft,
+    /// The shadow the bar and the panels cast, which the column casts too,
+    /// and its surface makes room for.
+    shadow: Shadow,
 }
 
 impl Look {
@@ -110,6 +115,7 @@ impl Look {
             lines: c.notifications.lines as usize,
             pictures: c.notifications.pictures,
             time_left: c.notifications.time_left,
+            shadow: c.shadow,
         }
     }
 
@@ -792,14 +798,15 @@ impl Hang {
 /// for the critical ones that come out over it.
 pub(crate) fn surface(column: &Column, hang: &Hang) -> SurfaceSpec {
     let [p0, p1] = hang.surface_box(&column.look, column.rest());
+    let (anchor, margin) = (Anchor::TOP | Anchor::LEFT, (p0.y as i32, 0, 0, p0.x as i32));
     SurfaceSpec {
         name: "notifications",
         layer: Layer::Overlay,
-        anchor: Anchor::TOP | Anchor::LEFT,
+        anchor,
         size: ((p1.x - p0.x) as u32, (p1.y - p0.y).max(1.0) as u32),
         exclusive: -1,
-        margin: (p0.y as i32, 0, 0, p0.x as i32),
-        shade: (0, 0, 0, 0),
+        margin,
+        shade: column.look.shadow.band(anchor, margin),
         input: true,
         gpu: true,
     }
@@ -945,6 +952,9 @@ pub(crate) fn draw_hung(
         let rect = hang.stack(look, 0.0, deep);
         let side = hang.edge.side;
         let grown = crate::hang::around(rect, e.border);
+        if look.shadow.casts() {
+            crate::hang::shadow(scene, grown, side, false, e, 0.0, &look.shadow);
+        }
         crate::hang::draw(scene, grown, side, false, e, 0.0, fill, outline);
         Fill::Box {
             rect,
@@ -953,6 +963,7 @@ pub(crate) fn draw_hung(
     } else {
         let badge = hang.badge(look, deep, &e);
         let cover = -hang.edge.overlap;
+        badge.shadow(scene, &hang.edge, &look.shadow);
         badge.draw(scene, &hang.edge, e.border, cover, fill, outline);
         Fill::Badge {
             badge,
@@ -1657,7 +1668,7 @@ mod tests {
 
     /// One shape in the bar's colour, from the bar's edge down, which
     /// curves into the edge beside it: filled along the edge just past
-    /// its sides, and clear further down.
+    /// its sides, and only its shadow further down.
     #[test]
     fn the_column_is_one_shape_with_the_bar() {
         let fill = Rgba::from_rgb(20, 160, 90, 1.0);
@@ -1677,10 +1688,73 @@ mod tests {
             rgb(fill),
             "joined to the bar"
         );
-        let clear = |at: Point| testing::at(&p.px, p.w as usize, (at.x as usize, at.y as usize))[3];
-        assert_eq!(clear(Point::new(beside, inv + 2.0)), 0, "beside the column");
+        let px = testing::at(&p.px, p.w as usize, (beside as usize, (inv + 2.0) as usize));
+        assert!(testing::shaded(px), "beside the column: {px:?}");
         assert_eq!(pixel(&p, Point::new(start + 1.0, inv + 2.0)), rgb(fill));
         assert_eq!(size.1, c.rest().ceil());
+    }
+
+    // ── Its shadow ───────────────────────────────────────────────────────────
+
+    /// All round its box, as far as the shipped shadow reaches, 7 to its
+    /// sides and over it and 11 below, but toward the monitor's top no
+    /// further than its margin there, under a bar 3 high.
+    #[test]
+    fn a_notification_s_band_lies_round_it_within_its_margins() {
+        let (c, hang) = column(vec![note(1, "Hi")]);
+        assert_eq!(surface(&c, &hang).shade, (7, 7, 11, 7));
+        let low = Edge { edge: 3.0, ..bar() };
+        let spec = surface(&c, &Hang::round(low, 960.0, &c.look, c.rest()));
+        assert_eq!((spec.margin.0, spec.shade), (3, (3, 7, 11, 7)));
+    }
+
+    /// What the column hanging as `hang` says draws on its surface and the
+    /// band round it, as [`testing::banded`] has it, with where its box
+    /// lies there.
+    fn banded(c: &Column, hang: &Hang) -> (Vec<u8>, usize, [Point; 2]) {
+        let spec = surface(c, hang);
+        let (scene, size, _) = painted(c, hang, Rgba::from_rgb(20, 160, 90, 1.0));
+        let (px, w) = testing::banded(&spec, &scene);
+        let (top, _, _, left) = spec.shade;
+        let [p0, p1] = local(c, hang, size).stack(&c.look, 0.0, c.depth());
+        let moved = |p: Point| Point::new(p.x + left as f32, p.y + top as f32);
+        (px, w, [moved(p0), moved(p1)])
+    }
+
+    /// Below it and beside it, and none on the band's rows over the bar,
+    /// which casts its own.
+    #[test]
+    fn a_hung_notification_casts_its_shadow_past_the_bar_s_edge() {
+        let (c, hang) = column(vec![staying(1, "Hi")]);
+        let (px, w, [p0, p1]) = banded(&c, &hang);
+        let at = |x: f32, y: f32| testing::at(&px, w, (x as usize, y as usize));
+        let middle = ((p0.x + p1.x) / 2.0, (p0.y + p1.y) / 2.0);
+        for (x, y) in [(middle.0, p1.y + 2.0), (p0.x - 3.0, middle.1)] {
+            assert!(testing::shaded(at(x, y)), "at ({x}, {y}): {:?}", at(x, y));
+        }
+        for y in 0..p0.y as usize {
+            for x in 0..w {
+                let px = testing::at(&px, w, (x, y));
+                assert_eq!(px, [0; 4], "over the bar at ({x}, {y})");
+            }
+        }
+    }
+
+    /// Free of the bar under a card, over its top too, as a pinned panel's.
+    #[test]
+    fn a_free_notification_casts_its_shadow_all_round() {
+        let (c, hang) = column(vec![staying(1, "Hi")]);
+        let (px, w, [p0, p1]) = banded(&c, &hang.below(80.0));
+        let at = |x: f32, y: f32| testing::at(&px, w, (x as usize, y as usize));
+        let middle = ((p0.x + p1.x) / 2.0, (p0.y + p1.y) / 2.0);
+        for (x, y) in [
+            (middle.0, p0.y - 1.0),
+            (middle.0, p1.y + 2.0),
+            (p0.x - 3.0, middle.1),
+            (p1.x + 2.0, middle.1),
+        ] {
+            assert!(testing::shaded(at(x, y)), "at ({x}, {y}): {:?}", at(x, y));
+        }
     }
 
     /// What the column draws hanging as `hang` says, in `fill`, what the

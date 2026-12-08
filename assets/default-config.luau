@@ -1826,8 +1826,7 @@ local settings: Settings = {
         -- swelling out of the bar as a panel does; HoverStyle.Underlined,
         -- in the bar's colour, sliding out from behind the bar with a line
         -- in the colour of its lead figure along its far side; or
-        -- HoverStyle.Outlined, sliding out with a line round it and a
-        -- shadow under it.
+        -- HoverStyle.Outlined, sliding out with a line round it.
         style = HoverStyle.Drop,
 
         -- Its text, as a share of the bar's, from 0.6 to 1.5.
@@ -1845,8 +1844,9 @@ local settings: Settings = {
         -- draws none.
         border = 1,
 
-        -- How dark an outlined badge's shadow is, from 0, none, to 1.
-        shadow = 0.6,
+        -- How strong its shadow is, as a share of shadow.strength, in every
+        -- style, from 0, none, to 1.
+        shadow = 1,
 
         -- true shows its figures in the colour scheme's colours, false in
         -- its text's.

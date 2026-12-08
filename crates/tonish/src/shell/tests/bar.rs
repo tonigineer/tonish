@@ -127,8 +127,8 @@ fn on_a_bar_too_short_for_it_a_badge_hangs_from_the_middle_with_smaller_corners(
     let [a, b] = p.rect();
     let (start, end) = p.edge.straight;
     assert!(((a.x + b.x) / 2.0 - (start + end) / 2.0).abs() < 0.5);
-    let corners: Vec<f32> = (scene.shapes.iter())
-        .filter_map(|s| Some(s.sdf()?.melt?.radius))
+    let corners: Vec<f32> = (crate::testing::melted(&scene).iter())
+        .map(|m| m.radius)
         .collect();
     assert_eq!(corners.len(), 1, "a drop's one shape");
     assert!((corners[0] - room).abs() < 0.5, "{corners:?}");

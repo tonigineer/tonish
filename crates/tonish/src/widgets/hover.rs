@@ -13,7 +13,7 @@
 use engine::Side;
 use renderer::{Circle, Point, Rgba, Scene, Window};
 
-use super::{Align, Pen, graph, sheet};
+use super::{Align, Pen, graph};
 use crate::config::{HoverDetail, HoverLook, HoverStyle};
 use crate::fonts::{Family, Fonts};
 use crate::hang::Edges;
@@ -394,6 +394,10 @@ pub(crate) fn draw_badge(
     let curves = e.inverse_radius.min(room).max(0.0);
     let into = into_edge(radius, line);
     let (cover, fill) = (-edge.overlap, t.surface);
+    let out = grow.clamp(0.0, 1.0);
+    // Faded in as it comes out, so that a drop's first sliver casts no
+    // line of shadow at full strength.
+    let shadow = pen.shadow.faded(look.shadow * out);
     // What it says, laid out at its full size, so that it never reflows,
     // and cut to where the badge shows.
     let (shows, card, fade) = match look.style {
@@ -404,6 +408,7 @@ pub(crate) fn draw_badge(
                 ..e
             };
             let badge = Badge::lined(&e, holds, near, deep);
+            badge.shadow(scene, edge, &shadow);
             badge.draw(scene, edge, line, cover, fill, outline);
             let shows = edge.rect((start + line, near), (end - line, near + deep));
             (shows, rest, smoothstep(DROP_TEXT.0, DROP_TEXT.1, grow))
@@ -414,7 +419,6 @@ pub(crate) fn draw_badge(
             // union would bridge its far side to the edge before it comes
             // out.
             let hidden = into.max(curves + line);
-            let out = grow.clamp(0.0, 1.0);
             let back = (1.0 - out) * (depth + line + hidden);
             let (near, far) = (near - back, near + depth - back);
             let badge = Badge {
@@ -423,6 +427,7 @@ pub(crate) fn draw_badge(
                 radius,
                 blend: curves,
             };
+            badge.shadow(scene, edge, &shadow);
             if look.style == HoverStyle::Underlined {
                 // Inside the line, where there is one: the stripe along the
                 // far side, then the fill short of it.
@@ -443,12 +448,6 @@ pub(crate) fn draw_badge(
                 };
                 scene.push(filled.liquid(edge, line, cover, fill));
             } else {
-                let drop = edge.local_vector((0.0, sheet::SHADOW_DROP));
-                for (by, a) in sheet::SHADOW_ROUNDS {
-                    let shade = Rgba::from_rgb(0, 0, 0, a * look.shadow * out);
-                    // From the edge out, so that no shadow falls on the bar.
-                    scene.push(badge.grown(by, drop).liquid(edge, 0.0, 0.0, shade));
-                }
                 // Its own line may be thicker than the bar's, but reaches
                 // into the bar no deeper than the fill does, or it would
                 // cover the bar's widgets where the bar has a thinner line
@@ -664,10 +663,10 @@ mod tests {
     use renderer::snapshot::Picture;
 
     use super::*;
-    use crate::config::Config;
+    use crate::config::{Config, Shadow};
     use crate::icons::sets::IconSet;
     use crate::icons::symbols::drawn;
-    use crate::testing::with_pen;
+    use crate::testing::{self, with_pen};
     use crate::units::{human, percent};
 
     const EM: f32 = 12.0;
@@ -983,6 +982,14 @@ mod tests {
         }
     }
 
+    /// [`styled`], casting no shadow, for what the badge itself draws.
+    fn unshaded(style: HoverStyle) -> HoverLook {
+        HoverLook {
+            shadow: 0.0,
+            ..styled(style)
+        }
+    }
+
     const STYLES: [HoverStyle; 3] = [
         HoverStyle::Drop,
         HoverStyle::Underlined,
@@ -996,7 +1003,8 @@ mod tests {
     }
 
     /// `h` on its badge from `start` along `edge`, `grow` of the way out,
-    /// its text set for a surface at `scale`.
+    /// its text set for a surface at `scale`, under the shipped shadow or
+    /// `shadow`.
     fn badge_at(
         h: &Hover,
         start: f32,
@@ -1004,6 +1012,7 @@ mod tests {
         grow: f32,
         look: &HoverLook,
         scale: f32,
+        shadow: Option<Shadow>,
     ) -> Scene {
         let rest = [
             Point::new(start, EDGE),
@@ -1012,6 +1021,7 @@ mod tests {
         let mut scene = Scene::new();
         with_pen(|pen| {
             pen.scale = scale;
+            pen.shadow = shadow.unwrap_or(pen.shadow);
             let bar = crate::panel::bar_edges(&Config::default());
             draw_badge(h, &mut scene, pen, edge, rest, grow, EM, look, bar);
         });
@@ -1019,7 +1029,7 @@ mod tests {
     }
 
     fn badge(h: &Hover, edge: &Edge, grow: f32, look: &HoverLook) -> Scene {
-        badge_at(h, START, edge, grow, look, 1.0)
+        badge_at(h, START, edge, grow, look, 1.0, None)
     }
 
     /// What the CPU draws of `scene` on the surface at `scale`.
@@ -1062,7 +1072,7 @@ mod tests {
     #[test]
     fn a_drop_badge_at_rest_fills_its_inverse_corners_against_the_edge() {
         let fill = Theme::builtin().surface;
-        let scene = badge(&quiet(), &bar_edge(0.0), 1.0, &styled(HoverStyle::Drop));
+        let scene = badge(&quiet(), &bar_edge(0.0), 1.0, &unshaded(HoverStyle::Drop));
         let p = picture(&scene, 1.0);
         for x in [118, 281] {
             assert!(shows(pixel(&p, x, 40), fill), "{x}: {:?}", pixel(&p, x, 40));
@@ -1080,7 +1090,7 @@ mod tests {
     #[test]
     fn a_drop_badge_half_out_is_half_as_deep_and_its_text_not_yet_shown() {
         let fill = Theme::builtin().surface;
-        let look = styled(HoverStyle::Drop);
+        let look = unshaded(HoverStyle::Drop);
         let half = badge(&without_trend(0), &bar_edge(0.0), 0.5, &look);
         let p = picture(&half, 1.0);
         assert!(shows(pixel(&p, 200, 58), fill), "{:?}", pixel(&p, 200, 58));
@@ -1130,12 +1140,9 @@ mod tests {
     fn a_sliding_badge_moves_whole_toward_the_bar_what_it_says_too() {
         let scale = 8.0;
         for style in [HoverStyle::Underlined, HoverStyle::Outlined] {
-            let look = HoverLook {
-                shadow: 0.0,
-                ..styled(style)
-            };
+            let look = unshaded(style);
             let h = without_trend(0);
-            let at = |grow| badge_at(&h, START, &bar_edge(0.0), grow, &look, scale);
+            let at = |grow| badge_at(&h, START, &bar_edge(0.0), grow, &look, scale, None);
             let (rest, sliding) = (at(1.0), at(0.875));
             assert_eq!(texts(&sliding), texts(&rest), "{style:?}");
             let (rest, sliding) = (picture(&rest, scale), picture(&sliding, scale));
@@ -1181,7 +1188,7 @@ mod tests {
             }
             // Half a pixel along, its sides half cover their columns, which
             // show the fill alone, faint, and none of the line under it.
-            let half = badge_at(&quiet(), START + 0.5, &bar_edge(0.0), 1.0, &look, 1.0);
+            let half = badge_at(&quiet(), START + 0.5, &bar_edge(0.0), 1.0, &look, 1.0, None);
             let p = picture(&half, 1.0);
             let fill = [t.surface.r, t.surface.g, t.surface.b];
             for x in [120, 280] {
@@ -1247,8 +1254,7 @@ mod tests {
         let t = Theme::builtin();
         let look = HoverLook {
             border: 2.0,
-            shadow: 0.0,
-            ..styled(HoverStyle::Outlined)
+            ..unshaded(HoverStyle::Outlined)
         };
         let p = picture(&badge(&quiet(), &bar_edge(0.0), 1.0, &look), 1.0);
         // The badge holds 120 to 280 and 40 to 80, its line round it. The
@@ -1264,33 +1270,97 @@ mod tests {
         assert_eq!(pixel(&p, 114, 46), CLEAR);
     }
 
-    /// Under the badge, beside it and past its far side, but never across
-    /// the edge, on the bar, and none at a `shadow` of 0.
+    /// Under the badge, beside it and past its far side, in every style.
     #[test]
-    fn an_outlined_badge_s_shadow_falls_past_the_edge_only() {
-        let look = |shadow| HoverLook {
-            shadow,
-            ..styled(HoverStyle::Outlined)
-        };
-        let p = picture(&badge(&quiet(), &bar_edge(2.0), 1.0, &look(1.0)), 1.0);
-        for (x, y) in [(200, 85), (114, 60), (286, 60)] {
-            let [r, g, b, a] = pixel(&p, x, y);
-            assert!((r, g, b) == (0, 0, 0) && a > 0, "at ({x}, {y})");
+    fn a_hover_casts_its_shadow_in_every_style() {
+        for style in STYLES {
+            let p = picture(&badge(&quiet(), &bar_edge(2.0), 1.0, &styled(style)), 1.0);
+            for (x, y) in [(200, 85), (116, 60), (284, 60)] {
+                let px = pixel(&p, x, y);
+                assert!(testing::shaded(px), "{style:?} at ({x}, {y}): {px:?}");
+            }
         }
-        // On the bar's line, only the badge's own fill and line over it,
-        // which are opaque, where a shadow would be translucent.
-        let bar = EDGE as usize * p.w as usize * 4;
-        let mut on_bar = p.px[..bar].as_chunks::<4>().0.iter();
-        assert!(on_bar.all(|&px| px == CLEAR || px[3] == 255), "on the bar");
-        let none = picture(&badge(&quiet(), &bar_edge(2.0), 1.0, &look(0.0)), 1.0);
-        assert_eq!(pixel(&none, 200, 85), CLEAR);
+    }
+
+    /// Thrown up into the bar, it is cut at the bar's edge, before the
+    /// bar's line, as it comes out and at rest: on the bar, only the
+    /// badge's own fill and line over its line, which are opaque, where a
+    /// shadow would be translucent.
+    #[test]
+    fn a_hover_casts_no_shadow_on_the_bar() {
+        let up = Shadow {
+            direction: 180.0,
+            distance: 8.0,
+            ..Config::default().shadow
+        };
+        for style in STYLES {
+            for grow in [0.3, 0.6, 1.0, 1.2] {
+                let edge = bar_edge(2.0);
+                let scene = badge_at(&quiet(), START, &edge, grow, &styled(style), 1.0, Some(up));
+                let p = picture(&scene, 1.0);
+                let bar = EDGE as usize * p.w as usize * 4;
+                let mut on_bar = p.px[..bar].as_chunks::<4>().0.iter();
+                let only = on_bar.all(|&px| px == CLEAR || px[3] == 255);
+                assert!(only, "{style:?} at {grow}");
+                if grow == 1.0 {
+                    let px = pixel(&p, 116, 60);
+                    assert!(testing::shaded(px), "{style:?} beside it: {px:?}");
+                }
+            }
+        }
+    }
+
+    /// As strong as `hover.shadow` of the shadow's strength: half as dark
+    /// at a half, and at 0 nothing, as under a shadow that casts none.
+    #[test]
+    fn a_hover_casts_its_share_of_the_shadow_and_none_at_0() {
+        let none = Shadow {
+            strength: 0.0,
+            ..Config::default().shadow
+        };
+        for style in STYLES {
+            let look = |shadow| HoverLook {
+                shadow,
+                ..styled(style)
+            };
+            let drawn = |share, shadow| {
+                let scene = badge_at(
+                    &quiet(),
+                    START,
+                    &bar_edge(0.0),
+                    1.0,
+                    &look(share),
+                    1.0,
+                    shadow,
+                );
+                picture(&scene, 1.0)
+            };
+            let alpha = |share| pixel(&drawn(share, None), 200, 85)[3] as i32;
+            let (whole, half) = (alpha(1.0), alpha(0.5));
+            assert!(
+                whole > 20 && (whole - 2 * half).abs() <= 2,
+                "{style:?}: {whole} {half}"
+            );
+            let at_0 = drawn(0.0, None);
+            assert!(at_0.px == drawn(1.0, Some(none)).px, "{style:?}");
+        }
+    }
+
+    /// Before it has come out, no line of shadow along the edge where it
+    /// will: its shadow fades in as it comes out.
+    #[test]
+    fn a_hover_not_yet_out_casts_no_shadow() {
+        for style in STYLES {
+            let p = picture(&badge(&quiet(), &bar_edge(0.0), 0.0, &styled(style)), 1.0);
+            assert!(p.px.iter().all(|&c| c == 0), "{style:?}");
+        }
     }
 
     /// Half out, its far side still past where its concave corners end:
     /// they are as at rest.
     #[test]
     fn a_drop_badge_s_corners_stay_round_while_its_box_reaches_out_past_them() {
-        let look = styled(HoverStyle::Drop);
+        let look = unshaded(HoverStyle::Drop);
         let at = |grow| picture(&badge(&quiet(), &bar_edge(0.0), grow, &look), 1.0);
         let (half, rest) = (at(0.5), at(1.0));
         let fill = Theme::builtin().surface;
@@ -1334,10 +1404,7 @@ mod tests {
     #[test]
     fn a_sliding_badge_s_corners_are_there_whenever_its_box_crosses_the_edge() {
         for style in [HoverStyle::Underlined, HoverStyle::Outlined] {
-            let look = HoverLook {
-                shadow: 0.0,
-                ..styled(style)
-            };
+            let look = unshaded(style);
             let at = |grow| picture(&badge(&quiet(), &bar_edge(0.0), grow, &look), 1.0);
             let rest = reach(&at(1.0), 1.0);
             assert!(rest >= 4, "{style:?}: {rest}");
@@ -1363,7 +1430,7 @@ mod tests {
         let fill = Theme::builtin().surface;
         for style in [HoverStyle::Drop, HoverStyle::Underlined] {
             let look = styled(style);
-            let scene = badge_at(&quiet(), start, &bar_edge(0.0), 1.0, &look, scale);
+            let scene = badge_at(&quiet(), start, &bar_edge(0.0), 1.0, &look, scale, None);
             let p = picture(&scene, scale).over(Rgba::from_hex(0xffffff, 1.0));
             let side = (start * scale) as usize;
             for y in (EDGE * scale) as usize..((EDGE + 4.0) * scale) as usize {

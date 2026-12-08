@@ -204,6 +204,16 @@ impl Shadow {
         Rgba::from_hex(0x000000, self.strength)
     }
 
+    /// As strong as `share` of it, from 0 to 1, for what casts a fainter
+    /// one, as a hover does at `hover.shadow`, or one that fades with what
+    /// casts it.
+    pub fn faded(&self, share: f32) -> Shadow {
+        Shadow {
+            strength: self.strength * share.clamp(0.0, 1.0),
+            ..*self
+        }
+    }
+
     /// How far past a box it shows on the side whose outward normal is
     /// `side`, in whole pixels: half its softness, and as far as it falls
     /// that way.
@@ -214,6 +224,50 @@ impl Shadow {
         let o = self.offset();
         let toward = (o.x * side.x + o.y * side.y).max(0.0);
         (self.softness / 2.0 + toward).ceil() as u32
+    }
+
+    /// How far it falls past a surface's box on each side, in the
+    /// protocol's order, as [`SurfaceSpec::shade`](engine::SurfaceSpec::shade)
+    /// takes it, for a surface anchored to `anchor` with `margin`. Toward an
+    /// edge it is anchored to, no further than its margin there, which the
+    /// band would take below 0: a surface against its edge gets none there.
+    /// Anchored to neither end of an axis, the larger of the two on both,
+    /// so that the compositor still centres its box.
+    pub fn band(
+        &self,
+        anchor: engine::Anchor,
+        margin: (i32, i32, i32, i32),
+    ) -> (u32, u32, u32, u32) {
+        let reach = |x: f32, y: f32| self.reach(Point::new(x, y));
+        let axis = |(start, end): (engine::Anchor, engine::Anchor),
+                    (r0, r1): (u32, u32),
+                    (m0, m1): (i32, i32)| {
+            let near = |r: u32, m: i32| r.min(m.max(0) as u32);
+            match (anchor.contains(start), anchor.contains(end)) {
+                (false, false) => (r0.max(r1), r0.max(r1)),
+                (a, b) => (
+                    if a { near(r0, m0) } else { r0 },
+                    if b { near(r1, m1) } else { r1 },
+                ),
+            }
+        };
+        let (t, b, l, r) = (
+            engine::Anchor::TOP,
+            engine::Anchor::BOTTOM,
+            engine::Anchor::LEFT,
+            engine::Anchor::RIGHT,
+        );
+        let (top, bottom) = axis(
+            (t, b),
+            (reach(0.0, -1.0), reach(0.0, 1.0)),
+            (margin.0, margin.2),
+        );
+        let (left, right) = axis(
+            (l, r),
+            (reach(-1.0, 0.0), reach(1.0, 0.0)),
+            (margin.3, margin.1),
+        );
+        (top, right, bottom, left)
     }
 }
 
@@ -284,7 +338,8 @@ pub struct HoverLook {
     /// The width of the line round an outlined badge, 0 for none.
     #[serde(deserialize_with = "hover_border")]
     pub border: f32,
-    /// How dark an outlined badge's shadow is, from 0, none, to 1.
+    /// How strong its shadow is, as a share of [`Shadow::strength`], in
+    /// every style, from 0, none, to 1.
     #[serde(deserialize_with = "hover_shadow")]
     pub shadow: f32,
     /// Its values in the scheme's colours, or all in its text's.
@@ -309,8 +364,7 @@ pub enum HoverStyle {
     /// In the bar's colour, sliding out from behind its edge, with a line
     /// in the lead figure's colour along its far side.
     Underlined,
-    /// Sliding out from behind the bar's edge, with a line round it and a
-    /// shadow under it.
+    /// Sliding out from behind the bar's edge, with a line round it.
     Outlined,
 }
 

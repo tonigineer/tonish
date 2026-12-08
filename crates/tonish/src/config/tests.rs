@@ -119,7 +119,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             radius: 10.0,
             inverse_radius: 8.0,
             border: 1.0,
-            shadow: 0.6,
+            shadow: 1.0,
             colors: true,
         },
         theme: ThemeSetting {
@@ -1404,6 +1404,31 @@ fn a_shadow_reaches_half_its_softness_and_as_far_as_it_falls() {
     };
     assert!(!faint.casts());
     assert_eq!(faint.reach(renderer::Point::new(0.0, 1.0)), 0);
+}
+
+/// At the shipped settings, a box at the top right 5 down from the top
+/// gets 5 above it, 11 below and 7 to its left, and none on the right,
+/// where it lies against the edge; one at the top left further in gets
+/// all of it. A margin below 0 leaves none. Anchored to neither side, and
+/// thrown to the right, the larger of the two on both.
+#[test]
+fn a_band_toward_an_anchored_edge_stays_within_its_margin() {
+    use engine::Anchor;
+    let shadow = Config::default().shadow;
+    let (top_left, top_right) = (Anchor::TOP | Anchor::LEFT, Anchor::TOP | Anchor::RIGHT);
+    assert_eq!(shadow.band(top_right, (5, 0, 0, 0)), (5, 0, 11, 7));
+    assert_eq!(shadow.band(top_left, (44, 0, 0, 300)), (7, 7, 11, 7));
+    assert_eq!(shadow.band(top_left, (-3, 0, 0, 2)), (0, 7, 11, 2));
+    let thrown = Shadow {
+        direction: 90.0,
+        ..shadow
+    };
+    assert_eq!(thrown.band(Anchor::TOP, (0, 0, 0, 0)), (0, 11, 7, 11));
+    let none = Shadow {
+        strength: 0.0,
+        ..shadow
+    };
+    assert_eq!(none.band(top_left, (44, 0, 0, 300)), (0, 0, 0, 0));
 }
 
 #[test]

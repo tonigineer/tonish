@@ -696,50 +696,16 @@ impl Panel {
         }
     }
 
-    /// How far its shadow falls past its surface's box on each side, in the
-    /// protocol's order, as [`SurfaceSpec::shade`] takes it, for a surface
-    /// anchored to `anchor` with `margin`. Toward an edge it is anchored to,
-    /// no further than its margin there, which the band would take below 0:
-    /// a bar against its edge gets none there, and one that spans it none at
-    /// its ends. Anchored to neither end of an axis, as a shorter bar is
-    /// along its edge, the larger of the two on both, so that the
-    /// compositor still centres its box. Inside a frame, none: the frame's
-    /// tiles draw its body under its surface, over which its shadow would
-    /// fall.
+    /// Its shadow's band, as [`Shadow::band`](config::Shadow::band) sizes
+    /// it: a bar against its edge gets none there, one that spans it none at
+    /// its ends, and a shorter bar the same at both ends. Inside a frame,
+    /// none: the frame's tiles draw its body under its surface, over which
+    /// its shadow would fall.
     fn shade(&self, anchor: engine::Anchor, margin: (i32, i32, i32, i32)) -> (u32, u32, u32, u32) {
         if self.frame.is_some() {
             return (0, 0, 0, 0);
         }
-        let reach = |x: f32, y: f32| self.shadow.reach(Point::new(x, y));
-        let axis = |(start, end): (engine::Anchor, engine::Anchor),
-                    (r0, r1): (u32, u32),
-                    (m0, m1): (i32, i32)| {
-            let near = |r: u32, m: i32| r.min(m.max(0) as u32);
-            match (anchor.contains(start), anchor.contains(end)) {
-                (false, false) => (r0.max(r1), r0.max(r1)),
-                (a, b) => (
-                    if a { near(r0, m0) } else { r0 },
-                    if b { near(r1, m1) } else { r1 },
-                ),
-            }
-        };
-        let (t, b, l, r) = (
-            engine::Anchor::TOP,
-            engine::Anchor::BOTTOM,
-            engine::Anchor::LEFT,
-            engine::Anchor::RIGHT,
-        );
-        let (top, bottom) = axis(
-            (t, b),
-            (reach(0.0, -1.0), reach(0.0, 1.0)),
-            (margin.0, margin.2),
-        );
-        let (left, right) = axis(
-            (l, r),
-            (reach(-1.0, 0.0), reach(1.0, 0.0)),
-            (margin.3, margin.1),
-        );
-        (top, right, bottom, left)
+        self.shadow.band(anchor, margin)
     }
 
     pub fn draw(&self, scene: &mut Scene, size: (f32, f32), pen: &mut Pen) {

@@ -17,7 +17,9 @@ use renderer::{Point, Rgba, RoundedRect, Scene};
 
 use super::Sound;
 use super::pulse::{self, Audio, Device, Target};
-use crate::config::{Animation, Config, IndicatorPlace, LineEdge, Motion, Paint, SoundLine};
+use crate::config::{
+    Animation, Config, IndicatorPlace, LineEdge, Motion, Paint, Shadow, SoundLine,
+};
 use crate::fonts::{Family, Fonts};
 use crate::hang::Edges;
 use crate::liquid::Edge;
@@ -557,6 +559,9 @@ pub(crate) struct Look {
     /// A level's colour past 100 %.
     amplified: Paint,
     line: LineColours,
+    /// The shadow the bar and the panels cast, which the box casts too,
+    /// and its surface makes room for.
+    shadow: Shadow,
 }
 
 /// The line's colours, as a monitor's settings have them. They are read at
@@ -615,6 +620,7 @@ impl Look {
             input: c.sound.input_color,
             amplified: c.sound.amplified_color,
             line: LineColours::new(c),
+            shadow: c.shadow,
         }
     }
 
@@ -746,14 +752,18 @@ pub(crate) fn surface(showing: &Showing, look: &Look, right: &Edge) -> SurfaceSp
             let line = look.edges.border;
             let (w, h) = (inset + depth + line + 1.0, look.hung(showing.columns));
             let top = along(look.place, right.straight, h);
+            let (anchor, margin) = (
+                Anchor::TOP | Anchor::RIGHT,
+                (top.max(0.0).round() as i32, 0, 0, 0),
+            );
             SurfaceSpec {
                 name: "indicator",
                 layer: Layer::Overlay,
-                anchor: Anchor::TOP | Anchor::RIGHT,
+                anchor,
                 size: (w.ceil() as u32, h.ceil() as u32),
                 exclusive: -1,
-                margin: (top.max(0.0).round() as i32, 0, 0, 0),
-                shade: (0, 0, 0, 0),
+                margin,
+                shade: look.shadow.band(anchor, margin),
                 input: true,
                 gpu: true,
             }
@@ -1108,6 +1118,8 @@ fn draw_columns(
     let line = c.edges.border;
     let fill = look.frame.map_or(t.surface, |f| t.or_surface(f));
     let badge = Badge::lined(&c.edges, c.along, 0.0, deep);
+    // Faded in as it comes out, as a hover's is.
+    badge.shadow(scene, &c.edge, &look.shadow.faded(grow.clamp(0.0, 1.0)));
     // Its own line runs on into the frame's or the card's: without one, theirs
     // would stop where the indicator meets them.
     badge.draw(
@@ -1505,7 +1517,7 @@ mod tests {
     use super::*;
     use crate::config::Role;
     use crate::icons::symbols::{Drawn, Symbol, drawn};
-    use crate::testing::with_pen;
+    use crate::testing::{self, melted, with_pen};
 
     // ── Changes ──────────────────────────────────────────────────────────────
 
@@ -1805,13 +1817,6 @@ mod tests {
         c
     }
 
-    /// How many shapes in `scene` are melted into an edge.
-    fn melted(scene: &Scene) -> usize {
-        (scene.shapes.iter())
-            .filter(|s| s.sdf().is_some_and(|d| d.melt.is_some()))
-            .count()
-    }
-
     /// Its concave corners are arcs of one shape with the box, so that the
     /// column along the edge shows no seam where they meet it: as opaque
     /// beside the box as at its middle, and fading only toward the
@@ -1825,7 +1830,7 @@ mod tests {
             let a = audio((0.6, false), (0.8, false));
             let s = out(&c, &a, Form::Columns, None);
             let (p, _, scene) = columns(&a, &s, &look);
-            assert_eq!(melted(&scene), shapes, "{border}");
+            assert_eq!(melted(&scene).len(), shapes, "{border}");
             let c = laid(&s, &look);
             let blend = c.edges.inverse_radius;
             assert!(blend > 0.0);
@@ -1901,12 +1906,83 @@ mod tests {
         let a = audio((0.6, false), (0.8, false));
         let s = out(&c, &a, Form::Columns, None);
         let (p, _, scene) = columns(&a, &s, &look);
-        assert_eq!(melted(&scene), 1, "the fill alone");
+        assert_eq!(melted(&scene).len(), 1, "the fill alone");
         let c = laid(&s, &look);
         let ((start, end), middle) = (c.along, c.depth / 2.0);
         assert!(shows(at(&p, &c, c.rule, c.depth - 1.0), t.surface));
         for along in [start + 1.0, end - 1.0] {
             assert!(shows(at(&p, &c, along, middle), t.surface), "{along}");
+        }
+    }
+
+    // ── Its shadow ───────────────────────────────────────────────────────────
+
+    /// The indicator out at rest as `c` has it, on the surface it takes
+    /// beside a right edge `right`.
+    fn placed_on(c: &Config, right: &Edge) -> (Showing, Look, SurfaceSpec) {
+        let look = Look::new(c);
+        let s = out(c, &audio((0.6, false), (0.8, false)), Form::Columns, None);
+        let spec = surface(&s, &look, right);
+        (s, look, spec)
+    }
+
+    /// At the shipped settings, half its softness of 14 to its left, 4
+    /// more below, and above as much as its place leaves room for: none at
+    /// the top of the monitor, and none on its right, against the edge.
+    #[test]
+    fn the_indicator_s_band_lies_away_from_its_edge() {
+        for (place, top, band) in [
+            (IndicatorPlace::Middle, 0.0, (7, 0, 11, 7)),
+            (IndicatorPlace::Top, 4.0, (4, 0, 11, 7)),
+            (IndicatorPlace::Top, 0.0, (0, 0, 11, 7)),
+        ] {
+            let mut c = settings(100.0, 6.0);
+            c.sound.indicator_place = place;
+            let right = Edge {
+                straight: (top, 1080.0 - top),
+                ..right()
+            };
+            let (.., spec) = placed_on(&c, &right);
+            assert_eq!(spec.shade, band, "{place:?} from {top}");
+        }
+    }
+
+    #[test]
+    fn no_band_for_the_indicator_at_strength_0() {
+        let mut c = settings(100.0, 6.0);
+        c.shadow.strength = 0.0;
+        let (.., spec) = placed_on(&c, &right());
+        assert_eq!(spec.shade, (0, 0, 0, 0));
+    }
+
+    /// Into its band, to the left of the box, and none past the edge it
+    /// hangs from, onto a frame 20 wide down the monitor's side, which the
+    /// frame's tiles draw.
+    #[test]
+    fn the_indicator_casts_its_shadow_past_its_edge() {
+        let c = settings(100.0, 6.0);
+        let right = Edge {
+            edge: 1900.0,
+            ..right()
+        };
+        let (s, look, spec) = placed_on(&c, &right);
+        let size = (spec.size.0 as f32, spec.size.1 as f32);
+        let edge = surface_edge(size, &right);
+        let mut scene = Scene::new();
+        let a = audio((0.6, false), (0.8, false));
+        with_pen(|pen| draw_columns(&mut scene, pen, &a, &s, &look, &edge));
+        let (px, w) = testing::banded(&spec, &scene);
+        let (top, _, _, left) = spec.shade;
+        let at = |x: usize, y: usize| testing::at(&px, w, (x, y));
+        // The box's far side lies a pixel into its surface.
+        let middle = (top + spec.size.1 / 2) as usize;
+        let beside = at(left as usize - 2, middle);
+        assert!(testing::shaded(beside), "{beside:?}");
+        let frame = left as usize + edge.edge.ceil() as usize;
+        for y in 0..px.len() / 4 / w {
+            for x in frame..w {
+                assert_eq!(at(x, y), [0; 4], "on the frame at ({x}, {y})");
+            }
         }
     }
 

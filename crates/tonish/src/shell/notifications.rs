@@ -369,6 +369,7 @@ impl Shell {
             now: &now,
             controls: m.config.controls,
             icons: Symbols::from_config(&m.config),
+            shadow: m.config.shadow,
         };
         let column = self.column.as_ref().expect("stepped above");
         column::draw(

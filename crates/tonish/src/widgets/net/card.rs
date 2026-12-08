@@ -529,6 +529,7 @@ mod tests {
         assert_eq!(with - without, PAIR_ROW);
     }
 
+    /// The open list's shadow too, which falls on the panel.
     #[test]
     fn the_panel_draws_on_its_card_with_the_cursor_and_with_the_list_open() {
         let n = net(true);
@@ -544,6 +545,8 @@ mod tests {
             let window = n.zoom.borrow_mut().window(std::time::Instant::now());
             with_pen(|pen| n.draw_card(&mut scene, rect, 1.0, pointer, pen, &r, open, window));
             assert!(scene.shapes.len() > 100);
+            let shadows = scene.shapes.iter().filter(|s| s.soft() > 0.0);
+            assert_eq!(shadows.count(), usize::from(open), "{pointer:?}");
             for s in &scene.shapes {
                 let [a, b] = s.bounds();
                 let on = a.x >= rect[0].x

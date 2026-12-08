@@ -160,8 +160,8 @@ pub(in crate::settings) const AREA: Area = Area {
                     },
                     Row {
                         path: "hover.shadow",
-                        about: "",
-                        when: Some(|c| c.hover.style == config::HoverStyle::Outlined),
+                        about: "A share of the shadow's strength. 0 casts none under the hovers.",
+                        when: None,
                         set: |c, v| c.hover.shadow = v.number(),
                         label: "Shadow",
                         control: slider(0.0, 1.0, 0.05, ""),

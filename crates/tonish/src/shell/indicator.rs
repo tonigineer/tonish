@@ -429,6 +429,7 @@ impl Shell {
             now: &now,
             controls: m.config.controls,
             icons: Symbols::from_config(&m.config),
+            shadow: m.config.shadow,
         };
         indicator::draw(paint.scene, &mut pen, s, &look, paint.size, &edge);
         // The line is on the overlay layer, the one layer over a fullscreen
@@ -482,6 +483,7 @@ impl Shell {
             now: &now,
             controls: m.config.controls,
             icons: Symbols::from_config(&m.config),
+            shadow: m.config.shadow,
         };
         indicator::draw(paint.scene, &mut pen, s, &look, paint.size, &edge);
     }
