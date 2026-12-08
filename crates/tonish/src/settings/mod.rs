@@ -10,16 +10,19 @@
 //! the font, in `fontlist.rs`. A row shows only where it applies, and says
 //! what it does only where its label can't. The groups run in one column,
 //! centred beside the sidebar, and narrow, the sidebar folds behind a
-//! button. Beside the motions' settings is an animation of what the one
-//! under the pointer changes, from `demo/`, which runs only while it is in
-//! sight, and among the sound's indicator's, a preview of it, from
+//! button. Where the window is wide enough, a card beside the column
+//! describes the row under the pointer, in place of the lines under each
+//! label, and the page's scrollbar runs before the column with the parts'
+//! names on it. Above the motions' settings is an animation of what the
+//! one under the pointer changes, from `demo/`, which runs only while it is
+//! in sight, and among the sound's indicator's, a preview of it, from
 //! `preview.rs`. They grow with the font, by the sizes in `metrics.rs`.
 //!
 //! What they change goes to [`Changes`], over the user's file, and applies
 //! at once: toggles, choices and picks as they are pressed, sliders as they
 //! are let go, so that the bar is not built again at every pixel of a drag.
-//! An arrow just before the control of a setting they changed drops that
-//! change again.
+//! An arrow just before the control of a setting they changed, or the
+//! card's Reset where the card shows, drops that change again.
 //!
 //! One layout, in `layout.rs`, the rows that show and the rectangles
 //! beside them, both draws the window, in `draw.rs`, and finds what the

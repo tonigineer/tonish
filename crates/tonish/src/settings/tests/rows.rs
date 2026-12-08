@@ -186,10 +186,10 @@ fn a_row_left_out_takes_no_room_and_no_press() {
     assert!(!laid.rows.is_empty() && !laid.rows.iter().any(gone));
 }
 
-/// On System in one column, from Disks' heading, which its tab brought
-/// under the strip: a row of the parts above that stops applying moves the
-/// heading up the page, and the page goes with it, rather than leaving the
-/// heading scrolled up out of sight.
+/// On System in a window as it opens, from Disks' heading, which its tab
+/// brought under the strip: a row of the parts above that stops applying
+/// moves the heading up the page, and the page goes with it, rather than
+/// leaving the heading scrolled up out of sight.
 #[test]
 fn a_part_its_tab_brought_up_stays_under_the_strip_as_a_row_above_it_goes() {
     let system = area("System");

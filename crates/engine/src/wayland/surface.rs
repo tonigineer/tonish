@@ -218,7 +218,7 @@ impl Engine {
         }
     }
 
-    /// Where `at`, in logical pixels on the surface `on`, is on its box,
+    /// Where a point in logical pixels on the surface `on` is on its box,
     /// which the band of its shade lies round.
     pub(super) fn on_box(&self, on: On, (x, y): (f64, f64)) -> (f64, f64) {
         let shade = match on {

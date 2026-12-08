@@ -178,7 +178,8 @@ pub struct Shadow {
     /// How wide its edge fades, centred on the edge of what casts it.
     #[serde(deserialize_with = "shadow_softness")]
     pub softness: f32,
-    /// The way it falls, in degrees clockwise from straight down.
+    /// The way it falls, in degrees from straight down: 90 to the right
+    /// and -90 to the left.
     #[serde(deserialize_with = "shadow_direction")]
     pub direction: f32,
     /// How far it falls that way.

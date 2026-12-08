@@ -202,8 +202,8 @@ fn a_motion_let_go_is_compared_with_what_it_was_until_reset_or_another_is_looked
     // Read about, or left for a setting with no animation, it stays.
     s.hover(Some((p.group[0].x + 20.0, p.middle)), full, &none());
     assert_eq!(s.changed, Some((wobble, was.clone())));
-    // Reset in the card, which describes the row read, there is nothing
-    // to compare.
+    // Reset from the card, which describes the row just read about, there
+    // is nothing left to compare.
     let changes = {
         let mut c = Changes::default();
         c.set(wobble, Value::Number(2.0));

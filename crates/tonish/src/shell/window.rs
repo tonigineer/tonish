@@ -37,8 +37,8 @@ const LEAST: (u32, u32) = (420, 360);
 /// the monitor, over the workspace shown, so that nothing tiles round them.
 const SPECIAL: &str = "tonish";
 /// How long the settings wait for Hyprland to show their special
-/// workspace, after which they open where Hyprland puts them. Hyprland
-/// answers within a few milliseconds where it answers at all.
+/// workspace, after which they open where Hyprland puts them, so that a
+/// Hyprland that never answers costs half a second.
 const WAIT: Duration = Duration::from_millis(500);
 
 /// The settings' window while it is open.
@@ -55,10 +55,11 @@ pub(super) struct Window {
 
 /// Whether the window is to be made yet.
 enum Shown {
-    /// Hyprland is asked to show the settings' special workspace, since
-    /// the asking began: a window maps onto the special workspace shown on
-    /// the focused monitor (`Window.cpp` in Hyprland 0.57.2), so it is made
-    /// only once that shows. Its answer arrives from Hyprland's thread.
+    /// Hyprland was asked at the instant held to show the settings' special
+    /// workspace: a window maps onto the special workspace shown on the
+    /// focused monitor (`Window.cpp` in Hyprland 0.57.2), so it is made
+    /// only once that shows. The answer arrives in the atomic, from the
+    /// thread that asked, or at once where the workspace shows already.
     Waiting(Instant, Arc<AtomicU8>),
     Ready,
 }
@@ -141,11 +142,11 @@ impl Shell {
     }
 
     /// Opens the settings, on monitor `output` as far as tonish can tell
-    /// before the compositor places them; filling the monitor in Hyprland,
-    /// once their special workspace shows. Open already, Hyprland shows
-    /// them, on their special workspace where it is hidden; elsewhere they
-    /// stay as they are: only the compositor can bring a window to the
-    /// front.
+    /// before the compositor places them. Filling the monitor in Hyprland,
+    /// they open once their special workspace shows. Open already, Hyprland
+    /// shows them, their special workspace where it is hidden; elsewhere
+    /// they stay as they are: only the compositor can bring a window to
+    /// the front.
     pub(super) fn open_window(&mut self, output: Option<OutputId>) {
         if self.window.is_some() {
             if let Some(c) = hyprland::own_window() {
@@ -174,8 +175,10 @@ impl Shell {
         }
     }
 
-    /// The settings stop waiting for their special workspace once
-    /// [`Shown::ready`] says so, which the window's spec has followed since.
+    /// Ends the wait for the special workspace once [`Shown::ready`] says
+    /// the window may be made, and logs why where the settings open without
+    /// it. [`Shell::window_spec`] asks `ready` itself, so the window doesn't
+    /// wait for this.
     pub(super) fn step_window(&mut self) {
         let Some(w) = &mut self.window else {
             return;
@@ -386,9 +389,10 @@ impl Shell {
 
     /// A key typed on the window goes to what is open in the settings: the
     /// field typed into, or with Escape a list or a sheet, which it closes.
-    /// With nothing open, Escape closes the settings while they fill the
-    /// monitor, as an overlay closes. As a window, it does nothing: the
-    /// window is no dialog, and closes as the compositor's other windows do.
+    /// With nothing open, Escape closes the settings while
+    /// `settings.fullscreen` has them fill the monitor, as an overlay
+    /// closes. As a window, it does nothing: the window is no dialog, and
+    /// closes as the compositor's other windows do.
     pub(super) fn window_key(&mut self, key: Key) {
         match self.settings.key(key) {
             Some(response) => self.respond(response),

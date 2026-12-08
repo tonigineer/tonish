@@ -9,7 +9,7 @@ A shape in tonish isn't a set of pixels or a path. It's a function that gives th
 
 The GPU's fragment shader works with the same number, so the CPU and the GPU draw the same scenes, see [The GPU](#the-gpu).
 
-The shapes so far are `Rect`, `RoundedRect`, with a radius of its own at each corner, and `Circle`; `Fillet`, a concave corner, which laid between two shapes of the same colour joins them in a curve; `Liquid`, a rounded box melted into an edge, straight or with waves on it, as a panel into the bar; `Rim`, the space between a rectangle's edge and a rounded rectangle inside it with a box joined into it, as the frame round the monitor with the bar; `Text`, a line of text; `Bitmap`, a picture in pixels of their own colours, such as an app's icon; `Outline`, which draws any shape as a band around its edge; `Arc`, part of the outline of a pill or a circle with round ends, as the bar's meters draw a ring's reading and a line that stops short; `Slice`, a slice of a pie, a circle kept between two straight sides that meet at a pivot, as the disks' panel draws what a drive holds; `Clip`, which shows any shape only inside a `Window`; and `Faded`, which draws any shape at a share of its opacity. Every shape implements the `Shape` trait in `crates/renderer/src/shapes/`, one file per shape:
+The shapes so far are `Rect`, `RoundedRect`, with a radius of its own at each corner, and `Circle`; `Fillet`, a concave corner, which laid between two shapes of the same colour joins them in a curve; `Liquid`, a rounded box melted into an edge, straight or with waves on it, as a panel into the bar; `Rim`, the space between a rectangle's edge and a rounded rectangle inside it with a box joined into it, as the frame round the monitor with the bar; `Text`, a line of text; `Bitmap`, a picture in pixels of their own colours, such as an app's icon; `Outline`, which draws any shape as a band around its edge; `Arc`, part of the outline of a pill or a circle with round ends, as the bar's meters draw a ring's reading and a line that stops short; `Slice`, a slice of a pie, a circle kept between two straight sides that meet at a pivot, as the disks' panel draws what a drive holds; `Clip`, which shows any shape only inside a `Window`; `Faded`, which draws any shape at a share of its opacity; and `Shadow`, which casts any shape's shadow, moved and faded across its edge, as the bar and the panels cast theirs. Every shape implements the `Shape` trait in `crates/renderer/src/shapes/`, one file per shape:
 
 | Method | What it gives |
 |---|---|
@@ -19,6 +19,7 @@ The shapes so far are `Rect`, `RoundedRect`, with a radius of its own at each co
 | `inside` | On one row, the stretch that is at least a given depth inside the shape. |
 | `hole` | On one row, the stretch inside the bounds that is at least a given depth outside the shape, such as the middle of an outline. |
 | `sdf` | The shape in the one form the GPU's shader knows. `None` leaves frames with the shape to the CPU. |
+| `soft` | The width of the fade across the shape's edge, in the scene's pixels, for a `Shadow`; 0, the default, for an edge across one physical pixel. A wrapper passes on that of the shape it wraps. |
 | `window` | The box the shape shows in, if it is clipped. A wrapper, such as `Outline`, passes on the window of the shape it wraps. |
 | `pixels` | For a picture, its pixels, which both backends draw as they are instead of the distance; see [Pictures](#pictures). `None` for every other shape. A wrapper passes on the pixels of the shape it wraps, and `Faded` their opacity at its share. |
 
@@ -32,15 +33,23 @@ The window isn't part of a shape's distance. Both backends multiply a pixel's co
 
 `Scene::fade` wraps every shape pushed since a point in the scene, which `shapes.len()` gave before them, in a `Faded`, so that whatever drew them fades as a whole without knowing it: the bar fades the widgets the launcher's field covers this way. A wrapper rather than a faded colour reaches every shape alike, a widget's own colours, text, and pictures, whose opacity is in their pixels rather than their colour, at no cost to the shapes themselves, and the backends need nothing new: they draw the colour `color` gives, and the opacity `pixels` gives. Each shape fades on its own, so where two shapes of one widget overlap, the lower shows through the upper as they fade. A share of 1 wraps nothing, and the shapes it fades to nothing go, as `Scene::push` drops them. `the_gpu_fades_text_and_bitmaps_as_the_cpu_does` holds the GPU to the CPU for the two whose opacity isn't a distance's, and `random_shape` fades some of the shapes of the random scenes.
 
+## Shadows
+
+`Shape::shadow` wraps any shape in a `Shadow`: the shape moved by an offset, in a colour of its own, its edge fading across a width, its `softness`, centred on the moved edge. It is a fade by distance rather than a blur, since both backends draw a shape from its distance at each pixel and neither has a pass over the finished pixels, which a blur needs. `Shape::soft` gives that width, and both backends cover a pixel with `coverage` in `shapes/sdf.rs`, which `shape.frag` has again: across a soft edge a smoothstep, whole from half the width inside, half at the edge and gone half the width past it, so that it has no visible start or end; at a width of 0, the ramp across one physical pixel, which makes a sharp shadow, antialiased as any edge. Its bounds are the shape's, moved, and grown by half the width, and its `inside` is the shape's half the width deeper, where the fade is whole, so that the rasteriser fills that stretch outright with the bytes the fade gives. Its window moves with it, so that a clipped shape casts the shadow of what shows of it. Past the edge, where the fade has no solid stretch, every pixel goes through `distance` on the CPU.
+
+On the GPU, `Sdf` carries the move as `shift` and the width as `soft`, which reach the shader as `a_shadow`. The shader moves and fades a shape once, so the shadow of a shadow is drawn on the CPU, and so is the shadow of an outline, which nothing casts. Every other shape has a `shift` and a `soft` of 0, which leave it as it is. The bar and every panel cast theirs through `hang::shadow` and `liquid::add`, in the shell; see [The shell](architecture.md#the-shell).
+
 ## The CPU rasteriser
 
 `cpu::draw` paints a scene into a buffer, row by row. On each row, every shape that crosses it splits the row into three kinds of pixels:
 
 - **Solid**, from `inside`: covered completely. An opaque colour is written straight in, and a translucent one is blended at its own opacity.
 - **Empty**, from `hole`: skipped.
-- **Edge**, everything else: the rasteriser computes `distance` at the pixel's centre and turns it into coverage across one physical pixel.
+- **Edge**, everything else: the rasteriser computes `distance` at the pixel's centre and turns it into coverage across one physical pixel, or across a soft edge, as described [below](#shadows).
 
 A panel is almost all solid background, so almost no pixel needs the distance. Drawing row by row also keeps each row in the cache while every shape is drawn on it.
+
+`cpu::draw_at` draws a scene with its origin at a whole physical pixel of the buffer rather than at its corner, for a surface that draws past the box its scene fills, as the bar does for its shadow. In whole pixels, so that text and pictures, which are pixels already, move with the rest without being drawn again.
 
 `inside` and `hole` may give a shorter stretch than the true one, which only costs time, but never a longer one, which would paint over an antialiased edge. Both return `None` by default, so a new shape draws correctly before it has them, only more slowly.
 
@@ -52,7 +61,7 @@ The engine draws into buffers from one shared-memory pool, sctk's `SlotPool`, a 
 
 `gpu::Gpu` in the renderer draws a scene with OpenGL ES 3.0, in one draw call. Every shape becomes an instance of a quad over its box. The fragment shader, `gpu/shape.frag`, computes the distance at each pixel's centre and turns it into coverage exactly as the CPU rasteriser does.
 
-A shader can't call `distance`, so every shape describes itself with `sdf`, in the one form the shader knows: a box with a radius at each corner, which with every radius at half its size is a circle, melted into an edge or not, which is how a `Liquid` gets its shape, with a circle cut out of it or not, which is how a `Fillet` gets its curve, folded into an outline or not, and with only part of it kept or not, which is how an `Arc` gets its ends and a `Slice` its sides.
+A shader can't call `distance`, so every shape describes itself with `sdf`, in the one form the shader knows: a box with a radius at each corner, which with every radius at half its size is a circle, melted into an edge or not, which is how a `Liquid` gets its shape, with a circle cut out of it or not, which is how a `Fillet` gets its curve, folded into an outline or not, with only part of it kept or not, which is how an `Arc` gets its ends and a `Slice` its sides, and moved and faded across a soft edge or not, which is how a `Shadow` gets its shape. `Gpu::draw_at` takes the scene's origin as `cpu::draw_at` does, and every program of the GPU's, the shapes', the text's and the pictures', adds it.
 
 The part an `Arc` keeps is a `Sweep`, a turn clockwise about the centre of one of the box's round ends: a point outside it is as far as it is from the nearer end, less half the line's width, so the ends are round. That is exact only because both ends, and the gap between them, lie on that round end, where every ray from its centre meets the outline square, so the point's nearest place on the outline is one of the ends. `Arc::new` asserts it in debug builds. A part of any outline would need the distance along its perimeter, in the shader too, and an outline cut by windows would end square and paint a translucent colour twice where its pieces overlap.
 

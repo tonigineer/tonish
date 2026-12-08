@@ -61,9 +61,10 @@ pub(super) fn surface(spec: SurfaceSpec, zoom: f32) -> SurfaceSpec {
         (e, Some(m)) => length(m, e, zoom).max(1),
         (e, None) => edge(e, zoom).max(1),
     };
-    // Each band on its own: where it ends outside the surface's box meets
-    // nothing, and a band rounded no further than its margin never takes
-    // that below 0.
+    // Each band rounds by itself, as a margin does, rather than as a length
+    // that has to end where something else begins: its outer end meets
+    // nothing. Rounded as its margin is, a band no wider than its margin
+    // stays so, which keeps that margin from going below 0.
     let (st, sr, sb, sl) = spec.shade;
     let band = |s: u32| edge(s as i32, zoom).max(0) as u32;
     SurfaceSpec {

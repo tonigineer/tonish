@@ -45,7 +45,8 @@ local settings: Settings = {
     border_color = "scheme",
 
     -- The shadow under the bar and every panel, one for all of them, so
-    -- that a panel's matches the bar it opens from.
+    -- that a panel's matches the bar it opens from. While the frame shows,
+    -- the bar is part of it and casts none.
     shadow = {
         -- How dark it is at its darkest, from 0, none, to 1.
         strength = 0.35,
@@ -909,8 +910,8 @@ local settings: Settings = {
         -- notification but a critical one: it goes to the bell's panel and
         -- count alone.
         dnd = {
-            -- On Hyprland, a fullscreen window on the monitor holds them
-            -- back too.
+            -- On Hyprland, an app's fullscreen window on the monitor holds
+            -- them back too, though tonish's own settings filling it don't.
             fullscreen = true,
 
             -- A critical one comes through all the same. Off, it is held

@@ -190,8 +190,9 @@ pub struct PopupSpec {
     /// take the pointer through the grab's own surface: Hyprland lets only
     /// that surface have the pointer during a grab, not the popup's.
     pub input: Vec<(i32, i32, i32, i32)>,
-    /// Where the surface it opens from is on the popup, for the grab's
-    /// surface, which hangs from it.
+    /// Where the surface it opens from is on the popup, by its box, past
+    /// any [`SurfaceSpec::shade`], for the grab's surface, which hangs
+    /// from it.
     pub parent_at: (i32, i32),
 }
 

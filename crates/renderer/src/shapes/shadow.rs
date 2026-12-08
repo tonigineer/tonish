@@ -211,8 +211,9 @@ mod tests {
         assert_eq!(a[11..], [0; 19]);
     }
 
-    /// The shader moves and fades a shape once, and folds an outline
-    /// before it moves it.
+    /// The shader moves and fades a shape once, so the shadow of a shadow
+    /// is left to the CPU, and so is the shadow of an outline, which
+    /// nothing casts; a clipped shadow is still the GPU's.
     #[test]
     fn the_gpu_draws_a_shadow_but_of_an_outline_or_of_a_shadow() {
         let (offset, black) = (Point::new(2.0, 3.0), black());

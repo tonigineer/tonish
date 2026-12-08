@@ -81,9 +81,10 @@ impl Sdf {
 }
 
 /// What a shape `d` from its edge covers of a pixel, on an output at
-/// `scale`: across one physical pixel centred on the edge, or with `soft`
-/// above 0, across that width, as a smoothstep, so that a soft edge has no
-/// visible start or end. `coverage` in `shape.frag` is the same function.
+/// `scale`: across one physical pixel centred on the edge, which
+/// antialiases without supersampling, or with `soft` above 0, across that
+/// width, as a smoothstep, so that a soft edge has no visible start or
+/// end. `coverage` in `shape.frag` is the same function.
 pub(crate) fn coverage(d: f32, soft: f32, scale: f32) -> f32 {
     if soft > 0.0 {
         let t = (d / soft + 0.5).clamp(0.0, 1.0);

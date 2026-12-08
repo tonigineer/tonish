@@ -1,6 +1,6 @@
 //! The areas in the sidebar, and their parts on one page, each under its
 //! heading and with a tab in the strip over it; the sidebar folded in a
-//! narrow window, the groups' columns in a wide one, and scrolling.
+//! narrow window, the one column the groups run in, and scrolling.
 
 use std::collections::HashMap;
 

@@ -45,9 +45,9 @@ pub struct Monitor {
     /// window in fullscreen, covering the monitor, rather than one
     /// maximized into the room the bars and the frame keep.
     pub fullscreen: bool,
-    /// One of those windows is an app's, rather than tonish's own settings
-    /// filling the monitor, which the user is looking at rather than away
-    /// from.
+    /// One of those windows is an app's rather than tonish's own settings.
+    /// The settings filling the monitor still cover the bar, but they are
+    /// what the user looks at, so they hold no notification back.
     pub app_fullscreen: bool,
     /// Where it is in the layout, and how large, in logical pixels.
     pub x: f32,
@@ -856,7 +856,8 @@ fn toggle_special_in_forms(name: &str) -> (String, String) {
 
 /// Shows special workspace `name` over the focused monitor, unless it
 /// shows there already, and then calls `done` with whether it shows:
-/// `false` where Hyprland refused, and never where it doesn't answer.
+/// `false` where Hyprland refused, or at once outside Hyprland, and never
+/// where it doesn't answer.
 /// Hyprland makes a special workspace that doesn't exist yet, and shows it
 /// before it answers (`toggle_special` in `LuaBindingsDispatchers.cpp`,
 /// v0.57.2), so that a window that maps after the answer maps onto it.

@@ -194,9 +194,10 @@ float window_coverage(vec2 p, vec4 window, vec4 fade, float scale) {
         * window_edge(window.w - p.y, fade.w, scale);
 }
 
-// coverage in shapes/sdf.rs, which the CPU rasteriser covers a pixel with:
-// a ramp one physical pixel wide, or with a soft edge, a smoothstep across
-// it, written out as the CPU computes it.
+// The same function as coverage in shapes/sdf.rs, which the CPU rasteriser
+// covers a pixel with: a ramp one physical pixel wide, or across a soft
+// edge a smoothstep, written out rather than GLSL's smoothstep, so that it
+// is computed as the CPU computes it.
 float coverage(float d) {
     float soft = v_shadow.z;
     if (soft > 0.0) {

@@ -228,8 +228,9 @@ impl PointerHandler for Engine {
                     }
                 }
             }
-            // On its box, which the app knows the surface by, and which the
-            // grab's entry adds the box's place on the popup to.
+            // On its box, which the app knows the surface by. The pointer's
+            // `last` place is kept on it too, since the grab's entry adds
+            // the box's place on the popup to it.
             if let Some(on) = on {
                 position = self.on_box(on, position);
             }

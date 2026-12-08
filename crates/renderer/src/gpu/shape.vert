@@ -47,7 +47,8 @@ void main() {
     // its box.
     vec2 centre = a_melt.w < 0.0 ? a_box.xy : (a_clip.xy + a_clip.zw) * 0.5;
     vec2 half_size = a_melt.w < 0.0 ? a_box.zw : (a_clip.zw - a_clip.xy) * 0.5;
-    // A shadow's quad is its shape's, moved, and grown by half its fade.
+    // A shadow's fade reaches half its width past its moved edge, so its
+    // quad is its shape's, moved, and grown by that.
     vec2 p = centre + a_shadow.xy
         + corner * (half_size + a_cut.w * 0.5 + a_shadow.z * 0.5 + 1.0 / u_scale);
     // Nothing shows outside the window but its antialiased fringe, so the

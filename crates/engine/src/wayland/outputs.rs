@@ -198,9 +198,10 @@ pub(super) enum Clicks {
     Nowhere,
 }
 
-/// Grown by the band on each side: its size along each axis it gives, and
-/// its margin, by as much where it is anchored, the only edges a margin
-/// moves. The protocol measures a positive exclusive zone from the anchored
+/// The surface grown by the band on each side: its size along each axis the
+/// spec gives a length on, and its margin shrunk by as much on each edge it
+/// is anchored to, the only edges a margin moves it from. The protocol
+/// measures a positive exclusive zone from the anchored
 /// edge in surface-local coordinates, and adds the margin to it
 /// (wlr-layer-shell's `set_exclusive_zone` and `set_margin`), so the zone
 /// grows by the band on that edge, and the room windows keep ends where it

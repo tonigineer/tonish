@@ -1365,8 +1365,8 @@ fn a_border_colour_is_the_scheme_s_outline_a_role_or_its_own() {
     assert!(err.starts_with("config.luau: border_color: "), "{err}");
 }
 
-/// In degrees clockwise from straight down the monitor, whose y runs
-/// down, as far as its distance.
+/// In degrees from straight down the monitor, whose y runs down, 90 to the
+/// right, as far as its distance.
 #[test]
 fn a_shadow_s_direction_turns_its_offset() {
     let offset = |direction: &str| {
