@@ -847,6 +847,7 @@ fn menu_opening() -> Shell {
 }
 
 /// The popup's frame on DP-1 at `time`, and what the engine asks after it.
+/// The scene it drew, empty without a popup.
 fn popup_frame(shell: &mut Shell, time: Instant) -> Scene {
     let mut scene = Scene::new();
     let Some(spec) = shell.popup() else {

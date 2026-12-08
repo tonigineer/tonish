@@ -166,9 +166,10 @@ pub struct Font {
     pub weight: u16,
 }
 
-/// The shadow under the bar and every panel, one for all of them, as one
-/// light would cast them, so that a panel's matches the bar it opens from.
-/// Its lengths are in tonish's pixels.
+/// The shadow under the bar, every panel, every badge and the menus over a
+/// panel, one for all of them, as one light would cast them, so that a
+/// panel's matches the bar it opens from. Its lengths are in tonish's
+/// pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Shadow {
@@ -205,8 +206,8 @@ impl Shadow {
     }
 
     /// As strong as `share` of it, from 0 to 1, for what casts a fainter
-    /// one, as a hover does at `hover.shadow`, or one that fades with what
-    /// casts it.
+    /// one, as a hover does at [`hover.shadow`](HoverLook::shadow), or one
+    /// that fades with what casts it.
     pub fn faded(&self, share: f32) -> Shadow {
         Shadow {
             strength: self.strength * share.clamp(0.0, 1.0),

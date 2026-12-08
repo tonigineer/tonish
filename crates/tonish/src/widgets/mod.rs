@@ -165,8 +165,8 @@ pub struct Pen<'a> {
     /// The set and the style the settings chose for icons, which every icon
     /// is drawn in, wherever it is, for the same reason.
     pub icons: Symbols,
-    /// The shadow the bar and the panels cast, which whatever else hangs
-    /// over the desktop or over a panel casts too, as one light would.
+    /// The shadow the bar and the panels cast, which the hovers and the
+    /// menus over a panel cast too, as one light would.
     pub shadow: crate::config::Shadow,
 }
 

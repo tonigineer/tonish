@@ -211,8 +211,8 @@ impl Shell {
             shadow: m.config.shadow,
         };
         // The hovers' badges before the liquid, so that the panel a click on
-        // the widget opens grows out of the bar over its badge, which folds
-        // back into the bar under it.
+        // the widget opens grows out of the bar over its badge and the
+        // badge's shadow, which fold back into the bar under it.
         let look = m.config.hover;
         let em = m.config.font.size * look.size;
         let open = (self.others.iter().map(|o| (&o.card, o.content)))

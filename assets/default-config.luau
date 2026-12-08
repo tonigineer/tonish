@@ -44,9 +44,10 @@ local settings: Settings = {
     -- "#rrggbbaa" with its opacity.
     border_color = "scheme",
 
-    -- The shadow under the bar and every panel, one for all of them, so
-    -- that a panel's matches the bar it opens from. While the frame shows,
-    -- the bar is part of it and casts none.
+    -- The shadow under the bar, every panel and the menus on them, the
+    -- hovers, the notifications, the sound's indicator and the layout's
+    -- tab, one for all of them, so that a panel's matches the bar it opens
+    -- from. While the frame shows, the bar is part of it and casts none.
     shadow = {
         -- How dark it is at its darkest, from 0, none, to 1.
         strength = 0.35,
@@ -55,8 +56,8 @@ local settings: Settings = {
         softness = 14,
 
         -- The way it falls, in degrees: 0 straight down, 90 to the right,
-        -- -90 to the left and 180 up, from -180 to 180. One way for the bar
-        -- and every panel, as one light would cast them.
+        -- -90 to the left and 180 up, from -180 to 180. One way for all of
+        -- them, as one light would cast them.
         direction = 0,
 
         -- How far it falls that way, in pixels, from 0 to 16.

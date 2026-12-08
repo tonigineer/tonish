@@ -63,10 +63,10 @@ const FAINT: f32 = 0.45;
 const STANDS: f32 = 4.0;
 const ROUND: f32 = 1.5;
 /// Glow's thickness; its halo's strength at rest and flaring, as shares of
-/// a shadow's rounds' opacity; and how fast the level moves for the halo to
-/// flare most of the way: its fill's end in tonish's pixels a second, which
-/// a press of 5 % up to 150 % on a monitor 1422 wide moves at up to 300,
-/// and its mute in shares a second, at up to 6.4.
+/// the opacity of [`SHADOW_ROUNDS`]; and how fast the level moves for the
+/// halo to flare most of the way: its fill's end in tonish's pixels a
+/// second, which a press of 5 % up to 150 % on a monitor 1422 wide moves at
+/// up to 300, and its mute in shares a second, at up to 6.4.
 const GLOW: f32 = 3.0;
 const HALO: (f32, f32) = (0.45, 1.5);
 const FLARE: (f32, f32) = (200.0, 6.0);
@@ -80,12 +80,12 @@ const STAGGER: f32 = 0.55;
 const SINK: (f32, f32) = (6.0, 7.0);
 
 /// The line's surface's depth as `line` has it: for Glow's halo, which
-/// reaches as far past it as a shadow's rounds; for the mark at 100 % past
-/// the others; and for Sink's rise past its place as it overshoots coming
-/// in, 2 px at its own thickness for a popout that bounces past by more
-/// than a quarter, where the shipped one bounces by a twentieth. The halo
-/// and the mark keep their sizes at any thickness. Each has a pixel to
-/// spare at a scale.
+/// reaches as far past it as the furthest of [`SHADOW_ROUNDS`]; for the
+/// mark at 100 % past the others; and for Sink's rise past its place as it
+/// overshoots coming in, 2 px at its own thickness for a popout that
+/// bounces past by more than a quarter, where the shipped one bounces by a
+/// twentieth. The halo and the mark keep their sizes at any thickness. Each
+/// has a pixel to spare at a scale.
 fn line_depth(line: LineLook) -> u32 {
     let (furthest, _) = SHADOW_ROUNDS[SHADOW_ROUNDS.len() - 1];
     let k = line.thickness;
@@ -1395,9 +1395,9 @@ impl Line {
     /// A thin line under a halo of the fill's colours, as strong as the
     /// level is fast, `speed` as [`Showing::speed`] has it. Nothing blurs
     /// here, so the halo is rounds grown out of the fill, fainter the further
-    /// out, as a shadow's are. Its strength is the springs' speed rather
-    /// than a motion of its own, so that it keeps no state, and at rest it is
-    /// a faint glow that asks for no frames.
+    /// out. Its strength is the springs' speed rather than a motion of its
+    /// own, so that it keeps no state, and at rest it is a faint glow that
+    /// asks for no frames.
     fn glow(&self, scene: &mut Scene, shown: f32, (along, muted): (f32, f32)) {
         let us @ [u0, u1] = [0.0, GLOW * self.thick];
         self.track(scene, us, shown);

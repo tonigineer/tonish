@@ -602,16 +602,18 @@ pub(crate) fn card(
     scene.push(rounded(Rgba::from_hex(0, 0.0)).outline(1.0, edge));
 }
 
-/// The rounds of a soft glow round a line, each how far it grows out of
-/// the line and how strong it is, in logical pixels, as nothing blurs here.
+/// The rounds of a glow round a line, such as Glow's halo, since nothing
+/// blurs here: how far each grows out of the line, in logical pixels, and
+/// how strong it is.
 pub(crate) const SHADOW_ROUNDS: [(f32, f32); 4] =
     [(1.0, 0.26), (3.0, 0.16), (6.0, 0.09), (10.0, 0.05)];
 
-/// Under a card `[p0, p1]` over the panel `on`, rounded `r`, such as the
-/// sound's menu, the shadow the panel itself casts, as one light would,
-/// faded as the card is with [`Shadow::faded`], and cut to the panel: a
-/// soft or far shadow reaches past its edge, where it would hang in the
-/// air beside it. Drawn before the card, which covers its middle.
+/// Under a card `[p0, p1]`, rounded `r`, over the panel `on`, such as the
+/// sound's menu, `shadow`, the one the panel itself casts, as one light
+/// would, which the caller fades with the card through [`Shadow::faded`].
+/// Cut to the panel: a soft or far shadow reaches past its edge, where it
+/// would hang in the air beside it. Drawn before the card, which covers
+/// its middle.
 pub(crate) fn shadow(
     scene: &mut Scene,
     [p0, p1]: [Point; 2],
