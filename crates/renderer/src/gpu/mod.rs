@@ -61,6 +61,10 @@ struct Instance {
     /// The shift, the width of the fade across the edge, and 0, as
     /// [`Sdf`] has them.
     shadow: [f32; 4],
+    /// The framebuffer's pixels a later shape covers whole and opaque, as
+    /// [`covered`] gives them, which the quad leaves out; none where the
+    /// right is not past the left.
+    hidden: [f32; 4],
 }
 
 /// So far out that a shape without a window shows whole.
@@ -99,6 +103,9 @@ pub struct Gpu {
     origin: Option<glow::UniformLocation>,
     /// Kept between frames so that its allocation is reused.
     instances: Vec<Instance>,
+    /// For each shape of the frame, the pixels a later one covers, as
+    /// [`Instance::hidden`] has them, kept for the same reason.
+    hidden: Vec<[f32; 4]>,
     image: glow::Program,
     /// Without attributes, because the image program takes none, while the
     /// shapes' array would feed it their instances.
@@ -228,6 +235,7 @@ impl Gpu {
                 (11, glow::FLOAT, offset_of!(Instance, fade)),
                 (12, glow::FLOAT, offset_of!(Instance, sweep)),
                 (13, glow::FLOAT, offset_of!(Instance, shadow)),
+                (14, glow::FLOAT, offset_of!(Instance, hidden)),
             ] {
                 gl.enable_vertex_attrib_array(index);
                 // Normalised, so that the colour bytes arrive as 0..1.
@@ -267,6 +275,7 @@ impl Gpu {
                 vao,
                 buffer,
                 instances: Vec::new(),
+                hidden: Vec::new(),
                 image,
                 image_vao,
                 texture,
@@ -325,11 +334,41 @@ impl Gpu {
             scale,
             origin,
         };
-        for shape in shapes {
+        // Front to back, each shape gets the largest box drawn after it, of
+        // those that cover pixels whole and opaque: a bar's shadow lies
+        // under its body, which draws over the shadow's fragments there.
+        // Every fragment costs the whole shader, so that on Mesa's software
+        // renderer the shadow's alone made a draw of the bar 1.6 times as
+        // slow. Left out, they change no pixel: the box blends over them at
+        // an alpha of exactly 1.
+        self.hidden.clear();
+        self.hidden.resize(shapes.len(), [0.0; 4]);
+        let (mut largest, mut filled) = ([0.0; 4], None);
+        for (k, shape) in shapes.iter().enumerate().rev() {
+            self.hidden[k] = largest;
+            if let Some(c) = covered(shape.as_ref(), &frame)
+                && area(c) > area(largest)
+            {
+                (largest, filled) = (c, Some(k));
+            }
+        }
+        for (k, shape) in shapes.iter().enumerate() {
             let window = shape.window().unwrap_or(NO_WINDOW);
             match (shape.sdf(), shape.coverage()) {
                 (Some(sdf), _) => {
-                    self.instances.push(instance(&sdf, shape.color(), window));
+                    let mut hidden = self.hidden[k];
+                    // The largest box's whole pixels too, a bar's body, are
+                    // fragments of the whole shader for one colour, which a
+                    // clear writes instead, in the box's place in the
+                    // scene's order. One box at most, since each takes a
+                    // draw call of what lies under it first.
+                    if filled == Some(k) {
+                        self.shapes(&frame);
+                        self.fill(&frame, largest, shape.color());
+                        hidden = largest;
+                    }
+                    self.instances
+                        .push(instance(&sdf, shape.color(), window, hidden));
                 }
                 (None, Some(coverage)) => {
                     self.shapes(&frame);
@@ -405,9 +444,34 @@ impl Gpu {
             gl.bind_vertex_array(Some(self.vao));
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.buffer));
             gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, bytes, glow::STREAM_DRAW);
-            gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, 4, self.instances.len() as i32);
+            // A ring of eight triangles round the hidden pixels, as
+            // `shape.vert` places them.
+            gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, 10, self.instances.len() as i32);
         }
         self.instances.clear();
+    }
+
+    /// Clears the framebuffer's pixels `[x0, y0, x1, y1]`, counted from its
+    /// top left, to `color`, opaque, which blending it at an alpha of 1
+    /// would write too.
+    fn fill(&mut self, frame: &Frame, [x0, y0, x1, y1]: [f32; 4], color: Rgba) {
+        let (w, h) = (frame.size.0 as f32, frame.size.1 as f32);
+        let (x0, y0, x1, y1) = (x0.max(0.0), y0.max(0.0), x1.min(w), y1.min(h));
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        let gl = &self.gl;
+        let f = |v: u8| v as f32 / 255.0;
+        // SAFETY: `new`'s caller keeps the context current.
+        unsafe {
+            gl.enable(glow::SCISSOR_TEST);
+            // OpenGL counts rows from the bottom.
+            let (x, y) = (x0 as i32, (h - y1) as i32);
+            gl.scissor(x, y, (x1 - x0) as i32, (y1 - y0) as i32);
+            gl.clear_color(f(color.r), f(color.g), f(color.b), 1.0);
+            gl.clear(glow::COLOR_BUFFER_BIT);
+            gl.disable(glow::SCISSOR_TEST);
+        }
     }
 
     /// One text's coverage, uploaded as a texture of one channel and drawn
@@ -571,8 +635,42 @@ impl Gpu {
     }
 }
 
+/// The framebuffer's pixels `shape` covers whole and opaque, in a `frame`,
+/// as the top-left and bottom-right corners of the rectangle they fill, if
+/// it is a box without a window: those whose centres lie a physical pixel
+/// or more inside its sides, and inside the rectangle its corners leave
+/// straight, where its coverage is 1 by half a pixel to spare.
+fn covered(shape: &dyn Shape, frame: &Frame) -> Option<[f32; 4]> {
+    let sdf = shape.sdf()?;
+    let plain = sdf.melt.is_none()
+        && sdf.cut_radius <= 0.0
+        && sdf.outline <= 0.0
+        && sdf.sweep.is_none()
+        && sdf.soft <= 0.0;
+    if !plain || shape.color().a != 255 || shape.window().is_some() {
+        return None;
+    }
+    let s = frame.scale;
+    let inset = sdf.radii.into_iter().fold(1.0 / s, f32::max);
+    let first = |centre: f32, half: f32, origin: i32| {
+        ((centre - half + inset) * s + origin as f32 - 0.5).ceil()
+    };
+    let past = |centre: f32, half: f32, origin: i32| {
+        ((centre + half - inset) * s + origin as f32 - 0.5).floor() + 1.0
+    };
+    let (cx, cy) = (sdf.center.x + sdf.shift.x, sdf.center.y + sdf.shift.y);
+    let (ox, oy) = frame.origin;
+    let (x0, x1) = (first(cx, sdf.half.x, ox), past(cx, sdf.half.x, ox));
+    let (y0, y1) = (first(cy, sdf.half.y, oy), past(cy, sdf.half.y, oy));
+    (x1 > x0 && y1 > y0).then_some([x0, y0, x1, y1])
+}
+
+fn area([x0, y0, x1, y1]: [f32; 4]) -> f32 {
+    (x1 - x0).max(0.0) * (y1 - y0).max(0.0)
+}
+
 /// A shape's form as the shader takes it.
-fn instance(sdf: &Sdf, c: Rgba, window: Window) -> Instance {
+fn instance(sdf: &Sdf, c: Rgba, window: Window, hidden: [f32; 4]) -> Instance {
     let (melt, clip, wave, neck, more, bulge) = match sdf.melt {
         Some(m) => (
             [m.normal.x, m.normal.y, m.offset, m.radius],
@@ -618,6 +716,7 @@ fn instance(sdf: &Sdf, c: Rgba, window: Window) -> Instance {
             [s.pivot.x, s.pivot.y, s.from, s.turn]
         }),
         shadow: [sdf.shift.x, sdf.shift.y, sdf.soft, 0.0],
+        hidden,
     }
 }
 

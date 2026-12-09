@@ -1,9 +1,9 @@
 use super::headless::Headless;
 use super::*;
 use crate::cpu;
-use crate::scene::Scene;
-use crate::shapes::Shape;
-use crate::shapes::fixtures::{Dice, circle, random_shape, rect, white};
+use crate::scene::{Point, Rgba, Scene};
+use crate::shapes::fixtures::{Dice, circle, fillet, liquid, random_shape, rect, slice, white};
+use crate::shapes::{Bitmap, Circle, Pixmap, RoundedRect, Shape, Window};
 
 /// A GPU that draws into a framebuffer, with no display.
 struct Target {
@@ -80,6 +80,22 @@ impl Target {
             );
         }
         worst
+    }
+
+    /// Two frames of this target's size are the same byte for byte, or the
+    /// first pixel that differs is named, with `case`.
+    fn assert_same(&self, case: &str, a: &[u8], b: &[u8]) {
+        let w = self.size.0 as usize;
+        if let Some(i) = (0..a.len()).find(|&i| a[i] != b[i]) {
+            panic!(
+                "{case}: pixel ({}, {}), channel {}: {} against {}",
+                i / 4 % w,
+                i / 4 / w,
+                i % 4,
+                a[i],
+                b[i]
+            );
+        }
     }
 
     /// In `cpu::draw`'s layout, premultiplied BGRA from the top row
@@ -323,4 +339,305 @@ fn a_reel_s_pixmaps_take_turns_in_one_texture() {
         gpu.assert_close(1.0, &[Box::new(bitmap) as Box<dyn Shape>]);
     }
     assert_eq!(gpu.gpu.pixmaps.len(), 1);
+}
+
+/// The framebuffer the GPU tests draw into, for [`covered`], which needs no
+/// GPU.
+fn frame(scale: f32, origin: (i32, i32)) -> Frame {
+    Frame {
+        size: (64, 48),
+        scale,
+        origin,
+    }
+}
+
+/// Every pixel of the rectangle has its centre a physical pixel or more
+/// inside `shape`, by the shape's own distance, so that its coverage is 1.
+fn assert_whole(shape: &dyn Shape, f: &Frame, [x0, y0, x1, y1]: [f32; 4]) {
+    let at = |v: i32, origin: i32| (v as f32 + 0.5 - origin as f32) / f.scale;
+    for y in y0 as i32..y1 as i32 {
+        for x in x0 as i32..x1 as i32 {
+            let d = shape.distance(Point::new(at(x, f.origin.0), at(y, f.origin.1)));
+            assert!(d * f.scale <= -1.0, "pixel ({x}, {y}) is {d} from the edge");
+        }
+    }
+}
+
+/// At scale 1.25 the box's sides lie at x 2.75 and 25 and at y 3.75 and 14,
+/// in physical pixels, so the centres a pixel inside them run from 4.5 to
+/// 23.5 across and from 5.5 to 12.5 down.
+#[test]
+fn an_opaque_box_covers_the_pixels_a_pixel_inside_its_sides() {
+    let body = rect(2.2, 3.0, 20.0, 11.2, white());
+    let f = frame(1.25, (0, 0));
+    let c = covered(&body, &f);
+    assert_eq!(c, Some([4.0, 5.0, 24.0, 13.0]));
+    assert_whole(&body, &f, c.unwrap());
+    let moved = covered(&body, &frame(1.25, (5, -3)));
+    assert_eq!(moved, Some([9.0, 2.0, 29.0, 10.0]));
+    // 4 and -2 physical pixels.
+    let cast = body.shadow(Point::new(3.2, -1.6), 0.0, white());
+    assert_eq!(covered(&cast, &f), Some([8.0, 3.0, 28.0, 11.0]));
+}
+
+/// Inset by its largest radius, 2.4, which is 3 physical pixels at 1.25, on
+/// every side, whatever each corner's own.
+#[test]
+fn a_rounded_box_covers_only_what_its_corners_leave_straight() {
+    let body = RoundedRect {
+        p0: Point::new(2.2, 3.0),
+        p1: Point::new(20.0, 11.2),
+        radii: [0.0, 2.4, 0.0, 1.6],
+        color: white(),
+    };
+    let f = frame(1.25, (0, 0));
+    let c = covered(&body, &f);
+    assert_eq!(c, Some([6.0, 7.0, 22.0, 11.0]));
+    assert_whole(&body, &f, c.unwrap());
+}
+
+/// Each would be a box covering pixels whole but for the one thing named,
+/// which lets what lies under it show, or gives it another edge.
+#[test]
+fn a_box_covers_nothing_unless_plain_opaque_and_unclipped() {
+    let body = rect(2.2, 3.0, 20.0, 11.2, white());
+    let around = Window::new([Point::new(-100.0, -100.0), Point::new(100.0, 100.0)]);
+    let almost = Rgba { a: 254, ..white() };
+    let shapes: [(&str, Box<dyn Shape>); 8] = [
+        (
+            "a box at an alpha of 254",
+            Box::new(rect(2.2, 3.0, 20.0, 11.2, almost)),
+        ),
+        ("a box in a window", Box::new(body.clip(around))),
+        ("a box's outline", Box::new(body.outline(4.0, white()))),
+        ("a box melted into an edge", Box::new(liquid())),
+        ("a box with a circle cut out", Box::new(fillet())),
+        ("a slice of a circle", Box::new(slice())),
+        (
+            "a box's soft shadow",
+            Box::new(body.shadow(Point::new(0.0, 4.0), 2.0, white())),
+        ),
+        (
+            "a box smaller than a pixel",
+            Box::new(rect(5.0, 5.0, 5.6, 5.6, white())),
+        ),
+    ];
+    for (what, shape) in shapes {
+        assert_eq!(
+            covered(shape.as_ref(), &frame(1.25, (0, 0))),
+            None,
+            "{what}"
+        );
+    }
+}
+
+/// Of a soft, translucent shadow, so that a pixel drawn twice or not at all
+/// shows. Its quad reaches from 15.5 to 55 across and from 3.4 to 42.9
+/// down, in physical pixels, and the pixels hidden from it lie inside it,
+/// across its corner past the framebuffer's, across its side, past it,
+/// round it whole, or nowhere.
+#[test]
+fn a_quad_leaves_out_its_hidden_pixels_and_draws_the_rest_once() {
+    let Some(mut gpu) = target((64, 48)) else {
+        return;
+    };
+    let (scale, origin) = (1.25, (3, -2));
+    let f = Frame {
+        size: gpu.size,
+        scale,
+        origin,
+    };
+    let disc = Circle {
+        center: Point::new(24.3, 17.6),
+        r: 9.0,
+        color: white(),
+    };
+    let cast = disc.shadow(Point::new(1.5, 2.5), 12.0, Rgba::from_rgb(20, 40, 90, 0.7));
+    let whole = gpu.draw_at(scale, origin, &[Box::new(cast)]).unwrap();
+    for hidden in [
+        [25.0, 15.0, 45.0, 32.0],
+        [-5.0, -9.0, 30.0, 20.0],
+        [48.0, 10.0, 70.0, 30.0],
+        [58.0, 0.0, 64.0, 48.0],
+        [-10.0, -10.0, 80.0, 60.0],
+        [0.0; 4],
+    ] {
+        // Clears the framebuffer and sets the blend up, as every frame.
+        gpu.gpu.draw_at(64, 48, scale, origin, &[]).unwrap();
+        let sdf = cast.sdf().unwrap();
+        (gpu.gpu.instances).push(instance(&sdf, cast.color(), NO_WINDOW, hidden));
+        gpu.gpu.shapes(&f);
+        let ringed = gpu.read();
+        let [x0, y0, x1, y1] = hidden;
+        for (i, (a, b)) in whole.iter().zip(&ringed).enumerate() {
+            let (x, y) = ((i / 4 % 64) as f32, (i / 4 / 64) as f32);
+            let left_out = (x0..x1).contains(&x) && (y0..y1).contains(&y);
+            assert_eq!(
+                *b,
+                if left_out { 0 } else { *a },
+                "hidden {hidden:?}, pixel ({x}, {y}), channel {}",
+                i % 4
+            );
+        }
+    }
+}
+
+/// Larger than any framebuffer the tests draw into, with no fade: a shape
+/// clipped to it draws the bytes it draws without, and hides nothing.
+fn everything() -> Window {
+    Window::new([Point::new(-1e4, -1e4), Point::new(1e4, 1e4)])
+}
+
+/// The scene drawn with nothing left out: every shape the GPU draws from
+/// its distance clipped to [`everything`], so that no box hides anything.
+fn hiding_nothing(shapes: Vec<Box<dyn Shape>>) -> Vec<Box<dyn Shape>> {
+    (shapes.into_iter())
+        .map(|s| -> Box<dyn Shape> {
+            if s.sdf().is_some() && s.window().is_none() {
+                Box::new(s.clip(everything()))
+            } else {
+                s
+            }
+        })
+        .collect()
+}
+
+/// An opaque box in a frame `w` × `h` logical pixels, with square corners
+/// or round ones, as a bar's or a panel's body.
+fn body(dice: &mut Dice, (w, h): (f32, f32)) -> RoundedRect {
+    let (x, y) = (dice.coordinate(0.0, w), dice.coordinate(0.0, h));
+    let (dx, dy) = (dice.coordinate(1.0, w / 2.0), dice.coordinate(1.0, h / 2.0));
+    let round = dice.roll() < 0.5;
+    let radii = [(); 4].map(|()| {
+        if round {
+            dice.between(0.0, dx.min(dy))
+        } else {
+            0.0
+        }
+    });
+    let channel = |dice: &mut Dice| (dice.roll() * 255.0) as u8;
+    RoundedRect {
+        p0: Point::new(x - dx, y - dy),
+        p1: Point::new(x + dx, y + dy),
+        radii,
+        color: Rgba::from_rgb(channel(dice), channel(dice), channel(dice), 1.0),
+    }
+}
+
+/// Random scenes with an opaque box among them, as a bar's or a panel's
+/// body, and its shadow somewhere under it, as the shell casts a bar's. In
+/// one scene of three, text and a picture lie under the box, and in
+/// another over it, each flushing the shapes before it, as the box's clear
+/// does. Each is drawn on one GPU as it is, and then with nothing left out,
+/// so that a frame follows one that left pixels out.
+#[test]
+fn the_gpu_leaves_out_only_what_an_opaque_box_hides() {
+    let Some(mut gpu) = target((64, 48)) else {
+        return;
+    };
+    let (w, h) = (64.0, 48.0);
+    let mut dice = Dice(0x1f83_d9ab);
+    let pick = |dice: &mut Dice, lo: usize, hi: usize| {
+        lo + (dice.roll() * (hi - lo + 1) as f32) as usize % (hi - lo + 1)
+    };
+    let (mut scenes, mut hiding) = (0, 0);
+    for scale in [0.75, 1.0, 1.25, 1.75, 2.0, 3.0] {
+        let logical = (w / scale, h / scale);
+        for origin in [(0, 0), (5, 3), (-4, -7)] {
+            for n in 0..9 {
+                // Fewer than the other random scenes hold, since the box,
+                // its shadow, the text and the picture add four layers, and
+                // each translucent one can round a step apart on the two
+                // backends: on llvmpipe, ten of them came to 3 apart.
+                let mut shapes: Vec<Box<dyn Shape>> = (0..1 + (dice.roll() * 3.0) as usize)
+                    .map(|_| random_shape(&mut dice, logical))
+                    .collect();
+                shapes.retain(|s| s.sdf().is_some());
+                let body = body(&mut dice, logical);
+                let offset = Point::new(dice.between(-8.0, 8.0), dice.between(-8.0, 8.0));
+                let shade = Rgba::from_rgb(0, 0, 0, dice.between(0.05, 1.0));
+                let cast = body.shadow(offset, dice.between(0.0, 16.0), shade);
+                let under = pick(&mut dice, 0, shapes.len());
+                shapes.insert(under, Box::new(cast));
+                let mut at = pick(&mut dice, under + 1, shapes.len());
+                shapes.insert(at, Box::new(body));
+                let pixmap = Pixmap::new((4, 3), (0..48).map(|i| i * 5).collect());
+                let corner = Point::new(dice.between(0.0, w / scale), dice.between(0.0, h / scale));
+                let picture = Bitmap::new(pixmap, corner, scale, 0.9);
+                let extras: [Box<dyn Shape>; 2] = [Box::new(text_at(scale)), Box::new(picture)];
+                for extra in extras {
+                    match n % 3 {
+                        1 => {
+                            shapes.insert(pick(&mut dice, 0, at), extra);
+                            at += 1;
+                        }
+                        2 => shapes.insert(pick(&mut dice, at + 1, shapes.len()), extra),
+                        _ => {}
+                    }
+                }
+                let left_out = gpu.draw_at(scale, origin, &shapes).unwrap();
+                let shapes = hiding_nothing(shapes);
+                let drawn = gpu.draw_at(scale, origin, &shapes).unwrap();
+                let case = format!("scale {scale}, origin {origin:?}, scene {n}");
+                gpu.assert_same(&case, &left_out, &drawn);
+                gpu.assert_close_at(scale, origin, &shapes);
+                scenes += 1;
+                let f = Frame {
+                    size: gpu.size,
+                    scale,
+                    origin,
+                };
+                hiding += usize::from(covered(&body, &f).is_some());
+            }
+        }
+    }
+    assert!(
+        hiding > scenes / 2,
+        "the box hid pixels in {hiding} of {scenes} scenes"
+    );
+}
+
+/// Partly off each side of the framebuffer in turn, and at an origin left
+/// of and above it, over a translucent box that it covers part of and
+/// under a translucent circle that reaches past it: the clear writes none
+/// but the box's whole pixels, and leaves no scissor behind, so that the
+/// frame after it draws as one before any box did.
+#[test]
+fn a_box_s_clear_reaches_no_pixel_outside_it() {
+    let Some(mut gpu) = target((64, 48)) else {
+        return;
+    };
+    // The framebuffer is 51.2 by 38.4 logical pixels.
+    let scale = 1.25;
+    let opaque = Rgba::from_rgb(200, 60, 30, 1.0);
+    let bodies = [
+        rect(-8.0, 10.0, 20.0, 30.0, opaque),
+        rect(10.0, -8.0, 40.0, 20.0, opaque),
+        rect(30.0, 10.0, 60.0, 30.0, opaque),
+        rect(10.0, 20.0, 40.0, 45.0, opaque),
+    ];
+    let under = || -> Box<dyn Shape> {
+        Box::new(rect(
+            -2.0,
+            -2.0,
+            60.0,
+            45.0,
+            Rgba::from_rgb(40, 90, 200, 0.5),
+        ))
+    };
+    let over = Circle {
+        center: Point::new(25.6, 19.2),
+        r: 10.0,
+        color: Rgba::from_rgb(230, 200, 40, 0.6),
+    };
+    let origins = [(0, 0), (-4, -7)];
+    let before = origins.map(|origin| gpu.draw_at(scale, origin, &[under()]).unwrap());
+    for (origin, before) in origins.into_iter().zip(before) {
+        for body in bodies {
+            gpu.assert_close_at(scale, origin, &[under(), Box::new(body), Box::new(over)]);
+            let after = gpu.draw_at(scale, origin, &[under()]).unwrap();
+            let case = format!("origin {origin:?}, after {body:?}");
+            gpu.assert_same(&case, &before, &after);
+        }
+    }
 }
