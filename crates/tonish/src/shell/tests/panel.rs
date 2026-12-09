@@ -90,6 +90,43 @@ fn the_bar_s_line_lies_outside_its_thickness() {
     assert!(lines[44..].iter().all(|&l| l), "{lines:?}");
 }
 
+/// At a zoom that lands its surface's inner edge past its depth, as 22 at
+/// 1.25 lands on 22.4, the engine hands the bar that deeper box, and the
+/// fill reaches its end, or its line does where it has one, rather than
+/// leave the rest bare. Half a pixel deeper, which is a whole row at a
+/// scale of 2: `Picture::paint` truncates the rows, and 22.4 at 1.25 came
+/// out a row short in `f32`.
+#[test]
+fn a_bar_drawn_deeper_than_its_thickness_fills_to_its_line() {
+    for border in [0.0f32, 1.0] {
+        let mut shell = shell_on_dp1(&format!(
+            "return {{ border = {border}, widgets = {{ left = {{}}, center = {{}}, right = {{}} }}, \
+             bar = {{ thickness = 22, radius = 0, inverse_radius = 0 }} }}"
+        ));
+        let depth = 22.0 + border;
+        assert_eq!(
+            shell.surfaces(&output(1, "DP-1"))[0].size,
+            (0, depth as u32)
+        );
+        let size = (1920.0, depth + 0.5);
+        let mut scene = Scene::new();
+        let mut paint = engine::Paint {
+            scene: &mut scene,
+            size,
+            scale: 2.0,
+            time: Instant::now(),
+        };
+        shell.draw(OutputId(1), SurfaceId(0), &mut paint);
+        let p = renderer::snapshot::Picture::paint(size, 2.0, &scene.shapes);
+        let rows = p.h as usize;
+        assert_eq!(rows, 2 * depth as usize + 1);
+        let lines: Vec<bool> = (0..rows).map(|y| line_at(&p, (960, y))).collect();
+        let fill = rows - 2 * border as usize;
+        let want: Vec<bool> = (0..rows).map(|y| y >= fill).collect();
+        assert_eq!(lines, want, "with a line of {border}");
+    }
+}
+
 #[test]
 fn windows_keep_clear_of_the_bar_s_line() {
     let (spec, _) = lined(4.0, "");

@@ -7,10 +7,11 @@ would reach under HEADLESS-1, since sway lets monitors overlap: HEADLESS-1
 moves out of their way first.
 """
 
+import math
 import re
 
 import pytest
-from harness import PRIMARY, SETTINGS, SURFACE, wait_for
+from harness import LIGHT, MAGENTA, PRIMARY, SETTINGS, SURFACE, shaded, wait_for
 
 SIZE = re.compile(r" size=\((\d+), (\d+)\)")
 
@@ -124,6 +125,58 @@ def test_the_scale_setting_grows_the_bar_and_the_settings(desktop):
     assert desktop.within(SETTINGS, 0, 0) == (0, 66), desktop.window(SETTINGS)
     desktop.wait_for_color((23, 66 + 150), PRIMARY)
     desktop.assert_color((15, 66 + 100), PRIMARY, present=False)
+
+
+@pytest.mark.parametrize(
+    ("orientation", "thickness", "scale", "shadow"),
+    [
+        ("Horizontal", 22, 1.25, False),
+        ("Horizontal", 45, 1.35, False),
+        ("Vertical", 22, 1.25, False),
+        ("Horizontal", 22, 1.25, True),
+    ],
+)
+def test_at_a_scale_a_window_meets_the_bar_without_a_seam(
+    desktop, orientation, thickness, scale, shadow
+):
+    # 22 of tonish's pixels at 1.25 end at 27.5 logical pixels, and 45 at
+    # 1.35 at 60.75, but the room the bar keeps for windows ends at a whole
+    # pixel, 28 or 61, where the window starts: the bar fills up to it,
+    # rather than leave half a pixel, or a quarter, of what lies behind both
+    # between them, a whole row or half of one at the monitors' scale of 2.
+    # Without the shadow, the window's edge keeps its own colour. The seam
+    # was found with the shadow on, which darkens the window's edge under
+    # it, and the bar's last row has to be the bar's all the same.
+    off = "" if shadow else " shadow = { strength = 0 },"
+    desktop.configure(
+        f"return {{ scale = {scale},{off}"
+        f" bar = {{ orientation = Orientation.{orientation}, thickness = {thickness} }},"
+        " widgets = { left = {}, center = {}, right = {} } }"
+    )
+    # As the engine rounds it, half up, which Python's round, to the even
+    # number, isn't.
+    edge = math.floor(thickness * scale + 0.5)
+    horizontal = orientation == "Horizontal"
+    room = (0, edge, 1920, 1080 - edge) if horizontal else (edge, 0, 1920 - edge, 1080)
+    desktop.wait_for_workspaces([room] * 2)
+    desktop.open_window(LIGHT if shadow else MAGENTA)
+    shot = []
+
+    def meets():
+        pixels = desktop.pixels(scale=2)
+        across = [
+            pixels.at(1920, d) if horizontal else pixels.at(d, 1080)
+            for d in range(2 * edge - 3, 2 * edge + 3)
+        ]
+        shot[:] = across
+        bar, window = across[:3], across[3:]
+        if shadow:
+            under = all(shaded(p, LIGHT) for p in window)
+        else:
+            under = window == [MAGENTA] * 3
+        return bar == [SURFACE] * 3 and under
+
+    assert wait_for(meets), f"across the edge at {2 * edge}: {shot}"
 
 
 @pytest.mark.parametrize("scale", [1.25, 1.35])

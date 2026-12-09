@@ -34,6 +34,9 @@ PRIMARY = (0xC9, 0xA9, 0x6E)
 OUTLINE = (0x3A, 0x3E, 0x48)
 # A window's colour light enough for a shadow over it to show.
 LIGHT = (0xF0, 0xF0, 0xF0)
+# A window's colour far from any tonish draws, so that a pixel of it is the
+# window's alone. Its green of 0 can't be shaded: use LIGHT under a shadow.
+MAGENTA = (0xFF, 0x00, 0xFF)
 # The class of the settings' window, as `shell/window.rs` names it behind the
 # engine's prefix: users' window rules match it, so a test that finds the
 # window by it also holds the name still.

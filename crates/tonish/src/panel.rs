@@ -530,7 +530,23 @@ impl Panel {
     fn fill(&self, size: (f32, f32)) -> [Point; 2] {
         let (room, start) = (self.room(), self.fill_start());
         let length = self.orientation.along(size);
-        let (a0, a1, c0, c1) = (room, length - room, start, start + self.thickness);
+        // At a zoom the engine lands the surface's inner end, where the room
+        // it keeps for windows ends, on a whole logical pixel, which can lie
+        // past the thickness, as `crate::landing` describes: 22 pixels at
+        // 1.25 are 27.5 logical ones, and the room 28. The fill reaches it,
+        // up to its line, rather than leave what lies behind the surface
+        // showing between it and a window. `size` is the box that landed, so
+        // the edge isn't worked out again here.
+        let inner = match self.side() {
+            Side::Below | Side::Right => self.orientation.across(size) - self.edges.border,
+            Side::Above | Side::Left => 0.0,
+        };
+        let (a0, a1, c0, c1) = (
+            room,
+            length - room,
+            start,
+            (start + self.thickness).max(inner),
+        );
         match self.orientation {
             Orientation::Horizontal => [Point::new(a0, c0), Point::new(a1, c1)],
             Orientation::Vertical => [Point::new(c0, a0), Point::new(c1, a1)],
