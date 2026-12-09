@@ -788,8 +788,20 @@ class Desktop:
     def wait_for_gpu(self):
         """Until the GPU has taken over the bars of both monitors, which it
         does with a draw of each. The bars' own draws, since the figures in
-        the corner draw on the GPU too, and may get there first."""
-        assert wait_for(lambda: len(self.drew_lines("0", on="gpu")) >= 2), self.logged()
+        the corner draw on the GPU too, and may get there first, and each
+        monitor's, since one bar can draw twice on the GPU before the other's
+        first: the GPU's thread draws only a surface's latest frame, in the
+        order those came, so where both bars draw again while it compiles its
+        shader at its first draw, the second bar's take-over gives way to its
+        new frame, which comes after the first bar's."""
+
+        def monitors():
+            return {
+                line.split("monitor=")[1].split()[0]
+                for line in self.drew_lines("0", on="gpu")
+            }
+
+        assert wait_for(lambda: len(monitors()) >= 2), self.logged()
 
     def shot(self, name):
         OUT.mkdir(exist_ok=True)

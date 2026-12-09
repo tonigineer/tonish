@@ -8,6 +8,10 @@ def test_msg_redraw_draws_every_panel_once_more(desktop):
     desktop.wait_for_panels()
     # The GPU's draws when it takes over must not count as the redraw's.
     desktop.wait_for_gpu()
+    # The OS widget draws the bars again every 0.1 s until its logo arrives
+    # from the icons' thread, which on a slow machine is after the GPU has
+    # taken over.
+    desktop.wait_until_still("0")
     # The bars only: the figures in the corner draw on their own.
     clear_of_the_minute()
     before = desktop.draws("0")
