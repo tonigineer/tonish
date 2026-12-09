@@ -526,7 +526,9 @@ impl Panel {
             .map(|p| Point::new(x + p.x, y + p.y))
     }
 
-    /// As [`Panel::fill_on`], on its surface, `size` large.
+    /// As [`Panel::fill_on`], on its surface, `size` large: on a surface
+    /// deeper than [`Panel::depth`], as a zoom can land it, on to its inner
+    /// end, inside its line.
     fn fill(&self, size: (f32, f32)) -> [Point; 2] {
         let (room, start) = (self.room(), self.fill_start());
         let length = self.orientation.along(size);

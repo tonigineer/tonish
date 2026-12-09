@@ -94,7 +94,7 @@ fn the_bar_s_line_lies_outside_its_thickness() {
 /// 1.25 lands on 22.4, the engine hands the bar that deeper box, and the
 /// fill reaches its end, or its line does where it has one, rather than
 /// leave the rest bare. Half a pixel deeper, which is a whole row at a
-/// scale of 2: `Picture::paint` truncates the rows, and 22.4 at 1.25 came
+/// scale of 2: `Picture::paint` truncates the rows, and 22.4 at 1.25 comes
 /// out a row short in `f32`.
 #[test]
 fn a_bar_drawn_deeper_than_its_thickness_fills_to_its_line() {
