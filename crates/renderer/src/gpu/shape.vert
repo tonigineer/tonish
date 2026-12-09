@@ -5,6 +5,9 @@
 // the CPU rasteriser pads its bounds, but for the pixels a later shape
 // covers whole: a ring of eight triangles round them, as a strip of ten
 // vertices, outer and inner corners in turn, round and back to the first.
+// Neighbouring triangles share each edge whole, endpoints included, since
+// only then does OpenGL ES 3.0 (§3.6.1) draw a pixel on the edge exactly
+// once, and a translucent shape blended twice there would show the seam.
 
 layout(location = 0) in vec4 a_box;   // centre and half size, logical pixels
 layout(location = 1) in vec4 a_radii; // top left, top right, bottom right, bottom left
