@@ -136,10 +136,11 @@ impl Settings {
         if let Some(d) = self.card(size, changes) {
             self.draw_card(card, &d);
         }
-        // After the page, which the sidebar lies over while it is folded
-        // out.
+        carets = self.draw_search(card, size, config).or(carets);
+        // After the page and the find bar, which the sidebar lies over
+        // while it is folded out.
         if self.sidebar(size) {
-            carets = self.draw_side(card, size).or(carets);
+            self.draw_side(card, size);
         }
         if let Some(carets) = carets {
             self.carets = carets;
@@ -194,11 +195,9 @@ impl Settings {
         card.write(&title, at, Align::Start, size_of, card.ink(0.95));
     }
 
-    /// The sidebar: the profile, the search and the areas, the one that
-    /// shows marked in the accent. Folded out over the page, it has a
-    /// ground of its own. Returns where the caret goes in the search's
-    /// field while it is typed into, as [`Settings::draw_box`] does.
-    fn draw_side(&self, card: &mut Card, size: (f32, f32)) -> Option<Vec<f32>> {
+    /// The sidebar: the profile and the areas, the one that shows marked
+    /// in the accent. Folded out over the page, it has a ground of its own.
+    fn draw_side(&self, card: &mut Card, size: (f32, f32)) {
         if self.folded(size) {
             let side @ [_, b] = self.side_rect(size);
             card.fill(side, 0.0, card.pen.theme.surface.alpha(card.fade));
@@ -206,7 +205,6 @@ impl Settings {
             card.fill(rect(b.x - 1.0, 0.0, b.x, b.y), 0.0, card.ink(0.1));
         }
         self.draw_profiles_button(card);
-        let carets = self.draw_search(card);
         // In a window too short for them all, the areas scroll, and fade
         // where more of them lie beyond.
         let [v0, v1] = self.areas_view(size);
@@ -242,7 +240,6 @@ impl Settings {
             card.write(area.name, at, Align::Start, self.m.label(), ink);
         }
         card.scene.set_window(shown);
-        carets
     }
 
     /// Row `p` but for its control: `lit` while its motion's animation
@@ -702,14 +699,7 @@ impl Settings {
             now
         });
         let time = now.saturating_duration_since(since).as_secs_f32();
-        let fade = card.fade * smoothstep(0.0, 1.0, time / 0.25);
-        let card = &mut Card {
-            scene: &mut *card.scene,
-            pen: &mut *card.pen,
-            p0: card.p0,
-            fade,
-            m: card.m,
-        };
+        let card = &mut card.faint(smoothstep(0.0, 1.0, time / 0.25));
         let (x, w) = (card.p0.x + d0.x, d1.x - d0.x);
         let y = card.p0.y + d0.y + self.m.tabs() / 2.0;
         card.write(
@@ -736,7 +726,7 @@ impl Settings {
             .map(|(_, v)| v);
         let held = self.held(row.path);
         demo::draw(
-            card.scene, card.pen, r, row, config, screen, time, fade, held, before,
+            card.scene, card.pen, r, row, config, screen, time, card.fade, held, before,
         );
     }
 
@@ -821,9 +811,20 @@ pub(super) struct Card<'a, 'b> {
     pub(super) m: Metrics,
 }
 
-impl Card<'_, '_> {
+impl<'b> Card<'_, 'b> {
     pub(super) fn at(&self, x: f32, y: f32) -> Point {
         Point::new(self.p0.x + x, self.p0.y + y)
+    }
+
+    /// At `alpha` of its strength, for what is drawn faint.
+    pub(super) fn faint(&mut self, alpha: f32) -> Card<'_, 'b> {
+        Card {
+            scene: &mut *self.scene,
+            pen: &mut *self.pen,
+            p0: self.p0,
+            fade: self.fade * alpha,
+            m: self.m,
+        }
     }
 
     pub(super) fn ink(&self, a: f32) -> Rgba {

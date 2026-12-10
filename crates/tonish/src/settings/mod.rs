@@ -1,22 +1,23 @@
 //! The settings, in a window of their own, which the shell opens at a
 //! right-click on the bar. They take the box they are laid out in, the
-//! window, and know nothing of windows: a sidebar with the profile, a
-//! field that finds a setting, and the areas, from `areas/`; and beside it
-//! the area that shows, as one page that scrolls, in `scroll.rs`, each of
-//! its parts under a heading, with a strip of tabs over the page that
-//! marks them, an area of one part's too, so that every area starts
-//! alike. A part is groups of rows, each a setting with a slider, a
-//! toggle, a choice, a field, or a picker of how the controls look or of
-//! the font, in `fontlist.rs`. A row shows only where it applies, and says
-//! what it does only where its label can't. The groups run in one column,
-//! centred beside the sidebar, and narrow, the sidebar folds behind a
-//! button. Where the window is wide enough, a card beside the column
-//! describes the row under the pointer, in place of the lines under each
-//! label, and the page's scrollbar runs before the column with the parts'
-//! names on it. Above the motions' settings is an animation of what the
-//! one under the pointer changes, from `demo/`, which runs only while it is
-//! in sight, and among the sound's indicator's, a preview of it, from
-//! `preview.rs`. They grow with the font, by the sizes in `metrics.rs`.
+//! window, and know nothing of windows: a sidebar with the profile and the
+//! areas, from `areas/`; and beside it the area that shows, as one page
+//! that scrolls, in `scroll.rs`, each of its parts under a heading, with a
+//! strip of tabs over the page that marks them, an area of one part's too,
+//! so that every area starts alike. A part is groups of rows, each a
+//! setting with a slider, a toggle, a choice, a field, or a picker of how
+//! the controls look or of the font, in `fontlist.rs`. A row shows only
+//! where it applies, and says what it does only where its label can't. The
+//! groups run in one column, centred beside the sidebar, and narrow, the
+//! sidebar folds behind a button. Ctrl+F brings a bar down over the page
+//! that finds a setting, in `search.rs`. Where the window is wide enough,
+//! a card beside the column describes the row under the pointer, in place
+//! of the lines under each label, and the page's scrollbar runs before the
+//! column with the parts' names on it. Above the motions' settings is an
+//! animation of what the one under the pointer changes, from `demo/`,
+//! which runs only while it is in sight, and among the sound's indicator's,
+//! a preview of it, from `preview.rs`. They grow with the font, by the
+//! sizes in `metrics.rs`.
 //!
 //! What they change goes to [`Changes`], over the user's file, and applies
 //! at once: toggles, choices and picks as they are pressed, sliders as they
@@ -224,6 +225,15 @@ pub struct Settings {
     /// What the search's field holds, which the main column shows the rows
     /// found by while it is not blank.
     query: String,
+    /// How far the find bar's bottom edge has come down from the window's
+    /// top: 0 with the bar wholly above the window, and
+    /// [`Settings::find_out`] out.
+    find_drop: f32,
+    /// The find bar is on its way, as of the last frame or of the Ctrl+F
+    /// that sent it: a bar that starts to move without either takes its
+    /// first step in no time, since the time since the last frame, which
+    /// may be long, would leap most of the way.
+    find_going: bool,
     /// The sidebar, folded behind its button in a narrow window, is out
     /// over the page.
     drawer: bool,
@@ -485,9 +495,28 @@ impl Settings {
                 return self.commit(false);
             }
             // The search has taken every key already, so the press only
-            // leaves its field, and does what it lands on besides.
+            // leaves its field, and does what it lands on besides. The find
+            // bar's ring goes, and the bar itself where it holds nothing,
+            // which a press on what does nothing would leave undrawn.
             self.editing = None;
+            return match self.press_on(hit, local, size, config, screen) {
+                Response::Nothing => Response::Redraw,
+                response => response,
+            };
         }
+        self.press_on(hit, local, size, config, screen)
+    }
+
+    /// A press on `hit`, at `local` in a window `size` large, once it has
+    /// left the text field it may have been typed into.
+    fn press_on(
+        &mut self,
+        hit: Option<Hit>,
+        local: (f32, f32),
+        size: (f32, f32),
+        config: &Config,
+        screen: (f32, f32),
+    ) -> Response {
         // Folded out over the page, the sidebar goes back at a press beside
         // it, which does no more than that.
         if self.drawer && self.folded(size) && !self.sheet_open() && hit.is_none() {
@@ -602,7 +631,7 @@ impl Settings {
                 Response::Redraw
             }
             Some(Hit::Search) => {
-                self.press_search(local.0);
+                self.press_search(local.0, size);
                 Response::Redraw
             }
             Some(Hit::Plot(_)) => Response::Nothing,

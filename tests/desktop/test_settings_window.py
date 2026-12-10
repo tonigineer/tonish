@@ -4,17 +4,18 @@ harness has them, rather than filling the monitor, as they ship: on the
 left monitor, 1920 wide from its side. Every place below is in tonish's
 pixels from the corner of what the window draws, at the shipped font size.
 
-A sidebar, 14 to 178 across, holds the profile, the search's field under
-it, 50 to 76 down, and the areas from 86 down, 30 each, the one that shows
-marked by a bar in the accent 14 to 17 across. In the middle of the room
-past it, from 671 to 1431, is the page of the area that shows: under the
-tabs of the area's parts, 52 to 80 down, one or several, which stay as the
-page scrolls, each part under a heading 40 high, and its groups one under
-another, each group under a title 26 high and each row 34. A row's control
-ends 14 inside its group's end. In a window this wide, a card from 1459 to
-1799 says what the row under the pointer does, which its label leaves out,
-and the page's scrollbar runs 24 before the page, with the parts' names
-before it, from 471 to 631.
+A sidebar, 14 to 178 across, holds the profile, 14 to 42 down, and the areas
+from 52 down, 30 each, the one that shows marked by a bar in the accent 14
+to 17 across. In the middle of the room past it, from 671 to 1431, is the
+page of the area that shows: under its name, on a line 28 down, over which
+Ctrl+F brings the find bar, 841 to 1261 across and 15 to 41 down, and under
+the tabs of the area's parts, 52 to 80 down, one or several, which stay as
+the page scrolls, each part under a heading 40 high, and its groups one
+under another, each group under a title 26 high and each row 34. A row's
+control ends 14 inside its group's end. In a window this wide, a card from
+1459 to 1799 says what the row under the pointer does, which its label
+leaves out, and the page's scrollbar runs 24 before the page, with the
+parts' names before it, from 471 to 631.
 
 Only places that no font moves are named: a tab is as wide as its name, and
 a row with words under its label as high as their lines, so the tests keep
@@ -47,8 +48,6 @@ AREAS = (
     "Power",
     "About",
 )
-# The middle of the search's field.
-SEARCH = (96, 63)
 # The row of pixels the mark under the tab marked lies on, the middle of
 # the first row of a part's first groups, under the tabs and the part's
 # heading, at the top of the page, and that of the first row the search
@@ -86,13 +85,13 @@ def marked(desktop, area="Appearance"):
     Appearance as the settings open, and none while the search has found
     something or the sidebar is folded away. A screenshot at half the
     monitor's scale rings at the mark's edges, hence the wide tolerance."""
-    x, y = desktop.within(SETTINGS, 15, 100 + 30 * AREAS.index(area))
+    x, y = desktop.within(SETTINGS, 15, 66 + 30 * AREAS.index(area))
     return near(desktop.at(x, y), PRIMARY, by=24)
 
 
 def show(desktop, area):
     """Turns to `area` by a press on its line in the sidebar."""
-    click(desktop, 80, 100 + 30 * AREAS.index(area))
+    click(desktop, 80, 66 + 30 * AREAS.index(area))
     assert wait_for(lambda: marked(desktop, area)), f"{area} does not show"
     desktop.wait_until_still("window")
 
@@ -101,7 +100,7 @@ def show_drawing(desktop, area):
     """Turns to `area`, whose page keeps the window drawing, as About's
     graphs and the motions' animation do, so that it never comes to rest as
     `show` waits for."""
-    click(desktop, 80, 100 + 30 * AREAS.index(area))
+    click(desktop, 80, 66 + 30 * AREAS.index(area))
     assert wait_for(lambda: marked(desktop, area)), f"{area} does not show"
 
 
@@ -137,9 +136,9 @@ def motions(desktop):
 
 
 def find(desktop, words):
-    """`words` typed into the search, and what it found drawn: of no one
-    area, so that none is marked."""
-    click(desktop, *SEARCH)
+    """`words` typed into the find bar, which Ctrl+F brings down, and what
+    it found drawn: of no one area, so that none is marked."""
+    desktop.key("f", control=True)
     desktop.type(words)
     assert wait_for(lambda: not marked(desktop)), "the search found nothing"
     desktop.wait_until_still("window")
@@ -249,10 +248,10 @@ def test_escape_leaves_the_window_open(desktop):
     assert marked(desktop)
     # With nothing open in the window, it does nothing.
     desktop.key("Escape")
-    # What the search finds is of no one area, so none is marked while its
-    # field holds text. Escape empties the field and leaves it, and once
-    # more does nothing again.
-    click(desktop, *SEARCH)
+    # What the search finds is of no one area, so none is marked while the
+    # find bar holds text. Escape empties the bar and puts it away, and
+    # once more does nothing again.
+    desktop.key("f", control=True)
     desktop.type("clock")
     assert wait_for(lambda: not marked(desktop)), "the search found nothing"
     desktop.key("Escape")
@@ -262,6 +261,26 @@ def test_escape_leaves_the_window_open(desktop):
     assert desktop.window(SETTINGS)["id"] == window
     assert "settings closed" not in desktop.logged(), desktop.logged()
     assert desktop.msg("settings") == "open"
+
+
+def test_ctrl_f_brings_the_find_bar_down_and_escape_puts_it_away(desktop):
+    def page_shows():
+        """Whether the title's line shows the window's ground where the find
+        bar comes to rest, inside its edges, clear of the area's name at the
+        page's start."""
+        x0, y0 = desktop.within(SETTINGS, 861, 20)
+        x1, y1 = desktop.within(SETTINGS, 1241, 37)
+        return desktop.covered((x0, y0, x1, y1), SURFACE)
+
+    opened(desktop)
+    desktop.wait_until_still("window")
+    assert page_shows()
+    find(desktop, "clock")
+    assert not page_shows()
+    desktop.key("Escape")
+    assert wait_for(lambda: marked(desktop)), "the search still shows"
+    desktop.wait_until_still("window")
+    assert page_shows()
 
 
 def test_the_settings_open_as_the_setting_says(desktop):
@@ -315,8 +334,8 @@ def test_the_settings_open_as_the_setting_says(desktop):
 def test_escape_closes_the_fullscreen_settings(desktop):
     opens_as(desktop, "fullscreen")
     opened(desktop)
-    # Once it has emptied the search's field and left it.
-    click(desktop, *SEARCH)
+    # Once it has emptied the find bar and put it away.
+    desktop.key("f", control=True)
     desktop.type("clock")
     assert wait_for(lambda: not marked(desktop)), "the search found nothing"
     desktop.key("Escape")
@@ -817,8 +836,8 @@ def test_sweeping_the_list_of_fonts_gives_its_memory_back(desktops):
 def test_keys_go_to_the_launcher_while_the_settings_are_open(desktop):
     desktop.configure(LAUNCHER)
     opened(desktop)
-    # The search's field typed into, which takes every key the window gets.
-    click(desktop, *SEARCH)
+    # The find bar typed into, which takes every key the window gets.
+    desktop.key("f", control=True)
     assert desktop.msg("launcher", "toggle") == "opened"
     # sway gives the keyboard to the launcher's popup, and tonish what is
     # typed to the surface that has it.
@@ -846,7 +865,7 @@ def test_the_settings_window_gets_a_new_surface_when_the_gpu_stops(desktop):
     # CPU Only, a switch of the About area, alone in what the search finds
     # by its name: without tabs, the first row is 95 down, and its toggle
     # ends it, 1381 to 1417 across.
-    click(desktop, *SEARCH)
+    desktop.key("f", control=True)
     desktop.type("cpu only")
     seen = len(desktop.logged())
     click(desktop, 1399, 95)

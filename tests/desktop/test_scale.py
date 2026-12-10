@@ -116,15 +116,15 @@ def test_the_scale_setting_grows_the_bar_and_the_settings(desktop):
     # A right-click opens the settings in a window, which sway tiles under
     # the bar: 1280 by 676 of tonish's pixels, laid out half as large
     # again. The mark of the area they show, Appearance, 14 to 17 of their
-    # pixels in and 93 to 107 down, is 21 to 25 and 140 to 160 of the
+    # pixels in and 59 to 73 down, is 21 to 25 and 89 to 109 of the
     # monitor's from the window's corner, and no longer where it would be
     # at a scale of 1. Without the figures in the corner, which grow too,
     # over it.
     desktop.hide_hud()
     desktop.open_settings()
     assert desktop.within(SETTINGS, 0, 0) == (0, 66), desktop.window(SETTINGS)
-    desktop.wait_for_color((23, 66 + 150), PRIMARY)
-    desktop.assert_color((15, 66 + 100), PRIMARY, present=False)
+    desktop.wait_for_color((23, 66 + 99), PRIMARY)
+    desktop.assert_color((15, 66 + 66), PRIMARY, present=False)
 
 
 @pytest.mark.parametrize(

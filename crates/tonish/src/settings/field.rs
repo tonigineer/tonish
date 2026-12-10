@@ -11,6 +11,9 @@ use crate::config::Config;
 use crate::fonts::Family;
 use crate::widgets::Align;
 
+/// The rounding of a text field's corners, the find bar's too.
+pub(super) const ROUND: f32 = 6.0;
+
 /// A text field as it is typed into: its row's path, which of the row's
 /// fields it is, its text, which shows a line break as `\n`, where the caret
 /// is, as a number of characters, and what is wrong with the text, once
@@ -34,7 +37,7 @@ pub(super) enum Field {
     Hex,
     /// The name of the profile on line `usize` of the profiles' sheet.
     Profile(usize),
-    /// The sidebar's, which finds a setting.
+    /// The find bar's, which finds a setting.
     Search,
 }
 
@@ -204,9 +207,9 @@ impl Settings {
         said: Said,
     ) -> Option<Vec<f32>> {
         let a = if lit || caret.is_some() { 0.1 } else { 0.06 };
-        card.fill(r, 6.0, card.ink(a));
+        card.fill(r, ROUND, card.ink(a));
         if caret.is_some() {
-            card.ring(r, [6.0; 4], 1.2, card.accent(1.0));
+            card.ring(r, [ROUND; 4], 1.2, card.accent(1.0));
         }
         self.draw_text(card, r, (chars, caret), said)
     }
@@ -404,9 +407,13 @@ impl Settings {
 
     /// A key, for the text field being typed into; and where none is,
     /// Escape for what is open: a list or a sheet, the sidebar folded out,
-    /// or what the search found. `None` for a key that does nothing here,
-    /// as Escape with nothing open: it never closes the window.
+    /// or what the search found. Ctrl+F, anywhere, brings the find bar
+    /// down. `None` for a key that does nothing here, as Escape with
+    /// nothing open: it never closes the window.
     pub fn key(&mut self, key: Key) -> Option<Response> {
+        if key == Key::Ctrl('f') {
+            return Some(self.open_search());
+        }
         let Some(edit) = self.editing.as_mut() else {
             return (key == Key::Escape && self.close_one()).then_some(Response::Redraw);
         };
@@ -458,22 +465,30 @@ impl Settings {
     /// list, then the sidebar folded out over it, then what the search
     /// found. Returns whether anything was.
     fn close_one(&mut self) -> bool {
+        if self.close_over() {
+            return true;
+        }
+        if self.searching() {
+            self.clear_search();
+            return true;
+        }
+        false
+    }
+
+    /// Closes the nearest of what lies over the part: a sheet or a list,
+    /// then the sidebar folded out over it. Returns whether anything did.
+    pub(super) fn close_over(&mut self) -> bool {
         if self.painting.is_some() {
             self.close_paints();
             return true;
         }
-        let over = self.picking.take().is_some()
+        self.picking.take().is_some()
             || std::mem::take(&mut self.schemes)
             || self.profile_list.take().is_some()
             || self.font_list.take().is_some()
             || self.adding.take().is_some()
             || self.spacer_sheet.take().is_some()
-            || std::mem::take(&mut self.drawer);
-        if !over && self.searching() {
-            self.clear_search();
-            return true;
-        }
-        over
+            || std::mem::take(&mut self.drawer)
     }
 
     /// The text field being typed into sets its setting, if its text passes
@@ -524,6 +539,10 @@ impl Settings {
         self.held = None;
         self.bar = None;
         while self.close_one() {}
+        // The find bar goes up at once rather than gliding, so that the
+        // next opening starts with it at rest.
+        self.find_drop = 0.0;
+        self.find_going = false;
         self.swatches = None;
         self.plots.reset();
         self.previews.reset();

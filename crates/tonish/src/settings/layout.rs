@@ -17,7 +17,8 @@ pub(super) enum Hit {
     Area(usize),
     Tab(usize),
     Menu,
-    /// The field that finds a setting.
+    /// The find bar, which finds a setting, while Ctrl+F has brought it
+    /// down over the page.
     Search,
     /// The button that opens the list of fonts, and a family in it.
     FontButton(&'static str),
@@ -663,18 +664,12 @@ impl Settings {
         (self.has_profiles()).then(|| rect(x0, top, x1, top + self.m.picker().1))
     }
 
-    pub(super) fn search_rect(&self) -> [Point; 2] {
-        let (x0, x1) = self.m.sidebar();
-        let top = (self.profile_rect()).map_or(self.m.margin(), |[_, b]| b.y + 8.0);
-        rect(x0, top, x1, top + self.m.field_h())
-    }
-
-    /// The room the areas show in, down to the window's margin, which in a
-    /// short window is less than they take, so that they scroll.
+    /// The room the areas show in, under the profiles' button, down to the
+    /// window's margin, which in a short window is less than they take, so
+    /// that they scroll.
     pub(super) fn areas_view(&self, (_, h): (f32, f32)) -> [Point; 2] {
         let (x0, x1) = self.m.sidebar();
-        let [_, s1] = self.search_rect();
-        let top = s1.y + 10.0;
+        let top = (self.profile_rect()).map_or(self.m.margin(), |[_, b]| b.y + 10.0);
         rect(x0, top, x1, (h - self.m.margin()).max(top))
     }
 
@@ -695,9 +690,6 @@ impl Settings {
     fn side_hit(&self, local: (f32, f32), size: (f32, f32)) -> Option<Hit> {
         if self.profile_rect().is_some_and(|r| contains(r, local)) {
             return Some(Hit::ProfilesButton);
-        }
-        if contains(self.search_rect(), local) {
-            return Some(Hit::Search);
         }
         if !contains(self.areas_view(size), local) {
             return None;
@@ -723,6 +715,24 @@ impl Settings {
         } else {
             self.column(size).0
         }
+    }
+
+    /// The find bar, in a window `size` large: in the middle of the room
+    /// the title's line leaves, which past the menu button keeps that
+    /// free, as wide as [`find`](Metrics::find) at the most, and as far
+    /// down as it has come. It lies over the title rather than pushing the
+    /// page down, so that nothing under it moves as it comes.
+    pub(super) fn search_rect(&self, size: (f32, f32)) -> [Point; 2] {
+        let x0 = self.title_at(size);
+        let room = (self.column(size).1 - x0).max(0.0);
+        let w = room.min(self.m.find());
+        let x0 = x0 + (room - w) / 2.0;
+        rect(
+            x0,
+            self.find_drop - self.m.field_h(),
+            x0 + w,
+            self.find_drop,
+        )
     }
 
     /// Where the rows show from, down the window: below the tabs, or in
@@ -1235,6 +1245,9 @@ impl Settings {
             }
         } else if contains(self.menu_rect(), local) {
             return Some(Hit::Menu);
+        }
+        if self.finding() && contains(self.search_rect(size), local) {
+            return Some(Hit::Search);
         }
         if let Some((i, _)) = (self.tab_rects(size).into_iter()).find(|&(_, r)| contains(r, local))
         {

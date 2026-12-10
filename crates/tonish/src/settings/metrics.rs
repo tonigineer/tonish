@@ -138,6 +138,8 @@ sizes! {
     field_pad = 8.0;
     field_text = 11.5;
     result = 16.0;
+    /// The widest the find bar is, which Ctrl+F brings down over the page.
+    find = 420.0;
     /// A button with a word on it at the end of its row, such as a path's
     /// Choose… or Send a Test, wide enough for "Choosing…" and "Send a
     /// Test", whose words grow with it.
