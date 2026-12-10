@@ -2,10 +2,11 @@
 //! in the colour of the mode whose preset runs and the liquid's
 //! temperature, tinted as it nears the Kraken's critical 59 °C; on its
 //! panel, the readings, chips that switch the power mode, and what the
-//! running preset does, which the devices follow as the mode switches, or
-//! the one `gamemode.nzxt` names while the game mode is on: the pump's and
-//! the fan's curves, what the Kraken's screen shows and the controller's
-//! lighting. Each mode's preset is set in the settings, which the panel's
+//! running preset does, which the devices follow as the mode switches, the
+//! one `gamemode.nzxt` names while the game mode is on, or one a message
+//! names while the CPU's governor keeps the power mode from it: the pump's
+//! and the fan's curves, what the Kraken's screen shows and the
+//! controller's lighting. Each mode's preset is set in the settings, which the panel's
 //! button opens at the NZXT part: a curve to drag and a grid of pictures
 //! want more room than a panel has.
 //!
@@ -37,7 +38,9 @@ use renderer::{Point, Rgba, Scene};
 
 use super::sheet::{self, BAND, BAND_ALONE, PAD, PAIR_WIDTH, Sheet};
 use super::{Align, Fit, Pen, Pressed, Widget, grown};
-use crate::config::{LIQUID, NzxtEffect, NzxtPreset, NzxtSettings, NzxtShows, NzxtSource};
+use crate::config::{
+    LIQUID, NzxtEffect, NzxtPreset, NzxtSettings, NzxtShows, NzxtSource, PUMP_LEAST,
+};
 use crate::fonts::{Face, Family, Fonts};
 use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
@@ -50,9 +53,9 @@ pub(crate) use preview::{
 };
 pub use reader::hand_back;
 pub(crate) use reader::{
-    By, GAME_MODE, ROUND as THUMBNAIL_ROUND, Running, State, Thumbnail, Want, changed, follow,
-    forget_thumbnails, found, in_settings, kraken, mode_changed, rgb_missing, running, state,
-    thumbnails,
+    By, GAME_MODE, ROUND as THUMBNAIL_ROUND, Running, State, Thumbnail, Want, alone, changed,
+    follow, forget_thumbnails, found, in_settings, kraken, mode_changed, rgb_missing, run_alone,
+    running, runs_presets, signalled, state, thumbnails,
 };
 #[cfg(test)]
 pub(crate) use reader::{KrakenState, stand_in, wanted};
@@ -324,8 +327,12 @@ impl Nzxt {
         let lines = if self.settings.control {
             let running = found.running.or_else(running);
             let shown = running.map_or(Mode::Balanced, |r| r.mode);
-            let game = running.is_some_and(|r| r.by == By::GameMode);
-            summary(self.settings.preset(shown), shown, found, game)
+            summary(
+                self.settings.preset(shown),
+                shown,
+                found,
+                running.map(|r| r.by),
+            )
         } else {
             PRESETS_OFF.map(str::to_owned)
         };
@@ -366,11 +373,12 @@ fn switches(mode: Mode, offered: &powermode::Offered, active: Mode) -> bool {
 
 /// What `preset` does, in two lines, for the devices `state` found: what
 /// the pump and the fan follow, then what the screen shows and the
-/// lighting. While the game mode runs it, with a Kraken, the first line
-/// names the mode it runs, which the power mode's chips don't show, and
-/// the cooling takes the second: the two don't fit one line beside the
-/// Settings… button at the shipped size.
-fn summary(preset: &NzxtPreset, mode: Mode, state: &State, game: bool) -> [String; 2] {
+/// lighting. While the game mode runs it, or the devices run it alone, as
+/// `by` says, with a Kraken, the first line names the mode it runs, which
+/// the power mode's chips don't show, and the cooling takes the second:
+/// the two don't fit one line beside the Settings… button at the shipped
+/// size.
+fn summary(preset: &NzxtPreset, mode: Mode, state: &State, by: Option<By>) -> [String; 2] {
     let of = |source: NzxtSource| match source {
         NzxtSource::Liquid => "the liquid",
         NzxtSource::Cpu => "the CPU",
@@ -390,10 +398,15 @@ fn summary(preset: &NzxtPreset, mode: Mode, state: &State, game: bool) -> [Strin
         NzxtEffect::Off => "lighting off".to_owned(),
         effect => format!("{} lighting", effect.title()),
     };
-    match (state.kraken.is_some(), state.rgb) {
-        (true, _) if game => [format!("{} for {GAME_MODE}", mode.title()), cooling],
-        (true, true) => [cooling, format!("{screen} · {lighting}")],
-        (true, false) => [cooling, screen],
+    let named = match by {
+        Some(By::GameMode) => Some(GAME_MODE),
+        Some(By::User) => Some("the cooler alone"),
+        _ => None,
+    };
+    match (state.kraken.is_some(), state.rgb, named) {
+        (true, _, Some(cause)) => [format!("{} for {cause}", mode.title()), cooling],
+        (true, true, None) => [cooling, format!("{screen} · {lighting}")],
+        (true, false, None) => [cooling, screen],
         // The lighting's line starts it, without the Kraken's before it.
         _ => {
             let mut lighting = lighting;
@@ -401,6 +414,46 @@ fn summary(preset: &NzxtPreset, mode: Mode, state: &State, game: bool) -> [Strin
             [lighting, String::new()]
         }
     }
+}
+
+/// What the command line's rows of `nzxt power-saver`, `nzxt balanced`
+/// and `nzxt performance` say in place of their help, by their lines: what
+/// each mode's preset in `settings` runs the pump and the fan at, at the
+/// liquid's temperature now and the CPU's where a channel follows it, as
+/// `Balanced's preset: pump 76% · fan 64% at 43 °C`. None with the
+/// presets off, without a Kraken or before its first reading, where there
+/// is nothing a preset would run at.
+///
+/// The Kraken's own lookup between two degrees isn't known, so a row reads
+/// its curve at the degree nearest the liquid's, and may differ by a
+/// degree's step from what the panel reads it running.
+pub(crate) fn command_abouts(settings: &NzxtSettings) -> Vec<(String, String)> {
+    let Some(state) = state().filter(|_| settings.control) else {
+        return Vec::new();
+    };
+    let Some(status) = state.kraken.and_then(|k| k.status) else {
+        return Vec::new();
+    };
+    let liquid = status.liquid.round();
+    let at = (liquid - LIQUID.0).clamp(0.0, (kraken::DUTIES - 1) as f32) as usize;
+    (Mode::ALL.into_iter())
+        .map(|mode| {
+            let preset = settings.preset(mode);
+            let (pump, pump_cpu) = kraken::running(&preset.pump, PUMP_LEAST, state.cpu);
+            let (fan, fan_cpu) = kraken::running(&preset.fan, 0.0, state.cpu);
+            let duty = |table: &[u8]| crate::units::percent(f32::from(table[at]) / 100.0);
+            let mut about = format!(
+                "{}'s preset: pump {} · fan {} at {liquid:.0} °C",
+                mode.title(),
+                duty(&pump),
+                duty(&fan),
+            );
+            if let Some(cpu) = state.cpu.filter(|_| pump_cpu || fan_cpu) {
+                about.push_str(&format!(", CPU {cpu:.0} °C"));
+            }
+            (format!("{NAME} {}", mode.name()), about)
+        })
+        .collect()
 }
 
 /// `rest`, or the alert's colour as the liquid at `t` °C nears the

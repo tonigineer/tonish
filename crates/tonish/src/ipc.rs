@@ -87,10 +87,10 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: PowermodeAction,
     },
-    /// The NZXT cooler on the bar: print the liquid's temperature, or open, close or toggle its panel, with the readings and chips that switch the power mode
+    /// The NZXT cooler on the bar: print the liquid's temperature, open, close or toggle its panel, with the readings and chips that switch the power mode, or switch the power mode, whose preset the cooler runs, to the next mode or to one by name, and print it; while GameMode holds the CPU at performance, a mode it holds the power mode from switches the cooler alone
     Nzxt {
         #[arg(value_enum, default_value_t)]
-        action: Action,
+        action: NzxtAction,
     },
     /// Stay awake: print whether tonish keeps the machine awake, or turn it on, off or over
     Awake {
@@ -228,6 +228,29 @@ pub enum PowermodeAction {
     Performance,
 }
 
+/// What the NZXT cooler answers to, as in `tonish msg nzxt toggle`, and
+/// the power modes, whose presets it runs, as in `tonish msg nzxt balanced`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum NzxtAction {
+    /// Print the liquid's temperature
+    #[default]
+    Show,
+    /// Open its panel, below it on the bar of the monitor the pointer was last on, or below the middle of the focused monitor's bar where no bar holds it
+    Open,
+    /// Close its panel
+    Close,
+    /// Open its panel, or close it if it is open
+    Toggle,
+    /// Switch the power mode to the next that can be set, round from performance to the power saver, and the cooler to its preset; while GameMode holds the CPU at performance, the cooler alone to the next preset after the one it runs
+    Next,
+    /// Switch the power mode to the power saver, and the cooler to its preset; while GameMode holds the CPU at performance, the cooler alone
+    PowerSaver,
+    /// Switch the power mode to balanced, and the cooler to its preset; while GameMode holds the CPU at performance, the cooler alone
+    Balanced,
+    /// Switch the power mode to performance, and the cooler to its preset
+    Performance,
+}
+
 /// What the settings answer to, as in `tonish msg settings toggle`
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum SettingsAction {
@@ -338,6 +361,42 @@ impl PowermodeAction {
             | PowermodeAction::Close
             | PowermodeAction::Toggle
             | PowermodeAction::Next => None,
+        }
+    }
+}
+
+impl From<crate::widgets::powermode::Mode> for PowermodeAction {
+    fn from(mode: crate::widgets::powermode::Mode) -> Self {
+        use crate::widgets::powermode::Mode;
+        match mode {
+            Mode::PowerSaver => PowermodeAction::PowerSaver,
+            Mode::Balanced => PowermodeAction::Balanced,
+            Mode::Performance => PowermodeAction::Performance,
+        }
+    }
+}
+
+impl NzxtAction {
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .expect("no action is hidden from clap")
+            .get_name()
+            .to_owned()
+    }
+
+    /// The power mode's action, for those that switch the mode, so that
+    /// they switch and answer as the power mode's own messages do; or the
+    /// action every widget answers to, for the rest.
+    pub fn switch(self) -> Result<PowermodeAction, Action> {
+        match self {
+            NzxtAction::Show => Err(Action::Show),
+            NzxtAction::Open => Err(Action::Open),
+            NzxtAction::Close => Err(Action::Close),
+            NzxtAction::Toggle => Err(Action::Toggle),
+            NzxtAction::Next => Ok(PowermodeAction::Next),
+            NzxtAction::PowerSaver => Ok(PowermodeAction::PowerSaver),
+            NzxtAction::Balanced => Ok(PowermodeAction::Balanced),
+            NzxtAction::Performance => Ok(PowermodeAction::Performance),
         }
     }
 }
@@ -569,6 +628,8 @@ mod tests {
             messages.push(Message::Os { action });
             messages.push(Message::Sound { action });
             messages.push(Message::Launcher { action });
+        }
+        for &action in NzxtAction::value_variants() {
             messages.push(Message::Nzxt { action });
         }
         for &action in NotificationAction::value_variants() {
@@ -736,6 +797,50 @@ mod tests {
         }
         assert_eq!(Message::parse("powermode power_saver"), None);
         assert_eq!(Message::parse("powermode turbo"), None);
+    }
+
+    /// Alone, it prints the liquid's temperature; a mode goes by
+    /// power-profiles-daemon's name for it, as the power mode's own
+    /// messages, whose action it switches by, and the panel's actions by the
+    /// action every widget shares.
+    #[test]
+    fn nzxt_messages_parse_and_print_back() {
+        let nzxt = |action| Some(Message::Nzxt { action });
+        assert_eq!(Message::parse("nzxt"), nzxt(NzxtAction::Show));
+        for (text, action, switch) in [
+            ("nzxt show", NzxtAction::Show, Err(Action::Show)),
+            ("nzxt open", NzxtAction::Open, Err(Action::Open)),
+            ("nzxt close", NzxtAction::Close, Err(Action::Close)),
+            ("nzxt toggle", NzxtAction::Toggle, Err(Action::Toggle)),
+            ("nzxt next", NzxtAction::Next, Ok(PowermodeAction::Next)),
+            (
+                "nzxt power-saver",
+                NzxtAction::PowerSaver,
+                Ok(PowermodeAction::PowerSaver),
+            ),
+            (
+                "nzxt balanced",
+                NzxtAction::Balanced,
+                Ok(PowermodeAction::Balanced),
+            ),
+            (
+                "nzxt performance",
+                NzxtAction::Performance,
+                Ok(PowermodeAction::Performance),
+            ),
+        ] {
+            assert_eq!(Message::parse(text), nzxt(action), "{text}");
+            assert_eq!(Message::Nzxt { action }.line(), text);
+            assert_eq!(action.switch(), switch, "{text}");
+            if let Ok(switch) = switch {
+                assert_eq!(text, format!("nzxt {}", switch.name()));
+            }
+        }
+        for mode in Mode::ALL {
+            assert_eq!(PowermodeAction::from(mode).mode(), Some(mode));
+        }
+        assert_eq!(Message::parse("nzxt power_saver"), None);
+        assert_eq!(Message::parse("nzxt turbo"), None);
     }
 
     /// Alone, it prints whether it is on, as `awake` does, whose actions it

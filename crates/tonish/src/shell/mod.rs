@@ -12,6 +12,7 @@ mod hover;
 mod indicator;
 mod layout;
 mod notifications;
+mod nzxt;
 mod place;
 mod power;
 mod powermode;

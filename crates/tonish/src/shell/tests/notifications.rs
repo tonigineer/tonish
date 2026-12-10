@@ -983,3 +983,16 @@ fn a_new_look_shows_on_the_column_at_once() {
     assert_eq!(after.0, before.0 + 140, "{before:?} {after:?}");
     assert_eq!(after.1, before.1 + 2 * 16, "{before:?} {after:?}");
 }
+
+/// On the command line, saying why as `tonish msg notifications test`
+/// refuses, in a sentence's case; not while tonish serves them.
+#[test]
+fn the_test_notification_is_crossed_while_tonish_shows_none() {
+    let crossed = crate::shell::notifications::barred;
+    let row = |why: &str| Some(("notifications test".to_owned(), why.to_owned()));
+    assert_eq!(crossed(), row("Notifications are off"));
+    server::serve_as(Serving::Waiting);
+    assert_eq!(crossed(), row("Another program shows notifications"));
+    server::serve_as(Serving::Yes);
+    assert_eq!(crossed(), None);
+}

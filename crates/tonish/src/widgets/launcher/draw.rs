@@ -12,6 +12,10 @@ use crate::icons::{self, Icon};
 use crate::widgets::icon_badge::hue;
 use crate::widgets::{Align, Pen};
 
+/// The line through the name of a row crossed out, as thick as the NZXT
+/// panel's through a mode's chip, at the shipped size.
+const STRIKE: f32 = 1.0;
+
 /// What stands before a row's name: an app's icon, by its name, with its
 /// letter and colour for where its theme has none; an app's letter alone;
 /// a mode's mark; a clock for a command used before; or nothing.
@@ -24,11 +28,13 @@ enum Tile<'a> {
 }
 
 /// A row's look: its colour where chosen, whether it is chosen and under
-/// the pointer, and how far it has faded in.
+/// the pointer, whether it is crossed out, as a command that can't run
+/// now, and how far it has faded in.
 struct Lit {
     color: Rgba,
     chosen: bool,
     hovered: bool,
+    crossed: bool,
     fade: f32,
 }
 
@@ -56,9 +62,10 @@ impl Launcher {
     }
 
     /// The field, from `x0` to `x1` with its middle at `cy`, `h` high,
-    /// opened by `g`, in its mode's colour: its tag at its end, the mark
-    /// the mode starts with, what is typed with the suggestion faint after
-    /// it, and the caret.
+    /// opened by `g`, in its mode's colour: its tag at its end, where the
+    /// row chosen is among more than the list shows before it, the mark the
+    /// mode starts with, what is typed with the suggestion faint after it,
+    /// and the caret.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_field(
         &self,
@@ -122,11 +129,22 @@ impl Launcher {
             pen.write(scene, label, at, Align::Middle, small, mc.alpha(g));
             t1 -= w + 8.0;
         }
+        let query = s.typed();
+        let wide = pen.width(&query, size);
+        // Left out where what is typed would have to scroll for it, which
+        // matters more.
+        if let Some(count) = s.count() {
+            let small = size * 0.77;
+            let w = pen.width(&count, small);
+            if wide + 4.0 + w + 8.0 <= t1 - t0 {
+                let at = Point::new(t1, cy);
+                pen.write(scene, &count, at, Align::End, small, mc.alpha(0.5 * g));
+                t1 -= w + 8.0;
+            }
+        }
         let window = Window::new([Point::new(t0, y0), Point::new(t1, y1)]);
         let before = scene.set_window(Some(window));
-        let query = s.typed();
         let ghost = s.suggestion();
-        let wide = pen.width(&query, size);
         // What is typed scrolls left once it fills the field.
         let x = t0 - (wide - (t1 - t0 - 4.0)).max(0.0);
         let mut after = x;
@@ -170,8 +188,8 @@ impl Launcher {
         scene.set_window(before);
     }
 
-    /// Every row of the list on the card `rect`, `hovered` lit as under the
-    /// pointer.
+    /// The rows the list shows on the card `rect`, `hovered` lit as under
+    /// the pointer.
     pub(super) fn draw_rows(
         &self,
         scene: &mut Scene,
@@ -187,8 +205,9 @@ impl Launcher {
         let faint = t.on_surface.mix(mc, 0.35);
         let (row, top, side) = (self.row(), self.list_top(), self.grown(SIDE));
         let now = history::now();
-        for k in 0..s.rows() {
-            let y = p0.y + top + k as f32 * row;
+        let shown = s.shown();
+        for k in shown.clone() {
+            let y = p0.y + top + (k - shown.start) as f32 * row;
             let r = [
                 Point::new(p0.x + side, y + 1.0),
                 Point::new(p1.x - side, y + row - 1.0),
@@ -197,6 +216,7 @@ impl Launcher {
                 color: mc,
                 chosen: k == s.selected,
                 hovered: hovered == Some(k),
+                crossed: false,
                 fade,
             };
             match mode {
@@ -238,12 +258,17 @@ impl Launcher {
                 }
                 Mode::Command => {
                     let h = &s.hints[k];
+                    let says = h.barred.as_ref().unwrap_or(&h.about);
                     let (tile, about) = match h.used {
                         Some(at) => (
                             Tile::Clock(faint),
-                            format!("{} · {}", history::ago(at, now), h.about),
+                            format!("{} · {says}", history::ago(at, now)),
                         ),
-                        None => (Tile::Mark(":", mc), h.about.clone()),
+                        None => (Tile::Mark(":", mc), says.clone()),
+                    };
+                    let lit = Lit {
+                        crossed: h.barred.is_some(),
+                        ..lit
                     };
                     self.draw_row(scene, pen, r, &lit, tile, (&h.text, true), &about);
                 }
@@ -252,7 +277,8 @@ impl Launcher {
     }
 
     /// A row of the list, `r`: its tile, its name, monospaced for a
-    /// command, and what says more of it under it.
+    /// command, faint and struck through where it is crossed out, and what
+    /// says more of it under it.
     #[allow(clippy::too_many_arguments)]
     fn draw_row(
         &self,
@@ -344,22 +370,32 @@ impl Launcher {
         let mid = (r0.y + r1.y) / 2.0;
         let room = r1.x - x - self.grown(8.0);
         let (name_size, about_size) = (self.grown(12.0), self.grown(10.0));
-        let ink = t.on_surface.alpha(0.92 * fade);
+        let faint = t.on_surface.alpha(0.5 * fade);
+        let ink = if lit.crossed {
+            faint
+        } else {
+            t.on_surface.alpha(0.92 * fade)
+        };
         let two = self.descriptions && !about.is_empty();
         let at = Point::new(x, if two { mid - self.grown(7.0) } else { mid });
-        if mono {
-            let shown = pen.fit_in(Family::Sans, name, room, name_size);
-            pen.write(scene, &shown, at, Align::Start, name_size, ink);
-        } else {
-            let size = name_size + 0.5;
-            let shown = pen.fit_in(Family::Sans, name, room, size);
-            pen.write(scene, &shown, at, Align::Start, size, ink);
+        let size = if mono { name_size } else { name_size + 0.5 };
+        let shown = pen.fit_in(Family::Sans, name, room, size);
+        pen.write(scene, &shown, at, Align::Start, size, ink);
+        // Through the capitals' middle, as the NZXT panel crosses out a
+        // mode's chip.
+        if lit.crossed {
+            let (y, half) = (pen.capitals(at.y, size), self.grown(STRIKE) / 2.0);
+            scene.push(RoundedRect {
+                p0: Point::new(at.x, y - half),
+                p1: Point::new(at.x + pen.width(&shown, size), y + half),
+                radii: [half; 4],
+                color: ink,
+            });
         }
         if two {
             let about = pen.fit_in(Family::Sans, about, room, about_size);
             let at = Point::new(x, mid + self.grown(8.0));
-            let color = t.on_surface.alpha(0.5 * fade);
-            pen.write(scene, &about, at, Align::Start, about_size, color);
+            pen.write(scene, &about, at, Align::Start, about_size, faint);
         }
     }
 }

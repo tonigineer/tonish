@@ -68,7 +68,8 @@ fn a_command_sets_a_setting_as_the_settings_do() {
 }
 
 /// The command line offers a switch to each profile but the one active as
-/// it opens, which Tab completes alone, and Enter switches.
+/// it opens, first among the rows, which Ctrl+F takes, and Enter
+/// switches.
 #[test]
 fn there_is_a_command_for_each_profile_but_the_active_one() {
     let _alone = alone();
@@ -78,7 +79,7 @@ fn there_is_a_command_for_each_profile_but_the_active_one() {
     let complete = |shell: &mut Shell| {
         shell.message("vim");
         typing(shell, "profile ");
-        shell.key(POPUP, Key::Tab);
+        shell.key(POPUP, Key::Ctrl('f'));
         shell.message("launcher").text
     };
     assert_eq!(complete(&mut shell), ":profile Work");
@@ -748,4 +749,20 @@ fn the_list_hangs_under_the_middle_of_the_field_s_room() {
         ((x0 + x1) / 2.0 - (f0 + f1) / 2.0).abs() <= 1.0,
         "{x0} {x1}, {f0} {f1}"
     );
+}
+
+/// As the shell finds them as the line opens: `layout` without Hyprland,
+/// whose Enter leaves the line open with what is typed; with Hyprland, it
+/// runs and the line closes.
+#[test]
+fn the_command_line_opens_with_the_rows_that_can_t_run_crossed() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(LAUNCHER);
+    run(&mut shell, "layout");
+    assert!(shell.shows(Content::Widget(launcher::NAME)));
+    assert_eq!(shell.message("launcher").text, ":layout");
+    shell.key(POPUP, Key::Escape);
+    hyprland::stand_in(Desktop::sample());
+    run(&mut shell, "layout");
+    assert!(!shell.shows(Content::Widget(launcher::NAME)));
 }

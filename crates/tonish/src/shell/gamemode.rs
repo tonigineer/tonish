@@ -71,6 +71,7 @@ impl Shell {
         }
         self.retune_motion();
         self.gamemode_changed();
+        self.follow_gamemoded();
         answer
     }
 
@@ -103,11 +104,13 @@ impl Shell {
 
     /// Asked after every batch of events: what GameMode and Hyprland said,
     /// as [`gamemoded`] and [`hyprland::reloaded`] keep it for the shell,
-    /// goes to the power mode's governor and the game mode, and GameMode's
+    /// goes to the power mode's governor, the game mode and the NZXT
+    /// devices, whose preset run alone ends with the game, and GameMode's
     /// games turn the game mode on or off, as they asked, without waiting
     /// for power-profiles-daemon, which a frame shouldn't.
     pub(super) fn step_gamemode(&mut self) {
-        if gamemoded::signalled() {
+        let signalled = gamemoded::signalled();
+        if signalled {
             powermode::reread_governor();
         }
         for (count, names) in gamemoded::games() {
@@ -118,6 +121,11 @@ impl Shell {
         }
         if let Some(on) = gamemode::wanted() {
             self.turn_gamemode(on, By::Games);
+        }
+        if signalled {
+            gamemode::signalled();
+            nzxt::signalled();
+            self.follow_gamemoded();
         }
         if gamemode::changed() {
             self.gamemode_changed();

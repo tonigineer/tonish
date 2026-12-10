@@ -196,3 +196,249 @@ fn the_files_chosen_join_the_list_once() {
     let why = crate::chooser::failed("nzxt.pictures").unwrap();
     assert!(why.contains("65 pictures, more than the 64"), "{why}");
 }
+
+// ── The power modes ──────────────────────────────────────────────────────────
+
+/// `show` prints the liquid's temperature, `next` and a mode's name switch
+/// the power mode and print the one set, as the power mode's own messages
+/// do, and the panel's actions answer as any widget's.
+#[test]
+fn nzxt_switches_the_power_mode_and_prints_it_with_the_widget_on_the_bar_or_not() {
+    powermode::stand_in();
+    nzxt::stand_in(Some(read_at(30.0)));
+    for source in [NZXT, SHIPPED] {
+        let mut shell = shell_on_dp1(source);
+        shell.to_redraw();
+        assert_eq!(shell.message("nzxt balanced").text, "balanced", "{source}");
+        assert_eq!(shell.message("nzxt next").text, "performance");
+        assert_eq!(powermode::active(), Some(Mode::Performance));
+        assert_eq!(shell.message("nzxt next").text, "power-saver");
+        assert_eq!(shell.message("nzxt performance").text, "performance");
+        assert_eq!(shell.message("nzxt power-saver").text, "power-saver");
+        assert_eq!(shell.message("powermode").text, "power-saver");
+        assert_eq!(shell.message("nzxt toggle").text, "opened");
+        assert!(shell.shows(Content::Widget(NAME)));
+        assert_eq!(shell.message("nzxt close").text, "ok");
+        assert!(!shell.shows(Content::Widget(NAME)));
+    }
+}
+
+/// During a game, as GameMode holds the CPU at performance through
+/// intel_pstate: the Kraken found, with the presets on, and the daemon at
+/// `active`.
+fn gaming_at(active: Mode, source: &str) -> Shell {
+    powermode::stand_in();
+    let mut shell = shell_on_dp1(source);
+    nzxt::stand_in(Some(read_at(40.0)));
+    shell.to_redraw();
+    if active != Mode::Balanced {
+        let set = shell.message(&format!("powermode {}", active.name()));
+        assert_eq!(set.text, active.name());
+    }
+    powermode::stand_in_game();
+    assert!(nzxt::runs_presets());
+    shell
+}
+
+/// What a message to the NZXT says of a mode the cooler runs alone.
+fn alone_answer(mode: &str) -> String {
+    format!("{mode} for the cooler; the CPU stays at performance while GameMode holds it")
+}
+
+/// Where GameMode keeps the power mode from it, the cooler runs the mode's
+/// preset while the CPU stays at performance, which the power mode's own
+/// message still refuses.
+#[test]
+fn during_a_game_a_locked_mode_switches_the_cooler_alone() {
+    let mut shell = gaming_at(Mode::Balanced, SHIPPED);
+    let by_user = |mode| Running {
+        mode,
+        by: nzxt::By::User,
+    };
+    assert_eq!(
+        shell.message("nzxt power-saver").text,
+        alone_answer("power-saver")
+    );
+    assert_eq!(nzxt::running(), Some(by_user(Mode::PowerSaver)));
+    assert_eq!(
+        powermode::active(),
+        Some(Mode::Balanced),
+        "the CPU's as it was"
+    );
+    assert_eq!(
+        shell.message("powermode power-saver").text,
+        "error: power-saver can't be set: GameMode holds performance"
+    );
+    assert_eq!(nzxt::running(), Some(by_user(Mode::PowerSaver)));
+    assert_eq!(
+        shell.message("nzxt balanced").text,
+        alone_answer("balanced")
+    );
+    assert_eq!(nzxt::running(), Some(by_user(Mode::Balanced)));
+}
+
+/// Without devices, a preset alone would do nothing, and the power mode's
+/// refusal says more.
+#[test]
+fn without_devices_a_locked_mode_is_refused_for_the_nzxt_as_for_the_power_mode() {
+    powermode::stand_in();
+    powermode::stand_in_game();
+    let mut shell = shell_on_dp1(SHIPPED);
+    shell.to_redraw();
+    let refused = "error: power-saver can't be set: GameMode holds performance";
+    assert_eq!(shell.message("nzxt power-saver").text, refused);
+    assert_eq!(shell.message("powermode power-saver").text, refused);
+    assert_eq!(nzxt::alone(), None);
+    assert_eq!(shell.message("nzxt performance").text, "performance");
+}
+
+/// From the preset the cooler runs, whether alone or the power mode's,
+/// round past performance, which the power mode switches to.
+#[test]
+fn nzxt_next_during_a_game_steps_from_the_preset_the_cooler_runs() {
+    let mut shell = gaming_at(Mode::Performance, SHIPPED);
+    assert_eq!(shell.message("nzxt next").text, alone_answer("power-saver"));
+    assert_eq!(shell.message("nzxt next").text, alone_answer("balanced"));
+    assert_eq!(shell.message("nzxt next").text, "performance");
+    let running = nzxt::running().unwrap();
+    assert_eq!(
+        (running.mode, running.by),
+        (Mode::Performance, nzxt::By::PowerMode)
+    );
+}
+
+/// By any message, the panel's chips or the slider, even to the mode the
+/// daemon has already, as during a game, where it stays at performance.
+#[test]
+fn a_switch_of_the_power_mode_ends_the_cooler_alone() {
+    let mut shell = gaming_at(Mode::Performance, SHIPPED);
+    shell.message("nzxt power-saver");
+    assert_eq!(nzxt::alone(), Some(Mode::PowerSaver));
+    assert_eq!(shell.message("powermode performance").text, "performance");
+    assert_eq!(nzxt::alone(), None);
+    assert_eq!(nzxt::running().map(|r| r.by), Some(nzxt::By::PowerMode));
+    shell.message("nzxt balanced");
+    assert_eq!(nzxt::alone(), Some(Mode::Balanced));
+    assert_eq!(shell.message("nzxt performance").text, "performance");
+    assert_eq!(nzxt::alone(), None, "the NZXT's own switch");
+}
+
+/// GameMode signals again once it has put the governor back after the last
+/// game, and the shell follows it for that while a preset runs alone, even
+/// with `gamemode.games` off; a signal while the governor still pins the
+/// mode changes nothing.
+#[test]
+fn the_cooler_alone_ends_as_gamemode_puts_the_governor_back() {
+    let mut shell = gaming_at(Mode::Performance, "return { gamemode = { games = false } }");
+    assert!(!crate::gamemoded::followed());
+    shell.message("nzxt power-saver");
+    shell.to_redraw();
+    assert!(crate::gamemoded::followed(), "for the governor's return");
+    crate::gamemoded::pretend_games(0, Vec::new());
+    shell.to_redraw();
+    assert_eq!(
+        nzxt::alone(),
+        Some(Mode::PowerSaver),
+        "the governor still pins"
+    );
+    powermode::stand_in_governor_back();
+    crate::gamemoded::pretend_games(0, Vec::new());
+    shell.to_redraw();
+    assert_eq!(nzxt::alone(), None);
+    assert_eq!(nzxt::running().map(|r| r.by), Some(nzxt::By::PowerMode));
+    assert!(!crate::gamemoded::followed());
+}
+
+/// The game mode's own preset runs while it is on, and the cooler's choice
+/// waits for it to go off, which the answer says.
+#[test]
+fn the_game_mode_s_preset_wins_over_the_cooler_alone_and_the_answer_says_so() {
+    let mut shell = gaming_at(Mode::Performance, SHIPPED);
+    shell.message("gamemode on");
+    let game = Running {
+        mode: Mode::Performance,
+        by: nzxt::By::GameMode,
+    };
+    assert_eq!(nzxt::running(), Some(game));
+    assert_eq!(
+        shell.message("nzxt power-saver").text,
+        "power-saver for the cooler once the game mode is off; \
+         the CPU stays at performance while GameMode holds it"
+    );
+    assert_eq!(nzxt::running(), Some(game));
+    shell.message("gamemode off");
+    let alone = Running {
+        mode: Mode::PowerSaver,
+        by: nzxt::By::User,
+    };
+    assert_eq!(nzxt::running(), Some(alone));
+}
+
+// ── Rows crossed out ─────────────────────────────────────────────────────────
+
+/// The command line's rows of the NZXT's switches crossed out now, with
+/// why, by their lines.
+fn crossed() -> Vec<(String, String)> {
+    crate::shell::nzxt::barred()
+}
+
+fn rows(lines: &[&str], why: &str) -> Vec<(String, String)> {
+    (lines.iter())
+        .map(|l| ((*l).to_owned(), why.to_owned()))
+        .collect()
+}
+
+/// All four, whichever mode the power mode has, but not the panel's
+/// actions.
+#[test]
+fn the_nzxt_rows_are_crossed_while_the_game_mode_runs_its_preset() {
+    powermode::stand_in();
+    let mut shell = shell_on_dp1(SHIPPED);
+    nzxt::stand_in(Some(read_at(40.0)));
+    shell.to_redraw();
+    assert!(crossed().is_empty());
+    shell.message("gamemode on");
+    let lines = [
+        "nzxt next",
+        "nzxt power-saver",
+        "nzxt balanced",
+        "nzxt performance",
+    ];
+    let why = "The game mode runs performance's preset until it is off";
+    assert_eq!(crossed(), rows(&lines, why));
+}
+
+/// Without devices, the switches are the power mode's, crossed out where
+/// it would refuse them; performance, which the governor leaves open, not.
+#[test]
+fn without_devices_the_nzxt_rows_follow_the_power_mode_s_lock() {
+    powermode::stand_in();
+    let mut shell = shell_on_dp1(SHIPPED);
+    shell.to_redraw();
+    shell.message("powermode performance");
+    powermode::stand_in_game();
+    let lines = ["nzxt next", "nzxt power-saver", "nzxt balanced"];
+    assert_eq!(
+        crossed(),
+        rows(&lines, "Locked: GameMode holds performance")
+    );
+}
+
+/// Which the cooler runs alone, or the power mode switches to.
+#[test]
+fn during_a_game_the_rows_the_cooler_runs_alone_are_not_crossed() {
+    let _shell = gaming_at(Mode::Performance, SHIPPED);
+    assert!(crossed().is_empty());
+}
+
+/// Which runs no preset without them, and leaves the switches to the
+/// power mode.
+#[test]
+fn without_devices_the_game_mode_crosses_no_nzxt_row() {
+    powermode::stand_in();
+    let mut shell = shell_on_dp1(SHIPPED);
+    shell.to_redraw();
+    shell.message("gamemode on");
+    assert!(crate::gamemode::on());
+    assert!(crossed().is_empty());
+}

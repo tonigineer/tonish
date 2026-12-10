@@ -14,10 +14,19 @@ use super::{Extra, Shell, Spot};
 use crate::hud;
 use crate::hyprland;
 use crate::icons::symbols::Symbols;
+use crate::ipc::Message;
 use crate::panel::{Component, Panel};
 use crate::widgets::Pen;
 use crate::widgets::layout::tab::{self, Hang, Look, Tab};
 use crate::widgets::layout::{Layout, NAME};
+
+/// The command line's row of `layout` where tonish runs in no Hyprland, by
+/// its line, with why, as [`Shell::layout_message`] refuses. Hyprland is
+/// followed from the first monitor on wherever it runs, so one not
+/// followed by the time the line opens isn't there.
+pub(super) fn barred() -> Option<(String, String)> {
+    (!hyprland::present()).then(|| (Message::Layout.line(), "Hyprland isn't running".to_owned()))
+}
 
 impl Shell {
     /// After Hyprland's desktop changed: on each monitor whose layout in

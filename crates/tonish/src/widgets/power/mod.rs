@@ -419,6 +419,19 @@ fn names() -> String {
     names.join(" ")
 }
 
+/// Whether the machine can do `e`, as far as logind has said, without
+/// waiting for it, as the command line asks of its rows as it opens.
+pub(crate) fn allows(e: Entry) -> bool {
+    logind::allows(e)
+}
+
+/// Has logind answered that the machine can't do the entries `left_out`,
+/// for the tests, which never ask it.
+#[cfg(test)]
+pub(crate) fn stand_in_logind(left_out: Vec<Entry>) {
+    logind::answer_as(left_out);
+}
+
 /// As [`names`], which `tonish msg power` prints, once logind has
 /// answered: a message just after tonish starts may come before it has,
 /// and waits a moment for it.

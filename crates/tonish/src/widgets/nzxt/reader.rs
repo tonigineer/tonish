@@ -1,10 +1,12 @@
 //! The NZXT devices, on a thread of its own, which starts at tonish's start
 //! while `nzxt.control` is on, the first time a bar holds the widget or its
 //! panel shows otherwise, or as the settings show its pictures. It has the
-//! devices follow the preset of the power mode that is active, or of the
-//! one `gamemode.nzxt` names while the game mode is on, writing only what
-//! differs from what it last wrote: a change of the settings, of the mode
-//! or of the game mode reaches the devices at once, as it wakes the thread.
+//! devices follow the preset of the power mode that is active, of the one
+//! `gamemode.nzxt` names while the game mode is on, or of one a message
+//! names while the CPU's governor keeps the power mode from it, writing
+//! only what differs from what it last wrote: a change of the settings, of
+//! the mode or of the game mode reaches the devices at once, as it wakes
+//! the thread.
 //! After a resume, or once a device is found again, everything is written
 //! anew, since after a resume the kernel's driver only sets the Kraken's
 //! polling again (`kraken3_reset_resume`).
@@ -39,7 +41,7 @@ use super::kraken::{self, DUTIES, Status};
 use super::models::{self, Kind};
 use super::rgb;
 use super::screen::{self, Bulk, Usb};
-use crate::config::{NzxtCurves, NzxtPreset, NzxtSettings, NzxtShows, NzxtSource, PUMP_LEAST};
+use crate::config::{NzxtPreset, NzxtSettings, NzxtShows, NzxtSource, PUMP_LEAST};
 use crate::sync::{self, lock, wait};
 use crate::widgets::powermode::{self, Mode};
 
@@ -72,12 +74,19 @@ pub(crate) struct Running {
 /// What has the devices follow a mode's preset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum By {
-    /// power-profiles-daemon's active mode.
+    /// power-profiles-daemon's active mode, or, while the game mode's hold
+    /// parts, the mode the daemon goes back to.
     PowerMode,
     /// tonish's game mode is on, whether the user or a game GameMode runs
     /// turned it on: the preset of the mode `gamemode.nzxt` names, whatever
     /// the power mode.
     GameMode,
+    /// The user named the mode in a message to the devices, as `tonish msg
+    /// nzxt power-saver` or the command line's `:nzxt power-saver`, while
+    /// the CPU's governor kept the power mode from it, as GameMode's does
+    /// during a game: its preset alone, the CPU staying at performance,
+    /// until the power mode switches or GameMode puts the governor back.
+    User,
     /// Without the daemon, or where its mode is one tonish doesn't know:
     /// balanced's.
     Fallback,
@@ -89,6 +98,7 @@ impl By {
         match self {
             By::PowerMode => "powermode",
             By::GameMode => "gamemode",
+            By::User => "user",
             By::Fallback => "fallback",
         }
     }
@@ -98,14 +108,26 @@ impl By {
 /// has the devices follow its preset.
 pub(crate) const GAME_MODE: &str = "game mode";
 
-/// The preset the devices follow now; none before power-profiles-daemon is
-/// first read or found missing, so that a start doesn't write balanced's
-/// a moment before the active mode's.
+/// The preset the devices follow now, the first of: the game mode's while
+/// it is on, which one run alone waits behind; one run alone; the mode the
+/// daemon goes back to while the game mode's hold parts, as the daemon
+/// reports performance until then; and the daemon's. None before
+/// power-profiles-daemon is first read or found missing, so that a start
+/// doesn't write balanced's a moment before the active mode's.
 pub(crate) fn running() -> Option<Running> {
     if let Some(mode) = crate::gamemode::preset() {
         return Some(Running {
             mode,
             by: By::GameMode,
+        });
+    }
+    if let Some(mode) = alone() {
+        return Some(Running { mode, by: By::User });
+    }
+    if let Some(mode) = crate::gamemode::returning() {
+        return Some(Running {
+            mode,
+            by: By::PowerMode,
         });
     }
     if !powermode::known() {
@@ -173,6 +195,10 @@ struct Thumbnails {
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
+/// The mode whose preset the devices run alone, as a message to them names
+/// it while the CPU's governor keeps the power mode from it, with how many
+/// switches the daemon had taken then, as the next switch ends it.
+static ALONE: Mutex<Option<(Mode, u32)>> = Mutex::new(None);
 static THUMBNAILS: Mutex<Thumbnails> = Mutex::new(Thumbnails {
     files: Vec::new(),
     side: None,
@@ -304,6 +330,39 @@ pub(crate) fn wanted() -> Want {
 pub(crate) fn mode_changed() {
     lock(&JOBS).changed = true;
     WAKE.notify_one();
+}
+
+/// Has the devices run `mode`'s preset alone, as a message to them asks
+/// while the CPU's governor keeps the power mode from it, until the power
+/// mode switches or GameMode puts the governor back ([`signalled`]).
+pub(crate) fn run_alone(mode: Mode) {
+    *lock(&ALONE) = Some((mode, powermode::switches()));
+    mode_changed();
+}
+
+/// The mode whose preset the devices run alone, while no switch of the
+/// power mode came since.
+pub(crate) fn alone() -> Option<Mode> {
+    let (mode, at) = (*lock(&ALONE))?;
+    (at == powermode::switches()).then_some(mode)
+}
+
+/// GameMode signalled, which it does again once it has put the CPU's
+/// governor back after the last game: the preset run alone ends then, and
+/// the devices follow the power mode again.
+pub(crate) fn signalled() {
+    if powermode::governor_pins() {
+        return;
+    }
+    if lock(&ALONE).take().is_some() {
+        mode_changed();
+    }
+}
+
+/// Whether the devices found follow the presets, with `nzxt.control` on,
+/// without which a preset run alone would do nothing.
+pub(crate) fn runs_presets() -> bool {
+    found() && lock(&JOBS).want.settings().is_some_and(|s| s.control)
 }
 
 /// What the devices read and do, none before the thread first looked.
@@ -1006,19 +1065,6 @@ fn from_hwmon(dir: &Path) -> io::Result<Status> {
     })
 }
 
-/// The duties channel `curves` runs at now: its liquid curve's, or a flat
-/// curve at what its CPU curve gives at `cpu`, the liquid curve's where the
-/// CPU's temperature can't be read.
-fn duties(curves: &NzxtCurves, least: f32, cpu: Option<f32>) -> ([u8; DUTIES], bool) {
-    match (curves.source, cpu) {
-        (NzxtSource::Cpu, Some(t)) => {
-            let duty = kraken::interpolate(&curves.cpu, t);
-            (kraken::flat(duty, least), true)
-        }
-        _ => (kraken::duties(&curves.liquid, least), false),
-    }
-}
-
 fn apply_kraken<N: Nodes>(
     nodes: &N,
     d: &mut Device,
@@ -1036,8 +1082,8 @@ fn apply_kraken<N: Nodes>(
     let mut hid: Option<N::Hid> = None;
     let open = || nodes.hid(&node);
     // The curves first, which matter most, then the screen.
-    let pump = duties(&preset.pump, PUMP_LEAST, cpu);
-    let fan = duties(&preset.fan, 0.0, cpu);
+    let pump = kraken::running(&preset.pump, PUMP_LEAST, cpu);
+    let fan = kraken::running(&preset.fan, 0.0, cpu);
     let mut back = Vec::new();
     for ((duties, cpu), channel, written, curves, least, name) in [
         (

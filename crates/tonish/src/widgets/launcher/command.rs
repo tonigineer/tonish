@@ -48,6 +48,9 @@ pub(super) struct Hint {
     /// a space for, for the list to move on to that word, rather than run
     /// it, so that its `act` is never asked for.
     pub more: bool,
+    /// Why it can't do what it says now, which crosses its row out and
+    /// says so in place of `about`; Enter and a click then run nothing.
+    pub barred: Option<String>,
 }
 
 impl Hint {
@@ -68,6 +71,13 @@ pub struct With {
     /// deletes.
     pub active: Option<String>,
     pub profiles: Vec<String>,
+    /// What a message's row says in place of its help, by its line, as the
+    /// NZXT's power modes say what their presets run now.
+    pub abouts: Vec<(String, String)>,
+    /// Why a message can't do what it says now, by its line, which crosses
+    /// its row out, as the NZXT's power modes while the game mode's preset
+    /// wins.
+    pub barred: Vec<(String, String)>,
 }
 
 fn hint(text: impl Into<String>, about: impl Into<String>, act: Act) -> Hint {
@@ -78,6 +88,7 @@ fn hint(text: impl Into<String>, about: impl Into<String>, act: Act) -> Hint {
         used: None,
         words: String::new(),
         more: false,
+        barred: None,
     }
 }
 
@@ -202,10 +213,18 @@ pub(super) fn commands(vertical: bool, schemes: &[&str], with: &With) -> Vec<Hin
     // After the command line's own, since the rows keep the first of each
     // line, and a message of the same words, as hud, would otherwise take
     // its place.
-    all.extend(
-        (crate::ipc::commands().iter())
-            .map(|(line, about)| hint(line.clone(), about.clone(), Act::Message(line.clone()))),
-    );
+    let by_line = |of: &[(String, String)], line: &str| {
+        (of.iter())
+            .find(|(l, _)| l == line)
+            .map(|(_, said)| said.clone())
+    };
+    all.extend((crate::ipc::commands().iter()).map(|(line, help)| {
+        let about = by_line(&with.abouts, line).unwrap_or_else(|| help.clone());
+        Hint {
+            barred: by_line(&with.barred, line),
+            ..hint(line.clone(), about, Act::Message(line.clone()))
+        }
+    }));
     all
 }
 
@@ -462,9 +481,10 @@ fn profile(rest: &str, with: &With) -> Vec<Hint> {
 /// window over it; then those of `used`, newest first, as
 /// `again` has them run now, then those that start with it, then those
 /// with a word starting with each of its words, as "sch cat" is "scheme
-/// Catppuccin", where a word is also a part of one between dots and
-/// underscores, so that "thick" finds `bar.thickness`. All of them, the
-/// used first, for nothing typed.
+/// Catppuccin", where a word is also a part of one between dots,
+/// underscores and dashes, so that "thick" finds `bar.thickness` and
+/// "saver" finds `nzxt power-saver`. All of them, the used first, for
+/// nothing typed.
 pub(super) fn hints(
     typed: &str,
     limit: usize,
@@ -478,7 +498,7 @@ pub(super) fn hints(
     let worded = |text: &str, more: &str| {
         let t = format!("{text} {more}").to_lowercase();
         let tw: Vec<&str> = (t.split_whitespace())
-            .flat_map(|w| std::iter::once(w).chain(w.split(['.', '_'])))
+            .flat_map(|w| std::iter::once(w).chain(w.split(['.', '_', '-'])))
             .collect();
         words.iter().all(|w| tw.iter().any(|x| x.starts_with(w)))
     };
@@ -536,6 +556,7 @@ mod tests {
             widgets: crate::settings::widgets(config),
             active: Some("Default".into()),
             profiles: others.iter().map(|p| (*p).to_owned()).collect(),
+            ..With::default()
         }
     }
 
@@ -645,6 +666,84 @@ mod tests {
 
     fn found_texts(typed: &str, with: &With) -> Vec<String> {
         found(typed, with).into_iter().map(|h| h.text).collect()
+    }
+
+    /// As a part between dots or underscores is, so that a mode's last
+    /// word finds it.
+    #[test]
+    fn a_word_after_a_dash_finds_its_command() {
+        let none = With::default();
+        assert_eq!(found_texts("nzxt saver", &none), ["nzxt power-saver"]);
+        assert_eq!(found_texts("notif on", &none), ["notifications dnd-on"]);
+    }
+
+    /// After the panel's actions, as the power mode's own messages list
+    /// them, each a message that `tonish msg` sends as it is.
+    #[test]
+    fn the_nzxt_offers_the_power_modes() {
+        let found = found("nzxt ", &With::default());
+        assert_eq!(
+            texts(&found),
+            [
+                "nzxt open",
+                "nzxt close",
+                "nzxt toggle",
+                "nzxt next",
+                "nzxt power-saver",
+                "nzxt balanced",
+                "nzxt performance"
+            ]
+        );
+        assert_eq!(found[4].act, Act::Message("nzxt power-saver".into()));
+    }
+
+    /// In place of its help, while every other row keeps its own.
+    #[test]
+    fn a_message_s_row_says_what_the_shell_hands_over_for_it() {
+        let said = "Balanced's preset: pump 76% · fan 64% at 43 °C";
+        let with = With {
+            abouts: vec![("nzxt balanced".into(), said.into())],
+            ..With::default()
+        };
+        let found = found("nzxt ", &with);
+        let about = |line: &str| {
+            let row = found.iter().find(|h| h.text == line).unwrap();
+            row.about.clone()
+        };
+        assert_eq!(about("nzxt balanced"), said);
+        let help = |line: &str| {
+            (crate::ipc::commands().iter()).find_map(|(l, a)| (l == line).then(|| a.clone()))
+        };
+        assert_eq!(about("nzxt performance"), help("nzxt performance").unwrap());
+        assert_eq!(about("nzxt toggle"), help("nzxt toggle").unwrap());
+    }
+
+    /// The row found by its words, and the one used before, which comes
+    /// first; the others not.
+    #[test]
+    fn a_command_that_can_t_run_is_crossed_out_with_why() {
+        let why = "Hyprland isn't running";
+        let with = With {
+            barred: vec![("layout".into(), why.into())],
+            ..With::default()
+        };
+        let found = found("layout", &with);
+        assert_eq!(found[0].text, "layout");
+        assert_eq!(found[0].barred.as_deref(), Some(why));
+        let all = offer("", usize::MAX, &[], false, &with);
+        let crossed: Vec<&str> = (all.iter())
+            .filter(|h| h.barred.is_some())
+            .map(|h| h.text.as_str())
+            .collect();
+        assert_eq!(crossed, ["layout"]);
+        let again = offer("lay", 100, &used(&["layout"]), false, &with);
+        assert_eq!(
+            (again[0].text.as_str(), again[0].used),
+            ("layout", Some(100))
+        );
+        assert_eq!(again[0].barred.as_deref(), Some(why));
+        let none = self::found("layout", &With::default());
+        assert_eq!(none[0].barred, None);
     }
 
     // ── Settings ─────────────────────────────────────────────────────────────

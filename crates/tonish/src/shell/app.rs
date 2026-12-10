@@ -902,9 +902,7 @@ impl App for Shell {
             Some(Message::Power { action }) => reply(self.power_message(action)),
             Some(Message::Brightness { action }) => reply(self.brightness_message(action)),
             Some(Message::Powermode { action }) => reply(self.powermode_message(action)),
-            Some(Message::Nzxt { action }) => {
-                reply(self.widget_message(crate::widgets::nzxt::NAME, action))
-            }
+            Some(Message::Nzxt { action }) => reply(self.nzxt_message(action)),
             Some(Message::Awake { action }) => reply(super::power::awake_message(action)),
             Some(Message::Gamemode { action }) => reply(self.gamemode_message(action)),
             Some(Message::Settings { action }) => reply(self.settings_message(action)),

@@ -1597,7 +1597,9 @@ local settings: Settings = {
     -- apps by their names; after a !, a command for bash, which Enter runs
     -- on its own and Shift+Enter in a terminal; and after a :, the shell's
     -- command line, such as :theme light, which `tonish msg vim` opens.
-    -- Tab completes what is typed to the row chosen, and again to the next.
+    -- Tab chooses the next row, and Shift+Tab the one before, and what is
+    -- typed stays as it is; Ctrl+F then takes the row chosen into the
+    -- field, and Enter runs it.
     launcher = {
         -- A capsule round it on the bar, shaped as `widgets.capsule` says,
         -- whose `show` gives one to every widget.
@@ -1656,19 +1658,21 @@ local settings: Settings = {
 
         -- Whether the rest of the row chosen shows faint after what is
         -- typed, and the keys that take it: Ctrl+F, the right arrow at the
-        -- end of the line, and Tab, which otherwise steps through the rows.
+        -- end of the line, and Tab, which otherwise chooses the next row.
         -- On the command line, a command that takes another word takes a
         -- space with it, and the list moves on to that word. Where none
-        -- shows, Ctrl+F takes the row chosen, as Tab does.
+        -- shows, Ctrl+F takes the row chosen whole.
         suggest = true,
         accept = { ctrl_f = true, right = true, tab = false },
 
         -- Each mode: what the field's tag says ("" for none), its colour,
         -- "accent", "second" or "alert", the scheme's, or one as #rrggbb,
-        -- and the most rows its list shows, 1 to 20. A mode turned off
-        -- takes its ! or : as text. `history` keeps that many commands, up
-        -- to 1000, shown newest first; `terminal` runs what wants one, with
-        -- -e and its command, "" for $TERMINAL. Among apps that match alike,
+        -- and the most rows its list shows at once, 1 to 20: Tab and the
+        -- arrows go on past them, and the field says where the row chosen
+        -- is among all that match, as 3/7. A mode turned off takes its !
+        -- or : as text. `history` keeps that many commands, up to 1000,
+        -- shown newest first; `terminal` runs what wants one, with -e and
+        -- its command, "" for $TERMINAL. Among apps that match alike,
         -- `frequent` puts those started most and most lately first, and
         -- `loose` lets an app match by its name's letters in order too, as
         -- "lw" finds LibreOffice Writer.

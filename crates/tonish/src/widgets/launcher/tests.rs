@@ -1,10 +1,10 @@
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard};
 
 use engine::{Key, OutputId};
 
 use super::apps::{App, parse};
 use super::history::Past;
-use super::state::{Choice, State, Typed, perform};
+use super::state::{self, Choice, State, Typed, perform};
 use super::*;
 use crate::config::Config;
 use crate::icons::symbols::Symbol;
@@ -83,46 +83,153 @@ fn up_and_down_choose_a_row_within_the_list() {
     assert_eq!(s.selected, 0);
 }
 
+/// For Tab and the arrows to go on to past them.
 #[test]
-fn the_list_holds_no_more_than_the_mode_shows() {
+fn the_list_shows_no_more_rows_than_the_mode_shows_but_keeps_every_match() {
     let mut s = opened(&["Fa", "Fb", "Fc", "Fd"], &[]);
     s.limits = [2, 8, 8];
     typing(&mut s, "f");
-    assert_eq!(s.rows(), 2);
+    assert_eq!(s.rows(), 4);
+    assert_eq!(s.shown(), 0..2);
 }
 
+/// Round from the last row to the first, and with Shift from the first to
+/// the last; the suggestion follows the row chosen.
 #[test]
-fn tab_completes_to_the_row_chosen_then_goes_through_the_rows() {
+fn tab_chooses_the_next_row_and_leaves_what_is_typed() {
     let mut s = opened(&["Firefox", "Files"], &[]);
     typing(&mut s, "fi");
+    assert_eq!(s.completion(0).as_deref(), Some("Files"));
     assert_eq!(s.edit(Key::Tab), Some(Typed::Moved));
-    assert_eq!(s.typed(), "Files");
-    assert_eq!(s.caret, 5);
+    assert_eq!((s.selected, s.typed().as_str(), s.caret), (1, "fi", 2));
+    assert_eq!(s.suggestion().as_deref(), Some("refox"));
     s.edit(Key::Tab);
-    assert_eq!(s.typed(), "Firefox");
-    s.edit(Key::Tab);
-    assert_eq!(s.typed(), "Files");
+    assert_eq!((s.selected, s.typed().as_str()), (0, "fi"));
     s.edit(Key::ShiftTab);
-    assert_eq!(s.typed(), "Firefox");
+    assert_eq!((s.selected, s.typed().as_str()), (1, "fi"));
+    s.edit(Key::ShiftTab);
+    assert_eq!(s.selected, 0);
 }
 
+/// The list moves along by the least that keeps the row chosen in sight,
+/// and the field counts it among every match.
 #[test]
-fn tab_completes_a_command_with_its_mark() {
+fn tab_goes_past_the_rows_shown_and_the_list_follows_the_chosen_one() {
+    let mut s = opened(&["Fa", "Fb", "Fc", "Fd", "Fe", "Ff", "Fg"], &[]);
+    s.limits = [2, 8, 8];
+    typing(&mut s, "f");
+    assert_eq!(s.count().as_deref(), Some("1/7"));
+    for _ in 0..4 {
+        s.edit(Key::Tab);
+    }
+    assert_eq!((s.selected, s.first), (4, 3));
+    assert_eq!(s.shown(), 3..5);
+    assert_eq!(s.count().as_deref(), Some("5/7"));
+    s.edit(Key::ShiftTab);
+    assert_eq!((s.selected, s.first), (3, 3), "still in sight");
+    s.edit(Key::Up);
+    assert_eq!((s.selected, s.first), (2, 2));
+    s.edit(Key::Down);
+    s.edit(Key::Down);
+    assert_eq!((s.selected, s.first), (4, 3));
+    typing(&mut s, "f");
+    assert_eq!(
+        (s.selected, s.first),
+        (0, 0),
+        "a new list starts at its top"
+    );
+    let mut s = opened(&["Fa", "Fb", "Fc", "Fd", "Fe", "Ff", "Fg"], &[]);
+    s.limits = [2, 8, 8];
+    typing(&mut s, "f");
+    s.edit(Key::ShiftTab);
+    assert_eq!((s.selected, s.shown()), (6, 5..7), "round to the last");
+    s.edit(Key::Tab);
+    assert_eq!((s.selected, s.shown()), (0, 0..2), "round to the first");
+}
+
+/// Nothing to count while every row is in sight.
+#[test]
+fn the_count_shows_only_while_there_are_more_rows_than_shown() {
+    let mut s = opened(&["Fa", "Fb", "Fc"], &[]);
+    s.limits = [3, 8, 8];
+    typing(&mut s, "f");
+    assert_eq!(s.count(), None);
+    s.limits = [2, 8, 8];
+    assert_eq!(s.count().as_deref(), Some("1/3"));
+    typing(&mut s, "a");
+    assert_eq!(s.count(), None, "one row left");
+}
+
+/// Ctrl+F finishes the row Tab chose, its mark first: the first row of
+/// run's is what is typed, so Tab goes on to the one after it.
+#[test]
+fn tab_then_control_f_takes_the_row_with_its_mark() {
     let mut s = opened(&[], &[past("git status", false)]);
     typing(&mut s, "!gi");
-    // The first row is what is typed already, so Tab goes on to the next.
     s.edit(Key::Tab);
+    assert_eq!(s.typed(), "!gi");
+    s.edit(Key::Ctrl('f'));
     assert_eq!(s.typed(), "!git status");
     let mut s = opened(&[], &[]);
     typing(&mut s, ":hu");
     s.edit(Key::Tab);
+    s.edit(Key::Ctrl('f'));
     assert_eq!(s.typed(), ":hud");
+}
+
+/// Enter runs the row Tab chose, with nothing taken into the field first.
+#[test]
+fn enter_runs_the_row_tab_chose_before_control_f() {
+    let mut s = state::state();
+    s.open(OutputId(1), Arc::from([]), Vec::new(), Vec::new());
+    typing(&mut s, ":theme");
+    assert_eq!(s.completion(0).as_deref(), Some(":theme light"));
+    s.edit(Key::Tab);
+    assert_eq!(s.typed(), ":theme");
+    drop(s);
+    let dark = Act::Set(vec![(
+        "theme.mode",
+        crate::changes::Value::Text("dark".into()),
+    )]);
+    assert_eq!(state::key(Key::Enter), Some(Typed::Shell(dark)));
+}
+
+/// The row under the pointer is the one shown there, wherever the list
+/// has moved along to.
+#[test]
+fn a_press_on_a_row_of_a_moved_list_is_on_that_row() {
+    let c = Config::default();
+    let fit = crate::widgets::Fit::new(crate::panel::Orientation::Horizontal, 28.0);
+    let l = Launcher::new(&c.launcher, &Symbols::from_config(&c), 13.0, fit);
+    let rect = [Point::new(0.0, 0.0), Point::new(400.0, 400.0)];
+    let at_row = |k: f32| Point::new(200.0, l.list_top() + (k + 0.5) * l.row());
+    assert_eq!(l.row_at(3..5, at_row(0.0), rect), Some(3));
+    assert_eq!(l.row_at(3..5, at_row(1.0), rect), Some(4));
+    assert_eq!(
+        l.row_at(3..5, at_row(2.0), rect),
+        None,
+        "past the rows shown"
+    );
+    let mut s = state::state();
+    s.open(OutputId(1), Arc::from([]), Vec::new(), Vec::new());
+    s.limits = [8, 8, 2];
+    typing(&mut s, ":theme");
+    s.edit(Key::Tab);
+    s.edit(Key::Tab);
+    assert_eq!(s.shown(), 1..3);
+    drop(s);
+    let pressed = l.press_panel(at_row(1.0), rect, engine::Button::Left);
+    let auto = Act::Set(vec![(
+        "theme.mode",
+        crate::changes::Value::Text("auto".into()),
+    )]);
+    assert_eq!(pressed, Pressed::Shell(auto));
 }
 
 /// A profile's name, which the shell hands over as the field opens, as
 /// the end of its command.
 #[test]
-fn tab_completes_a_profile_s_name() {
+fn tab_then_control_f_takes_a_profile_s_name() {
     let mut s = opened(&[], &[]);
     s.with = With {
         active: Some("Default".into()),
@@ -131,6 +238,7 @@ fn tab_completes_a_profile_s_name() {
     };
     typing(&mut s, ":profile w");
     s.edit(Key::Tab);
+    s.edit(Key::Ctrl('f'));
     assert_eq!(s.typed(), ":profile Work");
     match s.choose(0, Some(false)) {
         Some(Choice::Shell(h)) => {
@@ -192,7 +300,8 @@ fn the_right_arrow_takes_it_only_at_the_line_s_end() {
 }
 
 /// Accepting, what is typed changes as a key would change it, and the list
-/// follows it, so a second Tab has no other row to go on to.
+/// follows it, so a second Tab, with nothing left to take, chooses within
+/// the one row left.
 #[test]
 fn tab_steps_through_the_rows_unless_it_is_set_to_accept() {
     let tabbed = |accept: bool| {
@@ -200,27 +309,29 @@ fn tab_steps_through_the_rows_unless_it_is_set_to_accept() {
         s.accept.tab = accept;
         typing(&mut s, "fi");
         s.edit(Key::Tab);
-        let first = s.typed();
+        let first = (s.typed(), s.selected);
         s.edit(Key::Tab);
-        (first, s.typed(), s.rows())
+        (first, (s.typed(), s.selected), s.rows())
     };
-    assert_eq!(tabbed(false), ("Files".into(), "Firefox".into(), 2));
-    assert_eq!(tabbed(true), ("Files".into(), "Files".into(), 1));
+    let fi = || "fi".to_owned();
+    assert_eq!(tabbed(false), ((fi(), 1), (fi(), 0), 2));
+    let files = || "Files".to_owned();
+    assert_eq!(tabbed(true), ((files(), 0), (files(), 0), 1));
 }
 
-/// Nor does anything show faint, and Tab steps through the rows, though it
+/// Nor does anything show faint, and Tab chooses the next row, though it
 /// is set to accept.
 #[test]
 fn with_the_suggestion_off_the_arrow_takes_nothing_and_tab_steps() {
     let mut s = opened(&["Firefox", "Files"], &[]);
     s.suggest = false;
     s.accept.tab = true;
-    typing(&mut s, "fir");
+    typing(&mut s, "fi");
     assert_eq!(s.suggestion(), None);
     assert_eq!(s.edit(Key::Right), Some(Typed::Nothing));
-    assert_eq!(s.typed(), "fir");
+    assert_eq!(s.typed(), "fi");
     assert_eq!(s.edit(Key::Tab), Some(Typed::Moved));
-    assert_eq!(s.typed(), "Firefox");
+    assert_eq!((s.selected, s.typed().as_str()), (1, "fi"));
 }
 
 /// Ctrl+F doing nothing where no suggestion shows read as broken: a row
@@ -234,6 +345,62 @@ fn without_a_suggestion_control_f_takes_the_row_chosen() {
     assert_eq!(s.typed(), "Firefox");
     // Taken already, it has nothing more to take.
     assert_eq!(s.edit(Key::Ctrl('f')), Some(Typed::Nothing));
+}
+
+// ── Rows crossed out ─────────────────────────────────────────────────────────
+
+/// The launcher open on the command line, with `layout` crossed out as
+/// the shell hands it over where Hyprland doesn't run, and `typed` typed.
+fn crossed(typed: &str) -> MutexGuard<'static, State> {
+    let mut s = state::state();
+    s.open(OutputId(1), Arc::from([]), Vec::new(), Vec::new());
+    s.with = With {
+        barred: vec![("layout".into(), "Hyprland isn't running".into())],
+        ..With::default()
+    };
+    typing(&mut s, typed);
+    s
+}
+
+/// So that its reason can be read: the line stays open, what is typed
+/// stays, and the commands used stay as they were.
+#[test]
+fn enter_on_a_crossed_out_row_runs_nothing_and_keeps_the_line() {
+    let s = crossed(":layout");
+    assert_eq!(s.hints[s.selected].text, "layout");
+    drop(s);
+    assert_eq!(state::key(Key::Enter), Some(Typed::Nothing));
+    assert_eq!(state::key(Key::ShiftEnter), Some(Typed::Nothing));
+    let s = state::state();
+    assert_eq!(s.typed(), ":layout");
+    assert!(s.used.is_empty());
+    assert_eq!(s.choose(s.selected, Some(false)), None);
+}
+
+#[test]
+fn a_click_on_a_crossed_out_row_runs_nothing() {
+    drop(crossed(":layout"));
+    assert_eq!(state::press(0), Pressed::Nothing);
+    let s = state::state();
+    assert_eq!(s.typed(), ":layout");
+    assert!(s.used.is_empty());
+}
+
+/// As any row: chosen, taken into the field, and counted.
+#[test]
+fn tab_and_control_f_reach_a_crossed_out_row_and_it_counts() {
+    let mut s = crossed(":la");
+    s.limits = [8, 8, 1];
+    let at = (s.hints.iter()).position(|h| h.text == "layout").unwrap();
+    assert!(at > 0, "a row before it to Tab past");
+    for _ in 0..at {
+        s.edit(Key::Tab);
+    }
+    assert_eq!(s.selected, at);
+    assert_eq!(s.count(), Some(format!("{}/{}", at + 1, s.rows())));
+    assert_eq!(s.shown(), at..at + 1);
+    s.edit(Key::Ctrl('f'));
+    assert_eq!(s.typed(), ":layout");
 }
 
 // ── The apps' use ────────────────────────────────────────────────────────────

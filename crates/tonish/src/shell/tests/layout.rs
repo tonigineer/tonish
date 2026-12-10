@@ -442,3 +442,13 @@ fn a_column_more_lengthens_the_tab_s_surface() {
     let five = tab(&mut shell, DP1).unwrap().size.0;
     assert!(five > four, "{four} to {five}");
 }
+
+/// On the command line, as its message refuses without Hyprland.
+#[test]
+fn layout_is_crossed_without_hyprland_and_not_with_it() {
+    let crossed = crate::shell::layout::barred;
+    let why = "Hyprland isn't running".to_owned();
+    assert_eq!(crossed(), Some(("layout".to_owned(), why)));
+    hyprland::stand_in(Desktop::sample());
+    assert_eq!(crossed(), None);
+}

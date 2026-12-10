@@ -244,6 +244,15 @@ pub(crate) fn pretend_games(count: i32, names: Vec<String>) {
     keep(Some(count), Some(names));
 }
 
+/// GameMode signals with its count as it was, as it does for the last game
+/// once it has put the governor back, after a signal that already read the
+/// count at 0, for the tests.
+#[cfg(test)]
+pub(crate) fn pretend_signal() {
+    let count = lock(&HEARD).count;
+    keep(count, None);
+}
+
 /// Whether GameMode is followed, for the tests, whose thread never starts.
 #[cfg(test)]
 pub(crate) fn followed() -> bool {

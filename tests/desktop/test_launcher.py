@@ -111,18 +111,23 @@ def test_control_n_and_p_go_down_and_up_the_list(desktop):
     has_keys(desktop)
     desktop.type("theme ")
 
-    def completed(*keys):
-        before = typed(desktop)
+    def taken(*keys):
+        """The row the keys choose from the list's top, as Ctrl+F takes it,
+        then what was typed again, for the next. `tonish msg` prints what is
+        typed without the space after it."""
         for key, control in keys:
             desktop.key(key, control=control)
-        desktop.key("Tab")
-        assert wait_for(lambda: typed(desktop) != before), typed(desktop)
-        return typed(desktop)
+        desktop.key("f", control=True)
+        assert wait_for(lambda: typed(desktop) != ":theme"), typed(desktop)
+        row = typed(desktop)
+        for _ in row[len(":theme ") :]:
+            desktop.key("BackSpace")
+        assert wait_for(lambda: typed(desktop) == ":theme"), typed(desktop)
+        return row
 
-    # Tab completes to the row chosen, and the list stays as it was.
-    assert completed(("n", True)) == ":theme dark"
-    assert completed(("p", True)) == ":theme light"
-    assert completed(("Down", False)) == ":theme dark"
+    assert taken(("n", True)) == ":theme dark"
+    assert taken(("n", True), ("n", True), ("p", True)) == ":theme dark"
+    assert taken(("Down", False), ("Down", False)) == ":theme auto"
 
 
 def test_control_f_accepts_the_suggestion(desktop):
@@ -157,8 +162,9 @@ def test_vim_opens_the_command_line_whose_command_changes_the_shell(desktop):
     has_keys(desktop)
     assert typed(desktop) == ":"
     desktop.type("theme l")
-    # Tab completes to the first match.
+    # Tab chooses the one match, and Ctrl+F takes it.
     desktop.key("Tab")
+    desktop.key("f", control=True)
     assert wait_for(lambda: typed(desktop) == ":theme light"), typed(desktop)
     desktop.key("Return")
     changes = desktop.settings.with_name("changes.luau")
@@ -170,6 +176,42 @@ def test_vim_opens_the_command_line_whose_command_changes_the_shell(desktop):
     assert wait_for(
         lambda: kept.exists() and kept.read_text().endswith("\t-\ttheme light\n")
     )
+
+
+def test_tab_goes_past_the_rows_shown_and_control_f_takes_the_row(desktop):
+    """Two rows shown of the NZXT's seven: Tab goes on past them, and what is
+    typed stays as it is until Ctrl+F takes the row chosen."""
+    desktop.configure(
+        'return { widgets = { left = { "launcher", "os" } },'
+        " launcher = { command = { results = 2 } } }"
+    )
+    desktop.wait_for_color(BAR, SURFACE)
+    assert desktop.msg("vim") == ""
+    has_keys(desktop)
+    desktop.type("nzxt")
+    assert wait_for(lambda: typed(desktop) == ":nzxt"), typed(desktop)
+    for _ in range(4):
+        desktop.key("Tab")
+    desktop.key("f", control=True)
+    assert wait_for(lambda: typed(desktop) == ":nzxt power-saver"), typed(desktop)
+
+
+def test_enter_on_a_crossed_out_row_keeps_the_line_open(desktop):
+    """`layout` answers to Hyprland alone, which sway isn't: its row is
+    crossed out, and Enter on it runs nothing, so that its reason can be
+    read."""
+    desktop.configure(LAUNCHER)
+    desktop.wait_for_color(BAR, SURFACE)
+    assert desktop.msg("vim") == ""
+    has_keys(desktop)
+    desktop.type("layout")
+    assert wait_for(lambda: typed(desktop) == ":layout"), typed(desktop)
+    desktop.key("Return")
+    # Typed on after, which the line takes only while it is open.
+    desktop.type("x")
+    assert wait_for(lambda: typed(desktop) == ":layoutx"), typed(desktop)
+    kept = home(desktop) / ".local/state/tonish/command-line"
+    assert not kept.exists() or "layout" not in kept.read_text()
 
 
 def test_the_command_line_s_settings_opens_their_window(desktop):

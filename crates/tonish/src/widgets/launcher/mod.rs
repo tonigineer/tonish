@@ -19,6 +19,7 @@ mod state;
 mod tests;
 mod used;
 
+use std::ops::Range;
 use std::time::Duration;
 
 use jiff::Zoned;
@@ -272,12 +273,13 @@ impl Launcher {
         }
     }
 
-    /// The row of the list at `at`, on the card `rect`, of `rows`.
-    fn row_at(&self, rows: usize, at: Point, [p0, p1]: [Point; 2]) -> Option<usize> {
+    /// The row of the list at `at`, on the card `rect`, of those `shown`,
+    /// by its place among every row that matches.
+    fn row_at(&self, shown: Range<usize>, at: Point, [p0, p1]: [Point; 2]) -> Option<usize> {
         let top = p0.y + self.list_top();
         let i = ((at.y - top) / self.row()).floor();
         let inside = at.x >= p0.x + self.grown(SIDE) && at.x <= p1.x - self.grown(SIDE);
-        (inside && i >= 0.0 && (i as usize) < rows).then_some(i as usize)
+        (inside && i >= 0.0 && (i as usize) < shown.len()).then(|| shown.start + i as usize)
     }
 
     /// Where the list starts below the card's top: below its grip, and
@@ -387,10 +389,11 @@ impl Widget for Launcher {
         (self.grown(x), self.grown(y))
     }
 
-    /// As tall as what the list shows; on the bar, one row while it shows
-    /// nothing, folded into it; holding the field, the field alone.
+    /// As tall as what the list shows, which stays as tall as the list
+    /// moves along; on the bar, one row while it shows nothing, folded into
+    /// it; holding the field, the field alone.
     fn panel_size(&self) -> (f32, f32) {
-        let rows = state().rows();
+        let rows = state().shown().len();
         if self.inline() {
             let list = if rows > 0 {
                 self.grown(6.0) + rows as f32 * self.row()
@@ -424,7 +427,7 @@ impl Widget for Launcher {
             let h = self.grown(FIELD) - self.grown(8.0);
             self.draw_field(scene, pen, &s, (p0.x + side, p1.x - side), cy, h, fade);
         }
-        let hovered = pointer.and_then(|at| self.row_at(s.rows(), at, rect));
+        let hovered = pointer.and_then(|at| self.row_at(s.shown(), at, rect));
         self.draw_rows(scene, pen, &s, rect, hovered, fade);
         scene.set_window(before);
     }
@@ -433,13 +436,13 @@ impl Widget for Launcher {
         if button != engine::Button::Left {
             return Pressed::Nothing;
         }
-        let rows = state().rows();
-        self.row_at(rows, at, rect)
+        let shown = state().shown();
+        self.row_at(shown, at, rect)
             .map_or(Pressed::Nothing, state::press)
     }
 
     fn pressable(&self, at: Point, rect: [Point; 2]) -> bool {
-        self.row_at(state().rows(), at, rect).is_some()
+        self.row_at(state().shown(), at, rect).is_some()
     }
 
     fn follows_pointer(&self) -> bool {

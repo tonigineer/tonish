@@ -68,9 +68,13 @@ struct State {
     /// The mode the daemon holds, with its hold. None while it is off,
     /// where the daemon refused the hold, and once it let the hold go.
     held: Option<(Mode, Held)>,
-    /// The hold of a game mode turned off during a game, let go as the
-    /// games end.
+    /// The hold of a game mode turned off while GameMode had the CPU's
+    /// governor at performance, let go once no game runs and the governor
+    /// is back.
     parting: Option<Held>,
+    /// The mode the daemon had as the game mode turned on without a hold
+    /// of its own left, which it goes back to once they have all gone.
+    back: Option<Mode>,
     /// The first monitor's settings, none before the shell first gave
     /// them.
     settings: Option<GamemodeSettings>,
@@ -91,6 +95,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     on: None,
     held: None,
     parting: None,
+    back: None,
     settings: None,
     base: Vec::new(),
     refused: Vec::new(),
@@ -120,6 +125,23 @@ pub(crate) fn preset() -> Option<Mode> {
     let s = lock(&STATE);
     s.on?;
     Some(s.settings.as_ref().map_or(Mode::Performance, |c| c.nzxt))
+}
+
+/// The mode the daemon goes back to, while the game mode is off and its
+/// hold parts. The daemon reports performance until then, which only the
+/// CPU is kept at, so the NZXT devices follow this one instead.
+pub(crate) fn returning() -> Option<Mode> {
+    let s = lock(&STATE);
+    if s.on.is_some() || s.parting.is_none() {
+        return None;
+    }
+    s.back
+}
+
+/// Whether the hold of a game mode turned off waits for GameMode to put
+/// the CPU's governor back, which only its signal tells.
+pub(crate) fn parting() -> bool {
+    lock(&STATE).parting.is_some()
 }
 
 /// `anim`, the springs a monitor's settings set, as tonish plays them:
@@ -174,15 +196,36 @@ pub(crate) fn games(count: Option<i32>, names: Vec<String>) {
     if now && !was && follows && s.on.is_none() {
         s.wanted = Some(true);
     }
-    let parting = if now { None } else { s.parting.take() };
     if !now && s.on == Some(By::Games) {
         s.wanted = Some(false);
     }
     drop(s);
+    let_go_parting();
+    change();
+}
+
+/// GameMode signalled, which it does again once it has put the CPU's
+/// governor back after the last game: the hold parted with goes then.
+pub(crate) fn signalled() {
+    let_go_parting();
+}
+
+/// Lets the hold of a game mode turned off at the performance governor go,
+/// once no game runs and the governor no longer keeps the daemon from the
+/// mode it goes back to.
+fn let_go_parting() {
+    let pins = powermode::governor_pins();
+    let parting = {
+        let mut s = lock(&STATE);
+        if pins || s.games.unwrap_or(0) > 0 {
+            return;
+        }
+        s.parting.take()
+    };
     if let Some(h) = parting {
         h.release();
+        change();
     }
-    change();
 }
 
 /// What the games turned the game mode to since this was last asked.
@@ -192,13 +235,11 @@ pub(crate) fn wanted() -> Option<bool> {
 
 /// GameMode runs `count` games, as the shell hands them on, and the game
 /// mode turns as they want, as the shell turns it after the nudge, for the
-/// tests that leave the shell out.
+/// tests that leave the shell out. Returns what [`set`] gave to wait for.
 #[cfg(test)]
-pub(crate) fn run_games(count: i32) {
+pub(crate) fn run_games(count: i32) -> Option<mpsc::Receiver<Result<(), String>>> {
     games(Some(count), vec!["Cyberpunk2077".into(); count as usize]);
-    if let Some(on) = wanted() {
-        set(on, By::Games);
-    }
+    wanted().and_then(|on| set(on, By::Games))
 }
 
 /// The first monitor's settings, as the shell has them after every change.
@@ -254,11 +295,17 @@ pub(crate) fn set(on: bool, by: By) -> Option<mpsc::Receiver<Result<(), String>>
         // leaves the daemon at performance after the game too, on the
         // drivers that refuse another mode under that governor: the daemon
         // can't write the mode it goes back to, and doesn't try again once
-        // the governor is put back. The hold changes nothing until then,
-        // and goes as the games end. On the other drivers it goes at once.
+        // the governor is put back. The end of the last game finds it so
+        // too: GameMode lowers its count before it puts the governor back
+        // (`game_mode_context_unregister` in gamemoded 1.8.2), and a game
+        // that quits with another reads the count at 0 in between. The hold
+        // changes nothing until then, and goes once GameMode signals with
+        // the governor back. On the other drivers it goes at once.
         let mut parted = None;
-        if s.games.unwrap_or(0) > 0 && powermode::governor_pins() {
-            parted = std::mem::replace(&mut s.parting, held.take().map(|(_, h)| h));
+        if powermode::governor_pins()
+            && let Some((_, h)) = held.take()
+        {
+            parted = s.parting.replace(h);
         }
         drop(s);
         // One left from an off earlier in the same game, on again since.
@@ -292,6 +339,10 @@ pub(crate) fn set(on: bool, by: By) -> Option<mpsc::Receiver<Result<(), String>>
         .as_ref()
         .map_or(Some(Mode::Performance), |c| c.power);
     let holds = s.held.is_some();
+    // Not while a hold parts, which the daemon reports instead.
+    if !holds && s.parting.is_none() {
+        s.back = powermode::active();
+    }
     drop(s);
     if was.is_none() {
         sync(false, Some(true));
@@ -790,5 +841,95 @@ mod tests {
         set(true, By::User);
         run_games(0);
         assert_eq!(by(), Some(By::User));
+    }
+
+    // ── The hold's end ───────────────────────────────────────────────────────
+
+    /// The daemon at balanced, holding what it is asked to, and GameMode's
+    /// governor at performance on intel_pstate, which leaves the daemon no
+    /// other mode.
+    fn holding_during_a_game() {
+        powermode::stand_in();
+        powermode::stand_in_holds();
+        powermode::stand_in_game();
+        configure(&settings(|_| {}));
+    }
+
+    /// Two games quitting together, as Steam's `gamemoderun` runs
+    /// `/usr/bin/env` beside the game: the count reads 0 while GameMode
+    /// still has the governor at performance, and its next signal comes
+    /// once it has put the governor back.
+    #[test]
+    fn the_hold_outlasts_the_governor_the_games_leave_at_performance() {
+        holding_during_a_game();
+        let asked = run_games(2).expect("a hold asked for");
+        assert_eq!(asked.recv().unwrap(), Ok(()));
+        run_games(0);
+        assert_eq!(by(), None);
+        assert!(powermode::released().is_empty(), "at the count of 0");
+        powermode::stand_in_governor_back();
+        signalled();
+        assert_eq!(powermode::released(), vec![7]);
+    }
+
+    /// Off by the user, and off again, as a key bound to `gamemode off`
+    /// does: the hold waits through the games' end, until GameMode has put
+    /// the governor back.
+    #[test]
+    fn turned_off_during_a_game_its_hold_goes_once_the_governor_is_back() {
+        holding_during_a_game();
+        let asked = run_games(1).expect("a hold asked for");
+        assert_eq!(asked.recv().unwrap(), Ok(()));
+        assert!(set(false, By::User).is_none(), "no release to wait for");
+        assert!(powermode::released().is_empty(), "off");
+        set(false, By::User);
+        assert!(powermode::released().is_empty(), "off again");
+        run_games(0);
+        assert!(powermode::released().is_empty(), "the games' end");
+        powermode::stand_in_governor_back();
+        signalled();
+        assert_eq!(powermode::released(), vec![7]);
+    }
+
+    /// Where the governor leaves the daemon every mode, as GameMode's
+    /// powersave does.
+    #[test]
+    fn off_without_the_performance_governor_lets_the_hold_go_at_once() {
+        holding_during_a_game();
+        powermode::stand_in_governor_back();
+        let asked = set(true, By::User).expect("a hold asked for");
+        assert_eq!(asked.recv().unwrap(), Ok(()));
+        let let_go = set(false, By::User).expect("a release to wait for");
+        assert_eq!(let_go.recv().unwrap(), Ok(()));
+        assert_eq!(powermode::released(), vec![7]);
+    }
+
+    /// Off by a key during a game, and on and off again, while the hold
+    /// parts until GameMode puts the governor back: the daemon keeps
+    /// performance then, whatever it goes back to. Once the hold goes, the
+    /// shell is told, for the NZXT reader to look again.
+    #[test]
+    fn turned_off_during_a_game_the_nzxt_follows_the_mode_the_daemon_goes_back_to() {
+        use crate::widgets::nzxt;
+        holding_during_a_game();
+        let asked = run_games(1).expect("a hold asked for");
+        assert_eq!(asked.recv().unwrap(), Ok(()));
+        assert!(powermode::ask(Mode::Performance), "the daemon at the hold");
+        let runs = || nzxt::running().map(|r| (r.mode, r.by));
+        let back = Some((Mode::Balanced, nzxt::By::PowerMode));
+        set(false, By::User);
+        assert_eq!(powermode::active(), Some(Mode::Performance));
+        assert_eq!(runs(), back, "off");
+        let asked = set(true, By::User).expect("a hold asked for");
+        assert_eq!(asked.recv().unwrap(), Ok(()));
+        set(false, By::User);
+        assert_eq!(runs(), back, "off again");
+        run_games(0);
+        assert_eq!(runs(), back, "the games' end");
+        changed();
+        powermode::stand_in_governor_back();
+        signalled();
+        assert!(changed(), "the shell told");
+        assert_eq!(returning(), None);
     }
 }

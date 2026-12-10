@@ -12,7 +12,7 @@ use super::{Content, Extra, Piece, Shell};
 use crate::config::Rule;
 use crate::hud;
 use crate::icons::symbols::Symbols;
-use crate::ipc::{Action, NotificationAction};
+use crate::ipc::{Action, Message, NotificationAction};
 use crate::liquid;
 use crate::widgets::Pen;
 use crate::widgets::notifications::column::{self, Column, Hang, Hit, Look};
@@ -28,6 +28,15 @@ const DRAIN_FPS: f32 = 30.0;
 /// a mail client's as it fetches, would otherwise start a player for each,
 /// one over another.
 const SOUND_GAP: Duration = Duration::from_millis(500);
+
+/// The command line's row of the test notification while tonish shows no
+/// notifications, by its line, with why, as [`Shell::send_test`] refuses.
+pub(super) fn barred() -> Option<(String, String)> {
+    let mut why = server::serving().why_not()?.to_owned();
+    why[..1].make_ascii_uppercase();
+    let action = NotificationAction::Test;
+    Some((Message::Notifications { action }.line(), why))
+}
 
 impl Shell {
     /// Where a notification comes out: Hyprland's focused monitor where

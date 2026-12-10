@@ -519,6 +519,29 @@ pub(crate) fn switch(mode: Option<Mode>, timeout: Duration) -> Result<Mode, Stri
     })
 }
 
+/// Why [`switch`] to `mode`, or else to the next mode, would set none now,
+/// in the words of the panel's header, as "Locked: GameMode holds
+/// performance", which the command line crosses the message's row out
+/// with; none where it would set one, and before the daemon is first read.
+/// It takes the daemon as last read and GameMode's count as heard, rather
+/// than asking either as [`switch`] does, so that the command line can ask
+/// it of every row as it opens, on the shell's thread.
+pub(crate) fn unswitched(mode: Option<Mode>) -> Option<String> {
+    let s = match ppd::service()? {
+        Ok(s) => s,
+        Err(_) => return Some(NO_DAEMON.into()),
+    };
+    let stops = Stops::of(&s, &governor::now(), &ppd::refusals());
+    choose(&s, mode, &stops).err()?;
+    Some(match mode.map(|m| (m, &stops.barred[m.stop()])) {
+        Some((m, Some(Barred::Missing))) => format!("This machine has no {} mode", m.name()),
+        Some((_, Some(why))) => format!("Locked: {}", why.words()),
+        // The next: no mode but the active one can be set, which the
+        // header says as the slider's lock.
+        _ => header_line(&s, s.active, stops.locked(), None).0,
+    })
+}
+
 /// The active mode, as the daemon last said, which the NZXT presets follow;
 /// none where it hasn't, or names a mode tonish doesn't know.
 pub(crate) fn active() -> Option<Mode> {
@@ -548,6 +571,10 @@ impl Offered {
     }
 }
 
+/// What the NZXT panel's chips and the command line's rows say without the
+/// daemon.
+const NO_DAEMON: &str = "Locked: power-profiles-daemon isn't running";
+
 /// What the NZXT panel's chips offer now. Without the daemon, every mode
 /// but balanced, which the presets follow then, is barred; before it is
 /// first read, none is, so that the chips don't flash crossed out.
@@ -557,7 +584,7 @@ pub(crate) fn offered() -> Offered {
         Some(Err(_)) => {
             return Offered {
                 barred: Mode::ALL.map(|m| m != Mode::Balanced),
-                alert: Some("Locked: power-profiles-daemon isn't running".into()),
+                alert: Some(NO_DAEMON.into()),
             };
         }
         None => {
@@ -680,6 +707,57 @@ pub(crate) fn governor_pins() -> bool {
         Some(Ok(s)) => g.pins(s.cpu_driver.as_deref()),
         _ => g.refuses_preferences(),
     }
+}
+
+/// How many switches the daemon took from tonish, from a message, the
+/// slider, the wheel or the NZXT panel's chips, but not the game mode's
+/// holds, which switch nothing by hand.
+pub(crate) fn switches() -> u32 {
+    ppd::switches()
+}
+
+/// What a message to the NZXT devices comes to while the CPU's governor
+/// keeps the power mode from a mode, as GameMode's does during a game on
+/// some drivers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Pinned {
+    /// The governor keeps the power mode from it: the devices run its
+    /// preset alone, the CPU staying at performance while the holder named
+    /// holds it.
+    Alone(Mode, &'static str),
+    /// The power mode switches to it, or answers why not, as to
+    /// performance, which the governor leaves open.
+    Switch(Mode),
+}
+
+/// What a message to the NZXT devices that switches to `mode`, or else to
+/// the next mode after `from`, the one whose preset they run, comes to now;
+/// none where the governor keeps the power mode from no mode, or the daemon
+/// wasn't read, and the message switches the power mode as any does. The
+/// next is round from performance to the power saver, past the modes the
+/// daemon doesn't offer, but not past those the governor keeps it from,
+/// whose presets the devices run alone. The daemon as last read, which the
+/// devices found have it followed for.
+pub(crate) fn pinned(mode: Option<Mode>, from: Mode) -> Option<Pinned> {
+    let s = ppd::service()?.ok()?;
+    let g = governor::now();
+    let stops = Stops::of(&s, &g, &ppd::refusals());
+    let pinned = |m: Mode| matches!(stops.barred[m.stop()], Some(Barred::Pinned(_)));
+    if !Mode::ALL.into_iter().any(pinned) {
+        return None;
+    }
+    let mode = mode.unwrap_or_else(|| {
+        let n = Mode::ALL.len();
+        (1..=n)
+            .map(|k| Mode::ALL[(from.stop() + k) % n])
+            .find(|m| stops.barred[m.stop()] != Some(Barred::Missing))
+            .unwrap_or(from)
+    });
+    Some(if pinned(mode) {
+        Pinned::Alone(mode, g.holder())
+    } else {
+        Pinned::Switch(mode)
+    })
 }
 
 /// The battery's switch shows only where balanced can follow a battery the
@@ -1219,6 +1297,30 @@ pub(crate) fn stand_in() {
 #[cfg(test)]
 pub(crate) fn stand_in_missing() {
     ppd::read_as(Err("no power-profiles-daemon".into()));
+}
+
+/// Has the tests' daemon hold the modes asked for, with holds whose
+/// release [`released`] tells of, for the tests.
+#[cfg(test)]
+pub(crate) fn stand_in_holds() {
+    ppd::stand_in::holds();
+}
+
+/// The cookies of the tests' holds let go so far.
+#[cfg(test)]
+pub(crate) fn released() -> Vec<u32> {
+    ppd::stand_in::released()
+}
+
+/// Has the widget see the CPU's governor at powersave, as GameMode puts it
+/// back once the last game quits, for the tests.
+#[cfg(test)]
+pub(crate) fn stand_in_governor_back() {
+    governor::read_as(governor::Governor {
+        name: "powersave".into(),
+        driver: "intel_pstate".into(),
+        games: Some(0),
+    });
 }
 
 /// Has the widget see the CPU's governor at performance while a game

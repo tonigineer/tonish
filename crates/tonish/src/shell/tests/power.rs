@@ -247,3 +247,22 @@ fn the_menu_wakes_tonish_at_its_idle_end_and_not_while_the_pointer_is_on_it() {
     shell.left(POPUP);
     assert!(shell.wake() > due);
 }
+
+/// On the command line, with why; Lock and Log out, which logind isn't
+/// asked about, never.
+#[test]
+fn the_entries_logind_leaves_out_are_crossed() {
+    assert!(
+        crate::shell::power::barred().is_empty(),
+        "before it answers"
+    );
+    power::stand_in_logind(vec![power::Entry::Hibernate, power::Entry::Firmware]);
+    let why = "This machine can't do it, logind says".to_owned();
+    assert_eq!(
+        crate::shell::power::barred(),
+        [
+            ("power hibernate".to_owned(), why.clone()),
+            ("power firmware".to_owned(), why),
+        ]
+    );
+}
