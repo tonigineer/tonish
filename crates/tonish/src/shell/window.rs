@@ -9,13 +9,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
-use engine::{Button, Cursor, Key, On, OutputId, Paint, Redraw, Scroll, WindowSpec};
+use engine::{Button, Cursor, Key, On, OutputId, Paint, Redraw, Scroll, WindowMode, WindowSpec};
 use jiff::Zoned;
 use renderer::{Point, Rect};
 use tracing::{debug, info};
 
 use super::app::zoom_notches;
 use super::{DEMO_FPS, Monitor, Shell};
+use crate::config::SettingsWindow;
 use crate::icons::symbols::Symbols;
 use crate::ipc::SettingsAction;
 use crate::widgets::Pen;
@@ -35,6 +36,7 @@ const SIZE: (u32, u32) = (980, 700);
 const LEAST: (u32, u32) = (420, 360);
 /// The special workspace the settings open on in Hyprland while they fill
 /// the monitor, over the workspace shown, so that nothing tiles round them.
+/// Maximized, they open on the workspace shown, beside the bar they change.
 const SPECIAL: &str = "tonish";
 /// How long the settings wait for Hyprland to show their special
 /// workspace, after which they open where Hyprland puts them, so that a
@@ -104,15 +106,19 @@ impl Shell {
             title: TITLE.into(),
             size: SIZE,
             least: LEAST,
-            fullscreen: self.window_fullscreen(),
+            mode: match self.window_mode() {
+                SettingsWindow::Maximized => WindowMode::Maximized,
+                SettingsWindow::Fullscreen => WindowMode::Fullscreen,
+                SettingsWindow::Normal => WindowMode::Normal,
+            },
         })
     }
 
-    /// Whether the settings ask to fill the monitor, as the settings of the
-    /// monitor they are on say.
-    fn window_fullscreen(&self) -> bool {
+    /// How the settings' window asks to be shown, as the settings of the
+    /// monitor it is on say.
+    fn window_mode(&self) -> SettingsWindow {
         self.window_monitor()
-            .is_some_and(|m| m.config.settings.fullscreen)
+            .map_or(SettingsWindow::Maximized, |m| m.config.settings.window)
     }
 
     /// The monitor whose settings the window shows.
@@ -160,7 +166,7 @@ impl Shell {
             size: (SIZE.0 as f32, SIZE.1 as f32),
             shown: Shown::Ready,
         });
-        if !self.window_fullscreen() || !hyprland::present() {
+        if self.window_mode() != SettingsWindow::Fullscreen || !hyprland::present() {
             return;
         }
         let answer = Arc::new(AtomicU8::new(UNANSWERED));
@@ -391,13 +397,15 @@ impl Shell {
     /// A key typed on the window goes to what is open in the settings: the
     /// field typed into, or with Escape a list or a sheet, which it closes.
     /// With nothing open, Escape closes the settings while
-    /// `settings.fullscreen` has them fill the monitor, as an overlay
-    /// closes. As a window, it does nothing: the window is no dialog, and
-    /// closes as the compositor's other windows do.
+    /// `settings.window` has them fill the monitor, as an overlay closes.
+    /// Maximized or as a normal window, it does nothing: the window is no
+    /// dialog, and closes as the compositor's other windows do.
     pub(super) fn window_key(&mut self, key: Key) {
         match self.settings.key(key) {
             Some(response) => self.respond(response),
-            None if key == Key::Escape && self.window_fullscreen() => self.close_window(),
+            None if key == Key::Escape && self.window_mode() == SettingsWindow::Fullscreen => {
+                self.close_window()
+            }
             None => {}
         }
     }

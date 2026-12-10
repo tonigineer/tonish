@@ -159,14 +159,16 @@ def wait_for_changes(desktop, text, count=None):
     assert wait_for(kept), changes.read_text() if changes.exists() else "none"
 
 
-def fullscreen(desktop, on=True):
-    """The settings filling the monitor as they open, as they ship, or with
-    `on` false as the harness has them: in changes.luau, whose settings win
-    over config.luau's, and until tonish has read it."""
+def opens_as(desktop, mode):
+    """The settings opening as `mode` says: "maximized" as they ship,
+    "fullscreen", or "normal" as the harness has them. In changes.luau,
+    whose settings win over config.luau's, and until tonish has read it; as
+    a plain string, as the window writes it, since changes.luau runs
+    without the constants."""
     desktop.wait_for_panels()
     before = desktop.logged().count("settings changed")
     desktop.settings.with_name("changes.luau").write_text(
-        f"return {{ nzxt = {{ control = false }}, settings = {{ fullscreen = {str(on).lower()} }} }}\n"
+        f'return {{ nzxt = {{ control = false }}, settings = {{ window = "{mode}" }} }}\n'
     )
     assert wait_for(lambda: desktop.logged().count("settings changed") > before), (
         desktop.logged()
@@ -262,29 +264,56 @@ def test_escape_leaves_the_window_open(desktop):
     assert desktop.msg("settings") == "open"
 
 
-def test_the_settings_open_fullscreen_as_the_setting_says(desktop):
+def test_the_settings_open_as_the_setting_says(desktop):
+    def mode_becomes(mode):
+        assert wait_for(lambda: desktop.window(SETTINGS)["fullscreen_mode"] == mode), (
+            desktop.window(SETTINGS)
+        )
+
+    def closed():
+        assert desktop.msg("settings", "close") == ""
+        assert wait_for(lambda: desktop.window(SETTINGS) is None), desktop.logged()
+
     # As the harness has them, a window sway tiles.
     opened(desktop)
     assert desktop.window(SETTINGS)["fullscreen_mode"] == 0
-    assert desktop.msg("settings", "close") == ""
-    assert wait_for(lambda: desktop.window(SETTINGS) is None), desktop.logged()
-    # As they ship, over the bar, the whole monitor, from their first frame.
-    fullscreen(desktop)
+    closed()
+    # Maximized, as they ship, which sway ignores: a window it tiles too.
+    # Asked again once the first frame is applied, since Hyprland drops a
+    # maximize asked before the window maps.
+    opens_as(desktop, "maximized")
+    desktop.open_settings()
+    desktop.wait_for_log("window asks to be maximized")
+    log = desktop.logged()
+    assert "window opened name=settings mode=Maximized" in log, log
+    assert log.index("window asks to be maximized") > log.rindex("window opened"), log
+    window = desktop.window(SETTINGS)
+    assert window["fullscreen_mode"] == 0, window
+    assert desktop.within(SETTINGS, 0, 0) == (0, 44), window["rect"]
+    closed()
+    # Fullscreen, over the bar, the whole monitor, from their first frame.
+    opens_as(desktop, "fullscreen")
     desktop.open_settings()
     window = desktop.window(SETTINGS)
     assert window["fullscreen_mode"] == 1, window
     assert desktop.within(SETTINGS, 0, 0) == (0, 0), window["rect"]
     assert (window["rect"]["width"], window["rect"]["height"]) == (1920, 1080)
-    # Turned off while they are open, a window again at once.
-    fullscreen(desktop, on=False)
-    assert wait_for(lambda: desktop.window(SETTINGS)["fullscreen_mode"] == 0), (
-        desktop.window(SETTINGS)
-    )
-    assert desktop.logged().count("window opened") == 2, desktop.logged()
+    # Changed while they are open, the window takes each at once. Maximized
+    # after a fullscreen is asked again after a frame too, since Hyprland
+    # swallows the first maximize after a fullscreen ends.
+    asked = desktop.logged().count("window asks to be maximized")
+    opens_as(desktop, "maximized")
+    mode_becomes(0)
+    desktop.wait_for_log("window asks to be maximized", count=asked + 1)
+    opens_as(desktop, "fullscreen")
+    mode_becomes(1)
+    opens_as(desktop, "normal")
+    mode_becomes(0)
+    assert desktop.logged().count("window opened") == 3, desktop.logged()
 
 
 def test_escape_closes_the_fullscreen_settings(desktop):
-    fullscreen(desktop)
+    opens_as(desktop, "fullscreen")
     opened(desktop)
     # Once it has emptied the search's field and left it.
     click(desktop, *SEARCH)
@@ -528,7 +557,7 @@ def test_a_widget_dragged_from_the_palette_onto_a_part_moves_it_on_the_bar(deskt
 
 
 def test_the_card_describes_the_row_under_the_pointer(desktop):
-    fullscreen(desktop)
+    opens_as(desktop, "fullscreen")
     opened(desktop)
     # Filling the monitor, the page runs from 671 to 1431, and the card
     # beside it from 1459, level with the row under the pointer: Mode, the
@@ -554,7 +583,7 @@ def test_the_card_describes_the_row_under_the_pointer(desktop):
 
 
 def test_a_click_on_a_part_s_name_glides_the_page_to_it(desktop):
-    fullscreen(desktop)
+    opens_as(desktop, "fullscreen")
     opened(desktop)
     # System's page is longer than the window. Before the page, the
     # scrollbar's track has a tick where each part starts along the page,

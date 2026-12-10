@@ -41,8 +41,9 @@ pub(super) struct Shown {
 }
 
 /// Whether the change a popup has waited for since `waits` is applied by
-/// the time the frame callback asked for at `asked` comes: one asked for
-/// before the change may come with a commit before it.
+/// the time the frame callback asked for at `asked` comes, or the window's
+/// map, which [`Open::maximize`](super::window::Open::maximize) waits for:
+/// one asked for before the change may come with a commit before it.
 pub(super) fn applied(waits: Option<Instant>, asked: Option<Instant>) -> bool {
     waits.is_none_or(|since| asked.is_some_and(|asked| asked >= since))
 }

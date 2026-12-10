@@ -56,6 +56,32 @@ fn the_hover_s_style_row_sets_each_style() {
     }
 }
 
+/// Each of its three segments sets how the window opens, in the words a
+/// settings file takes, which the row then reads back, so that the segment
+/// chosen shows lit: Maximized's last, the shipped way.
+#[test]
+fn the_opens_as_row_sets_each_way_the_window_opens() {
+    use crate::config::SettingsWindow;
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    let segments = targets(&show(&mut s, "settings.window"));
+    assert_eq!(segments.len(), 3);
+    let r = row("settings.window");
+    assert_eq!(r.label, "Opens As");
+    for (i, word, window) in [
+        (1, "fullscreen", SettingsWindow::Fullscreen),
+        (2, "normal", SettingsWindow::Normal),
+        (0, "maximized", SettingsWindow::Maximized),
+    ] {
+        let value = Value::Text(word.into());
+        let set = Response::Change(vec![("settings.window", value.clone())]);
+        assert_eq!(press(&mut s, middle(segments[i].1), &config), set);
+        (r.set)(&mut config, &value);
+        assert_eq!(config.settings.window, window);
+        assert_eq!((r.get)(&config), value);
+    }
+}
+
 /// Each chip sets the notifications' setting to its value, which the row
 /// then reads back, so that the chip chosen shows lit.
 #[test]

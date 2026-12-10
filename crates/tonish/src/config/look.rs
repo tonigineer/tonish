@@ -50,10 +50,20 @@ pub struct Controls {
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SettingsSettings {
-    /// Filling the monitor, on Hyprland on a special workspace of their
-    /// own, where Escape closes them; off, a window the compositor tiles or
-    /// floats.
-    pub fullscreen: bool,
+    pub window: SettingsWindow,
+}
+
+/// How the settings' window asks to be shown: maximized, which a compositor
+/// that has no such thing, as sway, shows as a normal window; filling the
+/// monitor, on Hyprland on a special workspace of their own, where Escape
+/// closes them; or as a window the compositor tiles or floats.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SettingsWindow {
+    #[default]
+    Maximized,
+    Fullscreen,
+    Normal,
 }
 
 /// Who draws tonish's icons and in which style, and the box, the colour and

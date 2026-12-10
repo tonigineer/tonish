@@ -1676,13 +1676,17 @@ local settings: Settings = {
 
     -- The settings' window, which a right-click on the bar opens.
     settings = {
-        -- Whether it opens filling the monitor, and on Hyprland on a
-        -- special workspace of its own, special:tonish, shown over the
-        -- workspace you are on, so that nothing tiles round it and hiding
-        -- that workspace hides it. Escape closes it then, once nothing in
-        -- it is open. false opens it as a window the compositor tiles or
+        -- How it opens: SettingsWindow.Maximized, maximized on the
+        -- workspace you are on, which on Hyprland is below the bar, inside
+        -- the outer gaps and with the window's border, and on sway, which
+        -- has no maximize, a normal window; SettingsWindow.Fullscreen,
+        -- filling the monitor, over the bar, and on Hyprland on a special
+        -- workspace of its own, special:tonish, shown over the workspace
+        -- you are on, so that nothing tiles round it and hiding that
+        -- workspace hides it, where Escape closes it once nothing in it is
+        -- open; or SettingsWindow.Normal, a window the compositor tiles or
         -- floats, as its window rules say.
-        fullscreen = true,
+        window = SettingsWindow.Maximized,
     },
 
     -- How the settings' sliders, toggles and choices look, each in one of

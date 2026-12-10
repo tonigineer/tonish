@@ -64,6 +64,7 @@ export type From = "bell" | "middle" | "start" | "end"
 export type Rule = "show" | "quietly" | "never"
 export type TimeLeft = "line" | "pill" | "edge" | "soft" | "glow" | "rim"
 export type Drains = "start" | "middle" | "end"
+export type SettingsWindow = "maximized" | "fullscreen" | "normal"
 export type NzxtCurves = {
     source: Source?,
     liquid: { { number } }?,
@@ -588,7 +589,7 @@ export type Settings = {
         }?,
     }?,
     settings: {
-        fullscreen: boolean?,
+        window: SettingsWindow?,
     }?,
     controls: {
         slider: Look?,
@@ -789,6 +790,12 @@ declare Drains: {
     Start: Drains,
     Middle: Drains,
     End: Drains,
+}
+
+declare SettingsWindow: {
+    Maximized: SettingsWindow,
+    Fullscreen: SettingsWindow,
+    Normal: SettingsWindow,
 }
 
 declare Mode: {

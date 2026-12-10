@@ -509,7 +509,9 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             on_command: String::new(),
             off_command: String::new(),
         },
-        settings: SettingsSettings { fullscreen: true },
+        settings: SettingsSettings {
+            window: SettingsWindow::Maximized,
+        },
         controls: Controls {
             slider: Look::Soft,
             toggle: Look::Soft,
@@ -1069,6 +1071,10 @@ fn the_types_name_every_setting_and_constant() {
         assert!(TYPES.contains(&format!("{constant}: Drains")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
+    for (constant, value) in SETTINGS_WINDOW {
+        assert!(TYPES.contains(&format!("{constant}: SettingsWindow")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
     // The shell's, which a widget's look takes besides the sets and styles.
     let shell = format!("Shell: {SHELL:?}");
     assert_eq!(TYPES.matches(&shell).count(), 2, "{shell}");
@@ -1203,6 +1209,20 @@ fn every_fullscreen_choice_and_line_edge_has_a_constant() {
     for ((constant, _), edge) in LINE_EDGE.into_iter().zip(edges) {
         let text = format!("return {{ sound = {{ line_edge = LineEdge.{constant} }} }}");
         assert_eq!(settings(&text).unwrap().sound.line_edge, edge);
+    }
+}
+
+#[test]
+fn every_settings_window_has_a_constant() {
+    let windows = [
+        SettingsWindow::Maximized,
+        SettingsWindow::Fullscreen,
+        SettingsWindow::Normal,
+    ];
+    assert_eq!(SETTINGS_WINDOW.len(), windows.len());
+    for ((constant, _), window) in SETTINGS_WINDOW.into_iter().zip(windows) {
+        let text = format!("return {{ settings = {{ window = SettingsWindow.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().settings.window, window);
     }
 }
 

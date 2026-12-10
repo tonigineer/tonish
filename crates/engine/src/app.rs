@@ -215,11 +215,27 @@ pub struct WindowSpec {
     /// honour: narrower than this, the window is drawn this large and the
     /// compositor cuts it off.
     pub least: (u32, u32),
-    /// Asks to fill the monitor the compositor puts it on, which names no
+    /// Asked before the window maps, so that a compositor that takes it
+    /// opens the window so from its first frame rather than a frame later.
+    pub mode: WindowMode,
+}
+
+/// What a window asks the compositor to make of it, one state at a time,
+/// though xdg-shell keeps maximized and fullscreen apart. Either is a
+/// request, which a compositor may ignore, as sway ignores maximize: the
+/// window is then as [`WindowMode::Normal`] has it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WindowMode {
+    /// Tiled or floating, as the compositor's rules say.
+    #[default]
+    Normal,
+    /// The room the compositor gives a maximized window, which on Hyprland
+    /// is the monitor less the bars' exclusive zones and the outer gaps,
+    /// with the window's border.
+    Maximized,
+    /// The whole of the monitor the compositor puts it on, which names no
     /// monitor: the compositor picks the one, as it would place any window.
-    /// Asked before the window maps, it opens fullscreen rather than
-    /// filling the monitor a frame later, and a compositor may ignore it.
-    pub fullscreen: bool,
+    Fullscreen,
 }
 
 /// Where something is from what it opens out of: a panel below a bar along
@@ -418,9 +434,9 @@ pub trait App {
     fn popup_closed(&mut self, _output: OutputId) {}
 
     /// Asked after every batch of events, like [`App::popups`]: the window,
-    /// which opens when one is asked for, takes a new title or least size
-    /// as it is, and closes when none is. One at most, since nothing needs
-    /// a second.
+    /// which opens when one is asked for, takes a new title, least size or
+    /// mode as it is, and closes when none is. One at most, since nothing
+    /// needs a second.
     fn window(&self) -> Option<WindowSpec> {
         None
     }

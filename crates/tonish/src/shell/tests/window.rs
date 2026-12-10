@@ -3,10 +3,11 @@
 
 use std::time::Duration;
 
-use engine::{Cursor, Key, Scroll};
+use engine::{Cursor, Key, Scroll, WindowMode};
 
 use super::*;
 use crate::about::{self, Figures};
+use crate::changes::Value;
 use crate::hyprland::{Answering, Client, Workspace};
 use crate::testing::until;
 use crate::widgets::graph::SLIDE_EVERY;
@@ -126,8 +127,12 @@ fn the_window_s_close_closes_the_settings() {
     assert_eq!(shell.window(), None);
 }
 
-/// Settings that open as a window, rather than filling the monitor.
-const WINDOWED: &str = "return { settings = { fullscreen = false } }";
+/// Settings that open as a window the compositor tiles or floats, rather
+/// than maximized as they ship.
+const WINDOWED: &str = "return { settings = { window = SettingsWindow.Normal } }";
+/// Settings that open filling the monitor, on Hyprland on their special
+/// workspace.
+const FULLSCREEN: &str = "return { settings = { window = SettingsWindow.Fullscreen } }";
 
 /// The settings opened from the bar with `source`, the clock's format's
 /// field, which a press types into, typed into.
@@ -155,10 +160,23 @@ fn escape_leaves_the_windowed_settings_open() {
     assert_eq!(shell.to_redraw(), Redraw::Nothing);
 }
 
+/// Maximized, as they ship, the window is no dialog either, though it
+/// fills the room between the bar and the gaps.
+#[test]
+fn escape_leaves_the_maximized_settings_open() {
+    let mut shell = typing_in_the_settings(SHIPPED);
+    assert_eq!(shell.window().unwrap().mode, WindowMode::Maximized);
+    shell.key(WINDOW, Key::Escape);
+    assert!(!shell.settings.editing());
+    shell.key(WINDOW, Key::Escape);
+    assert!(shell.window().is_some());
+    assert_eq!(shell.message("settings").text, "open");
+}
+
 /// As an overlay closes, once Escape has left the field.
 #[test]
 fn escape_with_nothing_open_closes_the_fullscreen_settings() {
-    let mut shell = typing_in_the_settings(SHIPPED);
+    let mut shell = typing_in_the_settings(FULLSCREEN);
     shell.key(WINDOW, Key::Escape);
     assert!(!shell.settings.editing());
     assert!(shell.window().is_some(), "the field alone is left");
@@ -167,19 +185,37 @@ fn escape_with_nothing_open_closes_the_fullscreen_settings() {
     assert_eq!(shell.message("settings").text, "closed");
 }
 
-/// As the settings of the window's monitor say, at its opening and as they
-/// change while it is open.
+/// As the settings of the window's monitor say, at its opening and as
+/// Opens As changes them while it is open, which the window takes at once
+/// rather than at its next opening.
 #[test]
-fn the_window_asks_for_fullscreen_as_the_setting_says() {
-    let saved = Saved::new("window-fullscreen", SHIPPED);
+fn the_window_asks_for_the_mode_the_setting_says() {
+    let mode = |shell: &Shell| shell.window().map(|w| w.mode);
+    for (source, want) in [
+        (SHIPPED, WindowMode::Maximized),
+        (FULLSCREEN, WindowMode::Fullscreen),
+        (WINDOWED, WindowMode::Normal),
+    ] {
+        let mut shell = shell_on_dp1(source);
+        shell.message("settings open");
+        assert_eq!(mode(&shell), Some(want), "{source}");
+    }
+    let saved = Saved::new("window-mode", SHIPPED);
     let mut shell = saved.shell();
     shell.message("settings open");
-    assert!(shell.window().expect("the settings are open").fullscreen);
-    saved.save(&mut shell, WINDOWED);
-    assert!(!shell.window().unwrap().fullscreen);
+    // In the words the row writes, which changes.luau keeps as they are.
+    for (word, want) in [
+        ("fullscreen", WindowMode::Fullscreen),
+        ("maximized", WindowMode::Maximized),
+        ("normal", WindowMode::Normal),
+    ] {
+        let opens_as = vec![("settings.window", Value::Text(word.into()))];
+        shell.respond(settings::Response::Change(opens_as));
+        assert_eq!(mode(&shell), Some(want), "{word}");
+    }
     shell.message("settings close");
     shell.message("settings open");
-    assert!(!shell.window().unwrap().fullscreen);
+    assert_eq!(mode(&shell), Some(WindowMode::Normal), "as it was left");
 }
 
 /// With the launcher open beside the settings and a field typed into in
@@ -515,7 +551,7 @@ fn toggled(hyprland: &Answering) -> bool {
 /// shows already, at once, and nothing is asked.
 #[test]
 fn on_hyprland_the_fullscreen_settings_wait_for_their_special_workspace() {
-    let mut shell = shell_on_dp1(SHIPPED);
+    let mut shell = shell_on_dp1(FULLSCREEN);
     let hyprland = holding_hyprland();
     let asked = Instant::now();
     shell.message("settings open");
@@ -526,22 +562,36 @@ fn on_hyprland_the_fullscreen_settings_wait_for_their_special_workspace() {
     hyprland.hold(false);
     assert!(until(|| shell.window().is_some()));
     assert!(asked.elapsed() < HALF_A_SECOND, "opened at the answer");
-    assert!(shell.window().unwrap().fullscreen);
+    assert_eq!(shell.window().unwrap().mode, WindowMode::Fullscreen);
     shell.message("settings close");
     let mut desktop = hyprland::desktop().unwrap();
     desktop.monitors[0].special = Some("special:tonish".into());
     hyprland::stand_in(desktop);
     let before = hyprland.asked().len();
     shell.message("settings open");
-    assert!(shell.window().is_some_and(|w| w.fullscreen));
+    assert_eq!(shell.window().map(|w| w.mode), Some(WindowMode::Fullscreen));
     assert_eq!(hyprland.asked().len(), before);
+}
+
+/// Maximized, as they ship, they belong on the workspace shown, beside
+/// the bar they change: the window is made at once, even while Hyprland
+/// holds its answers, and Hyprland is asked nothing.
+#[test]
+fn on_hyprland_the_maximized_settings_open_at_once_where_you_are() {
+    let mut shell = shell_on_dp1(SHIPPED);
+    let hyprland = holding_hyprland();
+    shell.message("settings open");
+    assert_eq!(shell.window().map(|w| w.mode), Some(WindowMode::Maximized));
+    assert_eq!(shell.window_due(), None, "nothing to wait for");
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(hyprland.asked(), Vec::<String>::new());
 }
 
 /// Still filling the monitor, where Hyprland puts them, as without
 /// Hyprland, without waiting out the half second.
 #[test]
 fn a_refusal_opens_the_settings_where_hyprland_puts_them() {
-    let mut shell = shell_on_dp1(SHIPPED);
+    let mut shell = shell_on_dp1(FULLSCREEN);
     hyprland("DP-1", &[]);
     let hyprland = Answering::new(true, &[]);
     hyprland.refuse("tonish");
@@ -550,14 +600,14 @@ fn a_refusal_opens_the_settings_where_hyprland_puts_them() {
     assert!(until(|| shell.window().is_some()));
     assert!(asked.elapsed() < HALF_A_SECOND, "opened at the refusal");
     assert!(toggled(&hyprland));
-    assert!(shell.window().unwrap().fullscreen);
+    assert_eq!(shell.window().unwrap().mode, WindowMode::Fullscreen);
 }
 
 /// A Hyprland that never answers keeps them waiting half a second at the
 /// most, which the shell wakes for.
 #[test]
 fn without_an_answer_the_settings_open_after_half_a_second() {
-    let mut shell = shell_on_dp1(SHIPPED);
+    let mut shell = shell_on_dp1(FULLSCREEN);
     let hyprland = holding_hyprland();
     let asked = Instant::now();
     shell.message("settings open");
@@ -568,7 +618,7 @@ fn without_an_answer_the_settings_open_after_half_a_second() {
     let waiting = shell.window().is_none();
     assert!(waiting || asked.elapsed() >= HALF_A_SECOND, "opened early");
     std::thread::sleep(due.saturating_duration_since(Instant::now()));
-    assert!(shell.window().is_some_and(|w| w.fullscreen));
+    assert_eq!(shell.window().map(|w| w.mode), Some(WindowMode::Fullscreen));
 }
 
 /// Open already on their special workspace, which the user hid, the
@@ -576,7 +626,7 @@ fn without_an_answer_the_settings_open_after_half_a_second() {
 /// them.
 #[test]
 fn settings_open_on_a_hidden_special_workspace_show_it_again() {
-    let mut shell = shell_on_dp1(SHIPPED);
+    let mut shell = shell_on_dp1(FULLSCREEN);
     hyprland("DP-1", &[]);
     let hyprland = Answering::new(true, &[]);
     shell.message("settings open");
@@ -624,7 +674,7 @@ fn windowed_settings_ask_hyprland_for_nothing() {
     hyprland("DP-1", &[]);
     let hyprland = Answering::new(true, &[]);
     shell.message("settings open");
-    assert!(shell.window().is_some_and(|w| !w.fullscreen));
+    assert_eq!(shell.window().map(|w| w.mode), Some(WindowMode::Normal));
     std::thread::sleep(Duration::from_millis(50));
     assert_eq!(hyprland.asked(), Vec::<String>::new());
 }

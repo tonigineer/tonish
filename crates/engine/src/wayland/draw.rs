@@ -50,11 +50,12 @@ impl Engine {
         }
         let waits = match on {
             On::Popup(output) => self.shown(output).and_then(|p| p.waits),
-            On::Surface(..) | On::Window => None,
+            On::Window => self.window.as_ref().and_then(|w| w.maximize),
+            On::Surface(..) => None,
         };
         let animating = self.draw_always || self.app.animating(on);
         // The loop's idle says nothing of what the compositor has applied,
-        // which a popup's grab waits for.
+        // which a popup's grab and the window's maximize wait for.
         let unpaced = self.draw_always && self.app.max_fps(on).is_none() && waits.is_none();
         let px = scale.pixels(size);
         let monitor = name(&self.outs[oi].info).to_owned();
@@ -68,7 +69,8 @@ impl Engine {
         // Before the commit that shows this frame, which takes the request
         // along, whichever thread makes it: requests leave in the order they
         // are made. A popup whose grab waits asks for one at rest too, as
-        // its keyboard's change is applied by the time it comes.
+        // its keyboard's change is applied by the time it comes, and so does
+        // a window that is to ask to be maximized again once it has mapped.
         if (animating || waits.is_some()) && surf.frame_asked.is_none() {
             let ws = surf.role.wl_surface().clone();
             if unpaced {
@@ -282,12 +284,16 @@ impl CompositorHandler for Engine {
         };
         let asked = surf.frame_asked.take();
         let drawn_at = surf.drawn_at;
-        // Before the draw, so that a popup at rest asks for no more frames.
+        // Before the draw, so that a popup or the window at rest asks for no
+        // more frames.
         if let On::Popup(output) = on
             && let Some(p) = self.shown_mut(output)
             && popup::applied(p.waits, asked)
         {
             p.waits = None;
+        }
+        if on == On::Window {
+            self.window_frame(asked);
         }
         let due = self
             .app

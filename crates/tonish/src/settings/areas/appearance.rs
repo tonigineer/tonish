@@ -2,6 +2,7 @@
 //! badges, and how this window's own controls look.
 
 use super::*;
+use crate::config::SettingsWindow;
 use crate::icons::symbols::Symbol;
 use crate::widgets::icon_badge;
 
@@ -27,6 +28,12 @@ const BADGE_STYLES: &[(&str, &str)] = &[
     ("Filled", "filled"),
     ("Outlined", "outlined"),
     ("Symbol", "symbol"),
+];
+
+const WINDOW: &[(&str, &str)] = &[
+    ("Maximized", "maximized"),
+    ("Fullscreen", "fullscreen"),
+    ("Normal", "normal"),
 ];
 
 pub(in crate::settings) const AREA: Area = Area {
@@ -459,13 +466,28 @@ pub(in crate::settings) const AREA: Area = Area {
                 Group {
                     title: "This window",
                     rows: &[Row {
-                        path: "settings.fullscreen",
-                        about: "Open fullscreen, on Hyprland on a special workspace of their own. Escape closes them then.",
+                        path: "settings.window",
+                        about: "Maximized keeps the bar, gaps and border in sight. Fullscreen covers them; Escape closes it.",
                         when: None,
-                        set: |c, v| c.settings.fullscreen = *v == Value::Bool(true),
-                        label: "Fullscreen",
-                        control: Control::Toggle,
-                        get: |c| Value::Bool(c.settings.fullscreen),
+                        set: |c, v| {
+                            c.settings.window = match v.text() {
+                                "fullscreen" => SettingsWindow::Fullscreen,
+                                "normal" => SettingsWindow::Normal,
+                                _ => SettingsWindow::Maximized,
+                            }
+                        },
+                        label: "Opens As",
+                        control: Control::Choice(WINDOW),
+                        get: |c| {
+                            Value::Text(
+                                match c.settings.window {
+                                    SettingsWindow::Maximized => "maximized",
+                                    SettingsWindow::Fullscreen => "fullscreen",
+                                    SettingsWindow::Normal => "normal",
+                                }
+                                .into(),
+                            )
+                        },
                     }],
                 },
                 Group {

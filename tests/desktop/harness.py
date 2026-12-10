@@ -360,13 +360,17 @@ class Desktop:
         home, run = self.dir / "home", self.dir / "run"
         # The shipped settings have tonish set the NZXT devices it finds by
         # their presets, which would write to the cooler of the machine the
-        # tests run on, and open the settings fullscreen, over the bar that
-        # tests click with them open. In changes.luau, which the settings'
-        # window keeps as it writes, rather than in config.luau, which tests
-        # replace and which tonish only writes where there is none.
+        # tests run on, and open the settings maximized, which the tests of
+        # the window's modes ask for themselves: every other test opens them
+        # as a normal window. In changes.luau, which the settings' window
+        # keeps as it writes, rather than in config.luau, which tests
+        # replace and which tonish only writes where there is none. Its
+        # values are plain, as the window writes them: it runs without the
+        # constants, and tonish leaves out a file that fails, and with it
+        # the NZXT's control.
         (home / ".config" / "tonish").mkdir(parents=True)
         (home / ".config" / "tonish" / "changes.luau").write_text(
-            "return { nzxt = { control = false }, settings = { fullscreen = false } }\n"
+            'return { nzxt = { control = false }, settings = { window = "normal" } }\n'
         )
         run.mkdir(mode=0o700)
         keep = ("PATH", "LANG", "USER", "LOGNAME")

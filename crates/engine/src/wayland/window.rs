@@ -5,6 +5,7 @@
 //! comes to, and the monitor whose zoom and scale the window takes.
 
 use std::num::NonZeroU32;
+use std::time::Instant;
 
 use smithay_client_toolkit::delegate_xdg_window;
 use smithay_client_toolkit::reexports::protocols::xdg::foreign::zv2::client::zxdg_exported_v2::{
@@ -20,8 +21,8 @@ use wayland_client::protocol::{wl_output, wl_surface};
 use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
 
 use super::surface::{Role, Surface, Target, namespace};
-use super::{Engine, zoom};
-use crate::app::{On, OutputId, WindowSpec};
+use super::{Engine, popup, zoom};
+use crate::app::{On, OutputId, WindowMode, WindowSpec};
 
 /// The window while it is open.
 pub(super) struct Open {
@@ -41,6 +42,16 @@ pub(super) struct Open {
     told: Option<OutputId>,
     /// The zoom it was last drawn at.
     zoom: f32,
+    /// From when it asked to be maximized, until the callback of a frame
+    /// asked for since comes, when it asks again. Hyprland drops a maximize
+    /// asked before the window maps
+    /// (<https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/protocols/XDGShell.cpp#L313-L327>),
+    /// and a frame callback comes only once the commit that maps it is
+    /// applied. It also swallows the first maximize after a fullscreen
+    /// ends, as the echo it expects from clients
+    /// (<https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/managers/fullscreen/FullscreenController.cpp#L459-L462>).
+    /// Asked again where the first was taken, a window stays as it is.
+    pub(super) maximize: Option<Instant>,
 }
 
 /// The window exported with xdg-foreign, for another client's dialog to
@@ -79,6 +90,22 @@ fn output(entered: &[OutputId], outputs: &[OutputId]) -> Option<OutputId> {
         .find(|o| outputs.contains(o))
         .or(outputs.first())
         .copied()
+}
+
+/// Asks the compositor for `to` in place of `from`. The old state goes
+/// first: xdg-shell keeps maximized and fullscreen apart, and a window
+/// maximized under its fullscreen returns to maximized when that ends.
+fn ask(window: &Window, from: WindowMode, to: WindowMode) {
+    match from {
+        WindowMode::Normal => {}
+        WindowMode::Maximized => window.unset_maximized(),
+        WindowMode::Fullscreen => window.unset_fullscreen(),
+    }
+    match to {
+        WindowMode::Normal => {}
+        WindowMode::Maximized => window.set_maximized(),
+        WindowMode::Fullscreen => window.set_fullscreen(None),
+    }
 }
 
 impl Engine {
@@ -124,11 +151,14 @@ impl Engine {
                 window.set_min_size(Some(spec.least));
                 // Asked only as it changes: each ask is answered with a
                 // configure, which draws the window again.
-                if spec.fullscreen != open.spec.fullscreen {
-                    if spec.fullscreen {
-                        window.set_fullscreen(None);
-                    } else {
-                        window.unset_fullscreen();
+                if spec.mode != open.spec.mode {
+                    ask(window, open.spec.mode, spec.mode);
+                    open.maximize = None;
+                    if spec.mode == WindowMode::Maximized {
+                        open.maximize = Some(Instant::now());
+                        // For the frame callback it waits for, which a
+                        // configure that changes nothing never brings.
+                        redraw = true;
                     }
                 }
             }
@@ -170,14 +200,18 @@ impl Engine {
         window.set_app_id(namespace(spec.name));
         window.set_title(spec.title.clone());
         window.set_min_size(Some(spec.least));
-        if spec.fullscreen {
-            window.set_fullscreen(None);
-        }
+        ask(&window, WindowMode::Normal, spec.mode);
         let fractional = self.fractional(window.wl_surface(), &out.wl);
         let exported = (self.exporter.as_ref())
             .map(|e| Exported(e.export_toplevel(window.wl_surface(), &self.qh, ())));
         window.commit();
-        debug!(name = %spec.name, exported = exported.is_some(), "window opened");
+        debug!(
+            name = %spec.name,
+            mode = ?spec.mode,
+            exported = exported.is_some(),
+            "window opened"
+        );
+        let maximize = (spec.mode == WindowMode::Maximized).then(Instant::now);
         self.window = Some(Open {
             exported,
             surface: Surface::new(Role::Window { window }, fractional),
@@ -186,6 +220,7 @@ impl Engine {
             entered: Vec::new(),
             told: Some(first),
             zoom,
+            maximize,
         });
         self.app.window_entered(first);
         Ok(())
@@ -210,6 +245,23 @@ impl Engine {
         open.entered.retain(|o| *o != id);
         if entered {
             open.entered.push(id);
+        }
+    }
+
+    /// The callback of a frame of the window's, asked for at `asked`, which
+    /// asks to be maximized again once it is the one [`Open::maximize`]
+    /// waits for.
+    pub(super) fn window_frame(&mut self, asked: Option<Instant>) {
+        let Some(open) = &mut self.window else {
+            return;
+        };
+        if open.maximize.is_none() || !popup::applied(open.maximize, asked) {
+            return;
+        }
+        open.maximize = None;
+        if let Role::Window { window } = &open.surface.role {
+            window.set_maximized();
+            debug!("window asks to be maximized");
         }
     }
 
@@ -323,7 +375,7 @@ mod tests {
             title: "settings".into(),
             size: (980, 700),
             least: (420, 360),
-            fullscreen: false,
+            mode: WindowMode::Normal,
         }
     }
 

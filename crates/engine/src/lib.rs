@@ -71,7 +71,7 @@ mod wayland;
 
 pub use app::{
     App, Button, Cursor, Drawn, Key, Layer, On, Output, OutputId, Paint, PopupSpec, Redraw, Reply,
-    Scroll, Side, SurfaceId, SurfaceSpec, WindowSpec,
+    Scroll, Side, SurfaceId, SurfaceSpec, WindowMode, WindowSpec,
 };
 pub use gles::{leave, left_the_gpu_behind};
 // Re-exported, so that a shell builds its surfaces and scenes with exactly

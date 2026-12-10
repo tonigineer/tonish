@@ -202,6 +202,14 @@ pub(super) const TIME_LEFT: [(&str, &str); 6] = [
 pub(super) const DRAINS: [(&str, &str); 3] =
     [("Start", "start"), ("Middle", "middle"), ("End", "end")];
 
+/// The global `SettingsWindow`, as [`ORIENTATION`] is `Orientation`, for
+/// [`SettingsWindow`].
+pub(super) const SETTINGS_WINDOW: [(&str, &str); 3] = [
+    ("Maximized", "maximized"),
+    ("Fullscreen", "fullscreen"),
+    ("Normal", "normal"),
+];
+
 /// The global `Mode`, as [`ORIENTATION`] is `Orientation`, for [`Mode`].
 pub(super) const MODE: [(&str, &str); 3] = [("Auto", "auto"), ("Light", "light"), ("Dark", "dark")];
 
@@ -417,6 +425,7 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     constants(&lua, "Rule", &RULE)?;
     constants(&lua, "TimeLeft", &TIME_LEFT)?;
     constants(&lua, "Drains", &DRAINS)?;
+    constants(&lua, "SettingsWindow", &SETTINGS_WINDOW)?;
     lua.sandbox(true)?;
     lua.set_memory_limit(MEMORY)?;
     let started = Instant::now();
