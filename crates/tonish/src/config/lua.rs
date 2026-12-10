@@ -258,6 +258,11 @@ pub(super) const HOVER_STYLE: [(&str, &str); 3] = [
     ("Outlined", "outlined"),
 ];
 
+/// The global `HoverForm`, as [`ORIENTATION`] is `Orientation`, for
+/// [`HoverForm`].
+pub(super) const HOVER_FORM: [(&str, &str); 3] =
+    [("Line", "line"), ("Card", "card"), ("Pictures", "pictures")];
+
 /// The global `BadgeCorner`, as [`ORIENTATION`] is `Orientation`, for
 /// [`BadgeCorner`].
 pub(super) const BADGE_CORNER: [(&str, &str); 4] = [
@@ -388,11 +393,13 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     lua.globals().set("profile", profile)?;
     constants(&lua, "Orientation", &ORIENTATION)?;
     constants(&lua, "Look", &LOOK)?;
-    // `Shell` among them for a widget's look, which takes the shell's set
-    // or style for it, and which `icons.set` and `icons.style` don't take.
+    // `Shell` among them for a widget's look, which takes the shell's set,
+    // style or form for it, and which `icons.set`, `icons.style` and
+    // `hover.form` don't take.
     let shell = [("Shell", SHELL)];
     constants(&lua, "IconStyle", &[&ICON_STYLE[..], &shell].concat())?;
     constants(&lua, "IconSet", &[&ICON_SET[..], &shell].concat())?;
+    constants(&lua, "HoverForm", &[&HOVER_FORM[..], &shell].concat())?;
     constants(&lua, "HoverStyle", &HOVER_STYLE)?;
     constants(&lua, "BadgeCorner", &BADGE_CORNER)?;
     constants(&lua, "BadgeStyle", &BADGE_STYLE)?;
@@ -524,7 +531,11 @@ pub enum Moved {
 }
 
 /// `hover.layout` said how the old hover was laid out, a column of meters
-/// or a row; `hover.detail` says how much the new one shows. The others
+/// or a row, and `hover.detail`, after it, how much it showed: the one
+/// figure on a line, or a few under a heading, which `hover.form` says as
+/// the line or the card. `hover.detail` comes first, so that a file that
+/// sets both has it win over the older name, as `put` keeps the first
+/// value set. The others
 /// went into a widget's own look: the layout's name's size, its colour,
 /// the OS's logo's colour where it was a colour, and the traffic's font.
 /// The OS keeps `distro` and `own`, which no other widget has, and the
@@ -532,9 +543,16 @@ pub enum Moved {
 /// icons look as `app_icons`.
 pub const RENAMED: &[Renamed] = &[
     Renamed {
+        old: "hover.detail",
+        new: "hover.form",
+        values: &[("detailed", "card"), ("simple", "line")],
+        kept: &[],
+        carried: false,
+    },
+    Renamed {
         old: "hover.layout",
-        new: "hover.detail",
-        values: &[("column", "detailed"), ("row", "simple")],
+        new: "hover.form",
+        values: &[("column", "card"), ("row", "line")],
         kept: &[],
         carried: false,
     },

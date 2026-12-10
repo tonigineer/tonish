@@ -334,7 +334,10 @@ pub struct HoverLook {
     /// In seconds, how long the pointer rests before it shows.
     #[serde(deserialize_with = "hover_delay")]
     pub delay: f32,
-    pub detail: HoverDetail,
+    /// The form of every widget's hover, but for a widget whose look sets
+    /// its own, as [`Config::hover_form`] has it.
+    #[serde(deserialize_with = "hover_form")]
+    pub form: HoverForm,
     pub style: HoverStyle,
     /// Its text, as a share of the bar's.
     #[serde(deserialize_with = "hover_size")]
@@ -357,13 +360,30 @@ pub struct HoverLook {
     pub colors: bool,
 }
 
-/// How much a hover shows: its lead figure on one line, or under a heading
-/// its last minute and a few facts.
+/// The form a hover takes, which every widget gives all three of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum HoverDetail {
-    Simple,
-    Detailed,
+pub enum HoverForm {
+    /// One line, every figure by its name.
+    Line,
+    /// A heading that names the thing, and a few rows of a label and a
+    /// value.
+    Card,
+    /// The card, with pictures where they say more than a number.
+    Pictures,
+}
+
+impl HoverForm {
+    pub const ALL: [HoverForm; 3] = [HoverForm::Line, HoverForm::Card, HoverForm::Pictures];
+
+    /// As the settings write it, under the constant `HoverForm.<name>`.
+    pub fn value(self) -> &'static str {
+        match self {
+            HoverForm::Line => "line",
+            HoverForm::Card => "card",
+            HoverForm::Pictures => "pictures",
+        }
+    }
 }
 
 /// How a hover's badge looks, and how it comes out of the bar.

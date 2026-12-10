@@ -942,7 +942,7 @@ impl Widget for Sound {
     /// The output's volume, then the input's and what plays, told apart by
     /// their pictures and colours as on the panel: a device's name is as
     /// long as its maker likes.
-    fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
+    fn facts(&self, _now: &Zoned) -> Option<super::Facts> {
         use super::hover::{Mark, Tone};
         let Some(Ok(a)) = pulse::audio() else {
             return None;
@@ -957,7 +957,7 @@ impl Widget for Sound {
             }
         };
         let (mark, tone, value) = level(true, Tone::Accent);
-        let mut h = super::Hover::lead(mark, tone, "Output", value);
+        let mut h = super::Facts::lead(mark, tone, "Output", value);
         let (mark, tone, value) = level(false, Tone::Second);
         h = h.fact(mark, tone, "Input", value);
         for f in pulse::faces() {

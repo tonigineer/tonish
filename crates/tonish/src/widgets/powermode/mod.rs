@@ -1041,17 +1041,17 @@ impl Widget for PowerMode {
 
     /// The mode, why performance is held back and who holds a mode, which
     /// the bar shows only by the symbol.
-    fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
+    fn facts(&self, _now: &Zoned) -> Option<super::Facts> {
         use super::hover::{Mark, Tone};
         let Some(s) = self.service() else {
             let mark = Mark::Symbol(Symbol::GaugeOff);
-            return Some(super::Hover::lead(mark, Tone::Faint, "Power mode", "none"));
+            return Some(super::Facts::lead(mark, Tone::Faint, "Power mode", "none"));
         };
         let (symbol, title) = match s.active {
             Some(mode) => (mode.symbol(), mode.title()),
             None => (Symbol::Gauge, "unknown"),
         };
-        let mut h = super::Hover::lead(Mark::Symbol(symbol), Tone::Accent, "Power mode", title);
+        let mut h = super::Facts::lead(Mark::Symbol(symbol), Tone::Accent, "Power mode", title);
         if s.active == Some(Mode::Performance) && !s.degraded.is_empty() {
             let mark = Mark::Symbol(Symbol::Bolt);
             h = h.fact(mark, Tone::Alert, "Held back", held_back(&s.degraded));

@@ -24,9 +24,10 @@ use std::time::Duration;
 use jiff::Zoned;
 use renderer::{Point, Rgba, Scene, Window};
 
-use super::{Fit, Pen, Pressed, Widget};
+use super::hover::{Mark, Tone};
+use super::{Card, Fit, Line, Pen, Pressed, Widget};
 use crate::config::{self, LauncherPosition, LauncherRoom};
-use crate::icons::symbols::Symbols;
+use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
 use crate::theme::Theme;
 pub use command::{Act, With};
@@ -296,20 +297,49 @@ impl Widget for Launcher {
         NAME
     }
 
-    fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
-        use super::hover::{Mark, Tone};
-        use crate::icons::symbols::Symbol;
-        // What the field takes, by the signs that start each mode.
+    /// What its field finds, and the signs that start its other modes.
+    fn hover_line(&self, _now: &Zoned) -> Option<Line> {
         Some(
-            super::Hover::lead(
-                Mark::Symbol(Symbol::Search),
-                Tone::Accent,
-                "Launcher",
-                "apps",
-            )
-            .fact(Mark::Sign("!"), Tone::Second, "run a command", "")
-            .fact(Mark::Sign(":"), Tone::Alert, "tonish's command line", ""),
+            Line::new()
+                .figure(
+                    Mark::Symbol(Symbol::Search),
+                    Tone::Accent,
+                    "",
+                    "Find an app",
+                )
+                .figure(None, Tone::Second, "Start with", "! or :"),
         )
+    }
+
+    /// What its field finds, and what each sign that starts a mode runs.
+    fn hover_card(&self, _now: &Zoned) -> Option<Card> {
+        Some(
+            Card::new("Launcher")
+                .aside("click to open")
+                .row(
+                    Mark::Symbol(Symbol::Search),
+                    Tone::Accent,
+                    "Type",
+                    "find an app",
+                )
+                .row(
+                    Mark::Sign("!"),
+                    Tone::Second,
+                    "Start with !",
+                    "run a command",
+                )
+                .row(
+                    Mark::Sign(":"),
+                    Tone::Alert,
+                    "Start with :",
+                    "tonish's commands",
+                ),
+        )
+    }
+
+    /// None: a press opens its field, which says the rest.
+    fn hover_pictures(&self, _now: &Zoned) -> Option<Card> {
+        None
     }
 
     /// The glass's, or none without it, however far the field has opened:

@@ -225,11 +225,12 @@ impl Shell {
                 continue;
             }
             let announced = self.announced.is_some_and(|a| a.card == p.id());
+            let form = m.config.hover_form(name);
             let h = m.widget(p.spec.parent.1, name).and_then(|w| {
                 if announced {
-                    w.announcement(&now)
+                    w.announcement(&now, form)
                 } else {
-                    w.hover(&now)
+                    w.hover(&now, form)
                 }
             });
             if let Some(h) = h {

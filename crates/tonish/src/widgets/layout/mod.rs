@@ -18,8 +18,8 @@ use jiff::Zoned;
 use renderer::{Point, Scene};
 
 use super::hover::{Mark, Tone};
-use super::{Align, Fit, Hover, Pen, Widget};
-use crate::config;
+use super::{Align, Card, Fit, Hover, Line, Pen, Widget};
+use crate::config::{self, HoverForm};
 use crate::fonts::{Family, Fonts};
 use crate::hyprland::{self, Columns, short};
 use crate::icons::symbols::{Symbol, Symbols};
@@ -78,28 +78,68 @@ struct Shown {
 }
 
 impl Shown {
-    fn hover(self) -> Hover {
-        let mark = Mark::Symbol(symbol(&self.layout));
-        let h = Hover::lead(mark, Tone::Accent, "Layout", self.layout)
-            .fact(Mark::Dot, Tone::Second, "Workspace", self.workspace)
-            .fact(
-                Mark::Dot,
-                Tone::Second,
-                "Windows",
-                format!("{} tiled", self.tiled),
-            );
-        match self.columns {
-            Some(c) => {
-                let (label, value) = match c.shown {
-                    1 => ("Column", format!("{} of {}", c.first + 1, c.count)),
-                    n => (
-                        "Columns",
-                        format!("{}–{} of {}", c.first + 1, c.first + n, c.count),
-                    ),
-                };
-                h.fact(Mark::Dot, Tone::Second, label, value)
-            }
-            None => h,
+    fn mark(&self) -> Mark {
+        Mark::Symbol(symbol(&self.layout))
+    }
+
+    fn title(&self) -> String {
+        format!("Workspace {}", self.workspace)
+    }
+
+    fn windows(&self) -> String {
+        format!("{} tiled", self.tiled)
+    }
+
+    /// The columns in view, where some are out of view, by their label and
+    /// their value: "Columns", "2–3 of 4".
+    fn columns(&self) -> Option<(&'static str, String)> {
+        let c = self.columns?;
+        Some(match c.shown {
+            1 => ("Column", format!("{} of {}", c.first + 1, c.count)),
+            n => (
+                "Columns",
+                format!("{}–{} of {}", c.first + 1, c.first + n, c.count),
+            ),
+        })
+    }
+
+    fn line(&self) -> Line {
+        let line = Line::new().figure(self.mark(), Tone::Accent, "Workspace", &self.workspace);
+        let line = match self.columns() {
+            Some((label, value)) => line.figure(None, Tone::Second, label, value),
+            None => line,
+        };
+        line.figure(None, Tone::Second, "Windows", self.tiled.to_string())
+    }
+
+    fn card(&self) -> Card {
+        let card = Card::new(self.title()).aside(&self.layout).row(
+            Mark::Dot,
+            Tone::Second,
+            "Windows",
+            self.windows(),
+        );
+        match self.columns() {
+            Some((label, value)) => card.row(self.mark(), Tone::Accent, label, value),
+            None => card,
+        }
+    }
+
+    /// Where it scrolls, its columns as a strip, those in view lit.
+    fn pictures(&self) -> Card {
+        let card = Card::new(self.title()).aside(&self.layout);
+        let card = match self.columns {
+            Some(c) => card.strip(c.count, c.first..c.first + c.shown, Tone::Accent),
+            None => card,
+        };
+        card.row(Mark::Dot, Tone::Second, "Windows", self.windows())
+    }
+
+    fn hover(&self, form: HoverForm) -> Hover {
+        match form {
+            HoverForm::Line => Hover::Line(self.line()),
+            HoverForm::Card => Hover::Card(self.card()),
+            HoverForm::Pictures => Hover::Pictures(self.pictures()),
         }
     }
 }
@@ -245,18 +285,33 @@ impl Widget for Layout {
         None
     }
 
-    fn hover(&self, _now: &Zoned) -> Option<Hover> {
-        self.shown().map(Shown::hover)
+    fn hover_line(&self, _now: &Zoned) -> Option<Line> {
+        self.shown().map(|s| s.line())
     }
 
-    /// From the layout before the change to the one shown now.
-    fn announcement(&self, _now: &Zoned) -> Option<Hover> {
+    fn hover_card(&self, _now: &Zoned) -> Option<Card> {
+        self.shown().map(|s| s.card())
+    }
+
+    fn hover_pictures(&self, _now: &Zoned) -> Option<Card> {
+        self.shown().map(|s| s.pictures())
+    }
+
+    /// From the layout before the change to the one shown now: on the
+    /// line, the two layouts alone, and on a card, in its aside.
+    fn announcement(&self, _now: &Zoned, form: HoverForm) -> Option<Hover> {
         let s = self.shown()?;
-        let was = self.was.borrow().clone().filter(|was| *was != s.layout);
-        let h = s.hover();
-        Some(match was {
-            Some(was) => h.from(Mark::Symbol(symbol(&was)), was),
-            None => h,
+        let Some(was) = self.was.borrow().clone().filter(|was| *was != s.layout) else {
+            return Some(s.hover(form));
+        };
+        Some(match s.hover(form) {
+            Hover::Line(_) => Hover::Line(
+                Line::new()
+                    .figure(s.mark(), Tone::Accent, "", &s.layout)
+                    .from(Mark::Symbol(symbol(&was)), was),
+            ),
+            Hover::Card(c) => Hover::Card(c.from(was)),
+            Hover::Pictures(c) => Hover::Pictures(c.from(was)),
         })
     }
 }
@@ -266,7 +321,7 @@ mod tests {
     use renderer::Rgba;
 
     use super::*;
-    use crate::config::Config;
+    use crate::config::{Config, HoverForm};
     use crate::hyprland::{Client, Desktop};
     use crate::icons::symbols::{Drawn, drawn};
     use crate::testing::with_pen;
@@ -431,68 +486,111 @@ mod tests {
         assert_eq!(l.length(), 0.0);
         let (icons, texts, _) = drawing(&l);
         assert!(icons.is_empty() && texts.is_empty());
-        assert!(l.hover(&Zoned::now()).is_none());
+        let none =
+            |l: &Layout| (HoverForm::ALL.iter()).all(|&f| l.hover(&Zoned::now(), f).is_none());
+        assert!(none(&l));
         assert_eq!(l.show(&Zoned::now()), "no Hyprland");
         showing("", &SIDE_BY_SIDE);
         assert_eq!(l.length(), 0.0);
-        assert!(l.hover(&Zoned::now()).is_none());
+        assert!(none(&l));
     }
 
     // ── Its hover ────────────────────────────────────────────────────────────
 
-    /// The tiled ones alone, and a special workspace shown over the
-    /// monitor's by its name without "special:".
+    /// What it changed from, where it did, whatever the form.
+    fn before(h: &Hover) -> Option<&str> {
+        match h {
+            Hover::Line(l) => l.before(),
+            Hover::Card(c) | Hover::Pictures(c) => c.before(),
+        }
+    }
+
+    /// Headed by the workspace, the layout aside, over its tiled windows;
+    /// a special workspace shown over the monitor's by its name without
+    /// "special:".
     #[test]
-    fn its_hover_gives_the_layout_the_workspace_and_its_windows() {
+    fn its_hover_gives_the_workspace_the_layout_and_its_windows() {
         showing("scrolling", &SIDE_BY_SIDE);
         let l = widget(&Config::default());
-        let hover = l.hover(&Zoned::now()).unwrap();
-        let want = [
-            ("Layout", "scrolling"),
-            ("Workspace", "2"),
-            ("Windows", "2 tiled"),
-        ];
-        assert_eq!(hover.figures(), want);
+        let now = Zoned::now();
+        let card = l.hover_card(&now).unwrap();
+        assert_eq!(card.heading(), ("Workspace 2", "scrolling"));
+        assert_eq!(card.rows(), [("Windows", "2 tiled")]);
+        let line = l.hover_line(&now).unwrap();
+        assert_eq!(line.figures(), [("Workspace", "2"), ("Windows", "2")]);
         let mut d = hyprland::desktop().unwrap();
         d.monitors[0].special = Some("special:scratchpad".into());
         hyprland::stand_in(d);
-        let hover = l.hover(&Zoned::now()).unwrap();
-        assert_eq!(hover.figures()[1], ("Workspace", "scratchpad"));
-        assert_eq!(hover.figures()[2], ("Windows", "1 tiled"));
+        let card = l.hover_card(&now).unwrap();
+        assert_eq!(card.heading().0, "Workspace scratchpad");
+        assert_eq!(card.rows(), [("Windows", "1 tiled")]);
     }
 
-    /// While the pointer rests on it, the plain hover, and as the shell
-    /// announces a change, from and to; but from the layout it shows, from
-    /// nothing.
+    /// In every form, while the pointer rests on it, the plain hover, and
+    /// as the shell announces a change, from and to: on the line, the two
+    /// layouts alone, and on a card, in its aside; but from the layout it
+    /// shows, from nothing.
     #[test]
-    fn its_announcement_says_the_layout_it_changed_from() {
+    fn the_layout_s_announcement_says_what_it_changed_from_in_every_form() {
         showing("master", &SIDE_BY_SIDE);
         let l = widget(&Config::default());
         let now = Zoned::now();
-        assert_eq!(l.announcement(&now).unwrap().before(), None);
+        for form in HoverForm::ALL {
+            assert_eq!(before(&l.announcement(&now, form).unwrap()), None);
+        }
         l.changed_from("scrolling");
-        let announced = l.announcement(&now).unwrap();
-        assert_eq!(announced.before(), Some("scrolling"));
-        assert_eq!(announced.figures()[0], ("Layout", "master"));
-        assert_eq!(l.hover(&now).unwrap().before(), None);
+        for form in HoverForm::ALL {
+            let announced = l.announcement(&now, form).unwrap();
+            assert_eq!(before(&announced), Some("scrolling"), "{form:?}");
+            match announced {
+                Hover::Line(line) => assert_eq!(line.figures(), [("", "master")]),
+                Hover::Card(c) | Hover::Pictures(c) => assert_eq!(c.heading().1, "master"),
+            }
+            assert_eq!(before(&l.hover(&now, form).unwrap()), None, "{form:?}");
+        }
         l.changed_from("master");
-        assert_eq!(l.announcement(&now).unwrap().before(), None);
+        for form in HoverForm::ALL {
+            assert_eq!(before(&l.announcement(&now, form).unwrap()), None);
+        }
     }
 
-    /// With columns out of view, which columns are in view; and with one,
-    /// that column.
+    /// With columns out of view, which columns are in view, on the line
+    /// and on the card; and with one, that column.
     #[test]
     fn the_hover_says_which_columns_are_in_view() {
         let l = widget(&Config::default());
+        let now = Zoned::now();
         let fact = |columns: &[f32]| {
             showing("scrolling", columns);
-            let hover = l.hover(&Zoned::now()).unwrap();
-            (hover.figures().get(3)).map(|&(label, value)| format!("{label} {value}"))
+            let card = l.hover_card(&now).unwrap();
+            let line = l.hover_line(&now).unwrap();
+            let on_card = (card.rows().get(1)).map(|&(label, value)| format!("{label} {value}"));
+            let on_line = (line.figures().get(1)).map(|&(label, value)| format!("{label} {value}"));
+            assert_eq!(on_card.is_some(), line.figures().len() == 3);
+            assert!(on_line.is_some());
+            on_card.inspect(|c| assert_eq!(Some(c), on_line.as_ref()))
         };
         assert_eq!(fact(&FOUR).as_deref(), Some("Columns 2–3 of 4"));
         let one = fact(&[-1920.0, 0.0, 1920.0]);
         assert_eq!(one.as_deref(), Some("Column 2 of 3"));
         assert_eq!(fact(&SIDE_BY_SIDE), None);
+    }
+
+    /// Where it scrolls, a column of the strip for each, those in view
+    /// lit, over its windows; where it doesn't, its windows alone.
+    #[test]
+    fn the_layout_s_pictures_strip_its_columns_only_where_it_scrolls() {
+        let l = widget(&Config::default());
+        let now = Zoned::now();
+        showing("scrolling", &FOUR);
+        let card = l.hover_pictures(&now).unwrap();
+        assert_eq!(card.kinds(), ["strip", "row"]);
+        assert_eq!(card.strip_shown(), Some((4, 1..3)));
+        assert_eq!(card.heading(), ("Workspace 2", "scrolling"));
+        showing("scrolling", &SIDE_BY_SIDE);
+        let card = l.hover_pictures(&now).unwrap();
+        assert_eq!(card.kinds(), ["row"]);
+        assert_eq!(card.strip_shown(), None);
     }
 
     // ── Its size and colours ─────────────────────────────────────────────────

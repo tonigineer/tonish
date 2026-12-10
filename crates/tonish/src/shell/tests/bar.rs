@@ -160,6 +160,44 @@ fn a_click_on_the_clock_opens_its_panel_in_its_hover_s_place() {
     assert_eq!(y0, 44.0);
 }
 
+/// The clock's own `look.hover` over the shell's `hover.form`: a line
+/// under the shell's card is as deep as the shell's line, and shallower
+/// than its card.
+#[test]
+fn resting_on_the_clock_shows_its_hover_in_its_own_form_over_the_shell_s() {
+    let depth = |source: &str| {
+        let mut shell = shell_on_dp1(source);
+        rested_on_clock(&mut shell);
+        play(&mut shell, 1.0);
+        let (_, y0, _, y1) = card_rect(&shell);
+        y1 - y0
+    };
+    let line = depth("return { hover = { form = HoverForm.Line } }");
+    let card = depth("return { hover = { form = HoverForm.Card } }");
+    let own = depth(
+        "return { hover = { form = HoverForm.Card }, \
+         clock = { look = { hover = HoverForm.Line } } }",
+    );
+    assert_eq!(own, line);
+    assert!(line < card, "{line} {card}");
+}
+
+/// A widget with nothing in the form asked for shows no hover: the
+/// launcher has no pictures, though it has a card.
+#[test]
+fn resting_on_a_widget_without_its_form_shows_nothing() {
+    let is_launcher = |c: &Component| matches!(c, Component::Launcher(_));
+    for (form, shows) in [("Pictures", false), ("Card", true)] {
+        let mut shell = shell_on_dp1(&format!(
+            "return {{ widgets = {{ left = {{}}, center = {{}}, right = {{ \"launcher\" }} }}, \
+             launcher = {{ look = {{ hover = HoverForm.{form} }} }} }}"
+        ));
+        let (at, _) = placed(&shell, is_launcher).unwrap();
+        shell.moved(bar(), at);
+        assert_eq!(shell.resting.is_some(), shows, "{form}");
+    }
+}
+
 #[test]
 fn without_a_hover_resting_on_the_clock_shows_nothing() {
     let mut shell = shell_on_dp1("return { clock = { hover = \"\" } }");

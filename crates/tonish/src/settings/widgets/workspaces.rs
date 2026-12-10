@@ -111,7 +111,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
             },
         ],
     },
-    look_group!(workspaces),
+    look_group!(workspaces, without hover),
     Group {
         title: group::PANEL,
         rows: &[Row {

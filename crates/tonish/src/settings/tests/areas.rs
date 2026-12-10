@@ -117,11 +117,13 @@ fn every_widget_s_groups_come_in_one_order() {
     assert_eq!(widgets, KINDS.len() - 2);
 }
 
-/// Its colour, its scale, its font and its icons, alike in every widget's
-/// part, right after what it shows on the bar, past the previews across
-/// the part's top where it has them.
+/// Its colour, its scale, its font, its icons and its hover's form, alike
+/// in every widget's part, right after what it shows on the bar, past the
+/// previews across the part's top where it has them; but no form for the
+/// widgets that have no hover, whose form would set nothing.
 #[test]
 fn every_widget_s_part_has_the_look_group_second() {
+    const WITHOUT_HOVER: [&str; 3] = ["tray", "power", "workspaces"];
     for kind in KINDS.iter().filter(|k| k.name != SPACER) {
         let w = kind.name;
         let (a, p) = part_of(w).unwrap();
@@ -139,19 +141,22 @@ fn every_widget_s_part_has_the_look_group_second() {
             assert_eq!(titles, [group::ON_THE_BAR, group::LOOK], "{w}");
             &groups[1]
         };
+        let hover = !WITHOUT_HOVER.contains(&w);
         let paths: Vec<_> = look.rows.iter().map(|r| r.path).collect();
-        let want = [
+        let mut want = vec![
             "color",
             "scale",
             "font.family",
             "font.weight",
             "icons.set",
             "icons.style",
-        ]
-        .map(|p| format!("{w}.look.{p}"));
+        ];
+        want.extend(hover.then_some("hover"));
+        let want: Vec<_> = want.iter().map(|p| format!("{w}.look.{p}")).collect();
         assert_eq!(paths, want, "{w}");
         let labels: Vec<_> = look.rows.iter().map(|r| r.label).collect();
-        let want = ["Colour", "Scale", "Font", "Weight", "Icons", "Style"];
+        let mut want = vec!["Colour", "Scale", "Font", "Weight", "Icons", "Style"];
+        want.extend(hover.then_some("Hover"));
         assert_eq!(labels, want, "{w}");
     }
 }

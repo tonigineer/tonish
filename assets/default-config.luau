@@ -310,12 +310,15 @@ local settings: Settings = {
         -- panel, as `font` above does for all: "" and 0 keep the shell's.
         -- `icons` draws its icons in a set and a style of their own, as
         -- `icons` below does for all: IconSet.Shell and IconStyle.Shell
-        -- keep the shell's.
+        -- keep the shell's. `hover` gives its hover a form of its own, as
+        -- `hover.form` below does for all: HoverForm.Shell keeps the
+        -- shell's.
         look = {
             color = "scheme",
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- On the bar.
@@ -354,6 +357,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- An icon's name in your icon theme, such as "archlinux-logo", or ""
@@ -383,6 +387,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- The volume as a figure after the speaker on the bar.
@@ -535,6 +540,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- Its monitor's level as a figure after the sun on the bar.
@@ -559,6 +565,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- How each app's icon looks: TrayLook.Logos, the app's logo drawn in
@@ -660,6 +667,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- The connection's name after its picture, on a bar along the top
@@ -689,6 +697,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- How the bar shows how many packages have updates:
@@ -811,6 +820,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- tonish shows the desktop's notifications. While another program,
@@ -944,6 +954,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- The connected device's name after the rune, on a bar along the
@@ -973,6 +984,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- The menu's entries, in the order it lists them: "lock",
@@ -1037,6 +1049,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
     },
 
@@ -1065,6 +1078,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- Seconds between two readings of the Kraken, from 0.5 to 10, and of
@@ -1170,6 +1184,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- The power mode power-profiles-daemon holds while it is on:
@@ -1242,6 +1257,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- What marks a workspace: "dots", "names" or "apps", each in the
@@ -1308,6 +1324,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- The layout's name after its picture, on a bar along the top or
@@ -1404,6 +1421,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "monospace", weight = 600 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- On the bar, a histogram of the last `seconds`, 4 to 30, upload
@@ -1498,6 +1516,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- How many seconds the panel's graph spans as it opens, 20 to
@@ -1528,6 +1547,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
         duration = 60,
         sample = 1,
@@ -1565,6 +1585,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
         duration = 60,
         sample = 1,
@@ -1588,6 +1609,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- Whether it shows its icon on the bar. Without it, it takes no room
@@ -1820,12 +1842,15 @@ local settings: Settings = {
         -- 0 to 3.
         delay = 0.5,
 
-        -- "detailed" shows its lead figure under a heading, with its last
-        -- minute where the widget keeps one, and a few facts under it;
-        -- "simple" the lead figure alone on one line, with its last minute
-        -- or the next figure. Its old name, layout, is still read:
-        -- "column" for "detailed", "row" for "simple".
-        detail = "detailed",
+        -- The form every widget's hover takes, unless the widget's own
+        -- `look.hover` sets another: HoverForm.Line, one line naming each
+        -- figure; HoverForm.Card, a heading that names the thing, with a
+        -- few rows of a label and a value under it; or HoverForm.Pictures,
+        -- the card with pictures where they say more than a number, such as
+        -- meters, the last minute and the month. Its old names are still
+        -- read: detail "simple" and layout "row" for HoverForm.Line, detail
+        -- "detailed" and layout "column" for HoverForm.Card.
+        form = HoverForm.Card,
 
         -- How the badge looks: HoverStyle.Drop, in the bar's colour,
         -- swelling out of the bar as a panel does; HoverStyle.Underlined,

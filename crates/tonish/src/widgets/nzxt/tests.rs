@@ -198,7 +198,7 @@ fn a_new_mode_s_colour_glides_in() {
 fn the_hover_names_the_preset_and_the_game_mode() {
     let w = widget();
     let figures = || {
-        let hover = w.hover(&Zoned::now()).unwrap();
+        let hover = w.facts(&Zoned::now()).unwrap();
         (hover.figures().into_iter())
             .map(|(l, v)| (l.to_owned(), v.to_owned()))
             .collect::<Vec<_>>()
@@ -498,6 +498,6 @@ fn with_the_presets_off_the_panel_and_the_hover_say_so() {
         &w,
         "The devices keep what they were last set"
     ));
-    let hover = w.hover(&Zoned::now()).unwrap();
+    let hover = w.facts(&Zoned::now()).unwrap();
     assert_eq!(hover.figures().last(), Some(&("Preset", "Off")));
 }

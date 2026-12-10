@@ -82,7 +82,7 @@ fn the_hover_follows_the_readings_and_grows_to_them() {
     assert_eq!(top_now, top, "hanging from the bar");
     assert!(bottom_now > bottom + 20.0, "{bottom} to {bottom_now}");
     let hover = (shell.monitors[&OutputId(1)].widget(panel_surface_id(), NAME))
-        .and_then(|w| w.hover(&jiff::Zoned::now()))
+        .and_then(|w| w.facts(&jiff::Zoned::now()))
         .unwrap();
     assert_eq!(hover.figures()[0], ("Liquid", "31.5 °C"));
 }

@@ -91,6 +91,18 @@ pub(super) fn orientation<'de, D: Deserializer<'de>>(d: D) -> Result<Orientation
     })
 }
 
+/// As for `orientation`; and `HoverForm.Shell`, which a widget's look takes
+/// for this one, is none of them here, where there is no other to follow.
+pub(super) fn hover_form<'de, D: Deserializer<'de>>(d: D) -> Result<HoverForm, D::Error> {
+    HoverForm::deserialize(d).map_err(|_| {
+        let known: Vec<_> = (HOVER_FORM.iter())
+            .map(|(c, _)| format!("HoverForm.{c}"))
+            .collect();
+        let (last, rest) = known.split_last().expect("there are forms");
+        D::Error::custom(format!("form takes {} or {last}", rest.join(", ")))
+    })
+}
+
 /// The settings that are one number, each with the check that its error
 /// names it by, as the script spells it, which is not always the field's
 /// name.

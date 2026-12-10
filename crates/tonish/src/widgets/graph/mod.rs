@@ -635,25 +635,14 @@ pub(crate) fn columns(
     base: Rgba,
     size: f32,
 ) {
-    if values.iter().flatten().count() < 2 {
+    let Some((highs, step)) = hover_stretches(values, taken, p1.x - p0.x, size, f32::max) else {
         return;
-    }
-    let room = (p1.x - p0.x).max(0.0);
-    let fit = ((room / grown(size, STEP)) as usize).min(HOVER_COLUMNS);
-    let stretches = Stretches::new(values.len(), taken, fit);
-    let highs: Vec<Option<f32>> = (0..stretches.count)
-        .map(|k| {
-            (values[stretches.readings(k)].iter().flatten())
-                .copied()
-                .reduce(f32::max)
-        })
-        .collect();
+    };
     scene.push(rect(p0.x, p1.y - 1.0, p1.x - p0.x, 1.0, base));
     let peak = highs.iter().flatten().copied().fold(0.0, f32::max);
     if peak <= 0.0 {
         return;
     }
-    let step = room / stretches.count as f32;
     let (w, round) = (step * WIDTH, grown(size, ROUND));
     for (k, high) in highs.into_iter().enumerate() {
         let h = (p1.y - p0.y) * high.unwrap_or(0.0) / peak;
@@ -662,6 +651,71 @@ pub(crate) fn columns(
             scene.push(column([x, p1.y - h], [w, h], round, color));
         }
     }
+}
+
+/// As [`columns`], for pairs on one scale, as the traffic's panel draws its
+/// upload and download: the first in `colors[0]` rising from a middle line
+/// in `base` across `rect`, the second in `colors[1]` hanging from it, the
+/// highest of either reaching its edge.
+pub(crate) fn mirrored_columns(
+    scene: &mut Scene,
+    (pairs, taken): (&[Option<(f32, f32)>], u64),
+    [p0, p1]: [Point; 2],
+    colors: [Rgba; 2],
+    base: Rgba,
+    size: f32,
+) {
+    let most = |p: (f32, f32), q: (f32, f32)| (p.0.max(q.0), p.1.max(q.1));
+    let Some((highs, step)) = hover_stretches(pairs, taken, p1.x - p0.x, size, most) else {
+        return;
+    };
+    let (middle, half) = ((p0.y + p1.y) / 2.0, (p1.y - p0.y) / 2.0);
+    scene.push(rect(p0.x, middle - 0.5, p1.x - p0.x, 1.0, base));
+    let peak = (highs.iter().flatten()).fold(0.0, |m: f32, &(a, b)| m.max(a).max(b));
+    if peak <= 0.0 {
+        return;
+    }
+    let (w, round) = (step * WIDTH, grown(size, ROUND));
+    for (k, high) in highs.into_iter().enumerate() {
+        let Some((a, b)) = high else {
+            continue;
+        };
+        let x = p0.x + k as f32 * step + (step - w) / 2.0;
+        let (up, down) = ((half - 0.5) * a / peak, (half - 0.5) * b / peak);
+        if up > 0.0 {
+            scene.push(column([x, middle - 0.5 - up], [w, up], round, colors[0]));
+        }
+        if down > 0.0 {
+            scene.push(column([x, middle + 0.5], [w, down], round, colors[1]));
+        }
+    }
+}
+
+/// The highest of `values`, each joined by `most`, in each of as many
+/// stretches of them as fit across `room` at the hover's text `size`, the
+/// newest the `taken`th counted, and the step from one to the next; none
+/// for fewer than two readings, which make no columns.
+fn hover_stretches<T: Copy>(
+    values: &[Option<T>],
+    taken: u64,
+    room: f32,
+    size: f32,
+    most: impl Fn(T, T) -> T,
+) -> Option<(Vec<Option<T>>, f32)> {
+    if values.iter().flatten().count() < 2 {
+        return None;
+    }
+    let room = room.max(0.0);
+    let fit = ((room / grown(size, STEP)) as usize).min(HOVER_COLUMNS);
+    let stretches = Stretches::new(values.len(), taken, fit);
+    let highs = (0..stretches.count)
+        .map(|k| {
+            (values[stretches.readings(k)].iter().flatten())
+                .copied()
+                .reduce(&most)
+        })
+        .collect();
+    Some((highs, room / stretches.count as f32))
 }
 
 /// Every how many seconds a graph that spans `span` marks its times, with

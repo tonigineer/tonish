@@ -67,9 +67,10 @@ impl Shell {
         let on = at
             .and_then(|at| self.widget_at(output, surface, at))
             .filter(|(name, ..)| {
-                (self.monitor(output))
-                    .and_then(|m| m.widget(surface, name))
-                    .is_some_and(|w| w.hover(&now).is_some())
+                (self.monitor(output)).is_some_and(|m| {
+                    let form = m.config.hover_form(name);
+                    (m.widget(surface, name)).is_some_and(|w| w.hover(&now, form).is_some())
+                })
             });
         match on {
             Some((name, _, at)) => match &mut self.resting {
@@ -158,10 +159,10 @@ impl Shell {
             return;
         }
         let now = Zoned::now();
-        let Some(hover) = (self.monitor(r.at.output))
-            .and_then(|m| m.widget(r.at.surface, r.name))
-            .and_then(|w| w.hover(&now))
-        else {
+        let Some(hover) = (self.monitor(r.at.output)).and_then(|m| {
+            let form = m.config.hover_form(r.name);
+            (m.widget(r.at.surface, r.name)).and_then(|w| w.hover(&now, form))
+        }) else {
             return;
         };
         let under = Spot {
@@ -197,7 +198,7 @@ impl Shell {
         self.fonts.choose(&font);
         // In the widget's font, which it is drawn in.
         let size = (Own::of(name, c)).measure(&mut self.fonts, |fonts| {
-            crate::widgets::hover::size(hover, fonts, em, &look)
+            crate::widgets::hover::size(hover, fonts, em)
         });
         Some((size, look))
     }
@@ -213,15 +214,16 @@ impl Shell {
         let (output, surface) = p.spec.parent;
         let announced = self.announced.is_some_and(|a| a.card == p.id());
         let now = Zoned::now();
-        let hover = (self.monitor(output))
-            .and_then(|m| m.widget(surface, name))
-            .and_then(|w| {
+        let hover = (self.monitor(output)).and_then(|m| {
+            let form = m.config.hover_form(name);
+            (m.widget(surface, name)).and_then(|w| {
                 if announced {
-                    w.announcement(&now)
+                    w.announcement(&now, form)
                 } else {
-                    w.hover(&now)
+                    w.hover(&now, form)
                 }
-            });
+            })
+        });
         let size = hover.and_then(|h| self.hover_size(output, name, &h));
         if let (Some((size, _)), Some(p)) = (size, &mut self.popup)
             && p.size != size
@@ -256,10 +258,10 @@ impl Shell {
             return;
         };
         let now = Zoned::now();
-        let Some(hover) = (self.monitor(output))
-            .and_then(|m| m.widget(at.surface, name))
-            .and_then(|w| w.announcement(&now))
-        else {
+        let Some(hover) = (self.monitor(output)).and_then(|m| {
+            let form = m.config.hover_form(name);
+            (m.widget(at.surface, name)).and_then(|w| w.announcement(&now, form))
+        }) else {
             return;
         };
         if let Some(card) = self.hang_widget_hover(name, &hover, at) {

@@ -469,19 +469,20 @@ mod tests {
     /// the settings to name as wrong.
     #[test]
     fn a_setting_by_its_old_name_is_read_by_its_new_one() {
+        let form = |c: &Changes| c.0.get("hover.form").cloned();
         let c = Changes::parse("return { hover = { layout = \"row\" } }").unwrap();
-        assert_eq!(c.0.get("hover.detail"), Some(&Value::Text("simple".into())));
+        assert_eq!(form(&c), Some(Value::Text("line".into())));
         assert!(!c.sets("hover.layout"));
         assert!(!c.luau().contains("layout"), "{}", c.luau());
+        let c = Changes::parse("return { hover = { detail = \"simple\" } }").unwrap();
+        assert_eq!(form(&c), Some(Value::Text("line".into())));
+        assert!(!c.sets("hover.detail"));
         let both = "return { hover = { layout = \"row\", detail = \"detailed\" } }";
         let c = Changes::parse(both).unwrap();
-        assert_eq!(
-            c.0.get("hover.detail"),
-            Some(&Value::Text("detailed".into()))
-        );
-        assert!(!c.sets("hover.layout"));
+        assert_eq!(form(&c), Some(Value::Text("card".into())));
+        assert!(!c.sets("hover.layout") && !c.sets("hover.detail"));
         let wrong = Changes::parse("return { hover = { layout = \"grid\" } }").unwrap();
-        assert!(wrong.sets("hover.layout") && !wrong.sets("hover.detail"));
+        assert!(wrong.sets("hover.layout") && !wrong.sets("hover.form"));
     }
 
     /// Into a widget's look, under another section too, as the tray's old

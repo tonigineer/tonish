@@ -1,7 +1,7 @@
 //! The controls on the rows, and what a press on each sets.
 
 use super::*;
-use crate::config::{BadgeCorner, BadgeStyle, HoverStyle, MeterStyle};
+use crate::config::{BadgeCorner, BadgeStyle, HoverForm, HoverStyle, MeterStyle};
 use crate::icons::sets::IconSet;
 use crate::icons::symbols::{Drawn, IconStyle};
 use crate::settings::picker::{picker_height, picker_width};
@@ -79,6 +79,56 @@ fn the_opens_as_row_sets_each_way_the_window_opens() {
         (r.set)(&mut config, &value);
         assert_eq!(config.settings.window, window);
         assert_eq!((r.get)(&config), value);
+    }
+}
+
+/// Each of its three segments sets its form, which the row then reads
+/// back, so that the segment chosen shows lit: Card's last, the shipped
+/// form, and no segment for the shell's, which `hover.form` doesn't take.
+#[test]
+fn the_hover_s_form_row_sets_each_form() {
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    let segments = targets(&show(&mut s, "hover.form"));
+    assert_eq!(segments.len(), 3);
+    let r = row("hover.form");
+    for (i, form) in [
+        (0, HoverForm::Line),
+        (2, HoverForm::Pictures),
+        (1, HoverForm::Card),
+    ] {
+        let value = Value::Text(form.value().into());
+        let set = Response::Change(vec![("hover.form", value.clone())]);
+        assert_eq!(press(&mut s, middle(segments[i].1), &config), set);
+        (r.set)(&mut config, &value);
+        assert_eq!(config.hover.form, form);
+        assert_eq!((r.get)(&config), value);
+    }
+}
+
+/// The shell's first, then the three forms, by the path of the widget's
+/// look; and a row set to one sets the widget's look alone, which the
+/// shell's segment sets back to none.
+#[test]
+fn a_widget_s_hover_row_sets_its_own_form_and_not_the_shell_s() {
+    let path = "clock.look.hover";
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    let segments = targets(&show(&mut s, path));
+    assert_eq!(segments.len(), 4);
+    let r = row(path);
+    for (i, word, form) in [
+        (3, "pictures", Some(HoverForm::Pictures)),
+        (1, "line", Some(HoverForm::Line)),
+        (0, crate::config::SHELL, None),
+    ] {
+        let value = Value::Text(word.into());
+        let set = Response::Change(vec![(path, value.clone())]);
+        assert_eq!(press(&mut s, middle(segments[i].1), &config), set, "{word}");
+        (r.set)(&mut config, &value);
+        assert_eq!(config.clock.look.hover, form);
+        assert_eq!((r.get)(&config), value);
+        assert_eq!(config.hover.form, Config::default().hover.form);
     }
 }
 

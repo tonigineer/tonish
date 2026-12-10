@@ -494,24 +494,24 @@ impl Widget for Nzxt {
         (self.g(WIDTH), self.g(h))
     }
 
-    fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
+    fn facts(&self, _now: &Zoned) -> Option<super::Facts> {
         use super::hover::{Mark, Tone};
         let state = state();
         let Some(kraken) = state.as_ref().and_then(|s| s.kraken.as_ref()) else {
             return Some(
-                super::Hover::lead(Mark::Symbol(Symbol::Droplet), Tone::Faint, "Liquid", "none")
+                super::Facts::lead(Mark::Symbol(Symbol::Droplet), Tone::Faint, "Liquid", "none")
                     .titled("NZXT"),
             );
         };
         let Some(st) = kraken.status else {
             return Some(
-                super::Hover::lead(Mark::Symbol(Symbol::Droplet), Tone::Faint, "Liquid", "–")
+                super::Facts::lead(Mark::Symbol(Symbol::Droplet), Tone::Faint, "Liquid", "–")
                     .titled(kraken.name),
             );
         };
         let speed = |sp: kraken::Speed| format!("{} rpm · {:.0} %", sp.rpm, sp.duty);
         let liquid = format!("{:.1} °C", st.liquid);
-        let mut h = super::Hover::lead(
+        let mut h = super::Facts::lead(
             Mark::Symbol(Symbol::Droplet),
             Tone::Accent,
             "Liquid",

@@ -30,6 +30,12 @@ fn split(version: &str) -> (&str, &str) {
     (epoch, pkgver)
 }
 
+/// `version` without its epoch and its pkgrel, as a hover writes it where
+/// room is short.
+pub(super) fn short(version: &str) -> &str {
+    split(version).1
+}
+
 /// How much going from version `old` to `new` changes: a new epoch is
 /// major whatever follows, and otherwise the first part of the pkgver that
 /// differs decides.

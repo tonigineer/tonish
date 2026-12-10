@@ -43,6 +43,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             set: None,
             style: None,
         },
+        hover: None,
     };
     let want = Config {
         scale: 1.0,
@@ -113,7 +114,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         hud: Hud { show: true },
         hover: HoverLook {
             delay: 0.5,
-            detail: HoverDetail::Detailed,
+            form: HoverForm::Card,
             style: HoverStyle::Drop,
             size: 0.9,
             radius: 10.0,
@@ -625,7 +626,7 @@ fn the_shipped_file_sets_every_setting() {
         "border",
         "colors",
         "delay",
-        "detail",
+        "form",
         "inverse_radius",
         "radius",
         "shadow",
@@ -858,7 +859,7 @@ fn the_shipped_file_sets_every_setting() {
     for kind in KINDS.iter().filter(|k| k.name != SPACER) {
         let section: Table = shipped.get(kind.name).unwrap();
         let look: Table = section.get("look").unwrap();
-        let parts = ["color", "font", "icons", "scale"];
+        let parts = ["color", "font", "hover", "icons", "scale"];
         assert_eq!(keys(&look), parts, "{}", kind.name);
         let font = ["family", "weight"];
         assert_eq!(keys(&look.get("font").unwrap()), font, "{}", kind.name);
@@ -975,6 +976,10 @@ fn the_types_name_every_setting_and_constant() {
         assert!(TYPES.contains(&format!("{constant}: IconSet")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
+    for (constant, value) in HOVER_FORM {
+        assert!(TYPES.contains(&format!("{constant}: HoverForm")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
     for (constant, value) in HOVER_STYLE {
         assert!(TYPES.contains(&format!("{constant}: HoverStyle")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
@@ -1075,9 +1080,10 @@ fn the_types_name_every_setting_and_constant() {
         assert!(TYPES.contains(&format!("{constant}: SettingsWindow")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
-    // The shell's, which a widget's look takes besides the sets and styles.
+    // The shell's, which a widget's look takes besides the sets, the
+    // styles and the forms.
     let shell = format!("Shell: {SHELL:?}");
-    assert_eq!(TYPES.matches(&shell).count(), 2, "{shell}");
+    assert_eq!(TYPES.matches(&shell).count(), 3, "{shell}");
     // The globals a script reads beside the settings.
     for global in ["declare monitor: {", "declare profile: string"] {
         assert!(TYPES.contains(global), "{global}");
@@ -1119,6 +1125,18 @@ fn every_hover_style_has_a_constant() {
     for ((constant, _), style) in HOVER_STYLE.into_iter().zip(styles) {
         let text = format!("return {{ hover = {{ style = HoverStyle.{constant} }} }}");
         assert_eq!(settings(&text).unwrap().hover.style, style);
+    }
+}
+
+#[test]
+fn every_hover_form_has_a_constant() {
+    assert_eq!(HOVER_FORM.len(), HoverForm::ALL.len());
+    for ((constant, value), form) in HOVER_FORM.into_iter().zip(HoverForm::ALL) {
+        assert_eq!(form.value(), value);
+        let text = format!("return {{ hover = {{ form = HoverForm.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().hover.form, form);
+        let text = format!("return {{ clock = {{ look = {{ hover = HoverForm.{constant} }} }} }}");
+        assert_eq!(settings(&text).unwrap().clock.look.hover, Some(form));
     }
 }
 
@@ -1998,49 +2016,86 @@ fn the_settings_panel_s_changes_go_over_the_file() {
 }
 
 /// From the user's file and from the settings' own alike, over the
-/// shipped `detail`, which sets the new name.
+/// shipped `form`: the user's `changes.luau` says `detail = "simple"`,
+/// which keeps the one line it showed.
 #[test]
-fn the_old_layout_is_read_as_detail() {
-    let detail = |text: &str, changes: Option<&str>| {
-        let config = evaluate(text, "=config.luau", &stand_in(), DEFAULT_PROFILE, changes).unwrap();
-        config.hover.detail
-    };
+fn the_old_detail_and_layout_are_read_as_the_form() {
+    let form = |text: &str, changes: Option<&str>| over(text, changes).hover.form;
+    let simple = "return { hover = { detail = \"simple\" } }";
+    let detailed = "return { hover = { detail = \"detailed\" } }";
     let row = "return { hover = { layout = \"row\" } }";
     let column = "return { hover = { layout = \"column\" } }";
-    assert_eq!(detail(row, None), HoverDetail::Simple);
-    assert_eq!(detail(column, None), HoverDetail::Detailed);
-    assert_eq!(detail("return {}", Some(row)), HoverDetail::Simple);
+    assert_eq!(form(simple, None), HoverForm::Line);
+    assert_eq!(form(detailed, None), HoverForm::Card);
+    assert_eq!(form(row, None), HoverForm::Line);
+    assert_eq!(form(column, None), HoverForm::Card);
+    assert_eq!(form("return {}", Some(simple)), HoverForm::Line);
+    assert_eq!(form("return {}", Some(row)), HoverForm::Line);
 }
 
-/// In one file, and the panel's old name over the user's new one, as any
-/// change of the panel goes over the file.
+/// In one file, the new name over the old ones and `detail` over the
+/// older `layout`; and the panel's old name over the user's new one, as
+/// any change of the panel goes over the file.
 #[test]
-fn detail_wins_over_the_old_layout() {
+fn the_form_wins_over_its_old_names() {
+    let form = |text: &str| settings(text).unwrap().hover.form;
+    let all =
+        "return { hover = { form = HoverForm.Pictures, detail = \"simple\", layout = \"row\" } }";
+    assert_eq!(form(all), HoverForm::Pictures);
     let both = "return { hover = { layout = \"row\", detail = \"detailed\" } }";
-    assert_eq!(settings(both).unwrap().hover.detail, HoverDetail::Detailed);
+    assert_eq!(form(both), HoverForm::Card);
+    let pictures = "return { hover = { form = HoverForm.Pictures } }";
     let simple = "return { hover = { detail = \"simple\" } }";
-    let column = "return { hover = { layout = \"column\" } }";
-    let config = evaluate(
-        simple,
-        "=config.luau",
-        &stand_in(),
-        DEFAULT_PROFILE,
-        Some(column),
-    )
-    .unwrap();
-    assert_eq!(config.hover.detail, HoverDetail::Detailed);
+    assert_eq!(over(pictures, Some(simple)).hover.form, HoverForm::Line);
 }
 
+/// By the form's constants, and by the old names' own words for them.
 #[test]
-fn a_detail_that_is_neither_is_an_error_naming_both() {
+fn a_form_that_is_none_of_the_three_is_an_error_naming_them() {
+    let err = settings("return { hover = { form = \"grid\" } }").unwrap_err();
+    assert!(err.starts_with("config.luau: hover.form: "), "{err}");
+    let named = "form takes HoverForm.Line, HoverForm.Card or HoverForm.Pictures";
+    assert!(err.contains(named), "{err}");
     let err = settings("return { hover = { detail = \"grid\" } }").unwrap_err();
     assert!(err.starts_with("config.luau: hover.detail: "), "{err}");
-    assert!(err.contains("`simple` or `detailed`"), "{err}");
+    assert!(err.contains("\"detailed\" nor \"simple\""), "{err}");
     let err = settings("return { hover = { layout = \"grid\" } }").unwrap_err();
     assert!(err.starts_with("config.luau: hover.layout: "), "{err}");
     assert!(err.contains("\"column\" nor \"row\""), "{err}");
     let err = settings("return { hover = { layout = 3 } }").unwrap_err();
     assert!(err.contains("layout integer is neither"), "{err}");
+}
+
+/// `HoverForm.Shell` stands for the shell's form in a widget's look, and
+/// for nothing in the shell's, which has no other to follow.
+#[test]
+fn the_shell_s_form_is_refused_for_hover_form() {
+    let err = settings("return { hover = { form = HoverForm.Shell } }").unwrap_err();
+    assert!(err.starts_with("config.luau: hover.form: "), "{err}");
+    assert!(err.contains("form takes HoverForm.Line"), "{err}");
+    let text = every_look("{ hover = HoverForm.Shell }");
+    let config = settings(&text).unwrap();
+    for kind in KINDS.iter().filter(|k| k.name != SPACER) {
+        assert_eq!(config.look(kind.name).unwrap().hover, None, "{}", kind.name);
+    }
+    let err = settings(r#"return { os = { look = { hover = "grid" } } }"#).unwrap_err();
+    assert!(err.starts_with("config.luau: os.look.hover: "), "{err}");
+    let named = r#"hover "grid" is none of "line", "card", "pictures", "shell""#;
+    assert!(err.contains(named), "{err}");
+}
+
+/// [`Config::hover_form`]: the widget's own form where its look sets one,
+/// and the shell's for every other widget and for a name that is no
+/// widget's.
+#[test]
+fn a_widget_s_own_form_goes_over_the_shell_s() {
+    let text = "return { hover = { form = HoverForm.Line }, \
+                clock = { look = { hover = HoverForm.Pictures } } }";
+    let config = settings(text).unwrap();
+    assert_eq!(config.hover_form("clock"), HoverForm::Pictures);
+    assert_eq!(config.hover_form("system"), HoverForm::Line);
+    assert_eq!(config.hover_form(SPACER), HoverForm::Line);
+    assert_eq!(Config::default().hover_form("clock"), HoverForm::Card);
 }
 
 #[test]
@@ -3122,7 +3177,14 @@ fn wrong_values_are_errors() {
             "hover = { layout = \"grid\" }",
             "neither \"column\" nor \"row\"",
         ),
-        ("hover = { detail = \"grid\" }", "`simple` or `detailed`"),
+        (
+            "hover = { form = \"grid\" }",
+            "HoverForm.Line, HoverForm.Card or HoverForm.Pictures",
+        ),
+        (
+            "hover = { detail = \"grid\" }",
+            "neither \"detailed\" nor \"simple\"",
+        ),
         ("hover = { size = 3 }", "size 3 is outside 0.6 to 1.5"),
         ("hover = { delay = -10 }", "delay -10 is outside 0 to 3"),
         ("hover = { shadow = 2 }", "shadow 2 is outside 0 to 1"),

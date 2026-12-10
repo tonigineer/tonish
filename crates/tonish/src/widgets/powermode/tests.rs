@@ -558,7 +558,7 @@ fn the_hover_says_what_holds_performance_back_and_who_holds_a_mode() {
         ..ppd::sample()
     };
     let figures = |w: &PowerMode| {
-        let hover = w.hover(&Zoned::now()).unwrap();
+        let hover = w.facts(&Zoned::now()).unwrap();
         (hover.figures().into_iter())
             .map(|(l, v)| (l.to_owned(), v.to_owned()))
             .collect::<Vec<_>>()

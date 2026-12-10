@@ -1,14 +1,37 @@
 //! The Look group, every widget's second, the same rows for each and so
-//! written once: its colour, its scale, its font and its icons, each the
-//! shell's until it is set.
+//! written once: its colour, its scale, its font, its icons and its
+//! hover's form, each the shell's until it is set.
 
 /// Widget `$w`'s Look group, `$w` its section, as a field of the settings
-/// and as their path, by `$title` where its area names its groups after it.
+/// and as their path, by `$title` where its area names its groups after it,
+/// and `without hover` for a widget that has none, whose form would set
+/// nothing.
 macro_rules! look_group {
     ($w:ident) => {
         look_group!($w, $crate::settings::areas::group::LOOK)
     };
+    ($w:ident, without hover) => {
+        look_group!(@rows $w, $crate::settings::areas::group::LOOK, [])
+    };
     ($w:ident, $title:expr) => {
+        look_group!(@rows $w, $title, [$crate::settings::areas::Row {
+            path: concat!(stringify!($w), ".look.hover"),
+            about: "",
+            when: None,
+            set: |c, v| {
+                let all = $crate::config::HoverForm::ALL;
+                c.$w.look.hover = all.into_iter().find(|f| f.value() == v.text());
+            },
+            label: "Hover",
+            control: $crate::settings::areas::Control::Choice($crate::settings::areas::HOVER_FORMS),
+            get: |c| {
+                let form = c.$w.look.hover;
+                let value = form.map_or($crate::config::SHELL, |f| f.value());
+                $crate::changes::Value::Text(value.into())
+            },
+        }])
+    };
+    (@rows $w:ident, $title:expr, [$($hover:expr)?]) => {
         $crate::settings::areas::Group {
             title: $title,
             rows: &[
@@ -111,6 +134,7 @@ macro_rules! look_group {
                         $crate::changes::Value::Text(value.into())
                     },
                 },
+                $($hover,)?
             ],
         }
     };

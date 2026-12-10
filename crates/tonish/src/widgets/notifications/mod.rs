@@ -372,17 +372,17 @@ impl Widget for Bell {
 
     /// How many are new and how many of them critical, or that Do not
     /// disturb holds, with how many it held back, or why there are none.
-    fn hover(&self, now: &Zoned) -> Option<super::Hover> {
+    fn facts(&self, now: &Zoned) -> Option<super::Facts> {
         use super::hover::{Mark, Tone};
         let (unseen, critical) = server::unseen();
         let bell = Mark::Symbol(Symbol::Bell);
-        let lead = |tone, value: String| super::Hover::lead(bell, tone, "Notifications", value);
+        let lead = |tone, value: String| super::Facts::lead(bell, tone, "Notifications", value);
         let h = match server::serving() {
             Serving::Waiting => lead(Tone::Faint, "Another program shows them".into()),
             Serving::Unavailable => lead(Tone::Faint, "Unavailable".into()),
             Serving::Off => lead(Tone::Faint, "Off".into()),
             Serving::Yes => match dnd(now) {
-                Some(d) => super::Hover::lead(
+                Some(d) => super::Facts::lead(
                     Mark::Symbol(Symbol::Moon),
                     Tone::Second,
                     "Do not disturb",
@@ -831,7 +831,7 @@ mod tests {
         let b = bell();
         let now = Zoned::now();
         let said = |b: &Bell| {
-            let h = b.hover(&now).unwrap();
+            let h = b.facts(&now).unwrap();
             let figures = h.figures();
             (figures.iter())
                 .map(|&(label, value)| format!("{label}: {value}"))

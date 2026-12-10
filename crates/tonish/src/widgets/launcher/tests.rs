@@ -305,23 +305,32 @@ fn the_settings_place_the_card() {
     }
 }
 
-/// Leading with the apps, then the two ways in after a sign, each by its
-/// mark, with nothing to measure.
+/// The three ways in: under its name, with how to open it aside, what its
+/// field finds and what each sign starts, each by its mark; on its line,
+/// what it finds and the signs; and no pictures, as its field, a press
+/// away, says the rest.
 #[test]
-fn the_hover_tells_the_three_ways_in() {
+fn the_launcher_s_card_names_its_signs_and_it_has_no_pictures() {
     let c = Config::default();
     let fit = crate::widgets::Fit::new(crate::panel::Orientation::Horizontal, 28.0);
     let l = Launcher::new(&c.launcher, &Symbols::from_config(&c), 13.0, fit);
-    let h = l.hover(&jiff::Zoned::now()).unwrap();
+    let now = jiff::Zoned::now();
+    let card = l.hover_card(&now).unwrap();
+    assert_eq!(card.heading(), ("Launcher", "click to open"));
     assert_eq!(
-        h.figures(),
+        card.rows(),
         [
-            ("Launcher", "apps"),
-            ("run a command", ""),
-            ("tonish's command line", "")
+            ("Type", "find an app"),
+            ("Start with !", "run a command"),
+            ("Start with :", "tonish's commands")
         ]
     );
-    assert!(h.minute().is_none());
+    let line = l.hover_line(&now).unwrap();
+    assert_eq!(
+        line.figures(),
+        [("", "Find an app"), ("Start with", "! or :")]
+    );
+    assert!(l.hover_pictures(&now).is_none());
 }
 
 /// The field grows over the bar rather than take room on it, so the
