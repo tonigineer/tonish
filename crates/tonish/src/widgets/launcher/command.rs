@@ -132,6 +132,7 @@ pub(super) fn commands(vertical: bool, schemes: &[&str], with: &With) -> Vec<Hin
             Act::CpuOnly,
         ),
         hint("settings", "Open the settings", Act::Settings),
+        close_command(with),
         hint(
             "about",
             "Open the settings on About: the build, frames and memory",
@@ -315,6 +316,20 @@ fn profile_commands(with: &With) -> Vec<Hint> {
         );
     }
     all
+}
+
+/// `q`, which closes the settings window as vim's `:q` closes a window,
+/// while `quit` ends tonish. It runs the message, so that the window closes
+/// the same way from the terminal, and is crossed out as that message's
+/// row is.
+fn close_command(with: &With) -> Hint {
+    let action = ipc::SettingsAction::Close;
+    let close = ipc::Message::Settings { action }.line();
+    let barred = (with.barred.iter()).find(|(line, _)| *line == close);
+    Hint {
+        barred: barred.map(|(_, why)| why.clone()),
+        ..hint("q", "Close the settings window", Act::Message(close))
+    }
 }
 
 fn fps(v: f32) -> Hint {
@@ -674,6 +689,40 @@ mod tests {
         let found = found("bri", &With::default());
         assert_eq!(found[0].text, "brightness");
         assert_eq!(found[0].act, Act::Brightness);
+    }
+
+    /// As vim's `:q` closes a window: by the message `tonish msg settings
+    /// close` sends, and crossed out with that message's row, for the
+    /// reason the shell gives.
+    #[test]
+    fn q_closes_the_settings_window() {
+        let found = found("q", &With::default());
+        assert_eq!(found[0].text, "q");
+        assert_eq!(found[0].act, Act::Message("settings close".into()));
+        assert_eq!(found[0].barred, None);
+        let why = "The settings window isn't open";
+        let with = With {
+            barred: vec![("settings close".into(), why.into())],
+            ..With::default()
+        };
+        let all = offer("", usize::MAX, &[], false, &with);
+        let crossed: Vec<&str> = (all.iter())
+            .filter(|h| h.barred.as_deref() == Some(why))
+            .map(|h| h.text.as_str())
+            .collect();
+        assert_eq!(crossed, ["q", "settings close"]);
+    }
+
+    /// Typed alone, the first row, before `quit`, which ends tonish, though
+    /// `quit` was used since.
+    #[test]
+    fn q_comes_before_quit() {
+        let none = With::default();
+        let rows = found_texts("q", &none);
+        assert_eq!(rows[0], "q");
+        assert!(rows.iter().any(|r| r == "quit"), "{rows:?}");
+        let again = offer("q", 100, &used(&["quit"]), false, &none);
+        assert_eq!(texts(&again)[..2], ["q", "quit"]);
     }
 
     #[test]

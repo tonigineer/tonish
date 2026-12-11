@@ -263,6 +263,36 @@ def test_escape_leaves_the_window_open(desktop):
     assert desktop.msg("settings") == "open"
 
 
+def test_the_quit_button_closes_the_window_and_tonish_runs_on(desktop):
+    opened(desktop)
+    # The ✕ at the end of the title's line, 30 wide, 14 inside the window's
+    # edge.
+    width = desktop.window(SETTINGS)["window_rect"]["width"]
+    click(desktop, width - 14 - 15, 28)
+    assert wait_for(lambda: desktop.window(SETTINGS) is None), desktop.logged()
+    desktop.wait_for_log("settings closed")
+    assert desktop.msg("settings") == "closed"
+
+
+def test_colon_q_in_the_window_closes_it(desktop):
+    """`:` typed in the window opens the shell's command line, whose card
+    sway gives the keyboard over the window, and `:q` there closes the
+    window as vim's closes one, while tonish runs on."""
+    desktop.configure(LAUNCHER)
+    opened(desktop)
+    seen = len(desktop.logged())
+    desktop.type(":")
+    assert wait_for(lambda: desktop.msg("launcher") == ":"), desktop.msg("launcher")
+    entered = "keyboard entered on=Some(Popup("
+    assert wait_for(lambda: entered in desktop.logged()[seen:]), desktop.logged()
+    desktop.type("q")
+    assert wait_for(lambda: desktop.msg("launcher") == ":q"), desktop.msg("launcher")
+    desktop.key("Return")
+    assert wait_for(lambda: desktop.window(SETTINGS) is None), desktop.logged()
+    assert desktop.msg("settings") == "closed"
+    assert "command line could not open" not in desktop.logged(), desktop.logged()
+
+
 def test_ctrl_f_brings_the_find_bar_down_and_escape_puts_it_away(desktop):
     def page_shows():
         """Whether the title's line shows the window's ground where the find

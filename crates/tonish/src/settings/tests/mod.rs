@@ -10,6 +10,7 @@ mod offer;
 mod paints;
 mod previews;
 mod profiles;
+mod quit;
 mod rows;
 mod schemes;
 mod search;

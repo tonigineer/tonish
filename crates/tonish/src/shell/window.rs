@@ -12,13 +12,13 @@ use std::time::{Duration, Instant};
 use engine::{Button, Cursor, Key, On, OutputId, Paint, Redraw, Scroll, WindowMode, WindowSpec};
 use jiff::Zoned;
 use renderer::{Point, Rect};
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
 use super::app::zoom_notches;
 use super::{DEMO_FPS, Monitor, Shell};
 use crate::config::SettingsWindow;
 use crate::icons::symbols::Symbols;
-use crate::ipc::SettingsAction;
+use crate::ipc::{Message, SettingsAction};
 use crate::widgets::Pen;
 use crate::widgets::graph::SLIDE_EVERY;
 use crate::widgets::notifications;
@@ -246,6 +246,15 @@ impl Shell {
         "ok".into()
     }
 
+    /// Why the command line can't close the settings now, by the message's
+    /// line, which crosses out its row and `q`'s: none while they are open.
+    pub(super) fn window_barred(&self) -> Option<(String, String)> {
+        let close = Message::Settings {
+            action: SettingsAction::Close,
+        };
+        (self.window.is_none()).then(|| (close.line(), "The settings window isn't open".into()))
+    }
+
     /// The compositor put the window on monitor `output`, whose settings
     /// it shows from now.
     pub(super) fn window_on(&mut self, output: OutputId) {
@@ -460,6 +469,12 @@ impl Shell {
         match response {
             settings::Response::Nothing => {}
             settings::Response::Redraw => self.redraw_window(),
+            settings::Response::Close => self.close_window(),
+            settings::Response::CommandLine => {
+                if let Some(why) = self.vim().strip_prefix("error:") {
+                    warn!("command line could not open:{why}");
+                }
+            }
             settings::Response::Change(change) => {
                 // The About area's switches, the game mode and Do not
                 // disturb hold while tonish runs, as the command line's and

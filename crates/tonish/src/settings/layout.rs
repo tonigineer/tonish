@@ -17,6 +17,8 @@ pub(super) enum Hit {
     Area(usize),
     Tab(usize),
     Menu,
+    /// The ✕ at the end of the title's line, which closes the window.
+    Quit,
     /// The find bar, which finds a setting, while Ctrl+F has brought it
     /// down over the page.
     Search,
@@ -707,6 +709,13 @@ impl Settings {
         rect(x, y - 14.0, x + 30.0, y + 14.0)
     }
 
+    /// The button that closes a window `size` large, at the end of the
+    /// title's line, as the menu button is at its start.
+    pub(super) fn quit_rect(&self, (w, _): (f32, f32)) -> [Point; 2] {
+        let (x, y) = (w - self.m.margin(), self.m.header());
+        rect(x - 30.0, y - 14.0, x, y + 14.0)
+    }
+
     /// Where the area's name starts across, in a window `size` large: over
     /// the column, as the tabs under it are.
     pub(super) fn title_at(&self, size: (f32, f32)) -> f32 {
@@ -717,14 +726,21 @@ impl Settings {
         }
     }
 
+    /// Where the area's name ends across at the most, in a window `size`
+    /// large: short of the quit button, as it starts past the menu button.
+    pub(super) fn title_end(&self, size: (f32, f32)) -> f32 {
+        self.quit_rect(size)[0].x - 10.0
+    }
+
     /// The find bar, in a window `size` large: in the middle of the room
-    /// the title's line leaves, which past the menu button keeps that
-    /// free, as wide as [`find`](Metrics::find) at the most, and as far
-    /// down as it has come. It lies over the title rather than pushing the
-    /// page down, so that nothing under it moves as it comes.
+    /// the title's line leaves, which keeps the menu button and the quit
+    /// button free, as wide as [`find`](Metrics::find) at the most, and as
+    /// far down as it has come. It lies over the title rather than pushing
+    /// the page down, so that nothing under it moves as it comes.
     pub(super) fn search_rect(&self, size: (f32, f32)) -> [Point; 2] {
         let x0 = self.title_at(size);
-        let room = (self.column(size).1 - x0).max(0.0);
+        let x1 = self.column(size).1.min(self.title_end(size));
+        let room = (x1 - x0).max(0.0);
         let w = room.min(self.m.find());
         let x0 = x0 + (room - w) / 2.0;
         rect(
@@ -1183,8 +1199,8 @@ impl Settings {
 
     /// What is at `local`, from the top-left corner of a window `size`
     /// large, with the window's `changes`. Over an open picker only the
-    /// picker is; over the sidebar folded out, only the sidebar; and of the
-    /// rows only those in sight.
+    /// picker is; with the sidebar folded out, only the sidebar and the
+    /// quit button; and of the rows only those in sight.
     pub(super) fn hit(
         &self,
         local: (f32, f32),
@@ -1237,6 +1253,13 @@ impl Settings {
                 return None;
             }
             return Some(self.arrange_hit(size, local, changes));
+        }
+        // Folded out, the sidebar is drawn over the ✕, which it reaches in a
+        // window narrow for the font, as one under 442 wide at twice the
+        // shipped size.
+        let under_side = self.drawer && self.folded(size) && contains(self.side_rect(size), local);
+        if !under_side && contains(self.quit_rect(size), local) {
+            return Some(Hit::Quit);
         }
         if self.sidebar(size) {
             let side = self.side_hit(local, size);

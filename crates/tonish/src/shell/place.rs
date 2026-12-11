@@ -594,13 +594,15 @@ impl Shell {
     /// rows can't run now. Asked as the line opens, so it is as of then.
     fn launcher_with(&self, output: OutputId) -> launcher::With {
         let config = super::window::monitor_of(&self.monitors, Some(output)).map(|m| &m.config);
+        let mut barred = command_barred();
+        barred.extend(self.window_barred());
         launcher::With {
             settings: config.map_or_else(Vec::new, |c| settings::offer(c, &self.changes)),
             widgets: config.map_or_else(Vec::new, settings::widgets),
             active: (self.profiles.as_ref()).map(|p| p.active().to_owned()),
             profiles: (self.profiles.as_ref()).map_or_else(Vec::new, |p| p.others()),
             abouts: config.map_or_else(Vec::new, |c| nzxt::command_abouts(&c.nzxt)),
-            barred: command_barred(),
+            barred,
         }
     }
 

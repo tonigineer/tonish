@@ -209,6 +209,26 @@ fn a_panel_opened_from_a_key_never_closes_by_itself() {
     shell.key(POPUP, Key::Escape);
 }
 
+/// Crossed out while the window is closed, as the `settings close` row
+/// is, so that Enter keeps the line for its reason to be read; with the
+/// window open, it closes it as that message does, and tonish runs on.
+#[test]
+fn q_is_barred_while_the_settings_are_closed() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(LAUNCHER);
+    let why = "The settings window isn't open".to_owned();
+    assert_eq!(shell.window_barred(), Some(("settings close".into(), why)));
+    run(&mut shell, "q");
+    assert_eq!(shell.message("launcher").text, ":q", "the line stays open");
+    shell.key(POPUP, Key::Escape);
+    shell.message("settings open");
+    assert_eq!(shell.window_barred(), None);
+    run(&mut shell, "q");
+    assert_eq!(shell.window(), None);
+    assert!(!shell.to_quit());
+    assert!(!shell.shows(Content::Widget(launcher::NAME)));
+}
+
 /// In their window, as a right-click on the bar opens them, `about` on
 /// the About area; and the command line folds as it carries either out.
 #[test]

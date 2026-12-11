@@ -407,15 +407,20 @@ impl Settings {
 
     /// A key, for the text field being typed into; and where none is,
     /// Escape for what is open: a list or a sheet, the sidebar folded out,
-    /// or what the search found. Ctrl+F, anywhere, brings the find bar
-    /// down. `None` for a key that does nothing here, as Escape with
-    /// nothing open: it never closes the window.
+    /// or what the search found, and `:` for the shell's command line.
+    /// Ctrl+F, anywhere, brings the find bar down. `None` for a key that
+    /// does nothing here, as Escape with nothing open: it never closes the
+    /// window.
     pub fn key(&mut self, key: Key) -> Option<Response> {
         if key == Key::Ctrl('f') {
             return Some(self.open_search());
         }
         let Some(edit) = self.editing.as_mut() else {
-            return (key == Key::Escape && self.close_one()).then_some(Response::Redraw);
+            return match key {
+                Key::Escape => self.close_one().then_some(Response::Redraw),
+                Key::Char(':') => Some(Response::CommandLine),
+                _ => None,
+            };
         };
         let search = edit.field == Field::Search;
         let n = edit.text.len();

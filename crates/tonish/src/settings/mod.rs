@@ -121,6 +121,14 @@ impl Settings {
         (zoom.rest().places, zoom.following())
     }
 
+    /// For the shell's tests, which press it: the middle of the ✕ that
+    /// closes the window `card`.
+    pub(crate) fn quit_on(&self, card: [Point; 2]) -> (f32, f32) {
+        let size = (card[1].x - card[0].x, card[1].y - card[0].y);
+        let [a, b] = self.quit_rect(size);
+        (card[0].x + (a.x + b.x) / 2.0, card[0].y + (a.y + b.y) / 2.0)
+    }
+
     /// The middle of family `i`'s line in the open list of fonts, in the
     /// window `card`.
     pub(crate) fn font_item_on(&self, i: usize, card: [Point; 2]) -> (f32, f32) {
@@ -187,12 +195,17 @@ fn presses(hit: Option<Hit>) -> bool {
     !matches!(hit, None | Some(Hit::Sheet | Hit::Plot(_) | Hit::Label(_)))
 }
 
-/// What a press on the window asks of the shell.
+/// What a press or a key on the window asks of the shell.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Response {
     Nothing,
     /// Something in the window changed, and only in it.
     Redraw,
+    /// Close the window, which leaves tonish running.
+    Close,
+    /// Open the shell's command line, as `tonish msg vim` does, from which
+    /// `:q` closes the window.
+    CommandLine,
     /// Set these settings, together.
     Change(Vec<(&'static str, Value)>),
     /// Drop what the window set for these settings, and what is inside
@@ -630,6 +643,7 @@ impl Settings {
                 self.drawer = !self.drawer;
                 Response::Redraw
             }
+            Some(Hit::Quit) => Response::Close,
             Some(Hit::Search) => {
                 self.press_search(local.0, size);
                 Response::Redraw
