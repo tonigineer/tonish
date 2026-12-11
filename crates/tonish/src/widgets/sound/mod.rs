@@ -403,10 +403,8 @@ impl Sound {
         match (d, output) {
             (Some(d), false) if d.muted => Symbol::MicMuted,
             (_, false) => Symbol::Mic,
-            (Some(d), true) if d.muted => Symbol::Muted,
-            (Some(d), true) if d.volume < 0.01 => Symbol::Speaker(0),
-            (Some(d), true) if d.volume < 0.5 => Symbol::Speaker(1),
-            _ => Symbol::Speaker(2),
+            (Some(d), true) => Symbol::speaker(d.volume, d.muted),
+            (None, true) => Symbol::Speaker(2),
         }
     }
 

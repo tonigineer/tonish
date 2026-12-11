@@ -514,6 +514,10 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             capsule: false,
             look: look.clone(),
             login: String::new(),
+            quality: Quality::P1080,
+            hardware_decoding: true,
+            volume: 70.0,
+            width: 480.0,
         },
         settings: SettingsSettings {
             window: SettingsWindow::Maximized,
@@ -1086,6 +1090,10 @@ fn the_types_name_every_setting_and_constant() {
         assert!(TYPES.contains(&format!("{constant}: SettingsWindow")));
         assert!(TYPES.contains(&format!("\"{value}\"")));
     }
+    for (constant, value) in QUALITY {
+        assert!(TYPES.contains(&format!("{constant}: Quality")));
+        assert!(TYPES.contains(&format!("\"{value}\"")));
+    }
     // The shell's, which a widget's look takes besides the sets, the
     // styles and the forms.
     let shell = format!("Shell: {SHELL:?}");
@@ -1247,6 +1255,50 @@ fn every_settings_window_has_a_constant() {
     for ((constant, _), window) in SETTINGS_WINDOW.into_iter().zip(windows) {
         let text = format!("return {{ settings = {{ window = SettingsWindow.{constant} }} }}");
         assert_eq!(settings(&text).unwrap().settings.window, window);
+    }
+}
+
+#[test]
+fn every_quality_has_a_constant() {
+    assert_eq!(QUALITY.len(), Quality::ALL.len());
+    for ((constant, value), quality) in QUALITY.into_iter().zip(Quality::ALL) {
+        assert_eq!(quality.value(), value);
+        let text = format!("return {{ video = {{ quality = Quality.{constant} }} }}");
+        assert_eq!(settings(&text).unwrap().video.quality, quality);
+    }
+    let err = settings("return { video = { quality = Quality.P4320 } }").unwrap_err();
+    assert!(err.contains("Quality has no P4320, only "), "{err}");
+}
+
+#[test]
+fn a_volume_past_100_names_the_setting() {
+    for volume in ["-1", "101"] {
+        let err = settings(&format!("return {{ video = {{ volume = {volume} }} }}")).unwrap_err();
+        assert!(err.starts_with("config.luau: video.volume: "), "{err}");
+        assert!(
+            err.contains(&format!("volume {volume} is outside 0 to 100")),
+            "{err}"
+        );
+    }
+    for volume in [0.0, 100.0] {
+        let text = format!("return {{ video = {{ volume = {volume} }} }}");
+        assert_eq!(settings(&text).unwrap().video.volume, volume);
+    }
+}
+
+#[test]
+fn a_card_width_outside_320_to_960_names_the_setting() {
+    for width in ["319", "961"] {
+        let err = settings(&format!("return {{ video = {{ width = {width} }} }}")).unwrap_err();
+        assert!(err.starts_with("config.luau: video.width: "), "{err}");
+        assert!(
+            err.contains(&format!("width {width} is outside 320 to 960")),
+            "{err}"
+        );
+    }
+    for width in [320.0, 960.0] {
+        let text = format!("return {{ video = {{ width = {width} }} }}");
+        assert_eq!(settings(&text).unwrap().video.width, width);
     }
 }
 

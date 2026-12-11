@@ -119,6 +119,13 @@ pub(crate) fn playtime(secs: u64) -> String {
     }
 }
 
+/// How fast a video plays, as a factor of its own speed, to the hundredth
+/// at most, as players write it: "1.5×", "0.25×", "2×".
+pub(crate) fn play_speed(factor: f64) -> String {
+    let text = format!("{factor:.2}");
+    format!("{}×", text.trim_end_matches('0').trim_end_matches('.'))
+}
+
 /// How long `secs` is, rounded up to the minute, in its two largest units:
 /// "1 min", "47 min", "1 h", "2 h 7 min", "3 d 4 h". Rounded up, what is
 /// left of a span never reads 0 before it ends.

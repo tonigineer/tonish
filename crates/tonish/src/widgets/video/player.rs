@@ -15,10 +15,11 @@ use tracing::{debug, info, warn};
 use super::mpv::{Core, Failed, Told};
 use super::painter::Painter;
 use super::{feed, tell};
+use crate::config::VideoSettings;
 use crate::sync::lock;
 
 /// What the card shows of a video.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct State {
     /// As it was asked to play.
     pub link: String,
@@ -32,6 +33,29 @@ pub(crate) struct State {
     pub ended: bool,
     /// Why it didn't play, as mpv says.
     pub error: Option<String>,
+    /// mpv's, from 0 to 100, which it plays at whether muted or not.
+    pub volume: f64,
+    pub muted: bool,
+    /// As a factor of the video's own.
+    pub speed: f64,
+}
+
+/// mpv's own until it tells otherwise.
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            link: String::new(),
+            title: None,
+            length: None,
+            position: 0.0,
+            paused: false,
+            ended: false,
+            error: None,
+            volume: 100.0,
+            muted: false,
+            speed: 1.0,
+        }
+    }
 }
 
 /// Whole seconds, as the card shows a time.
@@ -49,7 +73,8 @@ impl State {
 
     /// The state after mpv told of `told`, and whether what the card shows
     /// changed with it: the title, the length or the time to the second,
-    /// a pause, the end or a failure.
+    /// a pause, the end, a failure, the volume to the whole, the mute or
+    /// the speed.
     pub(super) fn after(&mut self, told: &Told) -> bool {
         fn set<T: PartialEq>(field: &mut T, value: T) -> bool {
             let changed = *field != value;
@@ -74,6 +99,14 @@ impl State {
             }
             Told::Flag("pause", paused) => set(&mut self.paused, paused.unwrap_or(false)),
             Told::Flag("eof-reached", ended) => set(&mut self.ended, ended.unwrap_or(false)),
+            Told::Number("volume", volume) => {
+                let volume = volume.unwrap_or(100.0);
+                let shown = self.volume.round() != volume.round();
+                self.volume = volume;
+                shown
+            }
+            Told::Flag("mute", muted) => set(&mut self.muted, muted.unwrap_or(false)),
+            Told::Number("speed", speed) => set(&mut self.speed, speed.unwrap_or(1.0)),
             Told::Failed(reason) => {
                 self.error = Some(reason.clone());
                 true
@@ -159,12 +192,11 @@ static STATUS: Mutex<Status> = Mutex::new(Status::Idle);
 /// How long `stop` waits for mpv to end, as the GPU's thread is waited for.
 const QUIT_WAIT: Duration = Duration::from_secs(2);
 
-/// mpv's options, set before its core starts.
-const OPTIONS: [(&str, &str); 7] = [
+/// mpv's options, set before its core starts, but for those the settings
+/// give, which [`options`] adds.
+const OPTIONS: [(&str, &str); 5] = [
     ("vo", "libmpv"),
-    ("hwdec", "auto-safe"),
     ("ytdl", "yes"),
-    ("ytdl-format", "bestvideo[height<=?1080]+bestaudio/best"),
     // Stays at the last frame at the end, rather than ending the core,
     // which `idle` would then do.
     ("keep-open", "yes"),
@@ -180,6 +212,31 @@ const OPTIONS: [(&str, &str); 7] = [
     // until then.
     ("vid", "no"),
 ];
+
+/// mpv's options for a video played with `settings`: [`OPTIONS`], the
+/// height yt-dlp is asked for at the most, whether it decodes on the GPU,
+/// and the volume it starts at.
+pub(super) fn options(settings: &VideoSettings) -> Vec<(&'static str, String)> {
+    let format = match settings.quality.height() {
+        Some(height) => format!("bestvideo[height<=?{height}]+bestaudio/best"),
+        None => "bestvideo+bestaudio/best".to_owned(),
+    };
+    let decoding = if settings.hardware_decoding {
+        "auto-safe"
+    } else {
+        "no"
+    };
+    let set = [
+        ("ytdl-format", format),
+        ("hwdec", decoding.to_owned()),
+        ("volume", settings.volume.to_string()),
+    ];
+    (OPTIONS
+        .iter()
+        .map(|&(name, value)| (name, value.to_owned())))
+    .chain(set)
+    .collect()
+}
 
 /// What mpv's `ytdl-raw-options` gets with `login`, the browser whose
 /// login yt-dlp plays with, so that a video that needs one plays too; none
@@ -198,15 +255,20 @@ fn set(status: Status) {
     tell();
 }
 
-/// Plays `link`, in place of what played before, through yt-dlp with
-/// `login`, `video.login`, where it is set.
-pub(crate) fn play(link: &str, login: &str) {
+/// Plays `link`, in place of what played before, as the video's
+/// `settings` say: through yt-dlp with `video.login`, where it is set, at
+/// `video.quality` at the most, and so on.
+pub(crate) fn play(link: &str, settings: &VideoSettings) {
     stop_quietly();
     #[cfg(test)]
-    if super::stand_in::play(link) {
+    if super::stand_in::play(link, settings) {
         return;
     }
-    let core = match Core::start(&OPTIONS) {
+    let options = options(settings);
+    let options: Vec<(&str, &str)> = (options.iter())
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect();
+    let core = match Core::start(&options) {
         Ok(core) => Arc::new(core),
         Err(Failed::Missing(e)) => {
             warn!("libmpv could not load: {e}");
@@ -219,7 +281,7 @@ pub(crate) fn play(link: &str, login: &str) {
     // option's `-append` form is the command line's alone, which libmpv's
     // options answer with "option not found". Before the link loads, as
     // the hook that runs yt-dlp reads it then.
-    if let Some(cookies) = cookies(login)
+    if let Some(cookies) = cookies(&settings.login)
         && let Err(e) = core.command(&["change-list", "ytdl-raw-options", "append", &cookies])
     {
         return failed(link, e);
@@ -380,6 +442,142 @@ pub(crate) fn toggle_pause() {
     if let Status::Playing(p) = status() {
         pause(!p.state.paused && !p.state.ended);
     }
+}
+
+/// What plays, while it can be controlled, as the card's controls have it.
+fn controlled() -> Option<State> {
+    super::controlled(&status()).cloned()
+}
+
+/// Has the core that plays run `args`, as mpv's input.conf would; nothing
+/// while none plays.
+fn command(args: &[&str]) {
+    let player = lock(&PLAYER);
+    let Some(p) = player.as_ref() else {
+        return;
+    };
+    if let Err(e) = p.core.command(args) {
+        debug!(command = %args.join(" "), "mpv did not take a command: {e}");
+    }
+}
+
+/// Seeks `by` seconds on from where it plays, back where negative. Returns
+/// where to, no further than its start or its end, unless nothing plays.
+pub(crate) fn seek(by: f64) -> Option<f64> {
+    let state = controlled()?;
+    let to = (state.position + by)
+        .min(state.length.unwrap_or(f64::MAX))
+        .max(0.0);
+    debug!(to, "video seek");
+    #[cfg(test)]
+    if super::stand_in::seek(to) {
+        return Some(to);
+    }
+    command(&["seek", &by.to_string(), "relative"]);
+    Some(to)
+}
+
+/// Seeks to `share` of its length, from 0 to 1: exactly where a press
+/// lands, and to the keyframe nearest as a drag follows the pointer,
+/// which keeps up with it, as mpv's own controls do (osc.lua's seekbar).
+/// Returns where to, unless nothing plays or its length isn't known.
+pub(crate) fn seek_to(share: f64, exact: bool) -> Option<f64> {
+    let state = controlled()?;
+    let share = share.clamp(0.0, 1.0);
+    let to = share * state.length?;
+    debug!(to, "video seek");
+    #[cfg(test)]
+    if super::stand_in::seek(to) {
+        return Some(to);
+    }
+    let how = match exact {
+        true => "absolute-percent+exact",
+        false => "absolute-percent",
+    };
+    command(&["seek", &(share * 100.0).to_string(), how]);
+    Some(to)
+}
+
+/// Sets the volume, from 0 to 100, and unmutes it, as a player's volume
+/// does once it is turned. Returns the volume, unless nothing plays.
+pub(crate) fn volume(volume: f64) -> Option<f64> {
+    controlled()?;
+    // Not rounded, so that a wheel that turns finely, a fraction of a notch
+    // at a time, adds up to its 5 a notch rather than rounding each away.
+    let volume = volume.clamp(0.0, 100.0);
+    debug!(volume, "video volume");
+    #[cfg(test)]
+    if super::stand_in::volume(volume) {
+        return Some(volume);
+    }
+    command(&["set", "volume", &volume.to_string()]);
+    command(&["set", "mute", "no"]);
+    Some(volume)
+}
+
+/// Mutes it, or unmutes it.
+pub(crate) fn mute(muted: bool) {
+    if controlled().is_none() {
+        return;
+    }
+    #[cfg(test)]
+    if super::stand_in::mute(muted) {
+        return;
+    }
+    command(&["set", "mute", if muted { "yes" } else { "no" }]);
+}
+
+/// Mutes a video that isn't muted, and unmutes one that is.
+pub(crate) fn toggle_mute() {
+    if let Some(state) = controlled() {
+        mute(!state.muted);
+    }
+}
+
+/// The speeds that `faster` and `slower` step through: YouTube's, then 2.5
+/// and 3, as mpv keeps the pitch at any speed (`audio-pitch-correction`,
+/// on by default). The first and the last bound the speed a message sets.
+pub(crate) const SPEEDS: [f64; 10] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
+
+/// The step of [`SPEEDS`] after `now`, up or down, which stops at either
+/// end. From a speed between two steps, as a message may set, it is the
+/// nearer of them that way.
+pub(crate) fn next_speed(now: f64, up: bool) -> f64 {
+    // Past `now` by more than a float's noise, so that no step is its own
+    // next.
+    let past = |s: &&f64| match up {
+        true => **s > now + 1e-6,
+        false => **s < now - 1e-6,
+    };
+    let (first, last) = (SPEEDS[0], SPEEDS[SPEEDS.len() - 1]);
+    match up {
+        true => SPEEDS.iter().find(past).copied().unwrap_or(last),
+        false => SPEEDS.iter().rev().find(past).copied().unwrap_or(first),
+    }
+}
+
+/// Plays it at `speed` times its own. Returns the speed, unless nothing
+/// plays.
+pub(crate) fn speed(speed: f64) -> Option<f64> {
+    controlled()?;
+    debug!(speed, "video speed");
+    #[cfg(test)]
+    if super::stand_in::speed(speed) {
+        return Some(speed);
+    }
+    command(&["set", "speed", &speed.to_string()]);
+    Some(speed)
+}
+
+/// Plays it a step of [`SPEEDS`] faster. Returns the speed, unless
+/// nothing plays.
+pub(crate) fn faster() -> Option<f64> {
+    speed(next_speed(controlled()?.speed, true))
+}
+
+/// Plays it a step of [`SPEEDS`] slower, as [`faster`] plays it faster.
+pub(crate) fn slower() -> Option<f64> {
+    speed(next_speed(controlled()?.speed, false))
 }
 
 /// The painter for the inlay `id` names, while the video it names plays.

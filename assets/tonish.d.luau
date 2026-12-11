@@ -65,6 +65,7 @@ export type Rule = "show" | "quietly" | "never"
 export type TimeLeft = "line" | "pill" | "edge" | "soft" | "glow" | "rim"
 export type Drains = "start" | "middle" | "end"
 export type SettingsWindow = "maximized" | "fullscreen" | "normal"
+export type Quality = "480p" | "720p" | "1080p" | "1440p" | "2160p" | "best"
 export type NzxtCurves = {
     source: Source?,
     liquid: { { number } }?,
@@ -348,6 +349,10 @@ export type Settings = {
         capsule: boolean?,
         look: WidgetLook?,
         login: string?,
+        quality: Quality?,
+        hardware_decoding: boolean?,
+        volume: number?,
+        width: number?,
     }?,
     updates: {
         capsule: boolean?,
@@ -815,6 +820,15 @@ declare SettingsWindow: {
     Maximized: SettingsWindow,
     Fullscreen: SettingsWindow,
     Normal: SettingsWindow,
+}
+
+declare Quality: {
+    P480: Quality,
+    P720: Quality,
+    P1080: Quality,
+    P1440: Quality,
+    P2160: Quality,
+    Best: Quality,
 }
 
 declare Mode: {

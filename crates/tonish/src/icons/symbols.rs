@@ -181,6 +181,10 @@ pub enum Symbol {
     /// A play mark on a screen, for the video. No set draws one tonish's
     /// own wouldn't say better, so every set takes it.
     Film,
+    /// A video's controls: the play arrow and the pause's two bars. No set
+    /// in `assets/icons/` holds them, so every set takes tonish's own.
+    Play,
+    Pause,
     /// An app's logo, for its icon in the tray. No set draws one, so every
     /// set takes tonish's own.
     Logo(Logo),
@@ -191,7 +195,7 @@ pub enum Symbol {
 }
 
 impl Symbol {
-    pub const ALL: [Symbol; 99] = [
+    pub const ALL: [Symbol; 101] = [
         Symbol::Cpu,
         Symbol::Memory,
         Symbol::Gpu,
@@ -279,6 +283,8 @@ impl Symbol {
         Symbol::SleepThenHibernate,
         Symbol::Cup,
         Symbol::Film,
+        Symbol::Play,
+        Symbol::Pause,
         Symbol::Palette,
         Symbol::Bar,
         Symbol::Info,
@@ -292,6 +298,17 @@ impl Symbol {
         Symbol::Logo(Logo::Blueman),
         Symbol::Tile,
     ];
+
+    /// The speaker at a volume `share` of its most, 1 at full, its waves
+    /// lit by how loud it is; struck through while `muted`.
+    pub fn speaker(share: f32, muted: bool) -> Symbol {
+        match share {
+            _ if muted => Symbol::Muted,
+            ..0.01 => Symbol::Speaker(0),
+            ..0.5 => Symbol::Speaker(1),
+            _ => Symbol::Speaker(2),
+        }
+    }
 
     fn parts(self) -> Vec<Part> {
         match self {
@@ -605,6 +622,13 @@ impl Symbol {
             Symbol::Film => vec![
                 shape(rect(2.75, 4.75, 18.5, 14.5, 3.5)),
                 cut(Outline::Path("M10 9v6l5.25-3Z"), true),
+            ],
+            // Its middle right of the box's, where the eye puts a
+            // triangle's, as players draw it.
+            Symbol::Play => vec![shape(Outline::Path("M7 4.5v15l12.75-7.5Z"))],
+            Symbol::Pause => vec![
+                shape(rect(6.0, 4.5, 4.25, 15.0, 1.25)),
+                shape(rect(13.75, 4.5, 4.25, 15.0, 1.25)),
             ],
             Symbol::Logo(logo) => logo.parts(),
             Symbol::Tile => vec![shape(rect(3.25, 3.25, 17.5, 17.5, 4.5))],

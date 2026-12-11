@@ -673,6 +673,9 @@ impl App for Shell {
         {
             return;
         }
+        if self.content == Content::Widget(video::NAME) && video::key(key) {
+            return;
+        }
         self.power_key();
         if self.content == Content::Widget(power::NAME)
             && let Some(settings) = self.power_settings()
@@ -918,8 +921,8 @@ impl App for Shell {
             Some(Message::Nzxt { action }) => reply(self.nzxt_message(action)),
             Some(Message::Awake { action }) => reply(super::power::awake_message(action)),
             Some(Message::Gamemode { action }) => reply(self.gamemode_message(action)),
-            Some(Message::Video { action, link }) => {
-                reply(self.video_message(action, &link.join(" ")))
+            Some(Message::Video { action, what }) => {
+                reply(self.video_message(action, &what.join(" ")))
             }
             Some(Message::Settings { action }) => reply(self.settings_message(action)),
             None => reply(format!("error: unknown message {text:?}")),

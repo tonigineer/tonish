@@ -13,6 +13,7 @@ use engine::{Gl, Wake};
 use super::feed::{Entry, Failure};
 use super::mpv::Told;
 use super::player::{self, Playing, State, Status};
+use crate::config::VideoSettings;
 use crate::sync::lock;
 
 /// The made-up video's title, length and time, in seconds.
@@ -32,9 +33,9 @@ pub(crate) fn without_mpv() {
     NO_MPV.store(true, Ordering::Relaxed);
 }
 
-/// Plays `link` as the made-up video. Always true: under test, nothing
-/// plays with libmpv.
-pub(super) fn play(link: &str) -> bool {
+/// Plays `link` as the made-up video, at the volume `settings` start it
+/// at. Always true: under test, nothing plays with libmpv.
+pub(super) fn play(link: &str, settings: &VideoSettings) -> bool {
     if NO_MPV.load(Ordering::Relaxed) {
         player::stand_in_status(Status::NoMpv);
         return true;
@@ -46,6 +47,7 @@ pub(super) fn play(link: &str) -> bool {
             title: Some(TITLE.to_owned()),
             length: Some(LENGTH),
             position: POSITION,
+            volume: f64::from(settings.volume),
             ..State::default()
         },
         sound_only: false,
@@ -61,6 +63,35 @@ pub(super) fn pause(paused: bool, ended: bool) -> bool {
         player::stand_in_told(&Told::Number("time-pos", Some(0.0)));
     }
     player::stand_in_told(&Told::Flag("pause", Some(paused)));
+    true
+}
+
+/// Seeks the made-up video to `to` seconds, as mpv tells of it. Always
+/// true, as for [`play`].
+pub(super) fn seek(to: f64) -> bool {
+    player::stand_in_told(&Told::Number("time-pos", Some(to)));
+    true
+}
+
+/// Sets the made-up video's volume, and unmutes it, as mpv tells of them.
+/// Always true, as for [`play`].
+pub(super) fn volume(volume: f64) -> bool {
+    player::stand_in_told(&Told::Number("volume", Some(volume)));
+    player::stand_in_told(&Told::Flag("mute", Some(false)));
+    true
+}
+
+/// Mutes or unmutes the made-up video, as mpv tells of it. Always true,
+/// as for [`play`].
+pub(super) fn mute(muted: bool) -> bool {
+    player::stand_in_told(&Told::Flag("mute", Some(muted)));
+    true
+}
+
+/// Plays the made-up video at `speed`, as mpv tells of it. Always true,
+/// as for [`play`].
+pub(super) fn speed(speed: f64) -> bool {
+    player::stand_in_told(&Told::Number("speed", Some(speed)));
     true
 }
 

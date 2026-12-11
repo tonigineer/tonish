@@ -15,10 +15,10 @@ use renderer::{Point, Scene};
 
 use super::feed::Loaded;
 use super::mpv::Told;
-use super::player::{Load, Playing, cookies, stand_in_status};
+use super::player::{Load, Playing, cookies, options, stand_in_status, stand_in_told};
 use super::stand_in::{FAILURE, FeedAnswer, feed_answers, loads};
 use super::*;
-use crate::config::Config;
+use crate::config::{Config, Quality};
 use crate::icons::symbols::drawn;
 use crate::panel::Orientation;
 use crate::testing::{Folder, near, with_pen, written_in};
@@ -31,8 +31,13 @@ const LOGIN: &str = "firefox";
 fn widget_with(login: &str) -> Video {
     let mut config = Config::default();
     config.video.login = login.into();
+    widget_of(&config)
+}
+
+/// On a bar along the top, with the settings `config`.
+fn widget_of(config: &Config) -> Video {
     let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
-    let symbols = Symbols::from_config(&config);
+    let symbols = Symbols::from_config(config);
     Video::new(
         &config.video,
         &symbols,
@@ -97,10 +102,61 @@ fn playing() -> Playing {
     }
 }
 
+/// Plays `link` with the shipped settings.
+fn start(link: &str) {
+    play(link, &Config::default().video);
+}
+
 /// The middle of the video on the card.
 fn on_the_video() -> Point {
     let [v0, v1] = widget().screen(rect());
     Point::new((v0.x + v1.x) / 2.0, (v0.y + v1.y) / 2.0)
+}
+
+/// The card's parts with something to control.
+fn layout() -> Layout {
+    widget().layout(rect(), true)
+}
+
+/// On the timeline, `share` of the way along, past its ends outside 0 to 1.
+fn on_the_timeline(share: f32) -> Point {
+    let ([x0, x1], middle) = layout().timeline;
+    Point::new(x0 + share * (x1 - x0), middle)
+}
+
+/// On the volume's track, `share` of the way along.
+fn on_the_volume(share: f32) -> Point {
+    let ([x0, x1], middle) = layout().volume;
+    Point::new(x0 + share * (x1 - x0), middle)
+}
+
+fn on_the_button(control: Control) -> Point {
+    let i = Control::ALL.iter().position(|&c| c == control).unwrap();
+    let [b0, b1] = layout().buttons[i];
+    Point::new((b0.x + b1.x) / 2.0, (b0.y + b1.y) / 2.0)
+}
+
+fn on_the_speaker() -> Point {
+    let [q0, q1] = layout().speaker;
+    Point::new((q0.x + q1.x) / 2.0, (q0.y + q1.y) / 2.0)
+}
+
+/// On the title's line, left of the card's button.
+fn on_the_title() -> Point {
+    Point::new(rect()[0].x + 40.0, layout().title)
+}
+
+/// The symbols the card draws, as it is fully open.
+fn symbols_on_the_card(video: &Video) -> Vec<Symbol> {
+    let ((), icons) = drawn(|| {
+        shown(video, 1.0, None);
+    });
+    icons.into_iter().map(|i| i.symbol).collect()
+}
+
+/// A left press at `at` on the card.
+fn press(video: &Video, at: Point) -> Pressed {
+    video.press_panel(at, rect(), engine::Button::Left)
 }
 
 // ── The player and the card ──────────────────────────────────────────────────
@@ -148,8 +204,25 @@ fn a_pause_and_the_end_wake_the_card() {
     assert!(s.after(&Told::Flag("pause", None)) && !s.paused);
     assert!(s.after(&Told::Flag("eof-reached", Some(false))) && !s.ended);
     // What tonish doesn't follow changes nothing.
-    assert!(!s.after(&Told::Flag("mute", Some(true))));
+    assert!(!s.after(&Told::Flag("seeking", Some(true))));
     assert!(!s.after(&Told::Shutdown));
+}
+
+/// Until mpv tells of them, they are mpv's own: full, on and the video's
+/// own speed.
+#[test]
+fn the_volume_the_mute_and_the_speed_come_from_mpv_s_properties() {
+    let mut s = State::default();
+    assert_eq!((s.volume, s.muted, s.speed), (100.0, false, 1.0));
+    assert!(s.after(&Told::Number("volume", Some(70.0))));
+    // The same to the whole, the card has nothing new to show.
+    assert!(!s.after(&Told::Number("volume", Some(70.3))));
+    assert_eq!(s.volume, 70.3);
+    assert!(s.after(&Told::Flag("mute", Some(true))) && s.muted);
+    assert!(!s.after(&Told::Flag("mute", Some(true))));
+    assert!(s.after(&Told::Number("speed", Some(1.5))));
+    assert_eq!(s.speed, 1.5);
+    assert!(!s.after(&Told::Number("speed", Some(1.5))));
 }
 
 #[test]
@@ -176,7 +249,7 @@ fn a_link_that_fails_to_play_names_the_reason() {
 #[test]
 fn without_libmpv_the_player_says_it_needs_mpv() {
     stand_in::without_mpv();
-    play("https://example.com/v", "");
+    start("https://example.com/v");
     assert_eq!(status(), Status::NoMpv);
     assert_eq!(shows(), "needs mpv (libmpv)");
     let scene = card(1.0);
@@ -187,9 +260,9 @@ fn without_libmpv_the_player_says_it_needs_mpv() {
 
 #[test]
 fn play_with_another_link_replaces_the_one_playing() {
-    play("https://example.com/first", "");
+    start("https://example.com/first");
     let first = playing();
-    play("https://example.com/second", "");
+    start("https://example.com/second");
     let second = playing();
     assert_eq!(second.state.link, "https://example.com/second");
     assert_ne!(first.id, second.id);
@@ -202,7 +275,7 @@ fn play_with_another_link_replaces_the_one_playing() {
 /// stands in for the video, whose inlay knows nothing of the card's shape.
 #[test]
 fn the_card_cuts_out_the_video_at_16_by_9_under_its_title() {
-    play("https://example.com/v", "");
+    start("https://example.com/v");
     let scene = card(1.0);
     assert_eq!(scene.inlays.len(), 1);
     let inlay = scene.inlays[0];
@@ -221,7 +294,7 @@ fn the_card_cuts_out_the_video_at_16_by_9_under_its_title() {
 
 #[test]
 fn a_click_on_the_video_pauses_and_resumes_it() {
-    play("https://example.com/v", "");
+    start("https://example.com/v");
     let (video, rect) = (widget(), rect());
     let left = engine::Button::Left;
     assert!(changed());
@@ -236,9 +309,11 @@ fn a_click_on_the_video_pauses_and_resumes_it() {
     );
     assert!(!playing().state.paused);
     // Not on the title, nor with the right button.
-    let [_, v1] = video.screen(rect);
-    let below = Point::new(on_the_video().x, v1.y + 10.0);
-    assert_eq!(video.press_panel(below, rect, left), Pressed::Nothing);
+    assert!(!video.pressable(on_the_title(), rect));
+    assert_eq!(
+        video.press_panel(on_the_title(), rect, left),
+        Pressed::Nothing
+    );
     let right = engine::Button::Right;
     assert_eq!(
         video.press_panel(on_the_video(), rect, right),
@@ -262,7 +337,7 @@ fn with_nothing_playing_the_card_says_how_to_play_a_link() {
 
 #[test]
 fn after_the_inlay_fails_the_card_says_the_sound_plays_alone() {
-    play("https://example.com/v", "");
+    start("https://example.com/v");
     let id = playing().id;
     changed();
     sound_only(InlayId::new());
@@ -288,7 +363,7 @@ fn the_screen_on_the_bar_is_lit_while_a_video_plays() {
     };
     let (faint, lit) = with_pen(|pen| (pen.icons.rest(pen.theme).faded(0.5), pen.theme.primary));
     assert_eq!(color(), faint);
-    play("https://example.com/v", "");
+    start("https://example.com/v");
     assert_eq!(color(), lit);
     pause(true);
     assert_eq!(color(), faint);
@@ -308,7 +383,7 @@ fn the_hover_names_the_video_and_its_time() {
     };
     let figure = |l: &str, v: &str| (l.to_owned(), v.to_owned());
     assert_eq!(figures(), [figure("Video", "nothing playing")]);
-    play("https://example.com/v", "");
+    start("https://example.com/v");
     assert_eq!(
         figures(),
         [
@@ -317,6 +392,330 @@ fn the_hover_names_the_video_and_its_time() {
         ]
     );
     assert_eq!(widget().show(&Zoned::now()), "A made-up video 1:42 / 6:05");
+}
+
+// ── The controls ─────────────────────────────────────────────────────────────
+
+/// The symbol the card draws with its middle at `at`, if any.
+fn symbol_at(video: &Video, at: Point) -> Option<Symbol> {
+    let ((), icons) = drawn(|| {
+        shown(video, 1.0, None);
+    });
+    (icons.into_iter())
+        .find(|i| (i.center.x - at.x).abs() < 4.0 && (i.center.y - at.y).abs() < 4.0)
+        .map(|i| i.symbol)
+}
+
+/// Between the video and the buttons, as wide as the video.
+#[test]
+fn a_press_on_the_timeline_seeks_to_its_share() {
+    start("https://example.com/v");
+    let video = widget();
+    let [v0, v1] = video.screen(rect());
+    let ([x0, x1], middle) = layout().timeline;
+    assert_eq!((x0, x1), (v0.x, v1.x));
+    assert!(middle > v1.y && middle < layout().buttons[0][0].y);
+    assert!(video.pressable(on_the_timeline(0.5), rect()));
+    assert_eq!(press(&video, on_the_timeline(0.5)), Pressed::Redraw);
+    video.release_panel();
+    assert_eq!(playing().state.position, 0.5 * stand_in::LENGTH);
+    // A knob's half past an end is the end.
+    press(&video, Point::new(x1 + 5.0, middle));
+    video.release_panel();
+    assert_eq!(playing().state.position, stand_in::LENGTH);
+    press(&video, Point::new(x0 - 5.0, middle));
+    video.release_panel();
+    assert_eq!(playing().state.position, 0.0);
+    // Until mpv knows a length, as of a stream, there is nothing to seek
+    // to.
+    stand_in_told(&Told::Number("duration", None));
+    assert!(!video.pressable(on_the_timeline(0.5), rect()));
+    assert_eq!(press(&video, on_the_timeline(0.5)), Pressed::Nothing);
+    assert_eq!(playing().state.position, 0.0);
+}
+
+/// Wherever the pointer goes while the button is down, off the track too;
+/// and after the release, nowhere.
+#[test]
+fn a_drag_on_the_timeline_follows_until_the_release() {
+    start("https://example.com/v");
+    let video = widget();
+    let at = |share: f64| share * stand_in::LENGTH;
+    press(&video, on_the_timeline(0.25));
+    assert_eq!(playing().state.position, at(0.25));
+    assert!(video.follows_pointer());
+    shown(&video, 1.0, Some(on_the_timeline(0.75)));
+    assert_eq!(playing().state.position, at(0.75));
+    let under = on_the_timeline(0.5);
+    shown(&video, 1.0, Some(Point::new(under.x, under.y + 120.0)));
+    assert_eq!(playing().state.position, at(0.5));
+    shown(&video, 1.0, Some(on_the_timeline(-0.5)));
+    assert_eq!(playing().state.position, 0.0);
+    video.release_panel();
+    shown(&video, 1.0, Some(on_the_timeline(0.9)));
+    assert_eq!(playing().state.position, 0.0);
+}
+
+/// A notch up seeks on, and down seeks back; over the video, the wheel
+/// does nothing.
+#[test]
+fn the_wheel_over_the_timeline_seeks_five_seconds_a_notch() {
+    start("https://example.com/v");
+    let (video, r) = (widget(), rect());
+    let position = || playing().state.position;
+    assert!(video.scroll_panel(on_the_timeline(0.5), r, -1.0));
+    assert_eq!(position(), stand_in::POSITION + 5.0);
+    assert!(video.scroll_panel(on_the_timeline(0.1), r, 3.0));
+    assert_eq!(position(), stand_in::POSITION - 10.0);
+    assert!(!video.scroll_panel(on_the_video(), r, -1.0));
+    assert!(!video.scroll_panel(on_the_title(), r, -1.0));
+    assert_eq!(position(), stand_in::POSITION - 10.0);
+    // No further than the start.
+    video.scroll_panel(on_the_timeline(0.5), r, 100.0);
+    assert_eq!(position(), 0.0);
+}
+
+/// Play/pause first, its symbol what a press does, then stop.
+#[test]
+fn the_buttons_pause_and_stop() {
+    start("https://example.com/v");
+    let video = widget();
+    let toggle = on_the_button(Control::Toggle);
+    let stop_at = on_the_button(Control::Stop);
+    assert!(toggle.x < stop_at.x);
+    assert_eq!(symbol_at(&video, toggle), Some(Symbol::Pause));
+    assert_eq!(symbol_at(&video, stop_at), Some(Symbol::Stop));
+    assert!(video.pressable(toggle, rect()));
+    assert_eq!(press(&video, toggle), Pressed::Redraw);
+    assert!(playing().state.paused);
+    assert_eq!(symbol_at(&video, toggle), Some(Symbol::Play));
+    press(&video, toggle);
+    assert!(!playing().state.paused);
+    // At its end, it plays it again from its start.
+    stand_in_told(&Told::Flag("eof-reached", Some(true)));
+    assert_eq!(symbol_at(&video, toggle), Some(Symbol::Restart));
+    assert_eq!(press(&video, stop_at), Pressed::Redraw);
+    assert_eq!(status(), Status::Idle);
+    assert_eq!(symbol_at(&video, toggle), None);
+    assert!(!video.pressable(stop_at, rect()));
+}
+
+/// Over the speaker too, from the volume the settings start a video at, and
+/// no further than 100.
+#[test]
+fn the_wheel_over_the_volume_changes_it_by_five_a_notch() {
+    start("https://example.com/v");
+    let (video, r) = (widget(), rect());
+    let volume = || playing().state.volume;
+    assert_eq!(volume(), 70.0);
+    assert!(video.scroll_panel(on_the_volume(0.5), r, -1.0));
+    assert_eq!(volume(), 75.0);
+    assert!(video.scroll_panel(on_the_volume(0.5), r, 3.0));
+    assert_eq!(volume(), 60.0);
+    assert!(video.scroll_panel(on_the_speaker(), r, -1.0));
+    assert_eq!(volume(), 65.0);
+    // A wheel that turns finely, a fifteenth of a notch at a time.
+    for _ in 0..15 {
+        video.scroll_panel(on_the_volume(0.5), r, -1.0 / 15.0);
+    }
+    assert!((volume() - 70.0).abs() < 1e-4, "{}", volume());
+    video.scroll_panel(on_the_volume(0.5), r, -10.0);
+    assert_eq!(volume(), 100.0);
+}
+
+/// Struck through while muted; and a press on the track sets the volume
+/// there, and unmutes it.
+#[test]
+fn the_speaker_mutes_and_unmutes() {
+    start("https://example.com/v");
+    let video = widget();
+    let speaker = on_the_speaker();
+    assert_eq!(symbol_at(&video, speaker), Some(Symbol::Speaker(2)));
+    assert_eq!(press(&video, speaker), Pressed::Redraw);
+    assert!(playing().state.muted);
+    assert_eq!(symbol_at(&video, speaker), Some(Symbol::Muted));
+    press(&video, speaker);
+    assert!(!playing().state.muted);
+    press(&video, speaker);
+    assert_eq!(press(&video, on_the_volume(0.4)), Pressed::Redraw);
+    video.release_panel();
+    assert_eq!(playing().state.volume, 40.0);
+    assert!(!playing().state.muted);
+    assert_eq!(symbol_at(&video, speaker), Some(Symbol::Speaker(1)));
+}
+
+#[test]
+fn the_speed_shows_beside_the_time_only_when_it_isn_t_one() {
+    start("https://example.com/v");
+    let says = |line: &str| writes(&card(1.0), line, SMALL);
+    assert!(says("1:42 / 6:05"));
+    speed(1.5);
+    assert!(says("1:42 / 6:05 · 1.5×"));
+    pause(true);
+    assert!(says("1:42 / 6:05 · 1.5× · paused"));
+    speed(0.25);
+    assert!(says("1:42 / 6:05 · 0.25× · paused"));
+    speed(1.0);
+    assert!(says("1:42 / 6:05 · paused"));
+}
+
+/// Over the room the controls take while a video plays, which the box
+/// reaches down over; and no controls show.
+#[test]
+fn with_nothing_playing_the_wheel_still_scrolls_the_feed() {
+    let video = feeding();
+    shown(&video, 1.0, None);
+    let [_, v1] = video.layout(rect(), false).screen;
+    assert!(v1.y > layout().buttons[0][1].y);
+    assert!(video.scroll_panel(on_the_timeline(0.5), rect(), 1.0));
+    assert_eq!(video.scroll.to.get(), ROW);
+    assert!(video.scroll_panel(on_the_volume(0.5), rect(), 1.0));
+    assert_eq!(video.scroll.to.get(), 2.0 * ROW);
+    let symbols = symbols_on_the_card(&video);
+    for control in [
+        Symbol::Play,
+        Symbol::Pause,
+        Symbol::Stop,
+        Symbol::Speaker(2),
+    ] {
+        assert!(!symbols.contains(&control), "{control:?} in {symbols:?}");
+    }
+}
+
+/// From 320 to 960 wide, the video filling it at 16:9; on a narrow card,
+/// the volume's track shortens rather than reach into the buttons' four
+/// slots.
+#[test]
+fn the_card_is_as_wide_as_the_settings_say() {
+    let mut config = Config::default();
+    let mut tracks = Vec::new();
+    for width in [320.0, 480.0, 960.0] {
+        config.video.width = width;
+        let video = widget_of(&config);
+        let (w, h) = video.panel_size();
+        assert_eq!(w, width);
+        let rect = [Point::new(0.0, 0.0), Point::new(w, h)];
+        let [v0, v1] = video.screen(rect);
+        assert_eq!(v1.x - v0.x, width - 2.0 * INSET);
+        assert!(((v1.x - v0.x) / (v1.y - v0.y) - 16.0 / 9.0).abs() < 1e-4);
+        let layout = video.layout(rect, true);
+        let slots = layout.buttons[1][1].x + 2.0 * (BUTTON_WIDE + BUTTON_GAP);
+        assert!(layout.speaker[0].x >= slots, "{width}");
+        let ([t0, t1], _) = layout.volume;
+        assert_eq!(t1, width - INSET);
+        tracks.push(t1 - t0);
+    }
+    assert!(tracks[0] < tracks[1] && tracks[0] >= 50.0, "{tracks:?}");
+    assert_eq!(tracks[1], tracks[2]);
+}
+
+#[test]
+fn the_quality_caps_the_height_mpv_asks_for() {
+    let mut settings = Config::default().video;
+    let option = |settings: &VideoSettings, name: &str| {
+        (options(settings).into_iter())
+            .find(|(n, _)| *n == name)
+            .map(|(_, value)| value)
+            .unwrap_or_else(|| panic!("no {name}"))
+    };
+    let format = |height: &str| format!("bestvideo[height<=?{height}]+bestaudio/best");
+    assert_eq!(option(&settings, "ytdl-format"), format("1080"));
+    for (quality, height) in [(Quality::P480, "480"), (Quality::P2160, "2160")] {
+        settings.quality = quality;
+        assert_eq!(option(&settings, "ytdl-format"), format(height));
+    }
+    settings.quality = Quality::Best;
+    assert_eq!(option(&settings, "ytdl-format"), "bestvideo+bestaudio/best");
+    // With the decoding and the volume the settings give, and each option
+    // once.
+    assert_eq!(option(&settings, "hwdec"), "auto-safe");
+    settings.hardware_decoding = false;
+    assert_eq!(option(&settings, "hwdec"), "no");
+    assert_eq!(option(&settings, "volume"), "70");
+    let names: Vec<_> = options(&settings).into_iter().map(|(n, _)| n).collect();
+    let once: std::collections::HashSet<_> = names.iter().collect();
+    assert_eq!(once.len(), names.len(), "{names:?}");
+    assert_eq!(option(&settings, "vo"), "libmpv");
+}
+
+// ── The keys ─────────────────────────────────────────────────────────────────
+
+/// While the card holds the keyboard and a video plays.
+fn typed(key: engine::Key) -> bool {
+    super::key(key)
+}
+
+#[test]
+fn the_arrows_seek_and_change_the_volume() {
+    start("https://example.com/v");
+    let state = || playing().state;
+    assert!(typed(engine::Key::Left));
+    assert_eq!(state().position, stand_in::POSITION - 5.0);
+    assert!(typed(engine::Key::Right) && typed(engine::Key::Right));
+    assert_eq!(state().position, stand_in::POSITION + 5.0);
+    assert!(typed(engine::Key::Up));
+    assert_eq!(state().volume, 75.0);
+    assert!(typed(engine::Key::Down) && typed(engine::Key::Down));
+    assert_eq!(state().volume, 65.0);
+}
+
+#[test]
+fn m_mutes() {
+    start("https://example.com/v");
+    assert!(typed(engine::Key::Char('m')));
+    assert!(playing().state.muted);
+    assert!(typed(engine::Key::Char('m')));
+    assert!(!playing().state.muted);
+}
+
+#[test]
+fn greater_than_speeds_up_a_step_and_stops_at_three() {
+    start("https://example.com/v");
+    let speeds: Vec<f64> = (0..7)
+        .map(|_| {
+            assert!(typed(engine::Key::Char('>')));
+            playing().state.speed
+        })
+        .collect();
+    assert_eq!(speeds, [1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 3.0]);
+}
+
+#[test]
+fn less_than_slows_down_a_step_and_stops_at_a_quarter() {
+    start("https://example.com/v");
+    let speeds: Vec<f64> = (0..4)
+        .map(|_| {
+            assert!(typed(engine::Key::Char('<')));
+            playing().state.speed
+        })
+        .collect();
+    assert_eq!(speeds, [0.75, 0.5, 0.25, 0.25]);
+    // From a speed between two steps, as a message sets, the nearer that
+    // way.
+    speed(1.1);
+    typed(engine::Key::Char('<'));
+    assert_eq!(playing().state.speed, 1.0);
+    speed(1.1);
+    typed(engine::Key::Char('>'));
+    assert_eq!(playing().state.speed, 1.25);
+}
+
+/// Escape is never the video's, so that it closes the card, as it does
+/// every card; nor a key it has no use for.
+#[test]
+fn the_video_leaves_escape_and_other_keys_to_the_card() {
+    start("https://example.com/v");
+    assert!(!typed(engine::Key::Escape));
+    assert!(!typed(engine::Key::Char('x')));
+    assert!(!typed(engine::Key::Enter));
+    stop();
+    for key in [
+        engine::Key::Char(' '),
+        engine::Key::Left,
+        engine::Key::Char('m'),
+    ] {
+        assert!(!typed(key), "{key:?}");
+    }
 }
 
 // ── Holding the link back ────────────────────────────────────────────────────
@@ -533,7 +932,7 @@ fn the_reason_a_load_failed_is_yt_dlp_s_last_error() {
 #[test]
 fn the_card_opening_loads_the_feed_only_after_ten_minutes() {
     let video = feeding();
-    play("https://example.com/v", LOGIN);
+    start("https://example.com/v");
     shown(&video, 1.0, None);
     assert_eq!(loads(), 0, "while a video plays");
     stop();
@@ -794,7 +1193,8 @@ fn row_of(entry: &Entry) -> Scene {
     let mut scene = Scene::new();
     let size = widget().size;
     with_pen(|pen| {
-        let mut s = Sheet::new(&mut scene, pen, Point::new(0.0, 0.0), size, 1.0).wide(WIDTH);
+        let mut s =
+            Sheet::new(&mut scene, pen, Point::new(0.0, 0.0), size, 1.0).wide(widget().width());
         draw_row(&mut s, entry, INSET, false);
     });
     scene
@@ -841,7 +1241,11 @@ fn with_nothing_playing_the_box_shows_the_feed_as_rows() {
     let line = format!("12 videos · loaded {}", loaded_at());
     assert!(writes(&scene, &line, SMALL), "{line}");
     assert!(!notes(&scene, "tonish msg video play <link>"));
-    let [v0, v1] = video.screen(rect());
+    // The box reaches down over the room the controls take while a video
+    // plays.
+    let [v0, v1] = video.layout(rect(), false).screen;
+    assert_eq!(v1.y - v0.y, video.feed_height());
+    assert!(v1.y > video.screen(rect())[1].y);
     // The rows whole in the box; the one the box's bottom cuts is clipped.
     let whole = ((v1.y - v0.y) / ROW).floor() as usize;
     let tops: Vec<f32> = tiles(&scene).iter().map(|a| a.y).collect();
@@ -910,7 +1314,7 @@ fn a_long_title_is_cut_after_two_lines() {
     let (lines, under_two) = drawn(long);
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert!(lines[1][0].y > lines[0][0].y);
-    let room = WIDTH - INSET;
+    let room = widget().width() - INSET;
     assert!(lines.iter().all(|[_, b]| b.x <= room), "{lines:?}");
     let shown: f32 = lines.iter().map(|[a, b]| b.x - a.x).sum();
     let whole = with_pen(|pen| pen.width(long, ROW_TITLE.0));
@@ -926,8 +1330,8 @@ fn the_wheel_scrolls_the_rows_and_stops_at_their_end() {
     let video = feeding();
     shown(&video, 1.0, None);
     let (at, r) = (on_the_video(), rect());
-    let [_, v1] = video.screen(r);
-    let most = stand_in::FEED.len() as f32 * ROW - video.screen_height();
+    let [_, v1] = video.layout(r, false).screen;
+    let most = stand_in::FEED.len() as f32 * ROW - video.feed_height();
     let mut notches = 0;
     while video.scroll_panel(at, r, 1.0) {
         notches += 1;
@@ -950,7 +1354,7 @@ fn the_wheel_scrolls_the_rows_and_stops_at_their_end() {
     video.panel_closed();
     assert_eq!(video.scroll.now(), 0.0);
     // While a video plays, the wheel is not the rows'.
-    play("https://example.com/v", LOGIN);
+    start("https://example.com/v");
     assert!(!video.scroll_panel(at, r, 1.0));
 }
 
@@ -961,7 +1365,7 @@ fn a_click_on_a_row_plays_its_video() {
     let video = feeding();
     shown(&video, 1.0, None);
     let r = rect();
-    let [v0, v1] = video.screen(r);
+    let [v0, _] = video.screen(r);
     let on_row = |i: f32| Point::new(v0.x + 200.0, v0.y + ROW * (i + 0.5));
     assert!(video.follows_pointer());
     let light = with_pen(|pen| pen.theme.on_surface.alpha(0.06));
@@ -975,14 +1379,14 @@ fn a_click_on_a_row_plays_its_video() {
     assert!((lit[0][1].y - (v0.y + 2.0 * ROW)).abs() < 0.01, "{lit:?}");
     let (left, right) = (engine::Button::Left, engine::Button::Right);
     assert!(video.pressable(on_row(1.0), r));
-    let heading = Point::new(v0.x + 10.0, v1.y + TITLE);
+    let heading = on_the_title();
     assert!(!video.pressable(heading, r));
     assert_eq!(video.press_panel(heading, r, left), Pressed::Nothing);
     assert_eq!(video.press_panel(on_row(1.0), r, right), Pressed::Nothing);
     assert_eq!(status(), Status::Idle);
     assert_eq!(video.press_panel(on_row(1.0), r, left), Pressed::Redraw);
     assert_eq!(playing().state.link, stand_in::entries()[1].link);
-    assert!(!video.follows_pointer());
+    assert!(video.follows_pointer(), "for the controls under the video");
     assert_eq!(shown(&video, 1.0, None).inlays.len(), 1);
     stop();
     video.scroll.glide(2.0 * ROW);

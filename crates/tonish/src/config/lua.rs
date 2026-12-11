@@ -128,6 +128,17 @@ pub(super) const TURN: [(&str, &str); 4] = [
     ("Left", "left"),
 ];
 
+/// The global `Quality`, as [`ORIENTATION`] is `Orientation`, for
+/// [`Quality`].
+pub(super) const QUALITY: [(&str, &str); 6] = [
+    ("P480", "480p"),
+    ("P720", "720p"),
+    ("P1080", "1080p"),
+    ("P1440", "1440p"),
+    ("P2160", "2160p"),
+    ("Best", "best"),
+];
+
 /// The global `Lighting`, as [`ORIENTATION`] is `Orientation`, for
 /// [`NzxtEffect`].
 pub(super) const LIGHTING: [(&str, &str); 9] = [
@@ -433,6 +444,7 @@ pub(super) fn state(monitor: &Output, profile: &str) -> mlua::Result<Lua> {
     constants(&lua, "TimeLeft", &TIME_LEFT)?;
     constants(&lua, "Drains", &DRAINS)?;
     constants(&lua, "SettingsWindow", &SETTINGS_WINDOW)?;
+    constants(&lua, "Quality", &QUALITY)?;
     lua.sandbox(true)?;
     lua.set_memory_limit(MEMORY)?;
     let started = Instant::now();

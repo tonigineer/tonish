@@ -97,13 +97,13 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: Switch,
     },
-    /// The video: print the title and the time of what plays, open, close or toggle its card, play a link in it, pause, resume or stop it, or load your YouTube recommendations again
+    /// The video: print the title and the time of what plays, open, close or toggle its card, play a link in it, pause, resume or stop it, seek, set its volume or its speed, or load your YouTube recommendations again
     Video {
         #[arg(value_enum, default_value_t)]
         action: VideoAction,
-        /// What play plays: a page of a site yt-dlp knows, such as a YouTube video's, or a file, by its full path
-        #[arg(value_name = "LINK")]
-        link: Vec<String>,
+        /// What play plays: a page of a site yt-dlp knows, such as a YouTube video's, or a file, by its full path; how far seek goes, in seconds, back with a minus, as -10, or on, as +30; the volume, 0 to 100; or the speed, 0.25 to 3 times its own, or faster or slower
+        #[arg(value_name = "WHAT", allow_negative_numbers = true)]
+        what: Vec<String>,
     },
     /// Game mode: print whether it is on, turn it on, off or over, or set Hyprland's values for it again; what it does while it is on is set in the settings' Game Mode part
     Gamemode {
@@ -299,7 +299,7 @@ pub enum VideoAction {
     Close,
     /// Open its card, or close it if it is open
     Toggle,
-    /// Play LINK in the card, in place of what plays, and open the card
+    /// Play WHAT in the card, a link or a file, in place of what plays, and open the card
     Play,
     /// Pause it
     Pause,
@@ -307,6 +307,12 @@ pub enum VideoAction {
     Resume,
     /// Stop it, sound and all
     Stop,
+    /// Seek WHAT seconds on, or back with a minus, as -10, and print the time it seeks to
+    Seek,
+    /// Set its volume to WHAT, 0 to 100, and print it
+    Volume,
+    /// Play it at WHAT times its own speed, 0.25 to 3, or a step faster or slower, and print the speed
+    Speed,
     /// Load your YouTube recommendations again, which the card shows with nothing playing; video.login names the browser they load with
     Refresh,
 }
@@ -458,6 +464,15 @@ impl VideoAction {
             .get_name()
             .to_owned()
     }
+
+    /// Whether it needs a word after it, which it answers with an error
+    /// without: what to play, the seconds, the volume or the speed.
+    pub fn takes_words(self) -> bool {
+        matches!(
+            self,
+            VideoAction::Play | VideoAction::Seek | VideoAction::Volume | VideoAction::Speed
+        )
+    }
 }
 
 impl Switch {
@@ -509,11 +524,11 @@ impl Message {
             Message::Nzxt { action } => format!("nzxt {}", action.name()),
             Message::Awake { action } => format!("awake {}", action.name()),
             Message::Gamemode { action } => format!("gamemode {}", action.name()),
-            Message::Video { action, link } if link.is_empty() => {
+            Message::Video { action, what } if what.is_empty() => {
                 format!("video {}", action.name())
             }
-            Message::Video { action, link } => {
-                format!("video {} {}", action.name(), link.join(" "))
+            Message::Video { action, what } => {
+                format!("video {} {}", action.name(), what.join(" "))
             }
             Message::Settings { action } => format!("settings {}", action.name()),
             Message::Profile { name } if name.is_empty() => "profile".into(),
@@ -701,12 +716,12 @@ mod tests {
             messages.push(Message::Settings { action });
         }
         for &action in VideoAction::value_variants() {
-            let link = Vec::new();
-            messages.push(Message::Video { action, link });
+            let what = Vec::new();
+            messages.push(Message::Video { action, what });
         }
         messages.push(Message::Video {
             action: VideoAction::Play,
-            link: vec!["/home/me/A".into(), "clip.mkv".into()],
+            what: vec!["/home/me/A".into(), "clip.mkv".into()],
         });
         messages
     }
@@ -746,7 +761,7 @@ mod tests {
             let left_out = matches!(
                 message,
                 Message::Vim | Message::Launcher { .. } | Message::Profile { .. }
-            ) || matches!(&message, Message::Video { link, .. } if !link.is_empty());
+            ) || matches!(&message, Message::Video { what, .. } if !what.is_empty());
             let offered = lines.contains(&line.as_str());
             assert_eq!(offered, !prints && !left_out, "{line}");
         }
@@ -918,12 +933,13 @@ mod tests {
     }
 
     /// Alone, it prints the title and the time. `play` takes the rest of
-    /// the line as its link, which a file's name may hold spaces in.
+    /// the line as its link, which a file's name may hold spaces in; `seek`
+    /// takes seconds with a sign, a minus that is no option's.
     #[test]
     fn video_messages_parse_and_print_back() {
-        let video = |action, link: &[&str]| Message::Video {
+        let video = |action, what: &[&str]| Message::Video {
             action,
-            link: link.iter().map(|w| (*w).to_owned()).collect(),
+            what: what.iter().map(|w| (*w).to_owned()).collect(),
         };
         assert_eq!(Message::parse("video"), Some(video(VideoAction::Show, &[])));
         for (text, action) in [
@@ -935,6 +951,9 @@ mod tests {
             ("video pause", VideoAction::Pause),
             ("video resume", VideoAction::Resume),
             ("video stop", VideoAction::Stop),
+            ("video seek", VideoAction::Seek),
+            ("video volume", VideoAction::Volume),
+            ("video speed", VideoAction::Speed),
         ] {
             assert_eq!(Message::parse(text), Some(video(action, &[])), "{text}");
             assert_eq!(video(action, &[]).line(), text);
@@ -945,6 +964,18 @@ mod tests {
         let file = video(VideoAction::Play, &["/home/me/A", "clip.mkv"]);
         assert_eq!(file.line(), "video play /home/me/A clip.mkv");
         assert_eq!(Message::parse(&file.line()), Some(file));
+        for (text, action, what) in [
+            ("video seek -10", VideoAction::Seek, "-10"),
+            ("video seek +30", VideoAction::Seek, "+30"),
+            ("video seek -2.5", VideoAction::Seek, "-2.5"),
+            ("video volume 40", VideoAction::Volume, "40"),
+            ("video speed 1.5", VideoAction::Speed, "1.5"),
+            ("video speed faster", VideoAction::Speed, "faster"),
+        ] {
+            let message = video(action, &[what]);
+            assert_eq!(Message::parse(text), Some(message.clone()), "{text}");
+            assert_eq!(message.line(), text);
+        }
         assert_eq!(Message::parse("video rewind"), None);
     }
 

@@ -1612,6 +1612,31 @@ fn the_video_s_login_row_sets_the_browser_its_recommendations_load_with() {
     assert_eq!((row(path).get)(&config), Value::Text(login.into()));
 }
 
+/// On the video's settings: each quality its own choice, in the order of
+/// the constants, and the decoding, the volume a video starts at and the
+/// card's width.
+#[test]
+fn the_video_s_rows_set_how_it_plays_and_the_card_s_width() {
+    let mut config = Config::default();
+    let quality = row("video.quality");
+    let options = quality.control.options();
+    assert_eq!(options.len(), config::Quality::ALL.len());
+    for ((_, value), want) in options.into_iter().zip(config::Quality::ALL) {
+        (quality.set)(&mut config, &Value::Text(value.into()));
+        assert_eq!(config.video.quality, want, "{value}");
+        assert_eq!((quality.get)(&config), Value::Text(value.into()));
+    }
+    let decoding = row("video.hardware_decoding");
+    (decoding.set)(&mut config, &Value::Bool(false));
+    assert!(!config.video.hardware_decoding);
+    assert_eq!((decoding.get)(&config), Value::Bool(false));
+    for (path, value) in [("video.volume", 35.0), ("video.width", 640.0)] {
+        (row(path).set)(&mut config, &Value::Number(value));
+        assert_eq!((row(path).get)(&config), Value::Number(value), "{path}");
+    }
+    assert_eq!((config.video.volume, config.video.width), (35.0, 640.0));
+}
+
 /// On the terminal's settings: a family but never a blank one, which is a
 /// widget's look's alone, the colours by a word or a hex, the size's
 /// choice, and the sliders in whole pixels and lines.

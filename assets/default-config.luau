@@ -1245,9 +1245,15 @@ local settings: Settings = {
     -- The video, "video" in `widgets`: a screen on the bar, lit while a
     -- video plays, which a click opens its card from. The card plays a link
     -- with mpv, which `tonish msg video play <link>` starts: a page of any
-    -- site yt-dlp knows, such as YouTube, or a file. The title and the time
-    -- are under the video, and a click on it pauses or resumes it. The
-    -- sound plays on when the card closes, until `tonish msg video stop`.
+    -- site yt-dlp knows, such as YouTube, or a file. Under the video are
+    -- its controls: the timeline, which a press, a drag or the wheel
+    -- seeks; buttons that pause and stop; and the volume, with the
+    -- speaker, which mutes. Then its title, and its time, with its speed
+    -- where it isn't 1×. A click on the video pauses or resumes it; and
+    -- while the card is open, Space does, the arrows seek 5 s and turn the
+    -- volume, m mutes, and < and > play it slower and faster, from 0.25×
+    -- to 3×. The sound plays on when the card closes, until
+    -- `tonish msg video stop`.
     -- It needs mpv's library, libmpv, and yt-dlp for pages, and the GPU to
     -- show the video: without it, the sound plays alone.
     video = {
@@ -1272,6 +1278,25 @@ local settings: Settings = {
         -- `tonish msg video refresh`; and mpv plays with the login too, for
         -- a video that needs one. Empty shows no recommendations.
         login = "",
+
+        -- The most a video plays at, by its picture's height: Quality.P480,
+        -- Quality.P720, Quality.P1080, Quality.P1440 or Quality.P2160; or
+        -- Quality.Best, the best the site has. A video takes it as it
+        -- starts.
+        quality = Quality.P1080,
+
+        -- Whether mpv decodes the video on the GPU, where it can safely,
+        -- which spares the CPU; false decodes it on the CPU. A video takes
+        -- it as it starts.
+        hardware_decoding = true,
+
+        -- The volume a video starts at, from 0 to 100.
+        volume = 70,
+
+        -- How wide the card is, from 320 to 960 pixels at the bar's shipped
+        -- text size, with which it grows. The video fills it at 16:9, but
+        -- for the room at its sides.
+        width = 480,
     },
 
     -- Hyprland's workspaces, "workspaces" in `widgets`: a mark for each,

@@ -3,6 +3,7 @@
 //! questions about the video's inlay. Every link plays with the stand-in,
 //! which needs no libmpv.
 
+use engine::Key;
 use engine::renderer::InlayId;
 
 use super::*;
@@ -112,7 +113,7 @@ fn what_the_player_tells_draws_the_bar_s_screen_again() {
     let mut shell = shell_on_dp1(VIDEO);
     let bar = panel_on(&mut shell);
     shell.to_redraw();
-    video::play(LINK, "");
+    video::play(LINK, &Config::default().video);
     assert!(redraws(&mut shell, bar));
     assert!(!redraws(&mut shell, bar));
     video::pause(true);
@@ -150,4 +151,142 @@ fn the_engine_gets_the_painter_of_the_video_that_plays() {
     shell.inlay_failed(id);
     assert!(playing().sound_only);
     assert_eq!(cut_out(&mut shell), []);
+}
+
+/// The seconds take a sign, back with a minus; the answer is the time it
+/// seeks to, no further than its start or its end.
+#[test]
+fn video_seek_moves_by_the_seconds_given() {
+    let mut shell = shell_on_dp1(VIDEO);
+    assert_eq!(shell.message("video seek 10").text, "error: nothing plays");
+    shell.message(&format!("video play {LINK}"));
+    assert_eq!(shell.message("video seek -10").text, "1:32 / 6:05");
+    assert_eq!(playing().state.position, stand_in::POSITION - 10.0);
+    assert_eq!(shell.message("video seek +30").text, "2:02 / 6:05");
+    assert_eq!(shell.message("video seek 2.5").text, "2:04 / 6:05");
+    assert_eq!(shell.message("video seek 1000").text, "6:05 / 6:05");
+    assert_eq!(shell.message("video seek -1000").text, "0:00 / 6:05");
+    for wrong in [
+        "video seek",
+        "video seek ten",
+        "video seek inf",
+        "video seek NaN",
+    ] {
+        let reply = shell.message(wrong);
+        assert_eq!(
+            reply.text, "error: seek takes seconds, as -10 or +30",
+            "{wrong}"
+        );
+    }
+    assert_eq!(playing().state.position, 0.0);
+}
+
+#[test]
+fn video_volume_outside_0_to_100_is_an_error() {
+    let mut shell = shell_on_dp1(VIDEO);
+    shell.message(&format!("video play {LINK}"));
+    for wrong in [
+        "video volume -1",
+        "video volume 101",
+        "video volume loud",
+        "video volume",
+    ] {
+        let reply = shell.message(wrong);
+        assert_eq!(reply.text, "error: volume takes 0 to 100", "{wrong}");
+    }
+    assert_eq!(playing().state.volume, 70.0);
+    assert_eq!(shell.message("video volume 40").text, "40%");
+    assert_eq!(playing().state.volume, 40.0);
+    assert_eq!(shell.message("video volume 0").text, "0%");
+    assert_eq!(shell.message("video volume 100").text, "100%");
+    shell.message("video stop");
+    assert_eq!(
+        shell.message("video volume 40").text,
+        "error: nothing plays"
+    );
+}
+
+/// From a speed between two steps, the nearer that way.
+#[test]
+fn video_speed_faster_takes_the_next_step() {
+    let mut shell = shell_on_dp1(VIDEO);
+    assert_eq!(
+        shell.message("video speed faster").text,
+        "error: nothing plays"
+    );
+    shell.message(&format!("video play {LINK}"));
+    assert_eq!(shell.message("video speed faster").text, "1.25×");
+    assert_eq!(playing().state.speed, 1.25);
+    assert_eq!(shell.message("video speed 1.1").text, "1.1×");
+    assert_eq!(shell.message("video speed faster").text, "1.25×");
+    assert_eq!(shell.message("video speed 1.1").text, "1.1×");
+    assert_eq!(shell.message("video speed slower").text, "1×");
+    assert_eq!(shell.message("video speed 3").text, "3×");
+    assert_eq!(shell.message("video speed faster").text, "3×");
+}
+
+#[test]
+fn video_speed_outside_a_quarter_to_three_is_an_error() {
+    let mut shell = shell_on_dp1(VIDEO);
+    shell.message(&format!("video play {LINK}"));
+    for wrong in [
+        "video speed 0.2",
+        "video speed 3.5",
+        "video speed fast",
+        "video speed",
+    ] {
+        let reply = shell.message(wrong);
+        let says = "error: speed takes 0.25 to 3, faster or slower";
+        assert_eq!(reply.text, says, "{wrong}");
+    }
+    assert_eq!(playing().state.speed, 1.0);
+    assert_eq!(shell.message("video speed 0.25").text, "0.25×");
+}
+
+/// The volume a video starts at, of the monitor whose bar holds the
+/// widget.
+#[test]
+fn a_video_plays_at_the_volume_the_settings_start_it_at() {
+    let source = r#"return { widgets = { right = { "video" } }, video = { volume = 35 } }"#;
+    let mut shell = shell_on_dp1(source);
+    shell.message(&format!("video play {LINK}"));
+    assert_eq!(playing().state.volume, 35.0);
+}
+
+/// The card `video play` opens holds the keyboard.
+#[test]
+fn space_pauses_and_resumes_the_video() {
+    let mut shell = shell_on_dp1(VIDEO);
+    shell.message(&format!("video play {LINK}"));
+    assert!(shell.popup().unwrap().grab);
+    shell.key(POPUP, Key::Char(' '));
+    assert!(playing().state.paused);
+    assert!(shell.shows(Content::Widget(NAME)));
+    shell.key(POPUP, Key::Char(' '));
+    assert!(!playing().state.paused);
+    // Escape closes the card, and the video plays on.
+    shell.key(POPUP, Key::Escape);
+    assert!(!shell.shows(Content::Widget(NAME)));
+    assert!(!playing().state.paused);
+}
+
+/// With nothing playing, the card's keys are every card's: Escape closes it.
+#[test]
+fn keys_with_nothing_playing_do_nothing_but_escape() {
+    let mut shell = shell_on_dp1(VIDEO);
+    shell.message("video open");
+    assert!(shell.shows(Content::Widget(NAME)));
+    for key in [
+        Key::Char(' '),
+        Key::Left,
+        Key::Up,
+        Key::Char('m'),
+        Key::Char('>'),
+    ] {
+        shell.key(POPUP, key);
+        assert!(shell.shows(Content::Widget(NAME)), "{key:?}");
+    }
+    assert_eq!(video::status(), Status::Idle);
+    shell.key(POPUP, Key::Escape);
+    assert!(!shell.shows(Content::Widget(NAME)));
 }

@@ -213,12 +213,15 @@ pub(super) enum Told {
 
 /// The properties tonish observes, each by its index, which mpv hands back
 /// with its changes.
-const OBSERVED: [(&str, c_int); 5] = [
+const OBSERVED: [(&str, c_int); 8] = [
     ("media-title", FORMAT_STRING),
     ("duration", FORMAT_DOUBLE),
     ("time-pos", FORMAT_DOUBLE),
     ("pause", FORMAT_FLAG),
     ("eof-reached", FORMAT_FLAG),
+    ("volume", FORMAT_DOUBLE),
+    ("mute", FORMAT_FLAG),
+    ("speed", FORMAT_DOUBLE),
 ];
 
 fn c(text: &str) -> Result<CString, String> {

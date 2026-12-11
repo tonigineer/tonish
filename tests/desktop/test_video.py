@@ -2,8 +2,10 @@
 surface of its own under the card, where the card cuts its drawing out."""
 
 import ctypes.util
+import re
 import shutil
 import subprocess
+import time
 
 import pytest
 from harness import wait_for
@@ -103,5 +105,48 @@ def test_a_video_without_sound_plays_in_its_card(desktop):
     shown = desktop.msg("video")
     assert "silent.mkv" in shown, shown
     assert shown.endswith(" / 1:00"), shown
+    assert desktop.msg("video", "stop") == ""
+    desktop.wait_for_log("inlay gone", seconds=5)
+
+
+def seconds(desktop):
+    """How far into the minute's clip mpv says it plays, in seconds."""
+    shown = desktop.msg("video")
+    found = re.search(r"(\d+):(\d\d) / 1:00$", shown)
+    assert found, shown
+    return int(found[1]) * 60 + int(found[2])
+
+
+def test_the_card_s_keys_and_the_messages_reach_mpv(desktop):
+    """mpv takes the seek, the pause and the speed as tonish asks for them,
+    from a message and from the keys of the card that `video play` opened
+    with the keyboard: the time it tells of moves, and the pause shows over
+    the video."""
+    clip = green_clip(desktop, sound=True)
+    desktop.configure(BAR)
+    assert desktop.msg("video", "play", str(clip)) == ""
+    assert wait_for(lambda: green_box(desktop) is not None, 10), desktop.logged()
+    desktop.wait_until_still()
+    x0, y0, x1, y1 = green_box(desktop)
+    middle = ((x0 + x1) // 2, (y0 + y1) // 2)
+    answer = desktop.msg("video", "seek", "+30")
+    assert re.fullmatch(r"0:3\d / 1:00", answer), answer
+    assert wait_for(lambda: seconds(desktop) >= 30, 5), desktop.msg("video")
+    desktop.key(" ")
+    assert wait_for(lambda: not green(desktop.pixels().at(*middle)), 5)
+    paused_at = seconds(desktop)
+    time.sleep(1.5)
+    assert seconds(desktop) == paused_at
+    desktop.key(" ")
+    assert wait_for(lambda: green(desktop.pixels().at(*middle)), 5)
+    desktop.key("Left")
+    assert wait_for(lambda: seconds(desktop) < paused_at, 5), desktop.msg("video")
+    # The speed mpv tells of after `>` is the one `faster` steps on from,
+    # once its news has come back.
+    desktop.type(">")
+    time.sleep(0.5)
+    assert desktop.msg("video", "speed", "faster") == "1.5×"
+    assert desktop.msg("video", "volume", "40") == "40%"
+    desktop.key("Escape")
     assert desktop.msg("video", "stop") == ""
     desktop.wait_for_log("inlay gone", seconds=5)

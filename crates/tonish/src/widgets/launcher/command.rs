@@ -7,6 +7,8 @@
 
 use std::collections::HashSet;
 
+use clap::ValueEnum;
+
 use super::history::Past;
 use crate::changes::Value;
 use crate::ipc::{self, VideoAction};
@@ -221,10 +223,13 @@ pub(super) fn commands(vertical: bool, schemes: &[&str], with: &With) -> Vec<Hin
             .find(|(l, _)| l == line)
             .map(|(_, said)| said.clone())
     };
-    // `video play` alone answers with an error, since it plays a link:
-    // `youtube` offers it with one.
-    let play_alone = video(VideoAction::Play, None);
-    let messages = (ipc::commands().iter()).filter(|(line, _)| *line != play_alone);
+    // The video's actions that take a word answer alone with an error, as
+    // `video play` does without a link, which `youtube` offers it with.
+    let alone: Vec<String> = (VideoAction::value_variants().iter())
+        .filter(|a| a.takes_words())
+        .map(|&a| video(a, None))
+        .collect();
+    let messages = (ipc::commands().iter()).filter(|(line, _)| !alone.contains(line));
     all.extend(messages.map(|(line, help)| {
         let about = by_line(&with.abouts, line).unwrap_or_else(|| help.clone());
         Hint {
@@ -237,8 +242,8 @@ pub(super) fn commands(vertical: bool, schemes: &[&str], with: &With) -> Vec<Hin
 
 /// The line of a message to the video, as `tonish msg` sends it.
 fn video(action: VideoAction, link: Option<String>) -> String {
-    let link = link.into_iter().collect();
-    ipc::Message::Video { action, link }.line()
+    let what = link.into_iter().collect();
+    ipc::Message::Video { action, what }.line()
 }
 
 /// `youtube` alone, which opens the video's card with nothing new in it.
@@ -1078,11 +1083,14 @@ mod tests {
     }
 
     /// Which answers with an error, as it plays a link: `youtube` offers it
-    /// with one. The video's other messages stay.
+    /// with one. Nor are the others that need a word after them, the
+    /// seconds, the volume or the speed. The video's other messages stay.
     #[test]
     fn video_play_is_not_offered_without_a_link() {
         let all = found_texts("video", &With::default());
-        assert!(!all.iter().any(|t| t == "video play"), "{all:?}");
+        for line in ["video play", "video seek", "video volume", "video speed"] {
+            assert!(!all.iter().any(|t| t == line), "{line} in {all:?}");
+        }
         for line in ["video open", "video pause", "video stop"] {
             assert!(all.iter().any(|t| t == line), "{line} in {all:?}");
         }
