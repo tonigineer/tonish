@@ -72,6 +72,10 @@ struct State {
     /// governor at performance, let go once no game runs and the governor
     /// is back.
     parting: Option<Held>,
+    /// How many switches the daemon had taken from tonish as the hold
+    /// first parted, kept by an off again in the same game: after another,
+    /// the NZXT devices follow the mode switched to rather than `back`.
+    parted_at: u32,
     /// The mode the daemon had as the game mode turned on without a hold
     /// of its own left, which it goes back to once they have all gone.
     back: Option<Mode>,
@@ -95,6 +99,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     on: None,
     held: None,
     parting: None,
+    parted_at: 0,
     back: None,
     settings: None,
     base: Vec::new(),
@@ -128,11 +133,14 @@ pub(crate) fn preset() -> Option<Mode> {
 }
 
 /// The mode the daemon goes back to, while the game mode is off and its
-/// hold parts. The daemon reports performance until then, which only the
-/// CPU is kept at, so the NZXT devices follow this one instead.
+/// hold parts, until the power mode is switched. The daemon reports
+/// performance until the hold goes, which only the CPU is kept at, so the
+/// NZXT devices follow this one instead. The governor leaves the daemon
+/// no mode to switch to but performance, so after a switch its report is
+/// the mode switched to, and the devices follow it again.
 pub(crate) fn returning() -> Option<Mode> {
     let s = lock(&STATE);
-    if s.on.is_some() || s.parting.is_none() {
+    if s.on.is_some() || s.parting.is_none() || s.parted_at != powermode::switches() {
         return None;
     }
     s.back
@@ -306,6 +314,9 @@ pub(crate) fn set(on: bool, by: By) -> Option<mpsc::Receiver<Result<(), String>>
             && let Some((_, h)) = held.take()
         {
             parted = s.parting.replace(h);
+            if parted.is_none() {
+                s.parted_at = powermode::switches();
+            }
         }
         drop(s);
         // One left from an off earlier in the same game, on again since.
@@ -931,5 +942,31 @@ mod tests {
         signalled();
         assert!(changed(), "the shell told");
         assert_eq!(returning(), None);
+    }
+
+    /// Off during a game, the NZXT runs the mode the daemon goes back to
+    /// while the hold parts, until the power mode switches: then the mode
+    /// switched to, as `nzxt performance` asks, which the daemon takes
+    /// under the governor. An on and off again in the same game keeps it,
+    /// as the switch came after the hold first parted.
+    #[test]
+    fn a_switch_while_the_hold_parts_has_the_nzxt_follow_the_mode_set() {
+        use crate::widgets::nzxt;
+        holding_during_a_game();
+        let asked = run_games(1).expect("a hold asked for");
+        assert_eq!(asked.recv().unwrap(), Ok(()));
+        assert!(powermode::ask(Mode::Performance), "the daemon at the hold");
+        let runs = || nzxt::running().map(|r| (r.mode, r.by));
+        set(false, By::User);
+        assert_eq!(runs(), Some((Mode::Balanced, nzxt::By::PowerMode)), "off");
+        let timeout = std::time::Duration::from_secs(1);
+        let answer = powermode::switch(Some(Mode::Performance), timeout);
+        assert_eq!(answer, Ok(Mode::Performance));
+        let switched = Some((Mode::Performance, nzxt::By::PowerMode));
+        assert_eq!(runs(), switched, "switched");
+        let asked = set(true, By::User).expect("a hold asked for");
+        assert_eq!(asked.recv().unwrap(), Ok(()));
+        set(false, By::User);
+        assert_eq!(runs(), switched, "off again");
     }
 }
