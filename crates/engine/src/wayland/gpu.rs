@@ -42,9 +42,12 @@ impl Engine {
 
     fn gpu_reported(&mut self, report: gles::Report) {
         match report {
-            gles::Report::Started(device) => {
+            gles::Report::Started(device, display) => {
                 self.gles = match std::mem::replace(&mut self.gles, GlesState::Failed) {
-                    GlesState::Starting(thread) => GlesState::Running(thread),
+                    GlesState::Starting(mut thread) => {
+                        thread.display = Some(display);
+                        GlesState::Running(thread)
+                    }
                     other => other,
                 };
                 self.app.gpu_started(&device);

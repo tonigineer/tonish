@@ -152,6 +152,7 @@ impl Config {
             "powermode" => &self.powermode.look,
             "nzxt" => &self.nzxt.look,
             "gamemode" => &self.gamemode.look,
+            "video" => &self.video.look,
             _ => return None,
         })
     }
@@ -1428,6 +1429,17 @@ pub struct BluetoothSettings {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PowerModeSettings {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
+    pub capsule: bool,
+    pub look: WidgetLook,
+}
+
+/// The video, "video" in the widget lists: a link played with mpv in its
+/// card, which `tonish msg video play` starts.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VideoSettings {
     /// A capsule round it on the bar, in the shape `widgets.capsule` gives
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,

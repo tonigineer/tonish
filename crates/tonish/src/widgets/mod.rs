@@ -30,6 +30,7 @@ pub mod sound;
 pub mod stats;
 pub mod tray;
 pub mod updates;
+pub mod video;
 pub mod workspaces;
 
 use std::time::Duration;
@@ -348,7 +349,7 @@ pub const SPACER: &str = "spacer";
 /// [`Config::look`](crate::config::Config::look) names, and its settings'
 /// groups in `settings/widgets/`, which a part of an area in
 /// `settings/areas/` names.
-pub const KINDS: [Kind; 21] = [
+pub const KINDS: [Kind; 22] = [
     Kind {
         name: "os",
         title: "OS",
@@ -393,6 +394,11 @@ pub const KINDS: [Kind; 21] = [
         name: "sound",
         title: "Sound",
         symbol: Some(Symbol::Speaker(2)),
+    },
+    Kind {
+        name: "video",
+        title: "Video",
+        symbol: Some(Symbol::Film),
     },
     Kind {
         name: "brightness",
@@ -763,6 +769,7 @@ mod tests {
             "gpu",
             "disks",
             "sound",
+            "video",
             "brightness",
             "network",
             "bluetooth",

@@ -109,6 +109,16 @@ pub(crate) fn duration(secs: u64) -> String {
     }
 }
 
+/// A time into a video or its length, as players write it: "1:42",
+/// "12:05", "1:02:05".
+pub(crate) fn playtime(secs: u64) -> String {
+    let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
+    match h {
+        0 => format!("{m}:{s:02}"),
+        h => format!("{h}:{m:02}:{s:02}"),
+    }
+}
+
 /// How long `secs` is, rounded up to the minute, in its two largest units:
 /// "1 min", "47 min", "1 h", "2 h 7 min", "3 d 4 h". Rounded up, what is
 /// left of a span never reads 0 before it ends.
@@ -206,6 +216,16 @@ mod tests {
         assert_eq!(duration(3 * 60 + 5), "3 min 5 s");
         assert_eq!(duration(2 * 3600 + 7 * 60 + 9), "2 h 7 min");
         assert_eq!(duration(3 * 86400 + 4 * 3600 + 59), "3 d 4 h");
+    }
+
+    /// As players write it, the hours only once there are any.
+    #[test]
+    fn a_time_into_a_video_reads_in_minutes_and_seconds() {
+        assert_eq!(playtime(0), "0:00");
+        assert_eq!(playtime(102), "1:42");
+        assert_eq!(playtime(12 * 60 + 5), "12:05");
+        assert_eq!(playtime(3600 + 2 * 60 + 5), "1:02:05");
+        assert_eq!(playtime(25 * 3600), "25:00:00");
     }
 
     /// In its largest unit alone, as a notification's age has room for.

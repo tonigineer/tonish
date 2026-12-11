@@ -1224,7 +1224,7 @@ fn the_indicator_rows_read_and_set_their_settings() {
 fn the_indicator_s_rows_are_in_its_tab_and_the_line_s_in_its_own() {
     let sound = area("Sound");
     let tabs: Vec<_> = AREAS[sound].parts.iter().map(|p| p.name).collect();
-    assert_eq!(tabs, ["Sound", "Indicator", "Fullscreen Line"]);
+    assert_eq!(tabs, ["Sound", "Indicator", "Fullscreen Line", "Video"]);
     for path in [
         "sound.~indicator_preview",
         "sound.indicator",

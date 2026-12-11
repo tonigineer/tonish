@@ -21,6 +21,7 @@ mod reload;
 mod screen;
 #[cfg(test)]
 mod tests;
+mod video;
 mod window;
 
 use std::collections::HashMap;

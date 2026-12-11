@@ -510,6 +510,10 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             on_command: String::new(),
             off_command: String::new(),
         },
+        video: VideoSettings {
+            capsule: false,
+            look: look.clone(),
+        },
         settings: SettingsSettings {
             window: SettingsWindow::Maximized,
         },
@@ -608,6 +612,7 @@ fn the_shipped_file_sets_every_setting() {
             "theme",
             "tray",
             "updates",
+            "video",
             "widgets",
             "workspaces"
         ]

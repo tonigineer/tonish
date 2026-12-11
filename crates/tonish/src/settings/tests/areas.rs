@@ -21,7 +21,10 @@ fn the_sidebar_holds_the_thirteen_areas_and_each_its_parts() {
         ("Bar", vec!["Bar"]),
         ("Screens", vec!["Scale & Brightness", "Frame & Corners"]),
         ("Panels & Motion", vec!["Panels", "Hovers", "Motion"]),
-        ("Sound", vec!["Sound", "Indicator", "Fullscreen Line"]),
+        (
+            "Sound",
+            vec!["Sound", "Indicator", "Fullscreen Line", "Video"],
+        ),
         ("Network", vec!["Connection", "Bluetooth", "Traffic"]),
         (
             "System",

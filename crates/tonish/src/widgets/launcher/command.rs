@@ -9,6 +9,7 @@ use std::collections::HashSet;
 
 use super::history::Past;
 use crate::changes::Value;
+use crate::ipc::{self, VideoAction};
 use crate::profiles;
 use crate::settings::{Offer, PARTS, Widget};
 
@@ -141,6 +142,7 @@ pub(super) fn commands(vertical: bool, schemes: &[&str], with: &With) -> Vec<Hin
             "Set each monitor's brightness",
             Act::Brightness,
         ),
+        youtube_command(),
         hint(
             "set",
             "Set a setting, as the settings window does",
@@ -218,7 +220,11 @@ pub(super) fn commands(vertical: bool, schemes: &[&str], with: &With) -> Vec<Hin
             .find(|(l, _)| l == line)
             .map(|(_, said)| said.clone())
     };
-    all.extend((crate::ipc::commands().iter()).map(|(line, help)| {
+    // `video play` alone answers with an error, since it plays a link:
+    // `youtube` offers it with one.
+    let play_alone = video(VideoAction::Play, None);
+    let messages = (ipc::commands().iter()).filter(|(line, _)| *line != play_alone);
+    all.extend(messages.map(|(line, help)| {
         let about = by_line(&with.abouts, line).unwrap_or_else(|| help.clone());
         Hint {
             barred: by_line(&with.barred, line),
@@ -226,6 +232,49 @@ pub(super) fn commands(vertical: bool, schemes: &[&str], with: &With) -> Vec<Hin
         }
     }));
     all
+}
+
+/// The line of a message to the video, as `tonish msg` sends it.
+fn video(action: VideoAction, link: Option<String>) -> String {
+    let link = link.into_iter().collect();
+    ipc::Message::Video { action, link }.line()
+}
+
+/// `youtube` alone, which opens the video's card with nothing new in it.
+fn youtube_command() -> Hint {
+    let open = video(VideoAction::Open, None);
+    hint("youtube", "Open the video card", Act::Message(open))
+}
+
+/// The row after `youtube`, for `rest` typed after it: a link, one word
+/// that goes on past `http://` or `https://`, or a file that exists, by
+/// its full path or from `~`, which plays in the video's card; nothing for
+/// other words. A relative path offers nothing, since tonish would read it
+/// from whatever folder it was started in.
+fn youtube(rest: &str) -> Vec<Hint> {
+    let rest = rest.trim();
+    if rest.is_empty() {
+        return vec![youtube_command()];
+    }
+    let web = (["http://", "https://"].iter())
+        .any(|s| rest.strip_prefix(s).is_some_and(|r| !r.is_empty()))
+        && !rest.contains(char::is_whitespace);
+    let link = if web {
+        Some(rest.to_owned())
+    } else {
+        (crate::xdg::expand(rest))
+            .filter(|p| p.is_absolute() && p.is_file())
+            .and_then(|p| p.to_str().map(str::to_owned))
+    };
+    let Some(link) = link else {
+        return Vec::new();
+    };
+    let act = Act::Message(video(VideoAction::Play, Some(link)));
+    vec![hint(
+        format!("youtube {rest}"),
+        "Play this in the video card",
+        act,
+    )]
 }
 
 /// A switch to each profile but the active one, and the commands that
@@ -396,6 +445,7 @@ fn next_word(typed: &str, with: &With) -> Option<Vec<Hint>> {
             .collect(),
         "widget" => widget(rest, &with.widgets),
         "profile" => profile(rest, with),
+        "youtube" => youtube(rest),
         _ => return None,
     })
 }
@@ -928,6 +978,65 @@ mod tests {
         );
         assert_eq!(parts[1].act, Act::Set(vec![("clock.~place", text("left"))]));
         assert!(found("widget nothing ", &with).is_empty());
+    }
+
+    #[test]
+    fn youtube_alone_opens_the_video_card() {
+        let none = With::default();
+        let open = Act::Message("video open".into());
+        let alone = found("youtube", &none);
+        assert_eq!((alone[0].text.as_str(), &alone[0].act), ("youtube", &open));
+        let spaced = found("youtube  ", &none);
+        assert_eq!(texts(&spaced), ["youtube"]);
+        assert_eq!(spaced[0].act, open);
+    }
+
+    /// A file by its full path, which the message names as it is, as tonish
+    /// reads it from no folder of the terminal's.
+    #[test]
+    fn a_link_after_youtube_offers_to_play_it() {
+        let none = With::default();
+        let link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42";
+        let web = found(&format!("youtube {link}"), &none);
+        assert_eq!(texts(&web), [format!("youtube {link}")]);
+        assert_eq!(web[0].act, Act::Message(format!("video play {link}")));
+        let plain = found_texts("youtube http://example.com/a.webm", &none);
+        assert_eq!(plain, ["youtube http://example.com/a.webm"]);
+        let folder = crate::testing::Folder::new("youtube-file");
+        let file = folder.path().join("clip.mkv");
+        std::fs::write(&file, b"").unwrap();
+        let file = file.to_str().unwrap();
+        let local = found(&format!("youtube {file}"), &none);
+        assert_eq!(local[0].act, Act::Message(format!("video play {file}")));
+    }
+
+    #[test]
+    fn words_after_youtube_that_are_no_link_offer_nothing() {
+        let none = With::default();
+        let folder = crate::testing::Folder::new("youtube-words");
+        let missing = folder.path().join("gone.mkv");
+        for typed in [
+            "youtube cats playing piano".to_owned(),
+            "youtube https://".into(),
+            "youtube https://example.com/a b".into(),
+            "youtube ftp://example.com/a.webm".into(),
+            "youtube clip.mkv".into(),
+            format!("youtube {}", missing.display()),
+            format!("youtube {}", folder.path().display()),
+        ] {
+            assert!(found(&typed, &none).is_empty(), "{typed}");
+        }
+    }
+
+    /// Which answers with an error, as it plays a link: `youtube` offers it
+    /// with one. The video's other messages stay.
+    #[test]
+    fn video_play_is_not_offered_without_a_link() {
+        let all = found_texts("video", &With::default());
+        assert!(!all.iter().any(|t| t == "video play"), "{all:?}");
+        for line in ["video open", "video pause", "video stop"] {
+            assert!(all.iter().any(|t| t == line), "{line} in {all:?}");
+        }
     }
 
     /// And a new one, and the active one renamed to a name no other has.

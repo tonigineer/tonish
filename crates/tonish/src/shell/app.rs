@@ -1,9 +1,11 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Instant;
 
+use engine::renderer::InlayId;
 use engine::{
-    App, Button, Cursor, Drawn, Key, On, Output, OutputId, Paint, PopupSpec, Redraw, Reply, Scroll,
-    SurfaceId, SurfaceSpec, WindowSpec,
+    App, Button, Cursor, Drawn, Key, On, Output, OutputId, Paint, Painter, PopupSpec, Redraw,
+    Reply, Scroll, SurfaceId, SurfaceSpec, WindowSpec,
 };
 use tracing::{debug, info};
 
@@ -14,7 +16,7 @@ use crate::ipc::{self, Message};
 use crate::liquid;
 use crate::restart::{self, Rebuild};
 use crate::theme::schemes;
-use crate::widgets::{launcher, notifications, power};
+use crate::widgets::{launcher, notifications, power, video};
 
 /// A touchpad's pixels to a notch of the wheel where they zoom a graph:
 /// about as far as a flick of two fingers takes.
@@ -185,6 +187,7 @@ impl App for Shell {
                 crate::widgets::stats::DISKS,
             ),
             (crate::widgets::nzxt::changed, crate::widgets::nzxt::NAME),
+            (video::changed, video::NAME),
         ] {
             if changed() {
                 // The NZXT devices follow the active mode's preset, the NZXT
@@ -860,6 +863,15 @@ impl App for Shell {
         self.draw_cards(output, paint);
     }
 
+    /// The video's card is the only one that cuts out an inlay.
+    fn painter(&mut self, id: InlayId) -> Option<Arc<dyn Painter>> {
+        video::painter(id)
+    }
+
+    fn inlay_failed(&mut self, id: InlayId) {
+        video::sound_only(id);
+    }
+
     fn draw_window(&mut self, paint: &mut Paint) {
         self.draw_settings(paint);
     }
@@ -906,6 +918,9 @@ impl App for Shell {
             Some(Message::Nzxt { action }) => reply(self.nzxt_message(action)),
             Some(Message::Awake { action }) => reply(super::power::awake_message(action)),
             Some(Message::Gamemode { action }) => reply(self.gamemode_message(action)),
+            Some(Message::Video { action, link }) => {
+                reply(self.video_message(action, &link.join(" ")))
+            }
             Some(Message::Settings { action }) => reply(self.settings_message(action)),
             None => reply(format!("error: unknown message {text:?}")),
         }

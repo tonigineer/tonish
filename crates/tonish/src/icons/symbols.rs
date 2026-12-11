@@ -178,6 +178,9 @@ pub enum Symbol {
     Info,
     /// A cup with steam over it, for staying awake.
     Cup,
+    /// A play mark on a screen, for the video. No set draws one tonish's
+    /// own wouldn't say better, so every set takes it.
+    Film,
     /// An app's logo, for its icon in the tray. No set draws one, so every
     /// set takes tonish's own.
     Logo(Logo),
@@ -188,7 +191,7 @@ pub enum Symbol {
 }
 
 impl Symbol {
-    pub const ALL: [Symbol; 98] = [
+    pub const ALL: [Symbol; 99] = [
         Symbol::Cpu,
         Symbol::Memory,
         Symbol::Gpu,
@@ -275,6 +278,7 @@ impl Symbol {
         Symbol::HybridSleep,
         Symbol::SleepThenHibernate,
         Symbol::Cup,
+        Symbol::Film,
         Symbol::Palette,
         Symbol::Bar,
         Symbol::Info,
@@ -597,6 +601,10 @@ impl Symbol {
                 )),
                 line("M16.25 11.25h1.5a2.75 2.75 0 0 1 0 5.5h-1.5"),
                 line("M7.75 6.75c-1-1.1 1-2.15 0-3.5M12.25 6.75c-1-1.1 1-2.15 0-3.5"),
+            ],
+            Symbol::Film => vec![
+                shape(rect(2.75, 4.75, 18.5, 14.5, 3.5)),
+                cut(Outline::Path("M10 9v6l5.25-3Z"), true),
             ],
             Symbol::Logo(logo) => logo.parts(),
             Symbol::Tile => vec![shape(rect(3.25, 3.25, 17.5, 17.5, 4.5))],

@@ -355,6 +355,13 @@ impl Gpu {
         for (k, shape) in shapes.iter().enumerate() {
             let window = shape.window().unwrap_or(NO_WINDOW);
             match (shape.sdf(), shape.coverage()) {
+                (Some(sdf), _) if shape.clears() => {
+                    self.shapes(&frame);
+                    let hidden = self.hidden[k];
+                    self.instances
+                        .push(instance(&sdf, shape.color(), window, hidden));
+                    self.cut(&frame);
+                }
                 (Some(sdf), _) => {
                     let mut hidden = self.hidden[k];
                     // The largest box's whole pixels too, a bar's body, are
@@ -449,6 +456,21 @@ impl Gpu {
             gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, 10, self.instances.len() as i32);
         }
         self.instances.clear();
+    }
+
+    /// Draws the instances gathered so far as [`Gpu::shapes`] does, but
+    /// taking away what lies under them rather than painting over it, as
+    /// [`Shape::clears`] asks: what is there stays by one less their alpha,
+    /// and their colour adds nothing. In a batch of their own, since the
+    /// blend function holds for a whole draw call.
+    fn cut(&mut self, frame: &Frame) {
+        // SAFETY: `new`'s caller keeps the context current.
+        unsafe {
+            self.gl.blend_func(glow::ZERO, glow::ONE_MINUS_SRC_ALPHA);
+        }
+        self.shapes(frame);
+        // SAFETY: as above.
+        unsafe { self.gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA) };
     }
 
     /// Clears the framebuffer's pixels `[x0, y0, x1, y1]`, counted from its
@@ -639,8 +661,12 @@ impl Gpu {
 /// as the top-left and bottom-right corners of the rectangle they fill, if
 /// it is a box without a window: those whose centres lie a physical pixel
 /// or more inside its sides, and inside the rectangle its corners leave
-/// straight, where its coverage is 1 by half a pixel to spare.
+/// straight, where its coverage is 1 by half a pixel to spare. Never a
+/// shape that clears, whose opaque colour leaves nothing there.
 fn covered(shape: &dyn Shape, frame: &Frame) -> Option<[f32; 4]> {
+    if shape.clears() {
+        return None;
+    }
     let sdf = shape.sdf()?;
     let plain = sdf.melt.is_none()
         && sdf.cut_radius <= 0.0

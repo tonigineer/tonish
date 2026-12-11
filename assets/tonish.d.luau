@@ -344,6 +344,10 @@ export type Settings = {
         on_command: string?,
         off_command: string?,
     }?,
+    video: {
+        capsule: boolean?,
+        look: WidgetLook?,
+    }?,
     updates: {
         capsule: boolean?,
         look: WidgetLook?,

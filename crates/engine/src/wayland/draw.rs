@@ -59,6 +59,20 @@ impl Engine {
         let unpaced = self.draw_always && self.app.max_fps(on).is_none() && waits.is_none();
         let px = scale.pixels(size);
         let monitor = name(&self.outs[oi].info).to_owned();
+        // Before the scene goes to the GPU's thread, from the frame that
+        // places them.
+        let inlays = match on {
+            On::Popup(output) => {
+                let (cut, screen) = (
+                    std::mem::take(&mut self.scene.inlays),
+                    self.outs[oi].info.size,
+                );
+                let places = self.follow_inlays(output, &cut, zoom, &scale, screen);
+                self.scene.inlays = cut;
+                places
+            }
+            On::Surface(..) | On::Window => Vec::new(),
+        };
         let Some(surf) = surface(&mut self.outs, &mut self.popups, &mut self.window, t) else {
             return;
         };
@@ -100,6 +114,7 @@ impl Engine {
                 factor,
                 origin,
                 scene: std::mem::take(&mut self.scene),
+                inlays,
                 monitor,
                 target: t,
                 on,

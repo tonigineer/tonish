@@ -115,6 +115,7 @@ pub fn draw_at(
             let c = s.color();
             let opacity = c.a as f32 / 255.0;
             let soft = s.soft();
+            let clears = s.clears();
             let solid = centres(s.inside(py, depth), columns);
             let hole = centres(s.hole(py, depth), columns);
             for x in around(columns.clone(), [solid.clone(), hole]) {
@@ -122,10 +123,18 @@ pub fn draw_at(
                 let shown = window.map_or(1.0, |w| w.coverage(p, scale));
                 let alpha = coverage(s.distance(p), soft, scale) * opacity * shown;
                 if alpha > 0.0 {
-                    blend(&mut row[x], c, alpha);
+                    if clears {
+                        erase(&mut row[x], alpha);
+                    } else {
+                        blend(&mut row[x], c, alpha);
+                    }
                 }
             }
-            fill(&mut row[solid], c);
+            if clears {
+                erase_all(&mut row[solid], opacity);
+            } else {
+                fill(&mut row[solid], c);
+            }
         }
     }
 }
@@ -181,6 +190,27 @@ fn blend(bytes: &mut [u8; 4], c: Rgba, alpha: f32) {
         mix(c.r, bytes[2]),
         mix(255, bytes[3]),
     ];
+}
+
+/// What a shape that clears does where it covers `alpha` of a pixel: what
+/// lies under it stays by one less that, all four channels alike, as they
+/// are premultiplied. The GPU blends it so, with its source's factor 0.
+fn erase(bytes: &mut [u8; 4], alpha: f32) {
+    let keep = 1.0 - alpha;
+    *bytes = bytes.map(|v| (v as f32 * keep + 0.5) as u8);
+}
+
+/// [`erase`] over pixels a shape that clears covers fully, at its
+/// `opacity`: where it is opaque, nothing remains, which `erase` computes
+/// too, only slower.
+fn erase_all(pixels: &mut [[u8; 4]], opacity: f32) {
+    if opacity >= 1.0 {
+        pixels.fill([0; 4]);
+        return;
+    }
+    for p in pixels {
+        erase(p, opacity);
+    }
 }
 
 /// Only for pixels the shape covers fully, because it takes the colour's

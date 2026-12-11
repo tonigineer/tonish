@@ -22,6 +22,7 @@ mod scale;
 mod theme;
 mod unheld;
 mod updates;
+mod video;
 mod window;
 mod zoom;
 

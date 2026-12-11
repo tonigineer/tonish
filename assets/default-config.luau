@@ -1242,6 +1242,29 @@ local settings: Settings = {
         off_command = "",
     },
 
+    -- The video, "video" in `widgets`: a screen on the bar, lit while a
+    -- video plays, which a click opens its card from. The card plays a link
+    -- with mpv, which `tonish msg video play <link>` starts: a page of any
+    -- site yt-dlp knows, such as YouTube, or a file. The title and the time
+    -- are under the video, and a click on it pauses or resumes it. The
+    -- sound plays on when the card closes, until `tonish msg video stop`.
+    -- It needs mpv's library, libmpv, and yt-dlp for pages, and the GPU to
+    -- show the video: without it, the sound plays alone.
+    video = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
+        },
+    },
+
     -- Hyprland's workspaces, "workspaces" in `widgets`: a mark for each,
     -- which a click goes to and the wheel steps through, and its special
     -- workspaces, which a click shows or hides. Outside Hyprland it shows
