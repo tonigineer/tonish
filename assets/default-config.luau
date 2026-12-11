@@ -1263,6 +1263,15 @@ local settings: Settings = {
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
             hover = HoverForm.Shell,
         },
+
+        -- The browser yt-dlp reads your YouTube login from, as yt-dlp's
+        -- `--cookies-from-browser` takes it: "brave", say, or "firefox:" and
+        -- a profile's folder, as "firefox:~/.zen/<profile>" for Zen. With
+        -- nothing playing, the card then shows your recommendations, which
+        -- load as it opens if they are older than 10 minutes, and at
+        -- `tonish msg video refresh`; and mpv plays with the login too, for
+        -- a video that needs one. Empty shows no recommendations.
+        login = "",
     },
 
     -- Hyprland's workspaces, "workspaces" in `widgets`: a mark for each,

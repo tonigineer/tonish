@@ -31,13 +31,12 @@ use tracing::warn;
 
 use super::hover::{self, Tone};
 use super::icon_badge::{self, Inside};
-use super::sheet::{self, INSET, PAD, SPACE, Sheet, Turning, clip};
+use super::sheet::{self, INSET, PAD, SPACE, Scroll, Sheet, Turning, clip, draw_list, progress};
 use super::{Align, Card, Fit, Line, Pen, Pressed, Widget, grown};
 use crate::config;
 use crate::fonts::{Face, Family};
 use crate::icons::symbols::{self, Symbol, Symbols};
 use crate::looks::{self, Ink};
-use crate::motion::ease;
 use check::Updates;
 pub(crate) use check::{changed, follow};
 use term::Term;
@@ -278,32 +277,6 @@ pub struct Updater {
     showed: Cell<Option<bool>>,
     /// Each news item's text in lines, by its link, laid out once.
     bodies: RefCell<HashMap<String, Body>>,
-}
-
-/// How far a page's list is scrolled, at the shipped size, and where from
-/// it glides there.
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Scroll {
-    to: Cell<f32>,
-    from: Cell<(f32, Option<Instant>)>,
-}
-
-impl Scroll {
-    /// How far it is scrolled now, on the way to where it goes.
-    fn now(&self) -> f32 {
-        let (from, since) = self.from.get();
-        from + (self.to.get() - from) * progress(since)
-    }
-
-    fn glide(&self, to: f32) {
-        self.from.set((self.now(), Some(Instant::now())));
-        self.to.set(to);
-    }
-
-    fn reset(&self) {
-        self.to.set(0.0);
-        self.from.set((0.0, None));
-    }
 }
 
 /// A news item's text laid out in lines, each at its offset down from the
@@ -647,53 +620,6 @@ fn smooth(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// How far a change begun at `since` has come, from 0 to 1, eased.
-fn progress(since: Option<Instant>) -> f32 {
-    since.map_or(1.0, |s| {
-        ease(s.elapsed().as_secs_f32() / MOTION.as_secs_f32())
-    })
-}
-
-/// A list from `top` down the panel at the shipped size, `content` high in
-/// a window `view` high, scrolled `scroll` down: what `rows` draws, clipped
-/// to the window, and a thumb at the window's side while the list is
-/// higher than it.
-fn draw_list(
-    s: &mut Sheet,
-    top: f32,
-    (content, view): (f32, f32),
-    scroll: f32,
-    rows: impl FnOnce(&mut Sheet),
-) {
-    let most = (content - view).max(0.0);
-    let window = [pt(s, -INSET, top), pt(s, WIDTH + INSET, top + view)];
-    // Each edge fades only as far as the list goes on past it, so that the
-    // first and the last rows stand clear at the ends, and the fade grows
-    // in as the list glides away from an end rather than popping in.
-    let fade = [
-        0.0,
-        s.g(scroll.clamp(0.0, EDGE.0)),
-        0.0,
-        s.g((most - scroll).clamp(0.0, EDGE.1)),
-    ];
-    let before = clip(s.scene, window, fade);
-    rows(s);
-    s.scene.set_window(before);
-    if most > 0.0 {
-        let track = s.g(view);
-        let thumb = track * view / content;
-        let along = (scroll / most).clamp(0.0, 1.0);
-        let y0 = s.p0.y + s.g(top) + (track - thumb) * along;
-        let x = s.right() + s.g(8.0);
-        s.scene.push(RoundedRect {
-            p0: Point::new(x - 1.5, y0),
-            p1: Point::new(x + 1.5, y0 + thumb),
-            radii: [1.5; 4],
-            color: s.ink(0.25),
-        });
-    }
-}
-
 /// A group's heading in the packages' list, from `top` down the panel at
 /// the shipped size: a dot in its colour, `color`, hollow for those left
 /// out, its name, and at the right how many it holds.
@@ -872,12 +798,10 @@ impl Updater {
     /// Whether something on the panel is on its way, for a frame at a time.
     fn moving(&self) -> bool {
         let since = [self.unfolded.get().map(|u| u.1), self.viewed.get()];
-        let scrolls = self.scrolls.iter().map(|s| s.from.get().1);
         let swaps = [self.hovered.get(), self.unhovered.get()];
         self.turned.turns()
-            || (since.into_iter().chain(scrolls))
-                .flatten()
-                .any(|s| s.elapsed() < MOTION)
+            || self.scrolls.iter().any(Scroll::glides)
+            || (since.into_iter().flatten()).any(|s| s.elapsed() < MOTION)
             || (swaps.into_iter().flatten()).any(|(_, s)| s.elapsed() < SWAP)
     }
 
@@ -1389,7 +1313,7 @@ impl Updater {
         let (entries, content) = entries(u);
         let (_, view) = self.list_height(u, Page::Packages);
         let scroll = self.scrolled(u, Page::Packages);
-        draw_list(s, list, (content, view), scroll, |s| {
+        draw_list(s, list, (content, view), scroll, EDGE, |s| {
             for (row, entry) in entries {
                 let y = list + row - scroll;
                 if y > list + view || y + PACKAGE < list {
@@ -1559,7 +1483,7 @@ impl Updater {
         }
         let scroll = self.scrolled(u, Page::News);
         let accent = s.pen.theme.primary;
-        draw_list(s, LIST, (content, view), scroll, |s| {
+        draw_list(s, LIST, (content, view), scroll, EDGE, |s| {
             for (i, row, open) in self.news_rows(u) {
                 let y = LIST + row - scroll;
                 if y > LIST + view || y + NEWS + open < LIST {

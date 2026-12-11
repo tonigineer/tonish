@@ -1444,6 +1444,11 @@ pub struct VideoSettings {
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
     pub look: WidgetLook,
+    /// The browser whose YouTube login yt-dlp reads, as its
+    /// `--cookies-from-browser` takes it, such as `firefox:~/.zen/<profile>`,
+    /// for the recommendations the card shows with nothing playing, and for
+    /// mpv; empty shows none.
+    pub login: String,
 }
 
 /// The power menu, "power" in the widget lists: Lock, Log out, the sleeps,

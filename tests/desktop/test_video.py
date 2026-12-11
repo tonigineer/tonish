@@ -43,19 +43,27 @@ def green_box(desktop):
     return min(xs), min(ys), max(xs) + 1, max(ys) + 1
 
 
-def test_a_video_plays_in_its_card_through_the_cutout(desktop):
-    """A file of one green fills the video's box to its rounded corners,
-    and the card shows round it. With a sound track of silence: mpv starts
-    the video only once the card shows it, and a file without sound has
-    nothing to play before then."""
-    clip = desktop.dir / "green.mkv"
-    lavfi = ("color=c=0x00ff00:size=640x360:rate=25", "anullsrc=r=48000")
+def green_clip(desktop, sound):
+    """A minute of one green, with a sound track of silence or none."""
+    clip = desktop.dir / ("green.mkv" if sound else "silent.mkv")
+    lavfi = ["color=c=0x00ff00:size=640x360:rate=25"]
+    if sound:
+        lavfi.append("anullsrc=r=48000")
     inputs = [arg for source in lavfi for arg in ("-f", "lavfi", "-i", source)]
+    audio = ["-c:a", "flac"] if sound else ["-an"]
     subprocess.run(
         ["ffmpeg", "-loglevel", "error", *inputs, "-t", "60"]
-        + ["-pix_fmt", "yuv420p", "-c:a", "flac", str(clip)],
+        + ["-pix_fmt", "yuv420p", *audio, str(clip)],
         check=True,
     )
+    return clip
+
+
+def test_a_video_plays_in_its_card_through_the_cutout(desktop):
+    """A file of one green fills the video's box to its rounded corners,
+    and the card shows round it. With a sound track, as the test after it
+    plays a file without one."""
+    clip = green_clip(desktop, sound=True)
     desktop.configure(BAR)
     assert desktop.msg("video", "play", str(clip)) == ""
     desktop.wait_for_log("inlay made", seconds=10)
@@ -75,5 +83,25 @@ def test_a_video_plays_in_its_card_through_the_cutout(desktop):
     card = [px.at(x, y) for x, y in ((x0 - 8, my), (x1 + 8, my), (mx, y0 - 8))]
     assert not any(green(p) for p in card), card
     assert all(p == card[0] for p in card), card
+    assert desktop.msg("video", "stop") == ""
+    desktop.wait_for_log("inlay gone", seconds=5)
+
+
+def test_a_video_without_sound_plays_in_its_card(desktop):
+    """Its link loads only once the card has turned the video on: loaded
+    with the video off, it would have nothing to play, and the card would
+    say "could not play the link"."""
+    clip = green_clip(desktop, sound=False)
+    desktop.configure(BAR)
+    assert desktop.msg("video", "play", str(clip)) == ""
+    desktop.wait_for_log("inlay made", seconds=10)
+    assert wait_for(lambda: green_box(desktop) is not None, 10), desktop.logged()
+    desktop.wait_until_still()
+    x0, y0, x1, y1 = green_box(desktop)
+    assert abs((x1 - x0) - WIDTH) <= 2, (x0, y0, x1, y1)
+    assert abs((y1 - y0) - HEIGHT) <= 2, (x0, y0, x1, y1)
+    shown = desktop.msg("video")
+    assert "silent.mkv" in shown, shown
+    assert shown.endswith(" / 1:00"), shown
     assert desktop.msg("video", "stop") == ""
     desktop.wait_for_log("inlay gone", seconds=5)

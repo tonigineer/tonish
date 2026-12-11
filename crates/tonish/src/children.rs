@@ -17,6 +17,7 @@ use std::io::{self, BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -82,19 +83,56 @@ fn keep(command: &mut Command, apart: bool) -> io::Result<Kept> {
 /// and its errors piped and nothing for its input, while [`stop_all`] can
 /// end it. A child that `stop_all` ended gives an error.
 pub(crate) fn output(command: &mut Command) -> io::Result<Output> {
+    run(command, None)
+}
+
+/// As [`output`], for a child that may hang, as one waiting on the network
+/// does: once it has run for `limit`, it gets SIGTERM, and an error of
+/// [`io::ErrorKind::TimedOut`] in place of its output.
+pub(crate) fn output_within(command: &mut Command, limit: Duration) -> io::Result<Output> {
+    run(command, Some(limit))
+}
+
+fn run(command: &mut Command, limit: Option<Duration>) -> io::Result<Output> {
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let kept = spawn(command)?;
     let (stdout, stderr) = (kept.with(|c| (c.stdout.take(), c.stderr.take()))).unwrap_or_default();
+    let (read, done) = mpsc::channel::<()>();
     // Both at once, as `Command::output` reads them, so that a child that
     // fills the pipe of its errors never waits for the other to be read.
-    let (out, err) = std::thread::scope(|s| {
+    // The limit's watch ends with the reading, before the wait takes the
+    // child out of the registry, so that it never signals a pid that may
+    // have gone to another process.
+    let (out, err, late) = std::thread::scope(|s| {
+        let pid = kept.pid;
+        let late = limit.map(|limit| {
+            s.spawn(move || {
+                let late = done.recv_timeout(limit) == Err(RecvTimeoutError::Timeout);
+                if late {
+                    stop(pid);
+                }
+                late
+            })
+        });
         let err = s.spawn(move || read_all(stderr));
-        (read_all(stdout), err.join().unwrap_or_default())
+        let out = read_all(stdout);
+        let err = err.join().unwrap_or_default();
+        drop(read);
+        let late = late.is_some_and(|l| l.join().unwrap_or(false));
+        (out, err, late)
     });
     let status = kept.wait()?;
+    if late {
+        let program = command.get_program().to_string_lossy();
+        let limit = limit.unwrap_or_default().as_secs();
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            format!("{program} took longer than {limit} s"),
+        ));
+    }
     Ok(Output {
         status,
         stdout: out,
@@ -417,6 +455,26 @@ mod tests {
         assert_eq!(out.stderr, b"err\n");
         assert_eq!(out.status.code(), Some(3));
         assert!(lock(&CHILDREN).is_empty(), "it was waited for");
+    }
+
+    /// With SIGTERM, which reaches it from a thread that blocks it, as the
+    /// engine's threads do; one that ends in time gives its output.
+    #[test]
+    fn a_child_past_its_limit_is_ended_and_times_out() {
+        block_sigterm();
+        let started = Instant::now();
+        let late = output_within(&mut sleeping(), Duration::from_millis(100)).unwrap_err();
+        assert_eq!(late.kind(), io::ErrorKind::TimedOut);
+        assert!(late.to_string().starts_with("sleep took longer than"));
+        assert!(started.elapsed() < Duration::from_secs(5), "it waited");
+        assert!(lock(&CHILDREN).is_empty(), "it was waited for");
+        let mut command = Command::new("sh");
+        command.args(["-c", "echo out; exit 3"]);
+        let out = output_within(&mut command, Duration::from_secs(10)).unwrap();
+        assert_eq!(
+            (out.stdout, out.status.code()),
+            (b"out\n".to_vec(), Some(3))
+        );
     }
 
     #[test]

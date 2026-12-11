@@ -112,11 +112,29 @@ fn what_the_player_tells_draws_the_bar_s_screen_again() {
     let mut shell = shell_on_dp1(VIDEO);
     let bar = panel_on(&mut shell);
     shell.to_redraw();
-    video::play(LINK);
+    video::play(LINK, "");
     assert!(redraws(&mut shell, bar));
     assert!(!redraws(&mut shell, bar));
     video::pause(true);
     assert!(redraws(&mut shell, bar));
+}
+
+/// With the login of the monitor whose bar holds the widget, or else of
+/// the first.
+#[test]
+fn video_refresh_answers_loading_or_asks_for_the_login() {
+    let mut shell = shell_on_dp1(VIDEO);
+    let reply = shell.message("video refresh");
+    assert_eq!(reply.text, "error: no login: set video.login");
+    assert_eq!(stand_in::loads(), 0);
+    let login = r#"video = { login = "firefox" }"#;
+    let on_the_bar = format!(r#"return {{ widgets = {{ right = {{ "video" }} }}, {login} }}"#);
+    for source in [on_the_bar, format!("return {{ {login} }}")] {
+        let mut shell = shell_on_dp1(&source);
+        let before = stand_in::loads();
+        assert_eq!(shell.message("video refresh").text, "loading", "{source}");
+        assert_eq!(stand_in::loads(), before + 1, "{source}");
+    }
 }
 
 /// The engine asks for the painter of each inlay a frame cuts out, and

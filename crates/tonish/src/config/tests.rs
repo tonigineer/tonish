@@ -513,6 +513,7 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
         video: VideoSettings {
             capsule: false,
             look: look.clone(),
+            login: String::new(),
         },
         settings: SettingsSettings {
             window: SettingsWindow::Maximized,

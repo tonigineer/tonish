@@ -321,6 +321,7 @@ fn made(name: &str, config: &Config, own: &Own, fonts: &mut Fonts, fit: Fit) -> 
             crate::widgets::gamemode::Gamemode::new(symbols, size, fit),
         )),
         "video" => Some(Component::Video(crate::widgets::video::Video::new(
+            &config.video,
             symbols,
             size,
             fit,

@@ -1,10 +1,10 @@
 //! The one video that plays: a libmpv core made at `play`, which plays the
-//! link through yt-dlp, and a thread of its own that waits for mpv's events
-//! and turns them into the [`State`] the card draws. The card is drawn
-//! again only when what it shows changes, the time once a second, not at
-//! each of mpv's many changes of the position.
+//! link through yt-dlp once the card can show the video, or can't, and a
+//! thread of its own that waits for mpv's events and turns them into the
+//! [`State`] the card draws. The card is drawn again only when what it
+//! shows changes, the time once a second, not at each of mpv's many
+//! changes of the position.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -14,6 +14,7 @@ use tracing::{debug, info, warn};
 
 use super::mpv::{Core, Failed, Told};
 use super::painter::Painter;
+use super::{feed, tell};
 use crate::sync::lock;
 
 /// What the card shows of a video.
@@ -106,13 +107,54 @@ pub(crate) struct Playing {
 struct Player {
     id: InlayId,
     core: Arc<Core>,
+    load: Load,
     /// Closes as the event thread ends.
     ended: mpsc::Receiver<()>,
 }
 
+/// A link held back from its core until the card can show the video, or
+/// until it can't, and then loaded once. Loaded while the video is off, a
+/// file without sound has nothing that plays, which mpv ends ("no audio or
+/// video data played"), and `idle` the core with it. The first of the
+/// three to come gives the link, with whether the video is on.
+#[derive(Debug, PartialEq)]
+pub(super) struct Load(Option<String>);
+
+impl Load {
+    pub fn new(link: &str) -> Self {
+        Self(Some(link.to_owned()))
+    }
+
+    /// The painter turned the video on, its render context there to take
+    /// it.
+    pub fn painted(&mut self) -> Option<(String, bool)> {
+        self.take(true)
+    }
+
+    /// The inlay can't show the video, so that its sound plays alone.
+    pub fn failed(&mut self) -> Option<(String, bool)> {
+        self.take(false)
+    }
+
+    /// The card closed before the video showed, or never opened. The sound
+    /// plays, as a card closed while the video plays leaves it playing; a
+    /// file without sound has nothing to play, which the card says once it
+    /// opens again.
+    pub fn closed(&mut self) -> Option<(String, bool)> {
+        self.take(false)
+    }
+
+    fn take(&mut self, video: bool) -> Option<(String, bool)> {
+        self.0.take().map(|link| (link, video))
+    }
+}
+
+/// What the painter's turning the video on replies with, once it is set,
+/// which has the player load a link it holds back.
+pub(super) const VIDEO_ON: u64 = 1;
+
 static PLAYER: Mutex<Option<Player>> = Mutex::new(None);
 static STATUS: Mutex<Status> = Mutex::new(Status::Idle);
-static CHANGED: AtomicBool = AtomicBool::new(false);
 
 /// How long `stop` waits for mpv to end, as the GPU's thread is waited for.
 const QUIT_WAIT: Duration = Duration::from_secs(2);
@@ -127,27 +169,28 @@ const OPTIONS: [(&str, &str); 7] = [
     // which `idle` would then do.
     ("keep-open", "yes"),
     // Ends the core once the link fails, which nothing else plays after.
+    // Before its first file, the core waits, as it does while `Load` holds
+    // the link back.
     ("idle", "once"),
     // No video until the inlay's render context is there to take it: video
     // starts without one only to fail (render.h), and the card may be
     // closed. The painter turns it on as it starts and off as it stops, so
     // that a card opened again shows the video where it is, and one that
-    // can't show it plays the sound alone.
+    // can't show it plays the sound alone. `Load` holds the link back
+    // until then.
     ("vid", "no"),
 ];
 
+/// What mpv's `ytdl-raw-options` gets with `login`, the browser whose
+/// login yt-dlp plays with, so that a video that needs one plays too; none
+/// without a login.
+pub(super) fn cookies(login: &str) -> Option<String> {
+    let login = login.trim();
+    (!login.is_empty()).then(|| format!("cookies-from-browser={}", feed::browser(login)))
+}
+
 pub(crate) fn status() -> Status {
     lock(&STATUS).clone()
-}
-
-/// Whether what the card shows changed since this was last asked.
-pub(crate) fn changed() -> bool {
-    CHANGED.swap(false, Ordering::Relaxed)
-}
-
-fn tell() {
-    CHANGED.store(true, Ordering::Relaxed);
-    engine::nudge();
 }
 
 fn set(status: Status) {
@@ -155,8 +198,9 @@ fn set(status: Status) {
     tell();
 }
 
-/// Plays `link`, in place of what played before.
-pub(crate) fn play(link: &str) {
+/// Plays `link`, in place of what played before, through yt-dlp with
+/// `login`, `video.login`, where it is set.
+pub(crate) fn play(link: &str, login: &str) {
     stop_quietly();
     #[cfg(test)]
     if super::stand_in::play(link) {
@@ -170,7 +214,14 @@ pub(crate) fn play(link: &str) {
         }
         Err(Failed::Refused(e)) => return failed(link, e),
     };
-    if let Err(e) = core.command(&["loadfile", link]) {
+    // Appended by command, which takes the value whole, commas and all,
+    // where the option would split it at them (mpv(1), List Options): the
+    // option's `-append` form is the command line's alone, which libmpv's
+    // options answer with "option not found". Before the link loads, as
+    // the hook that runs yt-dlp reads it then.
+    if let Some(cookies) = cookies(login)
+        && let Err(e) = core.command(&["change-list", "ytdl-raw-options", "append", &cookies])
+    {
         return failed(link, e);
     }
     let id = InlayId::new();
@@ -185,6 +236,7 @@ pub(crate) fn play(link: &str) {
     *lock(&PLAYER) = Some(Player {
         id,
         core: Arc::clone(&core),
+        load: Load::new(link),
         ended,
     });
     let started = std::thread::Builder::new().name("video".into()).spawn({
@@ -197,9 +249,31 @@ pub(crate) fn play(link: &str) {
     });
     if let Err(e) = started {
         drop(lock(&PLAYER).take());
-        return failed(link, format!("no thread to follow it on: {e}"));
+        failed(link, format!("no thread to follow it on: {e}"));
     }
-    info!(link = %link, "video plays");
+}
+
+/// Loads the link the video `id` holds back, if `cue` is the first of
+/// [`Load`]'s three to come. It makes mpv's asynchronous calls alone, so
+/// that any thread may load, the inlay's too.
+fn load(id: InlayId, cue: fn(&mut Load) -> Option<(String, bool)>) {
+    let mut player = lock(&PLAYER);
+    let Some(p) = player.as_mut().filter(|p| p.id == id) else {
+        return;
+    };
+    let Some((link, video)) = cue(&mut p.load) else {
+        return;
+    };
+    let core = Arc::clone(&p.core);
+    drop(player);
+    match core.command_async(&["loadfile", &link]) {
+        Ok(()) => info!(link = %link, shown = ?video, "video plays"),
+        Err(e) => {
+            follow(id, &link, &Told::Failed(e));
+            // Idle before its first file, it would wait for good.
+            let _ = core.command_async(&["quit"]);
+        }
+    }
 }
 
 /// `link` couldn't start to play, for `reason`.
@@ -216,28 +290,15 @@ fn failed(link: &str, reason: String) {
 }
 
 /// The event thread's: follows `core`'s events into the status while the
-/// video `id` is the one playing, until the core ends.
+/// video `id` is the one playing, until the core ends, and loads its link
+/// once the painter has turned the video on.
 fn listen(core: &Core, id: InlayId, link: &str) {
     loop {
-        let told = core.next();
-        if told == Told::Shutdown {
-            break;
+        match core.next() {
+            Told::Shutdown => break,
+            Told::Set(VIDEO_ON) => load(id, Load::painted),
+            told => follow(id, link, &told),
         }
-        let mut status = lock(&STATUS);
-        let Status::Playing(p) = &mut *status else {
-            continue;
-        };
-        if p.id != id || !p.state.after(&told) {
-            continue;
-        }
-        if let Told::Failed(reason) = &told {
-            warn!(link = %link, reason = %reason, "video could not play");
-        }
-        if told == Told::Flag("eof-reached", Some(true)) {
-            info!(link = %link, "video ended");
-        }
-        drop(status);
-        tell();
     }
     // A core that ended by itself, as after a link that failed, which the
     // player held on to: let go of it, while the card still says why.
@@ -247,6 +308,26 @@ fn listen(core: &Core, id: InlayId, link: &str) {
         drop(player);
         drop(gone);
     }
+}
+
+/// Changes the status as `told` does, while the video `id` is the one
+/// playing, and has the card drawn again where what it shows changed.
+fn follow(id: InlayId, link: &str, told: &Told) {
+    let mut status = lock(&STATUS);
+    let Status::Playing(p) = &mut *status else {
+        return;
+    };
+    if p.id != id || !p.state.after(told) {
+        return;
+    }
+    if let Told::Failed(reason) = told {
+        warn!(link = %link, reason = %reason, "video could not play");
+    }
+    if *told == Told::Flag("eof-reached", Some(true)) {
+        info!(link = %link, "video ended");
+    }
+    drop(status);
+    tell();
 }
 
 /// Stops the video, and the card shows how to play another.
@@ -313,8 +394,10 @@ pub(crate) fn painter(id: InlayId) -> Option<Arc<dyn engine::Painter>> {
 }
 
 /// The video `id` names can't show, as the engine or its painter found:
-/// the card says the sound plays alone.
+/// its link loads with the video off, if it hasn't, and the card says the
+/// sound plays alone.
 pub(crate) fn sound_only(id: InlayId) {
+    load(id, Load::failed);
     let mut status = lock(&STATUS);
     if let Status::Playing(p) = &mut *status
         && p.id == id
@@ -323,6 +406,15 @@ pub(crate) fn sound_only(id: InlayId) {
         p.sound_only = true;
         drop(status);
         tell();
+    }
+}
+
+/// The card closed, or no card opened to show the video: a link held back
+/// loads with the video off.
+pub(crate) fn card_closed() {
+    let id = lock(&PLAYER).as_ref().map(|p| p.id);
+    if let Some(id) = id {
+        load(id, Load::closed);
     }
 }
 

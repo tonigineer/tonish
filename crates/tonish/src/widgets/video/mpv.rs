@@ -22,6 +22,7 @@ const FORMAT_DOUBLE: c_int = 5;
 
 /// `mpv_event_id`.
 const EVENT_SHUTDOWN: c_int = 1;
+const EVENT_SET_PROPERTY_REPLY: c_int = 4;
 const EVENT_END_FILE: c_int = 7;
 const EVENT_PROPERTY_CHANGE: c_int = 22;
 
@@ -92,6 +93,7 @@ struct Lib {
     initialize: unsafe extern "C" fn(*mut Handle) -> c_int,
     set_option_string: unsafe extern "C" fn(*mut Handle, *const c_char, *const c_char) -> c_int,
     command: unsafe extern "C" fn(*mut Handle, *mut *const c_char) -> c_int,
+    command_async: unsafe extern "C" fn(*mut Handle, u64, *mut *const c_char) -> c_int,
     set_property_async:
         unsafe extern "C" fn(*mut Handle, u64, *const c_char, c_int, *mut c_void) -> c_int,
     observe_property: unsafe extern "C" fn(*mut Handle, u64, *const c_char, c_int) -> c_int,
@@ -132,6 +134,7 @@ impl Lib {
             initialize: get!(b"mpv_initialize\0"),
             set_option_string: get!(b"mpv_set_option_string\0"),
             command: get!(b"mpv_command\0"),
+            command_async: get!(b"mpv_command_async\0"),
             set_property_async: get!(b"mpv_set_property_async\0"),
             observe_property: get!(b"mpv_observe_property\0"),
             wait_event: get!(b"mpv_wait_event\0"),
@@ -190,7 +193,8 @@ impl Drop for Core {
     }
 }
 
-/// A property mpv tells of as it changes, or an event that ends playing.
+/// A property mpv tells of as it changes, an event that ends playing, or
+/// a property set.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Told {
     /// `name`'s new value, `None` where it has none, as `duration` before
@@ -200,6 +204,9 @@ pub(super) enum Told {
     Flag(&'static str, Option<bool>),
     /// A file didn't play, for this reason.
     Failed(String),
+    /// A property [`Core::set_async`] set, by the reply's number it was
+    /// given, whether mpv took the value or not.
+    Set(u64),
     /// The core is ending.
     Shutdown,
 }
@@ -216,6 +223,15 @@ const OBSERVED: [(&str, c_int); 5] = [
 
 fn c(text: &str) -> Result<CString, String> {
     CString::new(text).map_err(|_| format!("{text:?} holds a nul"))
+}
+
+/// `args` as `mpv_command` takes them, a list ended by a null, and the
+/// strings it points into, which are to outlive it.
+fn c_list(args: &[&str]) -> Result<(Vec<CString>, Vec<*const c_char>), String> {
+    let owned: Vec<CString> = args.iter().map(|a| c(a)).collect::<Result<_, _>>()?;
+    let mut list: Vec<*const c_char> = owned.iter().map(|a| a.as_ptr()).collect();
+    list.push(ptr::null());
+    Ok((owned, list))
 }
 
 impl Core {
@@ -259,14 +275,27 @@ impl Core {
     }
 
     /// Runs `args`, as mpv's input.conf would, and waits for it: not on
-    /// the inlay's thread, which [`Core::set_async`] serves.
+    /// the inlay's thread, which [`Core::command_async`] and
+    /// [`Core::set_async`] serve.
     pub fn command(&self, args: &[&str]) -> Result<(), String> {
-        let owned: Vec<CString> = args.iter().map(|a| c(a)).collect::<Result<_, _>>()?;
-        let mut ptrs: Vec<*const c_char> = owned.iter().map(|a| a.as_ptr()).collect();
-        ptrs.push(ptr::null());
+        let (_owned, mut list) = c_list(args)?;
         // SAFETY: a live handle, and a list of strings ended by a null,
         // which libmpv reads before it returns.
-        let r = unsafe { (self.lib.command)(self.handle, ptrs.as_mut_ptr()) };
+        let r = unsafe { (self.lib.command)(self.handle, list.as_mut_ptr()) };
+        (r == SUCCESS)
+            .then_some(())
+            .ok_or_else(|| self.lib.error(r))
+    }
+
+    /// Runs `args` without waiting, as any thread may: libmpv marks it safe
+    /// to call from a render thread. A command that fails only as it runs
+    /// is not told of: `loadfile`, the one tonish runs this way, fails as
+    /// it is queued or not at all (`cmd_loadfile` in mpv's `command.c`).
+    pub fn command_async(&self, args: &[&str]) -> Result<(), String> {
+        let (_owned, mut list) = c_list(args)?;
+        // SAFETY: as for `command`, and no reply is asked for, which
+        // `next` would pass over.
+        let r = unsafe { (self.lib.command_async)(self.handle, 0, list.as_mut_ptr()) };
         (r == SUCCESS)
             .then_some(())
             .ok_or_else(|| self.lib.error(r))
@@ -274,7 +303,10 @@ impl Core {
 
     /// Sets property `name` to `value` without waiting, as the inlay's
     /// thread may: libmpv marks it safe to call from a render thread.
-    pub fn set_async(&self, name: &str, value: &str) {
+    /// `reply`, unless 0, comes back as [`Told::Set`] once it is set,
+    /// which is how a call after it is sure to come after it: mpv may run
+    /// asynchronous calls in any order (client.h).
+    pub fn set_async(&self, name: &str, value: &str, reply: u64) {
         let (Ok(n), Ok(v)) = (c(name), c(value)) else {
             return;
         };
@@ -284,7 +316,7 @@ impl Core {
         unsafe {
             (self.lib.set_property_async)(
                 self.handle,
-                0,
+                reply,
                 n.as_ptr(),
                 FORMAT_STRING,
                 (&raw mut data).cast(),
@@ -308,6 +340,9 @@ impl Core {
     fn read(&self, event: &Event) -> Option<Told> {
         match event.event_id {
             EVENT_SHUTDOWN => Some(Told::Shutdown),
+            EVENT_SET_PROPERTY_REPLY => {
+                (event.reply_userdata != 0).then_some(Told::Set(event.reply_userdata))
+            }
             EVENT_END_FILE => {
                 // SAFETY: an END_FILE event's data is its mpv_event_end_file,
                 // valid until the next wait.

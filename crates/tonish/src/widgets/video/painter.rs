@@ -1,7 +1,8 @@
 //! What draws the video into its inlay: mpv's render context, made, used
 //! and freed on the inlay's thread, the only one that calls into it, as
 //! libmpv asks (render.h). It never waits on the player's thread, nor that
-//! on it: the render context's own calls and `set_async` are all it makes.
+//! on it: the render context's own calls and mpv's asynchronous ones are
+//! all it makes.
 
 use std::sync::{Arc, Mutex};
 
@@ -44,7 +45,10 @@ impl engine::Painter for Painter {
         match unsafe { Render::new(&self.core, gl, wake) } {
             Ok(render) => {
                 lock(&self.drawing).render = Some(render);
-                self.core.set_async("vid", "auto");
+                // Its reply has the player load a link it holds back, with
+                // the video on: loaded while it was off, a file without
+                // sound would have nothing to play.
+                self.core.set_async("vid", "auto", super::player::VIDEO_ON);
             }
             Err(e) => {
                 warn!("the video could not draw: {e}");
@@ -78,7 +82,7 @@ impl engine::Painter for Painter {
     fn stop(&self) {
         let mut d = lock(&self.drawing);
         if d.render.take().is_some() {
-            self.core.set_async("vid", "no");
+            self.core.set_async("vid", "no", 0);
         }
         d.size = None;
     }

@@ -1587,6 +1587,31 @@ fn the_update_s_rows_set_its_settings() {
     );
 }
 
+/// On the video's settings: the browser typed into its field, which says
+/// that the blank one shows no recommendations, and keeps a profile's
+/// path whole.
+#[test]
+fn the_video_s_login_row_sets_the_browser_its_recommendations_load_with() {
+    let mut s = Settings::default();
+    let shipped = Config::default();
+    let mut config = Config::default();
+    let path = "video.login";
+    let Control::Text(check) = row(path).control else {
+        panic!("{path} is no field");
+    };
+    assert_eq!(check(""), Ok("no recommendations".into()));
+    assert_eq!(check(" brave "), Ok("brave".into()));
+    let login = "firefox:~/.zen/x5k2kz6i.Default (release)";
+    let at = field(&mut s, path);
+    assert_eq!(press(&mut s, at, &shipped), Response::Redraw);
+    typed(&mut s, login);
+    let typed_in = Response::Change(vec![(path, Value::Text(login.into()))]);
+    assert_eq!(s.key(Key::Enter), Some(typed_in));
+    (row(path).set)(&mut config, &Value::Text(login.into()));
+    assert_eq!(config.video.login, login);
+    assert_eq!((row(path).get)(&config), Value::Text(login.into()));
+}
+
 /// On the terminal's settings: a family but never a blank one, which is a
 /// widget's look's alone, the colours by a word or a hex, the size's
 /// choice, and the sliders in whole pixels and lines.

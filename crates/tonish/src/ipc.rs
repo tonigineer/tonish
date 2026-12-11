@@ -97,7 +97,7 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: Switch,
     },
-    /// The video: print the title and the time of what plays, open, close or toggle its card, play a link in it, or pause, resume or stop it
+    /// The video: print the title and the time of what plays, open, close or toggle its card, play a link in it, pause, resume or stop it, or load your YouTube recommendations again
     Video {
         #[arg(value_enum, default_value_t)]
         action: VideoAction,
@@ -307,6 +307,8 @@ pub enum VideoAction {
     Resume,
     /// Stop it, sound and all
     Stop,
+    /// Load your YouTube recommendations again, which the card shows with nothing playing; video.login names the browser they load with
+    Refresh,
 }
 
 /// What the game mode answers to, as in `tonish msg gamemode toggle`

@@ -347,6 +347,7 @@ export type Settings = {
     video: {
         capsule: boolean?,
         look: WidgetLook?,
+        login: string?,
     }?,
     updates: {
         capsule: boolean?,

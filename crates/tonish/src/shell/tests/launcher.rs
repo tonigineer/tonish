@@ -5,7 +5,7 @@ use engine::Key;
 use super::*;
 use crate::icons::symbols::{self, Symbol};
 use crate::panel::{GAP, Part};
-use crate::widgets::{brightness, launcher};
+use crate::widgets::{brightness, launcher, video};
 
 /// The launcher's state is the process's, so these tests, which open it,
 /// would type into each other's field if they ran side by side.
@@ -301,6 +301,24 @@ fn vim_says_what_keeps_it_from_opening() {
         reply,
         "error: the command line is off in the launcher's settings"
     );
+}
+
+/// With a login and nothing playing, the card loads the recommendations
+/// as it opens and shows them, under their refresh button, rather than a
+/// video.
+#[test]
+fn youtube_alone_opens_the_card_on_the_recommendations() {
+    let _alone = alone();
+    let source = r#"return { widgets = { left = { "launcher", "os" }, right = { "video" } },
+        video = { login = "firefox" } }"#;
+    let mut shell = shell_on_dp1(source);
+    run(&mut shell, "youtube");
+    assert!(shell.shows(Content::Widget(video::NAME)));
+    let (scene, icons) = symbols::drawn(|| play(&mut shell, 1.5));
+    assert_eq!(video::stand_in::loads(), 1);
+    assert!(scene.inlays.is_empty());
+    assert!(icons.iter().any(|i| i.symbol == Symbol::Refresh));
+    assert_eq!(shell.message("video").text, "nothing playing");
 }
 
 // ── Off the bar ──────────────────────────────────────────────────────────────

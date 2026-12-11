@@ -5,7 +5,7 @@
 //! their top, rows, tiles that group what belongs together, and the shadow
 //! under a card.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape, Window};
@@ -579,6 +579,91 @@ pub(crate) fn turn(
     new(s);
     (s.p0.x, s.fade) = (x0, fade);
     s.scene.set_window(before);
+}
+
+/// How far a change begun at `since` has come, from 0 to 1, eased.
+pub(crate) fn progress(since: Option<Instant>) -> f32 {
+    since.map_or(1.0, |s| {
+        ease(s.elapsed().as_secs_f32() / TURN.as_secs_f32())
+    })
+}
+
+/// How far a list is scrolled, at the shipped size, and where from it
+/// glides there.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Scroll {
+    /// Where it glides to, or rests.
+    pub to: Cell<f32>,
+    /// Where it glided from, and since when; none before its first glide.
+    pub from: Cell<(f32, Option<Instant>)>,
+}
+
+impl Scroll {
+    /// How far it is scrolled now, on the way to where it goes.
+    pub fn now(&self) -> f32 {
+        let (from, since) = self.from.get();
+        from + (self.to.get() - from) * progress(since)
+    }
+
+    pub fn glide(&self, to: f32) {
+        self.from.set((self.now(), Some(Instant::now())));
+        self.to.set(to);
+    }
+
+    /// Whether it is on its way, for a frame at a time.
+    pub fn glides(&self) -> bool {
+        (self.from.get().1).is_some_and(|since| since.elapsed() < TURN)
+    }
+
+    pub fn reset(&self) {
+        self.to.set(0.0);
+        self.from.set((0.0, None));
+    }
+}
+
+/// A list from `top` down the panel at the shipped size, `content` high in
+/// a window `view` high, scrolled `scroll` down: what `rows` draws, clipped
+/// to the window, its top and bottom edges fading over as much as `edge`
+/// gives each, and a thumb at the window's side while the list is higher
+/// than it.
+pub(crate) fn draw_list(
+    s: &mut Sheet,
+    top: f32,
+    (content, view): (f32, f32),
+    scroll: f32,
+    edge: (f32, f32),
+    rows: impl FnOnce(&mut Sheet),
+) {
+    let most = (content - view).max(0.0);
+    let window = [
+        Point::new(s.p0.x - s.g(INSET), s.p0.y + s.g(top)),
+        Point::new(s.p0.x + s.g(s.width + INSET), s.p0.y + s.g(top + view)),
+    ];
+    // Each edge fades only as far as the list goes on past it, so that the
+    // first and the last rows stand clear at the ends, and the fade grows
+    // in as the list glides away from an end rather than popping in.
+    let fade = [
+        0.0,
+        s.g(scroll.clamp(0.0, edge.0)),
+        0.0,
+        s.g((most - scroll).clamp(0.0, edge.1)),
+    ];
+    let before = clip(s.scene, window, fade);
+    rows(s);
+    s.scene.set_window(before);
+    if most > 0.0 {
+        let track = s.g(view);
+        let thumb = track * view / content;
+        let along = (scroll / most).clamp(0.0, 1.0);
+        let y0 = s.p0.y + s.g(top) + (track - thumb) * along;
+        let x = s.right() + s.g(8.0);
+        s.scene.push(RoundedRect {
+            p0: Point::new(x - 1.5, y0),
+            p1: Point::new(x + 1.5, y0 + thumb),
+            radii: [1.5; 4],
+            color: s.ink(0.25),
+        });
+    }
 }
 
 /// A card over a panel, such as a list or what the pointer rests on: `fill`
