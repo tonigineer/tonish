@@ -400,8 +400,9 @@ impl App for Shell {
             On::Popup(output) => {
                 self.activate(output, at, true);
                 if !self.on_active(on) {
-                    // On none of this monitor's cards, the active card on another
-                    // monitor: a click elsewhere, which folds a loose one.
+                    // On none of this monitor's cards, the active card on
+                    // another monitor: a click elsewhere, which folds a loose
+                    // one.
                     if self.loose() {
                         self.close();
                     }

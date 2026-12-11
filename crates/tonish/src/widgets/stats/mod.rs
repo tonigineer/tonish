@@ -368,7 +368,9 @@ impl Stats {
         }
     }
 
-    /// How full something is that may fill, as the panel's facts say it.
+    /// The tone of the share of something that fills, as the panel's facts
+    /// colour it: good, an alert from the settings' share on, and bad once
+    /// full.
     fn filling(&self, share: f32) -> Tone {
         match share {
             s if s >= 1.0 => Tone::Bad,
@@ -711,12 +713,13 @@ fn threads(r: &SystemReading) -> String {
     }
 }
 
-/// A GPU's temperature, `t` in °C, and its tone: hot from 65 °C, too hot
-/// from 80 °C.
+/// A GPU's temperature, `t` in °C.
 fn celsius(t: f32) -> String {
     format!("{t:.0} °C")
 }
 
+/// The tone of a GPU's temperature, `t` in °C: hot from 65 °C, too hot
+/// from 80 °C.
 fn hot(t: f32) -> Tone {
     if t >= 80.0 {
         Tone::Bad

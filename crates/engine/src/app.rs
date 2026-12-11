@@ -217,6 +217,8 @@ pub struct WindowSpec {
     pub least: (u32, u32),
     /// Asked before the window maps, so that a compositor that takes it
     /// opens the window so from its first frame rather than a frame later.
+    /// [`WindowMode::Maximized`] is asked again once the window has drawn a
+    /// frame, since Hyprland drops it before the window maps.
     pub mode: WindowMode,
 }
 

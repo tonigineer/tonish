@@ -54,9 +54,10 @@ pub(super) struct State {
     pub closed: Option<Instant>,
     pub query: Vec<char>,
     pub caret: usize,
-    /// The row chosen, and the first row the list shows, by their places
-    /// among every row that matches.
+    /// The row chosen, by its place among every row that matches.
     pub selected: usize,
+    /// The first row the list shows, by its place among every row that
+    /// matches.
     pub first: usize,
     pub apps: Arc<[App]>,
     /// The apps that match, best first, by their place in `apps`.
@@ -340,7 +341,7 @@ impl State {
         self.first = 0;
     }
 
-    /// Every row that matches, in the mode it is in.
+    /// How many rows match, in the mode it is in.
     pub(super) fn rows(&self) -> usize {
         match self.mode() {
             Mode::Apps => self.matches.len(),

@@ -59,8 +59,9 @@ impl Shell {
     }
 
     /// The pointer moved to `at` on surface `surface` of monitor `output`,
-    /// or with `None` left it: onto a widget with a hover, it rests there
-    /// from now, and off it, the hover folds.
+    /// or with `None` left it: onto a widget with a hover in the form its
+    /// settings give it, it rests there from now, and off it, the hover
+    /// folds.
     pub(super) fn rest(&mut self, output: OutputId, surface: SurfaceId, at: Option<(f32, f32)>) {
         let now = Zoned::now();
         let pointer = at.unwrap_or_default();

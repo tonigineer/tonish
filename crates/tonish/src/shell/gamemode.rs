@@ -53,7 +53,9 @@ impl Shell {
     /// the shell's. Do not disturb and staying awake are set whether or not
     /// the game mode already was, so that off after a restart, which keeps
     /// staying awake but not the game mode, turns staying awake off too.
-    /// Returns what [`gamemode::set`] gives to wait for.
+    /// GameMode is followed after it, even with `gamemode.games` off, while
+    /// a hold an off parted with waits for GameMode's signal that the
+    /// governor is back. Returns what [`gamemode::set`] gives to wait for.
     pub(super) fn turn_gamemode(
         &mut self,
         on: bool,
@@ -105,9 +107,10 @@ impl Shell {
     /// Asked after every batch of events: what GameMode and Hyprland said,
     /// as [`gamemoded`] and [`hyprland::reloaded`] keep it for the shell,
     /// goes to the power mode's governor, the game mode and the NZXT
-    /// devices, whose preset run alone ends with the game, and GameMode's
-    /// games turn the game mode on or off, as they asked, without waiting
-    /// for power-profiles-daemon, which a frame shouldn't.
+    /// devices, whose parted hold and preset run alone end once GameMode
+    /// signals with the governor back, and GameMode's games turn the game
+    /// mode on or off, as they asked, without waiting for
+    /// power-profiles-daemon, which a frame shouldn't.
     pub(super) fn step_gamemode(&mut self) {
         let signalled = gamemoded::signalled();
         if signalled {

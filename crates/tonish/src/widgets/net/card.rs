@@ -499,7 +499,7 @@ mod tests {
         }
     }
 
-    /// Each way's rate by its picture, which names it, and with `ping`, the
+    /// Each way's rate by its symbol, which names it, and with `ping`, the
     /// ping, but without it nothing in its place.
     #[test]
     fn the_traffic_s_line_leaves_out_the_ping_when_it_is_off() {

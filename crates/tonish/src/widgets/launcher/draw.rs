@@ -62,10 +62,10 @@ impl Launcher {
     }
 
     /// The field, from `x0` to `x1` with its middle at `cy`, `h` high,
-    /// opened by `g`, in its mode's colour: its tag at its end, where the
-    /// row chosen is among more than the list shows before it, the mark the
-    /// mode starts with, what is typed with the suggestion faint after it,
-    /// and the caret.
+    /// opened by `g`, in its mode's colour: its tag at its end, and before
+    /// the tag the count of where the row chosen is, while more rows match
+    /// than the list shows; the mark the mode starts with, what is typed
+    /// with the suggestion faint after it, and the caret.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_field(
         &self,
@@ -276,9 +276,9 @@ impl Launcher {
         }
     }
 
-    /// A row of the list, `r`: its tile, its name, monospaced for a
-    /// command, faint and struck through where it is crossed out, and what
-    /// says more of it under it.
+    /// A row of the list, `r`: its tile, its name, half a pixel smaller
+    /// for a command than for an app, faint and struck through where it is
+    /// crossed out, and what says more of it under it.
     #[allow(clippy::too_many_arguments)]
     fn draw_row(
         &self,

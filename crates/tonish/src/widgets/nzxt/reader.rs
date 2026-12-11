@@ -75,7 +75,8 @@ pub(crate) struct Running {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum By {
     /// power-profiles-daemon's active mode, or, while the game mode's hold
-    /// parts, the mode the daemon goes back to.
+    /// parts and until the power mode switches, the mode the daemon goes
+    /// back to.
     PowerMode,
     /// tonish's game mode is on, whether the user or a game GameMode runs
     /// turned it on: the preset of the mode `gamemode.nzxt` names, whatever
@@ -111,9 +112,12 @@ pub(crate) const GAME_MODE: &str = "game mode";
 /// The preset the devices follow now, the first of: the game mode's while
 /// it is on, which one run alone waits behind; one run alone; the mode the
 /// daemon goes back to while the game mode's hold parts, as the daemon
-/// reports performance until then; and the daemon's. None before
-/// power-profiles-daemon is first read or found missing, so that a start
-/// doesn't write balanced's a moment before the active mode's.
+/// reports the mode held until then, and only until the power mode
+/// switches, after which the daemon reports the mode switched to
+/// ([`gamemode::returning`](crate::gamemode::returning)); and the daemon's.
+/// None before power-profiles-daemon is first read or found missing, so
+/// that a start doesn't write balanced's a moment before the active
+/// mode's.
 pub(crate) fn running() -> Option<Running> {
     if let Some(mode) = crate::gamemode::preset() {
         return Some(Running {

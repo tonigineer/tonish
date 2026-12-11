@@ -73,8 +73,10 @@ struct State {
     /// is back.
     parting: Option<Held>,
     /// How many switches the daemon had taken from tonish as the hold
-    /// first parted, kept by an off again in the same game: after another,
-    /// the NZXT devices follow the mode switched to rather than `back`.
+    /// first parted, which an off again while it parts keeps, so that a
+    /// switch made in between still counts: once the daemon has taken
+    /// another, the NZXT devices follow the mode switched to rather than
+    /// `back` ([`returning`]).
     parted_at: u32,
     /// The mode the daemon had as the game mode turned on without a hold
     /// of its own left, which it goes back to once they have all gone.
@@ -133,11 +135,11 @@ pub(crate) fn preset() -> Option<Mode> {
 }
 
 /// The mode the daemon goes back to, while the game mode is off and its
-/// hold parts, until the power mode is switched. The daemon reports
-/// performance until the hold goes, which only the CPU is kept at, so the
-/// NZXT devices follow this one instead. The governor leaves the daemon
-/// no mode to switch to but performance, so after a switch its report is
-/// the mode switched to, and the devices follow it again.
+/// hold parts, until the power mode is switched. The daemon reports the
+/// mode held until the hold goes, though the game mode is off, so the
+/// NZXT devices follow this one instead. The governor leaves the daemon no
+/// mode to switch to but performance, so after a switch its report is the
+/// mode switched to, and the devices follow it again.
 pub(crate) fn returning() -> Option<Mode> {
     let s = lock(&STATE);
     if s.on.is_some() || s.parting.is_none() || s.parted_at != powermode::switches() {
@@ -194,7 +196,8 @@ fn change() {
 /// where a game turned it on. Only the first does, rather than any game
 /// while it is off, so that one the user turned off during a game stays off
 /// until the games end. The shell turns it, as [`wanted`] has it after the
-/// nudge.
+/// nudge. A change of the count also lets a parted hold go, once no game
+/// runs and the governor is back.
 pub(crate) fn games(count: Option<i32>, names: Vec<String>) {
     let mut s = lock(&STATE);
     let (was, now) = (s.games.unwrap_or(0) > 0, count.unwrap_or(0) > 0);
@@ -289,7 +292,8 @@ pub(crate) fn configure(settings: &GamemodeSettings) -> Option<GamemodeSettings>
 /// Turns it on or off. Returns, where it asked the daemon, a receiver that
 /// hears its answer: why the mode isn't held, where on asked for a hold,
 /// or that a hold off let go has ended, so that a switch by hand straight
-/// after it goes from the mode the daemon went back to. On while it is on
+/// after it goes from the mode the daemon went back to. A hold that parts
+/// gives nothing to wait for, since it goes only later. On while it is on
 /// holds the mode again where the daemon let it go, and makes it the
 /// user's where the user turns it on.
 pub(crate) fn set(on: bool, by: By) -> Option<mpsc::Receiver<Result<(), String>>> {

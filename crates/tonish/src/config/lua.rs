@@ -535,12 +535,11 @@ pub enum Moved {
 /// figure on a line, or a few under a heading, which `hover.form` says as
 /// the line or the card. `hover.detail` comes first, so that a file that
 /// sets both has it win over the older name, as `put` keeps the first
-/// value set. The others
-/// went into a widget's own look: the layout's name's size, its colour,
-/// the OS's logo's colour where it was a colour, and the traffic's font.
-/// The OS keeps `distro` and `own`, which no other widget has, and the
-/// tray's `look` gives its name to the tray's look, and says how its apps'
-/// icons look as `app_icons`.
+/// value set. The others went into a widget's own look: the layout's
+/// name's size, its colour, the OS's logo's colour where it was a colour,
+/// and the traffic's font. The OS keeps `distro` and `own`, which no other
+/// widget has, and the tray's `look` gives its name to the tray's look,
+/// and says how its apps' icons look as `app_icons`.
 pub const RENAMED: &[Renamed] = &[
     Renamed {
         old: "hover.detail",

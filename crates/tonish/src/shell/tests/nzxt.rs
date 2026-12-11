@@ -1,7 +1,9 @@
 //! The NZXT widget's panel and hover in the shell: the panel's button to
 //! the settings, the hover following the devices as they are read, and
-//! what the shell has the thread follow. The devices are what a test
-//! stands in for the thread, which never starts.
+//! what the shell has the thread follow; and its messages, which switch
+//! the power mode or, during a game, run a preset on the cooler alone,
+//! with the command line's rows of them crossed out. The devices are what
+//! a test stands in for the thread, which never starts.
 
 use super::*;
 use crate::panel::Component;

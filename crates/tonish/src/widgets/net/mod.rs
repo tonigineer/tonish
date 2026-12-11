@@ -177,7 +177,7 @@ impl Net {
     }
 
     /// What its hover names in `r`: each way's rate and the ping, where it
-    /// pings, each by its picture and name, in the traffic's colours.
+    /// pings, each by its symbol and name, in the traffic's colours.
     fn figures(&self, r: &traffic::Reading) -> Vec<(Mark, Tone, &'static str, String)> {
         let c = self.colors.get();
         let rate = |bytes: f32| human(bytes, "B/s");
@@ -209,7 +209,7 @@ impl Net {
     }
 
     /// Its hover's line in `r`, a reading with the last minute's seconds:
-    /// each figure by its picture, which names it.
+    /// each figure by its symbol alone, which names it.
     fn line_of(&self, r: &traffic::Reading) -> Line {
         (self.figures(r).into_iter()).fold(Line::new(), |line, (mark, tone, _, value)| {
             line.figure(mark, tone, "", value)
@@ -309,7 +309,7 @@ impl Widget for Net {
         self.card_size()
     }
 
-    // With the second sliding out, a minute of them.
+    // In each form, with the second sliding out, a minute of them.
     fn hover_line(&self, _now: &Zoned) -> Option<Line> {
         Some(self.line_of(&traffic::reading(MINUTE - 1)))
     }

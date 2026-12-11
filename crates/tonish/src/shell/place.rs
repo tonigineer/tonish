@@ -589,7 +589,9 @@ impl Shell {
     }
 
     /// What the command line offers on monitor `output` beyond its own
-    /// commands, with the settings as they are there now.
+    /// commands, with the settings as they are there now, and what it says
+    /// of the messages' rows: what the NZXT's presets run at, and which
+    /// rows can't run now. Asked as the line opens, so it is as of then.
     fn launcher_with(&self, output: OutputId) -> launcher::With {
         let config = super::window::monitor_of(&self.monitors, Some(output)).map(|m| &m.config);
         launcher::With {

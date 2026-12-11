@@ -48,8 +48,8 @@ impl Shell {
                 self.redraw_also(on);
             }
             // A hover's parts come with the readings, as the busiest process
-            // does once the system's details are read, and its badge would
-            // cut them at the size it opened at.
+            // does once the system's details are read, and a badge kept at
+            // the size it opened at would cut them.
             if let Content::Hover(name) = self.content {
                 self.hover_changed(name);
             }

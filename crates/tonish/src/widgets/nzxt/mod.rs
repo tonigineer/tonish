@@ -6,9 +6,9 @@
 //! one `gamemode.nzxt` names while the game mode is on, or one a message
 //! names while the CPU's governor keeps the power mode from it: the pump's
 //! and the fan's curves, what the Kraken's screen shows and the
-//! controller's lighting. Each mode's preset is set in the settings, which the panel's
-//! button opens at the NZXT part: a curve to drag and a grid of pictures
-//! want more room than a panel has.
+//! controller's lighting. Each mode's preset is set in the settings, which
+//! the panel's button opens at the NZXT part: a curve to drag and a grid
+//! of pictures want more room than a panel has.
 //!
 //! tonish speaks the devices' protocol itself, over hidraw and usbfs, as it
 //! speaks DDC/CI for the brightness, rather than run liquidctl: a Python
@@ -420,7 +420,7 @@ fn summary(preset: &NzxtPreset, mode: Mode, state: &State, by: Option<By>) -> [S
 /// and `nzxt performance` say in place of their help, by their lines: what
 /// each mode's preset in `settings` runs the pump and the fan at, at the
 /// liquid's temperature now and the CPU's where a channel follows it, as
-/// `Balanced's preset: pump 76% · fan 64% at 43 °C`. None with the
+/// `Balanced's preset: pump 76% · fan 64% at 43 °C`. No rows with the
 /// presets off, without a Kraken or before its first reading, where there
 /// is nothing a preset would run at.
 ///

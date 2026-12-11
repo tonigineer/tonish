@@ -234,7 +234,6 @@ impl Line {
         self
     }
 
-    /// The figures it shows.
     fn shown(&self) -> &[Figure] {
         let most = if self.before.is_some() {
             1
@@ -465,10 +464,10 @@ impl Trend {
     }
 }
 
-/// The facts a widget's hover gave before it gave its three forms: the
-/// figure it leads with, a title, and a few facts. It stands in for the
-/// forms of the widgets that don't give them yet, which [`Facts::line`] and
-/// [`Facts::card`] make from it.
+/// The figures of a widget that draws none of the three forms its own way,
+/// as [`Widget::facts`](super::Widget::facts) gives them: the figure it
+/// leads with, a title, and a few facts, from which `Facts::line` and
+/// `Facts::card` make its forms, the card standing for its pictures too.
 #[derive(Clone, Debug)]
 pub struct Facts {
     title: Option<String>,
@@ -1285,8 +1284,8 @@ fn write_pair(
     pen.write(scene, value, Point::new(x1, y), Align::End, size, value_ink);
 }
 
-/// `mark` at the start of a line, from `x` along it, its middle at `y`
-/// across.
+/// `mark` at the start of a line, from `at.x` along it, its middle at
+/// `at.y` across.
 fn draw_mark(scene: &mut Scene, pen: &mut Pen, mark: Mark, at: Point, em: f32, color: Rgba) {
     let side = MARK.0 * em;
     let middle = Point::new(at.x + side / 2.0, at.y);
@@ -1655,9 +1654,9 @@ mod tests {
         assert!((height - without - with * EM).abs() <= 1.0);
     }
 
-    /// The facts a widget gave before its forms: on a line, the lead by its
-    /// label, or by the title where it has none, and the first fact; on a
-    /// card, the title, or the lead's label, over the lead and the facts.
+    /// On a line, the lead by its label, or by the title where it has none,
+    /// and the first fact; on a card, the title, or the lead's label, over
+    /// the lead and the facts.
     #[test]
     fn the_facts_stand_in_as_a_line_of_two_figures_and_a_card_of_their_rows() {
         let facts = Facts::lead(Mark::Dot, Tone::Accent, "Output", "62%")

@@ -1,14 +1,16 @@
 //! Feral's GameMode, on the session bus: how many games it runs, and in
 //! which programs. A thread of its own follows it while the game mode's
-//! games turn it on (`gamemode.games`), or a panel that switches the power
-//! mode shows, since GameMode sets the CPU's governor to performance while
-//! a game runs and back once the last one quits. GameMode never touches
+//! games turn it on (`gamemode.games`), while a panel that switches the
+//! power mode shows, and while the NZXT devices run a preset alone or the
+//! game mode's hold parts, which both end as GameMode puts the governor
+//! back: GameMode sets the CPU's governor to performance while a game runs
+//! and back once the last one quits. GameMode never touches
 //! power-profiles-daemon itself (gamemoded 1.8 has no call to it).
 //!
 //! What it hears is kept for the shell, which hands it on after the nudge
 //! in [`Shell::step_gamemode`](crate::shell::Shell::step_gamemode), to the
-//! game mode and to the power mode's governor, so that GameMode's follower
-//! names neither of them.
+//! game mode, the power mode's governor and the NZXT devices, so that
+//! GameMode's follower names none of them.
 
 use std::fs;
 use std::path::Path;
@@ -66,9 +68,13 @@ pub(crate) fn count() -> Option<i32> {
 }
 
 /// Whether GameMode signalled since this was last asked, which the shell
-/// asks after each nudge: it sets the governor before it signals the count,
+/// asks after each nudge. It sets the governor before it signals the count,
 /// waiting for `cpugovctl` to have written it, so the governor read then is
-/// the new one.
+/// the new one, but for the first of two games that quit together: it
+/// lowers the count before it puts the governor back
+/// (`game_mode_context_unregister` in gamemoded 1.8.2), so the first one's
+/// signal can find the count at 0 with the governor still at performance,
+/// and only the last one's comes with the governor back.
 pub(crate) fn signalled() -> bool {
     std::mem::take(&mut lock(&HEARD).signalled)
 }

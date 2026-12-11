@@ -141,7 +141,7 @@ impl Settings {
     /// into it, and under it what the row does, or in its place, loud, what
     /// `check` finds wrong with the text. A command shows itself alone,
     /// which is what runs, and an empty one what `check` says of it, faint,
-    /// as the search's field shows what it is for. Returns where the caret
+    /// as the find bar shows what it is for. Returns where the caret
     /// goes, as [`Settings::draw_field`] does.
     pub(super) fn draw_command(
         &self,

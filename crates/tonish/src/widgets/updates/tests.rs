@@ -512,6 +512,8 @@ fn without_news_the_panel_has_no_news_page_and_the_box_no_dot() {
     assert_eq!(shapes(&w), plain);
 }
 
+// ── Its hover ────────────────────────────────────────────────────────────────
+
 /// The hover tells of unread news only where the widget reads them.
 #[test]
 fn the_hover_leaves_the_news_out_without_news() {

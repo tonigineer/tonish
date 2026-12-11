@@ -1,5 +1,6 @@
 //! The power menu on the shell's popup: the frames its motion and its
-//! countdown keep coming, its grab, and its closing when idle. Its springs
+//! countdown keep coming, its grab, its closing when idle, and the command
+//! line's rows of the entries logind leaves out, crossed out. Its springs
 //! follow the clock rather than the frames' times, so these tests draw as
 //! the time passes.
 

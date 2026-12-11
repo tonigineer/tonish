@@ -608,8 +608,9 @@ pub trait Widget {
         false
     }
 
-    /// What its hover said before hovers took their three forms, which
-    /// stands in for the three while the widget gives none of its own.
+    /// The figures of its hover, for a widget that draws none of the three
+    /// forms its own way, from which [`Widget::hover_line`],
+    /// [`Widget::hover_card`] and [`Widget::hover_pictures`] make each.
     fn facts(&self, _now: &Zoned) -> Option<Facts> {
         None
     }
@@ -626,8 +627,8 @@ pub trait Widget {
     }
 
     /// Its hover as a card with pictures where they say more than a
-    /// number. In its stand-in, the card: no facts a widget still gives
-    /// have a picture.
+    /// number. Made from [`Widget::facts`], it is the card, since facts
+    /// hold no pictures.
     fn hover_pictures(&self, now: &Zoned) -> Option<Card> {
         self.facts(now).map(|f| f.card())
     }

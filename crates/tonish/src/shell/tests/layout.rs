@@ -1,6 +1,7 @@
 //! The layout widget on the bar, in a made-up Hyprland desktop: a widget
 //! without a panel, the hover that tells a change of the layout in view,
-//! and the tab with a scrolling workspace's columns.
+//! the tab with a scrolling workspace's columns, and its row on the command
+//! line, crossed out without Hyprland.
 
 use std::time::Duration;
 

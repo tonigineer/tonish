@@ -1,6 +1,7 @@
-//! The power mode's messages, and its panel followed while it shows, for
-//! the governor GameMode sets.
-//! The daemon is the tests' stand-in, which switches at once.
+//! The power mode's messages, its panel followed while it shows, for the
+//! governor GameMode sets, and the command line's rows of its switches
+//! crossed out where they would set no mode. The daemon is the tests'
+//! stand-in, which switches at once.
 
 use super::*;
 use crate::widgets::powermode::{self, NAME};
@@ -73,9 +74,9 @@ fn rows(lines: &[&str], why: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// As the panel's header says it: power-saver, balanced and the next
-/// after performance, which GameMode's governor leaves open, as it does
-/// performance.
+/// As the panel's header says it: power-saver, balanced, and the next,
+/// which from performance is the power saver; not performance, which
+/// GameMode's governor leaves open.
 #[test]
 fn the_barred_power_modes_are_crossed_in_the_header_s_words() {
     powermode::stand_in();

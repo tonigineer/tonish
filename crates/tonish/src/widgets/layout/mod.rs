@@ -125,7 +125,7 @@ impl Shown {
         }
     }
 
-    /// Where it scrolls, its columns as a strip, those in view lit.
+    /// With columns out of view, its columns as a strip, those in view lit.
     fn pictures(&self) -> Card {
         let card = Card::new(self.title()).aside(&self.layout);
         let card = match self.columns {
@@ -576,8 +576,9 @@ mod tests {
         assert_eq!(fact(&SIDE_BY_SIDE), None);
     }
 
-    /// Where it scrolls, a column of the strip for each, those in view
-    /// lit, over its windows; where it doesn't, its windows alone.
+    /// With columns out of view, a column of the strip for each, those in
+    /// view lit, over its windows; with every column in view, its windows
+    /// alone.
     #[test]
     fn the_layout_s_pictures_strip_its_columns_only_where_it_scrolls() {
         let l = widget(&Config::default());

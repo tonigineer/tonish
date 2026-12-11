@@ -30,7 +30,7 @@ pub(super) struct Open {
     exported: Option<Exported>,
     pub(super) surface: Surface,
     /// What the app last asked for, in logical pixels at `zoom`, which the
-    /// window's title and least size were set from.
+    /// window's title, least size and mode were set from.
     spec: WindowSpec,
     /// The size the compositor last configured, 0 along an axis it leaves
     /// to the window, which the least size is held against again as the

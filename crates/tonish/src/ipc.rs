@@ -87,7 +87,7 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: PowermodeAction,
     },
-    /// The NZXT cooler on the bar: print the liquid's temperature, open, close or toggle its panel, with the readings and chips that switch the power mode, or switch the power mode, whose preset the cooler runs, to the next mode or to one by name, and print it; while GameMode holds the CPU at performance, a mode it holds the power mode from switches the cooler alone
+    /// The NZXT cooler on the bar: print the liquid's temperature, open, close or toggle its panel, with the readings and chips that switch the power mode, or switch the power mode, whose preset the cooler runs, to the next mode or to one by name, and print it; while GameMode locks the power mode out of a mode, that mode switches the cooler alone
     Nzxt {
         #[arg(value_enum, default_value_t)]
         action: NzxtAction,
@@ -241,11 +241,11 @@ pub enum NzxtAction {
     Close,
     /// Open its panel, or close it if it is open
     Toggle,
-    /// Switch the power mode to the next that can be set, round from performance to the power saver, and the cooler to its preset; while GameMode holds the CPU at performance, the cooler alone to the next preset after the one it runs
+    /// Switch the power mode to the next that can be set, round from performance to the power saver, and the cooler to its preset; while GameMode locks the power mode, the cooler alone to the next preset after the one it runs
     Next,
-    /// Switch the power mode to the power saver, and the cooler to its preset; while GameMode holds the CPU at performance, the cooler alone
+    /// Switch the power mode to the power saver, and the cooler to its preset; while GameMode locks the power mode out of it, the cooler alone
     PowerSaver,
-    /// Switch the power mode to balanced, and the cooler to its preset; while GameMode holds the CPU at performance, the cooler alone
+    /// Switch the power mode to balanced, and the cooler to its preset; while GameMode locks the power mode out of it, the cooler alone
     Balanced,
     /// Switch the power mode to performance, and the cooler to its preset
     Performance,

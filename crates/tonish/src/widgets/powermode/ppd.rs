@@ -166,8 +166,10 @@ static REFUSED: Mutex<Refused> = Mutex::new(Refused {
 /// Whether a switch the panel asked for waits for the daemon's answer,
 /// which the panel's knob waits at the mode asked for while it does.
 static ASKING: AtomicBool = AtomicBool::new(false);
-/// How many switches the daemon took from tonish, whatever asked for them,
-/// which a preset the NZXT devices run alone lasts until the next of.
+/// How many switches the daemon took from tonish, whatever asked for them.
+/// Two things last until the next: a preset the NZXT devices run alone,
+/// and the mode they follow while the game mode's hold parts
+/// ([`gamemode::returning`](crate::gamemode::returning)).
 static SWITCHES: AtomicU32 = AtomicU32::new(0);
 
 struct Refused {

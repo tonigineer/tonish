@@ -1,7 +1,8 @@
 //! The figures the widgets show, gathered on a thread of their own, as the
 //! traffic's are: from when a bar first holds a widget, at its settings'
 //! pace, and resting while none does. The details a panel shows besides,
-//! such as clocks and temperatures, are read only while a panel shows them.
+//! such as clocks, temperatures and the busiest process, are read only
+//! while a panel or a hover shows them.
 //!
 //! A drive's temperature waits for a panel for a reason of its own: NVMe
 //! answers every read of it with a command to the drive, and drivetemp's
@@ -36,8 +37,8 @@ pub(super) const KEPT: usize = 7200;
 /// How many of the programs that read and wrote the most the disks'
 /// panel lists.
 pub(super) const PROGRAMS: usize = 6;
-/// How long details stay wanted after a panel last asked for them, a
-/// little longer than the slowest pace, so that none goes missing.
+/// How long details stay wanted after a panel or a hover last asked for
+/// them, a little longer than the slowest pace, so that none goes missing.
 const DETAILS: Duration = Duration::from_secs(6);
 
 /// What the thread follows: each widget's pace, and the GPU's number, or
@@ -55,7 +56,7 @@ struct Shared {
     system: System,
     gpu: Gpu,
     disks: Disks,
-    /// When a panel last asked for each's details.
+    /// When a panel or a hover last asked for each's details.
     system_details: Option<Instant>,
     gpu_details: Option<Instant>,
     disks_details: Option<Instant>,
@@ -101,7 +102,8 @@ pub(super) fn follow(
     }
 }
 
-/// A panel of `kind` shows the details: read them from now, for a while.
+/// A panel or a hover of `kind` shows the details: read them from now, for
+/// a while.
 pub(super) fn want_details(kind: Kind) {
     with(|s| {
         let now = Some(Instant::now());

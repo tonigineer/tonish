@@ -339,7 +339,8 @@ impl Widget for Launcher {
         )
     }
 
-    /// None: a press opens its field, which says the rest.
+    /// None, so that this form shows no hover: it has no picture to show,
+    /// and a press opens its field, which says the rest.
     fn hover_pictures(&self, _now: &Zoned) -> Option<Card> {
         None
     }

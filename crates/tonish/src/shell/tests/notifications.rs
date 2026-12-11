@@ -1,6 +1,8 @@
 //! The notifications' column as the shell shows it, on DP-1 and DP-3: on
 //! which monitor and where it hangs, its time, the pointer on it, what a
-//! press on it does, and when it lets a notification out.
+//! press on it does, and when it lets a notification out; and the test
+//! notification's row on the command line, crossed out while tonish shows
+//! none.
 
 use std::time::Duration;
 

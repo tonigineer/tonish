@@ -464,9 +464,9 @@ mod tests {
         );
     }
 
-    /// So that the settings' row finds it, and writes it back by
-    /// the new name alone; but a value the old name can't have stays, for
-    /// the settings to name as wrong.
+    /// So that the settings' row finds it, and writes it back by the new
+    /// name alone; but a value the old name can't have stays, for the
+    /// settings to name as wrong.
     #[test]
     fn a_setting_by_its_old_name_is_read_by_its_new_one() {
         let form = |c: &Changes| c.0.get("hover.form").cloned();

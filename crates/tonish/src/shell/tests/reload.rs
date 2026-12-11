@@ -142,9 +142,9 @@ fn the_changes_the_settings_made_are_read_with_the_settings() {
     assert_eq!(dp1_bar(&shell).thickness, 50.0);
 }
 
-/// A `changes.luau` written before `hover.form` keeps its choice, as the
-/// user's says `detail = "simple"`, and the next write of the settings'
-/// changes leaves the old names out.
+/// A `changes.luau` written before `hover.form` keeps its choice, its
+/// `detail` over the older `layout` where it names both, and the next
+/// write of the settings' changes leaves the old names out.
 #[test]
 fn setting_the_form_removes_its_old_names() {
     let saved = Saved::new("form", config::DEFAULT);

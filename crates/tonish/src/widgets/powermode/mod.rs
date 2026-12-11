@@ -736,8 +736,8 @@ pub(crate) enum Pinned {
 /// wasn't read, and the message switches the power mode as any does. The
 /// next is round from performance to the power saver, past the modes the
 /// daemon doesn't offer, but not past those the governor keeps it from,
-/// whose presets the devices run alone. The daemon as last read, which the
-/// devices found have it followed for.
+/// whose presets the devices run alone. It takes the daemon as last read
+/// rather than asking it, since the devices found have it followed.
 pub(crate) fn pinned(mode: Option<Mode>, from: Mode) -> Option<Pinned> {
     let s = ppd::service()?.ok()?;
     let g = governor::now();
