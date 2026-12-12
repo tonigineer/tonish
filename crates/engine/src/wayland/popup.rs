@@ -256,13 +256,13 @@ impl Engine {
 
     /// A transparent xdg_popup exactly over the popup, which holds the
     /// compositor's grab, which a click outside ends. The popup the app
-    /// draws can't hold it, because a layer
-    /// surface can't take a grab. It takes the pointer for the popup too,
-    /// where the popup does, since Hyprland lets only the grab's own surface
-    /// have it during the grab, a layer surface's popup having no parent
-    /// there. As large as the popup, so that a drag whose input is the whole
-    /// popup never leaves it: sway ends a drag that leaves the grab's
-    /// surface, holding on to no surface during a grab.
+    /// draws can't hold it, because a layer surface can't take a grab. It
+    /// takes the pointer for the popup too, where the popup does, since
+    /// Hyprland lets only the grab's own surface have it during the grab, a
+    /// layer surface's popup having no parent there. As large as the popup,
+    /// so that a drag whose input is the whole popup never leaves it: sway
+    /// ends a drag that leaves the grab's surface, holding on to no surface
+    /// during a grab.
     fn open_grab(&mut self, spec: &PopupSpec) -> Result<(), String> {
         let (w, h) = (spec.size.0 as i32, spec.size.1 as i32);
         let pressed = self.grab_pressed;
@@ -373,10 +373,23 @@ impl Engine {
 
     /// As [`Engine::lose_popup`], every popup.
     pub(super) fn lose_popups(&mut self) {
-        let outputs: Vec<_> = self.popups.iter().map(|p| p.output).collect();
-        for output in outputs {
-            self.lose_popup(output);
+        drop(self.part_popups());
+    }
+
+    /// As [`Engine::lose_popups`], but the popups' surfaces go only as the
+    /// caller drops what this returns. The grab goes at once: the surface it
+    /// hangs from may go before them, and sway rearranges nothing as an
+    /// xdg_popup goes.
+    pub(super) fn part_popups(&mut self) -> Vec<Shown> {
+        let popups = std::mem::take(&mut self.popups);
+        for p in &popups {
+            if self.grabs(p.output) {
+                self.grab = None;
+            }
+            debug!("popup closed");
+            self.app.popup_closed(p.output);
         }
+        popups
     }
 }
 

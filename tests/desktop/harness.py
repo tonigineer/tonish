@@ -60,6 +60,30 @@ def clear_of_the_minute():
         time.sleep(61 - second)
 
 
+def in_seconds(duration):
+    """A Rust `Duration` as the log writes it, such as 1.5ms or 267.029µs."""
+    number = duration.rstrip("nµms")
+    unit = {"ns": 1e-9, "µs": 1e-6, "ms": 1e-3, "s": 1.0}[duration[len(number) :]]
+    return float(number) * unit
+
+
+def stamp(line):
+    """The seconds since tonish started that a line of its log was written
+    at."""
+    return float(line.split()[0].removesuffix("s"))
+
+
+def began(line):
+    """When the engine began the frame a draw's line logs, in the log's
+    seconds. The GPU's thread logs a frame once it is on the screen's way,
+    which may be well after the engine made it: `waited` is the time it
+    waited for the thread and `took` the time it took the engine and the
+    thread together."""
+    fields = dict(part.split("=", 1) for part in line.split() if "=" in part)
+    spent = sum(in_seconds(fields[f]) for f in ("took", "waited") if f in fields)
+    return stamp(line) - spent
+
+
 def wait_for(cond, seconds=3.0, step=0.02):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
@@ -675,10 +699,7 @@ class Desktop:
         """Seconds from the first of the surface's draws after its `since`th
         to its last: how long an animation ran, which a count of its frames
         can't tell on a runner that draws fewer of them a second."""
-        stamps = [
-            float(line.split()[0].removesuffix("s"))
-            for line in self.drew_lines(surface)[since:]
-        ]
+        stamps = [stamp(line) for line in self.drew_lines(surface)[since:]]
         return stamps[-1] - stamps[0] if stamps else 0.0
 
     def still(self, surface="popup"):
