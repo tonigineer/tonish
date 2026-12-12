@@ -2,7 +2,7 @@
 //! frame's, or the monitor's own.
 
 use engine::Side;
-use renderer::{Point, Rgba};
+use renderer::{Point, Rgba, Window};
 
 /// Positions on the monitor by how far along the edge, as the monitor
 /// counts along it, and how far away from the edge, so that one piece of
@@ -69,6 +69,9 @@ pub struct Bar {
     /// each, the radius of the frame's curve from what the bar hangs from
     /// into it, and 0 without a frame.
     pub sides: [Option<(f32, f32)>; 2],
+    /// Whether it casts its shadow, as on its own surface: not inside a
+    /// frame, whose tiles draw its body under its surface.
+    pub casts: bool,
 }
 
 impl Bar {
@@ -208,6 +211,12 @@ impl Edge {
             Point::new(p0.x.max(0.0), p0.y.max(0.0)),
             Point::new(p1.x.min(self.screen.0), p1.y.min(self.screen.1)),
         ]
+    }
+
+    /// The monitor on the card's side of the edge, which what a card casts
+    /// is cut to.
+    pub(super) fn beyond(&self) -> Window {
+        Window::new(self.rect((0.0, 0.0), (self.along_screen(), self.across_screen())))
     }
 
     /// The side of the edge away from the card, as a

@@ -127,6 +127,10 @@ impl<S: Shape> Shape for Clip<S> {
         self.shape.hole(y, depth)
     }
 
+    fn soft(&self) -> f32 {
+        self.shape.soft()
+    }
+
     fn sdf(&self) -> Option<Sdf> {
         self.shape.sdf()
     }

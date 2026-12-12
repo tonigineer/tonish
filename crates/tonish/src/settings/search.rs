@@ -1,18 +1,28 @@
-//! The field at the sidebar's top that finds a setting: while it holds
-//! text, the main column shows every row that matches in place of the
-//! area's part, each group under where it is, and a row found works as it
-//! does in its place, since it is the same row laid out elsewhere.
+//! The find bar, which Ctrl+F brings down over the page's top, as a
+//! browser's does: while it holds text, the main column shows every row
+//! that matches in place of the area's part, each group under where it is,
+//! and a row found works as it does in its place, since it is the same row
+//! laid out elsewhere.
+//!
+//! The bar is out while the search holds text or is typed into, and goes
+//! back up once neither is so, which is all that moves it: Escape, Enter
+//! and a press elsewhere, which leave its field, and an area picked or the
+//! window closing, which empty it, need nothing of their own for it.
 
 use super::areas::{AREAS, Area, Group, Part, Row};
 use super::draw::Card;
-use super::field::{Edit, Field, Said};
+use super::field::{Edit, Field, ROUND, Said};
 use super::layout::{Hit, Shown};
 use super::*;
 use crate::icons::symbols::Symbol;
 use crate::widgets::Align;
+use crate::widgets::sheet;
 
 /// What the field says while it is empty.
 const PROMPT: &str = "Find a setting";
+/// What the bar says at its end while it is typed into, since no button
+/// puts it away.
+const LEAVE: &str = "Esc";
 
 /// Between an area, its part and its group, in what a group found is
 /// titled by.
@@ -66,18 +76,65 @@ impl Settings {
         found
     }
 
-    /// A press in the field: it is typed into from the end of what it
-    /// holds, and typed into already, takes the caret where the press is.
-    pub(super) fn press_search(&mut self, x: f32) {
-        if self
-            .editing
-            .as_ref()
-            .is_some_and(|e| e.field == Field::Search)
-        {
-            let [f0, _] = self.search_rect();
+    /// Whether the find bar is out: while the search holds text, or is
+    /// typed into.
+    pub(super) fn finding(&self) -> bool {
+        self.searching() || self.typing_search()
+    }
+
+    fn typing_search(&self) -> bool {
+        (self.editing.as_ref()).is_some_and(|e| e.field == Field::Search)
+    }
+
+    /// How far the find bar's bottom edge comes down, out: to the middle
+    /// of the bar on the title's line.
+    pub(super) fn find_out(&self) -> f32 {
+        self.m.header() + self.m.field_h() / 2.0
+    }
+
+    /// Where the find bar's bottom edge goes: out while
+    /// [`Settings::finding`], and else wholly above the window.
+    pub(super) fn find_to(&self) -> f32 {
+        if self.finding() { self.find_out() } else { 0.0 }
+    }
+
+    /// Ctrl+F: the find bar comes down, typed into from the end of what it
+    /// holds. A field typed into elsewhere sets what it says first, as a
+    /// press elsewhere would, which is the response, so that text typed is
+    /// never lost unseen; and what is open over the page closes, since
+    /// what the search finds takes the place of the page it was opened
+    /// from. Typed into already, nothing happens.
+    pub(super) fn open_search(&mut self) -> Response {
+        if self.typing_search() {
+            return Response::Nothing;
+        }
+        let set = self.commit(false);
+        while self.close_over() {}
+        if !self.moving() {
+            self.stepped = Some(Instant::now());
+        }
+        self.find_going = true;
+        self.type_search();
+        match set {
+            Response::Nothing => Response::Redraw,
+            set => set,
+        }
+    }
+
+    /// A press in the find bar: it is typed into from the end of what it
+    /// holds, and typed into already, takes the caret where the press is,
+    /// in a window `size` large.
+    pub(super) fn press_search(&mut self, x: f32, size: (f32, f32)) {
+        if self.typing_search() {
+            let [f0, _] = self.search_rect(size);
             self.move_caret(x - (f0.x + self.search_lead()));
             return;
         }
+        self.type_search();
+    }
+
+    /// The search is typed into from the end of what it holds.
+    fn type_search(&mut self) {
         let text: Vec<char> = self.query.chars().collect();
         self.editing = Some(Edit {
             path: "search",
@@ -109,11 +166,7 @@ impl Settings {
     /// Empties the search, which shows the area's part again.
     pub(super) fn clear_search(&mut self) {
         self.query.clear();
-        if self
-            .editing
-            .as_ref()
-            .is_some_and(|e| e.field == Field::Search)
-        {
+        if self.typing_search() {
             self.editing = None;
         }
     }
@@ -123,12 +176,26 @@ impl Settings {
         self.m.field_pad() + self.m.small() + 8.0
     }
 
-    /// The field, with a magnifying glass before what it holds, or its
-    /// prompt while it holds nothing and isn't typed into. Returns where
-    /// the caret goes between its characters while it is typed into, as
-    /// [`Settings::draw_box`] does.
-    pub(super) fn draw_search(&self, card: &mut Card) -> Option<Vec<f32>> {
-        let r @ [r0, r1] = self.search_rect();
+    /// The find bar, in a window `size` large with the settings `config`,
+    /// while it is anywhere in sight: over the page, with the panels'
+    /// shadow under it, a magnifying glass before what it holds, or its
+    /// prompt while it holds nothing and isn't typed into, and while it is,
+    /// how to put it away at its end. Returns where the caret goes between
+    /// its characters while it is typed into, as [`Settings::draw_box`]
+    /// does.
+    pub(super) fn draw_search(
+        &self,
+        card: &mut Card,
+        size: (f32, f32),
+        config: &Config,
+    ) -> Option<Vec<f32>> {
+        if self.find_drop <= 0.0 {
+            return None;
+        }
+        // It fades in as it comes, so that its shadow shows no line along
+        // the window's top edge before the bar itself does.
+        let card = &mut card.faint((self.find_drop / self.find_out()).min(1.0));
+        let r @ [r0, r1] = self.search_rect(size);
         let edit = (self.editing.as_ref()).filter(|e| e.field == Field::Search);
         let lit = self.lit(Hit::Search);
         let middle = (r0.y + r1.y) / 2.0;
@@ -138,29 +205,44 @@ impl Settings {
             loud: false,
             width: 0.0,
         };
-        // The box's text starts past the glass, so the box is drawn round
-        // a field that starts there, and the glass before it.
-        let inner = [
-            Point::new(r0.x + self.search_lead() - self.m.field_pad(), r0.y),
-            r1,
-        ];
+        let shadow = config.shadow.faded(card.fade);
+        let window = [card.at(0.0, 0.0), card.at(size.0, size.1)];
+        let bar = [card.at(r0.x, r0.y), card.at(r1.x, r1.y)];
+        sheet::shadow(card.scene, bar, ROUND, &shadow, window);
+        // Opaque, so that the page under it doesn't show through.
+        card.fill(r, ROUND, card.pen.theme.surface.alpha(card.fade));
         card.fill(
             r,
-            6.0,
+            ROUND,
             card.ink(if lit || edit.is_some() { 0.1 } else { 0.06 }),
         );
         if edit.is_some() {
-            card.ring(r, [6.0; 4], 1.2, card.accent(1.0));
+            card.ring(r, [ROUND; 4], 1.2, card.accent(1.0));
         }
         let glass = card.at(r0.x + self.m.field_pad() + self.m.small() / 2.0, middle);
         let ink = card.ink(0.5);
         card.icon(Symbol::Search, glass, self.m.small() + 3.0, ink);
         if edit.is_none() && chars.is_empty() {
-            let at = card.at(inner[0].x + self.m.field_pad(), middle);
+            let at = card.at(r0.x + self.search_lead(), middle);
             let size = self.m.field_text();
             card.write(PROMPT, at, Align::Start, size, card.ink(0.4));
             return None;
         }
+        // The box's text starts past the glass, so the box is drawn round
+        // a field that starts there, and the glass before it; typed into,
+        // it ends before the hint, so that a long query never runs under
+        // it.
+        let mut end = r1.x;
+        if edit.is_some() {
+            let at = card.at(r1.x - self.m.field_pad(), middle);
+            let small = self.m.small();
+            card.write(LEAVE, at, Align::End, small, card.ink(0.4));
+            end -= self.m.field_pad() + card.pen.width(LEAVE, small);
+        }
+        let inner = [
+            Point::new(r0.x + self.search_lead() - self.m.field_pad(), r0.y),
+            Point::new(end, r1.y),
+        ];
         self.draw_text(card, inner, (&chars, edit.map(|e| e.caret)), said)
     }
 }

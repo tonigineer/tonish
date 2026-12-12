@@ -41,8 +41,9 @@ pub(super) struct Shown {
 }
 
 /// Whether the change a popup has waited for since `waits` is applied by
-/// the time the frame callback asked for at `asked` comes: one asked for
-/// before the change may come with a commit before it.
+/// the time the frame callback asked for at `asked` comes, or the window's
+/// map, which [`Open::maximize`](super::window::Open::maximize) waits for:
+/// one asked for before the change may come with a commit before it.
 pub(super) fn applied(waits: Option<Instant>, asked: Option<Instant>) -> bool {
     waits.is_none_or(|since| asked.is_some_and(|asked| asked >= since))
 }
@@ -278,16 +279,22 @@ impl Engine {
             .ok_or("the compositor has no xdg-shell")?;
         let (output, si) = (spec.parent.0, spec.parent.1.0);
         let (_, out) = self.out(output).ok_or("its monitor is gone")?;
-        let Some(Role::Layer { layer, .. }) = out.surfaces.get(si).map(|s| &s.role) else {
+        let Some(Role::Layer {
+            layer,
+            spec: parent,
+        }) = out.surfaces.get(si).map(|s| &s.role)
+        else {
             return Err("the surface it hangs from is gone".into());
         };
         // Exactly there, without sliding or flipping it, so that the
-        // pointer's place on it maps back onto the popup.
+        // pointer's place on it maps back onto the popup. From the corner of
+        // the parent's surface, which its shade lies past its box.
+        let (top, _, _, left) = parent.shade;
         let positioner = XdgPositioner::new(xdg).map_err(|e| e.to_string())?;
         positioner.set_size(w.max(1), h.max(1));
         positioner.set_anchor_rect(
-            spec.at.0 - spec.parent_at.0,
-            spec.at.1 - spec.parent_at.1,
+            spec.at.0 - spec.parent_at.0 + left as i32,
+            spec.at.1 - spec.parent_at.1 + top as i32,
             1,
             1,
         );

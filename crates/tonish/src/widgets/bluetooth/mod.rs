@@ -400,11 +400,11 @@ impl Widget for Bluetooth {
 
     /// The devices connected, each by its picture and its battery, which
     /// the bar shows only as badges.
-    fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
+    fn facts(&self, _now: &Zoned) -> Option<super::Facts> {
         use super::hover::{Mark, Tone};
         let b = self.bt()?;
         if !b.powered() {
-            return Some(super::Hover::lead(
+            return Some(super::Facts::lead(
                 Mark::Symbol(Symbol::BluetoothOff),
                 Tone::Faint,
                 "Bluetooth",
@@ -414,14 +414,14 @@ impl Widget for Bluetooth {
         let battery = |d: &bluez::Device| d.battery.map_or_else(String::new, |p| format!("{p}%"));
         let mut connected = b.connected();
         let Some(first) = connected.next() else {
-            return Some(super::Hover::lead(
+            return Some(super::Facts::lead(
                 Mark::Symbol(Symbol::Bluetooth),
                 Tone::Accent,
                 "Bluetooth",
                 "on",
             ));
         };
-        let mut h = super::Hover::lead(
+        let mut h = super::Facts::lead(
             Mark::Symbol(kind(&first.icon)),
             Tone::Accent,
             first.name.clone(),

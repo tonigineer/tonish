@@ -499,26 +499,60 @@ mod tests {
         }
     }
 
-    /// Over its last minute, then the upload and, with `ping`, the ping.
+    /// Each way's rate by its symbol, which names it, and with `ping`, the
+    /// ping, but without it nothing in its place.
     #[test]
-    fn the_traffic_s_hover_leads_with_the_download() {
+    fn the_traffic_s_line_leaves_out_the_ping_when_it_is_off() {
         let r = Reading::example(super::super::MINUTE - 1, 7.3, true);
-        let h = net(true).hover_of(&r);
         let rate = |bytes: f32| human(bytes, "B/s");
         let (down, up) = (rate(r.down), rate(r.up));
         let ping = ping_text(r.ping, "lost", "…");
-        assert_eq!(
-            h.figures(),
-            [
-                ("Download", down.as_str()),
-                ("Upload", up.as_str()),
-                ("Ping", ping.as_str())
-            ]
+        let with = [("", down.as_str()), ("", up.as_str()), ("", ping.as_str())];
+        assert_eq!(net(true).line_of(&r).figures(), with);
+        assert_eq!(net(false).line_of(&r).figures(), with[..2]);
+    }
+
+    /// Under its name, the download, the upload, the ping where it pings,
+    /// and what has passed each way since boot, which a reading before
+    /// the first count leaves out.
+    #[test]
+    fn the_traffic_s_card_names_each_way_and_what_passed_in_all() {
+        let r = Reading::example(super::super::MINUTE - 1, 7.3, true);
+        let card = net(true).card_of(&r);
+        assert_eq!(card.heading(), ("Traffic", ""));
+        let labels: Vec<_> = card.rows().iter().map(|(label, _)| *label).collect();
+        assert_eq!(labels, ["Download", "Upload", "Ping", "In all"]);
+        let (received, sent) = r.totals;
+        let both = format!(
+            "{} down · {} up",
+            human(received as f32, "B"),
+            human(sent as f32, "B")
         );
-        let downs: Vec<_> = r.seconds.iter().map(|s| s.map(|(down, _)| down)).collect();
-        assert_eq!(downs.len(), 60);
-        assert_eq!(h.minute(), Some((&downs[..], r.taken)));
-        assert_eq!(net(false).hover_of(&r).figures().len(), 2, "no ping");
+        assert_eq!(card.rows()[3].1, both);
+        let none = Reading {
+            totals: (0, 0),
+            ..r
+        };
+        let labels: Vec<_> = (net(false).card_of(&none).rows().into_iter())
+            .map(|(label, _)| label.to_owned())
+            .collect();
+        assert_eq!(labels, ["Download", "Upload"]);
+    }
+
+    /// The minute both ways over the rates, and the ping where it pings;
+    /// a minute too young for columns leaves the rows alone.
+    #[test]
+    fn the_traffic_s_pictures_draw_its_minute_both_ways_over_the_figures() {
+        let r = Reading::example(super::super::MINUTE - 1, 7.3, true);
+        let card = net(true).pictures_of(&r);
+        assert_eq!(card.kinds(), ["traffic", "row", "row", "row"]);
+        let labels: Vec<_> = card.rows().iter().map(|(label, _)| *label).collect();
+        assert_eq!(labels, ["Download", "Upload", "Ping"]);
+        let young = Reading {
+            seconds: vec![None; r.seconds.len()],
+            ..r
+        };
+        assert_eq!(net(false).pictures_of(&young).kinds(), ["row", "row"]);
     }
 
     #[test]
@@ -529,6 +563,7 @@ mod tests {
         assert_eq!(with - without, PAIR_ROW);
     }
 
+    /// The open list's shadow too, which falls on the panel.
     #[test]
     fn the_panel_draws_on_its_card_with_the_cursor_and_with_the_list_open() {
         let n = net(true);
@@ -544,6 +579,8 @@ mod tests {
             let window = n.zoom.borrow_mut().window(std::time::Instant::now());
             with_pen(|pen| n.draw_card(&mut scene, rect, 1.0, pointer, pen, &r, open, window));
             assert!(scene.shapes.len() > 100);
+            let shadows = scene.shapes.iter().filter(|s| s.soft() > 0.0);
+            assert_eq!(shadows.count(), usize::from(open), "{pointer:?}");
             for s in &scene.shapes {
                 let [a, b] = s.bounds();
                 let on = a.x >= rect[0].x

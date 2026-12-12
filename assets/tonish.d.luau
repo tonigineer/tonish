@@ -64,6 +64,7 @@ export type From = "bell" | "middle" | "start" | "end"
 export type Rule = "show" | "quietly" | "never"
 export type TimeLeft = "line" | "pill" | "edge" | "soft" | "glow" | "rim"
 export type Drains = "start" | "middle" | "end"
+export type SettingsWindow = "maximized" | "fullscreen" | "normal"
 export type NzxtCurves = {
     source: Source?,
     liquid: { { number } }?,
@@ -83,6 +84,7 @@ export type NzxtPreset = {
         speed: Speed?,
     }?,
 }
+export type HoverForm = "line" | "card" | "pictures"
 export type HoverStyle = "drop" | "underlined" | "outlined"
 export type BadgeCorner = "top_left" | "top_right" | "bottom_left" | "bottom_right"
 export type BadgeStyle = "filled" | "outlined" | "symbol"
@@ -141,7 +143,8 @@ export type Motion = {
 }
 
 -- A widget's own look, each part the shell's until it is set: "scheme",
--- "", 0, IconSet.Shell and IconStyle.Shell keep the shell's.
+-- "", 0, IconSet.Shell, IconStyle.Shell and HoverForm.Shell keep the
+-- shell's.
 export type WidgetLook = {
     color: string?,
     scale: number?,
@@ -153,12 +156,19 @@ export type WidgetLook = {
         set: (IconSet | "shell")?,
         style: (IconStyle | "shell")?,
     }?,
+    hover: (HoverForm | "shell")?,
 }
 
 export type Settings = {
     scale: number?,
     border: number?,
     border_color: string?,
+    shadow: {
+        strength: number?,
+        softness: number?,
+        direction: number?,
+        distance: number?,
+    }?,
     font: {
         family: string?,
         size: number?,
@@ -216,8 +226,12 @@ export type Settings = {
     }?,
     hover: {
         delay: number?,
+        form: HoverForm?,
+        -- form's old names, still read: "simple" for HoverForm.Line and
+        -- "detailed" for HoverForm.Card.
         detail: ("simple" | "detailed")?,
-        -- detail's old name, "column" for "detailed" and "row" for "simple".
+        -- And before detail: "row" for HoverForm.Line and "column" for
+        -- HoverForm.Card.
         layout: ("row" | "column")?,
         style: HoverStyle?,
         size: number?,
@@ -581,6 +595,9 @@ export type Settings = {
             history: number?,
         }?,
     }?,
+    settings: {
+        window: SettingsWindow?,
+    }?,
     controls: {
         slider: Look?,
         toggle: Look?,
@@ -664,6 +681,13 @@ declare IconSet: {
     Solar: IconSet,
     Kameleon: IconSet,
     Plump: IconSet,
+    Shell: "shell",
+}
+
+declare HoverForm: {
+    Line: HoverForm,
+    Card: HoverForm,
+    Pictures: HoverForm,
     Shell: "shell",
 }
 
@@ -780,6 +804,12 @@ declare Drains: {
     Start: Drains,
     Middle: Drains,
     End: Drains,
+}
+
+declare SettingsWindow: {
+    Maximized: SettingsWindow,
+    Fullscreen: SettingsWindow,
+    Normal: SettingsWindow,
 }
 
 declare Mode: {

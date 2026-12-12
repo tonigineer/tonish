@@ -1,6 +1,7 @@
 //! The layout widget on the bar, in a made-up Hyprland desktop: a widget
 //! without a panel, the hover that tells a change of the layout in view,
-//! and the tab with a scrolling workspace's columns.
+//! the tab with a scrolling workspace's columns, and its row on the command
+//! line, crossed out without Hyprland.
 
 use std::time::Duration;
 
@@ -43,6 +44,7 @@ fn hyprland(shown: i64, layouts: [&str; 5], columns: &[f32]) {
         workspace,
         special: None,
         fullscreen: false,
+        app_fullscreen: false,
         x: id as f32 * 1920.0,
         y: 0.0,
         width: 1920.0,
@@ -440,4 +442,14 @@ fn a_column_more_lengthens_the_tab_s_surface() {
     assert!(shell.to_reshape());
     let five = tab(&mut shell, DP1).unwrap().size.0;
     assert!(five > four, "{four} to {five}");
+}
+
+/// On the command line, as its message refuses without Hyprland.
+#[test]
+fn layout_is_crossed_without_hyprland_and_not_with_it() {
+    let crossed = crate::shell::layout::barred;
+    let why = "Hyprland isn't running".to_owned();
+    assert_eq!(crossed(), Some(("layout".to_owned(), why)));
+    hyprland::stand_in(Desktop::sample());
+    assert_eq!(crossed(), None);
 }

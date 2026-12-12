@@ -7,17 +7,18 @@ use renderer::{Fillet, Liquid, Point, Rgba, RoundedRect, Scene, Shape};
 use super::edge::Bar;
 use super::pose::{BREAKS, GRIP, GRIP_IN};
 use super::{Dock, Edge, Pose};
-use crate::config::{Animation, Config, Ripples};
+use crate::config::{self, Animation, Config, Ripples};
 use crate::hang::{self, Edges};
 use crate::motion::smoothstep;
 use crate::theme::Theme;
 
 /// What the settings make of every card: its corners, the line round it,
-/// and how its neck and the waves it leaves look.
+/// its shadow, and how its neck and the waves it leaves look.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
     /// Before they are fitted to a card's depth.
     pub edges: Edges,
+    pub shadow: config::Shadow,
     /// A multiple of the shipped neck's width.
     pub thickness: f32,
     pub ripples: Ripples,
@@ -35,6 +36,7 @@ impl Look {
                 border: c.border,
                 border_color: c.border_color,
             },
+            shadow: c.shadow,
             thickness: anim.detaching.thickness,
             ripples: anim.ripples,
         }
@@ -205,11 +207,13 @@ pub fn draw(
 }
 
 /// Several cards drawn on one surface, as the surface draws them: every
-/// line, then every fill, so that where cards melt together, as one docked
-/// to another, no card's line crosses another's fill, and then every grip
-/// and pin, over them all.
+/// shadow, under them all, so that no card's shadow falls on another card,
+/// then every line, then every fill, so that where cards melt together, as
+/// one docked to another, no card's line crosses another's fill, and then
+/// every grip and pin, over them all.
 #[derive(Default)]
 pub struct Layers {
+    shadows: Vec<Box<dyn Shape>>,
     lines: Vec<Box<dyn Shape>>,
     fills: Vec<Box<dyn Shape>>,
     marks: Scene,
@@ -217,6 +221,7 @@ pub struct Layers {
 
 impl Layers {
     pub fn draw(self, scene: &mut Scene) {
+        scene.shapes.extend(self.shadows);
         scene.shapes.extend(self.lines);
         scene.shapes.extend(self.fills);
         scene.shapes.extend(self.marks.shapes);
@@ -226,8 +231,14 @@ impl Layers {
 /// As [`draw`], into `layers`, among other cards. Two cards drawn with the
 /// same `bar` would draw its body twice, the second's line over the first's
 /// fill where the first melts into the bar: one card of those hanging from
-/// a bar draws it. The bar's island draws it only as it lets go into the
-/// bar and a card: it is the bar while it is one.
+/// a bar draws it, and its shadow. The bar's island draws it only as it
+/// lets go into the bar and a card: it is the bar while it is one.
+///
+/// The card's shadow is cut to the monitor past the edge it hangs from, so
+/// that none of it falls on what it hangs from, and the bar's falls whole,
+/// as on the bar's own surface. Each is cast from the whole shape, line and
+/// all, and where the two lie over each other, in the card's concave
+/// corners at the bar, the shade is deeper.
 pub fn add(
     layers: &mut Layers,
     edge: &Edge,
@@ -346,9 +357,17 @@ pub fn add(
         })
     });
 
-    let layer = |inset: f32, color: Rgba, fill: bool, shapes: &mut Vec<Box<dyn Shape>>| {
-        let deep = if fill { f32::INFINITY } else { b };
-        if let Some((be, s, body)) = &body {
+    let layer = |pass: Pass, color: Rgba, shapes: &mut Vec<Box<dyn Shape>>| {
+        let fill = pass == Pass::Fill;
+        let inset = if fill { b } else { 0.0 };
+        // What casts the shadow stops at the edge's line: the edge's side
+        // behind it would cast a band along the edge beside the card.
+        let deep = match pass {
+            Pass::Fill => f32::INFINITY,
+            Pass::Line => b,
+            Pass::Shadow => 0.0,
+        };
+        if let Some((be, s, body)) = body.as_ref().filter(|_| pass != Pass::Shadow) {
             // Its curves in their own colour, and the bar's over the rest:
             // two parts meeting along a cut would leave a seam there.
             match s.curves.filter(|&c| fill && c != color) {
@@ -402,7 +421,7 @@ pub fn add(
                 let reach = shore.reach(Some(&j.card), j.neck.as_ref());
                 shapes.push(Box::new(shore.liquid(&j.card, j.neck, reach, color)));
             }
-            if inset >= b {
+            if fill {
                 for (end, (&reaches, c)) in cornered.iter().zip(corners).enumerate() {
                     if let (true, Some(c)) = (reaches, c) {
                         shapes.push(Box::new(frame_curve(edge, &c, end, b, color)));
@@ -426,10 +445,24 @@ pub fn add(
             }
         }
     };
-    if b > 0.0 {
-        layer(0.0, look.edges.line_color(t), false, &mut layers.lines);
+    if look.shadow.casts() {
+        let shadow = look.shadow;
+        let (offset, softness, color) = (shadow.offset(), shadow.softness, shadow.color());
+        if let Some((be, s, body)) = body.as_ref().filter(|(_, s, _)| s.casts) {
+            let whole = bar_body(be, s, body, 0.0, f32::INFINITY, false, color);
+            (layers.shadows).push(Box::new(whole.shadow(offset, softness, color)));
+        }
+        let mut cast = Vec::new();
+        layer(Pass::Shadow, color, &mut cast);
+        let beyond = edge.beyond();
+        (layers.shadows).extend(cast.into_iter().map(|shape| {
+            Box::new(shape.shadow(offset, softness, color).clip(beyond)) as Box<dyn Shape>
+        }));
     }
-    layer(b, t.surface, true, &mut layers.fills);
+    if b > 0.0 {
+        layer(Pass::Line, look.edges.line_color(t), &mut layers.lines);
+    }
+    layer(Pass::Fill, t.surface, &mut layers.fills);
 
     // The grip, along the middle of the card's top as it shows, out of
     // the edge it hangs from, once it is open. Pulled off the edge, it is
@@ -455,6 +488,16 @@ pub fn add(
             color: t.on_surface.alpha(fade * (0.25 + 0.35 * card.grip)),
         });
     }
+}
+
+/// What a pass over a card's shapes draws: its line, the whole shape in the
+/// line's colour; its fill, a border in; or the whole shape again, which its
+/// shadow is cast from, without the frame's curves, which cast none.
+#[derive(Clone, Copy, PartialEq)]
+enum Pass {
+    Line,
+    Fill,
+    Shadow,
 }
 
 /// What a card's shape is worked out from at one moment: the edge it is
@@ -1396,9 +1439,9 @@ mod tests {
             ..Pose::hanging(400.0, SIZE, Side::Below)
         };
         let scene = draw_at(&card);
-        // The liquid, and the grip.
-        assert_eq!(scene.shapes.len(), 2);
-        let liquid = &scene.shapes[0];
+        // Its shadow, the liquid, and the grip.
+        assert_eq!(scene.shapes.len(), 3);
+        let liquid = &scene.shapes[1];
         assert!(liquid.distance(Point::new(400.0, 44.0 + 90.0)) < 0.0);
         assert!(liquid.distance(Point::new(400.0, 44.0 + 181.0)) > 0.0);
     }
@@ -1426,6 +1469,7 @@ mod tests {
             curves: None,
             reach: (0.0, 0.0),
             sides: [None, None],
+            casts: true,
         };
         look_of(config).bar_dock(edge, size, Some(shape))
     }
@@ -1553,6 +1597,7 @@ mod tests {
         curves: None,
         reach: (0.0, 0.0),
         sides: [None, None],
+        casts: false,
     };
 
     /// As [`HUNG`], floating: with a gap of 8 where the frame was, and
@@ -1607,9 +1652,17 @@ mod tests {
             .map(|y| y + 1.0)
     }
 
+    /// The shipped settings without the shadow, which falls past a card's
+    /// own shape, for the tests of where that shape reaches.
+    fn unshaded() -> Config {
+        let mut config = Config::default();
+        config.shadow.strength = 0.0;
+        config
+    }
+
     #[test]
     fn a_card_longer_than_its_bar_grows_the_bar_into_it() {
-        let config = Config::default();
+        let config = unshaded();
         let dock = island_dock(HUNG, &config);
         assert!(dock.island);
         // Shut, it is the bar, from 860 to 1060 and down to the bar's edge
@@ -1660,7 +1713,7 @@ mod tests {
     /// than below it.
     #[test]
     fn the_island_hangs_from_where_the_bar_hangs() {
-        let config = Config::default();
+        let config = unshaded();
         let dock = island_dock(HUNG, &config);
         let open = island_at(&dock, 1.0, 1.0, &config);
         assert!(covered(&open, 821.0, 9.0) && covered(&open, 1099.0, 9.0));
@@ -1699,7 +1752,7 @@ mod tests {
     /// nothing joins it to the monitor's edge.
     #[test]
     fn a_floating_bar_s_island_floats_where_the_bar_did() {
-        let config = Config::default();
+        let config = unshaded();
         let dock = island_dock(FLOATING, &config);
         assert!(dock.island);
         for (grow, across, bottom) in [(0.0, (860.0, 1060.0), 44.0), (1.0, (820.0, 1100.0), 188.0)]
@@ -1987,6 +2040,7 @@ mod tests {
             curves: Some(frame_color()),
             reach: (reach, 0.0),
             sides: [Some((8.0, 16.0)), Some((1912.0, 16.0))],
+            casts: false,
         }
     }
 
@@ -2082,10 +2136,84 @@ mod tests {
             ..Pose::hanging(400.0, SIZE, Side::Below)
         };
         let scene = draw_at(&card);
-        // The card, and the grip: the bar's edge is still.
-        assert_eq!(scene.shapes.len(), 2);
-        let card = &scene.shapes[0];
+        // Its shadow, the card, and the grip: the bar's edge is still.
+        assert_eq!(scene.shapes.len(), 3);
+        let card = &scene.shapes[1];
         assert!(card.distance(Point::new(400.0, 44.0 + 600.0)) < 0.0);
         assert!(card.distance(Point::new(400.0, 44.0 + 300.0)) > 0.0);
+    }
+
+    /// The opacity `scene` leaves at each pixel of the monitor's top 300
+    /// rows, as the CPU draws it at scale 1.
+    fn opacity(scene: &Scene) -> impl Fn(f32, f32) -> u8 + use<> {
+        let picture = renderer::snapshot::Picture::paint((1920.0, 300.0), 1.0, &scene.shapes);
+        move |x, y| picture.px[(y as usize * 1920 + x as usize) * 4 + 3]
+    }
+
+    /// Thrown up onto the bar, it stops at the bar's edge, onto which none
+    /// of it falls, nor a band of the edge's along it beside the card; round
+    /// the card it falls whole, and below it only as it falls down.
+    #[test]
+    fn a_card_casts_its_shadow_past_its_edge_only() {
+        let card = Pose {
+            grow: 1.0,
+            ..Pose::hanging(960.0, SIZE, Side::Below)
+        };
+        for (direction, distance) in [(180.0, 8.0), (0.0, 4.0)] {
+            let mut config = Config::default();
+            config.shadow.direction = direction;
+            config.shadow.distance = distance;
+            let mut scene = Scene::new();
+            let look = look_of(&config);
+            draw(&mut scene, &bar(), None, &look, &card, &Theme::builtin());
+            let at = opacity(&scene);
+            for x in (700..1250).step_by(5) {
+                for y in [30.0, 40.0, 43.0] {
+                    assert_eq!(at(x as f32, y), 0, "{direction}: {x}, {y}");
+                }
+            }
+            for x in [700.0, 1250.0] {
+                assert_eq!(at(x, 46.0), 0, "{direction}: {x}");
+            }
+            // Beside its sides at 820 and 1100, halfway down.
+            assert!(at(816.0, 130.0) > 0 && at(1104.0, 130.0) > 0, "{direction}");
+            // Below its bottom at 224.
+            assert_eq!(at(960.0, 230.0) > 0, direction == 0.0, "{direction}");
+        }
+    }
+
+    #[test]
+    fn a_card_casts_no_shadow_at_strength_0() {
+        let card = Pose {
+            grow: 1.0,
+            ..Pose::hanging(400.0, SIZE, Side::Below)
+        };
+        let shaded = draw_at(&card);
+        let black = Config::default().shadow.color();
+        assert_eq!(shaded.shapes[0].color(), black);
+        let mut scene = Scene::new();
+        let look = look_of(&unshaded());
+        draw(&mut scene, &bar(), None, &look, &card, &Theme::builtin());
+        assert_eq!(scene.shapes.len(), shaded.shapes.len() - 1);
+        assert!(scene.shapes.iter().all(|s| s.color() != black));
+        assert_eq!(opacity(&scene)(400.0, 44.0 + 183.0), 0);
+    }
+
+    /// Drawn with the card, as the popup draws a bar shorter than its edge
+    /// while a card is out, it falls whole below the bar beside the card,
+    /// as on the bar's own surface; inside a frame, whose tiles draw the
+    /// bar's body, the bar casts none.
+    #[test]
+    fn the_bar_drawn_with_a_card_casts_its_shadow() {
+        let dock = short_bar(16.0, SIZE);
+        let at = opacity(&stretched_to(&dock, SIZE, 0.0));
+        // The bar from 760 to 1160, its edge straight from 776 to 1144, and
+        // the card from 790 to 1070, the first place it may hang.
+        assert!(at(1120.0, 47.0) > 0);
+        assert_eq!((at(740.0, 47.0), at(1180.0, 47.0)), (0, 0));
+        let mut framed = dock;
+        framed.edge.bar = (framed.edge.bar).map(|s| Bar { casts: false, ..s });
+        let at = opacity(&stretched_to(&framed, SIZE, 0.0));
+        assert_eq!(at(1120.0, 47.0), 0);
     }
 }

@@ -268,7 +268,9 @@ fn on_the_cells(config: &Config) -> (Settings, Placed) {
     powermode::stand_in();
     let mut s = Settings::default();
     show_on(&mut s, SIZE, SHOWS);
-    s.take(config);
+    // Drawn once, which measures the rows above in the font, as the window
+    // is before any pointer reaches it, and moves the cells with them.
+    drawn(&mut s, config);
     let p = s.placed(SIZE, SHOWS).unwrap();
     (s, p)
 }

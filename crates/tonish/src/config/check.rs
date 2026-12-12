@@ -91,6 +91,18 @@ pub(super) fn orientation<'de, D: Deserializer<'de>>(d: D) -> Result<Orientation
     })
 }
 
+/// As for `orientation`; and `HoverForm.Shell`, which a widget's look takes
+/// for this one, is none of them here, where there is no other to follow.
+pub(super) fn hover_form<'de, D: Deserializer<'de>>(d: D) -> Result<HoverForm, D::Error> {
+    HoverForm::deserialize(d).map_err(|_| {
+        let known: Vec<_> = (HOVER_FORM.iter())
+            .map(|(c, _)| format!("HoverForm.{c}"))
+            .collect();
+        let (last, rest) = known.split_last().expect("there are forms");
+        D::Error::custom(format!("form takes {} or {last}", rest.join(", ")))
+    })
+}
+
 /// The settings that are one number, each with the check that its error
 /// names it by, as the script spells it, which is not always the field's
 /// name.
@@ -130,6 +142,10 @@ numbers! {
     /// and it is too faint to read as one.
     fn badge_outline = within("badge_outline", 0.5, 3.0);
     fn badge_offset = within("badge_offset", -3.0, 6.0);
+    fn shadow_strength = within("strength", 0.0, 1.0);
+    fn shadow_softness = within("softness", 0.0, 32.0);
+    fn shadow_direction = within("direction", -180.0, 180.0);
+    fn shadow_distance = within("distance", 0.0, 16.0);
 }
 
 /// At 1 the bar would hold the card where it hangs, and it could never be

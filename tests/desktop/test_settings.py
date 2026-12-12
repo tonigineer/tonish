@@ -56,7 +56,9 @@ def thicken_the_bar(d):
         "return { bar = { orientation = Orientation.Horizontal, thickness = 60 } }\n"
     )
     d.wait_for_workspaces([(0, 60, 1920, 1080 - 60)] * 2)
-    assert wait_for(lambda: d.logged().count("size=(3840, 120)") >= 2), d.logged()
+    # 60 high and its shadow's band of 11 below it, at the monitors' scale
+    # of 2.
+    assert wait_for(lambda: d.logged().count("size=(3840, 142)") >= 2), d.logged()
     after = d.logged().split("settings changed", 1)[1]
     reshaped = next(line for line in after.splitlines() if "surface reshaped" in line)
     sizes = [
@@ -80,7 +82,7 @@ def test_an_edit_reshapes_the_panels_in_place(desktops, args):
     assert log.count("surface reshaped name=panel") == 2, log
     # Only at the new size: drawn before the compositor sends it, the bar
     # would show cut to the old size for a frame.
-    assert sizes == ["(3840, 120)"] * 2, after
+    assert sizes == ["(3840, 142)"] * 2, after
 
 
 @pytest.mark.parametrize("args", [(), ("--disable-gpu",)], ids=["gpu", "cpu"])
@@ -97,4 +99,4 @@ def test_an_edit_with_a_card_open_reshapes_the_bar_at_its_new_size(desktops, arg
     # after the edit and pass for the answer to the reshape.
     assert wait_for(lambda: d.draws("popup") > 0), d.logged()
     after, sizes = thicken_the_bar(d)
-    assert set(sizes) == {"(3840, 120)"}, after
+    assert set(sizes) == {"(3840, 142)"}, after

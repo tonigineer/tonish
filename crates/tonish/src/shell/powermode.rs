@@ -4,13 +4,26 @@
 use std::time::Duration;
 
 use super::Shell;
-use crate::ipc::{Action, PowermodeAction};
-use crate::widgets::powermode;
+use crate::ipc::{Action, Message, PowermodeAction};
+use crate::widgets::powermode::{self, Mode};
 
 /// The longest a message waits for power-profiles-daemon to answer: a
 /// switch, or a hold's, it writes out to the CPU and the platform before
 /// it does.
 pub(super) const ANSWERING: Duration = Duration::from_secs(2);
+
+/// The command line's rows of the switches that would set no mode now,
+/// by their lines, each with why, as the panel's header says it.
+pub(super) fn barred() -> Vec<(String, String)> {
+    let switches =
+        std::iter::once(PowermodeAction::Next).chain(Mode::ALL.map(PowermodeAction::from));
+    switches
+        .filter_map(|action| {
+            let why = powermode::unswitched(action.mode())?;
+            Some((Message::Powermode { action }.line(), why))
+        })
+        .collect()
+}
 
 impl Shell {
     /// The answer to a message to the power mode: what the widget shows,

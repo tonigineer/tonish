@@ -35,15 +35,18 @@ use jiff::Zoned;
 use renderer::{Point, Scene};
 
 use super::graph::{self, End, Zoom};
+use super::hover::{Mark, Tone};
 use super::sheet::{Turning, clip, inside, pair_graph};
-use super::{Fit, Pen, Pressed, Widget};
+use super::{Card, Fit, Line, Pen, Pressed, Widget};
 use crate::config::{self, Label, Meter};
 use crate::fonts::Fonts;
 use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
-use crate::units::percent;
+use crate::units::{binary, binary_of, human, percent, short};
 
+use disks::Space;
 pub use meter::Meters;
+use sample::Filesystem;
 pub(crate) use sample::{DisksReading, GpuReading, SystemReading};
 
 /// The disks widget's name, in the settings and in messages.
@@ -355,166 +358,262 @@ impl Stats {
         (60.0 / self.sample.as_secs_f32()).round().max(2.0) as usize
     }
 
-    /// The hover of `r`, a reading with the last minute's history.
-    pub(crate) fn hover_of(&self, r: Reading) -> Option<super::Hover> {
-        use super::hover::{Mark, Tone};
-        use crate::units::{binary_of, short};
-        // In the bar's colours: the accent, the second for memory, and the
-        // alert colour from the settings' share on.
-        let tone = |share: f32, base: Tone| {
-            if share >= self.look.alert {
-                Tone::Alert
-            } else {
-                base
-            }
-        };
-        // How full something is that may fill, as the panel's facts say it.
-        let filling = |share: f32| match share {
+    /// A figure's tone on its hover, as on the bar: `base`, and the alert
+    /// colour from the settings' share on.
+    fn tone_of(&self, share: f32, base: Tone) -> Tone {
+        if share >= self.look.alert {
+            Tone::Alert
+        } else {
+            base
+        }
+    }
+
+    /// The tone of the share of something that fills, as the panel's facts
+    /// colour it: good, an alert from the settings' share on, and bad once
+    /// full.
+    fn filling(&self, share: f32) -> Tone {
+        match share {
             s if s >= 1.0 => Tone::Bad,
             s if s >= self.look.alert => Tone::Alert,
             _ => Tone::Good,
-        };
-        let [label, _] = self.labels();
-        let [symbol, _] = self.symbols();
-        let lead = |share: f32| {
-            super::Hover::lead(
-                Mark::Symbol(symbol),
-                tone(share, Tone::Accent),
-                label,
-                percent(share),
-            )
-        };
-        let firsts = |history: &[Option<(f32, f32)>]| -> Vec<Option<f32>> {
-            history.iter().map(|h| h.map(|(first, _)| first)).collect()
-        };
+        }
+    }
+
+    /// What its hover names its first figure and itself by, while it has
+    /// no figures: the CPU and the system, or the disks.
+    fn first(&self) -> (&'static str, &'static str) {
+        match self.kind {
+            Kind::System => ("CPU", "System"),
+            Kind::Gpu => ("GPU", "GPU"),
+            Kind::Disks => ("Disks", "Disks"),
+        }
+    }
+
+    /// What `r` says while it has no figures: reading, or no disks; none
+    /// for a GPU, which has no hover without them.
+    fn unread(r: &Reading) -> Option<&'static str> {
         match r {
+            Reading::System(r) if !r.read => Some("reading…"),
+            Reading::Disks(r) if no_disks(r) => Some("no disks"),
+            Reading::Disks(r) if !r.read || r.filesystems.is_empty() => Some("reading…"),
+            _ => None,
+        }
+    }
+
+    /// Its hover's line in `r`, a reading with the last minute's history.
+    pub(crate) fn line_of(&self, r: &Reading) -> Option<Line> {
+        let [first, second] = self.symbols().map(Mark::Symbol);
+        if let Some(said) = Self::unread(r) {
+            let (name, _) = self.first();
+            return Some(Line::new().figure(first, Tone::Faint, name, said));
+        }
+        Some(match r {
             Reading::System(r) => {
-                if !r.read {
-                    return Some(super::Hover::lead(
-                        Mark::Symbol(symbol),
-                        Tone::Faint,
-                        label,
-                        "reading…",
-                    ));
-                }
-                let [a, b, c] = r.load;
                 let m = &r.memory;
-                Some(
-                    lead(r.cpu)
-                        .trend(firsts(&r.history), r.taken, percent)
-                        .fact(
-                            Mark::Symbol(Symbol::Memory),
-                            tone(m.share(), Tone::Second),
-                            "Memory",
-                            binary_of(m.used(), m.total),
-                        )
-                        .fact(
-                            Mark::Dot,
-                            Tone::Faint,
-                            "Load",
-                            format!("{a:.2} · {b:.2} · {c:.2}"),
-                        ),
-                )
+                Line::new()
+                    .figure(
+                        first,
+                        self.tone_of(r.cpu, Tone::Accent),
+                        "CPU",
+                        percent(r.cpu),
+                    )
+                    .figure(
+                        second,
+                        self.tone_of(m.share(), Tone::Second),
+                        "Memory",
+                        binary_of(m.used(), m.total),
+                    )
             }
             Reading::Gpu(r) => {
-                let f = r.figures?;
+                let f = r.figures.as_ref()?;
+                Line::new()
+                    .figure(
+                        first,
+                        self.tone_of(f.usage, Tone::Accent),
+                        "GPU",
+                        percent(f.usage),
+                    )
+                    .figure(
+                        second,
+                        self.tone_of(share(f.used, f.total), Tone::Second),
+                        "VRAM",
+                        binary_of(f.used, f.total),
+                    )
+            }
+            Reading::Disks(r) => {
+                let mut line = Line::new();
+                for (k, f) in in_order(r).into_iter().take(2).enumerate() {
+                    let mark = (k == 0).then_some(first);
+                    let tone = self.tone_of(f.space.share(), Tone::Accent);
+                    line = line.figure(mark, tone, &f.point, free(&f.space));
+                }
+                line
+            }
+        })
+    }
+
+    /// Its hover's card in `r`, a reading with the last minute's history.
+    pub(crate) fn card_of(&self, r: &Reading) -> Option<Card> {
+        let [first, second] = self.symbols().map(Mark::Symbol);
+        if let Some(said) = Self::unread(r) {
+            let (name, title) = self.first();
+            return Some(Card::new(title).row(first, Tone::Faint, name, said));
+        }
+        Some(match r {
+            Reading::System(r) => {
+                let m = &r.memory;
+                let [a, b, c] = r.load;
+                Card::new("System")
+                    .aside(threads(r))
+                    .row(
+                        first,
+                        self.tone_of(r.cpu, Tone::Accent),
+                        "CPU",
+                        percent(r.cpu),
+                    )
+                    .row(
+                        second,
+                        self.tone_of(m.share(), Tone::Second),
+                        "Memory",
+                        binary_of(m.used(), m.total),
+                    )
+                    .row(
+                        Mark::Dot,
+                        Tone::Faint,
+                        "Load",
+                        format!("{a:.2} · {b:.2} · {c:.2}"),
+                    )
+            }
+            Reading::Gpu(r) => {
+                let f = r.figures.as_ref()?;
                 let d = &f.details;
-                let memory = share(f.used, f.total);
-                let trend = firsts(&r.history);
-                let mut h = lead(f.usage).trend(trend, r.taken, percent).fact(
-                    Mark::Symbol(Symbol::Memory),
-                    tone(memory, Tone::Second),
-                    "VRAM",
-                    binary_of(f.used, f.total),
-                );
+                let mut card = Card::new(&f.name)
+                    .row(
+                        first,
+                        self.tone_of(f.usage, Tone::Accent),
+                        "Usage",
+                        percent(f.usage),
+                    )
+                    .row(
+                        second,
+                        self.filling(share(f.used, f.total)),
+                        "VRAM",
+                        binary_of(f.used, f.total),
+                    );
                 if let Some(t) = d.temperature {
-                    let hot = if t >= 80.0 {
-                        Tone::Bad
-                    } else if t >= 65.0 {
-                        Tone::Alert
-                    } else {
-                        Tone::Good
-                    };
-                    h = h.fact(
+                    card = card.row(
                         Mark::Symbol(Symbol::Thermometer),
-                        hot,
+                        hot(t),
                         "Temperature",
-                        format!("{t:.0} °C"),
+                        celsius(t),
                     );
                 }
                 if let (Some(p), Some(l)) = (d.power, d.limit) {
-                    h = h.fact(
+                    card = card.row(
                         Mark::Symbol(Symbol::Bolt),
                         Tone::Alert,
                         "Power",
-                        format!("{p:.0} / {l:.0} W"),
+                        watts(p, l),
                     );
                 }
-                Some(h)
+                card
             }
             Reading::Disks(r) => {
-                let Some(fullest) = r.fullest().filter(|_| r.read) else {
-                    let said = if no_disks(&r) {
-                        "no disks"
-                    } else {
-                        "reading…"
-                    };
-                    return Some(super::Hover::lead(
-                        Mark::Symbol(symbol),
-                        Tone::Faint,
-                        label,
-                        said,
-                    ));
-                };
-                // No trend under the lead: space hardly moves in a minute,
-                // and its columns would be a flat line.
-                let space = fullest.space.share();
-                let busy = r.busiest();
-                let read: f32 = r.drives.iter().map(|d| d.read).sum();
-                let written: f32 = r.drives.iter().map(|d| d.written).sum();
-                let mut h = super::Hover::lead(
-                    Mark::Symbol(symbol),
-                    tone(space, Tone::Accent),
-                    &fullest.point,
-                    percent(space),
-                )
-                .fact(
-                    Mark::Symbol(Symbol::Activity),
-                    tone(busy, Tone::Second),
-                    "Activity",
-                    percent(busy),
-                )
-                // In four characters each, as the bar writes a rate: the
-                // hover keeps the width it opened with, and words that grow
-                // from "0 B/s" to "120 MB/s" would run into the label.
-                .fact(
-                    Mark::Dot,
-                    Tone::Second,
-                    "Read · write",
-                    format!("{} · {}/s", short(read), short(written)),
-                );
-                let mut others: Vec<_> = (r.filesystems.iter())
-                    .filter(|f| f.point != fullest.point)
-                    .collect();
-                others.sort_by(|a, b| b.space.share().total_cmp(&a.space.share()));
-                for f in others {
-                    let share = f.space.share();
-                    h = h.fact(Mark::Dot, filling(share), &f.point, percent(share));
+                let mut card = Card::new("Disks");
+                for f in in_order(r).into_iter().take(3) {
+                    let Space { used, available } = f.space;
+                    let of = format!("{} of {}", free(&f.space), binary(used + available));
+                    card = card.row(first, self.filling(f.space.share()), &f.point, of);
                 }
-                let hottest = (r.drives.iter())
-                    .filter_map(|d| Some((d.temperature?, d.limit)))
-                    .max_by(|a, b| a.0.total_cmp(&b.0));
-                if let Some((t, limit)) = hottest {
-                    h = h.fact(
-                        Mark::Symbol(Symbol::Thermometer),
-                        filling(heat(t, limit)),
-                        "Hottest",
-                        format!("{t:.0} °C"),
-                    );
-                }
-                Some(h)
+                let (read, written) = rates(r);
+                // In four characters each, as the bar writes a rate, so that
+                // the row keeps much the same width as the rates change.
+                let rates = format!("{} · {}/s", short(read), short(written));
+                card.row(second, Tone::Second, "Read · write", rates)
             }
+        })
+    }
+
+    /// Its hover's card with pictures in `r`, a reading with the last
+    /// minute's history: meters, the minute and the busiest process or
+    /// program.
+    pub(crate) fn pictures_of(&self, r: &Reading) -> Option<Card> {
+        if Self::unread(r).is_some() {
+            return self.card_of(r);
         }
+        let [first, second] = self.symbols().map(Mark::Symbol);
+        let firsts = |history: &[Option<(f32, f32)>]| -> Vec<Option<f32>> {
+            history.iter().map(|h| h.map(|(first, _)| first)).collect()
+        };
+        Some(match r {
+            Reading::System(r) => {
+                let m = &r.memory;
+                let tone = self.tone_of(r.cpu, Tone::Accent);
+                let card = Card::new("System")
+                    .aside(threads(r))
+                    .meter(first, tone, "CPU", percent(r.cpu), r.cpu)
+                    .minute(firsts(&r.history), r.taken, percent, tone)
+                    .meter(
+                        second,
+                        self.tone_of(m.share(), Tone::Second),
+                        "Memory",
+                        binary_of(m.used(), m.total),
+                        m.share(),
+                    );
+                match &r.busiest {
+                    Some((name, share)) => {
+                        let busiest = format!("{name} · {}", percent(*share));
+                        card.row(Mark::Dot, Tone::Second, "Busiest", busiest)
+                    }
+                    None => card,
+                }
+            }
+            Reading::Gpu(r) => {
+                let f = r.figures.as_ref()?;
+                let d = &f.details;
+                let tone = self.tone_of(f.usage, Tone::Accent);
+                let filled = share(f.used, f.total);
+                let mut card = Card::new(&f.name)
+                    .aside(d.temperature.map(celsius).unwrap_or_default())
+                    .meter(first, tone, "Usage", percent(f.usage), f.usage)
+                    .minute(firsts(&r.history), r.taken, percent, tone)
+                    .meter(
+                        second,
+                        self.filling(filled),
+                        "VRAM",
+                        binary_of(f.used, f.total),
+                        filled,
+                    );
+                if let (Some(p), Some(l)) = (d.power, d.limit) {
+                    let bolt = Mark::Symbol(Symbol::Bolt);
+                    card = card.meter(bolt, Tone::Alert, "Power", watts(p, l), p / l.max(1.0));
+                }
+                if let Some((name, bytes)) = d.processes.first() {
+                    let most = format!("{name} · {}", binary(*bytes));
+                    card = card.row(Mark::Dot, Tone::Second, "Most VRAM", most);
+                }
+                card
+            }
+            Reading::Disks(r) => {
+                let (read, written) = rates(r);
+                let aside = format!("read {} · write {}/s", short(read), short(written));
+                let mut card = Card::new("Disks").aside(aside);
+                for f in in_order(r) {
+                    let used = f.space.share();
+                    card = card.meter(first, self.filling(used), &f.point, free(&f.space), used);
+                }
+                if let Some(p) = r.programs.as_ref().and_then(|p| p.first()) {
+                    let rate = if p.read >= p.written {
+                        format!("reads {}", human(p.read, "B/s"))
+                    } else {
+                        format!("writes {}", human(p.written, "B/s"))
+                    };
+                    let busiest = format!("{} · {rate}", p.name);
+                    card = card.row(Mark::Dot, Tone::Second, "Busiest", busiest);
+                }
+                card
+            }
+        })
     }
 
     /// The two shares the bar shows, from 0 to 1, or none before there
@@ -581,6 +680,59 @@ fn share(used: u64, total: u64) -> f32 {
 /// Whether `r` was read and found no filesystem on a drive.
 fn no_disks(r: &DisksReading) -> bool {
     r.tried && r.filesystems.is_empty()
+}
+
+/// The filesystems in the order the disks' panel lists them: by their
+/// drives, in the drives' order, and on each drive as they lie on it.
+fn in_order(r: &DisksReading) -> Vec<&Filesystem> {
+    (r.drives.iter())
+        .flat_map(|d| r.filesystems.iter().filter(|f| f.drive == d.name))
+        .collect()
+}
+
+/// What a user may still take of `space`: "93 GiB free".
+fn free(space: &Space) -> String {
+    format!("{} free", binary(space.available))
+}
+
+/// Every drive's reads and writes together over the last reading, in bytes
+/// a second.
+fn rates(r: &DisksReading) -> (f32, f32) {
+    let read = r.drives.iter().map(|d| d.read).sum();
+    let written = r.drives.iter().map(|d| d.written).sum();
+    (read, written)
+}
+
+/// How many threads the CPU runs at once, which `/proc/stat` counts as its
+/// CPUs: "32 threads".
+fn threads(r: &SystemReading) -> String {
+    match r.cores.len() {
+        0 => String::new(),
+        1 => "1 thread".into(),
+        n => format!("{n} threads"),
+    }
+}
+
+/// A GPU's temperature, `t` in °C.
+fn celsius(t: f32) -> String {
+    format!("{t:.0} °C")
+}
+
+/// The tone of a GPU's temperature, `t` in °C: hot from 65 °C, too hot
+/// from 80 °C.
+fn hot(t: f32) -> Tone {
+    if t >= 80.0 {
+        Tone::Bad
+    } else if t >= 65.0 {
+        Tone::Alert
+    } else {
+        Tone::Good
+    }
+}
+
+/// What a GPU draws, `p`, of what it may, `limit`, both in watts.
+fn watts(p: f32, limit: f32) -> String {
+    format!("{p:.0} / {limit:.0} W")
 }
 
 /// The GPU's name, as its readings have it while the widget, on a bar or
@@ -652,8 +804,26 @@ impl Widget for Stats {
         self.card_size()
     }
 
-    fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
-        self.hover_of(self.reading(self.minute()))
+    fn hover_line(&self, _now: &Zoned) -> Option<Line> {
+        self.line_of(&self.reading(self.minute()))
+    }
+
+    /// The GPU's card asks for its details, as its panel does, which its
+    /// temperature and its power are.
+    fn hover_card(&self, _now: &Zoned) -> Option<Card> {
+        if self.kind == Kind::Gpu {
+            sample::want_details(self.kind);
+        }
+        self.card_of(&self.reading(self.minute()))
+    }
+
+    /// The system's and the GPU's ask for their details, as their panels
+    /// do, which the busiest process and the GPU's power are.
+    fn hover_pictures(&self, _now: &Zoned) -> Option<Card> {
+        if self.kind != Kind::Disks {
+            sample::want_details(self.kind);
+        }
+        self.pictures_of(&self.reading(self.minute()))
     }
 
     /// A press on the graph's Live button has it follow now again. One on

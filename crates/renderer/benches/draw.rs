@@ -19,7 +19,7 @@ use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use glow::HasContext;
 use renderer::cpu;
 use renderer::gpu::Gpu;
-use renderer::{Circle, Point, Rect, Rgba, Scene, Shape};
+use renderer::{Circle, Point, Rect, Rgba, RoundedRect, Scene, Shape};
 
 #[path = "../src/gpu/headless.rs"]
 mod headless;
@@ -80,6 +80,27 @@ fn bar(width: f32, thickness: f32) -> Scene {
     scene
 }
 
+/// How far the shipped shadow falls past the bar's far side, which its
+/// surface grows by: half the softness of 14, and the 4 it falls.
+const SHADOW_BAND: f32 = 11.0;
+
+/// The bar along the top, `height` less the band deep, with the shadow the
+/// shipped settings cast in the band below it, as `hang::shadow` casts it
+/// from the bar's body before the body is drawn over it.
+fn shaded_bar(width: f32, height: f32) -> Scene {
+    let thickness = height - SHADOW_BAND;
+    let body = RoundedRect {
+        p0: Point::new(0.0, 0.0),
+        p1: Point::new(width, thickness),
+        radii: [0.0; 4],
+        color: Rgba::from_hex(0x111318, 1.0),
+    };
+    let mut scene = Scene::new();
+    scene.push(body.shadow(Point::new(0.0, 4.0), 14.0, Rgba::from_hex(0x000000, 0.35)));
+    scene.shapes.extend(bar(width, thickness).shapes);
+    scene
+}
+
 fn icons(width: f32, height: f32) -> Scene {
     let mut scene = Scene::new();
     scene.push(background(width, height));
@@ -123,6 +144,7 @@ fn cases() -> Vec<Case> {
         Case::new("bar", (2560.0, 44.0), 1.0, bar),
         Case::new("bar", (1920.0, 44.0), 2.0, bar),
         Case::new("bar", (1920.0, 200.0), 2.0, bar),
+        Case::new("bar-shadow", (1920.0, 22.0 + SHADOW_BAND), 1.25, shaded_bar),
         Case::new("icons", (2560.0, 44.0), 1.0, icons),
         Case::new("fullscreen", (1920.0, 1080.0), 2.0, fullscreen),
         Case::new("overlay", (1920.0, 1080.0), 2.0, overlay),

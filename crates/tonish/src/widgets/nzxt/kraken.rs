@@ -3,7 +3,7 @@
 //! liquid mode, as liquidctl 1.16.0's `kraken3.py` writes and reads them.
 
 use super::hid::{self, Hid, Report};
-use crate::config::LIQUID;
+use crate::config::{LIQUID, NzxtCurves, NzxtSource};
 
 /// How many duties a curve carries, one for each degree from 20 °C to the
 /// critical 59 °C, liquidctl's `stdtemps`.
@@ -75,6 +75,21 @@ pub(super) fn duties(points: &[(f32, f32)], least: f32) -> [u8; DUTIES] {
 /// `_set_fixed_speed_directly` writes it so.
 pub(super) fn flat(duty: f32, least: f32) -> [u8; DUTIES] {
     duties(&[(0.0, duty), (LIQUID.1 - 1.0, duty)], least)
+}
+
+/// The duties channel `curves` runs at now: its liquid curve's, or a flat
+/// curve at what its CPU curve gives at `cpu`, the liquid curve's where the
+/// CPU's temperature can't be read; and whether it follows the CPU. The
+/// devices are written them, and the command line's rows say them, so
+/// that both pick a channel's curve alike.
+pub(super) fn running(curves: &NzxtCurves, least: f32, cpu: Option<f32>) -> ([u8; DUTIES], bool) {
+    match (curves.source, cpu) {
+        (NzxtSource::Cpu, Some(t)) => {
+            let duty = interpolate(&curves.cpu, t);
+            (flat(duty, least), true)
+        }
+        _ => (duties(&curves.liquid, least), false),
+    }
 }
 
 /// `points` sorted by temperature, the highest duty kept of those at the

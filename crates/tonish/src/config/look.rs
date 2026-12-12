@@ -1,8 +1,8 @@
 //! The settings of how everything looks: the theme, the bar, the panels,
-//! the frame and the monitor's corners, the font, the controls, the icons
-//! and the figures in the corner.
+//! the frame and the monitor's corners, the font, the settings' window and
+//! its controls, the icons and the figures in the corner.
 
-use renderer::Rgba;
+use renderer::{Point, Rgba};
 use serde::Deserialize;
 
 use crate::icons::sets::IconSet;
@@ -44,6 +44,26 @@ pub struct Controls {
     pub slider: Look,
     pub toggle: Look,
     pub choice: Look,
+}
+
+/// How the settings' window opens.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsSettings {
+    pub window: SettingsWindow,
+}
+
+/// How the settings' window asks to be shown: maximized, which a compositor
+/// that has no such thing, as sway, shows as a normal window; filling the
+/// monitor, on Hyprland on a special workspace of their own, where Escape
+/// closes them; or as a window the compositor tiles or floats.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SettingsWindow {
+    #[default]
+    Maximized,
+    Fullscreen,
+    Normal,
 }
 
 /// Who draws tonish's icons and in which style, and the box, the colour and
@@ -156,6 +176,112 @@ pub struct Font {
     pub weight: u16,
 }
 
+/// The shadow under the bar, every panel, every badge and the menus over a
+/// panel, one for all of them, as one light would cast them, so that a
+/// panel's matches the bar it opens from. Its lengths are in tonish's
+/// pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shadow {
+    /// The opacity of its black at its darkest, from 0 to 1.
+    #[serde(deserialize_with = "shadow_strength")]
+    pub strength: f32,
+    /// How wide its edge fades, centred on the edge of what casts it.
+    #[serde(deserialize_with = "shadow_softness")]
+    pub softness: f32,
+    /// The way it falls, in degrees from straight down: 90 to the right
+    /// and -90 to the left.
+    #[serde(deserialize_with = "shadow_direction")]
+    pub direction: f32,
+    /// How far it falls that way.
+    #[serde(deserialize_with = "shadow_distance")]
+    pub distance: f32,
+}
+
+impl Shadow {
+    /// Whether it shows at all: a strength below half a step of a colour's
+    /// opacity draws nothing.
+    pub fn casts(&self) -> bool {
+        self.color().a > 0
+    }
+
+    /// How far it falls from what casts it, with y down the monitor.
+    pub fn offset(&self) -> Point {
+        let (sin, cos) = self.direction.to_radians().sin_cos();
+        Point::new(sin * self.distance, cos * self.distance)
+    }
+
+    pub fn color(&self) -> Rgba {
+        Rgba::from_hex(0x000000, self.strength)
+    }
+
+    /// As strong as `share` of it, from 0 to 1, for what casts a fainter
+    /// one, as a hover does at [`hover.shadow`](HoverLook::shadow), or one
+    /// that fades with what casts it.
+    pub fn faded(&self, share: f32) -> Shadow {
+        Shadow {
+            strength: self.strength * share.clamp(0.0, 1.0),
+            ..*self
+        }
+    }
+
+    /// How far past a box it shows on the side whose outward normal is
+    /// `side`, in whole pixels: half its softness, and as far as it falls
+    /// that way.
+    pub fn reach(&self, side: Point) -> u32 {
+        if !self.casts() {
+            return 0;
+        }
+        let o = self.offset();
+        let toward = (o.x * side.x + o.y * side.y).max(0.0);
+        (self.softness / 2.0 + toward).ceil() as u32
+    }
+
+    /// How far it falls past a surface's box on each side, in the
+    /// protocol's order, as [`SurfaceSpec::shade`](engine::SurfaceSpec::shade)
+    /// takes it, for a surface anchored to `anchor` with `margin`. Toward an
+    /// edge it is anchored to, no further than its margin there, which the
+    /// band would take below 0: a surface against its edge gets none there.
+    /// Anchored to neither end of an axis, the larger of the two on both,
+    /// so that the compositor still centres its box.
+    pub fn band(
+        &self,
+        anchor: engine::Anchor,
+        margin: (i32, i32, i32, i32),
+    ) -> (u32, u32, u32, u32) {
+        let reach = |x: f32, y: f32| self.reach(Point::new(x, y));
+        let axis = |(start, end): (engine::Anchor, engine::Anchor),
+                    (r0, r1): (u32, u32),
+                    (m0, m1): (i32, i32)| {
+            let near = |r: u32, m: i32| r.min(m.max(0) as u32);
+            match (anchor.contains(start), anchor.contains(end)) {
+                (false, false) => (r0.max(r1), r0.max(r1)),
+                (a, b) => (
+                    if a { near(r0, m0) } else { r0 },
+                    if b { near(r1, m1) } else { r1 },
+                ),
+            }
+        };
+        let (t, b, l, r) = (
+            engine::Anchor::TOP,
+            engine::Anchor::BOTTOM,
+            engine::Anchor::LEFT,
+            engine::Anchor::RIGHT,
+        );
+        let (top, bottom) = axis(
+            (t, b),
+            (reach(0.0, -1.0), reach(0.0, 1.0)),
+            (margin.0, margin.2),
+        );
+        let (left, right) = axis(
+            (l, r),
+            (reach(-1.0, 0.0), reach(1.0, 0.0)),
+            (margin.3, margin.1),
+        );
+        (top, right, bottom, left)
+    }
+}
+
 /// The monitor's own corners, rounded over everything on it, as on a
 /// screen whose glass is round there.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -208,7 +334,10 @@ pub struct HoverLook {
     /// In seconds, how long the pointer rests before it shows.
     #[serde(deserialize_with = "hover_delay")]
     pub delay: f32,
-    pub detail: HoverDetail,
+    /// The form of every widget's hover, but for a widget whose look sets
+    /// its own, as [`Config::hover_form`] has it.
+    #[serde(deserialize_with = "hover_form")]
+    pub form: HoverForm,
     pub style: HoverStyle,
     /// Its text, as a share of the bar's.
     #[serde(deserialize_with = "hover_size")]
@@ -223,20 +352,38 @@ pub struct HoverLook {
     /// The width of the line round an outlined badge, 0 for none.
     #[serde(deserialize_with = "hover_border")]
     pub border: f32,
-    /// How dark an outlined badge's shadow is, from 0, none, to 1.
+    /// How strong its shadow is, as a share of [`Shadow::strength`], in
+    /// every style, from 0, none, to 1.
     #[serde(deserialize_with = "hover_shadow")]
     pub shadow: f32,
     /// Its values in the scheme's colours, or all in its text's.
     pub colors: bool,
 }
 
-/// How much a hover shows: its lead figure on one line, or under a heading
-/// its last minute and a few facts.
+/// The form a hover takes, which every widget gives all three of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum HoverDetail {
-    Simple,
-    Detailed,
+pub enum HoverForm {
+    /// One line, every figure by its name.
+    Line,
+    /// A heading that names the thing, and a few rows of a label and a
+    /// value.
+    Card,
+    /// The card, with pictures where they say more than a number.
+    Pictures,
+}
+
+impl HoverForm {
+    pub const ALL: [HoverForm; 3] = [HoverForm::Line, HoverForm::Card, HoverForm::Pictures];
+
+    /// As the settings write it, under the constant `HoverForm.<name>`.
+    pub fn value(self) -> &'static str {
+        match self {
+            HoverForm::Line => "line",
+            HoverForm::Card => "card",
+            HoverForm::Pictures => "pictures",
+        }
+    }
 }
 
 /// How a hover's badge looks, and how it comes out of the bar.
@@ -248,8 +395,7 @@ pub enum HoverStyle {
     /// In the bar's colour, sliding out from behind its edge, with a line
     /// in the lead figure's colour along its far side.
     Underlined,
-    /// Sliding out from behind the bar's edge, with a line round it and a
-    /// shadow under it.
+    /// Sliding out from behind the bar's edge, with a line round it.
     Outlined,
 }
 

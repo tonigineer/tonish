@@ -27,6 +27,7 @@ fn desktop(shown: i64, over: Option<&str>) -> Desktop {
         workspace,
         special: (over == Some(name)).then(|| "special:scratchpad".into()),
         fullscreen: false,
+        app_fullscreen: false,
         x: id as f32 * 1920.0,
         y: 0.0,
         width: 1920.0,

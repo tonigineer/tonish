@@ -1,8 +1,7 @@
 //! The Bar area, one page: which widgets the bar holds and in what order,
-//! across the top, and under it the capsules and the meters every widget on
-//! it shares, then the bar's own size, position and corners, in that order
-//! down the columns, so that what the widgets share stands apart from what
-//! is the bar's.
+//! at the top, and under it the capsules and the meters every widget on it
+//! shares, then the bar's own size, position and corners, in that order, so
+//! that what the widgets share stands apart from what is the bar's.
 
 use super::*;
 use crate::icons::symbols::Symbol;

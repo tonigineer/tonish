@@ -435,7 +435,7 @@ impl Sound {
     fn draw_card(
         &self,
         scene: &mut Scene,
-        p0: Point,
+        rect @ [p0, _]: [Point; 2],
         fade: f32,
         pointer: Option<Point>,
         pen: &mut Pen,
@@ -500,7 +500,7 @@ impl Sound {
             }
         }
         if let Some((side, shown)) = self.unrolled() {
-            self.draw_menu(&mut s, &a, &tiles, side, ease(shown), lit);
+            self.draw_menu(&mut s, rect, &a, &tiles, side, ease(shown), lit);
         }
     }
 
@@ -702,11 +702,14 @@ impl Sound {
     }
 
     /// The menu of `side`'s devices, grown out of its field as far as
-    /// `grown`, over the rest of the panel, which dims under it: every
-    /// device, a check by the one in use, and the one under the pointer lit.
+    /// `grown`, over the rest of the panel `panel`, which dims under it:
+    /// every device, a check by the one in use, and the one under the
+    /// pointer lit.
+    #[allow(clippy::too_many_arguments)]
     fn draw_menu(
         &self,
         s: &mut Sheet,
+        panel: [Point; 2],
         a: &Audio,
         tiles: &Tiles,
         side: bool,
@@ -730,7 +733,8 @@ impl Sound {
             color: theme.surface.alpha(0.6 * grown * s.fade),
         });
         let radius = s.g(12.0);
-        crate::widgets::sheet::shadow(s.scene, rect, radius, grown * s.fade);
+        let shadow = s.pen.shadow.faded(grown * s.fade);
+        sheet::shadow(s.scene, rect, radius, &shadow, panel);
         let card = RoundedRect {
             p0: rect[0],
             p1: rect[1],
@@ -938,7 +942,7 @@ impl Widget for Sound {
     /// The output's volume, then the input's and what plays, told apart by
     /// their pictures and colours as on the panel: a device's name is as
     /// long as its maker likes.
-    fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
+    fn facts(&self, _now: &Zoned) -> Option<super::Facts> {
         use super::hover::{Mark, Tone};
         let Some(Ok(a)) = pulse::audio() else {
             return None;
@@ -953,7 +957,7 @@ impl Widget for Sound {
             }
         };
         let (mark, tone, value) = level(true, Tone::Accent);
-        let mut h = super::Hover::lead(mark, tone, "Output", value);
+        let mut h = super::Facts::lead(mark, tone, "Output", value);
         let (mark, tone, value) = level(false, Tone::Second);
         h = h.fact(mark, tone, "Input", value);
         for f in pulse::faces() {
@@ -970,7 +974,7 @@ impl Widget for Sound {
     fn draw_panel(
         &self,
         scene: &mut Scene,
-        [p0, _]: [Point; 2],
+        rect @ [p0, _]: [Point; 2],
         fade: f32,
         pointer: Option<Point>,
         pen: &mut Pen,
@@ -981,7 +985,7 @@ impl Widget for Sound {
             pulse::set_volume(t, share);
         }
         if fade > 0.0 {
-            self.draw_card(scene, p0, fade, pointer, pen);
+            self.draw_card(scene, rect, fade, pointer, pen);
         }
     }
 
@@ -1351,6 +1355,36 @@ mod tests {
                 assert!(inked.clone().count() > 0, "{style:?}");
                 assert!(inked.all(|p| p[..3] == alert), "{style:?}");
             });
+        }
+    }
+
+    /// However soft and far the shadow, and whichever way it falls, the
+    /// open device menu's stays on the panel.
+    #[test]
+    fn the_device_menu_s_shadow_stays_on_the_panel() {
+        pulse::stand_in((0.62, false), (0.8, false));
+        let w = sound(true);
+        w.dropdown.set(Some((true, Instant::now() - UNROLL, true)));
+        let (width, height) = w.panel_size();
+        let rect = [
+            Point::new(60.0, 60.0),
+            Point::new(60.0 + width, 60.0 + height),
+        ];
+        for direction in [0.0, 90.0, 180.0, 270.0] {
+            let mut scene = Scene::new();
+            with_pen(|pen| {
+                pen.shadow = config::Shadow {
+                    softness: 32.0,
+                    distance: 16.0,
+                    direction,
+                    ..pen.shadow
+                };
+                w.draw_panel(&mut scene, rect, 1.0, None, pen);
+            });
+            scene.shapes.retain(|s| s.soft() > 0.0);
+            assert_eq!(scene.shapes.len(), 1, "{direction}");
+            let spilled = crate::testing::spilled(&scene, rect);
+            assert_eq!(spilled, None, "{direction}");
         }
     }
 }

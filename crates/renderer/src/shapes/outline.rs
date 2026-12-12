@@ -50,6 +50,10 @@ impl<S: Shape> Shape for Outline<S> {
         self.shape.inside(y, self.width / 2.0 + depth)
     }
 
+    fn soft(&self) -> f32 {
+        self.shape.soft()
+    }
+
     fn window(&self) -> Option<Window> {
         self.shape.window()
     }

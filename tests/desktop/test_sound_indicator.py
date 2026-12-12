@@ -1,4 +1,5 @@
-from harness import SURFACE, near, stand_in, wait_for
+import pytest
+from harness import LIGHT, SURFACE, near, shaded, stand_in, wait_for
 
 # The headless session has no sound server: pactl's place is taken by one
 # that tells of speakers at 62 % and a microphone at 80 %, and whose
@@ -72,6 +73,61 @@ def test_the_pointer_in_the_corner_stays_on_the_bar_and_brings_nothing_out(deskt
     assert not wait_for(out, 0.6), desktop.at(*IN_INDICATOR)
     desktop.move(*ON_EDGE)
     desktop.wait_for_color(IN_INDICATOR, SURFACE)
+
+
+def far_side(desktop, y=IN_INDICATOR[1]):
+    """The first column left of the indicator on row `y`, walked out from
+    inside it, rather than taken as a fixed pixel: its width is the one its
+    figures take in the font the machine has. None while it isn't out."""
+    px = desktop.pixels()
+    x = IN_INDICATOR[0]
+    if not near(px.at(x, y), SURFACE):
+        return None
+    while x > 1700 and near(px.at(x - 1, y), SURFACE):
+        x -= 1
+    return x - 1
+
+
+@pytest.mark.local
+def test_the_indicator_casts_its_shadow(desktops):
+    """Onto the window beside it, darker than the window just left of its
+    far side, as at strength 0 it would not be, and gone 7 further."""
+    desktop = desktops(setup=sound)
+    desktop.wait_for_log("sound found")
+    desktop.open_window(LIGHT)
+    desktop.move(*ON_EDGE)
+    desktop.wait_for_color(IN_INDICATOR, SURFACE)
+    y = IN_INDICATOR[1]
+
+    def cast():
+        side = far_side(desktop)
+        return side is not None and shaded(desktop.at(side - 2, y), LIGHT)
+
+    assert wait_for(cast), desktop.at(far_side(desktop) - 2, y)
+    assert desktop.at(far_side(desktop) - 10, y) == LIGHT
+
+
+def test_a_click_on_the_indicator_s_shadow_reaches_the_window_under_it(desktops):
+    """Two windows side by side, the left one focused: once the indicator
+    is out over the right one, a click on the band left of it, where its
+    shadow falls, reaches and focuses the window under it."""
+    desktop = desktops(setup=sound)
+    desktop.wait_for_log("sound found")
+    desktop.open_window(SURFACE)
+    desktop.open_window(LIGHT, at=(1440, 540))
+
+    def focused_at():
+        node = desktop.focused()
+        return node and node["rect"]["x"]
+
+    desktop.click(480, 540, "BTN_LEFT")
+    assert wait_for(lambda: focused_at() == 0), desktop.focused()
+    desktop.move(*ON_EDGE)
+    desktop.wait_for_color(IN_INDICATOR, SURFACE)
+    assert focused_at() == 0, desktop.focused()
+    assert wait_for(lambda: far_side(desktop) is not None)
+    desktop.click(far_side(desktop) - 3, IN_INDICATOR[1], "BTN_LEFT")
+    assert wait_for(lambda: focused_at() == 960), desktop.focused()
 
 
 # Along the output's meter, which runs from 471 at its top, full, to 536 at

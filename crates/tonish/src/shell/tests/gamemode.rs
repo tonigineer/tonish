@@ -1,7 +1,8 @@
 //! The game mode's widget, its message, its part of the settings, and what
 //! it does: Do not disturb, staying awake, the user's commands, tonish's
 //! own motion, and the looks of the tests' stand-in for Hyprland. The tests
-//! reach no power-profiles-daemon, which never holds a mode for them.
+//! reach no power-profiles-daemon, whose stand-in holds a mode only where a
+//! test has it hold.
 
 use engine::Key;
 
@@ -115,6 +116,32 @@ fn gamemoded_is_followed_while_its_games_or_the_power_mode_s_panel_want_it() {
     shell.message("powermode close");
     play(&mut shell, 1.5);
     shell.to_redraw();
+    assert!(!gamemoded::followed());
+}
+
+/// Turned off under GameMode's performance governor, the hold parts until
+/// GameMode signals with the governor back, which it does with the count
+/// unchanged where it read 0 before: GameMode is followed for it, even with
+/// `gamemode.games` off, and a signal while the governor still pins the
+/// mode changes nothing.
+#[test]
+fn a_hold_parted_with_goes_at_gamemode_s_signal_with_the_governor_back() {
+    powermode::stand_in();
+    powermode::stand_in_holds();
+    let mut shell = shell_on_dp1("return { gamemode = { games = false } }");
+    shell.to_redraw();
+    powermode::stand_in_game();
+    assert_eq!(shell.message("gamemode on").text, "ok");
+    assert!(!gamemoded::followed());
+    assert_eq!(shell.message("gamemode off").text, "ok");
+    assert!(gamemoded::followed(), "for the governor's return");
+    gamemoded::pretend_signal();
+    shell.to_redraw();
+    assert!(powermode::released().is_empty(), "the governor pins");
+    powermode::stand_in_governor_back();
+    gamemoded::pretend_signal();
+    shell.to_redraw();
+    assert_eq!(powermode::released(), vec![7]);
     assert!(!gamemoded::followed());
 }
 

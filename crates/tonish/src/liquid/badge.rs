@@ -2,9 +2,10 @@
 //! layout's tab and the notifications' column under the bar, and the sound's
 //! indicator out of the monitor's right edge.
 
-use renderer::{Liquid, Rgba, RoundedRect, Scene};
+use renderer::{Liquid, Rgba, RoundedRect, Scene, Shape, Window};
 
 use super::Edge;
+use crate::config::Shadow;
 use crate::hang::{self, Edges};
 
 /// A badge's box, along and across its edge, rounded `radius`, and the
@@ -96,19 +97,25 @@ impl Badge {
         scene.push(self.liquid(edge, line, cover, fill));
     }
 
-    /// Grown `by` on every side, for a round of its shadow, and moved
-    /// along and across the edge, but no nearer the edge on its near side,
-    /// whose corners would show out of what it hangs from.
-    pub fn grown(&self, by: f32, (along, across): (f32, f32)) -> Badge {
-        Badge {
-            along: (self.along.0 - by + along, self.along.1 + by + along),
-            across: (
-                self.across.0 - by + across.min(0.0),
-                self.across.1 + by + across,
-            ),
-            radius: self.radius + by,
-            blend: self.blend,
+    /// Its shadow, the whole shape's, its line and concave corners
+    /// included, as a card's shadow pass casts it: from the edge out, and
+    /// cut past the edge, so that none falls on what it hangs from, which
+    /// casts its own. Drawn before the badge, which covers its middle.
+    ///
+    /// Cut at the edge alone, rather than to the monitor past it as a
+    /// card's is ([`Edge::beyond`]): on a surface of its own, whose edge's
+    /// screen is the box, the shadow falls into the band round the box,
+    /// before its origin.
+    pub fn shadow(&self, scene: &mut Scene, edge: &Edge, shadow: &Shadow) {
+        if !shadow.casts() {
+            return;
         }
+        let color = shadow.color();
+        let cast =
+            (self.liquid(edge, 0.0, 0.0, color)).shadow(shadow.offset(), shadow.softness, color);
+        let [a, b] = cast.bounds().map(|p| edge.local((p.x, p.y)));
+        let past = edge.rect((a.0, 0.0), (b.0, a.1.max(b.1).max(0.0)));
+        scene.push(cast.clip(Window::new(past)));
     }
 }
 

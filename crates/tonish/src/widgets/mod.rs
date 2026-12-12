@@ -37,13 +37,14 @@ use std::time::Duration;
 use jiff::Zoned;
 use renderer::{Point, Rgba, Scene};
 
+use crate::config::HoverForm;
 use crate::fonts::{Face, Family, Fonts};
 use crate::icons::symbols::{Symbol, Symbols};
 use crate::panel::Orientation;
 use crate::theme::Theme;
 
 pub use clock::Clock;
-pub use hover::Hover;
+pub use hover::{Card, Facts, Hover, Line};
 pub use launcher::Launcher;
 pub use net::Net;
 pub use os::Os;
@@ -165,6 +166,9 @@ pub struct Pen<'a> {
     /// The set and the style the settings chose for icons, which every icon
     /// is drawn in, wherever it is, for the same reason.
     pub icons: Symbols,
+    /// The shadow the bar and the panels cast, which the hovers and the
+    /// menus over a panel cast too, as one light would.
+    pub shadow: crate::config::Shadow,
 }
 
 /// Where a line of text is set from, along it.
@@ -604,17 +608,46 @@ pub trait Widget {
         false
     }
 
-    /// What a small card under it shows while the pointer rests on it, if
-    /// anything.
-    fn hover(&self, _now: &Zoned) -> Option<Hover> {
+    /// The figures of its hover, for a widget that draws none of the three
+    /// forms its own way, from which [`Widget::hover_line`],
+    /// [`Widget::hover_card`] and [`Widget::hover_pictures`] make each.
+    fn facts(&self, _now: &Zoned) -> Option<Facts> {
         None
     }
 
-    /// What the same card shows as the shell brings it out without the
-    /// pointer, to say that what the widget shows changed, as the layout's
-    /// says from which layout.
-    fn announcement(&self, now: &Zoned) -> Option<Hover> {
-        self.hover(now)
+    /// Its hover as one line, every figure by its name.
+    fn hover_line(&self, now: &Zoned) -> Option<Line> {
+        self.facts(now).map(|f| f.line())
+    }
+
+    /// Its hover as a card: a heading naming the thing, and rows of a label
+    /// and a value.
+    fn hover_card(&self, now: &Zoned) -> Option<Card> {
+        self.facts(now).map(|f| f.card())
+    }
+
+    /// Its hover as a card with pictures where they say more than a
+    /// number. Made from [`Widget::facts`], it is the card, since facts
+    /// hold no pictures.
+    fn hover_pictures(&self, now: &Zoned) -> Option<Card> {
+        self.facts(now).map(|f| f.card())
+    }
+
+    /// What a small card under it shows while the pointer rests on it, in
+    /// `form`, if anything.
+    fn hover(&self, now: &Zoned, form: HoverForm) -> Option<Hover> {
+        match form {
+            HoverForm::Line => self.hover_line(now).map(Hover::Line),
+            HoverForm::Card => self.hover_card(now).map(Hover::Card),
+            HoverForm::Pictures => self.hover_pictures(now).map(Hover::Pictures),
+        }
+    }
+
+    /// What the same card shows in `form` as the shell brings it out
+    /// without the pointer, to say that what the widget shows changed, as
+    /// the layout's says from which layout.
+    fn announcement(&self, now: &Zoned, form: HoverForm) -> Option<Hover> {
+        self.hover(now, form)
     }
 }
 
@@ -637,16 +670,19 @@ mod tests {
         assert_eq!(toward_light(dimmed, 1.0, &t), t.on_surface);
     }
 
-    /// Each widget with a hover, with a reading stood in for it where its
-    /// reader reads nothing in the tests, and the system, the GPU and the
-    /// disks with made-up readings: it leads with the figure its widget
-    /// names first, which has a value for the simple form to show, and
-    /// however much the widget knows, its hover is one line simple and no
-    /// taller detailed than the caps let any be, which the GPU's three
-    /// facts under its line would pass.
+    /// Each widget with a hover, in each form, with a reading stood in for
+    /// it where its reader reads nothing in the tests, and the system, the
+    /// GPU and the disks with made-up readings: however much the widget
+    /// knows, its line is one line high and leads with a figure that says
+    /// something; its card holds rows alone, no taller than a heading and
+    /// four rows; and its pictures are no taller than the caps let any be,
+    /// which eight meters, the traffic's minute, a month of six weeks and a
+    /// strip are. Every widget with a hover has all three, but the
+    /// launcher's pictures, which its field says better.
     #[test]
-    fn every_widget_s_hover_has_a_lead_and_keeps_to_the_caps() {
-        use crate::config::{Config, HoverDetail, HoverLook};
+    fn every_widget_s_hover_keeps_to_its_form() {
+        use crate::config::Config;
+        use crate::panel::Component;
         use crate::testing::{stand_in_readings, with_pen};
         use hover::{Mark, Tone};
         stand_in_readings();
@@ -654,78 +690,114 @@ mod tests {
         let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
         let now = Zoned::now();
         let em = config.font.size * config.hover.size;
-        let size = |h: &Hover, detail| {
-            let look = HoverLook {
-                detail,
-                ..config.hover
+        let height = |h: Hover| with_pen(|pen| hover::size(&h, pen.fonts, em).1);
+        let row = |c: Card, k| c.row(Mark::Dot, Tone::Second, format!("Row {k}"), "1");
+        let meter = |c: Card, k| c.meter(Mark::Dot, Tone::Second, format!("Meter {k}"), "1", 0.5);
+        let line = height(Hover::Line(Line::new().figure(
+            Mark::Dot,
+            Tone::Accent,
+            "Lead",
+            "1",
+        )));
+        let card = height(Hover::Card((0..4).fold(Card::new("Heading"), row)));
+        let six_weeks = jiff::civil::date(2026, 8, 1);
+        let pairs = vec![Some((1.0, 1.0)); 2];
+        let peaks = ["1".to_owned(), "1".to_owned()];
+        let fullest = ((0..8).fold(Card::new("Heading"), meter))
+            .traffic(pairs, 2, [Tone::Accent; 2], peaks)
+            .month(six_weeks, Some(1), vec![2], Tone::Accent)
+            .strip(12, 0..1, Tone::Accent);
+        let pictures = height(Hover::Pictures(fullest));
+        let mut forms = Vec::new();
+        for k in KINDS {
+            let Some(mut c) =
+                with_pen(|pen| crate::panel::component(k.name, &config, fit, pen.fonts))
+            else {
+                continue;
             };
-            with_pen(|pen| hover::size(h, pen.fonts, em, &look).1)
-        };
-        // As many facts as the caps let show, two under a line and three
-        // without.
-        let with_facts = |mut h: Hover, n| {
-            for k in 0..n {
-                h = h.fact(Mark::Dot, Tone::Second, format!("Fact {k}"), "1");
+            if let Component::Brightness(b) = &mut c {
+                b.set_monitor("DP-1");
             }
-            h
-        };
-        let lead = Hover::lead(Mark::Dot, Tone::Accent, "Lead", "1");
-        let fullest = with_facts(lead.clone(), 3);
-        let minute = vec![Some(0.0), Some(1.0)];
-        let lined = with_facts(lead.trend(minute, 2, crate::units::percent), 2);
-        let hovers: Vec<_> = (KINDS.iter())
-            .filter_map(|k| {
-                let mut c =
-                    with_pen(|pen| crate::panel::component(k.name, &config, fit, pen.fonts))?;
-                if let crate::panel::Component::Brightness(b) = &mut c {
-                    b.set_monitor("DP-1");
+            let three = match &c {
+                Component::Stats(s) => {
+                    let r = s.made_up(100.0);
+                    (s.line_of(&r), s.card_of(&r), s.pictures_of(&r))
                 }
-                let h = match &c {
-                    crate::panel::Component::Stats(s) => s.hover_of(s.made_up(100.0)),
-                    c => c.widget()?.hover(&now),
-                };
-                Some((k.name, h?))
-            })
-            .collect();
-        for (name, h) in &hovers {
-            assert!(!h.figures()[0].1.is_empty(), "{name}");
-            let tallest = if h.minute().is_some() {
-                &lined
-            } else {
-                &fullest
+                c => {
+                    let Some(w) = c.widget() else {
+                        continue;
+                    };
+                    (
+                        w.hover_line(&now),
+                        w.hover_card(&now),
+                        w.hover_pictures(&now),
+                    )
+                }
             };
-            let tall = size(h, HoverDetail::Detailed);
-            assert!(
-                tall <= size(tallest, HoverDetail::Detailed),
-                "{name}: {tall}"
-            );
-            let line = size(&fullest, HoverDetail::Simple);
-            assert_eq!(size(h, HoverDetail::Simple), line, "{name}");
+            if three.0.is_some() || three.1.is_some() || three.2.is_some() {
+                forms.push((k.name, three));
+            }
         }
-        let leads: Vec<_> = (hovers.iter())
-            .map(|(name, h)| (*name, h.figures()[0].0.to_owned()))
-            .collect();
+        for (name, (l, c, p)) in &forms {
+            let l = l.clone().unwrap_or_else(|| panic!("{name} has no line"));
+            assert!(!l.figures()[0].1.is_empty(), "{name}");
+            assert_eq!(height(Hover::Line(l)), line, "{name}");
+            let c = c.clone().unwrap_or_else(|| panic!("{name} has no card"));
+            assert!(
+                c.kinds().iter().all(|&k| k == "row"),
+                "{name}: {:?}",
+                c.kinds()
+            );
+            assert!(height(Hover::Card(c)) <= card, "{name}");
+            if let Some(p) = p {
+                assert!(height(Hover::Pictures(p.clone())) <= pictures, "{name}");
+            }
+        }
+        let names: Vec<_> = forms.iter().map(|(name, _)| *name).collect();
         let want = [
-            ("os", "Uptime"),
-            ("launcher", "Launcher"),
-            ("layout", "Layout"),
-            ("net", "Download"),
-            ("system", "CPU"),
-            ("gpu", "GPU"),
-            ("disks", "/"),
-            ("sound", "Output"),
-            ("brightness", "DP-1"),
-            ("network", "Wi-Fi"),
-            ("bluetooth", "Headphones"),
-            ("updates", "Updates"),
-            ("notifications", "Notifications"),
-            ("clock", ""),
-            ("nzxt", "Liquid"),
-            ("powermode", "Power mode"),
-            ("gamemode", "Game mode"),
-        ]
-        .map(|(name, lead)| (name, lead.to_owned()));
-        assert_eq!(leads, want);
+            "os",
+            "launcher",
+            "layout",
+            "net",
+            "system",
+            "gpu",
+            "disks",
+            "sound",
+            "brightness",
+            "network",
+            "bluetooth",
+            "updates",
+            "notifications",
+            "clock",
+            "nzxt",
+            "powermode",
+            "gamemode",
+        ];
+        assert_eq!(names, want);
+        let without: Vec<_> = (forms.iter())
+            .filter(|(_, (.., p))| p.is_none())
+            .map(|(name, _)| *name)
+            .collect();
+        assert_eq!(without, ["launcher"]);
+    }
+
+    /// Each form from the method that gives it.
+    #[test]
+    fn a_widget_s_hover_takes_the_form_it_is_asked_for() {
+        use crate::config::{Config, HoverForm};
+        use crate::testing::with_pen;
+        let config = Config::default();
+        let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
+        let c = with_pen(|pen| crate::panel::component("clock", &config, fit, pen.fonts));
+        let clock = c.as_ref().and_then(|c| c.widget()).unwrap();
+        let now = Zoned::now();
+        let hover = |form| clock.hover(&now, form);
+        assert!(matches!(hover(HoverForm::Line), Some(Hover::Line(_))));
+        assert!(matches!(hover(HoverForm::Card), Some(Hover::Card(_))));
+        assert!(matches!(
+            hover(HoverForm::Pictures),
+            Some(Hover::Pictures(_))
+        ));
     }
 
     #[test]

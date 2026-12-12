@@ -83,6 +83,7 @@ impl Shell {
                         now: &now,
                         controls: monitor.config.controls,
                         icons: Symbols::from_config(&monitor.config),
+                        shadow: monitor.config.shadow,
                     };
                     p.draw(paint.scene, paint.size, &mut pen);
                 }
@@ -207,10 +208,11 @@ impl Shell {
             now: &now,
             controls: m.config.controls,
             icons: Symbols::from_config(&m.config),
+            shadow: m.config.shadow,
         };
         // The hovers' badges before the liquid, so that the panel a click on
-        // the widget opens grows out of the bar over its badge, which folds
-        // back into the bar under it.
+        // the widget opens grows out of the bar over its badge and the
+        // badge's shadow, which fold back into the bar under it.
         let look = m.config.hover;
         let em = m.config.font.size * look.size;
         let open = (self.others.iter().map(|o| (&o.card, o.content)))
@@ -223,11 +225,12 @@ impl Shell {
                 continue;
             }
             let announced = self.announced.is_some_and(|a| a.card == p.id());
+            let form = m.config.hover_form(name);
             let h = m.widget(p.spec.parent.1, name).and_then(|w| {
                 if announced {
-                    w.announcement(&now)
+                    w.announcement(&now, form)
                 } else {
-                    w.hover(&now)
+                    w.hover(&now, form)
                 }
             });
             if let Some(h) = h {

@@ -10,7 +10,7 @@ use crate::liquid;
 use crate::motion::smoothstep;
 use crate::panel::{Anchor, Orientation, bar_edges};
 use crate::settings;
-use crate::widgets::{Pressed, Widget, brightness, hover, launcher, power};
+use crate::widgets::{Pressed, Widget, brightness, hover, launcher, nzxt, power};
 
 /// Where a card hangs from a panel, as [`Shell::place`] finds it.
 pub(super) struct Place {
@@ -219,6 +219,7 @@ impl Shell {
             curves: (panel.frame.filter(|_| hangs)).map(|f| self.theme.or_surface(f.color)),
             reach: (0.0, 0.0),
             sides,
+            casts: panel.frame.is_none(),
         });
         let mut docks = vec![look.bar_dock(bar, size, shape)];
         docks.extend(
@@ -588,7 +589,9 @@ impl Shell {
     }
 
     /// What the command line offers on monitor `output` beyond its own
-    /// commands, with the settings as they are there now.
+    /// commands, with the settings as they are there now, and what it says
+    /// of the messages' rows: what the NZXT's presets run at, and which
+    /// rows can't run now. Asked as the line opens, so it is as of then.
     fn launcher_with(&self, output: OutputId) -> launcher::With {
         let config = super::window::monitor_of(&self.monitors, Some(output)).map(|m| &m.config);
         launcher::With {
@@ -596,6 +599,8 @@ impl Shell {
             widgets: config.map_or_else(Vec::new, settings::widgets),
             active: (self.profiles.as_ref()).map(|p| p.active().to_owned()),
             profiles: (self.profiles.as_ref()).map_or_else(Vec::new, |p| p.others()),
+            abouts: config.map_or_else(Vec::new, |c| nzxt::command_abouts(&c.nzxt)),
+            barred: command_barred(),
         }
     }
 
@@ -825,4 +830,17 @@ impl Shell {
             }
         }
     }
+}
+
+/// The command line's rows of the messages that can't do what they say
+/// now, by their lines, each with why, which it crosses out: each from the
+/// side of the shell whose message it is, as far as the shell's thread
+/// knows without asking anyone, so that the line opens at once.
+fn command_barred() -> Vec<(String, String)> {
+    let mut all = super::powermode::barred();
+    all.extend(super::nzxt::barred());
+    all.extend(super::power::barred());
+    all.extend(super::notifications::barred());
+    all.extend(super::layout::barred());
+    all
 }

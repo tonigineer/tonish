@@ -5,12 +5,26 @@
 
 use std::time::{Duration, Instant};
 
+use clap::ValueEnum;
 use tracing::debug;
 
 use super::{Content, Shell};
 use crate::config::PowerSettings;
-use crate::ipc::{Action, PowerAction, Switch};
+use crate::ipc::{Action, Message, PowerAction, Switch};
 use crate::widgets::power::{self, awake};
+
+/// The command line's rows of the entries logind says the machine can't
+/// do at all, by their lines, each with why. A message runs them anyway,
+/// and logind refuses.
+pub(super) fn barred() -> Vec<(String, String)> {
+    (PowerAction::value_variants().iter())
+        .filter(|a| a.entry().is_some_and(|e| !power::allows(e)))
+        .map(|&action| {
+            let why = "This machine can't do it, logind says".to_owned();
+            (Message::Power { action }.line(), why)
+        })
+        .collect()
+}
 
 /// The answer to a message to stay awake. It draws nothing itself: the
 /// symbol and the menu show a change once the shell asks

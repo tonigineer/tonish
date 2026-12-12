@@ -1,6 +1,4 @@
-from harness import PRIMARY, SURFACE, near, wait_for
-
-MAGENTA = (0xFF, 0x00, 0xFF)
+from harness import MAGENTA, PRIMARY, SURFACE, near, wait_for
 
 
 def test_windows_stay_inside_the_frame_and_below_the_bar(desktop):

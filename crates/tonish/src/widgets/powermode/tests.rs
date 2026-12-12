@@ -558,7 +558,7 @@ fn the_hover_says_what_holds_performance_back_and_who_holds_a_mode() {
         ..ppd::sample()
     };
     let figures = |w: &PowerMode| {
-        let hover = w.hover(&Zoned::now()).unwrap();
+        let hover = w.facts(&Zoned::now()).unwrap();
         (hover.figures().into_iter())
             .map(|(l, v)| (l.to_owned(), v.to_owned()))
             .collect::<Vec<_>>()
@@ -797,6 +797,83 @@ fn next_skips_the_modes_that_can_t_be_set() {
     let empty = offering(&[], Mode::Balanced);
     let none = "power-profiles-daemon offers no power mode";
     assert_eq!(next(&empty, &open), Err(none.into()));
+}
+
+/// Which the command line crosses out: one the daemon doesn't offer as
+/// missing, rather than as the slider's lock, which says nothing of it;
+/// none where it can be set.
+#[test]
+fn a_mode_the_daemon_doesn_t_offer_is_crossed_as_missing() {
+    widget(offering(
+        &[Mode::Balanced, Mode::Performance],
+        Mode::Balanced,
+    ));
+    assert_eq!(
+        unswitched(Some(Mode::PowerSaver)).as_deref(),
+        Some("This machine has no power-saver mode")
+    );
+    assert_eq!(unswitched(Some(Mode::Performance)), None);
+    assert_eq!(unswitched(None), None);
+    widget(offering(&[Mode::Balanced], Mode::Balanced));
+    assert_eq!(
+        unswitched(None).as_deref(),
+        Some("Locked: no other mode offered")
+    );
+}
+
+/// Every switch the daemon takes from tonish, from the panel's chips or a
+/// message, to the mode it has too, but not one it refuses, which a preset
+/// the NZXT devices run alone outlasts.
+#[test]
+fn every_switch_the_daemon_takes_counts_but_not_a_refusal() {
+    widget(ppd::sample());
+    let before = switches();
+    assert!(ask(Mode::Performance));
+    assert_eq!(switches(), before + 1, "the chips");
+    let answer = switch(Some(Mode::Performance), Duration::from_secs(1));
+    assert_eq!(answer, Ok(Mode::Performance));
+    assert_eq!(switches(), before + 2, "a message to the mode it has");
+    stand_in::refuse(Some((FAILED, "asked")));
+    let answer = switch(Some(Mode::Balanced), Duration::from_secs(1));
+    assert!(answer.is_err());
+    assert!(ask(Mode::Balanced));
+    assert_eq!(switches(), before + 2, "refused");
+}
+
+/// While the governor keeps the daemon from a mode, a message to the NZXT
+/// devices runs that mode alone, and switches the power mode to the rest;
+/// the next goes round from the mode they run, past one not offered.
+#[test]
+fn a_message_to_the_nzxt_runs_a_mode_the_governor_bars_alone() {
+    widget(offering(
+        &[Mode::Balanced, Mode::Performance],
+        Mode::Performance,
+    ));
+    governed("powersave", None);
+    assert_eq!(pinned(Some(Mode::Balanced), Mode::Performance), None);
+    governed("performance", Some(1));
+    assert_eq!(
+        pinned(Some(Mode::Balanced), Mode::Performance),
+        Some(Pinned::Alone(Mode::Balanced, "GameMode"))
+    );
+    assert_eq!(
+        pinned(None, Mode::Performance),
+        Some(Pinned::Alone(Mode::Balanced, "GameMode")),
+        "past the power saver"
+    );
+    assert_eq!(
+        pinned(None, Mode::Balanced),
+        Some(Pinned::Switch(Mode::Performance))
+    );
+    assert_eq!(
+        pinned(Some(Mode::Performance), Mode::Balanced),
+        Some(Pinned::Switch(Mode::Performance))
+    );
+    governed("performance", Some(0));
+    assert_eq!(
+        pinned(Some(Mode::Balanced), Mode::Performance),
+        Some(Pinned::Alone(Mode::Balanced, "its governor"))
+    );
 }
 
 // ── The NZXT presets ─────────────────────────────────────────────────────────

@@ -1,7 +1,7 @@
 //! The controls on the rows, and what a press on each sets.
 
 use super::*;
-use crate::config::{BadgeCorner, BadgeStyle, HoverStyle, MeterStyle};
+use crate::config::{BadgeCorner, BadgeStyle, HoverForm, HoverStyle, MeterStyle};
 use crate::icons::sets::IconSet;
 use crate::icons::symbols::{Drawn, IconStyle};
 use crate::settings::picker::{picker_height, picker_width};
@@ -53,6 +53,82 @@ fn the_hover_s_style_row_sets_each_style() {
         (r.set)(&mut config, &value);
         assert_eq!(config.hover.style, style);
         assert_eq!((r.get)(&config), value);
+    }
+}
+
+/// Each of its three segments sets how the window opens, in the words a
+/// settings file takes, which the row then reads back, so that the segment
+/// chosen shows lit: Maximized's last, the shipped way.
+#[test]
+fn the_opens_as_row_sets_each_way_the_window_opens() {
+    use crate::config::SettingsWindow;
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    let segments = targets(&show(&mut s, "settings.window"));
+    assert_eq!(segments.len(), 3);
+    let r = row("settings.window");
+    assert_eq!(r.label, "Opens As");
+    for (i, word, window) in [
+        (1, "fullscreen", SettingsWindow::Fullscreen),
+        (2, "normal", SettingsWindow::Normal),
+        (0, "maximized", SettingsWindow::Maximized),
+    ] {
+        let value = Value::Text(word.into());
+        let set = Response::Change(vec![("settings.window", value.clone())]);
+        assert_eq!(press(&mut s, middle(segments[i].1), &config), set);
+        (r.set)(&mut config, &value);
+        assert_eq!(config.settings.window, window);
+        assert_eq!((r.get)(&config), value);
+    }
+}
+
+/// Each of its three segments sets its form, which the row then reads
+/// back, so that the segment chosen shows lit: Card's last, the shipped
+/// form, and no segment for the shell's, which `hover.form` doesn't take.
+#[test]
+fn the_hover_s_form_row_sets_each_form() {
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    let segments = targets(&show(&mut s, "hover.form"));
+    assert_eq!(segments.len(), 3);
+    let r = row("hover.form");
+    for (i, form) in [
+        (0, HoverForm::Line),
+        (2, HoverForm::Pictures),
+        (1, HoverForm::Card),
+    ] {
+        let value = Value::Text(form.value().into());
+        let set = Response::Change(vec![("hover.form", value.clone())]);
+        assert_eq!(press(&mut s, middle(segments[i].1), &config), set);
+        (r.set)(&mut config, &value);
+        assert_eq!(config.hover.form, form);
+        assert_eq!((r.get)(&config), value);
+    }
+}
+
+/// The shell's first, then the three forms, by the path of the widget's
+/// look; and a row set to one sets the widget's look alone, which the
+/// shell's segment sets back to none.
+#[test]
+fn a_widget_s_hover_row_sets_its_own_form_and_not_the_shell_s() {
+    let path = "clock.look.hover";
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    let segments = targets(&show(&mut s, path));
+    assert_eq!(segments.len(), 4);
+    let r = row(path);
+    for (i, word, form) in [
+        (3, "pictures", Some(HoverForm::Pictures)),
+        (1, "line", Some(HoverForm::Line)),
+        (0, crate::config::SHELL, None),
+    ] {
+        let value = Value::Text(word.into());
+        let set = Response::Change(vec![(path, value.clone())]);
+        assert_eq!(press(&mut s, middle(segments[i].1), &config), set, "{word}");
+        (r.set)(&mut config, &value);
+        assert_eq!(config.clock.look.hover, form);
+        assert_eq!((r.get)(&config), value);
+        assert_eq!(config.hover.form, Config::default().hover.form);
     }
 }
 
@@ -474,13 +550,15 @@ fn a_preset_sets_every_spring_at_once_and_its_dot_drops_them_all() {
     let mut odd = config.clone();
     odd.animation.wobble.amount = 0.7;
     assert_eq!((row.get)(&odd), Value::Text(CUSTOM.into()));
-    // Its dot shows for any spring the panel set, and drops all of them,
-    // but not the frames a second, which no preset sets.
+    // Its dot, in a window without the room for the card, shows for any
+    // spring the panel set, and drops all of them, but not the frames a
+    // second, which no preset sets.
     let mut changes = Changes::default();
     changes.set("animation.wobble.amount", Value::Number(2.0));
-    let p = s.placed(size(), "animation").unwrap();
-    let dot = middle(dot_rect(&p));
-    let Response::Unset(paths) = s.press(dot, card(), &config, SCREEN, &changes) else {
+    let p = show_on(&mut s, FLOATING, "animation");
+    let dot = amid(dot_rect(&p));
+    let floating = window(FLOATING);
+    let Response::Unset(paths) = s.press(dot, floating, &config, SCREEN, &changes) else {
         panic!("no unset");
     };
     assert_eq!(paths, presets::paths());
@@ -488,23 +566,29 @@ fn a_preset_sets_every_spring_at_once_and_its_dot_drops_them_all() {
     assert!(!paths.contains(&"animation.max_fps"));
 }
 
+/// In a window without the room for the card beside the column, which
+/// has the Reset where there is.
 #[test]
 fn a_dot_before_a_changed_setting_drops_its_change() {
     let mut s = Settings::default();
     let config = Config::default();
-    let at = control(&mut s, "widgets.capsule.show");
-    let p = s.placed(size(), "widgets.capsule.show").unwrap();
-    let dot = middle(dot_rect(&p));
+    let floating = window(FLOATING);
+    let p = show_on(&mut s, FLOATING, "widgets.capsule.show");
+    let at = amid(toggle_rect(&p));
+    let dot = amid(dot_rect(&p));
     // Only once the panel has changed it.
-    assert_eq!(press(&mut s, dot, &config), Response::Nothing);
-    assert!(s.pressable(dot, card(), &some()));
     assert_eq!(
-        s.press(dot, card(), &config, SCREEN, &some()),
+        s.press(dot, floating, &config, SCREEN, &none()),
+        Response::Nothing
+    );
+    assert!(s.pressable(dot, floating, &some()));
+    assert_eq!(
+        s.press(dot, floating, &config, SCREEN, &some()),
         Response::Unset(vec!["widgets.capsule.show"])
     );
     // The control itself still sets it.
     assert!(matches!(
-        s.press(at, card(), &config, SCREEN, &some()),
+        s.press(at, floating, &config, SCREEN, &some()),
         Response::Change(_)
     ));
 }
@@ -894,5 +978,131 @@ fn the_style_picker_shows_tonish_s_icons_whatever_the_set() {
         for d in samples {
             assert_eq!((d.set, d.style), (IconSet::Tonish, style), "{style:?}");
         }
+    }
+}
+
+// ── A choice's segments ──────────────────────────────────────────────────────
+
+/// Corner, the choice with the widest words, whose four don't fit
+/// [`SEGMENT`] in the tests' font.
+const CORNER_ROW: &str = "icons.badge_corner";
+
+/// Each as wide as the widest of its choice's words needs, with room either
+/// side, or [`SEGMENT`] where that is more, at the monitor's size, where
+/// every choice has the room.
+#[test]
+fn a_choice_s_segments_hold_its_widest_word() {
+    let config = Config::default();
+    let mut wider = 0;
+    for (a, area) in AREAS.iter().enumerate() {
+        let mut s = showing(a, 0, &config);
+        drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+        for p in (s.rows(SCREEN).into_iter()).filter(|p| segmented(p.row.control)) {
+            let options = p.row.control.options();
+            let widest = with_pen(|pen| {
+                (options.iter())
+                    .map(|(word, _)| pen.width(word, crate::looks::WORD))
+                    .fold(0.0, f32::max)
+            });
+            let want = SEGMENT.max(widest + 2.0 * SEGMENT_PAD);
+            assert_eq!(p.segment, want, "{} in {}", p.row.path, area.name);
+            let [a, b] = segment_rect(&p, 0, options.len());
+            assert_eq!(b.x - a.x, want, "{}", p.row.path);
+            wider += usize::from(want > SEGMENT);
+        }
+    }
+    assert!(wider > 0, "no choice's word is wider than a segment");
+}
+
+/// Into the room its label leaves, and still ending at the group's inset,
+/// where a press on a segment lands on the one drawn.
+#[test]
+fn a_choice_wider_than_its_share_starts_further_in() {
+    let config = Config::default();
+    let mut s = Settings::default();
+    show_on(&mut s, SCREEN, CORNER_ROW);
+    drawn_on(&mut s, &config, &none(), IconSet::Tonish);
+    let p = show_on(&mut s, SCREEN, CORNER_ROW);
+    let n = p.row.control.options().len();
+    let end = p.group[1].x - m().inset();
+    assert!(p.segment > SEGMENT, "{}", p.segment);
+    let [first, _] = segment_rect(&p, 0, n);
+    let [_, last] = segment_rect(&p, n - 1, n);
+    assert_eq!(last.x, end);
+    assert!(first.x < end - n as f32 * SEGMENT, "{}", first.x);
+    for i in 0..n {
+        let at = amid(segment_rect(&p, i, n));
+        assert_eq!(
+            s.hit(at, SCREEN, &none()),
+            Some(Hit::Segment(CORNER_ROW, i))
+        );
+    }
+}
+
+/// From the least window to the monitor's width, each choice's segments
+/// start past its label and the room of the arrow before them, as narrow
+/// as that leaves them.
+#[test]
+fn no_choice_runs_into_its_label_at_any_width() {
+    let config = Config::default();
+    let mut seen = 0;
+    for width in (420..1920).step_by(100).chain([1920]) {
+        let size = (width as f32, 700.0);
+        for (a, area) in AREAS.iter().enumerate() {
+            let mut s = showing(a, 0, &config);
+            drawn_in(&mut s, size, &config, &none(), IconSet::Tonish);
+            for p in s.rows(size) {
+                if !segmented(p.row.control) || p.row.label.is_empty() {
+                    continue;
+                }
+                let label = label_x(&p) + s.widths[p.row.label];
+                let n = p.row.control.options().len();
+                let [first, _] = segment_rect(&p, 0, n);
+                let [arrow, end] = dot_rect(&p);
+                let of = format!("{} of {} in {size:?}", p.row.path, area.name);
+                assert!(
+                    arrow.x >= label + DOT_GAP - 0.01,
+                    "{of}: {label} {}",
+                    arrow.x
+                );
+                assert!(first.x >= end.x, "{of}");
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 200, "{seen}");
+}
+
+/// In the least window, Corner's widest word, Bottom Right, is cut short
+/// with an ellipsis within its segment, rather than run into the next; at
+/// the monitor's size it shows whole.
+#[test]
+fn in_a_narrow_window_a_choice_s_words_are_cut_short() {
+    let config = Config::default();
+    let word = "Bottom Right";
+    for (size, whole) in [((420.0, 700.0), false), (SCREEN, true)] {
+        let mut s = Settings::default();
+        show_on(&mut s, size, CORNER_ROW);
+        drawn_in(&mut s, size, &config, &none(), IconSet::Tonish);
+        let p = show_on(&mut s, size, CORNER_ROW);
+        let (scene, _) = drawn_in(&mut s, size, &config, &none(), IconSet::Tonish);
+        let room = p.segment - 2.0 * SEGMENT_PAD_LEAST;
+        let cut =
+            with_pen(|pen| pen.fit_in(crate::fonts::Family::Sans, word, room, crate::looks::WORD));
+        assert_eq!(cut == word, whole, "{size:?}: {cut}");
+        let Some(at) = written(&scene, &cut, crate::looks::WORD) else {
+            continue;
+        };
+        let [a, b] = segment_rect(&p, 3, 4);
+        let box_ = rect(
+            a.x + SEGMENT_PAD_LEAST,
+            a.y - 20.0,
+            b.x - SEGMENT_PAD_LEAST,
+            b.y + 20.0,
+        );
+        assert!(
+            at.iter().any(|r| inside(*r, box_)),
+            "{size:?}: {at:?} {box_:?}"
+        );
     }
 }

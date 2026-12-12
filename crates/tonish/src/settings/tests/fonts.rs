@@ -88,7 +88,7 @@ fn a_picker_hangs_from_the_button_that_opened_it() {
         assert_eq!(s.font_list.is_some(), opens, "{path}");
         let [s0, s1] = s.sheet(SCREEN);
         // The fonts' list ends where its button does; the looks' picker
-        // spans both columns.
+        // spans the column.
         let (x0, x1) = s.column(SCREEN);
         let ends = if opens { b1.x } else { x1 };
         assert_eq!(s1.x, ends, "{path}: aligned to its button");

@@ -118,6 +118,51 @@ pub(crate) fn covered(scene: &Scene, x: f32, y: f32) -> bool {
     (scene.shapes.iter()).any(|s| s.distance(Point::new(x, y)) < 0.0)
 }
 
+/// How the shapes in `scene` that are melted into an edge melt, as the GPU
+/// draws them, without their shadows, which are melted as what casts them
+/// is but soft.
+pub(crate) fn melted(scene: &Scene) -> Vec<renderer::shapes::Melt> {
+    (scene.shapes.iter())
+        .filter(|s| s.soft() == 0.0)
+        .filter_map(|s| s.sdf()?.melt)
+        .collect()
+}
+
+/// Whether `px` is a shadow over nothing and nothing else: black, neither
+/// clear nor opaque.
+pub(crate) fn shaded(px: [u8; 4]) -> bool {
+    px[..3] == [0, 0, 0] && px[3] > 0 && px[3] < 255
+}
+
+/// What the CPU draws of `scene` at a scale of 1 on the surface `spec`
+/// asks for, its band included, as the engine draws it: from the box's
+/// corner, the band's width in. Its pixels, and how many there are across.
+pub(crate) fn banded(spec: &engine::SurfaceSpec, scene: &Scene) -> (Vec<u8>, usize) {
+    let (top, right, bottom, left) = spec.shade;
+    let w = (left + spec.size.0 + right) as usize;
+    let h = (top + spec.size.1 + bottom) as usize;
+    let mut px = vec![0; w * h * 4];
+    let origin = (left as i32, top as i32);
+    renderer::cpu::draw_at(&mut px, w, h, 1.0, origin, &scene.shapes);
+    (px, w)
+}
+
+/// The first pixel wholly outside `rect` that the CPU draws anything of
+/// `scene` on, in a picture with as much room past `rect`'s far sides as
+/// before its near ones.
+pub(crate) fn spilled(scene: &Scene, [p0, p1]: [Point; 2]) -> Option<(usize, usize)> {
+    let (w, h) = ((p1.x + p0.x).ceil() as usize, (p1.y + p0.y).ceil() as usize);
+    let mut px = vec![0; w * h * 4];
+    renderer::cpu::draw(&mut px, w, h, 1.0, &scene.shapes);
+    let off = |x: usize, y: usize| {
+        let (x, y) = (x as f32, y as f32);
+        x + 1.0 <= p0.x || x >= p1.x || y + 1.0 <= p0.y || y >= p1.y
+    };
+    (0..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .find(|&(x, y)| off(x, y) && at(&px, w, (x, y)) != [0; 4])
+}
+
 /// The readings the widgets show in the tests in place of their readers',
 /// whose threads never start there: Hyprland's sample desktop, the sound
 /// and the brightness of DP-1, Wi-Fi, BlueZ's sample devices, and
@@ -135,14 +180,17 @@ thread_local! {
     /// Loaded once a thread, since fontconfig runs as a program of its own.
     static FONTS: RefCell<Fonts> = RefCell::new(Fonts::default());
     /// Once a thread, since the shipped file runs in Luau.
-    static SHIPPED_ICONS: Symbols = Symbols::from_config(&Config::default());
+    static SHIPPED: (Symbols, crate::config::Shadow) = {
+        let shipped = Config::default();
+        (Symbols::from_config(&shipped), shipped.shadow)
+    };
 }
 
 /// `draw` with a pen in the built-in theme at the time now, in the fonts of
 /// the tests on its thread, which a test that chooses a font leaves chosen,
-/// and with the shipped badges.
+/// and with the shipped badges and shadow.
 pub(crate) fn with_pen<R>(draw: impl FnOnce(&mut Pen) -> R) -> R {
-    let shipped = SHIPPED_ICONS.with(Symbols::clone);
+    let (shipped, shadow) = SHIPPED.with(Clone::clone);
     FONTS.with_borrow_mut(|fonts| {
         let theme = Theme::builtin();
         let now = Zoned::now();
@@ -163,6 +211,7 @@ pub(crate) fn with_pen<R>(draw: impl FnOnce(&mut Pen) -> R) -> R {
                 color: "text".into(),
                 ..shipped
             },
+            shadow,
         })
     })
 }

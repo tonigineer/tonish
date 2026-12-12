@@ -26,6 +26,9 @@ pub struct WidgetLook {
     pub scale: f32,
     pub font: WidgetFont,
     pub icons: WidgetIcons,
+    /// The form of its hover, the shell's `hover.form` where `None`.
+    #[serde(deserialize_with = "look_hover")]
+    pub hover: Option<HoverForm>,
 }
 
 /// A widget's family and weight, the shell's where blank or 0.
@@ -47,8 +50,9 @@ pub struct WidgetIcons {
     pub style: Option<IconStyle>,
 }
 
-/// The word `look.icons` takes for the shell's set or style, which the
-/// globals `IconSet` and `IconStyle` name `Shell`.
+/// The word `look.icons` and `look.hover` take for the shell's set, style
+/// or form, which the globals `IconSet`, `IconStyle` and `HoverForm` name
+/// `Shell`.
 pub const SHELL: &str = "shell";
 
 fn look_scale<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
@@ -108,7 +112,22 @@ fn look_style<'de, D: Deserializer<'de>>(d: D) -> Result<Option<IconStyle>, D::E
     )
 }
 
+fn look_hover<'de, D: Deserializer<'de>>(d: D) -> Result<Option<HoverForm>, D::Error> {
+    own_or_shell(
+        "hover",
+        &String::deserialize(d)?,
+        &HoverForm::ALL,
+        HoverForm::value,
+    )
+}
+
 impl Config {
+    /// The form widget `name`'s hover takes: its look's own, or else the
+    /// shell's.
+    pub fn hover_form(&self, name: &str) -> HoverForm {
+        (self.look(name).and_then(|l| l.hover)).unwrap_or(self.hover.form)
+    }
+
     /// Widget `name`'s own look; none for the spacer, which shows nothing,
     /// nor for a name that is no widget.
     pub fn look(&self, name: &str) -> Option<&WidgetLook> {

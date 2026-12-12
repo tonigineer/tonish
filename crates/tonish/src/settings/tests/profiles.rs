@@ -51,22 +51,24 @@ fn names(s: &Settings) -> Vec<&str> {
     list.iter().map(String::as_str).collect()
 }
 
-/// Beside a settings file, the button over the search names the active
+/// Beside a settings file, the button over the areas names the active
 /// profile, and opens the profiles, the active one first, whichever area
 /// shows; with the built-in settings, which have none, there is no button,
-/// and the search takes its place.
+/// and the areas take its place.
 #[test]
 fn the_profile_s_sheet_opens_from_the_sidebar() {
     let (_folder, mut profiles) = three("settings-profile-button");
     profiles.switch("Work").unwrap();
     let mut s = Settings::default();
     assert_eq!(s.profile_rect(), None);
-    let alone = s.search_rect();
-    assert_eq!(alone[0].y, m().margin());
+    assert_eq!(s.area_rect(0, size())[0].y, m().margin());
     s.take_profiles(Some(profiles.clone()));
     let button @ [b0, b1] = s.profile_rect().unwrap();
     assert_eq!(b0.y, m().margin());
-    assert!(s.search_rect()[0].y >= b1.y, "the search comes under it");
+    assert!(
+        s.area_rect(0, size())[0].y >= b1.y,
+        "the areas come under it"
+    );
     assert_eq!(
         s.hit(amid(button), size(), &none()),
         Some(Hit::ProfilesButton)

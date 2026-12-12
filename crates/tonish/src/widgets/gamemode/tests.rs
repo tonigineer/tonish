@@ -63,7 +63,7 @@ fn the_symbol_is_faint_while_off_and_in_the_accent_while_on() {
 fn the_hover_names_the_game_that_keeps_it_on() {
     gamemode::configure(&Config::default().gamemode);
     let figures = || {
-        let hover = widget().hover(&Zoned::now()).unwrap();
+        let hover = widget().facts(&Zoned::now()).unwrap();
         let owned = hover.figures().into_iter();
         owned
             .map(|(l, v)| (l.to_owned(), v.to_owned()))

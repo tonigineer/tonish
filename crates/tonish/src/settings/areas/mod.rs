@@ -192,6 +192,15 @@ pub(super) const ICON_SET: &str = "icons.set";
 /// or family, which its look takes while it has none of its own.
 pub(super) const SHELLS: &str = "The shell's";
 
+/// The forms a hover takes, after the shell's, which a widget's look takes
+/// and `hover.form` doesn't.
+pub(super) const HOVER_FORMS: &[(&str, &str)] = &[
+    (SHELLS, config::SHELL),
+    ("Line", "line"),
+    ("Card", "card"),
+    ("Pictures", "pictures"),
+];
+
 impl Kind {
     pub(super) fn name(self) -> &'static str {
         match self {

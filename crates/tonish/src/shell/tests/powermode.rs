@@ -1,6 +1,7 @@
-//! The power mode's messages, and its panel followed while it shows, for
-//! the governor GameMode sets.
-//! The daemon is the tests' stand-in, which switches at once.
+//! The power mode's messages, its panel followed while it shows, for the
+//! governor GameMode sets, and the command line's rows of its switches
+//! crossed out where they would set no mode. The daemon is the tests'
+//! stand-in, which switches at once.
 
 use super::*;
 use crate::widgets::powermode::{self, NAME};
@@ -57,4 +58,59 @@ fn powermode_switches_and_prints_the_mode_with_the_widget_on_the_bar_or_not() {
         assert_eq!(shell.message("powermode close").text, "ok");
         assert!(!shell.shows(Content::Widget(NAME)));
     }
+}
+
+// ── Rows crossed out ─────────────────────────────────────────────────────────
+
+/// The command line's rows of the power mode's switches crossed out now,
+/// with why, by their lines.
+fn crossed() -> Vec<(String, String)> {
+    crate::shell::powermode::barred()
+}
+
+fn rows(lines: &[&str], why: &str) -> Vec<(String, String)> {
+    (lines.iter())
+        .map(|l| ((*l).to_owned(), why.to_owned()))
+        .collect()
+}
+
+/// As the panel's header says it: power-saver, balanced, and the next,
+/// which from performance is the power saver; not performance, which
+/// GameMode's governor leaves open.
+#[test]
+fn the_barred_power_modes_are_crossed_in_the_header_s_words() {
+    powermode::stand_in();
+    let mut shell = shell_on_dp1(SHIPPED);
+    assert!(crossed().is_empty());
+    assert_eq!(shell.message("powermode performance").text, "performance");
+    powermode::stand_in_game();
+    let lines = [
+        "powermode next",
+        "powermode power-saver",
+        "powermode balanced",
+    ];
+    assert_eq!(
+        crossed(),
+        rows(&lines, "Locked: GameMode holds performance")
+    );
+}
+
+#[test]
+fn without_the_daemon_every_switch_is_crossed() {
+    powermode::stand_in_missing();
+    let lines = [
+        "powermode next",
+        "powermode power-saver",
+        "powermode balanced",
+        "powermode performance",
+    ];
+    let why = "Locked: power-profiles-daemon isn't running";
+    assert_eq!(crossed(), rows(&lines, why));
+}
+
+/// As while nothing follows the daemon, which a message would still ask.
+#[test]
+fn before_the_daemon_is_read_no_switch_is_crossed() {
+    powermode::stand_in_game();
+    assert!(crossed().is_empty());
 }

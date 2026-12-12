@@ -37,7 +37,7 @@ pub(in crate::settings) const GROUPS: &[Group] = &[
             },
         ],
     },
-    look_group!(power),
+    look_group!(power, without hover),
     Group {
         title: group::PANEL,
         rows: &[

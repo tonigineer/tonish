@@ -1,6 +1,7 @@
 mod about;
 mod animation;
 mod areas;
+mod card;
 mod controls;
 mod fields;
 mod fonts;
@@ -37,13 +38,13 @@ fn m() -> Metrics {
 }
 
 /// The window, as large as the monitor, as one maximized is: wide enough
-/// for the sidebar beside two columns of groups.
+/// for the sidebar, and beside the column the parts' names and the card.
 fn size() -> (f32, f32) {
     SCREEN
 }
 
 /// A window as it opens where the compositor leaves its size to it: the
-/// sidebar beside one column.
+/// sidebar beside the column, without the room for the card.
 const FLOATING: (f32, f32) = (980.0, 700.0);
 /// A window tiled in a narrow column, whose sidebar folds.
 const NARROW: (f32, f32) = (560.0, 700.0);

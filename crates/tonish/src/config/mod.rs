@@ -57,6 +57,7 @@ pub struct Config {
     /// resolves.
     #[serde(deserialize_with = "paint")]
     pub border_color: Paint,
+    pub shadow: Shadow,
     pub font: Font,
     pub theme: ThemeSetting,
     pub bar: Bar,
@@ -88,6 +89,7 @@ pub struct Config {
     pub gpu: GpuStats,
     pub disks: DiskStats,
     pub launcher: LauncherSettings,
+    pub settings: SettingsSettings,
     pub controls: Controls,
     pub icons: Icons,
 }

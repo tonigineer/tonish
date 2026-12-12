@@ -13,6 +13,9 @@ uniform float u_scale;
 // The window the text shows in, as for the shapes.
 uniform vec4 u_window;
 uniform vec4 u_fade;
+// Where the scene's origin is in the framebuffer, physical pixels, which
+// u_rect has added already.
+uniform vec2 u_origin;
 
 out vec4 o_color;
 
@@ -37,7 +40,7 @@ float window_coverage(vec2 p, vec4 window, vec4 fade, float scale) {
 void main() {
     // The CPU's rows run top to bottom, OpenGL's bottom to top.
     ivec2 at = ivec2(int(gl_FragCoord.x), int(u_size.y - gl_FragCoord.y)) - ivec2(u_rect.xy);
-    vec2 p = vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y) / u_scale;
+    vec2 p = (vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y) - u_origin) / u_scale;
     float alpha = texelFetch(u_coverage, at, 0).r * u_color.a
         * window_coverage(p, u_window, u_fade, u_scale);
     o_color = vec4(u_color.rgb * alpha, alpha);

@@ -12,7 +12,7 @@ use renderer::{Point, Scene};
 
 use super::hover::{Mark, Tone};
 use super::icon_badge::{self, Inside};
-use super::{BarPress, Fit, Hover, Pen, Widget};
+use super::{BarPress, Facts, Fit, Pen, Widget};
 use crate::gamemode::{self, By};
 use crate::icons::symbols::{Symbol, Symbols};
 
@@ -101,11 +101,11 @@ impl Widget for Gamemode {
 
     /// Whether it is on, and the game that keeps it on, which the bar
     /// shows only by the dot.
-    fn hover(&self, _now: &Zoned) -> Option<Hover> {
+    fn facts(&self, _now: &Zoned) -> Option<Facts> {
         let mark = Mark::Symbol(Symbol::Gamepad);
         let h = match gamemode::by() {
-            None => Hover::lead(mark, Tone::Faint, "Game mode", "off"),
-            Some(_) => Hover::lead(mark, Tone::Accent, "Game mode", "on"),
+            None => Facts::lead(mark, Tone::Faint, "Game mode", "off"),
+            Some(_) => Facts::lead(mark, Tone::Accent, "Game mode", "on"),
         };
         Some(match gamemode::game() {
             Some(game) => h.fact(Mark::Dot, Tone::Second, "For GameMode", game),

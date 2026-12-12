@@ -154,6 +154,7 @@ impl Own {
             now: pen.now,
             controls: pen.controls,
             icons: icons.unwrap_or_else(|| self.symbols.clone()),
+            shadow: pen.shadow,
         });
         if let Some((_, shell)) = &self.font {
             pen.fonts.choose(shell);

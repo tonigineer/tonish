@@ -373,7 +373,7 @@ impl Widget for Brightness {
     }
 
     /// Its own monitor's level, then the others'.
-    fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
+    fn facts(&self, _now: &Zoned) -> Option<super::Facts> {
         use super::hover::{Mark, Tone};
         let monitors = monitors();
         let figure = |m: &Monitor| match m.level {
@@ -386,7 +386,7 @@ impl Widget for Brightness {
         } else {
             Tone::Faint
         };
-        let mut h = super::Hover::lead(Mark::Symbol(Symbol::Sun), tone, &own.name, figure(own))
+        let mut h = super::Facts::lead(Mark::Symbol(Symbol::Sun), tone, &own.name, figure(own))
             .titled("Brightness");
         for m in monitors.iter().filter(|m| m.name != own.name) {
             let tone = if m.level.is_ok() {

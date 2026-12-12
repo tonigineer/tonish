@@ -193,11 +193,15 @@ impl Shell {
     }
 
     /// Follows GameMode while its games turn the game mode on, by the first
-    /// monitor's settings, as the game mode follows them, or while a panel
-    /// that switches the power mode shows, whose governor GameMode sets.
-    fn follow_gamemoded(&self) {
+    /// monitor's settings, as the game mode follows them, while a panel
+    /// that switches the power mode shows, whose governor GameMode sets, or
+    /// while the NZXT devices run a preset alone or the game mode's hold
+    /// parts, each of which ends as GameMode puts the governor back.
+    pub(super) fn follow_gamemoded(&self) {
         let games = self.gamemode_settings().is_some_and(|c| c.games);
-        crate::gamemoded::follow(games || self.powermode_followed);
+        let alone = crate::widgets::nzxt::alone().is_some();
+        let parting = crate::gamemode::parting();
+        crate::gamemoded::follow(games || self.powermode_followed || alone || parting);
     }
 
     /// The traffic's settings of the first monitor whose bar holds the

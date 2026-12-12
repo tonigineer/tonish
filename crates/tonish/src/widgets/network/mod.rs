@@ -221,7 +221,7 @@ impl Widget for Network {
     /// The connection by its name, which the bar shows only with `label`,
     /// then the VPN, Tailscale, the signal and the address, as many as the
     /// hover has room for.
-    fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
+    fn facts(&self, _now: &Zoned) -> Option<super::Facts> {
         use super::hover::{Mark, Tone};
         let n = self.net()?;
         let mark = Mark::Symbol(Self::symbol(&n));
@@ -232,9 +232,9 @@ impl Widget for Network {
                 } else {
                     "Wired"
                 };
-                super::Hover::lead(mark, Tone::Accent, kind, Self::name(&n))
+                super::Facts::lead(mark, Tone::Accent, kind, Self::name(&n))
             }
-            None => super::Hover::lead(mark, Tone::Faint, "Network", Self::name(&n)),
+            None => super::Facts::lead(mark, Tone::Faint, "Network", Self::name(&n)),
         };
         if let Some(v) = vpn::vpns() {
             let (tone, place) = match v.active() {
@@ -503,7 +503,7 @@ mod tests {
     fn the_hover_says_the_vpn_and_tailscale() {
         let now = Zoned::now();
         let facts = |w: &Network| -> Vec<(String, String)> {
-            let h = w.hover(&now).unwrap();
+            let h = w.facts(&now).unwrap();
             (h.figures().into_iter())
                 .map(|(label, value)| (label.to_owned(), value.to_owned()))
                 .collect()

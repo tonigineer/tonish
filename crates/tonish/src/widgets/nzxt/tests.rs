@@ -198,7 +198,7 @@ fn a_new_mode_s_colour_glides_in() {
 fn the_hover_names_the_preset_and_the_game_mode() {
     let w = widget();
     let figures = || {
-        let hover = w.hover(&Zoned::now()).unwrap();
+        let hover = w.facts(&Zoned::now()).unwrap();
         (hover.figures().into_iter())
             .map(|(l, v)| (l.to_owned(), v.to_owned()))
             .collect::<Vec<_>>()
@@ -432,24 +432,24 @@ fn the_summary_says_what_each_device_follows() {
     preset.fan.source = NzxtSource::Cpu;
     preset.screen.show = NzxtShows::Picture;
     preset.screen.picture = "~/Pictures/cat.gif".into();
-    let lines = summary(&preset, Mode::Balanced, &both, false);
+    let lines = summary(&preset, Mode::Balanced, &both, None);
     let want = [
         "Pump follows the liquid, fan the CPU",
         "Screen shows cat.gif · Fixed lighting",
     ];
     assert_eq!(lines, want);
     assert_eq!(
-        summary(&preset, Mode::Balanced, &kraken, false)[1],
+        summary(&preset, Mode::Balanced, &kraken, None)[1],
         "Screen shows cat.gif"
     );
     preset.screen.show = NzxtShows::Black;
     assert_eq!(
-        summary(&preset, Mode::Balanced, &kraken, false)[1],
+        summary(&preset, Mode::Balanced, &kraken, None)[1],
         "Screen black"
     );
     preset.lighting.effect = NzxtEffect::Off;
     assert_eq!(
-        summary(&preset, Mode::Balanced, &rgb, false),
+        summary(&preset, Mode::Balanced, &rgb, None),
         ["Lighting off", ""]
     );
 }
@@ -463,7 +463,12 @@ fn while_the_game_mode_runs_a_preset_the_panel_names_its_mode_over_the_cooling()
     preset.pump.source = NzxtSource::Cpu;
     preset.fan.source = NzxtSource::Cpu;
     assert_eq!(
-        summary(&preset, Mode::PowerSaver, &found(None, true, None), true),
+        summary(
+            &preset,
+            Mode::PowerSaver,
+            &found(None, true, None),
+            Some(By::GameMode)
+        ),
         ["Power saver for game mode", "Pump and fan follow the CPU"]
     );
     powermode::stand_in();
@@ -476,6 +481,34 @@ fn while_the_game_mode_runs_a_preset_the_panel_names_its_mode_over_the_cooling()
     let scene = panel(&w, None);
     assert!(sums_up(&scene, &w, "Performance for game mode"));
     assert!(sums_up(&scene, &w, "Pump and fan follow the liquid"));
+}
+
+/// As it names the game mode's: a message chose it while GameMode held
+/// the power mode at performance, which the chips go on showing.
+#[test]
+fn the_summary_names_a_preset_run_alone() {
+    let preset = Config::default().nzxt.power_saver;
+    assert_eq!(
+        summary(
+            &preset,
+            Mode::PowerSaver,
+            &found(None, true, None),
+            Some(By::User)
+        ),
+        [
+            "Power saver for the cooler alone",
+            "Pump and fan follow the liquid"
+        ]
+    );
+    powermode::stand_in();
+    let w = widget();
+    let alone = Some(Running {
+        mode: Mode::PowerSaver,
+        by: By::User,
+    });
+    stand_in(Some(found(Some(status_at(30.0)), true, alone)));
+    let scene = panel(&w, None);
+    assert!(sums_up(&scene, &w, "Power saver for the cooler alone"));
 }
 
 /// With `nzxt.control` off, as for another program, in place of the
@@ -498,6 +531,85 @@ fn with_the_presets_off_the_panel_and_the_hover_say_so() {
         &w,
         "The devices keep what they were last set"
     ));
-    let hover = w.hover(&Zoned::now()).unwrap();
+    let hover = w.facts(&Zoned::now()).unwrap();
     assert_eq!(hover.figures().last(), Some(&("Preset", "Off")));
+}
+
+// ── On the command line ──────────────────────────────────────────────────────
+
+/// What the command line's rows of the modes say with `config`'s presets,
+/// for the devices `state`, by their lines.
+fn abouts(config: &Config, state: Option<State>) -> Vec<(String, String)> {
+    stand_in(state);
+    command_abouts(&config.nzxt)
+}
+
+/// Read off each shipped curve at 43 °C, the degree nearest the liquid's,
+/// as the Kraken's table has it.
+#[test]
+fn the_command_line_says_what_each_preset_runs_at_the_liquid_now() {
+    let found = found(Some(status_at(42.8)), true, by_mode(Mode::Balanced));
+    let rows = abouts(&Config::default(), Some(found));
+    let line = |line: &str, about: &str| (line.to_owned(), about.to_owned());
+    assert_eq!(
+        rows,
+        [
+            line(
+                "nzxt power-saver",
+                "Power saver's preset: pump 52% · fan 39% at 43 °C"
+            ),
+            line(
+                "nzxt balanced",
+                "Balanced's preset: pump 76% · fan 64% at 43 °C"
+            ),
+            line(
+                "nzxt performance",
+                "Performance's preset: pump 93% · fan 86% at 43 °C"
+            ),
+        ]
+    );
+}
+
+/// Whose flat duty is its CPU curve's at the CPU's temperature, as the
+/// devices are written it; the liquid's curve where the CPU's can't be
+/// read.
+#[test]
+fn a_channel_on_the_cpu_says_the_cpu_s_temperature_too() {
+    let mut config = Config::default();
+    config.nzxt.balanced.fan.source = NzxtSource::Cpu;
+    let read = |cpu| State {
+        cpu,
+        ..found(Some(status_at(42.8)), true, by_mode(Mode::Balanced))
+    };
+    let balanced = |rows: Vec<(String, String)>| rows[1].1.clone();
+    assert_eq!(
+        balanced(abouts(&config, Some(read(Some(55.0))))),
+        "Balanced's preset: pump 76% · fan 42% at 43 °C, CPU 55 °C"
+    );
+    let rows = abouts(&config, Some(read(Some(55.0))));
+    assert!(rows[0].1.ends_with("at 43 °C"), "{}", rows[0].1);
+    assert_eq!(
+        balanced(abouts(&config, Some(read(None)))),
+        "Balanced's preset: pump 76% · fan 64% at 43 °C"
+    );
+}
+
+/// Where there is nothing a preset would run at, or nothing runs one.
+#[test]
+fn without_a_reading_or_with_control_off_the_rows_keep_their_help() {
+    let config = Config::default();
+    assert!(abouts(&config, None).is_empty());
+    let unread = found(None, true, by_mode(Mode::Balanced));
+    assert!(abouts(&config, Some(unread)).is_empty());
+    let rgb = State {
+        kraken: None,
+        rgb: true,
+        ..State::default()
+    };
+    assert!(abouts(&config, Some(rgb)).is_empty());
+    let read = found(Some(status_at(42.8)), true, by_mode(Mode::Balanced));
+    assert_eq!(abouts(&config, Some(read.clone())).len(), 3);
+    let mut off = config.clone();
+    off.nzxt.control = false;
+    assert!(abouts(&off, Some(read)).is_empty());
 }

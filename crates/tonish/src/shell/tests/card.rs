@@ -52,10 +52,11 @@ fn a_bar_along_the_bottom_has_its_panels_above_it() {
 fn a_hanging_card_covers_the_bars_border() {
     let mut shell = panel_opening_on(&clock_and("border = 1.5"));
     let scene = play(&mut shell, 1.0);
-    // The line's liquid reaches up as far as the bar's own line, and the
-    // fill over it to the whole pixel past it, the edge's overlap.
-    assert_eq!(scene.shapes[0].bounds()[0].y, 45.0 - 1.5);
-    assert_eq!(scene.shapes[1].bounds()[0].y, 45.0 - 2.0);
+    // Over its shadow, the line's liquid reaches up as far as the bar's own
+    // line, and the fill over it to the whole pixel past it, the edge's
+    // overlap.
+    assert_eq!(scene.shapes[1].bounds()[0].y, 45.0 - 1.5);
+    assert_eq!(scene.shapes[2].bounds()[0].y, 45.0 - 2.0);
 }
 
 /// Below the bar's line, which runs outside its 44, and with its own line
@@ -155,9 +156,9 @@ fn folding_back_leaves_waves_before_the_card_is_gone() {
     let mut shell = panel_opened();
     shell.key(POPUP, Key::Escape);
     // Some 0.15 s after the card went in: the bar's edge rises in crests
-    // a pixel out of it, beside where the card was.
+    // a pixel out of it, beside where the card was, over their shadow.
     let scene = play(&mut shell, 0.35);
-    let edge = &scene.shapes[0];
+    let edge = &scene.shapes[1];
     let crests = (760..1160)
         .filter(|&x| edge.distance(Point::new(x as f32, 45.0)) < 0.0)
         .count();
@@ -187,7 +188,8 @@ fn a_card_the_engine_closed_stays_closed() {
 fn opened_the_card_fills_its_part_of_the_popup() {
     let mut shell = panel_opening();
     let scene = play(&mut shell, 1.0);
-    let card = &scene.shapes[0];
+    // Over its shadow.
+    let card = &scene.shapes[1];
     // From the bar's edge at 44, 295 deep.
     assert!(card.distance(Point::new(960.0, 244.0)) < 0.0);
     assert!(card.distance(Point::new(960.0, 338.5)) < 0.0);

@@ -90,6 +90,43 @@ fn the_bar_s_line_lies_outside_its_thickness() {
     assert!(lines[44..].iter().all(|&l| l), "{lines:?}");
 }
 
+/// At a zoom that lands its surface's inner edge past its depth, as 22 at
+/// 1.25 lands on 22.4, the engine hands the bar that deeper box, and the
+/// fill reaches its end, or its line does where it has one, rather than
+/// leave the rest bare. Half a pixel deeper, which is a whole row at a
+/// scale of 2: `Picture::paint` truncates the rows, and 22.4 at 1.25 comes
+/// out a row short in `f32`.
+#[test]
+fn a_bar_drawn_deeper_than_its_thickness_fills_to_its_line() {
+    for border in [0.0f32, 1.0] {
+        let mut shell = shell_on_dp1(&format!(
+            "return {{ border = {border}, widgets = {{ left = {{}}, center = {{}}, right = {{}} }}, \
+             bar = {{ thickness = 22, radius = 0, inverse_radius = 0 }} }}"
+        ));
+        let depth = 22.0 + border;
+        assert_eq!(
+            shell.surfaces(&output(1, "DP-1"))[0].size,
+            (0, depth as u32)
+        );
+        let size = (1920.0, depth + 0.5);
+        let mut scene = Scene::new();
+        let mut paint = engine::Paint {
+            scene: &mut scene,
+            size,
+            scale: 2.0,
+            time: Instant::now(),
+        };
+        shell.draw(OutputId(1), SurfaceId(0), &mut paint);
+        let p = renderer::snapshot::Picture::paint(size, 2.0, &scene.shapes);
+        let rows = p.h as usize;
+        assert_eq!(rows, 2 * depth as usize + 1);
+        let lines: Vec<bool> = (0..rows).map(|y| line_at(&p, (960, y))).collect();
+        let fill = rows - 2 * border as usize;
+        let want: Vec<bool> = (0..rows).map(|y| y >= fill).collect();
+        assert_eq!(lines, want, "with a line of {border}");
+    }
+}
+
 #[test]
 fn windows_keep_clear_of_the_bar_s_line() {
     let (spec, _) = lined(4.0, "");
@@ -273,6 +310,7 @@ fn a_panel_in_the_middle_fits_its_components() {
             border: 0.0,
             border_color: Paint::Scheme,
         },
+        shadow: Config::default().shadow,
         components: vec![Component::Spacer(32.0), Component::Spacer(32.0)],
         parts: Vec::new(),
         capsule: None,
@@ -438,4 +476,89 @@ fn spacers_each_take_the_same_room_and_no_capsule() {
         "{none} {one} {two}"
     );
     assert_eq!(capsuled, [true, false, false, true]);
+}
+
+// ── The bar's shadow ─────────────────────────────────────────────────────────
+
+/// The bar's surface on DP-1 under the settings `text`.
+fn surface_of(text: &str) -> SurfaceSpec {
+    shell_on_dp1(text).surfaces(&output(1, "DP-1"))[0].clone()
+}
+
+/// The bar the settings give a monitor 1920 wide, its shadow thrown
+/// `direction` by `distance`, on its edge `anchor`.
+fn thrown(bar: &str, anchor: Anchor, direction: f32, distance: f32) -> SurfaceSpec {
+    let mut panel = panel_from(bar);
+    panel.anchor = anchor;
+    panel.shadow.direction = direction;
+    panel.shadow.distance = distance;
+    panel.surface((1920.0, 1080.0))
+}
+
+/// At the shipped settings, half its softness of 14 and its distance of 4
+/// below a bar along the top, and nothing toward the edge it lies against
+/// or at the ends of the edge it spans. Down the left, half its softness
+/// to the right, and along the bottom, as much above, or as far again as
+/// it is thrown up.
+#[test]
+fn a_bar_s_shadow_band_lies_toward_the_windows() {
+    assert_eq!(surface_of(SHIPPED).shade, (0, 0, 11, 0));
+    let left = surface_of("return { bar = { orientation = Orientation.Vertical } }");
+    assert_eq!(left.shade, (0, 7, 0, 0));
+    assert_eq!(thrown("", Anchor::Bottom, 0.0, 4.0).shade, (7, 0, 0, 0));
+    assert_eq!(thrown("", Anchor::Bottom, 180.0, 4.0).shade, (11, 0, 0, 0));
+}
+
+/// Thrown to the right, the band at its left end is as wide as at its
+/// right, so that the compositor still centres its box.
+#[test]
+fn a_short_bar_s_ends_get_the_same_band() {
+    let spec = thrown("length = 600", Anchor::Top, 90.0, 4.0);
+    assert_eq!((spec.size, spec.shade), ((600, 44), (0, 11, 7, 11)));
+}
+
+/// Thrown up by 8, it reaches 15 above the bar, as far as a gap of 20
+/// leaves room for, and as far as a gap of 3 itself.
+#[test]
+fn a_bar_s_band_toward_its_edge_stays_within_its_gap() {
+    for (gap, band) in [(3, 3), (20, 15), (0, 0)] {
+        let spec = thrown(&format!("gap = {gap}"), Anchor::Top, 180.0, 8.0);
+        assert_eq!((spec.margin.0, spec.shade.0), (gap, band), "{gap}");
+    }
+}
+
+/// Whose tiles draw the bar's body, under the bar's surface, which its
+/// shadow would fall over: against the frame's edge or inside it.
+#[test]
+fn a_bar_inside_a_frame_casts_no_shadow() {
+    for bar in ["gap = 0", "gap = 8"] {
+        let text = format!("return {{ frame = {{ width = 8 }}, bar = {{ {bar} }} }}");
+        assert_eq!(surface_of(&text).shade, (0, 0, 0, 0), "{bar}");
+    }
+}
+
+#[test]
+fn no_band_at_strength_0() {
+    for bar in ["", "length = 600, gap = 8"] {
+        let text = format!("return {{ shadow = {{ strength = 0 }}, bar = {{ {bar} }} }}");
+        assert_eq!(surface_of(&text).shade, (0, 0, 0, 0), "{bar}");
+    }
+}
+
+/// Under the bar's body and on past its box, into the band below it,
+/// fading out toward its end, 11 below.
+#[test]
+fn the_bar_draws_its_shadow_past_its_box() {
+    let below = |text: &str| {
+        let scene = paint(&mut shell_on_dp1(text), bar());
+        let picture = renderer::snapshot::Picture::paint((1920.0, 60.0), 1.0, &scene.shapes);
+        (44..56)
+            .map(|y| crate::testing::at(&picture.px, 1920, (960, y))[3])
+            .collect::<Vec<_>>()
+    };
+    let shaded = below(SHIPPED);
+    assert!(shaded[0] > shaded[6] && shaded[6] > 0, "{shaded:?}");
+    assert_eq!(shaded[11], 0, "{shaded:?}");
+    let none = below("return { shadow = { strength = 0 } }");
+    assert!(none.iter().all(|&a| a == 0), "{none:?}");
 }

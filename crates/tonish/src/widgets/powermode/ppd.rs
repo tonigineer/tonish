@@ -5,7 +5,7 @@
 
 use std::fs;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
@@ -166,6 +166,11 @@ static REFUSED: Mutex<Refused> = Mutex::new(Refused {
 /// Whether a switch the panel asked for waits for the daemon's answer,
 /// which the panel's knob waits at the mode asked for while it does.
 static ASKING: AtomicBool = AtomicBool::new(false);
+/// How many switches the daemon took from tonish, whatever asked for them.
+/// Two things last until the next: a preset the NZXT devices run alone,
+/// and the mode they follow while the game mode's hold parts
+/// ([`gamemode::returning`](crate::gamemode::returning)).
+static SWITCHES: AtomicU32 = AtomicU32::new(0);
 
 struct Refused {
     /// Why the last switch was refused, until the next one.
@@ -226,6 +231,19 @@ pub(super) fn forget_refusals() {
 
 pub(super) fn asking() -> bool {
     ASKING.load(Ordering::Relaxed)
+}
+
+pub(super) fn switches() -> u32 {
+    SWITCHES.load(Ordering::Relaxed)
+}
+
+/// Counts a switch the daemon took, and has the shell told, so that the
+/// NZXT devices follow the power mode again even where its mode stays as it
+/// was, as at a switch to performance during a game.
+fn switched() {
+    SWITCHES.fetch_add(1, Ordering::Relaxed);
+    CHANGED.store(true, Ordering::Relaxed);
+    engine::nudge();
 }
 
 /// Has the widget show `service` as the daemon's, or why it could not be
@@ -485,19 +503,22 @@ pub(super) fn set(s: &Service, mode: Mode, said: bool) {
 /// Keeps what the daemon's `answer` to a switch to `mode` means for the
 /// panel, where `said` has the switch the panel's.
 fn answered(mode: Mode, said: bool, answer: zbus::Result<()>) {
-    if let Err(e) = answer {
-        warn!(mode = %mode.name(), "power mode not set: {e}");
-        if said {
-            let refusal = refusal(&e);
-            let mut refused = lock(&REFUSED);
-            if refusal != Refusal::Session {
-                refused.modes.push((mode, refusal.clone()));
+    match answer {
+        Ok(()) => switched(),
+        Err(e) => {
+            warn!(mode = %mode.name(), "power mode not set: {e}");
+            if said {
+                let refusal = refusal(&e);
+                let mut refused = lock(&REFUSED);
+                if refusal != Refusal::Session {
+                    refused.modes.push((mode, refusal.clone()));
+                }
+                refused.last = Some(refusal);
+                drop(refused);
+                // The governor may have changed since the panel opened, as
+                // it does when a game starts.
+                super::governor::reread();
             }
-            refused.last = Some(refusal);
-            drop(refused);
-            // The governor may have changed since the panel opened, as it
-            // does when a game starts.
-            super::governor::reread();
         }
     }
     // Drawn again even where nothing the daemon shows changed, so that the
@@ -575,12 +596,22 @@ fn switch_now(choose: impl FnOnce(&Service) -> Result<Mode, String>) -> Result<M
     )
 }
 
-/// What a message replies to the daemon's `answer` to a switch to `mode`.
+/// What a message replies to the daemon's `answer` to a switch to `mode`,
+/// which counts as a switch where the daemon took it.
 fn reply(mode: Mode, answer: zbus::Result<()>) -> Result<Mode, String> {
-    answer.map(|()| mode).map_err(|e| {
-        warn!(mode = %mode.name(), "power mode not set: {e}");
-        format!("power-profiles-daemon refused: {}", refusal(&e).words())
-    })
+    match answer {
+        Ok(()) => {
+            switched();
+            Ok(mode)
+        }
+        Err(e) => {
+            warn!(mode = %mode.name(), "power mode not set: {e}");
+            Err(format!(
+                "power-profiles-daemon refused: {}",
+                refusal(&e).words()
+            ))
+        }
+    }
 }
 
 /// The daemon read now, waiting at most `timeout`, for a message while
@@ -625,7 +656,8 @@ fn unknown(e: &zbus::Error) -> bool {
 /// longer than the connection, and a tonish that ends or crashes leaves
 /// nothing held.
 pub(crate) struct Held {
-    connection: Connection,
+    /// None for the tests' stand-in, which no daemon holds.
+    connection: Option<Connection>,
     address: Address,
     /// The daemon's number for the hold, which its release names.
     pub cookie: u32,
@@ -639,12 +671,18 @@ impl Held {
     /// the mode held, while it holds it, for no switch at all.
     pub fn release(self) -> mpsc::Receiver<()> {
         let (tx, rx) = mpsc::channel();
+        let Held {
+            connection,
+            address,
+            cookie,
+        } = self;
+        let Some(connection) = connection else {
+            #[cfg(test)]
+            stand_in::release(cookie);
+            let _ = tx.send(());
+            return rx;
+        };
         sync::spawn("powermode release", "releasing the power mode", move || {
-            let Held {
-                connection,
-                address,
-                cookie,
-            } = self;
             let asked = connection.call_method(
                 Some(address.name),
                 address.path,
@@ -665,7 +703,9 @@ impl Held {
     /// Closes the connection, which ends the thread that waits for the
     /// hold's end, for a hold the daemon has already let go.
     pub fn close(self) {
-        let _ = self.connection.close();
+        if let Some(c) = self.connection {
+            let _ = c.close();
+        }
     }
 }
 
@@ -681,6 +721,10 @@ pub(crate) fn hold(
     app: &str,
     released: impl FnOnce(u32) + Send + 'static,
 ) -> Result<Held, String> {
+    #[cfg(test)]
+    if let Some(held) = stand_in::hold() {
+        return Ok(held);
+    }
     if cfg!(test) {
         return Err("the tests reach no system bus".into());
     }
@@ -734,7 +778,7 @@ pub(crate) fn hold(
         }
     });
     Ok(Held {
-        connection: c,
+        connection: Some(c),
         address,
         cookie,
     })
@@ -759,7 +803,8 @@ pub(super) fn sample() -> Service {
 
 /// The daemon the tests switch in place of the machine's, which no test may
 /// switch: the one [`read_as`] has the widget show, which takes every
-/// switch unless [`refuse`](stand_in::refuse) has it refuse them.
+/// switch unless [`refuse`](stand_in::refuse) has it refuse them, and holds
+/// nothing unless [`holds`](stand_in::holds) has it hold.
 #[cfg(test)]
 pub(super) mod stand_in {
     use super::*;
@@ -804,6 +849,36 @@ pub(super) mod stand_in {
         s.battery_aware = Some(on);
         CHANGED.store(true, Ordering::Relaxed);
         true
+    }
+
+    /// Whether the daemon holds the modes asked for, with holds of no
+    /// connection, rather than the tests reaching no system bus.
+    static HOLDS: AtomicBool = AtomicBool::new(false);
+    /// The cookies of the holds let go, in turn.
+    static RELEASED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+    /// Has the daemon hold every mode asked for, each with the cookie 7.
+    pub(in super::super) fn holds() {
+        HOLDS.store(true, Ordering::Relaxed);
+    }
+
+    /// The cookies of the holds let go so far.
+    pub(in super::super) fn released() -> Vec<u32> {
+        lock(&RELEASED).clone()
+    }
+
+    /// The hold the daemon gives, where [`holds`] has it hold.
+    pub(super) fn hold() -> Option<Held> {
+        HOLDS.load(Ordering::Relaxed).then_some(Held {
+            connection: None,
+            address: ADDRESSES[0],
+            cookie: 7,
+        })
+    }
+
+    /// The hold `cookie`, let go.
+    pub(super) fn release(cookie: u32) {
+        lock(&RELEASED).push(cookie);
     }
 
     /// The error a call answered with the error `name` and its `text`, as
