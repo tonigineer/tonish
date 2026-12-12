@@ -16,6 +16,14 @@ const VIDEO: &str = r#"return { widgets = { right = { "video", "clock" } } }"#;
 
 const LINK: &str = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
 
+/// As [`VIDEO`], with a login, so that the card shows the recommendations
+/// while nothing plays, and the fields of a Luau table `more`.
+fn feeding(more: &str) -> String {
+    format!(
+        r#"return {{ {more} video = {{ login = "firefox" }}, widgets = {{ right = {{ "video", "clock" }} }} }}"#
+    )
+}
+
 fn playing() -> video::Playing {
     match video::status() {
         Status::Playing(p) => p,
@@ -173,6 +181,88 @@ fn a_pinned_card_waiting_under_another_keeps_the_video_playing() {
     assert!(shell.content == Content::Widget("clock"));
     assert!(shell.shows(Content::Widget(NAME)));
     assert!(!playing().state.paused);
+}
+
+/// Counted by the loads of its feed, which without yt-dlp is due at every
+/// opening: not as the card folds shut after it closed, but as it opens
+/// again at once after; as the card moves to its place from the clock's;
+/// and not as the card is sent back to it before its panel has faded out,
+/// which never closed.
+#[test]
+fn a_widget_is_told_its_card_opened_once_per_opening_and_not_by_its_fold() {
+    stand_in::feed_answers(stand_in::FeedAnswer::NoYtDlp);
+    let mut shell = shell_on_dp1(&feeding(""));
+    click_on_bar(&mut shell, NAME);
+    play(&mut shell, 1.5);
+    assert_eq!(stand_in::loads(), 1);
+    click_on_bar(&mut shell, NAME);
+    assert!(!shell.shows(Content::Widget(NAME)));
+    play(&mut shell, 1.5);
+    assert_eq!(stand_in::loads(), 1, "as it folds");
+    click_on_bar(&mut shell, NAME);
+    play(&mut shell, 1.5);
+    assert_eq!(stand_in::loads(), 2, "opened again");
+    let id = shell.popup.as_ref().map(liquid::Card::id);
+    click_on_bar(&mut shell, "clock");
+    play(&mut shell, 1.5);
+    click_on_bar(&mut shell, NAME);
+    assert_eq!(shell.popup.as_ref().map(liquid::Card::id), id, "moved");
+    play(&mut shell, 1.5);
+    assert_eq!(stand_in::loads(), 3, "moved to its place");
+    click_on_bar(&mut shell, "clock");
+    click_on_bar(&mut shell, NAME);
+    assert_eq!(shell.content, Content::Widget(NAME));
+    assert_eq!(shell.leaving, None, "sent back");
+    play(&mut shell, 1.5);
+    assert_eq!(stand_in::loads(), 3, "sent back");
+}
+
+/// Not as the card closes, as it draws their rows while it folds, but
+/// once, as it has gone: folded, faded out of the card that moved to the
+/// clock's place, left on the way back there, or with the popup.
+#[test]
+fn the_thumbnails_go_once_the_card_has_gone_and_not_as_it_closes() {
+    let forgotten = video::thumbnails_forgotten;
+    let mut shell = shell_on_dp1(&feeding(""));
+    click_on_bar(&mut shell, NAME);
+    play(&mut shell, 1.5);
+    click_on_bar(&mut shell, NAME);
+    play(&mut shell, 0.1);
+    assert!(going(&shell));
+    assert_eq!(forgotten(), 0, "as it folds");
+    play(&mut shell, 1.5);
+    assert_eq!(forgotten(), 1, "folded");
+    click_on_bar(&mut shell, NAME);
+    play(&mut shell, 1.5);
+    click_on_bar(&mut shell, "clock");
+    assert_eq!(forgotten(), 1, "as it fades out");
+    play(&mut shell, 1.5);
+    assert_eq!(forgotten(), 2, "faded out");
+    click_on_bar(&mut shell, NAME);
+    click_on_bar(&mut shell, "clock");
+    assert_eq!(shell.content, Content::Widget("clock"));
+    assert_eq!(forgotten(), 3, "left on the way back");
+    play(&mut shell, 1.5);
+    click_on_bar(&mut shell, NAME);
+    play(&mut shell, 1.5);
+    shell.popup_closed(DP1);
+    assert_eq!(forgotten(), 4, "with the popup");
+}
+
+/// Made again with the settings, the widget is told of the card that
+/// shows its panel, as of an opening.
+#[test]
+fn a_widget_made_again_by_a_save_is_told_its_card_is_open() {
+    stand_in::feed_answers(stand_in::FeedAnswer::NoYtDlp);
+    let saved = Saved::new("video-made-again", &feeding(""));
+    let mut shell = saved.shell();
+    click_on_bar(&mut shell, NAME);
+    play(&mut shell, 1.5);
+    assert_eq!(stand_in::loads(), 1);
+    assert!(saved.save(&mut shell, &feeding("bar = { thickness = 30 },")));
+    assert!(shell.shows(Content::Widget(NAME)));
+    play(&mut shell, 1.5);
+    assert_eq!(stand_in::loads(), 2);
 }
 
 /// With the core let go, the pause holds the kept video, which the

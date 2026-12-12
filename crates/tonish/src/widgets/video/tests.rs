@@ -55,10 +55,12 @@ fn widget() -> Video {
     widget_with("")
 }
 
-/// With a login, so that its card shows the recommendations while nothing
-/// plays.
+/// With a login, its card opened, so that it shows the recommendations
+/// while nothing plays.
 fn feeding() -> Video {
-    widget_with(LOGIN)
+    let video = widget_with(LOGIN);
+    video.panel_opened();
+    video
 }
 
 /// The video's settings as shipped, but for `video.login`.
@@ -968,6 +970,7 @@ fn the_card_opening_loads_the_feed_only_after_ten_minutes() {
     shown(&video, 1.0, None);
     assert_eq!(loads(), 1, "the same opening");
     video.panel_closed();
+    video.panel_opened();
     shown(&video, 1.0, None);
     assert_eq!(loads(), 1, "opened again at once");
     let now = Zoned::now();
@@ -992,6 +995,24 @@ fn the_card_opening_loads_the_feed_only_after_ten_minutes() {
     };
     assert!(!loading.due(&now));
     assert!(Feed::Unloaded.due(&now) && Feed::NoYtDlp.due(&now));
+}
+
+/// The card drawn as it folds shut after it closed is no opening, and the
+/// next opening, however soon, loads a feed that is due, as one without
+/// yt-dlp always is.
+#[test]
+fn a_card_opened_again_after_its_fold_loads_a_feed_that_is_due() {
+    feed_answers(FeedAnswer::NoYtDlp);
+    let video = feeding();
+    shown(&video, 1.0, None);
+    assert_eq!(loads(), 1);
+    video.panel_closed();
+    shown(&video, 0.5, None);
+    shown(&video, 0.0, None);
+    assert_eq!(loads(), 1, "as it folds");
+    video.panel_opened();
+    shown(&video, 1.0, None);
+    assert_eq!(loads(), 2);
 }
 
 #[test]
@@ -1484,6 +1505,7 @@ fn without_yt_dlp_the_box_says_it_needs_it() {
     assert!(writes(&scene, "Recommended", TITLE_SIZE));
     feed_answers(FeedAnswer::Videos);
     video.panel_closed();
+    video.panel_opened();
     let scene = shown(&video, 1.0, None);
     assert_eq!(loads(), 2);
     assert!(!notes(&scene, "needs yt-dlp"));

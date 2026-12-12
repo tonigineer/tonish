@@ -254,9 +254,6 @@ pub struct Updater {
     terminal_app: String,
     page: Cell<Page>,
     turned: Turning<Page>,
-    /// Whether the panel chose its page since it opened, which it does
-    /// once, for the news where some is unread.
-    opened: Cell<bool>,
     /// The news item unfolded, by its place, and the one before, folding
     /// while it unfolds.
     article: Cell<Option<usize>>,
@@ -718,7 +715,6 @@ impl Updater {
             terminal_app: terminal_app.to_owned(),
             page: Cell::new(Page::Packages),
             turned: Turning::new(),
-            opened: Cell::new(false),
             article: Cell::new(None),
             unfolded: Cell::new(None),
             scrolls: Default::default(),
@@ -768,18 +764,6 @@ impl Updater {
 
     fn g(&self, v: f32) -> f32 {
         grown(self.size, v)
-    }
-
-    /// As it opens: the news where some is unread, else the packages.
-    fn choose_page(&self, u: &Updates) {
-        if !self.opened.replace(true) {
-            let page = if unread(u) > 0 {
-                Page::News
-            } else {
-                Page::Packages
-            };
-            self.page.set(page);
-        }
     }
 
     /// Leaves the page shown for `page`, sliding; the news shown are read
@@ -1094,7 +1078,6 @@ impl Updater {
         pen: &mut Pen,
     ) {
         let u = self.updates();
-        self.choose_page(&u);
         let t = term::term();
         let shows = t.is_some();
         if self.showed.replace(Some(shows)).is_some_and(|s| s != shows) {
@@ -1795,7 +1778,6 @@ impl Widget for Updater {
 
     fn panel_size(&self) -> (f32, f32) {
         let u = self.updates();
-        self.choose_page(&u);
         let (_, w, h) = self.layout(&u, term::term().as_ref());
         (self.g(w), self.g(h))
     }
@@ -1933,12 +1915,21 @@ impl Widget for Updater {
         true
     }
 
+    /// It opens on the news where some is unread, else on the packages.
+    fn panel_opened(&self) {
+        let page = if unread(&self.updates()) > 0 {
+            Page::News
+        } else {
+            Page::Packages
+        };
+        self.page.set(page);
+    }
+
     /// The news seen on the panel is read once it closes.
     fn panel_closed(&self) {
         if self.page.get() == Page::News {
             check::mark_read(&self.updates().news);
         }
-        self.opened.set(false);
         self.article.set(None);
         self.unfolded.set(None);
         self.turned.end();

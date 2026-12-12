@@ -331,6 +331,8 @@ impl Shell {
         self.leave_fullscreen();
         let from = self.content;
         let id = self.popup.as_ref().map(liquid::Card::id);
+        let bar = self.popup.as_ref().map(|p| p.spec.parent);
+        let mut skipped = false;
         match self.leaving.take().filter(|&(_, l)| Some(l) == id) {
             // Sent on before what it showed has faded out, it goes on fading
             // that out: the panel it was on its way to has yet to show. Sent
@@ -339,11 +341,15 @@ impl Shell {
                 if let Some(w) = self.panel_widget() {
                     w.panel_closed();
                 }
+                skipped = true;
                 self.leaving = Some(left).filter(|&(c, _)| c != content);
             }
             None => self.leaving = id.map(|id| (from, id)),
         }
         self.content = content;
+        if skipped && let Some(bar) = bar {
+            self.panel_has_gone(from, bar);
+        }
         self.panel_pointer = None;
         self.away = None;
         let Some(p) = &mut self.popup else {
@@ -377,6 +383,48 @@ impl Shell {
                 (self.monitors.get(&output)).and_then(|m| m.panel_widget(surface, name))
         {
             w.panel_closed();
+        }
+        if let Some(bar) = parent {
+            self.panel_has_gone(Content::Widget(name), bar);
+        }
+    }
+
+    /// `content`, which a card hanging from bar `bar` showed, shows there
+    /// no more: where it is a widget's panel that no other card shows,
+    /// folding or fading out included, its widget hears that it has gone.
+    fn panel_has_gone(&self, content: Content, bar: (OutputId, SurfaceId)) {
+        let Content::Widget(name) = content else {
+            return;
+        };
+        let shows = |p: &liquid::Card, c: Content| c == content && p.spec.parent == bar;
+        let leaving =
+            (self.leaving).is_some_and(|(c, id)| self.every().any(|p| p.id() == id && shows(p, c)));
+        if leaving || self.cards_showing().any(|(p, c)| shows(p, c)) {
+            return;
+        }
+        let (output, surface) = bar;
+        if let Some(w) = (self.monitors.get(&output)).and_then(|m| m.panel_widget(surface, name)) {
+            w.panel_gone();
+        }
+    }
+
+    /// The cards `dropped`, each with its id, what it showed and the bar it
+    /// hung from, have gone from the cards, and what they showed with them,
+    /// a panel one fading out as it moved among it.
+    pub(super) fn cards_dropped(
+        &mut self,
+        mut dropped: Vec<(u64, Content, (OutputId, SurfaceId))>,
+    ) {
+        if let Some((content, id)) = self.leaving
+            && let Some(&(_, _, bar)) = dropped.iter().find(|d| d.0 == id)
+        {
+            self.leaving = None;
+            dropped.push((id, content, bar));
+        }
+        for (i, &(_, content, bar)) in dropped.iter().enumerate() {
+            if !dropped[..i].iter().any(|d| (d.1, d.2) == (content, bar)) {
+                self.panel_has_gone(content, bar);
+            }
         }
     }
 
@@ -475,10 +523,24 @@ impl Shell {
             launcher::open(at.output, self.launcher_with(at.output));
         }
         // Its size and where it hangs as the widget has them now, which for
-        // the launcher are those of its field, opened.
+        // the launcher are those of its field, opened. It hears that it opens
+        // first, as the updates choose their page then, which sets the
+        // card's size, and so before the card it replaces closes, which
+        // waits until this one hangs. Sent back to it before its panel has
+        // faded out, the card goes back to a panel that never closed
+        // ([`Shell::move_to`]), and so does not open again; the same widget
+        // on another bar has a panel of its own.
+        let back = self.leaving.is_some_and(|(left, id)| {
+            left == Content::Widget(name)
+                && (self.popup.as_ref())
+                    .is_some_and(|p| p.id() == id && p.spec.parent == (at.output, at.surface))
+        });
         if let Some(m) = self.monitors.get(&at.output)
             && let Some(w) = m.panel_widget(at.surface, name)
         {
+            if !back {
+                w.panel_opened();
+            }
             size = w.panel_size();
             // The launcher's list hangs under the middle of the room its
             // field opens into, which only the bar knows.

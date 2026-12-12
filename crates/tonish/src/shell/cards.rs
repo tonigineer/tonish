@@ -230,6 +230,10 @@ impl Shell {
     /// Every card on monitor `output` goes, as when the engine closed its
     /// popup.
     pub(super) fn drop_cards(&mut self, output: OutputId) {
+        let dropped = (self.cards_showing())
+            .filter(|(p, _)| p.spec.parent.0 == output)
+            .map(|(p, content)| (p.id(), content, p.spec.parent))
+            .collect();
         self.others.retain(|o| o.card.spec.parent.0 != output);
         if self
             .popup
@@ -238,6 +242,7 @@ impl Shell {
         {
             self.popup = None;
         }
+        self.cards_dropped(dropped);
     }
 }
 

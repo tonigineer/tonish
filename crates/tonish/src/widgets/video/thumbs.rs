@@ -1,7 +1,7 @@
 //! The feed's thumbnails: after each load, one curl fetches those the
 //! cache folder lacks, and the folder keeps the feed's alone. The card
 //! draws each from a pixmap made once for it and the size it shows at,
-//! which all go as the card closes.
+//! which all go once the card has gone.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -158,7 +158,19 @@ pub(super) fn pixmap(id: &str, size: (usize, usize), round: f32) -> Option<Arc<P
     made
 }
 
-/// Lets go of every pixmap, as the card closes.
+/// Lets go of every pixmap, once the card has gone.
 pub(super) fn forget() {
+    #[cfg(test)]
+    FORGOTTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     lock(&PIXMAPS).clear();
+}
+
+/// How many times [`forget`] ran, for the tests, which make no pixmaps:
+/// they have no cache folder.
+#[cfg(test)]
+static FORGOTTEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(test)]
+pub(crate) fn forgotten() -> usize {
+    FORGOTTEN.load(std::sync::atomic::Ordering::Relaxed)
 }

@@ -355,6 +355,7 @@ fn the_count_takes_the_colour_its_setting_gives() {
 fn the_panel_opens_on_the_band_with_the_count() {
     checked(every_level());
     let w = updater();
+    w.panel_opened();
     let (_, icons) = drawn(|| draw(&w, None));
     let symbols: Vec<Symbol> = icons.iter().map(|d| d.symbol).collect();
     assert_eq!(symbols, [Symbol::Package, Symbol::Refresh]);
@@ -479,6 +480,32 @@ fn a_press_on_a_tab_slides_to_its_page() {
     assert_eq!(w.turned.now().0, Some(Page::News));
 }
 
+/// At every opening, however soon: the news where some is unread, else
+/// the packages. Drawn folding shut after it closed, it has not opened.
+#[test]
+fn the_panel_opens_on_the_news_whenever_some_is_unread() {
+    check::stand_in(Updates {
+        news: news(3),
+        ..Updates::default()
+    });
+    let w = updater();
+    w.panel_opened();
+    draw(&w, None);
+    assert_eq!(w.page.get(), Page::News);
+    w.panel_closed();
+    draw(&w, None);
+    w.panel_opened();
+    assert_eq!(w.page.get(), Page::Packages, "read as it closed");
+    w.panel_closed();
+    draw(&w, None);
+    check::stand_in(Updates {
+        news: news(4),
+        ..Updates::default()
+    });
+    w.panel_opened();
+    assert_eq!(w.page.get(), Page::News, "one more came");
+}
+
 /// With the news off, the panel is the packages alone, without tabs,
 /// under the line that holds Check and Update all the same, and the box
 /// has no dot, though news a check read for another bar is unread.
@@ -493,6 +520,7 @@ fn without_news_the_panel_has_no_news_page_and_the_box_no_dot() {
     };
     unread();
     let w = updater_with(|u| u.news = false);
+    w.panel_opened();
     draw(&w, None);
     assert_eq!(w.page.get(), Page::Packages, "not opened on the news");
     let hits = hits(&w);
@@ -631,6 +659,7 @@ fn the_news_scroll_a_notch_at_a_time_as_far_as_their_end() {
         ..Updates::default()
     });
     let w = updater();
+    w.panel_opened();
     draw(&w, None);
     assert_eq!(w.page.get(), Page::News, "opened on the news unread");
     let (content, view) = w.list_height(&check::updates(), Page::News);
@@ -663,6 +692,7 @@ fn each_page_keeps_its_own_scroll() {
         checking: false,
     });
     let w = updater();
+    w.panel_opened();
     draw(&w, None);
     let wheel = |steps: f32| w.scroll_panel(Point::new(0.0, 0.0), rect(), steps);
     let to = |page: Page| w.scroll(page).to.get();

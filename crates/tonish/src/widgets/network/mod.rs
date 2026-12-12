@@ -54,10 +54,6 @@ pub struct Network {
     /// The Wi-Fi signal in dBm after the picture on the bar, before the
     /// name.
     signal: bool,
-    /// Whether the panel asked the Wi-Fi cards to look for networks, and
-    /// the VPNs to be read again, since it opened, which it does once each
-    /// time.
-    opened: Cell<bool>,
     turned: Turning<Page>,
     /// The arcs the sonar lit at its last draw on the bar, `Some(None)` for
     /// a draw off Wi-Fi, and `None` before the first. A widget made again
@@ -120,7 +116,6 @@ impl Network {
             orientation: fit.orientation,
             label: settings.label && fit.orientation == Orientation::Horizontal,
             signal: settings.signal && fit.orientation == Orientation::Horizontal,
-            opened: Cell::new(false),
             turned: Turning::new(),
             lit: Cell::new(None),
             wave: Cell::new(None),
@@ -276,15 +271,6 @@ impl Widget for Network {
         pointer: Option<Point>,
         pen: &mut Pen,
     ) {
-        // The networks in reach, and a file downloaded since, or a change
-        // NetworkManager has not told of, looked for once each time it
-        // opens.
-        if !self.opened.replace(true) {
-            if let Some(n) = self.net() {
-                nm::rescan(&n);
-            }
-            vpn::opened();
-        }
         let mut s = Sheet::new(scene, pen, p0, self.size, fade).wide(WIDTH);
         let Some(seen) = self.seen() else {
             let why = match nm::net() {
@@ -350,10 +336,19 @@ impl Widget for Network {
         }
     }
 
+    /// The networks in reach, and a file downloaded since, or a change
+    /// NetworkManager has not told of, are looked for once each time it
+    /// opens.
+    fn panel_opened(&self) {
+        if let Some(n) = self.net() {
+            nm::rescan(&n);
+        }
+        vpn::opened();
+    }
+
     /// The page stays for the next time it opens; what was typed and
     /// scrolled on each goes.
     fn panel_closed(&self) {
-        self.opened.set(false);
         self.turned.end();
         connection::closed();
         vpn::closed();
@@ -438,26 +433,51 @@ mod tests {
     /// its radio is off, which NetworkManager refuses, or there is none.
     #[test]
     fn the_panel_opening_asks_wi_fi_to_scan_only_while_its_radio_is_on() {
-        let scans = |net: Net| {
+        let scanned = |net: Net| {
             read(net);
             vpn::tests::read(vpn::sample());
-            let w = network();
-            crate::testing::with_pen(|pen| {
-                w.draw_panel(&mut renderer::Scene::new(), panel(&w), 1.0, None, pen);
-            });
-            (nm::tests::acted().iter())
-                .filter(|a| a.last().map(String::as_str) == Some("rescan"))
-                .count()
+            network().panel_opened();
+            scans()
         };
-        assert_eq!(scans(nm::sample()), 1);
+        assert_eq!(scanned(nm::sample()), 1);
         let off = Net {
             radio: false,
             ..nm::sample()
         };
-        assert_eq!(scans(off), 0, "with the radio off");
+        assert_eq!(scanned(off), 0, "with the radio off");
         let mut wired = nm::sample();
         wired.devices.retain(|d| d.kind != nm::Kind::Wifi);
-        assert_eq!(scans(wired), 0, "without a Wi-Fi card");
+        assert_eq!(scanned(wired), 0, "without a Wi-Fi card");
+    }
+
+    /// The scans the Wi-Fi cards were asked for since this was last asked.
+    fn scans() -> usize {
+        (nm::tests::acted().iter())
+            .filter(|a| a.last().map(String::as_str) == Some("rescan"))
+            .count()
+    }
+
+    /// However soon it opens again, and not as it is drawn folding shut
+    /// after it closed.
+    #[test]
+    fn the_networks_are_looked_for_at_every_opening() {
+        read(nm::sample());
+        vpn::tests::read(vpn::sample());
+        let w = network();
+        let draw = |fade: f32| {
+            crate::testing::with_pen(|pen| {
+                w.draw_panel(&mut renderer::Scene::new(), panel(&w), fade, None, pen);
+            });
+        };
+        for _ in 0..2 {
+            w.panel_opened();
+            draw(1.0);
+            assert_eq!(scans(), 1);
+            w.panel_closed();
+            draw(0.5);
+            draw(0.0);
+            assert_eq!(scans(), 0, "as it folds");
+        }
     }
 
     #[test]

@@ -64,6 +64,8 @@ pub(crate) use player::{
     resumable, seek, slower, sound_only, speed, status, stop, toggle_pause, volume,
 };
 use player::{mute, seek_to, toggle_mute};
+#[cfg(test)]
+pub(crate) use thumbs::forgotten as thumbnails_forgotten;
 
 pub const NAME: &str = "video";
 
@@ -376,9 +378,10 @@ pub struct Video {
     /// `video`'s, which a video plays with, its login trimmed: it loads the
     /// recommendations, and empty shows none.
     settings: VideoSettings,
-    /// Set at the card's first draw with nothing playing since it opened,
-    /// which loads the recommendations, if they are due to.
-    opened: Cell<bool>,
+    /// Set as the card opens, and taken at its first draw with nothing
+    /// playing, which loads the recommendations, if they are due to: a video
+    /// stopped on the open card shows them too.
+    opening: Cell<bool>,
     /// How far the recommendations are scrolled.
     scroll: Scroll,
     /// The row under the pointer, at the last draw.
@@ -420,7 +423,7 @@ impl Video {
                 login: settings.login.trim().to_owned(),
                 ..settings.clone()
             },
-            opened: Cell::new(false),
+            opening: Cell::new(false),
             scroll: Scroll::default(),
             rested: Cell::new(None),
             drag: Cell::new(None),
@@ -1149,7 +1152,7 @@ impl Widget for Video {
     ) {
         let status = status();
         let feeds = self.feeds(&status);
-        if feeds && !self.opened.replace(true) {
+        if feeds && self.opening.take() {
             feed::opened(&self.settings);
         }
         let feed = feeds.then(feed::feed);
@@ -1360,20 +1363,29 @@ impl Widget for Video {
         self.scroll.glides() || fading
     }
 
+    fn panel_opened(&self) {
+        self.opening.set(true);
+    }
+
     /// A video filling its monitor goes back to the card. The shell pauses
     /// the video once no card shows it. The recommendations load again at
-    /// the next opening, if they are due to, from their top, and their
-    /// thumbnails' pixmaps go. The rows queued to be resolved ahead aren't.
+    /// the next opening, if they are due to, from their top. The rows
+    /// queued to be resolved ahead aren't.
     fn panel_closed(&self) {
         self.leave_fullscreen();
         self.drag.set(None);
         self.wheel.set(0.0);
         self.pressed_video.set(None);
-        self.opened.set(false);
+        self.opening.set(false);
         self.rested.set(None);
         self.scroll.reset();
-        thumbs::forget();
         ahead::card_closed();
+    }
+
+    /// The thumbnails' pixmaps go only now: the card draws its rows as it
+    /// folds, which would make them again.
+    fn panel_gone(&self) {
+        thumbs::forget();
     }
 
     /// The player's thread and the feed's tell the shell when what the card

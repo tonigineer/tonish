@@ -579,11 +579,16 @@ impl Shell {
             self.redraw_also(On::Surface(bar.0, bar.1));
         }
         let gone = |p: &liquid::Card| p.gone() && !keep.contains(&p.spec.parent);
+        let dropped = (self.cards_showing())
+            .filter(|(p, _)| gone(p))
+            .map(|(p, content)| (p.id(), content, p.spec.parent))
+            .collect();
         self.others.retain(|o| !gone(&o.card));
         if self.popup.as_ref().is_some_and(gone) {
             self.popup = None;
         }
         self.handing_back.retain(|(bar, _)| keep.contains(bar));
+        self.cards_dropped(dropped);
     }
 
     /// The theme the settings ask for, from the first monitor's: crossing

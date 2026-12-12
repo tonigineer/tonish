@@ -571,8 +571,22 @@ pub trait Widget {
     /// card closes or another card takes its place as the active one.
     fn leave_fullscreen(&self) {}
 
+    /// Its panel opens on a card, once at each opening, and before the
+    /// shell asks the size the card opens at, which what it does here may
+    /// change. A widget made again for new settings hears it too, where a
+    /// card shows its panel. The fold after [`Widget::panel_closed`] draws
+    /// its panel without opening it.
+    fn panel_opened(&self) {}
+
     /// Its panel closes, and what opened on it with it.
     fn panel_closed(&self) {}
+
+    /// The last card that showed its panel has gone: after the fold that
+    /// follows [`Widget::panel_closed`], with its popup, or once a card
+    /// that moved to another widget's place has faded its panel out.
+    /// Nothing draws its panel from now until it opens again, while the
+    /// fold still did.
+    fn panel_gone(&self) {}
 
     /// The left button goes up after a press on its panel, wherever the
     /// pointer is then, which ends a drag that press started.
