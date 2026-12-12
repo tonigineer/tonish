@@ -59,10 +59,12 @@ A test asks for the `desktop` fixture from `conftest.py` and gets a sway of its 
 
 The fixture is a `Desktop` from `harness.py`, with what tests need to look at tonish:
 - `workspaces()` for the room left to windows, and `wait_for_workspaces(rooms)` to wait until it is what the test expects;
-- `pixels()` for a screenshot, whose `at(x, y)` gives a pixel, so that a test that reads several points takes a single screenshot, and `at(x, y)` on the desktop for one pixel;
+- `pixels()` for a screenshot of the left monitor, whose `at(x, y)` gives a pixel, so that a test that reads several points takes a single screenshot: at scale 1, so that tests address logical pixels, or at another `scale`, such as the monitors' 2, for what lies between two logical pixels;
+- `at(x, y)` on the desktop for one pixel, and `covered(box, color)` for whether every pixel in a box, from its left and top to its right and bottom, shows a colour, for what draws differently from one machine to another, such as an icon from the icon theme. Both capture their pixels alone, with `pixels(box=...)`: scaling a whole monitor down to 1 takes grim 1.5 a fifth of a second on an idle machine, and a pixel a hundredth;
 - `wait_for_color(point, color)` to wait until a pixel shows a colour, `assert_color(point, color)` to check it at once, and `present=False` on either for a colour that must not show; a failure names the pixel it saw. `SURFACE` and `PRIMARY` are the built-in theme's colours, and `shaded(pixel, ground)` says whether a shadow darkens a pixel over `ground`, such as `LIGHT`, a window's colour light enough for a shadow to show on;
 - `logged()` for tonish's log, which has the engine at debug level, `wait_for_log(text)` to wait for a line in it, or with `count` for exactly that many, and `assert_not_logged(text, seconds)` to check that none comes;
-- `drew_lines()` for the draws in the log and `draws()` for their number, of every surface or of one, such as `draws("0")` for the bar, and `still()` for whether a surface, the popup unless another is named, draws nothing for 0.3 s, longer than any pause between two of its frames, with `wait_until_still()` to wait until it does;
+- `drew_lines()` for the draws in the log and `draws()` for their number, of every surface or of one, such as `draws("0")` for the bar, and `still()` for whether a surface, the popup unless another is named, draws nothing for 0.5 s, longer than any pause between two of its frames, with `wait_until_still()` to wait until it does;
+- `drawing(surface, since)` for the seconds from the first of a surface's draws after its `since`th to its last, how long an animation ran, which a count of its frames can't tell on a runner that draws fewer of them;
 - `configure(text)` to write the settings and wait until tonish has read them;
 - `hide_hud()` to hide the figures in the corner, which change with every run, for a test of how panels look;
 - `open_settings()` to open the settings' window with a right-click on the bar and wait until it is ready for a click or a key, with the GPU only once the GPU has started or failed: a window opened before moves to the GPU in a frame that can come long after it looked still;
@@ -80,8 +82,9 @@ The fixture is a `Desktop` from `harness.py`, with what tests need to look at to
 - `scroll(x, y, pixels, notches)` to move the pointer there and scroll down, or up for a negative amount, by a touchpad's `pixels` or a wheel's `notches`;
 - `move(x, y)` to move the pointer without a button, as a hand does: sway tells no surface of a warp;
 - `drag(points, seconds)` to press the left button at the first point, move through the others and let go at the last, with the virtual pointer's own motion: sway passes no motion on for its `seat - cursor` commands while a button is held;
-- `key(name, shift, control)` to press a key, such as `Escape`, or `f` with Control held, and let it go;
+- `key(name, shift, control)` to press a key, such as `Escape`, or `f` with Control held, and let it go, and `type(text)` to type text on a US layout, with Shift held for the characters that need it;
 - `holding_shift()`, a `with` block in which Shift is held without a key, as the compositor passes modifiers on, for what the pointer does meanwhile, such as Shift and the wheel;
+- `swaymsg(...)` for a sway command, such as `fullscreen enable`;
 - `bus_has(name)` for whether a name has an owner on the desktop's session bus.
 
 `Desktop(setup=...)` calls `setup` with the desktop before tonish starts, for what tonish should find as it starts, and the harness has four: `session_bus`, a D-Bus session bus of the desktop's own, which `dbus-daemon` runs, for the tray, the notifications or a stand-in of xdg-desktop-portal; `system_bus`, a bus of the desktop's own that `DBUS_SYSTEM_BUS_ADDRESS` names to tonish as the system's, for a stand-in of a system service, since without it tonish asks the machine's own; `hyprland`, Hyprland's two sockets and the variable that names them, enough for tonish to follow it, every request answered with an empty list; and `stand_in(desktop, name, script)`, a shell script first on tonish's `PATH` in place of a program, such as an `nmcli monitor` that needs no NetworkManager.
@@ -110,13 +113,16 @@ Arguments to `just desktop` go to pytest:
 just desktop                                # every test but those on this machine's GPU
 just desktop -k redraw                      # those whose name contains "redraw"
 just desktop --lf                           # those that failed last time
+just desktop -n auto                        # a test at a time on each core
 just desktop -m hardware                    # the tests on this machine's GPU
-just desktop -m "not local and not hardware"  # what CI runs
+just desktop -n auto -m "not local and not hardware"  # what CI runs
 ```
+
+`-n` comes from pytest-xdist. Each test has a sway of its own, so the tests can run side by side. Leave it out with `-m hardware`, so that the timing tests measure drawing alone.
 
 When a test fails, the report ends with the last 20 lines of tonish's log for every desktop that still runs, and a screenshot of each is saved as `tests/desktop/out/<test>.png`, or `<test>-<n>.png` when the test has several.
 
-pytest and ruff come through [uv](https://docs.astral.sh/uv/), at the versions in `uv.lock`, both on your machine and in CI. `pyproject.toml` holds their settings.
+pytest, pytest-xdist and ruff come through [uv](https://docs.astral.sh/uv/), at the versions in `uv.lock`, both on your machine and in CI. `pyproject.toml` holds their settings.
 
 ## Pull requests
 
@@ -126,5 +132,6 @@ A pull request into `main` runs these jobs. The others wait for "Version raised"
 |---|---|
 | Version raised | The version is newer than on `main`, except for branches named `fix/*`. |
 | Lint | Formatting, clippy and ruff, and that the API documentation and this book build. |
-| Build | That `Cargo.lock` is up to date, the tests, then the release build, packaged as it would be released. |
-| Desktop | The general desktop tests, in an Arch Linux container with Mesa, a monospace font, foot and the system's Python with PyGObject, with the packaged binary. When they fail, the screenshots are kept as the `desktop-screenshots` artifact. |
+| Test | That `Cargo.lock` is up to date, then the unit tests and the doctests. |
+| Build | The release build, packaged as it would be released. |
+| Desktop | The general desktop tests, in an Arch Linux container with Mesa, a monospace font, foot and the system's Python with PyGObject, with the packaged binary, a test at a time on each core. It starts once Build has packaged the binary, while Test may still run. When they fail, the screenshots are kept as the `desktop-screenshots` artifact. |
