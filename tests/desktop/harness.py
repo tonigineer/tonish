@@ -38,8 +38,8 @@ OUTLINE = (0x3A, 0x3E, 0x48)
 SETTINGS = "tonish-settings"
 
 SWAY = """\
-output HEADLESS-2 mode 3840x2160@60Hz scale 2 position 0 0
-output HEADLESS-1 mode 3840x2160@60Hz scale 2 position 1920 0
+output HEADLESS-2 mode 3840x2160@{refresh}Hz scale 2 position 0 0
+output HEADLESS-1 mode 3840x2160@{refresh}Hz scale 2 position 1920 0
 default_border none
 xwayland disable
 exec sh -c 'printf %s "$WAYLAND_DISPLAY" > {dir}/display'
@@ -330,14 +330,16 @@ class Pixels:
 
 
 class Desktop:
-    def __init__(self, *args, hardware=False, program=TONISH, setup=None):
+    def __init__(self, *args, hardware=False, program=TONISH, setup=None, refresh=60):
         """`args` go to tonish, such as `--disable-gpu`. With `hardware`,
         sway composites on this machine's GPU, which makes tonish draw on it
         too: EGL takes the GPU only from a compositor that shares buffers on
         it, and Mesa's software renderer otherwise. `program` is the tonish
         to run, a copy for a test that installs over it. `setup` is called
         with the desktop before tonish starts, for what tonish finds as it
-        starts, such as `session_bus` or `stand_in`."""
+        starts, such as `session_bus` or `stand_in`. `refresh` is the frames
+        a second both monitors show, fewer for a test that tells draws paced
+        by the frames from draws as fast as the machine can make them."""
         self.program = program
         self.gpu = "--disable-gpu" not in args
         self.dir = Path(tempfile.mkdtemp(prefix="tonish-test-"))
@@ -364,7 +366,7 @@ class Desktop:
             XDG_CONFIG_HOME=str(home / ".config"),
             XDG_RUNTIME_DIR=str(run),
         )
-        (self.dir / "sway.conf").write_text(SWAY.format(dir=self.dir))
+        (self.dir / "sway.conf").write_text(SWAY.format(dir=self.dir, refresh=refresh))
         # sway refuses NVIDIA's driver unless told otherwise, and ignores
         # the flag on any other.
         gpu = ["--unsupported-gpu"] if hardware else []
