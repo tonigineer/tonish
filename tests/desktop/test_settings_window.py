@@ -379,10 +379,10 @@ def test_the_window_resized_lays_out_again(desktop):
     # Floating, 600 wide: narrower than 640, the sidebar folds, and the
     # page runs from the window's margin to 586. Mode, the first row, has
     # its third segment, Dark, 502 to 572 across there, where the wider
-    # window had the row's empty middle. Each size waits
-    # for the one before to be drawn: sway reads a floating window's frame
-    # at its old size as the window resizing itself, kitty's as much as
-    # tonish's, and drops the size it was asked for meanwhile.
+    # window had the row's empty middle. Each size waits for the one before
+    # to be drawn: sway reads a floating window's frame at its old size as
+    # the window resizing itself, kitty's as much as tonish's, and drops
+    # the size it was asked for meanwhile.
     seen = len(desktop.logged())
     desktop.swaymsg(WINDOW, "floating", "enable")
     desktop.settings_sized(980, 700, seen)
@@ -824,8 +824,8 @@ def test_sweeping_the_list_of_fonts_gives_its_memory_back(desktops):
         time.sleep(0.1)
     # Closed with the list open, the window draws no frame without it, and
     # the faces are let go and the memory trimmed all the same, to within
-    # 4 MiB: in an arena of the `fonts` threads' own, which `engine::trim`
-    # can't shrink, the faces read there would keep 5 to 33 MiB.
+    # 4 MiB: without `engine::one_arena`, the faces read on the `fonts`
+    # threads would keep 5 to 33 MiB in arenas of their own.
     assert desktop.msg("settings", "close") == ""
     desktop.wait_for_log("settings closed", count=2)
     time.sleep(1.0)

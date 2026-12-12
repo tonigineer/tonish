@@ -1,9 +1,12 @@
-//! Which EGL vendors libglvnd loads. It loads every vendor it finds, each
-//! with its libraries, though only the one of the GPU the compositor runs
-//! on draws: on a machine whose GPUs all run NVIDIA's driver, Mesa's vendor
-//! brings LLVM and its own drivers, about 95 MB of a process's memory that
-//! nothing uses. libglvnd reads `__EGL_VENDOR_LIBRARY_FILENAMES` as it
-//! loads its vendors, the first time EGL is used, and loads only those.
+//! The memory a process would hold without using it: the EGL vendors that
+//! libglvnd loads, and what glibc keeps of what the process frees.
+//!
+//! libglvnd loads every vendor it finds, each with its libraries, though
+//! only the one of the GPU the compositor runs on draws: on a machine whose
+//! GPUs all run NVIDIA's driver, Mesa's vendor brings LLVM and its own
+//! drivers, about 95 MB of a process's memory that nothing uses. libglvnd
+//! reads `__EGL_VENDOR_LIBRARY_FILENAMES` as it loads its vendors, the
+//! first time EGL is used, and loads only those.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -112,10 +115,11 @@ fn chosen(drivers: &[String], files: &[(PathBuf, String)]) -> Option<Vec<PathBuf
 }
 
 /// Hands the memory freed since back to the system. glibc keeps freed
-/// memory for later, which what compiling the shaders took, and a frame as
-/// large as the monitor, freed as a card closes, never are; nor is what a
-/// GPU's driver or NVML held, once they are let go. It reaches what other
-/// threads freed only once [`one_arena`] has run.
+/// memory for the process to allocate again, and some of it never is: what
+/// compiling the shaders took, a frame as large as the monitor, freed as a
+/// card closes, and what a GPU's driver or NVML held, once they are let go.
+/// Without [`one_arena`], it leaves the free top of every arena a thread
+/// has to itself.
 pub fn trim() {
     #[cfg(target_env = "gnu")]
     {
@@ -130,16 +134,23 @@ pub fn trim() {
 
 /// Has every thread allocate from glibc's main arena, the only one whose
 /// free top [`trim`] gives back: `malloc_trim` hands back the free chunks
-/// of a thread's arena but never its top (`mtrim` in glibc's `malloc.c`),
-/// and free() shrinks that top only from the trim threshold up, which
-/// glibc raises to twice the largest mapped allocation freed. The faces
-/// the `fonts` threads read kept 5 to 33 MiB there after a sweep down the
-/// settings' list of fonts. Threads then share the main arena's lock for
-/// what their own caches don't hold, which drew the settings on the CPU,
-/// and the bars on an RTX 4090 (`just bench-desktop`), as fast. Fixing the
-/// trim threshold instead would fix the threshold for mapping too, at 128
-/// KiB, and map every allocation from there up on its own. A thread keeps
-/// the arena it has, so this runs before any thread starts.
+/// of a thread's own arena but never its top (`mtrim` in glibc's
+/// `malloc.c`), and `free` shrinks that top only from the trim threshold
+/// up, which glibc raises to twice the largest mapped allocation freed. In
+/// tonish, 5 to 33 MiB of the faces read on the threads that load its fonts
+/// stayed there after a sweep down the settings' list of fonts.
+///
+/// A thread keeps the arena it has, so call it before the process starts a
+/// thread.
+///
+/// The threads then share the main arena's lock for what their own caches
+/// don't hold. tonish's settings, drawn on the CPU, took a median of 11.49
+/// ms a draw without it and 11.50 ms with it, over about 1,500 draws each,
+/// on an i9-13900K on 12 December 2026, and its bars, drawn on an RTX 4090
+/// and timed with `just bench-desktop`, showed no difference beyond the
+/// noise. Fixing the trim threshold instead would fix the threshold for
+/// mapping too, at 128 KiB, and map every allocation from there up on its
+/// own.
 pub fn one_arena() {
     #[cfg(target_env = "gnu")]
     {

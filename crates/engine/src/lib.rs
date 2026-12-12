@@ -74,9 +74,9 @@ pub use app::{
     Scroll, Side, SurfaceId, SurfaceSpec, WindowMode, WindowSpec,
 };
 pub use gles::{leave, left_the_gpu_behind};
+pub use nudge::nudge;
 // Re-exported, so that a shell builds its surfaces and scenes with exactly
 // the versions the engine was built against.
-pub use nudge::nudge;
 pub use renderer;
 pub use smithay_client_toolkit::shell::wlr_layer::Anchor;
 pub use vendor::{choose_vendor, chosen_vendor, one_arena, trim};
