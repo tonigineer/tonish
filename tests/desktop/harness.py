@@ -69,6 +69,9 @@ def wait_for(cond, seconds=3.0, step=0.02):
     return bool(cond())
 
 
+# ── Wayland clients ───────────────────────────────────────────────────────────
+
+
 def u32(*values):
     return struct.pack(f"<{len(values)}I", *values)
 
@@ -314,6 +317,9 @@ class IdleNotification(Client):
         return told
 
 
+# ── The desktop ───────────────────────────────────────────────────────────────
+
+
 @dataclasses.dataclass(frozen=True)
 class Pixels:
     """A screenshot, so that a test that reads several points takes one, and
@@ -396,9 +402,6 @@ class Desktop:
         # Open for as long as tonish runs, which outlives any `with` here;
         # close() closes it.
         self.log = open(self.dir / "tonish.log", "w")  # noqa: SIM115
-        # The engine at debug, so that tests can count draws and a failure
-        # shows them, unless TONISH_LOG asks for another level, such as
-        # engine=trace for every pointer motion.
         # On sway's software renderer, EGL can only be Mesa's, which tonish
         # would otherwise leave out on a machine whose GPUs are all NVIDIA's.
         vendors = {}
@@ -411,6 +414,9 @@ class Desktop:
             [str(program), *args],
             env=dict(
                 self.env,
+                # The engine at debug, so that tests can count draws and a
+                # failure shows them, unless TONISH_LOG asks for another
+                # level, such as engine=trace for every pointer motion.
                 TONISH_LOG=os.environ.get("TONISH_LOG", "engine=debug,info"),
                 **vendors,
             ),
