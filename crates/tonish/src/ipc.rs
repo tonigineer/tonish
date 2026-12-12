@@ -295,7 +295,7 @@ pub enum VideoAction {
     Show,
     /// Open its card, below it on the bar of the monitor the pointer was last on, or below the middle of the focused monitor's bar where no bar holds it
     Open,
-    /// Close its card, which leaves the sound playing
+    /// Close its card, which pauses the video until the card opens again
     Close,
     /// Open its card, or close it if it is open
     Toggle,
@@ -303,9 +303,9 @@ pub enum VideoAction {
     Play,
     /// Pause it
     Pause,
-    /// Resume it, or play it again from the start once it has ended
+    /// Resume it, opening its card, or play it again from the start once it has ended
     Resume,
-    /// Stop it, sound and all
+    /// Stop it, sound and all, and forget it, so that tonish started again does not bring it back
     Stop,
     /// Seek WHAT seconds on, or back with a minus, as -10, and print the time it seeks to
     Seek,
@@ -313,6 +313,8 @@ pub enum VideoAction {
     Volume,
     /// Play it at WHAT times its own speed, 0.25 to 3, or a step faster or slower, and print the speed
     Speed,
+    /// Fill the card's monitor with the video, over every window and the bar, or go back to the card, and print which: fullscreen or card
+    Fullscreen,
     /// Load your YouTube recommendations again, which the card shows with nothing playing; video.login names the browser they load with
     Refresh,
 }
@@ -954,6 +956,7 @@ mod tests {
             ("video seek", VideoAction::Seek),
             ("video volume", VideoAction::Volume),
             ("video speed", VideoAction::Speed),
+            ("video fullscreen", VideoAction::Fullscreen),
         ] {
             assert_eq!(Message::parse(text), Some(video(action, &[])), "{text}");
             assert_eq!(video(action, &[]).line(), text);

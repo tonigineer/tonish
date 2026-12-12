@@ -1,19 +1,28 @@
 //! The player the tests play with, which needs no libmpv: a link plays at
-//! once as a made-up video 6:05 long, 1:42 in, and its painter clears its
-//! inlay to one colour. And the feed they load, which needs no yt-dlp: a
-//! load comes back at once, with made-up videos.
+//! once as a made-up video 6:05 long, 1:42 in, or where the record of what
+//! was watched or the current video has it start, and its painter clears
+//! its inlay to one colour. A test may have a load without the login fail
+//! as yt-dlp would, which the player loads again with it where yt-dlp's
+//! words ask for it. And the feed they load, which needs no yt-dlp: a load
+//! comes back at once, with made-up videos; and their resolves ahead, which
+//! answer with the made-up video once the test lets them, and fail without
+//! the login as a load does, with their shims and pipes in a folder the
+//! test gives.
 
 use std::ffi::{CStr, c_float, c_uint, c_void};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use engine::renderer::InlayId;
 use engine::{Gl, Wake};
 
+use super::current::{self, Current};
 use super::feed::{Entry, Failure};
+use super::login::{self, Asked};
 use super::mpv::Told;
-use super::player::{self, Playing, State, Status};
-use crate::config::VideoSettings;
+use super::player::{self, Playing, State, Status, Way};
 use crate::sync::lock;
 
 /// The made-up video's title, length and time, in seconds.
@@ -33,21 +42,75 @@ pub(crate) fn without_mpv() {
     NO_MPV.store(true, Ordering::Relaxed);
 }
 
-/// Plays `link` as the made-up video, at the volume `settings` start it
-/// at. Always true: under test, nothing plays with libmpv.
-pub(super) fn play(link: &str, settings: &VideoSettings) -> bool {
+/// What a load without the login fails with, as yt-dlp's stderr, once a
+/// test has it fail.
+static FAILS: Mutex<Option<String>> = Mutex::new(None);
+
+/// The ways the links loaded, in order, a load again with the login its
+/// own.
+static WAYS: Mutex<Vec<Way>> = Mutex::new(Vec::new());
+
+/// What mpv says of a link whose yt-dlp failed.
+pub(crate) const LOAD_FAILED: &str = "loading failed";
+
+/// Every load without the login from now on fails, yt-dlp saying
+/// `stderr`, as a resolve ahead does.
+pub(crate) fn fails_without_login(stderr: &str) {
+    *lock(&FAILS) = Some(stderr.to_owned());
+}
+
+/// The ways the links loaded, in order.
+pub(super) fn ways() -> Vec<Way> {
+    lock(&WAYS).clone()
+}
+
+/// Plays `current` as the made-up video, as it says: from where a load
+/// would ask mpv to start it, or else [`POSITION`], paused or not, at its
+/// volume, mute and speed. Loaded the `way` given, without the login it
+/// fails as [`fails_without_login`] has it, unless yt-dlp's words ask for
+/// the login and the way holds it back for a retry: then it loads again
+/// with it, as the player does. Always true: under test, nothing plays with
+/// libmpv.
+pub(super) fn play(current: &Current, way: &Way) -> bool {
+    lock(&WAYS).push(way.clone());
     if NO_MPV.load(Ordering::Relaxed) {
         player::stand_in_status(Status::NoMpv);
         return true;
     }
+    let fails = lock(&FAILS).clone().filter(|_| way.cookies.is_none());
+    if let Some(stderr) = fails {
+        match (login::heard(&stderr), &way.retry) {
+            (Asked::Login | Asked::Bot, Some(cookies)) => lock(&WAYS).push(Way {
+                cookies: Some(cookies.clone()),
+                retry: None,
+                shim: way.shim.clone(),
+            }),
+            _ => {
+                current::forget();
+                player::stand_in_status(Status::Playing(Playing {
+                    id: InlayId::new(),
+                    state: State {
+                        link: current.link.clone(),
+                        error: Some(LOAD_FAILED.to_owned()),
+                        ..State::default()
+                    },
+                    sound_only: false,
+                }));
+                return true;
+            }
+        }
+    }
     player::stand_in_status(Status::Playing(Playing {
         id: InlayId::new(),
         state: State {
-            link: link.to_owned(),
+            link: current.link.clone(),
             title: Some(TITLE.to_owned()),
             length: Some(LENGTH),
-            position: POSITION,
-            volume: f64::from(settings.volume),
+            position: current.position.unwrap_or(POSITION),
+            paused: current.paused,
+            volume: current.volume,
+            muted: current.muted,
+            speed: current.speed,
             ..State::default()
         },
         sound_only: false,
@@ -259,5 +322,62 @@ pub(super) fn load_feed() -> Option<Result<Vec<Entry>, Failure>> {
         FeedAnswer::Nothing => Ok(Vec::new()),
         FeedAnswer::Fails => Err(Failure::Said(FAILURE.into())),
         FeedAnswer::NoYtDlp => Err(Failure::Missing("No such file or directory".into())),
+    })
+}
+
+/// The folder the shims and pipes of resolves ahead go into, once a test
+/// gives one: without, nothing is resolved.
+static AHEAD_FOLDER: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// Set, a resolve waits until it is cleared.
+static HELD: AtomicBool = AtomicBool::new(false);
+/// The links resolved ahead, in the order their resolves ran, and whether
+/// each took the login.
+static RESOLVED: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
+
+/// What the made-up answer made with the login holds of the browser's
+/// cookies, as yt-dlp's does, which no file may hold.
+pub(crate) const COOKIES: &str = "made-up login cookies";
+
+/// The shims and pipes of resolves ahead go into `folder` from now on.
+pub(crate) fn resolve_into(folder: &Path) {
+    *lock(&AHEAD_FOLDER) = Some(folder.to_owned());
+}
+
+pub(super) fn ahead_folder() -> Option<PathBuf> {
+    lock(&AHEAD_FOLDER).clone()
+}
+
+/// Every resolve from now on waits until `held` is false again, as one
+/// that runs a while.
+pub(crate) fn hold_resolves(held: bool) {
+    HELD.store(held, Ordering::Relaxed);
+}
+
+/// The links resolved ahead, in the order their resolves ran, those that
+/// wait included, and whether each took the login.
+pub(crate) fn resolved() -> Vec<(String, bool)> {
+    lock(&RESOLVED).clone()
+}
+
+/// A resolve of `link` ahead, `with_login` or not, as yt-dlp would answer
+/// once [`hold_resolves`] lets it: the made-up video, with [`COOKIES`] where
+/// it took the login, or without the login, the stderr a load without it
+/// fails with ([`fails_without_login`]). Always some: under test, nothing
+/// runs yt-dlp.
+pub(super) fn resolve(link: &str, with_login: bool) -> Option<Result<Vec<u8>, String>> {
+    lock(&RESOLVED).push((link.to_owned(), with_login));
+    while HELD.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let fails = lock(&FAILS).clone().filter(|_| !with_login);
+    Some(match (fails, with_login) {
+        (Some(stderr), _) => Err(stderr),
+        (None, false) => {
+            Ok(format!(r#"{{"webpage_url": "{link}", "title": "{TITLE}"}}"#).into_bytes())
+        }
+        (None, true) => Ok(format!(
+            r#"{{"webpage_url": "{link}", "title": "{TITLE}", "cookies": "{COOKIES}"}}"#
+        )
+        .into_bytes()),
     })
 }

@@ -1,8 +1,9 @@
 //! Your YouTube recommendations, which the card shows with nothing playing:
 //! yt-dlp's `:ytrec` feed, read with the login of the browser `video.login`
-//! names. A load runs on a thread of its own, which fetches the thumbnails
-//! after it and then ends: as the card opens, if the last load is older
-//! than [`EVERY`], and on refresh, never by itself.
+//! names. A load runs on a thread of its own, which has the first rows
+//! resolved ahead and fetches the thumbnails after it, and then ends: as
+//! the card opens, if the last load is older than [`EVERY`], and on
+//! refresh, never by itself.
 
 use std::io;
 use std::process::Command;
@@ -13,13 +14,14 @@ use jiff::{SignedDuration, Zoned};
 use serde::Deserialize;
 use tracing::{info, warn};
 
-use super::thumbs;
+use super::{ahead, thumbs};
 use crate::children;
+use crate::config::VideoSettings;
 use crate::sync::lock;
 
-/// How many videos a load asks for: the first page of the feed, which
-/// came back whole in 2.1 s when measured.
-const COUNT: usize = 30;
+/// How many videos a load asks for: about 30 remain once those finished
+/// are left out, which is what the first page of the feed brought.
+const COUNT: usize = 50;
 
 /// How old the last load may be before the card's opening loads again:
 /// opened and closed a few times, the card shows what it has rather than
@@ -28,7 +30,7 @@ const EVERY: SignedDuration = SignedDuration::from_mins(10);
 
 /// How long yt-dlp may take before it is ended, as where YouTube doesn't
 /// answer.
-const LIMIT: Duration = Duration::from_secs(30);
+pub(super) const LIMIT: Duration = Duration::from_secs(30);
 
 /// A video in the feed.
 #[derive(Clone, Debug, PartialEq)]
@@ -222,25 +224,37 @@ pub(super) fn said(errors: &[u8]) -> Option<String> {
     Some(line.trim_start_matches("ERROR:").trim().to_owned())
 }
 
-/// The card opened with nothing playing: the feed loads with `login`, if
-/// it is due to.
-pub(crate) fn opened(login: &str) {
-    if !login.trim().is_empty() && lock(&FEED).due(&Zoned::now()) {
-        load(login);
+/// The card opened with nothing playing: the feed loads with `video.login`
+/// of the video's `settings`, if it is due to, or else its first rows are
+/// resolved ahead, those that aren't, as the load's would be.
+pub(crate) fn opened(settings: &VideoSettings) {
+    if settings.login.trim().is_empty() {
+        return;
+    }
+    let feed = lock(&FEED);
+    if feed.due(&Zoned::now()) {
+        drop(feed);
+        return load(settings);
+    }
+    let shown = feed.loaded().map(|l| Arc::clone(&l.entries));
+    drop(feed);
+    if let Some(entries) = shown {
+        ahead::queue(&entries, settings);
     }
 }
 
-/// Loads the feed with `login` whatever its age, unless a load runs.
-/// False without a login, where nothing loads.
-pub(crate) fn refresh(login: &str) -> bool {
-    if login.trim().is_empty() {
+/// Loads the feed with `video.login` of the video's `settings` whatever
+/// its age, unless a load runs. False without a login, where nothing
+/// loads.
+pub(crate) fn refresh(settings: &VideoSettings) -> bool {
+    if settings.login.trim().is_empty() {
         return false;
     }
-    load(login);
+    load(settings);
     true
 }
 
-fn load(login: &str) {
+fn load(settings: &VideoSettings) {
     {
         let mut feed = lock(&FEED);
         if matches!(*feed, Feed::Loading { .. }) {
@@ -252,16 +266,19 @@ fn load(login: &str) {
     super::tell();
     #[cfg(test)]
     if let Some(loaded) = super::stand_in::load_feed() {
-        ended(loaded, Duration::ZERO);
+        if let Some(entries) = ended(loaded, Duration::ZERO) {
+            ahead::queue(&entries, settings);
+        }
         return;
     }
-    let login = login.to_owned();
+    let settings = settings.clone();
     let started = std::thread::Builder::new()
         .name("video feed".into())
         .spawn(move || {
             let started = Instant::now();
-            let loaded = run(&login);
+            let loaded = run(&settings.login);
             if let Some(entries) = ended(loaded, started.elapsed()) {
+                ahead::queue(&entries, &settings);
                 thumbs::fetch(&entries);
                 super::tell();
             }

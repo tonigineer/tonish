@@ -3,6 +3,8 @@
 //! questions about the video's inlay. Every link plays with the stand-in,
 //! which needs no libmpv.
 
+use std::time::Duration;
+
 use engine::Key;
 use engine::renderer::InlayId;
 
@@ -88,22 +90,203 @@ fn pause_resume_and_stop_reach_the_player() {
     assert_eq!(cut_out(&mut shell), []);
 }
 
-/// The sound plays on, and the card opened again cuts the video out where
-/// it is.
+/// Sound and all, however it closes: a message, Escape or its widget on
+/// the bar; and the same video, still loaded, plays on as it opens again,
+/// cut out where it is.
 #[test]
-fn closing_the_card_leaves_the_video_playing() {
+fn closing_the_card_pauses_the_video_and_opening_it_plays_on() {
     let mut shell = shell_on_dp1(VIDEO);
     shell.message(&format!("video play {LINK}"));
     let id = playing().id;
     assert_eq!(cut_out(&mut shell), [id]);
     assert_eq!(shell.message("video close").text, "ok");
     play(&mut shell, 1.5);
+    shell.to_redraw();
     assert!(!shell.shows(Content::Widget(NAME)));
     assert_eq!(playing().id, id);
-    assert!(!playing().state.paused);
+    assert!(playing().state.paused);
     shell.message("video toggle");
     assert!(shell.shows(Content::Widget(NAME)));
+    assert!(!playing().state.paused);
     assert_eq!(cut_out(&mut shell), [id]);
+    shell.key(POPUP, Key::Escape);
+    shell.to_redraw();
+    assert!(playing().state.paused);
+    click_on_bar(&mut shell, NAME);
+    shell.to_redraw();
+    assert!(shell.shows(Content::Widget(NAME)) && !playing().state.paused);
+    play(&mut shell, 1.5);
+    click_on_bar(&mut shell, NAME);
+    shell.to_redraw();
+    assert!(!shell.shows(Content::Widget(NAME)) && playing().state.paused);
+    assert_eq!(playing().id, id);
+}
+
+/// It was the user's pause, not the closing's.
+#[test]
+fn a_video_paused_when_the_card_closed_stays_paused_at_the_opening() {
+    let mut shell = shell_on_dp1(VIDEO);
+    shell.message(&format!("video play {LINK}"));
+    shell.message("video pause");
+    shell.message("video close");
+    shell.to_redraw();
+    shell.message("video open");
+    assert!(shell.shows(Content::Widget(NAME)));
+    assert!(playing().state.paused);
+}
+
+/// The closing paused it, then a message did: the user's pause, which it
+/// keeps at the opening, and after tonish started again.
+#[test]
+fn a_pause_while_the_card_is_closed_keeps_it_paused_at_the_opening() {
+    let mut shell = shell_on_dp1(VIDEO);
+    shell.message(&format!("video play {LINK}"));
+    shell.message("video close");
+    shell.to_redraw();
+    assert_eq!(shell.message("video pause").text, "ok");
+    shell.message("video open");
+    assert!(playing().state.paused);
+    shell.message("video close");
+    shell.to_redraw();
+    video::let_go();
+    shell.message("video open");
+    assert_eq!(playing().state.link, LINK);
+    assert!(playing().state.paused);
+}
+
+/// A pinned card waiting under another card still shows the video, which
+/// plays on.
+#[test]
+fn a_pinned_card_waiting_under_another_keeps_the_video_playing() {
+    let mut shell = shell_on_dp1(
+        r#"return { frame = { width = 8 }, widgets = { right = { "video", "clock" } } }"#,
+    );
+    click_on_bar(&mut shell, NAME);
+    shell.message(&format!("video play {LINK}"));
+    play(&mut shell, 1.5);
+    let grip = grip(&shell);
+    pin(&mut shell, grip);
+    assert!(shell.popup.as_ref().is_some_and(liquid::Card::pinned));
+    click_on_bar(&mut shell, "clock");
+    play(&mut shell, 1.5);
+    shell.to_redraw();
+    assert!(shell.content == Content::Widget("clock"));
+    assert!(shell.shows(Content::Widget(NAME)));
+    assert!(!playing().state.paused);
+}
+
+/// With the core let go, the pause holds the kept video, which the
+/// opening loads.
+#[test]
+fn a_pause_after_the_core_was_let_go_keeps_it_paused_at_the_opening() {
+    let mut shell = shell_on_dp1(VIDEO);
+    shell.message(&format!("video play {LINK}"));
+    shell.message("video close");
+    shell.to_redraw();
+    video::let_go();
+    assert_eq!(video::status(), Status::Idle);
+    shell.message("video pause");
+    shell.message("video open");
+    assert_eq!(playing().state.link, LINK);
+    assert!(playing().state.paused);
+}
+
+/// They change the paused video, which waits for the card.
+#[test]
+fn a_seek_a_volume_or_a_speed_while_the_card_is_closed_plays_nothing() {
+    let mut shell = shell_on_dp1(VIDEO);
+    shell.message(&format!("video play {LINK}"));
+    shell.message("video close");
+    shell.to_redraw();
+    assert_eq!(shell.message("video seek +10").text, "1:52 / 6:05");
+    assert_eq!(shell.message("video volume 40").text, "40%");
+    assert_eq!(shell.message("video speed 1.5").text, "1.5×");
+    shell.key(POPUP, Key::Char('m'));
+    shell.to_redraw();
+    assert!(!shell.shows(Content::Widget(NAME)));
+    let state = playing().state;
+    assert!(state.paused);
+    assert_eq!(
+        (state.position, state.volume, state.speed),
+        (stand_in::POSITION + 10.0, 40.0, 1.5)
+    );
+}
+
+/// `video resume` opens it where something would play, the loaded video
+/// or the one kept; and nothing where nothing would.
+#[test]
+fn a_message_that_would_play_while_the_card_is_closed_opens_it() {
+    let mut shell = shell_on_dp1(VIDEO);
+    assert_eq!(shell.message("video resume").text, "ok");
+    assert!(!shell.shows(Content::Widget(NAME)));
+    assert_eq!(video::status(), Status::Idle);
+    shell.message(&format!("video play {LINK}"));
+    let id = playing().id;
+    shell.message("video close");
+    shell.to_redraw();
+    assert_eq!(shell.message("video resume").text, "ok");
+    assert!(shell.shows(Content::Widget(NAME)));
+    assert_eq!(playing().id, id);
+    assert!(!playing().state.paused);
+    shell.message("video close");
+    shell.to_redraw();
+    video::let_go();
+    assert_eq!(shell.message("video resume").text, "ok");
+    assert!(shell.shows(Content::Widget(NAME)));
+    assert_eq!(playing().state.link, LINK);
+    assert!(!playing().state.paused);
+}
+
+/// An hour closed, as the shell's wake has it: the player lets go of its
+/// core, and the next opening loads the video again where it was, playing
+/// as it did at the close.
+#[test]
+fn after_an_hour_closed_the_core_goes_and_the_opening_loads_it_again_from_its_spot() {
+    let mut shell = shell_on_dp1(VIDEO);
+    shell.message(&format!("video play {LINK}"));
+    shell.message("video seek +30");
+    let id = playing().id;
+    assert_eq!(video::let_go_at(), None, "while the card is open");
+    video::stand_in_let_go_after(Duration::ZERO);
+    shell.message("video close");
+    let at = video::let_go_at().unwrap();
+    assert!(shell.wake().is_some_and(|wake| wake <= at));
+    shell.to_redraw();
+    assert_eq!(video::status(), Status::Idle);
+    assert_eq!(video::let_go_at(), None);
+    shell.message("video open");
+    let p = playing();
+    assert_ne!(p.id, id);
+    assert_eq!(p.state.link, LINK);
+    assert_eq!(p.state.position, stand_in::POSITION + 30.0);
+    assert!(!p.state.paused);
+}
+
+/// [`video::let_go`] stands in for the restart, as the state file is none
+/// under test: the player keeps nothing loaded, as tonish started again,
+/// and the opening loads the current video at its spot, volume, mute and
+/// speed.
+#[test]
+fn the_current_video_comes_back_after_a_restart_at_its_spot_volume_and_speed() {
+    let mut shell = shell_on_dp1(VIDEO);
+    shell.message(&format!("video play {LINK}"));
+    shell.message("video seek +30");
+    shell.message("video volume 40");
+    shell.message("video speed 1.5");
+    shell.key(POPUP, Key::Char('m'));
+    shell.message("video close");
+    shell.to_redraw();
+    video::let_go();
+    assert_eq!(video::status(), Status::Idle);
+    assert_eq!(shell.message("video").text, "nothing playing");
+    shell.message("video open");
+    let state = playing().state;
+    assert_eq!(state.link, LINK);
+    assert_eq!(
+        (state.position, state.volume, state.muted, state.speed),
+        (stand_in::POSITION + 30.0, 40.0, true, 1.5)
+    );
+    assert!(!state.paused);
 }
 
 /// Each news of the player, the time's second, a pause or the end, draws
@@ -264,10 +447,11 @@ fn space_pauses_and_resumes_the_video() {
     assert!(shell.shows(Content::Widget(NAME)));
     shell.key(POPUP, Key::Char(' '));
     assert!(!playing().state.paused);
-    // Escape closes the card, and the video plays on.
+    // Escape closes the card, which pauses the video.
     shell.key(POPUP, Key::Escape);
+    shell.to_redraw();
     assert!(!shell.shows(Content::Widget(NAME)));
-    assert!(!playing().state.paused);
+    assert!(playing().state.paused);
 }
 
 /// With nothing playing, the card's keys are every card's: Escape closes it.
@@ -289,4 +473,212 @@ fn keys_with_nothing_playing_do_nothing_but_escape() {
     assert_eq!(video::status(), Status::Idle);
     shell.key(POPUP, Key::Escape);
     assert!(!shell.shows(Content::Widget(NAME)));
+}
+
+// ── Filling the monitor ──────────────────────────────────────────────────────
+
+/// The video playing in its card, open and at rest, and then filling its
+/// monitor.
+fn filled() -> Shell {
+    let mut shell = shell_on_dp1(VIDEO);
+    shell.message(&format!("video play {LINK}"));
+    play(&mut shell, 1.5);
+    assert_eq!(shell.message("video fullscreen").text, "fullscreen");
+    shell.to_redraw();
+    play(&mut shell, 0.1);
+    shell
+}
+
+/// The boxes of the inlays the popup's frame cuts out.
+fn inlays(shell: &mut Shell) -> Vec<[renderer::Point; 2]> {
+    play(shell, 0.1).inlays.iter().map(|i| i.rect).collect()
+}
+
+/// Its monitor's whole box.
+fn whole() -> [renderer::Point; 2] {
+    [
+        renderer::Point::new(0.0, 0.0),
+        renderer::Point::new(1920.0, 1080.0),
+    ]
+}
+
+/// Over the cards and the bars on its popup, one inlay, the monitor's;
+/// the popup takes the monitor's whole input meanwhile.
+#[test]
+fn a_fullscreen_widget_is_drawn_over_the_whole_popup() {
+    let mut shell = filled();
+    assert!(shell.filled(DP1));
+    assert_eq!(inlays(&mut shell), [whole()]);
+    assert_eq!(shell.popup().unwrap().input, [(0, 0, 1920, 1080)]);
+    assert_eq!(shell.message("video fullscreen").text, "card");
+    shell.to_redraw();
+    let card = inlays(&mut shell);
+    assert_eq!(card.len(), 1);
+    assert_ne!(card[0], whole());
+    assert_ne!(shell.popup().unwrap().input, [(0, 0, 1920, 1080)]);
+}
+
+/// Far from the card, and over the bar: the press is on the video, which
+/// it pauses, and the card stays; back in the card, the same press closes
+/// it, as any press outside an unpinned card.
+#[test]
+fn a_press_outside_the_card_goes_to_a_fullscreen_widget_and_keeps_the_card() {
+    let mut shell = filled();
+    let clock = widget_on_bar(&mut shell, "clock");
+    let bar = on_popup(&mut shell, clock);
+    // Each on a monitor of its own, as two presses so soon after each
+    // other would be a double click.
+    for at in [(1800.0, 900.0), bar] {
+        let mut shell = filled();
+        shell.pressed(POPUP, at, Button::Left);
+        shell.released(POPUP, at, Button::Left);
+        shell.to_redraw();
+        assert!(playing().state.paused, "{at:?}");
+        assert!(
+            shell.shows(Content::Widget(NAME)) && shell.filled(DP1),
+            "{at:?}"
+        );
+    }
+    shell.message("video fullscreen");
+    shell.pressed(POPUP, (1800.0, 900.0), Button::Left);
+    shell.to_redraw();
+    assert!(!shell.shows(Content::Widget(NAME)));
+}
+
+/// Back to the card, which stays open; a second closes the card.
+#[test]
+fn escape_goes_to_a_fullscreen_widget_first() {
+    let mut shell = filled();
+    shell.key(POPUP, Key::Escape);
+    shell.to_redraw();
+    assert!(!shell.filled(DP1));
+    assert!(shell.shows(Content::Widget(NAME)));
+    assert!(!playing().state.paused);
+    shell.key(POPUP, Key::Escape);
+    shell.to_redraw();
+    assert!(!shell.shows(Content::Widget(NAME)));
+}
+
+/// The keys of the card work over the video filling its monitor too.
+#[test]
+fn f_and_escape_go_back_to_the_card() {
+    let mut shell = shell_on_dp1(VIDEO);
+    shell.message(&format!("video play {LINK}"));
+    play(&mut shell, 1.5);
+    shell.key(POPUP, Key::Char('f'));
+    shell.to_redraw();
+    assert!(shell.filled(DP1));
+    shell.key(POPUP, Key::Char(' '));
+    assert!(playing().state.paused);
+    shell.key(POPUP, Key::Char('f'));
+    shell.to_redraw();
+    assert!(!shell.filled(DP1));
+    shell.key(POPUP, Key::Char('f'));
+    shell.key(POPUP, Key::Escape);
+    shell.to_redraw();
+    assert!(!shell.filled(DP1) && shell.shows(Content::Widget(NAME)));
+}
+
+/// It opens the card first where it is closed, and an error says why it
+/// can't.
+#[test]
+fn video_fullscreen_answers_card_or_fullscreen() {
+    let mut shell = shell_on_dp1(VIDEO);
+    assert_eq!(
+        shell.message("video fullscreen").text,
+        "error: nothing plays"
+    );
+    assert!(!shell.shows(Content::Widget(NAME)));
+    shell.message(&format!("video play {LINK}"));
+    assert_eq!(shell.message("video fullscreen").text, "fullscreen");
+    assert!(shell.filled(DP1));
+    assert_eq!(shell.message("video fullscreen").text, "card");
+    assert!(!shell.filled(DP1) && shell.shows(Content::Widget(NAME)));
+    shell.message("video close");
+    shell.to_redraw();
+    assert_eq!(shell.message("video fullscreen").text, "fullscreen");
+    assert!(shell.shows(Content::Widget(NAME)) && shell.filled(DP1));
+    assert!(!playing().state.paused);
+    shell.inlay_failed(playing().id);
+    assert_eq!(
+        shell.message("video fullscreen").text,
+        "error: the video does not show, only its sound plays"
+    );
+}
+
+/// The compositor closing the popup drops its cards, which tells no widget:
+/// the next opening shows the card.
+#[test]
+fn a_card_dropped_with_its_popup_opens_again_as_a_card() {
+    let mut shell = filled();
+    shell.popup_closed(DP1);
+    shell.to_redraw();
+    assert!(!shell.shows(Content::Widget(NAME)));
+    shell.message("video open");
+    assert!(shell.shows(Content::Widget(NAME)));
+    assert!(!shell.filled(DP1));
+}
+
+/// A card opened by a click, which closes once the pointer has gone, stays
+/// filling its monitor while the pointer is on another.
+#[test]
+fn a_fullscreen_card_stays_while_the_pointer_is_on_another_monitor() {
+    let mut shell = shell_on_dp1(
+        r#"return { widgets = { right = { "video", "clock" } }, panel = { close_after = 0.1 } }"#,
+    );
+    shell.message(&format!("video play {LINK}"));
+    shell.message("video close");
+    shell.to_redraw();
+    click_on_bar(&mut shell, NAME);
+    play(&mut shell, 1.5);
+    assert!(shell.close_after().is_some());
+    assert_eq!(shell.message("video fullscreen").text, "fullscreen");
+    shell.to_redraw();
+    shell.left(POPUP);
+    past_100_ms(&mut shell);
+    assert!(shell.filled(DP1));
+    assert!(!playing().state.paused);
+}
+
+/// A pinned card filling its monitor stays while the pointer passes over a
+/// card waiting on another, which takes its place at a pass once the video
+/// is back in its card.
+#[test]
+fn a_waiting_card_on_another_monitor_leaves_a_fullscreen_card_be_until_it_ends() {
+    let mut shell = Shell::new(
+        r#"return { frame = { width = 8 }, widgets = { right = { "video", "clock" } } }"#.into(),
+    );
+    shell.surfaces(&output(1, "DP-1"));
+    shell.surfaces(&output(2, "DP-3"));
+    let clock = shell.widget_on(DP3, "clock").unwrap();
+    let bar = On::Surface(DP3, clock.surface);
+    shell.pressed(bar, clock.middle, Button::Left);
+    shell.released(bar, clock.middle, Button::Left);
+    play_on(&mut shell, DP3, 1.5);
+    let clock_grip = grip(&shell);
+    pin_on(&mut shell, DP3, clock_grip);
+    click_on_bar(&mut shell, NAME);
+    shell.message(&format!("video play {LINK}"));
+    play(&mut shell, 1.5);
+    let video_grip = grip(&shell);
+    pin(&mut shell, video_grip);
+    assert!(shell.popup.as_ref().is_some_and(liquid::Card::pinned));
+    assert_eq!(shell.message("video fullscreen").text, "fullscreen");
+    shell.to_redraw();
+    let waiting = (shell.others.iter())
+        .find(|o| o.content == Content::Widget("clock"))
+        .map(|o| o.card.rect())
+        .unwrap();
+    let over = (
+        (waiting[0].x + waiting[1].x) / 2.0,
+        (waiting[0].y + waiting[1].y) / 2.0,
+    );
+    shell.moved(On::Popup(DP3), over);
+    shell.to_redraw();
+    assert!(shell.content == Content::Widget(NAME) && shell.filled(DP1));
+    assert!(!playing().state.paused);
+    assert_eq!(shell.message("video fullscreen").text, "card");
+    shell.to_redraw();
+    shell.moved(On::Popup(DP3), over);
+    assert!(shell.content == Content::Widget("clock"));
 }

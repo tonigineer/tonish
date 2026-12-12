@@ -40,6 +40,7 @@ fn main() -> ExitCode {
                 warn!("tonish quits during an update, which stops it");
             }
             tonish::gamemode::end();
+            tonish::widgets::video::ending();
             // However tonish ends: a new build started in its place would
             // inherit the children without knowing them, and after a quit or
             // the compositor's end, `nmcli monitor` would wait for its next

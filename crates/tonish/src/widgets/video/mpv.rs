@@ -25,9 +25,14 @@ const EVENT_SHUTDOWN: c_int = 1;
 const EVENT_SET_PROPERTY_REPLY: c_int = 4;
 const EVENT_END_FILE: c_int = 7;
 const EVENT_PROPERTY_CHANGE: c_int = 22;
+const EVENT_HOOK: c_int = 25;
 
 /// `mpv_end_file_reason`.
 const END_FILE_ERROR: c_int = 4;
+
+/// The reply's number of tonish's own `on_load` hook, which
+/// [`Told::Loading`] tells of.
+const ON_LOAD: u64 = 1;
 
 /// `mpv_render_param_type`.
 const RENDER_INVALID: c_int = 0;
@@ -65,6 +70,13 @@ struct EventEndFile {
     error: c_int,
 }
 
+/// `mpv_event_hook`, its name unread: tonish adds one hook.
+#[repr(C)]
+struct EventHook {
+    _name: *const c_char,
+    id: u64,
+}
+
 #[repr(C)]
 struct RenderParam {
     kind: c_int,
@@ -97,6 +109,10 @@ struct Lib {
     set_property_async:
         unsafe extern "C" fn(*mut Handle, u64, *const c_char, c_int, *mut c_void) -> c_int,
     observe_property: unsafe extern "C" fn(*mut Handle, u64, *const c_char, c_int) -> c_int,
+    get_property_string: unsafe extern "C" fn(*mut Handle, *const c_char) -> *mut c_char,
+    free: unsafe extern "C" fn(*mut c_void),
+    hook_add: unsafe extern "C" fn(*mut Handle, u64, *const c_char, c_int) -> c_int,
+    hook_continue: unsafe extern "C" fn(*mut Handle, u64) -> c_int,
     wait_event: unsafe extern "C" fn(*mut Handle, c_double) -> *mut Event,
     terminate_destroy: unsafe extern "C" fn(*mut Handle),
     error_string: unsafe extern "C" fn(c_int) -> *const c_char,
@@ -137,6 +153,10 @@ impl Lib {
             command_async: get!(b"mpv_command_async\0"),
             set_property_async: get!(b"mpv_set_property_async\0"),
             observe_property: get!(b"mpv_observe_property\0"),
+            get_property_string: get!(b"mpv_get_property_string\0"),
+            free: get!(b"mpv_free\0"),
+            hook_add: get!(b"mpv_hook_add\0"),
+            hook_continue: get!(b"mpv_hook_continue\0"),
             wait_event: get!(b"mpv_wait_event\0"),
             terminate_destroy: get!(b"mpv_terminate_destroy\0"),
             error_string: get!(b"mpv_error_string\0"),
@@ -207,6 +227,9 @@ pub(super) enum Told {
     /// A property [`Core::set_async`] set, by the reply's number it was
     /// given, whether mpv took the value or not.
     Set(u64),
+    /// A file is about to open, mpv's ytdl hook done with it, and mpv waits
+    /// until [`Core::carry_on`] is called with this.
+    Loading(u64),
     /// The core is ending.
     Shutdown,
 }
@@ -274,6 +297,13 @@ impl Core {
             // SAFETY: a live handle, and a string libmpv copies.
             unsafe { (core.lib.observe_property)(handle, i as u64, n.as_ptr(), *format) };
         }
+        // At priority 0, after the ytdl hook's: a Lua script's hook at 10
+        // is mpv's -40 (`mp.add_hook` in mpv's defaults.lua), and the lower
+        // runs first (client.h). Its result is there then, which the hook
+        // deletes again at the file's end, too soon for a read after
+        // `END_FILE`: 5 times in 20, measured.
+        // SAFETY: a live handle, and a string libmpv copies.
+        unsafe { (core.lib.hook_add)(handle, ON_LOAD, c"on_load".as_ptr(), 0) };
         Ok(core)
     }
 
@@ -302,6 +332,32 @@ impl Core {
         (r == SUCCESS)
             .then_some(())
             .ok_or_else(|| self.lib.error(r))
+    }
+
+    /// Property `name`'s value as text, as mpv formats it; none where it
+    /// has none, or there is no such property.
+    pub fn text(&self, name: &str) -> Option<String> {
+        let n = c(name).ok()?;
+        // SAFETY: a live handle, and a string libmpv reads before it
+        // returns; a string of mpv's own, or null.
+        let value = unsafe { (self.lib.get_property_string)(self.handle, n.as_ptr()) };
+        if value.is_null() {
+            return None;
+        }
+        // SAFETY: a string mpv ended with a nul, and freed once, with
+        // `mpv_free`, as client.h asks, after it was copied.
+        unsafe {
+            let text = CStr::from_ptr(value).to_string_lossy().into_owned();
+            (self.lib.free)(value.cast());
+            Some(text)
+        }
+    }
+
+    /// Lets mpv go on with the file that [`Told::Loading`] told of. mpv
+    /// serves calls while it waits, from the event thread too.
+    pub fn carry_on(&self, hook: u64) {
+        // SAFETY: a live handle, and the hook's own id, as mpv gave it.
+        unsafe { (self.lib.hook_continue)(self.handle, hook) };
     }
 
     /// Sets property `name` to `value` without waiting, as the inlay's
@@ -345,6 +401,12 @@ impl Core {
             EVENT_SHUTDOWN => Some(Told::Shutdown),
             EVENT_SET_PROPERTY_REPLY => {
                 (event.reply_userdata != 0).then_some(Told::Set(event.reply_userdata))
+            }
+            EVENT_HOOK if event.reply_userdata == ON_LOAD => {
+                // SAFETY: a HOOK event's data is its mpv_event_hook, valid
+                // until the next wait.
+                let hook = unsafe { &*event.data.cast::<EventHook>() };
+                Some(Told::Loading(hook.id))
             }
             EVENT_END_FILE => {
                 // SAFETY: an END_FILE event's data is its mpv_event_end_file,

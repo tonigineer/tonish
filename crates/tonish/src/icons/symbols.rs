@@ -181,10 +181,14 @@ pub enum Symbol {
     /// A play mark on a screen, for the video. No set draws one tonish's
     /// own wouldn't say better, so every set takes it.
     Film,
-    /// A video's controls: the play arrow and the pause's two bars. No set
-    /// in `assets/icons/` holds them, so every set takes tonish's own.
+    /// A video's controls: the play arrow and the pause's two bars, and a
+    /// box's four corners pointing out, to fill the monitor, and in, back
+    /// to its card. No set in `assets/icons/` holds them, so every set
+    /// takes tonish's own.
     Play,
     Pause,
+    Fullscreen,
+    Windowed,
     /// An app's logo, for its icon in the tray. No set draws one, so every
     /// set takes tonish's own.
     Logo(Logo),
@@ -195,7 +199,7 @@ pub enum Symbol {
 }
 
 impl Symbol {
-    pub const ALL: [Symbol; 101] = [
+    pub const ALL: [Symbol; 103] = [
         Symbol::Cpu,
         Symbol::Memory,
         Symbol::Gpu,
@@ -285,6 +289,8 @@ impl Symbol {
         Symbol::Film,
         Symbol::Play,
         Symbol::Pause,
+        Symbol::Fullscreen,
+        Symbol::Windowed,
         Symbol::Palette,
         Symbol::Bar,
         Symbol::Info,
@@ -630,6 +636,12 @@ impl Symbol {
                 shape(rect(6.0, 4.5, 4.25, 15.0, 1.25)),
                 shape(rect(13.75, 4.5, 4.25, 15.0, 1.25)),
             ],
+            Symbol::Fullscreen => vec![line(
+                "M4.25 9.75V4.25h5.5M14.25 4.25h5.5v5.5M19.75 14.25v5.5h-5.5M9.75 19.75h-5.5v-5.5",
+            )],
+            Symbol::Windowed => vec![line(
+                "M9.75 4.25v5.5h-5.5M19.75 9.75h-5.5v-5.5M14.25 19.75v-5.5h5.5M4.25 14.25h5.5v5.5",
+            )],
             Symbol::Logo(logo) => logo.parts(),
             Symbol::Tile => vec![shape(rect(3.25, 3.25, 17.5, 17.5, 4.5))],
         }

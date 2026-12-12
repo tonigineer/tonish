@@ -107,6 +107,12 @@ impl App for Shell {
     /// such as the clock's next minute, is drawn.
     fn to_redraw(&mut self) -> Redraw {
         self.step_theme();
+        // A panel may have filled its monitor or gone back to its card at a
+        // key, a message or a change of its own, as a video that stops.
+        self.follow_cover();
+        // Before what the player tells is drawn, which an opening that
+        // loads the current video changes.
+        self.follow_video_card();
         let icons_shown = [
             launcher::NAME,
             crate::widgets::network::NAME,
@@ -314,6 +320,7 @@ impl App for Shell {
             self.live_due.filter(|_| self.live()),
             self.slide_due,
             self.window_due(),
+            video::let_go_at(),
             self.away
                 .zip(self.close_after())
                 .map(|(since, after)| since + after),
@@ -616,6 +623,13 @@ impl App for Shell {
         if self.indicator_pressable(on, at) || self.column_pressable(on, at) {
             return Cursor::Pointer;
         }
+        // Over the panel filling the monitor, the card's grip and button
+        // hidden under it.
+        if let On::Popup(output) = on
+            && self.filled(output)
+        {
+            return Cursor::Default;
+        }
         let active =
             (self.popup.as_ref()).filter(|p| self.on_active(on) && (p.held() || p.on_card(at)));
         let Some(p) = active else {
@@ -647,6 +661,10 @@ impl App for Shell {
     fn key(&mut self, on: On, key: Key) {
         if on == On::Window {
             self.window_key(key);
+            return;
+        }
+        if key == Key::Escape && self.fullscreen_widget().is_some() {
+            self.leave_fullscreen();
             return;
         }
         if self.content == Content::Widget(launcher::NAME)

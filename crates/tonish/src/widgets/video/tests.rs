@@ -8,6 +8,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use engine::renderer::InlayId;
 use jiff::{SignedDuration, Zoned};
@@ -15,13 +16,15 @@ use renderer::{Point, Scene};
 
 use super::feed::Loaded;
 use super::mpv::Told;
-use super::player::{Load, Playing, cookies, options, stand_in_status, stand_in_told};
+use super::player::{
+    CLIENTS, Load, Playing, cookies, loadfile, options, raw_options, stand_in_status, stand_in_told,
+};
 use super::stand_in::{FAILURE, FeedAnswer, feed_answers, loads};
 use super::*;
 use crate::config::{Config, Quality};
-use crate::icons::symbols::drawn;
+use crate::icons::symbols::{Drawn, drawn};
 use crate::panel::Orientation;
-use crate::testing::{Folder, near, with_pen, written_in};
+use crate::testing::{Folder, near, until, with_pen, written_in};
 
 /// What `video.login` names, for a card that shows the recommendations.
 const LOGIN: &str = "firefox";
@@ -56,6 +59,13 @@ fn widget() -> Video {
 /// plays.
 fn feeding() -> Video {
     widget_with(LOGIN)
+}
+
+/// The video's settings as shipped, but for `video.login`.
+pub(super) fn logged_in(login: &str) -> VideoSettings {
+    let mut settings = Config::default().video;
+    settings.login = login.into();
+    settings
 }
 
 /// The card's box, at the popup's corner.
@@ -475,6 +485,26 @@ fn the_wheel_over_the_timeline_seeks_five_seconds_a_notch() {
     assert_eq!(position(), 0.0);
 }
 
+/// A third of a notch at a time: each whole notch seeks once, as a
+/// fraction would seek to a keyframe of its own; and a turn the other way
+/// starts again from none.
+#[test]
+fn a_finely_turning_wheel_over_the_timeline_seeks_five_seconds_a_whole_notch() {
+    start("https://example.com/v");
+    let (video, r) = (widget(), rect());
+    let position = || playing().state.position;
+    let turn = |steps: f32| video.scroll_panel(on_the_timeline(0.5), r, steps);
+    assert!(!turn(-1.0 / 3.0) && !turn(-1.0 / 3.0));
+    assert_eq!(position(), stand_in::POSITION);
+    assert!(turn(-1.0 / 3.0));
+    assert_eq!(position(), stand_in::POSITION + 5.0);
+    turn(-2.0 / 3.0);
+    assert!(!turn(1.0 / 3.0) && !turn(1.0 / 3.0));
+    assert_eq!(position(), stand_in::POSITION + 5.0);
+    assert!(turn(1.0 / 3.0));
+    assert_eq!(position(), stand_in::POSITION);
+}
+
 /// Play/pause first, its symbol what a press does, then stop.
 #[test]
 fn the_buttons_pause_and_stop() {
@@ -613,7 +643,7 @@ fn the_card_is_as_wide_as_the_settings_say() {
 fn the_quality_caps_the_height_mpv_asks_for() {
     let mut settings = Config::default().video;
     let option = |settings: &VideoSettings, name: &str| {
-        (options(settings).into_iter())
+        (options(settings, None).into_iter())
             .find(|(n, _)| *n == name)
             .map(|(_, value)| value)
             .unwrap_or_else(|| panic!("no {name}"))
@@ -632,7 +662,10 @@ fn the_quality_caps_the_height_mpv_asks_for() {
     settings.hardware_decoding = false;
     assert_eq!(option(&settings, "hwdec"), "no");
     assert_eq!(option(&settings, "volume"), "70");
-    let names: Vec<_> = options(&settings).into_iter().map(|(n, _)| n).collect();
+    let names: Vec<_> = options(&settings, None)
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
     let once: std::collections::HashSet<_> = names.iter().collect();
     assert_eq!(once.len(), names.len(), "{names:?}");
     assert_eq!(option(&settings, "vo"), "libmpv");
@@ -737,19 +770,12 @@ fn the_link_loads_with_the_video_off_once_the_inlay_fails() {
     assert_eq!(load.failed(), Some((SILENT.to_owned(), false)));
 }
 
-/// Its sound plays, as from a card closed while the video shows.
-#[test]
-fn the_link_loads_with_the_video_off_once_the_card_closes_before_it_showed() {
-    let mut load = Load::new(SILENT);
-    assert_eq!(load.closed(), Some((SILENT.to_owned(), false)));
-}
-
 /// Whichever comes first takes it: the painter starting again in a card
-/// opened again, or the card closing once the video showed, loads nothing.
+/// opened again loads nothing.
 #[test]
 fn the_link_loads_only_once() {
     type Cue = fn(&mut Load) -> Option<(String, bool)>;
-    let cues: [Cue; 3] = [Load::painted, Load::failed, Load::closed];
+    let cues: [Cue; 2] = [Load::painted, Load::failed];
     for (i, first) in cues.iter().enumerate() {
         let mut load = Load::new(SILENT);
         assert!(first(&mut load).is_some(), "cue {i}");
@@ -767,8 +793,9 @@ fn args(command: &std::process::Command) -> Vec<String> {
         .collect()
 }
 
+/// About 30 remain once those finished are left out.
 #[test]
-fn the_feed_s_command_names_the_login_and_asks_for_30() {
+fn the_feed_s_command_names_the_login_and_asks_for_50() {
     let command = feed::command("brave");
     assert_eq!(command.get_program(), "yt-dlp");
     assert_eq!(
@@ -778,7 +805,7 @@ fn the_feed_s_command_names_the_login_and_asks_for_30() {
             "brave",
             "--flat-playlist",
             "--playlist-items",
-            "1:30",
+            "1:50",
             "-J",
             ":ytrec"
         ]
@@ -970,8 +997,8 @@ fn the_card_opening_loads_the_feed_only_after_ten_minutes() {
 #[test]
 fn refresh_loads_the_feed_whatever_its_age() {
     shown(&feeding(), 1.0, None);
-    assert!(refresh(LOGIN));
-    assert!(refresh(LOGIN));
+    assert!(refresh(&logged_in(LOGIN)));
+    assert!(refresh(&logged_in(LOGIN)));
     assert_eq!(loads(), 3);
     assert_eq!(feed::feed().entries(), stand_in::entries());
 }
@@ -1000,10 +1027,10 @@ fn a_failed_load_keeps_the_last_entries_and_names_the_reason() {
     assert!(notes(&scene, "could not load your recommendations"));
     assert!(writes(&scene, &format!("could not load: {FAILURE}"), SMALL));
     feed_answers(FeedAnswer::Videos);
-    assert!(refresh(LOGIN));
+    assert!(refresh(&logged_in(LOGIN)));
     feed_answers(FeedAnswer::Fails);
     for _ in 0..2 {
-        assert!(refresh(LOGIN));
+        assert!(refresh(&logged_in(LOGIN)));
         let Feed::Failed { reason, last, .. } = feed::feed() else {
             panic!("not failed: {:?}", feed::feed());
         };
@@ -1028,8 +1055,8 @@ fn without_a_login_nothing_loads() {
     assert!(writes(&scene, "Nothing playing", TITLE_SIZE));
     assert!(notes(&scene, "tonish msg video play <link>"));
     assert!(icons.iter().all(|i| i.symbol != Symbol::Refresh));
-    assert!(!refresh("") && !refresh("  "));
-    feed::opened(" ");
+    assert!(!refresh(&logged_in("")) && !refresh(&logged_in("  ")));
+    feed::opened(&logged_in(" "));
     assert_eq!(loads(), 0);
     assert!(!video.follows_pointer());
     assert!(!video.scroll_panel(on_the_video(), rect(), 1.0));
@@ -1190,14 +1217,26 @@ fn a_thumbnail_that_fails_to_decode_is_left_as_a_tile() {
 /// `entry`'s row alone, at the top of the box, on a card at the popup's
 /// corner at the shipped size.
 fn row_of(entry: &Entry) -> Scene {
+    row_seen(entry, None)
+}
+
+/// As [`row_of`], with the share `seen` of it watched.
+fn row_seen(entry: &Entry, seen: Option<f32>) -> Scene {
     let mut scene = Scene::new();
     let size = widget().size;
     with_pen(|pen| {
         let mut s =
             Sheet::new(&mut scene, pen, Point::new(0.0, 0.0), size, 1.0).wide(widget().width());
-        draw_row(&mut s, entry, INSET, false);
+        draw_row(&mut s, entry, seen, INSET, false);
     });
     scene
+}
+
+/// The middle of the `i`th row the box shows, from 0, `video`'s card
+/// unscrolled.
+fn on_row(video: &Video, i: f32) -> Point {
+    let [v0, _] = video.screen(rect());
+    Point::new(v0.x + 200.0, v0.y + ROW * (i + 0.5))
 }
 
 /// The thumbnail's box in the row [`row_of`] draws.
@@ -1382,7 +1421,7 @@ fn a_click_on_a_row_plays_its_video() {
     let heading = on_the_title();
     assert!(!video.pressable(heading, r));
     assert_eq!(video.press_panel(heading, r, left), Pressed::Nothing);
-    assert_eq!(video.press_panel(on_row(1.0), r, right), Pressed::Nothing);
+    assert_eq!(video.press_panel(heading, r, right), Pressed::Nothing);
     assert_eq!(status(), Status::Idle);
     assert_eq!(video.press_panel(on_row(1.0), r, left), Pressed::Redraw);
     assert_eq!(playing().state.link, stand_in::entries()[1].link);
@@ -1449,4 +1488,428 @@ fn without_yt_dlp_the_box_says_it_needs_it() {
     assert_eq!(loads(), 2);
     assert!(!notes(&scene, "needs yt-dlp"));
     assert!(!tiles(&scene).is_empty());
+}
+
+// ── What was watched ─────────────────────────────────────────────────────────
+
+const YOUTUBE: &str = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+
+/// Stopped, or replaced by another, from where it was left, in any form
+/// of its link, which mpv's `loadfile` is asked to start it at.
+#[test]
+fn a_video_played_again_starts_where_it_was_left() {
+    start(YOUTUBE);
+    stand_in_told(&Told::Number("time-pos", Some(200.0)));
+    start("/home/me/A clip.mkv");
+    stand_in_told(&Told::Number("time-pos", Some(150.0)));
+    start("https://youtu.be/dQw4w9WgXcQ?si=abc");
+    assert_eq!(playing().state.position, 200.0);
+    stop();
+    start("/home/me/A clip.mkv");
+    assert_eq!(playing().state.position, 150.0);
+    assert_eq!(
+        loadfile(YOUTUBE, Some(200.0)),
+        ["loadfile", YOUTUBE, "replace", "-1", "start=200"]
+    );
+    assert_eq!(loadfile(YOUTUBE, None), ["loadfile", YOUTUBE]);
+}
+
+/// First on the row: the video goes from the recommendations, and the
+/// card shows them again.
+#[test]
+fn the_check_button_marks_the_video_finished_and_stops_it() {
+    let video = feeding();
+    play(&stand_in::entries()[3].link, &logged_in(LOGIN));
+    let check = on_the_button(Control::Check);
+    assert!(check.x < on_the_button(Control::Toggle).x);
+    assert_eq!(symbol_at(&video, check), Some(Symbol::Check));
+    assert_eq!(press(&video, check), Pressed::Redraw);
+    assert_eq!(status(), Status::Idle);
+    assert_eq!(watched::seen(["made-up-3"]), [Seen::Finished]);
+    let scene = shown(&video, 1.0, None);
+    let line = format!("11 videos · loaded {}", loaded_at());
+    assert!(writes(&scene, &line, SMALL), "{line}");
+    assert!(writes(&scene, stand_in::FEED[2].1, CHANNEL.0));
+    assert!(!writes(&scene, stand_in::FEED[3].1, CHANNEL.0));
+}
+
+/// And plays nothing: the row it was on is the next one's.
+#[test]
+fn a_right_click_on_a_row_marks_it_finished_and_it_goes() {
+    let video = feeding();
+    shown(&video, 1.0, None);
+    let (r, right) = (rect(), engine::Button::Right);
+    assert_eq!(
+        video.press_panel(on_row(&video, 1.0), r, right),
+        Pressed::Redraw
+    );
+    assert_eq!(status(), Status::Idle);
+    assert_eq!(watched::seen(["made-up-1"]), [Seen::Finished]);
+    let scene = shown(&video, 1.0, None);
+    assert!(!writes(&scene, stand_in::FEED[1].1, CHANNEL.0));
+    assert!(writes(&scene, stand_in::FEED[2].1, CHANNEL.0));
+    assert_eq!(press(&video, on_row(&video, 1.0)), Pressed::Redraw);
+    assert_eq!(playing().state.link, stand_in::entries()[2].link);
+}
+
+/// Counted out too, and the rows close up where they were.
+#[test]
+fn finished_videos_are_left_out_of_the_rows() {
+    watched::finish("made-up-0");
+    watched::finish("made-up-2");
+    let video = feeding();
+    let scene = shown(&video, 1.0, None);
+    let line = format!("10 videos · loaded {}", loaded_at());
+    assert!(writes(&scene, &line, SMALL), "{line}");
+    for (i, (_, channel, _)) in stand_in::FEED[..4].iter().enumerate() {
+        assert_eq!(writes(&scene, channel, CHANNEL.0), i % 2 == 1, "{channel}");
+    }
+    assert_eq!(press(&video, on_row(&video, 1.0)), Pressed::Redraw);
+    assert_eq!(playing().state.link, stand_in::entries()[3].link);
+}
+
+/// Along the thumbnail's bottom, [`SEEN`] high: a faint track, and over it
+/// the share watched in the accent, both cut from the thumbnail's own
+/// shape, so that its round corners cut their ends; where a row was
+/// started, as the record has it.
+#[test]
+fn a_started_row_draws_the_share_watched() {
+    let entry = &stand_in::entries()[0];
+    let [t0, t1] = thumbnail();
+    let primary = with_pen(|pen| pen.theme.primary);
+    let track = Rgba::from_rgb(255, 255, 255, 0.25);
+    let windows = |scene: &Scene, color: Rgba| -> Vec<[Point; 2]> {
+        (scene.shapes.iter())
+            .filter(|s| s.color() == color)
+            .filter_map(|s| s.window().map(|w| w.rect))
+            .collect()
+    };
+    let scene = row_seen(entry, Some(0.25));
+    let line = t1.y - SEEN;
+    let [[a, b]] = windows(&scene, primary)[..] else {
+        panic!("no line watched");
+    };
+    let end = t0.x + 0.25 * (t1.x - t0.x);
+    assert!(a.x == t0.x && a.y == line && (b.x - end).abs() < 0.01 && b.y == t1.y);
+    assert_eq!(windows(&scene, track), [[Point::new(t0.x, line), t1]]);
+    let unseen = row_of(entry);
+    assert!(windows(&unseen, primary).is_empty() && windows(&unseen, track).is_empty());
+    // A row the record has started, from the feed the card shows.
+    watched::note(&entry.link, 0.5 * stand_in::LENGTH, Some(stand_in::LENGTH));
+    let scene = shown(&feeding(), 1.0, None);
+    assert_eq!(windows(&scene, primary).len(), 1);
+}
+
+// ── Filling the monitor ──────────────────────────────────────────────────────
+
+/// The popup the video fills, as large as a monitor.
+fn monitor() -> [Point; 2] {
+    [Point::new(0.0, 0.0), Point::new(1920.0, 1080.0)]
+}
+
+/// What `video` draws over the whole popup, the pointer at `pointer`.
+fn filling(video: &Video, pointer: Option<Point>) -> Scene {
+    let mut scene = Scene::new();
+    with_pen(|pen| video.draw_fullscreen(&mut scene, monitor(), pointer, pen));
+    scene
+}
+
+/// The symbols drawn over the video filling the monitor.
+fn symbols_filling(video: &Video, pointer: Option<Point>) -> Vec<Drawn> {
+    let ((), icons) = drawn(|| {
+        filling(video, pointer);
+    });
+    icons
+}
+
+/// The middle of `control`'s button over the video filling the monitor.
+fn on_the_full_button(video: &Video, control: Control) -> Point {
+    let i = Control::ALL.iter().position(|&c| c == control).unwrap();
+    let [b0, b1] = video.full_layout(monitor()).buttons[i];
+    Point::new((b0.x + b1.x) / 2.0, (b0.y + b1.y) / 2.0)
+}
+
+/// The pointer last moved over the video filling its monitor, and it began
+/// to fill it, `ago`.
+fn moved_ago(video: &Video, ago: Duration) {
+    let then = Instant::now() - ago;
+    video.moved.set(Some(then));
+    let mut full = lock(&FULLSCREEN);
+    *full = full.map(|(id, _)| (id, then));
+}
+
+/// After stop, between it and the speaker; one inlay shows, over the whole
+/// monitor, and the card's own cutout waits under it.
+#[test]
+fn the_fullscreen_button_fills_the_monitor_with_the_video() {
+    start("https://example.com/v");
+    let video = widget();
+    let button = on_the_button(Control::Fullscreen);
+    assert!(button.x > on_the_button(Control::Stop).x && button.x < layout().speaker[0].x);
+    assert_eq!(symbol_at(&video, button), Some(Symbol::Fullscreen));
+    assert!(!video.fullscreen());
+    assert!(filling(&video, None).inlays.is_empty());
+    assert_eq!(press(&video, button), Pressed::Redraw);
+    assert!(video.fullscreen());
+    assert!(shown(&video, 1.0, None).inlays.is_empty());
+    let scene = filling(&video, None);
+    assert_eq!(scene.inlays.len(), 1);
+    assert_eq!(scene.inlays[0].id, playing().id);
+    assert_eq!(scene.inlays[0].rect, monitor());
+    // Over the video, the button takes it back to its card.
+    let back = on_the_full_button(&video, Control::Fullscreen);
+    let icons = symbols_filling(&video, None);
+    assert!(
+        (icons.iter()).any(|i| i.symbol == Symbol::Windowed && (i.center.x - back.x).abs() < 1.0),
+        "{:?}",
+        icons.iter().map(|i| i.symbol).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        video.press_fullscreen(back, engine::Button::Left),
+        Pressed::Redraw
+    );
+    assert!(!video.fullscreen());
+    assert_eq!(shown(&video, 1.0, None).inlays.len(), 1);
+    // Nothing fills a monitor while no video shows.
+    stop();
+    assert_eq!(toggle_fullscreen(), None);
+    assert!(!video.fullscreen());
+}
+
+/// On the card and over the video filling the monitor; the second press
+/// undoes the first's pause. Two presses further apart are two clicks.
+#[test]
+fn a_double_click_on_the_video_toggles_fullscreen() {
+    start("https://example.com/v");
+    let video = widget();
+    press(&video, on_the_video());
+    assert!(playing().state.paused && !video.fullscreen());
+    press(&video, on_the_video());
+    assert!(!playing().state.paused && video.fullscreen());
+    filling(&video, None);
+    let anywhere = Point::new(960.0, 400.0);
+    let left = engine::Button::Left;
+    assert_eq!(video.press_fullscreen(anywhere, left), Pressed::Redraw);
+    assert!(playing().state.paused && video.fullscreen());
+    video.press_fullscreen(anywhere, left);
+    assert!(!playing().state.paused && !video.fullscreen());
+    press(&video, on_the_video());
+    let first = video.pressed_video.get().unwrap();
+    video
+        .pressed_video
+        .set(Some(first - DOUBLE - Duration::from_millis(1)));
+    press(&video, on_the_video());
+    assert!(!playing().state.paused && !video.fullscreen());
+    assert_eq!(
+        video.press_fullscreen(anywhere, engine::Button::Right),
+        Pressed::Nothing
+    );
+}
+
+/// They show as it starts to fill the monitor and while the pointer moves,
+/// fade from [`SHOWN`] after it stopped, and are gone [`FADE`] after that,
+/// the draws asked for at those times. A press while they are gone is on
+/// the video, and shows them.
+#[test]
+fn the_controls_fade_two_seconds_after_the_pointer_stops() {
+    start("https://example.com/v");
+    let video = widget();
+    assert_eq!(toggle_fullscreen(), Some(true));
+    let at = Point::new(960.0, 400.0);
+    let stop = |icons: &[Drawn]| {
+        icons
+            .iter()
+            .find(|i| i.symbol == Symbol::Stop)
+            .map(|i| i.color)
+    };
+    let shown_at = stop(&symbols_filling(&video, Some(at))).expect("the controls show");
+    let next = video.next_change(&Zoned::now()).unwrap();
+    assert!(
+        next <= SHOWN && next > SHOWN - Duration::from_millis(100),
+        "{next:?}"
+    );
+    assert!(!video.panel_moving());
+    moved_ago(&video, SHOWN + FADE / 2);
+    let fading = stop(&symbols_filling(&video, Some(at))).expect("they fade");
+    assert!(fading.a < shown_at.a && fading.a > 0, "{fading:?}");
+    assert!(video.panel_moving());
+    let next = video.next_change(&Zoned::now()).unwrap();
+    assert!(next <= FADE / 2, "{next:?}");
+    moved_ago(&video, SHOWN + FADE);
+    assert_eq!(stop(&symbols_filling(&video, Some(at))), None);
+    assert!(!video.panel_moving());
+    assert_eq!(video.next_change(&Zoned::now()), None);
+    // A press where the stop button was is on the video.
+    let stop_at = on_the_full_button(&video, Control::Stop);
+    assert_eq!(
+        video.press_fullscreen(stop_at, engine::Button::Left),
+        Pressed::Redraw
+    );
+    assert!(playing().state.paused);
+    assert_eq!(stop(&symbols_filling(&video, Some(at))), Some(shown_at));
+    moved_ago(&video, SHOWN + FADE);
+    assert_eq!(stop(&symbols_filling(&video, Some(at))), None);
+    let moved = Point::new(at.x + 1.0, at.y);
+    assert_eq!(stop(&symbols_filling(&video, Some(moved))), Some(shown_at));
+}
+
+// ── The current video ────────────────────────────────────────────────────────
+
+/// So that tonish started again brings back none, and the card shows the
+/// recommendations; a video that ends stays, at its end.
+#[test]
+fn stop_and_finished_forget_the_current_video() {
+    let settings = Config::default().video;
+    let kept = || current::get().map(|c| c.link);
+    start(YOUTUBE);
+    assert_eq!(kept().as_deref(), Some(YOUTUBE));
+    stop();
+    assert_eq!(kept(), None);
+    card_opened(&settings);
+    assert_eq!(status(), Status::Idle);
+    card_closed();
+    start(YOUTUBE);
+    press(&widget(), on_the_button(Control::Check));
+    assert_eq!(kept(), None);
+    start("/home/me/A clip.mkv");
+    stand_in_told(&Told::Flag("eof-reached", Some(true)));
+    assert_eq!(kept().as_deref(), Some("/home/me/A clip.mkv"));
+}
+
+/// Brought back, it would only fail again, with nothing on the card but
+/// the failure to leave it by.
+#[test]
+fn a_failed_video_is_forgotten() {
+    start(YOUTUBE);
+    assert!(current::get().is_some());
+    stand_in_told(&Told::Failed(stand_in::LOAD_FAILED.into()));
+    assert_eq!(current::get(), None);
+    assert_eq!(
+        playing().state.error.as_deref(),
+        Some(stand_in::LOAD_FAILED)
+    );
+    // Late words from its core bring back nothing.
+    stand_in_told(&Told::Number("time-pos", Some(30.0)));
+    assert_eq!(current::get(), None);
+}
+
+// ── Resolving ahead ──────────────────────────────────────────────────────────
+
+/// Each option once: mpv takes `script-opts` whole, so the shim's path
+/// joins the formats' option in the one value.
+#[test]
+fn mpv_takes_only_the_formats_yt_dlp_picked() {
+    let settings = Config::default().video;
+    let scripts = |shim: Option<&Path>| -> Vec<String> {
+        (options(&settings, shim).into_iter())
+            .filter(|(name, _)| *name == "script-opts")
+            .map(|(_, value)| value)
+            .collect()
+    };
+    assert_eq!(scripts(None), ["ytdl_hook-all_formats=no"]);
+    let shim = Path::new("/run/user/1000/tonish/video/dQw4w9WgXcQ-1080.0.sh");
+    assert_eq!(
+        scripts(Some(shim)),
+        [
+            "ytdl_hook-all_formats=no,ytdl_hook-ytdl_path=/run/user/1000/tonish/video/dQw4w9WgXcQ-1080.0.sh"
+        ]
+    );
+}
+
+/// yt-dlp's choice but for `web`, one argument whole with its comma, for a
+/// resolve ahead and for mpv's hook alike, with the login and without.
+#[test]
+fn yt_dlp_asks_one_youtube_client() {
+    assert_eq!(CLIENTS, "youtube:player_client=default,-web");
+    for login in [None, Some("brave")] {
+        let all = args(&ahead::command(YOUTUBE, "best", login));
+        let at = all.iter().position(|a| a == "--extractor-args").unwrap();
+        assert_eq!(all[at + 1], CLIENTS);
+        assert_eq!(&all[at - 2..at], ["--format", "best"]);
+        let cookies = all.iter().position(|a| a == "--cookies-from-browser");
+        assert_eq!(cookies, login.map(|_| at + 2));
+    }
+    let clients = format!("extractor-args={CLIENTS}");
+    assert_eq!(raw_options(None), [clients.as_str()]);
+    let cookies = "cookies-from-browser=brave";
+    assert_eq!(raw_options(Some(cookies)), [clients.as_str(), cookies]);
+}
+
+/// The made-up feed's card with its resolves ahead in a folder of the
+/// test's, the pointer on nothing yet.
+fn resolving() -> (Video, Folder) {
+    let folder = Folder::new("video-ahead-rows");
+    stand_in::resolve_into(folder.path());
+    let video = feeding();
+    shown(&video, 1.0, None);
+    (video, folder)
+}
+
+/// The pointer has rested on the row it is on for `ago`.
+fn rested_ago(video: &Video, ago: Duration) {
+    let rest = video.rested.get().expect("the pointer on a row");
+    video.rested.set(Some(Rest {
+        since: Instant::now() - ago,
+        ..rest
+    }));
+}
+
+/// [`REST`] after it came there, at the draw that time asks for, and once.
+#[test]
+fn a_row_the_pointer_rests_on_is_resolved_ahead() {
+    let (video, _folder) = resolving();
+    shown(&video, 1.0, Some(on_row(&video, 1.0)));
+    let next = video.next_change(&Zoned::now()).unwrap();
+    assert!(
+        next <= REST && next > REST - Duration::from_millis(100),
+        "{next:?}"
+    );
+    rested_ago(&video, REST);
+    shown(&video, 1.0, Some(on_row(&video, 1.0)));
+    let link = stand_in::entries()[1].link.clone();
+    assert!(until(|| !stand_in::resolved().is_empty()));
+    assert_eq!(stand_in::resolved(), [(link, false)]);
+    assert_eq!(video.next_change(&Zoned::now()), None);
+    shown(&video, 1.0, Some(on_row(&video, 1.0)));
+    std::thread::sleep(Duration::from_millis(20));
+    assert_eq!(stand_in::resolved().len(), 1);
+}
+
+/// Each row it crosses starts the wait again, and off the rows none is
+/// waited for.
+#[test]
+fn a_pointer_passing_over_rows_resolves_none() {
+    let (video, _folder) = resolving();
+    for row in 0..3 {
+        shown(&video, 1.0, Some(on_row(&video, row as f32)));
+        rested_ago(&video, REST / 2);
+    }
+    shown(&video, 1.0, Some(on_row(&video, 3.0)));
+    rested_ago(&video, REST / 2);
+    shown(&video, 1.0, Some(on_the_title()));
+    assert_eq!(video.next_change(&Zoned::now()), None);
+    std::thread::sleep(Duration::from_millis(20));
+    assert_eq!(stand_in::resolved(), []);
+}
+
+/// The top rows queued as the card opened wait behind it, but for the two
+/// that run already.
+#[test]
+fn a_hovered_row_goes_before_the_queue() {
+    let folder = Folder::new("video-ahead-first");
+    stand_in::resolve_into(folder.path());
+    stand_in::hold_resolves(true);
+    card_opened(&logged_in(LOGIN));
+    let video = feeding();
+    shown(&video, 1.0, None);
+    assert!(until(|| stand_in::resolved().len() == 2));
+    shown(&video, 1.0, Some(on_row(&video, 3.0)));
+    rested_ago(&video, REST);
+    shown(&video, 1.0, Some(on_row(&video, 3.0)));
+    stand_in::hold_resolves(false);
+    assert!(until(|| stand_in::resolved().len() == 4));
+    let ids: Vec<String> = (stand_in::resolved().into_iter())
+        .map(|(link, _)| link.rsplit('=').next().unwrap().to_owned())
+        .collect();
+    assert_eq!(ids[2..], ["made-up-3", "made-up-2"], "{ids:?}");
 }

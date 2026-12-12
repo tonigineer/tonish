@@ -328,6 +328,7 @@ impl Shell {
     /// `content`, which fades in as it gets there while what it showed
     /// fades out, in `leaving` until then.
     fn move_to(&mut self, card: liquid::Card, content: Content) {
+        self.leave_fullscreen();
         let from = self.content;
         let id = self.popup.as_ref().map(liquid::Card::id);
         match self.leaving.take().filter(|&(_, l)| Some(l) == id) {
@@ -383,6 +384,7 @@ impl Shell {
     /// cards docked to it have folded into it. It lets clicks and the
     /// keyboard go at once, while it folds.
     pub(super) fn close(&mut self) {
+        self.leave_fullscreen();
         if let Some(id) = (self.popup.as_ref())
             .filter(|p| !p.closing())
             .map(liquid::Card::id)
@@ -418,6 +420,30 @@ impl Shell {
         };
         let (output, surface) = self.popup.as_ref()?.spec.parent;
         self.monitors.get(&output)?.panel_widget(surface, name)
+    }
+
+    /// The widget whose panel the active card shows, while that panel fills
+    /// the card's monitor.
+    pub(super) fn fullscreen_widget(&self) -> Option<&dyn Widget> {
+        let open = self.popup.as_ref().is_some_and(|p| !p.closing());
+        self.panel_widget().filter(|w| open && w.fullscreen())
+    }
+
+    /// Whether a widget's panel fills monitor `output`, which then takes
+    /// every press and the pointer anywhere on its popup.
+    pub(super) fn filled(&self, output: OutputId) -> bool {
+        self.popup
+            .as_ref()
+            .is_some_and(|p| p.spec.parent.0 == output)
+            && self.fullscreen_widget().is_some()
+    }
+
+    /// The panel filling its monitor goes back to its card.
+    pub(super) fn leave_fullscreen(&mut self) {
+        if let Some(w) = self.fullscreen_widget() {
+            w.leave_fullscreen();
+            self.draw_popup_again();
+        }
     }
 
     /// Whether the popup on monitor `output` draws the bar that is surface
@@ -797,6 +823,20 @@ impl Shell {
         if p.held() {
             p.release();
         }
+        let (output, surface) = p.spec.parent;
+        // Over the card and everything else on the monitor, hiding them.
+        if let Content::Widget(name) = self.content
+            && let Some(w) = self.fullscreen_widget()
+        {
+            match w.press_fullscreen(renderer::Point::new(at.0, at.1), button) {
+                Pressed::Hold => self.hold(output, surface, name),
+                pressed => self.answer(pressed),
+            }
+            return;
+        }
+        let Some(p) = &mut self.popup else {
+            return;
+        };
         if !p.on_card(at) {
             // Hyprland sends a click outside the card to it while it
             // holds the grab, with a point outside it.
@@ -822,7 +862,6 @@ impl Shell {
             && pose.opened() >= 0.5
         {
             let rect = p.rect();
-            let (output, surface) = p.spec.parent;
             let pressed = (self.panel_widget())
                 .map(|w| w.press_panel(renderer::Point::new(at.0, at.1), rect, button));
             match pressed {
