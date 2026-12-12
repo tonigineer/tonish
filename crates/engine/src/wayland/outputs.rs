@@ -168,8 +168,8 @@ impl Engine {
         // A surface that changes size waits for the configure with its new
         // size: the app's redraw, which comes first, would draw the new shape
         // cut to the old size, for a frame and for nothing. One that keeps its
-        // size is drawn with the redraw: wlroots configures every layer
-        // surface on a monitor whenever it rearranges it, but `configure`
+        // size is drawn with the redraw: sway configures every layer surface
+        // on a monitor whenever it rearranges the monitor, but `configure`
         // ignores a configure that repeats a configured surface's size.
         if resized(surf.size, spec.size) {
             surf.configured = false;
