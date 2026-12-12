@@ -386,6 +386,8 @@ impl Ahead {
         };
         let login = login::takes(&resolve.login).then(|| resolve.login.clone());
         let (link, format) = (resolve.link.clone(), resolve.format.clone());
+        #[cfg(test)]
+        let login_taken = login.is_some();
         let started = std::thread::Builder::new()
             .name("video ahead".into())
             .spawn({
@@ -398,6 +400,8 @@ impl Ahead {
             });
         match started {
             Ok(_) => {
+                #[cfg(test)]
+                super::stand_in::started(&link, login_taken);
                 resolve.outcome = Outcome::Running;
                 self.running += 1;
             }

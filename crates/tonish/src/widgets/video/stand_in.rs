@@ -330,8 +330,8 @@ pub(super) fn load_feed() -> Option<Result<Vec<Entry>, Failure>> {
 static AHEAD_FOLDER: Mutex<Option<PathBuf>> = Mutex::new(None);
 /// Set, a resolve waits until it is cleared.
 static HELD: AtomicBool = AtomicBool::new(false);
-/// The links resolved ahead, in the order their resolves ran, and whether
-/// each took the login.
+/// The links resolved ahead, in the order their resolves started, and
+/// whether each took the login.
 static RESOLVED: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
 
 /// What the made-up answer made with the login holds of the browser's
@@ -353,10 +353,17 @@ pub(crate) fn hold_resolves(held: bool) {
     HELD.store(held, Ordering::Relaxed);
 }
 
-/// The links resolved ahead, in the order their resolves ran, those that
-/// wait included, and whether each took the login.
+/// The links resolved ahead, in the order their resolves started, those
+/// that wait included, and whether each took the login.
 pub(crate) fn resolved() -> Vec<(String, bool)> {
     lock(&RESOLVED).clone()
+}
+
+/// The resolve of `link` ahead, `with_login` or not, started, which is
+/// told as the queue starts it rather than by its thread: two threads
+/// started one after the other may run in either order.
+pub(super) fn started(link: &str, with_login: bool) {
+    lock(&RESOLVED).push((link.to_owned(), with_login));
 }
 
 /// A resolve of `link` ahead, `with_login` or not, as yt-dlp would answer
@@ -365,7 +372,6 @@ pub(crate) fn resolved() -> Vec<(String, bool)> {
 /// fails with ([`fails_without_login`]). Always some: under test, nothing
 /// runs yt-dlp.
 pub(super) fn resolve(link: &str, with_login: bool) -> Option<Result<Vec<u8>, String>> {
-    lock(&RESOLVED).push((link.to_owned(), with_login));
     while HELD.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(5));
     }
