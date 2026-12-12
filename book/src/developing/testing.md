@@ -55,7 +55,7 @@ Five kinds of tests deserve a mention:
 A test asks for the `desktop` fixture from `conftest.py` and gets a sway of its own, which is gone again after the test:
 - a fresh `HOME`, settings folder and runtime folder, so tests can't affect each other or your desktop;
 - `nzxt.control` off in the settings folder's `changes.luau`, since the shipped settings have tonish set the NZXT devices it finds, and the tests run on your machine's;
-- two 3840×2160 monitors at scale 2, so problems with several monitors or with scaling show up.
+- two 3840×2160 monitors at 60 Hz and scale 2, so problems with several monitors or with scaling show up.
 
 The fixture is a `Desktop` from `harness.py`, with what tests need to look at tonish:
 - `workspaces()` for the room left to windows, and `wait_for_workspaces(rooms)` to wait until it is what the test expects;
@@ -91,6 +91,8 @@ The headless sway has no input devices, so it offers clients no pointer or keybo
 The module also has `wait_for`, which polls a condition for up to three seconds, `near`, which compares colours with the tolerance that scaling needs, and `clear_of_the_minute`, which, near the turn of the minute, when the clock draws the bar again, waits until it has passed, for a test that counts the bar's draws.
 
 A test that compares runs, such as the CPU against the GPU, or sets up what tonish finds, asks for `desktops` instead: a function that starts one desktop per call, with arguments for tonish and for `Desktop`, such as `desktops("--disable-gpu")` or `desktops(setup=session_bus)`.
+
+`Desktop(refresh=...)` sets how many frames a second both monitors show. Fewer suit a test that tells draws the frames pace from draws as fast as the machine can make them, since the fewer the frames, the less speed it takes to tell the two apart. The test of `--draw-always` runs its monitors at 10 Hz, where frames would pace the two bars to about 20 draws a second, and asks for more than twice that, which one busy core drawing unpaced still reaches; at 60 Hz, twice the paced 120 was more than Mesa's software renderer drew on CI's shared runner.
 
 The headless sway draws without a GPU, so Mesa's software renderer stands in for one, even on a machine with NVIDIA's driver: tonish's log names it as `llvmpipe`. That is enough to check the shader and the engine's EGL side, but not how fast either is. For that, `Desktop(hardware=True)` has sway composite on this machine's GPU, and tonish then draws on it too, because EGL takes the GPU only from a compositor that shares buffers on it. `timing.py` measures draws there, for the timing tests and [`just bench-desktop`](drawing.md#on-the-gpu-in-a-compositor).
 

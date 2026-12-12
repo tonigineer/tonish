@@ -67,13 +67,18 @@ def test_a_panel_off_its_edge_rounds_every_corner(desktop):
 
 
 def test_draw_always_draws_far_more_often_than_the_monitor_refreshes(desktops):
-    d = desktops("--draw-always")
+    # Frames at 10 a second would pace the two bars to about 20 draws a
+    # second, and twice that is still within reach of one busy core drawing
+    # unpaced. At 60, twice the paced 120 asks for a speed rather than a
+    # pace, which Mesa's software renderer fell short of on CI's shared
+    # runner, with 227.
+    refresh = 10
+    d = desktops("--draw-always", refresh=refresh)
     d.wait_for_panels()
     assert wait_for(lambda: d.draws("0") > 10), d.logged()
     bars, figures = d.draws("0"), d.draws("1")
     time.sleep(1)
     bars, figures = d.draws("0") - bars, d.draws("1") - figures
-    # The headless monitors refresh 60 times a second, two of them.
-    assert bars > 4 * 60, f"{bars} draws of the bars in a second"
+    assert bars > 2 * 2 * refresh, f"{bars} draws of the bars in a second"
     # The figures keep their own few a second, which they are capped to.
     assert figures <= 8, f"{figures} draws of the figures in a second"
