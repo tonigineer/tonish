@@ -1,6 +1,6 @@
-# The Python here is only the desktop tests and the tools for them; tonish
-# itself is Rust. uv installs the tools at the versions in uv.lock, the same
-# on every machine and in CI.
+# The Python here is the desktop tests with their tools, and the script that
+# fetches icons; tonish itself is Rust. uv installs the tools at the versions
+# in uv.lock, the same on every machine and in CI.
 [project]
 name = "tonish-desktop-tests"
 version = "0"

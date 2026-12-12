@@ -2051,7 +2051,8 @@ mod tests {
         let fill = Rgba::from_rgb(20, 160, 90, 1.0);
         let (mut c, top) = column(vec![note(1, "Hi")]);
         // Outside the loops: `magenta` evaluates the shipped settings, some
-        // milliseconds a call, which in them would be a quarter of its time.
+        // milliseconds a call, which inside them would be a quarter of the
+        // test's time.
         let lines = [TimeLeft::Edge, TimeLeft::Rim].map(|look| {
             [Drains::Start, Drains::Middle, Drains::End].map(|drains| magenta(look, drains))
         });

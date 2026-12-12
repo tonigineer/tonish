@@ -148,8 +148,9 @@ def test_a_hover_casts_its_shadow(desktop):
 
 # A bar from 860 to 1060, with the clock at its start, 30 in, and too short
 # for the clock's panel, which it becomes, from 740 to 1180 and 295 deep.
-# Left of it lies the shipped bar's plain surface, which the settings
-# window's tests right-click too.
+# BESIDE_SHORT, left of it, is bare once the short bar shows, and on the
+# shipped bar clear of its widgets, as the settings window's tests count on
+# where they right-click.
 ON_SHORT_CLOCK = (860 + 30, 22)
 BESIDE_SHORT = (800, 20)
 
@@ -253,8 +254,8 @@ ISLAND = (
 )
 ON_SYSTEM = (1054, 22)
 IN_ISLAND = (740 + EMPTY[0], 8 + EMPTY[1])
-# Left of the bar on the shipped one, and the bar's middle, between the
-# clock and the system's figures.
+# For `opened`: left of the bar, on the shipped one's plain surface, and the
+# bar's middle, between the clock and the system's figures.
 ISLAND_MOVED = ((700, 20), (960, 30))
 MEMORY = (1060, 14, 1120, 24)
 
@@ -341,9 +342,9 @@ IN_NET = (1480 + 10, 44 + 150)
 
 def test_a_click_on_another_widget_moves_the_open_panel_there(desktops, monkeypatch):
     """On sway, the press reaches the bar's own surface while the popup
-    keeps the grab, which the card goes on holding. A screenshot takes a
-    third of a second here, as long as the move, so the move is told by
-    its log line rather than caught on its way."""
+    keeps the grab, which the card goes on holding. The move is told by
+    its log line rather than caught on its way, which would tie the test to
+    how long the move takes."""
     monkeypatch.setenv("TONISH_LOG", "engine=debug,tonish::shell::place=debug,info")
     desktop = desktops()
     opened(desktop, CLOCK_AND_NET)

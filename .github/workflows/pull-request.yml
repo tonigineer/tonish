@@ -111,8 +111,10 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: archlinux:latest
-      # grim's screenshots of a failure go through shared memory; the 64 MB
-      # a container gets by default is too little for two 4K monitors.
+      # sway draws each 4K monitor into 32 MB of shared memory, and grim
+      # takes every screenshot through it too: the 64 MB a container gets
+      # by default is about what one test's two monitors take alone, and the
+      # tests run side by side.
       options: --shm-size=1g
     steps:
       # Mesa by name, because its software renderer stands in for the GPU

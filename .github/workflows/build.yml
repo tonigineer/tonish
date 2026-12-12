@@ -1,7 +1,7 @@
 # Pull requests and releases both call this, so that a pull request that
-# passes has built the very package its merge would release. The tests are
-# in test.yml, a workflow of their own, so that the desktop tests, which need
-# only the package, start while the unit tests still compile.
+# passes has built the very package its merge would release. The unit tests
+# are in test.yml, a workflow of their own, so that the desktop tests, which
+# need only the package, start without waiting for them.
 name: Build
 
 on:
@@ -35,7 +35,7 @@ jobs:
 
       # A pull request can read the cache saved on main but not those of
       # other pull requests, so each release warms the cache for every pull
-      # request opened after it.
+      # request that runs after it.
       - name: Cache the build
         uses: Swatinem/rust-cache@v2
 

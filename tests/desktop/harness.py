@@ -566,8 +566,9 @@ class Desktop:
         coordinates, or at another, such as the monitor's 2, for what lies
         between two logical pixels. `box`, as (x, y, width, height), captures
         that part of the layout alone, addressed from its corner: grim takes
-        half a second to scale a whole monitor down to 1, against a few
-        milliseconds for a pixel, which comes out the same."""
+        a fifth of a second to scale a whole monitor down to 1, and up to
+        half a second under load, against a hundredth for a pixel, which
+        comes out the same."""
         ppm = self._grim("-s", str(scale), "-t", "ppm", "-", box=box)
         if not ppm.startswith(b"P6"):
             return Pixels(0, b"")

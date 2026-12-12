@@ -1,5 +1,6 @@
-# Pull requests and releases both call this, beside build.yml, which
-# packages what these tests passed.
+# Pull requests and releases both call this, beside build.yml rather than
+# before it: a pull request's desktop tests start as soon as build.yml has
+# packaged the binary, and a release publishes only once both have passed.
 name: Test
 
 on:
@@ -31,13 +32,13 @@ jobs:
 
       # A pull request can read the cache saved on main but not those of
       # other pull requests, so each release warms the cache for every pull
-      # request opened after it.
+      # request that runs after it.
       - name: Cache the build
         uses: Swatinem/rust-cache@v2
 
       # Raising the version without `cargo update --workspace` (`just bump`
-      # does both) leaves Cargo.lock behind, and every command below would
-      # quietly rewrite it.
+      # does both) leaves Cargo.lock behind, and `just test` would quietly
+      # rewrite it rather than fail.
       - name: Check Cargo.lock is up to date
         run: cargo metadata --locked --format-version 1 > /dev/null
 

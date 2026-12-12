@@ -117,8 +117,8 @@ def test_the_scale_setting_grows_the_bar_and_the_settings(desktop):
     # the bar: 1280 by 676 of tonish's pixels, laid out half as large
     # again. The mark of the area they show, Appearance, 14 to 17 of their
     # pixels in and 59 to 73 down, is 21 to 25 and 89 to 109 of the
-    # monitor's from the window's corner, and no longer where it would be
-    # at a scale of 1. Without the figures in the corner, which grow too,
+    # monitor's from the window's corner, rather than where it would be at
+    # a scale of 1. Without the figures in the corner, which grow too,
     # over it.
     desktop.hide_hud()
     desktop.open_settings()
@@ -192,9 +192,9 @@ def test_at_a_scale_a_panel_meets_the_bar_without_a_seam(desktop, scale):
         ' widgets = { left = {}, center = { "clock" }, right = {} } }'
     )
     desktop.wait_for_panels()
-    # Below the shipped bar along the top, which tonish logs the change
-    # before it has moved: a click on the clock before the bar shows down
-    # the side lands on nothing.
+    # On the bar down the side, below the shipped one along the top: tonish
+    # logs the change before the bar has moved, and a click on the clock
+    # before the bar shows down the side lands on nothing.
     desktop.wait_for_color((40, 300), SURFACE)
     desktop.click(20, 540, "BTN_LEFT")
     desktop.wait_for_log("popup grabbed")

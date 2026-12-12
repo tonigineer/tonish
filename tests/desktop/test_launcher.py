@@ -259,8 +259,9 @@ def test_off_a_short_bar_the_launcher_becomes_the_bar(desktop):
     with its list."""
     desktop.configure("return { bar = { length = 200 } }")
     beside, below = (795, 22), (795, 200)
-    # The shipped bar covers both, and tonish logs the change before the
-    # bar has moved.
+    # The shipped bar covers `beside` as well as (1000, 5), and tonish logs
+    # the change before the bar has moved: only `beside` turning bare tells
+    # that the short bar shows.
     desktop.wait_for_color(beside, SURFACE, present=False)
     desktop.wait_for_color((1000, 5), SURFACE)
     assert desktop.msg("launcher", "toggle") == "opened"

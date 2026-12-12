@@ -15,8 +15,8 @@ def drawn(desktop):
     """Waits for two equal screenshots in a row as well, because the
     compositor shows a frame some time after tonish logs that it drew it.
     At the monitors' own scale of 2, which grim takes in under a tenth of a
-    second: scaled down to 1, a screenshot took half a second under load,
-    and two in a row rarely fell between two redraws of the corner's
+    second: scaled down to 1, a screenshot takes up to half a second under
+    load, and two in a row rarely fall between two redraws of the corner's
     figures, which redraw twice a second."""
     desktop.wait_for_panels()
     assert wait_for(lambda: desktop.draws() >= 2), "the panels were never drawn"
