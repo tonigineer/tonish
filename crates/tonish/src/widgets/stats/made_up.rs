@@ -58,6 +58,7 @@ impl SystemReading {
             load: [cpu * 16.0, 4.2, 3.9],
             frequency: Some(wave(t, 0.8, 3600.0, 5200.0)),
             temperature: Some(wave(t, 0.4, 48.0, 71.0)),
+            busiest: Some(("strata-host".into(), cpu * 0.4)),
             history: history(t, n, apart, at),
             taken: taken(t, apart),
             at: None,

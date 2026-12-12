@@ -158,6 +158,7 @@ impl Piece<'_> {
                     size: ((p1.x - p0.x) as u32, (p1.y - p0.y) as u32),
                     exclusive: -1,
                     margin: (p0.y as i32, 0, 0, p0.x as i32),
+                    shade: (0, 0, 0, 0),
                     input: false,
                     gpu: false,
                 }
@@ -170,6 +171,7 @@ impl Piece<'_> {
                 size: (1, 1),
                 exclusive: room.ceil() as i32,
                 margin: (0, 0, 0, 0),
+                shade: (0, 0, 0, 0),
                 input: false,
                 gpu: false,
             },
@@ -192,6 +194,7 @@ impl Piece<'_> {
                     size: (side, side),
                     exclusive: -1,
                     margin: (0, 0, 0, 0),
+                    shade: (0, 0, 0, 0),
                     input: false,
                     gpu: false,
                 }

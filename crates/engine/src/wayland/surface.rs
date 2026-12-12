@@ -116,6 +116,15 @@ impl Role {
             Role::Popup { .. } | Role::Window { .. } => true,
         }
     }
+
+    /// The band round its box, in logical pixels, as
+    /// [`SurfaceSpec::shade`] has it: top, right, bottom, left.
+    pub(super) fn shade(&self) -> (u32, u32, u32, u32) {
+        match self {
+            Role::Layer { spec, .. } => spec.shade,
+            Role::Popup { .. } | Role::Window { .. } => (0, 0, 0, 0),
+        }
+    }
 }
 
 /// A surface by its indices into the outputs and their surfaces, the popup
@@ -207,6 +216,18 @@ impl Engine {
             Target::Popup(o) => On::Popup(o),
             Target::Window => On::Window,
         }
+    }
+
+    /// Where a point in logical pixels on the surface `on` is on its box,
+    /// which the band of its shade lies round.
+    pub(super) fn on_box(&self, on: On, (x, y): (f64, f64)) -> (f64, f64) {
+        let shade = match on {
+            On::Surface(output, SurfaceId(si)) => (self.out(output))
+                .and_then(|(_, o)| o.surfaces.get(si))
+                .map_or((0, 0, 0, 0), |s| s.role.shade()),
+            On::Popup(_) | On::Window => (0, 0, 0, 0),
+        };
+        (x - f64::from(shade.3), y - f64::from(shade.0))
     }
 
     /// The output the surface is on, its size in logical pixels and its

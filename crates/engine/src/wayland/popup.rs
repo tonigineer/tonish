@@ -41,8 +41,9 @@ pub(super) struct Shown {
 }
 
 /// Whether the change a popup has waited for since `waits` is applied by
-/// the time the frame callback asked for at `asked` comes: one asked for
-/// before the change may come with a commit before it.
+/// the time the frame callback asked for at `asked` comes, or the window's
+/// map, which [`Open::maximize`](super::window::Open::maximize) waits for:
+/// one asked for before the change may come with a commit before it.
 pub(super) fn applied(waits: Option<Instant>, asked: Option<Instant>) -> bool {
     waits.is_none_or(|since| asked.is_some_and(|asked| asked >= since))
 }
@@ -256,13 +257,13 @@ impl Engine {
 
     /// A transparent xdg_popup exactly over the popup, which holds the
     /// compositor's grab, which a click outside ends. The popup the app
-    /// draws can't hold it, because a layer
-    /// surface can't take a grab. It takes the pointer for the popup too,
-    /// where the popup does, since Hyprland lets only the grab's own surface
-    /// have it during the grab, a layer surface's popup having no parent
-    /// there. As large as the popup, so that a drag whose input is the whole
-    /// popup never leaves it: sway ends a drag that leaves the grab's
-    /// surface, holding on to no surface during a grab.
+    /// draws can't hold it, because a layer surface can't take a grab. It
+    /// takes the pointer for the popup too, where the popup does, since
+    /// Hyprland lets only the grab's own surface have it during the grab, a
+    /// layer surface's popup having no parent there. As large as the popup,
+    /// so that a drag whose input is the whole popup never leaves it: sway
+    /// ends a drag that leaves the grab's surface, holding on to no surface
+    /// during a grab.
     fn open_grab(&mut self, spec: &PopupSpec) -> Result<(), String> {
         let (w, h) = (spec.size.0 as i32, spec.size.1 as i32);
         let pressed = self.grab_pressed;
@@ -278,16 +279,22 @@ impl Engine {
             .ok_or("the compositor has no xdg-shell")?;
         let (output, si) = (spec.parent.0, spec.parent.1.0);
         let (_, out) = self.out(output).ok_or("its monitor is gone")?;
-        let Some(Role::Layer { layer, .. }) = out.surfaces.get(si).map(|s| &s.role) else {
+        let Some(Role::Layer {
+            layer,
+            spec: parent,
+        }) = out.surfaces.get(si).map(|s| &s.role)
+        else {
             return Err("the surface it hangs from is gone".into());
         };
         // Exactly there, without sliding or flipping it, so that the
-        // pointer's place on it maps back onto the popup.
+        // pointer's place on it maps back onto the popup. From the corner of
+        // the parent's surface, which its shade lies past its box.
+        let (top, _, _, left) = parent.shade;
         let positioner = XdgPositioner::new(xdg).map_err(|e| e.to_string())?;
         positioner.set_size(w.max(1), h.max(1));
         positioner.set_anchor_rect(
-            spec.at.0 - spec.parent_at.0,
-            spec.at.1 - spec.parent_at.1,
+            spec.at.0 - spec.parent_at.0 + left as i32,
+            spec.at.1 - spec.parent_at.1 + top as i32,
             1,
             1,
         );
@@ -373,10 +380,23 @@ impl Engine {
 
     /// As [`Engine::lose_popup`], every popup.
     pub(super) fn lose_popups(&mut self) {
-        let outputs: Vec<_> = self.popups.iter().map(|p| p.output).collect();
-        for output in outputs {
-            self.lose_popup(output);
+        drop(self.part_popups());
+    }
+
+    /// As [`Engine::lose_popups`], but the popups' surfaces go only as the
+    /// caller drops what this returns. The grab goes at once: the surface it
+    /// hangs from may go before them, and sway rearranges nothing as an
+    /// xdg_popup goes.
+    pub(super) fn part_popups(&mut self) -> Vec<Shown> {
+        let popups = std::mem::take(&mut self.popups);
+        for p in &popups {
+            if self.grabs(p.output) {
+                self.grab = None;
+            }
+            debug!("popup closed");
+            self.app.popup_closed(p.output);
         }
+        popups
     }
 }
 

@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape, Window};
 
 use super::{Align, Pen, grown};
+use crate::config::Shadow;
 use crate::fonts::Family;
 use crate::icons::symbols::Symbol;
 use crate::looks;
@@ -601,27 +602,37 @@ pub(crate) fn card(
     scene.push(rounded(Rgba::from_hex(0, 0.0)).outline(1.0, edge));
 }
 
-/// The rounds of a soft shadow, each how far it grows out of its card and
-/// how dark it is, and how far down the monitor all of them drop, in
-/// logical pixels: [`shadow`]'s, and an outlined hover's badge's, which
-/// grows its own shape by them to follow its concave corners.
+/// The rounds of a glow round a line, such as Glow's halo, since nothing
+/// blurs here: how far each grows out of the line, in logical pixels, and
+/// how strong it is.
 pub(crate) const SHADOW_ROUNDS: [(f32, f32); 4] =
     [(1.0, 0.26), (3.0, 0.16), (6.0, 0.09), (10.0, 0.05)];
-pub(crate) const SHADOW_DROP: f32 = 3.0;
 
-/// Under a card `[p0, p1]`, rounded `r`, such as the sound's menu, a soft
-/// shadow as dark as `strength`: rounds growing out of it, fainter the
-/// further out, dropped a little, as nothing blurs here. Drawn before the
-/// card, which covers its middle.
-pub(crate) fn shadow(scene: &mut Scene, [p0, p1]: [Point; 2], r: f32, strength: f32) {
-    for (grow, a) in SHADOW_ROUNDS {
-        scene.push(RoundedRect {
-            p0: Point::new(p0.x - grow, p0.y - grow + SHADOW_DROP),
-            p1: Point::new(p1.x + grow, p1.y + grow + SHADOW_DROP),
-            radii: [r + grow; 4],
-            color: Rgba::from_rgb(0, 0, 0, a * strength),
-        });
+/// Under a card `[p0, p1]`, rounded `r`, over the panel `on`, such as the
+/// sound's menu, `shadow`, the one the panel itself casts, as one light
+/// would, which the caller fades with the card through [`Shadow::faded`].
+/// Cut to the panel: a soft or far shadow reaches past its edge, where it
+/// would hang in the air beside it. Drawn before the card, which covers
+/// its middle.
+pub(crate) fn shadow(
+    scene: &mut Scene,
+    [p0, p1]: [Point; 2],
+    r: f32,
+    shadow: &Shadow,
+    on: [Point; 2],
+) {
+    if !shadow.casts() {
+        return;
     }
+    let color = shadow.color();
+    let card = RoundedRect {
+        p0,
+        p1,
+        radii: [r; 4],
+        color,
+    };
+    let cast = card.shadow(shadow.offset(), shadow.softness, color);
+    scene.push(cast.clip(Window::new(on)));
 }
 
 /// A meter in `room`, filled to `share` in `color` over a track in `track`,
@@ -885,6 +896,41 @@ mod tests {
                 "{span:?}: {a} to {b}"
             );
         }
+    }
+
+    /// Under a card over a panel, the shadow the pen has, which the bar and
+    /// the panels cast: thrown to the right, past the card's right side and
+    /// not its left, over which the card lies opaque; none where the pen's
+    /// casts none.
+    #[test]
+    fn a_menu_over_a_panel_casts_the_shared_shadow() {
+        let rect = [Point::new(30.0, 20.0), Point::new(90.0, 60.0)];
+        let fill = Rgba::from_hex(0x203040, 1.0);
+        let drawn = |shadow: &dyn Fn(&mut Pen)| {
+            let mut scene = Scene::new();
+            with_pen(|pen| {
+                shadow(pen);
+                let clear = Rgba::from_hex(0, 0.0);
+                let on = [Point::new(0.0, 0.0), Point::new(120.0, 80.0)];
+                super::shadow(&mut scene, rect, 6.0, &pen.shadow, on);
+                card(&mut scene, rect, 6.0, fill, clear, clear);
+            });
+            renderer::snapshot::Picture::paint((120.0, 80.0), 1.0, &scene.shapes)
+        };
+        let thrown = drawn(&|pen| {
+            pen.shadow.direction = 90.0;
+            pen.shadow.distance = 6.0;
+        });
+        let px = |p: &renderer::snapshot::Picture, x| crate::testing::at(&p.px, 120, (x, 40));
+        assert!(
+            crate::testing::shaded(px(&thrown, 94)),
+            "{:?}",
+            px(&thrown, 94)
+        );
+        assert_eq!(px(&thrown, 24), [0; 4]);
+        assert_eq!(px(&thrown, 60), [0x20, 0x30, 0x40, 255]);
+        let none = drawn(&|pen| pen.shadow.strength = 0.0);
+        assert_eq!(px(&none, 94), [0; 4]);
     }
 
     /// Every panel with a band, as wide as the others at every size, with

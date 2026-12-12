@@ -1,7 +1,8 @@
 //! The figures the widgets show, gathered on a thread of their own, as the
 //! traffic's are: from when a bar first holds a widget, at its settings'
 //! pace, and resting while none does. The details a panel shows besides,
-//! such as clocks and temperatures, are read only while a panel shows them.
+//! such as clocks, temperatures and the busiest process, are read only
+//! while a panel or a hover shows them.
 //!
 //! A drive's temperature waits for a panel for a reason of its own: NVMe
 //! answers every read of it with a command to the drive, and drivetemp's
@@ -36,8 +37,8 @@ pub(super) const KEPT: usize = 7200;
 /// How many of the programs that read and wrote the most the disks'
 /// panel lists.
 pub(super) const PROGRAMS: usize = 6;
-/// How long details stay wanted after a panel last asked for them, a
-/// little longer than the slowest pace, so that none goes missing.
+/// How long details stay wanted after a panel or a hover last asked for
+/// them, a little longer than the slowest pace, so that none goes missing.
 const DETAILS: Duration = Duration::from_secs(6);
 
 /// What the thread follows: each widget's pace, and the GPU's number, or
@@ -55,7 +56,7 @@ struct Shared {
     system: System,
     gpu: Gpu,
     disks: Disks,
-    /// When a panel last asked for each's details.
+    /// When a panel or a hover last asked for each's details.
     system_details: Option<Instant>,
     gpu_details: Option<Instant>,
     disks_details: Option<Instant>,
@@ -101,7 +102,8 @@ pub(super) fn follow(
     }
 }
 
-/// A panel of `kind` shows the details: read them from now, for a while.
+/// A panel or a hover of `kind` shows the details: read them from now, for
+/// a while.
 pub(super) fn want_details(kind: Kind) {
     with(|s| {
         let now = Some(Instant::now());
@@ -206,7 +208,12 @@ struct SystemFiles {
     load: [f32; 3],
     frequency: Option<f32>,
     temperature: Option<f32>,
+    /// Each process's name and ticks by pid, while the details are wanted.
+    processes: Option<Processes>,
 }
+
+/// Each process's name and its ticks, by its pid.
+type Processes = HashMap<u32, (String, u64)>;
 
 fn read_system(details: bool) -> SystemFiles {
     let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
@@ -220,6 +227,7 @@ fn read_system(details: bool) -> SystemFiles {
         temperature: details
             .then(|| proc::temperature(Path::new("/sys/class/hwmon")))
             .flatten(),
+        processes: details.then(|| proc::processes(Path::new("/proc"))),
     }
 }
 
@@ -232,6 +240,9 @@ type Last = (Ticks, Vec<Ticks>);
 struct System {
     model: String,
     last: Option<Last>,
+    /// The processes at the last reading, while the details are wanted,
+    /// which the busiest one's ticks since are counted from.
+    processes: Option<Processes>,
     now: SystemReading,
     /// The CPU's and the memory's shares at each reading, oldest first.
     history: VecDeque<(f32, f32)>,
@@ -244,9 +255,14 @@ struct System {
 
 impl System {
     fn feed(&mut self, f: SystemFiles) {
+        self.now.busiest = None;
         if let Some((all, each)) = &self.last {
             let r = &mut self.now;
             r.cpu = f.ticks.0.busy_since(*all);
+            if let (Some(now), Some(before)) = (&f.processes, &self.processes) {
+                let total = f.ticks.0.total.saturating_sub(all.total);
+                r.busiest = proc::busiest(now, before, total);
+            }
             r.cores = (f.ticks.1.iter().zip(each))
                 .map(|(n, b)| n.busy_since(*b))
                 .collect();
@@ -264,6 +280,7 @@ impl System {
         r.temperature = f.temperature;
         r.read = self.last.is_some();
         self.last = Some(f.ticks);
+        self.processes = f.processes;
     }
 }
 
@@ -282,6 +299,10 @@ pub(crate) struct SystemReading {
     /// shows them.
     pub frequency: Option<f32>,
     pub temperature: Option<f32>,
+    /// The process that took the most of the CPU over the last reading,
+    /// by its name, with its share of every core's time, from 0 to 1,
+    /// while the details are wanted, from their second reading on.
+    pub busiest: Option<(String, f32)>,
     /// The CPU's and the memory's shares at the last readings, `None` for
     /// those before the first, oldest first.
     pub history: Vec<Option<(f32, f32)>>,
@@ -657,7 +678,29 @@ mod tests {
             load: [1.0, 2.0, 3.0],
             frequency: None,
             temperature: None,
+            processes: None,
         }
+    }
+
+    /// While the details are wanted, from their second reading on, and
+    /// only for the last reading: a reading without them says none.
+    #[test]
+    fn the_busiest_process_comes_from_two_readings_with_the_details() {
+        let processes = |ticks: u64| Some(Processes::from([(7, ("cargo".into(), ticks))]));
+        let mut s = System::default();
+        s.feed(files(100, 1000));
+        s.feed(SystemFiles {
+            processes: processes(10),
+            ..files(200, 2000)
+        });
+        assert_eq!(s.now.busiest, None, "nothing to count from yet");
+        s.feed(SystemFiles {
+            processes: processes(260),
+            ..files(400, 3000)
+        });
+        assert_eq!(s.now.busiest, Some(("cargo".into(), 0.25)));
+        s.feed(files(500, 4000));
+        assert_eq!(s.now.busiest, None);
     }
 
     #[test]

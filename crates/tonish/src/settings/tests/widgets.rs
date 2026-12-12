@@ -366,7 +366,9 @@ fn the_cursor_grabs_over_an_entry_and_holds_while_dragging() {
 // ── The parts ────────────────────────────────────────────────────────────────
 
 /// "6 widgets · 2 spacers", "1 widget" or "empty", and the small bar
-/// before each lights its own part.
+/// before each lights its own part. Side by side in the column, the parts'
+/// headings are too narrow for the spacers, which show plainly as lines;
+/// one under another, in a narrow window, they have the room.
 #[test]
 fn a_part_s_heading_counts_its_widgets_and_spacers() {
     let six = [
@@ -380,31 +382,41 @@ fn a_part_s_heading_counts_its_widgets_and_spacers() {
         "system",
     ];
     let config = bar(&six, &["clock"], &[]);
-    let (mut s, p) = lists(&config);
-    let (scene, _) = drawn_at(&mut s, &config, None);
-    let editor = s.editor(&p);
     let accent = Theme::builtin().primary;
-    for (k, said) in ["6 widgets · 2 spacers", "1 widget", "empty"]
-        .iter()
-        .enumerate()
-    {
-        let part = &editor.parts[k];
-        let [a, b] = part.r;
-        let heading = rect(a.x, a.y, part.add[0].x, a.y + m().part_head());
-        if let Some(at) = written(&scene, said, m().small()) {
-            assert!(in_box(&at, heading), "{said} in part {k}: {at:?}");
+    for (size, counts) in [
+        (SCREEN, ["6 widgets", "1 widget", "empty"]),
+        (NARROW, ["6 widgets · 2 spacers", "1 widget", "empty"]),
+    ] {
+        let (mut s, p) = editor_in(&config, size);
+        s.hover(None, window(size), &none());
+        let (scene, _) = drawn_in(&mut s, size, &config, &none(), IconSet::Tonish);
+        let editor = s.editor(&p);
+        let [_, v1] = s.view(size);
+        for (k, said) in counts.iter().enumerate() {
+            let part = &editor.parts[k];
+            let [a, b] = part.r;
+            if a.y + m().part_head() > v1.y {
+                continue;
+            }
+            let heading = rect(a.x, a.y, part.add[0].x, a.y + m().part_head());
+            if let Some(at) = written(&scene, said, m().small()) {
+                assert!(
+                    in_box(&at, heading),
+                    "{said} in part {k} in {size:?}: {at:?}"
+                );
+            }
+            let [g0, g1] = part.glyph;
+            let lit: Vec<_> = (scene.shapes.iter())
+                .filter(|sh| sh.color() == accent)
+                .map(|sh| sh.bounds())
+                .filter(|&[c, d]| c.x >= g0.x && d.x <= g1.x && c.y >= g0.y && d.y <= g1.y)
+                .collect();
+            assert_eq!(lit.len(), 1, "one segment lit in part {k}");
+            let third = (g1.x - g0.x) / 3.0;
+            let middle = (lit[0][0].x + lit[0][1].x) / 2.0;
+            assert_eq!(((middle - g0.x) / third).floor() as usize, k, "part {k}");
+            assert!(b.y > a.y);
         }
-        let [g0, g1] = part.glyph;
-        let lit: Vec<_> = (scene.shapes.iter())
-            .filter(|sh| sh.color() == accent)
-            .map(|sh| sh.bounds())
-            .filter(|&[c, d]| c.x >= g0.x && d.x <= g1.x && c.y >= g0.y && d.y <= g1.y)
-            .collect();
-        assert_eq!(lit.len(), 1, "one segment lit in part {k}");
-        let third = (g1.x - g0.x) / 3.0;
-        let middle = (lit[0][0].x + lit[0][1].x) / 2.0;
-        assert_eq!(((middle - g0.x) / third).floor() as usize, k, "part {k}");
-        assert!(b.y > a.y);
     }
 }
 
@@ -508,16 +520,16 @@ fn a_spacer_is_its_width_between_two_lines() {
     assert_eq!(s.hit(cross, SCREEN, &none()), Some(Hit::RemoveSpacer(0, 1)));
 }
 
-/// Side by side where the window has the room, the palette under them
-/// where it has less, and each under the one before in a narrow one: every
-/// entry in its part, every part in the row, the palette's chips in the
-/// palette, and nothing over another.
+/// Side by side with the palette under them in the column, and each under
+/// the one before in a narrow window: every entry in its part, every part
+/// in the row, the palette's chips in the palette, and nothing over
+/// another.
 #[test]
 fn every_entry_lies_in_its_list_and_the_lists_apart_whatever_the_window_s_width() {
     let config = bar(&["os", "launcher", SPACER], &[], &["clock", "power"]);
     for (size, across) in [
-        ((3840.0, 2160.0), 4),
-        (SCREEN, 4),
+        ((3840.0, 2160.0), 3),
+        (SCREEN, 3),
         (FLOATING, 3),
         (NARROW, 1),
         ((420.0, 700.0), 1),

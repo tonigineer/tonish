@@ -406,57 +406,126 @@ fn the_bar_s_shares_come_from_a_reading_and_none_before_two() {
     assert_eq!(Stats::shares_of(&first), None);
 }
 
-/// Over a minute of readings at its pace, from the first where there are
-/// fewer, with the memory and the load under it; before two readings, only
-/// that it reads.
+/// The CPU and the memory, each by its name, as the bar's marks show
+/// them; before two readings, only that it reads.
 #[test]
-fn the_system_s_hover_leads_with_the_cpu_and_its_last_minute() {
+fn the_system_s_line_names_cpu_and_memory() {
+    let stats = system(Fit::new(Orientation::Horizontal, 40.0));
+    let r = SystemReading::made_up(100.0, stats.minute(), 1.0);
+    let memory = crate::units::binary_of(r.memory.used(), r.memory.total);
+    let cpu = percent(r.cpu);
+    let line = stats.line_of(&Reading::System(r)).unwrap();
+    assert_eq!(
+        line.figures(),
+        [("CPU", cpu.as_str()), ("Memory", memory.as_str())]
+    );
+    let unread = stats.line_of(&Reading::System(SystemReading::default()));
+    assert_eq!(unread.unwrap().figures(), [("CPU", "reading…")]);
+}
+
+/// Headed by the system and the threads it runs, which `/proc/stat`
+/// counts as its CPUs, over the CPU, the memory and the load; before two
+/// readings, only that it reads, in every form.
+#[test]
+fn the_system_s_card_counts_its_threads_in_the_aside() {
+    let stats = system(Fit::new(Orientation::Horizontal, 40.0));
+    let r = SystemReading::made_up(100.0, stats.minute(), 1.0);
+    let card = stats.card_of(&Reading::System(r.clone())).unwrap();
+    assert_eq!(card.heading(), ("System", "16 threads"));
+    let labels: Vec<_> = card.rows().iter().map(|(label, _)| *label).collect();
+    assert_eq!(labels, ["CPU", "Memory", "Load"]);
+    let one = SystemReading {
+        cores: vec![0.5],
+        ..r
+    };
+    let card = stats.card_of(&Reading::System(one)).unwrap();
+    assert_eq!(card.heading().1, "1 thread");
+    let unread = Reading::System(SystemReading::default());
+    for card in [stats.card_of(&unread), stats.pictures_of(&unread)] {
+        let card = card.unwrap();
+        assert_eq!(card.heading(), ("System", ""));
+        assert_eq!(card.rows(), [("CPU", "reading…")]);
+        assert_eq!(card.kinds(), ["row"]);
+    }
+}
+
+/// Over a minute of readings at its pace, from the first where there are
+/// fewer: meters of the CPU, with its minute under it, and of the memory;
+/// and once the details have been read twice, the process that took the
+/// most of the CPU, as a share of all of it, as the CPU is written.
+#[test]
+fn the_system_s_pictures_name_the_busiest_process_once_read() {
     let mut c = Config::default();
     c.system.sample = 2.0;
     let stats = system_of(&c, Fit::new(Orientation::Horizontal, 40.0), 13.0);
     assert_eq!(stats.minute(), 30);
-    let r = SystemReading::made_up(100.0, 30, 2.0);
-    let (cpu, history, taken) = (r.cpu, r.history.clone(), r.taken);
-    let memory = crate::units::binary_of(r.memory.used(), r.memory.total);
-    let h = stats.hover_of(Reading::System(r)).unwrap();
-    let [(_, lead), (_, mem), _] = h.figures()[..] else {
-        panic!("{:?}", h.figures());
+    let r = SystemReading {
+        busiest: Some(("strata-host".into(), 0.27)),
+        ..SystemReading::made_up(100.0, 30, 2.0)
     };
-    assert_eq!((lead, mem), (percent(cpu).as_str(), memory.as_str()));
-    let labels: Vec<_> = h.figures().iter().map(|(label, _)| *label).collect();
-    assert_eq!(labels, ["CPU", "Memory", "Load"]);
-    let mut firsts: Vec<_> = history.iter().map(|r| r.map(|(cpu, _)| cpu)).collect();
-    assert_eq!(h.minute(), Some((&firsts[..], taken)));
+    let (cpu, share) = (r.cpu, r.memory.share());
+    let mut firsts: Vec<_> = r.history.iter().map(|h| h.map(|(cpu, _)| cpu)).collect();
+    let taken = r.taken;
+    let card = stats.pictures_of(&Reading::System(r.clone())).unwrap();
+    assert_eq!(card.kinds(), ["meter", "minute", "meter", "row"]);
+    assert_eq!(card.shares(), [cpu, share]);
+    assert_eq!(card.rows()[2], ("Busiest", "strata-host · 27%"));
+    assert_eq!(card.minute_shown(), Some((&firsts[..], taken)));
+    let unread = SystemReading { busiest: None, ..r };
+    let card = stats.pictures_of(&Reading::System(unread)).unwrap();
+    assert_eq!(card.kinds(), ["meter", "minute", "meter"]);
     let mut young = SystemReading::made_up(100.0, 30, 2.0);
     young.history[..20].fill(None);
     young.taken = 10;
-    let h = stats.hover_of(Reading::System(young)).unwrap();
+    let card = stats.pictures_of(&Reading::System(young)).unwrap();
     firsts[..20].fill(None);
-    assert_eq!(
-        h.minute(),
-        Some((&firsts[..], 10)),
-        "the places before kept"
-    );
-    let unread = stats.hover_of(Reading::System(SystemReading::default()));
-    let unread = unread.unwrap();
-    assert_eq!(unread.figures(), [("CPU", "reading…")]);
-    assert!(unread.minute().is_none());
+    let minute = card.minute_shown();
+    assert_eq!(minute, Some((&firsts[..], 10)), "the places before kept");
 }
 
-/// Its use over the last minute, then its memory, its temperature and its
-/// power, and nothing before it gives figures.
+/// By its name, as its panel's title has it, over its use, its memory,
+/// its temperature and its power; and nothing in any form before it gives
+/// figures.
 #[test]
-fn the_gpu_s_hover_leads_with_its_use_and_its_last_minute() {
+fn the_gpu_s_card_is_titled_by_its_name() {
     let stats = gpu(Fit::new(Orientation::Horizontal, 40.0));
     let r = GpuReading::made_up(100.0, stats.minute(), 1.0);
-    let usage = r.figures.as_ref().unwrap().usage;
-    let h = stats.hover_of(Reading::Gpu(r)).unwrap();
-    let labels: Vec<_> = h.figures().iter().map(|(label, _)| *label).collect();
-    assert_eq!(labels, ["GPU", "VRAM", "Temperature", "Power"]);
-    assert_eq!(h.figures()[0].1, percent(usage));
-    assert_eq!(h.minute().map(|(minute, _)| minute.len()), Some(60));
-    let none = stats.hover_of(Reading::Gpu(GpuReading::default()));
-    assert!(none.is_none());
+    let f = r.figures.clone().unwrap();
+    let card = stats.card_of(&Reading::Gpu(r.clone())).unwrap();
+    assert_eq!(card.heading(), ("NVIDIA GeForce RTX 4090", ""));
+    let labels: Vec<_> = card.rows().iter().map(|(label, _)| *label).collect();
+    assert_eq!(labels, ["Usage", "VRAM", "Temperature", "Power"]);
+    assert_eq!(card.rows()[0].1, percent(f.usage));
+    let power = format!("{:.0} / 450 W", f.details.power.unwrap());
+    assert_eq!(card.rows()[3].1, power);
+    let line = stats.line_of(&Reading::Gpu(r)).unwrap();
+    let labels: Vec<_> = line.figures().iter().map(|(label, _)| *label).collect();
+    assert_eq!(labels, ["GPU", "VRAM"]);
+    let none = Reading::Gpu(GpuReading::default());
+    assert!(stats.line_of(&none).is_none());
+    assert!(stats.card_of(&none).is_none());
+    assert!(stats.pictures_of(&none).is_none());
+}
+
+/// Its temperature in the aside; meters of its use, with its last minute
+/// under it, its memory and its power, of its limit; and the process that
+/// holds the most of its memory, the first its panel lists.
+#[test]
+fn the_gpu_s_pictures_name_the_process_with_the_most_memory() {
+    let stats = gpu(Fit::new(Orientation::Horizontal, 40.0));
+    let r = GpuReading::made_up(100.0, stats.minute(), 1.0);
+    let f = r.figures.clone().unwrap();
+    let card = stats.pictures_of(&Reading::Gpu(r)).unwrap();
+    let hot = format!("{:.0} °C", f.details.temperature.unwrap());
+    assert_eq!(card.heading(), ("NVIDIA GeForce RTX 4090", hot.as_str()));
+    assert_eq!(card.kinds(), ["meter", "minute", "meter", "meter", "row"]);
+    let power = f.details.power.unwrap() / 450.0;
+    assert_eq!(card.shares(), [f.usage, share(f.used, f.total), power]);
+    assert_eq!(card.rows()[3], ("Most VRAM", "firefox · 1.5 GiB"));
+    assert_eq!(
+        card.minute_shown().map(|(minute, _)| minute.len()),
+        Some(60)
+    );
 }
 
 /// The system read every 2 s and the GPU every second, right after the
@@ -470,10 +539,10 @@ fn the_system_s_and_the_gpu_s_hovers_draw_the_same_columns() {
     let (system, gpu) = (system_of(&c, fit, 13.0), gpu_of(&c, fit, 13.0));
     assert_eq!((system.minute(), gpu.minute()), (30, 60));
     let color = Rgba::from_hex(0xd9665a, 1.0);
-    let columns = |h: super::super::Hover| {
+    let columns = |card: crate::widgets::Card| {
         let mut scene = Scene::new();
         let rect = [Point::new(0.0, 0.0), Point::new(156.0, 31.0)];
-        let (minute, base) = (h.minute().unwrap(), color.alpha(0.08));
+        let (minute, base) = (card.minute_shown().unwrap(), color.alpha(0.08));
         crate::widgets::graph::columns(&mut scene, minute, rect, color, base, 12.0);
         (scene.shapes.iter())
             .filter(|s| s.color() == color)
@@ -491,8 +560,8 @@ fn the_system_s_and_the_gpu_s_hovers_draw_the_same_columns() {
         young(&mut cpu.history, cpu.taken);
         let mut used = GpuReading::made_up(t, 60, 1.0);
         young(&mut used.history, used.taken);
-        let cpu = columns(system.hover_of(Reading::System(cpu)).unwrap());
-        let used = columns(gpu.hover_of(Reading::Gpu(used)).unwrap());
+        let cpu = columns(system.pictures_of(&Reading::System(cpu)).unwrap());
+        let used = columns(gpu.pictures_of(&Reading::Gpu(used)).unwrap());
         assert!(!cpu.is_empty());
         assert_eq!(cpu, used, "{t} s in");
     }
@@ -931,47 +1000,79 @@ fn msg_disks_prints_the_fullest_filesystem_s_share_and_the_busiest_drive_s_activ
     assert_eq!(stats.show(&now), "no disks");
 }
 
-/// By its mount point, with no trend under it, as space hardly moves in a
-/// minute; then the activity, the rates, the other filesystems, the
-/// fullest first, and once a panel has read them, the hottest drive.
+/// The first two filesystems as the panel lists them, by their drives,
+/// each by its mount and what is free on it; before a reading, or without
+/// disks, only that, in every form.
 #[test]
-fn the_disks_hover_leads_with_the_fullest_filesystem() {
+fn the_disks_line_says_what_is_free_on_the_first_two() {
     let stats = disks(Fit::new(Orientation::Horizontal, 40.0));
     let r = DisksReading::made_up(100.0, stats.minute(), 1.0);
-    let fullest = r.fullest().unwrap().clone();
-    let mut others: Vec<_> = (r.filesystems.iter())
-        .filter(|f| f.point != fullest.point)
+    let line = stats.line_of(&Reading::Disks(r.clone())).unwrap();
+    let free = |point: &str| {
+        let f = r.filesystems.iter().find(|f| f.point == point).unwrap();
+        format!("{} free", crate::units::binary(f.space.available))
+    };
+    let first: Vec<_> = (r.drives.iter())
+        .flat_map(|d| r.filesystems.iter().filter(move |f| f.drive == d.name))
+        .take(2)
+        .map(|f| (f.point.clone(), free(&f.point)))
         .collect();
-    others.sort_by(|a, b| b.space.share().total_cmp(&a.space.share()));
-    let others: Vec<String> = others.iter().map(|f| f.point.clone()).collect();
-    let hottest = (r.drives.iter().filter_map(|d| d.temperature)).fold(f32::MIN, f32::max);
-    let busy = percent(r.busiest());
-    let h = stats.hover_of(Reading::Disks(r.clone())).unwrap();
-    let figures: Vec<(String, String)> = (h.figures().iter())
-        .map(|(label, value)| ((*label).to_owned(), (*value).to_owned()))
+    let figures: Vec<_> = (line.figures().into_iter())
+        .map(|(l, v)| (l.to_owned(), v.to_owned()))
         .collect();
-    let n = figures.len();
-    assert_eq!(figures[0], (fullest.point, percent(fullest.space.share())));
-    assert_eq!(figures[1], ("Activity".to_owned(), busy));
-    assert_eq!(figures[2].0, "Read · write");
-    let rest: Vec<&String> = figures[3..n - 1].iter().map(|(label, _)| label).collect();
-    assert_eq!(rest, others.iter().collect::<Vec<_>>());
-    let last = ("Hottest".to_owned(), format!("{hottest:.0} °C"));
-    assert_eq!(figures[n - 1], last);
-    assert!(h.minute().is_none(), "no trend");
-    let mut cold = r.clone();
-    cold.drives.iter_mut().for_each(|d| d.temperature = None);
-    let h = stats.hover_of(Reading::Disks(cold)).unwrap();
-    assert!(h.figures().iter().all(|(label, _)| *label != "Hottest"));
-    let unread = DisksReading { read: false, ..r };
-    let h = stats.hover_of(Reading::Disks(unread)).unwrap();
-    assert_eq!(h.figures(), [("DISK", "reading…")]);
-    let none = DisksReading {
+    assert_eq!(figures, first);
+    let unread = Reading::Disks(DisksReading { read: false, ..r });
+    let none = Reading::Disks(DisksReading {
         tried: true,
         ..DisksReading::default()
-    };
-    let h = stats.hover_of(Reading::Disks(none)).unwrap();
-    assert_eq!(h.figures(), [("DISK", "no disks")]);
+    });
+    for (reading, said) in [(unread, "reading…"), (none, "no disks")] {
+        assert_eq!(
+            stats.line_of(&reading).unwrap().figures(),
+            [("Disks", said)]
+        );
+        for card in [stats.card_of(&reading), stats.pictures_of(&reading)] {
+            let card = card.unwrap();
+            assert_eq!(
+                (card.heading().0, &card.rows()[..]),
+                ("Disks", &[("Disks", said)][..])
+            );
+        }
+    }
+}
+
+/// A meter for each filesystem as the panel lists them, by its mount and
+/// what is free, filled to its share used, under the rates in the aside;
+/// and the program that read or wrote the most; the card the first three,
+/// what is free of their size, and the rates.
+#[test]
+fn the_disks_pictures_fill_a_meter_to_each_filesystem_s_share() {
+    let stats = disks(Fit::new(Orientation::Horizontal, 40.0));
+    let r = DisksReading::made_up(100.0, stats.minute(), 1.0);
+    let ordered: Vec<_> = (r.drives.iter())
+        .flat_map(|d| r.filesystems.iter().filter(move |f| f.drive == d.name))
+        .collect();
+    let card = stats.pictures_of(&Reading::Disks(r.clone())).unwrap();
+    assert!(
+        card.heading().1.starts_with("read "),
+        "{:?}",
+        card.heading()
+    );
+    let shares: Vec<_> = ordered.iter().map(|f| f.space.share()).collect();
+    assert_eq!(card.shares(), shares);
+    let points: Vec<_> = ordered.iter().map(|f| f.point.as_str()).collect();
+    let labels: Vec<_> = card.rows().iter().map(|(label, _)| *label).collect();
+    assert_eq!(labels[..points.len()], points[..]);
+    let top = r.programs.as_ref().unwrap()[0].name.clone();
+    assert!(labels.last() == Some(&"Busiest"), "{labels:?}");
+    assert!(card.rows().last().unwrap().1.starts_with(&*top));
+    assert!(card.minute_shown().is_none(), "no minute");
+    let card = stats.card_of(&Reading::Disks(r.clone())).unwrap();
+    let labels: Vec<_> = card.rows().iter().map(|(label, _)| *label).collect();
+    let mut want: Vec<_> = points.iter().take(3).copied().collect();
+    want.push("Read · write");
+    assert_eq!(labels, want);
+    assert!(card.rows()[0].1.contains(" free of "), "{:?}", card.rows());
 }
 
 // ── The disks' pages ─────────────────────────────────────────────────────────

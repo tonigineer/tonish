@@ -29,9 +29,10 @@ use jiff::Zoned;
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape};
 use tracing::warn;
 
+use super::hover::{self, Tone};
 use super::icon_badge::{self, Inside};
 use super::sheet::{self, INSET, PAD, SPACE, Sheet, Turning, clip};
-use super::{Align, Fit, Pen, Pressed, Widget, grown};
+use super::{Align, Card, Fit, Line, Pen, Pressed, Widget, grown};
 use crate::config;
 use crate::fonts::{Face, Family};
 use crate::icons::symbols::{self, Symbol, Symbols};
@@ -75,6 +76,14 @@ pub(crate) fn stand_in_end(code: i32, ended: config::UpdateEnd) {
     }));
     term::finish(code, ended);
 }
+
+/// The packages its hover names a row each: on the card, as many as its
+/// rows, and with pictures, more, as their room is larger; and how many
+/// letters of their names its line holds, about what a line of a hover
+/// takes beside the count before it reaches across a monitor's third.
+const CARD_PACKAGES: usize = 4;
+const PICTURED_PACKAGES: usize = 5;
+const LINE_NAMES: usize = 36;
 
 /// Along the bar at the shipped size: the room before the count beside
 /// the box, and at either end.
@@ -516,6 +525,94 @@ fn top(u: &Updates, lit: Option<usize>) -> Top {
         packages: (count, under),
         history,
     }
+}
+
+/// How many packages wait, "2 updates", or that none do, as the hover
+/// heads with it.
+fn how_many(u: &Updates) -> String {
+    match (counted(u), &u.checked) {
+        (0, Some(_)) => "up to date".to_owned(),
+        (0, None) => "not checked yet".to_owned(),
+        (1, _) => "1 update".to_owned(),
+        (n, _) => format!("{n} updates"),
+    }
+}
+
+/// The names of `waiting`, the AUR's marked, as many as fit in
+/// [`LINE_NAMES`] letters and one at the least, then how many more wait.
+fn names(waiting: &[&check::Package]) -> String {
+    let name = |p: &check::Package| {
+        if p.aur {
+            format!("{} (AUR)", p.name)
+        } else {
+            p.name.clone()
+        }
+    };
+    let mut line = String::new();
+    let mut shown = 0;
+    for p in waiting {
+        let next = name(p);
+        let more = waiting.len() - shown - 1;
+        let tail = if more > 0 {
+            more.to_string().len() + 3
+        } else {
+            0
+        };
+        let wanted = line.chars().count() + 2 + next.chars().count() + tail;
+        if shown > 0 && wanted > LINE_NAMES {
+            break;
+        }
+        if shown > 0 {
+            line.push_str(", ");
+        }
+        line.push_str(&next);
+        shown += 1;
+    }
+    match waiting.len() - shown {
+        0 => line,
+        more => format!("{line} +{more}"),
+    }
+}
+
+/// `old` to `new` as a hover's row writes it, shortened where `short`
+/// unless that leaves the two the same, as a rebuild's are.
+fn versions(old: &str, new: &str, short: bool) -> String {
+    let (o, n) = (version::short(old), version::short(new));
+    if short && o != n {
+        format!("{o} → {n}")
+    } else {
+        format!("{old} → {new}")
+    }
+}
+
+/// Its hover's card in `u`: how many wait, with when they were
+/// checked; a row for each of the first `most`, their versions whole in
+/// the `pictures` form and shortened in the card; and the news unread,
+/// which the pictures form names even where none is.
+fn hover_of(u: &Updates, most: usize, pictures: bool) -> Card {
+    let news = unread(u);
+    // Room for the news under the packages, as the card's rows run out.
+    let most = if news > 0 && !pictures {
+        most - 1
+    } else {
+        most
+    };
+    let card = Card::new(how_many(u)).aside(top(u, None).checked);
+    let card = (waiting(u).into_iter().take(most)).fold(card, |card, p| {
+        let (label, tone) = if p.aur {
+            (format!("{} · AUR", p.name), Tone::Second)
+        } else {
+            (p.name.clone(), Tone::Accent)
+        };
+        let value = versions(&p.old, &p.new, !pictures);
+        card.row(hover::Mark::Symbol(Symbol::Package), tone, label, value)
+    });
+    let (tone, news) = match news {
+        0 if pictures => (Tone::Faint, "nothing unread".to_owned()),
+        0 => return card,
+        n => (Tone::Alert, format!("{n} unread")),
+    };
+    card.row(hover::Mark::Symbol(Symbol::News), tone, "News", news)
 }
 
 /// The news items not read yet.
@@ -1779,41 +1876,33 @@ impl Widget for Updater {
         (self.g(w), self.g(h))
     }
 
-    /// How many wait, then how many of them the AUR's are, and the news
-    /// not read yet, which the bar shows only as a dot.
-    fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
-        use super::hover::{Mark, Tone};
+    /// How many wait, and as many of their names as fit, with how many
+    /// more there are.
+    fn hover_line(&self, _now: &Zoned) -> Option<Line> {
         let u = self.updates();
-        let waiting = waiting(&u);
-        let count = match waiting.len() {
-            0 => "up to date".to_owned(),
-            n => n.to_string(),
-        };
-        let mut h = super::Hover::lead(
-            Mark::Symbol(Symbol::Package),
+        let line = Line::new().figure(
+            hover::Mark::Symbol(Symbol::Package),
             Tone::Accent,
-            "Updates",
-            count,
+            "",
+            how_many(&u),
         );
-        let aur = waiting.iter().filter(|p| p.aur).count();
-        if aur > 0 {
-            h = h.fact(
-                Mark::Symbol(Symbol::Package),
-                Tone::Second,
-                "AUR",
-                aur.to_string(),
-            );
+        let waiting = waiting(&u);
+        if waiting.is_empty() {
+            return Some(line);
         }
-        let news = unread(&u);
-        if news > 0 {
-            h = h.fact(
-                Mark::Symbol(Symbol::News),
-                Tone::Alert,
-                "News",
-                format!("{news} unread"),
-            );
-        }
-        Some(h)
+        Some(line.figure(None, Tone::Second, "", names(&waiting)))
+    }
+
+    /// How many wait, a row for each of the first, with its versions
+    /// shortened, and the news unread.
+    fn hover_card(&self, _now: &Zoned) -> Option<Card> {
+        Some(hover_of(&self.updates(), CARD_PACKAGES, false))
+    }
+
+    /// As the card, with more of them and their versions whole, and the
+    /// news unread or that none is.
+    fn hover_pictures(&self, _now: &Zoned) -> Option<Card> {
+        Some(hover_of(&self.updates(), PICTURED_PACKAGES, true))
     }
 
     fn draw_panel(

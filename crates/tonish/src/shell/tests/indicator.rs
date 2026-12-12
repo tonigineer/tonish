@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use engine::{Anchor, Layer, Scroll};
+use renderer::Point;
 use renderer::snapshot::Picture;
 
 use super::*;
@@ -846,11 +847,12 @@ fn menu_opening() -> Shell {
 }
 
 /// The popup's frame on DP-1 at `time`, and what the engine asks after it.
-fn popup_frame(shell: &mut Shell, time: Instant) {
-    let Some(spec) = shell.popup() else {
-        return;
-    };
+/// The scene it drew, empty without a popup.
+fn popup_frame(shell: &mut Shell, time: Instant) -> Scene {
     let mut scene = Scene::new();
+    let Some(spec) = shell.popup() else {
+        return scene;
+    };
     let mut paint = Paint {
         scene: &mut scene,
         size: (spec.size.0 as f32, spec.size.1 as f32),
@@ -859,6 +861,7 @@ fn popup_frame(shell: &mut Shell, time: Instant) {
     };
     shell.draw_popup(DP1, &mut paint);
     shell.to_redraw();
+    scene
 }
 
 /// Where the indicator hangs from on DP-1, across, and whether its own
@@ -965,4 +968,33 @@ fn the_indicator_folds_back_with_the_menu_and_its_surface_comes_back_first() {
     );
     assert!(!shell.indicator_beside(DP1));
     assert!(specs(&mut shell, DP1).iter().any(|s| s.name == "indicator"));
+}
+
+/// Out beside the open power menu, the box casts its shadow to its far
+/// side, into the popup, and none past the menu's side it hangs from, onto
+/// the menu, which casts its own.
+#[test]
+fn the_indicator_beside_the_power_menu_casts_its_shadow_past_the_menu() {
+    let mut shell = menu_opening();
+    let start = Instant::now();
+    let mut scene = Scene::new();
+    for i in 0..60 {
+        scene = popup_frame(&mut shell, start + Duration::from_secs_f32(i as f32 / 60.0));
+    }
+    let (s, look, side) = shell.indicator_place(DP1).unwrap();
+    assert!(side.edge < right_edge(&shell.monitors[&DP1]).edge);
+    let [p0, p1] = indicator::bounds(s, &look, &side);
+    let picture = Picture::paint((1920.0, 1080.0), 1.0, &scene.shapes);
+    let middle = ((p0.y + p1.y) / 2.0) as usize;
+    let beside = crate::testing::at(&picture.px, 1920, (p0.x as usize - 3, middle));
+    assert!(crate::testing::shaded(beside), "{beside:?}");
+    // Its shadow is the one soft shape round the box that reaches past its
+    // far side: the menu's is taller, and the bar's lies along the top.
+    let round = |[a, b]: [Point; 2]| a.x < p0.x && a.y > p0.y - 20.0 && b.y < p1.y + 20.0;
+    let theirs: Vec<_> = (scene.shapes.iter())
+        .filter(|s| s.soft() > 0.0 && round(s.bounds()))
+        .map(|s| s.bounds())
+        .collect();
+    assert_eq!(theirs.len(), 1, "{theirs:?}");
+    assert!(theirs[0][1].x <= side.edge, "{theirs:?} past {}", side.edge);
 }

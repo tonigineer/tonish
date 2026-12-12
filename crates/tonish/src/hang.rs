@@ -4,9 +4,9 @@
 //! it hangs from. Shared, so that the bar and the panels end the same way.
 
 use engine::Side;
-use renderer::{Fillet, Point, Rgba, RoundedRect, Scene};
+use renderer::{Fillet, Point, Rgba, RoundedRect, Scene, Shape};
 
-use crate::config::Paint;
+use crate::config::{Paint, Shadow};
 use crate::theme::Theme;
 
 /// Logical pixels. The radii are the fill's, which the line runs round
@@ -179,6 +179,22 @@ pub fn draw(
     }
 }
 
+/// The shadow of the whole shape that [`draw`] draws with the same
+/// arguments, cast from its body alone: the shadows of its concave corners
+/// would lie over the body's, a shadow deeper where they meet.
+pub fn shadow(
+    scene: &mut Scene,
+    [p0, p1]: [Point; 2],
+    side: Side,
+    hangs: bool,
+    e: Edges,
+    cover: f32,
+    shadow: &Shadow,
+) {
+    let whole = boxed([p0, p1], side, hangs, e.radii, cover, shadow.color());
+    scene.push(whole.shadow(shadow.offset(), shadow.softness, shadow.color()));
+}
+
 fn body(
     scene: &mut Scene,
     [p0, p1]: [Point; 2],
@@ -188,6 +204,17 @@ fn body(
     cover: f32,
     color: Rgba,
 ) {
+    scene.push(boxed([p0, p1], side, hangs, radii, cover, color));
+}
+
+fn boxed(
+    [p0, p1]: [Point; 2],
+    side: Side,
+    hangs: bool,
+    radii: [f32; 4],
+    cover: f32,
+    color: Rgba,
+) -> RoundedRect {
     // Past the edge, so that only the free corners show rounded.
     let (mut p0, mut p1) = (p0, p1);
     if hangs {
@@ -199,12 +226,12 @@ fn body(
             Side::Left => p1.x += past,
         }
     }
-    scene.push(RoundedRect {
+    RoundedRect {
         p0,
         p1,
         radii,
         color,
-    });
+    }
 }
 
 /// The concave corners where the rectangle's ends meet its edge, tangent to

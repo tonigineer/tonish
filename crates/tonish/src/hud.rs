@@ -64,6 +64,7 @@ impl Hud {
             size: (SIZE.0 as u32, SIZE.1 as u32),
             exclusive: 0,
             margin: (MARGIN, 0, 0, MARGIN),
+            shade: (0, 0, 0, 0),
             input: false,
             gpu: true,
         }

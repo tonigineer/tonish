@@ -5,21 +5,24 @@
 //! large it was last drawn and which monitor it is on.
 
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
-use engine::{Button, Cursor, Key, On, OutputId, Paint, Redraw, Scroll, WindowSpec};
+use engine::{Button, Cursor, Key, On, OutputId, Paint, Redraw, Scroll, WindowMode, WindowSpec};
 use jiff::Zoned;
 use renderer::{Point, Rect};
-use tracing::info;
+use tracing::{debug, info};
 
 use super::app::zoom_notches;
 use super::{DEMO_FPS, Monitor, Shell};
+use crate::config::SettingsWindow;
 use crate::icons::symbols::Symbols;
 use crate::ipc::SettingsAction;
 use crate::widgets::Pen;
 use crate::widgets::graph::SLIDE_EVERY;
 use crate::widgets::notifications;
-use crate::{settings, wallpaper};
+use crate::{hyprland, settings, wallpaper};
 
 /// The window's class behind the engine's prefix, `tonish-settings`, which
 /// a compositor's window rules name, such as one that floats it.
@@ -31,6 +34,14 @@ const TITLE: &str = "tonish settings";
 /// pixels.
 const SIZE: (u32, u32) = (980, 700);
 const LEAST: (u32, u32) = (420, 360);
+/// The special workspace the settings open on in Hyprland while they fill
+/// the monitor, over the workspace shown, so that nothing tiles round them.
+/// Maximized, they open on the workspace shown, beside the bar they change.
+const SPECIAL: &str = "tonish";
+/// How long the settings wait for Hyprland to show their special
+/// workspace, after which they open where Hyprland puts them, so that a
+/// Hyprland that never answers costs half a second.
+const WAIT: Duration = Duration::from_millis(500);
 
 /// The settings' window while it is open.
 pub(super) struct Window {
@@ -41,6 +52,39 @@ pub(super) struct Window {
     /// How large it was last drawn, in tonish's pixels, which a press
     /// lands on.
     size: (f32, f32),
+    shown: Shown,
+}
+
+/// Whether the window is to be made yet.
+enum Shown {
+    /// Hyprland was asked at the instant held to show the settings' special
+    /// workspace: a window maps onto the special workspace shown on the
+    /// focused monitor (`Window.cpp` in Hyprland 0.57.2), so it is made
+    /// only once that shows. The answer arrives in the atomic, from the
+    /// thread that asked, or at once where the workspace shows already.
+    Waiting(Instant, Arc<AtomicU8>),
+    Ready,
+}
+
+/// Hyprland's answer, in [`Shown::Waiting`]'s atomic.
+const UNANSWERED: u8 = 0;
+const SHOWN: u8 = 1;
+const REFUSED: u8 = 2;
+
+impl Shown {
+    /// None while the window waits, and once it may be made, why it is
+    /// made without its special workspace, where it is.
+    fn ready(&self, now: Instant) -> Option<Option<&'static str>> {
+        match self {
+            Shown::Ready => Some(None),
+            Shown::Waiting(since, answer) => match answer.load(Ordering::Relaxed) {
+                SHOWN => Some(None),
+                REFUSED => Some(Some("refused")),
+                _ if now >= *since + WAIT => Some(Some("no answer")),
+                _ => None,
+            },
+        }
+    }
 }
 
 /// The monitor a window on `output` shows the settings of, or the first
@@ -56,12 +100,25 @@ pub(super) fn monitor_of(
 
 impl Shell {
     pub(super) fn window_spec(&self) -> Option<WindowSpec> {
-        self.window.as_ref().map(|_| WindowSpec {
+        self.window.as_ref()?.shown.ready(Instant::now())?;
+        Some(WindowSpec {
             name: NAME,
             title: TITLE.into(),
             size: SIZE,
             least: LEAST,
+            mode: match self.window_mode() {
+                SettingsWindow::Maximized => WindowMode::Maximized,
+                SettingsWindow::Fullscreen => WindowMode::Fullscreen,
+                SettingsWindow::Normal => WindowMode::Normal,
+            },
         })
+    }
+
+    /// How the settings' window asks to be shown, as the settings of the
+    /// monitor it is on say.
+    fn window_mode(&self) -> SettingsWindow {
+        self.window_monitor()
+            .map_or(SettingsWindow::Maximized, |m| m.config.settings.window)
     }
 
     /// The monitor whose settings the window shows.
@@ -91,17 +148,63 @@ impl Shell {
     }
 
     /// Opens the settings, on monitor `output` as far as tonish can tell
-    /// before the compositor places them. Open already, they stay as they
-    /// are: only the compositor can bring a window to the front.
+    /// before the compositor places them. Filling the monitor in Hyprland,
+    /// they open once their special workspace shows. Open already, Hyprland
+    /// shows them, their special workspace where it is hidden; elsewhere
+    /// they stay as they are: only the compositor can bring a window to
+    /// the front.
     pub(super) fn open_window(&mut self, output: Option<OutputId>) {
         if self.window.is_some() {
+            if let Some(c) = hyprland::own_window() {
+                hyprland::show_window(&c);
+            }
             return;
         }
         info!("settings opened");
         self.window = Some(Window {
             output,
             size: (SIZE.0 as f32, SIZE.1 as f32),
+            shown: Shown::Ready,
         });
+        if self.window_mode() != SettingsWindow::Fullscreen || !hyprland::present() {
+            return;
+        }
+        let answer = Arc::new(AtomicU8::new(UNANSWERED));
+        let told = Arc::clone(&answer);
+        hyprland::show_special(SPECIAL, move |shown| {
+            told.store(if shown { SHOWN } else { REFUSED }, Ordering::Relaxed);
+            engine::nudge();
+        });
+        debug!(workspace = %SPECIAL, "settings wait for their special workspace");
+        if let Some(w) = &mut self.window {
+            w.shown = Shown::Waiting(Instant::now(), answer);
+        }
+    }
+
+    /// Ends the wait for the special workspace once [`Shown::ready`] says
+    /// the window may be made, and logs why where the settings open without
+    /// it. [`Shell::window_spec`] asks `ready` itself, so the window doesn't
+    /// wait for this.
+    pub(super) fn step_window(&mut self) {
+        let Some(w) = &mut self.window else {
+            return;
+        };
+        let Some(ready) = w.shown.ready(Instant::now()) else {
+            return;
+        };
+        if let (Shown::Waiting(..), Some(why)) = (&w.shown, ready) {
+            debug!(reason = %why, "settings open without their special workspace");
+        }
+        w.shown = Shown::Ready;
+    }
+
+    /// When the settings stop waiting for their special workspace without
+    /// an answer.
+    pub(super) fn window_due(&self) -> Option<Instant> {
+        match &self.window.as_ref()?.shown {
+            Shown::Waiting(since, _) => Some(*since + WAIT),
+            Shown::Ready => None,
+        }
     }
 
     /// Opens the settings on monitor `output` at widget `name`'s part, or
@@ -187,6 +290,7 @@ impl Shell {
             now: &now,
             controls: m.config.controls,
             icons: Symbols::from_config(&m.config),
+            shadow: m.config.shadow,
         };
         let rect = [Point::new(0.0, 0.0), Point::new(w.size.0, w.size.1)];
         paint.scene.push(Rect {
@@ -292,11 +396,17 @@ impl Shell {
 
     /// A key typed on the window goes to what is open in the settings: the
     /// field typed into, or with Escape a list or a sheet, which it closes.
-    /// With nothing open, Escape does nothing: the window is no dialog, and
-    /// closes as the compositor's other windows do.
+    /// With nothing open, Escape closes the settings while
+    /// `settings.window` has them fill the monitor, as an overlay closes.
+    /// Maximized or as a normal window, it does nothing: the window is no
+    /// dialog, and closes as the compositor's other windows do.
     pub(super) fn window_key(&mut self, key: Key) {
-        if let Some(response) = self.settings.key(key) {
-            self.respond(response);
+        match self.settings.key(key) {
+            Some(response) => self.respond(response),
+            None if key == Key::Escape && self.window_mode() == SettingsWindow::Fullscreen => {
+                self.close_window()
+            }
+            None => {}
         }
     }
 

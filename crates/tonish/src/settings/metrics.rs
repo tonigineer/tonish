@@ -62,14 +62,19 @@ sizes! {
     /// keeps from the window's sides.
     top = 52.0;
     margin = 14.0;
-    /// Where the page starts across, past the sidebar, and the widest it
-    /// runs from there: in a wide window, rows across the whole of it would
-    /// put a setting's control too far from its label to read the two
-    /// together. Two columns of about 630 each fit, beside the sidebar
-    /// where the page starts, so that it stays where it is as the window
-    /// grows, rather than moving as it would centred.
+    /// Where the room for the page starts across, past the sidebar, and the
+    /// widest its column runs, in the middle of that room, or before the
+    /// middle as far as the card beside it needs: in a wide window, rows
+    /// across the whole of it would put a setting's control too far from
+    /// its label to read the two together.
     content = 196.0;
-    content_max = 1280.0;
+    content_max = 760.0;
+    /// Where the window is wide enough, beside the column: the room before
+    /// it for the parts' names on the scrollbar, and after it the card that
+    /// describes the row under the pointer and the room between the two.
+    part_names = 200.0;
+    card = 340.0;
+    card_gap = 28.0;
     /// The tabs' strip, and the room below it.
     tabs = 28.0;
     below_tabs = 8.0;
@@ -90,8 +95,8 @@ sizes! {
     track = 320.0;
     /// What a setting does under its label: the size of its words, the room
     /// for each line, and the widest a description is written to be, which a
-    /// test holds them to, so that one takes a line in either of two columns
-    /// at the monitor's size, though the lines run as wide as their group.
+    /// test holds them to, so that one takes a line in the column at the
+    /// monitor's size, though the lines run as wide as their group.
     /// Until the rows are drawn, which measures them in the font, the layout
     /// reckons the lines from a character this wide on average, as wide as
     /// the widest of the usual sans-serif fonts.
@@ -133,6 +138,8 @@ sizes! {
     field_pad = 8.0;
     field_text = 11.5;
     result = 16.0;
+    /// The widest the find bar is, which Ctrl+F brings down over the page.
+    find = 420.0;
     /// A button with a word on it at the end of its row, such as a path's
     /// Choose… or Send a Test, wide enough for "Choosing…" and "Send a
     /// Test", whose words grow with it.

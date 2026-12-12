@@ -2,6 +2,7 @@
 //! badges, and how this window's own controls look.
 
 use super::*;
+use crate::config::SettingsWindow;
 use crate::icons::symbols::Symbol;
 use crate::widgets::icon_badge;
 
@@ -27,6 +28,12 @@ const BADGE_STYLES: &[(&str, &str)] = &[
     ("Filled", "filled"),
     ("Outlined", "outlined"),
     ("Symbol", "symbol"),
+];
+
+const WINDOW: &[(&str, &str)] = &[
+    ("Maximized", "maximized"),
+    ("Fullscreen", "fullscreen"),
+    ("Normal", "normal"),
 ];
 
 pub(in crate::settings) const AREA: Area = Area {
@@ -144,6 +151,47 @@ pub(in crate::settings) const AREA: Area = Area {
                             label: "Colour",
                             control: Control::Paint("outline"),
                             get: |c| Value::Text(config::paint_text(c.border_color)),
+                        },
+                    ],
+                },
+                Group {
+                    title: "Shadow",
+                    rows: &[
+                        Row {
+                            path: "shadow.strength",
+                            about: "How dark it is at its darkest. 0 draws none.",
+                            when: None,
+                            set: |c, v| c.shadow.strength = v.number(),
+                            label: "Strength",
+                            control: slider(0.0, 1.0, 0.05, ""),
+                            get: |c| Value::Number(c.shadow.strength),
+                        },
+                        Row {
+                            path: "shadow.softness",
+                            about: "",
+                            when: None,
+                            set: |c, v| c.shadow.softness = v.number(),
+                            label: "Softness",
+                            control: slider(0.0, 32.0, 1.0, "px"),
+                            get: |c| Value::Number(c.shadow.softness),
+                        },
+                        Row {
+                            path: "shadow.direction",
+                            about: "0 falls straight down, 90 to the right.",
+                            when: None,
+                            set: |c, v| c.shadow.direction = v.number(),
+                            label: "Direction",
+                            control: slider(-180.0, 180.0, 5.0, "°"),
+                            get: |c| Value::Number(c.shadow.direction),
+                        },
+                        Row {
+                            path: "shadow.distance",
+                            about: "",
+                            when: None,
+                            set: |c, v| c.shadow.distance = v.number(),
+                            label: "Distance",
+                            control: slider(0.0, 16.0, 0.5, "px"),
+                            get: |c| Value::Number(c.shadow.distance),
                         },
                     ],
                 },
@@ -414,47 +462,76 @@ pub(in crate::settings) const AREA: Area = Area {
         Part {
             name: "Controls",
             widget: None,
-            groups: &[Group {
-                title: "This window's controls",
-                rows: &[
-                    Row {
-                        path: "controls",
-                        about: "",
+            groups: &[
+                Group {
+                    title: "This window",
+                    rows: &[Row {
+                        path: "settings.window",
+                        about: "Maximized keeps the bar, gaps and border in sight. Fullscreen covers them; Escape closes it.",
                         when: None,
-                        set: |c, v| Kind::Family.set(c, v),
-                        label: "Family",
-                        control: Control::Picker(Kind::Family),
-                        get: |c| Kind::Family.value(c),
-                    },
-                    Row {
-                        path: "controls.slider",
-                        about: "",
-                        when: None,
-                        set: |c, v| Kind::Slider.set(c, v),
-                        label: "Slider",
-                        control: Control::Picker(Kind::Slider),
-                        get: |c| Kind::Slider.value(c),
-                    },
-                    Row {
-                        path: "controls.toggle",
-                        about: "",
-                        when: None,
-                        set: |c, v| Kind::Toggle.set(c, v),
-                        label: "Toggle",
-                        control: Control::Picker(Kind::Toggle),
-                        get: |c| Kind::Toggle.value(c),
-                    },
-                    Row {
-                        path: "controls.choice",
-                        about: "",
-                        when: None,
-                        set: |c, v| Kind::Choice.set(c, v),
-                        label: "Choice",
-                        control: Control::Picker(Kind::Choice),
-                        get: |c| Kind::Choice.value(c),
-                    },
-                ],
-            }],
+                        set: |c, v| {
+                            c.settings.window = match v.text() {
+                                "fullscreen" => SettingsWindow::Fullscreen,
+                                "normal" => SettingsWindow::Normal,
+                                _ => SettingsWindow::Maximized,
+                            }
+                        },
+                        label: "Opens As",
+                        control: Control::Choice(WINDOW),
+                        get: |c| {
+                            Value::Text(
+                                match c.settings.window {
+                                    SettingsWindow::Maximized => "maximized",
+                                    SettingsWindow::Fullscreen => "fullscreen",
+                                    SettingsWindow::Normal => "normal",
+                                }
+                                .into(),
+                            )
+                        },
+                    }],
+                },
+                Group {
+                    title: "This window's controls",
+                    rows: &[
+                        Row {
+                            path: "controls",
+                            about: "",
+                            when: None,
+                            set: |c, v| Kind::Family.set(c, v),
+                            label: "Family",
+                            control: Control::Picker(Kind::Family),
+                            get: |c| Kind::Family.value(c),
+                        },
+                        Row {
+                            path: "controls.slider",
+                            about: "",
+                            when: None,
+                            set: |c, v| Kind::Slider.set(c, v),
+                            label: "Slider",
+                            control: Control::Picker(Kind::Slider),
+                            get: |c| Kind::Slider.value(c),
+                        },
+                        Row {
+                            path: "controls.toggle",
+                            about: "",
+                            when: None,
+                            set: |c, v| Kind::Toggle.set(c, v),
+                            label: "Toggle",
+                            control: Control::Picker(Kind::Toggle),
+                            get: |c| Kind::Toggle.value(c),
+                        },
+                        Row {
+                            path: "controls.choice",
+                            about: "",
+                            when: None,
+                            set: |c, v| Kind::Choice.set(c, v),
+                            label: "Choice",
+                            control: Control::Picker(Kind::Choice),
+                            get: |c| Kind::Choice.value(c),
+                        },
+                    ],
+                },
+            ],
         },
     ],
 };

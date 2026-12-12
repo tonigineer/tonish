@@ -23,10 +23,12 @@ use jiff::Zoned;
 use renderer::{Point, Rgba, Scene};
 
 use super::graph::Zoom;
+use super::hover::{Mark, Tone};
 use super::sheet::inside;
-use super::{Fit, Pen, Pressed, Widget};
+use super::{Card, Fit, Line, Pen, Pressed, Widget};
 use crate::config::{self, PingStyle};
 use crate::fonts::{Family, Fonts};
+use crate::icons::symbols::Symbol;
 use crate::panel::Orientation;
 use crate::units::human;
 
@@ -174,26 +176,25 @@ impl Net {
         super::grown(self.size, v)
     }
 
-    /// The hover of `r`, a reading with the last minute's seconds.
-    fn hover_of(&self, r: &traffic::Reading) -> super::Hover {
-        use super::hover::{Mark, Tone};
-        use crate::icons::symbols::Symbol;
+    /// What its hover names in `r`: each way's rate and the ping, where it
+    /// pings, each by its symbol and name, in the traffic's colours.
+    fn figures(&self, r: &traffic::Reading) -> Vec<(Mark, Tone, &'static str, String)> {
         let c = self.colors.get();
         let rate = |bytes: f32| human(bytes, "B/s");
-        let downs = r.seconds.iter().map(|s| s.map(|(down, _)| down)).collect();
-        let mut h = super::Hover::lead(
-            Mark::Symbol(Symbol::Download),
-            Tone::Own(c.down),
-            "Download",
-            rate(r.down),
-        )
-        .trend(downs, r.taken, rate)
-        .fact(
-            Mark::Symbol(Symbol::Upload),
-            Tone::Own(c.up),
-            "Upload",
-            rate(r.up),
-        );
+        let mut figures = vec![
+            (
+                Mark::Symbol(Symbol::Download),
+                Tone::Own(c.down),
+                "Download",
+                rate(r.down),
+            ),
+            (
+                Mark::Symbol(Symbol::Upload),
+                Tone::Own(c.up),
+                "Upload",
+                rate(r.up),
+            ),
+        ];
         if self.ping {
             let tone = match r.ping {
                 Some(Some(ms)) if ms < 50.0 => Tone::Own(c.good),
@@ -202,9 +203,55 @@ impl Net {
                 None => Tone::Faint,
             };
             let ping = card::ping_text(r.ping, "lost", "…");
-            h = h.fact(Mark::Symbol(Symbol::Ping), tone, "Ping", ping);
+            figures.push((Mark::Symbol(Symbol::Ping), tone, "Ping", ping));
         }
-        h
+        figures
+    }
+
+    /// Its hover's line in `r`, a reading with the last minute's seconds:
+    /// each figure by its symbol alone, which names it.
+    fn line_of(&self, r: &traffic::Reading) -> Line {
+        (self.figures(r).into_iter()).fold(Line::new(), |line, (mark, tone, _, value)| {
+            line.figure(mark, tone, "", value)
+        })
+    }
+
+    /// Its hover's card in `r`: the figures, and what has passed each way
+    /// since boot.
+    fn card_of(&self, r: &traffic::Reading) -> Card {
+        let card = (self.figures(r).into_iter())
+            .fold(Card::new("Traffic"), |card, (mark, tone, label, value)| {
+                card.row(mark, tone, label, value)
+            });
+        let (received, sent) = r.totals;
+        if received == 0 && sent == 0 {
+            return card;
+        }
+        let both = format!(
+            "{} down · {} up",
+            human(received as f32, "B"),
+            human(sent as f32, "B")
+        );
+        card.row(Mark::Dot, Tone::Faint, "In all", both)
+    }
+
+    /// Its hover's card with pictures in `r`: the minute both ways, with
+    /// each way's peak, over the figures.
+    fn pictures_of(&self, r: &traffic::Reading) -> Card {
+        let c = self.colors.get();
+        let peak = |way: fn(&(f32, f32)) -> f32| {
+            let most = r.seconds.iter().flatten().map(way).fold(0.0, f32::max);
+            human(most, "B/s")
+        };
+        let peaks = [
+            format!("peak down {}", peak(|s| s.0)),
+            format!("peak up {}", peak(|s| s.1)),
+        ];
+        let tones = [Tone::Own(c.down), Tone::Own(c.up)];
+        let card = Card::new("Traffic").traffic(r.seconds.clone(), r.taken, tones, peaks);
+        (self.figures(r).into_iter()).fold(card, |card, (mark, tone, label, value)| {
+            card.row(mark, tone, label, value)
+        })
     }
 
     /// How the bar shows the ping, if it pings.
@@ -262,9 +309,17 @@ impl Widget for Net {
         self.card_size()
     }
 
-    fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
-        // With the second sliding out, a minute of them.
-        Some(self.hover_of(&traffic::reading(MINUTE - 1)))
+    // In each form, with the second sliding out, a minute of them.
+    fn hover_line(&self, _now: &Zoned) -> Option<Line> {
+        Some(self.line_of(&traffic::reading(MINUTE - 1)))
+    }
+
+    fn hover_card(&self, _now: &Zoned) -> Option<Card> {
+        Some(self.card_of(&traffic::reading(MINUTE - 1)))
+    }
+
+    fn hover_pictures(&self, _now: &Zoned) -> Option<Card> {
+        Some(self.pictures_of(&traffic::reading(MINUTE - 1)))
     }
 
     fn draw_panel(

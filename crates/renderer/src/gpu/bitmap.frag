@@ -11,6 +11,9 @@ uniform float u_opacity;
 uniform float u_scale;
 uniform vec4 u_window;
 uniform vec4 u_fade;
+// Where the scene's origin is in the framebuffer, physical pixels, which
+// u_rect has added already.
+uniform vec2 u_origin;
 
 out vec4 o_color;
 
@@ -33,7 +36,7 @@ float window_coverage(vec2 p, vec4 window, vec4 fade, float scale) {
 
 void main() {
     ivec2 at = ivec2(int(gl_FragCoord.x), int(u_size.y - gl_FragCoord.y)) - ivec2(u_rect.xy);
-    vec2 p = vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y) / u_scale;
+    vec2 p = (vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y) - u_origin) / u_scale;
     vec4 c = texelFetch(u_pixels, at, 0);
     float alpha = c.a * u_opacity * window_coverage(p, u_window, u_fade, u_scale);
     o_color = vec4(c.rgb * alpha, alpha);

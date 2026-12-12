@@ -4,6 +4,7 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -29,7 +30,7 @@ const SHRINK: Duration = Duration::from_millis(160);
 pub enum Typed {
     /// What is typed changed, and with it what matches.
     Text,
-    /// The caret or the row chosen moved, or Tab completed what is typed.
+    /// The caret or the row chosen moved.
     Moved,
     Launched,
     /// A command for the shell, from its command line.
@@ -53,7 +54,11 @@ pub(super) struct State {
     pub closed: Option<Instant>,
     pub query: Vec<char>,
     pub caret: usize,
+    /// The row chosen, by its place among every row that matches.
     pub selected: usize,
+    /// The first row the list shows, by its place among every row that
+    /// matches.
+    pub first: usize,
     pub apps: Arc<[App]>,
     /// The apps that match, best first, by their place in `apps`.
     pub matches: Vec<usize>,
@@ -65,7 +70,8 @@ pub(super) struct State {
     pub frequent: bool,
     /// Whether an app matches by its name's letters in order.
     pub loose: bool,
-    /// The most rows each mode shows, apps, run and command.
+    /// The most rows each mode shows at once, apps, run and command, of
+    /// every row that matches, which the list holds.
     pub limits: [usize; 3],
     pub run_on: bool,
     pub command_on: bool,
@@ -221,6 +227,7 @@ impl State {
             query: Vec::new(),
             caret: 0,
             selected: 0,
+            first: 0,
             apps: Arc::from([]),
             matches: Vec::new(),
             uses: None,
@@ -311,7 +318,9 @@ impl State {
         self.query.iter().collect()
     }
 
-    /// The list again, for what is typed now, its first row chosen.
+    /// The list again, for what is typed now, every row that matches, its
+    /// first row chosen and shown first. Tab and the arrows go on past the
+    /// rows the list shows at once, so it holds every one.
     pub(super) fn refresh(&mut self) {
         let query = self.typed();
         self.matches.clear();
@@ -319,26 +328,59 @@ impl State {
         self.hints.clear();
         match self.mode() {
             Mode::Apps => {
-                let mut m = apps::matching(&self.apps, &query, &self.counts, self.loose);
-                m.truncate(self.limits[0]);
-                self.matches = m;
+                self.matches = apps::matching(&self.apps, &query, &self.counts, self.loose);
             }
-            Mode::Run => self.lines = run::lines(&self.history, query[1..].trim(), self.limits[1]),
+            Mode::Run => self.lines = run::lines(&self.history, query[1..].trim(), usize::MAX),
             Mode::Command => {
-                let (limit, vertical) = (self.limits[2], self.vertical);
-                self.hints = command::offer(&query[1..], limit, &self.used, vertical, &self.with);
+                let typed = &query[1..];
+                let all = usize::MAX;
+                self.hints = command::offer(typed, all, &self.used, self.vertical, &self.with);
             }
         }
         self.selected = 0;
+        self.first = 0;
     }
 
-    /// The rows the list shows, in the mode it is in.
+    /// How many rows match, in the mode it is in.
     pub(super) fn rows(&self) -> usize {
         match self.mode() {
             Mode::Apps => self.matches.len(),
             Mode::Run => self.lines.len(),
             Mode::Command => self.hints.len(),
         }
+    }
+
+    /// The most rows the list shows at once, in the mode it is in.
+    fn limit(&self) -> usize {
+        self.limits[self.mode() as usize].max(1)
+    }
+
+    /// The rows the list shows, by their places among every row that
+    /// matches: as many as the mode shows at once, from the first shown.
+    pub(super) fn shown(&self) -> Range<usize> {
+        let end = (self.first + self.limit()).min(self.rows());
+        self.first.min(end)..end
+    }
+
+    /// Row `i` becomes the one chosen, and the list moves along by the
+    /// least that shows it, so that the row going past stays at its top or
+    /// bottom edge rather than the list jumping round it.
+    fn choose_row(&mut self, i: usize) {
+        self.selected = i;
+        let limit = self.limit();
+        if i < self.first {
+            self.first = i;
+        } else if i >= self.first + limit {
+            self.first = i + 1 - limit;
+        }
+    }
+
+    /// Where the row chosen is among every row that matches, as `3/7`,
+    /// while there are more of them than the list shows at once: none
+    /// otherwise, where every row is in sight.
+    pub(super) fn count(&self) -> Option<String> {
+        let rows = self.rows();
+        (rows > self.limit()).then(|| format!("{}/{rows}", self.selected + 1))
     }
 
     /// What row `i` completes what is typed to, its mode's mark first.
@@ -398,7 +440,9 @@ impl State {
     }
 
     /// What row `row` does: in a terminal or not as `in_terminal` says, or
-    /// for `None`, as it ran last.
+    /// for `None`, as it ran last. Nothing for a command crossed out, so
+    /// that Enter and a click on it leave the line open, and the commands
+    /// used as they were.
     pub(super) fn choose(&self, row: usize, in_terminal: Option<bool>) -> Option<Choice> {
         match self.mode() {
             Mode::Apps => self.matches.get(row).map(|&i| Choice::App(i)),
@@ -407,7 +451,10 @@ impl State {
                 let terminal = in_terminal.unwrap_or(last);
                 Some(Choice::Run { command, terminal })
             }
-            Mode::Command => self.hints.get(row).cloned().map(Choice::Shell),
+            Mode::Command => (self.hints.get(row))
+                .filter(|h| h.barred.is_none())
+                .cloned()
+                .map(Choice::Shell),
         }
     }
 
@@ -450,14 +497,14 @@ impl State {
                 Typed::Moved
             }
             Key::Down if self.selected + 1 < self.rows() => {
-                self.selected += 1;
+                self.choose_row(self.selected + 1);
                 Typed::Moved
             }
             Key::Up if self.selected > 0 => {
-                self.selected -= 1;
+                self.choose_row(self.selected - 1);
                 Typed::Moved
             }
-            // With nothing to take, Tab steps as it would.
+            // With nothing to take, Tab chooses as it would.
             Key::Tab if self.accept.tab && self.suggestion().is_some() => self.accept(),
             Key::Tab | Key::ShiftTab => self.complete(key == Key::Tab),
             _ => Typed::Nothing,
@@ -480,9 +527,9 @@ impl State {
         Typed::Text
     }
 
-    /// The suggestion where one shows, or else the row chosen, as Tab
-    /// fills it in: a row found by its words shows no suggestion, and
-    /// Ctrl+F doing nothing on it read as broken.
+    /// The suggestion where one shows, or else the row chosen, whole: a
+    /// row found by its words shows no suggestion, and Ctrl+F doing nothing
+    /// on it, after Tab chose it, read as broken.
     fn take(&mut self) -> Typed {
         if self.suggestion().is_some() {
             return self.accept();
@@ -497,25 +544,23 @@ impl State {
         }
     }
 
-    /// What is typed becomes the row chosen; again, the next row, as a
-    /// shell completes, or with Shift the one before. The list stays as it
-    /// was, to go on through it.
+    /// The next row becomes the one chosen, or with Shift the one before,
+    /// round from the last to the first, past the rows the list shows at
+    /// once. What is typed stays as it is, so that every Tab goes on to
+    /// another row, and typing on narrows what was typed rather than the
+    /// row: the suggestion follows the row, for Ctrl+F to take, and Enter
+    /// runs it.
     fn complete(&mut self, forward: bool) -> Typed {
         let rows = self.rows();
         if rows == 0 {
             return Typed::Nothing;
         }
-        if self.completion(self.selected) == Some(self.typed()) {
-            self.selected = if forward {
-                (self.selected + 1) % rows
-            } else {
-                (self.selected + rows - 1) % rows
-            };
-        }
-        if let Some(c) = self.completion(self.selected) {
-            self.query = c.chars().collect();
-            self.caret = self.query.len();
-        }
+        let i = if forward {
+            (self.selected + 1) % rows
+        } else {
+            (self.selected + rows - 1) % rows
+        };
+        self.choose_row(i);
         Typed::Moved
     }
 

@@ -33,17 +33,6 @@ pub(super) fn sheet(card: &mut Card, r: [Point; 2]) {
     card.ring(r, [10.0; 4], 1.0, card.ink(0.1));
 }
 
-/// `card` at `alpha` of its strength, for what is drawn faint.
-fn faint<'a, 'b>(card: &'a mut Card<'_, 'b>, alpha: f32) -> Card<'a, 'b> {
-    Card {
-        scene: &mut *card.scene,
-        pen: &mut *card.pen,
-        p0: card.p0,
-        fade: card.fade * alpha,
-        m: card.m,
-    }
-}
-
 /// What a part's heading says it holds: its widgets and its spacers, or
 /// without `spacers` its widgets alone, for a heading too narrow for both,
 /// since the spacers show plainly as lines.
@@ -88,7 +77,7 @@ impl Settings {
             let name = &self.lists[k][i];
             let lifted =
                 (self.dragging.as_ref()).is_some_and(|d| d.moved() && d.from == Some((k, i)));
-            let card = &mut faint(card, if lifted { LIFTED } else { 1.0 });
+            let card = &mut card.faint(if lifted { LIFTED } else { 1.0 });
             let lit = self.still()
                 && (self.lit(Hit::Entry(k, i))
                     || self.lit(Hit::RemoveSpacer(k, i))
@@ -324,7 +313,7 @@ impl Settings {
             card.write(&name, at, Align::Start, small, card.ink(0.55));
             for &(name, r) in &line.chips {
                 let up = lifted == Some(name);
-                let card = &mut faint(card, if up { LIFTED } else { 1.0 });
+                let card = &mut card.faint(if up { LIFTED } else { 1.0 });
                 let lit = self.still() && (self.lit(hit(name)) || self.pointed() == Some(name));
                 self.draw_chip(card, r, name, lit);
             }

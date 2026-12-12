@@ -45,6 +45,10 @@ pub struct Monitor {
     /// window in fullscreen, covering the monitor, rather than one
     /// maximized into the room the bars and the frame keep.
     pub fullscreen: bool,
+    /// One of those windows is an app's rather than tonish's own settings.
+    /// The settings filling the monitor still cover the bar, but they are
+    /// what the user looks at, so they hold no notification back.
+    pub app_fullscreen: bool,
     /// Where it is in the layout, and how large, in logical pixels.
     pub x: f32,
     pub y: f32,
@@ -196,6 +200,7 @@ impl Desktop {
             workspace: 2,
             special: None,
             fullscreen: false,
+            app_fullscreen: false,
             x: 0.0,
             y: 0.0,
             width: 1920.0,
@@ -271,6 +276,24 @@ pub fn focused_monitor() -> Option<String> {
 pub fn fullscreen(name: &str) -> bool {
     let desktop = lock(&DESKTOP);
     (desktop.as_ref()).is_some_and(|d| d.monitors.iter().any(|m| m.name == name && m.fullscreen))
+}
+
+/// Whether monitor `name` shows an app's window in fullscreen, as
+/// [`Monitor::app_fullscreen`] has it; never outside Hyprland.
+pub fn app_fullscreen(name: &str) -> bool {
+    let desktop = lock(&DESKTOP);
+    (desktop.as_ref())
+        .is_some_and(|d| (d.monitors.iter()).any(|m| m.name == name && m.app_fullscreen))
+}
+
+/// tonish's own window among Hyprland's, the settings: the one window of
+/// tonish's process, whose layer surfaces Hyprland lists as no clients.
+pub fn own_window() -> Option<Client> {
+    let desktop = lock(&DESKTOP);
+    let own = i64::from(std::process::id());
+    (desktop.as_ref()?.clients.iter())
+        .find(|c| c.pid == own)
+        .cloned()
 }
 
 pub fn desktop() -> Option<Desktop> {
@@ -657,6 +680,16 @@ fn desktop_of(
     let full = |name: &str| {
         (workspaces.iter()).any(|w| w.name == name && w.hasfullscreen) && covered(name)
     };
+    // tonish's settings, the one window of its process, fill the monitor
+    // when the user opens them so. A window from a Hyprland that gives no
+    // modes may cover it, as far as can be told.
+    let own = i64::from(std::process::id());
+    let app_full = |name: &str| {
+        full(name)
+            && (clients.iter())
+                .filter(|c| c.workspace.name == name && c.pid != own)
+                .any(|c| c.fullscreen.is_none_or(FullscreenMode::covers))
+    };
     let monitors: Vec<Monitor> = (monitors.into_iter())
         .map(|m| {
             // A turned monitor is as high as it is wide unturned.
@@ -667,6 +700,7 @@ fn desktop_of(
             };
             let scale = if m.scale > 0.0 { m.scale } else { 1.0 };
             let fullscreen = full(&m.workspace.name) || full(&m.special.name);
+            let app_fullscreen = app_full(&m.workspace.name) || app_full(&m.special.name);
             Monitor {
                 id: m.id,
                 name: m.name,
@@ -674,6 +708,7 @@ fn desktop_of(
                 workspace: m.workspace.id(),
                 special: Some(m.special.name).filter(|n| !n.is_empty()),
                 fullscreen,
+                app_fullscreen,
                 x: m.x,
                 y: m.y,
                 width: w / scale,
@@ -807,12 +842,34 @@ pub fn go(id: i64) {
 
 /// Shows special workspace `name` over the focused monitor, or hides it.
 pub fn toggle_special(name: &str) {
-    let short = short(name).to_owned();
-    dispatch(
-        "a workspace switch",
+    let (lua, classic) = toggle_special_in_forms(name);
+    dispatch("a workspace switch", lua, classic);
+}
+
+fn toggle_special_in_forms(name: &str) -> (String, String) {
+    let short = short(name);
+    (
         format!("hl.dsp.workspace.toggle_special({short:?})"),
         format!("togglespecialworkspace {short}"),
-    );
+    )
+}
+
+/// Shows special workspace `name` over the focused monitor, unless it
+/// shows there already, and then calls `done` with whether it shows:
+/// `false` where Hyprland refused, or at once outside Hyprland, and never
+/// where it doesn't answer.
+/// Hyprland makes a special workspace that doesn't exist yet, and shows it
+/// before it answers (`toggle_special` in `LuaBindingsDispatchers.cpp`,
+/// v0.57.2), so that a window that maps after the answer maps onto it.
+pub fn show_special(name: &str, done: impl FnOnce(bool) + Send + 'static) {
+    let full = format!("special:{}", short(name));
+    let focused = desktop().and_then(|d| d.focused().cloned());
+    if focused.is_some_and(|m| m.special.as_ref() == Some(&full)) {
+        done(true);
+        return;
+    }
+    let (lua, classic) = toggle_special_in_forms(name);
+    dispatch_then("a workspace switch", lua, classic, done);
 }
 
 /// Shows window `c` where it is: its special workspace, where that is
@@ -854,17 +911,31 @@ pub fn exit() -> bool {
 /// On a thread, as Hyprland answers once it has switched, which a frame
 /// should not wait for. `what` names it for the log.
 fn dispatch(what: &'static str, lua: String, classic: String) {
+    dispatch_then(what, lua, classic, |_| {});
+}
+
+/// As [`dispatch`], and then calls `done` on that thread with whether
+/// Hyprland answered `ok`; at once with `false` outside Hyprland.
+fn dispatch_then(
+    what: &'static str,
+    lua: String,
+    classic: String,
+    done: impl FnOnce(bool) + Send + 'static,
+) {
     let Some(dir) = folder() else {
+        done(false);
         return;
     };
     crate::sync::spawn("hyprland-dispatch", what, move || {
-        if let Err(reply) = in_form(
+        let answer = in_form(
             &dir,
             &format!("dispatch {lua}"),
             &format!("dispatch {classic}"),
-        ) {
+        );
+        if let Err(reply) = &answer {
             warn!(what, reply = %reply.trim(), "Hyprland refused a dispatch");
         }
+        done(answer.is_ok());
     });
 }
 
@@ -1085,10 +1156,12 @@ fn keywords(values: &[(&str, Value)]) -> String {
 static ANSWERING: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// Hyprland's request socket as the tests' Hyprland, which answers on a
-/// thread while it lives: `j/getoption` with its options, and `eval` as a
-/// Lua config does and a batch of `keyword`s as a classic one does, each
-/// `ok` but for the options it refuses. A classic config's keywords set its
-/// options, which an `eval`'s don't, as reading Lua is beyond it.
+/// thread while it lives: `j/getoption` with its options, and the rest in
+/// the form its config takes, a Lua one's `eval` and dispatches or a
+/// classic one's batches of `keyword`s and dispatches, each `ok` but for
+/// what it refuses. A classic config's keywords set its options, which an
+/// `eval`'s don't, as reading Lua is beyond it. A dispatch waits for its
+/// answer while it is held.
 #[cfg(test)]
 pub(crate) struct Answering {
     _folder: crate::testing::Folder,
@@ -1102,6 +1175,7 @@ struct Answers {
     options: Vec<(String, Value)>,
     refuses: Vec<String>,
     asked: Vec<String>,
+    held: bool,
 }
 
 #[cfg(test)]
@@ -1121,6 +1195,12 @@ impl Answering {
                 let mut request = vec![0; 1 << 16];
                 let n = stream.read(&mut request).unwrap_or(0);
                 let request = String::from_utf8_lossy(&request[..n]).into_owned();
+                if request.starts_with("dispatch ") {
+                    lock(&answering).asked.push(request.clone());
+                    while lock(&answering).held {
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                }
                 let answer = lock(&answering).answer(&request);
                 let _ = stream.write_all(answer.as_bytes());
             }
@@ -1148,9 +1228,16 @@ impl Answering {
         lock(&self.answers).set(name, value);
     }
 
-    /// Refuses every request that names option `name`.
+    /// Refuses every request that names `name`, an option or what a
+    /// dispatch acts on.
     pub(crate) fn refuse(&self, name: &str) {
         lock(&self.answers).refuses.push(name.to_owned());
+    }
+
+    /// While `held`, answers no dispatch, as a Hyprland too slow to answer
+    /// before the shell stops waiting for it.
+    pub(crate) fn hold(&self, held: bool) {
+        lock(&self.answers).held = held;
     }
 
     /// Every request, in the order it came.
@@ -1169,6 +1256,10 @@ impl Drop for Answering {
 #[cfg(test)]
 impl Answers {
     fn answer(&mut self, request: &str) -> String {
+        if let Some(dispatch) = request.strip_prefix("dispatch ") {
+            // Asked as it came, before a hold.
+            return self.check(dispatch.starts_with("hl.") == self.lua, request);
+        }
         self.asked.push(request.to_owned());
         if let Some(name) = request.strip_prefix("j/getoption ") {
             let Some(&(_, value)) = self.options.iter().find(|(n, _)| n == name) else {
@@ -1201,8 +1292,8 @@ impl Answers {
         each.join("\n\n\n")
     }
 
-    /// `ok` where Hyprland `takes` the request's form, and it names none of
-    /// the options refused.
+    /// `ok` where Hyprland `takes` the request's form, and it names nothing
+    /// refused.
     fn check(&self, takes: bool, request: &str) -> String {
         if !takes {
             return "unknown request".into();
@@ -1324,6 +1415,27 @@ mod tests {
         };
         assert!(on_2("2") && on_2("3") && on_2("true"));
         assert!(!on_2("1") && !on_2("0") && !on_2("false"));
+    }
+
+    /// tonish's own settings, the one window of its process, filling the
+    /// monitor on a special workspace cover it, as the bar's hovers count
+    /// it, but hold no notification back, as an app's window does there.
+    #[test]
+    fn a_fullscreen_settings_window_covers_the_monitor_but_is_no_app_s() {
+        let on_music = |pid: u32| {
+            let client = format!(
+                r#"[{{ "address": "0x1", "at": [0, 0], "size": [1920, 1080],
+                    "workspace": {{ "id": -98, "name": "special:music" }}, "class": "c",
+                    "title": "t", "pid": {pid}, "fullscreen": 2 }}]"#
+            );
+            let holding = workspaces(&["special:music"]);
+            let d = desktop_of(&monitors("special:music"), &holding, &client, None).unwrap();
+            let dp1 = &d.monitors[0];
+            (dp1.fullscreen, dp1.app_fullscreen)
+        };
+        let own = std::process::id();
+        assert_eq!(on_music(own), (true, false));
+        assert_eq!(on_music(own + 1), (true, true));
     }
 
     /// Workspaces from a Hyprland that says nothing of fullscreen windows.

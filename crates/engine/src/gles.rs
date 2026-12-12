@@ -150,6 +150,9 @@ pub(crate) struct Frame {
     pub(crate) scale: Scale,
     /// Physical pixels per one of the scene's, which are the app's.
     pub(crate) factor: f32,
+    /// The physical pixel the scene's origin is at, past a layer surface's
+    /// shade.
+    pub(crate) origin: (i32, i32),
     pub(crate) scene: Scene,
     /// The rest is for the log.
     pub(crate) monitor: String,
@@ -166,7 +169,8 @@ pub(crate) struct Frame {
 enum Command {
     /// Boxed, because a frame is several times the size of the others.
     Draw(u64, Box<Frame>),
-    Commit(WlSurface),
+    /// Commits the surface, then answers.
+    Commit(WlSurface, mpsc::Sender<()>),
     /// Destroys the surface's window, then answers.
     Forget(u64, mpsc::Sender<()>),
     Quit,
@@ -318,24 +322,36 @@ impl Window {
     /// frames. A commit on another thread could fall between a frame's
     /// attach and its commit, and a compositor with explicit sync ends the
     /// connection for a buffer committed without its sync point.
+    ///
+    /// Returns once the thread has committed, so that the commit reaches the
+    /// compositor before the requests the engine makes after it. sway
+    /// configures every layer surface on a monitor, from the state each has
+    /// committed, at a layer surface's first commit, at one that maps or
+    /// unmaps it and at one that changes its state, such as its size or
+    /// margins, though not at one that only brings a buffer. A bar whose
+    /// reshape reached sway after that of another layer surface on its
+    /// monitor would be told its old size first, and draw its new look cut
+    /// to that size.
     pub(crate) fn commit(&self, surface: WlSurface) {
-        // Fails only once the thread has ended, which it reports.
-        let _ = self.commands.send(Command::Commit(surface));
+        self.ask(|done| Command::Commit(surface, done));
+    }
+
+    fn ask(&self, with: impl FnOnce(mpsc::Sender<()>) -> Command) {
+        let (done, answered) = mpsc::channel();
+        if self.commands.send(with(done)).is_ok() && !self.stuck.load(Ordering::Relaxed) {
+            // Returns as well when the thread ends without answering, which
+            // it does only after dropping every window.
+            if let Err(RecvTimeoutError::Timeout) = answered.recv_timeout(QUIT_WAIT) {
+                given_up(&self.stuck);
+            }
+        }
     }
 }
 
 impl Drop for Window {
     fn drop(&mut self) {
-        let (done, gone) = mpsc::channel();
-        if self.commands.send(Command::Forget(self.key, done)).is_ok()
-            && !self.stuck.load(Ordering::Relaxed)
-        {
-            // Returns as well when the thread ends without answering, which
-            // it does only after dropping every window.
-            if let Err(RecvTimeoutError::Timeout) = gone.recv_timeout(QUIT_WAIT) {
-                given_up(&self.stuck);
-            }
-        }
+        let key = self.key;
+        self.ask(|done| Command::Forget(key, done));
     }
 }
 
@@ -359,12 +375,13 @@ fn run(conn: &Connection, commands: &mpsc::Receiver<Command>, report: &Sender<Re
                     frames.retain(|(k, _)| *k != key);
                     frames.push((key, frame));
                 }
-                Command::Commit(surface) => {
+                Command::Commit(surface, done) => {
                     surface.commit();
                     // No frame need follow to flush it, as eglSwapBuffers
                     // would, and the main thread's flush may have gone by
                     // already. A broken connection shows on the main thread.
                     let _ = conn.flush();
+                    let _ = done.send(());
                 }
                 Command::Forget(key, done) => {
                     frames.retain(|(k, _)| *k != key);
@@ -497,12 +514,13 @@ impl Gles {
         d.current(Some(window.surface))
             .map_err(|e| failed("cannot draw on the surface", e))?;
         let (w, h) = (size.0 as u32, size.1 as u32);
-        let (scale, shapes) = (frame.factor, &frame.scene.shapes);
-        let on = match self.gpu.draw(w, h, scale, shapes) {
+        let (scale, origin, shapes) = (frame.factor, frame.origin, &frame.scene.shapes);
+        let on = match self.gpu.draw_at(w, h, scale, origin, shapes) {
             Ok(()) => "gpu",
             Err(Unsupported) => {
                 self.pixels.resize((w * h * 4) as usize, 0);
-                renderer::cpu::draw(&mut self.pixels, w as usize, h as usize, scale, shapes);
+                let (pw, ph) = (w as usize, h as usize);
+                renderer::cpu::draw_at(&mut self.pixels, pw, ph, scale, origin, shapes);
                 self.gpu.draw_image(w, h, &self.pixels);
                 "cpu"
             }
@@ -633,6 +651,47 @@ mod tests {
         assert!(time_to_drop(thread) < QUIT_WAIT);
         assert!(ended.load(Ordering::Relaxed), "the drop returned first");
         assert!(!stuck.load(Ordering::Relaxed));
+    }
+
+    /// A surface no compositor knows of, for a thread that never commits it.
+    /// The connection still loads libwayland-client, as the engine's does.
+    fn surface() -> WlSurface {
+        let (ours, _theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let conn = Connection::from_socket(ours).unwrap();
+        WlSurface::inert(conn.backend().downgrade())
+    }
+
+    #[test]
+    fn a_commit_returns_once_the_thread_has_committed() {
+        let committed = Arc::new(AtomicBool::new(false));
+        let mut thread = Thread::spawn({
+            let committed = Arc::clone(&committed);
+            move |commands| {
+                for command in commands {
+                    match command {
+                        Command::Commit(_, done) => {
+                            // Long enough that a commit that didn't wait
+                            // would return first.
+                            std::thread::sleep(Duration::from_millis(100));
+                            committed.store(true, Ordering::Relaxed);
+                            let _ = done.send(());
+                        }
+                        Command::Forget(_, done) => {
+                            let _ = done.send(());
+                        }
+                        Command::Quit => break,
+                        Command::Draw(..) => {}
+                    }
+                }
+            }
+        })
+        .unwrap();
+        let window = thread.window();
+        window.commit(surface());
+        assert!(
+            committed.load(Ordering::Relaxed),
+            "the commit returned first"
+        );
     }
 
     #[test]

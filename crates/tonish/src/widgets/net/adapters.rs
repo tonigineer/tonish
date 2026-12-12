@@ -21,7 +21,7 @@ use crate::changes::Value;
 use crate::fonts::{Face, Family};
 use crate::icons::symbols::Symbol;
 use crate::units::human;
-use crate::widgets::sheet::card;
+use crate::widgets::sheet::{self, card};
 use crate::widgets::{Align, Pen, Pressed};
 
 /// At the shipped size, the list: its width, its lines' depth, and the
@@ -357,6 +357,7 @@ impl Net {
         let surface = pen.theme.surface.alpha(fade);
         let primary = pen.theme.primary.faded(fade);
         let (frame, lines) = self.menu(rect, every);
+        sheet::shadow(scene, frame, g(10.0), &pen.shadow.faded(fade), rect);
         card(scene, frame, g(10.0), surface, ink(0.06), ink(0.1));
         let mut hovered = None;
         for (r @ [r0, r1], item) in &lines {
@@ -438,17 +439,19 @@ impl Net {
                 Point::new(frame[1].x + g(TIP_APART), frame[0].y),
                 Point::new(rect[0].x + g(PAIR_WIDTH - INSET), frame[1].y),
             ];
-            self.draw_tip(scene, pen, beside, &item, every, details, fade);
+            self.draw_tip(scene, pen, rect, beside, &item, every, details, fade);
         }
     }
 
-    /// What a line of the list stands for, on the card `frame` beside it,
-    /// its lines from the top, those that don't fit left out.
+    /// What a line of the list stands for, on the card `frame` beside it
+    /// over the panel `rect`, its lines from the top, those that don't fit
+    /// left out.
     #[allow(clippy::too_many_arguments)]
     fn draw_tip(
         &self,
         scene: &mut Scene,
         pen: &mut Pen,
+        rect: [Point; 2],
         frame @ [Point { x: x0, y: y0 }, Point { x: x1, y: y1 }]: [Point; 2],
         item: &Item,
         every: &[Interface],
@@ -482,6 +485,7 @@ impl Net {
             lines.pop();
         }
         let surface = pen.theme.surface.alpha(fade);
+        sheet::shadow(scene, frame, g(10.0), &pen.shadow.faded(fade), rect);
         card(scene, frame, g(10.0), surface, ink(0.06), ink(0.1));
         let y = y0 + pad + head / 2.0 - g(2.0);
         let at = Point::new(x0 + pad, y);
@@ -850,6 +854,44 @@ mod tests {
             assert!(pen.width_in(face, &cut, 10.0) <= room);
             assert_eq!(fitted(pen, face, "eno2", 10.0, room), "eno2");
         });
+    }
+
+    /// However soft and far the shadow, and whichever way it falls, the
+    /// open list's and that of the card beside it stay on the panel.
+    #[test]
+    fn the_list_s_shadow_and_its_card_s_stay_on_the_panel() {
+        let net = with_pen(|pen| {
+            let fit = Fit::new(Orientation::Horizontal, 28.0);
+            Net::new(&Config::default().net, fit, 13.0, pen.fonts)
+        });
+        let reading = Reading {
+            every: every(),
+            ..Reading::default()
+        };
+        let rect = [Point::new(60.0, 60.0), Point::new(360.0, 366.0)];
+        let (_, lines) = net.menu(rect, &reading.every);
+        let [a, b] = lines[0].0;
+        let pointer = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+        for direction in [0.0, 90.0, 180.0, 270.0] {
+            let mut scene = Scene::new();
+            with_pen(|pen| {
+                pen.shadow = crate::config::Shadow {
+                    softness: 32.0,
+                    distance: 16.0,
+                    direction,
+                    ..pen.shadow
+                };
+                net.draw_menu(&mut scene, pen, rect, Some(pointer), 1.0, &reading);
+            });
+            scene.shapes.retain(|s| s.soft() > 0.0);
+            assert_eq!(
+                scene.shapes.len(),
+                2,
+                "{direction}: the list's and the card's"
+            );
+            let spilled = crate::testing::spilled(&scene, rect);
+            assert_eq!(spilled, None, "{direction}");
+        }
     }
 
     #[test]

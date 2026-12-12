@@ -1,18 +1,14 @@
-//! The sidebar's field that finds a setting, and the rows it finds.
+//! The find bar, which Ctrl+F brings down over the page, and the rows it
+//! finds.
+
+use std::time::Duration;
 
 use super::*;
 
-/// Typed into the search's field, pressed first, in a window as it opens.
+/// Typed into the find bar, which Ctrl+F brings down.
 pub(super) fn search(s: &mut Settings, words: &str) {
-    let config = Config::default();
-    let field = amid(s.search_rect());
-    assert_eq!(s.hit(field, FLOATING, &none()), Some(Hit::Search));
-    let win = window(FLOATING);
-    assert_eq!(
-        s.press(field, win, &config, SCREEN, &none()),
-        Response::Redraw
-    );
-    assert!(s.editing());
+    assert_eq!(s.key(Key::Ctrl('f')), Some(Response::Redraw));
+    assert!(s.editing() && s.finding());
     typed(s, words);
 }
 
@@ -202,8 +198,10 @@ fn the_search_finds_as_it_is_typed_and_keeps_what_it_holds() {
     assert!(!s.shown().is_empty());
     // Left with Enter and pressed again, it is typed into from its end.
     s.key(Key::Enter);
+    glided(&mut s, FLOATING);
     drawn_in(&mut s, FLOATING, &config, &none(), IconSet::Solar);
-    let field = amid(s.search_rect());
+    let field = amid(s.search_rect(FLOATING));
+    assert_eq!(s.hit(field, FLOATING, &none()), Some(Hit::Search));
     s.press(field, window(FLOATING), &config, SCREEN, &none());
     typed(&mut s, "ble");
     assert_eq!(s.query, "wobble");
@@ -276,4 +274,224 @@ fn spacer_width_is_found_and_offered_but_not_in_the_part() {
     for size in [SCREEN, FLOATING] {
         assert!(s.placed(size, "spacer.width").is_none());
     }
+}
+
+/// The pixels of the settings drawn in a window `size` large with `config`,
+/// by the CPU, and how many there are across.
+fn painted(s: &mut Settings, size: (f32, f32), config: &Config) -> (Vec<u8>, usize) {
+    let (scene, _) = drawn_in(s, size, config, &none(), IconSet::Tonish);
+    let (w, h) = (size.0 as usize, size.1 as usize);
+    let mut px = vec![0; w * h * 4];
+    renderer::cpu::draw(&mut px, w, h, 1.0, &scene.shapes);
+    (px, w)
+}
+
+/// As the window's last frame was drawn long ago, as after it sat still,
+/// which a motion's first step must not take for the time it moved in.
+fn sat_still(s: &mut Settings) {
+    s.stepped = Instant::now().checked_sub(Duration::from_secs(2));
+}
+
+/// The sidebar holds no field, and nothing on the title's line finds
+/// until Ctrl+F brings the bar down, a frame's step at a time however long
+/// the window sat still, to rest on the title's line in the middle of the
+/// room it leaves, typed into, with how to put it away at its end.
+#[test]
+fn ctrl_f_brings_the_find_bar_down_over_the_page_typed_into() {
+    let config = Config::default();
+    let mut s = showing(0, 0, &config);
+    let (scene, _) = drawn_in(&mut s, FLOATING, &config, &none(), IconSet::Tonish);
+    let prompt = written(&scene, "Find a setting", m().field_text());
+    assert!(prompt.is_none_or(|at| at.is_empty()), "no field at rest");
+    let below = (m().header() + m().field_h()) as usize;
+    for y in (0..=below).step_by(2) {
+        for x in (0..FLOATING.0 as usize).step_by(4) {
+            let at = (x as f32, y as f32);
+            assert_ne!(s.hit(at, FLOATING, &none()), Some(Hit::Search), "{at:?}");
+        }
+    }
+    assert!(!s.moving());
+    sat_still(&mut s);
+    assert_eq!(s.key(Key::Ctrl('f')), Some(Response::Redraw));
+    assert!(s.editing() && s.finding() && s.moving());
+    let mut drops = Vec::new();
+    let frames = glide_on(&mut s, FLOATING, |s| drops.push(s.find_drop));
+    assert!(frames > 1, "{drops:?}");
+    assert!(drops[0] < s.find_out() / 2.0, "no leap: {drops:?}");
+    assert!(drops.windows(2).all(|d| d[0] < d[1]), "{drops:?}");
+    let bar @ [b0, b1] = s.search_rect(FLOATING);
+    assert_eq!((b0.y + b1.y) / 2.0, m().header());
+    let (x0, x1) = (s.title_at(FLOATING), s.column(FLOATING).1);
+    assert!((b1.x - b0.x - m().find()).abs() < 0.01, "{bar:?}");
+    assert!(
+        ((b0.x - x0) - (x1 - b1.x)).abs() < 0.01,
+        "{bar:?} in {x0}..{x1}"
+    );
+    assert_eq!(s.hit(amid(bar), FLOATING, &none()), Some(Hit::Search));
+    let (scene, _) = drawn_in(&mut s, FLOATING, &config, &none(), IconSet::Tonish);
+    if let Some(at) = written(&scene, "Esc", m().small()) {
+        assert!(at.iter().any(|&r| inside(r, bar)), "{at:?} in {bar:?}");
+    }
+    // Typed into already, it stays as it is.
+    assert_eq!(s.key(Key::Ctrl('f')), Some(Response::Nothing));
+}
+
+/// Escape, or a press elsewhere with the bar empty, sends it back up, its
+/// first frame a step of no time however long the window sat still; with
+/// text in it, a press elsewhere leaves it out, and Ctrl+F types into it
+/// again from its end.
+#[test]
+fn the_find_bar_goes_back_up_once_it_holds_nothing() {
+    let config = Config::default();
+    let win = window(FLOATING);
+    let goes_up = |s: &mut Settings| {
+        assert!(!s.editing() && !s.finding() && s.moving());
+        sat_still(s);
+        s.advance(Instant::now(), FLOATING);
+        assert_eq!(s.find_drop, s.find_out(), "no leap");
+        let mut drops = Vec::new();
+        let frames = glide_on(s, FLOATING, |s| drops.push(s.find_drop));
+        assert!(frames > 1, "{drops:?}");
+        assert!(drops.windows(2).all(|d| d[0] > d[1]), "{drops:?}");
+        assert_eq!(s.find_drop, 0.0);
+    };
+    let mut s = Settings::default();
+    let delay = show_on(&mut s, FLOATING, "hover.delay");
+    let label = amid(s.label_rect(&delay).unwrap());
+    search(&mut s, "");
+    glided(&mut s, FLOATING);
+    assert_eq!(s.key(Key::Escape), Some(Response::Redraw));
+    goes_up(&mut s);
+    // A press on a label does nothing of its own, but leaves the bar.
+    search(&mut s, "");
+    glided(&mut s, FLOATING);
+    assert_eq!(
+        s.hit(label, FLOATING, &none()),
+        Some(Hit::Label("hover.delay"))
+    );
+    assert_eq!(
+        s.press(label, win, &config, SCREEN, &none()),
+        Response::Redraw
+    );
+    goes_up(&mut s);
+    search(&mut s, "clock");
+    glided(&mut s, FLOATING);
+    let found = (s.rows(FLOATING).into_iter())
+        .find(|p| !p.row.label.is_empty())
+        .unwrap();
+    let label = amid(s.label_rect(&found).unwrap());
+    assert_eq!(
+        s.hit(label, FLOATING, &none()),
+        Some(Hit::Label(found.row.path))
+    );
+    assert_eq!(
+        s.press(label, win, &config, SCREEN, &none()),
+        Response::Redraw
+    );
+    assert!(!s.editing() && s.finding() && !s.moving());
+    assert_eq!(s.find_drop, s.find_out());
+    assert_eq!(s.key(Key::Ctrl('f')), Some(Response::Redraw));
+    typed(&mut s, "s");
+    assert_eq!(s.query, "clocks");
+}
+
+/// A text field typed into sets what it says first, as a press elsewhere
+/// would, and what lies over the page closes: the list of fonts, the
+/// schemes, and the sidebar folded out.
+#[test]
+fn ctrl_f_commits_a_field_typed_into_and_closes_what_is_open() {
+    let config = Config::default();
+    let typing_search = |s: &Settings| s.editing.as_ref().is_some_and(|e| e.path == "search");
+    let mut s = Settings::default();
+    let at = field(&mut s, "clock.format");
+    assert_eq!(press(&mut s, at, &config), Response::Redraw);
+    s.key(Key::Left);
+    typed(&mut s, " %a");
+    let format = vec![("clock.format", Value::Text("{:%H:%M %a}".into()))];
+    assert_eq!(s.key(Key::Ctrl('f')), Some(Response::Change(format)));
+    assert!(typing_search(&s));
+    let mut s = Settings::default();
+    let button = middle(picker_rect(&show(&mut s, "font.family")));
+    assert_eq!(press(&mut s, button, &config), Response::Redraw);
+    assert!(s.font_list.is_some());
+    assert_eq!(s.key(Key::Ctrl('f')), Some(Response::Redraw));
+    assert!(s.font_list.is_none() && typing_search(&s));
+    let mut s = Settings::default();
+    let button = control(&mut s, "theme.scheme");
+    assert_eq!(press(&mut s, button, &config), Response::Redraw);
+    assert!(s.schemes);
+    assert_eq!(s.key(Key::Ctrl('f')), Some(Response::Redraw));
+    assert!(!s.schemes && typing_search(&s));
+    let mut s = Settings::default();
+    let menu = amid(s.menu_rect());
+    let win = window(NARROW);
+    assert_eq!(
+        s.press(menu, win, &config, SCREEN, &none()),
+        Response::Redraw
+    );
+    assert!(s.sidebar(NARROW));
+    assert_eq!(s.key(Key::Ctrl('f')), Some(Response::Redraw));
+    assert!(!s.sidebar(NARROW) && typing_search(&s));
+}
+
+/// Folded, the bar starts past the button the sidebar comes out at, so
+/// that a press there still brings it out: in a window too narrow for the
+/// bar's whole width too, where the column's middle would put it over the
+/// button.
+#[test]
+fn in_a_narrow_window_the_find_bar_leaves_the_menu_button_free() {
+    let narrower = (480.0, NARROW.1);
+    for size in [NARROW, narrower] {
+        let mut s = Settings::default();
+        assert!(s.folded(size));
+        search(&mut s, "");
+        glided(&mut s, size);
+        let bar @ [b0, b1] = s.search_rect(size);
+        let menu @ [_, m1] = s.menu_rect();
+        assert!(b0.x > m1.x, "{size:?}: {bar:?} past {menu:?}");
+        assert!(b1.x <= size.0 - m().margin(), "{size:?}: {bar:?}");
+        assert_eq!(s.hit(amid(bar), size, &none()), Some(Hit::Search));
+        assert_eq!(s.hit(amid(menu), size, &none()), Some(Hit::Menu));
+    }
+}
+
+/// Under the bar, the shadow the panels cast, over the page, which the bar
+/// hides; with a strength of 0, the page alone.
+#[test]
+fn the_find_bar_casts_the_panels_shadow_and_none_without_one() {
+    let mut config = Config::default();
+    assert!(config.shadow.casts());
+    let mut s = showing(0, 0, &config);
+    search(&mut s, "");
+    glided(&mut s, FLOATING);
+    let [b0, b1] = s.search_rect(FLOATING);
+    let x = ((b0.x + b1.x) / 2.0) as usize;
+    let (under, across) = (b1.y as usize + 2, ((b0.y + b1.y) / 2.0) as usize);
+    let (px, w) = painted(&mut s, FLOATING, &config);
+    let shade = crate::testing::at(&px, w, (x, under));
+    assert!(crate::testing::shaded(shade), "{shade:?}");
+    let bar = crate::testing::at(&px, w, (x, across));
+    assert_eq!(bar[3], 255, "the page doesn't show through: {bar:?}");
+    config.shadow.strength = 0.0;
+    let (px, w) = painted(&mut s, FLOATING, &config);
+    assert_eq!(crate::testing::at(&px, w, (x, under)), [0; 4]);
+}
+
+/// Out, or on its way, the bar is up at once as the window closes, so that
+/// it opens again with nothing moving.
+#[test]
+fn the_window_closing_puts_the_find_bar_up_at_once() {
+    let mut s = showing(0, 0, &Config::default());
+    search(&mut s, "clock");
+    glided(&mut s, FLOATING);
+    assert_eq!(s.find_drop, s.find_out());
+    s.cancel();
+    assert!(!s.finding() && !s.moving());
+    assert_eq!(s.find_drop, 0.0);
+    search(&mut s, "clock");
+    s.advance(Instant::now() + Duration::from_millis(20), FLOATING);
+    assert!(s.find_drop > 0.0 && s.moving());
+    s.cancel();
+    assert!(!s.moving());
+    assert_eq!(s.find_drop, 0.0);
 }

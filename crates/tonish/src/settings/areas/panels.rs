@@ -4,8 +4,6 @@
 use super::*;
 use crate::icons::symbols::Symbol;
 
-const HOVER_DETAILS: &[(&str, &str)] = &[("Simple", "simple"), ("Detailed", "detailed")];
-
 const HOVER_STYLES: &[(&str, &str)] = &[
     ("Drop", "drop"),
     ("Underlined", "underlined"),
@@ -68,26 +66,17 @@ pub(in crate::settings) const AREA: Area = Area {
                         get: |c| Value::Number(c.hover.delay),
                     },
                     Row {
-                        path: "hover.detail",
-                        about: "Detailed adds the last minute's low, mean and high, and a few facts.",
+                        path: "hover.form",
+                        about: "Line: the figures on one line. Card: a heading and rows. Pictures: meters, the minute, the month.",
                         when: None,
                         set: |c, v| {
-                            c.hover.detail = match v.text() {
-                                "simple" => config::HoverDetail::Simple,
-                                _ => config::HoverDetail::Detailed,
-                            }
+                            let all = config::HoverForm::ALL;
+                            let form = all.into_iter().find(|f| f.value() == v.text());
+                            c.hover.form = form.unwrap_or(c.hover.form);
                         },
-                        label: "Detail",
-                        control: Control::Choice(HOVER_DETAILS),
-                        get: |c| {
-                            Value::Text(
-                                match c.hover.detail {
-                                    config::HoverDetail::Simple => "simple",
-                                    config::HoverDetail::Detailed => "detailed",
-                                }
-                                .into(),
-                            )
-                        },
+                        label: "Form",
+                        control: Control::Choice(HOVER_FORMS.split_at(1).1),
+                        get: |c| Value::Text(c.hover.form.value().into()),
                     },
                     Row {
                         path: "hover.colors",
@@ -160,8 +149,8 @@ pub(in crate::settings) const AREA: Area = Area {
                     },
                     Row {
                         path: "hover.shadow",
-                        about: "",
-                        when: Some(|c| c.hover.style == config::HoverStyle::Outlined),
+                        about: "A share of the shadow's strength. 0 casts none under the hovers.",
+                        when: None,
                         set: |c, v| c.hover.shadow = v.number(),
                         label: "Shadow",
                         control: slider(0.0, 1.0, 0.05, ""),

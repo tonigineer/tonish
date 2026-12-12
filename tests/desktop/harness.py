@@ -32,6 +32,11 @@ OUT = Path(__file__).resolve().parent / "out"
 SURFACE = (0x11, 0x13, 0x18)
 PRIMARY = (0xC9, 0xA9, 0x6E)
 OUTLINE = (0x3A, 0x3E, 0x48)
+# A window's colour light enough for a shadow over it to show.
+LIGHT = (0xF0, 0xF0, 0xF0)
+# A window's colour far from any tonish draws, so that a pixel of it is the
+# window's alone. Its green of 0 can't be shaded: use LIGHT under a shadow.
+MAGENTA = (0xFF, 0x00, 0xFF)
 # The class of the settings' window, as `shell/window.rs` names it behind the
 # engine's prefix: users' window rules match it, so a test that finds the
 # window by it also holds the name still.
@@ -51,6 +56,12 @@ def near(a, b, by=6):
     return len(a) == len(b) and all(abs(x - y) <= by for x, y in zip(a, b, strict=True))
 
 
+def shaded(pixel, ground, by=8):
+    """Whether a shadow over `ground` leaves `pixel` darker in every
+    channel, by more than the steps scaling blurs an edge by."""
+    return all(p <= g - by for p, g in zip(pixel, ground, strict=True))
+
+
 def clear_of_the_minute():
     """The clock draws the bar again at the turn of each minute, which a test
     that counts the bar's draws would count as its own: near the turn, this
@@ -58,6 +69,30 @@ def clear_of_the_minute():
     second = datetime.datetime.now().second
     if second >= 55:
         time.sleep(61 - second)
+
+
+def in_seconds(duration):
+    """A Rust `Duration` as the log writes it, such as 1.5ms or 267.029µs."""
+    number = duration.rstrip("nµms")
+    unit = {"ns": 1e-9, "µs": 1e-6, "ms": 1e-3, "s": 1.0}[duration[len(number) :]]
+    return float(number) * unit
+
+
+def stamp(line):
+    """The seconds since tonish started that a line of its log was written
+    at."""
+    return float(line.split()[0].removesuffix("s"))
+
+
+def began(line):
+    """When the engine began the frame a draw's line logs, in the log's
+    seconds. The GPU's thread logs a frame once it is on the screen's way,
+    which may be well after the engine made it: `waited` is the time it
+    waited for the thread and `took` the time it took the engine and the
+    thread together."""
+    fields = dict(part.split("=", 1) for part in line.split() if "=" in part)
+    spent = sum(in_seconds(fields[f]) for f in ("took", "waited") if f in fields)
+    return stamp(line) - spent
 
 
 def wait_for(cond, seconds=3.0, step=0.02):
@@ -357,12 +392,17 @@ class Desktop:
         home, run = self.dir / "home", self.dir / "run"
         # The shipped settings have tonish set the NZXT devices it finds by
         # their presets, which would write to the cooler of the machine the
-        # tests run on. In changes.luau, which the settings' window keeps
-        # as it writes, rather than in config.luau, which tests replace and
-        # which tonish only writes where there is none.
+        # tests run on, and open the settings maximized, which the tests of
+        # the window's modes ask for themselves: every other test opens them
+        # as a normal window. In changes.luau, which the settings' window
+        # keeps as it writes, rather than in config.luau, which tests
+        # replace and which tonish only writes where there is none. Its
+        # values are plain, as the window writes them: it runs without the
+        # constants, and tonish leaves out a file that fails, and with it
+        # the NZXT's control.
         (home / ".config" / "tonish").mkdir(parents=True)
         (home / ".config" / "tonish" / "changes.luau").write_text(
-            "return { nzxt = { control = false } }\n"
+            'return { nzxt = { control = false }, settings = { window = "normal" } }\n'
         )
         run.mkdir(mode=0o700)
         keep = ("PATH", "LANG", "USER", "LOGNAME")
@@ -539,10 +579,11 @@ class Desktop:
     def at(self, x, y):
         return self.pixels(box=(x, y, 1, 1)).at(0, 0)
 
-    def open_window(self, color):
+    def open_window(self, color, at=(960, 540)):
         """A terminal's window, filled with `color`, as (r, g, b), from foot
         or kitty, whichever is installed, since sway brings no app of its
-        own; skips the test without either."""
+        own; skips the test without either. `at` is a point the window
+        covers once sway has placed it, where its colour shows."""
         hex_color = "".join(f"{c:02x}" for c in color)
         if shutil.which("foot"):
             # foot 1.28 removed `[colors]`, which 1.26 replaced with
@@ -557,11 +598,19 @@ class Desktop:
         else:
             pytest.skip("needs foot or kitty for a window")
         self.swaymsg("exec", command)
-        self.wait_for_color((960, 540), color, seconds=15)
+        self.wait_for_color(at, color, seconds=15)
 
     def window(self, app_id):
         """The window of class `app_id` as sway's tree has it, which holds a
         window once it has drawn its first frame; None while there is none."""
+        return self._node(lambda node: node.get("app_id") == app_id)
+
+    def focused(self):
+        """The window sway has focused, as its tree has it, for windows of
+        one class, told apart by where they are; None while none is."""
+        return self._node(lambda node: node.get("focused") and node.get("app_id"))
+
+    def _node(self, wanted):
         tree = subprocess.run(
             ["swaymsg", "-t", "get_tree", "-r"],
             env=self.env,
@@ -572,7 +621,7 @@ class Desktop:
         nodes = [json.loads(tree or "{}")]
         while nodes:
             node = nodes.pop()
-            if node.get("app_id") == app_id:
+            if wanted(node):
                 return node
             nodes += node.get("nodes", []) + node.get("floating_nodes", [])
         return None
@@ -681,10 +730,7 @@ class Desktop:
         """Seconds from the first of the surface's draws after its `since`th
         to its last: how long an animation ran, which a count of its frames
         can't tell on a runner that draws fewer of them a second."""
-        stamps = [
-            float(line.split()[0].removesuffix("s"))
-            for line in self.drew_lines(surface)[since:]
-        ]
+        stamps = [stamp(line) for line in self.drew_lines(surface)[since:]]
         return stamps[-1] - stamps[0] if stamps else 0.0
 
     def still(self, surface="popup"):
@@ -785,8 +831,20 @@ class Desktop:
     def wait_for_gpu(self):
         """Until the GPU has taken over the bars of both monitors, which it
         does with a draw of each. The bars' own draws, since the figures in
-        the corner draw on the GPU too, and may get there first."""
-        assert wait_for(lambda: len(self.drew_lines("0", on="gpu")) >= 2), self.logged()
+        the corner draw on the GPU too, and may get there first, and each
+        monitor's, since one bar can draw twice on the GPU before the other's
+        first: the GPU's thread draws only a surface's latest frame, in the
+        order those came, so where both bars draw again while it compiles its
+        shader at its first draw, the second bar's take-over gives way to its
+        new frame, which comes after the first bar's."""
+
+        def monitors():
+            return {
+                line.split("monitor=")[1].split()[0]
+                for line in self.drew_lines("0", on="gpu")
+            }
+
+        assert wait_for(lambda: len(monitors()) >= 2), self.logged()
 
     def shot(self, name):
         OUT.mkdir(exist_ok=True)

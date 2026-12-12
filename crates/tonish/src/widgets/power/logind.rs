@@ -75,6 +75,13 @@ pub(super) fn allows(e: Entry) -> bool {
     (lock(&LEFT_OUT).as_ref()).is_none_or(|out| !out.contains(&e))
 }
 
+/// Has logind answered that the machine can't do the entries `left_out`,
+/// for the tests, which never ask it.
+#[cfg(test)]
+pub(super) fn answer_as(left_out: Vec<Entry>) {
+    *lock(&LEFT_OUT) = Some(left_out);
+}
+
 /// Whether logind's answers came since this was last asked, which the
 /// shell asks after each nudge, to fit the menu to them.
 pub(crate) fn changed() -> bool {

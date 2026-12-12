@@ -120,8 +120,13 @@ jobs:
       # because sway brings fontconfig but none, and the figures in the
       # corner show text only with one, which a test checks. foot, because
       # sway brings no app, and a test needs a window to make fullscreen.
-      - name: Install sway, grim, Mesa, a font, foot, Python and uv
-        run: pacman -Syu --noconfirm --needed sway grim mesa ttf-dejavu foot python uv > /dev/null
+      # PyGObject, because the stand-ins for xdg-desktop-portal,
+      # power-profiles-daemon and an app in the tray need it, and without it
+      # test_chooser.py, test_powermode.py and test_tray.py's test of an app
+      # skip. The stand-ins run in the system's Python, where pacman installs
+      # it, rather than in uv's environment, which can't see it.
+      - name: Install sway, grim, Mesa, a font, foot, Python, PyGObject and uv
+        run: pacman -Syu --noconfirm --needed sway grim mesa ttf-dejavu foot python python-gobject uv > /dev/null
 
       # sway carries cap_sys_nice; a container may not run a binary with a
       # capability.

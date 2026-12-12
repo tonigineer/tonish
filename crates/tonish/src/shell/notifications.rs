@@ -12,7 +12,7 @@ use super::{Content, Extra, Piece, Shell};
 use crate::config::Rule;
 use crate::hud;
 use crate::icons::symbols::Symbols;
-use crate::ipc::{Action, NotificationAction};
+use crate::ipc::{Action, Message, NotificationAction};
 use crate::liquid;
 use crate::widgets::Pen;
 use crate::widgets::notifications::column::{self, Column, Hang, Hit, Look};
@@ -28,6 +28,15 @@ const DRAIN_FPS: f32 = 30.0;
 /// a mail client's as it fetches, would otherwise start a player for each,
 /// one over another.
 const SOUND_GAP: Duration = Duration::from_millis(500);
+
+/// The command line's row of the test notification while tonish shows no
+/// notifications, by its line, with why, as [`Shell::send_test`] refuses.
+pub(super) fn barred() -> Option<(String, String)> {
+    let mut why = server::serving().why_not()?.to_owned();
+    why[..1].make_ascii_uppercase();
+    let action = NotificationAction::Test;
+    Some((Message::Notifications { action }.line(), why))
+}
 
 impl Shell {
     /// Where a notification comes out: Hyprland's focused monitor where
@@ -143,14 +152,15 @@ impl Shell {
     /// Whether notification `n` is kept quiet, going to the history and
     /// the count alone, held back, by the settings of monitor `output`: a
     /// low one where `notifications.low` keeps those quiet, and any while
-    /// Do not disturb holds or a fullscreen window covers the monitor, as
-    /// `notifications.dnd` has them, which let a critical one through.
+    /// Do not disturb holds or an app's fullscreen window covers the
+    /// monitor, as `notifications.dnd` has them, which let a critical one
+    /// through.
     fn kept_quiet(&self, n: &Notification, output: OutputId) -> bool {
         let Some(m) = self.monitors.get(&output) else {
             return false;
         };
         let s = &m.config.notifications;
-        let fullscreen = s.dnd.fullscreen && self.fullscreen.contains(&output);
+        let fullscreen = s.dnd.fullscreen && self.app_fullscreen.contains(&output);
         let quiet = dnd(&Zoned::now()).is_some() || fullscreen;
         let through = s.dnd.critical && n.urgency == Urgency::Critical;
         (s.low == Rule::Quietly && n.urgency == Urgency::Low) || (quiet && !through)
@@ -368,6 +378,7 @@ impl Shell {
             now: &now,
             controls: m.config.controls,
             icons: Symbols::from_config(&m.config),
+            shadow: m.config.shadow,
         };
         let column = self.column.as_ref().expect("stepped above");
         column::draw(

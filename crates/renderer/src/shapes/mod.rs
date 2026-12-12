@@ -20,6 +20,7 @@ mod rect;
 mod rim;
 mod rounded;
 mod sdf;
+mod shadow;
 mod slice;
 mod text;
 
@@ -34,7 +35,9 @@ pub use outline::Outline;
 pub use rect::Rect;
 pub use rim::{Joined, Rim};
 pub use rounded::RoundedRect;
+pub(crate) use sdf::coverage;
 pub use sdf::{Bulge, Melt, Neck, Sdf, Sweep, Wave};
+pub use shadow::Shadow;
 pub use slice::Slice;
 pub use text::Text;
 
@@ -121,6 +124,15 @@ pub trait Shape: Send {
         None
     }
 
+    /// The width of the fade across its edge, in the scene's pixels, which
+    /// both backends draw as a smoothstep, half at the edge, rather than
+    /// across one physical pixel, as a [`Shadow`] fades. 0 for the usual
+    /// edge. A wrapper has to pass on that of the shape it wraps, as it does
+    /// its window.
+    fn soft(&self) -> f32 {
+        0.0
+    }
+
     /// The shape in the one form the GPU's shader knows, because a shader
     /// cannot call [`Shape::distance`]. Its [`Sdf::distance`] has to match
     /// `distance`, which the every-shape tests check. `None` makes the GPU
@@ -181,6 +193,16 @@ pub trait Shape: Send {
     {
         Faded::new(self, share)
     }
+
+    /// Wrapping a shape, as [`Shape::outline`] does, so that every shape
+    /// that has a distance casts a shadow: moved by `offset`, fading out
+    /// across `softness`, in the scene's pixels, in `color`.
+    fn shadow(self, offset: Point, softness: f32, color: Rgba) -> Shadow<Self>
+    where
+        Self: Sized,
+    {
+        Shadow::new(self, offset, softness, color)
+    }
 }
 
 /// So that a shape in a [`Scene`](crate::Scene), of whatever kind, can be
@@ -204,6 +226,10 @@ impl Shape for Box<dyn Shape> {
 
     fn hole(&self, y: f32, depth: f32) -> Option<[f32; 2]> {
         (**self).hole(y, depth)
+    }
+
+    fn soft(&self) -> f32 {
+        (**self).soft()
     }
 
     fn sdf(&self) -> Option<Sdf> {
@@ -343,7 +369,45 @@ mod tests {
                 "outlined faded rounded",
                 Box::new(rounded().faded(0.5).outline(2.0, white())),
             ),
+            ("shadow", Box::new(rounded().shadow(fall(), 4.0, shade()))),
+            (
+                "sharp shadow",
+                Box::new(circle().shadow(fall(), 0.0, shade())),
+            ),
+            (
+                "shadow of a liquid",
+                Box::new(liquid().shadow(fall(), 6.0, shade())),
+            ),
+            (
+                "clipped shadow",
+                Box::new(uneven().shadow(fall(), 4.0, shade()).clip(cut())),
+            ),
+            (
+                "shadow of an outline",
+                Box::new(circle().outline(2.0, white()).shadow(fall(), 3.0, shade())),
+            ),
+            (
+                "faded shadow",
+                Box::new(square().shadow(fall(), 2.5, shade()).faded(0.5)),
+            ),
+            (
+                "shadow of a clipped square",
+                Box::new(square().clip(cut()).shadow(fall(), 4.0, shade())),
+            ),
+            (
+                "shadow of a softly clipped rounded",
+                Box::new(rounded().clip(soft()).shadow(fall(), 2.0, shade())),
+            ),
         ]
+    }
+
+    /// How far the shadows in [`every_shape`] fall, across and down.
+    fn fall() -> Point {
+        Point::new(1.5, 3.0)
+    }
+
+    fn shade() -> Rgba {
+        Rgba::from_hex(0x000000, 0.4)
     }
 
     /// A box through the middle of the fixtures, with hard edges.
@@ -359,13 +423,14 @@ mod tests {
         }
     }
 
-    /// Whether the shape covers `p` and its window shows it.
+    /// Whether the shape covers `p` and its window shows it: within half
+    /// its fade past its edge, for a shape with a soft one.
     fn covers(shape: &dyn Shape, p: Point) -> bool {
         let shown = shape.window().is_none_or(|w| {
             let [w0, w1] = w.rect;
             (w0.x..=w1.x).contains(&p.x) && (w0.y..=w1.y).contains(&p.y)
         });
-        shown && shape.distance(p) < 0.0
+        shown && shape.distance(p) < shape.soft() / 2.0
     }
 
     /// Backends skip every pixel outside `bounds`, so a covered point
@@ -390,8 +455,10 @@ mod tests {
 
     /// The rasteriser trusts `inside` and `hole` without checking a pixel,
     /// so a stretch that reaches too far would change pixels that only these
-    /// tests notice.
+    /// tests notice. A soft edge is whole, or gone, only half its fade
+    /// further in, or out.
     fn assert_stretches_hold(name: &str, shape: &dyn Shape) {
+        let fade = shape.soft() / 2.0;
         let [p0, p1] = shape.bounds();
         let steps = |lo: f32, hi: f32| {
             let n = (((hi - lo) * 8.0) as usize).max(1);
@@ -406,8 +473,8 @@ mod tests {
                         let p = Point::new(x, y);
                         let d = shape.distance(p);
                         assert!(
-                            d <= -depth + 1e-4,
-                            "{name}: ({x}, {y}) is {d}, not {depth} inside"
+                            d <= -depth - fade + 1e-4,
+                            "{name}: ({x}, {y}) is {d}, not {depth} + {fade} inside"
                         );
                         let shown = shape.window().map_or(1.0, |w| w.coverage(p, scale));
                         assert_eq!(shown, 1.0, "{name}: ({x}, {y}) is not shown whole");
@@ -417,8 +484,8 @@ mod tests {
                     for x in steps(a, b) {
                         let d = shape.distance(Point::new(x, y));
                         assert!(
-                            d >= depth - 1e-4,
-                            "{name}: ({x}, {y}) is {d}, not {depth} outside"
+                            d >= depth + fade - 1e-4,
+                            "{name}: ({x}, {y}) is {d}, not {depth} + {fade} outside"
                         );
                     }
                 }

@@ -44,6 +44,26 @@ local settings: Settings = {
     -- "#rrggbbaa" with its opacity.
     border_color = "scheme",
 
+    -- The shadow under the bar, every panel and the menus on them, the
+    -- hovers, the notifications, the sound's indicator and the layout's
+    -- tab, one for all of them, so that a panel's matches the bar it opens
+    -- from. While the frame shows, the bar is part of it and casts none.
+    shadow = {
+        -- How dark it is at its darkest, from 0, none, to 1.
+        strength = 0.35,
+
+        -- How wide its edge fades, in pixels, from 0, a sharp edge, to 32.
+        softness = 14,
+
+        -- The way it falls, in degrees: 0 straight down, 90 to the right,
+        -- -90 to the left and 180 up, from -180 to 180. One way for all of
+        -- them, as one light would cast them.
+        direction = 0,
+
+        -- How far it falls that way, in pixels, from 0 to 16.
+        distance = 4,
+    },
+
     -- The text on the bar and on every panel.
     font = {
         -- A family by the name fontconfig knows it by, such as "Inter", or
@@ -290,12 +310,15 @@ local settings: Settings = {
         -- panel, as `font` above does for all: "" and 0 keep the shell's.
         -- `icons` draws its icons in a set and a style of their own, as
         -- `icons` below does for all: IconSet.Shell and IconStyle.Shell
-        -- keep the shell's.
+        -- keep the shell's. `hover` gives its hover a form of its own, as
+        -- `hover.form` below does for all: HoverForm.Shell keeps the
+        -- shell's.
         look = {
             color = "scheme",
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- On the bar.
@@ -334,6 +357,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- An icon's name in your icon theme, such as "archlinux-logo", or ""
@@ -363,6 +387,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- The volume as a figure after the speaker on the bar.
@@ -515,6 +540,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- Its monitor's level as a figure after the sun on the bar.
@@ -539,6 +565,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- How each app's icon looks: TrayLook.Logos, the app's logo drawn in
@@ -640,6 +667,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- The connection's name after its picture, on a bar along the top
@@ -669,6 +697,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- How the bar shows how many packages have updates:
@@ -791,6 +820,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- tonish shows the desktop's notifications. While another program,
@@ -891,8 +921,8 @@ local settings: Settings = {
         -- notification but a critical one: it goes to the bell's panel and
         -- count alone.
         dnd = {
-            -- On Hyprland, a fullscreen window on the monitor holds them
-            -- back too.
+            -- On Hyprland, an app's fullscreen window on the monitor holds
+            -- them back too, though tonish's own settings filling it don't.
             fullscreen = true,
 
             -- A critical one comes through all the same. Off, it is held
@@ -924,6 +954,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- The connected device's name after the rune, on a bar along the
@@ -953,6 +984,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- The menu's entries, in the order it lists them: "lock",
@@ -1017,6 +1049,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
     },
 
@@ -1045,6 +1078,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- Seconds between two readings of the Kraken, from 0.5 to 10, and of
@@ -1150,6 +1184,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- The power mode power-profiles-daemon holds while it is on:
@@ -1222,6 +1257,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- What marks a workspace: "dots", "names" or "apps", each in the
@@ -1288,6 +1324,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- The layout's name after its picture, on a bar along the top or
@@ -1384,6 +1421,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "monospace", weight = 600 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- On the bar, a histogram of the last `seconds`, 4 to 30, upload
@@ -1478,6 +1516,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- How many seconds the panel's graph spans as it opens, 20 to
@@ -1508,6 +1547,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
         duration = 60,
         sample = 1,
@@ -1545,6 +1585,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
         duration = 60,
         sample = 1,
@@ -1556,7 +1597,9 @@ local settings: Settings = {
     -- apps by their names; after a !, a command for bash, which Enter runs
     -- on its own and Shift+Enter in a terminal; and after a :, the shell's
     -- command line, such as :theme light, which `tonish msg vim` opens.
-    -- Tab completes what is typed to the row chosen, and again to the next.
+    -- Tab chooses the next row, and Shift+Tab the one before, and what is
+    -- typed stays as it is; Ctrl+F then takes the row chosen into the
+    -- field, and Enter runs it.
     launcher = {
         -- A capsule round it on the bar, shaped as `widgets.capsule` says,
         -- whose `show` gives one to every widget.
@@ -1568,6 +1611,7 @@ local settings: Settings = {
             scale = 1,
             font = { family = "", weight = 0 },
             icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
         },
 
         -- Whether it shows its icon on the bar. Without it, it takes no room
@@ -1614,19 +1658,21 @@ local settings: Settings = {
 
         -- Whether the rest of the row chosen shows faint after what is
         -- typed, and the keys that take it: Ctrl+F, the right arrow at the
-        -- end of the line, and Tab, which otherwise steps through the rows.
+        -- end of the line, and Tab, which otherwise chooses the next row.
         -- On the command line, a command that takes another word takes a
         -- space with it, and the list moves on to that word. Where none
-        -- shows, Ctrl+F takes the row chosen, as Tab does.
+        -- shows, Ctrl+F takes the row chosen whole.
         suggest = true,
         accept = { ctrl_f = true, right = true, tab = false },
 
         -- Each mode: what the field's tag says ("" for none), its colour,
         -- "accent", "second" or "alert", the scheme's, or one as #rrggbb,
-        -- and the most rows its list shows, 1 to 20. A mode turned off
-        -- takes its ! or : as text. `history` keeps that many commands, up
-        -- to 1000, shown newest first; `terminal` runs what wants one, with
-        -- -e and its command, "" for $TERMINAL. Among apps that match alike,
+        -- and the most rows its list shows at once, 1 to 20: Tab and the
+        -- arrows go on past them, and the field says where the row chosen
+        -- is among all that match, as 3/7. A mode turned off takes its !
+        -- or : as text. `history` keeps that many commands, up to 1000,
+        -- shown newest first; `terminal` runs what wants one, with -e and
+        -- its command, "" for $TERMINAL. Among apps that match alike,
         -- `frequent` puts those started most and most lately first, and
         -- `loose` lets an app match by its name's letters in order too, as
         -- "lw" finds LibreOffice Writer.
@@ -1652,6 +1698,21 @@ local settings: Settings = {
             results = 8,
             history = 50,
         },
+    },
+
+    -- The settings' window, which a right-click on the bar opens.
+    settings = {
+        -- How it opens: SettingsWindow.Maximized, maximized on the
+        -- workspace you are on, which on Hyprland is below the bar, inside
+        -- the outer gaps and with the window's border, and on sway, which
+        -- has no maximize, a normal window; SettingsWindow.Fullscreen,
+        -- filling the monitor, over the bar, and on Hyprland on a special
+        -- workspace of its own, special:tonish, shown over the workspace
+        -- you are on, so that nothing tiles round it and hiding that
+        -- workspace hides it, where Escape closes it once nothing in it is
+        -- open; or SettingsWindow.Normal, a window the compositor tiles or
+        -- floats, as its window rules say.
+        window = SettingsWindow.Maximized,
     },
 
     -- How the settings' sliders, toggles and choices look, each in one of
@@ -1785,19 +1846,21 @@ local settings: Settings = {
         -- 0 to 3.
         delay = 0.5,
 
-        -- "detailed" shows its lead figure under a heading, with its last
-        -- minute where the widget keeps one, and a few facts under it;
-        -- "simple" the lead figure alone on one line, with its last minute
-        -- or the next figure. Its old name, layout, is still read:
-        -- "column" for "detailed", "row" for "simple".
-        detail = "detailed",
+        -- The form every widget's hover takes, unless the widget's own
+        -- `look.hover` sets another: HoverForm.Line, one line naming each
+        -- figure; HoverForm.Card, a heading that names the thing, with a
+        -- few rows of a label and a value under it; or HoverForm.Pictures,
+        -- the card with pictures where they say more than a number, such as
+        -- meters, the last minute and the month. Its old names are still
+        -- read: detail "simple" and layout "row" for HoverForm.Line, detail
+        -- "detailed" and layout "column" for HoverForm.Card.
+        form = HoverForm.Card,
 
         -- How the badge looks: HoverStyle.Drop, in the bar's colour,
         -- swelling out of the bar as a panel does; HoverStyle.Underlined,
         -- in the bar's colour, sliding out from behind the bar with a line
         -- in the colour of its lead figure along its far side; or
-        -- HoverStyle.Outlined, sliding out with a line round it and a
-        -- shadow under it.
+        -- HoverStyle.Outlined, sliding out with a line round it.
         style = HoverStyle.Drop,
 
         -- Its text, as a share of the bar's, from 0.6 to 1.5.
@@ -1815,8 +1878,9 @@ local settings: Settings = {
         -- draws none.
         border = 1,
 
-        -- How dark an outlined badge's shadow is, from 0, none, to 1.
-        shadow = 0.6,
+        -- How strong its shadow is, as a share of shadow.strength, in every
+        -- style, from 0, none, to 1.
+        shadow = 1,
 
         -- true shows its figures in the colour scheme's colours, false in
         -- its text's.

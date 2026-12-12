@@ -512,6 +512,8 @@ fn without_news_the_panel_has_no_news_page_and_the_box_no_dot() {
     assert_eq!(shapes(&w), plain);
 }
 
+// ── Its hover ────────────────────────────────────────────────────────────────
+
 /// The hover tells of unread news only where the widget reads them.
 #[test]
 fn the_hover_leaves_the_news_out_without_news() {
@@ -522,12 +524,102 @@ fn the_hover_leaves_the_news_out_without_news() {
     });
     let now = jiff::Zoned::now();
     let names = |w: &Updater| -> Vec<String> {
-        let hover = <Updater as Widget>::hover(w, &now).unwrap();
-        hover.figures().iter().map(|f| f.0.to_owned()).collect()
+        let card = w.hover_card(&now).unwrap();
+        card.rows().iter().map(|f| f.0.to_owned()).collect()
     };
     assert!(names(&updater()).contains(&"News".to_owned()));
     let quiet = updater_with(|u| u.news = false);
     assert!(!names(&quiet).contains(&"News".to_owned()));
+}
+
+/// Without the epoch before its colon and the release after its last
+/// hyphen, but whole where the two would then say the same, as a
+/// rebuild's do.
+#[test]
+fn a_short_version_leaves_out_the_epoch_and_the_release() {
+    assert_eq!(version::short("1:25.2.6-1"), "25.2.6");
+    assert_eq!(version::short("6.17.9.arch1-1"), "6.17.9.arch1");
+    assert_eq!(version::short("1.0"), "1.0");
+    assert_eq!(
+        versions("1:25.2.6-1", "1:25.2.7-1", true),
+        "25.2.6 → 25.2.7"
+    );
+    assert_eq!(
+        versions("1:25.2.6-1", "1:25.2.7-1", false),
+        "1:25.2.6-1 → 1:25.2.7-1"
+    );
+    assert_eq!(versions("2.42-1", "2.42-2", true), "2.42-1 → 2.42-2");
+}
+
+/// Headed by how many wait, with when they were checked aside: a row for
+/// each of the first four, the AUR's marked after its name, with its
+/// versions short, or three and the news unread; with pictures, five, the
+/// versions whole, and the news, or that none is unread.
+#[test]
+fn the_updates_card_lists_four_packages_the_aur_s_marked() {
+    let mut packages = every_level();
+    packages.rotate_right(1);
+    checked(packages.clone());
+    let w = updater();
+    let now = jiff::Zoned::now();
+    let card = w.hover_card(&now).unwrap();
+    assert_eq!(card.heading(), ("5 updates", "checked 10:32"));
+    let rows = [
+        ("zen-browser-bin · AUR", "1.17.8b → 1.17.9b"),
+        ("mesa", "25.2.6 → 25.2.7"),
+        ("linux", "6.17.9.arch1 → 6.18.arch1"),
+        ("glibc", "2.42-1 → 2.42-2"),
+    ];
+    assert_eq!(card.rows(), rows);
+    let pictures = w.hover_pictures(&now).unwrap();
+    let labels: Vec<_> = pictures.rows().iter().map(|(label, _)| *label).collect();
+    let want = [
+        "zen-browser-bin · AUR",
+        "mesa",
+        "linux",
+        "glibc",
+        "python",
+        "News",
+    ];
+    assert_eq!(labels, want);
+    assert_eq!(pictures.rows()[1].1, "1:25.2.6-1 → 1:25.2.7-1");
+    assert_eq!(pictures.rows()[5].1, "nothing unread");
+    check::stand_in(Updates {
+        packages,
+        news: news(2),
+        checked: Some("10:32".into()),
+        ..Updates::default()
+    });
+    let card = w.hover_card(&now).unwrap();
+    let labels: Vec<_> = card.rows().iter().map(|(label, _)| *label).collect();
+    assert_eq!(labels, ["zen-browser-bin · AUR", "mesa", "linux", "News"]);
+    assert_eq!(card.rows()[3].1, "2 unread");
+}
+
+/// How many wait, then as many of their names as its room takes, the
+/// AUR's marked, and how many more there are; the first name however
+/// long, and none at all while none waits.
+#[test]
+fn the_updates_line_counts_the_names_past_its_room() {
+    let now = jiff::Zoned::now();
+    let line = || updater().hover_line(&now).unwrap();
+    checked(many(10));
+    let ten = [("", "10 updates"), ("", "python-0, python-1, python-2 +7")];
+    assert_eq!(line().figures(), ten);
+    checked(every_level()[4..].to_vec());
+    assert_eq!(
+        line().figures(),
+        [("", "1 update"), ("", "zen-browser-bin (AUR)")]
+    );
+    let long = "a-package-whose-name-is-longer-than-the-line-takes";
+    checked(vec![
+        package(long, "1-1", "2-1"),
+        package("mesa", "1-1", "2-1"),
+    ]);
+    let named = format!("{long} +1");
+    assert_eq!(line().figures(), [("", "2 updates"), ("", named.as_str())]);
+    checked(Vec::new());
+    assert_eq!(line().figures(), [("", "up to date")]);
 }
 
 // ── Scrolling ────────────────────────────────────────────────────────────────

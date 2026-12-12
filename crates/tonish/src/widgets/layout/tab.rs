@@ -15,7 +15,7 @@ use engine::{Anchor, Layer, Side, SurfaceSpec};
 use renderer::{Point, Rgba, RoundedRect, Scene, Window};
 
 use super::Layout;
-use crate::config::{Animation, Config, Motion};
+use crate::config::{Animation, Config, Motion, Shadow};
 use crate::hang::Edges;
 use crate::hyprland::Columns;
 use crate::landing;
@@ -152,6 +152,9 @@ pub(crate) struct Look {
     edges: Edges,
     /// `scale`, at which its surface lands.
     zoom: f32,
+    /// The shadow the bar and the panels cast, which the tab casts too,
+    /// and its surface makes room for.
+    shadow: Shadow,
 }
 
 impl Look {
@@ -176,6 +179,7 @@ impl Look {
             // Its corners are all alike, so any side cuts them the same.
             edges: edges.fit(depth, Side::Below).outside(),
             zoom: c.scale,
+            shadow: c.shadow,
         }
     }
 
@@ -268,13 +272,15 @@ impl Hang {
 /// would hold its buffers for as long as columns are out of view.
 pub(crate) fn surface(look: &Look, hang: &Hang) -> SurfaceSpec {
     let [p0, p1] = hang.surface_box(look);
+    let (anchor, margin) = (Anchor::TOP | Anchor::LEFT, (p0.y as i32, 0, 0, p0.x as i32));
     SurfaceSpec {
         name: "layout-tab",
         layer: Layer::Top,
-        anchor: Anchor::TOP | Anchor::LEFT,
+        anchor,
         size: ((p1.x - p0.x) as u32, (p1.y - p0.y).max(1.0) as u32),
         exclusive: -1,
-        margin: (p0.y as i32, 0, 0, p0.x as i32),
+        margin,
+        shade: look.shadow.band(anchor, margin),
         input: false,
         gpu: false,
     }
@@ -306,6 +312,8 @@ pub(crate) fn draw(
     let deep = look.depth() * grow.max(0.0);
     let badge = Badge::lined(&look.edges, (a0, a1), 0.0, deep);
     let outline = look.edges.line_color(pen.theme);
+    // Faded in as it comes out, as a hover's is.
+    badge.shadow(scene, edge, &look.shadow.faded(grow.clamp(0.0, 1.0)));
     badge.draw(scene, edge, look.edges.border, -edge.overlap, fill, outline);
     let fade = smoothstep(DROP_TEXT.0, DROP_TEXT.1, grow);
     if fade <= 0.0 {
@@ -467,9 +475,11 @@ mod tests {
         (scene, p)
     }
 
-    /// Its dashes, every shape after its box, each its box and its colour.
+    /// Its dashes, every shape but its box and the box's shadow, which are
+    /// melted into the bar's edge, each its box and its colour.
     fn dashes_of(scene: &Scene) -> Vec<([Point; 2], Rgba)> {
-        (scene.shapes[1..].iter())
+        (scene.shapes.iter())
+            .filter(|s| s.sdf().is_none_or(|d| d.melt.is_none()))
             .map(|s| (s.bounds(), s.color()))
             .collect()
     }
@@ -575,8 +585,7 @@ mod tests {
         let l = layout(false);
         let t = out(columns(4, 1, 2));
         let (scene, p) = drawing(&l, &t);
-        let melted = (scene.shapes.iter()).filter(|s| s.sdf().is_some_and(|d| d.melt.is_some()));
-        assert_eq!(melted.count(), 1);
+        assert_eq!(testing::melted(&scene).len(), 1);
         let (look, hang, spec) = placed(&l, &t);
         let blend = look.edges.inverse_radius.min(look.depth());
         assert!(blend >= 2.0, "{blend}");
@@ -741,5 +750,33 @@ mod tests {
         );
         assert!(t.back());
         assert!(at(&mut t, 0.5).is_empty(), "going back in");
+    }
+
+    /// Into the band round its surface, below it and beside it, and none
+    /// on the band's rows over the bar, which casts its own.
+    #[test]
+    fn the_tab_casts_its_shadow_past_the_bar_s_edge() {
+        let (l, t) = (layout(false), out(columns(4, 1, 2)));
+        let (scene, _) = drawing(&l, &t);
+        let (look, hang, spec) = placed(&l, &t);
+        let (px, w) = testing::banded(&spec, &scene);
+        let (top, _, _, left) = spec.shade;
+        assert_eq!((top, left), (7, 7));
+        let (a0, a1) = hang.ends(&look);
+        let at = |along: f32, across: f32| {
+            let x = (along - spec.margin.3 as f32) as usize + left as usize;
+            testing::at(&px, w, (x, (across as usize) + top as usize))
+        };
+        let far = look.depth() + look.edges.border;
+        for (along, across) in [((a0 + a1) / 2.0, far + 2.0), (a0 - 3.0, far / 2.0)] {
+            let px = at(along, across);
+            assert!(testing::shaded(px), "at ({along}, {across}): {px:?}");
+        }
+        for y in 0..top as usize {
+            for x in 0..w {
+                let px = testing::at(&px, w, (x, y));
+                assert_eq!(px, [0; 4], "over the bar at ({x}, {y})");
+            }
+        }
     }
 }

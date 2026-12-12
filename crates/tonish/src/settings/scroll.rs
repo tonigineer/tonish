@@ -36,8 +36,8 @@ pub(super) struct Scroll {
 }
 
 /// From `at`, `dt` seconds on toward `to`, slowing as it nears it, and
-/// there once it is within half a pixel: the ease of a wheel's notch, and
-/// of the marker of where a widget dragged would go.
+/// there once it is within half a pixel: the ease of a wheel's notch, of
+/// the marker of where a widget dragged would go, and of the find bar.
 pub(super) fn ease(at: f32, to: f32, dt: f32) -> f32 {
     let left = to - at;
     if left.abs() < 0.5 {
@@ -116,10 +116,11 @@ pub(super) fn dragged(track: (f32, f32), long: f32, y: f32, most: f32) -> f32 {
 }
 
 impl Settings {
-    /// What shows eases to where a wheel or a tab sent it, or the marker of
-    /// where a widget dragged would go eases to its gap.
+    /// What shows eases to where a wheel or a tab sent it, the marker of
+    /// where a widget dragged would go eases to its gap, or the find bar
+    /// comes down or goes up.
     pub fn moving(&self) -> bool {
-        self.scrolled().moving() || self.gliding()
+        self.scrolled().moving() || self.gliding() || self.find_drop != self.find_to()
     }
 
     /// The wheel turned, or fingers moved on a touchpad, with the pointer at
@@ -223,7 +224,8 @@ impl Settings {
     }
 
     /// One frame on at `now`, in a window `size` large: the scroll eases
-    /// on, within how far what shows scrolls, and the marker toward its gap.
+    /// on, within how far what shows scrolls, the marker toward its gap,
+    /// and the find bar toward its place.
     pub(super) fn advance(&mut self, now: Instant, size: (f32, f32)) {
         let laid = self.lay(size);
         let part = self.part_index();
@@ -252,6 +254,12 @@ impl Settings {
             self.follow(&laid);
         }
         self.glide(dt);
+        let to = self.find_to();
+        if self.find_drop != to {
+            let dt = if self.find_going { dt } else { 0.0 };
+            self.find_drop = ease(self.find_drop, to, dt);
+        }
+        self.find_going = self.find_drop != to;
         self.stepped = Some(now);
         self.side_scroll = self.side_scroll.clamp(0.0, self.areas_most(size));
     }

@@ -6,7 +6,7 @@ import shutil
 import subprocess
 
 import pytest
-from harness import OUTLINE, SURFACE, session_bus, wait_for
+from harness import LIGHT, OUTLINE, SURFACE, near, session_bus, shaded, wait_for
 
 pytestmark = pytest.mark.skipif(
     any(shutil.which(p) is None for p in ("dbus-daemon", "dbus-test-tool", "gdbus")),
@@ -178,6 +178,56 @@ def test_a_notification_hangs_from_the_bar_under_the_bell(desktops):
     d.wait_for_color(IN_COLUMN, SURFACE)
     d.assert_color(BESIDE_COLUMN, SURFACE, present=False)
     d.wait_for_color(IN_COLUMN, SURFACE, present=False, seconds=8)
+
+
+# Left of the column's side at 770, where its shadow falls, and where it is
+# gone.
+IN_SHADOW = (767, 100)
+PAST_SHADOW = (760, 100)
+
+
+@pytest.mark.local
+def test_a_notification_casts_its_shadow(desktops):
+    """Onto the window under it, darker than the window just left of the
+    column, as at strength 0 it would not be, and gone 7 past its side."""
+    d = serving(desktops, BELL)
+    d.open_window(LIGHT)
+    notify(d, "Hello", timeout=0)
+    d.wait_for_color(IN_COLUMN, SURFACE)
+    assert wait_for(lambda: shaded(d.at(*IN_SHADOW), LIGHT)), d.at(*IN_SHADOW)
+    assert d.at(*PAST_SHADOW) == LIGHT
+
+
+def test_a_click_on_a_notification_s_shadow_reaches_the_window_under_it(desktops):
+    """Two windows side by side, the right one focused: a click on the band
+    under the column, over the left one, where its shadow falls, focuses
+    that window, and leaves the notification out. Beside the column, its
+    surface's box holds the concave corners' room, which takes clicks."""
+    d = serving(desktops, BELL)
+    d.open_window(LIGHT)
+    d.open_window(SURFACE, at=(1440, 540))
+
+    def focused_at():
+        node = d.focused()
+        return node and node["rect"]["x"]
+
+    assert wait_for(lambda: focused_at() == 960), d.focused()
+    notify(d, "Hello", timeout=0)
+    d.wait_for_color(IN_COLUMN, SURFACE)
+    x = IN_COLUMN[0]
+
+    def lower():
+        """Its lower edge, walked down to from inside it, under its text."""
+        px, y = d.pixels(), IN_COLUMN[1]
+        while y < 400 and near(px.at(x, y + 1), SURFACE):
+            y += 1
+        return y
+
+    # Come to rest, which two screenshots in turn agree on.
+    assert wait_for(lambda: lower() == lower())
+    d.click(x, lower() + 4, "BTN_LEFT")
+    assert wait_for(lambda: focused_at() == 0), d.focused()
+    d.assert_color(IN_COLUMN, SURFACE)
 
 
 def test_the_x_closes_it_and_tells_the_app(desktops):

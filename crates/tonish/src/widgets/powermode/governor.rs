@@ -64,6 +64,16 @@ impl Governor {
             "governor is performance"
         }
     }
+
+    /// Who keeps the CPU at performance, for a message to say "while …
+    /// holds it" of.
+    pub fn holder(&self) -> &'static str {
+        if self.gaming() {
+            "GameMode"
+        } else {
+            "its governor"
+        }
+    }
 }
 
 /// What was last read, kept between openings of the panel, so that one
@@ -126,8 +136,10 @@ fn read(root: &Path) -> (String, String) {
     (read("scaling_governor"), read("scaling_driver"))
 }
 
-/// The governor read now, as GameMode sets it during a game, without
-/// GameMode's count. The tests get what they had the widget see instead.
+/// The governor read now, as GameMode sets it during a game, with the
+/// count of games GameMode last said while it is followed, rather than
+/// asked, which a message on the shell's thread can't wait for. The tests
+/// get what they had the widget see instead.
 pub(super) fn now() -> Governor {
     if cfg!(test) {
         return governor();
@@ -136,14 +148,14 @@ pub(super) fn now() -> Governor {
     Governor {
         name,
         driver,
-        games: None,
+        games: gamemoded::count(),
     }
 }
 
-/// [`now`], for a message while the panel may be closed: GameMode is asked
-/// on a connection of its own, and only where the governor is performance,
-/// the only time it is named. The tests keep the count they had the widget
-/// see, with no session bus to ask.
+/// [`now`], for a message while the panel may be closed and GameMode may
+/// not be followed: GameMode is asked on a connection of its own, and only
+/// where the governor is performance, the only time it is named. The tests
+/// keep the count they had the widget see, with no session bus to ask.
 pub(super) fn read_now() -> Governor {
     let mut g = now();
     if g.name == "performance" && !cfg!(test) {
@@ -200,10 +212,12 @@ mod tests {
             ..governor("performance", "intel_pstate")
         };
         assert_eq!(gaming.why(), "GameMode holds performance");
+        assert_eq!(gaming.holder(), "GameMode");
         let idle = Governor {
             games: Some(0),
             ..gaming
         };
         assert_eq!(idle.why(), "governor is performance");
+        assert_eq!(idle.holder(), "its governor");
     }
 }

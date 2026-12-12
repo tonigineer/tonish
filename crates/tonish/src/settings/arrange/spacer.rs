@@ -144,7 +144,7 @@ impl Settings {
             return;
         };
         draw::sheet(card, sheet);
-        self.draw_row(card, &laid.row, false, changes);
+        self.draw_row(card, &laid.row, false, false, changes);
         self.draw_control(card, &laid.row, config, screen, now);
         let small = self.m.small();
         let at = card.at(sheet[0].x + self.m.inset(), laid.said);

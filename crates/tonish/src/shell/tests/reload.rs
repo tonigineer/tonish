@@ -142,22 +142,27 @@ fn the_changes_the_settings_made_are_read_with_the_settings() {
     assert_eq!(dp1_bar(&shell).thickness, 50.0);
 }
 
-/// A `changes.luau` written before `hover.detail` keeps its choice, and
-/// the next write of the settings' changes leaves the old name out.
+/// A `changes.luau` written before `hover.form` keeps its choice, its
+/// `detail` over the older `layout` where it names both, and the next
+/// write of the settings' changes leaves the old names out.
 #[test]
-fn setting_the_detail_removes_the_old_layout() {
-    let saved = Saved::new("detail", config::DEFAULT);
+fn setting_the_form_removes_its_old_names() {
+    let saved = Saved::new("form", config::DEFAULT);
     let changes = saved.path().with_file_name(changes::FILE);
-    fs::write(&changes, "return { hover = { layout = \"row\" } }").unwrap();
+    let old = "return { hover = { detail = \"simple\", layout = \"column\" } }";
+    fs::write(&changes, old).unwrap();
     let mut shell = saved.shell();
-    let detail = |shell: &Shell| shell.monitor(OutputId(1)).unwrap().config.hover.detail;
-    assert_eq!(detail(&shell), config::HoverDetail::Simple);
-    let detailed = changes::Value::Text("detailed".into());
-    shell.set(vec![("hover.detail", detailed)]);
-    assert_eq!(detail(&shell), config::HoverDetail::Detailed);
+    let form = |shell: &Shell| shell.monitor(OutputId(1)).unwrap().config.hover.form;
+    assert_eq!(form(&shell), config::HoverForm::Line);
+    let pictures = changes::Value::Text("pictures".into());
+    shell.set(vec![("hover.form", pictures)]);
+    assert_eq!(form(&shell), config::HoverForm::Pictures);
     let kept = fs::read_to_string(&changes).unwrap();
-    assert!(kept.contains("detail = \"detailed\""), "{kept}");
-    assert!(!kept.contains("layout"), "{kept}");
+    assert!(kept.contains("form = \"pictures\""), "{kept}");
+    assert!(
+        !kept.contains("detail") && !kept.contains("layout"),
+        "{kept}"
+    );
 }
 
 #[test]

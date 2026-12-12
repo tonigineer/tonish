@@ -625,6 +625,7 @@ fn island() -> Card {
         curves: None,
         reach: (0.0, 0.0),
         sides: [None, None],
+        casts: false,
     };
     let dock = Look::new(&Config::default(), &animation()).bar_dock(edge, SIZE, Some(shape));
     assert!(dock.island);

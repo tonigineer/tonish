@@ -16,8 +16,9 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Span, Zoned};
 use renderer::{Circle, Point, Scene};
 
+use super::hover::{Mark, Tone};
 use super::sheet::{self, BAND, Sheet};
-use super::{Pen, Pressed, Widget};
+use super::{Card, Line, Pen, Pressed, Widget};
 use crate::config;
 use crate::fonts::{Family, Fonts};
 use crate::icons::symbols::Symbol;
@@ -65,7 +66,7 @@ const ARROW: (f32, f32) = (26.0, 14.0);
 const DOUBLE: f32 = 0.2;
 
 /// Weeks start on Monday, as ISO 8601 has them.
-const WEEKDAYS: [&str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+pub(crate) const WEEKDAYS: [&str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Clock {
@@ -215,6 +216,22 @@ impl Clock {
         (1..=first.days_in_month())
             .contains(&day)
             .then_some(Hit::Day(day))
+    }
+
+    /// What its hover's text, `clock.hover`, says at `now`; none while it
+    /// is blank, which shows no hover.
+    fn hover_text(&self, now: &Zoned) -> Option<String> {
+        (!self.hover.trim().is_empty()).then(|| text(&self.hover, now))
+    }
+
+    /// The first of the holidays it marks after `today`, this year's or
+    /// else the next year's, with its name.
+    fn next_holiday(&self, today: Date) -> Option<(Date, &'static str)> {
+        let year = |y: i16| self.holidays.of(y).into_iter();
+        // No year after the last jiff has dates in, whose days would panic.
+        let next = (today.year() < Date::MAX.year()).then(|| today.year() + 1);
+        let next = next.into_iter().flat_map(year);
+        (year(today.year()).chain(next)).find(|(day, _)| *day > today)
     }
 
     /// How far across the bar its lines of text reach.
@@ -378,6 +395,14 @@ fn figures(panel: &str, now: &Zoned) -> [(String, String); 2] {
     [(time, date), (week(now).to_string(), day)]
 }
 
+/// How long from `today` until `day`, in days: "tomorrow", "in 16 days".
+fn until(today: Date, day: Date) -> String {
+    match today.until(day).map_or(0, |span| span.get_days()) {
+        1 => "tomorrow".into(),
+        days => format!("in {days} days"),
+    }
+}
+
 /// The first day of the month `months` after the one `now` is in, in the
 /// years jiff has dates in, -9999 to 9999.
 fn month_after(now: &Zoned, months: i32) -> Option<Date> {
@@ -386,7 +411,7 @@ fn month_after(now: &Zoned, months: i32) -> Option<Date> {
 }
 
 /// How many weeks the month whose first day is `first` has a part in.
-fn weeks_of(first: Date) -> i8 {
+pub(crate) fn weeks_of(first: Date) -> i8 {
     (first.weekday().to_monday_zero_offset() + first.days_in_month() + 6) / 7
 }
 
@@ -491,35 +516,55 @@ impl Widget for Clock {
         (self.grown(WIDTH), self.grown(height))
     }
 
-    fn hover(&self, now: &Zoned) -> Option<super::Hover> {
-        use super::hover::{Mark, Tone};
-        use crate::units::percent;
-        (!self.hover.trim().is_empty()).then(|| {
-            let zone = now.time_zone().iana_name().unwrap_or("local").to_owned();
-            let secs = f32::from(now.hour()) * 3600.0
-                + f32::from(now.minute()) * 60.0
-                + f32::from(now.second());
-            let week = week(now);
-            let year = f32::from(now.day_of_year()) / f32::from(now.days_in_year());
-            let of = |share: f32, whole: &str| format!("{} of the {whole}", percent(share));
-            super::Hover::lead(
-                Mark::Symbol(Symbol::Calendar),
-                Tone::Accent,
-                "",
-                text(&self.hover, now),
-            )
-            .fact(
-                Mark::Symbol(Symbol::Clock),
-                Tone::Accent,
-                zone,
-                of(secs / 86400.0, "day"),
-            )
-            .fact(
-                Mark::Symbol(Symbol::Calendar),
-                Tone::Second,
-                format!("Week {week}"),
-                of(year, "year"),
-            )
+    /// The day `clock.hover` writes, and its week; none while it is blank.
+    fn hover_line(&self, now: &Zoned) -> Option<Line> {
+        let day = self.hover_text(now)?;
+        let week = week(now).to_string();
+        Some(
+            Line::new()
+                .figure(Mark::Symbol(Symbol::Calendar), Tone::Accent, "", day)
+                .figure(None, Tone::Second, "Week", week),
+        )
+    }
+
+    /// Under the day `clock.hover` writes, its week, the next holiday where
+    /// it marks some, and the time zone.
+    fn hover_card(&self, now: &Zoned) -> Option<Card> {
+        let day = self.hover_text(now)?;
+        let mut card = Card::new(day).row(
+            Mark::Symbol(Symbol::Calendar),
+            Tone::Second,
+            "Week",
+            week(now).to_string(),
+        );
+        if let Some((date, name)) = self.next_holiday(now.date()) {
+            let next = format!("{name}, {}", until(now.date(), date));
+            card = card.row(Mark::Dot, Tone::Accent, "Next holiday", next);
+        }
+        let zone = now.time_zone().iana_name().unwrap_or("local").to_owned();
+        Some(card.row(Mark::Symbol(Symbol::Clock), Tone::Accent, "Time zone", zone))
+    }
+
+    /// The month as its panel shows it, today circled and its holidays
+    /// marked, and the next holiday under it.
+    fn hover_pictures(&self, now: &Zoned) -> Option<Card> {
+        self.hover_text(now)?;
+        let today = now.date();
+        let first = today.first_of_month();
+        let marked = (self.holidays.of(first.year()).into_iter())
+            .filter(|(day, _)| day.month() == first.month())
+            .map(|(day, _)| day.day())
+            .collect();
+        let title = strtime::format("%B %Y", first).unwrap_or_default();
+        let card = Card::new(title).aside(format!("week {}", week(now))).month(
+            first,
+            Some(today.day()),
+            marked,
+            Tone::Accent,
+        );
+        Some(match self.next_holiday(today) {
+            Some((date, name)) => card.row(Mark::Dot, Tone::Accent, name, until(today, date)),
+            None => card,
         })
     }
 
@@ -760,32 +805,80 @@ mod tests {
         assert!(shows_hover("{:%H").is_err());
     }
 
+    /// In none of its forms while `clock.hover` is blank.
     #[test]
     fn the_hover_shows_only_when_it_says_something() {
         let now = at(9, 5, 30, 0);
-        assert!(clock("{:%H:%M}").hover(&now).is_none());
+        let blank = clock("{:%H:%M}");
+        assert!(blank.hover_line(&now).is_none());
+        assert!(blank.hover_card(&now).is_none());
+        assert!(blank.hover_pictures(&now).is_none());
         let mut with = clock("{:%H:%M}");
         with.hover = "{:%A}".into();
-        let h = with.hover(&now).unwrap();
-        assert_eq!(h.figures()[0], ("", "Monday"));
+        let line = with.hover_line(&now).unwrap();
+        assert_eq!(line.figures(), [("", "Monday"), ("Week", "45")]);
     }
 
-    /// Leading with its `hover`, then its zone, with how much of the day
-    /// has gone, and its week, with how much of the year: the 2nd of
-    /// November is its 306th day of 365.
-    #[test]
-    fn the_hover_tells_the_zone_and_the_week_with_their_shares() {
+    /// A clock that marks Brandenburg's holidays, its hover the weekday.
+    fn in_brandenburg() -> Clock {
         let mut c = clock("{:%H:%M}");
         c.hover = "{:%A}".into();
-        let h = c.hover(&at(18, 0, 0, 0)).unwrap();
-        assert_eq!(
-            h.figures(),
-            [
-                ("", "Monday"),
-                ("UTC", "75% of the day"),
-                ("Week 45", "84% of the year")
-            ]
-        );
+        c.holidays = Holidays::parse("de-bb").unwrap();
+        c
+    }
+
+    /// After today and not on it, this year's or else the next year's,
+    /// and none where it marks no holidays, nor past the last year jiff
+    /// has dates in.
+    #[test]
+    fn the_next_holiday_is_the_first_after_today_or_next_year_s() {
+        let c = in_brandenburg();
+        let next = |y, m, d| c.next_holiday(jiff::civil::date(y, m, d));
+        let christmas = jiff::civil::date(2026, 12, 25);
+        assert_eq!(next(2026, 11, 2), Some((christmas, "1. Weihnachtstag")));
+        assert_eq!(next(2026, 12, 25).map(|(d, _)| d.day()), Some(26));
+        let new_year = jiff::civil::date(2027, 1, 1);
+        assert_eq!(next(2026, 12, 27), Some((new_year, "Neujahr")));
+        assert_eq!(next(9999, 12, 27), None);
+        assert_eq!(clock("{:%H:%M}").next_holiday(christmas), None);
+        assert_eq!(until(christmas, new_year), "in 7 days");
+        assert_eq!(until(christmas, christmas.tomorrow().unwrap()), "tomorrow");
+    }
+
+    /// Under the day `clock.hover` writes, its week, the next holiday by
+    /// its name and the days to it, and the time zone; without holidays,
+    /// the week and the zone.
+    #[test]
+    fn the_clock_s_card_names_the_week_and_the_next_holiday() {
+        let now = at(18, 0, 0, 0);
+        let card = in_brandenburg().hover_card(&now).unwrap();
+        assert_eq!(card.heading(), ("Monday", ""));
+        let rows = [
+            ("Week", "45"),
+            ("Next holiday", "1. Weihnachtstag, in 53 days"),
+            ("Time zone", "UTC"),
+        ];
+        assert_eq!(card.rows(), rows);
+        let mut plain = clock("{:%H:%M}");
+        plain.hover = "{:%A}".into();
+        let card = plain.hover_card(&now).unwrap();
+        assert_eq!(card.rows(), [rows[0], rows[2]]);
+    }
+
+    /// Titled by the month and its year, with the week aside: the month,
+    /// today in it and its holidays marked, then the next holiday.
+    #[test]
+    fn the_clock_s_pictures_show_the_month_with_today_and_its_holidays() {
+        let now = jiff::civil::date(2026, 12, 10)
+            .at(9, 0, 0, 0)
+            .to_zoned(TimeZone::UTC)
+            .unwrap();
+        let card = in_brandenburg().hover_pictures(&now).unwrap();
+        assert_eq!(card.heading(), ("December 2026", "week 50"));
+        assert_eq!(card.kinds(), ["month", "row"]);
+        let first = jiff::civil::date(2026, 12, 1);
+        assert_eq!(card.month_shown(), Some((first, Some(10), &[25, 26][..])));
+        assert_eq!(card.rows(), [("1. Weihnachtstag", "in 15 days")]);
     }
 
     fn figure(figure: &str, under: &str) -> (String, String) {

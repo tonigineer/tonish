@@ -66,6 +66,16 @@ pub struct SurfaceSpec {
     pub exclusive: i32,
     /// In the protocol's order: top, right, bottom, left.
     pub margin: (i32, i32, i32, i32),
+    /// How far the surface draws past the box the fields above describe, on
+    /// each side, in the protocol's order, as for a shadow. The engine grows
+    /// the layer surface by it and keeps the band from the app: [`Paint`]
+    /// and every pointer position are the box's, and the scene is drawn with
+    /// its origin at the box's corner. The band takes no clicks and keeps no
+    /// room for windows. Toward an edge the surface is anchored to, it can't
+    /// be more than the margin there. Along an axis the compositor stretches
+    /// the surface across, the band at its far end still takes clicks, since
+    /// the surface's length there is the compositor's.
+    pub shade: (u32, u32, u32, u32),
     /// `false` lets every click through to whatever is under the surface,
     /// as for figures shown over windows.
     pub input: bool,
@@ -180,8 +190,9 @@ pub struct PopupSpec {
     /// take the pointer through the grab's own surface: Hyprland lets only
     /// that surface have the pointer during a grab, not the popup's.
     pub input: Vec<(i32, i32, i32, i32)>,
-    /// Where the surface it opens from is on the popup, for the grab's
-    /// surface, which hangs from it.
+    /// Where the surface it opens from is on the popup, by its box, past
+    /// any [`SurfaceSpec::shade`], for the grab's surface, which hangs
+    /// from it.
     pub parent_at: (i32, i32),
 }
 
@@ -204,6 +215,29 @@ pub struct WindowSpec {
     /// honour: narrower than this, the window is drawn this large and the
     /// compositor cuts it off.
     pub least: (u32, u32),
+    /// Asked before the window maps, so that a compositor that takes it
+    /// opens the window so from its first frame rather than a frame later.
+    /// [`WindowMode::Maximized`] is asked again once the window has drawn a
+    /// frame, since Hyprland drops it before the window maps.
+    pub mode: WindowMode,
+}
+
+/// What a window asks the compositor to make of it, one state at a time,
+/// though xdg-shell keeps maximized and fullscreen apart. Either is a
+/// request, which a compositor may ignore, as sway ignores maximize: the
+/// window is then as [`WindowMode::Normal`] has it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WindowMode {
+    /// Tiled or floating, as the compositor's rules say.
+    #[default]
+    Normal,
+    /// The room the compositor gives a maximized window, which on Hyprland
+    /// is the monitor less the bars' exclusive zones and the outer gaps,
+    /// with the window's border.
+    Maximized,
+    /// The whole of the monitor the compositor puts it on, which names no
+    /// monitor: the compositor picks the one, as it would place any window.
+    Fullscreen,
 }
 
 /// Where something is from what it opens out of: a panel below a bar along
@@ -402,9 +436,9 @@ pub trait App {
     fn popup_closed(&mut self, _output: OutputId) {}
 
     /// Asked after every batch of events, like [`App::popups`]: the window,
-    /// which opens when one is asked for, takes a new title or least size
-    /// as it is, and closes when none is. One at most, since nothing needs
-    /// a second.
+    /// which opens when one is asked for, takes a new title, least size or
+    /// mode as it is, and closes when none is. One at most, since nothing
+    /// needs a second.
     fn window(&self) -> Option<WindowSpec> {
         None
     }

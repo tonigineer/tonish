@@ -1,6 +1,8 @@
 //! The notifications' column as the shell shows it, on DP-1 and DP-3: on
 //! which monitor and where it hangs, its time, the pointer on it, what a
-//! press on it does, and when it lets a notification out.
+//! press on it does, and when it lets a notification out; and the test
+//! notification's row on the command line, crossed out while tonish shows
+//! none.
 
 use std::time::Duration;
 
@@ -611,6 +613,22 @@ fn with_no_monitor_left_a_low_one_is_refused_by_the_last_one_s_settings() {
     assert_eq!(kept, [normal]);
 }
 
+/// tonish's own settings filling the monitor, where a Send a Test from
+/// them is to show, though they still cover the bar, as its hovers count.
+#[test]
+fn the_settings_fullscreen_holds_no_notification_back() {
+    let mut shell = serving(BELL);
+    hyprland("DP-1", &["DP-1"]);
+    let mut desktop = hyprland::desktop().unwrap();
+    desktop.monitors[0].app_fullscreen = false;
+    hyprland::stand_in(desktop);
+    shell.to_redraw();
+    let id = sent(&mut shell, note("Hi"));
+    assert_eq!(column(&mut shell).ids(), [id]);
+    assert!(server::get(id).is_some_and(|n| !n.held));
+    assert_eq!(shell.fullscreen, [DP1]);
+}
+
 #[test]
 fn over_a_fullscreen_window_they_come_when_fullscreen_is_off() {
     let mut shell = serving(&bell_and("dnd = { fullscreen = false }"));
@@ -966,4 +984,17 @@ fn a_new_look_shows_on_the_column_at_once() {
     let after = spec(&mut shell, DP1, "notifications").unwrap().size;
     assert_eq!(after.0, before.0 + 140, "{before:?} {after:?}");
     assert_eq!(after.1, before.1 + 2 * 16, "{before:?} {after:?}");
+}
+
+/// On the command line, saying why as `tonish msg notifications test`
+/// refuses, in a sentence's case; not while tonish serves them.
+#[test]
+fn the_test_notification_is_crossed_while_tonish_shows_none() {
+    let crossed = crate::shell::notifications::barred;
+    let row = |why: &str| Some(("notifications test".to_owned(), why.to_owned()));
+    assert_eq!(crossed(), row("Notifications are off"));
+    server::serve_as(Serving::Waiting);
+    assert_eq!(crossed(), row("Another program shows notifications"));
+    server::serve_as(Serving::Yes);
+    assert_eq!(crossed(), None);
 }

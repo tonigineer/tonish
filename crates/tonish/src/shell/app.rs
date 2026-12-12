@@ -149,6 +149,7 @@ impl App for Shell {
             self.redraw_window();
         }
         self.refresh_about();
+        self.step_window();
         self.slide_window();
         if crate::widgets::tray::changed() {
             self.redraw_widget(crate::widgets::tray::NAME);
@@ -309,6 +310,7 @@ impl App for Shell {
             restart,
             self.live_due.filter(|_| self.live()),
             self.slide_due,
+            self.window_due(),
             self.away
                 .zip(self.close_after())
                 .map(|(since, after)| since + after),
@@ -398,8 +400,9 @@ impl App for Shell {
             On::Popup(output) => {
                 self.activate(output, at, true);
                 if !self.on_active(on) {
-                    // On none of this monitor's cards, the active card on another
-                    // monitor: a click elsewhere, which folds a loose one.
+                    // On none of this monitor's cards, the active card on
+                    // another monitor: a click elsewhere, which folds a loose
+                    // one.
                     if self.loose() {
                         self.close();
                     }
@@ -900,9 +903,7 @@ impl App for Shell {
             Some(Message::Power { action }) => reply(self.power_message(action)),
             Some(Message::Brightness { action }) => reply(self.brightness_message(action)),
             Some(Message::Powermode { action }) => reply(self.powermode_message(action)),
-            Some(Message::Nzxt { action }) => {
-                reply(self.widget_message(crate::widgets::nzxt::NAME, action))
-            }
+            Some(Message::Nzxt { action }) => reply(self.nzxt_message(action)),
             Some(Message::Awake { action }) => reply(super::power::awake_message(action)),
             Some(Message::Gamemode { action }) => reply(self.gamemode_message(action)),
             Some(Message::Settings { action }) => reply(self.settings_message(action)),

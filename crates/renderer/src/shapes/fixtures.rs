@@ -491,10 +491,25 @@ pub fn random_shape(dice: &mut Dice, (w, h): (f32, f32)) -> Box<dyn Shape> {
     } else {
         shape
     };
-    // Last, so that the shape and its window stay those the seeds gave
-    // before there were fades.
-    if dice.roll() < 0.25 {
-        return Box::new(shape.faded(dice.between(0.0, 1.0)));
+    // So that the shape and its window stay those the seeds gave before
+    // there were fades.
+    let shape: Box<dyn Shape> = if dice.roll() < 0.25 {
+        Box::new(shape.faded(dice.between(0.0, 1.0)))
+    } else {
+        shape
+    };
+    // Last, so that the shape, its window and its fade stay those the seeds
+    // gave before there were shadows. A fade narrower than half a pixel
+    // would turn the backends' rounding of the distance into whole steps.
+    if dice.roll() < 1.0 / 6.0 {
+        let offset = Point::new(dice.between(-8.0, 8.0), dice.between(-8.0, 8.0));
+        let softness = if dice.roll() < 0.2 {
+            0.0
+        } else {
+            dice.between(0.5, 16.0)
+        };
+        let color = Rgba::from_rgb(0, 0, 0, dice.between(0.05, 1.0));
+        return Box::new(shape.shadow(offset, softness, color));
     }
     shape
 }

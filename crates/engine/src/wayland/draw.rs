@@ -21,12 +21,25 @@ impl Engine {
         let (id, zoom) = (self.outs[oi].info.id, self.outs[oi].zoom);
         // The scene is in the app's pixels, which the zoom makes logical.
         let factor = scale.factor() * zoom;
+        // The app draws its box, with the band round it, which the scene
+        // reaches into from the box's corner. In whole physical pixels, as
+        // `cpu::draw_at` takes it: a band in logical pixels at a fractional
+        // scale may end inside one.
+        let (st, sr, sb, sl) = self.find(t).map_or((0, 0, 0, 0), |s| s.role.shade());
+        let inner = (
+            size.0.saturating_sub(sl + sr),
+            size.1.saturating_sub(st + sb),
+        );
+        let origin = (
+            (sl as f32 * scale.factor()).round() as i32,
+            (st as f32 * scale.factor()).round() as i32,
+        );
         let on = self.on_of(t);
         let started = Instant::now();
         self.scene.clear();
         let mut paint = Paint {
             scene: &mut self.scene,
-            size: (size.0 as f32 / zoom, size.1 as f32 / zoom),
+            size: (inner.0 as f32 / zoom, inner.1 as f32 / zoom),
             scale: factor,
             time: started,
         };
@@ -37,11 +50,12 @@ impl Engine {
         }
         let waits = match on {
             On::Popup(output) => self.shown(output).and_then(|p| p.waits),
-            On::Surface(..) | On::Window => None,
+            On::Window => self.window.as_ref().and_then(|w| w.maximize),
+            On::Surface(..) => None,
         };
         let animating = self.draw_always || self.app.animating(on);
         // The loop's idle says nothing of what the compositor has applied,
-        // which a popup's grab waits for.
+        // which a popup's grab and the window's maximize wait for.
         let unpaced = self.draw_always && self.app.max_fps(on).is_none() && waits.is_none();
         let px = scale.pixels(size);
         let monitor = name(&self.outs[oi].info).to_owned();
@@ -55,7 +69,8 @@ impl Engine {
         // Before the commit that shows this frame, which takes the request
         // along, whichever thread makes it: requests leave in the order they
         // are made. A popup whose grab waits asks for one at rest too, as
-        // its keyboard's change is applied by the time it comes.
+        // its keyboard's change is applied by the time it comes, and so does
+        // a window that is to ask to be maximized again once it has mapped.
         if (animating || waits.is_some()) && surf.frame_asked.is_none() {
             let ws = surf.role.wl_surface().clone();
             if unpaced {
@@ -83,6 +98,7 @@ impl Engine {
                 logical: size,
                 scale,
                 factor,
+                origin,
                 scene: std::mem::take(&mut self.scene),
                 monitor,
                 target: t,
@@ -97,7 +113,7 @@ impl Engine {
             return;
         }
         scale.apply(surf.role.wl_surface(), size);
-        self.draw_cpu(t, &monitor, px, factor);
+        self.draw_cpu(t, &monitor, px, factor, origin);
         let took = started.elapsed();
         debug!(
             monitor = %monitor,
@@ -168,7 +184,14 @@ impl Engine {
         }
     }
 
-    fn draw_cpu(&mut self, t: Target, monitor: &str, (w, h): (i32, i32), scale: f32) {
+    fn draw_cpu(
+        &mut self,
+        t: Target,
+        monitor: &str,
+        (w, h): (i32, i32),
+        scale: f32,
+        origin: (i32, i32),
+    ) {
         let (buffer, px) = match self
             .pool
             .create_buffer(w, h, w * 4, wl_shm::Format::Argb8888)
@@ -179,7 +202,8 @@ impl Engine {
                 return;
             }
         };
-        renderer::cpu::draw(px, w as usize, h as usize, scale, &self.scene.shapes);
+        let shapes = &self.scene.shapes;
+        renderer::cpu::draw_at(px, w as usize, h as usize, scale, origin, shapes);
         let Some(surf) = surface(&mut self.outs, &mut self.popups, &mut self.window, t) else {
             return;
         };
@@ -260,12 +284,16 @@ impl CompositorHandler for Engine {
         };
         let asked = surf.frame_asked.take();
         let drawn_at = surf.drawn_at;
-        // Before the draw, so that a popup at rest asks for no more frames.
+        // Before the draw, so that a popup or the window at rest asks for no
+        // more frames.
         if let On::Popup(output) = on
             && let Some(p) = self.shown_mut(output)
             && popup::applied(p.waits, asked)
         {
             p.waits = None;
+        }
+        if on == On::Window {
+            self.window_frame(asked);
         }
         let due = self
             .app

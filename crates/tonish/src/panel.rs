@@ -39,6 +39,9 @@ pub struct Panel {
     /// Logical pixels between its edge and the outside of the panel's line.
     pub gap: f32,
     pub edges: Edges,
+    /// The one the settings give the bar and every panel, which it casts
+    /// on its own surface, past its box.
+    pub shadow: config::Shadow,
     pub components: Vec<Component>,
     /// The part of the panel each component is in, one for each.
     pub parts: Vec<Part>,
@@ -199,6 +202,7 @@ pub fn layout(config: &Config, screen: (f32, f32), fonts: &mut Fonts) -> Vec<Pan
         length: bar_length(&bar, along, room),
         gap: bar.gap,
         edges: bar_edges(config),
+        shadow: config.shadow,
         components: Vec::new(),
         parts: Vec::new(),
         capsule: Some(config.widgets.capsule),
@@ -522,11 +526,29 @@ impl Panel {
             .map(|p| Point::new(x + p.x, y + p.y))
     }
 
-    /// As [`Panel::fill_on`], on its surface, `size` large.
+    /// As [`Panel::fill_on`], on its surface, `size` large: on a surface
+    /// deeper than [`Panel::depth`], as a zoom can land it, on to its inner
+    /// end, inside its line.
     fn fill(&self, size: (f32, f32)) -> [Point; 2] {
         let (room, start) = (self.room(), self.fill_start());
         let length = self.orientation.along(size);
-        let (a0, a1, c0, c1) = (room, length - room, start, start + self.thickness);
+        // At a zoom the engine lands the surface's inner end, where the room
+        // it keeps for windows ends, on a whole logical pixel, which can lie
+        // past the thickness, as `crate::landing` describes: 22 pixels at
+        // 1.25 are 27.5 logical ones, and the room 28. The fill reaches it,
+        // up to its line, rather than leave what lies behind the surface
+        // showing between it and a window. `size` is the box that landed, so
+        // the edge isn't worked out again here.
+        let inner = match self.side() {
+            Side::Below | Side::Right => self.orientation.across(size) - self.edges.border,
+            Side::Above | Side::Left => 0.0,
+        };
+        let (a0, a1, c0, c1) = (
+            room,
+            length - room,
+            start,
+            (start + self.thickness).max(inner),
+        );
         match self.orientation {
             Orientation::Horizontal => [Point::new(a0, c0), Point::new(a1, c1)],
             Orientation::Vertical => [Point::new(c0, a0), Point::new(c1, a1)],
@@ -684,11 +706,24 @@ impl Panel {
             size,
             exclusive,
             margin,
+            shade: self.shade(anchor, margin),
             input: true,
             // Inside a frame, its body is part of the frame's shape, which
             // the CPU draws.
             gpu: self.frame.is_none(),
         }
+    }
+
+    /// Its shadow's band, as [`Shadow::band`](config::Shadow::band) sizes
+    /// it: a bar against its edge gets none there, one that spans it none at
+    /// its ends, and a shorter bar the same at both ends. Inside a frame,
+    /// none: the frame's tiles draw its body under its surface, over which
+    /// its shadow would fall.
+    fn shade(&self, anchor: engine::Anchor, margin: (i32, i32, i32, i32)) -> (u32, u32, u32, u32) {
+        if self.frame.is_some() {
+            return (0, 0, 0, 0);
+        }
+        self.shadow.band(anchor, margin)
     }
 
     pub fn draw(&self, scene: &mut Scene, size: (f32, f32), pen: &mut Pen) {
@@ -698,12 +733,17 @@ impl Panel {
             // edge, its back on that edge: its line runs past them, where the
             // surface cuts it off.
             let (side, hangs) = (self.side(), self.hangs());
+            let whole = hang::grown(self.fill(size), side, hangs, self.edges.border);
+            let edges = self.edges.outside();
+            if self.shadow.casts() {
+                hang::shadow(scene, whole, side, hangs, edges, 0.0, &self.shadow);
+            }
             hang::draw(
                 scene,
-                hang::grown(self.fill(size), side, hangs, self.edges.border),
+                whole,
                 side,
                 hangs,
-                self.edges.outside(),
+                edges,
                 0.0,
                 t.surface,
                 self.edges.line_color(t),

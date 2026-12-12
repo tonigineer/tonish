@@ -22,12 +22,13 @@ use jiff::Zoned;
 use renderer::{Bitmap, Circle, Pixmap, Point, Rgba, RoundedRect, Scene, Shape};
 
 use super::graph::{self, Graph, Series, Under};
+use super::hover::{Mark, Tone};
 use super::sheet::{self, PAD, SPACE, Sheet};
-use super::{Align, Fit, Pen, Widget};
+use super::{Align, Card, Fit, Line, Pen, Widget};
 use crate::about;
 use crate::config;
 use crate::fonts::Family;
-use crate::icons::symbols::Symbols;
+use crate::icons::symbols::{Symbol, Symbols};
 use crate::icons::{self, Icon};
 use crate::sync::lock;
 use crate::theme::Theme;
@@ -261,6 +262,27 @@ impl Os {
         }
     }
 
+    /// The facts its hover tells, and a fact's value by its name.
+    fn hover_facts(&self) -> (Info, impl Fn(&str) -> String) {
+        let info = self.info();
+        let facts = info.facts();
+        let fact = move |name: &str| {
+            (facts.iter())
+                .find(|(n, ..)| *n == name)
+                .map_or_else(String::new, |(_, v, _)| v.clone())
+        };
+        (info, fact)
+    }
+
+    /// Its hover's marks' colour: the logo's, the distribution's or the
+    /// look's own, which the hover is drawn in as its accent.
+    fn hover_tone(&self) -> Tone {
+        match self.look {
+            config::Paint::Scheme => self.distro.map_or(Tone::Accent, Tone::Own),
+            _ => Tone::Accent,
+        }
+    }
+
     pub(super) fn card_size(&self) -> (f32, f32) {
         let [_, hardware] = tiles(HARDWARE_ROWS + monitors().len().max(1));
         (self.grown(WIDTH), self.grown(hardware.1 + FOOT))
@@ -362,6 +384,11 @@ fn tiles(hardware: usize) -> [(f32, f32); 2] {
     let system = (sheet::BAND, sheet::BAND + tile_height(SYSTEM_LINES));
     let top = system.1 + SPACE;
     [system, (top, top + tile_height(hardware))]
+}
+
+/// The system's name, or "OS" where its os-release gives none.
+fn or_os(name: &str) -> &str {
+    if name.is_empty() { "OS" } else { name }
 }
 
 /// When the machine started, `uptime` seconds before `now`: the time on
@@ -649,30 +676,61 @@ impl Widget for Os {
         self.card_size()
     }
 
-    fn hover(&self, _now: &Zoned) -> Option<super::Hover> {
-        use super::hover::{Mark, Tone};
-        use crate::icons::symbols::Symbol;
-        let info = self.info();
-        let facts = info.facts();
-        let value = |name: &str| {
-            (facts.iter())
-                .find(|(n, ..)| *n == name)
-                .map_or_else(String::new, |(_, v, _)| v.clone())
-        };
-        // The logo's colour: the distribution's, or the look's own, which
-        // the hover is drawn in as its accent.
-        let tone = match self.look {
-            config::Paint::Scheme => self.distro.map_or(Tone::Accent, Tone::Own),
-            _ => Tone::Accent,
-        };
-        let mut h =
-            super::Hover::lead(Mark::Symbol(Symbol::Clock), tone, "Uptime", value("Uptime"))
-                .fact(Mark::Dot, tone, "Kernel", value("Kernel"))
-                .fact(Mark::Dot, Tone::Faint, "Packages", value("Packages"));
-        if !info.name.is_empty() {
-            h = h.titled(info.name.clone());
-        }
-        Some(h)
+    /// The system's name by a dot in the logo's colour, and how long it
+    /// has been up.
+    fn hover_line(&self, _now: &Zoned) -> Option<Line> {
+        let (info, fact) = self.hover_facts();
+        Some(
+            Line::new()
+                .figure(Mark::Dot, self.hover_tone(), "", or_os(&info.name))
+                .figure(None, Tone::Second, "Up", fact("Uptime")),
+        )
+    }
+
+    /// Under the system's name, how long it has been up, the kernel's
+    /// release without the distribution's build, and the packages.
+    fn hover_card(&self, _now: &Zoned) -> Option<Card> {
+        let (info, fact) = self.hover_facts();
+        let tone = self.hover_tone();
+        let kernel = fact("Kernel");
+        let release = kernel.split('-').next().unwrap_or_default();
+        Some(
+            Card::new(or_os(&info.name))
+                .row(Mark::Symbol(Symbol::Clock), tone, "Up", fact("Uptime"))
+                .row(Mark::Dot, tone, "Kernel", release)
+                .row(
+                    Mark::Symbol(Symbol::Package),
+                    Tone::Second,
+                    "Packages",
+                    fact("Packages"),
+                ),
+        )
+    }
+
+    /// As the card, with the compositor, since when it has been up, the
+    /// kernel's whole release and the shell.
+    fn hover_pictures(&self, now: &Zoned) -> Option<Card> {
+        let (info, fact) = self.hover_facts();
+        let tone = self.hover_tone();
+        let up = format!("Up {}", since(info.uptime, now));
+        Some(
+            Card::new(or_os(&info.name))
+                .aside(fact("Compositor"))
+                .row(Mark::Symbol(Symbol::Clock), tone, up.trim(), fact("Uptime"))
+                .row(Mark::Dot, tone, "Kernel", fact("Kernel"))
+                .row(
+                    Mark::Symbol(Symbol::Package),
+                    Tone::Second,
+                    "Packages",
+                    fact("Packages"),
+                )
+                .row(
+                    Mark::Symbol(Symbol::Terminal),
+                    Tone::Second,
+                    "Shell",
+                    fact("Shell"),
+                ),
+        )
     }
 
     fn draw_panel(
@@ -736,6 +794,70 @@ mod tests {
             13.0,
             Fit::new(Orientation::Horizontal, 28.0),
         )
+    }
+
+    /// The OS as it has read a made-up machine: Arch Linux on Hyprland, up
+    /// 4 h 58 min, its kernel a release of Arch's own build, with three
+    /// packages.
+    fn read_arch() -> Os {
+        let folder = crate::testing::Folder::new("os-hover");
+        let root = folder.path();
+        let write = |path: &str, text: &str| {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("etc/os-release", "PRETTY_NAME=\"Arch Linux\"\n");
+        write("proc/sys/kernel/osrelease", "6.17.9-arch1-1\n");
+        write("proc/uptime", "17880.52 230000.10\n");
+        for package in ["mesa", "linux", "zsh"] {
+            std::fs::create_dir_all(root.join("var/lib/pacman/local").join(package)).unwrap();
+        }
+        let env = |key: &str| match key {
+            "SHELL" => Some("/usr/bin/zsh".to_owned()),
+            "HYPRLAND_INSTANCE_SIGNATURE" => Some("x".to_owned()),
+            _ => None,
+        };
+        let info = Info::read(root, &env);
+        let os = os("distro");
+        *os.info.borrow_mut() = Some((Instant::now(), Box::new(info)));
+        os
+    }
+
+    /// The kernel's release up to the first hyphen on the card, without
+    /// the distribution's build, and whole with pictures, beside the shell
+    /// and the compositor; on the line, the system's name and how long it
+    /// has been up.
+    #[test]
+    fn the_os_s_card_shortens_the_kernel_and_its_pictures_keep_it_whole() {
+        let os = read_arch();
+        let now = Zoned::now();
+        let card = os.hover_card(&now).unwrap();
+        assert_eq!(card.heading(), ("Arch Linux", ""));
+        let rows = [
+            ("Up", "4 h 58 min"),
+            ("Kernel", "6.17.9"),
+            ("Packages", "3"),
+        ];
+        assert_eq!(card.rows(), rows);
+        let pictures = os.hover_pictures(&now).unwrap();
+        assert_eq!(pictures.heading(), ("Arch Linux", "Hyprland"));
+        assert_eq!(pictures.rows()[1], ("Kernel", "6.17.9-arch1-1"));
+        assert_eq!(pictures.rows()[3], ("Shell", "zsh"));
+        let line = os.hover_line(&now).unwrap();
+        assert_eq!(line.figures(), [("", "Arch Linux"), ("Up", "4 h 58 min")]);
+    }
+
+    /// The time it started, the uptime before now: at 22:52:40, 17:54.
+    #[test]
+    fn the_os_s_pictures_say_since_when_it_is_up() {
+        let os = read_arch();
+        let now = jiff::civil::date(2026, 12, 9)
+            .at(22, 52, 40, 0)
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .unwrap();
+        let pictures = os.hover_pictures(&now).unwrap();
+        assert_eq!(pictures.rows()[0], ("Up since 17:54", "4 h 58 min"));
     }
 
     #[test]

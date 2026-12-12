@@ -91,23 +91,13 @@ pub fn offer(config: &Config, changes: &Changes) -> Vec<Offer> {
             let at = place(area, part);
             for group in part.groups {
                 for row in group.rows {
-                    let Some(takes) = takes(row) else {
+                    let Some(offer) = Offer::of(row, config) else {
                         continue;
                     };
-                    let value = (row.get)(config);
-                    let now = match takes {
-                        Takes::Time(s) => s.show(value.number()),
-                        _ => typed(&value),
-                    };
                     all.push(Offer {
-                        path: row.path,
-                        label: row.label,
                         place: format!("{at}{UNDER}{}", group.title),
-                        now,
                         set: row.set_here(changes),
-                        paths: row.paths(),
-                        value,
-                        takes,
+                        ..offer
                     });
                 }
             }
@@ -208,6 +198,29 @@ fn either(options: &[&str]) -> String {
 }
 
 impl Offer {
+    /// Row `row`'s, with the settings as `config` has them, where it has a
+    /// value to type, as [`offer`] has it but in no place and set by
+    /// nothing: the card that describes a row in the window says its
+    /// shipped value and what it takes as the command line does.
+    pub(super) fn of(row: &'static Row, config: &Config) -> Option<Offer> {
+        let takes = takes(row)?;
+        let value = (row.get)(config);
+        let now = match takes {
+            Takes::Time(s) => s.show(value.number()),
+            _ => typed(&value),
+        };
+        Some(Offer {
+            path: row.path,
+            label: row.label,
+            place: String::new(),
+            now,
+            set: false,
+            paths: row.paths(),
+            value,
+            takes,
+        })
+    }
+
     /// Whether it is on or off, which `toggle` turns over.
     pub fn switch(&self) -> bool {
         matches!(self.takes, Takes::Switch)

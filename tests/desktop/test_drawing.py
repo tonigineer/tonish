@@ -1,13 +1,17 @@
 import time
 
 import pytest
-from harness import SURFACE, clear_of_the_minute, wait_for
+from harness import LIGHT, SURFACE, clear_of_the_minute, shaded, wait_for
 
 
 def test_msg_redraw_draws_every_panel_once_more(desktop):
     desktop.wait_for_panels()
     # The GPU's draws when it takes over must not count as the redraw's.
     desktop.wait_for_gpu()
+    # The OS widget draws the bars again every 0.1 s until its logo arrives
+    # from the icons' thread, which on a slow machine is after the GPU has
+    # taken over.
+    desktop.wait_until_still("0")
     # The bars only: the figures in the corner draw on their own.
     clear_of_the_minute()
     before = desktop.draws("0")
@@ -34,6 +38,63 @@ def test_the_bar_is_drawn_with_the_os_logo_at_its_start(desktop):
     # Below the bar's 44 px, right of the figures in the corner, which start
     # below it too.
     desktop.assert_color((600, 60), SURFACE, present=False)
+
+
+@pytest.mark.local
+def test_the_bar_casts_its_shadow(desktop):
+    """Onto the window under it, darker just below the bar at 44 than the
+    window, as at strength 0 it would not be, and gone 11 below it."""
+    desktop.wait_for_panels()
+    desktop.open_window(LIGHT)
+    shot = desktop.pixels()
+    pixel = shot.at(960, 46)
+    assert shaded(pixel, LIGHT), pixel
+    assert shot.at(960, 56) == LIGHT
+
+
+def test_a_click_on_the_bar_s_shadow_reaches_the_window_under_it(desktop):
+    """Two windows side by side under the band below the bar, the right
+    one focused: a click on the band over the left one, below the clock,
+    focuses that window, and opens no panel."""
+    desktop.configure(
+        'return { widgets = { left = { "clock" }, center = {}, right = {} } }'
+    )
+    desktop.open_window(LIGHT)
+    desktop.open_window(SURFACE, at=(1440, 540))
+
+    def focused_at():
+        node = desktop.focused()
+        return node and node["rect"]["x"]
+
+    assert wait_for(lambda: focused_at() == 960), desktop.focused()
+    desktop.click(30, 49, "BTN_LEFT")
+    assert wait_for(lambda: focused_at() == 0), desktop.focused()
+    desktop.assert_not_logged("popup grabbed", seconds=0.5)
+
+
+def test_a_click_on_a_bar_with_a_shadow_lands_where_it_is_on_the_bar(desktop):
+    """A bar 600 long, from 660 to 1260, whose surface reaches 7 past its
+    ends for its shadow, the clock 8 in from its start: a click 3 in finds
+    nothing there, which 7 further it would, and one 12 in opens the
+    clock's panel."""
+    desktop.configure(
+        'return { widgets = { left = { "clock" }, center = {}, right = {} },'
+        " bar = { length = 600 } }"
+    )
+    desktop.click(663, 22, "BTN_LEFT")
+    desktop.assert_not_logged("popup grabbed", seconds=0.5)
+    desktop.click(672, 22, "BTN_LEFT")
+    desktop.wait_for_log("popup grabbed")
+
+
+def test_windows_keep_the_room_the_bar_keeps(desktop):
+    """A bar 10 off the top, its shadow thrown up into that gap, which its
+    surface then reaches the top through: windows still start 10 + 44
+    down."""
+    desktop.configure(
+        "return { bar = { gap = 10 }, shadow = { direction = 180, distance = 8 } }"
+    )
+    desktop.wait_for_workspaces([(0, 54, 1920, 1080 - 54)] * 2)
 
 
 def shaped(desktop, text):
