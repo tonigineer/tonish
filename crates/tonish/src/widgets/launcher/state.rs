@@ -17,8 +17,10 @@ use super::command::{self, Act, Hint, With};
 use super::history::{self, Past};
 use super::run::{self, Line};
 use super::used::Used;
+use crate::clipboard::{self, To};
 use crate::config::{Accept, LauncherSettings};
 use crate::sync::lock;
+use crate::typing::{Keyed, Typing};
 use crate::widgets::Pressed;
 
 /// How long the field takes to open along the bar, and to close.
@@ -52,8 +54,8 @@ pub(super) struct State {
     pub output: Option<OutputId>,
     pub opened: Option<Instant>,
     pub closed: Option<Instant>,
-    pub query: Vec<char>,
-    pub caret: usize,
+    /// What is typed.
+    pub typing: Typing,
     /// The row chosen, by its place among every row that matches.
     pub selected: usize,
     /// The first row the list shows, by its place among every row that
@@ -133,6 +135,18 @@ pub fn open(output: OutputId, with: With) {
     s.open(output, apps, history, used);
 }
 
+/// `text` pasted into the field, where it is still open, as though it were
+/// typed: the list follows it. Returns whether it was.
+pub fn paste(text: &str) -> bool {
+    let mut s = state();
+    if s.opened.is_none() {
+        return false;
+    }
+    s.typing.insert(text);
+    s.refresh();
+    true
+}
+
 pub fn close() {
     let mut s = state();
     if s.opened.take().is_some() {
@@ -153,8 +167,7 @@ pub fn start_command() -> bool {
     if !s.command_on {
         return false;
     }
-    s.query = vec![':'];
-    s.caret = 1;
+    s.typing = Typing::new(vec![':']);
     s.refresh();
     true
 }
@@ -224,8 +237,7 @@ impl State {
             output: None,
             opened: None,
             closed: None,
-            query: Vec::new(),
-            caret: 0,
+            typing: Typing::empty(),
             selected: 0,
             first: 0,
             apps: Arc::from([]),
@@ -294,8 +306,7 @@ impl State {
         self.output = Some(output);
         self.opened = Some(Instant::now());
         self.closed = None;
-        self.query.clear();
-        self.caret = 0;
+        self.typing = Typing::empty();
         self.refresh();
     }
 
@@ -307,7 +318,7 @@ impl State {
     /// The mode what is typed is in: a `!` or a `:` first, where that mode is
     /// on, or apps.
     pub(super) fn mode(&self) -> Mode {
-        match self.query.first() {
+        match self.typing.text.first() {
             Some('!') if self.run_on => Mode::Run,
             Some(':') if self.command_on => Mode::Command,
             _ => Mode::Apps,
@@ -315,7 +326,7 @@ impl State {
     }
 
     pub(super) fn typed(&self) -> String {
-        self.query.iter().collect()
+        self.typing.text()
     }
 
     /// The list again, for what is typed now, every row that matches, its
@@ -409,8 +420,7 @@ impl State {
         let Some(c) = self.completion(i) else {
             return Typed::Nothing;
         };
-        self.query = c.chars().collect();
-        self.caret = self.query.len();
+        self.typing = Typing::new(c.chars().collect());
         self.refresh();
         Typed::Text
     }
@@ -420,8 +430,8 @@ impl State {
     /// turn it off, with the caret before the end, or where the row doesn't
     /// go on from what is typed, as one found by its words doesn't.
     pub(super) fn suggestion(&self) -> Option<String> {
-        let n = self.query.len();
-        if !self.suggest || self.caret != n {
+        let n = self.typing.text.len();
+        if !self.suggest || self.typing.caret != n {
             return None;
         }
         let c = self.completion(self.selected)?;
@@ -461,53 +471,32 @@ impl State {
     /// A key that edits what is typed or moves through the list. `None`
     /// for Escape, which the shell closes the card for.
     pub(super) fn edit(&mut self, key: Key) -> Option<Typed> {
-        let n = self.query.len();
-        let typed = match key {
-            Key::Escape => return None,
-            Key::Char(c) => {
-                self.query.insert(self.caret, c);
-                self.caret += 1;
-                Typed::Text
+        let typed = match self.typing.key(key) {
+            Keyed::Text => Typed::Text,
+            Keyed::Moved => Typed::Moved,
+            Keyed::Paste => {
+                clipboard::paste(To::Launcher);
+                Typed::Nothing
             }
-            Key::Backspace if self.caret > 0 => {
-                self.caret -= 1;
-                self.query.remove(self.caret);
-                Typed::Text
-            }
-            Key::Delete if self.caret < n => {
-                self.query.remove(self.caret);
-                Typed::Text
-            }
-            Key::Left if self.caret > 0 => {
-                self.caret -= 1;
-                Typed::Moved
-            }
-            Key::Right if self.caret < n => {
-                self.caret += 1;
-                Typed::Moved
-            }
-            Key::Right if self.accept.right => self.accept(),
-            Key::Ctrl('f') if self.accept.ctrl_f => self.take(),
-            Key::Home => {
-                self.caret = 0;
-                Typed::Moved
-            }
-            Key::End => {
-                self.caret = n;
-                Typed::Moved
-            }
-            Key::Down if self.selected + 1 < self.rows() => {
-                self.choose_row(self.selected + 1);
-                Typed::Moved
-            }
-            Key::Up if self.selected > 0 => {
-                self.choose_row(self.selected - 1);
-                Typed::Moved
-            }
-            // With nothing to take, Tab chooses as it would.
-            Key::Tab if self.accept.tab && self.suggestion().is_some() => self.accept(),
-            Key::Tab | Key::ShiftTab => self.complete(key == Key::Tab),
-            _ => Typed::Nothing,
+            Keyed::Other => match key {
+                Key::Escape => return None,
+                // At the end of what is typed, where the caret has nowhere
+                // to go.
+                Key::Right if self.accept.right => self.accept(),
+                Key::Ctrl('f') if self.accept.ctrl_f => self.take(),
+                Key::Down if self.selected + 1 < self.rows() => {
+                    self.choose_row(self.selected + 1);
+                    Typed::Moved
+                }
+                Key::Up if self.selected > 0 => {
+                    self.choose_row(self.selected - 1);
+                    Typed::Moved
+                }
+                // With nothing to take, Tab chooses as it would.
+                Key::Tab if self.accept.tab && self.suggestion().is_some() => self.accept(),
+                Key::Tab | Key::ShiftTab => self.complete(key == Key::Tab),
+                _ => Typed::Nothing,
+            },
         };
         if typed == Typed::Text {
             self.refresh();
@@ -522,8 +511,7 @@ impl State {
         let Some(c) = taken else {
             return Typed::Nothing;
         };
-        self.query = c.chars().collect();
-        self.caret = self.query.len();
+        self.typing = Typing::new(c.chars().collect());
         Typed::Text
     }
 
@@ -536,8 +524,7 @@ impl State {
         }
         match self.completion(self.selected) {
             Some(c) if c != self.typed() => {
-                self.query = c.chars().collect();
-                self.caret = self.query.len();
+                self.typing = Typing::new(c.chars().collect());
                 Typed::Text
             }
             _ => Typed::Nothing,

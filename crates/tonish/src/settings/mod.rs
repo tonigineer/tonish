@@ -153,7 +153,7 @@ use layout::{Hit, local};
 use scroll::Scroll;
 
 pub(crate) use change::change;
-pub(crate) use field::chosen;
+pub(crate) use field::{Field, chosen};
 pub use metrics::Metrics;
 pub use offer::{Entry, Offer, PARTS, Widget, offer, widgets};
 

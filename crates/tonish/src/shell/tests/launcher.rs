@@ -41,6 +41,27 @@ fn the_launcher_answers_to_a_widget_s_actions_and_opens_ready_to_type() {
     assert!(!shell.shows(Content::Widget(launcher::NAME)));
 }
 
+/// What the clipboard gave reaches the field once the shell is woken, as
+/// though it were typed, and the list follows it.
+#[test]
+fn ctrl_v_pastes_into_the_launcher_s_field() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(LAUNCHER);
+    shell.message("launcher open");
+    typing(&mut shell, "fire");
+    crate::clipboard::stand_in("fox\n");
+    shell.key(POPUP, Key::Ctrl('v'));
+    assert_eq!(shell.message("launcher").text, "fire", "not yet");
+    shell.to_redraw();
+    assert_eq!(shell.message("launcher").text, "firefox");
+    // Both, where the second came before the shell woke for the first.
+    shell.key(POPUP, Key::Ctrl('v'));
+    shell.key(POPUP, Key::Ctrl('v'));
+    shell.to_redraw();
+    assert_eq!(shell.message("launcher").text, "firefoxfoxfox");
+    shell.message("launcher close");
+}
+
 #[test]
 fn vim_opens_the_command_line_whose_command_the_shell_carries_out() {
     let _alone = alone();

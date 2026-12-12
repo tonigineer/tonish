@@ -13,6 +13,7 @@ mod indicator;
 mod layout;
 mod notifications;
 mod nzxt;
+mod paste;
 mod place;
 mod power;
 mod powermode;

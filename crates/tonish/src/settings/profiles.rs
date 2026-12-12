@@ -173,14 +173,8 @@ impl Settings {
                 let Some(n) = name(i) else {
                     return Response::Nothing;
                 };
-                let text: Vec<char> = n.chars().collect();
-                self.editing = Some(Edit {
-                    path: "profile",
-                    field: Field::Profile(i),
-                    caret: text.len(),
-                    text,
-                    wrong: None,
-                });
+                let text = n.chars().collect();
+                self.editing = Some(Edit::new("profile", Field::Profile(i), text));
                 Response::Redraw
             }
             Some(Hit::ProfileField) => {
@@ -200,8 +194,7 @@ impl Settings {
     /// The name typed renames its profile, where it can name one. Wrong, it
     /// says so and stays, or with `!stay`, goes as it was.
     pub(super) fn commit_profile(&mut self, edit: Edit, i: usize, stay: bool) -> Response {
-        let to: String = edit.text.iter().collect();
-        let to = to.trim().to_owned();
+        let to = edit.typing.text().trim().to_owned();
         let names = self.profile_list.clone().unwrap_or_default();
         let Some(from) = names.get(i).cloned() else {
             return Response::Redraw;
@@ -309,7 +302,8 @@ impl Settings {
                         loud: edit.wrong.is_some(),
                         width: f[1].x - f[0].x,
                     };
-                    let carets = self.draw_box(card, f, (&edit.text, Some(edit.caret)), true, said);
+                    let typed = (&edit.typing.text[..], Some(&edit.typing));
+                    let carets = self.draw_box(card, f, typed, true, said);
                     if let Some(carets) = carets {
                         self.carets = carets;
                     }

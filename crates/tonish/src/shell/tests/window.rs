@@ -278,6 +278,19 @@ fn a_key_goes_to_the_window_or_to_the_launcher_whichever_has_the_keyboard() {
     shell.message("launcher close");
 }
 
+/// What the clipboard gave reaches the field it was asked for once the
+/// shell is woken, as though it were typed.
+#[test]
+fn ctrl_v_in_the_window_pastes_into_its_field_at_the_next_wake() {
+    let mut shell = typing_in_the_settings(WINDOWED);
+    shell.key(WINDOW, Key::Left);
+    crate::clipboard::stand_in(":%S\n");
+    shell.key(WINDOW, Key::Ctrl('v'));
+    shell.to_redraw();
+    shell.key(WINDOW, Key::Enter);
+    assert_eq!(shell.monitors[&DP1].config.clock.format, "{:%H:%M:%S}");
+}
+
 /// The capsules' toggle, in a window drawn larger than it opened: a press
 /// lands on the settings as they were last drawn.
 #[test]

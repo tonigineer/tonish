@@ -11,8 +11,10 @@ use std::sync::Mutex;
 
 use super::nm::{self, Kind, Net, State};
 use super::panel::{BOTTOM, FIELD, List, TILE_FOOT, TITLE, TOP};
+use crate::clipboard::{self, To};
 use crate::icons::symbols::Symbol;
 use crate::sync::lock;
+use crate::typing::{Keyed, Typing};
 use crate::units;
 use crate::widgets::lines::{self, Line, ROW};
 use crate::widgets::sheet::{SPACE, Sheet};
@@ -25,7 +27,7 @@ static SCROLL: Mutex<f32> = Mutex::new(0.0);
 
 struct Asking {
     ssid: String,
-    typed: String,
+    typing: Typing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -156,12 +158,17 @@ pub(super) fn draw(s: &mut Sheet, n: &Net, lit: Option<Hit>) {
         Hit::Password => {
             // Dots, never the password, so that no one beside the screen
             // reads it.
-            let dots = lock(&ASKING)
-                .as_ref()
-                .map_or(0, |a| a.typed.chars().count());
-            let dots = "•".repeat(dots);
+            let typed = (lock(&ASKING).as_ref()).map_or_else(Typing::empty, |a| a.typing.clone());
+            let dots = "•".repeat(typed.text.len());
             let hint = "Password, then Enter";
-            s.field(top, h, Symbol::Lock, &dots, hint, lit == Some(hit));
+            s.field(
+                top,
+                h,
+                Symbol::Lock,
+                (&dots, &typed),
+                hint,
+                lit == Some(hit),
+            );
         }
         Hit::Device(_) | Hit::Radio => {}
     });
@@ -216,7 +223,7 @@ pub(super) fn press(n: &Net, hit: Hit) {
             if n.asks(w) && !again {
                 *asking = Some(Asking {
                     ssid: w.ssid.clone(),
-                    typed: String::new(),
+                    typing: Typing::empty(),
                 });
             } else if !again {
                 nm::join(&w.ssid);
@@ -232,33 +239,49 @@ pub(super) fn scroll(n: &Net, steps: f32) -> bool {
 }
 
 /// Keys typed while the page asks for a password: Enter joins with it, and
-/// Escape leaves the field, before a second closes the panel.
+/// Escape leaves the field, before a second closes the panel. Ctrl+C and
+/// Ctrl+X copy nothing from it, as from any password's field.
 pub(super) fn key(key: engine::Key) -> bool {
     use engine::Key;
     let mut asking = lock(&ASKING);
     let Some(a) = asking.as_mut() else {
         return false;
     };
-    match key {
-        Key::Char(c) if !c.is_control() => a.typed.push(c),
-        Key::Backspace => {
-            a.typed.pop();
+    if matches!(key, Key::Ctrl('c' | 'x')) {
+        return true;
+    }
+    match a.typing.key(key) {
+        Keyed::Text | Keyed::Moved => {}
+        Keyed::Paste => {
+            clipboard::paste(To::Password);
+            return true;
         }
-        Key::Escape => *asking = None,
-        Key::Enter if a.typed.is_empty() => {}
-        Key::Enter => {
-            let a = asking.take().expect("asked for above");
-            if let Some(Ok(n)) = nm::net()
-                && let Some(card) = n.wifi()
-            {
-                nm::join_with(&a.ssid, &card.name, a.typed);
+        Keyed::Other => match key {
+            Key::Escape => *asking = None,
+            Key::Enter if a.typing.text.is_empty() => {}
+            Key::Enter => {
+                let a = asking.take().expect("asked for above");
+                if let Some(Ok(n)) = nm::net()
+                    && let Some(card) = n.wifi()
+                {
+                    nm::join_with(&a.ssid, &card.name, a.typing.text());
+                }
             }
-        }
-        _ => return false,
+            _ => return false,
+        },
     }
     drop(asking);
     nm::tell();
     true
+}
+
+/// `text` pasted into the password, where it is still asked for, as
+/// though it were typed.
+pub(super) fn paste(text: &str) {
+    if let Some(a) = lock(&ASKING).as_mut() {
+        a.typing.insert(text);
+    }
+    nm::tell();
 }
 
 /// The panel closed: the field and the scroll go.
@@ -280,7 +303,7 @@ pub(super) mod tests {
 
     /// What was typed in the password's field, while it is open.
     pub(in super::super) fn typed() -> Option<String> {
-        lock(&ASKING).as_ref().map(|a| a.typed.clone())
+        lock(&ASKING).as_ref().map(|a| a.typing.text())
     }
 
     /// The network's panel on the Connection page, showing `n`.
@@ -325,6 +348,26 @@ pub(super) mod tests {
             !key(Key::Char('x')),
             "without the field, a key goes elsewhere"
         );
+    }
+
+    /// Nor does Ctrl+X cut it, though Ctrl+A selects it, as in any
+    /// password's field: the clipboard keeps what it held.
+    #[test]
+    fn ctrl_c_copies_nothing_from_the_password() {
+        let w = on_page(&nm::sample());
+        press(&w, join(0));
+        for c in "secret".chars() {
+            key(Key::Char(c));
+        }
+        crate::clipboard::stand_in("before");
+        assert!(key(Key::Ctrl('c')));
+        assert!(key(Key::Ctrl('a')));
+        assert!(key(Key::Ctrl('x')));
+        assert_eq!(crate::clipboard::held(), "before");
+        assert_eq!(typed().as_deref(), Some("secret"));
+        // Typing replaces what is selected.
+        key(Key::Char('s'));
+        assert_eq!(typed().as_deref(), Some("s"));
     }
 
     #[test]

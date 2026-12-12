@@ -33,7 +33,7 @@ use crate::panel::Orientation;
 use crate::theme::Theme;
 pub use command::{Act, With};
 use state::state;
-pub use state::{Typed, close, key, on_monitor, open, output, start_command};
+pub use state::{Typed, close, key, on_monitor, open, output, paste, start_command};
 
 pub const NAME: &str = "launcher";
 

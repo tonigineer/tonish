@@ -6,6 +6,7 @@ use super::apps::{App, parse};
 use super::history::Past;
 use super::state::{self, Choice, State, Typed, perform};
 use super::*;
+use crate::clipboard::{self, To};
 use crate::config::Config;
 use crate::icons::symbols::Symbol;
 
@@ -101,7 +102,10 @@ fn tab_chooses_the_next_row_and_leaves_what_is_typed() {
     typing(&mut s, "fi");
     assert_eq!(s.completion(0).as_deref(), Some("Files"));
     assert_eq!(s.edit(Key::Tab), Some(Typed::Moved));
-    assert_eq!((s.selected, s.typed().as_str(), s.caret), (1, "fi", 2));
+    assert_eq!(
+        (s.selected, s.typed().as_str(), s.typing.caret),
+        (1, "fi", 2)
+    );
     assert_eq!(s.suggestion().as_deref(), Some("refox"));
     s.edit(Key::Tab);
     assert_eq!((s.selected, s.typed().as_str()), (0, "fi"));
@@ -269,7 +273,7 @@ fn control_f_takes_the_suggestion() {
     typing(&mut s, "fir");
     assert_eq!(s.suggestion().as_deref(), Some("efox"));
     assert_eq!(s.edit(Key::Ctrl('f')), Some(Typed::Text));
-    assert_eq!((s.typed().as_str(), s.caret), ("Firefox", 7));
+    assert_eq!((s.typed().as_str(), s.typing.caret), ("Firefox", 7));
     assert_eq!(s.suggestion(), None);
     assert_eq!(s.edit(Key::Ctrl('g')), Some(Typed::Nothing));
     let mut s = opened(&[], &[]);
@@ -401,6 +405,78 @@ fn tab_and_control_f_reach_a_crossed_out_row_and_it_counts() {
     assert_eq!(s.shown(), at..at + 1);
     s.edit(Key::Ctrl('f'));
     assert_eq!(s.typed(), ":layout");
+}
+
+// ── The clipboard ────────────────────────────────────────────────────────────
+
+/// As though it were typed, for the list to follow: the clipboard is the
+/// usual way a link reaches the launcher.
+#[test]
+fn a_link_pasted_after_youtube_offers_to_play_it() {
+    let link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    let mut s = state::state();
+    s.open(OutputId(1), Arc::from([]), Vec::new(), Vec::new());
+    typing(&mut s, ":youtube ");
+    clipboard::stand_in(&format!("{link}\n"));
+    assert_eq!(s.edit(Key::Ctrl('v')), Some(Typed::Nothing), "not yet");
+    drop(s);
+    let (to, text) = clipboard::one_paste();
+    assert_eq!(to, To::Launcher);
+    assert!(state::paste(&text));
+    let s = state::state();
+    assert_eq!(s.typed(), format!(":youtube {link}"));
+    let play = Act::Message(format!("video play {link}"));
+    assert_eq!(s.hints[s.selected].act, play);
+    drop(s);
+    state::close();
+    assert!(!state::paste(&text), "nowhere to paste once it closed");
+}
+
+/// In the mode's colour, faint, across what is typed, in place of the
+/// caret, which a selection stands in for.
+#[test]
+fn ctrl_a_draws_what_is_typed_selected() {
+    let c = Config::default();
+    let fit = crate::widgets::Fit::new(crate::panel::Orientation::Horizontal, 28.0);
+    let l = Launcher::new(&c.launcher, &Symbols::from_config(&c), 13.0, fit);
+    let mut s = opened(&[], &[]);
+    typing(&mut s, "fox");
+    // Each shape of the field in `color`, by its box.
+    let drawn = |s: &State, color: fn(Rgba) -> Rgba| {
+        crate::testing::with_pen(|pen| {
+            let mut scene = Scene::new();
+            l.draw_field(&mut scene, pen, s, (0.0, 400.0), 20.0, 26.0, 1.0);
+            let color = color(l.color(pen.theme, Mode::Apps));
+            (scene.shapes.iter())
+                .filter(|shape| shape.color() == color)
+                .map(|shape| shape.bounds())
+                .collect::<Vec<_>>()
+        })
+    };
+    let caret = |s: &State| {
+        (drawn(s, |c| c.alpha(1.0)).into_iter())
+            .filter(|[a, b]| b.x - a.x < 2.0)
+            .collect::<Vec<_>>()
+    };
+    let selection = |s: &State| drawn(s, |c| c.alpha(0.3));
+    // Where the caret stands at either end of what is typed, from 0.4
+    // before the gap it marks. The field's window cuts its box and the
+    // selection's at the text's start, hence a pixel's leeway.
+    let at = |s: &State| match caret(s)[..] {
+        [[a, _]] => a.x + 0.4,
+        ref carets => panic!("{carets:?}"),
+    };
+    let end = at(&s);
+    s.edit(Key::Home);
+    let start = at(&s);
+    assert!(selection(&s).is_empty());
+    assert_eq!(s.edit(Key::Ctrl('a')), Some(Typed::Moved));
+    assert!(caret(&s).is_empty());
+    let [[a, b]] = selection(&s)[..] else {
+        panic!("{:?}", selection(&s));
+    };
+    assert!((a.x - (start - 1.0)).abs() <= 1.0, "{a:?} from {start}");
+    assert!((b.x - (end + 1.0)).abs() <= 1.0, "{b:?} to {end}");
 }
 
 // ── The apps' use ────────────────────────────────────────────────────────────

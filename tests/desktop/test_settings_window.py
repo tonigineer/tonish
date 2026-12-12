@@ -25,7 +25,9 @@ found.
 """
 
 import re
+import shutil
 import struct
+import subprocess
 import time
 import zlib
 
@@ -474,6 +476,40 @@ def test_a_clock_format_typed_into_its_field_is_set_at_enter(desktop):
     for key in ["End", "Left", "BackSpace", "BackSpace", "BackSpace", "Return"]:
         desktop.key(key)
     wait_for_changes(desktop, 'format = "{:%H}"')
+    told = desktop.msg("clock")
+    assert re.fullmatch(r"\d\d", told), told
+
+
+@pytest.mark.skipif(shutil.which("wl-copy") is None, reason="needs wl-clipboard")
+def test_a_text_pasted_into_a_field_is_set_at_enter(desktop):
+    """What wl-copy put on the clipboard of the test's own sway, whose
+    clipboard is not the desktop's the tests run on, pasted over the format
+    Ctrl+A selected, without the line break it ends with."""
+    opened(desktop)
+    # wl-copy leaves a process of its own to serve the clipboard, which ends
+    # with sway, and which would hold a pipe for its output open as long.
+    subprocess.run(
+        ["wl-copy"],
+        input="{:%M}\n",
+        text=True,
+        env=desktop.env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=True,
+        timeout=10,
+    )
+    # The bar's format, as in the test above.
+    show(desktop, "Clock")
+    click(desktop, 1219, 239)
+    desktop.key("a", control=True)
+    desktop.wait_until_still("window")
+    drawn = desktop.draws("window")
+    desktop.key("v", control=True)
+    # wl-paste answers on a thread of its own, and the field is drawn again
+    # with what it gave, which Enter would otherwise come before.
+    assert wait_for(lambda: desktop.draws("window") > drawn), desktop.logged()
+    desktop.key("Return")
+    wait_for_changes(desktop, 'format = "{:%M}"')
     told = desktop.msg("clock")
     assert re.fullmatch(r"\d\d", told), told
 

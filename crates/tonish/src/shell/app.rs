@@ -156,6 +156,11 @@ impl App for Shell {
             // The Choose buttons say "Choosing…" until it is answered.
             self.redraw_window();
         }
+        // Before the network's change is asked, which a paste into its
+        // fields makes.
+        for (to, text) in crate::clipboard::pasted() {
+            self.paste(to, &text);
+        }
         self.refresh_about();
         self.step_window();
         self.slide_window();

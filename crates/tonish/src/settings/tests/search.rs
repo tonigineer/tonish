@@ -212,6 +212,21 @@ fn the_search_finds_as_it_is_typed_and_keeps_what_it_holds() {
     assert!(!s.searching() && s.editing());
 }
 
+/// What was pasted, as though it were typed: the find bar's field is one
+/// of the settings', and its line breaks come as `\n`.
+#[test]
+fn ctrl_v_in_the_find_bar_finds_what_was_pasted() {
+    let mut s = searched("");
+    crate::clipboard::stand_in(" wobble\n");
+    assert_eq!(s.key(Key::Ctrl('v')), Some(Response::Nothing));
+    let (to, text) = crate::clipboard::one_paste();
+    assert_eq!(to, crate::clipboard::To::Settings("search", Field::Search));
+    assert_eq!(s.paste("search", Field::Search, &text), Response::Redraw);
+    assert_eq!(s.query, "wobble");
+    let rows: Vec<_> = found(&s).into_iter().flat_map(|(_, rows)| rows).collect();
+    assert!(rows.contains(&"animation.wobble.amount"), "{rows:?}");
+}
+
 /// Every row in sight, where its path fits short of the arrow's place,
 /// with the pointer nowhere: the rows come from every area, and the path
 /// says which setting each is. The same rows in their part show none.

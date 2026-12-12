@@ -28,6 +28,7 @@ use renderer::{Point, Scene};
 use super::icon_badge;
 use super::sheet::{self, Sheet, Turning};
 use super::{Fit, Pen, Pressed, Widget, grown};
+use crate::clipboard::To;
 use crate::config;
 use crate::fonts::Family;
 use crate::icons::symbols::{Symbol, Symbols};
@@ -103,6 +104,16 @@ pub(crate) fn key(key: engine::Key) -> bool {
         Page::Connection => connection::key(key),
         Page::Vpn => vpn::key(key),
         Page::Tailscale => false,
+    }
+}
+
+/// `text` pasted into field `to`, while the panel is open, where the page
+/// open still has it.
+pub(crate) fn paste(to: To, text: &str) {
+    match (to, panel::page()) {
+        (To::Password, Page::Connection) => connection::paste(text),
+        (To::Vpn, Page::Vpn) => vpn::paste(text),
+        _ => {}
     }
 }
 
@@ -517,6 +528,54 @@ mod tests {
         assert!(key(Key::Escape), "the password's field goes first");
         assert_eq!(connection::asked(), None);
         assert!(!key(Key::Escape));
+    }
+
+    /// What the clipboard gave for the paste Ctrl+V asked for, handed over
+    /// as the shell hands it.
+    fn pasted() {
+        let (to, text) = crate::clipboard::one_paste();
+        paste(to, &text);
+    }
+
+    /// As though it were typed, so that Enter joins the country found; and
+    /// dropped where the search's page is no longer open when it comes.
+    #[test]
+    fn ctrl_v_pastes_into_the_country_filter() {
+        read(nm::sample());
+        vpn::tests::read(vpn::sample());
+        let w = network();
+        press(&w, Hit::Tile(Page::Vpn));
+        crate::clipboard::stand_in(" Swi\n");
+        assert!(key(Key::Ctrl('v')));
+        pasted();
+        assert_eq!(vpn::tests::typed(), "Swi");
+        assert!(key(Key::Enter));
+        assert_eq!(vpn::tests::acted(), ["CH#310"]);
+        key(Key::Ctrl('v'));
+        press(&w, Hit::Tile(Page::Connection));
+        pasted();
+        assert_eq!(vpn::tests::typed(), "Swi");
+    }
+
+    #[test]
+    fn ctrl_v_pastes_into_the_password() {
+        read(nm::sample());
+        vpn::tests::read(vpn::sample());
+        let w = network();
+        press(&w, Hit::Tile(Page::Connection));
+        press(&w, Hit::Connection(connection::Hit::Join(0)));
+        key(Key::Char('p'));
+        crate::clipboard::stand_in("ass word\n");
+        assert!(key(Key::Ctrl('v')));
+        pasted();
+        assert_eq!(connection::tests::typed().as_deref(), Some("pass word"));
+        // Dropped where the password's page is no longer open when it
+        // comes.
+        key(Key::Ctrl('v'));
+        press(&w, Hit::Tile(Page::Vpn));
+        pasted();
+        assert_eq!(connection::tests::typed().as_deref(), Some("pass word"));
+        assert_eq!(vpn::tests::typed(), "");
     }
 
     #[test]

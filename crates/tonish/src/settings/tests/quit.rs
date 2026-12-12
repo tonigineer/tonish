@@ -130,7 +130,7 @@ fn a_colon_in_a_text_field_is_typed() {
     let mut s = Settings::default();
     let at = field(&mut s, "clock.format");
     press(&mut s, at, &config);
-    let text = |s: &Settings| s.editing.as_ref().unwrap().text.iter().collect::<String>();
+    let text = |s: &Settings| s.editing.as_ref().unwrap().typing.text();
     let before = text(&s);
     assert_eq!(s.key(Key::Char(':')), Some(Response::Redraw));
     assert_eq!(text(&s), format!("{before}:"));

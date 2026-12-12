@@ -114,8 +114,9 @@ jobs:
       # because sway brings fontconfig but none, and the figures in the
       # corner show text only with one, which a test checks. foot, because
       # sway brings no app, and a test needs a window to make fullscreen.
-      - name: Install sway, grim, Mesa, a font, foot, Python and uv
-        run: pacman -Syu --noconfirm --needed sway grim mesa ttf-dejavu foot python uv > /dev/null
+      # wl-clipboard, which tonish pastes with, and a test copies with.
+      - name: Install sway, grim, Mesa, a font, foot, wl-clipboard, Python and uv
+        run: pacman -Syu --noconfirm --needed sway grim mesa ttf-dejavu foot wl-clipboard python uv > /dev/null
 
       # sway carries cap_sys_nice; a container may not run a binary with a
       # capability.

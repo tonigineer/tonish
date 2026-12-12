@@ -16,6 +16,7 @@ use crate::fonts::Family;
 use crate::icons::symbols::Symbol;
 use crate::looks;
 use crate::motion::ease;
+use crate::typing::Typing;
 
 /// At the shipped size: a panel's width, and the room in from its sides.
 pub(crate) const WIDTH: f32 = 300.0;
@@ -424,9 +425,19 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
     }
 
     /// A line a panel takes typing on, `h` high from `top` down, across the
-    /// panel: `icon` before `text`, with a caret after it, or `hint`, faint,
-    /// while nothing is typed. Lit under the pointer.
-    pub fn field(&mut self, top: f32, h: f32, icon: Symbol, text: &str, hint: &str, lit: bool) {
+    /// panel: `icon` before `text`, which is what `typing` holds or a
+    /// character that shows for each of its own, with its caret or its
+    /// selection, or `hint`, faint, while nothing is typed. Lit under the
+    /// pointer.
+    pub(crate) fn field(
+        &mut self,
+        top: f32,
+        h: f32,
+        icon: Symbol,
+        (text, typing): (&str, &Typing),
+        hint: &str,
+        lit: bool,
+    ) {
         let (left, right) = (self.left(), self.right());
         let y0 = self.p0.y + self.g(top + 3.0);
         let y1 = self.p0.y + self.g(top + h - 5.0);
@@ -451,16 +462,30 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
                 .write(self.scene, hint, at, Align::Start, size, ink);
             return;
         }
+        let primary = self.pen.theme.primary;
+        // Under the text, in place of the caret.
+        if typing.selected().is_some() {
+            let w = self.pen.width(text, size);
+            self.scene.push(RoundedRect {
+                p0: Point::new(tx - self.g(1.0), middle - self.g(8.0)),
+                p1: Point::new(tx + w + self.g(1.0), middle + self.g(8.0)),
+                radii: [self.g(3.0); 4],
+                color: self.faded(primary.alpha(0.3)),
+            });
+        }
         let ink = self.ink(0.92);
         self.pen
             .write(self.scene, text, at, Align::Start, size, ink);
-        let w = self.pen.width(text, size);
-        let caret = self.faded(self.pen.theme.primary);
+        if typing.selected().is_some() {
+            return;
+        }
+        let before: String = text.chars().take(typing.caret).collect();
+        let x = tx + self.pen.width(&before, size);
         self.scene.push(RoundedRect {
-            p0: Point::new(tx + w + self.g(2.0), middle - self.g(7.0)),
-            p1: Point::new(tx + w + self.g(3.5), middle + self.g(7.0)),
+            p0: Point::new(x + self.g(0.5), middle - self.g(7.0)),
+            p1: Point::new(x + self.g(2.0), middle + self.g(7.0)),
             radii: [0.5; 4],
-            color: caret,
+            color: self.faded(primary),
         });
     }
 

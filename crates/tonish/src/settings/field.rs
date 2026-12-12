@@ -7,29 +7,29 @@ use super::draw::{Card, draw_said};
 use super::layout::{Hit, Placed, button_rect, command_said, field_rect, label_x};
 use super::*;
 use crate::changes::Value;
+use crate::clipboard::{self, To};
 use crate::config::Config;
 use crate::fonts::Family;
+use crate::typing::{Keyed, Typing};
 use crate::widgets::Align;
 
 /// The rounding of a text field's corners, the find bar's too.
 pub(super) const ROUND: f32 = 6.0;
 
 /// A text field as it is typed into: its row's path, which of the row's
-/// fields it is, its text, which shows a line break as `\n`, where the caret
-/// is, as a number of characters, and what is wrong with the text, once
-/// Enter found it wrong.
+/// fields it is, what is typed, whose text shows a line break as `\n`, and
+/// what is wrong with the text, once Enter found it wrong.
 #[derive(Clone, Debug)]
 pub(super) struct Edit {
     pub(super) path: &'static str,
     pub(super) field: Field,
-    pub(super) text: Vec<char>,
-    pub(super) caret: usize,
+    pub(super) typing: Typing,
     pub(super) wrong: Option<String>,
 }
 
 /// Which field of a row is typed into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Field {
+pub(crate) enum Field {
     /// The row's own, for a setting of text.
     Row,
     /// The hex of the picker of any colour, in the sheet of colours the
@@ -50,6 +50,16 @@ pub(super) struct Said {
 }
 
 impl Edit {
+    /// Field `field` of row `path` typed into, from the end of `text`.
+    pub(super) fn new(path: &'static str, field: Field, text: Vec<char>) -> Self {
+        Self {
+            path,
+            field,
+            typing: Typing::new(text),
+            wrong: None,
+        }
+    }
+
     /// Where a press keeps it going, rather than setting what it says.
     pub(super) fn hit(&self) -> Hit {
         match self.field {
@@ -134,7 +144,7 @@ impl Settings {
             loud,
             width: end - r[0].x,
         };
-        self.draw_box(card, r, (&chars, edit.map(|e| e.caret)), lit, said)
+        self.draw_box(card, r, (&chars, edit.map(|e| &e.typing)), lit, said)
     }
 
     /// Command row `p`'s field, with `value` in it or what is being typed
@@ -151,7 +161,7 @@ impl Settings {
         lit: bool,
     ) -> Option<Vec<f32>> {
         let (edit, chars) = self.field_chars(p, value);
-        let caret = edit.map(|e| e.caret);
+        let typing = edit.map(|e| &e.typing);
         let wrong = (edit.and_then(|e| e.wrong.clone())).or_else(|| check(&unescape(&chars)).err());
         let r @ [r0, r1] = field_rect(p);
         let said = Said {
@@ -159,8 +169,8 @@ impl Settings {
             loud: false,
             width: 0.0,
         };
-        let carets = self.draw_box(card, r, (&chars, caret), lit, said);
-        if caret.is_none()
+        let carets = self.draw_box(card, r, (&chars, typing), lit, said);
+        if typing.is_none()
             && chars.is_empty()
             && let Ok(empty) = check("")
         {
@@ -188,30 +198,30 @@ impl Settings {
         let edit =
             (self.editing.as_ref()).filter(|e| e.path == p.row.path && e.field == Field::Row);
         let chars = match edit {
-            Some(e) => e.text.clone(),
+            Some(e) => e.typing.text.clone(),
             None => escape(value),
         };
         (edit, chars)
     }
 
-    /// A text field in the box `r`, with `chars` in it, and the caret at
-    /// `caret` while it is typed into; under it what it says. Returns where
-    /// the caret goes between its characters, from its text's start, while
-    /// it is typed into.
+    /// A text field in the box `r`, with `chars` in it, and while it is
+    /// typed into, `typing`'s caret or selection; under it what it says.
+    /// Returns where the caret goes between its characters, from its text's
+    /// start, while it is typed into.
     pub(super) fn draw_box(
         &self,
         card: &mut Card,
         r: [Point; 2],
-        (chars, caret): (&[char], Option<usize>),
+        (chars, typing): (&[char], Option<&Typing>),
         lit: bool,
         said: Said,
     ) -> Option<Vec<f32>> {
-        let a = if lit || caret.is_some() { 0.1 } else { 0.06 };
+        let a = if lit || typing.is_some() { 0.1 } else { 0.06 };
         card.fill(r, ROUND, card.ink(a));
-        if caret.is_some() {
+        if typing.is_some() {
             card.ring(r, [ROUND; 4], 1.2, card.accent(1.0));
         }
-        self.draw_text(card, r, (chars, caret), said)
+        self.draw_text(card, r, (chars, typing), said)
     }
 
     /// What a text field in the box `r` holds, without the box, as
@@ -220,9 +230,11 @@ impl Settings {
         &self,
         card: &mut Card,
         [r0, r1]: [Point; 2],
-        (chars, caret): (&[char], Option<usize>),
+        (chars, typing): (&[char], Option<&Typing>),
         said: Said,
     ) -> Option<Vec<f32>> {
+        let caret = typing.map(|t| t.caret);
+        let selected = typing.and_then(Typing::selected);
         // Where each gap between characters is, from the text's start, and
         // the part of a text too long for the field that shows: the caret's
         // part, typed into, and else its end, which of a path is the file's
@@ -253,6 +265,19 @@ impl Settings {
         shown.extend(&chars[from..to]);
         let x = card.p0.x + r0.x + self.m.field_pad();
         let y = card.p0.y + (r0.y + r1.y) / 2.0;
+        let h = self.m.field_text() * 0.75;
+        let mid = card.pen.capitals(y, self.m.field_text());
+        // Under the text, over the part of it that shows, and in place of
+        // the caret.
+        if let Some(s) = &selected {
+            let (a, b) = (s.start.clamp(from, to), s.end.clamp(from, to));
+            card.scene.push(RoundedRect {
+                p0: Point::new(x + gaps[a] - gaps[from] - 1.0, mid - h / 2.0 - 3.0),
+                p1: Point::new(x + gaps[b] - gaps[from] + 1.0, mid + h / 2.0 + 3.0),
+                radii: [2.0; 4],
+                color: card.accent(0.3),
+            });
+        }
         card.write(
             &shown,
             Point::new(x, y),
@@ -262,16 +287,15 @@ impl Settings {
         );
         let mut carets = None;
         if caret.is_some() {
-            let cx = x + gaps[at] - gaps[from];
-            let h = self.m.field_text() * 0.75;
-            let y = card.pen.capitals(y, self.m.field_text());
-            let color = card.accent(1.0);
-            card.scene.push(RoundedRect {
-                p0: Point::new(cx - 0.6, y - h / 2.0 - 1.0),
-                p1: Point::new(cx + 0.6, y + h / 2.0 + 1.0),
-                radii: [0.6; 4],
-                color,
-            });
+            if selected.is_none() {
+                let cx = x + gaps[at] - gaps[from];
+                card.scene.push(RoundedRect {
+                    p0: Point::new(cx - 0.6, mid - h / 2.0 - 1.0),
+                    p1: Point::new(cx + 0.6, mid + h / 2.0 + 1.0),
+                    radii: [0.6; 4],
+                    color: card.accent(1.0),
+                });
+            }
             carets = Some(gaps.iter().map(|g| g - gaps[from]).collect());
         }
         if said.text.is_empty() {
@@ -352,27 +376,18 @@ impl Settings {
         let Some(edit) = &mut self.editing else {
             return;
         };
-        edit.caret = (0..self.carets.len())
-            .min_by(|&a, &b| {
-                (self.carets[a] - x)
-                    .abs()
-                    .total_cmp(&(self.carets[b] - x).abs())
-            })
-            .unwrap_or(edit.text.len())
-            .min(edit.text.len());
+        let caret = (0..self.carets.len()).min_by(|&a, &b| {
+            (self.carets[a] - x)
+                .abs()
+                .total_cmp(&(self.carets[b] - x).abs())
+        });
+        edit.typing.place(caret.unwrap_or(edit.typing.text.len()));
     }
 
     /// Types into the text field of `row`, from the end of what it says now.
     pub(super) fn start(&mut self, row: &'static Row, config: &Config) {
-        let text = escape(&(row.get)(config));
         self.last = Some(row.path);
-        self.editing = Some(Edit {
-            path: row.path,
-            field: Field::Row,
-            caret: text.len(),
-            text,
-            wrong: None,
-        });
+        self.editing = Some(Edit::new(row.path, Field::Row, escape(&(row.get)(config))));
     }
 
     /// `code` at the caret of the field typed into: in braces of its own,
@@ -381,7 +396,7 @@ impl Settings {
         let Some(edit) = &mut self.editing else {
             return;
         };
-        let before: String = edit.text[..edit.caret].iter().collect();
+        let before = edit.typing.before();
         let inside = before
             .rfind("{:")
             .is_some_and(|open| before.rfind('}').is_none_or(|close| close < open));
@@ -393,10 +408,7 @@ impl Settings {
         if !inside && before.chars().last().is_some_and(|c| !c.is_whitespace()) {
             ins.insert(0, ' ');
         }
-        for c in ins.chars() {
-            edit.text.insert(edit.caret, c);
-            edit.caret += 1;
-        }
+        edit.typing.insert(&ins);
         edit.wrong = None;
     }
 
@@ -423,47 +435,43 @@ impl Settings {
             };
         };
         let search = edit.field == Field::Search;
-        let n = edit.text.len();
-        match key {
-            Key::Char(c) => {
-                edit.text.insert(edit.caret, c);
-                edit.caret += 1;
-            }
-            Key::Backspace if edit.caret > 0 => {
-                edit.caret -= 1;
-                edit.text.remove(edit.caret);
-            }
-            Key::Delete if edit.caret < n => {
-                edit.text.remove(edit.caret);
-            }
-            Key::Left => edit.caret = edit.caret.saturating_sub(1),
-            Key::Right => edit.caret = (edit.caret + 1).min(n),
-            Key::Home => edit.caret = 0,
-            Key::End => edit.caret = n,
-            Key::Enter | Key::ShiftEnter => return Some(self.commit(true)),
-            // Escape leaves a field as it was, and the search's empty, with
-            // the part back in place of what it found.
-            Key::Escape => {
-                self.editing = None;
-                if search {
-                    self.clear_search();
-                }
-                return Some(Response::Redraw);
-            }
-            Key::Backspace
-            | Key::Delete
-            | Key::Up
-            | Key::Down
-            | Key::Tab
-            | Key::ShiftTab
-            | Key::Ctrl(_) => {
+        match edit.typing.key(key) {
+            Keyed::Text | Keyed::Moved => {}
+            Keyed::Paste => {
+                clipboard::paste(To::Settings(edit.path, edit.field));
                 return Some(Response::Nothing);
             }
+            Keyed::Other => match key {
+                Key::Enter | Key::ShiftEnter => return Some(self.commit(true)),
+                // Escape leaves a field as it was, and the search's empty,
+                // with the part back in place of what it found.
+                Key::Escape => {
+                    self.editing = None;
+                    if search {
+                        self.clear_search();
+                    }
+                    return Some(Response::Redraw);
+                }
+                _ => return Some(Response::Nothing),
+            },
         }
         edit.wrong = None;
         // The search finds as it is typed.
         self.take_query();
         Some(Response::Redraw)
+    }
+
+    /// `text` pasted into field `field` of row `path`, where it is still
+    /// typed into, as though it were typed: the search finds it.
+    pub(crate) fn paste(&mut self, path: &str, field: Field, text: &str) -> Response {
+        let Some(edit) = (self.editing.as_mut()).filter(|e| e.path == path && e.field == field)
+        else {
+            return Response::Nothing;
+        };
+        edit.typing.insert(text);
+        edit.wrong = None;
+        self.take_query();
+        Response::Redraw
     }
 
     /// Closes what is open over the part, the nearest first: a sheet or a
@@ -515,7 +523,7 @@ impl Settings {
             self.drawer = false;
             return Response::Redraw;
         }
-        match typed(edit.path, unescape(&edit.text)) {
+        match typed(edit.path, unescape(&edit.typing.text)) {
             Ok(change) => Response::Change(change),
             Err(wrong) if stay => {
                 self.editing = Some(Edit {

@@ -166,7 +166,7 @@ fn a_name_typed_renames_at_enter() {
     let mut s = Settings::default();
     let sheet = opened(&mut s, profiles);
     renaming(&mut s, &sheet, 2);
-    let text = |s: &Settings| s.editing.as_ref().unwrap().text.iter().collect::<String>();
+    let text = |s: &Settings| s.editing.as_ref().unwrap().typing.text();
     assert_eq!(text(&s), "Work");
     for _ in 0..4 {
         s.key(Key::Backspace);

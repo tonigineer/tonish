@@ -9,6 +9,7 @@ mod bus;
 pub mod changes;
 pub mod children;
 mod chooser;
+mod clipboard;
 pub mod config;
 mod desktop;
 pub mod fonts;
@@ -36,6 +37,7 @@ mod sync;
 #[cfg(test)]
 pub(crate) mod testing;
 pub mod theme;
+mod typing;
 mod units;
 mod wallpaper;
 pub mod widgets;
