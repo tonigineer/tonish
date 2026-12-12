@@ -21,8 +21,8 @@ Every pull request into `main` has to raise the version. The exception is a bran
 Each push to `main` runs the release workflow:
 
 1. **Version:** if `v` plus the version from `Cargo.toml` is already a tag, there's nothing to do.
-2. **Build:** the tests, the release build for x86-64-v2, and the package, which holds the binary and what [Installing](../using/installing.md#from-a-release) lists beside it, with a SHA-256 file.
-3. **Publish:** a GitHub release with that tag, generated notes, the package and its checksum.
+2. **Test and Build,** side by side: the unit tests and the doctests, and the release build for x86-64-v2 with the package, which holds the binary and what [Installing](../using/installing.md#from-a-release) lists beside it, with a SHA-256 file.
+3. **Publish,** once both have passed: a GitHub release with that tag, generated notes, the package and its checksum.
 
 ## The book
 

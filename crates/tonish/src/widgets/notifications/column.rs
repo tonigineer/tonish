@@ -1975,22 +1975,33 @@ mod tests {
     fn edge_and_rim_keep_to_the_card_s_corners() {
         let fill = Rgba::from_rgb(20, 160, 90, 1.0);
         let (mut c, top) = column(vec![note(1, "Hi")]);
+        // Outside the loops: `magenta` evaluates the shipped settings, some
+        // milliseconds a call, which in them would be a quarter of its time.
+        let lines = [TimeLeft::Edge, TimeLeft::Rim].map(|look| {
+            [Drains::Start, Drains::Middle, Drains::End].map(|drains| magenta(look, drains))
+        });
         for hang in hangs(&c, top) {
-            for look in [TimeLeft::Edge, TimeLeft::Rim] {
+            for lines in lines {
+                let look = lines[0].look;
                 for spring in [1.0, 1.02, 1.05] {
                     c.sections[0].spring.value = spring;
-                    for drains in [Drains::Start, Drains::Middle, Drains::End] {
-                        c.look.time_left = magenta(look, drains);
-                        for scale in [1.0, 1.25] {
-                            for share in [0.999, 0.985, 0.97, 0.5] {
+                    for scale in [1.0, 1.25] {
+                        for share in [0.999, 0.985, 0.97, 0.5] {
+                            // Without its line, the card is the same however
+                            // the line would drain, so it is drawn once for
+                            // all three.
+                            c.look.time_left = lines[0];
+                            c.look.time_left.show = false;
+                            let (without, _) = drawn_at(&c, &hang, fill, share, scale);
+                            for line in lines {
+                                c.look.time_left = line;
+                                let drains = line.drains;
                                 let case = format!(
                                     "{:?}, free: {}, {look:?}, {spring}, {drains:?}, {share} at {scale}",
                                     hang.edge.side, hang.free
                                 );
                                 c.look.time_left.show = true;
                                 let (with, _) = drawn_at(&c, &hang, fill, share, scale);
-                                c.look.time_left.show = false;
-                                let (without, _) = drawn_at(&c, &hang, fill, share, scale);
                                 let changed = changed(&with, &without);
                                 // Bouncing out, the card's lower edge may lie
                                 // past the surface, which is as deep as the

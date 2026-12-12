@@ -94,6 +94,12 @@ jobs:
     if: ${{ !cancelled() && needs.version.result != 'failure' }}
     uses: ./.github/workflows/build.yml
 
+  test:
+    name: Test
+    needs: version
+    if: ${{ !cancelled() && needs.version.result != 'failure' }}
+    uses: ./.github/workflows/test.yml
+
   # Runs the packaged binary, so that the desktop tests check what a merge would
   # release and nothing is compiled twice.
   desktop:
@@ -137,8 +143,9 @@ jobs:
           mkdir -p target/release
           tar xzf dist/tonish-*.tar.gz --strip-components=1 -C target/release
 
+      # A test at a time per core: each has a sway of its own.
       - name: Run the desktop tests
-        run: uv run pytest -m "not local and not hardware"
+        run: uv run pytest -n auto -m "not local and not hardware"
 
       - name: Keep the screenshots of failures
         if: failure()

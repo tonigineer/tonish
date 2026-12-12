@@ -137,6 +137,10 @@ def test_at_a_scale_a_panel_meets_the_bar_without_a_seam(desktop, scale):
         ' widgets = { left = {}, center = { "clock" }, right = {} } }'
     )
     desktop.wait_for_panels()
+    # Below the shipped bar along the top, which tonish logs the change
+    # before it has moved: a click on the clock before the bar shows down
+    # the side lands on nothing.
+    desktop.wait_for_color((40, 300), SURFACE)
     desktop.click(20, 540, "BTN_LEFT")
     desktop.wait_for_log("popup grabbed")
     edge = round(45 * scale) * 2

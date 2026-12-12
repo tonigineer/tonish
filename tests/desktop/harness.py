@@ -512,19 +512,23 @@ class Desktop:
         assert "tonish: lost the connection to the compositor" in logged, logged
         assert not self.socket.exists(), "the socket file was left behind"
 
-    def _grim(self, *args):
+    def _grim(self, *args, box=None):
+        where = ["-g", "{},{} {}x{}".format(*box)] if box else ["-o", "HEADLESS-2"]
         return subprocess.run(
-            ["grim", "-o", "HEADLESS-2", *args],
+            ["grim", *where, *args],
             env=self.env,
             capture_output=True,
             check=False,
         ).stdout
 
-    def pixels(self, scale=1):
+    def pixels(self, scale=1, box=None):
         """Captured at scale 1, so that tests address pixels in logical
         coordinates, or at another, such as the monitor's 2, for what lies
-        between two logical pixels."""
-        ppm = self._grim("-s", str(scale), "-t", "ppm", "-")
+        between two logical pixels. `box`, as (x, y, width, height), captures
+        that part of the layout alone, addressed from its corner: grim takes
+        half a second to scale a whole monitor down to 1, against a few
+        milliseconds for a pixel, which comes out the same."""
+        ppm = self._grim("-s", str(scale), "-t", "ppm", "-", box=box)
         if not ppm.startswith(b"P6"):
             return Pixels(0, b"")
         _, rest = ppm.split(b"\n", 1)
@@ -533,7 +537,7 @@ class Desktop:
         return Pixels(int(size.split()[0]), rest)
 
     def at(self, x, y):
-        return self.pixels().at(x, y)
+        return self.pixels(box=(x, y, 1, 1)).at(0, 0)
 
     def open_window(self, color):
         """A terminal's window, filled with `color`, as (r, g, b), from foot
@@ -650,9 +654,11 @@ class Desktop:
         to another, such as an icon from the icon theme, which shows in
         some pixel there but no one pixel can be named."""
         x0, y0, x1, y1 = box
-        px = self.pixels()
+        px = self.pixels(box=(x0, y0, x1 - x0, y1 - y0))
         return all(
-            near(px.at(x, y), color) for y in range(y0, y1) for x in range(x0, x1)
+            near(px.at(x - x0, y - y0), color)
+            for y in range(y0, y1)
+            for x in range(x0, x1)
         )
 
     def drew_lines(self, surface=None, on=None, gpu_thread=False, text=None):
@@ -682,10 +688,11 @@ class Desktop:
         return stamps[-1] - stamps[0] if stamps else 0.0
 
     def still(self, surface="popup"):
-        """Whether the surface draws nothing for 0.3 s, longer than any pause
-        between two of its frames."""
+        """Whether the surface draws nothing for 0.5 s, longer than any pause
+        between two of its frames: with four tests at once on four cores, a
+        panel opening paused 0.315 s between two."""
         before = self.draws(surface)
-        time.sleep(0.3)
+        time.sleep(0.5)
         return self.draws(surface) == before
 
     def wait_until_still(self, surface="popup", seconds=3.0):

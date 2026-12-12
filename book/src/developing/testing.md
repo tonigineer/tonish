@@ -62,7 +62,7 @@ The fixture is a `Desktop` from `harness.py`, with what tests need to look at to
 - `pixels()` for a screenshot, whose `at(x, y)` gives a pixel, so that a test that reads several points takes a single screenshot, and `at(x, y)` on the desktop for one pixel;
 - `wait_for_color(point, color)` to wait until a pixel shows a colour, `assert_color(point, color)` to check it at once, and `present=False` on either for a colour that must not show; a failure names the pixel it saw. `SURFACE` and `PRIMARY` are the built-in theme's colours;
 - `logged()` for tonish's log, which has the engine at debug level, `wait_for_log(text)` to wait for a line in it, or with `count` for exactly that many, and `assert_not_logged(text, seconds)` to check that none comes;
-- `drew_lines()` for the draws in the log and `draws()` for their number, of every surface or of one, such as `draws("0")` for the bar, and `still()` for whether a surface, the popup unless another is named, draws nothing for 0.3 s, longer than any pause between two of its frames, with `wait_until_still()` to wait until it does;
+- `drew_lines()` for the draws in the log and `draws()` for their number, of every surface or of one, such as `draws("0")` for the bar, and `still()` for whether a surface, the popup unless another is named, draws nothing for 0.5 s, longer than any pause between two of its frames, with `wait_until_still()` to wait until it does;
 - `configure(text)` to write the settings and wait until tonish has read them;
 - `hide_hud()` to hide the figures in the corner, which change with every run, for a test of how panels look;
 - `open_settings()` to open the settings' window with a right-click on the bar and wait until it is ready for a click or a key, with the GPU only once the GPU has started or failed: a window opened before moves to the GPU in a frame that can come long after it looked still;
@@ -126,5 +126,6 @@ A pull request into `main` runs these jobs. The others wait for "Version raised"
 |---|---|
 | Version raised | The version is newer than on `main`, except for branches named `fix/*`. |
 | Lint | Formatting, clippy and ruff, and that the API documentation and this book build. |
-| Build | That `Cargo.lock` is up to date, the tests, then the release build, packaged as it would be released. |
-| Desktop | The general desktop tests, in an Arch Linux container with Mesa, a monospace font and foot, with the packaged binary. When they fail, the screenshots are kept as the `desktop-screenshots` artifact. |
+| Test | That `Cargo.lock` is up to date, then the unit tests and the doctests. |
+| Build | The release build, packaged as it would be released. |
+| Desktop | The general desktop tests, in an Arch Linux container with Mesa, a monospace font and foot, with the packaged binary, a test at a time on each core. It starts once Build has packaged the binary, while Test may still run. When they fail, the screenshots are kept as the `desktop-screenshots` artifact. |

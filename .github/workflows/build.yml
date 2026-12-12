@@ -1,5 +1,7 @@
 # Pull requests and releases both call this, so that a pull request that
-# passes has built the very package its merge would release.
+# passes has built the very package its merge would release. The tests are
+# in test.yml, a workflow of their own, so that the desktop tests, which need
+# only the package, start while the unit tests still compile.
 name: Build
 
 on:
@@ -17,7 +19,7 @@ env:
 
 jobs:
   build:
-    name: Test and package
+    name: Package
     runs-on: ubuntu-latest
     steps:
       - name: Check out
@@ -26,25 +28,16 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Install just and nextest
+      - name: Install just
         uses: taiki-e/install-action@v2
         with:
-          tool: just,cargo-nextest
+          tool: just
 
       # A pull request can read the cache saved on main but not those of
       # other pull requests, so each release warms the cache for every pull
       # request opened after it.
       - name: Cache the build
         uses: Swatinem/rust-cache@v2
-
-      # Raising the version without `cargo update --workspace` (`just bump`
-      # does both) leaves Cargo.lock behind, and every command below would
-      # quietly rewrite it.
-      - name: Check Cargo.lock is up to date
-        run: cargo metadata --locked --format-version 1 > /dev/null
-
-      - name: Test
-        run: just test
 
       - name: Build
         run: cargo build --release --locked -p tonish
