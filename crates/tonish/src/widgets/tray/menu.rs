@@ -492,3 +492,133 @@ impl Tray {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::sni::entry;
+    use super::*;
+    use crate::config::Config;
+    use crate::icons::symbols::Symbols;
+    use crate::panel::Orientation;
+    use crate::widgets::Fit;
+
+    /// The tray with `config`'s settings, on a bar along the top.
+    fn tray(config: &Config) -> Tray {
+        let fit = Fit::new(Orientation::Horizontal, config.bar.thickness);
+        let symbols = Symbols::from_config(config);
+        Tray::new(&config.tray, &symbols, config.font.size, fit)
+    }
+
+    /// App "Chat"'s menu, opened from the bar, as read: a submenu, a
+    /// separator, an entry it disabled, and Quit.
+    fn chat_s_menu(tray: &Tray) -> Open {
+        let mut recent = entry(1, "Recent");
+        recent.children = vec![entry(11, "a.txt"), entry(12, "b.txt")];
+        let mut line = entry(2, "");
+        line.separator = true;
+        let mut away = entry(3, "Away");
+        away.enabled = false;
+        Open {
+            key: "org.example.Chat/StatusNotifierItem".into(),
+            title: "Chat".into(),
+            along: 0.0,
+            in_grid: false,
+            asks: true,
+            entries: vec![recent, line, away, entry(4, "Quit")],
+            read: Some(0),
+            path: Vec::new(),
+            room: tray.menu,
+        }
+    }
+
+    /// The middle of `row` on the panel whose top left is at the origin.
+    fn on(tray: &Tray, o: &Open, row: Row) -> Point {
+        let (_, top, h) = (o.rows().into_iter())
+            .find(|&(r, ..)| r == row)
+            .unwrap_or_else(|| panic!("{row:?} in {:?}", o.rows()));
+        Point::new(tray.g(o.room.width / 2.0), tray.g(top + h / 2.0))
+    }
+
+    const P0: Point = Point { x: 0.0, y: 0.0 };
+
+    /// A submenu opens in the menu's place, under a heading that leads
+    /// back, which the menu itself, opened from the bar, has none of.
+    #[test]
+    fn a_submenu_opens_in_the_menu_s_place_and_its_heading_leads_back() {
+        let tray = tray(&Config::default());
+        let mut o = chat_s_menu(&tray);
+        assert!(!o.rows().iter().any(|&(r, ..)| r == Row::Head));
+        let recent = on(&tray, &o, Row::Entry(0));
+        assert_eq!(tray.press_menu(&mut o, recent, P0), Pressed::Redraw);
+        assert_eq!(o.path, [0]);
+        let labels: Vec<_> = o.shown().iter().map(|e| e.label.as_str()).collect();
+        assert_eq!(labels, ["a.txt", "b.txt"]);
+        assert_eq!(o.submenu().map(|e| e.id), Some(1));
+        assert!(tray.menu_pressable(&o, on(&tray, &o, Row::Head), P0));
+        let head = on(&tray, &o, Row::Head);
+        assert_eq!(tray.press_menu(&mut o, head, P0), Pressed::Redraw);
+        assert!(o.path.is_empty());
+    }
+
+    /// A click on an entry chooses it and closes the menu; on a separator
+    /// or an entry the app disabled, it does nothing, and the pointer over
+    /// them shows nothing to press.
+    #[test]
+    fn a_click_chooses_an_entry_but_not_a_separator_or_a_disabled_one() {
+        let tray = tray(&Config::default());
+        let mut o = chat_s_menu(&tray);
+        for i in [1, 2] {
+            let at = on(&tray, &o, Row::Entry(i));
+            assert!(!tray.menu_pressable(&o, at, P0), "entry {i}");
+            assert_eq!(
+                tray.press_menu(&mut o, at, P0),
+                Pressed::Nothing,
+                "entry {i}"
+            );
+        }
+        let quit = on(&tray, &o, Row::Entry(3));
+        assert!(tray.menu_pressable(&o, quit, P0));
+        assert_eq!(tray.press_menu(&mut o, quit, P0), Pressed::Close);
+        let beside = Point::new(tray.g(o.room.width) + 1.0, quit.y);
+        assert_eq!(tray.press_menu(&mut o, beside, P0), Pressed::Nothing);
+    }
+
+    /// The switch at the menu's top puts an app on the bar under the
+    /// chevron, after those there, and one under the chevron back on the
+    /// bar, through `tray.overflow.apps`, and closes the menu.
+    #[test]
+    fn the_switch_moves_the_app_between_the_bar_and_the_chevron() {
+        let mut config = Config::default();
+        config.tray.overflow.apps = vec!["Steam".into()];
+        let tray = tray(&config);
+        let apps = |names: &[&str]| {
+            let names = names.iter().map(|n| (*n).to_owned()).collect();
+            Pressed::ChangeAndClose(vec![("tray.overflow.apps", Value::List(names))])
+        };
+        let mut o = chat_s_menu(&tray);
+        let switch = on(&tray, &o, Row::Keep);
+        assert_eq!(
+            tray.press_menu(&mut o, switch, P0),
+            apps(&["Steam", "Chat"])
+        );
+        o.title = "Steam".into();
+        assert_eq!(tray.press_menu(&mut o, switch, P0), apps(&[]));
+    }
+
+    #[test]
+    fn an_entry_that_quits_its_app_is_known_by_its_label() {
+        for label in [
+            "Quit",
+            " quit ",
+            "Quit Vesktop",
+            "Exit",
+            "Beenden",
+            "Close app",
+        ] {
+            assert!(quits(label), "{label:?}");
+        }
+        for label in ["Quitter", "Exited", "Close", "Open", ""] {
+            assert!(!quits(label), "{label:?}");
+        }
+    }
+}

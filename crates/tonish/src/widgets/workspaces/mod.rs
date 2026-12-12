@@ -4,6 +4,8 @@
 //! all with the windows on each.
 
 mod panel;
+#[cfg(test)]
+mod tests;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;

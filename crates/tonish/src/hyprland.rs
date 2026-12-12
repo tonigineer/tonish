@@ -1085,10 +1085,11 @@ fn keywords(values: &[(&str, Value)]) -> String {
 static ANSWERING: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// Hyprland's request socket as the tests' Hyprland, which answers on a
-/// thread while it lives: `j/getoption` with its options, and `eval` as a
-/// Lua config does and a batch of `keyword`s as a classic one does, each
-/// `ok` but for the options it refuses. A classic config's keywords set its
-/// options, which an `eval`'s don't, as reading Lua is beyond it.
+/// thread while it lives: `j/getoption` with its options, and `eval` and a
+/// dispatch as a Lua config does and a batch of `keyword`s and a dispatch
+/// as a classic one does, each `ok` but for what it refuses. A classic
+/// config's keywords set its options, which an `eval`'s don't, as reading
+/// Lua is beyond it.
 #[cfg(test)]
 pub(crate) struct Answering {
     _folder: crate::testing::Folder,
@@ -1148,7 +1149,8 @@ impl Answering {
         lock(&self.answers).set(name, value);
     }
 
-    /// Refuses every request that names option `name`.
+    /// Refuses every request that names `name`, an option or what a
+    /// dispatch acts on.
     pub(crate) fn refuse(&self, name: &str) {
         lock(&self.answers).refuses.push(name.to_owned());
     }
@@ -1170,6 +1172,9 @@ impl Drop for Answering {
 impl Answers {
     fn answer(&mut self, request: &str) -> String {
         self.asked.push(request.to_owned());
+        if let Some(dispatch) = request.strip_prefix("dispatch ") {
+            return self.check(dispatch.starts_with("hl.") == self.lua, request);
+        }
         if let Some(name) = request.strip_prefix("j/getoption ") {
             let Some(&(_, value)) = self.options.iter().find(|(n, _)| n == name) else {
                 return "no such option".into();
@@ -1201,8 +1206,8 @@ impl Answers {
         each.join("\n\n\n")
     }
 
-    /// `ok` where Hyprland `takes` the request's form, and it names none of
-    /// the options refused.
+    /// `ok` where Hyprland `takes` the request's form, and it names nothing
+    /// refused.
     fn check(&self, takes: bool, request: &str) -> String {
         if !takes {
             return "unknown request".into();
