@@ -1,10 +1,11 @@
 """A stand-in for an app with an icon in the tray, which test_tray.py runs on
 the desktop's own session bus. Its StatusNotifierItem gives no title, as
-Electron's give none, and its icon as pixels of its own, magenta at 16 and
-broken at 32, which an icon's largest size is picked from. Its menu has its
+Electron's give none, and its icon as pixels of its own: magenta at 16, and at
+32 too few bytes for that size, so that the bar shows it only where tonish
+passes the broken size over for the largest whole one. Its menu has its
 entries only after AboutToShow, as many apps fill theirs in only then. It
-registers with the watcher by its bus name, and writes what it was asked,
-a line each, to the file its argument names, which it makes once it has
+registers with the watcher by its bus name, and writes what it was asked, a
+line each, to the file its argument names, which it makes once it has
 registered.
 
 It needs PyGObject, which the system's Python has and uv's has not:

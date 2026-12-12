@@ -15,7 +15,8 @@ pytestmark = pytest.mark.skipif(
 WATCHER = "org.kde.StatusNotifierWatcher"
 TRAY = 'return { widgets = { left = {}, center = {}, right = { "tray", "clock" } } }'
 NO_TRAY = 'return { widgets = { left = {}, center = {}, right = { "clock" } } }'
-# The apps' own icons, rather than the logos the icon set has for some.
+# The apps' own icons, so that the stand-in's magenta shows rather than a
+# letter on a tile, which it would get for want of a logo.
 OWN_ICONS = """return { tray = { app_icons = TrayLook.Own },
     widgets = { left = {}, center = {}, right = { "tray", "clock" } } }"""
 STAND_IN = Path(__file__).resolve().parent / "tray_app.py"

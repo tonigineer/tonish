@@ -15,9 +15,10 @@ use crate::hyprland::{Answering, Client, Monitor, Workspace};
 use crate::testing::until;
 
 /// DP-1, which has the focus, showing workspace `shown` of its 4, 7 and 9,
-/// and DP-3 showing 2 of its 1 and 2, listed by id rather than by monitor;
-/// special workspace "scratchpad" with a window, shown over monitor `over`
-/// where one is given; and "notes", which only Hyprland's rules name.
+/// and DP-3 showing 2 of its 1 and 2, all listed by id rather than by
+/// monitor; special workspace "scratchpad" with a window, shown over
+/// monitor `over` where one is given; and "notes", which only Hyprland's
+/// rules name.
 fn desktop(shown: i64, over: Option<&str>) -> Desktop {
     let monitor = |id: i64, name: &str, focused: bool, workspace: i64| Monitor {
         id,
@@ -129,10 +130,10 @@ fn shown(w: &Workspaces) -> String {
     w.show(&Zoned::now())
 }
 
-/// Its own monitor's, as they ship; every monitor's in the order Hyprland
-/// lists the monitors, rather than by id; and the focused monitor's on a
-/// bar whose monitor Hyprland doesn't list. The one in use on the focused
-/// monitor is the one in brackets.
+/// Its own monitor's, as they ship; every monitor's, in the order Hyprland
+/// lists the monitors rather than by the workspaces' ids; and the focused
+/// monitor's on a bar whose monitor Hyprland doesn't list. The one in use
+/// on the focused monitor is the one in brackets.
 #[test]
 fn a_bar_shows_its_monitor_s_workspaces_or_every_monitor_s_in_their_order() {
     hyprland::stand_in(desktop(7, None));
@@ -144,9 +145,10 @@ fn a_bar_shows_its_monitor_s_workspaces_or_every_monitor_s_in_their_order() {
     assert_eq!(shown(&widget("DP-3", all)), "4 [7] 9 1 2 scratchpad");
 }
 
-/// One with a window, or that shows, in brackets; one empty and hidden,
-/// which Hyprland lists only while it shows, where `empty` asks for the
-/// ones its rules name; all by their names without "special:".
+/// One with a window or that shows is on the bar, in brackets while it
+/// shows; one empty and hidden, which Hyprland lists only while it shows,
+/// only where `empty` asks for those its rules name; each by its name
+/// without "special:".
 #[test]
 fn special_workspaces_show_with_a_window_and_empty_ones_where_the_settings_ask() {
     hyprland::stand_in(desktop(7, Some("DP-1")));
@@ -188,8 +190,9 @@ fn a_click_on_a_workspace_goes_to_it_and_one_on_a_chip_shows_or_hides_its_specia
 }
 
 /// The middle button opens the panel wherever it is pressed; the right
-/// button, and a click between the marks and past them, do as they do on
-/// any widget, which opens its panel or the settings.
+/// button, and a click past the marks, do as they do on any widget, which
+/// opens its panel or the settings. A click between two marks goes to the
+/// nearer, as each reaches halfway to the next.
 #[test]
 fn a_middle_click_opens_the_panel_and_other_clicks_off_the_marks_do_the_usual() {
     hyprland::stand_in(desktop(7, None));
@@ -256,9 +259,9 @@ fn the_wheel_steps_through_the_bar_s_monitor_s_workspaces_and_stops_at_either_en
     assert_eq!(asked(&hyprland, 3), [went(9), went(4), went(1)]);
 }
 
-/// Every value that `one_of!` in `config/widgets.rs` lets each setting
-/// take, rather than one that falls through to the look a misspelt name in
-/// [`Workspaces::new`] would give it.
+/// Each value that `one_of!` in `config/widgets.rs` lets a setting take: a
+/// name misspelt in [`Workspaces::new`] would fall through to its `_` arm,
+/// and give the look another value gives.
 #[test]
 fn each_value_of_the_settings_gives_a_look_of_its_own() {
     fn distinct<T: PartialEq + std::fmt::Debug>(values: &[&str], each: impl Fn(&str) -> T) {

@@ -116,9 +116,9 @@ jobs:
       # sway brings no app, and a test needs a window to make fullscreen.
       # PyGObject, because the stand-ins for xdg-desktop-portal,
       # power-profiles-daemon and an app in the tray need it, and without it
-      # test_chooser.py, test_powermode.py and the tray's app test skip. The
-      # stand-ins run in the system's Python, which pacman's package reaches,
-      # and not in uv's environment, which can't see it.
+      # test_chooser.py, test_powermode.py and test_tray.py's test of an app
+      # skip. The stand-ins run in the system's Python, where pacman installs
+      # it, rather than in uv's environment, which can't see it.
       - name: Install sway, grim, Mesa, a font, foot, Python, PyGObject and uv
         run: pacman -Syu --noconfirm --needed sway grim mesa ttf-dejavu foot python python-gobject uv > /dev/null
 

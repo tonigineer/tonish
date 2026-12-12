@@ -1623,7 +1623,9 @@ impl Widget for Workspaces {
     }
 
     /// A click goes to the workspace under it, or shows or hides the
-    /// special one; a middle click opens the panel anywhere on it.
+    /// special one; on the one chip, it hides the one that shows, or opens
+    /// the panel to pick one from while none does. A middle click opens the
+    /// panel anywhere on it.
     fn press_bar(&self, along: f32, button: Button) -> BarPress {
         match button {
             Button::Middle => return BarPress::Panel,
