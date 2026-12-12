@@ -125,4 +125,4 @@ A pull request into `main` runs these jobs. The others wait for "Version raised"
 | Version raised | The version is newer than on `main`, except for branches named `fix/*`. |
 | Lint | Formatting, clippy and ruff, and that the API documentation and this book build. |
 | Build | That `Cargo.lock` is up to date, the tests, then the release build, packaged as it would be released. |
-| Desktop | The general desktop tests, in an Arch Linux container with Mesa, a monospace font and foot, with the packaged binary. When they fail, the screenshots are kept as the `desktop-screenshots` artifact. |
+| Desktop | The general desktop tests, in an Arch Linux container with Mesa, a monospace font, foot and the system's Python with PyGObject, with the packaged binary. When they fail, the screenshots are kept as the `desktop-screenshots` artifact. |
