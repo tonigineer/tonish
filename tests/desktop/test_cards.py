@@ -25,8 +25,19 @@ CLOSING = (
 )
 
 
-def opened(desktop, settings=CLOCK, clock=ON_CLOCK, inside=INSIDE):
+def opened(desktop, settings=CLOCK, clock=ON_CLOCK, inside=INSIDE, moved=None):
+    """`moved`, for settings that move the bar, is a point on the shipped
+    bar that the new one leaves bare, and a point on the new bar clear of
+    its widgets. tonish logs the change before the bar has taken its new
+    place, which may be a surface made anew that shows only once its first
+    frame is drawn: a click until then lands on the shipped bar, or on
+    nothing, and the pointer left resting on the clock brings up its hover
+    instead."""
     desktop.configure(settings)
+    if moved:
+        bare, bar = moved
+        desktop.wait_for_color(bare, SURFACE, present=False)
+        desktop.wait_for_color(bar, SURFACE)
     desktop.click(*clock, "BTN_LEFT")
     desktop.wait_for_color(inside, SURFACE)
     # The keyboard and the clicks outside, a frame after it shows.
@@ -38,6 +49,10 @@ def pull_off(desktop):
 
 
 def put_back(desktop):
+    # From where the card rests: its colour shows at the point it is pulled
+    # to while it still springs into place, and a press there before it
+    # rests can miss it.
+    desktop.wait_until_still()
     desktop.drag([(960, 450), (960, 250), (960, 60)], seconds=0.6)
 
 
@@ -133,7 +148,11 @@ def test_a_hover_casts_its_shadow(desktop):
 
 # A bar from 860 to 1060, with the clock at its start, 30 in, and too short
 # for the clock's panel, which it becomes, from 740 to 1180 and 295 deep.
+# BESIDE_SHORT, left of it, is bare once the short bar shows, and on the
+# shipped bar clear of its widgets, as the settings window's tests count on
+# where they right-click.
 ON_SHORT_CLOCK = (860 + 30, 22)
+BESIDE_SHORT = (800, 20)
 
 
 @pytest.mark.parametrize("gap", [0, 8])
@@ -145,6 +164,7 @@ def test_a_panel_takes_the_place_of_a_bar_shorter_than_it(desktop, gap):
         'return { widgets = { left = { "clock" }, center = {}, right = {} },'
         f" bar = {{ length = 200, gap = {gap} }} }}",
         ON_SHORT_CLOCK,
+        moved=(BESIDE_SHORT, (1040, gap + 22)),
     )
     desktop.wait_until_still()
     x, y = INSIDE
@@ -174,6 +194,7 @@ def test_a_short_bar_and_its_panel_are_one_shape_inside_one_line(desktop):
         " frame = { width = 0, inverse_radius = 33 } }",
         (ON_SHORT_CLOCK[0], 17),
         (740 + EMPTY[0], 38 + EMPTY[1]),
+        (BESIDE_SHORT, (1000, 17)),
     )
     desktop.wait_until_still()
     # Where the bar's line ran along its bottom, outside its 35, from 34.5
@@ -212,7 +233,7 @@ POCKET = ((12, 12), (30, 18), (50, 10), (68, 24))
 
 @pytest.mark.local
 def test_a_panel_docked_beside_a_short_bar_leaves_no_pocket(desktop):
-    opened(desktop, SHORT_BAR, (110, 14), (100, 250))
+    opened(desktop, SHORT_BAR, (110, 14), (100, 250), (POCKET[1], (1000, 17)))
     for point in POCKET:
         desktop.wait_for_color(point, SURFACE)
 
@@ -233,28 +254,31 @@ ISLAND = (
 )
 ON_SYSTEM = (1054, 22)
 IN_ISLAND = (740 + EMPTY[0], 8 + EMPTY[1])
+# For `opened`: left of the bar, on the shipped one's plain surface, and the
+# bar's middle, between the clock and the system's figures.
+ISLAND_MOVED = ((700, 20), (960, 30))
 MEMORY = (1060, 14, 1120, 24)
 
 
 def test_on_a_bar_shorter_than_a_panel_the_bar_becomes_the_panel(desktop):
     """The system's panel draws as its readings come, so it is never still:
     each pixel is waited for, until the panel has settled."""
-    opened(desktop, ISLAND, ON_SYSTEM, IN_ISLAND)
+    opened(desktop, ISLAND, ON_SYSTEM, IN_ISLAND, ISLAND_MOVED)
     # Down to 254, which hung from the bar's edge would be 290.
     desktop.wait_for_color((960, 250), SURFACE)
     desktop.wait_for_color((960, 262), SURFACE, present=False)
     # Beside the bar's ends, where the frame's top runs, and down its sides.
     for y in (20, 40, 100):
-        desktop.assert_color((744, y), SURFACE)
-        desktop.assert_color((1176, y), SURFACE)
-    desktop.assert_color((736, 100), SURFACE, present=False)
-    desktop.assert_color((1184, 100), SURFACE, present=False)
+        desktop.wait_for_color((744, y), SURFACE)
+        desktop.wait_for_color((1176, y), SURFACE)
+    desktop.wait_for_color((736, 100), SURFACE, present=False)
+    desktop.wait_for_color((1184, 100), SURFACE, present=False)
 
 
 def test_the_widgets_come_back_when_the_island_closes(desktop):
     """What the bar holds is gone while the island is open, under the empty
     part of the panel's top, and there again once the island has folded."""
-    opened(desktop, ISLAND, ON_SYSTEM, IN_ISLAND)
+    opened(desktop, ISLAND, ON_SYSTEM, IN_ISLAND, ISLAND_MOVED)
     assert wait_for(lambda: desktop.covered(MEMORY, SURFACE)), "the memory's figure"
     desktop.key("Escape")
     desktop.wait_for_log("popup closed", seconds=5)
@@ -318,9 +342,9 @@ IN_NET = (1480 + 10, 44 + 150)
 
 def test_a_click_on_another_widget_moves_the_open_panel_there(desktops, monkeypatch):
     """On sway, the press reaches the bar's own surface while the popup
-    keeps the grab, which the card goes on holding. A screenshot takes a
-    third of a second here, as long as the move, so the move is told by
-    its log line rather than caught on its way."""
+    keeps the grab, which the card goes on holding. The move is told by
+    its log line rather than caught on its way, which would tie the test to
+    how long the move takes."""
     monkeypatch.setenv("TONISH_LOG", "engine=debug,tonish::shell::place=debug,info")
     desktop = desktops()
     opened(desktop, CLOCK_AND_NET)

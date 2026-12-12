@@ -13,13 +13,17 @@ from harness import wait_for
 
 def drawn(desktop):
     """Waits for two equal screenshots in a row as well, because the
-    compositor shows a frame some time after tonish logs that it drew it."""
+    compositor shows a frame some time after tonish logs that it drew it.
+    At the monitors' own scale of 2, which grim takes in under a tenth of a
+    second: scaled down to 1, a screenshot takes up to half a second under
+    load, and two in a row rarely fall between two redraws of the corner's
+    figures, which redraw twice a second."""
     desktop.wait_for_panels()
     assert wait_for(lambda: desktop.draws() >= 2), "the panels were never drawn"
-    shots = [desktop.pixels()]
+    shots = [desktop.pixels(scale=2)]
 
     def settled():
-        shots.append(desktop.pixels())
+        shots.append(desktop.pixels(scale=2))
         return shots[-1] == shots[-2]
 
     assert wait_for(settled), "the screen keeps changing"
@@ -62,7 +66,7 @@ def test_the_gpu_draws_the_panels_as_the_cpu_does(desktops):
     got = drawn(gpu)
     assert len(got) == len(want), "the screenshots differ in size"
     # Rounding in the blending, which the renderer's own test bounds by 2
-    # per channel before grim scales the screenshot.
+    # per channel.
     worst = max((abs(a - b) for a, b in zip(want, got, strict=True)), default=0)
     assert worst <= 2, f"a channel differs by {worst} between the CPU and the GPU"
 

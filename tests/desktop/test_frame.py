@@ -110,6 +110,11 @@ def test_a_card_pulled_off_the_bar_docks_to_the_frame_s_side_pinned(desktop):
         'return { frame = { width = 8, color = "#ff1318" },'
         ' widgets = { left = {}, center = { "clock" }, right = {} } }'
     )
+    # The bar keeps its place but is made anew behind the frame's pieces,
+    # and tonish logs the change before its first frame shows: a click
+    # until then lands on nothing. The shipped bar has a widget's ink at
+    # its end, where this one is bare.
+    desktop.wait_for_color((1880, 20), SURFACE)
     desktop.click(960, 20, "BTN_LEFT")
     desktop.wait_for_log("popup grabbed")
     # The clock's panel, 440 by 295, from 740: off the bar by the grip, 9
@@ -119,6 +124,9 @@ def test_a_card_pulled_off_the_bar_docks_to_the_frame_s_side_pinned(desktop):
     # card.
     desktop.drag([(960, 53), (960, 250), (960, 450)], seconds=0.6)
     desktop.wait_for_color((740 + 10, 441 + 200), SURFACE)
+    # Its colour shows there while it still springs into place, and a press
+    # before it rests can miss it.
+    desktop.wait_until_still()
     desktop.drag([(960, 450), (600, 470), (8 + 220 + 30, 500)], seconds=0.8)
 
     # Docked, from the frame's side at 8 to 448, and from 491 to 838; let
