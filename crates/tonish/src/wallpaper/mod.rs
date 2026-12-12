@@ -392,8 +392,8 @@ fn work() {
                 }
             }
         }
-        // Work for a window closed meanwhile was let go of on this thread,
-        // whose memory glibc keeps in this thread's arena.
+        // Work for a window closed meanwhile was let go of here, after the
+        // trim of `forget`, and glibc keeps what it freed until the next.
         if state().wanted.is_none() {
             engine::trim();
         }

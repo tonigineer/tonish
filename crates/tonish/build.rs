@@ -5,9 +5,14 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn main() {
+    // `git status` otherwise rewrites the index as it refreshes it, which
+    // the list at the end watches: the next cargo command, such as the
+    // doctests' after the unit tests, would run this again and build the
+    // whole crate once more for the new time.
     let git = |args: &[&str]| {
         Command::new("git")
             .args(args)
+            .env("GIT_OPTIONAL_LOCKS", "0")
             .output()
             .ok()
             .filter(|o| o.status.success())

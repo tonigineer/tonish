@@ -7,8 +7,8 @@
 //! faces in use, and each once, by the file fontconfig names for it. Those
 //! the settings name stay until a change of the settings after which
 //! nothing asks for them. The face the list of fonts' line shows stays
-//! only while it shows it. What goes is freed on a thread, then trimmed,
-//! since glibc keeps freed memory for itself until a trim.
+//! only while it shows it. What goes is trimmed as it is freed, since
+//! glibc keeps freed memory for itself until a trim.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;

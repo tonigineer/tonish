@@ -105,6 +105,22 @@ pub(super) fn pretend(items: Vec<Item>) {
     PRETENDED.set(Some(items));
 }
 
+/// Entry `id` of a menu, enabled, and neither a separator, a check nor a
+/// submenu, for the tests to build menus from.
+#[cfg(test)]
+pub(super) fn entry(id: i32, label: &str) -> Entry {
+    Entry {
+        id,
+        label: label.into(),
+        enabled: true,
+        separator: false,
+        checked: None,
+        radio: false,
+        icon: String::new(),
+        children: Vec::new(),
+    }
+}
+
 /// The items as last read.
 pub(super) fn items() -> Vec<Item> {
     #[cfg(test)]
@@ -645,19 +661,6 @@ mod tests {
     use crate::panel::Orientation;
     use crate::widgets::{BarPress, Fit, Widget};
 
-    fn entry(label: &str) -> Entry {
-        Entry {
-            id: 1,
-            label: label.into(),
-            enabled: true,
-            separator: false,
-            checked: None,
-            radio: false,
-            icon: String::new(),
-            children: Vec::new(),
-        }
-    }
-
     /// No thread serves the tray here, so a press that called the app
     /// itself would find nobody to ask, and open nothing.
     #[test]
@@ -682,8 +685,134 @@ mod tests {
             _ => None,
         };
         assert_eq!(open(), Some((None, Vec::new())), "asking the app");
-        keep_menu(key.into(), Ok(vec![entry("Quit")]));
+        keep_menu(key.into(), Ok(vec![entry(1, "Quit")]));
         tray.panel_size();
-        assert_eq!(open(), Some((Some(0), vec![entry("Quit")])));
+        assert_eq!(open(), Some((Some(0), vec![entry(1, "Quit")])));
+    }
+
+    /// A node of a menu's layout, as an app gives one in its reply to
+    /// GetLayout: its id, its properties, and its children, each child in a
+    /// variant.
+    fn node_of<'a>(
+        id: i32,
+        props: &[(&'a str, zbus::zvariant::Value<'a>)],
+        children: Vec<zbus::zvariant::Value<'a>>,
+    ) -> zbus::zvariant::Value<'a> {
+        use std::collections::HashMap;
+        let props: HashMap<&str, zbus::zvariant::Value> = props.iter().cloned().collect();
+        zbus::zvariant::Structure::from((id, props, children)).into()
+    }
+
+    /// The entries of a menu whose root holds `children`, read from the
+    /// bytes of a GetLayout reply, as [`menu`] reads them.
+    fn read(children: Vec<zbus::zvariant::Value<'_>>) -> Vec<Entry> {
+        use zbus::zvariant::serialized::Context;
+        use zbus::zvariant::{LE, OwnedValue, to_bytes};
+        let props = [("children-display", zbus::zvariant::Value::from("submenu"))];
+        let root = (0i32, std::collections::HashMap::from(props), children);
+        let bytes = to_bytes(Context::new_dbus(LE, 0), &(3u32, root)).unwrap();
+        type Root = (
+            i32,
+            std::collections::HashMap<String, OwnedValue>,
+            Vec<OwnedValue>,
+        );
+        let ((_, (_, _, children)), _): ((u32, Root), usize) = bytes.deserialize().unwrap();
+        children.iter().filter_map(|c| node(c)).collect()
+    }
+
+    /// "_" marks the key to press, which the label leaves out, and "__"
+    /// stands for an underscore; an entry is enabled unless it says not.
+    #[test]
+    fn a_menu_entry_s_label_drops_its_key_s_mark_but_keeps_a_doubled_underscore() {
+        let entries = read(vec![
+            node_of(1, &[("label", "_Open snake__case.txt".into())], vec![]),
+            node_of(
+                2,
+                &[("label", "Quit".into()), ("enabled", false.into())],
+                vec![],
+            ),
+        ]);
+        let open = entry(1, "Open snake_case.txt");
+        let mut quit = entry(2, "Quit");
+        quit.enabled = false;
+        assert_eq!(entries, vec![open, quit]);
+    }
+
+    /// A check's or a radio's state is 1 for on; an entry of neither kind
+    /// has none, even where it sends a state, as some apps do for every one.
+    #[test]
+    fn a_check_or_a_radio_entry_reads_its_state_and_others_have_none() {
+        let toggle = |id: i32, kind: &'static str, state: i32| {
+            let props = [
+                ("label", "Mute".into()),
+                ("toggle-type", kind.into()),
+                ("toggle-state", state.into()),
+            ];
+            node_of(id, &props, vec![])
+        };
+        let entries = read(vec![
+            toggle(1, "checkmark", 1),
+            toggle(2, "checkmark", 0),
+            toggle(3, "radio", 1),
+            toggle(4, "", 1),
+        ]);
+        let kinds: Vec<_> = entries.iter().map(|e| (e.id, e.checked, e.radio)).collect();
+        let expected = [
+            (1, Some(true), false),
+            (2, Some(false), false),
+            (3, Some(true), true),
+            (4, None, false),
+        ];
+        assert_eq!(kinds, expected);
+    }
+
+    /// A hidden entry is left out with its submenu; a shown one keeps its
+    /// own, a separator says it is one, and an icon is named for the theme.
+    #[test]
+    fn hidden_entries_are_left_out_and_submenus_and_separators_are_read() {
+        let entries = read(vec![
+            node_of(
+                1,
+                &[
+                    ("label", "Recent".into()),
+                    ("icon-name", "document-open-recent".into()),
+                ],
+                vec![node_of(5, &[("label", "a.txt".into())], vec![])],
+            ),
+            node_of(2, &[("type", "separator".into())], vec![]),
+            node_of(
+                3,
+                &[("label", "Debug".into()), ("visible", false.into())],
+                vec![node_of(6, &[("label", "Logs".into())], vec![])],
+            ),
+        ]);
+        let ids: Vec<i32> = entries.iter().map(|e| e.id).collect();
+        assert_eq!(ids, [1, 2]);
+        assert_eq!(entries[0].icon, "document-open-recent");
+        assert_eq!(entries[0].children.len(), 1);
+        assert_eq!(entries[0].children[0].label, "a.txt");
+        assert!(entries[1].separator && !entries[0].separator);
+    }
+
+    /// Items that give no title are named after their id, as Electron's
+    /// "vesktop_status_icon_1"; an id with a space is a name already.
+    #[test]
+    fn an_item_without_a_title_is_named_after_the_first_word_of_its_id() {
+        assert_eq!(named("vesktop_status_icon_1"), "Vesktop");
+        assert_eq!(named("chrome-status-icon"), "Chrome");
+        assert_eq!(named("_nm.applet"), "Nm");
+        assert_eq!(named("KeePassXC - Passwords"), "KeePassXC - Passwords");
+        assert_eq!(named(""), "");
+    }
+
+    /// Another bar's watcher may list an item by its bus name alone, which
+    /// is then at the protocol's usual path, or by its name and its path.
+    #[test]
+    fn an_item_listed_by_its_bus_name_alone_is_asked_at_the_usual_path() {
+        assert_eq!(split(":1.52"), (":1.52", "/StatusNotifierItem".into()));
+        let (name, path) =
+            split("org.kde.StatusNotifierItem-4242-1/org/ayatana/NotificationItem/nm");
+        assert_eq!(name, "org.kde.StatusNotifierItem-4242-1");
+        assert_eq!(path, "/org/ayatana/NotificationItem/nm");
     }
 }

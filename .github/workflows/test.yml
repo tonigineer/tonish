@@ -1,0 +1,46 @@
+# Pull requests and releases both call this, beside build.yml rather than
+# before it: a pull request's desktop tests start as soon as build.yml has
+# packaged the binary, and a release publishes only once both have passed.
+name: Test
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # As build.yml builds, so that the tests run the code it packages.
+  RUSTFLAGS: -C target-cpu=x86-64-v2
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install just and nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-nextest
+
+      # A pull request can read the cache saved on main but not those of
+      # other pull requests, so each release warms the cache for every pull
+      # request that runs after it.
+      - name: Cache the build
+        uses: Swatinem/rust-cache@v2
+
+      # Raising the version without `cargo update --workspace` (`just bump`
+      # does both) leaves Cargo.lock behind, and `just test` would quietly
+      # rewrite it rather than fail.
+      - name: Check Cargo.lock is up to date
+        run: cargo metadata --locked --format-version 1 > /dev/null
+
+      - name: Test
+        run: just test

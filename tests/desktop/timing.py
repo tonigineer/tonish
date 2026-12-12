@@ -13,23 +13,20 @@ import statistics
 import time
 from pathlib import Path
 
-from harness import Desktop, wait_for
+from harness import Desktop, in_seconds, wait_for
 
 # The bars' draws only: the figures in the corner draw on their own, a few
 # times a second, and their text on the CPU.
 DREW = re.compile(r"drew monitor=\S+ surface=0 .*? on=(\w+) took=(\S+) waited=(\S+)")
-MS = {"ns": 1e-6, "µs": 1e-3, "ms": 1.0, "s": 1e3}
-
-
-def ms(duration):
-    """A duration as Rust's Debug prints it, such as 84.171µs, in ms."""
-    number, unit = re.fullmatch(r"([\d.]+)(\D+)", duration).groups()
-    return float(number) * MS[unit]
 
 
 class Draw:
+    """`took` and `waited` in ms."""
+
     def __init__(self, on, took, waited):
-        self.on, self.took, self.waited = on, ms(took), ms(waited)
+        self.on = on
+        self.took = in_seconds(took) * 1e3
+        self.waited = in_seconds(waited) * 1e3
 
 
 def gpu_desktop(*args):

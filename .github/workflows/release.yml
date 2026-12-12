@@ -50,9 +50,15 @@ jobs:
     if: needs.version.outputs.new == 'true'
     uses: ./.github/workflows/build.yml
 
+  test:
+    name: Test
+    needs: version
+    if: needs.version.outputs.new == 'true'
+    uses: ./.github/workflows/test.yml
+
   publish:
     name: Publish
-    needs: [version, build]
+    needs: [version, build, test]
     runs-on: ubuntu-latest
     permissions:
       contents: write

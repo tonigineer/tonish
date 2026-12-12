@@ -94,6 +94,12 @@ jobs:
     if: ${{ !cancelled() && needs.version.result != 'failure' }}
     uses: ./.github/workflows/build.yml
 
+  test:
+    name: Test
+    needs: version
+    if: ${{ !cancelled() && needs.version.result != 'failure' }}
+    uses: ./.github/workflows/test.yml
+
   # Runs the packaged binary, so that the desktop tests check what a merge would
   # release and nothing is compiled twice.
   desktop:
@@ -105,8 +111,10 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: archlinux:latest
-      # grim's screenshots of a failure go through shared memory; the 64 MB
-      # a container gets by default is too little for two 4K monitors.
+      # sway draws each 4K monitor into 32 MB of shared memory, and grim
+      # takes every screenshot through it too: the 64 MB a container gets
+      # by default is about what one test's two monitors take alone, and the
+      # tests run side by side.
       options: --shm-size=1g
     steps:
       # Mesa by name, because its software renderer stands in for the GPU
@@ -115,8 +123,13 @@ jobs:
       # corner show text only with one, which a test checks. foot, because
       # sway brings no app, and a test needs a window to make fullscreen.
       # wl-clipboard, which tonish pastes with, and a test copies with.
-      - name: Install sway, grim, Mesa, a font, foot, wl-clipboard, Python and uv
-        run: pacman -Syu --noconfirm --needed sway grim mesa ttf-dejavu foot wl-clipboard python uv > /dev/null
+      # PyGObject, because the stand-ins for xdg-desktop-portal,
+      # power-profiles-daemon and an app in the tray need it, and without it
+      # test_chooser.py, test_powermode.py and test_tray.py's test of an app
+      # skip. The stand-ins run in the system's Python, where pacman installs
+      # it, rather than in uv's environment, which can't see it.
+      - name: Install sway, grim, Mesa, a font, foot, wl-clipboard, Python, PyGObject and uv
+        run: pacman -Syu --noconfirm --needed sway grim mesa ttf-dejavu foot wl-clipboard python python-gobject uv > /dev/null
 
       # sway carries cap_sys_nice; a container may not run a binary with a
       # capability.
@@ -138,8 +151,9 @@ jobs:
           mkdir -p target/release
           tar xzf dist/tonish-*.tar.gz --strip-components=1 -C target/release
 
+      # A test at a time per core: each has a sway of its own.
       - name: Run the desktop tests
-        run: uv run pytest -m "not local and not hardware"
+        run: uv run pytest -n auto -m "not local and not hardware"
 
       - name: Keep the screenshots of failures
         if: failure()
