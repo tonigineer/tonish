@@ -1,4 +1,4 @@
-//! The one video that plays: a libmpv core made at `play`, which plays the
+//! The one video that plays: a libmpv core made at [`play`], which plays the
 //! link through yt-dlp once the card can show the video, or can't, and a
 //! thread of its own that waits for mpv's events and turns them into the
 //! [`State`] the card draws. The card is drawn again only when what it
@@ -13,10 +13,10 @@
 //! tonish started again.
 //!
 //! A YouTube video loads through the answer resolved ahead where there is
-//! one, and without the login first, unless YouTube wants it from this
-//! machine lately (`ahead`, `login`). Where yt-dlp says it wants the login,
-//! the same core loads it again with it, before mpv tries the link on its
-//! own.
+//! one, and without the login first, unless YouTube asked this machine
+//! for it within [`login::HOUR`] ([`ahead`], [`login`]). Where yt-dlp says
+//! it wants the login, the same core loads it again with it, before mpv
+//! tries the link on its own.
 
 use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -153,6 +153,8 @@ pub(crate) struct Playing {
     pub sound_only: bool,
 }
 
+// ── The player ───────────────────────────────────────────────────────────────
+
 /// The player's core while one plays.
 struct Player {
     id: InlayId,
@@ -219,13 +221,16 @@ static CARD: Mutex<Card> = Mutex::new(Card::Closed {
     plays_on: false,
 });
 
-/// How long `stop` waits for mpv to end, as the GPU's thread is waited for.
+/// How long [`stop_quietly`] waits for mpv to end, as the GPU's thread is
+/// waited for.
 const QUIT_WAIT: Duration = Duration::from_secs(2);
 
 /// How long no card shows the video before the player lets go of its
 /// core, and of the memory and the stream it holds while paused. The next
 /// opening loads it again where it was.
 const LET_GO: Duration = Duration::from_secs(60 * 60);
+
+// ── How a link loads ─────────────────────────────────────────────────────────
 
 /// mpv's options, set before its core starts, but for those the settings
 /// give, which [`options`] adds.
@@ -343,8 +348,8 @@ pub(super) struct Way {
 
 /// How `link` loads with `settings`: a YouTube video through its answer
 /// resolved ahead where there is one, and without the login first, unless
-/// YouTube wants it from this machine lately; any other link with the
-/// login, where it is set.
+/// YouTube asked this machine for it within [`login::HOUR`]; any other
+/// link with the login, where it is set.
 pub(super) fn way(link: &str, settings: &VideoSettings) -> Way {
     let cookies = cookies(&settings.login);
     if watched::youtube_id(link).is_none() {
@@ -370,6 +375,8 @@ pub(super) fn way(link: &str, settings: &VideoSettings) -> Way {
         },
     }
 }
+
+// ── Playing ──────────────────────────────────────────────────────────────────
 
 pub(crate) fn status() -> Status {
     lock(&STATUS).clone()
@@ -514,7 +521,9 @@ fn load(id: InlayId, cue: fn(&mut Load) -> Option<(String, bool)>) {
 
 /// mpv's command that loads `link`, from `start` seconds in where there is
 /// one: `loadfile <url> [<flags> [<index> [<options>]]]` (mpv(1), mpv
-/// 0.42), the index unused by `replace`.
+/// 0.42), the index unused by `replace`. The index came in mpv 0.38.0,
+/// before which the third argument was the options, so that a resume
+/// needs libmpv 0.38 at the least.
 pub(super) fn loadfile(link: &str, start: Option<f64>) -> Vec<String> {
     let mut args = vec!["loadfile".to_owned(), link.to_owned()];
     if let Some(start) = start {
@@ -528,7 +537,7 @@ pub(super) fn loadfile(link: &str, start: Option<f64>) -> Vec<String> {
 }
 
 /// `link` couldn't start to play, for `reason`: the card shows why, and
-/// no longer keeps it to load again.
+/// the current video is forgotten, so that it doesn't load again.
 fn failed(link: &str, reason: String) {
     warn!(link = %link, reason = %reason, "video could not play");
     current::forget();
@@ -662,6 +671,8 @@ fn noted(state: &State, told: &Told) {
         _ => {}
     });
 }
+
+// ── Controls ─────────────────────────────────────────────────────────────────
 
 /// Stops the video, and the card shows how to play another: the current
 /// video is forgotten, so that a restart brings back none.
@@ -890,6 +901,8 @@ pub(crate) fn slower() -> Option<f64> {
     speed(next_speed(controlled()?.speed, false))
 }
 
+// ── The card and its inlay ───────────────────────────────────────────────────
+
 /// The painter for the inlay `id` names, while the video it names plays.
 pub(crate) fn painter(id: InlayId) -> Option<Arc<dyn engine::Painter>> {
     #[cfg(test)]
@@ -1004,6 +1017,8 @@ pub(crate) fn resumable() -> bool {
         Status::NoMpv => false,
     }
 }
+
+// ── For the tests ────────────────────────────────────────────────────────────
 
 /// Sets the status, for the stand-in.
 #[cfg(test)]

@@ -59,8 +59,8 @@ impl Engine {
         let unpaced = self.draw_always && self.app.max_fps(on).is_none() && waits.is_none();
         let px = scale.pixels(size);
         let monitor = name(&self.outs[oi].info).to_owned();
-        // Before the scene goes to the GPU's thread, from the frame that
-        // places them.
+        // From this frame's own cutouts, before its scene goes to the GPU's
+        // thread, which places the inlays with the commit that shows it.
         let inlays = match on {
             On::Popup(output) => {
                 let (cut, screen) = (

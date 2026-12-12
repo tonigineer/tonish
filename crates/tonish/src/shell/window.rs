@@ -404,11 +404,13 @@ impl Shell {
     }
 
     /// A key typed on the window goes to what is open in the settings: the
-    /// field typed into, or with Escape a list or a sheet, which it closes.
-    /// With nothing open, Escape closes the settings while
-    /// `settings.window` has them fill the monitor, as an overlay closes.
-    /// Maximized or as a normal window, it does nothing: the window is no
-    /// dialog, and closes as the compositor's other windows do.
+    /// field typed into, or with Escape a list or a sheet, which it closes;
+    /// with no field typed into, `:` opens the command line, whose `:q`
+    /// closes the window. With nothing open, Escape closes the settings
+    /// while `settings.window` has them fill the monitor, as an overlay
+    /// closes. Maximized or as a normal window, it does nothing: the window
+    /// is no dialog, and closes as the compositor's other windows do, or at
+    /// its ✕.
     pub(super) fn window_key(&mut self, key: Key) {
         match self.settings.key(key) {
             Some(response) => self.respond(response),

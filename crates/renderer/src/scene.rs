@@ -130,7 +130,8 @@ pub struct Inlay {
 #[derive(Default)]
 pub struct Scene {
     pub shapes: Vec<Box<dyn Shape>>,
-    /// The inlays the frame cuts out, in the order it cut them out.
+    /// The inlays the frame cuts out with [`Scene::cut_out`], in that
+    /// order.
     pub inlays: Vec<Inlay>,
     /// The window every shape pushed is clipped to, so that what draws a
     /// part of a surface needs no window of its own.

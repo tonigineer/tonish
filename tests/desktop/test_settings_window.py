@@ -12,10 +12,11 @@ Ctrl+F brings the find bar, 841 to 1261 across and 15 to 41 down, and under
 the tabs of the area's parts, 52 to 80 down, one or several, which stay as
 the page scrolls, each part under a heading 40 high, and its groups one
 under another, each group under a title 26 high and each row 34. A row's
-control ends 14 inside its group's end. In a window this wide, a card from
-1459 to 1799 says what the row under the pointer does, which its label
-leaves out, and the page's scrollbar runs 24 before the page, with the
-parts' names before it, from 471 to 631.
+control ends 14 inside its group's end. The ✕ that closes the window ends
+the name's line, 30 wide and 14 inside the window's edge. In a window this
+wide, a card from 1459 to 1799 says what the row under the pointer does,
+which its label leaves out, and the page's scrollbar runs 24 before the
+page, with the parts' names before it, from 471 to 631.
 
 Only places that no font moves are named: a tab is as wide as its name, and
 a row with words under its label as high as their lines, so the tests keep
@@ -267,8 +268,7 @@ def test_escape_leaves_the_window_open(desktop):
 
 def test_the_quit_button_closes_the_window_and_tonish_runs_on(desktop):
     opened(desktop)
-    # The ✕ at the end of the title's line, 30 wide, 14 inside the window's
-    # edge.
+    # The ✕'s middle.
     width = desktop.window(SETTINGS)["window_rect"]["width"]
     click(desktop, width - 14 - 15, 28)
     assert wait_for(lambda: desktop.window(SETTINGS) is None), desktop.logged()

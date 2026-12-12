@@ -85,10 +85,9 @@ struct Frame {
     origin: (i32, i32),
 }
 
-/// A shape without [`Shape::sdf`] or [`Shape::coverage`] is in the scene.
-/// Nothing was drawn, so
-/// the caller can draw the frame on the CPU and show it with
-/// [`Gpu::draw_image`].
+/// A shape without [`Shape::sdf`], [`Shape::coverage`] or
+/// [`Shape::pixels`] is in the scene. Nothing was drawn, so the caller can
+/// draw the frame on the CPU and show it with [`Gpu::draw_image`].
 #[derive(Debug, PartialEq)]
 pub struct Unsupported;
 
@@ -460,9 +459,9 @@ impl Gpu {
 
     /// Draws the instances gathered so far as [`Gpu::shapes`] does, but
     /// taking away what lies under them rather than painting over it, as
-    /// [`Shape::clears`] asks: what is there stays by one less their alpha,
-    /// and their colour adds nothing. In a batch of their own, since the
-    /// blend function holds for a whole draw call.
+    /// [`Shape::clears`] asks: what is there keeps one less their alpha of
+    /// every channel, and their colour adds nothing. In a batch of their
+    /// own, since the blend function holds for a whole draw call.
     fn cut(&mut self, frame: &Frame) {
         // SAFETY: `new`'s caller keeps the context current.
         unsafe {
@@ -662,7 +661,8 @@ impl Gpu {
 /// it is a box without a window: those whose centres lie a physical pixel
 /// or more inside its sides, and inside the rectangle its corners leave
 /// straight, where its coverage is 1 by half a pixel to spare. Never a
-/// shape that clears, whose opaque colour leaves nothing there.
+/// shape that clears, which leaves nothing there rather than its opaque
+/// colour.
 fn covered(shape: &dyn Shape, frame: &Frame) -> Option<[f32; 4]> {
     if shape.clears() {
         return None;

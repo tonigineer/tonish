@@ -1,6 +1,6 @@
 //! The video's side of the shell: its messages, which work whether a bar
-//! holds the widget or not, as the brightness's do, and whether a card
-//! shows it, which the player plays it only while one does.
+//! holds the widget or not, as the brightness's do, and following whether
+//! a card shows the video, which the player plays only while one does.
 
 use std::time::Instant;
 
@@ -154,9 +154,9 @@ impl Shell {
     /// Tells the player when a card first shows the video, on any monitor,
     /// active, pinned or waiting, and when the last one closes, which
     /// pauses it; and lets go of its core once they have stayed closed
-    /// long. Asked after every batch of events, as a card opens and closes
-    /// at a press, a key, a message or a fold of its own, and after the
-    /// messages that open or close one.
+    /// until [`video::let_go_at`]. Asked after every batch of events, as a
+    /// card opens and closes at a press, a key, a message or a fold of its
+    /// own, and after the messages that open or close one.
     pub(super) fn follow_video_card(&mut self) {
         let open = self.shows(Content::Widget(video::NAME));
         if open != video::card_open() {

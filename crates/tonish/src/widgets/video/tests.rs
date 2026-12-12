@@ -1,10 +1,6 @@
-//! The player, as mpv tells it of what plays, and the link it holds back
-//! until the card can show the video; the widget: the screen on the bar,
-//! its hover, and the card that cuts the video out over its title and its
-//! time; and the recommendations the card shows with nothing playing,
-//! their feed, their thumbnails and their rows. Everything plays with the
-//! stand-in, which needs no libmpv, and the feed is the stand-in's, which
-//! needs no yt-dlp; the shell's tests take its messages.
+//! Everything plays with the stand-in, which needs no libmpv, and the feed
+//! and the resolves ahead are the stand-in's, which need no yt-dlp. The
+//! video's messages are the shell's tests', in `shell/tests/video.rs`.
 
 use std::fs;
 use std::path::Path;
@@ -1068,7 +1064,8 @@ fn a_failed_load_keeps_the_last_entries_and_names_the_reason() {
     assert!(!notes(&scene, "could not load your recommendations"));
 }
 
-/// As shipped, the card is as it was before the recommendations.
+/// As shipped, the card with nothing playing says how to play a link, with
+/// no rows and no refresh button.
 #[test]
 fn without_a_login_nothing_loads() {
     let video = widget();

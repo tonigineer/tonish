@@ -97,7 +97,7 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: Switch,
     },
-    /// The video: print the title and the time of what plays, open, close or toggle its card, play a link in it, pause, resume or stop it, seek, set its volume or its speed, or load your YouTube recommendations again
+    /// The video: print the title and the time of what plays, open, close or toggle its card, play a link or a file in it, pause, resume or stop it, seek, set its volume or its speed, fill its monitor with it, or load your YouTube recommendations again
     Video {
         #[arg(value_enum, default_value_t)]
         action: VideoAction,
@@ -564,8 +564,10 @@ impl Message {
 ///
 /// Left out are `vim` and `launcher`, which are the command line itself;
 /// every `show`, which only prints, where the command line has nowhere to
-/// print; and a message that takes free words, `profile`, which the
-/// command line offers by the profiles' names itself.
+/// print; and a message of free words alone, `profile`, which the command
+/// line offers by the profiles' names itself. The video's actions come
+/// without the word some of them need, and the command line leaves those
+/// out.
 pub fn commands() -> &'static [(String, String)] {
     static COMMANDS: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
         let line = Line::command();

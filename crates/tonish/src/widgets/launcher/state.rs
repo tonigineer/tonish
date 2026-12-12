@@ -54,7 +54,6 @@ pub(super) struct State {
     pub output: Option<OutputId>,
     pub opened: Option<Instant>,
     pub closed: Option<Instant>,
-    /// What is typed.
     pub typing: Typing,
     /// The row chosen, by its place among every row that matches.
     pub selected: usize,

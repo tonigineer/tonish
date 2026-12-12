@@ -235,8 +235,8 @@ fn panel_opened() -> Shell {
     shell
 }
 
-/// The settings' frames at 60 Hz for `seconds`, the last one left in the
-/// returned scene.
+/// The frames of DP-1's popup at 60 Hz for `seconds`, while it has one,
+/// the last one left in the returned scene.
 fn play(shell: &mut Shell, seconds: f32) -> Scene {
     play_on(shell, DP1, seconds)
 }

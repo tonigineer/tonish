@@ -1,10 +1,10 @@
 //! Whether a YouTube video loads with the browser's login, `video.login`.
-//! It loads without it first, which yt-dlp is faster without: it takes
-//! YouTube's quicker way and solves its challenge once: a load took
-//! 4.82 s against 6.50 s with the login (mpv on the command line, Big Buck
-//! Bunny, medians of 5 and 3 runs, December 2026). Where yt-dlp then says
-//! the video wants the login, as an age-restricted one does, it loads
-//! again with it.
+//! It loads without it first, as yt-dlp is faster without it: it takes
+//! YouTube's quicker way and solves its challenge once. A load took 4.82 s
+//! against 6.50 s with the login (mpv on the command line, Big Buck Bunny,
+//! medians of 5 and 3 runs, December 2026). Where yt-dlp then says the
+//! video wants the login, as an age-restricted one does, it loads again
+//! with it.
 //!
 //! YouTube's bot check wants the login from this machine rather than for
 //! one video, after a burst of loads without it: for [`HOUR`] after one,
@@ -159,7 +159,7 @@ mod tests {
         );
     }
 
-    /// A file, or a link that isn't YouTube's, goes with it as before.
+    /// A file, or a link that isn't YouTube's, goes with it from the start.
     #[test]
     fn a_youtube_link_loads_without_the_login_first() {
         let settings = logged_in("firefox");

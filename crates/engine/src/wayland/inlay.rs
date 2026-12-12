@@ -167,7 +167,7 @@ pub(super) fn place(
                 },
             }
         }
-        // Nothing cuts it, so it shows whole.
+        // Without wp_viewporter nothing can cut it, so it shows whole.
         Pixels::Whole(s) => Place {
             at: (x0 - corner.0, y0 - corner.1),
             shape: Shape {
@@ -210,8 +210,8 @@ enum Room {
     Never(&'static str),
 }
 
-/// The room `gles` leaves an inlay, with the GPU `gpu` as the app wants
-/// it.
+/// The room `gles` leaves an inlay, with `gpu` as the command line or
+/// [`App::cpu_only`](crate::App::cpu_only) last set it.
 fn room(gles: &GlesState, gpu: Gpu) -> Room {
     match gles {
         GlesState::Running(thread) => match &thread.display {
@@ -227,10 +227,12 @@ fn room(gles: &GlesState, gpu: Gpu) -> Room {
 
 impl Engine {
     /// The inlays of the popup on `output` as a frame of it cuts them out,
-    /// `cut`, on a monitor `monitor` large at `zoom` and `scale`: each id
-    /// newly cut out gains an inlay, where a painter and the GPU are there
-    /// for it, or else the app hears that it failed, once; each that is no
-    /// longer cut out loses its own; and each kept takes its new place.
+    /// `cut`, on a monitor `monitor` large at `zoom` and `scale`. Each id
+    /// newly cut out gains an inlay where the GPU runs and the app names a
+    /// painter for it, and waits for a later frame while the GPU is on its
+    /// way; otherwise it isn't asked for again while the popup is open, and
+    /// the app hears that it failed, unless it named no painter. Each id no
+    /// longer cut out loses its inlay, and each kept takes its new place.
     /// Returns where every inlay is, for the frame's commit.
     pub(super) fn follow_inlays(
         &mut self,
@@ -333,8 +335,9 @@ impl Engine {
         subsurface.place_below(parent);
         subsurface.set_desync();
         subsurface.set_position(place.at.0, place.at.1);
-        // Clicks on the video go to the card over it, and past the card to
-        // what is under the popup, as clicks elsewhere on it do.
+        // Clicks on the inlay go to the popup over it, where its input
+        // region takes them, and elsewhere to what is under the popup, as
+        // clicks on the rest of it do.
         if let Ok(none) = Region::new(&self.compositor) {
             surface.set_input_region(Some(none.wl_region()));
         }

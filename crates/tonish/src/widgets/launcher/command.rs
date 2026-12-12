@@ -1,9 +1,9 @@
 //! The command line after `:`, which controls the shell: the commands it
 //! offers, a word at a time, and finding them by what is typed. Beside its
-//! own commands it offers every message `tonish msg` sends, and every
-//! setting, as `set`, `toggle` and `reset`, each read from its one home:
-//! clap's, and the settings window's rows, which the shell hands over as
-//! the launcher opens.
+//! own commands it offers every message `tonish msg` sends but the video's
+//! that need a word after them, and every setting, as `set`, `toggle` and
+//! `reset`, each read from its one home: clap's, and the settings window's
+//! rows, which the shell hands over as the launcher opens.
 
 use std::collections::HashSet;
 

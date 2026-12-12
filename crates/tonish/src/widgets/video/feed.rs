@@ -1,9 +1,9 @@
-//! Your YouTube recommendations, which the card shows with nothing playing:
-//! yt-dlp's `:ytrec` feed, read with the login of the browser `video.login`
-//! names. A load runs on a thread of its own, which has the first rows
-//! resolved ahead and fetches the thumbnails after it, and then ends: as
-//! the card opens, if the last load is older than [`EVERY`], and on
-//! refresh, never by itself.
+//! The user's YouTube recommendations, which the card shows with nothing
+//! playing: yt-dlp's `:ytrec` feed, read with the login of the browser
+//! `video.login` names. The feed loads as the card opens, once
+//! [`Feed::due`] says so, and on a refresh, never by itself. A load runs
+//! on a thread of its own, which has the first rows resolved ahead, then
+//! fetches the thumbnails, and ends.
 
 use std::io;
 use std::process::Command;
@@ -226,7 +226,8 @@ pub(super) fn said(errors: &[u8]) -> Option<String> {
 
 /// The card opened with nothing playing: the feed loads with `video.login`
 /// of the video's `settings`, if it is due to, or else its first rows are
-/// resolved ahead, those that aren't, as the load's would be.
+/// resolved ahead, those that aren't, as the load's would be. Without a
+/// login, nothing loads.
 pub(crate) fn opened(settings: &VideoSettings) {
     if settings.login.trim().is_empty() {
         return;

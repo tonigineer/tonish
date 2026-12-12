@@ -22,8 +22,8 @@ use crate::sync::lock;
 const AT_ONCE: &str = "6";
 const EACH: &str = "15";
 
-/// The thumbnails' files curl writes now, which the card leaves as tiles
-/// until it ends, rather than read one half written.
+/// The thumbnails' files a running curl writes, which the card leaves as
+/// tiles until it ends, rather than read one half written.
 static FETCHING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// Held through a fetch, so that a refresh while curl runs fetches after

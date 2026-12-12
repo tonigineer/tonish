@@ -258,8 +258,9 @@ struct Engine {
     /// whatever cursor it likes over the surfaces.
     cursor_shapes: Option<CursorShapeManager>,
     /// `None` on a compositor without wp_viewporter, where the grab's
-    /// transparent surface takes a buffer as large as itself, and surfaces
-    /// keep to whole scales.
+    /// transparent surface takes a buffer as large as itself, surfaces
+    /// keep to whole scales, and an inlay shows whole, as nothing can cut
+    /// it to the monitor or to the scene's window.
     viewporter: Option<popup::WpViewporter>,
     /// `None` on a compositor without wp_fractional_scale_v1, where surfaces
     /// keep to the output's whole scale.

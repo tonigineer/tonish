@@ -10,14 +10,16 @@
 //! where it applies, and says what it does only where its label can't. The
 //! groups run in one column, centred beside the sidebar, and narrow, the
 //! sidebar folds behind a button. Ctrl+F brings a bar down over the page
-//! that finds a setting, in `search.rs`. Where the window is wide enough,
-//! a card beside the column describes the row under the pointer, in place
-//! of the lines under each label, and the page's scrollbar runs before the
-//! column with the parts' names on it. Above the motions' settings is an
-//! animation of what the one under the pointer changes, from `demo/`,
-//! which runs only while it is in sight, and among the sound's indicator's,
-//! a preview of it, from `preview.rs`. They grow with the font, by the
-//! sizes in `metrics.rs`.
+//! that finds a setting, in `search.rs`. An ✕ at the end of the line with
+//! the area's name closes the window, as `:q` does on the shell's command
+//! line, which `:` opens. Where the window is wide enough, a card beside
+//! the column describes the row under the pointer, in place of the lines
+//! under each label, and the page's scrollbar runs before the column with
+//! the parts' names on it. Above the motions' settings is an animation of
+//! what the one under the pointer changes, from `demo/`, which runs only
+//! while it is in sight, and among the sound's indicator's, a preview of
+//! it, from `preview.rs`. They grow with the font, by the sizes in
+//! `metrics.rs`.
 //!
 //! What they change goes to [`Changes`], over the user's file, and applies
 //! at once: toggles, choices and picks as they are pressed, sliders as they

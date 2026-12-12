@@ -1,11 +1,11 @@
 //! The clipboard, for the text fields: wl-clipboard's `wl-paste` and
 //! `wl-copy`, run for a key. Wayland gives a client the selection only
-//! while one of its surfaces holds the keyboard, which the video's card
-//! never does, so tonish binds no `wl_data_device` of its own, and the two
-//! programs serve every field alike. Each runs on a thread of its own, since
-//! wl-paste waits on the compositor and on the client that holds the
+//! while one of its surfaces holds the keyboard, which a pinned card never
+//! does, so tonish binds no `wl_data_device` of its own, and the two
+//! programs serve every place alike. Each runs on a thread of its own,
+//! since wl-paste waits on the compositor and on the client that holds the
 //! clipboard. What it pastes is kept for the shell, which hands it to the
-//! field it was for after the nudge.
+//! field it was for after the nudge ([`pasted`]).
 
 use std::io::{self, Write};
 use std::os::unix::process::CommandExt;

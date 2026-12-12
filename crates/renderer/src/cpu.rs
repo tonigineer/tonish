@@ -192,9 +192,9 @@ fn blend(bytes: &mut [u8; 4], c: Rgba, alpha: f32) {
     ];
 }
 
-/// What a shape that clears does where it covers `alpha` of a pixel: what
-/// lies under it stays by one less that, all four channels alike, as they
-/// are premultiplied. The GPU blends it so, with its source's factor 0.
+/// Where a shape that clears covers `alpha` of a pixel, what lies under it
+/// keeps one less that of every channel, all four alike, as they are
+/// premultiplied. The GPU's blend does the same, with a source factor of 0.
 fn erase(bytes: &mut [u8; 4], alpha: f32) {
     let keep = 1.0 - alpha;
     *bytes = bytes.map(|v| (v as f32 * keep + 0.5) as u8);

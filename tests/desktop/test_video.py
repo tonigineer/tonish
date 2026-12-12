@@ -1,5 +1,7 @@
 """The video's card playing a file with the real libmpv, which draws into a
-surface of its own under the card, where the card cuts its drawing out."""
+surface of its own under the card, where the card cuts its drawing out; and
+YouTube links, through a fake yt-dlp whose answers name the same kind of
+file, served over HTTP."""
 
 import ctypes.util
 import functools
@@ -156,10 +158,10 @@ def test_the_card_s_keys_and_the_messages_reach_mpv(desktop):
     desktop.wait_for_log("inlay gone", seconds=5)
 
 
-# A fake yt-dlp, as YouTube answers this machine lately: the feed with the
-# login, a refusal that asks for it without it, and with it the answer for
-# a video, whose stream is the test's clip. Every call is noted, with
-# whether it took the login, before it answers.
+# A fake yt-dlp that answers as YouTube does: the feed with the login, a
+# refusal that asks for the login without it, and with it the answer for a
+# video, whose stream is the test's clip. Every call is noted, with whether
+# it took the login, before it answers.
 YT_DLP = """\
 login=no; link=
 for a in "$@"; do [ "$a" = --cookies-from-browser ] && login=yes; link=$a; done
@@ -197,13 +199,14 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 
 
 def youtube(desktops, refusal):
-    """A desktop whose yt-dlp is [`YT_DLP`], refusing without the login with
-    `refusal`, with the feed of [`ROWS`], and the clip its answers name
+    """A desktop whose yt-dlp is `YT_DLP`, refusing without the login with
+    `refusal`, with the feed of `ROWS`, and the clip its answers name
     served over HTTP; and the server, to shut down."""
 
     def fakes(d):
         stand_in(d, "yt-dlp", YT_DLP.format(dir=d.dir, refusal=refusal))
-        # Nor the thumbnails' fetch, which would reach YouTube.
+        # A curl that fetches nothing, as the thumbnails' fetch would reach
+        # YouTube.
         stand_in(d, "curl", "exit 0\n")
 
     desktop = desktops(setup=fakes)

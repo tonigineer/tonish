@@ -277,7 +277,7 @@ impl Drop for Thread {
 struct Egl<'a> {
     display: &'a Display,
     context: egl::Context,
-    /// After `surface`, which draws into it.
+    /// Destroyed after `surface`, which draws into it.
     window: Option<wayland_egl::WlEglSurface>,
     surface: Option<egl::Surface>,
     wl: &'a WlSurface,

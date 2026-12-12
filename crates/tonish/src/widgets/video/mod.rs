@@ -1,13 +1,13 @@
 //! The video on the bar: a screen with a play mark, lit while a video
 //! plays, and a card that plays it. The card's top is the video, 16:9, cut
 //! out of the card so that the inlay under it, which mpv draws into, shows
-//! through; under it, the title and the time. A click on the video pauses
-//! or resumes it. `tonish msg video play <link>` starts one. Closing the
-//! card pauses it, and opening it again plays on, a video that played; the
-//! current video comes back at the card's opening after tonish started
-//! again. With nothing playing and `video.login` set, the box shows your
-//! YouTube recommendations as rows, which a click plays, but those
-//! finished, which `watched` keeps.
+//! through; under it, its controls, then the title and the time. A click
+//! on the video pauses or resumes it. `tonish msg video play <link>`
+//! starts one. Closing the card pauses it, and opening it again plays on,
+//! a video that played; the current video comes back at the card's opening
+//! after tonish started again. With nothing playing and `video.login` set,
+//! the box shows the user's YouTube recommendations as rows, which a click
+//! plays, but for those finished, which `watched` keeps.
 //!
 //! The video shows through the card only once the card is fully open: the
 //! inlay is square to the monitor and knows nothing of the card's shape,
@@ -18,7 +18,8 @@
 //! window and the bar, from the same player, so that nothing loads again:
 //! the popup covers the monitor already, and the shell draws the video's
 //! [`Widget::draw_fullscreen`] over everything on it. The card stays open
-//! under it, its own cutout paused.
+//! under it, a dark box in place of its cutout, as the inlay shows in one
+//! place at a time.
 
 mod ahead;
 mod current;
@@ -92,6 +93,8 @@ fn tell() {
     engine::nudge();
 }
 
+// ── Fullscreen ───────────────────────────────────────────────────────────────
+
 /// The video that fills its card's monitor, by the inlay it shows in, and
 /// since when, until it goes back to its card: another played after it,
 /// or it played again, starts in the card.
@@ -151,6 +154,8 @@ pub(crate) fn toggle_fullscreen() -> Option<bool> {
     Some(on)
 }
 
+// ── Sizes and times ──────────────────────────────────────────────────────────
+
 /// Along the bar at the shipped size, at either end of the symbol.
 const ROOM: f32 = 6.0;
 
@@ -166,13 +171,14 @@ const BOTTOM: f32 = 64.0;
 const TIMELINE: f32 = 14.0;
 const BUTTONS: f32 = 42.0;
 const CONTROLS: f32 = 56.0;
-/// At the shipped size, across: a button's width and the room between two;
-/// and from the right, the volume's track at its longest, which a narrow
-/// card shortens to the room the buttons' slots leave it, the room before
-/// it, and the speaker's square before that, as the sound's panel has it.
+/// At the shipped size, across: a button's width and the room between two.
 const BUTTON_WIDE: f32 = 40.0;
 const BUTTON_GAP: f32 = 6.0;
-/// The buttons' slots along the row, which the volume starts after.
+/// The buttons' slots along the row, which the volume starts after; and
+/// at the shipped size, from the right: the volume's track at its longest,
+/// which a narrow card shortens to the room the slots leave it, the room
+/// before it, and the speaker's square before that, as the sound's panel
+/// has it.
 const SLOTS: f32 = Control::ALL.len() as f32;
 const VOLUME: f32 = 110.0;
 const VOLUME_GAP: f32 = 10.0;
@@ -240,6 +246,8 @@ const REST: Duration = Duration::from_millis(250);
 /// beyond, at the shipped size.
 const EDGE: f32 = 14.0;
 
+// ── Layout and the pointer ───────────────────────────────────────────────────
+
 /// The buttons under the video, left to right.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Control {
@@ -299,8 +307,8 @@ struct Layout {
     /// down over the controls' room, which the recommendations or a note
     /// fill.
     screen: [Point; 2],
-    /// A track's ends across and its middle down, as `looks::slider` draws
-    /// it.
+    /// A track's ends across and its middle down, as
+    /// [`looks::slider`](crate::looks::slider) draws it.
     timeline: ([f32; 2], f32),
     /// Each of [`Control::ALL`]'s boxes, a choice's height whatever the
     /// card's size, as every control keeps its own.
@@ -346,9 +354,9 @@ impl Layout {
     }
 }
 
-/// The share of the way along `track` that `at` is, if it is on the
-/// track: within a slider's height of its middle, and a knob's half past
-/// either end, which a press there takes to the end.
+/// The share of the way along the track that `at` is, if it is on the
+/// track: within half a slider's height of its middle and 2 more, and a
+/// knob's half past either end, which a press there takes to the end.
 fn along(([x0, x1], middle): ([f32; 2], f32), at: Point) -> Option<f32> {
     let reach = crate::looks::SLIDER / 2.0 + 2.0;
     let on = (at.y - middle).abs() <= reach && at.x >= x0 - 7.0 && at.x <= x1 + 7.0;
@@ -361,11 +369,13 @@ fn whole(share: f32) -> f64 {
     (f64::from(share) * 100.0).round()
 }
 
-/// The share of the way along `track` that `at` is, wherever it is: a
+/// The share of the way along the track that `at` is, wherever it is: a
 /// held track follows the pointer anywhere, and stops at its ends.
 fn along_held(([x0, x1], _): ([f32; 2], f32), at: Point) -> f32 {
     ((at.x - x0) / (x1 - x0)).clamp(0.0, 1.0)
 }
+
+// ── The card ─────────────────────────────────────────────────────────────────
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Video {
@@ -816,6 +826,8 @@ impl Video {
     }
 }
 
+// ── What the card shows ──────────────────────────────────────────────────────
+
 /// What the card says in place of the video, where it can't show one.
 fn note(status: &Status) -> Option<&'static str> {
     match status {
@@ -977,8 +989,8 @@ fn draw_row(s: &mut Sheet, entry: &Entry, seen: Option<f32>, top: f32, lit: bool
 }
 
 /// Over the video `screen`, which shows under the card's surface, where
-/// `state` is paused or ended: what a click on it does, the pause's two
-/// bars or, at its end, the arrow round that plays it again.
+/// `state` is paused or ended: the pause's two bars, or at its end the
+/// arrow round, as a click there plays it again.
 fn draw_mark(s: &mut Sheet, state: &State, [v0, v1]: [Point; 2]) {
     if !state.paused && !state.ended {
         return;
@@ -1016,13 +1028,15 @@ fn time(state: &State) -> String {
     }
 }
 
+// ── Keys and messages ────────────────────────────────────────────────────────
+
 /// What a key does while the card holds the keyboard and a video plays, as
 /// players have them: Space pauses and resumes it, the arrows seek 5 s and
 /// turn the volume by 5, m mutes it, < and > play it a step slower and
 /// faster, and f fills the monitor with it or takes it back to its card.
 /// Returns whether it took the key, which Escape never is, so that it
-/// takes the video filling the monitor back to its card, and closes the
-/// card as it does every card.
+/// takes the video filling the monitor back to its card, or else closes
+/// the card, as it does every card.
 pub(crate) fn key(key: engine::Key) -> bool {
     use engine::Key;
     let status = status();
@@ -1106,6 +1120,8 @@ fn time_line(state: &State) -> String {
         (false, false) => line,
     }
 }
+
+// ── Widget ───────────────────────────────────────────────────────────────────
 
 impl Widget for Video {
     fn name(&self) -> &'static str {

@@ -169,9 +169,10 @@ pub trait Shape: Send {
 
     /// Whether it takes away what lies under it rather than painting over
     /// it, as a [`Cutout`] does: both backends multiply every channel of
-    /// the pixels under it by one less its coverage, so that what lies
-    /// under the surface shows through there. A wrapper that keeps the
-    /// shape's own colour, as [`Clip`] and [`Faded`] do, has to pass it on.
+    /// the pixels under it by one less its alpha there, its coverage times
+    /// its opacity, so that what lies under the surface shows through. A
+    /// wrapper that keeps the shape's own colour, as [`Clip`] and [`Faded`]
+    /// do, has to pass it on.
     fn clears(&self) -> bool {
         false
     }

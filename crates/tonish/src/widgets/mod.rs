@@ -524,7 +524,7 @@ pub trait Widget {
 
     /// A press of `button` at `at` on its panel, the card `rect`: the left
     /// button's, and the right's, which only the tray answers, for an app's
-    /// menu.
+    /// menu, and the video, to mark a recommendation finished.
     fn press_panel(&self, _at: Point, _rect: [Point; 2], _button: engine::Button) -> Pressed {
         Pressed::Nothing
     }

@@ -328,7 +328,8 @@ pub struct Paint<'a> {
 /// on a thread of the inlay's own, so that what it draws, such as a
 /// video's frames, never waits for the popup's frames, nor they for it.
 /// Every method is called on that thread, with the inlay's context
-/// current, in the order `start`, `paint` as often as it is woken, `stop`.
+/// current, in the order `start`, `paint` each time it is woken or the
+/// cutout's size or the part of it that shows changes, and `stop`.
 pub trait Painter: Send + Sync {
     /// Before the first paint. `gl` looks up the context's functions, and
     /// `wake` has the thread paint again, rung from any thread, as at a new
@@ -613,19 +614,22 @@ pub trait App {
     /// [`App::draw`] for the popup on this monitor.
     fn draw_popup(&mut self, _output: OutputId, _paint: &mut Paint) {}
 
-    /// What draws inlay `id`, asked once when a frame of a popup first cuts
-    /// it out with [`Scene::cut_out`], where the GPU runs. The engine then
-    /// places a surface of its own under the popup, where the frames cut it
-    /// out, until a frame no longer does, and draws it with the painter.
-    /// `None` leaves the cutout empty, until the popup opens again.
+    /// What draws inlay `id`, asked when a frame of a popup cuts it out with
+    /// [`Scene::cut_out`] and no inlay shows it yet, once the GPU runs. The
+    /// engine then places a surface of its own under the popup, at the
+    /// cutout's box, until a frame no longer cuts it out, and draws into it
+    /// with the painter. `None` leaves the cutout empty, until the popup
+    /// opens again. Only a popup's frames get inlays: a cutout on a layer
+    /// surface or the window only clears what lies under it.
     fn painter(&mut self, _id: InlayId) -> Option<Arc<dyn Painter>> {
         None
     }
 
-    /// Inlay `id` can't show, once for each popup that cuts it out: without
-    /// the GPU, as with `--disable-gpu`, [`App::cpu_only`] or a GPU that
-    /// failed, or because its window failed. Its cutout shows what is under
-    /// the popup until the app draws something else there.
+    /// Inlay `id` can't show, once each time a popup opens and cuts it out:
+    /// without the GPU, as with `--disable-gpu`, [`App::cpu_only`] or a GPU
+    /// that failed, on a compositor without wl_subcompositor, or because its
+    /// thread or its EGL window failed. Its cutout shows what is under the
+    /// popup until the app draws something else there.
     fn inlay_failed(&mut self, _id: InlayId) {}
 
     /// [`App::draw`] for the window, at every size the compositor gives it.

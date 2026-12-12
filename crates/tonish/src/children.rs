@@ -282,7 +282,7 @@ fn terminate(pid: u32) {
     unsafe { kill(pid as i32, SIGTERM) };
 }
 
-// ── Followers ───────────────────────────────────────────────────────────────
+// ── Followers ────────────────────────────────────────────────────────────────
 
 /// A long-lived child whose output a reader follows line by line, such as
 /// `nmcli monitor` or `pactl subscribe`, which runs only while something

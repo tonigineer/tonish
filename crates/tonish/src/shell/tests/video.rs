@@ -1,7 +1,7 @@
-//! The video's messages, which work with the widget on the bar or not, its
-//! card as the popup draws it, and the shell's answers to the engine's
-//! questions about the video's inlay. Every link plays with the stand-in,
-//! which needs no libmpv.
+//! The video's messages, which work with the widget on the bar or not, and
+//! the video's card and inlay as the shell opens, closes, moves and fills
+//! a monitor with them. Every link plays with the stand-in, which needs no
+//! libmpv, and the feed is the stand-in's, which needs no yt-dlp.
 
 use std::time::Duration;
 
@@ -616,8 +616,8 @@ fn a_press_outside_the_card_goes_to_a_fullscreen_widget_and_keeps_the_card() {
     let mut shell = filled();
     let clock = widget_on_bar(&mut shell, "clock");
     let bar = on_popup(&mut shell, clock);
-    // Each on a monitor of its own, as two presses so soon after each
-    // other would be a double click.
+    // Each in a shell of its own, as two presses so soon after each other
+    // would be a double click.
     for at in [(1800.0, 900.0), bar] {
         let mut shell = filled();
         shell.pressed(POPUP, at, Button::Left);

@@ -1,6 +1,7 @@
 //! The video's part of the Sound area: what it shows on the bar, the
 //! login its card's recommendations load with, and how a video plays and
-//! the card shows it. What it plays comes from `tonish msg video play`.
+//! the card shows it. What it plays comes from `tonish msg video play` and
+//! the recommendations.
 
 use super::super::areas::{Control, Group, Row, group, place, slider};
 use super::look::look_group;

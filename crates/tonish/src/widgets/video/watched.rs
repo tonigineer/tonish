@@ -1,4 +1,5 @@
-//! What was watched of each video, kept in the state folder, a line each,
+//! What was watched of each video, kept in `video-watched` in tonish's
+//! state folder ([`crate::xdg::state_file`]), a line each,
 //! `at<TAB>position<TAB>length<TAB>f or -<TAB>key`, the newest first: where
 //! it was left and how long it is, in seconds, whether it was finished,
 //! and when, in seconds since 1970. A video played again starts where it
@@ -7,9 +8,10 @@
 //!
 //! Its key is YouTube's id for a YouTube video, which the recommendations'
 //! ids match, rather than its link, which comes in several forms; for
-//! anything else, the link or the path itself. tonish's own record rather
-//! than mpv's watch-later files, which mpv names by a hash of the link that
-//! the rows couldn't look up, and which would mix with the user's own mpv.
+//! anything else, the link or the path itself. The record is tonish's own
+//! rather than mpv's watch-later files, which mpv names by a hash of the
+//! link that the rows couldn't look up, and which would mix with the
+//! user's own mpv's.
 //!
 //! Read the first time it is asked, and kept in memory. Written as a video
 //! stops, is replaced, ends or is finished by hand, as its card closes and
@@ -73,7 +75,7 @@ impl Record {
         Self {
             list: parse(&crate::xdg::read_state(FILE)),
             changed: false,
-            // So that the first write while a video plays comes [`EVERY`]
+            // So that the first write while a video plays comes `EVERY`
             // after it started, not at its first second.
             written: Instant::now(),
         }
@@ -254,8 +256,8 @@ pub(crate) fn keep() {
     }
 }
 
-/// The lines of the file. A file broken by a hand loses the lines it
-/// cannot read, not the rest.
+/// The record in the file's `lines`. A file broken by hand loses the lines
+/// that can't be read, not the rest.
 fn parse(lines: &[String]) -> Vec<Watched> {
     let seconds = |s: &str| s.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0);
     (lines.iter())
@@ -401,7 +403,7 @@ mod tests {
         assert!(with(|r| r.list.is_empty()));
     }
 
-    /// As tonish started again reads it; a line broken by a hand is lost
+    /// As tonish started again reads it; a line broken by hand is lost
     /// alone, and a key with a newline isn't written.
     #[test]
     fn the_record_reads_back_what_it_wrote_and_skips_a_broken_line() {

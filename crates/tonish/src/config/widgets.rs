@@ -1435,8 +1435,8 @@ pub struct PowerModeSettings {
     pub look: WidgetLook,
 }
 
-/// The video, "video" in the widget lists: a link played with mpv in its
-/// card, which `tonish msg video play` starts.
+/// The video, "video" in the widget lists: a link or a file played with
+/// mpv in its card, which `tonish msg video play` starts.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VideoSettings {

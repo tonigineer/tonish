@@ -1,13 +1,18 @@
-//! The player the tests play with, which needs no libmpv: a link plays at
-//! once as a made-up video 6:05 long, 1:42 in, or where the record of what
-//! was watched or the current video has it start, and its painter clears
-//! its inlay to one colour. A test may have a load without the login fail
-//! as yt-dlp would, which the player loads again with it where yt-dlp's
-//! words ask for it. And the feed they load, which needs no yt-dlp: a load
-//! comes back at once, with made-up videos; and their resolves ahead, which
-//! answer with the made-up video once the test lets them, and fail without
-//! the login as a load does, with their shims and pipes in a folder the
-//! test gives.
+//! What every test plays, loads and resolves with in place of libmpv and
+//! yt-dlp, which a test run may lack, and which would reach YouTube.
+//!
+//! - The player: a link plays at once as a made-up video 6:05 long, 1:42
+//!   in, or where the record of what was watched or the current video has
+//!   it start, and its painter clears its inlay to [`COLOR`]. A test may
+//!   have a load without the login fail as yt-dlp would
+//!   ([`fails_without_login`]), and the stand-in loads it again with the
+//!   login where yt-dlp's words ask for it, as the player does.
+//! - The feed: a load comes back at once, with the made-up videos of
+//!   [`FEED`], or as [`feed_answers`] has it.
+//! - The resolves ahead: they answer with the made-up video once
+//!   [`hold_resolves`] lets them, and fail without the login as a load
+//!   does, with their shims and pipes in the folder [`resolve_into`] gives.
+//!   Without one, nothing is resolved.
 
 use std::ffi::{CStr, c_float, c_uint, c_void};
 use std::path::{Path, PathBuf};
@@ -53,8 +58,8 @@ static WAYS: Mutex<Vec<Way>> = Mutex::new(Vec::new());
 /// What mpv says of a link whose yt-dlp failed.
 pub(crate) const LOAD_FAILED: &str = "loading failed";
 
-/// Every load without the login from now on fails, yt-dlp saying
-/// `stderr`, as a resolve ahead does.
+/// Every load and every resolve ahead without the login from now on
+/// fails, yt-dlp saying `stderr`.
 pub(crate) fn fails_without_login(stderr: &str) {
     *lock(&FAILS) = Some(stderr.to_owned());
 }

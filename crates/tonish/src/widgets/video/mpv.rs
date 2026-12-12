@@ -1,6 +1,6 @@
 //! libmpv, loaded as a video starts to play rather than linked, as NVML is,
 //! so that tonish runs where mpv isn't installed, and let go once the
-//! player ends, which `engine::trim` then hands back. It holds the few
+//! player ends, which [`engine::trim`] then hands back. It holds the few
 //! functions tonish calls, as libmpv's headers declare them for its client
 //! API 2: `client.h`, `render.h` and `render_gl.h`.
 
@@ -299,9 +299,9 @@ impl Core {
         }
         // At priority 0, after the ytdl hook's: a Lua script's hook at 10
         // is mpv's -40 (`mp.add_hook` in mpv's defaults.lua), and the lower
-        // runs first (client.h). Its result is there then, which the hook
-        // deletes again at the file's end, too soon for a read after
-        // `END_FILE`: 5 times in 20, measured.
+        // runs first (client.h). The ytdl hook's result is there then. The
+        // hook deletes it again at the file's end, and a read after
+        // `END_FILE` found it gone 5 times in 20.
         // SAFETY: a live handle, and a string libmpv copies.
         unsafe { (core.lib.hook_add)(handle, ON_LOAD, c"on_load".as_ptr(), 0) };
         Ok(core)
@@ -534,8 +534,8 @@ impl Render {
         unsafe { (self.core.lib.render_update)(self.raw) & UPDATE_FRAME != 0 }
     }
 
-    /// Draws the frame due, or the last again, into framebuffer 0, `size`
-    /// pixels, the right way up for EGL's window.
+    /// Draws the frame due, or the last again, into framebuffer 0, `w` by
+    /// `h` physical pixels, the right way up for EGL's window.
     pub fn draw(&self, (w, h): (u32, u32)) -> Result<(), String> {
         let mut fbo = OpenglFbo {
             fbo: 0,

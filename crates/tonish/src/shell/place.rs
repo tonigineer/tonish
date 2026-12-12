@@ -409,8 +409,8 @@ impl Shell {
     }
 
     /// The cards `dropped`, each with its id, what it showed and the bar it
-    /// hung from, have gone from the cards, and what they showed with them,
-    /// a panel one fading out as it moved among it.
+    /// hung from, have gone, and what they showed with them, the panel one
+    /// of them was still fading out as it moved included.
     pub(super) fn cards_dropped(
         &mut self,
         mut dropped: Vec<(u64, Content, (OutputId, SurfaceId))>,

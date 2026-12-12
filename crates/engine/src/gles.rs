@@ -1,9 +1,11 @@
 //! OpenGL ES through EGL on the Wayland connection, on a thread of its own
-//! that draws every GPU frame. It starts after the first frame, which the
-//! CPU draws, because starting takes about 0.1 s with NVIDIA's driver. It
-//! keeps EGL to itself for good, because NVIDIA's driver makes the first
-//! frame cost about 45 ms on any thread but the one that started EGL, and
-//! about 2 ms on that one.
+//! that draws every surface's GPU frames. It starts after the first frame,
+//! which the CPU draws, because starting takes about 0.1 s with NVIDIA's
+//! driver. It keeps its context to itself for good, because NVIDIA's driver
+//! makes the first frame cost about 45 ms on any thread but the one that
+//! started EGL, and about 2 ms on that one. An inlay draws on a thread of
+//! its own instead, with a context of its own on the same [`Display`], in
+//! [`crate::inlay`].
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -31,10 +33,10 @@ const PLATFORM_WAYLAND: egl::Enum = 0x31D8;
 
 type Lib = egl::DynamicInstance<egl::EGL1_5>;
 
-/// Shared by [`Gles`], every [`EglWindow`] and every inlay's thread, so
-/// that it outlives all of them: EGL has one display for the connection,
-/// which a second `eglInitialize` would share, and whose `eglTerminate`
-/// would end it for every thread.
+/// Shared by [`Gles`], every [`EglWindow`], the engine's end of the GPU's
+/// [`Thread`] and every inlay's thread, so that it outlives all of them:
+/// EGL has one display for the connection, which a second `eglInitialize`
+/// would share, and whose `eglTerminate` would end it for every thread.
 pub(crate) struct Display {
     pub(crate) lib: Lib,
     pub(crate) display: egl::Display,
@@ -43,9 +45,9 @@ pub(crate) struct Display {
 }
 
 // SAFETY: EGL's handles are the process's, not a thread's, and EGL and its
-// client APIs are thread-safe (EGL 1.5, section 2.7, "Multithreading"); only
-// a context is current on one thread at a time, which each thread keeps to
-// its own.
+// client APIs are thread-safe (EGL 1.5, section 2.6, "Multiple Threads");
+// only a context is current on one thread at a time, which each thread
+// keeps to its own.
 unsafe impl Send for Display {}
 // SAFETY: as above.
 unsafe impl Sync for Display {}
@@ -169,8 +171,9 @@ pub(crate) struct Frame {
     pub(crate) scene: Scene,
     /// Where each of a popup's inlays is on it, in logical pixels, which
     /// applies with the commit that shows this frame, so that an inlay
-    /// moves with its card. Every inlay's, not only those that moved: a
-    /// frame that waits here is dropped for a newer one.
+    /// moves in step with what the frame draws round it. Every inlay's, not
+    /// only those that moved: a frame that waits here is dropped for a
+    /// newer one.
     pub(crate) inlays: Vec<(WlSubsurface, (i32, i32))>,
     /// The rest is for the log.
     pub(crate) monitor: String,
@@ -194,20 +197,20 @@ enum Command {
     Quit,
 }
 
-/// How long the engine waits for the GPU's thread to answer before it goes
-/// on without it, once for the thread and every window together: a quit
-/// with the GPU joins in milliseconds, and a shell switcher that checks
-/// soon after the compositor's end would still find a tonish that waits
-/// longer.
+/// How long the engine waits for the GPU's thread, or an inlay's, to answer
+/// before it goes on without it, once for the GPU's thread and every window
+/// together, and once for each inlay's thread: a quit with the GPU joins in
+/// milliseconds, and a shell switcher that checks soon after the
+/// compositor's end would still find a tonish that waits longer.
 pub(crate) const QUIT_WAIT: Duration = Duration::from_secs(1);
 
 /// For the process rather than in a [`Thread`], since `main` asks once the
 /// engine, and the thread's end of it, are gone.
 static LEFT_BEHIND: AtomicBool = AtomicBool::new(false);
 
-/// Whether the engine went on without a GPU's thread that did not answer,
-/// which is then still inside the driver. The process must then end
-/// through [`leave`] rather than return from `main`.
+/// Whether the engine went on without the GPU's thread or an inlay's that
+/// did not answer, which is then still inside the driver. The process must
+/// then end through [`leave`] rather than return from `main`.
 pub fn left_the_gpu_behind() -> bool {
     LEFT_BEHIND.load(Ordering::Relaxed)
 }
@@ -245,7 +248,8 @@ pub(crate) struct Thread {
     /// answered, nothing waits for it again.
     stuck: Arc<AtomicBool>,
     next: u64,
-    /// The thread's display, once it has started.
+    /// The thread's display, once it has started, for the inlays' threads
+    /// to make contexts of their own on.
     pub(crate) display: Option<Arc<Display>>,
 }
 

@@ -38,7 +38,8 @@ impl Shell {
     /// key is used from the keyboard, where the settings close it at all.
     /// The power menu closes when idle instead ([`Shell::power_due`]): two
     /// timers on one card would race. A card filling its monitor stays
-    /// while the pointer is on another, as one would watch a video there.
+    /// however long the pointer is on another monitor, as while a video
+    /// plays there.
     pub(super) fn close_after(&self) -> Option<std::time::Duration> {
         let p = self.popup.as_ref()?;
         let power = self.content == Content::Widget(power::NAME);

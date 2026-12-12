@@ -1,6 +1,9 @@
 //! Everything Wayland lives here, so that a shell only describes its
 //! surfaces and draws scenes through [`App`], and can be tested without a
-//! compositor.
+//! compositor. What a scene can't hold, such as a video, the shell draws
+//! with OpenGL ES through a [`Painter`] into an inlay: a surface the engine
+//! places under a popup, where the popup's frame cuts a hole for it with
+//! [`Scene::cut_out`](renderer::Scene::cut_out).
 //!
 //! # Examples
 //!

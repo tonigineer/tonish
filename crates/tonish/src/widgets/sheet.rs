@@ -2,8 +2,8 @@
 //! new widget's panel needs nothing of its own for it: their width and the
 //! room in from their sides at the shipped size, the sizes and shades of
 //! their text, and the pieces they are built of: a heading or a band at
-//! their top, rows, tiles that group what belongs together, and the shadow
-//! under a card.
+//! their top, rows, lists that scroll, fields to type in, tiles that group
+//! what belongs together, and the shadow under a card.
 
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
@@ -606,7 +606,8 @@ pub(crate) fn turn(
     s.scene.set_window(before);
 }
 
-/// How far a change begun at `since` has come, from 0 to 1, eased.
+/// How far a motion of [`TURN`]'s length begun at `since` has come, from 0
+/// to 1, eased: 1 where none began.
 pub(crate) fn progress(since: Option<Instant>) -> f32 {
     since.map_or(1.0, |s| {
         ease(s.elapsed().as_secs_f32() / TURN.as_secs_f32())
