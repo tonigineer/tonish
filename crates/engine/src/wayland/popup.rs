@@ -373,10 +373,23 @@ impl Engine {
 
     /// As [`Engine::lose_popup`], every popup.
     pub(super) fn lose_popups(&mut self) {
-        let outputs: Vec<_> = self.popups.iter().map(|p| p.output).collect();
-        for output in outputs {
-            self.lose_popup(output);
+        drop(self.part_popups());
+    }
+
+    /// As [`Engine::lose_popups`], but the popups' surfaces go only as the
+    /// caller drops what this returns. The grab goes at once: the surface it
+    /// hangs from may go before them, and sway rearranges nothing as an
+    /// xdg_popup goes.
+    pub(super) fn part_popups(&mut self) -> Vec<Shown> {
+        let popups = std::mem::take(&mut self.popups);
+        for p in &popups {
+            if self.grabs(p.output) {
+                self.grab = None;
+            }
+            debug!("popup closed");
+            self.app.popup_closed(p.output);
         }
+        popups
     }
 }
 
