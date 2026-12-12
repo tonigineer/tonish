@@ -79,5 +79,5 @@ pub use gles::{leave, left_the_gpu_behind};
 pub use nudge::nudge;
 pub use renderer;
 pub use smithay_client_toolkit::shell::wlr_layer::Anchor;
-pub use vendor::{choose_vendor, chosen_vendor, trim};
+pub use vendor::{choose_vendor, chosen_vendor, one_arena, trim};
 pub use wayland::{Gpu, Options, run};

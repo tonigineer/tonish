@@ -111,11 +111,11 @@ fn chosen(drivers: &[String], files: &[(PathBuf, String)]) -> Option<Vec<PathBuf
         .then(|| keep.into_iter().map(|(p, _)| p.clone()).collect())
 }
 
-/// Hands the memory freed since back to the system. glibc keeps what a
-/// thread frees in that thread's arena for the thread to take again, which
-/// what compiling the shaders took, and a frame as large as the monitor,
-/// freed as a card closes, never are; nor is what a GPU's driver or NVML
-/// held, once they are let go.
+/// Hands the memory freed since back to the system. glibc keeps freed
+/// memory for later, which what compiling the shaders took, and a frame as
+/// large as the monitor, freed as a card closes, never are; nor is what a
+/// GPU's driver or NVML held, once they are let go. It reaches what other
+/// threads freed only once [`one_arena`] has run.
 pub fn trim() {
     #[cfg(target_env = "gnu")]
     {
@@ -125,6 +125,32 @@ pub fn trim() {
         // SAFETY: glibc's, which takes any size to keep and touches only
         // memory it manages.
         unsafe { malloc_trim(0) };
+    }
+}
+
+/// Has every thread allocate from glibc's main arena, the only one whose
+/// free top [`trim`] gives back: `malloc_trim` hands back the free chunks
+/// of a thread's arena but never its top (`mtrim` in glibc's `malloc.c`),
+/// and free() shrinks that top only from the trim threshold up, which
+/// glibc raises to twice the largest mapped allocation freed. The faces
+/// the `fonts` threads read kept 5 to 33 MiB there after a sweep down the
+/// settings' list of fonts. Threads then share the main arena's lock for
+/// what their own caches don't hold, which drew the settings on the CPU,
+/// and the bars on an RTX 4090 (`just bench-desktop`), as fast. Fixing the
+/// trim threshold instead would fix the threshold for mapping too, at 128
+/// KiB, and map every allocation from there up on its own. A thread keeps
+/// the arena it has, so this runs before any thread starts.
+pub fn one_arena() {
+    #[cfg(target_env = "gnu")]
+    {
+        unsafe extern "C" {
+            fn mallopt(param: i32, value: i32) -> i32;
+        }
+        /// `M_ARENA_MAX` in glibc's `malloc.h`.
+        const M_ARENA_MAX: i32 = -8;
+        // SAFETY: glibc's, which takes any value and sets only how many
+        // arenas it makes.
+        unsafe { mallopt(M_ARENA_MAX, 1) };
     }
 }
 

@@ -393,7 +393,7 @@ fn work() {
             }
         }
         // Work for a window closed meanwhile was let go of on this thread,
-        // whose memory glibc keeps in this thread's arena.
+        // whose memory glibc keeps until a trim.
         if state().wanted.is_none() {
             engine::trim();
         }

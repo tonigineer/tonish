@@ -21,6 +21,7 @@ fn main() -> ExitCode {
         // Only the running shell logs. `msg` is a short command whose errors
         // print plainly, as clap's do.
         None => {
+            engine::one_arena();
             // SAFETY: no thread has started yet.
             let vendor = unsafe { engine::choose_vendor() };
             logging::init();

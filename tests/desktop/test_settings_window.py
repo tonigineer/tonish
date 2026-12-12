@@ -823,11 +823,13 @@ def test_sweeping_the_list_of_fonts_gives_its_memory_back(desktops):
         desktop.scroll(x, y + 26 * 3, notches=2)
         time.sleep(0.1)
     # Closed with the list open, the window draws no frame without it, and
-    # the faces are let go and the memory trimmed all the same.
+    # the faces are let go and the memory trimmed all the same, to within
+    # 4 MiB: in an arena of the `fonts` threads' own, which `engine::trim`
+    # can't shrink, the faces read there would keep 5 to 33 MiB.
     assert desktop.msg("settings", "close") == ""
     desktop.wait_for_log("settings closed", count=2)
     time.sleep(1.0)
-    assert desktop.memory() - before < 32 * 1024, (before, desktop.memory())
+    assert desktop.memory() - before < 4 * 1024, (before, desktop.memory())
 
 
 # ── Beside the popups and the GPU ─────────────────────────────────────────────
