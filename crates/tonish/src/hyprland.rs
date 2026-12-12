@@ -1156,11 +1156,12 @@ fn keywords(values: &[(&str, Value)]) -> String {
 static ANSWERING: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// Hyprland's request socket as the tests' Hyprland, which answers on a
-/// thread while it lives: `j/getoption` with its options, and `eval` and a
-/// dispatch as a Lua config does and a batch of `keyword`s and a dispatch
-/// as a classic one does, each `ok` but for what it refuses. A classic
-/// config's keywords set its options, which an `eval`'s don't, as reading
-/// Lua is beyond it. A dispatch waits for its answer while it is held.
+/// thread while it lives: `j/getoption` with its options, and the rest in
+/// the form its config takes, a Lua one's `eval` and dispatches or a
+/// classic one's batches of `keyword`s and dispatches, each `ok` but for
+/// what it refuses. A classic config's keywords set its options, which an
+/// `eval`'s don't, as reading Lua is beyond it. A dispatch waits for its
+/// answer while it is held.
 #[cfg(test)]
 pub(crate) struct Answering {
     _folder: crate::testing::Folder,
@@ -1291,8 +1292,8 @@ impl Answers {
         each.join("\n\n\n")
     }
 
-    /// `ok` where Hyprland `takes` the request's form, and it names none of
-    /// the options refused.
+    /// `ok` where Hyprland `takes` the request's form, and it names nothing
+    /// refused.
     fn check(&self, takes: bool, request: &str) -> String {
         if !takes {
             return "unknown request".into();

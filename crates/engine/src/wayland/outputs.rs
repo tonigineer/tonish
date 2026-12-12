@@ -111,11 +111,18 @@ impl Engine {
     /// configures them, as on a first start. The popups go along when
     /// `settings` say the settings changed, since their places come from the
     /// old shape of what they opened from, and otherwise only the grab goes,
-    /// when the surface it hangs from is replaced.
+    /// when the surface it hangs from is replaced. The popups' surfaces go
+    /// once the kept surfaces have committed.
     pub(super) fn reshape(&mut self, settings: bool) {
-        if settings {
-            self.lose_popups();
-        }
+        // sway rearranges a monitor's layer surfaces as one of them goes,
+        // from the state each has committed by then, and a bar told its old
+        // size before its reshape's commit would take that for the answer to
+        // the reshape, and draw its new look cut to it.
+        let closed = if settings {
+            self.part_popups()
+        } else {
+            Vec::new()
+        };
         let parent = self.grab_parent();
         for oi in 0..self.outs.len() {
             let wl = self.outs[oi].wl.clone();
@@ -152,6 +159,7 @@ impl Engine {
             }
             self.outs[oi].surfaces = surfaces;
         }
+        drop(closed);
     }
 
     /// The new state applies with a commit, which the compositor answers with
@@ -168,8 +176,9 @@ impl Engine {
         // A surface that changes size waits for the configure with its new
         // size: the app's redraw, which comes first, would draw the new shape
         // cut to the old size, for a frame and for nothing. One that keeps its
-        // size is drawn with the redraw, since compositors such as sway send
-        // no configure for a size that stays.
+        // size is drawn with the redraw: sway configures every layer surface
+        // on a monitor whenever it rearranges the monitor, but `configure`
+        // ignores a configure that repeats a configured surface's size.
         if resized(surf.size, geometry(&spec).size) {
             surf.configured = false;
         }

@@ -43,8 +43,8 @@ MAGENTA = (0xFF, 0x00, 0xFF)
 SETTINGS = "tonish-settings"
 
 SWAY = """\
-output HEADLESS-2 mode 3840x2160@60Hz scale 2 position 0 0
-output HEADLESS-1 mode 3840x2160@60Hz scale 2 position 1920 0
+output HEADLESS-2 mode 3840x2160@{refresh}Hz scale 2 position 0 0
+output HEADLESS-1 mode 3840x2160@{refresh}Hz scale 2 position 1920 0
 default_border none
 xwayland disable
 exec sh -c 'printf %s "$WAYLAND_DISPLAY" > {dir}/display'
@@ -71,6 +71,30 @@ def clear_of_the_minute():
         time.sleep(61 - second)
 
 
+def in_seconds(duration):
+    """A Rust `Duration` as the log writes it, such as 1.5ms or 267.029µs."""
+    number = duration.rstrip("nµms")
+    unit = {"ns": 1e-9, "µs": 1e-6, "ms": 1e-3, "s": 1.0}[duration[len(number) :]]
+    return float(number) * unit
+
+
+def stamp(line):
+    """The seconds since tonish started that a line of its log was written
+    at."""
+    return float(line.split()[0].removesuffix("s"))
+
+
+def began(line):
+    """When the engine began the frame a draw's line logs, in the log's
+    seconds. The GPU's thread logs a frame once it is on the screen's way,
+    which may be well after the engine made it: `waited` is the time it
+    waited for the thread and `took` the time it took the engine and the
+    thread together."""
+    fields = dict(part.split("=", 1) for part in line.split() if "=" in part)
+    spent = sum(in_seconds(fields[f]) for f in ("took", "waited") if f in fields)
+    return stamp(line) - spent
+
+
 def wait_for(cond, seconds=3.0, step=0.02):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
@@ -78,6 +102,9 @@ def wait_for(cond, seconds=3.0, step=0.02):
             return True
         time.sleep(step)
     return bool(cond())
+
+
+# ── Wayland clients ───────────────────────────────────────────────────────────
 
 
 def u32(*values):
@@ -325,6 +352,9 @@ class IdleNotification(Client):
         return told
 
 
+# ── The desktop ───────────────────────────────────────────────────────────────
+
+
 @dataclasses.dataclass(frozen=True)
 class Pixels:
     """A screenshot, so that a test that reads several points takes one, and
@@ -341,14 +371,16 @@ class Pixels:
 
 
 class Desktop:
-    def __init__(self, *args, hardware=False, program=TONISH, setup=None):
+    def __init__(self, *args, hardware=False, program=TONISH, setup=None, refresh=60):
         """`args` go to tonish, such as `--disable-gpu`. With `hardware`,
         sway composites on this machine's GPU, which makes tonish draw on it
         too: EGL takes the GPU only from a compositor that shares buffers on
         it, and Mesa's software renderer otherwise. `program` is the tonish
         to run, a copy for a test that installs over it. `setup` is called
         with the desktop before tonish starts, for what tonish finds as it
-        starts, such as `session_bus` or `stand_in`."""
+        starts, such as `session_bus` or `stand_in`. `refresh` is the frames
+        a second both monitors show, fewer for a test that tells draws paced
+        by the frames from draws as fast as the machine can make them."""
         self.program = program
         self.gpu = "--disable-gpu" not in args
         self.dir = Path(tempfile.mkdtemp(prefix="tonish-test-"))
@@ -380,7 +412,7 @@ class Desktop:
             XDG_CONFIG_HOME=str(home / ".config"),
             XDG_RUNTIME_DIR=str(run),
         )
-        (self.dir / "sway.conf").write_text(SWAY.format(dir=self.dir))
+        (self.dir / "sway.conf").write_text(SWAY.format(dir=self.dir, refresh=refresh))
         # sway refuses NVIDIA's driver unless told otherwise, and ignores
         # the flag on any other.
         gpu = ["--unsupported-gpu"] if hardware else []
@@ -410,9 +442,6 @@ class Desktop:
         # Open for as long as tonish runs, which outlives any `with` here;
         # close() closes it.
         self.log = open(self.dir / "tonish.log", "w")  # noqa: SIM115
-        # The engine at debug, so that tests can count draws and a failure
-        # shows them, unless TONISH_LOG asks for another level, such as
-        # engine=trace for every pointer motion.
         # On sway's software renderer, EGL can only be Mesa's, which tonish
         # would otherwise leave out on a machine whose GPUs are all NVIDIA's.
         vendors = {}
@@ -425,6 +454,9 @@ class Desktop:
             [str(program), *args],
             env=dict(
                 self.env,
+                # The engine at debug, so that tests can count draws and a
+                # failure shows them, unless TONISH_LOG asks for another
+                # level, such as engine=trace for every pointer motion.
                 TONISH_LOG=os.environ.get("TONISH_LOG", "engine=debug,info"),
                 **vendors,
             ),
@@ -692,10 +724,7 @@ class Desktop:
         """Seconds from the first of the surface's draws after its `since`th
         to its last: how long an animation ran, which a count of its frames
         can't tell on a runner that draws fewer of them a second."""
-        stamps = [
-            float(line.split()[0].removesuffix("s"))
-            for line in self.drew_lines(surface)[since:]
-        ]
+        stamps = [stamp(line) for line in self.drew_lines(surface)[since:]]
         return stamps[-1] - stamps[0] if stamps else 0.0
 
     def still(self, surface="popup"):
