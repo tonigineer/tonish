@@ -16,10 +16,10 @@ use std::process::Command;
 use serde_json::Value;
 use tracing::info;
 
-use super::{App, Put};
+use super::{Put, Target};
 use crate::children;
 
-pub(super) const APP: App = App {
+pub(super) const APP: Target = Target {
     name: "vesktop",
     on: |a| a.vesktop,
     folders: &["vesktop"],
@@ -47,7 +47,7 @@ fn put(p: &mut Put) {
 
 /// As [`put`], with `running` for whether a Vesktop runs, which is asked
 /// only where the settings need the edit.
-pub(super) fn put_with(p: &mut Put, running: impl FnOnce() -> bool) {
+fn put_with(p: &mut Put, running: impl FnOnce() -> bool) {
     if !p.file(&p.path("vesktop/themes/tonish.theme.css"), TEMPLATE) {
         return;
     }
@@ -99,12 +99,13 @@ fn enable(text: &str) -> Result<Option<String>, String> {
 
 /// The indentation of the line that holds offset `at` of `text`, where
 /// only spaces come before it there; none where the line holds more, as in
-/// JSON on one line.
+/// JSON on one line, or nothing, as Vencord, which indents every key,
+/// never writes it.
 fn indent(text: &str, at: usize) -> Option<&str> {
     let line = text[..at].rfind('\n').map_or(0, |n| n + 1);
     let key = text[line..at].find('"').map_or(at, |k| line + k);
     let before = &text[line..key];
-    before.trim().is_empty().then_some(before)
+    (!before.is_empty() && before.trim().is_empty()).then_some(before)
 }
 
 /// `themes` as a JSON list, one to a line set in one step further than
@@ -315,6 +316,18 @@ mod tests {
         let tabbed = "{\n\t\"enabledThemes\": []\n}\n";
         let want = "{\n\t\"enabledThemes\": [\n\t\t\"tonish.theme.css\"\n\t]\n}\n";
         assert_eq!(enable(tabbed), Ok(Some(want.into())));
+    }
+
+    /// As for JSON on one line, rather than each theme on a line of its own
+    /// without an indentation, which Vencord never writes.
+    #[test]
+    fn a_key_at_the_line_s_start_gets_its_list_on_one_line() {
+        let text = "{\n\"enabledThemes\": [\"noctalia.theme.css\", \"a.css\"],\n\"useQuickCss\": true\n}\n";
+        let edited = enable(text).unwrap().unwrap();
+        let want =
+            "{\n\"enabledThemes\": [\"tonish.theme.css\",\"a.css\"],\n\"useQuickCss\": true\n}\n";
+        assert_eq!(edited, want);
+        assert_eq!(themes(&edited), ["tonish.theme.css", "a.css"]);
     }
 
     /// With a warning, which `Put::edit` logs: a file that doesn't parse,

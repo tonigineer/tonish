@@ -3,8 +3,9 @@
 //! and whole, through a file beside it and a rename, so that an app never
 //! reads half of it.
 
-use std::fs;
-use std::io::{self, ErrorKind};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, ErrorKind, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 /// `text` into `path`, unless it holds it already. A symlink stays one:
@@ -26,16 +27,34 @@ pub(super) fn write(path: &Path, text: &str) -> io::Result<bool> {
     let mut name = path.file_name().unwrap_or_default().to_owned();
     name.push(".tonish-new");
     let new = path.with_file_name(name);
-    fs::write(&new, text)?;
-    let kept = match fs::metadata(&path) {
-        Ok(meta) => fs::set_permissions(&new, meta.permissions()),
-        Err(_) => Ok(()),
-    };
+    // Made with the old file's permissions, which the umask can only take
+    // from, and then given them exactly, so that the new file never has
+    // more, not even for the instant before. A new file gets 0o666 less the
+    // umask, as fs::write gives it.
+    let old = fs::metadata(&path).ok().map(|meta| meta.permissions());
+    let mode = old.as_ref().map_or(0o666, |p| p.mode() & 0o777);
+    let written = create(&new, mode).and_then(|mut file| file.write_all(text.as_bytes()));
+    let kept = written.and_then(|()| old.map_or(Ok(()), |p| fs::set_permissions(&new, p)));
     let renamed = kept.and_then(|()| fs::rename(&new, &path));
     if renamed.is_err() {
         let _ = fs::remove_file(&new);
     }
     renamed.map(|()| true)
+}
+
+/// A file made at `new` for writing, with the permissions `mode` less
+/// those the umask takes. One left there, by a crash between a write and
+/// its rename, goes first, since an open of it would keep its own.
+fn create(new: &Path, mode: u32) -> io::Result<File> {
+    match fs::remove_file(new) {
+        Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    (OpenOptions::new())
+        .write(true)
+        .create_new(true)
+        .mode(mode)
+        .open(new)
 }
 
 /// The file `path` stands for: where it is a symlink, the file it points
@@ -121,5 +140,21 @@ mod tests {
         assert!(write(&path, "gui:\n  theme:\n").unwrap());
         let mode = fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+    }
+
+    /// Not even for the instant before the old file's permissions are
+    /// given to it, nor where a crash left one there with more.
+    #[test]
+    fn a_new_file_is_made_with_no_more_permissions_than_the_old() {
+        let folder = Folder::new("write-create");
+        let new = folder.path().join("config.yml.tonish-new");
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        drop(create(&new, 0o600).unwrap());
+        assert_eq!(mode(&new), 0o600);
+        fs::write(&new, "left by a crash\n").unwrap();
+        fs::set_permissions(&new, fs::Permissions::from_mode(0o644)).unwrap();
+        drop(create(&new, 0o600).unwrap());
+        assert_eq!(mode(&new), 0o600);
+        assert_eq!(fs::read_to_string(&new).unwrap(), "");
     }
 }

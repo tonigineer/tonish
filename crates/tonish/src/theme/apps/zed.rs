@@ -13,9 +13,9 @@
 //! see-through copy made of the solid theme would be undone at tonish's
 //! next write.
 
-use super::{App, Put};
+use super::{Put, Target};
 
-pub(super) const APP: App = App {
+pub(super) const APP: Target = Target {
     name: "zed",
     on: |a| a.zed,
     folders: &["zed"],

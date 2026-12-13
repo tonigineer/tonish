@@ -43,7 +43,7 @@ pub(in crate::settings) const AREA: Area = Area {
                     app!(
                         hyprland,
                         "Hyprland",
-                        "Writes the borders' colours to hypr/tonish.lua, takes it in once, and reloads Hyprland."
+                        "Writes hypr/tonish.lua, or tonish.conf for a classic config, takes it in once, and reloads Hyprland."
                     ),
                 ],
             },

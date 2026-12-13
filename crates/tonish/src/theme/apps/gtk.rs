@@ -10,10 +10,10 @@
 
 use tracing::{debug, info, warn};
 
-use super::{App, Put, edit};
+use super::{Put, Target, edit};
 use crate::desktop;
 
-pub(super) const APP: App = App {
+pub(super) const APP: Target = Target {
     name: "gtk",
     on: |a| a.gtk,
     folders: &["gtk-3.0", "gtk-4.0"],
@@ -45,7 +45,7 @@ fn put(p: &mut Put) {
 /// The desktop's light or dark preference set to the side tonish shows,
 /// light where `light`.
 fn prefer(light: bool) {
-    let wanted = if light { "prefer-light" } else { "prefer-dark" };
+    let wanted = desktop::color_scheme(light);
     match set_color_scheme(wanted, desktop::interface, desktop::set_interface) {
         Ok(true) => info!(
             preference = wanted,
@@ -74,10 +74,10 @@ fn set_color_scheme(
     get: impl FnOnce(&str) -> Option<String>,
     set: impl FnOnce(&str, &str) -> Result<(), Option<String>>,
 ) -> Result<bool, Option<String>> {
-    if get("color-scheme").as_deref() == Some(wanted) {
+    if get(desktop::COLOR_SCHEME).as_deref() == Some(wanted) {
         return Ok(false);
     }
-    set("color-scheme", wanted).map(|()| true)
+    set(desktop::COLOR_SCHEME, wanted).map(|()| true)
 }
 
 /// `gtk.css` importing tonish's colours, at its end, after any other

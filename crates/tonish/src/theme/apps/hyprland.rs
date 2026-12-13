@@ -5,10 +5,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::{App, Put, edit};
+use super::{Put, Target, edit};
 use crate::xdg;
 
-pub(super) const APP: App = App {
+pub(super) const APP: Target = Target {
     name: "hyprland",
     on: |a| a.hyprland,
     folders: &["hypr"],

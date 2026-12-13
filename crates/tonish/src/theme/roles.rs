@@ -387,7 +387,7 @@ fn luminance(c: Rgba) -> f64 {
 }
 
 /// WCAG's contrast ratio, from 1 to 21.
-pub fn contrast(a: Rgba, b: Rgba) -> f64 {
+fn contrast(a: Rgba, b: Rgba) -> f64 {
     let (la, lb) = (luminance(a), luminance(b));
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
@@ -469,7 +469,7 @@ fn gamut_map(mut c: Oklch) -> Rgba {
 /// `bg` reaches `min`: lighter on a dark background, darker on a light one,
 /// found by halving its OKLCH lightness, or the other way where that way
 /// can't reach it.
-pub fn ensure_contrast(fg: Rgba, bg: Rgba, min: f64) -> Rgba {
+fn ensure_contrast(fg: Rgba, bg: Rgba, min: f64) -> Rgba {
     if contrast(fg, bg) >= min {
         return fg;
     }
