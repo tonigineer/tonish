@@ -29,7 +29,12 @@ def test_kitty_takes_the_scheme_and_follows_a_change(desktops):
     # Nord's dark surface.
     nord = "background            #2e3440"
     assert wait_for(lambda: nord in read(theme).splitlines()), read(theme)
-    assert read(kitty / "kitty.conf") == "font_size 11\ninclude themes/tonish.conf\n"
+    # tonish includes the theme only after writing it, so that kitty never
+    # reads an include of a file that isn't there yet.
+    conf = "font_size 11\ninclude themes/tonish.conf\n"
+    assert wait_for(lambda: read(kitty / "kitty.conf") == conf), read(
+        kitty / "kitty.conf"
+    )
     assert wait_for(lambda: "-USR1 -x kitty" in read(signals)), desktop.logged()
     desktop.configure(
         f'return {{ theme = {{ scheme = "Tokyo Night", mode = Mode.Dark, {apps} }} }}'
@@ -37,7 +42,7 @@ def test_kitty_takes_the_scheme_and_follows_a_change(desktops):
     # Tokyo Night's dark surface.
     tokyo = "background            #1a1b26"
     assert wait_for(lambda: tokyo in read(theme).splitlines()), read(theme)
-    assert read(kitty / "kitty.conf") == "font_size 11\ninclude themes/tonish.conf\n"
+    assert read(kitty / "kitty.conf") == conf
     assert wait_for(lambda: read(signals).count("-USR1 -x kitty") == 2), read(signals)
 
 
@@ -109,6 +114,8 @@ def test_gtk_sets_the_desktop_s_preference_to_the_side_shown(desktops):
         f'return {{ theme = {{ scheme = "Tokyo Night", mode = Mode.Light, {apps} }} }}'
     )
     assert wait_for(lambda: f"{set_} prefer-light" in read(calls)), read(calls)
-    assert read(desktop.dir / "color-scheme") == "'prefer-light'\n"
+    # The stand-in logs a call before it keeps the value.
+    held = desktop.dir / "color-scheme"
+    assert wait_for(lambda: read(held) == "'prefer-light'\n"), read(held)
     assert read(calls).count(set_) == 2, read(calls)
     desktop.wait_for_log('preference="prefer-light"', count=1)
