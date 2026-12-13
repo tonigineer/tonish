@@ -22,7 +22,6 @@ tonish uses these libraries and programs when it runs, and every Wayland desktop
 
 Beside the binary, the package holds:
 - `config.luau`, the default settings. You don't need to copy it: tonish writes the same file on its first start (see [Settings](settings.md)).
-- `LICENSE`, the text of the GNU General Public License, version 3, under which tonish is free software, in that version or any later one.
 - `icons/`, with each [icon set's](settings.md#icons) licence in its folder and a `README.md` that names its authors, since tonish draws those sets from its binary.
 
 ## From source
