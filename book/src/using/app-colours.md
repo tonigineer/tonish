@@ -22,7 +22,7 @@ Switched off, an app keeps the files tonish wrote and the change its config was 
 
 ## What tonish changes
 
-Each app gets a file of tonish's own, which tonish writes over at every change, and one change to its own config, such as a line that includes tonish's file, which tonish makes at a write where the config lacks it, but for lazygit and Zed, as the table below says. Every other line of the app's config stays as it was, byte for byte. Where a file is a symbolic link, as into a folder of dotfiles, tonish writes the file it points to and keeps the link. A file keeps its permissions, and is written whole: tonish writes the new text beside it, with `.tonish-new` after its name, and renames that over it, so that an app never reads half a file.
+Each app gets a file of tonish's own, which tonish writes over at every change, and one change to its own config, such as a line that includes tonish's file, which tonish makes at a write where the config lacks it, but for lazygit and Zed, as the table below says. Every other line of the app's config stays as it was, byte for byte. Where a file is a symbolic link, as into a folder of dotfiles, tonish writes the file it points to and keeps the link. A file keeps its permissions, and is written whole: tonish writes the new text beside it, with `.tonish-new` after its name and never more permissions than the file has, and renames that over it, so that an app never reads half a file.
 
 The paths are in your config folder:
 
@@ -33,7 +33,7 @@ The paths are in your config folder:
 | Hyprland | `hypr/tonish.lua` where `hypr/hyprland.lua` is there, else `hypr/tonish.conf` | `require("tonish").apply_theme()` at the end of `hyprland.lua`, unless a Lua file in `hypr/` or in a folder in it requires `tonish` already; for a classic config, `source = ~/.config/hypr/tonish.conf` at the end of `hyprland.conf`, unless a line there sources it already | At once: tonish asks Hyprland to reload |
 | kitty | `kitty/themes/tonish.conf` | `include themes/tonish.conf` at the end of `kitty.conf`, which tonish makes where it is missing, and the theme `kitty +kitten themes` wrote, between `# BEGIN_KITTY_THEME` and `# END_KITTY_THEME`, taken out, since it would win over tonish's | At once: tonish sends every kitty SIGUSR1 |
 | btop | `btop/themes/tonish.theme` | `color_theme = "tonish"` in `btop.conf`; a config btop hasn't written yet is left for it to write | At once: tonish sends every btop SIGUSR2 |
-| cava | `cava/themes/tonish` | `theme = "tonish"` in the `[color]` of cava's `config`; a missing config is left so | At once: tonish sends every cava SIGUSR1, unless one reads its config from stdin, as a bar's visualiser does, and then none |
+| cava | `cava/themes/tonish` | `theme = "tonish"` in the `[color]` of cava's `config`; a missing config is left so | At once: tonish sends every cava SIGUSR1, but for one that reads its config from stdin, as a bar's visualiser does, which keeps the colours it started with |
 | yazi | the flavour `yazi/flavors/tonish.yazi`, its `flavor.toml`, and `tmtheme.xml` for the code it previews | `dark = "tonish"` and `light = "tonish"` in the `[flavor]` of `theme.toml`, which tonish makes where it is missing | At once from yazi 26.5.6, which `ya emit-to 0 app:theme` reaches; an older yazi as it starts |
 | lazygit | none, since lazygit reads no other file | the `theme` under `gui` in `config.yml`, which tonish writes over at every change; a missing config is left so | As lazygit starts |
 | Vesktop | `vesktop/themes/tonish.theme.css` | `tonish.theme.css` first in the `enabledThemes` of `settings/settings.json`, made only while Vesktop is closed | At once, as Vesktop watches its themes |
@@ -52,9 +52,9 @@ GTK's switch also sets your desktop's light or dark preference, `color-scheme` i
 
 ### kitty
 
-Where fontconfig picks a monospaced font for `font.family`, tonish's file sets kitty's font to that family too, with bold and italic following it. kitty takes only a monospaced font and would fall back on one of its own for another, so with a family such as the shipped `sans-serif`, kitty keeps its own font, the one its `kitty.conf` names or its default.
+Where fontconfig picks a monospaced font for `font.family`, tonish's file sets kitty's font to that family too, with bold and italic following it. kitty takes only a monospaced font and would fall back on one of its own for another, so with a family such as the shipped `sans-serif`, kitty keeps its own font, the one its `kitty.conf` names or its default. It keeps it too for a family with a control character in it, such as a line's end, which would start a setting of its own in kitty's file.
 
-kitty reads the system's `kitty.conf`, such as `/etc/xdg/kitty/kitty.conf` in `XDG_CONFIG_DIRS`, only while you have none. Where the system has one and you don't, tonish makes no `kitty.conf` for you, which would hide the system's, and the log warns. Copy the system's file to `~/.config/kitty/kitty.conf`, and tonish adds its include there at its next write.
+kitty reads the system's `kitty.conf`, such as `/etc/xdg/kitty/kitty.conf` in `XDG_CONFIG_DIRS`, only while you have none. Where the system has one and you don't, tonish makes no `kitty.conf` for you, which would hide the system's, and the log warns about it once while it lasts. Copy the system's file to `~/.config/kitty/kitty.conf`, and tonish adds its include there at its next write.
 
 ### yazi and lazygit
 

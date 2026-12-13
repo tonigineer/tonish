@@ -195,7 +195,8 @@ mod tests {
         assert_eq!(path(&["cava"]), None);
     }
 
-    /// As tonish took them before it read cava's own arguments.
+    /// Though each command line holds `-p` and `stdin`, which a search of
+    /// the whole line for them would take for a config read from stdin.
     #[test]
     fn a_cava_whose_path_holds_stdin_and_p_does_not_read_stdin() {
         let stdin = |args: &[&str]| reads_stdin(&argv(args));

@@ -236,9 +236,9 @@ fn put_all(config: &Path, home: Option<&Path>, job: &Job) {
     }
 }
 
-/// Where `folder`, as [`Target::folders`] names one, is: in home folder `home`
-/// for one that starts with `~/`, else in config home `config`. None for
-/// one in the home folder without one.
+/// Where `folder`, as [`Target::folders`] names one, is: in home folder
+/// `home` for one that starts with `~/`, else in config home `config`. None
+/// for one in the home folder without one.
 fn place(folder: &str, config: &Path, home: Option<&Path>) -> Option<PathBuf> {
     match folder.strip_prefix("~/") {
         Some(rest) => Some(home?.join(rest)),

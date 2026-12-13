@@ -66,10 +66,11 @@ fn template(family: &str, monospaced: impl FnOnce(&str) -> Result<bool, String>)
     // The template trims the family, so only a control character inside
     // it reaches kitty's file.
     if family.trim().contains(char::is_control) {
-        // kitty's config is a file of lines, where a line's end in the name
-        // would start a setting of its own, and fontconfig, which falls back
-        // on another font for a name it doesn't know, may well find that one
-        // monospaced.
+        // kitty reads its config by lines, as Python's universal newlines
+        // split them, at a `\r` alone too (kitty 0.51's `conf/utils.py`), so
+        // a line's end in the name would start a setting of its own, and
+        // fontconfig, which falls back on another font for a name it doesn't
+        // know, may well find that one monospaced.
         debug!(family = %family, "kitty keeps its own font, as tonish's has a line's end in it");
         return TEMPLATE.to_owned();
     }
