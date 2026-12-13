@@ -124,9 +124,9 @@ local settings: Settings = {
         -- over. GTK also sets your desktop's light or dark preference (its
         -- color-scheme) to the side tonish shows, which GTK 4 apps and the
         -- browsers follow. Vesktop gets the theme tonish.theme.css, Midnight
-        -- in these colours, which its settings enable once Vesktop has
-        -- closed, Zed the themes "tonish" and "tonish Transparent", which you
-        -- pick in Zed's theme selector, and Zen two stylesheets in each
+        -- in these colours, which tonish enables in its settings while Vesktop
+        -- is closed, Zed the themes "tonish" and "tonish Transparent", which
+        -- you pick in Zed's theme selector, and Zen two stylesheets in each
         -- profile's chrome folder, which userChrome.css and userContent.css
         -- import, in place of Noctalia's. Vesktop takes font.family too, and
         -- so does kitty, where the family is monospaced. Running kitty,

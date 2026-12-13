@@ -6,7 +6,8 @@
 //!
 //! Each stylesheet holds both sides of the scheme, under
 //! `prefers-color-scheme`, which follows the desktop's light or dark
-//! preference at once, and so tonish's side, which the GTK app sets there.
+//! preference at once, and so tonish's side, which GTK's switch,
+//! `theme.apps.gtk`, sets there.
 //! It does so only while Zen's theme is its default, "System theme — auto":
 //! any other theme holds Zen and the websites on the theme's own side
 //! (`browser.theme.toolbar-theme` and `content-theme`, which
@@ -15,8 +16,8 @@
 //! The stylesheets are kept in the profile, beside the files that import
 //! them, rather than in a cache, as Noctalia kept its: a cleared cache
 //! would leave Zen without them until tonish's next write. Of a profile,
-//! only `prefs.js` and the stylesheets are read, and nothing of what the
-//! user browsed.
+//! only `prefs.js`, `user.js` and the stylesheets are read, and nothing of
+//! what the user browsed.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -161,10 +162,11 @@ fn profiles(root: &Path) -> Vec<PathBuf> {
 
 /// `userChrome.css` or `userContent.css` importing tonish's stylesheet
 /// `file` on its first line, in place of Noctalia's `noctalia`, which would
-/// win over it as a later import, and no longer changes since Noctalia was
-/// removed. Every other line stays, in its order, after tonish's import,
-/// so that the user's own imports still win over it. A missing file is
-/// made with the import alone; none where nothing changes.
+/// win over it as a later import, and which nothing keeps in step with the
+/// scheme once tonish colours Zen. Every other line stays, in its order,
+/// after tonish's import, so that the user's own imports still win over it.
+/// A missing file is made with the import alone; none where nothing
+/// changes.
 fn import(text: Option<&str>, file: &str, noctalia: &str) -> Option<String> {
     let line = format!("@import \"{file}\";");
     let noctalia = format!("noctalia/zen-browser/{noctalia}");
@@ -283,7 +285,7 @@ mod tests {
     }
 
     /// Noctalia's, a later import that would win over tonish's, and which
-    /// no longer changes, goes.
+    /// nothing keeps in step, goes.
     #[test]
     fn user_chrome_gets_tonish_s_import_first_in_place_of_noctalia_s() {
         let edited = import(

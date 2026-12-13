@@ -169,12 +169,13 @@ pub(crate) fn config_dirs() -> Vec<PathBuf> {
     listed(std::env::var_os("XDG_CONFIG_DIRS"), &["/etc/xdg"])
 }
 
-/// The absolute folders of a list such as `XDG_DATA_DIRS`, or the spec's
-/// default where it has none.
+/// The folders `var`, `XDG_DATA_DIRS`, lists, as [`listed`] has them.
 fn dirs(var: Option<OsString>) -> Vec<PathBuf> {
     listed(var, &["/usr/local/share", "/usr/share"])
 }
 
+/// The absolute folders of a list such as `XDG_DATA_DIRS`, or `default`,
+/// the spec's for that list, where it has none.
 fn listed(var: Option<OsString>, default: &[&str]) -> Vec<PathBuf> {
     let listed: Vec<PathBuf> = (var.as_ref().and_then(|v| v.to_str()))
         .unwrap_or("")

@@ -33,8 +33,8 @@ const TEMPLATE: &str = include_str!("../../../../../assets/app-colours/vesktop/t
 const THEME: &str = "tonish.theme.css";
 
 /// The themes Noctalia's Discord template writes, which style the parts
-/// tonish's does and would fight it, and no longer change since Noctalia
-/// was removed.
+/// tonish's does and would fight it, and which nothing keeps in step with
+/// the scheme once tonish colours Vesktop in Noctalia's place.
 const NOCTALIA: [&str; 3] = [
     "noctalia.theme.css",
     "noctalia-material.theme.css",
@@ -276,8 +276,8 @@ mod tests {
         serde_json::from_value(settings["enabledThemes"].clone()).unwrap()
     }
 
-    /// Noctalia's style the parts tonish's does, and no longer change; the
-    /// user's own stay after tonish's, in their order.
+    /// Noctalia's style the parts tonish's does, and nothing keeps them in
+    /// step; the user's own stay after tonish's, in their order.
     #[test]
     fn enabled_themes_starts_with_tonish_and_drops_noctalia_s() {
         let home = home("vesktop-enable", Some(SETTINGS));

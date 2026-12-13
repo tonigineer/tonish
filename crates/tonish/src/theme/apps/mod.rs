@@ -36,8 +36,8 @@ use crate::config::AppColours;
 use crate::sync::{self, lock};
 use crate::{children, xdg};
 
-/// Every role of both sides of the scheme, and which side the desktop
-/// shows, which a template's `default` takes.
+/// Every role of both sides of the scheme, and which side tonish shows,
+/// which a template's `default` takes.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Colours {
     pub(crate) dark: Roles,
@@ -265,8 +265,7 @@ pub(super) struct Put<'a> {
     /// tonish's font, as `font.family` names it.
     family: &'a str,
     /// Whether it may change the desktop's own settings, as GTK's light or
-    /// dark preference in dconf: only on the shell's thread, never in the
-    /// tests.
+    /// dark preference: only on the app colours thread, never in the tests.
     desktop: bool,
     /// Whether a file of tonish's changed.
     wrote: bool,
@@ -275,6 +274,8 @@ pub(super) struct Put<'a> {
 }
 
 impl<'a> Put<'a> {
+    /// Without the home folder or the desktop's settings, which the tests
+    /// keep out of: [`Put::of_job`] gives the thread's put both.
     pub(super) fn new(
         app: &'static str,
         config: &'a Path,
@@ -294,9 +295,9 @@ impl<'a> Put<'a> {
     }
 
     /// As [`put_all`] has one, for `app` in config home `config` and home
-    /// folder `home`, which may change the desktop's own settings but in the
-    /// tests: theirs would change the session of the user who runs them, as
-    /// their thread would write into that user's apps.
+    /// folder `home`, which may change the desktop's own settings, but not
+    /// in the tests: a test's would change the session of the user who runs
+    /// it.
     fn of_job(app: &'static str, config: &'a Path, home: Option<&'a Path>, job: &'a Job) -> Self {
         Self {
             home,

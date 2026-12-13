@@ -107,6 +107,7 @@ The rest come in thirty-six sections: `theme` for the [colours](#the-colours), `
 | `mode` | Which side of the scheme shows: `Mode.Light`, `Mode.Dark`, or `Mode.Auto`, as your desktop prefers: its `color-scheme`, which the settings portal tells apps, and `gsettings get org.gnome.desktop.interface color-scheme` prints. | `Mode.Auto` |
 | `palette` | Colours of your own, up to 12, each `"#rrggbb"` or `"#rrggbbaa"`, such as `{ "#d9665a", "#8fbf7f" }`, which the settings' [sheet of colours](#changing-settings-in-tonish) offers under Yours, and where it keeps a colour you mix, and takes it out again. Unlike a scheme's palette, they colour nothing themselves: picking one copies it into the setting. More than 12, or one that is no colour, is an error. | `{}` |
 | `wallpaper` | The picture the settings' [pictures of the desktop](#the-wallpaper-in-the-pictures) show, a JPEG or a PNG, such as `"~/Pictures/wall.jpg"`: `~` is your home folder, and a path that starts at neither `/` nor `~` is from the settings file's folder. `""` shows the one your wallpaper program shows on the settings' monitor. | `""` |
+| `apps` | Which of your other apps tonish writes the scheme's colours into and keeps in step with it, a switch each, `true` or `false`: `gtk`, `qt`, `hyprland`, `kitty`, `btop`, `cava`, `yazi`, `lazygit`, `vesktop`, `zed` and `zen`, such as `apps = { gtk = true, kitty = true }`. [App colours](app-colours.md) says what tonish writes for each, and what it changes in the app's own config. In the settings, the App Colours area. | every one `false` |
 
 | `font` | Values | Default |
 |---|---|---|
@@ -593,11 +594,11 @@ Pixels here are tonish's pixels: logical pixels, as your compositor counts them,
 
 ## The colours
 
-`theme` picks the colours of the bar, every panel and the frame: a colour scheme, in its light or its dark. Every scheme has both sides. tonish's own, Tonish, is a dark grey with a gold accent, or a warm paper with the same gold. Noctalia's built-in schemes come with tonish, and so do the palettes on your machine in Noctalia's format: yours in `~/.config/noctalia/palettes`, where skwd-wall writes one from the wallpaper, and the community's, which Noctalia downloads to `~/.cache/noctalia/community-palettes`. A palette's file gives its colours by Noctalia's names, `mSurface`, `mOnSurface`, `mPrimary` and the rest, under `dark` and `light`; a colour it leaves out is tonish's own, but for its raised background, `mSurfaceVariant`, and its shadow, `mShadow`, which tonish makes from its surface: a tenth of the way to its text, and three quarters of the way to black. tonish reads the palettes as it starts, and a palette again as its file changes, as skwd-wall's does with each wallpaper; one added while tonish runs shows after a restart. A broken palette is left out, with a warning in the [log](logging.md).
+`theme` picks the colours of the bar, every panel and the frame: a colour scheme, in its light or its dark. Every scheme has both sides. tonish's own, Tonish, is a dark grey with a gold accent, or a warm paper with the same gold. Noctalia's built-in schemes come with tonish, and so do the palettes on your machine in Noctalia's format: yours in `~/.config/noctalia/palettes`, where skwd-wall writes one from the wallpaper, and the community's, which Noctalia downloads to `~/.cache/noctalia/community-palettes`. A palette's file gives its colours by Noctalia's names, under `dark` and `light`: in Noctalia's version 2 of the format, which a file names with `"version": 2`, as `surface`, `on_surface`, `primary`, `surface_container`, `outline_variant` and the rest, and in version 1, as every other file is read, as `mSurface`, `mOnSurface`, `mPrimary`, `mSurfaceVariant`, `mOutline` and the rest. A colour it leaves out is tonish's own, but for its raised background, `surface_container` or `mSurfaceVariant`, and its shadow, `shadow` or `mShadow`, which tonish makes from its surface: a tenth of the way to its text, and three quarters of the way to black. Its terminal colours, under `terminal`, colour the terminals among your [other apps](app-colours.md), which also take the colours the bar leaves out. tonish reads the palettes as it starts, and a palette again as its file changes, as skwd-wall's does with each wallpaper; one added while tonish runs shows after a restart. A broken palette is left out, with a warning in the [log](logging.md).
 
 With `mode = Mode.Auto`, as shipped, the side follows your desktop's preference: light where it prefers light, as `gsettings set org.gnome.desktop.interface color-scheme prefer-light` sets it, and GNOME's settings and the settings portal show it; dark otherwise, and without `gsettings`. tonish follows a change of it at once.
 
-Any change of colours, of the scheme, its side or the desktop's preference, crosses over from the old colours to the new in 0.3 seconds. The settings' Appearance area picks the scheme from cards in their own colours; see [Changing settings in tonish](#changing-settings-in-tonish).
+Any change of colours, of the scheme, its side or the desktop's preference, crosses over from the old colours to the new in 0.3 seconds. The settings' Appearance area picks the scheme from cards in their own colours; see [Changing settings in tonish](#changing-settings-in-tonish). tonish can colour your other apps in the scheme too, as [App colours](app-colours.md) describes.
 
 ## The bar's widgets
 
@@ -1308,11 +1309,12 @@ hl.window_rule({
 
 Where the compositor leaves the size to the window, as it may for a floating one, the window is 980 pixels wide and 700 high, in tonish's pixels, which [`scale`](#the-settings) sets. The settings lay out again for every size the compositor gives the window, down to 420 by 360: in a smaller window, as a tiling compositor may make it, they are drawn that large and cut off. They show the settings of the monitor the window is on, at its `scale`, since the settings may [differ by monitor](#settings-for-each-monitor).
 
-The settings sort every setting by what it is about, in thirteen areas, which the sidebar on the left lists, each with an [icon](#icons). An area shows its parts on one page, one after another, each under a heading with its name and a faint line after it, and a tab for each in a strip over the page. An area of one part has its heading and its tab too, so that every area starts alike:
+The settings sort every setting by what it is about, in fourteen areas, which the sidebar on the left lists, each with an [icon](#icons). An area shows its parts on one page, one after another, each under a heading with its name and a faint line after it, and a tab for each in a strip over the page. An area of one part has its heading and its tab too, so that every area starts alike:
 
 | Area | Its parts |
 |---|---|
 | Appearance | Colours & Text, Icons, Controls |
+| [App Colours](app-colours.md) | App Colours |
 | Bar | Bar |
 | Screens | Scale & Brightness, Frame & Corners |
 | Panels & Motion | Panels, Hovers, Motion |

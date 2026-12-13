@@ -1,6 +1,7 @@
 /*
  * GTK 4's colours, which tonish writes from its colour scheme at every
- * change of it: set colours of your own in gtk.css instead.
+ * change of it: set colours of your own in gtk.css, after its import of
+ * this file.
  * Adapted from Noctalia v5.7.0's gtk4.css, Copyright (c) 2026 Noctalia
  * Authors, under the MIT licence in tonish's assets/app-colours/LICENSE-noctalia.
  */
