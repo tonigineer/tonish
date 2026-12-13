@@ -24,6 +24,23 @@ pub struct ThemeSetting {
     /// The picture the settings' pictures of the desktop show, or blank for
     /// the one the wallpaper program that runs shows.
     pub wallpaper: String,
+    pub apps: AppColours,
+}
+
+/// Which of the other apps tonish writes the scheme's colours into, and
+/// keeps in step with it. Switched off, an app keeps the files and the
+/// line tonish gave it, which only stop changing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppColours {
+    pub gtk: bool,
+    pub qt: bool,
+    pub hyprland: bool,
+    pub kitty: bool,
+    pub btop: bool,
+    pub cava: bool,
+    pub yazi: bool,
+    pub lazygit: bool,
 }
 
 /// Light or dark, or as the desktop prefers.

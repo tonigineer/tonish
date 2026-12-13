@@ -163,9 +163,19 @@ pub(crate) fn base(var: Option<OsString>, home: Option<&Path>, default: &str) ->
         .or_else(|| home.map(|h| h.join(default)))
 }
 
+/// The system's config folders, those `XDG_CONFIG_DIRS` lists, which an
+/// app reads where the user has no config of their own.
+pub(crate) fn config_dirs() -> Vec<PathBuf> {
+    listed(std::env::var_os("XDG_CONFIG_DIRS"), &["/etc/xdg"])
+}
+
 /// The absolute folders of a list such as `XDG_DATA_DIRS`, or the spec's
 /// default where it has none.
 fn dirs(var: Option<OsString>) -> Vec<PathBuf> {
+    listed(var, &["/usr/local/share", "/usr/share"])
+}
+
+fn listed(var: Option<OsString>, default: &[&str]) -> Vec<PathBuf> {
     let listed: Vec<PathBuf> = (var.as_ref().and_then(|v| v.to_str()))
         .unwrap_or("")
         .split(':')
@@ -173,7 +183,7 @@ fn dirs(var: Option<OsString>) -> Vec<PathBuf> {
         .filter(|p| p.is_absolute())
         .collect();
     if listed.is_empty() {
-        vec!["/usr/local/share".into(), "/usr/share".into()]
+        default.iter().map(PathBuf::from).collect()
     } else {
         listed
     }

@@ -180,6 +180,16 @@ export type Settings = {
         mode: Mode?,
         palette: { string }?,
         wallpaper: string?,
+        apps: {
+            gtk: boolean?,
+            qt: boolean?,
+            hyprland: boolean?,
+            kitty: boolean?,
+            btop: boolean?,
+            cava: boolean?,
+            yazi: boolean?,
+            lazygit: boolean?,
+        }?,
     }?,
     bar: {
         orientation: Orientation?,

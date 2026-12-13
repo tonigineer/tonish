@@ -908,6 +908,18 @@ pub fn exit() -> bool {
     true
 }
 
+/// Has Hyprland read its config again, as `hyprctl reload` does, which
+/// posts `configreloaded`, after which the game mode sets its looks over it
+/// again. It waits for Hyprland's answer, so it is for a thread of its
+/// own. An error says why it couldn't: outside Hyprland, that none runs.
+pub(crate) fn reload() -> Result<(), String> {
+    let dir = folder().ok_or("no Hyprland runs")?;
+    match ask(&dir, "reload")? {
+        reply if reply.trim() == "ok" => Ok(()),
+        reply => Err(reply.trim().to_owned()),
+    }
+}
+
 /// On a thread, as Hyprland answers once it has switched, which a frame
 /// should not wait for. `what` names it for the log.
 fn dispatch(what: &'static str, lua: String, classic: String) {
@@ -1275,6 +1287,9 @@ impl Answers {
         if request.starts_with("eval ") {
             return self.check(self.lua, request);
         }
+        if request == "reload" {
+            return self.check(true, request);
+        }
         let Some(batch) = request.strip_prefix("[[BATCH]]") else {
             return "unknown request".into();
         };
@@ -1578,6 +1593,18 @@ mod tests {
         ("decoration:rounding", Value::Int(0)),
         ("decoration:shadow:enabled", Value::Bool(false)),
     ];
+
+    /// Its answer kept where Hyprland refuses, and none sent where none
+    /// runs.
+    #[test]
+    fn reload_is_asked_over_the_socket() {
+        assert_eq!(reload(), Err("no Hyprland runs".into()));
+        let hyprland = Answering::new(true, &[]);
+        assert_eq!(reload(), Ok(()));
+        assert_eq!(hyprland.asked(), ["reload"]);
+        hyprland.refuse("reload");
+        assert_eq!(reload(), Err("error: reload can't be set".into()));
+    }
 
     /// In one request, its form the one found to work, which is asked first
     /// from then on.

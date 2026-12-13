@@ -113,6 +113,28 @@ local settings: Settings = {
         -- settings' monitor, where it is skwd, awww, swww, hyprpaper or
         -- swaybg, which the settings read again each time they open.
         wallpaper = "",
+
+        -- The other apps tonish writes these colours into, and keeps in step
+        -- with every change of them, each in a file of tonish's own, which
+        -- the app's own settings get a line for, once: GTK 3 and 4 an
+        -- @import in gtk.css, Qt the colours picked in qt5ct and qt6ct,
+        -- Hyprland its borders and groups, from ~/.config/hypr/tonish.lua or
+        -- tonish.conf, kitty an include, btop, cava and yazi the theme
+        -- picked, and lazygit its theme in config.yml, which tonish writes
+        -- over. Running kitty, btop, cava, yazi and Hyprland take a change at
+        -- once, and the rest as they start. Switched off, an app keeps its
+        -- file and its line, which only stop changing. `tonish msg colours
+        -- apply` writes them all again.
+        apps = {
+            gtk = false,
+            qt = false,
+            hyprland = false,
+            kitty = false,
+            btop = false,
+            cava = false,
+            yazi = false,
+            lazygit = false,
+        },
     },
 
     -- The bar along an edge of every monitor.

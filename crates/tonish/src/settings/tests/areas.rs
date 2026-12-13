@@ -12,12 +12,13 @@ use crate::widgets::{KINDS, SPACER};
 const APPS: &str = "Apps";
 
 #[test]
-fn the_sidebar_holds_the_thirteen_areas_and_each_its_parts() {
+fn the_sidebar_holds_the_fourteen_areas_and_each_its_parts() {
     let have: Vec<(&str, Vec<&str>)> = (AREAS.iter())
         .map(|a| (a.name, a.parts.iter().map(|p| p.name).collect()))
         .collect();
     let want = [
         ("Appearance", vec!["Colours & Text", "Icons", "Controls"]),
+        ("App Colours", vec!["App Colours"]),
         ("Bar", vec!["Bar"]),
         ("Screens", vec!["Scale & Brightness", "Frame & Corners"]),
         ("Panels & Motion", vec!["Panels", "Hovers", "Motion"]),
@@ -39,6 +40,49 @@ fn the_sidebar_holds_the_thirteen_areas_and_each_its_parts() {
     ];
     assert_eq!(have, want);
     assert_eq!(AREAS[ABOUT].name, "About");
+}
+
+/// Second, after Appearance, whose colours it takes to the other apps:
+/// in two groups, a switch for each app tonish colours, each on its own
+/// one of `theme.apps` alone.
+#[test]
+fn the_app_colours_area_has_a_switch_per_app() {
+    let colours = &AREAS[1];
+    assert_eq!(
+        (colours.name, colours.symbol),
+        ("App Colours", Symbol::Droplet)
+    );
+    let [part] = colours.parts else {
+        panic!("{} parts", colours.parts.len());
+    };
+    assert!(part.widget.is_none());
+    let groups: Vec<(&str, Vec<&str>)> = (part.groups.iter())
+        .map(|g| (g.title, g.rows.iter().map(|r| r.label).collect()))
+        .collect();
+    let want = [
+        ("Desktop", vec!["GTK", "Qt", "Hyprland"]),
+        ("Terminal", vec!["kitty", "btop", "cava", "yazi", "lazygit"]),
+    ];
+    assert_eq!(groups, want);
+    let shipped = Config::default();
+    for r in part.groups.iter().flat_map(|g| g.rows) {
+        assert!(matches!(r.control, Control::Toggle), "{}", r.path);
+        assert!(r.path.starts_with("theme.apps."), "{}", r.path);
+        assert_eq!((r.get)(&shipped), Value::Bool(false), "{}", r.path);
+        let mut on = shipped.clone();
+        (r.set)(&mut on, &Value::Bool(true));
+        assert_eq!((r.get)(&on), Value::Bool(true), "{}", r.path);
+        let others = (part.groups.iter().flat_map(|g| g.rows)).filter(|o| o.path != r.path);
+        for other in others {
+            assert_eq!(
+                (other.get)(&on),
+                Value::Bool(false),
+                "{} turns {} on",
+                r.path,
+                other.path
+            );
+        }
+    }
 }
 
 /// After Apps, with the bell: the bell's part, which a click on its name
@@ -266,7 +310,7 @@ fn every_area_shows_its_tabs_but_over_what_the_search_found() {
             one.push(area.name);
         }
     }
-    assert_eq!(one, ["Bar", "Clock", "About"]);
+    assert_eq!(one, ["App Colours", "Bar", "Clock", "About"]);
     let mut s = showing(area("Clock"), 0, &config);
     search(&mut s, "format");
     assert!(s.tabs().is_empty() && s.tab_rects(FLOATING).is_empty());

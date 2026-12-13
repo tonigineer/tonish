@@ -128,6 +128,16 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
             mode: Mode::Auto,
             palette: Vec::new(),
             wallpaper: String::new(),
+            apps: AppColours {
+                gtk: false,
+                qt: false,
+                hyprland: false,
+                kitty: false,
+                btop: false,
+                cava: false,
+                yazi: false,
+                lazygit: false,
+            },
         },
         launcher: LauncherSettings {
             capsule: false,
@@ -622,8 +632,13 @@ fn the_shipped_file_sets_every_setting() {
             "workspaces"
         ]
     );
-    let theme = ["mode", "palette", "scheme", "wallpaper"];
-    assert_eq!(keys(&shipped.get("theme").unwrap()), theme);
+    let shipped_theme: Table = shipped.get("theme").unwrap();
+    let theme = ["apps", "mode", "palette", "scheme", "wallpaper"];
+    assert_eq!(keys(&shipped_theme), theme);
+    let apps = [
+        "btop", "cava", "gtk", "hyprland", "kitty", "lazygit", "qt", "yazi",
+    ];
+    assert_eq!(keys(&shipped_theme.get("apps").unwrap()), apps);
     let os = ["capsule", "color", "logo", "look"];
     assert_eq!(keys(&shipped.get("os").unwrap()), os);
     let network = ["capsule", "label", "look", "signal"];

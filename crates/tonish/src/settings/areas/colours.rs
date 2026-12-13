@@ -1,0 +1,82 @@
+//! The App Colours area: which of the other apps tonish writes its colour
+//! scheme into, a switch each.
+
+use super::*;
+use crate::icons::symbols::Symbol;
+
+/// A switch for one of the other apps, which says what tonish writes, the
+/// line it gives the app's own config once, and when the app takes it.
+macro_rules! app {
+    ($field:ident, $label:expr, $about:expr) => {
+        Row {
+            path: concat!("theme.apps.", stringify!($field)),
+            about: $about,
+            when: None,
+            set: |c, v| c.theme.apps.$field = *v == Value::Bool(true),
+            label: $label,
+            control: Control::Toggle,
+            get: |c| Value::Bool(c.theme.apps.$field),
+        }
+    };
+}
+
+pub(in crate::settings) const AREA: Area = Area {
+    name: "App Colours",
+    symbol: Symbol::Droplet,
+    parts: &[Part {
+        name: "App Colours",
+        widget: None,
+        groups: &[
+            Group {
+                title: "Desktop",
+                rows: &[
+                    app!(
+                        gtk,
+                        "GTK",
+                        "Writes tonish.css beside gtk.css, which imports it once. GTK apps take it as they start."
+                    ),
+                    app!(
+                        qt,
+                        "Qt",
+                        "Writes colors/tonish.conf, which qt5ct and qt6ct pick once. Qt apps take it as they start."
+                    ),
+                    app!(
+                        hyprland,
+                        "Hyprland",
+                        "Writes the borders' colours to hypr/tonish.lua, takes it in once, and reloads Hyprland."
+                    ),
+                ],
+            },
+            Group {
+                title: "Terminal",
+                rows: &[
+                    app!(
+                        kitty,
+                        "kitty",
+                        "Writes themes/tonish.conf, which kitty.conf includes once. Open windows change at once."
+                    ),
+                    app!(
+                        btop,
+                        "btop",
+                        "Writes themes/tonish.theme, which btop.conf picks once. A running btop changes at once."
+                    ),
+                    app!(
+                        cava,
+                        "cava",
+                        "Writes themes/tonish, which cava's config picks once. A running cava changes at once."
+                    ),
+                    app!(
+                        yazi,
+                        "yazi",
+                        "Writes the flavour tonish.yazi, which theme.toml picks once. A running yazi changes at once."
+                    ),
+                    app!(
+                        lazygit,
+                        "lazygit",
+                        "Writes its theme into config.yml, keeping the rest. lazygit takes it as it starts."
+                    ),
+                ],
+            },
+        ],
+    }],
+};

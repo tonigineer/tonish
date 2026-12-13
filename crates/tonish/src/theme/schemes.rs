@@ -32,12 +32,102 @@ pub enum Source {
 }
 
 /// One side of a scheme. `marks` are its colours for good, so-so and bad, in
-/// that order, which only the picker shows.
+/// that order, which only the picker shows. `keys` and `terminal` are what
+/// the other apps' colours are grown from, in [`roles`](super::roles).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Palette {
     pub theme: Theme,
     pub marks: [Rgba; 3],
+    pub keys: Keys,
+    pub terminal: Terminal,
 }
+
+/// The sixteen colours a palette file in Noctalia's format names, by their
+/// names in its version 2. Where a file leaves one out, it is made from the
+/// side's [`Theme`], as [`Keys::of`] makes tonish's own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Keys {
+    pub primary: Rgba,
+    pub on_primary: Rgba,
+    pub secondary: Rgba,
+    pub on_secondary: Rgba,
+    pub tertiary: Rgba,
+    pub on_tertiary: Rgba,
+    pub error: Rgba,
+    pub on_error: Rgba,
+    pub surface: Rgba,
+    pub on_surface: Rgba,
+    /// Version 1's mSurfaceVariant.
+    pub surface_container: Rgba,
+    pub on_surface_variant: Rgba,
+    /// Version 1's mOutline.
+    pub outline_variant: Rgba,
+    pub shadow: Rgba,
+    pub hover: Rgba,
+    pub on_hover: Rgba,
+}
+
+/// How far a side's dimmer text is from its text toward its surface, where
+/// it has none of its own, about as far as Noctalia's palettes have it.
+const VARIANT: f32 = 0.3;
+
+impl Keys {
+    /// The keys `theme` stands for: the inverse of what a side of a palette
+    /// file reads into a theme, so that tonish's own scheme reads back as
+    /// itself, and the text on an accent the surface, as Noctalia's own
+    /// palettes have it.
+    pub fn of(t: &Theme) -> Self {
+        Self {
+            primary: t.primary,
+            on_primary: t.surface,
+            secondary: t.alert,
+            on_secondary: t.surface,
+            tertiary: t.secondary,
+            on_tertiary: t.surface,
+            error: t.bad,
+            on_error: t.surface,
+            surface: t.surface,
+            on_surface: t.on_surface,
+            surface_container: t.raised,
+            on_surface_variant: t.on_surface.mix(t.surface, VARIANT),
+            outline_variant: t.outline,
+            shadow: t.shadow,
+            hover: t.secondary,
+            on_hover: t.surface,
+        }
+    }
+}
+
+/// A palette file's terminal colours, each where the file has it, which
+/// [`roles`](super::roles) fills in where it hasn't.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Terminal {
+    /// In ANSI's order, as [`ANSI`] names them.
+    pub normal: [Option<Rgba>; 8],
+    pub bright: [Option<Rgba>; 8],
+    /// As [`DIRECT`] names them.
+    pub direct: [Option<Rgba>; 6],
+}
+
+/// The terminal's eight colours, as a palette file and the templates name
+/// them.
+pub const ANSI: [&str; 8] = [
+    "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+];
+pub const GREEN: usize = 2;
+pub const YELLOW: usize = 3;
+pub const BLUE: usize = 4;
+
+/// The terminal's colours of its own, by their names in version 2 and in
+/// version 1.
+pub const DIRECT: [(&str, &str); 6] = [
+    ("foreground", "foreground"),
+    ("background", "background"),
+    ("cursor", "cursor"),
+    ("cursor_text", "cursorText"),
+    ("selection_fg", "selectionFg"),
+    ("selection_bg", "selectionBg"),
+];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scheme {
@@ -99,55 +189,119 @@ fn tonish_light() -> Theme {
 }
 
 fn tonish() -> Scheme {
+    let own = |theme: Theme, marks| Palette {
+        keys: Keys::of(&theme),
+        theme,
+        marks,
+        terminal: Terminal::default(),
+    };
     Scheme {
         name: TONISH.into(),
         source: Source::Tonish,
-        dark: Palette {
-            theme: tonish_dark(),
-            marks: [hex(0x8fbf7f), hex(0xd9b45a), hex(0xd9665a)],
-        },
-        light: Palette {
-            theme: tonish_light(),
-            marks: [hex(0x3f8a52), hex(0x9a7417), hex(0xb4483a)],
-        },
+        dark: own(tonish_dark(), [hex(0x8fbf7f), hex(0xd9b45a), hex(0xd9665a)]),
+        light: own(
+            tonish_light(),
+            [hex(0x3f8a52), hex(0x9a7417), hex(0xb4483a)],
+        ),
     }
 }
 
 /// One side of a palette file, `which`, as pleama reads it: a file without
 /// that side gives its dark side for it, and a file with neither side is a
 /// single side, which serves for both.
-fn side(file: &Value, which: &str, light: bool) -> Palette {
+pub(super) fn side(file: &Value, which: &str, light: bool) -> Palette {
     let d = file.get(which).or_else(|| file.get("dark")).unwrap_or(file);
+    let version2 = (file.get("version").and_then(Value::as_i64)).is_some_and(|v| v >= 2);
     let base = if light { tonish_light() } else { tonish_dark() };
-    let get = |key: &str| d.get(key).and_then(Value::as_str).and_then(parse);
-    let term = |key: &str| {
-        (d.pointer(&format!("/terminal/normal/{key}")))
-            .and_then(Value::as_str)
-            .and_then(parse)
-    };
+    let get = |current: &str, version1: &str| colour(d, version2, current, version1);
+    let terminal = terminal(d.get("terminal"), version2);
     let fallback = tonish().side(light).marks;
     let marks = [
-        term("green").or(get("mTertiary")).unwrap_or(fallback[0]),
-        term("yellow").or(get("mSecondary")).unwrap_or(fallback[1]),
-        get("mError").unwrap_or(fallback[2]),
+        (terminal.normal[GREEN].or(get("tertiary", "tertiary"))).unwrap_or(fallback[0]),
+        (terminal.normal[YELLOW].or(get("secondary", "secondary"))).unwrap_or(fallback[1]),
+        get("error", "error").unwrap_or(fallback[2]),
     ];
-    let surface = get("mSurface").unwrap_or(base.surface);
-    let on_surface = get("mOnSurface").unwrap_or(base.on_surface);
+    let surface = get("surface", "surface").unwrap_or(base.surface);
+    let on_surface = get("on_surface", "onSurface").unwrap_or(base.on_surface);
+    let theme = Theme {
+        primary: get("primary", "primary").unwrap_or(base.primary),
+        surface,
+        raised: (get("surface_container", "surfaceVariant"))
+            .unwrap_or_else(|| surface.mix(on_surface, RAISED)),
+        shadow: (get("shadow", "shadow")).unwrap_or_else(|| surface.mix(hex(0x000000), SHADOW)),
+        on_surface,
+        outline: get("outline_variant", "outline").unwrap_or(base.outline),
+        secondary: (get("tertiary", "tertiary").or(terminal.normal[BLUE]))
+            .unwrap_or(base.secondary),
+        alert: marks[1],
+        good: marks[0],
+        bad: marks[2],
+        light,
+    };
+    let made = Keys::of(&theme);
+    let key = |current: &str, version1: &str, made: Rgba| get(current, version1).unwrap_or(made);
+    let keys = Keys {
+        primary: theme.primary,
+        on_primary: key("on_primary", "onPrimary", made.on_primary),
+        secondary: key("secondary", "secondary", made.secondary),
+        on_secondary: key("on_secondary", "onSecondary", made.on_secondary),
+        tertiary: key("tertiary", "tertiary", made.tertiary),
+        on_tertiary: key("on_tertiary", "onTertiary", made.on_tertiary),
+        error: theme.bad,
+        on_error: key("on_error", "onError", made.on_error),
+        surface,
+        on_surface,
+        surface_container: theme.raised,
+        on_surface_variant: key(
+            "on_surface_variant",
+            "onSurfaceVariant",
+            made.on_surface_variant,
+        ),
+        outline_variant: theme.outline,
+        shadow: theme.shadow,
+        hover: key("hover", "hover", made.hover),
+        on_hover: key("on_hover", "onHover", made.on_hover),
+    };
     Palette {
-        theme: Theme {
-            primary: get("mPrimary").unwrap_or(base.primary),
-            surface,
-            raised: get("mSurfaceVariant").unwrap_or_else(|| surface.mix(on_surface, RAISED)),
-            shadow: get("mShadow").unwrap_or_else(|| surface.mix(hex(0x000000), SHADOW)),
-            on_surface,
-            outline: get("mOutline").unwrap_or(base.outline),
-            secondary: (get("mTertiary").or(term("blue"))).unwrap_or(base.secondary),
-            alert: marks[1],
-            good: marks[0],
-            bad: marks[2],
-            light,
-        },
+        theme,
         marks,
+        keys,
+        terminal,
+    }
+}
+
+/// Colour `current` of `d`, by its name in version 2 of Noctalia's format,
+/// or in version 1 by `version1`, with an m before it capitalised, then
+/// without, as Noctalia reads version 1 (`renameVersion1Key` in
+/// `fixed_palette_json.cpp`, v5.7.0). A file is version 1 unless it says
+/// otherwise, and version 1 names are read from version 1 files alone,
+/// since two of them name other colours in version 2: mOutline is
+/// outline_variant there, and outline a colour of its own.
+fn colour(d: &Value, version2: bool, current: &str, version1: &str) -> Option<Rgba> {
+    let get = |key: &str| d.get(key).and_then(Value::as_str).and_then(parse);
+    if version2 {
+        return get(current);
+    }
+    let mut chars = version1.chars();
+    let prefixed: String = (chars.next().into_iter())
+        .flat_map(char::to_uppercase)
+        .chain(chars)
+        .collect();
+    get(&format!("m{prefixed}")).or_else(|| get(version1))
+}
+
+fn terminal(t: Option<&Value>, version2: bool) -> Terminal {
+    let Some(t) = t else {
+        return Terminal::default();
+    };
+    let group = |name: &str| {
+        let g = t.get(name);
+        ANSI.map(|key| g.and_then(|g| colour(g, version2, key, key)))
+    };
+    Terminal {
+        normal: group("normal"),
+        bright: group("bright"),
+        direct: DIRECT.map(|(current, version1)| colour(t, version2, current, version1)),
     }
 }
 
@@ -198,7 +352,7 @@ fn read() -> Vec<Scheme> {
     read_in(&folders())
 }
 
-fn read_in(folders: &[(PathBuf, Source)]) -> Vec<Scheme> {
+pub(super) fn read_in(folders: &[(PathBuf, Source)]) -> Vec<Scheme> {
     let mut all = vec![tonish()];
     match serde_json::from_str::<Value>(NOCTALIA) {
         Ok(Value::Object(map)) => {
@@ -334,6 +488,73 @@ mod tests {
             assert_eq!(t.raised, t.surface.mix(t.on_surface, RAISED), "{}", t.light);
             assert_eq!(t.shadow, t.surface.mix(black, SHADOW), "{}", t.light);
         }
+    }
+
+    /// Every key a version 1 file names by its old name, which version 2
+    /// renames: mSurfaceVariant and mOutline to other roles, and the
+    /// terminal's in camel case to snake case. A version 2 file's own
+    /// `outline` is another colour, which the palette's outline isn't.
+    #[test]
+    fn version_one_and_two_keys_read_alike() {
+        let one = json!({
+            "dark": {
+                "mPrimary": "#8fbcbb",
+                "mOnPrimary": "#2e3440",
+                "mSurface": "#2e3440",
+                "mOnSurfaceVariant": "#d8dee9",
+                "mSurfaceVariant": "#3b4252",
+                "mOutline": "#4c566a",
+                "mHover": "#88c0d0",
+                "terminal": {
+                    "normal": { "red": "#bf616a" },
+                    "bright": { "red": "#d08770" },
+                    "cursorText": "#2e3440",
+                    "selectionBg": "#434c5e",
+                },
+            },
+        });
+        let two = json!({
+            "version": 2,
+            "dark": {
+                "primary": "#8fbcbb",
+                "on_primary": "#2e3440",
+                "surface": "#2e3440",
+                "on_surface_variant": "#d8dee9",
+                "surface_container": "#3b4252",
+                "outline_variant": "#4c566a",
+                "outline": "#ff0000",
+                "hover": "#88c0d0",
+                "terminal": {
+                    "normal": { "red": "#bf616a" },
+                    "bright": { "red": "#d08770" },
+                    "cursor_text": "#2e3440",
+                    "selection_bg": "#434c5e",
+                },
+            },
+        });
+        let (one, two) = (side(&one, "dark", false), side(&two, "dark", false));
+        assert_eq!(one, two);
+        let k = &two.keys;
+        assert_eq!((k.primary, k.on_primary), (hex(0x8fbcbb), hex(0x2e3440)));
+        assert_eq!(k.surface_container, hex(0x3b4252));
+        assert_eq!(k.outline_variant, hex(0x4c566a));
+        assert_eq!(
+            (k.on_surface_variant, k.hover),
+            (hex(0xd8dee9), hex(0x88c0d0))
+        );
+        let t = &two.terminal;
+        assert_eq!(
+            (t.normal[1], t.bright[1]),
+            (Some(hex(0xbf616a)), Some(hex(0xd08770)))
+        );
+        assert_eq!(t.direct[3], Some(hex(0x2e3440)), "cursor text");
+        assert_eq!(t.direct[5], Some(hex(0x434c5e)), "selection background");
+        // A version 1 name in a version 2 file is no key of it.
+        let mixed = json!({ "version": 2, "dark": { "mPrimary": "#8fbcbb" } });
+        assert_eq!(
+            side(&mixed, "dark", false).keys.primary,
+            tonish_dark().primary
+        );
     }
 
     #[test]

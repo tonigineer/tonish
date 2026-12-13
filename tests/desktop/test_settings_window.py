@@ -38,6 +38,7 @@ from harness import PRIMARY, SETTINGS, SURFACE, near, wait_for
 # The areas, in the sidebar's order.
 AREAS = (
     "Appearance",
+    "App Colours",
     "Bar",
     "Screens",
     "Panels & Motion",

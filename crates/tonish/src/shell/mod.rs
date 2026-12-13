@@ -41,7 +41,7 @@ use crate::panel::{Component, Panel};
 use crate::profiles::Profiles;
 use crate::restart::Rebuild;
 use crate::settings;
-use crate::theme::{Theme, schemes};
+use crate::theme::{Theme, apps, schemes};
 use crate::widgets::layout::tab::Tab;
 use crate::widgets::notifications::column::Column;
 use crate::widgets::sound::indicator::{Levels, Showing};
@@ -610,7 +610,11 @@ impl Shell {
                 mode == config::Mode::Light
             }
         };
-        let to = schemes::named(&setting.scheme).side(light).theme.clone();
+        let scheme = schemes::named(&setting.scheme);
+        // Before the shell's own theme, which leaves out most of the colours
+        // the other apps take, and so may stay as it was where theirs change.
+        apps::ask(&scheme, light, &setting.apps);
+        let to = scheme.side(light).theme.clone();
         if to == self.theme_to {
             return;
         }
