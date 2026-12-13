@@ -407,10 +407,15 @@ class Desktop:
         run.mkdir(mode=0o700)
         keep = ("PATH", "LANG", "USER", "LOGNAME")
         self.env = {k: v for k, v in os.environ.items() if k in keep}
+        # GTK's colours set the desktop's light or dark preference through
+        # gsettings, which keeps it in memory here: dconf would keep it in
+        # the dconf of whoever runs the tests, whose service a test's
+        # session bus starts with their environment.
         self.env.update(
             HOME=str(home),
             XDG_CONFIG_HOME=str(home / ".config"),
             XDG_RUNTIME_DIR=str(run),
+            GSETTINGS_BACKEND="memory",
         )
         (self.dir / "sway.conf").write_text(SWAY.format(dir=self.dir, refresh=refresh))
         # sway refuses NVIDIA's driver unless told otherwise, and ignores

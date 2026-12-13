@@ -41,7 +41,7 @@ use crate::panel::{Component, Panel};
 use crate::profiles::Profiles;
 use crate::restart::Rebuild;
 use crate::settings;
-use crate::theme::{Theme, schemes};
+use crate::theme::{Theme, apps, schemes};
 use crate::widgets::layout::tab::Tab;
 use crate::widgets::notifications::column::Column;
 use crate::widgets::sound::indicator::{Levels, Showing};
@@ -593,7 +593,9 @@ impl Shell {
     }
 
     /// The theme the settings ask for, from the first monitor's: crossing
-    /// over to it with `fade`, or at once, as before the first frame.
+    /// over to it with `fade`, or at once, as before the first frame. The
+    /// other apps take its colours from the same settings, and some of them
+    /// the font's family.
     fn retheme(&mut self, fade: bool) {
         let mut ids: Vec<_> = self.monitors.keys().copied().collect();
         ids.sort_by_key(|id| id.0);
@@ -601,6 +603,7 @@ impl Shell {
             return;
         };
         let setting = m.config.theme.clone();
+        let family = m.config.font.family.clone();
         let light = match setting.mode {
             config::Mode::Auto => *(self.desktop_light).get_or_insert_with(schemes::desktop_light),
             mode => {
@@ -610,7 +613,12 @@ impl Shell {
                 mode == config::Mode::Light
             }
         };
-        let to = schemes::named(&setting.scheme).side(light).theme.clone();
+        let scheme = schemes::named(&setting.scheme);
+        // Before the shell's own theme, which leaves out the font and most of
+        // the colours the other apps take, and so may stay as it was where
+        // theirs change.
+        apps::ask(&scheme, light, &family, &setting.apps);
+        let to = scheme.side(light).theme.clone();
         if to == self.theme_to {
             return;
         }

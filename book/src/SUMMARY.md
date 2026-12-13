@@ -7,6 +7,7 @@
 - [Installing](using/installing.md)
 - [Running](using/running.md)
 - [Settings](using/settings.md)
+- [App colours](using/app-colours.md)
 - [Logging](using/logging.md)
 
 # Working on tonish

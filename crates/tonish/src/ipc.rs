@@ -110,6 +110,11 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: GamemodeAction,
     },
+    /// The other apps' colours: write them again into every app the settings' App Colours area turns on
+    Colours {
+        #[arg(value_enum)]
+        action: ColoursAction,
+    },
     /// The settings: print whether their window is open, or open, close or toggle it
     Settings {
         #[arg(value_enum, default_value_t)]
@@ -271,6 +276,13 @@ pub enum SettingsAction {
     Close,
     /// Open their window, or close it if it is open, and print which
     Toggle,
+}
+
+/// What the other apps' colours answer to, as in `tonish msg colours apply`
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum ColoursAction {
+    /// Write the colours into every app that is on again, put back the line each app's config was given once where it lost it, have the running apps read them again, and print the apps
+    Apply,
 }
 
 /// What a switch of the shell's answers to, as in `tonish msg awake toggle`
@@ -450,6 +462,15 @@ impl SettingsAction {
     }
 }
 
+impl ColoursAction {
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .expect("no action is hidden from clap")
+            .get_name()
+            .to_owned()
+    }
+}
+
 impl GamemodeAction {
     pub fn name(self) -> String {
         self.to_possible_value()
@@ -532,6 +553,7 @@ impl Message {
             Message::Video { action, what } => {
                 format!("video {} {}", action.name(), what.join(" "))
             }
+            Message::Colours { action } => format!("colours {}", action.name()),
             Message::Settings { action } => format!("settings {}", action.name()),
             Message::Profile { name } if name.is_empty() => "profile".into(),
             Message::Profile { name } => format!("profile {}", name.join(" ")),
@@ -718,6 +740,9 @@ mod tests {
         }
         for &action in SettingsAction::value_variants() {
             messages.push(Message::Settings { action });
+        }
+        for &action in ColoursAction::value_variants() {
+            messages.push(Message::Colours { action });
         }
         for &action in VideoAction::value_variants() {
             let what = Vec::new();

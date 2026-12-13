@@ -19,6 +19,19 @@ fn a_toggle_and_a_choice_change_their_setting_at_a_press() {
     assert_eq!(press(&mut s, at, &config), vertical);
 }
 
+#[test]
+fn the_kitty_switch_turns_kitty_s_colours_on() {
+    let mut s = Settings::default();
+    let mut config = Config::default();
+    let at = control(&mut s, "theme.apps.kitty");
+    let on = Response::Change(vec![("theme.apps.kitty", Value::Bool(true))]);
+    assert_eq!(press(&mut s, at, &config), on);
+    (row("theme.apps.kitty").set)(&mut config, &Value::Bool(true));
+    assert!(config.theme.apps.kitty && !config.theme.apps.gtk);
+    let off = Response::Change(vec![("theme.apps.kitty", Value::Bool(false))]);
+    assert_eq!(press(&mut s, at, &config), off);
+}
+
 /// At the top of the NZXT part's Presets group, where off leaves the
 /// devices to another program.
 #[test]

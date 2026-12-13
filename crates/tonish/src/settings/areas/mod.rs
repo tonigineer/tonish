@@ -21,6 +21,7 @@ mod appearance;
 mod apps;
 mod bar;
 mod clock;
+mod colours;
 mod network;
 mod notifications;
 mod panels;
@@ -674,8 +675,9 @@ pub(super) fn largest(radii: [f32; 4]) -> f32 {
 /// The About area, the last.
 pub(super) const ABOUT: usize = AREAS.len() - 1;
 
-pub(super) const AREAS: [Area; 13] = [
+pub(super) const AREAS: [Area; 14] = [
     appearance::AREA,
+    colours::AREA,
     bar::AREA,
     screens::AREA,
     panels::AREA,

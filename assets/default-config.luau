@@ -113,6 +113,41 @@ local settings: Settings = {
         -- settings' monitor, where it is skwd, awww, swww, hyprpaper or
         -- swaybg, which the settings read again each time they open.
         wallpaper = "",
+
+        -- The other apps tonish writes these colours into, and keeps in step
+        -- with every change of them, each in a file of tonish's own, which
+        -- the app's own settings get a line for, once: GTK 3 and 4 an
+        -- @import in gtk.css, Qt the colours picked in qt5ct and qt6ct,
+        -- Hyprland its borders and groups, from ~/.config/hypr/tonish.lua or
+        -- tonish.conf, kitty an include, btop, cava and yazi the theme
+        -- picked, and lazygit its theme in config.yml, which tonish writes
+        -- over. GTK also sets your desktop's light or dark preference (its
+        -- color-scheme) to the side tonish shows, which GTK 4 apps and the
+        -- browsers follow. Vesktop gets the theme tonish.theme.css, Midnight
+        -- in these colours, which tonish enables in its settings while Vesktop
+        -- is closed, Zed the themes "tonish" and "tonish Transparent", which
+        -- you pick in Zed's theme selector, and Zen two stylesheets in each
+        -- profile's chrome folder, which userChrome.css and userContent.css
+        -- import, in place of Noctalia's. Vesktop takes font.family too, and
+        -- so does kitty, where the family is monospaced. Running kitty,
+        -- btop, cava, yazi, Hyprland, Vesktop and Zed take a change at once,
+        -- and the rest as they start; Zen takes a change of light or dark at
+        -- once, while its theme is "System theme — auto". Switched off, an
+        -- app keeps its file and its line, which only stop changing.
+        -- `tonish msg colours apply` writes them all again.
+        apps = {
+            gtk = false,
+            qt = false,
+            hyprland = false,
+            kitty = false,
+            btop = false,
+            cava = false,
+            yazi = false,
+            lazygit = false,
+            vesktop = false,
+            zed = false,
+            zen = false,
+        },
     },
 
     -- The bar along an edge of every monitor.

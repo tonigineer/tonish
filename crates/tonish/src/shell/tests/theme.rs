@@ -1,6 +1,6 @@
 use super::*;
 use crate::theme::FADE as THEME_FADE;
-use crate::theme::schemes;
+use crate::theme::{apps, roles, schemes};
 
 #[test]
 fn the_first_monitor_takes_its_colours_at_once_and_a_change_crosses_over() {
@@ -130,4 +130,59 @@ fn a_border_colour_that_follows_the_scheme_crosses_over_with_it() {
     let p = renderer::snapshot::Picture::paint((1920.0, 48.0), 1.0, &scene.shapes);
     let line = crate::testing::at(&p.px, p.w as usize, (960, 46));
     assert_eq!(line, [between.r, between.g, between.b, 255]);
+}
+
+/// Once as the shell starts, so that a file missing or edited since is
+/// put right, then once for each change of the colours, the side shown
+/// too, and none for a change of anything else.
+#[test]
+fn a_scheme_change_asks_for_the_apps_colours_once() {
+    let on = "apps = { kitty = true }";
+    let saved = Saved::new("theme-apps", &bare(&format!("mode = Mode.Dark, {on}")));
+    let mut shell = saved.shell();
+    let first = apps::taken().expect("asked as it starts");
+    assert!(first.apps.kitty && !first.apps.gtk && !first.reload);
+    let tonish = schemes::named(schemes::TONISH);
+    assert_eq!(first.colours.dark, roles::expand(&tonish.dark, true));
+    assert!(!first.colours.shows_light);
+    let nord = format!("scheme = \"Nord\", mode = Mode.Dark, {on}");
+    saved.save(&mut shell, &bare(&nord));
+    let job = apps::taken().expect("asked at the change");
+    let to = schemes::named("Nord");
+    assert_eq!(job.colours.dark, roles::expand(&to.dark, true));
+    assert_eq!(job.colours.light, roles::expand(&to.light, false));
+    assert_eq!(apps::taken(), None, "once");
+    saved.save(
+        &mut shell,
+        &bare(&format!("{nord}, wallpaper = \"/a/picture.png\"")),
+    );
+    assert_eq!(apps::taken(), None, "the colours are the same");
+    let light = format!("scheme = \"Nord\", mode = Mode.Light, {on}");
+    saved.save(&mut shell, &bare(&light));
+    assert!(
+        apps::taken()
+            .expect("asked for the light side")
+            .colours
+            .shows_light
+    );
+}
+
+/// And none for switching one off, whose files stay as they are.
+#[test]
+fn switching_an_app_on_asks_without_a_scheme_change() {
+    let saved = Saved::new("theme-app-on", &bare("mode = Mode.Dark"));
+    let mut shell = saved.shell();
+    assert_eq!(apps::taken(), None, "no app is on");
+    saved.save(&mut shell, &bare("mode = Mode.Dark, apps = { gtk = true }"));
+    let job = apps::taken().expect("asked for GTK");
+    assert!(job.apps.gtk && !job.apps.kitty);
+    let both = "mode = Mode.Dark, apps = { gtk = true, kitty = true }";
+    saved.save(&mut shell, &bare(both));
+    let job = apps::taken().expect("asked for kitty");
+    assert!(job.apps.gtk && job.apps.kitty);
+    saved.save(
+        &mut shell,
+        &bare("mode = Mode.Dark, apps = { kitty = true }"),
+    );
+    assert_eq!(apps::taken(), None, "GTK switched off");
 }

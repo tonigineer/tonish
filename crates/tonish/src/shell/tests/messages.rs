@@ -201,3 +201,19 @@ fn notifications_open_opens_its_panel_under_the_bell() {
     let none = Shell::default().message("notifications open").text;
     assert_eq!(none, "error: there is no notifications on the bar");
 }
+
+/// Each by its name in the settings, and every one of them reloaded, as
+/// after the user changed an app's config by hand.
+#[test]
+fn colours_apply_answers_the_apps_that_are_on() {
+    let on = "return { theme = { apps = { kitty = true, gtk = true } } }";
+    let saved = Saved::new("colours-apply", on);
+    let mut shell = saved.shell();
+    assert!(crate::theme::apps::taken().is_some(), "the start's");
+    assert_eq!(shell.message("colours apply").text, "gtk, kitty");
+    let job = crate::theme::apps::taken().expect("asked again");
+    assert!(job.reload && job.apps.gtk && job.apps.kitty);
+    saved.save(&mut shell, "return {}");
+    assert_eq!(shell.message("colours apply").text, "no app is on");
+    assert_eq!(crate::theme::apps::taken(), None);
+}

@@ -1,0 +1,106 @@
+/*
+ * The colours of Zen's own pages, such as a new tab and its settings, which
+ * tonish writes from its colour scheme at every change of it, and which
+ * userContent.css imports first: set your own after that import. Websites
+ * keep their own colours. Light and dark follow the desktop's preference at
+ * once, while Zen's theme is "System theme — auto"; a new scheme shows as
+ * Zen starts.
+ */
+
+/*
+ * Zen's pages take its theme and Firefox's design tokens on their root
+ * (zen-theme.css, imported by tokens-shared.css), and their colours resolve
+ * through light-dark() and Canvas, so the colour scheme is the side shown.
+ * Both sides are here, as in tonish-userChrome.css, for
+ * prefers-color-scheme to pick from. about:blank is left out: a page shows
+ * it while it loads.
+ */
+@-moz-document regexp("about:(?!blank).*"),
+  url-prefix("chrome://browser/content/preferences/") {
+  @media (prefers-color-scheme: light) {
+    :root {
+      color-scheme: light !important;
+
+      --tonish-primary: {{colors.primary.light.hex}};
+      --tonish-on-primary: {{colors.on_primary.light.hex}};
+      --tonish-primary-container: {{colors.primary_container.light.hex}};
+      --tonish-secondary-container: {{colors.secondary_container.light.hex}};
+      --tonish-surface: {{colors.surface.light.hex}};
+      --tonish-surface-container-low: {{colors.surface_container_low.light.hex}};
+      --tonish-surface-container: {{colors.surface_container.light.hex}};
+      --tonish-surface-container-high: {{colors.surface_container_high.light.hex}};
+      --tonish-on-surface: {{colors.on_surface.light.hex}};
+      --tonish-on-surface-variant: {{colors.on_surface_variant.light.hex}};
+      --tonish-outline: {{colors.outline.light.hex}};
+      --tonish-outline-variant: {{colors.outline_variant.light.hex}};
+    }
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark !important;
+
+      --tonish-primary: {{colors.primary.dark.hex}};
+      --tonish-on-primary: {{colors.on_primary.dark.hex}};
+      --tonish-primary-container: {{colors.primary_container.dark.hex}};
+      --tonish-secondary-container: {{colors.secondary_container.dark.hex}};
+      --tonish-surface: {{colors.surface.dark.hex}};
+      --tonish-surface-container-low: {{colors.surface_container_low.dark.hex}};
+      --tonish-surface-container: {{colors.surface_container.dark.hex}};
+      --tonish-surface-container-high: {{colors.surface_container_high.dark.hex}};
+      --tonish-on-surface: {{colors.on_surface.dark.hex}};
+      --tonish-on-surface-variant: {{colors.on_surface_variant.dark.hex}};
+      --tonish-outline: {{colors.outline.dark.hex}};
+      --tonish-outline-variant: {{colors.outline_variant.dark.hex}};
+    }
+  }
+
+  :root {
+    --zen-primary-color: var(--tonish-primary) !important;
+    --zen-branding-bg: var(--tonish-surface) !important;
+    --zen-branding-bg-reverse: var(--tonish-on-surface) !important;
+    --zen-colors-primary: var(--tonish-primary-container) !important;
+    --zen-colors-primary-foreground: var(--tonish-primary) !important;
+    --zen-colors-secondary: var(--tonish-secondary-container) !important;
+    --zen-colors-tertiary: var(--tonish-surface-container-low) !important;
+    --zen-colors-border: var(--tonish-outline-variant) !important;
+    --zen-colors-input-bg: var(--tonish-surface-container-high) !important;
+    --zen-dialog-background: var(--tonish-surface-container-high) !important;
+    --zen-preferences-button-background: var(--tonish-surface-container-high) !important;
+    --zen-in-content-dialog-background: var(--tonish-surface-container-high) !important;
+
+    --background-color-canvas: var(--tonish-surface) !important;
+    --background-color-box: var(--tonish-surface-container) !important;
+    --card-background-color: var(--tonish-surface-container) !important;
+    --table-background-color: var(--tonish-surface-container-low) !important;
+    --text-color: var(--tonish-on-surface) !important;
+    --text-color-deemphasized: var(--tonish-on-surface-variant) !important;
+    --border-color: var(--tonish-outline-variant) !important;
+    --border-color-card: var(--tonish-outline-variant) !important;
+    --border-color-interactive: var(--tonish-outline) !important;
+    --color-accent-primary: var(--tonish-primary) !important;
+    --color-accent-primary-hover: color-mix(in srgb, var(--tonish-primary) 90%, transparent) !important;
+    --color-accent-primary-active: color-mix(in srgb, var(--tonish-primary) 80%, transparent) !important;
+    --button-background-color-primary: var(--tonish-primary) !important;
+    --button-text-color-primary: var(--tonish-on-primary) !important;
+    --focus-outline-color: var(--tonish-primary) !important;
+    --link-color: var(--tonish-primary) !important;
+    --link-color-hover: var(--tonish-primary) !important;
+    --link-color-active: var(--tonish-primary) !important;
+
+    --in-content-page-background: var(--tonish-surface) !important;
+    --in-content-page-color: var(--tonish-on-surface) !important;
+    --in-content-box-background: var(--tonish-surface-container) !important;
+    --in-content-border-color: var(--tonish-outline-variant) !important;
+    --in-content-accent-color: var(--tonish-primary) !important;
+    --in-content-primary-button-background: var(--tonish-primary) !important;
+    --in-content-primary-button-background-hover: color-mix(in srgb, var(--tonish-primary) 90%, transparent) !important;
+    --in-content-primary-button-background-active: color-mix(in srgb, var(--tonish-primary) 80%, transparent) !important;
+    --in-content-primary-button-text-color: var(--tonish-on-primary) !important;
+
+    --newtab-background-color: var(--tonish-surface) !important;
+    --newtab-background-color-secondary: var(--tonish-surface-container) !important;
+    --newtab-text-primary-color: var(--tonish-on-surface) !important;
+    --newtab-primary-action-background: var(--tonish-primary) !important;
+  }
+}

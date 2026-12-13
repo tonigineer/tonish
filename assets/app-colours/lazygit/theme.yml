@@ -1,0 +1,28 @@
+theme:
+  # tonish writes this theme from its colour scheme at every change of it.
+  activeBorderColor:
+    - "{{colors.primary.default.hex}}"
+    - bold
+  inactiveBorderColor:
+    - "{{colors.outline.default.hex}}"
+  searchingActiveBorderColor:
+    - "{{colors.tertiary.default.hex}}"
+    - bold
+  optionsTextColor:
+    - "{{colors.primary.default.hex}}"
+  selectedLineBgColor:
+    - "{{colors.surface_container_high.default.hex}}"
+  inactiveViewSelectedLineBgColor:
+    - "{{colors.surface_container.default.hex}}"
+  cherryPickedCommitFgColor:
+    - "{{colors.on_tertiary.default.hex}}"
+  cherryPickedCommitBgColor:
+    - "{{colors.tertiary.default.hex}}"
+  markedBaseCommitFgColor:
+    - "{{colors.on_secondary.default.hex}}"
+  markedBaseCommitBgColor:
+    - "{{colors.secondary.default.hex}}"
+  unstagedChangesColor:
+    - "{{colors.error.default.hex}}"
+  defaultFgColor:
+    - "{{colors.on_surface.default.hex}}"

@@ -688,6 +688,24 @@ fn match_family(family: &str) -> Result<String, String> {
     }
 }
 
+/// Whether the font fontconfig picks for `family` is monospaced, as a
+/// terminal takes it. An error says why fontconfig couldn't tell.
+pub fn monospaced(family: &str) -> Result<bool, String> {
+    let out = fontconfig("fc-match")
+        .args(["--format=%{spacing}", &pattern(family, 400)])
+        .output()
+        .map_err(|e| format!("cannot run fc-match: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("fontconfig has no font for {family}"));
+    }
+    // fontconfig's dual and mono, which kitty takes as monospaced
+    // (`all_fonts_map` in kitty 0.51's fonts/fontconfig.py). A proportional
+    // font has no spacing, and a charcell one, 110, isn't among those kitty
+    // picks from.
+    let spacing = String::from_utf8_lossy(&out.stdout);
+    Ok(matches!(spacing.trim(), "90" | "100"))
+}
+
 /// Loads `patterns` on a thread, in turn, and each file once: a pattern
 /// that names a file `held` has, or one a pattern before it brought, as a
 /// family's light weight does where it has none of its own, arrives as
@@ -838,6 +856,13 @@ impl Fonts {
     pub(crate) fn holds(&self, pattern: &str) -> bool {
         matches!(self.named.get(pattern), Some(Some(file)) if self.faces.contains_key(file))
     }
+}
+
+/// For the tests that ask fontconfig: whether it runs here, as it may not
+/// where the tests are built, which they then pass without asking.
+#[cfg(test)]
+pub(crate) fn fontconfig_runs() -> bool {
+    fontconfig("fc-match").arg("--version").output().is_ok()
 }
 
 /// For the tests that load faces: `N` families whose regular faces are
@@ -1264,7 +1289,7 @@ mod tests {
 
     #[test]
     fn a_family_fontconfig_has_none_of_is_wrong_and_a_generic_one_is_some_font() {
-        if Command::new("fc-match").arg("--version").output().is_err() {
+        if !fontconfig_runs() {
             return;
         }
         assert!(shows("sans-serif").is_ok());
@@ -1274,5 +1299,26 @@ mod tests {
             "{wrong}"
         );
         assert!(shows("  ").is_err());
+    }
+
+    /// As kitty takes them: the test fonts' DejaVu Sans Mono is fontconfig's
+    /// mono, and DejaVu Sans, which a family it has none of falls back on,
+    /// has no spacing.
+    #[test]
+    fn monospace_is_monospaced_and_sans_serif_is_not() {
+        if !fontconfig_runs() {
+            return;
+        }
+        for family in ["monospace", "DejaVu Sans Mono", " DejaVu Sans Mono "] {
+            assert_eq!(monospaced(family), Ok(true), "{family}");
+        }
+        for family in [
+            "sans-serif",
+            "DejaVu Sans",
+            "serif",
+            "No Such Family Anywhere",
+        ] {
+            assert_eq!(monospaced(family), Ok(false), "{family}");
+        }
     }
 }
