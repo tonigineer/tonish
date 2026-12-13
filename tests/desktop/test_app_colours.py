@@ -119,3 +119,50 @@ def test_gtk_sets_the_desktop_s_preference_to_the_side_shown(desktops):
     assert wait_for(lambda: read(held) == "'prefer-light'\n"), read(held)
     assert read(calls).count(set_) == 2, read(calls)
     desktop.wait_for_log('preference="prefer-light"', count=1)
+
+
+def test_an_app_switched_off_loses_tonish_s_colours(desktops):
+    def setup(d):
+        config = d.dir / "home" / ".config"
+        (config / "kitty").mkdir(parents=True)
+        (config / "kitty" / "kitty.conf").write_text("font_size 11\n")
+        (config / "gtk-3.0").mkdir(parents=True)
+        # As in the tests above: the system's pkill would reach the user's
+        # kitty, and the system's gsettings would forget the preference.
+        stand_in(d, "pkill", f'echo "$@" >> {d.dir}/pkill\n')
+        held = d.dir / "color-scheme"
+        held.write_text("'default'\n")
+        stand_in(
+            d,
+            "gsettings",
+            f'if [ "$1" = get ]; then cat {held}; else echo "\'$4\'" > {held}; fi\n',
+        )
+
+    desktop = desktops(setup=setup)
+    config = desktop.dir / "home" / ".config"
+    kitty, gtk = config / "kitty", config / "gtk-3.0"
+    held, signals = desktop.dir / "color-scheme", desktop.dir / "pkill"
+    apps = "apps = { kitty = true, gtk = true }"
+    desktop.configure(
+        f'return {{ theme = {{ scheme = "Nord", mode = Mode.Dark, {apps} }} }}'
+    )
+    included = "font_size 11\ninclude themes/tonish.conf\n"
+    assert wait_for(lambda: read(kitty / "kitty.conf") == included), read(
+        kitty / "kitty.conf"
+    )
+    imported = '@import url("tonish.css");\n'
+    assert wait_for(lambda: read(gtk / "gtk.css") == imported), read(gtk / "gtk.css")
+    assert wait_for(lambda: read(held) == "'prefer-dark'\n"), read(held)
+    assert wait_for(lambda: read(signals).count("-USR1 -x kitty") == 1), read(signals)
+
+    desktop.configure('return { theme = { scheme = "Nord", mode = Mode.Dark } }')
+    assert wait_for(lambda: read(kitty / "kitty.conf") == "font_size 11\n"), read(
+        kitty / "kitty.conf"
+    )
+    assert wait_for(lambda: not (kitty / "themes" / "tonish.conf").exists())
+    assert wait_for(lambda: read(gtk / "gtk.css") == ""), read(gtk / "gtk.css")
+    assert wait_for(lambda: not (gtk / "tonish.css").exists())
+    assert wait_for(lambda: read(held) == "'default'\n"), read(held)
+    # kitty reads its config again, without tonish's colours.
+    assert wait_for(lambda: read(signals).count("-USR1 -x kitty") == 2), read(signals)
+    desktop.wait_for_log("app colours taken back", count=1)

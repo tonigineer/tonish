@@ -34,6 +34,7 @@ pub(super) const APP: Target = Target {
     on: |a| a.zen,
     folders: &["~/.zen", "zen"],
     put,
+    take_back,
     reload: None,
 };
 
@@ -80,6 +81,31 @@ fn put_with(p: &mut Put, roots: &[PathBuf]) {
             p.edit(&profile.join("user.js"), |text| {
                 Ok(stylesheets(text, &prefs))
             });
+        }
+    }
+}
+
+fn take_back(p: &mut Put) {
+    let roots = p.folders(APP.folders);
+    take_back_with(p, &roots);
+}
+
+/// As [`take_back`], with `roots` for the folders that hold Zen's profiles.
+/// `user.js` keeps [`STYLESHEETS`], which any other stylesheet of the
+/// user's needs too.
+fn take_back_with(p: &mut Put, roots: &[PathBuf]) {
+    for profile in roots.iter().flat_map(|root| profiles(root)) {
+        let chrome = profile.join("chrome");
+        for (file, theirs) in [
+            ("tonish-userChrome.css", "userChrome.css"),
+            ("tonish-userContent.css", "userContent.css"),
+        ] {
+            let line = import_line(file);
+            if p.take_out(&chrome.join(theirs), |text| {
+                Ok(text.and_then(|t| edit::without(t, |l| l.trim() == line)))
+            }) {
+                p.remove(&chrome.join(file));
+            }
         }
     }
 }
@@ -168,7 +194,7 @@ fn profiles(root: &Path) -> Vec<PathBuf> {
 /// A missing file is made with the import alone; none where nothing
 /// changes.
 fn import(text: Option<&str>, file: &str, noctalia: &str) -> Option<String> {
-    let line = format!("@import \"{file}\";");
+    let line = import_line(file);
     let noctalia = format!("noctalia/zen-browser/{noctalia}");
     let text = text.unwrap_or_default();
     let mut out = format!("{line}\n");
@@ -180,6 +206,12 @@ fn import(text: Option<&str>, file: &str, noctalia: &str) -> Option<String> {
         }
     }
     (out != text).then_some(out)
+}
+
+/// The line of `userChrome.css` or `userContent.css` that imports tonish's
+/// stylesheet `file`.
+fn import_line(file: &str) -> String {
+    format!("@import \"{file}\";")
 }
 
 /// `user.js` setting [`STYLESHEETS`] true at its end, unless that is what
@@ -449,5 +481,29 @@ mod tests {
             names_theme("user_pref(\"extensions.activeThemeIDs\", \"x\");"),
             None
         );
+    }
+
+    /// The user's own imports stay, and `user.js` keeps the preference
+    /// that any stylesheet needs.
+    #[test]
+    fn zen_switched_off_loses_both_imports_and_both_stylesheets() {
+        let profile = "x5k2kz6i.Default (release)";
+        let root = root("zen-take-back", PROFILES, &[profile]);
+        let chrome = root.path().join(profile).join("chrome");
+        fs::create_dir_all(&chrome).unwrap();
+        let theirs = "@import \"/home/u/Dotfiles/.config/zen/zen-userChrome-overrides.css\";\n";
+        fs::write(chrome.join("userChrome.css"), theirs).unwrap();
+        put_in(&root);
+        let user_js = read(&root.path().join(profile).join("user.js"));
+        let colours = colours("Nord");
+        let mut p = Put::new("zen", root.path(), &colours, "sans-serif");
+        take_back_with(&mut p, &[root.path().to_owned()]);
+        assert!(p.wrote && p.edited);
+        assert_eq!(read(&chrome.join("userChrome.css")), theirs);
+        assert_eq!(read(&chrome.join("userContent.css")), "");
+        assert!(!chrome.join("tonish-userChrome.css").exists());
+        assert!(!chrome.join("tonish-userContent.css").exists());
+        assert_eq!(read(&root.path().join(profile).join("user.js")), user_js);
+        assert!(user_js.contains(STYLESHEETS), "{user_js}");
     }
 }

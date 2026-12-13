@@ -5,6 +5,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use tracing::debug;
+
 use super::{Put, Target, edit};
 use crate::xdg;
 
@@ -13,6 +15,7 @@ pub(super) const APP: Target = Target {
     on: |a| a.hyprland,
     folders: &["hypr"],
     put,
+    take_back,
     reload: Some(crate::hyprland::reload),
 };
 
@@ -43,11 +46,60 @@ fn put(p: &mut Put) {
     }
 }
 
+/// Both forms are taken back, whichever Hyprland reads, so that a config
+/// that moved from one to the other loses the first's too.
+fn take_back(p: &mut Put) {
+    let hypr = p.path("hypr");
+    let required = |l: &str| REQUIRE.lines().any(|r| l.trim() == r);
+    if p.take_out(&hypr.join("hyprland.lua"), |text| {
+        Ok(text.and_then(|t| edit::without(t, required)))
+    }) && hypr.join("tonish.lua").is_file()
+    {
+        // Hyprland would stop at a `require` of a module that isn't there,
+        // where one in `pcall` falls back.
+        match requires_bare(&hypr) {
+            Some(file) => {
+                debug!(file = %file.display(), "tonish.lua kept, as a Lua file requires it")
+            }
+            None => p.remove(&hypr.join("tonish.lua")),
+        }
+    }
+    if p.take_out(&hypr.join("hyprland.conf"), |text| {
+        Ok(text.and_then(|t| edit::without(t, sources)))
+    }) {
+        p.remove(&hypr.join("tonish.conf"));
+    }
+}
+
 /// Whether a Lua file of the config's, in `hypr` or a folder in it,
 /// requires tonish's module already, in whatever form: the user's own may
 /// take its palette alone, as `require("tonish").palette`, or through
 /// `pcall(require, "tonish")`, and then wants no `apply_theme()`.
 fn requires_tonish(hypr: &Path) -> bool {
+    (config_lua(hypr).iter())
+        .any(|f| (fs::read_to_string(f).unwrap_or_default().lines()).any(requires))
+}
+
+/// The first Lua file of the config's that requires tonish's module outside
+/// `pcall`, as [`requires_tonish`] finds them. A line that holds `pcall`
+/// counts as in it, and one that only names tonish's module in a comment
+/// counts as a `require`, so that tonish's module is kept rather than lost
+/// where the line is in doubt.
+fn requires_bare(hypr: &Path) -> Option<PathBuf> {
+    (config_lua(hypr).into_iter()).find(|f| {
+        (fs::read_to_string(f).unwrap_or_default().lines())
+            .any(|l| requires(l) && !l.contains("pcall"))
+    })
+}
+
+/// Whether `line`, of a Lua file, requires tonish's module.
+fn requires(line: &str) -> bool {
+    line.contains("require") && (line.contains("\"tonish\"") || line.contains("'tonish'"))
+}
+
+/// The Lua files of the config's, in `hypr` and the folders in it, but
+/// tonish's own module, which names itself in its comments.
+fn config_lua(hypr: &Path) -> Vec<PathBuf> {
     let mut files = lua_files(hypr);
     for folder in (fs::read_dir(hypr).into_iter().flatten().flatten())
         .map(|e| e.path())
@@ -55,12 +107,9 @@ fn requires_tonish(hypr: &Path) -> bool {
     {
         files.extend(lua_files(&folder));
     }
-    // Its own module names itself in its comments.
     let own = hypr.join("tonish.lua");
-    (files.iter().filter(|f| **f != own)).any(|f| {
-        (fs::read_to_string(f).unwrap_or_default().lines())
-            .any(|l| l.contains("require") && (l.contains("\"tonish\"") || l.contains("'tonish'")))
-    })
+    files.retain(|f| *f != own);
+    files
 }
 
 fn lua_files(folder: &Path) -> Vec<PathBuf> {
@@ -72,10 +121,13 @@ fn lua_files(folder: &Path) -> Vec<PathBuf> {
 
 /// Whether a line of a classic config sources tonish's colours.
 fn sources_tonish(text: &str) -> bool {
-    text.lines().any(|l| {
-        (l.trim().split_once('='))
-            .is_some_and(|(k, v)| k.trim() == "source" && v.contains("tonish.conf"))
-    })
+    text.lines().any(sources)
+}
+
+/// Whether `line`, of a classic config, sources tonish's colours.
+fn sources(line: &str) -> bool {
+    (line.trim().split_once('='))
+        .is_some_and(|(k, v)| k.trim() == "source" && v.contains("tonish.conf"))
 }
 
 /// `file` as a classic config sources it: from `~` where it is in the home
@@ -212,5 +264,61 @@ mod tests {
         for (name, value) in palette {
             assert_eq!(value, &hex(&c, name)[1..], "{name}");
         }
+    }
+
+    /// `take_back` from `home`, and whether it removed and edited.
+    fn take_back_in(home: &Folder) -> (bool, bool) {
+        let colours = colours("Nord");
+        let mut p = Put::new("hyprland", home.path(), &colours, "sans-serif");
+        take_back(&mut p);
+        (p.wrote, p.edited)
+    }
+
+    /// Both of the lines tonish appended go, and the rest of
+    /// `hyprland.lua` stays byte for byte.
+    #[test]
+    fn hyprland_lua_switched_off_loses_the_require_and_tonish_lua() {
+        let main = "require(\"conf.vanity\")\n";
+        let home = home("hypr-take-back-lua", &[("hyprland.lua", main)]);
+        put_in(&home);
+        assert_eq!(take_back_in(&home), (true, true));
+        assert_eq!(read(&home, "hyprland.lua"), main);
+        assert!(!home.path().join("hypr/tonish.lua").exists());
+        assert_eq!(take_back_in(&home), (false, false), "once");
+    }
+
+    /// Hyprland would stop at that `require` without tonish's module,
+    /// where one in a `pcall`, as the user's own `conf/colors.lua` has it,
+    /// falls back.
+    #[test]
+    fn tonish_lua_stays_where_a_lua_file_requires_it_without_pcall() {
+        let main = "require(\"conf.colors\")\n";
+        let bare = "local palette = require(\"tonish\").palette\n";
+        let home = home(
+            "hypr-take-back-required",
+            &[("hyprland.lua", main), ("conf/colors.lua", bare)],
+        );
+        put_in(&home);
+        assert_eq!(take_back_in(&home), (false, false));
+        assert!(home.path().join("hypr/tonish.lua").is_file());
+        let colors = home.path().join("hypr/conf/colors.lua");
+        assert_eq!(
+            requires_bare(&home.path().join("hypr")),
+            Some(colors.clone())
+        );
+        fs::write(&colors, "local ok, tonish = pcall(require, \"tonish\")\n").unwrap();
+        assert_eq!(take_back_in(&home), (true, false));
+        assert!(!home.path().join("hypr/tonish.lua").exists());
+        assert_eq!(read(&home, "hyprland.lua"), main);
+    }
+
+    #[test]
+    fn a_classic_hyprland_switched_off_loses_the_source_line_and_tonish_conf() {
+        let main = "source = ~/.config/hypr/noctalia.conf\n";
+        let home = home("hypr-take-back-classic", &[("hyprland.conf", main)]);
+        put_in(&home);
+        assert_eq!(take_back_in(&home), (true, true));
+        assert_eq!(read(&home, "hyprland.conf"), main);
+        assert!(!home.path().join("hypr/tonish.conf").exists());
     }
 }

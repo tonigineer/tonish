@@ -110,7 +110,7 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: GamemodeAction,
     },
-    /// The other apps' colours: write them again into every app the settings' App Colours area turns on
+    /// The other apps' colours: write them again into every app the settings' App Colours area turns on, and take them out of the rest
     Colours {
         #[arg(value_enum)]
         action: ColoursAction,
@@ -281,7 +281,7 @@ pub enum SettingsAction {
 /// What the other apps' colours answer to, as in `tonish msg colours apply`
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum ColoursAction {
-    /// Write the colours into every app that is on again, put back the line each app's config was given once where it lost it, have the running apps read them again, and print the apps
+    /// Write the colours into every app that is on again, put back the line each app's config was given once where it lost it, have the running ones read them again, take tonish's file and line out of every app that is off where they are left, and print the apps that are on
     Apply,
 }
 

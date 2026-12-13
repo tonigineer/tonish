@@ -133,8 +133,9 @@ local settings: Settings = {
         -- btop, cava, yazi, Hyprland, Vesktop and Zed take a change at once,
         -- and the rest as they start; Zen takes a change of light or dark at
         -- once, while its theme is "System theme — auto". Switched off, an
-        -- app keeps its file and its line, which only stop changing.
-        -- `tonish msg colours apply` writes them all again.
+        -- app loses tonish's file and its line again, and takes its own
+        -- colours, and GTK's switch sets the light or dark preference back
+        -- to default. `tonish msg colours apply` writes them all again.
         apps = {
             gtk = false,
             qt = false,

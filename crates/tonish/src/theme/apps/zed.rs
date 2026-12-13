@@ -20,6 +20,7 @@ pub(super) const APP: Target = Target {
     on: |a| a.zed,
     folders: &["zed"],
     put,
+    take_back,
     reload: None,
 };
 
@@ -27,6 +28,12 @@ const TEMPLATE: &str = include_str!("../../../../../assets/app-colours/zed/tonis
 
 fn put(p: &mut Put) {
     p.file(&p.path("zed/themes/tonish.json"), TEMPLATE);
+}
+
+/// Zed's settings may still name tonish's theme, which Zed then can't
+/// find: tonish never edits them.
+fn take_back(p: &mut Put) {
+    p.remove(&p.path("zed/themes/tonish.json"));
 }
 
 #[cfg(test)]
@@ -158,6 +165,27 @@ mod tests {
             };
             assert_eq!(clear[key], want, "{key}");
         }
+    }
+
+    /// Zed's settings, which may name it, stay as they are.
+    #[test]
+    fn zed_switched_off_loses_its_theme_file() {
+        let home = Folder::new("zed-take-back");
+        let settings = home.path().join("zed/settings.json");
+        fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        let text = "{\n  \"theme\": { \"dark\": \"tonish\" }\n}\n";
+        fs::write(&settings, text).unwrap();
+        let colours = colours("Nord");
+        let mut p = Put::new("zed", home.path(), &colours, "sans-serif");
+        put(&mut p);
+        let mut p = Put::new("zed", home.path(), &colours, "sans-serif");
+        take_back(&mut p);
+        assert_eq!((p.wrote, p.edited), (true, false));
+        assert!(!home.path().join("zed/themes/tonish.json").exists());
+        assert_eq!(fs::read_to_string(&settings).unwrap(), text);
+        let mut p = Put::new("zed", home.path(), &colours, "sans-serif");
+        take_back(&mut p);
+        assert!(!p.wrote, "once");
     }
 
     /// The user's choice of theme is theirs, in Zed's theme selector.

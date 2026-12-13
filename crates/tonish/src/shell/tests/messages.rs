@@ -203,7 +203,8 @@ fn notifications_open_opens_its_panel_under_the_bell() {
 }
 
 /// Each by its name in the settings, and every one of them reloaded, as
-/// after the user changed an app's config by hand.
+/// after the user changed an app's config by hand. With none on, it still
+/// asks, so that every app is taken back.
 #[test]
 fn colours_apply_answers_the_apps_that_are_on() {
     let on = "return { theme = { apps = { kitty = true, gtk = true } } }";
@@ -214,6 +215,9 @@ fn colours_apply_answers_the_apps_that_are_on() {
     let job = crate::theme::apps::taken().expect("asked again");
     assert!(job.reload && job.apps.gtk && job.apps.kitty);
     saved.save(&mut shell, "return {}");
+    let off = crate::theme::apps::taken().expect("asked as both went off");
+    assert!(!off.reload && !off.apps.gtk && !off.apps.kitty);
     assert_eq!(shell.message("colours apply").text, "no app is on");
-    assert_eq!(crate::theme::apps::taken(), None);
+    let job = crate::theme::apps::taken().expect("asked with none on");
+    assert!(job.reload && !job.apps.gtk && !job.apps.kitty);
 }

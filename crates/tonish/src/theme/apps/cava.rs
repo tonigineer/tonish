@@ -14,6 +14,7 @@ pub(super) const APP: Target = Target {
     on: |a| a.cava,
     folders: &["cava"],
     put,
+    take_back,
     reload: Some(reload),
 };
 
@@ -22,6 +23,15 @@ const TEMPLATE: &str = include_str!("../../../../../assets/app-colours/cava/toni
 fn put(p: &mut Put) {
     if p.file(&p.path("cava/themes/tonish"), TEMPLATE) {
         p.edit(&p.path("cava/config"), |text| Ok(text.map(pick)));
+    }
+}
+
+fn take_back(p: &mut Put) {
+    let config = p.path("cava/config");
+    if p.take_out(&config, |text| {
+        Ok(text.and_then(|t| edit::unset(t, Some("color"), "theme", "tonish")))
+    }) {
+        p.remove(&p.path("cava/themes/tonish"));
     }
 }
 
@@ -235,5 +245,23 @@ mod tests {
         let only_stdin = "every running cava reads its config from stdin";
         assert_eq!(signalled(&[visualiser]), Err(only_stdin.into()));
         assert_eq!(signalled(&[]), Err("no cava runs".into()));
+    }
+
+    /// Its other colours and sections stay byte for byte.
+    #[test]
+    fn cava_switched_off_loses_its_theme_line_and_file() {
+        let home = Folder::new("cava-take-back");
+        let text = "[general]\nframerate = 60\n\n[color]\ngradient = 1\n\n[smoothing]\nnoise_reduction = 77\n";
+        let config = home.path().join("cava/config");
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        fs::write(&config, text).unwrap();
+        let colours = colours("Nord");
+        put(&mut Put::new("cava", home.path(), &colours, "sans-serif"));
+        assert_ne!(fs::read_to_string(&config).unwrap(), text);
+        let mut p = Put::new("cava", home.path(), &colours, "sans-serif");
+        take_back(&mut p);
+        assert!(p.wrote && p.edited);
+        assert_eq!(fs::read_to_string(&config).unwrap(), text);
+        assert!(!home.path().join("cava/themes/tonish").exists());
     }
 }

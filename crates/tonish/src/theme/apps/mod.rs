@@ -1,8 +1,8 @@
 //! The other apps' colours: tonish writes the scheme into a file of its own
 //! for each app the settings turn on, points the app's own config at it
 //! once, and tells a running app to read it again, as Noctalia did with its
-//! templates. It happens on a thread of its own, which waits while the
-//! colours stay as they are.
+//! templates. From an app switched off, it takes both back. It happens on a
+//! thread of its own, which waits while the colours stay as they are.
 //!
 //! Nothing comes back to the shell, which has nothing to draw for it:
 //! what fails is logged.
@@ -46,7 +46,7 @@ pub(crate) struct Colours {
 }
 
 /// What the thread is asked to do: put `colours` into each app `apps` turns
-/// on.
+/// on, and take them back from the rest.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Job {
     pub(crate) colours: Colours,
@@ -54,8 +54,9 @@ pub(crate) struct Job {
     /// too.
     pub(crate) family: String,
     pub(crate) apps: AppColours,
-    /// Whether every app reloads, as `colours apply` has them, rather than
-    /// only those whose files changed.
+    /// Whether every app that is on reloads, as `colours apply` has them,
+    /// rather than only those whose files changed. An app that is off
+    /// reloads only where its take-back changed something either way.
     pub(crate) reload: bool,
 }
 
@@ -68,6 +69,11 @@ struct Target {
     /// home, or in the home folder for one that starts with `~/`.
     folders: &'static [&'static str],
     put: fn(&mut Put),
+    /// Takes `put`'s line out of the app's config, and then its files, only
+    /// where the config no longer points at them, so that the app never
+    /// reads an include of a file that is gone. What the line replaced
+    /// isn't put back: the app falls back on its own default.
+    take_back: fn(&mut Put),
     /// Tells the running app to read its colours again: none for an app
     /// that reads them only as it starts. An error says why it couldn't.
     reload: Option<fn() -> Result<(), String>>,
@@ -117,11 +123,13 @@ static JOB: Mutex<Option<Job>> = Mutex::new(None);
 static WAKE: Condvar = Condvar::new();
 
 /// The apps the settings turn on take `scheme`'s colours, its light side
-/// shown where `light`, and those that take a font `family` too. Asked at
-/// every change of the settings and of the scheme, it hands the thread a
-/// job only where the colours or the family changed, which compares every
-/// colour of the palette rather than the shell's theme alone, or where an
-/// app was switched on. An app switched off is left as it is.
+/// shown where `light`, and those that take a font `family` too, and the
+/// rest lose them. Asked at every change of the settings and of the
+/// scheme, it hands the thread a job at its first call, whatever is on, so
+/// that an app switched off while tonish wasn't running is taken back too.
+/// After that, only where the colours or the family changed while an app
+/// is on, which compares every colour of the palette rather than the
+/// shell's theme alone, or where an app was switched on or off.
 pub(crate) fn ask(scheme: &Scheme, light: bool, family: &str, apps: &AppColours) {
     let now = Asked {
         dark: scheme.dark.clone(),
@@ -138,10 +146,11 @@ pub(crate) fn ask(scheme: &Scheme, light: bool, family: &str, apps: &AppColours)
             before.shows_light,
             &before.family,
         );
-        was != (&now.dark, &now.light, light, &now.family)
-            || APPS.iter().any(|a| (a.on)(apps) && !(a.on)(&before.apps))
+        let changed = was != (&now.dark, &now.light, light, &now.family);
+        (changed && names(apps).next().is_some())
+            || APPS.iter().any(|a| (a.on)(apps) != (a.on)(&before.apps))
     });
-    let job = (wanted && names(apps).next().is_some()).then(|| now.job(false));
+    let job = wanted.then(|| now.job(false));
     *asked = Some(now);
     drop(asked);
     if let Some(job) = job {
@@ -151,18 +160,18 @@ pub(crate) fn ask(scheme: &Scheme, light: bool, family: &str, apps: &AppColours)
 
 /// Every app that is on takes the colours last asked for again, makes the
 /// edit of its config that was undone since, and reloads, as after the
-/// user changed its config by hand. Returns the apps' names.
+/// user changed its config by hand, and every app that is off is taken
+/// back, which reloads it only where something of tonish's was left.
+/// Returns the names of the apps that are on.
 pub(crate) fn apply_now() -> Vec<&'static str> {
     let asked = lock(&ASKED);
     let Some(a) = asked.as_ref() else {
         return Vec::new();
     };
-    let on: Vec<_> = names(&a.apps).collect();
-    if !on.is_empty() {
-        let job = a.job(true);
-        drop(asked);
-        hand(job);
-    }
+    let on = names(&a.apps).collect();
+    let job = a.job(true);
+    drop(asked);
+    hand(job);
     on
 }
 
@@ -209,22 +218,39 @@ fn run() {
 }
 
 /// `job`, into the apps' folders in config home `config` and home folder
-/// `home`.
+/// `home`. Every app that is off is taken back at every job, rather than
+/// those just switched off, which the last job of a burst would have to
+/// gather from the jobs it replaced: one with nothing of tonish's left
+/// costs a few reads.
 fn put_all(config: &Path, home: Option<&Path>, job: &Job) {
-    let mut written = Vec::new();
-    for app in APPS.iter().filter(|a| (a.on)(&job.apps)) {
+    let (mut written, mut taken) = (Vec::new(), Vec::new());
+    for app in &APPS {
+        let on = (app.on)(&job.apps);
         if !app.folders.iter().any(|f| present(f, config, home)) {
-            debug!(app = app.name, "app missing, its colours skipped");
+            if on {
+                debug!(app = app.name, "app missing, its colours skipped");
+            }
             continue;
         }
         let mut put = Put::of_job(app.name, config, home, job);
-        (app.put)(&mut put);
-        if put.wrote {
-            written.push(app.name);
+        if on {
+            (app.put)(&mut put);
+            if put.wrote {
+                written.push(app.name);
+            } else {
+                debug!(app = app.name, "app colours unchanged");
+            }
         } else {
-            debug!(app = app.name, "app colours unchanged");
+            (app.take_back)(&mut put);
+            if put.wrote || put.edited {
+                taken.push(app.name);
+            }
         }
-        if !(put.wrote || put.edited || job.reload) {
+        // `job.reload` reloads only the apps that are on: a reload of
+        // Hyprland drops what `hyprctl keyword` set since it read its config,
+        // which `colours apply` would then do at every call while the user
+        // has Hyprland switched off.
+        if !(put.wrote || put.edited || (job.reload && on)) {
             continue;
         }
         if let Some(Err(reason)) = app.reload.map(|reload| reload()) {
@@ -233,6 +259,9 @@ fn put_all(config: &Path, home: Option<&Path>, job: &Job) {
     }
     if !written.is_empty() {
         info!(apps = %written.join(", "), "app colours written");
+    }
+    if !taken.is_empty() {
+        info!(apps = %taken.join(", "), "app colours taken back");
     }
 }
 
@@ -251,9 +280,9 @@ fn present(folder: &str, config: &Path, home: Option<&Path>) -> bool {
     place(folder, config, home).is_some_and(|f| f.is_dir())
 }
 
-/// One app's colours being put in, which its module's `put` does through
-/// this, so that every failure is logged alike, and what changed noted for
-/// the reload.
+/// One app's colours being put in or taken back, which its module's `put`
+/// and `take_back` do through this, so that every failure is logged alike,
+/// and what changed noted for the reload.
 pub(super) struct Put<'a> {
     app: &'static str,
     /// The config home, which the app's files are in.
@@ -267,7 +296,7 @@ pub(super) struct Put<'a> {
     /// Whether it may change the desktop's own settings, as GTK's light or
     /// dark preference: only on the app colours thread, never in the tests.
     desktop: bool,
-    /// Whether a file of tonish's changed.
+    /// Whether a file of tonish's changed, or went.
     wrote: bool,
     /// Whether the app's own config changed.
     edited: bool,
@@ -396,6 +425,40 @@ impl<'a> Put<'a> {
             }
         }
     }
+
+    /// The line [`Put::edit`] gave the app's config `file` taken out again
+    /// by `change`, which is given its text and gives the text to write, as
+    /// [`Put::edit`]'s does. Returns whether the config no longer points at
+    /// tonish's file, which may then go: not where the change failed.
+    pub(super) fn take_out(
+        &mut self,
+        file: &Path,
+        change: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
+    ) -> bool {
+        match changed(file, change) {
+            Ok(wrote) => {
+                self.edited |= wrote;
+                true
+            }
+            Err(e) => {
+                warn!(app = self.app, file = %file.display(), "cannot take tonish's colours out of an app's config: {e}");
+                false
+            }
+        }
+    }
+
+    /// `path`, a file of tonish's own, removed where it is there. Where it
+    /// is a symlink, the link goes, and the file it points to stays, as it
+    /// is the user's.
+    pub(super) fn remove(&mut self, path: &Path) {
+        match fs::remove_file(path) {
+            Ok(()) => self.wrote = true,
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => {
+                warn!(app = self.app, path = %path.display(), "cannot remove an app's colours: {e}");
+            }
+        }
+    }
 }
 
 /// `file` with `change` made to it, as [`Put::edit`] has it. Returns
@@ -491,6 +554,36 @@ mod tests {
         ask(&scheme, false, "monospace", &kitty);
         let job = taken().expect("asked for the new red");
         assert_eq!(job.colours.dark.get("terminal_normal_red"), Some(red));
+    }
+
+    /// So that an app switched off while tonish wasn't running is taken
+    /// back as it starts.
+    #[test]
+    fn the_first_ask_hands_a_job_with_every_app_off() {
+        let mut scheme = super::super::schemes::named("Nord");
+        let none = only("");
+        ask(&scheme, false, "monospace", &none);
+        let job = taken().expect("asked as it starts");
+        assert_eq!((names(&job.apps).count(), job.reload), (0, false));
+        ask(&scheme, false, "monospace", &none);
+        assert_eq!(taken(), None);
+        let red = renderer::Rgba::from_rgb(0xff, 0x00, 0x00, 1.0);
+        scheme.dark.terminal.normal[1] = Some(red);
+        ask(&scheme, false, "monospace", &none);
+        assert_eq!(taken(), None, "a new colour with no app on");
+    }
+
+    /// The colours stay as they were, and the job takes it back.
+    #[test]
+    fn switching_an_app_off_asks_again() {
+        let scheme = super::super::schemes::named("Nord");
+        ask(&scheme, false, "monospace", &only("kitty"));
+        assert!(taken().is_some());
+        ask(&scheme, false, "monospace", &only(""));
+        let job = taken().expect("asked for kitty switched off");
+        assert!(!job.apps.kitty);
+        ask(&scheme, false, "monospace", &only(""));
+        assert_eq!(taken(), None);
     }
 
     /// The shell's theme stays as it was, but kitty and Vesktop write the
@@ -620,5 +713,67 @@ mod tests {
         assert!(home.path().join("gtk-3.0/tonish.css").is_file());
         assert!(!home.path().join("gtk-4.0").exists());
         assert!(!home.path().join("hypr").exists());
+    }
+
+    /// GTK and Zed, whose reload stays in the tests, as for
+    /// [`an_app_without_its_folder_is_skipped`]: switched from one to the
+    /// other, each job writes the app that is on and takes back the other.
+    #[test]
+    fn a_job_puts_the_apps_that_are_on_and_takes_back_the_rest() {
+        let home = Folder::new("app-colours-take-back");
+        fs::create_dir_all(home.path().join("gtk-3.0")).unwrap();
+        fs::create_dir_all(home.path().join("zed")).unwrap();
+        let (gtk_css, gtk_colours, zed_theme) = (
+            home.path().join("gtk-3.0/gtk.css"),
+            home.path().join("gtk-3.0/tonish.css"),
+            home.path().join("zed/themes/tonish.json"),
+        );
+        let job = |apps| Job {
+            colours: colours("Nord"),
+            family: "sans-serif".into(),
+            apps,
+            reload: false,
+        };
+        put_all(home.path(), None, &job(only("gtk")));
+        assert!(gtk_colours.is_file() && fs::read_to_string(&gtk_css).unwrap() != "");
+        assert!(!zed_theme.exists());
+        put_all(home.path(), None, &job(only("zed")));
+        assert!(zed_theme.is_file());
+        assert!(!gtk_colours.exists());
+        assert_eq!(fs::read_to_string(&gtk_css).unwrap(), "");
+    }
+
+    /// Hyprland, whose reload goes to the tests' stand-in, in a config home
+    /// with no other app's folder, so that no signal reaches the apps of the
+    /// user who runs the tests. A reload of an app that is off for
+    /// `job.reload` alone would have each `colours apply` drop what
+    /// `hyprctl keyword` set in a Hyprland the user switched off.
+    #[test]
+    fn a_job_that_reloads_leaves_out_an_app_that_is_off_with_nothing_to_take_back() {
+        let home = Folder::new("app-colours-reload");
+        let (main, lua) = (
+            "require(\"conf.vanity\")\n",
+            home.path().join("hypr/hyprland.lua"),
+        );
+        fs::create_dir_all(lua.parent().unwrap()).unwrap();
+        fs::write(&lua, main).unwrap();
+        let hyprland = crate::hyprland::Answering::new(true, &[]);
+        let job = |apps| Job {
+            colours: colours("Nord"),
+            family: "sans-serif".into(),
+            apps,
+            reload: true,
+        };
+        put_all(home.path(), None, &job(only("")));
+        assert_eq!(hyprland.asked(), Vec::<String>::new());
+        put_all(home.path(), None, &job(only("hyprland")));
+        put_all(home.path(), None, &job(only("hyprland")));
+        assert_eq!(hyprland.asked(), ["reload"; 2], "written, then as it was");
+        put_all(home.path(), None, &job(only("")));
+        assert!(!home.path().join("hypr/tonish.lua").exists());
+        assert_eq!(fs::read_to_string(&lua).unwrap(), main);
+        assert_eq!(hyprland.asked(), ["reload"; 3], "for what it took back");
+        put_all(home.path(), None, &job(only("")));
+        assert_eq!(hyprland.asked(), ["reload"; 3], "with nothing left");
     }
 }

@@ -2,6 +2,7 @@
 //! picks for both the dark and the light, read again by every running yazi
 //! at `ya emit-to 0 app:theme`.
 
+use std::fs;
 use std::process::Command;
 use std::time::Duration;
 
@@ -13,6 +14,7 @@ pub(super) const APP: Target = Target {
     on: |a| a.yazi,
     folders: &["yazi"],
     put,
+    take_back,
     reload: Some(reload),
 };
 
@@ -31,6 +33,31 @@ fn put(p: &mut Put) {
             pick(text.unwrap_or_default()).map(Some)
         });
     }
+}
+
+fn take_back(p: &mut Put) {
+    if !p.take_out(&p.path("yazi/theme.toml"), |text| Ok(text.and_then(unpick))) {
+        return;
+    }
+    let flavor = p.path("yazi/flavors/tonish.yazi");
+    p.remove(&flavor.join("flavor.toml"));
+    p.remove(&flavor.join("tmtheme.xml"));
+    // Refused where something else is in it, which stays, as it isn't
+    // tonish's; a failure to remove tonish's files is logged already.
+    let _ = fs::remove_dir(&flavor);
+}
+
+/// `theme.toml` without tonish's flavour for the dark and the light, each
+/// where it still picks it; none where neither does.
+fn unpick(text: &str) -> Option<String> {
+    let dark = edit::unset(text, Some("flavor"), "dark", "tonish");
+    let light = edit::unset(
+        dark.as_deref().unwrap_or(text),
+        Some("flavor"),
+        "light",
+        "tonish",
+    );
+    light.or(dark)
 }
 
 /// `theme.toml` picking tonish's flavour for the dark and the light, in
@@ -101,5 +128,57 @@ mod tests {
         ] {
             assert!(pick(inline).is_err(), "{inline}");
         }
+    }
+
+    /// `take_back` from `home`, and whether it removed and edited.
+    fn take_back_in(home: &Folder) -> (bool, bool) {
+        let colours = colours("Nord");
+        let mut p = Put::new("yazi", home.path(), &colours, "sans-serif");
+        take_back(&mut p);
+        (p.wrote, p.edited)
+    }
+
+    /// Each side goes only where it still picks tonish's, and the rest of
+    /// `theme.toml` stays.
+    #[test]
+    fn yazi_switched_off_loses_both_flavours_and_the_folder() {
+        let home = Folder::new("yazi-take-back");
+        let theme = home.path().join("yazi/theme.toml");
+        fs::create_dir_all(theme.parent().unwrap()).unwrap();
+        let text = "[mgr]\ncwd = { fg = \"cyan\" }\n\n[flavor]\ndark = \"noctalia\"\nlight = \"noctalia\"\n";
+        fs::write(&theme, text).unwrap();
+        let colours = colours("Nord");
+        put(&mut Put::new("yazi", home.path(), &colours, "sans-serif"));
+        assert_eq!(take_back_in(&home), (true, true));
+        let want = "[mgr]\ncwd = { fg = \"cyan\" }\n\n[flavor]\n";
+        assert_eq!(fs::read_to_string(&theme).unwrap(), want);
+        assert!(!home.path().join("yazi/flavors/tonish.yazi").exists());
+        assert!(home.path().join("yazi/flavors").is_dir());
+        assert_eq!(take_back_in(&home), (false, false), "once");
+        let light = "[flavor]\ndark = \"tonish\"\nlight = \"nord\"\n";
+        assert_eq!(
+            unpick(light).as_deref(),
+            Some("[flavor]\nlight = \"nord\"\n")
+        );
+        let dark = "[flavor]\ndark = \"nord\"\nlight = 'tonish'\n";
+        assert_eq!(unpick(dark).as_deref(), Some("[flavor]\ndark = \"nord\"\n"));
+        assert_eq!(unpick("[flavor]\ndark = \"nord\"\n"), None);
+    }
+
+    /// What else is in it isn't tonish's.
+    #[test]
+    fn a_folder_with_more_in_it_than_tonish_s_flavour_stays() {
+        let home = Folder::new("yazi-take-back-more");
+        fs::create_dir_all(home.path().join("yazi")).unwrap();
+        let colours = colours("Nord");
+        put(&mut Put::new("yazi", home.path(), &colours, "sans-serif"));
+        let flavor = home.path().join("yazi/flavors/tonish.yazi");
+        fs::write(flavor.join("preview.png"), "").unwrap();
+        assert_eq!(take_back_in(&home), (true, true));
+        let mut left: Vec<_> = (fs::read_dir(&flavor).unwrap())
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["preview.png"]);
     }
 }

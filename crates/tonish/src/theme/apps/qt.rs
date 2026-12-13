@@ -8,6 +8,7 @@ pub(super) const APP: Target = Target {
     on: |a| a.qt,
     folders: &["qt5ct", "qt6ct"],
     put,
+    take_back,
     reload: None,
 };
 
@@ -29,6 +30,22 @@ fn put(p: &mut Put) {
     }
 }
 
+/// qt5ct and qt6ct fall back on their own palette.
+fn take_back(p: &mut Put) {
+    for tool in ["qt5ct", "qt6ct"] {
+        if !p.path(tool).is_dir() {
+            continue;
+        }
+        let colours = p.path(&format!("{tool}/colors/tonish.conf"));
+        let path = colours.display().to_string();
+        if p.take_out(&p.path(&format!("{tool}/{tool}.conf")), |text| {
+            Ok(text.and_then(|text| unpick(text, &path)))
+        }) {
+            p.remove(&colours);
+        }
+    }
+}
+
 /// The config of qt5ct or qt6ct with tonish's colours, at `path`, picked as
 /// its own palette. A config that is missing is left so: qt5ct writes its
 /// own as it first saves, with the rest of what it sets.
@@ -45,6 +62,16 @@ fn pick(text: &str, path: &str) -> String {
         "custom_palette",
         "custom_palette=true",
     )
+}
+
+/// The config of qt5ct or qt6ct without tonish's colours, at `path`, as
+/// its palette: `custom_palette` goes only with tonish's scheme, as it is
+/// the user's where they picked a scheme of their own since. None where it
+/// picks another.
+fn unpick(text: &str, path: &str) -> Option<String> {
+    let text = edit::unset(text, Some("Appearance"), "color_scheme_path", path)?;
+    let custom = edit::unset(&text, Some("Appearance"), "custom_palette", "true");
+    Some(custom.unwrap_or(text))
 }
 
 #[cfg(test)]
@@ -94,5 +121,28 @@ mod tests {
         assert_eq!(put_in(&home), (true, false));
         assert!(home.path().join("qt6ct/colors/tonish.conf").is_file());
         assert!(!home.path().join("qt6ct/qt6ct.conf").exists());
+    }
+
+    /// qt6ct falls back on its default palette; a scheme the user picked
+    /// since keeps its custom palette, which it needs.
+    #[test]
+    fn qt_switched_off_loses_its_scheme_and_custom_palette_only_where_the_scheme_was_tonish_s() {
+        let home = Folder::new("qtct-take-back");
+        let text = "[Appearance]\ncolor_scheme_path=/home/me/.config/qt6ct/colors/noctalia.conf\n\
+            custom_palette=false\nicon_theme=Papirus-Dark\n\n[Fonts]\nfixed=\"Iosevka,12\"\n";
+        let conf = home.path().join("qt6ct/qt6ct.conf");
+        fs::create_dir_all(conf.parent().unwrap()).unwrap();
+        fs::write(&conf, text).unwrap();
+        put_in(&home);
+        let colours = colours("Nord");
+        let mut p = Put::new("qt", home.path(), &colours, "sans-serif");
+        take_back(&mut p);
+        assert!(p.wrote && p.edited);
+        let want = "[Appearance]\nicon_theme=Papirus-Dark\n\n[Fonts]\nfixed=\"Iosevka,12\"\n";
+        assert_eq!(fs::read_to_string(&conf).unwrap(), want);
+        let scheme = home.path().join("qt6ct/colors/tonish.conf");
+        assert!(!scheme.exists());
+        let theirs = "[Appearance]\ncolor_scheme_path=/home/me/mine.conf\ncustom_palette=true\n";
+        assert_eq!(unpick(theirs, &scheme.display().to_string()), None);
     }
 }

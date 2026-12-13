@@ -167,12 +167,13 @@ fn a_scheme_change_asks_for_the_apps_colours_once() {
     );
 }
 
-/// And none for switching one off, whose files stay as they are.
+/// Switching one off asks too, so that its colours are taken back.
 #[test]
-fn switching_an_app_on_asks_without_a_scheme_change() {
+fn switching_an_app_on_or_off_asks_without_a_scheme_change() {
     let saved = Saved::new("theme-app-on", &bare("mode = Mode.Dark"));
     let mut shell = saved.shell();
-    assert_eq!(apps::taken(), None, "no app is on");
+    let first = apps::taken().expect("asked as it starts, with no app on");
+    assert!(!first.apps.gtk && !first.apps.kitty);
     saved.save(&mut shell, &bare("mode = Mode.Dark, apps = { gtk = true }"));
     let job = apps::taken().expect("asked for GTK");
     assert!(job.apps.gtk && !job.apps.kitty);
@@ -184,5 +185,7 @@ fn switching_an_app_on_asks_without_a_scheme_change() {
         &mut shell,
         &bare("mode = Mode.Dark, apps = { kitty = true }"),
     );
-    assert_eq!(apps::taken(), None, "GTK switched off");
+    let job = apps::taken().expect("asked for GTK switched off");
+    assert!(!job.apps.gtk && job.apps.kitty);
+    assert_eq!(apps::taken(), None, "once");
 }

@@ -15,11 +15,14 @@ const INTERFACE: &str = "org.gnome.desktop.interface";
 pub(crate) const COLOR_SCHEME: &str = "color-scheme";
 
 /// [`COLOR_SCHEME`]'s value that prefers the light side where `light`, else
-/// the one that prefers the dark side. Its third, `default`, prefers
-/// neither.
+/// the one that prefers the dark side.
 pub(crate) fn color_scheme(light: bool) -> &'static str {
     if light { "prefer-light" } else { "prefer-dark" }
 }
+
+/// [`COLOR_SCHEME`]'s third value, which prefers neither side, as GNOME's
+/// schema has it by default.
+pub(crate) const NO_PREFERENCE: &str = "default";
 
 /// The value of `key` in org.gnome.desktop.interface without its quotes,
 /// or none where it has none or gsettings is missing. Asked through
