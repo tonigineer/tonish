@@ -5,8 +5,8 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use super::{
-    Arc, Bitmap, Circle, Fillet, Joined, Liquid, Pixmap, Rect, Rim, RoundedRect, Shape, Slice,
-    Sweep, Text, Window,
+    Arc, Bitmap, Circle, Cutout, Fillet, Joined, Liquid, Pixmap, Rect, Rim, RoundedRect, Shape,
+    Slice, Sweep, Text, Window,
 };
 use crate::scene::{Point, Rgba};
 
@@ -67,6 +67,12 @@ pub fn uneven() -> RoundedRect {
         radii: [6.0, 0.0, 3.0, 8.0],
         ..rounded()
     }
+}
+
+/// [`rounded`]'s box, which it clears.
+pub fn cutout() -> Cutout {
+    let RoundedRect { p0, p1, radii, .. } = rounded();
+    Cutout { p0, p1, radii }
 }
 
 /// A quarter of [`circle`]'s outline, from three o'clock to six, as a

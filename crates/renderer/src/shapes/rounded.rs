@@ -18,7 +18,7 @@ pub struct RoundedRect {
 /// box shrunk by `depth`, with its corners rounded by what is left of their
 /// radii: the corners' arcs keep their centres, and past a radius the corner
 /// is square. Each end of a row follows the corner of its half. Shared with
-/// [`Liquid`](super::Liquid).
+/// [`Liquid`](super::Liquid) and [`Cutout`](super::Cutout).
 pub(super) fn inside_box(
     c: Point,
     h: Point,

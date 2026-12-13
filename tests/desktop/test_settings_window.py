@@ -12,10 +12,11 @@ Ctrl+F brings the find bar, 841 to 1261 across and 15 to 41 down, and under
 the tabs of the area's parts, 52 to 80 down, one or several, which stay as
 the page scrolls, each part under a heading 40 high, and its groups one
 under another, each group under a title 26 high and each row 34. A row's
-control ends 14 inside its group's end. In a window this wide, a card from
-1459 to 1799 says what the row under the pointer does, which its label
-leaves out, and the page's scrollbar runs 24 before the page, with the
-parts' names before it, from 471 to 631.
+control ends 14 inside its group's end. The ✕ that closes the window ends
+the name's line, 30 wide and 14 inside the window's edge. In a window this
+wide, a card from 1459 to 1799 says what the row under the pointer does,
+which its label leaves out, and the page's scrollbar runs 24 before the
+page, with the parts' names before it, from 471 to 631.
 
 Only places that no font moves are named: a tab is as wide as its name, and
 a row with words under its label as high as their lines, so the tests keep
@@ -25,7 +26,9 @@ found.
 """
 
 import re
+import shutil
 import struct
+import subprocess
 import time
 import zlib
 
@@ -263,6 +266,35 @@ def test_escape_leaves_the_window_open(desktop):
     assert desktop.msg("settings") == "open"
 
 
+def test_the_quit_button_closes_the_window_and_tonish_runs_on(desktop):
+    opened(desktop)
+    # The ✕'s middle.
+    width = desktop.window(SETTINGS)["window_rect"]["width"]
+    click(desktop, width - 14 - 15, 28)
+    assert wait_for(lambda: desktop.window(SETTINGS) is None), desktop.logged()
+    desktop.wait_for_log("settings closed")
+    assert desktop.msg("settings") == "closed"
+
+
+def test_colon_q_in_the_window_closes_it(desktop):
+    """`:` typed in the window opens the shell's command line, whose card
+    sway gives the keyboard over the window, and `:q` there closes the
+    window as vim's closes one, while tonish runs on."""
+    desktop.configure(LAUNCHER)
+    opened(desktop)
+    seen = len(desktop.logged())
+    desktop.type(":")
+    assert wait_for(lambda: desktop.msg("launcher") == ":"), desktop.msg("launcher")
+    entered = "keyboard entered on=Some(Popup("
+    assert wait_for(lambda: entered in desktop.logged()[seen:]), desktop.logged()
+    desktop.type("q")
+    assert wait_for(lambda: desktop.msg("launcher") == ":q"), desktop.msg("launcher")
+    desktop.key("Return")
+    assert wait_for(lambda: desktop.window(SETTINGS) is None), desktop.logged()
+    assert desktop.msg("settings") == "closed"
+    assert "command line could not open" not in desktop.logged(), desktop.logged()
+
+
 def test_ctrl_f_brings_the_find_bar_down_and_escape_puts_it_away(desktop):
     def page_shows():
         """Whether the title's line shows the window's ground where the find
@@ -444,6 +476,40 @@ def test_a_clock_format_typed_into_its_field_is_set_at_enter(desktop):
     for key in ["End", "Left", "BackSpace", "BackSpace", "BackSpace", "Return"]:
         desktop.key(key)
     wait_for_changes(desktop, 'format = "{:%H}"')
+    told = desktop.msg("clock")
+    assert re.fullmatch(r"\d\d", told), told
+
+
+@pytest.mark.skipif(shutil.which("wl-copy") is None, reason="needs wl-clipboard")
+def test_a_text_pasted_into_a_field_is_set_at_enter(desktop):
+    """What wl-copy put on the clipboard of the test's own sway, whose
+    clipboard is not the desktop's the tests run on, pasted over the format
+    Ctrl+A selected, without the line break it ends with."""
+    opened(desktop)
+    # wl-copy leaves a process of its own to serve the clipboard, which ends
+    # with sway, and which would hold a pipe for its output open as long.
+    subprocess.run(
+        ["wl-copy"],
+        input="{:%M}\n",
+        text=True,
+        env=desktop.env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=True,
+        timeout=10,
+    )
+    # The bar's format, as in the test above.
+    show(desktop, "Clock")
+    click(desktop, 1219, 239)
+    desktop.key("a", control=True)
+    desktop.wait_until_still("window")
+    drawn = desktop.draws("window")
+    desktop.key("v", control=True)
+    # wl-paste answers on a thread of its own, and the field is drawn again
+    # with what it gave, which Enter would otherwise come before.
+    assert wait_for(lambda: desktop.draws("window") > drawn), desktop.logged()
+    desktop.key("Return")
+    wait_for_changes(desktop, 'format = "{:%M}"')
     told = desktop.msg("clock")
     assert re.fullmatch(r"\d\d", told), told
 

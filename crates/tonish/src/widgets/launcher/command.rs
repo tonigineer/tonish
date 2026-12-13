@@ -1,14 +1,17 @@
 //! The command line after `:`, which controls the shell: the commands it
 //! offers, a word at a time, and finding them by what is typed. Beside its
-//! own commands it offers every message `tonish msg` sends, and every
-//! setting, as `set`, `toggle` and `reset`, each read from its one home:
-//! clap's, and the settings window's rows, which the shell hands over as
-//! the launcher opens.
+//! own commands it offers every message `tonish msg` sends but the video's
+//! that need a word after them, and every setting, as `set`, `toggle` and
+//! `reset`, each read from its one home: clap's, and the settings window's
+//! rows, which the shell hands over as the launcher opens.
 
 use std::collections::HashSet;
 
+use clap::ValueEnum;
+
 use super::history::Past;
 use crate::changes::Value;
+use crate::ipc::{self, VideoAction};
 use crate::profiles;
 use crate::settings::{Offer, PARTS, Widget};
 
@@ -131,6 +134,7 @@ pub(super) fn commands(vertical: bool, schemes: &[&str], with: &With) -> Vec<Hin
             Act::CpuOnly,
         ),
         hint("settings", "Open the settings", Act::Settings),
+        close_command(with),
         hint(
             "about",
             "Open the settings on About: the build, frames and memory",
@@ -141,6 +145,7 @@ pub(super) fn commands(vertical: bool, schemes: &[&str], with: &With) -> Vec<Hin
             "Set each monitor's brightness",
             Act::Brightness,
         ),
+        youtube_command(),
         hint(
             "set",
             "Set a setting, as the settings window does",
@@ -218,7 +223,14 @@ pub(super) fn commands(vertical: bool, schemes: &[&str], with: &With) -> Vec<Hin
             .find(|(l, _)| l == line)
             .map(|(_, said)| said.clone())
     };
-    all.extend((crate::ipc::commands().iter()).map(|(line, help)| {
+    // The video's actions that take a word answer alone with an error, as
+    // `video play` does without a link, which `youtube` offers it with.
+    let alone: Vec<String> = (VideoAction::value_variants().iter())
+        .filter(|a| a.takes_words())
+        .map(|&a| video(a, None))
+        .collect();
+    let messages = (ipc::commands().iter()).filter(|(line, _)| !alone.contains(line));
+    all.extend(messages.map(|(line, help)| {
         let about = by_line(&with.abouts, line).unwrap_or_else(|| help.clone());
         Hint {
             barred: by_line(&with.barred, line),
@@ -226,6 +238,49 @@ pub(super) fn commands(vertical: bool, schemes: &[&str], with: &With) -> Vec<Hin
         }
     }));
     all
+}
+
+/// The line of a message to the video, as `tonish msg` sends it.
+fn video(action: VideoAction, link: Option<String>) -> String {
+    let what = link.into_iter().collect();
+    ipc::Message::Video { action, what }.line()
+}
+
+/// `youtube` alone, which opens the video's card with nothing new in it.
+fn youtube_command() -> Hint {
+    let open = video(VideoAction::Open, None);
+    hint("youtube", "Open the video card", Act::Message(open))
+}
+
+/// The row after `youtube`, for `rest` typed after it: a link, one word
+/// that goes on past `http://` or `https://`, or a file that exists, by
+/// its full path or from `~`, which plays in the video's card; nothing for
+/// other words. A relative path offers nothing, since tonish would read it
+/// from whatever folder it was started in.
+fn youtube(rest: &str) -> Vec<Hint> {
+    let rest = rest.trim();
+    if rest.is_empty() {
+        return vec![youtube_command()];
+    }
+    let web = (["http://", "https://"].iter())
+        .any(|s| rest.strip_prefix(s).is_some_and(|r| !r.is_empty()))
+        && !rest.contains(char::is_whitespace);
+    let link = if web {
+        Some(rest.to_owned())
+    } else {
+        (crate::xdg::expand(rest))
+            .filter(|p| p.is_absolute() && p.is_file())
+            .and_then(|p| p.to_str().map(str::to_owned))
+    };
+    let Some(link) = link else {
+        return Vec::new();
+    };
+    let act = Act::Message(video(VideoAction::Play, Some(link)));
+    vec![hint(
+        format!("youtube {rest}"),
+        "Play this in the video card",
+        act,
+    )]
 }
 
 /// A switch to each profile but the active one, and the commands that
@@ -266,6 +321,20 @@ fn profile_commands(with: &With) -> Vec<Hint> {
         );
     }
     all
+}
+
+/// `q`, which closes the settings window as vim's `:q` closes a window,
+/// while `quit` ends tonish. It runs the message, so that the window closes
+/// the same way from the terminal, and is crossed out as that message's
+/// row is.
+fn close_command(with: &With) -> Hint {
+    let action = ipc::SettingsAction::Close;
+    let close = ipc::Message::Settings { action }.line();
+    let barred = (with.barred.iter()).find(|(line, _)| *line == close);
+    Hint {
+        barred: barred.map(|(_, why)| why.clone()),
+        ..hint("q", "Close the settings window", Act::Message(close))
+    }
 }
 
 fn fps(v: f32) -> Hint {
@@ -396,6 +465,7 @@ fn next_word(typed: &str, with: &With) -> Option<Vec<Hint>> {
             .collect(),
         "widget" => widget(rest, &with.widgets),
         "profile" => profile(rest, with),
+        "youtube" => youtube(rest),
         _ => return None,
     })
 }
@@ -624,6 +694,40 @@ mod tests {
         let found = found("bri", &With::default());
         assert_eq!(found[0].text, "brightness");
         assert_eq!(found[0].act, Act::Brightness);
+    }
+
+    /// As vim's `:q` closes a window: by the message `tonish msg settings
+    /// close` sends, and crossed out with that message's row, for the
+    /// reason the shell gives.
+    #[test]
+    fn q_closes_the_settings_window() {
+        let found = found("q", &With::default());
+        assert_eq!(found[0].text, "q");
+        assert_eq!(found[0].act, Act::Message("settings close".into()));
+        assert_eq!(found[0].barred, None);
+        let why = "The settings window isn't open";
+        let with = With {
+            barred: vec![("settings close".into(), why.into())],
+            ..With::default()
+        };
+        let all = offer("", usize::MAX, &[], false, &with);
+        let crossed: Vec<&str> = (all.iter())
+            .filter(|h| h.barred.as_deref() == Some(why))
+            .map(|h| h.text.as_str())
+            .collect();
+        assert_eq!(crossed, ["q", "settings close"]);
+    }
+
+    /// Typed alone, the first row, before `quit`, which ends tonish, though
+    /// `quit` was used since.
+    #[test]
+    fn q_comes_before_quit() {
+        let none = With::default();
+        let rows = found_texts("q", &none);
+        assert_eq!(rows[0], "q");
+        assert!(rows.iter().any(|r| r == "quit"), "{rows:?}");
+        let again = offer("q", 100, &used(&["quit"]), false, &none);
+        assert_eq!(texts(&again)[..2], ["q", "quit"]);
     }
 
     #[test]
@@ -928,6 +1032,68 @@ mod tests {
         );
         assert_eq!(parts[1].act, Act::Set(vec![("clock.~place", text("left"))]));
         assert!(found("widget nothing ", &with).is_empty());
+    }
+
+    #[test]
+    fn youtube_alone_opens_the_video_card() {
+        let none = With::default();
+        let open = Act::Message("video open".into());
+        let alone = found("youtube", &none);
+        assert_eq!((alone[0].text.as_str(), &alone[0].act), ("youtube", &open));
+        let spaced = found("youtube  ", &none);
+        assert_eq!(texts(&spaced), ["youtube"]);
+        assert_eq!(spaced[0].act, open);
+    }
+
+    /// A file by its full path, which the message names as it is, as tonish
+    /// reads it from no folder of the terminal's.
+    #[test]
+    fn a_link_after_youtube_offers_to_play_it() {
+        let none = With::default();
+        let link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42";
+        let web = found(&format!("youtube {link}"), &none);
+        assert_eq!(texts(&web), [format!("youtube {link}")]);
+        assert_eq!(web[0].act, Act::Message(format!("video play {link}")));
+        let plain = found_texts("youtube http://example.com/a.webm", &none);
+        assert_eq!(plain, ["youtube http://example.com/a.webm"]);
+        let folder = crate::testing::Folder::new("youtube-file");
+        let file = folder.path().join("clip.mkv");
+        std::fs::write(&file, b"").unwrap();
+        let file = file.to_str().unwrap();
+        let local = found(&format!("youtube {file}"), &none);
+        assert_eq!(local[0].act, Act::Message(format!("video play {file}")));
+    }
+
+    #[test]
+    fn words_after_youtube_that_are_no_link_offer_nothing() {
+        let none = With::default();
+        let folder = crate::testing::Folder::new("youtube-words");
+        let missing = folder.path().join("gone.mkv");
+        for typed in [
+            "youtube cats playing piano".to_owned(),
+            "youtube https://".into(),
+            "youtube https://example.com/a b".into(),
+            "youtube ftp://example.com/a.webm".into(),
+            "youtube clip.mkv".into(),
+            format!("youtube {}", missing.display()),
+            format!("youtube {}", folder.path().display()),
+        ] {
+            assert!(found(&typed, &none).is_empty(), "{typed}");
+        }
+    }
+
+    /// Which answers with an error, as it plays a link: `youtube` offers it
+    /// with one. Nor are the others that need a word after them, the
+    /// seconds, the volume or the speed. The video's other messages stay.
+    #[test]
+    fn video_play_is_not_offered_without_a_link() {
+        let all = found_texts("video", &With::default());
+        for line in ["video play", "video seek", "video volume", "video speed"] {
+            assert!(!all.iter().any(|t| t == line), "{line} in {all:?}");
+        }
+        for line in ["video open", "video pause", "video stop"] {
+            assert!(all.iter().any(|t| t == line), "{line} in {all:?}");
+        }
     }
 
     /// And a new one, and the active one renamed to a name no other has.

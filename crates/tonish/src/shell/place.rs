@@ -328,8 +328,11 @@ impl Shell {
     /// `content`, which fades in as it gets there while what it showed
     /// fades out, in `leaving` until then.
     fn move_to(&mut self, card: liquid::Card, content: Content) {
+        self.leave_fullscreen();
         let from = self.content;
         let id = self.popup.as_ref().map(liquid::Card::id);
+        let bar = self.popup.as_ref().map(|p| p.spec.parent);
+        let mut skipped = false;
         match self.leaving.take().filter(|&(_, l)| Some(l) == id) {
             // Sent on before what it showed has faded out, it goes on fading
             // that out: the panel it was on its way to has yet to show. Sent
@@ -338,11 +341,15 @@ impl Shell {
                 if let Some(w) = self.panel_widget() {
                     w.panel_closed();
                 }
+                skipped = true;
                 self.leaving = Some(left).filter(|&(c, _)| c != content);
             }
             None => self.leaving = id.map(|id| (from, id)),
         }
         self.content = content;
+        if skipped && let Some(bar) = bar {
+            self.panel_has_gone(from, bar);
+        }
         self.panel_pointer = None;
         self.away = None;
         let Some(p) = &mut self.popup else {
@@ -377,12 +384,55 @@ impl Shell {
         {
             w.panel_closed();
         }
+        if let Some(bar) = parent {
+            self.panel_has_gone(Content::Widget(name), bar);
+        }
+    }
+
+    /// `content`, which a card hanging from bar `bar` showed, shows there
+    /// no more: where it is a widget's panel that no other card shows,
+    /// folding or fading out included, its widget hears that it has gone.
+    fn panel_has_gone(&self, content: Content, bar: (OutputId, SurfaceId)) {
+        let Content::Widget(name) = content else {
+            return;
+        };
+        let shows = |p: &liquid::Card, c: Content| c == content && p.spec.parent == bar;
+        let leaving =
+            (self.leaving).is_some_and(|(c, id)| self.every().any(|p| p.id() == id && shows(p, c)));
+        if leaving || self.cards_showing().any(|(p, c)| shows(p, c)) {
+            return;
+        }
+        let (output, surface) = bar;
+        if let Some(w) = (self.monitors.get(&output)).and_then(|m| m.panel_widget(surface, name)) {
+            w.panel_gone();
+        }
+    }
+
+    /// The cards `dropped`, each with its id, what it showed and the bar it
+    /// hung from, have gone, and what they showed with them, the panel one
+    /// of them was still fading out as it moved included.
+    pub(super) fn cards_dropped(
+        &mut self,
+        mut dropped: Vec<(u64, Content, (OutputId, SurfaceId))>,
+    ) {
+        if let Some((content, id)) = self.leaving
+            && let Some(&(_, _, bar)) = dropped.iter().find(|d| d.0 == id)
+        {
+            self.leaving = None;
+            dropped.push((id, content, bar));
+        }
+        for (i, &(_, content, bar)) in dropped.iter().enumerate() {
+            if !dropped[..i].iter().any(|d| (d.1, d.2) == (content, bar)) {
+                self.panel_has_gone(content, bar);
+            }
+        }
     }
 
     /// Folds the active card back into the edge it hangs from, once the
     /// cards docked to it have folded into it. It lets clicks and the
     /// keyboard go at once, while it folds.
     pub(super) fn close(&mut self) {
+        self.leave_fullscreen();
         if let Some(id) = (self.popup.as_ref())
             .filter(|p| !p.closing())
             .map(liquid::Card::id)
@@ -420,6 +470,30 @@ impl Shell {
         self.monitors.get(&output)?.panel_widget(surface, name)
     }
 
+    /// The widget whose panel the active card shows, while that panel fills
+    /// the card's monitor.
+    pub(super) fn fullscreen_widget(&self) -> Option<&dyn Widget> {
+        let open = self.popup.as_ref().is_some_and(|p| !p.closing());
+        self.panel_widget().filter(|w| open && w.fullscreen())
+    }
+
+    /// Whether a widget's panel fills monitor `output`, which then takes
+    /// every press and the pointer anywhere on its popup.
+    pub(super) fn filled(&self, output: OutputId) -> bool {
+        self.popup
+            .as_ref()
+            .is_some_and(|p| p.spec.parent.0 == output)
+            && self.fullscreen_widget().is_some()
+    }
+
+    /// The panel filling its monitor goes back to its card.
+    pub(super) fn leave_fullscreen(&mut self) {
+        if let Some(w) = self.fullscreen_widget() {
+            w.leave_fullscreen();
+            self.draw_popup_again();
+        }
+    }
+
     /// Whether the popup on monitor `output` draws the bar that is surface
     /// `surface` there, in its place, with a card that hangs from it.
     pub(super) fn carried(&self, output: OutputId, surface: SurfaceId) -> bool {
@@ -449,10 +523,24 @@ impl Shell {
             launcher::open(at.output, self.launcher_with(at.output));
         }
         // Its size and where it hangs as the widget has them now, which for
-        // the launcher are those of its field, opened.
+        // the launcher are those of its field, opened. It hears that it opens
+        // first, as the updates choose their page then, which sets the
+        // card's size, and so before the card it replaces closes, which
+        // waits until this one hangs. Sent back to it before its panel has
+        // faded out, the card goes back to a panel that never closed
+        // ([`Shell::move_to`]), and so does not open again; the same widget
+        // on another bar has a panel of its own.
+        let back = self.leaving.is_some_and(|(left, id)| {
+            left == Content::Widget(name)
+                && (self.popup.as_ref())
+                    .is_some_and(|p| p.id() == id && p.spec.parent == (at.output, at.surface))
+        });
         if let Some(m) = self.monitors.get(&at.output)
             && let Some(w) = m.panel_widget(at.surface, name)
         {
+            if !back {
+                w.panel_opened();
+            }
             size = w.panel_size();
             // The launcher's list hangs under the middle of the room its
             // field opens into, which only the bar knows.
@@ -594,13 +682,15 @@ impl Shell {
     /// rows can't run now. Asked as the line opens, so it is as of then.
     fn launcher_with(&self, output: OutputId) -> launcher::With {
         let config = super::window::monitor_of(&self.monitors, Some(output)).map(|m| &m.config);
+        let mut barred = command_barred();
+        barred.extend(self.window_barred());
         launcher::With {
             settings: config.map_or_else(Vec::new, |c| settings::offer(c, &self.changes)),
             widgets: config.map_or_else(Vec::new, settings::widgets),
             active: (self.profiles.as_ref()).map(|p| p.active().to_owned()),
             profiles: (self.profiles.as_ref()).map_or_else(Vec::new, |p| p.others()),
             abouts: config.map_or_else(Vec::new, |c| nzxt::command_abouts(&c.nzxt)),
-            barred: command_barred(),
+            barred,
         }
     }
 
@@ -795,6 +885,20 @@ impl Shell {
         if p.held() {
             p.release();
         }
+        let (output, surface) = p.spec.parent;
+        // Over the card and everything else on the monitor, hiding them.
+        if let Content::Widget(name) = self.content
+            && let Some(w) = self.fullscreen_widget()
+        {
+            match w.press_fullscreen(renderer::Point::new(at.0, at.1), button) {
+                Pressed::Hold => self.hold(output, surface, name),
+                pressed => self.answer(pressed),
+            }
+            return;
+        }
+        let Some(p) = &mut self.popup else {
+            return;
+        };
         if !p.on_card(at) {
             // Hyprland sends a click outside the card to it while it
             // holds the grab, with a point outside it.
@@ -820,7 +924,6 @@ impl Shell {
             && pose.opened() >= 0.5
         {
             let rect = p.rect();
-            let (output, surface) = p.spec.parent;
             let pressed = (self.panel_widget())
                 .map(|w| w.press_panel(renderer::Point::new(at.0, at.1), rect, button));
             match pressed {

@@ -1,15 +1,16 @@
 //! OpenGL ES through EGL on the Wayland connection, on a thread of its own
-//! that draws every GPU frame. It starts after the first frame, which the
-//! CPU draws, because starting takes about 0.1 s with NVIDIA's driver. It
-//! keeps EGL to itself for good, because NVIDIA's driver makes the first
-//! frame cost about 45 ms on any thread but the one that started EGL, and
-//! about 2 ms on that one.
+//! that draws every surface's GPU frames. It starts after the first frame,
+//! which the CPU draws, because starting takes about 0.1 s with NVIDIA's
+//! driver. It keeps its context to itself for good, because NVIDIA's driver
+//! makes the first frame cost about 45 ms on any thread but the one that
+//! started EGL, and about 2 ms on that one. An inlay draws on a thread of
+//! its own instead, with a context of its own on the same [`Display`], in
+//! [`crate::inlay`].
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::ffi::c_void;
 use std::panic::{self, AssertUnwindSafe};
-use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -24,21 +25,32 @@ use tracing::{debug, error, info};
 
 use crate::app::{Drawn, On};
 use crate::wayland::{Scale, Target};
-use wayland_client::{Connection, Proxy, protocol::wl_surface::WlSurface};
+use wayland_client::protocol::{wl_subsurface::WlSubsurface, wl_surface::WlSurface};
+use wayland_client::{Connection, Proxy};
 
 /// From EGL_KHR_platform_wayland, which khronos-egl has no constant for.
 const PLATFORM_WAYLAND: egl::Enum = 0x31D8;
 
 type Lib = egl::DynamicInstance<egl::EGL1_5>;
 
-/// Shared by [`Gles`] and every [`EglWindow`], so that it outlives all of
-/// them.
-struct Display {
-    lib: Lib,
-    display: egl::Display,
-    config: egl::Config,
+/// Shared by [`Gles`], every [`EglWindow`], the engine's end of the GPU's
+/// [`Thread`] and every inlay's thread, so that it outlives all of them:
+/// EGL has one display for the connection, which a second `eglInitialize`
+/// would share, and whose `eglTerminate` would end it for every thread.
+pub(crate) struct Display {
+    pub(crate) lib: Lib,
+    pub(crate) display: egl::Display,
+    pub(crate) config: egl::Config,
     context: egl::Context,
 }
+
+// SAFETY: EGL's handles are the process's, not a thread's, and EGL and its
+// client APIs are thread-safe (EGL 1.5, section 2.6, "Multiple Threads");
+// only a context is current on one thread at a time, which each thread
+// keeps to its own.
+unsafe impl Send for Display {}
+// SAFETY: as above.
+unsafe impl Sync for Display {}
 
 impl Display {
     fn open(conn: &Connection) -> Result<Self, String> {
@@ -48,8 +60,10 @@ impl Display {
         // SAFETY: libEGL is the system's EGL, which implements the API.
         let lib = unsafe { Lib::load_required() }.map_err(|e| format!("no libEGL: {e}"))?;
         // SAFETY: the pointer is the connection's live wl_display, and the
-        // display is terminated in `Display::drop`, on the GPU's thread,
-        // which keeps a clone of the connection open until it has ended.
+        // display is terminated in `Display::drop`, by the last of the GPU's
+        // thread, the engine's end of it and the inlays' threads to let go
+        // of it, all of which end before the engine lets go of the
+        // connection.
         let display = unsafe {
             lib.get_platform_display(
                 PLATFORM_WAYLAND,
@@ -131,8 +145,9 @@ impl Drop for Display {
 
 /// What the GPU's thread tells the engine.
 pub(crate) enum Report {
-    /// It takes frames from now on, on this device.
-    Started(String),
+    /// It takes frames from now on, on this device, and its display is
+    /// there for inlays to make contexts of their own on.
+    Started(String, Arc<Display>),
     /// A frame is on the screen's way, for the app's statistics.
     Drew(On, Drawn),
     /// It failed, to start or later, and has ended. Every window was gone
@@ -154,6 +169,12 @@ pub(crate) struct Frame {
     /// shade.
     pub(crate) origin: (i32, i32),
     pub(crate) scene: Scene,
+    /// Where each of a popup's inlays is on it, in logical pixels, which
+    /// applies with the commit that shows this frame, so that an inlay
+    /// moves in step with what the frame draws round it. Every inlay's, not
+    /// only those that moved: a frame that waits here is dropped for a
+    /// newer one.
+    pub(crate) inlays: Vec<(WlSubsurface, (i32, i32))>,
     /// The rest is for the log.
     pub(crate) monitor: String,
     pub(crate) target: Target,
@@ -176,20 +197,20 @@ enum Command {
     Quit,
 }
 
-/// How long the engine waits for the GPU's thread to answer before it goes
-/// on without it, once for the thread and every window together: a quit
-/// with the GPU joins in milliseconds, and a shell switcher that checks
-/// soon after the compositor's end would still find a tonish that waits
-/// longer.
-const QUIT_WAIT: Duration = Duration::from_secs(1);
+/// How long the engine waits for the GPU's thread, or an inlay's, to answer
+/// before it goes on without it, once for the GPU's thread and every window
+/// together, and once for each inlay's thread: a quit with the GPU joins in
+/// milliseconds, and a shell switcher that checks soon after the
+/// compositor's end would still find a tonish that waits longer.
+pub(crate) const QUIT_WAIT: Duration = Duration::from_secs(1);
 
 /// For the process rather than in a [`Thread`], since `main` asks once the
 /// engine, and the thread's end of it, are gone.
 static LEFT_BEHIND: AtomicBool = AtomicBool::new(false);
 
-/// Whether the engine went on without a GPU's thread that did not answer,
-/// which is then still inside the driver. The process must then end
-/// through [`leave`] rather than return from `main`.
+/// Whether the engine went on without the GPU's thread or an inlay's that
+/// did not answer, which is then still inside the driver. The process must
+/// then end through [`leave`] rather than return from `main`.
 pub fn left_the_gpu_behind() -> bool {
     LEFT_BEHIND.load(Ordering::Relaxed)
 }
@@ -227,6 +248,9 @@ pub(crate) struct Thread {
     /// answered, nothing waits for it again.
     stuck: Arc<AtomicBool>,
     next: u64,
+    /// The thread's display, once it has started, for the inlays' threads
+    /// to make contexts of their own on.
+    pub(crate) display: Option<Arc<Display>>,
 }
 
 impl Thread {
@@ -261,6 +285,7 @@ impl Thread {
             ended,
             stuck: Arc::default(),
             next: 0,
+            display: None,
         })
     }
 
@@ -281,11 +306,16 @@ impl Drop for Thread {
         // A message rather than closing the channel, which every `Window`
         // keeps open.
         let _ = self.commands.send(Command::Quit);
+        // Terminating the display under a thread still inside the driver is
+        // the crash `leave` keeps tonish from, so a display it may still use
+        // is never let go.
         if self.stuck.load(Ordering::Relaxed) {
+            std::mem::forget(self.display.take());
             return;
         }
         if let Err(RecvTimeoutError::Timeout) = self.ended.recv_timeout(QUIT_WAIT) {
             given_up(&self.stuck);
+            std::mem::forget(self.display.take());
             return;
         }
         if let Some(thread) = self.thread.take() {
@@ -298,6 +328,14 @@ fn given_up(stuck: &AtomicBool) {
     stuck.store(true, Ordering::Relaxed);
     LEFT_BEHIND.store(true, Ordering::Relaxed);
     error!(waited = ?QUIT_WAIT, "the GPU's thread did not answer, so tonish leaves it behind");
+}
+
+/// An inlay's thread didn't answer within [`QUIT_WAIT`], as the GPU's may
+/// not, and is left behind in the driver, which has the process end
+/// through [`leave`] as for the GPU's.
+pub(crate) fn inlay_given_up() {
+    LEFT_BEHIND.store(true, Ordering::Relaxed);
+    error!(waited = ?QUIT_WAIT, "an inlay's thread did not answer, so tonish leaves it behind");
 }
 
 /// A surface's window on the GPU's thread, as the engine holds it. Dropping
@@ -363,7 +401,8 @@ fn run(conn: &Connection, commands: &mpsc::Receiver<Command>, report: &Sender<Re
             return;
         }
     };
-    let _ = report.send(Report::Started(gles.gpu.device()));
+    let display = Arc::clone(&gles.display);
+    let _ = report.send(Report::Started(gles.gpu.device(), display));
     // What compiling the shaders took, freed.
     crate::vendor::trim();
     let mut windows = HashMap::new();
@@ -411,7 +450,7 @@ fn run(conn: &Connection, commands: &mpsc::Receiver<Command>, report: &Sender<Re
 /// Never leaves the GPU's thread, the only one that makes the context
 /// current.
 struct Gles {
-    display: Rc<Display>,
+    display: Arc<Display>,
     gpu: Gpu,
     /// For the frames the CPU draws, kept so that its allocation is reused.
     pixels: Vec<u8>,
@@ -441,7 +480,7 @@ impl Gles {
         // current.
         info!(device = %gpu.device(), took = ?started.elapsed(), "GPU started");
         Ok(Self {
-            display: Rc::new(egl),
+            display: Arc::new(egl),
             gpu,
             pixels: Vec::new(),
         })
@@ -530,6 +569,9 @@ impl Gles {
         // scale does not divide is a protocol error, and a viewport stretches
         // the frame over the wrong size.
         frame.scale.apply(&frame.surface, frame.logical);
+        for (subsurface, (x, y)) in &frame.inlays {
+            subsurface.set_position(*x, *y);
+        }
         d.lib
             .swap_buffers(d.display, window.surface)
             .map_err(|e| failed("cannot show the frame", e))?;
@@ -537,9 +579,20 @@ impl Gles {
     }
 }
 
+impl Drop for Gles {
+    /// The display may outlive this thread, held by the engine's end of it
+    /// or by an inlay's thread, and EGL destroys a context only once no
+    /// thread has it current: one that ends with it current keeps it, and
+    /// the driver's memory with it, after the display is terminated.
+    fn drop(&mut self) {
+        let d = &self.display;
+        let _ = d.lib.make_current(d.display, None, None, None);
+    }
+}
+
 /// A surface's EGL side.
 struct EglWindow {
-    display: Rc<Display>,
+    display: Arc<Display>,
     surface: egl::Surface,
     /// Destroyed after `surface`, which `drop` destroys first and which
     /// draws into it.
@@ -550,7 +603,7 @@ struct EglWindow {
 impl EglWindow {
     /// Left current, because the swap interval can only be set on the
     /// current surface, and EGL keeps it per surface.
-    fn new(display: &Rc<Display>, surface: &WlSurface, size: (i32, i32)) -> Result<Self, String> {
+    fn new(display: &Arc<Display>, surface: &WlSurface, size: (i32, i32)) -> Result<Self, String> {
         let d = display;
         let window = wayland_egl::WlEglSurface::new(surface.id(), size.0, size.1)
             .map_err(|e| format!("no EGL window: {e}"))?;
@@ -566,7 +619,7 @@ impl EglWindow {
         }
         .map_err(|e| format!("no EGL surface: {e}"))?;
         let window = Self {
-            display: Rc::clone(display),
+            display: Arc::clone(display),
             surface: egl_surface,
             window,
             size,

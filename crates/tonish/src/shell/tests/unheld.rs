@@ -107,6 +107,7 @@ fn every_widget_with_a_panel_is_unheld_and_starts_nothing() {
         "gpu",
         "disks",
         "sound",
+        "video",
         "brightness",
         "network",
         "bluetooth",

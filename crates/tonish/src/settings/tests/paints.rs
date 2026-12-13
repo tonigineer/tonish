@@ -346,7 +346,7 @@ fn a_hex_typed_in_the_sheet_sets_the_colour_at_enter() {
     let mut s = Settings::default();
     let field = mixing(&mut s, &config).picker.unwrap().field;
     assert_eq!(press(&mut s, middle(field), &config), Response::Redraw);
-    let text = |s: &Settings| s.editing.as_ref().unwrap().text.iter().collect::<String>();
+    let text = |s: &Settings| s.editing.as_ref().unwrap().typing.text();
     assert_eq!(text(&s), "#b39ddb");
     for _ in 0..6 {
         s.key(Key::Backspace);

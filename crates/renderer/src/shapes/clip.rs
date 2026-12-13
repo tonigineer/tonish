@@ -146,6 +146,10 @@ impl<S: Shape> Shape for Clip<S> {
     fn window(&self) -> Option<Window> {
         Some(self.shown())
     }
+
+    fn clears(&self) -> bool {
+        self.shape.clears()
+    }
 }
 
 #[cfg(test)]

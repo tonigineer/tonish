@@ -290,22 +290,15 @@ impl Settings {
             self.move_caret(local.0 - (picker.field[0].x + self.m.field_pad()));
             return Response::Redraw;
         }
-        let text: Vec<char> = color_text(hsv.rgba()).chars().collect();
-        self.editing = Some(Edit {
-            path,
-            field: Field::Hex,
-            caret: text.len(),
-            text,
-            wrong: None,
-        });
+        let text = color_text(hsv.rgba()).chars().collect();
+        self.editing = Some(Edit::new(path, Field::Hex, text));
         Response::Redraw
     }
 
     /// The hex typed sets its row's colour and moves the picker to it, if
     /// it is a colour. Wrong, it says so and stays, or with `!stay`, goes.
     pub(super) fn commit_hex(&mut self, edit: Edit, stay: bool) -> Response {
-        let text: String = edit.text.iter().collect();
-        match hex(&text) {
+        match hex(&edit.typing.text()) {
             Ok(c) => {
                 if self.mixing.is_some() {
                     self.mixing = Some(Hsv::of(c));
@@ -465,7 +458,7 @@ impl Settings {
     ) -> Option<Vec<f32>> {
         let edit = (self.editing.as_ref()).filter(|e| e.field == Field::Hex);
         let chars: Vec<char> = match edit {
-            Some(e) => e.text.clone(),
+            Some(e) => e.typing.text.clone(),
             None => color_text(c).chars().collect(),
         };
         let typed: String = chars.iter().collect();
@@ -478,7 +471,7 @@ impl Settings {
         };
         let said = Said { text, loud, width };
         let lit = self.lit(Hit::HexField);
-        self.draw_box(card, field, (&chars, edit.map(|e| e.caret)), lit, said)
+        self.draw_box(card, field, (&chars, edit.map(|e| &e.typing)), lit, said)
     }
 }
 

@@ -22,4 +22,5 @@ pub(super) mod spacer;
 pub(super) mod stats;
 pub(super) mod tray;
 pub(super) mod updates;
+pub(super) mod video;
 pub(super) mod workspaces;

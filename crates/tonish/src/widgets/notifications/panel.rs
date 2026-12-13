@@ -126,8 +126,6 @@ struct Layout<'a> {
 pub(super) struct State {
     /// When Do not disturb's morning button ends it.
     morning: Time,
-    /// Since it opened, once it has drawn.
-    opened: Cell<bool>,
     /// Those unseen as it opened, which keep their dot while it shows.
     fresh: RefCell<Vec<u32>>,
     scroll: Cell<f32>,
@@ -373,8 +371,13 @@ impl State {
         true
     }
 
+    /// Before its first draw, which marks every one seen.
+    pub(super) fn opened(&self) {
+        let list = server::history();
+        *self.fresh.borrow_mut() = (list.iter()).filter(|n| !n.seen).map(|n| n.id).collect();
+    }
+
     pub(super) fn closed(&self) {
-        self.opened.set(false);
         self.fresh.borrow_mut().clear();
         self.scroll.set(0.0);
     }
@@ -420,9 +423,6 @@ impl State {
         size: f32,
     ) {
         let list = server::history();
-        if !self.opened.replace(true) {
-            *self.fresh.borrow_mut() = (list.iter()).filter(|n| !n.seen).map(|n| n.id).collect();
-        }
         // One that comes while it shows is seen there.
         server::mark_seen();
         self.measure(pen, &list, size);
@@ -993,6 +993,7 @@ mod tests {
         let ids = three();
         assert_eq!(server::unseen(), (3, 0));
         let state = state();
+        state.opened();
         painted(&state, soft());
         assert_eq!(server::unseen(), (0, 0));
         let [first, hello, second] = ids;
@@ -1003,6 +1004,21 @@ mod tests {
         assert!(!state.fresh.borrow().contains(&late));
         state.closed();
         assert!(state.fresh.borrow().is_empty());
+    }
+
+    /// However soon it opens again: drawn folding shut after it closed, it
+    /// has not opened.
+    #[test]
+    fn those_unseen_get_their_dot_at_every_opening() {
+        three();
+        let state = state();
+        state.opened();
+        painted(&state, soft());
+        state.closed();
+        painted(&state, soft());
+        let late = kept(sample("Chat", "Late"));
+        state.opened();
+        assert_eq!(*state.fresh.borrow(), [late]);
     }
 
     fn figure(figure: &str, under: &str) -> (String, String) {
@@ -1280,10 +1296,12 @@ mod tests {
         kept(sample("Chat", "Shown"));
         assert!(server::get(held).unwrap().held);
         let state = state();
+        state.opened();
         painted(&state, soft());
         let list = server::history();
         assert_eq!(state.held(&list), 1);
         state.closed();
+        state.opened();
         painted(&state, soft());
         assert_eq!(state.held(&server::history()), 0);
     }

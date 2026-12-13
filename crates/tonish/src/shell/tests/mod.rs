@@ -22,6 +22,7 @@ mod scale;
 mod theme;
 mod unheld;
 mod updates;
+mod video;
 mod window;
 mod zoom;
 
@@ -70,18 +71,24 @@ const SHIPPED: &str = "return {}";
 /// to the left side of a frame 8 wide, low on the monitor, where it is
 /// pinned.
 fn pin(shell: &mut Shell, grip: (f32, f32)) {
-    shell.pressed(POPUP, grip, Button::Left);
+    pin_on(shell, DP1, grip);
+}
+
+/// As [`pin`], on monitor `output`.
+fn pin_on(shell: &mut Shell, output: OutputId, grip: (f32, f32)) {
+    let on = On::Popup(output);
+    shell.pressed(on, grip, Button::Left);
     for (x, y) in [
         (grip.0, 300.0),
         (grip.0, 600.0),
         (300.0, 550.0),
         (178.0, 509.0),
     ] {
-        shell.moved(POPUP, (x, y));
-        play(shell, 0.2);
+        shell.moved(on, (x, y));
+        play_on(shell, output, 0.2);
     }
-    shell.released(POPUP, (178.0, 509.0), Button::Left);
-    play(shell, 1.5);
+    shell.released(on, (178.0, 509.0), Button::Left);
+    play_on(shell, output, 1.5);
 }
 
 /// A frame round the monitor, and on the bar the system's and the GPU's
@@ -228,13 +235,18 @@ fn panel_opened() -> Shell {
     shell
 }
 
-/// The settings' frames at 60 Hz for `seconds`, the last one left in the
-/// returned scene.
+/// The frames of DP-1's popup at 60 Hz for `seconds`, while it has one,
+/// the last one left in the returned scene.
 fn play(shell: &mut Shell, seconds: f32) -> Scene {
+    play_on(shell, DP1, seconds)
+}
+
+/// As [`play`], on the popup of monitor `output`.
+fn play_on(shell: &mut Shell, output: OutputId, seconds: f32) -> Scene {
     let mut scene = Scene::new();
     let start = Instant::now();
     for i in 0..=(seconds * 60.0) as u32 {
-        let Some(spec) = shell.popup() else {
+        let Some(spec) = shell.popups().into_iter().find(|p| p.parent.0 == output) else {
             break;
         };
         scene.clear();
@@ -244,7 +256,7 @@ fn play(shell: &mut Shell, seconds: f32) -> Scene {
             scale: 1.0,
             time: start + std::time::Duration::from_secs_f32(i as f32 / 60.0),
         };
-        shell.draw_popup(OutputId(1), &mut paint);
+        shell.draw_popup(output, &mut paint);
     }
     scene
 }

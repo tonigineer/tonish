@@ -165,7 +165,7 @@ pub struct Card {
     apart: bool,
     /// The whole monitor's input while the shell holds on to a press on a
     /// widget, as a tray icon's that is dragged, for the reason a held grip
-    /// has it.
+    /// has it, and while its widget's panel fills the monitor.
     covers: bool,
     /// The settings' animation section as the game mode plays it, which a
     /// save or a turn of the game mode changes in the middle of a motion.

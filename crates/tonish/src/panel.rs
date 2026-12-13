@@ -141,6 +141,7 @@ pub enum Component {
     PowerMode(crate::widgets::powermode::PowerMode),
     Nzxt(crate::widgets::nzxt::Nzxt),
     Gamemode(crate::widgets::gamemode::Gamemode),
+    Video(crate::widgets::video::Video),
     /// Room along the bar, this long.
     Spacer(f32),
 }
@@ -261,6 +262,7 @@ fn own_capsule(name: &str, config: &Config) -> bool {
         "powermode" => config.powermode.capsule,
         "nzxt" => config.nzxt.capsule,
         "gamemode" => config.gamemode.capsule,
+        "video" => config.video.capsule,
         _ => false,
     }
 }
@@ -318,6 +320,13 @@ fn made(name: &str, config: &Config, own: &Own, fonts: &mut Fonts, fit: Fit) -> 
         "gamemode" => Some(Component::Gamemode(
             crate::widgets::gamemode::Gamemode::new(symbols, size, fit),
         )),
+        "video" => Some(Component::Video(crate::widgets::video::Video::new(
+            &config.video,
+            symbols,
+            size,
+            fit,
+            config.panel.radius,
+        ))),
         "nzxt" => Some(Component::Nzxt(crate::widgets::nzxt::Nzxt::new(
             &config.nzxt,
             symbols,
@@ -1013,6 +1022,7 @@ impl Component {
             Component::PowerMode(p) => p.across(),
             Component::Nzxt(n) => n.across(),
             Component::Gamemode(g) => g.across(),
+            Component::Video(v) => v.across(),
             Component::Spacer(_) => 0.0,
         }
     }
@@ -1037,6 +1047,7 @@ impl Component {
             Component::PowerMode(p) => p.length(),
             Component::Nzxt(n) => n.length(),
             Component::Gamemode(g) => g.length(),
+            Component::Video(v) => v.length(),
             Component::Spacer(length) => *length,
         }
     }
@@ -1062,6 +1073,7 @@ impl Component {
             Component::PowerMode(p) => Some(p),
             Component::Nzxt(n) => Some(n),
             Component::Gamemode(g) => Some(g),
+            Component::Video(v) => Some(v),
         }
     }
 
@@ -1089,6 +1101,7 @@ impl Component {
             Component::PowerMode(p) => p.draw(scene, center, pen),
             Component::Nzxt(n) => n.draw(scene, center, pen),
             Component::Gamemode(g) => g.draw(scene, center, pen),
+            Component::Video(v) => v.draw(scene, center, pen),
             Component::Spacer(_) => {}
         }
     }

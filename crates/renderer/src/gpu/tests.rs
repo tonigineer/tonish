@@ -3,7 +3,7 @@ use super::*;
 use crate::cpu;
 use crate::scene::{Point, Rgba, Scene};
 use crate::shapes::fixtures::{Dice, circle, fillet, liquid, random_shape, rect, slice, white};
-use crate::shapes::{Bitmap, Circle, Pixmap, RoundedRect, Shape, Window};
+use crate::shapes::{Bitmap, Circle, Cutout, Pixmap, RoundedRect, Shape, Window};
 
 /// A GPU that draws into a framebuffer, with no display.
 struct Target {
@@ -211,6 +211,52 @@ fn a_shape_without_an_sdf_leaves_the_frame_to_the_cpu() {
     let nested: Box<dyn Shape> = Box::new(circle().outline(2.0, white()).outline(1.0, white()));
     let plain: Box<dyn Shape> = Box::new(rect(0.0, 0.0, 8.0, 8.0, white()));
     assert_eq!(gpu.draw(1.0, &[plain, nested]), Err(Unsupported));
+}
+
+/// A cutout between random shapes, rounded, in a soft window or faded,
+/// over what was drawn before it and under what comes after: in a batch
+/// of its own, with a blend of its own, which the shapes on either side
+/// must not take.
+#[test]
+fn the_gpu_cuts_out_what_the_cpu_cuts_out() {
+    let Some(mut gpu) = target((64, 48)) else {
+        return;
+    };
+    let (w, h) = (64.0, 48.0);
+    let mut dice = Dice(0x3c6e_f372);
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        for _ in 0..20 {
+            let logical = (w / scale, h / scale);
+            let mut scene = Scene::new();
+            for _ in 0..1 + (dice.roll() * 3.0) as usize {
+                scene.shapes.push(random_shape(&mut dice, logical));
+            }
+            let (x, y) = (dice.between(-4.0, w / scale), dice.between(-4.0, h / scale));
+            let (dx, dy) = (dice.between(2.0, w / scale), dice.between(2.0, h / scale));
+            let cutout = Cutout {
+                p0: Point::new(x, y),
+                p1: Point::new(x + dx, y + dy),
+                radii: [(); 4].map(|()| dice.between(0.0, dx.min(dy) / 2.0)),
+            };
+            let window = Window {
+                rect: [
+                    Point::new(x + dx / 4.0, y - 2.0),
+                    Point::new(x + dx, y + dy / 2.0),
+                ],
+                fade: [dice.between(0.0, 4.0), 0.0, dice.between(0.0, 4.0), 0.0],
+            };
+            match (dice.roll() * 3.0) as usize {
+                0 => scene.push(cutout),
+                1 => scene.push(cutout.clip(window)),
+                _ => scene.push(cutout.faded(dice.roll())),
+            }
+            for _ in 0..(dice.roll() * 3.0) as usize {
+                scene.shapes.push(random_shape(&mut dice, logical));
+            }
+            scene.shapes.retain(|s| s.sdf().is_some());
+            gpu.assert_close(scale, &scene.shapes);
+        }
+    }
 }
 
 #[test]

@@ -16,6 +16,7 @@ use smithay_client_toolkit::{
     seat::{SeatState, pointer::cursor_shape::CursorShapeManager},
     shell::{wlr_layer::LayerShell, xdg::XdgShell},
     shm::{Shm, ShmHandler, slot::SlotPool},
+    subcompositor::SubcompositorState,
 };
 use tracing::{debug, info, warn};
 use wayland_client::{
@@ -30,6 +31,7 @@ use crate::socket::{self, Socket};
 mod draw;
 mod gpu;
 mod idle;
+mod inlay;
 mod input;
 mod keys;
 mod outputs;
@@ -131,10 +133,14 @@ pub fn run(app: Box<dyn App>, options: Options) -> Result<(), String> {
     let shm = Shm::bind(&globals, &qh).map_err(|_| "no wl_shm")?;
     let watch = Watch::start(app.watched(), &event_loop.handle())?;
 
+    let compositor = CompositorState::bind(&globals, &qh).map_err(|_| "no wl_compositor")?;
+    let subcompositor =
+        SubcompositorState::bind(compositor.wl_compositor().clone(), &globals, &qh).ok();
     let mut engine = Engine {
         registry_state: RegistryState::new(&globals),
         output_state: OutputState::new(&globals, &qh),
-        compositor: CompositorState::bind(&globals, &qh).map_err(|_| "no wl_compositor")?,
+        compositor,
+        subcompositor,
         layer_shell: LayerShell::bind(&globals, &qh)
             .map_err(|_| "no layer shell (wlr-layer-shell)")?,
         pool: SlotPool::new(1 << 16, &shm).map_err(|e| e.to_string())?,
@@ -204,6 +210,7 @@ pub fn run(app: Box<dyn App>, options: Options) -> Result<(), String> {
             engine.reshape(false);
         }
         engine.follow_app();
+        engine.reap_inlays();
         engine.follow_awake();
         engine.update_popups();
         engine.update_window();
@@ -228,6 +235,9 @@ struct Engine {
     registry_state: RegistryState,
     output_state: OutputState,
     compositor: CompositorState,
+    /// `None` on a compositor without wl_subcompositor, where no inlay
+    /// shows.
+    subcompositor: Option<SubcompositorState>,
     layer_shell: LayerShell,
     shm: Shm,
     pool: SlotPool,
@@ -248,8 +258,9 @@ struct Engine {
     /// whatever cursor it likes over the surfaces.
     cursor_shapes: Option<CursorShapeManager>,
     /// `None` on a compositor without wp_viewporter, where the grab's
-    /// transparent surface takes a buffer as large as itself, and surfaces
-    /// keep to whole scales.
+    /// transparent surface takes a buffer as large as itself, surfaces
+    /// keep to whole scales, and an inlay shows whole, as nothing can cut
+    /// it to the monitor or to the scene's window.
     viewporter: Option<popup::WpViewporter>,
     /// `None` on a compositor without wp_fractional_scale_v1, where surfaces
     /// keep to the output's whole scale.

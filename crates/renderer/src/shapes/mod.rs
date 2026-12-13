@@ -10,6 +10,7 @@ mod arc;
 mod bitmap;
 mod circle;
 mod clip;
+mod cutout;
 mod faded;
 mod fillet;
 #[cfg(test)]
@@ -28,6 +29,7 @@ pub use arc::Arc;
 pub use bitmap::{Bitmap, Pixmap, Reel};
 pub use circle::Circle;
 pub use clip::{Clip, Window};
+pub use cutout::Cutout;
 pub use faded::Faded;
 pub use fillet::Fillet;
 pub use liquid::Liquid;
@@ -165,6 +167,16 @@ pub trait Shape: Send {
         None
     }
 
+    /// Whether it takes away what lies under it rather than painting over
+    /// it, as a [`Cutout`] does: both backends multiply every channel of
+    /// the pixels under it by one less its alpha there, its coverage times
+    /// its opacity, so that what lies under the surface shows through. A
+    /// wrapper that keeps the shape's own colour, as [`Clip`] and [`Faded`]
+    /// do, has to pass it on.
+    fn clears(&self) -> bool {
+        false
+    }
+
     /// Wrapping a shape, as [`Shape::outline`] does, so that every shape,
     /// text too, can be cut to a box.
     fn clip(self, window: Window) -> Clip<Self>
@@ -247,6 +259,10 @@ impl Shape for Box<dyn Shape> {
     fn window(&self) -> Option<Window> {
         (**self).window()
     }
+
+    fn clears(&self) -> bool {
+        (**self).clears()
+    }
 }
 
 /// What [`Shape::coverage`] gives: from 0 to 255 for each physical pixel,
@@ -307,8 +323,8 @@ fn merged(a: Option<[f32; 2]>, b: Option<[f32; 2]>) -> Option<[f32; 2]> {
 #[cfg(test)]
 mod tests {
     use super::fixtures::{
-        arc, bitmap, broken, circle, fillet, liquid, pulled, rim, rim_line, rim_part, rounded,
-        slice, square, text, uneven, waves, white, wide_slice,
+        arc, bitmap, broken, circle, cutout, fillet, liquid, pulled, rim, rim_line, rim_part,
+        rounded, slice, square, text, uneven, waves, white, wide_slice,
     };
     use super::*;
 
@@ -345,6 +361,9 @@ mod tests {
             ("broken pill", Box::new(broken())),
             ("slice", Box::new(slice())),
             ("wide slice", Box::new(wide_slice())),
+            ("cutout", Box::new(cutout())),
+            ("clipped cutout", Box::new(cutout().clip(soft()))),
+            ("faded cutout", Box::new(cutout().faded(0.5))),
             ("outlined slice", Box::new(slice().outline(1.0, white()))),
             ("clipped square", Box::new(square().clip(cut()))),
             ("clipped text", Box::new(text().clip(cut()))),
@@ -549,6 +568,7 @@ mod tests {
         assert!(liquid().sdf().is_some());
         assert!(arc().sdf().is_some() && broken().sdf().is_some());
         assert!(slice().sdf().is_some() && wide_slice().sdf().is_some());
+        assert!(cutout().sdf().is_some());
         assert!(
             circle()
                 .outline(2.0, white())

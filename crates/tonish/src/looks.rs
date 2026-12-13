@@ -13,6 +13,7 @@
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape};
 use serde::Deserialize;
 
+use crate::icons::symbols::Symbol;
 use crate::theme::Theme;
 use crate::widgets::Pen;
 
@@ -1229,11 +1230,57 @@ pub fn button(
     hover: bool,
     c: Ink,
 ) {
+    let (color, middle) = button_box(scene, look, at, width, hover, c);
+    // As its toggle says ON and OFF.
+    let (text, size) = match look {
+        Look::Labels => (word.to_uppercase(), 8.5),
+        _ => (word.to_owned(), WORD),
+    };
+    let room = width - 2.0 * BUTTON_PAD - lamp(look);
+    let text = pen.fit_in(crate::fonts::Family::Sans, &text, room, size);
+    pen.text(scene, &text, middle, size, color);
+}
+
+/// The side of the symbol on a button, as a choice's word is about as
+/// high.
+const BUTTON_SYMBOL: f32 = 14.0;
+
+/// A button with `symbol` on it in place of a word, as [`button`] draws
+/// one, for a control that a picture says better, as a player's are.
+pub fn symbol_button(
+    scene: &mut Scene,
+    pen: &mut Pen,
+    look: Look,
+    at: Point,
+    width: f32,
+    symbol: Symbol,
+    hover: bool,
+    c: Ink,
+) {
+    let (color, middle) = button_box(scene, look, at, width, hover, c);
+    pen.icon(scene, symbol, middle, BUTTON_SYMBOL, color);
+}
+
+/// The room Hardware's lamp and Field's mark take at a button's left.
+fn lamp(look: Look) -> f32 {
+    match look {
+        Look::Hardware | Look::Field => 6.0,
+        _ => 0.0,
+    }
+}
+
+/// A button's box, as [`button`] has it, and the colour and the middle of
+/// the word or the symbol it holds.
+fn button_box(
+    scene: &mut Scene,
+    look: Look,
+    at: Point,
+    w: f32,
+    hover: bool,
+    c: Ink,
+) -> (Rgba, Point) {
     let hv = level(hover);
-    let w = width;
     let mut word_y = 11.0;
-    let mut size = WORD;
-    let mut text = word.to_owned();
     let mut color = c.at(c.ink, 0.8 + 0.2 * hv);
     {
         let mut b = Box_ { scene, at };
@@ -1290,9 +1337,6 @@ pub fn button(
                     10.0,
                     c.at(c.ink.mix(c.tone, hv), 0.07 + c.wash(0.15) * hv),
                 );
-                // As its toggle says ON and OFF.
-                text = word.to_uppercase();
-                size = 8.5;
             }
             Look::Glow => {
                 b.rect((0.0, 0.0), (w, 22.0), 6.0, c.at(BLACK, c.deep(0.4)));
@@ -1399,15 +1443,8 @@ pub fn button(
             }
         }
     }
-    // Hardware's lamp and Field's mark take room at the box's left.
-    let lamp = match look {
-        Look::Hardware | Look::Field => 6.0,
-        _ => 0.0,
-    };
-    let room = w - 2.0 * BUTTON_PAD - lamp;
-    let text = pen.fit_in(crate::fonts::Family::Sans, &text, room, size);
-    let middle = Point::new(at.x + (w + lamp) / 2.0, at.y + word_y);
-    pen.text(scene, &text, middle, size, color);
+    let middle = Point::new(at.x + (w + lamp(look)) / 2.0, at.y + word_y);
+    (color, middle)
 }
 
 #[cfg(test)]

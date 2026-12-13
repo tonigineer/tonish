@@ -167,8 +167,9 @@ impl Settings {
     }
 
     /// The line over the page: the area's name, or what the search looks
-    /// for, and before it, in a window too narrow for the sidebar, the
-    /// button that brings the sidebar out.
+    /// for, before it, in a window too narrow for the sidebar, the button
+    /// that brings the sidebar out, and at its end the ✕ that closes the
+    /// window.
     fn draw_title(&self, card: &mut Card, size: (f32, f32)) {
         if self.folded(size) {
             let r @ [a, b] = self.menu_rect();
@@ -182,6 +183,12 @@ impl Settings {
                 card.fill(bar, 0.75, card.ink(0.8));
             }
         }
+        let quit @ [a, b] = self.quit_rect(size);
+        if self.lit(Hit::Quit) {
+            card.fill(quit, 7.0, card.ink(0.12));
+        }
+        let middle = card.at((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+        card.icon(Symbol::Close, middle, 13.0, card.ink(0.7));
         let title = if self.searching() {
             format!("“{}”", self.query.trim())
         } else {
@@ -189,7 +196,7 @@ impl Settings {
         };
         let x = self.title_at(size);
         let size_of = self.m.label() + 4.0;
-        let room = size.0 - self.m.margin() - x;
+        let room = self.title_end(size) - x;
         let title = card.pen.fit_in(Family::Sans, &title, room, size_of);
         let at = card.at(x, self.m.header());
         card.write(&title, at, Align::Start, size_of, card.ink(0.95));

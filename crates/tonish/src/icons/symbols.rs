@@ -178,6 +178,17 @@ pub enum Symbol {
     Info,
     /// A cup with steam over it, for staying awake.
     Cup,
+    /// A play mark on a screen, for the video. No set draws one tonish's
+    /// own wouldn't say better, so every set takes it.
+    Film,
+    /// A video's controls: the play arrow and the pause's two bars, and a
+    /// box's four corners pointing out, to fill the monitor, and in, back
+    /// to its card. No set in `assets/icons/` holds them, so every set
+    /// takes tonish's own.
+    Play,
+    Pause,
+    Fullscreen,
+    Windowed,
     /// An app's logo, for its icon in the tray. No set draws one, so every
     /// set takes tonish's own.
     Logo(Logo),
@@ -188,7 +199,7 @@ pub enum Symbol {
 }
 
 impl Symbol {
-    pub const ALL: [Symbol; 98] = [
+    pub const ALL: [Symbol; 103] = [
         Symbol::Cpu,
         Symbol::Memory,
         Symbol::Gpu,
@@ -275,6 +286,11 @@ impl Symbol {
         Symbol::HybridSleep,
         Symbol::SleepThenHibernate,
         Symbol::Cup,
+        Symbol::Film,
+        Symbol::Play,
+        Symbol::Pause,
+        Symbol::Fullscreen,
+        Symbol::Windowed,
         Symbol::Palette,
         Symbol::Bar,
         Symbol::Info,
@@ -288,6 +304,17 @@ impl Symbol {
         Symbol::Logo(Logo::Blueman),
         Symbol::Tile,
     ];
+
+    /// The speaker at a volume `share` of its most, 1 at full, its waves
+    /// lit by how loud it is; struck through while `muted`.
+    pub fn speaker(share: f32, muted: bool) -> Symbol {
+        match share {
+            _ if muted => Symbol::Muted,
+            ..0.01 => Symbol::Speaker(0),
+            ..0.5 => Symbol::Speaker(1),
+            _ => Symbol::Speaker(2),
+        }
+    }
 
     fn parts(self) -> Vec<Part> {
         match self {
@@ -598,6 +625,23 @@ impl Symbol {
                 line("M16.25 11.25h1.5a2.75 2.75 0 0 1 0 5.5h-1.5"),
                 line("M7.75 6.75c-1-1.1 1-2.15 0-3.5M12.25 6.75c-1-1.1 1-2.15 0-3.5"),
             ],
+            Symbol::Film => vec![
+                shape(rect(2.75, 4.75, 18.5, 14.5, 3.5)),
+                cut(Outline::Path("M10 9v6l5.25-3Z"), true),
+            ],
+            // Its middle right of the box's, where the eye puts a
+            // triangle's, as players draw it.
+            Symbol::Play => vec![shape(Outline::Path("M7 4.5v15l12.75-7.5Z"))],
+            Symbol::Pause => vec![
+                shape(rect(6.0, 4.5, 4.25, 15.0, 1.25)),
+                shape(rect(13.75, 4.5, 4.25, 15.0, 1.25)),
+            ],
+            Symbol::Fullscreen => vec![line(
+                "M4.25 9.75V4.25h5.5M14.25 4.25h5.5v5.5M19.75 14.25v5.5h-5.5M9.75 19.75h-5.5v-5.5",
+            )],
+            Symbol::Windowed => vec![line(
+                "M9.75 4.25v5.5h-5.5M19.75 9.75h-5.5v-5.5M14.25 19.75v-5.5h5.5M4.25 14.25h5.5v5.5",
+            )],
             Symbol::Logo(logo) => logo.parts(),
             Symbol::Tile => vec![shape(rect(3.25, 3.25, 17.5, 17.5, 4.5))],
         }

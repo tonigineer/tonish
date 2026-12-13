@@ -1,4 +1,6 @@
-use crate::shapes::{Shape, Window};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::shapes::{Cutout, Shape, Window};
 
 /// 8-bit channels, because that is the precision of the buffers a colour
 /// ends up in. Fractional work such as antialiasing coverage happens per
@@ -91,11 +93,46 @@ impl Point {
     }
 }
 
+/// What shows through a [`Cutout`], such as a video, which the engine
+/// places under the surface wherever a frame cuts it out. The renderer knows
+/// only that something by this name shows through there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct InlayId(u64);
+
+/// From a counter, as a [`Reel`](crate::Reel)'s id is, so that two inlays
+/// never share a name, and so the engine never mistakes one for another.
+static NEXT_INLAY: AtomicU64 = AtomicU64::new(1);
+
+impl InlayId {
+    // Each id names a thing of its own, which a `Default` made in passing
+    // would hide, as for a reel.
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        Self(NEXT_INLAY.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+/// Where a frame cuts out an inlay, in the scene's pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Inlay {
+    pub id: InlayId,
+    /// The whole of the cutout's box, which what shows through is drawn to
+    /// fill.
+    pub rect: [Point; 2],
+    /// The part of `rect` the scene's window showed as it was cut out,
+    /// all of it without a window: past it the cutout clears nothing, and
+    /// what shows through must not show there either.
+    pub shown: [Point; 2],
+}
+
 /// Back to front. Clear and refill a surface's scene every frame instead of
 /// replacing it, so that its allocation is reused.
 #[derive(Default)]
 pub struct Scene {
     pub shapes: Vec<Box<dyn Shape>>,
+    /// The inlays the frame cuts out with [`Scene::cut_out`], in that
+    /// order.
+    pub inlays: Vec<Inlay>,
     /// The window every shape pushed is clipped to, so that what draws a
     /// part of a surface needs no window of its own.
     window: Option<Window>,
@@ -108,7 +145,28 @@ impl Scene {
 
     pub fn clear(&mut self) {
         self.shapes.clear();
+        self.inlays.clear();
         self.window = None;
+    }
+
+    /// Clears `cutout` to transparent, as [`Cutout`] does, and names `id`
+    /// as what shows through it, so that the engine finds where the inlay
+    /// goes in the very frame that cuts it out.
+    pub fn cut_out(&mut self, id: InlayId, cutout: Cutout) {
+        let rect = [cutout.p0, cutout.p1];
+        let shown = match self.window {
+            Some(w) => {
+                let ([a, b], [c, d]) = (rect, w.rect);
+                let p0 = Point::new(a.x.max(c.x), a.y.max(c.y));
+                [
+                    p0,
+                    Point::new(b.x.min(d.x).max(p0.x), b.y.min(d.y).max(p0.y)),
+                ]
+            }
+            None => rect,
+        };
+        self.inlays.push(Inlay { id, rect, shown });
+        self.push(cutout);
     }
 
     /// Invisible shapes are dropped here, once, so that backends never spend
@@ -360,6 +418,47 @@ mod tests {
         assert_eq!(s.shapes.len(), 1);
         s.fade(0, 0.0);
         assert!(s.shapes.is_empty());
+    }
+
+    #[test]
+    fn a_scene_names_the_inlays_it_cuts_out() {
+        let (a, b) = (InlayId::new(), InlayId::new());
+        let cutout = crate::shapes::fixtures::cutout();
+        let [p0, p1] = [cutout.p0, cutout.p1];
+        let mut s = Scene::new();
+        s.push(square());
+        s.cut_out(a, cutout);
+        let window = Window::new([Point::new(10.0, -5.0), Point::new(50.0, 15.0)]);
+        s.set_window(Some(window));
+        s.cut_out(b, cutout);
+        assert_ne!(a, b);
+        assert_eq!(
+            s.inlays,
+            [
+                Inlay {
+                    id: a,
+                    rect: [p0, p1],
+                    shown: [p0, p1],
+                },
+                // Past the window, the cutout clears nothing, and what
+                // shows through it must not show either.
+                Inlay {
+                    id: b,
+                    rect: [p0, p1],
+                    shown: [Point::new(10.0, 0.0), Point::new(30.0, 15.0)],
+                },
+            ]
+        );
+        let clears: Vec<_> = s.shapes.iter().map(|shape| shape.clears()).collect();
+        assert_eq!(clears, [false, true, true]);
+    }
+
+    #[test]
+    fn clearing_a_scene_forgets_its_inlays() {
+        let mut s = Scene::new();
+        s.cut_out(InlayId::new(), crate::shapes::fixtures::cutout());
+        s.clear();
+        assert!(s.inlays.is_empty() && s.shapes.is_empty());
     }
 
     #[test]

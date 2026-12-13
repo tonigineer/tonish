@@ -1242,6 +1242,70 @@ local settings: Settings = {
         off_command = "",
     },
 
+    -- The video, "video" in `widgets`: a screen on the bar, lit while a
+    -- video plays, which a click opens its card from. The card plays a link
+    -- with mpv, which `tonish msg video play <link>` starts, as does
+    -- `:youtube <link>` in the launcher: a page of any site yt-dlp knows,
+    -- such as YouTube, or a file. A video played again starts where it was
+    -- left. Under the video are its controls: the timeline, which a press,
+    -- a drag or the wheel seeks; buttons that mark it finished, pause it,
+    -- stop it and fill the monitor with it; and the volume, with the
+    -- speaker, which mutes. Then its title, and its time, with its speed
+    -- where it isn't 1×. A click on the video pauses or resumes it, and a
+    -- double-click fills the monitor with it. While the card has the
+    -- keyboard, Space pauses or resumes it, the arrows seek 5 s and turn
+    -- the volume, m mutes, < and > play it slower and faster, from 0.25×
+    -- to 3×, and f fills the monitor with it, which Escape leaves.
+    -- Closing the card pauses the video, and opening it again plays on; the
+    -- video in the card comes back at its first opening after tonish starts
+    -- again, unless it was stopped or marked finished.
+    -- It needs mpv's library, libmpv 0.38 or later, and yt-dlp for pages,
+    -- and the GPU to show the video: without it, the sound plays alone.
+    video = {
+        -- A capsule round it on the bar, shaped as `widgets.capsule` says,
+        -- whose `show` gives one to every widget.
+        capsule = false,
+
+        -- Its own look, as the clock's `look` describes.
+        look = {
+            color = "scheme",
+            scale = 1,
+            font = { family = "", weight = 0 },
+            icons = { set = IconSet.Shell, style = IconStyle.Shell },
+            hover = HoverForm.Shell,
+        },
+
+        -- The browser yt-dlp reads your YouTube login from, as yt-dlp's
+        -- `--cookies-from-browser` takes it: "brave", say, or "firefox:" and
+        -- a profile's folder, as "firefox:~/.zen/<profile>" for Zen. With
+        -- nothing playing, the card then shows your recommendations, which
+        -- load as it opens if they are older than 10 minutes, and at its
+        -- refresh button or `tonish msg video refresh`. A right-click marks
+        -- one finished, which hides it, as does watching it to its last
+        -- 5 %. mpv plays with the login too, for a video that needs one.
+        -- Empty shows no recommendations.
+        login = "",
+
+        -- The most a video plays at, by its picture's height: Quality.P480,
+        -- Quality.P720, Quality.P1080, Quality.P1440 or Quality.P2160; or
+        -- Quality.Best, the best the site has. A video takes it as it
+        -- starts.
+        quality = Quality.P1080,
+
+        -- Whether mpv decodes the video on the GPU, where it can safely,
+        -- which spares the CPU; false decodes it on the CPU. A video takes
+        -- it as it starts.
+        hardware_decoding = true,
+
+        -- The volume a video starts at, from 0 to 100.
+        volume = 70,
+
+        -- How wide the card is, from 320 to 960 pixels at the bar's shipped
+        -- text size, with which it grows. The video fills it at 16:9, but
+        -- for the room at its sides.
+        width = 480,
+    },
+
     -- Hyprland's workspaces, "workspaces" in `widgets`: a mark for each,
     -- which a click goes to and the wheel steps through, and its special
     -- workspaces, which a click shows or hides. Outside Hyprland it shows
@@ -1355,14 +1419,15 @@ local settings: Settings = {
     -- commands), "workspaces" (Hyprland's), "layout" (how Hyprland tiles
     -- the workspace in view), "net" (network traffic), "system" (the CPU
     -- and the memory), "gpu", "disks" (the filesystems' space and the
-    -- drives' activity), "sound", "brightness" (the monitors'), "network"
-    -- (the connection, the VPN and Tailscale), "bluetooth", "updates" (the
-    -- packages'), "notifications" (the bell), "tray" (the apps' icons),
-    -- "clock", "power" (the menu that locks, logs out, sleeps and powers
-    -- off), "powermode" (power saver, balanced or performance), "nzxt"
-    -- (an NZXT Kraken's liquid, its curves, its screen and the lighting),
-    -- "gamemode" (the game mode, on or off) and "spacer", which is room and
-    -- may be there as often as you like.
+    -- drives' activity), "sound", "video" (a link or a file, played in its
+    -- card), "brightness" (the monitors'), "network" (the connection, the
+    -- VPN and Tailscale), "bluetooth", "updates" (the packages'),
+    -- "notifications" (the bell), "tray" (the apps' icons), "clock",
+    -- "power" (the menu that locks, logs out, sleeps and powers off),
+    -- "powermode" (power saver, balanced or performance), "nzxt" (an NZXT
+    -- Kraken's liquid, its curves, its screen and the lighting), "gamemode"
+    -- (the game mode, on or off) and "spacer", which is room and may be
+    -- there as often as you like.
     -- `left` holds those at the bar's start, its top on a bar down a side,
     -- `center` those round its middle, and `right` those toward its end. A
     -- widget in none of them is not on the bar. On a bar too thin for them,

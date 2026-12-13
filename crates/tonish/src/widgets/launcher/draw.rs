@@ -65,7 +65,8 @@ impl Launcher {
     /// opened by `g`, in its mode's colour: its tag at its end, and before
     /// the tag the count of where the row chosen is, while more rows match
     /// than the list shows; the mark the mode starts with, what is typed
-    /// with the suggestion faint after it, and the caret.
+    /// with the suggestion faint after it, and the caret, or what is typed
+    /// selected in its place.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_field(
         &self,
@@ -148,11 +149,25 @@ impl Launcher {
         // What is typed scrolls left once it fills the field.
         let x = t0 - (wide - (t1 - t0 - 4.0)).max(0.0);
         let mut after = x;
+        let ch = size * 0.62;
+        let ccy = pen.capitals(cy, size);
+        let selected = s.typing.selected().is_some();
+        // In the mode's colour, as the caret it stands in for.
+        if selected {
+            scene.push(RoundedRect {
+                p0: Point::new(x - 1.0, ccy - ch),
+                p1: Point::new(x + wide + 1.0, ccy + ch),
+                radii: [3.0; 4],
+                color: mc.alpha(0.3 * g),
+            });
+        }
         if let Some(m) = mark(mode) {
             pen.write(scene, m, Point::new(x, cy), Align::Start, size, mc.alpha(g));
             after += pen.width(m, size);
         }
-        let rest: String = s.query.iter().skip(mark(mode).map_or(0, |_| 1)).collect();
+        let rest: String = (s.typing.text.iter())
+            .skip(mark(mode).map_or(0, |_| 1))
+            .collect();
         if rest.is_empty() && ghost.is_none() {
             let words = match mode {
                 Mode::Apps => self.placeholder.as_str(),
@@ -175,16 +190,15 @@ impl Launcher {
             let at = Point::new(x + wide, cy);
             pen.write(scene, &ghost, at, Align::Start, size, mc.alpha(0.5 * g));
         }
-        let to_caret: String = s.query[..s.caret].iter().collect();
-        let cx = x + pen.width(&to_caret, size);
-        let ch = size * 0.62;
-        let ccy = pen.capitals(cy, size);
-        scene.push(RoundedRect {
-            p0: Point::new(cx - 0.4, ccy - ch),
-            p1: Point::new(cx + 1.0, ccy + ch),
-            radii: [0.7; 4],
-            color: mc.alpha(g),
-        });
+        if !selected {
+            let cx = x + pen.width(&s.typing.before(), size);
+            scene.push(RoundedRect {
+                p0: Point::new(cx - 0.4, ccy - ch),
+                p1: Point::new(cx + 1.0, ccy + ch),
+                radii: [0.7; 4],
+                color: mc.alpha(g),
+            });
+        }
         scene.set_window(before);
     }
 

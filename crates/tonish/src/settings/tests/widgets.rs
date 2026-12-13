@@ -1224,7 +1224,7 @@ fn the_indicator_rows_read_and_set_their_settings() {
 fn the_indicator_s_rows_are_in_its_tab_and_the_line_s_in_its_own() {
     let sound = area("Sound");
     let tabs: Vec<_> = AREAS[sound].parts.iter().map(|p| p.name).collect();
-    assert_eq!(tabs, ["Sound", "Indicator", "Fullscreen Line"]);
+    assert_eq!(tabs, ["Sound", "Indicator", "Fullscreen Line", "Video"]);
     for path in [
         "sound.~indicator_preview",
         "sound.indicator",
@@ -1585,6 +1585,56 @@ fn the_update_s_rows_set_its_settings() {
         (update.ended, update.run),
         (UpdateEnd::Close, UpdateRun::Terminal)
     );
+}
+
+/// On the video's settings: the browser typed into its field, which says
+/// that the blank one shows no recommendations, and keeps a profile's
+/// path whole.
+#[test]
+fn the_video_s_login_row_sets_the_browser_its_recommendations_load_with() {
+    let mut s = Settings::default();
+    let shipped = Config::default();
+    let mut config = Config::default();
+    let path = "video.login";
+    let Control::Text(check) = row(path).control else {
+        panic!("{path} is no field");
+    };
+    assert_eq!(check(""), Ok("no recommendations".into()));
+    assert_eq!(check(" brave "), Ok("brave".into()));
+    let login = "firefox:~/.zen/x5k2kz6i.Default (release)";
+    let at = field(&mut s, path);
+    assert_eq!(press(&mut s, at, &shipped), Response::Redraw);
+    typed(&mut s, login);
+    let typed_in = Response::Change(vec![(path, Value::Text(login.into()))]);
+    assert_eq!(s.key(Key::Enter), Some(typed_in));
+    (row(path).set)(&mut config, &Value::Text(login.into()));
+    assert_eq!(config.video.login, login);
+    assert_eq!((row(path).get)(&config), Value::Text(login.into()));
+}
+
+/// On the video's settings: each quality its own choice, in the order of
+/// the constants, and the decoding, the volume a video starts at and the
+/// card's width.
+#[test]
+fn the_video_s_rows_set_how_it_plays_and_the_card_s_width() {
+    let mut config = Config::default();
+    let quality = row("video.quality");
+    let options = quality.control.options();
+    assert_eq!(options.len(), config::Quality::ALL.len());
+    for ((_, value), want) in options.into_iter().zip(config::Quality::ALL) {
+        (quality.set)(&mut config, &Value::Text(value.into()));
+        assert_eq!(config.video.quality, want, "{value}");
+        assert_eq!((quality.get)(&config), Value::Text(value.into()));
+    }
+    let decoding = row("video.hardware_decoding");
+    (decoding.set)(&mut config, &Value::Bool(false));
+    assert!(!config.video.hardware_decoding);
+    assert_eq!((decoding.get)(&config), Value::Bool(false));
+    for (path, value) in [("video.volume", 35.0), ("video.width", 640.0)] {
+        (row(path).set)(&mut config, &Value::Number(value));
+        assert_eq!((row(path).get)(&config), Value::Number(value), "{path}");
+    }
+    assert_eq!((config.video.volume, config.video.width), (35.0, 640.0));
 }
 
 /// On the terminal's settings: a family but never a blank one, which is a

@@ -1,6 +1,9 @@
 //! Everything Wayland lives here, so that a shell only describes its
 //! surfaces and draws scenes through [`App`], and can be tested without a
-//! compositor.
+//! compositor. What a scene can't hold, such as a video, the shell draws
+//! with OpenGL ES through a [`Painter`] into an inlay: a surface the engine
+//! places under a popup, where the popup's frame cuts a hole for it with
+//! [`Scene::cut_out`](renderer::Scene::cut_out).
 //!
 //! # Examples
 //!
@@ -64,14 +67,15 @@
 
 mod app;
 mod gles;
+mod inlay;
 mod nudge;
 mod socket;
 mod vendor;
 mod wayland;
 
 pub use app::{
-    App, Button, Cursor, Drawn, Key, Layer, On, Output, OutputId, Paint, PopupSpec, Redraw, Reply,
-    Scroll, Side, SurfaceId, SurfaceSpec, WindowMode, WindowSpec,
+    App, Button, Cursor, Drawn, Gl, Key, Layer, On, Output, OutputId, Paint, Painter, PopupSpec,
+    Redraw, Reply, Scroll, Side, SurfaceId, SurfaceSpec, Wake, WindowMode, WindowSpec,
 };
 pub use gles::{leave, left_the_gpu_behind};
 pub use nudge::nudge;

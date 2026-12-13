@@ -65,6 +65,10 @@ impl Card {
         self.step(0.0);
     }
 
+    pub fn covers(&self) -> bool {
+        self.covers
+    }
+
     /// Over the button that closes it, or its pin while pinned, which
     /// every card has but one that only shows something while the pointer
     /// rests on what it hangs from.

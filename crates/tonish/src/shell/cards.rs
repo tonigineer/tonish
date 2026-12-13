@@ -37,11 +37,13 @@ impl Shell {
     /// its bar: only a loose card, opened by a press, as one opened from a
     /// key is used from the keyboard, where the settings close it at all.
     /// The power menu closes when idle instead ([`Shell::power_due`]): two
-    /// timers on one card would race.
+    /// timers on one card would race. A card filling its monitor stays
+    /// however long the pointer is on another monitor, as while a video
+    /// plays there.
     pub(super) fn close_after(&self) -> Option<std::time::Duration> {
         let p = self.popup.as_ref()?;
         let power = self.content == Content::Widget(power::NAME);
-        if !self.loose() || self.from_key || power {
+        if !self.loose() || self.from_key || power || self.fullscreen_widget().is_some() {
             return None;
         }
         let seconds = self.monitor(p.spec.parent.0)?.config.panel.close_after;
@@ -68,7 +70,9 @@ impl Shell {
         match on {
             engine::On::Surface(o, s) => bar && (o, s) == (output, surface),
             engine::On::Popup(o) if o == output => {
-                p.on_card(at) || bar && self.bar_under(o, at).is_some_and(|(s, _)| s == surface)
+                self.filled(o)
+                    || p.on_card(at)
+                    || bar && self.bar_under(o, at).is_some_and(|(s, _)| s == surface)
             }
             engine::On::Popup(_) | engine::On::Window => false,
         }
@@ -88,10 +92,15 @@ impl Shell {
     /// Makes the card at `at` on the popup of monitor `output` the active
     /// one, from among those waiting. A `press` folds a loose active card
     /// first, as a click elsewhere would; the pointer passing over a card
-    /// leaves a loose one be, and the active card as it is. A held card
-    /// keeps every event until it is let go. Returns whether the active
-    /// card is the one at `at`.
+    /// leaves a loose one be, and one filling another monitor, as one
+    /// would watch a video there; and the active card as it is. A held
+    /// card keeps every event until it is let go. Returns whether the
+    /// active card is the one at `at`.
     pub(super) fn activate(&mut self, output: OutputId, at: (f32, f32), press: bool) -> bool {
+        // The cards waiting there are hidden under the panel filling it.
+        if self.filled(output) {
+            return true;
+        }
         let on = |p: &liquid::Card| p.spec.parent.0 == output && p.on_card(at) && !p.closing();
         match &self.popup {
             Some(p) if p.held() => return true,
@@ -101,10 +110,10 @@ impl Shell {
         let Some(i) = self.others.iter().rposition(|o| on(&o.card)) else {
             return false;
         };
+        if !press && (self.loose() || self.fullscreen_widget().is_some()) {
+            return false;
+        }
         if self.loose() {
-            if !press {
-                return false;
-            }
             self.close();
         }
         let open = self.others.remove(i);
@@ -116,12 +125,16 @@ impl Shell {
     }
 
     /// The bar under `at` on the popup of monitor `output`, where no card
-    /// is, and `at` on it.
+    /// is, and `at` on it; none while a panel fills the monitor, over the
+    /// bars.
     pub(super) fn bar_under(
         &self,
         output: OutputId,
         at: (f32, f32),
     ) -> Option<(engine::SurfaceId, (f32, f32))> {
+        if self.filled(output) {
+            return None;
+        }
         let on_card = (self.cards_on(output)).any(|p| p.on_card(at) && !p.closing());
         let m = self.monitors.get(&output)?;
         if on_card {
@@ -146,8 +159,13 @@ impl Shell {
     }
 
     pub(super) fn set_aside(&mut self) {
+        self.leave_fullscreen();
         self.drop_leaving();
-        if let Some(card) = self.popup.take() {
+        if let Some(mut card) = self.popup.take() {
+            // Its monitor's whole input goes with the active card's place.
+            if card.covers() {
+                card.cover(false);
+            }
             self.others.push(Open {
                 card,
                 content: self.content,
@@ -213,6 +231,10 @@ impl Shell {
     /// Every card on monitor `output` goes, as when the engine closed its
     /// popup.
     pub(super) fn drop_cards(&mut self, output: OutputId) {
+        let dropped = (self.cards_showing())
+            .filter(|(p, _)| p.spec.parent.0 == output)
+            .map(|(p, content)| (p.id(), content, p.spec.parent))
+            .collect();
         self.others.retain(|o| o.card.spec.parent.0 != output);
         if self
             .popup
@@ -221,6 +243,7 @@ impl Shell {
         {
             self.popup = None;
         }
+        self.cards_dropped(dropped);
     }
 }
 

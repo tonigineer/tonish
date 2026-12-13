@@ -1,6 +1,8 @@
-use renderer::Scene;
+use renderer::{InlayId, Scene};
 use smithay_client_toolkit::shell::wlr_layer::Anchor;
+use std::ffi::{CStr, c_void};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// The wl_output's global name, so that a shell can key per-monitor state on
@@ -321,6 +323,63 @@ pub struct Paint<'a> {
     pub time: Instant,
 }
 
+/// What draws into an inlay, the surface of its own under the popup that a
+/// [`Cutout`](renderer::Cutout) in the popup's frame shows, with OpenGL ES
+/// on a thread of the inlay's own, so that what it draws, such as a
+/// video's frames, never waits for the popup's frames, nor they for it.
+/// Every method is called on that thread, with the inlay's context
+/// current, in the order `start`, `paint` each time it is woken or the
+/// cutout's size or the part of it that shows changes, and `stop`.
+pub trait Painter: Send + Sync {
+    /// Before the first paint. `gl` looks up the context's functions, and
+    /// `wake` has the thread paint again, rung from any thread, as at a new
+    /// frame of the painter's own.
+    fn start(&self, gl: Gl, wake: Wake);
+
+    /// Draws into framebuffer 0, `size` physical pixels, the whole of the
+    /// cutout's box. At a size it has not drawn at, it draws whatever it
+    /// shows, if only black, as the inlay's surface shows nothing until it
+    /// has. `false` if it drew nothing new, which shows nothing new.
+    fn paint(&self, size: (u32, u32)) -> bool;
+
+    /// Before the inlay's window goes, to let go of what `start` made.
+    fn stop(&self);
+}
+
+/// Looks up an OpenGL ES function by name, as `eglGetProcAddress` does,
+/// for as long as it is held: a painter may look up more after
+/// [`Painter::start`], as libmpv does as a video's hardware decoding
+/// starts.
+#[derive(Clone)]
+pub struct Gl(Arc<dyn Fn(&CStr) -> *const c_void + Send + Sync>);
+
+impl Gl {
+    pub fn new(load: impl Fn(&CStr) -> *const c_void + Send + Sync + 'static) -> Self {
+        Self(Arc::new(load))
+    }
+
+    /// Null where there is no such function.
+    pub fn load(&self, name: &CStr) -> *const c_void {
+        (self.0)(name)
+    }
+}
+
+/// Has an inlay's thread call [`Painter::paint`] again, from any thread:
+/// rung several times before it gets there, it paints once.
+#[derive(Clone)]
+pub struct Wake(Arc<dyn Fn() + Send + Sync>);
+
+impl Wake {
+    /// A wake that calls `ring`, for a painter tested without an inlay.
+    pub fn new(ring: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(Arc::new(ring))
+    }
+
+    pub fn ring(&self) {
+        (self.0)();
+    }
+}
+
 /// Keeps the shell free of Wayland: it only says which surfaces it wants
 /// and what is on them, so all of it can be tested without a compositor.
 pub trait App {
@@ -554,6 +613,24 @@ pub trait App {
 
     /// [`App::draw`] for the popup on this monitor.
     fn draw_popup(&mut self, _output: OutputId, _paint: &mut Paint) {}
+
+    /// What draws inlay `id`, asked when a frame of a popup cuts it out with
+    /// [`Scene::cut_out`] and no inlay shows it yet, once the GPU runs. The
+    /// engine then places a surface of its own under the popup, at the
+    /// cutout's box, until a frame no longer cuts it out, and draws into it
+    /// with the painter. `None` leaves the cutout empty, until the popup
+    /// opens again. Only a popup's frames get inlays: a cutout on a layer
+    /// surface or the window only clears what lies under it.
+    fn painter(&mut self, _id: InlayId) -> Option<Arc<dyn Painter>> {
+        None
+    }
+
+    /// Inlay `id` can't show, once each time a popup opens and cuts it out:
+    /// without the GPU, as with `--disable-gpu`, [`App::cpu_only`] or a GPU
+    /// that failed, on a compositor without wl_subcompositor, or because its
+    /// thread or its EGL window failed. Its cutout shows what is under the
+    /// popup until the app draws something else there.
+    fn inlay_failed(&mut self, _id: InlayId) {}
 
     /// [`App::draw`] for the window, at every size the compositor gives it.
     fn draw_window(&mut self, _paint: &mut Paint) {}

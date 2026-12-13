@@ -1,11 +1,12 @@
-//! The Sound area: the sound widget's part, and the indicator's two, which
-//! are no widget's: the box of levels that comes out of the right edge as
-//! the volume changes, and the line it becomes over a fullscreen window.
+//! The Sound area: the sound widget's part, the indicator's two, which are
+//! no widget's: the box of levels that comes out of the right edge as the
+//! volume changes, and the line it becomes over a fullscreen window; and
+//! the video's, which plays sound as much as pictures.
 
 use super::*;
 use crate::config::{IndicatorPlace, LineEdge, SoundFullscreen, SoundLine};
 use crate::icons::symbols::Symbol;
-use crate::settings::widgets::sound;
+use crate::settings::widgets::{sound, video};
 
 const PLACES: &[(&str, &str)] = &[("Top", "top"), ("Middle", "middle"), ("Bottom", "bottom")];
 
@@ -344,6 +345,11 @@ pub(in crate::settings) const AREA: Area = Area {
                     rows: &[preview("sound.~line_preview", Preview::Line, line_shows)],
                 },
             ],
+        },
+        Part {
+            name: "Video",
+            widget: Some("video"),
+            groups: video::GROUPS,
         },
     ],
 };

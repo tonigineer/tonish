@@ -362,6 +362,41 @@ impl Shell {
         {
             self.drop_leaving();
         }
+        self.draw_fullscreen(output, paint);
         self.reap();
+    }
+
+    /// The panel filling monitor `output`, over everything else on its
+    /// popup, the whole popup its box. The cards under it are drawn all
+    /// the same, so that they are where they were as it goes back.
+    fn draw_fullscreen(&mut self, output: OutputId, paint: &mut Paint) {
+        if !self.filled(output) {
+            return;
+        }
+        let (Some(p), Content::Widget(name)) = (&self.popup, self.content) else {
+            return;
+        };
+        let Some(m) = self.monitors.get(&output) else {
+            return;
+        };
+        let Some(w) = m.panel_widget(p.spec.parent.1, name) else {
+            return;
+        };
+        let (width, height) = m.size();
+        let rect = [Point::new(0.0, 0.0), Point::new(width, height)];
+        let pointer = self.panel_pointer.map(|(x, y)| Point::new(x, y));
+        let now = Zoned::now();
+        let mut pen = Pen {
+            fonts: &mut self.fonts,
+            theme: &self.theme,
+            scale: paint.scale,
+            now: &now,
+            controls: m.config.controls,
+            icons: Symbols::from_config(&m.config),
+            shadow: m.config.shadow,
+        };
+        Own::of(name, &m.config).on_card(&mut pen, |pen| {
+            w.draw_fullscreen(paint.scene, rect, pointer, pen);
+        });
     }
 }

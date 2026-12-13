@@ -9,7 +9,8 @@
 //! during a grab, and Hyprland keeps the pointer on the grab's surface over
 //! the bar too (see `Shell::home`). The active card takes the whole
 //! monitor's input meanwhile, as a held grip has it, so that neither reaches
-//! a window under the grab instead.
+//! a window under the grab instead, as it does while its widget's panel
+//! fills the monitor.
 
 use engine::{On, OutputId, SurfaceId};
 use renderer::Point;
@@ -35,15 +36,20 @@ impl Shell {
             surface,
             name,
         });
-        self.cover(output, true);
+        self.follow_cover();
     }
 
-    /// The active card on monitor `output` takes its whole input, or lets
-    /// it go again.
-    fn cover(&mut self, output: OutputId, cover: bool) {
+    /// The active card takes its monitor's whole input while a press is
+    /// held there or its widget's panel fills the monitor, and lets it go
+    /// again once neither is.
+    pub(super) fn follow_cover(&mut self) {
+        let Some(output) = self.popup.as_ref().map(|p| p.spec.parent.0) else {
+            return;
+        };
+        let cover = self.holding.is_some_and(|h| h.output == output) || self.filled(output);
         if let Some(p) = &mut self.popup
-            && p.spec.parent.0 == output
             && !p.closing()
+            && p.covers() != cover
         {
             p.cover(cover);
             self.draw_popup_again();
@@ -137,7 +143,7 @@ impl Shell {
 
     fn let_go(&mut self, h: Holding, held: Held) {
         self.holding = None;
-        self.cover(h.output, false);
+        self.follow_cover();
         let pressed = (self.monitors.get(&h.output))
             .and_then(|m| m.widget(h.surface, h.name))
             .map_or(Pressed::Nothing, |w| w.let_go(held));

@@ -212,6 +212,21 @@ fn the_search_finds_as_it_is_typed_and_keeps_what_it_holds() {
     assert!(!s.searching() && s.editing());
 }
 
+/// What was pasted, as though it were typed: the find bar's field is one
+/// of the settings', and its line breaks come as `\n`.
+#[test]
+fn ctrl_v_in_the_find_bar_finds_what_was_pasted() {
+    let mut s = searched("");
+    crate::clipboard::stand_in(" wobble\n");
+    assert_eq!(s.key(Key::Ctrl('v')), Some(Response::Nothing));
+    let (to, text) = crate::clipboard::one_paste();
+    assert_eq!(to, crate::clipboard::To::Settings("search", Field::Search));
+    assert_eq!(s.paste("search", Field::Search, &text), Response::Redraw);
+    assert_eq!(s.query, "wobble");
+    let rows: Vec<_> = found(&s).into_iter().flat_map(|(_, rows)| rows).collect();
+    assert!(rows.contains(&"animation.wobble.amount"), "{rows:?}");
+}
+
 /// Every row in sight, where its path fits short of the arrow's place,
 /// with the pointer nowhere: the rows come from every area, and the path
 /// says which setting each is. The same rows in their part show none.
@@ -295,7 +310,8 @@ fn sat_still(s: &mut Settings) {
 /// The sidebar holds no field, and nothing on the title's line finds
 /// until Ctrl+F brings the bar down, a frame's step at a time however long
 /// the window sat still, to rest on the title's line in the middle of the
-/// room it leaves, typed into, with how to put it away at its end.
+/// room it leaves, which the quit button ends short of the column's end,
+/// typed into, with how to put it away at its end.
 #[test]
 fn ctrl_f_brings_the_find_bar_down_over_the_page_typed_into() {
     let config = Config::default();
@@ -321,7 +337,8 @@ fn ctrl_f_brings_the_find_bar_down_over_the_page_typed_into() {
     assert!(drops.windows(2).all(|d| d[0] < d[1]), "{drops:?}");
     let bar @ [b0, b1] = s.search_rect(FLOATING);
     assert_eq!((b0.y + b1.y) / 2.0, m().header());
-    let (x0, x1) = (s.title_at(FLOATING), s.column(FLOATING).1);
+    let (x0, x1) = (s.title_at(FLOATING), s.title_end(FLOATING));
+    assert!(x1 < s.column(FLOATING).1);
     assert!((b1.x - b0.x - m().find()).abs() < 0.01, "{bar:?}");
     assert!(
         ((b0.x - x0) - (x1 - b1.x)).abs() < 0.01,
@@ -452,6 +469,25 @@ fn in_a_narrow_window_the_find_bar_leaves_the_menu_button_free() {
         assert!(b1.x <= size.0 - m().margin(), "{size:?}: {bar:?}");
         assert_eq!(s.hit(amid(bar), size, &none()), Some(Hit::Search));
         assert_eq!(s.hit(amid(menu), size, &none()), Some(Hit::Menu));
+    }
+}
+
+/// Its room ends short of the ✕ at the title line's end, so that a press
+/// there still closes the window, and the bar never covers it: in a window
+/// too narrow for the bar's whole width too, where the column's end would
+/// put it over the button.
+#[test]
+fn the_find_bar_leaves_the_quit_button_free() {
+    let narrower = (480.0, NARROW.1);
+    for size in [FLOATING, NARROW, narrower] {
+        let mut s = Settings::default();
+        search(&mut s, "");
+        glided(&mut s, size);
+        let bar @ [_, b1] = s.search_rect(size);
+        let quit @ [q0, _] = s.quit_rect(size);
+        assert!(b1.x < q0.x, "{size:?}: {bar:?} before {quit:?}");
+        assert_eq!(s.hit(amid(bar), size, &none()), Some(Hit::Search));
+        assert_eq!(s.hit(amid(quit), size, &none()), Some(Hit::Quit));
     }
 }
 

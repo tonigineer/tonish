@@ -20,9 +20,11 @@ pub(super) use link::{Profile, State, Vpns, act, changed, follow, vpns};
 use proton::Country;
 
 use super::panel::{BOTTOM, FIELD, List, TILE_FOOT, TITLE, TOP, draw_group};
+use crate::clipboard::{self, To};
 use crate::icons::symbols::Symbol;
 use crate::icons::{self, Icon};
 use crate::sync::lock;
+use crate::typing::{Keyed, Typing};
 use crate::widgets::Align;
 use crate::widgets::lines::{self, Badge, Line, ROW};
 use crate::widgets::sheet::{PAD, Sheet};
@@ -40,7 +42,7 @@ const GROUP: f32 = 24.0;
 /// What was typed to find a country, and how far the list is scrolled, at
 /// the shipped size: the shell hands the keys to [`key`], which has no
 /// widget.
-static TYPED: Mutex<String> = Mutex::new(String::new());
+static TYPED: Mutex<Typing> = Mutex::new(Typing::empty());
 static SCROLL: Mutex<f32> = Mutex::new(0.0);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -163,7 +165,7 @@ fn note(v: &Vpns) -> String {
 /// fastest server, the countries used lately and the other VPNs lead them,
 /// as they do while nothing is typed.
 fn found(v: &Vpns) -> (bool, Vec<&Country>) {
-    let typed = lock(&TYPED).to_lowercase();
+    let typed = lock(&TYPED).text().to_lowercase();
     let Some(p) = v.proton.as_deref() else {
         return (false, Vec::new());
     };
@@ -180,7 +182,7 @@ fn found(v: &Vpns) -> (bool, Vec<&Country>) {
 /// The countries used most lately, while nothing is typed.
 fn recent(v: &Vpns) -> Vec<&Country> {
     match v.proton.as_deref() {
-        Some(p) if lock(&TYPED).is_empty() => used::recent(p, used::now()),
+        Some(p) if lock(&TYPED).text.is_empty() => used::recent(p, used::now()),
         _ => Vec::new(),
     }
 }
@@ -373,7 +375,7 @@ fn draw_countries(s: &mut Sheet, v: &Vpns, list: &List<Hit>, lit: Option<Hit>) {
         search,
         FIELD,
         Symbol::Search,
-        &typed,
+        (&typed.text(), &typed),
         hint,
         lit == Some(Hit::Search),
     );
@@ -511,34 +513,53 @@ pub(in super::super) fn scroll(v: &Vpns, steps: f32) -> bool {
 pub(in super::super) fn key(key: engine::Key) -> bool {
     use engine::Key;
     let mut typed = lock(&TYPED);
-    match key {
-        Key::Char(c) if !c.is_control() => typed.push(c),
-        Key::Backspace if !typed.is_empty() => {
-            typed.pop();
-        }
-        Key::Escape if !typed.is_empty() => typed.clear(),
-        Key::Enter => {
+    match typed.key(key) {
+        Keyed::Text => {}
+        Keyed::Moved => {
             drop(typed);
-            if let Some(v) = link::vpns() {
-                let (leads, countries) = found(&v);
-                let fastest = v.proton.as_ref().and_then(|p| p.fastest.clone());
-                let server = match countries.first() {
-                    _ if leads && fastest.is_some() => fastest,
-                    Some(c) => Some(c.best.clone()),
-                    None => None,
-                };
-                if let Some(s) = server {
-                    link::join(&v, &s);
-                }
-            }
+            link::tell();
             return true;
         }
-        _ => return false,
+        Keyed::Paste => {
+            clipboard::paste(To::Vpn);
+            return true;
+        }
+        Keyed::Other => match key {
+            Key::Escape if !typed.text.is_empty() => typed.clear(),
+            Key::Enter => {
+                drop(typed);
+                if let Some(v) = link::vpns() {
+                    let (leads, countries) = found(&v);
+                    let fastest = v.proton.as_ref().and_then(|p| p.fastest.clone());
+                    let server = match countries.first() {
+                        _ if leads && fastest.is_some() => fastest,
+                        Some(c) => Some(c.best.clone()),
+                        None => None,
+                    };
+                    if let Some(s) = server {
+                        link::join(&v, &s);
+                    }
+                }
+                return true;
+            }
+            _ => return false,
+        },
     }
     drop(typed);
+    found_again();
+    true
+}
+
+/// `text` pasted into the search, as though it were typed.
+pub(in super::super) fn paste(text: &str) {
+    lock(&TYPED).insert(text);
+    found_again();
+}
+
+/// What is typed changed: the list shows what it finds from its top.
+fn found_again() {
     *lock(&SCROLL) = 0.0;
     link::tell();
-    true
 }
 
 /// The panel opens: a file downloaded since, or a change NetworkManager has
@@ -570,7 +591,7 @@ pub(super) mod tests {
 
     /// What was typed to find a country.
     pub(in super::super) fn typed() -> String {
-        lock(&TYPED).clone()
+        lock(&TYPED).text()
     }
 
     /// The sample, with `count` countries in Proton's list, more than the
@@ -639,6 +660,54 @@ pub(super) mod tests {
         assert_eq!(rows(&v), [Hit::Country(0)], "Germany alone");
         assert!(key(Key::Escape));
         assert_eq!(rows(&v), grouped);
+    }
+
+    /// Where across the page the search's caret is drawn, as many times as
+    /// it is, and how many of its texts are drawn selected.
+    fn carets(v: &Vpns) -> (Vec<f32>, usize) {
+        let primary = with_pen(|pen| pen.theme.primary);
+        let scene = drawn(v);
+        let carets = (scene.shapes.iter())
+            .filter(|shape| shape.color() == primary)
+            .map(|shape| shape.bounds())
+            .filter(|[a, b]| b.x - a.x < 2.0 && b.y - a.y > 10.0)
+            .map(|[a, _]| a.x)
+            .collect();
+        let selected = (scene.shapes.iter())
+            .filter(|shape| shape.color() == primary.alpha(0.3))
+            .count();
+        (carets, selected)
+    }
+
+    /// The caret is drawn between the characters it is between, and a
+    /// selection, highlighted, in its place.
+    #[test]
+    fn the_caret_moves_in_the_country_filter() {
+        let v = sample();
+        read(v.clone());
+        for c in "gr".chars() {
+            key(Key::Char(c));
+        }
+        assert!(key(Key::Left));
+        assert!(key(Key::Char('e')));
+        assert_eq!(typed(), "ger");
+        // Its one caret, and nothing selected.
+        let caret = || match carets(&v) {
+            (carets, 0) if carets.len() == 1 => carets[0],
+            drawn => panic!("{drawn:?}"),
+        };
+        let after_ge = caret();
+        assert!(key(Key::End));
+        let at_end = caret();
+        assert!(key(Key::Home));
+        let at_start = caret();
+        let width = |text| with_pen(|pen| pen.width(text, 11.0));
+        assert!((after_ge - at_start - width("ge")).abs() < 0.01);
+        assert!((at_end - at_start - width("ger")).abs() < 0.01);
+        assert!(key(Key::Delete));
+        assert_eq!(typed(), "er");
+        assert!(key(Key::Ctrl('a')));
+        assert_eq!(carets(&v), (Vec::new(), 1));
     }
 
     #[test]

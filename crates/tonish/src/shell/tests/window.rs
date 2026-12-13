@@ -127,6 +127,34 @@ fn the_window_s_close_closes_the_settings() {
     assert_eq!(shell.window(), None);
 }
 
+/// The ✕ at the end of the title's line, which leaves tonish running, as
+/// `tonish msg settings close` does.
+#[test]
+fn a_press_on_the_quit_button_closes_the_settings_and_tonish_runs_on() {
+    let mut shell = settings_opened(800.0);
+    let quit = (shell.settings).quit_on(window_box(window_size(&shell)));
+    assert_eq!(shell.cursor(WINDOW, quit), Cursor::Pointer);
+    shell.pressed(WINDOW, quit, Button::Left);
+    assert_eq!(shell.window(), None);
+    assert!(!shell.to_quit());
+    assert_eq!(shell.message("settings").text, "closed");
+}
+
+/// `:` with no field typed into opens the command line, which then has
+/// the keys, and its `:q` closes the window, leaving tonish running.
+#[test]
+fn a_colon_in_the_window_opens_the_command_line_whose_q_closes_it() {
+    let mut shell = settings_opened(800.0);
+    shell.key(WINDOW, Key::Char(':'));
+    assert_eq!(shell.message("launcher").text, ":");
+    assert!(shell.window().is_some());
+    shell.key(POPUP, Key::Char('q'));
+    shell.key(POPUP, Key::Enter);
+    assert_eq!(shell.window(), None);
+    assert!(!shell.to_quit());
+    assert!(!shell.shows(Content::Widget(launcher::NAME)));
+}
+
 /// Settings that open as a window the compositor tiles or floats, rather
 /// than maximized as they ship.
 const WINDOWED: &str = "return { settings = { window = SettingsWindow.Normal } }";
@@ -248,6 +276,19 @@ fn a_key_goes_to_the_window_or_to_the_launcher_whichever_has_the_keyboard() {
     assert!(!shell.settings.editing());
     assert!(shell.shows(Content::Widget(launcher::NAME)));
     shell.message("launcher close");
+}
+
+/// What the clipboard gave reaches the field it was asked for once the
+/// shell is woken, as though it were typed.
+#[test]
+fn ctrl_v_in_the_window_pastes_into_its_field_at_the_next_wake() {
+    let mut shell = typing_in_the_settings(WINDOWED);
+    shell.key(WINDOW, Key::Left);
+    crate::clipboard::stand_in(":%S\n");
+    shell.key(WINDOW, Key::Ctrl('v'));
+    shell.to_redraw();
+    shell.key(WINDOW, Key::Enter);
+    assert_eq!(shell.monitors[&DP1].config.clock.format, "{:%H:%M:%S}");
 }
 
 /// The capsules' toggle, in a window drawn larger than it opened: a press

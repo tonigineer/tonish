@@ -1,5 +1,7 @@
 //! Kept free of Wayland, so that everything deciding what a frame looks like
-//! can be built and tested without a display.
+//! can be built and tested without a display. What a frame shows without
+//! drawing it, such as a video, it cuts a hole for with [`Scene::cut_out`],
+//! for the engine to place under the hole.
 //!
 //! # Examples
 //!
@@ -37,8 +39,9 @@ pub mod shapes;
 pub mod snapshot;
 pub mod text;
 
-pub use scene::{Point, Rgba, Scene};
+pub use scene::{Inlay, InlayId, Point, Rgba, Scene};
 pub use shapes::{
-    Bitmap, Circle, Clip, Fillet, Liquid, Pixmap, Rect, Reel, Rim, RoundedRect, Shape, Text, Window,
+    Bitmap, Circle, Clip, Cutout, Fillet, Liquid, Pixmap, Rect, Reel, Rim, RoundedRect, Shape,
+    Text, Window,
 };
 pub use text::Font;

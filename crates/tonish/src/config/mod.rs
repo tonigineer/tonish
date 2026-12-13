@@ -80,6 +80,7 @@ pub struct Config {
     pub powermode: PowerModeSettings,
     pub nzxt: NzxtSettings,
     pub gamemode: GamemodeSettings,
+    pub video: VideoSettings,
     pub updates: UpdatesSettings,
     pub notifications: NotificationsSettings,
     pub spacer: Spacer,

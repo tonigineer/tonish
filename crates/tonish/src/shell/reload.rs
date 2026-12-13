@@ -226,7 +226,7 @@ impl Shell {
     }
 
     /// Every card with what it shows, those waiting and the active one.
-    fn cards_showing(&self) -> impl Iterator<Item = (&liquid::Card, Content)> {
+    pub(super) fn cards_showing(&self) -> impl Iterator<Item = (&liquid::Card, Content)> {
         (self.others.iter().map(|o| (&o.card, o.content)))
             .chain(self.popup.iter().map(|p| (p, self.content)))
     }
@@ -403,15 +403,32 @@ impl Shell {
     /// of their motion, and move with their panels, or go with them. The
     /// others stay as they are.
     pub(super) fn rehang_cards(&mut self, hangs: Hangs) {
-        if let Some(mut p) = self.popup.take()
-            && self.rehang(&mut p, &hangs)
-        {
-            self.popup = Some(p);
+        let mut dropped = Vec::new();
+        if let Some(mut p) = self.popup.take() {
+            match self.rehang(&mut p, &hangs) {
+                true => self.popup = Some(p),
+                false => dropped.push((p.id(), self.content, p.spec.parent)),
+            }
         }
         let others = std::mem::take(&mut self.others);
         for mut o in others {
-            if self.rehang(&mut o.card, &hangs) {
-                self.others.push(o);
+            match self.rehang(&mut o.card, &hangs) {
+                true => self.others.push(o),
+                false => dropped.push((o.card.id(), o.content, o.card.spec.parent)),
+            }
+        }
+        self.cards_dropped(dropped);
+        // Their widgets were made again with the settings, and know nothing
+        // of the cards that show their panels.
+        for (card, content) in self.cards_showing() {
+            let (output, surface) = card.spec.parent;
+            if let Content::Widget(name) = content
+                && hangs.0.contains_key(&card.id())
+                && !card.closing()
+                && let Some(w) =
+                    (self.monitors.get(&output)).and_then(|m| m.panel_widget(surface, name))
+            {
+                w.panel_opened();
             }
         }
         // Grown with the settings, a card may now reach over another.

@@ -97,6 +97,14 @@ pub enum Message {
         #[arg(value_enum, default_value_t)]
         action: Switch,
     },
+    /// The video: print the title and the time of what plays, open, close or toggle its card, play a link or a file in it, pause, resume or stop it, seek, set its volume or its speed, fill its monitor with it, or load your YouTube recommendations again
+    Video {
+        #[arg(value_enum, default_value_t)]
+        action: VideoAction,
+        /// What play plays: a page of a site yt-dlp knows, such as a YouTube video's, or a file, by its full path; how far seek goes, in seconds, back with a minus, as -10, or on, as +30; the volume, 0 to 100; or the speed, 0.25 to 3 times its own, or faster or slower
+        #[arg(value_name = "WHAT", allow_negative_numbers = true)]
+        what: Vec<String>,
+    },
     /// Game mode: print whether it is on, turn it on, off or over, or set Hyprland's values for it again; what it does while it is on is set in the settings' Game Mode part
     Gamemode {
         #[arg(value_enum, default_value_t)]
@@ -279,6 +287,38 @@ pub enum Switch {
     Toggle,
 }
 
+/// What the video answers to, as in `tonish msg video play <link>`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum VideoAction {
+    /// Print the title and the time of what plays
+    #[default]
+    Show,
+    /// Open its card, below it on the bar of the monitor the pointer was last on, or below the middle of the focused monitor's bar where no bar holds it
+    Open,
+    /// Close its card, which pauses the video until the card opens again
+    Close,
+    /// Open its card, or close it if it is open
+    Toggle,
+    /// Play WHAT in the card, a link or a file, in place of what plays, and open the card
+    Play,
+    /// Pause it
+    Pause,
+    /// Resume it, opening its card, or play it again from the start once it has ended
+    Resume,
+    /// Stop it, sound and all, and forget it, so that tonish started again does not bring it back
+    Stop,
+    /// Seek WHAT seconds on, or back with a minus, as -10, and print the time it seeks to
+    Seek,
+    /// Set its volume to WHAT, 0 to 100, and print it
+    Volume,
+    /// Play it at WHAT times its own speed, 0.25 to 3, or a step faster or slower, and print the speed
+    Speed,
+    /// Fill the card's monitor with the video, over every window and the bar, or go back to the card, and print which: fullscreen or card
+    Fullscreen,
+    /// Load your YouTube recommendations again, which the card shows with nothing playing; video.login names the browser they load with
+    Refresh,
+}
+
 /// What the game mode answers to, as in `tonish msg gamemode toggle`
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum GamemodeAction {
@@ -419,6 +459,24 @@ impl GamemodeAction {
     }
 }
 
+impl VideoAction {
+    pub fn name(self) -> String {
+        self.to_possible_value()
+            .expect("no action is hidden from clap")
+            .get_name()
+            .to_owned()
+    }
+
+    /// Whether it needs a word after it, which it answers with an error
+    /// without: what to play, the seconds, the volume or the speed.
+    pub fn takes_words(self) -> bool {
+        matches!(
+            self,
+            VideoAction::Play | VideoAction::Seek | VideoAction::Volume | VideoAction::Speed
+        )
+    }
+}
+
 impl Switch {
     pub fn name(self) -> String {
         self.to_possible_value()
@@ -468,6 +526,12 @@ impl Message {
             Message::Nzxt { action } => format!("nzxt {}", action.name()),
             Message::Awake { action } => format!("awake {}", action.name()),
             Message::Gamemode { action } => format!("gamemode {}", action.name()),
+            Message::Video { action, what } if what.is_empty() => {
+                format!("video {}", action.name())
+            }
+            Message::Video { action, what } => {
+                format!("video {} {}", action.name(), what.join(" "))
+            }
             Message::Settings { action } => format!("settings {}", action.name()),
             Message::Profile { name } if name.is_empty() => "profile".into(),
             Message::Profile { name } => format!("profile {}", name.join(" ")),
@@ -500,8 +564,10 @@ impl Message {
 ///
 /// Left out are `vim` and `launcher`, which are the command line itself;
 /// every `show`, which only prints, where the command line has nowhere to
-/// print; and a message that takes free words, `profile`, which the
-/// command line offers by the profiles' names itself.
+/// print; and a message of free words alone, `profile`, which the command
+/// line offers by the profiles' names itself. The video's actions come
+/// without the word some of them need, and the command line leaves those
+/// out.
 pub fn commands() -> &'static [(String, String)] {
     static COMMANDS: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
         let line = Line::command();
@@ -653,6 +719,14 @@ mod tests {
         for &action in SettingsAction::value_variants() {
             messages.push(Message::Settings { action });
         }
+        for &action in VideoAction::value_variants() {
+            let what = Vec::new();
+            messages.push(Message::Video { action, what });
+        }
+        messages.push(Message::Video {
+            action: VideoAction::Play,
+            what: vec!["/home/me/A".into(), "clip.mkv".into()],
+        });
         messages
     }
 
@@ -691,7 +765,7 @@ mod tests {
             let left_out = matches!(
                 message,
                 Message::Vim | Message::Launcher { .. } | Message::Profile { .. }
-            );
+            ) || matches!(&message, Message::Video { what, .. } if !what.is_empty());
             let offered = lines.contains(&line.as_str());
             assert_eq!(offered, !prints && !left_out, "{line}");
         }
@@ -860,6 +934,54 @@ mod tests {
             assert_eq!(Message::Gamemode { action }.line(), text);
         }
         assert_eq!(Message::parse("gamemode open"), None, "it has no panel");
+    }
+
+    /// Alone, it prints the title and the time. `play` takes the rest of
+    /// the line as its link, which a file's name may hold spaces in; `seek`
+    /// takes seconds with a sign, a minus that is no option's.
+    #[test]
+    fn video_messages_parse_and_print_back() {
+        let video = |action, what: &[&str]| Message::Video {
+            action,
+            what: what.iter().map(|w| (*w).to_owned()).collect(),
+        };
+        assert_eq!(Message::parse("video"), Some(video(VideoAction::Show, &[])));
+        for (text, action) in [
+            ("video show", VideoAction::Show),
+            ("video open", VideoAction::Open),
+            ("video close", VideoAction::Close),
+            ("video toggle", VideoAction::Toggle),
+            ("video play", VideoAction::Play),
+            ("video pause", VideoAction::Pause),
+            ("video resume", VideoAction::Resume),
+            ("video stop", VideoAction::Stop),
+            ("video seek", VideoAction::Seek),
+            ("video volume", VideoAction::Volume),
+            ("video speed", VideoAction::Speed),
+            ("video fullscreen", VideoAction::Fullscreen),
+        ] {
+            assert_eq!(Message::parse(text), Some(video(action, &[])), "{text}");
+            assert_eq!(video(action, &[]).line(), text);
+        }
+        let link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42";
+        let play = video(VideoAction::Play, &[link]);
+        assert_eq!(Message::parse(&format!("video play {link}")), Some(play));
+        let file = video(VideoAction::Play, &["/home/me/A", "clip.mkv"]);
+        assert_eq!(file.line(), "video play /home/me/A clip.mkv");
+        assert_eq!(Message::parse(&file.line()), Some(file));
+        for (text, action, what) in [
+            ("video seek -10", VideoAction::Seek, "-10"),
+            ("video seek +30", VideoAction::Seek, "+30"),
+            ("video seek -2.5", VideoAction::Seek, "-2.5"),
+            ("video volume 40", VideoAction::Volume, "40"),
+            ("video speed 1.5", VideoAction::Speed, "1.5"),
+            ("video speed faster", VideoAction::Speed, "faster"),
+        ] {
+            let message = video(action, &[what]);
+            assert_eq!(Message::parse(text), Some(message.clone()), "{text}");
+            assert_eq!(message.line(), text);
+        }
+        assert_eq!(Message::parse("video rewind"), None);
     }
 
     #[test]

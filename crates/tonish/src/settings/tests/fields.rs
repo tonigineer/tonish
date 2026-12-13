@@ -1,6 +1,9 @@
 //! The text fields, the codes beside them, and typing into them.
 
+use renderer::Rgba;
+
 use super::*;
+use crate::clipboard::{self, To};
 
 #[test]
 fn a_text_field_takes_what_is_typed_and_sets_it_at_enter() {
@@ -41,7 +44,7 @@ fn a_click_on_a_code_types_it_into_the_field_in_braces_of_its_own_or_not() {
     // No field typed into: the part's first, the bar's, at its end.
     let at = code(&s, "%a");
     assert_eq!(press(&mut s, at, &config), Response::Redraw);
-    let text = |s: &Settings| s.editing.as_ref().unwrap().text.iter().collect::<String>();
+    let text = |s: &Settings| s.editing.as_ref().unwrap().typing.text();
     assert_eq!(text(&s), "{:%H:%M} {:%a}");
     // Inside braces, as it is.
     s.key(Key::Left);
@@ -84,7 +87,7 @@ fn a_press_elsewhere_sets_what_a_field_says_and_the_panel_s_lines_keep_their_bre
     let mut s = Settings::default();
     let at = field(&mut s, "clock.panel");
     press(&mut s, at, &config);
-    let shown: String = s.editing.as_ref().unwrap().text.iter().collect();
+    let shown = s.editing.as_ref().unwrap().typing.text();
     assert_eq!(shown, "{:%H:%M}\\n{:%A, %-d %B %Y}");
     typed(&mut s, "\\nWeek {:%V}");
     let elsewhere = (card()[0].x + 300.0, card()[0].y + size().1 - 20.0);
@@ -292,7 +295,7 @@ fn a_press_in_a_command_s_field_puts_the_caret_where_it_lands() {
     let hyp = with_pen(|pen| pen.width("hyp", m().field_text()));
     let x = card()[0].x + a.x + m().field_pad() + hyp;
     press(&mut s, (x, card()[0].y + (a.y + b.y) / 2.0), &config);
-    assert_eq!(s.editing.as_ref().unwrap().caret, 3);
+    assert_eq!(s.editing.as_ref().unwrap().typing.caret, 3);
 }
 
 /// Of a path, its end is the file's name; of a command, what it runs.
@@ -315,4 +318,103 @@ fn a_text_too_long_for_its_field_shows_its_end_after_an_ellipsis() {
     assert_eq!(shown.len(), 1, "{shown:?}");
     let whole = written(&scene, &line, m().field_text()).unwrap_or_default();
     assert!(!whole.iter().any(|&r| inside(r, field)));
+}
+
+// ── The clipboard ────────────────────────────────────────────────────────────
+
+/// The settings with the clock's format, `{:%H:%M}`, typed into.
+fn typing_the_format(config: &Config) -> Settings {
+    let mut s = Settings::default();
+    let at = field(&mut s, "clock.format");
+    press(&mut s, at, config);
+    s
+}
+
+/// What the clipboard gave for the paste asked for, handed to the field it
+/// names, as the shell hands it over.
+fn pasted(s: &mut Settings) -> Response {
+    let (to, text) = clipboard::one_paste();
+    let To::Settings(path, which) = to else {
+        panic!("{to:?} is no field of the settings");
+    };
+    s.paste(path, which, &text)
+}
+
+#[test]
+fn ctrl_v_pastes_at_the_caret() {
+    let config = Config::default();
+    let mut s = typing_the_format(&config);
+    s.key(Key::Left);
+    clipboard::stand_in(":%S\n");
+    assert_eq!(s.key(Key::Ctrl('v')), Some(Response::Nothing), "not yet");
+    assert_eq!(pasted(&mut s), Response::Redraw);
+    assert_eq!(
+        s.key(Key::Enter),
+        Some(Response::Change(vec![(
+            "clock.format",
+            Value::Text("{:%H:%M:%S}".into())
+        )]))
+    );
+}
+
+#[test]
+fn a_paste_for_a_field_no_longer_typed_into_is_dropped() {
+    let config = Config::default();
+    let mut s = typing_the_format(&config);
+    clipboard::stand_in("%S");
+    s.key(Key::Ctrl('v'));
+    // Another field typed into before the clipboard answered: the first
+    // press leaves the format's, and the second types into the panel's.
+    let at = field(&mut s, "clock.panel");
+    press(&mut s, at, &config);
+    press(&mut s, at, &config);
+    assert_eq!(pasted(&mut s), Response::Nothing);
+    let text = s.editing.as_ref().unwrap().typing.text();
+    assert_eq!(text, "{:%H:%M}\\n{:%A, %-d %B %Y}");
+    // Nor with no field typed into.
+    s.key(Key::Ctrl('v'));
+    s.key(Key::Escape);
+    assert_eq!(pasted(&mut s), Response::Nothing);
+    assert!(!s.editing());
+}
+
+#[test]
+fn ctrl_c_copies_the_field_s_text() {
+    let config = Config::default();
+    let mut s = typing_the_format(&config);
+    clipboard::stand_in("");
+    assert_eq!(s.key(Key::Ctrl('c')), Some(Response::Nothing));
+    assert_eq!(clipboard::held(), "{:%H:%M}");
+}
+
+/// In the accent, faint, from the text's start to its end, and without the
+/// caret, which a selection stands in for.
+#[test]
+fn ctrl_a_draws_the_field_s_text_selected() {
+    let config = Config::default();
+    let mut s = typing_the_format(&config);
+    let primary = with_pen(|pen| pen.theme.primary);
+    // The shapes in the field in `color`, each by its box.
+    let marks = |s: &mut Settings, color: Rgba| {
+        let (scene, _) = drawn_on(s, &config, &none(), IconSet::Tonish);
+        let field = field_rect(&s.placed(size(), "clock.format").unwrap());
+        let text = written(&scene, "{:%H:%M}", m().field_text()).unwrap()[0];
+        let marks: Vec<[Point; 2]> = (scene.shapes.iter())
+            .filter(|shape| shape.color() == color && inside(shape.bounds(), field))
+            .map(|shape| shape.bounds())
+            .collect();
+        (marks, text)
+    };
+    let carets = |s: &mut Settings| marks(s, primary.alpha(1.0)).0;
+    assert_eq!(carets(&mut s).len(), 1, "the caret");
+    assert!(marks(&mut s, primary.alpha(0.3)).0.is_empty());
+    assert_eq!(s.key(Key::Ctrl('a')), Some(Response::Redraw));
+    assert!(carets(&mut s).is_empty());
+    let (selected, [t0, t1]) = marks(&mut s, primary.alpha(0.3));
+    let [[a, b]] = selected[..] else {
+        panic!("{selected:?}");
+    };
+    // A glyph's coverage is in whole pixels, and reaches past its advance.
+    let spans = a.x <= t0.x && b.x >= t1.x - 2.0 && a.y <= t0.y + 1.0 && b.y >= t1.y - 1.0;
+    assert!(spans, "{a:?} {b:?} over {t0:?} {t1:?}");
 }

@@ -152,6 +152,7 @@ impl Config {
             "powermode" => &self.powermode.look,
             "nzxt" => &self.nzxt.look,
             "gamemode" => &self.gamemode.look,
+            "video" => &self.video.look,
             _ => return None,
         })
     }
@@ -1432,6 +1433,99 @@ pub struct PowerModeSettings {
     /// every one; `widgets.capsule.show` gives one to every widget.
     pub capsule: bool,
     pub look: WidgetLook,
+}
+
+/// The video, "video" in the widget lists: a link or a file played with
+/// mpv in its card, which `tonish msg video play` starts.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VideoSettings {
+    /// A capsule round it on the bar, in the shape `widgets.capsule` gives
+    /// every one; `widgets.capsule.show` gives one to every widget.
+    pub capsule: bool,
+    pub look: WidgetLook,
+    /// The browser whose YouTube login yt-dlp reads, as its
+    /// `--cookies-from-browser` takes it, such as `firefox:~/.zen/<profile>`,
+    /// for the recommendations the card shows with nothing playing, and for
+    /// mpv; empty shows none.
+    pub login: String,
+    /// The most a video plays at, which mpv asks yt-dlp for as it starts.
+    pub quality: Quality,
+    /// Whether mpv decodes on the GPU where it can safely, as its
+    /// `hwdec=auto-safe` has it, or always on the CPU, as a video starts.
+    pub hardware_decoding: bool,
+    /// The volume a video starts at, from 0 to 100, mpv's own.
+    #[serde(deserialize_with = "video_volume")]
+    pub volume: f32,
+    /// The card's width at the shipped size, from 320 to 960, which its
+    /// text and its controls grow from with the font, and the video takes
+    /// all of but the room at its sides.
+    #[serde(deserialize_with = "video_width")]
+    pub width: f32,
+}
+
+fn video_volume<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("volume", 0.0, 100.0, f32::deserialize(d)?)
+}
+
+/// At 320, the buttons under the video leave the volume's track 56 of the
+/// 110 it takes at most; any narrower, and it is too short to set by.
+fn video_width<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    within("width", 320.0, 960.0, f32::deserialize(d)?)
+}
+
+/// The most a video plays at, by its picture's height, or the best there
+/// is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum Quality {
+    #[serde(rename = "480p")]
+    P480,
+    #[serde(rename = "720p")]
+    P720,
+    #[serde(rename = "1080p")]
+    P1080,
+    #[serde(rename = "1440p")]
+    P1440,
+    #[serde(rename = "2160p")]
+    P2160,
+    #[serde(rename = "best")]
+    Best,
+}
+
+impl Quality {
+    pub const ALL: [Quality; 6] = [
+        Quality::P480,
+        Quality::P720,
+        Quality::P1080,
+        Quality::P1440,
+        Quality::P2160,
+        Quality::Best,
+    ];
+
+    /// As the settings write it, under the constant `Quality.<name>`.
+    pub fn value(self) -> &'static str {
+        match self {
+            Quality::P480 => "480p",
+            Quality::P720 => "720p",
+            Quality::P1080 => "1080p",
+            Quality::P1440 => "1440p",
+            Quality::P2160 => "2160p",
+            Quality::Best => "best",
+        }
+    }
+
+    /// The picture's height it plays at the most, in pixels; none for the
+    /// best there is.
+    pub fn height(self) -> Option<u32> {
+        match self {
+            Quality::P480 => Some(480),
+            Quality::P720 => Some(720),
+            Quality::P1080 => Some(1080),
+            Quality::P1440 => Some(1440),
+            Quality::P2160 => Some(2160),
+            Quality::Best => None,
+        }
+    }
 }
 
 /// The power menu, "power" in the widget lists: Lock, Log out, the sleeps,

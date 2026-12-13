@@ -1,9 +1,11 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Instant;
 
+use engine::renderer::InlayId;
 use engine::{
-    App, Button, Cursor, Drawn, Key, On, Output, OutputId, Paint, PopupSpec, Redraw, Reply, Scroll,
-    SurfaceId, SurfaceSpec, WindowSpec,
+    App, Button, Cursor, Drawn, Key, On, Output, OutputId, Paint, Painter, PopupSpec, Redraw,
+    Reply, Scroll, SurfaceId, SurfaceSpec, WindowSpec,
 };
 use tracing::{debug, info};
 
@@ -14,7 +16,7 @@ use crate::ipc::{self, Message};
 use crate::liquid;
 use crate::restart::{self, Rebuild};
 use crate::theme::schemes;
-use crate::widgets::{launcher, notifications, power};
+use crate::widgets::{launcher, notifications, power, video};
 
 /// A touchpad's pixels to a notch of the wheel where they zoom a graph:
 /// about as far as a flick of two fingers takes.
@@ -105,6 +107,12 @@ impl App for Shell {
     /// such as the clock's next minute, is drawn.
     fn to_redraw(&mut self) -> Redraw {
         self.step_theme();
+        // A panel may have filled its monitor or gone back to its card at a
+        // key, a message or a change of its own, as a video that stops.
+        self.follow_cover();
+        // Before what the player tells is drawn, which an opening that
+        // loads the current video changes.
+        self.follow_video_card();
         let icons_shown = [
             launcher::NAME,
             crate::widgets::network::NAME,
@@ -148,6 +156,11 @@ impl App for Shell {
             // The Choose buttons say "Choosing…" until it is answered.
             self.redraw_window();
         }
+        // Before the network's change is asked, which a paste into its
+        // fields makes.
+        for (to, text) in crate::clipboard::pasted() {
+            self.paste(to, &text);
+        }
         self.refresh_about();
         self.step_window();
         self.slide_window();
@@ -185,6 +198,7 @@ impl App for Shell {
                 crate::widgets::stats::DISKS,
             ),
             (crate::widgets::nzxt::changed, crate::widgets::nzxt::NAME),
+            (video::changed, video::NAME),
         ] {
             if changed() {
                 // The NZXT devices follow the active mode's preset, the NZXT
@@ -311,6 +325,7 @@ impl App for Shell {
             self.live_due.filter(|_| self.live()),
             self.slide_due,
             self.window_due(),
+            video::let_go_at(),
             self.away
                 .zip(self.close_after())
                 .map(|(since, after)| since + after),
@@ -613,6 +628,13 @@ impl App for Shell {
         if self.indicator_pressable(on, at) || self.column_pressable(on, at) {
             return Cursor::Pointer;
         }
+        // Over the panel filling the monitor, the card's grip and button
+        // hidden under it.
+        if let On::Popup(output) = on
+            && self.filled(output)
+        {
+            return Cursor::Default;
+        }
         let active =
             (self.popup.as_ref()).filter(|p| self.on_active(on) && (p.held() || p.on_card(at)));
         let Some(p) = active else {
@@ -646,6 +668,10 @@ impl App for Shell {
             self.window_key(key);
             return;
         }
+        if key == Key::Escape && self.fullscreen_widget().is_some() {
+            self.leave_fullscreen();
+            return;
+        }
         if self.content == Content::Widget(launcher::NAME)
             && self.popup.as_ref().is_some_and(|p| !p.closing())
             && let Some(typed) = launcher::key(key)
@@ -668,6 +694,9 @@ impl App for Shell {
         if self.content == Content::Widget(crate::widgets::updates::NAME)
             && crate::widgets::updates::key(key)
         {
+            return;
+        }
+        if self.content == Content::Widget(video::NAME) && video::key(key) {
             return;
         }
         self.power_key();
@@ -860,6 +889,15 @@ impl App for Shell {
         self.draw_cards(output, paint);
     }
 
+    /// The video's card is the only one that cuts out an inlay.
+    fn painter(&mut self, id: InlayId) -> Option<Arc<dyn Painter>> {
+        video::painter(id)
+    }
+
+    fn inlay_failed(&mut self, id: InlayId) {
+        video::sound_only(id);
+    }
+
     fn draw_window(&mut self, paint: &mut Paint) {
         self.draw_settings(paint);
     }
@@ -906,6 +944,9 @@ impl App for Shell {
             Some(Message::Nzxt { action }) => reply(self.nzxt_message(action)),
             Some(Message::Awake { action }) => reply(super::power::awake_message(action)),
             Some(Message::Gamemode { action }) => reply(self.gamemode_message(action)),
+            Some(Message::Video { action, what }) => {
+                reply(self.video_message(action, &what.join(" ")))
+            }
             Some(Message::Settings { action }) => reply(self.settings_message(action)),
             None => reply(format!("error: unknown message {text:?}")),
         }

@@ -2,10 +2,10 @@
 //! new widget's panel needs nothing of its own for it: their width and the
 //! room in from their sides at the shipped size, the sizes and shades of
 //! their text, and the pieces they are built of: a heading or a band at
-//! their top, rows, tiles that group what belongs together, and the shadow
-//! under a card.
+//! their top, rows, lists that scroll, fields to type in, tiles that group
+//! what belongs together, and the shadow under a card.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
 use renderer::{Circle, Point, Rgba, RoundedRect, Scene, Shape, Window};
@@ -16,6 +16,7 @@ use crate::fonts::Family;
 use crate::icons::symbols::Symbol;
 use crate::looks;
 use crate::motion::ease;
+use crate::typing::Typing;
 
 /// At the shipped size: a panel's width, and the room in from its sides.
 pub(crate) const WIDTH: f32 = 300.0;
@@ -424,9 +425,19 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
     }
 
     /// A line a panel takes typing on, `h` high from `top` down, across the
-    /// panel: `icon` before `text`, with a caret after it, or `hint`, faint,
-    /// while nothing is typed. Lit under the pointer.
-    pub fn field(&mut self, top: f32, h: f32, icon: Symbol, text: &str, hint: &str, lit: bool) {
+    /// panel: `icon` before `text`, which is what `typing` holds or a
+    /// character that shows for each of its own, with its caret or its
+    /// selection, or `hint`, faint, while nothing is typed. Lit under the
+    /// pointer.
+    pub(crate) fn field(
+        &mut self,
+        top: f32,
+        h: f32,
+        icon: Symbol,
+        (text, typing): (&str, &Typing),
+        hint: &str,
+        lit: bool,
+    ) {
         let (left, right) = (self.left(), self.right());
         let y0 = self.p0.y + self.g(top + 3.0);
         let y1 = self.p0.y + self.g(top + h - 5.0);
@@ -451,16 +462,30 @@ impl<'s, 'p, 'f> Sheet<'s, 'p, 'f> {
                 .write(self.scene, hint, at, Align::Start, size, ink);
             return;
         }
+        let primary = self.pen.theme.primary;
+        // Under the text, in place of the caret.
+        if typing.selected().is_some() {
+            let w = self.pen.width(text, size);
+            self.scene.push(RoundedRect {
+                p0: Point::new(tx - self.g(1.0), middle - self.g(8.0)),
+                p1: Point::new(tx + w + self.g(1.0), middle + self.g(8.0)),
+                radii: [self.g(3.0); 4],
+                color: self.faded(primary.alpha(0.3)),
+            });
+        }
         let ink = self.ink(0.92);
         self.pen
             .write(self.scene, text, at, Align::Start, size, ink);
-        let w = self.pen.width(text, size);
-        let caret = self.faded(self.pen.theme.primary);
+        if typing.selected().is_some() {
+            return;
+        }
+        let before: String = text.chars().take(typing.caret).collect();
+        let x = tx + self.pen.width(&before, size);
         self.scene.push(RoundedRect {
-            p0: Point::new(tx + w + self.g(2.0), middle - self.g(7.0)),
-            p1: Point::new(tx + w + self.g(3.5), middle + self.g(7.0)),
+            p0: Point::new(x + self.g(0.5), middle - self.g(7.0)),
+            p1: Point::new(x + self.g(2.0), middle + self.g(7.0)),
             radii: [0.5; 4],
-            color: caret,
+            color: self.faded(primary),
         });
     }
 
@@ -579,6 +604,92 @@ pub(crate) fn turn(
     new(s);
     (s.p0.x, s.fade) = (x0, fade);
     s.scene.set_window(before);
+}
+
+/// How far a motion of [`TURN`]'s length begun at `since` has come, from 0
+/// to 1, eased: 1 where none began.
+pub(crate) fn progress(since: Option<Instant>) -> f32 {
+    since.map_or(1.0, |s| {
+        ease(s.elapsed().as_secs_f32() / TURN.as_secs_f32())
+    })
+}
+
+/// How far a list is scrolled, at the shipped size, and where from it
+/// glides there.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Scroll {
+    /// Where it glides to, or rests.
+    pub to: Cell<f32>,
+    /// Where it glided from, and since when; none before its first glide.
+    pub from: Cell<(f32, Option<Instant>)>,
+}
+
+impl Scroll {
+    /// How far it is scrolled now, on the way to where it goes.
+    pub fn now(&self) -> f32 {
+        let (from, since) = self.from.get();
+        from + (self.to.get() - from) * progress(since)
+    }
+
+    pub fn glide(&self, to: f32) {
+        self.from.set((self.now(), Some(Instant::now())));
+        self.to.set(to);
+    }
+
+    /// Whether it is on its way, for a frame at a time.
+    pub fn glides(&self) -> bool {
+        (self.from.get().1).is_some_and(|since| since.elapsed() < TURN)
+    }
+
+    pub fn reset(&self) {
+        self.to.set(0.0);
+        self.from.set((0.0, None));
+    }
+}
+
+/// A list from `top` down the panel at the shipped size, `content` high in
+/// a window `view` high, scrolled `scroll` down: what `rows` draws, clipped
+/// to the window, its top and bottom edges fading over as much as `edge`
+/// gives each, and a thumb at the window's side while the list is higher
+/// than it.
+pub(crate) fn draw_list(
+    s: &mut Sheet,
+    top: f32,
+    (content, view): (f32, f32),
+    scroll: f32,
+    edge: (f32, f32),
+    rows: impl FnOnce(&mut Sheet),
+) {
+    let most = (content - view).max(0.0);
+    let window = [
+        Point::new(s.p0.x - s.g(INSET), s.p0.y + s.g(top)),
+        Point::new(s.p0.x + s.g(s.width + INSET), s.p0.y + s.g(top + view)),
+    ];
+    // Each edge fades only as far as the list goes on past it, so that the
+    // first and the last rows stand clear at the ends, and the fade grows
+    // in as the list glides away from an end rather than popping in.
+    let fade = [
+        0.0,
+        s.g(scroll.clamp(0.0, edge.0)),
+        0.0,
+        s.g((most - scroll).clamp(0.0, edge.1)),
+    ];
+    let before = clip(s.scene, window, fade);
+    rows(s);
+    s.scene.set_window(before);
+    if most > 0.0 {
+        let track = s.g(view);
+        let thumb = track * view / content;
+        let along = (scroll / most).clamp(0.0, 1.0);
+        let y0 = s.p0.y + s.g(top) + (track - thumb) * along;
+        let x = s.right() + s.g(8.0);
+        s.scene.push(RoundedRect {
+            p0: Point::new(x - 1.5, y0),
+            p1: Point::new(x + 1.5, y0 + thumb),
+            radii: [1.5; 4],
+            color: s.ink(0.25),
+        });
+    }
 }
 
 /// A card over a panel, such as a list or what the pointer rests on: `fill`

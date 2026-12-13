@@ -135,14 +135,8 @@ impl Settings {
 
     /// The search is typed into from the end of what it holds.
     fn type_search(&mut self) {
-        let text: Vec<char> = self.query.chars().collect();
-        self.editing = Some(Edit {
-            path: "search",
-            field: Field::Search,
-            caret: text.len(),
-            text,
-            wrong: None,
-        });
+        let text = self.query.chars().collect();
+        self.editing = Some(Edit::new("search", Field::Search, text));
     }
 
     /// The search takes what its field holds now, and what it finds shows
@@ -151,7 +145,7 @@ impl Settings {
         let Some(edit) = (self.editing.as_ref()).filter(|e| e.field == Field::Search) else {
             return;
         };
-        let query: String = edit.text.iter().collect();
+        let query = edit.typing.text();
         if query != self.query {
             self.query = query;
             self.found_scroll = Default::default();
@@ -243,6 +237,6 @@ impl Settings {
             Point::new(r0.x + self.search_lead() - self.m.field_pad(), r0.y),
             Point::new(end, r1.y),
         ];
-        self.draw_text(card, inner, (&chars, edit.map(|e| e.caret)), said)
+        self.draw_text(card, inner, (&chars, edit.map(|e| &e.typing)), said)
     }
 }

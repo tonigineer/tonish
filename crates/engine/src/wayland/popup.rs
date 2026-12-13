@@ -1,5 +1,7 @@
 use std::time::Instant;
 
+use renderer::InlayId;
+
 use smithay_client_toolkit::compositor::Region;
 use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::wp_viewport::WpViewport;
 pub(super) use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
@@ -15,6 +17,7 @@ use tracing::{debug, warn};
 use wayland_client::protocol::wl_shm;
 use wayland_client::{Connection, QueueHandle, delegate_noop};
 
+use super::inlay::Inlay;
 use super::surface::{Role, Surface, Target, name, namespace};
 use super::{Engine, zoom};
 use crate::app::{OutputId, PopupSpec, SurfaceId};
@@ -22,6 +25,14 @@ use crate::app::{OutputId, PopupSpec, SurfaceId};
 /// A popup open on a monitor.
 pub(super) struct Shown {
     pub(super) output: OutputId,
+    /// The inlays its frames cut out, before `surface`, so that each goes
+    /// while the surface it hangs under is still there.
+    pub(super) inlays: Vec<Inlay>,
+    /// The ids its frames cut out that got no inlay: the app named no
+    /// painter for them, or heard that they failed. Each is asked for once
+    /// while the popup is open, where an inlay that goes as its cutout does
+    /// comes again with it.
+    pub(super) asked: Vec<InlayId>,
     pub(super) surface: Surface,
     /// From when it opened or changed whether it takes the keyboard, until
     /// the callback of a frame asked for since comes, by when the compositor
@@ -249,6 +260,8 @@ impl Engine {
         let surface = Surface::new(Role::Popup { layer }, fractional);
         self.popups.push(Shown {
             output: spec.parent.0,
+            inlays: Vec::new(),
+            asked: Vec::new(),
             surface,
             waits: Some(Instant::now()),
         });

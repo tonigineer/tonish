@@ -30,6 +30,7 @@ pub mod sound;
 pub mod stats;
 pub mod tray;
 pub mod updates;
+pub mod video;
 pub mod workspaces;
 
 use std::time::Duration;
@@ -348,7 +349,7 @@ pub const SPACER: &str = "spacer";
 /// [`Config::look`](crate::config::Config::look) names, and its settings'
 /// groups in `settings/widgets/`, which a part of an area in
 /// `settings/areas/` names.
-pub const KINDS: [Kind; 21] = [
+pub const KINDS: [Kind; 22] = [
     Kind {
         name: "os",
         title: "OS",
@@ -393,6 +394,11 @@ pub const KINDS: [Kind; 21] = [
         name: "sound",
         title: "Sound",
         symbol: Some(Symbol::Speaker(2)),
+    },
+    Kind {
+        name: "video",
+        title: "Video",
+        symbol: Some(Symbol::Film),
     },
     Kind {
         name: "brightness",
@@ -518,7 +524,7 @@ pub trait Widget {
 
     /// A press of `button` at `at` on its panel, the card `rect`: the left
     /// button's, and the right's, which only the tray answers, for an app's
-    /// menu.
+    /// menu, and the video, to mark a recommendation finished.
     fn press_panel(&self, _at: Point, _rect: [Point; 2], _button: engine::Button) -> Pressed {
         Pressed::Nothing
     }
@@ -535,8 +541,52 @@ pub trait Widget {
         false
     }
 
+    /// Whether its panel fills its card's monitor, as a video does in
+    /// fullscreen: the shell draws [`Widget::draw_fullscreen`] over
+    /// everything else on the popup then, and gives it every press there,
+    /// the pointer anywhere on it, and Escape before the card.
+    fn fullscreen(&self) -> bool {
+        false
+    }
+
+    /// What it shows while it fills its monitor, `rect` the whole popup,
+    /// which is the monitor; `pointer` is where the pointer is on it, if it
+    /// is.
+    fn draw_fullscreen(
+        &self,
+        _scene: &mut Scene,
+        _rect: [Point; 2],
+        _pointer: Option<Point>,
+        _pen: &mut Pen,
+    ) {
+    }
+
+    /// A press of `button` at `at` on the popup while it fills its
+    /// monitor, wherever its card is under it.
+    fn press_fullscreen(&self, _at: Point, _button: engine::Button) -> Pressed {
+        Pressed::Nothing
+    }
+
+    /// Back to its card, from filling its monitor: at Escape, and as the
+    /// card closes or another card takes its place as the active one.
+    fn leave_fullscreen(&self) {}
+
+    /// Its panel opens on a card, once at each opening, and before the
+    /// shell asks the size the card opens at, which what it does here may
+    /// change. A widget made again for new settings hears it too, where a
+    /// card shows its panel. The fold after [`Widget::panel_closed`] draws
+    /// its panel without opening it.
+    fn panel_opened(&self) {}
+
     /// Its panel closes, and what opened on it with it.
     fn panel_closed(&self) {}
+
+    /// The last card that showed its panel has gone: after the fold that
+    /// follows [`Widget::panel_closed`], with its popup, or once a card
+    /// that moved to another widget's place has faded its panel out.
+    /// Nothing draws its panel from now until it opens again, while the
+    /// fold still did.
+    fn panel_gone(&self) {}
 
     /// The left button goes up after a press on its panel, wherever the
     /// pointer is then, which ends a drag that press started.
@@ -763,6 +813,7 @@ mod tests {
             "gpu",
             "disks",
             "sound",
+            "video",
             "brightness",
             "network",
             "bluetooth",

@@ -446,6 +446,10 @@ impl Widget for Bell {
         true
     }
 
+    fn panel_opened(&self) {
+        self.panel.opened();
+    }
+
     fn panel_closed(&self) {
         self.panel.closed();
     }

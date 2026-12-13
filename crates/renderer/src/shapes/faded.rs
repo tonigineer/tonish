@@ -62,6 +62,10 @@ impl<S: Shape> Shape for Faded<S> {
     fn window(&self) -> Option<Window> {
         self.shape.window()
     }
+
+    fn clears(&self) -> bool {
+        self.shape.clears()
+    }
 }
 
 #[cfg(test)]

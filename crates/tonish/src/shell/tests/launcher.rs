@@ -5,7 +5,7 @@ use engine::Key;
 use super::*;
 use crate::icons::symbols::{self, Symbol};
 use crate::panel::{GAP, Part};
-use crate::widgets::{brightness, launcher};
+use crate::widgets::{brightness, launcher, video};
 
 /// The launcher's state is the process's, so these tests, which open it,
 /// would type into each other's field if they ran side by side.
@@ -39,6 +39,27 @@ fn the_launcher_answers_to_a_widget_s_actions_and_opens_ready_to_type() {
     shell.message("launcher open");
     shell.key(POPUP, Key::Escape);
     assert!(!shell.shows(Content::Widget(launcher::NAME)));
+}
+
+/// What the clipboard gave reaches the field once the shell is woken, as
+/// though it were typed, and the list follows it.
+#[test]
+fn ctrl_v_pastes_into_the_launcher_s_field() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(LAUNCHER);
+    shell.message("launcher open");
+    typing(&mut shell, "fire");
+    crate::clipboard::stand_in("fox\n");
+    shell.key(POPUP, Key::Ctrl('v'));
+    assert_eq!(shell.message("launcher").text, "fire", "not yet");
+    shell.to_redraw();
+    assert_eq!(shell.message("launcher").text, "firefox");
+    // Both, where the second came before the shell woke for the first.
+    shell.key(POPUP, Key::Ctrl('v'));
+    shell.key(POPUP, Key::Ctrl('v'));
+    shell.to_redraw();
+    assert_eq!(shell.message("launcher").text, "firefoxfoxfox");
+    shell.message("launcher close");
 }
 
 #[test]
@@ -209,6 +230,26 @@ fn a_panel_opened_from_a_key_never_closes_by_itself() {
     shell.key(POPUP, Key::Escape);
 }
 
+/// Crossed out while the window is closed, as the `settings close` row
+/// is, so that Enter keeps the line for its reason to be read; with the
+/// window open, it closes it as that message does, and tonish runs on.
+#[test]
+fn q_is_barred_while_the_settings_are_closed() {
+    let _alone = alone();
+    let mut shell = shell_on_dp1(LAUNCHER);
+    let why = "The settings window isn't open".to_owned();
+    assert_eq!(shell.window_barred(), Some(("settings close".into(), why)));
+    run(&mut shell, "q");
+    assert_eq!(shell.message("launcher").text, ":q", "the line stays open");
+    shell.key(POPUP, Key::Escape);
+    shell.message("settings open");
+    assert_eq!(shell.window_barred(), None);
+    run(&mut shell, "q");
+    assert_eq!(shell.window(), None);
+    assert!(!shell.to_quit());
+    assert!(!shell.shows(Content::Widget(launcher::NAME)));
+}
+
 /// In their window, as a right-click on the bar opens them, `about` on
 /// the About area; and the command line folds as it carries either out.
 #[test]
@@ -281,6 +322,24 @@ fn vim_says_what_keeps_it_from_opening() {
         reply,
         "error: the command line is off in the launcher's settings"
     );
+}
+
+/// With a login and nothing playing, the card loads the recommendations
+/// as it opens and shows them, under their refresh button, rather than a
+/// video.
+#[test]
+fn youtube_alone_opens_the_card_on_the_recommendations() {
+    let _alone = alone();
+    let source = r#"return { widgets = { left = { "launcher", "os" }, right = { "video" } },
+        video = { login = "firefox" } }"#;
+    let mut shell = shell_on_dp1(source);
+    run(&mut shell, "youtube");
+    assert!(shell.shows(Content::Widget(video::NAME)));
+    let (scene, icons) = symbols::drawn(|| play(&mut shell, 1.5));
+    assert_eq!(video::stand_in::loads(), 1);
+    assert!(scene.inlays.is_empty());
+    assert!(icons.iter().any(|i| i.symbol == Symbol::Refresh));
+    assert_eq!(shell.message("video").text, "nothing playing");
 }
 
 // ── Off the bar ──────────────────────────────────────────────────────────────
