@@ -121,10 +121,20 @@ local settings: Settings = {
         -- Hyprland its borders and groups, from ~/.config/hypr/tonish.lua or
         -- tonish.conf, kitty an include, btop, cava and yazi the theme
         -- picked, and lazygit its theme in config.yml, which tonish writes
-        -- over. Running kitty, btop, cava, yazi and Hyprland take a change at
-        -- once, and the rest as they start. Switched off, an app keeps its
-        -- file and its line, which only stop changing. `tonish msg colours
-        -- apply` writes them all again.
+        -- over. GTK also sets your desktop's light or dark preference (its
+        -- color-scheme) to the side tonish shows, which GTK 4 apps and the
+        -- browsers follow. Vesktop gets the theme tonish.theme.css, Midnight
+        -- in these colours, which its settings enable once Vesktop has
+        -- closed, Zed the themes "tonish" and "tonish Transparent", which you
+        -- pick in Zed's theme selector, and Zen two stylesheets in each
+        -- profile's chrome folder, which userChrome.css and userContent.css
+        -- import, in place of Noctalia's. Vesktop takes font.family too, and
+        -- so does kitty, where the family is monospaced. Running kitty,
+        -- btop, cava, yazi, Hyprland, Vesktop and Zed take a change at once,
+        -- and the rest as they start; Zen takes a change of light or dark at
+        -- once, while its theme is "System theme — auto". Switched off, an
+        -- app keeps its file and its line, which only stop changing.
+        -- `tonish msg colours apply` writes them all again.
         apps = {
             gtk = false,
             qt = false,
@@ -134,6 +144,9 @@ local settings: Settings = {
             cava = false,
             yazi = false,
             lazygit = false,
+            vesktop = false,
+            zed = false,
+            zen = false,
         },
     },
 

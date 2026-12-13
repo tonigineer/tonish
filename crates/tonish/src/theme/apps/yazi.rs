@@ -84,7 +84,7 @@ mod tests {
         let home = Folder::new("yazi-flavor");
         fs::create_dir_all(home.path().join("yazi")).unwrap();
         let colours = colours("Nord");
-        let mut p = Put::new("yazi", home.path(), &colours);
+        let mut p = Put::new("yazi", home.path(), &colours, "sans-serif");
         put(&mut p);
         assert!(p.wrote && p.edited);
         let flavor = home.path().join("yazi/flavors/tonish.yazi");

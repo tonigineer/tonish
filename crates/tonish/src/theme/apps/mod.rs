@@ -16,12 +16,15 @@ mod kitty;
 mod lazygit;
 mod qt;
 mod render;
+mod vesktop;
 mod write;
 mod yazi;
+mod zed;
+mod zen;
 
 use std::fs;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Condvar, Mutex, Once};
 
@@ -47,6 +50,9 @@ pub(crate) struct Colours {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Job {
     pub(crate) colours: Colours,
+    /// tonish's font, as `font.family` names it, for the apps that take it
+    /// too.
+    pub(crate) family: String,
     pub(crate) apps: AppColours,
     /// Whether every app reloads, as `colours apply` has them, rather than
     /// only those whose files changed.
@@ -58,8 +64,8 @@ struct App {
     /// As the settings name it, under `theme.apps`.
     name: &'static str,
     on: fn(&AppColours) -> bool,
-    /// Its folders in the config home, one of which is there where the app
-    /// is.
+    /// Its folders, one of which is there where the app is: in the config
+    /// home, or in the home folder for one that starts with `~/`.
     folders: &'static [&'static str],
     put: fn(&mut Put),
     /// Tells the running app to read its colours again: none for an app
@@ -67,7 +73,7 @@ struct App {
     reload: Option<fn() -> Result<(), String>>,
 }
 
-const APPS: [App; 8] = [
+const APPS: [App; 11] = [
     gtk::APP,
     qt::APP,
     hyprland::APP,
@@ -76,14 +82,18 @@ const APPS: [App; 8] = [
     cava::APP,
     yazi::APP,
     lazygit::APP,
+    vesktop::APP,
+    zed::APP,
+    zen::APP,
 ];
 
-/// The scheme's sides and the side shown, and the apps, as last asked, to
-/// tell a change from the same asked again.
+/// The scheme's sides and the side shown, the font's family and the apps,
+/// as last asked, to tell a change from the same asked again.
 struct Asked {
     dark: Palette,
     light: Palette,
     shows_light: bool,
+    family: String,
     apps: AppColours,
 }
 
@@ -95,6 +105,7 @@ impl Asked {
                 light: roles::expand(&self.light, false),
                 shows_light: self.shows_light,
             },
+            family: self.family.clone(),
             apps: self.apps,
             reload,
         }
@@ -106,21 +117,28 @@ static JOB: Mutex<Option<Job>> = Mutex::new(None);
 static WAKE: Condvar = Condvar::new();
 
 /// The apps the settings turn on take `scheme`'s colours, its light side
-/// shown where `light`. Asked at every change of the settings and of the
-/// scheme, it hands the thread a job only where the colours changed, which
-/// compares every colour of the palette rather than the shell's theme
-/// alone, or where an app was switched on. An app switched off is left as
-/// it is.
-pub(crate) fn ask(scheme: &Scheme, light: bool, apps: &AppColours) {
+/// shown where `light`, and those that take a font `family` too. Asked at
+/// every change of the settings and of the scheme, it hands the thread a
+/// job only where the colours or the family changed, which compares every
+/// colour of the palette rather than the shell's theme alone, or where an
+/// app was switched on. An app switched off is left as it is.
+pub(crate) fn ask(scheme: &Scheme, light: bool, family: &str, apps: &AppColours) {
     let now = Asked {
         dark: scheme.dark.clone(),
         light: scheme.light.clone(),
         shows_light: light,
+        family: family.to_owned(),
         apps: *apps,
     };
     let mut asked = lock(&ASKED);
     let wanted = asked.as_ref().is_none_or(|before| {
-        (&before.dark, &before.light, before.shows_light) != (&now.dark, &now.light, light)
+        let was = (
+            &before.dark,
+            &before.light,
+            before.shows_light,
+            &before.family,
+        );
+        was != (&now.dark, &now.light, light, &now.family)
             || APPS.iter().any(|a| (a.on)(apps) && !(a.on)(&before.apps))
     });
     let job = (wanted && names(apps).next().is_some()).then(|| now.job(false));
@@ -184,21 +202,22 @@ fn run() {
             }
         };
         match xdg::config_home() {
-            Some(home) => put_all(&home, &job),
+            Some(config) => put_all(&config, xdg::home().as_deref(), &job),
             None => warn!("cannot write the other apps' colours: no HOME"),
         }
     }
 }
 
-/// `job`, into the apps' folders in config home `home`.
-fn put_all(home: &Path, job: &Job) {
+/// `job`, into the apps' folders in config home `config` and home folder
+/// `home`.
+fn put_all(config: &Path, home: Option<&Path>, job: &Job) {
     let mut written = Vec::new();
     for app in APPS.iter().filter(|a| (a.on)(&job.apps)) {
-        if !app.folders.iter().any(|f| home.join(f).is_dir()) {
+        if !app.folders.iter().any(|f| present(f, config, home)) {
             debug!(app = app.name, "app missing, its colours skipped");
             continue;
         }
-        let mut put = Put::new(app.name, home, &job.colours);
+        let mut put = Put::of_job(app.name, config, home, job);
         (app.put)(&mut put);
         if put.wrote {
             written.push(app.name);
@@ -217,14 +236,38 @@ fn put_all(home: &Path, job: &Job) {
     }
 }
 
+/// Where `folder`, as [`App::folders`] names one, is: in home folder `home`
+/// for one that starts with `~/`, else in config home `config`. None for
+/// one in the home folder without one.
+fn place(folder: &str, config: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    match folder.strip_prefix("~/") {
+        Some(rest) => Some(home?.join(rest)),
+        None => Some(config.join(folder)),
+    }
+}
+
+/// Whether `folder`, as [`place`] has it, is there.
+fn present(folder: &str, config: &Path, home: Option<&Path>) -> bool {
+    place(folder, config, home).is_some_and(|f| f.is_dir())
+}
+
 /// One app's colours being put in, which its module's `put` does through
 /// this, so that every failure is logged alike, and what changed noted for
 /// the reload.
 pub(super) struct Put<'a> {
     app: &'static str,
     /// The config home, which the app's files are in.
-    home: &'a Path,
+    config: &'a Path,
+    /// The home folder, for an app outside the config home: none where
+    /// there is none, and in the tests, which keep out of the user's.
+    home: Option<&'a Path>,
     colours: &'a Colours,
+    /// tonish's font, as `font.family` names it.
+    family: &'a str,
+    /// Whether it may change the desktop's own settings, as GTK's light or
+    /// dark preference in dconf: only on the shell's thread, never in the
+    /// tests.
+    desktop: bool,
     /// Whether a file of tonish's changed.
     wrote: bool,
     /// Whether the app's own config changed.
@@ -232,30 +275,63 @@ pub(super) struct Put<'a> {
 }
 
 impl<'a> Put<'a> {
-    pub(super) fn new(app: &'static str, home: &'a Path, colours: &'a Colours) -> Self {
+    pub(super) fn new(
+        app: &'static str,
+        config: &'a Path,
+        colours: &'a Colours,
+        family: &'a str,
+    ) -> Self {
         Self {
             app,
-            home,
+            config,
+            home: None,
             colours,
+            family,
+            desktop: false,
             wrote: false,
             edited: false,
         }
     }
 
-    /// `name`, a path in the config home.
-    pub(super) fn path(&self, name: &str) -> std::path::PathBuf {
-        self.home.join(name)
+    /// As [`put_all`] has one, for `app` in config home `config` and home
+    /// folder `home`, which may change the desktop's own settings but in the
+    /// tests: theirs would change the session of the user who runs them, as
+    /// their thread would write into that user's apps.
+    fn of_job(app: &'static str, config: &'a Path, home: Option<&'a Path>, job: &'a Job) -> Self {
+        Self {
+            home,
+            desktop: !cfg!(test),
+            ..Self::new(app, config, &job.colours, &job.family)
+        }
     }
 
-    /// `template` with the colours filled in, or none, logged, where it
-    /// names a colour there isn't.
+    /// `name`, a path in the config home.
+    pub(super) fn path(&self, name: &str) -> PathBuf {
+        self.config.join(name)
+    }
+
+    /// tonish's font, as `font.family` names it.
+    pub(super) fn family(&self) -> &'a str {
+        self.family
+    }
+
+    /// The app's folders that are there, as [`App::folders`] names them.
+    pub(super) fn folders(&self, folders: &[&str]) -> Vec<PathBuf> {
+        (folders.iter())
+            .filter_map(|f| place(f, self.config, self.home))
+            .filter(|f| f.is_dir())
+            .collect()
+    }
+
+    /// `template` with the colours and the font filled in, or none, logged,
+    /// where it has a token nothing answers to.
     pub(super) fn render(&self, template: &str) -> Option<String> {
-        match render::fill(template, self.colours) {
+        match render::fill(template, self.colours, self.family) {
             Ok(text) => Some(text),
             Err(unknown) => {
                 warn!(
                     app = self.app,
-                    "an app's template names an unknown colour: {unknown}"
+                    "an app's template has an unknown token: {unknown}"
                 );
                 None
             }
@@ -408,43 +484,110 @@ mod tests {
     fn a_change_of_a_colour_the_shell_leaves_out_asks_again() {
         let mut scheme = super::super::schemes::named("Nord");
         let kitty = only("kitty");
-        ask(&scheme, false, &kitty);
+        ask(&scheme, false, "monospace", &kitty);
         assert!(taken().is_some());
-        ask(&scheme, false, &kitty);
+        ask(&scheme, false, "monospace", &kitty);
         assert_eq!(taken(), None);
         let red = renderer::Rgba::from_rgb(0xff, 0x00, 0x00, 1.0);
         scheme.dark.terminal.normal[1] = Some(red);
-        ask(&scheme, false, &kitty);
+        ask(&scheme, false, "monospace", &kitty);
         let job = taken().expect("asked for the new red");
         assert_eq!(job.colours.dark.get("terminal_normal_red"), Some(red));
+    }
+
+    /// The shell's theme stays as it was, but kitty and Vesktop write the
+    /// family again.
+    #[test]
+    fn a_change_of_the_font_family_alone_asks_again() {
+        let scheme = super::super::schemes::named("Nord");
+        let vesktop = only("vesktop");
+        ask(&scheme, false, "sans-serif", &vesktop);
+        assert_eq!(taken().map(|j| j.family), Some("sans-serif".into()));
+        ask(&scheme, false, "sans-serif", &vesktop);
+        assert_eq!(taken(), None);
+        ask(&scheme, false, "Monaspace Neon", &vesktop);
+        let job = taken().expect("asked for the new family");
+        assert_eq!(job.family, "Monaspace Neon");
+        assert_eq!(job.colours, colours("Nord"));
+    }
+
+    /// A put that may change the desktop is the shell's thread's alone: one
+    /// a test builds, by hand or as the thread does, would set the desktop's
+    /// light or dark preference of the user who runs the tests.
+    #[test]
+    fn a_put_of_the_tests_never_changes_the_desktop() {
+        let home = Folder::new("app-colours-desktop");
+        let job = Job {
+            colours: colours("Nord"),
+            family: "sans-serif".into(),
+            apps: only("gtk"),
+            reload: false,
+        };
+        let by_hand = Put::new("gtk", home.path(), &job.colours, &job.family);
+        assert!(!by_hand.desktop);
+        let as_the_thread = Put::of_job("gtk", home.path(), Some(home.path()), &job);
+        assert!(!as_the_thread.desktop);
+        assert_eq!(as_the_thread.home, Some(home.path()));
+    }
+
+    /// Zen's `~/.zen` is in the home folder, which the config home need not
+    /// be under, and isn't there at all without a home folder.
+    #[test]
+    fn a_folder_under_home_counts_for_presence() {
+        let root = Folder::new("app-colours-home");
+        let (config, home) = (root.path().join("config"), root.path().join("home"));
+        fs::create_dir_all(home.join(".zen")).unwrap();
+        fs::create_dir_all(config.join("zed")).unwrap();
+        assert!(present("~/.zen", &config, Some(&home)));
+        assert!(!present("~/.zen", &config, None));
+        assert!(!present(".zen", &config, Some(&home)), "in the config home");
+        assert!(present("zed", &config, Some(&home)));
+        assert!(present("zed", &config, None));
+        assert!(
+            !present("~/zed", &config, Some(&home)),
+            "in the home folder"
+        );
+        let colours = colours("Nord");
+        let mut put = Put::new("zen", &config, &colours, "sans-serif");
+        assert_eq!(put.folders(&["~/.zen", "zen"]), Vec::<PathBuf>::new());
+        put.home = Some(&home);
+        assert_eq!(put.folders(&["~/.zen", "zen"]), [home.join(".zen")]);
     }
 
     /// Every template of every app fills with every role it names, so that
     /// each app writes its files, without a token left in them.
     #[test]
     fn every_app_s_templates_fill_and_write_its_files() {
-        let home = Folder::new("app-colours-every");
+        let root = Folder::new("app-colours-every");
+        let (config, home) = (root.path().join("config"), root.path().join("home"));
         for (file, text) in [
-            ("kitty/kitty.conf", ""),
-            ("hypr/hyprland.lua", ""),
-            ("lazygit/config.yml", "gui:\n"),
+            ("config/kitty/kitty.conf", ""),
+            ("config/hypr/hyprland.lua", ""),
+            ("config/lazygit/config.yml", "gui:\n"),
+            (
+                "home/.zen/profiles.ini",
+                "[Profile0]\nPath=p\nIsRelative=1\n",
+            ),
+            ("home/.zen/p/prefs.js", ""),
         ] {
-            let path = home.path().join(file);
+            let path = root.path().join(file);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, text).unwrap();
         }
         for app in &APPS {
             for folder in app.folders {
-                fs::create_dir_all(home.path().join(folder)).unwrap();
+                let folder = place(folder, &config, Some(&home)).unwrap();
+                fs::create_dir_all(folder).unwrap();
             }
         }
         let colours = colours("Nord");
         for app in &APPS {
-            let mut put = Put::new(app.name, home.path(), &colours);
+            let mut put = Put::new(app.name, &config, &colours, "monospace");
+            put.home = Some(&home);
             (app.put)(&mut put);
             assert!(put.wrote, "{} wrote nothing", app.name);
         }
-        let mut folders = vec![home.path().to_owned()];
+        let mut folders = vec![root.path().to_owned()];
         while let Some(folder) = folders.pop() {
             for path in fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()) {
                 if path.is_dir() {
@@ -467,6 +610,7 @@ mod tests {
         fs::create_dir_all(home.path().join("gtk-3.0")).unwrap();
         let job = Job {
             colours: colours("Nord"),
+            family: "sans-serif".into(),
             apps: AppColours {
                 gtk: true,
                 hyprland: true,
@@ -474,7 +618,7 @@ mod tests {
             },
             reload: false,
         };
-        put_all(home.path(), &job);
+        put_all(home.path(), Some(home.path()), &job);
         assert!(home.path().join("gtk-3.0/tonish.css").is_file());
         assert!(!home.path().join("gtk-4.0").exists());
         assert!(!home.path().join("hypr").exists());

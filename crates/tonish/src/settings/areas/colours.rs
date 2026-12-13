@@ -33,7 +33,7 @@ pub(in crate::settings) const AREA: Area = Area {
                     app!(
                         gtk,
                         "GTK",
-                        "Writes tonish.css beside gtk.css, which imports it once. GTK apps take it as they start."
+                        "Writes tonish.css, which gtk.css imports once, and sets the desktop's light or dark preference."
                     ),
                     app!(
                         qt,
@@ -53,7 +53,7 @@ pub(in crate::settings) const AREA: Area = Area {
                     app!(
                         kitty,
                         "kitty",
-                        "Writes themes/tonish.conf, which kitty.conf includes once. Open windows change at once."
+                        "Writes themes/tonish.conf, with tonish's font if monospaced, which kitty.conf includes once."
                     ),
                     app!(
                         btop,
@@ -74,6 +74,26 @@ pub(in crate::settings) const AREA: Area = Area {
                         lazygit,
                         "lazygit",
                         "Writes its theme into config.yml, keeping the rest. lazygit takes it as it starts."
+                    ),
+                ],
+            },
+            Group {
+                title: "Programs",
+                rows: &[
+                    app!(
+                        vesktop,
+                        "Vesktop",
+                        "Writes themes/tonish.theme.css, with tonish's font, and enables it while Vesktop is closed."
+                    ),
+                    app!(
+                        zed,
+                        "Zed",
+                        "Writes themes/tonish.json; pick tonish in Zed's theme selector. Zed changes at once."
+                    ),
+                    app!(
+                        zen,
+                        "Zen",
+                        "Writes each profile's stylesheets. Light and dark switch at once, a new scheme at Zen's start."
                     ),
                 ],
             },

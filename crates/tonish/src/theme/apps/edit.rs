@@ -28,7 +28,8 @@ pub(super) fn key_of(line: &str) -> Option<&str> {
     line.split_once('=').map(|(k, _)| k.trim())
 }
 
-fn heading(line: &str) -> Option<&str> {
+/// The section a line `[name]` opens; none for every other line.
+pub(super) fn heading(line: &str) -> Option<&str> {
     let line = line.trim();
     line.strip_prefix('[')?.strip_suffix(']')
 }

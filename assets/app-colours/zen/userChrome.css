@@ -1,0 +1,316 @@
+/*
+ * Zen's colours, which tonish writes from its colour scheme at every change
+ * of it, and which userChrome.css imports first: set your own after that
+ * import. Light and dark follow the desktop's preference at once, while
+ * Zen's theme is "System theme — auto"; a new scheme shows as Zen starts.
+ */
+
+/* ── Colour scheme and Zen's colours ─────────────────────────────────────── */
+
+/*
+ * Zen reads this file only as it starts, so it holds both sides of the
+ * scheme, each as --tonish-* properties that the rules below take, and
+ * prefers-color-scheme picks one. That follows the desktop's preference
+ * only while Zen's theme is "System theme — auto": any other theme sets
+ * browser.theme.toolbar-theme to its own side
+ * (LightweightThemeConsumer.sys.mjs in Zen 1.26b).
+ *
+ * Zen paints a space's gradient and its colours as inline styles: on the
+ * window's root, on its backgrounds, on each zen-workspace and on each
+ * space in the library (ZenGradientGenerator.mjs, ZenSpace.mjs and
+ * ZenLibrarySpacesSection.mjs). Values set on :root alone stop at those
+ * elements, so each is named here. A user stylesheet's !important beats an
+ * inline style, and beats Zen's own !important. Zen also picks light or
+ * dark from the gradient, and its colours resolve through light-dark(), so
+ * the colour scheme is set to the side shown wherever Zen sets one.
+ *
+ * Overrides written for Noctalia's stylesheet use its names for the
+ * surface, its text and the error colour, --base, --text and --error. Zen
+ * sets none of them, so they go without !important, and a definition of
+ * your own after the import wins.
+ */
+
+@media (prefers-color-scheme: light) {
+  :root,
+  #browser,
+  zen-workspace,
+  .zen-library-space,
+  .zen-browser-generic-background,
+  panel,
+  menupopup,
+  #urlbar[breakout-extend],
+  #zen-toast-container {
+    color-scheme: light !important;
+  }
+
+  :root {
+    --toolbar-color-scheme: light !important;
+
+    --tonish-primary: {{colors.primary.light.hex}};
+    --tonish-on-primary: {{colors.on_primary.light.hex}};
+    --tonish-primary-container: {{colors.primary_container.light.hex}};
+    --tonish-secondary-container: {{colors.secondary_container.light.hex}};
+    --tonish-surface: {{colors.surface.light.hex}};
+    --tonish-surface-container-low: {{colors.surface_container_low.light.hex}};
+    --tonish-surface-container: {{colors.surface_container.light.hex}};
+    --tonish-surface-container-high: {{colors.surface_container_high.light.hex}};
+    --tonish-surface-container-highest: {{colors.surface_container_highest.light.hex}};
+    --tonish-on-surface: {{colors.on_surface.light.hex}};
+    --tonish-on-surface-variant: {{colors.on_surface_variant.light.hex}};
+    --tonish-outline: {{colors.outline.light.hex}};
+    --tonish-outline-variant: {{colors.outline_variant.light.hex}};
+    --tonish-error: {{colors.error.light.hex}};
+    --tonish-inverse-surface: {{colors.inverse_surface.light.hex}};
+    --tonish-inverse-on-surface: {{colors.inverse_on_surface.light.hex}};
+
+    --base: {{colors.surface.light.hex}};
+    --text: {{colors.on_surface.light.hex}};
+    --error: {{colors.error.light.hex}};
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root,
+  #browser,
+  zen-workspace,
+  .zen-library-space,
+  .zen-browser-generic-background,
+  panel,
+  menupopup,
+  #urlbar[breakout-extend],
+  #zen-toast-container {
+    color-scheme: dark !important;
+  }
+
+  :root {
+    --toolbar-color-scheme: dark !important;
+
+    --tonish-primary: {{colors.primary.dark.hex}};
+    --tonish-on-primary: {{colors.on_primary.dark.hex}};
+    --tonish-primary-container: {{colors.primary_container.dark.hex}};
+    --tonish-secondary-container: {{colors.secondary_container.dark.hex}};
+    --tonish-surface: {{colors.surface.dark.hex}};
+    --tonish-surface-container-low: {{colors.surface_container_low.dark.hex}};
+    --tonish-surface-container: {{colors.surface_container.dark.hex}};
+    --tonish-surface-container-high: {{colors.surface_container_high.dark.hex}};
+    --tonish-surface-container-highest: {{colors.surface_container_highest.dark.hex}};
+    --tonish-on-surface: {{colors.on_surface.dark.hex}};
+    --tonish-on-surface-variant: {{colors.on_surface_variant.dark.hex}};
+    --tonish-outline: {{colors.outline.dark.hex}};
+    --tonish-outline-variant: {{colors.outline_variant.dark.hex}};
+    --tonish-error: {{colors.error.dark.hex}};
+    --tonish-inverse-surface: {{colors.inverse_surface.dark.hex}};
+    --tonish-inverse-on-surface: {{colors.inverse_on_surface.dark.hex}};
+
+    --base: {{colors.surface.dark.hex}};
+    --text: {{colors.on_surface.dark.hex}};
+    --error: {{colors.error.dark.hex}};
+  }
+}
+
+:root {
+  --zen-primary-color: var(--tonish-primary) !important;
+  --zen-branding-bg: var(--tonish-surface) !important;
+  --zen-branding-bg-reverse: var(--tonish-on-surface) !important;
+  --zen-colors-primary: var(--tonish-primary-container) !important;
+  --zen-colors-primary-foreground: var(--tonish-primary) !important;
+  --zen-colors-secondary: var(--tonish-secondary-container) !important;
+  --zen-colors-tertiary: var(--tonish-surface-container-low) !important;
+  --zen-colors-hover-bg: var(--tonish-primary) !important;
+  --zen-colors-border: var(--tonish-outline-variant) !important;
+  --zen-colors-border-contrast: var(--tonish-outline-variant) !important;
+  --zen-colors-input-bg: var(--tonish-surface-container-high) !important;
+  --zen-accent-button-color: var(--tonish-primary) !important;
+  --zen-accent-button-background: var(--tonish-primary) !important;
+  --zen-sidebar-themed-icon-fill: var(--tonish-primary) !important;
+  --zen-main-browser-background: var(--tonish-surface) !important;
+  --zen-main-browser-background-toolbar: var(--tonish-surface) !important;
+  --zen-themed-toolbar-bg-transparent: var(--tonish-surface) !important;
+  --zen-browser-content-background: var(--tonish-surface) !important;
+  --zen-dialog-background: var(--tonish-surface-container-high) !important;
+  --zen-dialog-border-color: var(--tonish-outline-variant) !important;
+  --zen-compact-mode-toolbar-background: var(--tonish-surface) !important;
+  --zen-compact-mode-toolbar-acrylic-background: color-mix(in srgb, var(--tonish-surface) 80%, transparent) !important;
+  --zen-compact-mode-toolbar-outline-color: var(--tonish-outline-variant) !important;
+  --zen-urlbar-floating-outline-color: var(--tonish-outline-variant) !important;
+  --zen-urlbar-view-url-color: var(--tonish-on-surface-variant) !important;
+  --zen-settings-background: var(--tonish-surface) !important;
+  --zen-settings-sidebar-background: var(--tonish-surface-container-low) !important;
+  --zen-settings-sticky-background: var(--tonish-surface) !important;
+
+  --toolbox-textcolor: var(--tonish-on-surface) !important;
+  --toolbox-textcolor-inactive: var(--tonish-on-surface-variant) !important;
+  --toolbar-color: var(--tonish-on-surface) !important;
+  --toolbar-text-color: var(--tonish-on-surface) !important;
+  --lwt-text-color: var(--tonish-on-surface) !important;
+  --toolbarbutton-icon-fill: var(--tonish-on-surface-variant) !important;
+  --toolbarbutton-icon-fill-attention: var(--tonish-primary) !important;
+  --toolbar-field-color: var(--tonish-on-surface) !important;
+  --toolbar-field-text-color: var(--tonish-on-surface) !important;
+  --toolbar-field-focus-color: var(--tonish-on-surface) !important;
+  --toolbar-field-background-color: var(--tonish-surface-container-high) !important;
+  --toolbar-field-focus-background-color: var(--tonish-surface-container-high) !important;
+  --tab-text-color-selected: var(--tonish-on-surface) !important;
+  --tab-background-color-selected: var(--tonish-surface-container-high) !important;
+  --focus-outline-color: var(--tonish-primary) !important;
+  --link-color: var(--tonish-primary) !important;
+
+  --arrowpanel-background: var(--tonish-surface-container) !important;
+  --arrowpanel-color: var(--tonish-on-surface) !important;
+  --arrowpanel-border-color: var(--tonish-outline-variant) !important;
+  --panel-separator-color: var(--tonish-outline-variant) !important;
+
+  --lwt-sidebar-background-color: var(--tonish-surface-container-low) !important;
+  --lwt-sidebar-text-color: var(--tonish-on-surface) !important;
+  --sidebar-background-color: var(--tonish-surface-container-low) !important;
+  --sidebar-text-color: var(--tonish-on-surface) !important;
+
+  --in-content-page-background: var(--tonish-surface) !important;
+  --in-content-page-color: var(--tonish-on-surface) !important;
+  --in-content-box-background: var(--tonish-surface-container) !important;
+  --in-content-border-color: var(--tonish-outline-variant) !important;
+  --in-content-accent-color: var(--tonish-primary) !important;
+  --in-content-primary-button-background: var(--tonish-primary) !important;
+  --in-content-primary-button-background-hover: color-mix(in srgb, var(--tonish-primary) 90%, transparent) !important;
+  --in-content-primary-button-background-active: color-mix(in srgb, var(--tonish-primary) 80%, transparent) !important;
+  --in-content-primary-button-text-color: var(--tonish-on-primary) !important;
+}
+
+.zen-browser-generic-background {
+  --zen-main-browser-background: var(--tonish-surface) !important;
+  --zen-main-browser-background-old: var(--tonish-surface) !important;
+  --zen-main-browser-background-toolbar: var(--tonish-surface) !important;
+  --zen-main-browser-background-toolbar-old: var(--tonish-surface) !important;
+}
+
+zen-workspace,
+.zen-library-space {
+  --zen-primary-color: var(--tonish-primary) !important;
+  --toolbox-textcolor: var(--tonish-on-surface) !important;
+  --toolbar-color: var(--tonish-on-surface) !important;
+  --tab-background-color-selected: var(--tonish-surface-container-high) !important;
+  --tab-text-color-selected: var(--tonish-on-surface) !important;
+  --tab-box-shadow-selected: none !important;
+  color: var(--tonish-on-surface) !important;
+}
+
+/* ── Sidebar and tabs ────────────────────────────────────────────────────── */
+
+#navigator-toolbox,
+#zen-tabbox-wrapper,
+#zen-appcontent-navbar-container,
+#TabsToolbar,
+#titlebar {
+  color: var(--tonish-on-surface) !important;
+}
+
+#zen-sidebar-splitter {
+  background: var(--tonish-outline) !important;
+}
+
+.tabbrowser-tab {
+  color: var(--tonish-on-surface) !important;
+}
+
+.tabbrowser-tab:hover > .tab-stack > .tab-background {
+  background: color-mix(in srgb, var(--tonish-on-surface) 8%, transparent) !important;
+}
+
+.tabbrowser-tab:is([selected], [visuallyselected], [multiselected]) > .tab-stack > .tab-background {
+  background: var(--tonish-surface-container-high) !important;
+  box-shadow: none !important;
+}
+
+.tabbrowser-tab[zen-essential] {
+  --zen-essential-tab-selected-bg: var(--tonish-surface-container-high) !important;
+  --zen-essential-tab-selected-bg-hover: var(--tonish-surface-container-highest) !important;
+}
+
+.tab-label,
+.tab-text {
+  color: var(--tonish-on-surface) !important;
+}
+
+.tab-close-button {
+  fill: var(--tonish-on-surface-variant) !important;
+}
+
+#tabs-newtab-button {
+  color: var(--tonish-on-surface-variant) !important;
+}
+
+#tabs-newtab-button:hover {
+  background: color-mix(in srgb, var(--tonish-on-surface) 8%, transparent) !important;
+}
+
+#zen-workspaces-button,
+.zen-current-workspace-indicator-name {
+  color: var(--tonish-on-surface) !important;
+}
+
+/* ── Address bar ─────────────────────────────────────────────────────────── */
+
+.urlbar-background {
+  background: var(--tonish-surface-container) !important;
+}
+
+#urlbar[breakout-extend] > .urlbar-background {
+  background: var(--tonish-surface-container-high) !important;
+  outline-color: var(--tonish-outline-variant) !important;
+}
+
+#urlbar,
+#urlbar-input {
+  color: var(--tonish-on-surface) !important;
+}
+
+#urlbar-input::selection {
+  background-color: var(--tonish-primary) !important;
+  color: var(--tonish-on-primary) !important;
+}
+
+.urlbarView-row {
+  color: var(--tonish-on-surface) !important;
+}
+
+.urlbarView-row:hover {
+  background-color: color-mix(in srgb, var(--tonish-on-surface) 8%, transparent) !important;
+}
+
+.urlbarView-row[selected] {
+  background-color: var(--tonish-primary) !important;
+}
+
+.urlbarView-row[selected] *,
+.urlbarView-row[selected] .urlbarView-title-separator::before {
+  color: var(--tonish-on-primary) !important;
+}
+
+.urlbarView-url {
+  color: var(--tonish-on-surface-variant) !important;
+}
+
+/* ── Panels and menus ────────────────────────────────────────────────────── */
+
+menupopup,
+panel:not(#confirmation-hint) {
+  --panel-background-color: var(--tonish-surface-container) !important;
+  --panel-text-color: var(--tonish-on-surface) !important;
+  --panel-border-color: var(--tonish-outline-variant) !important;
+}
+
+menupopup menuitem:where([_moz-menuactive]:not([disabled])),
+menupopup menu:where([_moz-menuactive]:not([disabled])) {
+  background-color: color-mix(in srgb, var(--tonish-on-surface) 8%, transparent) !important;
+  color: var(--tonish-on-surface) !important;
+}
+
+#confirmation-hint {
+  --panel-background-color: var(--tonish-primary) !important;
+  --panel-text-color: var(--tonish-on-primary) !important;
+}
+
+.zen-toast {
+  background: var(--tonish-inverse-surface) !important;
+  color: var(--tonish-inverse-on-surface) !important;
+}

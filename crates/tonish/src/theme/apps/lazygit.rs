@@ -175,7 +175,7 @@ mod tests {
         fs::write(&config, text).unwrap();
         let mut c = colours("Nord");
         let put_in = |c: &super::super::Colours| {
-            let mut p = Put::new("lazygit", home.path(), c);
+            let mut p = Put::new("lazygit", home.path(), c, "sans-serif");
             put(&mut p);
             (p.wrote, p.edited)
         };
@@ -204,7 +204,7 @@ mod tests {
         fs::create_dir_all(config.parent().unwrap()).unwrap();
         fs::write(&config, "gui: {}\n").unwrap();
         let c = colours("Nord");
-        let mut p = Put::new("lazygit", home.path(), &c);
+        let mut p = Put::new("lazygit", home.path(), &c, "sans-serif");
         put(&mut p);
         assert!(!p.wrote);
         assert_eq!(fs::read_to_string(&config).unwrap(), "gui: {}\n");

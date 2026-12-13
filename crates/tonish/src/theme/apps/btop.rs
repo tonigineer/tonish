@@ -42,7 +42,7 @@ mod tests {
         fs::create_dir_all(home.path().join("btop")).unwrap();
         fs::write(home.path().join("btop/btop.conf"), text).unwrap();
         let colours = colours("Nord");
-        let mut p = Put::new("btop", home.path(), &colours);
+        let mut p = Put::new("btop", home.path(), &colours, "sans-serif");
         put(&mut p);
         assert!(p.wrote && p.edited);
         let want = "#? Config file for btop\ncolor_theme = \"tonish\"\n\
@@ -54,7 +54,7 @@ mod tests {
         assert!(home.path().join("btop/themes/tonish.theme").is_file());
         // One btop hasn't written yet is left for it to write.
         fs::remove_file(home.path().join("btop/btop.conf")).unwrap();
-        let mut p = Put::new("btop", home.path(), &colours);
+        let mut p = Put::new("btop", home.path(), &colours, "sans-serif");
         put(&mut p);
         assert!(!p.edited && !home.path().join("btop/btop.conf").exists());
     }

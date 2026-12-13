@@ -593,7 +593,9 @@ impl Shell {
     }
 
     /// The theme the settings ask for, from the first monitor's: crossing
-    /// over to it with `fade`, or at once, as before the first frame.
+    /// over to it with `fade`, or at once, as before the first frame. The
+    /// other apps take its colours from the same settings, and some of them
+    /// the font's family.
     fn retheme(&mut self, fade: bool) {
         let mut ids: Vec<_> = self.monitors.keys().copied().collect();
         ids.sort_by_key(|id| id.0);
@@ -601,6 +603,7 @@ impl Shell {
             return;
         };
         let setting = m.config.theme.clone();
+        let family = m.config.font.family.clone();
         let light = match setting.mode {
             config::Mode::Auto => *(self.desktop_light).get_or_insert_with(schemes::desktop_light),
             mode => {
@@ -611,9 +614,10 @@ impl Shell {
             }
         };
         let scheme = schemes::named(&setting.scheme);
-        // Before the shell's own theme, which leaves out most of the colours
-        // the other apps take, and so may stay as it was where theirs change.
-        apps::ask(&scheme, light, &setting.apps);
+        // Before the shell's own theme, which leaves out the font and most of
+        // the colours the other apps take, and so may stay as it was where
+        // theirs change.
+        apps::ask(&scheme, light, &family, &setting.apps);
         let to = scheme.side(light).theme.clone();
         if to == self.theme_to {
             return;

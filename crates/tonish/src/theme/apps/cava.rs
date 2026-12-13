@@ -60,7 +60,7 @@ mod tests {
         fs::create_dir_all(home.path().join("cava")).unwrap();
         fs::write(home.path().join("cava/config"), text).unwrap();
         let colours = colours("Nord");
-        let mut p = Put::new("cava", home.path(), &colours);
+        let mut p = Put::new("cava", home.path(), &colours, "sans-serif");
         put(&mut p);
         assert!(p.wrote && p.edited);
         let want = "[general]\nframerate = 60\n\n[color]\ntheme = \"tonish\"\n";

@@ -57,7 +57,7 @@ mod tests {
 
     fn put_in(home: &Folder) -> (bool, bool) {
         let colours = colours("Nord");
-        let mut p = Put::new("qt", home.path(), &colours);
+        let mut p = Put::new("qt", home.path(), &colours, "sans-serif");
         put(&mut p);
         (p.wrote, p.edited)
     }

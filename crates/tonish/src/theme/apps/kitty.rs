@@ -1,10 +1,13 @@
-//! kitty: its colours in `themes/tonish.conf`, which `kitty.conf` includes,
-//! read again by every running kitty on SIGUSR1.
+//! kitty: its colours, and tonish's font where kitty can take it, in
+//! `themes/tonish.conf`, which `kitty.conf` includes, read again by every
+//! running kitty on SIGUSR1, the font too.
 
 use std::path::PathBuf;
 
+use tracing::debug;
+
 use super::{App, Put, edit};
-use crate::xdg;
+use crate::{fonts, xdg};
 
 pub(super) const APP: App = App {
     name: "kitty",
@@ -16,6 +19,16 @@ pub(super) const APP: App = App {
 
 const TEMPLATE: &str = include_str!("../../../../../assets/app-colours/kitty/tonish.conf");
 
+/// tonish's font, after the colours. Bold and italic follow it, since
+/// kitty.conf may name faces of another family for them, which would stay
+/// beside it.
+const FONT: &str = "
+font_family      {{font.family}}
+bold_font        auto
+italic_font      auto
+bold_italic_font auto
+";
+
 /// As kitty.conf names it, from its own folder.
 const INCLUDE: &str = "include themes/tonish.conf";
 
@@ -25,7 +38,21 @@ fn put(p: &mut Put) {
 
 /// As [`put`], with `system` for the system's config folders.
 pub(super) fn put_with(p: &mut Put, system: &[PathBuf]) {
-    if !p.file(&p.path("kitty/themes/tonish.conf"), TEMPLATE) {
+    // kitty takes only a monospaced font, and falls back on another for one
+    // that isn't, rather than keeping the one kitty.conf names.
+    let family = p.family();
+    let template = match fonts::monospaced(family) {
+        Ok(true) => format!("{TEMPLATE}{FONT}"),
+        Ok(false) => {
+            debug!(family = %family, "kitty keeps its own font, as tonish's isn't monospaced");
+            TEMPLATE.to_owned()
+        }
+        Err(e) => {
+            debug!(family = %family, "kitty keeps its own font: {e}");
+            TEMPLATE.to_owned()
+        }
+    };
+    if !p.file(&p.path("kitty/themes/tonish.conf"), &template) {
         return;
     }
     let system = (system.iter())
@@ -91,10 +118,24 @@ mod tests {
     /// `put_with` into `home`, with `system` for the system's folders, and
     /// whether it wrote tonish's file and edited kitty.conf.
     fn put_in(home: &Folder, system: &[PathBuf]) -> (bool, bool) {
+        put_in_font(home, system, "sans-serif")
+    }
+
+    /// As [`put_in`], with tonish's font `family`.
+    fn put_in_font(home: &Folder, system: &[PathBuf], family: &str) -> (bool, bool) {
         let colours = colours("Nord");
-        let mut p = Put::new("kitty", home.path(), &colours);
+        let mut p = Put::new("kitty", home.path(), &colours, family);
         put_with(&mut p, system);
         (p.wrote, p.edited)
+    }
+
+    /// The lines of tonish's file that set a font, as kitty.conf's keys.
+    fn font_lines(home: &Folder) -> Vec<String> {
+        let theme = fs::read_to_string(home.path().join("kitty/themes/tonish.conf")).unwrap();
+        (theme.lines())
+            .filter(|l| l.contains("_font") || l.starts_with("font_family"))
+            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect()
     }
 
     fn conf(home: &Folder) -> String {
@@ -148,6 +189,36 @@ mod tests {
         let home = home("kitty-rest", Some(text));
         put_in(&home, &[]);
         assert_eq!(conf(&home), format!("{text}\ninclude themes/tonish.conf\n"));
+    }
+
+    /// After the colours, with bold and italic following it, as kitty.conf
+    /// may name faces of another family for them. A change of the family
+    /// alone writes the file again.
+    #[test]
+    fn kitty_takes_tonish_s_font_where_it_is_monospaced() {
+        if !fonts::fontconfig_runs() {
+            return;
+        }
+        let home = home("kitty-font", Some(""));
+        for family in ["monospace", "DejaVu Sans Mono"] {
+            assert!(put_in_font(&home, &[], family).0, "{family}");
+            let want = [
+                format!("font_family {family}"),
+                "bold_font auto".into(),
+                "italic_font auto".into(),
+                "bold_italic_font auto".into(),
+            ];
+            assert_eq!(font_lines(&home), want);
+        }
+    }
+
+    /// kitty would fall back on a monospaced font of its own rather than
+    /// keep the one kitty.conf names.
+    #[test]
+    fn kitty_keeps_its_own_font_for_one_that_is_not() {
+        let home = home("kitty-font-proportional", Some(""));
+        put_in_font(&home, &[], "DejaVu Sans");
+        assert_eq!(font_lines(&home), Vec::<String>::new());
     }
 
     /// kitty reads the system's only while the user has none, so tonish

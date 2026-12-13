@@ -1,7 +1,17 @@
 //! GTK 3 and 4: their colours in `tonish.css` beside each `gtk.css`, which
 //! imports it. Their apps read it as they start.
+//!
+//! GTK's own settings also hold the desktop's light or dark preference,
+//! `color-scheme` in `org.gnome.desktop.interface`, which tonish sets to
+//! the side it shows. GTK 4 reads it, and xdg-desktop-portal-gtk serves it
+//! as `color-scheme` in `org.freedesktop.appearance` to the apps that ask
+//! the portal, such as Zen, Chromium and Electron's, which follow it at
+//! once.
+
+use tracing::{debug, info, warn};
 
 use super::{App, Put, edit};
+use crate::desktop;
 
 pub(super) const APP: App = App {
     name: "gtk",
@@ -27,6 +37,47 @@ fn put(p: &mut Put) {
             });
         }
     }
+    if p.desktop {
+        prefer(p.colours.shows_light);
+    }
+}
+
+/// The desktop's light or dark preference set to the side tonish shows,
+/// light where `light`.
+fn prefer(light: bool) {
+    let wanted = if light { "prefer-light" } else { "prefer-dark" };
+    match set_color_scheme(wanted, desktop::interface, desktop::set_interface) {
+        Ok(true) => info!(
+            preference = wanted,
+            "the desktop's light or dark preference set"
+        ),
+        Ok(false) => {}
+        Err(None) => {
+            debug!("gsettings missing, the desktop's light or dark preference left as it is");
+        }
+        Err(Some(e)) => {
+            warn!(
+                preference = wanted,
+                "cannot set the desktop's light or dark preference: {e}"
+            );
+        }
+    }
+}
+
+/// GTK's `color-scheme` set to `wanted`, as `get` reads it and `set` sets
+/// it, [`desktop::interface`] and [`desktop::set_interface`] but in the
+/// tests, only where it holds another, so that a change of the colours
+/// alone writes nothing to dconf. Returns whether it changed. An error says
+/// why it couldn't, none where there is no gsettings.
+fn set_color_scheme(
+    wanted: &str,
+    get: impl FnOnce(&str) -> Option<String>,
+    set: impl FnOnce(&str, &str) -> Result<(), Option<String>>,
+) -> Result<bool, Option<String>> {
+    if get("color-scheme").as_deref() == Some(wanted) {
+        return Ok(false);
+    }
+    set("color-scheme", wanted).map(|()| true)
 }
 
 /// `gtk.css` importing tonish's colours, at its end, after any other
@@ -51,7 +102,7 @@ mod tests {
 
     fn put_in(home: &Folder) -> (bool, bool) {
         let colours = colours("Nord");
-        let mut p = Put::new("gtk", home.path(), &colours);
+        let mut p = Put::new("gtk", home.path(), &colours, "sans-serif");
         put(&mut p);
         (p.wrote, p.edited)
     }
@@ -77,6 +128,48 @@ mod tests {
             gtk3,
             fs::read_to_string(home.path().join("gtk-4.0/tonish.css")).unwrap()
         );
+    }
+
+    /// `set_color_scheme` to `wanted` where the desktop's preference is
+    /// `now`, and what it set, as the key and its value.
+    fn set_over(now: Option<&str>, wanted: &str) -> (Result<bool, Option<String>>, Vec<String>) {
+        let mut set = Vec::new();
+        let changed = set_color_scheme(
+            wanted,
+            |key| {
+                assert_eq!(key, "color-scheme");
+                now.map(str::to_owned)
+            },
+            |key, value| {
+                set.push(format!("{key} {value}"));
+                Ok(())
+            },
+        );
+        (changed, set)
+    }
+
+    /// So that a change of the colours alone writes nothing to dconf, whose
+    /// every write the portal passes on to the apps.
+    #[test]
+    fn the_desktop_s_preference_is_left_where_it_holds_the_side_shown() {
+        assert_eq!(
+            set_over(Some("prefer-dark"), "prefer-dark"),
+            (Ok(false), vec![])
+        );
+        let set = vec!["color-scheme prefer-dark".to_owned()];
+        for other in [Some("prefer-light"), Some("default"), None] {
+            assert_eq!(
+                set_over(other, "prefer-dark"),
+                (Ok(true), set.clone()),
+                "{other:?}"
+            );
+        }
+        let failed = set_color_scheme(
+            "prefer-light",
+            |_| None,
+            |_, _| Err(Some("No such schema".into())),
+        );
+        assert_eq!(failed, Err(Some("No such schema".into())));
     }
 
     /// In the version there is a folder of, and none made for the other.

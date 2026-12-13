@@ -1,11 +1,13 @@
 -- Hyprland's colours, which tonish writes from its colour scheme at every
 -- change of it, and asks Hyprland to reload. `palette` holds every colour of
 -- the scheme as bare hex, such as "98a0b3", for your own config to take, as
--- local palette = require("tonish").palette; apply_theme() sets the borders'
--- and the groups' colours, as require("tonish").apply_theme() in
--- hyprland.lua has it. Its borders and groups are adapted from Noctalia
--- v5.7.0's hyprland.lua, Copyright (c) 2026 Noctalia Authors, under the MIT
--- licence in tonish's assets/app-colours/LICENSE-noctalia.
+-- local palette = require("tonish").palette; `mode` is the side tonish
+-- shows, "light" or "dark", as require("tonish").mode == "light" tells;
+-- apply_theme() sets the borders' and the groups' colours, as
+-- require("tonish").apply_theme() in hyprland.lua has it. Its borders and
+-- groups are adapted from Noctalia v5.7.0's hyprland.lua, Copyright (c) 2026
+-- Noctalia Authors, under the MIT licence in tonish's
+-- assets/app-colours/LICENSE-noctalia.
 
 local palette = {
     background                 = "{{colors.background.default.hex_stripped}}",
@@ -124,5 +126,6 @@ end
 
 return {
     palette = palette,
+    mode = "{{mode}}",
     apply_theme = apply_theme,
 }

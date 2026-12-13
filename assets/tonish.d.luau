@@ -189,6 +189,9 @@ export type Settings = {
             cava: boolean?,
             yazi: boolean?,
             lazygit: boolean?,
+            vesktop: boolean?,
+            zed: boolean?,
+            zen: boolean?,
         }?,
     }?,
     bar: {

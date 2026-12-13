@@ -1,6 +1,8 @@
 """The other apps' colours, which tonish writes into the apps' configs in
 the test's own config home, and keeps in step with the colour scheme."""
 
+import json
+
 from harness import stand_in, wait_for
 
 
@@ -37,3 +39,76 @@ def test_kitty_takes_the_scheme_and_follows_a_change(desktops):
     assert wait_for(lambda: tokyo in read(theme).splitlines()), read(theme)
     assert read(kitty / "kitty.conf") == "font_size 11\ninclude themes/tonish.conf\n"
     assert wait_for(lambda: read(signals).count("-USR1 -x kitty") == 2), read(signals)
+
+
+def test_zed_takes_the_scheme_and_follows_a_change(desktops):
+    def setup(d):
+        (d.dir / "home" / ".config" / "zed").mkdir(parents=True)
+
+    desktop = desktops(setup=setup)
+    zed = desktop.dir / "home" / ".config" / "zed"
+    theme = zed / "themes" / "tonish.json"
+
+    def backgrounds():
+        """The solid theme's and the transparent one's, as Zed reads them."""
+        try:
+            themes = json.loads(read(theme))["themes"]
+        except ValueError:
+            return None
+        return [t["style"]["background"] for t in themes]
+
+    apps = "apps = { zed = true }"
+    desktop.configure(
+        f'return {{ theme = {{ scheme = "Nord", mode = Mode.Dark, {apps} }} }}'
+    )
+    # Nord's dark surface, and the transparent theme's tint of it.
+    assert wait_for(lambda: backgrounds() == ["#2e3440", "#2e3440b3"]), read(theme)
+    desktop.configure(
+        f'return {{ theme = {{ scheme = "Tokyo Night", mode = Mode.Light, {apps} }} }}'
+    )
+    # Tokyo Night's light surface.
+    assert wait_for(lambda: backgrounds() == ["#e1e2e7", "#e1e2e7b3"]), read(theme)
+    assert json.loads(read(theme))["themes"][0]["appearance"] == "light"
+    # Zed's settings, which name the user's own theme, are never made.
+    assert sorted(p.name for p in zed.iterdir()) == ["themes"]
+
+
+def test_gtk_sets_the_desktop_s_preference_to_the_side_shown(desktops):
+    def setup(d):
+        (d.dir / "home" / ".config" / "gtk-4.0").mkdir(parents=True)
+        # gsettings keeping the preference in a file of the test's: the
+        # system's, on the harness's memory backend, forgets it between two
+        # runs, and has no GTK schema where GTK isn't installed, as in CI.
+        held = d.dir / "color-scheme"
+        held.write_text("'default'\n")
+        stand_in(
+            d,
+            "gsettings",
+            f'echo "$@" >> {d.dir}/gsettings\n'
+            f'if [ "$1" = get ]; then cat {held}; else echo "\'$4\'" > {held}; fi\n',
+        )
+
+    desktop = desktops(setup=setup)
+    calls = desktop.dir / "gsettings"
+    get = "get org.gnome.desktop.interface color-scheme"
+    set_ = "set org.gnome.desktop.interface color-scheme"
+    apps = "apps = { gtk = true }"
+    desktop.configure(
+        f'return {{ theme = {{ scheme = "Nord", mode = Mode.Dark, {apps} }} }}'
+    )
+    assert wait_for(lambda: f"{set_} prefer-dark" in read(calls)), read(calls)
+    desktop.wait_for_log('preference="prefer-dark"', count=1)
+    # A scheme of the same side leaves it, after a look at it. The shipped
+    # Mode.Auto looked too, as tonish started.
+    looked = read(calls).count(get)
+    desktop.configure(
+        f'return {{ theme = {{ scheme = "Tokyo Night", mode = Mode.Dark, {apps} }} }}'
+    )
+    assert wait_for(lambda: read(calls).count(get) == looked + 1), read(calls)
+    desktop.configure(
+        f'return {{ theme = {{ scheme = "Tokyo Night", mode = Mode.Light, {apps} }} }}'
+    )
+    assert wait_for(lambda: f"{set_} prefer-light" in read(calls)), read(calls)
+    assert read(desktop.dir / "color-scheme") == "'prefer-light'\n"
+    assert read(calls).count(set_) == 2, read(calls)
+    desktop.wait_for_log('preference="prefer-light"', count=1)

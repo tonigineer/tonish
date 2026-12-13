@@ -43,7 +43,7 @@ fn the_sidebar_holds_the_fourteen_areas_and_each_its_parts() {
 }
 
 /// Second, after Appearance, whose colours it takes to the other apps:
-/// in two groups, a switch for each app tonish colours, each on its own
+/// in three groups, a switch for each app tonish colours, each on its own
 /// one of `theme.apps` alone.
 #[test]
 fn the_app_colours_area_has_a_switch_per_app() {
@@ -62,6 +62,7 @@ fn the_app_colours_area_has_a_switch_per_app() {
     let want = [
         ("Desktop", vec!["GTK", "Qt", "Hyprland"]),
         ("Terminal", vec!["kitty", "btop", "cava", "yazi", "lazygit"]),
+        ("Programs", vec!["Vesktop", "Zed", "Zen"]),
     ];
     assert_eq!(groups, want);
     let shipped = Config::default();

@@ -41,6 +41,9 @@ pub struct AppColours {
     pub cava: bool,
     pub yazi: bool,
     pub lazygit: bool,
+    pub vesktop: bool,
+    pub zed: bool,
+    pub zen: bool,
 }
 
 /// Light or dark, or as the desktop prefers.

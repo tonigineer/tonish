@@ -109,7 +109,7 @@ mod tests {
 
     fn put_in(home: &Folder) -> (bool, bool) {
         let colours = colours("Nord");
-        let mut p = Put::new("hyprland", home.path(), &colours);
+        let mut p = Put::new("hyprland", home.path(), &colours, "sans-serif");
         put(&mut p);
         (p.wrote, p.edited)
     }
@@ -165,6 +165,25 @@ mod tests {
             "{classic}"
         );
         assert!(!home.path().join("hypr/tonish.lua").exists());
+    }
+
+    /// For the user's own config to set what follows light and dark, such
+    /// as GTK's preference, from the side tonish shows.
+    #[test]
+    fn hyprland_s_module_returns_the_side_shown_as_mode() {
+        let home = home("hypr-mode", &[("hyprland.lua", "")]);
+        for (shows_light, mode) in [(false, "dark"), (true, "light")] {
+            let colours = super::super::Colours {
+                shows_light,
+                ..colours("Nord")
+            };
+            let mut p = Put::new("hyprland", home.path(), &colours, "sans-serif");
+            put(&mut p);
+            let lua = read(&home, "tonish.lua");
+            let returned = lua.rsplit_once("return {").unwrap().1;
+            let line = format!("mode = \"{mode}\",");
+            assert!(returned.lines().any(|l| l.trim() == line), "{returned}");
+        }
     }
 
     /// Every role, by its name, as bare hex, for the user's own config to
