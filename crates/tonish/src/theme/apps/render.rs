@@ -1,8 +1,8 @@
 //! The templates: the subset of Noctalia's syntax, which is matugen's, that
 //! the apps' templates use, `{{colors.<role>.<side>.<form>}}` and
 //! `{{mode}}`, with spaces allowed inside the braces, and tonish's own
-//! `{{font.family}}` and `{{font.family.css}}`. Blocks and filters are left
-//! out, as no template here has one.
+//! `{{font.family}}` and `{{font.family.css}}`, and the form `decimal`.
+//! Blocks and filters are left out, as no template here has one.
 
 use std::fmt;
 
@@ -35,7 +35,8 @@ const START: usize = 40;
 
 /// `template` with each token replaced: a role's colour, of the side
 /// shown (`default`) or of the dark or the light side, as `hex`, `#rrggbb`,
-/// or `hex_stripped`, `rrggbb`; the side shown, `dark` or `light`, for
+/// `hex_stripped`, `rrggbb`, or `decimal`, `0xrrggbb` as a decimal integer,
+/// as LibreOffice writes a colour; the side shown, `dark` or `light`, for
 /// `mode`; and `family`, tonish's font, as the settings name it for
 /// `font.family`, and as CSS's `font-family` takes it for
 /// `font.family.css`.
@@ -86,6 +87,10 @@ fn value(token: &str, c: &Colours, family: &str) -> Option<String> {
     match form {
         "hex" => Some(format!("#{}", stripped(colour))),
         "hex_stripped" => Some(stripped(colour)),
+        "decimal" => {
+            let [r, g, b] = [colour.r, colour.g, colour.b].map(u32::from);
+            Some((r << 16 | g << 8 | b).to_string())
+        }
         _ => None,
     }
 }
@@ -150,6 +155,27 @@ mod tests {
         }
         assert_eq!(both(r"Tom's \ Font").1, r"'Tom\'s \\ Font'");
         assert_eq!(both("Two\nLines").1, r"'Two\a Lines'");
+    }
+
+    /// As an `xs:int` of LibreOffice's settings, `0xrrggbb` in decimal:
+    /// Rosé Pine's dark surface, `#191724`.
+    #[test]
+    fn decimal_fills_a_colour_as_libreoffice_writes_it() {
+        let c = colours("Rosé Pine");
+        assert_eq!(hex(&c, "surface"), "#191724");
+        let filled = fill("{{colors.surface.default.decimal}}", &c, FAMILY);
+        assert_eq!(filled, Ok("1644324".into()));
+        let white = fill(
+            "{{colors.on_primary.light.decimal}}",
+            &colours("Nord"),
+            FAMILY,
+        );
+        let light = Colours {
+            shows_light: true,
+            ..colours("Nord")
+        };
+        let want = u32::from_str_radix(&hex(&light, "on_primary")[1..], 16).unwrap();
+        assert_eq!(white, Ok(want.to_string()));
     }
 
     #[test]

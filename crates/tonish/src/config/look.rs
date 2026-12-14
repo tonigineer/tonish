@@ -40,10 +40,14 @@ pub struct AppColours {
     pub btop: bool,
     pub cava: bool,
     pub yazi: bool,
+    pub neovim: bool,
     pub lazygit: bool,
     pub vesktop: bool,
     pub zed: bool,
+    pub code: bool,
     pub zen: bool,
+    pub spicetify: bool,
+    pub libreoffice: bool,
 }
 
 /// Light or dark, or as the desktop prefers.

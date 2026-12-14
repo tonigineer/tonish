@@ -9,13 +9,18 @@
 
 mod btop;
 mod cava;
+mod code;
 mod edit;
 mod gtk;
 mod hyprland;
+mod kinds;
 mod kitty;
 mod lazygit;
+mod libreoffice;
+mod neovim;
 mod qt;
 mod render;
+mod spicetify;
 mod vesktop;
 mod write;
 mod yazi;
@@ -79,7 +84,11 @@ struct Target {
     reload: Option<fn() -> Result<(), String>>,
 }
 
-const APPS: [Target; 11] = [
+/// Code and Spicetify come last, as every app after each waits for its
+/// reload: Code's waits 1 s for Code to switch to its other theme, and
+/// Spicetify's may wait on the network for as long as 20 s, or a minute
+/// where it applies.
+const APPS: [Target; 15] = [
     gtk::APP,
     qt::APP,
     hyprland::APP,
@@ -87,10 +96,14 @@ const APPS: [Target; 11] = [
     btop::APP,
     cava::APP,
     yazi::APP,
+    neovim::APP,
     lazygit::APP,
     vesktop::APP,
     zed::APP,
     zen::APP,
+    code::APP,
+    libreoffice::APP,
+    spicetify::APP,
 ];
 
 /// The scheme's sides and the side shown, the font's family and the apps,
@@ -356,7 +369,22 @@ impl<'a> Put<'a> {
     /// `template` with the colours and the font filled in, or none, logged,
     /// where it doesn't fill.
     pub(super) fn render(&self, template: &str) -> Option<String> {
-        match render::fill(template, self.colours, self.family) {
+        self.fill(template, self.colours)
+    }
+
+    /// As [`Put::render`], in the light side where `light`, else in the
+    /// dark, whichever side tonish shows: `default` and `{{mode}}` fill as
+    /// that side's, for an app that takes a file for each side.
+    pub(super) fn render_side(&self, template: &str, light: bool) -> Option<String> {
+        let colours = Colours {
+            shows_light: light,
+            ..self.colours.clone()
+        };
+        self.fill(template, &colours)
+    }
+
+    fn fill(&self, template: &str, colours: &Colours) -> Option<String> {
+        match render::fill(template, colours, self.family) {
             Ok(text) => Some(text),
             Err(e) => {
                 warn!(app = self.app, "cannot fill an app's template: {e}");
@@ -371,7 +399,13 @@ impl<'a> Put<'a> {
         let Some(text) = self.render(template) else {
             return false;
         };
-        match write::write(path, &text) {
+        self.write(path, &text)
+    }
+
+    /// `text` into `path`, a file of tonish's own, as [`Put::file`] writes
+    /// a template it rendered. Returns whether the file holds it.
+    pub(super) fn write(&mut self, path: &Path, text: &str) -> bool {
+        match write::write(path, text) {
             Ok(wrote) => {
                 self.wrote |= wrote;
                 true
@@ -495,6 +529,15 @@ fn signal(program: &str, signal: &str) -> Result<(), String> {
     }
 }
 
+/// Whether a `program` runs, for an app whose config may be edited only
+/// while it is closed. A pgrep that can't run counts as none: the edit is
+/// then lost where one does run, and made again at a later write, where
+/// counted the other way it would never be made.
+fn runs(program: &str) -> bool {
+    children::output(Command::new("pgrep").args(["-x", program]))
+        .is_ok_and(|out| out.status.success())
+}
+
 /// Both sides of scheme `name` grown, the dark one shown, as the tests
 /// of every app fill their templates with.
 #[cfg(test)]
@@ -513,6 +556,17 @@ pub(super) fn hex(c: &Colours, role: &str) -> String {
     let side = if c.shows_light { &c.light } else { &c.dark };
     let c = side.get(role).unwrap_or_else(|| panic!("no {role}"));
     format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
+}
+
+/// `role` of scheme `name`'s light side where `light`, else of its dark,
+/// as `#rrggbb`, whichever side is shown, for the apps that take both.
+#[cfg(test)]
+pub(super) fn side_hex(name: &str, light: bool, role: &str) -> String {
+    let c = Colours {
+        shows_light: light,
+        ..colours(name)
+    };
+    hex(&c, role)
 }
 
 #[cfg(test)]
@@ -645,6 +699,33 @@ mod tests {
         assert_eq!(put.folders(&["~/.zen", "zen"]), [home.join(".zen")]);
     }
 
+    /// For an app that takes a file for each side, as Code and Zed do:
+    /// `default` and `{{mode}}` fill as the side named, and a side named in
+    /// the token stays that side.
+    #[test]
+    fn render_side_fills_the_side_named_whatever_is_shown() {
+        let root = Folder::new("app-colours-side");
+        let template = "{{mode}} {{colors.surface.default.hex}} {{colors.surface.dark.hex}}";
+        for shows_light in [false, true] {
+            let shown = Colours {
+                shows_light,
+                ..colours("Nord")
+            };
+            let put = Put::new("code", root.path(), &shown, "monospace");
+            for (light, mode) in [(false, "dark"), (true, "light")] {
+                let side = Colours {
+                    shows_light: light,
+                    ..colours("Nord")
+                };
+                let dark = hex(&colours("Nord"), "surface");
+                let want = format!("{mode} {} {dark}", hex(&side, "surface"));
+                assert_eq!(put.render_side(template, light), Some(want));
+            }
+            let mode = if shows_light { "light " } else { "dark " };
+            assert!(put.render(template).unwrap().starts_with(mode));
+        }
+    }
+
     /// Every template of every app fills with every role it names, so that
     /// each app writes its files, without a token left in them.
     #[test]
@@ -660,6 +741,15 @@ mod tests {
                 "[Profile0]\nPath=p\nIsRelative=1\n",
             ),
             ("home/.zen/p/prefs.js", ""),
+            (
+                "config/spicetify/config-xpui.ini",
+                "[Setting]\ncurrent_theme = Comfy\n",
+            ),
+            ("config/spicetify/Themes/Comfy/color.ini", "[Comfy]\n"),
+            (
+                "config/libreoffice/4/user/registrymodifications.xcu",
+                "<oor:items>\n</oor:items>\n",
+            ),
         ] {
             let path = root.path().join(file);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -675,7 +765,14 @@ mod tests {
         for app in &APPS {
             let mut put = Put::new(app.name, &config, &colours, "monospace");
             put.home = Some(&home);
-            (app.put)(&mut put);
+            // Code's put would run Code's own command line, which would
+            // install into the Code of the user who runs the tests, and
+            // LibreOffice's would wait while their LibreOffice runs.
+            match app.name {
+                "code" => code::put_with(&mut put, code::stand_in),
+                "libreoffice" => libreoffice::put_with(&mut put, || false),
+                _ => (app.put)(&mut put),
+            }
             assert!(put.wrote, "{} wrote nothing", app.name);
         }
         let mut folders = vec![root.path().to_owned()];

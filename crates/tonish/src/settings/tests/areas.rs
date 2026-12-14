@@ -61,8 +61,14 @@ fn the_app_colours_area_has_a_switch_per_app() {
         .collect();
     let want = [
         ("Desktop", vec!["GTK", "Qt", "Hyprland"]),
-        ("Terminal", vec!["kitty", "btop", "cava", "yazi", "lazygit"]),
-        ("Programs", vec!["Vesktop", "Zed", "Zen"]),
+        (
+            "Terminal",
+            vec!["kitty", "btop", "cava", "yazi", "Neovim", "lazygit"],
+        ),
+        (
+            "Programs",
+            vec!["Vesktop", "Zed", "Code", "Zen", "Spicetify", "LibreOffice"],
+        ),
     ];
     assert_eq!(groups, want);
     let shipped = Config::default();

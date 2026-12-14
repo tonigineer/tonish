@@ -105,7 +105,7 @@ pub(super) fn unset(text: &str, section: Option<&str>, key: &str, value: &str) -
 
 /// The value a line `key = value` sets, without its spaces, and without its
 /// quotes and what follows them, such as a comment, where it is quoted.
-fn value_of(line: &str) -> Option<&str> {
+pub(super) fn value_of(line: &str) -> Option<&str> {
     let value = line.split_once('=')?.1.trim();
     for quote in ['"', '\''] {
         if let Some(rest) = value.strip_prefix(quote) {

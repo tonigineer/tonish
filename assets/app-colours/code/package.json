@@ -1,0 +1,39 @@
+{
+  "name": "tonish",
+  "publisher": "tonish",
+  "displayName": "tonish",
+  "description": "tonish's colour scheme, plain and Modern, each in its dark side and its light side, which tonish writes at every change of it.",
+  "version": "1.2.0",
+  "engines": {
+    "vscode": "^1.70.0"
+  },
+  "categories": ["Themes"],
+  "contributes": {
+    "themes": [
+      {
+        "label": "tonish Dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/tonish-dark.json",
+        "_watch": true
+      },
+      {
+        "label": "tonish Light",
+        "uiTheme": "vs",
+        "path": "./themes/tonish-light.json",
+        "_watch": true
+      },
+      {
+        "label": "tonish Modern Dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/tonish-modern-dark.json",
+        "_watch": true
+      },
+      {
+        "label": "tonish Modern Light",
+        "uiTheme": "vs",
+        "path": "./themes/tonish-modern-light.json",
+        "_watch": true
+      }
+    ]
+  }
+}

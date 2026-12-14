@@ -12,13 +12,11 @@
 //! a restart anyway.
 
 use std::ops::Range;
-use std::process::Command;
 
 use serde_json::Value;
 use tracing::info;
 
 use super::{Put, Target};
-use crate::children;
 
 pub(super) const APP: Target = Target {
     name: "vesktop",
@@ -273,12 +271,8 @@ fn value_end(b: &[u8], i: usize) -> Option<usize> {
     }
 }
 
-/// Whether a Vesktop runs. A pgrep that can't run counts as none: the edit
-/// is then lost where one does run, and made again at a later write, where
-/// counted the other way it would never be made.
 fn running() -> bool {
-    children::output(Command::new("pgrep").args(["-x", "vesktop"]))
-        .is_ok_and(|out| out.status.success())
+    super::runs("vesktop")
 }
 
 #[cfg(test)]

@@ -136,10 +136,14 @@ fn the_shipped_settings_are_a_plain_bar_and_rounded_panels() {
                 btop: false,
                 cava: false,
                 yazi: false,
+                neovim: false,
                 lazygit: false,
                 vesktop: false,
                 zed: false,
+                code: false,
                 zen: false,
+                spicetify: false,
+                libreoffice: false,
             },
         },
         launcher: LauncherSettings {
@@ -639,7 +643,20 @@ fn the_shipped_file_sets_every_setting() {
     let theme = ["apps", "mode", "palette", "scheme", "wallpaper"];
     assert_eq!(keys(&shipped_theme), theme);
     let apps = [
-        "btop", "cava", "gtk", "hyprland", "kitty", "lazygit", "qt", "vesktop", "yazi", "zed",
+        "btop",
+        "cava",
+        "code",
+        "gtk",
+        "hyprland",
+        "kitty",
+        "lazygit",
+        "libreoffice",
+        "neovim",
+        "qt",
+        "spicetify",
+        "vesktop",
+        "yazi",
+        "zed",
         "zen",
     ];
     assert_eq!(keys(&shipped_theme.get("apps").unwrap()), apps);

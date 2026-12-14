@@ -71,6 +71,11 @@ pub(in crate::settings) const AREA: Area = Area {
                         "Writes the flavour tonish.yazi, which theme.toml picks once. A running yazi changes at once."
                     ),
                     app!(
+                        neovim,
+                        "Neovim",
+                        "Writes colors/tonish.lua; pick it with :colorscheme. Neovims showing it change at once."
+                    ),
+                    app!(
                         lazygit,
                         "lazygit",
                         "Writes its theme into config.yml, keeping the rest. lazygit takes it as it starts."
@@ -88,12 +93,27 @@ pub(in crate::settings) const AREA: Area = Area {
                     app!(
                         zed,
                         "Zed",
-                        "Writes themes/tonish.json; pick tonish in Zed's theme selector. Zed changes at once."
+                        "Writes tonish, Transparent and Modern, dark and light; name them in Zed's settings."
+                    ),
+                    app!(
+                        code,
+                        "Code",
+                        "Installs tonish and Modern, dark and light; name them in Code's settings."
                     ),
                     app!(
                         zen,
                         "Zen",
                         "Writes each profile's stylesheets. Light and dark switch at once, a new scheme at Zen's start."
+                    ),
+                    app!(
+                        spicetify,
+                        "Spicetify",
+                        "Writes the scheme tonish into the theme's color.ini; its extension shows a change at once."
+                    ),
+                    app!(
+                        libreoffice,
+                        "LibreOffice",
+                        "Writes its window colours as the scheme tonish, while closed. LibreOffice takes it as it starts."
                     ),
                 ],
             },
