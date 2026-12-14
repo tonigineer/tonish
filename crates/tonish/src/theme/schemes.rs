@@ -17,7 +17,9 @@ use crate::sync::lock;
 use crate::{desktop, xdg};
 
 /// The schemes tonish brings, as colour values alone, in the palette-file
-/// format the user's own palettes are read in.
+/// format the user's own palettes are read in. A hyphen in a key is a
+/// space in the scheme's name, which the settings match: `Tokyo-Night` is
+/// Tokyo Night.
 const BUNDLED: &str = include_str!("bundled.json");
 
 /// The built-in scheme's name, which the settings ship with.

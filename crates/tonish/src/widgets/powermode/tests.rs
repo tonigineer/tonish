@@ -369,8 +369,8 @@ fn a_refused_switch_springs_back_shakes_and_says_why_until_the_panel_closes() {
 }
 
 /// Whatever is the daemon's or the governor's, each line tonish writes
-/// there fits whole on the one line, in the tests' DejaVu Sans; the
-/// daemon's own words are cut short.
+/// there fits whole on the one line, in the sans-serif fontconfig gives
+/// the tests; the daemon's own words are cut short.
 #[test]
 fn the_header_s_line_fits_one_line() {
     let pinned = |games| {

@@ -10,7 +10,7 @@
 //! at a lightness of its own, the surfaces climb in steps toward the text,
 //! and every text role is made readable on its background, by WCAG 2's
 //! contrast. The terminal's colours that a palette leaves out are made the
-//! same way, from the hues in [`HUES`].
+//! same way, at hues of tonish's own.
 //!
 //! Outside the terminal, its colours have text twins, `text_…`, which the
 //! editors' code, the warnings and the changes take, and warning and

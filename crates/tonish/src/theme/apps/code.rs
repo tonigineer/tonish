@@ -23,16 +23,17 @@
 //! that a light theme on a dark base would take Code's dark defaults for
 //! every colour it leaves out (`colorThemeData.ts`).
 //!
-//! The themes are made from tables of Code's keys, one for every kind and
-//! side, rather than from templates, as a theme of Code's names some
-//! 300 colours: tonish Modern is the plain table with lists of its keys set
-//! to Modern's looks, so that a colour changed in the table changes in all
-//! four, and the syntax and the terminal look alike in both. Code has no
-//! transparent theme, as Zed has: its main window is always opaque, as only its
-//! auxiliary windows ask Electron for a transparent one
-//! (`auxiliaryWindowsMainService.ts` and `windows.ts`), so that a colour
-//! with an alpha would only blend into Code's own background, and such a
-//! theme could be no clearer than Modern, one colour without lines.
+//! The four themes are made from one table of Code's keys rather than from
+//! templates, as a theme of Code's names some 280 colours: each side fills
+//! the table with its own roles, and tonish Modern is the plain table with
+//! lists of its keys set to Modern's looks, so that a colour changed in the
+//! table changes in all four, and the syntax and the terminal look alike
+//! in both. Code has no transparent theme, as Zed has: its main window is
+//! always opaque, as only its auxiliary windows ask Electron for a
+//! transparent one (`auxiliaryWindowsMainService.ts` and `windows.ts`), so
+//! that a colour with an alpha would only blend into Code's own
+//! background, and such a theme could be no clearer than Modern, one colour
+//! without lines.
 
 use std::ffi::OsStr;
 use std::fs;

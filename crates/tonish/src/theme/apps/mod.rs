@@ -846,8 +846,10 @@ mod tests {
     }
 
     /// Every template is tonish's own, and none says it was adapted from
-    /// another's work or names a copyright or a licence. Zen's still names
-    /// Noctalia's stylesheet, whose overrides take its colours too.
+    /// another's work or names a copyright or a licence. Noctalia's name
+    /// alone may stand, as Zen's names Noctalia's stylesheet, whose
+    /// overrides take its colours too, so only its versions and its
+    /// project's name are looked for.
     #[test]
     fn no_template_names_a_source_it_was_adapted_from() {
         for (name, text) in shipped() {

@@ -1401,7 +1401,6 @@ mod tests {
         [c.r, c.g, c.b]
     }
 
-    /// A body of many words, many lines long.
     /// A body longer than six lines of the column in any font a machine
     /// has.
     fn long() -> String {

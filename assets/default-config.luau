@@ -86,7 +86,7 @@ local settings: Settings = {
     theme = {
         -- "Tonish", tonish's own, one it brings: "Ayu", "Catppuccin",
         -- "Dracula", "Eldritch", "Gruvbox", "Kanagawa", "Nord",
-        -- "Rosé Pine" or "Tokyo-Night", or a palette in Noctalia's format
+        -- "Rosé Pine" or "Tokyo Night", or a palette in Noctalia's format
         -- by its file's name, from ~/.config/noctalia/palettes or
         -- ~/.cache/noctalia/community-palettes. The settings' Appearance
         -- area shows them all, under Colours & Text. A name there is none
@@ -118,7 +118,7 @@ local settings: Settings = {
         -- with every change of them, a switch each. Most get them in a file of
         -- tonish's own, which the app's own config gets a line for, once: GTK 3
         -- and 4 an @import in gtk.css, Qt the colours picked in qt5ct and
-        -- qt6ct, Hyprland its borders and groups, from
+        -- qt6ct, Hyprland its borders, groups, background and shadow, from
         -- ~/.config/hypr/tonish.lua or tonish.conf, kitty an include, and btop,
         -- cava and yazi the theme picked. GTK also sets your desktop's light or
         -- dark preference (its color-scheme) to the side tonish shows, which

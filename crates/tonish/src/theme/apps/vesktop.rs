@@ -1,9 +1,9 @@
 //! Vesktop: its colours and tonish's font in the theme
 //! `themes/tonish.theme.css`, which sets Discord's own custom properties
-//! and which Vencord's `enabledThemes` lists first. A running Vesktop takes every change at
-//! once, as Vencord watches its themes' folder and reloads them all when a
-//! file in it changes (`watch(THEMES_DIR, …)` in Vencord's
-//! `src/main/ipcMain.ts`).
+//! and which Vencord's `enabledThemes` lists first. A running Vesktop
+//! takes every change at once, as Vencord watches its themes' folder and
+//! reloads them all when a file in it changes (`watch(THEMES_DIR, …)` in
+//! Vencord's `src/main/ipcMain.ts`).
 //!
 //! The theme is enabled, and disabled again once Vesktop is switched off,
 //! only while no Vesktop runs: Vencord reads its settings as it starts,

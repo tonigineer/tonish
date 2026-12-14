@@ -452,8 +452,8 @@ fn the_plots_have_the_window_drawn_only_while_they_are_in_sight() {
 
 /// The commit's pill on the Build block starts with tonish's own mark, 13
 /// pixels square at a scale of 1, in the text's ink: two commits on a line,
-/// each a ring, and a third off it, and nothing in its far corner, where
-/// GitHub's mark, a disc, was filled.
+/// each a ring, and a third off it, and nothing in its far corner, which
+/// GitHub's mark, a disc, would fill.
 #[test]
 fn the_board_draws_tonish_s_branch_mark_where_github_s_was() {
     let config = Config::default();

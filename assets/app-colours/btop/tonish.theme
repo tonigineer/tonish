@@ -2,9 +2,9 @@
 # change of it and has every running btop read again. It sets every key of
 # btop's own default theme. A meter or a graph runs from an accent's
 # container through the accent to its fixed colour, or to the error colour
-# where its far end is a warning: the CPU's, the memory used and the
-# temperature. Pick another theme in btop to stop, as tonish writes over
-# this file.
+# where its far end is a warning: the CPU's and the memory used, and the
+# temperature, which starts at the tertiary colour in place of a container.
+# Pick another theme in btop to stop, as tonish writes over this file.
 
 theme[main_bg]="{{colors.surface.default.hex}}"
 theme[main_fg]="{{colors.on_surface.default.hex}}"

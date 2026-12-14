@@ -6,7 +6,7 @@
 /// A kind of theme.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Kind {
-    /// The template's own colours.
+    /// The plain theme: Zed's template, or Code's table, as it is.
     Normal,
     /// For a compositor that blurs what is behind a window: its parts in
     /// one tint, and the popups nearly solid, to stay readable. Zed's
