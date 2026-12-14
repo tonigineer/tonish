@@ -10,6 +10,17 @@ use std::process::{Command, Stdio};
 /// light or dark preference.
 const INTERFACE: &str = "org.gnome.desktop.interface";
 
+/// The key of [`INTERFACE`] that holds the desktop's light or dark
+/// preference, which the settings portal hands apps.
+pub(crate) const COLOR_SCHEME: &str = "color-scheme";
+
+/// [`COLOR_SCHEME`]'s value that prefers the light side where `light`, else
+/// the one that prefers the dark side. Its third, `default`, prefers
+/// neither.
+pub(crate) fn color_scheme(light: bool) -> &'static str {
+    if light { "prefer-light" } else { "prefer-dark" }
+}
+
 /// The value of `key` in org.gnome.desktop.interface without its quotes,
 /// or none where it has none or gsettings is missing. Asked through
 /// gsettings, which reads it wherever the desktop keeps it, dconf or a

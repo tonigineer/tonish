@@ -5,6 +5,7 @@ mod app;
 mod bar;
 mod brightness;
 mod cards;
+mod colours;
 mod draw;
 mod gamemode;
 mod hold;

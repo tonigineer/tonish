@@ -60,7 +60,7 @@ pub(crate) struct Job {
 }
 
 /// An app tonish colours.
-struct App {
+struct Target {
     /// As the settings name it, under `theme.apps`.
     name: &'static str,
     on: fn(&AppColours) -> bool,
@@ -73,7 +73,7 @@ struct App {
     reload: Option<fn() -> Result<(), String>>,
 }
 
-const APPS: [App; 11] = [
+const APPS: [Target; 11] = [
     gtk::APP,
     qt::APP,
     hyprland::APP,
@@ -236,9 +236,9 @@ fn put_all(config: &Path, home: Option<&Path>, job: &Job) {
     }
 }
 
-/// Where `folder`, as [`App::folders`] names one, is: in home folder `home`
-/// for one that starts with `~/`, else in config home `config`. None for
-/// one in the home folder without one.
+/// Where `folder`, as [`Target::folders`] names one, is: in home folder
+/// `home` for one that starts with `~/`, else in config home `config`. None
+/// for one in the home folder without one.
 fn place(folder: &str, config: &Path, home: Option<&Path>) -> Option<PathBuf> {
     match folder.strip_prefix("~/") {
         Some(rest) => Some(home?.join(rest)),
@@ -316,7 +316,7 @@ impl<'a> Put<'a> {
         self.family
     }
 
-    /// The app's folders that are there, as [`App::folders`] names them.
+    /// The app's folders that are there, as [`Target::folders`] names them.
     pub(super) fn folders(&self, folders: &[&str]) -> Vec<PathBuf> {
         (folders.iter())
             .filter_map(|f| place(f, self.config, self.home))
@@ -325,15 +325,12 @@ impl<'a> Put<'a> {
     }
 
     /// `template` with the colours and the font filled in, or none, logged,
-    /// where it has a token nothing answers to.
+    /// where it doesn't fill.
     pub(super) fn render(&self, template: &str) -> Option<String> {
         match render::fill(template, self.colours, self.family) {
             Ok(text) => Some(text),
-            Err(unknown) => {
-                warn!(
-                    app = self.app,
-                    "an app's template has an unknown token: {unknown}"
-                );
+            Err(e) => {
+                warn!(app = self.app, "cannot fill an app's template: {e}");
                 None
             }
         }

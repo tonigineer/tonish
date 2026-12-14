@@ -26,10 +26,10 @@ use std::sync::Mutex;
 
 use tracing::info;
 
-use super::{App, Put, edit};
+use super::{Put, Target, edit};
 use crate::sync::lock;
 
-pub(super) const APP: App = App {
+pub(super) const APP: Target = Target {
     name: "zen",
     on: |a| a.zen,
     folders: &["~/.zen", "zen"],
@@ -55,7 +55,7 @@ fn put(p: &mut Put) {
 }
 
 /// As [`put`], with `roots` for the folders that hold Zen's profiles.
-pub(super) fn put_with(p: &mut Put, roots: &[PathBuf]) {
+fn put_with(p: &mut Put, roots: &[PathBuf]) {
     for profile in roots.iter().flat_map(|root| profiles(root)) {
         let prefs = fs::read_to_string(profile.join("prefs.js")).unwrap_or_default();
         note_theme(&profile, theme(&prefs));

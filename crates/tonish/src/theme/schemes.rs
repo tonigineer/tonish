@@ -431,7 +431,7 @@ pub fn dconf() -> Option<PathBuf> {
 /// apps and pleama take no preference as light, but every desktop test runs
 /// on a fresh desktop without one, which would turn tonish light.
 pub fn desktop_light() -> bool {
-    desktop::interface("color-scheme").is_some_and(|s| s == "prefer-light")
+    desktop::interface(desktop::COLOR_SCHEME).is_some_and(|s| s == desktop::color_scheme(true))
 }
 
 #[cfg(test)]

@@ -1,9 +1,9 @@
 //! Qt, through qt5ct and qt6ct: their colours in `colors/tonish.conf`,
 //! which each one's config picks. Qt apps read it as they start.
 
-use super::{App, Put, edit};
+use super::{Put, Target, edit};
 
-pub(super) const APP: App = App {
+pub(super) const APP: Target = Target {
     name: "qt",
     on: |a| a.qt,
     folders: &["qt5ct", "qt6ct"],

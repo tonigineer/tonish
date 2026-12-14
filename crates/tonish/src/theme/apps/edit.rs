@@ -48,13 +48,9 @@ pub(super) fn set(text: &str, section: Option<&str>, key: &str, line: &str) -> S
         if let Some(name) = heading(bare) {
             inside = section == Some(name);
             out.push_str(each);
-            if inside && !done {
-                // Where the section doesn't set the key, the line goes
-                // straight under its heading.
-                if !rest_sets(text, &out, key) {
-                    push_line(&mut out, line);
-                    done = true;
-                }
+            if inside && !done && !rest_sets(text, &out, key) {
+                push_line(&mut out, line);
+                done = true;
             }
             continue;
         }

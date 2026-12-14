@@ -5,10 +5,10 @@
 use std::process::Command;
 use std::time::Duration;
 
-use super::{App, Put, edit};
+use super::{Put, Target, edit};
 use crate::children;
 
-pub(super) const APP: App = App {
+pub(super) const APP: Target = Target {
     name: "yazi",
     on: |a| a.yazi,
     folders: &["yazi"],

@@ -12,10 +12,10 @@ use tracing::{debug, info};
 use super::{Content, Extra, Shell};
 use crate::about;
 use crate::hud;
-use crate::ipc::{self, ColoursAction, Message};
+use crate::ipc::{self, Message};
 use crate::liquid;
 use crate::restart::{self, Rebuild};
-use crate::theme::{apps, schemes};
+use crate::theme::schemes;
 use crate::widgets::{launcher, notifications, power, video};
 
 /// A touchpad's pixels to a notch of the wheel where they zoom a graph:
@@ -948,16 +948,7 @@ impl App for Shell {
                 reply(self.video_message(action, &what.join(" ")))
             }
             Some(Message::Settings { action }) => reply(self.settings_message(action)),
-            Some(Message::Colours {
-                action: ColoursAction::Apply,
-            }) => {
-                let apps = apps::apply_now();
-                reply(if apps.is_empty() {
-                    "no app is on".into()
-                } else {
-                    apps.join(", ")
-                })
-            }
+            Some(Message::Colours { action }) => reply(super::colours::colours_message(action)),
             None => reply(format!("error: unknown message {text:?}")),
         }
     }

@@ -2,14 +2,16 @@
 //! `themes/tonish.conf`, which `kitty.conf` includes, read again by every
 //! running kitty on SIGUSR1, the font too.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
-use tracing::debug;
+use tracing::{debug, warn};
 
-use super::{App, Put, edit};
+use super::{Put, Target, edit};
+use crate::sync::lock;
 use crate::{fonts, xdg};
 
-pub(super) const APP: App = App {
+pub(super) const APP: Target = Target {
     name: "kitty",
     on: |a| a.kitty,
     folders: &["kitty"],
@@ -37,11 +39,44 @@ fn put(p: &mut Put) {
 }
 
 /// As [`put`], with `system` for the system's config folders.
-pub(super) fn put_with(p: &mut Put, system: &[PathBuf]) {
+fn put_with(p: &mut Put, system: &[PathBuf]) {
+    let template = template(p.family(), fonts::monospaced);
+    if !p.file(&p.path("kitty/themes/tonish.conf"), &template) {
+        return;
+    }
+    let conf = p.path("kitty/kitty.conf");
+    // kitty reads the system's kitty.conf only while the user has none, so
+    // one made here would hide it (Noctalia's kitty `apply.sh`, v5.7.0).
+    let hidden = if conf.exists() {
+        None
+    } else {
+        (system.iter())
+            .map(|d| d.join("kitty/kitty.conf"))
+            .find(|f| f.is_file())
+    };
+    note_system(&conf, hidden.as_deref());
+    if hidden.is_none() {
+        p.edit(&conf, |text| Ok(include(text)));
+    }
+}
+
+/// tonish's theme for kitty, with tonish's font `family` where kitty takes
+/// it, as `monospaced`, which asks fontconfig, says.
+fn template(family: &str, monospaced: impl FnOnce(&str) -> Result<bool, String>) -> String {
+    // The template trims the family, so only a control character inside
+    // it reaches kitty's file.
+    if family.trim().contains(char::is_control) {
+        // kitty reads its config by lines, as Python's universal newlines
+        // split them, at a `\r` alone too (kitty 0.51's `conf/utils.py`), so
+        // a line's end in the name would start a setting of its own, and
+        // fontconfig, which falls back on another font for a name it doesn't
+        // know, may well find that one monospaced.
+        debug!(family = %family, "kitty keeps its own font, as tonish's has a line's end in it");
+        return TEMPLATE.to_owned();
+    }
     // kitty takes only a monospaced font, and falls back on another for one
     // that isn't, rather than keeping the one kitty.conf names.
-    let family = p.family();
-    let template = match fonts::monospaced(family) {
+    match monospaced(family) {
         Ok(true) => format!("{TEMPLATE}{FONT}"),
         Ok(false) => {
             debug!(family = %family, "kitty keeps its own font, as tonish's isn't monospaced");
@@ -51,34 +86,43 @@ pub(super) fn put_with(p: &mut Put, system: &[PathBuf]) {
             debug!(family = %family, "kitty keeps its own font: {e}");
             TEMPLATE.to_owned()
         }
-    };
-    if !p.file(&p.path("kitty/themes/tonish.conf"), &template) {
-        return;
     }
-    let system = (system.iter())
-        .map(|d| d.join("kitty/kitty.conf"))
-        .find(|f| f.is_file());
-    p.edit(&p.path("kitty/kitty.conf"), |text| include(text, system));
+}
+
+/// Warns that `system`, the system's kitty.conf, keeps tonish from making
+/// the user's, `conf`, once while it does, as the colours change many times
+/// meanwhile: none once it no longer does, so that it warns again where
+/// that comes back.
+fn note_system(conf: &Path, system: Option<&Path>) {
+    static NOTED: Mutex<Option<PathBuf>> = Mutex::new(None);
+    let first = first_notice(&mut lock(&NOTED), system);
+    if let Some(system) = system.filter(|_| first) {
+        warn!(
+            app = APP.name,
+            file = %conf.display(),
+            "cannot point an app's config at tonish's colours: a kitty.conf made here would hide {}: include tonish's colours there",
+            system.display()
+        );
+    }
+}
+
+/// Whether `now`, the system's kitty.conf that keeps tonish from making
+/// the user's, is one other than `noted`, the one warned about last, which
+/// it then becomes. None is never.
+fn first_notice(noted: &mut Option<PathBuf>, now: Option<&Path>) -> bool {
+    let first = now.is_some_and(|now| noted.as_deref() != Some(now));
+    *noted = now.map(Path::to_owned);
+    first
 }
 
 /// `kitty.conf` including tonish's colours: the include at its end, after
 /// those of other colours, which it wins over, and without a theme that
-/// `kitty +kitten themes` put in, which would win over it. A kitty.conf the
-/// user hasn't is made, unless the system has one, which kitty reads only
-/// while the user has none (Noctalia's kitty `apply.sh`, v5.7.0).
-fn include(text: Option<&str>, system: Option<PathBuf>) -> Result<Option<String>, String> {
-    let text = match (text, system) {
-        (Some(text), _) => text,
-        (None, Some(system)) => {
-            return Err(format!(
-                "a kitty.conf made here would hide {}: include tonish's colours there",
-                system.display()
-            ));
-        }
-        (None, None) => "",
-    };
+/// `kitty +kitten themes` put in, which would win over it; made where it
+/// is missing. None where it includes them already.
+fn include(text: Option<&str>) -> Option<String> {
+    let text = text.unwrap_or_default();
     if edit::has_line(text, INCLUDE) {
-        return Ok(None);
+        return None;
     }
     let mut kept = String::with_capacity(text.len());
     // The theme's lines, kept back until its end shows it is a block.
@@ -94,7 +138,7 @@ fn include(text: Option<&str>, system: Option<PathBuf>) -> Result<Option<String>
     // A start without its end is no block kitty wrote, and what follows it
     // is the user's.
     kept.push_str(&theme.unwrap_or_default());
-    Ok(Some(edit::append(&kept, INCLUDE)))
+    Some(edit::append(&kept, INCLUDE))
 }
 
 #[cfg(test)]
@@ -219,6 +263,42 @@ mod tests {
         let home = home("kitty-font-proportional", Some(""));
         put_in_font(&home, &[], "DejaVu Sans");
         assert_eq!(font_lines(&home), Vec::<String>::new());
+    }
+
+    /// kitty would read what follows the line's end as a setting of its
+    /// own, and fontconfig, which falls back on another font for a name it
+    /// doesn't know, may well call that one monospaced, so it isn't asked.
+    /// A line's end at either end of the name is trimmed off it.
+    #[test]
+    fn a_family_with_a_line_s_end_keeps_kitty_s_own_font() {
+        let asked = |_: &str| -> Result<bool, String> { panic!("fontconfig asked") };
+        for family in ["Mono\nfont_size 30", "Mono\r\nfont_size 30", "Mono\tMono"] {
+            assert_eq!(template(family, asked), TEMPLATE, "{family:?}");
+        }
+        let trimmed = template(" Mono \n", |_| Ok(true));
+        assert!(trimmed.ends_with(FONT), "{trimmed}");
+
+        let home = home("kitty-font-line", Some(""));
+        put_in_font(&home, &[], "DejaVu Sans Mono\nfont_size 30");
+        assert_eq!(font_lines(&home), Vec::<String>::new());
+        let theme = fs::read_to_string(home.path().join("kitty/themes/tonish.conf")).unwrap();
+        assert!(!theme.contains("font_size"), "{theme}");
+    }
+
+    /// The colours change many times while it lasts.
+    #[test]
+    fn the_system_s_kitty_conf_is_noted_once_while_it_lasts() {
+        let etc = Path::new("/etc/xdg/kitty/kitty.conf");
+        let usr = Path::new("/usr/local/etc/xdg/kitty/kitty.conf");
+        let mut noted = None;
+        assert!(first_notice(&mut noted, Some(etc)), "a new one");
+        assert!(!first_notice(&mut noted, Some(etc)), "the same again");
+        assert!(first_notice(&mut noted, Some(usr)), "another");
+        assert!(!first_notice(&mut noted, None), "none is never noted");
+        assert!(
+            first_notice(&mut noted, Some(usr)),
+            "again once it came back"
+        );
     }
 
     /// kitty reads the system's only while the user has none, so tonish

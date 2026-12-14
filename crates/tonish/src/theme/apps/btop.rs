@@ -1,9 +1,9 @@
 //! btop: its colours in `themes/tonish.theme`, which `btop.conf` picks,
 //! read again by every running btop on SIGUSR2.
 
-use super::{App, Put, edit};
+use super::{Put, Target, edit};
 
-pub(super) const APP: App = App {
+pub(super) const APP: Target = Target {
     name: "btop",
     on: |a| a.btop,
     folders: &["btop"],

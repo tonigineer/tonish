@@ -3,9 +3,9 @@
 //! change, and leaves the rest of the file as it is. lazygit reads it as it
 //! starts.
 
-use super::{App, Put};
+use super::{Put, Target};
 
-pub(super) const APP: App = App {
+pub(super) const APP: Target = Target {
     name: "lazygit",
     on: |a| a.lazygit,
     folders: &["lazygit"],
