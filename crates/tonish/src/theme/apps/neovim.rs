@@ -3,9 +3,9 @@
 //! its server's socket. Neovim's config is left alone, as the user's choice
 //! of scheme is theirs: they pick tonish's with `:colorscheme tonish`.
 //!
-//! The scheme is of the side the desktop shows, rather than one for each
-//! of Neovim's 'background', so that the one scheme picked follows tonish's
-//! light and dark, as Zed's themes do.
+//! The scheme is of the side tonish shows, rather than one for each of
+//! Neovim's 'background', so that the one scheme picked follows tonish's
+//! light and dark.
 
 use std::fs;
 use std::io::ErrorKind;

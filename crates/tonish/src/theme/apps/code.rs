@@ -248,6 +248,8 @@ fn installed(extensions: &Path) -> Result<Option<Installed>, String> {
     }))
 }
 
+// ── The themes ───────────────────────────────────────────────────────────────
+
 /// Every theme file, by name, each rendered in its own side, with a first
 /// line naming the side tonish shows: a change of it alone leaves both
 /// sides' colours as they were, which would write nothing, where Code needs
@@ -339,6 +341,8 @@ fn uncommented(text: &str) -> &str {
     rest
 }
 
+// ── Packing the extension ────────────────────────────────────────────────────
+
 /// The signatures of a zip's local header, central directory header and
 /// end record, as PKWARE's APPNOTE.TXT 6.3.10 gives them (4.3.7, 4.3.12 and
 /// 4.3.16), which also gives the order of the fields.
@@ -415,6 +419,8 @@ fn vsix(files: &[(&str, &[u8])]) -> Vec<u8> {
     zip
 }
 
+// ── Code's command line ──────────────────────────────────────────────────────
+
 /// Code's command line installs `vsix` into `extensions`, the folder of
 /// Code's extensions, again where it is there already. The command line
 /// takes only a file whose name ends in `.vsix` (`cliProcessMain.ts`),
@@ -482,6 +488,8 @@ fn last_line(output: &[u8]) -> Option<String> {
     last.map(str::to_owned)
 }
 
+// ── Following a switch of side ───────────────────────────────────────────────
+
 /// Code switches to its other theme as the desktop's light or dark
 /// changes, which GTK's put set earlier in this job, and may do so after
 /// `put` wrote, to a theme it loaded before in that window, which it
@@ -503,6 +511,8 @@ fn reload() -> Result<(), String> {
     }
     Ok(())
 }
+
+// ── A stand-in for the tests ─────────────────────────────────────────────────
 
 /// A stand-in for Code's command line, for the tests, which must never run
 /// Code's own: it installs `vsix` into `extensions` as Code's did when

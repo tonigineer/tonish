@@ -7,11 +7,11 @@
 //! Each stylesheet holds both sides of the scheme, under
 //! `prefers-color-scheme`, which follows the desktop's light or dark
 //! preference at once, and so tonish's side, which GTK's switch,
-//! `theme.apps.gtk`, sets there.
-//! It does so only while Zen's theme is its default, "System theme — auto":
-//! any other theme holds Zen and the websites on the theme's own side
-//! (`browser.theme.toolbar-theme` and `content-theme`, which
-//! `LightweightThemeConsumer.sys.mjs` sets from the theme, in Zen 1.26b).
+//! `theme.apps.gtk`, sets there. It does so only while Zen's theme is its
+//! default, "System theme — auto": any other theme holds Zen and the
+//! websites on the theme's own side (`browser.theme.toolbar-theme` and
+//! `content-theme`, which `LightweightThemeConsumer.sys.mjs` sets from the
+//! theme, in Zen 1.26b).
 //!
 //! The stylesheets are kept in the profile, beside the files that import
 //! them, rather than in a cache, as Noctalia kept its: a cleared cache

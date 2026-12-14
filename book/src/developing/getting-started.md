@@ -48,7 +48,7 @@
 | `crates/renderer` | Shapes, scenes, the CPU rasteriser, the OpenGL ES backend with its shaders in `gpu/`, PNG snapshots, and the benchmarks in `benches/`. It knows nothing of Wayland. |
 | `crates/engine` | The Wayland side: the `App` trait, monitors, layer surfaces, the app's window, the event loop, the socket, file watching, and EGL with the GPU's thread in `gles.rs`. |
 | `crates/tonish` | The shell: panels, the widgets in `widgets/`, such as the clock, the traffic, the system, the GPU and the launcher, the colour schemes and the other apps' colours in `theme/`, settings, the settings' own window in `settings/`, the command line, messages, logging. Its `build.rs` stamps the build with its commit and time, for the settings' About area. |
-| `assets/app-colours/` | The templates of the [other apps' colours](../using/app-colours.md), a folder for each app, compiled into tonish, with the MIT licences of Noctalia and of Midnight, which some of them are adapted from. |
+| `assets/app-colours/` | The templates of the [other apps' colours](../using/app-colours.md), a folder for each app, compiled into tonish, with the MIT licences of Noctalia, of Midnight and of Code - OSS, which some of them are adapted from. |
 | `assets/default-config.luau` | The default settings, compiled into tonish and written on its first start. |
 | `assets/icons/` | The [icon sets](../using/settings.md#icons) tonish can draw in place of its own, one folder each, with its licence, compiled into tonish; `README.md` names where each came from, and `fetch.py` copies a drawing in. |
 | `assets/tonish.d.luau` | The settings' types for luau-lsp, compiled into tonish and written beside the settings. |

@@ -84,10 +84,12 @@ struct Target {
     reload: Option<fn() -> Result<(), String>>,
 }
 
-/// Code and Spicetify come last, as every app after each waits for its
-/// reload: Code's waits 1 s for Code to switch to its other theme, and
-/// Spicetify's may wait on the network for as long as 20 s, or a minute
-/// where it applies.
+/// Code and Spicetify come after every other app that shows a change at
+/// once, as each app waits for the reloads of those before it: Code's waits
+/// 1 s for Code to switch to its other theme, and Spicetify's may wait on
+/// the network for as long as 20 s, or a minute where it applies.
+/// LibreOffice sits between them, as it takes its colours only as it
+/// starts, and so loses nothing by the wait.
 const APPS: [Target; 15] = [
     gtk::APP,
     qt::APP,

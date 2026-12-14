@@ -24,10 +24,10 @@ pub(super) fn write(path: &Path, text: &str) -> io::Result<bool> {
     replace(&path, text.as_bytes()).map(|()| true)
 }
 
-/// `path`'s own bytes written back through a rename, as [`write`] would
-/// write new ones, for an app that watches the file and reads it at each
-/// rename over it, where the app needs to read it again though it holds
-/// the same.
+/// `path`'s own bytes written back through a rename, as
+/// [`write`](fn@write) would write new ones, for an app that watches the
+/// file and reads it at each rename over it, where the app needs to read it
+/// again though it holds the same.
 pub(super) fn again(path: &Path) -> io::Result<()> {
     let path = resolved(path)?;
     let bytes = fs::read(&path)?;

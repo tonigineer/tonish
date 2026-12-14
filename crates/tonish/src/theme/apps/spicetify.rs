@@ -251,6 +251,8 @@ fn relisted(text: &str, list: &str) -> String {
     out
 }
 
+// ── The colour scheme's section ──────────────────────────────────────────────
+
 /// Where section `name` is in `lines`: its heading, and the line after its
 /// last that isn't blank, which leaves the blank lines that part it from
 /// the next section outside.
@@ -307,6 +309,8 @@ fn without_section(text: &str, name: &str) -> Option<String> {
     }
     Some(lines[..start].concat() + &lines[end..].concat())
 }
+
+// ── Applying and refreshing ──────────────────────────────────────────────────
 
 /// spicetify writes the colours into Spotify's own files, and leaves a
 /// running Spotify as it is: refresh never restarts it, and `-n` keeps

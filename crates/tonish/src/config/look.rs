@@ -28,8 +28,8 @@ pub struct ThemeSetting {
 }
 
 /// Which of the other apps tonish writes the scheme's colours into, and
-/// keeps in step with it. Switched off, an app keeps the files and the
-/// line tonish gave it, which only stop changing.
+/// keeps in step with it. Switched off, an app loses the files and the
+/// line tonish gave it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AppColours {
