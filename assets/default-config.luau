@@ -84,9 +84,9 @@ local settings: Settings = {
 
     -- The colours of the bar, the panels and the frame.
     theme = {
-        -- "Tonish", tonish's own, one of Noctalia's: "Ayu", "Catppuccin",
-        -- "Dracula", "Eldritch", "Gruvbox", "Kanagawa", "Noctalia", "Nord",
-        -- "Rosé Pine" or "Tokyo Night", or a palette in Noctalia's format
+        -- "Tonish", tonish's own, one it brings: "Ayu", "Catppuccin",
+        -- "Dracula", "Eldritch", "Gruvbox", "Kanagawa", "Nord",
+        -- "Rosé Pine" or "Tokyo-Night", or a palette in Noctalia's format
         -- by its file's name, from ~/.config/noctalia/palettes or
         -- ~/.cache/noctalia/community-palettes. The settings' Appearance
         -- area shows them all, under Colours & Text. A name there is none
@@ -124,10 +124,10 @@ local settings: Settings = {
         -- dark preference (its color-scheme) to the side tonish shows, which
         -- GTK 4 apps, the browsers, Zed and Code follow. lazygit gets its theme
         -- in config.yml, which tonish writes over. Vesktop gets the theme
-        -- tonish.theme.css, Midnight in these colours, which tonish enables in
-        -- its settings while Vesktop is closed, and Zen two stylesheets in each
-        -- profile's chrome folder, which userChrome.css and userContent.css
-        -- import, in place of Noctalia's.
+        -- tonish.theme.css, Discord in these colours and tonish's font, which
+        -- tonish enables in its settings while Vesktop is closed, and Zen two
+        -- stylesheets in each profile's chrome folder, which userChrome.css and
+        -- userContent.css import, in place of Noctalia's.
         --
         -- Neovim, Zed and Code get colours of tonish's that you pick yourself,
         -- as tonish leaves their settings alone. Neovim gets the colour scheme

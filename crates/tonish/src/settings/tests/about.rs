@@ -449,3 +449,40 @@ fn the_plots_have_the_window_drawn_only_while_they_are_in_sight() {
     drawn_at(&mut s, Instant::now());
     assert!(!s.sliding());
 }
+
+/// The commit's pill on the Build block starts with tonish's own mark, 13
+/// pixels square at a scale of 1, in the text's ink: two commits on a line,
+/// each a ring, and a third off it, and nothing in its far corner, where
+/// GitHub's mark, a disc, was filled.
+#[test]
+fn the_board_draws_tonish_s_branch_mark_where_github_s_was() {
+    let config = Config::default();
+    let mut s = Settings::default();
+    let p = show(&mut s, "about.build");
+    let (scene, _) = drawn_in(&mut s, size(), &config, &none(), IconSet::Solar);
+    let [g0, g1] = p.group;
+    let marks: Vec<_> = (scene.shapes.iter())
+        .filter_map(|shape| shape.pixels())
+        .filter(|px| px.size == (13, 13))
+        .filter(|px| {
+            let (x, y) = (px.origin.0 as f32, px.origin.1 as f32);
+            (g0.x..g1.x).contains(&x) && (p.top()..p.top() + p.height).contains(&y)
+        })
+        .collect();
+    assert_eq!(marks.len(), 1, "one mark in the block");
+    let alpha = |x: usize, y: usize| marks[0].rgba[(y * 13 + x) * 4 + 3];
+    let rgb = |x: usize, y: usize| &marks[0].rgba[(y * 13 + x) * 4..][..3];
+    // The view's 16 units are 13 pixels: the line runs down x = 4, the
+    // second commit's ring is around (4, 13), and the corner at (13, 13)
+    // is empty.
+    let line = alpha(3, 6);
+    assert!(line > 150, "the line at {line}");
+    let ink = Theme::builtin().on_surface;
+    let drawn = rgb(3, 6);
+    for (got, want) in drawn.iter().zip([ink.r, ink.g, ink.b]) {
+        assert!(got.abs_diff(want) <= 2, "{drawn:?} for {ink:?}");
+    }
+    let ring = alpha(3, 10);
+    assert!(ring < line / 2, "the commit's middle at {ring}");
+    assert_eq!(alpha(10, 11), 0, "the corner");
+}

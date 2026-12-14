@@ -571,6 +571,20 @@ pub(super) fn side_hex(name: &str, light: bool, role: &str) -> String {
     hex(&c, role)
 }
 
+/// skwd-wall's light side shown, a palette of the user's whose terminal
+/// colours are a dark terminal's, too faint as text on its surface, for
+/// the tests of the apps that colour text from them, and tonish's own dark
+/// side.
+#[cfg(test)]
+pub(super) fn faint() -> Colours {
+    let tonish = super::schemes::named(super::schemes::TONISH);
+    Colours {
+        dark: roles::expand(&tonish.dark, true),
+        light: roles::expand(&roles::faint_terminal(), false),
+        shows_light: true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -786,6 +800,82 @@ mod tests {
                     let text = fs::read_to_string(&path).unwrap();
                     assert!(!text.contains("{{"), "{}", path.display());
                 }
+            }
+        }
+    }
+
+    /// Every file in `assets/app-colours`, by its path there, with its
+    /// text: the templates, and the lists the tests read.
+    fn shipped() -> Vec<(String, String)> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/app-colours");
+        let mut files = Vec::new();
+        let mut folders = vec![root.clone()];
+        while let Some(folder) = folders.pop() {
+            for path in fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()) {
+                if path.is_dir() {
+                    folders.push(path);
+                } else {
+                    let name = path.strip_prefix(&root).unwrap().display().to_string();
+                    files.push((name, fs::read_to_string(&path).unwrap()));
+                }
+            }
+        }
+        assert!(files.len() >= 20, "{}", files.len());
+        files
+    }
+
+    /// With either side of every scheme tonish has on every machine shown,
+    /// so that no template names a role or a form some scheme lacks.
+    #[test]
+    fn every_template_fills_every_token_it_names() {
+        let files = shipped();
+        for scheme in super::super::schemes::read_in(&[]) {
+            for shows_light in [false, true] {
+                let c = Colours {
+                    dark: roles::expand(&scheme.dark, true),
+                    light: roles::expand(&scheme.light, false),
+                    shows_light,
+                };
+                for (name, text) in &files {
+                    if let Err(e) = render::fill(text, &c, "monospace") {
+                        panic!("{name} in {}: {e}", scheme.name);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Every template is tonish's own, and none says it was adapted from
+    /// another's work or names a copyright or a licence. Zen's still names
+    /// Noctalia's stylesheet, whose overrides take its colours too.
+    #[test]
+    fn no_template_names_a_source_it_was_adapted_from() {
+        for (name, text) in shipped() {
+            let text = text.to_lowercase();
+            for word in [
+                "adapted from",
+                "copyright",
+                "©",
+                "licence",
+                "license",
+                "noctalia v",
+                "noctalia-dev",
+                "refact0r",
+                "microsoft",
+            ] {
+                assert!(!text.contains(word), "{name} names {word:?}");
+            }
+        }
+    }
+
+    /// The templates are tonish's own, so no notice of another's work
+    /// comes with them.
+    #[test]
+    fn no_licence_file_is_left_in_the_app_colours() {
+        for (name, _) in shipped() {
+            let name = name.to_lowercase();
+            for word in ["licen", "copying", "notice"] {
+                assert!(!name.contains(word), "{name}");
             }
         }
     }

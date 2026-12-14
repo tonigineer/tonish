@@ -145,4 +145,27 @@ mod tests {
         let theirs = "[Appearance]\ncolor_scheme_path=/home/me/mine.conf\ncustom_palette=true\n";
         assert_eq!(unpick(theirs, &scheme.display().to_string()), None);
     }
+
+    /// qt5ct and qt6ct read a group only with every colour of QPalette's
+    /// ColorRole, from WindowText to PlaceholderText.
+    #[test]
+    fn qt_s_scheme_has_twenty_one_colours_in_each_group() {
+        let folder = Folder::new("qt-groups");
+        let colours = colours("Nord");
+        let text = Put::new("qt", folder.path(), &colours, "sans-serif").render(TEMPLATE);
+        let text = text.unwrap();
+        for group in ["active_colors", "disabled_colors", "inactive_colors"] {
+            let line = (text.lines())
+                .find_map(|l| l.strip_prefix(&format!("{group}=")))
+                .unwrap_or_else(|| panic!("no {group}"));
+            let colours: Vec<_> = line.split(", ").collect();
+            assert_eq!(colours.len(), 21, "{group}");
+            for colour in colours {
+                assert!(
+                    crate::config::parse_color(colour).is_some(),
+                    "{group}: {colour}"
+                );
+            }
+        }
+    }
 }

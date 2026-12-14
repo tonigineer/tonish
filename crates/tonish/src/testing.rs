@@ -14,6 +14,11 @@ use crate::icons::symbols::Symbols;
 use crate::theme::Theme;
 use crate::widgets::{Align, Pen};
 
+/// How far past the end of its advance a text's coverage may reach, in
+/// logical pixels at a scale of 1: its whole pixels and its last glyph's
+/// overhang, which differ with the fonts the machine has.
+pub(crate) const OVERHANG: f32 = 2.0;
+
 /// A folder of one test's own under the system's temp dir, so that tests
 /// running in parallel never share one, which goes when the test ends,
 /// failed too.

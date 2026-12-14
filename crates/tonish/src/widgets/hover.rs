@@ -1412,6 +1412,13 @@ mod tests {
         (PAD.0 * EM, width - PAD.0 * EM)
     }
 
+    /// Whether a text's box ends at `x` where its advance ends at `end`:
+    /// short of it by its last glyph's side bearing, or past it by as much
+    /// as its [`OVERHANG`](crate::testing::OVERHANG).
+    fn ends_at(x: f32, end: f32) -> bool {
+        (end - 1.0..=end + crate::testing::OVERHANG).contains(&x)
+    }
+
     /// Each label faint and each value in the text's colour, with a faint
     /// dot between two figures, left to right on one line, every mark in
     /// its tone, and a figure without a mark starting at its label.
@@ -1524,8 +1531,8 @@ mod tests {
         };
         let (start, end) = ends(sized(&h).0);
         assert!((title[0].x - start).abs() <= 1.0, "{title:?}");
-        assert!((aside[1].x - end).abs() <= 1.0, "{aside:?} to {end}");
-        assert!((figure[1].x - end).abs() <= 1.0, "{figure:?} to {end}");
+        assert!(ends_at(aside[1].x, end), "{aside:?} to {end}");
+        assert!(ends_at(figure[1].x, end), "{figure:?} to {end}");
         assert!(title[1].x < aside[0].x);
         assert!(title[1].y - title[0].y > aside[1].y - aside[0].y);
         assert!(label[0].y > title[1].y, "the rows under the heading");
@@ -1646,7 +1653,8 @@ mod tests {
         for t in [low, mean, high] {
             assert!(t[0].y > foot, "{t:?} under {foot}");
         }
-        assert!((low[0].x - start).abs() <= 1.0 && (high[1].x - end).abs() <= 1.0);
+        assert!((low[0].x - start).abs() <= 1.0, "{low:?} from {start}");
+        assert!(ends_at(high[1].x, end), "{high:?} to {end}");
         let middle = (mean[0].x + mean[1].x) / 2.0;
         assert!((middle - width / 2.0).abs() <= 1.0, "{mean:?} in {width}");
         let with = MINUTE.1 + UNDER_MINUTE + SMALL + LINE.1;
@@ -1819,7 +1827,8 @@ mod tests {
             panic!("the peaks");
         };
         assert!(first[0].y > highest && second[0].y > highest);
-        assert!((first[0].x - start).abs() <= 1.0 && (second[1].x - end).abs() <= 1.0);
+        assert!((first[0].x - start).abs() <= 1.0, "{first:?} from {start}");
+        assert!(ends_at(second[1].x, end), "{second:?} to {end}");
     }
 
     /// December 2026, which starts on a Tuesday: under the weekdays, its

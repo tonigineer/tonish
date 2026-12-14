@@ -93,11 +93,38 @@ fn sockets(run: &Path) -> Vec<PathBuf> {
     sockets
 }
 
+/// The roles of the template's colours, by their names in its table `c`.
+#[cfg(test)]
+fn table() -> Vec<(&'static str, &'static str)> {
+    (TEMPLATE.lines())
+        .filter_map(|line| {
+            let (name, rest) = line.split_once('=')?;
+            let role = rest.trim().strip_prefix("\"{{colors.")?;
+            Some((name.trim(), role.split_once('.')?.0))
+        })
+        .collect()
+}
+
+/// The role the template gives highlight group `group`, as `["@variable"]`
+/// for one with an `@`, in `field`, such as `fg`; none where it gives none.
+#[cfg(test)]
+pub(super) fn group_role(group: &str, field: &str) -> Option<&'static str> {
+    let line = (TEMPLATE.lines()).find(|l| {
+        l.split_once("= {")
+            .is_some_and(|(name, _)| name.trim() == group)
+    })?;
+    let (_, after) = line.split_once(&format!("{field} = c."))?;
+    let name = after.split([',', ' ', '}']).next()?;
+    let role = table().into_iter().find(|(n, _)| *n == name);
+    Some(role.unwrap_or_else(|| panic!("no c.{name}")).1)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::super::{Colours, colours, hex};
+    use super::super::{Colours, colours, faint, hex};
     use super::*;
     use crate::testing::Folder;
+    use crate::theme::roles::contrast;
 
     /// `put` into `home`'s config home, with the light side shown where
     /// `shows_light`: whether it wrote.
@@ -230,5 +257,64 @@ mod tests {
         let report = fs::read_to_string(&out).unwrap();
         let want = format!("tonish\ndark\n{}\n\n", hex(&colours, "surface"));
         assert_eq!(report, want);
+    }
+
+    /// In skwd-wall's light side, whose terminal's yellow and cyan read at
+    /// 1.2:1 on its surface, the code, the changes and the warnings read on
+    /// Normal's background, and the diagnostics' underlines take their
+    /// groups' colours. Neovim's terminal keeps the scheme's own colours.
+    #[test]
+    fn neovim_s_code_and_warnings_read_on_its_background() {
+        let roles = faint().light;
+        let colour = |role: &str| roles.get(role).unwrap_or_else(|| panic!("no {role}"));
+        let behind = colour(group_role("Normal", "bg").unwrap());
+        let groups = [
+            "Comment",
+            "String",
+            "Character",
+            "Constant",
+            "Number",
+            "Boolean",
+            "Identifier",
+            "Function",
+            "Statement",
+            "Keyword",
+            "Operator",
+            "PreProc",
+            "Type",
+            "Special",
+            "Delimiter",
+            "[\"@variable\"]",
+            "Added",
+            "Changed",
+            "Removed",
+            "WarningMsg",
+            "DiagnosticWarn",
+            "DiagnosticOk",
+        ];
+        for group in groups {
+            let role = group_role(group, "fg").unwrap_or_else(|| panic!("{group}"));
+            let ratio = contrast(colour(role), behind);
+            assert!(ratio >= 4.5, "{group} in {role} at {ratio:.2}");
+        }
+        for kind in ["Error", "Warn", "Info", "Hint", "Ok"] {
+            let underline = group_role(&format!("DiagnosticUnderline{kind}"), "sp");
+            assert_eq!(
+                underline,
+                group_role(&format!("Diagnostic{kind}"), "fg"),
+                "{kind}"
+            );
+        }
+        assert_eq!(group_role("WarningMsg", "fg"), Some("text_normal_yellow"));
+        let start = TEMPLATE.find("ipairs({").unwrap();
+        let list = &TEMPLATE[start..start + TEMPLATE[start..].find("})").unwrap()];
+        let named: Vec<_> = (list.split("c.").skip(1))
+            .map(|n| n.split([',', ' ', '\n']).next().unwrap())
+            .map(|n| table().into_iter().find(|(name, _)| *name == n).unwrap().1)
+            .collect();
+        let terminal: Vec<_> = (["normal", "bright"].iter())
+            .flat_map(|b| crate::theme::schemes::ANSI.map(|c| format!("terminal_{b}_{c}")))
+            .collect();
+        assert_eq!(named, terminal);
     }
 }

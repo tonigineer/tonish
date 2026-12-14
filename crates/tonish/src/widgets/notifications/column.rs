@@ -1402,8 +1402,10 @@ mod tests {
     }
 
     /// A body of many words, many lines long.
+    /// A body longer than six lines of the column in any font a machine
+    /// has.
     fn long() -> String {
-        "words that run on ".repeat(20)
+        "words that run on ".repeat(40)
     }
 
     /// The head's row, the summary's, and the body in two lines, the last

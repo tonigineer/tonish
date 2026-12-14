@@ -1,20 +1,20 @@
 //! A side of a scheme grown into every colour role the other apps'
-//! templates name, as Noctalia grows a fixed palette: the Material roles,
-//! such as `primary_container` and `surface_container_high`, `hover`, and
-//! the terminal's.
+//! templates name: Material's names, such as `primary_container` and
+//! `surface_container_high`, which every template takes, `hover`, and the
+//! terminal's.
 //!
-//! Ported from Noctalia v5.7.0 (`expandFixedPaletteMode` and
-//! `synthesizeTerminalPaletteTokens` in `src/theme/fixed_palette.cpp`, the
-//! contrast in `src/theme/contrast.cpp` and the HSL in
-//! `src/theme/color.cpp`), which is under the MIT licence:
+//! tonish makes them by rules of its own, in OKLCH, where a step in
+//! lightness looks the same size in every hue. The palette's own colours
+//! pass through as they are; the rest are made from them: a container
+//! mixes its accent into the surface, a fixed colour sets the accent's hue
+//! at a lightness of its own, the surfaces climb in steps toward the text,
+//! and every text role is made readable on its background, by WCAG 2's
+//! contrast. The terminal's colours that a palette leaves out are made the
+//! same way, from the hues in [`HUES`].
 //!
-//! Copyright (c) 2026 Noctalia Authors
-//!
-//! Its permission notice is in `assets/app-colours/LICENSE-noctalia`.
-//!
-//! The terminal's colours that a palette leaves out follow rules of
-//! tonish's own, in HSL, where Noctalia's work in HCT, whose port would cost
-//! more than these few colours are worth.
+//! Outside the terminal, its colours have text twins, `text_…`, which the
+//! editors' code, the warnings and the changes take, and warning and
+//! success have roles of their own, in the terminal's yellow and green.
 
 use std::collections::BTreeMap;
 
@@ -71,19 +71,93 @@ const DIRECT: [&str; 6] = [
     "terminal_selection_bg",
 ];
 
+/// Each terminal colour and its text twin, the colour as the other apps'
+/// text takes it.
+const TEXT_TWINS: [(&str, &str); 17] = [
+    ("terminal_foreground", "text_foreground"),
+    ("terminal_normal_black", "text_normal_black"),
+    ("terminal_normal_red", "text_normal_red"),
+    ("terminal_normal_green", "text_normal_green"),
+    ("terminal_normal_yellow", "text_normal_yellow"),
+    ("terminal_normal_blue", "text_normal_blue"),
+    ("terminal_normal_magenta", "text_normal_magenta"),
+    ("terminal_normal_cyan", "text_normal_cyan"),
+    ("terminal_normal_white", "text_normal_white"),
+    ("terminal_bright_black", "text_bright_black"),
+    ("terminal_bright_red", "text_bright_red"),
+    ("terminal_bright_green", "text_bright_green"),
+    ("terminal_bright_yellow", "text_bright_yellow"),
+    ("terminal_bright_blue", "text_bright_blue"),
+    ("terminal_bright_magenta", "text_bright_magenta"),
+    ("terminal_bright_cyan", "text_bright_cyan"),
+    ("terminal_bright_white", "text_bright_white"),
+];
+
+/// Each accent's roles: itself, its text, its container and the text on
+/// that, its fixed colour and its dimmer one, and the text on each.
+const ACCENTS: [[&str; 8]; 3] = [
+    [
+        "primary",
+        "on_primary",
+        "primary_container",
+        "on_primary_container",
+        "primary_fixed",
+        "primary_fixed_dim",
+        "on_primary_fixed",
+        "on_primary_fixed_variant",
+    ],
+    [
+        "secondary",
+        "on_secondary",
+        "secondary_container",
+        "on_secondary_container",
+        "secondary_fixed",
+        "secondary_fixed_dim",
+        "on_secondary_fixed",
+        "on_secondary_fixed_variant",
+    ],
+    [
+        "tertiary",
+        "on_tertiary",
+        "tertiary_container",
+        "on_tertiary_container",
+        "tertiary_fixed",
+        "tertiary_fixed_dim",
+        "on_tertiary_fixed",
+        "on_tertiary_fixed_variant",
+    ],
+];
+
 /// The hues of the terminal's six colours, red, green, yellow, blue,
-/// magenta and cyan, in ANSI's order, for a scheme without them, in HSL's
-/// degrees: tonish's own, near the sRGB primaries, with blue toward cyan,
-/// where pure blue reads badly on a dark terminal.
-const HUES: [f64; 6] = [0.0, 120.0, 50.0, 220.0, 300.0, 180.0];
+/// magenta and cyan, in ANSI's order, for a scheme without them, in
+/// OKLCH's degrees: those of the sRGB primaries and their mixes, with
+/// yellow toward orange and blue toward cyan, where pure blue reads badly
+/// on a dark terminal.
+const HUES: [f64; 6] = [29.0, 142.0, 94.0, 262.0, 328.0, 195.0];
 
-/// How far a bright colour's HSL lightness is from its normal one, where a
-/// palette has normal colours alone: Noctalia's step in HCT's tone
-/// (`kAnsiBrightToneStep`), taken over into HSL.
-const BRIGHT_STEP: f64 = 0.12;
+/// How far a bright terminal colour's OKLCH lightness is from its normal
+/// one, where a palette has normal colours alone: lighter on a dark side,
+/// darker on a light one.
+const BRIGHT_STEP: f64 = 0.08;
 
-/// The contrast text needs against its background, and a line, as WCAG
-/// has them.
+/// How much of its accent a container is, mixed into the surface in OKLab.
+const CONTAINER: f64 = 0.28;
+
+/// The least OKLCH chroma of a colour made from a hue, a fixed colour or
+/// a terminal colour, so that a muted accent still shows its hue there.
+const CHROMA: f64 = 0.10;
+
+/// Below this OKLCH chroma an accent has no hue to speak of, and a colour
+/// made from it stays grey rather than take the hue its rounding leaves.
+const GREY: f64 = 0.02;
+
+/// The OKLCH lightness a ladder rung may reach, short of black and white,
+/// which would no longer show the surface's hue.
+const LADDER: (f64, f64) = (0.04, 0.96);
+
+/// The contrast text needs against its background, and a line, as WCAG 2
+/// has them (<https://www.w3.org/TR/WCAG21/#contrast-minimum>,
+/// <https://www.w3.org/TR/WCAG21/#non-text-contrast>).
 const TEXT: f64 = 4.5;
 const LINE: f64 = 3.0;
 
@@ -91,165 +165,152 @@ const LINE: f64 = 3.0;
 pub fn expand(side: &Palette, dark: bool) -> Roles {
     let mut roles = material(side, dark);
     terminal(&mut roles, side, dark);
+    text_twins(&mut roles);
+    warning_and_success(&mut roles);
     roles
+}
+
+/// `name`, which the steps before have set.
+fn role(r: &Roles, name: &str) -> Rgba {
+    r.get(name)
+        .expect("each step sets the roles the next reads")
 }
 
 fn material(side: &Palette, dark: bool) -> Roles {
     let k = &side.keys;
-    let surface = k.surface;
-    let container = |accent: Rgba| interpolate(surface, accent, 0.30);
-    let fixed = |base: Rgba| {
-        let (h, s, _) = hsl(base);
-        let (light, dim) = if dark { (0.85, 0.75) } else { (0.40, 0.30) };
-        (
-            from_hsl(h, s.max(0.70), light),
-            from_hsl(h, s.max(0.65), dim),
-        )
-    };
-    // The text on a fixed colour: a dark one of its hue on a dark side, a
-    // light one on a light side, at least as readable as text must be.
-    let on_fixed = |base: Rgba, on: Rgba, variant: bool| {
-        let (h, _, _) = hsl(base);
-        let l = match (dark, variant) {
-            (true, false) => 0.15,
-            (true, true) => 0.20,
-            (false, false) => 0.90,
-            (false, true) => 0.85,
-        };
-        ensure_contrast(from_hsl(h, 0.15, l), on, TEXT)
-    };
-
     let mut r = Roles(BTreeMap::new());
-    r.set("source_color", k.primary);
-    for (name, accent, on) in [
-        ("primary", k.primary, k.on_primary),
-        ("secondary", k.secondary, k.on_secondary),
-        ("tertiary", k.tertiary, k.on_tertiary),
+    for (name, own) in [
+        ("on_primary", k.on_primary),
+        ("on_secondary", k.on_secondary),
+        ("on_tertiary", k.on_tertiary),
+        ("error", k.error),
+        ("on_error", k.on_error),
+        ("surface", k.surface),
+        ("on_surface", k.on_surface),
+        ("surface_container", k.surface_container),
+        ("on_surface_variant", k.on_surface_variant),
+        ("outline_variant", k.outline_variant),
+        ("shadow", k.shadow),
+        ("hover", k.hover),
+        ("on_hover", k.on_hover),
+        ("source_color", k.primary),
+        ("surface_tint", k.primary),
+        ("background", k.surface),
+        ("on_background", k.on_surface),
+        // A palette has no surface variant of Material's, and its container
+        // is the surface that sets content apart, as the variant does.
+        ("surface_variant", k.surface_container),
     ] {
-        let roles = accent_roles(name);
-        let box_ = container(accent);
-        let (light, dim) = fixed(accent);
-        r.set(roles[0], accent);
-        r.set(roles[1], on);
-        r.set(roles[2], box_);
-        r.set(roles[3], ensure_contrast(accent, box_, TEXT));
-        r.set(roles[4], light);
-        r.set(roles[5], dim);
-        r.set(roles[6], on_fixed(accent, light, false));
-        r.set(roles[7], on_fixed(accent, dim, true));
+        r.set(name, own);
     }
-    let error_container = container(k.error);
-    r.set("error", k.error);
-    r.set("on_error", k.on_error);
-    r.set("error_container", error_container);
-    r.set(
-        "on_error_container",
-        ensure_contrast(k.error, error_container, TEXT),
-    );
 
-    let (sh, ss, sl) = hsl(surface);
-    let raised = k.surface_container;
-    let (ch, cs, cl) = hsl(raised);
-    r.set("surface", surface);
-    r.set("on_surface", k.on_surface);
-    // A fixed palette has no surface_variant of Material's: Noctalia's
-    // templates take its container for it.
-    r.set("surface_variant", raised);
-    r.set("on_surface_variant", k.on_surface_variant);
-    let (dim, bright, high, highest) = if dark {
-        (
-            from_hsl(sh, ss, (sl - 0.04).max(0.02)),
-            from_hsl(ch, cs, (cl + 0.12).min(0.50)),
-            from_hsl(ch, cs, (cl + 0.04).min(0.40)),
-            from_hsl(ch, cs, (cl + 0.08).min(0.45)),
-        )
+    for (names, accent) in ACCENTS.iter().zip([k.primary, k.secondary, k.tertiary]) {
+        r.set(names[0], accent);
+        let (made, on) = container(accent, k.surface);
+        r.set(names[2], made);
+        r.set(names[3], on);
+        let [fixed, dim, on_fixed, on_dim] = fixed(accent, dark);
+        r.set(names[4], fixed);
+        r.set(names[5], dim);
+        r.set(names[6], on_fixed);
+        r.set(names[7], on_dim);
+    }
+    let (made, on) = container(k.error, k.surface);
+    r.set("error_container", made);
+    r.set("on_error_container", on);
+
+    // The ladder climbs toward the text on either side, so that a higher
+    // surface stands nearer the text, in steps of the palette's own from
+    // its surface to its container.
+    let surface = oklch(k.surface).l;
+    let raised = oklch(k.surface_container);
+    let toward = if oklch(k.on_surface).l >= surface {
+        1.0
     } else {
-        (
-            from_hsl(ch, cs, (cl - 0.12).max(0.50)),
-            from_hsl(sh, ss, (sl + 0.03).min(0.98)),
-            from_hsl(ch, cs, (cl - 0.04).max(0.60)),
-            from_hsl(ch, cs, (cl - 0.08).max(0.55)),
-        )
+        -1.0
     };
-    r.set("surface_dim", dim);
-    r.set("surface_bright", bright);
-    r.set(
-        "surface_container_lowest",
-        interpolate(surface, raised, 0.2),
-    );
-    r.set("surface_container_low", interpolate(surface, raised, 0.5));
-    r.set("surface_container", raised);
-    r.set("surface_container_high", high);
-    r.set("surface_container_highest", highest);
-    r.set("surface_tint", k.primary);
+    let step = (raised.l - surface).abs() * toward;
+    let rung = |steps: f64| {
+        let l = (surface + steps * step).clamp(LADDER.0, LADDER.1);
+        gamut_map(Oklch { l, ..raised })
+    };
+    for (name, steps) in [
+        ("surface_dim", -1.0),
+        ("surface_container_lowest", 0.25),
+        ("surface_container_low", 0.5),
+        ("surface_container_high", 1.4),
+        ("surface_container_highest", 1.8),
+        ("surface_bright", 2.2),
+    ] {
+        r.set(name, rung(steps));
+    }
+
     // The palette's outline is the faint one, and the outline proper is it
     // made to stand out as a line.
-    r.set("outline", ensure_contrast(k.outline_variant, surface, LINE));
-    r.set("outline_variant", k.outline_variant);
-    r.set("shadow", k.shadow);
-    r.set("hover", k.hover);
-    r.set("on_hover", k.on_hover);
+    r.set(
+        "outline",
+        ensure_contrast(k.outline_variant, k.surface, LINE),
+    );
     r.set("scrim", Rgba::from_rgb(0, 0, 0, 1.0));
-    let (ph, ps, _) = hsl(k.primary);
+
     let (inverse, inverse_on, inverse_primary) = if dark {
-        (0.90, 0.15, 0.40)
+        (0.90, 0.20, 0.42)
     } else {
-        (0.15, 0.90, 0.70)
+        (0.22, 0.93, 0.78)
     };
-    r.set("inverse_surface", from_hsl(sh, 0.08, inverse));
-    r.set("inverse_on_surface", from_hsl(sh, 0.05, inverse_on));
+    let s = oklch(k.surface);
+    r.set("inverse_surface", gamut_map(Oklch { l: inverse, ..s }));
+    r.set(
+        "inverse_on_surface",
+        gamut_map(Oklch { l: inverse_on, ..s }),
+    );
+    let p = oklch(k.primary);
     r.set(
         "inverse_primary",
-        from_hsl(ph, (ps * 0.8).max(0.5), inverse_primary),
+        gamut_map(Oklch {
+            l: inverse_primary,
+            ..p
+        }),
     );
-    r.set("background", surface);
-    r.set("on_background", k.on_surface);
     r
 }
 
-/// An accent's eight roles: itself, its text, its container and the text
-/// on that, its fixed colour and its dimmer one, and the text on each.
-fn accent_roles(name: &str) -> [&'static str; 8] {
-    match name {
-        "primary" => [
-            "primary",
-            "on_primary",
-            "primary_container",
-            "on_primary_container",
-            "primary_fixed",
-            "primary_fixed_dim",
-            "on_primary_fixed",
-            "on_primary_fixed_variant",
-        ],
-        "secondary" => [
-            "secondary",
-            "on_secondary",
-            "secondary_container",
-            "on_secondary_container",
-            "secondary_fixed",
-            "secondary_fixed_dim",
-            "on_secondary_fixed",
-            "on_secondary_fixed_variant",
-        ],
-        _ => [
-            "tertiary",
-            "on_tertiary",
-            "tertiary_container",
-            "on_tertiary_container",
-            "tertiary_fixed",
-            "tertiary_fixed_dim",
-            "on_tertiary_fixed",
-            "on_tertiary_fixed_variant",
-        ],
-    }
+/// `accent`'s container on `surface`, and the text on it, in the accent's
+/// hue.
+fn container(accent: Rgba, surface: Rgba) -> (Rgba, Rgba) {
+    let made = mix(surface, accent, CONTAINER);
+    (made, ensure_contrast(accent, made, TEXT))
+}
+
+/// An accent's fixed colour and its dimmer one, the same on either side
+/// of a scheme in Material's own, here light on a dark side and dark on a
+/// light one, and the text on each.
+fn fixed(accent: Rgba, dark: bool) -> [Rgba; 4] {
+    let a = oklch(accent);
+    let chroma = if a.c < GREY { a.c } else { a.c.max(CHROMA) };
+    let (light, dim, text) = if dark {
+        (0.86, 0.76, 0.18)
+    } else {
+        (0.42, 0.34, 0.95)
+    };
+    let at = |l: f64, c: f64| gamut_map(Oklch { l, c, h: a.h });
+    let (light, dim) = (at(light, chroma), at(dim, chroma));
+    // Tinted with the hue, but as faintly as text on a surface is.
+    let text = at(text, chroma.min(0.04));
+    [
+        light,
+        dim,
+        ensure_contrast(text, light, TEXT),
+        ensure_contrast(text, dim, TEXT),
+    ]
 }
 
 /// The terminal's colours: the palette's own, and for those it leaves out,
-/// the direct colours and black and white as Noctalia makes them, the
-/// bright colours a step from the normal ones, and the hues of a palette
-/// without any from [`HUES`].
+/// the direct colours and black and white from the surface and its text,
+/// the six others at [`HUES`] in the primary's lightness, and the bright
+/// colours [`BRIGHT_STEP`] from the normal ones, each readable on the
+/// terminal's background.
 fn terminal(r: &mut Roles, side: &Palette, dark: bool) {
-    let role = |r: &Roles, name: &str| r.get(name).expect("the Material roles are set first");
     let t = &side.terminal;
     let foreground = role(r, "on_surface");
     let background = role(r, "background");
@@ -265,24 +326,29 @@ fn terminal(r: &mut Roles, side: &Palette, dark: bool) {
         r.set(name, own.unwrap_or(made));
     }
     let behind = role(r, "terminal_background");
-    let (_, ps, pl) = hsl(role(r, "primary"));
+    let primary = oklch(role(r, "primary"));
+    let hued = |degrees: f64| {
+        let c = Oklch {
+            l: primary.l,
+            c: primary.c.max(CHROMA),
+            h: degrees.to_radians(),
+        };
+        ensure_contrast(gamut_map(c), behind, TEXT)
+    };
     for (i, own) in t.normal.iter().enumerate() {
         let normal = own.unwrap_or_else(|| match i {
             0 => role(r, "surface_variant"),
             7 => role(r, "on_surface_variant"),
-            _ => ensure_contrast(from_hsl(HUES[i - 1], ps, pl), behind, TEXT),
+            _ => hued(HUES[i - 1]),
         });
         let bright = t.bright[i].unwrap_or_else(|| match (own, i) {
             (None, 0) => role(r, "outline"),
             (None, 7) => foreground,
             _ => {
-                let (h, s, l) = hsl(normal);
-                let l = if dark {
-                    l + BRIGHT_STEP
-                } else {
-                    l - BRIGHT_STEP
-                };
-                ensure_contrast(from_hsl(h, s, l.clamp(0.0, 1.0)), behind, TEXT)
+                let c = oklch(normal);
+                let step = if dark { BRIGHT_STEP } else { -BRIGHT_STEP };
+                let l = (c.l + step).clamp(0.0, 1.0);
+                ensure_contrast(gamut_map(Oklch { l, ..c }), behind, TEXT)
             }
         });
         r.set(NORMAL[i], normal);
@@ -290,81 +356,51 @@ fn terminal(r: &mut Roles, side: &Palette, dark: bool) {
     }
 }
 
+/// Each terminal colour's text twin: the colour raised to [`TEXT`] on the
+/// surface, which the editors draw their code on, by its OKLCH lightness
+/// alone, so that its hue stays. A scheme's terminal colours are a palette
+/// for its terminal's background, and may be too faint as text on its
+/// surface, as skwd-wall's light yellow and cyan are, at 1.2:1. The
+/// terminal itself keeps them as they are.
+fn text_twins(r: &mut Roles) {
+    let surface = role(r, "surface");
+    for (terminal, twin) in TEXT_TWINS {
+        r.set(twin, ensure_contrast(role(r, terminal), surface, TEXT));
+    }
+}
+
+/// Warning and success in the terminal's yellow and green, the colours
+/// desktops give them, rather than in an accent, whose hue is whatever the
+/// scheme's is: each as a fill, the terminal's own colour, with the text on
+/// it, and warning's container. Their text on the surface is the colour's
+/// text twin.
+fn warning_and_success(r: &mut Roles) {
+    let (surface, text) = (role(r, "surface"), role(r, "on_surface"));
+    let on = |fill: Rgba| {
+        let better = if contrast(surface, fill) >= contrast(text, fill) {
+            surface
+        } else {
+            text
+        };
+        ensure_contrast(better, fill, TEXT)
+    };
+    let (yellow, green) = (
+        role(r, "terminal_normal_yellow"),
+        role(r, "terminal_normal_green"),
+    );
+    r.set("warning", yellow);
+    r.set("on_warning", on(yellow));
+    let (made, on_made) = container(yellow, surface);
+    r.set("warning_container", made);
+    r.set("on_warning_container", on_made);
+    r.set("success", green);
+    r.set("on_success", on(green));
+}
+
 // ── Colour ───────────────────────────────────────────────────────────────────
 
-/// `t` of the way from `a` to `b`, truncated as Noctalia's
-/// `interpolateColor` does, not rounded as [`Rgba::mix`] is, so that a
-/// container comes out as Noctalia's.
-fn interpolate(a: Rgba, b: Rgba, t: f64) -> Rgba {
-    let m = |x: u8, y: u8| (f64::from(x) + (f64::from(y) - f64::from(x)) * t) as u8;
-    Rgba::from_rgb(m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), 1.0)
-}
-
-/// Hue in degrees, saturation and lightness from 0 to 1, in `f64` as
-/// Noctalia has them, rather than through the settings' mixer's `f32`
-/// HSV, whose rounding would move a colour a step from Noctalia's.
-fn hsl(c: Rgba) -> (f64, f64, f64) {
-    let [r, g, b] = [c.r, c.g, c.b].map(|v| f64::from(v) / 255.0);
-    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
-    let d = max - min;
-    let l = (max + min) / 2.0;
-    if d == 0.0 {
-        return (0.0, 0.0, l);
-    }
-    let s = if l != 0.0 && l != 1.0 {
-        d / (1.0 - (2.0 * l - 1.0).abs())
-    } else {
-        0.0
-    };
-    let h = if max == r {
-        60.0 * ((g - b) / d).rem_euclid(6.0)
-    } else if max == g {
-        60.0 * ((b - r) / d + 2.0)
-    } else {
-        60.0 * ((r - g) / d + 4.0)
-    };
-    (h, s, l)
-}
-
-fn from_hsl(h: f64, s: f64, l: f64) -> Rgba {
-    let byte = |v: f64| (v * 255.0).round().clamp(0.0, 255.0) as u8;
-    if s == 0.0 {
-        let v = byte(l);
-        return Rgba::from_rgb(v, v, v, 1.0);
-    }
-    let q = if l < 0.5 {
-        l * (1.0 + s)
-    } else {
-        l + s - l * s
-    };
-    let p = 2.0 * l - q;
-    let channel = |t: f64| {
-        let t = if t < 0.0 {
-            t + 1.0
-        } else if t > 1.0 {
-            t - 1.0
-        } else {
-            t
-        };
-        if t < 1.0 / 6.0 {
-            p + (q - p) * 6.0 * t
-        } else if t < 0.5 {
-            q
-        } else if t < 2.0 / 3.0 {
-            p + (q - p) * (2.0 / 3.0 - t) * 6.0
-        } else {
-            p
-        }
-    };
-    let h = h / 360.0;
-    Rgba::from_rgb(
-        byte(channel(h + 1.0 / 3.0)),
-        byte(channel(h)),
-        byte(channel(h - 1.0 / 3.0)),
-        1.0,
-    )
-}
-
+/// sRGB's transfer function and its inverse, from IEC 61966-2-1, with the
+/// thresholds WCAG 2's relative luminance takes.
 fn linear(channel: u8) -> f64 {
     let c = f64::from(channel) / 255.0;
     if c <= 0.04045 {
@@ -382,18 +418,17 @@ fn gamma(c: f64) -> f64 {
     }
 }
 
+/// WCAG 2's relative luminance
+/// (<https://www.w3.org/TR/WCAG21/#dfn-relative-luminance>).
 fn luminance(c: Rgba) -> f64 {
     0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
 }
 
-/// WCAG's contrast ratio, from 1 to 21.
-fn contrast(a: Rgba, b: Rgba) -> f64 {
+/// WCAG 2's contrast ratio, from 1 to 21
+/// (<https://www.w3.org/TR/WCAG21/#dfn-contrast-ratio>).
+pub(super) fn contrast(a: Rgba, b: Rgba) -> f64 {
     let (la, lb) = (luminance(a), luminance(b));
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
-}
-
-fn is_dark(c: Rgba) -> bool {
-    luminance(c) < 0.179
 }
 
 /// OKLCH: lightness from 0 to 1, chroma, and hue in radians.
@@ -404,6 +439,13 @@ struct Oklch {
     h: f64,
 }
 
+/// OKLab's `a` and `b`, from [`Oklch`]'s chroma and hue.
+fn ab(c: Oklch) -> (f64, f64) {
+    (c.c * c.h.cos(), c.c * c.h.sin())
+}
+
+/// By Björn Ottosson's matrices
+/// (<https://bottosson.github.io/posts/oklab/>).
 fn oklch(c: Rgba) -> Oklch {
     let (r, g, b) = (linear(c.r), linear(c.g), linear(c.b));
     let l = (0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b).cbrt();
@@ -421,7 +463,7 @@ fn oklch(c: Rgba) -> Oklch {
 
 /// Linear sRGB, which may lie outside 0 to 1.
 fn linear_rgb(c: Oklch) -> [f64; 3] {
-    let (a, b) = (c.c * c.h.cos(), c.c * c.h.sin());
+    let (a, b) = ab(c);
     let l = (c.l + 0.396_337_777_4 * a + 0.215_803_757_3 * b).powi(3);
     let m = (c.l - 0.105_561_345_8 * a - 0.063_854_172_8 * b).powi(3);
     let s = (c.l - 0.089_484_177_5 * a - 1.291_485_548_0 * b).powi(3);
@@ -443,7 +485,8 @@ fn srgb(rgb: [f64; 3]) -> Rgba {
     Rgba::from_rgb(byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), 1.0)
 }
 
-/// `c` in sRGB, its chroma lowered as far as it must be to get there.
+/// `c` in sRGB, its chroma lowered as far as it must be to get there, so
+/// that its lightness and hue stay.
 fn gamut_map(mut c: Oklch) -> Rgba {
     let rgb = linear_rgb(c);
     if in_gamut(rgb) {
@@ -465,47 +508,90 @@ fn gamut_map(mut c: Oklch) -> Rgba {
     srgb(best)
 }
 
-/// `fg`, or the nearest colour of its hue and chroma whose contrast against
-/// `bg` reaches `min`: lighter on a dark background, darker on a light one,
-/// found by halving its OKLCH lightness, or the other way where that way
-/// can't reach it.
+/// `t` of the way from `from` to `to`, in OKLab, where a mix keeps the
+/// lightness and the hue the eye expects between them.
+fn mix(from: Rgba, to: Rgba, t: f64) -> Rgba {
+    let (p, q) = (oklch(from), oklch(to));
+    let ((pa, pb), (qa, qb)) = (ab(p), ab(q));
+    let lerp = |x: f64, y: f64| x + (y - x) * t;
+    let (a, b) = (lerp(pa, qa), lerp(pb, qb));
+    gamut_map(Oklch {
+        l: lerp(p.l, q.l),
+        c: a.hypot(b),
+        h: b.atan2(a),
+    })
+}
+
+/// `fg`, or the colour of its hue and chroma nearest it in OKLCH lightness
+/// whose contrast against `bg` reaches `min`: moved away from `bg`, on the
+/// side of it `fg` is on, or across it where that side can't reach `min`.
+/// Where neither can, whichever end has the more contrast.
 fn ensure_contrast(fg: Rgba, bg: Rgba, min: f64) -> Rgba {
     if contrast(fg, bg) >= min {
         return fg;
     }
     let source = oklch(fg);
-    let lighten = is_dark(bg);
     let at = |l: f64| gamut_map(Oklch { l, ..source });
-    let preferred = at(if lighten { 1.0 } else { 0.0 });
-    let reached = contrast(preferred, bg);
-    if reached < min {
-        let opposite = at(if lighten { 0.0 } else { 1.0 });
-        return if contrast(opposite, bg) > reached {
-            opposite
-        } else {
-            preferred
-        };
+    let lighter = luminance(fg) >= luminance(bg);
+    for end in [lighter, !lighter].map(|up| if up { 1.0 } else { 0.0 }) {
+        let reached = at(end);
+        if contrast(reached, bg) < min {
+            continue;
+        }
+        // From `fg`'s lightness, where the contrast falls short, to the
+        // end, where it is enough, the contrast crosses `min` once on the
+        // way, as the luminance runs one way along it.
+        let (mut short, mut enough, mut best) = (source.l, end, reached);
+        for _ in 0..20 {
+            let l = (short + enough) / 2.0;
+            let test = at(l);
+            if contrast(test, bg) >= min {
+                (enough, best) = (l, test);
+            } else {
+                short = l;
+            }
+        }
+        return best;
     }
-    let (mut low, mut high) = if lighten {
-        (source.l, 1.0)
+    let (white, black) = (at(1.0), at(0.0));
+    if contrast(white, bg) >= contrast(black, bg) {
+        white
     } else {
-        (0.0, source.l)
-    };
-    let mut best = preferred;
-    for _ in 0..20 {
-        let l = (low + high) / 2.0;
-        let test = at(l);
-        let enough = contrast(test, bg) >= min;
-        if enough {
-            best = test;
-        }
-        if enough == lighten {
-            high = l;
-        } else {
-            low = l;
-        }
+        black
     }
-    best
+}
+
+/// skwd-wall's light side, a palette of the user's, whose terminal colours
+/// are a dark terminal's: its yellow `#e1e0ff` and cyan `#f2e2ae` read at
+/// 1.2:1 on its surface `#fff8ef`.
+#[cfg(test)]
+pub(super) fn faint_terminal() -> Palette {
+    let file = serde_json::json!({
+        "light": {
+            "mError": "#ba1a1a", "mHover": "#54579f", "mOnError": "#ffffff",
+            "mOnHover": "#ffffff", "mOnPrimary": "#ffffff", "mOnSecondary": "#ffffff",
+            "mOnSurface": "#1e1b14", "mOnSurfaceVariant": "#4c4637",
+            "mOnTertiary": "#ffffff", "mOutline": "#7d7765", "mPrimary": "#705d00",
+            "mSecondary": "#695e34", "mShadow": "#000000", "mSurface": "#fff8ef",
+            "mSurfaceVariant": "#f4ede1", "mTertiary": "#54579f",
+            "terminal": {
+                "background": "#fff8ef", "foreground": "#1e1b14",
+                "cursor": "#1e1b14", "cursorText": "#fff8ef",
+                "selectionBg": "#1e1b14", "selectionFg": "#fff8ef",
+                "normal": {
+                    "black": "#ffffff", "red": "#ba1a1a", "green": "#54579f",
+                    "yellow": "#e1e0ff", "blue": "#705d00", "magenta": "#695e34",
+                    "cyan": "#f2e2ae", "white": "#4c4637",
+                },
+                "bright": {
+                    "black": "#7d7765", "red": "#ffdad6", "green": "#e1e0ff",
+                    "yellow": "#c0c1ff", "blue": "#ffe173", "magenta": "#f2e2ae",
+                    "cyan": "#d6c694", "white": "#1e1b14",
+                },
+            },
+        },
+    });
+    super::schemes::side(&file, "light", true)
 }
 
 #[cfg(test)]
@@ -515,9 +601,9 @@ mod tests {
     use super::*;
     use crate::theme::schemes::{self, Scheme, TONISH};
 
-    /// Noctalia's names for the roles its templates take: Material's,
-    /// hover, and the terminal's.
-    const EVERY_ROLE: [&str; 74] = [
+    /// Every role a template may name: Material's, hover, the terminal's,
+    /// their text twins, and warning's and success's.
+    const EVERY_ROLE: [&str; 97] = [
         "background",
         "error",
         "error_container",
@@ -537,12 +623,15 @@ mod tests {
         "on_secondary_container",
         "on_secondary_fixed",
         "on_secondary_fixed_variant",
+        "on_success",
         "on_surface",
         "on_surface_variant",
         "on_tertiary",
         "on_tertiary_container",
         "on_tertiary_fixed",
         "on_tertiary_fixed_variant",
+        "on_warning",
+        "on_warning_container",
         "outline",
         "outline_variant",
         "primary",
@@ -556,6 +645,7 @@ mod tests {
         "secondary_fixed_dim",
         "shadow",
         "source_color",
+        "success",
         "surface",
         "surface_bright",
         "surface_container",
@@ -592,6 +682,25 @@ mod tests {
         "tertiary_container",
         "tertiary_fixed",
         "tertiary_fixed_dim",
+        "text_bright_black",
+        "text_bright_blue",
+        "text_bright_cyan",
+        "text_bright_green",
+        "text_bright_magenta",
+        "text_bright_red",
+        "text_bright_white",
+        "text_bright_yellow",
+        "text_foreground",
+        "text_normal_black",
+        "text_normal_blue",
+        "text_normal_cyan",
+        "text_normal_green",
+        "text_normal_magenta",
+        "text_normal_red",
+        "text_normal_white",
+        "text_normal_yellow",
+        "warning",
+        "warning_container",
     ];
 
     /// Both sides of every scheme tonish has on every machine, each grown,
@@ -610,6 +719,12 @@ mod tests {
         r.get(name).unwrap_or_else(|| panic!("no {name}"))
     }
 
+    /// `c`'s OKLCH hue in degrees, and its chroma.
+    fn hue(c: Rgba) -> (f64, f64) {
+        let c = oklch(c);
+        (c.h.to_degrees().rem_euclid(360.0), c.c)
+    }
+
     #[test]
     fn every_side_of_every_bundled_scheme_names_every_role() {
         let sides = every_side();
@@ -619,8 +734,6 @@ mod tests {
         }
     }
 
-    /// And the outline stands out from the surface as a line must, but
-    /// where no colour of its hue and chroma can.
     #[test]
     fn container_text_reads_at_four_and_a_half_to_one() {
         for (side, r) in every_side() {
@@ -630,8 +743,21 @@ mod tests {
                 let ratio = contrast(on, container);
                 assert!(ratio >= TEXT, "{side}: {accent} at {ratio:.2}");
             }
-            let line = contrast(get(&r, "outline"), get(&r, "surface"));
+        }
+    }
+
+    /// The palette's faint outline, made to stand out from the surface as a
+    /// line must, and kept as it is where it does already.
+    #[test]
+    fn the_outline_stands_out_as_a_line() {
+        for (side, r) in every_side() {
+            let (outline, faint) = (get(&r, "outline"), get(&r, "outline_variant"));
+            let surface = get(&r, "surface");
+            let line = contrast(outline, surface);
             assert!(line >= LINE, "{side}: the outline at {line:.2}");
+            if contrast(faint, surface) >= LINE {
+                assert_eq!(outline, faint, "{side}");
+            }
         }
     }
 
@@ -657,8 +783,8 @@ mod tests {
             let behind = get(&r, "terminal_background");
             for (n, b) in NORMAL.iter().zip(BRIGHT) {
                 let (normal, bright) = (get(&r, n), get(&r, b));
-                let (lighter, darker) =
-                    (hsl(bright).2 > hsl(normal).2, hsl(bright).2 < hsl(normal).2);
+                let (bright_l, normal_l) = (oklch(bright).l, oklch(normal).l);
+                let (lighter, darker) = (bright_l > normal_l, bright_l < normal_l);
                 assert!(if dark { lighter } else { darker }, "{b} on dark {dark}");
                 let ratio = contrast(bright, behind);
                 assert!(ratio >= TEXT, "{b} on dark {dark} at {ratio:.2}");
@@ -690,8 +816,10 @@ mod tests {
             for (i, a) in colours.iter().enumerate() {
                 assert!(!colours[i + 1..].contains(a), "{} twice", NORMAL[i + 1]);
             }
-            let (h, _, _) = hsl(get(&r, "terminal_normal_green"));
-            assert!((h - 120.0).abs() < 30.0, "green at {h:.0}°");
+            for (name, want) in NORMAL[1..7].iter().zip(HUES) {
+                let (h, _) = hue(get(&r, name));
+                assert!((h - want).abs() < 3.0, "{name} at {h:.1}°");
+            }
             assert_eq!(get(&r, NORMAL[0]), get(&r, "surface_variant"));
             assert_eq!(get(&r, NORMAL[7]), get(&r, "on_surface_variant"));
         }
@@ -743,6 +871,156 @@ mod tests {
         }
         for (role, key) in DIRECT.iter().zip(schemes::DIRECT.map(|(_, v1)| v1)) {
             assert_eq!(hex(role), terminal[key], "{key}");
+        }
+    }
+
+    /// Every text role tonish makes, on the role it is made for, both sides
+    /// of every scheme tonish has on every machine.
+    #[test]
+    fn every_text_role_reads_on_its_own_background() {
+        let mut pairs = vec![
+            ("on_error_container", "error_container"),
+            ("on_warning", "warning"),
+            ("on_warning_container", "warning_container"),
+            ("on_success", "success"),
+            ("inverse_on_surface", "inverse_surface"),
+        ];
+        for [_, _, container, on_container, fixed, dim, on_fixed, on_dim] in ACCENTS {
+            pairs.extend([(on_container, container), (on_fixed, fixed), (on_dim, dim)]);
+        }
+        for (side, r) in every_side() {
+            for (text, behind) in &pairs {
+                let ratio = contrast(get(&r, text), get(&r, behind));
+                assert!(ratio >= TEXT, "{side}: {text} at {ratio:.2}");
+            }
+        }
+    }
+
+    /// Both sides of every scheme tonish has on every machine, and
+    /// skwd-wall's light side, whose terminal's yellow and cyan read at
+    /// 1.2:1 on its surface: every twin reads on the surface, in its
+    /// terminal colour's hue, and is that colour where that reads already.
+    #[test]
+    fn every_text_twin_reads_on_the_surface_in_its_own_hue() {
+        let mut sides = every_side();
+        sides.push(("skwd-wall light".into(), expand(&faint_terminal(), false)));
+        for (side, r) in &sides {
+            let surface = get(r, "surface");
+            for (terminal, twin) in TEXT_TWINS {
+                let (own, made) = (get(r, terminal), get(r, twin));
+                let ratio = contrast(made, surface);
+                assert!(ratio >= TEXT, "{side}: {twin} at {ratio:.2}");
+                if contrast(own, surface) >= TEXT {
+                    assert_eq!(made, own, "{side}: {twin}");
+                    continue;
+                }
+                let ((h, c), (h_own, c_own)) = (hue(made), hue(own));
+                // Below this chroma, a byte's rounding turns the hue by
+                // more than the few degrees the test allows.
+                if c.min(c_own) < 0.03 {
+                    continue;
+                }
+                let turned = (h - h_own).abs().min(360.0 - (h - h_own).abs());
+                assert!(turned < 4.0, "{side}: {twin} turned {turned:.1}°");
+            }
+        }
+        let skwd = &sides.last().unwrap().1;
+        let hex = |name: &str| {
+            let c = get(skwd, name);
+            format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
+        };
+        assert_eq!(hex("terminal_normal_yellow"), "#e1e0ff");
+        assert_ne!(hex("text_normal_yellow"), "#e1e0ff");
+        assert_eq!(hex("terminal_normal_cyan"), "#f2e2ae");
+        assert_ne!(hex("text_normal_cyan"), "#f2e2ae");
+    }
+
+    /// The fills are the terminal's own colours, a palette's own where it
+    /// has them, rather than an accent, with text that reads on them.
+    #[test]
+    fn warning_and_success_take_the_terminal_s_yellow_and_green() {
+        let mut sides = every_side();
+        sides.push(("skwd-wall light".into(), expand(&faint_terminal(), false)));
+        for (side, r) in &sides {
+            let yellow = get(r, "terminal_normal_yellow");
+            let green = get(r, "terminal_normal_green");
+            assert_eq!(get(r, "warning"), yellow, "{side}");
+            assert_eq!(get(r, "success"), green, "{side}");
+            let (container, _) = container(yellow, get(r, "surface"));
+            assert_eq!(get(r, "warning_container"), container, "{side}");
+        }
+        let skwd = expand(&faint_terminal(), false);
+        let own = faint_terminal().terminal.normal;
+        assert_eq!(Some(get(&skwd, "warning")), own[schemes::YELLOW]);
+        assert_eq!(Some(get(&skwd, "success")), own[schemes::GREEN]);
+    }
+
+    /// Each surface of the ladder nearer the text than the one below it,
+    /// on a dark side, where the text is light, and on a light one alike.
+    /// The palette's own container stands among them only where it lies
+    /// toward the text from the surface: a palette may give a light side a
+    /// container lighter than its surface, away from its dark text, and
+    /// keeps it, while the rungs tonish makes still climb.
+    #[test]
+    fn the_surface_ladder_climbs_toward_the_text() {
+        for (side, r) in every_side() {
+            let text = get(&r, "on_surface");
+            let far = |name: &str| contrast(get(&r, name), text);
+            let mut ladder = vec![
+                "surface",
+                "surface_container_lowest",
+                "surface_container_low",
+                "surface_container_high",
+                "surface_container_highest",
+            ];
+            if far("surface_container") <= far("surface") {
+                ladder.insert(3, "surface_container");
+            }
+            for names in ladder.windows(2) {
+                let (below, above) = (far(names[0]), far(names[1]));
+                assert!(below >= above, "{side}: {} below {}", names[1], names[0]);
+            }
+            let flat = far("surface") <= far("surface_container_highest");
+            assert!(!flat, "{side}: the ladder is flat");
+        }
+    }
+
+    /// The colours a palette names are the scheme's own, which a role of
+    /// the same meaning takes as it is.
+    #[test]
+    fn the_palette_s_own_colours_pass_through_unchanged() {
+        let mut sides: Vec<_> = (schemes::read_in(&[]).into_iter())
+            .flat_map(|s| [(s.dark, false), (s.light, true)])
+            .collect();
+        sides.push((faint_terminal(), true));
+        for (palette, light) in sides {
+            let r = expand(&palette, !light);
+            let k = &palette.keys;
+            for (name, own) in [
+                ("primary", k.primary),
+                ("on_primary", k.on_primary),
+                ("secondary", k.secondary),
+                ("on_secondary", k.on_secondary),
+                ("tertiary", k.tertiary),
+                ("on_tertiary", k.on_tertiary),
+                ("error", k.error),
+                ("on_error", k.on_error),
+                ("surface", k.surface),
+                ("on_surface", k.on_surface),
+                ("surface_container", k.surface_container),
+                ("on_surface_variant", k.on_surface_variant),
+                ("outline_variant", k.outline_variant),
+                ("shadow", k.shadow),
+                ("hover", k.hover),
+                ("on_hover", k.on_hover),
+                ("source_color", k.primary),
+                ("surface_tint", k.primary),
+                ("background", k.surface),
+                ("on_background", k.on_surface),
+                ("surface_variant", k.surface_container),
+            ] {
+                assert_eq!(get(&r, name), own, "{name}");
+            }
         }
     }
 }

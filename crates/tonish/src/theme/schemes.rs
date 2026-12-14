@@ -1,9 +1,9 @@
-//! The colour schemes, as pleama has them: tonish's own, Noctalia's built-in
-//! ones, and the palettes on this machine in Noctalia's format, so that what
-//! is made for Noctalia works here too: the community's, as Noctalia
-//! downloads them, and the user's own, such as those skwd-wall writes from
-//! the wallpaper. Each has a light and a dark side, which the settings pick,
-//! or the desktop's preference.
+//! The colour schemes: tonish's own, the ones it brings, and the palettes
+//! on this machine in Noctalia's format, so that what is made for Noctalia
+//! works here too: the community's, as Noctalia downloads them, and the
+//! user's own, such as those skwd-wall writes from the wallpaper. Each has a
+//! light and a dark side, which the settings pick, or the desktop's
+//! preference.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -16,9 +16,9 @@ use super::Theme;
 use crate::sync::lock;
 use crate::{desktop, xdg};
 
-/// Noctalia's built-in palettes, from pleama's `themes/noctalia.json`, which
-/// took them from noctalia-dev/noctalia v5.3.0 (MIT).
-const NOCTALIA: &str = include_str!("noctalia.json");
+/// The schemes tonish brings, as colour values alone, in the palette-file
+/// format the user's own palettes are read in.
+const BUNDLED: &str = include_str!("bundled.json");
 
 /// The built-in scheme's name, which the settings ship with.
 pub const TONISH: &str = "Tonish";
@@ -26,7 +26,7 @@ pub const TONISH: &str = "Tonish";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     Tonish,
-    Noctalia,
+    Bundled,
     Community,
     Yours,
 }
@@ -354,13 +354,13 @@ fn read() -> Vec<Scheme> {
 
 pub(super) fn read_in(folders: &[(PathBuf, Source)]) -> Vec<Scheme> {
     let mut all = vec![tonish()];
-    match serde_json::from_str::<Value>(NOCTALIA) {
+    match serde_json::from_str::<Value>(BUNDLED) {
         Ok(Value::Object(map)) => {
             for (name, file) in map.iter().filter(|(n, _)| !n.starts_with('_')) {
-                all.push(scheme(name.replace('-', " "), Source::Noctalia, file));
+                all.push(scheme(name.replace('-', " "), Source::Bundled, file));
             }
         }
-        _ => warn!("Noctalia's built-in schemes are broken"),
+        _ => warn!("the bundled colour schemes are broken"),
     }
     let files = files_in(folders);
     for (folder, source) in folders {
@@ -582,8 +582,55 @@ mod tests {
             names.contains(&"Nord") && names.contains(&"Tokyo Night"),
             "{names:?}"
         );
-        assert!(all[1..].iter().all(|s| s.source == Source::Noctalia));
+        assert!(all[1..].iter().all(|s| s.source == Source::Bundled));
         assert_eq!(named("no such scheme").name, TONISH);
+    }
+
+    /// The nine, each with every colour value it was brought with: the
+    /// checksum is FNV-1a's, 64 bits, of every value's line,
+    /// `<scheme>/<side>/<key>…=<value>`, sorted and joined by line ends.
+    #[test]
+    fn the_bundled_schemes_are_the_nine_with_their_colours() {
+        fn lines(value: &Value, path: String, out: &mut Vec<String>) {
+            match value {
+                Value::Object(map) => {
+                    for (key, value) in map {
+                        lines(value, format!("{path}/{key}"), out);
+                    }
+                }
+                Value::String(colour) => out.push(format!("{path}={colour}")),
+                other => panic!("{path} is {other}, not a colour"),
+            }
+        }
+        let file: Value = serde_json::from_str(BUNDLED).unwrap();
+        let schemes: Vec<_> = (file.as_object().unwrap().iter())
+            .filter(|(name, _)| !name.starts_with('_'))
+            .collect();
+        let names: Vec<_> = schemes.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "Ayu",
+                "Catppuccin",
+                "Dracula",
+                "Eldritch",
+                "Gruvbox",
+                "Kanagawa",
+                "Nord",
+                "Rosé Pine",
+                "Tokyo-Night",
+            ]
+        );
+        let mut out = Vec::new();
+        for (name, scheme) in schemes {
+            lines(scheme, name.clone(), &mut out);
+        }
+        out.sort();
+        assert_eq!(out.len(), 432);
+        let fnv = (out.join("\n").bytes()).fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        });
+        assert_eq!(fnv, 0xadc1_9da5_c1d8_4c03);
     }
 
     #[test]
@@ -605,7 +652,7 @@ mod tests {
         assert_eq!(mine[0].source, Source::Yours);
         assert_eq!(mine[0].dark.theme.surface, hex(0x111111));
         let nord = all.iter().find(|s| s.name == "Nord").unwrap();
-        assert_eq!(nord.source, Source::Noctalia);
+        assert_eq!(nord.source, Source::Bundled);
         assert!(!all.iter().any(|s| s.name == "Broken"));
         assert_eq!(files_in(&folders).len(), 4);
     }

@@ -30,7 +30,7 @@ fn apart_inside(placed: &[(usize, [Point; 2])], [s0, s1]: [Point; 2]) {
 #[test]
 fn the_user_s_palettes_come_first_and_every_card_fits_the_sheet() {
     let mut all = vec![scheme("Tonish", Source::Tonish)];
-    all.extend((0..10).map(|i| scheme(&format!("N{i}"), Source::Noctalia)));
+    all.extend((0..10).map(|i| scheme(&format!("N{i}"), Source::Bundled)));
     all.push(scheme("Mine", Source::Yours));
     let sheet = rect(0.0, 0.0, 400.0, 500.0);
     let (placed, headings) = cards(sheet, &all);

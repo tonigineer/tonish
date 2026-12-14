@@ -266,4 +266,42 @@ mod tests {
         assert_eq!(css, "@import url(\"tonish.css\");\n");
         assert!(!home.path().join("gtk-4.0").exists());
     }
+
+    /// In skwd-wall's light side, whose terminal's yellow reads at 1.2:1 on
+    /// its surface: as text on the window, the yellow and the green made to
+    /// read there, and as fills, the colours themselves, with text that
+    /// reads on them, in both GTK 3's file and GTK 4's.
+    #[test]
+    fn gtk_s_warnings_and_successes_take_the_terminal_s_yellow_and_green() {
+        let folder = Folder::new("gtk-warnings");
+        let colours = super::super::faint();
+        let p = Put::new("gtk", folder.path(), &colours, "sans-serif");
+        let role = |name: &str| super::super::hex(&colours, name);
+        let named = [
+            ("warning_color", "text_normal_yellow"),
+            ("warning_bg_color", "terminal_normal_yellow"),
+            ("warning_fg_color", "on_warning"),
+            ("success_color", "text_normal_green"),
+            ("success_bg_color", "terminal_normal_green"),
+            ("success_fg_color", "on_success"),
+        ];
+        for template in [GTK3, GTK4] {
+            let text = p.render(template).unwrap();
+            for (name, want) in named {
+                let line = format!("@define-color {name} {};", role(want));
+                assert!(text.lines().any(|l| l == line), "{line}");
+            }
+        }
+        let text = p.render(GTK4).unwrap();
+        for (name, want) in [
+            ("--warning-bg-color", "terminal_normal_yellow"),
+            ("--warning-fg-color", "on_warning"),
+            ("--success-bg-color", "terminal_normal_green"),
+            ("--success-fg-color", "on_success"),
+        ] {
+            let line = format!("{name}: {};", role(want));
+            assert!(text.lines().any(|l| l.trim() == line), "{line}");
+        }
+        assert_ne!(role("text_normal_yellow"), role("terminal_normal_yellow"));
+    }
 }

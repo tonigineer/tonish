@@ -17,7 +17,11 @@ use crate::shapes::Text;
 /// ```
 /// use renderer::{Font, Point, Rgba, Shape};
 ///
-/// let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fonts/DejaVuSans.ttf");
+/// let sans = std::process::Command::new("fc-match")
+///     .args(["-f", "%{file}", "sans"])
+///     .output()
+///     .unwrap();
+/// let file = String::from_utf8(sans.stdout).unwrap();
 /// let mut font = Font::from_bytes(std::fs::read(file).unwrap(), 0, 0).unwrap();
 /// let width = font.width("12:45", 13.0);
 /// let color = Rgba::from_hex(0xcdd6f4, 1.0);

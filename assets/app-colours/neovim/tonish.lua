@@ -4,7 +4,10 @@
 -- colours of your own in an autocommand on ColorScheme for the pattern
 -- "tonish", as tonish writes over this file. The windows, menus and messages
 -- take the scheme's surfaces and accents, and the code its terminal colours,
--- as base16 schemes do, so that a scheme's own colours for code show.
+-- as base16 schemes do, so that a scheme's own colours for code show: each
+-- made darker or lighter, in its own hue, where it would be too faint to
+-- read on the background. Warnings take the terminal's yellow. Neovim's own
+-- terminal keeps the scheme's terminal colours as they are.
 
 -- Set before `highlight clear`, which unsets g:colors_name: with the name
 -- still set, a change of 'background' would load the scheme again from
@@ -37,7 +40,6 @@ local c = {
     tertiary                  = "{{colors.tertiary.default.hex}}",
     on_tertiary               = "{{colors.on_tertiary.default.hex}}",
     error                     = "{{colors.error.default.hex}}",
-    foreground                = "{{colors.terminal_foreground.default.hex}}",
     black                     = "{{colors.terminal_normal_black.default.hex}}",
     red                       = "{{colors.terminal_normal_red.default.hex}}",
     green                     = "{{colors.terminal_normal_green.default.hex}}",
@@ -54,6 +56,14 @@ local c = {
     bright_magenta            = "{{colors.terminal_bright_magenta.default.hex}}",
     bright_cyan               = "{{colors.terminal_bright_cyan.default.hex}}",
     bright_white              = "{{colors.terminal_bright_white.default.hex}}",
+    text_foreground           = "{{colors.text_foreground.default.hex}}",
+    text_red                  = "{{colors.text_normal_red.default.hex}}",
+    text_green                = "{{colors.text_normal_green.default.hex}}",
+    text_yellow               = "{{colors.text_normal_yellow.default.hex}}",
+    text_blue                 = "{{colors.text_normal_blue.default.hex}}",
+    text_magenta              = "{{colors.text_normal_magenta.default.hex}}",
+    text_cyan                 = "{{colors.text_normal_cyan.default.hex}}",
+    text_bright_black         = "{{colors.text_bright_black.default.hex}}",
 }
 
 -- `colour` laid over the surface at `alpha`, for the diffs' backgrounds,
@@ -94,7 +104,7 @@ local groups = {
     Directory    = { fg = c.primary },
     Title        = { fg = c.primary, bold = true },
     ErrorMsg     = { fg = c.error },
-    WarningMsg   = { fg = c.tertiary },
+    WarningMsg   = { fg = c.text_yellow },
     MoreMsg      = { fg = c.secondary },
     Question     = { fg = c.secondary },
 
@@ -102,36 +112,44 @@ local groups = {
     DiffChange = { bg = over_surface(c.yellow, 0.15) },
     DiffDelete = { bg = over_surface(c.red, 0.2) },
     DiffText   = { bg = over_surface(c.yellow, 0.35) },
-    Added      = { fg = c.green },
-    Changed    = { fg = c.yellow },
-    Removed    = { fg = c.red },
+    Added      = { fg = c.text_green },
+    Changed    = { fg = c.text_yellow },
+    Removed    = { fg = c.text_red },
 
     DiagnosticError = { fg = c.error },
-    DiagnosticWarn  = { fg = c.tertiary },
+    DiagnosticWarn  = { fg = c.text_yellow },
     DiagnosticInfo  = { fg = c.primary },
     DiagnosticHint  = { fg = c.secondary },
+    DiagnosticOk    = { fg = c.text_green },
+    -- Neovim links the signs, the virtual text and the floats to the
+    -- groups above, but gives the underlines colours of its own.
+    DiagnosticUnderlineError = { underline = true, sp = c.error },
+    DiagnosticUnderlineWarn  = { underline = true, sp = c.text_yellow },
+    DiagnosticUnderlineInfo  = { underline = true, sp = c.primary },
+    DiagnosticUnderlineHint  = { underline = true, sp = c.secondary },
+    DiagnosticUnderlineOk    = { underline = true, sp = c.text_green },
 
-    Comment    = { fg = c.bright_black, italic = true },
-    String     = { fg = c.green },
-    Character  = { fg = c.green },
-    Constant   = { fg = c.magenta },
-    Number     = { fg = c.magenta },
-    Boolean    = { fg = c.magenta },
-    Identifier = { fg = c.foreground },
-    Function   = { fg = c.blue },
-    Statement  = { fg = c.red },
-    Keyword    = { fg = c.red },
-    Operator   = { fg = c.cyan },
-    PreProc    = { fg = c.yellow },
-    Type       = { fg = c.yellow },
-    Special    = { fg = c.cyan },
-    Delimiter  = { fg = c.foreground },
+    Comment    = { fg = c.text_bright_black, italic = true },
+    String     = { fg = c.text_green },
+    Character  = { fg = c.text_green },
+    Constant   = { fg = c.text_magenta },
+    Number     = { fg = c.text_magenta },
+    Boolean    = { fg = c.text_magenta },
+    Identifier = { fg = c.text_foreground },
+    Function   = { fg = c.text_blue },
+    Statement  = { fg = c.text_red },
+    Keyword    = { fg = c.text_red },
+    Operator   = { fg = c.text_cyan },
+    PreProc    = { fg = c.text_yellow },
+    Type       = { fg = c.text_yellow },
+    Special    = { fg = c.text_cyan },
+    Delimiter  = { fg = c.text_foreground },
     Todo       = { fg = c.on_tertiary, bg = c.tertiary },
     Error      = { fg = c.error },
 
     -- Neovim 0.13 links the other Tree-sitter and LSP groups to the ones
     -- above, but gives this one, as it does Delimiter, a grey of its own.
-    ["@variable"] = { fg = c.foreground },
+    ["@variable"] = { fg = c.text_foreground },
 }
 
 for name, spec in pairs(groups) do
