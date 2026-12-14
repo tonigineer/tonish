@@ -8,6 +8,7 @@ pub(super) const APP: Target = Target {
     on: |a| a.btop,
     folders: &["btop"],
     put,
+    take_back,
     reload: Some(|| super::signal("btop", "-USR2")),
 };
 
@@ -16,6 +17,15 @@ const TEMPLATE: &str = include_str!("../../../../../assets/app-colours/btop/toni
 fn put(p: &mut Put) {
     if p.file(&p.path("btop/themes/tonish.theme"), TEMPLATE) {
         p.edit(&p.path("btop/btop.conf"), |text| Ok(text.map(pick)));
+    }
+}
+
+fn take_back(p: &mut Put) {
+    let conf = p.path("btop/btop.conf");
+    if p.take_out(&conf, |text| {
+        Ok(text.and_then(|t| edit::unset(t, None, "color_theme", "tonish")))
+    }) {
+        p.remove(&p.path("btop/themes/tonish.theme"));
     }
 }
 
@@ -57,5 +67,34 @@ mod tests {
         let mut p = Put::new("btop", home.path(), &colours, "sans-serif");
         put(&mut p);
         assert!(!p.edited && !home.path().join("btop/btop.conf").exists());
+    }
+
+    /// The line goes, so that btop takes its default; one the user picked
+    /// in place of tonish's since stays.
+    #[test]
+    fn btop_switched_off_loses_its_theme_but_keeps_one_of_the_user_s() {
+        let home = Folder::new("btop-take-back");
+        let conf = home.path().join("btop/btop.conf");
+        fs::create_dir_all(conf.parent().unwrap()).unwrap();
+        fs::write(
+            &conf,
+            "#? Config file for btop\ncolor_theme = \"Default\"\nupdate_ms = 1000\n",
+        )
+        .unwrap();
+        let colours = colours("Nord");
+        put(&mut Put::new("btop", home.path(), &colours, "sans-serif"));
+        let take_back_in = || {
+            let mut p = Put::new("btop", home.path(), &colours, "sans-serif");
+            take_back(&mut p);
+            (p.wrote, p.edited)
+        };
+        assert_eq!(take_back_in(), (true, true));
+        let want = "#? Config file for btop\nupdate_ms = 1000\n";
+        assert_eq!(fs::read_to_string(&conf).unwrap(), want);
+        assert!(!home.path().join("btop/themes/tonish.theme").exists());
+        let theirs = "color_theme = \"nord\"\nupdate_ms = 1000\n";
+        fs::write(&conf, theirs).unwrap();
+        assert_eq!(take_back_in(), (false, false));
+        assert_eq!(fs::read_to_string(&conf).unwrap(), theirs);
     }
 }

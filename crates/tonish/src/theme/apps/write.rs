@@ -21,6 +21,23 @@ pub(super) fn write(path: &Path, text: &str) -> io::Result<bool> {
         Err(e) if e.kind() == ErrorKind::NotFound => {}
         Err(e) => return Err(e),
     }
+    replace(&path, text.as_bytes()).map(|()| true)
+}
+
+/// `path`'s own bytes written back through a rename, as
+/// [`write`](fn@write) would write new ones, for an app that watches the
+/// file and reads it at each rename over it, where the app needs to read it
+/// again though it holds the same.
+pub(super) fn again(path: &Path) -> io::Result<()> {
+    let path = resolved(path)?;
+    let bytes = fs::read(&path)?;
+    replace(&path, &bytes)
+}
+
+/// `bytes` into `path`, a file that isn't a symlink, through a file beside
+/// it and a rename, with the old file's permissions, and its folder made
+/// where it is missing.
+fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
@@ -31,15 +48,15 @@ pub(super) fn write(path: &Path, text: &str) -> io::Result<bool> {
     // from, and then given them exactly, so that the new file never has
     // more, not even for the instant before. A new file gets 0o666 less the
     // umask, as fs::write gives it.
-    let old = fs::metadata(&path).ok().map(|meta| meta.permissions());
+    let old = fs::metadata(path).ok().map(|meta| meta.permissions());
     let mode = old.as_ref().map_or(0o666, |p| p.mode() & 0o777);
-    let written = create(&new, mode).and_then(|mut file| file.write_all(text.as_bytes()));
+    let written = create(&new, mode).and_then(|mut file| file.write_all(bytes));
     let kept = written.and_then(|()| old.map_or(Ok(()), |p| fs::set_permissions(&new, p)));
-    let renamed = kept.and_then(|()| fs::rename(&new, &path));
+    let renamed = kept.and_then(|()| fs::rename(&new, path));
     if renamed.is_err() {
         let _ = fs::remove_file(&new);
     }
-    renamed.map(|()| true)
+    renamed
 }
 
 /// A file made at `new` for writing, with the permissions `mode` less
@@ -93,6 +110,31 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "background #eceff4\n");
         let left: Vec<_> = fs::read_dir(path.parent().unwrap()).unwrap().collect();
         assert_eq!(left.len(), 1, "no file beside it is left");
+    }
+
+    /// For an app that reads the file it watches at each rename over it,
+    /// as Code does the theme it shows: a new file in its place, with the
+    /// same bytes and permissions, and nothing left beside it.
+    #[test]
+    fn again_puts_the_same_bytes_back_through_a_rename() {
+        let folder = Folder::new("write-again");
+        let path = folder.path().join("themes/tonish-dark.json");
+        assert!(write(&path, "{\"name\": \"tonish Dark\"}\n").unwrap());
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let inode = fs::metadata(&path).unwrap().ino();
+        again(&path).unwrap();
+        let meta = fs::metadata(&path).unwrap();
+        assert_ne!(meta.ino(), inode);
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "{\"name\": \"tonish Dark\"}\n"
+        );
+        let left: Vec<_> = fs::read_dir(path.parent().unwrap()).unwrap().collect();
+        assert_eq!(left.len(), 1, "no file beside it is left");
+        let gone = folder.path().join("themes/gone.json");
+        assert!(again(&gone).is_err());
+        assert!(!gone.exists());
     }
 
     /// And one whose file isn't there yet makes it there.

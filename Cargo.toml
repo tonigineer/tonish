@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/renderer", "crates/engine", "crates/tonish"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
@@ -28,6 +28,10 @@ clap = { version = "4.6", features = ["derive"] }
 criterion = { version = "0.8.2", default-features = false, features = [
     "cargo_bench_support",
 ] }
+# The CRC-32 of each file in the `.vsix` that Code's command line installs
+# tonish's themes from, which tonish packs itself: the version png brings
+# already.
+crc32fast = "1.5.3"
 # The GIFs the NZXT Kraken's screen shows, decoded and encoded again at its
 # size, in pure Rust. Its default `color_quant` makes each scaled frame's
 # palette.

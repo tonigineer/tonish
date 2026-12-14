@@ -114,27 +114,60 @@ local settings: Settings = {
         -- swaybg, which the settings read again each time they open.
         wallpaper = "",
 
-        -- The other apps tonish writes these colours into, and keeps in step
-        -- with every change of them, each in a file of tonish's own, which
-        -- the app's own settings get a line for, once: GTK 3 and 4 an
-        -- @import in gtk.css, Qt the colours picked in qt5ct and qt6ct,
-        -- Hyprland its borders and groups, from ~/.config/hypr/tonish.lua or
-        -- tonish.conf, kitty an include, btop, cava and yazi the theme
-        -- picked, and lazygit its theme in config.yml, which tonish writes
-        -- over. GTK also sets your desktop's light or dark preference (its
-        -- color-scheme) to the side tonish shows, which GTK 4 apps and the
-        -- browsers follow. Vesktop gets the theme tonish.theme.css, Midnight
-        -- in these colours, which tonish enables in its settings while Vesktop
-        -- is closed, Zed the themes "tonish" and "tonish Transparent", which
-        -- you pick in Zed's theme selector, and Zen two stylesheets in each
+        -- The other apps tonish writes these colours into and keeps in step
+        -- with every change of them, a switch each. Most get them in a file of
+        -- tonish's own, which the app's own config gets a line for, once: GTK 3
+        -- and 4 an @import in gtk.css, Qt the colours picked in qt5ct and
+        -- qt6ct, Hyprland its borders and groups, from
+        -- ~/.config/hypr/tonish.lua or tonish.conf, kitty an include, and btop,
+        -- cava and yazi the theme picked. GTK also sets your desktop's light or
+        -- dark preference (its color-scheme) to the side tonish shows, which
+        -- GTK 4 apps, the browsers, Zed and Code follow. lazygit gets its theme
+        -- in config.yml, which tonish writes over. Vesktop gets the theme
+        -- tonish.theme.css, Midnight in these colours, which tonish enables in
+        -- its settings while Vesktop is closed, and Zen two stylesheets in each
         -- profile's chrome folder, which userChrome.css and userContent.css
-        -- import, in place of Noctalia's. Vesktop takes font.family too, and
-        -- so does kitty, where the family is monospaced. Running kitty,
-        -- btop, cava, yazi, Hyprland, Vesktop and Zed take a change at once,
-        -- and the rest as they start; Zen takes a change of light or dark at
-        -- once, while its theme is "System theme — auto". Switched off, an
-        -- app keeps its file and its line, which only stop changing.
-        -- `tonish msg colours apply` writes them all again.
+        -- import, in place of Noctalia's.
+        --
+        -- Neovim, Zed and Code get colours of tonish's that you pick yourself,
+        -- as tonish leaves their settings alone. Neovim gets the colour scheme
+        -- colors/tonish.lua: pick it with :colorscheme tonish. Zed gets the
+        -- themes "tonish", "tonish Transparent" and "tonish Modern", each as
+        -- "… Dark" and "… Light": name a dark and a light one as the theme in
+        -- Zed's settings.json, with "mode": "system". Code - OSS and VSCodium
+        -- get the extension tonish.tonish, which tonish installs once through
+        -- code-oss or codium, with the themes "tonish" and "tonish Modern",
+        -- each as "… Dark" and "… Light": name a dark and a light one in Code's
+        -- settings.json, as in
+        -- `"workbench.preferredDarkColorTheme": "tonish Dark"` and
+        -- `"workbench.preferredLightColorTheme": "tonish Light"`, with
+        -- `"window.autoDetectColorScheme": true`. Zed and Code follow the side
+        -- GTK's switch sets. Their Modern themes give every part of the window
+        -- the editor's background, with no lines between the parts and a faint
+        -- tint for a hovered row, and Zed's Transparent ones are for a
+        -- compositor that blurs what is behind the window.
+        --
+        -- Spicetify gets the colour scheme tonish in its current theme's
+        -- color.ini, which config-xpui.ini picks, and the extension tonish.js,
+        -- which config-xpui.ini lists: tonish runs spicetify refresh, and apply
+        -- where the list changed, both without restarting Spotify, which runs
+        -- the extension from its next start on. LibreOffice gets the colour
+        -- scheme tonish for its menus, toolbars and dialogs, which tonish
+        -- selects in registrymodifications.xcu, with LibreOffice's own theme
+        -- on, all while LibreOffice is closed; the page keeps LibreOffice's
+        -- colours.
+        --
+        -- Running kitty, btop, cava, yazi, Hyprland, Vesktop, Zed and Code take
+        -- a change at once, and so do a Neovim that shows tonish's scheme and a
+        -- Spotify that runs tonish's extension; the rest take it as they start.
+        -- Zen takes a change of light or dark at once, while its theme is
+        -- "System theme — auto". Vesktop takes font.family too, and so does
+        -- kitty, where the family is monospaced. Switched off, an app loses
+        -- tonish's files and lines again and takes its own colours; GTK's
+        -- switch sets the light or dark preference back to default, and Code,
+        -- where it showed one of tonish's themes, writes its own default theme
+        -- into its settings.json. `tonish msg colours apply` writes them all
+        -- again.
         apps = {
             gtk = false,
             qt = false,
@@ -143,10 +176,14 @@ local settings: Settings = {
             btop = false,
             cava = false,
             yazi = false,
+            neovim = false,
             lazygit = false,
             vesktop = false,
             zed = false,
+            code = false,
             zen = false,
+            spicetify = false,
+            libreoffice = false,
         },
     },
 

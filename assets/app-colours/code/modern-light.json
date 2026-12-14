@@ -1,0 +1,239 @@
+// Code's colours for "tonish Modern Light", in the light side of tonish's
+// colour scheme: Code - OSS 1.138.0's own Light Modern (theme-defaults'
+// light_modern.json, with the colours it takes from light_vs.json through
+// its include), Copyright (c) 2015 - present Microsoft Corporation, under
+// the MIT licence in tonish's assets/app-colours/LICENSE-code. tonish puts
+// in tonish Light's syntax and terminal colours, from tonish.json, as it
+// writes the theme, in place of Light Modern's from light_plus.json.
+//
+// Which of Light Modern's colours each role replaces:
+// - background: the editor's #FFFFFF and the parts' #F8F8F8, everywhere, and
+//   the lines between the parts, #E5E5E5 and #D4D4D4, so that the window is
+//   of one colour, without lines.
+// - surface_container: the popups, #F8F8F8, the notifications' and the
+//   dropdowns' lists' #FFFFFF, and the welcome page's tiles, #F3F3F3, so
+//   that they stand apart from the window.
+// - surface_container_high: the inputs, dropdowns and checkboxes, #FFFFFF
+//   and #F8F8F8, the selections, #E8E8E8, #E4E6F1, #E5EBF1 and #e4e6f1, the
+//   secondary buttons, #E5E5E5, and the code blocks, #F8F8F8.
+//   surface_container_highest: the badges and a secondary button's hover,
+//   #CCCCCC.
+// - outline_variant: the popups' and the inputs' outlines, #CECECE, #D8D8D8
+//   and #E5E5E5, the active tab's top line in a group out of focus, a
+//   notebook cell's and a quote's border, #E5E5E5, the indent guides,
+//   #D3D3D3, and a line in a hover, #21262D. outline: the line numbers,
+//   #6E7681, and the active indent guide, #939393.
+// - on_surface: the text, #3B3B3B, #1F1F1F, #1E1E1E, #333333 and #000000.
+//   on_surface_variant: the quieter text, #868686, #8B949E, #767676 and
+//   #616161.
+// - primary: the blue, #005FB8, and #68a3da at 99, and the active line
+//   number's #171184, with on_primary for #FFFFFF on it, and
+//   primary_container for the quieter #BED6ED, #ADCEFF7A and #C8DDF150.
+// - on_surface at 0f, a faint tint of the text, as Zed's Modern has it: the
+//   hovers, #FFFFFF and #F8F8F8 on the tabs, #F2F2F2, #1F1F1F11 and #CCCCCC
+//   on the status bar.
+// - error, secondary and tertiary: the reds, #F85149 and #C72E0F, with
+//   error_container for the debugging status bar's #FD716C, the green,
+//   #2EA043 and #369432, and the matches, #BB800966.
+// - Where Light Modern's black has an alpha, on_surface keeps it (#0000001a
+//   and #0000001F), as outline does #6E768166's.
+//
+// Of the colours Light Modern leaves to Code's defaults, those that show
+// every day in Code's own blue or greys take roles too: the selection, the
+// matched letters, the current line's border, the menus and the debug
+// toolbar, the hovers of the toolbars and the inputs' options, the top
+// activity bar, the text on errors, and the parts and lines that would
+// follow them.
+{
+  "name": "tonish Modern Light",
+  "type": "light",
+  "colors": {
+    "actionBar.toggledBackground": "{{colors.surface_container_high.light.hex}}",
+    "activityBar.activeBorder": "{{colors.primary.light.hex}}",
+    "activityBar.background": "{{colors.background.light.hex}}",
+    "activityBar.border": "{{colors.background.light.hex}}",
+    "activityBar.foreground": "{{colors.on_surface.light.hex}}",
+    "activityBar.inactiveForeground": "{{colors.on_surface_variant.light.hex}}",
+    "activityBarBadge.background": "{{colors.primary.light.hex}}",
+    "activityBarBadge.foreground": "{{colors.on_primary.light.hex}}",
+    "activityBarTop.activeBorder": "{{colors.primary.light.hex}}",
+    "activityBarTop.foreground": "{{colors.on_surface.light.hex}}",
+    "activityBarTop.inactiveForeground": "{{colors.on_surface_variant.light.hex}}",
+    "agentsChatInput.border": "{{colors.outline_variant.light.hex}}",
+    "agentsNewSessionButton.border": "{{colors.outline_variant.light.hex}}",
+    "agentsPanel.border": "{{colors.background.light.hex}}",
+    "badge.background": "{{colors.surface_container_highest.light.hex}}",
+    "badge.foreground": "{{colors.on_surface.light.hex}}",
+    "breadcrumb.background": "{{colors.background.light.hex}}",
+    "button.background": "{{colors.primary.light.hex}}",
+    "button.border": "{{colors.on_surface.light.hex}}1a",
+    "button.foreground": "{{colors.on_primary.light.hex}}",
+    "button.hoverBackground": "{{colors.primary.light.hex}}e6",
+    "button.secondaryBackground": "{{colors.surface_container_high.light.hex}}",
+    "button.secondaryForeground": "{{colors.on_surface.light.hex}}",
+    "button.secondaryHoverBackground": "{{colors.surface_container_highest.light.hex}}",
+    "chat.editedFileForeground": "{{colors.tertiary.light.hex}}",
+    "chat.slashCommandBackground": "{{colors.primary_container.light.hex}}",
+    "chat.slashCommandForeground": "{{colors.on_primary_container.light.hex}}",
+    "checkbox.background": "{{colors.surface_container_high.light.hex}}",
+    "checkbox.border": "{{colors.outline_variant.light.hex}}",
+    "debugToolBar.background": "{{colors.surface_container.light.hex}}",
+    "descriptionForeground": "{{colors.on_surface.light.hex}}",
+    "diffEditor.unchangedRegionBackground": "{{colors.background.light.hex}}",
+    "dropdown.background": "{{colors.surface_container_high.light.hex}}",
+    "dropdown.border": "{{colors.outline_variant.light.hex}}",
+    "dropdown.foreground": "{{colors.on_surface.light.hex}}",
+    "dropdown.listBackground": "{{colors.surface_container.light.hex}}",
+    "editor.background": "{{colors.background.light.hex}}",
+    "editor.foreground": "{{colors.on_surface.light.hex}}",
+    "editor.inactiveSelectionBackground": "{{colors.surface_container_high.light.hex}}",
+    "editor.lineHighlightBorder": "{{colors.surface_container.light.hex}}",
+    "editor.selectionBackground": "{{colors.primary.light.hex}}40",
+    "editor.selectionHighlightBackground": "{{colors.primary.light.hex}}26",
+    "editorGroup.border": "{{colors.background.light.hex}}",
+    "editorGroup.emptyBackground": "{{colors.background.light.hex}}",
+    "editorGroupHeader.noTabsBackground": "{{colors.background.light.hex}}",
+    "editorGroupHeader.tabsBackground": "{{colors.background.light.hex}}",
+    "editorGroupHeader.tabsBorder": "{{colors.background.light.hex}}",
+    "editorGutter.addedBackground": "{{colors.secondary.light.hex}}",
+    "editorGutter.background": "{{colors.background.light.hex}}",
+    "editorGutter.deletedBackground": "{{colors.error.light.hex}}",
+    "editorGutter.modifiedBackground": "{{colors.primary.light.hex}}",
+    "editorIndentGuide.activeBackground1": "{{colors.outline.light.hex}}",
+    "editorIndentGuide.background1": "{{colors.outline_variant.light.hex}}",
+    "editorLineNumber.activeForeground": "{{colors.primary.light.hex}}",
+    "editorLineNumber.foreground": "{{colors.outline.light.hex}}",
+    "editorOverviewRuler.border": "{{colors.background.light.hex}}",
+    "editorSuggestWidget.background": "{{colors.surface_container.light.hex}}",
+    "editorWidget.background": "{{colors.surface_container.light.hex}}",
+    "editorWidget.border": "{{colors.outline_variant.light.hex}}",
+    "errorForeground": "{{colors.error.light.hex}}",
+    "focusBorder": "{{colors.primary.light.hex}}",
+    "foreground": "{{colors.on_surface.light.hex}}",
+    "icon.foreground": "{{colors.on_surface.light.hex}}",
+    "input.background": "{{colors.surface_container_high.light.hex}}",
+    "input.border": "{{colors.outline_variant.light.hex}}",
+    "input.foreground": "{{colors.on_surface.light.hex}}",
+    "input.placeholderForeground": "{{colors.on_surface_variant.light.hex}}",
+    "inputOption.activeBackground": "{{colors.primary_container.light.hex}}",
+    "inputOption.activeBorder": "{{colors.primary.light.hex}}",
+    "inputOption.activeForeground": "{{colors.on_primary_container.light.hex}}",
+    "inputOption.hoverBackground": "{{colors.on_surface.light.hex}}0f",
+    "keybindingLabel.foreground": "{{colors.on_surface.light.hex}}",
+    "list.activeSelectionBackground": "{{colors.surface_container_high.light.hex}}",
+    "list.activeSelectionForeground": "{{colors.on_surface.light.hex}}",
+    "list.activeSelectionIconForeground": "{{colors.on_surface.light.hex}}",
+    "list.focusAndSelectionOutline": "{{colors.primary.light.hex}}",
+    "list.highlightForeground": "{{colors.primary.light.hex}}",
+    "list.hoverBackground": "{{colors.on_surface.light.hex}}0f",
+    "list.inactiveSelectionBackground": "{{colors.surface_container_high.light.hex}}",
+    "menu.background": "{{colors.surface_container.light.hex}}",
+    "menu.border": "{{colors.outline_variant.light.hex}}",
+    "menu.foreground": "{{colors.on_surface.light.hex}}",
+    "menu.selectionBackground": "{{colors.primary.light.hex}}",
+    "menu.selectionForeground": "{{colors.on_primary.light.hex}}",
+    "minimap.background": "{{colors.background.light.hex}}",
+    "modernActivityBar.border": "{{colors.background.light.hex}}",
+    "modernActivityBarItem.activeBackground": "{{colors.surface_container_high.light.hex}}",
+    "modernActivityBarItem.activeForeground": "{{colors.on_surface.light.hex}}",
+    "modernActivityBarItem.hoverBackground": "{{colors.on_surface.light.hex}}0f",
+    "modernActivityBarItem.hoverForeground": "{{colors.on_surface.light.hex}}",
+    "notebook.cellBorderColor": "{{colors.outline_variant.light.hex}}",
+    "notebook.selectedCellBackground": "{{colors.primary_container.light.hex}}50",
+    "notificationCenterHeader.background": "{{colors.surface_container.light.hex}}",
+    "notificationCenterHeader.foreground": "{{colors.on_surface.light.hex}}",
+    "notifications.background": "{{colors.surface_container.light.hex}}",
+    "notifications.border": "{{colors.outline_variant.light.hex}}",
+    "notifications.foreground": "{{colors.on_surface.light.hex}}",
+    "panel.background": "{{colors.background.light.hex}}",
+    "panel.border": "{{colors.background.light.hex}}",
+    "panelInput.border": "{{colors.outline_variant.light.hex}}",
+    "panelSection.border": "{{colors.background.light.hex}}",
+    "panelSectionHeader.background": "{{colors.background.light.hex}}",
+    "panelSectionHeader.border": "{{colors.background.light.hex}}",
+    "panelTitle.activeBorder": "{{colors.primary.light.hex}}",
+    "panelTitle.activeForeground": "{{colors.on_surface.light.hex}}",
+    "panelTitle.inactiveForeground": "{{colors.on_surface.light.hex}}",
+    "peekViewEditor.matchHighlightBackground": "{{colors.tertiary.light.hex}}66",
+    "peekViewResult.background": "{{colors.background.light.hex}}",
+    "peekViewResult.matchHighlightBackground": "{{colors.tertiary.light.hex}}66",
+    "pickerGroup.border": "{{colors.outline_variant.light.hex}}",
+    "pickerGroup.foreground": "{{colors.on_surface_variant.light.hex}}",
+    "ports.iconRunningProcessForeground": "{{colors.secondary.light.hex}}",
+    "progressBar.background": "{{colors.primary.light.hex}}",
+    "quickInput.background": "{{colors.surface_container.light.hex}}",
+    "quickInput.foreground": "{{colors.on_surface.light.hex}}",
+    "searchEditor.textInputBorder": "{{colors.outline_variant.light.hex}}",
+    "settings.dropdownBackground": "{{colors.surface_container_high.light.hex}}",
+    "settings.dropdownBorder": "{{colors.outline_variant.light.hex}}",
+    "settings.headerForeground": "{{colors.on_surface.light.hex}}",
+    "settings.modifiedItemIndicator": "{{colors.tertiary.light.hex}}66",
+    "settings.numberInputBorder": "{{colors.outline_variant.light.hex}}",
+    "settings.textInputBorder": "{{colors.outline_variant.light.hex}}",
+    "sideBar.background": "{{colors.background.light.hex}}",
+    "sideBar.border": "{{colors.background.light.hex}}",
+    "sideBar.foreground": "{{colors.on_surface.light.hex}}",
+    "sideBarActivityBarTop.border": "{{colors.background.light.hex}}",
+    "sideBarSectionHeader.background": "{{colors.background.light.hex}}",
+    "sideBarSectionHeader.border": "{{colors.background.light.hex}}",
+    "sideBarSectionHeader.foreground": "{{colors.on_surface.light.hex}}",
+    "sideBarTitle.background": "{{colors.background.light.hex}}",
+    "sideBarTitle.foreground": "{{colors.on_surface.light.hex}}",
+    "statusBar.background": "{{colors.background.light.hex}}",
+    "statusBar.border": "{{colors.background.light.hex}}",
+    "statusBar.debuggingBackground": "{{colors.error_container.light.hex}}",
+    "statusBar.debuggingForeground": "{{colors.on_error_container.light.hex}}",
+    "statusBar.focusBorder": "{{colors.primary.light.hex}}",
+    "statusBar.foreground": "{{colors.on_surface.light.hex}}",
+    "statusBar.inactiveBackground": "{{colors.background.light.hex}}",
+    "statusBar.noFolderBackground": "{{colors.background.light.hex}}",
+    "statusBarItem.compactHoverBackground": "{{colors.on_surface.light.hex}}0f",
+    "statusBarItem.errorBackground": "{{colors.error.light.hex}}",
+    "statusBarItem.errorForeground": "{{colors.on_error.light.hex}}",
+    "statusBarItem.focusBorder": "{{colors.primary.light.hex}}",
+    "statusBarItem.hoverBackground": "{{colors.on_surface.light.hex}}0f",
+    "statusBarItem.hoverForeground": "{{colors.on_surface.light.hex}}",
+    "statusBarItem.prominentBackground": "{{colors.outline.light.hex}}66",
+    "statusBarItem.remoteBackground": "{{colors.primary.light.hex}}",
+    "statusBarItem.remoteForeground": "{{colors.on_primary.light.hex}}",
+    "surface.border": "{{colors.background.light.hex}}",
+    "tab.activeBackground": "{{colors.background.light.hex}}",
+    "tab.activeBorder": "{{colors.background.light.hex}}",
+    "tab.activeBorderTop": "{{colors.primary.light.hex}}",
+    "tab.activeForeground": "{{colors.on_surface.light.hex}}",
+    "tab.border": "{{colors.background.light.hex}}",
+    "tab.hoverBackground": "{{colors.on_surface.light.hex}}0f",
+    "tab.inactiveBackground": "{{colors.background.light.hex}}",
+    "tab.inactiveForeground": "{{colors.on_surface_variant.light.hex}}",
+    "tab.lastPinnedBorder": "{{colors.background.light.hex}}",
+    "tab.selectedBackground": "{{colors.surface_container_high.light.hex}}",
+    "tab.selectedBorderTop": "{{colors.primary.light.hex}}99",
+    "tab.selectedForeground": "{{colors.on_surface.light.hex}}",
+    "tab.unfocusedActiveBackground": "{{colors.background.light.hex}}",
+    "tab.unfocusedActiveBorder": "{{colors.background.light.hex}}",
+    "tab.unfocusedActiveBorderTop": "{{colors.outline_variant.light.hex}}",
+    "tab.unfocusedHoverBackground": "{{colors.on_surface.light.hex}}0f",
+    "tab.unfocusedInactiveBackground": "{{colors.background.light.hex}}",
+    "terminal.background": "{{colors.background.light.hex}}",
+    "terminal.foreground": "{{colors.on_surface.light.hex}}",
+    "terminal.inactiveSelectionBackground": "{{colors.surface_container_high.light.hex}}",
+    "terminal.tab.activeBorder": "{{colors.primary.light.hex}}",
+    "terminalCursor.foreground": "{{colors.primary.light.hex}}",
+    "textBlockQuote.background": "{{colors.surface_container_high.light.hex}}",
+    "textBlockQuote.border": "{{colors.outline_variant.light.hex}}",
+    "textCodeBlock.background": "{{colors.surface_container_high.light.hex}}",
+    "textLink.activeForeground": "{{colors.primary.light.hex}}",
+    "textLink.foreground": "{{colors.primary.light.hex}}",
+    "textPreformat.background": "{{colors.on_surface.light.hex}}1f",
+    "textPreformat.foreground": "{{colors.on_surface.light.hex}}",
+    "textSeparator.foreground": "{{colors.outline_variant.light.hex}}",
+    "titleBar.activeBackground": "{{colors.background.light.hex}}",
+    "titleBar.activeForeground": "{{colors.on_surface.light.hex}}",
+    "titleBar.border": "{{colors.background.light.hex}}",
+    "titleBar.inactiveBackground": "{{colors.background.light.hex}}",
+    "titleBar.inactiveForeground": "{{colors.on_surface_variant.light.hex}}",
+    "toolbar.hoverBackground": "{{colors.on_surface.light.hex}}0f",
+    "welcomePage.tileBackground": "{{colors.surface_container.light.hex}}",
+    "widget.border": "{{colors.outline_variant.light.hex}}"
+  }
+}

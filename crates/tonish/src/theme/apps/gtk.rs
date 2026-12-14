@@ -3,10 +3,10 @@
 //!
 //! GTK's own settings also hold the desktop's light or dark preference,
 //! `color-scheme` in `org.gnome.desktop.interface`, which tonish sets to
-//! the side it shows. GTK 4 reads it, and xdg-desktop-portal-gtk serves it
-//! as `color-scheme` in `org.freedesktop.appearance` to the apps that ask
-//! the portal, such as Zen, Chromium and Electron's, which follow it at
-//! once.
+//! the side it shows, and back to no preference once GTK is switched off.
+//! GTK 4 reads it, and xdg-desktop-portal-gtk serves it as `color-scheme`
+//! in `org.freedesktop.appearance` to the apps that ask the portal, such as
+//! Zen, Chromium and Electron's, which follow it at once.
 
 use tracing::{debug, info, warn};
 
@@ -18,6 +18,7 @@ pub(super) const APP: Target = Target {
     on: |a| a.gtk,
     folders: &["gtk-3.0", "gtk-4.0"],
     put,
+    take_back,
     reload: None,
 };
 
@@ -38,14 +39,38 @@ fn put(p: &mut Put) {
         }
     }
     if p.desktop {
-        prefer(p.colours.shows_light);
+        prefer(desktop::color_scheme(p.colours.shows_light));
     }
 }
 
-/// The desktop's light or dark preference set to the side tonish shows,
-/// light where `light`.
-fn prefer(light: bool) {
-    let wanted = desktop::color_scheme(light);
+fn take_back(p: &mut Put) {
+    take_back_with(p, prefer);
+}
+
+/// As [`take_back`], with `prefer` for setting the desktop's light or dark
+/// preference, as [`prefer`] does.
+fn take_back_with(p: &mut Put, prefer: impl FnOnce(&str)) {
+    for folder in ["gtk-3.0", "gtk-4.0"] {
+        if !p.path(folder).is_dir() {
+            continue;
+        }
+        let gtk_css = p.path(&format!("{folder}/gtk.css"));
+        if p.take_out(&gtk_css, |text| {
+            Ok(text.and_then(|t| edit::without(t, imports)))
+        }) {
+            p.remove(&p.path(&format!("{folder}/tonish.css")));
+        }
+    }
+    // Only where GTK held tonish's colours, so that a desktop whose GTK
+    // never did keeps a preference of its own.
+    if p.desktop && (p.wrote || p.edited) {
+        prefer(desktop::NO_PREFERENCE);
+    }
+}
+
+/// The desktop's light or dark preference set to `wanted`, one of
+/// [`desktop::COLOR_SCHEME`]'s values.
+fn prefer(wanted: &str) {
     match set_color_scheme(wanted, desktop::interface, desktop::set_interface) {
         Ok(true) => info!(
             preference = wanted,
@@ -85,11 +110,15 @@ fn set_color_scheme(
 /// takes an import after rules, as Noctalia's own import at the end has it.
 fn import(text: Option<&str>) -> Option<String> {
     let text = text.unwrap_or_default();
-    let imports = |l: &str| l.contains("@import") && l.contains("tonish.css");
     if text.lines().any(imports) {
         return None;
     }
     Some(edit::append(text, IMPORT))
+}
+
+/// Whether a line of `gtk.css` imports tonish's colours, in whatever form.
+fn imports(line: &str) -> bool {
+    line.contains("@import") && line.contains("tonish.css")
 }
 
 #[cfg(test)]
@@ -170,6 +199,61 @@ mod tests {
             |_, _| Err(Some("No such schema".into())),
         );
         assert_eq!(failed, Err(Some("No such schema".into())));
+    }
+
+    /// `take_back_with` from `home`, with the desktop's preference set where
+    /// `desktop`, and what it wrote, edited and set the preference to.
+    fn take_back_in(home: &Folder, desktop: bool) -> (bool, bool, Vec<String>) {
+        let colours = colours("Nord");
+        let mut p = Put::new("gtk", home.path(), &colours, "sans-serif");
+        p.desktop = desktop;
+        let mut set = Vec::new();
+        take_back_with(&mut p, |wanted| set.push(wanted.to_owned()));
+        (p.wrote, p.edited, set)
+    }
+
+    /// The rest of each `gtk.css` stays byte for byte, and an import of
+    /// tonish's colours in another form than tonish's goes too.
+    #[test]
+    fn gtk_switched_off_loses_both_imports_and_both_files() {
+        let home = Folder::new("gtk-take-back");
+        let text = "@import url(\"noctalia.css\");\n\nwindow { border-radius: 0; }\n";
+        let own = format!("@import 'tonish.css';\n{text}");
+        for (version, css) in [("gtk-3.0", text), ("gtk-4.0", own.as_str())] {
+            fs::create_dir_all(home.path().join(version)).unwrap();
+            fs::write(home.path().join(version).join("gtk.css"), css).unwrap();
+        }
+        put_in(&home);
+        assert_eq!(take_back_in(&home, false), (true, true, vec![]));
+        for version in ["gtk-3.0", "gtk-4.0"] {
+            let css = fs::read_to_string(home.path().join(version).join("gtk.css")).unwrap();
+            assert_eq!(css, text, "{version}");
+            assert!(!home.path().join(version).join("tonish.css").exists());
+        }
+        assert_eq!(take_back_in(&home, false), (false, false, vec![]), "once");
+    }
+
+    /// A desktop whose GTK never held tonish's colours keeps a preference
+    /// of its own, as one does once they are gone.
+    #[test]
+    fn the_preference_goes_back_to_default_only_where_gtk_was_tonish_s() {
+        let home = Folder::new("gtk-preference");
+        fs::create_dir_all(home.path().join("gtk-4.0")).unwrap();
+        fs::write(home.path().join("gtk-4.0/gtk.css"), "window {}\n").unwrap();
+        assert_eq!(take_back_in(&home, true), (false, false, vec![]));
+        put_in(&home);
+        let default = vec!["default".to_owned()];
+        assert_eq!(take_back_in(&home, true), (true, true, default));
+        assert_eq!(take_back_in(&home, true), (false, false, vec![]), "once");
+        let set = vec!["color-scheme default".to_owned()];
+        assert_eq!(
+            set_over(Some("prefer-dark"), desktop::NO_PREFERENCE),
+            (Ok(true), set)
+        );
+        assert_eq!(
+            set_over(Some("default"), desktop::NO_PREFERENCE),
+            (Ok(false), vec![])
+        );
     }
 
     /// In the version there is a folder of, and none made for the other.

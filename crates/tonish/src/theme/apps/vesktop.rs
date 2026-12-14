@@ -5,25 +5,25 @@
 //! file in it changes (`watch(THEMES_DIR, …)` in Vencord's
 //! `src/main/ipcMain.ts`).
 //!
-//! The theme is enabled only while no Vesktop runs: Vencord reads its
-//! settings as it starts, keeps them in memory, and writes them all at its
-//! next change of them, so that an edit made while it runs would be lost,
-//! and wouldn't show before a restart anyway.
+//! The theme is enabled, and disabled again once Vesktop is switched off,
+//! only while no Vesktop runs: Vencord reads its settings as it starts,
+//! keeps them in memory, and writes them all at its next change of them, so
+//! that an edit made while it runs would be lost, and wouldn't show before
+//! a restart anyway.
 
 use std::ops::Range;
-use std::process::Command;
 
 use serde_json::Value;
 use tracing::info;
 
 use super::{Put, Target};
-use crate::children;
 
 pub(super) const APP: Target = Target {
     name: "vesktop",
     on: |a| a.vesktop,
     folders: &["vesktop"],
     put,
+    take_back,
     reload: None,
 };
 
@@ -67,6 +67,34 @@ fn put_with(p: &mut Put, running: impl FnOnce() -> bool) {
     });
 }
 
+fn take_back(p: &mut Put) {
+    take_back_with(p, running);
+}
+
+/// As [`take_back`], with `running` for whether a Vesktop runs, which is
+/// asked only where the settings need the edit. The theme's file stays
+/// while the list still names it.
+fn take_back_with(p: &mut Put, running: impl FnOnce() -> bool) {
+    let mut waits = false;
+    let out = p.take_out(&p.path("vesktop/settings/settings.json"), |text| {
+        let Some(text) = text else {
+            return Ok(None);
+        };
+        let Some(text) = disable(text)? else {
+            return Ok(None);
+        };
+        if running() {
+            info!("Vesktop runs, so its themes are left until it has closed");
+            waits = true;
+            return Ok(None);
+        }
+        Ok(Some(text))
+    });
+    if out && !waits {
+        p.remove(&p.path("vesktop/themes/tonish.theme.css"));
+    }
+}
+
 /// Vencord's settings with tonish's theme first in `enabledThemes`, and
 /// Noctalia's left out, every other theme kept in its order; none where
 /// they are so already. Only the list is written again, in the file's own
@@ -87,14 +115,40 @@ fn enable(text: &str) -> Result<Option<String>, String> {
     if &wanted == themes {
         return Ok(None);
     }
+    relisted(text, &wanted).map(Some)
+}
+
+/// Vencord's settings without tonish's theme in `enabledThemes`, every
+/// other theme kept in its order, written as [`enable`] writes the list;
+/// none where it isn't there. Settings that hold its name but don't parse
+/// are refused, as tonish can't tell whether they list it.
+fn disable(text: &str) -> Result<Option<String>, String> {
+    // Settings that don't name it hold nothing of tonish's, so those that
+    // don't parse are no error, which every job would warn of while Vesktop
+    // is switched off.
+    if !text.contains(THEME) {
+        return Ok(None);
+    }
+    let settings: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let Some(Value::Array(themes)) = settings.get("enabledThemes") else {
+        return Ok(None);
+    };
+    let tonish_s = |t: &Value| t.as_str() == Some(THEME);
+    if !themes.iter().any(tonish_s) {
+        return Ok(None);
+    }
+    let wanted: Vec<Value> = (themes.iter()).filter(|t| !tonish_s(t)).cloned().collect();
+    relisted(text, &wanted).map(Some)
+}
+
+/// Vencord's settings `text` with `themes` as its `enabledThemes`, only the
+/// list written again, in the file's own indentation, so that the rest
+/// stays as it was to the byte.
+fn relisted(text: &str, themes: &[Value]) -> Result<String, String> {
     let at = value_of(text, "enabledThemes")
         .ok_or("its enabledThemes is written in a way tonish can't find")?;
-    let list = list(&wanted, indent(text, at.start));
-    Ok(Some(format!(
-        "{}{list}{}",
-        &text[..at.start],
-        &text[at.end..]
-    )))
+    let list = list(themes, indent(text, at.start));
+    Ok(format!("{}{list}{}", &text[..at.start], &text[at.end..]))
 }
 
 /// The indentation of the line that holds offset `at` of `text`, where
@@ -110,15 +164,15 @@ fn indent(text: &str, at: usize) -> Option<&str> {
 
 /// `themes` as a JSON list, one to a line set in one step further than
 /// `indent`, the indentation of the key, as JSON.stringify writes it, or on
-/// one line where the key has none.
+/// one line where the key has none, or the list is empty.
 fn list(themes: &[Value], indent: Option<&str>) -> String {
     let each = themes.iter().map(Value::to_string);
     match indent {
-        Some(indent) => {
+        Some(indent) if !themes.is_empty() => {
             let items: Vec<String> = each.map(|t| format!("{indent}{indent}{t}")).collect();
             format!("[\n{}\n{indent}]", items.join(",\n"))
         }
-        None => format!("[{}]", each.collect::<Vec<_>>().join(",")),
+        _ => format!("[{}]", each.collect::<Vec<_>>().join(",")),
     }
 }
 
@@ -217,12 +271,8 @@ fn value_end(b: &[u8], i: usize) -> Option<usize> {
     }
 }
 
-/// Whether a Vesktop runs. A pgrep that can't run counts as none: the edit
-/// is then lost where one does run, and made again at a later write, where
-/// counted the other way it would never be made.
 fn running() -> bool {
-    children::output(Command::new("pgrep").args(["-x", "vesktop"]))
-        .is_ok_and(|out| out.status.success())
+    super::runs("vesktop")
 }
 
 #[cfg(test)]
@@ -406,5 +456,52 @@ mod tests {
         };
         assert_eq!(font("DejaVu Sans"), "--font: 'DejaVu Sans'");
         assert_eq!(font("sans-serif"), "--font: sans-serif");
+    }
+
+    /// `take_back_with` from `home`, with a Vesktop running where `runs`,
+    /// and whether it removed the theme and disabled it.
+    fn take_back_in(home: &Folder, runs: impl FnOnce() -> bool) -> (bool, bool) {
+        let colours = colours("Nord");
+        let mut p = Put::new("vesktop", home.path(), &colours, "sans-serif");
+        take_back_with(&mut p, runs);
+        (p.wrote, p.edited)
+    }
+
+    /// The user's own themes stay, in their order, and the rest of the
+    /// settings byte for byte. Settings that don't name tonish's theme are
+    /// left without a word, though they don't parse.
+    #[test]
+    fn vesktop_switched_off_loses_its_theme_from_the_list_and_the_folder() {
+        let home = home("vesktop-take-back", Some(SETTINGS));
+        put_in(&home, "sans-serif", || false);
+        assert_eq!(take_back_in(&home, || false), (true, true));
+        let want = SETTINGS.replace(
+            "[\n        \"noctalia.theme.css\",\n        \"vesktop-overrides.css\"\n    ]",
+            "[\n        \"vesktop-overrides.css\"\n    ]",
+        );
+        assert_eq!(settings(&home), want);
+        assert!(!home.path().join("vesktop/themes/tonish.theme.css").exists());
+        let asked = || panic!("asked whether Vesktop runs");
+        assert_eq!(take_back_in(&home, asked), (false, false), "once");
+        let alone = "{\n    \"enabledThemes\": [\n        \"tonish.theme.css\"\n    ]\n}";
+        let none = "{\n    \"enabledThemes\": []\n}";
+        assert_eq!(disable(alone), Ok(Some(none.into())));
+        assert_eq!(disable("{ \"enabledThemes\": ["), Ok(None));
+        assert!(disable("{ \"enabledThemes\": [\"tonish.theme.css\"").is_err());
+    }
+
+    /// Vencord would write its settings over the edit from memory, and the
+    /// theme stays while they list it.
+    #[test]
+    fn while_vesktop_runs_the_list_and_the_file_stay() {
+        let home = home("vesktop-take-back-running", Some(SETTINGS));
+        put_in(&home, "sans-serif", || false);
+        let enabled = settings(&home);
+        assert_eq!(take_back_in(&home, || true), (false, false));
+        assert_eq!(settings(&home), enabled);
+        let theme = home.path().join("vesktop/themes/tonish.theme.css");
+        assert!(theme.is_file());
+        assert_eq!(take_back_in(&home, || false), (true, true));
+        assert!(!theme.exists());
     }
 }

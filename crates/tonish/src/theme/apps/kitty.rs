@@ -16,6 +16,7 @@ pub(super) const APP: Target = Target {
     on: |a| a.kitty,
     folders: &["kitty"],
     put,
+    take_back,
     reload: Some(|| super::signal("kitty", "-USR1")),
 };
 
@@ -57,6 +58,18 @@ fn put_with(p: &mut Put, system: &[PathBuf]) {
     note_system(&conf, hidden.as_deref());
     if hidden.is_none() {
         p.edit(&conf, |text| Ok(include(text)));
+    }
+}
+
+/// SIGUSR1 then has kitty read a config without tonish's colours, and fall
+/// back on its own.
+fn take_back(p: &mut Put) {
+    let conf = p.path("kitty/kitty.conf");
+    let included = |l: &str| l.trim() == INCLUDE;
+    if p.take_out(&conf, |text| {
+        Ok(text.and_then(|t| edit::without(t, included)))
+    }) {
+        p.remove(&p.path("kitty/themes/tonish.conf"));
     }
 }
 
@@ -233,6 +246,26 @@ mod tests {
         let home = home("kitty-rest", Some(text));
         put_in(&home, &[]);
         assert_eq!(conf(&home), format!("{text}\ninclude themes/tonish.conf\n"));
+    }
+
+    /// The rest of `kitty.conf` stays byte for byte, a commented include
+    /// of tonish's theme too.
+    #[test]
+    fn kitty_switched_off_loses_the_include_and_the_theme() {
+        let text = "# kitty\r\n  font_family   Iosevka  \n#include themes/tonish.conf\n\tmap ctrl+c copy\n";
+        let home = home("kitty-take-back", Some(text));
+        put_in(&home, &[]);
+        let take_back_in = || {
+            let colours = colours("Nord");
+            let mut p = Put::new("kitty", home.path(), &colours, "sans-serif");
+            take_back(&mut p);
+            (p.wrote, p.edited)
+        };
+        assert_eq!(take_back_in(), (true, true));
+        assert_eq!(conf(&home), text);
+        assert!(!home.path().join("kitty/themes/tonish.conf").exists());
+        assert!(home.path().join("kitty/themes").is_dir());
+        assert_eq!(take_back_in(), (false, false), "once");
     }
 
     /// After the colours, with bold and italic following it, as kitty.conf

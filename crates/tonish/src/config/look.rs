@@ -28,8 +28,8 @@ pub struct ThemeSetting {
 }
 
 /// Which of the other apps tonish writes the scheme's colours into, and
-/// keeps in step with it. Switched off, an app keeps the files and the
-/// line tonish gave it, which only stop changing.
+/// keeps in step with it. Switched off, an app loses the files and the
+/// line tonish gave it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AppColours {
@@ -40,10 +40,14 @@ pub struct AppColours {
     pub btop: bool,
     pub cava: bool,
     pub yazi: bool,
+    pub neovim: bool,
     pub lazygit: bool,
     pub vesktop: bool,
     pub zed: bool,
+    pub code: bool,
     pub zen: bool,
+    pub spicetify: bool,
+    pub libreoffice: bool,
 }
 
 /// Light or dark, or as the desktop prefers.
