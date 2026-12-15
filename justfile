@@ -97,8 +97,9 @@ desktop *args:
 [group("check")]
 check-all: check desktop
 
-# Without a format, cargo-llvm-cov prints a line per file and the total, as
-# --summary-only would; that flag can't go with --open, so it is left out.
+# Without a format, cargo-llvm-cov prints a line per file and the total.
+# --summary-only, which looks as if it asked for that, goes only with --json,
+# --lcov or --cobertura.
 [doc("Measure the unit tests' coverage; ARGS go to cargo-llvm-cov.")]
 [group("check")]
 [positional-arguments]
@@ -133,9 +134,11 @@ coverage-tests:
 # that fails again still fails the recipe, and CI's Desktop job, which gates
 # the tests, runs them once. The second run finds the failures in pytest's
 # cache, which lives in the checkout and so in the container's mount too, and
-# its tonish merges into the same pooled profiles. pytest exits with 1 for
-# failed tests alone: an interrupt is meant to stop, and a wrong option or a
-# selection of no tests would only fail again.
+# its tonish merges into the same pooled profiles. Only status 1, pytest's
+# for failed tests, runs them again: an interrupt is meant to stop, and a
+# wrong option or a selection of no tests would only fail again. conftest.py
+# exits with 1 too when tonish isn't built, and the second run then ends with
+# the same message.
 [doc("Run the desktop tests for coverage, and the failed ones again; ARGS go to pytest.")]
 [group("check")]
 [positional-arguments]

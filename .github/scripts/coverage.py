@@ -22,7 +22,6 @@ from pathlib import Path, PurePosixPath
 # wide as a rise in the table's column.
 MINUS = "−"
 
-# The last row's name, beside the crates'.
 TOTAL = "Total"
 
 LEFT_OUT = (

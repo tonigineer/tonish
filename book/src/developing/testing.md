@@ -55,6 +55,7 @@ Five kinds of tests deserve a mention:
 | `test_sound_indicator.py` | With a stand-in `pactl`, resting the pointer on the monitor's right edge brings the sound's indicator out, in the edge's middle, or under the bar with `sound.indicator_place` at the top, a pointer pushed into the top right corner stays on the bar and brings nothing out, the indicator casts its shadow onto a window beside it, a click on its shadow reaches the window under it, and a drag on the output's meter that goes far off the indicator still sets the volume, which pactl hears in the server's own steps |
 | `test_hud.py` | The figures in the corner show text without taking room from windows, `tonish msg hud` hides and shows them, `hud.show = false` hides them until `tonish msg hud`, and they draw a few times a second |
 | `test_timing.py` | How long drawing takes on this machine's GPU: warm and cold redraws, and resizes, each within a budget |
+| `test_harness.py` | The harness itself: the `LLVM_PROFILE_FILE` the tests run with reaches tonish, for [coverage](#coverage), and a variable the harness doesn't keep does not |
 
 A test asks for the `desktop` fixture from `conftest.py` and gets a sway of its own, which is gone again after the test:
 - a fresh `HOME`, settings folder and runtime folder, so tests can't affect each other or your desktop, and `GSETTINGS_BACKEND=memory`, so that a `gsettings` the desktop runs keeps what it sets in memory rather than in your dconf;
@@ -129,6 +130,39 @@ When a test fails, the report ends with the last 20 lines of tonish's log for ev
 
 pytest, pytest-xdist and ruff come through [uv](https://docs.astral.sh/uv/), at the versions in `uv.lock`, both on your machine and in CI. `pyproject.toml` holds their settings.
 
+## Coverage
+
+[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) measures which lines of tonish the tests run. `just coverage` measures the unit tests alone and prints the figures of each file and the total. Arguments go to cargo-llvm-cov, such as `--open` for the report in your browser.
+
+`just coverage-all` measures the unit tests and the desktop tests together, in three recipes of their own, since CI runs the desktop tests in a container between the other two:
+
+1. `just coverage-tests` deletes what earlier runs measured, which the report would otherwise count too, runs the unit tests, and builds tonish instrumented for coverage, as `target/llvm-cov-target/release/tonish`.
+2. `just coverage-desktop [args]` runs the desktop tests on that tonish. Arguments go to pytest, as with `just desktop`; without any, every test but the `hardware` ones runs. The recipe sets `LLVM_PROFILE_FILE`, which the harness passes on to tonish, so that every tonish the tests start adds what it ran to four files in `target/llvm-cov-target`, where the report looks for them.
+3. `just coverage-report` writes the reports to `target/coverage`: `lcov.info` for Codecov, `summary.json` for the table on pull requests, and the pages in `html/`, which start at `target/coverage/html/index.html`.
+
+`just coverage-all` then prints the figures of each file and the total.
+
+The figures leave out:
+
+- the files only the tests compile, so that they are about the code tonish runs: the files and folders named `test`, `tests`, `testing`, `fixtures`, `made_up` or `stand_in`. A module of tests inside a file of code still counts, since the figures go by file;
+- the GPU tests in `gpu/tests.rs`: under the instrumentation they draw other colours than the CPU, and three of them crash with SIGSEGV (seen on 6 December 2026). The GPU's code still counts, so its figures come out lower than what its tests check;
+- the doctests, which cargo-llvm-cov measures only on nightly Rust;
+- in CI, the desktop tests marked `local` or `hardware`, which CI never runs.
+
+The instrumentation slows every draw, and on a loaded machine a test that counts draws in a given time can miss by a frame. So when pytest ends with status 1, as it does for failed tests, `just coverage-desktop` runs the tests that failed once more, with pytest's `--last-failed`, and their tonish adds to the same files. A test that fails again fails the recipe. Without the second run, such a test would turn the Coverage job red and, on `main`, hold back the new report. The Desktop job, which decides whether the desktop tests pass, runs each of them once.
+
+### In CI
+
+The Coverage job, `.github/workflows/coverage.yml`, runs on every pull request into `main` and on every push to `main`. It runs `just coverage-tests` on the runner, then `just coverage-desktop -n auto -m "not local and not hardware"` in an Arch Linux container like the Desktop job's, which `.github/scripts/desktop-setup.sh` sets up for both, and then `just coverage-report`.
+
+The run's summary shows a table of the lines each crate's tests run, and the total, with the change in percentage points against `main`'s figures and the commit they were measured at. The job fetches those from the report on this book's site, so on `main` the table shows what a push changed against the push before it. While the site has no figures, or can't be reached, the table goes without the change. `.github/scripts/coverage.py` makes the table, and `tests/scripts/test_coverage.py` tests it; pytest runs those tests with the desktop tests, since `pyproject.toml` names both folders, so `just desktop` and the Desktop job run them too.
+
+The job keeps the reports as the `coverage-report` artifact for 7 days, and uploads `lcov.info` to [Codecov](https://codecov.io/gh/tonigineer/tonish), which draws the README's badge and, as `codecov.yml` sets it, comments on each pull request and updates its comment as the pull request changes. The upload proves where it comes from with GitHub's OIDC token, so the repository keeps no Codecov token.
+
+The figures block nothing: no job waits for this one, Codecov's checks pass whatever the figures are, as `codecov.yml` sets them, and a failed upload to Codecov doesn't fail the job. A test that fails does, a desktop test once it has failed twice, since otherwise the figures would fall by what it covers without a word.
+
+On `main`, the report goes online with this book, at <https://tonigineer.github.io/tonish/coverage/>, as [The book](releasing.md#the-book) describes.
+
 ## Pull requests
 
 A pull request into `main` runs these jobs. The others wait for "Version raised" and don't run if it fails, so that a forgotten `just bump` costs seconds instead of a full run:
@@ -139,4 +173,5 @@ A pull request into `main` runs these jobs. The others wait for "Version raised"
 | Lint | Formatting, clippy and ruff, and that the API documentation and this book build. |
 | Test | That `Cargo.lock` is up to date, then the unit tests and the doctests. |
 | Build | The release build, packaged as it would be released. |
-| Desktop | The general desktop tests, in an Arch Linux container with Mesa, a monospace font, foot, wl-clipboard and the system's Python with PyGObject, with the packaged binary, a test at a time on each core. It starts once Build has packaged the binary, while Test may still run. When they fail, the screenshots are kept as the `desktop-screenshots` artifact. |
+| Desktop | The general desktop tests and the tests in `tests/scripts/`, in an Arch Linux container with Mesa, a monospace font, foot, wl-clipboard and the system's Python with PyGObject, which `.github/scripts/desktop-setup.sh` installs, with the packaged binary, a test at a time on each core. It starts once Build has packaged the binary, while Test may still run. When they fail, the screenshots are kept as the `desktop-screenshots` artifact. |
+| Coverage | The [coverage](#coverage) of the unit tests and the general desktop tests, with a table of each crate's figures against `main`'s in the run's summary, and the upload to Codecov. It fails when a test does, never for its figures, and no other job waits for it. |

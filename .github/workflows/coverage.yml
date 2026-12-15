@@ -63,9 +63,10 @@ jobs:
             sh -c 'sh .github/scripts/desktop-setup.sh && just coverage-desktop -n auto -m "not local and not hardware"'
 
       # The container writes as root into the checkout: the profiles, and
-      # pytest's cache. Even when the tests failed, so that nothing after
-      # it finds files it can't change, such as rust-cache's step at the
-      # end of the job, which cleans the target folder before keeping it.
+      # pytest's cache. They go back to the runner's user before the steps
+      # that follow read and write the target folder: the reports, and
+      # rust-cache's step at the end of a job that passed, which cleans the
+      # folder before keeping it.
       - name: Give the checkout back to the runner's user
         if: always()
         run: sudo chown -R "$(id -u):$(id -g)" .
