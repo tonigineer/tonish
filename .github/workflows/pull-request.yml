@@ -100,6 +100,71 @@ jobs:
     if: ${{ !cancelled() && needs.version.result != 'failure' }}
     uses: ./.github/workflows/test.yml
 
+  # A job of its own rather than Test run under coverage: Test also gates a
+  # release and runs the doctests, which cargo-llvm-cov covers only on
+  # nightly, and an instrumented build isn't the code build.yml packages. No
+  # job waits for it.
+  coverage:
+    name: Coverage
+    needs: version
+    if: ${{ !cancelled() && needs.version.result != 'failure' }}
+    runs-on: ubuntu-latest
+    # The upload to Codecov proves where it comes from with GitHub's OIDC
+    # token, so that there is no Codecov token to keep as a secret.
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+
+      - name: Install just, nextest and cargo-llvm-cov
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-nextest,cargo-llvm-cov
+
+      - name: Cache the build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Measure the coverage
+        run: just coverage-report
+
+      # Main's figures are those the book's site published from its last
+      # push. Until main has published any, or while the site can't be
+      # reached, the table goes without the change against them.
+      - name: Show the figures
+        run: |
+          main="$RUNNER_TEMP/main.json"
+          url=https://tonigineer.github.io/tonish/coverage/summary.json
+          if curl --fail --silent --show-error --output "$main" "$url"; then
+            python3 .github/scripts/coverage.py table target/coverage/summary.json "$main" >> "$GITHUB_STEP_SUMMARY"
+          else
+            python3 .github/scripts/coverage.py table target/coverage/summary.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Keep the report
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: target/coverage
+          retention-days: 7
+          if-no-files-found: error
+
+      # Codecov only informs, so its failures don't fail the job: until the
+      # repository is added on codecov.io, every upload fails.
+      - name: Upload to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          use_oidc: true
+          files: target/coverage/lcov.info
+          disable_search: true
+          fail_ci_if_error: false
+
   # Runs the packaged binary, so that the desktop tests check what a merge would
   # release and nothing is compiled twice.
   desktop:

@@ -6,6 +6,15 @@ just := just_executable()
 # instead of comparing as an empty string.
 read_version := "sed -n 's/^version *= *\"\\(.*\\)\"/\\1/p' | grep ."
 
+# Under coverage's instrumentation the GPU tests draw other colours than the
+# CPU, and three of them crash with SIGSEGV (seen on 6 December 2026).
+coverage_tests := "not test(/^gpu::tests::/)"
+
+# The files that only the tests compile, so that the figures are about the
+# code tonish runs. A test module inside a file of code still counts, since
+# llvm-cov splits the figures by file.
+coverage_ignore := '(^|/)(tests?|testing|fixtures|made_up|stand_in)(\.rs|/)'
+
 [doc("List the recipes.")]
 default:
     @just --list --unsorted
@@ -80,6 +89,35 @@ desktop *args:
 [doc("Check, then run the desktop tests.")]
 [group("check")]
 check-all: check desktop
+
+# Without a format, cargo-llvm-cov prints a line per file and the total, as
+# --summary-only would; that flag can't go with --open, so it is left out.
+[doc("Measure the unit tests' coverage; ARGS go to cargo-llvm-cov.")]
+[group("check")]
+[positional-arguments]
+coverage *args:
+    cargo llvm-cov nextest --workspace --release --no-tests=pass -E '{{ coverage_tests }}' \
+        --ignore-filename-regex '{{ coverage_ignore }}' "$@"
+
+# One run, and three reports from its data: lcov for Codecov, the summary
+# for a pull request's table and the badge, and the HTML for the book's site.
+# The folder is emptied first, so that the report keeps no page of a file
+# that is gone. A run with --no-report cleans nothing, so that runs can be
+# merged: without the clean, the report also counts the profiles and the
+# binaries of earlier runs, of other commits too, and their lines with them.
+[doc("Write the coverage reports to target/coverage.")]
+[group("check")]
+coverage-report:
+    rm -rf target/coverage
+    mkdir -p target/coverage
+    cargo llvm-cov clean --workspace
+    cargo llvm-cov nextest --workspace --release --no-tests=pass -E '{{ coverage_tests }}' --no-report
+    cargo llvm-cov report --release --ignore-filename-regex '{{ coverage_ignore }}' \
+        --lcov --output-path target/coverage/lcov.info
+    cargo llvm-cov report --release --ignore-filename-regex '{{ coverage_ignore }}' \
+        --json --summary-only --output-path target/coverage/summary.json
+    cargo llvm-cov report --release --ignore-filename-regex '{{ coverage_ignore }}' \
+        --html --output-dir target/coverage
 
 # ── Bench ─────────────────────────────────────────────────────────────────────
 

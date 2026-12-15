@@ -1,0 +1,17 @@
+# Codecov reports and never blocks: both statuses pass whatever the figures
+# are, since tonish sets no coverage a change has to reach.
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true
+
+# One comment on each pull request, updated as it changes rather than posted
+# again. Without flags, since every upload is the same run of the unit tests.
+comment:
+  layout: "diff, files"
+  behavior: default
+  require_changes: false

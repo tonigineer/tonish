@@ -47,14 +47,113 @@ jobs:
       - name: Build the docs and the book
         run: just book
 
+      - name: Keep the book
+        uses: actions/upload-artifact@v7
+        with:
+          name: book
+          path: book/build
+          retention-days: 1
+          if-no-files-found: error
+
+  # Beside the book rather than before it, so that the site waits for the
+  # longer of the two jobs rather than for both in turn, and still goes online
+  # when the tests fail under coverage. A deployment replaces the whole site,
+  # so the book can't go online ahead of the report without taking main's
+  # last report down until this one is ready.
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-latest
+    # For the upload to Codecov, as on a pull request.
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+
+      - name: Install just, nextest and cargo-llvm-cov
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-nextest,cargo-llvm-cov
+
+      - name: Cache the build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Measure the coverage
+        run: just coverage-report
+
+      # The summary is what pull requests compare their figures with, and
+      # the commit in it is what their tables name.
+      - name: Make the coverage's part of the site
+        run: |
+          mkdir coverage
+          cp -R target/coverage/html/. coverage/
+          jq --arg commit "$GITHUB_SHA" '. + {commit: $commit}' target/coverage/summary.json > coverage/summary.json
+          python3 .github/scripts/coverage.py badge target/coverage/summary.json > coverage/badge.json
+
+      - name: Keep the coverage's part of the site
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage
+          retention-days: 1
+          if-no-files-found: error
+
+      # Codecov only informs, so its failures don't fail the job: until the
+      # repository is added on codecov.io, every upload fails.
+      - name: Upload to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          use_oidc: true
+          files: target/coverage/lcov.info
+          disable_search: true
+          fail_ci_if_error: false
+
+  site:
+    name: Site
+    needs: [book, coverage]
+    # Explicit, so that a failed coverage run still publishes the book.
+    if: ${{ !cancelled() && needs.book.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch the book
+        uses: actions/download-artifact@v8
+        with:
+          name: book
+          path: site
+
+      - name: Fetch the coverage
+        if: needs.coverage.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage
+          path: site/coverage
+
+      # The README's badge reads this file: without it, shields.io would
+      # draw an error on the README. Grey says that main's coverage wasn't
+      # measured, rather than that it is low.
+      - name: Mark the coverage unknown
+        if: needs.coverage.result != 'success'
+        run: |
+          mkdir -p site/coverage
+          echo '{"schemaVersion": 1, "label": "coverage", "message": "unknown", "color": "lightgrey"}' > site/coverage/badge.json
+
       - name: Keep the site
         uses: actions/upload-pages-artifact@v5
         with:
-          path: book/build
+          path: site
 
   deploy:
     name: Publish
-    needs: book
+    needs: site
+    # Explicit, because a failed coverage run further up would otherwise
+    # skip this job as well, even after the site was put together.
+    if: ${{ !cancelled() && needs.site.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       pages: write
