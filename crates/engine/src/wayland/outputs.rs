@@ -6,8 +6,9 @@ use smithay_client_toolkit::shell::wlr_layer::{
 };
 use smithay_client_toolkit::{delegate_layer, delegate_output};
 use tracing::{debug, info};
+use wayland_client::protocol::wl_callback::{self, WlCallback};
 use wayland_client::protocol::wl_output;
-use wayland_client::{Connection, QueueHandle};
+use wayland_client::{Connection, Dispatch, QueueHandle};
 
 use super::surface::{Out, Role, Surface, Target, name, namespace, surface};
 use super::{Engine, zoom};
@@ -115,15 +116,16 @@ impl Engine {
     /// once the kept surfaces have committed.
     pub(super) fn reshape(&mut self, settings: bool) {
         // sway rearranges a monitor's layer surfaces as one of them goes,
-        // from the state each has committed by then, and a bar told its old
-        // size before its reshape's commit would take that for the answer to
-        // the reshape, and draw its new look cut to it.
+        // from the state each has committed by then: the popups' surfaces go
+        // after the kept ones have committed, so that the configures sway
+        // sends as they go carry the new sizes.
         let closed = if settings {
             self.part_popups()
         } else {
             Vec::new()
         };
         let parent = self.grab_parent();
+        self.reshapes += 1;
         for oi in 0..self.outs.len() {
             let wl = self.outs[oi].wl.clone();
             let id = self.outs[oi].info.id;
@@ -160,6 +162,28 @@ impl Engine {
             self.outs[oi].surfaces = surfaces;
         }
         drop(closed);
+        self.conn.display().sync(&self.qh, Reshape(self.reshapes));
+    }
+
+    /// The compositor has answered the reshape `n`'s sync, and with it every
+    /// commit before it: the last configure that came for a surface waiting
+    /// for it is the answer. One whose configure is still to come takes the
+    /// next, from a compositor that configures after it answers.
+    pub(super) fn answered(&mut self, n: u64) {
+        for oi in 0..self.outs.len() {
+            for si in 0..self.outs[oi].surfaces.len() {
+                let surf = &mut self.outs[oi].surfaces[si];
+                if surf.reshaped.is_none_or(|r| r > n) {
+                    continue;
+                }
+                surf.reshaped = None;
+                if let Some(size) = surf.held.take() {
+                    surf.size = size;
+                    surf.configured = true;
+                    self.draw(Target::Layer(oi, si));
+                }
+            }
+        }
     }
 
     /// The new state applies with a commit, which the compositor answers with
@@ -178,9 +202,16 @@ impl Engine {
         // cut to the old size, for a frame and for nothing. One that keeps its
         // size is drawn with the redraw: sway configures every layer surface
         // on a monitor whenever it rearranges the monitor, but `configure`
-        // ignores a configure that repeats a configured surface's size.
-        if resized(surf.size, geometry(&spec).size) {
+        // ignores a configure that repeats a configured surface's size. One
+        // still waiting for an earlier reshape waits for this one's sync
+        // instead, whatever its size: an edit undone within a round trip puts
+        // it back at the size it was drawn at, and the earlier sync's answer
+        // would release it at the size the undo takes back. The configure it
+        // holds stays held, since sway sends none for a commit that leaves
+        // its layer state as it was.
+        if surf.reshaped.is_some() || resized(surf.size, geometry(&spec).size) {
             surf.configured = false;
+            surf.reshaped = Some(self.reshapes);
         }
         *old = spec;
         surf.commit();
@@ -440,12 +471,34 @@ impl LayerShellHandler for Engine {
             }
             Role::Popup { .. } | Role::Window { .. } => c.new_size,
         };
+        if surf.reshaped.is_some() {
+            surf.held = Some(size);
+            return;
+        }
         if surf.configured && surf.size == size {
             return;
         }
         surf.size = size;
         surf.configured = true;
         self.draw(t);
+    }
+}
+
+/// The number of the reshape whose sync it is.
+pub(super) struct Reshape(u64);
+
+impl Dispatch<WlCallback, Reshape> for Engine {
+    fn event(
+        engine: &mut Self,
+        _: &WlCallback,
+        event: wl_callback::Event,
+        reshape: &Reshape,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            engine.answered(reshape.0);
+        }
     }
 }
 

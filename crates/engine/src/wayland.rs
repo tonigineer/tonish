@@ -176,6 +176,7 @@ pub fn run(app: Box<dyn App>, options: Options) -> Result<(), String> {
         grab_pressed: false,
         wake: None,
         outs: Vec::new(),
+        reshapes: 0,
         app,
         scene: Scene::new(),
         gpu,
@@ -317,6 +318,8 @@ struct Engine {
     /// surfaces as the engine ends.
     idle: idle::Idle,
     outs: Vec<Out>,
+    /// How many reshapes have been, which numbers the sync each sends.
+    reshapes: u64,
     app: Box<dyn App>,
     scene: Scene,
     gpu: Gpu,
