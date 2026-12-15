@@ -165,10 +165,11 @@ impl Engine {
         self.conn.display().sync(&self.qh, Reshape(self.reshapes));
     }
 
-    /// The compositor has answered the reshape `n`'s sync, and with it every
-    /// commit before it: the last configure that came for a surface waiting
-    /// for it is the answer. One whose configure is still to come takes the
-    /// next, from a compositor that configures after it answers.
+    /// The compositor has answered the sync of reshape `n`, and with it every
+    /// commit before it. sway configures a surface as it handles the
+    /// surface's commit, so the last configure that came for a surface
+    /// waiting for it is the answer. One whose configure is still to come
+    /// takes the next, from a compositor that configures after it answers.
     pub(super) fn answered(&mut self, n: u64) {
         for oi in 0..self.outs.len() {
             for si in 0..self.outs[oi].surfaces.len() {
@@ -187,7 +188,9 @@ impl Engine {
     }
 
     /// The new state applies with a commit, which the compositor answers with
-    /// a configure, and the configure draws the surface at its new size.
+    /// a configure, and a surface that changes size is drawn at its new size
+    /// from that configure, which [`Engine::answered`] tells apart from the
+    /// ones sent before the compositor took the new size.
     fn reshape_one(&self, mut surf: Surface, spec: SurfaceSpec) -> Surface {
         let Role::Layer { layer, spec: old } = &mut surf.role else {
             return surf;
@@ -206,9 +209,9 @@ impl Engine {
         // still waiting for an earlier reshape waits for this one's sync
         // instead, whatever its size: an edit undone within a round trip puts
         // it back at the size it was drawn at, and the earlier sync's answer
-        // would release it at the size the undo takes back. The configure it
-        // holds stays held, since sway sends none for a commit that leaves
-        // its layer state as it was.
+        // would release it at the first edit's size. The configure it holds
+        // stays held, since sway sends none for a commit that leaves its
+        // layer state as it was.
         if surf.reshaped.is_some() || resized(surf.size, geometry(&spec).size) {
             surf.configured = false;
             surf.reshaped = Some(self.reshapes);

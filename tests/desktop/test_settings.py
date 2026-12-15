@@ -125,9 +125,9 @@ def test_an_edit_draws_the_bar_only_at_the_size_that_answers_it(desktops, args):
     before sway took the bar's new size carries the old one. Stopped while
     the card opens and the edit lands, sway sends the bar such a configure
     after the edit, as a busy sway does. It goes on once the reshape has
-    begun, from which tonish reads nothing until every bar has its new
-    size: the GPU's thread may need sway to commit, and tonish leaves a
-    thread behind that takes a second."""
+    begun: tonish reads no event from then until every bar has committed
+    its new size, and the GPU's thread may need sway to commit, which
+    tonish waits a second for before it leaves the thread behind."""
     d = desktops(*args)
     d.wait_for_panels()
     if not args:

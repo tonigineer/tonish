@@ -246,7 +246,8 @@ struct Engine {
     /// to, so that it doesn't try again at every frame.
     warmed: usize,
     qh: QueueHandle<Engine>,
-    /// For EGL, which works on the connection's wl_display.
+    /// For EGL, which works on the connection's wl_display, for a reshape's
+    /// `wl_display.sync`, and for a flush outside the loop's.
     conn: Connection,
     /// For the source that hears from the GPU's thread, added only when the
     /// thread starts.
