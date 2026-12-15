@@ -25,7 +25,7 @@ Five kinds of tests deserve a mention:
 | File | What it tests |
 |---|---|
 | `test_startup.py` | Room on every monitor, the first start, the log, one tonish per session |
-| `test_settings.py` | Editing the settings, which changes the panels in place and draws the bar only at its new size, with a card open too, on the CPU and the GPU; broken edits; and the room a panel keeps with a gap or a shorter length |
+| `test_settings.py` | Editing the settings, which changes the panels in place and draws the bar only at its new size, with a card open too and with sway fallen behind, on the CPU and the GPU, and only at its first size when an edit is undone before sway has answered it; broken edits; and the room a panel keeps with a gap or a shorter length |
 | `test_shutdown.py` | `tonish msg quit`, Ctrl+C, and the compositor's end, which ends tonish too, the Wayland libraries' words on it in the log as its own lines; and where tonish follows Hyprland, every thread leaves SIGINT and SIGTERM to the engine, and SIGTERM ends tonish cleanly |
 | `test_drawing.py` | `tonish msg redraw`, `--draw-always`, and how the bar looks: the OS's logo at its start, its shadow over a window below it, its rounded corners, and the concave corners of a shorter bar; a click on the bar's shadow reaches the window under it and opens no panel, a click on a bar with a shadow lands where it is on the bar, and windows keep the room the bar keeps |
 | `test_gpu.py` | The panels appear before the GPU has started, the GPU draws what the CPU draws, new panels after a settings change go to the GPU, tonish quits cleanly with the GPU running and ends when its compositor does, on Mesa and, as it draws, on this machine's GPU, and `--disable-gpu` never starts it; on the CPU the shared memory is warmed before the settings' window opens, which then touches almost no fresh pages, and with the GPU it isn't warmed, and the window is drawn on the GPU |
@@ -82,6 +82,7 @@ The fixture is a `Desktop` from `harness.py`, with what tests need to look at to
 - `wait_for_gpu()` to wait until the GPU has taken over both monitors' panels;
 - `wait_for_exit()` to wait until tonish has ended, cleanly, or with the status given;
 - `end_sway()` to kill sway, as a compositor ends when it crashes, and check that tonish then ends on its own, with 1 and the reason, and without leaving its socket file;
+- `sway_stopped()`, a `with` block in which sway is stopped, as a busy compositor falls behind: what tonish sends meanwhile waits in sway's socket, and sway handles it in order once the block ends. Nothing in the block may wait for sway's answer, as `workspaces()`, a screenshot and every helper that clicks or types do, since it would wait for ever;
 - `click(x, y, button)` to click in the layout's logical pixels, with a button as Linux names it, such as `BTN_RIGHT`;
 - `scroll(x, y, pixels, notches)` to move the pointer there and scroll down, or up for a negative amount, by a touchpad's `pixels` or a wheel's `notches`;
 - `move(x, y)` to move the pointer without a button, as a hand does: sway tells no surface of a warp;
