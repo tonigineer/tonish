@@ -362,14 +362,15 @@ impl Window {
     /// connection for a buffer committed without its sync point.
     ///
     /// Returns once the thread has committed, so that the commit reaches the
-    /// compositor before the requests the engine makes after it. sway
-    /// configures every layer surface on a monitor, from the state each has
-    /// committed, at a layer surface's first commit, at one that maps or
-    /// unmaps it and at one that changes its state, such as its size or
-    /// margins, though not at one that only brings a buffer. A bar whose
-    /// reshape reached sway after that of another layer surface on its
-    /// monitor would be told its old size first, and draw its new look cut
-    /// to that size.
+    /// compositor before the requests the engine makes after it, such as a
+    /// reshape's `wl_display.sync`. sway configures every layer surface on a
+    /// monitor, from the state each has committed, at a layer surface's
+    /// first commit, at one that maps or unmaps it and at one that changes
+    /// its state, such as its size or margins, though not at one that only
+    /// brings a buffer, and as one goes. A reshaped bar takes the last
+    /// configure that comes before the compositor answers the sync, so one
+    /// whose commit reached sway after the sync could take a configure sent
+    /// with its old size, and draw its new look cut to that size.
     pub(crate) fn commit(&self, surface: WlSurface) {
         self.ask(|done| Command::Commit(surface, done));
     }

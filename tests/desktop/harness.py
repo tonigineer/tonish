@@ -12,6 +12,7 @@ import itertools
 import json
 import os
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -556,6 +557,19 @@ class Desktop:
         logged = self.logged()
         assert "tonish: lost the connection to the compositor" in logged, logged
         assert not self.socket.exists(), "the socket file was left behind"
+
+    @contextlib.contextmanager
+    def sway_stopped(self):
+        """sway stopped, as a busy compositor falls behind: what tonish sends
+        meanwhile waits in sway's socket, and sway handles it in order once
+        it goes on, so that its answers come after all of it. Nothing in the
+        `with` can wait for sway's answer, as `workspaces` does, which would
+        wait for ever."""
+        self.sway.send_signal(signal.SIGSTOP)
+        try:
+            yield
+        finally:
+            self.sway.send_signal(signal.SIGCONT)
 
     def _grim(self, *args, box=None):
         where = ["-g", "{},{} {}x{}".format(*box)] if box else ["-o", "HEADLESS-2"]

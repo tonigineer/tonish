@@ -422,12 +422,16 @@ pub trait App {
     }
 
     /// `true` makes the engine ask [`App::surfaces`] again. A surface that
-    /// keeps its name and layer is changed in place and drawn again at the
-    /// size the compositor gives it, without a blink. Any other is replaced,
-    /// because a layer surface's namespace can never change and its layer
-    /// only with a newer protocol version than the engine uses, and a
-    /// replaced surface blinks. A change that leaves every surface's spec as
-    /// it was still needs [`App::to_redraw`] to show.
+    /// keeps its name, its layer and its [`SurfaceSpec::gpu`] is changed in
+    /// place and drawn again at the size the compositor gives it, without a
+    /// blink. Any other is replaced, because a layer surface's namespace can
+    /// never change and its layer only with a newer protocol version than
+    /// the engine uses, and a surface that went to the GPU can't come back
+    /// to the CPU, while one kept off it would need an EGL window. The
+    /// surfaces after a replaced one on its layer are replaced too, since
+    /// surfaces on a layer stack in the order they were made. A replaced
+    /// surface blinks. A change that leaves every surface's spec as it was
+    /// still needs [`App::to_redraw`] to show.
     fn changed(&mut self, _path: &Path) -> bool {
         false
     }

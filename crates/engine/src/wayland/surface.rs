@@ -25,6 +25,15 @@ pub(super) struct Surface {
     /// Logical pixels: the buffer is this times [`Surface::scale`].
     pub(super) size: (u32, u32),
     pub(super) configured: bool,
+    /// The number of the reshape whose sync it waits for: the latest reshape
+    /// since one changed its size. sway configures every layer surface on a
+    /// monitor whenever one of them commits a change, maps or goes, from the
+    /// state each has committed by then, so a configure that comes before
+    /// the compositor answers the sync may have left before the compositor
+    /// took the new size, and only the last of them answers the reshape.
+    pub(super) reshaped: Option<u64>,
+    /// The size the last configure gave while [`Surface::reshaped`] waits.
+    pub(super) held: Option<(u32, u32)>,
     /// When the next frame was asked for, from the compositor or from the
     /// loop's idle, while it is on its way: an animation asks for one per
     /// frame rather than one per draw, and a popup's grab waits for a frame
@@ -61,6 +70,8 @@ impl Surface {
             role,
             size: (0, 0),
             configured: false,
+            reshaped: None,
+            held: None,
             frame_asked: None,
             drawn_at: None,
             timer: None,
