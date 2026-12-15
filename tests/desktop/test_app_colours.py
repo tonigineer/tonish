@@ -252,15 +252,15 @@ def test_code_gets_tonish_s_themes_from_its_command_line(desktops):
     calls = desktop.dir / "code-oss"
 
     def background(name):
-        """The theme's editor background, read past its two lines of
-        comment, as Code reads it."""
+        """The theme's editor background, read past its line of comment,
+        as Code reads it."""
         listed = json.loads(read(extensions / "extensions.json") or "[]")
         folders = [e["relativeLocation"] for e in listed]
         if not folders:
             return None
         text = read(extensions / folders[0] / "themes" / name)
         try:
-            return json.loads(text.split("\n", 2)[2])["colors"]["editor.background"]
+            return json.loads(text.split("\n", 1)[1])["colors"]["editor.background"]
         except (IndexError, ValueError):
             return None
 

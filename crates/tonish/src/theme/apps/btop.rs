@@ -97,4 +97,69 @@ mod tests {
         assert_eq!(take_back_in(), (false, false));
         assert_eq!(fs::read_to_string(&conf).unwrap(), theirs);
     }
+
+    /// Every key of btop 1.4.8's default theme (`Default_theme` in
+    /// `src/btop_theme.cpp`), which btop takes for a key a theme leaves out,
+    /// once each, and no other.
+    #[test]
+    fn btop_s_theme_sets_every_key_btop_s_default_has() {
+        let default = [
+            "main_bg",
+            "main_fg",
+            "title",
+            "hi_fg",
+            "selected_bg",
+            "selected_fg",
+            "inactive_fg",
+            "graph_text",
+            "meter_bg",
+            "proc_misc",
+            "cpu_box",
+            "mem_box",
+            "net_box",
+            "proc_box",
+            "div_line",
+            "temp_start",
+            "temp_mid",
+            "temp_end",
+            "cpu_start",
+            "cpu_mid",
+            "cpu_end",
+            "free_start",
+            "free_mid",
+            "free_end",
+            "cached_start",
+            "cached_mid",
+            "cached_end",
+            "available_start",
+            "available_mid",
+            "available_end",
+            "used_start",
+            "used_mid",
+            "used_end",
+            "download_start",
+            "download_mid",
+            "download_end",
+            "upload_start",
+            "upload_mid",
+            "upload_end",
+            "process_start",
+            "process_mid",
+            "process_end",
+            "proc_pause_bg",
+            "proc_follow_bg",
+            "proc_banner_bg",
+            "proc_banner_fg",
+            "followed_bg",
+            "followed_fg",
+        ];
+        let mut set: Vec<_> = (TEMPLATE.lines())
+            .filter_map(|l| l.strip_prefix("theme[")?.split_once(']'))
+            .map(|(key, _)| key)
+            .collect();
+        let mut want = default.to_vec();
+        set.sort_unstable();
+        want.sort_unstable();
+        assert_eq!(set, want);
+    }
 }

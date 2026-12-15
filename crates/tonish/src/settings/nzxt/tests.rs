@@ -454,7 +454,7 @@ fn a_press_on_the_plus_opens_the_chooser_for_pictures() {
     assert!(chooser::choosing(PICTURES));
     let scene = drawn(&mut s, &config);
     let size = s.m.about_size();
-    let said = written_in(&scene, Family::Sans, "Choosing pictures…", size);
+    let said = written_in(&scene, Family::Light, "Choosing pictures…", size);
     assert!(said.is_some_and(|at| !at.is_empty()));
 }
 

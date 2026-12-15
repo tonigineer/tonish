@@ -23,16 +23,17 @@
 //! that a light theme on a dark base would take Code's dark defaults for
 //! every colour it leaves out (`colorThemeData.ts`).
 //!
-//! tonish Modern is Code's own Dark Modern and Light Modern with tonish's
-//! roles, a template for each side, rather than made from tonish's own
-//! template by lists of keys, as Zed's Modern is: its colours are those of
-//! Code's Modern themes, which name other keys, and only the syntax and the
-//! terminal's colours come from tonish's template. Code has no transparent
-//! theme, as Zed has: its main window is always opaque, as only its
-//! auxiliary windows ask Electron for a transparent one
-//! (`auxiliaryWindowsMainService.ts` and `windows.ts`), so that a colour
-//! with an alpha would only blend into Code's own background, and such a
-//! theme could be no clearer than Modern, one colour without lines.
+//! The four themes are made from one table of Code's keys rather than from
+//! templates, as a theme of Code's names some 280 colours: each side fills
+//! the table with its own roles, and tonish Modern is the plain table with
+//! lists of its keys set to Modern's looks, so that a colour changed in the
+//! table changes in all four, and the syntax and the terminal look alike
+//! in both. Code has no transparent theme, as Zed has: its main window is
+//! always opaque, as only its auxiliary windows ask Electron for a
+//! transparent one (`auxiliaryWindowsMainService.ts` and `windows.ts`), so
+//! that a colour with an alpha would only blend into Code's own
+//! background, and such a theme could be no clearer than Modern, one colour
+//! without lines.
 
 use std::ffi::OsStr;
 use std::fs;
@@ -42,11 +43,15 @@ use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
-use serde_json::Value;
+use renderer::Rgba;
+use serde_json::{Map, Value, json};
 use tracing::{debug, info, warn};
 
+use self::Colour::{Role, Tint};
 use super::kinds::Kind;
 use super::{Put, Target, write};
+use crate::config::color_text;
+use crate::theme::roles::Roles;
 use crate::{children, xdg};
 
 pub(super) const APP: Target = Target {
@@ -65,14 +70,6 @@ pub(super) const APP: Target = Target {
 const ROOT: &str = "~/.vscode-oss";
 
 const PACKAGE: &str = include_str!("../../../../../assets/app-colours/code/package.json");
-const TEMPLATE: &str = include_str!("../../../../../assets/app-colours/code/tonish.json");
-
-/// Modern's templates, dark and light, each Code's own Modern theme of that
-/// side with tonish's roles of that side.
-const MODERN: [&str; 2] = [
-    include_str!("../../../../../assets/app-colours/code/modern-dark.json"),
-    include_str!("../../../../../assets/app-colours/code/modern-light.json"),
-];
 
 /// The extension's id, its `publisher` and `name` in `package.json`.
 const ID: &str = "tonish.tonish";
@@ -81,7 +78,7 @@ const ID: &str = "tonish.tonish";
 /// writes the installed `package.json` again in its own form, so that only
 /// the version tells an extension installed from an older one, which is
 /// then installed again.
-const VERSION: &str = "1.2.0";
+const VERSION: &str = "1.3.0";
 
 /// Every theme, each kind in both sides, dark first, in the order of
 /// `package.json`.
@@ -91,21 +88,6 @@ const THEMES: [(Kind, bool); 4] = [
     (Kind::Modern, false),
     (Kind::Modern, true),
 ];
-
-/// What colours the code rather than the window, which Modern takes from
-/// tonish's own theme of its side, so that code looks the same in both and
-/// in the other apps tonish colours: the syntax, these keys of the theme,
-/// and the terminal's sixteen colours, its colours whose keys start with
-/// [`TERMINAL`]. Code's Modern themes take Code's own (`dark_plus.json`,
-/// and Code's defaults for the terminal).
-const SYNTAX: [&str; 3] = ["semanticHighlighting", "semanticTokenColors", "tokenColors"];
-const TERMINAL: &str = "terminal.ansi";
-
-/// The copyrights the MIT licence asks for in every copy, which the second
-/// line of every theme file names, as the templates' header comments do,
-/// which their parse drops.
-const NOCTALIA: &str = "Noctalia v4.7.7's code.json, Copyright (c) 2025 noctalia-dev";
-const MICROSOFT: &str = "Copyright (c) 2015 - present Microsoft Corporation";
 
 /// Code's command lines, Code - OSS's and then VSCodium's: the first that
 /// starts installs.
@@ -138,9 +120,7 @@ pub(super) fn put_with(p: &mut Put, install: impl FnOnce(&[u8], &Path) -> Result
             return;
         }
     };
-    let Some(themes) = themes(p) else {
-        return;
-    };
+    let themes = themes(p);
     let current = (installed.filter(|i| i.version == VERSION))
         .and_then(|i| i.folder)
         .filter(|f| f.is_dir());
@@ -250,95 +230,823 @@ fn installed(extensions: &Path) -> Result<Option<Installed>, String> {
 
 // ── The themes ───────────────────────────────────────────────────────────────
 
-/// Every theme file, by name, each rendered in its own side, with a first
-/// line naming the side tonish shows: a change of it alone leaves both
-/// sides' colours as they were, which would write nothing, where Code needs
-/// every file written again, for [`reload`]. None, logged, where a template
-/// doesn't fill.
-fn themes(p: &Put) -> Option<Vec<(String, String)>> {
+/// Every theme file, by name, each made in its own side, with a first line
+/// naming the side tonish shows: a change of it alone leaves both sides'
+/// colours as they were, which would write nothing, where Code needs every
+/// file written again, for [`reload`].
+fn themes(p: &Put) -> Vec<(String, String)> {
     let shown = if p.colours.shows_light {
         "light"
     } else {
         "dark"
     };
-    let mut sides = Vec::new();
-    for light in [false, true] {
-        let plain = parsed(p, &p.render_side(TEMPLATE, light)?)?;
-        let mut modern = parsed(p, &p.render_side(MODERN[usize::from(light)], light)?)?;
-        take_code(&mut modern, &plain);
-        sides.push((plain, modern));
-    }
     let themes = THEMES.iter().map(|&(kind, light)| {
-        let (plain, modern) = &sides[usize::from(light)];
-        let mut theme = match kind {
-            Kind::Modern => modern.clone(),
-            _ => plain.clone(),
+        let roles = if light {
+            &p.colours.light
+        } else {
+            &p.colours.dark
         };
-        theme["name"] = Value::from(kind.name(light));
-        let notice = notice(kind, light);
-        let text = format!("// Written while the desktop showed {shown}.\n{notice}\n{theme:#}\n");
+        let theme = theme(kind, light, roles);
+        let text = format!("// Written while the desktop showed {shown}.\n{theme:#}\n");
         (file(kind, light), text)
     });
-    Some(themes.collect())
+    themes.collect()
 }
 
-/// `text`, a template rendered, as JSON. None, logged, where it isn't,
-/// which can't happen with the shipped templates.
-fn parsed(p: &Put, text: &str) -> Option<Value> {
-    match serde_json::from_str(uncommented(text)) {
-        Ok(theme) => Some(theme),
-        Err(e) => {
-            warn!(app = p.app, "cannot read an app's template as JSON: {e}");
-            None
+/// The theme of `kind` in the light side where `light`, else the dark, in
+/// `roles`, that side's. Both kinds take one table, so that a colour
+/// changed in it changes in all four themes, and Modern its looks over it.
+fn theme(kind: Kind, light: bool, roles: &Roles) -> Value {
+    let mut colours: Map<String, Value> = (COLOURS.iter())
+        .filter_map(|&(key, colour)| Some((key.to_owned(), colour.text(roles)?.into())))
+        .collect();
+    if kind == Kind::Modern {
+        for (keys, colour) in MODERN {
+            if let Some(text) = colour.text(roles) {
+                for key in keys {
+                    colours.insert((*key).to_owned(), text.clone().into());
+                }
+            }
+        }
+    }
+    let style = |role: Option<&'static str>, font: &str| {
+        let mut style = Map::new();
+        if let Some(text) = role.and_then(|role| Role(role).text(roles)) {
+            style.insert("foreground".into(), text.into());
+        }
+        if !font.is_empty() {
+            style.insert("fontStyle".into(), font.into());
+        }
+        Value::Object(style)
+    };
+    let tokens: Vec<_> = (TOKENS.iter())
+        .map(|&(scopes, role, font)| json!({ "scope": scopes, "settings": style(role, font) }))
+        .collect();
+    let semantic: Map<String, Value> = (SEMANTIC.iter())
+        .map(|&(selector, role, font)| (selector.to_owned(), style(role, font)))
+        .collect();
+    json!({
+        "name": kind.name(light),
+        "type": if light { "light" } else { "dark" },
+        "semanticHighlighting": true,
+        "semanticTokenColors": semantic,
+        "tokenColors": tokens,
+        "colors": colours,
+    })
+}
+
+/// A colour of a theme: a role of its side, or a role at an alpha, for what
+/// Code draws over the text and its background, such as a selection.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Colour {
+    Role(&'static str),
+    Tint(&'static str, u8),
+}
+
+impl Colour {
+    /// The colour as a theme writes it, `#rrggbb` or `#rrggbbaa`; none where
+    /// `roles` has no such role.
+    fn text(self, roles: &Roles) -> Option<String> {
+        match self {
+            Role(role) => roles.get(role).map(color_text),
+            Tint(role, a) => roles.get(role).map(|c| color_text(Rgba { a, ..c })),
         }
     }
 }
 
-/// `modern` given the colours of `plain`, of the same side, that colour the
-/// code: [`SYNTAX`] and [`TERMINAL`].
-fn take_code(modern: &mut Value, plain: &Value) {
-    for key in SYNTAX {
-        if let Some(value) = plain.get(key) {
-            modern[key] = value.clone();
-        }
-    }
-    let terminal = (plain["colors"].as_object().into_iter().flatten())
-        .filter(|(key, _)| key.starts_with(TERMINAL));
-    if let Some(colours) = modern.get_mut("colors").and_then(Value::as_object_mut) {
-        colours.extend(terminal.map(|(key, value)| (key.clone(), value.clone())));
-    }
-}
+/// The alpha of Modern's hover, Zed's Modern's too.
+const HOVER: u8 = 0x0f;
 
-/// The second line of the theme file of `kind` in the light side where
-/// `light`: the copyrights of what it is adapted from.
-fn notice(kind: Kind, light: bool) -> String {
-    match kind {
-        Kind::Modern => {
-            let side = if light { "Light" } else { "Dark" };
-            format!(
-                "// Adapted from Code - OSS 1.138.0's {side} Modern, {MICROSOFT}, \
-                 and {NOCTALIA}, both under the MIT licence."
-            )
-        }
-        _ => format!("// Adapted from {NOCTALIA}, MIT licence."),
-    }
-}
+/// Modern's looks, each a list of keys and the colour they all take, over
+/// the plain theme's [`COLOURS`].
+const MODERN: [(&[&str], Colour); 8] = [
+    (&PARTS, Role("surface")),
+    (&LINES, Role("surface")),
+    (&POPUPS, Role("surface_container_high")),
+    (&OUTLINES, Role("outline_variant")),
+    (&FIELDS, Role("surface_container_highest")),
+    (&MARKS, Role("primary")),
+    (&ON_MARKS, Role("on_primary")),
+    (&HOVERS, Tint("on_surface", HOVER)),
+];
+
+/// The syntax's colours by TextMate scope, each line one of the highlight
+/// groups of tonish's Neovim template, with that group's role and style, so
+/// that code looks alike in both: the code in the terminal's colours, as
+/// base16 schemes colour it, so that a scheme's own colours for code show,
+/// each by its text twin, which reads on the editor's background where the
+/// scheme's own is too faint. Of the selectors that match a token, the most
+/// specific wins, whatever their order, so that `keyword.operator` takes
+/// Operator's colour over Keyword's. Variables and punctuation take the
+/// terminal's foreground, as Neovim's Identifier and Delimiter do, rather
+/// than the editor's text.
+const TOKENS: [(&[&str], Option<&str>, &str); 18] = [
+    // Comment.
+    (
+        &["comment", "punctuation.definition.comment"],
+        Some("text_bright_black"),
+        "italic",
+    ),
+    // String and Character.
+    (
+        &[
+            "string",
+            "punctuation.definition.string",
+            "constant.character",
+        ],
+        Some("text_normal_green"),
+        "",
+    ),
+    // Constant, Number and Boolean.
+    (
+        &[
+            "constant",
+            "constant.numeric",
+            "constant.language",
+            "support.constant",
+            "variable.other.constant",
+            "variable.other.enummember",
+        ],
+        Some("text_normal_magenta"),
+        "",
+    ),
+    // Identifier, Delimiter and `@variable`.
+    (
+        &[
+            "variable",
+            "variable.parameter",
+            "variable.other",
+            "punctuation",
+            "meta.brace",
+        ],
+        Some("text_foreground"),
+        "",
+    ),
+    // Function.
+    (
+        &[
+            "entity.name.function",
+            "support.function",
+            "variable.function",
+        ],
+        Some("text_normal_blue"),
+        "",
+    ),
+    // Statement and Keyword.
+    (
+        &["keyword", "storage", "storage.type", "storage.modifier"],
+        Some("text_normal_red"),
+        "",
+    ),
+    // Operator.
+    (&["keyword.operator"], Some("text_normal_cyan"), ""),
+    // PreProc, with Include, Define and Macro, which Neovim links to it.
+    (
+        &[
+            "meta.preprocessor",
+            "keyword.control.directive",
+            "keyword.control.import",
+            "entity.name.function.preprocessor",
+            "entity.name.function.macro",
+            "support.function.macro",
+            "meta.attribute",
+        ],
+        Some("text_normal_yellow"),
+        "",
+    ),
+    // Type.
+    (
+        &[
+            "entity.name.type",
+            "entity.name.class",
+            "entity.name.namespace",
+            "entity.other.inherited-class",
+            "support.type",
+            "support.class",
+        ],
+        Some("text_normal_yellow"),
+        "",
+    ),
+    // Special, with SpecialChar and Tag, which Neovim links to it, and the
+    // builtins and the punctuation around code inside a string, whose
+    // Tree-sitter groups Neovim links to it too.
+    (
+        &[
+            "constant.character.escape",
+            "constant.other.placeholder",
+            "string.regexp",
+            "entity.name.tag",
+            "variable.language",
+            "storage.type.primitive",
+            "storage.type.built-in",
+            "punctuation.section.embedded",
+        ],
+        Some("text_normal_cyan"),
+        "",
+    ),
+    // Error.
+    (&["invalid", "invalid.illegal"], Some("error"), ""),
+    // Title.
+    (
+        &["markup.heading", "entity.name.section"],
+        Some("primary"),
+        "bold",
+    ),
+    // Added, Changed and Removed.
+    (&["markup.inserted"], Some("text_normal_green"), ""),
+    (&["markup.changed"], Some("text_normal_yellow"), ""),
+    (&["markup.deleted"], Some("text_normal_red"), ""),
+    // Neovim's own `@markup.strong` and `@markup.italic`, and Underlined,
+    // which its `@markup.link` links to.
+    (&["markup.bold"], None, "bold"),
+    (&["markup.italic"], None, "italic"),
+    (&["markup.underline.link"], None, "underline"),
+];
+
+/// The semantic tokens' colours where the scopes Code falls back on for
+/// them would differ from Neovim's: Neovim strikes out what the language
+/// server marks deprecated (its `@lsp.mod.deprecated`). Every other token
+/// takes the colour of its scope in [`TOKENS`], by Code's own mapping of
+/// token types to scopes.
+const SEMANTIC: [(&str, Option<&str>, &str); 1] = [("*.deprecated", None, "strikethrough")];
+
+/// The workbench's colours of tonish's plain theme, by the keys of Code's
+/// theme colour reference
+/// (<https://code.visualstudio.com/api/references/theme-color>): the editor on
+/// the scheme's surface, the window's parts around it a step off it, and the
+/// popups a step further, outlined, as tonish's own panels are. Warnings
+/// take the terminal's yellow, as in Neovim's template and GTK's files: its
+/// text twin for what Code draws in it on the window, and `warning` for a
+/// fill, with `on_warning` on it. Selections, matches and hovers are tints,
+/// as Code draws them over the text and its background. A key left out
+/// takes Code's default for the base `package.json` gives the theme, `vs`
+/// or `vs-dark`.
+const COLOURS: [(&str, Colour); 279] = [
+    ("foreground", Role("on_surface")),
+    ("descriptionForeground", Role("on_surface_variant")),
+    ("disabledForeground", Role("outline")),
+    ("errorForeground", Role("error")),
+    ("icon.foreground", Role("on_surface_variant")),
+    ("focusBorder", Role("primary")),
+    ("selection.background", Tint("primary", 0x40)),
+    ("widget.border", Role("outline_variant")),
+    ("widget.shadow", Tint("shadow", 0x66)),
+    ("sash.hoverBorder", Role("primary")),
+    ("textLink.foreground", Role("primary")),
+    ("textLink.activeForeground", Role("primary")),
+    ("textPreformat.foreground", Role("tertiary")),
+    ("textBlockQuote.background", Role("surface_container_low")),
+    ("textBlockQuote.border", Role("outline_variant")),
+    ("textCodeBlock.background", Role("surface_container_low")),
+    ("progressBar.background", Role("primary")),
+    ("titleBar.activeBackground", Role("surface_container_low")),
+    ("titleBar.activeForeground", Role("on_surface")),
+    ("titleBar.inactiveBackground", Role("surface_container_low")),
+    ("titleBar.inactiveForeground", Role("on_surface_variant")),
+    ("titleBar.border", Role("outline_variant")),
+    ("commandCenter.background", Role("surface_container")),
+    ("commandCenter.foreground", Role("on_surface")),
+    (
+        "commandCenter.activeBackground",
+        Role("surface_container_high"),
+    ),
+    ("commandCenter.border", Role("outline_variant")),
+    ("activityBar.background", Role("surface_container_low")),
+    ("activityBar.foreground", Role("on_surface")),
+    ("activityBar.inactiveForeground", Role("on_surface_variant")),
+    ("activityBar.activeBorder", Role("primary")),
+    ("activityBar.border", Role("outline_variant")),
+    ("activityBarBadge.background", Role("primary")),
+    ("activityBarBadge.foreground", Role("on_primary")),
+    ("activityBarTop.foreground", Role("on_surface")),
+    (
+        "activityBarTop.inactiveForeground",
+        Role("on_surface_variant"),
+    ),
+    ("activityBarTop.activeBorder", Role("primary")),
+    ("sideBar.background", Role("surface_container_low")),
+    ("sideBar.foreground", Role("on_surface")),
+    ("sideBar.border", Role("outline_variant")),
+    ("sideBarTitle.background", Role("surface_container_low")),
+    ("sideBarTitle.foreground", Role("on_surface")),
+    (
+        "sideBarSectionHeader.background",
+        Role("surface_container_low"),
+    ),
+    ("sideBarSectionHeader.foreground", Role("on_surface")),
+    ("sideBarSectionHeader.border", Role("outline_variant")),
+    ("editor.background", Role("surface")),
+    ("editor.foreground", Role("on_surface")),
+    ("editorCursor.foreground", Role("primary")),
+    ("editorLineNumber.foreground", Role("outline")),
+    ("editorLineNumber.activeForeground", Role("on_surface")),
+    (
+        "editor.lineHighlightBackground",
+        Role("surface_container_low"),
+    ),
+    ("editor.lineHighlightBorder", Role("surface_container_low")),
+    ("editor.selectionBackground", Tint("primary", 0x40)),
+    ("editor.inactiveSelectionBackground", Tint("primary", 0x20)),
+    ("editor.selectionHighlightBackground", Tint("primary", 0x26)),
+    ("editor.wordHighlightBackground", Tint("on_surface", 0x1a)),
+    (
+        "editor.wordHighlightStrongBackground",
+        Tint("on_surface", 0x26),
+    ),
+    ("editor.findMatchBackground", Tint("tertiary", 0x80)),
+    (
+        "editor.findMatchHighlightBackground",
+        Tint("tertiary", 0x40),
+    ),
+    ("editorWhitespace.foreground", Role("outline_variant")),
+    ("editorIndentGuide.background1", Role("outline_variant")),
+    ("editorIndentGuide.activeBackground1", Role("outline")),
+    ("editorRuler.foreground", Role("outline_variant")),
+    ("editorBracketMatch.background", Tint("primary", 0x26)),
+    ("editorBracketMatch.border", Role("primary")),
+    ("editorLink.activeForeground", Role("primary")),
+    ("editorCodeLens.foreground", Role("on_surface_variant")),
+    ("editorInlayHint.foreground", Role("on_surface_variant")),
+    ("editorInlayHint.background", Role("surface_container_low")),
+    ("editorGhostText.foreground", Role("outline")),
+    ("editorError.foreground", Role("error")),
+    ("editorWarning.foreground", Role("text_normal_yellow")),
+    ("editorInfo.foreground", Role("primary")),
+    ("editorHint.foreground", Role("secondary")),
+    ("editorGutter.background", Role("surface")),
+    (
+        "editorGutter.addedBackground",
+        Role("terminal_normal_green"),
+    ),
+    (
+        "editorGutter.modifiedBackground",
+        Role("terminal_normal_yellow"),
+    ),
+    (
+        "editorGutter.deletedBackground",
+        Role("terminal_normal_red"),
+    ),
+    ("editorOverviewRuler.border", Role("outline_variant")),
+    ("editorOverviewRuler.errorForeground", Role("error")),
+    (
+        "editorOverviewRuler.warningForeground",
+        Role("text_normal_yellow"),
+    ),
+    ("editorOverviewRuler.infoForeground", Role("primary")),
+    (
+        "editorOverviewRuler.addedForeground",
+        Tint("terminal_normal_green", 0x99),
+    ),
+    (
+        "editorOverviewRuler.modifiedForeground",
+        Tint("terminal_normal_yellow", 0x99),
+    ),
+    (
+        "editorOverviewRuler.deletedForeground",
+        Tint("terminal_normal_red", 0x99),
+    ),
+    ("editorStickyScroll.background", Role("surface")),
+    (
+        "editorStickyScrollHover.background",
+        Role("surface_container_low"),
+    ),
+    ("minimap.background", Role("surface")),
+    ("minimap.findMatchHighlight", Role("tertiary")),
+    ("minimap.errorHighlight", Role("error")),
+    ("breadcrumb.background", Role("surface")),
+    ("breadcrumb.foreground", Role("on_surface_variant")),
+    ("breadcrumb.focusForeground", Role("on_surface")),
+    ("breadcrumb.activeSelectionForeground", Role("on_surface")),
+    ("editorGroup.border", Role("outline_variant")),
+    ("editorGroup.emptyBackground", Role("surface")),
+    ("editorGroup.dropBackground", Tint("primary", 0x26)),
+    (
+        "editorGroupHeader.tabsBackground",
+        Role("surface_container_low"),
+    ),
+    ("editorGroupHeader.tabsBorder", Role("outline_variant")),
+    ("editorGroupHeader.noTabsBackground", Role("surface")),
+    ("tab.activeBackground", Role("surface")),
+    ("tab.activeForeground", Role("on_surface")),
+    ("tab.activeBorderTop", Role("primary")),
+    ("tab.inactiveBackground", Role("surface_container_low")),
+    ("tab.inactiveForeground", Role("on_surface_variant")),
+    ("tab.unfocusedActiveForeground", Role("on_surface_variant")),
+    ("tab.unfocusedActiveBorderTop", Role("outline")),
+    ("tab.border", Role("outline_variant")),
+    ("tab.hoverBackground", Tint("on_surface", 0x1a)),
+    ("editorWidget.background", Role("surface_container")),
+    ("editorWidget.foreground", Role("on_surface")),
+    ("editorWidget.border", Role("outline_variant")),
+    ("editorSuggestWidget.background", Role("surface_container")),
+    ("editorSuggestWidget.foreground", Role("on_surface")),
+    ("editorSuggestWidget.border", Role("outline_variant")),
+    (
+        "editorSuggestWidget.selectedBackground",
+        Role("primary_container"),
+    ),
+    (
+        "editorSuggestWidget.selectedForeground",
+        Role("on_primary_container"),
+    ),
+    ("editorSuggestWidget.highlightForeground", Role("primary")),
+    (
+        "editorSuggestWidget.focusHighlightForeground",
+        Role("on_primary_container"),
+    ),
+    ("editorHoverWidget.background", Role("surface_container")),
+    ("editorHoverWidget.foreground", Role("on_surface")),
+    ("editorHoverWidget.border", Role("outline_variant")),
+    ("breadcrumbPicker.background", Role("surface_container")),
+    ("menu.background", Role("surface_container")),
+    ("menu.foreground", Role("on_surface")),
+    ("menu.border", Role("outline_variant")),
+    ("menu.selectionBackground", Role("primary_container")),
+    ("menu.selectionForeground", Role("on_primary_container")),
+    ("menu.separatorBackground", Role("outline_variant")),
+    ("quickInput.background", Role("surface_container")),
+    ("quickInput.foreground", Role("on_surface")),
+    ("quickInputTitle.background", Role("surface_container_high")),
+    ("quickInputList.focusBackground", Role("primary_container")),
+    (
+        "quickInputList.focusForeground",
+        Role("on_primary_container"),
+    ),
+    ("pickerGroup.foreground", Role("primary")),
+    ("pickerGroup.border", Role("outline_variant")),
+    ("notifications.background", Role("surface_container")),
+    ("notifications.foreground", Role("on_surface")),
+    ("notifications.border", Role("outline_variant")),
+    (
+        "notificationCenterHeader.background",
+        Role("surface_container_high"),
+    ),
+    ("notificationCenterHeader.foreground", Role("on_surface")),
+    ("notificationLink.foreground", Role("primary")),
+    ("notificationsErrorIcon.foreground", Role("error")),
+    (
+        "notificationsWarningIcon.foreground",
+        Role("text_normal_yellow"),
+    ),
+    ("notificationsInfoIcon.foreground", Role("primary")),
+    ("debugToolBar.background", Role("surface_container")),
+    ("debugToolBar.border", Role("outline_variant")),
+    ("peekView.border", Role("primary")),
+    ("peekViewEditor.background", Role("surface_container_low")),
+    (
+        "peekViewEditor.matchHighlightBackground",
+        Tint("tertiary", 0x66),
+    ),
+    ("peekViewResult.background", Role("surface_container")),
+    (
+        "peekViewResult.matchHighlightBackground",
+        Tint("tertiary", 0x66),
+    ),
+    (
+        "peekViewResult.selectionBackground",
+        Role("primary_container"),
+    ),
+    (
+        "peekViewResult.selectionForeground",
+        Role("on_primary_container"),
+    ),
+    ("peekViewTitle.background", Role("surface_container")),
+    ("peekViewTitleLabel.foreground", Role("on_surface")),
+    (
+        "peekViewTitleDescription.foreground",
+        Role("on_surface_variant"),
+    ),
+    ("input.background", Role("surface_container_high")),
+    ("input.foreground", Role("on_surface")),
+    ("input.border", Role("outline_variant")),
+    ("input.placeholderForeground", Role("on_surface_variant")),
+    ("inputOption.activeBackground", Role("primary_container")),
+    ("inputOption.activeForeground", Role("on_primary_container")),
+    ("inputOption.activeBorder", Role("primary")),
+    ("inputOption.hoverBackground", Tint("on_surface", 0x1a)),
+    ("inputValidation.errorBackground", Role("error_container")),
+    (
+        "inputValidation.errorForeground",
+        Role("on_error_container"),
+    ),
+    ("inputValidation.errorBorder", Role("error")),
+    (
+        "inputValidation.warningBackground",
+        Role("warning_container"),
+    ),
+    (
+        "inputValidation.warningForeground",
+        Role("on_warning_container"),
+    ),
+    ("inputValidation.warningBorder", Role("warning")),
+    ("inputValidation.infoBackground", Role("primary_container")),
+    (
+        "inputValidation.infoForeground",
+        Role("on_primary_container"),
+    ),
+    ("inputValidation.infoBorder", Role("primary")),
+    ("dropdown.background", Role("surface_container_high")),
+    ("dropdown.foreground", Role("on_surface")),
+    ("dropdown.border", Role("outline_variant")),
+    ("dropdown.listBackground", Role("surface_container")),
+    ("checkbox.background", Role("surface_container_high")),
+    ("checkbox.foreground", Role("on_surface")),
+    ("checkbox.border", Role("outline_variant")),
+    ("keybindingLabel.background", Role("surface_container_high")),
+    ("keybindingLabel.foreground", Role("on_surface")),
+    ("keybindingLabel.border", Role("outline_variant")),
+    ("keybindingLabel.bottomBorder", Role("outline_variant")),
+    ("button.background", Role("primary")),
+    ("button.foreground", Role("on_primary")),
+    ("button.hoverBackground", Tint("primary", 0xe6)),
+    ("button.secondaryBackground", Role("surface_container_high")),
+    ("button.secondaryForeground", Role("on_surface")),
+    (
+        "button.secondaryHoverBackground",
+        Role("surface_container_highest"),
+    ),
+    ("badge.background", Role("primary_container")),
+    ("badge.foreground", Role("on_primary_container")),
+    ("toolbar.hoverBackground", Tint("on_surface", 0x1a)),
+    ("scrollbar.shadow", Tint("shadow", 0x66)),
+    ("scrollbarSlider.background", Tint("outline_variant", 0x80)),
+    ("scrollbarSlider.hoverBackground", Tint("outline", 0x80)),
+    ("scrollbarSlider.activeBackground", Role("outline")),
+    ("list.activeSelectionBackground", Role("primary_container")),
+    (
+        "list.activeSelectionForeground",
+        Role("on_primary_container"),
+    ),
+    (
+        "list.activeSelectionIconForeground",
+        Role("on_primary_container"),
+    ),
+    (
+        "list.inactiveSelectionBackground",
+        Role("surface_container_high"),
+    ),
+    ("list.inactiveSelectionForeground", Role("on_surface")),
+    ("list.hoverBackground", Tint("on_surface", 0x1a)),
+    ("list.hoverForeground", Role("on_surface")),
+    ("list.focusOutline", Role("primary")),
+    ("list.highlightForeground", Role("primary")),
+    ("list.dropBackground", Tint("primary", 0x26)),
+    ("list.errorForeground", Role("error")),
+    ("list.warningForeground", Role("text_normal_yellow")),
+    ("tree.indentGuidesStroke", Role("outline_variant")),
+    ("panel.background", Role("surface")),
+    ("panel.border", Role("outline_variant")),
+    ("panelTitle.activeForeground", Role("on_surface")),
+    ("panelTitle.inactiveForeground", Role("on_surface_variant")),
+    ("panelTitle.activeBorder", Role("primary")),
+    ("panelInput.border", Role("outline_variant")),
+    ("panelSection.border", Role("outline_variant")),
+    (
+        "panelSectionHeader.background",
+        Role("surface_container_low"),
+    ),
+    ("terminal.background", Role("terminal_background")),
+    ("terminal.foreground", Role("terminal_foreground")),
+    (
+        "terminal.selectionBackground",
+        Role("terminal_selection_bg"),
+    ),
+    (
+        "terminal.selectionForeground",
+        Role("terminal_selection_fg"),
+    ),
+    ("terminal.border", Role("outline_variant")),
+    ("terminal.tab.activeBorder", Role("primary")),
+    ("terminalCursor.foreground", Role("terminal_cursor")),
+    ("terminalCursor.background", Role("terminal_cursor_text")),
+    ("terminal.ansiBlack", Role("terminal_normal_black")),
+    ("terminal.ansiRed", Role("terminal_normal_red")),
+    ("terminal.ansiGreen", Role("terminal_normal_green")),
+    ("terminal.ansiYellow", Role("terminal_normal_yellow")),
+    ("terminal.ansiBlue", Role("terminal_normal_blue")),
+    ("terminal.ansiMagenta", Role("terminal_normal_magenta")),
+    ("terminal.ansiCyan", Role("terminal_normal_cyan")),
+    ("terminal.ansiWhite", Role("terminal_normal_white")),
+    ("terminal.ansiBrightBlack", Role("terminal_bright_black")),
+    ("terminal.ansiBrightRed", Role("terminal_bright_red")),
+    ("terminal.ansiBrightGreen", Role("terminal_bright_green")),
+    ("terminal.ansiBrightYellow", Role("terminal_bright_yellow")),
+    ("terminal.ansiBrightBlue", Role("terminal_bright_blue")),
+    (
+        "terminal.ansiBrightMagenta",
+        Role("terminal_bright_magenta"),
+    ),
+    ("terminal.ansiBrightCyan", Role("terminal_bright_cyan")),
+    ("terminal.ansiBrightWhite", Role("terminal_bright_white")),
+    ("statusBar.background", Role("surface_container_low")),
+    ("statusBar.foreground", Role("on_surface_variant")),
+    ("statusBar.border", Role("outline_variant")),
+    (
+        "statusBar.noFolderBackground",
+        Role("surface_container_low"),
+    ),
+    ("statusBar.debuggingBackground", Role("tertiary")),
+    ("statusBar.debuggingForeground", Role("on_tertiary")),
+    ("statusBarItem.hoverBackground", Tint("on_surface", 0x1a)),
+    ("statusBarItem.remoteBackground", Role("primary")),
+    ("statusBarItem.remoteForeground", Role("on_primary")),
+    (
+        "statusBarItem.prominentBackground",
+        Role("surface_container_high"),
+    ),
+    ("statusBarItem.errorBackground", Role("error")),
+    ("statusBarItem.errorForeground", Role("on_error")),
+    ("statusBarItem.warningBackground", Role("warning")),
+    ("statusBarItem.warningForeground", Role("on_warning")),
+    // The diffs, the merges and the files' git states take the terminal's
+    // green, yellow and red, as Neovim's do, so that a change looks alike in
+    // both: the files' names, which are text, by the colours' text twins.
+    (
+        "diffEditor.insertedTextBackground",
+        Tint("terminal_normal_green", 0x26),
+    ),
+    (
+        "diffEditor.removedTextBackground",
+        Tint("terminal_normal_red", 0x26),
+    ),
+    (
+        "diffEditor.insertedLineBackground",
+        Tint("terminal_normal_green", 0x14),
+    ),
+    (
+        "diffEditor.removedLineBackground",
+        Tint("terminal_normal_red", 0x14),
+    ),
+    ("diffEditor.diagonalFill", Tint("outline_variant", 0x80)),
+    (
+        "merge.currentHeaderBackground",
+        Tint("terminal_normal_green", 0x66),
+    ),
+    (
+        "merge.currentContentBackground",
+        Tint("terminal_normal_green", 0x26),
+    ),
+    (
+        "merge.incomingHeaderBackground",
+        Tint("terminal_normal_blue", 0x66),
+    ),
+    (
+        "merge.incomingContentBackground",
+        Tint("terminal_normal_blue", 0x26),
+    ),
+    ("merge.commonHeaderBackground", Tint("outline", 0x66)),
+    ("merge.commonContentBackground", Tint("outline", 0x26)),
+    (
+        "gitDecoration.addedResourceForeground",
+        Role("text_normal_green"),
+    ),
+    (
+        "gitDecoration.untrackedResourceForeground",
+        Role("text_normal_green"),
+    ),
+    (
+        "gitDecoration.modifiedResourceForeground",
+        Role("text_normal_yellow"),
+    ),
+    (
+        "gitDecoration.deletedResourceForeground",
+        Role("text_normal_red"),
+    ),
+    (
+        "gitDecoration.conflictingResourceForeground",
+        Role("text_normal_magenta"),
+    ),
+    ("gitDecoration.ignoredResourceForeground", Role("outline")),
+    ("problemsErrorIcon.foreground", Role("error")),
+    ("problemsWarningIcon.foreground", Role("text_normal_yellow")),
+    ("problemsInfoIcon.foreground", Role("primary")),
+    ("settings.headerForeground", Role("on_surface")),
+    ("settings.modifiedItemIndicator", Role("tertiary")),
+    ("settings.focusedRowBackground", Tint("on_surface", 0x0a)),
+];
+
+/// The backgrounds of the window's parts, which Modern gives the editor's
+/// own, so that the window reads as one surface, as in Zed's Modern.
+const PARTS: [&str; 23] = [
+    "activityBar.background",
+    "sideBar.background",
+    "sideBarTitle.background",
+    "sideBarSectionHeader.background",
+    "titleBar.activeBackground",
+    "titleBar.inactiveBackground",
+    "statusBar.background",
+    "statusBar.noFolderBackground",
+    "panel.background",
+    "panelSectionHeader.background",
+    "terminal.background",
+    "editorGroupHeader.tabsBackground",
+    "editorGroupHeader.noTabsBackground",
+    "tab.activeBackground",
+    "tab.inactiveBackground",
+    "breadcrumb.background",
+    "editorGutter.background",
+    "minimap.background",
+    "editorStickyScroll.background",
+    "peekViewEditor.background",
+    "peekViewResult.background",
+    "peekViewTitle.background",
+    "editorGroup.emptyBackground",
+];
+
+/// The lines around and between the window's parts, which Modern draws in
+/// the editor's background, so that they vanish: a key left out would take
+/// Code's default line rather than none. The popups' outlines are
+/// [`OUTLINES`], and focus still shows in [`MARKS`].
+const LINES: [&str; 12] = [
+    "activityBar.border",
+    "sideBar.border",
+    "sideBarSectionHeader.border",
+    "titleBar.border",
+    "statusBar.border",
+    "panel.border",
+    "panelSection.border",
+    "editorGroup.border",
+    "editorGroupHeader.tabsBorder",
+    "tab.border",
+    "editorOverviewRuler.border",
+    "terminal.border",
+];
+
+/// The popups, which Modern raises a step above the ladder's middle, so
+/// that they stand out from the window's one colour.
+const POPUPS: [&str; 11] = [
+    "editorWidget.background",
+    "editorSuggestWidget.background",
+    "editorHoverWidget.background",
+    "breadcrumbPicker.background",
+    "menu.background",
+    "quickInput.background",
+    "notifications.background",
+    "notificationCenterHeader.background",
+    "dropdown.listBackground",
+    "debugToolBar.background",
+    "commandCenter.background",
+];
+
+/// The popups' outlines, which Modern keeps, as the window around them has
+/// no lines left to set them apart.
+const OUTLINES: [&str; 8] = [
+    "widget.border",
+    "editorWidget.border",
+    "editorSuggestWidget.border",
+    "editorHoverWidget.border",
+    "menu.border",
+    "notifications.border",
+    "debugToolBar.border",
+    "commandCenter.border",
+];
+
+/// The inputs and dropdowns, which Modern raises a step above the popups,
+/// so that a field in a popup, as the quick input's, still shows.
+const FIELDS: [&str; 5] = [
+    "input.background",
+    "dropdown.background",
+    "checkbox.background",
+    "quickInputTitle.background",
+    "commandCenter.activeBackground",
+];
+
+/// What marks something in Modern, in the accent: the active tab's top line,
+/// the active activity and panel, focus, the buttons, the badges and the
+/// progress bar. [`ON_MARKS`] are the texts on them.
+const MARKS: [&str; 9] = [
+    "focusBorder",
+    "tab.activeBorderTop",
+    "activityBar.activeBorder",
+    "activityBarTop.activeBorder",
+    "panelTitle.activeBorder",
+    "button.background",
+    "badge.background",
+    "activityBarBadge.background",
+    "progressBar.background",
+];
+
+const ON_MARKS: [&str; 3] = [
+    "button.foreground",
+    "badge.foreground",
+    "activityBarBadge.foreground",
+];
+
+/// What shows a hover in Modern, a tint of the text at [`HOVER`], as Zed's
+/// Modern hovers.
+const HOVERS: [&str; 5] = [
+    "list.hoverBackground",
+    "tab.hoverBackground",
+    "toolbar.hoverBackground",
+    "statusBarItem.hoverBackground",
+    "inputOption.hoverBackground",
+];
 
 /// The theme file of `kind` in the light side where `light`, else the
 /// dark, as `package.json` names it: its name in lower case, with hyphens,
 /// as `tonish-modern-dark.json`.
 fn file(kind: Kind, light: bool) -> String {
     format!("{}.json", kind.name(light).to_lowercase().replace(' ', "-"))
-}
-
-/// `text` after the line comments it starts with, the template's header,
-/// which Code reads but serde_json doesn't.
-fn uncommented(text: &str) -> &str {
-    let mut rest = text;
-    while rest.trim_start().starts_with("//") {
-        rest = (rest.trim_start().split_once('\n')).map_or("", |(_, after)| after);
-    }
-    rest
 }
 
 // ── Packing the extension ────────────────────────────────────────────────────
@@ -369,7 +1077,7 @@ const MIDNIGHT: u16 = 0;
 /// also holds `extension.vsixmanifest` and `[Content_Types].xml`, which an
 /// install from a file doesn't need.
 fn vsix(files: &[(&str, &[u8])]) -> Vec<u8> {
-    // A theme file is about 60 KB, far below zip's 4 GiB, past which it
+    // A theme file is about 16 KB, far below zip's 4 GiB, past which it
     // would need its 64-bit fields.
     let small = |n: usize| u32::try_from(n).expect("the extension's files are kilobytes");
     let short = |n: usize| u16::try_from(n).expect("the extension has five short paths");
@@ -578,9 +1286,11 @@ mod tests {
 
     use serde_json::Map;
 
-    use super::super::{Colours, colours, side_hex};
+    use super::super::{Colours, colours, faint, neovim, side_hex};
     use super::*;
+    use crate::config::parse_color;
     use crate::testing::Folder;
+    use crate::theme::roles::contrast;
 
     /// A config home and a home folder in a throwaway folder, the home
     /// folder with Code's own.
@@ -648,15 +1358,13 @@ mod tests {
     }
 
     /// The theme file of `kind` in the light side where `light`, in the
-    /// installed extension: its first two lines, and the theme, parsed as
-    /// the JSON that follows them.
-    fn theme(root: &Folder, kind: Kind, light: bool) -> (String, String, Value) {
+    /// installed extension: its first line, and the theme, parsed as the
+    /// JSON that follows it.
+    fn theme(root: &Folder, kind: Kind, light: bool) -> (String, Value) {
         let folder = installed_in(root).folder.unwrap();
         let text = fs::read_to_string(folder.join("themes").join(file(kind, light))).unwrap();
-        let mut lines = text.splitn(3, '\n');
-        let (first, second) = (lines.next().unwrap(), lines.next().unwrap());
-        let theme = serde_json::from_str(lines.next().unwrap()).unwrap();
-        (first.to_owned(), second.to_owned(), theme)
+        let (first, rest) = text.split_once('\n').unwrap();
+        (first.to_owned(), serde_json::from_str(rest).unwrap())
     }
 
     fn paths() -> Vec<String> {
@@ -677,17 +1385,15 @@ mod tests {
         let (wrote, installs) = put_in(&root, "Tokyo Night", false);
         assert!(wrote);
         assert_eq!(installs, []);
-        let (.., dark) = theme(&root, Kind::Normal, false);
+        let (_, dark) = theme(&root, Kind::Normal, false);
         let tokyo = side_hex("Tokyo Night", false, "background");
         assert_eq!(dark["colors"]["editor.background"], tokyo);
         assert_eq!(put_in(&root, "Tokyo Night", false), (false, vec![]));
     }
 
     /// Each theme in its own side, whichever side tonish shows, so that
-    /// Code shows the right one of the pair as it follows the desktop, and
-    /// each naming the copyrights of what it is adapted from, which the MIT
-    /// licence asks every copy to carry: Noctalia's, and for Modern also
-    /// Microsoft's, for Code's own Modern theme of its side.
+    /// Code shows the right one of the pair as it follows the desktop, with
+    /// the theme right after that first line.
     #[test]
     fn every_theme_is_written_in_its_own_side_with_the_side_shown_first() {
         for (shows_light, shown) in [(false, "dark"), (true, "light")] {
@@ -696,16 +1402,11 @@ mod tests {
             for scheme in ["Nord", "Rosé Pine"] {
                 put_in(&root, scheme, shows_light);
                 for (kind, light) in THEMES {
-                    let (first, second, theme) = theme(&root, kind, light);
+                    let (first, theme) = theme(&root, kind, light);
                     assert_eq!(
                         first,
                         format!("// Written while the desktop showed {shown}.")
                     );
-                    assert!(second.starts_with("// ") && second.contains(NOCTALIA));
-                    let side = if light { "Light" } else { "Dark" };
-                    let modern = format!("Code - OSS 1.138.0's {side} Modern");
-                    let microsoft = second.contains(MICROSOFT) && second.contains(&modern);
-                    assert_eq!(microsoft, kind == Kind::Modern, "{second}");
                     assert_eq!(theme["name"], kind.name(light));
                     assert_eq!(theme["type"], if light { "light" } else { "dark" });
                     let editor = side_hex(scheme, light, "background");
@@ -729,7 +1430,7 @@ mod tests {
         assert_eq!(put_in(&root, "Nord", false), (false, vec![]));
         assert_eq!(put_in(&root, "Nord", true), (true, vec![]));
         for (kind, light) in THEMES {
-            let (first, .., theme) = theme(&root, kind, light);
+            let (first, theme) = theme(&root, kind, light);
             assert_eq!(first, "// Written while the desktop showed light.");
             let editor = side_hex("Nord", light, "background");
             assert_eq!(theme["colors"]["editor.background"], editor);
@@ -738,7 +1439,7 @@ mod tests {
 
     /// Each kind's colours, by key, in the light side where `light`.
     fn colours_of(root: &Folder, kind: Kind, light: bool) -> Map<String, Value> {
-        let (.., theme) = theme(root, kind, light);
+        let (_, theme) = theme(root, kind, light);
         theme["colors"].as_object().unwrap().clone()
     }
 
@@ -796,16 +1497,18 @@ mod tests {
             let editor = role("background");
             let raised = [
                 (
-                    "surface_container",
+                    "surface_container_high",
                     &[
                         "editorWidget.background",
+                        "editorSuggestWidget.background",
+                        "editorHoverWidget.background",
                         "menu.background",
                         "quickInput.background",
                         "notifications.background",
                     ][..],
                 ),
                 (
-                    "surface_container_high",
+                    "surface_container_highest",
                     &["input.background", "dropdown.background"],
                 ),
                 (
@@ -825,12 +1528,17 @@ mod tests {
                     assert_eq!(modern[*key], colour, "{key}");
                 }
             }
+            let (popup, field) = (
+                role("surface_container_high"),
+                role("surface_container_highest"),
+            );
+            assert_ne!(popup, field, "a field in a popup shows");
         }
     }
 
-    /// Code's blue becomes the scheme's accent wherever it marks something,
-    /// with the text on the accent in its own colour, and a hovered row, tab
-    /// or button shows a faint tint of the text, as in Zed's Modern.
+    /// The scheme's accent wherever something is marked, with the text on
+    /// the accent in its own colour, and a hovered row, tab or button shows
+    /// a faint tint of the text, as in Zed's Modern.
     #[test]
     fn code_s_modern_marks_with_the_accent_and_hovers_with_a_tint() {
         let root = code_home("code-modern-accent");
@@ -844,10 +1552,14 @@ mod tests {
                 "button.background",
                 "activityBar.activeBorder",
                 "activityBarTop.activeBorder",
+                "badge.background",
+                "progressBar.background",
             ] {
                 assert_eq!(modern[key], role("primary"), "{key}");
             }
-            assert_eq!(modern["button.foreground"], role("on_primary"));
+            for key in ["button.foreground", "badge.foreground"] {
+                assert_eq!(modern[key], role("on_primary"), "{key}");
+            }
             let text = role("on_surface");
             assert_eq!(modern["editor.foreground"], text);
             for key in [
@@ -861,26 +1573,21 @@ mod tests {
     }
 
     /// Code and its terminal look as in tonish's plain theme of the same
-    /// side, and as in kitty and Zed, rather than as Code's own Modern
-    /// themes colour them. The plain template is their one home: the Modern
-    /// templates hold neither.
+    /// side, and as in kitty and Zed.
     #[test]
     fn code_s_modern_takes_tonish_s_syntax_and_terminal() {
-        for template in MODERN {
-            assert!(!template.contains("tokenColors") && !template.contains(TERMINAL));
-        }
         let terminal = |theme: &Value| -> Vec<(String, Value)> {
             (theme["colors"].as_object().unwrap().iter())
-                .filter(|(key, _)| key.starts_with(TERMINAL))
+                .filter(|(key, _)| key.starts_with("terminal.ansi"))
                 .map(|(key, value)| (key.clone(), value.clone()))
                 .collect()
         };
         let root = code_home("code-modern-code");
         put_in(&root, "Rosé Pine", false);
         for light in [false, true] {
-            let (.., plain) = theme(&root, Kind::Normal, light);
-            let (.., modern) = theme(&root, Kind::Modern, light);
-            for key in SYNTAX {
+            let (_, plain) = theme(&root, Kind::Normal, light);
+            let (_, modern) = theme(&root, Kind::Modern, light);
+            for key in ["semanticHighlighting", "semanticTokenColors", "tokenColors"] {
                 assert!(plain.get(key).is_some(), "{key}");
                 assert_eq!(modern[key], plain[key], "{key}");
             }
@@ -889,34 +1596,127 @@ mod tests {
         }
     }
 
-    /// Each Modern template is the side of Code's own Modern theme it is
-    /// adapted from, whichever side tonish shows: every token names that
-    /// side, so that it fills the same with either shown, and it reads as
-    /// JSON once filled and its header cut.
+    /// Every key of the table, and of Modern's lists, is one of the colour
+    /// ids Code - OSS 1.138.0 knows, which `colour-ids.txt` lists: Code
+    /// drops a key it doesn't know without a word.
     #[test]
-    fn every_modern_template_names_only_its_own_side() {
-        let folder = Folder::new("code-modern-sides");
-        for (template, light) in MODERN.into_iter().zip([false, true]) {
-            let side = if light { "light" } else { "dark" };
-            let (mut rest, mut tokens) = (template, 0);
-            while let Some((_, after)) = rest.split_once("{{") {
-                let (token, after) = after.split_once("}}").unwrap();
-                let parts: Vec<_> = token.trim().split('.').collect();
-                assert_eq!((parts[0], parts.get(2)), ("colors", Some(&side)), "{token}");
-                (rest, tokens) = (after, tokens + 1);
+    fn every_colour_key_is_one_code_knows() {
+        let ids = include_str!("../../../../../assets/app-colours/code/colour-ids.txt");
+        let known: Vec<_> = (ids.lines())
+            .filter(|l| !l.starts_with('#') && !l.is_empty())
+            .collect();
+        assert!(known.len() > 900, "{}", known.len());
+        let keys = (COLOURS.iter().map(|(key, _)| *key))
+            .chain(MODERN.iter().flat_map(|(keys, _)| keys.iter().copied()));
+        for key in keys {
+            assert!(known.contains(&key), "{key}");
+        }
+    }
+
+    /// The role of the token colour [`TOKENS`] gives `scope`.
+    fn token_role(scope: &str) -> Option<&'static str> {
+        let entry = TOKENS.iter().find(|(scopes, ..)| scopes.contains(&scope));
+        entry.unwrap_or_else(|| panic!("no {scope}")).1
+    }
+
+    /// A keyword, a string, a function, a comment, a type, a number and an
+    /// operator each take the role Neovim's group for it takes, so that
+    /// code looks alike in both.
+    #[test]
+    fn code_s_syntax_follows_neovim_s() {
+        for (scope, group) in [
+            ("keyword", "Keyword"),
+            ("string", "String"),
+            ("entity.name.function", "Function"),
+            ("comment", "Comment"),
+            ("entity.name.type", "Type"),
+            ("constant.numeric", "Number"),
+            ("keyword.operator", "Operator"),
+            ("variable", "Identifier"),
+            ("markup.inserted", "Added"),
+        ] {
+            let neovim = neovim::group_role(group, "fg");
+            assert_eq!(token_role(scope), neovim, "{scope} and {group}");
+        }
+    }
+
+    /// In skwd-wall's light side, whose terminal's yellow and cyan read at
+    /// 1.2:1 on its surface, every colour of the code reads on the editor's
+    /// background, and the terminal keeps the scheme's own colours.
+    #[test]
+    fn code_s_syntax_reads_on_the_editor_s_background_and_its_terminal_keeps_the_scheme_s() {
+        let roles = faint().light;
+        for kind in [Kind::Normal, Kind::Modern] {
+            let theme = super::theme(kind, true, &roles);
+            let editor = parse_color(theme["colors"]["editor.background"].as_str().unwrap());
+            let editor = editor.unwrap();
+            let tokens = theme["tokenColors"].as_array().unwrap();
+            let coloured: Vec<_> = (tokens.iter())
+                .filter_map(|t| t["settings"]["foreground"].as_str())
+                .collect();
+            assert!(coloured.len() >= 15, "{}", coloured.len());
+            for text in coloured {
+                let ratio = contrast(parse_color(text).unwrap(), editor);
+                assert!(ratio >= 4.5, "{text} at {ratio:.2}");
             }
-            assert!(tokens > 100, "{tokens} tokens");
-            let filled = [false, true].map(|shows_light| {
-                let colours = Colours {
-                    shows_light,
-                    ..colours("Nord")
-                };
-                let p = Put::new("code", folder.path(), &colours, "monospace");
-                p.render(template).unwrap()
-            });
-            assert_eq!(filled[0], filled[1]);
-            let theme: Value = serde_json::from_str(uncommented(&filled[0])).unwrap();
-            assert_eq!(theme["type"], side);
+            for (i, colour) in crate::theme::schemes::ANSI.iter().enumerate() {
+                let mut name = (*colour).to_owned();
+                name[..1].make_ascii_uppercase();
+                for (key, role) in [
+                    (
+                        format!("terminal.ansi{name}"),
+                        format!("terminal_normal_{colour}"),
+                    ),
+                    (
+                        format!("terminal.ansiBright{name}"),
+                        format!("terminal_bright_{colour}"),
+                    ),
+                ] {
+                    let own = color_text(roles.get(&role).unwrap());
+                    assert_eq!(theme["colors"][&key], own, "{key} ({i})");
+                }
+            }
+            assert_eq!(theme["colors"]["terminal.ansiYellow"], "#e1e0ff");
+        }
+    }
+
+    /// What Code draws in the warning's colour on the window is the
+    /// terminal's yellow made to read there, its fills the yellow itself
+    /// with text that reads on them, in both kinds and sides.
+    #[test]
+    fn code_s_warnings_take_the_terminal_s_yellow() {
+        let colours = faint();
+        for (kind, light) in THEMES {
+            let roles = if light { &colours.light } else { &colours.dark };
+            let theme = super::theme(kind, light, roles);
+            let role = |name: &str| color_text(roles.get(name).unwrap());
+            for (key, name) in [
+                ("editorWarning.foreground", "text_normal_yellow"),
+                (
+                    "editorOverviewRuler.warningForeground",
+                    "text_normal_yellow",
+                ),
+                ("list.warningForeground", "text_normal_yellow"),
+                ("notificationsWarningIcon.foreground", "text_normal_yellow"),
+                ("problemsWarningIcon.foreground", "text_normal_yellow"),
+                (
+                    "gitDecoration.modifiedResourceForeground",
+                    "text_normal_yellow",
+                ),
+                ("inputValidation.warningBackground", "warning_container"),
+                ("inputValidation.warningForeground", "on_warning_container"),
+                ("inputValidation.warningBorder", "warning"),
+                ("statusBarItem.warningBackground", "warning"),
+                ("statusBarItem.warningForeground", "on_warning"),
+            ] {
+                assert_eq!(
+                    theme["colors"][key],
+                    role(name),
+                    "{} {key}",
+                    kind.name(light)
+                );
+            }
+            assert_eq!(role("warning"), role("terminal_normal_yellow"));
         }
     }
 
@@ -989,11 +1789,11 @@ mod tests {
         fs::write(extensions.join("extensions.json"), list.to_string()).unwrap();
     }
 
-    /// As 1.0.0, with only tonish Dark and tonish Light, and 1.1.0, with
-    /// Transparent too, are.
+    /// As 1.0.0, with only tonish Dark and tonish Light, 1.1.0, with
+    /// Transparent too, and 1.2.0, with Modern from templates, are.
     #[test]
     fn an_older_version_is_installed_again() {
-        for version in ["1.0.0", "1.1.0"] {
+        for version in ["1.0.0", "1.1.0", "1.2.0"] {
             let root = code_home("code-older");
             listed(&root, version);
             let (wrote, installs) = put_in(&root, "Nord", false);
@@ -1176,7 +1976,7 @@ mod tests {
         let packed = folder.path().join("tonish.vsix");
         let colours = colours("Nord");
         let p = Put::new("code", folder.path(), &colours, "monospace");
-        let themes = themes(&p).unwrap();
+        let themes = themes(&p);
         let theme_paths: Vec<_> = (themes.iter())
             .map(|(name, _)| format!("extension/themes/{name}"))
             .collect();

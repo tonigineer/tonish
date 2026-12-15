@@ -608,26 +608,13 @@ pub fn shows(family: &str) -> Result<String, String> {
     answer
 }
 
-/// fontconfig's `program`, which under test reads only the fonts in
-/// `tests/fonts`, whatever the machine has: the sans-serif each machine
-/// picks differs in width, and a test of what fits passed on one and failed
-/// on another.
-fn fontconfig(program: &str) -> Command {
-    let mut command = Command::new(program);
-    if cfg!(test) {
-        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fonts/fonts.conf");
-        command.env("FONTCONFIG_FILE", file);
-    }
-    command
-}
-
 /// Every family fontconfig has a font of that tonish can draw, as
 /// `fc-list` names them, after the generic names, which are always some
 /// font. Asked once: fonts installed while tonish runs show after a restart.
 pub fn families() -> &'static [String] {
     static FAMILIES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     FAMILIES.get_or_init(|| {
-        let listing = fontconfig("fc-list")
+        let listing = Command::new("fc-list")
             .args(["--format", "%{family[0]}\t%{fontformat}\n"])
             .output()
             .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
@@ -659,7 +646,7 @@ fn match_family(family: &str) -> Result<String, String> {
     if family.trim().is_empty() {
         return Err("a family needs a name".into());
     }
-    let out = fontconfig("fc-match")
+    let out = Command::new("fc-match")
         .args(["--format=%{family}", &pattern(family, 400)])
         .output()
         .map_err(|e| format!("cannot run fc-match: {e}"))?;
@@ -691,7 +678,7 @@ fn match_family(family: &str) -> Result<String, String> {
 /// Whether the font fontconfig picks for `family` is monospaced, as a
 /// terminal takes it. An error says why fontconfig couldn't tell.
 pub fn monospaced(family: &str) -> Result<bool, String> {
-    let out = fontconfig("fc-match")
+    let out = Command::new("fc-match")
         .args(["--format=%{spacing}", &pattern(family, 400)])
         .output()
         .map_err(|e| format!("cannot run fc-match: {e}"))?;
@@ -790,7 +777,7 @@ fn fetch(pattern: &str, held: &[File]) -> Arrival {
 fn name(pattern: &str) -> Result<File, String> {
     #[cfg(test)]
     did(|w| w.named += 1);
-    let out = fontconfig("fc-match")
+    let out = Command::new("fc-match")
         .args(["--format=%{file}\t%{index}", pattern])
         .output()
         .map_err(|e| format!("cannot run fc-match: {e}"))?;
@@ -862,7 +849,7 @@ impl Fonts {
 /// where the tests are built, which they then pass without asking.
 #[cfg(test)]
 pub(crate) fn fontconfig_runs() -> bool {
-    fontconfig("fc-match").arg("--version").output().is_ok()
+    Command::new("fc-match").arg("--version").output().is_ok()
 }
 
 /// For the tests that load faces: `N` families whose regular faces are
@@ -1301,23 +1288,21 @@ mod tests {
         assert!(shows("  ").is_err());
     }
 
-    /// As kitty takes them: the test fonts' DejaVu Sans Mono is fontconfig's
-    /// mono, and DejaVu Sans, which a family it has none of falls back on,
-    /// has no spacing.
+    /// As kitty takes them: the family the machine's fontconfig stands
+    /// monospace for is monospaced, by its name too, and the one it stands
+    /// sans-serif for, which a family it has none of falls back on, has no
+    /// spacing.
     #[test]
     fn monospace_is_monospaced_and_sans_serif_is_not() {
         if !fontconfig_runs() {
             return;
         }
-        for family in ["monospace", "DejaVu Sans Mono", " DejaVu Sans Mono "] {
+        let (mono, sans) = (shows("monospace").unwrap(), shows("sans-serif").unwrap());
+        let padded = format!(" {mono} ");
+        for family in ["monospace", &mono, &padded] {
             assert_eq!(monospaced(family), Ok(true), "{family}");
         }
-        for family in [
-            "sans-serif",
-            "DejaVu Sans",
-            "serif",
-            "No Such Family Anywhere",
-        ] {
+        for family in ["sans-serif", &sans, "serif", "No Such Family Anywhere"] {
             assert_eq!(monospaced(family), Ok(false), "{family}");
         }
     }

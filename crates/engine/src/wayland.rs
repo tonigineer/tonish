@@ -176,6 +176,7 @@ pub fn run(app: Box<dyn App>, options: Options) -> Result<(), String> {
         grab_pressed: false,
         wake: None,
         outs: Vec::new(),
+        reshapes: 0,
         app,
         scene: Scene::new(),
         gpu,
@@ -245,7 +246,8 @@ struct Engine {
     /// to, so that it doesn't try again at every frame.
     warmed: usize,
     qh: QueueHandle<Engine>,
-    /// For EGL, which works on the connection's wl_display.
+    /// For EGL, which works on the connection's wl_display, for a reshape's
+    /// `wl_display.sync`, and for a flush outside the loop's.
     conn: Connection,
     /// For the source that hears from the GPU's thread, added only when the
     /// thread starts.
@@ -317,6 +319,8 @@ struct Engine {
     /// surfaces as the engine ends.
     idle: idle::Idle,
     outs: Vec<Out>,
+    /// How many reshapes have been, which numbers the sync each sends.
+    reshapes: u64,
     app: Box<dyn App>,
     scene: Scene,
     gpu: Gpu,

@@ -1,5 +1,5 @@
 {
- "_about": "Noctalia's built-in palettes, dark and light, from noctalia-dev/noctalia v5.3.0 src/theme/builtin_palettes.cpp (MIT), in its palette-file format. tools/gen lists them in Settings › Theme › Scheme, with the palettes in ~/.config/noctalia/palettes and ~/.cache/noctalia/community-palettes.",
+ "_about": "The colour schemes tonish brings, as colour values, in the palette-file format of the palettes tonish reads from ~/.config/noctalia/palettes.",
  "Ayu": {
   "dark": {
    "mPrimary": "#e6b450",
@@ -368,68 +368,6 @@
      "magenta": "#b35b79",
      "cyan": "#597b75",
      "white": "#545464"
-    }
-   }
-  }
- },
- "Noctalia": {
-  "dark": {
-   "mPrimary": "#fff59b",
-   "mOnPrimary": "#0e0e43",
-   "mSecondary": "#a9aefe",
-   "mOnSecondary": "#0e0e43",
-   "mTertiary": "#9bfece",
-   "mOnTertiary": "#0e0e43",
-   "mError": "#fd4663",
-   "mOnError": "#0e0e43",
-   "mSurface": "#070722",
-   "mOnSurface": "#f3edf7",
-   "mSurfaceVariant": "#11112d",
-   "mOnSurfaceVariant": "#7c80b4",
-   "mOutline": "#21215f",
-   "mShadow": "#070722",
-   "mHover": "#9bfece",
-   "mOnHover": "#0e0e43",
-   "terminal": {
-    "normal": {
-     "black": "#11112d",
-     "red": "#fd4663",
-     "green": "#9bfece",
-     "yellow": "#fff59b",
-     "blue": "#a9aefe",
-     "magenta": "#fd4663",
-     "cyan": "#9bfece",
-     "white": "#f3edf7"
-    }
-   }
-  },
-  "light": {
-   "mPrimary": "#5d65f5",
-   "mOnPrimary": "#dadcff",
-   "mSecondary": "#8e93d8",
-   "mOnSecondary": "#dadcff",
-   "mTertiary": "#0e0e43",
-   "mOnTertiary": "#fef29a",
-   "mError": "#fd4663",
-   "mOnError": "#0e0e43",
-   "mSurface": "#e6e8fa",
-   "mOnSurface": "#0e0e43",
-   "mSurfaceVariant": "#eff0ff",
-   "mOnSurfaceVariant": "#4b55c8",
-   "mOutline": "#8288fc",
-   "mShadow": "#f3edf7",
-   "mHover": "#0e0e43",
-   "mOnHover": "#fef29a",
-   "terminal": {
-    "normal": {
-     "black": "#eff0ff",
-     "red": "#fd4663",
-     "green": "#0e0e43",
-     "yellow": "#5d65f5",
-     "blue": "#8e93d8",
-     "magenta": "#fd4663",
-     "cyan": "#0e0e43",
-     "white": "#4b55c8"
     }
    }
   }
