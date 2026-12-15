@@ -1,156 +1,119 @@
 /**
  * @name tonish
- * @description Midnight in tonish's colours
- * @author refact0r
- * @version 2.1.1
- * @website https://github.com/refact0r/midnight-discord
- * @source https://github.com/refact0r/midnight-discord/blob/master/themes/midnight.theme.css
-*/
+ * @description Discord in tonish's colour scheme and font
+ * @author tonish
+ */
 
 /*
  * Vesktop's colours and font, which tonish writes from its colour scheme
- * and its font.family at every change of them: set your own in a theme that
- * comes after this one in Vencord's themes. Adapted from refact0r's
- * Midnight 2.1.1, Copyright (c) 2025 refact0r, under the MIT licence in
- * tonish's assets/app-colours/LICENSE-midnight.
+ * and its font.family at every change of them. It sets Discord's own
+ * custom properties, those of its dark and light themes, so that what
+ * Discord draws with them takes tonish's colours. Set your own in a theme
+ * that comes after this one in Vencord's themes, as tonish writes over
+ * this file.
+ *
+ * Discord sets these under each theme's class, on the root and on the
+ * layers that carry a class of their own. html before the class outranks
+ * those rules, and still gives way to the ones Discord nests deeper: a
+ * profile's own theme and high-contrast mode.
  */
 
-/* import theme modules */
-@import url('https://refact0r.github.io/midnight-discord/build/midnight.css');
+html.theme-dark,
+html .theme-dark,
+html.theme-light,
+html .theme-light,
+html.theme-darker,
+html .theme-darker,
+html.theme-midnight,
+html .theme-midnight {
+    /* The backgrounds: the frame and the server list lowest, the channel and
+       member lists and the chat a step up each, toward the text, and the
+       popouts, cards and modals on the surfaces above them. */
+    --background-base-lowest: {{colors.surface.default.hex}};
+    --background-base-lower: {{colors.surface_container_lowest.default.hex}};
+    --background-base-low: {{colors.surface_container_low.default.hex}};
+    --chat-background: {{colors.surface_container_low.default.hex}};
+    --background-surface-high: {{colors.surface_container.default.hex}};
+    --background-surface-higher: {{colors.surface_container_high.default.hex}};
+    --background-surface-highest: {{colors.surface_container_highest.default.hex}};
+    --modal-background: {{colors.surface_container.default.hex}};
+    --input-background: {{colors.surface_container.default.hex}};
+    --input-background-default: {{colors.surface_container.default.hex}};
 
-body {
-    /* font options */
-    --font: {{font.family.css}}; /* tonish's font.family, before Discord's own */
-    --code-font: ''; /* change to '' for default discord font */
-    font-weight: 400; /* normal text font weight. DOES NOT AFFECT BOLD TEXT */
+    /* The states, as the text laid over the background at Discord's own
+       strengths: hovered, pressed, selected. */
+    --background-mod-faint: {{colors.on_surface.default.hex}}0a;
+    --background-mod-subtle: {{colors.on_surface.default.hex}}14;
+    --background-mod-normal: {{colors.on_surface.default.hex}}29;
+    --background-mod-strong: {{colors.on_surface.default.hex}}33;
+    --background-modifier-hover: {{colors.on_surface.default.hex}}14;
+    --background-modifier-active: {{colors.on_surface.default.hex}}29;
+    --background-modifier-selected: {{colors.on_surface.default.hex}}33;
+    --background-message-hover: {{colors.on_surface.default.hex}}0a;
+    --background-mentioned: {{colors.primary.default.hex}}14;
+    --mention-background: {{colors.primary.default.hex}}3d;
+    --mention-foreground: {{colors.on_primary_container.default.hex}};
 
-    /* sizes */
-    --gap: 12px; /* spacing between panels */
-    --divider-thickness: 4px; /* thickness of unread messages divider and highlighted message borders */
-    --border-thickness: 1px; /* thickness of borders around main panels. DOES NOT AFFECT OTHER BORDERS */
+    /* The lines. */
+    --border-faint: {{colors.on_surface.default.hex}}0a;
+    --border-subtle: {{colors.outline_variant.default.hex}};
+    --border-normal: {{colors.outline_variant.default.hex}};
+    --border-strong: {{colors.outline.default.hex}};
+    --input-border-default: {{colors.outline_variant.default.hex}};
+    --scrollbar-thin-thumb: {{colors.outline_variant.default.hex}};
+    --scrollbar-auto-thumb: {{colors.outline_variant.default.hex}};
 
-    /* animation/transition options */
-    --animations: on; /* off: disable animations/transitions, on: enable animations/transitions */
-    --list-item-transition: 0.2s ease; /* transition for list items */
-    --dms-icon-svg-transition: 0.4s ease; /* transition for the dms icon */
-    --border-hover-transition: 0.2s ease; /* transition for borders when hovered */
+    /* The text and the icons. */
+    --text-default: {{colors.on_surface.default.hex}};
+    --text-normal: {{colors.on_surface.default.hex}};
+    --text-muted: {{colors.on_surface_variant.default.hex}};
+    --header-primary: {{colors.on_surface.default.hex}};
+    --header-secondary: {{colors.on_surface_variant.default.hex}};
+    --channels-default: {{colors.on_surface_variant.default.hex}};
+    --text-link: {{colors.primary.default.hex}};
+    --text-brand: {{colors.primary.default.hex}};
+    --icon-default: {{colors.on_surface_variant.default.hex}};
+    --icon-muted: {{colors.outline.default.hex}};
+    --interactive-normal: {{colors.on_surface_variant.default.hex}};
+    --interactive-hover: {{colors.on_surface.default.hex}};
+    --interactive-active: {{colors.on_surface.default.hex}};
+    --interactive-muted: {{colors.outline.default.hex}};
 
-    /* top bar options */
-    --top-bar-height: var(--gap); /* height of the top bar (discord default is 36px, old discord style is 24px, var(--gap) recommended if button position is set to titlebar) */
-    --top-bar-button-position: titlebar; /* off: default position, hide: hide buttons completely, titlebar: move inbox button to channel titlebar (will hide title) */
-    --top-bar-title-position: off; /* off: default centered position, hide: hide title completely, left: left align title (like old discord) */
-    --subtle-top-bar-title: off; /* off: default, on: hide the icon and use subtle text color (like old discord) */
+    /* The brand colour, Discord's blurple, as the accent, on the buttons
+       that carry it. */
+    --brand-500: {{colors.primary.default.hex}};
+    --bg-brand: {{colors.primary.default.hex}};
+    --control-brand-foreground: {{colors.primary.default.hex}};
+    --button-filled-brand-background: {{colors.primary.default.hex}};
+    --button-filled-brand-background-hover: {{colors.primary_fixed_dim.default.hex}};
+    --button-filled-brand-text: {{colors.on_primary.default.hex}};
+    --control-background-primary-default: {{colors.primary.default.hex}};
+    --control-background-primary-hover: {{colors.primary_fixed_dim.default.hex}};
+    --control-background-primary-active: {{colors.primary_fixed.default.hex}};
+    --control-text-primary-default: {{colors.on_primary.default.hex}};
+    --control-border-primary-default: {{colors.primary.default.hex}};
 
-    /* window controls */
-    --custom-window-controls: on; /* off: default window controls, on: custom window controls */
-    --window-control-size: 14px; /* size of custom window controls */
+    /* What a message says of itself, and the statuses, in the scheme's error
+       colour and its terminal's green and yellow, which Discord's red, green
+       and yellow stand for: the text made to read on the background where
+       the terminal's own colour is too faint. */
+    --text-danger: {{colors.error.default.hex}};
+    --text-feedback-critical: {{colors.error.default.hex}};
+    --text-positive: {{colors.text_normal_green.default.hex}};
+    --text-feedback-positive: {{colors.text_normal_green.default.hex}};
+    --text-warning: {{colors.text_normal_yellow.default.hex}};
+    --text-feedback-warning: {{colors.text_normal_yellow.default.hex}};
+    --status-online: {{colors.terminal_normal_green.default.hex}};
+    --status-positive: {{colors.terminal_normal_green.default.hex}};
+    --status-idle: {{colors.terminal_normal_yellow.default.hex}};
+    --status-warning: {{colors.terminal_normal_yellow.default.hex}};
+    --status-dnd: {{colors.error.default.hex}};
+    --status-danger: {{colors.error.default.hex}};
+    --status-offline: {{colors.outline.default.hex}};
 
-    /* dms button options */
-    --custom-dms-icon: custom; /* off: use default discord icon, hide: remove icon entirely, custom: use custom icon */
-    --dms-icon-svg-url: url('https://refact0r.github.io/midnight-discord/assets/Font_Awesome_5_solid_moon.svg'); /* icon svg url. MUST BE A SVG. */
-    --dms-icon-svg-size: 90%; /* size of the svg (css mask-size property) */
-    --dms-icon-color-before: var(--icon-subtle); /* normal icon color */
-    --dms-icon-color-after: var(--white); /* icon color when button is hovered/selected */
-    --custom-dms-background: off; /* off to disable, image to use a background image (must set url variable below), color to use a custom color/gradient */
-    --dms-background-image-url: url(''); /* url of the background image */
-    --dms-background-image-size: cover; /* size of the background image (css background-size property) */
-    --dms-background-color: linear-gradient(70deg, var(--blue-2), var(--purple-2), var(--red-2)); /* fixed color/gradient (css background property) */
-
-    /* background image options */
-    --background-image: off; /* off: no background image, on: enable background image (must set url variable below) */
-    --background-image-url: url(''); /* url of the background image */
-
-    /* transparency/blur options */
-    /* NOTE: TO USE TRANSPARENCY/BLUR, YOU MUST HAVE TRANSPARENT BG COLORS. FOR EXAMPLE: --bg-4: hsla(220, 15%, 10%, 0.7); */
-    --transparency-tweaks: off; /* off: no changes, on: remove some elements for better transparency */
-    --remove-bg-layer: off; /* off: no changes, on: remove the base --bg-3 layer for use with window transparency (WILL OVERRIDE BACKGROUND IMAGE) */
-    --panel-blur: off; /* off: no changes, on: blur the background of panels */
-    --blur-amount: 12px; /* amount of blur */
-    --bg-floating: var(--bg-3); /* set this to a more opaque color if floating panels look too transparent. only applies if panel blur is on  */
-
-    /* chatbar options */
-    --custom-chatbar: off; /* off: default chatbar, separated: chatbar separated from chat */
-    --chatbar-height: 47px; /* height of the chatbar (56px by default, 47px to align with user panel, 56px recommended for separated) */
-
-    /* other options */
-    --small-user-panel: on; /* off: default user panel, on: smaller user panel like in old discord */
-}
-
-/* color options, from tonish's colour scheme */
-:root {
-    --colors: on; /* off: discord default colors, on: midnight custom colors */
-
-    /* text colors */
-    --text-0: {{colors.on_primary.default.hex}}; /* text on colored elements */
-    --text-1: {{colors.on_surface.default.hex}}; /* other normally white text */
-    --text-2: {{colors.on_surface.default.hex}}; /* headings and important text */
-    --text-3: {{colors.on_surface_variant.default.hex}}; /* normal text */
-    --text-4: {{colors.outline.default.hex}}; /* icon buttons and channels */
-    --text-5: {{colors.outline_variant.default.hex}}; /* muted channels/chats and timestamps */
-
-    /* background and dark colors */
-    --bg-1: {{colors.surface_container_highest.default.hex}}; /* dark buttons when clicked */
-    --bg-2: {{colors.surface_container_high.default.hex}}; /* dark buttons */
-    --bg-3: {{colors.surface_container.default.hex}}; /* spacing, secondary elements */
-    --bg-4: {{colors.surface.default.hex}}; /* main background color */
-    --hover: {{colors.on_surface.default.hex}}14; /* channels and buttons when hovered */
-    --active: {{colors.on_surface.default.hex}}24; /* channels and buttons when clicked or selected */
-    --active-2: {{colors.on_surface.default.hex}}33; /* extra state for transparent buttons */
-    --message-hover: {{colors.on_surface.default.hex}}0a; /* messages when hovered */
-
-    /* accent colors */
-    --accent-1: {{colors.primary.default.hex}}; /* links and other accent text */
-    --accent-2: {{colors.primary.default.hex}}; /* small accent elements */
-    --accent-3: {{colors.primary_container.default.hex}}; /* accent buttons */
-    --accent-4: {{colors.primary.default.hex}}; /* accent buttons when hovered */
-    --accent-5: {{colors.primary_container.default.hex}}; /* accent buttons when clicked */
-    --accent-new: var(--accent-2); /* stuff that's normally red like mute/deafen buttons */
-    --mention: linear-gradient(to right, color-mix(in hsl, var(--accent-2), transparent 90%) 40%, transparent); /* background of messages that mention you */
-    --mention-hover: linear-gradient(to right, color-mix(in hsl, var(--accent-2), transparent 95%) 40%, transparent); /* background of messages that mention you when hovered */
-    --reply: linear-gradient(to right, color-mix(in hsl, var(--text-3), transparent 90%) 40%, transparent); /* background of messages that reply to you */
-    --reply-hover: linear-gradient(to right, color-mix(in hsl, var(--text-3), transparent 95%) 40%, transparent); /* background of messages that reply to you when hovered */
-
-    /* status indicator colors */
-    --online: var(--green-2); /* change to #40a258 for default */
-    --dnd: var(--red-2); /* change to #d83a41 for default */
-    --idle: var(--yellow-2); /* change to #cc954c for default */
-    --streaming: var(--purple-2); /* change to ##9147ff for default */
-    --offline: var(--text-4); /* change to #82838b for default offline color */
-
-    /* border colors */
-    --border-light: var(--hover); /* general light border color */
-    --border: var(--active); /* general normal border color */
-    --border-hover: var(--active); /* border color of panels when hovered */
-    --button-border: hsl(220, 0%, 100%, 0.1); /* neutral border color of buttons */
-
-    /* base colors, the terminal's: bright for 1 and 2, normal for 3 to 5 */
-    --red-1: {{colors.terminal_bright_red.default.hex}};
-    --red-2: {{colors.terminal_bright_red.default.hex}};
-    --red-3: {{colors.terminal_normal_red.default.hex}};
-    --red-4: {{colors.terminal_normal_red.default.hex}};
-    --red-5: {{colors.terminal_normal_red.default.hex}};
-
-    --green-1: {{colors.terminal_bright_green.default.hex}};
-    --green-2: {{colors.terminal_bright_green.default.hex}};
-    --green-3: {{colors.terminal_normal_green.default.hex}};
-    --green-4: {{colors.terminal_normal_green.default.hex}};
-    --green-5: {{colors.terminal_normal_green.default.hex}};
-
-    --blue-1: {{colors.terminal_bright_blue.default.hex}};
-    --blue-2: {{colors.terminal_bright_blue.default.hex}};
-    --blue-3: {{colors.terminal_normal_blue.default.hex}};
-    --blue-4: {{colors.terminal_normal_blue.default.hex}};
-    --blue-5: {{colors.terminal_normal_blue.default.hex}};
-
-    --yellow-1: {{colors.terminal_bright_yellow.default.hex}};
-    --yellow-2: {{colors.terminal_bright_yellow.default.hex}};
-    --yellow-3: {{colors.terminal_normal_yellow.default.hex}};
-    --yellow-4: {{colors.terminal_normal_yellow.default.hex}};
-    --yellow-5: {{colors.terminal_normal_yellow.default.hex}};
-
-    --purple-1: {{colors.terminal_bright_magenta.default.hex}};
-    --purple-2: {{colors.terminal_bright_magenta.default.hex}};
-    --purple-3: {{colors.terminal_normal_magenta.default.hex}};
-    --purple-4: {{colors.terminal_normal_magenta.default.hex}};
-    --purple-5: {{colors.terminal_normal_magenta.default.hex}};
+    /* The fonts: tonish's, then the fallbacks Discord's own end in, for
+       the characters it lacks. */
+    --font-primary: {{font.family.css}}, "Noto Sans", sans-serif;
+    --font-display: {{font.family.css}}, "Noto Sans", sans-serif;
+    --font-headline: {{font.family.css}}, "Noto Sans", sans-serif;
 }

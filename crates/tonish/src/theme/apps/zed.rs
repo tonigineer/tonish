@@ -224,9 +224,10 @@ mod tests {
 
     use serde_json::Value;
 
-    use super::super::{Colours, colours, side_hex};
+    use super::super::{Colours, colours, faint, side_hex};
     use super::*;
     use crate::testing::Folder;
+    use crate::theme::roles::contrast;
 
     /// `put` into a throwaway config home with Zed's folder, the light side
     /// shown where `shows_light`, and the theme file it wrote, parsed.
@@ -494,5 +495,47 @@ mod tests {
             .collect();
         names.sort();
         assert_eq!(names, ["settings.json", "themes"]);
+    }
+
+    /// The template's syntax and status texts name the text twins of the
+    /// terminal's colours, never the colours themselves, and its terminal
+    /// the scheme's own: in skwd-wall's light side, whose yellow and cyan
+    /// read at 1.2:1 on its surface, each twin reads on the editor, and the
+    /// terminal's yellow is the scheme's.
+    #[test]
+    fn zed_s_syntax_takes_the_text_twins_and_its_terminal_the_scheme_s() {
+        let template: Value = serde_json::from_str(TEMPLATE).unwrap();
+        let tokens = style(&template["themes"][0]);
+        let status = [
+            "error", "warning", "success", "info", "conflict", "created", "deleted", "modified",
+            "renamed",
+        ];
+        let mut twins = Vec::new();
+        for (key, token) in &tokens {
+            let token = token.as_str().unwrap_or_default();
+            if key.starts_with("syntax.") || status.contains(&key.as_str()) {
+                assert!(!token.contains("colors.terminal_"), "{key}: {token}");
+            }
+            if key.starts_with("terminal.ansi.") {
+                assert!(token.contains("colors.terminal_"), "{key}: {token}");
+            }
+            if token.starts_with("{{colors.text_") && token.ends_with("}}") {
+                twins.push(key.clone());
+            }
+        }
+        assert!(twins.len() >= 25, "{twins:?}");
+        let folder = Folder::new("zed-twins");
+        let colours = faint();
+        let p = Put::new("zed", folder.path(), &colours, "sans-serif");
+        let family: Value = serde_json::from_str(&family(&p).unwrap()).unwrap();
+        let light = style(theme(&family, "tonish Light"));
+        let colour = |key: &str| parse_color(light[key].as_str().unwrap()).unwrap();
+        let editor = colour("editor.background");
+        for key in &twins {
+            let ratio = contrast(colour(key), editor);
+            assert!(ratio >= 4.5, "{key} at {ratio:.2}");
+        }
+        assert_eq!(light["terminal.ansi.yellow"], "#e1e0ff");
+        assert_eq!(light["terminal.ansi.cyan"], "#f2e2ae");
     }
 }

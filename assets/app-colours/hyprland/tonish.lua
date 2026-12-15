@@ -1,13 +1,13 @@
--- Hyprland's colours, which tonish writes from its colour scheme at every
--- change of it, and asks Hyprland to reload. `palette` holds every colour of
--- the scheme as bare hex, such as "98a0b3", for your own config to take, as
--- local palette = require("tonish").palette; `mode` is the side tonish
--- shows, "light" or "dark", as require("tonish").mode == "light" tells;
--- apply_theme() sets the borders' and the groups' colours, as
--- require("tonish").apply_theme() in hyprland.lua has it. Its borders and
--- groups are adapted from Noctalia v5.7.0's hyprland.lua, Copyright (c) 2026
--- Noctalia Authors, under the MIT licence in tonish's
--- assets/app-colours/LICENSE-noctalia.
+-- Hyprland's colours in tonish's colour scheme, which tonish writes at every
+-- change of it and asks Hyprland to reload. For your own config:
+--   require("tonish").palette   every role of the scheme as bare hex, such
+--                               as "98a0b3", by its name below;
+--   require("tonish").mode      the side tonish shows, "light" or "dark";
+--   require("tonish").apply_theme()
+--                               the window borders', the groups', the
+--                               background's and the shadow's colours.
+-- tonish writes over this file, so take what you want from it rather than
+-- change it.
 
 local palette = {
     background                 = "{{colors.background.default.hex_stripped}}",
@@ -29,12 +29,15 @@ local palette = {
     on_secondary_container     = "{{colors.on_secondary_container.default.hex_stripped}}",
     on_secondary_fixed         = "{{colors.on_secondary_fixed.default.hex_stripped}}",
     on_secondary_fixed_variant = "{{colors.on_secondary_fixed_variant.default.hex_stripped}}",
+    on_success                 = "{{colors.on_success.default.hex_stripped}}",
     on_surface                 = "{{colors.on_surface.default.hex_stripped}}",
     on_surface_variant         = "{{colors.on_surface_variant.default.hex_stripped}}",
     on_tertiary                = "{{colors.on_tertiary.default.hex_stripped}}",
     on_tertiary_container      = "{{colors.on_tertiary_container.default.hex_stripped}}",
     on_tertiary_fixed          = "{{colors.on_tertiary_fixed.default.hex_stripped}}",
     on_tertiary_fixed_variant  = "{{colors.on_tertiary_fixed_variant.default.hex_stripped}}",
+    on_warning                 = "{{colors.on_warning.default.hex_stripped}}",
+    on_warning_container       = "{{colors.on_warning_container.default.hex_stripped}}",
     outline                    = "{{colors.outline.default.hex_stripped}}",
     outline_variant            = "{{colors.outline_variant.default.hex_stripped}}",
     primary                    = "{{colors.primary.default.hex_stripped}}",
@@ -48,6 +51,7 @@ local palette = {
     secondary_fixed_dim        = "{{colors.secondary_fixed_dim.default.hex_stripped}}",
     shadow                     = "{{colors.shadow.default.hex_stripped}}",
     source_color               = "{{colors.source_color.default.hex_stripped}}",
+    success                    = "{{colors.success.default.hex_stripped}}",
     surface                    = "{{colors.surface.default.hex_stripped}}",
     surface_bright             = "{{colors.surface_bright.default.hex_stripped}}",
     surface_container          = "{{colors.surface_container.default.hex_stripped}}",
@@ -84,6 +88,25 @@ local palette = {
     tertiary_container         = "{{colors.tertiary_container.default.hex_stripped}}",
     tertiary_fixed             = "{{colors.tertiary_fixed.default.hex_stripped}}",
     tertiary_fixed_dim         = "{{colors.tertiary_fixed_dim.default.hex_stripped}}",
+    text_bright_black          = "{{colors.text_bright_black.default.hex_stripped}}",
+    text_bright_blue           = "{{colors.text_bright_blue.default.hex_stripped}}",
+    text_bright_cyan           = "{{colors.text_bright_cyan.default.hex_stripped}}",
+    text_bright_green          = "{{colors.text_bright_green.default.hex_stripped}}",
+    text_bright_magenta        = "{{colors.text_bright_magenta.default.hex_stripped}}",
+    text_bright_red            = "{{colors.text_bright_red.default.hex_stripped}}",
+    text_bright_white          = "{{colors.text_bright_white.default.hex_stripped}}",
+    text_bright_yellow         = "{{colors.text_bright_yellow.default.hex_stripped}}",
+    text_foreground            = "{{colors.text_foreground.default.hex_stripped}}",
+    text_normal_black          = "{{colors.text_normal_black.default.hex_stripped}}",
+    text_normal_blue           = "{{colors.text_normal_blue.default.hex_stripped}}",
+    text_normal_cyan           = "{{colors.text_normal_cyan.default.hex_stripped}}",
+    text_normal_green          = "{{colors.text_normal_green.default.hex_stripped}}",
+    text_normal_magenta        = "{{colors.text_normal_magenta.default.hex_stripped}}",
+    text_normal_red            = "{{colors.text_normal_red.default.hex_stripped}}",
+    text_normal_white          = "{{colors.text_normal_white.default.hex_stripped}}",
+    text_normal_yellow         = "{{colors.text_normal_yellow.default.hex_stripped}}",
+    warning                    = "{{colors.warning.default.hex_stripped}}",
+    warning_container          = "{{colors.warning_container.default.hex_stripped}}",
 }
 
 local function rgb(name)
@@ -91,34 +114,40 @@ local function rgb(name)
 end
 
 local function apply_theme()
-    local primary, surface, secondary = rgb("primary"), rgb("surface"), rgb("secondary")
-    local error = rgb("error")
+    local quiet, locked = rgb("surface_container"), rgb("error_container")
     hl.config({
         general = {
             col = {
-                active_border = primary,
-                inactive_border = surface,
+                active_border = rgb("primary"),
+                inactive_border = quiet,
             },
         },
         group = {
             col = {
-                border_active = secondary,
-                border_inactive = surface,
-                border_locked_active = error,
-                border_locked_inactive = surface,
+                border_active = rgb("tertiary"),
+                border_inactive = quiet,
+                border_locked_active = rgb("error"),
+                border_locked_inactive = locked,
             },
-
             groupbar = {
                 col = {
-                    active = secondary,
-                    inactive = surface,
-                    locked_active = error,
-                    locked_inactive = surface,
+                    active = rgb("tertiary"),
+                    inactive = quiet,
+                    locked_active = rgb("error"),
+                    locked_inactive = locked,
                 },
-                text_color = rgb("on_secondary"),
-                text_color_inactive = rgb("on_surface"),
+                text_color = rgb("on_tertiary"),
+                text_color_inactive = rgb("on_surface_variant"),
                 text_color_locked_active = rgb("on_error"),
-                text_color_locked_inactive = rgb("on_surface"),
+                text_color_locked_inactive = rgb("on_error_container"),
+            },
+        },
+        misc = {
+            background_color = rgb("surface"),
+        },
+        decoration = {
+            shadow = {
+                color = "rgba(" .. palette.shadow .. "ee)",
             },
         },
     })

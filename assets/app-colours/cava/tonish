@@ -1,6 +1,8 @@
-# cava's colours, which tonish writes from its colour scheme at every change
-# of it. Adapted from Noctalia v5.7.0's cava.ini, Copyright (c) 2026 Noctalia
-# Authors, under the MIT licence in tonish's assets/app-colours/LICENSE-noctalia.
+# cava's colours in tonish's colour scheme, which tonish writes at every
+# change of it and has every running cava read again: the bars in the
+# accent, rising from its container to its fixed colour. The background is
+# left to the terminal's, which tonish colours too. Pick another theme in
+# cava's config to stop, as tonish writes over this file.
 
 [color]
 foreground = '{{colors.primary.default.hex}}'
@@ -8,12 +10,5 @@ foreground = '{{colors.primary.default.hex}}'
 gradient = 1
 gradient_color_1 = '{{colors.primary_container.default.hex}}'
 gradient_color_2 = '{{colors.primary.default.hex}}'
-gradient_color_3 = '{{colors.on_primary_container.default.hex}}'
-
-horizontal_gradient = 0
-horizontal_gradient_color_1 = '{{colors.primary_container.default.hex}}'
-horizontal_gradient_color_2 = '{{colors.primary.default.hex}}'
-horizontal_gradient_color_3 = '{{colors.on_primary_container.default.hex}}'
-horizontal_gradient_color_4 = '{{colors.primary.default.hex}}'
-horizontal_gradient_color_5 = '{{colors.primary_container.default.hex}}'
-
+gradient_color_3 = '{{colors.primary_fixed_dim.default.hex}}'
+gradient_color_4 = '{{colors.primary_fixed.default.hex}}'

@@ -193,7 +193,7 @@ fn build(card: &mut Card, [a, b]: [Point; 2], k: f32, m: Metrics, bold: &str) {
     card.fill(pill, h / 2.0, card.ink(0.06));
     let mark_at = Point::new(card.p0.x + a.x + 10.0 * k, card.p0.y + y - mark / 2.0);
     let ink = card.ink(0.8);
-    if let Some(pixmap) = github_mark(mark, card.pen.scale, ink) {
+    if let Some(pixmap) = branch_mark(mark, card.pen.scale, ink) {
         card.scene
             .push(renderer::Bitmap::new(pixmap, mark_at, card.pen.scale, 1.0));
     }
@@ -231,14 +231,15 @@ fn build(card: &mut Card, [a, b]: [Point; 2], k: f32, m: Metrics, bold: &str) {
     }
 }
 
-/// GitHub's mark, `side` logical pixels square at `scale`, in `color`,
-/// drawn once for each size and colour.
-fn github_mark(side: f32, scale: f32, color: Rgba) -> Option<std::sync::Arc<renderer::Pixmap>> {
+/// tonish's branch mark, `side` logical pixels square at `scale`, in
+/// `color`, drawn once for each size and colour.
+fn branch_mark(side: f32, scale: f32, color: Rgba) -> Option<std::sync::Arc<renderer::Pixmap>> {
     use std::sync::{Arc, Mutex};
     type Drawn = Vec<((u32, [u8; 4]), Arc<renderer::Pixmap>)>;
     static DRAWN: Mutex<Drawn> = Mutex::new(Vec::new());
-    // Octicons' mark-github, MIT-licensed, on a 16 by 16 view.
-    const PATH: &str = "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z";
+    // Two commits on a line and a third branching off it, on a 16 by 16
+    // view, as an outline in the weight of the text beside it.
+    const MARK: &str = r#"<circle cx="4" cy="3" r="1.6"/><circle cx="4" cy="13" r="1.6"/><circle cx="12" cy="5" r="1.6"/><path d="M4 4.6V11.4"/><path d="M12 6.6C12 10 4 8 4 11"/>"#;
     let px = (side * scale).round().max(4.0) as u32;
     let key = (px, [color.r, color.g, color.b, color.a]);
     let mut drawn = crate::sync::lock(&DRAWN);
@@ -246,7 +247,7 @@ fn github_mark(side: f32, scale: f32, color: Rgba) -> Option<std::sync::Arc<rend
         return Some(p.clone());
     }
     let svg = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path fill="#{:02x}{:02x}{:02x}" fill-opacity="{:.3}" d="{PATH}"/></svg>"##,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><g fill="none" stroke="#{:02x}{:02x}{:02x}" opacity="{:.3}" stroke-width="1.5" stroke-linecap="round">{MARK}</g></svg>"##,
         color.r,
         color.g,
         color.b,

@@ -1127,7 +1127,7 @@ mod tests {
         let pointer = place(&c, jiff::civil::date(2028, 6, 17));
         crate::testing::with_pen(|pen| {
             pen.fonts.choose(&config::Font {
-                family: "DejaVu Sans Mono".into(),
+                family: "monospace".into(),
                 size: crate::fonts::SHIPPED,
                 weight: 400,
             });

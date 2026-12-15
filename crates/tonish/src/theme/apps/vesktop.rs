@@ -1,9 +1,9 @@
 //! Vesktop: its colours and tonish's font in the theme
-//! `themes/tonish.theme.css`, Midnight in tonish's colours, which Vencord's
-//! `enabledThemes` lists first. A running Vesktop takes every change at
-//! once, as Vencord watches its themes' folder and reloads them all when a
-//! file in it changes (`watch(THEMES_DIR, …)` in Vencord's
-//! `src/main/ipcMain.ts`).
+//! `themes/tonish.theme.css`, which sets Discord's own custom properties
+//! and which Vencord's `enabledThemes` lists first. A running Vesktop
+//! takes every change at once, as Vencord watches its themes' folder and
+//! reloads them all when a file in it changes (`watch(THEMES_DIR, …)` in
+//! Vencord's `src/main/ipcMain.ts`).
 //!
 //! The theme is enabled, and disabled again once Vesktop is switched off,
 //! only while no Vesktop runs: Vencord reads its settings as it starts,
@@ -440,22 +440,53 @@ mod tests {
         assert_eq!(themes(&settings(&home))[0], THEME);
     }
 
-    /// Midnight puts Discord's own fonts after `--font`, so a family the
-    /// machine lacks falls back on them.
+    /// In each of Discord's own font stacks, before the fallbacks its own
+    /// end in, so that a family the machine lacks falls back on them.
     #[test]
     fn vesktop_s_theme_is_in_tonish_s_font() {
         let home = home("vesktop-font", None);
         let font = |family: &str| {
             put_in(&home, family, || false);
             let theme = fs::read_to_string(home.path().join("vesktop/themes/tonish.theme.css"));
-            let theme = theme.unwrap();
-            let line = theme
-                .lines()
-                .find(|l| l.trim_start().starts_with("--font:"));
-            line.unwrap().trim().split(';').next().unwrap().to_owned()
+            let stacks: Vec<_> = (theme.unwrap().lines())
+                .filter_map(|l| l.trim().strip_prefix("--font-"))
+                .map(|l| {
+                    l.split_once(": ")
+                        .unwrap()
+                        .1
+                        .trim_end_matches(';')
+                        .to_owned()
+                })
+                .collect();
+            assert_eq!(stacks.len(), 3, "primary, display and headline");
+            assert!(stacks.iter().all(|s| *s == stacks[0]), "{stacks:?}");
+            stacks[0].clone()
         };
-        assert_eq!(font("DejaVu Sans"), "--font: 'DejaVu Sans'");
-        assert_eq!(font("sans-serif"), "--font: sans-serif");
+        assert_eq!(
+            font("DejaVu Sans"),
+            "'DejaVu Sans', \"Noto Sans\", sans-serif"
+        );
+        assert_eq!(font("sans-serif"), "sans-serif, \"Noto Sans\", sans-serif");
+    }
+
+    /// Every custom property the theme sets is one Discord's own
+    /// stylesheets declare, as `discord-properties.txt` lists them, read
+    /// from the CSS Discord served to Vesktop: one Discord doesn't read
+    /// would do nothing.
+    #[test]
+    fn vesktop_s_theme_sets_only_discord_s_own_properties() {
+        let list = include_str!("../../../../../assets/app-colours/vesktop/discord-properties.txt");
+        let known: Vec<_> = list.lines().filter(|l| l.starts_with("--")).collect();
+        assert!(known.len() > 600, "{}", known.len());
+        let set: Vec<_> = (TEMPLATE.lines())
+            .filter_map(|l| l.trim().split_once(':'))
+            .map(|(name, _)| name)
+            .filter(|name| name.starts_with("--"))
+            .collect();
+        assert!(set.len() > 60, "{}", set.len());
+        for name in set {
+            assert!(known.contains(&name), "{name}");
+        }
     }
 
     /// `take_back_with` from `home`, with a Vesktop running where `runs`,

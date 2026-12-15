@@ -105,31 +105,31 @@
         "terminal.ansi.white": "{{colors.terminal_normal_white.default.hex}}",
         "terminal.ansi.bright_white": "{{colors.terminal_bright_white.default.hex}}",
         "terminal.ansi.dim_white": "{{colors.terminal_normal_white.default.hex}}",
-        "error": "{{colors.terminal_normal_red.default.hex}}",
+        "error": "{{colors.text_normal_red.default.hex}}",
         "error.background": "{{colors.terminal_normal_red.default.hex}}1a",
         "error.border": "{{colors.terminal_normal_red.default.hex}}",
-        "warning": "{{colors.terminal_normal_yellow.default.hex}}",
+        "warning": "{{colors.text_normal_yellow.default.hex}}",
         "warning.background": "{{colors.terminal_normal_yellow.default.hex}}1a",
         "warning.border": "{{colors.terminal_normal_yellow.default.hex}}",
-        "success": "{{colors.terminal_normal_green.default.hex}}",
+        "success": "{{colors.text_normal_green.default.hex}}",
         "success.background": "{{colors.terminal_normal_green.default.hex}}1a",
         "success.border": "{{colors.terminal_normal_green.default.hex}}",
-        "info": "{{colors.terminal_normal_blue.default.hex}}",
+        "info": "{{colors.text_normal_blue.default.hex}}",
         "info.background": "{{colors.terminal_normal_blue.default.hex}}1a",
         "info.border": "{{colors.terminal_normal_blue.default.hex}}",
-        "conflict": "{{colors.terminal_normal_yellow.default.hex}}",
+        "conflict": "{{colors.text_normal_yellow.default.hex}}",
         "conflict.background": "{{colors.terminal_normal_yellow.default.hex}}1a",
         "conflict.border": "{{colors.terminal_normal_yellow.default.hex}}",
-        "created": "{{colors.terminal_normal_green.default.hex}}",
+        "created": "{{colors.text_normal_green.default.hex}}",
         "created.background": "{{colors.terminal_normal_green.default.hex}}1a",
         "created.border": "{{colors.terminal_normal_green.default.hex}}",
-        "deleted": "{{colors.terminal_normal_red.default.hex}}",
+        "deleted": "{{colors.text_normal_red.default.hex}}",
         "deleted.background": "{{colors.terminal_normal_red.default.hex}}1a",
         "deleted.border": "{{colors.terminal_normal_red.default.hex}}",
-        "modified": "{{colors.terminal_normal_yellow.default.hex}}",
+        "modified": "{{colors.text_normal_yellow.default.hex}}",
         "modified.background": "{{colors.terminal_normal_yellow.default.hex}}1a",
         "modified.border": "{{colors.terminal_normal_yellow.default.hex}}",
-        "renamed": "{{colors.terminal_normal_blue.default.hex}}",
+        "renamed": "{{colors.text_normal_blue.default.hex}}",
         "renamed.background": "{{colors.terminal_normal_blue.default.hex}}1a",
         "renamed.border": "{{colors.terminal_normal_blue.default.hex}}",
         "hidden": "{{colors.outline.default.hex}}",
@@ -171,10 +171,10 @@
         ],
         "syntax": {
           "attribute": {
-            "color": "{{colors.terminal_normal_cyan.default.hex}}"
+            "color": "{{colors.text_normal_cyan.default.hex}}"
           },
           "boolean": {
-            "color": "{{colors.terminal_bright_red.default.hex}}"
+            "color": "{{colors.text_bright_red.default.hex}}"
           },
           "comment": {
             "color": "{{colors.outline.default.hex}}",
@@ -185,10 +185,10 @@
             "font_style": "italic"
           },
           "constant": {
-            "color": "{{colors.terminal_normal_magenta.default.hex}}"
+            "color": "{{colors.text_normal_magenta.default.hex}}"
           },
           "constructor": {
-            "color": "{{colors.terminal_normal_yellow.default.hex}}"
+            "color": "{{colors.text_normal_yellow.default.hex}}"
           },
           "embedded": {
             "color": "{{colors.on_surface.default.hex}}"
@@ -202,28 +202,28 @@
             "font_weight": 700
           },
           "enum": {
-            "color": "{{colors.terminal_normal_yellow.default.hex}}"
+            "color": "{{colors.text_normal_yellow.default.hex}}"
           },
           "function": {
-            "color": "{{colors.terminal_normal_blue.default.hex}}"
+            "color": "{{colors.text_normal_blue.default.hex}}"
           },
           "hint": {
             "color": "{{colors.outline.default.hex}}"
           },
           "keyword": {
-            "color": "{{colors.terminal_normal_magenta.default.hex}}"
+            "color": "{{colors.text_normal_magenta.default.hex}}"
           },
           "label": {
-            "color": "{{colors.terminal_normal_cyan.default.hex}}"
+            "color": "{{colors.text_normal_cyan.default.hex}}"
           },
           "link_text": {
-            "color": "{{colors.terminal_normal_blue.default.hex}}"
+            "color": "{{colors.text_normal_blue.default.hex}}"
           },
           "link_uri": {
-            "color": "{{colors.terminal_normal_cyan.default.hex}}"
+            "color": "{{colors.text_normal_cyan.default.hex}}"
           },
           "number": {
-            "color": "{{colors.terminal_bright_red.default.hex}}"
+            "color": "{{colors.text_bright_red.default.hex}}"
           },
           "operator": {
             "color": "{{colors.on_surface_variant.default.hex}}"
@@ -233,13 +233,13 @@
             "font_style": "italic"
           },
           "preproc": {
-            "color": "{{colors.terminal_normal_magenta.default.hex}}"
+            "color": "{{colors.text_normal_magenta.default.hex}}"
           },
           "primary": {
             "color": "{{colors.on_surface.default.hex}}"
           },
           "property": {
-            "color": "{{colors.terminal_normal_cyan.default.hex}}"
+            "color": "{{colors.text_normal_cyan.default.hex}}"
           },
           "punctuation": {
             "color": "{{colors.on_surface_variant.default.hex}}"
@@ -257,41 +257,41 @@
             "color": "{{colors.on_surface_variant.default.hex}}"
           },
           "string": {
-            "color": "{{colors.terminal_normal_green.default.hex}}"
+            "color": "{{colors.text_normal_green.default.hex}}"
           },
           "string.escape": {
-            "color": "{{colors.terminal_normal_cyan.default.hex}}"
+            "color": "{{colors.text_normal_cyan.default.hex}}"
           },
           "string.regex": {
-            "color": "{{colors.terminal_normal_cyan.default.hex}}"
+            "color": "{{colors.text_normal_cyan.default.hex}}"
           },
           "string.special": {
-            "color": "{{colors.terminal_normal_cyan.default.hex}}"
+            "color": "{{colors.text_normal_cyan.default.hex}}"
           },
           "string.special.symbol": {
-            "color": "{{colors.terminal_normal_cyan.default.hex}}"
+            "color": "{{colors.text_normal_cyan.default.hex}}"
           },
           "tag": {
-            "color": "{{colors.terminal_normal_blue.default.hex}}"
+            "color": "{{colors.text_normal_blue.default.hex}}"
           },
           "text.literal": {
-            "color": "{{colors.terminal_normal_green.default.hex}}"
+            "color": "{{colors.text_normal_green.default.hex}}"
           },
           "title": {
             "color": "{{colors.on_surface.default.hex}}",
             "font_weight": 700
           },
           "type": {
-            "color": "{{colors.terminal_normal_yellow.default.hex}}"
+            "color": "{{colors.text_normal_yellow.default.hex}}"
           },
           "variable": {
             "color": "{{colors.on_surface.default.hex}}"
           },
           "variable.special": {
-            "color": "{{colors.terminal_normal_magenta.default.hex}}"
+            "color": "{{colors.text_normal_magenta.default.hex}}"
           },
           "variant": {
-            "color": "{{colors.terminal_normal_yellow.default.hex}}"
+            "color": "{{colors.text_normal_yellow.default.hex}}"
           }
         }
       }

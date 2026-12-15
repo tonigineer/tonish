@@ -269,15 +269,17 @@ mod tests {
     }
 
     /// After the colours, with bold and italic following it, as kitty.conf
-    /// may name faces of another family for them. A change of the family
-    /// alone writes the file again.
+    /// may name faces of another family for them, for monospace and the
+    /// family the machine's fontconfig stands it for. A change of the
+    /// family alone writes the file again.
     #[test]
     fn kitty_takes_tonish_s_font_where_it_is_monospaced() {
         if !fonts::fontconfig_runs() {
             return;
         }
+        let mono = fonts::shows("monospace").unwrap();
         let home = home("kitty-font", Some(""));
-        for family in ["monospace", "DejaVu Sans Mono"] {
+        for family in ["monospace", mono.as_str()] {
             assert!(put_in_font(&home, &[], family).0, "{family}");
             let want = [
                 format!("font_family {family}"),
@@ -290,11 +292,13 @@ mod tests {
     }
 
     /// kitty would fall back on a monospaced font of its own rather than
-    /// keep the one kitty.conf names.
+    /// keep the one kitty.conf names: here the family the machine's
+    /// fontconfig stands sans-serif for.
     #[test]
     fn kitty_keeps_its_own_font_for_one_that_is_not() {
+        let sans = fonts::shows("sans-serif").unwrap_or_else(|_| "sans-serif".into());
         let home = home("kitty-font-proportional", Some(""));
-        put_in_font(&home, &[], "DejaVu Sans");
+        put_in_font(&home, &[], &sans);
         assert_eq!(font_lines(&home), Vec::<String>::new());
     }
 
@@ -349,5 +353,36 @@ mod tests {
         fs::remove_file(system.join("kitty/kitty.conf")).unwrap();
         assert_eq!(put_in(&home, &[system]), (false, true));
         assert_eq!(conf(&home), "include themes/tonish.conf\n");
+    }
+
+    /// The scheme's own, even where they are too faint as text on its
+    /// surface, as skwd-wall's light yellow and cyan are: a terminal's
+    /// palette is the scheme's, for the terminal's background.
+    #[test]
+    fn kitty_s_theme_sets_all_sixteen_terminal_colours() {
+        let folder = Folder::new("kitty-sixteen");
+        let colours = super::super::faint();
+        let text = Put::new("kitty", folder.path(), &colours, "sans-serif").render(TEMPLATE);
+        let text = text.unwrap();
+        let setting = |key: &str| {
+            let line = text
+                .lines()
+                .find(|l| l.split_whitespace().next() == Some(key));
+            line.unwrap_or_else(|| panic!("no {key}"))
+                .split_whitespace()
+                .nth(1)
+                .unwrap()
+        };
+        let ansi = crate::theme::schemes::ANSI;
+        for (i, (bright, colour)) in ([false, true].iter())
+            .flat_map(|b| ansi.map(|c| (*b, c)))
+            .enumerate()
+        {
+            let side = if bright { "bright" } else { "normal" };
+            let role = hex(&colours, &format!("terminal_{side}_{colour}"));
+            assert_eq!(setting(&format!("color{i}")), role, "color{i}");
+        }
+        assert_eq!(setting("color3"), "#e1e0ff");
+        assert_eq!(setting("color6"), "#f2e2ae");
     }
 }

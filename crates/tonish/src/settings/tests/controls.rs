@@ -997,7 +997,7 @@ fn the_style_picker_shows_tonish_s_icons_whatever_the_set() {
 // ── A choice's segments ──────────────────────────────────────────────────────
 
 /// Corner, the choice with the widest words, whose four don't fit
-/// [`SEGMENT`] in the tests' font.
+/// [`SEGMENT`] in the sans-serif fonts machines have.
 const CORNER_ROW: &str = "icons.badge_corner";
 
 /// Each as wide as the widest of its choice's words needs, with room either
@@ -1018,9 +1018,17 @@ fn a_choice_s_segments_hold_its_widest_word() {
                     .fold(0.0, f32::max)
             });
             let want = SEGMENT.max(widest + 2.0 * SEGMENT_PAD);
-            assert_eq!(p.segment, want, "{} in {}", p.row.path, area.name);
+            // The layout sums the same widths in another order.
+            let near = |got: f32| (got - want).abs() < 1e-3;
+            assert!(
+                near(p.segment),
+                "{} in {}: {}",
+                p.row.path,
+                area.name,
+                p.segment
+            );
             let [a, b] = segment_rect(&p, 0, options.len());
-            assert_eq!(b.x - a.x, want, "{}", p.row.path);
+            assert!(near(b.x - a.x), "{}: {}", p.row.path, b.x - a.x);
             wider += usize::from(want > SEGMENT);
         }
     }
@@ -1086,23 +1094,31 @@ fn no_choice_runs_into_its_label_at_any_width() {
     assert!(seen > 200, "{seen}");
 }
 
-/// In the least window, Corner's widest word, Bottom Right, is cut short
-/// with an ellipsis within its segment, rather than run into the next; at
-/// the monitor's size it shows whole.
+/// In the least window, Corner's widest word, Bottom Right, has less room
+/// than at the monitor's size, and is cut short with an ellipsis within its
+/// segment where the machine's font is too wide for that room, as DejaVu
+/// Sans is, rather than run into the next; at the monitor's size it shows
+/// whole.
 #[test]
 fn in_a_narrow_window_a_choice_s_words_are_cut_short() {
     let config = Config::default();
     let word = "Bottom Right";
-    for (size, whole) in [((420.0, 700.0), false), (SCREEN, true)] {
+    let width = with_pen(|pen| pen.width(word, crate::looks::WORD));
+    let mut rooms = Vec::new();
+    for size in [(420.0, 700.0), SCREEN] {
         let mut s = Settings::default();
         show_on(&mut s, size, CORNER_ROW);
         drawn_in(&mut s, size, &config, &none(), IconSet::Tonish);
         let p = show_on(&mut s, size, CORNER_ROW);
         let (scene, _) = drawn_in(&mut s, size, &config, &none(), IconSet::Tonish);
         let room = p.segment - 2.0 * SEGMENT_PAD_LEAST;
+        rooms.push(room);
         let cut =
             with_pen(|pen| pen.fit_in(crate::fonts::Family::Sans, word, room, crate::looks::WORD));
+        let whole = width <= room;
         assert_eq!(cut == word, whole, "{size:?}: {cut}");
+        assert!(whole || cut.ends_with('…'), "{size:?}: {cut}");
+        assert!(whole || size != SCREEN, "shows whole on the monitor");
         let Some(at) = written(&scene, &cut, crate::looks::WORD) else {
             continue;
         };
@@ -1118,4 +1134,5 @@ fn in_a_narrow_window_a_choice_s_words_are_cut_short() {
             "{size:?}: {at:?} {box_:?}"
         );
     }
+    assert!(rooms[0] < rooms[1], "{rooms:?}");
 }

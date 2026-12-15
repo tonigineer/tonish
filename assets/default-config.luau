@@ -84,8 +84,8 @@ local settings: Settings = {
 
     -- The colours of the bar, the panels and the frame.
     theme = {
-        -- "Tonish", tonish's own, one of Noctalia's: "Ayu", "Catppuccin",
-        -- "Dracula", "Eldritch", "Gruvbox", "Kanagawa", "Noctalia", "Nord",
+        -- "Tonish", tonish's own, one it brings: "Ayu", "Catppuccin",
+        -- "Dracula", "Eldritch", "Gruvbox", "Kanagawa", "Nord",
         -- "Rosé Pine" or "Tokyo Night", or a palette in Noctalia's format
         -- by its file's name, from ~/.config/noctalia/palettes or
         -- ~/.cache/noctalia/community-palettes. The settings' Appearance
@@ -118,16 +118,16 @@ local settings: Settings = {
         -- with every change of them, a switch each. Most get them in a file of
         -- tonish's own, which the app's own config gets a line for, once: GTK 3
         -- and 4 an @import in gtk.css, Qt the colours picked in qt5ct and
-        -- qt6ct, Hyprland its borders and groups, from
+        -- qt6ct, Hyprland its borders, groups, background and shadow, from
         -- ~/.config/hypr/tonish.lua or tonish.conf, kitty an include, and btop,
         -- cava and yazi the theme picked. GTK also sets your desktop's light or
         -- dark preference (its color-scheme) to the side tonish shows, which
         -- GTK 4 apps, the browsers, Zed and Code follow. lazygit gets its theme
         -- in config.yml, which tonish writes over. Vesktop gets the theme
-        -- tonish.theme.css, Midnight in these colours, which tonish enables in
-        -- its settings while Vesktop is closed, and Zen two stylesheets in each
-        -- profile's chrome folder, which userChrome.css and userContent.css
-        -- import, in place of Noctalia's.
+        -- tonish.theme.css, Discord in these colours and tonish's font, which
+        -- tonish enables in its settings while Vesktop is closed, and Zen two
+        -- stylesheets in each profile's chrome folder, which userChrome.css and
+        -- userContent.css import, in place of Noctalia's.
         --
         -- Neovim, Zed and Code get colours of tonish's that you pick yourself,
         -- as tonish leaves their settings alone. Neovim gets the colour scheme
